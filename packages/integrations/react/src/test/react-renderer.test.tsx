@@ -133,7 +133,6 @@ class TestReactRenderer extends ReactRenderer {
 	importedPageFileOverride?: EcoPageFile;
 	shouldHydratePageOverride?: boolean;
 	isMdxFileOverride?: boolean;
-	declaredModulesOverride?: string[];
 	pageBrowserGraphOverride?: PageBrowserGraphResult;
 	reactRuntimeModulesOverride?: ReactRuntimeModules;
 
@@ -142,21 +141,15 @@ class TestReactRenderer extends ReactRenderer {
 
 		const originalShouldHydratePage = this.pageModuleService.shouldHydratePage.bind(this.pageModuleService);
 		const originalIsMdxFile = this.pageModuleService.isMdxFile.bind(this.pageModuleService);
-		const originalCollectPageDeclaredModules = this.pageModuleService.collectPageDeclaredModules.bind(
-			this.pageModuleService,
-		);
 		const originalProcessDependencies = this.assetProcessingService.processDependencies.bind(
 			this.assetProcessingService,
 		);
 
-		this.pageModuleService.shouldHydratePage = ((pageModule) =>
+		this.pageModuleService.shouldHydratePage = (() =>
 			this.shouldHydratePageOverride ??
-			originalShouldHydratePage(pageModule)) as typeof this.pageModuleService.shouldHydratePage;
+			originalShouldHydratePage()) as typeof this.pageModuleService.shouldHydratePage;
 		this.pageModuleService.isMdxFile = ((filePath) =>
 			this.isMdxFileOverride ?? originalIsMdxFile(filePath)) as typeof this.pageModuleService.isMdxFile;
-		this.pageModuleService.collectPageDeclaredModules = ((pageModule) =>
-			this.declaredModulesOverride ??
-			originalCollectPageDeclaredModules(pageModule)) as typeof this.pageModuleService.collectPageDeclaredModules;
 		this.assetProcessingService.processDependencies = vi.fn(
 			async (...args) =>
 				(this.pageBrowserGraphOverride ? [...this.pageBrowserGraphOverride.entryAssets] : undefined) ??
@@ -1083,7 +1076,6 @@ describe('ReactRenderer', () => {
 		} as EcoPageFile;
 		testRenderer.shouldHydratePageOverride = true;
 		testRenderer.isMdxFileOverride = false;
-		testRenderer.declaredModulesOverride = [];
 		testRenderer.pageBrowserGraphOverride = { entryAssets: hydrationAssets, chunkAssets: [] };
 
 		vi.stubEnv('NODE_ENV', 'development');
@@ -1097,7 +1089,7 @@ describe('ReactRenderer', () => {
 		);
 	});
 
-	it('skips hydration assets for pages without declared modules unless forceBrowserGraph is set', async () => {
+	it('skips hydration assets for pages unless a router or forceBrowserGraph is set', async () => {
 		const withoutForce = createRenderer();
 		const withForce = createRenderer({ forceBrowserGraph: true });
 		const createPageModule = (file: string) => {
@@ -1112,14 +1104,12 @@ describe('ReactRenderer', () => {
 			.mockResolvedValue([]);
 		withoutForce.importedPageFileOverride = createPageModule('/app/src/pages/without-force.tsx');
 		withForce.importedPageFileOverride = createPageModule('/app/src/pages/with-force.tsx');
-		withoutForce.declaredModulesOverride = [];
-		withForce.declaredModulesOverride = [];
 
 		await withoutForce.execute({ file: '/app/src/pages/without-force.tsx', params: {}, query: {} });
 		await withForce.execute({ file: '/app/src/pages/with-force.tsx', params: {}, query: {} });
 
 		expect(withoutForceSpy).not.toHaveBeenCalled();
-		expect(withForceSpy).toHaveBeenCalledWith('/app/src/pages/with-force.tsx', false, []);
+		expect(withForceSpy).toHaveBeenCalledWith('/app/src/pages/with-force.tsx', false);
 	});
 
 	it('should emit page data for a hydrating page without a router, and not for a page that never hydrates', async () => {
@@ -1128,7 +1118,6 @@ describe('ReactRenderer', () => {
 		vi.spyOn(hydrating.hydrationAssetService, 'createPageBrowserGraphDependencies').mockResolvedValue([]);
 		for (const testRenderer of [hydrating, plain]) {
 			testRenderer.importedPageFileOverride = { default: Page, config: {} } as EcoPageFile;
-			testRenderer.declaredModulesOverride = [];
 		}
 
 		const withData = await new Response(
@@ -1223,7 +1212,6 @@ describe('ReactRenderer', () => {
 		it('puts only props, Params, Query and tiers in the flat payload, never locals', async () => {
 			const testRenderer = createRenderer({ forceBrowserGraph: true });
 			vi.spyOn(testRenderer.hydrationAssetService, 'createPageBrowserGraphDependencies').mockResolvedValue([]);
-			testRenderer.declaredModulesOverride = [];
 
 			const html = await renderDashboard(testRenderer);
 			const payload = readPageData(html);
@@ -1376,7 +1364,6 @@ describe('ReactRenderer', () => {
 			} as EcoPageFile;
 			testRenderer.shouldHydratePageOverride = true;
 			testRenderer.isMdxFileOverride = false;
-			testRenderer.declaredModulesOverride = [];
 			testRenderer.pageBrowserGraphOverride = {
 				entryAssets: [
 					{

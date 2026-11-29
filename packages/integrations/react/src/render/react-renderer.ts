@@ -259,7 +259,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	 * whether the Page hydrates; only the Page's does.
 	 */
 	override render(options: IntegrationRendererRenderOptions<ReactNode>) {
-		return pageTreeHydration.run(this.hydratesPageTree(options.Page), () => super.render(options));
+		return pageTreeHydration.run(this.hydratesPageTree(), () => super.render(options));
 	}
 
 	private renderReactTree(element: ReactNode, label: string): Promise<string> {
@@ -273,10 +273,10 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	 * Whether the browser hydrates the tree of the Page `component`.
 	 *
 	 * @remarks
-	 * It reads the Page's own config, which holds the modules of its Layouts and nested Components.
+	 * A Page hydrates with a router adapter or `explicitGraph`, whatever its own config holds.
 	 */
-	private hydratesPageTree(component: EcoComponent): boolean {
-		return this.forceBrowserGraph || this.pageModuleService.shouldHydratePage({ default: component });
+	private hydratesPageTree(): boolean {
+		return this.forceBrowserGraph || this.pageModuleService.shouldHydratePage();
 	}
 
 	/**
@@ -425,9 +425,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		html = await this.resolveReactQueuedForeignSubtreeHtml(
 			html,
 			runtimeContext,
-			isIslandRoot ||
-				(!context.componentInstanceId &&
-					(pageTreeHydration.getStore() ?? this.hydratesPageTree(input.component))),
+			isIslandRoot || (!context.componentInstanceId && (pageTreeHydration.getStore() ?? this.hydratesPageTree())),
 		);
 		const canAttachAttributes = hasSingleRootElement(html);
 
@@ -503,19 +501,14 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	): Promise<PageBrowserGraphDeclaration> {
 		try {
 			const { file: pagePath, pageModule } = context;
-			const shouldHydrate = this.forceBrowserGraph ? true : this.pageModuleService.shouldHydratePage(pageModule);
+			const shouldHydrate = this.forceBrowserGraph || this.pageModuleService.shouldHydratePage();
 			if (!shouldHydrate) {
 				return {};
 			}
 
 			const isMdx = this.pageModuleService.isMdxFile(pagePath);
-			const declaredModules = this.pageModuleService.collectPageDeclaredModules(pageModule);
 
-			const dependencies = await this.hydrationAssetService.createPageBrowserGraphDependencies(
-				pagePath,
-				isMdx,
-				declaredModules,
-			);
+			const dependencies = await this.hydrationAssetService.createPageBrowserGraphDependencies(pagePath, isMdx);
 			if (!isMdx) return { dependencies };
 			return {
 				dependencies,
@@ -563,11 +556,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		const layoutWithoutChildren = renderTracker.findLayoutWithoutChildren(page.component);
 		if (layoutWithoutChildren) this.onLayoutChildrenNotRendered(layoutWithoutChildren);
 		return {
-			children: await this.resolveReactQueuedForeignSubtreeHtml(
-				html,
-				runtimeContext,
-				this.hydratesPageTree(page.component),
-			),
+			children: await this.resolveReactQueuedForeignSubtreeHtml(html, runtimeContext, this.hydratesPageTree()),
 		};
 	}
 
@@ -639,7 +628,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	private buildRouterlessPageDataContributions<C>(
 		renderOptions: IntegrationRendererRenderOptions<C>,
 	): HtmlDocumentContribution[] | undefined {
-		if (!this.hydratesPageTree(renderOptions.Page)) return undefined;
+		if (!this.hydratesPageTree()) return undefined;
 		const pagePayload = this.buildPagePayload(renderOptions);
 		return [
 			{
@@ -676,7 +665,6 @@ function createReactRendererHookFactory(
 			rootDir: appConfig.rootDir,
 			appConfig,
 			hostIntegrationName: REACT_PLUGIN_NAME,
-			routerAdapter,
 			getMdxLoaderPlugin: reactConfig?.getMdxLoaderPlugin,
 		});
 		const pageModuleService = new PageModuleService({

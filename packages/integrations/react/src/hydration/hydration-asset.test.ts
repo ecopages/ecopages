@@ -133,10 +133,7 @@ describe('HydrationAssetService', () => {
 		const islandA = path.resolve('/app/src/components/island-a.tsx');
 		const islandB = path.resolve('/app/src/components/island-b.tsx');
 
-		const entries = await service.collectAppBrowserClientBuildEntries([
-			{ file: islandA, config: { dependencies: { modules: ['node:path'] } } },
-			{ file: islandB, config: { dependencies: { modules: ['node:fs'] } } },
-		]);
+		const entries = await service.collectAppBrowserClientBuildEntries([{ file: islandA }, { file: islandB }]);
 
 		expect(entries).toHaveLength(2);
 		expect(entries[0]).toMatchObject({
@@ -153,22 +150,8 @@ describe('HydrationAssetService', () => {
 			'@ecopages/react/island-hydration',
 		]);
 		expect(contentOf(entries[1]?.dependency)).toContain(JSON.stringify(islandB));
-		expect(createBundleOptions).toHaveBeenNthCalledWith(
-			1,
-			islandBundleName(islandA),
-			['node:path'],
-			islandA,
-			[islandA, islandB],
-			['node:path', 'node:fs'],
-		);
-		expect(createBundleOptions).toHaveBeenNthCalledWith(
-			2,
-			islandBundleName(islandB),
-			['node:fs'],
-			islandB,
-			[islandA, islandB],
-			['node:path', 'node:fs'],
-		);
+		expect(createBundleOptions).toHaveBeenNthCalledWith(1, islandBundleName(islandA), islandA, [islandA, islandB]);
+		expect(createBundleOptions).toHaveBeenNthCalledWith(2, islandBundleName(islandB), islandB, [islandA, islandB]);
 	});
 
 	it('keeps router-managed page bootstraps unbundled in development and imports packages by name', async () => {
@@ -252,11 +235,10 @@ describe('HydrationAssetService', () => {
 			bundleService: fake<HydrationAssetServiceOptions['bundleService']>({ createBundleOptions }),
 		});
 
-		const dependencies = await service.createPageBrowserGraphDependencies('/app/src/pages/index.tsx', false, []);
+		const dependencies = await service.createPageBrowserGraphDependencies('/app/src/pages/index.tsx', false);
 
 		expect(createBundleOptions).toHaveBeenCalledWith(
 			`ecopages-react-${BigInt(`0x${contentHash('src/pages/index.tsx', 16)}`).toString()}`,
-			[],
 			'/app/src/pages/index.tsx',
 		);
 		expect(dependencies[0]).toMatchObject({
@@ -307,7 +289,7 @@ describe('HydrationAssetService', () => {
 			}),
 		});
 
-		const dependencies = await service.createPageBrowserGraphDependencies('/app/src/pages/index.tsx', false, []);
+		const dependencies = await service.createPageBrowserGraphDependencies('/app/src/pages/index.tsx', false);
 
 		expect(dependencies[0]).toMatchObject({
 			bundle: false,

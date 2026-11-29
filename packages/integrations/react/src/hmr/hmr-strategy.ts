@@ -19,16 +19,11 @@ import type { DefaultHmrContext } from '@ecopages/core/integration';
 import { createClientGraphBoundaryPlugin, createForeignBoundaryPlugin } from '../client-graph/boundary-plugin.ts';
 import { REACT_BOUNDARY_VARIANT } from '../client-graph/foreign-boundary-rewrite.ts';
 import { createForeignModuleReader, type ForeignModule } from '../client-graph/foreign-module.ts';
-import { getReactClientGraphAllowSpecifiers } from '../bundling/bundle.ts';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import { getReactBrowserPackages } from '../bundling/bootstrap-package-paths.ts';
 import type { HmrPageMetadataCache } from './page-metadata-cache.ts';
 import type { EcoComponentConfig } from '@ecopages/core';
-import {
-	buildReactDevTransformPlugins,
-	resolveReactDeclaredModulesForEntrypoint,
-	type ReactHmrBuildTarget,
-} from './react-hmr-dev-transform-plugins.ts';
+import { buildReactDevTransformPlugins, type ReactHmrBuildTarget } from './react-hmr-dev-transform-plugins.ts';
 import {
 	buildHmrAction,
 	collectHmrUpdateUrls,
@@ -52,11 +47,6 @@ export interface ReactHmrStrategyOptions {
 	integrationOf: (filePath: string) => string | undefined;
 }
 
-type ImportedReactPageModule = {
-	default?: { config?: EcoComponentConfig };
-	config?: EcoComponentConfig;
-};
-
 /**
  * Strategy for handling React component HMR updates.
  */
@@ -71,16 +61,10 @@ export class ReactHmrStrategy extends HmrStrategy {
 	private readonly routerAdapter?: ReactRouterAdapter;
 	private readonly foreignModuleOf: (filePath: string) => ForeignModule | undefined;
 
-	private async importNodePageModule(entrypointPath: string): Promise<ImportedReactPageModule> {
-		return await this.context.importServerModule(entrypointPath);
-	}
-
 	private getDevTransformPluginOptions() {
 		return {
-			pageMetadataCache: this.pageMetadataCache,
 			getMdxLoaderPlugin: this.getMdxLoaderPlugin,
-			getBuildPlugins: (declaredModules?: readonly string[]) => this.getBuildPlugins(declaredModules),
-			importNodePageModule: (entrypointPath: string) => this.importNodePageModule(entrypointPath),
+			getBuildPlugins: () => this.getBuildPlugins(),
 		};
 	}
 
@@ -101,13 +85,11 @@ export class ReactHmrStrategy extends HmrStrategy {
 		});
 	}
 
-	private getBuildPlugins(declaredModules?: readonly string[]): EcoBuildPlugin[] {
+	private getBuildPlugins(): EcoBuildPlugin[] {
 		return [
 			createClientGraphBoundaryPlugin({
 				projectRoot: this.projectRoot,
 				absWorkingDir: this.projectRoot,
-				alwaysAllowSpecifiers: getReactClientGraphAllowSpecifiers(this.routerAdapter),
-				declaredModules,
 			}),
 			createForeignBoundaryPlugin({
 				projectRoot: this.projectRoot,
@@ -242,16 +224,7 @@ export class ReactHmrStrategy extends HmrStrategy {
 	}
 
 	async createDevTransformPlugins(sourcePath: string, _variant?: string): Promise<EcoBuildPlugin[]> {
-		const shouldResolveDeclaredModules = this.isPageEntrypoint(sourcePath) || sourcePath.endsWith('.mdx');
-		const declaredModules = shouldResolveDeclaredModules
-			? await resolveReactDeclaredModulesForEntrypoint(this.getDevTransformPluginOptions(), sourcePath)
-			: [];
-
-		return buildReactDevTransformPlugins(
-			this.getDevTransformPluginOptions(),
-			declaredModules,
-			sourcePath.endsWith('.mdx'),
-		);
+		return buildReactDevTransformPlugins(this.getDevTransformPluginOptions(), sourcePath.endsWith('.mdx'));
 	}
 
 	private isLayoutFile(filePath: string): boolean {

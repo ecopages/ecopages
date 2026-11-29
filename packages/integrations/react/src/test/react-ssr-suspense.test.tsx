@@ -236,7 +236,7 @@ describe('React server rendering waits for Suspense', () => {
 		expect(html).not.toContain(FALLBACK);
 	});
 
-	it('wraps a foreign child of a Layout when the Page hydrates, though the Layout declares no modules', async () => {
+	it('wraps a foreign child of a Layout when the Page hydrates, though the Layout declares no script', async () => {
 		const Layout = eco.layout<JSX.Element>({
 			integration: 'react',
 			dependencies: { components: [DeferredWidget] },
@@ -249,12 +249,11 @@ describe('React server rendering waits for Suspense', () => {
 		});
 		const Page = eco.page<Record<string, unknown>, JSX.Element>({
 			integration: 'react',
-			dependencies: { modules: ['./page.ts'] },
 			layout: Layout as never,
 			render: () => <p>page body</p>,
 		});
 
-		const html = await renderPage(await createRenderer(), Page, Layout);
+		const html = await renderPage(await createRenderer(undefined, { forceBrowserGraph: true }), Page, Layout);
 
 		expect(html).toContain(
 			`<div data-layout="root">${renderForeignSubtreeBoundary(

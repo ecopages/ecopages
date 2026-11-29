@@ -1211,7 +1211,7 @@ describe('IntegrationRenderer', () => {
 		);
 	});
 
-	it('resolves resolveDependencies modules through file-scoped dependency roots', async () => {
+	it('resolves resolveDependencies scripts through file-scoped dependency roots', async () => {
 		const assetProcessingIntegration = { name: 'declarative-renderer' };
 		const processDependencies = vi.fn(async (dependencies: Array<{ content?: string; name?: string }>) =>
 			dependencies.map((dependency) => ({
@@ -1224,7 +1224,7 @@ describe('IntegrationRenderer', () => {
 		let renderOptions: IntegrationRendererRenderOptions<EcoPagesElement> | undefined;
 		const Page = (() => 'Page') as EcoPageComponent<any>;
 		Page.resolveDependencies = async () => ({
-			modules: ['react-aria-components{Table}'],
+			scripts: ['./table.script.ts'],
 		});
 		const renderer = new (class extends IntegrationRenderer<EcoPagesElement> {
 			name = 'declarative-renderer';
@@ -1256,14 +1256,14 @@ describe('IntegrationRenderer', () => {
 			expect.arrayContaining([
 				expect.objectContaining({
 					kind: 'script',
-					source: 'content',
-					content: expect.stringContaining('react-aria-components'),
+					source: 'file',
+					filepath: path.resolve('/app/pages/table.script.ts'),
 				}),
 			]),
 			assetProcessingIntegration,
 		);
 		expect(renderOptions?.pagePackage?.pageBrowserGraph?.entryAssets).toEqual([
-			{ kind: 'script', inline: true, content: expect.stringContaining('react-aria-components') },
+			{ kind: 'script', inline: true, content: 'module' },
 		]);
 	});
 

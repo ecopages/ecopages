@@ -14,7 +14,6 @@ import type {
 	EcoBuildPluginBuilder,
 } from '@ecopages/core/integration';
 import { parseModuleSource } from '@ecopages/core/build';
-import { parseDeclaredModules, toModuleBaseSpecifier } from './specifier-classification.ts';
 import { classifyClientGraphModule } from './module-classification.ts';
 import { transformClientGraphModule } from './boundary-plugin-transform.ts';
 import { inlineReadFileSyncCalls } from './boundary-plugin-read-file-inline.ts';
@@ -81,9 +80,6 @@ type ClientGraphBoundaryOptions = {
 	absWorkingDir?: string;
 	entrypointFile?: string;
 	groupedEntrypointFiles?: readonly string[];
-	groupedDeclaredModules?: readonly string[];
-	declaredModules?: readonly string[];
-	alwaysAllowSpecifiers?: string[];
 };
 
 type NormalizedClientGraphBoundaryOptions = {
@@ -91,9 +87,6 @@ type NormalizedClientGraphBoundaryOptions = {
 	projectRoot?: string;
 	entrypointFile?: string;
 	groupedEntrypointFiles: Set<string>;
-	declaredModules: string[];
-	groupedDeclaredModules: string[];
-	alwaysAllowSpecifiers: string[];
 	cacheKey: string;
 };
 
@@ -109,9 +102,6 @@ function createBoundaryCacheKey(options: Omit<NormalizedClientGraphBoundaryOptio
 		workingDir: toKeyPath(options.absWorkingDir),
 		entrypointFile: options.entrypointFile ? toKeyPath(options.entrypointFile) : undefined,
 		groupedEntrypointFiles: [...options.groupedEntrypointFiles].map(toKeyPath).sort(),
-		groupedDeclaredModules: [...options.groupedDeclaredModules].sort(),
-		declaredModules: [...options.declaredModules].sort(),
-		alwaysAllowSpecifiers: [...options.alwaysAllowSpecifiers].sort(),
 	});
 }
 
@@ -126,17 +116,11 @@ function normalizeClientGraphBoundaryOptions(
 			.filter((filePath): filePath is string => filePath !== undefined)
 			.map((filePath) => path.resolve(absWorkingDir, filePath)),
 	);
-	const declaredModules = [...(options?.declaredModules ?? [])];
-	const groupedDeclaredModules = [...(options?.groupedDeclaredModules ?? declaredModules)];
-	const alwaysAllowSpecifiers = [...(options?.alwaysAllowSpecifiers ?? [])];
 	const normalized = {
 		absWorkingDir,
 		projectRoot,
 		entrypointFile,
 		groupedEntrypointFiles,
-		groupedDeclaredModules,
-		declaredModules,
-		alwaysAllowSpecifiers,
 	};
 	return { ...normalized, cacheKey: createBoundaryCacheKey(normalized) };
 }
@@ -246,14 +230,6 @@ async function loadClientGraphBoundaryModule(
 		return undefined;
 	}
 
-	const sourceDeclarations =
-		options.entrypointFile && options.groupedEntrypointFiles.has(sourcePath)
-			? options.declaredModules
-			: options.groupedDeclaredModules;
-	const globallyDeclaredSources = parseDeclaredModules(sourceDeclarations);
-	for (const alwaysAllow of options.alwaysAllowSpecifiers) {
-		globallyDeclaredSources.set(toModuleBaseSpecifier(alwaysAllow), '*');
-	}
 	const category = classifyClientGraphModule(args.path, options.projectRoot);
 	if (category === 'package' || category === 'vendored' || category === 'virtual') {
 		return undefined;
@@ -267,7 +243,6 @@ async function loadClientGraphBoundaryModule(
 		filePath: args.path,
 		module,
 		category,
-		globallyDeclaredSources,
 		requestedExports: plan?.requestedExports(sourcePath),
 	});
 }
@@ -331,15 +306,10 @@ function loadBuildClientGraphBoundaryModule(
 
 	const first = context.configs[0];
 	if (!first) return undefined;
-	const groupedDeclaredModules = [...new Set(context.configs.flatMap((config) => config.groupedDeclaredModules))];
-	const declaredModules = [...new Set(rootConfigs.flatMap((config) => config.declaredModules))];
 	const options: NormalizedClientGraphBoundaryOptions = {
 		...first,
 		entrypointFile: rootConfigs.length > 0 ? sourcePath : undefined,
 		groupedEntrypointFiles: reactEntrypointFiles,
-		declaredModules,
-		groupedDeclaredModules,
-		alwaysAllowSpecifiers: [...new Set(context.configs.flatMap((config) => config.alwaysAllowSpecifiers))],
 	};
 	return loadClientGraphBoundaryModule(build, args, options, context, () => isTransformedByBuild(context));
 }

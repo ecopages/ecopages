@@ -2,10 +2,9 @@ import { path } from '@ecopages/file-system/path';
 import type { EcoComponentConfig } from '../../types/contracts.ts';
 import { getComponentIdentity } from '../../eco/component-identity.ts';
 import { resolveDiscoveredStylesheets } from '../../eco/discovered-dependency-paths.ts';
+import { assertNoRemovedModules } from '../../eco/page-dependency-contributions.ts';
 import { declareAssetEntries, resolveDeclaredPath, type DeclaredAsset } from './declared-asset-collection.ts';
 import { declareLazyScriptEntries, type DeclaredLazyScript } from './lazy-entry-collection.ts';
-import { declareModules, type ModuleDeclaration } from './module-declaration-aggregation.ts';
-import { getDiscoveredVirtualImports } from '../../eco/discovered-dependencies.ts';
 
 /** An inferred stylesheet and whether only a plain module imports it. */
 export type InferredStyle = { filepath: string; plainModule: boolean };
@@ -23,12 +22,10 @@ export type ComponentDeclarations = {
 	/** Stylesheets, then eager scripts, in declaration order. */
 	assets: ReadonlyArray<DeclaredAsset>;
 	lazyScripts: ReadonlyArray<DeclaredLazyScript>;
-	/** Declared `modules` and the `ecopages:` virtual modules the declaring module imports, in merge order. */
-	modules: ReadonlyArray<ModuleDeclaration>;
 	explicitStylePaths: ReadonlyArray<string>;
 	inferredStyles: ReadonlyArray<InferredStyle>;
 	packageStylePaths: ReadonlyMap<string, string>;
-	/** Whether the config itself ships a browser script: an eager or lazy script, or a module. */
+	/** Whether the config itself ships a browser script, eager or lazy. */
 	declaresScript: boolean;
 };
 
@@ -60,7 +57,7 @@ export function createLazyEntryName(integrationName: string, entryHash: string):
  *
  * @remarks
  * A config is a value of the module that declares it, so its declarations are fixed for the life of that module
- * instance: the file paths, the virtual imports discovery recorded and the lazy entry keys never change while the config
+ * instance: the file paths, the lazy entry keys never change while the config
  * exists. A development edit re-imports the module, and the new config is resolved afresh. Configs are held
  * weakly, so a dropped module instance takes its declarations with it.
  */
@@ -88,6 +85,7 @@ export class ComponentDeclarationStore {
 
 		const { rootDir, errors } = this.options;
 		const file = path.resolve(rootDir, identityFile);
+		assertNoRemovedModules(identityFile, config.dependencies);
 		const dir = path.dirname(file);
 		const stylesheetEntries = config.dependencies?.stylesheets ?? [];
 		const scriptEntries = config.dependencies?.scripts ?? [];
@@ -101,13 +99,10 @@ export class ComponentDeclarationStore {
 			resolveLazyScripts: this.options.resolveLazyScripts,
 			lazyScriptMissingSrcMessage: errors.lazyScriptMissingSrc,
 		});
-		const modules = declareModules(config.dependencies?.modules, getDiscoveredVirtualImports(config));
-
 		return {
 			file,
 			assets,
 			lazyScripts,
-			modules,
 			explicitStylePaths: stylesheetEntries
 				.map((style) => (typeof style === 'string' ? style : style.src))
 				.filter((src): src is string => Boolean(src))
@@ -117,8 +112,7 @@ export class ComponentDeclarationStore {
 				...discovered.plainModules.map((filepath) => ({ filepath, plainModule: true })),
 			],
 			packageStylePaths: discovered.packagePaths,
-			declaresScript:
-				modules.length > 0 || lazyScripts.length > 0 || assets.some((asset) => asset.kind === 'script'),
+			declaresScript: lazyScripts.length > 0 || assets.some((asset) => asset.kind === 'script'),
 		};
 	}
 }

@@ -49,7 +49,7 @@ describe('DependencyResolverService', () => {
 		};
 		const foreignIsland = component('foreign', 'react', { scripts: ['./foreign.js'] });
 		const wrapper = component('wrapper', 'kita', { components: [foreignIsland] });
-		const ownScriptChild = component('child', 'kita', { modules: ['some-lib'] });
+		const ownScriptChild = component('child', 'kita', { scripts: ['./child.script.ts'] });
 		const host = component('host', 'kita', { components: [ownScriptChild] });
 
 		expect(service.componentShipsScript(wrapper, 'kita')).toBe(false);
@@ -225,24 +225,11 @@ describe('DependencyResolverService', () => {
 				file: path.resolve('/app/components/table/table.tsx'),
 			},
 			dependencies: {
-				modules: ['react-aria-components{Table,Button}', './client-utils'],
 				scripts: [{ src: './table.client.ts', lazy: { 'on:interaction': 'click' } }],
 			},
 		};
 
 		await service.processComponentDependencies([component], 'react');
-
-		const contentScripts = capturedDeps.filter(
-			(dep): dep is ContentScriptAsset => dep.kind === 'script' && dep.source === 'content',
-		);
-
-		expect(
-			contentScripts.some((script) =>
-				script.content.includes("export { Button, Table } from 'react-aria-components';"),
-			),
-		).toBe(true);
-		expect(contentScripts.some((script) => script.content.includes("export * from './client-utils';"))).toBe(true);
-		expect(contentScripts.every((script) => /^module-[a-f0-9]+$/.test(script.name ?? ''))).toBe(true);
 
 		const hasInjector = capturedDeps.some(
 			(dep) =>
@@ -294,45 +281,26 @@ describe('DependencyResolverService', () => {
 		]);
 	});
 
-	it('should canonicalize generated module script content across different import orders', async () => {
-		const captureModuleScriptContent = async (modules: string[]) => {
-			let capturedDeps: AssetDefinition[] = [];
-			const assetProcessingService = {
-				processDependencies: vi.fn(async (deps: AssetDefinition[]) => {
-					capturedDeps = deps;
-					return [] as ProcessedAsset[];
-				}),
-			} as unknown as AssetProcessingService;
-
-			const service = new DependencyResolverService(appConfig, assetProcessingService);
-			const component = ((_) => '<div></div>') as EcoComponent<Record<string, unknown>>;
-			component.config = {
-				identity: {
-					id: 'module-order',
-					integration: 'react',
-					file: path.resolve('/app/components/module-order/component.tsx'),
-				},
-				dependencies: {
-					modules,
-				},
-			};
-
-			await service.processComponentDependencies([component], 'react');
-
-			return capturedDeps
-				.filter((dep): dep is ContentScriptAsset => dep.kind === 'script' && dep.source === 'content')
-				.map((dep) => dep.content)
-				.find((content) => content.includes("from 'react-aria-components';"));
+	it('rejects a component that still declares modules', async () => {
+		const service = new DependencyResolverService(appConfig, {
+			processDependencies: vi.fn(async () => [] as ProcessedAsset[]),
+		} as unknown as AssetProcessingService);
+		const component = ((_) => '<div></div>') as EcoComponent<Record<string, unknown>>;
+		component.config = {
+			identity: {
+				id: 'removed-modules',
+				integration: 'react',
+				file: path.resolve('/app/components/removed-modules/component.tsx'),
+			},
+			dependencies: { modules: ['react-aria-components{Table}'] } as EcoComponentDependencies,
 		};
 
-		const firstContent = await captureModuleScriptContent(['react-aria-components{Table,Button}']);
-		const secondContent = await captureModuleScriptContent(['react-aria-components{Button,Table}']);
-
-		expect(firstContent).toBe("export { Button, Table } from 'react-aria-components';");
-		expect(secondContent).toBe(firstContent);
+		await expect(service.processComponentDependencies([component], 'react')).rejects.toThrow(
+			/dependencies\.modules` was removed.*Browser Script.*explicitGraph/s,
+		);
 	});
 
-	it('emits a module script for each browser ecopages virtual import discovery recorded, without reading the source', async () => {
+	it('declares no script for an ecopages virtual import a component module imports', async () => {
 		let capturedDeps: AssetDefinition[] = [];
 		const assetProcessingService = {
 			processDependencies: vi.fn(async (deps: AssetDefinition[]) => {
@@ -345,24 +313,12 @@ describe('DependencyResolverService', () => {
 		component.config = bindComponentIdentity(
 			{ id: 'component', integration: 'react', file: 'src/missing/component.tsx' },
 			{},
-			{
-				components: () => [],
-				stylesheets: [],
-				virtualImports: [
-					{ from: 'ecopages:images', imports: ['heroImage'] },
-					{ from: 'ecopages:content/docs/server', imports: ['getComponent'] },
-				],
-			},
+			{ components: () => [], stylesheets: [] },
 		);
 
 		await service.processComponentDependencies([component], 'react');
 
-		const contentScripts = capturedDeps.filter(
-			(dep): dep is ContentScriptAsset => dep.kind === 'script' && dep.source === 'content',
-		);
-		expect(contentScripts.map((script) => script.content)).toEqual([
-			"export { heroImage } from 'ecopages:images';",
-		]);
+		expect(capturedDeps.filter((dep) => dep.kind === 'script')).toEqual([]);
 	});
 
 	it('holds lazy client entries for the page client build instead of processing them with eager scripts', async () => {

@@ -11,16 +11,12 @@ function devTransformPageUrl(relativeJsPath: string): string {
 function createPageMetadataCache(
 	overrides: {
 		initialOwnedEntrypoints?: string[];
-		getDeclaredModules?: (entrypointPath: string) => string[] | undefined;
 		ownsEntrypoint?: (entrypointPath: string) => boolean;
 	} = {},
 ): HmrPageMetadataCache {
 	const cache = new HmrPageMetadataCache();
 	for (const entrypointPath of overrides.initialOwnedEntrypoints ?? []) {
 		cache.markOwnedEntrypoint(entrypointPath);
-	}
-	if (overrides.getDeclaredModules) {
-		vi.spyOn(cache, 'getDeclaredModules').mockImplementation(overrides.getDeclaredModules);
 	}
 	if (overrides.ownsEntrypoint) {
 		vi.spyOn(cache, 'ownsEntrypoint').mockImplementation(overrides.ownsEntrypoint);
@@ -265,25 +261,6 @@ describe('ReactHmrStrategy', () => {
 		expect(strategy.matches(scriptPath)).toBe(false);
 	});
 
-	it('createDevTransformPlugins loads server-side page metadata through the shared HMR server-module path', async () => {
-		const importServerModule = createImportServerModuleMock({
-			config: {
-				requires: ['react', './client-entry.ts'],
-			},
-		});
-		const strategy = new ReactHmrStrategy({
-			integrationOf: () => undefined,
-			context: createMockContext({
-				importServerModule,
-			}),
-			pageMetadataCache: createPageMetadataCache(),
-		});
-
-		await strategy.createDevTransformPlugins(path.resolve('/tmp/src/pages/index.tsx'));
-
-		expect(importServerModule).toHaveBeenCalledWith(path.resolve('/tmp/src/pages/index.tsx'));
-	});
-
 	it('process only broadcasts the changed watched entrypoint update', async () => {
 		const changedEntrypoint = path.resolve('/tmp/src/pages/react-lab.react.tsx');
 		const otherEntrypoint = path.resolve('/tmp/src/pages/react-content.mdx');
@@ -298,7 +275,6 @@ describe('ReactHmrStrategy', () => {
 				getWatchedFiles: () => watchedFiles,
 			}),
 			pageMetadataCache: createPageMetadataCache({
-				getDeclaredModules: () => [],
 				ownsEntrypoint: (entrypointPath) => entrypointPath === changedEntrypoint,
 				initialOwnedEntrypoints: [changedEntrypoint],
 			}),
@@ -335,7 +311,6 @@ describe('ReactHmrStrategy', () => {
 				getWatchedFiles: () => watchedFiles,
 			}),
 			pageMetadataCache: createPageMetadataCache({
-				getDeclaredModules: () => [],
 				initialOwnedEntrypoints: [entrypointA, entrypointB],
 			}),
 			getMdxLoaderPlugin: () => ({ name: 'mdx-loader', setup: () => {} }),
@@ -373,7 +348,6 @@ describe('ReactHmrStrategy', () => {
 				getWatchedFiles: () => watchedFiles,
 			}),
 			pageMetadataCache: createPageMetadataCache({
-				getDeclaredModules: () => [],
 				ownsEntrypoint: (entrypointPath) => entrypointPath === changedEntrypoint,
 				initialOwnedEntrypoints: [changedEntrypoint, path.resolve('/tmp/src/pages/dashboard.tsx')],
 			}),
@@ -404,7 +378,6 @@ describe('ReactHmrStrategy', () => {
 				getWatchedFiles: () => watchedFiles,
 			}),
 			pageMetadataCache: createPageMetadataCache({
-				getDeclaredModules: () => [],
 				ownsEntrypoint: (entrypointPath) => entrypointPath === changedEntrypoint,
 				initialOwnedEntrypoints: [changedEntrypoint],
 			}),
@@ -438,7 +411,6 @@ describe('ReactHmrStrategy', () => {
 				getWatchedFiles: () => watchedFiles,
 			}),
 			pageMetadataCache: createPageMetadataCache({
-				getDeclaredModules: () => [],
 				initialOwnedEntrypoints: [pageEntrypoint, path.resolve('/tmp/src/pages/dashboard.tsx')],
 			}),
 		});
@@ -542,7 +514,6 @@ describe('ReactHmrStrategy', () => {
 					}),
 				}),
 				pageMetadataCache: createPageMetadataCache({
-					getDeclaredModules: () => [],
 					ownsEntrypoint: (entrypointPath) =>
 						entrypointPath === entrypointA || entrypointPath === entrypointB,
 				}),
@@ -582,7 +553,6 @@ describe('ReactHmrStrategy', () => {
 					}),
 				}),
 				pageMetadataCache: createPageMetadataCache({
-					getDeclaredModules: () => [],
 					ownsEntrypoint: (entrypointPath) => entrypointPath === entrypointA,
 				}),
 			});
@@ -616,7 +586,6 @@ describe('ReactHmrStrategy', () => {
 					}),
 				}),
 				pageMetadataCache: createPageMetadataCache({
-					getDeclaredModules: () => [],
 					initialOwnedEntrypoints: [entrypointA, entrypointB],
 					ownsEntrypoint: (entrypointPath) =>
 						entrypointPath === entrypointA ||
@@ -659,7 +628,6 @@ describe('ReactHmrStrategy', () => {
 					}),
 				}),
 				pageMetadataCache: createPageMetadataCache({
-					getDeclaredModules: () => [],
 					initialOwnedEntrypoints: [entrypointA, entrypointB],
 					ownsEntrypoint: (entrypointPath) =>
 						entrypointPath === entrypointA || entrypointPath === entrypointB,
@@ -709,7 +677,6 @@ describe('ReactHmrStrategy', () => {
 					}),
 				}),
 				pageMetadataCache: createPageMetadataCache({
-					getDeclaredModules: () => [],
 					initialOwnedEntrypoints: [entrypointA, entrypointB],
 					ownsEntrypoint: (entrypointPath) =>
 						entrypointPath === entrypointA ||
@@ -779,7 +746,6 @@ describe('ReactHmrStrategy', () => {
 					}),
 				}),
 				pageMetadataCache: createPageMetadataCache({
-					getDeclaredModules: () => [],
 					ownsEntrypoint: (entrypointPath) =>
 						entrypointPath === entrypointA || entrypointPath === entrypointB,
 				}),

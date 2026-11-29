@@ -21,7 +21,6 @@ import {
 import type { AssetProcessingIntegration, AssetProcessingService } from '@ecopages/core/integration';
 import { createIslandEntrySource } from './hydration-island-entry-source.ts';
 import { createPageEntrySource } from './hydration-page-entry-source.ts';
-import { collectDeclaredModulesInConfig } from '../client-graph/declared-modules.ts';
 import type { BundleService } from '../bundling/bundle.ts';
 import type { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
@@ -197,20 +196,14 @@ export class HydrationAssetService {
 	async collectAppBrowserClientBuildEntries(islands: IslandInput[]): Promise<PageClientBuildEntry[]> {
 		const uniqueIslands = this.uniqueIslands(islands);
 		const groupedEntrypointFiles = [...new Set(uniqueIslands.map(({ file }) => file))];
-		const groupedDeclaredModules = [
-			...new Set(uniqueIslands.flatMap(({ config }) => collectDeclaredModulesInConfig(config))),
-		];
 		const entries: PageClientBuildEntry[] = [];
 
 		for (const island of uniqueIslands) {
 			const componentName = this.getIslandBundleName(island.file);
-			const declaredModules = collectDeclaredModulesInConfig(island.config);
 			const bundleOptions = await this.config.bundleService.createBundleOptions(
 				componentName,
-				declaredModules,
 				island.file,
 				groupedEntrypointFiles,
-				groupedDeclaredModules,
 			);
 			const hydrationName = this.getIslandHydrationName(componentName, this.getIslandComponentKey(island));
 			const hydrationScript = this.createIslandHydrationScript(island, island.file, false);
@@ -347,24 +340,19 @@ export class HydrationAssetService {
 	 *
 	 * @param pagePath - Absolute file path of the page
 	 * @param isMdx - Whether the page is an MDX file
-	 * @param declaredModules - Explicitly declared browser module specifiers
 	 */
-	async createPageBrowserGraphDependencies(
-		pagePath: string,
-		isMdx: boolean,
-		declaredModules: string[],
-	): Promise<AssetDefinition[]> {
+	async createPageBrowserGraphDependencies(pagePath: string, isMdx: boolean): Promise<AssetDefinition[]> {
 		const componentName = `ecopages-react-${BigInt(`0x${contentHash(this.toSourceKey(pagePath), 16)}`).toString()}`;
 		const hmrManager = this.config.assetProcessingService?.getHmrManager();
 		const hmrEnabled = hmrManager?.isEnabled() ?? false;
 		if (hmrEnabled) {
-			this.config.hmrPageMetadataCache?.setDeclaredModules(pagePath, declaredModules);
+			this.config.hmrPageMetadataCache?.markOwnedEntrypoint(pagePath);
 		}
 
 		const importPath = await this.resolveAssetImportPath(pagePath, componentName);
 		const pageModuleUrlExpression = hmrEnabled ? JSON.stringify(importPath) : 'import.meta.url';
 		const bundleOptions = {
-			...(await this.config.bundleService.createBundleOptions(componentName, declaredModules, pagePath)),
+			...(await this.config.bundleService.createBundleOptions(componentName, pagePath)),
 			splitting: true,
 		};
 		const dependencies = await this.createPageDependencies({

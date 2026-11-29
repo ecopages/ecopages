@@ -198,7 +198,7 @@ export default eco.page<{ entry: Entry }, JsxRenderable>({
 });
 ```
 
-Return `getEntryDependencies` alone when the Page has no relative assets of its own. Combine Page-local `scripts`, `stylesheets`, or `modules` with `mergePageDependencies()` so each file keeps ownership.
+Return `getEntryDependencies` alone when the Page has no relative assets of its own. Combine Page-local `scripts` or `stylesheets` with `mergePageDependencies()` so each file keeps ownership.
 
 ### Hydratable React Pages
 
@@ -244,7 +244,7 @@ import './weather-app.css';
 
 `getComponent()` lazy-loads one MDX module per slug and returns the default component with loader-attributed `config` attached. Pair that with `getEntryDependencies()` on the catch-all page so only the active entry contributes to the Page Browser Graph.
 
-`getEntryDependencies(slug)` returns `{ components: [entry] }`. It does not copy `config.dependencies` and does not set `ownerFile`. Relative `scripts`, `stylesheets`, and `modules` declared on the MDX module resolve from that Component's identity rather than the catch-all route.
+`getEntryDependencies(slug)` returns `{ components: [entry] }`. It does not copy `config.dependencies` and does not set `ownerFile`. Relative `scripts` and `stylesheets` declared on the MDX module resolve from that Component's identity rather than the catch-all route.
 
 Combine Page-local relative assets with `mergePageDependencies()`. Object-spread of the two bags copies `ownerFile` onto the other side's relative paths:
 

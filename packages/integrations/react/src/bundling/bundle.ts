@@ -21,8 +21,6 @@ import {
 	isProductionRuntime,
 } from '@ecopages/core/build';
 import type { EcoBuildPlugin, IntegrationRuntimeContext } from '@ecopages/core/integration';
-import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
-import { getReactBrowserPackages } from './bootstrap-package-paths.ts';
 
 /**
  * Configuration for the BundleService.
@@ -31,18 +29,7 @@ export interface BundleServiceConfig {
 	rootDir: string;
 	appConfig: IntegrationRuntimeContext['appConfig'];
 	hostIntegrationName: string;
-	routerAdapter?: ReactRouterAdapter;
 	getMdxLoaderPlugin?: () => EcoBuildPlugin;
-}
-
-/**
- * Packages whose imports the client-graph boundary keeps whatever a module's declared `modules` say.
- *
- * @remarks
- * Hydration needs core and every package React's browser entries import, the configured router included.
- */
-export function getReactClientGraphAllowSpecifiers(routerAdapter?: ReactRouterAdapter): string[] {
-	return ['@ecopages/core', ...getReactBrowserPackages(routerAdapter)];
 }
 
 /**
@@ -99,15 +86,12 @@ export class BundleService {
 	 * like any other import.
 	 *
 	 * @param componentName - Generated unique component name for output naming
-	 * @param declaredModules - Explicitly declared browser module specifiers
 	 * @returns Bundle options object for the build adapter
 	 */
 	async createBundleOptions(
 		componentName: string,
-		declaredModules: string[],
 		entrypointFile?: string,
 		groupedEntrypointFiles?: readonly string[],
-		groupedDeclaredModules?: readonly string[],
 	): Promise<Record<string, unknown>> {
 		return {
 			mainFields: ['module', 'browser', 'main'],
@@ -116,29 +100,19 @@ export class BundleService {
 				minify: true,
 				treeshaking: true,
 			}),
-			plugins: this.createClientBuildPlugins({
-				declaredModules,
-				entrypointFile,
-				groupedEntrypointFiles,
-				groupedDeclaredModules,
-			}),
+			plugins: this.createClientBuildPlugins({ entrypointFile, groupedEntrypointFiles }),
 		};
 	}
 
 	private createClientBuildPlugins(options: {
-		declaredModules: string[];
 		entrypointFile?: string;
 		groupedEntrypointFiles?: readonly string[];
-		groupedDeclaredModules?: readonly string[];
 	}): EcoBuildPlugin[] {
 		const graphBoundaryPlugin = createClientGraphBoundaryPlugin({
 			projectRoot: this.config.appConfig?.absolutePaths?.projectDir ?? this.config.rootDir,
 			absWorkingDir: this.config.rootDir,
 			entrypointFile: options.entrypointFile,
 			groupedEntrypointFiles: options.groupedEntrypointFiles,
-			groupedDeclaredModules: options.groupedDeclaredModules,
-			declaredModules: options.declaredModules,
-			alwaysAllowSpecifiers: getReactClientGraphAllowSpecifiers(this.config.routerAdapter),
 		});
 
 		const mdxPlugin = this.getMdxLoaderPlugin();

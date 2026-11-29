@@ -442,13 +442,6 @@ export type EcoComponentDependencies = {
 	stylesheets?: Array<string | EcoComponentStylesheetEntry>;
 	scripts?: Array<string | EcoComponentScriptEntry>;
 	/**
-	 * Browser module declarations resolved from node_modules.
-	 *
-	 * Supports grammar entries such as `react-aria-components{Table,Select}`
-	 * to express explicit module imports for client bundles.
-	 */
-	modules?: string[];
-	/**
 	 * Child components whose assets and foreign-child graph are collected transitively.
 	 * Each entry must be an `eco.component()`, `eco.layout()`, or `eco.html()` result
 	 * with bound component identity.

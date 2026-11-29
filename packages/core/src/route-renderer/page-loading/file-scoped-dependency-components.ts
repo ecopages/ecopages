@@ -4,7 +4,10 @@ import { path } from '@ecopages/file-system/path';
 import { contentHash } from '../../utils/content-hash.ts';
 import { bindComponentIdentity, getComponentIdentity, getComponentOwner } from '../../eco/component-identity.ts';
 import { resolveDiscoveredWatchFiles, resolveInferredStylesheets } from '../../eco/discovered-dependency-paths.ts';
-import { listFileOwnedDependencyContributions } from '../../eco/page-dependency-contributions.ts';
+import {
+	assertNoRemovedModules,
+	listFileOwnedDependencyContributions,
+} from '../../eco/page-dependency-contributions.ts';
 
 /**
  * Attaches canonical file-backed identity to one component config.
@@ -31,16 +34,17 @@ export function attachEcoFileMetadataToConfig(
 export function createFileScopedDependencyComponent(options: {
 	ownerFile: string;
 	integrationName: string;
-	dependencies: Pick<EcoComponentDependencies, 'scripts' | 'stylesheets' | 'modules'>;
+	dependencies: Pick<EcoComponentDependencies, 'scripts' | 'stylesheets'>;
 }): Partial<EcoComponent> | undefined {
-	const { scripts, stylesheets, modules } = options.dependencies;
-	if (!scripts?.length && !stylesheets?.length && !modules?.length) {
+	assertNoRemovedModules(options.ownerFile, options.dependencies);
+	const { scripts, stylesheets } = options.dependencies;
+	if (!scripts?.length && !stylesheets?.length) {
 		return undefined;
 	}
 
 	return {
 		config: attachEcoFileMetadataToConfig(
-			{ dependencies: { scripts, stylesheets, modules } },
+			{ dependencies: { scripts, stylesheets } },
 			options.ownerFile,
 			options.integrationName,
 		),

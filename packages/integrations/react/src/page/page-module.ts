@@ -16,8 +16,6 @@ import {
 	type EcoPageFile,
 } from '@ecopages/core';
 import { contentHash } from '@ecopages/core/build';
-import { someInConfigTree } from '../client-graph/component-config-traversal.ts';
-import { collectPageDeclaredModulesFromModule } from '../client-graph/declared-modules.ts';
 
 /**
  * Configuration for the PageModuleService.
@@ -68,27 +66,7 @@ export class PageModuleService {
 		);
 	}
 
-	hasModulesInConfig(config: EcoComponentConfig | undefined): boolean {
-		return someInConfigTree(
-			config,
-			(node) => node.dependencies?.modules?.some((entry) => entry.trim().length > 0) ?? false,
-		);
-	}
-
-	shouldHydratePage(
-		pageModule: EcoPageFile<{ config?: EcoComponentConfig }> & { config?: EcoComponentConfig },
-	): boolean {
-		if (this.config.hasRouterAdapter) {
-			return true;
-		}
-
-		const pageConfig = pageModule.default?.config;
-		return this.hasModulesInConfig(pageConfig) || this.hasModulesInConfig(pageModule.config);
-	}
-
-	collectPageDeclaredModules(
-		pageModule: EcoPageFile<{ config?: EcoComponentConfig }> & { config?: EcoComponentConfig },
-	): string[] {
-		return collectPageDeclaredModulesFromModule(pageModule);
+	shouldHydratePage(): boolean {
+		return this.config.hasRouterAdapter;
 	}
 }

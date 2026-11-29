@@ -32,7 +32,6 @@ test('prepared component graph records ownership, direct dependencies, and visib
 	assert.deepEqual(rootNode?.ownAssets, {
 		scripts: root.config?.dependencies?.scripts,
 		stylesheets: root.config?.dependencies?.stylesheets,
-		modules: root.config?.dependencies?.modules,
 	});
 
 	graphBuilder.addRoots([{ component: leaf }]);

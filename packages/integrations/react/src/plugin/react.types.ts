@@ -14,8 +14,7 @@ export type ReactPluginOptions = {
 	dependencies?: AssetDefinition[];
 	/**
 	 * When true, always emit the page browser graph / hydration assets for React
-	 * page entries, even when the page does not declare `dependencies.modules`
-	 * and no router adapter is configured.
+	 * page entries, even when no router adapter is configured.
 	 *
 	 * @remarks
 	 * This does not skip the client-graph AST boundary. Server-only

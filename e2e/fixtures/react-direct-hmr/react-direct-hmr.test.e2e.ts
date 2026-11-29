@@ -61,8 +61,10 @@ test.describe('A React Page without a router and a foreign Lit Component, in dev
 		const litCounter = page.locator('[data-testid="static"] lit-counter');
 		await expect(litCounter).toHaveAttribute('count', '5', { timeout: HMR_TIMEOUT_MS });
 		expect(await litCounter.evaluate((element) => element.shadowRoot?.textContent?.trim())).toBe('5');
-		expect(
-			await page.evaluate(() => (window.__ECO_PAGES__?.page?.props as { count?: number } | undefined)?.count),
-		).toBe(5);
+		await expect
+			.poll(() =>
+				page.evaluate(() => (window.__ECO_PAGES__?.page?.props as { count?: number } | undefined)?.count),
+			)
+			.toBe(5);
 	});
 });

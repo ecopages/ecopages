@@ -88,9 +88,10 @@ export class DevTransformBundler {
 			entrypoints: { [entryKey]: normalized },
 			outdir: tempDir,
 			naming: '[name].js',
-			plugins: [createDevTransformExternalizeImportsPlugin(), ...pagePlugins],
+			plugins: [createDevTransformExternalizeImportsPlugin(this.appConfig.rootDir), ...pagePlugins],
 			minify: false,
 			workerEntries: false,
+			importAttributes: true,
 		});
 
 		assertBuildSucceeded(result, `[dev-transform] Transpile failed for ${normalized}`);

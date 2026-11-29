@@ -4,6 +4,7 @@
 export type EcoBuildOnResolveArgs = {
 	path: string;
 	importer?: string;
+	attributes?: Readonly<Record<string, string>>;
 };
 
 /**
@@ -15,6 +16,8 @@ export type EcoBuildOnResolveArgs = {
 export type EcoBuildOnResolveResult = {
 	path?: string;
 	external?: boolean;
+	/** Replaces the import's attributes. An empty object removes them. */
+	attributes?: Record<string, string>;
 };
 
 /**

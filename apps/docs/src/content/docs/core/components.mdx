@@ -84,6 +84,8 @@ dependencies: {
 
 On React sites, a bare side-effect import (`import '@scope/pkg/define-element'`) in a component, page, layout, script or helper stays in the browser bundle, whichever folder the file is in. Only `.server` modules and Node built-ins (`node:fs` or `fs`) are removed from the browser build. A server-only package such as `pg` stays, and the build fails with a `[browser-build] Node builtin` error that names your module, the chain of packages to the built-in and the `.server` fix. Stylesheet imports are delivered by Ecopages as CSS. `dependencies.modules` is not needed to keep a bare import.
 
+Bundled Browser Script files can import local JSON as ES modules, including `import data from './data.json' with { type: 'json' }`. In development, changing the JSON gives the importer a new module URL.
+
 ### Troubleshooting custom element SSR
 
 - **Host renders empty or never upgrades on the server:** Add `ssr: true` on the registration script in the owning `eco.component()` `dependencies.scripts` entry. Lit and Ecopages JSX preload those entries; a side-effect `import './my.script.ts'` in the wrapper is not required (and duplicates ownership).

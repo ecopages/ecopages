@@ -56,6 +56,10 @@ function firstHeaderValue(value: string | string[] | undefined): string | undefi
 	return first || undefined;
 }
 
+function hasRequestBody(req: IncomingMessage): boolean {
+	return req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) > 0;
+}
+
 /**
  * The origin a request's URL carries: the `Host` the visitor sent, or the listen origin when there is none.
  * Shared by the HTTP bridge and the WebSocket upgrade, so both give a handler the same origin.
@@ -206,9 +210,7 @@ export class NodeHttpRequestBridge {
 			headers,
 		};
 
-		const hasBodyFraming =
-			req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) > 0;
-		if (method !== 'GET' && method !== 'HEAD' && hasBodyFraming) {
+		if (method !== 'GET' && method !== 'HEAD' && hasRequestBody(req)) {
 			let cancelled = false;
 			let settled = false;
 			let onData: ((chunk: Buffer) => void) | undefined;
@@ -285,6 +287,9 @@ export class NodeHttpRequestBridge {
 	 * `Headers.forEach` yields every `Set-Cookie` value as a separate entry, so
 	 * writing them one by one would let each overwrite the previous. They are
 	 * collected with `getSetCookie()` and written as a single array value.
+	 *
+	 * An error response sent before Node has received the complete upload closes
+	 * the connection. A client can then send its next request on a fresh socket.
 	 */
 	public async sendNodeResponse(res: ServerResponse, response: Response): Promise<void> {
 		res.statusCode = response.status;
@@ -292,6 +297,9 @@ export class NodeHttpRequestBridge {
 		response.headers.forEach((value, key) => {
 			if (key !== 'set-cookie') res.setHeader(key, value);
 		});
+		if (response.status >= 400 && !res.req.complete && hasRequestBody(res.req)) {
+			res.setHeader('connection', 'close');
+		}
 
 		const setCookies = response.headers.getSetCookie();
 		if (setCookies.length > 0) res.setHeader('set-cookie', setCookies);

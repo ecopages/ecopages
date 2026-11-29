@@ -28,6 +28,28 @@ afterEach(() => {
 });
 
 describe('DevTransformServer', () => {
+	it.each([
+		"export { default, count } from './data.json' with { type: 'json' };",
+		"import data from './data.json' with { type: 'json' }; export default data;",
+		"export const data = () => import('./data.json', { with: { type: 'json' } });",
+	])('serves attributed JSON imports as JavaScript modules from %s', async (source) => {
+		const rootDir = createTempRoot('dev-transform-json-attributes');
+		const script = path.join(rootDir, 'src/example.script.ts');
+		fileSystem.write(script, source);
+		fileSystem.write(path.join(rootDir, 'src/data.json'), '{"count":1}');
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const server = new DevTransformServer({ appConfig: config });
+		const response = await server.tryHandleRequest(new Request(`http://localhost${server.registerModule(script)}`));
+
+		expect(response?.status).toBe(200);
+		const code = await response!.text();
+		const jsonUrl = /["']([^"']+data\.json\?v=[^"']+)["']/.exec(code)?.[1];
+		expect(jsonUrl).toBeDefined();
+		expect(code).not.toMatch(/\bwith\b/);
+		const json = await server.tryHandleRequest(new Request(`http://localhost${jsonUrl}`));
+		expect(json?.headers.get('Content-Type')).toBe('application/javascript');
+	});
+
 	it('serves versioned JSON imports with the browser build’s default and named exports', async () => {
 		const rootDir = createTempRoot('dev-transform-json');
 		const script = path.join(rootDir, 'src/example.script.ts');

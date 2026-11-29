@@ -130,7 +130,7 @@ The diagram shows a browser request; a server request takes the manifest's `serv
 
 ## The Rolldown bridge
 
-`createRolldownPluginBridge()` in `build/rolldown/rolldown-plugin-bridge.ts` turns the ordered `EcoBuildPlugin[]` into Rolldown plugins: one per registered handler, named after its `EcoBuildPlugin`, in the order of the list and of the handlers inside each plugin. The Rolldown adapter first filters the request's plugins by `environments` again, then runs the bridge for every build, so registrations never carry over between builds.
+`createRolldownPluginBridge()` in `build/rolldown/rolldown-plugin-bridge.ts` turns the ordered `EcoBuildPlugin[]` into Rolldown plugins: one per registered handler, named after its `EcoBuildPlugin`, in the order of the list and of the handlers inside each plugin. The Rolldown adapter first filters the request's plugins by `environments` again, then runs the bridge for every build, so registrations never carry over between builds. With `importAttributes` enabled on a build request, resolve hooks receive the import's attributes and can replace them. An empty replacement removes the attributes.
 
 The bridge runs every `setup` up front. Each handler's `filter` and `exclude` become the native hook filter of its own Rolldown plugin, so Rolldown calls into JavaScript only for ids that handler matches, and stops asking at the first `resolveId` or `load` that answers.
 

@@ -173,6 +173,7 @@ describe('RouteModuleBuildCache', () => {
 			external: [['react'], ['react-dom']],
 			jsx: [{ importSource: 'react' }, { importSource: 'preact' }],
 			workerEntries: [true, false],
+			importAttributes: [true, false],
 			ssrScriptEntries: [true, false],
 			packageChunks: [{ minSize: 1 }, { minSize: 2 }],
 			stylesheets: [

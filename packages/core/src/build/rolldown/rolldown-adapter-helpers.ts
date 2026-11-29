@@ -617,6 +617,7 @@ async function buildRolldownInputOptions(
 				}),
 		experimental: {
 			nativeMagicString: true,
+			importAttributes: options.importAttributes,
 		},
 		plugins: await buildRolldownInputPlugins(options, contextRoot, outdir, rolldownPlatform, watchFiles),
 	};

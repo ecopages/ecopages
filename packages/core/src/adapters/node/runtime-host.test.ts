@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { createServer, request as httpRequest, type Server } from 'node:http';
+import { Agent, createServer, request as httpRequest, type Server } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -270,6 +270,52 @@ describe('NodeRuntimeHost', () => {
 
 			expect(result.status).toBe(200);
 		});
+	});
+
+	it.each([403, 413])('closes an unfinished upload on HTTP %i before the next request', async (status) => {
+		const host = new NodeRuntimeHost(new NodeHttpRequestBridge());
+		const server = await host.start({
+			hostPolicy: anyHostPolicy,
+			hostname: '127.0.0.1',
+			port: 0,
+			handleRequest: async (request) =>
+				request.method === 'POST' ? new Response('refused', { status }) : new Response('ok'),
+		});
+		const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+		const { port } = server.address() as AddressInfo;
+		const options = { host: '127.0.0.1', port, agent };
+
+		try {
+			const refusal = await new Promise<{ status: number | undefined; connection: string | undefined }>(
+				(resolve, reject) => {
+					const upload = httpRequest(
+						{ ...options, method: 'POST', headers: { 'Content-Length': 20 * 1024 * 1024 } },
+						(res) => {
+							res.resume();
+							res.on('end', () =>
+								resolve({ status: res.statusCode, connection: res.headers.connection }),
+							);
+						},
+					);
+					upload.on('error', reject);
+					upload.write('first chunk');
+				},
+			);
+			expect(refusal).toEqual({ status, connection: 'close' });
+
+			const nextStatus = await new Promise<number | undefined>((resolve, reject) => {
+				httpRequest(options, (res) => {
+					res.resume();
+					res.on('end', () => resolve(res.statusCode));
+				})
+					.on('error', reject)
+					.end();
+			});
+			expect(nextStatus).toBe(200);
+		} finally {
+			agent.destroy();
+			await host.stop(server);
+		}
 	});
 
 	it('delivers a QUERY request body to the handler through the bound server', async () => {

@@ -5,13 +5,17 @@ import { path } from '@ecopages/file-system/path';
 
 import { originalPositionFor, TraceMap, type SourceMapInput } from '@jridgewell/trace-mapping';
 import MagicString from 'magic-string';
-import { rolldown, type LoadResult, type Plugin, type ResolveIdResult } from 'rolldown';
+import { rolldown, type LoadResult, type Plugin, type ResolveIdExtraOptions, type ResolveIdResult } from 'rolldown';
 import { afterEach, beforeEach, test } from 'vitest';
 import { createRolldownPluginBridge, type WatchFilesByModule } from './rolldown-plugin-bridge.ts';
 import { toRolldownModuleId } from './rolldown-module-id.ts';
 import type { EcoBuildPlugin } from '../contracts/build-types.ts';
 
-type ResolveHook = (source: string, importer?: string) => Promise<ResolveIdResult>;
+type ResolveHook = (
+	source: string,
+	importer: string | undefined,
+	options: ResolveIdExtraOptions,
+) => Promise<ResolveIdResult>;
 type LoadHook = (this: unknown, id: string) => Promise<LoadResult>;
 type TransformHook = (code: string, id: string) => Promise<{ code: string; map?: unknown } | null>;
 
@@ -20,7 +24,13 @@ function hookHandler(hook: Plugin['resolveId'] | Plugin['load'] | Plugin['transf
 }
 
 function callResolveId(plugin: Plugin, source: string, importer?: string): Promise<ResolveIdResult> {
-	return (hookHandler(plugin.resolveId) as ResolveHook)(source, importer);
+	return (hookHandler(plugin.resolveId) as ResolveHook)(source, importer, {
+		kind: 'import-statement',
+		isEntry: importer === undefined,
+		attributes: {},
+		importerRawId: importer,
+		importerAttributes: {},
+	});
 }
 
 function callLoad(plugin: Plugin, id: string): Promise<LoadResult> {

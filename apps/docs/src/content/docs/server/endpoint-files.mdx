@@ -206,7 +206,7 @@ See [Deployment](/docs/reference/deployment) for the build steps.
 
 ## Literal file extensions
 
-A route can carry a literal file extension, with the same matching and ranking as Explicit Routes:
+A route can carry a literal file extension, matched like an Explicit Route and ranked with every other Filesystem Route:
 
 - a static name: `src/pages/feed.xml.api.ts` answers `/feed.xml`
 - a suffix after a param: `src/pages/products/[handle].md.api.ts` answers `/products/<handle>.md`, and `/products/<handle>` keeps rendering the Page `[handle].tsx`

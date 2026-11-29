@@ -71,16 +71,9 @@ export type ImportSite = {
 	declaration?: Record<string, unknown>;
 };
 
-type SpecifierSite = {
-	literal: StringLiteralNode;
-	declaration?: Record<string, unknown>;
-	/** The `import(...)` call of a dynamic import. */
-	expression?: { start: number; end: number };
-};
-
 /** The import, re-export and literal dynamic import sites of a parsed module. */
 export function collectImportSites(program: unknown): readonly ImportSite[] {
-	const sites: SpecifierSite[] = [];
+	const sites: ImportSite[] = [];
 	const walk = (node: unknown): void => {
 		if (!isRecord(node)) {
 			return;
@@ -93,14 +86,24 @@ export function collectImportSites(program: unknown): readonly ImportSite[] {
 		) {
 			const literal = readStringLiteral(node.source);
 			if (literal) {
-				sites.push({ literal, declaration: node });
+				sites.push({
+					specifier: literal.value,
+					literal: { start: literal.start, end: literal.end },
+					isTypeOnly: node.importKind === 'type' || node.exportKind === 'type',
+					declaration: node,
+				});
 			}
 		}
 
 		if (node.type === 'ImportExpression') {
 			const literal = readStringLiteral(node.source);
 			if (literal && typeof node.start === 'number' && typeof node.end === 'number') {
-				sites.push({ literal, expression: { start: node.start, end: node.end } });
+				sites.push({
+					specifier: literal.value,
+					literal: { start: literal.start, end: literal.end },
+					isTypeOnly: false,
+					expression: { start: node.start, end: node.end },
+				});
 			}
 		}
 
@@ -116,16 +119,7 @@ export function collectImportSites(program: unknown): readonly ImportSite[] {
 	};
 
 	walk(program);
-	return sites.map((site) => ({
-		specifier: site.literal.value,
-		literal: { start: site.literal.start, end: site.literal.end },
-		isTypeOnly:
-			site.declaration?.importKind === 'type' ||
-			site.declaration?.exportKind === 'type' ||
-			(site.declaration?.type === 'ExportAllDeclaration' && site.declaration?.exportKind === 'type'),
-		expression: site.expression,
-		declaration: site.declaration,
-	}));
+	return sites;
 }
 
 type ResolvedSpecifier = {
@@ -225,17 +219,13 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 		lang: path.extname(normalizedSource).endsWith('x') ? 'tsx' : 'ts',
 	});
 
-	const sites: SpecifierSite[] = [...collectImportSites(parseResult.program)].map((site) => ({
-		literal: { start: site.literal.start, end: site.literal.end, value: site.specifier },
-		declaration: site.declaration,
-		expression: site.expression,
-	}));
+	const sites = collectImportSites(parseResult.program);
 
 	const edits: ImportEdit[] = rewriteWorkerUrls(parseResult.program, options, normalizedSource, dependencies);
 	const resolvedSpecifiers = await Promise.all(
 		sites.map((site) =>
 			resolveImportSpecifier({
-				specifier: site.literal.value,
+				specifier: site.specifier,
 				sourcePath: normalizedSource,
 				srcDir: options.srcDir,
 				projectRoot: options.projectRoot,
@@ -261,7 +251,7 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 			edits.push(interop);
 			continue;
 		}
-		if (resolved.specifier === site.literal.value) {
+		if (resolved.specifier === site.specifier) {
 			continue;
 		}
 
@@ -359,7 +349,7 @@ function readName(node: unknown): string | undefined {
  * keeps its form.
  */
 function rewriteCommonJsSite(
-	site: SpecifierSite,
+	site: ImportSite,
 	quotedSpecifier: string,
 	index: number,
 	sourcePath: string,

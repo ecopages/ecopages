@@ -829,12 +829,26 @@ describe('RouteRegistry', () => {
 			expect(match('/docs/icon.svg')).toBeNull();
 		});
 
-		test('ranks overlapping file routes by the same specificity score as Explicit Routes', async () => {
-			await writePages(['[area]/[name]/[part].md.api.ts', 'notes/install/[...slug].md.api.ts']);
+		test.each([
+			['.md', '/notes/install/local.md'],
+			['', '/notes/install/local'],
+		])('ranks overlapping routes with the one route order, with extension %p', async (extension, requestPath) => {
+			await writePages([`[area]/[name]/[part]${extension}.api.ts`, `notes/install/[...slug]${extension}.api.ts`]);
 			const registry = createRegistry({ pagesDir, templatesExt: ['.tsx'] });
 			await registry.init();
-			expect(registry.matchRequest('http://localhost:3000/notes/install/local.md')?.templateRoute.pathname).toBe(
-				'/notes/install/[...slug].md',
+
+			expect(registry.matchRequest(`http://localhost:3000${requestPath}`)?.templateRoute.pathname).toBe(
+				`/[area]/[name]/[part]${extension}`,
+			);
+		});
+
+		test('ranks routes that claim an extension left to right, as every other route', async () => {
+			await writePages(['[area]/docs/install.md.api.ts', 'notes/[name]/[part].md.api.ts']);
+			const registry = createRegistry({ pagesDir, templatesExt: ['.tsx'] });
+			await registry.init();
+
+			expect(registry.matchRequest('http://localhost:3000/notes/docs/install.md')?.templateRoute.pathname).toBe(
+				'/notes/[name]/[part].md',
 			);
 		});
 

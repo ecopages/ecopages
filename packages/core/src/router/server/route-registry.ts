@@ -126,10 +126,15 @@ function findRouteMatch(matchers: readonly RouteMatcher[], segments: ParsedSegme
 	return null;
 }
 
-function rankFileMatchers(matchers: readonly RouteMatcher[]): RouteMatcher[] {
-	return matchers
-		.filter(({ claimsFileExtension }) => claimsFileExtension)
-		.sort((left, right) => right.pattern.score - left.pattern.score);
+/**
+ * The matchers of the routes that claim a literal file extension, in the order of the route list they come from.
+ *
+ * @remarks
+ * `matchers` is already in match order (`scanTemplateRoutes`: kind, then `compareSpecificity`), so a Filesystem Route
+ * that claims an extension ranks against the others by the same rule as every other Filesystem Route and keeps no order of its own.
+ */
+function selectFileMatchers(matchers: readonly RouteMatcher[]): RouteMatcher[] {
+	return matchers.filter(({ claimsFileExtension }) => claimsFileExtension);
 }
 
 export class RouteRegistry {
@@ -184,7 +189,7 @@ export class RouteRegistry {
 		const productionRoutes = isProductionRuntime() ? loadProductionTemplateRoutes(this.appConfig) : undefined;
 		const routes = productionRoutes ?? (await this.scanTemplateRoutes());
 		const matchers = createRouteMatchers(routes);
-		const fileMatchers = rankFileMatchers(matchers);
+		const fileMatchers = selectFileMatchers(matchers);
 		if (!productionRoutes) this.checkPublicAssets(fileMatchers);
 		this.useTemplateRoutes(routes, matchers, fileMatchers);
 		appLogger.debug('RouteRegistry initialized', this.templateRouteList);
@@ -194,7 +199,7 @@ export class RouteRegistry {
 	private useTemplateRoutes(
 		routes: TemplateRoute[],
 		matchers: readonly RouteMatcher[] = createRouteMatchers(routes),
-		fileMatchers: readonly RouteMatcher[] = rankFileMatchers(matchers),
+		fileMatchers: readonly RouteMatcher[] = selectFileMatchers(matchers),
 	): void {
 		this.templateRouteList = routes;
 		this.routeMatchers = [...matchers];

@@ -13,6 +13,7 @@ import { RESOLVED_ASSETS_DIR } from '../../constants.ts';
 import { compileStylesheetModule } from '../../assets/asset-processing-service/processors/stylesheet/stylesheet-module.ts';
 import { resolveWorkspacePackageWatchRoots } from '../../watchers/workspace-package-watch-roots.ts';
 import { resolveDevTransformModuleSourcePath, resolveDevTransformModuleUrl } from './dev-transform-url.ts';
+import { scanBrowserGraphEntries, type BrowserGraphScan } from './dev-browser-graph-scan.ts';
 import type { DevTransformBundleContributor } from './types.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 
@@ -65,6 +66,8 @@ export class DevTransformServer {
 	private readonly extraModuleRoots: readonly string[];
 	private readonly stylesheetKinds: StylesheetKinds;
 	private readonly installStamp: DevTransformInstallStamp;
+	/** The browser graph scan of the current startup, or `undefined` before it ran or after it was invalidated. */
+	private browserGraphScan?: BrowserGraphScan;
 
 	constructor(options: DevTransformServerOptions) {
 		this.appConfig = options.appConfig;
@@ -117,6 +120,46 @@ export class DevTransformServer {
 		this.bundler.addContributor(contributor);
 		const vendorEntries = contributor.getVendorEntries?.();
 		if (vendorEntries) this.vendorRegistry.addKnownEntries(vendorEntries);
+	}
+
+	/**
+	 * Scans the app's browser module graph and builds the complete vendor graph before the first response.
+	 *
+	 * @remarks
+	 * The scan enumerates the bare imports of every entry file the caller provides, typically the Filesystem
+	 * Pages and the `.script.` files under the app source, and joins them with the entries the Integration
+	 * contributors declare and the previous process persisted. Every graph then builds once, so the first
+	 * response is served from the complete graph and no open page reloads for packages that were there all
+	 * along.
+	 *
+	 * After the warmup, a module whose source is unchanged since the scan is enumerated: an import that
+	 * resolves to an entry the graph does not have fails with the enumeration error instead of rebuilding.
+	 * A module that changed, or one the scan could not read, keeps the previous behaviour and may add
+	 * entries when it is first served.
+	 */
+	async warmupBrowserGraph(options: { entryFiles: readonly string[] }): Promise<void> {
+		const scan = await scanBrowserGraphEntries({
+			projectRoot: this.appConfig.rootDir,
+			entryFiles: options.entryFiles,
+		});
+		this.browserGraphScan = scan;
+		this.vendorRegistry.addEntrySources(scan.entrySources);
+		if (scan.unreadable.length > 0) {
+			appLogger.warn(
+				`[dev-transform] The browser graph scan could not read ${scan.unreadable.length} module(s); their package imports are discovered on first load:\n${scan.unreadable.join('\n')}`,
+			);
+		}
+		await this.vendorRegistry.prebuildGraphs();
+		appLogger.debug(
+			`[dev-transform] Browser graph warmup enumerated ${scan.entrySources.length} bare imports across ${scan.visited.size} modules (${scan.unreadable.length} unreadable)`,
+		);
+	}
+
+	/** Whether the scan enumerated `sourcePath` and its source is unchanged since. */
+	private enumeratedFrom(sourcePath: string, sourceHash: string): string | undefined {
+		return this.browserGraphScan?.visited.get(path.resolve(sourcePath)) === sourceHash
+			? path.resolve(sourcePath)
+			: undefined;
 	}
 
 	/**
@@ -182,6 +225,7 @@ export class DevTransformServer {
 		this.cache.clear();
 		this.failedSources.clear();
 		this.sourceGenerations.clear();
+		this.browserGraphScan = undefined;
 		this.vendorRegistry.invalidateAll();
 	}
 
@@ -324,7 +368,9 @@ export class DevTransformServer {
 			fileSystem.hash(normalized) !== sourceHash;
 		const compile: Promise<{ code: string; dependencies?: string[] }> = isStylesheet
 			? this.compileStylesheet(normalized)
-			: this.bundler.transpileModule(normalized, variant);
+			: this.bundler.transpileModule(normalized, variant, {
+					enumeratedFrom: this.enumeratedFrom(normalized, sourceHash),
+				});
 		const promise = compile
 			.then((result) => {
 				if (isStale()) {

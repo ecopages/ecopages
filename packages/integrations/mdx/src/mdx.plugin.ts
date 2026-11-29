@@ -129,6 +129,29 @@ export class MDXPlugin extends IntegrationPlugin<EcoPagesElement> {
 			}),
 		];
 	}
+
+	/**
+	 * Declares the browser entries the integration's compiled modules import.
+	 *
+	 * @remarks
+	 * An MDX compile emits `jsx`/`jsxDEV` calls that import the runtime subpath of its configured
+	 * `jsxImportSource` even when the document imports nothing, so the runtime must be in the vendor
+	 * graph before the first response. The runtime resolves from the app, which configures it.
+	 */
+	override hmr(context: IntegrationRuntimeContext): void {
+		super.hmr(context);
+		const manager = context.runtime.hmr;
+		if (!manager) return;
+		const jsxImportSource = this.compilerOptions.jsxImportSource;
+		manager.registerDevTransformContributor({
+			ownsModule: () => false,
+			getModulePlugins: async () => [],
+			getVendorEntries: () => ({
+				resolveFrom: context.appConfig.rootDir,
+				specifiers: [`${jsxImportSource}/jsx-runtime`, `${jsxImportSource}/jsx-dev-runtime`],
+			}),
+		});
+	}
 }
 
 /**

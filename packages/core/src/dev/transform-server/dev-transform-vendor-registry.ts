@@ -27,6 +27,14 @@ const VENDOR_GRAPH_QUIET_PERIOD_MS = 50;
 const VENDOR_GRAPH_RETRY_BACKOFF_MS = 2_000;
 const VENDOR_ENTRIES_FILE = 'dev-vendor-entries.json';
 
+/** The bare subpaths of `@ecopages/core` that browser code imports, which core declares so generated modules reach them. */
+const CORE_BROWSER_SPECIFIERS = [
+	'@ecopages/core',
+	'@ecopages/core/client',
+	'@ecopages/core/errors',
+	'@ecopages/core/hmr/client/hmr-runtime',
+] as const;
+
 type VendorGraphKey = 'browser-first' | 'module-first';
 
 /** A bare specifier and the directory an importer resolved it from. */
@@ -222,6 +230,10 @@ export class DevTransformVendorRegistry {
 		this.graphs.set('browser-first', createVendorGraph('browser-first', BROWSER_FIRST_VENDOR_CONDITIONS));
 		this.graphs.set('module-first', createVendorGraph('module-first', MODULE_FIRST_VENDOR_CONDITIONS));
 		this.seedPersistedEntries();
+		this.addKnownEntries({
+			resolveFrom: path.fromFileUrl(new URL('.', import.meta.url)),
+			specifiers: CORE_BROWSER_SPECIFIERS,
+		});
 	}
 
 	/**
@@ -249,14 +261,26 @@ export class DevTransformVendorRegistry {
 	 *
 	 * A CommonJS entry is served with `module.exports` as its default export and no named exports, so the import
 	 * rewriter reads named imports of it from the default export.
+	 *
+	 * @param enumeratedFrom - Set when the browser graph scan enumerated `importer` and its source is unchanged
+	 * since. The vendor graph must then already contain the entry, so an import that resolves to an unknown entry
+	 * fails with the enumeration error instead of rebuilding the graph after the first response.
 	 */
-	resolveVendorImport(specifier: string, importer: string): Promise<VendorImport> {
-		return this.resolveVendorEntry(specifier, resolveImporterDir(importer));
+	resolveVendorImport(
+		specifier: string,
+		importer: string,
+		options?: { enumeratedFrom?: string },
+	): Promise<VendorImport> {
+		return this.resolveVendorEntry(specifier, resolveImporterDir(importer), options?.enumeratedFrom);
 	}
 
-	private async resolveVendorEntry(specifier: string, resolveDir: string): Promise<VendorImport> {
+	private async resolveVendorEntry(
+		specifier: string,
+		resolveDir: string,
+		enumeratedFrom?: string,
+	): Promise<VendorImport> {
 		const entryPath = this.resolvePackageEntry(specifier, resolveDir);
-		const { graph, entry } = this.addEntry(specifier, resolveDir, entryPath);
+		const { graph, entry } = this.addEntry(specifier, resolveDir, entryPath, enumeratedFrom);
 		const build = await this.waitForBuildContaining(graph, entry.entryPath);
 		const error = build.errors.get(entry.entryPath);
 		if (error) {
@@ -314,6 +338,36 @@ export class DevTransformVendorRegistry {
 	}
 
 	/**
+	 * Adds the bare-import sources a browser graph scan enumerated, without building.
+	 *
+	 * @remarks
+	 * Each source carries the directory its importer resolved it from, as the persisted entries file stores
+	 * them. A specifier that does not resolve from its directory is skipped; the module answers its own error
+	 * when the browser requests it.
+	 */
+	addEntrySources(sources: readonly { specifier: string; resolveDir: string }[]): void {
+		for (const { specifier, resolveDir } of sources) {
+			const resolved = resolveBarePackageBrowserEntry(this.appConfig.rootDir, specifier, resolveDir);
+			if (resolved) this.addEntry(specifier, resolveDir, resolved.path);
+		}
+	}
+
+	/**
+	 * Builds every graph that has entries and resolves when each finished.
+	 *
+	 * @remarks
+	 * The dev server runs this before it answers, so the first response is served from the complete graph
+	 * instead of scheduling one. A graph without entries does not build.
+	 */
+	async prebuildGraphs(): Promise<void> {
+		await Promise.all(
+			[...this.graphs.values()]
+				.filter((graph) => graph.entries.size > 0)
+				.map((graph) => this.scheduleBuild(graph)),
+		);
+	}
+
+	/**
 	 * Rebuilds every graph on its next request and resolves each known specifier again, keeping the known
 	 * entries.
 	 *
@@ -359,11 +413,16 @@ export class DevTransformVendorRegistry {
 	 * @remarks
 	 * Entries are keyed by the resolved file, so importers that reach one file share its entry and URL; the first
 	 * specifier names the URL, and every specifier and directory pair is kept as a source of the entry.
+	 *
+	 * A new entry for an import the browser graph scan enumerated fails with the enumeration error, because the
+	 * scan should have produced it: the graph is complete before the first response, and only a change to the
+	 * source or the dependencies grows it afterwards.
 	 */
 	private addEntry(
 		specifier: string,
 		resolveDir: string,
 		entryPath: string,
+		enumeratedFrom?: string,
 	): { graph: VendorGraph; entry: VendorEntry } {
 		const graph = this.requireGraph(getVendorGraphKey(specifier));
 		const existing = graph.entries.get(entryPath);
@@ -374,6 +433,15 @@ export class DevTransformVendorRegistry {
 				existing.sources.push({ specifier, resolveDir });
 			}
 			return { graph, entry: existing };
+		}
+
+		if (enumeratedFrom) {
+			throw new Error(
+				`[dev-transform] The browser import "${specifier}" of ${enumeratedFrom} is not in the vendor graph built ` +
+					`from the declared browser entries. The module is unchanged since the startup scan, so the import ` +
+					`should have been enumerated; declare the package in the Integration's getVendorEntries, or report ` +
+					`the scan gap.`,
+			);
 		}
 
 		const entry: VendorEntry = {

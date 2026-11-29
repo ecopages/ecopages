@@ -59,12 +59,74 @@ export type VendorImport = {
 };
 
 /** A module specifier and, for a static import or re-export with a source, the declaration that holds it. */
+export type ImportSite = {
+	specifier: string;
+	/** The bounds of the specifier literal, for rewriters that replace it. */
+	literal: { start: number; end: number };
+	/** `true` for a type-only import or re-export, which carries no runtime import. */
+	isTypeOnly: boolean;
+	/** The `import(...)` call of a dynamic import. */
+	expression?: { start: number; end: number };
+	/** The declaration node, for rewriters that edit it. */
+	declaration?: Record<string, unknown>;
+};
+
 type SpecifierSite = {
 	literal: StringLiteralNode;
 	declaration?: Record<string, unknown>;
 	/** The `import(...)` call of a dynamic import. */
 	expression?: { start: number; end: number };
 };
+
+/** The import, re-export and literal dynamic import sites of a parsed module. */
+export function collectImportSites(program: unknown): readonly ImportSite[] {
+	const sites: SpecifierSite[] = [];
+	const walk = (node: unknown): void => {
+		if (!isRecord(node)) {
+			return;
+		}
+
+		if (
+			node.type === 'ImportDeclaration' ||
+			node.type === 'ExportNamedDeclaration' ||
+			node.type === 'ExportAllDeclaration'
+		) {
+			const literal = readStringLiteral(node.source);
+			if (literal) {
+				sites.push({ literal, declaration: node });
+			}
+		}
+
+		if (node.type === 'ImportExpression') {
+			const literal = readStringLiteral(node.source);
+			if (literal && typeof node.start === 'number' && typeof node.end === 'number') {
+				sites.push({ literal, expression: { start: node.start, end: node.end } });
+			}
+		}
+
+		for (const value of Object.values(node)) {
+			if (Array.isArray(value)) {
+				for (const child of value) {
+					walk(child);
+				}
+			} else {
+				walk(value);
+			}
+		}
+	};
+
+	walk(program);
+	return sites.map((site) => ({
+		specifier: site.literal.value,
+		literal: { start: site.literal.start, end: site.literal.end },
+		isTypeOnly:
+			site.declaration?.importKind === 'type' ||
+			site.declaration?.exportKind === 'type' ||
+			(site.declaration?.type === 'ExportAllDeclaration' && site.declaration?.exportKind === 'type'),
+		expression: site.expression,
+		declaration: site.declaration,
+	}));
+}
 
 type ResolvedSpecifier = {
 	specifier: string;
@@ -157,48 +219,17 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 }> {
 	const normalizedSource = path.resolve(options.sourcePath);
 	const dependencies = new Set<string>();
-	const sites: SpecifierSite[] = [];
 
 	const parseResult = parseModuleSource(normalizedSource, options.code, {
 		sourceType: 'module',
 		lang: path.extname(normalizedSource).endsWith('x') ? 'tsx' : 'ts',
 	});
 
-	const walk = (node: unknown): void => {
-		if (!isRecord(node)) {
-			return;
-		}
-
-		if (
-			node.type === 'ImportDeclaration' ||
-			node.type === 'ExportNamedDeclaration' ||
-			node.type === 'ExportAllDeclaration'
-		) {
-			const literal = readStringLiteral(node.source);
-			if (literal) {
-				sites.push({ literal, declaration: node });
-			}
-		}
-
-		if (node.type === 'ImportExpression') {
-			const literal = readStringLiteral(node.source);
-			if (literal && typeof node.start === 'number' && typeof node.end === 'number') {
-				sites.push({ literal, expression: { start: node.start, end: node.end } });
-			}
-		}
-
-		for (const value of Object.values(node)) {
-			if (Array.isArray(value)) {
-				for (const child of value) {
-					walk(child);
-				}
-			} else {
-				walk(value);
-			}
-		}
-	};
-
-	walk(parseResult.program);
+	const sites: SpecifierSite[] = [...collectImportSites(parseResult.program)].map((site) => ({
+		literal: { start: site.literal.start, end: site.literal.end, value: site.specifier },
+		declaration: site.declaration,
+		expression: site.expression,
+	}));
 
 	const edits: ImportEdit[] = rewriteWorkerUrls(parseResult.program, options, normalizedSource, dependencies);
 	const resolvedSpecifiers = await Promise.all(

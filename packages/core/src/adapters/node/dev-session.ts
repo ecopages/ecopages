@@ -20,6 +20,7 @@ import { HmrManager } from '../shared/hmr/hmr-manager.ts';
 import { ProjectWatcher } from '../../watchers/project-watcher.ts';
 import { entryWatcherOwnsConfig } from '../../dev/development-restart.ts';
 import { attachNodeHttpWebSocketUpgrades } from '../shared/ws/node-http-websocket-upgrades.ts';
+import { collectBrowserGraphEntryFiles } from '../../dev/transform-server/dev-browser-graph-scan.ts';
 
 export type DevSessionOptions = {
 	appConfig: EcoPagesAppConfig;
@@ -85,6 +86,7 @@ export class DevSession {
 		});
 
 		attachHmrToIntegrations(appConfig);
+		await this.warmupBrowserGraph();
 		await startDevWarmup({ appConfig });
 		this.options.configureResponseHandlers();
 
@@ -112,6 +114,22 @@ export class DevSession {
 	public dispose(): Promise<void> {
 		this.disposePromise ??= this.disposeResources();
 		return this.disposePromise;
+	}
+
+	/**
+	 * Scans the app's browser module graph and builds the vendor graph before the first response.
+	 *
+	 * @remarks
+	 * The entries are the source files of the Page Filesystem Routes and every `.script.` file under the
+	 * app source. `requestReadiness` resolves after this, so a request waits for the graph.
+	 */
+	private async warmupBrowserGraph(): Promise<void> {
+		await this.hmrManager.warmupBrowserGraph(
+			collectBrowserGraphEntryFiles({
+				srcDir: this.options.appConfig.absolutePaths.srcDir,
+				pageFiles: this.options.requestPipeline.listPageSourceFiles(),
+			}),
+		);
 	}
 
 	private async disposeResources(): Promise<void> {

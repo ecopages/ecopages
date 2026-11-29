@@ -56,8 +56,15 @@ export class DevTransformBundler {
 	 * @remarks
 	 * A stylesheet import is versioned by the output the development stylesheet service last produced for it, so an
 	 * edit to one of its `@import` partials gives the importer a new URL.
+	 *
+	 * @param enumeratedFrom - Set when the browser graph scan enumerated `sourcePath` and its source is unchanged
+	 * since; the vendor registry then fails an import that resolves to an entry it does not know.
 	 */
-	rewriteImports(code: string, sourcePath: string): Promise<{ code: string; dependencies: string[] }> {
+	rewriteImports(
+		code: string,
+		sourcePath: string,
+		options?: { enumeratedFrom?: string },
+	): Promise<{ code: string; dependencies: string[] }> {
 		const stylesheets = getDevelopmentStylesheetService(this.appConfig);
 		return rewriteModuleImports({
 			code,
@@ -65,12 +72,19 @@ export class DevTransformBundler {
 			srcDir: this.appConfig.absolutePaths.srcDir,
 			projectRoot: this.appConfig.rootDir,
 			extraModuleRoots: this.extraModuleRoots,
-			resolveVendorImport: (specifier) => this.vendorRegistry.resolveVendorImport(specifier, sourcePath),
+			resolveVendorImport: (specifier) =>
+				this.vendorRegistry.resolveVendorImport(specifier, sourcePath, {
+					enumeratedFrom: options?.enumeratedFrom,
+				}),
 			moduleVersion: (resolvedPath) => stylesheets.version(resolvedPath),
 		});
 	}
 
-	async transpileModule(sourcePath: string, variant?: string): Promise<DevTransformBundleResult> {
+	async transpileModule(
+		sourcePath: string,
+		variant?: string,
+		options?: { enumeratedFrom?: string },
+	): Promise<DevTransformBundleResult> {
 		const normalized = path.resolve(sourcePath);
 		const contributor = this.selectContributor(normalized, variant);
 		const pagePlugins = contributor ? await contributor.getModulePlugins(normalized, variant) : [];
@@ -101,7 +115,7 @@ export class DevTransformBundler {
 			throw new Error(`[dev-transform] No transpile output for ${normalized}`);
 		}
 
-		const rewritten = await this.rewriteImports(fileSystem.readFileSync(outputPath), normalized);
+		const rewritten = await this.rewriteImports(fileSystem.readFileSync(outputPath), normalized, options);
 
 		const inlinedInputs = collectBuildEntryInputPaths(result, normalized, this.appConfig.rootDir).filter(
 			(filePath) => filePath !== normalized,

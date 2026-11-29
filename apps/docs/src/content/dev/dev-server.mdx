@@ -15,7 +15,7 @@ sources:
 
 # Dev server
 
-In `ecopages dev` every browser module has exactly one URL, and nothing compiles until the browser asks for it. The dev transform server compiles each source module on request and serves it at a URL derived from its path, while bare package imports go to a prebundled vendor graph. Production reaches the same rule by emitting hashed chunks once per app; see [Build pipeline](/dev/build-pipeline).
+In `ecopages dev` every browser module has exactly one URL, and nothing compiles until the browser asks for it. The dev transform server compiles each source module on request and serves it at a URL derived from its path, while bare package imports go to a vendor graph prebundled from a scan of the app's browser modules before the first response. Production reaches the same rule by emitting hashed chunks once per app; see [Build pipeline](/dev/build-pipeline).
 
 The rule exists because browsers key ES modules by URL: two URLs for one file are two module instances.
 
@@ -91,14 +91,16 @@ Bare package imports are not compiled one by one. `DevTransformVendorRegistry` p
 
 ```mermaid
 flowchart TD
-  A["app module imports 'react-aria'"] --> R[resolve package entry from the importer]
-  R --> E[add entry to graph]
-  E --> Q{50 ms quiet period}
-  Q --> B[one code-split Rolldown build]
+  A["browser graph scan of the app's Pages and scripts"] --> S[known entries: declared, persisted, scanned]
+  S --> B["one code-split Rolldown build per graph, before the first response"]
   B --> M[(in-memory outputs)]
   M --> U["/assets/vendors/name.entryhash.js"]
   M --> C["/assets/vendors/chunk-contenthash.js"]
 ```
+
+The dev server scans the static imports of its browser entries before it answers a request. The entries are the source files of the Filesystem Pages and every `.script.` file under the app source, plus the bare specifiers each Integration declares and the previous process persisted. The scan follows project imports through app files and into linked workspace packages — a package file the dev transform serves at an `@fs` URL is enumerated like an app file — and stops where the browser never reaches: a bare specifier itself, whose own imports the vendor build follows, a Node builtin, a `.server.` Role Suffix, and anything that is not browser module source. A file the scan cannot parse, such as a JavaScript module with a syntax error, is named in a warning and left out; its imports are discovered the way they were before the scan existed, when the module is first served.
+
+Every entry joins one code-split build per vendor graph, and no request is served until the builds finish. After that the graph changes only when a file or dependency changes: a module whose source is unchanged since the scan is enumerated, so an import that resolves to an entry the graph does not have fails with the enumeration error instead of rebuilding the graph behind an open page. A module that changed since the scan, or one the scan could not read, may still add entries when it is first served, and the byte comparison decides what those rebuilds reload.
 
 A bare specifier resolves from the directory of the module that imports it, as Node and the production build resolve it. A dependency that only an integration package declares, such as `@lit-labs/ssr-client` for `@ecopages/lit`, therefore resolves under pnpm's strict layout, where the app root cannot see it. The entry is the file the specifier resolves to: importers that reach the same file share one entry and one URL, so React stays one module, and two installed versions of one package become two entries with two URLs. The registry warns when a package resolves to more than one installed copy, naming each copy and the directories of its importers, so an accidental second React is visible before it fails at runtime. Inside the build, Rolldown resolves an entry's own imports from the entry's real path, so a package's transitive dependencies resolve where its install put them.
 
@@ -108,18 +110,18 @@ There are two graphs because a build takes one list of resolve conditions: `@eco
 
 A rebuild must not change a file the browser already loaded, or the page reloads. Two rules keep served files stable as packages arrive:
 
-- A dev-transform contributor declares the bare specifiers its generated modules import (`getVendorEntries`), with a directory inside its own package (`resolveFrom`), and they join the graph before its first build. They resolve from that directory, so a dependency only the integration declares is in the first build. React declares `react`, its JSX runtimes, `react-dom`, `react-dom/client`, its bootstraps and the router.
+- Each Integration's `DevTransformBundleContributor` declares the bare specifiers its generated and compiled browser modules import (`getVendorEntries`), with a directory they resolve from, and they join the graph before its first build. React declares `react`, its JSX runtimes, `react-dom`, `react-dom/client`, its bootstraps and the router; the Ecopages JSX integration declares its runtime subpaths; the MDX integration declares the runtime of its configured JSX source; core declares the browser exports of `@ecopages/core`, which generated modules such as the content collections import beyond their source.
 - Each build has two pin entries. One re-exports the namespace of every entry with no `import` or `export` statement, so a CommonJS entry exports its `require` function from the first build instead of from the build that adds a second importer. The other re-exports the Rolldown runtime, so the runtime is a `rolldown-runtime-*` chunk with every helper in every build; Rolldown otherwise merges it into the one chunk that needs it and splits it out when the first ES module needs a helper, which would change that chunk and its entry.
 
 | Behavior | Rule |
 | --- | --- |
 | Entry URL | `/assets/vendors/<specifier>.<hash of entry path>.js`, stable across rebuilds, so URLs already embedded in served modules stay valid |
 | Chunk URL | `/assets/vendors/<name>-<content hash>.js` |
-| Batching | a new entry schedules a rebuild after a 50 ms quiet period, so the bare imports of one page load share one build; the import rewriter resolves a module's specifiers at once, so its new bare imports join one build |
+| Batching | entries added after the first build, such as one an edited module's new import brings in, schedule a rebuild after a 50 ms quiet period, so the imports of one save share one build |
 | Storage | outputs stay in process memory; nothing is written under `dist` |
-| Seeding | every known specifier and directory pair that reached an entry, failing ones included, is written to `dev-vendor-entries.json` in the work directory; the next process seeds from it and builds the full graph on its first request instead of rebuilding and reloading |
+| Seeding | every known specifier and directory pair that reached an entry, failing ones included, is written to `dev-vendor-entries.json` in the work directory; the next process seeds from it, joins the scan's entries and builds the full graph before its first response |
 | Failures | a failed graph build retries entry by entry; entries that fail alone answer `500` with the prebundle error and the rest build without them. A graph that fails as a whole, with no single failing entry or a thrown error, logs the error and keeps serving each entry's last good output; an entry without one answers `500` and is retried by a request made 2 s or more later |
-| Installs | a change to a lockfile or install manifest (such as `node_modules/.modules.yaml`) of the app or of the nearest ancestor with a lockfile, checked on asset requests at most once per 300 ms, invalidates compiled modules and vendor graphs and resolves each specifier again from every directory that reached its entry, dropping directories that no longer exist, so an install during the session takes effect without a restart; until the rebuild commits, chunk URLs are served from the previous build |
+| Installs | a change to a lockfile or install manifest (such as `node_modules/.modules.yaml`) of the app or of the nearest ancestor with a lockfile, checked on asset requests at most once per 300 ms, invalidates compiled modules and vendor graphs and resolves each specifier again from every directory that reached its entry, dropping directories that no longer exist, so an install during the session takes effect without a restart; the scan state is dropped with it and rebuilt on the next start, so until then imports keep the pre-scan behaviour |
 | Changes | when a rebuild changes or drops a file a browser already received, from that build or an earlier one the rebuild kept it from, the HMR manager broadcasts `reload`, since mixing old and new chunks could load a module twice |
 | Caching | responses carry `Cache-Control: no-cache` and a content `ETag`, so the browser revalidates and gets `304` while the content holds |
 

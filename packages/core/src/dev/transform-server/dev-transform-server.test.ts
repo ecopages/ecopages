@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileSystem } from '@ecopages/file-system';
 import os from 'node:os';
@@ -878,5 +879,93 @@ describe('DevTransformServer', () => {
 		fs.utimesSync(lockfile, later, later);
 		vi.spyOn(Date, 'now').mockReturnValue(later.getTime());
 		expect(await readVendor()).toContain('release-two');
+	});
+
+	describe('warmupBrowserGraph', () => {
+		it('builds the scanned browser graph before the first module request', async () => {
+			const rootDir = createTempRoot('dev-transform-warmup');
+			fs.writeFileSync(
+				path.join(rootDir, 'package.json'),
+				JSON.stringify({ name: 'warmup-app', type: 'module' }),
+			);
+			writeFixturePackage(rootDir, 'fixture-lib', "export const marker = 'fixture-lib';\n");
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+			const script = path.join(config.absolutePaths.srcDir, 'counter.script.ts');
+			fs.mkdirSync(path.dirname(script), { recursive: true });
+			fs.writeFileSync(script, "import { marker } from 'fixture-lib';\nexport const count = marker;\n");
+			const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
+
+			await server.warmupBrowserGraph({ entryFiles: [script] });
+
+			const persisted = fs.readFileSync(
+				path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json'),
+				'utf8',
+			);
+			expect(persisted).toContain('fixture-lib');
+			const buildsDuringWarmup = vendorBuildsUnder(bundle, rootDir);
+			expect(buildsDuringWarmup).toBeGreaterThan(0);
+
+			const consumer = await requestConsumer(server, script, fs.readFileSync(script, 'utf8'));
+			const vendorUrl = consumer.match(/['"](\/assets\/vendors\/[^'"]+)['"]/u)?.[1];
+			assert.ok(vendorUrl);
+			expect(
+				await (await server.tryHandleRequest(new Request(`http://localhost${vendorUrl}`)))?.text(),
+			).toContain('fixture-lib');
+			expect(vendorBuildsUnder(bundle, rootDir)).toBe(buildsDuringWarmup);
+		});
+
+		it('rescans a file changed between processes and leaves unchanged files to the persisted seed', async () => {
+			const rootDir = createTempRoot('dev-transform-warmup-restart');
+			fs.writeFileSync(
+				path.join(rootDir, 'package.json'),
+				JSON.stringify({ name: 'warmup-restart', type: 'module' }),
+			);
+			writeFixturePackage(rootDir, 'kept-lib', "export const marker = 'kept-lib';\n");
+			writeFixturePackage(rootDir, 'added-lib', "export const marker = 'added-lib';\n");
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const script = path.join(config.absolutePaths.srcDir, 'counter.script.ts');
+			fs.mkdirSync(path.dirname(script), { recursive: true });
+			const first = new DevTransformServer({ appConfig: config });
+			fs.writeFileSync(script, "import { marker } from 'kept-lib';\nexport const count = marker;\n");
+			await first.warmupBrowserGraph({ entryFiles: [script] });
+
+			fs.writeFileSync(script, "import { marker } from 'added-lib';\nexport const count = marker;\n");
+			const restarted = new DevTransformServer({ appConfig: config });
+			await restarted.warmupBrowserGraph({ entryFiles: [script] });
+
+			const persisted = fs.readFileSync(
+				path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json'),
+				'utf8',
+			);
+			expect(persisted).toContain('added-lib');
+			expect(persisted).toContain('kept-lib');
+		});
+
+		it('fails an unchanged scanned module whose compile imports a package the scan did not enumerate', async () => {
+			const rootDir = createTempRoot('dev-transform-warmup-strict');
+			fs.writeFileSync(
+				path.join(rootDir, 'package.json'),
+				JSON.stringify({ name: 'warmup-strict', type: 'module' }),
+			);
+			writeFixturePackage(rootDir, 'known-lib', "export const marker = 'known-lib';\n");
+			writeFixturePackage(rootDir, 'unknown-lib', "export const marker = 'unknown-lib';\n");
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+			const script = path.join(config.absolutePaths.srcDir, 'widget.script.tsx');
+			fs.mkdirSync(path.dirname(script), { recursive: true });
+			fs.writeFileSync(
+				script,
+				"/** @jsxImportSource unknown-lib */\nimport { marker } from 'known-lib';\nexport const widget = <span>{marker}</span>;\n",
+			);
+
+			await server.warmupBrowserGraph({ entryFiles: [script] });
+
+			const response = await server.tryHandleRequest(
+				new Request(`http://localhost${server.registerModule(script)}`),
+			);
+			expect(response?.status).toBe(500);
+			expect(await response?.text()).toContain('unknown-lib');
+		});
 	});
 });

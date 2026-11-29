@@ -400,6 +400,16 @@ export class ServerRequestPipeline {
 	}
 
 	/**
+	 * The source files of every Page Filesystem Route, which the dev browser graph scan enumerates.
+	 *
+	 * @remarks
+	 * Route handling owns the routes, so a pipeline that never initialized it has none to list.
+	 */
+	public listPageSourceFiles(): readonly string[] {
+		return this.router ? this.router.listPageSourceFiles() : [];
+	}
+
+	/**
 	 * Processes an incoming WinterCG Web standard Request from the Node adapter.
 	 *
 	 * 1. Resolves static Hot Module Replacement runtime blobs if development.

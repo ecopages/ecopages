@@ -504,6 +504,17 @@ export class HmrManager implements IHmrManager {
 		return this.devTransformServer.rewriteImports(code, importerPath);
 	}
 
+	/**
+	 * Scans the app's browser module graph and builds the complete vendor graph before the first response.
+	 *
+	 * @remarks
+	 * Entry files are the Filesystem Pages and the `.script.` files under the app source; see
+	 * {@link DevTransformServer.warmupBrowserGraph}.
+	 */
+	public async warmupBrowserGraph(entryFiles: readonly string[]): Promise<void> {
+		await this.devTransformServer.warmupBrowserGraph({ entryFiles });
+	}
+
 	public async registerScriptEntrypoint(entrypointPath: string): Promise<ResolvedHmrEntrypoint> {
 		const { normalized, outputUrl, role } = this.registerDevTransformEntrypoint(entrypointPath, 'script');
 		return {

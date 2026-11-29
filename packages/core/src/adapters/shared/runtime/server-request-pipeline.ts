@@ -68,25 +68,28 @@ export class ServerRequestPipeline {
 	protected fileSystemResponseMatcher!: FileSystemResponseMatcher;
 	protected routeRendererFactory!: RouteRendererFactory;
 	protected routeHandler!: ServerRouteHandler;
-	protected readonly apiRequestPipeline = new ApiRequestPipeline<Request, unknown>({
-		getRenderContext: () => this.getRenderContext(),
-		getCacheService: () => this.getCacheService(),
-		getMaxRequestBodySize: () => this.appConfig.maxRequestBodySize,
-	});
+	protected readonly apiRequestPipeline: ApiRequestPipeline<Request, unknown>;
 	private sharedPageCacheService: PageCacheService | null | undefined;
 	/** The one endpoint loader, shared by requests and the build. Production imports the emitted module. */
 	private readonly importEndpointModule: EndpointRouteHandlerOptions['importServerModule'] = (filePath) =>
 		this.importServerModule<Record<string, unknown>>(filePath);
-	private readonly endpointRouteHandler = new EndpointRouteHandler({
-		apiRequestPipeline: this.apiRequestPipeline,
-		importServerModule: this.importEndpointModule,
-	});
+	private readonly endpointRouteHandler: EndpointRouteHandler;
 	/** Warnings already logged, so a dev route refresh repeats none of them. */
 	private readonly loggedEndpointWarnings = new Set<string>();
 
 	public constructor(options: ServerRequestPipelineOptions) {
 		this.appConfig = options.appConfig;
 		this.runtime = options.runtime;
+		this.apiRequestPipeline = new ApiRequestPipeline({
+			getRenderContext: () => this.getRenderContext(),
+			getCacheService: () => this.getCacheService(),
+			getMaxRequestBodySize: () => this.appConfig.maxRequestBodySize,
+			csrf: this.appConfig.csrf,
+		});
+		this.endpointRouteHandler = new EndpointRouteHandler({
+			apiRequestPipeline: this.apiRequestPipeline,
+			importServerModule: this.importEndpointModule,
+		});
 		this.watchMode = options.watch ?? false;
 		this.runInRequestBuildScope = options.runInRequestBuildScope ?? ((operation) => operation());
 	}

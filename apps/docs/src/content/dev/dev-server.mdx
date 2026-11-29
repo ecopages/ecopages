@@ -31,9 +31,11 @@ Registration only computes a URL; nothing compiles until the browser asks for it
 | --- | --- |
 | Under `srcDir` | `/assets/__eco_dev__/<path relative to srcDir>.js` |
 | In a linked workspace package | `/assets/__eco_dev__/@fs/<absolute path>.js` |
-| A stylesheet imported from a module | the same shapes, keeping `.css` |
+| A stylesheet or JSON file imported from a module | the same shapes, keeping `.css` or `.json` |
 
 The `.ts`, `.tsx`, `.jsx`, `.mdx` and `.md` extensions become `.js`, and path segments are URL-encoded. To resolve a request, the server first checks its registered URLs, then decodes the path and tries the source extensions in order (`.tsx`, `.ts`, `.jsx`, `.js`, `.mdx`, `.md`). This lazy lookup serves page modules that client-side navigation requests before any server render registered them. A path that leaves `srcDir` and the workspace package roots never resolves.
+
+A JSON import keeps its file extension in the URL and serves JavaScript from Rolldown’s JSON loader. Its default and named exports follow the same rules as the production browser build. The importer gets a new versioned JSON URL when the data changes. The dev server answers with a JavaScript module, so an import written with `with { type: 'json' }` fails in the browser, which then expects a JSON response; write the import without the attribute.
 
 The `@fs` form lets an island outside the app folder, such as one from a linked workspace package, still hydrate.
 

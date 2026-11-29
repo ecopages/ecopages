@@ -155,8 +155,7 @@ export class EcopagesApp implements AsyncDisposable {
 	}
 
 	private method(method: ApiHandler['method']): RouteMethod<this, Request, unknown> {
-		return (path, handler, options) =>
-			this.addRouteHandler(path, method, handler, options?.middleware, options?.schema, options?.onInvalid);
+		return (path, handler, options) => this.addRouteHandler(path, method, handler, options);
 	}
 
 	readonly get: RouteMethod<this, Request, unknown> = this.method('GET');
@@ -189,14 +188,7 @@ export class EcopagesApp implements AsyncDisposable {
 			handler.path !== '',
 			`The ${handler.method} handler has no path. Export it from an endpoint file (\`*.api.ts\`, \`.api.tsx\`, \`.api.js\` or \`.api.jsx\`) under the pages directory, or give it a \`path\` to register it with app.add().`,
 		);
-		return this.addRouteHandler(
-			handler.path,
-			handler.method,
-			handler.handler,
-			handler.middleware,
-			handler.schema,
-			handler.onInvalid,
-		);
+		return this.addRouteHandler(handler.path, handler.method, handler.handler, handler);
 	}
 
 	/**
@@ -208,9 +200,7 @@ export class EcopagesApp implements AsyncDisposable {
 		path: string,
 		method: ApiHandler['method'],
 		handler: (context: never) => Promise<Response> | Response,
-		middleware?: MiddlewareList,
-		schema?: ApiHandler['schema'],
-		onInvalid?: ApiHandler['onInvalid'],
+		options?: Pick<ApiHandler, 'middleware' | 'schema' | 'onInvalid' | 'crossSite'>,
 	): this {
 		invariant(
 			typeof path === 'string',
@@ -226,9 +216,10 @@ export class EcopagesApp implements AsyncDisposable {
 			path,
 			method,
 			handler: handler as ApiHandler<string, Request, unknown>['handler'],
-			middleware,
-			schema,
-			onInvalid,
+			middleware: options?.middleware,
+			schema: options?.schema,
+			onInvalid: options?.onInvalid,
+			crossSite: options?.crossSite,
 		});
 		return this;
 	}
@@ -260,14 +251,12 @@ export class EcopagesApp implements AsyncDisposable {
 			(path, handler, routeOptions) => {
 				const combinedMiddleware = [...groupMiddleware, ...(routeOptions?.middleware ?? [])];
 				const fullPath = path === '/' ? normalizedPrefix : `${normalizedPrefix}${path}`;
-				this.addRouteHandler(
-					fullPath,
-					method,
-					handler,
-					combinedMiddleware.length > 0 ? combinedMiddleware : undefined,
-					routeOptions?.schema,
-					routeOptions?.onInvalid,
-				);
+				this.addRouteHandler(fullPath, method, handler, {
+					middleware: combinedMiddleware.length > 0 ? combinedMiddleware : undefined,
+					schema: routeOptions?.schema,
+					onInvalid: routeOptions?.onInvalid,
+					crossSite: routeOptions?.crossSite,
+				});
 				return builder;
 			};
 
@@ -298,14 +287,12 @@ export class EcopagesApp implements AsyncDisposable {
 			const normalizedPath = route.path.startsWith('/') ? route.path : `/${route.path}`;
 			const fullPath = route.path === '/' ? normalizedPrefix : `${normalizedPrefix}${normalizedPath}`;
 			const combinedMiddleware = [...groupMiddleware, ...(route.middleware ?? [])];
-			this.addRouteHandler(
-				fullPath,
-				route.method,
-				route.handler,
-				combinedMiddleware.length > 0 ? combinedMiddleware : undefined,
-				route.schema,
-				route.onInvalid,
-			);
+			this.addRouteHandler(fullPath, route.method, route.handler, {
+				middleware: combinedMiddleware.length > 0 ? combinedMiddleware : undefined,
+				schema: route.schema,
+				onInvalid: route.onInvalid,
+				crossSite: route.crossSite,
+			});
 		}
 
 		return this;

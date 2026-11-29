@@ -131,7 +131,12 @@ You can manually invalidate cached pages locally or via an API handler using tag
 import { definePost } from '@ecopages/core';
 
 export const POST = definePost({
+	crossSite: 'allow-non-browser',
 	handler: async ({ request, services, response }) => {
+		const secret = process.env.REVALIDATE_SECRET;
+		if (!secret || request.headers.get('authorization') !== `Bearer ${secret}`) {
+			return response.status(401).json({ error: 'Unauthorized' });
+		}
 		if (!services.cache) return response.json({ revalidated: false });
 
 		const { tags, paths } = await request.json();
@@ -142,6 +147,8 @@ export const POST = definePost({
 	},
 });
 ```
+
+A CMS webhook sends neither `Sec-Fetch-Site` nor `Origin`, so the handler sets `crossSite: 'allow-non-browser'` to get past the [origin check](/docs/server/api-handlers#same-origin-requests). The handler therefore authenticates the caller itself, here with a shared secret, before it invalidates anything.
 
 Path invalidation matches the pathname across query strings and fragments. Calling `invalidateByPaths(['/blog/1'])` clears every cached query and development runtime variant for `/blog/1`.
 

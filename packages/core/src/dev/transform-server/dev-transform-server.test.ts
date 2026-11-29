@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { fileSystem } from '@ecopages/file-system';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -27,6 +28,47 @@ afterEach(() => {
 });
 
 describe('DevTransformServer', () => {
+	it('serves versioned JSON imports with the browser build’s default and named exports', async () => {
+		const rootDir = createTempRoot('dev-transform-json');
+		const script = path.join(rootDir, 'src/example.script.ts');
+		const data = path.join(rootDir, 'src/data.json');
+		fileSystem.write(script, "export { default, count } from './data.json';");
+		fileSystem.write(data, '{"count":1,"label":"before"}');
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const index = new BuildInputDependencyIndex();
+		const server = new DevTransformServer({
+			appConfig: config,
+			onModuleDependencies: (modulePath, dependencies) =>
+				index.register({ consumer: 'entrypoint', key: modulePath }, [modulePath, ...dependencies]),
+		});
+		const get = (url: string) => server.tryHandleRequest(new Request(new URL(url, 'http://localhost')));
+		const scriptUrl = server.registerModule(script);
+		const readImport = async () => {
+			const source = await (await get(scriptUrl))?.text();
+			expect(source).toContain('/data.json?v=');
+			return /["']([^"']+data\.json\?v=[^"']+)["']/.exec(source ?? '')![1]!;
+		};
+		const readJsonModule = async (url: string): Promise<unknown> => {
+			const response = await get(url);
+			expect(response?.status).toBe(200);
+			expect(response?.headers.get('Content-Type')).toContain('javascript');
+			const code = await response!.text();
+			return import(/* @vite-ignore */ `data:text/javascript,${encodeURIComponent(code)}`);
+		};
+
+		const before = await readImport();
+		expect(await readJsonModule(before)).toMatchObject({ default: { count: 1, label: 'before' }, count: 1 });
+
+		fileSystem.write(data, '{"count":2,"label":"after"}');
+		expect(index.resolveKeys('entrypoint', data)).toContain(script);
+		for (const entrypoint of index.resolveKeys('entrypoint', data)) server.invalidateSource(entrypoint);
+		server.invalidateSource(data);
+
+		const after = await readImport();
+		expect(after).not.toBe(before);
+		expect(await readJsonModule(after)).toMatchObject({ default: { count: 2, label: 'after' }, count: 2 });
+	});
+
 	it('serves a module with the new contents of a file its plugin inlined after that file changes', async () => {
 		const rootDir = createTempRoot('dev-transform-watch-file');
 		const sourcePath = path.join(rootDir, 'src', 'greeting.ts');

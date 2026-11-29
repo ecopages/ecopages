@@ -1,4 +1,3 @@
-import { sameOrigin } from '@ecopages/core';
 import { z } from 'zod';
 import type { CartBackend } from '../commerce/backend.ts';
 import type { CartToken, CartUpdate } from '../commerce/types.ts';
@@ -101,17 +100,6 @@ export type CartChange = z.output<typeof addToCartSchema>;
 export function refuseInvalidChange(request: Request): Response {
 	return reject(request, 400, 'The product option or quantity is not valid.');
 }
-
-/**
- * The first stage of the cart change Endpoints: it refuses a post another site started before the body is read.
- *
- * @remarks
- * Every browser posting a cart form sends `Sec-Fetch-Site` or `Origin`, so a request with neither is refused too:
- * `SameSite=Lax` keeps the cookie off a cross-site post, but one could still replace the cart with a new one.
- */
-export const sameOriginOnly = sameOrigin({
-	onReject: (request) => reject(request, 403, 'Cart changes must come from this site.'),
-});
 
 /** `POST /cart/add`: adds `quantity` (default 1) units of `variantId`; plain forms are redirected to `/order`. */
 export async function addToCartAction(request: Request, change: CartChange, deps: CartHttpDeps): Promise<Response> {

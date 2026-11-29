@@ -160,7 +160,7 @@ describe('attachNodeHttpWebSocketUpgrades host policy', () => {
 	});
 
 	it('lets a page of the checked origin and a client without Origin go on', async () => {
-		const page = upgrade({ host: 'shop.example', origin: 'http://shop.example' });
+		const page = upgrade({ host: 'shop.example', origin: 'http://shop.example', 'sec-fetch-site': 'cross-site' });
 		const client = upgrade({ host: 'shop.example' });
 
 		expect(page.socket.end).not.toHaveBeenCalledWith(forbidden);

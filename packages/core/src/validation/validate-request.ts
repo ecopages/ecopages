@@ -1,15 +1,9 @@
 import { SchemaError, validateStandardSchema } from './validate-standard-schema.ts';
 import type { StandardSchema, StandardSchemaIssue } from './standard-schema.types.ts';
-import type { PageParams, PageQuery } from '../types/contracts.ts';
+import type { PageParams, PageQuery, RequestValidationIssue } from '../types/contracts.ts';
 
-export interface ValidationResult<T = unknown> {
-	success: boolean;
-	data?: T;
-	errors?: Array<{
-		message: string;
-		path?: Array<string | number>;
-	}>;
-}
+export type ValidationResult<T = unknown> =
+	{ success: true; data: T; errors?: never } | { success: false; errors: RequestValidationIssue[]; data?: never };
 
 export interface ValidationSource {
 	body?: unknown;
@@ -34,11 +28,7 @@ export interface ValidatedData {
 
 type ValidationOutcome =
 	| { source: keyof ValidationSchemas; success: true; data: unknown }
-	| {
-			source: keyof ValidationSchemas;
-			success: false;
-			errors: Array<{ message: string; path?: Array<string | number> }>;
-	  };
+	| { source: keyof ValidationSchemas; success: false; errors: RequestValidationIssue[] };
 
 /**
  * Validates the request parts that have schemas and collects every failure.

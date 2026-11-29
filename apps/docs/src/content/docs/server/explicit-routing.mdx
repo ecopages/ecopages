@@ -343,12 +343,13 @@ A schema written for a single value, such as `z.string()` or `z.coerce.number()`
 Validate required headers like API keys or webhook signatures:
 
 ```typescript
-// API key authentication
+// API key header validation (check the key against your store before trusting it)
 app.post('/api/webhooks', async (ctx) => {
 	const apiKey = ctx.headers['x-api-key'];
 	// apiKey is guaranteed to be a valid UUID
 	return ctx.json({ received: true });
 }, {
+	crossSite: 'allow-non-browser',
 	schema: {
 		headers: z.object({
 			'x-api-key': z.string().uuid()
@@ -362,6 +363,7 @@ app.post('/webhooks/stripe', async (ctx) => {
 	const isValid = verifyStripeSignature(ctx.body, signature);
 	return ctx.json({ verified: isValid });
 }, {
+	crossSite: 'allow-non-browser',
 	schema: {
 		body: z.any(),
 		headers: z.object({
@@ -370,6 +372,8 @@ app.post('/webhooks/stripe', async (ctx) => {
 	}
 });
 ```
+
+A server-to-server sender sends neither `Sec-Fetch-Site` nor `Origin`, so these routes set `crossSite: 'allow-non-browser'`; without it the [origin check](/docs/server/api-handlers#same-origin-requests) answers HTTP 403 before the schema runs.
 
 ### Validation Errors
 

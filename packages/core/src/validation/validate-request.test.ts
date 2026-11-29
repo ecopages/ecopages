@@ -1,11 +1,19 @@
-import { describe, test, expect } from 'vitest';
+import { describe, test, expect, expectTypeOf } from 'vitest';
 import { z } from 'zod';
 import * as v from 'valibot';
 import { type } from 'arktype';
 import type { StandardSchema, StandardSchemaResult } from './standard-schema.types.ts';
-import { validateRequest } from './validate-request.ts';
+import type { RequestValidationIssue } from '../types/contracts.ts';
+import { validateRequest, type ValidatedData } from './validate-request.ts';
 
 describe('validateRequest', () => {
+	test('narrows the result to validated data or validation issues', () => {
+		type Result = Awaited<ReturnType<typeof validateRequest>>;
+		expectTypeOf<Extract<Result, { success: true }>>().toMatchTypeOf<{ data: ValidatedData }>();
+		expectTypeOf<Extract<Result, { success: true }>['data']>().toEqualTypeOf<ValidatedData>();
+		expectTypeOf<Extract<Result, { success: false }>['errors']>().toEqualTypeOf<RequestValidationIssue[]>();
+	});
+
 	describe('Zod validation', () => {
 		test('validates body with Zod schema', async () => {
 			const schema = z.object({

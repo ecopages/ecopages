@@ -33,6 +33,7 @@ export const adminGroup = defineGroupHandler({
 		define({
 			path: '/announcements',
 			method: 'POST',
+			crossSite: 'allow-non-browser',
 			schema: {
 				body: createAnnouncementSchema,
 				headers: adminHeadersSchema,

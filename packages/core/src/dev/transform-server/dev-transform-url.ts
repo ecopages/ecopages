@@ -55,7 +55,7 @@ function resolveExistingModuleFile(
 	allowedRoots: readonly string[],
 	kinds: StylesheetKinds,
 ): string | undefined {
-	if (kinds.isStylesheet(jsPath)) {
+	if (jsPath.endsWith('.json') || kinds.isStylesheet(jsPath)) {
 		if (isInsideAllowedRoot(jsPath, allowedRoots) && fileSystem.exists(jsPath)) {
 			return jsPath;
 		}

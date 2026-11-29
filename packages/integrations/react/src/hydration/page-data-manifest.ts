@@ -16,7 +16,17 @@ export const ECO_PAGE_DATA_SCHEMA_VERSION = 2 as const;
 /** Reserved key carrying `tiers` inside the flat props an `EcoPropsScript` or a serializer is given. */
 export const ECO_PAGE_DATA_TIERS_KEY = '__ecoTiers';
 
-/** Reserved key carrying the router adapter options inside those flat props. */
+/**
+ * Reserved key carrying the router adapter options inside the flat props an `EcoPropsScript` or a serializer is
+ * given.
+ *
+ * @remarks
+ * The renderer hands the document shell one `pageProps` record, typed `Record<string, unknown>` by core's
+ * `HtmlTemplateProps`, and the shell's script turns it into the envelope. A typed `router` field beside it would put
+ * a React router's data into core's Html contract, which carries `pageModuleUrl` and nothing else of the
+ * hydration data. The key rides in that record and {@link resolvePageDataDocumentPayload} lifts it into the
+ * envelope's `router`, so it never stays in the page props.
+ */
 export const ECO_PAGE_DATA_ROUTER_KEY = '__ecoRouter';
 
 export type EcoPageDataProps = Record<string, unknown>;
@@ -50,40 +60,29 @@ export function isEcoPageDataManifest(value: unknown): value is EcoPageDataManif
 	);
 }
 
-/**
- * Extracts the browser page props from an envelope, and none from anything else.
- */
-export function resolveEcoPageDataProps(payload: unknown): EcoPageDataProps {
-	return isEcoPageDataManifest(payload) ? payload.props : {};
-}
-
 function toTiers(value: unknown): readonly EcoPageDataProps[] | undefined {
 	return Array.isArray(value) && value.every(isPlainObject) ? (value as EcoPageDataProps[]) : undefined;
 }
 
 /**
- * Extracts the server-resolved layout tier props from an envelope.
+ * Parses a parsed JSON value as a page-data envelope, and as nothing else.
  *
  * @remarks
- * Returns `undefined` unless the value is an array of plain objects, so a malformed value falls back to layout
- * factories instead of rendering a layout with garbage props.
+ * Returns `null` for a payload that is not a `schemaVersion: 2` envelope with a module URL and props, such as a flat
+ * or older one. `tiers` is kept only when it is an array of plain objects, so a malformed value falls back to
+ * layout factories instead of rendering a layout with garbage props.
  */
-export function resolveEcoPageDataTiers(payload: unknown): readonly EcoPageDataProps[] | undefined {
-	return isEcoPageDataManifest(payload) ? toTiers(payload.tiers) : undefined;
-}
+export function parseEcoPageData(payload: unknown): EcoPageDataManifest | null {
+	if (!isEcoPageDataManifest(payload)) {
+		return null;
+	}
 
-/**
- * Extracts the page module URL from an envelope.
- */
-export function resolveEcoPageDataModuleUrl(payload: unknown): string | null {
-	return isEcoPageDataManifest(payload) ? payload.moduleUrl : null;
-}
-
-/**
- * Extracts the router adapter options from an envelope.
- */
-export function resolveEcoPageDataRouter(payload: unknown): unknown {
-	return isEcoPageDataManifest(payload) ? payload.router : undefined;
+	return createEcoPageDataManifest({
+		moduleUrl: payload.moduleUrl,
+		props: payload.props,
+		tiers: toTiers(payload.tiers),
+		router: payload.router,
+	});
 }
 
 /**

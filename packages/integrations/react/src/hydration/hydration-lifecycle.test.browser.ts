@@ -23,6 +23,7 @@ import {
 	type PageHydrateRootOptions,
 	type PageHydrationOptions,
 } from './browser/page-hydration.ts';
+import type { PageData } from './page-data-reader.ts';
 
 type TestHydrationRegistration = {
 	owner: string;
@@ -78,6 +79,18 @@ function flushTasks(): Promise<void> {
 	});
 }
 
+/** Replaces the document's page data script; without a `moduleUrl` the payload is flat, which is no page data. */
+function writePageData(moduleUrl: string | undefined, props: Record<string, unknown>, router?: unknown): void {
+	document.getElementById('__ECO_PAGE_DATA__')?.remove();
+	const script = document.createElement('script');
+	script.id = '__ECO_PAGE_DATA__';
+	script.type = 'application/json';
+	script.textContent = JSON.stringify(
+		moduleUrl ? { schemaVersion: 2, moduleUrl, props, ...(router !== undefined && { router }) } : props,
+	);
+	document.head.append(script);
+}
+
 function createPageOptions(
 	testWindow: TestWindow,
 	router: boolean,
@@ -86,7 +99,7 @@ function createPageOptions(
 	const runtime = testWindow.__ECO_REACT_HYDRATION_TEST__!;
 	const Page = () => null;
 	const reactRuntime = {
-		hydrateRoot: (target: HTMLElement, tree: unknown, options?: PageHydrateRootOptions) => {
+		hydrateRoot: (target: HTMLElement, tree: ReactNode, options?: PageHydrateRootOptions) => {
 			runtime.hydrateCalls.push({
 				containerTag: target.tagName,
 				hasRecoverableErrorHandler: typeof options?.onRecoverableError === 'function',
@@ -95,25 +108,20 @@ function createPageOptions(
 			});
 			return (
 				pageRoot ?? {
-					render: (nextTree: unknown) => runtime.renderCalls.push(nextTree),
+					render: (nextTree: ReactNode) => runtime.renderCalls.push(nextTree),
 					unmount: () => {
 						runtime.unmountCount += 1;
 					},
 				}
 			);
 		},
-		createElement: (...args: unknown[]) => ({ args }),
-		useState,
 	};
 
 	return {
 		pageModuleUrl: '/assets/page.js',
 		Page,
-		pageDataReader: {
-			readPageDataDocument: () => ({ props: { title: 'Hello React' } }),
-		},
 		runtime: reactRuntime,
-		createTree: (Component, props) => ({ Component, props }),
+		createTree: (Component, data) => createElement(Component as ElementType, data.props),
 		hasRouter: router,
 		isMdx: false,
 		hmr: { importPath: '/assets/page.js' },
@@ -123,6 +131,8 @@ function createPageOptions(
 describe('React page lifecycle', () => {
 	afterEach(() => {
 		document.body.innerHTML = '';
+		document.getElementById('__ECO_PAGE_DATA__')?.remove();
+		vi.restoreAllMocks();
 		delete (window as TestWindow).__ECO_PAGES__;
 		delete (window as TestWindow).__ECO_REACT_HYDRATION_TEST__;
 	});
@@ -318,6 +328,10 @@ describe('React page lifecycle', () => {
 			unmountCount: 0,
 		};
 		document.body.innerHTML = '<script data-eco-script-id="ecopages-react-page"></script>';
+		writePageData('/assets/page.js', { title: 'Hello React' });
+		vi.spyOn(globalThis, 'fetch').mockImplementation(
+			async () => new Response(document.documentElement.outerHTML, { headers: { 'Content-Type': 'text/html' } }),
+		);
 		const options = createPageOptions(testWindow, false);
 		const initialPage = options.Page;
 		options.hmr = { importPath: '/assets/page.js' };
@@ -329,7 +343,7 @@ describe('React page lifecycle', () => {
 
 		expect(options.Page).not.toBe(initialPage);
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__!.renderCalls).toEqual([
-			{ Component: options.Page, props: { title: 'Hello React' } },
+			expect.objectContaining({ type: options.Page, props: { title: 'Hello React' } }),
 		]);
 	});
 });
@@ -348,25 +362,14 @@ describe('React Page bootstrap', () => {
 			`export default function ${marker}() {}; ${withConfig ? "export const config = { layouts: ['layout'] };" : ''}`,
 		)}`;
 
-	function writePageData(moduleUrl: string | undefined, props: Record<string, unknown>, router?: unknown): void {
-		document.getElementById('__ECO_PAGE_DATA__')?.remove();
-		const script = document.createElement('script');
-		script.id = '__ECO_PAGE_DATA__';
-		script.type = 'application/json';
-		script.textContent = JSON.stringify(
-			moduleUrl ? { schemaVersion: 2, moduleUrl, props, ...(router !== undefined && { router }) } : props,
-		);
-		document.head.append(script);
-	}
-
 	function createBootstrapOptions(testWindow: TestWindow) {
 		const runtime = testWindow.__ECO_REACT_HYDRATION_TEST__!;
-		const createTree = vi.fn((Page: unknown, props: Record<string, unknown>) => ({ Page, props }));
+		const createTree = vi.fn((Page: unknown, data: PageData) => createElement(Page as ElementType, data.props));
 		return {
 			createTree,
 			options: {
 				runtime: {
-					hydrateRoot: (target: HTMLElement, tree: unknown) => {
+					hydrateRoot: (target: HTMLElement, tree: ReactNode) => {
 						runtime.hydrateCalls.push({
 							containerTag: target.tagName,
 							hasRecoverableErrorHandler: true,
@@ -374,13 +377,12 @@ describe('React Page bootstrap', () => {
 							tree,
 						});
 						return {
-							render: (nextTree: unknown) => runtime.renderCalls.push(nextTree),
+							render: (nextTree: ReactNode) => runtime.renderCalls.push(nextTree),
 							unmount: () => {
 								runtime.unmountCount += 1;
 							},
 						};
 					},
-					createElement: (...args: unknown[]) => ({ args }),
 				},
 				createTree,
 			},
@@ -414,9 +416,7 @@ describe('React Page bootstrap', () => {
 
 		expect(createTree).toHaveBeenCalledWith(
 			expect.objectContaining({ name: 'IntroPage' }),
-			{ slug: 'intro' },
-			undefined,
-			expect.objectContaining({ moduleUrl: url, router: { debug: true } }),
+			expect.objectContaining({ moduleUrl: url, props: { slug: 'intro' }, router: { debug: true } }),
 		);
 		expect(testWindow.__ECO_PAGES__?.page?.module).toBe(url);
 		expect(testWindow.__ECO_PAGES__?.hmrHandlers?.[url]).toBeTypeOf('function');
@@ -439,9 +439,7 @@ describe('React Page bootstrap', () => {
 
 		expect(createTree).toHaveBeenLastCalledWith(
 			expect.objectContaining({ name: 'SecondPage' }),
-			{ slug: 'second' },
-			undefined,
-			expect.anything(),
+			expect.objectContaining({ props: { slug: 'second' } }),
 		);
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(1);
 	});
@@ -468,6 +466,26 @@ describe('React Page bootstrap', () => {
 		await vi.waitFor(() => expect(error).toHaveBeenCalled(), { interval: 1 });
 
 		expect(String(error.mock.calls[0]?.[1])).toContain('names no Page module');
+		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(0);
+	});
+
+	it('reports page data that is not JSON as a parse error with its cause, and hydrates nothing', async () => {
+		const testWindow = setUp();
+		const script = document.createElement('script');
+		script.id = '__ECO_PAGE_DATA__';
+		script.type = 'application/json';
+		script.textContent = '{not json';
+		document.head.append(script);
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const { options } = createBootstrapOptions(testWindow);
+
+		bootPage(options);
+		await vi.waitFor(() => expect(error).toHaveBeenCalled(), { interval: 1 });
+
+		expect(error.mock.calls[0]?.[1]).toMatchObject({
+			message: expect.stringContaining('not valid JSON'),
+			cause: expect.any(SyntaxError),
+		});
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(0);
 	});
 
@@ -503,20 +521,8 @@ function createRealPageHydrationOptions(Page: unknown): PageHydrationOptions {
 	return {
 		pageModuleUrl: '/assets/page.js',
 		Page,
-		pageDataReader: {
-			readPageDataDocument: () => ({ props: {} }),
-		},
-		runtime: {
-			hydrateRoot: (target, tree, options) => {
-				const root = hydrateRoot(target, tree as ReactNode, options);
-				return {
-					render: (nextTree: unknown) => root.render(nextTree as ReactNode),
-					unmount: () => root.unmount(),
-				};
-			},
-			createElement: (...args: unknown[]) => args,
-		},
-		createTree: (Component, props) => createElement(Component as ElementType, props),
+		runtime: { hydrateRoot },
+		createTree: (Component, data) => createElement(Component as ElementType, data.props),
 		hasRouter: false,
 		isMdx: false,
 		hmr: { importPath: '/assets/page.js' },

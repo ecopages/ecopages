@@ -9,25 +9,22 @@ import { createElement, type ComponentType } from 'react';
 import { hydrateRoot } from 'react-dom/client';
 import { bootPage } from '@ecopages/react/page-hydration';
 import { ensurePageConfigLayouts } from '@ecopages/core/client';
-import { EcoRouter, PageContent, type EcoRouterProps } from './router.ts';
+import { EcoRouter, PageContent } from './router.ts';
 import type { EcoRouterOptions } from './types.ts';
 
 type RouterPage = { config?: { layouts?: readonly unknown[] } };
 
-bootPage({
-	runtime: { hydrateRoot, createElement } as Parameters<typeof bootPage>[0]['runtime'],
+bootPage<EcoRouterOptions>({
+	runtime: { hydrateRoot },
 	hasRouter: true,
 	normalizePageConfig: ensurePageConfigLayouts as (config: unknown) => void,
 	getLayouts: (Page) => (Page as RouterPage).config?.layouts ?? [],
-	createTree: (Page, props, tiers, data) =>
-		createElement(
-			EcoRouter,
-			{
-				page: Page as ComponentType<unknown>,
-				pageProps: props,
-				options: data.router as EcoRouterOptions | undefined,
-				tierProps: tiers,
-			} as EcoRouterProps,
-			createElement(PageContent),
-		),
+	createTree: (Page, { props, tiers, router }) =>
+		createElement(EcoRouter, {
+			page: Page as ComponentType<unknown>,
+			pageProps: props,
+			options: router,
+			tierProps: tiers,
+			children: createElement(PageContent),
+		}),
 });

@@ -33,11 +33,19 @@ describe('page-data-reader', () => {
 		installPageDataScript(JSON.stringify({ ...envelope, schemaVersion: 1 }));
 		expect(readPageDataDocument()).toEqual({ props: {} });
 
-		installPageDataScript('not json');
-		expect(readPageDataDocument()).toEqual({ props: {} });
-
 		installPageDataScript(null);
 		expect(readPageDataDocument()).toEqual({ props: {} });
+	});
+
+	it('throws a parse error with its cause when the script text is not JSON', () => {
+		installPageDataScript('not json');
+
+		expect(() => readPageDataDocument()).toThrow(
+			expect.objectContaining({
+				message: expect.stringContaining('not valid JSON'),
+				cause: expect.any(SyntaxError),
+			}),
+		);
 	});
 
 	it('reads from the document it is given instead of the live one', () => {

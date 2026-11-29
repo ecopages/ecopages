@@ -8,7 +8,7 @@
  */
 
 export type PageRoot = {
-	render: (tree: unknown) => void;
+	render: (tree: ReactNode) => void;
 	unmount: () => void;
 };
 
@@ -17,33 +17,35 @@ export type PageHydrateRootOptions = {
 	onUncaughtError?: (error: unknown, errorInfo: { componentStack?: string | null }) => void;
 };
 
+/**
+ * What the page lifecycle needs from React DOM.
+ *
+ * @remarks
+ * Declared so that `react-dom/client`'s own `hydrateRoot` satisfies it, and a bootstrap passes
+ * `{ hydrateRoot }` as it is.
+ */
 export type PageReactRuntime = {
-	hydrateRoot: (target: HTMLElement, tree: unknown, options?: PageHydrateRootOptions) => PageRoot;
-	createElement: (...args: unknown[]) => unknown;
+	hydrateRoot: (target: HTMLElement, tree: ReactNode, options?: PageHydrateRootOptions) => PageRoot;
 };
 
-export type PageData = {
-	moduleUrl?: string;
-	props: Record<string, unknown>;
-	tiers?: readonly Record<string, unknown>[];
-	/** The JSON options of the router adapter. */
-	router?: unknown;
-};
+export type { PageData };
 
+import type { ReactNode } from 'react';
 import { PAGE_BOOTSTRAP_SCRIPT_ID } from '../../bundling/bootstrap-package-paths.ts';
-import { readPageDataDocument } from '../page-data-reader.ts';
+import { readPageDataDocument, type PageData } from '../page-data-reader.ts';
 import { handlePageHmr } from './page-hydration-hmr.ts';
 import { resolvePageComponent } from './page-hydration-module.ts';
 
-/** How a bootstrap builds the tree of the Page whose module the page data names. */
-export type PageBootstrapOptions = {
+/**
+ * How a bootstrap builds the tree of the Page whose module the page data names.
+ *
+ * @remarks
+ * `TRouter` is the type of the options the bootstrap's router adapter serializes, which `data.router` carries.
+ */
+export type PageBootstrapOptions<TRouter = unknown> = {
 	runtime: PageReactRuntime;
-	createTree: (
-		Page: unknown,
-		props: Record<string, unknown>,
-		tiers: readonly Record<string, unknown>[] | undefined,
-		data: PageData,
-	) => unknown;
+	/** Builds the tree of `Page` from the page data of the document, or of the fetched one on a direct HMR update. */
+	createTree: (Page: unknown, data: PageData<TRouter>) => ReactNode;
 	/** Whether a router owns client navigation. */
 	hasRouter?: boolean;
 	/** The layouts of a Page, which a router reads to decide whether an HMR update keeps them mounted. */
@@ -53,19 +55,11 @@ export type PageBootstrapOptions = {
 };
 
 /** One activation of a Page: the module the page data named and what the lifecycle needs from it. */
-export type PageHydrationOptions = {
+export type PageHydrationOptions<TRouter = unknown> = {
 	pageModuleUrl: string;
 	Page: unknown;
-	pageDataReader: {
-		readPageDataDocument: (source?: Pick<Document, 'getElementById'>) => PageData;
-	};
 	runtime: PageReactRuntime;
-	createTree: (
-		Page: unknown,
-		props: Record<string, unknown>,
-		tiers: readonly Record<string, unknown>[] | undefined,
-		data: PageData,
-	) => unknown;
+	createTree: (Page: unknown, data: PageData<TRouter>) => ReactNode;
 	hasRouter: boolean;
 	isMdx: boolean;
 	normalizePageConfig?: (config: unknown) => void;
@@ -116,13 +110,8 @@ function recordHydrationTiming(): void {
 	pageWindow.__ECO_DEV_HYDRATION_MS__ = Math.round(performance.now() - pageWindow.__ECO_DEV_HYDRATION_STARTED__);
 }
 
-/** Reads the page data of `source`, the live document by default, through the shared reader contract. */
-function readPageData(options: PageHydrationOptions, source?: Pick<Document, 'getElementById'>): PageData {
-	return options.pageDataReader.readPageDataDocument(source);
-}
-
 /** Publishes the current module URL and props for router/navigation consumers. */
-function setPageState(options: PageHydrationOptions, pageData: PageData): void {
+function setPageState(options: Pick<PageHydrationOptions, 'pageModuleUrl'>, pageData: PageData): void {
 	const runtime = getRuntime();
 	runtime.page = {
 		module: pageData.moduleUrl || options.pageModuleUrl,
@@ -163,7 +152,7 @@ function cleanupPageRoot(root: PageRoot | null): void {
 }
 
 /** Registers React Router as the page navigation owner when this page uses it. */
-function registerRouterOwnership(options: PageHydrationOptions): void {
+function registerRouterOwnership(options: Pick<PageHydrationOptions, 'hasRouter'>): void {
 	if (!options.hasRouter) return;
 	const runtime = getRuntime();
 	const ownerState = runtime.navigation?.getOwnerState?.();
@@ -184,12 +173,11 @@ function registerRouterOwnership(options: PageHydrationOptions): void {
  * after another page has mounted. Reactivation renews this binding for the
  * new generation.
  */
-function registerHmr(options: PageHydrationOptions): void {
+function registerHmr<TRouter>(options: PageHydrationOptions<TRouter>): void {
 	const runtime = getRuntime();
 	const generation = runtime.react?.mountGeneration ?? 0;
 	runtime.hmrHandlers ??= {};
-	runtime.hmrHandlers[options.hmr.importPath] = (newUrl) =>
-		handlePageHmr(options, newUrl, generation, readPageData, setPageState);
+	runtime.hmrHandlers[options.hmr.importPath] = (newUrl) => handlePageHmr(options, newUrl, generation, setPageState);
 }
 
 /**
@@ -228,7 +216,7 @@ function restoreChildNodes(target: HTMLElement, serverNodes: Node[], serverClone
  * client imports an unhandled one that is not the active page module and also
  * counts it as applied.
  */
-function requireReloadForHmr(options: PageHydrationOptions): void {
+function requireReloadForHmr(options: Pick<PageHydrationOptions, 'hmr'>): void {
 	const handlers = getRuntime().hmrHandlers;
 	if (!handlers) return;
 	handlers[options.hmr.importPath] = async () => {
@@ -272,14 +260,14 @@ function logUncaughtError(error: unknown, componentStack: string | null | undefi
  * Providing `onUncaughtError` replaces React's default reporter, so it still
  * calls `reportError` and logs the component stack.
  */
-function mount(options: PageHydrationOptions): void {
+function mount<TRouter>(options: PageHydrationOptions<TRouter>): void {
 	const runtime = getRuntime();
-	const pageData = readPageData(options);
+	const pageData = readPageDataDocument<TRouter>();
 	setPageState(options, pageData);
 
 	if (runtime.react?.pageRoot) {
 		if (!options.hasRouter) {
-			runtime.react.pageRoot.render(options.createTree(options.Page, pageData.props, pageData.tiers, pageData));
+			runtime.react.pageRoot.render(options.createTree(options.Page, pageData));
 		}
 		return;
 	}
@@ -301,18 +289,14 @@ function mount(options: PageHydrationOptions): void {
 		restoreChildNodes(target, serverNodes, serverClones, addedNodes);
 	};
 
-	root = options.runtime.hydrateRoot(
-		target,
-		options.createTree(options.Page, pageData.props, pageData.tiers, pageData),
-		{
-			onRecoverableError: (error) => console.warn('[ecopages] Hydration error:', error),
-			onUncaughtError: (error, errorInfo) => {
-				reportError(error);
-				logUncaughtError(error, errorInfo.componentStack);
-				queueMicrotask(restoreServerHtml);
-			},
+	root = options.runtime.hydrateRoot(target, options.createTree(options.Page, pageData), {
+		onRecoverableError: (error) => console.warn('[ecopages] Hydration error:', error),
+		onUncaughtError: (error, errorInfo) => {
+			reportError(error);
+			logUncaughtError(error, errorInfo.componentStack);
+			queueMicrotask(restoreServerHtml);
 		},
-	);
+	});
 
 	runtime.react!.pageRoot = {
 		render: (tree) => {
@@ -330,7 +314,7 @@ function mount(options: PageHydrationOptions): void {
 /**
  * Registers the lifecycle of a loaded Page, and mounts it.
  */
-export function startPageHydration(options: PageHydrationOptions): void {
+export function startPageHydration<TRouter>(options: PageHydrationOptions<TRouter>): void {
 	const runtime = getRuntime();
 	runtime.react!.cleanupPageRoot = () => cleanupPageRoot(runtime.react?.pageRoot ?? null);
 	registerRouterOwnership(options);
@@ -344,8 +328,8 @@ export function startPageHydration(options: PageHydrationOptions): void {
  * @remarks
  * Every Page has `moduleUrl`, so a document without one is a defect, not a Page to skip.
  */
-async function loadPage(options: PageBootstrapOptions): Promise<PageHydrationOptions> {
-	const data = readPageDataDocument();
+async function loadPage<TRouter>(options: PageBootstrapOptions<TRouter>): Promise<PageHydrationOptions<TRouter>> {
+	const data = readPageDataDocument<TRouter>();
 	if (!data.moduleUrl) {
 		throw new Error(
 			'[ecopages] __ECO_PAGE_DATA__ names no Page module (`moduleUrl`), so the Page cannot hydrate. Render the document with the data script the React renderer provides.',
@@ -357,7 +341,6 @@ async function loadPage(options: PageBootstrapOptions): Promise<PageHydrationOpt
 	return {
 		pageModuleUrl: data.moduleUrl,
 		Page,
-		pageDataReader: { readPageDataDocument },
 		runtime: options.runtime,
 		createTree: options.createTree,
 		hasRouter: options.hasRouter ?? false,
@@ -377,14 +360,14 @@ async function loadPage(options: PageBootstrapOptions): Promise<PageHydrationOpt
  *
  * @param options - The React runtime and how this bootstrap builds the tree.
  */
-export function bootPage(options: PageBootstrapOptions): void {
+export function bootPage<TRouter = unknown>(options: PageBootstrapOptions<TRouter>): void {
 	if (!document.querySelector(`script[data-eco-script-id="${PAGE_BOOTSTRAP_SCRIPT_ID}"]`)) return;
 	const runtime = getRuntime();
 	runtime.react!.pageRoot ??= null;
 
 	const activate = () => {
 		loadPage(options).then((page) => {
-			setPageState(page, readPageData(page));
+			setPageState(page, readPageDataDocument());
 			startPageHydration(page);
 		}, reportBootstrapFailure);
 	};

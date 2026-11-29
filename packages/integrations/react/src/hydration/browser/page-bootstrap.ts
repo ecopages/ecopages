@@ -7,15 +7,14 @@
  * browser build and the development vendor graph see React and the lifecycle like any other import.
  */
 import { hydrateRoot } from 'react-dom/client';
-import { createElement } from 'react';
 import { ensurePageConfigLayouts } from '@ecopages/core/client';
 import { composeLayoutPageTree } from '../../render/layout-compose.ts';
 import { bootPage } from './page-hydration.ts';
 
 bootPage({
-	runtime: { hydrateRoot, createElement } as Parameters<typeof bootPage>[0]['runtime'],
+	runtime: { hydrateRoot },
 	normalizePageConfig: ensurePageConfigLayouts as (config: unknown) => void,
-	createTree: (Page, props, tiers) =>
+	createTree: (Page, { props, tiers }) =>
 		composeLayoutPageTree(
 			Page as Parameters<typeof composeLayoutPageTree>[0],
 			props,

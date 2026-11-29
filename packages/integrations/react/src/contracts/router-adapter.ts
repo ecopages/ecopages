@@ -8,6 +8,9 @@
  * Configuration for a React router adapter.
  * Implement this interface to create custom router integrations.
  *
+ * @typeParam TOptions - The shape of the adapter's JSON `options`. The bootstrap names the same type in
+ * `bootPage<TOptions>`, so `data.router` has it there without a cast.
+ *
  * @remarks
  * A router is one static bootstrap module that calls `bootPage` from `@ecopages/react/page-hydration` with its own
  * `createTree`, plus the data it needs, which the adapter writes into the page data as JSON. No code is generated.
@@ -18,24 +21,24 @@
  * import { createElement } from 'react';
  * import { hydrateRoot } from 'react-dom/client';
  * import { bootPage } from '@ecopages/react/page-hydration';
- * import { MyRouter, PageOutlet } from './router.ts';
+ * import { MyRouter, PageOutlet, type MyRouterOptions } from './router.ts';
  *
- * bootPage({
- *   runtime: { hydrateRoot, createElement },
+ * bootPage<MyRouterOptions>({
+ *   runtime: { hydrateRoot },
  *   hasRouter: true,
- *   createTree: (Page, props, tiers, data) =>
- *     createElement(MyRouter, { page: Page, pageProps: props, options: data.router, tierProps: tiers }, createElement(PageOutlet)),
+ *   createTree: (Page, { props, tiers, router }) =>
+ *     createElement(MyRouter, { page: Page, pageProps: props, options: router, tierProps: tiers }, createElement(PageOutlet)),
  * });
  *
  * // my-router/src/adapter.ts
- * export const myRouter = (options?: MyRouterOptions): ReactRouterAdapter => ({
+ * export const myRouter = (options?: MyRouterOptions): ReactRouterAdapter<MyRouterOptions> => ({
  *   name: 'my-router',
  *   bootstrap: '@my/router/page-bootstrap',
  *   options,
  * });
  * ```
  */
-export interface ReactRouterAdapter {
+export interface ReactRouterAdapter<TOptions = unknown> {
 	/**
 	 * Unique identifier for caching and debugging.
 	 */
@@ -59,5 +62,5 @@ export interface ReactRouterAdapter {
 	 * They are written into `__ECO_PAGE_DATA__` as `router`, and the bootstrap's `createTree` receives them as
 	 * `data.router`.
 	 */
-	options?: unknown;
+	options?: TOptions;
 }

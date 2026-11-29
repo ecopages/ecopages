@@ -64,11 +64,8 @@ function createPageOptions(errors: unknown[]): PageHydrationOptions {
 	const options = {
 		pageModuleUrl: '/assets/page.js',
 		Page: ReactPage,
-		pageDataReader: {
-			readPageDataDocument: () => ({ props: {} }),
-		},
 		runtime: createReactRuntime(errors),
-		createTree: (Component: unknown, props: Record<string, unknown>) =>
+		createTree: (Component: unknown, { props }: { props: Record<string, unknown> }) =>
 			createElement(Component as ElementType, props),
 		hasRouter: false,
 		isMdx: false,

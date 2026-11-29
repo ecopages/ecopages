@@ -27,7 +27,7 @@ import type { EcoRouterOptions } from './types.ts';
  * reactPlugin({ router: ecoRouter({ viewTransitions: false }) })
  * ```
  */
-export function ecoRouter(options?: EcoRouterOptions): ReactRouterAdapter {
+export function ecoRouter(options?: EcoRouterOptions): ReactRouterAdapter<EcoRouterOptions> {
 	return {
 		name: 'eco-router',
 		bootstrap: '@ecopages/react-router/page-bootstrap',

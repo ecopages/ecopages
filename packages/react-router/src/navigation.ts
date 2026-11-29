@@ -7,11 +7,7 @@
 
 import { getEcoDocumentOwner } from '@ecopages/core/client';
 import type { EcoComponentConfig } from '@ecopages/core';
-import {
-	resolveEcoPageDataModuleUrl,
-	resolveEcoPageDataProps,
-	resolveEcoPageDataTiers,
-} from '@ecopages/react/serialize-page-data-script';
+import { parseEcoPageData } from '@ecopages/react/serialize-page-data-script';
 import type { ComponentType } from 'react';
 import { adaptPageModule } from './page-module-adapter.ts';
 
@@ -99,7 +95,7 @@ export function extractProps(doc: Document): PageProps {
 		return window.__ECO_PAGES__.page.props;
 	}
 
-	return resolveEcoPageDataProps(parsePageDataPayload(doc));
+	return parseEcoPageData(parsePageDataPayload(doc))?.props ?? {};
 }
 
 /**
@@ -113,7 +109,7 @@ export function extractTierProps(doc: Document): readonly PageProps[] | undefine
 		return window.__ECO_PAGES__.page.tiers;
 	}
 
-	return resolveEcoPageDataTiers(parsePageDataPayload(doc));
+	return parseEcoPageData(parsePageDataPayload(doc))?.tiers;
 }
 
 function isReactRouteDocument(doc: Document): boolean {
@@ -132,7 +128,7 @@ function isReactRouteDocument(doc: Document): boolean {
  * module source return `null`.
  */
 export function extractComponentUrl(doc: Document): string | null {
-	const manifestUrl = resolveEcoPageDataModuleUrl(parsePageDataPayload(doc));
+	const manifestUrl = parseEcoPageData(parsePageDataPayload(doc))?.moduleUrl;
 	if (manifestUrl) {
 		return manifestUrl;
 	}

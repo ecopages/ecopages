@@ -5,10 +5,7 @@ import {
 	createEcoPageDataManifest,
 	escapePageDataJson,
 	isEcoPageDataManifest,
-	resolveEcoPageDataModuleUrl,
-	resolveEcoPageDataProps,
-	resolveEcoPageDataRouter,
-	resolveEcoPageDataTiers,
+	parseEcoPageData,
 	resolvePageDataDocumentPayload,
 	serializePageDataManifestScript,
 	serializePageDataScript,
@@ -51,6 +48,12 @@ describe('serialize-page-data-script', () => {
 		expect(payload.props).toEqual({ id: '1' });
 	});
 
+	it('parses an envelope into its module, props, tiers and router options', () => {
+		const payload = { ...envelope, tiers: [{ user: 'Ada' }], router: { debug: true } };
+
+		expect(parseEcoPageData(payload)).toEqual(payload);
+	});
+
 	it('reads no page data from malformed, flat or older payloads', () => {
 		for (const payload of [
 			{ schemaVersion: 2, moduleUrl: '/x.js', props: null },
@@ -59,10 +62,7 @@ describe('serialize-page-data-script', () => {
 			null,
 		]) {
 			expect(isEcoPageDataManifest(payload)).toBe(false);
-			expect(resolveEcoPageDataProps(payload)).toEqual({});
-			expect(resolveEcoPageDataModuleUrl(payload)).toBeNull();
-			expect(resolveEcoPageDataTiers(payload)).toBeUndefined();
-			expect(resolveEcoPageDataRouter(payload)).toBeUndefined();
+			expect(parseEcoPageData(payload)).toBeNull();
 		}
 	});
 
@@ -92,8 +92,7 @@ describe('serialize-page-data-script', () => {
 		])('ignores tiers that are %s without rejecting the envelope', (_name, tiers) => {
 			const payload = { ...envelope, tiers };
 			expect(isEcoPageDataManifest(payload)).toBe(true);
-			expect(resolveEcoPageDataTiers(payload)).toBeUndefined();
-			expect(resolveEcoPageDataProps(payload)).toEqual({ a: 1 });
+			expect(parseEcoPageData(payload)).toEqual({ ...envelope, props: { a: 1 } });
 		});
 
 		it('drops an invalid reserved tiers key when wrapping', () => {

@@ -25,7 +25,7 @@ This template is a minimal docs site: MDX files under `src/content/docs`, one ca
 - **Sidebar navigation** built from `ecopages:content/docs` in `src/content-nav.ts`
 - **On this page** table of contents from `h2` and `h3` headings
 - **Cycle theme toggle** for system, light, and dark
-- **Copy for LLM** plus [`llms.txt`](/llms.txt) (index) and `/docs/<section>/<slug>.md` (page bodies), generated before `dev` and `build`
+- **Copy for LLM** plus [`llms.txt`](/llms.txt) (index) and `/docs/<section>/<slug>.md` (page bodies), served from route files in `dev` and emitted by `build`
 - **Previous / next** pagination across the docs set
 
 ## How a page is rendered
@@ -34,4 +34,4 @@ This template is a minimal docs site: MDX files under `src/content/docs`, one ca
 2. The catch-all page at `src/pages/docs/[...slug]/index.tsx` finds the entry in `entries` and renders `Content({})`.
 3. `DocsLayout` supplies the sidebar, docs bar, prose styles, and pagination.
 
-[`llms.txt`](/llms.txt) is an index of **exported** pages, not every MDX file. Full bodies live at `/docs/<section>/<slug>.md`. Set `llms: false` in frontmatter to omit a page from the index and from the next generate. HTML `rel="alternate"` still follows the docs pathname even when a page is excluded.
+[`llms.txt`](/llms.txt) is an index of **exported** pages, not every MDX file. Full bodies live at `/docs/<section>/<slug>.md`. Set `llms: false` in frontmatter to omit a page from the index, its Markdown URL and its `rel="alternate"` link.

@@ -53,6 +53,4 @@ This app is documentation, not a hosted API. Agents should follow a progressive 
 
 Route files under `src/pages` serve these outputs in development and emit them during `ecopages build`. Each Markdown URL is the HTML page pathname plus `.md`. Set `llms: false` to omit the Markdown output, alternate link and index entry. Absolute index links and `baseUrl` use the same `ECOPAGES_BASE_URL` setting.
 
-HTML `rel="alternate"` is derived from the page pathname. It does not read the `llms` frontmatter flag. After a generate, an excluded page can still advertise a markdown URL that no longer exists. The generator output is the source of truth for what is fetchable.
-
 `sitemap.xml` is written during `ecopages build` (`extraUrls`: `/llms.txt`, `/skill.txt`). `ecopages dev` does not generate or serve it.

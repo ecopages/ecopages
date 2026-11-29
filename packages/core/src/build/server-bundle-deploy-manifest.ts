@@ -5,7 +5,7 @@ import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { CLIENT_OUTPUT_DIR, SERVER_BUNDLE_DIR, SERVER_BUNDLE_FILENAME } from '../utils/resolve-entry-file.ts';
 import { ensureProductionBuildId } from './production-build-id.ts';
 
-const SERVER_BUNDLE_MANIFEST_FILENAME = 'manifest.json';
+export const SERVER_BUNDLE_MANIFEST_FILENAME = 'manifest.json';
 const DEFAULT_DIST_DIR = 'dist';
 
 /**

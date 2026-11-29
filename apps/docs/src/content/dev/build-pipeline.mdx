@@ -24,6 +24,7 @@ sources:
   - packages/core/src/assets/asset-processing-service/app-browser-client-bundle.ts
   - packages/core/src/build/runtime/build-environment-options.ts
   - packages/core/src/build/server-bundle-publication.ts
+  - packages/core/src/build/server/imported-view-plugin.ts
   - packages/core/src/adapters/shared/http/dist-file-handler.ts
   - packages/core/src/plugins/eco-component-meta-plugin.ts
   - packages/core/src/build/server/view-reference.ts
@@ -41,14 +42,16 @@ sources:
 
 ```mermaid
 flowchart TD
-    A[prepareExport: empty dist, copy public, set up Processors] --> B{server bundle needed?}
-    B -- yes --> C[bundle server entry in staging, publish dist/server]
-    B -- no --> U
-    C --> U{"shouldBuildPagesUnifiedGraph()"}
-    U -- yes --> D[emit server modules + server-modules.json]
+    A[prepareExport: empty dist, copy public, set up Processors] --> U{"shouldBuildPagesUnifiedGraph()"}
+    U -- yes --> S[scan server entry for View References]
+    S --> D[emit server modules + server-modules.json]
     U -- no --> E
-    D --> E[write routes.json, copy serverFiles, check endpoints]
-    E --> F[plan routes, app-wide browser build]
+    D --> E[write routes.json and copy serverFiles]
+    E --> P[load Pages and validate Endpoints]
+    P --> B{server bundle needed?}
+    B -- yes --> C[stage bundle and publish its files beside server modules]
+    C --> F[plan routes, app-wide browser build]
+    B -- no --> F
     F --> G[write processed-assets.json]
     G --> H[render static HTML into dist/client]
     H --> I["write processed-assets.json again, only with a server bundle"]
@@ -68,7 +71,7 @@ flowchart TD
 
 Every build starts from an empty `dist/`. Why: each build renders from source in a fresh process, so nothing in an earlier output is reusable.
 
-Only an app with API handlers, WebSocket handlers, endpoint files or a Page that needs a server bundles a server entry: once the server modules, the route list and the declared server files are written, `hasRequestTimePage` activates the Integrations, loads each page module from that emitted copy and asks `pageNeedsServer()`, which is true for a Dynamic Page, a revalidating `cache` (an object or a function) or a Page with middleware; a Page that declares no `cache`, an HTML Page included, counts under `cache.defaultStrategy`, so a dynamic or revalidating default needs the server too. Publishing the server bundle replaces `dist/server/`, so the build then writes all three again. A static-only app gets `dist/client/` and is served by a static host or `ecopages preview`; `ecopages start` refuses it with a message that says so.
+Core scans the server entry for View References before it emits the server modules. Once those modules, the route list, and the declared server files are at their final paths, `hasRequestTimePage` loads every Filesystem Page. A load failure stops the build, including with `--keep-going` or when a server is already required. The decision reads the evaluated Cache Strategy and middleware, so computed strategies work and a Page can read `serverFiles` beside its emitted module. The app gets a server entry if it has API handlers, WebSocket handlers, Endpoint files, a Dynamic or revalidating Page, or a Page with middleware. A Page without a declared `cache` uses the app's `cache.defaultStrategy`, including HTML Pages. A static host or `ecopages preview` can serve a static-only build's `dist/client/`.
 
 ### One build id
 
@@ -76,7 +79,7 @@ Only an app with API handlers, WebSocket handlers, endpoint files or a Page that
 
 ### Staged server bundle
 
-The server entry and emitted config are bundled into a sibling staging directory, and the deploy manifest is written there before the directory replaces `dist/server/`. Why: a failed bundle leaves the previous server generation intact. Server modules are emitted after that publication, so publishing cannot wipe them.
+The server entry and emitted config are bundled in a sibling staging directory at the same depth as `dist/server/`. Relative imports of installed packages work at both locations. After both builds succeed, core checks their output names against the files already in `dist/server/` and moves the bundle files into place. It moves the loader after its dependencies and `manifest.json` last, which makes that bundle discoverable by `ecopages start`. The Page modules, route list and declared server files are written once and retain their paths throughout the build.
 
 ### Portable paths
 

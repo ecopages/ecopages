@@ -7,10 +7,11 @@ import { setupAppRuntimePlugins } from '../../../build/build-adapter.ts';
 import { setupAppRuntimeIntegrations } from '../../../build/app-build-manifest-runtime.ts';
 import {
 	createServerBundleStagingDirectory,
-	publishServerBundleDirectory,
+	publishServerBundle,
 	removeServerBundleStagingDirectory,
 } from '../../../build/server-bundle-publication.ts';
-import { createImportedViewPlugin } from '../../../build/server/imported-view-plugin.ts';
+import { clearImportedViewPaths, createImportedViewPlugin } from '../../../build/server/imported-view-plugin.ts';
+import { scanRolldownBuild } from '../../../build/rolldown/rolldown-build-adapter.ts';
 import { createServerBuildRequest } from '../../../build/runtime/build-request-policy.ts';
 import { buildOrThrow } from '../../../build/runtime/build-queue.ts';
 import { attachHmrToIntegrations } from './runtime-server-lifecycle.ts';
@@ -182,13 +183,34 @@ export class ServerStaticBuilder {
 		}
 	}
 
+	private get serverEntryPath(): string {
+		return path.resolve(this.appConfig.rootDir, this.entryFile);
+	}
+
+	private createServerEntryBuildRequest(outdir: string, runtimeOutdir: string) {
+		const entryPath = this.serverEntryPath;
+		return createServerBuildRequest(this.appConfig, {
+			reportPackagesOutsideRoot: true,
+			entrypoints: [entryPath],
+			outdir,
+			naming: SERVER_BUNDLE_IMPLEMENTATION_FILENAME,
+			sourcemap: 'linked',
+			runtimeOutdir,
+			plugins: [createImportedViewPlugin(this.appConfig, { entryPath })],
+		});
+	}
+
+	private async scanServerEntry(): Promise<void> {
+		if (!fileSystem.exists(this.serverEntryPath)) return;
+		const { serverOutdir } = getServerBundleOutputPaths(this.appConfig);
+		await scanRolldownBuild(this.createServerEntryBuildRequest(serverOutdir, serverOutdir));
+	}
+
 	/**
 	 * Bundles the server entry file for production use.
 	 *
 	 * @remarks
-	 * Only invoked when the app requires a runtime server (API handlers,
-	 * websocket handlers or endpoint files). Static-only apps skip this step entirely.
-	 * Every process bundles the entry from source.
+	 * The bundle runs beside the emitted Page modules and their server files.
 	 *
 	 * Source code is bundled: the app entry graph, workspace packages and
 	 * TypeScript packages such as Core. Compiled packages from `node_modules`
@@ -203,11 +225,7 @@ export class ServerStaticBuilder {
 	 * @throws If the build adapter is unavailable or bundling fails.
 	 */
 	private async bundleServerEntry(): Promise<void> {
-		const entryPath = path.isAbsolute(this.entryFile)
-			? this.entryFile
-			: path.join(this.appConfig.rootDir, this.entryFile);
-
-		if (!fileSystem.exists(entryPath)) {
+		if (!fileSystem.exists(this.serverEntryPath)) {
 			throw new Error(
 				`Cannot bundle server entry: file "${this.entryFile}" not found in "${this.appConfig.rootDir}".`,
 			);
@@ -223,15 +241,7 @@ export class ServerStaticBuilder {
 				runtimeDir: serverOutdir,
 			});
 			const stagedServerEntryPath = path.join(stagingDir, SERVER_BUNDLE_FILENAME);
-			const buildOptions = createServerBuildRequest(this.appConfig, {
-				reportPackagesOutsideRoot: true,
-				entrypoints: [entryPath],
-				outdir: stagingDir,
-				naming: SERVER_BUNDLE_IMPLEMENTATION_FILENAME,
-				sourcemap: 'linked',
-				runtimeOutdir: serverOutdir,
-				plugins: [createImportedViewPlugin(this.appConfig, { entryPath })],
-			});
+			const buildOptions = this.createServerEntryBuildRequest(stagingDir, serverOutdir);
 			await buildOrThrow(this.appConfig, buildOptions, 'Failed to bundle server entry file');
 			fileSystem.write(stagedServerEntryPath, createServerBundleLoaderSource());
 
@@ -240,7 +250,7 @@ export class ServerStaticBuilder {
 				outputDir: stagingDir,
 			});
 
-			publishServerBundleDirectory(stagingDir, serverOutdir);
+			publishServerBundle(stagingDir, serverOutdir);
 		} finally {
 			removeServerBundleStagingDirectory(stagingDir);
 		}
@@ -293,29 +303,20 @@ export class ServerStaticBuilder {
 	 * server bundle `ecopages start` runs.
 	 *
 	 * @remarks
-	 * Without it, an app whose only server need is a Dynamic Page, a revalidating Page or a Page with middleware
-	 * builds a static-only `dist/`, which `ecopages start` refuses and `ecopages preview` answers with a 404 for that
-	 * Page. It runs once `dist/server/` holds the emitted server modules, the route list and the declared server
-	 * files, so each Page loads from the copy static generation loads, with the files it reads, and no module is
-	 * evaluated from two copies; publishing the server bundle replaces `dist/server/`, so all three are written
-	 * again after it. Loading a Page needs its Integration, so this activates the Integrations
-	 * first. A Page that fails to load is skipped here: static generation loads it again and reports the failure
-	 * the way `keepGoing` says.
+	 * Pages load from their final paths alongside any declared server files. Visit every Page so a load
+	 * failure stops the build even after a Page already established that a server is required.
 	 */
 	private async hasRequestTimePage(dependencies: StaticBuildDependencies): Promise<boolean> {
 		const pageRoutes = dependencies.router.templateRoutes.filter((route) => route.role === 'page');
 		if (pageRoutes.length === 0) return false;
 		await setupAppRuntimeIntegrations({ appConfig: this.appConfig });
+		let needsServer = false;
 		for (const route of pageRoutes) {
-			try {
-				const renderer = dependencies.routeRendererFactory.getPageRenderer(route.filePath);
-				const page = (await renderer.loadPageModule(route.filePath)).default;
-				if (pageNeedsServer(page, this.appConfig.cache?.defaultStrategy)) return true;
-			} catch {
-				continue;
-			}
+			const renderer = dependencies.routeRendererFactory.getPageRenderer(route.filePath);
+			const page = (await renderer.loadPageModule(route.filePath)).default;
+			if (pageNeedsServer(page, this.appConfig.cache?.defaultStrategy)) needsServer = true;
 		}
-		return false;
+		return needsServer;
 	}
 
 	private async buildPreparedExport(
@@ -325,33 +326,28 @@ export class ServerStaticBuilder {
 		keepGoing: boolean | undefined,
 	): Promise<void> {
 		const endpointRoutes = dependencies.router.templateRoutes.filter((route) => route.role === 'endpoint');
-		let buildsServerBundle = this.needsServerBundle || endpointRoutes.length > 0;
-		if (buildsServerBundle) {
-			await this.bundleServerEntry();
+		clearImportedViewPaths(this.appConfig);
+		if (shouldBuildPagesUnifiedGraph()) {
+			await this.scanServerEntry();
+			await emitProductionServerModules({
+				appConfig: this.appConfig,
+				router: dependencies.router,
+				staticRoutes: dependencies.staticRoutes,
+				errorPageLoaders: dependencies.errorPageLoaders,
+			});
 		}
+		writeProductionRouteList(this.appConfig, dependencies.router.templateRoutes);
+		await copyDeclaredServerFiles(this.appConfig);
 
-		const writeServerOutput = async (): Promise<void> => {
-			if (shouldBuildPagesUnifiedGraph()) {
-				await emitProductionServerModules({
-					appConfig: this.appConfig,
-					router: dependencies.router,
-					staticRoutes: dependencies.staticRoutes,
-					errorPageLoaders: dependencies.errorPageLoaders,
-				});
-			}
-			writeProductionRouteList(this.appConfig, dependencies.router.templateRoutes);
-			await copyDeclaredServerFiles(this.appConfig);
-		};
-		await writeServerOutput();
-
-		if (!buildsServerBundle && (await this.hasRequestTimePage(dependencies))) {
-			buildsServerBundle = true;
-			await this.bundleServerEntry();
-			await writeServerOutput();
-		}
+		const hasRequestTimePage = await this.hasRequestTimePage(dependencies);
+		const buildsServerBundle = this.needsServerBundle || endpointRoutes.length > 0 || hasRequestTimePage;
 
 		for (const route of endpointRoutes) {
 			readEndpointHandlers(await dependencies.importServerModule(route.filePath), route);
+		}
+
+		if (buildsServerBundle) {
+			await this.bundleServerEntry();
 		}
 
 		await this.staticSiteGenerator.run({

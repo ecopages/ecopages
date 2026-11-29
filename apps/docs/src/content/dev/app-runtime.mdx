@@ -54,7 +54,7 @@ The generated `dist/server/app.mjs` loader records its folder before it imports 
 
 When the config loads from source, `config-module-files.ts` lists it and the project files it imports as `absolutePaths.configModuleFiles`; packages, files outside `rootDir` and unresolved imports stay out. Build-input fingerprints hash these files, and `ecopages dev` restarts when one changes, so an edit to a plugin options module takes effect like an edit to the config. A Component the config imports loses hot reload for the same reason.
 
-`server-config-bundle.ts` emits `dist/server/eco.config.mjs`. Its `import.meta` points at the emitted file; development server builds still rewrite `import.meta` to sources.
+`server-config-bundle.ts` emits `dist/server/eco.config.mjs` in the server entry's staged bundle. Core publishes both beside the emitted Page modules. Its `import.meta` points at the emitted file; development server builds still rewrite `import.meta` to sources.
 
 ## Finalization
 

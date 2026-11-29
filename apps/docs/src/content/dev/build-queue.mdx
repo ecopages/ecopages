@@ -102,6 +102,8 @@ Core's own hooks declare native filters, so Rolldown calls them only for the mod
 
 ## Results
 
+The production server-entry scan uses Rolldown's scan API and the same input options and plugin order as the bundle. It runs module graph resolution and load hooks to discover View References before the server-module build. It emits no files.
+
 `BuildResult` is a `BuildSuccess` or a `BuildFailure`, told apart by `success`.
 
 - A `BuildFailure` carries only `logs`. A Rolldown `BundleError` becomes one log per underlying error; any other error, an `AggregateError` included, becomes one log (`toBuildLogs`).

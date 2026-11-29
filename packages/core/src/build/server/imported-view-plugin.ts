@@ -20,6 +20,10 @@ export function getImportedViewPaths(appConfig: EcoPagesAppConfig): readonly str
 	return [...(importedViewPaths.get(appConfig) ?? [])];
 }
 
+export function clearImportedViewPaths(appConfig: EcoPagesAppConfig): void {
+	importedViewPaths.delete(appConfig);
+}
+
 function recordImportedViewPath(appConfig: EcoPagesAppConfig, filePath: string): void {
 	const resolvedPath = path.resolve(filePath);
 	const paths = importedViewPaths.get(appConfig);
@@ -35,9 +39,8 @@ function recordImportedViewPath(appConfig: EcoPagesAppConfig, filePath: string):
  * A file without a default export is not a view and stays a real module.
  *
  * @remarks
- * Register only on the server-entry bundle. Page and route-module builds must
- * still compile those files. Recorded paths join the production server-modules
- * map so `ctx.render` views are not compiled at request time.
+ * The server-entry scan and bundle use the same load hook. The scan supplies the View References to
+ * the production server-modules map. Page and route-module builds compile the views themselves.
  */
 export function createImportedViewPlugin(
 	appConfig: EcoPagesAppConfig,

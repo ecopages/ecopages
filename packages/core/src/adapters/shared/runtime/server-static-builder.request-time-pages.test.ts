@@ -41,7 +41,7 @@ type BuildStep = {
 	): Promise<void>;
 };
 
-function createBuilder(): ServerStaticBuilder {
+function createBuilder(needsServerBundle = false): ServerStaticBuilder {
 	const appConfig = { rootDir: '/app', integrations: [] } as unknown as EcoPagesAppConfig;
 	const staticSiteGenerator = {
 		run: vi.fn(async () => {
@@ -53,6 +53,7 @@ function createBuilder(): ServerStaticBuilder {
 		runtime: {} as never,
 		staticSiteGenerator,
 		serveOptions: {},
+		needsServerBundle,
 		logger: { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() } as never,
 	});
 	vi.spyOn(builder as unknown as BundleStep, 'bundleServerEntry').mockImplementation(async () => {
@@ -61,15 +62,21 @@ function createBuilder(): ServerStaticBuilder {
 	return builder;
 }
 
-async function build(builder: ServerStaticBuilder, page: unknown): Promise<void> {
+async function build(builder: ServerStaticBuilder, ...pages: Array<() => unknown>): Promise<void> {
 	const router = {
-		templateRoutes: [{ pathname: '/page', kind: 'exact', role: 'page', filePath: 'src/pages/page.tsx' }],
+		templateRoutes: pages.map((_, index) => ({
+			pathname: `/page-${index}`,
+			kind: 'exact',
+			role: 'page',
+			filePath: `src/pages/page-${index}.tsx`,
+		})),
 	} as unknown as RouteRegistry;
 	const routeRendererFactory = {
 		getPageRenderer: () => ({
-			loadPageModule: async () => {
+			loadPageModule: async (filePath: string) => {
+				const index = router.templateRoutes.findIndex((route) => route.filePath === filePath);
 				events.push('load');
-				return { default: page };
+				return { default: pages[index]!() };
 			},
 		}),
 	} as unknown as StaticGenerationRendererResolver;
@@ -77,7 +84,7 @@ async function build(builder: ServerStaticBuilder, page: unknown): Promise<void>
 		'http://localhost:3000',
 		false,
 		{ router, routeRendererFactory, importServerModule: vi.fn() },
-		false,
+		true,
 	);
 }
 
@@ -86,21 +93,32 @@ afterEach(() => {
 });
 
 describe('ServerStaticBuilder with a Page that needs a server', () => {
-	it('loads the Pages once the server output is written, then bundles the server and writes it again', async () => {
-		await build(
-			createBuilder(),
-			Object.assign(() => '', { cache: 'dynamic' }),
-		);
+	it('emits server modules and files once before deciding to bundle the server entry', async () => {
+		await build(createBuilder(), () => Object.assign(() => '', { cache: 'dynamic' }));
 
-		expect(events).toEqual(['emit', 'files', 'load', 'bundle', 'emit', 'files', 'generate']);
+		expect(events).toEqual(['emit', 'files', 'load', 'bundle', 'generate']);
 	});
 
 	it('leaves a static build alone: no bundle and no second write', async () => {
-		await build(
-			createBuilder(),
-			Object.assign(() => '', { cache: 'static' }),
-		);
+		await build(createBuilder(), () => Object.assign(() => '', { cache: 'static' }));
 
 		expect(events).toEqual(['emit', 'files', 'load', 'generate']);
 	});
+
+	it.each([false, true])(
+		'fails on a later Page even when the server bundle is already needed (%s)',
+		async (known) => {
+			const brokenPage = new Error('Page module failed to load');
+			await expect(
+				build(
+					createBuilder(known),
+					() => Object.assign(() => '', { cache: 'dynamic' }),
+					() => {
+						throw brokenPage;
+					},
+				),
+			).rejects.toBe(brokenPage);
+			expect(events).toEqual(['emit', 'files', 'load', 'load']);
+		},
+	);
 });

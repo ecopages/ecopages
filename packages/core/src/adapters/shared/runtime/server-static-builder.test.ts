@@ -627,7 +627,7 @@ describe('ServerStaticBuilder', () => {
 			});
 
 			it.each([['src/pages/health.api.ts'], ['src/pages/health.api.js']])(
-				'fails the build on the endpoint file %p without a method export, naming it whatever its ending, before static generation',
+				'fails the build on the endpoint file %p without a method export before publishing the bundle',
 				async (filePath) => {
 					const { AppConfig, StaticSiteGenerator, ServeOptions, RouteRendererFactory, logger, calls } =
 						createMockDependencies();
@@ -654,14 +654,13 @@ describe('ServerStaticBuilder', () => {
 							importServerModule: async () => ({ helper: () => 'not a handler' }),
 						}),
 					).rejects.toThrow(`${filePath} defines the endpoint "/health" but exports no request handler.`);
-					assert.equal(buildCalls.length, 1);
+					assert.equal(buildCalls.length, 0);
 					assert.equal(calls.staticSiteGeneratorRun.length, 0);
 				},
 			);
 
-			it('skips the server entry when the registry holds only Pages', async () => {
-				const { AppConfig, StaticSiteGenerator, ServeOptions, RouteRendererFactory, logger } =
-					createMockDependencies();
+			it('skips the server entry when the registry holds only Static Pages', async () => {
+				const { AppConfig, StaticSiteGenerator, ServeOptions, logger } = createMockDependencies();
 				const distDir = setupBundleFixture('page-route');
 				fs.writeFileSync(path.join(tmpDir, 'app.ts'), 'await Promise.resolve();', 'utf8');
 				const appConfig = createAppConfigWithOutputDirectory(AppConfig, distDir);
@@ -680,7 +679,9 @@ describe('ServerStaticBuilder', () => {
 
 				await builder.build(undefined, {
 					router,
-					routeRendererFactory: RouteRendererFactory,
+					routeRendererFactory: {
+						getPageRenderer: () => ({ loadPageModule: async () => ({ default: () => '' }) }),
+					} as unknown as StaticGenerationRendererResolver,
 					importServerModule,
 				});
 

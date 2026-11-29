@@ -86,9 +86,6 @@ export class DevSession {
 		});
 
 		attachHmrToIntegrations(appConfig);
-		await this.warmupBrowserGraph();
-		await startDevWarmup({ appConfig });
-		this.options.configureResponseHandlers();
 
 		this.watcher = new ProjectWatcher({
 			config: appConfig,
@@ -98,7 +95,9 @@ export class DevSession {
 			onRestartRequest: this.options.onDevelopmentRestart,
 			entryWatcherOwnsConfig: entryWatcherOwnsConfig(),
 		});
-		await this.watcher.createWatcherSubscription();
+		await this.warmupBrowserGraphWhileWatching(this.watcher);
+		await startDevWarmup({ appConfig });
+		this.options.configureResponseHandlers();
 
 		this.prewarm = startDevStaticRoutePrewarm({
 			pathnames: [...new Set(appConfig.devPrewarmPaths)],
@@ -117,19 +116,31 @@ export class DevSession {
 	}
 
 	/**
-	 * Scans the app's browser module graph and builds the vendor graph before the first response.
+	 * Scans the app's browser module graph and builds the vendor graph before the first response, while the
+	 * filesystem subscription becomes ready.
 	 *
 	 * @remarks
 	 * The entries are the source files of the Page Filesystem Routes and every `.script.` file under the
 	 * app source. `requestReadiness` resolves after this, so a request waits for the graph.
+	 *
+	 * The subscription starts with the build so an edit made during it is seen. The graph scan records the
+	 * hash of each module it read, so a module edited afterwards is no longer treated as enumerated and is
+	 * handled as any edited module is. Both settle before either error is thrown, so a failure leaves no
+	 * rejection unhandled.
 	 */
-	private async warmupBrowserGraph(): Promise<void> {
-		await this.hmrManager.warmupBrowserGraph(
-			collectBrowserGraphEntryFiles({
-				srcDir: this.options.appConfig.absolutePaths.srcDir,
-				pageFiles: this.options.requestPipeline.listPageSourceFiles(),
-			}),
-		);
+	private async warmupBrowserGraphWhileWatching(watcher: ProjectWatcher): Promise<void> {
+		const settled = await Promise.allSettled([
+			this.hmrManager.warmupBrowserGraph(
+				collectBrowserGraphEntryFiles({
+					srcDir: this.options.appConfig.absolutePaths.srcDir,
+					pageFiles: this.options.requestPipeline.listPageSourceFiles(),
+				}),
+			),
+			watcher.createWatcherSubscription(),
+		]);
+		const failures = settled.flatMap((result) => (result.status === 'rejected' ? [result.reason] : []));
+		if (failures.length === 1) throw failures[0];
+		if (failures.length > 1) throw new AggregateError(failures, 'Failed to start the development session');
 	}
 
 	private async disposeResources(): Promise<void> {

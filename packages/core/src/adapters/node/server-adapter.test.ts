@@ -51,6 +51,7 @@ const devRuntime = vi.hoisted(() => ({
 		sendPendingBuildErrors: (_ws: unknown) => undefined,
 		isEnabled: () => true,
 		stop: () => undefined,
+		scanBrowserGraph: async () => ({ entrySources: [], visited: new Map(), unreadable: [] }),
 		warmupBrowserGraph: async () => undefined,
 		broadcast: () => undefined,
 	},
@@ -101,6 +102,7 @@ function makeNodeServerAdapter(
 		({
 			rootDir: '/tmp/app',
 			distDir: '.ecopages',
+			absolutePaths: { srcDir: '/tmp/app/src' },
 			integrations: [],
 		} as unknown as EcoPagesAppConfig);
 	const runtime =

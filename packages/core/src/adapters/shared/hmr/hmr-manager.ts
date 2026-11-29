@@ -42,6 +42,7 @@ import { resolveInternalWorkDir } from '../../../utils/resolve-work-dir.ts';
 import { DevTransformServer } from '../../../dev/transform-server/dev-transform-server.ts';
 import { getStylesheetKinds, type StylesheetKinds } from '../../../plugins/stylesheet-kinds.ts';
 import type { DevTransformBundleContributor } from '../../../dev/transform-server/types.ts';
+import type { BrowserGraphScan } from '../../../dev/transform-server/dev-browser-graph-scan.ts';
 import type { BuildInputDependencyIndex } from '../../../build/cache/build-input-dependency-index.ts';
 
 type EntrypointDependencyGraph = ReturnType<DefaultHmrContext['getEntrypointDependencyGraph']>;
@@ -505,14 +506,18 @@ export class HmrManager implements IHmrManager {
 	}
 
 	/**
-	 * Scans the app's browser module graph and builds the complete vendor graph before the first response.
+	 * Enumerates the bare imports of the app's browser modules; see {@link DevTransformServer.scanBrowserGraph}.
 	 *
 	 * @remarks
-	 * Entry files are the Filesystem Pages and the `.script.` files under the app source; see
-	 * {@link DevTransformServer.warmupBrowserGraph}.
+	 * Entry files are the Filesystem Pages and the `.script.` files under the app source.
 	 */
-	public async warmupBrowserGraph(entryFiles: readonly string[]): Promise<void> {
-		await this.devTransformServer.warmupBrowserGraph({ entryFiles });
+	public scanBrowserGraph(entryFiles: readonly string[]): Promise<BrowserGraphScan> {
+		return this.devTransformServer.scanBrowserGraph({ entryFiles });
+	}
+
+	/** Builds the complete vendor graph from a scan before the first response; see {@link DevTransformServer.warmupBrowserGraph}. */
+	public async warmupBrowserGraph(scan: BrowserGraphScan): Promise<void> {
+		await this.devTransformServer.warmupBrowserGraph(scan);
 	}
 
 	public async registerScriptEntrypoint(entrypointPath: string): Promise<ResolvedHmrEntrypoint> {

@@ -123,25 +123,32 @@ export class DevTransformServer {
 	}
 
 	/**
-	 * Scans the app's browser module graph and builds the complete vendor graph before the first response.
+	 * Enumerates the bare imports of the app's browser modules, reading only the project's files.
 	 *
 	 * @remarks
-	 * The scan enumerates the bare imports of every entry file the caller provides, typically the Filesystem
-	 * Pages and the `.script.` files under the app source, and joins them with the entries the Integration
-	 * contributors declare and the previous process persisted. Every graph then builds once, so the first
-	 * response is served from the complete graph and no open page reloads for packages that were there all
-	 * along.
+	 * The scan needs no Integration state and no running transform, so a caller can start it while the
+	 * runtime builds and pass its result to {@link warmupBrowserGraph} once the Integrations are attached.
+	 * The scan records the source hash of every module it reads: a module edited between the scan and the
+	 * warmup is not treated as enumerated.
+	 */
+	scanBrowserGraph(options: { entryFiles: readonly string[] }): Promise<BrowserGraphScan> {
+		return scanBrowserGraphEntries({ projectRoot: this.appConfig.rootDir, entryFiles: options.entryFiles });
+	}
+
+	/**
+	 * Builds the complete vendor graph from a {@link scanBrowserGraph} result before the first response.
+	 *
+	 * @remarks
+	 * The scan's bare imports join the entries the Integration contributors declare and the previous
+	 * process persisted. Every graph then builds once, so the first response is served from the complete
+	 * graph and no open page reloads for packages that were there all along.
 	 *
 	 * After the warmup, a module whose source is unchanged since the scan is enumerated: an import that
 	 * resolves to an entry the graph does not have fails with the enumeration error instead of rebuilding.
 	 * A module that changed, or one the scan could not read, keeps the previous behaviour and may add
 	 * entries when it is first served.
 	 */
-	async warmupBrowserGraph(options: { entryFiles: readonly string[] }): Promise<void> {
-		const scan = await scanBrowserGraphEntries({
-			projectRoot: this.appConfig.rootDir,
-			entryFiles: options.entryFiles,
-		});
+	async warmupBrowserGraph(scan: BrowserGraphScan): Promise<void> {
 		this.browserGraphScan = scan;
 		this.vendorRegistry.addEntrySources(scan.entrySources);
 		if (scan.unreadable.length > 0) {

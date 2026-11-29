@@ -20,7 +20,10 @@ import { HmrManager } from '../shared/hmr/hmr-manager.ts';
 import { ProjectWatcher } from '../../watchers/project-watcher.ts';
 import { entryWatcherOwnsConfig } from '../../dev/development-restart.ts';
 import { attachNodeHttpWebSocketUpgrades } from '../shared/ws/node-http-websocket-upgrades.ts';
-import { collectBrowserGraphEntryFiles } from '../../dev/transform-server/dev-browser-graph-scan.ts';
+import {
+	collectBrowserGraphEntryFiles,
+	type BrowserGraphScan,
+} from '../../dev/transform-server/dev-browser-graph-scan.ts';
 
 export type DevSessionOptions = {
 	appConfig: EcoPagesAppConfig;
@@ -75,7 +78,7 @@ export class DevSession {
 		const { appConfig, runtime, server, websocketHandlers } = this.options;
 		runtime.hmr = this.hmrManager;
 		this.hmrManager.setEnabled(true);
-		await this.hmrManager.ensureRuntimeReady();
+		const [, browserGraphScan] = await Promise.all([this.hmrManager.ensureRuntimeReady(), this.scanBrowserGraph()]);
 
 		attachNodeHttpWebSocketUpgrades(server, {
 			runtimeOrigin: runtime.origin,
@@ -86,7 +89,7 @@ export class DevSession {
 		});
 
 		attachHmrToIntegrations(appConfig);
-		await this.warmupBrowserGraph();
+		await this.hmrManager.warmupBrowserGraph(browserGraphScan);
 		await startDevWarmup({ appConfig });
 		this.options.configureResponseHandlers();
 
@@ -117,14 +120,15 @@ export class DevSession {
 	}
 
 	/**
-	 * Scans the app's browser module graph and builds the vendor graph before the first response.
+	 * Scans the app's browser module graph, which runs while the runtime builds.
 	 *
 	 * @remarks
 	 * The entries are the source files of the Page Filesystem Routes and every `.script.` file under the
-	 * app source. `requestReadiness` resolves after this, so a request waits for the graph.
+	 * app source. The vendor graph builds from the result once the Integrations are attached, and
+	 * `requestReadiness` resolves after that build, so a request waits for the complete graph.
 	 */
-	private async warmupBrowserGraph(): Promise<void> {
-		await this.hmrManager.warmupBrowserGraph(
+	private async scanBrowserGraph(): Promise<BrowserGraphScan> {
+		return await this.hmrManager.scanBrowserGraph(
 			collectBrowserGraphEntryFiles({
 				srcDir: this.options.appConfig.absolutePaths.srcDir,
 				pageFiles: this.options.requestPipeline.listPageSourceFiles(),

@@ -343,7 +343,7 @@ A schema written for a single value, such as `z.string()` or `z.coerce.number()`
 Validate required headers like API keys or webhook signatures:
 
 ```typescript
-// API key authentication
+// API key header validation (check the key against your store before trusting it)
 app.post('/api/webhooks', async (ctx) => {
 	const apiKey = ctx.headers['x-api-key'];
 	// apiKey is guaranteed to be a valid UUID

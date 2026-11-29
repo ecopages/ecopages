@@ -73,7 +73,7 @@ In files declaring `eco.component()`, `eco.layout()`, `eco.html()`, or `eco.page
 
 **What remains explicit:**
 
-- **Browser scripts:** Declare in `dependencies.scripts`. Use `{ src, ssr: true }` when the script registers a custom element that must SSR (Lit and Ecopages JSX Radiant hosts). `lazy` controls browser timing only.
+- **Browser scripts:** Declare in `dependencies.scripts`. Import local `.json` files as ES modules. These imports update when the data changes in development. Use `{ src, ssr: true }` when the script registers a custom element that must SSR (Lit and Ecopages JSX Radiant hosts). `lazy` controls browser timing only.
 - **`export *` barrels & packages:** `export * from ...` and external packages are not followed. Use explicit `dependencies.components` for these. Named `export { Counter } from './counter'` barrels are discovered.
 
 ```tsx

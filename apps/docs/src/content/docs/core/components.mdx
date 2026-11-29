@@ -66,6 +66,8 @@ export default eco.page({
 
 Name a browser script `<name>.script.ts` (or `.tsx`, `.js`, `.jsx`). The suffix declares a browser module and keeps the file out of routing, so it can sit beside the component or in `src/pages`. It attaches nothing by itself: a script reaches a page only when `dependencies.scripts` lists it, or an HTML Page loads it with `<script src>`. See [Files that are not routes](/docs/core/routing#files-that-are-not-routes).
 
+Browser scripts can import a local JSON file as an ES module. Its default export is the JSON value, and an object’s properties are available as named exports. Editing the file in development updates the scripts that import it.
+
 ## Lazy browser scripts
 
 Use a lazy declaration when a script should wait for an interaction or visibility trigger. Add `ssr: true` when the script registers a custom element that must render on the server (Radiant hosts and Lit elements).

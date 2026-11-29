@@ -141,6 +141,22 @@ export function extractComponentUrl(doc: Document): string | null {
 }
 
 /**
+ * The URL of the Page module the page is running when `moduleUrl` names that module, otherwise `moduleUrl`.
+ *
+ * @remarks
+ * A document names its Page module at the version its source had when it rendered, while the page may run a newer
+ * instance that a hot update imported. Importing the document's URL would create a second instance of the one
+ * module, and the router would remount the tree instead of keeping it.
+ */
+function keepRunningModuleUrl(moduleUrl: string | null): string | null {
+	const running = window.__ECO_PAGES__?.page?.module;
+	if (moduleUrl && running && running.split('?')[0] === moduleUrl.split('?')[0]) {
+		return running;
+	}
+	return moduleUrl;
+}
+
+/**
  * Loads the page module for a fetched or current document.
  *
  * @remarks
@@ -156,7 +172,7 @@ export async function loadPageModuleFromDocument(
 ): Promise<LoadedPageModule | null> {
 	const props = extractProps(doc);
 	const tierProps = extractTierProps(doc);
-	const componentUrl = options.moduleUrlOverride ?? extractComponentUrl(doc);
+	const componentUrl = options.moduleUrlOverride ?? keepRunningModuleUrl(extractComponentUrl(doc));
 
 	if (!componentUrl) {
 		if (isReactRouteDocument(doc)) {

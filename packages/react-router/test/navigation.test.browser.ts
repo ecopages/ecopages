@@ -360,6 +360,51 @@ describe('loadPageModuleFromDocument', () => {
 	});
 });
 
+describe('loadPageModuleFromDocument after an HMR edit', () => {
+	beforeEach(() => {
+		delete window.__ECO_PAGES__;
+	});
+
+	afterEach(() => {
+		delete window.__ECO_PAGES__;
+	});
+
+	it('keeps the module instance the page runs when the document names the same module at another version', async () => {
+		const base = '/packages/react-router/test/fixtures/test-page-module.ts';
+		const hotUrl = `${base}?hot=1`;
+		const hotModule = (await import(/* @vite-ignore */ hotUrl)) as { default: unknown };
+		window.__ECO_PAGES__ = { page: { module: hotUrl, props: {} } };
+		const doc = createMockDocument(
+			[
+				`<html ${ECO_DOCUMENT_OWNER_ATTRIBUTE}="react-router"><body>`,
+				`<script id="__ECO_PAGE_DATA__" type="application/json">{"schemaVersion":2,"moduleUrl":"${base}?v=document","props":{}}</script>`,
+				'</body></html>',
+			].join(''),
+		);
+
+		const result = await loadPageModuleFromDocument(doc, '/next');
+
+		expect(result?.moduleUrl).toBe(hotUrl);
+		expect(result?.Component).toBe(hotModule.default);
+	});
+
+	it('imports the document module when the page runs another module', async () => {
+		const base = '/packages/react-router/test/fixtures/test-page-module.ts';
+		window.__ECO_PAGES__ = { page: { module: '/packages/react-router/test/fixtures/other.ts?hot=1', props: {} } };
+		const doc = createMockDocument(
+			[
+				`<html ${ECO_DOCUMENT_OWNER_ATTRIBUTE}="react-router"><body>`,
+				`<script id="__ECO_PAGE_DATA__" type="application/json">{"schemaVersion":2,"moduleUrl":"${base}?v=document","props":{}}</script>`,
+				'</body></html>',
+			].join(''),
+		);
+
+		const result = await loadPageModuleFromDocument(doc, '/next');
+
+		expect(result?.moduleUrl).toBe(`${base}?v=document`);
+	});
+});
+
 describe('resolveReactNavigation', () => {
 	afterEach(() => {
 		vi.restoreAllMocks();

@@ -15,7 +15,7 @@ const tempRoots: string[] = [];
 /**
  * Replaces `fs.watch` with a watcher that never reports, so the recursive watch of the fixture app starts
  * without native events. The test's assertions run before and after a page request with no file changes, so
- * nothing needs to be watched; this sandbox's recursive native watch fails on its first event.
+ * nothing needs to be watched.
  */
 vi.mock('node:fs', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('node:fs')>();

@@ -10,8 +10,10 @@ function qualityOf(accept: string, mediaType: string): number | undefined {
 			.split(';')
 			.map((part) => part.trim());
 		if (candidate !== mediaType) continue;
-		const qualityParameter = parameters[0]?.match(/^q\s*=\s*(.*)$/u)?.[1];
-		if (parameters.length > 0 && (qualityParameter === undefined || !QUALITY.test(qualityParameter))) continue;
+		const qualityParameter = parameters
+			.map((parameter) => /^q\s*=\s*(.*)$/u.exec(parameter)?.[1])
+			.find((value) => value !== undefined);
+		if (qualityParameter !== undefined && !QUALITY.test(qualityParameter)) continue;
 		quality = Math.max(quality ?? 0, qualityParameter === undefined ? 1 : Number(qualityParameter));
 	}
 	return quality;

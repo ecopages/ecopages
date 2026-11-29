@@ -1,3 +1,4 @@
+import { path } from '@ecopages/file-system/path';
 import { describe, expect, it } from 'vitest';
 import type { DefaultHmrContext } from '@ecopages/core/integration';
 import { ReactDevTransformContributor } from './react-dev-transform-contributor.ts';
@@ -33,5 +34,22 @@ describe('ReactDevTransformContributor', () => {
 		const vendorPlugins = await contributor.getVendorBundlePlugins();
 		expect(vendorPlugins.length).toBeGreaterThan(0);
 		expect(vendorPlugins.some((plugin) => plugin.name?.includes('client-graph'))).toBe(true);
+	});
+
+	it('declares the packages the static bootstraps and Page modules import, resolved from this package', () => {
+		const contributor = new ReactDevTransformContributor({ strategy: createStrategy() });
+
+		const { resolveFrom, specifiers } = contributor.getVendorEntries();
+
+		expect(specifiers).toEqual(
+			expect.arrayContaining([
+				'react',
+				'react/jsx-runtime',
+				'react-dom/client',
+				'@ecopages/react/page-bootstrap',
+				'@ecopages/react/island-bootstrap',
+			]),
+		);
+		expect(resolveFrom).toContain(path.join('packages', 'integrations', 'react'));
 	});
 });

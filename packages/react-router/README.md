@@ -167,8 +167,7 @@ Router-enabled documents emit a JSON script that SPA navigation reads without pa
 ```html
 <script id="__ECO_PAGE_DATA__" type="application/json">
 	{
-		"schemaVersion": 1,
-		"navigationOwner": "react-router",
+		"schemaVersion": 2,
 		"moduleUrl": "/assets/pages/about.js",
 		"props": { "params": {}, "query": {} }
 	}
@@ -193,10 +192,10 @@ render: ({ children, metadata, headContent, language = 'en', pageProps, pageModu
 
 Important:
 
-- Hydration uses envelope `props` only. Envelope `moduleUrl` is for navigation module discovery.
+- Hydration imports the Page module at envelope `moduleUrl` and renders it with envelope `props`; navigation reads the same `moduleUrl` to discover the module of the next document.
 - Pass `HtmlTemplateProps.pageModuleUrl` into `<EcoPropsScript moduleUrl={...} />`.
 - `pageModuleUrl` is transport-only; it is not page component state.
-- When `#__ECO_PAGE_DATA__` yields no valid envelope `moduleUrl`, discovery falls back to `window.__ECO_PAGES__.page.module`, then `script[data-eco-page-bootstrap="react-router"]` `src`.
+- When `#__ECO_PAGE_DATA__` yields no valid envelope `moduleUrl`, discovery falls back to `window.__ECO_PAGES__.page.module`.
 - HMR reloads can pass an explicit `moduleUrlOverride` and bypass document discovery.
 
 ## How It Works

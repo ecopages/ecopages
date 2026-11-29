@@ -52,11 +52,6 @@ vi.mock('../shared/runtime/dev-static-route-prewarm.ts', () => ({
 	startDevStaticRoutePrewarm: async () => {},
 }));
 
-/** Lets every already-resolved promise continuation run. */
-async function settle(): Promise<void> {
-	await new Promise<void>((resolve) => setTimeout(resolve, 20));
-}
-
 async function createSession(appConfig: EcoPagesAppConfig): Promise<DevSession> {
 	return new DevSession({
 		appConfig,
@@ -91,9 +86,10 @@ describe('DevSession.start', () => {
 			started = true;
 		});
 
-		await settle();
-		expect(lifecycle.events).toEqual(['graph-build-started']);
-		expect(fake.watch).toHaveBeenCalledOnce();
+		await vi.waitFor(() => {
+			expect(lifecycle.events).toEqual(['graph-build-started']);
+			expect(fake.watch).toHaveBeenCalledOnce();
+		});
 		expect(started).toBe(false);
 
 		const editedFile = path.join(appConfig.absolutePaths.pagesDir, 'about.tsx');

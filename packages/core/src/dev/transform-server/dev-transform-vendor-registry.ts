@@ -953,7 +953,7 @@ function resolveDirectory(directory: string): string {
  * Symlinks are resolved first, as Node and Rolldown do, so a package linked into the pnpm store finds its own
  * dependencies beside it in the store rather than in the linking `node_modules`.
  */
-function resolveImporterDir(importer: string): string {
+export function resolveImporterDir(importer: string): string {
 	return resolveDirectory(path.dirname(path.resolve(importer)));
 }
 

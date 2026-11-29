@@ -8,6 +8,7 @@ import { ProjectWatcher, type ProjectWatcherConfig } from './project-watcher';
 import type { EcoPagesAppConfig, IHmrManager } from '../config/internal-types.ts';
 import type { IClientBridge } from '../config/internal-types.ts';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
+import type { RouteRegistry } from '../router/server/route-registry.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import type { AppModuleLoaderContract } from '../build/server/app-module-loader.service.ts';
 import {
@@ -410,6 +411,22 @@ describe('ProjectWatcher', () => {
 			} else {
 				expect(onChanges).not.toHaveBeenCalled();
 			}
+		});
+
+		test.each([
+			['add', 1],
+			['change', 1],
+			['unlink', 0],
+		] as const)('checks a %s public file against the file routes %i times', async (event, checks) => {
+			const assertNoPublicAssetClash = vi.fn();
+			requireAppRuntime(Config).router = { assertNoPublicAssetClash } as unknown as RouteRegistry;
+			const publicFile = path.join(Config.absolutePaths.publicDir, 'feed.xml');
+			const { emit } = await subscribe();
+
+			await emit(event, publicFile);
+
+			expect(assertNoPublicAssetClash).toHaveBeenCalledTimes(checks);
+			if (checks) expect(assertNoPublicAssetClash).toHaveBeenCalledWith(path.resolve(publicFile));
 		});
 
 		test('should only invalidate server modules for route and server source changes', async () => {

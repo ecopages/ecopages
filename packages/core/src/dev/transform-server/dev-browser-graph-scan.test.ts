@@ -3,7 +3,7 @@ import os from 'node:os';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { scanBrowserGraphEntries } from './dev-browser-graph-scan.ts';
+import { collectBrowserGraphEntryFiles, scanBrowserGraphEntries } from './dev-browser-graph-scan.ts';
 
 const tempRoots: string[] = [];
 
@@ -114,6 +114,27 @@ describe('scanBrowserGraphEntries', () => {
 		expect(visited).not.toContain('server.helper.server.ts');
 	});
 
+	it('skips a server-only module imported without its extension', async () => {
+		const rootDir = createAppRoot('dev-scan-server-only-bare');
+		fs.mkdirSync(path.join(rootDir, 'src', 'pages'), { recursive: true });
+		fs.writeFileSync(
+			path.join(rootDir, 'src', 'pages', 'index.tsx'),
+			"import { card } from './card.server';\nexport default card;\n",
+		);
+		fs.writeFileSync(
+			path.join(rootDir, 'src', 'pages', 'card.server.ts'),
+			"import { part } from 'page-lib';\nexport const card = part;\n",
+		);
+
+		const scan = await scanBrowserGraphEntries({
+			projectRoot: rootDir,
+			entryFiles: [path.join(rootDir, 'src', 'pages', 'index.tsx')],
+		});
+
+		expect(scan.entrySources).toEqual([]);
+		expect([...scan.visited.keys()].map((visitedPath) => path.basename(visitedPath))).toEqual(['index.tsx']);
+	});
+
 	it('enumerates a bare import of a package stylesheet or data file, which the dev server vendors like any package file', async () => {
 		const rootDir = createAppRoot('dev-scan-package-files');
 		fs.mkdirSync(path.join(rootDir, 'src', 'pages'), { recursive: true });
@@ -168,7 +189,7 @@ describe('scanBrowserGraphEntries', () => {
 		expect([...scan.visited.keys()]).toContain(path.join(packageDir, 'src', 'inner.ts'));
 	});
 
-	it('reads a Markdown page after stripping its frontmatter and reports a file it cannot parse', async () => {
+	it('reads the ESM blocks of a Markdown page and reports a file it cannot parse', async () => {
 		const rootDir = createAppRoot('dev-scan-mdx');
 		fs.mkdirSync(path.join(rootDir, 'src', 'pages'), { recursive: true });
 		fs.writeFileSync(
@@ -189,6 +210,75 @@ describe('scanBrowserGraphEntries', () => {
 		expect(scan.unreadable).toEqual([path.join(rootDir, 'src', 'pages', 'broken.tsx')]);
 	});
 
+	it('reads the import and export blocks of a Markdown page and ignores its prose and code fences', async () => {
+		const rootDir = createAppRoot('dev-scan-mdx-prose');
+		fs.mkdirSync(path.join(rootDir, 'src', 'pages'), { recursive: true });
+		fs.writeFileSync(
+			path.join(rootDir, 'src', 'pages', 'post.mdx'),
+			[
+				"import { Chart } from 'page-lib';",
+				'',
+				"Don't parse this prose as code.",
+				'',
+				'```ts',
+				"import { fenced } from 'not-a-package';",
+				'```',
+				'',
+				"export const meta = { title: 'Post' };",
+				'',
+			].join('\n'),
+		);
+
+		const scan = await scanBrowserGraphEntries({
+			projectRoot: rootDir,
+			entryFiles: [path.join(rootDir, 'src', 'pages', 'post.mdx')],
+		});
+
+		expect(sourceLabels(scan, 'src/pages')).toEqual(['page-lib']);
+		expect(scan.unreadable).toEqual([]);
+		expect([...scan.visited.keys()]).toEqual([path.join(rootDir, 'src', 'pages', 'post.mdx')]);
+	});
+
+	it('does not read frontmatter or code fences as ESM', async () => {
+		const rootDir = createAppRoot('dev-scan-mdx-edges');
+		fs.mkdirSync(path.join(rootDir, 'src', 'pages'), { recursive: true });
+		const page = path.join(rootDir, 'src', 'pages', 'post.md');
+		fs.writeFileSync(
+			page,
+			[
+				'---',
+				'export: true',
+				'---',
+				'',
+				'````md',
+				'```js',
+				"import { fenced } from 'not-a-package';",
+				'```',
+				'````',
+				'',
+				"import { Chart } from 'page-lib';",
+				'',
+			].join('\n'),
+		);
+
+		const scan = await scanBrowserGraphEntries({ projectRoot: rootDir, entryFiles: [page] });
+
+		expect(sourceLabels(scan, 'src/pages')).toEqual(['page-lib']);
+		expect(scan.unreadable).toEqual([]);
+	});
+
+	it('leaves a Markdown page unread when an import line sits where this reading cannot tell if MDX starts a block', async () => {
+		const rootDir = createAppRoot('dev-scan-mdx-ambiguous');
+		fs.mkdirSync(path.join(rootDir, 'src', 'pages'), { recursive: true });
+		const page = path.join(rootDir, 'src', 'pages', 'usage.mdx');
+		fs.writeFileSync(page, "## Usage\nimport { Chart } from 'page-lib'\n\n<Chart />\n");
+
+		const scan = await scanBrowserGraphEntries({ projectRoot: rootDir, entryFiles: [page] });
+
+		expect(scan.unreadable).toEqual([page]);
+		expect(scan.visited.size).toBe(0);
+	});
+
 	it('records the source hash the transform server compares against', async () => {
 		const rootDir = createAppRoot('dev-scan-hash');
 		fs.mkdirSync(path.join(rootDir, 'src'), { recursive: true });
@@ -200,5 +290,23 @@ describe('scanBrowserGraphEntries', () => {
 		expect(scan.visited.get(script)).toBe(fileSystem.hash(script));
 		fs.writeFileSync(script, "import { part } from 'page-lib';\nexport const count = () => part + '!';\n");
 		expect(scan.visited.get(script)).not.toBe(fileSystem.hash(script));
+	});
+});
+
+describe('collectBrowserGraphEntryFiles', () => {
+	it('starts from browser module Pages and Browser Scripts, and leaves out an HTML Page', () => {
+		const rootDir = createAppRoot('dev-scan-entries');
+		const srcDir = path.join(rootDir, 'src');
+		fs.mkdirSync(path.join(srcDir, 'components'), { recursive: true });
+		const page = path.join(srcDir, 'pages', 'index.tsx');
+		const mdxPage = path.join(srcDir, 'pages', 'post.mdx');
+		const markdownPage = path.join(srcDir, 'pages', 'notes.md');
+		const htmlPage = path.join(srcDir, 'pages', 'about.html');
+		const script = path.join(srcDir, 'components', 'counter.script.ts');
+		fs.writeFileSync(script, '');
+
+		expect(
+			collectBrowserGraphEntryFiles({ srcDir, pageFiles: [page, mdxPage, markdownPage, htmlPage] }).sort(),
+		).toEqual([page, mdxPage, markdownPage, script].sort());
 	});
 });

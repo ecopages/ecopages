@@ -124,15 +124,20 @@ export class ServerRouteHandler {
 	): Promise<Response> {
 		const twin = this.matchMarkdownTwin(match.requestedPathname, request);
 		if (!twin) return await this.fileSystemResponseMatcher.handleMatch(match, request);
-		if (!prefersMarkdown(request.headers.get('Accept'))) {
-			return withVaryAccept(await this.fileSystemResponseMatcher.handleMatch(match, request));
+		try {
+			if (!prefersMarkdown(request.headers.get('Accept'))) {
+				return withVaryAccept(await this.fileSystemResponseMatcher.handleMatch(match, request));
+			}
+			const twinRequest = new Request(twin.url, request);
+			const response =
+				twin.match.templateRoute.role === 'endpoint'
+					? await this.endpointRouteHandler.handleMatch(twin.match, twinRequest, requestContext)
+					: await this.fileSystemResponseMatcher.handleMatch(twin.match, twinRequest);
+			return withVaryAccept(response);
+		} catch (error) {
+			if (HttpError.isHttpError(error)) return withVaryAccept(HttpError.responseFor(error));
+			throw error;
 		}
-		const twinRequest = new Request(twin.url, request);
-		const response =
-			twin.match.templateRoute.role === 'endpoint'
-				? await this.endpointRouteHandler.handleMatch(twin.match, twinRequest, requestContext)
-				: await this.fileSystemResponseMatcher.handleMatch(twin.match, twinRequest);
-		return withVaryAccept(response);
 	}
 
 	private matchMarkdownTwin(pathname: string, request: Request) {

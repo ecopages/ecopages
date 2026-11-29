@@ -3,7 +3,8 @@ import type { AddressInfo } from 'node:net';
 import { PassThrough, Writable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import type { TrustProxy } from '../../config/user-config-types.ts';
-import { NodeClientAbortError, NodeHttpRequestBridge, resolveHeaderOrigin } from './http-request-bridge.ts';
+import { ClientAbortError } from '../shared/http/client-abort-error.ts';
+import { NodeHttpRequestBridge, resolveHeaderOrigin } from './http-request-bridge.ts';
 
 class MockIncomingMessage extends PassThrough {
 	public url = '/submit?ok=1';
@@ -280,7 +281,7 @@ describe('NodeHttpRequestBridge', () => {
 		req.end('discarded');
 	});
 
-	it('normalizes aborted request bodies into NodeClientAbortError', async () => {
+	it('normalizes aborted request bodies into ClientAbortError', async () => {
 		const bridge = new NodeHttpRequestBridge();
 		const req = new MockIncomingMessage();
 
@@ -289,7 +290,7 @@ describe('NodeHttpRequestBridge', () => {
 
 		req.emitAbort();
 
-		await expect(bodyRead).rejects.toBeInstanceOf(NodeClientAbortError);
+		await expect(bodyRead).rejects.toBeInstanceOf(ClientAbortError);
 	});
 
 	it('handles ECONNRESET after an aborted request event', async () => {
@@ -301,11 +302,11 @@ describe('NodeHttpRequestBridge', () => {
 		req.emitAbort();
 		req.emitNodeError('ECONNRESET');
 
-		await expect(bodyRead).rejects.toBeInstanceOf(NodeClientAbortError);
+		await expect(bodyRead).rejects.toBeInstanceOf(ClientAbortError);
 		expect(req.listenerCount('error')).toBe(0);
 	});
 
-	it('normalizes ECONNRESET request stream errors into NodeClientAbortError', async () => {
+	it('normalizes ECONNRESET request stream errors into ClientAbortError', async () => {
 		const bridge = new NodeHttpRequestBridge();
 		const req = new MockIncomingMessage();
 
@@ -314,7 +315,7 @@ describe('NodeHttpRequestBridge', () => {
 
 		req.emitNodeError('ECONNRESET');
 
-		await expect(bodyRead).rejects.toBeInstanceOf(NodeClientAbortError);
+		await expect(bodyRead).rejects.toBeInstanceOf(ClientAbortError);
 	});
 
 	it('streams response bodies to the Node response without buffering through arrayBuffer', async () => {
@@ -346,7 +347,7 @@ describe('NodeHttpRequestBridge', () => {
 		expect(arrayBufferSpy).not.toHaveBeenCalled();
 	});
 
-	it('normalizes closed response streams into NodeClientAbortError', async () => {
+	it('normalizes closed response streams into ClientAbortError', async () => {
 		const bridge = new NodeHttpRequestBridge();
 		const response = new Response(
 			new ReadableStream({
@@ -360,7 +361,7 @@ describe('NodeHttpRequestBridge', () => {
 		res.destroy();
 
 		await expect(bridge.sendNodeResponse(res as unknown as ServerResponse, response)).rejects.toBeInstanceOf(
-			NodeClientAbortError,
+			ClientAbortError,
 		);
 	});
 

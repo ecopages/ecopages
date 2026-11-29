@@ -14,7 +14,7 @@ import {
 import { DEFAULT_MAX_REQUEST_BODY_SIZE } from '../../../constants.ts';
 import { readSchemaBody } from './schema-body.ts';
 import { appLogger } from '../../../global/app-logger.ts';
-import { isNodeClientAbortError } from '../../node/http-request-bridge.ts';
+import { isClientAbortError } from './client-abort-error.ts';
 import { validateRequest } from '../../../validation/validate-request.ts';
 import { parseSearchParams } from '../../../router/server/parse-search-params.ts';
 import type {
@@ -173,7 +173,7 @@ export class ApiRequestPipeline<TRequest extends Request = Request, TServer = un
 		},
 	): Promise<Response> {
 		if (error instanceof Response) return error;
-		if (isNodeClientAbortError(error)) return new Response(null, { status: 499 });
+		if (isClientAbortError(error)) return new Response(null, { status: 499 });
 
 		if (options.errorHandler) {
 			try {
@@ -227,9 +227,9 @@ export class ApiRequestPipeline<TRequest extends Request = Request, TServer = un
 			{ query: schema.query, headers: schema.headers, params: schema.params },
 		);
 
-		if (!validationResult.success) return this.validationFailed(context, validationResult.errors!, onInvalid);
+		if (!validationResult.success) return this.validationFailed(context, validationResult.errors, onInvalid);
 
-		const validated = validationResult.data!;
+		const validated = validationResult.data;
 		if (validated.query !== undefined) context.query = validated.query as PageQuery;
 		if (validated.headers !== undefined) context.headers = validated.headers;
 		if (validated.params !== undefined) context.params = validated.params as PageParams;
@@ -267,9 +267,9 @@ export class ApiRequestPipeline<TRequest extends Request = Request, TServer = un
 		}
 
 		const validationResult = await validateRequest({ body: parsedBody.value }, { body: schema.body });
-		if (!validationResult.success) return this.validationFailed(context, validationResult.errors!, onInvalid);
+		if (!validationResult.success) return this.validationFailed(context, validationResult.errors, onInvalid);
 
-		const { body } = validationResult.data!;
+		const { body } = validationResult.data;
 		if (body !== undefined) context.body = body;
 		return undefined;
 	}

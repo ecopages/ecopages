@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { ApiHandler, RenderContext } from '../../../types/contracts.ts';
 import { appLogger } from '../../../global/app-logger.ts';
-import { NodeClientAbortError, NodeHttpRequestBridge } from '../../node/http-request-bridge.ts';
+import { ClientAbortError } from './client-abort-error.ts';
+import { NodeHttpRequestBridge } from '../../node/http-request-bridge.ts';
 import { defineGet } from './define-api-handler.ts';
 import { createMiddleware } from '../../../middleware/create-middleware.ts';
 import { ApiRequestPipeline, compileApiRoutes } from './api-request-pipeline.ts';
@@ -1169,7 +1170,7 @@ describe('ApiRequestPipeline', () => {
 
 		const response = await createPipeline().tryHandle(
 			new Request('http://localhost/api/fail', { method: 'POST' }),
-			compileApiRoutes(throwingHandler(new NodeClientAbortError())),
+			compileApiRoutes(throwingHandler(new ClientAbortError())),
 			undefined,
 			errorHandler,
 		);

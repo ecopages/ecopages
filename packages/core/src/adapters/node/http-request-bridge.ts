@@ -1,27 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { ClientAbortError, isClientAbortError } from '../shared/http/client-abort-error.ts';
 import type { TrustProxy } from '../../config/user-config-types.ts';
-
-/**
- * Signals that the remote client closed the HTTP exchange before the Node
- * adapter finished reading or writing the body.
- *
- * @remarks
- * This error represents a transport-level disconnect, not an application
- * failure. Higher layers may safely suppress logging for this error when the
- * client socket is already gone and no meaningful response can still be sent.
- */
-export class NodeClientAbortError extends Error {
-	/**
-	 * Creates the canonical Node transport abort error used across request-body
-	 * reads and response-body writes.
-	 */
-	constructor() {
-		super('Client closed the request');
-		this.name = 'ClientAbortError';
-	}
-}
 
 /**
  * Returns whether a Node stream error code corresponds to a normal client-side
@@ -43,20 +24,8 @@ function isNodeClientDisconnectCode(code: string | undefined): boolean {
 }
 
 /**
- * Type guard for the canonical client-abort error used by the Node adapter.
- *
- * @remarks
- * Runtime hosts use this guard before logging so only explicitly classified
- * client disconnects are muted. All other failures continue through the normal
- * error-reporting path.
- */
-export function isNodeClientAbortError(error: unknown): error is NodeClientAbortError {
-	return error instanceof NodeClientAbortError;
-}
-
-/**
  * Normalizes low-level Node socket and stream shutdown errors into the shared
- * `NodeClientAbortError` abstraction used by the adapter stack.
+ * `ClientAbortError` abstraction used by the adapter stack.
  *
  * @remarks
  * This normalization exists at the transport boundary because Node exposes
@@ -64,15 +33,15 @@ export function isNodeClientAbortError(error: unknown): error is NodeClientAbort
  * disappeared before the response stream finished. Converting them here keeps
  * the rest of the adapter stack independent from those Node-specific details.
  */
-function toNodeClientAbortError(error: unknown): NodeClientAbortError | null {
-	if (error instanceof NodeClientAbortError) {
+function toClientAbortError(error: unknown): ClientAbortError | null {
+	if (isClientAbortError(error)) {
 		return error;
 	}
 
 	if (typeof error === 'object' && error !== null && 'code' in error) {
 		const code = typeof error.code === 'string' ? error.code : undefined;
 		if (isNodeClientDisconnectCode(code)) {
-			return new NodeClientAbortError();
+			return new ClientAbortError();
 		}
 	}
 
@@ -262,14 +231,14 @@ export class NodeHttpRequestBridge {
 						req.off('aborted', onAborted);
 						if (cancelled || settled) return;
 						settled = true;
-						controller.error(new NodeClientAbortError());
+						controller.error(new ClientAbortError());
 					};
 					const onError = (err: Error) => {
 						cleanup();
 						if (cancelled || settled) return;
 						settled = true;
 						const isClientAbort = (err as NodeJS.ErrnoException).code === 'ECONNRESET';
-						controller.error(isClientAbort ? new NodeClientAbortError() : err);
+						controller.error(isClientAbort ? new ClientAbortError() : err);
 					};
 					const onClose = () => cleanup();
 					const cleanup = () => {
@@ -336,7 +305,7 @@ export class NodeHttpRequestBridge {
 		try {
 			await pipeline(Readable.fromWeb(responseBody), res);
 		} catch (error) {
-			throw toNodeClientAbortError(error) ?? error;
+			throw toClientAbortError(error) ?? error;
 		}
 	}
 }

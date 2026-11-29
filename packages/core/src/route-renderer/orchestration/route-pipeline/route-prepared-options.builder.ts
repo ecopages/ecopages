@@ -16,7 +16,7 @@ import { dedupeProcessedAssets } from '../../../assets/processed-asset-dedupe.ts
 import { resolveCacheStrategy } from '../../../page-cache/resolve-cache-strategy.ts';
 
 type PreparedRenderInputs = {
-	Page: EcoPageFile['default'] | EcoPageComponent<any>;
+	Page: EcoPageFile['default'] & Pick<EcoPageComponent<unknown>, 'cache'>;
 	HtmlTemplate: EcoComponent<HtmlTemplateProps>;
 	Layouts: EcoComponent[];
 	Layout?: EcoComponent;
@@ -69,7 +69,7 @@ export function buildPreparedRenderOptions<C = unknown>(input: {
 		params: routeOptions.params || {},
 		query: routeOptions.query || {},
 	};
-	const declaredCache = (Page as EcoPageComponent<any>).cache;
+	const declaredCache = Page.cache;
 	const cacheStrategy =
 		typeof declaredCache === 'function' && !hasRenderProps(routeOptions)
 			? undefined

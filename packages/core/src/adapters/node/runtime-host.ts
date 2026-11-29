@@ -7,7 +7,8 @@ import { appLogger } from '../../global/app-logger.ts';
 import type { HostPolicy } from '../shared/http/host-policy.ts';
 import { refuseHost, resolveAllowedOrigin } from './request-host.ts';
 import { resolveServeRuntimeOrigin } from '../shared/runtime/runtime-app-bootstrap.ts';
-import { isNodeClientAbortError, NodeHttpRequestBridge } from './http-request-bridge.ts';
+import { isClientAbortError } from '../shared/http/client-abort-error.ts';
+import { NodeHttpRequestBridge } from './http-request-bridge.ts';
 
 type NodeServerFactory = typeof createServer;
 
@@ -102,7 +103,7 @@ export class NodeRuntimeHost {
 				const response = await serveOptions.handleRequest(webRequest);
 				await this.requestBridge.sendNodeResponse(res, response);
 			} catch (error) {
-				if (isNodeClientAbortError(error)) {
+				if (isClientAbortError(error)) {
 					return;
 				}
 

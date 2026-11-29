@@ -17,6 +17,7 @@ class NodeRequestFixture extends PassThrough {
 
 function createPipeline(maxRequestBodySize?: number) {
 	return new ApiRequestPipeline({
+		csrf: false,
 		getRenderContext: () =>
 			({
 				render: vi.fn(),

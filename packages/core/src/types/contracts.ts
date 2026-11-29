@@ -1697,6 +1697,8 @@ export type InvalidRequestHandler<TRequest extends Request = Request, TServer = 
 	context: ApiHandlerContext<TRequest, TServer>,
 ) => Promise<Response> | Response;
 
+export type CrossSitePolicy = false | 'allow-non-browser';
+
 export interface ApiHandler<TPath extends string = string, TRequest extends Request = Request, TServer = any> {
 	/**
 	 * The URL pattern. `''` for a handler built without `path`, which an endpoint file exports;
@@ -1705,6 +1707,8 @@ export interface ApiHandler<TPath extends string = string, TRequest extends Requ
 	path: TPath;
 	method: ApiHandlerMethod;
 	handler: (context: ApiHandlerContext<TRequest, TServer>) => Promise<Response> | Response;
+	/** Controls origin checks for unsafe requests to this route. */
+	crossSite?: CrossSitePolicy;
 	/** Optional middleware chain executed before the handler */
 	middleware?: MiddlewareList;
 	/** Optional validation schemas for request body, query parameters, and headers */
@@ -1743,6 +1747,7 @@ export interface RouteOptions<
 > {
 	middleware?: TMiddleware;
 	schema?: TSchema;
+	crossSite?: CrossSitePolicy;
 	/** Answers a request that fails `schema`, in place of the default HTTP 400 JSON. */
 	onInvalid?: InvalidRequestHandler;
 }

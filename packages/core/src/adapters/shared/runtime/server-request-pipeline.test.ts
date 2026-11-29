@@ -388,10 +388,11 @@ describe('ServerRequestPipeline endpoint files', () => {
 		const post = (body: unknown) =>
 			app.fetch('/comments', {
 				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
+				headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' },
 				body: JSON.stringify(body),
 			});
 
+		assert.equal((await app.fetch('/comments', { method: 'POST' })).status, 403);
 		assert.equal((await post({ text: 'hi' })).status, 201);
 		const invalid = await post({});
 		assert.equal(invalid.status, 400);
@@ -534,9 +535,22 @@ describe('ServerRequestPipeline endpoint files', () => {
 		await app.initialize();
 
 		assert.equal(await (await app.fetch('/blog/hello/comments')).text(), 'app get');
-		assert.equal(await (await app.fetch('/blog/hello/comments', { method: 'POST' })).text(), 'file post hello');
+		assert.equal(
+			await (
+				await app.fetch('/blog/hello/comments', {
+					method: 'POST',
+					headers: { 'Sec-Fetch-Site': 'same-origin' },
+				})
+			).text(),
+			'file post hello',
+		);
 		assert.equal(await (await app.fetch('/blog/hello')).text(), 'app page');
-		assert.equal(await (await app.fetch('/blog/hello', { method: 'POST' })).text(), 'file post page');
+		assert.equal(
+			await (
+				await app.fetch('/blog/hello', { method: 'POST', headers: { 'Sec-Fetch-Site': 'same-origin' } })
+			).text(),
+			'file post page',
+		);
 		const warnings = warn.mock.calls.map(([warning]) => String(warning));
 		assert.equal(warnings.length, 2);
 		assert.ok(warnings[0]!.includes('GET /blog/:slug/comments'), warnings[0]);
@@ -619,7 +633,7 @@ describe('ServerRequestPipeline schema body limit', () => {
 			pipeline.handleSharedRequest(
 				new Request('http://localhost/api/notes', {
 					method: 'POST',
-					headers: { 'Content-Type': 'text/plain' },
+					headers: { 'Content-Type': 'text/plain', 'Sec-Fetch-Site': 'same-origin' },
 					body,
 				}),
 				{ apiRoutes: compileApiRoutes(apiHandlers) },

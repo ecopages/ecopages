@@ -322,7 +322,7 @@ test('a post whose Origin is the origin the visitor used passes, with no Sec-Fet
 	expect(cart.status()).toBe(303);
 });
 
-test('a refused post answers in the shape of its route', async ({ request }) => {
+test('core refuses cross-site store and MCP posts with the same HTTP 403', async ({ request }) => {
 	const mcp = await request.post('/mcp', {
 		headers: { ...mcpHeaders, 'Sec-Fetch-Site': 'cross-site' },
 		data: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
@@ -334,7 +334,7 @@ test('a refused post answers in the shape of its route', async ({ request }) => 
 	});
 
 	expect(mcp.status()).toBe(403);
-	expect(await mcp.json()).toMatchObject({ jsonrpc: '2.0', error: { code: -32000 } });
+	expect(await mcp.json()).toEqual({ error: 'Cross-origin request refused' });
 	expect(cart.status()).toBe(403);
 	expect(await cart.json()).toEqual({ error: 'Cross-origin request refused' });
 });

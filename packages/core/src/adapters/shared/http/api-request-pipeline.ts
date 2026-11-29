@@ -1,3 +1,5 @@
+import type { EcoPagesUserConfig } from '../../../config/user-config-types.ts';
+import { refuseCrossSiteRequest } from './request-origin.ts';
 import { HttpError } from '../../../errors/http-error.ts';
 import { ApiResponseBuilder } from './api-response.ts';
 import { flattenMiddleware } from '../../../middleware/create-middleware.ts';
@@ -61,6 +63,7 @@ export function compileApiRoutes<TRequest extends Request = Request, TServer = u
 export type ApiRequestPipelineOptions = {
 	getRenderContext: () => RenderContext;
 	getCacheService: () => CacheInvalidator | null;
+	csrf?: EcoPagesUserConfig['csrf'];
 	/**
 	 * The most bytes a `schema.body` reads, {@link DEFAULT_MAX_REQUEST_BODY_SIZE} when omitted. A bigger body
 	 * answers HTTP 413 and `Infinity` sets no limit.
@@ -73,7 +76,7 @@ export class ApiRequestPipeline<TRequest extends Request = Request, TServer = un
 	private readonly getCacheService: () => CacheInvalidator | null;
 	private readonly getMaxRequestBodySize: () => number;
 
-	constructor(options: ApiRequestPipelineOptions) {
+	constructor(private readonly options: ApiRequestPipelineOptions) {
 		this.getRenderContext = options.getRenderContext;
 		this.getCacheService = options.getCacheService;
 		this.getMaxRequestBodySize = options.getMaxRequestBodySize ?? (() => DEFAULT_MAX_REQUEST_BODY_SIZE);
@@ -135,6 +138,8 @@ export class ApiRequestPipeline<TRequest extends Request = Request, TServer = un
 		let context: ApiHandlerContext<TRequest, TServer> | undefined;
 
 		try {
+			const refusal = refuseCrossSiteRequest(request, this.options.csrf, routeConfig.crossSite);
+			if (refusal) return refusal;
 			context = this.createContext(request, params, serverInstance);
 			const schemaResponse = await this.applyRequestSchema(context, routeConfig);
 			if (schemaResponse) {

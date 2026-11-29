@@ -112,28 +112,22 @@ The `ApiHandlerContext` contains:
 
 ### Same-origin requests
 
-A route that changes state for a browser, such as a cart form, should refuse a request another site started. Add `sameOrigin()` to its `middleware`:
+Ecopages checks the origin of requests using unsafe methods before it runs route middleware or reads the body. `GET`, `HEAD`, `OPTIONS` and `QUERY` pass without an origin check.
+
+An exact `Origin` in the app's `csrf.trustedOrigins` list passes. Otherwise, `Sec-Fetch-Site` takes precedence when present and must be `same-origin` or `none`. With only `Origin`, it must equal the origin of the requested URL. With neither header, the request gets HTTP 403.
+
+Use `crossSite: 'allow-non-browser'` on a handler intended for clients that omit both headers, such as a webhook sender. The same option works in `app.post(path, handler, options)` and the other Explicit Route methods.
 
 ```typescript
-import { definePost, sameOrigin } from '@ecopages/core';
-import { z } from 'zod';
-
 export const POST = definePost({
-	middleware: [sameOrigin()],
-	schema: { body: z.object({ variantId: z.string() }) },
-	handler: async ({ body, response }) => response.json(await addToCart(body.variantId)),
+	crossSite: 'allow-non-browser',
+	handler: ({ request }) => handleSignedWebhook(request),
 });
 ```
 
-For a method other than `GET`, `HEAD`, `OPTIONS` or `QUERY`, it decides in this order and answers HTTP 403 otherwise:
+`crossSite: false` disables the check for that handler. Setting `csrf: false` in `defineConfig` disables it for the whole app and is unsafe for routes that rely on browser credentials. Refused requests return HTTP 403 with `{ "error": "Cross-origin request refused" }`.
 
-1. When the browser sends `Sec-Fetch-Site`, `same-origin` passes, and so does `none` (a request no site started: a typed URL, a bookmark, a reload or form resubmission). `same-site`, which includes a sibling subdomain, and `cross-site` are refused.
-2. Without it, `Origin` must equal the origin of `request.url`. `Origin: null` and any other value are refused.
-3. A request with neither header is refused, because a browser that strips both would otherwise be an open door.
-
-It runs before the body is read, so a refused request is never parsed against `schema.body`. Clients that are not browsers, such as an MCP client, a webhook sender or `curl`, send neither header, so a route that serves them and authenticates them itself passes `sameOrigin({ allowNonBrowser: true })`: they pass, and a browser request from another site is still refused. `onReject(request)` builds the 403 response when the route's clients expect a shape other than the default `{ "error": "Cross-origin request refused" }`.
-
-The `Origin` comparison is sound because the server refuses a request for a host it does not serve ([`allowedHosts`](/docs/getting-started/configuration#allowed-hosts)), so `request.url` is the address the visitor used. Behind a proxy that terminates TLS, set `trustProxy: { proto: true }`, or `request.url` is `http` and an `https` `Origin` does not match when `Sec-Fetch-Site` is missing.
+The origin fallback uses the address accepted by [`allowedHosts`](/docs/getting-started/configuration#allowed-hosts). Behind a TLS-terminating proxy, set `trustProxy: { proto: true }` so the request URL uses the visitor's scheme.
 
 ### Accessing the Server Instance
 

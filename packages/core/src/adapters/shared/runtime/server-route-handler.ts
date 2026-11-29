@@ -1,3 +1,4 @@
+import { refuseCrossSiteRequest } from '../http/request-origin.ts';
 import type { RouteRegistry } from '../../../router/server/route-registry.ts';
 import type { ExplicitStaticRouteMatcher } from '../http/explicit-static-route-matcher.ts';
 import type { FileSystemResponseMatcher } from '../http/fs-server-response-matcher.ts';
@@ -79,7 +80,10 @@ export class ServerRouteHandler {
 
 			if (explicitMatch) {
 				try {
-					return await this.explicitStaticRouteMatcher!.handleMatch(explicitMatch);
+					return (
+						this.refuseCrossSite(request) ??
+						(await this.explicitStaticRouteMatcher!.handleMatch(explicitMatch))
+					);
 				} catch (error) {
 					if (error instanceof Response) {
 						return error;
@@ -91,19 +95,25 @@ export class ServerRouteHandler {
 			const fsMatch =
 				!ServerUtils.hasKnownStaticExtension(pathname) && this.router.matchRequest(request.url, pathSegments);
 
-			if (!fsMatch) {
-				return await this.handleNoMatch(request);
+			if (fsMatch && fsMatch.templateRoute.role === 'endpoint') {
+				return await this.endpointRouteHandler.handleMatch(fsMatch, request, requestContext);
 			}
 
-			return await (fsMatch.templateRoute.role === 'endpoint'
-				? this.endpointRouteHandler.handleMatch(fsMatch, request, requestContext)
-				: this.fileSystemResponseMatcher.handleMatch(fsMatch, request));
+			const refusal = this.refuseCrossSite(request);
+			if (refusal) return refusal;
+			return fsMatch
+				? await this.fileSystemResponseMatcher.handleMatch(fsMatch, request)
+				: await this.handleNoMatch(request);
 		} catch (error) {
 			if (HttpError.isHttpError(error)) {
 				return HttpError.responseFor(error);
 			}
 			throw error;
 		}
+	}
+
+	private refuseCrossSite(request: Request): Response | undefined {
+		return refuseCrossSiteRequest(request, this.router.appConfig?.csrf);
 	}
 
 	/**

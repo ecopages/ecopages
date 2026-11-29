@@ -50,7 +50,7 @@ export function redirectInvalidPost(): Response {
  * 303 back to `/cart`.
  *
  * @remarks
- * Ecopages parses the form body after the route's middleware, so `sameOrigin()` has already refused a post
+ * Ecopages parses the form body after the route's middleware, so the origin check has already refused a post
  * from another site, and answers a change that fails the schema with {@link redirectInvalidPost} before this runs. The product form and
  * the agent tools add through `/api/agent-tools`, so this Endpoint serves plain form posts only.
  */

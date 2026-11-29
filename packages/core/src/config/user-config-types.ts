@@ -171,7 +171,7 @@ export type EcoPagesUserConfig = {
 	 * The host checked is the one `request.url` carries: the `Host` header, or `X-Forwarded-Host` when
 	 * `trustProxy` trusts it. It defends against DNS rebinding, where an attacker's domain resolves to your server and
 	 * the browser sends the attacker's name as `Host` and `Origin`. Once a host is allowed, `request.url` is the address the visitor
-	 * used, so `sameOrigin()` and any handler comparing `Origin` with it are sound.
+	 * used, so the request origin check and any handler comparing `Origin` with it are sound.
 	 *
 	 * The list is the host of `baseUrl` (`ECOPAGES_BASE_URL` when `baseUrl` is unset) plus `allowedHosts`, which adds
 	 * to it and never replaces it; add `localhost` when a health check calls the server by that name. `ecopages dev`
@@ -189,6 +189,11 @@ export type EcoPagesUserConfig = {
 	 * @default the host of `baseUrl`, plus `localhost` and IP addresses in development
 	 */
 	allowedHosts?: AllowedHosts;
+	/**
+	 * Origin checks for unsafe HTTP requests. Setting this to `false` is unsafe for routes that use
+	 * browser credentials. Trusted origins are exact, serialized HTTP(S) origins.
+	 */
+	csrf?: false | { trustedOrigins?: readonly string[] };
 
 	/**
 	 * Headers added to every response the server sends: rendered pages, explicit routes and endpoints, and files

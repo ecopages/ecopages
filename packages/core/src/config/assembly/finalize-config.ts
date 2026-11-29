@@ -33,6 +33,26 @@ const finalizedPluginInstances = new WeakSet<object>();
 /** Options that named a folder the framework used to treat as a role. */
 const REMOVED_DIRECTORY_OPTIONS = ['layoutsDir', 'componentsDir'] as const;
 
+function assertCsrfConfig(csrf: EcoPagesUserConfig['csrf']): void {
+	if (csrf === undefined || csrf === false) return;
+	if (!csrf || typeof csrf !== 'object' || Array.isArray(csrf)) {
+		throw new Error('The csrf option must be false or an object with trustedOrigins.');
+	}
+	const { trustedOrigins } = csrf;
+	if (trustedOrigins === undefined) return;
+	if (!Array.isArray(trustedOrigins)) {
+		throw new Error('csrf.trustedOrigins must be a list of HTTP(S) origins.');
+	}
+	for (const origin of trustedOrigins) {
+		const url = typeof origin === 'string' ? URL.parse(origin) : null;
+		if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:') || url.origin !== origin) {
+			throw new Error(
+				`Invalid csrf.trustedOrigins entry ${JSON.stringify(origin)}. Use the exact HTTP(S) origin without a path.`,
+			);
+		}
+	}
+}
+
 /**
  * Rejects values that are not a `defineConfig(...)` object.
  *
@@ -374,6 +394,7 @@ export async function finalizeEcoPagesConfig(
 		if (userConfig.headers !== undefined) assertResponseHeaderRules(userConfig.headers);
 		assertMaxRequestBodySize(userConfig.maxRequestBodySize);
 		assertAllowedHosts(userConfig.allowedHosts);
+		assertCsrfConfig(userConfig.csrf);
 		const integrations = withHtmlPagesIntegration(userConfig.integrations ?? []);
 		const partialConfig: Omit<EcoPagesAppConfig, 'absolutePaths'> = {
 			baseUrl: resolveBaseUrl(userConfig.baseUrl),
@@ -396,6 +417,7 @@ export async function finalizeEcoPagesConfig(
 			headers: userConfig.headers,
 			trustProxy: userConfig.trustProxy,
 			allowedHosts: userConfig.allowedHosts,
+			csrf: userConfig.csrf,
 			maxRequestBodySize: userConfig.maxRequestBodySize ?? DEFAULT_MAX_REQUEST_BODY_SIZE,
 			cache: userConfig.cache,
 			devToolbar: userConfig.devToolbar,

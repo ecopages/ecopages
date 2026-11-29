@@ -1,11 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ApiRequestPipeline, compileApiRoutes } from '../adapters/shared/http/api-request-pipeline.ts';
-import { runMiddlewareChain } from '../adapters/shared/http/run-middleware-chain.ts';
-import type { RenderContext } from '../types/contracts.ts';
-import { flattenMiddleware } from './create-middleware.ts';
-import { sameOrigin } from './same-origin.ts';
-
-type TestContext = { readonly locals: Record<string, unknown>; readonly request: Request };
+import { ApiRequestPipeline, compileApiRoutes } from './api-request-pipeline.ts';
+import type { ApiHandler, RenderContext } from '../../../types/contracts.ts';
 
 const ORIGIN = 'https://shop.example';
 
@@ -13,17 +8,27 @@ function post(headers: Record<string, string>, method = 'POST', body?: BodyInit)
 	return new Request(`${ORIGIN}/api/cart`, { method, headers, body });
 }
 
-async function run(request: Request, options?: Parameters<typeof sameOrigin>[0]) {
+async function run(
+	request: Request,
+	crossSite?: ApiHandler['crossSite'],
+	csrf?: ConstructorParameters<typeof ApiRequestPipeline>[0]['csrf'],
+) {
 	const terminal = vi.fn(async () => new Response('done'));
-	const response = await runMiddlewareChain(
-		flattenMiddleware<TestContext>([sameOrigin(options)]),
-		{ locals: {}, request },
-		terminal,
+	const pipeline = new ApiRequestPipeline({
+		getRenderContext: () => ({ render: vi.fn() }) as unknown as RenderContext,
+		getCacheService: () => null,
+		csrf,
+	});
+	const response = await pipeline.execute(
+		request,
+		{},
+		{ method: request.method as ApiHandler['method'], path: '/api/cart', crossSite, handler: terminal },
+		undefined,
 	);
 	return { response, reached: terminal.mock.calls.length > 0 };
 }
 
-describe('sameOrigin', () => {
+describe('default request origin policy', () => {
 	describe('Sec-Fetch-Site', () => {
 		it.each([
 			['same-origin', true],
@@ -85,17 +90,15 @@ describe('sameOrigin', () => {
 		});
 
 		it('passes when the route allows clients that are not browsers', async () => {
-			const { reached } = await run(post({}), { allowNonBrowser: true });
+			const { reached } = await run(post({}), 'allow-non-browser');
 
 			expect(reached).toBe(true);
 		});
 
 		it('still refuses a browser request from another site on such a route', async () => {
-			const options = { allowNonBrowser: true };
-
-			expect((await run(post({ 'sec-fetch-site': 'cross-site' }), options)).reached).toBe(false);
-			expect((await run(post({ origin: 'https://evil.example' }), options)).reached).toBe(false);
-			expect((await run(post({ origin: ORIGIN }), options)).reached).toBe(true);
+			expect((await run(post({ 'sec-fetch-site': 'cross-site' }), 'allow-non-browser')).reached).toBe(false);
+			expect((await run(post({ origin: 'https://evil.example' }), 'allow-non-browser')).reached).toBe(false);
+			expect((await run(post({ origin: ORIGIN }), 'allow-non-browser')).reached).toBe(true);
 		});
 	});
 
@@ -137,12 +140,13 @@ describe('sameOrigin', () => {
 
 	it('keeps a route with schema.body from reading or validating the body of a refused request', async () => {
 		const handler = vi.fn(() => new Response('ok'));
+		const middleware = vi.fn((_context, next: () => Promise<Response>) => next());
 		const validate = vi.fn((value: unknown) => ({ value }));
 		const routes = compileApiRoutes([
 			{
 				path: '/api/cart',
 				method: 'POST',
-				middleware: [sameOrigin()],
+				middleware: [middleware],
 				schema: { body: { '~standard': { version: 1, vendor: 'test', validate } } },
 				handler,
 			},
@@ -164,19 +168,25 @@ describe('sameOrigin', () => {
 
 		expect((await send({ 'sec-fetch-site': 'cross-site' }))?.status).toBe(403);
 		expect(validate).not.toHaveBeenCalled();
+		expect(middleware).not.toHaveBeenCalled();
 		expect(handler).not.toHaveBeenCalled();
 
 		expect((await send({ 'sec-fetch-site': 'same-origin' }))?.status).toBe(200);
 		expect(validate).toHaveBeenCalledOnce();
 	});
 
-	it('answers with onReject when the route gives one', async () => {
-		const { response } = await run(post({ 'sec-fetch-site': 'cross-site' }), {
-			onReject: () => new Response('no thanks', { status: 418 }),
-		});
+	it('allows only explicitly trusted cross-site origins', async () => {
+		const trusted = 'https://admin.shop.example';
+		const csrf = { trustedOrigins: [trusted] };
+		const headers = { 'sec-fetch-site': 'same-site', origin: trusted };
+		expect((await run(post(headers), undefined, csrf)).response.status).toBe(200);
+		expect((await run(post({ ...headers, origin: `${trusted}:8443` }), undefined, csrf)).response.status).toBe(403);
+	});
 
-		expect(response.status).toBe(418);
-		expect(await response.text()).toBe('no thanks');
+	it('allows disabling the check per route or for the app', async () => {
+		const request = post({ 'sec-fetch-site': 'cross-site' });
+		expect((await run(request, false)).response.status).toBe(200);
+		expect((await run(request, undefined, false)).response.status).toBe(200);
 	});
 
 	it('answers a refusal with a JSON 403 by default', async () => {

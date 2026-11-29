@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../../app-fixture';
+import { waitForReactHydration } from '../../utils/react-hydration';
 
 /** The `class` attribute of the element with `data-testid`, from the HTML text the server sent. */
 function classInServerHtml(html: string, testId: string): string | undefined {
@@ -12,9 +13,7 @@ function classInServerHtml(html: string, testId: string): string | undefined {
 /** Clicks a React island once React owns it, since a click on the server HTML before hydration does nothing. */
 async function clickHydrated(page: Page, testId: string) {
 	const element = page.getByTestId(testId);
-	await expect
-		.poll(() => element.evaluate((node) => Object.keys(node).some((key) => key.startsWith('__reactFiber'))))
-		.toBe(true);
+	await waitForReactHydration(element);
 	await element.click();
 }
 

@@ -1,5 +1,6 @@
 import { expect, type Page, type TestType } from '@playwright/test';
 import { trackReactModules, type ReactModuleResponse } from '../../utils/react-modules';
+import { waitForReactHydration } from '../../utils/react-hydration';
 
 /**
  * Pages of the fixture, each with a counter that hydrates, whether a React island renders it, and whether the
@@ -41,11 +42,7 @@ export function registerReactAppTests<T extends { page: Page }, W extends object
 			const counter = page.locator('[data-counter]');
 			await expect(counter).toHaveText('count 0');
 			if (island) await expect(page.locator('eco-island[data-eco-hydrated]')).toHaveCount(1);
-			await expect
-				.poll(() =>
-					counter.evaluate((element) => Object.keys(element).some((key) => key.startsWith('__reactFiber'))),
-				)
-				.toBe(true);
+			await waitForReactHydration(counter);
 			await counter.click();
 			await expect(counter).toHaveText('count 1');
 			const reactModules = await readReactModules();

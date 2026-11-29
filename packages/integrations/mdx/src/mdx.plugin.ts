@@ -144,8 +144,6 @@ export class MDXPlugin extends IntegrationPlugin<EcoPagesElement> {
 		if (!manager) return;
 		const jsxImportSource = this.compilerOptions.jsxImportSource;
 		manager.registerDevTransformContributor({
-			ownsModule: () => false,
-			getModulePlugins: async () => [],
 			getVendorEntries: () => ({
 				resolveFrom: context.appConfig.rootDir,
 				specifiers: [`${jsxImportSource}/jsx-runtime`, `${jsxImportSource}/jsx-dev-runtime`],

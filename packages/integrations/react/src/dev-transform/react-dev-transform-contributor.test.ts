@@ -4,9 +4,11 @@ import type { DefaultHmrContext } from '@ecopages/core/integration';
 import { ReactDevTransformContributor } from './react-dev-transform-contributor.ts';
 import { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
 import { ReactHmrStrategy } from '../hmr/hmr-strategy.ts';
+import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 
-function createStrategy(): ReactHmrStrategy {
+function createStrategy(routerAdapter?: ReactRouterAdapter): ReactHmrStrategy {
 	return new ReactHmrStrategy({
+		routerAdapter,
 		integrationOf: () => undefined,
 		context: {
 			getWatchedFiles: () => new Map(),
@@ -51,5 +53,15 @@ describe('ReactDevTransformContributor', () => {
 			]),
 		);
 		expect(resolveFrom).toContain(path.join('packages', 'integrations', 'react'));
+	});
+
+	it('declares the bootstrap of a router adapter, which no scanned module imports', () => {
+		const router: ReactRouterAdapter = { name: 'test-router', bootstrap: '@test/router/page-bootstrap' };
+
+		const withRouter = new ReactDevTransformContributor({ strategy: createStrategy(router) }).getVendorEntries();
+		const withoutRouter = new ReactDevTransformContributor({ strategy: createStrategy() }).getVendorEntries();
+
+		expect(withRouter.specifiers).toContain('@test/router/page-bootstrap');
+		expect(withoutRouter.specifiers).not.toContain('@test/router/page-bootstrap');
 	});
 });

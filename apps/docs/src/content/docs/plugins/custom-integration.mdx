@@ -81,14 +81,14 @@ In `ecopages dev`, the vendor graph is built once from what the app's browser mo
 import { path } from '@ecopages/file-system/path';
 
 manager.registerDevTransformContributor({
-	ownsModule: () => false,
-	getModulePlugins: async () => [],
 	getVendorEntries: () => ({
 		resolveFrom: path.dirname(path.fromFileUrl(import.meta.url)),
 		specifiers: ['my-framework', 'my-framework/runtime'],
 	}),
 });
 ```
+
+Every member of a contributor is optional: it declares only what the Integration does, so one that only lists packages leaves out `ownsModule` and `getModulePlugins`, which claim and compile modules.
 
 The same rule covers what the Integration's compiled modules import beyond their source, such as the JSX runtime a transform emits. A browser import nothing declares reaches the server with a clear error naming the importer and the package, instead of rebuilding the graph behind the page.
 

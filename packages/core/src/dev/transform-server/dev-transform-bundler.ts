@@ -42,7 +42,7 @@ export class DevTransformBundler {
 	}
 
 	private selectContributor(sourcePath: string, variant?: string): DevTransformBundleContributor | undefined {
-		return this.contributors.find((contributor) => contributor.ownsModule(sourcePath, variant));
+		return this.contributors.find((contributor) => contributor.ownsModule?.(sourcePath, variant));
 	}
 
 	private resolveTempOutdir(): string {
@@ -87,7 +87,7 @@ export class DevTransformBundler {
 	): Promise<DevTransformBundleResult> {
 		const normalized = path.resolve(sourcePath);
 		const contributor = this.selectContributor(normalized, variant);
-		const pagePlugins = contributor ? await contributor.getModulePlugins(normalized, variant) : [];
+		const pagePlugins = (await contributor?.getModulePlugins?.(normalized, variant)) ?? [];
 		const tempDir = this.resolveTempOutdir();
 		fileSystem.ensureDir(tempDir);
 

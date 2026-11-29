@@ -727,8 +727,6 @@ describe('DevTransformServer', () => {
 				writeFixturePackage(rootDir, name, `export const marker = '${name}';\n`);
 			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
 			const contributor = {
-				ownsModule: () => false,
-				getModulePlugins: async () => [],
 				getVendorEntries: () => ({ resolveFrom: rootDir, specifiers: ['lib-a', 'lib-b'] }),
 			};
 			const server = new DevTransformServer({

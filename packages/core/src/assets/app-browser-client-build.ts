@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { contentHash } from '../utils/content-hash.ts';
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
@@ -15,13 +14,19 @@ import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { BrowserBundleService, type BrowserBundleGroupedEntry } from './browser-bundle.service.ts';
 import { getAssetDependencyKey, getDeclaredDependencyKey } from './asset-processing-service/asset-dependency-keys.ts';
-import type { AssetDefinition, ProcessedAsset, ScriptAsset } from './asset-processing-service/assets.types.ts';
+import type {
+	AssetDefinition,
+	FileScriptAsset,
+	NodeModuleScriptAsset,
+	ProcessedAsset,
+	ScriptAsset,
+} from './asset-processing-service/assets.types.ts';
 import { isBundleableScript } from './asset-processing-service/bundleable-script.ts';
 
 /** Source bytes from which an installed package gets a chunk of its own in the app-wide build. */
 const PACKAGE_CHUNK_MIN_SIZE = 10 * 1024;
 
-type BundledScript = Extract<AssetDefinition, { kind: 'script' }>;
+type BundledScript = FileScriptAsset | NodeModuleScriptAsset;
 
 type BuildEntry = {
 	entryName: string;
@@ -30,7 +35,6 @@ type BuildEntry = {
 	dependency?: BundledScript;
 	/** Each dependency that declared this entry, by the dependency key rendering looks its output up with. */
 	declarations: Map<string, AssetDefinition>;
-	cleanup?: () => void;
 };
 
 function hash(value: string): string {
@@ -54,24 +58,14 @@ function resolvePackageScriptEntry(appConfig: EcoPagesAppConfig, importPath: str
 		: requireAppRuntime(appConfig).buildAdapter.resolve(importPath, appConfig.rootDir);
 }
 
-function createBundleEntryPath(
+/** The file a bundled script is built from: the file itself, or the file a package specifier resolves to. */
+function resolveBundleEntryPath(
 	appConfig: EcoPagesAppConfig,
-	dependency: AssetDefinition,
-): {
-	entrypoint: string;
-	cleanup?: () => void;
-} {
-	if (dependency.source === 'file') {
-		return { entrypoint: dependency.filepath };
-	}
-	if (dependency.source === 'node-module') {
-		return { entrypoint: resolvePackageScriptEntry(appConfig, dependency.importPath) };
-	}
-
-	const entrypoint = path.join(appConfig.absolutePaths.workDir, 'content-script-entries', `${randomUUID()}.js`);
-	fileSystem.ensureDir(path.dirname(entrypoint));
-	fileSystem.write(entrypoint, dependency.content);
-	return { entrypoint, cleanup: () => fileSystem.remove(entrypoint) };
+	dependency: FileScriptAsset | NodeModuleScriptAsset,
+): string {
+	return dependency.source === 'file'
+		? dependency.filepath
+		: resolvePackageScriptEntry(appConfig, dependency.importPath);
 }
 
 /**
@@ -84,11 +78,9 @@ function createBundleEntryPath(
 class BuildEntries {
 	private readonly entriesByKey = new Map<string, BuildEntry>();
 	private readonly appConfig: EcoPagesAppConfig;
-	private readonly cleanupEntries: Array<() => void>;
 
-	constructor(appConfig: EcoPagesAppConfig, cleanupEntries: Array<() => void>) {
+	constructor(appConfig: EcoPagesAppConfig) {
 		this.appConfig = appConfig;
-		this.cleanupEntries = cleanupEntries;
 	}
 
 	get entries(): BuildEntry[] {
@@ -97,20 +89,17 @@ class BuildEntries {
 
 	/** Adds `dependency` to the build when it can be bundled, and records it as one of its entry's declarations. */
 	add(dependency: AssetDefinition): void {
-		if (dependency.kind !== 'script' || !isBundleableScript(dependency)) return;
+		if (!isBundleableScript(dependency)) return;
 		const key = getDeclaredDependencyKey(dependency, this.appConfig.rootDir);
 		let entry = this.entriesByKey.get(key);
 		if (!entry) {
-			const entrypoint = createBundleEntryPath(this.appConfig, dependency);
 			entry = {
 				entryName: `client-${hash(key)}`,
-				entrypoint: entrypoint.entrypoint,
+				entrypoint: resolveBundleEntryPath(this.appConfig, dependency),
 				dependency,
 				declarations: new Map(),
-				...(entrypoint.cleanup ? { cleanup: entrypoint.cleanup } : {}),
 			};
 			this.entriesByKey.set(key, entry);
-			if (entrypoint.cleanup) this.cleanupEntries.push(entrypoint.cleanup);
 		}
 		entry.declarations.set(getAssetDependencyKey(dependency, this.appConfig.rootDir), dependency);
 	}
@@ -322,27 +311,22 @@ export async function buildAppBrowserClient(
 	appConfig: EcoPagesAppConfig,
 	plans: readonly GroupedGraphBuildPlan[],
 ): Promise<void> {
-	const cleanupEntries: Array<() => void> = [];
-	try {
-		const entries = new BuildEntries(appConfig, cleanupEntries);
-		for (const plan of plans) addPlanEntries(plan, entries);
-		const htmlInputs = collectHtmlPageModuleScriptBuildInputs(appConfig);
-		const buildEntries = entries.entries;
-		const htmlEntryNames = new Map<string, string>();
-		for (const script of htmlInputs.scripts) {
-			if (!fileSystem.exists(script)) continue;
-			const entryName = `html-${hash(path.resolve(script))}`;
-			htmlEntryNames.set(script, entryName);
-			buildEntries.push({ entryName, entrypoint: script, declarations: new Map() });
-		}
-
-		const build =
-			buildEntries.length > 0
-				? await executeAppBrowserBuild(appConfig, buildEntries, htmlEntryNames)
-				: { htmlScriptUrls: new Map<string, string>(), outputPaths: [] };
-		requireAppRuntime(appConfig).processedAssets.recordBrowserOutputs(build.outputPaths);
-		setPrebuiltHtmlPageModuleScriptUrls(appConfig, build.htmlScriptUrls);
-	} finally {
-		for (const cleanup of cleanupEntries) cleanup();
+	const entries = new BuildEntries(appConfig);
+	for (const plan of plans) addPlanEntries(plan, entries);
+	const htmlInputs = collectHtmlPageModuleScriptBuildInputs(appConfig);
+	const buildEntries = entries.entries;
+	const htmlEntryNames = new Map<string, string>();
+	for (const script of htmlInputs.scripts) {
+		if (!fileSystem.exists(script)) continue;
+		const entryName = `html-${hash(path.resolve(script))}`;
+		htmlEntryNames.set(script, entryName);
+		buildEntries.push({ entryName, entrypoint: script, declarations: new Map() });
 	}
+
+	const build =
+		buildEntries.length > 0
+			? await executeAppBrowserBuild(appConfig, buildEntries, htmlEntryNames)
+			: { htmlScriptUrls: new Map<string, string>(), outputPaths: [] };
+	requireAppRuntime(appConfig).processedAssets.recordBrowserOutputs(build.outputPaths);
+	setPrebuiltHtmlPageModuleScriptUrls(appConfig, build.htmlScriptUrls);
 }

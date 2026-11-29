@@ -6,9 +6,9 @@ import { DEPENDENCY_ERRORS, DependencyResolverService } from './dependency-resol
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type {
 	AssetDefinition,
+	ContentScriptAsset,
 	AssetProcessingService,
 	ProcessedAsset,
-	InlineContentScriptAsset,
 } from '../../assets/asset-processing-service/index.ts';
 import { APP_BROWSER_CLIENT_BUNDLE_ID, AssetFactory } from '../../assets/asset-processing-service/index.ts';
 import type { EcoComponent, EcoComponentDependencies } from '../../types/contracts.ts';
@@ -641,13 +641,8 @@ describe('DependencyResolverService', () => {
 					content: '.first { color: red; }\n.second { color: blue; }',
 					bundledSourceFilepaths: [stylesheetA, stylesheetB],
 				}),
-				expect.objectContaining({
-					kind: 'script',
-					source: 'content',
-					packageRole: 'page-script',
-					content: `import ${JSON.stringify(scriptA)};\nimport ${JSON.stringify(scriptB)};`,
-					bundledSourceFilepaths: [scriptA, scriptB],
-				}),
+				expect.objectContaining({ kind: 'script', source: 'file', filepath: scriptA }),
+				expect.objectContaining({ kind: 'script', source: 'file', filepath: scriptB }),
 			]);
 		} finally {
 			rmSync(tempDir, { recursive: true, force: true });
@@ -672,7 +667,7 @@ describe('DependencyResolverService', () => {
 				}),
 				AssetFactory.createFileStylesheet({ filepath: paths[2]!, attributes: { rel: 'stylesheet' } }),
 			];
-			const packaged = packagePageDependencies(dependencies, 'react', true, appConfig.rootDir);
+			const packaged = packagePageDependencies(dependencies, true);
 			const packagedPaths = packaged.flatMap((dependency) =>
 				dependency.bundledSourceFilepaths?.length
 					? dependency.bundledSourceFilepaths
@@ -708,7 +703,7 @@ describe('DependencyResolverService', () => {
 				}),
 			);
 			const packaged = deduplicateAssetDependencies(
-				packagePageDependencies(dependencies, 'react', true, appConfig.rootDir),
+				packagePageDependencies(dependencies, true),
 				appConfig.rootDir,
 			);
 
@@ -747,7 +742,7 @@ describe('DependencyResolverService', () => {
 					attributes: { type: 'module', defer: '' },
 				}),
 			];
-			const packaged = packagePageDependencies(dependencies, 'react', true, appConfig.rootDir);
+			const packaged = packagePageDependencies(dependencies, true);
 			const packagedPaths = packaged.flatMap((dependency) =>
 				dependency.bundledSourceFilepaths?.length
 					? dependency.bundledSourceFilepaths
@@ -790,7 +785,7 @@ describe('DependencyResolverService', () => {
 				AssetFactory.createFileStylesheet({ filepath: paths[3]!, attributes: { rel: 'stylesheet' } }),
 				AssetFactory.createFileStylesheet({ filepath: paths[4]!, attributes: { rel: 'stylesheet' } }),
 			];
-			const packaged = packagePageDependencies(dependencies, 'react', true, appConfig.rootDir);
+			const packaged = packagePageDependencies(dependencies, true);
 			const deduplicated = deduplicateAssetDependencies(packaged, appConfig.rootDir);
 
 			expect(deduplicated).toHaveLength(3);
@@ -1003,7 +998,7 @@ describe('DependencyResolverService', () => {
 		);
 	});
 
-	it('should emit object-form content scripts as verbatim inline assets', async () => {
+	it('should emit object-form content scripts as inline assets that no processor reads', async () => {
 		let capturedDeps: AssetDefinition[] = [];
 		const assetProcessingService = {
 			processDependencies: vi.fn(async (deps: AssetDefinition[]) => {
@@ -1037,12 +1032,12 @@ describe('DependencyResolverService', () => {
 		await service.processComponentDependencies([component], 'react');
 
 		const inlineScripts = capturedDeps.filter(
-			(dep): dep is InlineContentScriptAsset =>
-				dep.kind === 'script' && dep.source === 'content' && (dep as InlineContentScriptAsset).inline === true,
+			(dep): dep is ContentScriptAsset =>
+				dep.kind === 'script' && dep.source === 'content' && dep.inline === true,
 		);
 
 		expect(inlineScripts).toHaveLength(2);
-		expect(inlineScripts.every((s) => s.bundle === false && s.verbatim === true)).toBe(true);
+		expect(inlineScripts.every((s) => s.bundle === false)).toBe(true);
 		expect(inlineScripts.every((s) => s.position === 'head')).toBe(true);
 		expect(inlineScripts[0].attributes?.['data-eco-script']).toBe('theme');
 		expect(inlineScripts[1].attributes?.['data-eco-script']).toBe('announcement');

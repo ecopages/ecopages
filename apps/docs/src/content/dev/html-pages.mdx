@@ -54,7 +54,7 @@ Without HMR, module scripts are not processed one by one. One multi-entry build 
 
 A module script cannot add a stylesheet to the Page: a build gives a side-effect stylesheet import an empty module, so the CSS would never load. `scanModuleScript()` therefore follows the script's local imports for a side-effect stylesheet import; the shared build leaves such a script out, and rendering an HTML file that loads it throws. Imports the component identity transform already moves into Component Dependencies are not reported.
 
-An inline module script that imports a relative specifier is a compile error rather than an inline content script: that path builds each script alone from the work directory, so a relative import would resolve against the wrong folder, and a module shared with the Page's module scripts would run a second time.
+An inline module script that imports a relative specifier is a compile error: the script is written into the document as authored, so a relative import would resolve against the Page URL, and a module shared with the Page's module scripts would run a second time.
 
 ### Warnings
 

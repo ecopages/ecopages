@@ -111,6 +111,9 @@ export function registerDependencyDiscoveryTests() {
 		await page.goto('/discovery-react');
 		const card = page.getByRole('button', { name: 'Count 0' });
 		await expect(card).toHaveCSS('border-top-width', '9px');
+		await expect
+			.poll(() => card.evaluate((element) => Object.keys(element).some((key) => key.startsWith('__reactFiber'))))
+			.toBe(true);
 		await card.click();
 		await expect(page.getByRole('button', { name: 'Count 1' })).toBeVisible();
 		runtime.assertClean();

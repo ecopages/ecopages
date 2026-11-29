@@ -6,7 +6,6 @@
 /// <reference types="@ecopages/core/declarations" />
 
 import { getEcoDocumentOwner } from '@ecopages/core/client';
-import { isProductionRuntime } from '@ecopages/core';
 import type { EcoComponentConfig } from '@ecopages/core';
 import {
 	resolveEcoPageDataModuleUrl,
@@ -122,21 +121,6 @@ function isReactRouteDocument(doc: Document): boolean {
 }
 
 /**
- * Adds cache-busting timestamp for HMR in development.
- *
- * @remarks
- * Prevents loading stale cached modules when navigating to previously visited pages.
- * Disabled in production where filenames have content hashes.
- */
-function addCacheBuster(url: string): string {
-	if (isProductionRuntime()) {
-		return url;
-	}
-	const separator = url.includes('?') ? '&' : '?';
-	return `${url}${separator}t=${Date.now()}`;
-}
-
-/**
  * Extracts the browser-importable page module URL from a document.
  *
  * @remarks
@@ -181,8 +165,7 @@ export async function loadPageModuleFromDocument(
 		return null;
 	}
 
-	const moduleUrl = addCacheBuster(componentUrl);
-	const module = (await import(/* @vite-ignore */ moduleUrl)) as unknown;
+	const module = (await import(/* @vite-ignore */ componentUrl)) as unknown;
 	const adapted = adaptPageModule(module);
 	if (!adapted) {
 		console.error('[EcoRouter] No component found in module');

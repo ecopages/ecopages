@@ -3,16 +3,16 @@ import {
 	ensureGroupedContentScriptsBundle,
 	partitionGroupedContentScriptDependencies,
 } from './grouped-content-bundles.ts';
-import type { AssetDefinition, ContentScriptAsset } from './assets.types.ts';
+import type { AssetDefinition, FileScriptAsset } from './assets.types.ts';
 
 describe('grouped-content-bundles', () => {
 	test('ensureGroupedContentScriptsBundle enables bundling for grouped scripts in production, on a copy', () => {
 		vi.stubEnv('NODE_ENV', 'production');
 
-		const dependency: ContentScriptAsset = {
+		const dependency: FileScriptAsset = {
 			kind: 'script',
-			source: 'content',
-			content: 'console.log("hydrate");',
+			source: 'file',
+			filepath: '/app/hydrate.ts',
 			bundle: false,
 			groupedBundle: {
 				id: 'ecopages-react-router-pages',
@@ -29,10 +29,10 @@ describe('grouped-content-bundles', () => {
 	test('ensureGroupedContentScriptsBundle leaves grouped scripts unbundled in development', () => {
 		vi.stubEnv('NODE_ENV', 'development');
 
-		const dependency: ContentScriptAsset = {
+		const dependency: FileScriptAsset = {
 			kind: 'script',
-			source: 'content',
-			content: 'console.log("hydrate");',
+			source: 'file',
+			filepath: '/app/hydrate.ts',
 			bundle: false,
 			groupedBundle: {
 				id: 'ecopages-react-router-pages',
@@ -50,14 +50,14 @@ describe('grouped-content-bundles', () => {
 		const dependencies: AssetDefinition[] = [
 			{
 				kind: 'script',
-				source: 'content',
-				content: 'import "ecopages:images";',
+				source: 'file',
+				filepath: '/app/images.ts',
 				groupedBundle: { id: bundleId, entryName: 'module-images' },
 			},
 			{
 				kind: 'script',
-				source: 'content',
-				content: 'import "./lazy.ts";',
+				source: 'file',
+				filepath: '/app/lazy.ts',
 				groupedBundle: { id: bundleId, entryName: 'lazy-entry' },
 			},
 			{

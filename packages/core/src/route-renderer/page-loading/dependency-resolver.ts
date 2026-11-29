@@ -173,9 +173,7 @@ export class DependencyResolverService {
 	private packageDependencies(dependencies: AssetDefinition[], integrationName: string): AssetDefinition[] {
 		return packagePageDependencies(
 			dependencies,
-			integrationName,
 			this.bundlesPageDependencies(integrationName),
-			this.appConfig.rootDir,
 			getStylesheetKinds(this.appConfig),
 		);
 	}

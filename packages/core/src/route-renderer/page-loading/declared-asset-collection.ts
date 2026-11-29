@@ -115,7 +115,7 @@ function declareScript(
 		return {
 			kind: 'script',
 			key: `script:content:${content}:${JSON.stringify(attributes ?? {})}`,
-			asset: AssetFactory.createVerbatimScript({ content, attributes }),
+			asset: AssetFactory.createInlineScript({ content, attributes }),
 		};
 	}
 	if (!src) throw new Error(invalidEntry);

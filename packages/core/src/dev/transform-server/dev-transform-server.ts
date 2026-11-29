@@ -165,7 +165,7 @@ export class DevTransformServer {
 	}
 
 	/**
-	 * Rewrites the imports of a module the browser loads as written, such as an unbundled content script.
+	 * Rewrites the imports of browser ESM `code`, as the dev transform server does for a module it serves.
 	 *
 	 * @remarks
 	 * The rules are those of a transpiled module: a bare import becomes its vendor URL, with named imports of a

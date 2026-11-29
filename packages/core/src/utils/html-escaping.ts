@@ -36,18 +36,29 @@ export function escapeHtmlAttribute(value: string): string {
 }
 
 /**
- * Escapes the text of an inline `<script>` so no sequence in it can end the element or enter the double-escaped
- * state of the HTML script data parser.
+ * Escapes `</script` in the text of an inline `<script>`, so the text cannot end its element.
  *
  * @remarks
- * `</script` and `<!--` read as the same characters inside a JavaScript string, a comment or a template
- * literal once a backslash is inserted, so the script runs as authored.
+ * `<\/script` reads as the same characters inside a JavaScript string, a comment, a template literal or a regular
+ * expression, and inside a JSON string.
  *
- * @param value Script text as authored.
- * @returns Script text safe to place between `<script>` and `</script>`.
+ * @param value Script or data text.
+ * @returns Text safe to place between `<script>` and `</script>`.
+ */
+export function escapeScriptEnd(value: string): string {
+	return value.replace(/<(\/script)/gi, '<\\$1');
+}
+
+/**
+ * Escapes the text of an inline classic script so no sequence in it can end the element or enter the
+ * double-escaped state of the HTML script data parser.
+ *
+ * @remarks
+ * `<!--` reads as the same characters inside a JavaScript string or comment once a backslash is inserted. It is
+ * not valid in JSON, so a data script takes {@link escapeScriptEnd} alone.
  */
 export function escapeInlineScript(value: string): string {
-	return value.replace(/<(\/script)/gi, '<\\$1').replace(/<!--/g, '<\\!--');
+	return escapeScriptEnd(value).replace(/<!--/g, '<\\!--');
 }
 
 /**

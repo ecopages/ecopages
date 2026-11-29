@@ -130,6 +130,33 @@ describe('FileScriptProcessor', () => {
 			});
 		});
 
+		test('serves a Page module at the URL the modules that import it use, so one file is one module instance', async () => {
+			const processor = createProcessor();
+			const resolveModuleUrl = vi.fn(async () => '/assets/__eco_dev__/pages/index.js?v=abc');
+			activeHmrManager = {
+				isEnabled: () => true,
+				registerScriptEntrypoint: vi.fn(async () => ({
+					outputUrl: '/assets/__eco_dev__/pages/index.js',
+					outputPath: '/test/project/src/pages/index.tsx',
+				})),
+				getResolvedScriptOutput: () => undefined,
+				resolveModuleUrl,
+			} as unknown as IHmrManager;
+
+			const result = await processor.process({
+				kind: 'script',
+				source: 'file',
+				filepath: '/test/project/src/pages/index.tsx',
+				packageRole: 'page-module',
+			});
+
+			expect(resolveModuleUrl).toHaveBeenCalledWith(
+				'/test/project/src/pages/index.tsx',
+				'/test/project/src/pages/index.tsx',
+			);
+			expect(result.srcUrl).toBe('/assets/__eco_dev__/pages/index.js?v=abc');
+		});
+
 		test('should register stale on-disk HMR artifacts that are not yet watched', async () => {
 			const processor = createProcessor();
 			const registerScriptEntrypoint = vi.fn(async () => '/assets/__eco_dev__/script.js');

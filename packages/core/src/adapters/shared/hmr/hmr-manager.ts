@@ -500,10 +500,6 @@ export class HmrManager implements IHmrManager {
 		return this.registerDevTransformEntrypoint(entrypointPath, 'page').outputUrl;
 	}
 
-	public rewriteModuleImports(code: string, importerPath: string): Promise<string> {
-		return this.devTransformServer.rewriteImports(code, importerPath);
-	}
-
 	public resolveModuleUrl(specifier: string, importerPath: string): Promise<string> {
 		return this.devTransformServer.resolveImportUrl(specifier, importerPath);
 	}

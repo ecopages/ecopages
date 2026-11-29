@@ -535,14 +535,14 @@ describe('IntegrationRenderer', () => {
 		};
 		const dependency: AssetDefinition = {
 			kind: 'script',
-			source: 'content',
-			content: 'window.lazyTemplate = true;',
+			source: 'file',
+			filepath: path.resolve('/app/components/lazy-template.script.ts'),
 			name: 'lazy-template',
 		};
 		const otherDependency: AssetDefinition = {
 			kind: 'script',
-			source: 'content',
-			content: 'window.otherTemplate = true;',
+			source: 'file',
+			filepath: path.resolve('/app/components/other-template.script.ts'),
 			name: 'other-template',
 		};
 		const builtAsset = { kind: 'script', srcUrl: '/assets/template-client.js' } as ProcessedAsset;

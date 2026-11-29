@@ -16,7 +16,7 @@ function declare(scriptEntries: Array<string | EcoComponentScriptEntry>) {
 }
 
 describe('declareAssetEntries inline scripts', () => {
-	it('declares an authored script as a verbatim classic head script', () => {
+	it('declares an authored script as an inline classic head script', () => {
 		const [declared] = declare([{ content: "document.documentElement.dataset.theme = 'dark';" }]);
 
 		expect(declared).toMatchObject({
@@ -26,7 +26,6 @@ describe('declareAssetEntries inline scripts', () => {
 				source: 'content',
 				content: "document.documentElement.dataset.theme = 'dark';",
 				inline: true,
-				verbatim: true,
 				bundle: false,
 				position: 'head',
 			},

@@ -25,7 +25,6 @@ import {
 } from './ecopages-jsx-renderer.ts';
 import { EcopagesJsxHmrStrategy } from './ecopages-jsx-hmr-strategy.ts';
 import { EcopagesJsxDevTransformContributor } from './dev-transform/ecopages-jsx-dev-transform-contributor.ts';
-import { assignPageOwnedContentScriptGroupedBundles } from './page-owned-content-script-grouping.ts';
 import { invalidateRadiantRegisteredScriptSsrRegistration } from './radiant-registered-script-ssr-invalidation.ts';
 import { installRadiantServerDom } from './ecopages-jsx-radiant-light-dom.ts';
 import type { EcopagesJsxPluginOptions } from './ecopages-jsx.types.ts';
@@ -167,11 +166,6 @@ export class EcopagesJsxPlugin extends IntegrationPlugin<JsxRenderable> {
 				},
 			}),
 		];
-	}
-
-	/** Assigns grouped-build metadata for page-owned JSX content scripts. */
-	override prepareAssetDependencies(dependencies: AssetDefinition[]): AssetDefinition[] {
-		return assignPageOwnedContentScriptGroupedBundles(dependencies);
 	}
 
 	/** Registers JSX HMR strategy, dev-transform plugins, and Radiant SSR invalidation hooks. */

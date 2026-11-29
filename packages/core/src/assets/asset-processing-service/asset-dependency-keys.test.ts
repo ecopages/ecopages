@@ -20,7 +20,7 @@ function createContentScript(overrides: Partial<ContentScriptAsset> = {}): Conte
 	return {
 		kind: 'script',
 		source: 'content',
-		content: 'import "/app/src/page.ts";',
+		content: 'window.page = true;',
 		position: 'head',
 		attributes: { type: 'module', defer: '' },
 		packageRole: 'page-script',
@@ -102,7 +102,7 @@ describe('getAssetDependencyKey', () => {
 				{ attributes: { type: 'module', defer: '', 'data-eco-page-bootstrap': 'react-router' } },
 			],
 			['missing attributes', { attributes: undefined }],
-			['content of a page-script without bundled sources', { content: 'import "/app/src/other.ts";' }],
+			['text', { content: 'window.other = true;' }],
 			['groupedBundle', { groupedBundle: { id: 'bundle-1', entryName: 'page-entry' } }],
 		])('a different %s changes the key', (_name, overrides) => {
 			expect(keyOf(createContentScript(overrides))).not.toBe(keyOf(base));
@@ -158,7 +158,6 @@ describe('getAssetDependencyKey', () => {
 	describe('a project moved to another root', () => {
 		const declarationsUnder = (rootDir: string) => {
 			const member = (file: string) => path.join(rootDir, 'src', file);
-			const members = [member('a.script.ts'), member('b.script.ts')];
 			return [
 				AssetFactory.createFileScript({ filepath: member('counter.script.ts') }),
 				AssetFactory.createFileStylesheet({ filepath: member('site.css') }),
@@ -166,16 +165,7 @@ describe('getAssetDependencyKey', () => {
 				AssetFactory.createNodeModuleScript({
 					importPath: path.join(rootDir, 'node_modules/radiant/hydrator.js'),
 				}),
-				createContentScript({
-					content: members.map((filePath) => `import ${JSON.stringify(filePath)};`).join('\n'),
-					bundledSourceFilepaths: members,
-				}),
-				createContentScript({
-					name: 'island-counter',
-					packageRole: 'keep-separate',
-					content: `import * as ComponentModule from ${JSON.stringify(member('counter.tsx'))};`,
-					bundledSourceFilepaths: [member('counter.tsx')],
-				}),
+				createContentScript({ content: 'window.theme = true;' }),
 				AssetFactory.createFileScript({
 					filepath: member('counter.script.ts'),
 					name: 'lazy-counter',
@@ -210,19 +200,6 @@ describe('getAssetDependencyKey', () => {
 			).toBe(keyOf(stylesheet('/app/node_modules/.pnpm/some-lib@2.0.0/node_modules/some-lib/css/style.css')));
 		});
 
-		it('still keys a generated script by its text apart from the member paths', () => {
-			const entry = (content: string) =>
-				createContentScript({
-					name: 'page-entry',
-					content,
-					bundledSourceFilepaths: ['/app/src/page.tsx'],
-				});
-
-			expect(keyOf(entry('import "/app/src/page.tsx"; hydrate();'))).not.toBe(
-				keyOf(entry('import "/app/src/page.tsx"; hydrate({ router: true });')),
-			);
-		});
-
 		it('keys a node-module script by package path, whatever the store layout of the install', () => {
 			const installed = (layout: string[]) => {
 				const root = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-node-module-key-')));
@@ -243,18 +220,6 @@ describe('getAssetDependencyKey', () => {
 			expect(installed(['node_modules', '.pnpm', 'radiant@0.6.0_x', 'node_modules', 'radiant'])).toBe(
 				installed(['node_modules', 'radiant']),
 			);
-		});
-
-		it('keeps two generated scripts of one member apart by name', () => {
-			const island = (name: string) =>
-				createContentScript({
-					name,
-					packageRole: 'keep-separate',
-					content: 'import * as ComponentModule from "/app/src/widgets.tsx";',
-					bundledSourceFilepaths: ['/app/src/widgets.tsx'],
-				});
-
-			expect(keyOf(island('island-counter'))).not.toBe(keyOf(island('island-cart')));
 		});
 
 		it('still tells two files of the same project apart', () => {

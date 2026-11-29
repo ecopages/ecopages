@@ -98,13 +98,23 @@ export class FileScriptProcessor extends BaseScriptProcessor<FileScriptAsset> {
 		return this.processBundledScript(dep);
 	}
 
+	/**
+	 * @remarks
+	 * A Page module is imported by the page bootstrap and, on a client navigation, by the router, so its URL is
+	 * the one an importing module gets, with the version of its source: every import resolves to one module
+	 * instance, and a changed source is a new URL.
+	 */
 	private async processWithHmr(dep: FileScriptAsset, hmrManager: IHmrManager): Promise<ProcessedAsset> {
 		const resolvedOutput = hmrManager.getResolvedScriptOutput?.(dep.filepath);
 		const output = resolvedOutput ?? (await hmrManager.registerScriptEntrypoint(dep.filepath));
+		const srcUrl =
+			dep.packageRole === 'page-module'
+				? await hmrManager.resolveModuleUrl(dep.filepath, dep.filepath)
+				: output.outputUrl;
 		return {
 			filepath: output.outputPath,
 			sourceFilepath: dep.filepath,
-			srcUrl: output.outputUrl,
+			srcUrl,
 			kind: 'script',
 			position: dep.position,
 			attributes: dep.attributes,

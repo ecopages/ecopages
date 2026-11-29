@@ -74,22 +74,18 @@ export interface StylesheetAsset extends BaseAsset {
 	inline?: boolean;
 }
 
+/**
+ * A script written into the document as authored: a classic script, or a data script such as `application/json`.
+ *
+ * @remarks
+ * No processor reads it, and neither a cache nor the production asset ledger records it: it is a function of the
+ * declaration that holds it, so `ecopages start` writes it from the declaration it reads. It is never bundled or
+ * rewritten, so it cannot import. Build one with `AssetFactory.createInlineScript`.
+ */
 export interface ContentScriptAsset extends ScriptAsset {
 	source: 'content';
 	content: string;
 	name?: string;
-	/**
-	 * Writes `content` into the document as an inline classic script as authored.
-	 *
-	 * @remarks
-	 * No processor reads it, and neither a cache nor the production asset ledger records it: it is a function of
-	 * the declaration that holds it. Build one with `AssetFactory.createVerbatimScript`.
-	 */
-	verbatim?: boolean;
-}
-
-export interface InlineContentScriptAsset extends ContentScriptAsset {
-	inline: true;
 }
 
 export interface ContentStylesheetAsset extends StylesheetAsset {
@@ -151,10 +147,8 @@ export interface InlineNodeModuleScriptAsset extends NodeModuleScriptAsset {
 	inline: true;
 }
 
-export interface JsonScriptAsset extends ScriptAsset {
-	source: 'content';
-	content: string;
-}
+/** A data script: a content script whose `type` attribute names a data type, such as `application/json`. */
+export type JsonScriptAsset = ContentScriptAsset;
 
 export type ProcessedAsset = {
 	filepath?: string;

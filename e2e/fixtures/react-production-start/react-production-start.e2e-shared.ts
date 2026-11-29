@@ -41,6 +41,11 @@ export function registerReactAppTests<T extends { page: Page }, W extends object
 			const counter = page.locator('[data-counter]');
 			await expect(counter).toHaveText('count 0');
 			if (island) await expect(page.locator('eco-island[data-eco-hydrated]')).toHaveCount(1);
+			await expect
+				.poll(() =>
+					counter.evaluate((element) => Object.keys(element).some((key) => key.startsWith('__reactFiber'))),
+				)
+				.toBe(true);
 			await counter.click();
 			await expect(counter).toHaveText('count 1');
 			const reactModules = await readReactModules();

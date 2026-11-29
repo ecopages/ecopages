@@ -19,13 +19,11 @@ export async function buildGlobalInjectorAssets(
 	triggers: ResolvedLazyTrigger[],
 	currentIntegrationName: string,
 ): Promise<ProcessedAsset[]> {
-	const mapScript = AssetFactory.createInlineContentScript({
-		position: 'head',
+	const mapScript = AssetFactory.createInlineScript({
 		name: 'ecopages-global-injector-map',
 		content: buildGlobalInjectorMapScript(triggers),
 		attributes: { type: 'ecopages/global-injector-map' },
 		packageRole: 'keep-separate',
-		bundle: false,
 	});
 	const bootstrapScript = AssetFactory.createNodeModuleScript({
 		position: 'head',

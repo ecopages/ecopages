@@ -16,12 +16,12 @@ async function createService() {
 	return { config, service: AssetProcessingService.createWithDefaultProcessors(config) };
 }
 
-describe('a verbatim script', () => {
+describe('an inline script', () => {
 	it('is written into the document as authored, with </script escaped', async () => {
 		const { service } = await createService();
 		const content = `if (a) { document.write('</script><SCRIPT>') }`;
 
-		const [asset] = await service.processDependencies([AssetFactory.createVerbatimScript({ content })], undefined);
+		const [asset] = await service.processDependencies([AssetFactory.createInlineScript({ content })], undefined);
 
 		expect(asset).toMatchObject({ kind: 'script', inline: true, position: 'head' });
 		expect(asset?.content).toBe(`if (a) { document.write('<\\/script><SCRIPT>') }`);
@@ -32,10 +32,11 @@ describe('a verbatim script', () => {
 		vi.stubEnv('NODE_ENV', 'production');
 		const { config, service } = await createService();
 		const processor = vi.fn();
-		service.registerProcessor('script', 'content', { process: processor } as never);
+		service.registerProcessor('script', 'file', { process: processor } as never);
+		service.registerProcessor('script', 'node-module', { process: processor } as never);
 
 		const assets = await service.processDependencies(
-			[AssetFactory.createVerbatimScript({ content: 'run()' })],
+			[AssetFactory.createInlineScript({ content: 'run()' })],
 			undefined,
 		);
 
@@ -50,7 +51,7 @@ describe('a verbatim script', () => {
 		requireAppRuntime(config).processedAssets.seal();
 
 		const assets = await service.processDependencies(
-			[AssetFactory.createVerbatimScript({ content: 'run()', attributes: { id: 'theme-init' } })],
+			[AssetFactory.createInlineScript({ content: 'run()', attributes: { id: 'theme-init' } })],
 			undefined,
 		);
 
@@ -61,8 +62,8 @@ describe('a verbatim script', () => {
 
 	it('keeps declaration order', async () => {
 		const { service } = await createService();
-		const first = AssetFactory.createVerbatimScript({ content: 'first()' });
-		const second = AssetFactory.createVerbatimScript({ content: 'second()' });
+		const first = AssetFactory.createInlineScript({ content: 'first()' });
+		const second = AssetFactory.createInlineScript({ content: 'second()' });
 
 		const assets = await service.processDependenciesInDeclarationOrder([first, second], undefined);
 

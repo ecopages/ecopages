@@ -2,10 +2,9 @@
  * Browser-side React page lifecycle.
  *
  * @remarks
- * The entry module supplies the page tree and module resolution details. This
- * module owns document state, navigation ownership, cleanup, and HMR. It ships
- * as `@ecopages/react/page-hydration`, which the generated Page entry imports by
- * package name like React itself.
+ * A static bootstrap module (`@ecopages/react/page-bootstrap`, or a router's) calls {@link bootPage} with its React
+ * runtime and the way it builds the tree. This module reads the page data, imports the Page module it names, and
+ * owns document state, navigation ownership, cleanup, and HMR. Nothing is generated per Page.
  */
 
 export type PageRoot = {
@@ -27,26 +26,50 @@ export type PageData = {
 	moduleUrl?: string;
 	props: Record<string, unknown>;
 	tiers?: readonly Record<string, unknown>[];
+	/** The JSON options of the router adapter. */
+	router?: unknown;
 };
 
-export { resolvePageComponent } from './page-hydration-module.ts';
-export { readPageDataDocument } from '../page-data-reader.ts';
+import { PAGE_BOOTSTRAP_SCRIPT_ID } from '../../bundling/bootstrap-package-paths.ts';
+import { readPageDataDocument } from '../page-data-reader.ts';
 import { handlePageHmr } from './page-hydration-hmr.ts';
+import { resolvePageComponent } from './page-hydration-module.ts';
 
-/** Configuration passed from a generated Page hydration entry. */
+/** How a bootstrap builds the tree of the Page whose module the page data names. */
+export type PageBootstrapOptions = {
+	runtime: PageReactRuntime;
+	createTree: (
+		Page: unknown,
+		props: Record<string, unknown>,
+		tiers: readonly Record<string, unknown>[] | undefined,
+		data: PageData,
+	) => unknown;
+	/** Whether a router owns client navigation. */
+	hasRouter?: boolean;
+	/** The layouts of a Page, which a router reads to decide whether an HMR update keeps them mounted. */
+	getLayouts?: (Page: unknown) => readonly unknown[];
+	/** Prepares the `config` an MDX module exports beside its component. */
+	normalizePageConfig?: (config: unknown) => void;
+};
+
+/** One activation of a Page: the module the page data named and what the lifecycle needs from it. */
 export type PageHydrationOptions = {
-	scriptId: string;
 	pageModuleUrl: string;
 	Page: unknown;
 	pageDataReader: {
 		readPageDataDocument: (source?: Pick<Document, 'getElementById'>) => PageData;
 	};
 	runtime: PageReactRuntime;
-	createTree: (Page: unknown, props: Record<string, unknown>, tiers?: readonly Record<string, unknown>[]) => unknown;
+	createTree: (
+		Page: unknown,
+		props: Record<string, unknown>,
+		tiers: readonly Record<string, unknown>[] | undefined,
+		data: PageData,
+	) => unknown;
 	hasRouter: boolean;
 	isMdx: boolean;
 	normalizePageConfig?: (config: unknown) => void;
-	hmr?: {
+	hmr: {
 		importPath: string;
 		getLayouts?: (Page: unknown) => readonly unknown[];
 	};
@@ -162,7 +185,6 @@ function registerRouterOwnership(options: PageHydrationOptions): void {
  * new generation.
  */
 function registerHmr(options: PageHydrationOptions): void {
-	if (!options.hmr) return;
 	const runtime = getRuntime();
 	const generation = runtime.react?.mountGeneration ?? 0;
 	runtime.hmrHandlers ??= {};
@@ -208,7 +230,7 @@ function restoreChildNodes(target: HTMLElement, serverNodes: Node[], serverClone
  */
 function requireReloadForHmr(options: PageHydrationOptions): void {
 	const handlers = getRuntime().hmrHandlers;
-	if (!options.hmr || !handlers) return;
+	if (!handlers) return;
 	handlers[options.hmr.importPath] = async () => {
 		throw new Error('The React Page root failed and its server HTML was restored; reloading to apply the update');
 	};
@@ -257,7 +279,7 @@ function mount(options: PageHydrationOptions): void {
 
 	if (runtime.react?.pageRoot) {
 		if (!options.hasRouter) {
-			runtime.react.pageRoot.render(options.createTree(options.Page, pageData.props, pageData.tiers));
+			runtime.react.pageRoot.render(options.createTree(options.Page, pageData.props, pageData.tiers, pageData));
 		}
 		return;
 	}
@@ -279,14 +301,18 @@ function mount(options: PageHydrationOptions): void {
 		restoreChildNodes(target, serverNodes, serverClones, addedNodes);
 	};
 
-	root = options.runtime.hydrateRoot(target, options.createTree(options.Page, pageData.props, pageData.tiers), {
-		onRecoverableError: (error) => console.warn('[ecopages] Hydration error:', error),
-		onUncaughtError: (error, errorInfo) => {
-			reportError(error);
-			logUncaughtError(error, errorInfo.componentStack);
-			queueMicrotask(restoreServerHtml);
+	root = options.runtime.hydrateRoot(
+		target,
+		options.createTree(options.Page, pageData.props, pageData.tiers, pageData),
+		{
+			onRecoverableError: (error) => console.warn('[ecopages] Hydration error:', error),
+			onUncaughtError: (error, errorInfo) => {
+				reportError(error);
+				logUncaughtError(error, errorInfo.componentStack);
+				queueMicrotask(restoreServerHtml);
+			},
 		},
-	});
+	);
 
 	runtime.react!.pageRoot = {
 		render: (tree) => {
@@ -302,33 +328,76 @@ function mount(options: PageHydrationOptions): void {
 }
 
 /**
- * Registers and starts the Page lifecycle when its persistent script is present.
- *
- * @remarks
- * Restores lifecycle registration, router ownership, and HMR generation binding
- * whenever the page is activated or rerun after navigation.
- *
- * @param options - Generated entry configuration for the current Page.
+ * Registers the lifecycle of a loaded Page, and mounts it.
  */
 export function startPageHydration(options: PageHydrationOptions): void {
-	if (!document.querySelector(`script[data-eco-script-id="${options.scriptId}"]`)) return;
+	const runtime = getRuntime();
+	runtime.react!.cleanupPageRoot = () => cleanupPageRoot(runtime.react?.pageRoot ?? null);
+	registerRouterOwnership(options);
+	registerHmr(options);
+	mount(options);
+}
+
+/**
+ * Reads the page data of the live document and imports the Page module it names.
+ *
+ * @remarks
+ * Every Page has `moduleUrl`, so a document without one is a defect, not a Page to skip.
+ */
+async function loadPage(options: PageBootstrapOptions): Promise<PageHydrationOptions> {
+	const data = readPageDataDocument();
+	if (!data.moduleUrl) {
+		throw new Error(
+			'[ecopages] __ECO_PAGE_DATA__ names no Page module (`moduleUrl`), so the Page cannot hydrate. Render the document with the data script the React renderer provides.',
+		);
+	}
+
+	const module = (await import(/* @vite-ignore */ data.moduleUrl)) as Record<string, unknown>;
+	const Page = resolvePageComponent(module, options.normalizePageConfig);
+	return {
+		pageModuleUrl: data.moduleUrl,
+		Page,
+		pageDataReader: { readPageDataDocument },
+		runtime: options.runtime,
+		createTree: options.createTree,
+		hasRouter: options.hasRouter ?? false,
+		isMdx: Boolean(module.config),
+		normalizePageConfig: options.normalizePageConfig,
+		hmr: { importPath: data.moduleUrl, getLayouts: options.getLayouts },
+	};
+}
+
+/**
+ * Hydrates the Page the document's page data names, whenever the Page bootstrap tag is present.
+ *
+ * @remarks
+ * The bootstrap tag has one src and one id on every Page, so the rerun a client navigation triggers reads the
+ * page data again and imports that Page's module. It restores lifecycle registration, router ownership, and HMR
+ * generation binding every time. A failure to load is reported once and leaves the server HTML as it is.
+ *
+ * @param options - The React runtime and how this bootstrap builds the tree.
+ */
+export function bootPage(options: PageBootstrapOptions): void {
+	if (!document.querySelector(`script[data-eco-script-id="${PAGE_BOOTSTRAP_SCRIPT_ID}"]`)) return;
 	const runtime = getRuntime();
 	runtime.react!.pageRoot ??= null;
-	const initialPageData = readPageData(options);
-	setPageState(options, initialPageData);
 
-	const activatePage = () => {
-		runtime.react!.cleanupPageRoot = () => cleanupPageRoot(runtime.react?.pageRoot ?? null);
-		registerRouterOwnership(options);
-		registerHmr(options);
-		mount(options);
+	const activate = () => {
+		loadPage(options).then((page) => {
+			setPageState(page, readPageData(page));
+			startPageHydration(page);
+		}, reportBootstrapFailure);
 	};
 
 	runtime.rerunScripts ??= {};
-	runtime.rerunScripts[options.scriptId] = activatePage;
+	runtime.rerunScripts[PAGE_BOOTSTRAP_SCRIPT_ID] = activate;
 	if (document.readyState === 'loading') {
-		document.addEventListener('DOMContentLoaded', activatePage, { once: true });
+		document.addEventListener('DOMContentLoaded', activate, { once: true });
 	} else {
-		activatePage();
+		activate();
 	}
+}
+
+function reportBootstrapFailure(error: unknown): void {
+	console.error('[ecopages] The React Page could not start:', error);
 }

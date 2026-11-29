@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import { eco } from '@ecopages/core';
 import { startPageHydration, type PageHydrationOptions } from './browser/page-hydration.ts';
-import { getIslandHydrationRuntime, mountIslands } from './browser/island-hydration.ts';
+import { getIslandHydrationRuntime, hydrateIslandHosts } from './browser/island-hydration.ts';
 import { foreignBoundary } from './browser/foreign-boundary.ts';
 import { getForeignSubtreeKey, renderForeignSubtreeBoundary } from './foreign-subtree.ts';
 
@@ -62,7 +62,6 @@ function ReactPage() {
 
 function createPageOptions(errors: unknown[]): PageHydrationOptions {
 	const options = {
-		scriptId: 'ecopages-react-page',
 		pageModuleUrl: '/assets/page.js',
 		Page: ReactPage,
 		pageDataReader: {
@@ -73,6 +72,7 @@ function createPageOptions(errors: unknown[]): PageHydrationOptions {
 			createElement(Component as ElementType, props),
 		hasRouter: false,
 		isMdx: false,
+		hmr: { importPath: '/assets/page.js' },
 	};
 	return options;
 }
@@ -118,7 +118,7 @@ describe('Foreign Subtree in a hydrated React tree', () => {
 	it('A hydrated React Island renders a foreign Lit Component', async () => {
 		const errors = trackErrors();
 		document.body.setHTMLUnsafe(
-			`<eco-island style="display:contents" data-eco-island="" data-eco-component-key="island" data-eco-props="e30="><section><button type="button">0</button>${SERVER_LIT_COUNTER}</section></eco-island>`,
+			`<eco-island style="display:contents" data-eco-island="" data-eco-component-key="island" data-eco-island-module="/assets/island.js" data-eco-props="e30="><section><button type="button">0</button>${SERVER_LIT_COUNTER}</section></eco-island>`,
 		);
 		const litCounter = document.querySelector('lit-counter')!;
 		const host = document.querySelector('eco-island')!;
@@ -134,11 +134,9 @@ describe('Foreign Subtree in a hydrated React tree', () => {
 		};
 		islandRuntimeState = getIslandHydrationRuntime();
 
-		mountIslands({
-			targetSelector: '[data-eco-component-key="island"]',
-			componentModule: { default: Island },
-			scriptId: 'island',
+		await hydrateIslandHosts({
 			runtime: createReactRuntime(errors),
+			importModule: async () => ({ default: Island }),
 			runtimeState: islandRuntimeState,
 		});
 		await vi.waitFor(() => expect(host.getAttribute('data-eco-hydrated')).toBe('true'));

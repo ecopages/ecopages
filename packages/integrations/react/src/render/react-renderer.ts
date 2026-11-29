@@ -73,6 +73,7 @@ import {
 import { composeReactLayoutPageTree, shouldUseUnifiedReactLayoutComposition } from './unified-layout-composition.ts';
 import { assertComposablePage } from './layout-compose.ts';
 import { LayoutRenderTracker } from './layout-render-tracker.ts';
+import { ISLAND_COMPONENT_REF_ATTRIBUTE, ISLAND_MODULE_ATTRIBUTE } from '../bundling/bootstrap-package-paths.ts';
 
 export type { ReactRendererConfig } from '../plugin/react.types.ts';
 export { BundleError, ReactRenderError } from './errors.ts';
@@ -335,14 +336,13 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			: undefined;
 
 		return {
-			pageModuleUrl: this.pagePayloadService.resolvePageModuleUrl(renderOptions.pagePackage, {
-				routerEnabled: Boolean(this.routerAdapter),
-			}),
+			pageModuleUrl: this.pagePayloadService.resolvePageModuleUrl(renderOptions.pagePackage),
 			pageProps: this.pagePayloadService.buildSerializedPageProps({
 				pageProps: renderOptions.pageProps,
 				params: renderOptions.params,
 				query: renderOptions.query,
 				layoutTiers,
+				routerOptions: this.routerAdapter?.options,
 			}),
 		};
 	}
@@ -431,13 +431,10 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 
 		let rootAttributes: Record<string, string> | undefined;
 		if (canAttachAttributes && isIslandRoot && componentFile && context.componentInstanceId) {
-			rootAttributes = buildIslandHostAttributes({
-				integrationName: this.name,
+			rootAttributes = await this.buildIslandRootAttributes({
+				componentFile,
 				componentInstanceId: context.componentInstanceId,
-				componentKey: getIslandComponentKey(
-					toRootRelativePath(this.appConfig.rootDir, componentFile),
-					componentConfig,
-				),
+				componentConfig,
 				props: input.props,
 			});
 			html = `<eco-island style="display:contents">${html}</eco-island>`;
@@ -448,6 +445,40 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			canAttachAttributes,
 			integrationName: this.name,
 			rootAttributes,
+		};
+	}
+
+	/**
+	 * The attributes of an Island Host: the ones every Integration stamps, and the module and component id the
+	 * island bootstrap hydrates the host from.
+	 *
+	 * @remarks
+	 * A host with no module URL, which a build that recorded none leaves, is not hydrated and stays server HTML.
+	 */
+	private async buildIslandRootAttributes(options: {
+		componentFile: string;
+		componentInstanceId: string;
+		componentConfig: EcoComponentConfig | undefined;
+		props: Record<string, unknown>;
+	}): Promise<Record<string, string>> {
+		const { componentFile, componentInstanceId, componentConfig, props } = options;
+		const attributes = buildIslandHostAttributes({
+			integrationName: this.name,
+			componentInstanceId,
+			componentKey: getIslandComponentKey(
+				toRootRelativePath(this.appConfig.rootDir, componentFile),
+				componentConfig,
+			),
+			props,
+		});
+		const moduleUrl = await this.hydrationAssetService.resolveIslandModuleUrl(componentFile);
+		if (!moduleUrl) return attributes;
+
+		const componentRef = componentConfig?.identity?.id;
+		return {
+			...attributes,
+			[ISLAND_MODULE_ATTRIBUTE]: moduleUrl,
+			...(componentRef && { [ISLAND_COMPONENT_REF_ATTRIBUTE]: componentRef }),
 		};
 	}
 
@@ -508,7 +539,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 
 			const isMdx = this.pageModuleService.isMdxFile(pagePath);
 
-			const dependencies = await this.hydrationAssetService.createPageBrowserGraphDependencies(pagePath, isMdx);
+			const dependencies = await this.hydrationAssetService.createPageBrowserGraphDependencies(pagePath);
 			if (!isMdx) return { dependencies };
 			return {
 				dependencies,
@@ -633,7 +664,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		return [
 			{
 				placement: 'head-append',
-				html: this.pagePayloadService.buildRouterPageDataScript(pagePayload.pageProps),
+				html: this.pagePayloadService.buildPageDataScript(pagePayload.pageProps, pagePayload.pageModuleUrl),
 			},
 		];
 	}
@@ -680,6 +711,7 @@ function createReactRendererHookFactory(
 			assetProcessingIntegration,
 			bundleService,
 			hmrPageMetadataCache,
+			appConfig,
 		});
 
 		runtimeStateRef.current = {

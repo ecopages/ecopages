@@ -297,4 +297,37 @@ describe('HtmlTransformerService', () => {
 		expect(html.indexOf(script)).toBeLessThan(html.indexOf('<body>'));
 		expect(html).not.toContain('type="module"');
 	});
+
+	it('preloads a module excluded from the document, and the static chunks recorded for it, ahead of the scripts', () => {
+		const pageModule = {
+			kind: 'script',
+			inline: false,
+			srcUrl: '/assets/page-a1.js',
+			position: 'head',
+			excludeFromHtml: true,
+			preload: true,
+			preloadImports: ['/assets/chunk-b2.js'],
+		} as ProcessedAsset;
+		const bootstrap = {
+			kind: 'script',
+			inline: false,
+			srcUrl: '/assets/boot.js',
+			position: 'head',
+		} as ProcessedAsset;
+		const unlisted = {
+			kind: 'script',
+			inline: false,
+			srcUrl: '/assets/other.js',
+			position: 'head',
+			excludeFromHtml: true,
+		} as ProcessedAsset;
+
+		const html = new HtmlTransformerService().transform('<html><head></head><body></body></html>', {
+			pagePackage: createPagePackage([bootstrap, pageModule, unlisted]),
+		});
+
+		expect(html).toBe(
+			'<html><head><link rel="modulepreload" href="/assets/page-a1.js"><link rel="modulepreload" href="/assets/chunk-b2.js"><script src="/assets/boot.js"></script></head><body></body></html>',
+		);
+	});
 });

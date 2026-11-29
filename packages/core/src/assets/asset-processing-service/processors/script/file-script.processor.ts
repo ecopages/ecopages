@@ -47,6 +47,7 @@ export class FileScriptProcessor extends BaseScriptProcessor<FileScriptAsset> {
 			attributes: dep.attributes,
 			inline: dep.inline,
 			excludeFromHtml: dep.excludeFromHtml,
+			preload: dep.preload,
 			packageRole: dep.packageRole,
 			groupedBundle: dep.groupedBundle,
 			bundledSourceFilepaths: this.getBundledSourceFilepaths(dep, inputPaths),
@@ -109,7 +110,9 @@ export class FileScriptProcessor extends BaseScriptProcessor<FileScriptAsset> {
 			attributes: dep.attributes,
 			inline: false,
 			excludeFromHtml: dep.excludeFromHtml,
+			preload: dep.preload,
 			packageRole: dep.packageRole,
+			groupedBundle: dep.groupedBundle,
 			bundledSourceFilepaths: this.getBundledSourceFilepaths(dep),
 		};
 	}
@@ -143,6 +146,7 @@ export class FileScriptProcessor extends BaseScriptProcessor<FileScriptAsset> {
 			attributes: dep.attributes,
 			inline: dep.inline,
 			excludeFromHtml: dep.excludeFromHtml,
+			preload: dep.preload,
 			packageRole: dep.packageRole,
 			bundledSourceFilepaths: this.getBundledSourceFilepaths(dep),
 		};
@@ -177,6 +181,7 @@ export class FileScriptProcessor extends BaseScriptProcessor<FileScriptAsset> {
 			attributes: dep.attributes,
 			inline: dep.inline,
 			excludeFromHtml: dep.excludeFromHtml,
+			preload: dep.preload,
 			packageRole: dep.packageRole,
 			bundledSourceFilepaths: this.getBundledSourceFilepaths(dep, bundledOutput.inputPaths),
 		};

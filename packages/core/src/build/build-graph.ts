@@ -151,12 +151,16 @@ export function collectBuildEntryInputPaths(
  * imports remain in the result even when missing, so in-process caches fail
  * validation when a generated server module has been removed.
  */
-export function collectBuildOutputImports(result: Pick<BuildSuccess, 'outputGraph'>, outputPath: string): string[] {
+export function collectBuildOutputImports(
+	result: Pick<BuildSuccess, 'outputGraph'>,
+	outputPath: string,
+	options: { staticOnly?: boolean } = {},
+): string[] {
 	const visited = new Set([outputPath]);
 	for (const current of visited) {
 		const chunk = result.outputGraph[current];
 		if (!chunk) continue;
-		for (const imported of [...chunk.imports, ...chunk.dynamicImports]) {
+		for (const imported of options.staticOnly ? chunk.imports : [...chunk.imports, ...chunk.dynamicImports]) {
 			const local = imported.startsWith('file:')
 				? path.fromFileUrl(imported)
 				: path.isAbsolute(imported)

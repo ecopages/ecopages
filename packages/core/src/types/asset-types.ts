@@ -3,7 +3,7 @@ import type { EcoBuildPlugin } from './build-types.ts';
 export type AssetSource = 'content' | 'file' | 'node-module';
 export type AssetKind = 'script' | 'stylesheet';
 export type AssetPosition = 'head' | 'body';
-export type AssetPackageRole = 'page-script' | 'page-style' | 'keep-separate' | 'dynamic-chunk';
+export type AssetPackageRole = 'page-script' | 'page-style' | 'page-module' | 'keep-separate' | 'dynamic-chunk';
 
 export type GroupedScriptBundle = {
 	id: string;
@@ -58,6 +58,15 @@ export interface ScriptAsset extends BaseAsset {
 	 * @default false
 	 */
 	excludeFromHtml?: boolean;
+	/**
+	 * Preloads the output with `<link rel="modulepreload">` instead of a `<script>` tag, when it is excluded from the HTML.
+	 *
+	 * @remarks
+	 * For a module another script imports by URL, such as a Page module a bootstrap loads. The fetch then starts
+	 * with the document instead of after the importer has run. In production the link also covers the static chunks
+	 * the app-wide build recorded for the entry.
+	 */
+	preload?: boolean;
 }
 
 export interface StylesheetAsset extends BaseAsset {
@@ -157,6 +166,10 @@ export type ProcessedAsset = {
 	attributes?: Record<string, string>;
 	inline?: boolean;
 	excludeFromHtml?: boolean;
+	/** See {@link ScriptAsset.preload}. */
+	preload?: boolean;
+	/** The public URLs of the static chunks the app-wide build recorded for a preloaded entry. */
+	preloadImports?: string[];
 	packageRole?: AssetPackageRole;
 	groupedBundle?: GroupedScriptBundle;
 	bundledSourceFilepaths?: string[];

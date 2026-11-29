@@ -17,7 +17,6 @@ import type { ComponentType } from 'react';
 import { adaptPageModule } from './page-module-adapter.ts';
 
 const ROUTER_PROPS_SCRIPT_ID = '__ECO_PAGE_DATA__';
-const PAGE_BOOTSTRAP_SELECTOR = 'script[data-eco-page-bootstrap="react-router"]';
 
 type PageProps = Record<string, unknown>;
 type NavigablePageComponent = ComponentType<PageProps> & { config?: EcoComponentConfig };
@@ -98,7 +97,7 @@ function parsePageDataPayload(doc: Document): unknown {
  */
 export function extractProps(doc: Document): PageProps {
 	if (doc === document && window.__ECO_PAGES__?.page?.props) {
-		return resolveEcoPageDataProps(window.__ECO_PAGES__.page.props);
+		return window.__ECO_PAGES__.page.props;
 	}
 
 	return resolveEcoPageDataProps(parsePageDataPayload(doc));
@@ -144,10 +143,9 @@ function addCacheBuster(url: string): string {
  * Discovery order:
  * 1. `#__ECO_PAGE_DATA__` envelope (`schemaVersion` + `moduleUrl`)
  * 2. `window.__ECO_PAGES__.page.module` on the current document
- * 3. `script[data-eco-page-bootstrap="react-router"]` `src` (the page entry asset)
  *
- * Hydration JavaScript is never parsed. Documents without an explicit module
- * source return `null`.
+ * The bootstrap tag is the same module on every Page, so it never names the Page. Documents without an explicit
+ * module source return `null`.
  */
 export function extractComponentUrl(doc: Document): string | null {
 	const manifestUrl = resolveEcoPageDataModuleUrl(parsePageDataPayload(doc));
@@ -155,21 +153,15 @@ export function extractComponentUrl(doc: Document): string | null {
 		return manifestUrl;
 	}
 
-	const markerUrl = extractComponentUrlFromMarker(doc);
-	if (markerUrl) {
-		return markerUrl;
-	}
-
-	const bootstrapScript = doc.querySelector<HTMLScriptElement>(PAGE_BOOTSTRAP_SELECTOR);
-	return bootstrapScript?.src || null;
+	return extractComponentUrlFromMarker(doc);
 }
 
 /**
  * Loads the page module for a fetched or current document.
  *
  * @remarks
- * The router extracts the page module URL from the document page-data payload or
- * bootstrap marker. Callers can provide `options.moduleUrlOverride` when the
+ * The router extracts the page module URL from the document page-data payload or the
+ * runtime page marker. Callers can provide `options.moduleUrlOverride` when the
  * document is stale with respect to the active runtime module identity, such as
  * during HMR-driven current-page reloads.
  */

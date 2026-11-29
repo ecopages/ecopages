@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { contentHash } from '../utils/content-hash.ts';
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
-import { getBuildEntryOutput, collectBuildEntryInputPaths } from '../build/build-graph.ts';
+import { collectBuildEntryInputPaths, collectBuildOutputImports, getBuildEntryOutput } from '../build/build-graph.ts';
 import type { BuildSuccess } from '../build/build-adapter.ts';
 import { assertBuildSucceeded } from '../build/build-log.ts';
 import { RESOLVED_ASSETS_DIR } from '../constants.ts';
@@ -41,6 +41,19 @@ function toPublicUrl(appConfig: EcoPagesAppConfig, filepath: string): string {
 	return `/${path.relative(appConfig.absolutePaths.distDir, filepath)}`;
 }
 
+/**
+ * The file a package script's specifier resolves to from the app, which is the entry of the build.
+ *
+ * @remarks
+ * A script that names a package is the file itself, as Vite builds a module a page links, so the build adds no
+ * module of its own that imports it.
+ */
+function resolvePackageScriptEntry(appConfig: EcoPagesAppConfig, importPath: string): string {
+	return path.isAbsolute(importPath)
+		? importPath
+		: requireAppRuntime(appConfig).buildAdapter.resolve(importPath, appConfig.rootDir);
+}
+
 function createBundleEntryPath(
 	appConfig: EcoPagesAppConfig,
 	dependency: AssetDefinition,
@@ -51,12 +64,13 @@ function createBundleEntryPath(
 	if (dependency.source === 'file') {
 		return { entrypoint: dependency.filepath };
 	}
+	if (dependency.source === 'node-module') {
+		return { entrypoint: resolvePackageScriptEntry(appConfig, dependency.importPath) };
+	}
 
 	const entrypoint = path.join(appConfig.absolutePaths.workDir, 'content-script-entries', `${randomUUID()}.js`);
 	fileSystem.ensureDir(path.dirname(entrypoint));
-	const content =
-		dependency.source === 'content' ? dependency.content : `import ${JSON.stringify(dependency.importPath)};`;
-	fileSystem.write(entrypoint, content);
+	fileSystem.write(entrypoint, dependency.content);
 	return { entrypoint, cleanup: () => fileSystem.remove(entrypoint) };
 }
 
@@ -109,6 +123,7 @@ function createProcessedAsset(
 	filepath: string,
 	entrypoint: string,
 	inputPaths: string[],
+	preloadImports: readonly string[],
 ): ProcessedAsset {
 	const bundledSourceFilepaths = [
 		...new Set([
@@ -125,6 +140,9 @@ function createProcessedAsset(
 		attributes: declaration.attributes,
 		inline: false,
 		excludeFromHtml: declaration.kind === 'script' ? declaration.excludeFromHtml : undefined,
+		...(declaration.kind === 'script' && declaration.preload
+			? { preload: true, preloadImports: [...preloadImports] }
+			: {}),
 		packageRole: declaration.packageRole,
 		groupedBundle: declaration.kind === 'script' ? declaration.groupedBundle : undefined,
 		...(bundledSourceFilepaths.length > 0 ? { bundledSourceFilepaths } : {}),
@@ -220,10 +238,14 @@ function recordBuiltEntries(appConfig: EcoPagesAppConfig, result: BuildSuccess, 
 		const output = getBuildEntryOutput(result, entry.entryName, appConfig.rootDir);
 		if (!output) throw new Error(`No build output generated for app browser client entry ${entry.entryName}`);
 		const inputPaths = collectBuildEntryInputPaths(result, entry.entrypoint, appConfig.rootDir);
+		const emitted = new Set(result.outputs.map(({ path: emittedPath }) => emittedPath));
+		const preloadImports = collectBuildOutputImports(result, output, { staticOnly: true })
+			.filter((imported) => emitted.has(imported))
+			.map((imported) => toPublicUrl(appConfig, imported));
 		for (const declaration of entry.declarations.values()) {
 			ledger.record(
 				declaration,
-				createProcessedAsset(appConfig, declaration, output, entry.entrypoint, inputPaths),
+				createProcessedAsset(appConfig, declaration, output, entry.entrypoint, inputPaths, preloadImports),
 			);
 		}
 	}

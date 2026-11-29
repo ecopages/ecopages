@@ -13,7 +13,6 @@ import {
 	getComponentIdentity,
 	getComponentOwner,
 	type EcoComponentConfig,
-	type EcoPageFile,
 } from '@ecopages/core';
 import { contentHash } from '@ecopages/core/build';
 

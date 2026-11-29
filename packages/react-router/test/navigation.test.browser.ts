@@ -99,7 +99,7 @@ describe('extractProps', () => {
 		const html = `
 			<html>
 				<body>
-					<script id="__ECO_PAGE_DATA__" type="application/json">{"params":{"slug":"test-post"},"query":{}}</script>
+					<script id="__ECO_PAGE_DATA__" type="application/json">{"schemaVersion":2,"moduleUrl":"/page.js","props":{"params":{"slug":"test-post"},"query":{}}}</script>
 				</body>
 			</html>
 		`;
@@ -108,11 +108,11 @@ describe('extractProps', () => {
 		expect(props).toEqual({ params: { slug: 'test-post' }, query: {} });
 	});
 
-	it('should extract props from a v1 page-data envelope', () => {
+	it('should extract props from a page-data envelope', () => {
 		const doc = createMockDocument(`
 			<html><body>
 				<script id="__ECO_PAGE_DATA__" type="application/json">
-					{"schemaVersion":1,"navigationOwner":"react-router","moduleUrl":"/assets/docs.js","props":{"slug":"intro"}}
+					{"schemaVersion":2,"moduleUrl":"/assets/docs.js","props":{"slug":"intro"}}
 				</script>
 			</body></html>
 		`);
@@ -137,7 +137,7 @@ describe('extractProps', () => {
 		const html = `
 			<html>
 				<body>
-					<script id="__ECO_PAGE_DATA__" type="application/json">{"user":{"name":"John","roles":["admin","user"]},"items":[1,2,3]}</script>
+					<script id="__ECO_PAGE_DATA__" type="application/json">{"schemaVersion":2,"moduleUrl":"/page.js","props":{"user":{"name":"John","roles":["admin","user"]},"items":[1,2,3]}}</script>
 				</body>
 			</html>
 		`;
@@ -233,11 +233,11 @@ describe('extractComponentUrl', () => {
 		expect(url).toBeNull();
 	});
 
-	it('should discover the page module from a v1 page-data envelope', async () => {
+	it('should discover the page module from a page-data envelope', async () => {
 		const doc = createMockDocument(`
 			<html><body>
 				<script id="__ECO_PAGE_DATA__" type="application/json">
-					{"schemaVersion":1,"navigationOwner":"react-router","moduleUrl":"/assets/pages/docs.js","props":{}}
+					{"schemaVersion":2,"moduleUrl":"/assets/pages/docs.js","props":{}}
 				</script>
 			</body></html>
 		`);
@@ -248,18 +248,17 @@ describe('extractComponentUrl', () => {
 		fetchSpy.mockRestore();
 	});
 
-	it('should use the explicit page bootstrap script src when the envelope is absent', async () => {
+	it('does not take the Page module from the bootstrap tag, which is the same on every Page', async () => {
 		const doc = createMockDocument(`
 			<html>
 				<body>
-					<script src="/assets/grouped/react-pages-dashboard.js" type="module" data-eco-page-bootstrap="react-router"></script>
+					<script src="/assets/page-bootstrap.js" type="module" data-eco-page-bootstrap="eco-router"></script>
 				</body>
 			</html>
 		`);
 		const fetchSpy = vi.spyOn(globalThis, 'fetch');
 
-		const url = await extractComponentUrl(doc);
-		expect(url).toBe(`${window.location.origin}/assets/grouped/react-pages-dashboard.js`);
+		expect(extractComponentUrl(doc)).toBeNull();
 		expect(fetchSpy).not.toHaveBeenCalled();
 		fetchSpy.mockRestore();
 	});
@@ -323,7 +322,7 @@ describe('loadPageModuleFromDocument', () => {
 			[
 				`<html ${ECO_DOCUMENT_OWNER_ATTRIBUTE}="react-router">`,
 				'<body>',
-				`<script id="__ECO_PAGE_DATA__" type="application/json">{"schemaVersion":1,"navigationOwner":"react-router","moduleUrl":"${moduleUrl}","props":{"message":"hello"}}</script>`,
+				`<script id="__ECO_PAGE_DATA__" type="application/json">{"schemaVersion":2,"moduleUrl":"${moduleUrl}","props":{"message":"hello"}}</script>`,
 				'</body>',
 				'</html>',
 			].join(''),
@@ -344,7 +343,7 @@ describe('loadPageModuleFromDocument', () => {
 			[
 				`<html ${ECO_DOCUMENT_OWNER_ATTRIBUTE}="react-router">`,
 				'<body>',
-				'<script id="__ECO_PAGE_DATA__" type="application/json">{"message":"override"}</script>',
+				'<script id="__ECO_PAGE_DATA__" type="application/json">{"schemaVersion":2,"moduleUrl":"/stale.js","props":{"message":"override"}}</script>',
 				'<script src="/assets/ecopages-react-stale.js" type="module"></script>',
 				'</body>',
 				'</html>',
@@ -383,8 +382,7 @@ describe('resolveReactNavigation', () => {
 	describe('when the page module fails', () => {
 		const createPageHtml = (moduleUrl: string) =>
 			`<html><body><script id="__ECO_PAGE_DATA__" type="application/json">${JSON.stringify({
-				schemaVersion: 1,
-				navigationOwner: 'react-router',
+				schemaVersion: 2,
 				moduleUrl,
 				props: {},
 			})}</script></body></html>`;

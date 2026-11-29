@@ -2,30 +2,30 @@ import { createElement, type FC } from 'react';
 import {
 	escapePageDataJson,
 	resolvePageDataDocumentPayload,
-	type EcoPageDataDocumentPayload,
+	type EcoPageDataManifest,
+	type EcoPageDataProps,
 } from '@ecopages/react/serialize-page-data-script';
 
 export interface EcoPropsScriptProps {
 	/**
-	 * Page props or a versioned page-data envelope.
+	 * Page props or a page-data envelope.
 	 *
 	 * @remarks
-	 * When `moduleUrl` is passed and `data` is not already a v1 envelope, the script
-	 * emits `schemaVersion:1` with that field. Passing `moduleUrl` alongside an
-	 * existing envelope does not rewrite the envelope's `moduleUrl`.
+	 * When `moduleUrl` is passed and `data` is not already an envelope, the script emits a `schemaVersion: 2`
+	 * envelope with that field. Passing `moduleUrl` alongside an existing envelope does not rewrite the envelope's
+	 * `moduleUrl`.
 	 */
-	data: EcoPageDataDocumentPayload;
+	data: EcoPageDataManifest | EcoPageDataProps;
 	/** Browser-importable page module URL; serialized as envelope field `moduleUrl`. */
 	moduleUrl?: string;
 }
 
 /**
- * Serializes page props as JSON for SPA navigation.
+ * Serializes page props as JSON for hydration and SPA navigation.
  *
  * @remarks
- * Emits `#__ECO_PAGE_DATA__`. Hydration scripts and SPA commit write
- * `window.__ECO_PAGES__.page` from that payload. Module discovery uses envelope
- * `moduleUrl`, then the runtime page marker, then the page bootstrap script `src`.
+ * Emits `#__ECO_PAGE_DATA__`, which the page bootstrap and the router read: the module URL, the props, the layout
+ * tier props and the router options. It is data, never executable code.
  */
 export const EcoPropsScript: FC<EcoPropsScriptProps> = ({ data, moduleUrl }) => {
 	const payload = resolvePageDataDocumentPayload(data, { moduleUrl });

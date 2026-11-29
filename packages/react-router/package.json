@@ -17,7 +17,8 @@
 	"type": "module",
 	"exports": {
 		".": "./src/index.ts",
-		"./browser": "./browser.ts"
+		"./browser": "./browser.ts",
+		"./page-bootstrap": "./src/page-bootstrap.ts"
 	},
 	"publishConfig": {
 		"access": "public"

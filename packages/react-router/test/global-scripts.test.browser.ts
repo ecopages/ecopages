@@ -56,8 +56,7 @@ describe('EcoRouter global scripts', () => {
 				<script type="module" data-eco-global-script data-eco-script-id="global-hook" src="${hookScript}"></script>
 			</head><body>
 				<script id="__ECO_PAGE_DATA__" type="application/json">${JSON.stringify({
-					schemaVersion: 1,
-					navigationOwner: 'react-router',
+					schemaVersion: 2,
 					moduleUrl,
 					props: {},
 				})}</script>

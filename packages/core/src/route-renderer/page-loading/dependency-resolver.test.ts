@@ -8,7 +8,6 @@ import type {
 	AssetDefinition,
 	AssetProcessingService,
 	ProcessedAsset,
-	ContentScriptAsset,
 	InlineContentScriptAsset,
 } from '../../assets/asset-processing-service/index.ts';
 import { APP_BROWSER_CLIENT_BUNDLE_ID, AssetFactory } from '../../assets/asset-processing-service/index.ts';
@@ -112,7 +111,9 @@ describe('DependencyResolverService', () => {
 		const plan = collectPageClientPlan([{ component }], 'kita');
 
 		expect(entries).toHaveLength(1);
-		expect(entries[0]).toEqual(expect.objectContaining({ content: `import "${path.resolve('/app/lazy.ts')}";` }));
+		expect(entries[0]).toEqual(
+			expect.objectContaining({ source: 'file', filepath: path.resolve('/app/lazy.ts'), excludeFromHtml: true }),
+		);
 		expect(getPendingLazyClientAssets(component.config)).toEqual(entries);
 		expect(plan.lazyClientEntries).toEqual(entries);
 		expect(processDependencies).not.toHaveBeenCalled();
@@ -385,7 +386,8 @@ describe('DependencyResolverService', () => {
 
 			expect(lazyEntry).toEqual(
 				expect.objectContaining({
-					content: `import ${JSON.stringify(lazyScript)};`,
+					source: 'file',
+					filepath: lazyScript,
 					excludeFromHtml: true,
 					groupedBundle: expect.objectContaining({ id: APP_BROWSER_CLIENT_BUNDLE_ID }),
 				}),
@@ -439,7 +441,8 @@ describe('DependencyResolverService', () => {
 			expect(getPendingLazyClientAssets(component.config)).toHaveLength(1);
 			expect(getPendingLazyClientAssets(component.config)?.[0]).toEqual(
 				expect.objectContaining({
-					content: `import ${JSON.stringify(lazyScript)};`,
+					source: 'file',
+					filepath: lazyScript,
 					excludeFromHtml: true,
 				}),
 			);

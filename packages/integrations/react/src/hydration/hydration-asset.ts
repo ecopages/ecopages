@@ -1,27 +1,35 @@
 /**
  * Hydration asset creation service for React integration.
  *
- * Builds the asset definitions required for client-side React rendering — both at
- * the page level and the component island level.
+ * Builds the asset definitions required for client-side React rendering, at the page level and the component
+ * island level: two static bootstraps, shared by every Page, and the Page and island modules they import.
  *
  * @module
  */
 
 import { path } from '@ecopages/file-system/path';
 import type { EcoComponentConfig } from '@ecopages/core';
-import { contentHash, RESOLVED_ASSETS_DIR, toRootRelativePath } from '@ecopages/core/build';
+import { contentHash, toRootRelativePath } from '@ecopages/core/build';
 import type { PageClientBuildEntry } from '@ecopages/core/integration';
 import {
 	APP_BROWSER_CLIENT_BUNDLE_ID,
 	AssetFactory,
+	requireAppRuntime,
 	type AssetDefinition,
-	type ContentScriptAsset,
 	type ProcessedAsset,
 } from '@ecopages/core/integration';
-import type { AssetProcessingIntegration, AssetProcessingService } from '@ecopages/core/integration';
-import { createIslandEntrySource } from './hydration-island-entry-source.ts';
-import { createPageEntrySource } from './hydration-page-entry-source.ts';
+import type {
+	AssetProcessingIntegration,
+	AssetProcessingService,
+	IntegrationRuntimeContext,
+} from '@ecopages/core/integration';
 import type { BundleService } from '../bundling/bundle.ts';
+import {
+	ISLAND_BOOTSTRAP_PACKAGE,
+	ISLAND_BOOTSTRAP_SCRIPT_ID,
+	PAGE_BOOTSTRAP_PACKAGE,
+	PAGE_BOOTSTRAP_SCRIPT_ID,
+} from '../bundling/bootstrap-package-paths.ts';
 import type { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 
@@ -37,17 +45,9 @@ export interface HydrationAssetServiceConfig {
 	assetProcessingIntegration?: AssetProcessingIntegration;
 	bundleService: BundleService;
 	hmrPageMetadataCache?: HmrPageMetadataCache;
+	/** The app config, whose asset ledger records the outputs of the island modules. */
+	appConfig?: IntegrationRuntimeContext['appConfig'];
 }
-
-type PageDependencyOptions = {
-	pagePath: string;
-	componentName: string;
-	importPath: string;
-	pageModuleUrlExpression: string;
-	bundleOptions: Record<string, unknown>;
-	hmrEnabled: boolean;
-	isMdx: boolean;
-};
 
 /**
  * Derives the stable component key used by asset grouping and host selectors.
@@ -69,6 +69,12 @@ type IslandInput = { file: string; config?: EcoComponentConfig };
 
 /**
  * Manages the creation of client-side hydration assets for React pages and component islands.
+ *
+ * @remarks
+ * A Page links one bootstrap, `@ecopages/react/page-bootstrap` or the router's, and its Page module. A Page with
+ * islands also links `@ecopages/react/island-bootstrap` and each island's module. The bootstraps are package
+ * scripts, the same on every Page; the modules are file entries of the app-wide build, excluded from the HTML and
+ * preloaded, and the page data and the Island Hosts carry their URLs.
  */
 export class HydrationAssetService {
 	private readonly config: HydrationAssetServiceConfig;
@@ -81,16 +87,16 @@ export class HydrationAssetService {
 		return toRootRelativePath(this.config.rootDir, filePath);
 	}
 
+	private getPageBundleName(pagePath: string): string {
+		return `ecopages-react-${BigInt(`0x${contentHash(this.toSourceKey(pagePath), 16)}`).toString()}`;
+	}
+
 	private getIslandBundleName(componentFile: string): string {
 		return `ecopages-react-island-${BigInt(`0x${contentHash(this.toSourceKey(componentFile), 16)}`).toString()}`;
 	}
 
 	private getIslandComponentKey(island: IslandInput): string {
 		return getIslandComponentKey(this.toSourceKey(island.file), island.config);
-	}
-
-	private getIslandHydrationName(bundleName: string, componentKey: string): string {
-		return `${bundleName}-hydration-${componentKey}`;
 	}
 
 	private getPageGroupedEntryName(pagePath: string): string {
@@ -101,79 +107,106 @@ export class HydrationAssetService {
 			.replace(/\[([^\]]+)\]/g, '_$1_');
 	}
 
-	/**
-	 * Resolves the browser import path used for a React-owned page or island module.
-	 *
-	 * @remarks
-	 * When HMR is enabled, registers the source file as an HMR entrypoint and returns
-	 * that URL. Otherwise returns the static resolved-assets path for the generated
-	 * asset name.
-	 */
-	async resolveAssetImportPath(pagePath: string, assetName: string): Promise<string> {
-		const hmrManager = this.config.assetProcessingService?.getHmrManager();
-
-		if (hmrManager?.isEnabled()) {
-			return hmrManager.registerEntrypoint(pagePath);
-		}
-
-		return `/${path
-			.join(RESOLVED_ASSETS_DIR, path.relative(this.config.srcDir, pagePath))
-			.replace(path.basename(pagePath), `${assetName}.js`)}`;
+	private getHmrManager() {
+		const hmrManager = this.config.assetProcessingService?.getHmrManager?.();
+		return hmrManager?.isEnabled() ? hmrManager : undefined;
 	}
 
 	/**
-	 * Creates the page-owned route entry asset for hydration and client navigation.
+	 * Creates the package script of one bootstrap, the same asset on every Page.
 	 *
 	 * @remarks
-	 * The entry imports the `@ecopages/react/page-hydration` lifecycle and React by package name. Outside HMR it is
-	 * an entry of the app-wide browser build, so React and every other shared module are chunks it shares with the
-	 * islands and the other Pages. With HMR it stays a separate unbundled ESM script whose imports core rewrites to
-	 * dev-transform and vendor URLs.
+	 * The tag has one src and one id on every Page, so a navigation that brings a Page with the same bootstrap
+	 * reruns it instead of loading it again, and the bootstrap reads the new Page's data.
 	 */
-	async createPageDependencies(options: PageDependencyOptions): Promise<AssetDefinition[]> {
-		const { pagePath, componentName, importPath, pageModuleUrlExpression, bundleOptions, hmrEnabled, isMdx } =
-			options;
-		const groupedBundle = hmrEnabled
-			? undefined
-			: { id: APP_BROWSER_CLIENT_BUNDLE_ID, entryName: this.getPageGroupedEntryName(pagePath) };
-		const pageHydrationScript = createPageEntrySource({
-			importPath: hmrEnabled ? importPath : pagePath,
-			pageModuleUrlExpression,
-			scriptId: componentName,
-			routerImportPath: this.config.routerAdapter?.importPath,
-			routerComponents: this.config.routerAdapter?.components,
-			routerPropsExpression: this.config.routerAdapter?.getRouterProps('Page', 'props'),
-			hmrEnabled,
-			isMdx,
+	private createBootstrapScript(
+		importPath: string,
+		scriptId: string,
+		extra: Record<string, string> = {},
+	): AssetDefinition {
+		return AssetFactory.createNodeModuleScript({
+			position: 'head',
+			importPath,
+			name: scriptId,
+			bundle: true,
+			packageRole: 'keep-separate',
+			attributes: {
+				type: 'module',
+				defer: '',
+				'data-eco-rerun': 'true',
+				'data-eco-script-id': scriptId,
+				'data-eco-persist': 'true',
+				...extra,
+			},
 		});
+	}
+
+	/**
+	 * Creates the entry of a Page or island module: the file itself, excluded from the HTML and preloaded.
+	 *
+	 * @remarks
+	 * Outside development it is an entry of the app-wide browser build, so React and every other shared module are
+	 * chunks it shares with the other entries. In development the dev transform server serves the file at its own
+	 * URL.
+	 */
+	private createModuleScript(options: {
+		filepath: string;
+		entryName: string;
+		packageRole: 'page-module' | 'keep-separate';
+		bundleOptions: Record<string, unknown>;
+	}): AssetDefinition {
+		const { filepath, entryName, packageRole, bundleOptions } = options;
+		return AssetFactory.createFileScript({
+			filepath,
+			name: entryName,
+			position: 'head',
+			excludeFromHtml: true,
+			preload: true,
+			packageRole,
+			bundle: true,
+			...(this.getHmrManager() ? {} : { groupedBundle: { id: APP_BROWSER_CLIENT_BUNDLE_ID, entryName } }),
+			bundleOptions,
+			attributes: { type: 'module' },
+		});
+	}
+
+	/**
+	 * Creates the page browser graph dependency declarations for a React page: the Page bootstrap and the Page module.
+	 *
+	 * @param pagePath - Absolute file path of the page
+	 */
+	async createPageBrowserGraphDependencies(pagePath: string): Promise<AssetDefinition[]> {
+		const componentName = this.getPageBundleName(pagePath);
+		const hmrManager = this.getHmrManager();
+		if (hmrManager) {
+			await hmrManager.registerEntrypoint(pagePath);
+			this.config.hmrPageMetadataCache?.markOwnedEntrypoint(pagePath);
+		}
+
+		const bundleOptions = {
+			...(await this.config.bundleService.createBundleOptions(componentName, pagePath)),
+			splitting: true,
+		};
+		const { routerAdapter } = this.config;
 		return [
-			AssetFactory.createContentScript({
-				position: 'head',
-				content: pageHydrationScript,
-				name: componentName,
-				bundledSourceFilepaths: [pagePath],
-				packageRole: 'page-script',
-				bundle: !hmrEnabled,
-				groupedBundle,
+			this.createBootstrapScript(routerAdapter?.bootstrap ?? PAGE_BOOTSTRAP_PACKAGE, PAGE_BOOTSTRAP_SCRIPT_ID, {
+				'data-eco-page-bootstrap': routerAdapter?.name ?? 'react',
+			}),
+			this.createModuleScript({
+				filepath: pagePath,
+				entryName: this.getPageGroupedEntryName(pagePath),
+				packageRole: 'page-module',
 				bundleOptions,
-				attributes: {
-					type: 'module',
-					defer: '',
-					'data-eco-rerun': 'true',
-					'data-eco-script-id': componentName,
-					...(this.config.routerAdapter ? { 'data-eco-page-bootstrap': 'react-router' } : {}),
-					'data-eco-persist': 'true',
-				},
 			}),
 		];
 	}
 
 	/**
-	 * Builds island and lazy-entry browser assets in one grouped multi-entry build.
+	 * Builds island and lazy-entry browser assets.
 	 *
 	 * @remarks
-	 * Production reads island module URLs from processed grouped-build outputs.
-	 * HMR keeps per-file transform URLs and does not start a disk bundle.
+	 * Production reads island module URLs from the outputs the app-wide browser build recorded. Development keeps
+	 * per-file transform URLs and starts no disk bundle.
 	 */
 	async buildPageClientAssets(input: {
 		islands: IslandInput[];
@@ -183,44 +216,67 @@ export class HydrationAssetService {
 			return [];
 		}
 
-		const uniqueIslands = this.uniqueIslands(input.islands);
-		const hmrEnabled = this.config.assetProcessingService.getHmrManager()?.isEnabled() ?? false;
-		if (hmrEnabled) {
-			return this.buildHmrPageClientAssets(uniqueIslands, input.lazyEntries);
+		const dependencies = [
+			...(await this.collectIslandDependencies(this.uniqueIslands(input.islands))),
+			...(input.lazyEntries ?? []),
+		];
+		if (dependencies.length === 0) {
+			return [];
 		}
-
-		return this.buildGroupedPageClientAssets(uniqueIslands, input.lazyEntries);
+		return this.config.assetProcessingService.processDependencies(
+			dependencies,
+			this.config.assetProcessingIntegration,
+		);
 	}
 
-	/** Collects React island hydration entries for a grouped browser build, which is the app-wide build in production. */
+	/**
+	 * Collects the island bootstrap and island modules of a page for the app-wide browser build.
+	 */
 	async collectAppBrowserClientBuildEntries(islands: IslandInput[]): Promise<PageClientBuildEntry[]> {
-		const uniqueIslands = this.uniqueIslands(islands);
-		const groupedEntrypointFiles = [...new Set(uniqueIslands.map(({ file }) => file))];
-		const entries: PageClientBuildEntry[] = [];
+		const dependencies = await this.collectIslandDependencies(this.uniqueIslands(islands));
+		return dependencies.map((dependency) => ({ dependency }));
+	}
 
-		for (const island of uniqueIslands) {
-			const componentName = this.getIslandBundleName(island.file);
-			const bundleOptions = await this.config.bundleService.createBundleOptions(
-				componentName,
-				island.file,
-				groupedEntrypointFiles,
+	/** One island bootstrap and one module per island file, however many components the file declares. */
+	private async collectIslandDependencies(uniqueIslands: IslandInput[]): Promise<AssetDefinition[]> {
+		if (uniqueIslands.length === 0) return [];
+
+		const files = [...new Set(uniqueIslands.map(({ file }) => file))];
+		const hmrManager = this.getHmrManager();
+		const modules: AssetDefinition[] = [];
+		for (const file of files) {
+			const bundleName = this.getIslandBundleName(file);
+			if (hmrManager) {
+				await hmrManager.registerEntrypoint(file);
+				this.config.hmrPageMetadataCache?.markOwnedEntrypoint(file);
+			}
+			modules.push(
+				this.createModuleScript({
+					filepath: file,
+					entryName: bundleName,
+					packageRole: 'keep-separate',
+					bundleOptions: await this.config.bundleService.createBundleOptions(bundleName, file, files),
+				}),
 			);
-			const hydrationName = this.getIslandHydrationName(componentName, this.getIslandComponentKey(island));
-			const hydrationScript = this.createIslandHydrationScript(island, island.file, false);
-			entries.push({
-				dependency: {
-					...hydrationScript,
-					bundle: true,
-					groupedBundle: {
-						id: APP_BROWSER_CLIENT_BUNDLE_ID,
-						entryName: hydrationName,
-					},
-					bundleOptions,
-				},
-			});
 		}
+		return [this.createBootstrapScript(ISLAND_BOOTSTRAP_PACKAGE, ISLAND_BOOTSTRAP_SCRIPT_ID), ...modules];
+	}
 
-		return entries;
+	/**
+	 * Resolves the URL of an island module for the Island Host that names it.
+	 *
+	 * @remarks
+	 * In development it is the dev transform URL of the file. Otherwise it is the output the app-wide browser
+	 * build recorded for the file, which route preparation has already resolved for every Page that renders the
+	 * island. A build that recorded none leaves the host without a module, so it stays server HTML.
+	 */
+	async resolveIslandModuleUrl(file: string): Promise<string | undefined> {
+		const hmrManager = this.getHmrManager();
+		if (hmrManager) return hmrManager.registerEntrypoint(path.resolve(this.config.rootDir, file));
+		const { appConfig } = this.config;
+		if (!appConfig) return undefined;
+		return requireAppRuntime(appConfig).processedAssets.lookupEntrySource(path.resolve(this.config.rootDir, file))
+			?.srcUrl;
 	}
 
 	/**
@@ -243,128 +299,5 @@ export class HydrationAssetService {
 			uniqueIslands.push(island);
 		}
 		return uniqueIslands;
-	}
-
-	private async buildHmrPageClientAssets(
-		uniqueIslands: IslandInput[],
-		lazyEntries?: AssetDefinition[],
-	): Promise<ProcessedAsset[]> {
-		const processedAssets: ProcessedAsset[] = [];
-		for (const island of uniqueIslands) {
-			this.config.hmrPageMetadataCache?.markOwnedEntrypoint(island.file);
-			processedAssets.push(...(await this.buildHmrIslandAssets(island)));
-		}
-		if (lazyEntries?.length) {
-			processedAssets.push(
-				...(await this.config.assetProcessingService.processDependencies(
-					lazyEntries,
-					this.config.assetProcessingIntegration,
-				)),
-			);
-		}
-		return processedAssets;
-	}
-
-	/**
-	 * Builds the island hydration entries and lazy entries in one grouped browser build.
-	 *
-	 * @remarks
-	 * Each hydration entry imports its island module and React by package name, so the build shares React, the
-	 * bootstrap and every common module between them as chunks.
-	 */
-	private async buildGroupedPageClientAssets(
-		uniqueIslands: IslandInput[],
-		lazyEntries?: AssetDefinition[],
-	): Promise<ProcessedAsset[]> {
-		const hydrationEntries = await this.collectAppBrowserClientBuildEntries(uniqueIslands);
-		const clientEntries = [...hydrationEntries.map(({ dependency }) => dependency), ...(lazyEntries ?? [])];
-		if (clientEntries.length === 0) {
-			return [];
-		}
-		return this.config.assetProcessingService.processDependencies(
-			clientEntries,
-			this.config.assetProcessingIntegration,
-		);
-	}
-
-	private async buildHmrIslandAssets(island: IslandInput): Promise<ProcessedAsset[]> {
-		const importPath = await this.resolveAssetImportPath(island.file, this.getIslandBundleName(island.file));
-		const hydrationScript = this.createIslandHydrationScript(island, importPath, true);
-		return this.config.assetProcessingService.processDependencies(
-			[hydrationScript],
-			this.config.assetProcessingIntegration,
-		);
-	}
-
-	/**
-	 * @remarks
-	 * The entry lists the island file it imports by absolute path in `bundledSourceFilepaths`, so its dependency key
-	 * hashes its text with that file written relative to the app root; its name hashes the root-relative path too.
-	 */
-	private createIslandHydrationScript(
-		island: IslandInput,
-		importPath: string,
-		hmrEnabled: boolean,
-	): ContentScriptAsset {
-		const { file: componentFile, config } = island;
-		const componentName = this.getIslandBundleName(componentFile);
-		const componentKey = this.getIslandComponentKey(island);
-		const hydrationName = this.getIslandHydrationName(componentName, componentKey);
-		const islandHydrationScript = createIslandEntrySource({
-			importPath,
-			scriptId: hydrationName,
-			targetSelector: `[data-eco-component-key="${componentKey}"]`,
-			componentRef: config?.identity?.id,
-			hmrEnabled,
-		});
-
-		return AssetFactory.createContentScript({
-			position: 'head',
-			content: islandHydrationScript,
-			name: hydrationName,
-			bundledSourceFilepaths: [componentFile],
-			packageRole: 'keep-separate',
-			bundle: false,
-			attributes: {
-				type: 'module',
-				defer: '',
-				'data-eco-rerun': 'true',
-				'data-eco-script-id': hydrationName,
-				'data-eco-persist': 'true',
-			},
-		});
-	}
-
-	/**
-	 * Creates the page browser graph dependency declarations for a React page.
-	 *
-	 * @param pagePath - Absolute file path of the page
-	 * @param isMdx - Whether the page is an MDX file
-	 */
-	async createPageBrowserGraphDependencies(pagePath: string, isMdx: boolean): Promise<AssetDefinition[]> {
-		const componentName = `ecopages-react-${BigInt(`0x${contentHash(this.toSourceKey(pagePath), 16)}`).toString()}`;
-		const hmrManager = this.config.assetProcessingService?.getHmrManager();
-		const hmrEnabled = hmrManager?.isEnabled() ?? false;
-		if (hmrEnabled) {
-			this.config.hmrPageMetadataCache?.markOwnedEntrypoint(pagePath);
-		}
-
-		const importPath = await this.resolveAssetImportPath(pagePath, componentName);
-		const pageModuleUrlExpression = hmrEnabled ? JSON.stringify(importPath) : 'import.meta.url';
-		const bundleOptions = {
-			...(await this.config.bundleService.createBundleOptions(componentName, pagePath)),
-			splitting: true,
-		};
-		const dependencies = await this.createPageDependencies({
-			pagePath,
-			componentName,
-			importPath,
-			pageModuleUrlExpression,
-			bundleOptions,
-			hmrEnabled,
-			isMdx,
-		});
-
-		return dependencies;
 	}
 }

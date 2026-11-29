@@ -22,7 +22,6 @@ import { createForeignModuleReader, type ForeignModule } from '../client-graph/f
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import { getReactBrowserPackages } from '../bundling/bootstrap-package-paths.ts';
 import type { HmrPageMetadataCache } from './page-metadata-cache.ts';
-import type { EcoComponentConfig } from '@ecopages/core';
 import { buildReactDevTransformPlugins, type ReactHmrBuildTarget } from './react-hmr-dev-transform-plugins.ts';
 import {
 	buildHmrAction,

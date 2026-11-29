@@ -10,7 +10,7 @@ import type { EcoRouterOptions } from './types.ts';
  * Creates a ReactRouterAdapter for EcoPages React Router.
  * Use this with the React plugin to enable SPA navigation.
  *
- * @param options - Router configuration options
+ * @param options - Router configuration options, written into the page data as JSON for the bootstrap to read
  * @example
  * ```ts
  * import { reactPlugin } from '@ecopages/react';
@@ -30,14 +30,7 @@ import type { EcoRouterOptions } from './types.ts';
 export function ecoRouter(options?: EcoRouterOptions): ReactRouterAdapter {
 	return {
 		name: 'eco-router',
-		importPath: '@ecopages/react-router/browser',
-		components: {
-			router: 'EcoRouter',
-			pageContent: 'PageContent',
-		},
-		getRouterProps(page: string, props: string): string {
-			const optionsStr = options ? `, options: ${JSON.stringify(options)}` : '';
-			return `{ page: ${page}, pageProps: ${props}${optionsStr} }`;
-		},
+		bootstrap: '@ecopages/react-router/page-bootstrap',
+		options,
 	};
 }

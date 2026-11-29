@@ -64,4 +64,31 @@ describe('ProcessedAssetLedger', () => {
 
 		expect(JSON.stringify(ledger.serialize())).not.toContain(buildRoot);
 	});
+
+	it('finds the output recorded for a source file whatever declared it, after the app root moves', () => {
+		const built = new ProcessedAssetLedger(buildRoot);
+		const entry = (rootDir: string, groupId: string) =>
+			({
+				kind: 'script',
+				source: 'file',
+				filepath: path.join(rootDir, 'src/components/counter.tsx'),
+				groupedBundle: { id: groupId, entryName: 'counter' },
+			}) as const;
+		const output = (rootDir: string): ProcessedAsset => ({
+			kind: 'script',
+			filepath: path.join(rootDir, 'dist/client/assets/counter-1a2b.js'),
+			sourceFilepath: path.join(rootDir, 'src/components/counter.tsx'),
+			srcUrl: '/assets/counter-1a2b.js',
+		});
+		built.record(entry(buildRoot, 'a'), output(buildRoot));
+		built.record(entry(buildRoot, 'b'), output(buildRoot));
+
+		const deployed = new ProcessedAssetLedger(deployRoot);
+		deployed.restore(JSON.parse(JSON.stringify(built.serialize())));
+
+		expect(deployed.lookupEntrySource(path.join(deployRoot, 'src/components/counter.tsx'))?.srcUrl).toBe(
+			'/assets/counter-1a2b.js',
+		);
+		expect(deployed.lookupEntrySource(path.join(deployRoot, 'src/components/other.tsx'))).toBeUndefined();
+	});
 });

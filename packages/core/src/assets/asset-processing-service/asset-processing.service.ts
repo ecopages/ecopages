@@ -82,6 +82,29 @@ function isFileScriptBundle(dependencies: AssetDefinition[]): dependencies is Fi
 	);
 }
 
+/** Whether `dep` is an authored classic script that is written into the document as it is. */
+function isVerbatimScript(dep: AssetDefinition): dep is ContentScriptAsset {
+	return dep.kind === 'script' && dep.source === 'content' && 'verbatim' in dep && dep.verbatim === true;
+}
+
+/**
+ * The inline asset of an authored classic script.
+ *
+ * @remarks
+ * Nothing processes, caches or records it, in development or production, so `ecopages start` writes it from the
+ * declaration it reads, and a sealed ledger needs no entry for it.
+ */
+function toVerbatimProcessedAsset(dep: ContentScriptAsset): ProcessedAsset {
+	return {
+		kind: 'script',
+		inline: true,
+		content: escapeInlineScript(dep.content),
+		position: dep.position,
+		attributes: dep.attributes,
+		packageRole: dep.packageRole,
+	};
+}
+
 /** Names `dep` in an error message: its file or package path, else its name, else that it is inline content. */
 function describeAsset(dep: AssetDefinition): string {
 	if ('filepath' in dep) return dep.filepath;
@@ -106,29 +129,6 @@ function describeAsset(dep: AssetDefinition): string {
  * The production prebuild uses it to collect scripts under the same dependency keys that rendering later
  * looks up in `AppRuntime.processedAssets`.
  */
-/** Whether `dep` is an authored classic script that is written into the document as it is. */
-function isVerbatimScript(dep: AssetDefinition): dep is ContentScriptAsset {
-	return dep.kind === 'script' && dep.source === 'content' && 'verbatim' in dep && dep.verbatim === true;
-}
-
-/**
- * The inline asset of an authored classic script.
- *
- * @remarks
- * Nothing processes, caches or records it, in development or production, so `ecopages start` writes it from the
- * declaration it reads, and a sealed ledger needs no entry for it.
- */
-function toVerbatimProcessedAsset(dep: ContentScriptAsset): ProcessedAsset {
-	return {
-		kind: 'script',
-		inline: true,
-		content: escapeInlineScript(dep.content),
-		position: dep.position,
-		attributes: dep.attributes,
-		packageRole: dep.packageRole,
-	};
-}
-
 export function prepareAssetDependencies(
 	deps: AssetDefinition[],
 	integration: AssetProcessingIntegration | undefined,

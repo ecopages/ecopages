@@ -47,6 +47,19 @@ export const PLUGIN_NAME = REACT_PLUGIN_NAME;
 const resolveReactMdxCompilerOptions = (mdxOptions: ReactMdxOptions): CompileOptions =>
 	resolveMdxCompilerOptions(mdxOptions, { jsxImportSource: 'react' });
 
+/**
+ * Fails a router adapter written for the generated-entry contract, which a JavaScript config can still pass.
+ *
+ * @remarks
+ * Without `bootstrap` no Page could hydrate, and the first request would fail with an error that names no cause.
+ */
+function assertValidRouterAdapter(router: ReactRouterAdapter | undefined): void {
+	if (router === undefined || typeof router.bootstrap === 'string') return;
+	throw new TypeError(
+		`reactPlugin({ router }) needs an adapter with a \`bootstrap\`, the package specifier of a module that calls bootPage from '@ecopages/react/page-hydration'. The adapter "${router.name}" has none: \`importPath\`, \`components\` and \`getRouterProps\` were removed.`,
+	);
+}
+
 function assertValidRenderTimeout(renderTimeoutMs: number | undefined): void {
 	if (
 		renderTimeoutMs === undefined ||
@@ -79,6 +92,7 @@ const resolveReactPluginOptions = (options?: ReactPluginOptions): ResolvedReactP
 		...baseConfig
 	} = options ?? {};
 	assertValidRenderTimeout(renderTimeoutMs);
+	assertValidRouterAdapter(router);
 	const extensions = [...(userExtensions ?? ['.tsx'])];
 	const mdxEnabled = mdx !== undefined;
 	const mdxExtensions = mdx?.extensions ?? ['.mdx'];

@@ -192,7 +192,10 @@ describe('handlePageHmr without the router', () => {
 			vi.fn(),
 		);
 
-		expect(createTree).toHaveBeenCalledWith(expect.anything(), { count: 2 }, [{ user: 'Ada' }]);
+		expect(createTree).toHaveBeenCalledWith(expect.anything(), { count: 2 }, [{ user: 'Ada' }], {
+			props: { count: 2 },
+			tiers: [{ user: 'Ada' }],
+		});
 		expect(render).toHaveBeenCalledWith([{ user: 'Ada' }]);
 	});
 

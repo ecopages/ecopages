@@ -1,4 +1,4 @@
-import type { PageHydrationOptions } from './page-hydration.ts';
+import type { PageData, PageHydrationOptions } from './page-hydration.ts';
 import { resolvePageComponent } from './page-hydration-module.ts';
 
 type PageWindowRuntime = {
@@ -15,7 +15,6 @@ type PageWindowRuntime = {
 	};
 };
 
-type PageData = { moduleUrl?: string; props: Record<string, unknown>; tiers?: readonly Record<string, unknown>[] };
 type PageDataReader = (options: PageHydrationOptions, source?: Pick<Document, 'getElementById'>) => PageData;
 type PageStateSetter = (options: PageHydrationOptions, pageData: PageData) => void;
 
@@ -56,8 +55,8 @@ async function applyRouterHmrUpdate(
 		return false;
 	}
 
-	const currentLayouts = options.hmr!.getLayouts?.(currentPage) ?? [];
-	const nextLayouts = options.hmr!.getLayouts?.(nextPage) ?? [];
+	const currentLayouts = options.hmr.getLayouts?.(currentPage) ?? [];
+	const nextLayouts = options.hmr.getLayouts?.(nextPage) ?? [];
 	await getRuntime().navigation?.reloadCurrentPage?.({
 		clearCache: !haveSameLayouts(currentLayouts, nextLayouts),
 		moduleUrl: newUrl,
@@ -103,7 +102,7 @@ async function applyDirectHmrRender(
 	setPageState(options, pageData);
 	const runtime = getRuntime();
 	if (runtime.page) runtime.page.document = fetchedDocument;
-	activeRoot.render(options.createTree(nextPage, pageData.props, pageData.tiers));
+	activeRoot.render(options.createTree(nextPage, pageData.props, pageData.tiers, pageData));
 	console.log(`[ecopages] ${options.isMdx ? 'MDX' : 'React'} component updated`);
 }
 
@@ -117,13 +116,13 @@ export async function handlePageHmr(
 	readPageData: PageDataReader,
 	setPageState: PageStateSetter,
 ): Promise<void> {
-	if (!options.hmr || !isCurrentMountGeneration(generation)) return;
+	if (!isCurrentMountGeneration(generation)) return;
 	const update = ++latestUpdate;
 	const isSuperseded = () => update !== latestUpdate;
 	try {
 		const newModule = (await import(/* @vite-ignore */ newUrl)) as Record<string, unknown>;
 		if (!isCurrentMountGeneration(generation) || isSuperseded()) return;
-		const nextPage = resolvePageComponent(newModule, options.isMdx, options.normalizePageConfig);
+		const nextPage = resolvePageComponent(newModule, options.normalizePageConfig);
 		const currentPage = options.Page;
 		options.Page = nextPage;
 

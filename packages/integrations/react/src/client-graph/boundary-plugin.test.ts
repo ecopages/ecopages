@@ -59,16 +59,6 @@ function createPluginTestHarness(
 	};
 }
 
-/**
- * Evaluates a transformed plain-JavaScript fixture and returns its default export's `render()` result.
- */
-async function renderTransformed(tempDir: string, name: string, transformed: string): Promise<unknown> {
-	const outputPath = path.join(tempDir, `${name}.transformed.mjs`);
-	writeFileSync(outputPath, transformed);
-	const module = (await import(path.toFileUrl(outputPath).href)) as { default: { render: () => unknown } };
-	return module.default.render();
-}
-
 async function withTempDir(run: (tempDir: string) => Promise<void>): Promise<void> {
 	const tempDir = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-client-graph-'))));
 	try {

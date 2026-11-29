@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, test } from 'vitest';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 import { getAssetDependencyKey, getDeclaredDependencyKey } from './asset-dependency-keys.ts';
 import { AssetFactory } from './asset.factory.ts';
-import { createAppBrowserClientEntry } from './app-browser-client-bundle.ts';
+import { APP_BROWSER_CLIENT_BUNDLE_ID } from './app-browser-client-bundle.ts';
 import type { ContentScriptAsset, ContentStylesheetAsset, ScriptAsset } from './assets.types.ts';
 
 const temporaryRoots: string[] = [];
@@ -176,7 +176,12 @@ describe('getAssetDependencyKey', () => {
 					content: `import * as ComponentModule from ${JSON.stringify(member('counter.tsx'))};`,
 					bundledSourceFilepaths: [member('counter.tsx')],
 				}),
-				createAppBrowserClientEntry({ entryName: 'lazy-counter', importPath: member('counter.script.ts') }),
+				AssetFactory.createFileScript({
+					filepath: member('counter.script.ts'),
+					name: 'lazy-counter',
+					bundle: true,
+					groupedBundle: { id: APP_BROWSER_CLIENT_BUNDLE_ID, entryName: 'lazy-counter' },
+				}),
 				AssetFactory.createFileStylesheet({
 					filepath: path.join(
 						rootDir,

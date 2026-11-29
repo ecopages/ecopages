@@ -12,12 +12,13 @@ import {
 } from 'react';
 import { hydrateRoot } from 'react-dom/client';
 import {
-	mountIslands,
-	registerIslandHmr,
-	updateIslands,
+	hydrateIslandHosts,
+	updateIslandHosts,
 	type IslandHydrationRuntime,
+	type IslandReactRuntime,
 } from './browser/island-hydration.ts';
 import {
+	bootPage,
 	startPageHydration,
 	type PageHydrateRootOptions,
 	type PageHydrationOptions,
@@ -106,7 +107,6 @@ function createPageOptions(
 	};
 
 	return {
-		scriptId: 'ecopages-react-page',
 		pageModuleUrl: '/assets/page.js',
 		Page,
 		pageDataReader: {
@@ -116,6 +116,7 @@ function createPageOptions(
 		createTree: (Component, props) => ({ Component, props }),
 		hasRouter: router,
 		isMdx: false,
+		hmr: { importPath: '/assets/page.js' },
 	};
 }
 
@@ -213,7 +214,7 @@ describe('React page lifecycle', () => {
 		options.hmr = { importPath: '/assets/page.js' };
 
 		startPageHydration(options);
-		testWindow.__ECO_PAGES__?.rerunScripts?.['ecopages-react-page']?.();
+		startPageHydration(options);
 
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(1);
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.renderCalls).toHaveLength(1);
@@ -296,7 +297,7 @@ describe('React page lifecycle', () => {
 		await initialHmr?.('data:text/javascript,export default function IgnoredPage() {}');
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.renderCalls).toHaveLength(0);
 
-		await testWindow.__ECO_PAGES__!.rerunScripts!['ecopages-react-page']!();
+		startPageHydration(options);
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(2);
 
 		const restoredHmr = testWindow.__ECO_PAGES__?.hmrHandlers?.['/assets/page.js'];
@@ -333,6 +334,156 @@ describe('React page lifecycle', () => {
 	});
 });
 
+describe('React Page bootstrap', () => {
+	afterEach(() => {
+		document.body.innerHTML = '';
+		document.head.querySelectorAll('#__ECO_PAGE_DATA__').forEach((node) => node.remove());
+		delete (window as TestWindow).__ECO_PAGES__;
+		delete (window as TestWindow).__ECO_REACT_HYDRATION_TEST__;
+		vi.restoreAllMocks();
+	});
+
+	const pageModule = (marker: string, withConfig = false) =>
+		`data:text/javascript,${encodeURIComponent(
+			`export default function ${marker}() {}; ${withConfig ? "export const config = { layouts: ['layout'] };" : ''}`,
+		)}`;
+
+	function writePageData(moduleUrl: string | undefined, props: Record<string, unknown>, router?: unknown): void {
+		document.getElementById('__ECO_PAGE_DATA__')?.remove();
+		const script = document.createElement('script');
+		script.id = '__ECO_PAGE_DATA__';
+		script.type = 'application/json';
+		script.textContent = JSON.stringify(
+			moduleUrl ? { schemaVersion: 2, moduleUrl, props, ...(router !== undefined && { router }) } : props,
+		);
+		document.head.append(script);
+	}
+
+	function createBootstrapOptions(testWindow: TestWindow) {
+		const runtime = testWindow.__ECO_REACT_HYDRATION_TEST__!;
+		const createTree = vi.fn((Page: unknown, props: Record<string, unknown>) => ({ Page, props }));
+		return {
+			createTree,
+			options: {
+				runtime: {
+					hydrateRoot: (target: HTMLElement, tree: unknown) => {
+						runtime.hydrateCalls.push({
+							containerTag: target.tagName,
+							hasRecoverableErrorHandler: true,
+							hasUncaughtErrorHandler: true,
+							tree,
+						});
+						return {
+							render: (nextTree: unknown) => runtime.renderCalls.push(nextTree),
+							unmount: () => {
+								runtime.unmountCount += 1;
+							},
+						};
+					},
+					createElement: (...args: unknown[]) => ({ args }),
+				},
+				createTree,
+			},
+		};
+	}
+
+	function setUp(): TestWindow {
+		const testWindow = window as TestWindow;
+		testWindow.__ECO_REACT_HYDRATION_TEST__ = {
+			hydrateCalls: [],
+			renderCalls: [],
+			claimedOwners: [],
+			releasedOwners: [],
+			registrations: [],
+			unmountCount: 0,
+		};
+		document.body.innerHTML = '<script data-eco-script-id="ecopages-react-page"></script>';
+		return testWindow;
+	}
+
+	it('imports the Page module the page data names and hydrates it with the data it reads', async () => {
+		const testWindow = setUp();
+		const url = pageModule('IntroPage');
+		writePageData(url, { slug: 'intro' }, { debug: true });
+		const { options, createTree } = createBootstrapOptions(testWindow);
+
+		bootPage(options);
+		await vi.waitFor(() => expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(1), {
+			interval: 1,
+		});
+
+		expect(createTree).toHaveBeenCalledWith(
+			expect.objectContaining({ name: 'IntroPage' }),
+			{ slug: 'intro' },
+			undefined,
+			expect.objectContaining({ moduleUrl: url, router: { debug: true } }),
+		);
+		expect(testWindow.__ECO_PAGES__?.page?.module).toBe(url);
+		expect(testWindow.__ECO_PAGES__?.hmrHandlers?.[url]).toBeTypeOf('function');
+	});
+
+	it('imports the next Page when a navigation reruns the one bootstrap tag', async () => {
+		const testWindow = setUp();
+		writePageData(pageModule('FirstPage'), { slug: 'first' });
+		const { options, createTree } = createBootstrapOptions(testWindow);
+		bootPage(options);
+		await vi.waitFor(() => expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(1), {
+			interval: 1,
+		});
+
+		writePageData(pageModule('SecondPage'), { slug: 'second' });
+		testWindow.__ECO_PAGES__?.rerunScripts?.['ecopages-react-page']?.();
+		await vi.waitFor(() => expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.renderCalls).toHaveLength(1), {
+			interval: 1,
+		});
+
+		expect(createTree).toHaveBeenLastCalledWith(
+			expect.objectContaining({ name: 'SecondPage' }),
+			{ slug: 'second' },
+			undefined,
+			expect.anything(),
+		);
+		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(1);
+	});
+
+	it('attaches the config an MDX module exports to its component', async () => {
+		const testWindow = setUp();
+		writePageData(pageModule('MdxPage', true), {});
+		const { options, createTree } = createBootstrapOptions(testWindow);
+
+		bootPage(options);
+		await vi.waitFor(() => expect(createTree).toHaveBeenCalled(), { interval: 1 });
+
+		const [Page] = createTree.mock.calls[0] ?? [];
+		expect((Page as { config?: unknown }).config).toEqual({ layouts: ['layout'] });
+	});
+
+	it('reports a document that names no Page module and hydrates nothing', async () => {
+		const testWindow = setUp();
+		writePageData(undefined, { slug: 'flat' });
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const { options } = createBootstrapOptions(testWindow);
+
+		bootPage(options);
+		await vi.waitFor(() => expect(error).toHaveBeenCalled(), { interval: 1 });
+
+		expect(String(error.mock.calls[0]?.[1])).toContain('names no Page module');
+		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(0);
+	});
+
+	it('does nothing without its bootstrap tag in the document', async () => {
+		const testWindow = setUp();
+		document.body.innerHTML = '';
+		writePageData(pageModule('Unused'), {});
+		const { options, createTree } = createBootstrapOptions(testWindow);
+
+		bootPage(options);
+		await flushTasks();
+
+		expect(createTree).not.toHaveBeenCalled();
+	});
+});
+
 class EntryErrorBoundary extends Component<{ children?: ReactNode }, { error?: unknown }> {
 	override state: { error?: unknown } = {};
 
@@ -350,7 +501,6 @@ class EntryErrorBoundary extends Component<{ children?: ReactNode }, { error?: u
 
 function createRealPageHydrationOptions(Page: unknown): PageHydrationOptions {
 	return {
-		scriptId: 'ecopages-react-page',
 		pageModuleUrl: '/assets/page.js',
 		Page,
 		pageDataReader: {
@@ -369,6 +519,7 @@ function createRealPageHydrationOptions(Page: unknown): PageHydrationOptions {
 		createTree: (Component, props) => createElement(Component as ElementType, props),
 		hasRouter: false,
 		isMdx: false,
+		hmr: { importPath: '/assets/page.js' },
 	};
 }
 
@@ -562,13 +713,40 @@ describe('React Island Host lifecycle', () => {
 		document.body.innerHTML = '';
 	});
 
-	it('hydrates in place, ignores repeated startup, and releases removed hosts', async () => {
+	/** An Island Host as the server stamps it: the module URL and the component id of its component. */
+	function createHost(options: {
+		key: string;
+		module?: string;
+		ref?: string;
+		instance?: string;
+		props?: unknown;
+	}): HTMLElement {
 		const host = document.createElement('eco-island');
 		host.setAttribute('data-eco-island', '');
 		host.setAttribute('data-eco-island-integration', 'react');
-		host.setAttribute('data-eco-component-id', 'instance-1');
-		host.setAttribute('data-eco-component-key', 'component-1');
-		host.setAttribute('data-eco-props', btoa(JSON.stringify({ value: 'server' })));
+		host.setAttribute('data-eco-component-id', options.instance ?? `${options.key}-instance`);
+		host.setAttribute('data-eco-component-key', options.key);
+		host.setAttribute('data-eco-island-module', options.module ?? '/assets/island.js');
+		if (options.ref) host.setAttribute('data-eco-component-ref', options.ref);
+		if (options.props !== undefined) host.setAttribute('data-eco-props', btoa(JSON.stringify(options.props)));
+		return host;
+	}
+
+	function createOptions(
+		reactRuntime: unknown,
+		modules: Record<string, Record<string, unknown>>,
+		runtimeState: IslandHydrationRuntime = { islandRoots: {}, islandComponents: {} },
+	) {
+		const importModule = vi.fn(async (url: string) => {
+			const module = modules[url];
+			if (!module) throw new Error(`no module at ${url}`);
+			return module;
+		});
+		return { runtime: reactRuntime as IslandReactRuntime, importModule, runtimeState };
+	}
+
+	it('hydrates in place from the module a host names, ignores repeated startup, and releases removed hosts', async () => {
+		const host = createHost({ key: 'component-1', instance: 'instance-1', props: { value: 'server' } });
 		const child = document.createElement('input');
 		child.value = 'typed before hydration';
 		host.appendChild(child);
@@ -576,17 +754,17 @@ describe('React Island Host lifecycle', () => {
 
 		const calls = { hydrate: 0, render: 0, unmount: 0, recoverableErrors: 0 };
 		const hydratedComponents: unknown[] = [];
-		const runtime: IslandHydrationRuntime = { islandRoots: {}, islandComponents: {} };
 		const reactRuntime = {
 			hydrateRoot: (
-				target: HTMLElement,
+				_target: HTMLElement,
 				tree: unknown,
 				options?: { onRecoverableError?: (error: unknown) => void },
 			) => {
 				calls.hydrate += 1;
 				if (options?.onRecoverableError) calls.recoverableErrors += 1;
 				hydratedComponents.push((tree as { props: { Component: unknown } }).props.Component);
-				const root = {
+				(tree as { type: (props: unknown) => unknown }).type((tree as { props: unknown }).props);
+				return {
 					render: (nextTree: unknown) => {
 						calls.render += 1;
 						hydratedComponents.push((nextTree as { props: { Component: unknown } }).props.Component);
@@ -595,65 +773,50 @@ describe('React Island Host lifecycle', () => {
 						calls.unmount += 1;
 					},
 				};
-				(tree as { type: (props: unknown) => unknown }).type((tree as { props: unknown }).props);
-				void target;
-				return root;
 			},
 			createElement: (type: unknown, props: Record<string, unknown>) => ({ type, props }),
 			useEffect: (effect: () => void) => queueMicrotask(effect),
 			useState,
 		};
 		const Component = () => null;
-		const options = {
-			targetSelector: '[data-eco-component-key="component-1"]',
-			componentModule: { default: Component },
-			scriptId: 'island-script',
-			runtime: reactRuntime,
-			runtimeState: runtime,
-		};
+		const options = createOptions(reactRuntime, { '/assets/island.js': { default: Component } });
 
-		mountIslands(options);
-		mountIslands(options);
+		await hydrateIslandHosts(options);
+		await hydrateIslandHosts(options);
 		await flushTasks();
 
+		expect(options.importModule).toHaveBeenCalledWith('/assets/island.js');
 		expect(calls.hydrate).toBe(1);
 		expect(host.firstElementChild).toBe(child);
 		expect(host.getAttribute('data-eco-hydrated')).toBe('true');
 		expect(calls.recoverableErrors).toBe(1);
 
 		const NextComponent = () => null;
-		updateIslands(options, { default: NextComponent });
+		updateIslandHosts(options, '/assets/island.js', { default: NextComponent });
 		expect(calls.render).toBe(1);
 		expect(hydratedComponents[hydratedComponents.length - 1]).toBe(NextComponent);
 
 		const secondHost = host.cloneNode(false) as HTMLElement;
 		document.body.appendChild(secondHost);
-		mountIslands(options);
+		await hydrateIslandHosts(options);
 		expect(calls.hydrate).toBe(2);
 		expect(hydratedComponents[hydratedComponents.length - 1]).toBe(NextComponent);
 
 		host.remove();
 		await vi.waitFor(() => expect(calls.unmount).toBe(1), { interval: 1 });
-		runtime.observer?.disconnect();
+		options.runtimeState.observer?.disconnect();
 	});
 
-	it('hydrates with props that contain non-Latin-1 text', () => {
-		const host = document.createElement('eco-island');
-		host.setAttribute('data-eco-island', '');
-		host.setAttribute('data-eco-component-key', 'component-unicode');
+	it('hydrates with props that contain non-Latin-1 text', async () => {
+		const host = createHost({ key: 'component-unicode' });
 		/** Props `{ label: '10 €', city: '東京', icon: '🙂' }` as core's `encodeIslandProps` writes them. */
 		host.setAttribute('data-eco-props', 'eyJsYWJlbCI6IjEwIOKCrCIsImNpdHkiOiLmnbHkuqwiLCJpY29uIjoi8J+ZgiJ9');
 		document.body.appendChild(host);
 		const Component = () => null;
 		const renderedProps: unknown[] = [];
-		const runtime: IslandHydrationRuntime = { islandRoots: {}, islandComponents: {} };
 
-		mountIslands({
-			targetSelector: '[data-eco-component-key="component-unicode"]',
-			componentModule: { default: Component },
-			scriptId: 'island-script-unicode',
-			runtimeState: runtime,
-			runtime: {
+		const options = createOptions(
+			{
 				hydrateRoot: (_target: HTMLElement, tree: unknown) => {
 					const element = tree as { type: (props: unknown) => unknown; props: unknown };
 					element.type(element.props);
@@ -664,19 +827,21 @@ describe('React Island Host lifecycle', () => {
 					return { type, props: elementProps };
 				},
 				useEffect: () => {},
-			},
-		});
+			} as never,
+			{ '/assets/island.js': { default: Component } },
+		);
+		await hydrateIslandHosts(options);
 
 		expect(renderedProps).toEqual([{ label: '10 €', city: '東京', icon: '🙂' }]);
-		runtime.observer?.disconnect();
+		options.runtimeState.observer?.disconnect();
 	});
 
 	it('preserves a focused uncontrolled input with the real React hydrator', async () => {
-		const host = document.createElement('eco-island');
-		host.setAttribute('data-eco-island', '');
-		host.setAttribute('data-eco-component-id', 'real-instance');
-		host.setAttribute('data-eco-component-key', 'real-component');
-		host.setAttribute('data-eco-props', btoa(JSON.stringify({ value: 'server value' })));
+		const host = createHost({
+			key: 'real-component',
+			instance: 'real-instance',
+			props: { value: 'server value' },
+		});
 		const input = document.createElement('input');
 		input.defaultValue = 'server value';
 		input.value = 'typed before hydration';
@@ -686,145 +851,156 @@ describe('React Island Host lifecycle', () => {
 
 		const Component = (props: Record<string, unknown>) =>
 			createElement('input', { defaultValue: String(props.value ?? '') });
-		const reactRuntime = {
-			hydrateRoot: (
-				target: HTMLElement,
-				tree: unknown,
-				options?: { onRecoverableError?: (error: unknown) => void },
-			) => {
-				const root = hydrateRoot(target, tree as ReactNode, options);
-				return {
-					render: (nextTree: unknown) => root.render(nextTree as ReactNode),
-					unmount: () => root.unmount(),
-				};
-			},
-			createElement: (type: unknown, props: Record<string, unknown>) => createElement(type as ElementType, props),
-			useEffect: (effect: () => void) => {
-				useEffect(effect);
-			},
-			useState,
-		};
-		const runtime: IslandHydrationRuntime = { islandRoots: {}, islandComponents: {} };
+		const options = createOptions(
+			{
+				hydrateRoot: (
+					target: HTMLElement,
+					tree: unknown,
+					hydrateOptions?: { onRecoverableError?: (error: unknown) => void },
+				) => {
+					const root = hydrateRoot(target, tree as ReactNode, hydrateOptions);
+					return {
+						render: (nextTree: unknown) => root.render(nextTree as ReactNode),
+						unmount: () => root.unmount(),
+					};
+				},
+				createElement: (type: unknown, props: Record<string, unknown>) =>
+					createElement(type as ElementType, props),
+				useEffect: (effect: () => void) => {
+					useEffect(effect);
+				},
+				useState,
+			} as never,
+			{ '/assets/island.js': { default: Component } },
+		);
 
-		mountIslands({
-			targetSelector: '[data-eco-component-key="real-component"]',
-			componentModule: { default: Component },
-			scriptId: 'real-island-script',
-			runtime: reactRuntime,
-			runtimeState: runtime,
-		});
+		await hydrateIslandHosts(options);
 		await vi.waitFor(() => expect(host.getAttribute('data-eco-hydrated')).toBe('true'), { interval: 1 });
 
 		expect(host.firstElementChild).toBe(input);
 		expect(input.value).toBe('typed before hydration');
 		expect(document.activeElement).toBe(input);
-		expect(host.getAttribute('data-eco-hydrated')).toBe('true');
-		runtime.observer?.disconnect();
+		options.runtimeState.observer?.disconnect();
 	});
 
-	it('resolves the component matching componentRef when a module exports multiple components from the same file', async () => {
-		const host = document.createElement('eco-island');
-		host.setAttribute('data-eco-island', '');
-		host.setAttribute('data-eco-component-id', 'multi-instance');
-		host.setAttribute('data-eco-component-key', 'multi-component');
-		document.body.appendChild(host);
+	it('resolves the component matching the component ref when a module exports several components', async () => {
+		document.body.appendChild(createHost({ key: 'multi-component', ref: 'Target' }));
+		const Helper = withIdentity(() => null, 'Helper');
+		const Target = withIdentity(() => null, 'Target');
+		const { reactRuntime, renderedComponents } = createRecordingIslandRuntime();
+		const options = createOptions(reactRuntime, { '/assets/island.js': { Helper, Target } });
 
-		const Helper = () => null;
-		Helper.config = { identity: { id: 'Helper', file: '/app/Counter.tsx' } };
+		await hydrateIslandHosts(options);
 
-		const Target = () => null;
-		Target.config = { identity: { id: 'Target', file: '/app/Counter.tsx' } };
+		expect([...renderedComponents.values()]).toEqual([Target]);
+		options.runtimeState.observer?.disconnect();
+	});
 
-		let hydratedComponent: unknown;
-		const reactRuntime = {
-			hydrateRoot: (_target: HTMLElement, tree: unknown) => {
-				hydratedComponent = (tree as { props: { Component: unknown } }).props.Component;
-				return { render: () => {}, unmount: () => {} };
-			},
-			createElement: (type: unknown, props: Record<string, unknown>) => ({ type, props }),
-			useEffect: () => {},
-			useState,
-		};
-		const runtime: IslandHydrationRuntime = { islandRoots: {}, islandComponents: {} };
-
-		mountIslands({
-			targetSelector: '[data-eco-component-key="multi-component"]',
-			componentModule: { Helper, Target },
-			componentRef: 'Target',
-			scriptId: 'multi-island-script',
-			runtime: reactRuntime,
-			runtimeState: runtime,
+	it('imports each module once for the hosts that name it, and hydrates two instances of one component', async () => {
+		const Counter = withIdentity(() => null, 'counter-id');
+		const Cart = withIdentity(() => null, 'cart-id');
+		const other = withIdentity(() => null, 'other-id');
+		const first = createHost({ key: 'counter-key', ref: 'counter-id', module: '/assets/widgets.js' });
+		const second = createHost({
+			key: 'counter-key',
+			instance: 'counter-second',
+			ref: 'counter-id',
+			module: '/assets/widgets.js',
+		});
+		const cart = createHost({ key: 'cart-key', ref: 'cart-id', module: '/assets/widgets.js' });
+		const otherHost = createHost({ key: 'other-key', ref: 'other-id', module: '/assets/other.js' });
+		document.body.append(first, second, cart, otherHost);
+		const { reactRuntime, renderedComponents } = createRecordingIslandRuntime();
+		const options = createOptions(reactRuntime, {
+			'/assets/widgets.js': { Counter, Cart },
+			'/assets/other.js': { other },
 		});
 
-		expect(hydratedComponent).toBe(Target);
-		runtime.observer?.disconnect();
+		await hydrateIslandHosts(options);
+
+		expect(options.importModule.mock.calls.map(([url]) => url).sort()).toEqual([
+			'/assets/other.js',
+			'/assets/widgets.js',
+		]);
+		expect(renderedComponents.get(first)).toBe(Counter);
+		expect(renderedComponents.get(second)).toBe(Counter);
+		expect(renderedComponents.get(cart)).toBe(Cart);
+		expect(renderedComponents.get(otherHost)).toBe(other);
+		options.runtimeState.observer?.disconnect();
+	});
+
+	it('leaves a host that names no module as server HTML', async () => {
+		const host = createHost({ key: 'plain' });
+		host.removeAttribute('data-eco-island-module');
+		document.body.appendChild(host);
+		const { reactRuntime, renderedComponents } = createRecordingIslandRuntime();
+		const options = createOptions(reactRuntime, {});
+
+		await hydrateIslandHosts(options);
+
+		expect(renderedComponents.size).toBe(0);
+		expect(options.importModule).not.toHaveBeenCalled();
+		options.runtimeState.observer?.disconnect();
+	});
+
+	it('hydrates the hosts a navigation added and keeps the ones already hydrated', async () => {
+		const Counter = withIdentity(() => null, 'counter-id');
+		const kept = createHost({ key: 'counter-key', ref: 'counter-id' });
+		document.body.appendChild(kept);
+		const { reactRuntime, renderedComponents } = createRecordingIslandRuntime();
+		const options = createOptions(reactRuntime, { '/assets/island.js': { Counter } });
+		await hydrateIslandHosts(options);
+		const added = createHost({ key: 'counter-key', instance: 'added', ref: 'counter-id' });
+		document.body.appendChild(added);
+
+		await hydrateIslandHosts(options);
+
+		expect([...renderedComponents.keys()]).toEqual([kept, added]);
+		options.runtimeState.observer?.disconnect();
 	});
 
 	it('updates every island of one file when its module is hot-updated', async () => {
-		const runtime: IslandHydrationRuntime = { islandRoots: {}, islandComponents: {} };
 		const { reactRuntime, renderedComponents } = createRecordingIslandRuntime();
 		const Counter = withIdentity(() => null, 'counter-id');
 		const Cart = withIdentity(() => null, 'cart-id');
 		const NextCounter = withIdentity(() => null, 'counter-id');
 		const NextCart = withIdentity(() => null, 'cart-id');
-		const counterHost = appendIslandHost('counter-key');
-		const cartHost = appendIslandHost('cart-key');
-		const importPath = '/assets/widgets.js';
-		const importModule = vi.fn(async () => ({ Counter: NextCounter, Cart: NextCart }));
-
-		for (const [key, ref] of [
-			['counter-key', 'counter-id'],
-			['cart-key', 'cart-id'],
-		]) {
-			const options = {
-				targetSelector: `[data-eco-component-key="${key}"]`,
-				componentModule: { Counter, Cart },
-				componentRef: ref,
-				scriptId: `${key}-script`,
-				runtime: reactRuntime,
-				runtimeState: runtime,
-			};
-			registerIslandHmr(options, importModule, importPath);
-			mountIslands(options);
-		}
+		const counterHost = createHost({ key: 'counter-key', ref: 'counter-id', module: '/assets/widgets.js' });
+		const cartHost = createHost({ key: 'cart-key', ref: 'cart-id', module: '/assets/widgets.js' });
+		document.body.append(counterHost, cartHost);
+		const options = createOptions(reactRuntime, { '/assets/widgets.js': { Counter, Cart } });
+		options.importModule.mockImplementation(async (url: string) =>
+			url === '/assets/widgets.js' ? { Counter, Cart } : { Counter: NextCounter, Cart: NextCart },
+		);
+		await hydrateIslandHosts(options);
 		await flushTasks();
 
-		await testWindow().__ECO_PAGES__!.hmrHandlers![importPath]!('/assets/widgets.js?t=1');
+		await testWindow().__ECO_PAGES__!.hmrHandlers!['/assets/widgets.js']!('/assets/widgets.js?t=1');
 
-		expect(importModule).toHaveBeenCalledOnce();
+		expect(options.importModule).toHaveBeenLastCalledWith('/assets/widgets.js?t=1');
 		expect(renderedComponents.get(counterHost)).toBe(NextCounter);
 		expect(renderedComponents.get(cartHost)).toBe(NextCart);
-		runtime.observer?.disconnect();
+		options.runtimeState.observer?.disconnect();
 	});
 
 	it('rejects a hot update whose module no longer exports the island component, so the page reloads', async () => {
-		const runtime: IslandHydrationRuntime = { islandRoots: {}, islandComponents: {} };
 		const { reactRuntime, renderedComponents } = createRecordingIslandRuntime();
 		const Counter = withIdentity(() => null, 'counter-id');
-		const host = appendIslandHost('renamed-key');
-		const importPath = '/assets/renamed.js';
-		const options = {
-			targetSelector: '[data-eco-component-key="renamed-key"]',
-			componentModule: { Counter },
-			componentRef: 'counter-id',
-			scriptId: 'renamed-script',
-			runtime: reactRuntime,
-			runtimeState: runtime,
-		};
-		const helper = () => null;
-		registerIslandHmr(
-			options,
-			async () => ({ helper, RenamedCounter: withIdentity(() => null, 'renamed-counter-id') }),
-			importPath,
-		);
-		mountIslands(options);
+		const host = createHost({ key: 'renamed-key', ref: 'counter-id', module: '/assets/renamed.js' });
+		document.body.appendChild(host);
+		const options = createOptions(reactRuntime, { '/assets/renamed.js': { Counter } });
+		await hydrateIslandHosts(options);
+		options.importModule.mockImplementation(async () => ({
+			helper: () => null,
+			RenamedCounter: withIdentity(() => null, 'renamed-counter-id'),
+		}));
 		await flushTasks();
 
-		await expect(testWindow().__ECO_PAGES__!.hmrHandlers![importPath]!('/assets/renamed.js?t=1')).rejects.toThrow(
-			'counter-id',
-		);
+		await expect(
+			testWindow().__ECO_PAGES__!.hmrHandlers!['/assets/renamed.js']!('/assets/renamed.js?t=1'),
+		).rejects.toThrow('counter-id');
 		expect(renderedComponents.get(host)).toBe(Counter);
-		runtime.observer?.disconnect();
+		options.runtimeState.observer?.disconnect();
 	});
 });
 
@@ -834,15 +1010,6 @@ function testWindow(): TestWindow {
 
 function withIdentity<T extends object>(component: T, id: string): T {
 	return Object.assign(component, { config: { identity: { id } } });
-}
-
-function appendIslandHost(componentKey: string): HTMLElement {
-	const host = document.createElement('eco-island');
-	host.setAttribute('data-eco-island', '');
-	host.setAttribute('data-eco-component-id', `${componentKey}-instance`);
-	host.setAttribute('data-eco-component-key', componentKey);
-	document.body.appendChild(host);
-	return host;
 }
 
 /** Records the component each Island Host last rendered, keyed by host. */

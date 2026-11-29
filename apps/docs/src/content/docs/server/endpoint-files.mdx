@@ -234,7 +234,7 @@ export const GET = defineGet({
 });
 ```
 
-The `GET` must be plain: no middleware and no schema. Each listed path must be a file path this route owns, must not collide with another export, and must not collide with a `public/` asset — the build and `ecopages dev` both fail naming the endpoint file and the asset.
+An endpoint that exports `paths` needs a literal file extension in its route (`feed.xml.api.ts`, `[handle].md.api.ts`), because it writes files and a path without one has no file name; without one, loading the endpoint fails naming its file. The `GET` must be plain: no middleware and no schema, and it must answer HTTP 200 for every listed path, or the build fails naming that path and the status it got. Each listed path must be a file path this route owns, must not collide with another export, and must not collide with a `public/` asset — the build and `ecopages dev` both fail naming the endpoint file and the asset.
 
 ### Content negotiation
 

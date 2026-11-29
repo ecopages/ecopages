@@ -18,7 +18,7 @@ This docs app uses it for every page under `src/content/docs/`.
 | :-------------------------------------------------------------------- | :----------------------------------------------- |
 | File discovery, frontmatter validation, manifest sort                 | `@ecopages/content-processor`                    |
 | Generated `ecopages:content/*` modules (`entries`, `getComponent`, …) | `@ecopages/content-processor`                    |
-| `ContentScanner` for app build scripts (this site uses it for `llms.txt`) | `@ecopages/content-processor`                    |
+| `ContentScanner` for reading collection source in app code (this site uses it for its Markdown Endpoints) | `@ecopages/content-processor`                    |
 | Routes, layouts, sidebar, breadcrumbs, pagination                     | Your app — derive from `entries` and frontmatter |
 
 `ContentScanner` is the same scan and validation path the Processor uses at build time. The docs app and docs-starter use it to read raw source for their Markdown Endpoints. Their `llms.txt` routes use the collection entries to build the index.

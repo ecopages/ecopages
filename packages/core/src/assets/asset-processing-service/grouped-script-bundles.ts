@@ -9,7 +9,7 @@ function isGroupedScriptDependency(dep: AssetDefinition): dep is AssetDefinition
 }
 
 /** Forces grouped scripts to run through the bundler in production builds; returns copies of the ones it changes. */
-export function ensureGroupedContentScriptsBundle(dependencies: AssetDefinition[]): AssetDefinition[] {
+export function ensureGroupedScriptsBundle(dependencies: AssetDefinition[]): AssetDefinition[] {
 	if (isDevelopmentRuntime()) {
 		return dependencies;
 	}
@@ -25,7 +25,7 @@ export function ensureGroupedContentScriptsBundle(dependencies: AssetDefinition[
  * Splits grouped script dependencies from ordinary dependencies so callers can
  * route them through `processGrouped` without changing ordering for the remaining assets.
  */
-export function partitionGroupedContentScriptDependencies(typeDeps: AssetDefinition[]): {
+export function partitionGroupedScriptDependencies(typeDeps: AssetDefinition[]): {
 	groupedBundleDeps: Map<string, AssetDefinition[]>;
 	ungroupedDeps: AssetDefinition[];
 } {

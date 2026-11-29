@@ -21,10 +21,7 @@ import type {
 	ProcessedAsset,
 } from './assets.types.ts';
 import { deduplicateAssetDependencies, getAssetDependencyKey } from './asset-dependency-keys.ts';
-import {
-	ensureGroupedContentScriptsBundle,
-	partitionGroupedContentScriptDependencies,
-} from './grouped-content-bundles.ts';
+import { ensureGroupedScriptsBundle, partitionGroupedScriptDependencies } from './grouped-script-bundles.ts';
 import type { AssetProcessor } from './processor.interface.ts';
 import { clearPageCacheForPageScriptChange } from '../page-script-page-cache.ts';
 import type { AssetProcessingIntegration } from './asset-processing-integration.ts';
@@ -126,7 +123,7 @@ export function prepareAssetDependencies(
 	rootDir: string,
 ): AssetDefinition[] {
 	const dedupedDeps = deduplicateAssetDependencies(deps, rootDir);
-	return ensureGroupedContentScriptsBundle(integration?.prepareAssetDependencies?.(dedupedDeps) ?? dedupedDeps);
+	return ensureGroupedScriptsBundle(integration?.prepareAssetDependencies?.(dedupedDeps) ?? dedupedDeps);
 }
 
 export class AssetProcessingService {
@@ -319,7 +316,7 @@ export class AssetProcessingService {
 	private async processDependenciesParallel(deps: AssetDefinition[]): Promise<ProcessedAsset[]> {
 		const grouped = this.groupDependenciesByType(deps);
 		const groupPromises = Object.entries(grouped).map(async ([, typeDeps]) => {
-			const { groupedBundleDeps, ungroupedDeps } = partitionGroupedContentScriptDependencies(typeDeps);
+			const { groupedBundleDeps, ungroupedDeps } = partitionGroupedScriptDependencies(typeDeps);
 
 			const typePromises = ungroupedDeps.map((dep) =>
 				this.shareInFlight(this.getDependencyKey(dep), () => this.processUngroupedDependency(dep)),

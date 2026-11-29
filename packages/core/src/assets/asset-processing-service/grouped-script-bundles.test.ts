@@ -1,12 +1,9 @@
 import { describe, expect, test, vi } from 'vitest';
-import {
-	ensureGroupedContentScriptsBundle,
-	partitionGroupedContentScriptDependencies,
-} from './grouped-content-bundles.ts';
+import { ensureGroupedScriptsBundle, partitionGroupedScriptDependencies } from './grouped-script-bundles.ts';
 import type { AssetDefinition, FileScriptAsset } from './assets.types.ts';
 
-describe('grouped-content-bundles', () => {
-	test('ensureGroupedContentScriptsBundle enables bundling for grouped scripts in production, on a copy', () => {
+describe('grouped-script-bundles', () => {
+	test('ensureGroupedScriptsBundle enables bundling for grouped scripts in production, on a copy', () => {
 		vi.stubEnv('NODE_ENV', 'production');
 
 		const dependency: FileScriptAsset = {
@@ -20,13 +17,13 @@ describe('grouped-content-bundles', () => {
 			},
 		};
 
-		const [prepared] = ensureGroupedContentScriptsBundle([dependency]);
+		const [prepared] = ensureGroupedScriptsBundle([dependency]);
 
 		expect(prepared).toMatchObject({ bundle: true });
 		expect(dependency.bundle).toBe(false);
 	});
 
-	test('ensureGroupedContentScriptsBundle leaves grouped scripts unbundled in development', () => {
+	test('ensureGroupedScriptsBundle leaves grouped scripts unbundled in development', () => {
 		vi.stubEnv('NODE_ENV', 'development');
 
 		const dependency: FileScriptAsset = {
@@ -40,12 +37,12 @@ describe('grouped-content-bundles', () => {
 			},
 		};
 
-		const [prepared] = ensureGroupedContentScriptsBundle([dependency]);
+		const [prepared] = ensureGroupedScriptsBundle([dependency]);
 
 		expect(prepared).toMatchObject({ bundle: false });
 	});
 
-	test('partitionGroupedContentScriptDependencies routes grouped scripts together', () => {
+	test('partitionGroupedScriptDependencies routes grouped scripts together', () => {
 		const bundleId = 'ecopages-app-browser-client';
 		const dependencies: AssetDefinition[] = [
 			{
@@ -73,7 +70,7 @@ describe('grouped-content-bundles', () => {
 			},
 		];
 
-		const { groupedBundleDeps, ungroupedDeps } = partitionGroupedContentScriptDependencies(dependencies);
+		const { groupedBundleDeps, ungroupedDeps } = partitionGroupedScriptDependencies(dependencies);
 
 		expect(Array.from(groupedBundleDeps.values())).toEqual([dependencies.slice(0, 3)]);
 		expect(ungroupedDeps).toEqual([dependencies[3]]);

@@ -125,7 +125,7 @@ export function getAssetDependencyKey(dep: AssetDefinition, rootDir: string): st
  * The key of a dependency declared for the app-wide browser build.
  *
  * @remarks
- * The app-wide build and dependency preparation (the Integration hook and `ensureGroupedContentScriptsBundle`)
+ * The app-wide build and dependency preparation (the Integration hook and `ensureGroupedScriptsBundle`)
  * set `groupedBundle` and `bundle`. This key leaves both out of {@link getAssetDependencyKey}, so a declaration
  * keys the same before and after, including when `ecopages start` restores the build without running it. It
  * names no Integration: the ledger records one output per dependency key, so a script two Integrations declare

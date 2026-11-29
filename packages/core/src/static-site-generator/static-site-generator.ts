@@ -27,8 +27,8 @@ import {
 	resolveExplicitViewRenderer,
 } from '../route-renderer/explicit-view-render-preparation.ts';
 import type { StaticExportContext, StaticExportRelease } from './static-export-context.ts';
+import { releaseStaticExports, startStaticExports } from './static-export-lifecycle.ts';
 import {
-	ensureIntegrationRuntimeReady,
 	requireBrowserBuildGlobalScriptResolution,
 	resolveIntegrationDependencies,
 	setupAppRuntimeIntegrations,
@@ -428,44 +428,6 @@ export class StaticSiteGenerator {
 		};
 	}
 
-	/**
-	 * Starts every Integration's static export.
-	 *
-	 * @remarks
-	 * The caller runs this concurrently with planning and the browser-graph prebuild and awaits it before the
-	 * first page render, the earliest point an export's output (the Lit render worker) is consumed.
-	 */
-	private async startStaticExports(context: StaticExportContext): Promise<StaticExportRelease[]> {
-		const releases: StaticExportRelease[] = [];
-		try {
-			for (const integration of this.appConfig.integrations) {
-				if (!integration.staticExport) continue;
-				await ensureIntegrationRuntimeReady({ appConfig: this.appConfig, integrationName: integration.name });
-				const release = await integration.staticExport(context);
-				if (release) {
-					releases.push(release);
-				}
-			}
-		} catch (error) {
-			await this.releaseStaticExports(releases);
-			throw error;
-		}
-		return releases;
-	}
-
-	private async releaseStaticExports(releases: readonly StaticExportRelease[]): Promise<void> {
-		for (const release of [...releases].reverse()) {
-			try {
-				await release();
-			} catch (error) {
-				appLogger.error(
-					'Failed to release an Integration after static export:',
-					error instanceof Error ? error : new Error(String(error)),
-				);
-			}
-		}
-	}
-
 	private resetStaticGenerationState(force: boolean): void {
 		if (shouldPrebuildProductionPageBrowserGraphs() && force) {
 			clearProductionPageBrowserGraphSession(this.appConfig);
@@ -722,7 +684,7 @@ export class StaticSiteGenerator {
 				routes: exportRoutes,
 			});
 
-			staticExportsStarted = this.startStaticExports(staticExportContext);
+			staticExportsStarted = startStaticExports(this.appConfig, staticExportContext);
 			staticExportsStarted.catch(() => undefined);
 
 			try {
@@ -784,7 +746,7 @@ export class StaticSiteGenerator {
 			if (!input.generationFailed || error !== input.generationError) cleanupErrors.push(error);
 		}
 		try {
-			await this.releaseStaticExports(releases);
+			await releaseStaticExports(releases);
 		} catch (error) {
 			cleanupErrors.push(error);
 		}

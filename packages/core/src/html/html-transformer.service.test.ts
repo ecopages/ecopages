@@ -271,4 +271,30 @@ describe('HtmlTransformerService', () => {
 		expect(html).toContain('<script src="/page-entry.js"></script>');
 		expect(html).not.toContain('/page-chunk.js');
 	});
+
+	it('writes an authored classic script into the head, ahead of the body it must run before', () => {
+		const themeScript = {
+			kind: 'script',
+			inline: true,
+			content: "document.documentElement.dataset.theme = 'dark';",
+			position: 'head',
+		} as ProcessedAsset;
+		const stylesheet = {
+			kind: 'stylesheet',
+			inline: false,
+			srcUrl: '/site.css',
+			position: 'head',
+		} as ProcessedAsset;
+		const pagePackage = createPagePackage([themeScript, stylesheet]);
+
+		const html = new HtmlTransformerService().transform(
+			'<html><head><meta charset="utf-8"></head><body><main>Page</main></body></html>',
+			{ pagePackage },
+		);
+
+		const script = "<script>document.documentElement.dataset.theme = 'dark';</script>";
+		expect(html).toContain(script);
+		expect(html.indexOf(script)).toBeLessThan(html.indexOf('<body>'));
+		expect(html).not.toContain('type="module"');
+	});
 });

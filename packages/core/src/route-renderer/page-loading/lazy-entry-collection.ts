@@ -1,10 +1,6 @@
 import type { DependencyLazyTrigger, EcoComponentScriptEntry } from '../../types/contracts.ts';
 import type { AssetDefinition } from '../../assets/asset-processing-service/index.ts';
-import {
-	APP_BROWSER_CLIENT_BUNDLE_ID,
-	AssetFactory,
-	createAppBrowserClientEntry,
-} from '../../assets/asset-processing-service/index.ts';
+import { createAppBrowserClientEntry } from '../../assets/asset-processing-service/index.ts';
 import { contentHash } from '../../utils/content-hash.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
 import { getLazyTriggerKey } from './lazy-trigger-planning.ts';
@@ -45,38 +41,12 @@ type DeclareLazyScriptEntriesOptions = {
 	lazyScriptMissingSrcMessage: string;
 };
 
-function declareContentLazyScript(
-	entry: EcoComponentScriptEntry & { lazy: DependencyLazyTrigger; content: string },
-	index: number,
-	options: DeclareLazyScriptEntriesOptions,
-): DeclaredLazyScript {
-	const { lazy, content, attributes } = entry;
-	const lazyKey = `lazy:${contentHash(`${toRootRelativePath(options.rootDir, options.componentFile)}:entry:${index}:${content}`, 16)}`;
-	const key = `lazy:entry:content:${getLazyTriggerKey(lazy)}:${content}:${JSON.stringify(attributes ?? {})}`;
-	return {
-		lazy,
-		lazyKey,
-		key,
-		entryHash: contentHash(key, 16),
-		createAsset: (entryName) =>
-			AssetFactory.createContentScript({
-				position: 'head',
-				name: entryName,
-				content,
-				excludeFromHtml: true,
-				bundle: true,
-				groupedBundle: { id: APP_BROWSER_CLIENT_BUNDLE_ID, entryName },
-				attributes: { ...createModuleScriptAttributes(attributes), 'data-eco-lazy-key': lazyKey },
-			}),
-	};
-}
-
 function declareFileLazyScript(
 	entry: EcoComponentScriptEntry & { lazy: DependencyLazyTrigger },
 	options: DeclareLazyScriptEntriesOptions,
 ): DeclaredLazyScript {
 	const { lazy, attributes } = entry;
-	if (!entry.src) throw new Error(options.lazyScriptMissingSrcMessage);
+	if (!entry.src || entry.content !== undefined) throw new Error(options.lazyScriptMissingSrcMessage);
 
 	const importPath = resolveDeclaredPath(options.componentDir, entry.src);
 	const sourceKey = toRootRelativePath(options.rootDir, importPath);
@@ -101,19 +71,14 @@ function declareFileLazyScript(
  * Normalizes a component's lazy script declarations into hidden app browser client entries.
  *
  * @remarks
- * Each entry carries a `data-eco-lazy-key`, from the component file and its content or from the source and its
- * trigger, so it does not depend on declaration order.
+ * Each entry carries a `data-eco-lazy-key`, from its source and its trigger, so it does not depend on declaration order.
  */
 export function declareLazyScriptEntries(options: DeclareLazyScriptEntriesOptions): DeclaredLazyScript[] {
 	const declared: DeclaredLazyScript[] = [];
-	for (const [index, entry] of options.scriptEntries.entries()) {
+	for (const entry of options.scriptEntries) {
 		if (typeof entry !== 'object' || entry === null || !entry.lazy) continue;
 		const lazyEntry = entry as EcoComponentScriptEntry & { lazy: DependencyLazyTrigger };
-		declared.push(
-			lazyEntry.content
-				? declareContentLazyScript({ ...lazyEntry, content: lazyEntry.content }, index, options)
-				: declareFileLazyScript(lazyEntry, options),
-		);
+		declared.push(declareFileLazyScript(lazyEntry, options));
 	}
 	return declared;
 }

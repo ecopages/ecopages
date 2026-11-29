@@ -34,6 +34,24 @@ export class AssetFactory {
 		};
 	}
 
+	/**
+	 * Creates an authored classic script that is written inline as it is, outside asset processing.
+	 *
+	 * @remarks
+	 * The script is a function of its declaration, so it is never bundled, rewritten, cached or recorded.
+	 * `content` is escaped for the document when the asset is processed, not here.
+	 */
+	static createVerbatimScript(
+		options: Pick<ContentScriptAsset, 'content' | 'attributes'> & { position?: ContentScriptAsset['position'] },
+	): InlineContentScriptAsset {
+		return AssetFactory.createInlineContentScript({
+			...options,
+			position: options.position ?? 'head',
+			bundle: false,
+			verbatim: true,
+		});
+	}
+
 	static createFileScript(options: CreateAssetOptions<FileScriptAsset>): FileScriptAsset {
 		return {
 			kind: 'script',

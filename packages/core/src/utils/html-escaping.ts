@@ -36,6 +36,21 @@ export function escapeHtmlAttribute(value: string): string {
 }
 
 /**
+ * Escapes the text of an inline `<script>` so no sequence in it can end the element or enter the double-escaped
+ * state of the HTML script data parser.
+ *
+ * @remarks
+ * `</script` and `<!--` read as the same characters inside a JavaScript string, a comment or a template
+ * literal once a backslash is inserted, so the script runs as authored.
+ *
+ * @param value Script text as authored.
+ * @returns Script text safe to place between `<script>` and `</script>`.
+ */
+export function escapeInlineScript(value: string): string {
+	return value.replace(/<(\/script)/gi, '<\\$1').replace(/<!--/g, '<\\!--');
+}
+
+/**
  * Escapes a string for safe use as XML text content (e.g. `<loc>` values).
  *
  * @param value Raw text node value.

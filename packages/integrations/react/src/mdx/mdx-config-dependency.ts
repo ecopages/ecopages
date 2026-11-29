@@ -89,29 +89,11 @@ export class MdxConfigDependencyService {
 					continue;
 				}
 
-				const attributes = normalizeAttributes(script.attributes);
-
-				if (script.content) {
-					const key = `content:${script.content}:${JSON.stringify(attributes)}`;
-					if (seenKeys.has(key)) {
-						continue;
-					}
-
-					seenKeys.add(key);
-					dependencies.push(
-						AssetFactory.createContentScript({
-							position: 'head',
-							content: script.content,
-							attributes,
-						}),
-					);
-					continue;
-				}
-
 				if (!script.src) {
 					continue;
 				}
 
+				const attributes = normalizeAttributes(script.attributes);
 				const resolvedPath = path.resolve(componentDir, script.src);
 				const key = `file:${resolvedPath}:${JSON.stringify(attributes)}`;
 				if (seenKeys.has(key)) {

@@ -165,13 +165,32 @@ export type EcoComponentStylesheetEntry = {
 	attributes?: DependencyAttributes;
 };
 
-export type EcoComponentScriptEntry = {
-	src?: string;
-	content?: string;
-	attributes?: DependencyAttributes;
-	lazy?: DependencyLazyTrigger;
-	ssr?: boolean;
-};
+/**
+ * A Browser Script that `src` names, or an authored inline classic script.
+ *
+ * @remarks
+ * `content` is written into the document as a classic `<script>`, never `type="module"`, exactly as authored. It
+ * is never bundled or processed, so it cannot import: core rejects `import`, `export`, `import()`, `import.meta`
+ * and a top-level `await`, and a `type` attribute, when it resolves the declaration. Use it for code that must run
+ * before first paint, such as applying a stored theme, and keep every other script a file named by `src`.
+ * It runs again only when a navigation brings a head that does not already hold the same script, so it must be
+ * idempotent.
+ */
+export type EcoComponentScriptEntry =
+	| {
+			src: string;
+			content?: never;
+			attributes?: DependencyAttributes;
+			lazy?: DependencyLazyTrigger;
+			ssr?: boolean;
+	  }
+	| {
+			content: string;
+			src?: never;
+			attributes?: DependencyAttributes;
+			lazy?: never;
+			ssr?: never;
+	  };
 
 export type LazyTriggerRule =
 	| { 'on:idle': { scripts: string[] } }
@@ -355,6 +374,17 @@ export interface IHmrManager {
 	 * @param importerPath - Path relative imports resolve from.
 	 */
 	rewriteModuleImports(code: string, importerPath: string): Promise<string>;
+
+	/**
+	 * Returns the URL a module that imports the package `specifier` is served, the one every importer shares.
+	 *
+	 * @remarks
+	 * A script that links a package loads this URL instead of a copy bundled on its own, so it shares the package's
+	 * modules, React for one, with the modules that import it.
+	 *
+	 * @param importerPath - Path the specifier resolves from.
+	 */
+	resolveModuleUrl(specifier: string, importerPath: string): Promise<string>;
 
 	/**
 	 * Registers a custom HMR strategy.

@@ -24,6 +24,8 @@ Each Integration creates its own service in `setup()`, and calls it with itself 
 
 The service dispatches each asset to one of five processors by kind and source: content, file and node-module scripts, content and file stylesheets. It holds the only processed-asset cache, keyed by `getAssetDependencyKey`, the dependency identity that deduplication and the ledger use too. File outputs keep their source path, so development can check freshness.
 
+Two kinds of script skip that path. A **verbatim script**, which a `content` script entry declares, is an authored classic script: the service writes it as an inline head asset with `</script` and `<!--` escaped, whatever the cache or the ledger holds, so a sealed ledger needs no record of it. A **package script**, a node-module script whose `importPath` is a package specifier, is not bundled on its own in development: its processor asks the HMR manager for the URL an import of the package gets (`resolveModuleUrl`), so the script shares every module with the modules that import the package. An absolute path, an inline script and an unbundled script keep the bundling path.
+
 In development, each applied change batch is announced on the build-input index, and every service evicts the cached assets whose source or bundled inputs the batch touched. Shared layout styles are therefore not rebuilt per navigated page, and a bundle is never served after one of its imports changed.
 
 ## How a stylesheet is processed

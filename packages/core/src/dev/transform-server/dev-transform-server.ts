@@ -6,6 +6,8 @@ import { isEcopagesEnvEnabled } from '../../env.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { startupTrace } from '../../diagnostics/startup-trace.ts';
 import { DevTransformBundler } from './dev-transform-bundler.ts';
+import { collectImportSites } from './dev-transform-import-rewriter.ts';
+import { parseModuleSource } from '../../cache/module-parse-cache.ts';
 import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
 import { DevTransformInstallStamp } from './dev-transform-install-stamp.ts';
 import { getStylesheetKinds, type StylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
@@ -173,6 +175,21 @@ export class DevTransformServer {
 	async rewriteImports(code: string, importerPath: string): Promise<string> {
 		const rewritten = await this.bundler.rewriteImports(code, importerPath);
 		return rewritten.code;
+	}
+
+	/**
+	 * Returns the URL a bare import of `specifier` from the module at `importerPath` is served at.
+	 *
+	 * @remarks
+	 * It is the URL the import rewriter writes, so a script that links the package shares one module instance with
+	 * the modules that import it.
+	 */
+	async resolveImportUrl(specifier: string, importerPath: string): Promise<string> {
+		const source = `import ${JSON.stringify(specifier)};`;
+		const { code } = await this.bundler.rewriteImports(source, importerPath);
+		const [site] = collectImportSites(parseModuleSource(importerPath, code, { lang: 'js' }).program);
+		if (!site) throw new Error(`[dev-transform] Could not resolve ${specifier} from ${importerPath}.`);
+		return site.specifier;
 	}
 
 	private async resolveVendorBundlePlugins(): Promise<readonly EcoBuildPlugin[]> {

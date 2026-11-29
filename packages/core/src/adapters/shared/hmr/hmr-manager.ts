@@ -504,6 +504,10 @@ export class HmrManager implements IHmrManager {
 		return this.devTransformServer.rewriteImports(code, importerPath);
 	}
 
+	public resolveModuleUrl(specifier: string, importerPath: string): Promise<string> {
+		return this.devTransformServer.resolveImportUrl(specifier, importerPath);
+	}
+
 	/**
 	 * Scans the app's browser module graph and builds the complete vendor graph before the first response.
 	 *

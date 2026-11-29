@@ -10,9 +10,6 @@ const HtmlTemplate = eco.html<ReactNode>({
 		scripts: [
 			{
 				content: themeScript,
-				attributes: {
-					defer: '',
-				},
 			},
 		],
 	},

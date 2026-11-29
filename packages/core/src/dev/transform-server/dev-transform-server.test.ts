@@ -814,6 +814,18 @@ describe('DevTransformServer', () => {
 			expect(await readVendor(server, url)).toContain('"store-only"');
 		});
 
+		it('gives a script that links a package the URL an import of it gets', async () => {
+			const { rootDir, hostDir, server } = await createWorkspaceApp('dev-transform-vendor-script-url');
+			writePackageAt(path.join(hostDir, 'node_modules', 'bootstrap-lib'), 'bootstrap-lib', '1.0.0', 'boot');
+			const importer = path.join(hostDir, 'src', 'hydrate.js');
+
+			const url = await server.resolveImportUrl('bootstrap-lib', importer);
+
+			expect(url).toBe(await vendorUrlOf(server, importer, 'bootstrap-lib'));
+			expect(await readVendor(server, url)).toContain('"boot"');
+			expect(fs.existsSync(path.join(rootDir, 'node_modules', 'bootstrap-lib'))).toBe(false);
+		});
+
 		it('gives two installed versions of one package two vendor URLs', async () => {
 			const { rootDir, hostDir, config, server } = await createWorkspaceApp('dev-transform-vendor-versions');
 			writePackageAt(path.join(rootDir, 'node_modules', 'dup-lib'), 'dup-lib', '1.0.0', 'dup-one');

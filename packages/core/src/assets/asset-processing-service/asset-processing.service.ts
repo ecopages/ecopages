@@ -2,6 +2,7 @@ import { path } from '@ecopages/file-system/path';
 import { RESOLVED_ASSETS_DIR } from '../../constants.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
 import { isProductionRuntime } from '../../utils/runtime.ts';
+import { escapeInlineScript } from '../../utils/html-escaping.ts';
 import { keepsLastGoodOutput, reportAssetFailure } from './last-good-output.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import type { EcoPagesAppConfig, IHmrManager } from '../../config/internal-types.ts';
@@ -105,6 +106,29 @@ function describeAsset(dep: AssetDefinition): string {
  * The production prebuild uses it to collect scripts under the same dependency keys that rendering later
  * looks up in `AppRuntime.processedAssets`.
  */
+/** Whether `dep` is an authored classic script that is written into the document as it is. */
+function isVerbatimScript(dep: AssetDefinition): dep is ContentScriptAsset {
+	return dep.kind === 'script' && dep.source === 'content' && 'verbatim' in dep && dep.verbatim === true;
+}
+
+/**
+ * The inline asset of an authored classic script.
+ *
+ * @remarks
+ * Nothing processes, caches or records it, in development or production, so `ecopages start` writes it from the
+ * declaration it reads, and a sealed ledger needs no entry for it.
+ */
+function toVerbatimProcessedAsset(dep: ContentScriptAsset): ProcessedAsset {
+	return {
+		kind: 'script',
+		inline: true,
+		content: escapeInlineScript(dep.content),
+		position: dep.position,
+		attributes: dep.attributes,
+		packageRole: dep.packageRole,
+	};
+}
+
 export function prepareAssetDependencies(
 	deps: AssetDefinition[],
 	integration: AssetProcessingIntegration | undefined,
@@ -223,13 +247,19 @@ export class AssetProcessingService {
 		const preparedDeps = prepareAssetDependencies(deps, integration, this.config.rootDir);
 		const ledger = requireAppRuntime(this.config).processedAssets;
 		if (ledger.isSealed) {
-			return preparedDeps.map((dep) => this.requireRecordedAsset(dep));
+			return preparedDeps.map((dep) =>
+				isVerbatimScript(dep) ? toVerbatimProcessedAsset(dep) : this.requireRecordedAsset(dep),
+			);
 		}
 
 		fileSystem.ensureDir(path.join(this.config.absolutePaths.distDir, RESOLVED_ASSETS_DIR));
 		const prebuilt: ProcessedAsset[] = [];
 		const pending: AssetDefinition[] = [];
 		for (const dep of preparedDeps) {
+			if (isVerbatimScript(dep)) {
+				prebuilt.push(toVerbatimProcessedAsset(dep));
+				continue;
+			}
 			const asset = ledger.hasBrowserBuild && isBundleableScript(dep) ? this.lookupRecordedAsset(dep) : undefined;
 			if (asset) {
 				prebuilt.push(asset);
@@ -258,6 +288,7 @@ export class AssetProcessingService {
 		const processed = await this.processDependencies(deps, integration);
 		if (requireAppRuntime(this.config).processedAssets.isSealed) return processed;
 		return prepareAssetDependencies(deps, integration, this.config.rootDir).flatMap((dep) => {
+			if (isVerbatimScript(dep)) return [toVerbatimProcessedAsset(dep)];
 			const recorded = this.lookupRecordedAsset(dep);
 			return recorded
 				? [finalizeProcessedAsset(recorded, (asset) => this.resolveProcessedAssetSrcUrl(asset))]
@@ -889,7 +920,11 @@ export class AssetProcessingService {
 			'file',
 			new FileScriptProcessor({ appConfig, getHmrManager: () => service.getHmrManager() }),
 		);
-		service.registerProcessor('script', 'node-module', new NodeModuleScriptProcessor({ appConfig }));
+		service.registerProcessor(
+			'script',
+			'node-module',
+			new NodeModuleScriptProcessor({ appConfig, getHmrManager: () => service.getHmrManager() }),
+		);
 
 		service.registerProcessor('stylesheet', 'content', new ContentStylesheetProcessor({ appConfig }));
 		service.registerProcessor('stylesheet', 'file', new FileStylesheetProcessor({ appConfig }));

@@ -36,6 +36,7 @@ function createHmrAssetManager(runtimePath: string, enabled = true): IHmrManager
 		registerEntrypoint: vi.fn(),
 		registerScriptEntrypoint: vi.fn(),
 		rewriteModuleImports: vi.fn(),
+		resolveModuleUrl: vi.fn(),
 		registerStrategy: vi.fn(),
 		registerDevTransformContributor: vi.fn(),
 		setEnabled: vi.fn(),

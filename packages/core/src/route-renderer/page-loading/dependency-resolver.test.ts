@@ -881,7 +881,7 @@ describe('DependencyResolverService', () => {
 		}
 	});
 
-	it('should reject lazy script entry without src or content', async () => {
+	it('should reject lazy script entry without src', async () => {
 		const assetProcessingService = {
 			processDependencies: vi.fn(async () => [] as ProcessedAsset[]),
 		} as unknown as AssetProcessingService;
@@ -898,7 +898,7 @@ describe('DependencyResolverService', () => {
 				scripts: [
 					{
 						lazy: { 'on:idle': true },
-					},
+					} as never,
 				],
 			},
 		};
@@ -908,7 +908,28 @@ describe('DependencyResolverService', () => {
 		);
 	});
 
-	it('should resolve lazy triggers by group, including lazy content entries', async () => {
+	it('should reject a lazy script entry that carries content', async () => {
+		const service = new DependencyResolverService(appConfig, {
+			processDependencies: vi.fn(async () => [] as ProcessedAsset[]),
+		} as unknown as AssetProcessingService);
+		const component = ((_) => '<div></div>') as EcoComponent<Record<string, unknown>>;
+		component.config = {
+			identity: {
+				id: 'lazy-content-entry',
+				integration: 'react',
+				file: path.resolve('/app/components/lazy-content-entry/component.tsx'),
+			},
+			dependencies: {
+				scripts: [{ lazy: { 'on:idle': true }, content: 'console.log(1)' } as never],
+			},
+		};
+
+		await expect(service.processComponentDependencies([component], 'react')).rejects.toThrow(
+			DEPENDENCY_ERRORS.LAZY_SCRIPT_MISSING_SRC,
+		);
+	});
+
+	it('should resolve lazy triggers by group', async () => {
 		const assetProcessingService = {
 			processDependencies: vi.fn(async (deps: AssetDefinition[]) => {
 				return deps.map((dep, index) => {
@@ -942,7 +963,7 @@ describe('DependencyResolverService', () => {
 			dependencies: {
 				scripts: [
 					{ src: './idle.ts', lazy: { 'on:idle': true } },
-					{ content: 'console.log("visible")', lazy: { 'on:visible': '0.25' } },
+					{ src: './visible.ts', lazy: { 'on:visible': '0.25' } },
 				],
 			},
 		};
@@ -975,11 +996,11 @@ describe('DependencyResolverService', () => {
 			/^\/assets\/lazy\/file-\d+\.js$/,
 		);
 		expect(visibleRule && 'on:visible' in visibleRule ? visibleRule['on:visible'].scripts[0] : undefined).toMatch(
-			/^\/assets\/lazy\/content-\d+\.js$/,
+			/^\/assets\/lazy\/file-\d+\.js$/,
 		);
 	});
 
-	it('should emit object-form content scripts as inline non-bundled assets', async () => {
+	it('should emit object-form content scripts as verbatim inline assets', async () => {
 		let capturedDeps: AssetDefinition[] = [];
 		const assetProcessingService = {
 			processDependencies: vi.fn(async (deps: AssetDefinition[]) => {
@@ -1018,7 +1039,7 @@ describe('DependencyResolverService', () => {
 		);
 
 		expect(inlineScripts).toHaveLength(2);
-		expect(inlineScripts.every((s) => s.bundle === false)).toBe(true);
+		expect(inlineScripts.every((s) => s.bundle === false && s.verbatim === true)).toBe(true);
 		expect(inlineScripts.every((s) => s.position === 'head')).toBe(true);
 		expect(inlineScripts[0].attributes?.['data-eco-script']).toBe('theme');
 		expect(inlineScripts[1].attributes?.['data-eco-script']).toBe('announcement');

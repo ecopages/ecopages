@@ -69,6 +69,14 @@ export interface ContentScriptAsset extends ScriptAsset {
 	source: 'content';
 	content: string;
 	name?: string;
+	/**
+	 * Writes `content` into the document as an inline classic script as authored.
+	 *
+	 * @remarks
+	 * No processor reads it, and neither a cache nor the production asset ledger records it: it is a function of
+	 * the declaration that holds it. Build one with `AssetFactory.createVerbatimScript`.
+	 */
+	verbatim?: boolean;
 }
 
 export interface InlineContentScriptAsset extends ContentScriptAsset {

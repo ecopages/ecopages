@@ -410,7 +410,7 @@ describe('RouteRenderOrchestrator prepareRenderOptions', () => {
 		);
 	});
 
-	it('inlines the global injector bootstrap when resolved lazy triggers are present', async () => {
+	it('links the global injector bootstrap package when resolved lazy triggers are present', async () => {
 		const fixtureRootDir = path.join(path.cwd(), 'playground/react');
 		const ownerIntegration = { name: 'string' };
 		const { flow, processDependencies } = createOrchestrator({
@@ -444,8 +444,8 @@ describe('RouteRenderOrchestrator prepareRenderOptions', () => {
 			expect.arrayContaining([
 				expect.objectContaining({
 					name: 'ecopages-global-injector-bootstrap',
-					inline: true,
-					bundle: true,
+					source: 'node-module',
+					importPath: '@ecopages/core/global-injector-bootstrap',
 					attributes: { type: 'module' },
 				}),
 			]),

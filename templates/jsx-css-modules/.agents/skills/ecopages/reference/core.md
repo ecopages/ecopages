@@ -75,7 +75,7 @@ In files declaring `eco.component()`, `eco.layout()`, `eco.html()`, or `eco.page
 
 **What remains explicit:**
 
-- **Browser scripts:** Declare in `dependencies.scripts`. Bundled Browser Script files can import local `.json` files as ES modules, including `with { type: 'json' }`. These imports update when the data changes in development. Use `{ src, ssr: true }` when the script registers a custom element that must SSR (Lit and Ecopages JSX Radiant hosts). `lazy` controls browser timing only.
+- **Browser scripts:** Declare in `dependencies.scripts`. Bundled Browser Script files can import local `.json` files as ES modules, including `with { type: 'json' }`. These imports update when the data changes in development. Use `{ src, ssr: true }` when the script registers a custom element that must SSR (Lit and Ecopages JSX Radiant hosts). `lazy` controls browser timing only. Code that must run before first paint, such as applying a stored theme, goes in `{ content }` on the Html shell: it is written into the `<head>` as an authored classic script, so it cannot import (move that to a `.script.ts` and use `src`) and cannot combine with `src`, `lazy` or `ssr`.
 - **`export *` barrels & packages:** `export * from ...` and external packages are not followed. Use explicit `dependencies.components` for these. Named `export { Counter } from './counter'` barrels are discovered.
 
 ```tsx

@@ -5,7 +5,7 @@ const themeScript = `(function(){const s=localStorage.getItem('theme');const p=s
 
 const HtmlTemplate = eco.html({
 	dependencies: {
-		scripts: [{ content: themeScript, attributes: { defer: '' } }],
+		scripts: [{ content: themeScript }],
 	},
 
 	render: ({ children, metadata, headContent, language = 'en' }) => {

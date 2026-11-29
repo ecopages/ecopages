@@ -26,8 +26,10 @@ import {
 
 export const DEPENDENCY_ERRORS = {
 	INVALID_STYLESHEET_ENTRY: 'Invalid stylesheet dependency entry: expected src or content',
-	INVALID_SCRIPT_ENTRY: 'Invalid script dependency entry: expected src or content',
-	LAZY_SCRIPT_MISSING_SRC: 'Lazy script dependency entry in dependencies.scripts requires a src value',
+	INVALID_SCRIPT_ENTRY:
+		'Invalid script dependency entry: expected `src`, a file in a `.script.ts`, or `content`, an authored classic script',
+	LAZY_SCRIPT_MISSING_SRC:
+		'A lazy script dependency entry in dependencies.scripts requires a `src` file and cannot carry `content`',
 } as const;
 
 function resolveLazyScripts(appConfig: EcoPagesAppConfig, componentDir: string, scripts: string[]): string {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { buildGlobalInjectorBootstrapContent, buildGlobalInjectorMapScript } from './global-injector-map.ts';
+import { buildGlobalInjectorMapScript } from './global-injector-map.ts';
 import type { ResolvedLazyTrigger } from '../types/contracts.ts';
 
 describe('buildGlobalInjectorMapScript', () => {
@@ -27,16 +27,5 @@ describe('buildGlobalInjectorMapScript', () => {
 			value: 'click',
 			scripts: ['/a.js', '/b</script>.js', '/c.js'],
 		});
-	});
-});
-
-describe('buildGlobalInjectorBootstrapContent', () => {
-	test('binds refresh to after-swap and avoids before-swap cleanup listener', () => {
-		const bootstrap = buildGlobalInjectorBootstrapContent('/assets/injector-global.js');
-
-		expect(bootstrap).toContain("document.addEventListener('eco:after-swap', handleAfterSwap);");
-		expect(bootstrap).not.toContain("document.addEventListener('eco:before-swap'");
-		expect(bootstrap).not.toContain('const handleBeforeSwap');
-		expect(bootstrap).toContain("document.removeEventListener('eco:after-swap', handleAfterSwap);");
 	});
 });

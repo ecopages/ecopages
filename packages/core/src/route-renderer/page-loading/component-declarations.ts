@@ -90,7 +90,13 @@ export class ComponentDeclarationStore {
 		const stylesheetEntries = config.dependencies?.stylesheets ?? [];
 		const scriptEntries = config.dependencies?.scripts ?? [];
 		const discovered = resolveDiscoveredStylesheets(config, rootDir);
-		const assets = declareAssetEntries({ stylesheetEntries, scriptEntries, componentDir: dir, errors });
+		const assets = declareAssetEntries({
+			stylesheetEntries,
+			scriptEntries,
+			componentDir: dir,
+			componentFile: identityFile,
+			errors,
+		});
 		const lazyScripts = declareLazyScriptEntries({
 			scriptEntries,
 			rootDir,

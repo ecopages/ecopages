@@ -114,6 +114,24 @@ describe('scanBrowserGraphEntries', () => {
 		expect(visited).not.toContain('server.helper.server.ts');
 	});
 
+	it('enumerates a bare import of a package stylesheet or data file, which the dev server vendors like any package file', async () => {
+		const rootDir = createAppRoot('dev-scan-package-files');
+		fs.mkdirSync(path.join(rootDir, 'src', 'pages'), { recursive: true });
+		fs.writeFileSync(path.join(rootDir, 'node_modules', 'page-lib', 'button.module.css'), '.kit { color: red; }');
+		fs.writeFileSync(path.join(rootDir, 'node_modules', 'page-lib', 'data.json'), '{"count":1}');
+		fs.writeFileSync(
+			path.join(rootDir, 'src', 'pages', 'index.tsx'),
+			"import styles from 'page-lib/button.module.css';\nimport data from 'page-lib/data.json';\nexport default [styles, data];\n",
+		);
+
+		const scan = await scanBrowserGraphEntries({
+			projectRoot: rootDir,
+			entryFiles: [path.join(rootDir, 'src', 'pages', 'index.tsx')],
+		});
+
+		expect(sourceLabels(scan, 'src/pages')).toEqual(['page-lib/button.module.css', 'page-lib/data.json']);
+	});
+
 	it('walks a workspace-linked package file a bare import resolves to', async () => {
 		const rootDir = createAppRoot('dev-scan-workspace');
 		const packageDir = path.join(rootDir, 'packages', 'shell');

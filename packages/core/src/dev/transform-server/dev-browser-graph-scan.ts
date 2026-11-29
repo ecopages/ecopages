@@ -36,10 +36,11 @@ const SERVER_ONLY_ROLE_SEGMENT = '.server.';
  * @remarks
  * The scan reads each entry file and follows its static imports through project modules, stopping at
  * what the browser never reaches: a bare specifier itself (the vendor build follows its own imports), a
- * Node builtin, a `.server.` Role Suffix, and anything that is not browser module source. A bare import
- * whose specifier resolves to a project source file, such as a linked workspace package the dev
- * transform serves at an `@fs` URL, is both recorded as a vendor entry and followed, so its own imports
- * are enumerated from its directory.
+ * Node builtin, a `.server.` Role Suffix, and project files that are not browser module source. Every bare
+ * import is recorded as a vendor entry, whatever file it resolves to, since the dev transform sends each one to
+ * the vendor graph: a package stylesheet or data file is an entry like a package module. A bare import whose
+ * specifier resolves to a project source file, such as a linked workspace package the dev transform serves at an
+ * `@fs` URL, is also followed, so its own imports are enumerated from its directory.
  *
  * A file the scan cannot parse, such as a JavaScript module with a syntax error, is reported in
  * `unreadable` and left out: its imports are discovered the way they were before the scan, when the
@@ -111,15 +112,16 @@ function followImportSite(
 
 	const isProjectSpecifier =
 		site.specifier.startsWith('.') || !isBarePackageImportSpecifier(site.specifier, projectRoot);
-	const resolvedPath = isProjectSpecifier
-		? resolveProjectModulePath(projectRoot, modulePath, site.specifier)
-		: (resolveBarePackageBrowserEntry(projectRoot, site.specifier, resolveDir)?.path ??
-			recordEntrySource(entrySources, site.specifier, resolveDir));
-	if (!resolvedPath || !isBrowserModuleSource(resolvedPath)) return undefined;
+	if (isProjectSpecifier) {
+		const resolvedPath = resolveProjectModulePath(projectRoot, modulePath, site.specifier);
+		return resolvedPath && isBrowserModuleSource(resolvedPath) ? resolvedPath : undefined;
+	}
 
-	if (!isProjectSpecifier) recordEntrySource(entrySources, site.specifier, resolveDir);
-	if (isProjectSpecifier || isWorkspaceSource(resolvedPath)) return resolvedPath;
-	return undefined;
+	recordEntrySource(entrySources, site.specifier, resolveDir);
+	const resolvedPath = resolveBarePackageBrowserEntry(projectRoot, site.specifier, resolveDir)?.path;
+	return resolvedPath && isBrowserModuleSource(resolvedPath) && isWorkspaceSource(resolvedPath)
+		? resolvedPath
+		: undefined;
 }
 
 function recordEntrySource(

@@ -13,12 +13,6 @@ export default defineConfig({
 	test: {
 		name: 'docs-starter',
 		environment: 'node',
-		/**
-		 * @remarks
-		 * `scripts/generate-llm-docs.test.ts` reads the whole docs tree and passes the 5s default only with
-		 * spare CPU, which a full `test:vitest` run does not leave it.
-		 */
-		testTimeout: 20_000,
 		include: ['scripts/**/*.test.ts', 'src/lib/docs/**/*.test.ts', 'src/includes/**/*.test.tsx'],
 	},
 });

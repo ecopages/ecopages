@@ -116,7 +116,8 @@ describe('ServerRouteHandler', () => {
 			const routeResponse = await handler.handleResponse(routeRequest, {});
 			expect(routeResponse.status).toBe(200);
 			expect(await routeResponse.text()).toBe('Matched Content');
-			expect(matchRequest).toHaveBeenCalledExactlyOnceWith('http://localhost/v1.2', ['v1.2']);
+			expect(matchRequest).toHaveBeenCalledWith('http://localhost/v1.2', ['v1.2']);
+			expect(routeResponse.headers.has('Vary')).toBe(false);
 			expect(FileSystemResponseMatcher.handleMatch).toHaveBeenCalledExactlyOnceWith(routeMatch, routeRequest);
 
 			const assetRequest = new Request('http://localhost/assets/app.js', {
@@ -126,8 +127,59 @@ describe('ServerRouteHandler', () => {
 
 			expect(assetResponse.status).toBe(404);
 			expect(await assetResponse.text()).toBe('Not Found');
-			expect(matchRequest).toHaveBeenCalledOnce();
 			expect(FileSystemResponseMatcher.handleNoMatch).toHaveBeenCalledWith('/assets/app.js', assetRequest);
+		});
+
+		it.each([
+			['text/markdown', 'Endpoint Content'],
+			['text/markdown;q=0.3, text/html;q=0.7', 'Matched Content'],
+			['text/html;q=0.2, text/*;q=0.8', 'Endpoint Content'],
+			['text/markdown;q=0, text/*;q=0.9', 'Matched Content'],
+			['text/markdown, text/html', 'Matched Content'],
+			['*/*', 'Matched Content'],
+			[null, 'Matched Content'],
+		])('negotiates a Page with a Markdown twin for Accept %s', async (accept, expected) => {
+			const { Router, FileSystemResponseMatcher, EndpointRouteHandler } = createMockDependencies();
+			const handler = new ServerRouteHandler({
+				router: Router,
+				fileSystemResponseMatcher: FileSystemResponseMatcher,
+				endpointRouteHandler: EndpointRouteHandler,
+			});
+			vi.spyOn(Router, 'matchRequest').mockImplementation((url) => {
+				const { pathname } = new URL(url);
+				if (pathname === '/docs/intro.md') {
+					return {
+						...endpointMatch,
+						requestedPathname: pathname,
+						templateRoute: { ...endpointMatch.templateRoute, pathname: '/docs/[...slug].md' },
+					};
+				}
+				if (pathname !== '/docs/intro') return null;
+				return {
+					...endpointMatch,
+					requestedPathname: pathname,
+					templateRoute: { ...endpointMatch.templateRoute, role: 'page', pathname: '/docs/[...slug]' },
+				};
+			});
+			const respond = (body: string) =>
+				Promise.resolve(new Response(body, { headers: { Vary: 'Accept-Encoding' } }));
+			vi.spyOn(FileSystemResponseMatcher, 'handleMatch').mockImplementation(() => respond('Matched Content'));
+			vi.spyOn(EndpointRouteHandler, 'handleMatch').mockImplementation(() => respond('Endpoint Content'));
+
+			const response = await handler.handleResponse(
+				new Request('http://localhost/docs/intro?x=1', {
+					headers: accept ? { Accept: accept } : undefined,
+				}),
+				{},
+			);
+
+			expect(await response.text()).toBe(expected);
+			expect(response.headers.get('Vary')).toBe('Accept-Encoding, Accept');
+			if (expected === 'Endpoint Content') {
+				expect(vi.mocked(EndpointRouteHandler.handleMatch).mock.calls[0]?.[1].url).toBe(
+					'http://localhost/docs/intro.md?x=1',
+				);
+			}
 		});
 
 		it.each([

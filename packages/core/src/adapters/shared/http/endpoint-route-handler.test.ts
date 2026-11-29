@@ -21,6 +21,7 @@ function createHandler(module: Record<string, unknown>) {
 			getCacheService: () => null,
 		}),
 		importServerModule: async () => module,
+		staticOutputDir: '/app/dist/client',
 	});
 }
 

@@ -112,4 +112,4 @@ Read only the modules relevant to the task. Each file is one level deep from thi
 
 ## Resources
 
-Start with this skill pack. Full docs index: [llms.txt](/llms.txt); page exports under `/docs-llm/<section>/<slug>.md`.
+Start with this skill pack. Full docs index: [llms.txt](/llms.txt); page exports under `/docs/<section>/<slug>.md`.

@@ -89,6 +89,7 @@ export class ServerRequestPipeline {
 		this.endpointRouteHandler = new EndpointRouteHandler({
 			apiRequestPipeline: this.apiRequestPipeline,
 			importServerModule: this.importEndpointModule,
+			staticOutputDir: this.appConfig.absolutePaths?.distDir,
 		});
 		this.watchMode = options.watch ?? false;
 		this.runInRequestBuildScope = options.runInRequestBuildScope ?? ((operation) => operation());
@@ -407,6 +408,17 @@ export class ServerRequestPipeline {
 	 */
 	public listPageSourceFiles(): readonly string[] {
 		return this.router ? this.router.listPageSourceFiles() : [];
+	}
+
+	/**
+	 * Writes the files an Endpoint lists with `paths`.
+	 *
+	 * @remarks
+	 * Route handling owns the routes, so a pipeline that never initialized it has none to export.
+	 */
+	public async exportStaticEndpoints(runtimeOrigin: string): Promise<void> {
+		if (!this.router) return;
+		await this.endpointRouteHandler.exportStaticResponses(this.router, runtimeOrigin);
 	}
 
 	/**

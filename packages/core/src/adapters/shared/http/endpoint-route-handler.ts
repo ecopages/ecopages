@@ -1,5 +1,20 @@
-import type { RouteMatch, TemplateRoute } from '../../../router/server/route-registry.ts';
-import { segmentPathPatternKey } from '../../../router/server/segment-path-matcher.ts';
+import { fileSystem } from '@ecopages/file-system';
+import { path } from '@ecopages/file-system/path';
+import type {
+	PathsContext,
+	RouteMatch,
+	RouteParams,
+	RouteRegistry,
+	TemplateRoute,
+} from '../../../router/server/route-registry.ts';
+import {
+	buildSegmentPath,
+	compileSegmentPattern,
+	hasLiteralRouteExtension,
+	parseSegmentPath,
+	segmentPathPatternKey,
+} from '../../../router/server/segment-path-matcher.ts';
+import { isProductionRuntime } from '../../../env.ts';
 import {
 	API_HANDLER_METHODS,
 	type ApiHandler,
@@ -8,6 +23,7 @@ import {
 } from '../../../types/contracts.ts';
 import { invariant } from '../../../utils/invariant.ts';
 import type { ApiRequestPipeline } from './api-request-pipeline.ts';
+import { serveDistFile } from './dist-file-handler.ts';
 
 type EndpointHandler = ApiHandler<string, Request, unknown>;
 
@@ -19,11 +35,26 @@ export type EndpointRequestContext = {
 
 export type EndpointRouteHandlerOptions = {
 	apiRequestPipeline: ApiRequestPipeline<Request, unknown>;
+	/** The build output an endpoint's listed paths are written to and served from in production. */
+	staticOutputDir?: string;
 	/** The server-module loader Pages use, so a dev save drops the cached endpoint module. */
 	importServerModule: (filePath: string) => Promise<Record<string, unknown>>;
 };
 
 type EndpointFile = Pick<TemplateRoute, 'pathname' | 'filePath'>;
+type EndpointPaths = (
+	context: PathsContext,
+) => readonly { params: RouteParams }[] | Promise<readonly { params: RouteParams }[]>;
+
+function readEndpointPaths(module: Record<string, unknown>, route: EndpointFile): EndpointPaths | undefined {
+	if (module.paths === undefined) return undefined;
+	invariant(typeof module.paths === 'function', `${route.filePath}: the endpoint paths export must be a function.`);
+	invariant(
+		hasLiteralRouteExtension(compileSegmentPattern(route.pathname, 'filesystem')),
+		`${route.filePath}: an endpoint that exports paths needs a literal file extension in its route.`,
+	);
+	return module.paths as EndpointPaths;
+}
 
 function isApiHandler(value: unknown): value is EndpointHandler {
 	return (
@@ -120,18 +151,71 @@ export function findExplicitRoutesOnEndpoints(
 export class EndpointRouteHandler {
 	private readonly apiRequestPipeline: ApiRequestPipeline<Request, unknown>;
 	private readonly importServerModule: EndpointRouteHandlerOptions['importServerModule'];
+	private readonly staticOutputDir: EndpointRouteHandlerOptions['staticOutputDir'];
 
-	constructor({ apiRequestPipeline, importServerModule }: EndpointRouteHandlerOptions) {
+	constructor({ apiRequestPipeline, importServerModule, staticOutputDir }: EndpointRouteHandlerOptions) {
 		this.apiRequestPipeline = apiRequestPipeline;
 		this.importServerModule = importServerModule;
+		this.staticOutputDir = staticOutputDir;
+	}
+
+	/** The build output, which listing and serving endpoint paths requires. */
+	private requireStaticOutputDir(): string {
+		invariant(
+			this.staticOutputDir !== undefined,
+			'Exporting or serving a listed endpoint path requires the build output directory.',
+		);
+		return this.staticOutputDir;
+	}
+
+	/** Exports the GET response of each path explicitly listed by an Endpoint. */
+	async exportStaticResponses(router: RouteRegistry, runtimeOrigin: string): Promise<void> {
+		for (const route of router.templateRoutes) {
+			if (route.role !== 'endpoint') continue;
+			const module = await this.importServerModule(route.filePath);
+			const paths = readEndpointPaths(module, route);
+			if (!paths) continue;
+			const staticOutputDir = this.requireStaticOutputDir();
+			const get = readEndpointHandlers(module, route).get('GET');
+			invariant(get !== undefined, `${route.filePath}: exporting endpoint paths requires a GET handler.`);
+			invariant(
+				get.middleware === undefined && get.schema === undefined,
+				`${route.filePath}: exporting endpoint paths requires a GET handler without middleware or a schema.`,
+			);
+
+			for (const { params } of await paths({ appConfig: router.appConfig, runtimeOrigin })) {
+				const url = new URL(runtimeOrigin);
+				url.pathname = buildSegmentPath(route.pathname, params, 'filesystem');
+				const segments = parseSegmentPath(url.pathname);
+				const match = router.matchRequest(url.href, segments);
+				invariant(
+					match?.templateRoute.filePath === route.filePath &&
+						segments.every((segment) => !/[/\\]/u.test(segment) && segment !== '.' && segment !== '..'),
+					`${route.filePath}: "${url.pathname}" is not a file path owned by this Endpoint.`,
+				);
+				const output = path.resolve(staticOutputDir, ...segments);
+				invariant(
+					path.isWithin(staticOutputDir, output) && !fileSystem.exists(output),
+					`${route.filePath}: the endpoint export "${url.pathname}" collides with ${output}.`,
+				);
+				const response = await this.apiRequestPipeline.execute(new Request(url), match.params, get, undefined);
+				invariant(
+					response.status === 200,
+					`${route.filePath}: exporting "${url.pathname}" requires HTTP 200, got ${response.status}.`,
+				);
+				fileSystem.write(output, Buffer.from(await response.arrayBuffer()));
+			}
+		}
 	}
 
 	async handleMatch(match: RouteMatch, request: Request, context: EndpointRequestContext): Promise<Response> {
 		const { errorHandler, serverInstance } = context;
 		let handlers: ReadonlyMap<ApiHandlerMethod, EndpointHandler>;
+		let exported: boolean;
 		try {
 			const module = await this.importServerModule(match.templateRoute.filePath);
 			handlers = readEndpointHandlers(module, match.templateRoute);
+			exported = readEndpointPaths(module, match.templateRoute) !== undefined;
 		} catch (error) {
 			return await this.apiRequestPipeline.handleError(error, {
 				request,
@@ -142,6 +226,13 @@ export class EndpointRouteHandler {
 		}
 
 		const requestMethod = request.method.toUpperCase();
+		if (exported && isProductionRuntime() && (requestMethod === 'GET' || requestMethod === 'HEAD')) {
+			invariant(
+				this.staticOutputDir !== undefined,
+				'Serving a listed endpoint path requires the build output directory.',
+			);
+			return await serveDistFile(request, { distDir: this.staticOutputDir, watchMode: false });
+		}
 		const method = API_HANDLER_METHODS.find((candidate) => candidate === requestMethod);
 		const handler = method && handlers.get(method);
 		if (!handler) {

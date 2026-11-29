@@ -20,6 +20,7 @@ import { findIntegrationForFile, findLongestExtension } from '../../plugins/find
 import {
 	buildSegmentPath,
 	compileSegmentPattern,
+	hasLiteralRouteExtension,
 	matchParsedSegmentPath,
 	parseSegmentPath,
 	segmentPathLooseness,
@@ -104,6 +105,33 @@ const ROUTE_PRIORITY: Record<RouteKind, number> = {
 	'catch-all': 2,
 };
 
+type RouteMatcher = {
+	route: TemplateRoute;
+	pattern: SegmentPattern<'filesystem'>;
+	claimsFileExtension: boolean;
+};
+
+function createRouteMatchers(routes: readonly TemplateRoute[]): RouteMatcher[] {
+	return routes.map((route) => {
+		const pattern = compileSegmentPattern(route.pathname, 'filesystem');
+		return { route, pattern, claimsFileExtension: hasLiteralRouteExtension(pattern) };
+	});
+}
+
+function findRouteMatch(matchers: readonly RouteMatcher[], segments: ParsedSegmentPath) {
+	for (const { route, pattern } of matchers) {
+		const params = matchParsedSegmentPath(pattern, segments);
+		if (params) return { route, params };
+	}
+	return null;
+}
+
+function rankFileMatchers(matchers: readonly RouteMatcher[]): RouteMatcher[] {
+	return matchers
+		.filter(({ claimsFileExtension }) => claimsFileExtension)
+		.sort((left, right) => right.pattern.score - left.pattern.score);
+}
+
 export class RouteRegistry {
 	private readonly fallbackOrigin: string;
 	readonly appConfig: EcoPagesAppConfig;
@@ -112,7 +140,8 @@ export class RouteRegistry {
 	readonly buildMode: boolean;
 	private readonly pageModuleAdapter: RouteRegistryPageModuleAdapter;
 	private templateRouteList: TemplateRoute[] = [];
-	private routeMatchers: Array<{ route: TemplateRoute; pattern: SegmentPattern<'filesystem'> }> = [];
+	private routeMatchers: RouteMatcher[] = [];
+	private fileRouteMatchers: RouteMatcher[] = [];
 	private readonly reloadListeners = new Set<() => void>();
 
 	constructor(options: RouteRegistryOptions) {
@@ -153,17 +182,42 @@ export class RouteRegistry {
 
 	async init(): Promise<void> {
 		const productionRoutes = isProductionRuntime() ? loadProductionTemplateRoutes(this.appConfig) : undefined;
-		this.useTemplateRoutes(productionRoutes ?? (await this.scanTemplateRoutes()));
+		const routes = productionRoutes ?? (await this.scanTemplateRoutes());
+		const matchers = createRouteMatchers(routes);
+		const fileMatchers = rankFileMatchers(matchers);
+		if (!productionRoutes) this.checkPublicAssets(fileMatchers);
+		this.useTemplateRoutes(routes, matchers, fileMatchers);
 		appLogger.debug('RouteRegistry initialized', this.templateRouteList);
 	}
 
 	/** Sets the routes in match order, parsing each pattern once instead of per request. */
-	private useTemplateRoutes(routes: TemplateRoute[]): void {
+	private useTemplateRoutes(
+		routes: TemplateRoute[],
+		matchers: readonly RouteMatcher[] = createRouteMatchers(routes),
+		fileMatchers: readonly RouteMatcher[] = rankFileMatchers(matchers),
+	): void {
 		this.templateRouteList = routes;
-		this.routeMatchers = routes.map((route) => ({
-			route,
-			pattern: compileSegmentPattern(route.pathname, 'filesystem'),
-		}));
+		this.routeMatchers = [...matchers];
+		this.fileRouteMatchers = [...fileMatchers];
+	}
+
+	private checkPublicAssets(fileMatchers: readonly RouteMatcher[]): void {
+		const publicDir = this.appConfig.absolutePaths?.publicDir;
+		if (fileMatchers.length === 0 || !publicDir || !fileSystem.exists(publicDir)) return;
+		for (const { name, isDirectory } of fileSystem.readdir(publicDir, { recursive: true })) {
+			if (!isDirectory) this.assertNoPublicAssetClash(path.join(publicDir, name), fileMatchers);
+		}
+	}
+
+	public assertNoPublicAssetClash(
+		assetPath: string,
+		fileMatchers: readonly RouteMatcher[] = this.fileRouteMatchers,
+	): void {
+		const file = path.relative(this.appConfig.absolutePaths.publicDir, assetPath);
+		const match = findRouteMatch(fileMatchers, file.split('/'));
+		if (match) {
+			throw new Error(`${match.route.filePath} and ${assetPath} both claim "/${file}". Rename one of them.`);
+		}
 	}
 
 	async reload(): Promise<void> {
@@ -181,30 +235,40 @@ export class RouteRegistry {
 		};
 	}
 
+	/**
+	 * Whether a request's final path segment names a static asset file, which only a route that claims
+	 * the extension may answer.
+	 *
+	 * @remarks
+	 * A segment without a dot has no extension, so `/api/html` and `/v1.2` are not asset names even
+	 * though their only dot-free spelling matches an entry of the extension list.
+	 */
+	private isStaticAssetSegment(segment: string): boolean {
+		return segment.includes('.') && hasKnownStaticExtension(segment);
+	}
+
 	matchRequest(requestUrl: string, parsedPathSegments?: ParsedSegmentPath): RouteMatch | null {
 		const url = new URL(requestUrl);
 		const requestedPathname = normalizePathname(url.pathname);
 		const pathSegments = parsedPathSegments ?? parseSegmentPath(requestedPathname);
-		const query = this.getSearchParams(url);
-
-		for (const { route, pattern } of this.routeMatchers) {
-			const params = matchParsedSegmentPath(pattern, pathSegments);
-			if (params) {
-				return {
-					requestedPathname,
-					templateRoute: route,
-					params,
-					query,
-				};
+		const finalSegment = pathSegments.at(-1) ?? '';
+		const fileMatch = finalSegment.includes('.') ? findRouteMatch(this.fileRouteMatchers, pathSegments) : null;
+		const match =
+			fileMatch ??
+			(this.isStaticAssetSegment(finalSegment) ? null : findRouteMatch(this.routeMatchers, pathSegments));
+		return (
+			match && {
+				requestedPathname,
+				templateRoute: match.route,
+				params: match.params,
+				query: this.getSearchParams(url),
 			}
-		}
-
-		return null;
+		);
 	}
 
 	/**
 	 * Orders two dynamic or two catch-all routes by the specificity of their
-	 * pattern segments, the catch-all segment itself left out.
+	 * pattern segments, including a literal suffix on a catch-all.
 	 *
 	 * @remarks
 	 * Segments are compared from left to right because an earlier literal
@@ -382,10 +446,6 @@ export class RouteRegistry {
 				invariant(false, `${duplicate.filePath} and ${filePath} both define ${route}. Keep one of them.`);
 			}
 			routesByKey.set(routeKey, { pathname: routePathname, filePath });
-			invariant(
-				role === 'page' || !hasKnownStaticExtension(routePathname),
-				`${filePath}: the endpoint "${routePathname}" ends in a static file extension, so no request reaches it. Register that URL in app.ts instead.`,
-			);
 			const owner =
 				role === 'page' && kind !== 'exact'
 					? findIntegrationForFile(this.appConfig.integrations, filePath)

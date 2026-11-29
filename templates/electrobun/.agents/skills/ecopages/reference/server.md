@@ -113,7 +113,7 @@ export const loginRedirect = defineGet({
 
 ## Registering handlers
 
-Register prebuilt `defineApiHandler` / `defineGet` declarations with `app.add()` and groups with `app.group()`. Use `app.get(path, handler)` for an Explicit Route defined inline in `app.ts`. For `app.onError`, `HttpError` (`@ecopages/core/errors`), `app.static`, `app.notFound` and `app.serverError`, see [/docs-llm/server/explicit-routing.md](/docs-llm/server/explicit-routing.md).
+Register prebuilt `defineApiHandler` / `defineGet` declarations with `app.add()` and groups with `app.group()`. Use `app.get(path, handler)` for an Explicit Route defined inline in `app.ts`. For `app.onError`, `HttpError` (`@ecopages/core/errors`), `app.static`, `app.notFound` and `app.serverError`, see [/docs/server/explicit-routing.md](/docs/server/explicit-routing.md).
 
 ```typescript
 import { createApp } from '@ecopages/core/create-app';
@@ -145,11 +145,12 @@ export const GET = defineGet({
 - A method the file does not export answers `405` with an `Allow` header. `HEAD` is not answered from `GET`, and `OPTIONS` is not added; export `OPTIONS` for a CORS preflight.
 - A missing method export, a non-handler export, a handler built for another method, or a set `path` fails `ecopages build`; in dev, the file's first request answers `500`. The build imports each file, so its top-level code runs at build time.
 - Two files on the same route fail at startup, whatever the parameter names.
-- A URL that ends in a static file extension (`feed.xml`, `report.json`) cannot be an endpoint file; register it as an Explicit Route in `app.ts`.
+- A route can carry a literal file extension: a static name (`feed.xml.api.ts` serves `/feed.xml`), a suffix after a param (`[handle].md.api.ts` serves `/products/<handle>.md`), or a suffixed catch-all (`[...slug].md.api.ts` serves nested paths like `/docs/core/routing.md`). An endpoint that lists `paths` (same shape as a Page's) writes each listed path at build and serves the written file for GET and HEAD in production; its GET must be plain (no middleware or schema). The route must not collide with a `public/` asset: both the build and dev fail naming the file and the asset.
+- In server deployments and dev, a request whose `Accept` prefers `text/markdown` over `text/html` (respecting q-values) gets the response of the matching `.md` route when one exists, and every response for a path that has a twin carries `Vary: Accept`.
 - An Explicit Route on the same URL answers its methods first, and startup warns.
 - Dev reloads the file on save. The build emits the server bundle (`dist/server/`) for `ecopages start`; `ecopages preview` does not serve endpoints.
 
-Full rules: [/docs-llm/server/endpoint-files.md](/docs-llm/server/endpoint-files.md).
+Full rules: [/docs/server/endpoint-files.md](/docs/server/endpoint-files.md).
 
 ## Pages vs views
 

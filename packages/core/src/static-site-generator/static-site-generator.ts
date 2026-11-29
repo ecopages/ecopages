@@ -47,7 +47,11 @@ import type { PlannedRouteInstance } from '../route-renderer/orchestration/integ
 import type { PlannedRoutePreparation } from '../route-renderer/orchestration/route-pipeline/route-render-orchestrator.ts';
 import { resolveSitemapLocations } from './sitemap-routes.ts';
 import { toEcopagesRouteInfo } from '../utils/ecopages-route-info.ts';
-import { buildSegmentPath } from '../router/server/segment-path-matcher.ts';
+import {
+	buildSegmentPath,
+	compileSegmentPattern,
+	hasLiteralRouteExtension,
+} from '../router/server/segment-path-matcher.ts';
 import { normalizePathname } from '../utils/path-pattern.ts';
 import { ErrorPageRenderer } from '../route-renderer/error-pages/error-page-renderer.ts';
 import { isDynamicPage } from '../eco/page-data-hooks.ts';
@@ -221,8 +225,16 @@ export class StaticSiteGenerator {
 		fileSystem.write(path.join(this.getExportDir(), fileName), renderSitemap(locations));
 	}
 
-	private writeStaticOutput(routePath: string, contents: string | Buffer, sourceFile?: string): string {
-		const outputPath = this.getOutputPath(routePath, sourceFile);
+	private writeStaticOutput(
+		routePath: string,
+		contents: string | Buffer,
+		sourceFile?: string,
+		templatePathname?: string,
+	): string {
+		const outputPath =
+			templatePathname && hasLiteralRouteExtension(compileSegmentPattern(templatePathname, 'filesystem'))
+				? path.join(this.getExportDir(), routePath)
+				: this.getOutputPath(routePath, sourceFile);
 		fileSystem.ensureDir(path.dirname(outputPath));
 		fileSystem.write(outputPath, contents);
 		return outputPath;
@@ -231,6 +243,7 @@ export class StaticSiteGenerator {
 	private async writeStaticPageArtifact(options: {
 		pathname: string;
 		sourceFile?: string;
+		templatePathname?: string;
 		createContents: () => Promise<string | Buffer | null>;
 		activeStaticPathnames?: Set<string>;
 		onSuccessfulExport?: () => Promise<void>;
@@ -240,7 +253,7 @@ export class StaticSiteGenerator {
 			return;
 		}
 
-		this.writeStaticOutput(options.pathname, contents, options.sourceFile);
+		this.writeStaticOutput(options.pathname, contents, options.sourceFile, options.templatePathname);
 		options.activeStaticPathnames?.add(options.pathname);
 		await options.onSuccessfulExport?.();
 	}
@@ -362,6 +375,7 @@ export class StaticSiteGenerator {
 				await this.writeStaticPageArtifact({
 					pathname: route.pathname,
 					sourceFile: route.templateRoute.filePath,
+					templatePathname: route.templateRoute.pathname,
 					activeStaticPathnames,
 					onSuccessfulExport: () =>
 						this.considerSitemapEligibility({

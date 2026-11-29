@@ -75,6 +75,23 @@ The base contract keeps configuration reads separate from runtime work:
 
 A browser runtime the Integration's generated scripts import, such as a framework package, needs no declaration: it resolves like any other import, bundled into the app-wide build in production and served from the vendor graph in development.
 
+In `ecopages dev`, the vendor graph is built once from what the app's browser modules import statically, before the first response, and afterwards only changes when a file or dependency changes. Generated code — a script whose source the Integration produces while rendering — is invisible to that discovery, so declare every package such code imports through a `DevTransformBundleContributor`:
+
+```typescript
+import { path } from '@ecopages/file-system/path';
+
+manager.registerDevTransformContributor({
+	ownsModule: () => false,
+	getModulePlugins: async () => [],
+	getVendorEntries: () => ({
+		resolveFrom: path.dirname(path.fromFileUrl(import.meta.url)),
+		specifiers: ['my-framework', 'my-framework/runtime'],
+	}),
+});
+```
+
+The same rule covers what the Integration's compiled modules import beyond their source, such as the JSX runtime a transform emits. A browser import nothing declares reaches the server with a clear error naming the importer and the package, instead of rebuilding the graph behind the page.
+
 ## Pages That Are Not JavaScript Modules
 
 Core bundles an Integration's Page files and imports the result. An Integration whose files are not JavaScript, such as core's own HTML Pages, can compile them itself instead:

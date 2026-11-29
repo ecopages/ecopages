@@ -298,6 +298,7 @@ export class NodeServerAdapter {
 				errorPageLoaders: this.errorPageLoaders,
 			},
 		);
+		await this.requestPipeline.exportStaticEndpoints(baseUrl);
 
 		if (!options?.preview) {
 			return undefined;

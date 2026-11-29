@@ -4,10 +4,9 @@
 	"private": true,
 	"scripts": {
 		"start": "pnpm run build && ecopages start",
-		"generate:llms": "tsx scripts/generate-llm-docs.ts",
 		"sync:font-assets": "node ./scripts/copy-font-assets.mjs",
-		"dev": "pnpm run sync:font-assets && pnpm run generate:llms && ecopages dev",
-		"build": "pnpm run sync:font-assets && pnpm run generate:llms && ecopages build",
+		"dev": "pnpm run sync:font-assets && ecopages dev",
+		"build": "pnpm run sync:font-assets && ecopages build",
 		"preview": "pnpm run sync:font-assets && ecopages preview",
 		"test": "vitest run",
 		"typecheck": "ecopages types && tsc --noEmit"

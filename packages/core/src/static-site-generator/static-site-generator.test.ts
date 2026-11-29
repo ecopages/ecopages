@@ -168,6 +168,12 @@ describe('StaticSiteGenerator', () => {
 				},
 			);
 
+			test('writes a Filesystem Page with a literal extension to that filename', async () => {
+				expect(
+					await exportedFiles([{ pathname: '/reports/install.html', file: 'reports/[slug].html.tsx' }]),
+				).toEqual([`${exportDir}/reports/install.html`]);
+			});
+
 			test('keeps the root and a dynamic index Page deterministic', async () => {
 				const files = await exportedFiles([
 					{ pathname: '/', file: 'index.tsx' },

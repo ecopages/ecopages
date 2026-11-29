@@ -21,7 +21,6 @@ import { ThemeToggle } from '@/components/theme-toggle/theme-toggle';
 import { docsNav, type DocsNav } from '@/content-nav';
 import { BaseLayout } from '@/layouts/base-layout';
 import { buildDocsCrumbs } from '@/lib/docs/docs-crumbs';
-import { getDocsLlmUrl } from '@/lib/docs/docs-llm-url';
 import { DocsPagination } from './components/docs-pagination';
 import { DocsBar } from './docs-bar';
 import { CodeTabs } from '@/components/code-tabs';
@@ -29,6 +28,7 @@ import { CodeTabs } from '@/components/code-tabs';
 type DocsLayoutPageProps = {
 	section?: string;
 	slug?: string;
+	markdownPath?: string;
 };
 
 type DocsLayoutRenderProps = LayoutProps<JsxRenderable> & DocsLayoutPageProps;
@@ -164,8 +164,7 @@ export const DocsLayout = eco.layout<JsxRenderable>({
 		scripts: [{ src: './docs-layout.script.ts', ssr: true }],
 		components: [DocsBar, CodeTabs],
 	},
-	render: ({ children, section, slug }: DocsLayoutRenderProps) => {
-		const llmUrl = section && slug ? getDocsLlmUrl(section, slug) : undefined;
+	render: ({ children, section, slug, markdownPath }: DocsLayoutRenderProps) => {
 		const crumbs = buildDocsCrumbs(docsNav, section, slug);
 		const currentHref = section && slug ? `${docsNav.rootDir}/${section}/${slug}` : undefined;
 
@@ -173,7 +172,7 @@ export const DocsLayout = eco.layout<JsxRenderable>({
 			<DocsShell
 				nav={docsNav}
 				sidebarId={DOCS_SIDEBAR_ID}
-				bar={<DocsBar crumbs={crumbs} llmUrl={llmUrl} />}
+				bar={<DocsBar crumbs={crumbs} llmUrl={markdownPath} />}
 				currentHref={currentHref}
 			>
 				{children}

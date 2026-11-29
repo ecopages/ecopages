@@ -8,7 +8,7 @@ order: 4
 
 An endpoint file is a file under `src/pages` whose name ends in `.api.ts`, `.api.tsx`, `.api.js` or `.api.jsx`. Its path gives its URL, as a Page's path does, but it renders no HTML: each export named after an HTTP method answers that method.
 
-Use an endpoint file when the URL should mirror the folder tree, or when the handler belongs beside the Pages it serves. Use [`app.ts` routes](/docs/server/explicit-routing) for routes that share a prefix and middleware, or for URLs that end in a static file extension.
+Use an endpoint file when the URL should mirror the folder tree, or when the handler belongs beside the Pages it serves. Use [`app.ts` routes](/docs/server/explicit-routing) for routes that share a prefix and middleware. A URL with a literal file extension can be an endpoint file too; see [Literal file extensions](#literal-file-extensions).
 
 ## Quick Start
 
@@ -200,13 +200,48 @@ Startup logs a warning naming the `app.ts` route and the endpoint file. A route 
 - **Dev.** `ecopages dev` compiles an endpoint file on its first request. Saving the file reloads it without a restart, and adding or removing one updates the routes.
 - **Build.** `ecopages build` imports each endpoint file to check its exports, as it imports Pages, so the file's top-level code runs at build time. Keep connections and other side effects inside the handler.
 - **Server bundle.** A build with at least one endpoint file emits the server bundle in `dist/server/`, even when `app.ts` registers no route. `ecopages start` serves it.
-- **No static output.** Endpoint files need a running server. They are never rendered to static HTML, never appear in the sitemap, and `ecopages preview` does not serve them.
+- **No static output.** Endpoint files need a running server. They are never rendered to static HTML, never appear in the sitemap, and `ecopages preview` does not serve them — the one exception is the paths an endpoint lists, written at build in [Literal file extensions](#literal-file-extensions).
 
 See [Deployment](/docs/reference/deployment) for the build steps.
 
+## Literal file extensions
+
+A route can carry a literal file extension, with the same matching and ranking as Explicit Routes:
+
+- a static name: `src/pages/feed.xml.api.ts` answers `/feed.xml`
+- a suffix after a param: `src/pages/products/[handle].md.api.ts` answers `/products/<handle>.md`, and `/products/<handle>` keeps rendering the Page `[handle].tsx`
+- a suffixed catch-all: `src/pages/docs/[...slug].md.api.ts` answers nested paths such as `/docs/core/routing.md`
+
+The dot after the param starts the suffix, exactly as in `app.ts` (`:handle.md`). Dotted URLs that no route claims serve from disk, so `/products/report.csv` stays an asset unless a route claims it.
+
+### Emitting the files at build
+
+An endpoint that exports `paths` — the same hook a Page uses — writes the response of each listed path during `ecopages build`, and in production a `GET` or `HEAD` for a listed URL serves the written file:
+
+```typescript
+import { defineGet } from '@ecopages/core';
+
+export const paths = async () => {
+	const products = await getProducts();
+	return products.map((product) => ({ params: { handle: product.handle } }));
+};
+
+export const GET = defineGet({
+	handler: async ({ params, response }) =>
+		response
+			.headers({ 'Content-Type': 'text/markdown; charset=utf-8' })
+			.text(await renderProductMarkdown(params.handle)),
+});
+```
+
+The `GET` must be plain: no middleware and no schema. Each listed path must be a file path this route owns, must not collide with another export, and must not collide with a `public/` asset — the build and `ecopages dev` both fail naming the endpoint file and the asset.
+
+### Content negotiation
+
+In server deployments (`ecopages start`) and dev, a request for `/x` whose `Accept` prefers `text/markdown` over `text/html`, respecting q-values, gets the response of the matching `/x.md` route when one exists; a browser's usual `Accept` keeps the HTML. Every response for a path that has a twin carries `Vary: Accept`, so caches never mix the two. Static hosting keeps serving the `.md` URLs directly.
+
 ## Limits
 
-- The server skips file routes for a URL that ends in a known static file extension (`.json`, `.xml`, `.csv`, `.txt`, ...). `files/[name].api.ts` does not answer `/files/report.csv`, and a file named like `feed.xml.api.ts` fails discovery. Register such a URL in `app.ts`.
 - `HEAD` does not fall back to `GET`, and `OPTIONS` is not answered for you. Export both when clients need them.
 - Middleware is set per method export, not per folder.
 

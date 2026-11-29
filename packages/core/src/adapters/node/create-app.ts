@@ -252,8 +252,10 @@ export class EcopagesApp implements AsyncDisposable {
 				const combinedMiddleware = [...groupMiddleware, ...(routeOptions?.middleware ?? [])];
 				const fullPath = path === '/' ? normalizedPrefix : `${normalizedPrefix}${path}`;
 				this.addRouteHandler(fullPath, method, handler, {
-					...routeOptions,
 					middleware: combinedMiddleware.length > 0 ? combinedMiddleware : undefined,
+					schema: routeOptions?.schema,
+					onInvalid: routeOptions?.onInvalid,
+					crossSite: routeOptions?.crossSite,
 				});
 				return builder;
 			};
@@ -286,8 +288,10 @@ export class EcopagesApp implements AsyncDisposable {
 			const fullPath = route.path === '/' ? normalizedPrefix : `${normalizedPrefix}${normalizedPath}`;
 			const combinedMiddleware = [...groupMiddleware, ...(route.middleware ?? [])];
 			this.addRouteHandler(fullPath, route.method, route.handler, {
-				...route,
 				middleware: combinedMiddleware.length > 0 ? combinedMiddleware : undefined,
+				schema: route.schema,
+				onInvalid: route.onInvalid,
+				crossSite: route.crossSite,
 			});
 		}
 

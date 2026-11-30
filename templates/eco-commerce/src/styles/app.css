@@ -6,8 +6,13 @@
 /**
  * Radiant Default seeds: a deep green primary and warm greys. Every role (`--primary`, `--surface`, `--border`)
  * derives from these, so components and the utilities below stay in step.
+ *
+ * @remarks
+ * The storefront is light only. Radiant's themes follow the visitor's system unless `color-scheme` is set, so it
+ * pins `light`; delete the declaration to let the storefront follow a dark system.
  */
 :root {
+	color-scheme: light;
 	--rui-primary: oklch(48% 0.09 165);
 	--rui-neutral: oklch(62% calc(0.014 * var(--rui-neutral-tint, 1)) 80);
 }

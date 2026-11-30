@@ -19,7 +19,7 @@ import { removeCartLineTool, updateCartLineTool } from '@/lib/webmcp/definitions
 @customElement('order-lines')
 export class OrderLinesElement extends RadiantElement {
 	async setQuantity(variantId: string, quantity: number, signal?: AbortSignal): Promise<CartJson | StoreError> {
-		const result = await postCartChange('/cart/update', { variantId, quantity }, { fetch, signal });
+		const result = await postCartChange('/cart/update', { variantId, quantity }, { signal });
 		if (isStoreError(result)) return result;
 		dispatchCartChange({ cart: result });
 		await reloadCurrentPage();

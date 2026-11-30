@@ -36,7 +36,7 @@ export class CartDrawerElement extends RadiantElement {
 	/** Opens the drawer and resolves once it shows the current cart. */
 	async show(signal?: AbortSignal): Promise<CartJson | StoreError> {
 		this.open = true;
-		const cart = await getCart({}, { fetch, signal });
+		const cart = await getCart({}, { signal });
 		if (!isStoreError(cart)) this.cart = cart;
 		return cart;
 	}
@@ -107,9 +107,9 @@ export class CartDrawerElement extends RadiantElement {
 	 * shows a quantity the store did not save.
 	 */
 	private async sendLineChange(variantId: string, quantity: number): Promise<void> {
-		const result = await postCartChange('/cart/update', { variantId, quantity }, { fetch });
+		const result = await postCartChange('/cart/update', { variantId, quantity });
 		if (isStoreError(result)) toast.error(result.error);
-		const cart = isStoreError(result) ? await getCart({}, { fetch }) : result;
+		const cart = isStoreError(result) ? await getCart({}) : result;
 		if (!isStoreError(cart)) dispatchCartChange({ cart });
 	}
 

@@ -63,7 +63,7 @@ export class SearchBoxElement extends RadiantElement {
 		const controller = new AbortController();
 		this.pending = controller;
 		const params = new URLSearchParams({ q: term, pageSize: String(SUGGESTION_COUNT) });
-		const body = await getJson<ProductListJson>(`/api/products?${params}`, { fetch, signal: controller.signal });
+		const body = await getJson<ProductListJson>(`/api/products?${params}`, { signal: controller.signal });
 		if (isStoreError(body) || controller.signal.aborted) return;
 		this.answers.set(term, body.items);
 		this.results = body.items;

@@ -180,6 +180,12 @@ export interface BuildOptions {
 	 */
 	ssrScriptEntries?: boolean;
 	/**
+	 * Makes this build the server graph `ecopages start` runs: View References keyed on the server entry, the graph's
+	 * metadata in its copy of core, server Worker entries, and every module emitted with its whole export signature.
+	 * Server builds with `preserveModules` only.
+	 */
+	serverGraph?: import('../rolldown/server-graph-plugins.ts').ServerGraphBuildOptions;
+	/**
 	 * Gives each installed package with at least `minSize` bytes of source in the build a chunk of its own, named
 	 * `vendor-<package>-[hash]`. Browser builds with code splitting only; off when unset.
 	 *

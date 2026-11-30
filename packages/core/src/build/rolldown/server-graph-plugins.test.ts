@@ -1,0 +1,205 @@
+import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { rolldown, type RolldownPlugin } from 'rolldown';
+import { afterEach, describe, expect, it } from 'vitest';
+import { path } from '@ecopages/file-system/path';
+import { createServerGraphPlugins, type ServerGraphBuildOptions } from './server-graph-plugins.ts';
+
+const roots: string[] = [];
+
+function createRoot(): string {
+	const root = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'server-graph-plugins-'))));
+	roots.push(root);
+	return root;
+}
+
+function write(root: string, relative: string, content: string): string {
+	const file = path.join(root, relative);
+	mkdirSync(path.dirname(file), { recursive: true });
+	writeFileSync(file, content);
+	return file;
+}
+
+function graphOptions(root: string, overrides: Partial<ServerGraphBuildOptions> = {}): ServerGraphBuildOptions {
+	return {
+		entryPath: path.join(root, 'app.ts'),
+		appRoot: root,
+		buildId: 'build-1',
+		integrations: [{ name: 'kitajs', extensions: ['.kita.tsx'], compilesPageModules: false }],
+		bundlePackages: ['@ecopages/core'],
+		...overrides,
+	};
+}
+
+/** Builds `input` with the server graph plugins and returns each emitted file name and source. */
+async function buildGraph(
+	root: string,
+	input: Record<string, string>,
+	options: ServerGraphBuildOptions,
+	plugins: RolldownPlugin[] = [],
+): Promise<Map<string, string>> {
+	const outdir = path.join(root, 'out');
+	rmSync(outdir, { recursive: true, force: true });
+	const bundle = await rolldown({
+		input,
+		cwd: root,
+		platform: 'node',
+		external: (id) => id === '@ecopages/core/view-reference' || id.startsWith('node:'),
+		plugins: [...plugins, ...createServerGraphPlugins(options)],
+	});
+	await bundle.write({
+		dir: outdir,
+		format: 'esm',
+		preserveModules: true,
+		preserveModulesRoot: root,
+		entryFileNames: '[name]-[hash].mjs',
+		chunkFileNames: '[name]-[hash].mjs',
+	});
+	await bundle.close();
+	const files = new Map<string, string>();
+	const walk = (dir: string) => {
+		for (const entry of readdirSync(dir, { withFileTypes: true })) {
+			const file = path.join(dir, entry.name);
+			if (entry.isDirectory()) walk(file);
+			else files.set(path.relative(outdir, file), readFileSync(file, 'utf8'));
+		}
+	};
+	walk(outdir);
+	return files;
+}
+
+function fileFor(files: Map<string, string>, stem: string): string {
+	const name = [...files.keys()].find((file) => file.startsWith(`${stem}-`));
+	if (!name) throw new Error(`No output for ${stem} in ${[...files.keys()].join(', ')}`);
+	return name;
+}
+
+afterEach(() => {
+	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+describe('createServerGraphPlugins', () => {
+	it('turns only the server entry import of a view into a View Reference', async () => {
+		const root = createRoot();
+		write(root, 'views/page.kita.tsx', 'export default function Page() { return "page"; }\n');
+		write(root, 'app.ts', "import Page from './views/page.kita.tsx';\nexport const view = Page;\n");
+		write(root, 'pages/index.ts', "import Page from '../views/page.kita.tsx';\nexport default Page;\n");
+		const views: string[] = [];
+
+		const files = await buildGraph(
+			root,
+			{ app: path.join(root, 'app.ts'), index: path.join(root, 'pages/index.ts') },
+			graphOptions(root, { onViewReference: (file) => views.push(file) }),
+		);
+
+		const app = files.get(fileFor(files, 'app'))!;
+		const route = files.get(fileFor(files, 'index'))!;
+		expect([...files.values()].some((source) => source.includes('createViewReference("views/page.kita.tsx"'))).toBe(
+			true,
+		);
+		expect(app).toMatch(/from "\.\/_virtual\/[^"]+"/u);
+		expect(app).not.toMatch(/from "\.\/views\/page\.kita-/u);
+		expect(route).toMatch(/from "\.\/views\/page\.kita-[^"]+\.mjs"/u);
+		expect(views).toEqual([path.join(root, 'views/page.kita.tsx')]);
+	});
+
+	it('fails when a module other than the entry imports a view its Integration compiles itself', async () => {
+		const root = createRoot();
+		write(root, 'views/latest.html', '<h1>Latest</h1>\n');
+		write(root, 'handler.ts', "export { default } from './views/latest.html';\n");
+		write(root, 'app.ts', "export const load = () => import('./handler.ts');\n");
+
+		await expect(
+			buildGraph(
+				root,
+				{ app: path.join(root, 'app.ts') },
+				graphOptions(root, {
+					integrations: [{ name: 'html-pages', extensions: ['.html'], compilesPageModules: true }],
+				}),
+			),
+		).rejects.toThrow(/handler\.ts imports views\/latest\.html.*Import it from app\.ts/su);
+	});
+
+	it('keeps an unchanged module on the same file when another module starts using more of its exports', async () => {
+		const root = createRoot();
+		write(root, 'shared.ts', 'export const alpha = { a: 1 };\nexport function beta() { return alpha; }\n');
+		write(root, 'other.ts', "import { alpha } from './shared.ts';\nexport default alpha;\n");
+		write(root, 'app.ts', "import { alpha } from './shared.ts';\nexport default alpha;\n");
+		const input = { app: path.join(root, 'app.ts'), other: path.join(root, 'other.ts') };
+
+		const before = await buildGraph(root, input, graphOptions(root));
+		write(root, 'app.ts', "import { alpha, beta } from './shared.ts';\nexport default [alpha, beta];\n");
+		const after = await buildGraph(root, input, graphOptions(root));
+
+		expect(fileFor(after, 'shared')).toBe(fileFor(before, 'shared'));
+		expect(fileFor(after, 'other')).toBe(fileFor(before, 'other'));
+		expect(fileFor(after, 'app')).not.toBe(fileFor(before, 'app'));
+	});
+
+	it("writes the graph's directory and build id into its copy of core", async () => {
+		const root = createRoot();
+		write(
+			root,
+			'node_modules/@ecopages/core/package.json',
+			JSON.stringify({ name: '@ecopages/core', type: 'module' }),
+		);
+		write(
+			root,
+			'node_modules/@ecopages/core/src/deployment/emitted-deployment.ts',
+			'export const emittedServerGraph = undefined;\n',
+		);
+		write(
+			root,
+			'app.ts',
+			"import { emittedServerGraph } from './node_modules/@ecopages/core/src/deployment/emitted-deployment.ts';\nexport default emittedServerGraph;\n",
+		);
+
+		const files = await buildGraph(root, { app: path.join(root, 'app.ts') }, graphOptions(root));
+		const app = await import(path.toFileUrl(path.join(root, 'out', fileFor(files, 'app'))).href);
+
+		expect(app.default).toEqual({
+			serverDir: `${path.toNative(path.join(root, 'out'))}${path.sep}`,
+			buildId: 'build-1',
+		});
+	});
+
+	it('builds a server Worker URL as an entry and passes Node a URL object', async () => {
+		const root = createRoot();
+		write(root, 'worker.ts', 'export const ready = true;\n');
+		write(
+			root,
+			'app.ts',
+			"import { Worker } from 'node:worker_threads';\nexport const start = () => new Worker(new URL('./worker.ts', import.meta.url), { execArgv: [] });\n",
+		);
+
+		const files = await buildGraph(root, { app: path.join(root, 'app.ts') }, graphOptions(root));
+
+		expect(files.get(fileFor(files, 'app'))).toMatch(
+			/new Worker\(new URL\(new URL\("worker-[^"]+\.mjs", import\.meta\.url\)/u,
+		);
+		expect([...files.keys()].some((file) => file.startsWith('worker-'))).toBe(true);
+	});
+
+	it("resolves a bundled module's import.meta.resolve of an undeclared package from its source", async () => {
+		const root = createRoot();
+		write(
+			root,
+			'app.ts',
+			"export const shim = import.meta.resolve('dep/shim');\nexport const declared = import.meta.resolve('declared');\n",
+		);
+		const installed: RolldownPlugin = {
+			name: 'installed-package-external',
+			resolveId(id) {
+				if (id === 'dep/shim') return { id: '../node_modules/.pnpm/dep/shim.js', external: true };
+				if (id === 'declared') return { id, external: true };
+				return null;
+			},
+		};
+
+		const files = await buildGraph(root, { app: path.join(root, 'app.ts') }, graphOptions(root), [installed]);
+		const app = files.get(fileFor(files, 'app'))!;
+
+		expect(app).toContain('new URL("../node_modules/.pnpm/dep/shim.js", import.meta.url).href');
+		expect(app).toContain('import.meta.resolve("declared")');
+	});
+});

@@ -54,6 +54,8 @@ import type {
 	BuildSourcemap,
 } from '../build-adapter.ts';
 
+import { createServerGraphPlugins, FIXED_SERVER_GRAPH_ENTRY_FILES } from './server-graph-plugins.ts';
+
 const coreSourceFile = path.fromFileUrl(import.meta.url);
 const MAX_FLATTENED_PRESERVED_MODULE_NAME_BYTES = 120;
 const PRESERVED_MODULE_NAME_HASH_LENGTH = 16;
@@ -151,9 +153,13 @@ function createExternalMatcher(
 	const externalPackages = options.externalPackages === true;
 	const contextRoot = options.root ? path.resolve(options.root) : path.cwd();
 
+	const bundlePackages = new Set(options.serverGraph?.bundlePackages ?? []);
 	return (id: string): boolean => {
 		if (explicitExternals.has(id)) {
 			return true;
+		}
+		if (bundlePackages.has(toPackageRootSpecifier(id))) {
+			return false;
 		}
 		if (!externalPackages || !isPackageImport(id, contextRoot)) {
 			return false;
@@ -173,9 +179,8 @@ const MAX_WARNED_PACKAGE_NAMES = 5;
  * Such a package (in a workspace root `node_modules`, a global package store,
  * behind a symlinked root) is not copied with the app folder, so a moved
  * server build cannot load it. Only builds with
- * {@link BuildOptions.reportPackagesOutsideRoot} report it: the server entry
- * and the emitted config that `ecopages build` writes, one complete line per
- * output file. Module builds that the running server makes on the deploy
+ * {@link BuildOptions.reportPackagesOutsideRoot} report it: the server graph
+ * that `ecopages build` writes, in one line for the whole graph. Module builds that the running server makes on the deploy
  * target stay silent. The line names the first
  * {@link MAX_WARNED_PACKAGE_NAMES} packages and counts the rest.
  */
@@ -268,8 +273,10 @@ export function createInstalledPackageExternalPlugin(
 	contextRoot: string,
 	outdir: string,
 	reportDir?: string,
+	bundled: readonly string[] = [],
 ): RolldownPlugin {
 	const coreNames = getCorePackageNames();
+	const bundlePackages = new Set(bundled);
 	const externalIds = new Set<string>();
 	const outsideRootPackages = new Set<string>();
 	let realOutdir: string | undefined;
@@ -279,7 +286,7 @@ export function createInstalledPackageExternalPlugin(
 		resolveId: {
 			filter: { id: /^[^./\\\0]/u },
 			async handler(id, importer, extraOptions) {
-				if (!isUndeclaredPackageImport(id, contextRoot)) {
+				if (!isUndeclaredPackageImport(id, contextRoot) || bundlePackages.has(toPackageRootSpecifier(id))) {
 					return null;
 				}
 				const packageName = toPackageRootSpecifier(id);
@@ -317,9 +324,10 @@ export function createInstalledPackageExternalPlugin(
 				}
 			}
 			if (reportDir) {
-				const outputLabel = entryFileNames
-					.map((fileName) => path.relative(contextRoot, path.join(reportDir, fileName)))
-					.join(', ');
+				const outputLabel =
+					entryFileNames.length === 1
+						? path.relative(contextRoot, path.join(reportDir, entryFileNames[0]!))
+						: `The server graph in ${path.relative(contextRoot, reportDir) || '.'}/`;
 				warnPackagesOutsideAppRoot(outputLabel, outsideRootPackages);
 			}
 		},
@@ -576,6 +584,7 @@ async function buildRolldownInputPlugins(
 						contextRoot,
 						outdir,
 						options.reportPackagesOutsideRoot === true ? (options.runtimeOutdir ?? outdir) : undefined,
+						options.serverGraph?.bundlePackages,
 					),
 				]
 			: []),
@@ -588,7 +597,10 @@ async function buildRolldownInputPlugins(
 		),
 		...appPlugins,
 		...(options.environment === 'browser' && options.workerEntries !== false ? [createWorkerEntriesPlugin()] : []),
-		...(options.ssrScriptEntries === true ? [createSsrScriptEntriesPlugin()] : []),
+		...(options.ssrScriptEntries === true
+			? [createSsrScriptEntriesPlugin(options.serverGraph?.onSsrScriptEntry)]
+			: []),
+		...(options.serverGraph ? createServerGraphPlugins(options.serverGraph) : []),
 	];
 }
 
@@ -676,8 +688,13 @@ function flattenPreservedModuleName(sourceName: string): string {
  * externals relative to the output directory resolve from every module. Deep package-manager store paths are shortened
  * with a stable digest to stay within common filesystem filename limits without colliding on a shared prefix.
  */
-function flattenPreservedModuleFileNames(pattern: string): (chunk: PreRenderedChunk) => string {
-	return (chunk) => pattern.replaceAll('[name]', () => flattenPreservedModuleName(chunk.name));
+function flattenPreservedModuleFileNames(
+	pattern: string,
+	fixedEntryFiles: Readonly<Record<string, string>> = {},
+): (chunk: PreRenderedChunk) => string {
+	return (chunk) =>
+		(chunk.isEntry ? fixedEntryFiles[chunk.name] : undefined) ??
+		pattern.replaceAll('[name]', () => flattenPreservedModuleName(chunk.name));
 }
 
 /**
@@ -716,7 +733,12 @@ function buildRolldownOutputOptions(options: BuildOptions, outdir: string): Outp
 		dir: outdir,
 		format: mapRolldownFormat(options.format),
 		minify: !!options.minify,
-		entryFileNames: options.preserveModules ? flattenPreservedModuleFileNames(entryFileNames) : entryFileNames,
+		entryFileNames: options.preserveModules
+			? flattenPreservedModuleFileNames(
+					entryFileNames,
+					options.serverGraph ? FIXED_SERVER_GRAPH_ENTRY_FILES : undefined,
+				)
+			: entryFileNames,
 		chunkFileNames: '[name]-[hash].js',
 		assetFileNames: '[name]-[hash][extname]',
 		...(options.preserveModules

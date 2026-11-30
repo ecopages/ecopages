@@ -87,7 +87,7 @@ function scriptModuleLanguage(file: string): (typeof PARSER_LANGUAGES)[number] |
  * entry, so no second build is needed to add it. Only a literal `src` beside a literal `ssr: true` is found; a
  * script path computed at runtime is not.
  */
-export function createSsrScriptEntriesPlugin(): RolldownPlugin {
+export function createSsrScriptEntriesPlugin(onEntry?: (script: string) => void): RolldownPlugin {
 	return {
 		name: 'ecopages:ssr-script-entries',
 		transform: {
@@ -98,7 +98,9 @@ export function createSsrScriptEntriesPlugin(): RolldownPlugin {
 				for (const { src, ssr } of findDeclaredScripts(file, code, lang)) {
 					if (!ssr) continue;
 					const script = path.resolve(path.dirname(file), src);
-					if (fileSystem.exists(script)) this.emitFile({ type: 'chunk', id: script });
+					if (!fileSystem.exists(script)) continue;
+					this.emitFile({ type: 'chunk', id: script });
+					onEntry?.(script);
 				}
 				return null;
 			},

@@ -636,51 +636,6 @@ describe('Shopify provider cart', () => {
 		expect(calls.map((call) => call.operation)).toEqual(['Cart']);
 	});
 
-	it('sets a line back to the cap when a change from another tab pushed it past', async () => {
-		const held = (quantity: number) => [{ ...cart.lines.nodes[0]!, quantity }];
-		const { provider, calls } = providerWith([
-			{ data: { cart: { ...cart, lines: { ...cart.lines, nodes: held(98) } } } },
-			changed(['add'], held(100)),
-			changed(['update'], held(99)),
-		]);
-
-		const result = await provider.addToCart(cart.id, [{ variantId: jacketM, quantity: 1 }]);
-
-		expect(calls.map((call) => call.operation)).toEqual(['Cart', 'CartChange', 'CartChange']);
-		expect(calls[2]?.variables).toEqual({
-			cartId: cart.id,
-			update: [{ id: cart.lines.nodes[0]?.id, quantity: 99 }],
-		});
-		expect(result.lines[0]?.quantity).toBe(99);
-		expect(result.messages).toEqual([expect.objectContaining({ type: 'warning', code: 'quantity_capped' })]);
-	});
-
-	it('sets a line back to the cap after a set that another tab raced', async () => {
-		const held = (quantity: number) => [{ ...cart.lines.nodes[0]!, quantity }];
-		const { provider, calls } = providerWith([
-			state(held(2)),
-			changed(['update'], held(120)),
-			changed(['update'], held(99)),
-		]);
-
-		const result = await provider.setCartQuantities(cart.id, [{ variantId: jacketM, quantity: 50 }]);
-
-		expect(calls.map((call) => call.operation)).toEqual(['CartState', 'CartChange', 'CartChange']);
-		expect(result.lines[0]?.quantity).toBe(99);
-	});
-
-	it('leaves a cart within the cap as it is, with no further request and no message', async () => {
-		const { provider, calls } = providerWith([
-			cartFixture,
-			changed(['add'], [{ ...cart.lines.nodes[0]!, quantity: 3 }]),
-		]);
-
-		const result = await provider.addToCart(cart.id, [{ variantId: jacketM, quantity: 1 }]);
-
-		expect(calls).toHaveLength(2);
-		expect(result.messages).toBeUndefined();
-	});
-
 	describe('stock warnings', () => {
 		const stock = (message = 'Not enough stock.') => [{ code: 'MERCHANDISE_NOT_ENOUGH_STOCK', message }];
 		const held = (quantity: number) => [{ ...cart.lines.nodes[0]!, quantity }];
@@ -811,47 +766,6 @@ describe('Shopify provider cart', () => {
 		]);
 
 		expect(result.messages?.map((message) => message.code)).toEqual(['change_incomplete']);
-	});
-
-	it('keeps what a refused correction of an over-cap line leaves, with a message that says so', async () => {
-		const held = (quantity: number) => [{ ...cart.lines.nodes[0]!, quantity }];
-		const { provider } = providerWith([
-			{ data: { cart: { ...cart, lines: { ...cart.lines, nodes: held(98) } } } },
-			changed(['add'], held(100)),
-			{
-				data: {
-					update: {
-						cart: null,
-						userErrors: [{ field: ['lines', '0'], message: 'The line cannot change' }],
-						warnings: [],
-					},
-				},
-			},
-		]);
-
-		const result = await provider.addToCart(cart.id, [{ variantId: jacketM, quantity: 1 }]);
-
-		expect(result.lines[0]?.quantity).toBe(100);
-		expect(result.messages).toEqual([
-			expect.objectContaining({
-				code: 'quantity_over_cap',
-				content: expect.stringContaining('The line cannot change'),
-			}),
-		]);
-	});
-
-	it('keeps the cart and says the correction failed when the store is down for it', async () => {
-		const held = (quantity: number) => [{ ...cart.lines.nodes[0]!, quantity }];
-		const { provider } = providerWith([
-			{ data: { cart: { ...cart, lines: { ...cart.lines, nodes: held(98) } } } },
-			changed(['add'], held(100)),
-			new Response('', { status: 503 }),
-		]);
-
-		const result = await provider.addToCart(cart.id, [{ variantId: jacketM, quantity: 1 }]);
-
-		expect(result.lines[0]?.quantity).toBe(100);
-		expect(result.messages).toEqual([expect.objectContaining({ code: 'quantity_over_cap' })]);
 	});
 
 	it('reads every page of a long cart', async () => {

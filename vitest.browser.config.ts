@@ -12,6 +12,17 @@ export default defineProject({
 			'@': path.resolve(rootDir, 'apps/docs/src'),
 		},
 	},
+	/**
+	 * @remarks
+	 * Vite pre-bundles a dependency the first time a module imports it. On a cold cache that happens while other test
+	 * files are loading, Vite reloads the tester page, and the file loading at that moment fails to import
+	 * (`Cannot read properties of undefined (reading 'config')`). A dependency a browser test imports is listed here
+	 * so it is bundled before the first file runs. It must be resolvable from the repository root, so the root
+	 * `package.json` declares it.
+	 */
+	optimizeDeps: {
+		include: ['@ecopages/scripts-injector/global'],
+	},
 	test: {
 		name: 'browser',
 		unstubEnvs: true,

@@ -25,7 +25,20 @@
 	--rui-radius-scale: 1;
 }
 
-@custom-variant dark (&:where(.dark, .dark *));
+/**
+ * Matches Radiant's color-scheme rule: dark while `.dark` is set, or while the system is dark and `.light` is not.
+ */
+@custom-variant dark {
+	&:where(.dark, .dark *) {
+		@slot;
+	}
+
+	@media (prefers-color-scheme: dark) {
+		&:where(:not(.light, .light *)) {
+			@slot;
+		}
+	}
+}
 
 /* `muted` is secondary text, mixed from the background roles so it keeps its contrast in both modes. */
 @theme inline {

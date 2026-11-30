@@ -30,7 +30,6 @@ function stubPage(pathname: string, body: unknown) {
 
 afterEach(() => {
 	navigate.mockClear();
-	vi.useRealTimers();
 	vi.unstubAllGlobals();
 });
 
@@ -53,8 +52,7 @@ describe('callAgentTool', () => {
 		expect(result.structuredContent).toEqual({ item_count: 2 });
 	});
 
-	it('returns the result first, then opens the page the tool named', async () => {
-		vi.useFakeTimers();
+	it('opens the page the tool named', async () => {
 		const page = stubPage('/', {
 			result: { content: [{ type: 'text', text: 'Opening' }], structuredContent: {} },
 			navigateTo: 'https://shop.test/collections/home',
@@ -62,14 +60,31 @@ describe('callAgentTool', () => {
 
 		await callAgentTool('browse_store', { collection: 'home', navigate: true }, new AbortController().signal);
 
-		expect(navigate).not.toHaveBeenCalled();
-		vi.runAllTimers();
 		expect(navigate).toHaveBeenCalledWith('https://shop.test/collections/home');
 		expect(page.events).toEqual([]);
 	});
 
+	it('updates the header count, then starts the navigation, and returns the result last', async () => {
+		const page = stubPage('/products/field-shirt', {
+			result: { content: [{ type: 'text', text: 'ok' }], structuredContent: {} },
+			cart: { totalQuantity: 1, subtotal: '$68.00' },
+			navigateTo: '/cart',
+		});
+		const order: string[] = [];
+		navigate.mockImplementationOnce(async () => {
+			order.push('navigate');
+		});
+
+		const returned = callAgentTool('add_to_cart', {}, new AbortController().signal, {
+			onCartChange: () => order.push('onCartChange'),
+		}).then(() => order.push('returned'));
+		await returned;
+
+		expect(page.events.map((event) => event.type)).toEqual([CART_CHANGE_EVENT]);
+		expect(order).toEqual(['onCartChange', 'navigate', 'returned']);
+	});
+
 	it('leaves the navigation to the host that already shows the page', async () => {
-		vi.useFakeTimers();
 		stubPage('/products/field-shirt', {
 			result: { content: [{ type: 'text', text: 'Opening' }], structuredContent: {} },
 			navigateTo: '/products/field-shirt?variant=l',
@@ -77,44 +92,37 @@ describe('callAgentTool', () => {
 		const showsPage = vi.fn(() => true);
 
 		await callAgentTool('show_variant', {}, new AbortController().signal, { showsPage });
-		vi.runAllTimers();
 
 		expect(showsPage).toHaveBeenCalledWith('/products/field-shirt?variant=l');
 		expect(navigate).not.toHaveBeenCalled();
 	});
 
 	it('still opens the page when the host does not show it', async () => {
-		vi.useFakeTimers();
 		stubPage('/products/field-shirt', {
 			result: { content: [{ type: 'text', text: 'Opening' }], structuredContent: {} },
 			navigateTo: '/products/linen-overshirt?variant=m',
 		});
 
 		await callAgentTool('show_variant', {}, new AbortController().signal, { showsPage: () => false });
-		vi.runAllTimers();
 
 		expect(navigate).toHaveBeenCalledWith('/products/linen-overshirt?variant=m');
 	});
 
 	it('opens the cart page again after a cart change', async () => {
-		vi.useFakeTimers();
 		stubPage('/cart', {
 			result: { content: [{ type: 'text', text: 'ok' }], structuredContent: {} },
 			cart: { totalQuantity: 0, subtotal: null },
 		});
 
 		await callAgentTool('cancel_cart', {}, new AbortController().signal);
-		vi.runAllTimers();
 
 		expect(navigate).toHaveBeenCalledWith('https://shop.test/cart', { replace: true });
 	});
 
 	it('leaves the cart page alone when a call changes nothing', async () => {
-		vi.useFakeTimers();
 		const page = stubPage('/cart', { result: { content: [{ type: 'text', text: 'ok' }], structuredContent: {} } });
 
 		await callAgentTool('get_cart', {}, new AbortController().signal);
-		vi.runAllTimers();
 
 		expect(navigate).not.toHaveBeenCalled();
 		expect(page.events).toEqual([]);

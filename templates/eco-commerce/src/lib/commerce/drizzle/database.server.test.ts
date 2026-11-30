@@ -12,6 +12,11 @@ import { openCatalogDatabase, resolveDatabaseUrl } from './database.server.ts';
 import * as schema from './schema.ts';
 import { carts, catalogMeta, products } from './schema.ts';
 
+vi.mock('drizzle-orm/libsql/migrator', async (importOriginal) => {
+	const original = await importOriginal<typeof import('drizzle-orm/libsql/migrator')>();
+	return { ...original, migrate: vi.fn(original.migrate) };
+});
+
 vi.mock('./seed/generator.ts', async (importOriginal) => {
 	const original = await importOriginal<typeof import('./seed/generator.ts')>();
 	return { ...original, generateCatalog: vi.fn(original.generateCatalog) };
@@ -99,6 +104,37 @@ describe('openCatalogDatabase', () => {
 
 		expect(meta?.value).toBe('medium');
 		expect(row?.value).toBe(productTotal(CATALOG_SIZES.medium));
+	});
+
+	test('a migration that lost a race to another process is retried once and then succeeds', async () => {
+		vi.mocked(migrate).mockClear();
+		vi.mocked(migrate).mockImplementationOnce(async () => {
+			throw new Error('SQLITE_ERROR: table `cart_lines` already exists');
+		});
+
+		const { db, close } = await openCatalogDatabase({
+			url: path.toFileUrl(filePath).href,
+			migrationsFolder,
+			sizeName: 'small',
+		});
+		const [row] = await db.select({ value: count() }).from(products);
+		close();
+
+		expect(vi.mocked(migrate)).toHaveBeenCalledTimes(2);
+		expect(row?.value).toBe(productTotal(CATALOG_SIZES.small));
+	});
+
+	test('any other migration error is reported at once, without a retry', async () => {
+		vi.mocked(migrate).mockClear();
+
+		await expect(
+			openCatalogDatabase({
+				url: path.toFileUrl(filePath).href,
+				migrationsFolder: path.join(temp.dir, 'no-migrations'),
+				sizeName: 'small',
+			}),
+		).rejects.toThrow(/_journal\.json/u);
+		expect(vi.mocked(migrate)).toHaveBeenCalledTimes(1);
 	});
 
 	test('an unseeded file is seeded in place, so a connection already open on it sees the catalog', async () => {

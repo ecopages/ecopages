@@ -43,17 +43,27 @@ async function insertInChunks<T>(rows: T[], insert: (chunk: T[]) => Promise<unkn
 }
 
 /**
+ * Whether a migration failed on an object that exists, which is what its batch reports when another process applied
+ * the same migration after this one checked.
+ */
+function isAlreadyExistsError(error: unknown): boolean {
+	return error instanceof Error && /already exists/u.test(error.message);
+}
+
+/**
  * Applies the pending migrations.
  *
  * @remarks
- * Another process may apply them between this one's check and its batch, so that the batch fails on a table
- * that now exists. Migrating is a no-op once applied, so one more attempt settles it; a file written by
- * another schema fails both and reports the second error.
+ * Another process may apply them between this one's check and its batch, which then fails with an "already exists"
+ * error. Only that error is retried, once: migrating is a no-op after the other process's migration, so the second
+ * attempt settles it. Any other error is rethrown at once, and a file written by another schema, which also
+ * reports "already exists", fails the second attempt too and reports that error.
  */
 async function applyMigrations(db: CatalogDb, migrationsFolder: string): Promise<void> {
 	try {
 		await migrate(db, { migrationsFolder });
-	} catch {
+	} catch (error) {
+		if (!isAlreadyExistsError(error)) throw error;
 		await migrate(db, { migrationsFolder });
 	}
 }

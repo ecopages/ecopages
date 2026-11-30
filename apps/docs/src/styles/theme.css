@@ -75,73 +75,40 @@
  * @remarks
  * Do not redefine the `--color-*` aliases here: Radiant UI's own styles (sidebar hover, focus rings, alerts)
  * read the raw tokens, so a `--color-*` override recolours only the site CSS and leaves two palettes on screen.
- * The `.dark` block must come after `:root`; both have the same specificity.
+ * A role that differs in dark mode is a `light-dark()` pair, as in Radiant's themes: it follows the `color-scheme` of
+ * the element it is used on, so the page follows the system until `.dark` or `.light` pins it.
  */
 :root {
-	--background: var(--color-glacier-white-50);
-	--on-background: var(--color-glacier-white-900);
-	--surface: var(--color-glacier-white-100);
-	--on-surface: var(--color-glacier-white-950);
-	--surface-container-lowest: var(--color-glacier-white-100);
-	--on-surface-container-lowest: var(--color-glacier-white-950);
-	--surface-container-low: var(--color-glacier-white-200);
-	--on-surface-container-low: var(--color-glacier-white-950);
-	--surface-container: var(--color-glacier-white-300);
-	--on-surface-container: var(--color-glacier-white-950);
-	--surface-container-high: var(--color-glacier-white-400);
+	--background: light-dark(var(--color-glacier-white-50), var(--color-glacier-white-950));
+	--on-background: light-dark(var(--color-glacier-white-900), var(--color-glacier-white-50));
+	--surface: light-dark(var(--color-glacier-white-100), var(--color-glacier-white-900));
+	--on-surface: light-dark(var(--color-glacier-white-950), var(--color-glacier-white-50));
+	--surface-container-lowest: light-dark(var(--color-glacier-white-100), var(--color-glacier-white-900));
+	--on-surface-container-lowest: light-dark(var(--color-glacier-white-950), var(--color-glacier-white-50));
+	--surface-container-low: light-dark(var(--color-glacier-white-200), var(--color-glacier-white-800));
+	--on-surface-container-low: light-dark(var(--color-glacier-white-950), var(--color-glacier-white-50));
+	--surface-container: light-dark(var(--color-glacier-white-300), var(--color-glacier-white-700));
+	--on-surface-container: light-dark(var(--color-glacier-white-950), var(--color-glacier-white-50));
+	--surface-container-high: light-dark(var(--color-glacier-white-400), var(--color-glacier-white-600));
 	--on-surface-container-high: var(--color-glacier-white-950);
 	--surface-container-highest: var(--color-glacier-white-500);
 	--on-surface-container-highest: var(--color-glacier-white-950);
-	--primary: var(--color-night-sky-500);
-	--on-primary: var(--color-glacier-white-50);
-	--primary-light: var(--color-night-sky-400);
-	--primary-dark: var(--color-night-sky-700);
-	--primary-container: var(--color-night-sky-100);
-	--on-primary-container: var(--color-night-sky-900);
+	--primary: light-dark(var(--color-night-sky-500), var(--color-night-sky-400));
+	--on-primary: light-dark(var(--color-glacier-white-50), var(--color-glacier-white-950));
+	--primary-light: light-dark(var(--color-night-sky-400), var(--color-night-sky-300));
+	--primary-dark: light-dark(var(--color-night-sky-700), var(--color-night-sky-500));
+	--primary-container: light-dark(var(--color-night-sky-100), var(--color-night-sky-800));
+	--on-primary-container: light-dark(var(--color-night-sky-900), var(--color-night-sky-50));
 	--secondary: var(--color-scarlet-500);
-	--on-secondary: var(--color-glacier-white-50);
+	--on-secondary: light-dark(var(--color-glacier-white-50), var(--color-glacier-white-950));
 	--secondary-light: var(--color-scarlet-400);
-	--secondary-dark: var(--color-scarlet-700);
-	--secondary-container: var(--color-scarlet-100);
-	--on-secondary-container: var(--color-scarlet-900);
+	--secondary-dark: light-dark(var(--color-scarlet-700), var(--color-scarlet-600));
+	--secondary-container: light-dark(var(--color-scarlet-100), var(--color-scarlet-800));
+	--on-secondary-container: light-dark(var(--color-scarlet-900), var(--color-scarlet-100));
 	--border: color-mix(in oklab, var(--on-background) 15%, transparent);
-	--link: var(--color-navy-blue-700);
-	--focus-ring: var(--color-night-sky-500);
-	--on-focus-ring: var(--color-glacier-white-50);
-	--background-code: var(--color-glacier-white-100);
-	--on-background-code: var(--color-laser-lemon-800);
-}
-
-.dark {
-	--background: var(--color-glacier-white-950);
-	--on-background: var(--color-glacier-white-50);
-	--surface: var(--color-glacier-white-900);
-	--on-surface: var(--color-glacier-white-50);
-	--surface-container-lowest: var(--color-glacier-white-900);
-	--on-surface-container-lowest: var(--color-glacier-white-50);
-	--surface-container-low: var(--color-glacier-white-800);
-	--on-surface-container-low: var(--color-glacier-white-50);
-	--surface-container: var(--color-glacier-white-700);
-	--on-surface-container: var(--color-glacier-white-50);
-	--surface-container-high: var(--color-glacier-white-600);
-	--on-surface-container-high: var(--color-glacier-white-950);
-	--surface-container-highest: var(--color-glacier-white-500);
-	--on-surface-container-highest: var(--color-glacier-white-950);
-	--primary: var(--color-night-sky-400);
-	--on-primary: var(--color-glacier-white-950);
-	--primary-light: var(--color-night-sky-300);
-	--primary-dark: var(--color-night-sky-500);
-	--primary-container: var(--color-night-sky-800);
-	--on-primary-container: var(--color-night-sky-50);
-	--secondary: var(--color-scarlet-500);
-	--on-secondary: var(--color-glacier-white-950);
-	--secondary-light: var(--color-scarlet-400);
-	--secondary-dark: var(--color-scarlet-600);
-	--secondary-container: var(--color-scarlet-800);
-	--on-secondary-container: var(--color-scarlet-100);
-	--link: var(--color-navy-blue-400);
-	--focus-ring: var(--color-night-sky-400);
-	--on-focus-ring: var(--color-glacier-white-950);
-	--background-code: var(--color-glacier-white-900);
-	--on-background-code: var(--color-laser-lemon-300);
+	--link: light-dark(var(--color-navy-blue-700), var(--color-navy-blue-400));
+	--focus-ring: light-dark(var(--color-night-sky-500), var(--color-night-sky-400));
+	--on-focus-ring: light-dark(var(--color-glacier-white-50), var(--color-glacier-white-950));
+	--background-code: light-dark(var(--color-glacier-white-100), var(--color-glacier-white-900));
+	--on-background-code: light-dark(var(--color-laser-lemon-800), var(--color-laser-lemon-300));
 }

@@ -1,4 +1,4 @@
-/* Maps the wiki theme tokens to Pele's variables; .dark flips the tokens, so diagrams follow the theme without re-rendering. */
+/* Maps the wiki theme tokens to Pele's variables; the color scheme flips the tokens, so diagrams follow the theme without re-rendering. */
 .wiki-diagram {
 	--pele-bg: var(--color-background);
 	--pele-fg: var(--color-on-background);

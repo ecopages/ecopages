@@ -17,6 +17,9 @@
  * Every edit is reverted when the script exits. Run it on a quiet machine, one app at a time.
  *
  * Usage: `node scripts/bench-module-identity.mjs --app eco-commerce --runtime node --metrics cold,server-edit,warm,build`
+ *
+ * `--dir <path>` runs the same measurements on another copy of the app, such as one installed from packed
+ * tarballs, with the CLI that copy installed.
  */
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -75,12 +78,14 @@ const { values } = parseArgs({
 		metrics: { type: 'string', default: 'cold,warm,server-edit,shared-edit,browser-edit,restart-edit,build' },
 		runs: { type: 'string', default: '5' },
 		json: { type: 'string' },
+		dir: { type: 'string' },
 	},
 });
 
 const app = APPS[values.app];
 if (!app) throw new Error(`Unknown app ${values.app}. Known: ${Object.keys(APPS).join(', ')}`);
-const appDir = path.join(repoRoot, app.dir);
+const appDir = values.dir ? path.resolve(values.dir) : path.join(repoRoot, app.dir);
+const appCli = values.dir ? path.join(appDir, 'node_modules/ecopages/bin/cli.js') : cli;
 const runs = Number(values.runs);
 const metrics = values.metrics.split(',');
 
@@ -122,7 +127,7 @@ function runtimeArgs() {
 }
 
 function spawnCli(args, env = {}) {
-	const child = spawn(process.execPath, [cli, ...args, ...runtimeArgs()], {
+	const child = spawn(process.execPath, [appCli, ...args, ...runtimeArgs()], {
 		cwd: appDir,
 		env: { ...process.env, ECOPAGES_LOGGER_DEBUG: 'false', ...env },
 		stdio: ['ignore', 'pipe', 'pipe'],

@@ -112,7 +112,7 @@ The storefront code, the pages and the tools stay as they are. Run `pnpm test` a
 
 `PREBUILT_PRODUCTS_PER_SUBCATEGORY` (default 4) and `PREBUILT_LISTING_PAGES` (default 2) set how much the build renders ahead; the rest renders on first request.
 
-The database records the preset and the generator version. When either differs from what the app asks for, the next start regenerates the catalog and clears the carts. A local file is seeded into a temporary file that is renamed into place only once the seed succeeds, so a failed seed leaves nothing behind and a dev server and a build that start together never read a half-written catalog.
+The database records the preset and the generator version. When either differs from what the app asks for, the next start regenerates the catalog and clears the carts. A local file and a remote database are seeded the same way, in place, in one write transaction that checks again whether the catalog is already current: a failed seed rolls back whole, and of a dev server and a build that start together the second waits for the first and keeps its catalog and carts. A file written by another schema fails its migration; delete it to regenerate the catalog.
 
 Product images come from `src/lib/images/placeholder.ts`, a few hundred bytes of SVG drawn from the product handle. To use real photos, replace `src/pages/images/products/[slug].api.ts` and `thumbnailUrl` in `src/lib/commerce/drizzle/mappers.ts`.
 

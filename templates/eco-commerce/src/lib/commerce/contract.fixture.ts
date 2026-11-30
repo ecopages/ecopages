@@ -173,7 +173,7 @@ export function describeCommerceBackendContract(name: string, open: () => Promis
 			]);
 		});
 
-		test('a token whose signature does not match reads as an empty cart', async () => {
+		test('a token that names no cart reads as an empty cart', async () => {
 			const { subcategory } = await firstSubcategory();
 			const card = (await backend.catalog.listProducts({ subcategory: subcategory.handle })).items[0]!;
 			const variant = (await backend.catalog.getProduct(card.handle))!.variants[0]!;

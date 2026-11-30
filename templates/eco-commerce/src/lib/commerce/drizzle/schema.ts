@@ -64,7 +64,7 @@ export const catalogMeta = sqliteTable('catalog_meta', {
 	value: text('value').notNull(),
 });
 
-/** A visitor's cart; its id travels in a signed cookie. */
+/** A visitor's cart; its id travels in the cart cookie. */
 export const carts = sqliteTable(
 	'carts',
 	{

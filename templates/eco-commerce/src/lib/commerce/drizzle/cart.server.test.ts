@@ -4,13 +4,11 @@ import { LIMITS } from '../../limits.ts';
 import type { CartBackend } from '../backend.ts';
 import type { CartToken } from '../types.ts';
 import { createDatabaseCart } from './cart.server.ts';
-import { decodeCartToken } from './cart-token.server.ts';
 import { openTestCatalog } from './database.fixture.ts';
 import { variantId } from './mappers.ts';
 import { carts, products } from './schema.ts';
 
 const { cartLines: MAX_LINES, quantity: MAX_QUANTITY } = LIMITS;
-const SECRET = 'cart-limits-test-secret-of-32-chars';
 
 describe('database cart', () => {
 	let database: Awaited<ReturnType<typeof openTestCatalog>>;
@@ -19,10 +17,7 @@ describe('database cart', () => {
 
 	beforeAll(async () => {
 		database = await openTestCatalog();
-		cart = createDatabaseCart(
-			async () => database.db,
-			() => SECRET,
-		);
+		cart = createDatabaseCart(async () => database.db);
 		const rows = await database.db.select({ id: products.id, finishes: products.finishes }).from(products);
 		variants = rows.slice(0, MAX_LINES + 2).map((row) => variantId(row.id, row.finishes.split(',')[0]!));
 	});
@@ -59,7 +54,7 @@ describe('database cart', () => {
 	test('a cart left untouched past its lifetime is removed when another cart starts', async () => {
 		const stale = await added(variants[0]!);
 		const recent = await added(variants[2]!);
-		const staleId = decodeCartToken(stale, SECRET)!;
+		const staleId = stale;
 		const longAgo = Date.now() - (LIMITS.cartLifetimeSeconds + 24 * 60 * 60) * 1000;
 		await database.db.update(carts).set({ updatedAt: longAgo }).where(eq(carts.id, staleId));
 
@@ -70,9 +65,10 @@ describe('database cart', () => {
 		expect((await cart.getCart(recent)).lines.map((line) => line.variantId)).toEqual([variants[2]]);
 	});
 
-	test('a signed token whose cart no longer exists starts a new cart with a new token', async () => {
+	test('the token is the id of the cart row, and a token that names no cart starts a new cart with a new token', async () => {
 		const token = await added(variants[0]!);
-		await database.db.delete(carts).where(eq(carts.id, decodeCartToken(token, SECRET)!));
+		expect(await database.db.select().from(carts).where(eq(carts.id, token))).toHaveLength(1);
+		await database.db.delete(carts).where(eq(carts.id, token));
 
 		const update = await cart.addItem(token, { variantId: variants[1]!, quantity: 1 });
 
@@ -157,10 +153,7 @@ describe('database cart after products leave the catalog', () => {
 	test('lines whose products left the catalog stop taking places in a full cart', async () => {
 		const database = await openTestCatalog();
 		try {
-			const cart = createDatabaseCart(
-				async () => database.db,
-				() => SECRET,
-			);
+			const cart = createDatabaseCart(async () => database.db);
 			const rows = await database.db.select({ id: products.id, finishes: products.finishes }).from(products);
 			const ids = rows.slice(0, MAX_LINES + 1).map((row) => variantId(row.id, row.finishes.split(',')[0]!));
 			let token: CartToken = null;

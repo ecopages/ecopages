@@ -46,7 +46,7 @@ describe('catalog tools', () => {
 	});
 
 	test('get_product reads the product, and open_product also shows its page', async () => {
-		const fetch = fakeFetch({ url: '/products/alder-oak-stool', title: 'Alder oak stool' });
+		fakeFetch({ url: '/products/alder-oak-stool', title: 'Alder oak stool' });
 		const navigate = vi.fn(async () => {});
 
 		expect(await getProduct({ product: 'alder-oak-stool' }, {})).toMatchObject({ title: 'Alder oak stool' });

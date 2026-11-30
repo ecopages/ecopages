@@ -258,34 +258,63 @@ function runToExit(launchPlan) {
 }
 
 /**
- * Runs `ecopages build` or `ecopages preview`: prepares the server graph from source, runs the build from that
- * graph, then publishes the graph into `<distDir>/server` or removes it.
+ * Prepares the server graph from source, runs the build from that graph, then publishes the graph into
+ * `<distDir>/server` or removes it.
  *
  * @remarks
  * The graph is published only when the build succeeded and wrote its deploy manifest, which it does only when the
- * app needs a server; preview publishes whatever its build left when the preview server stops.
+ * app needs a server. A failed build removes it, so `<distDir>` never holds half a graph.
+ * @returns {Promise<{ exitCode: number, published?: import('@ecopages/core/cli').PreparedServerGraph }>}
  */
-async function runServerGraphCommand(args, options, entryFile, launchMode) {
+async function buildServerGraph(args, options, entryFile) {
 	const resultDir = fileSystem.mkdtemp(path.join(os.tmpdir(), 'ecopages-server-graph-'));
 	const resultFile = path.join(resultDir, 'prepared.json');
 	const exitCodeOf = ({ code, signal }) => (signal ? getSignalExitCode(signal) : code || 0);
-	let exitCode;
 	try {
 		const { prepare, run } = createServerGraphLaunchPlans(args, options, entryFile, resultFile);
 		const prepared = await runToExit(prepare);
-		if (prepared.code !== 0) {
-			exitCode = exitCodeOf(prepared) || 1;
-		} else {
-			const graph = readPreparedServerGraph(resultFile);
-			const built = await runToExit(run(graph.serverDir));
-			if (built.code === 0 || launchMode === 'preview') publishServerGraph(graph);
-			else discardServerGraph(graph);
-			exitCode = exitCodeOf(built);
+		if (prepared.code !== 0) return { exitCode: exitCodeOf(prepared) || 1 };
+		const graph = readPreparedServerGraph(resultFile);
+		const built = await runToExit(run(graph.serverDir));
+		if (built.code !== 0) {
+			discardServerGraph(graph);
+			return { exitCode: exitCodeOf(built) || 1 };
 		}
+		return { exitCode: 0, published: publishServerGraph(graph) === 'published' ? graph : undefined };
 	} finally {
 		fileSystem.remove(resultDir);
 	}
-	process.exit(exitCode);
+}
+
+/**
+ * Runs `ecopages preview`: the same build and publication as `ecopages build`, then a new process that serves it.
+ *
+ * @remarks
+ * A published graph is served the way `ecopages start` runs it, from `<distDir>/server/app.mjs`, so preview serves
+ * exactly what `start` would and a killed preview leaves the published build. A static-only build has no graph, so
+ * the entry serves its static output, as `--serve-only` does.
+ */
+async function runPreviewCommand(args, options, entryFile) {
+	const flags = args.filter((arg) => arg !== '--preview');
+	const serveArgs = ['--preview', '--serve-only'];
+	if (flags.includes('--serve-only')) {
+		runLaunchPlan(await createLaunchPlan(serveArgs, options, entryFile, 'preview'));
+		return;
+	}
+	const { exitCode, published } = await buildServerGraph(['--build', ...flags], options, entryFile);
+	if (exitCode !== 0) {
+		process.exit(exitCode);
+		return;
+	}
+	const servePlan = published
+		? await createLaunchPlan(
+				serveArgs,
+				{ ...options, distDir: path.dirname(published.distServerDir) },
+				entryFile,
+				'start',
+			)
+		: await createLaunchPlan(serveArgs, options, entryFile, 'preview');
+	runLaunchPlan(servePlan);
 }
 
 /**
@@ -351,8 +380,13 @@ async function runEntryCommand(args, options = {}, entryFile = 'app.ts', launchM
 		process.exit(1);
 	}
 
-	if (launchMode === 'build' || launchMode === 'preview') {
-		await runServerGraphCommand(args, options, entryFile, launchMode);
+	if (launchMode === 'build') {
+		const { exitCode } = await buildServerGraph(args, options, entryFile);
+		process.exit(exitCode);
+		return;
+	}
+	if (launchMode === 'preview') {
+		await runPreviewCommand(args, options, entryFile);
 		return;
 	}
 

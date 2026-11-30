@@ -26,7 +26,7 @@ export const SERVER_GRAPH_RESULT_ENV = 'ECOPAGES_SERVER_GRAPH_RESULT';
  * The graph's paths to installed packages and the config's source location are relative to its own directory, so the
  * staging directory sits at the same depth as `<distDir>/server` and the graph works unchanged at both places. It is
  * not named `server`, so `ecopages start`, which looks for `<dir>/server/manifest.json`, never takes a graph whose
- * build or preview was killed before publication.
+ * build was killed before publication.
  */
 export function serverGraphStagingRoot(distServerDir: string): string {
 	const distDir = path.dirname(distServerDir);

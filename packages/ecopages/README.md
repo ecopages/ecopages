@@ -31,9 +31,9 @@ The commands above run on Node.js `^24.22.0 || >=26.0.0`; the CLI exits with an 
 | `ecopages init [dir]` | Scaffolds a new project (interactive without `dir`)     | N/A                                                                  |
 | `ecopages dev`        | Starts the dev server (supervises config/.env restarts) | `[entry] --dev` through tsx on Node, `bun run [entry] --dev` on Bun  |
 | `ecopages dev:watch`  | Dev server + hard restarts on file changes              | Node: `node --watch …`; Bun: `bun --watch run [entry] --dev`         |
-| `ecopages build`      | Creates a production build                              | `[entry] --build` through tsx on Node, `bun run [entry] --build`     |
+| `ecopages build`      | Creates a production build                              | Emits the server graph from `[entry]`, then builds from it           |
 | `ecopages start`      | Starts the production server from the built output      | Runs the emitted server graph in `dist/server/`                      |
-| `ecopages preview`    | Previews the production build locally                   | `[entry] --preview` through tsx on Node, `bun run [entry] --preview` |
+| `ecopages preview`    | Previews the production build locally                   | Builds as `ecopages build` does, then serves the output              |
 | `ecopages types`      | Writes virtual-module types for `tsc`, then exits       | Loads `eco.config.ts` and sets processors up; the entry does not run |
 
 > [!NOTE]

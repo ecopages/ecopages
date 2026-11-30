@@ -293,14 +293,6 @@ describe('CLI Commands', () => {
 			mode: 'build',
 		},
 		{
-			name: 'serving an existing build without rebuilding',
-			argv: ['preview', '--serve-only', '--port', '4417'],
-			args: ['--preview', '--serve-only'],
-			options: { nodeEnv: 'production', port: '4417' },
-			entry: 'app.ts',
-			mode: 'preview',
-		},
-		{
 			name: 'keep going after page render failures',
 			argv: ['build', '--keep-going'],
 			args: ['--build', '--keep-going'],
@@ -310,11 +302,11 @@ describe('CLI Commands', () => {
 		},
 		{
 			name: 'base url and debug overrides',
-			argv: ['preview', '--base-url', '/my-app/', '-d'],
-			args: ['--preview'],
+			argv: ['build', '--base-url', '/my-app/', '-d'],
+			args: ['--build'],
 			options: { nodeEnv: 'production', baseUrl: '/my-app/', debug: true },
 			entry: 'app.ts',
-			mode: 'preview',
+			mode: 'build',
 		},
 	])('prepares the server graph, then builds from it, for $name', async ({ argv, args, options, entry }) => {
 		const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
@@ -338,6 +330,83 @@ describe('CLI Commands', () => {
 		});
 		expect(exitSpy).toHaveBeenCalledWith(0);
 		exitSpy.mockRestore();
+	});
+
+	describe('preview', () => {
+		it('builds and publishes like build, then serves the published graph as start does', async () => {
+			const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+			vi.mocked(publishServerGraph).mockReturnValueOnce('published');
+			mockServerGraphChildren([
+				{ code: 0, signal: null },
+				{ code: 0, signal: null },
+			]);
+
+			await runCli(['preview', '--port', '4417']);
+
+			expect(launchPlan.createServerGraphLaunchPlans).toHaveBeenCalledWith(
+				['--build'],
+				expect.objectContaining({ nodeEnv: 'production', port: '4417' }),
+				'app.ts',
+				expect.stringMatching(/prepared\.json$/),
+			);
+			expect(publishServerGraph).toHaveBeenCalledTimes(1);
+			expect(launchPlan.createLaunchPlan).toHaveBeenCalledWith(
+				['--preview', '--serve-only'],
+				expect.objectContaining({ port: '4417', distDir: '/app/dist' }),
+				'app.ts',
+				'start',
+			);
+			expect(childProcess.spawn).toHaveBeenCalledTimes(3);
+			expect(exitSpy).not.toHaveBeenCalled();
+			exitSpy.mockRestore();
+		});
+
+		it('serves a static-only build from the entry, as before, once its graph is removed', async () => {
+			const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+			vi.mocked(publishServerGraph).mockReturnValueOnce('discarded');
+			mockServerGraphChildren([
+				{ code: 0, signal: null },
+				{ code: 0, signal: null },
+			]);
+
+			await runCli(['preview']);
+
+			expect(launchPlan.createLaunchPlan).toHaveBeenCalledWith(
+				['--preview', '--serve-only'],
+				expect.not.objectContaining({ distDir: expect.anything() }),
+				'app.ts',
+				'preview',
+			);
+			exitSpy.mockRestore();
+		});
+
+		it('removes the graph and serves nothing when the build fails', async () => {
+			const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+			mockServerGraphChildren([
+				{ code: 0, signal: null },
+				{ code: 1, signal: null },
+			]);
+
+			await runCli(['preview']);
+
+			expect(discardServerGraph).toHaveBeenCalledTimes(1);
+			expect(publishServerGraph).not.toHaveBeenCalled();
+			expect(launchPlan.createLaunchPlan).not.toHaveBeenCalled();
+			expect(exitSpy).toHaveBeenCalledWith(1);
+			exitSpy.mockRestore();
+		});
+
+		it('serves an existing build with --serve-only without preparing a graph', async () => {
+			await runCli(['preview', '--serve-only', '--port', '4417']);
+
+			expect(launchPlan.createServerGraphLaunchPlans).not.toHaveBeenCalled();
+			expect(launchPlan.createLaunchPlan).toHaveBeenCalledWith(
+				['--preview', '--serve-only'],
+				expect.objectContaining({ nodeEnv: 'production', port: '4417' }),
+				'app.ts',
+				'preview',
+			);
+		});
 	});
 
 	it('removes the prepared graph and exits non-zero when the build from it fails', async () => {

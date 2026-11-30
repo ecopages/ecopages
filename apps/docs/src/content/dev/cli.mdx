@@ -40,13 +40,14 @@ sequenceDiagram
     L->>L: find dist/server/manifest.json, assert config identity
     L-->>P: run dist/server/app.mjs
   else build, preview
-    L-->>P: prepare-server-graph.js with tsx, then the staged app.mjs
+    L-->>P: prepare-server-graph.js with tsx, then the staged app.mjs --build
   else dev, types
     L-->>P: run the entry file with tsx and the view reference preload
   end
   P->>A: spawn with inherited stdio
   A-->>P: exit code or signal
   P->>P: build, preview: publish or remove the staged graph
+  P->>A: preview: spawn the server for the published output
   P->>P: exit with the same status
 ```
 
@@ -56,11 +57,13 @@ sequenceDiagram
 | --- | --- | --- |
 | `dev`, `dev:watch` | `--dev` | `app.ts` (or `--entry-file`) through tsx and the preloads; `dev:watch` adds the runtime's `--watch` |
 | `build` | `--build` | `prepare-server-graph.js` emits the server graph into `.dist.server-graph/staged/`, beside `dist/`, then the staged `app.mjs` runs the build from it; `--keep-going` is forwarded |
-| `preview` | `--preview` | the same two steps; `--serve-only` skips the rebuild |
+| `preview` | `--preview` | the same steps as `build`, then `<distDir>/server/app.mjs --preview --serve-only` as `start` launches it, or the entry with `--serve-only` for a static-only build; `--serve-only` alone skips the build |
 | `types` | none | `@ecopages/core/config/write-types`, which loads the config so Processors write their types, then exits |
 | `start` | none | `dist/server/app.mjs` of the one build directory, or `--dist-dir`; no source is loaded |
 
 `build` and `preview` use `createServerGraphLaunchPlans()`: a prepare launch, which loads the source config (tsx on Node) and writes the staged graph's directories to the file named by `ECOPAGES_SERVER_GRAPH_RESULT`, and a run launch of the staged `app.mjs` with no loader, as `start` runs it. After the run exits, the parent calls `publishServerGraph()`, which moves the graph to `<distDir>/server/` when the build wrote its deploy manifest and removes it otherwise; a failed build removes it. Why: the build renders with exactly the modules `start` serves, and the source core never shares an isolate with the graph's bundled core. See [Build pipeline](/dev/build-pipeline).
+
+`preview` runs that build and publication (`buildServerGraph()`), then a separate process that serves the output (`runPreviewCommand()`): the published graph launched by `createLaunchPlan()` in `start` mode with the known `--dist-dir`, so preview serves exactly what `start` would, or, when the build needed no server and left no graph, the entry with `--serve-only`, which serves the static output. Why: a killed preview leaves a published build, never a staged one.
 
 The runtime is Node unless the command came through Bun (`bun dev`, `bunx ecopages`, the Bun user agent), the CLI itself runs on Bun, or `--runtime bun` says so. Node runs the entry with `--import` preloads: `node-require-preload.js` defines a global `require`, tsx compiles TypeScript, and `view-reference-preload.js` loads the user config to learn which Integrations own view modules, so an imported view resolves to its View Reference. Bun gets `run --preload` for the view reference preload alone.
 

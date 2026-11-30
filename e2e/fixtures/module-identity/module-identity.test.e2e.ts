@@ -7,6 +7,7 @@ type ConsumerState = {
 	counter: number;
 	sameStoreAsApp: boolean;
 	appStoreIsStore: boolean;
+	httpErrorSameAsApp: boolean;
 };
 
 function readDynamicState(html: string): ConsumerState {
@@ -32,6 +33,7 @@ test.describe('one instance of a server module per app process', () => {
 		expect(states.map((state) => state.evaluations)).toEqual([1, 1, 1, 1]);
 		expect(new Set(states.map((state) => state.storeId)).size).toBe(1);
 		expect(states.every((state) => state.sameStoreAsApp && state.appStoreIsStore)).toBe(true);
+		expect(states.every((state) => state.httpErrorSameAsApp)).toBe(true);
 
 		const post = await request.post('/api/a', { headers: { origin: baseURL ?? '' } });
 		expect(post.status()).toBe(200);

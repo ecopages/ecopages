@@ -2,7 +2,7 @@ import { path } from '@ecopages/file-system/path';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { finalizeEcoPagesConfig } from './assembly/finalize-config.ts';
 import { resolveEcoConfigPath, resolveEcoConfigPathFromServerBundle } from './resolve-eco-config-path.ts';
-import { getProductionServerBundleDir } from '../utils/server-bundle-context.ts';
+import { currentServerGraphDir } from '../deployment/server-graph.ts';
 import type {
 	EcoPagesUserConfig,
 	EcoPagesUserConfigFactory,
@@ -93,7 +93,7 @@ export async function loadEcoPagesUserConfig(
  * state belongs to each caller.
  */
 export async function loadEcoPagesConfig(options: LoadEcoPagesConfigOptions = {}): Promise<EcoPagesAppConfig> {
-	return await loadEcoPagesConfigWithBundleDir(options, getProductionServerBundleDir());
+	return await loadEcoPagesConfigWithBundleDir(options, currentServerGraphDir());
 }
 
 export async function loadEcoPagesConfigFromServerBundle(

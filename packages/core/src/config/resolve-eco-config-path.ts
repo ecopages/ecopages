@@ -2,7 +2,7 @@ import { path } from '@ecopages/file-system/path';
 import { getEcopagesEnv } from '../env.ts';
 import { fileSystem } from '@ecopages/file-system';
 import { SERVER_BUNDLE_DIR } from '../utils/resolve-entry-file.ts';
-import { getProductionServerBundleDir } from '../utils/server-bundle-context.ts';
+import { currentServerGraphDir } from '../deployment/server-graph.ts';
 
 export const DEFAULT_ECO_CONFIG_FILENAME = 'eco.config.ts';
 
@@ -43,16 +43,14 @@ export function resolveEmittedEcoConfigPath(cwd: string, distDir: string): strin
 }
 
 /**
- * Returns the emitted config next to the running server bundle.
+ * Returns the emitted config next to the running server graph.
  *
  * @remarks
- * The generated loader records its own directory before dynamically importing the
- * application bundle. The application may be launched by a wrapper, so `process.argv[1]`
- * does not reliably identify the server bundle. `ecopages dev` has no loader context and
- * keeps using `eco.config.ts`.
+ * The graph writes its own directory into its copy of core (`currentServerGraphDir()`), so a wrapper that imports
+ * `app.mjs` needs no `process.argv[1]`. `ecopages dev` runs from source and keeps using `eco.config.ts`.
  */
 function resolveRunningServerBundleConfigPath(serverBundleDir?: string): string | undefined {
-	const resolvedServerBundleDir = serverBundleDir ?? getProductionServerBundleDir();
+	const resolvedServerBundleDir = serverBundleDir ?? currentServerGraphDir();
 	if (!resolvedServerBundleDir) return undefined;
 	const candidate = path.join(resolvedServerBundleDir, EMITTED_ECO_CONFIG_FILENAME);
 	return fileSystem.exists(candidate) ? candidate : undefined;
@@ -63,14 +61,14 @@ function resolveRunningServerBundleConfigPath(serverBundleDir?: string): string 
  *
  * @remarks
  * Precedence: explicit `configFile`, then `ECOPAGES_CONFIG_FILE`, then the
- * emitted config next to a running server bundle, then `<cwd>/eco.config.ts`,
+ * emitted config next to a running server graph, then `<cwd>/eco.config.ts`,
  * then the emitted production config. When `preferEmitted` is enabled, the
  * emitted config precedes the source config.
  */
 export function resolveEcoConfigPath(options: ResolveEcoConfigPathOptions & { required: false }): string | undefined;
 export function resolveEcoConfigPath(options?: ResolveEcoConfigPathOptions): string;
 export function resolveEcoConfigPath(options: ResolveEcoConfigPathOptions = {}): string | undefined {
-	return resolveEcoConfigPathWithServerBundleDir(options, getProductionServerBundleDir());
+	return resolveEcoConfigPathWithServerBundleDir(options, currentServerGraphDir());
 }
 
 export function resolveEcoConfigPathFromServerBundle(

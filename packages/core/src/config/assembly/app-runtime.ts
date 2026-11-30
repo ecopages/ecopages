@@ -111,6 +111,14 @@ export interface AppRuntime {
 	 * from the files in `dist/` instead of this field.
 	 */
 	productionBuildId: string | null;
+	/**
+	 * Where a CLI build prepares the server graph before rendering from it, instead of `<distDir>/server`.
+	 *
+	 * @remarks
+	 * The CLI publishes the directory into `<distDir>/server` once the build that renders from it has exited, or
+	 * removes it when the build needs no server (see `prepareServerGraph`).
+	 */
+	serverGraphOutdir?: string;
 	htmlPageModuleScripts: HtmlPageModuleScriptState;
 	htmlPageWarnings: HtmlPageWarningState;
 	customElementSsrPreloadScopes: Map<string, CustomElementScriptPreloadScopeState>;

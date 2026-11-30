@@ -142,16 +142,29 @@ function collectImportMetaEdits(
  * (`.ts`, `.tsx`, `.js`, `.jsx`), so bundled `.mjs`, `.cjs`, `.mts` and
  * `.cts` modules keep the `import.meta` of their output chunk.
  *
- * The `cacheKey` names `runtimeDir` relative to `rootDir`, as no plugin key may hold an absolute path.
+ * With `files`, only those modules are rewritten.
+ *
+ * The `cacheKey` names `runtimeDir` and `files` relative to `rootDir`, as no plugin key may hold an absolute path.
  */
-export function createPreserveImportMetaPlugin(runtimeDir: string, rootDir: string): EcoBuildPlugin {
+export function createPreserveImportMetaPlugin(
+	runtimeDir: string,
+	rootDir: string,
+	files?: readonly string[],
+): EcoBuildPlugin {
 	let realRuntimeDir: string | undefined;
+	const only = files ? new Set(files.map((file) => realpathOfDirectory(path.resolve(file)))) : undefined;
+	const filesKey = files
+		? `:${files
+				.map((file) => toRootRelativePath(rootDir, file))
+				.sort()
+				.join(',')}`
+		: '';
 	return createCoreTransformPlugin({
 		name: 'preserve-import-meta-for-server-output',
-		cacheKey: toRootRelativePath(rootDir, runtimeDir),
+		cacheKey: `${toRootRelativePath(rootDir, runtimeDir)}${filesKey}`,
 		filter: /\.[jt]sx?$/,
 		transform(code, id) {
-			if (!code.includes('import.meta')) {
+			if (!code.includes('import.meta') || (only && !only.has(realpathOfDirectory(id)))) {
 				return undefined;
 			}
 

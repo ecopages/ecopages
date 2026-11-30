@@ -51,6 +51,18 @@ describe('createPreserveImportMetaPlugin', () => {
 		expect(transformed).toContain('new URL("../../eco.config.ts", import.meta.url).href');
 	});
 
+	it('rewrites only the listed files when given files', () => {
+		const transform = getPluginTransform(
+			createPreserveImportMetaPlugin('/project/dist/server', '/project', ['/project/eco.config.ts']),
+		);
+		const source = 'export default import.meta.dirname;';
+
+		expect(transform.transform(source, '/project/src/page.ts')).toBeUndefined();
+		expect(JSON.stringify(transform.transform(source, '/project/eco.config.ts'))).toContain(
+			'__ecoServerPath.resolve(import.meta.dirname, \\"../..\\")',
+		);
+	});
+
 	it('keys the transform by its runtime directory relative to the app root', () => {
 		const keyUnder = (rootDir: string) =>
 			createPreserveImportMetaPlugin(`${rootDir}/dist/server`, rootDir).cacheKey;

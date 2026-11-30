@@ -104,6 +104,9 @@ function resolveEmittedConfigRootDir(
 	const serverDir = path.dirname(resolvedConfig);
 	if (path.basename(serverDir) === SERVER_BUNDLE_DIR) {
 		const emittedDistDir = path.dirname(serverDir);
+		if (path.isAbsolute(distDirName)) {
+			return path.resolve(distDirName) === emittedDistDir ? cwd : rootDir;
+		}
 		const normalizedDistDir = path.normalize(distDirName);
 		const distSegments = normalizedDistDir.split('/').filter((segment) => segment !== '' && segment !== '.');
 		const deployRoot = path.resolve(emittedDistDir, ...distSegments.map(() => '..'));

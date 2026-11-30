@@ -76,6 +76,7 @@ const coreFolderLayers = new Map<string, string>([
 	['client', 'foundation'],
 	['islands', 'foundation'],
 	['validation', 'foundation'],
+	['deployment', 'foundation'],
 	['plugins', 'contracts'],
 	['eco', 'contracts'],
 	['middleware', 'contracts'],

@@ -27,7 +27,7 @@ vi.mock('../../../html-pages/html-page-module-scripts.ts', () => ({
 	getPrebuiltHtmlPageModuleScriptUrls: vi.fn(async () => []),
 }));
 
-type BundleStep = { bundleServerEntry(): Promise<void> };
+type ManifestStep = { writeServerGraphDeployManifest(): void };
 type BuildStep = {
 	buildPreparedExport(
 		baseUrl: string,
@@ -42,7 +42,7 @@ type BuildStep = {
 };
 
 function createBuilder(needsServerBundle = false): ServerStaticBuilder {
-	const appConfig = { rootDir: '/app', integrations: [] } as unknown as EcoPagesAppConfig;
+	const appConfig = { rootDir: '/app', distDir: 'dist', integrations: [] } as unknown as EcoPagesAppConfig;
 	const staticSiteGenerator = {
 		run: vi.fn(async () => {
 			events.push('generate');
@@ -56,8 +56,8 @@ function createBuilder(needsServerBundle = false): ServerStaticBuilder {
 		needsServerBundle,
 		logger: { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() } as never,
 	});
-	vi.spyOn(builder as unknown as BundleStep, 'bundleServerEntry').mockImplementation(async () => {
-		events.push('bundle');
+	vi.spyOn(builder as unknown as ManifestStep, 'writeServerGraphDeployManifest').mockImplementation(() => {
+		events.push('manifest');
 	});
 	return builder;
 }
@@ -93,32 +93,29 @@ afterEach(() => {
 });
 
 describe('ServerStaticBuilder with a Page that needs a server', () => {
-	it('emits server modules and files once before deciding to bundle the server entry', async () => {
+	it('emits the server graph and files once, then writes its deploy manifest when a Page needs a server', async () => {
 		await build(createBuilder(), () => Object.assign(() => '', { cache: 'dynamic' }));
 
-		expect(events).toEqual(['emit', 'files', 'load', 'bundle', 'generate']);
+		expect(events).toEqual(['emit', 'files', 'load', 'manifest', 'generate']);
 	});
 
-	it('leaves a static build alone: no bundle and no second write', async () => {
+	it('leaves a static build alone: no deploy manifest and no second emit', async () => {
 		await build(createBuilder(), () => Object.assign(() => '', { cache: 'static' }));
 
 		expect(events).toEqual(['emit', 'files', 'load', 'generate']);
 	});
 
-	it.each([false, true])(
-		'fails on a later Page even when the server bundle is already needed (%s)',
-		async (known) => {
-			const brokenPage = new Error('Page module failed to load');
-			await expect(
-				build(
-					createBuilder(known),
-					() => Object.assign(() => '', { cache: 'dynamic' }),
-					() => {
-						throw brokenPage;
-					},
-				),
-			).rejects.toBe(brokenPage);
-			expect(events).toEqual(['emit', 'files', 'load', 'load']);
-		},
-	);
+	it.each([false, true])('fails on a later Page even when the server graph is already needed (%s)', async (known) => {
+		const brokenPage = new Error('Page module failed to load');
+		await expect(
+			build(
+				createBuilder(known),
+				() => Object.assign(() => '', { cache: 'dynamic' }),
+				() => {
+					throw brokenPage;
+				},
+			),
+		).rejects.toBe(brokenPage);
+		expect(events).toEqual(['emit', 'files', 'load', 'load']);
+	});
 });

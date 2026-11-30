@@ -18,8 +18,8 @@ function readDynamicState(html: string): ConsumerState {
 
 test.describe('one instance of a server module per app process', () => {
 	test.fail(
-		true,
-		'app.ts, Pages and Endpoints still load separate copies of a server module; the one-server-graph work removes this marker.',
+		({ appOptions }) => appOptions?.serve !== 'moved-start',
+		'Development still loads app.ts and each route as separate module copies until the dev server graph lands.',
 	);
 
 	test('app.ts, a Dynamic Page and two Endpoints share one instance and one class', async ({ request, baseURL }) => {

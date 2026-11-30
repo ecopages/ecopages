@@ -5,15 +5,6 @@ import { DEFAULT_ECOPAGES_HOSTNAME, DEFAULT_ECOPAGES_PORT, RESOLVED_ASSETS_DIR }
 import { appLogger } from '../../../global/app-logger.ts';
 import { setupAppRuntimePlugins } from '../../../build/build-adapter.ts';
 import { setupAppRuntimeIntegrations } from '../../../build/app-build-manifest-runtime.ts';
-import {
-	createServerBundleStagingDirectory,
-	publishServerBundle,
-	removeServerBundleStagingDirectory,
-} from '../../../build/server-bundle-publication.ts';
-import { clearImportedViewPaths, createImportedViewPlugin } from '../../../build/server/imported-view-plugin.ts';
-import { scanRolldownBuild } from '../../../build/rolldown/rolldown-build-adapter.ts';
-import { createServerBuildRequest } from '../../../build/runtime/build-request-policy.ts';
-import { buildOrThrow } from '../../../build/runtime/build-queue.ts';
 import { attachHmrToIntegrations } from './runtime-server-lifecycle.ts';
 import { copyDeclaredServerFiles } from '../../../build/copy-server-files.ts';
 import { writeProductionAssetLedger } from '../../../build/production-asset-ledger.ts';
@@ -23,13 +14,10 @@ import {
 	getServerBundleOutputPaths,
 	writeServerBundleDeployManifest,
 } from '../../../build/server-bundle-deploy-manifest.ts';
-import { bundleEcoConfigModule } from '../../../config/server-config-bundle.ts';
 import { EMITTED_ECO_CONFIG_FILENAME } from '../../../config/resolve-eco-config-path.ts';
 import { CLIENT_OUTPUT_DIR, resolveEntryFile, SERVER_BUNDLE_FILENAME } from '../../../utils/resolve-entry-file.ts';
-import {
-	createServerBundleLoaderSource,
-	SERVER_BUNDLE_IMPLEMENTATION_FILENAME,
-} from '../../../utils/server-bundle-context.ts';
+import { currentServerGraphDir } from '../../../deployment/server-graph.ts';
+import { restoreServerGraphDiscovery } from '../../../build/server-graph-launch.ts';
 import type { AppRuntime } from '../../../config/assembly/app-runtime.ts';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import type { ErrorPageLoaders, StaticRoute } from '../../../types/contracts.ts';
@@ -105,6 +93,7 @@ export class ServerStaticBuilder {
 	private readonly logger: ServerStaticBuilderLogger;
 	private readonly entryFile: string;
 	private exportPrepared = false;
+	private serverGraphEmitted = false;
 
 	constructor({
 		appConfig,
@@ -187,75 +176,56 @@ export class ServerStaticBuilder {
 		return path.resolve(this.appConfig.rootDir, this.entryFile);
 	}
 
-	private createServerEntryBuildRequest(outdir: string, runtimeOutdir: string) {
-		const entryPath = this.serverEntryPath;
-		return createServerBuildRequest(this.appConfig, {
-			reportPackagesOutsideRoot: true,
-			entrypoints: [entryPath],
-			outdir,
-			naming: SERVER_BUNDLE_IMPLEMENTATION_FILENAME,
-			sourcemap: 'linked',
-			runtimeOutdir,
-			plugins: [createImportedViewPlugin(this.appConfig, { entryPath })],
+	/**
+	 * Emits the server graph `ecopages start` runs, with the server entry and the config as entries.
+	 *
+	 * @remarks
+	 * A build launched by the CLI runs from a graph prepared before it (`currentServerGraphDir()`), so it emits
+	 * nothing. A build run in process from source emits it here, into `dist/server/`: up front in production, so the
+	 * Pages and the views the entry imports load from it, and otherwise once the build knows a server is needed.
+	 */
+	private async emitServerGraph(dependencies: StaticBuildDependencies): Promise<void> {
+		await emitProductionServerModules({
+			appConfig: this.appConfig,
+			router: dependencies.router,
+			staticRoutes: dependencies.staticRoutes,
+			errorPageLoaders: dependencies.errorPageLoaders,
+			serverEntry: fileSystem.exists(this.serverEntryPath)
+				? { entryPath: this.serverEntryPath, configPath: this.appConfig.absolutePaths?.config }
+				: undefined,
 		});
-	}
-
-	private async scanServerEntry(): Promise<void> {
-		if (!fileSystem.exists(this.serverEntryPath)) return;
-		const { serverOutdir } = getServerBundleOutputPaths(this.appConfig);
-		await scanRolldownBuild(this.createServerEntryBuildRequest(serverOutdir, serverOutdir));
+		this.serverGraphEmitted = true;
 	}
 
 	/**
-	 * Bundles the server entry file for production use.
+	 * Removes the server graph a static-only build emitted in process, so `<distDir>` holds only the client output.
 	 *
 	 * @remarks
-	 * The bundle runs beside the emitted Page modules and their server files.
-	 *
-	 * Source code is bundled: the app entry graph, workspace packages and
-	 * TypeScript packages such as Core. Compiled packages from `node_modules`
-	 * stay external (bare when the app declares them, otherwise relative to
-	 * `dist/server/`), so native bindings load from the installed tree. The
-	 * application bundle is written as `app.bundle.mjs`; `app.mjs` records the
-	 * bundle directory before importing it, including when a host wrapper loads it.
-	 * Production `import.meta` points at the emitted files in `dist/server/`.
-	 *
-	 * Throws if the build adapter is unavailable or bundling fails.
-	 *
-	 * @throws If the build adapter is unavailable or bundling fails.
+	 * A CLI build leaves this to the CLI, which removes the staged graph it prepared (`publishServerGraph`).
 	 */
-	private async bundleServerEntry(): Promise<void> {
-		if (!fileSystem.exists(this.serverEntryPath)) {
+	private discardServerGraph(): void {
+		const { serverOutdir } = getServerBundleOutputPaths(this.appConfig);
+		if (fileSystem.exists(serverOutdir)) fileSystem.remove(serverOutdir);
+	}
+
+	/**
+	 * Makes the server graph visible to `ecopages start` by writing its deploy manifest last.
+	 *
+	 * @throws When the server entry file does not exist.
+	 */
+	private writeServerGraphDeployManifest(): void {
+		const { serverOutdir } = getServerBundleOutputPaths(this.appConfig);
+		if (!fileSystem.exists(path.join(serverOutdir, SERVER_BUNDLE_FILENAME))) {
 			throw new Error(
-				`Cannot bundle server entry: file "${this.entryFile}" not found in "${this.appConfig.rootDir}".`,
+				`Cannot build the server: entry file "${this.entryFile}" not found in "${this.appConfig.rootDir}".`,
 			);
 		}
-
-		const { serverOutdir } = getServerBundleOutputPaths(this.appConfig);
-
-		this.logger.info('Bundling server entry file...');
-		const stagingDir = createServerBundleStagingDirectory(serverOutdir);
-		try {
-			const configBundle = await bundleEcoConfigModule(this.appConfig, {
-				outputDir: stagingDir,
-				runtimeDir: serverOutdir,
-			});
-			const stagedServerEntryPath = path.join(stagingDir, SERVER_BUNDLE_FILENAME);
-			const buildOptions = this.createServerEntryBuildRequest(stagingDir, serverOutdir);
-			await buildOrThrow(this.appConfig, buildOptions, 'Failed to bundle server entry file');
-			fileSystem.write(stagedServerEntryPath, createServerBundleLoaderSource());
-
-			writeServerBundleDeployManifest(this.appConfig, stagedServerEntryPath, {
-				emittedConfigModule: configBundle ? EMITTED_ECO_CONFIG_FILENAME : undefined,
-				outputDir: stagingDir,
-			});
-
-			publishServerBundle(stagingDir, serverOutdir);
-		} finally {
-			removeServerBundleStagingDirectory(stagingDir);
-		}
-
-		this.logger.info('Server entry file bundled successfully');
+		const emittedConfig = path.join(serverOutdir, EMITTED_ECO_CONFIG_FILENAME);
+		writeServerBundleDeployManifest(this.appConfig, path.join(serverOutdir, SERVER_BUNDLE_FILENAME), {
+			emittedConfigModule: fileSystem.exists(emittedConfig) ? EMITTED_ECO_CONFIG_FILENAME : undefined,
+			outputDir: serverOutdir,
+		});
+		this.logger.info('Server graph ready');
 	}
 
 	/**
@@ -326,15 +296,12 @@ export class ServerStaticBuilder {
 		keepGoing: boolean | undefined,
 	): Promise<void> {
 		const endpointRoutes = dependencies.router.templateRoutes.filter((route) => route.role === 'endpoint');
-		clearImportedViewPaths(this.appConfig);
-		if (shouldBuildPagesUnifiedGraph()) {
-			await this.scanServerEntry();
-			await emitProductionServerModules({
-				appConfig: this.appConfig,
-				router: dependencies.router,
-				staticRoutes: dependencies.staticRoutes,
-				errorPageLoaders: dependencies.errorPageLoaders,
-			});
+		const serverGraphDir = currentServerGraphDir();
+		const runsFromServerGraph = serverGraphDir !== undefined;
+		this.serverGraphEmitted = runsFromServerGraph;
+		if (serverGraphDir) restoreServerGraphDiscovery(serverGraphDir, this.appConfig.rootDir);
+		if (!runsFromServerGraph && shouldBuildPagesUnifiedGraph()) {
+			await this.emitServerGraph(dependencies);
 		}
 		writeProductionRouteList(this.appConfig, dependencies.router.templateRoutes);
 		await copyDeclaredServerFiles(this.appConfig);
@@ -347,7 +314,8 @@ export class ServerStaticBuilder {
 		}
 
 		if (buildsServerBundle) {
-			await this.bundleServerEntry();
+			if (!this.serverGraphEmitted) await this.emitServerGraph(dependencies);
+			this.writeServerGraphDeployManifest();
 		}
 
 		await this.staticSiteGenerator.run({
@@ -361,6 +329,7 @@ export class ServerStaticBuilder {
 		});
 
 		await this.writeAssetLedger(buildsServerBundle);
+		if (!buildsServerBundle && !runsFromServerGraph) this.discardServerGraph();
 
 		if (isEcopagesEnvEnabled('ECOPAGES_BENCH') && !isEcopagesEnvEnabled('ECOPAGES_BENCH_VERBOSE')) {
 			this.logger.debug('Build completed');

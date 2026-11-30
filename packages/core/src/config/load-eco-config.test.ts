@@ -6,8 +6,12 @@ import { defineConfig } from './define-config.ts';
 import { finalizeEcoPagesConfig } from './assembly/finalize-config.ts';
 import { loadEcoPagesConfig, loadEcoPagesUserConfig } from './load-eco-config.ts';
 import { setupAppRuntimePlugins } from '../build/app-build-manifest-runtime.ts';
-import { resolveEcoConfigPath, ECOPAGES_CONFIG_FILE_ENV, resolveUserConfigRootDir } from './resolve-eco-config-path.ts';
-import { runWithProductionServerBundleDir } from '../utils/server-bundle-context.ts';
+import {
+	ECOPAGES_CONFIG_FILE_ENV,
+	resolveEcoConfigPath,
+	resolveEcoConfigPathFromServerBundle,
+	resolveUserConfigRootDir,
+} from './resolve-eco-config-path.ts';
 
 describe('defineConfig', () => {
 	it('returns the same object synchronously', () => {
@@ -82,11 +86,9 @@ describe('resolveEcoConfigPath', () => {
 			process.argv[1] = originalEntry;
 		});
 
-		it('prefers the emitted config when a wrapper imports the server bundle', () => {
+		it('prefers the emitted config of the running server graph, whatever imported it', () => {
 			process.argv[1] = path.join(tempDir, 'server.js');
-			runWithProductionServerBundleDir(path.dirname(emittedPath), () => {
-				expect(resolveEcoConfigPath({ cwd: tempDir })).toBe(emittedPath);
-			});
+			expect(resolveEcoConfigPathFromServerBundle({ cwd: tempDir }, path.dirname(emittedPath))).toBe(emittedPath);
 		});
 
 		it('keeps eco.config.ts for a source entry', () => {
@@ -97,9 +99,7 @@ describe('resolveEcoConfigPath', () => {
 		it('still honors ECOPAGES_CONFIG_FILE', () => {
 			process.argv[1] = path.join(tempDir, 'server.js');
 			vi.stubEnv(ECOPAGES_CONFIG_FILE_ENV, sourcePath);
-			runWithProductionServerBundleDir(path.dirname(emittedPath), () => {
-				expect(resolveEcoConfigPath({ cwd: tempDir })).toBe(sourcePath);
-			});
+			expect(resolveEcoConfigPathFromServerBundle({ cwd: tempDir }, path.dirname(emittedPath))).toBe(sourcePath);
 		});
 	});
 });

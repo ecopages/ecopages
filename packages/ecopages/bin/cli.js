@@ -5,10 +5,13 @@ import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { parseArgs } from 'node:util';
 import { Logger } from '@ecopages/logger';
-import { createLaunchPlan, resolveEcoConfigFilePath } from './launch-plan.js';
+import { createLaunchPlan, createServerGraphLaunchPlans, resolveEcoConfigFilePath } from './launch-plan.js';
 import {
+	discardServerGraph,
 	ECOPAGES_DEV_RESTART_EXIT_CODE,
 	ECOPAGES_DEV_RESTART_REASON_ENV,
+	publishServerGraph,
+	readPreparedServerGraph,
 	ENTRY_COMMAND_FLAGS,
 	getEntryCommandFlagNames,
 	isEcopagesEnvEnabled,
@@ -235,6 +238,57 @@ function runLaunchPlan(launchPlan, options = {}) {
 }
 
 /**
+ * Runs one launch plan to completion and resolves with its exit, forwarding termination signals to it.
+ */
+function runToExit(launchPlan) {
+	logger.debug(`Running: ${launchPlan.command} ${launchPlan.commandArgs.join(' ')}`);
+	return new Promise((resolve) => {
+		const child = spawn(launchPlan.command, launchPlan.commandArgs, { stdio: 'inherit', env: launchPlan.env });
+		const forwardSignal = (signal) => child.kill(signal);
+		for (const signal of FORWARDED_SIGNALS) process.on(signal, forwardSignal);
+		child.on('error', (error) => {
+			logger.error(`Failed to run command: ${error.message}`);
+			resolve({ code: 1, signal: null });
+		});
+		child.on('exit', (code, signal) => {
+			for (const signal of FORWARDED_SIGNALS) process.off(signal, forwardSignal);
+			resolve({ code, signal });
+		});
+	});
+}
+
+/**
+ * Runs `ecopages build` or `ecopages preview`: prepares the server graph from source, runs the build from that
+ * graph, then publishes the graph into `<distDir>/server` or removes it.
+ *
+ * @remarks
+ * The graph is published only when the build succeeded and wrote its deploy manifest, which it does only when the
+ * app needs a server; preview publishes whatever its build left when the preview server stops.
+ */
+async function runServerGraphCommand(args, options, entryFile, launchMode) {
+	const resultDir = fileSystem.mkdtemp(path.join(os.tmpdir(), 'ecopages-server-graph-'));
+	const resultFile = path.join(resultDir, 'prepared.json');
+	const exitCodeOf = ({ code, signal }) => (signal ? getSignalExitCode(signal) : code || 0);
+	let exitCode;
+	try {
+		const { prepare, run } = createServerGraphLaunchPlans(args, options, entryFile, resultFile);
+		const prepared = await runToExit(prepare);
+		if (prepared.code !== 0) {
+			exitCode = exitCodeOf(prepared) || 1;
+		} else {
+			const graph = readPreparedServerGraph(resultFile);
+			const built = await runToExit(run(graph.serverDir));
+			if (built.code === 0 || launchMode === 'preview') publishServerGraph(graph);
+			else discardServerGraph(graph);
+			exitCode = exitCodeOf(built);
+		}
+	} finally {
+		fileSystem.remove(resultDir);
+	}
+	process.exit(exitCode);
+}
+
+/**
  * Watches the project from before a restarted dev child launches until that child exits.
  *
  * @remarks
@@ -295,6 +349,11 @@ async function runEntryCommand(args, options = {}, entryFile = 'app.ts', launchM
 	if (!requiresBuiltBundle && !fileSystem.exists(entryFile)) {
 		logger.error(`Error: Entry file "${entryFile}" not found in the current directory.`);
 		process.exit(1);
+	}
+
+	if (launchMode === 'build' || launchMode === 'preview') {
+		await runServerGraphCommand(args, options, entryFile, launchMode);
+		return;
 	}
 
 	const projectRoot = path.dirname(resolveEcoConfigFilePath(options) ?? path.resolve('eco.config.ts'));

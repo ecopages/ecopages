@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { ServerStaticBuilder, type ServeOptions, type ServerStaticBuilderLogger } from './server-static-builder';
 import { resolveEntryFile, DEFAULT_ENTRY_FILE, ENTRY_FILE_ENV } from '../../../utils/resolve-entry-file';
-import type { BuildAdapter, BuildOptions, BuildResult } from '../../../build/build-adapter';
+import type { BuildAdapter, BuildResult } from '../../../build/build-adapter';
 import { createAppBuildManifest } from '../../../build/contracts/build-manifest.ts';
 import { BuildQueue } from '../../../build/runtime/build-queue.ts';
 import { requireAppRuntime } from '../../../utils/app-runtime.ts';
@@ -19,6 +19,13 @@ import { path } from '@ecopages/file-system/path';
 import os from 'node:os';
 import { createBuildSuccess } from '../../../__fixtures__/build/build-result.ts';
 import { defineGet } from '../http/define-api-handler.ts';
+import { emitProductionServerModules, type ServerGraphEntry } from '../../../build/cache/pages-unified-graph-build.ts';
+import { getServerBundleOutputPaths } from '../../../build/server-bundle-deploy-manifest.ts';
+
+vi.mock('../../../build/cache/pages-unified-graph-build.ts', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../../build/cache/pages-unified-graph-build.ts')>()),
+	emitProductionServerModules: vi.fn(),
+}));
 
 let tmpDir: string;
 
@@ -479,14 +486,14 @@ describe('ServerStaticBuilder', () => {
 			expect(fs.readFileSync(path.join(distDir, 'site.css'), 'utf8')).toBe('body { color: red; }');
 		});
 
-		describe('bundleServerEntry', () => {
+		describe('server graph', () => {
 			function setupBundleFixture(name: string) {
 				const distDir = path.join(tmpDir, 'bundle-entry', name);
 				fs.mkdirSync(distDir, { recursive: true });
 				return distDir;
 			}
 
-			it('skips server entry bundling when needsServerBundle is false', async () => {
+			it('builds no server graph when needsServerBundle is false', async () => {
 				const { AppConfig, StaticSiteGenerator, ServeOptions, Router, RouteRendererFactory, logger, calls } =
 					createMockDependencies();
 				const distDir = setupBundleFixture('no-endpoints');
@@ -507,20 +514,17 @@ describe('ServerStaticBuilder', () => {
 					importServerModule,
 				});
 
-				expect(
-					calls.info.some(
-						(m) => m === 'Bundling server entry file...' || m === 'Reusing cached server entry bundle',
-					),
-				).toBe(false);
+				expect(calls.info).not.toContain('Server graph ready');
+				expect(fs.existsSync(path.join(distDir, 'server', 'manifest.json'))).toBe(false);
 			});
 
-			it('bundles the server entry when the registry holds an endpoint route and nothing else needs a server', async () => {
+			it('builds the server graph when the registry holds an endpoint route and nothing else needs a server', async () => {
 				const { AppConfig, StaticSiteGenerator, ServeOptions, RouteRendererFactory, logger } =
 					createMockDependencies();
 				const distDir = setupBundleFixture('endpoint-route');
 				fs.writeFileSync(path.join(tmpDir, 'app.ts'), 'await Promise.resolve();', 'utf8');
 				const appConfig = createAppConfigWithOutputDirectory(AppConfig, distDir);
-				const buildCalls = recordServerEntryBuilds(appConfig);
+				const buildCalls = recordServerEntryBuilds();
 				const router = {
 					templateRoutes: [
 						{ pathname: '/health', kind: 'exact', role: 'endpoint', filePath: 'health.api.ts' },
@@ -563,7 +567,7 @@ describe('ServerStaticBuilder', () => {
 						...createAppConfigWithOutputDirectory(AppConfig, distDir),
 						cache: { defaultStrategy },
 					};
-					const buildCalls = recordServerEntryBuilds(appConfig);
+					const buildCalls = recordServerEntryBuilds();
 					const router = {
 						templateRoutes: [
 							{ pathname: '/page', kind: 'exact', role: 'page', filePath: 'src/pages/page.tsx' },
@@ -592,7 +596,7 @@ describe('ServerStaticBuilder', () => {
 					['revalidating', withCache({ revalidate: 60, tags: ['a'] })],
 					['cache function', withCache(() => ({ revalidate: 60 }))],
 					['middleware', Object.assign(() => '', { cache: 'dynamic', middleware: [() => undefined] })],
-				])('bundles the server entry for a %s Page when nothing else needs a server', async (label, page) => {
+				])('builds the server graph for a %s Page when nothing else needs a server', async (label, page) => {
 					expect(await buildWithPage(`page-${label.replaceAll(' ', '-')}`, page)).toBe(1);
 				});
 
@@ -608,7 +612,7 @@ describe('ServerStaticBuilder', () => {
 					['dynamic', 'dynamic' as const],
 					['revalidating', { revalidate: 60 }],
 				])(
-					'bundles the server entry for a Page and an HTML Page that use a %s default strategy',
+					'builds the server graph for a Page and an HTML Page that use a %s default strategy',
 					async (label, defaultStrategy) => {
 						expect(
 							await buildWithPage(`default-${label}-page`, withCache(undefined), defaultStrategy),
@@ -634,7 +638,7 @@ describe('ServerStaticBuilder', () => {
 					const distDir = setupBundleFixture('broken-endpoint-route');
 					fs.writeFileSync(path.join(tmpDir, 'app.ts'), 'await Promise.resolve();', 'utf8');
 					const appConfig = createAppConfigWithOutputDirectory(AppConfig, distDir);
-					const buildCalls = recordServerEntryBuilds(appConfig);
+					const buildCalls = recordServerEntryBuilds();
 					const router = {
 						templateRoutes: [{ pathname: '/health', kind: 'exact', role: 'endpoint', filePath }],
 					} as unknown as RouteRegistry;
@@ -665,7 +669,7 @@ describe('ServerStaticBuilder', () => {
 				const distDir = setupBundleFixture('broken-endpoint-keep-going');
 				fs.writeFileSync(path.join(tmpDir, 'app.ts'), 'await Promise.resolve();', 'utf8');
 				const appConfig = createAppConfigWithOutputDirectory(AppConfig, distDir);
-				const buildCalls = recordServerEntryBuilds(appConfig);
+				const buildCalls = recordServerEntryBuilds();
 				const filePath = 'src/pages/health.api.ts';
 				const router = {
 					templateRoutes: [{ pathname: '/health', kind: 'exact', role: 'endpoint', filePath }],
@@ -727,12 +731,12 @@ describe('ServerStaticBuilder', () => {
 				assert.equal(calls.staticSiteGeneratorRun.length, 0);
 			});
 
-			it('skips the server entry when the registry holds only Static Pages', async () => {
+			it('builds no server graph when the registry holds only Static Pages', async () => {
 				const { AppConfig, StaticSiteGenerator, ServeOptions, logger } = createMockDependencies();
 				const distDir = setupBundleFixture('page-route');
 				fs.writeFileSync(path.join(tmpDir, 'app.ts'), 'await Promise.resolve();', 'utf8');
 				const appConfig = createAppConfigWithOutputDirectory(AppConfig, distDir);
-				const buildCalls = recordServerEntryBuilds(appConfig);
+				const buildCalls = recordServerEntryBuilds();
 				const router = {
 					templateRoutes: [{ pathname: '/about', kind: 'exact', role: 'page', filePath: 'about.tsx' }],
 				} as unknown as RouteRegistry;
@@ -778,27 +782,25 @@ describe('ServerStaticBuilder', () => {
 						routeRendererFactory: RouteRendererFactory,
 						importServerModule,
 					}),
-					/Cannot bundle server entry: file "nonexistent.ts" not found/,
+					/Cannot build the server: entry file "nonexistent.ts" not found/,
 				);
 			});
 
-			function recordServerEntryBuilds(appConfig: EcoPagesAppConfig): BuildOptions[] {
-				const buildCalls: BuildOptions[] = [];
-				const buildAdapter: BuildAdapter = {
-					async build(options: BuildOptions): Promise<BuildResult> {
-						buildCalls.push(options);
-						return createBuildSuccess();
-					},
-					resolve(importPath: string): string {
-						return importPath;
-					},
-				};
-				appConfig.appRuntime = {
-					...requireAppRuntime(appConfig),
-					buildAdapter,
-					buildQueue: new BuildQueue(buildAdapter),
-				};
-				return buildCalls;
+			/**
+			 * Records each server graph build and writes the entry file it would emit, without running Rolldown.
+			 */
+			function recordServerEntryBuilds(): ServerGraphEntry[] {
+				const serverEntries: ServerGraphEntry[] = [];
+				vi.mocked(emitProductionServerModules).mockImplementation(async (options) => {
+					const { serverOutdir } = getServerBundleOutputPaths(options.appConfig);
+					fs.mkdirSync(serverOutdir, { recursive: true });
+					if (options.serverEntry) {
+						serverEntries.push(options.serverEntry);
+						fs.writeFileSync(path.join(serverOutdir, 'app.mjs'), 'export {};\n');
+					}
+					return { outdir: serverOutdir, modules: {} };
+				});
+				return serverEntries;
 			}
 
 			it('falls back to ECOPAGES_ENTRY_FILE env var when entryFile arg is not provided', async () => {
@@ -807,7 +809,7 @@ describe('ServerStaticBuilder', () => {
 				const distDir = setupBundleFixture('env-entry');
 				fs.writeFileSync(path.join(tmpDir, 'server.ts'), 'await Promise.resolve();', 'utf8');
 				const appConfig = createAppConfigWithOutputDirectory(AppConfig, distDir);
-				const buildCalls = recordServerEntryBuilds(appConfig);
+				const buildCalls = recordServerEntryBuilds();
 				vi.stubEnv(ENTRY_FILE_ENV, 'server.ts');
 
 				const builder = new ServerStaticBuilder({
@@ -826,8 +828,8 @@ describe('ServerStaticBuilder', () => {
 				});
 
 				assert.deepEqual(
-					buildCalls.map((call) => call.entrypoints),
-					[[path.join(tmpDir, 'server.ts')]],
+					buildCalls.map((call) => call.entryPath),
+					[path.join(tmpDir, 'server.ts')],
 				);
 			});
 
@@ -838,7 +840,7 @@ describe('ServerStaticBuilder', () => {
 				fs.writeFileSync(path.join(tmpDir, 'app.ts'), 'await Promise.resolve();', 'utf8');
 				fs.writeFileSync(path.join(tmpDir, 'env-wins.ts'), 'await Promise.resolve();', 'utf8');
 				const appConfig = createAppConfigWithOutputDirectory(AppConfig, distDir);
-				const buildCalls = recordServerEntryBuilds(appConfig);
+				const buildCalls = recordServerEntryBuilds();
 				vi.stubEnv(ENTRY_FILE_ENV, 'env-wins.ts');
 
 				const builder = new ServerStaticBuilder({
@@ -858,12 +860,12 @@ describe('ServerStaticBuilder', () => {
 				});
 
 				assert.deepEqual(
-					buildCalls.map((call) => call.entrypoints),
-					[[path.join(tmpDir, 'app.ts')]],
+					buildCalls.map((call) => call.entryPath),
+					[path.join(tmpDir, 'app.ts')],
 				);
 			});
 
-			it('externalizes package imports when bundling the server entry', async () => {
+			it('builds the server graph with the config module as an entry', async () => {
 				const { AppConfig, StaticSiteGenerator, ServeOptions, Router, RouteRendererFactory, logger } =
 					createMockDependencies();
 				const distDir = setupBundleFixture('external-packages');
@@ -871,7 +873,7 @@ describe('ServerStaticBuilder', () => {
 				fs.writeFileSync(path.join(rootDir, 'app.ts'), 'await Promise.resolve();', 'utf8');
 				const appConfig = createAppConfigWithOutputDirectory(AppConfig, distDir);
 
-				const buildCalls = recordServerEntryBuilds(appConfig);
+				const buildCalls = recordServerEntryBuilds();
 
 				const builder = new ServerStaticBuilder({
 					appConfig,
@@ -889,7 +891,8 @@ describe('ServerStaticBuilder', () => {
 				});
 
 				assert.equal(buildCalls.length, 1);
-				assert.equal(buildCalls[0]?.externalPackages, true);
+				assert.equal(buildCalls[0]?.configPath, appConfig.absolutePaths.config);
+				assert.ok(fs.existsSync(path.join(distDir, 'server', 'manifest.json')));
 			});
 		});
 	});

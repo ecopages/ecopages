@@ -1,5 +1,4 @@
 import { Worker } from 'node:worker_threads';
-import { path } from '@ecopages/file-system/path';
 import type { PageParams, PageQuery } from '@ecopages/core';
 import { fromLitStaticRenderErrorMessage } from './lit-static-render-error.ts';
 import type {
@@ -15,16 +14,6 @@ type PendingRender = {
 
 const workerShutdownTimeoutMs = 30_000;
 const workerExitTimeoutMs = 1_000;
-
-/**
- * @remarks
- * The package export keeps the worker in `@ecopages/lit` under `node_modules`
- * after production emit, instead of a sibling of the bundled file in
- * `dist/server/`.
- */
-function resolveLitStaticRenderWorkerUrl(): URL {
-	return new URL(import.meta.resolve('@ecopages/lit/static-render-worker'));
-}
 
 export class LitStaticRenderWorkerClient {
 	private readonly configModulePath: string;
@@ -59,13 +48,20 @@ export class LitStaticRenderWorkerClient {
 		this.pending.clear();
 	}
 
+	/**
+	 * Starts the worker from the module next to this one.
+	 *
+	 * @remarks
+	 * The relative `new URL(..., import.meta.url)` is what the server graph build turns into an entry of the graph,
+	 * so a build that renders from the emitted graph starts the worker from the same artifact set.
+	 */
 	async start(): Promise<void> {
 		if (this.readyPromise) {
 			return this.readyPromise;
 		}
 
 		this.readyPromise = new Promise<void>((resolveReady, rejectReady) => {
-			const worker = new Worker(resolveLitStaticRenderWorkerUrl(), {
+			const worker = new Worker(new URL('./lit-static-render-worker.ts', import.meta.url), {
 				execArgv: [...process.execArgv],
 				env: {
 					...process.env,
@@ -240,5 +236,3 @@ export class LitStaticRenderWorkerClient {
 		if (shutdownError) throw shutdownError;
 	}
 }
-
-export const litStaticRenderWorkerEntryPath = path.fromFileUrl(resolveLitStaticRenderWorkerUrl());

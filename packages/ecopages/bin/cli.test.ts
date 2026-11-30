@@ -8,9 +8,11 @@ import * as childProcess from 'node:child_process';
 import { path } from '@ecopages/file-system/path';
 import * as prompts from '@clack/prompts';
 import {
+	discardServerGraph,
 	ECOPAGES_DEV_RESTART_EXIT_CODE,
 	ECOPAGES_DEV_RESTART_REASON_ENV,
 	ENTRY_COMMAND_FLAGS,
+	publishServerGraph,
 	resolveDevelopmentRecoveryWatch,
 } from '@ecopages/core/cli';
 import { fileSystem, type WatchOptions } from '@ecopages/file-system';
@@ -42,10 +44,14 @@ vi.mock('@ecopages/file-system', async (importOriginal) => {
 vi.mock('@ecopages/core/cli', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@ecopages/core/cli')>()),
 	resolveDevelopmentRecoveryWatch: vi.fn(),
+	readPreparedServerGraph: vi.fn(() => ({ serverDir: '/app/.eco/server-graph', distServerDir: '/app/dist/server' })),
+	publishServerGraph: vi.fn(),
+	discardServerGraph: vi.fn(),
 }));
 
 vi.mock('./launch-plan.js', () => ({
 	createLaunchPlan: vi.fn(),
+	createServerGraphLaunchPlans: vi.fn(),
 	resolveEcoConfigFilePath: vi.fn(() => undefined),
 }));
 
@@ -237,6 +243,40 @@ describe('CLI Commands', () => {
 			mode: 'dev',
 		},
 		{
+			name: 'shared server options',
+			argv: ['start', '-p', '4000', '--hostname', '0.0.0.0'],
+			args: [],
+			options: { nodeEnv: 'production', port: '4000', hostname: '0.0.0.0' },
+			entry: 'app.ts',
+			mode: 'start',
+		},
+		{
+			name: 'the production output directory, without forwarding it to the app',
+			argv: ['start', '--dist-dir', 'build'],
+			args: [],
+			options: { nodeEnv: 'production', distDir: 'build' },
+			entry: 'app.ts',
+			mode: 'start',
+		},
+	])('passes $name to the launch plan', async ({ argv, args, options, entry, mode }) => {
+		await runCli(argv);
+		expect(launchPlan.createLaunchPlan).toHaveBeenCalledWith(args, expect.objectContaining(options), entry, mode);
+	});
+
+	function mockServerGraphChildren(exits: Array<{ code: number | null; signal: NodeJS.Signals | null }>) {
+		const plan = { runtime: 'node', command: 'node', commandArgs: [], envOverrides: {}, env: {} };
+		vi.mocked(launchPlan.createServerGraphLaunchPlans).mockReturnValue({ prepare: plan, run: () => plan } as never);
+		for (const exit of exits) {
+			vi.mocked(childProcess.spawn).mockReturnValueOnce({
+				on: vi.fn((event: string, handler: (code: number | null, signal: NodeJS.Signals | null) => void) => {
+					if (event === 'exit') queueMicrotask(() => handler(exit.code, exit.signal));
+				}),
+			} as never);
+		}
+	}
+
+	it.each([
+		{
 			name: 'a custom build entry file',
 			argv: ['build', '--entry-file', 'server.ts'],
 			args: ['--build'],
@@ -269,22 +309,6 @@ describe('CLI Commands', () => {
 			mode: 'build',
 		},
 		{
-			name: 'shared server options',
-			argv: ['start', '-p', '4000', '--hostname', '0.0.0.0'],
-			args: [],
-			options: { nodeEnv: 'production', port: '4000', hostname: '0.0.0.0' },
-			entry: 'app.ts',
-			mode: 'start',
-		},
-		{
-			name: 'the production output directory, without forwarding it to the app',
-			argv: ['start', '--dist-dir', 'build'],
-			args: [],
-			options: { nodeEnv: 'production', distDir: 'build' },
-			entry: 'app.ts',
-			mode: 'start',
-		},
-		{
 			name: 'base url and debug overrides',
 			argv: ['preview', '--base-url', '/my-app/', '-d'],
 			args: ['--preview'],
@@ -292,9 +316,55 @@ describe('CLI Commands', () => {
 			entry: 'app.ts',
 			mode: 'preview',
 		},
-	])('passes $name to the launch plan', async ({ argv, args, options, entry, mode }) => {
+	])('prepares the server graph, then builds from it, for $name', async ({ argv, args, options, entry }) => {
+		const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+		mockServerGraphChildren([
+			{ code: 0, signal: null },
+			{ code: 0, signal: null },
+		]);
+
 		await runCli(argv);
-		expect(launchPlan.createLaunchPlan).toHaveBeenCalledWith(args, expect.objectContaining(options), entry, mode);
+
+		expect(launchPlan.createServerGraphLaunchPlans).toHaveBeenCalledWith(
+			args,
+			expect.objectContaining(options),
+			entry,
+			expect.stringMatching(/prepared\.json$/),
+		);
+		expect(childProcess.spawn).toHaveBeenCalledTimes(2);
+		expect(publishServerGraph).toHaveBeenCalledWith({
+			serverDir: '/app/.eco/server-graph',
+			distServerDir: '/app/dist/server',
+		});
+		expect(exitSpy).toHaveBeenCalledWith(0);
+		exitSpy.mockRestore();
+	});
+
+	it('removes the prepared graph and exits non-zero when the build from it fails', async () => {
+		const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+		mockServerGraphChildren([
+			{ code: 0, signal: null },
+			{ code: null, signal: 'SIGKILL' },
+		]);
+
+		await runCli(['build']);
+
+		expect(discardServerGraph).toHaveBeenCalledTimes(1);
+		expect(publishServerGraph).not.toHaveBeenCalled();
+		expect(exitSpy).toHaveBeenCalledWith(137);
+		exitSpy.mockRestore();
+	});
+
+	it('does not run the build when preparing the server graph fails', async () => {
+		const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+		mockServerGraphChildren([{ code: 1, signal: null }]);
+
+		await runCli(['build']);
+
+		expect(childProcess.spawn).toHaveBeenCalledTimes(1);
+		expect(publishServerGraph).not.toHaveBeenCalled();
+		expect(exitSpy).toHaveBeenCalledWith(1);
+		exitSpy.mockRestore();
 	});
 
 	it('respawns supervised dev children after a restart request', async () => {
@@ -551,7 +621,7 @@ describe('CLI Commands', () => {
 			}),
 		} as never);
 
-		await runCli(['build']);
+		await runCli(['start']);
 
 		expect(() => exitHandlers[0]?.(null, signal)).toThrow(`process.exit:${expectedCode}`);
 

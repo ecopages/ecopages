@@ -97,14 +97,16 @@ describe('build → start contract', () => {
 		assert.equal(resolvedEntry, serverEntryPath);
 	});
 
-	it('emits imported views before loading a Page and keeps the Page module beside its serverFiles', async () => {
+	it('emits the views the server entry imports before loading a Page and keeps the Page module beside its serverFiles', async () => {
 		vi.stubEnv('NODE_ENV', 'production');
 		const rootDir = fileSystem.realpath(fileSystem.mkdtemp(path.join(fileSystem.tempDir(), 'eco-decision-')));
 		tempDirs.push(rootDir);
 		const pagePath = path.join(rootDir, 'src/pages/index.ts');
 		const viewPath = path.join(rootDir, 'src/pages/latest.html');
-		fileSystem.write(path.join(rootDir, 'app.ts'), 'export const loadView = () => import("./src/handler.ts");');
-		fileSystem.write(path.join(rootDir, 'src/handler.ts'), 'export { default } from "./pages/latest.html";');
+		fileSystem.write(
+			path.join(rootDir, 'app.ts'),
+			'export const loadView = () => import("./src/pages/latest.html");',
+		);
 		fileSystem.write(viewPath, '<h1>Latest</h1>');
 		fileSystem.write(path.join(rootDir, 'src/data/policy.txt'), 'revalidate');
 		fileSystem.write(
@@ -170,6 +172,33 @@ describe('build → start contract', () => {
 		assert.equal(publishedPage, loadedPages[0]);
 		assert.equal(fileSystem.readFileSync(path.join(serverOutdir, 'policy.txt')), 'revalidate');
 		assert.equal(resolveProductionServerEntry(rootDir, 'dist'), path.join(serverOutdir, SERVER_BUNDLE_FILENAME));
+	});
+
+	it('fails the build when a module other than the server entry imports an HTML view', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const rootDir = fileSystem.realpath(fileSystem.mkdtemp(path.join(fileSystem.tempDir(), 'eco-html-view-')));
+		tempDirs.push(rootDir);
+		fileSystem.write(path.join(rootDir, 'app.ts'), 'export const loadView = () => import("./src/handler.ts");');
+		fileSystem.write(path.join(rootDir, 'src/handler.ts'), 'export { default } from "./pages/latest.html";');
+		fileSystem.write(path.join(rootDir, 'src/pages/latest.html'), '<h1>Latest</h1>');
+		const appConfig = await finalizeEcoPagesConfig({ rootDir }, { globalScriptResolution: 'browser-build' });
+		const builder = new ServerStaticBuilder({
+			appConfig,
+			runtime: requireAppRuntime(appConfig),
+			staticSiteGenerator: { run: async () => {} } as unknown as StaticSiteGenerator,
+			serveOptions: {},
+			entryFile: 'app.ts',
+			needsServerBundle: true,
+		});
+
+		await assert.rejects(
+			builder.build(undefined, {
+				router: { templateRoutes: [] } as unknown as RouteRegistry,
+				routeRendererFactory: {} as unknown as StaticGenerationRendererResolver,
+				importServerModule: async () => ({}),
+			}),
+			/src\/handler\.ts imports src\/pages\/latest\.html, a view its Integration compiles itself, which only the server entry can import\. Import it from app\.ts/,
+		);
 	});
 
 	it('defaults omitted rootDir to the project cwd after emitting the config', async () => {
@@ -301,7 +330,7 @@ describe('build → start contract', () => {
 		assert.equal(resolvedEntry, undefined);
 	});
 
-	it('leaves production import.meta on the emitted config and remaps rootDir to the deploy root', async () => {
+	it('keeps the emitted config import.meta on its source folder, relative to dist/server', async () => {
 		vi.stubEnv('NODE_ENV', 'production');
 		const rootDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-build-import-meta-')));
 		tempDirs.push(rootDir);
@@ -344,9 +373,14 @@ describe('build → start contract', () => {
 		const importedModule = await importByRealPath<{ default: { rootDir: string } }>(emittedConfigPath);
 		const configObj = importedModule.default;
 		assert.equal(
-			configObj.rootDir,
-			realpathSync(serverOutdir),
-			'production import.meta.dirname is dist/server, not the source root',
+			path.fromNative(realpathSync(configObj.rootDir)),
+			path.fromNative(realpathSync(rootDir)),
+			'the graph runs the config to build, so its import.meta.dirname names its source folder',
+		);
+		assert.match(
+			readFileSync(emittedConfigPath, 'utf8'),
+			/resolve\(import\.meta\.dirname, "\.\.\/\.\."\)/u,
+			'the folder is relative to the emitted file, so it holds when dist/ moves with the app',
 		);
 
 		const loaded = await loadEcoPagesConfig({ configFile: emittedConfigPath, cwd: rootDir });

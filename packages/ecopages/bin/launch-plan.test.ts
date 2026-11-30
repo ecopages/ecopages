@@ -4,8 +4,15 @@ import { spawn } from 'node:child_process';
 import { path } from '@ecopages/file-system/path';
 import { tmpdir } from 'node:os';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { buildEnvOverrides, buildLaunchEnv, createLaunchPlan, detectRuntime } from './launch-plan.js';
+import {
+	buildEnvOverrides,
+	buildLaunchEnv,
+	createLaunchPlan,
+	createServerGraphLaunchPlans,
+	detectRuntime,
+} from './launch-plan.js';
 import { SERVER_BUNDLE_DIR, SERVER_BUNDLE_FILENAME } from '@ecopages/core/build';
+import { SERVER_GRAPH_RESULT_ENV } from '@ecopages/core/cli';
 
 const nodeRequirePreload = import.meta.resolve('./node-require-preload.js');
 const tsxLoader = import.meta.resolve('tsx/esm');
@@ -39,6 +46,35 @@ describe('launch-plan', () => {
 			'utf8',
 		);
 	}
+
+	describe('createServerGraphLaunchPlans', () => {
+		it.each(['node', 'bun'] as const)(
+			'prepares the graph from source, then runs the emitted app entry, on %s',
+			(runtime) => {
+				const { prepare, run } = createServerGraphLaunchPlans(
+					['--build'],
+					{ runtime, nodeEnv: 'production' },
+					'server.ts',
+					'/tmp/prepared.json',
+				);
+				const build = run('/app/.eco/server-graph');
+
+				expect(prepare.env[SERVER_GRAPH_RESULT_ENV]).toBe('/tmp/prepared.json');
+				expect(prepare.env.ECOPAGES_ENTRY_FILE).toBe('server.ts');
+				expect(prepare.commandArgs.at(-1)).toMatch(/prepare-server-graph\.js$/);
+				expect(build.commandArgs).toContain(path.join('/app/.eco/server-graph', SERVER_BUNDLE_FILENAME));
+				expect(build.commandArgs.at(-1)).toBe('--build');
+				expect(build.env[SERVER_GRAPH_RESULT_ENV]).toBeUndefined();
+				if (runtime === 'node') {
+					expect(prepare.commandArgs).toContain('--import');
+					expect(build.commandArgs).not.toContain('--import');
+				} else {
+					expect(prepare.command).toBe('bun');
+					expect(build.commandArgs[0]).toBe('run');
+				}
+			},
+		);
+	});
 
 	it('buildEnvOverrides maps CLI options onto environment variables', () => {
 		expect(

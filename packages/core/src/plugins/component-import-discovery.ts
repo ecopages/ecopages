@@ -385,6 +385,38 @@ function recordDiscoveryOwner(projectRoot: string, owner: string, modules: Itera
 	}
 }
 
+/** What discovery reached from each declaration, by root-relative path: declaration file to the files it reached. */
+export type DiscoveryRecords = Record<string, string[]>;
+
+/**
+ * The discovery records of the app at `projectRoot`, for a build that continues in another process.
+ *
+ * @remarks
+ * `ecopages build` emits the server graph, which runs discovery on every declaration, in one process and builds the
+ * browser code in the next. The browser build only transforms scripts, so the delivery check of a CSS Module a
+ * script imports needs what discovery recorded from the declarations.
+ */
+export function exportDiscoveryRecords(projectRoot: string): DiscoveryRecords {
+	const root = canonicalFile(projectRoot);
+	const records: DiscoveryRecords = {};
+	for (const [owner, modules] of reachIn(projectRoot).byOwner) {
+		records[path.relative(root, owner)] = [...modules].map((module) => path.relative(root, module)).sort();
+	}
+	return records;
+}
+
+/** Records what {@link exportDiscoveryRecords} wrote, in place of any earlier discovery of the same declarations. */
+export function restoreDiscoveryRecords(projectRoot: string, records: DiscoveryRecords): void {
+	const root = canonicalFile(projectRoot);
+	for (const [owner, modules] of Object.entries(records)) {
+		recordDiscoveryOwner(
+			projectRoot,
+			path.resolve(root, owner),
+			modules.map((module) => path.resolve(root, module)),
+		);
+	}
+}
+
 /**
  * Whether the latest discovery of some Eco declaration of the app at `projectRoot` walked into `file`.
  *

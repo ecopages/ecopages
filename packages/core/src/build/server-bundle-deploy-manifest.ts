@@ -4,6 +4,7 @@ import { fileSystem } from '@ecopages/file-system';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { CLIENT_OUTPUT_DIR, SERVER_BUNDLE_DIR, SERVER_BUNDLE_FILENAME } from '../utils/resolve-entry-file.ts';
 import { ensureProductionBuildId } from './production-build-id.ts';
+import { currentServerGraphDir } from '../deployment/server-graph.ts';
 
 export const SERVER_BUNDLE_MANIFEST_FILENAME = 'manifest.json';
 const DEFAULT_DIST_DIR = 'dist';
@@ -26,6 +27,15 @@ export interface ServerBundleDeployManifest {
 	buildId?: string;
 }
 
+/**
+ * The output directories of one app's production build.
+ *
+ * @remarks
+ * `serverOutdir` is the server graph this process runs when it runs from one (`currentServerGraphDir()`), so a
+ * build launched by the CLI writes its route list, ledger and server files beside the graph it renders from, and the
+ * CLI publishes them together. Otherwise it is `<distDir>/server`, or the staging directory a CLI build prepares the
+ * graph in (`AppRuntime.serverGraphOutdir`).
+ */
 export function getServerBundleOutputPaths(appConfig: EcoPagesAppConfig): {
 	distDir: string;
 	serverOutdir: string;
@@ -33,7 +43,8 @@ export function getServerBundleOutputPaths(appConfig: EcoPagesAppConfig): {
 	manifestPath: string;
 } {
 	const distDir = path.resolve(appConfig.rootDir, appConfig.distDir);
-	const serverOutdir = path.join(distDir, SERVER_BUNDLE_DIR);
+	const serverOutdir =
+		currentServerGraphDir() ?? appConfig.appRuntime?.serverGraphOutdir ?? path.join(distDir, SERVER_BUNDLE_DIR);
 	const serverEntryPath = path.join(serverOutdir, SERVER_BUNDLE_FILENAME);
 	const manifestPath = path.join(serverOutdir, SERVER_BUNDLE_MANIFEST_FILENAME);
 

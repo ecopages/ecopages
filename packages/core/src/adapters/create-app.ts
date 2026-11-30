@@ -3,7 +3,7 @@ import { loadEcoPagesConfig, loadEcoPagesConfigFromServerBundle } from '../confi
 import type { EcoPagesUserConfig } from '../config/user-config-types.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { parseCliArgs } from '../utils/parse-cli-args.ts';
-import { getProductionServerBundleDir } from '../utils/server-bundle-context.ts';
+import { currentServerGraphDir } from '../deployment/server-graph.ts';
 import { createNodeApp } from './node/create-app.ts';
 import type { EcopagesApp } from './node/create-app.ts';
 
@@ -84,7 +84,7 @@ async function resolveAppConfig(
  * ```
  */
 export async function createApp(options: EcopagesAppOptions = {}): Promise<EcopagesApp> {
-	const serverBundleDir = getProductionServerBundleDir();
+	const serverBundleDir = currentServerGraphDir();
 	const appConfig = await resolveAppConfig(options, serverBundleDir);
 	const cliArgs = parseCliArgs();
 	return createNodeApp({ appConfig, serverOptions: options.serverOptions, cliArgs, serverBundleDir });

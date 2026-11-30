@@ -149,6 +149,8 @@ function resolveBuildStylesheets(appConfig: EcoPagesAppConfig): BuildStylesheets
 
 export type ServerBuildRequestInput = Partial<BuildOptions> & {
 	entrypoints: BuildOptions['entrypoints'];
+	/** Files whose `import.meta` keeps naming their source in production too: the config and the files it imports. */
+	sourceImportMetaFiles?: readonly string[];
 };
 
 export type BrowserBuildRequestInput = Partial<BuildOptions> & {
@@ -167,18 +169,24 @@ export type BrowserBuildRequestInput = Partial<BuildOptions> & {
  * also gets {@link createPreserveImportMetaPlugin} for `runtimeOutdir` (or
  * `outdir`) in development, so compiled modules in `.eco/.server-modules/`
  * keep reading files next to their sources. Production emit leaves
- * `import.meta` pointing at the files in `dist/server/`.
+ * `import.meta` pointing at the files in `dist/server/`, except in
+ * `sourceImportMetaFiles`: the server graph runs the config to build, so a
+ * config that names `import.meta.dirname` as its root or a stylesheet path
+ * gets its source folder.
  */
 export function createServerBuildRequest(appConfig: EcoPagesAppConfig, input: ServerBuildRequestInput): BuildOptions {
 	const importMetaDir = input.runtimeOutdir ?? input.outdir;
 	const plugins = resolveBuildPluginOrder(appConfig, 'server', {
 		callerPlugins: input.plugins,
-		coreTransforms:
-			importMetaDir && !isProductionRuntime()
+		coreTransforms: !importMetaDir
+			? []
+			: !isProductionRuntime()
 				? [createPreserveImportMetaPlugin(importMetaDir, appConfig.rootDir)]
-				: [],
+				: input.sourceImportMetaFiles?.length
+					? [createPreserveImportMetaPlugin(importMetaDir, appConfig.rootDir, input.sourceImportMetaFiles)]
+					: [],
 	});
-	const { plugins: _callerPlugins, ...overrides } = input;
+	const { plugins: _callerPlugins, sourceImportMetaFiles: _sourceImportMetaFiles, ...overrides } = input;
 
 	return {
 		...resolveBuildEnvironmentOptions('server', appConfig),

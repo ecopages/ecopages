@@ -10,12 +10,15 @@ import {
 	ECOPAGES_ENTRY_WATCH_ENV,
 	getDevEnvFileNames,
 	getEcopagesEnv,
+	SERVER_BUNDLE_FILENAME,
+	SERVER_GRAPH_RESULT_ENV,
 } from '@ecopages/core/cli';
 
 const nodeRequirePreload = import.meta.resolve('./node-require-preload.js');
 const tsxLoader = import.meta.resolve('tsx/esm');
 const viewReferencePreload = import.meta.resolve('./view-reference-preload.js');
 const viewReferencePreloadPath = path.fromFileUrl(viewReferencePreload);
+const prepareServerGraphScript = path.fromFileUrl(import.meta.resolve('./prepare-server-graph.js'));
 
 function getEnvFilePaths(nodeEnv) {
 	return getDevEnvFileNames(nodeEnv).filter((envFile) => fileSystem.exists(envFile));
@@ -210,4 +213,52 @@ export async function createLaunchPlan(args, options, entryFile, launchMode) {
 		envOverrides,
 		env,
 	};
+}
+
+/**
+ * Builds the two launches of `ecopages build` and `ecopages preview`: preparing the server graph from source, then
+ * running the build from that graph.
+ *
+ * @remarks
+ * Preparing loads the source config and core, which needs tsx on Node for TypeScript sources. The build then runs
+ * the emitted `app.mjs` like `ecopages start` does, with no loader, so it renders with exactly the modules `start`
+ * will serve. `resultFile` receives the prepared graph's directories (see `prepareServerGraph`).
+ *
+ * @param {string[]} args - Arguments forwarded to the app entry, such as `--build`.
+ * @param {object} options - CLI options (nodeEnv, runtime, port, etc.).
+ * @param {string} entryFile - Path to the entry file (default: `app.ts`).
+ * @param {string} resultFile - File the prepare step writes the prepared graph to.
+ * @returns {{ prepare: { runtime: string, command: string, commandArgs: string[], envOverrides: object, env: object }, run: (serverDir: string) => { runtime: string, command: string, commandArgs: string[], envOverrides: object, env: object } }}
+ */
+export function createServerGraphLaunchPlans(args, options, entryFile, resultFile) {
+	const resolvedOptions = options ?? {};
+	const resolvedEntryFile = entryFile ?? 'app.ts';
+	const { envOverrides, env } = buildLaunchEnv(resolvedOptions);
+	envOverrides.ECOPAGES_ENTRY_FILE = resolvedEntryFile;
+	env.ECOPAGES_ENTRY_FILE = resolvedEntryFile;
+	const runtime = detectRuntime(resolvedOptions);
+	const prepareEnv = { ...env, [SERVER_GRAPH_RESULT_ENV]: resultFile };
+	const prepare =
+		runtime === 'node'
+			? {
+					runtime,
+					command: process.execPath,
+					commandArgs: ['--import', tsxLoader, prepareServerGraphScript],
+					envOverrides,
+					env: prepareEnv,
+				}
+			: {
+					runtime,
+					command: 'bun',
+					commandArgs: ['run', prepareServerGraphScript],
+					envOverrides,
+					env: prepareEnv,
+				};
+	const run = (serverDir) => {
+		const appEntry = path.join(serverDir, SERVER_BUNDLE_FILENAME);
+		return runtime === 'node'
+			? { runtime, command: process.execPath, commandArgs: [appEntry, ...args], envOverrides, env }
+			: { runtime, command: 'bun', commandArgs: ['run', appEntry, ...args], envOverrides, env };
+	};
+	return { prepare, run };
 }

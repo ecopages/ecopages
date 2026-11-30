@@ -52,6 +52,8 @@ const PAGE_ROUTES = [
 ] as const;
 
 const EXPECTED_SERVER_MODULE_KEYS = [
+	'app.ts',
+	'eco.config.ts',
 	'src/pages/index.kita.tsx',
 	'src/pages/kita-dynamic/[slug].kita.tsx',
 	'src/pages/react.react.tsx',

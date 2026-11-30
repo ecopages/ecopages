@@ -17,8 +17,11 @@ import {
 import { appLogger } from '../../global/app-logger.ts';
 import { findIntegrationForFile } from '../../plugins/find-integration-for-file.ts';
 import { buildOrThrow } from '../runtime/build-queue.ts';
-import { createServerBuildRequest } from '../runtime/build-request-policy.ts';
+import { createServerBuildRequest, type ServerBuildRequestInput } from '../runtime/build-request-policy.ts';
+import type { BuildSuccess } from '../contracts/build-contracts.ts';
 import { getBuildEntryOutput } from '../build-graph.ts';
+import { fromRolldownModuleId } from '../rolldown/rolldown-module-id.ts';
+import { collectServerGraphBundlePackages } from '../server-graph-packages.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type { ErrorPageLoaders, StaticRoute } from '../../types/contracts.ts';
 import { contentHash } from '../../utils/content-hash.ts';
@@ -123,19 +126,69 @@ export async function importEmittedServerModule<T>(
 	return (await import(/* @vite-ignore */ path.toFileUrl(outputPath).href)) as T;
 }
 
+/** The server entry and config of a server graph build; see {@link emitProductionServerModules}. */
+export type ServerGraphEntry = {
+	entryPath: string;
+	configPath?: string;
+};
+
+function resolveNamedServerGraphEntries(serverEntry: ServerGraphEntry | undefined): Record<string, string> {
+	const namedEntries: Record<string, string> = {};
+	if (!serverEntry) return namedEntries;
+	namedEntries.app = path.resolve(serverEntry.entryPath);
+	if (serverEntry.configPath && fileSystem.exists(serverEntry.configPath)) {
+		namedEntries['eco.config'] = path.resolve(serverEntry.configPath);
+	}
+	return namedEntries;
+}
+
+/** The build options that make the unified graph the server graph, and the entries its plugins report. */
+function createServerGraphBuildInput(
+	appConfig: EcoPagesAppConfig,
+	serverEntry: ServerGraphEntry,
+	configEntry: string | undefined,
+	reported: { views: Set<string>; ssrScripts: Set<string> },
+): Omit<ServerBuildRequestInput, 'entrypoints'> {
+	return {
+		sourcemap: 'linked',
+		sourceImportMetaFiles: [
+			...(configEntry ? [configEntry] : []),
+			...(appConfig.absolutePaths.configModuleFiles ?? []),
+		],
+		reportPackagesOutsideRoot: true,
+		serverGraph: {
+			entryPath: path.resolve(serverEntry.entryPath),
+			appRoot: appConfig.rootDir,
+			buildId: ensureProductionBuildId(appConfig),
+			integrations: appConfig.integrations.map((integration) => ({
+				name: integration.name,
+				extensions: integration.extensions,
+				compilesPageModules: Boolean(integration.compilePageModule),
+			})),
+			bundlePackages: collectServerGraphBundlePackages(appConfig, serverEntry.configPath),
+			onViewReference: (file: string) => reported.views.add(file),
+			onSsrScriptEntry: (file: string) => reported.ssrScripts.add(file),
+		},
+	};
+}
+
 async function emitRolldownServerModules(
 	appConfig: EcoPagesAppConfig,
 	entryPaths: readonly string[],
 	outdir: string,
+	serverEntry: ServerGraphEntry | undefined,
+	views: Set<string>,
 ): Promise<Record<string, string>> {
-	if (entryPaths.length === 0) {
+	const namedEntries = resolveNamedServerGraphEntries(serverEntry);
+	if (entryPaths.length === 0 && Object.keys(namedEntries).length === 0) {
 		return {};
 	}
 
-	const entryRecord: Record<string, string> = {};
+	const entryRecord: Record<string, string> = { ...namedEntries };
 	for (const entryPath of entryPaths) {
 		entryRecord[createSafeGraphEntryKey(entryPath, appConfig.rootDir)] = entryPath;
 	}
+	const ssrScripts = new Set<string>();
 
 	appLogger.debugTime('pagesUnifiedGraphBuild');
 	const buildOptions = createServerBuildRequest(appConfig, {
@@ -146,26 +199,53 @@ async function emitRolldownServerModules(
 		preserveModulesRoot: appConfig.rootDir,
 		naming: '[name]-[hash].[ext]',
 		ssrScriptEntries: true,
+		...(serverEntry
+			? createServerGraphBuildInput(appConfig, serverEntry, namedEntries['eco.config'], { views, ssrScripts })
+			: {}),
 	});
 	const buildResult = await buildOrThrow(appConfig, buildOptions, 'Pages unified graph build failed').finally(() =>
 		appLogger.debugTimeEnd('pagesUnifiedGraphBuild'),
 	);
 
+	return collectEmittedServerModules(
+		appConfig,
+		buildResult,
+		outdir,
+		[...entryPaths, ...Object.values(namedEntries)],
+		{
+			reportedEntries: serverEntry ? [...views, ...ssrScripts] : undefined,
+		},
+	);
+}
+
+/**
+ * Maps each entry's source to its output file.
+ *
+ * @remarks
+ * Besides the requested entries, the map takes the entries plugins emitted. In the server graph every module is an
+ * entry chunk, so only those the plugins reported (`reportedEntries`) are taken.
+ */
+function collectEmittedServerModules(
+	appConfig: EcoPagesAppConfig,
+	buildResult: BuildSuccess,
+	outdir: string,
+	emittedEntries: readonly string[],
+	options: { reportedEntries?: readonly string[] },
+): Record<string, string> {
 	const modules: Record<string, string> = {};
-	for (const entryPath of entryPaths) {
+	for (const entryPath of emittedEntries) {
 		const compiledOutput = getBuildEntryOutput(buildResult, entryPath, appConfig.rootDir);
 		if (!compiledOutput) {
 			throw new Error(`Pages unified graph build produced no output for ${entryPath}`);
 		}
 		modules[toRootRelativePath(appConfig.rootDir, entryPath)] = toRootRelativePath(outdir, compiledOutput);
 	}
+	const realpathOf = (file: string) => (fileSystem.exists(file) ? fileSystem.realpath(file) : path.resolve(file));
+	const reported = options.reportedEntries ? new Set(options.reportedEntries.map(realpathOf)) : undefined;
 	for (const [outputPath, chunk] of Object.entries(buildResult.outputGraph)) {
-		if (chunk.isEntry && chunk.facadeModuleId) {
-			modules[toRootRelativePath(appConfig.rootDir, chunk.facadeModuleId)] ??= toRootRelativePath(
-				outdir,
-				outputPath,
-			);
-		}
+		if (!chunk.isEntry || !chunk.facadeModuleId) continue;
+		if (reported && !reported.has(realpathOf(fromRolldownModuleId(chunk.facadeModuleId)))) continue;
+		modules[toRootRelativePath(appConfig.rootDir, chunk.facadeModuleId)] ??= toRootRelativePath(outdir, outputPath);
 	}
 	return modules;
 }
@@ -188,6 +268,11 @@ export async function emitProductionServerModules(options: {
 	staticRoutes?: readonly StaticRoute[];
 	errorPageLoaders?: ErrorPageLoaders;
 	outdir?: string;
+	/**
+	 * The server entry and config module. With it the build is the server graph `ecopages start` runs: both are
+	 * entries with fixed names (`app.mjs`, `eco.config.mjs`), and the entry's views become View References.
+	 */
+	serverEntry?: ServerGraphEntry;
 }): Promise<ProductionServerModulesManifest> {
 	const appConfig = options.appConfig;
 	requireBrowserBuildGlobalScriptResolution(appConfig);
@@ -205,8 +290,18 @@ export async function emitProductionServerModules(options: {
 	const rolldownEntries = collected.filter((entryPath) => isRolldownServerModuleEntry(entryPath, appConfig));
 	const htmlEntries = collected.filter((entryPath) => !isRolldownServerModuleEntry(entryPath, appConfig));
 
-	const modules = await emitRolldownServerModules(appConfig, uniqueEntryPaths(rolldownEntries), outdir);
+	const views = new Set<string>();
+	const modules = await emitRolldownServerModules(
+		appConfig,
+		uniqueEntryPaths(rolldownEntries),
+		outdir,
+		options.serverEntry,
+		views,
+	);
 
+	for (const view of views) {
+		if (!isRolldownServerModuleEntry(view, appConfig)) htmlEntries.push(view);
+	}
 	for (const htmlEntry of uniqueEntryPaths(htmlEntries)) {
 		const emitted = await emitCompiledPageModule(appConfig, htmlEntry, outdir);
 		modules[emitted.sourceKey] = emitted.relativePath;
@@ -216,6 +311,7 @@ export async function emitProductionServerModules(options: {
 		outdir,
 		buildId: ensureProductionBuildId(appConfig),
 		modules,
+		views: [...views].map((view) => toRootRelativePath(appConfig.rootDir, view)).sort(),
 	};
 	assignProductionServerModules(appConfig, manifest);
 	writeProductionServerModulesManifest(manifest);

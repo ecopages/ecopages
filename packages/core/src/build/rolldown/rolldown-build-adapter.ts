@@ -27,15 +27,6 @@ import type { WatchFilesByModule } from './rolldown-plugin-bridge.ts';
 
 const moduleRequire = createRequire(import.meta.url);
 
-/** Runs Rolldown's module graph and load hooks without linking or emitting a bundle. */
-export async function scanRolldownBuild(options: BuildOptions): Promise<void> {
-	const { scan } = await import('rolldown/experimental');
-	const contextRoot = path.resolve(options.root ?? path.cwd());
-	const outdir = path.resolve(options.outdir ?? 'dist/client/assets');
-	const { inputOptions } = await resolveRolldownOptions(options, contextRoot, outdir, new Map(), new Map());
-	await scan(inputOptions);
-}
-
 export class RolldownBuildAdapter implements BuildAdapter {
 	/** Per-adapter require cache, keyed on resolved context root. */
 	private readonly appRootRequireCache = new Map<string, NodeJS.Require>();

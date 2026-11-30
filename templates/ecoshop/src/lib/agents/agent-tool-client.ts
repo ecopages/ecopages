@@ -1,5 +1,5 @@
+import { createRouter } from '@ecopages/browser-router/client';
 import { CART_CHANGE_EVENT, type CartTotals } from '../cart/cart-events';
-import { navigateTo as navigate } from '../navigation';
 import { productHandleFromPath, storePaths } from '../store-urls';
 import type { AgentToolResponse, StoreToolResult } from './agent-tool-types';
 
@@ -25,9 +25,9 @@ export interface AgentToolCallHooks {
  *
  * @remarks
  * The header count follows a cart change before the result is returned, as WebMCP asks. A tool that opens another
- * page, or changes the cart while the cart page is open, returns its result first and then calls `navigateTo`, so
- * the agent receives it; a page of this site opens through the browser router and the persisted hosts stay
- * connected. A server error rejects, which reaches the agent as a tool error; input the schema refuses comes back as
+ * page, or changes the cart while the cart page is open, returns its result first and then navigates, so the
+ * agent receives it; the browser router opens a page of this site, so the persisted hosts stay connected, and loads
+ * a page on another host, such as the provider's checkout, in full. A server error rejects, which reaches the agent as a tool error; input the schema refuses comes back as
  * a result with `isError`, naming the field, and changes nothing.
  */
 export async function callAgentTool(
@@ -53,7 +53,7 @@ export async function callAgentTool(
 	}
 	const refreshCart = Boolean(cart) && location.pathname === storePaths.cart;
 	if (navigateTo) {
-		if (!hooks.showsPage?.(navigateTo)) setTimeout(() => navigate(navigateTo), 0);
-	} else if (refreshCart) setTimeout(() => navigate(location.href, { replace: true }), 0);
+		if (!hooks.showsPage?.(navigateTo)) setTimeout(() => void createRouter().navigate(navigateTo), 0);
+	} else if (refreshCart) setTimeout(() => void createRouter().navigate(location.href, { replace: true }), 0);
 	return result;
 }

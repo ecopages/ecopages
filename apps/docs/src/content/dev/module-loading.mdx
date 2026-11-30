@@ -30,7 +30,7 @@ Config finalization creates one `AppModuleLoader` per `AppRuntime`, bound to tha
 
 ## View References
 
-The server entry (`app.ts`) imports view files directly, but they cannot load as ordinary modules there: they need their Integration's compilation, and in production the emitted copy. An import of a file an Integration owns therefore becomes a View Reference, a stand-in that the app module loader resolves at render time. In development the CLI's `view-reference-preload.js` rewrites those imports. In production `createImportedViewPlugin()` records the View References during the server-entry scan so the views join the server-modules map. The same load hook creates the references when core bundles the server entry.
+The server entry (`app.ts`) imports view files directly, but they cannot load as ordinary modules there: they need their Integration's compilation, and in production the emitted copy. An import of a file an Integration owns therefore becomes a View Reference, a stand-in that the app module loader resolves at render time. In development the CLI's `view-reference-preload.js` rewrites those imports. In production the server entry is an entry of the one server graph, and `createServerGraphPlugins()` turns its direct imports of views into references, emits each view as its own module, and records them in `server-modules.json` (`views`), so static export prepares them. Only an import whose importer is the server entry becomes a reference: the same file stays the real module for every other importer, and another module that imports an HTML view fails the build. See [Build pipeline](/dev/build-pipeline#one-server-graph).
 
 The registry of those references (`createViewReference` in `view-reference.ts`) is the one source of which files are views, in both modes; HMR reads it through `isViewReferencePath`, so a view can live in any folder and a file under `src/views/` that the server entry does not import is not one. In development the preload and the HMR manager share one instance of it, on Node and on Bun, because both load the same `@ecopages/core` source file.
 
@@ -38,7 +38,7 @@ A file becomes a View Reference only when it is a view: a script module with a d
 
 ## Production
 
-`PageModuleImportService` imports from `dist/server/server-modules.json`, stored on `AppRuntime.productionServerModules`, whenever the map exists. A missing entry is an error naming the source and asking for `ecopages build`; nothing is compiled. Keys and the paths inside emitted modules (`identity.file`, View References) are relative to the app root, so lookups resolve against the deploy's root wherever it was built. The Lit static-render worker uses the same map; [Lit](/dev/lit) covers the worker.
+`PageModuleImportService` imports from `dist/server/server-modules.json`, stored on `AppRuntime.productionServerModules`, whenever the map exists. The map, the server entry and every route are one graph, so `app.ts`, the Pages and the Endpoints share one instance of each module and of core. A missing entry is an error naming the source and asking for `ecopages build`; nothing is compiled. Keys and the paths inside emitted modules (`identity.file`, View References) are relative to the app root, so lookups resolve against the deploy's root wherever it was built. The Lit static-render worker uses the same map; [Lit](/dev/lit) covers the worker.
 
 ## Development caches
 

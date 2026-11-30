@@ -23,8 +23,11 @@ sources:
   - packages/core/src/assets/hashed-browser-asset.ts
   - packages/core/src/assets/asset-processing-service/app-browser-client-bundle.ts
   - packages/core/src/build/runtime/build-environment-options.ts
-  - packages/core/src/build/server-bundle-publication.ts
-  - packages/core/src/build/server/imported-view-plugin.ts
+  - packages/core/src/build/server-graph-launch.ts
+  - packages/core/src/adapters/shared/runtime/prepare-server-graph.ts
+  - packages/core/src/build/server-graph-packages.ts
+  - packages/core/src/build/rolldown/server-graph-plugins.ts
+  - packages/core/src/deployment/
   - packages/core/src/adapters/shared/http/dist-file-handler.ts
   - packages/core/src/plugins/eco-component-meta-plugin.ts
   - packages/core/src/build/server/view-reference.ts
@@ -38,66 +41,87 @@ sources:
 
 ## What build produces
 
-`ServerStaticBuilder.build()` runs these steps in order:
+`ecopages build` runs in three steps, each in its own process:
+
+1. **Prepare** (`prepareServerGraph`, run by the CLI's `prepare-server-graph.js` with the source config): sets up the Processors, scans the Filesystem Routes and emits the server graph into `.dist.server-graph/staged/`, a hidden sibling of `dist/`, with `routes.json` and the discovery records beside it.
+2. **Build** (the emitted `app.mjs --build`, with no loader): `ServerStaticBuilder.build()` renders from that graph, the same modules `ecopages start` will run, and writes the rest of the server artifacts beside it.
+3. **Publish** (`publishServerGraph`, in the CLI after the build exits): moves the staged graph to `<distDir>/server/` when the build wrote its deploy manifest, and removes it otherwise.
+
+The source config and core loaded in step 1 never share an isolate with the graph's own bundled core.
 
 ```mermaid
 flowchart TD
-    A[prepareExport: empty dist, copy public, set up Processors] --> U{"shouldBuildPagesUnifiedGraph()"}
-    U -- yes --> S[scan server entry for View References]
-    S --> D[emit server modules + server-modules.json]
-    U -- no --> E
-    D --> E[write routes.json and copy serverFiles]
-    E --> P[load Pages and validate Endpoints]
-    P --> B{server bundle needed?}
-    B -- yes --> C[stage bundle and publish its files beside server modules]
-    C --> F[plan routes, app-wide browser build]
+    P1[prepare: config, Processors, route scan] --> G[emit the server graph and routes.json into .dist.server-graph/staged]
+    G --> A[build from the graph: empty dist, copy public, set up Processors]
+    A --> E[copy serverFiles beside the graph]
+    E --> L[load Pages and validate Endpoints]
+    L --> B{server needed?}
+    B -- yes --> M[write manifest.json]
+    M --> F[plan routes, app-wide browser build]
     B -- no --> F
-    F --> G[write processed-assets.json]
-    G --> H[render static HTML into dist/client]
-    H --> I["write processed-assets.json again, only with a server bundle"]
+    F --> H[render static HTML into dist/client]
+    H --> I[write processed-assets.json, only when a server is needed]
+    I --> X{manifest.json written?}
+    X -- yes --> PUB[publish: move the graph to distDir/server]
+    X -- no --> DIS[remove the staged graph]
 ```
+
+A build run in process from source (a test, a programmatic `ServerStaticBuilder.build()`) emits the graph itself into `<distDir>/server/`, up front in production, and removes it at the end when no server is needed.
 
 | Artifact | Location | Written by |
 | --- | --- | --- |
 | Static HTML, public files | `dist/client/` | static-site generator, `prepareExport` |
 | Browser assets and chunks | `dist/client/assets/` | app-wide browser build, asset processing |
-| Server entry loader and bundle | `dist/server/app.mjs`, `app.bundle.mjs` | `bundleServerEntry` |
-| Emitted config | `dist/server/eco.config.mjs` | `bundleEcoConfigModule` |
+| Server entry (`app.ts`) and config, fixed names | `dist/server/app.mjs`, `eco.config.mjs` | `emitProductionServerModules` with `serverEntry` |
 | Deploy manifest, and `package.json` with `"type": "module"` so `.js` chunks load as ESM | `dist/server/manifest.json`, `package.json` | `writeServerBundleDeployManifest` |
-| Emitted server modules | `dist/server/` | `emitProductionServerModules` |
-| Server-modules map | `dist/server/server-modules.json` | `writeProductionServerModulesManifest` |
+| Emitted server modules, one file per module, with linked source maps | `dist/server/` | `emitProductionServerModules` |
+| Server-modules map, with the views the entry imports | `dist/server/server-modules.json` | `writeProductionServerModulesManifest` |
 | Filesystem route list | `dist/server/routes.json` | `writeProductionRouteList` |
 | Processed-asset ledger | `dist/server/processed-assets.json` | `writeProductionAssetLedger` |
 
-Every build starts from an empty `dist/`. Why: each build renders from source in a fresh process, so nothing in an earlier output is reusable.
+Every build starts from an empty `dist/`. Why: nothing in an earlier output is reusable, and the staged graph lives beside `dist/`, outside it.
 
-Core scans the server entry for View References before it emits the server modules. Once those modules, the route list, and the declared server files are at their final paths, `hasRequestTimePage` loads every Filesystem Page. A load failure stops the build, including with `--keep-going` or when a server is already required. The decision reads the evaluated Cache Strategy and middleware, so computed strategies work and a Page can read `serverFiles` beside its emitted module. The app gets a server entry if it has API handlers, WebSocket handlers, Endpoint files, a Dynamic or revalidating Page, or a Page with middleware. A Page without a declared `cache` uses the app's `cache.defaultStrategy`, including HTML Pages. A static host or `ecopages preview` can serve a static-only build's `dist/client/`.
+### One server graph
+
+The graph is one Rolldown build with `preserveModules`. Its entries are the server entry, the config module, every Filesystem Route, explicit view and error page, and the `ssr: true` scripts (`createSsrScriptEntriesPlugin`). Every module is an entry chunk, so `server-modules.json` lists only these roles: the named entries, the routes and views, and the scripts and views the plugins report (`onSsrScriptEntry`, `onViewReference`). `createServerGraphPlugins` adds what makes it the graph `start` runs:
+
+- **View References keyed on the entry.** Only a direct import from the server entry of an Integration-owned view becomes a View Reference, a virtual module that names the view relative to the root; the view is emitted as its own chunk. Any other import of the same file is the real module, so a Page's Layout stays a Layout. Another module that imports an HTML view (an Integration with `compilePageModule`) fails the build, naming both files.
+- **The graph's metadata in its copy of core** (`deployment/emitted-deployment.ts`): its directory and build id, read through `currentServerGraphDir()`. See [App runtime](/dev/app-runtime#loading-the-config).
+- **Server Worker entries.** `new Worker(new URL('./x', import.meta.url))` in server code is emitted as an entry and passed to Node as a `URL` object, as the Lit static-render worker needs.
+- **`import.meta.resolve()` of a package resolves as from the source.** A bundled module, such as an Integration's, that resolves a package the app does not declare gets the relative URL the installed-package plugin gives that package, since an isolated install does not expose it to the graph's directory.
+- **Every module keeps its export signature.** Each module is emitted as a chunk with `preserveSignature: 'strict'`, so a module's file and hash depend only on its source and the files it imports, never on which exports other modules use.
+
+Core and the packages the config imports (its Integrations and Processors, `collectServerGraphBundlePackages`) are bundled even when installed compiled, so the graph holds one core and every Integration uses it. Their own compiled dependencies stay external.
+
+Once the graph, the route list and the declared server files are at their final paths, `hasRequestTimePage` loads every Filesystem Page. A load failure stops the build, including with `--keep-going` or when a server is already required. The decision reads the evaluated Cache Strategy and middleware, so computed strategies work and a Page can read `serverFiles` beside its emitted module. The app needs a server if it has API handlers, WebSocket handlers, Endpoint files, a Dynamic or revalidating Page, or a Page with middleware. A Page without a declared `cache` uses the app's `cache.defaultStrategy`, including HTML Pages. A static host or `ecopages preview` can serve a static-only build's `dist/client/`.
 
 ### One build id
 
 `ensureProductionBuildId()` creates one random id per build and stamps it into `manifest.json`, `routes.json`, `server-modules.json` and `processed-assets.json`. Why: `ecopages start` compares them and refuses a `dist/` whose files come from different builds.
 
-### Staged server bundle
+### Staged server graph
 
-The server entry and emitted config are bundled in a sibling staging directory at the same depth as `dist/server/`. Relative imports of installed packages work at both locations. After both builds succeed, core checks their output names against the files already in `dist/server/` and moves the bundle files into place. It moves the loader after its dependencies and `manifest.json` last, which makes that bundle discoverable by `ecopages start`. The Page modules, route list and declared server files are written once and retain their paths throughout the build.
+The graph is prepared in `serverGraphStagingDir()`, `.<distDir>.server-graph/staged/` beside `<distDir>`, and every file the build adds goes beside it (`getServerBundleOutputPaths()` names the running graph). The staging directory sits at the same depth as `<distDir>/server/`, because the graph's paths to installed packages and the config's source `import.meta` are relative to its own directory; the graph then works unchanged at both places. It is not named `server`, so `ecopages start` never finds a graph whose build or preview was killed before publication. `ecopages preview` serves from the staged graph and publishes it when the preview server stops.
+
+The build process transforms only browser code, yet the delivery check of a CSS Module a script imports needs what component discovery recorded from the declarations, which the graph build transformed. Prepare writes those records to `discovery.json` in the staged graph (`writeServerGraphDiscovery`), the build restores them before it renders, and publication removes the file. The CLI moves the whole directory to `dist/server/` after the build process exited, so no running process reads from a moved directory, and `ecopages start` never sees a graph without its deploy manifest.
 
 ### Portable paths
 
 No file a build writes holds a path of the machine that built it. The deploy manifest names the server entry and emitted config relative to `dist/server/`. The server-modules map keys each module by its root-relative source path, and the ledger stores root-relative paths. Inside the emitted modules:
 
 - the component meta transform writes `identity.file`, discovered stylesheets and watch files relative to the app root, and a package stylesheet as the folder of its importing module and its package path (`src/components|some-lib@1.2.0/css/style.css`);
-- the server entry names each imported view relative to the root;
+- each View Reference names its view relative to the root;
 - content collections name their entries relative to the root.
 
 Core resolves them against the app root at load; a package path resolves from its importing module's folder, as Node resolves it. Why: the deployed folder can move to another machine or directory; only `dist/client/`, `dist/server/` and `node_modules/` must keep their relative positions. A dependency upgrade that moves a package to another store folder, as a pnpm version bump does, resolves the same way.
 
-Server builds pass `externalPackages`. Source code is bundled: the app, workspace packages, TypeScript or JSX packages, and Core when it resolves to its source. A compiled package the app declares stays a bare import, so Integration renderers and the server bundle share one instance (one React). Every other compiled package under a `node_modules` folder stays external as a `./` or `../` path from the output directory to the installed file, written by a `resolveId` hook that resolves it with the `node` and `import` conditions. Why: isolated installs do not expose undeclared packages as bare specifiers, and a compiled package may load files relative to itself (a native binding, a sibling file through `createRequire`), which breaks once bundled into another folder. A chunk written below the output directory that imports such a path fails the build. Exceptions:
+Server builds pass `externalPackages`. Source code is bundled: the app, workspace packages, TypeScript or JSX packages, and, in the server graph, core and the config's packages. A compiled package the app declares stays a bare import, so Integration renderers and the server graph share one instance (one React). Every other compiled package under a `node_modules` folder stays external as a `./` or `../` path from the output directory to the installed file, written by a `resolveId` hook that resolves it with the `node` and `import` conditions. Why: isolated installs do not expose undeclared packages as bare specifiers, and a compiled package may load files relative to itself (a native binding, a sibling file through `createRequire`), which breaks once bundled into another folder. A chunk written below the output directory that imports such a path fails the build. Exceptions:
 
 - `ws`, which needs CommonJS named-export interop, is bundled.
 - A package store whose real path has no `node_modules` segment, and a Yarn Plug'n'Play install (`.zip` archives Node cannot import), are bundled.
 - On Windows, a package on another drive than the output directory has no relative path and stays external as a `file:` URL.
 
-When externalized packages resolve outside the app root, as in a workspace, the server entry and emitted config builds each log one line naming the output file, the count and the first five packages; [Deployment](/docs/reference/deployment) tells users what to do about it.
+When externalized packages resolve outside the app root, as in a workspace, the server graph build logs one line naming the graph, the count and the first five packages; [Deployment](/docs/reference/deployment) tells users what to do about it.
 
 ## Server modules
 

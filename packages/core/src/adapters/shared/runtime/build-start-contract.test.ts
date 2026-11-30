@@ -165,7 +165,7 @@ describe('build → start contract', () => {
 
 		const publishedPage = await loadPage();
 		assert.ok(publishedPage);
-		assert.equal(publishedPage.moduleDir, serverOutdir);
+		assert.equal(path.resolve(publishedPage.moduleDir), path.resolve(serverOutdir));
 		assert.equal(loadedPages.length, 1);
 		assert.equal(publishedPage, loadedPages[0]);
 		assert.equal(fileSystem.readFileSync(path.join(serverOutdir, 'policy.txt')), 'revalidate');

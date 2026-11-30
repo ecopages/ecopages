@@ -2,4 +2,4 @@
 '@ecopages/core': patch
 ---
 
-Serve local JSON imports in development through the same Rolldown loader as production and update importing browser scripts when the data changes.
+Serve local JSON imports of Browser Scripts in development, import attributes included, through the same Rolldown loader as production, and update the importing scripts when the data changes.

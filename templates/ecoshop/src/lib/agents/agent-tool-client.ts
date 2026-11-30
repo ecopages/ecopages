@@ -24,11 +24,15 @@ export interface AgentToolCallHooks {
  * Runs a store tool for the host that owns it: on the server, on the shopper's own cart, then updates the page.
  *
  * @remarks
- * The header count follows a cart change before the result is returned, as WebMCP asks. A tool that opens another
- * page, or changes the cart while the cart page is open, returns its result first and then navigates, so the
- * agent receives it; the browser router opens a page of this site, so the persisted hosts stay connected, and loads
- * a page on another host, such as the provider's checkout, in full. A server error rejects, which reaches the agent as a tool error; input the schema refuses comes back as
- * a result with `isError`, naming the field, and changes nothing.
+ * The order is fixed: the header count follows a cart change first, as WebMCP asks, then a tool that opens another
+ * page, or changes the cart while the cart page is open, starts the navigation, and the result is returned last. No
+ * timer defers the navigation: starting it only asks the browser router for the page, which loads it before it swaps
+ * it in, so the result is on its way to the agent before the page changes. Radiant's `registerAgentTool` has no hook
+ * that runs after a result is delivered, so the swap itself is not tied to that moment. The router opens a page of
+ * this site, so the persisted hosts stay connected. A tool opens only pages of this site: `proceed_to_checkout` opens
+ * the cart page, where the shopper presses Checkout, and never the provider's checkout, a full document load on
+ * another origin. A server error rejects, which reaches the agent as a tool error; input the schema refuses comes
+ * back as a result with `isError`, naming the field, and changes nothing.
  */
 export async function callAgentTool(
 	name: string,
@@ -53,7 +57,7 @@ export async function callAgentTool(
 	}
 	const refreshCart = Boolean(cart) && location.pathname === storePaths.cart;
 	if (navigateTo) {
-		if (!hooks.showsPage?.(navigateTo)) setTimeout(() => void createRouter().navigate(navigateTo), 0);
-	} else if (refreshCart) setTimeout(() => void createRouter().navigate(location.href, { replace: true }), 0);
+		if (!hooks.showsPage?.(navigateTo)) void createRouter().navigate(navigateTo);
+	} else if (refreshCart) void createRouter().navigate(location.href, { replace: true });
 	return result;
 }

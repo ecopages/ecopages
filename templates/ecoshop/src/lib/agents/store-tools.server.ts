@@ -500,17 +500,24 @@ export const storeTools: StoreTool[] = [
 		if (context.surface === 'mcp' && !id) return fail('Pass id, the cart id that create_cart returned.');
 		const { cart } = await currentCart(id, context);
 		if (!cart || cart.totalQuantity === 0) return fail('The cart is empty. Add items with create_cart first.');
+		const total_price = toAgentPrice(cart.subtotal);
+		if (context.surface === 'page') {
+			const url = resolveUrl(context.origin, storePaths.cart);
+			return {
+				result: ok(
+					{ item_count: cart.totalQuantity, total_price },
+					`Opening the cart with ${cart.totalQuantity} item(s). The shopper presses Checkout there to go on to payment.`,
+				),
+				navigateTo: url,
+			};
+		}
 		const url = resolveUrl(context.origin, cart.checkoutUrl);
-		const shown = new URL(url);
-		if (context.surface === 'page') shown.search = '';
-		const structured = {
-			navigating_to: shown.href,
-			item_count: cart.totalQuantity,
-			total_price: toAgentPrice(cart.subtotal),
+		return {
+			result: ok(
+				{ navigating_to: url, item_count: cart.totalQuantity, total_price },
+				`Checkout for ${cart.totalQuantity} item(s): ${url}`,
+			),
 		};
-		return context.surface === 'page'
-			? { result: ok(structured, `Opening checkout for ${cart.totalQuantity} item(s).`), navigateTo: url }
-			: { result: ok(structured, `Checkout for ${cart.totalQuantity} item(s): ${url}`) };
 	}),
 	define(askBusinessTool, async ({ ask }, { provider, origin, surface }) => {
 		const terms = searchTerms(ask.query);

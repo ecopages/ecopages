@@ -4,6 +4,7 @@
 # ecopages
 .eco
 dist
+.dist.server-graph
 
 # catalog database, created on first use
 .data

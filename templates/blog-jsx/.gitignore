@@ -8,6 +8,7 @@
 public/js
 src/public/rss.xml
 dist
+.dist.server-graph
 src/public/rss.xml
 
 # misc

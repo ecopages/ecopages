@@ -1,6 +1,7 @@
 node_modules
 .eco
 dist
+.dist.server-graph
 .env
 *.db
 .DS_Store

@@ -7,6 +7,7 @@
 # build
 public/js
 dist
+.dist.server-graph
 
 # misc
 .DS_Store

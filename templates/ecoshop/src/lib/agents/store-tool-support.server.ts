@@ -44,7 +44,11 @@ export interface StoreToolOutcome {
 
 /**
  * A tool: its shared definition and what it runs against the provider, with the input type erased so tools of
- * different inputs share one list. `run` parses its input.
+ * different inputs share one list.
+ *
+ * @remarks
+ * `run` takes input that `runStoreTool` has already parsed with the definition's schema, and does not parse it
+ * again. It is declared as a method so that a tool of a narrower input type is assignable to the list.
  */
 export type StoreTool = StoreToolSpec & {
 	run(input: unknown, context: StoreToolContext): Promise<StoreToolOutcome>;
@@ -54,7 +58,7 @@ export function define<Input extends z.ZodMiniObject>(
 	spec: StoreToolSpec<Input>,
 	run: (input: z.output<Input>, context: StoreToolContext) => Promise<StoreToolOutcome>,
 ): StoreTool {
-	return { ...spec, run: (input, context) => run(z.parse(spec.input, input), context) };
+	return { ...spec, run };
 }
 
 /* Views in the shapes Shopify's storefront tools return. */

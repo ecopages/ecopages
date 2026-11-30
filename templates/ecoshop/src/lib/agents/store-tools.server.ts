@@ -580,7 +580,7 @@ export const storeTools: StoreTool[] = [
 		}
 		const { cart } = await currentCart(undefined, context);
 		const added = await applyCartChange(() =>
-			context.provider.addToCart(cart?.id, [{ variantId: variant.id, quantity }]),
+			context.provider.addToCart(cart, [{ variantId: variant.id, quantity }]),
 		);
 		return isOutcome(added) ? added : cartOutcome(added, context);
 	}),

@@ -226,8 +226,8 @@ function assertWithinCap(lines: CartLineQuantity[], existing: Cart | null, mode:
  * @remarks
  * `setCartQuantities` on an existing cart reads it and the stock of every variant it keeps in one request, refuses a
  * sold-out or unknown variant it would add before anything changes, then writes in at most two requests (see
- * `changeCart`). A new cart is created in one request, refused afterwards when Shopify added nothing. `addToCart` reads
- * the cart first for the line cap of 99. The Storefront API has no transaction or conditional write, so a change made
+ * `changeCart`). A new cart is created in one request, refused afterwards when Shopify added nothing. `addToCart` plans from
+ * the cart the caller read, which it checks against the line cap of 99. The Storefront API has no transaction or conditional write, so a change made
  * elsewhere between the read and the write is not seen: two tabs that each add to a line of 98 can leave it at 100,
  * and the cap is not enforced again afterwards. A refused second write returns the cart as it now is with a message
  * (`changeCart`).
@@ -535,9 +535,8 @@ export function createShopifyProvider(options: StorefrontClientOptions): Commerc
 			});
 		},
 		getCart,
-		addToCart: async (cartId, lines) => {
+		addToCart: async (cart, lines) => {
 			assertVariantIds(lines);
-			const cart = cartId ? await getCart(cartId) : null;
 			assertWithinCap(lines, cart, 'add');
 			if (!cart) return createCart(lines);
 			const changed = await sendCartChange(cart, {

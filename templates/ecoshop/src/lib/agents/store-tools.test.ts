@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createDemoProvider } from '@/lib/commerce/demo/demo-provider';
 import type { CommerceProvider } from '@/lib/commerce/types';
-import { resultSize } from './store-tool-support.server';
+import { getCartTool } from './store-tool-definitions';
+import { define, ok, resultSize } from './store-tool-support.server';
 import { runStoreTool, storeTools, type StoreToolContext } from './store-tools.server';
 
 const ORIGIN = 'https://shop.test';
@@ -1229,5 +1230,15 @@ describe('store tools: a collection whose handle percent-encodes long', () => {
 
 		expect(resultSize(result)).toBeLessThanOrEqual(1500);
 		expect(navigateTo).toContain('/collections/');
+	});
+});
+
+describe('store tools: input parsing', () => {
+	it('is the job of runStoreTool alone, so a tool runs on the input it is given', async () => {
+		const tool = define(getCartTool, async (input) => ({ result: ok({ input }, 'ran') }));
+
+		const outcome = await tool.run({ id: 3 }, mcp);
+
+		expect(outcome.result.structuredContent).toEqual({ input: { id: 3 } });
 	});
 });

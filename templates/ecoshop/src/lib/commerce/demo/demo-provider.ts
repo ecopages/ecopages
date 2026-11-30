@@ -245,8 +245,7 @@ export function createDemoProvider(): CommerceProvider {
 		return entry;
 	}
 
-	function applyLines(cartId: string | undefined, lines: CartLineQuantity[], mode: 'add' | 'set'): Cart {
-		const contents = (cartId && decodeCart(cartId)) || new Map<string, number>();
+	function applyLines(contents: CartContents, lines: CartLineQuantity[], mode: 'add' | 'set'): Cart {
 		const listed = new Set<string>();
 		const messages: CartMessage[] = [];
 		for (const { variantId, quantity } of lines) {
@@ -300,7 +299,9 @@ export function createDemoProvider(): CommerceProvider {
 			const contents = decodeCart(cartId);
 			return contents ? toCart(contents) : null;
 		},
-		addToCart: async (cartId, lines) => applyLines(cartId, lines, 'add'),
-		setCartQuantities: async (cartId, lines) => applyLines(cartId, lines, 'set'),
+		addToCart: async (cart, lines) =>
+			applyLines(new Map((cart?.lines ?? []).map((line) => [line.variantId, line.quantity])), lines, 'add'),
+		setCartQuantities: async (cartId, lines) =>
+			applyLines((cartId && decodeCart(cartId)) || new Map<string, number>(), lines, 'set'),
 	};
 }

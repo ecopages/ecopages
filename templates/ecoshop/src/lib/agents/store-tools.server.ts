@@ -501,16 +501,12 @@ export const storeTools: StoreTool[] = [
 		const { cart } = await currentCart(id, context);
 		if (!cart || cart.totalQuantity === 0) return fail('The cart is empty. Add items with create_cart first.');
 		const url = resolveUrl(context.origin, cart.checkoutUrl);
-		const shown = new URL(url);
-		if (context.surface === 'page') shown.search = '';
 		const structured = {
-			navigating_to: shown.href,
+			navigating_to: url,
 			item_count: cart.totalQuantity,
 			total_price: toAgentPrice(cart.subtotal),
 		};
-		return context.surface === 'page'
-			? { result: ok(structured, `Opening checkout for ${cart.totalQuantity} item(s).`), navigateTo: url }
-			: { result: ok(structured, `Checkout for ${cart.totalQuantity} item(s): ${url}`) };
+		return { result: ok(structured, `Checkout for ${cart.totalQuantity} item(s). Open ${url} to pay.`) };
 	}),
 	define(askBusinessTool, async ({ ask }, { provider, origin, surface }) => {
 		const terms = searchTerms(ask.query);

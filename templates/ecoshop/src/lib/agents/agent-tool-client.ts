@@ -29,8 +29,9 @@ export interface AgentToolCallHooks {
  * timer defers the navigation: starting it only asks the browser router for the page, which loads it before it swaps
  * it in, so the result is on its way to the agent before the page changes. Radiant's `registerAgentTool` has no hook
  * that runs after a result is delivered, so the swap itself is not tied to that moment. The router opens a page of
- * this site, so the persisted hosts stay connected, and loads a page on another host, such as the provider's
- * checkout, in full. A server error rejects, which reaches the agent as a tool error; input the schema refuses comes
+ * this site, so the persisted hosts stay connected. A tool opens only pages of this site: `proceed_to_checkout` returns
+ * the provider's checkout URL, a full document load on another origin, and leaves opening it to the agent or the
+ * shopper. A server error rejects, which reaches the agent as a tool error; input the schema refuses comes
  * back as a result with `isError`, naming the field, and changes nothing.
  */
 export async function callAgentTool(

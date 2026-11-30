@@ -136,11 +136,17 @@ export const cancelCartInfo = defineInfo({
 });
 // #endregion cancel-cart
 
+/**
+ * @remarks
+ * Both surfaces return the checkout URL whole, query included, and neither opens it. Checkout is on another origin
+ * and loads as a full document, which unloads the page that runs the tool before the result is delivered. The query
+ * of a provider's checkout URL carries the cart's checkout key, which the shopper's own page would open anyway.
+ */
 export const proceedToCheckoutInfo = defineInfo({
 	name: 'proceed_to_checkout',
 	title: 'Go to checkout',
 	description:
-		"Check the cart has items, then open the store's checkout in the browser, where the shopper pays. Over /mcp it returns the checkout URL to hand to the shopper.",
+		"Check the cart has items and return the store's checkout URL, where the shopper pays. The tool does not open it: open the URL, or give it to the shopper.",
 	annotations: { readOnlyHint: false, consequentialHint: false },
 	surfaces: ['page', 'mcp'],
 });

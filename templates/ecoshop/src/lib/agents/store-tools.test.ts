@@ -295,14 +295,32 @@ describe('store tools: the shopper cart on a page', () => {
 		expect(await provider.getCart(outcome.cartId ?? '')).toMatchObject({ totalQuantity: 0 });
 	});
 
-	it('moves to checkout only with items in the cart', async () => {
+	it('gives the checkout URL only with items in the cart, and leaves opening it to the agent or the shopper', async () => {
 		const empty = await call('proceed_to_checkout', {}, page());
 		const cartId = await cartWith([{ id: tote, quantity: 1 }]);
 		const full = await call('proceed_to_checkout', {}, page(cartId));
 
 		expect(empty.result.isError).toBe(true);
-		expect(full.navigateTo).toBe(`${ORIGIN}/demo-checkout`);
+		expect(full.navigateTo).toBeUndefined();
 		expect(full.structured).toMatchObject({ navigating_to: `${ORIGIN}/demo-checkout`, item_count: 1 });
+		expect(full.result.content[0]?.text).toContain(`${ORIGIN}/demo-checkout`);
+	});
+
+	it('keeps the whole URL of the provider checkout on a page, query included, so the URL works', async () => {
+		const checkoutUrl = 'https://checkout.shop.test/cart/c/abc?key=k1';
+		const cartId = await cartWith([{ id: tote, quantity: 1 }]);
+		const offSite: CommerceProvider = {
+			...provider,
+			getCart: async (id) => {
+				const cart = await provider.getCart(id);
+				return cart && { ...cart, checkoutUrl };
+			},
+		};
+
+		const outcome = await call('proceed_to_checkout', {}, { ...page(cartId), provider: offSite });
+
+		expect(outcome.navigateTo).toBeUndefined();
+		expect(outcome.structured).toMatchObject({ navigating_to: checkoutUrl });
 	});
 
 	it('adds this product variant to the cart', async () => {

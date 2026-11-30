@@ -75,7 +75,7 @@ describe('agent tools endpoint', () => {
 		expect(body.result.structuredContent).toMatchObject({ url: 'https://shop.test/collections/home' });
 	});
 
-	it("hands the page the full URL of the provider's checkout and does not open it", async () => {
+	it("sends the page to the cart page and keeps the provider's checkout URL out of the result", async () => {
 		const checkoutUrl = 'https://checkout.shop.test/cart/c/abc';
 		const offSite: CommerceProvider = {
 			...provider,
@@ -97,8 +97,8 @@ describe('agent tools endpoint', () => {
 		);
 
 		const body = await response.json();
-		expect(body).not.toHaveProperty('navigateTo');
-		expect(body.result.structuredContent).toMatchObject({ navigating_to: checkoutUrl });
+		expect(body.navigateTo).toBe('https://shop.test/cart');
+		expect(JSON.stringify(body)).not.toContain(checkoutUrl);
 	});
 
 	it('answers 404 for a tool the page does not have', async () => {

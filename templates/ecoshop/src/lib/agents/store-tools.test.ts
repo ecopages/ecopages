@@ -295,19 +295,9 @@ describe('store tools: the shopper cart on a page', () => {
 		expect(await provider.getCart(outcome.cartId ?? '')).toMatchObject({ totalQuantity: 0 });
 	});
 
-	it('gives the checkout URL only with items in the cart, and leaves opening it to the agent or the shopper', async () => {
-		const empty = await call('proceed_to_checkout', {}, page());
-		const cartId = await cartWith([{ id: tote, quantity: 1 }]);
-		const full = await call('proceed_to_checkout', {}, page(cartId));
-
-		expect(empty.result.isError).toBe(true);
-		expect(full.navigateTo).toBeUndefined();
-		expect(full.structured).toMatchObject({ navigating_to: `${ORIGIN}/demo-checkout`, item_count: 1 });
-		expect(full.result.content[0]?.text).toContain(`${ORIGIN}/demo-checkout`);
-	});
-
-	it('keeps the whole URL of the provider checkout on a page, query included, so the URL works', async () => {
+	it('opens the cart page only with items in the cart, and gives the agent no checkout URL or key', async () => {
 		const checkoutUrl = 'https://checkout.shop.test/cart/c/abc?key=k1';
+		const empty = await call('proceed_to_checkout', {}, page());
 		const cartId = await cartWith([{ id: tote, quantity: 1 }]);
 		const offSite: CommerceProvider = {
 			...provider,
@@ -317,10 +307,14 @@ describe('store tools: the shopper cart on a page', () => {
 			},
 		};
 
-		const outcome = await call('proceed_to_checkout', {}, { ...page(cartId), provider: offSite });
+		const full = await call('proceed_to_checkout', {}, { ...page(cartId), provider: offSite });
 
-		expect(outcome.navigateTo).toBeUndefined();
-		expect(outcome.structured).toMatchObject({ navigating_to: checkoutUrl });
+		expect(empty.result.isError).toBe(true);
+		expect(full.navigateTo).toBe(`${ORIGIN}/cart`);
+		expect(full.structured).toMatchObject({ item_count: 1 });
+		expect(full.structured).not.toHaveProperty('navigating_to');
+		expect(JSON.stringify(full.result)).not.toMatch(/checkout\.shop\.test|key=k1/u);
+		expect(full.result.content[0]?.text).toMatch(/shopper.*Checkout/u);
 	});
 
 	it('adds this product variant to the cart', async () => {

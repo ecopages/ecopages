@@ -57,6 +57,15 @@
 		@apply w-32! shrink-0;
 	}
 
+	rui-number-field .rui-number-field__input {
+		appearance: textfield;
+	}
+
+	rui-number-field .rui-number-field__input::-webkit-inner-spin-button,
+	rui-number-field .rui-number-field__input::-webkit-outer-spin-button {
+		appearance: none;
+	}
+
 	.add-to-cart__submit {
 		@apply flex-1;
 	}

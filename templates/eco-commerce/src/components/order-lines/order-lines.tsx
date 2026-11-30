@@ -12,7 +12,7 @@ import './order-lines.css';
  * The order page's lines: per line, a quantity form and a remove form, both plain posts to `/cart/update`.
  *
  * @remarks
- * The quantity input inside `RuiNumberField` carries the native `name`, so the form submits it without
+ * `RuiNumberField` names its input in the server markup, so the form submits `quantity` without
  * JavaScript; with it, the field adds steppers and keyboard stepping.
  */
 export const OrderLines = eco.component<{ cart: Cart }, JsxRenderable>({
@@ -37,15 +37,14 @@ export const OrderLines = eco.component<{ cart: Cart }, JsxRenderable>({
 								Quantity of {line.title}
 							</label>
 							<RuiNumberField
+								name="quantity"
 								minValue={1}
 								maxValue={LIMITS.quantity}
-								value={line.quantity}
 								label={`Quantity of ${line.title}`}
 							>
 								<RuiNumberFieldGroup>
 									<RuiNumberFieldInput
 										id={`quantity-${line.variantId}`}
-										name="quantity"
 										value={String(line.quantity)}
 									/>
 								</RuiNumberFieldGroup>

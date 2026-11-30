@@ -1,7 +1,14 @@
 import { eco } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiButton } from '@ecopages/radiant-ui/button';
-import { RuiNumberField } from '@ecopages/radiant-ui/number-field';
+import {
+	RuiNumberField,
+	RuiNumberFieldDecrementButton,
+	RuiNumberFieldGroup,
+	RuiNumberFieldIncrementButton,
+	RuiNumberFieldInput,
+	RuiNumberFieldSteppers,
+} from '@ecopages/radiant-ui/number-field';
 import { RuiRadio, RuiRadioGroup } from '@ecopages/radiant-ui/radio-group';
 import { formatMoney } from '@/lib/commerce/money';
 import { DEFAULT_VARIANT_TITLE, MAX_LINE_QUANTITY, type Product } from '@/lib/commerce/types';
@@ -65,9 +72,16 @@ export const AddToCart = eco.component<{ product: Product }, JsxRenderable>({
 							label="Quantity"
 							minValue={1}
 							maxValue={MAX_LINE_QUANTITY}
-							defaultValue={1}
 							class="add-to-cart__quantity"
-						/>
+						>
+							<RuiNumberFieldGroup>
+								<RuiNumberFieldInput value={1} />
+								<RuiNumberFieldSteppers>
+									<RuiNumberFieldDecrementButton />
+									<RuiNumberFieldIncrementButton />
+								</RuiNumberFieldSteppers>
+							</RuiNumberFieldGroup>
+						</RuiNumberField>
 						<RuiButton
 							type="submit"
 							data-ref="submit"

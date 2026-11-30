@@ -40,7 +40,6 @@ export class CartLinesElement extends RadiantElement {
 							<RuiNumberField
 								minValue={1}
 								maxValue={LIMITS.quantity}
-								value={line.quantity}
 								label={`Quantity of ${line.title}`}
 								data-variant-id={line.variantId}
 							>

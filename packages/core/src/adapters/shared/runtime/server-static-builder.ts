@@ -17,7 +17,6 @@ import {
 import { EMITTED_ECO_CONFIG_FILENAME } from '../../../config/resolve-eco-config-path.ts';
 import { CLIENT_OUTPUT_DIR, resolveEntryFile, SERVER_BUNDLE_FILENAME } from '../../../utils/resolve-entry-file.ts';
 import { currentServerGraphDir } from '../../../deployment/server-graph.ts';
-import { restoreServerGraphDiscovery } from '../../../build/server-graph-launch.ts';
 import type { AppRuntime } from '../../../config/assembly/app-runtime.ts';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import type { ErrorPageLoaders, StaticRoute } from '../../../types/contracts.ts';
@@ -296,10 +295,8 @@ export class ServerStaticBuilder {
 		keepGoing: boolean | undefined,
 	): Promise<void> {
 		const endpointRoutes = dependencies.router.templateRoutes.filter((route) => route.role === 'endpoint');
-		const serverGraphDir = currentServerGraphDir();
-		const runsFromServerGraph = serverGraphDir !== undefined;
+		const runsFromServerGraph = currentServerGraphDir() !== undefined;
 		this.serverGraphEmitted = runsFromServerGraph;
-		if (serverGraphDir) restoreServerGraphDiscovery(serverGraphDir, this.appConfig.rootDir);
 		if (!runsFromServerGraph && shouldBuildPagesUnifiedGraph()) {
 			await this.emitServerGraph(dependencies);
 		}

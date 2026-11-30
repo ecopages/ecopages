@@ -1,10 +1,5 @@
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
-import {
-	exportDiscoveryRecords,
-	restoreDiscoveryRecords,
-	type DiscoveryRecords,
-} from '../plugins/component-import-discovery.ts';
 import { SERVER_BUNDLE_MANIFEST_FILENAME } from './server-bundle-deploy-manifest.ts';
 
 /** Where a CLI build prepared the server graph, and where it is published. */
@@ -37,26 +32,6 @@ export function serverGraphStagingDir(distServerDir: string): string {
 	return path.join(serverGraphStagingRoot(distServerDir), 'staged');
 }
 
-/**
- * The discovery records the graph build made, left in the staged graph for the build that renders from it and
- * removed when the graph is published.
- */
-const SERVER_GRAPH_DISCOVERY_FILENAME = 'discovery.json';
-
-export function writeServerGraphDiscovery(serverDir: string, projectRoot: string): void {
-	fileSystem.write(
-		path.join(serverDir, SERVER_GRAPH_DISCOVERY_FILENAME),
-		JSON.stringify(exportDiscoveryRecords(projectRoot)),
-	);
-}
-
-/** Restores the discovery records a staged graph carries; a published graph carries none. */
-export function restoreServerGraphDiscovery(serverDir: string, projectRoot: string): void {
-	const file = path.join(serverDir, SERVER_GRAPH_DISCOVERY_FILENAME);
-	if (!fileSystem.exists(file)) return;
-	restoreDiscoveryRecords(projectRoot, JSON.parse(fileSystem.readFileSync(file).toString()) as DiscoveryRecords);
-}
-
 export function writePreparedServerGraph(resultFile: string, prepared: PreparedServerGraph): void {
 	fileSystem.write(resultFile, JSON.stringify(prepared));
 }
@@ -78,8 +53,6 @@ export function publishServerGraph(prepared: PreparedServerGraph): 'published' |
 		discardServerGraph(prepared);
 		return 'discarded';
 	}
-	const discovery = path.join(prepared.serverDir, SERVER_GRAPH_DISCOVERY_FILENAME);
-	if (fileSystem.exists(discovery)) fileSystem.remove(discovery);
 	if (fileSystem.exists(prepared.distServerDir)) fileSystem.remove(prepared.distServerDir);
 	fileSystem.ensureDir(path.dirname(prepared.distServerDir));
 	fileSystem.rename(prepared.serverDir, prepared.distServerDir);

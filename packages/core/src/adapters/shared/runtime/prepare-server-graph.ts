@@ -10,7 +10,6 @@ import { getServerBundleOutputPaths } from '../../../build/server-bundle-deploy-
 import {
 	serverGraphStagingDir,
 	serverGraphStagingRoot,
-	writeServerGraphDiscovery,
 	type PreparedServerGraph,
 } from '../../../build/server-graph-launch.ts';
 
@@ -57,6 +56,5 @@ export async function prepareServerGraph(options: { entryFile: string }): Promis
 		},
 	});
 	writeProductionRouteList(appConfig, router.templateRoutes);
-	writeServerGraphDiscovery(serverDir, appConfig.rootDir);
 	return { serverDir, distServerDir };
 }

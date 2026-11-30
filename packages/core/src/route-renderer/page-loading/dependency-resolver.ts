@@ -163,6 +163,20 @@ export class DependencyResolverService {
 		).filter(isBundleableScript);
 	}
 
+	/** Returns the stylesheet files processing `components` would deliver to the Page, without processing anything. */
+	collectDeliveredStylesheets(
+		components: Array<EcoComponent | Partial<EcoComponent> | undefined | null>,
+		integrationName: string,
+		skipNestedComponents: boolean,
+	): string[] {
+		const { dependencies } = this.collectDependencies(components, integrationName, skipNestedComponents);
+		const files = new Set<string>();
+		for (const dependency of dependencies) {
+			if (dependency.kind === 'stylesheet' && dependency.source === 'file') files.add(dependency.filepath);
+		}
+		return [...files];
+	}
+
 	private bundlesPageDependencies(integrationName: string): boolean {
 		return (
 			this.appConfig.integrations?.find((integration) => integration.name === integrationName)

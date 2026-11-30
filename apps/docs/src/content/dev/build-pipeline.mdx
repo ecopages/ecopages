@@ -43,7 +43,7 @@ sources:
 
 `ecopages build` runs in three steps, each in its own process:
 
-1. **Prepare** (`prepareServerGraph`, run by the CLI's `prepare-server-graph.js` with the source config): sets up the Processors, scans the Filesystem Routes and emits the server graph into `.dist.server-graph/staged/`, a hidden sibling of `dist/`, with `routes.json` and the discovery records beside it.
+1. **Prepare** (`prepareServerGraph`, run by the CLI's `prepare-server-graph.js` with the source config): sets up the Processors, scans the Filesystem Routes and emits the server graph into `.dist.server-graph/staged/`, a hidden sibling of `dist/`, with `routes.json` beside it.
 2. **Build** (the emitted `app.mjs --build`, with no loader): `ServerStaticBuilder.build()` renders from that graph, the same modules `ecopages start` will run, and writes the rest of the server artifacts beside it.
 3. **Publish** (`publishServerGraph`, in the CLI after the build exits): moves the staged graph to `<distDir>/server/` when the build wrote its deploy manifest, and removes it otherwise.
 
@@ -103,7 +103,7 @@ Once the graph, the route list and the declared server files are at their final 
 
 The graph is prepared in `serverGraphStagingDir()`, `.<distDir>.server-graph/staged/` beside `<distDir>`, and every file the build adds goes beside it (`getServerBundleOutputPaths()` names the running graph). The staging directory sits at the same depth as `<distDir>/server/`, because the graph's paths to installed packages and the config's source `import.meta` are relative to its own directory; the graph then works unchanged at both places. It is not named `server`, so `ecopages start` never finds a graph whose build was killed before publication. `ecopages preview` builds and publishes the same way, then serves the published output from a new process.
 
-The build process transforms only browser code, yet the delivery check of a CSS Module a script imports needs what component discovery recorded from the declarations, which the graph build transformed. Prepare writes those records to `discovery.json` in the staged graph (`writeServerGraphDiscovery`), the build restores them before it renders, and publication removes the file. The CLI moves the whole directory to `dist/server/` after the build process exited, so no running process reads from a moved directory, and `ecopages start` never sees a graph without its deploy manifest.
+The build process transforms only browser code, not the declarations. The app-wide browser build checks a CSS Module a script imports against the stylesheets its planned Pages deliver (`deliveredStylesheets`; see [Pages, Layouts and Components](/dev/pages-layouts-components#css-module-flow)), so it needs nothing the graph build recorded in its own process.
 
 ### Portable paths
 

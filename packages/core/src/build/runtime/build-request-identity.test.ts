@@ -91,6 +91,7 @@ test('createBuildRequestIdentity distinguishes every BuildOptions field', () => 
 		workerEntries: [true, false],
 		importAttributes: [true, false],
 		ssrScriptEntries: [true, false],
+		deliveredStylesheets: [['/app/a.module.css'], ['/app/b.module.css']],
 		packageChunks: [{ minSize: 1 }, { minSize: 2 }],
 		serverGraph: [
 			{ entryPath: '/app/app.ts', appRoot: '/app', integrations: [], bundlePackages: ['@ecopages/core'] },

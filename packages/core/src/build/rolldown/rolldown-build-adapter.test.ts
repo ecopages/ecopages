@@ -876,6 +876,45 @@ describe('RolldownBuildAdapter', () => {
 		},
 	);
 
+	function buildCardScript(deliveredStylesheets: readonly string[]) {
+		writeAppPackageJson();
+		writeFixture('card.module.css', '.card { color: red; }\n');
+		const entrypoint = writeFixture(
+			'card.script.ts',
+			"import styles from './card.module.css';\nconsole.log(styles.card);\n",
+		);
+		return new RolldownBuildAdapter().build({
+			environment: 'browser' as const,
+			entrypoints: [entrypoint],
+			outdir: path.join(workDir, 'dist'),
+			target: 'browser',
+			format: 'esm',
+			root: workDir,
+			writeToDisk: false,
+			deliveredStylesheets,
+			stylesheets: {
+				extensions: ['.css'],
+				compileModule: async () => ({ code: 'export default { card: "x_card" };' }),
+			},
+		});
+	}
+
+	test("a browser build takes a script's CSS Module as delivered when the Pages it builds for deliver it", async () => {
+		const result = await buildCardScript([path.join(workDir, 'card.module.css')]);
+
+		assertBuildSucceeded(result, 'Build failed');
+	});
+
+	test('a browser build fails on a CSS Module that none of the Pages it builds for deliver, naming both files', async () => {
+		const result = await buildCardScript([path.join(workDir, 'other.module.css')]);
+
+		assertBuildFailed(result);
+		const message = result.logs.map((log) => log.message).join('\n');
+		expect(message).toContain('card.script.ts');
+		expect(message).toContain('"./card.module.css"');
+		expect(message).toContain('never reaches a Page');
+	});
+
 	test("a build hands a package module's unreached CSS Module to the reporter and builds", async () => {
 		const entrypoint = writeKitPackage();
 		const reported: string[] = [];

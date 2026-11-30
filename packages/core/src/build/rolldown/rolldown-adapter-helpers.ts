@@ -591,7 +591,7 @@ async function buildRolldownInputPlugins(
 		createFileRoleGrammarPlugin(),
 		...(rolldownPlatform === 'browser' ? [createBrowserServerOnlyGuardPlugin()] : []),
 		createStylesheetModulePlugin(
-			{ environment: options.environment, root: contextRoot },
+			{ environment: options.environment, root: contextRoot, deliveredStylesheets: options.deliveredStylesheets },
 			options.stylesheets,
 			watchFiles,
 		),

@@ -2,13 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
 import { path } from '@ecopages/file-system/path';
-import { hasDiscoveryRecord } from '../plugins/component-import-discovery.ts';
-import {
-	publishServerGraph,
-	restoreServerGraphDiscovery,
-	serverGraphStagingDir,
-	serverGraphStagingRoot,
-} from './server-graph-launch.ts';
+import { publishServerGraph, serverGraphStagingDir, serverGraphStagingRoot } from './server-graph-launch.ts';
 
 const roots: string[] = [];
 
@@ -53,25 +47,5 @@ describe('publishServerGraph', () => {
 
 		expect(publishServerGraph(prepared)).toBe('discarded');
 		expect(existsSync(serverGraphStagingRoot(prepared.distServerDir))).toBe(false);
-	});
-});
-
-describe('restoreServerGraphDiscovery', () => {
-	it('restores what discovery reached in the prepare process, and publication drops the file', () => {
-		const prepared = stage(true);
-		const appRoot = path.dirname(path.dirname(prepared.distServerDir));
-		mkdirSync(path.join(appRoot, 'src'), { recursive: true });
-		writeFileSync(path.join(appRoot, 'src/card.lit.tsx'), '');
-		writeFileSync(path.join(appRoot, 'src/card.module.css'), '');
-		writeFileSync(
-			path.join(prepared.serverDir, 'discovery.json'),
-			JSON.stringify({ 'src/card.lit.tsx': ['src/card.module.css'] }),
-		);
-
-		restoreServerGraphDiscovery(prepared.serverDir, appRoot);
-		publishServerGraph(prepared);
-
-		expect(hasDiscoveryRecord(appRoot, path.join(appRoot, 'src/card.module.css'))).toBe(true);
-		expect(existsSync(path.join(prepared.distServerDir, 'discovery.json'))).toBe(false);
 	});
 });

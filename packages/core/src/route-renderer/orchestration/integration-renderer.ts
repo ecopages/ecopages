@@ -333,6 +333,7 @@ type PlannedRoute = {
 	preparation: PlannedRoutePreparation;
 	bundledScripts: AssetDefinition[];
 	pageClientEntries: PlannedPageClientBuildEntry[];
+	deliveredStylesheets: string[];
 };
 
 /**
@@ -423,6 +424,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 				integrationName: this.name,
 				bundledScripts: [...bundledScripts.values()],
 				pageClientEntries: plannedRoutes.flatMap((route) => route.pageClientEntries),
+				deliveredStylesheets: [...new Set(plannedRoutes.flatMap((route) => route.deliveredStylesheets))],
 			},
 			prepare: async () => {
 				for (const { routeOptions, preparation } of plannedRoutes) {
@@ -472,6 +474,23 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			graphContext.graphContext,
 		);
 		const integration = this.getAssetProcessingIntegration();
+		const deliveredStylesheets = [
+			...this.dependencyResolverService.collectDeliveredStylesheets(
+				graphContext.shellDependencyComponents,
+				this.name,
+				true,
+			),
+			...this.dependencyResolverService.collectDeliveredStylesheets(
+				graphContext.pageDependencyNodes.map((node) => node.component),
+				this.name,
+				true,
+			),
+			...this.dependencyResolverService.collectDeliveredStylesheets(
+				[...(contribution?.components ?? [])],
+				this.name,
+				false,
+			),
+		];
 		const bundledScripts = [
 			...this.dependencyResolverService.collectBundleableScripts(
 				graphContext.shellDependencyComponents,
@@ -500,6 +519,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			preparation: { resolvedInputs, graphContext },
 			bundledScripts,
 			pageClientEntries,
+			deliveredStylesheets,
 		};
 	}
 

@@ -259,6 +259,7 @@ async function executeAppBrowserBuild(
 	appConfig: EcoPagesAppConfig,
 	buildEntries: BuildEntry[],
 	htmlEntryNames: ReadonlyMap<string, string>,
+	deliveredStylesheets: readonly string[],
 ): Promise<{ htmlScriptUrls: Map<string, string>; outputPaths: string[] }> {
 	const htmlScriptUrls = new Map<string, string>();
 	const outputPaths: string[] = [];
@@ -277,6 +278,7 @@ async function executeAppBrowserBuild(
 			naming: '[name]-[hash].[ext]',
 			minify: group.options.minify ?? true,
 			packageChunks: { minSize: PACKAGE_CHUNK_MIN_SIZE },
+			deliveredStylesheets,
 		});
 		assertBuildSucceeded(result, '[ecopages] Could not build the app browser client');
 		for (const { path: output } of result.outputs) {
@@ -325,7 +327,9 @@ export async function buildAppBrowserClient(
 
 	const build =
 		buildEntries.length > 0
-			? await executeAppBrowserBuild(appConfig, buildEntries, htmlEntryNames)
+			? await executeAppBrowserBuild(appConfig, buildEntries, htmlEntryNames, [
+					...new Set(plans.flatMap((plan) => plan.deliveredStylesheets)),
+				])
 			: { htmlScriptUrls: new Map<string, string>(), outputPaths: [] };
 	requireAppRuntime(appConfig).processedAssets.recordBrowserOutputs(build.outputPaths);
 	setPrebuiltHtmlPageModuleScriptUrls(appConfig, build.htmlScriptUrls);

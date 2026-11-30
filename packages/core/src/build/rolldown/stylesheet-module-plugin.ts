@@ -78,12 +78,16 @@ function collectSideEffectStylesheetImports(
  * The files a compiled stylesheet inlined are declared with `addWatchFile` and recorded in `watchFiles` under its
  * module, so they join the module closure of every entry that imports it.
  *
- * @param build - The build's environment and root; a module under `node_modules` or outside the root is a package.
+ * A CSS Module reaches a Page when it is in `build.deliveredStylesheets`, or, without that list, when the discovery
+ * records of this process reached it or its importer.
+ *
+ * @param build - The build's environment and root, and the stylesheets its Pages deliver; a module under
+ * `node_modules` or outside the root is a package.
  * @param stylesheets - The stylesheet extensions and the compiler; defaults to plain `.css` exported as written.
  * @param watchFiles - Receives the files each compiled stylesheet inlined, by module id.
  */
 export function createStylesheetModulePlugin(
-	build: { environment: 'server' | 'browser'; root: string },
+	build: { environment: 'server' | 'browser'; root: string; deliveredStylesheets?: readonly string[] },
 	stylesheets: BuildStylesheets | undefined,
 	watchFiles: WatchFilesByModule,
 ): RolldownPlugin {
@@ -102,6 +106,13 @@ export function createStylesheetModulePlugin(
 		compiler.reportUndeliverable(error);
 	};
 	const unreachedAppCssModules: Array<{ importerFile: string; cssFile: string; source: string }> = [];
+	const canonical = (file: string) => (fileSystem.exists(file) ? path.fromNative(fileSystem.realpath(file)) : file);
+	const delivered = build.deliveredStylesheets ? new Set(build.deliveredStylesheets.map(canonical)) : undefined;
+	const reachesPage = (importerFile: string, cssFile: string | undefined) =>
+		delivered
+			? cssFile !== undefined && delivered.has(canonical(cssFile))
+			: hasDiscoveryRecord(build.root, importerFile) ||
+				(cssFile !== undefined && hasDiscoveryRecord(build.root, cssFile));
 
 	const checkCssModule = async (
 		context: { resolve: PluginContext['resolve'] },
@@ -111,19 +122,17 @@ export function createStylesheetModulePlugin(
 	) => {
 		const importerFile = fromRolldownModuleId(importer).replace(/[?#].*$/u, '');
 		const fromPackage = importerFile.includes('/node_modules/') || !isPathInside(importerFile, appRoot);
+		const resolved = await context.resolve(source, importer, { ...extraOptions, skipSelf: true });
+		const cssFile =
+			resolved && !resolved.external ? fromRolldownModuleId(resolved.id).replace(/[?#].*$/u, '') : undefined;
 		if (fromPackage) {
-			if (!hasDiscoveryRecord(build.root, importerFile)) {
+			if (!reachesPage(importerFile, cssFile)) {
 				report(createUndeliverablePackageCssModuleError(appRoot, importerFile, source));
 			}
 			return;
 		}
-		const resolved = await context.resolve(source, importer, { ...extraOptions, skipSelf: true });
-		if (!resolved || resolved.external) return;
-		unreachedAppCssModules.push({
-			importerFile,
-			cssFile: fromRolldownModuleId(resolved.id).replace(/[?#].*$/u, ''),
-			source,
-		});
+		if (!cssFile) return;
+		unreachedAppCssModules.push({ importerFile, cssFile, source });
 	};
 
 	return {
@@ -138,7 +147,7 @@ export function createStylesheetModulePlugin(
 		},
 		buildEnd() {
 			for (const { importerFile, cssFile, source } of unreachedAppCssModules) {
-				if (hasDiscoveryRecord(build.root, importerFile) || hasDiscoveryRecord(build.root, cssFile)) continue;
+				if (reachesPage(importerFile, cssFile)) continue;
 				report(createUndeliverableCssModuleError(appRoot, importerFile, source));
 			}
 		},

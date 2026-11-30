@@ -180,6 +180,16 @@ export interface BuildOptions {
 	 */
 	ssrScriptEntries?: boolean;
 	/**
+	 * The stylesheets the Pages a browser build serves deliver: each of their Components' declared and discovered
+	 * CSS. With it, a CSS Module a script imports counts as reaching a Page only when it is listed.
+	 *
+	 * @remarks
+	 * The production browser build passes what planning collected from the Pages it builds for. Without it, the check
+	 * reads the discovery records the component meta transform made in this process, which a build that transforms
+	 * the declarations itself, or development, has.
+	 */
+	deliveredStylesheets?: readonly string[];
+	/**
 	 * Makes this build the server graph `ecopages start` runs: View References keyed on the server entry, the graph's
 	 * metadata in its copy of core, server Worker entries, and every module emitted with its whole export signature.
 	 * Server builds with `preserveModules` only.

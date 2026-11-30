@@ -18,4 +18,9 @@ export type GroupedGraphBuildPlan = {
 	bundledScripts: ReadonlyArray<AssetDefinition>;
 	/** Island and lazy entries, each with the Integration that declared it. */
 	pageClientEntries: ReadonlyArray<PlannedPageClientBuildEntry>;
+	/**
+	 * The stylesheet files the planned routes' Components deliver, declared or discovered, which the browser build
+	 * checks a script's CSS Module import against.
+	 */
+	deliveredStylesheets: ReadonlyArray<string>;
 };

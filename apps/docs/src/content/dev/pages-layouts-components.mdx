@@ -95,10 +95,12 @@ flowchart TD
   M --> M3["Dev transform server"]
   A --> P["File stylesheet processor: scoped CSS as a Page Dependency"]
   A --> T["Declaration in @types/ecopages-css-modules"]
-  P --> R{"Some declaration reached the module that binds the class map?"}
+  P --> R{"Production browser build: a planned Page delivers it? Otherwise: some declaration reached it?"}
   R -- "yes" --> OK["CSS delivered with the Page"]
   R -- "no" --> U["Production build fails, dev warns once"]
 ```
+
+The production app-wide browser build transforms scripts, not the declarations that deliver CSS, and runs in another process than the server graph build that transformed them. So it checks a CSS Module against `BuildOptions.deliveredStylesheets`: the stylesheet files the Components of the Pages it builds for deliver, declared or discovered, which planning collects (`collectDeliveredStylesheets`, `GroupedGraphBuildPlan.deliveredStylesheets`). A build without that list, a server build or a development browser build, transforms the declarations in its own process and reads the discovery records instead (`hasDiscoveryRecord`).
 
 ## Package stylesheets
 

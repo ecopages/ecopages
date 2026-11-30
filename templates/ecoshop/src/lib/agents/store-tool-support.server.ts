@@ -44,7 +44,11 @@ export interface StoreToolOutcome {
 
 /**
  * A tool: its shared definition and what it runs against the provider, with the input type erased so tools of
- * different inputs share one list. `run` parses its input.
+ * different inputs share one list.
+ *
+ * @remarks
+ * `run` takes input that `runStoreTool` has already parsed with the definition's schema, and does not parse it
+ * again. It is declared as a method so that a tool of a narrower input type is assignable to the list.
  */
 export type StoreTool = StoreToolSpec & {
 	run(input: unknown, context: StoreToolContext): Promise<StoreToolOutcome>;
@@ -54,7 +58,7 @@ export function define<Input extends z.ZodMiniObject>(
 	spec: StoreToolSpec<Input>,
 	run: (input: z.output<Input>, context: StoreToolContext) => Promise<StoreToolOutcome>,
 ): StoreTool {
-	return { ...spec, run: (input, context) => run(z.parse(spec.input, input), context) };
+	return { ...spec, run };
 }
 
 /* Views in the shapes Shopify's storefront tools return. */
@@ -182,6 +186,54 @@ const PAGE_MESSAGE_LIMIT = 240;
 const PAGE_MESSAGES = 3;
 
 /**
+ * The parts of a cart view that do not depend on how many lines it shows, built once: the revision hash and the line
+ * views are the costly parts, and fitting a result to a page re-assembles the view for every line count it tries.
+ */
+interface PreparedCartView {
+	cart: Cart | null;
+	compact: boolean;
+	id: string;
+	offset: number;
+	lineCount: number;
+	subtotal: AgentPrice | null;
+	/** The views of the lines from `offset` on. */
+	lines: Array<ReturnType<typeof cartLineView>>;
+}
+
+function prepareCartView(cart: Cart | null, context: StoreToolContext, window: CartWindow = {}): PreparedCartView {
+	const compact = context.surface === 'page';
+	const all = cart?.lines ?? [];
+	const offset = compact ? (window.offset ?? 0) : 0;
+	return {
+		cart,
+		compact,
+		id: cart ? (compact ? cartRevision(cart) : cart.id) : '',
+		offset,
+		lineCount: all.length,
+		subtotal: cart ? toAgentPrice(cart.subtotal) : null,
+		lines: all.slice(offset).map((line) => cartLineView(line, context)),
+	};
+}
+
+function assembleCartView(
+	prepared: PreparedCartView,
+	messages: CartViewMessage[],
+	limit: number | undefined,
+	maxMessages: number,
+) {
+	const { cart, compact, id, offset, lineCount, subtotal } = prepared;
+	const shown = compact && limit !== undefined ? prepared.lines.slice(0, limit) : prepared.lines;
+	return {
+		id,
+		item_count: cart?.totalQuantity ?? 0,
+		total_price: subtotal,
+		...(compact ? cartPaging(lineCount, offset, shown.length) : cartTotals(cart, subtotal)),
+		line_items: shown,
+		...cartMessages(cart, messages, compact ? maxMessages : undefined),
+	};
+}
+
+/**
  * The cart as a tool result shows it. Over `/mcp` it has the Shopify shape and every line. On a page it drops what an
  * agent can rebuild (the currency, the totals list, each item's handle, URL, image and unit price), clips the titles
  * and messages, and shows the lines of `window` only, with `line_count`, `has_more` and `next_offset` to read the rest
@@ -194,22 +246,7 @@ export function cartView(
 	window: CartWindow = {},
 	maxMessages = PAGE_MESSAGES,
 ) {
-	const compact = context.surface === 'page';
-	const lines = cart?.lines ?? [];
-	const { offset, shown } = compact ? windowOf(lines, window) : { offset: 0, shown: lines };
-	const subtotal: AgentPrice | null = cart ? toAgentPrice(cart.subtotal) : null;
-	return {
-		id: cart ? (compact ? cartRevision(cart) : cart.id) : '',
-		item_count: cart?.totalQuantity ?? 0,
-		total_price: subtotal,
-		...(compact ? cartPaging(lines.length, offset, shown.length) : cartTotals(cart, subtotal)),
-		line_items: shown.map((line) => cartLineView(line, context)),
-		...cartMessages(cart, messages, compact ? maxMessages : undefined),
-	};
-}
-
-function windowOf(lines: CartLine[], { offset = 0, limit }: CartWindow) {
-	return { offset, shown: lines.slice(offset, limit === undefined ? undefined : offset + limit) };
+	return assembleCartView(prepareCartView(cart, context, window), messages, window.limit, maxMessages);
 }
 
 function cartPaging(lineCount: number, offset: number, shown: number) {
@@ -277,15 +314,16 @@ export function cartResult(
 	options: { messages?: CartViewMessage[]; prefix?: string; notes?: boolean; window?: CartWindow } = {},
 ): StoreToolResult {
 	const { messages = [], prefix = '', notes = false, window = {} } = options;
+	const prepared = prepareCartView(cart, context, window);
 	const build = (limit: number | undefined, maxMessages: number) => {
-		const view = cartView(cart, context, messages, { ...window, limit }, maxMessages);
+		const view = assembleCartView(prepared, messages, limit, maxMessages);
 		const said =
 			notes && maxMessages > 0 ? (cart?.messages ?? []).map((message) => ` ${message.content}`).join('') : '';
 		const text = `${prefix}${describeCart(view)}${context.surface === 'page' ? clipText(said, PAGE_MESSAGE_LIMIT) : said}`;
 		return ok(view, text);
 	};
 	if (context.surface !== 'page') return build(undefined, PAGE_MESSAGES);
-	let limit = Math.min(window.limit ?? Number.POSITIVE_INFINITY, cart?.lines.length ?? 0);
+	let limit = Math.min(window.limit ?? Number.POSITIVE_INFINITY, fittingLineCount(prepared.lines));
 	let result = build(limit, PAGE_MESSAGES);
 	while (limit > 1 && resultSize(result) > PAGE_RESULT_CHARACTERS) {
 		limit -= 1;
@@ -295,6 +333,21 @@ export function cartResult(
 		result = build(limit, kept);
 	}
 	return result;
+}
+
+/**
+ * How many leading lines can fit `PAGE_RESULT_CHARACTERS` at all, and at least one: a result holds its line views
+ * whole, so it is never shorter than their sizes added up, and a longer prefix need not be tried.
+ */
+function fittingLineCount(lines: unknown[]): number {
+	let used = 0;
+	let count = 0;
+	for (const line of lines) {
+		used += JSON.stringify(line).length + 1;
+		if (used > PAGE_RESULT_CHARACTERS) break;
+		count += 1;
+	}
+	return Math.max(1, count);
 }
 
 export function ok(structured: Record<string, unknown>, text: string): StoreToolResult {

@@ -12,7 +12,7 @@ import { readCartToken } from '@/lib/storefront/cart-http.server';
  * The visitor's cart, read on every request.
  *
  * @remarks
- * A cart cookie whose signature does not match reads as an empty cart, not an error.
+ * A cart cookie that names no cart reads as an empty cart, not an error.
  */
 export default eco.page<{ cart: Cart }, JsxRenderable>({
 	cache: 'dynamic',

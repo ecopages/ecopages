@@ -1,7 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray, lt, sql } from 'drizzle-orm';
 import type { CartBackend } from '../backend.ts';
 import type { Cart, CartLine, CartToken, CartUpdate } from '../types.ts';
-import { decodeCartToken, encodeCartToken, newCartId } from './cart-token.server.ts';
 import type { CatalogDb } from './database.server.ts';
 import { LIMITS } from '../../limits.ts';
 import { findFinish, money, parseVariantId, thumbnailUrl } from './mappers.ts';
@@ -89,9 +89,11 @@ async function touchCart(db: CatalogDb, cartId: string | null): Promise<boolean>
 }
 
 /**
- * The cart id behind a token, creating a cart when the token names none that exists.
+ * The id of the cart a token names, creating a cart when it names none that exists.
  *
  * @remarks
+ * The token is the cart id itself, a random UUID, so a visitor cannot guess another visitor's cart. A token
+ * that is malformed or names no cart is no cart: the visitor sees an empty one, and the next add starts a cart.
  * Starting a cart also removes the carts nobody changed for `LIMITS.cartLifetimeSeconds`, which the cookie no longer
  * names either.
  */
@@ -99,7 +101,7 @@ async function ensureCart(db: CatalogDb, cartId: string | null): Promise<string>
 	if (cartId && (await touchCart(db, cartId))) return cartId;
 	const now = Date.now();
 	await db.delete(carts).where(lt(carts.updatedAt, now - CART_LIFETIME_MS));
-	const id = newCartId();
+	const id = randomUUID();
 	await db.insert(carts).values({ id, updatedAt: now });
 	return id;
 }
@@ -147,13 +149,12 @@ async function applyOperation(db: CatalogDb, cartId: string, operation: Operatio
 }
 
 /**
- * The cart of the Drizzle adapter: carts and their lines in the database, the cart id in a signed token.
+ * The cart of the Drizzle adapter: carts and their lines in the database, the cart id as the token.
  *
  * @remarks
- * Every change is one operation on one line, so changes made at the same moment from two tabs both land. The
- * token secret comes from `getSecret`, read per operation.
+ * Every change is one operation on one line, so changes made at the same moment from two tabs both land.
  */
-export function createDatabaseCart(getDb: () => Promise<CatalogDb>, getSecret: () => string): CartBackend {
+export function createDatabaseCart(getDb: () => Promise<CatalogDb>): CartBackend {
 	async function change(token: CartToken, operation: Operation): Promise<CartUpdate> {
 		const { quantity } = operation;
 		if (!Number.isSafeInteger(quantity) || quantity < 0 || (operation.kind === 'add' && quantity === 0)) {
@@ -163,19 +164,17 @@ export function createDatabaseCart(getDb: () => Promise<CatalogDb>, getSecret: (
 		if (quantity > 0 && !(await variantExists(db, operation.variantId))) {
 			return { ok: false, reason: 'unknown-variant', message: 'That product option is not in the catalog.' };
 		}
-		const secret = getSecret();
-		const existing = decodeCartToken(token, secret);
-		const cartId = await cartFor(db, existing, quantity);
+		const cartId = await cartFor(db, token, quantity);
 		if (!cartId) return { ok: true, token: null, cart: await readCart(db, null) };
 		if (quantity > 0) await dropMissingLines(db, cartId);
 		if (!(await applyOperation(db, cartId, operation))) {
 			return { ok: false, reason: 'cart-full', message: CART_FULL };
 		}
-		return { ok: true, token: encodeCartToken(cartId, secret), cart: await readCart(db, cartId) };
+		return { ok: true, token: cartId, cart: await readCart(db, cartId) };
 	}
 
 	return {
-		getCart: async (token) => readCart(await getDb(), decodeCartToken(token, getSecret())),
+		getCart: async (token) => readCart(await getDb(), token),
 		addItem: (token, item) => change(token, { kind: 'add', ...item }),
 		updateItem: (token, item) => change(token, { kind: 'set', ...item }),
 	};

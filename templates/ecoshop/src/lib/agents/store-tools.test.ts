@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createDemoProvider } from '@/lib/commerce/demo/demo-provider';
 import type { CommerceProvider } from '@/lib/commerce/types';
-import { resultSize } from './store-tool-support.server';
+import { getCartTool } from './store-tool-definitions';
+import { define, ok, resultSize } from './store-tool-support.server';
 import { runStoreTool, storeTools, type StoreToolContext } from './store-tools.server';
 
 const ORIGIN = 'https://shop.test';
@@ -294,14 +295,26 @@ describe('store tools: the shopper cart on a page', () => {
 		expect(await provider.getCart(outcome.cartId ?? '')).toMatchObject({ totalQuantity: 0 });
 	});
 
-	it('moves to checkout only with items in the cart', async () => {
+	it('opens the cart page only with items in the cart, and gives the agent no checkout URL or key', async () => {
+		const checkoutUrl = 'https://checkout.shop.test/cart/c/abc?key=k1';
 		const empty = await call('proceed_to_checkout', {}, page());
 		const cartId = await cartWith([{ id: tote, quantity: 1 }]);
-		const full = await call('proceed_to_checkout', {}, page(cartId));
+		const offSite: CommerceProvider = {
+			...provider,
+			getCart: async (id) => {
+				const cart = await provider.getCart(id);
+				return cart && { ...cart, checkoutUrl };
+			},
+		};
+
+		const full = await call('proceed_to_checkout', {}, { ...page(cartId), provider: offSite });
 
 		expect(empty.result.isError).toBe(true);
-		expect(full.navigateTo).toBe(`${ORIGIN}/demo-checkout`);
-		expect(full.structured).toMatchObject({ navigating_to: `${ORIGIN}/demo-checkout`, item_count: 1 });
+		expect(full.navigateTo).toBe(`${ORIGIN}/cart`);
+		expect(full.structured).toMatchObject({ item_count: 1 });
+		expect(full.structured).not.toHaveProperty('navigating_to');
+		expect(JSON.stringify(full.result)).not.toMatch(/checkout\.shop\.test|key=k1/u);
+		expect(full.result.content[0]?.text).toMatch(/shopper.*Checkout/u);
 	});
 
 	it('adds this product variant to the cart', async () => {
@@ -1229,5 +1242,15 @@ describe('store tools: a collection whose handle percent-encodes long', () => {
 
 		expect(resultSize(result)).toBeLessThanOrEqual(1500);
 		expect(navigateTo).toContain('/collections/');
+	});
+});
+
+describe('store tools: input parsing', () => {
+	it('is the job of runStoreTool alone, so a tool runs on the input it is given', async () => {
+		const tool = define(getCartTool, async (input) => ({ result: ok({ input }, 'ran') }));
+
+		const outcome = await tool.run({ id: 3 }, mcp);
+
+		expect(outcome.result.structuredContent).toEqual({ input: { id: 3 } });
 	});
 });

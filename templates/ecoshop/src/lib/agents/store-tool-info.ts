@@ -136,11 +136,19 @@ export const cancelCartInfo = defineInfo({
 });
 // #endregion cancel-cart
 
+/**
+ * @remarks
+ * Over `/mcp` there is no page, so the result is the provider's checkout URL, whole. On a page the tool opens the
+ * cart page of this site and returns no checkout URL: checkout is on another origin and loads as a full document,
+ * which would unload the page that runs the tool before the result is delivered, and the URL's query carries the
+ * cart's checkout key, which an agent need not hold. The shopper presses Checkout on the cart page, so the shopper
+ * confirms the handoff to payment.
+ */
 export const proceedToCheckoutInfo = defineInfo({
 	name: 'proceed_to_checkout',
 	title: 'Go to checkout',
 	description:
-		"Check the cart has items, then open the store's checkout in the browser, where the shopper pays. Over /mcp it returns the checkout URL to hand to the shopper.",
+		'Check the cart has items, then open the cart page, where the shopper presses Checkout to go on to payment; the agent does not pay. Over /mcp it returns the checkout URL to hand to the shopper.',
 	annotations: { readOnlyHint: false, consequentialHint: false },
 	surfaces: ['page', 'mcp'],
 });

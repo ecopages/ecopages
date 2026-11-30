@@ -204,9 +204,13 @@ export interface CommerceProvider {
 	getCollection(handle: string, options?: ProductListOptions): Promise<CollectionWithProducts | null>;
 	getCart(cartId: string): Promise<Cart | null>;
 	/**
-	 * Adds quantities to the lines of a cart, creating the cart when `cartId` is missing or unknown.
+	 * Adds quantities to the lines of `cart`, the cart as the caller just read it, creating a cart when it is `null`.
+	 *
+	 * @remarks
+	 * The provider plans the change from `cart` and does not read it again. `setCartQuantities` takes an id because a
+	 * provider reads the cart it replaces together with the stock of the variants it sets.
 	 */
-	addToCart(cartId: string | undefined, lines: CartLineQuantity[]): Promise<Cart>;
+	addToCart(cart: Cart | null, lines: CartLineQuantity[]): Promise<Cart>;
 	/**
 	 * Sets each line's quantity, creating the cart when `cartId` is missing or unknown.
 	 */

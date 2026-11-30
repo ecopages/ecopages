@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { createClient, type Client } from '@libsql/client';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
@@ -26,6 +25,9 @@ export type OpenCatalogDatabaseOptions = {
 /** Rows per insert statement, well under SQLite's bound-parameter limit for the widest table. */
 const INSERT_CHUNK = 500;
 
+/** How long a connection to a local file waits for a lock another process holds, which is at least a seed. */
+const LOCK_WAIT_MS = 60_000;
+
 /** Where the migrations live, relative to the app root. */
 const MIGRATIONS_FOLDER = 'src/lib/commerce/drizzle/migrations';
 
@@ -40,7 +42,33 @@ async function insertInChunks<T>(rows: T[], insert: (chunk: T[]) => Promise<unkn
 	}
 }
 
-async function isSeededWith(db: CatalogDb, sizeName: CatalogSizeName): Promise<boolean> {
+/**
+ * Whether a migration failed on an object that exists, which is what its batch reports when another process applied
+ * the same migration after this one checked.
+ */
+function isAlreadyExistsError(error: unknown): boolean {
+	return error instanceof Error && /already exists/u.test(error.message);
+}
+
+/**
+ * Applies the pending migrations.
+ *
+ * @remarks
+ * Another process may apply them between this one's check and its batch, which then fails with an "already exists"
+ * error. Only that error is retried, once: migrating is a no-op after the other process's migration, so the second
+ * attempt settles it. Any other error is rethrown at once, and a file written by another schema, which also
+ * reports "already exists", fails the second attempt too and reports that error.
+ */
+async function applyMigrations(db: CatalogDb, migrationsFolder: string): Promise<void> {
+	try {
+		await migrate(db, { migrationsFolder });
+	} catch (error) {
+		if (!isAlreadyExistsError(error)) throw error;
+		await migrate(db, { migrationsFolder });
+	}
+}
+
+async function isSeededWith(db: Pick<CatalogDb, 'select'>, sizeName: CatalogSizeName): Promise<boolean> {
 	const rows = await db
 		.select()
 		.from(schema.catalogMeta)
@@ -49,10 +77,22 @@ async function isSeededWith(db: CatalogDb, sizeName: CatalogSizeName): Promise<b
 	return meta.get('size') === sizeName && meta.get('version') === String(CATALOG_VERSION);
 }
 
-/** Replaces every catalog row with a freshly generated catalog, in one transaction. */
-async function seed(db: CatalogDb, { sizeName }: Pick<OpenCatalogDatabaseOptions, 'sizeName'>): Promise<void> {
-	const catalog = generateCatalog(resolveCatalogSize(sizeName).size);
+/**
+ * Replaces every catalog row with a freshly generated catalog, in place, unless another process has already
+ * seeded the size asked for.
+ *
+ * @remarks
+ * The check outside the transaction only spares the lock when the database is current. The one that decides is
+ * inside it: `@libsql/client` begins a `write` transaction, which is `BEGIN IMMEDIATE` and takes the write lock
+ * before the first statement (Drizzle's `behavior` option is ignored by its libSQL driver, and
+ * `database.server.test.ts` pins this), so of two processes that seed at once the second waits for the first,
+ * finds the catalog it needs and leaves it, and the carts, alone. A failed seed rolls back whole.
+ */
+async function seedIfNeeded(db: CatalogDb, { sizeName }: Pick<OpenCatalogDatabaseOptions, 'sizeName'>): Promise<void> {
+	if (await isSeededWith(db, sizeName)) return;
 	await db.transaction(async (tx) => {
+		if (await isSeededWith(tx, sizeName)) return;
+		const catalog = generateCatalog(resolveCatalogSize(sizeName).size);
 		await tx.delete(schema.cartLines);
 		await tx.delete(schema.carts);
 		await tx.delete(schema.products);
@@ -72,107 +112,32 @@ async function seed(db: CatalogDb, { sizeName }: Pick<OpenCatalogDatabaseOptions
 }
 
 /**
- * Writes a fresh catalog to a local file through a temporary file in the same folder.
- *
- * @remarks
- * The temporary file is installed in one step, so a reader never sees a half-seeded database. Two processes that
- * seed at once, such as a dev server and a build, each write their own temporary file. When nothing is at the
- * path yet, the file is installed with `linkNew`, which creates the file only if the path is still absent, so two
- * processes that finish at the same instant cannot overwrite each other: one installs, and the other finds a
- * file that may hold carts by then. A process that finds a current catalog in place keeps that file and drops
- * its own. A file that is there but stale, or still being copied on a volume without hard links, is replaced with
- * `rename`.
- */
-async function writeCatalogFile(filePath: string, options: OpenCatalogDatabaseOptions): Promise<void> {
-	fileSystem.ensureDir(path.dirname(filePath));
-	const temporaryPath = `${filePath}.${randomUUID()}.tmp`;
-	const { client, db } = connect(path.toFileUrl(temporaryPath).href);
-	let seeded = false;
-	try {
-		await migrate(db, { migrationsFolder: options.migrationsFolder });
-		await seed(db, options);
-		seeded = true;
-	} finally {
-		client.close();
-		if (!seeded) fileSystem.remove(temporaryPath);
-	}
-	try {
-		if (await fileSystem.linkNewAsync(temporaryPath, filePath)) return;
-		if (await holdsCurrentCatalog(filePath, options)) return;
-		fileSystem.rename(temporaryPath, filePath);
-	} finally {
-		fileSystem.remove(temporaryPath);
-	}
-}
-
-async function holdsCurrentCatalog(filePath: string, options: OpenCatalogDatabaseOptions): Promise<boolean> {
-	if (!fileSystem.exists(filePath)) return false;
-	const { client, db } = connect(path.toFileUrl(filePath).href);
-	try {
-		return await isCurrent(db, options);
-	} finally {
-		client.close();
-	}
-}
-
-/** SQLite errors that mean another connection holds the file, not that the file is stale. */
-const LOCK_ERRORS = new Set(['SQLITE_BUSY', 'SQLITE_LOCKED']);
-
-function errorCode(error: unknown): unknown {
-	return error instanceof Error ? (error as Error & { code?: unknown }).code : undefined;
-}
-
-/** Whether `error`, or the error a Drizzle wrapper keeps as its `cause`, is a lock held by another connection. */
-function isLockError(error: unknown): boolean {
-	const cause = error instanceof Error ? error.cause : undefined;
-	return [errorCode(error), errorCode(cause)].some((code) => typeof code === 'string' && LOCK_ERRORS.has(code));
-}
-
-/**
- * Whether a local file holds the current schema and catalog.
- *
- * @remarks
- * A migration that fails because the file was written by another schema makes the file stale, so it is
- * regenerated. A lock held by another process is rethrown instead: regenerating then would drop the carts of a
- * file that is fine.
- */
-async function isCurrent(db: CatalogDb, options: OpenCatalogDatabaseOptions): Promise<boolean> {
-	try {
-		await migrate(db, { migrationsFolder: options.migrationsFolder });
-	} catch (error) {
-		if (isLockError(error)) throw error;
-		return false;
-	}
-	return isSeededWith(db, options.sizeName);
-}
-
-/**
  * Opens the catalog database, creating and seeding it first when needed.
  *
  * @remarks
  * Seeds when the database is empty or was seeded with another size or generator version, so changing
  * `CATALOG_SIZE` takes effect on the next start; reseeding clears the carts, whose lines name variants of the old
- * catalog. Pending migrations run on every open. A local file holds generated data and carts, so one whose
- * migrations fail, such as a file written by an older schema, is regenerated rather than repaired. A remote
- * database is migrated and seeded in place.
+ * catalog. Pending migrations run on every open. A local file and a remote database are migrated and seeded the
+ * same way, in place, so no process ever replaces a file another one has open. A file written by another schema
+ * fails its migration: delete it to regenerate the catalog.
+ *
+ * A local file waits up to {@link LOCK_WAIT_MS} for a lock another process holds, such as its seed, instead of
+ * failing with `SQLITE_BUSY`. SQLite waits by blocking the thread, so two opens of one file inside one process
+ * cannot overlap; the app opens each database once (see {@link getCatalogDb}).
  */
 export async function openCatalogDatabase(options: OpenCatalogDatabaseOptions): Promise<CatalogDatabase> {
-	if (!options.url.startsWith('file:')) {
-		const remote = connect(options.url, options.authToken);
-		await migrate(remote.db, { migrationsFolder: options.migrationsFolder });
-		if (!(await isSeededWith(remote.db, options.sizeName))) await seed(remote.db, options);
-		return { db: remote.db, close: () => remote.client.close() };
+	const isFile = options.url.startsWith('file:');
+	if (isFile) fileSystem.ensureDir(path.dirname(path.fromFileUrl(options.url)));
+	const { client, db } = connect(options.url, options.authToken);
+	try {
+		if (isFile) await client.execute(`PRAGMA busy_timeout = ${LOCK_WAIT_MS}`);
+		await applyMigrations(db, options.migrationsFolder);
+		await seedIfNeeded(db, options);
+	} catch (error) {
+		client.close();
+		throw error;
 	}
-
-	const filePath = path.fromFileUrl(options.url);
-	if (fileSystem.exists(filePath)) {
-		const existing = connect(options.url);
-		if (await isCurrent(existing.db, options)) return { db: existing.db, close: () => existing.client.close() };
-		existing.client.close();
-	}
-	await writeCatalogFile(filePath, options);
-	const fresh = connect(options.url);
-	return { db: fresh.db, close: () => fresh.client.close() };
+	return { db, close: () => client.close() };
 }
 
 /**
@@ -196,8 +161,10 @@ type RegistryHolder = { [REGISTRY_KEY]?: Map<string, Promise<CatalogDatabase>> }
  * Returns the app's catalog database, opened once per process.
  *
  * @remarks
- * The registry lives on `globalThis` because the server entry, Page modules and Endpoint modules can each load
- * their own copy of this module; sharing it keeps one client and one seeding run per database.
+ * The registry lives on `globalThis` because `ecopages dev` builds each Page and Endpoint module with its own
+ * copy of the app modules it imports, so this module is evaluated once per route (measured: four evaluations
+ * for four routes); `ecopages start` evaluates it once. Sharing the registry keeps one client and one seeding
+ * run per database in both.
  */
 export function getCatalogDb(env: NodeJS.ProcessEnv = process.env): Promise<CatalogDb> {
 	const url = resolveDatabaseUrl(env);

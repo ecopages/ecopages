@@ -115,16 +115,6 @@ export function createRecordingFileSystem(inner: FileSystem): RecordingFileSyste
 			recordString(recorded, destination);
 			inner.rename(source, destination);
 		},
-		linkNew: (source, destination) => {
-			recordString(recorded, source);
-			recordString(recorded, destination);
-			return inner.linkNew(source, destination);
-		},
-		linkNewAsync: (source, destination) => {
-			recordString(recorded, source);
-			recordString(recorded, destination);
-			return inner.linkNewAsync(source, destination);
-		},
 		isDirectoryAsync: (path) => {
 			recordString(recorded, path);
 			return inner.isDirectoryAsync(path);

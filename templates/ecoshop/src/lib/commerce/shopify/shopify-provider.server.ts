@@ -226,10 +226,11 @@ function assertWithinCap(lines: CartLineQuantity[], existing: Cart | null, mode:
  * @remarks
  * `setCartQuantities` on an existing cart reads it and the stock of every variant it keeps in one request, refuses a
  * sold-out or unknown variant it would add before anything changes, then writes in at most two requests (see
- * `changeCart`). A new cart is created in one request, refused afterwards when Shopify added nothing. `addToCart` reads
- * the cart first for the line cap of 99. The Storefront API has no transaction or conditional write, so a change made
- * elsewhere between the read and the write is not seen: the cart a write returns is checked against the cap again
- * (`enforceCap`), and a refused second write returns the cart as it now is with a message (`changeCart`).
+ * `changeCart`). A new cart is created in one request, refused afterwards when Shopify added nothing. `addToCart` plans from
+ * the cart the caller read, which it checks against the line cap of 99. The Storefront API has no transaction or conditional write, so a change made
+ * elsewhere between the read and the write is not seen: two tabs that each add to a line of 98 can leave it at 100,
+ * and the cap is not enforced again afterwards. A refused second write returns the cart as it now is with a message
+ * (`changeCart`).
  */
 export function createShopifyProvider(options: StorefrontClientOptions): CommerceProvider {
 	const query = createStorefrontClient(options);
@@ -442,51 +443,6 @@ export function createShopifyProvider(options: StorefrontClientOptions): Commerc
 	}
 
 	/**
-	 * Takes a line that a change from another tab pushed past {@link MAX_LINE_QUANTITY} back to it.
-	 *
-	 * @remarks
-	 * The cap is checked before a write from the cart that was read, and the Storefront API has no conditional write,
-	 * so two tabs that each add one unit to a line of 98 both pass the check and Shopify merges them into 100. The
-	 * cart a write returns is the one it ended with, so the check runs again on it.
-	 */
-	async function enforceCap(cart: Cart): Promise<Cart> {
-		const over = cart.lines.filter((line) => line.quantity > MAX_LINE_QUANTITY);
-		if (!over.length) return cart;
-		const names = over.map(describeLine).join(', ');
-		let capped: Cart;
-		try {
-			capped = await sendCartChange(cart, {
-				update: over.map((line) => ({ id: line.id, quantity: MAX_LINE_QUANTITY })),
-			});
-		} catch (error) {
-			if (!(error instanceof CartInputError || error instanceof CommerceBackendError)) throw error;
-			return {
-				...cart,
-				messages: [
-					...(cart.messages ?? []),
-					{
-						type: 'warning',
-						code: 'quantity_over_cap',
-						content: `A cart line holds at most ${MAX_LINE_QUANTITY} of one variant, but ${names} holds more and could not be set back: ${error.message}`,
-					},
-				],
-			};
-		}
-		return {
-			...capped,
-			messages: [
-				...(cart.messages ?? []),
-				...(capped.messages ?? []),
-				{
-					type: 'warning',
-					code: 'quantity_capped',
-					content: `A cart line holds at most ${MAX_LINE_QUANTITY} of one variant, so ${names} was set back to ${MAX_LINE_QUANTITY}.`,
-				},
-			],
-		};
-	}
-
-	/**
 	 * @remarks
 	 * An id that is not a Shopify cart GID, such as a demo cart cookie left from before the store was connected,
 	 * is no cart: the API would answer it with a top-level error.
@@ -579,15 +535,14 @@ export function createShopifyProvider(options: StorefrontClientOptions): Commerc
 			});
 		},
 		getCart,
-		addToCart: async (cartId, lines) => {
+		addToCart: async (cart, lines) => {
 			assertVariantIds(lines);
-			const cart = cartId ? await getCart(cartId) : null;
 			assertWithinCap(lines, cart, 'add');
 			if (!cart) return createCart(lines);
 			const changed = await sendCartChange(cart, {
 				add: lines.map((line) => ({ merchandiseId: line.variantId, quantity: line.quantity })),
 			});
-			return enforceCap(explainShortages(changed, wantedTotals(lines, cart, 'add')));
+			return explainShortages(changed, wantedTotals(lines, cart, 'add'));
 		},
 		setCartQuantities: async (cartId, lines) => {
 			assertVariantIds(lines);
@@ -603,7 +558,7 @@ export function createShopifyProvider(options: StorefrontClientOptions): Commerc
 					`These variants are sold out or do not exist: ${refused.map((line) => line.merchandiseId).join(', ')}.`,
 				);
 			}
-			return enforceCap(explainShortages(await changeCart(cart, change), wantedTotals(lines, null, 'set')));
+			return explainShortages(await changeCart(cart, change), wantedTotals(lines, null, 'set'));
 		},
 	};
 }

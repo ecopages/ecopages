@@ -70,7 +70,7 @@ describe('demo provider stock', () => {
 	const tote = 'gid://ecoshop/ProductVariant/canvas-tote';
 
 	it('holds a line at the stock and says so, as Shopify does', async () => {
-		const cart = await provider.addToCart(undefined, [{ variantId: tote, quantity: 5 }]);
+		const cart = await provider.addToCart(null, [{ variantId: tote, quantity: 5 }]);
 
 		expect(cart.lines[0]?.quantity).toBe(3);
 		expect(cart.messages).toEqual([
@@ -87,9 +87,7 @@ describe('demo provider stock', () => {
 	it('counts what the cart holds, and refuses an addition that adds nothing', async () => {
 		const full = await provider.setCartQuantities(undefined, [{ variantId: tote, quantity: 3 }]);
 
-		await expect(provider.addToCart(full.id, [{ variantId: tote, quantity: 1 }])).rejects.toThrow(
-			/only 3 in stock/u,
-		);
+		await expect(provider.addToCart(full, [{ variantId: tote, quantity: 1 }])).rejects.toThrow(/only 3 in stock/u);
 		const lowered = await provider.setCartQuantities(full.id, [{ variantId: tote, quantity: 2 }]);
 		expect(lowered.messages).toBeUndefined();
 	});
@@ -110,8 +108,8 @@ describe('demo provider cart', () => {
 	});
 
 	it('adds to the quantity already in the cart', async () => {
-		const first = await provider.addToCart(undefined, [{ variantId: fieldShirtM, quantity: 1 }]);
-		const second = await provider.addToCart(first.id, [{ variantId: fieldShirtM, quantity: 2 }]);
+		const first = await provider.addToCart(null, [{ variantId: fieldShirtM, quantity: 1 }]);
+		const second = await provider.addToCart(first, [{ variantId: fieldShirtM, quantity: 2 }]);
 
 		expect(second.lines[0]?.quantity).toBe(3);
 	});
@@ -125,20 +123,18 @@ describe('demo provider cart', () => {
 	});
 
 	it('refuses unknown and sold-out variants', async () => {
-		await expect(provider.addToCart(undefined, [{ variantId: 'nope', quantity: 1 }])).rejects.toBeInstanceOf(
+		await expect(provider.addToCart(null, [{ variantId: 'nope', quantity: 1 }])).rejects.toBeInstanceOf(
 			CartInputError,
 		);
 		await expect(
-			provider.addToCart(undefined, [
-				{ variantId: 'gid://ecoshop/ProductVariant/linen-overshirt-l', quantity: 1 },
-			]),
+			provider.addToCart(null, [{ variantId: 'gid://ecoshop/ProductVariant/linen-overshirt-l', quantity: 1 }]),
 		).rejects.toThrow(/sold out/u);
 	});
 
 	it('caps a line at the maximum quantity', async () => {
 		const full = await provider.setCartQuantities(undefined, [{ variantId: fieldShirtM, quantity: 99 }]);
 
-		await expect(provider.addToCart(full.id, [{ variantId: fieldShirtM, quantity: 1 }])).rejects.toThrow(
+		await expect(provider.addToCart(full, [{ variantId: fieldShirtM, quantity: 1 }])).rejects.toThrow(
 			/at most 99/u,
 		);
 	});

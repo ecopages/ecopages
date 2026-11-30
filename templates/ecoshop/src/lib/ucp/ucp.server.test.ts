@@ -234,7 +234,7 @@ describe('the UCP endpoint of a connected store', () => {
 	});
 
 	it("passes the store's refusal through, such as a request without an agent profile", async () => {
-		const send = storeFetch(() => Response.json({ error: 'meta.ucp-agent.profile is required' }, { status: 400 }));
+		storeFetch(() => Response.json({ error: 'meta.ucp-agent.profile is required' }, { status: 400 }));
 
 		const response = await handleUcpMcp(new Request(`${ORIGIN}/api/ucp/mcp`, { method: 'POST', body: '{}' }), {
 			provider: shopify,

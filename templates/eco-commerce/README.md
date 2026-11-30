@@ -23,7 +23,7 @@ Open [http://localhost:3000](http://localhost:3000). The first request creates t
 | ------------------ | ------------------------------------------------------------------------------------------- |
 | `pnpm dev`         | Development server with hot reload.                                                         |
 | `pnpm build`       | Builds the static pages and the server bundle into `dist/`, seeding the database if needed. |
-| `pnpm start`       | Builds, then runs the production server. Set `CART_SECRET` first (see below).               |
+| `pnpm start`       | Builds, then runs the production server.                                                    |
 | `pnpm test`        | Runs the Vitest unit tests in `src/`, including the `CommerceBackend` contract suite.       |
 | `pnpm typecheck`   | Generates Ecopages types and runs `tsc`.                                                    |
 | `pnpm db:generate` | Writes a Drizzle migration after you change `src/lib/commerce/drizzle/schema.ts`.           |
@@ -112,7 +112,7 @@ The storefront code, the pages and the tools stay as they are. Run `pnpm test` a
 
 `PREBUILT_PRODUCTS_PER_SUBCATEGORY` (default 4) and `PREBUILT_LISTING_PAGES` (default 2) set how much the build renders ahead; the rest renders on first request.
 
-The database records the preset and the generator version. When either differs from what the app asks for, the next start regenerates the catalog and clears the carts. A local file is seeded into a temporary file that is renamed into place only once the seed succeeds, so a failed seed leaves nothing behind and a dev server and a build that start together never read a half-written catalog.
+The database records the preset and the generator version. When either differs from what the app asks for, the next start regenerates the catalog and clears the carts. A local file and a remote database are seeded the same way, in place, in one write transaction that checks again whether the catalog is already current: a failed seed rolls back whole, and of a dev server and a build that start together the second waits for the first and keeps its catalog and carts. A file written by another schema fails its migration; delete it to regenerate the catalog.
 
 Product images come from `src/lib/images/placeholder.ts`, a few hundred bytes of SVG drawn from the product handle. To use real photos, replace `src/pages/images/products/[slug].api.ts` and `thumbnailUrl` in `src/lib/commerce/drizzle/mappers.ts`.
 
@@ -120,7 +120,7 @@ To use your own data, make `seed` in `src/lib/commerce/drizzle/database.server.t
 
 ## The cart
 
-The cart lives in the database: a `carts` row per visitor and a `cart_lines` row per product option. The cookie, `HttpOnly` and `SameSite=Lax`, holds only the cart id, signed with HMAC-SHA256; a cookie whose signature does not match reads as an empty cart. Each change is one operation on one line (add, set quantity, remove), applied in a single statement, so two tabs that change the cart at the same moment both keep their change. A cart holds up to 50 product options, checked by the database statement itself; adding a 51st is refused with the reason. A line holds up to 99: an addition that would go past it is capped at 99, and one to a line already at 99 is refused. Cart posts are refused unless they come from this site (see [Host and origin checks](#host-and-origin-checks)), so a post from another site, or a subdomain, never changes the cart. Carts untouched for 30 days are removed. There are no accounts and no checkout.
+The cart lives in the database: a `carts` row per visitor and a `cart_lines` row per product option. The cookie, `HttpOnly` and `SameSite=Lax`, holds only the cart id, a random UUID; a cookie that names no cart reads as an empty cart. Each change is one operation on one line (add, set quantity, remove), applied in a single statement, so two tabs that change the cart at the same moment both keep their change. A cart holds up to 50 product options, checked by the database statement itself; adding a 51st is refused with the reason. A line holds up to 99: an addition that would go past it is capped at 99, and one to a line already at 99 is refused. Cart posts are refused unless they come from this site (see [Host and origin checks](#host-and-origin-checks)), so a post from another site, or a subdomain, never changes the cart. Carts untouched for 30 days are removed. There are no accounts and no checkout.
 
 - Without JavaScript, "Add to cart" is a form that posts the chosen finish and quantity to `/cart/add`, which answers with a redirect to `/order`. Quantities on `/order` are forms that post to `/cart/update`.
 - With JavaScript, `<add-to-cart>` sends the same form with `fetch`, shows a toast, and updates the header count. The header cart link opens a drawer with the cart, where quantities change and lines go away without leaving the page.
@@ -159,7 +159,6 @@ Copy `.env.example` to `.env`.
 
 | Variable                            | Default                 | Purpose                                                                     |
 | ----------------------------------- | ----------------------- | --------------------------------------------------------------------------- |
-| `CART_SECRET`                       | development secret      | Signs the cart cookie. Required in production, at least 32 characters.      |
 | `DATABASE_URL`                      | `file:.data/catalog.db` | libSQL URL: a local `file:` path or a remote `libsql://` database.          |
 | `DATABASE_AUTH_TOKEN`               | unset                   | Token for a remote database such as Turso.                                  |
 | `CATALOG_SIZE`                      | `medium`                | Catalog preset.                                                             |

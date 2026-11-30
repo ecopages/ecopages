@@ -60,7 +60,7 @@ export class ProductFiltersElement extends RadiantElement {
 			page: 1,
 		};
 		await navigate(listingUrl(next));
-		return getJson<ProductListJson>(listingApiUrl(next), { fetch, signal });
+		return getJson<ProductListJson>(listingApiUrl(next), { signal });
 	}
 }
 

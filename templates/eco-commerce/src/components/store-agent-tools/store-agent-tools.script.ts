@@ -27,28 +27,28 @@ export class StoreAgentToolsElement extends RadiantElement {
 
 	@agentTool(searchCatalogTool)
 	searchCatalog(input: unknown, { signal }: AgentToolExecuteOptions) {
-		return searchCatalog(input, { fetch, signal });
+		return searchCatalog(input, { signal });
 	}
 
 	@agentTool(browseStoreTool)
 	browseStore(input: unknown, { signal }: AgentToolExecuteOptions) {
 		const place = { collection: this.collection || undefined, category: this.category || undefined };
-		return browseStore(input, place, { fetch, signal });
+		return browseStore(input, place, { signal });
 	}
 
 	@agentTool(getProductTool)
 	getProduct(input: unknown, { signal }: AgentToolExecuteOptions) {
-		return getProduct(input, { fetch, signal });
+		return getProduct(input, { signal });
 	}
 
 	@agentTool(openProductTool)
 	openProduct(input: unknown, { signal }: AgentToolExecuteOptions) {
-		return openProduct(input, { fetch, signal, navigate });
+		return openProduct(input, { signal, navigate });
 	}
 
 	@agentTool(getCartTool)
 	getCart(input: unknown, { signal }: AgentToolExecuteOptions) {
-		return getCart(input, { fetch, signal });
+		return getCart(input, { signal });
 	}
 }
 

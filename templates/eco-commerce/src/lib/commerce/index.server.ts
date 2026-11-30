@@ -1,6 +1,5 @@
 import type { CommerceBackend } from './backend.ts';
 import { createDrizzleBackend } from './drizzle/adapter.server.ts';
-import { resolveCartSecret } from './drizzle/cart-secret.server.ts';
 import { getCatalogDb } from './drizzle/database.server.ts';
 
 export type { CommerceBackend } from './backend.ts';
@@ -15,6 +14,6 @@ let backend: CommerceBackend | undefined;
  * opens its database lazily, on the first read, so importing this module costs nothing at build time.
  */
 export function getCommerceBackend(): CommerceBackend {
-	backend ??= createDrizzleBackend({ getDb: () => getCatalogDb(), getCartSecret: () => resolveCartSecret() });
+	backend ??= createDrizzleBackend({ getDb: () => getCatalogDb() });
 	return backend;
 }

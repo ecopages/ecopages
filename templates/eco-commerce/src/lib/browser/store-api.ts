@@ -11,7 +11,6 @@ import type { CartJson } from '../storefront/json.ts';
 export type StoreError = { error: string };
 
 export type StoreApiDeps = {
-	fetch: typeof fetch;
 	signal?: AbortSignal;
 };
 
@@ -26,15 +25,9 @@ async function readJson<T>(response: Response): Promise<T | StoreError> {
 	return body ?? { error: 'The store sent an unreadable answer.' };
 }
 
-/**
- * Reads a JSON Endpoint.
- *
- * @remarks
- * `deps.fetch` is called detached from `deps`: the browser's `fetch` throws "Illegal invocation" when its
- * receiver is any object other than the window.
- */
-export function getJson<T>(url: string, { fetch: send, signal }: StoreApiDeps): Promise<T | StoreError> {
-	return send(url, { headers: { accept: 'application/json' }, signal })
+/** Reads a JSON Endpoint. */
+export function getJson<T>(url: string, { signal }: StoreApiDeps = {}): Promise<T | StoreError> {
+	return fetch(url, { headers: { accept: 'application/json' }, signal })
 		.then((response) => readJson<T>(response))
 		.catch(() => ({ error: 'The store could not be reached.' }));
 }
@@ -43,12 +36,12 @@ export function getJson<T>(url: string, { fetch: send, signal }: StoreApiDeps): 
 export async function postCartChange(
 	action: '/cart/add' | '/cart/update',
 	fields: { variantId: string; quantity: number },
-	{ fetch: send, signal }: StoreApiDeps,
+	{ signal }: StoreApiDeps = {},
 ): Promise<CartJson | StoreError> {
 	const body = new FormData();
 	body.set('variantId', fields.variantId);
 	body.set('quantity', String(fields.quantity));
-	const response = await send(action, {
+	const response = await fetch(action, {
 		method: 'POST',
 		body,
 		headers: { accept: 'application/json' },

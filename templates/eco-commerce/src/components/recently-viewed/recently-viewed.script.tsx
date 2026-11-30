@@ -46,10 +46,7 @@ export class RecentlyViewedElement extends RadiantElement {
 	@state protected entries: ProductJson[] = [];
 
 	protected override onConnected(): void {
-		let current: unknown = null;
-		try {
-			current = this.product ? JSON.parse(this.product) : null;
-		} catch {}
+		const current: unknown = this.product ? JSON.parse(this.product) : null;
 		const stored = readEntries();
 		if (isProduct(current)) {
 			writeEntries([current, ...stored.filter((entry) => entry.handle !== current.handle)].slice(0, MAX_ENTRIES));

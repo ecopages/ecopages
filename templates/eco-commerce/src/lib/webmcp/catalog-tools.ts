@@ -59,7 +59,7 @@ export async function openProduct(
 	return details;
 }
 
-export async function getCart(input: unknown, deps: StoreApiDeps): Promise<CartJson | StoreError> {
+export async function getCart(input: unknown, deps: StoreApiDeps = {}): Promise<CartJson | StoreError> {
 	const values = readToolInput(getCartTool, input);
 	if (isStoreError(values)) return values;
 	return getJson<CartJson>('/api/cart', deps);

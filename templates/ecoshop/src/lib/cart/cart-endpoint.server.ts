@@ -64,7 +64,7 @@ export async function handleCartPost(
 	try {
 		cart =
 			intent === 'add'
-				? await provider.addToCart(cartId, [{ variantId, quantity }])
+				? await provider.addToCart(cartId ? await provider.getCart(cartId) : null, [{ variantId, quantity }])
 				: await provider.setCartQuantities(cartId, [{ variantId, quantity }]);
 	} catch (error) {
 		if (!(error instanceof CartInputError)) throw error;

@@ -5,10 +5,7 @@ import { openTestCatalog } from './database.fixture.ts';
 describeCommerceBackendContract('drizzle', async () => {
 	const database = await openTestCatalog();
 	return {
-		backend: createDrizzleBackend({
-			getDb: async () => database.db,
-			getCartSecret: () => 'contract-test-secret-of-at-least-32-chars',
-		}),
+		backend: createDrizzleBackend({ getDb: async () => database.db }),
 		dispose: database.dispose,
 	};
 });

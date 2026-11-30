@@ -50,7 +50,7 @@ export class CartLinkElement extends RadiantElement {
 	}
 
 	private async refresh(): Promise<void> {
-		const cart = await getJson<CartJson>('/api/cart', { fetch });
+		const cart = await getJson<CartJson>('/api/cart');
 		if (!isStoreError(cart)) this.count = cart.itemCount;
 	}
 }

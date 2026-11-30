@@ -127,7 +127,7 @@ export type Cart = {
  * Whatever identifies the visitor's cart between requests, as the cart cookie carries it.
  *
  * @remarks
- * The default backend stores carts in its database and puts the signed cart id here; an external backend would
+ * The default backend stores carts in its database and puts the cart id here; an external backend would
  * put its own cart id.
  */
 export type CartToken = string | null;

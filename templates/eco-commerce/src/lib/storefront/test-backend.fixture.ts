@@ -5,10 +5,7 @@ import { openTestCatalog } from '../commerce/drizzle/database.fixture.ts';
 /** The Drizzle adapter over a seeded small catalog in a temporary folder, for the storefront tests. */
 export async function openTestBackend(): Promise<{ backend: CommerceBackend; dispose: () => void }> {
 	const database = await openTestCatalog();
-	const backend = createDrizzleBackend({
-		getDb: async () => database.db,
-		getCartSecret: () => 'storefront-test-secret-of-at-least-32',
-	});
+	const backend = createDrizzleBackend({ getDb: async () => database.db });
 	return { backend, dispose: database.dispose };
 }
 

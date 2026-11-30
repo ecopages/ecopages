@@ -19,7 +19,7 @@
 - `src/content/docs/recipes/` is the Recipes section. Each recipe is one page plus a fixture app under `examples/recipes/<name>/` (see its README); CI typechecks it and builds it with `pnpm run smoke:recipes`.
 - Recipe code on a page comes from the fixture. Leave the body of fences with `file="<path from the repo root>"` and optional `region="<name>"` empty. The HTML and Markdown routes both expand these fences through `src/lib/docs/snippet-include.ts`.
 - `src/lib/docs/mdx-plugin-options.ts` builds the MDX plugins with `createDocsMdxPlugins()` (heading ids, Pierre highlighting, Mermaid, snippet includes). `src/lib/docs/remark-mermaid.ts` is a copy of the Diagrams recipe's `examples/recipes/diagrams/src/lib/remark-mermaid.ts`; keep the two in step. `src/styles/components/diagram.css` is the docs theme mapping.
-- The brand palette in `src/styles/theme.css` overrides Radiant's raw tokens (`--background`, `--surface*`, `--primary`, `--secondary`, `--border`) in `:root` and `.dark`. Do not override `--color-*` aliases: Radiant UI components read the raw tokens, and an alias override leaves two palettes on screen.
+- The brand palette in `src/styles/theme.css` overrides Radiant's raw tokens (`--background`, `--surface*`, `--primary`, `--secondary`, `--border`) in `:root`, as `light-dark()` pairs where dark mode differs. Do not override `--color-*` aliases: Radiant UI components read the raw tokens, and an alias override leaves two palettes on screen.
 
 ## Developer area
 

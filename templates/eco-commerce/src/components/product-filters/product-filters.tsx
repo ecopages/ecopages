@@ -17,8 +17,8 @@ export type ProductFiltersProps = {
 
 /**
  * @remarks
- * Each checkbox carries `name` and `checked` in the server markup, so the form submits the selection without
- * JavaScript; the group takes them over with the same values when its script runs.
+ * The group names its checkboxes and checks the ones in `value` in the server markup, so the form submits the
+ * selection without JavaScript; its script does the same in the browser.
  */
 function OptionGroup({
 	name,
@@ -36,9 +36,7 @@ function OptionGroup({
 			<RuiCheckboxGroup name={name} label={label} value={selected}>
 				<RuiCheckboxGroupControl>
 					{options.map((option) => (
-						<RuiCheckbox name={name} value={option} checked={selected.includes(option)}>
-							{option}
-						</RuiCheckbox>
+						<RuiCheckbox value={option}>{option}</RuiCheckbox>
 					))}
 				</RuiCheckboxGroupControl>
 			</RuiCheckboxGroup>

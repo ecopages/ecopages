@@ -15,7 +15,7 @@ Compose published `Rui*` views. Do not subclass a custom element just to arrange
 
 Most `Rui*` exports are JSX views. `RuiMeter`, `RuiCalendar`, `RuiToaster`, `RuiToc` and `RuiTabs` are the custom-element classes themselves (each also exported under an `Rui*Element` alias): render them as JSX (`<RuiMeter value={40} />`), never call them as functions. A `<rui-*>` tag takes the same props as its class.
 
-Composite views take a prop-based default and accept children for the equivalent explicit composition. When children are omitted, the view supplies default chrome (for example `RuiNumberField` renders its input and steppers).
+Composite views take a prop-based default and accept children for the equivalent explicit composition. When children are omitted, the view supplies default chrome (for example `RuiNumberField` renders its input; compose `RuiNumberFieldSteppers` for stepper buttons).
 
 Light DOM is the default: style with theme roles and BEM `.rui-*` classes, not shadow parts.
 

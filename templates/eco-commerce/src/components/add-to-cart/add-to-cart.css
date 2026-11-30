@@ -21,3 +21,12 @@
 .add-to-cart__spinner[hidden] {
 	display: none;
 }
+
+.add-to-cart rui-number-field .rui-number-field__input {
+	appearance: textfield;
+}
+
+.add-to-cart rui-number-field .rui-number-field__input::-webkit-inner-spin-button,
+.add-to-cart rui-number-field .rui-number-field__input::-webkit-outer-spin-button {
+	appearance: none;
+}

@@ -2,7 +2,14 @@ import { eco } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiAlert, RuiAlertDescription } from '@ecopages/radiant-ui/alert';
 import { RuiButton } from '@ecopages/radiant-ui/button';
-import { RuiNumberField } from '@ecopages/radiant-ui/number-field';
+import {
+	RuiNumberField,
+	RuiNumberFieldDecrementButton,
+	RuiNumberFieldGroup,
+	RuiNumberFieldIncrementButton,
+	RuiNumberFieldInput,
+	RuiNumberFieldSteppers,
+} from '@ecopages/radiant-ui/number-field';
 import { ProductImage } from '@/components/product-image';
 import { readCartId } from '@/lib/cart/cart-cookie';
 import { shortageNotice, statusNotice } from '@/lib/cart/cart-messages';
@@ -36,9 +43,16 @@ function LineItem({ line }: { line: CartLine }): JsxRenderable {
 					label={`Quantity of ${line.productTitle}`}
 					minValue={0}
 					maxValue={MAX_LINE_QUANTITY}
-					defaultValue={line.quantity}
 					class="cart-line__quantity"
-				/>
+				>
+					<RuiNumberFieldGroup>
+						<RuiNumberFieldInput value={line.quantity} />
+						<RuiNumberFieldSteppers>
+							<RuiNumberFieldDecrementButton />
+							<RuiNumberFieldIncrementButton />
+						</RuiNumberFieldSteppers>
+					</RuiNumberFieldGroup>
+				</RuiNumberField>
 				<RuiButton type="submit" variant="outline" size="sm">
 					Update
 				</RuiButton>

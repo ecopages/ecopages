@@ -25,7 +25,6 @@ sources:
   - templates/electrobun/desktop/stage.ts
   - templates/electrobun/eco.config.ts
   - templates/electrobun/src/includes/html.tsx
-  - templates/electrobun/src/lib/system-appearance.ts
   - templates/electrobun/electrobun.config.ts
   - templates/electrobun/src/layouts/shell-layout/shell-layout.css
   - templates/electrobun/src/layouts/shell-layout/shell-layout.tsx
@@ -147,7 +146,7 @@ The starter uses Electrobun's draggable-region preload. macOS uses inset native 
 
 All starter Pages use `ShellLayout` for the window header and Zed Compact styles. Dashboard and Account pass `workspace` layout props to add the sidebar and content panel. The sign-in Page uses the same header and supplies its own content.
 
-The Html shell applies the webview's `prefers-color-scheme` setting before loading styles and listens for changes. The desktop content policy allows the inline bootstrap by its SHA-256 hash.
+The Html shell runs no theme script: the Zed Compact theme follows the webview's `color-scheme`, which is `light dark`, so the window changes with the system appearance while it is open. The packaged content policy allows scripts from the loopback origin only.
 
 Explicit Route handlers run Effect workflows for credentials, session lookup, and the GitHub handoff. The POST handlers check Host and Origin before parsing input with Effect Schema, and the GitHub GET handlers that the system browser calls check Host and turn workflow outcomes into redirects, cookies, or status codes. The app entry and Page bundles share one Effect runtime per process. Its auth Layer opens SQLite in a scope, uses Drizzle for app settings, and runs Better Auth's migrations on the same connection. The GitHub browser script runs an Effect with a timeout that cancels pending fetches.
 

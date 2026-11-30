@@ -45,10 +45,10 @@ export const AddToCart = eco.component<AddToCartProps, JsxRenderable>({
 				<div class="add-to-cart__row">
 					<label class="add-to-cart__quantity">
 						<span>Quantity</span>
-						<RuiNumberField minValue={1} maxValue={LIMITS.quantity} defaultValue={1} label="Quantity">
+						<RuiNumberField name="quantity" minValue={1} maxValue={LIMITS.quantity} label="Quantity">
 							<RuiNumberFieldGroup>
 								<RuiNumberFieldDecrementButton />
-								<RuiNumberFieldInput name="quantity" value="1" />
+								<RuiNumberFieldInput value="1" />
 								<RuiNumberFieldIncrementButton />
 							</RuiNumberFieldGroup>
 						</RuiNumberField>

@@ -53,7 +53,7 @@ Read only the modules relevant to the task. Each file is one level deep from thi
 ## Critical rules
 
 1. Import `@ecopages/radiant-ui/<slug>` for each component the app ships. Prefer focused imports over the root barrel.
-2. Load one theme (`@ecopages/radiant-ui/themes/default` or a complete theme from `@ecopages/radiant-themes`) and `styles.css` once in the app shell. Component views do not import their own CSS. Dark mode is a `dark` class on an ancestor.
+2. Load one theme (`@ecopages/radiant-ui/themes/default` or a complete theme from `@ecopages/radiant-themes`) and `styles.css` once in the app shell. Component views do not import their own CSS. Dark mode is the `color-scheme` of an ancestor: the page follows the system by default, `.dark` and `.light` pin it, and any other marker works by setting `color-scheme`.
 3. Style against semantic roles and system tokens, never raw palette steps or ad-hoc Tailwind colour scales.
 4. Compose with `Rui*` views and Composition Helpers. Pass named regions as helpers or view props (`RuiDialogTitle`, `trigger`, `primary`), never `slot="name"`.
 5. Do not pass children to views whose element renders its own content (`RuiMeter`, `RuiToc`, `RuiToast`, `RuiToaster`, `RuiDateInput`, `RuiCalendar`, `RuiSeparator`, and the date-field / date-range-picker parts that forward to them). It is a type error.

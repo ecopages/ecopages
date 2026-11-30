@@ -189,7 +189,7 @@ async function waitForStylesheet(session, marker, start) {
 }
 
 /**
- * Saves a comment into a config-imported file and waits for the restarted process to answer.
+ * Saves an export into a config-imported file and waits for the restarted process to answer.
  *
  * @remarks
  * The old process keeps answering until it stops, so a 200 counts only after the restart was logged and the
@@ -215,7 +215,7 @@ async function waitForRestart(session, start) {
 
 async function measureRestartEdit(session) {
 	const start = performance.now();
-	editFile(app.restartFile, (source) => `${source}\n// eco-bench ${Date.now()}\n`);
+	editFile(app.restartFile, (source) => `${source}\nexport const ecoBenchRestart = ${Date.now()};\n`);
 	const elapsed = await waitForRestart(session, start);
 	restoreAll();
 	await waitForRestart(session, performance.now());

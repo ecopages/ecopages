@@ -1,4 +1,5 @@
-import type { PageHydrationOptions } from './page-hydration.ts';
+import type { PageHydrationOptions, PageRoot } from './page-hydration.ts';
+import { readPageDataDocument, type PageData } from '../page-data-reader.ts';
 import { resolvePageComponent } from './page-hydration-module.ts';
 
 type PageWindowRuntime = {
@@ -6,7 +7,7 @@ type PageWindowRuntime = {
 		getOwnerState?: () => { owner: string };
 		reloadCurrentPage?: (options: Record<string, unknown>) => Promise<void> | void;
 	};
-	react?: { pageRoot?: { render: (tree: unknown) => void } | null; mountGeneration?: number };
+	react?: { pageRoot?: PageRoot | null; mountGeneration?: number };
 	page?: {
 		module: string;
 		props: Record<string, unknown>;
@@ -15,9 +16,7 @@ type PageWindowRuntime = {
 	};
 };
 
-type PageData = { moduleUrl?: string; props: Record<string, unknown>; tiers?: readonly Record<string, unknown>[] };
-type PageDataReader = (options: PageHydrationOptions, source?: Pick<Document, 'getElementById'>) => PageData;
-type PageStateSetter = (options: PageHydrationOptions, pageData: PageData) => void;
+type PageStateSetter = (options: Pick<PageHydrationOptions, 'pageModuleUrl'>, pageData: PageData) => void;
 
 type PageWindow = Window & { __ECO_PAGES__?: PageWindowRuntime };
 
@@ -46,8 +45,8 @@ function haveSameLayouts(current: readonly unknown[], next: readonly unknown[]):
 	return current.length === next.length && current.every((layout, index) => layout === next[index]);
 }
 
-async function applyRouterHmrUpdate(
-	options: PageHydrationOptions,
+async function applyRouterHmrUpdate<TRouter>(
+	options: PageHydrationOptions<TRouter>,
 	newUrl: string,
 	currentPage: unknown,
 	nextPage: unknown,
@@ -56,8 +55,8 @@ async function applyRouterHmrUpdate(
 		return false;
 	}
 
-	const currentLayouts = options.hmr!.getLayouts?.(currentPage) ?? [];
-	const nextLayouts = options.hmr!.getLayouts?.(nextPage) ?? [];
+	const currentLayouts = options.hmr.getLayouts?.(currentPage) ?? [];
+	const nextLayouts = options.hmr.getLayouts?.(nextPage) ?? [];
 	await getRuntime().navigation?.reloadCurrentPage?.({
 		clearCache: !haveSameLayouts(currentLayouts, nextLayouts),
 		moduleUrl: newUrl,
@@ -87,10 +86,9 @@ async function fetchCurrentDocument(): Promise<Document> {
 	return new DOMParser().parseFromString(await response.text(), 'text/html');
 }
 
-async function applyDirectHmrRender(
-	options: PageHydrationOptions,
+async function applyDirectHmrRender<TRouter>(
+	options: PageHydrationOptions<TRouter>,
 	nextPage: unknown,
-	readPageData: PageDataReader,
 	setPageState: PageStateSetter,
 	generation: number,
 	isSuperseded: () => boolean,
@@ -99,31 +97,30 @@ async function applyDirectHmrRender(
 	const fetchedDocument = await fetchCurrentDocument();
 	const activeRoot = getRuntime().react?.pageRoot ?? null;
 	if (!activeRoot || !isCurrentMountGeneration(generation) || isSuperseded()) return;
-	const pageData = readPageData(options, fetchedDocument);
+	const pageData = readPageDataDocument<TRouter>(fetchedDocument);
 	setPageState(options, pageData);
 	const runtime = getRuntime();
 	if (runtime.page) runtime.page.document = fetchedDocument;
-	activeRoot.render(options.createTree(nextPage, pageData.props, pageData.tiers));
+	activeRoot.render(options.createTree(nextPage, pageData));
 	console.log(`[ecopages] ${options.isMdx ? 'MDX' : 'React'} component updated`);
 }
 
 /**
  * Imports and applies one HMR page update.
  */
-export async function handlePageHmr(
-	options: PageHydrationOptions,
+export async function handlePageHmr<TRouter>(
+	options: PageHydrationOptions<TRouter>,
 	newUrl: string,
 	generation: number,
-	readPageData: PageDataReader,
 	setPageState: PageStateSetter,
 ): Promise<void> {
-	if (!options.hmr || !isCurrentMountGeneration(generation)) return;
+	if (!isCurrentMountGeneration(generation)) return;
 	const update = ++latestUpdate;
 	const isSuperseded = () => update !== latestUpdate;
 	try {
 		const newModule = (await import(/* @vite-ignore */ newUrl)) as Record<string, unknown>;
 		if (!isCurrentMountGeneration(generation) || isSuperseded()) return;
-		const nextPage = resolvePageComponent(newModule, options.isMdx, options.normalizePageConfig);
+		const nextPage = resolvePageComponent(newModule, options.normalizePageConfig);
 		const currentPage = options.Page;
 		options.Page = nextPage;
 
@@ -131,7 +128,7 @@ export async function handlePageHmr(
 			return;
 		}
 
-		await applyDirectHmrRender(options, nextPage, readPageData, setPageState, generation, isSuperseded);
+		await applyDirectHmrRender(options, nextPage, setPageState, generation, isSuperseded);
 	} catch (error) {
 		console.error(`[ecopages] Failed to hot-reload ${options.isMdx ? 'MDX' : 'React'} component:`, error);
 	}

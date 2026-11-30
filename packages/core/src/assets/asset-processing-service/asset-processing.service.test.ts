@@ -2,7 +2,7 @@ import { path } from '@ecopages/file-system/path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { fileSystem } from '@ecopages/file-system';
 import { AssetProcessingService } from './asset-processing.service';
-import type { AssetDefinition, ContentScriptAsset, ProcessedAsset } from './assets.types';
+import type { AssetDefinition, FileScriptAsset, ProcessedAsset } from './assets.types';
 import { PageCacheService } from '../../page-cache/page-cache-service.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { BuildInputDependencyIndex } from '../../build/cache/build-input-dependency-index.ts';
@@ -83,31 +83,6 @@ test('AssetProcessingService - registerProcessor', async () => {
 
 	expect(results.map((asset) => asset.filepath)).toEqual(['/test/dist/client/assets/test.js']);
 	expect(process).toHaveBeenCalledTimes(1);
-});
-
-test('AssetProcessingService - processDependencies', async () => {
-	const service = AssetProcessingService.createWithDefaultProcessors(Config);
-	const outputFilepath = path.join(Config.absolutePaths.distDir, 'assets', 'scripts', 'page-entry.js');
-	const results = await service.processDependencies(
-		[
-			{
-				kind: 'script' as const,
-				source: 'content',
-				content: 'console.log("test")',
-				name: 'page-entry',
-				bundle: false,
-			} as AssetDefinition,
-		],
-		undefined,
-	);
-
-	expect(results).toHaveLength(1);
-	expect(results[0]).toMatchObject({
-		kind: 'script',
-		filepath: outputFilepath,
-		srcUrl: '/assets/scripts/page-entry.js',
-	});
-	expect(fileSystem.write).toHaveBeenCalledWith(outputFilepath, 'console.log("test")');
 });
 
 test('AssetProcessingService - processDependencies - success', async () => {
@@ -202,7 +177,9 @@ test('AssetProcessingService - processDependencies - processor not found', async
 
 	const service = new AssetProcessingService(Config);
 
-	const dependencies: AssetDefinition[] = [{ kind: 'script' as const, source: 'content', content: 'alert(1)' }];
+	const dependencies: AssetDefinition[] = [
+		{ kind: 'script' as const, source: 'file', filepath: '/test/src/script-9d0aa0.ts' },
+	];
 	const results = await service.processDependencies(dependencies, undefined);
 
 	expect(ensureDirMock).toHaveBeenCalledWith('/test/dist/client/assets');
@@ -263,6 +240,7 @@ test('AssetProcessingService - processDependencies - handles undefined filepath 
 	fileSystem.ensureDir = ensureDirMock;
 	fileSystem.gzipDir = gzipDirMock;
 
+	fileSystem.exists = vi.fn(() => true);
 	const service = new AssetProcessingService(Config);
 	const ProcessorInline = {
 		process: vi.fn(async () => ({
@@ -271,10 +249,10 @@ test('AssetProcessingService - processDependencies - handles undefined filepath 
 			content: 'console.log("inline");',
 		})),
 	};
-	service.registerProcessor('script', 'content', ProcessorInline);
+	service.registerProcessor('script', 'file', ProcessorInline);
 
 	const dependencies: AssetDefinition[] = [
-		{ kind: 'script' as const, source: 'content', content: 'console.log("inline");', inline: true },
+		{ kind: 'script' as const, source: 'file', filepath: '/test/src/script-a1d0b2.ts', inline: true },
 	];
 	const results = await service.processDependencies(dependencies, undefined);
 
@@ -594,9 +572,9 @@ test('AssetProcessingService - integration prepareAssetDependencies runs before 
 
 	const prepareAssetDependencies = vi.fn((dependencies: AssetDefinition[]) => {
 		const moduleScript = dependencies.find(
-			(dep) => dep.kind === 'script' && dep.source === 'content' && 'name' in dep && dep.name === 'module-images',
+			(dep) => dep.kind === 'script' && dep.source === 'file' && 'name' in dep && dep.name === 'module-images',
 		);
-		if (moduleScript && moduleScript.kind === 'script' && moduleScript.source === 'content') {
+		if (moduleScript && moduleScript.kind === 'script' && moduleScript.source === 'file') {
 			moduleScript.groupedBundle = {
 				id: 'ecopages-ecopages-jsx-page-content-scripts',
 				entryName: 'module-images',
@@ -629,24 +607,23 @@ test('AssetProcessingService - integration prepareAssetDependencies runs before 
 		inline: false,
 	}));
 
-	service.registerProcessor('script', 'content', {
+	service.registerProcessor('script', 'file', {
 		process: processMock,
 		processGrouped: processGroupedMock,
 	});
-	service.registerProcessor('script', 'file', { process: processMock });
 
 	const results = await service.processDependencies(
 		[
 			{
 				kind: 'script' as const,
-				source: 'content',
-				content: 'import "ecopages:images";',
+				source: 'file',
+				filepath: '/test/src/script-4743a4.ts',
 				name: 'module-images',
 			},
 			{
 				kind: 'script' as const,
-				source: 'content',
-				content: 'import "/lazy.ts";',
+				source: 'file',
+				filepath: '/test/src/script-4925a5.ts',
 				name: 'lazy-entry',
 				excludeFromHtml: true,
 				bundleOptions: { splitting: false },
@@ -697,7 +674,7 @@ test('AssetProcessingService - grouped content scripts use processGrouped once p
 		inline: false,
 	}));
 
-	service.registerProcessor('script', 'content', {
+	service.registerProcessor('script', 'file', {
 		process: processMock,
 		processGrouped: processGroupedMock,
 	});
@@ -706,15 +683,15 @@ test('AssetProcessingService - grouped content scripts use processGrouped once p
 		[
 			{
 				kind: 'script' as const,
-				source: 'content',
-				content: 'import "/page.js";',
+				source: 'file',
+				filepath: '/test/src/script-f838d0.ts',
 				groupedBundle: { id: 'bundle-1', entryName: 'page-entry' },
 				packageRole: 'page-script' as const,
 			},
 			{
 				kind: 'script' as const,
-				source: 'content',
-				content: 'import "/lazy.js";',
+				source: 'file',
+				filepath: '/test/src/script-2584f8.ts',
 				groupedBundle: { id: 'bundle-1', entryName: 'lazy-entry' },
 				excludeFromHtml: true,
 			},
@@ -733,7 +710,7 @@ test('AssetProcessingService - matches grouped processor outputs by entry name',
 	fileSystem.exists = vi.fn(() => true);
 
 	const service = new AssetProcessingService(Config);
-	const processGroupedMock = vi.fn(async (dependencies: ContentScriptAsset[]): Promise<ProcessedAsset[]> =>
+	const processGroupedMock = vi.fn(async (dependencies: FileScriptAsset[]): Promise<ProcessedAsset[]> =>
 		dependencies
 			.slice()
 			.reverse()
@@ -744,7 +721,7 @@ test('AssetProcessingService - matches grouped processor outputs by entry name',
 				groupedBundle: dependency.groupedBundle,
 			})),
 	);
-	service.registerProcessor('script', 'content', {
+	service.registerProcessor('script', 'file', {
 		process: vi.fn(async (): Promise<ProcessedAsset> => ({ kind: 'script', inline: false })),
 		processGrouped: processGroupedMock,
 	});
@@ -753,14 +730,14 @@ test('AssetProcessingService - matches grouped processor outputs by entry name',
 		[
 			{
 				kind: 'script',
-				source: 'content',
-				content: 'import "/page.js";',
+				source: 'file',
+				filepath: '/test/src/script-f838d0.ts',
 				groupedBundle: { id: 'bundle-1', entryName: 'page-entry' },
 			},
 			{
 				kind: 'script',
-				source: 'content',
-				content: 'import "/lazy.js";',
+				source: 'file',
+				filepath: '/test/src/script-2584f8.ts',
 				groupedBundle: { id: 'bundle-1', entryName: 'lazy-entry' },
 			},
 		],
@@ -787,21 +764,21 @@ test('AssetProcessingService - does not cache an incomplete grouped processor re
 			groupedBundle: { id: 'bundle-1', entryName: 'page-entry' },
 		},
 	]);
-	service.registerProcessor('script', 'content', {
+	service.registerProcessor('script', 'file', {
 		process: vi.fn(async (): Promise<ProcessedAsset> => ({ kind: 'script', inline: false })),
 		processGrouped: processGroupedMock,
 	});
-	const dependencies: ContentScriptAsset[] = [
+	const dependencies: FileScriptAsset[] = [
 		{
 			kind: 'script',
-			source: 'content',
-			content: 'import "/page.js";',
+			source: 'file',
+			filepath: '/test/src/script-f838d0.ts',
 			groupedBundle: { id: 'bundle-1', entryName: 'page-entry' },
 		},
 		{
 			kind: 'script',
-			source: 'content',
-			content: 'import "/lazy.js";',
+			source: 'file',
+			filepath: '/test/src/script-2584f8.ts',
 			groupedBundle: { id: 'bundle-1', entryName: 'lazy-entry' },
 		},
 	];
@@ -812,7 +789,7 @@ test('AssetProcessingService - does not cache an incomplete grouped processor re
 	expect(processGroupedMock).toHaveBeenCalledTimes(2);
 });
 
-test('AssetProcessingService - reuses service cache for content scripts across processDependencies calls', async () => {
+test('AssetProcessingService - reuses service cache for scripts across processDependencies calls', async () => {
 	fileSystem.ensureDir = vi.fn(() => {});
 	fileSystem.gzipDir = vi.fn(() => {});
 	fileSystem.exists = vi.fn(() => true);
@@ -826,12 +803,12 @@ test('AssetProcessingService - reuses service cache for content scripts across p
 		attributes: { type: 'module' },
 		bundledSourceFilepaths: ['/test/src/helper.ts'],
 	}));
-	service.registerProcessor('script', 'content', { process: processMock });
+	service.registerProcessor('script', 'file', { process: processMock });
 
 	const dependency: AssetDefinition = {
 		kind: 'script' as const,
-		source: 'content',
-		content: 'console.log("cached")',
+		source: 'file',
+		filepath: '/test/src/script-af4f80.ts',
 		bundle: false,
 	};
 
@@ -840,40 +817,6 @@ test('AssetProcessingService - reuses service cache for content scripts across p
 
 	expect(processMock).toHaveBeenCalledTimes(1);
 	expect(secondResult?.bundledSourceFilepaths).toEqual(['/test/src/helper.ts']);
-});
-
-test('AssetProcessingService - materializes inline bundled cache hits from bundled output', async () => {
-	fileSystem.ensureDir = vi.fn(() => {});
-	fileSystem.gzipDir = vi.fn(() => {});
-	fileSystem.exists = vi.fn((filepath) => filepath === '/test/dist/client/assets/scripts/bootstrap.js');
-	fileSystem.readFileSync = vi.fn(() => 'console.log("bundled")');
-
-	const service = new AssetProcessingService(Config);
-	const processMock = vi.fn(async () => ({
-		filepath: '/test/dist/client/assets/scripts/bootstrap.js',
-		kind: 'script' as const,
-		inline: true,
-		content: 'console.log("bundled")',
-		attributes: { type: 'module' },
-	}));
-	service.registerProcessor('script', 'content', { process: processMock });
-
-	const dependency: AssetDefinition = {
-		kind: 'script' as const,
-		source: 'content',
-		content: 'import "/absolute/broken.js";',
-		inline: true,
-		bundle: true,
-		attributes: { type: 'module' },
-	};
-
-	const [firstResult] = await service.processDependencies([dependency], undefined);
-	expect(firstResult?.content).toBe('console.log("bundled")');
-
-	const [secondResult] = await service.processDependencies([dependency], undefined);
-	expect(secondResult?.content).toBe('console.log("bundled")');
-	expect(secondResult?.content).not.toContain('absolute/broken');
-	expect(processMock).toHaveBeenCalledTimes(1);
 });
 
 test('AssetProcessingService - a change to a produced file evicts its cached asset', async () => {
@@ -1009,50 +952,6 @@ test('AssetProcessingService - skips missing file dependencies', async () => {
 	expect(results.length).toBe(0);
 });
 
-test('AssetProcessingService - restores grouped content-script metadata from in-memory cache', async () => {
-	fileSystem.ensureDir = vi.fn(() => {});
-	fileSystem.gzipDir = vi.fn(() => {});
-	fileSystem.exists = vi.fn(() => true);
-
-	const service = new AssetProcessingService(Config);
-	const processGroupedMock = vi.fn(async () => [
-		{
-			filepath: '/test/dist/client/assets/scripts/ecopages-react.js',
-			kind: 'script' as const,
-			inline: false,
-			groupedBundle: { id: 'ecopages-react-router-pages', entryName: 'pages__index' },
-		},
-	]);
-	service.registerProcessor('script', 'content', {
-		process: vi.fn(),
-		processGrouped: processGroupedMock,
-	});
-
-	const dependency: AssetDefinition = {
-		kind: 'script' as const,
-		source: 'content',
-		content: 'console.log("hydrate")',
-		name: 'ecopages-react-123',
-		bundle: false,
-		packageRole: 'page-script' as const,
-		groupedBundle: { id: 'ecopages-react-router-pages', entryName: 'pages__index' },
-		attributes: { type: 'module', 'data-eco-page-bootstrap': 'react-router' },
-	};
-
-	await service.processDependencies([dependency], undefined);
-	const results = await service.processDependencies([dependency], undefined);
-
-	expect(processGroupedMock).toHaveBeenCalledTimes(1);
-	expect(results[0]?.groupedBundle).toEqual({
-		id: 'ecopages-react-router-pages',
-		entryName: 'pages__index',
-	});
-	expect(results[0]?.attributes).toEqual({
-		type: 'module',
-		'data-eco-page-bootstrap': 'react-router',
-	});
-});
-
 test('AssetProcessingService - shares one processor run between concurrent requests for the same asset', async () => {
 	fileSystem.exists = vi.fn(() => true);
 	const service = new AssetProcessingService(createTestConfig());
@@ -1163,7 +1062,12 @@ test('AssetProcessingService - a sealed ledger serves every recorded dependency 
 	fileSystem.exists = vi.fn(() => true);
 	const appConfig = createTestConfig();
 	const ledger = requireAppRuntime(appConfig).processedAssets;
-	const contentScript: AssetDefinition = { kind: 'script', source: 'content', content: 'go()', bundle: false };
+	const contentScript: AssetDefinition = {
+		kind: 'script',
+		source: 'file',
+		filepath: '/test/src/script-33f6c1.ts',
+		bundle: false,
+	};
 	const stylesheet: AssetDefinition = { kind: 'stylesheet', source: 'file', filepath: '/test/src/page.css' };
 	const scriptAsset: ProcessedAsset = { kind: 'script', filepath: '/test/dist/client/assets/go.js', inline: false };
 	const styleAsset: ProcessedAsset = { kind: 'stylesheet', filepath: '/test/dist/client/assets/page.css' };
@@ -1172,7 +1076,7 @@ test('AssetProcessingService - a sealed ledger serves every recorded dependency 
 	ledger.seal();
 	const service = new AssetProcessingService(appConfig);
 	const process = vi.fn(Processor.process);
-	service.registerProcessor('script', 'content', { process });
+	service.registerProcessor('script', 'file', { process });
 	service.registerProcessor('stylesheet', 'file', { process });
 
 	const results = await service.processDependencies([contentScript, stylesheet], undefined);
@@ -1191,14 +1095,16 @@ test('AssetProcessingService - a sealed ledger rejects a dependency it does not 
 	requireAppRuntime(appConfig).processedAssets.seal();
 	const service = new AssetProcessingService(appConfig);
 	const process = vi.fn(Processor.process);
-	service.registerProcessor('script', 'content', { process });
+	service.registerProcessor('script', 'file', { process });
 
 	await expect(
 		service.processDependencies(
-			[{ kind: 'script', source: 'content', content: 'late()', name: 'late' }],
+			[{ kind: 'script', source: 'file', filepath: '/test/src/script-e14ea4.ts', name: 'late' }],
 			undefined,
 		),
-	).rejects.toThrow('The production build did not record the script content late. Run `ecopages build` again.');
+	).rejects.toThrow(
+		'The production build did not record the script src/script-e14ea4.ts. Run `ecopages build` again.',
+	);
 	expect(process).not.toHaveBeenCalled();
 	expect(fileSystem.write).not.toHaveBeenCalled();
 });
@@ -1208,8 +1114,13 @@ test('AssetProcessingService - a production build records every dependency it pr
 	fileSystem.exists = vi.fn(() => true);
 	const appConfig = createTestConfig();
 	const service = new AssetProcessingService(appConfig);
-	service.registerProcessor('script', 'content', { process: vi.fn(Processor.process) });
-	const contentScript: AssetDefinition = { kind: 'script', source: 'content', content: 'go()', bundle: false };
+	service.registerProcessor('script', 'file', { process: vi.fn(Processor.process) });
+	const contentScript: AssetDefinition = {
+		kind: 'script',
+		source: 'file',
+		filepath: '/test/src/script-33f6c1.ts',
+		bundle: false,
+	};
 
 	await service.processDependencies([contentScript], undefined);
 

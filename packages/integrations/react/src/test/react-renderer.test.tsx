@@ -34,12 +34,7 @@ import { Page } from './fixture/test-page';
 
 const mockRouterAdapter = {
 	name: 'test-router',
-	importPath: '@test/router/browser',
-	components: {
-		router: 'TestRouter',
-		pageContent: 'TestPageContent',
-	},
-	getRouterProps: (page: string, props: string) => `{ page: ${page}, pageProps: ${props} }`,
+	bootstrap: '@test/router/page-bootstrap',
 };
 
 const testDir = path.fromNative(mkdtempSync(path.join(os.tmpdir(), 'react-renderer-test-')));
@@ -133,7 +128,6 @@ class TestReactRenderer extends ReactRenderer {
 	importedPageFileOverride?: EcoPageFile;
 	shouldHydratePageOverride?: boolean;
 	isMdxFileOverride?: boolean;
-	declaredModulesOverride?: string[];
 	pageBrowserGraphOverride?: PageBrowserGraphResult;
 	reactRuntimeModulesOverride?: ReactRuntimeModules;
 
@@ -142,21 +136,15 @@ class TestReactRenderer extends ReactRenderer {
 
 		const originalShouldHydratePage = this.pageModuleService.shouldHydratePage.bind(this.pageModuleService);
 		const originalIsMdxFile = this.pageModuleService.isMdxFile.bind(this.pageModuleService);
-		const originalCollectPageDeclaredModules = this.pageModuleService.collectPageDeclaredModules.bind(
-			this.pageModuleService,
-		);
 		const originalProcessDependencies = this.assetProcessingService.processDependencies.bind(
 			this.assetProcessingService,
 		);
 
-		this.pageModuleService.shouldHydratePage = ((pageModule) =>
+		this.pageModuleService.shouldHydratePage = (() =>
 			this.shouldHydratePageOverride ??
-			originalShouldHydratePage(pageModule)) as typeof this.pageModuleService.shouldHydratePage;
+			originalShouldHydratePage()) as typeof this.pageModuleService.shouldHydratePage;
 		this.pageModuleService.isMdxFile = ((filePath) =>
 			this.isMdxFileOverride ?? originalIsMdxFile(filePath)) as typeof this.pageModuleService.isMdxFile;
-		this.pageModuleService.collectPageDeclaredModules = ((pageModule) =>
-			this.declaredModulesOverride ??
-			originalCollectPageDeclaredModules(pageModule)) as typeof this.pageModuleService.collectPageDeclaredModules;
 		this.assetProcessingService.processDependencies = vi.fn(
 			async (...args) =>
 				(this.pageBrowserGraphOverride ? [...this.pageBrowserGraphOverride.entryAssets] : undefined) ??
@@ -353,7 +341,13 @@ describe('ReactRenderer', () => {
 
 			expect(islandAssets.processedAssets).toEqual([
 				expect.objectContaining({
-					srcUrl: expect.stringMatching(/^\/assets\/ecopages-react-island-\d+-hydration-\d+\.js$/),
+					attributes: expect.objectContaining({ 'data-eco-script-id': 'ecopages-react-island-bootstrap' }),
+				}),
+				expect.objectContaining({
+					srcUrl: expect.stringMatching(/^\/assets\/ecopages-react-island-\d+\.js$/),
+					groupedBundle: expect.objectContaining({
+						entryName: expect.stringMatching(/^ecopages-react-island-\d+$/),
+					}),
 				}),
 			]);
 		});
@@ -1083,7 +1077,6 @@ describe('ReactRenderer', () => {
 		} as EcoPageFile;
 		testRenderer.shouldHydratePageOverride = true;
 		testRenderer.isMdxFileOverride = false;
-		testRenderer.declaredModulesOverride = [];
 		testRenderer.pageBrowserGraphOverride = { entryAssets: hydrationAssets, chunkAssets: [] };
 
 		vi.stubEnv('NODE_ENV', 'development');
@@ -1097,7 +1090,7 @@ describe('ReactRenderer', () => {
 		);
 	});
 
-	it('skips hydration assets for pages without declared modules unless forceBrowserGraph is set', async () => {
+	it('skips hydration assets for pages unless a router or forceBrowserGraph is set', async () => {
 		const withoutForce = createRenderer();
 		const withForce = createRenderer({ forceBrowserGraph: true });
 		const createPageModule = (file: string) => {
@@ -1112,14 +1105,12 @@ describe('ReactRenderer', () => {
 			.mockResolvedValue([]);
 		withoutForce.importedPageFileOverride = createPageModule('/app/src/pages/without-force.tsx');
 		withForce.importedPageFileOverride = createPageModule('/app/src/pages/with-force.tsx');
-		withoutForce.declaredModulesOverride = [];
-		withForce.declaredModulesOverride = [];
 
 		await withoutForce.execute({ file: '/app/src/pages/without-force.tsx', params: {}, query: {} });
 		await withForce.execute({ file: '/app/src/pages/with-force.tsx', params: {}, query: {} });
 
 		expect(withoutForceSpy).not.toHaveBeenCalled();
-		expect(withForceSpy).toHaveBeenCalledWith('/app/src/pages/with-force.tsx', false, []);
+		expect(withForceSpy).toHaveBeenCalledWith('/app/src/pages/with-force.tsx');
 	});
 
 	it('should emit page data for a hydrating page without a router, and not for a page that never hydrates', async () => {
@@ -1128,7 +1119,6 @@ describe('ReactRenderer', () => {
 		vi.spyOn(hydrating.hydrationAssetService, 'createPageBrowserGraphDependencies').mockResolvedValue([]);
 		for (const testRenderer of [hydrating, plain]) {
 			testRenderer.importedPageFileOverride = { default: Page, config: {} } as EcoPageFile;
-			testRenderer.declaredModulesOverride = [];
 		}
 
 		const withData = await new Response(
@@ -1209,21 +1199,15 @@ describe('ReactRenderer', () => {
 
 			expect(html).toContain('<h1>Ada</h1>');
 			expect(html).not.toContain(SECRET_TOKEN);
-			expect(Object.keys(envelope).sort()).toEqual([
-				'moduleUrl',
-				'navigationOwner',
-				'props',
-				'schemaVersion',
-				'tiers',
-			]);
+			expect(Object.keys(envelope).sort()).toEqual(['moduleUrl', 'props', 'schemaVersion', 'tiers']);
 			expect(envelope.props).toEqual({ user: { id: 'u1', name: 'Ada' }, params: {}, query: {} });
 			expect(envelope.tiers).toEqual([{ name: 'Ada' }]);
 		});
 
-		it('puts only props, Params, Query and tiers in the flat payload, never locals', async () => {
+		it('puts only props, Params, Query and tiers in the envelope of a Page without a router, never locals', async () => {
 			const testRenderer = createRenderer({ forceBrowserGraph: true });
 			vi.spyOn(testRenderer.hydrationAssetService, 'createPageBrowserGraphDependencies').mockResolvedValue([]);
-			testRenderer.declaredModulesOverride = [];
+			vi.spyOn(testRenderer.pagePayloadService, 'resolvePageModuleUrl').mockReturnValue('/assets/dashboard.js');
 
 			const html = await renderDashboard(testRenderer);
 			const payload = readPageData(html);
@@ -1231,11 +1215,12 @@ describe('ReactRenderer', () => {
 			expect(html).toContain('<h1>Ada</h1>');
 			expect(html).not.toContain(SECRET_TOKEN);
 			expect(payload).toEqual({
-				user: { id: 'u1', name: 'Ada' },
-				params: {},
-				query: {},
-				[ECO_PAGE_DATA_TIERS_KEY]: [{ name: 'Ada' }],
+				schemaVersion: 2,
+				moduleUrl: '/assets/dashboard.js',
+				props: { user: { id: 'u1', name: 'Ada' }, params: {}, query: {} },
+				tiers: [{ name: 'Ada' }],
 			});
+			expect(JSON.stringify(payload)).not.toContain(ECO_PAGE_DATA_TIERS_KEY);
 		});
 	});
 
@@ -1376,7 +1361,6 @@ describe('ReactRenderer', () => {
 			} as EcoPageFile;
 			testRenderer.shouldHydratePageOverride = true;
 			testRenderer.isMdxFileOverride = false;
-			testRenderer.declaredModulesOverride = [];
 			testRenderer.pageBrowserGraphOverride = {
 				entryAssets: [
 					{

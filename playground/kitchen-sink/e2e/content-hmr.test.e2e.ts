@@ -116,3 +116,42 @@ test('HMR of a collection Page keeps the loaded entry without showing the fallba
 		fs.writeFileSync(pageFile, originalPage);
 	}
 });
+
+test('a client navigation after a Page HMR edit keeps the Page module instance @hmr', async ({ page, app }) => {
+	const pageFile = path.join(app.dir, 'src/pages/posts/[slug].react.tsx');
+	const originalPage = fs.readFileSync(pageFile, 'utf8');
+	try {
+		await page.addInitScript(() => {
+			const timeline = { fallbackShown: false };
+			(window as Window & { __postPageHmr?: { fallbackShown: boolean } }).__postPageHmr = timeline;
+			new MutationObserver(() => {
+				if (document.querySelector('[data-testid="post-loading"]')) timeline.fallbackShown = true;
+			}).observe(document, { childList: true, subtree: true });
+		});
+		const hmrReady = startEcopagesHmrConnectionWatch(page);
+		await gotoPathSimple(page, '/posts/first-post');
+		await hmrReady;
+		await expectHydrated(page.getByTestId('post-content-first-post'));
+
+		fs.writeFileSync(pageFile, originalPage.replace('← Back to React Content', '← Back after Page HMR'));
+		await expect(page.getByTestId('back-link')).toContainText('Back after Page HMR', {
+			timeout: HMR_MUTATION_ASSERT_TIMEOUT_MS,
+		});
+		await expectHydrated(page.getByTestId('post-content-first-post'));
+		await page.evaluate(() => {
+			(window as Window & { __postPageHmr?: { fallbackShown: boolean } }).__postPageHmr!.fallbackShown = false;
+		});
+
+		await page.getByTestId('next-post-link').click();
+		await expect(page.getByTestId('post-content-second-post')).toBeVisible();
+
+		expect(
+			await page.evaluate(
+				() => (window as Window & { __postPageHmr?: { fallbackShown: boolean } }).__postPageHmr?.fallbackShown,
+			),
+			'a second Page module instance remounts the tree and shows the loading fallback',
+		).toBe(false);
+	} finally {
+		fs.writeFileSync(pageFile, originalPage);
+	}
+});

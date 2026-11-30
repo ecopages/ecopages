@@ -25,7 +25,6 @@ import { devNav } from '@/lib/dev-nav';
 import { BaseLayout } from '@/layouts/base-layout';
 import { frameworkVersion } from '@/lib/framework-version';
 import { buildDocsCrumbs } from '@/lib/docs/docs-crumbs';
-import { getDocsLlmUrl } from '@/lib/docs/docs-llm-url';
 import { DocsPagination } from './components/docs-pagination';
 import { DocsBar } from './docs-bar';
 
@@ -164,12 +163,12 @@ const docsShellDependencies = {
 type DocsLayoutRenderProps = LayoutProps<JsxRenderable> & {
 	section?: string;
 	slug?: string;
+	markdownPath?: string;
 };
 
 export const DocsLayout = eco.layout<JsxRenderable>({
 	dependencies: docsShellDependencies,
-	render: ({ children, section, slug }: DocsLayoutRenderProps) => {
-		const llmUrl = section && slug ? getDocsLlmUrl(section, slug) : undefined;
+	render: ({ children, section, slug, markdownPath }: DocsLayoutRenderProps) => {
 		const crumbs = buildDocsCrumbs(docsNav, section, slug, { home: { label: 'Home', href: '/' } });
 		const currentHref = section && slug ? `${docsNav.rootDir}/${section}/${slug}` : undefined;
 
@@ -177,7 +176,7 @@ export const DocsLayout = eco.layout<JsxRenderable>({
 			<DocsShell
 				nav={docsNav}
 				sidebarId="docs-sidebar"
-				bar={<DocsBar crumbs={crumbs} llmUrl={llmUrl} />}
+				bar={<DocsBar crumbs={crumbs} llmUrl={markdownPath} />}
 				currentHref={currentHref}
 			>
 				{children}

@@ -1,5 +1,6 @@
 import { expect, type Page, type TestType } from '@playwright/test';
 import { trackReactModules } from '../../utils/react-modules';
+import { waitForReactHydration } from '../../utils/react-hydration';
 import { gotoAndWait } from '../../utils/test-helpers';
 
 /**
@@ -44,6 +45,7 @@ export function registerLayoutPersistenceTests<T extends { page: Page }, W exten
 		const counter = page.getByTestId('base-layout-counter');
 
 		await gotoAndWait(page, '/');
+		await waitForReactHydration(counter);
 		await counter.click();
 		await expect(counter).toHaveText('1');
 

@@ -8,63 +8,59 @@
  * Configuration for a React router adapter.
  * Implement this interface to create custom router integrations.
  *
+ * @typeParam TOptions - The shape of the adapter's JSON `options`. The bootstrap names the same type in
+ * `bootPage<TOptions>`, so `data.router` has it there without a cast.
+ *
+ * @remarks
+ * A router is one static bootstrap module that calls `bootPage` from `@ecopages/react/page-hydration` with its own
+ * `createTree`, plus the data it needs, which the adapter writes into the page data as JSON. No code is generated.
+ *
  * @example
  * ```ts
- * const myRouter: ReactRouterAdapter = {
+ * // my-router/src/page-bootstrap.ts
+ * import { createElement } from 'react';
+ * import { hydrateRoot } from 'react-dom/client';
+ * import { bootPage } from '@ecopages/react/page-hydration';
+ * import { MyRouter, PageOutlet, type MyRouterOptions } from './router.ts';
+ *
+ * bootPage<MyRouterOptions>({
+ *   runtime: { hydrateRoot },
+ *   hasRouter: true,
+ *   createTree: (Page, { props, tiers, router }) =>
+ *     createElement(MyRouter, { page: Page, pageProps: props, options: router, tierProps: tiers }, createElement(PageOutlet)),
+ * });
+ *
+ * // my-router/src/adapter.ts
+ * export const myRouter = (options?: MyRouterOptions): ReactRouterAdapter<MyRouterOptions> => ({
  *   name: 'my-router',
- *   importPath: '@my/router/browser',
- *   components: {
- *     router: 'MyRouter',
- *     pageContent: 'PageOutlet',
- *   },
- *   getRouterProps: (page, props) => `{ page: ${page}, pageProps: ${props} }`,
- * };
+ *   bootstrap: '@my/router/page-bootstrap',
+ *   options,
+ * });
  * ```
  */
-export interface ReactRouterAdapter {
+export interface ReactRouterAdapter<TOptions = unknown> {
 	/**
 	 * Unique identifier for caching and debugging.
 	 */
 	name: string;
 
 	/**
-	 * Package specifier of the router's browser entry, which page bootstraps import.
+	 * Package specifier of the router's page bootstrap module, which replaces `@ecopages/react/page-bootstrap`.
 	 *
 	 * @remarks
-	 * It resolves like any other package: production bundles it into the app-wide build and development serves it
-	 * from the vendor graph, so it shares React with the Pages.
+	 * It is linked as a package script, so production builds it into the app-wide browser build and development
+	 * serves it from the vendor graph, sharing React with the Pages.
 	 *
-	 * @example '@ecopages/react-router/browser'
+	 * @example '@ecopages/react-router/page-bootstrap'
 	 */
-	importPath: string;
+	bootstrap: string;
 
 	/**
-	 * Component names to import from the router package.
+	 * JSON-serializable options for the bootstrap.
+	 *
+	 * @remarks
+	 * They are written into `__ECO_PAGE_DATA__` as `router`, and the bootstrap's `createTree` receives them as
+	 * `data.router`.
 	 */
-	components: {
-		/**
-		 * The router component that wraps the layout.
-		 * @example 'MyRouter'
-		 */
-		router: string;
-
-		/**
-		 * The component that renders the current page content.
-		 * @example 'PageOutlet'
-		 */
-		pageContent: string;
-	};
-
-	/**
-	 * Generate the props object for the router component.
-	 * @param page - Variable name holding the page component
-	 * @param props - Variable name holding the page props
-	 * @returns Code string for the router props
-	 * @example
-	 * ```ts
-	 * getRouterProps: (page, props) => `{ page: ${page}, pageProps: ${props} }`
-	 * // Results in: { page: Component, pageProps: props }
-	 * ```
-	 */
-	getRouterProps(page: string, props: string): string;
+	options?: TOptions;
 }

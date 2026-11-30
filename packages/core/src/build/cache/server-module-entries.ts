@@ -39,7 +39,8 @@ function addViewLoader(entries: Set<string>, loader: ViewLoader | undefined): vo
  * Processor `listProductionServerModuleEntries()` files, such as generated content
  * collection modules, join the same map so production start can import them without
  * calling Processor `setup()`. A Layout is not an entry: the Page that passes it as `eco.page({ layout })` uses
- * it, so it is bundled once with that Page and keeps its exports. Views imported into the server entry (`ctx.render`, `ctx.renderPartial`) are recorded by the imported-view plugin during that bundle.
+ * it, so it is bundled once with that Page and keeps its exports. The imported-view plugin records
+ * views imported into the server entry (`ctx.render`, `ctx.renderPartial`) during the entry scan.
  */
 export function collectServerModuleEntries(options: {
 	appConfig: EcoPagesAppConfig;

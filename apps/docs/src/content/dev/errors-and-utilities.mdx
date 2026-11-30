@@ -84,7 +84,7 @@ Most modules in `utils/` are small and named for what they do. These carry behav
 
 | Module | Behavior |
 | --- | --- |
-| `html-escaping` | `escapeHtml` for text, `escapeHtmlAttribute` for a double-quoted attribute and `escapeXmlText` for sitemap values. |
+| `html-escaping` | `escapeHtml` for text, `escapeHtmlAttribute` for a double-quoted attribute, `escapeScriptEnd` for the text between `<script>` tags, `escapeInlineScript` for the text of an inline classic script (it also breaks `<!--`), and `escapeXmlText` for sitemap values. |
 | `html-entities` | `decodeHtmlEntities` decodes numeric references and a short list of named ones in one pass; `decodeHtmlEntitiesUntilStable` repeats until nothing changes. |
 | `content-hash` | `contentHash` is a SHA-256 hex digest, optionally cut to a prefix of 1 to 64 characters; it throws `RangeError` outside that range. |
 | `deep-merge`, `regex-escaping` | Recursive merge of two objects or arrays into a new value, and a regex escape. |

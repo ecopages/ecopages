@@ -10,6 +10,16 @@ type TestGlobal = {
 const testGlobal = globalThis as unknown as TestGlobal;
 let moduleVersion = 0;
 
+/** A document that holds `data` in its page data script, or no script when `data` is left out. */
+function documentWithPageData(data?: unknown): Pick<Document, 'getElementById'> {
+	return {
+		getElementById: (id: string) =>
+			id === '__ECO_PAGE_DATA__' && data !== undefined
+				? ({ textContent: JSON.stringify(data) } as HTMLElement)
+				: null,
+	};
+}
+
 /** A plain layout function, with no component identity. */
 const SharedLayout = () => null;
 
@@ -41,7 +51,7 @@ async function applyUpdate(nextLayouts: unknown[]) {
 		},
 	} as unknown as PageHydrationOptions;
 
-	await handlePageHmr(options, pageModuleUrl(), 0, vi.fn(), vi.fn());
+	await handlePageHmr(options, pageModuleUrl(), 0, vi.fn());
 	return reloadCurrentPage;
 }
 
@@ -65,7 +75,7 @@ describe('handlePageHmr with the router', () => {
 });
 
 describe('handlePageHmr without the router', () => {
-	const fetchedDocument = { marker: 'fetched' };
+	const fetchedDocument = { marker: 'fetched', ...documentWithPageData() };
 
 	afterEach(() => {
 		delete testGlobal.window;
@@ -100,13 +110,7 @@ describe('handlePageHmr without the router', () => {
 			runtime.page = {};
 		});
 
-		await handlePageHmr(
-			options,
-			pageModuleUrl(),
-			0,
-			vi.fn(() => ({ props: {} })),
-			setPageState,
-		);
+		await handlePageHmr(options, pageModuleUrl(), 0, setPageState);
 		return { render, fetchMock, documentSeenByRender };
 	}
 
@@ -125,7 +129,12 @@ describe('handlePageHmr without the router', () => {
 			page: undefined as unknown,
 		};
 		testGlobal.window = { __ECO_PAGES__: runtime, location: { href: 'http://localhost/page', pathname: '/page' } };
-		const fetched = { marker: 'fetched' };
+		const envelope = (moduleUrl: string, count: number) => ({
+			schemaVersion: 2,
+			moduleUrl,
+			props: { count },
+		});
+		vi.stubGlobal('document', documentWithPageData(envelope('/assets/old.js', 1)));
 		vi.stubGlobal(
 			'fetch',
 			vi.fn(async () => ({ ok: true, status: 200, text: async () => '<html></html>' })),
@@ -133,16 +142,11 @@ describe('handlePageHmr without the router', () => {
 		vi.stubGlobal(
 			'DOMParser',
 			class {
-				parseFromString = () => fetched;
+				parseFromString = () => documentWithPageData(envelope('/assets/new.js', 2));
 			},
 		);
-		const readPageData = vi.fn((_options: unknown, source?: unknown) =>
-			source === fetched
-				? { moduleUrl: '/assets/new.js', props: { count: 2 } }
-				: { moduleUrl: '/assets/old.js', props: { count: 1 } },
-		);
 		const setPageState = vi.fn();
-		const createTree = vi.fn((_page: unknown, props: unknown) => props);
+		const createTree = vi.fn((_page: unknown, data: { props: unknown }) => data.props);
 		const options = {
 			Page: () => null,
 			hasRouter: false,
@@ -151,7 +155,7 @@ describe('handlePageHmr without the router', () => {
 			createTree,
 		} as unknown as PageHydrationOptions;
 
-		await handlePageHmr(options, pageModuleUrl(), 0, readPageData, setPageState);
+		await handlePageHmr(options, pageModuleUrl(), 0, setPageState);
 
 		expect(setPageState).toHaveBeenCalledWith(options, { moduleUrl: '/assets/new.js', props: { count: 2 } });
 		expect(render).toHaveBeenCalledWith({ count: 2 });
@@ -171,11 +175,16 @@ describe('handlePageHmr without the router', () => {
 			'DOMParser',
 			class {
 				parseFromString() {
-					return {};
+					return documentWithPageData({
+						schemaVersion: 2,
+						moduleUrl: '/assets/page.js',
+						props: { count: 2 },
+						tiers: [{ user: 'Ada' }],
+					});
 				}
 			},
 		);
-		const createTree = vi.fn((_page: unknown, _props: unknown, tiers: unknown) => tiers);
+		const createTree = vi.fn((_page: unknown, data: { tiers?: unknown }) => data.tiers);
 		const options = {
 			Page: () => null,
 			hasRouter: false,
@@ -184,16 +193,53 @@ describe('handlePageHmr without the router', () => {
 			createTree,
 		} as unknown as PageHydrationOptions;
 
-		await handlePageHmr(
-			options,
-			pageModuleUrl(),
-			0,
-			() => ({ props: { count: 2 }, tiers: [{ user: 'Ada' }] }),
-			vi.fn(),
-		);
+		await handlePageHmr(options, pageModuleUrl(), 0, vi.fn());
 
-		expect(createTree).toHaveBeenCalledWith(expect.anything(), { count: 2 }, [{ user: 'Ada' }]);
+		expect(createTree).toHaveBeenCalledWith(expect.anything(), {
+			moduleUrl: '/assets/page.js',
+			props: { count: 2 },
+			tiers: [{ user: 'Ada' }],
+		});
 		expect(render).toHaveBeenCalledWith([{ user: 'Ada' }]);
+	});
+
+	it('does not render a fetched document whose page data is not JSON, so the next edit retries', async () => {
+		const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		const render = vi.fn();
+		testGlobal.window = {
+			__ECO_PAGES__: { react: { mountGeneration: 0, pageRoot: { render } } },
+			location: { href: 'http://localhost/page', pathname: '/page' },
+		};
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => ({ ok: true, status: 200, text: async () => '<html></html>' })),
+		);
+		vi.stubGlobal(
+			'DOMParser',
+			class {
+				parseFromString = () => ({
+					getElementById: () => ({ textContent: '{not json' }),
+				});
+			},
+		);
+		const options = {
+			Page: () => null,
+			hasRouter: false,
+			isMdx: false,
+			hmr: { importPath: '/page.js' },
+			createTree: () => 'tree',
+		} as unknown as PageHydrationOptions;
+
+		await handlePageHmr(options, pageModuleUrl(), 0, vi.fn());
+
+		expect(render).not.toHaveBeenCalled();
+		expect(error).toHaveBeenCalledWith(
+			expect.stringContaining('Failed to hot-reload'),
+			expect.objectContaining({
+				message: expect.stringContaining('not valid JSON'),
+				cause: expect.any(SyntaxError),
+			}),
+		);
 	});
 
 	it('drops an update that a newer one overtook while it fetched', async () => {
@@ -215,7 +261,7 @@ describe('handlePageHmr without the router', () => {
 		vi.stubGlobal(
 			'DOMParser',
 			class {
-				parseFromString = () => ({});
+				parseFromString = () => documentWithPageData();
 			},
 		);
 		const options = {
@@ -230,7 +276,6 @@ describe('handlePageHmr without the router', () => {
 				options,
 				`data:text/javascript,${encodeURIComponent(`export default Object.assign(() => null, { tag: '${tag}' });`)}`,
 				0,
-				vi.fn(() => ({ props: {} })),
 				vi.fn(),
 			);
 

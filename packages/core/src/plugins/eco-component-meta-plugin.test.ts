@@ -254,7 +254,7 @@ describe('eco-component-meta-plugin', () => {
 		expect(result.contents).toContain('eco.component' + '<CounterProps>(bindComponentIdentity(');
 	});
 
-	it('records the ecopages virtual imports of the declaring module in its discovery', async () => {
+	it('leaves the ecopages virtual imports of the declaring module out of its discovery', async () => {
 		const content = `
             import { eco } from '@ecopages/core';
             import { hero } from 'ecopages:images';
@@ -263,7 +263,7 @@ describe('eco-component-meta-plugin', () => {
 
 		const result = await runPluginOnContent(content, '/path/to/gallery.tsx');
 
-		expect(result.contents).toContain('virtualImports: [{"from":"ecopages:images","imports":["hero"]}]');
+		expect(result.contents).not.toContain('virtualImports');
 	});
 
 	it('binds identity into eco.page call', async () => {

@@ -35,3 +35,15 @@ test('Seo omits markdown alternate on non-docs pages', () => {
 	expect(html).toContain(`rel="canonical"`);
 	expect(html).not.toContain(`type="text/markdown"`);
 });
+
+test('Seo omits the alternate when a docs page disables its Markdown twin', () => {
+	const html = renderToString(
+		Seo({
+			title: 'HTML only',
+			description: 'Docs',
+			url: '/docs/getting-started/html-only',
+			markdownTwin: false,
+		}),
+	);
+	expect(html).not.toContain('type="text/markdown"');
+});

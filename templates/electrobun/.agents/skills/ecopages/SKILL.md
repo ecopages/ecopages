@@ -19,7 +19,7 @@ Read this skill when the task involves:
 - Authoring pages, components, API handlers, endpoint files (`*.api.ts`), or custom processors/integrations
 - Styling with Tailwind v4 on Lightning CSS or PostCSS
 
-For the page index, use [llms.txt](https://ecopages.app/llms.txt). Follow its links to `/docs-llm/<section>/<slug>.md` for full page bodies. Do not treat `llms.txt` as a dump of every document.
+For the page index, use [llms.txt](https://ecopages.app/llms.txt). Follow its links to `/docs/<section>/<slug>.md` for full page bodies. Do not treat `llms.txt` as a dump of every document.
 
 ## Stack choice
 

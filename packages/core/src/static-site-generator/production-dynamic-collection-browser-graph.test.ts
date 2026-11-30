@@ -181,10 +181,12 @@ describe('ecopages start from a complete production build', () => {
 		expect(globalThis.__ecoDynamicCollectionPropsRuns).toBeUndefined();
 		const ledgerPath = path.join(appDir, 'dist/server/processed-assets.json');
 		const ledger = JSON.parse(readFileSync(ledgerPath, 'utf8')) as {
-			entries: Array<{ key: string; asset: { bundledSourceFilepaths?: string[] } }>;
+			entries: Array<{ key: string; asset: { sourceFilepath?: string; bundledSourceFilepaths?: string[] } }>;
 		};
 		const builtFromChartScript = (entry: (typeof ledger.entries)[number]) =>
-			(entry.asset.bundledSourceFilepaths ?? []).some((filePath) => filePath.endsWith('chart.script.ts'));
+			[entry.asset.sourceFilepath ?? '', ...(entry.asset.bundledSourceFilepaths ?? [])].some((filePath) =>
+				filePath.endsWith('chart.script.ts'),
+			);
 		expect(ledger.entries.some(builtFromChartScript)).toBe(true);
 		ledger.entries = ledger.entries.filter((entry) => !builtFromChartScript(entry));
 		writeFileSync(ledgerPath, `${JSON.stringify(ledger, null, '\t')}\n`);

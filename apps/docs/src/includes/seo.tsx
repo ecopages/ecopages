@@ -1,13 +1,13 @@
-import type { PageMetadataProps } from '@ecopages/core';
 import {
 	absoluteImageUrl,
 	docsPageHeadLinks,
 	homepageSoftwareApplicationJsonLd,
 	ogTypeForPathname,
+	type DocsPageMetadata,
 } from '@/lib/docs/site-meta';
 
-export function Seo({ title, description, url, keywords, image }: PageMetadataProps) {
-	const { canonical, markdownAlternate } = docsPageHeadLinks(url);
+export function Seo({ title, description, url, keywords, image, markdownTwin }: DocsPageMetadata) {
+	const { canonical, markdownAlternate } = docsPageHeadLinks(url, undefined, markdownTwin);
 	const ogImage = absoluteImageUrl(image);
 	const ogType = ogTypeForPathname(url);
 	const jsonLd = url === '/' ? homepageSoftwareApplicationJsonLd(description) : null;

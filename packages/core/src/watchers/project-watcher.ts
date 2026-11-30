@@ -416,6 +416,9 @@ export class ProjectWatcher {
 	private async copyPublicAssets(files: AppliedDevFileChange[]): Promise<void> {
 		for (const file of files) {
 			if (file.plan.category === 'public-asset') {
+				if (file.kind !== 'deleted') {
+					this.appConfig.appRuntime?.router?.assertNoPublicAssetClash(file.filePath);
+				}
 				await this.syncPublicDirFile(file.filePath, file.kind);
 			}
 		}

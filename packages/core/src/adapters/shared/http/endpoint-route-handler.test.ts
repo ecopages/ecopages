@@ -1,7 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { fileSystem } from '@ecopages/file-system';
+import { path } from '@ecopages/file-system/path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HttpError } from '../../../errors/http-error.ts';
 import { appLogger } from '../../../global/app-logger.ts';
-import type { RouteMatch } from '../../../router/server/route-registry.ts';
+import type { RouteMatch, RouteRegistry } from '../../../router/server/route-registry.ts';
 import type { RenderContext } from '../../../types/contracts.ts';
 import { ApiRequestPipeline } from './api-request-pipeline.ts';
 import { defineGet } from './define-api-handler.ts';
@@ -21,6 +23,7 @@ function createHandler(module: Record<string, unknown>) {
 			getCacheService: () => null,
 		}),
 		importServerModule: async () => module,
+		staticOutputDir: '/app/dist/client',
 	});
 }
 
@@ -47,6 +50,95 @@ describe('EndpointRouteHandler', () => {
 
 		expect(response.status).toBe(500);
 		expect(String(error.mock.calls[0]?.[1])).toContain('/app/posts/[id].api.ts defines the endpoint "/posts/[id]"');
+	});
+});
+
+describe('EndpointRouteHandler.exportStaticResponses', () => {
+	const route = {
+		pathname: '/docs/[slug].md',
+		kind: 'dynamic',
+		role: 'endpoint',
+		filePath: '/app/docs/[slug].md.api.ts',
+	} as const;
+	const roots: string[] = [];
+
+	afterEach(() => {
+		for (const root of roots.splice(0)) fileSystem.remove(root);
+	});
+
+	async function exportWith(options: {
+		module?: Record<string, unknown>;
+		owned?: boolean;
+		existing?: string;
+	}): Promise<string> {
+		const outputDir = fileSystem.mkdtemp(path.join(fileSystem.tempDir(), 'eco-endpoint-export-'));
+		roots.push(outputDir);
+		if (options.existing) fileSystem.write(path.join(outputDir, options.existing), 'already here');
+		const router = {
+			templateRoutes: [route],
+			appConfig: {},
+			matchRequest: () =>
+				options.owned === false
+					? null
+					: {
+							requestedPathname: '/docs/intro.md',
+							templateRoute: route,
+							params: { slug: 'intro' },
+							query: {},
+						},
+		} as unknown as RouteRegistry;
+		const handler = new EndpointRouteHandler({
+			apiRequestPipeline: new ApiRequestPipeline({
+				getRenderContext: () => ({}) as RenderContext,
+				getCacheService: () => null,
+			}),
+			importServerModule: async () =>
+				options.module ?? {
+					paths: () => [{ params: { slug: 'intro' } }],
+					GET: defineGet({ handler: () => new Response('# Intro') }),
+				},
+			staticOutputDir: outputDir,
+		});
+		await handler.exportStaticResponses(router, 'http://localhost:3000');
+		return outputDir;
+	}
+
+	it('writes the response of each listed path', async () => {
+		const outputDir = await exportWith({});
+
+		expect(fileSystem.readFileSync(path.join(outputDir, 'docs/intro.md'))).toBe('# Intro');
+	});
+
+	it.each([
+		['a path the registry does not route to this endpoint', { owned: false }, 'is not a file path owned'],
+		['a file already in the output', { existing: 'docs/intro.md' }, 'collides with'],
+		[
+			'a response that is not HTTP 200',
+			{
+				module: {
+					paths: () => [{ params: { slug: 'intro' } }],
+					GET: defineGet({ handler: () => new Response('gone', { status: 404 }) }),
+				},
+			},
+			'requires HTTP 200, got 404',
+		],
+		[
+			'a GET handler with middleware',
+			{
+				module: {
+					paths: () => [{ params: { slug: 'intro' } }],
+					GET: defineGet({ middleware: [(_context, next) => next()], handler: () => new Response('x') }),
+				},
+			},
+			'without middleware or a schema',
+		],
+		[
+			'a paths export that is not a function',
+			{ module: { paths: [], GET: defineGet({ handler: () => new Response('x') }) } },
+			'must be a function',
+		],
+	])('refuses %s', async (_name, options, message) => {
+		await expect(exportWith(options)).rejects.toThrow(message);
 	});
 });
 

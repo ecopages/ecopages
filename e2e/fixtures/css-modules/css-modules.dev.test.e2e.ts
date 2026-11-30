@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../../app-fixture';
+import { waitForReactHydration } from '../../utils/react-hydration';
 
 /** The `class` attribute of the element with `data-testid`, from the HTML text the server sent. */
 function classInServerHtml(html: string, testId: string): string | undefined {
@@ -9,9 +10,16 @@ function classInServerHtml(html: string, testId: string): string | undefined {
 	return /\sclass="([^"]*)"/.exec(tag ?? '')?.[1];
 }
 
+/** Clicks a React island once React owns it, since a click on the server HTML before hydration does nothing. */
+async function clickHydrated(page: Page, testId: string) {
+	const element = page.getByTestId(testId);
+	await waitForReactHydration(element);
+	await element.click();
+}
+
 /** Waits until the React island responds, which means it hydrated. */
 async function waitForHydration(page: Page) {
-	await page.getByTestId('react-button').click();
+	await clickHydrated(page, 'react-button');
 	await expect(page.getByTestId('react-button')).toContainText('React 1');
 }
 
@@ -20,13 +28,13 @@ test.describe('CSS Modules under ecopages dev', () => {
 		const html = await (await request.get('/')).text();
 		await page.goto('/');
 		await waitForHydration(page);
-		await page.getByTestId('kit-button').click();
+		await clickHydrated(page, 'kit-button');
 		await expect(page.getByTestId('kit-button')).toContainText('Kit 1');
 
 		const kit = classInServerHtml(html, 'kit-button');
 		expect(kit, 'the package CSS Module has no scoped class in the server HTML').toMatch(/\w+_kit/);
 		await expect(page.getByTestId('kit-button')).toHaveAttribute('class', kit!);
-		await page.getByTestId('kit-lib-react').click();
+		await clickHydrated(page, 'kit-lib-react');
 		await expect(page.getByTestId('kit-lib-react')).toContainText('Kit lib 1');
 		for (const testId of ['kit-lib-eco', 'kit-lib-react']) {
 			expect(classInServerHtml(html, testId), `${testId} has another class than the package CSS Module`).toBe(

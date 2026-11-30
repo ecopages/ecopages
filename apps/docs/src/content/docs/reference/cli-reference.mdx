@@ -70,7 +70,7 @@ Generates the production build of your project.
 - Writes public files to `dist/client/` and private server files, when needed, to `dist/server/` under the configured output directory.
 - Strips development-only code.
 - Empties the configured output directory and renders every Page from source on each run; the command takes no option to reuse earlier output.
-- By default, exits with status 1 after exporting the remaining pages if a Page fails to render. Pass `--keep-going` to retain the earlier log-and-continue behavior.
+- Fails before bundling the server entry if a Filesystem Page cannot load. If a Page fails later during rendering, the build exports the remaining pages and exits with status 1. Pass `--keep-going` to log render failures and continue.
 
 ### `preview`
 

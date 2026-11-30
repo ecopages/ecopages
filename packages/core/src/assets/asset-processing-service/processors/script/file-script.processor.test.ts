@@ -97,6 +97,66 @@ describe('FileScriptProcessor', () => {
 			expect(result.filepath).toBe(scriptPath);
 		});
 
+		test('keeps the grouped bundle and the preload flag of a script it serves at its dev transform URL', async () => {
+			const processor = createProcessor();
+			activeHmrManager = {
+				isEnabled: () => true,
+				registerScriptEntrypoint: vi.fn(async () => ({
+					outputUrl: '/assets/__eco_dev__/lazy.js',
+					outputPath: '/test/project/src/lazy.ts',
+				})),
+				getResolvedScriptOutput: () => undefined,
+			} as unknown as IHmrManager;
+			const groupedBundle = { id: 'ecopages-app-browser-client', entryName: 'lazy-a' };
+
+			const [result] = await processor.processGrouped([
+				{
+					kind: 'script',
+					source: 'file',
+					filepath: '/test/project/src/lazy.ts',
+					groupedBundle,
+					excludeFromHtml: true,
+					preload: true,
+					attributes: { 'data-eco-lazy-key': 'lazy:1' },
+				},
+			]);
+
+			expect(result).toMatchObject({
+				srcUrl: '/assets/__eco_dev__/lazy.js',
+				groupedBundle,
+				excludeFromHtml: true,
+				preload: true,
+				attributes: { 'data-eco-lazy-key': 'lazy:1' },
+			});
+		});
+
+		test('serves a Page module at the URL the modules that import it use, so one file is one module instance', async () => {
+			const processor = createProcessor();
+			const resolveModuleUrl = vi.fn(async () => '/assets/__eco_dev__/pages/index.js?v=abc');
+			activeHmrManager = {
+				isEnabled: () => true,
+				registerScriptEntrypoint: vi.fn(async () => ({
+					outputUrl: '/assets/__eco_dev__/pages/index.js',
+					outputPath: '/test/project/src/pages/index.tsx',
+				})),
+				getResolvedScriptOutput: () => undefined,
+				resolveModuleUrl,
+			} as unknown as IHmrManager;
+
+			const result = await processor.process({
+				kind: 'script',
+				source: 'file',
+				filepath: '/test/project/src/pages/index.tsx',
+				packageRole: 'page-module',
+			});
+
+			expect(resolveModuleUrl).toHaveBeenCalledWith(
+				'/test/project/src/pages/index.tsx',
+				'/test/project/src/pages/index.tsx',
+			);
+			expect(result.srcUrl).toBe('/assets/__eco_dev__/pages/index.js?v=abc');
+		});
+
 		test('should register stale on-disk HMR artifacts that are not yet watched', async () => {
 			const processor = createProcessor();
 			const registerScriptEntrypoint = vi.fn(async () => '/assets/__eco_dev__/script.js');

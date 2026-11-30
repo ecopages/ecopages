@@ -19,7 +19,7 @@ export type PreparedComponentGraphNode = {
 	componentId: string;
 	isForeignToParent: boolean;
 	componentFile?: string;
-	ownAssets: Pick<NonNullable<EcoComponentDependencies>, 'scripts' | 'stylesheets' | 'modules'>;
+	ownAssets: Pick<NonNullable<EcoComponentDependencies>, 'scripts' | 'stylesheets'>;
 	dependencyCollectionVisible: boolean;
 	children: PreparedComponentGraphNode[];
 	foreignDescendant: boolean;
@@ -95,11 +95,10 @@ function createComponentGraphNodeId(
 
 function createOwnComponentAssets(
 	dependencies: EcoComponentDependencies | undefined,
-): Pick<NonNullable<EcoComponentDependencies>, 'scripts' | 'stylesheets' | 'modules'> {
+): Pick<NonNullable<EcoComponentDependencies>, 'scripts' | 'stylesheets'> {
 	return {
 		scripts: dependencies?.scripts,
 		stylesheets: dependencies?.stylesheets,
-		modules: dependencies?.modules,
 	};
 }
 

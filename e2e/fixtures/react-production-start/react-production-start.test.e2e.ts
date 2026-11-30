@@ -18,6 +18,7 @@ test.describe.configure({ mode: 'serial' });
 test.describe('A built React app under `ecopages start`', () => {
 	registerReactAppTests(test, {
 		rendersRequests: true,
+		preloadsModules: true,
 		checkReactModule: (reactModule) => {
 			expect(reactModule.url).toMatch(/-[A-Za-z0-9_-]{8}\.js$/);
 			expect(reactModule.cacheControl).toBe('public, max-age=31536000, immutable');

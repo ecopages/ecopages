@@ -13,15 +13,15 @@ const MARKER = 'PSS_BIG_MARKER_';
 let appDir: string;
 let assetsDir: string;
 
-function readPageScript(htmlFile: string): { name: string; source: string } {
+function readPageScripts(htmlFile: string): Array<{ name: string; source: string }> {
 	const html = readFileSync(path.join(appDir, 'dist/client', htmlFile), 'utf8');
-	const match = [...html.matchAll(/<script[^>]*src="\/assets\/([^"]+\.js)"[^>]*type="module"[^>]*>/g)].find(
-		([tag]) => !tag.includes('data-eco-global-script'),
-	);
-	if (!match?.[1]) {
+	const names = [...html.matchAll(/<script[^>]*src="\/assets\/([^"]+\.js)"[^>]*type="module"[^>]*>/g)]
+		.filter(([tag]) => !tag.includes('data-eco-global-script'))
+		.map(([, name]) => name!);
+	if (names.length === 0) {
 		throw new Error(`No Page script in ${htmlFile}`);
 	}
-	return { name: match[1], source: readFileSync(path.join(assetsDir, match[1]), 'utf8') };
+	return names.map((name) => ({ name, source: readFileSync(path.join(assetsDir, name), 'utf8') }));
 }
 
 function listChunksWithMarker(): string[] {
@@ -58,10 +58,10 @@ describe('page script splitting in production builds', () => {
 		['two scripts', 'index.html'],
 		['one script', 'single.html'],
 	])('keeps the dynamic import out of the Page script with %s', (_label, htmlFile) => {
-		const pageScript = readPageScript(htmlFile);
+		const pageScripts = readPageScripts(htmlFile);
 		const [bigChunk] = listChunksWithMarker();
 
-		expect(pageScript.source).not.toContain(MARKER);
+		for (const pageScript of pageScripts) expect(pageScript.source).not.toContain(MARKER);
 
 		const dynamicImport = new RegExp(`import\\(["'\`]\\./${bigChunk}["'\`]\\)`);
 		const loaders = readdirSync(assetsDir)
@@ -70,7 +70,12 @@ describe('page script splitting in production builds', () => {
 		expect(loaders.length).toBeGreaterThan(0);
 	});
 
-	it('serves the two-script Page from a different Page script than the one-script Page', () => {
-		expect(readPageScript('index.html').name).not.toBe(readPageScript('single.html').name);
+	it('serves each script of a Page as its own file, which two Pages share', () => {
+		const two = readPageScripts('index.html').map((script) => script.name);
+		const one = readPageScripts('single.html').map((script) => script.name);
+
+		expect(new Set(two).size).toBe(2);
+		expect(one).toHaveLength(1);
+		expect(two).toContain(one[0]);
 	});
 });

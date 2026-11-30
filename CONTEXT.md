@@ -118,7 +118,7 @@ Request-scoped data injected by middleware or the request pipeline (e.g., authen
 _Avoid_: Request context, server context
 
 **Dependencies**:
-Metadata describing what a Component needs to render correctly: stylesheets, scripts, and nested Components. Explicit declarations and supported static imports both supply this metadata, including the imports of plain function components, which belong to the nearest declared Component, Layout or Page importing them. Wrap a Component in `eco.component()` only when it needs browser scripts, `modules`, stylesheet attributes, an `integration` override, or rendering by another Integration; Layouts use `eco.layout()` only for those needs, and the Html shell stays declared. The dependency pipeline decides which assets to inject. JavaScript imports retain their module execution semantics.
+Metadata describing what a Component needs to render correctly: stylesheets, scripts, and nested Components. Explicit declarations and supported static imports both supply this metadata, including the imports of plain function components, which belong to the nearest declared Component, Layout or Page importing them. Wrap a Component in `eco.component()` only when it needs browser scripts, stylesheet attributes, an `integration` override, or rendering by another Integration; Layouts use `eco.layout()` only for those needs, and the Html shell stays declared. The dependency pipeline decides which assets to inject. JavaScript imports retain their module execution semantics.
 _Avoid_: Requirements, imports
 
 **Foreign Child**:

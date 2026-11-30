@@ -122,6 +122,11 @@
 			"types": "./src/config/write-types.ts",
 			"default": "./src/config/write-types.ts"
 		},
+		"./global-injector-bootstrap": {
+			"import": "./src/client/global-injector-bootstrap.ts",
+			"types": "./src/client/global-injector-bootstrap.ts",
+			"default": "./src/client/global-injector-bootstrap.ts"
+		},
 		"./hmr/client/hmr-runtime": {
 			"types": "./src/hmr/client/hmr-runtime.ts",
 			"default": "./src/hmr/client/hmr-runtime.ts"

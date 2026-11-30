@@ -18,7 +18,6 @@ import {
 	loadNavigationGlobalScripts,
 } from '@ecopages/core/client';
 import { type FetchedPageDocument, type LoadedPageModule, loadPageModuleFromDocument } from './navigation.ts';
-import { isReactRouterPageBootstrapAssetSrc } from './hydration-assets.ts';
 
 export type NavigationDirection = EcoNavigationDirection;
 
@@ -234,13 +233,9 @@ export async function applySpaNavigation(
 	});
 }
 
+/** The Page bootstrap tag hydrates the first Page only; the router imports every later Page itself. */
 function isReactRouterHydrationScript(script: HTMLScriptElement): boolean {
-	const scriptId = script.getAttribute('data-eco-script-id');
-	const src = script.getAttribute('src');
-	return Boolean(
-		(scriptId?.startsWith('ecopages-react-') && !scriptId.startsWith('ecopages-react-island-')) ||
-		(src && isReactRouterPageBootstrapAssetSrc(src)),
-	);
+	return script.hasAttribute('data-eco-page-bootstrap');
 }
 
 /**

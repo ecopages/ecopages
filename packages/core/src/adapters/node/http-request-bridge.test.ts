@@ -1,5 +1,5 @@
-import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { createServer, request as httpRequest, IncomingMessage, ServerResponse } from 'node:http';
+import { Socket, type AddressInfo } from 'node:net';
 import { PassThrough, Writable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import type { TrustProxy } from '../../config/user-config-types.ts';
@@ -50,6 +50,18 @@ class MockServerResponse extends Writable {
 }
 
 describe('NodeHttpRequestBridge', () => {
+	it.each([403, 413])('sends Connection: close for HTTP %i while a framed body is unfinished', async (status) => {
+		const bridge = new NodeHttpRequestBridge();
+		const req = new IncomingMessage(new Socket());
+		req.method = 'POST';
+		req.headers['content-length'] = '20971520';
+		const res = new ServerResponse(req);
+
+		await bridge.sendNodeResponse(res, new Response(null, { status }));
+
+		expect(res.getHeader('connection')).toBe('close');
+	});
+
 	it('creates a streaming Web Request for non-GET request bodies', async () => {
 		const bridge = new NodeHttpRequestBridge();
 		const req = new MockIncomingMessage();

@@ -51,8 +51,8 @@ function createIslandEntry(
 		integrationName: 'react',
 		dependency: {
 			kind: 'script' as const,
-			source: 'content' as const,
-			content: `import ${JSON.stringify(islandFile)};`,
+			source: 'file' as const,
+			filepath: islandFile,
 			bundle: true,
 			position: 'head' as const,
 			attributes: { type: 'module', 'data-eco-script-id': islandName },
@@ -65,8 +65,8 @@ function createLazyEntry(): GroupedGraphBuildPlan['pageClientEntries'][number] {
 		integrationName: 'ecopages-jsx',
 		dependency: {
 			kind: 'script',
-			source: 'content',
-			content: 'console.log("lazy client entry");',
+			source: 'file',
+			filepath: path.join(rootDir, 'src', 'lazy.script.ts'),
 			bundle: true,
 			position: 'head',
 			attributes: { type: 'module', 'data-eco-lazy-key': 'lazy-route-a' },
@@ -204,8 +204,8 @@ afterEach(() => {
 test('buildAppBrowserClient builds a script two Integrations declare once and records it under each declaring key', async () => {
 	const routeScript = {
 		kind: 'script' as const,
-		source: 'content' as const,
-		content: 'import "./shared-store.js";',
+		source: 'file' as const,
+		filepath: path.join(rootDir, 'src', 'shared-store.ts'),
 		bundle: true,
 		position: 'head' as const,
 	};
@@ -239,8 +239,8 @@ test('buildAppBrowserClient builds a script two Integrations declare once and re
 test('buildAppBrowserClient records a shared script once however many routes declare it', async () => {
 	const routeScript: Extract<AssetDefinition, { kind: 'script' }> = {
 		kind: 'script',
-		source: 'content',
-		content: 'import "./shared-store.js";',
+		source: 'file',
+		filepath: path.join(rootDir, 'src', 'shared-store.ts'),
 		bundle: true,
 		position: 'head',
 	};
@@ -301,8 +301,8 @@ test('buildAppBrowserClient builds entries apart only when build-wide options di
 	const appConfig = createTestAppConfig(rootDir);
 	const specialRouteScript: AssetDefinition = {
 		kind: 'script',
-		source: 'content',
-		content: 'import "./special-route.js";',
+		source: 'file',
+		filepath: path.join(rootDir, 'src', 'special-route.ts'),
 		bundle: true,
 		position: 'head',
 		bundleOptions: {
@@ -314,8 +314,8 @@ test('buildAppBrowserClient builds entries apart only when build-wide options di
 	};
 	const defaultRouteScript: AssetDefinition = {
 		kind: 'script',
-		source: 'content',
-		content: 'import "./default-route.js";',
+		source: 'file',
+		filepath: path.join(rootDir, 'src', 'default-route.ts'),
 		bundle: true,
 		position: 'head',
 	};
@@ -367,8 +367,8 @@ test('buildAppBrowserClient builds entries with different plugin lists together 
 		{
 			script: {
 				kind: 'script',
-				source: 'content',
-				content: 'import "./plain-route.js";',
+				source: 'file',
+				filepath: path.join(rootDir, 'src', 'plain-route.ts'),
 				bundle: true,
 				position: 'head',
 			},

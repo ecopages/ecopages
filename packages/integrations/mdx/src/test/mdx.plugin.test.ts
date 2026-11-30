@@ -94,6 +94,22 @@ describe('MDXPlugin', () => {
 		expect(plugin.plugins(Config).map((contributed) => contributed.name)).toEqual(['mdx-loader']);
 	});
 
+	it('declares the JSX runtimes of its jsxImportSource as vendor entries, resolved from the app', () => {
+		const plugin = mdxPlugin({ compilerOptions: { jsxImportSource: '@kitajs/html' } });
+		const registerDevTransformContributor = vi.fn();
+		plugin.hmr({
+			appConfig: Config,
+			runtime: { hmr: { registerDevTransformContributor } },
+		} as unknown as Parameters<typeof plugin.hmr>[0]);
+
+		const [contributor] = registerDevTransformContributor.mock.calls[0] ?? [];
+
+		expect(contributor.getVendorEntries()).toEqual({
+			resolveFrom: Config.rootDir,
+			specifiers: ['@kitajs/html/jsx-runtime', '@kitajs/html/jsx-dev-runtime'],
+		});
+	});
+
 	it('forwards configured compiler options to its loader', async () => {
 		const tempDir = path.fromNative(mkdtempSync(path.join(os.tmpdir(), 'ecopages-mdx-plugin-')));
 		tempDirs.push(tempDir);

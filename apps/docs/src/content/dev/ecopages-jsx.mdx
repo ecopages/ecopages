@@ -10,7 +10,6 @@ sources:
   - packages/integrations/ecopages-jsx/src/ecopages-jsx-radiant-light-dom.ts
   - packages/integrations/ecopages-jsx/src/resolve-radiant-install-hydrator.ts
   - packages/integrations/ecopages-jsx/src/radiant-registered-script-ssr-invalidation.ts
-  - packages/integrations/ecopages-jsx/src/page-owned-content-script-grouping.ts
   - packages/integrations/ecopages-jsx/src/ecopages-jsx-mdx.ts
   - packages/integrations/ecopages-jsx/src/ecopages-jsx-hmr-strategy.ts
   - packages/integrations/ecopages-jsx/src/ecopages-jsx-hmr-ownership.ts
@@ -33,7 +32,6 @@ sources:
 | `serverDom`               | `{ kind: 'complete' }` installing Radiant's light DOM when `radiant` is on (default); otherwise none          |
 | Global dependency         | with Radiant, `@ecopages/radiant/client/install-hydrator` as a bundled head module script (`bundle: true`, `type="module"`), id `ecopages-jsx-radiant-hydrator` |
 | Build plugins             | the `ecopages-jsx-mdx-loader` plugin when `mdx` is set; none otherwise                                        |
-| `prepareAssetDependencies`| tags page-owned content scripts into the app-wide client bundle                                               |
 | HMR                       | `EcopagesJsxHmrStrategy` plus `EcopagesJsxDevTransformContributor`                                            |
 
 ## SSR policy
@@ -60,7 +58,7 @@ flowchart TD
 
 There is no island entry generator here. The two pieces are:
 
-- Page-level scripts are Component Dependencies; with `bundlesPageDependencies` and `prepareAssetDependencies`, page-owned content scripts join the app-wide client bundle ([Build pipeline](/dev/build-pipeline)). File scripts of Components and Integration runtime assets stay ungrouped.
+- Page-level scripts are Component Dependencies, and every Browser Script is its own entry of the app-wide client bundle ([Build pipeline](/dev/build-pipeline)). `bundlesPageDependencies` only merges consecutive stylesheets.
 - Radiant hosts hydrate in place only when SSR markers and the client hydrator both exist. The hydrator script is loaded explicitly in the head so it runs before any custom-element module connects; relying on elements to install it opportunistically is not supported. Without it Radiant falls back to a fresh client render on first connect.
 
 `RadiantElement` preserves SSR light-DOM nodes (focus, input state, media). `RadiantController` activation re-mounts its template into the host, so child nodes are rebuilt.

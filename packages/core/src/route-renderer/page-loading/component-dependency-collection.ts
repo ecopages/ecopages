@@ -6,13 +6,6 @@ import { AssetFactory } from '../../assets/asset-processing-service/index.ts';
 import { getLazyTriggerKey } from './lazy-trigger-planning.ts';
 import type { LazyGroup } from './lazy-entry-collection.ts';
 import {
-	createModuleScriptName,
-	createNamedImportModuleSource,
-	createNamespaceImportModuleSource,
-} from './module-declaration-scripts.ts';
-import { mergeModuleDeclaration } from './module-declaration-aggregation.ts';
-import { createModuleScriptAttributes } from './declared-asset-collection.ts';
-import {
 	createLazyEntryName,
 	type ComponentDeclarations,
 	type ComponentDeclarationStore,
@@ -68,7 +61,6 @@ type ComponentDependencyCollectionContext = {
 	explicitStylePaths: Set<string>;
 	stylesheetDependencyKeys: Set<string>;
 	scriptDependencyKeys: Set<string>;
-	modulesMap: Map<string, Set<string> | null>;
 };
 
 /** Adds one config's declarations to the pass, skipping assets an earlier config already added. */
@@ -86,8 +78,6 @@ function mergeComponentDeclarations(
 		const keys = kind === 'stylesheet' ? context.stylesheetDependencyKeys : context.scriptDependencyKeys;
 		pushUniqueDependency(keys, key, context.dependencies, asset);
 	}
-
-	for (const declaration of declarations.modules) mergeModuleDeclaration(context.modulesMap, declaration);
 
 	if (declarations.lazyScripts.length === 0) return;
 	const owner = getComponentOwner(config, context.integrationName);
@@ -188,7 +178,6 @@ export function collectComponentDependencies(
 	const inferredStyles: InferredStyle[] = [];
 	const packageStylePaths = new Map<string, string>();
 	const explicitStylePaths = new Set<string>();
-	const modulesMap = new Map<string, Set<string> | null>();
 	const preparedStylesheetDependencyKeys = skipNestedComponents ? new Set<string>() : undefined;
 	const preparedScriptDependencyKeys = skipNestedComponents ? new Set<string>() : undefined;
 
@@ -211,12 +200,10 @@ export function collectComponentDependencies(
 			explicitStylePaths,
 			stylesheetDependencyKeys: preparedStylesheetDependencyKeys ?? new Set<string>(),
 			scriptDependencyKeys: preparedScriptDependencyKeys ?? new Set<string>(),
-			modulesMap,
 		};
 
 		collectComponentConfigDependencies(component.config, collectionContext);
 	}
-	dependencies.push(...createModuleDependencies(modulesMap));
 
 	for (const filepath of orderInferredStylesheets(inferredStyles, explicitStylePaths)) {
 		dependencies.push(
@@ -232,19 +219,4 @@ export function collectComponentDependencies(
 		dependencies,
 		lazyScriptsByConfig,
 	};
-}
-
-function createModuleDependencies(modulesMap: Map<string, Set<string> | null>): AssetDefinition[] {
-	return Array.from(modulesMap.entries()).map(([from, importsSet]) => {
-		const imports = importsSet ? Array.from(importsSet) : undefined;
-		return AssetFactory.createContentScript({
-			position: 'head',
-			name: createModuleScriptName(from, imports),
-			content:
-				imports && imports.length > 0
-					? createNamedImportModuleSource(from, imports)
-					: createNamespaceImportModuleSource(from),
-			attributes: createModuleScriptAttributes(),
-		});
-	});
 }

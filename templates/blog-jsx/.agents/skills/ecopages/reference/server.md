@@ -55,7 +55,7 @@ When a route declares `schema.body`, core parses `application/json`, `text/plain
 
 On the Ecopages server (Node or Bun), `new URL(request.url).origin` is the `Host` the visitor sent, so a handler can build absolute links and compare `Origin` with it. A request whose host is not allowed never reaches a handler: it gets HTTP 400, and so does a WebSocket upgrade. `allowedHosts` in `defineConfig` lists the allowed hostnames and `*.example.com` wildcards. The allowed hosts are the `baseUrl` host plus `allowedHosts`, which adds to it and never replaces it. `ecopages dev` and `ecopages preview` also allow `localhost`, its subdomains and IP addresses, and `ecopages start` allows only the list (set `ECOPAGES_BASE_URL` on the running server, and add `localhost` for a health check). `allowedHosts: true` turns the host check off and is unsafe; a request with no usable `Host` is refused either way. A WebSocket upgrade whose `Origin` is not the request origin (a page of another site) is refused with HTTP 403; one without `Origin` passes. `X-Forwarded-Host` and `X-Forwarded-Proto` count only with `trustProxy` in `defineConfig`: `true` for both, or `{ host: true }` / `{ proto: true }` for one, each safe only behind a proxy you control that overwrites that header. `app.fetch()` keeps the URL it is given.
 
-Core checks unsafe HTTP methods before validation, middleware and body reads. `GET`, `HEAD`, `OPTIONS` and `QUERY` pass. An exact `Origin` in `csrf.trustedOrigins` passes. Otherwise `Sec-Fetch-Site` must be `same-origin` or `none` if present. Without it, `Origin` must equal the origin of `request.url`. Requests with neither header get HTTP 403 unless the route sets `crossSite: 'allow-non-browser'`, for example an authenticated webhook. `crossSite: false` disables the check for one handler. `csrf: false` disables it for the app and is unsafe with browser credentials. Behind a TLS proxy set `trustProxy: { proto: true }`.
+Core checks unsafe HTTP methods before validation, middleware and body reads. `GET`, `HEAD`, `OPTIONS` and `QUERY` pass. An exact `Origin` in `csrf.trustedOrigins` passes. Otherwise `Sec-Fetch-Site` must be `same-origin` or `none` if present. Without it, `Origin` must equal the origin of `request.url`. Requests with neither header get HTTP 403 unless the route sets `crossSite: 'allow-non-browser'`, for example an authenticated webhook. `crossSite: false` disables the check for one handler. `csrf: false` disables it for the app and is unsafe with browser credentials. Behind a TLS proxy set `trustProxy: { proto: true }`. On Node, HTTP errors sent during an unfinished upload close the connection.
 
 A request that fails `schema` answers HTTP 400 with `{ error: 'Validation failed', issues }`. Give the route `onInvalid(issues, ctx)` (in a define helper, an endpoint file export or the `app.get()` options) to answer it yourself, for example `response.redirect('/cart?notice=invalid', 303)` for an HTML form. `params`, `query` and `headers` are checked before middleware and the body after it, so for a body failure `onInvalid` sees the middleware locals and an unset `body`.
 
@@ -113,7 +113,7 @@ export const loginRedirect = defineGet({
 
 ## Registering handlers
 
-Register prebuilt `defineApiHandler` / `defineGet` declarations with `app.add()` and groups with `app.group()`. Use `app.get(path, handler)` for an Explicit Route defined inline in `app.ts`. For `app.onError`, `HttpError` (`@ecopages/core/errors`), `app.static`, `app.notFound` and `app.serverError`, see [/docs-llm/server/explicit-routing.md](/docs-llm/server/explicit-routing.md).
+Register prebuilt `defineApiHandler` / `defineGet` declarations with `app.add()` and groups with `app.group()`. Use `app.get(path, handler)` for an Explicit Route defined inline in `app.ts`. For `app.onError`, `HttpError` (`@ecopages/core/errors`), `app.static`, `app.notFound` and `app.serverError`, see [/docs/server/explicit-routing.md](/docs/server/explicit-routing.md).
 
 ```typescript
 import { createApp } from '@ecopages/core/create-app';
@@ -145,11 +145,12 @@ export const GET = defineGet({
 - A method the file does not export answers `405` with an `Allow` header. `HEAD` is not answered from `GET`, and `OPTIONS` is not added; export `OPTIONS` for a CORS preflight.
 - A missing method export, a non-handler export, a handler built for another method, or a set `path` fails `ecopages build`; in dev, the file's first request answers `500`. The build imports each file, so its top-level code runs at build time.
 - Two files on the same route fail at startup, whatever the parameter names.
-- A URL that ends in a static file extension (`feed.xml`, `report.json`) cannot be an endpoint file; register it as an Explicit Route in `app.ts`.
+- A route can carry a literal file extension: a static name (`feed.xml.api.ts` serves `/feed.xml`), a suffix after a param (`[handle].md.api.ts` serves `/products/<handle>.md`), or a suffixed catch-all (`[...slug].md.api.ts` serves nested paths like `/docs/core/routing.md`). An endpoint that lists `paths` (same shape as a Page's) writes each listed path at build and serves the written file for GET and HEAD in production; its GET must be plain (no middleware or schema). The route must not collide with a `public/` asset: both the build and dev fail naming the file and the asset.
+- In server deployments and dev, a request whose `Accept` prefers `text/markdown` over `text/html` (respecting q-values) gets the response of the matching `.md` route when one exists, and every response for a path that has a twin carries `Vary: Accept`.
 - An Explicit Route on the same URL answers its methods first, and startup warns.
 - Dev reloads the file on save. The build emits the server bundle (`dist/server/`) for `ecopages start`; `ecopages preview` does not serve endpoints.
 
-Full rules: [/docs-llm/server/endpoint-files.md](/docs-llm/server/endpoint-files.md).
+Full rules: [/docs/server/endpoint-files.md](/docs/server/endpoint-files.md).
 
 ## Pages vs views
 

@@ -3,7 +3,7 @@ import type { EcoBuildPlugin } from './build-types.ts';
 export type AssetSource = 'content' | 'file' | 'node-module';
 export type AssetKind = 'script' | 'stylesheet';
 export type AssetPosition = 'head' | 'body';
-export type AssetPackageRole = 'page-script' | 'page-style' | 'keep-separate' | 'dynamic-chunk';
+export type AssetPackageRole = 'page-script' | 'page-style' | 'page-module' | 'keep-separate' | 'dynamic-chunk';
 
 export type GroupedScriptBundle = {
 	id: string;
@@ -58,6 +58,15 @@ export interface ScriptAsset extends BaseAsset {
 	 * @default false
 	 */
 	excludeFromHtml?: boolean;
+	/**
+	 * Preloads the output with `<link rel="modulepreload">` instead of a `<script>` tag, when it is excluded from the HTML.
+	 *
+	 * @remarks
+	 * For a module another script imports by URL, such as a Page module a bootstrap loads. The fetch then starts
+	 * with the document instead of after the importer has run. In production the link also covers the static chunks
+	 * the app-wide build recorded for the entry.
+	 */
+	preload?: boolean;
 }
 
 export interface StylesheetAsset extends BaseAsset {
@@ -65,14 +74,18 @@ export interface StylesheetAsset extends BaseAsset {
 	inline?: boolean;
 }
 
+/**
+ * A script written into the document as authored: a classic script, or a data script such as `application/json`.
+ *
+ * @remarks
+ * No processor reads it, and neither a cache nor the production asset ledger records it: it is a function of the
+ * declaration that holds it, so `ecopages start` writes it from the declaration it reads. It is never bundled or
+ * rewritten, so it cannot import. Build one with `AssetFactory.createInlineScript`.
+ */
 export interface ContentScriptAsset extends ScriptAsset {
 	source: 'content';
 	content: string;
 	name?: string;
-}
-
-export interface InlineContentScriptAsset extends ContentScriptAsset {
-	inline: true;
 }
 
 export interface ContentStylesheetAsset extends StylesheetAsset {
@@ -134,10 +147,8 @@ export interface InlineNodeModuleScriptAsset extends NodeModuleScriptAsset {
 	inline: true;
 }
 
-export interface JsonScriptAsset extends ScriptAsset {
-	source: 'content';
-	content: string;
-}
+/** A data script: a content script whose `type` attribute names a data type, such as `application/json`. */
+export type JsonScriptAsset = ContentScriptAsset;
 
 export type ProcessedAsset = {
 	filepath?: string;
@@ -149,6 +160,10 @@ export type ProcessedAsset = {
 	attributes?: Record<string, string>;
 	inline?: boolean;
 	excludeFromHtml?: boolean;
+	/** See {@link ScriptAsset.preload}. */
+	preload?: boolean;
+	/** The public URLs of the static chunks the app-wide build recorded for a preloaded entry. */
+	preloadImports?: string[];
 	packageRole?: AssetPackageRole;
 	groupedBundle?: GroupedScriptBundle;
 	bundledSourceFilepaths?: string[];

@@ -6,35 +6,14 @@ import { parseModuleSource } from '@ecopages/core/build';
 import { analyzeReachability } from './reachability-analyzer.ts';
 import { collectServerOnlyPageCode } from './ast-transform-eco-page.ts';
 import { collectImportTransformEdits } from './ast-transform-walk-imports.ts';
-import { walkAstNodes } from './ast-walk.ts';
 import { planStrippedImportCleanup } from './ast-transform-stripped-imports.ts';
 import { applySourceEdits } from './ast-transform-import-edits.ts';
 import type { ParseResult } from 'oxc-parser';
-import {
-	mergeDeclaredModulesMap,
-	parseDeclaredModules,
-	type RequestedExportRules,
-} from './specifier-classification.ts';
-
-function collectLocalDeclaredModules(program: any): string[] {
-	const localDeclared: string[] = [];
-
-	walkAstNodes(program, (node) => {
-		if (node.type === 'Property' && node.key?.name === 'modules' && node.value?.type === 'ArrayExpression') {
-			for (const el of node.value.elements) {
-				if ((el.type === 'StringLiteral' || el.type === 'Literal') && typeof el.value === 'string') {
-					localDeclared.push(el.value);
-				}
-			}
-		}
-	});
-
-	return localDeclared;
-}
+import type { RequestedExportRules } from './specifier-classification.ts';
 
 /**
  * Parses a module using Oxc AST and removes what must not reach the browser: forbidden imports,
- * named imports outside the declared rules, server-only Page options, and the top-level code the
+ * server-only Page options, and the top-level code the
  * browser module does not need that only removed code used or that uses a removed import.
  *
  * @remarks
@@ -47,7 +26,6 @@ function collectLocalDeclaredModules(program: any): string[] {
 export function transformModuleImports(
 	source: string,
 	filename: string,
-	globallyAllowed: Map<string, Set<string> | '*'>,
 	requestedExports: RequestedExportRules | undefined,
 	parsed?: ParseResult['program'],
 ): { transformed: string; modified: boolean } {
@@ -60,9 +38,6 @@ export function transformModuleImports(
 		}
 	}
 
-	const localDeclared = collectLocalDeclaredModules(program);
-	const locallyAllowed = parseDeclaredModules(localDeclared);
-	const allowedMap = mergeDeclaredModulesMap(globallyAllowed, locallyAllowed);
 	const reachability = analyzeReachability(source, filename, program, requestedExports);
 
 	const strippedBindings = new Map<string, string>();
@@ -70,7 +45,6 @@ export function transformModuleImports(
 	const importEdits = collectImportTransformEdits(program, {
 		filename,
 		reachability,
-		allowedMap,
 		strippedBindings,
 		editedImports,
 	});

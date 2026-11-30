@@ -814,14 +814,64 @@ describe('RouteRegistry', () => {
 			}
 		});
 
-		test.each([['feed.xml.api.ts'], ['feed.xml.api.js']])(
-			'rejects the endpoint file %p whose pathname ends in a known static file extension',
-			async (file) => {
-				await writePages([file]);
+		test('matches literal, suffixed catch-all, and ordinary routes without intercepting asset requests', async () => {
+			await writePages(['feed.xml.api.ts', 'docs/[...slug].md.api.ts', 'docs/[...slug].tsx']);
+			const registry = createRegistry({ pagesDir, templatesExt: ['.tsx'] });
+			await registry.init();
+			const match = (pathname: string) => registry.matchRequest(`http://localhost:3000${pathname}`);
 
-				await expect(createRegistry({ pagesDir, templatesExt: ['.tsx'] }).init()).rejects.toThrow(
-					`${path.join(pagesDir, file)}: the endpoint "/feed.xml" ends in a static file extension, so no request reaches it. Register that URL in app.ts instead.`,
-				);
+			expect(match('/feed.xml')?.templateRoute.role).toBe('endpoint');
+			expect(match('/docs/install/local.md')).toMatchObject({
+				params: { slug: ['install', 'local'] },
+				templateRoute: { pathname: '/docs/[...slug].md', role: 'endpoint' },
+			});
+			expect(match('/docs/install/local')?.templateRoute.role).toBe('page');
+			expect(match('/docs/icon.svg')).toBeNull();
+		});
+
+		test.each([
+			['.md', '/notes/install/local.md'],
+			['', '/notes/install/local'],
+		])('ranks overlapping routes with the one route order, with extension %p', async (extension, requestPath) => {
+			await writePages([`[area]/[name]/[part]${extension}.api.ts`, `notes/install/[...slug]${extension}.api.ts`]);
+			const registry = createRegistry({ pagesDir, templatesExt: ['.tsx'] });
+			await registry.init();
+
+			expect(registry.matchRequest(`http://localhost:3000${requestPath}`)?.templateRoute.pathname).toBe(
+				`/[area]/[name]/[part]${extension}`,
+			);
+		});
+
+		test('ranks routes that claim an extension left to right, as every other route', async () => {
+			await writePages(['[area]/docs/install.md.api.ts', 'notes/[name]/[part].md.api.ts']);
+			const registry = createRegistry({ pagesDir, templatesExt: ['.tsx'] });
+			await registry.init();
+
+			expect(registry.matchRequest('http://localhost:3000/notes/docs/install.md')?.templateRoute.pathname).toBe(
+				'/notes/[name]/[part].md',
+			);
+		});
+
+		test.each([false, true])(
+			'names the file route and the public asset it would claim in build mode %s',
+			async (buildMode) => {
+				const publicDir = fileSystem.mkdtemp(path.join(fileSystem.tempDir(), 'eco-public-'));
+				try {
+					await writePages(['docs/[...slug].md.api.ts']);
+					const asset = path.join(publicDir, 'docs/.guide/install.md');
+					fileSystem.write(asset, 'public markdown');
+					const registry = createRegistry({
+						pagesDir,
+						templatesExt: ['.tsx'],
+						buildMode,
+						appConfig: { ...appConfig, absolutePaths: { publicDir } } as EcoPagesAppConfig,
+					});
+					await expect(registry.init()).rejects.toThrow(
+						`${path.join(pagesDir, 'docs/[...slug].md.api.ts')} and ${asset} both claim "/docs/.guide/install.md"`,
+					);
+				} finally {
+					fileSystem.remove(publicDir);
+				}
 			},
 		);
 

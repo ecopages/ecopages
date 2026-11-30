@@ -59,12 +59,68 @@ export type VendorImport = {
 };
 
 /** A module specifier and, for a static import or re-export with a source, the declaration that holds it. */
-type SpecifierSite = {
-	literal: StringLiteralNode;
-	declaration?: Record<string, unknown>;
+export type ImportSite = {
+	specifier: string;
+	/** The bounds of the specifier literal, for rewriters that replace it. */
+	literal: { start: number; end: number };
+	/** `true` for a type-only import or re-export, which carries no runtime import. */
+	isTypeOnly: boolean;
 	/** The `import(...)` call of a dynamic import. */
 	expression?: { start: number; end: number };
+	/** The declaration node, for rewriters that edit it. */
+	declaration?: Record<string, unknown>;
 };
+
+/** The import, re-export and literal dynamic import sites of a parsed module. */
+export function collectImportSites(program: unknown): readonly ImportSite[] {
+	const sites: ImportSite[] = [];
+	const walk = (node: unknown): void => {
+		if (!isRecord(node)) {
+			return;
+		}
+
+		if (
+			node.type === 'ImportDeclaration' ||
+			node.type === 'ExportNamedDeclaration' ||
+			node.type === 'ExportAllDeclaration'
+		) {
+			const literal = readStringLiteral(node.source);
+			if (literal) {
+				sites.push({
+					specifier: literal.value,
+					literal: { start: literal.start, end: literal.end },
+					isTypeOnly: node.importKind === 'type' || node.exportKind === 'type',
+					declaration: node,
+				});
+			}
+		}
+
+		if (node.type === 'ImportExpression') {
+			const literal = readStringLiteral(node.source);
+			if (literal && typeof node.start === 'number' && typeof node.end === 'number') {
+				sites.push({
+					specifier: literal.value,
+					literal: { start: literal.start, end: literal.end },
+					isTypeOnly: false,
+					expression: { start: node.start, end: node.end },
+				});
+			}
+		}
+
+		for (const value of Object.values(node)) {
+			if (Array.isArray(value)) {
+				for (const child of value) {
+					walk(child);
+				}
+			} else {
+				walk(value);
+			}
+		}
+	};
+
+	walk(program);
+	return sites;
+}
 
 type ResolvedSpecifier = {
 	specifier: string;
@@ -157,54 +213,19 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 }> {
 	const normalizedSource = path.resolve(options.sourcePath);
 	const dependencies = new Set<string>();
-	const sites: SpecifierSite[] = [];
 
 	const parseResult = parseModuleSource(normalizedSource, options.code, {
 		sourceType: 'module',
 		lang: path.extname(normalizedSource).endsWith('x') ? 'tsx' : 'ts',
 	});
 
-	const walk = (node: unknown): void => {
-		if (!isRecord(node)) {
-			return;
-		}
-
-		if (
-			node.type === 'ImportDeclaration' ||
-			node.type === 'ExportNamedDeclaration' ||
-			node.type === 'ExportAllDeclaration'
-		) {
-			const literal = readStringLiteral(node.source);
-			if (literal) {
-				sites.push({ literal, declaration: node });
-			}
-		}
-
-		if (node.type === 'ImportExpression') {
-			const literal = readStringLiteral(node.source);
-			if (literal && typeof node.start === 'number' && typeof node.end === 'number') {
-				sites.push({ literal, expression: { start: node.start, end: node.end } });
-			}
-		}
-
-		for (const value of Object.values(node)) {
-			if (Array.isArray(value)) {
-				for (const child of value) {
-					walk(child);
-				}
-			} else {
-				walk(value);
-			}
-		}
-	};
-
-	walk(parseResult.program);
+	const sites = collectImportSites(parseResult.program);
 
 	const edits: ImportEdit[] = rewriteWorkerUrls(parseResult.program, options, normalizedSource, dependencies);
 	const resolvedSpecifiers = await Promise.all(
 		sites.map((site) =>
 			resolveImportSpecifier({
-				specifier: site.literal.value,
+				specifier: site.specifier,
 				sourcePath: normalizedSource,
 				srcDir: options.srcDir,
 				projectRoot: options.projectRoot,
@@ -230,7 +251,7 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 			edits.push(interop);
 			continue;
 		}
-		if (resolved.specifier === site.literal.value) {
+		if (resolved.specifier === site.specifier) {
 			continue;
 		}
 
@@ -328,7 +349,7 @@ function readName(node: unknown): string | undefined {
  * keeps its form.
  */
 function rewriteCommonJsSite(
-	site: SpecifierSite,
+	site: ImportSite,
 	quotedSpecifier: string,
 	index: number,
 	sourcePath: string,

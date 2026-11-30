@@ -13,6 +13,7 @@ import {
 } from '../../../build/server-bundle-deploy-manifest.ts';
 import { EMITTED_ECO_CONFIG_FILENAME, resolveEcoConfigPath } from '../../../config/resolve-eco-config-path.ts';
 import { loadEcoPagesConfig } from '../../../config/load-eco-config.ts';
+import { importPagesUnifiedGraphModule } from '../../../build/cache/pages-unified-graph-build.ts';
 import { SERVER_BUNDLE_FILENAME } from '../../../utils/resolve-entry-file.ts';
 import { ServerStaticBuilder } from './server-static-builder.ts';
 import type { RouteRegistry } from '../../../router/server/route-registry.ts';
@@ -94,6 +95,81 @@ describe('build → start contract', () => {
 
 		const resolvedEntry = resolveProductionServerEntry(rootDir, 'dist');
 		assert.equal(resolvedEntry, serverEntryPath);
+	});
+
+	it('emits imported views before loading a Page and keeps the Page module beside its serverFiles', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const rootDir = fileSystem.realpath(fileSystem.mkdtemp(path.join(fileSystem.tempDir(), 'eco-decision-')));
+		tempDirs.push(rootDir);
+		const pagePath = path.join(rootDir, 'src/pages/index.ts');
+		const viewPath = path.join(rootDir, 'src/pages/latest.html');
+		fileSystem.write(path.join(rootDir, 'app.ts'), 'export const loadView = () => import("./src/handler.ts");');
+		fileSystem.write(path.join(rootDir, 'src/handler.ts'), 'export { default } from "./pages/latest.html";');
+		fileSystem.write(viewPath, '<h1>Latest</h1>');
+		fileSystem.write(path.join(rootDir, 'src/data/policy.txt'), 'revalidate');
+		fileSystem.write(
+			pagePath,
+			`import { readFileSync } from 'node:fs';
+			const policy = readFileSync(new URL('./policy.txt', import.meta.url), 'utf8');
+			export const moduleDir = import.meta.dirname;
+			export default Object.assign(() => '', { cache: policy === 'revalidate' ? () => ({ revalidate: 60 }) : 'static' });`,
+		);
+		const corePackageDir = path.join(rootDir, 'node_modules/@ecopages/core');
+		fileSystem.write(
+			path.join(corePackageDir, 'package.json'),
+			JSON.stringify({
+				name: '@ecopages/core',
+				type: 'module',
+				exports: { './view-reference': './view-reference.js' },
+			}),
+		);
+		fileSystem.write(
+			path.join(corePackageDir, 'view-reference.js'),
+			'export const createViewReference = (filePath) => ({ filePath });',
+		);
+		const appConfig = await finalizeEcoPagesConfig(
+			{ rootDir, serverFiles: ['src/data/policy.txt'] },
+			{ globalScriptResolution: 'browser-build' },
+		);
+		const { serverOutdir, manifestPath } = getServerBundleOutputPaths(appConfig);
+		const runtime = requireAppRuntime(appConfig);
+		const loadPage = () =>
+			importPagesUnifiedGraphModule<{ default: unknown; moduleDir: string }>(appConfig, pagePath);
+		const loadedPages: Array<NonNullable<Awaited<ReturnType<typeof loadPage>>>> = [];
+		const builder = new ServerStaticBuilder({
+			appConfig,
+			runtime,
+			staticSiteGenerator: { run: async () => {} } as unknown as StaticSiteGenerator,
+			serveOptions: {},
+			entryFile: 'app.ts',
+		});
+
+		await builder.build(undefined, {
+			router: {
+				templateRoutes: [{ kind: 'exact', role: 'page', pathname: '/', filePath: pagePath }],
+			} as unknown as RouteRegistry,
+			routeRendererFactory: {
+				getPageRenderer: () => ({
+					loadPageModule: async () => {
+						assert.ok(await importPagesUnifiedGraphModule(appConfig, viewPath));
+						assert.equal(fileSystem.exists(manifestPath), false);
+						const loadedPage = await loadPage();
+						assert.ok(loadedPage);
+						loadedPages.push(loadedPage);
+						return loadedPage;
+					},
+				}),
+			} as unknown as StaticGenerationRendererResolver,
+			importServerModule: async () => ({}),
+		});
+
+		const publishedPage = await loadPage();
+		assert.ok(publishedPage);
+		assert.equal(path.resolve(publishedPage.moduleDir), path.resolve(serverOutdir));
+		assert.equal(loadedPages.length, 1);
+		assert.equal(publishedPage, loadedPages[0]);
+		assert.equal(fileSystem.readFileSync(path.join(serverOutdir, 'policy.txt')), 'revalidate');
+		assert.equal(resolveProductionServerEntry(rootDir, 'dist'), path.join(serverOutdir, SERVER_BUNDLE_FILENAME));
 	});
 
 	it('defaults omitted rootDir to the project cwd after emitting the config', async () => {

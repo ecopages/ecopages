@@ -6,6 +6,8 @@ import { isEcopagesEnvEnabled } from '../../env.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { startupTrace } from '../../diagnostics/startup-trace.ts';
 import { DevTransformBundler } from './dev-transform-bundler.ts';
+import { collectImportSites } from './dev-transform-import-rewriter.ts';
+import { parseModuleSource } from '../../cache/module-parse-cache.ts';
 import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
 import { DevTransformInstallStamp } from './dev-transform-install-stamp.ts';
 import { getStylesheetKinds, type StylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
@@ -13,6 +15,7 @@ import { RESOLVED_ASSETS_DIR } from '../../constants.ts';
 import { compileStylesheetModule } from '../../assets/asset-processing-service/processors/stylesheet/stylesheet-module.ts';
 import { resolveWorkspacePackageWatchRoots } from '../../watchers/workspace-package-watch-roots.ts';
 import { resolveDevTransformModuleSourcePath, resolveDevTransformModuleUrl } from './dev-transform-url.ts';
+import { scanBrowserGraphEntries, type BrowserGraphScan } from './dev-browser-graph-scan.ts';
 import type { DevTransformBundleContributor } from './types.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 
@@ -65,6 +68,8 @@ export class DevTransformServer {
 	private readonly extraModuleRoots: readonly string[];
 	private readonly stylesheetKinds: StylesheetKinds;
 	private readonly installStamp: DevTransformInstallStamp;
+	/** The browser graph scan of the current startup, or `undefined` before it ran or after it was invalidated. */
+	private browserGraphScan?: BrowserGraphScan;
 
 	constructor(options: DevTransformServerOptions) {
 		this.appConfig = options.appConfig;
@@ -120,7 +125,47 @@ export class DevTransformServer {
 	}
 
 	/**
-	 * Rewrites the imports of a module the browser loads as written, such as an unbundled content script.
+	 * Scans the app's browser module graph and builds the complete vendor graph before the first response.
+	 *
+	 * @remarks
+	 * The scan enumerates the bare imports of every entry file the caller provides, typically the Filesystem
+	 * Pages and the `.script.` files under the app source, and joins them with the entries the Integration
+	 * contributors declare and the previous process persisted. Every graph then builds once, so the first
+	 * response is served from the complete graph and no open page reloads for packages that were there all
+	 * along.
+	 *
+	 * After the warmup, a module whose source is unchanged since the scan is enumerated: an import that
+	 * resolves to an entry the graph does not have fails with the enumeration error instead of rebuilding.
+	 * A module that changed, or one the scan could not read, keeps the previous behaviour and may add
+	 * entries when it is first served.
+	 */
+	async warmupBrowserGraph(options: { entryFiles: readonly string[] }): Promise<void> {
+		const scan = await scanBrowserGraphEntries({
+			projectRoot: this.appConfig.rootDir,
+			entryFiles: options.entryFiles,
+		});
+		this.browserGraphScan = scan;
+		this.vendorRegistry.addEntrySources(scan.entrySources);
+		if (scan.unreadable.length > 0) {
+			appLogger.warn(
+				`[dev-transform] The browser graph scan could not read ${scan.unreadable.length} module(s); their package imports are discovered on first load:\n${scan.unreadable.join('\n')}`,
+			);
+		}
+		await this.vendorRegistry.prebuildGraphs();
+		appLogger.debug(
+			`[dev-transform] Browser graph warmup enumerated ${scan.entrySources.length} bare imports across ${scan.visited.size} modules (${scan.unreadable.length} unreadable)`,
+		);
+	}
+
+	/** Whether the scan enumerated `sourcePath` and its source is unchanged since. */
+	private enumeratedFrom(sourcePath: string, sourceHash: string): string | undefined {
+		return this.browserGraphScan?.visited.get(path.resolve(sourcePath)) === sourceHash
+			? path.resolve(sourcePath)
+			: undefined;
+	}
+
+	/**
+	 * Rewrites the imports of browser ESM `code`, as the dev transform server does for a module it serves.
 	 *
 	 * @remarks
 	 * The rules are those of a transpiled module: a bare import becomes its vendor URL, with named imports of a
@@ -130,6 +175,21 @@ export class DevTransformServer {
 	async rewriteImports(code: string, importerPath: string): Promise<string> {
 		const rewritten = await this.bundler.rewriteImports(code, importerPath);
 		return rewritten.code;
+	}
+
+	/**
+	 * Returns the URL a bare import of `specifier` from the module at `importerPath` is served at.
+	 *
+	 * @remarks
+	 * It is the URL the import rewriter writes, so a script that links the package shares one module instance with
+	 * the modules that import it.
+	 */
+	async resolveImportUrl(specifier: string, importerPath: string): Promise<string> {
+		const source = `import ${JSON.stringify(specifier)};`;
+		const { code } = await this.bundler.rewriteImports(source, importerPath);
+		const [site] = collectImportSites(parseModuleSource(importerPath, code, { lang: 'js' }).program);
+		if (!site) throw new Error(`[dev-transform] Could not resolve ${specifier} from ${importerPath}.`);
+		return site.specifier;
 	}
 
 	private async resolveVendorBundlePlugins(): Promise<readonly EcoBuildPlugin[]> {
@@ -182,6 +242,7 @@ export class DevTransformServer {
 		this.cache.clear();
 		this.failedSources.clear();
 		this.sourceGenerations.clear();
+		this.browserGraphScan = undefined;
 		this.vendorRegistry.invalidateAll();
 	}
 
@@ -324,7 +385,9 @@ export class DevTransformServer {
 			fileSystem.hash(normalized) !== sourceHash;
 		const compile: Promise<{ code: string; dependencies?: string[] }> = isStylesheet
 			? this.compileStylesheet(normalized)
-			: this.bundler.transpileModule(normalized, variant);
+			: this.bundler.transpileModule(normalized, variant, {
+					enumeratedFrom: this.enumeratedFrom(normalized, sourceHash),
+				});
 		const promise = compile
 			.then((result) => {
 				if (isStale()) {

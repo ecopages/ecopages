@@ -66,7 +66,22 @@ export default eco.page({
 
 Name a browser script `<name>.script.ts` (or `.tsx`, `.js`, `.jsx`). The suffix declares a browser module and keeps the file out of routing, so it can sit beside the component or in `src/pages`. It attaches nothing by itself: a script reaches a page only when `dependencies.scripts` lists it, or an HTML Page loads it with `<script src>`. See [Files that are not routes](/docs/core/routing#files-that-are-not-routes).
 
-Browser scripts can import a local JSON file as an ES module. Its default export is the JSON value, and an object’s properties are available as named exports. Editing the file in development updates the scripts that import it. Write the import without `with { type: 'json' }`: the development server answers with a JavaScript module, so the attribute fails in the browser.
+Browser scripts can import a local JSON file as an ES module. Its default export is the JSON value, and an object’s properties are available as named exports. Editing the file in development updates the scripts that import it.
+
+## Inline scripts that run before first paint
+
+A script entry with `content` instead of `src` is written into the document `<head>` exactly as authored, as a classic script, so it runs before the page paints. Use it for what must happen first, such as applying a stored theme from the Html shell:
+
+```tsx
+const themeScript = `document.documentElement.dataset.theme = localStorage.getItem('theme') ?? 'light';`;
+
+const HtmlTemplate = eco.html({
+	dependencies: { scripts: [{ content: themeScript }] },
+	render: ({ children }) => <html>{children}</html>,
+});
+```
+
+The text is never bundled or processed, so it cannot import anything. Ecopages rejects `import`, `export`, `import()`, `import.meta`, a top-level `await` and a `type` attribute, naming the file; move code that needs a module into a `.script.ts` file and declare it with `src`. `content` cannot combine with `src`, `lazy` or `ssr`. The script runs again only when a client navigation brings a head that does not hold it already, so write it to be safe to run twice.
 
 ## Lazy browser scripts
 
@@ -82,7 +97,9 @@ dependencies: {
 
 ### Bare imports in browser modules
 
-On React sites, a bare side-effect import (`import '@scope/pkg/define-element'`) in a component, page, layout, script or helper stays in the browser bundle, whichever folder the file is in. Only `.server` modules and Node built-ins (`node:fs` or `fs`) are removed from the browser build. A server-only package such as `pg` stays, and the build fails with a `[browser-build] Node builtin` error that names your module, the chain of packages to the built-in and the `.server` fix. Stylesheet imports are delivered by Ecopages as CSS. `dependencies.modules` is not needed to keep a bare import.
+On React sites, a bare side-effect import (`import '@scope/pkg/define-element'`) in a component, page, layout, script or helper stays in the browser bundle, whichever folder the file is in. Only `.server` modules and Node built-ins (`node:fs` or `fs`) are removed from the browser build. A server-only package such as `pg` stays, and the build fails with a `[browser-build] Node builtin` error that names your module, the chain of packages to the built-in and the `.server` fix. Stylesheet imports are delivered by Ecopages as CSS.
+
+Bundled Browser Script files can import local JSON as ES modules, including `import data from './data.json' with { type: 'json' }`. In development, changing the JSON gives the importer a new module URL.
 
 ### Troubleshooting custom element SSR
 

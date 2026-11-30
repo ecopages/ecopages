@@ -233,15 +233,16 @@ The router uses a **pluggable adapter pattern** that separates concerns:
 **ReactRouterAdapter Interface:**
 
 ```typescript
-interface ReactRouterAdapter {
+interface ReactRouterAdapter<TOptions = unknown> {
 	name: string;
-	importPath: string;
-	components: { router: string; pageContent: string };
-	getRouterProps(page: string, props: string): string;
+	/** Package specifier of a static module that calls `bootPage` from `@ecopages/react/page-hydration`. */
+	bootstrap: string;
+	/** JSON-serializable options, which the bootstrap reads from the page data as `data.router`. */
+	options?: TOptions;
 }
 ```
 
-This allows for alternative router implementations while keeping the core integration simple.
+A custom router ships one bootstrap module that hydrates the Page named by the page data and builds its own tree in `createTree(Page, data)`, where `data.router` is typed by `bootPage<TOptions>`; `@ecopages/react-router/page-bootstrap` is the EcoPages one. No code is generated. This allows for alternative router implementations while keeping the core integration simple.
 
 ## Comparison with Browser Router
 

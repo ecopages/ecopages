@@ -11,6 +11,7 @@ sources:
   - packages/core/src/build/production-route-list.ts
   - packages/core/src/adapters/shared/runtime/server-route-handler.ts
   - packages/core/src/adapters/shared/http/endpoint-route-handler.ts
+  - packages/core/src/adapters/shared/http/markdown-negotiation.ts
   - packages/core/src/adapters/shared/http/api-request-pipeline.ts
   - packages/core/src/adapters/shared/http/run-middleware-chain.ts
   - packages/core/src/adapters/shared/http/file-route-middleware-pipeline.ts
@@ -39,20 +40,20 @@ sources:
 - The kind comes from the path inside the pages directory, so brackets in the project path do not make routes dynamic.
 - `utils/file-roles.ts` is the one definition of file roles: `<name>.<role>.<ext>` with `api`, `server` or `script` as the role and `.ts`, `.tsx`, `.js` or `.jsx` as the extension. `ENDPOINT_FILE_EXTENSIONS` (the `api` suffixes) is shared with config finalization, which rejects an Integration that registers any role suffix. An endpoint drops the whole marker, so `users.api.tsx` is the endpoint `/users` even when `.tsx` is a template extension.
 - The scan skips, before it matches a template extension, every `.server.*` and `.script.*` file and every file with a `_`-prefixed path segment under the pages directory (`isPrivatePath()`). They are never routes, so they can sit beside Pages. The client graph and the Rolldown browser build read the `.server` boundary from the same module (`isServerOnlyModuleSpecifier()`).
-- An endpoint has no Integration owner, Layout, Cache Strategy or `paths`, and its dynamic segments need no `acceptsParams`. Static expansion, the sitemap and the browser-graph prebuild read `page` routes only.
+- An endpoint has no Integration owner, Layout or Cache Strategy, and its dynamic segments need no `acceptsParams`; it may export `paths` only when its route has a literal file extension (see Endpoint files at request time). Static expansion, the sitemap and the browser-graph prebuild read `page` routes only.
 
 Discovery fails, naming the files, when:
 
 - two files produce the same route, whatever their parameter names: `segmentPathPatternKey()` drops names and syntax, so `blog/[slug].tsx` and `blog/[id].api.ts` collide;
 - a role segment sits anywhere but directly before a script extension (`card.server.kita.tsx`, `nav.script.lit.tsx`, `users.api.html`), because the file would be a server-only module or a Page of that Integration and the build will not pick one (`findMisplacedRole()`); a private file is exempt; the router checks route files, and every Rolldown build also runs `createFileRoleGrammarPlugin`, which fails any compiled module outside `node_modules` with the same rule, so `src/components/card.server.kita.tsx` fails the server and browser builds and a dev rebuild after a rename succeeds;
-- an endpoint's pathname ends in a known static file extension (`feed.xml.api.ts`), because the server never sends such a URL to a file route; the error points to `app.ts`;
+- a Filesystem Route claims a path a `public/` file also holds, such as `feed.xml.api.ts` beside `public/feed.xml`; `assertNoPublicAssetClash()` checks every public file when the routes are scanned and again when a public file is added or changed in dev, and the error names both files;
 - a dynamic Page belongs to an Integration with `acceptsParams: false`, such as `[slug].html`, because HTML Pages have no `paths` source.
 
 ## Matching
 
 The scan sorts routes once: `exact` first (`/` before the rest), then `dynamic`, then `catch-all`. Within the dynamic routes, and within the catch-alls, segments (a catch-all's prefix) are compared from left to right and an earlier literal wins over a parameter, so `/api/[id]` answers `/api/5` before `/[section]/[slug]`. On a tie the longer pattern wins, then pathname order, so the result does not depend on discovery order. Pages and endpoints share this one order.
 
-`matchRequest()` returns the first route that matches, with the requested pathname, Params and query. Each pattern is compiled once when the registry loads its routes (`compileSegmentPattern()`), so a request only compares segments. The server skips the registry for a pathname that ends in a known static extension (`hasKnownStaticExtension()`).
+`matchRequest()` returns the first route that matches, with the requested pathname, Params and query. Each pattern is compiled once when the registry loads its routes (`compileSegmentPattern()`), so a request only compares segments. A request whose last segment is a known static asset name (`isStaticAssetSegment()`) skips the route list, unless a route that claims a literal extension (`fileRouteMatchers`, the routes of the list above that claim one, in the same order) matches it first, so `/feed.xml` reaches `feed.xml.api.ts` and `/logo.png` still goes to the static fallback.
 
 The request pathname is normalized once (`normalizePathname` adds a leading slash and drops trailing ones; empty segments between repeated slashes are ignored), split on `/`, then each segment is decoded once, so an encoded slash stays inside its segment. A malformed percent escape throws an HTTP 400 error, subject to `app.onError`, even when no route would match. A catch-all also matches its bare prefix, with an empty array.
 
@@ -81,9 +82,13 @@ flowchart LR
 | `explicit` | `app.static` routes | `:name`, `[name]` | `:...name`, `[...name]` | segments joined with `/` |
 | `websocket` | `app.websocket` routes | `:name` | none | none |
 
-A parameter segment can end in a literal suffix, `:handle.md` or `[handle].md`. Parsing splits at the first dot of a colon param and after the first `]` of a bracket param; the suffix is decoded once, like a literal segment. A match needs the suffix and a non-empty name before it, and captures the name. A dot with nothing after it, or text after `]` that is not a dot suffix, leaves the segment a literal, and a suffix that holds `:`, `[` or `]` throws when the pattern compiles. A suffixed parameter scores 75 against 100 for a literal and 50 for a bare parameter, `segmentPathPatternKey()` keeps the suffix so `/blog/[slug].md` and `/blog/[slug]` are different routes, and `buildSegmentPath()` appends it. The registry orders a suffixed segment between a literal and a bare parameter the same way (`segmentPathLooseness()`). An endpoint file whose URL ends in a known static extension is refused, so `[handle].md.api.ts` fails the build, while an explicit route is tried first and answers it.
+A parameter segment can end in a literal suffix, `:handle.md` or `[handle].md`. Parsing splits at the first dot of a colon param and after the first `]` of a bracket param; the suffix is decoded once, like a literal segment. A match needs the suffix and a non-empty name before it, and captures the name. A dot with nothing after it, or text after `]` that is not a dot suffix, leaves the segment a literal, and a suffix that holds `:`, `[` or `]` throws when the pattern compiles. A suffixed parameter scores 75 against 100 for a literal and 50 for a bare parameter, `segmentPathPatternKey()` keeps the suffix so `/blog/[slug].md` and `/blog/[slug]` are different routes, and `buildSegmentPath()` appends it. The registry orders a suffixed segment between a literal and a bare parameter the same way (`segmentPathLooseness()`). A Filesystem Route takes the same grammar: `[handle].md.api.ts` serves `/products/linen-shirt.md`, and an explicit route is still tried first.
 
 API handlers and WebSocket routes are compiled once, when the server adapter is created and when the WebSocket upgrade handler is attached, and ordered by the specificity score of their compiled pattern; `app.static` routes keep declaration order. `buildSegmentPath()` is the inverse: it fills a pattern from Params one segment at a time, so a param `id` never rewrites `:idx` and a catch-all array becomes one segment per value. Static export and the registry share it. `parseSearchParams()` gives every route kind the same query shape: a repeated key becomes an array in order, a single value stays a string.
+
+## Content negotiation
+
+In a server deployment, a request for a Page path whose `Accept` header prefers `text/markdown` over `text/html` is answered by the route registered for the same path plus `.md`, when one exists (`prefersMarkdown()` in `markdown-negotiation.ts`). Quality values decide: an exact media range overrides `text/*` and `*/*` even at `q=0`, and a tie keeps HTML. Every response for a path that has such a twin carries `Vary: Accept` (`withVaryAccept()`), so a cache never mixes the two. A path without a twin is untouched, and a static host relies on the `.md` URLs alone.
 
 ## Static expansion
 
@@ -96,6 +101,8 @@ The registry runs no `paths()` during discovery. The static generator asks for e
 ## Endpoint files at request time
 
 A matched endpoint goes to `EndpointRouteHandler`, the one loader shared by requests and the build. It loads the file through the server-module loader Pages use: production imports the module `ecopages build` emitted, and a development save drops the cached module. It picks the export named after the request method and runs it with the registry's Params through `ApiRequestPipeline.execute`, so schemas, middleware and `app.onError` behave as for an Explicit Route. A method the file does not export answers 405 with `Allow` listing the exported methods in `API_HANDLER_METHODS` order.
+
+An endpoint that exports `paths` is written to the build output by `exportStaticResponses()`: for each listed Params it requests the `GET` handler and writes the body to the path's file under the output directory. The handler must have no middleware or schema and answer HTTP 200; the path must match this endpoint, hold no `/`, `\`, `.` or `..` segment, and not already exist in the output. In production, a `GET` or `HEAD` for a listed path serves that file.
 
 A load error (no method export, or one that is not a handler, is built for another method, or sets `path`) fails `ServerStaticBuilder.build()` after the server bundle is published and server modules are emitted, before static generation. Requests check it again, since development edits files between requests. An Explicit Route on an endpoint's pathname logs one warning per route and file pair; every registry init, including a development route refresh, checks again without repeating a pair already reported.
 

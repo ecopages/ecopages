@@ -535,6 +535,54 @@ describe('DevTransformVendorRegistry', () => {
 		expect(await changed?.text()).toContain('release = 22');
 	});
 
+	it('errors on an unknown import of a module the graph scan enumerated', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-strict');
+		for (const name of ['known-lib', 'unknown-lib']) {
+			writePackage(
+				path.join(modules, name),
+				name,
+				{ type: 'module', module: 'index.js' },
+				{ 'index.js': `export const marker = '${name}-code';\n` },
+			);
+		}
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const importer = path.join(config.absolutePaths.srcDir, 'page.tsx');
+		fs.mkdirSync(path.dirname(importer), { recursive: true });
+		fs.writeFileSync(importer, 'export const page = 1;\n');
+		registry.addEntrySources([{ specifier: 'known-lib', resolveDir: path.dirname(importer) }]);
+		await registry.resolveVendorUrl('known-lib');
+
+		await expect(
+			registry.resolveVendorImport('unknown-lib', importer, { enumeratedFrom: importer }),
+		).rejects.toThrow(/unknown-lib[\s\S]*page\.tsx/);
+
+		expect((await registry.resolveVendorImport('unknown-lib', importer)).url).toMatch(/unknown-lib\./);
+	});
+
+	it('reports the scan state of the module it enumerates for', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-scan-state');
+		writePackage(
+			path.join(modules, 'scanned-lib'),
+			'scanned-lib',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export const marker = 'scanned-lib-code';\n" },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const importer = path.join(config.absolutePaths.srcDir, 'page.tsx');
+		fs.mkdirSync(path.dirname(importer), { recursive: true });
+		fs.writeFileSync(importer, 'export const page = 1;\n');
+
+		registry.addEntrySources([{ specifier: 'scanned-lib', resolveDir: path.dirname(importer) }]);
+
+		expect(await registry.resolveVendorImport('scanned-lib', importer, { enumeratedFrom: importer })).toMatchObject(
+			{
+				commonJs: false,
+			},
+		);
+	});
+
 	function writePackage(dir: string, name: string, manifest: Record<string, unknown>, files: Record<string, string>) {
 		fs.mkdirSync(dir, { recursive: true });
 		fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name, version: '1.0.0', ...manifest }));
@@ -1096,14 +1144,20 @@ describe('DevTransformVendorRegistry', () => {
 		const url = await registry.resolveVendorUrl('kept-lib');
 		await registry.resolveVendorUrl('kept-lib', path.join(hostDir, 'src', 'hydrate.js'));
 		const entriesFile = path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json');
-		const persistedDirs = () =>
-			(JSON.parse(fs.readFileSync(entriesFile, 'utf8')) as { entries: { resolveDir: string }[] }).entries.map(
-				(entry) => entry.resolveDir,
-			);
+
+		/**
+		 * The resolve directories the fixture seeded, without the `@ecopages/core` browser entries the
+		 * registry declares for itself.
+		 */
+		const persistedFixtureDirs = () =>
+			(JSON.parse(fs.readFileSync(entriesFile, 'utf8')) as { entries: { resolveDir: string }[] }).entries
+				.map((entry) => entry.resolveDir)
+				.filter((resolveDir) => resolveDir.startsWith(path.fromNative(fs.realpathSync(rootDir))));
+
 		fs.writeFileSync(path.join(modules, 'kept-lib', 'index.js'), "export const marker = 'kept-lib-rebuilt';\n");
 		registry.invalidateAll();
 		await registry.tryHandleVendorRequest(url);
-		expect(persistedDirs()).toContain(
+		expect(persistedFixtureDirs()).toContain(
 			path.join(path.fromNative(fs.realpathSync(rootDir)), 'packages', 'host', 'src'),
 		);
 
@@ -1112,7 +1166,7 @@ describe('DevTransformVendorRegistry', () => {
 		registry.invalidateAll();
 		await registry.tryHandleVendorRequest(url);
 
-		expect(persistedDirs()).toEqual([path.fromNative(fs.realpathSync(rootDir))]);
+		expect(persistedFixtureDirs()).toEqual([path.fromNative(fs.realpathSync(rootDir))]);
 	});
 
 	/** Guards existing behaviour: Rolldown resolves an entry's imports from its real path in the store. */

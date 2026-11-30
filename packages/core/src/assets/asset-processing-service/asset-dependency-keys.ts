@@ -48,27 +48,9 @@ function getScriptDependencyBuildSignature(dep: AssetDefinition): string | undef
 }
 
 /**
- * The text of a generated script with each member it imports written relative to `rootDir`.
- *
  * @remarks
- * Both the raw path and its JSON-escaped form are replaced, as a generator writes either into an import
- * specifier, and the escaped form differs on Windows.
- */
-function toPortableGeneratedText(content: string, members: readonly string[], rootDir: string): string {
-	let text = content;
-	for (const member of members) {
-		const relative = toRootRelativePath(rootDir, member);
-		text = text.replaceAll(JSON.stringify(member).slice(1, -1), relative).replaceAll(member, relative);
-	}
-	return text;
-}
-
-/**
- * @remarks
- * A generated script, a content script that lists `bundledSourceFilepaths`, imports those members by absolute
- * path, so its text is hashed with each member written relative to the app root, beside its `name`, which its
- * generator derives from root-relative paths. Any other change to the text still changes the key. A package
- * stylesheet is identified by its package path (`fromPackage`), not by where the package is installed.
+ * A content asset is identified by its text, and a package stylesheet by its package path (`fromPackage`), not by
+ * where the package is installed.
  */
 function getSourceSignature(dep: AssetDefinition, rootDir: string): string[] {
 	if (dep.kind === 'stylesheet' && dep.source === 'file' && dep.fromPackage) {
@@ -82,13 +64,7 @@ function getSourceSignature(dep: AssetDefinition, rootDir: string): string[] {
 		const packagePath = toPackagePath(dep.importPath);
 		return [packagePath ? `package:${packagePath}` : toRootRelativePath(rootDir, dep.importPath)];
 	}
-	const members = dep.kind === 'script' ? dep.bundledSourceFilepaths : undefined;
-	const parts = members?.length
-		? [
-				`generated:${('name' in dep && dep.name) || ''}`,
-				`content:${generateHash(toPortableGeneratedText(dep.content, members, rootDir))}`,
-			]
-		: [`content:${generateHash(dep.content)}`];
+	const parts = [`content:${generateHash(dep.content)}`];
 	if ('processingOrigin' in dep && dep.processingOrigin) {
 		parts.push(`origin:${toRootRelativePath(rootDir, dep.processingOrigin)}`);
 	}
@@ -106,15 +82,14 @@ function getSourceSignature(dep: AssetDefinition, rootDir: string): string[] {
  * `bundleOptions` field, with each plugin as its name and `cacheKey`. `NODE_ENV` and plugin objects are left
  * out, so a plugin factory that captures an option which changes its output must set `cacheKey`.
  * `attributes` (hashed) and `inline` join the key so dedupe and cache reuse do not collapse declarations that
- * would emit different tags or files. `name` only names output files and is left out, except for a generated
- * script, which it helps identify.
+ * would emit different tags or files. `name` only names output files and is left out.
  *
- * File paths, bundled sources and a generated script's members are relative to `rootDir`, and a package
+ * File paths and bundled sources are relative to `rootDir`, and a package
  * stylesheet, like a node-module script, keys by its package path, so the key survives moving the project or
  * reinstalling its packages in another store layout.
- * Other content is hashed as written. A plugin `cacheKey` must not capture an absolute path for the same reason.
+ * A content asset is hashed as written. A plugin `cacheKey` must not capture an absolute path for the same reason.
  *
- * Runtime minify in {@link ContentScriptProcessor} still follows `NODE_ENV` via
+ * Runtime minify in the file script processor still follows `NODE_ENV` via
  * `isProduction`, not `bundleOptions.minify`.
  */
 export function getAssetDependencyKey(dep: AssetDefinition, rootDir: string): string {
@@ -150,7 +125,7 @@ export function getAssetDependencyKey(dep: AssetDefinition, rootDir: string): st
  * The key of a dependency declared for the app-wide browser build.
  *
  * @remarks
- * The app-wide build and dependency preparation (the Integration hook and `ensureGroupedContentScriptsBundle`)
+ * The app-wide build and dependency preparation (the Integration hook and `ensureGroupedScriptsBundle`)
  * set `groupedBundle` and `bundle`. This key leaves both out of {@link getAssetDependencyKey}, so a declaration
  * keys the same before and after, including when `ecopages start` restores the build without running it. It
  * names no Integration: the ledger records one output per dependency key, so a script two Integrations declare

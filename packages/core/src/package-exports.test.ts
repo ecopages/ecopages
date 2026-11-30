@@ -20,6 +20,7 @@ describe('@ecopages/core package exports', () => {
 				'./declarations',
 				'./env',
 				'./errors',
+				'./global-injector-bootstrap',
 				'./hmr/client/hmr-runtime',
 				'./integration',
 				'./processor',

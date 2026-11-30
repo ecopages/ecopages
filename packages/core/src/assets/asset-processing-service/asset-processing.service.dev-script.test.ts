@@ -45,21 +45,16 @@ type App = Awaited<ReturnType<typeof startApp>>;
 
 /** The script kinds a Page can declare whose bundle is built while the Page request runs. */
 const kinds: Array<[string, (app: App) => AssetDefinition[]]> = [
-	[
-		'a content script',
-		(app) => [
-			{ kind: 'script', source: 'content', name: 'entry', content: `import ${JSON.stringify(app.module)};` },
-		],
-	],
+	['a file script', (app) => [{ kind: 'script', source: 'file', filepath: app.module, bundle: true }]],
 	['an inline file script', (app) => [{ kind: 'script', source: 'file', filepath: app.module, inline: true }]],
 	[
-		'a grouped content script bundle',
+		'a grouped file script bundle',
 		(app) => [
 			{
 				kind: 'script',
-				source: 'content',
-				name: 'entry',
-				content: `import ${JSON.stringify(app.module)};`,
+				source: 'file',
+				filepath: app.module,
+				bundle: true,
 				groupedBundle: { id: 'page', entryName: 'entry' },
 			},
 		],

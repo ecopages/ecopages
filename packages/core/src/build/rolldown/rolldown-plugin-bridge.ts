@@ -88,6 +88,7 @@ function toResolveResult(
 				? toRolldownModuleId(resolvePluginPath(result.path, importer, contextRoot))
 				: source,
 		...(typeof result.external === 'boolean' ? { external: result.external } : {}),
+		...(result.attributes ? { attributes: result.attributes } : {}),
 	};
 }
 
@@ -261,11 +262,17 @@ export async function createRolldownPluginBridge(
 					name,
 					resolveId: {
 						filter: toHookFilter(filter),
-						handler: async (source, rolldownImporter) => {
+						handler: async (source, _importer, { attributes, importerRawId }) => {
 							const importer =
-								rolldownImporter === undefined ? undefined : fromRolldownModuleId(rolldownImporter);
+								importerRawId === undefined ? undefined : fromRolldownModuleId(importerRawId);
 							return toResolveResult(
-								await attribute(importer, () => callback({ path: source, importer })),
+								await attribute(importer, () =>
+									callback({
+										path: source,
+										importer,
+										...(Object.keys(attributes).length ? { attributes } : {}),
+									}),
+								),
 								source,
 								importer,
 								contextRoot,

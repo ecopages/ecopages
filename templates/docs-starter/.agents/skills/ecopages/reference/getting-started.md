@@ -139,4 +139,4 @@ export default eco.html<JsxRenderable>({
 
 The CLI sets `NODE_ENV=production` for `build`, `preview`, `start` and `types`.
 
-`ecopages start` runs the server bundle, which only apps with API handlers, WebSocket handlers or endpoint files build. Such an app uses `"start": "ecopages build && ecopages start"`. A static-only app has no server bundle: keep `ecopages preview` for `start`, or deploy `dist/client/` to a static host.
+`ecopages start` runs the server bundle. Apps with API handlers, WebSocket handlers, Endpoint files, Dynamic or revalidating Pages, or Pages with middleware build one. The build loads Filesystem Pages from their emitted modules before bundling. A Page load error fails the build even with `--keep-going`. A static-only app can use `ecopages preview` or deploy `dist/client/` to a static host.

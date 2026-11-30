@@ -68,6 +68,30 @@ test('a browser with WebMCP registers the tools from a static schema and downloa
 	expect(await schemaChunksDownloaded(page, '/products/field-shirt', true)).toEqual([]);
 });
 
+test('the inline theme script applies the stored theme before the body is parsed', async ({ page }) => {
+	await page.addInitScript(() => {
+		localStorage.setItem('theme', 'dark');
+		const prePaint: { bodyExisted?: boolean; theme?: string } = {};
+		Object.assign(window, { __prePaint: prePaint });
+		new MutationObserver(() => {
+			if (prePaint.theme !== undefined || document.documentElement.dataset.theme === undefined) return;
+			prePaint.theme = document.documentElement.dataset.theme;
+			prePaint.bodyExisted = document.body !== null;
+		}).observe(document, { attributes: true, subtree: true });
+	});
+	await page.goto('/');
+
+	expect(await page.evaluate(() => (window as unknown as { __prePaint: object }).__prePaint)).toEqual({
+		theme: 'dark',
+		bodyExisted: false,
+	});
+
+	const html = await (await page.request.get('/')).text();
+	const script = /<script(?![^>]*\ssrc=)[^>]*>[^<]*data-theme[^<]*<\/script>/u.exec(html);
+	expect(script?.[0]).not.toMatch(/type="module"/u);
+	expect(script?.index).toBeLessThan(html.indexOf('<body'));
+});
+
 /** The status of a GET for `/` that names `host` as its `Host`, sent to the running server's port. */
 function statusForHost(appUrl: string, host: string): Promise<number> {
 	return new Promise((resolve, reject) => {

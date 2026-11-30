@@ -5,7 +5,6 @@ import type {
 	ContentStylesheetAsset,
 	FileScriptAsset,
 	FileStylesheetAsset,
-	InlineContentScriptAsset,
 	InlineContentStylesheetAsset,
 	InlineFileScriptAsset,
 	JsonScriptAsset,
@@ -18,19 +17,26 @@ export class AssetFactory {
 	static readonly RESOLVED_ASSETS_DIR = RESOLVED_ASSETS_DIR;
 	static readonly RESOLVED_ASSETS_VENDORS_DIR = RESOLVED_ASSETS_VENDORS_DIR;
 
-	static createContentScript(options: CreateAssetOptions<ContentScriptAsset>): ContentScriptAsset {
+	/**
+	 * Creates a script that is written into the document as authored, outside asset processing.
+	 *
+	 * @remarks
+	 * It is a classic script, or a data script when `attributes.type` says so. It is a function of its
+	 * declaration, so it is never bundled, rewritten, cached or recorded. `content` is escaped for the document
+	 * when the asset is processed, not here.
+	 */
+	static createInlineScript(
+		options: Pick<ContentScriptAsset, 'content' | 'attributes' | 'name' | 'packageRole'> & {
+			position?: ContentScriptAsset['position'];
+		},
+	): ContentScriptAsset {
 		return {
 			kind: 'script',
 			source: 'content',
-			position: options.position || 'body',
-			...options,
-		};
-	}
-
-	static createInlineContentScript(options: CreateAssetOptions<InlineContentScriptAsset>): InlineContentScriptAsset {
-		return {
-			...AssetFactory.createContentScript(options),
 			inline: true,
+			bundle: false,
+			...options,
+			position: options.position ?? 'head',
 		};
 	}
 
@@ -70,9 +76,11 @@ export class AssetFactory {
 		return {
 			kind: 'script',
 			source: 'content',
-			attributes: deepMerge(options.attributes, { type: 'application/json' }),
+			inline: true,
+			bundle: false,
 			position: options.position || 'body',
 			...options,
+			attributes: deepMerge(options.attributes, { type: 'application/json' }),
 		};
 	}
 

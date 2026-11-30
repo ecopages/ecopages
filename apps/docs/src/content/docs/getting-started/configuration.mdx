@@ -170,6 +170,8 @@ export default defineConfig({
 });
 ```
 
+On Node, an HTTP error sent during an unfinished upload closes the connection. This includes an HTTP 403 from the origin policy or from middleware.
+
 ## Request URL and proxies
 
 <ApiField name="trustProxy" type="boolean | { host?: boolean; proto?: boolean }" defaultValue="false">

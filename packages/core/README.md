@@ -82,7 +82,7 @@ Plain `.html` files in `src/pages/` are HTML Pages and need no Integration: `src
 
 ### 4. Reusable Components
 
-A component's imported stylesheet is injected only when a Page uses it, plain function or not. Define components with `eco.component()` when they also need scripts, `modules`, stylesheet attributes, an `integration` override, or rendering by another Integration:
+A component's imported stylesheet is injected only when a Page uses it, plain function or not. Define components with `eco.component()` when they also need scripts, stylesheet attributes, an `integration` override, or rendering by another Integration:
 
 ```tsx
 import { eco } from '@ecopages/core';

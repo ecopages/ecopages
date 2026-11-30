@@ -77,14 +77,18 @@ describe('matchSegmentPath', () => {
 		});
 	});
 
-	it('keeps a dot after a catch-all name as part of that name', () => {
-		expect(matchSegmentPath('/files/:...path.md', '/files/a/b', 'explicit')).toEqual({ 'path.md': 'a/b' });
+	it('captures the final catch-all segment without the literal suffix', () => {
+		expect(matchSegmentPath('/files/[...path].md', '/files/a/b.md', 'filesystem')).toEqual({ path: ['a', 'b'] });
+		expect(matchSegmentPath('/files/:...path.md', '/files/a/b.md', 'explicit')).toEqual({ path: 'a/b' });
+		expect(matchSegmentPath('/files/[...path].md', '/files/a/b', 'api')).toBeNull();
+		expect(matchSegmentPath('/files/[...path].md', '/files/.md', 'filesystem')).toBeNull();
+		expect(matchSegmentPath('/files/[...path].md', '/files', 'filesystem')).toBeNull();
 	});
 
-	it('reads a dot with nothing after it, and a catch-all with text after it, as literal segments', () => {
+	it('reads a dot with nothing after it as a literal segment', () => {
 		expect(matchSegmentPath('/x/:a.', '/x/:a.', 'api')).toEqual({});
 		expect(matchSegmentPath('/x/[a].', '/x/[a].', 'api')).toEqual({});
-		expect(matchSegmentPath('/x/[...path].md', '/x/[...path].md', 'api')).toEqual({});
+		expect(matchSegmentPath('/x/[...path].', '/x/[...path].', 'api')).toEqual({});
 	});
 
 	it('refuses a suffix that holds another param marker', () => {
@@ -124,9 +128,17 @@ describe('matchSegmentPath', () => {
 		expect(score('/products/:handle.md')).toBeGreaterThan(score('/products/:handle'));
 	});
 
+	it('ranks a suffixed catch-all ahead of a bare catch-all', () => {
+		const score = (pattern: string) => compileSegmentPattern(pattern, 'api').score;
+		expect(score('/files/[...path].md')).toBeGreaterThan(score('/files/[...path]'));
+		expect(score('/files/[path].md')).toBeGreaterThan(score('/files/[...path].md'));
+	});
+
 	it('builds pathnames from every param and catch-all spelling', () => {
 		expect(buildSegmentPath('/blog/[slug]', { slug: 'hello' }, 'filesystem')).toBe('/blog/hello');
 		expect(buildSegmentPath('/docs/[...path]', { path: ['a', 'b'] }, 'filesystem')).toBe('/docs/a/b');
+		expect(buildSegmentPath('/docs/[...path].md', { path: ['a', 'b'] }, 'filesystem')).toBe('/docs/a/b.md');
+		expect(buildSegmentPath('/files/:...path.md', { path: 'a/b' }, 'explicit')).toBe('/files/a/b.md');
 		expect(buildSegmentPath('/files/:...path', { path: 'a/b' }, 'explicit')).toBe('/files/a/b');
 		expect(buildSegmentPath('/files/:...path', { path: ['a', 'b'] }, 'explicit')).toBe('/files/a/b');
 		expect(buildSegmentPath('/[lang]/:slug', { lang: 'en', slug: 'x' }, 'explicit')).toBe('/en/x');
@@ -158,6 +170,7 @@ describe('segmentPathPatternKey', () => {
 		['/docs/*', 'api', '/docs/[...path]', 'filesystem'],
 		['/a%20b/:id', 'api', '/a b/[id]', 'filesystem'],
 		['/blog/:slug.md', 'api', '/blog/[post].md', 'filesystem'],
+		['/docs/:...path.md', 'explicit', '/docs/[...slug].md', 'filesystem'],
 	] as const)('gives %s and %s the same key', (left, leftSyntax, right, rightSyntax) => {
 		expect(segmentPathPatternKey(left, leftSyntax)).toBe(segmentPathPatternKey(right, rightSyntax));
 	});

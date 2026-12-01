@@ -460,6 +460,31 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.equal(await revalidated.text(), '');
 	});
 
+	test('rejects a list that names one file twice, as the build rejects it', async () => {
+		const app = await createEndpointApp({
+			'notes/[name].txt.api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { name: 'intro' } }, { params: { name: '%69ntro' } }];
+				export const GET = defineGet({ handler: ({ response }) => response.text('intro') });`,
+		});
+
+		assert.equal((await app.fetch('/notes/intro.txt')).status, 500);
+	});
+
+	test('renders a listed path at the app origin the build renders it at, whatever origin the request came to', async () => {
+		const app = await createEndpointApp({
+			'notes/[name].txt.api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { name: 'origin' } }];
+				export const GET = defineGet({ handler: ({ request, response }) => response.text(new URL(request.url).origin) });`,
+		});
+		app.appConfig.appRuntime!.origin = 'http://localhost:4100';
+
+		const response = await app.pipeline.handleSharedRequest(new Request('http://127.0.0.1:4100/notes/origin.txt'), {
+			apiRoutes: compileApiRoutes([]),
+		});
+
+		assert.equal(await response.text(), 'http://localhost:4100');
+	});
+
 	test('rejects a listed path whose decoded segment holds a slash, as the build rejects it', async () => {
 		const app = await createEndpointApp({
 			'notes/[...name].txt.api.ts': `import { defineGet } from ${helpersPath};

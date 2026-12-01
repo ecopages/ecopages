@@ -25,7 +25,7 @@ function createHandler(module: Record<string, unknown>, router?: RouteRegistry) 
 		}),
 		importServerModule: async () => module,
 		staticOutputDir: '/app/dist/client',
-		appConfig: { appRuntime: { router } } as unknown as EcoPagesAppConfig,
+		appConfig: { appRuntime: { router, origin: 'http://localhost' } } as unknown as EcoPagesAppConfig,
 		notFound: async () => new Response('app 404 page', { status: 404 }),
 	});
 }
@@ -175,6 +175,16 @@ describe('EndpointRouteHandler.exportStaticResponses', () => {
 
 	it.each([
 		['a path the registry does not route to this endpoint', { owned: false }, 'is not a file path owned'],
+		[
+			'a list that names one file twice',
+			{
+				module: {
+					paths: () => [{ params: { slug: 'intro' } }, { params: { slug: 'intro' } }],
+					GET: defineGet({ handler: () => new Response('# Intro') }),
+				},
+			},
+			'more than once',
+		],
 		['a file already in the output', { existing: 'docs/intro.md' }, 'collides with'],
 		[
 			'a response that is not HTTP 200',

@@ -90,7 +90,7 @@ type OwnedListedPath = { url: URL; segments: ParsedSegmentPath; params: RoutePar
 
 /**
  * Expands every path an Endpoint's `paths` lists and checks each as the build does: its decoded segments must be
- * file segments of a path the Endpoint itself owns.
+ * file segments of a path the Endpoint itself owns, and no two entries may name the same file.
  */
 async function expandOwnedPaths(
 	router: RouteRegistry,
@@ -98,6 +98,7 @@ async function expandOwnedPaths(
 	paths: EndpointPaths,
 	runtimeOrigin: string,
 ): Promise<OwnedListedPath[]> {
+	const files = new Set<string>();
 	return (await paths({ appConfig: router.appConfig, runtimeOrigin })).map(({ params }) => {
 		const url = new URL(runtimeOrigin);
 		url.pathname = buildSegmentPath(route.pathname, params, 'filesystem');
@@ -107,6 +108,9 @@ async function expandOwnedPaths(
 			match?.templateRoute.filePath === route.filePath && areFileSegments(segments),
 			`${route.filePath}: "${url.pathname}" is not a file path owned by this Endpoint.`,
 		);
+		const file = segments.join('/');
+		invariant(!files.has(file), `${route.filePath}: "paths" lists "/${file}" more than once.`);
+		files.add(file);
 		return { url, segments, params: match.params };
 	});
 }
@@ -285,8 +289,9 @@ export class EndpointRouteHandler {
 	 * `paths` is read and every listed path is checked as the build checks it, on each request, so an edit to the
 	 * list or its data shows without a restart and a list the build would reject fails here too. A requested path
 	 * matches a listed one by its decoded segments, so every spelling of a listed path counts, as production serves
-	 * the file each spelling decodes to. The response carries the exported file's headers, as `ecopages start`
-	 * serves it, not the handler's.
+	 * the file each spelling decodes to. The handler renders at the app's runtime origin, as in the build, whatever
+	 * origin the request came to. The response carries the exported file's headers, as `ecopages start` serves it,
+	 * not the handler's.
 	 */
 	private async serveListedPath(
 		paths: EndpointPaths,
@@ -294,13 +299,12 @@ export class EndpointRouteHandler {
 		request: Request,
 		handlers: ReadonlyMap<ApiHandlerMethod, EndpointHandler>,
 	): Promise<Response> {
-		const url = new URL(request.url);
-		const requested = parseSegmentPath(url.pathname).join('/');
-		const router = this.appConfig.appRuntime?.router;
-		invariant(router != null, 'Serving a listed endpoint path requires the Route Registry.');
+		const requested = parseSegmentPath(new URL(request.url).pathname).join('/');
+		const runtime = this.appConfig.appRuntime;
+		invariant(runtime?.router != null, 'Serving a listed endpoint path requires the Route Registry.');
 		const route = match.templateRoute;
 		const get = requireExportableGet(handlers, route.filePath);
-		const listed = (await expandOwnedPaths(router, route, paths, url.origin)).find(
+		const listed = (await expandOwnedPaths(runtime.router, route, paths, runtime.origin)).find(
 			({ segments }) => segments.join('/') === requested,
 		);
 		if (!listed) return await this.notFound(request);

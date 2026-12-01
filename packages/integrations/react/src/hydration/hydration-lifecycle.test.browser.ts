@@ -24,6 +24,12 @@ import {
 	type PageHydrationOptions,
 } from './browser/page-hydration.ts';
 import type { PageData } from './page-data-reader.ts';
+import { getHmrHandlers } from '../../../../core/src/hmr/client/hmr-handler-registry.ts';
+
+/** The handler a Page or island registered last for `moduleUrl`. */
+function hmrHandler(moduleUrl: string) {
+	return getHmrHandlers(moduleUrl).at(-1);
+}
 
 type TestHydrationRegistration = {
 	owner: string;
@@ -54,7 +60,6 @@ type TestWindow = Window &
 				claimOwnership?: (owner: string) => void;
 				releaseOwnership?: (owner: string) => void;
 			};
-			hmrHandlers?: Record<string, (url: string) => Promise<void>>;
 			react?: {
 				pageRoot?: { render: (tree: unknown) => void; unmount: () => void } | null;
 				cleanupPageRoot?: () => void;
@@ -251,9 +256,9 @@ describe('React page lifecycle', () => {
 			"document.documentElement.setAttribute('data-hmr-import-started', '')",
 			"await new Promise((resolve) => document.addEventListener('eco-test-hmr-release', resolve, { once: true }))",
 		].join('\n');
-		const hmrHandler = testWindow.__ECO_PAGES__?.hmrHandlers?.['/assets/page.js'];
-		expect(hmrHandler).toBeDefined();
-		const update = hmrHandler?.(`data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`);
+		const pageHmr = hmrHandler('/assets/page.js');
+		expect(pageHmr).toBeDefined();
+		const update = pageHmr?.(`data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`);
 		await vi.waitFor(() => expect(document.documentElement.hasAttribute('data-hmr-import-started')).toBe(true), {
 			interval: 1,
 		});
@@ -290,7 +295,7 @@ describe('React page lifecycle', () => {
 		startPageHydration(options);
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(1);
 
-		const initialHmr = testWindow.__ECO_PAGES__?.hmrHandlers?.['/assets/page.js'];
+		const initialHmr = hmrHandler('/assets/page.js');
 		expect(initialHmr).toBeDefined();
 
 		await testWindow.__ECO_PAGES__?.react?.cleanupPageRoot?.();
@@ -302,7 +307,7 @@ describe('React page lifecycle', () => {
 		startPageHydration(options);
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(2);
 
-		const restoredHmr = testWindow.__ECO_PAGES__?.hmrHandlers?.['/assets/page.js'];
+		const restoredHmr = hmrHandler('/assets/page.js');
 		expect(restoredHmr).toBeDefined();
 
 		await restoredHmr?.('data:text/javascript,export default function UpdatedPage() {}');
@@ -329,7 +334,7 @@ describe('React page lifecycle', () => {
 		options.hmr = { importPath: '/assets/page.js' };
 		startPageHydration(options);
 
-		await testWindow.__ECO_PAGES__!.hmrHandlers!['/assets/page.js']!(
+		await hmrHandler('/assets/page.js')!(
 			`data:text/javascript,${encodeURIComponent('export default function ReadyPage() {}')}`,
 		);
 
@@ -411,7 +416,7 @@ describe('React Page bootstrap', () => {
 			expect.objectContaining({ moduleUrl: url, props: { slug: 'intro' }, router: { debug: true } }),
 		);
 		expect(testWindow.__ECO_PAGES__?.page?.module).toBe(url);
-		expect(testWindow.__ECO_PAGES__?.hmrHandlers?.[url]).toBeTypeOf('function');
+		expect(hmrHandler(url)).toBeTypeOf('function');
 	});
 
 	it('imports the next Page when a navigation reruns the one bootstrap tag', async () => {
@@ -660,7 +665,7 @@ describe('React page first hydration keeps server HTML', () => {
 		startPageHydration(options);
 		await vi.waitFor(() => expect((window as TestWindow).__ECO_PAGES__?.react?.pageRoot).toBeNull());
 
-		const handler = (window as TestWindow).__ECO_PAGES__?.hmrHandlers?.['/assets/page.js'];
+		const handler = hmrHandler('/assets/page.js');
 		await expect(handler?.('data:text/javascript,export default function UpdatedPage() {}')).rejects.toThrow(
 			'server HTML was restored',
 		);
@@ -973,7 +978,7 @@ describe('React Island Host lifecycle', () => {
 		await hydrateIslandHosts(options);
 		await flushTasks();
 
-		await testWindow().__ECO_PAGES__!.hmrHandlers!['/assets/widgets.js']!('/assets/widgets.js?t=1');
+		await hmrHandler('/assets/widgets.js')!('/assets/widgets.js?t=1');
 
 		expect(options.importModule).toHaveBeenLastCalledWith('/assets/widgets.js?t=1');
 		expect(renderedComponents.get(counterHost)).toBe(NextCounter);
@@ -994,9 +999,7 @@ describe('React Island Host lifecycle', () => {
 		}));
 		await flushTasks();
 
-		await expect(
-			testWindow().__ECO_PAGES__!.hmrHandlers!['/assets/renamed.js']!('/assets/renamed.js?t=1'),
-		).rejects.toThrow('counter-id');
+		await expect(hmrHandler('/assets/renamed.js')!('/assets/renamed.js?t=1')).rejects.toThrow('counter-id');
 		expect(renderedComponents.get(host)).toBe(Counter);
 		options.runtimeState.observer?.disconnect();
 	});

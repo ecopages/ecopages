@@ -1,10 +1,24 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import type { Page } from '@playwright/test';
 import { expect, test } from '../../app-fixture';
 import { gotoAndWait } from '../../utils/test-helpers';
 
 const PAGE_FILE = 'src/pages/index.tsx';
 const HMR_TIMEOUT_MS = 15_000;
+
+type MarkedWindow = Window & { __beforeEdit__?: boolean };
+
+/** Sets a property on the document's window that a reload would drop. */
+async function markDocument(page: Page): Promise<void> {
+	await page.evaluate(() => {
+		(window as MarkedWindow).__beforeEdit__ = true;
+	});
+}
+
+async function expectSameDocument(page: Page): Promise<void> {
+	expect(await page.evaluate(() => (window as MarkedWindow).__beforeEdit__)).toBe(true);
+}
 
 test.describe('A React Page without a router and a foreign Lit Component, in development @hmr', () => {
 	let pageFile = '';
@@ -19,9 +33,10 @@ test.describe('A React Page without a router and a foreign Lit Component, in dev
 		fs.writeFileSync(pageFile, original, 'utf-8');
 	});
 
-	async function openHydratedPage(page: Parameters<typeof gotoAndWait>[0]) {
+	async function openHydratedPage(page: Page) {
 		await gotoAndWait(page, '/');
 		await page.waitForFunction(() => !!window.__ECO_PAGES__?.react?.pageRoot, null, { timeout: 10_000 });
+		await markDocument(page);
 	}
 
 	test('shows the new props of the foreign Lit Component after an edit', async ({ page }) => {
@@ -32,6 +47,7 @@ test.describe('A React Page without a router and a foreign Lit Component, in dev
 		const litCounter = page.locator('[data-testid="inline"] lit-counter');
 		await expect(litCounter).toHaveAttribute('count', '2', { timeout: HMR_TIMEOUT_MS });
 		expect(await litCounter.evaluate((element) => element.shadowRoot?.textContent?.trim())).toBe('2');
+		await expectSameDocument(page);
 	});
 
 	test('keeps the server render of the foreign Lit Component after an edit elsewhere on the Page', async ({
@@ -48,6 +64,7 @@ test.describe('A React Page without a router and a foreign Lit Component, in dev
 			.locator('[data-testid="inline"] lit-counter')
 			.evaluate((element) => element.shadowRoot?.innerHTML.includes('<!--lit-part') ?? false);
 		expect(hasServerShadowRoot).toBe(true);
+		await expectSameDocument(page);
 	});
 
 	test('shows the new props of the Page, in React and in the foreign Lit Component, after an edit', async ({
@@ -66,5 +83,6 @@ test.describe('A React Page without a router and a foreign Lit Component, in dev
 				page.evaluate(() => (window.__ECO_PAGES__?.page?.props as { count?: number } | undefined)?.count),
 			)
 			.toBe(5);
+		await expectSameDocument(page);
 	});
 });

@@ -5,6 +5,7 @@
 
 import { getEcoNavigationRuntime } from '../../router/client/navigation-coordinator.ts';
 import { applyModuleUpdate, resolveActiveModuleUrl } from './module-update.ts';
+import { getHmrHandlerPaths, getHmrHandlers } from './hmr-handler-registry.ts';
 import { resetBuildErrors, reportBuildError } from './build-error-presentation.ts';
 import { readVendorGraphVersion, VENDOR_GRAPH_VERSION_PARAM } from '../../router/client/vendor-graph-version.ts';
 
@@ -103,7 +104,7 @@ interface HMRPayload {
 		await applyModuleUpdate(
 			path,
 			{
-				getHandlers: () => window.__ECO_PAGES__?.hmrHandlers,
+				getHandlers: getHmrHandlers,
 				getActivePageModule: () => window.__ECO_PAGES__?.page?.module,
 				reloadCurrentPage: async (request) => Boolean(await navigationRuntime.reloadCurrentPage(request)),
 				importModule: (url) => import(/* @vite-ignore */ url),
@@ -130,7 +131,7 @@ interface HMRPayload {
 	}
 
 	function getActiveHmrModuleUrl(): string | undefined {
-		return resolveActiveModuleUrl(window.__ECO_PAGES__?.hmrHandlers ?? {}, window.__ECO_PAGES__?.page?.module);
+		return resolveActiveModuleUrl(getHmrHandlerPaths(), window.__ECO_PAGES__?.page?.module);
 	}
 
 	async function waitForNavigationToSettle(navigationRuntime: ReturnType<typeof getEcoNavigationRuntime>) {

@@ -1,9 +1,9 @@
 import { isDevTransformModuleUrl, stripModuleUrlQuery, withModuleCacheBust } from '../hmr-asset-paths.ts';
-
-export type HmrModuleHandlers = Record<string, (url: string) => Promise<void> | void>;
+import type { HmrHandler } from './hmr-handler-registry.ts';
 
 export type ApplyModuleUpdateContext = {
-	getHandlers: () => HmrModuleHandlers | undefined;
+	/** The handlers registered for a module path; see {@link registerHmrHandler}. */
+	getHandlers: (modulePath: string) => readonly HmrHandler[];
 	getActivePageModule?: () => string | undefined;
 	reloadCurrentPage: (request: { clearCache: boolean; moduleUrl: string }) => Promise<boolean>;
 	importModule: (url: string) => Promise<unknown>;
@@ -11,7 +11,7 @@ export type ApplyModuleUpdateContext = {
 	reloadPage: () => Promise<void>;
 };
 
-export function resolveActiveModuleUrl(handlers: HmrModuleHandlers, pageModule?: string): string | undefined {
+export function resolveActiveModuleUrl(handlerPaths: readonly string[], pageModule?: string): string | undefined {
 	if (pageModule) {
 		const basePath = stripModuleUrlQuery(pageModule);
 		if (isDevTransformModuleUrl(basePath)) {
@@ -19,7 +19,6 @@ export function resolveActiveModuleUrl(handlers: HmrModuleHandlers, pageModule?:
 		}
 	}
 
-	const handlerPaths = Object.keys(handlers);
 	for (let index = handlerPaths.length - 1; index >= 0; index -= 1) {
 		const handlerPath = handlerPaths[index]!;
 		if (isDevTransformModuleUrl(handlerPath)) {
@@ -43,12 +42,11 @@ export async function applyModuleUpdate(
 ): Promise<void> {
 	const basePath = stripModuleUrlQuery(path);
 	const url = withModuleCacheBust(basePath, timestamp);
-	const handlers = context.getHandlers();
 
 	await context.waitForSettled();
 
 	try {
-		if (await applyHotUpdate(basePath, url, handlers, context)) {
+		if (await applyHotUpdate(basePath, url, context)) {
 			return;
 		}
 	} catch (error) {
@@ -58,15 +56,15 @@ export async function applyModuleUpdate(
 	await context.reloadPage();
 }
 
-async function applyHotUpdate(
-	basePath: string,
-	url: string,
-	handlers: HmrModuleHandlers | undefined,
-	context: ApplyModuleUpdateContext,
-): Promise<boolean> {
-	const handler = handlers?.[basePath];
-	if (handler) {
-		await handler(url);
+/**
+ * @remarks
+ * Every handler of the module runs, in registration order, with the same URL, so the browser evaluates the new
+ * version once.
+ */
+async function applyHotUpdate(basePath: string, url: string, context: ApplyModuleUpdateContext): Promise<boolean> {
+	const handlers = context.getHandlers(basePath);
+	if (handlers.length > 0) {
+		for (const handler of handlers) await handler(url);
 		return true;
 	}
 

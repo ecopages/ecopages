@@ -31,6 +31,7 @@ export type PageReactRuntime = {
 export type { PageData };
 
 import type { ReactNode } from 'react';
+import { registerHmrHandler } from '@ecopages/core/client';
 import { PAGE_BOOTSTRAP_SCRIPT_ID } from '../../bundling/bootstrap-package-paths.ts';
 import { readPageDataDocument, type PageData } from '../page-data-reader.ts';
 import { handlePageHmr } from './page-hydration-hmr.ts';
@@ -78,7 +79,6 @@ type PageNavigationRuntime = {
 };
 
 type PageWindowRuntime = {
-	hmrHandlers?: Record<string, (url: string) => Promise<void>>;
 	navigation?: PageNavigationRuntime;
 	react?: {
 		cleanupPageRoot?: () => void;
@@ -164,20 +164,26 @@ function registerRouterOwnership(options: Pick<PageHydrationOptions, 'hasRouter'
 	runtime.navigation?.claimOwnership?.('react-router');
 }
 
+/** Removes the HMR handler of the last activated Page. */
+let unregisterPageHmr: (() => void) | undefined;
+
+/** Replaces the HMR handler of the last activated Page with `handler`, for the module at `importPath`. */
+function setPageHmrHandler(importPath: string, handler: (url: string) => Promise<void>): void {
+	unregisterPageHmr?.();
+	unregisterPageHmr = registerHmrHandler(importPath, handler);
+}
+
 /**
  * Registers HMR before the page mounts and binds it to this page generation.
  *
  * @remarks
- * The global handler index can outlive the page. Capturing the generation here
- * makes retained callbacks inert after cleanup, including calls that begin only
- * after another page has mounted. Reactivation renews this binding for the
- * new generation.
+ * An update can start before cleanup and finish after it. Capturing the generation here makes such a callback
+ * inert once its page is cleaned up, including one that resumes only after another page has mounted.
+ * Reactivation renews this binding for the new generation.
  */
 function registerHmr<TRouter>(options: PageHydrationOptions<TRouter>): void {
-	const runtime = getRuntime();
-	const generation = runtime.react?.mountGeneration ?? 0;
-	runtime.hmrHandlers ??= {};
-	runtime.hmrHandlers[options.hmr.importPath] = (newUrl) => handlePageHmr(options, newUrl, generation, setPageState);
+	const generation = getRuntime().react?.mountGeneration ?? 0;
+	setPageHmrHandler(options.hmr.importPath, (newUrl) => handlePageHmr(options, newUrl, generation, setPageState));
 }
 
 /**
@@ -217,11 +223,9 @@ function restoreChildNodes(target: HTMLElement, serverNodes: Node[], serverClone
  * counts it as applied.
  */
 function requireReloadForHmr(options: Pick<PageHydrationOptions, 'hmr'>): void {
-	const handlers = getRuntime().hmrHandlers;
-	if (!handlers) return;
-	handlers[options.hmr.importPath] = async () => {
+	setPageHmrHandler(options.hmr.importPath, async () => {
 		throw new Error('The React Page root failed and its server HTML was restored; reloading to apply the update');
-	};
+	});
 }
 
 /** The path and query of the document, without the fragment, which does not change the Page. */

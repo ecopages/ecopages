@@ -1,3 +1,4 @@
+export { type HmrHandler, registerHmrHandler } from './hmr/client/hmr-handler-registry.ts';
 export { manageWindowScroll, type ManageWindowScrollOptions, type WindowScrollBehavior } from './client/scroll.ts';
 export {
 	applyViewTransitionNames,

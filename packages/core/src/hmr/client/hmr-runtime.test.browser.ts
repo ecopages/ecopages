@@ -1,5 +1,6 @@
 import { afterAll, expect, it, vi } from 'vitest';
 import { BUILD_ERROR_OVERLAY_ID } from './build-error-overlay.ts';
+import { registerHmrHandler } from './hmr-handler-registry.ts';
 
 class FakeSocket {
 	static readonly instances: FakeSocket[] = [];
@@ -63,9 +64,7 @@ it('keeps an HMR error visible when it follows an update in the same batch', asy
 	await import('./hmr-runtime.ts');
 	const socket = FakeSocket.instances[0]!;
 	const handler = vi.fn(async () => undefined);
-	(window as Window & { __ECO_PAGES__?: unknown }).__ECO_PAGES__ = {
-		hmrHandlers: { '/@eco/dev/widget.js': handler },
-	};
+	const unregister = registerHmrHandler('/@eco/dev/widget.js', handler);
 
 	socket.receive({ type: 'update', path: '/@eco/dev/widget.js', timestamp: 1 });
 	socket.receive({ type: 'error', message: 'syntax error in other.ts' });
@@ -77,7 +76,7 @@ it('keeps an HMR error visible when it follows an update in the same batch', asy
 
 	socket.receive({ type: 'css-update', path: '/assets/missing.css' });
 	await vi.waitFor(() => expect(document.getElementById(BUILD_ERROR_OVERLAY_ID)).toBeNull());
-	delete (window as Window & { __ECO_PAGES__?: unknown }).__ECO_PAGES__;
+	unregister();
 });
 
 it('refreshes only the stylesheet link at the href a css-update names', async () => {

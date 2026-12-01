@@ -5,9 +5,7 @@ import { applyModuleUpdate, resolveActiveModuleUrl } from './module-update.ts';
 describe('resolveActiveModuleUrl', () => {
 	it('prefers the active dev transform page module', () => {
 		const moduleUrl = resolveActiveModuleUrl(
-			{
-				[`${DEV_TRANSFORM_URL_PREFIX}/components/counter.js`]: vi.fn(),
-			},
+			[`${DEV_TRANSFORM_URL_PREFIX}/components/counter.js`],
 			`${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js`,
 		);
 
@@ -15,10 +13,10 @@ describe('resolveActiveModuleUrl', () => {
 	});
 
 	it('prefers the latest dev transform handler when no page module is set', () => {
-		const moduleUrl = resolveActiveModuleUrl({
-			[`${DEV_TRANSFORM_URL_PREFIX}/pages/about.js`]: vi.fn(),
-			[`${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js`]: vi.fn(),
-		});
+		const moduleUrl = resolveActiveModuleUrl([
+			`${DEV_TRANSFORM_URL_PREFIX}/pages/about.js`,
+			`${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js`,
+		]);
 
 		expect(moduleUrl).toBe(`${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js`);
 	});
@@ -34,9 +32,8 @@ describe('applyModuleUpdate', () => {
 		await applyModuleUpdate(
 			`${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js`,
 			{
-				getHandlers: () => ({
-					[`${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js`]: handler,
-				}),
+				getHandlers: (modulePath) =>
+					modulePath === `${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js` ? [handler] : [],
 				reloadCurrentPage,
 				importModule,
 				waitForSettled: async () => undefined,
@@ -51,13 +48,39 @@ describe('applyModuleUpdate', () => {
 		expect(reloadPage).not.toHaveBeenCalled();
 	});
 
+	it('runs every handler of the module with one URL', async () => {
+		const calls: string[] = [];
+		const reloadPage = vi.fn(async () => undefined);
+
+		await applyModuleUpdate(
+			`${DEV_TRANSFORM_URL_PREFIX}/components/counter.js?v=1`,
+			{
+				getHandlers: () => [
+					(url) => void calls.push(`first ${url}`),
+					(url) => void calls.push(`second ${url}`),
+				],
+				reloadCurrentPage: async () => true,
+				importModule: async () => ({}),
+				waitForSettled: async () => undefined,
+				reloadPage,
+			},
+			7,
+		);
+
+		expect(calls).toEqual([
+			`first ${DEV_TRANSFORM_URL_PREFIX}/components/counter.js?t=7`,
+			`second ${DEV_TRANSFORM_URL_PREFIX}/components/counter.js?t=7`,
+		]);
+		expect(reloadPage).not.toHaveBeenCalled();
+	});
+
 	it('re-imports dev transform modules that are not the active page', async () => {
 		const reloadCurrentPage = vi.fn(async () => true);
 		const importModule = vi.fn(async () => ({}));
 		const reloadPage = vi.fn(async () => undefined);
 
 		await applyModuleUpdate(`${DEV_TRANSFORM_URL_PREFIX}/layouts/base-layout/base-layout.script.js`, {
-			getHandlers: () => ({}),
+			getHandlers: () => [],
 			getActivePageModule: () => `${DEV_TRANSFORM_URL_PREFIX}/pages/script-hmr.js`,
 			reloadCurrentPage,
 			importModule,
@@ -79,7 +102,7 @@ describe('applyModuleUpdate', () => {
 		const pageModule = `${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js`;
 
 		await applyModuleUpdate(pageModule, {
-			getHandlers: () => ({}),
+			getHandlers: () => [],
 			getActivePageModule: () => pageModule,
 			reloadCurrentPage,
 			importModule,
@@ -101,7 +124,7 @@ describe('applyModuleUpdate', () => {
 		const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
 		await applyModuleUpdate('/assets/built/components/counter.js', {
-			getHandlers: () => ({}),
+			getHandlers: () => [],
 			reloadCurrentPage,
 			importModule,
 			waitForSettled: async () => undefined,
@@ -122,11 +145,11 @@ describe('applyModuleUpdate', () => {
 		const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
 		await applyModuleUpdate(pageModule, {
-			getHandlers: () => ({
-				[pageModule]: async () => {
+			getHandlers: () => [
+				async () => {
 					throw new Error('evaluation failed');
 				},
-			}),
+			],
 			reloadCurrentPage: async () => true,
 			importModule: async () => ({}),
 			waitForSettled: async () => undefined,
@@ -142,7 +165,7 @@ describe('applyModuleUpdate', () => {
 		vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
 		await applyModuleUpdate(`${DEV_TRANSFORM_URL_PREFIX}/components/counter.js`, {
-			getHandlers: () => ({}),
+			getHandlers: () => [],
 			reloadCurrentPage: async () => true,
 			importModule: async () => {
 				throw new Error('evaluation failed');
@@ -159,7 +182,7 @@ describe('applyModuleUpdate', () => {
 		const reloadPage = vi.fn(async () => undefined);
 
 		await applyModuleUpdate(pageModule, {
-			getHandlers: () => ({}),
+			getHandlers: () => [],
 			getActivePageModule: () => pageModule,
 			reloadCurrentPage: async () => false,
 			importModule: async () => ({}),

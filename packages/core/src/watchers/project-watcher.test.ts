@@ -210,6 +210,18 @@ describe('ProjectWatcher', () => {
 				expected: reloaded,
 			},
 			{
+				name: 'a created public file, which may now collide with a file route',
+				file: (c) => path.join(c.absolutePaths.publicDir, 'feed.xml'),
+				event: 'add',
+				expected: { ...reloaded, refreshRoutes: true },
+			},
+			{
+				name: 'a deleted public file, which may have kept a file route from registering',
+				file: (c) => path.join(c.absolutePaths.publicDir, 'feed.xml'),
+				event: 'unlink',
+				expected: { ...reloaded, refreshRoutes: true },
+			},
+			{
 				name: 'a public file in a subdirectory',
 				file: (c) => path.join(c.absolutePaths.publicDir, 'images', 'logo.png'),
 				expected: reloaded,

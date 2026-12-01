@@ -400,10 +400,22 @@ export class ProjectWatcher {
 		}
 
 		await this.copyPublicAssets(applied?.files ?? []);
-		if (applied?.refreshRoutes || refreshDirectoryRoutes) {
+		if (applied?.refreshRoutes || refreshDirectoryRoutes || this.addsOrRemovesPublicAsset(applied)) {
 			await this.refreshRouterRoutesCallback();
 		}
 		return !applied || applied.files.length === 0;
+	}
+
+	/**
+	 * Whether a public asset was created or deleted, which can start or end a clash with a file route.
+	 *
+	 * @remarks
+	 * A route refresh that failed on a clash keeps the previous route table, so deleting the asset the error named
+	 * has to refresh the routes for the new route to register. A created asset refreshes them too, so the clash is
+	 * reported by the same check either way. An edited asset cannot change a clash.
+	 */
+	private addsOrRemovesPublicAsset(applied: AppliedDevFileChanges | undefined): boolean {
+		return (applied?.files ?? []).some((file) => file.plan.category === 'public-asset' && file.kind !== 'changed');
 	}
 
 	private getInvalidationPlanningContext(): DevelopmentInvalidationPlanningContext {

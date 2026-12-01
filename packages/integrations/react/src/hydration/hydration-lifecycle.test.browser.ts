@@ -246,24 +246,17 @@ describe('React page lifecycle', () => {
 		startPageHydration(options);
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(1);
 
-		let resolveUpdate!: () => void;
-		(globalThis as Record<string, unknown>).__ECO_TEST_HMR_RELEASE__ = new Promise<void>((resolve) => {
-			resolveUpdate = resolve;
-		});
 		const source = [
 			'export default function UpdatedPage() {}',
-			'globalThis.__ECO_TEST_HMR_IMPORT_STARTED__ = true',
-			'await globalThis.__ECO_TEST_HMR_RELEASE__',
+			"document.documentElement.setAttribute('data-hmr-import-started', '')",
+			"await new Promise((resolve) => document.addEventListener('eco-test-hmr-release', resolve, { once: true }))",
 		].join('\n');
 		const hmrHandler = testWindow.__ECO_PAGES__?.hmrHandlers?.['/assets/page.js'];
 		expect(hmrHandler).toBeDefined();
 		const update = hmrHandler?.(`data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`);
-		await vi.waitFor(
-			() => expect((globalThis as Record<string, unknown>).__ECO_TEST_HMR_IMPORT_STARTED__).toBe(true),
-			{
-				interval: 1,
-			},
-		);
+		await vi.waitFor(() => expect(document.documentElement.hasAttribute('data-hmr-import-started')).toBe(true), {
+			interval: 1,
+		});
 
 		await testWindow.__ECO_PAGES__?.react?.cleanupPageRoot?.();
 		const replacementRoot = {
@@ -271,14 +264,13 @@ describe('React page lifecycle', () => {
 			unmount: () => undefined,
 		};
 		testWindow.__ECO_PAGES__!.react!.pageRoot = replacementRoot;
-		resolveUpdate();
+		document.dispatchEvent(new Event('eco-test-hmr-release'));
 		await update;
 		await hmrHandler?.('data:text/javascript,export default function RemovedPage() {}');
 
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.renderCalls).toHaveLength(0);
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.unmountCount).toBe(1);
-		delete (globalThis as Record<string, unknown>).__ECO_TEST_HMR_RELEASE__;
-		delete (globalThis as Record<string, unknown>).__ECO_TEST_HMR_IMPORT_STARTED__;
+		document.documentElement.removeAttribute('data-hmr-import-started');
 	});
 
 	it('restores HMR handler with updated generation on page reactivation after cleanup', async () => {

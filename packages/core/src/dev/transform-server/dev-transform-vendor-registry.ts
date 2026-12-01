@@ -33,6 +33,8 @@ const MODULE_FIRST_VENDOR_CONDITIONS = ['module', 'import', 'default'] as const;
 const BROWSER_NODE_BUILTIN_GUARD_MARKER = '[browser-build] Node builtin';
 const VENDOR_GRAPH_QUIET_PERIOD_MS = 50;
 const VENDOR_GRAPH_RETRY_BACKOFF_MS = 2_000;
+/** How many times a specifier resolves again after an install moved it while its build ran. */
+const VENDOR_RESOLVE_ROUNDS = 3;
 const VENDOR_ENTRIES_FILE = 'dev-vendor-entries.json';
 /**
  * The format of the persisted entries file.
@@ -265,15 +267,27 @@ export class DevTransformVendorRegistry {
 		return this.resolveVendorEntry(specifier, resolveImporterDir(importer));
 	}
 
+	/**
+	 * @remarks
+	 * The specifier resolves again once the build it waited for is in: an install during the wait can move it to
+	 * another file, whose entry has another URL, and the URL returned must be one the committed build holds. The
+	 * resolution settles within a few rounds, or the install is still changing it and the call fails.
+	 */
 	private async resolveVendorEntry(specifier: string, resolveDir: string): Promise<VendorImport> {
-		const entryPath = this.resolvePackageEntry(specifier, resolveDir);
-		const { graph, entry } = this.addEntry(specifier, resolveDir, entryPath);
-		const build = await this.waitForBuildContaining(graph, entry.entryPath);
-		const error = build.errors.get(entry.entryPath);
-		if (error) {
-			throw error;
+		for (let round = 0; round < VENDOR_RESOLVE_ROUNDS; round += 1) {
+			const entryPath = this.resolvePackageEntry(specifier, resolveDir);
+			const { graph, entry } = this.addEntry(specifier, resolveDir, entryPath);
+			const build = await this.waitForBuildContaining(graph, entry.entryPath);
+			if (this.resolvePackageEntry(specifier, resolveDir) !== entryPath) continue;
+			const error = build.errors.get(entry.entryPath);
+			if (error) {
+				throw error;
+			}
+			return { url: entry.url, commonJs: build.commonJsEntryPaths.has(entry.entryPath) };
 		}
-		return { url: entry.url, commonJs: build.commonJsEntryPaths.has(entry.entryPath) };
+		throw new Error(
+			`[dev-transform] "${specifier}" kept resolving to another file from ${resolveDir} while its vendor graph built`,
+		);
 	}
 
 	/**

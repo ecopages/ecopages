@@ -630,6 +630,58 @@ describe('DevTransformVendorRegistry', () => {
 		expect(served).not.toContain('fixture-lib-v1');
 	});
 
+	it('resolves a specifier whose entry an install moved while it waited to the URL the replacement build holds', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-moved-entry');
+		const packageDir = path.join(modules, 'fixture-lib');
+		for (const version of ['v1', 'v2']) fs.mkdirSync(path.join(packageDir, version), { recursive: true });
+		writePackage(
+			packageDir,
+			'fixture-lib',
+			{ type: 'module', module: 'v1/index.js' },
+			{ 'v1/index.js': "export const marker = 'fixture-lib-v1';\n" },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const original = BrowserBundleService.prototype.bundle;
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let started: () => void = () => {};
+		const firstBuildStarted = new Promise<void>((resolve) => {
+			started = resolve;
+		});
+		let calls = 0;
+		vi.spyOn(BrowserBundleService.prototype, 'bundle').mockImplementation(async function (
+			this: BrowserBundleService,
+			options,
+		) {
+			calls += 1;
+			if (calls === 1) {
+				started();
+				await gate;
+			}
+			return original.call(this, options);
+		});
+
+		const resolving = registry.resolveVendorUrl('fixture-lib');
+		await firstBuildStarted;
+		writePackage(
+			packageDir,
+			'fixture-lib',
+			{ type: 'module', module: 'v2/index.js' },
+			{ 'v2/index.js': "export const marker = 'fixture-lib-v2';\n" },
+		);
+		registry.invalidateAll();
+		release();
+		const url = await resolving;
+
+		const moved = resolveBarePackageBrowserEntry(rootDir, 'fixture-lib');
+		assert.ok(moved);
+		expect(url).toBe(`/assets/__eco_vendors__/fixture-lib.${contentHash(moved.path, 8)}.js`);
+		expect([...(await readVendorGraph(registry, [url])).values()].join('\n')).toContain('fixture-lib-v2');
+	});
+
 	it('resolves a crawl waiting on a build that an invalidation discarded only with the replacement build', async () => {
 		const { rootDir, modules } = createAppRoot('dev-transform-vendor-discarded-build');
 		writePackage(

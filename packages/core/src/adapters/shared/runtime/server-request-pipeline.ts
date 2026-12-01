@@ -91,7 +91,7 @@ export class ServerRequestPipeline {
 			importServerModule: this.importEndpointModule,
 			staticOutputDir: this.appConfig.absolutePaths?.distDir,
 			appConfig: this.appConfig,
-			notFound: (request) => this.routeHandler.handleNoMatch(request),
+			notFound: (request) => this.routeHandler.renderNotFound(request),
 		});
 		this.watchMode = options.watch ?? false;
 		this.runInRequestBuildScope = options.runInRequestBuildScope ?? ((operation) => operation());

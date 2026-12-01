@@ -377,6 +377,36 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.deepEqual(await (await app.fetch('/docs/a/b')).json(), { slug: ['a', 'b'] });
 	});
 
+	test("answers an endpoint path that paths does not list with the app's 404, never a file a previous build wrote", async () => {
+		const app = await createEndpointApp({
+			'notes/[name].txt.api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { name: 'listed' } }];
+				export const GET = defineGet({ handler: ({ params, response }) => response.text('note ' + params.name) });`,
+		});
+		const stale = path.join(app.appConfig.absolutePaths.distDir, 'notes', 'old.txt');
+		fs.mkdirSync(path.dirname(stale), { recursive: true });
+		fs.writeFileSync(stale, 'stale export');
+
+		const unlisted = await app.fetch('/notes/old.txt');
+
+		assert.equal(unlisted.status, 404);
+		assert.notEqual(await unlisted.text(), 'stale export');
+		assert.equal(await (await app.fetch('/notes/listed.txt')).text(), 'note listed');
+	});
+
+	test('answers a catch-all endpoint path that paths lists as one string, as the build expands it', async () => {
+		const app = await createEndpointApp({
+			'docs/[...slug].txt.api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { slug: 'guides/intro' } }];
+				export const GET = defineGet({ handler: ({ params, response }) => response.text([params.slug].flat().join('/')) });`,
+		});
+
+		const response = await app.fetch('/docs/guides/intro.txt');
+
+		assert.equal(response.status, 200);
+		assert.equal(await response.text(), 'guides/intro');
+	});
+
 	test('validates the request body against the handler schema', async () => {
 		const app = await createEndpointApp({
 			'comments.api.ts': `import { definePost } from ${helpersPath};

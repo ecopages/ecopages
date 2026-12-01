@@ -13,6 +13,7 @@ import {
 	hasLiteralRouteExtension,
 	parseSegmentPath,
 	segmentPathPatternKey,
+	type ParsedSegmentPath,
 } from '../../../router/server/segment-path-matcher.ts';
 import { isProductionRuntime } from '../../../env.ts';
 import {
@@ -43,8 +44,9 @@ export type EndpointRouteHandlerOptions = {
 	/** The app config an endpoint's `paths` receives. */
 	appConfig: EcoPagesAppConfig;
 	/**
-	 * The response to a request no route answers, which a path an endpoint's `paths` does not list gets in
-	 * development, as the build output's 404 answers it in production.
+	 * The app's not-found response, which a path an endpoint's `paths` does not list gets in development, as the
+	 * build output's 404 answers it in production. It never serves a file from disk, which could be an earlier
+	 * build's export of a path no longer listed.
 	 */
 	notFound: (request: Request) => Promise<Response>;
 };
@@ -64,19 +66,21 @@ function readEndpointPaths(module: Record<string, unknown>, route: EndpointFile)
 	return module.paths as EndpointPaths;
 }
 
-/** Whether two sets of Params name the same path: the same names, each with the same value or values. */
-function sameParams(left: RouteParams, right: RouteParams): boolean {
-	const names = Object.keys(left);
-	if (names.length !== Object.keys(right).length) return false;
-	return names.every((name) => {
-		const [a, b] = [left[name], right[name]];
-		return Array.isArray(a) || Array.isArray(b)
-			? Array.isArray(a) &&
-					Array.isArray(b) &&
-					a.length === b.length &&
-					a.every((value, i) => String(value) === String(b[i]))
-			: b !== undefined && String(a) === String(b);
-	});
+/**
+ * The URL and decoded path segments of one path an endpoint's `paths` lists, as the build expands it.
+ *
+ * @remarks
+ * The build writes the file the segments name, and development compares a request's segments with them, so both
+ * expand a listed path the same way: a catch-all listed as one string such as `'guides/intro'` names two segments.
+ */
+function expandListedPath(
+	pathname: string,
+	params: RouteParams,
+	runtimeOrigin: string,
+): { url: URL; segments: ParsedSegmentPath } {
+	const url = new URL(runtimeOrigin);
+	url.pathname = buildSegmentPath(pathname, params, 'filesystem');
+	return { url, segments: parseSegmentPath(url.pathname) };
 }
 
 function isApiHandler(value: unknown): value is EndpointHandler {
@@ -217,9 +221,7 @@ export class EndpointRouteHandler {
 			);
 
 			for (const { params } of await paths({ appConfig: router.appConfig, runtimeOrigin })) {
-				const url = new URL(runtimeOrigin);
-				url.pathname = buildSegmentPath(route.pathname, params, 'filesystem');
-				const segments = parseSegmentPath(url.pathname);
+				const { url, segments } = expandListedPath(route.pathname, params, runtimeOrigin);
 				const match = router.matchRequest(url.href, segments);
 				invariant(
 					match?.templateRoute.filePath === route.filePath &&
@@ -242,17 +244,21 @@ export class EndpointRouteHandler {
 	}
 
 	/**
-	 * Whether the endpoint's `paths` lists the Params the request matched.
+	 * Whether the endpoint's `paths` lists the requested path.
 	 *
 	 * @remarks
-	 * The matched Params are decoded, so every spelling of a listed path counts, as production serves the file each
-	 * spelling decodes to. Development reads `paths` on each GET or HEAD, so an edit to the list or its data shows
-	 * without a restart.
+	 * Each listed path is expanded as the build expands it and compared by its decoded segments, so every spelling
+	 * of a listed path counts, as production serves the file each spelling decodes to. Development reads `paths` on
+	 * each GET or HEAD, so an edit to the list or its data shows without a restart.
 	 */
 	private async listsPath(paths: EndpointPaths, match: RouteMatch, request: Request): Promise<boolean> {
-		const runtimeOrigin = new URL(request.url).origin;
-		const listed = await paths({ appConfig: this.appConfig, runtimeOrigin });
-		return listed.some(({ params }) => sameParams(params, match.params));
+		const url = new URL(request.url);
+		const requested = parseSegmentPath(url.pathname).join('/');
+		const listed = await paths({ appConfig: this.appConfig, runtimeOrigin: url.origin });
+		return listed.some(
+			({ params }) =>
+				expandListedPath(match.templateRoute.pathname, params, url.origin).segments.join('/') === requested,
+		);
 	}
 
 	async handleMatch(match: RouteMatch, request: Request, context: EndpointRequestContext): Promise<Response> {

@@ -351,8 +351,9 @@ export interface IHmrManager {
 	 * Registers a client entrypoint for dev-transform delivery and HMR watching.
 	 *
 	 * @remarks
-	 * Returns a stable `/assets/__eco_dev__/…` URL immediately; the module is
-	 * transpiled on the first browser request (per-file ESM, not a page bundle).
+	 * Resolves with the module's stable `/assets/__eco_dev__/…` URL (per-file ESM, not a page bundle) once its closure
+	 * is crawled and the vendor graph holds every package in it, so a render that awaits it sends HTML whose modules
+	 * load from the current vendor build.
 	 */
 	registerEntrypoint(entrypointPath: string): Promise<string>;
 

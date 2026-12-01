@@ -168,7 +168,7 @@ export type DevTransformVendorRegistryOptions = {
  *
  * A new entry rebuilds its graph after a short quiet period, which collects the bare imports of one page load
  * into one build. The known entries are written to the app's `workDir` after each build and seed the next dev
- * process, which then builds the full graph on its first request. Bundle contents stay in memory.
+ * process, which builds the full graph before its first response. Bundle contents stay in memory.
  *
  * A build that fails as a whole, rather than for some of its entries, keeps the previous build's outputs, so a
  * transient failure such as one during a package install leaves working vendors serving.
@@ -308,7 +308,7 @@ export class DevTransformVendorRegistry {
 	}
 
 	/**
-	 * Adds the bare-import sources a browser graph scan enumerated, without building.
+	 * Adds the bare-import sources the startup crawl found, without building.
 	 *
 	 * @remarks
 	 * Each source carries the directory its importer resolved it from, as the persisted entries file stores

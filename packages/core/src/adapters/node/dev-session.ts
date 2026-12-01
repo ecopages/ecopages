@@ -21,7 +21,7 @@ import { HmrManager } from '../shared/hmr/hmr-manager.ts';
 import { ProjectWatcher } from '../../watchers/project-watcher.ts';
 import { entryWatcherOwnsConfig } from '../../dev/development-restart.ts';
 import { attachNodeHttpWebSocketUpgrades } from '../shared/ws/node-http-websocket-upgrades.ts';
-import { collectBrowserGraphEntryFiles } from '../../dev/transform-server/dev-browser-graph-scan.ts';
+import { collectBrowserGraphEntryFiles } from '../../dev/transform-server/dev-browser-graph-crawler.ts';
 
 export type DevSessionOptions = {
 	appConfig: EcoPagesAppConfig;
@@ -117,19 +117,19 @@ export class DevSession {
 	}
 
 	/**
-	 * Scans the app's browser module graph and builds the vendor graph before the first response, while the
+	 * Crawls the closure of every Browser Script and builds the vendor graph before the first response, while the
 	 * filesystem subscription becomes ready.
 	 *
 	 * @remarks
 	 * The entries are every `.script.` file under the app source; no Page module loads before the first response, so
-	 * the startup cost does not grow with the number of Pages. Page and island modules are found when first served. `requestReadiness` resolves after this, so a request waits for the graph.
-	 * It runs after every Integration's `setup()`, because the scan compiles each module as the server does, with
-	 * plugins an Integration only provides once it is set up, such as React's MDX loader.
+	 * the startup cost does not grow with the number of Pages. A Page module and its islands are crawled when a render
+	 * registers them. `requestReadiness` resolves after this, so a request waits for the graph. It runs after every
+	 * Integration's `setup()`, because the crawl compiles each module as the server does, with plugins an Integration
+	 * only provides once it is set up, such as React's MDX loader.
 	 *
-	 * The subscription starts with the build so an edit made during it is seen. The graph scan records the
-	 * hash of each module it read, so a module edited afterwards is no longer treated as enumerated and is
-	 * handled as any edited module is. Both settle before either error is thrown, so a failure leaves no
-	 * rejection unhandled.
+	 * The subscription starts with the crawl so an edit made during it is seen: the edit drops the module's reading,
+	 * and the next crawl that reaches it reads it again. Both settle before either error is thrown, so a failure
+	 * leaves no rejection unhandled.
 	 */
 	private async warmupBrowserGraphWhileWatching(watcher: ProjectWatcher): Promise<void> {
 		const settled = await Promise.allSettled([

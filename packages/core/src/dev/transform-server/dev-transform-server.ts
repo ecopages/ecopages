@@ -20,7 +20,7 @@ import {
 	browserModuleKey,
 	type BrowserGraphCrawl,
 	type BrowserModuleRef,
-} from './dev-browser-graph-scan.ts';
+} from './dev-browser-graph-crawler.ts';
 import type { DevTransformBundleContributor } from './types.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 
@@ -153,7 +153,7 @@ export class DevTransformServer {
 		}
 		await this.vendorRegistry.prebuildGraphs();
 		appLogger.debug(
-			`[dev-transform] Browser graph warmup enumerated ${crawl.entrySources.length} bare imports across ${crawl.modules.length} modules (${crawl.unreadable.length} unreadable) in ${Math.round(performance.now() - startedAt)} ms`,
+			`[dev-transform] Browser graph warmup found ${crawl.entrySources.length} bare imports across ${crawl.modules.length} modules (${crawl.unreadable.length} unreadable) in ${Math.round(performance.now() - startedAt)} ms`,
 		);
 	}
 

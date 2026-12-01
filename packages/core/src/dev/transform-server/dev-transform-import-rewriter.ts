@@ -180,8 +180,8 @@ export type BrowserImports = {
  * Reads the browser imports of a compiled module the way the dev transform serves them.
  *
  * @remarks
- * This is the one reading of a module's imports: the rewriter turns its result into URLs, and the startup browser
- * graph scan follows it, so the two agree on every module by construction. It covers static imports and re-exports,
+ * This is the one reading of a module's imports: the rewriter turns its result into URLs, and the browser graph
+ * crawl follows it, so the two agree on every module by construction. It covers static imports and re-exports,
  * literal dynamic `import()` calls, and relative module Worker URLs (`new Worker(new URL('./w.ts', import.meta.url))`).
  * A type-only site carries no runtime import and is left out. A Node builtin, a classic worker, a Worker URL with a
  * query and a Worker URL that resolves to no file throw, as serving the module would.

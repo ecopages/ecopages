@@ -8,7 +8,7 @@ import { defineIntegration } from '../../plugins/define-integration.ts';
 import { StringMarkupRenderer } from '../../route-renderer/orchestration/string-markup-renderer.ts';
 import { DevTransformBundler } from './dev-transform-bundler.ts';
 import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
-import { BrowserGraphCrawler, collectBrowserGraphEntryFiles } from './dev-browser-graph-scan.ts';
+import { BrowserGraphCrawler, collectBrowserGraphEntryFiles } from './dev-browser-graph-crawler.ts';
 import { getStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
 import type { DevTransformBundleContributor } from './types.ts';
 
@@ -39,7 +39,7 @@ function writePackage(rootDir: string, name: string, files: Record<string, strin
 
 function createAppRoot(prefix: string): string {
 	const rootDir = createTempRoot(prefix);
-	fs.writeFileSync(path.join(rootDir, 'package.json'), JSON.stringify({ name: 'scan-app', type: 'module' }));
+	fs.writeFileSync(path.join(rootDir, 'package.json'), JSON.stringify({ name: 'crawl-app', type: 'module' }));
 	writePackage(rootDir, 'page-lib');
 	return rootDir;
 }
@@ -52,7 +52,7 @@ function write(rootDir: string, file: string, source: string): string {
 }
 
 /** Scans `entryFiles` with the compile the dev transform serves. */
-async function scan(
+async function crawl(
 	rootDir: string,
 	entryFiles: string[],
 	options: { integrations?: IntegrationPlugin[]; contributors?: DevTransformBundleContributor[] } = {},
@@ -71,8 +71,8 @@ async function scan(
 	}).crawl(entryFiles.map((file) => ({ path: file })));
 }
 
-/** The scanned specifiers recorded from importers whose directory ends with `resolveDirTail`. */
-function sourceLabels(result: Awaited<ReturnType<typeof scan>>, resolveDirTail: string): string[] {
+/** The crawled specifiers recorded from importers whose directory ends with `resolveDirTail`. */
+function sourceLabels(result: Awaited<ReturnType<typeof crawl>>, resolveDirTail: string): string[] {
 	return result.entrySources
 		.filter((source) => source.resolveDir.replaceAll('\\', '/').endsWith(resolveDirTail))
 		.map((source) => source.specifier)
@@ -83,9 +83,9 @@ class ExampleRenderer extends StringMarkupRenderer {
 	name = 'kita-like';
 }
 
-describe('scanBrowserGraphEntries', () => {
+describe('BrowserGraphCrawler', () => {
 	it('enumerates the bare imports of a script and the local modules it reaches', async () => {
-		const rootDir = createAppRoot('dev-scan-reachable');
+		const rootDir = createAppRoot('dev-crawl-reachable');
 		writePackage(rootDir, 'nested-lib');
 		write(rootDir, 'tsconfig.json', '{"compilerOptions":{"baseUrl":".","paths":{"@/*":["./src/*"]}}}');
 		const script = write(
@@ -95,7 +95,7 @@ describe('scanBrowserGraphEntries', () => {
 		);
 		write(rootDir, 'src/lib/widget.ts', "import 'nested-lib';\nexport const widget = (part: string) => part;\n");
 
-		const result = await scan(rootDir, [script]);
+		const result = await crawl(rootDir, [script]);
 
 		expect(sourceLabels(result, 'src/scripts')).toEqual(['page-lib']);
 		expect(sourceLabels(result, 'src/lib')).toEqual(['nested-lib']);
@@ -104,7 +104,7 @@ describe('scanBrowserGraphEntries', () => {
 	});
 
 	it('follows a project data file the server compiles, and skips type-only imports', async () => {
-		const rootDir = createAppRoot('dev-scan-server-only');
+		const rootDir = createAppRoot('dev-crawl-server-only');
 		writePackage(rootDir, 'types-only-lib');
 		const script = write(
 			rootDir,
@@ -118,14 +118,14 @@ describe('scanBrowserGraphEntries', () => {
 		);
 		write(rootDir, 'src/data.json', '{"count":1}');
 
-		const result = await scan(rootDir, [script]);
+		const result = await crawl(rootDir, [script]);
 
 		expect(result.entrySources.map((source) => source.specifier)).toEqual(['page-lib']);
 		expect(result.modules).toEqual([script, path.join(rootDir, 'src/data.json')]);
 	});
 
 	it('enumerates a bare import of a package data file, which the dev server vendors like any package file', async () => {
-		const rootDir = createAppRoot('dev-scan-package-files');
+		const rootDir = createAppRoot('dev-crawl-package-files');
 		writePackage(rootDir, 'kit', { 'data.json': '{"count":1}' });
 		const script = write(
 			rootDir,
@@ -133,13 +133,13 @@ describe('scanBrowserGraphEntries', () => {
 			"import data from 'kit/data.json';\nexport const run = () => data;\n",
 		);
 
-		const result = await scan(rootDir, [script]);
+		const result = await crawl(rootDir, [script]);
 
 		expect(sourceLabels(result, 'src')).toEqual(['kit/data.json']);
 	});
 
 	it('stops at a server-only module, whose compile the browser build refuses', async () => {
-		const rootDir = createAppRoot('dev-scan-server-module');
+		const rootDir = createAppRoot('dev-crawl-server-module');
 		const script = write(
 			rootDir,
 			'src/app.script.ts',
@@ -147,14 +147,14 @@ describe('scanBrowserGraphEntries', () => {
 		);
 		write(rootDir, 'src/secret.server.ts', "import { part } from 'page-lib';\nexport const secret = part;\n");
 
-		const result = await scan(rootDir, [script]);
+		const result = await crawl(rootDir, [script]);
 
 		expect(result.entrySources).toEqual([]);
 		expect(result.modules).not.toContain(path.join(rootDir, 'src/secret.server.ts'));
 	});
 
 	it('enumerates the JSX runtime the compile adds, from the tsconfig or a pragma', async () => {
-		const rootDir = createAppRoot('dev-scan-jsx-runtime');
+		const rootDir = createAppRoot('dev-crawl-jsx-runtime');
 		write(rootDir, 'tsconfig.json', '{"compilerOptions":{"jsx":"react-jsx","jsxImportSource":"page-lib"}}');
 		const script = write(
 			rootDir,
@@ -167,13 +167,13 @@ describe('scanBrowserGraphEntries', () => {
 			'/** @jsxImportSource other-lib */\nexport const badge = <span>badge</span>;\n',
 		);
 
-		const result = await scan(rootDir, [script]);
+		const result = await crawl(rootDir, [script]);
 
 		expect(sourceLabels(result, 'src/components')).toEqual(['other-lib/jsx-runtime', 'page-lib/jsx-runtime']);
 	});
 
 	it("enumerates the JSX runtime of the Integration that owns a module's extension", async () => {
-		const rootDir = createAppRoot('dev-scan-jsx-ownership');
+		const rootDir = createAppRoot('dev-crawl-jsx-ownership');
 		write(rootDir, 'tsconfig.json', '{"compilerOptions":{"jsx":"react-jsx","jsxImportSource":"react-lib"}}');
 		const script = write(
 			rootDir,
@@ -188,13 +188,13 @@ describe('scanBrowserGraphEntries', () => {
 			renderer: ExampleRenderer,
 		});
 
-		const result = await scan(rootDir, [script], { integrations: [kitaLike()] });
+		const result = await crawl(rootDir, [script], { integrations: [kitaLike()] });
 
 		expect(sourceLabels(result, 'src')).toEqual(['kita-lib/jsx-runtime']);
 	});
 
 	it('enumerates the imports an Integration plugin adds, a dynamic import included', async () => {
-		const rootDir = createAppRoot('dev-scan-plugin-imports');
+		const rootDir = createAppRoot('dev-crawl-plugin-imports');
 		const page = write(rootDir, 'src/pages/index.mdx', '# Title\n');
 		const contributor: DevTransformBundleContributor = {
 			ownsModule: (sourcePath) => sourcePath === page,
@@ -211,14 +211,14 @@ describe('scanBrowserGraphEntries', () => {
 			],
 		};
 
-		const result = await scan(rootDir, [page], { contributors: [contributor] });
+		const result = await crawl(rootDir, [page], { contributors: [contributor] });
 
 		expect(sourceLabels(result, 'src/pages')).toEqual(['lazy-lib']);
 		expect(result.unreadable).toEqual([]);
 	});
 
 	it('follows a module Worker URL to the worker and enumerates its imports', async () => {
-		const rootDir = createAppRoot('dev-scan-worker');
+		const rootDir = createAppRoot('dev-crawl-worker');
 		const script = write(
 			rootDir,
 			'src/resize.script.ts',
@@ -230,14 +230,14 @@ describe('scanBrowserGraphEntries', () => {
 			"import { part } from 'worker-lib';\npostMessage(part);\n",
 		);
 
-		const result = await scan(rootDir, [script]);
+		const result = await crawl(rootDir, [script]);
 
 		expect(result.entrySources.map((source) => source.specifier)).toEqual(['worker-lib']);
 		expect(result.modules).toEqual(expect.arrayContaining([script, worker]));
 	});
 
 	it('stops at a workspace-linked package a bare import resolves to, which the vendor build bundles with its imports', async () => {
-		const rootDir = createAppRoot('dev-scan-workspace');
+		const rootDir = createAppRoot('dev-crawl-workspace');
 		const packageDir = path.join(rootDir, 'packages', 'shell');
 		write(
 			rootDir,
@@ -253,24 +253,24 @@ describe('scanBrowserGraphEntries', () => {
 		fs.mkdirSync(path.join(rootDir, 'node_modules', '@scan'), { recursive: true });
 		fs.symlinkSync(packageDir, path.join(rootDir, 'node_modules', '@scan', 'shell'), 'dir');
 
-		const result = await scan(rootDir, [script]);
+		const result = await crawl(rootDir, [script]);
 
 		expect(result.entrySources.map((source) => source.specifier)).toEqual(['@scan/shell']);
 		expect(result.modules).toEqual([script]);
 	});
 
 	it('reports a module that does not compile and records no imports for it', async () => {
-		const rootDir = createAppRoot('dev-scan-unreadable');
+		const rootDir = createAppRoot('dev-crawl-unreadable');
 		const script = write(rootDir, 'src/broken.script.ts', "import { part } from 'page-lib';\nexport const = ;\n");
 
-		const result = await scan(rootDir, [script]);
+		const result = await crawl(rootDir, [script]);
 
 		expect(result.unreadable.map(({ key }) => key)).toEqual([script]);
 		expect(result.entrySources).toEqual([]);
 	});
 
 	it('reads a module that failed to compile again on the next crawl, so fixing an outside cause recovers', async () => {
-		const rootDir = createAppRoot('dev-scan-failed-reading');
+		const rootDir = createAppRoot('dev-crawl-failed-reading');
 		const flag = write(rootDir, 'flag.txt', 'bad');
 		const script = write(rootDir, 'src/app.script.ts', 'export const app = 1;\n');
 		const appConfig = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
@@ -308,7 +308,7 @@ describe('scanBrowserGraphEntries', () => {
 	});
 
 	it('follows every module the transform server compiles, such as a Markdown file an Integration owns', async () => {
-		const rootDir = createAppRoot('dev-scan-markdown');
+		const rootDir = createAppRoot('dev-crawl-markdown');
 		const script = write(
 			rootDir,
 			'src/app.script.ts',
@@ -330,14 +330,14 @@ describe('scanBrowserGraphEntries', () => {
 			],
 		};
 
-		const result = await scan(rootDir, [script], { contributors: [contributor] });
+		const result = await crawl(rootDir, [script], { contributors: [contributor] });
 
 		expect(result.modules).toContain(guide);
 		expect(sourceLabels(result, 'src')).toEqual(['md-lib']);
 	});
 
 	it('stops at a stylesheet, which the transform server compiles as CSS', async () => {
-		const rootDir = createAppRoot('dev-scan-stylesheet');
+		const rootDir = createAppRoot('dev-crawl-stylesheet');
 		const script = write(
 			rootDir,
 			'src/app.script.ts',
@@ -345,7 +345,7 @@ describe('scanBrowserGraphEntries', () => {
 		);
 		write(rootDir, 'src/card.css', '.card { color: red; }');
 
-		const result = await scan(rootDir, [script]);
+		const result = await crawl(rootDir, [script]);
 
 		expect(result.modules).toEqual([script]);
 	});
@@ -353,7 +353,7 @@ describe('scanBrowserGraphEntries', () => {
 
 describe('collectBrowserGraphEntryFiles', () => {
 	it('starts from every Browser Script and from no Page', () => {
-		const rootDir = createAppRoot('dev-scan-entries');
+		const rootDir = createAppRoot('dev-crawl-entries');
 		const srcDir = path.join(rootDir, 'src');
 		const script = write(rootDir, 'src/components/menu.script.ts', '');
 		write(rootDir, 'src/pages/index.tsx', '');

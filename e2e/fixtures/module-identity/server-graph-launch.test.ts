@@ -31,6 +31,7 @@ function makeStaticOnly(appDir: string): void {
 	for (const file of [
 		'src/pages/api',
 		'src/pages/dynamic.kita.tsx',
+		'src/pages/core-identity.kita.tsx',
 		'src/pages/shared.kita.tsx',
 		'src/pages/barrel.kita.tsx',
 	]) {

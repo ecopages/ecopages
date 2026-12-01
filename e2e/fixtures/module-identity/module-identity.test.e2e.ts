@@ -86,3 +86,29 @@ test.describe('a view a barrel re-exports to a handler and a Page', () => {
 		}
 	});
 });
+
+type CoreIdentity = { ecoId: string; renderContextId: string };
+
+function readCorePage(html: string): CoreIdentity & { renderIntegration: string | null } {
+	const match = html.match(/<pre id="core">([^<]*)<\/pre>/);
+	if (!match?.[1]) throw new Error(`The core identity Page did not render:\n${html.slice(0, 500)}`);
+	return JSON.parse(match[1].replaceAll('&quot;', '"').replaceAll('&#34;', '"')) as CoreIdentity & {
+		renderIntegration: string | null;
+	};
+}
+
+test.describe('one core per app process', () => {
+	test('app.ts, a Page and an Endpoint import one core, whose render context the Page renders under', async ({
+		request,
+	}) => {
+		const explicit = (await (await request.get('/explicit-core')).json()) as CoreIdentity;
+		const page = readCorePage(await (await request.get('/core-identity')).text());
+		const endpoint = (await (await request.get('/api/core-identity')).json()) as CoreIdentity;
+
+		expect(page.ecoId).toBe(explicit.ecoId);
+		expect(endpoint.ecoId).toBe(explicit.ecoId);
+		expect(page.renderContextId).toBe(explicit.renderContextId);
+		expect(endpoint.renderContextId).toBe(explicit.renderContextId);
+		expect(page.renderIntegration).toBe('kitajs');
+	});
+});

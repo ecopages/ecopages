@@ -78,7 +78,6 @@ function createReportingApp(): { appDir: string; log: () => string[] } {
 			"import { createApp } from '@ecopages/core/create-app';",
 			[
 				"import { appendFileSync } from 'node:fs';",
-				"import { eco } from '@ecopages/core';",
 				"import { loadEcoPagesConfig } from '@ecopages/core/config';",
 				"import { createApp } from '@ecopages/core/create-app';",
 				"import { Processor } from '@ecopages/core/processor';",

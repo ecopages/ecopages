@@ -18,10 +18,21 @@ const runtimes = (hasBun ? ['node', 'bun'] : ['node']) as Array<'node' | 'bun'>;
  * The config sets up a Processor that logs each `setup()`, and adds the `eco` object of the core it imports to a
  * process-wide set; `app.ts` adds its own once `createApp()` returned and logs the size of the set. One core
  * instance gives one object. A second core beside the build's fails `createApp()` (`takePreparedServerGraphApp`).
+ *
+ * Two project modules log each evaluation: `shared.ts`, which the config and `app.ts` import, and `app-only.ts`,
+ * which `app.ts` imports directly and through `app-reexport.ts`. `app.ts` logs how often each was evaluated.
  */
 function createReportingApp(): { appDir: string; log: () => string[] } {
 	const appDir = copyFixtureApp(import.meta.dirname);
 	const logFile = path.join(appDir, 'core.log');
+	const evaluation = (name: string) =>
+		`((globalThis as { __ecoEvaluations?: string[] }).__ecoEvaluations ??= []).push(${JSON.stringify(name)});\n`;
+	writeFileSync(
+		path.join(appDir, 'src/lib/shared.ts'),
+		`${evaluation('shared')}export const registry: string[] = [];\n`,
+	);
+	writeFileSync(path.join(appDir, 'src/lib/app-only.ts'), `${evaluation('app-only')}export const appOnly = {};\n`);
+	writeFileSync(path.join(appDir, 'src/lib/app-reexport.ts'), "export { appOnly } from './app-only';\n");
 	const config = readFileSync(path.join(appDir, 'eco.config.ts'), 'utf8')
 		.replace(
 			"import { defineConfig } from '@ecopages/core/config';",
@@ -30,7 +41,9 @@ function createReportingApp(): { appDir: string; log: () => string[] } {
 				"import { eco } from '@ecopages/core';",
 				"import { defineConfig } from '@ecopages/core/config';",
 				"import { Processor } from '@ecopages/core/processor';",
+				"import { registry } from './src/lib/shared';",
 				'',
+				"registry.push('from the config');",
 				'class SetupLogProcessor extends Processor {',
 				"\tconstructor() { super({ name: 'setup-log' }); }",
 				`\tasync setup(): Promise<void> { appendFileSync(${JSON.stringify(logFile)}, 'setup\\n'); }`,
@@ -48,7 +61,7 @@ function createReportingApp(): { appDir: string; log: () => string[] } {
 	const app = readFileSync(path.join(appDir, 'app.ts'), 'utf8')
 		.replace(
 			"import { createApp } from '@ecopages/core/create-app';",
-			"import { appendFileSync } from 'node:fs';\nimport { eco } from '@ecopages/core';\nimport { createApp } from '@ecopages/core/create-app';",
+			"import { appendFileSync } from 'node:fs';\nimport { eco } from '@ecopages/core';\nimport { createApp } from '@ecopages/core/create-app';\nimport { registry } from './src/lib/shared';\nimport { appOnly } from './src/lib/app-only';\nimport { appOnly as reexported } from './src/lib/app-reexport';",
 		)
 		.replace(
 			'export const app = await createApp();',
@@ -57,6 +70,9 @@ function createReportingApp(): { appDir: string; log: () => string[] } {
 				'const cores = ((globalThis as { __ecoCores?: Set<unknown> }).__ecoCores ??= new Set());',
 				'cores.add(eco);',
 				`appendFileSync(${JSON.stringify(logFile)}, \`cores \${cores.size}\\n\`);`,
+				'const evaluations = (globalThis as { __ecoEvaluations?: string[] }).__ecoEvaluations ?? [];',
+				'const count = (name: string) => evaluations.filter((entry) => entry === name).length;',
+				`appendFileSync(${JSON.stringify(logFile)}, \`copies shared=\${count('shared')} app-only=\${count('app-only')} registry=\${registry.length} same=\${appOnly === reexported}\\n\`);`,
 			].join('\n'),
 		);
 	writeFileSync(path.join(appDir, 'app.ts'), app);
@@ -126,7 +142,7 @@ describe('one core instance per process', () => {
 	}
 
 	it.each(runtimes)(
-		'builds with one core and one Processor setup, and the graph carries no copy of core, on %s',
+		'builds with one core and one Processor setup, the config imports as a copy of their own, and no copy of core in the graph, on %s',
 		{ timeout: 200_000 },
 		async (runtime) => {
 			const { appDir, log } = createReportingApp();
@@ -141,13 +157,13 @@ describe('one core instance per process', () => {
 			});
 
 			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
-			expect(log()).toEqual(['setup', 'cores 1']);
+			expect(log()).toEqual(['setup', 'cores 1', 'copies shared=2 app-only=1 registry=0 same=true']);
 			const graphFiles = readdirSync(path.join(appDir, 'dist/server'));
 			expect(graphFiles.filter((file) => /ecopages-core|packages-core-/u.test(file))).toEqual([]);
 
 			const startPort = await reservePort();
 			await serve(appDir, ['start', '--runtime', runtime], startPort);
-			expect(log().slice(2)).toEqual(['cores 1']);
+			expect(log().slice(3)).toEqual(['cores 1', 'copies shared=1 app-only=1 registry=1 same=true']);
 		},
 	);
 
@@ -161,7 +177,7 @@ describe('one core instance per process', () => {
 
 			await serve(appDir, ['preview', '--runtime', runtime, '--port', String(port)], port);
 
-			expect(log()).toEqual(['setup', 'cores 1']);
+			expect(log()).toEqual(['setup', 'cores 1', 'copies shared=2 app-only=1 registry=0 same=true']);
 		},
 	);
 });

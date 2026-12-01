@@ -313,11 +313,13 @@ describe('the config and the files it imports in a server graph', () => {
 	});
 
 	/**
-	 * The config reads its root from `import.meta.dirname` and fails unless that is the app root, and it imports a
-	 * helper that reads a declared `serverFiles` file next to its own module.
+	 * The config reads its root from `import.meta.dirname` and fails unless that is the app root, reads `site.json`
+	 * next to itself through `import.meta.url`, and imports a helper that reads a declared `serverFiles` file next to
+	 * its own module.
 	 */
 	function createRootCheckingApp(): string {
 		const appDir = copyFixtureApp(import.meta.dirname);
+		writeFileSync(path.join(appDir, 'site.json'), '{ "title": "Read next to the config" }\n');
 		writeFileSync(path.join(appDir, 'src/lib/origin.txt'), 'http://localhost:4623\n');
 		writeFileSync(
 			path.join(appDir, 'src/lib/site-origin.ts'),
@@ -326,7 +328,7 @@ describe('the config and the files it imports in a server graph', () => {
 		writeFileSync(
 			path.join(appDir, 'eco.config.ts'),
 			[
-				"import { existsSync } from 'node:fs';",
+				"import { existsSync, readFileSync } from 'node:fs';",
 				"import { join } from 'node:path';",
 				"import { defineConfig } from '@ecopages/core/config';",
 				"import { kitajsPlugin } from '@ecopages/kitajs';",
@@ -336,9 +338,11 @@ describe('the config and the files it imports in a server graph', () => {
 				"if (!existsSync(join(rootDir, 'app.ts')) && !existsSync(join(rootDir, 'dist'))) {",
 				'\tthrow new Error(`The config import.meta.dirname is not the app root: ${rootDir}`);',
 				'}',
+				"const site = JSON.parse(readFileSync(new URL('./site.json', import.meta.url), 'utf8')) as { title: string };",
 				'',
 				'export default defineConfig({',
 				'\trootDir,',
+				'\tdefaultMetadata: { title: site.title, description: site.title },',
 				'\tbaseUrl: process.env.ECOPAGES_BASE_URL ?? SITE_ORIGIN,',
 				'\tintegrations: [kitajsPlugin()],',
 				"\tserverFiles: ['src/lib/origin.txt'],",
@@ -350,7 +354,7 @@ describe('the config and the files it imports in a server graph', () => {
 	}
 
 	it.each(runtimes)(
-		'gives the config its source folder and the files it imports their emitted one, at build and from dist/ alone, on %s',
+		'gives the config its source folder, so a file it reads next to itself comes from the deploy root, and the files it imports their emitted one, at build and from dist/ alone, on %s',
 		{ timeout: 200_000 },
 		async (runtime) => {
 			const appDir = createRootCheckingApp();

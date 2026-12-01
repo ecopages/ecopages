@@ -16,6 +16,7 @@ import type {
 } from '../../types/contracts.ts';
 import type { ReturnParseCliArgs } from '../../utils/parse-cli-args.ts';
 import { defineGet } from '../shared/http/define-api-handler.ts';
+import { defineWebSocket } from '../shared/ws/define-websocket.ts';
 import { EcopagesApp } from './create-app.ts';
 import type { RuntimeHost } from './runtime-host.ts';
 import type { NodeServerAdapter, NodeServerAdapterParams } from './server-adapter.ts';
@@ -382,6 +383,65 @@ describe('EcopagesApp route registration', () => {
 				}),
 			{ middleware: [withSession] },
 		);
+	});
+
+	it('forwards inline and defined WebSocket routes to the server adapter as given', async () => {
+		class PrototypeHandler {
+			onConnect() {}
+		}
+		const inline = new PrototypeHandler();
+		let receivedHandlers: NodeServerAdapterParams['websocketHandlers'];
+		const { app } = createTestApp(async (params) => {
+			receivedHandlers = params.websocketHandlers;
+			return createServerAdapter();
+		});
+
+		const defined = defineWebSocket({ path: '/ws/defined/:id', onMessage() {} });
+		app.websocket('/ws/inline/:id', inline);
+		app.websocket(defined);
+
+		await app.fetch(new Request('http://localhost:3000/'));
+
+		expect([...(receivedHandlers?.keys() ?? [])]).toEqual(['/ws/inline/:id', '/ws/defined/:id']);
+		expect(receivedHandlers?.get('/ws/inline/:id')).toBe(inline);
+		expect(receivedHandlers?.get('/ws/defined/:id')).toBe(defined);
+	});
+
+	it('answers a missing WebSocket path with the path message', () => {
+		const { app } = createTestApp();
+		const register = app.websocket as (definition: unknown) => unknown;
+
+		expect(() => register.call(app, undefined)).toThrow(
+			'app.websocket(): path must be a string starting with "/", got "undefined".',
+		);
+	});
+
+	it('rejects a defined WebSocket route whose path has no leading slash', () => {
+		const { app } = createTestApp();
+
+		expect(() => app.websocket(defineWebSocket({ path: 'ws/echo' }))).toThrow(
+			'app.websocket(): path must be a string starting with "/", got "ws/echo".',
+		);
+	});
+
+	it('types inline WebSocket params from the path and the context from context()', () => {
+		const { app } = createTestApp();
+
+		app.websocket('/ws/chat/:roomId/:file.json', {
+			context: ({ params }) => {
+				expectTypeOf(params).toEqualTypeOf<{ roomId: string; file: string }>();
+				return { roomId: params.roomId };
+			},
+			onConnect(socket) {
+				expectTypeOf(socket.params).toEqualTypeOf<{ roomId: string; file: string }>();
+				expectTypeOf(socket.context).toEqualTypeOf<{ roomId: string }>();
+			},
+		});
+		app.websocket('/ws/echo', {
+			onMessage(socket) {
+				expectTypeOf(socket.context).toEqualTypeOf<undefined>();
+			},
+		});
 	});
 
 	it('registers semantic error page loaders', () => {

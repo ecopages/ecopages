@@ -3,7 +3,7 @@ import { HttpError } from '@ecopages/core/errors';
 import * as api from './src/handlers/api';
 import { adminGroup } from './src/handlers/admin';
 import { releaseNotes } from './src/data/demo-data';
-import { chatRoomWebsocketHandler } from './src/handlers/ws-chat-room';
+import { chatRoomWebsocket } from './src/handlers/ws-chat-room';
 import ExplicitTeamView from './src/views/explicit-team-view.kita.tsx';
 import ExplicitReactIslandView from './src/views/explicit-react-island.kita.tsx';
 import LatestReleaseView from './src/views/latest-release-view.kita.tsx';
@@ -18,7 +18,7 @@ export const app = await createApp({
  * Register the room-based WebSocket chat handler.
  *
  * @remarks
- * One registration matches every room id. The adapter resolves `params.roomId`
+ * One definition matches every room id. The adapter resolves `params.roomId`
  * per connection and the handler uses `context()` to build the typed
  * per-connection state. This demonstrates the long-term scalable pattern: a
  * single entry point supports effectively infinite rooms.
@@ -26,7 +26,7 @@ export const app = await createApp({
  * The framework handles the HTTP→WebSocket upgrade implicitly. No manual GET
  * route registration is required.
  */
-app.websocket('/ws/chat/:roomId', chatRoomWebsocketHandler);
+app.websocket(chatRoomWebsocket);
 
 app.get('/explicit/team', async (ctx) => {
 	return await ctx.render(ExplicitTeamView);

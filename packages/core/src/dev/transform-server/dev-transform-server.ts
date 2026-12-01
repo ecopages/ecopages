@@ -28,7 +28,12 @@ import { DevState, FRESHNESS_ROUNDS, hashIfExists, yieldToEventLoop } from './de
 import type { DevTransformBundleContributor, DevTransformBundleResult } from './types.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 
-/** A request for a module whose source no longer exists, which answers `404`. */
+/**
+ * A request for a module whose source no longer exists, which answers `404`.
+ *
+ * @remarks
+ * Its message names the module by its path from the app root, since the response body reaches the browser.
+ */
 class MissingModuleError extends Error {}
 
 export type DevTransformServerOptions = {
@@ -420,7 +425,9 @@ export class DevTransformServer {
 				: ((await this.ensureBrowserGraph([ref])).modules.get(key) ?? (await this.graph.get(ref)));
 			const sourceHash = hashIfExists(normalized);
 			if (sourceHash === undefined) {
-				throw new MissingModuleError(`[dev-transform] Missing source module: ${normalized}`);
+				throw new MissingModuleError(
+					`[dev-transform] Missing source module: /${path.relative(this.appConfig.rootDir, normalized)}`,
+				);
 			}
 			const isCurrent = () => this.graph.isCurrent(module) && hashIfExists(normalized) === module.sourceHash;
 			if (module.sourceHash !== sourceHash) {

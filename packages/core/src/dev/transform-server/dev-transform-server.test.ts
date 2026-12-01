@@ -1731,7 +1731,11 @@ describe('DevTransformServer', () => {
 			server.invalidateSource(script);
 			compile.release();
 
-			expect((await response)?.status).toBe(404);
+			const missing = await response;
+			expect(missing?.status).toBe(404);
+			const body = await missing?.text();
+			expect(body).toContain('/src/counter.script.ts');
+			expect(body).not.toContain(rootDir);
 		});
 
 		it('serves the package a watched input chose when the input changed while the compile ran', async () => {

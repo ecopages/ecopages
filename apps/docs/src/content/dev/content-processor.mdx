@@ -46,7 +46,7 @@ Per collection, `regenerateCollectionModule` writes three files under the Proces
 
 `plugins()` returns one `server` plugin and the browser plugins (`environments: ['browser']`), declared separately so registration order cannot pick the wrong implementation.
 
-- Server: resolves all three specifiers. For `/server` and `/component` it first builds a compiled collection artifact, then externalizes it so Node loads one instance. In the unified production graph (`shouldBuildPagesUnifiedGraph()`) the generated files are inlined instead and emitted to `dist/server/`.
+- Server: resolves all three specifiers. For `/server` and `/component` it first builds a compiled collection artifact, then externalizes it so Node loads one instance. In a production build (`shouldBuildPagesUnifiedGraph()`) the generated files are inlined instead and emitted to `dist/server/`.
 - Browser: resolves entries and `/component` to generated files on disk (not a virtual namespace, so relative MDX imports resolve), and omits `/server`. `createContentServerBoundaryPlugin` throws if `/server` is still reached, with a message to move the import into a server-only Page option.
 
 Every resolve awaits `ensureCollectionsGenerated()`, which `setup()` also calls. `setup()` and every resolve share one generation promise, so a build that starts before `setup()` waits for the generated modules instead of finding none. A failed generation is dropped so the next caller retries.

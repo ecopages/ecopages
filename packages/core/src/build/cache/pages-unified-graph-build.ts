@@ -7,7 +7,6 @@
 
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
-import { isEcopagesEnvDisabled } from '../../env.ts';
 import { isProductionRuntime } from '../../utils/runtime.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import {
@@ -42,15 +41,11 @@ import {
 } from './server-module-entries.ts';
 
 /**
- * True when a production build should emit the server-modules map.
- *
- * @remarks
- * Enabled by default in production builds. `ECOPAGES_UNIFIED_PAGES_GRAPH=false` or `0` opts out, which the
- * bench parity suite uses as its per-page build oracle. Production `ecopages start` still requires
- * the emitted server-modules map from a build that did emit.
+ * True when a build should emit the server-modules map: every production build does, since `ecopages start`
+ * requires it.
  */
 export function shouldBuildPagesUnifiedGraph(): boolean {
-	return !isEcopagesEnvDisabled('ECOPAGES_UNIFIED_PAGES_GRAPH') && isProductionRuntime();
+	return isProductionRuntime();
 }
 
 /**

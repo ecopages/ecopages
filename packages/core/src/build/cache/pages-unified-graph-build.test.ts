@@ -49,17 +49,13 @@ describe('production server-module graph', () => {
 		assert.equal(isPagesUnifiedGraphPage(path.join(pagesDir, 'index.ts'), withTemplates), true);
 	});
 
-	it('opts out of production server-module emit only when the build flag is disabled', () => {
+	it('emits server modules in every production build, whatever the removed ECOPAGES_UNIFIED_PAGES_GRAPH says', () => {
 		vi.stubEnv('NODE_ENV', 'production');
-		vi.stubEnv('ECOPAGES_UNIFIED_PAGES_GRAPH', undefined);
-		assert.equal(shouldBuildPagesUnifiedGraph(), true);
-
-		for (const disabledValue of ['0', 'false']) {
-			vi.stubEnv('ECOPAGES_UNIFIED_PAGES_GRAPH', disabledValue);
-			assert.equal(shouldBuildPagesUnifiedGraph(), false);
+		for (const value of [undefined, '0', 'false', '1']) {
+			vi.stubEnv('ECOPAGES_UNIFIED_PAGES_GRAPH', value);
+			assert.equal(shouldBuildPagesUnifiedGraph(), true, `ECOPAGES_UNIFIED_PAGES_GRAPH=${value}`);
 		}
 
-		vi.stubEnv('ECOPAGES_UNIFIED_PAGES_GRAPH', '1');
 		vi.stubEnv('NODE_ENV', 'development');
 		assert.equal(shouldBuildPagesUnifiedGraph(), false);
 	});

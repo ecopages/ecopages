@@ -17,7 +17,6 @@ import {
 } from './lib/static-build-fixture';
 import {
 	getPageModuleRolldownBuildInvocations,
-	getTotalRolldownBuildInvocations,
 	resetRolldownBuildInvocationCounts,
 } from '../../../packages/core/src/build/rolldown/rolldown-build-invocation-metrics';
 import { withBenchEnv } from './lib/bench-env';
@@ -92,21 +91,8 @@ export function registerStaticBuildBench(): void {
 			await Promise.all(REPRESENTATIVE_PAGES.map((page) => importStaticPageWarm(config, page)));
 		});
 
-		bench('kitchen-sink buildStatic cold baseline (unified graph off, metrics)', async () => {
-			await withBenchEnv({ unifiedPagesGraph: 'off', rolldownBuildMetrics: true }, async () => {
-				resetBenchSessionState();
-				const config = await loadStaticBuildBenchConfig({ fresh: true });
-				resetBenchBuildState(config);
-				resetRolldownBuildInvocationCounts();
-				await runBuildStatic(config, { force: true });
-				if (getTotalRolldownBuildInvocations() === 0) {
-					throw new Error('Expected Rolldown build metrics to be recorded');
-				}
-			});
-		});
-
 		bench('kitchen-sink buildStatic cold unified graph (default on, metrics)', async () => {
-			await withBenchEnv({ unifiedPagesGraph: 'default', rolldownBuildMetrics: true }, async () => {
+			await withBenchEnv({ rolldownBuildMetrics: true }, async () => {
 				resetBenchSessionState();
 				const config = await loadStaticBuildBenchConfig({ fresh: true });
 				resetBenchBuildState(config);
@@ -121,7 +107,7 @@ export function registerStaticBuildBench(): void {
 		});
 
 		bench('kitchen-sink StaticSiteGenerator.run cold unified graph (default on)', async () => {
-			await withBenchEnv({ unifiedPagesGraph: 'default', rolldownBuildMetrics: true }, async () => {
+			await withBenchEnv({ rolldownBuildMetrics: true }, async () => {
 				resetBenchSessionState();
 				const config = await loadStaticBuildBenchConfig({ fresh: true });
 				resetBenchBuildState(config);

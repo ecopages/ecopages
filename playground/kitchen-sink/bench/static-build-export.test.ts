@@ -18,7 +18,7 @@ import {
  * before any import runs.
  *
  * @remarks
- * Each part fixes one failure that appeared when the oracle ran from the repository root:
+ * Each part fixes one failure that appeared when this test ran from the repository root:
  *
  * - `NODE_ENV` is `production` from the start, and again before each test, because `unstubEnvs` resets it
  *   before every test. Setting it only inside the test body is too late: `react` would already have
@@ -33,8 +33,8 @@ import {
  *   server-rendered Lit script fails with `this.__markUpdated is not a function`.
  *
  * Only `discovery-foreign` exercises the last case, so the test also asserts that no page logged an
- * error: the static site generator logs a failed page and moves on, which would otherwise leave both
- * builds without it and still compare equal.
+ * error: the static site generator logs a failed page and moves on, which would otherwise leave the
+ * export without it and still pass.
  */
 const original = vi.hoisted(() => {
 	const previous = { cwd: process.cwd() };
@@ -50,7 +50,7 @@ const original = vi.hoisted(() => {
 	return { ...previous, hooks };
 });
 
-const PARITY_SCOPE_BASELINE = '__bench-unified-graph-baseline__';
+const EXPORT_SCOPE = '__bench-static-export__';
 
 /**
  * Puts a ledger from an earlier build in the configured output, which the scoped builds below do not use.
@@ -69,42 +69,18 @@ function writeStaleDefaultLedger(): () => void {
 		else rmSync(ledgerPath);
 	};
 }
-const PARITY_SCOPE_GRAPH = '__bench-unified-graph-treatment__';
 
-function normalizeStaticHtml(html: string): string {
-	return html
-		.replace(/<!--lit-part[^>]*-->/gu, '<!--lit-part-->')
-		.replace(/<!--\?-->/gu, '')
-		.replace(/\?v=[^"'>\s]+/gu, '?v=__VERSION__')
-		.replace(/\/images\/[^"'>\s]+/gu, '/images/__IMAGE__')
-		.replace(/\d{13}/gu, '__TIMESTAMP__')
-		.replace(/[a-f0-9]{8,}/giu, '__HASH__');
-}
-
-function collectHtmlArtifacts(distDir: string): Map<string, string> {
-	const artifacts = new Map<string, string>();
-
+function collectHtmlFiles(distDir: string): string[] {
+	const files: string[] = [];
 	const walk = (currentDir: string): void => {
 		for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
 			const absolutePath = path.join(currentDir, entry.name);
-			if (entry.isDirectory()) {
-				walk(absolutePath);
-				continue;
-			}
-
-			if (!entry.name.endsWith('.html')) {
-				continue;
-			}
-
-			artifacts.set(
-				path.relative(distDir, absolutePath),
-				normalizeStaticHtml(fileSystem.readFileSync(absolutePath)),
-			);
+			if (entry.isDirectory()) walk(absolutePath);
+			else if (entry.name.endsWith('.html')) files.push(path.relative(distDir, absolutePath));
 		}
 	};
-
 	walk(distDir);
-	return artifacts;
+	return files;
 }
 
 /**
@@ -129,7 +105,7 @@ function collectLitHtmlCopies(distDir: string): string[] {
 	return copies;
 }
 
-describe('static-build unified graph parity', () => {
+describe('kitchen-sink static export from the server-modules map', () => {
 	afterAll(() => {
 		process.chdir(original.cwd);
 		original.hooks.deregister();
@@ -151,22 +127,15 @@ describe('static-build unified graph parity', () => {
 		}
 	});
 
-	it('produces identical static HTML with unified graph on vs off', async () => {
+	it('renders every Page from the server-modules map without a logged error', async () => {
 		vi.stubEnv('ECOPAGES_ROLLDOWN_BUILD_METRICS', '1');
 		const logError = vi.spyOn(appLogger, 'error');
 		const restoreDefaultLedger = writeStaleDefaultLedger();
 		onTestFinished(restoreDefaultLedger);
 
-		const baselineConfig = await loadStaticBuildBenchConfigWithScope(PARITY_SCOPE_BASELINE);
-		resetBenchBuildState(baselineConfig);
-		fileSystem.remove(baselineConfig.absolutePaths.distDir);
-		vi.stubEnv('ECOPAGES_UNIFIED_PAGES_GRAPH', '0');
-		await runStaticSiteGeneration(baselineConfig, { force: true });
-
-		const graphConfig = await loadStaticBuildBenchConfigWithScope(PARITY_SCOPE_GRAPH);
+		const graphConfig = await loadStaticBuildBenchConfigWithScope(EXPORT_SCOPE);
 		resetBenchBuildState(graphConfig);
 		fileSystem.remove(graphConfig.absolutePaths.distDir);
-		vi.stubEnv('ECOPAGES_UNIFIED_PAGES_GRAPH', undefined);
 		resetRolldownBuildInvocationCounts();
 		await runStaticSiteGeneration(graphConfig, { force: true });
 
@@ -175,19 +144,7 @@ describe('static-build unified graph parity', () => {
 			[],
 			'every static page should render without a logged error',
 		);
-
-		const baselineArtifacts = collectHtmlArtifacts(baselineConfig.absolutePaths.distDir);
-		const graphArtifacts = collectHtmlArtifacts(graphConfig.absolutePaths.distDir);
-
-		assert.deepEqual(
-			[...graphArtifacts.keys()].sort(),
-			[...baselineArtifacts.keys()].sort(),
-			'exported HTML file set should match',
-		);
-
-		for (const [relativePath, baselineHtml] of baselineArtifacts) {
-			assert.equal(graphArtifacts.get(relativePath), baselineHtml, `HTML mismatch for ${relativePath}`);
-		}
+		assert.ok(collectHtmlFiles(graphConfig.absolutePaths.distDir).includes('index.html'), 'index.html is exported');
 
 		const litHtmlCopies = collectLitHtmlCopies(graphConfig.absolutePaths.distDir);
 		assert.equal(litHtmlCopies.length, 1, `lit-html should be emitted once: ${litHtmlCopies.join(', ')}`);

@@ -26,8 +26,8 @@
 			"types": "./src/kitajs.plugin.ts"
 		},
 		"./eco-embed": {
-			"default": "./src/eco-embed.tsx",
-			"types": "./src/eco-embed.tsx"
+			"default": "./src/eco-embed.ts",
+			"types": "./src/eco-embed.ts"
 		}
 	},
 	"repository": {

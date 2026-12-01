@@ -26,8 +26,8 @@
 			"types": "./src/plugin/react.plugin.ts"
 		},
 		"./eco-embed": {
-			"default": "./src/render/eco-embed.tsx",
-			"types": "./src/render/eco-embed.tsx"
+			"default": "./src/render/eco-embed.ts",
+			"types": "./src/render/eco-embed.ts"
 		},
 		"./declarations": {
 			"types": "./src/contracts/declarations.d.ts"

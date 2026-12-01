@@ -492,6 +492,71 @@ export async function checkCoreTypesLeaf(repositoryRoot = rootDir): Promise<Viol
 }
 
 /**
+ * Lists every workspace `package.json` under `packages/`, skipping installed dependencies.
+ */
+async function listPackageManifests(dirPath: string): Promise<string[]> {
+	const entries = await readdir(dirPath, { withFileTypes: true });
+	const manifests = await Promise.all(
+		entries.map(async (entry) => {
+			const fullPath = path.join(dirPath, entry.name);
+			if (entry.isDirectory()) {
+				return ['node_modules', '.git', 'dist', '.eco', 'src'].includes(entry.name)
+					? []
+					: listPackageManifests(fullPath);
+			}
+			return entry.name === 'package.json' ? [fullPath] : [];
+		}),
+	);
+	return manifests.flat();
+}
+
+function collectExportTargets(value: unknown, label: string, targets: Array<[string, string]>): void {
+	if (typeof value === 'string') {
+		targets.push([label, value]);
+		return;
+	}
+	if (isRecord(value)) {
+		for (const [key, entry] of Object.entries(value)) {
+			collectExportTargets(entry, `${label}${key.startsWith('.') ? `[${key}]` : `.${key}`}`, targets);
+		}
+	}
+}
+
+/**
+ * Verifies that no published workspace package export points at a `.tsx` or `.jsx` file.
+ *
+ * @remarks
+ * A linked workspace package is loaded by the runtime itself, the way a published install is.
+ * Node's type stripping loads `.ts` but not JSX, so a JSX export would only work when a bundler
+ * or loader happens to sit in front of it. Private packages are skipped: they are test fixtures
+ * an app compiles as its own source.
+ */
+export async function checkNativeLoadableExports(repositoryRoot = rootDir): Promise<Violation[]> {
+	const violations: Violation[] = [];
+	for (const manifestPath of await listPackageManifests(path.join(repositoryRoot, 'packages'))) {
+		const manifest: unknown = JSON.parse(await readFile(manifestPath, 'utf8'));
+		if (!isRecord(manifest) || manifest.private === true) {
+			continue;
+		}
+		const targets: Array<[string, string]> = [];
+		collectExportTargets(manifest.exports, 'exports', targets);
+		for (const [label, target] of targets) {
+			if (/\.(tsx|jsx)$/u.test(target)) {
+				violations.push({
+					checkId: 'native-loadable-exports',
+					message:
+						'Package exports must point at files the runtime loads natively: use .ts, not .tsx or .jsx.',
+					relativePath: path.relative(repositoryRoot, manifestPath).replaceAll(path.sep, '/'),
+					line: 1,
+					text: `${label}: ${target}`,
+				});
+			}
+		}
+	}
+	return violations;
+}
+
+/**
  * Portability checks that enforce the current runtime-neutral authoring policy.
  */
 const checks: Check[] = [
@@ -557,6 +622,7 @@ async function main(): Promise<void> {
 	}
 	violations.push(...(await checkCoreLayering()));
 	violations.push(...(await checkCoreTypesLeaf()));
+	violations.push(...(await checkNativeLoadableExports()));
 
 	if (violations.length === 0) {
 		console.log('Portability checks passed');

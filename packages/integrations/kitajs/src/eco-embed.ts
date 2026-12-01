@@ -1,4 +1,3 @@
-/** @jsxImportSource @kitajs/html */
 import { eco } from '@ecopages/core';
 import type { EcoComponent, EcoEmbedProps as CoreEcoEmbedProps, EcoPagesElement } from '@ecopages/core';
 

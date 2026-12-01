@@ -138,14 +138,16 @@ function collectImportMetaEdits(
  * plugin already requires. `import.meta.resolve()` is not rewritten and
  * resolves from the output chunk.
  *
- * Other modules are rewritten only with the extensions `.ts`, `.tsx`, `.js` and `.jsx`, so bundled `.mjs`, `.cjs`,
- * `.mts` and `.cts` modules keep the `import.meta` of their output chunk; the config module is rewritten whatever its
- * extension, since `eco.config.mts` describes the project as `eco.config.ts` does.
+ * With `everyModule`, every bundled module is rewritten, whatever its script extension, as the config graph needs:
+ * the config and the files it imports run as they do from source, a local `.mjs` Markdown plugin reading files next
+ * to itself included.
  *
- * Without `scope`, or with `everyModule`, every module is rewritten, as development and the config graph need. With
- * `scope` alone, only `configModule` is: the config, whose `import.meta` keeps naming its source because the config describes the project at its source
- * (`rootDir: import.meta.dirname`, a stylesheet path built from it). Every other module keeps the `import.meta` of
- * its emitted file, the files the config imports included.
+ * Without `scope`, as development needs, modules are rewritten only with the extensions `.ts`, `.tsx`, `.js` and
+ * `.jsx`, so bundled `.mjs`, `.cjs`, `.mts` and `.cts` modules keep the `import.meta` of their output chunk.
+ *
+ * With `configModule` alone, only the config is, whatever its extension: its `import.meta` keeps naming its source
+ * because the config describes the project at its source (`rootDir: import.meta.dirname`, a stylesheet path built
+ * from it). Every other module keeps the `import.meta` of its emitted file, the files the config imports included.
  *
  * The `cacheKey` names `runtimeDir` and `scope` relative to `rootDir`, as no plugin key may hold an absolute path.
  */
@@ -157,8 +159,9 @@ export function createPreserveImportMetaPlugin(
 	let realRuntimeDir: string | undefined;
 	const configModule = scope?.configModule ? realpathOfDirectory(path.resolve(scope.configModule)) : undefined;
 	const selects = (id: string): boolean =>
+		scope?.everyModule === true ||
 		(configModule !== undefined && realpathOfDirectory(id) === configModule) ||
-		((!scope || scope.everyModule === true) && /\.[jt]sx?$/u.test(id));
+		(!scope && /\.[jt]sx?$/u.test(id));
 	const scopeKey = scope
 		? `:${scope.everyModule ? 'every;' : ''}${scope.configModule ? toRootRelativePath(rootDir, scope.configModule) : ''}`
 		: '';

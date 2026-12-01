@@ -65,7 +65,7 @@ describe('createPreserveImportMetaPlugin', () => {
 		);
 	});
 
-	it('rewrites a config module whatever its extension, and other .mts modules only in the config graph', () => {
+	it('rewrites a config module whatever its extension, and every module the config graph bundles', () => {
 		const source = 'export default import.meta.dirname;';
 		const production = getPluginTransform(
 			createPreserveImportMetaPlugin('/project/dist/server', '/project', {
@@ -88,7 +88,12 @@ describe('createPreserveImportMetaPlugin', () => {
 		expect(JSON.stringify(configGraph.transform(source, '/project/src/site.ts'))).toContain(
 			'__ecoServerPath.resolve',
 		);
-		expect(configGraph.transform(source, '/project/src/vendor.mjs')).toBeUndefined();
+		for (const file of ['vendor.mjs', 'vendor.cjs', 'vendor.mts', 'vendor.cts']) {
+			expect(JSON.stringify(configGraph.transform(source, `/project/src/${file}`))).toContain(
+				'__ecoServerPath.resolve',
+			);
+		}
+		expect(production.transform(source, '/project/src/vendor.mts')).toBeUndefined();
 	});
 
 	it('keys the transform by its runtime directory relative to the app root', () => {

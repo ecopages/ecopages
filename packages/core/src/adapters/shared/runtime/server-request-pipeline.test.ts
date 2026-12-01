@@ -434,6 +434,32 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.equal(head.headers.get('ETag'), get.headers.get('ETag'));
 	});
 
+	test('answers a listed .html path with the exported bytes and their ETag, and its conditional GET with 304', async () => {
+		const page = '<html><head><title>Intro</title></head><body>intro</body></html>';
+		const app = await createEndpointApp({
+			'notes/[name].html.api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { name: 'intro' } }];
+				export const GET = defineGet({ handler: () => new Response(${JSON.stringify(page)}, { headers: { 'Content-Type': 'text/html' } }) });`,
+		});
+		app.appConfig.appRuntime!.hmr = {
+			isEnabled: () => true,
+			tryHandleDevClientRequest: async () => null,
+			tryHandleAssetRequest: () => null,
+			injectDevClientRuntimes: (response: Response) =>
+				injectDevClientRuntimes(response, [], { vendorGraphVersion: 'test.1' }),
+		} as unknown as NonNullable<typeof app.appConfig.appRuntime>['hmr'];
+
+		const get = await app.fetch('/notes/intro.html');
+		const etag = get.headers.get('ETag');
+		const revalidated = await app.fetch('/notes/intro.html', { headers: { 'If-None-Match': etag ?? '' } });
+
+		assert.equal(get.status, 200);
+		assert.equal(await get.text(), page);
+		assert.ok(etag);
+		assert.equal(revalidated.status, 304);
+		assert.equal(await revalidated.text(), '');
+	});
+
 	test('rejects a listed path whose decoded segment holds a slash, as the build rejects it', async () => {
 		const app = await createEndpointApp({
 			'notes/[...name].txt.api.ts': `import { defineGet } from ${helpersPath};

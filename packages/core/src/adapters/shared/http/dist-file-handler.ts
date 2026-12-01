@@ -177,13 +177,27 @@ async function createDistFileResponse(
 	}
 }
 
+/** The responses {@link createFileResponse} made, which carry a file's exact bytes. */
+const fileResponses = new WeakSet<Response>();
+
+/**
+ * Whether `response` is a file's bytes as {@link createFileResponse} serves them.
+ *
+ * @remarks
+ * The dev request pipeline leaves such a response as it is: injecting the dev client runtimes into an HTML file
+ * would change bytes its ETag names, and send in development a file the build never wrote.
+ */
+export function isFileResponse(response: Response): boolean {
+	return fileResponses.has(response);
+}
+
 /**
  * The response `serveDistFile` gives for the bytes of a file at `filePath`: its content type, cache headers and
  * ETag, `304` when `If-None-Match` matches, and no body for HEAD.
  *
  * @remarks
  * Development answers a listed Endpoint path with it, from the bytes the build would export, so both modes send the
- * headers of the exported file rather than those of the handler.
+ * bytes and headers of the exported file rather than those of the handler.
  */
 export function createFileResponse(
 	request: Request,
@@ -197,10 +211,11 @@ export function createFileResponse(
 		...cacheHeaders,
 		...options.headers,
 	});
-	if (matchesIfNoneMatch(request.headers.get('If-None-Match'), cacheHeaders.ETag)) {
-		return new Response(null, { status: 304, headers });
-	}
-	return new Response(request.method.toUpperCase() === 'HEAD' ? null : (file as unknown as BodyInit), { headers });
+	const response = matchesIfNoneMatch(request.headers.get('If-None-Match'), cacheHeaders.ETag)
+		? new Response(null, { status: 304, headers })
+		: new Response(request.method.toUpperCase() === 'HEAD' ? null : (file as unknown as BodyInit), { headers });
+	fileResponses.add(response);
+	return response;
 }
 
 function getErrorCode(error: unknown): string | undefined {

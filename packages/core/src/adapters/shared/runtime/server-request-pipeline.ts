@@ -24,6 +24,7 @@ import {
 import { appLogger } from '../../../global/app-logger.ts';
 import { parseSegmentPath, type ParsedSegmentPath } from '../../../router/server/segment-path-matcher.ts';
 import { isHtmlResponse, withUncachedDevHtml } from '../hmr/hmr-html-response.ts';
+import { isFileResponse } from '../http/dist-file-handler.ts';
 import type { EcoPageComponent, EcoPageFile } from '../../../types/contracts.ts';
 import { ensureIntegrationRuntimeReady } from '../../../build/app-build-manifest-runtime.ts';
 import type { RouteRegistryPageModuleAdapter } from '../../../router/server/route-registry.ts';
@@ -346,7 +347,7 @@ export class ServerRequestPipeline {
 
 	private async injectSharedHmrHtmlResponse(response: Response): Promise<Response> {
 		const hmrManager = this.runtime.hmr;
-		if (!isHtmlResponse(response) || !hmrManager?.isEnabled()) {
+		if (!isHtmlResponse(response) || isFileResponse(response) || !hmrManager?.isEnabled()) {
 			return response;
 		}
 

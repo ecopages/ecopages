@@ -155,6 +155,17 @@ function createExternalMatcher(
 	const contextRoot = options.root ? path.resolve(options.root) : path.cwd();
 
 	const bundlesCoreDependents = options.serverGraph !== undefined;
+	const coreDependents = new Map<string, boolean>();
+	const isCoreDependent = (id: string): boolean => {
+		const packageName = toPackageRootSpecifier(id);
+		let answer = coreDependents.get(packageName);
+		if (answer === undefined) {
+			const resolved = tryResolveModule(id, getAppRootRequire(appRootRequireCache, contextRoot));
+			answer = resolved !== undefined && dependsOnCore(resolved);
+			coreDependents.set(packageName, answer);
+		}
+		return answer;
+	};
 	return (id: string): boolean => {
 		if (explicitExternals.has(id)) {
 			return true;
@@ -162,10 +173,7 @@ function createExternalMatcher(
 		if (!externalPackages || !isPackageImport(id, contextRoot)) {
 			return false;
 		}
-		if (bundlesCoreDependents) {
-			const resolved = tryResolveModule(id, getAppRootRequire(appRootRequireCache, contextRoot));
-			if (resolved && dependsOnCore(resolved)) return false;
-		}
+		if (bundlesCoreDependents && isCoreDependent(id)) return false;
 		return isAppPackageExternal(id, contextRoot, appRootRequireCache);
 	};
 }

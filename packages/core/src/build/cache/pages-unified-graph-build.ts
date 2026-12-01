@@ -311,7 +311,7 @@ function collectEmittedServerModules(
 	const reported = options.reportedEntries ? new Set(options.reportedEntries.map(realpathOf)) : undefined;
 	for (const [outputPath, chunk] of Object.entries(buildResult.outputGraph)) {
 		if (!chunk.isEntry || !chunk.facadeModuleId) continue;
-		if (reported && !reported.has(realpathOf(fromRolldownModuleId(chunk.facadeModuleId)))) continue;
+		if (reported && !reported.has(path.resolve(fromRolldownModuleId(chunk.facadeModuleId)))) continue;
 		modules[toRootRelativePath(appConfig.rootDir, chunk.facadeModuleId)] ??= toRootRelativePath(outdir, outputPath);
 	}
 	return modules;

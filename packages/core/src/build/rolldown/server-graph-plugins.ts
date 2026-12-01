@@ -124,6 +124,10 @@ function parserLanguage(moduleType: ModuleType): (typeof PARSER_LANGUAGES)[numbe
 /**
  * Walks the module graph from every route entry and returns each module of `importsView` it reaches, with the
  * route that reached it first; `referenceFile` turns a View Reference id into the view it stands for.
+ *
+ * @remarks
+ * Rolldown names modules by their real path, so module ids are compared as they are; only the route entries, which
+ * come from configuration, are resolved through symlinks.
  */
 function findRouteReachedModules(
 	context: Pick<PluginContext, 'getModuleIds' | 'getModuleInfo'>,
@@ -133,9 +137,9 @@ function findRouteReachedModules(
 ): Map<string, string> {
 	const idByFile = new Map<string, string>();
 	for (const id of context.getModuleIds()) {
-		if (!id.startsWith('\0')) idByFile.set(realpathOf(fromRolldownModuleId(id)), id);
+		if (!id.startsWith('\0')) idByFile.set(path.resolve(fromRolldownModuleId(id)), id);
 	}
-	const toFile = (id: string) => realpathOf(referenceFile(id) ?? fromRolldownModuleId(id));
+	const toFile = (id: string) => referenceFile(id) ?? path.resolve(fromRolldownModuleId(id));
 	const found = new Map<string, string>();
 	const visited = new Set<string>();
 	for (const route of routes.map(realpathOf)) {
@@ -181,11 +185,24 @@ function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPl
 			.filter((integration) => integration.compilesPageModules)
 			.map((integration) => integration.name),
 	);
+	const compiledViewExtensions = options.integrations
+		.filter((integration) => integration.compilesPageModules)
+		.flatMap((integration) => integration.extensions);
 	const importsView = new Set<string>();
+	/**
+	 * Whether an import needs the view check: every import of a module of the entry's graph, and elsewhere only an
+	 * import naming a view whose Integration compiles Pages itself, which can only fail. Skipping the rest avoids
+	 * resolving every import of the graph twice.
+	 */
+	const needsViewCheck = (importerPath: string, source: string) =>
+		scanning ||
+		entryGraph.has(importerPath) ||
+		compiledViewExtensions.some((extension) => source.endsWith(extension));
 	const relative = (file: string) => path.relative(options.appRoot, file);
+	const realAppRoot = realpathOf(options.appRoot);
 	const referenceFile = (id: string) =>
 		id.startsWith(VIEW_REFERENCE_PREFIX)
-			? path.resolve(options.appRoot, id.slice(VIEW_REFERENCE_PREFIX.length))
+			? path.resolve(realAppRoot, id.slice(VIEW_REFERENCE_PREFIX.length))
 			: undefined;
 	const viewOwnerOf = (file: string) => {
 		if (isExemptFromViewReference(file, { entryPath, appRoot: options.appRoot })) return undefined;
@@ -198,13 +215,14 @@ function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPl
 			order: 'pre',
 			async handler(source, importer, extra) {
 				if (!importer || importer.startsWith('\0')) return null;
-				const importerPath = realpathOf(fromRolldownModuleId(importer));
+				const importerPath = path.resolve(fromRolldownModuleId(importer));
+				if (!needsViewCheck(importerPath, source)) return null;
+				const inEntryGraph = scanning || entryGraph.has(importerPath);
 				const resolved = await this.resolve(source, importer, { ...extra, skipSelf: true });
 				if (!resolved || resolved.external) return null;
 				const file = path.resolve(fromRolldownModuleId(resolved.id).split('?')[0]!);
 				const owner = viewOwnerOf(file);
 				if (!owner) return null;
-				const inEntryGraph = scanning || entryGraph.has(importerPath);
 				if (inEntryGraph) importsView.add(importerPath);
 				const route = shared.get(importerPath);
 				if (inEntryGraph && !route) return `${VIEW_REFERENCE_PREFIX}${relative(file)}`;

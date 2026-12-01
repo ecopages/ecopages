@@ -985,6 +985,36 @@ describe('RolldownBuildAdapter', () => {
 		expect(message).toContain('never reaches a Page');
 	});
 
+	test.each([true, false])(
+		"a browser build with the delivered list takes a package module's CSS Module as delivered only when listed (listed: %s)",
+		async (listed) => {
+			const entrypoint = writeKitPackage();
+			const cssFile = path.join(workDir, 'node_modules', 'ui-kit', 'button.module.css');
+
+			const result = await new RolldownBuildAdapter().build({
+				environment: 'browser' as const,
+				entrypoints: [entrypoint],
+				outdir: path.join(workDir, 'dist'),
+				target: 'browser',
+				format: 'esm',
+				root: workDir,
+				writeToDisk: false,
+				deliveredStylesheets: listed ? [cssFile] : [],
+				stylesheets: {
+					extensions: ['.css'],
+					compileModule: async () => ({ code: 'export default { kit: "x_kit" };' }),
+				},
+			});
+
+			if (listed) {
+				assertBuildSucceeded(result, 'Build failed');
+				return;
+			}
+			assertBuildFailed(result);
+			expect(result.logs.map((log) => log.message).join('\n')).toContain('ui-kit/index.js');
+		},
+	);
+
 	test("a build hands a package module's unreached CSS Module to the reporter and builds", async () => {
 		const entrypoint = writeKitPackage();
 		const reported: string[] = [];

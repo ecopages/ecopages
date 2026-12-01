@@ -113,6 +113,8 @@ export async function loadEcoPagesConfigFromServerBundle(
  * own graph (`createServerGraphBindingPlugin`). It loads the graph's `eco.config.mjs` and records the graph on the
  * app's runtime. When `ecopages build` prepared the app for this graph in the same process, it returns that app, so
  * an entry that loads its config and passes it to `createApp({ appConfig })` sets no Processor up a second time.
+ * With `directories` it loads the graph's `eco.config.mjs` with those directories instead, as under `ecopages start`;
+ * the graph stays where the config put it.
  */
 export async function loadEcoPagesConfigFromServerGraph(
 	graph: ServerGraph,
@@ -121,12 +123,15 @@ export async function loadEcoPagesConfigFromServerGraph(
 	const ownGraph = normalizeServerGraph(graph);
 	const cwd = resolveLoaderCwd(options.cwd);
 	const prepared = peekPreparedServerGraphApp(ownGraph.dir);
-	if (prepared) {
+	if (prepared && !options.directories) {
 		resolveEcoConfigPathFromServerBundle({ ...options, cwd }, ownGraph);
 		return prepared;
 	}
-	const appConfig = await loadEcoPagesConfigWithBundleDir(options, ownGraph);
-	requireAppRuntime(appConfig).serverGraph = ownGraph;
+	const appConfig = await loadEcoPagesConfigWithBundleDir(
+		prepared ? { ...options, globalScriptResolution: requireAppRuntime(prepared).globalScriptResolution } : options,
+		ownGraph,
+	);
+	requireAppRuntime(appConfig).serverGraph = prepared ? requireAppRuntime(prepared).serverGraph : ownGraph;
 	return appConfig;
 }
 

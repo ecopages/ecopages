@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { createServer, type AddressInfo, type Server } from 'node:net';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -76,6 +77,57 @@ describe('the server graph build process', () => {
 			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
 			expect(existsSync(path.join(appDir, 'dist/server/manifest.json'))).toBe(true);
 			expect(existsSync(path.join(appDir, 'dist/client/other.html'))).toBe(true);
+		},
+	);
+
+	it.each(runtimes)(
+		'resolves --entry-file from the working directory when the config sets rootDir, on %s',
+		{ timeout: 200_000 },
+		(runtime) => {
+			const workspace = mkdtempSync(path.join(tmpdir(), 'eco-workspace-'));
+			appDirs.push(workspace);
+			const appDir = copyFixtureApp(import.meta.dirname, path.join(workspace, 'site'));
+			makeStaticOnly(appDir);
+
+			const result = run(workspace, [
+				'build',
+				'--runtime',
+				runtime,
+				'--config',
+				'site/eco.config.ts',
+				'--entry-file',
+				'site/app.ts',
+			]);
+
+			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+			expect(existsSync(path.join(appDir, 'dist/client/other.html'))).toBe(true);
+		},
+	);
+
+	it.each(runtimes)(
+		'builds into the directories an entry passes to loadEcoPagesConfig, as start reads them, on %s',
+		{ timeout: 200_000 },
+		(runtime) => {
+			const appDir = createApp();
+			makeStaticOnly(appDir);
+			writeFileSync(
+				path.join(appDir, 'app.ts'),
+				[
+					"import { loadEcoPagesConfig } from '@ecopages/core/config';",
+					"import { createApp } from '@ecopages/core/create-app';",
+					'',
+					"const appConfig = await loadEcoPagesConfig({ directories: { distDir: 'out', workDir: '.work' } });",
+					'const app = await createApp({ appConfig });',
+					'await app.start();',
+					'',
+				].join('\n'),
+			);
+
+			const result = run(appDir, ['build', '--runtime', runtime]);
+
+			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+			expect(existsSync(path.join(appDir, 'out/client/other.html'))).toBe(true);
+			expect(existsSync(path.join(appDir, 'dist/client/other.html'))).toBe(false);
 		},
 	);
 

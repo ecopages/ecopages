@@ -516,6 +516,31 @@ describe('PrefetchManager', () => {
 			expect(requestedTests()).toEqual(['intent']);
 		});
 
+		it('prefetches an intent link when it gets the focus, after the delay, and not if it loses it first', async () => {
+			startManager(
+				`<a id="focused" href="${destination('focused')}" data-eco-prefetch="intent">Focused</a>
+				<a id="left" href="${destination('left')}" data-eco-prefetch="intent">Left</a>`,
+			);
+
+			link('left').focus();
+			vi.advanceTimersByTime(30);
+			link('left').blur();
+			link('focused').focus();
+			vi.advanceTimersByTime(64);
+			expect(requestedTests()).toEqual([]);
+			vi.advanceTimersByTime(1);
+
+			expect(requestedTests()).toEqual(['focused']);
+		});
+
+		it('does not prefetch an intent link only because it is in the viewport', async () => {
+			startManager(`<a id="visible" href="${destination('visible')}" data-eco-prefetch="intent">Visible</a>`);
+
+			vi.advanceTimersByTime(5_000);
+
+			expect(requestedTests()).toEqual([]);
+		});
+
 		it('prefetches a link that follows the strategy of the manager when it is hovered', async () => {
 			startManager(`<a id="plain" href="${destination('plain')}">Plain</a>`, { strategy: 'intent' });
 

@@ -1,3 +1,4 @@
+import { DEFAULT_OPTIONS } from '../src/client/types.ts';
 import { describe, expect, it, vi } from 'vitest';
 import { getEcoNavigationRuntime } from '@ecopages/core/client';
 import { createRouter, EcoRouter } from '../src/client/eco-router';
@@ -85,6 +86,26 @@ describe('EcoRouter', () => {
 
 			expect(document.documentElement.getAttribute('data-theme')).toBe('light');
 			expect(document.documentElement.getAttribute('lang')).toBe('fr');
+		});
+	});
+
+	describe('Defaults', () => {
+		it('uses the documented option defaults', () => {
+			expect(DEFAULT_OPTIONS).toMatchObject({
+				updateHistory: true,
+				scrollBehavior: 'top',
+				smoothScroll: false,
+				viewTransitions: true,
+				persistAttribute: 'data-eco-persist',
+				reloadAttribute: 'data-eco-reload',
+				prefetch: {
+					strategy: 'intent',
+					delay: 65,
+					noPrefetchAttribute: 'data-eco-no-prefetch',
+					respectDataSaver: true,
+					images: true,
+				},
+			});
 		});
 	});
 });

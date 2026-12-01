@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseNavigationDocument } from '@ecopages/core/client';
-import { discoverPriorityImages, resolveSrcset } from '../src/client/dom/image-discovery.ts';
+import { discoverPriorityImages, resolveSrcset, warmPriorityImage } from '../src/client/dom/image-discovery.ts';
 
 const PAGE = new URL('https://shop.test/products/chair');
 
@@ -266,5 +266,38 @@ describe('resolveSrcset', () => {
 
 	it('returns an empty string for an empty value', () => {
 		expect(resolveSrcset('  ', base)).toBe('');
+	});
+});
+
+describe('warmPriorityImage', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it('requests the image at low priority from a detached element, adding nothing to the document', async () => {
+		const created: HTMLImageElement[] = [];
+		const NativeImage = window.Image;
+		vi.stubGlobal(
+			'Image',
+			class extends NativeImage {
+				constructor() {
+					super();
+					created.push(this);
+				}
+			},
+		);
+		const before = document.documentElement.outerHTML;
+
+		await warmPriorityImage({
+			src: `/packages/browser-router/test/fixtures/pixel.svg?warm=${Date.now()}`,
+			sources: [],
+			crossOrigin: null,
+			key: 'pixel',
+		});
+
+		expect(created).toHaveLength(1);
+		expect(created[0]?.fetchPriority).toBe('low');
+		expect(created[0]?.isConnected).toBe(false);
+		expect(document.documentElement.outerHTML).toBe(before);
 	});
 });

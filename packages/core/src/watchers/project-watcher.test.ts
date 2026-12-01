@@ -425,6 +425,17 @@ describe('ProjectWatcher', () => {
 			}
 		});
 
+		test('tells the dev server a file no HMR strategy processes changed, so a compile that read it is redone', async () => {
+			Config.additionalWatchPaths = ['**/*.txt'];
+			const choice = path.resolve('/test/project/src/choice.txt');
+			const { emit } = await subscribe();
+
+			await emit('change', choice);
+
+			expect(HmrManager.handleFileChanges).not.toHaveBeenCalled();
+			expect(HmrManager.markFilesChanged).toHaveBeenCalledWith([choice]);
+		});
+
 		test.each([
 			['add', 1],
 			['change', 1],

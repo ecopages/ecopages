@@ -484,7 +484,14 @@ export class ProjectWatcher {
 		}
 	}
 
+	/**
+	 * @remarks
+	 * Every changed file is reported to the dev server first, whatever its category: a browser module's compile can
+	 * read any file, such as one a plugin watches that `additionalWatchPaths` also names, which no HMR strategy
+	 * processes.
+	 */
 	private async notifyBatchClientUpdate(applied: AppliedDevFileChanges): Promise<void> {
+		this.hmrManager.markFilesChanged(applied.files.map((file) => file.filePath));
 		const hmrCandidates = applied.files.filter(
 			(file) => file.plan.delegateToHmr && !this.stylesheets.keepsClassMap(file.filePath),
 		);

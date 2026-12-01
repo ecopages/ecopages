@@ -53,6 +53,7 @@ const devRuntime = vi.hoisted(() => ({
 		stop: () => undefined,
 		warmupBrowserGraph: async () => undefined,
 		invalidateCompiledModules: () => undefined,
+		markFilesChanged: () => undefined,
 		broadcast: () => undefined,
 	},
 }));

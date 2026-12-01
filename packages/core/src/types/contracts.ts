@@ -383,6 +383,9 @@ export interface IHmrManager {
 	 */
 	invalidateCompiledModules(): void;
 
+	/** Records that files changed, so every browser module compile that read one is redone. */
+	markFilesChanged(filePaths: readonly string[]): void;
+
 	/** Serves a requested module from the active development transform server, when the path is managed by HMR. */
 	tryHandleDevClientRequest(request: Request): Promise<Response | null>;
 

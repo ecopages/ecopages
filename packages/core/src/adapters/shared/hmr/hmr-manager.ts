@@ -523,6 +523,10 @@ export class HmrManager implements IHmrManager {
 		this.devTransformServer.invalidateAll();
 	}
 
+	public markFilesChanged(filePaths: readonly string[]): void {
+		for (const filePath of filePaths) this.devTransformServer.invalidateSource(filePath);
+	}
+
 	public resolveModuleUrl(specifier: string, importerPath: string): Promise<string> {
 		return this.devTransformServer.resolveImportUrl(specifier, importerPath);
 	}

@@ -1005,10 +1005,6 @@ describe('React Island Host lifecycle', () => {
 	});
 });
 
-function testWindow(): TestWindow {
-	return window as TestWindow;
-}
-
 function withIdentity<T extends object>(component: T, id: string): T {
 	return Object.assign(component, { config: { identity: { id } } });
 }

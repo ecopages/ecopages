@@ -188,7 +188,7 @@ describe('PrefetchManager', () => {
 		});
 	});
 
-	describe('one-use hold of a no-store page', () => {
+	describe('a hovered no-store page', () => {
 		const noStore = async () =>
 			new Response(HTML, { headers: { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' } });
 
@@ -196,18 +196,14 @@ describe('PrefetchManager', () => {
 			fetchSpy.mockImplementation(noStore);
 		});
 
-		async function hover(id: string): Promise<void> {
-			await userEvent.hover(link(id));
+		it('is fetched again by the click that follows the hover', async () => {
+			startManager(`<a id="cart" href="${destination('hover-click')}">Cart</a>`);
+			await userEvent.hover(link('cart'));
 			await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalled());
-		}
 
-		it('answers the click that follows a hover from the prefetched copy', async () => {
-			startManager(`<a id="cart" href="${destination('hold-click')}">Cart</a>`);
-			await hover('cart');
+			await fetchNavigationPage(destination('hover-click'));
 
-			await fetchNavigationPage(destination('hold-click'));
-
-			expect(requestedTests()).toEqual(['hold-click']);
+			expect(requestedTests()).toEqual(['hover-click', 'hover-click']);
 		});
 	});
 

@@ -88,7 +88,7 @@ describe('EcoRouter fresh navigation', () => {
 			expect(document.body.innerHTML).toContain('/order visit 2');
 		});
 
-		it('shows the copy a hover prefetched of a no-store page for the click that follows, with one request', async () => {
+		it('fetches a no-store page again for the click that follows a hover prefetch of it', async () => {
 			serveVersionedPages({ '/order': 'no-store' });
 			fixtures.router = createRouter({ prefetch: { strategy: 'hover', delay: 0 } });
 			const link = createLink({ href: '/order', id: 'order-link' });
@@ -97,21 +97,8 @@ describe('EcoRouter fresh navigation', () => {
 			await vi.waitFor(() => expect(fixtures.fetchSpy).toHaveBeenCalledTimes(1));
 			await Promise.all([waitForNavigation(), userEvent.click(link)]);
 
-			expect(document.body.innerHTML).toContain('/order visit 1');
-			expect(fixtures.fetchSpy).toHaveBeenCalledTimes(1);
-		});
-
-		it('fetches a no-store page again for a second click after a hover prefetched it', async () => {
-			serveVersionedPages({ '/order': 'no-store' });
-			fixtures.router = createRouter({ prefetch: { strategy: 'hover', delay: 0 } });
-			const link = createLink({ href: '/order', id: 'order-link' });
-
-			await userEvent.hover(link);
-			await Promise.all([waitForNavigation(), userEvent.click(link)]);
-			await fixtures.router.navigate('/product');
-			await fixtures.router.navigate('/order');
-
 			expect(document.body.innerHTML).toContain('/order visit 2');
+			expect(fixtures.fetchSpy).toHaveBeenCalledTimes(2);
 		});
 
 		it('reuses a cacheable page it visited', async () => {

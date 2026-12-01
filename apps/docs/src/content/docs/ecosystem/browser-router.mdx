@@ -326,7 +326,7 @@ The page the visitor lands on is not kept, because a script cannot read the head
 
 ### GET forms
 
-A same-origin `<form method="get">` is submitted as a client navigation. The router goes to the form's action with the fields as the query, the URL the browser would load, and morphs the page like a link click, so a search box or a filter form needs no script of its own. Without JavaScript the form works as it always did.
+A same-origin `<form method="get">` is submitted as a client navigation. The router goes to the form's action with the fields as the query, the URL the browser would load, and morphs the page like a link click, so a search box or a filter form needs no script of its own. Without JavaScript the form works as it always did. The query includes the submit button's `name` and `value` only from Chrome 112, Safari 16.4 and Firefox 111, the first versions whose `FormData` takes the submitter, so the templates target those browsers.
 
 ```html
 <form action="/search" method="get">

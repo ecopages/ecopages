@@ -175,8 +175,9 @@ export type FormNavigationDecision =
  * target come from the submitter first (`formmethod`, `formaction`, `formtarget`), then the form, and the
  * attributes are read by name, since a control named `action` or `method` shadows the form's own property. A
  * method that is not `post` or `dialog` is GET, as in a browser. The fields are serialized as a browser does,
- * a file as its name and a line break as CRLF, and the action's own query is replaced. A submission a listener
- * already cancelled is declined as `default-prevented`.
+ * a file as its name and a line break as CRLF, and the action's own query is replaced. The submitter's entry
+ * comes from `new FormData(form, submitter)`, which Chrome 112, Safari 16.4 and Firefox 111 first support; an
+ * older browser leaves it out. A submission a listener already cancelled is declined as `default-prevented`.
  */
 export function getFormNavigationDecision(
 	event: SubmitEvent,

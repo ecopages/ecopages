@@ -323,7 +323,7 @@ function createTailwindPreprocessor(options: TailwindV4PresetOptions): Lightning
  *
  * lightningCssProcessorPlugin({
  *   ...tailwindV4Preset({ referencePath: path.resolve(import.meta.dirname, 'src/styles/tailwind.css') }),
- *   targets: ['chrome >= 111'],
+ *   targets: ['chrome >= 112'],
  * })
  * ```
  */

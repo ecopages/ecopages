@@ -120,7 +120,7 @@ Ecopages now discovers the document shell and error pages semantically:
 
 <ApiField name="serverFiles" type="string[]">
 	Globs, relative to the project root, of files copied into `dist/server/` at build so production code can read
-	them next to `import.meta`, which names the emitted file in production. Two matches that share a basename fail
+	them next to `import.meta`, which names the emitted file in production and during `ecopages build` and `ecopages preview`. Two matches that share a basename fail
 	the build, and so does a name the build writes there itself: `app.mjs`, `eco.config.mjs`, `manifest.json`,
 	`package.json`, `server-modules.json`, `routes.json` or `processed-assets.json`. Prefer `public/` for static files the browser should fetch. This holds for the files the config imports too:
 	only the config module itself keeps its source `import.meta`, so a file it reads next to itself is read from the

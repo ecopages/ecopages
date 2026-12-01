@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createServer, type AddressInfo, type Server } from 'node:net';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -49,9 +49,11 @@ function makeStaticOnly(appDir: string): void {
 describe('the server graph build process', () => {
 	const appDirs: string[] = [];
 	const blockers: Server[] = [];
+	const servers: ChildProcess[] = [];
 
 	afterEach(async () => {
 		for (const blocker of blockers.splice(0)) await new Promise<void>((resolve) => blocker.close(() => resolve()));
+		for (const server of servers.splice(0)) server.kill('SIGKILL');
 		for (const appDir of appDirs.splice(0)) rmSync(appDir, { recursive: true, force: true });
 	});
 
@@ -77,6 +79,72 @@ describe('the server graph build process', () => {
 			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
 			expect(existsSync(path.join(appDir, 'dist/server/manifest.json'))).toBe(true);
 			expect(existsSync(path.join(appDir, 'dist/client/other.html'))).toBe(true);
+		},
+	);
+
+	it.each(runtimes)(
+		'gives app.ts and the modules it imports the import.meta of their emitted files, at build and under start, on %s',
+		{ timeout: 200_000 },
+		async (runtime) => {
+			const appDir = createApp();
+			const log = path.join(appDir, 'module-files.log');
+			writeFileSync(
+				path.join(appDir, 'src/lib/module-file.ts'),
+				[
+					"import { appendFileSync } from 'node:fs';",
+					"import { join } from 'node:path';",
+					'',
+					'export function recordModuleFiles(entryFile: string): void {',
+					"\tappendFileSync(join(process.cwd(), 'module-files.log'), `${JSON.stringify([entryFile, import.meta.filename])}\\n`);",
+					'}',
+					'',
+				].join('\n'),
+			);
+			const entry = path.join(appDir, 'app.ts');
+			writeFileSync(
+				entry,
+				`import { recordModuleFiles } from './src/lib/module-file';\nrecordModuleFiles(import.meta.filename);\n${readFileSync(entry, 'utf8')}`,
+			);
+			const readModuleFiles = (): string[][] =>
+				existsSync(log)
+					? readFileSync(log, 'utf8')
+							.trim()
+							.split('\n')
+							.map((line) => JSON.parse(line) as string[])
+					: [];
+
+			const result = run(appDir, ['build', '--runtime', runtime]);
+			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+			expect(readModuleFiles()).toHaveLength(1);
+
+			const port = await reservePort();
+			const server = spawn(runtime === 'bun' ? 'bun' : process.execPath, ['dist/server/app.mjs'], {
+				cwd: appDir,
+				env: {
+					...process.env,
+					VITEST: '',
+					NODE_ENV: 'production',
+					ECOPAGES_CONFIG_FILE: '',
+					ECOPAGES_HOSTNAME: '127.0.0.1',
+					ECOPAGES_BASE_URL: `http://127.0.0.1:${port}`,
+					ECOPAGES_PORT: String(port),
+				},
+				stdio: 'ignore',
+			});
+			servers.push(server);
+			const deadline = Date.now() + 60_000;
+			while (readModuleFiles().length < 2 && server.exitCode === null && Date.now() < deadline) {
+				await new Promise((resolve) => setTimeout(resolve, 100));
+			}
+
+			const serverDir = path.join(appDir, 'dist/server');
+			const moduleFiles = readModuleFiles();
+			expect(moduleFiles, 'one record from the build, one from start').toHaveLength(2);
+			for (const [entryFile, moduleFile] of moduleFiles) {
+				expect(entryFile).toBe(path.join(serverDir, 'app.mjs'));
+				expect(path.dirname(moduleFile ?? '')).toBe(serverDir);
+				expect(path.basename(moduleFile ?? '')).toMatch(/^src-lib-module-file-.+\.mjs$/u);
+			}
 		},
 	);
 
@@ -235,3 +303,11 @@ describe('the server graph build process', () => {
 		},
 	);
 });
+
+async function reservePort(): Promise<number> {
+	const server = createServer();
+	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+	const { port } = server.address() as AddressInfo;
+	await new Promise<void>((resolve) => server.close(() => resolve()));
+	return port;
+}

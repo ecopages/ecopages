@@ -225,19 +225,23 @@ test.describe('React Router Persist Layouts - Dev HMR', () => {
 
 	/**
 	 * @remarks
-	 * The edited layout is not on the index page, so the server answers the edit with a full reload. The back
-	 * traversal waits for that reload to finish and for the router to own the new document: earlier, it either
-	 * aborts the reload or lands before the router listens for `popstate` and leaves the index HTML under `/docs`.
+	 * The edited layout is not on the index page, so the server answers the edit with a `layout-update`, which the
+	 * router applies as a soft reload of the index page with its cache cleared. The back traversal waits for that
+	 * update: earlier, it lands before the update and renders the cached `/docs`.
 	 */
 	test('navigating back after a layout edit renders the edited layout', async ({ page }) => {
+		const hmrMessages: string[] = [];
+		page.on('websocket', (socket) =>
+			socket.on('framereceived', (frame) => hmrMessages.push(String(frame.payload))),
+		);
 		await gotoWithCleanDocsLayout(page, '/docs');
 		await page.getByRole('link', { name: '← Back to Home' }).click();
 		await page.waitForURL('**/');
 		await expect(page.getByTestId('index-page')).toBeVisible();
 
-		const reloaded = page.waitForEvent('load', { timeout: 10000 });
 		fs.writeFileSync(docsLayoutFile, patchLayoutMdxLabel(originalDocsLayout, '(edited away)'), 'utf-8');
-		await reloaded;
+		await expect.poll(() => hmrMessages.some((message) => message.includes('layout-update'))).toBe(true);
+		await expect(page.getByTestId('index-page')).toBeVisible();
 		await waitForNavigationOwner(page, 'react-router');
 
 		await page.goBack();

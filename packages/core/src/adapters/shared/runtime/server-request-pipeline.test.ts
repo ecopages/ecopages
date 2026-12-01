@@ -460,6 +460,39 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.equal(await revalidated.text(), '');
 	});
 
+	test('matches nested paths with a suffixed catch-all app.get route in the bracket spelling', async () => {
+		const app = await createEndpointApp(
+			{},
+			{
+				apiHandlers: [
+					{
+						path: '/docs/[...path].md',
+						method: 'GET',
+						handler: ({ params, response }) => response.json({ path: params.path }),
+					},
+				],
+			},
+		);
+
+		const response = await app.fetch('/docs/core/routing.md');
+
+		assert.equal(response.status, 200);
+		assert.deepEqual(await response.json(), { path: ['core', 'routing'] });
+		assert.equal((await app.fetch('/docs/core/routing')).status, 404);
+	});
+
+	test('serves an app.get route whose URL ends in a static file extension', async () => {
+		const app = await createEndpointApp(
+			{},
+			{ apiHandlers: [{ path: '/feed.xml', method: 'GET', handler: () => new Response('<feed />') }] },
+		);
+
+		const response = await app.fetch('/feed.xml');
+
+		assert.equal(response.status, 200);
+		assert.equal(await response.text(), '<feed />');
+	});
+
 	test('rejects a list that names one file twice, as the build rejects it', async () => {
 		const app = await createEndpointApp({
 			'notes/[name].txt.api.ts': `import { defineGet } from ${helpersPath};

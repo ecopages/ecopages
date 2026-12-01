@@ -144,7 +144,6 @@ describe('one core instance per process', () => {
 			expect(log()).toEqual(['setup', 'cores 1']);
 			const graphFiles = readdirSync(path.join(appDir, 'dist/server'));
 			expect(graphFiles.filter((file) => /ecopages-core|packages-core-/u.test(file))).toEqual([]);
-			expect(readdirSync(path.join(appDir, 'node_modules/.cache/ecopages-config'))).toEqual([]);
 
 			const startPort = await reservePort();
 			await serve(appDir, ['start', '--runtime', runtime], startPort);

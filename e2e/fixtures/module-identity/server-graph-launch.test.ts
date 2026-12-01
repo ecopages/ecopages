@@ -313,7 +313,7 @@ describe('the server graph build process', () => {
 	);
 
 	it.each(runtimes)(
-		'emits a view the entry registers by path after the graph, so start serves it, on %s',
+		'emits a view the entry registers by path after the graph into server-modules.json and the static export, on %s',
 		{ timeout: 200_000 },
 		async (runtime) => {
 			const appDir = createApp();

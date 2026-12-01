@@ -42,9 +42,22 @@ function resolveCliConfig(): string {
 	return configFile;
 }
 
-/** Where the config graphs of the builds of the config in `configDir` go, one folder per build. */
-function configGraphCacheDir(configDir: string): string {
-	return path.join(configDir, 'node_modules/.cache/ecopages-config');
+/**
+ * Where the config graphs of the builds of the config in `configDir` go, one folder per build: the cache of the nearest
+ * `node_modules` at or above `configDir`.
+ *
+ * @remarks
+ * The config graph keeps packages external, so its bare imports must resolve as the config's do. Node resolves them
+ * from the nearest `node_modules` up the tree, so a graph in that folder's `.cache` resolves the same packages, and a
+ * config in a folder without one, such as `config/site.config.ts`, leaves no `node_modules` in the source tree. With
+ * none above, nothing resolves either way, and the graph goes beside the config.
+ */
+export function configGraphCacheDir(configDir: string): string {
+	for (let dir = configDir; ; dir = path.dirname(dir)) {
+		const modules = path.join(dir, 'node_modules');
+		if (fileSystem.exists(modules)) return path.join(modules, '.cache/ecopages-config');
+		if (path.dirname(dir) === dir) return path.join(configDir, 'node_modules/.cache/ecopages-config');
+	}
 }
 
 function isProcessAlive(pid: number): boolean {
@@ -80,8 +93,8 @@ export function removeStaleConfigGraphs(cacheDir: string): void {
  * The config describes the project at its source, and the build runs it there: `rootDir: import.meta.dirname`, or a
  * Markdown plugin that finds snippets next to its own file, name the source tree, as a source run does. The config
  * names the output folder too, so it must run before anything is emitted where `ecopages start` runs it. The build
- * lands in the config's own `node_modules`, so its package imports resolve as the config's do, in a folder of its
- * own, since project copies may share one `node_modules`. It stays until the build is done, since the Lit
+ * lands in the nearest `node_modules` of the config ({@link configGraphCacheDir}), so its package imports resolve as
+ * the config's do, in a folder of its own, since project copies may share one `node_modules`. It stays until the build is done, since the Lit
  * static-render worker loads the config from it (`absolutePaths.config`).
  */
 async function loadConfigGraph(sourceConfig: string, outdir: string): Promise<EcoPagesAppConfig> {

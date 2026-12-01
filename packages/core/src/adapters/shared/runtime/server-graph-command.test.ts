@@ -3,7 +3,34 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { releaseServerGraph, removeStaleConfigGraphs } from './server-graph-command.ts';
+import { configGraphCacheDir, releaseServerGraph, removeStaleConfigGraphs } from './server-graph-command.ts';
+
+describe('configGraphCacheDir', () => {
+	let root: string | undefined;
+
+	afterEach(() => {
+		if (root) rmSync(root, { recursive: true, force: true });
+		root = undefined;
+	});
+
+	it("uses the config folder's node_modules when it has one", () => {
+		root = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-config-cache-')));
+		mkdirSync(path.join(root, 'node_modules'));
+
+		expect(configGraphCacheDir(root)).toBe(path.join(root, 'node_modules/.cache/ecopages-config'));
+	});
+
+	it('uses the nearest node_modules above a config folder that has none, and creates nothing in it', () => {
+		root = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-config-cache-')));
+		mkdirSync(path.join(root, 'node_modules'));
+		const configDir = path.join(root, 'config/site');
+		mkdirSync(configDir, { recursive: true });
+
+		expect(configGraphCacheDir(configDir)).toBe(path.join(root, 'node_modules/.cache/ecopages-config'));
+		expect(readdirSync(path.join(root, 'config'))).toEqual(['site']);
+		expect(readdirSync(configDir)).toEqual([]);
+	});
+});
 
 describe('removeStaleConfigGraphs', () => {
 	let cacheDir: string | undefined;

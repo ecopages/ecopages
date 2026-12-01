@@ -2,16 +2,29 @@ import { createRequire } from 'node:module';
 import { isMainThread } from 'node:worker_threads';
 import { path } from '@ecopages/file-system/path';
 
+/** The placeholder entry the CLI launched, which this preload replaces with the graph's `app.mjs`. */
+const SERVER_GRAPH_ENTRY_ENV = 'ECOPAGES_SERVER_GRAPH_ENTRY';
+
 /**
- * Resolves the core module that prepares the build from the app, so the build and the graph it emits share the core the
- * app installs; the CLI's own copy is used when the app does not resolve one.
+ * Resolves the core module that prepares the build from the entry file, so the build runs on the core the app
+ * imports.
+ *
+ * @remarks
+ * Not from the working directory, which may resolve another copy, such as a workspace root that installs another
+ * version: the build would then prepare one core and the graph run another. Without a core the app resolves, the
+ * graph could not run either, so the preload fails rather than take the CLI's own copy.
+ * @param {string} entryFile - Absolute path of the source entry, `ECOPAGES_ENTRY_FILE` from the working directory.
+ * @returns {string} The `file:` URL of `@ecopages/core/server-graph`.
  */
-function resolveServerGraphModule() {
+function resolveServerGraphModule(entryFile) {
 	try {
-		const appRequire = createRequire(path.join(path.cwd(), 'package.json'));
+		const appRequire = createRequire(entryFile);
 		return path.toFileUrl(path.fromNative(appRequire.resolve('@ecopages/core/server-graph'))).href;
-	} catch {
-		return import.meta.resolve('@ecopages/core/server-graph');
+	} catch (error) {
+		throw new Error(
+			`ecopages could not resolve @ecopages/core/server-graph from ${entryFile}. Install @ecopages/core in the app.`,
+			{ cause: error },
+		);
 	}
 }
 
@@ -24,6 +37,7 @@ function resolveServerGraphModule() {
  * Worker threads inherit the preload, such as the Lit static-render worker, so it prepares only on the main thread.
  */
 if (isMainThread) {
-	const { prepareServerGraphEntry } = await import(resolveServerGraphModule());
-	await prepareServerGraphEntry(path.fromNative(process.env.ECOPAGES_SERVER_GRAPH_ENTRY ?? ''));
+	const entryFile = path.resolve(path.cwd(), process.env.ECOPAGES_ENTRY_FILE || 'app.ts');
+	const { prepareServerGraphEntry } = await import(resolveServerGraphModule(entryFile));
+	await prepareServerGraphEntry(path.fromNative(process.env[SERVER_GRAPH_ENTRY_ENV] ?? ''));
 }

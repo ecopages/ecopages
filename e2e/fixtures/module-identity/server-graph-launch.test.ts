@@ -1,6 +1,6 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createServer, type AddressInfo, type Server } from 'node:net';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -221,6 +221,44 @@ describe('the server graph build process', () => {
 			expect(output).toContain('Set distDir in eco.config.ts');
 			expect(existsSync(path.join(appDir, 'out'))).toBe(false);
 			expect(existsSync(path.join(appDir, 'dist/server'))).toBe(false);
+		},
+	);
+
+	it.each(runtimes)(
+		'prepares the build with the core the entry resolves, not one the working directory resolves, on %s',
+		{ timeout: 200_000 },
+		(runtime) => {
+			const workspace = mkdtempSync(path.join(tmpdir(), 'eco-workspace-'));
+			appDirs.push(workspace);
+			const appDir = copyFixtureApp(import.meta.dirname, path.join(workspace, 'site'));
+			makeStaticOnly(appDir);
+			const otherCore = path.join(workspace, 'node_modules/@ecopages/core');
+			mkdirSync(otherCore, { recursive: true });
+			writeFileSync(
+				path.join(otherCore, 'package.json'),
+				JSON.stringify({
+					name: '@ecopages/core',
+					type: 'module',
+					exports: { './server-graph': './server-graph.js' },
+				}),
+			);
+			writeFileSync(
+				path.join(otherCore, 'server-graph.js'),
+				"export async function prepareServerGraphEntry() {\n\tthrow new Error('the working directory core prepared the build');\n}\n",
+			);
+
+			const result = run(workspace, [
+				'build',
+				'--runtime',
+				runtime,
+				'--config',
+				'site/eco.config.ts',
+				'--entry-file',
+				'site/app.ts',
+			]);
+
+			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+			expect(existsSync(path.join(appDir, 'dist/client/other.html'))).toBe(true);
 		},
 	);
 

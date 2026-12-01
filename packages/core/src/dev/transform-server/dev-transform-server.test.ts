@@ -1416,7 +1416,7 @@ describe('DevTransformServer', () => {
 			await server.warmupBrowserGraph({ entryFiles: [script] });
 
 			ready = true;
-			server.invalidateCompiledModules();
+			server.invalidateAll();
 			const crawl = await server.ensureBrowserGraph([{ path: script }]);
 			const served = await server.tryHandleRequest(
 				new Request(`http://localhost${server.registerModule(script)}`),
@@ -1424,6 +1424,41 @@ describe('DevTransformServer', () => {
 
 			expect(crawl.entrySources.map((source) => source.specifier)).toEqual(['added-lib']);
 			expect(await served?.text()).toMatch(/\/assets\/__eco_vendors__\/added-lib/u);
+		});
+
+		it('builds the vendors again with the vendor plugins an Integration provides once its setup completes', async () => {
+			const rootDir = createWarmupApp('dev-transform-setup-vendor-plugins', ['fixture-lib']);
+			let ready = false;
+			const contributor: DevTransformBundleContributor = {
+				getVendorEntries: () => ({ resolveFrom: rootDir, specifiers: ['fixture-lib'] }),
+				getVendorBundlePlugins: async () =>
+					ready
+						? [
+								{
+									name: 'transforms-fixture-lib-after-setup',
+									setup(build) {
+										build.onLoad({ filter: /fixture-lib[\\/]index\.js$/u }, () => ({
+											contents: "export const marker = 'transformed-after-setup';\n",
+											loader: 'js',
+										}));
+									},
+								},
+							]
+						: [],
+			};
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config, contributors: [contributor] });
+			await server.warmupBrowserGraph({ entryFiles: [] });
+			const url = await server.resolveImportUrl('fixture-lib', path.join(rootDir, 'package.json'));
+			expect(await (await server.tryHandleRequest(new Request(`http://localhost${url}`)))?.text()).not.toContain(
+				'transformed-after-setup',
+			);
+
+			ready = true;
+			server.invalidateAll();
+
+			const served = await server.tryHandleRequest(new Request(`http://localhost${url}`));
+			expect(await served?.text()).toContain('transformed-after-setup');
 		});
 
 		it('shares one vendor build between concurrent crawls of different pages', async () => {

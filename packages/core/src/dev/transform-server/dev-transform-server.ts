@@ -262,19 +262,13 @@ export class DevTransformServer {
 	}
 
 	/**
-	 * Drops every compiled module and crawl reading, keeping the vendor graph.
+	 * Drops every compiled module, crawl reading and vendor build, keeping the known vendor entries.
 	 *
 	 * @remarks
-	 * A compile depends on the plugins of the app and of the owning contributor, which an Integration's setup can
-	 * change; the next request and the next crawl compile with the current ones. Compiles already running belong to
-	 * the previous generation and are neither cached nor served.
+	 * The HMR manager calls it after an Integration's setup, which can change the plugins of the app, of a contributor
+	 * and of the vendor builds, and on an install change. Compiles and builds already running belong to the previous
+	 * generation and are neither cached nor served.
 	 */
-	invalidateCompiledModules(): void {
-		this.cacheGeneration += 1;
-		this.cache.clear();
-		this.crawler.clear();
-	}
-
 	invalidateAll(): void {
 		this.cacheGeneration += 1;
 		this.cache.clear();

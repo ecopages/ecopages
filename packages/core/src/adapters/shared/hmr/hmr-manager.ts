@@ -520,7 +520,7 @@ export class HmrManager implements IHmrManager {
 	}
 
 	public invalidateCompiledModules(): void {
-		this.devTransformServer.invalidateCompiledModules();
+		this.devTransformServer.invalidateAll();
 	}
 
 	public resolveModuleUrl(specifier: string, importerPath: string): Promise<string> {

@@ -216,7 +216,7 @@ The dot after the param starts the suffix, exactly as in `app.ts` (`:handle.md`)
 
 ### Emitting the files at build
 
-An endpoint that exports `paths` — the same hook a Page uses — writes the response of each listed path during `ecopages build`. In production every `GET` or `HEAD` the endpoint matches is served from the written files, so a path `paths` did not list answers 404. `ecopages dev` answers a listed path with the file the build would write, the same body and the headers its extension gives, as production serves it, so headers the handler sets are not sent in either mode. It answers 404 for any other path, including one spelled with an encoded slash, rejects a list the build would reject, and reads `paths` on each request so an edit to the list shows without a restart:
+An endpoint that exports `paths` — the same hook a Page uses — writes the response of each listed path during `ecopages build`. In production every `GET` or `HEAD` the endpoint matches is served from the written files, so a path `paths` did not list answers 404. `ecopages dev` answers a listed path with the file the build would write: the same body, and the content type of its extension and its ETag, as production serves it, so headers the handler sets are not sent in either mode. Its cache headers are those of development, as for every file the dev server serves. It answers 404 for any other path, including one spelled with an encoded slash, rejects a list the build would reject, and reads `paths` on each request so an edit to the list shows without a restart:
 
 ```typescript
 import { defineGet } from '@ecopages/core';

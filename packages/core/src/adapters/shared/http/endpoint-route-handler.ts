@@ -289,8 +289,9 @@ export class EndpointRouteHandler {
 	 * list or its data shows without a restart and a list the build would reject fails here too. A requested path
 	 * matches a listed one by its decoded segments, so every spelling of a listed path counts, as production serves
 	 * the file each spelling decodes to. The handler renders at the app's runtime origin, as in the build, whatever
-	 * origin the request came to. The response carries the exported file's headers, as `ecopages start` serves it,
-	 * not the handler's.
+	 * origin the request came to. The response carries the content type of the exported file's extension and its
+	 * ETag, as `ecopages start` serves it, not the handler's headers; its cache headers are development's, as for
+	 * every file the dev server serves, and it is never gzipped.
 	 */
 	private async serveListedPath(
 		paths: EndpointPaths,

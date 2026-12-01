@@ -58,7 +58,7 @@ Subscribing prewarms the stylesheet service, so the first edit has an output to 
 
 A Processor whose `onChanges()` throws is logged and shown in the browser error overlay; the other Processors and the client update still run. A batch of only directory events under the pages directory refreshes the Route Registry and notifies nothing else. Closing the watcher drops batches that have not started.
 
-When the batch needs a full reload (a public file, an `additionalWatchPaths` match, a deleted HMR file, or a shared server-and-island module), the watcher still runs the HMR manager with `broadcast: false` so its invalidation side effects happen, then sends one `reload` itself.
+When the batch needs a full reload (a public file, an `additionalWatchPaths` match, a deleted HMR file, or a module shared by a server-only route and a browser entrypoint), the watcher still runs the HMR manager with `broadcast: false` so its invalidation side effects happen, then sends one `reload` itself.
 
 ## Invalidation: classifying a change
 
@@ -77,7 +77,7 @@ When the batch needs a full reload (a public file, an `additionalWatchPaths` mat
 
 When a runtime entry watcher owns the config module (`ECOPAGES_ENTRY_WATCH`), the module is `entry-watched-config` and is left out of the applied files, so only the entry watcher reacts to it. Files the config imports and dotenv files stay `runtime-restart`.
 
-Two rules override the table. A file in the recorded closure of a server route module invalidates server modules whatever its category, because cached imports no longer re-hash their dependencies. A `source` file in both a server route closure and a browser entrypoint closure reloads the browser, because an island-only `update` would leave the server-rendered copy of that module stale.
+Two rules override the table. A file in the recorded closure of a server route module invalidates server modules whatever its category, because cached imports no longer re-hash their dependencies. A `source` file in a browser entrypoint closure and in the closure of a server route module the browser does not load reloads the browser, because an island-only `update` would leave the server-rendered copy of that module stale. A server route module the browser loads too, which has an `entrypoint` binding of its own, is a hydrated Page such as a React Page: an update renders its markup again in the browser, so a file only such routes read goes to HMR without a reload.
 
 Marking dirty evicts only the HTML cache entries and Page Browser Graph records that recorded the file, through the build-input index. An HTML entry records its route-module closure, its browser graph, the processed assets it used and its render-shell inputs, including the imports of the HTML template. An `additionalWatchPaths` match clears every cached document instead, because the framework cannot know which pages read an arbitrary watched file.
 

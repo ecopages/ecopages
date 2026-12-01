@@ -294,8 +294,10 @@ export class DevelopmentInvalidationService {
 	 * category. A public file or a processor-owned asset that a route module read (a stylesheet or data
 	 * file it imports) would otherwise leave the cached import serving the old content, because cached
 	 * imports no longer re-hash their dependencies. A source file also used by a browser entrypoint
-	 * reloads the browser so server-rendered markup is refreshed when the same module is used by an
-	 * island. A processor-owned stylesheet a browser module imports also goes to HMR, which hot-updates that module
+	 * reloads the browser when a server route module that reads it renders on the server alone, so that route's
+	 * markup is refreshed when the same module is used by an island. A server route module the browser loads too,
+	 * such as a hydrated React Page, has its markup rendered again in the browser on an update, so it needs no
+	 * reload. A processor-owned stylesheet a browser module imports also goes to HMR, which hot-updates that module
 	 * with the new CSS, while the Processor still refreshes the links that deliver it. Other categories keep their own
 	 * reload and processing behavior.
 	 */
@@ -306,7 +308,11 @@ export class DevelopmentInvalidationService {
 		const category = this.classifyFileChange(filePath, context);
 		const plan = INVALIDATION_PLAN_BY_CATEGORY[category];
 		const inputIndex = requireAppRuntime(this.appConfig).buildInputIndex;
-		const readByServerRouteModule = inputIndex.resolveKeys('server-route-module', filePath).length > 0;
+		const serverRouteModules = inputIndex.resolveKeys('server-route-module', filePath);
+		const readByServerRouteModule = serverRouteModules.length > 0;
+		const readByServerOnlyRouteModule = serverRouteModules.some(
+			(key) => inputIndex.sourcePaths({ consumer: 'entrypoint', key }).length === 0,
+		);
 		const readByBrowserEntrypoint = inputIndex.resolveKeys('entrypoint', filePath).length > 0;
 		const stylesheetReadByBrowserModule =
 			category === 'processor-owned-asset' &&
@@ -318,7 +324,7 @@ export class DevelopmentInvalidationService {
 			delegateToHmr: plan.delegateToHmr || stylesheetReadByBrowserModule,
 			invalidateServerModules: plan.invalidateServerModules || readByServerRouteModule,
 			reloadBrowser:
-				plan.reloadBrowser || (category === 'source' && readByServerRouteModule && readByBrowserEntrypoint),
+				plan.reloadBrowser || (category === 'source' && readByServerOnlyRouteModule && readByBrowserEntrypoint),
 		};
 	}
 

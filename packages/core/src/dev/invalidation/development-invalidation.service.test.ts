@@ -281,6 +281,34 @@ describe('DevelopmentInvalidationService', () => {
 		});
 	});
 
+	it('leaves a source to HMR when every server route that reads it is a module the browser loads too', async () => {
+		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
+		const service = new DevelopmentInvalidationService(appConfig);
+		const pageModule = path.resolve('/test/project/src/pages/index.tsx');
+		const serverPage = path.resolve('/test/project/src/pages/about.kita.tsx');
+		const component = path.resolve('/test/project/src/components/clicker.tsx');
+		const sharedComponent = path.resolve('/test/project/src/components/shared.tsx');
+		const inputIndex = requireAppRuntime(appConfig).buildInputIndex;
+		inputIndex.register({ consumer: 'server-route-module', key: pageModule }, [
+			pageModule,
+			component,
+			sharedComponent,
+		]);
+		inputIndex.register({ consumer: 'entrypoint', key: pageModule }, [pageModule, component, sharedComponent]);
+		inputIndex.register({ consumer: 'server-route-module', key: serverPage }, [serverPage, sharedComponent]);
+
+		expect(service.planFileChange(component)).toMatchObject({
+			category: 'source',
+			invalidateServerModules: true,
+			reloadBrowser: false,
+			delegateToHmr: true,
+		});
+		expect(service.planFileChange(sharedComponent)).toMatchObject({
+			category: 'source',
+			reloadBrowser: true,
+		});
+	});
+
 	it('announces each applied change batch to the build-input index', async () => {
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
 		const announced: string[][] = [];

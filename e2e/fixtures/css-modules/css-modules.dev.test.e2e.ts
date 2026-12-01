@@ -23,7 +23,47 @@ async function waitForHydration(page: Page) {
 	await expect(page.getByTestId('react-button')).toContainText('React 1');
 }
 
+/** App-relative files the tests edit, each restored after the test that edited it. */
+const BUTTON_MODULE = 'src/components/button.module.css';
+const CARD_SCRIPT = 'src/components/card.script.ts';
+
 test.describe('CSS Modules under ecopages dev', () => {
+	const originals = new Map<string, string>();
+
+	test.beforeAll(({ app }) => {
+		for (const file of [BUTTON_MODULE, CARD_SCRIPT]) {
+			originals.set(file, readFileSync(path.join(app.dir, file), 'utf8'));
+		}
+	});
+
+	/**
+	 * Puts back each edited file and waits until the dev server serves it again.
+	 *
+	 * @remarks
+	 * The worker's tests share one app copy, so an edit a test leaves behind becomes the next test's starting point:
+	 * a later test would read a red `.primary` as its last good stylesheet, or count Lit clicks by two.
+	 */
+	test.afterEach(async ({ app, page }) => {
+		const restore = (file: string): boolean => {
+			const original = originals.get(file)!;
+			const target = path.join(app.dir, file);
+			if (readFileSync(target, 'utf8') === original) return false;
+			writeFileSync(target, original);
+			return true;
+		};
+		if (restore(BUTTON_MODULE)) {
+			await page.goto('/');
+			await expect(page.getByTestId('react-button')).toHaveCSS('color', 'rgb(0, 0, 255)', { timeout: 30_000 });
+		}
+		if (restore(CARD_SCRIPT)) {
+			await expect(async () => {
+				await page.goto('/lit');
+				await page.getByTestId('lit-card').click();
+				await expect(page.getByTestId('lit-card')).toContainText('Lit 1', { timeout: 2_000 });
+			}).toPass({ timeout: 30_000 });
+		}
+	});
+
 	test('the server HTML and the hydrated page use the same scoped class names', async ({ page, request }) => {
 		const html = await (await request.get('/')).text();
 		await page.goto('/');

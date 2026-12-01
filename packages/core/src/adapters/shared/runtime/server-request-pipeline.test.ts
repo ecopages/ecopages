@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, onTestFinished, test, vi } from 'vitest';
-import { HMR_RUNTIME_SCRIPT_URL } from '../../../hmr/hmr-runtime-paths.ts';
 import { injectDevClientRuntimes } from '../../../hmr/dev-client-runtime.ts';
 import type { AppRuntime } from '../../../config/assembly/app-runtime.ts';
 import { createAppRuntime } from '../../../config/assembly/app-runtime.ts';
@@ -31,7 +30,9 @@ afterEach(() => {
 	}
 });
 
-function createHmrAssetManager(runtimePath: string, enabled = true): IHmrManager {
+const HMR_CLIENT_URL = '/assets/vendors/hmr-client.js';
+
+function createHmrAssetManager(enabled = true): IHmrManager {
 	return {
 		registerEntrypoint: vi.fn(),
 		registerScriptEntrypoint: vi.fn(),
@@ -48,28 +49,8 @@ function createHmrAssetManager(runtimePath: string, enabled = true): IHmrManager
 		getWatchedFiles: vi.fn(() => new Map()),
 		getRegisteredEntrypoints: vi.fn(() => new Map()),
 		tryHandleDevClientRequest: vi.fn(async () => null),
-		tryHandleAssetRequest: (request: Request) => {
-			const url = new URL(request.url);
-			if (url.pathname === HMR_RUNTIME_SCRIPT_URL && fs.existsSync(runtimePath)) {
-				return new Response(fs.readFileSync(runtimePath), {
-					headers: {
-						'Content-Type': 'application/javascript',
-						'Cache-Control': 'no-store, must-revalidate',
-					},
-				});
-			}
-			return null;
-		},
-		injectDevClientRuntimes: (response: Response) =>
-			injectDevClientRuntimes(response, [
-				{
-					name: 'HMR',
-					url: HMR_RUNTIME_SCRIPT_URL,
-					workDir: '',
-					resolveEntry: () => '',
-					onFailure: () => {},
-				},
-			]),
+		tryHandleAssetRequest: () => null,
+		injectDevClientRuntimes: (response: Response) => injectDevClientRuntimes(response, [HMR_CLIENT_URL]),
 		getDefaultContext: vi.fn(),
 		handleFileChanges: vi.fn(),
 		reportBuildError: vi.fn(),
@@ -78,7 +59,7 @@ function createHmrAssetManager(runtimePath: string, enabled = true): IHmrManager
 
 class TestServerRequestPipeline extends ServerRequestPipeline {
 	public async handleRequest(request: Request): Promise<Response> {
-		this.runtime.hmr = createHmrAssetManager('');
+		this.runtime.hmr = createHmrAssetManager();
 		return await this.handleSharedRequest(request, {
 			apiRoutes: compileApiRoutes([]),
 		});
@@ -200,7 +181,7 @@ test('ServerRequestPipeline injects HMR script into HTML responses in watch mode
 	const rootDir = createTempRoot('ecopages-shared-server-hmr-inject');
 	const adapter = new TestServerRequestPipeline(rootDir);
 	adapter.setWatchModeForTest(true);
-	const hmrManager = createHmrAssetManager('');
+	const hmrManager = createHmrAssetManager();
 	adapter.setRouteHandlerForTest(
 		async () =>
 			new Response('<html><body></body></html>', {
@@ -211,7 +192,7 @@ test('ServerRequestPipeline injects HMR script into HTML responses in watch mode
 	const response = await adapter.handleSharedRequestForTest(new Request('http://localhost/test'), [], hmrManager);
 	const text = await response.text();
 
-	assert.ok(text.includes("import '/_hmr_runtime.js'"));
+	assert.ok(text.includes(`<script type="module" src="${HMR_CLIENT_URL}"></script>`));
 	assert.equal(response.headers.get('Cache-Control'), 'no-store, must-revalidate');
 });
 
@@ -219,7 +200,7 @@ test('ServerRequestPipeline leaves HTML responses untouched while the HMR manage
 	const rootDir = createTempRoot('ecopages-shared-server-hmr-no-inject');
 	const adapter = new TestServerRequestPipeline(rootDir);
 	adapter.setWatchModeForTest(true);
-	const hmrManager = createHmrAssetManager('', false);
+	const hmrManager = createHmrAssetManager(false);
 	adapter.setRouteHandlerForTest(
 		async () =>
 			new Response('<html><body></body></html>', {

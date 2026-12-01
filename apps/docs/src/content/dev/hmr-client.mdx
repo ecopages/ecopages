@@ -15,7 +15,7 @@ sources:
 # HMR client
 
 
-`HmrManager` bundles the HMR client and serves it at `/_hmr_runtime.js`; every HTML response gets it as a module script at the start of `<head>`, so it runs before page scripts. It connects to `/_hmr` with the page's vendor graph version as the `vendorGraph` query, so the server sends `reload` to a page rendered against an earlier vendor build ([Dev server](/dev/dev-server#the-vendor-graph)), and handles each event the [strategies](/dev/hmr-strategies) send:
+The HMR client, `@ecopages/core/hmr/client/hmr-runtime`, is an entry of the browser-first vendor graph ([Dev server](/dev/dev-server#the-vendor-graph)), so it shares the modules of `@ecopages/core/client`, and the state they hold, with every other browser module of the page. `HmrManager.ensureRuntimeReady()` resolves its vendor URL once per `DevSession`, and every HTML response gets it as a module script at the start of `<head>`, so it runs before page scripts. It connects to `/_hmr` with the page's vendor graph version as the `vendorGraph` query, so the server sends `reload` to a page rendered against an earlier vendor build ([Dev server](/dev/dev-server#the-vendor-graph)), and handles each event the [strategies](/dev/hmr-strategies) send:
 
 | Event | Client behavior |
 | --- | --- |
@@ -25,7 +25,7 @@ sources:
 | `reload` | `location.reload()`. |
 | `error` | Logs and offers the message to the Dev Toolbar, with an in-page fallback overlay. |
 
-The HMR client and the [Dev toolbar](/dev/dev-toolbar) client are both `DevClientRuntime` entries (`hmr/dev-client-runtime.ts`): `HmrManager` bundles each once per `DevSession` on the `hmr` lane, serves it at its URL, and injects only runtimes whose bundle was built, and only while `isEnabled()` is true. A failed HMR client bundle disables HMR for the session, which also drops the toolbar; a failed toolbar bundle is logged and leaves HMR on. On start the client calls `enableReloadStatePreservation()` on the navigation runtime, so the active router records what a soft reload must keep before any page script changes the markup; production navigation records nothing.
+The [Dev toolbar](/dev/dev-toolbar) client is a `DevClientRuntime` (`hmr/dev-client-runtime.ts`): `HmrManager` bundles it once per `DevSession` on the `hmr` lane and serves it at its URL. Both clients are injected only while `isEnabled()` is true, and the toolbar only once its bundle was built. An HMR client whose vendor entry fails to build disables HMR for the session, which also drops the toolbar; a failed toolbar bundle is logged and leaves HMR on. On start the client calls `enableReloadStatePreservation()` on the navigation runtime, so the active router records what a soft reload must keep before any page script changes the markup; production navigation records nothing.
 
 An unclaimed `error` message appears once in a fixed element appended to `<html>` (`hmr/client/build-error-overlay.ts`); Escape, Dismiss or a click outside a text selection removes it, and any non-error event clears it. The window events custom toolbars use to claim errors are in the public [Dev toolbar](/docs/core/dev-toolbar) docs.
 

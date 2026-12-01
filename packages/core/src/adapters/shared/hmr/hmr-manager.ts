@@ -1,6 +1,5 @@
 import { path } from '@ecopages/file-system/path';
 import { getServerModuleBuildCacheOutdir } from '../../../build/server/route-module-build-cache-registry.ts';
-import { HMR_RUNTIME_SCRIPT_URL, resolveHmrRuntimeWorkDir } from '../../../hmr/hmr-runtime-paths.ts';
 import {
 	bundleDevClientRuntime,
 	injectDevClientRuntimes,
@@ -38,13 +37,15 @@ import type {
 import { DevTransformEntrypointRegistry } from './dev-transform-entrypoint-registry.ts';
 import { BrowserBundleService } from '../../../assets/browser-bundle.service.ts';
 import { requireAppRuntime } from '../../../utils/app-runtime.ts';
-import { resolveInternalWorkDir } from '../../../utils/resolve-work-dir.ts';
 import { DevTransformServer } from '../../../dev/transform-server/dev-transform-server.ts';
 import { getStylesheetKinds, type StylesheetKinds } from '../../../plugins/stylesheet-kinds.ts';
 import type { DevTransformBundleContributor } from '../../../dev/transform-server/types.ts';
 import type { BuildInputDependencyIndex } from '../../../build/cache/build-input-dependency-index.ts';
 
 type EntrypointDependencyGraph = ReturnType<DefaultHmrContext['getEntrypointDependencyGraph']>;
+
+/** The HMR client, which the page loads from the browser-first vendor graph. */
+const HMR_CLIENT_SPECIFIER = '@ecopages/core/hmr/client/hmr-runtime';
 
 type HmrManagerParams = {
 	appConfig: EcoPagesAppConfig;
@@ -54,7 +55,6 @@ type HmrManagerParams = {
 export class HmrManager implements IHmrManager {
 	public readonly appConfig: EcoPagesAppConfig;
 	protected readonly bridge: IClientBridge;
-	protected runtimeWorkDir: string;
 	protected enabled = false;
 	protected strategies: HmrStrategy[] = [];
 	/**
@@ -82,7 +82,8 @@ export class HmrManager implements IHmrManager {
 	private readonly entrypointDependencyGraph: EntrypointDependencyGraph = {
 		getDependencyEntrypoints: (filePath) => new Set(this.buildInputIndex.resolveKeys('entrypoint', filePath)),
 	};
-	private readonly hmrRuntime: DevClientRuntime;
+	/** The vendor URL of the HMR client, once its vendor graph built it. */
+	private hmrClientUrl: string | undefined;
 	private readonly devToolbarRuntime: DevClientRuntime;
 	private readonly runtimeBuilds = new Map<DevClientRuntime, Promise<boolean>>();
 	private readonly readyRuntimes = new Set<DevClientRuntime>();
@@ -92,14 +93,6 @@ export class HmrManager implements IHmrManager {
 	constructor({ appConfig, bridge }: HmrManagerParams) {
 		this.appConfig = appConfig;
 		this.bridge = bridge;
-		this.runtimeWorkDir = resolveHmrRuntimeWorkDir(resolveInternalWorkDir(this.appConfig));
-		this.hmrRuntime = {
-			name: 'HMR',
-			url: HMR_RUNTIME_SCRIPT_URL,
-			workDir: this.runtimeWorkDir,
-			resolveEntry: () => path.fromFileUrl(import.meta.resolve('@ecopages/core/hmr/client/hmr-runtime')),
-			onFailure: (error) => this.onRuntimeBundleFailure(error),
-		};
 		this.devToolbarRuntime = createDevToolbarClientRuntime(appConfig);
 		this.entrypointRegistry = new DevTransformEntrypointRegistry();
 		this.browserBundleService = new BrowserBundleService(appConfig);
@@ -119,34 +112,24 @@ export class HmrManager implements IHmrManager {
 			onTransformError: (message) => this.broadcast({ type: 'error', message }),
 			onVendorGraphChange: () => this.broadcast({ type: 'reload' }),
 		});
-		this.ensureRuntimeWorkDir();
 		this.initializeStrategies();
 	}
 
 	/**
-	 * Reacts to a failed HMR runtime bundle.
+	 * Reacts to an HMR client that failed to build.
 	 *
 	 * @remarks
-	 * Only the HMR runtime reports here. A Dev Toolbar bundle failure is logged by the manager and
+	 * Only the HMR client reports here. A Dev Toolbar bundle failure is logged by the manager and
 	 * leaves HMR running, because the toolbar is an optional client the page does not need to update.
 	 */
 	protected onRuntimeBundleFailure(error: unknown): void {
 		this.enabled = false;
-		appLogger.error('[HMR] Failed to build runtime script; continuing with HMR disabled.', error);
+		appLogger.error('[HMR] Failed to build the HMR client; continuing with HMR disabled.', error);
 	}
 
-	protected ensureRuntimeWorkDir(): void {
-		fileSystem.ensureDir(this.runtimeWorkDir);
-	}
-
-	/**
-	 * Returns the browser runtimes this session serves: the HMR client, plus the Dev Toolbar client when it is
-	 * configured and HMR is enabled.
-	 */
+	/** Returns the Dev Toolbar client when it is configured and HMR is enabled. */
 	private getDevClientRuntimes(): DevClientRuntime[] {
-		return isDevToolbarEnabled(this.appConfig, { watch: this.enabled })
-			? [this.hmrRuntime, this.devToolbarRuntime]
-			: [this.hmrRuntime];
+		return isDevToolbarEnabled(this.appConfig, { watch: this.enabled }) ? [this.devToolbarRuntime] : [];
 	}
 
 	protected shouldJsStrategyProcessEntrypoint(entrypointPath: string): boolean {
@@ -208,11 +191,35 @@ export class HmrManager implements IHmrManager {
 	}
 
 	/**
-	 * Builds each browser runtime once per manager session and reuses an in-flight build for concurrent callers.
+	 * Resolves the HMR client's vendor URL and builds the Dev Toolbar client, each once per manager session.
+	 *
+	 * @remarks
+	 * The HMR client is a vendor entry of the browser-first graph, so it shares `@ecopages/core/client`'s modules,
+	 * and the state they hold, with every other browser module of the page.
 	 */
 	public async ensureRuntimeReady(): Promise<boolean> {
-		const ready = await Promise.all(this.getDevClientRuntimes().map((runtime) => this.ensureRuntimeBuilt(runtime)));
+		const ready = await Promise.all([
+			this.ensureHmrClientUrl(),
+			...this.getDevClientRuntimes().map((runtime) => this.ensureRuntimeBuilt(runtime)),
+		]);
 		return ready.every(Boolean);
+	}
+
+	private async ensureHmrClientUrl(): Promise<boolean> {
+		if (this.hmrClientUrl !== undefined) {
+			return true;
+		}
+
+		try {
+			this.hmrClientUrl = await this.devTransformServer.resolveImportUrl(
+				HMR_CLIENT_SPECIFIER,
+				path.fromFileUrl(import.meta.url),
+			);
+			return true;
+		} catch (error) {
+			this.onRuntimeBundleFailure(error);
+			return false;
+		}
 	}
 
 	private async ensureRuntimeBuilt(runtime: DevClientRuntime): Promise<boolean> {
@@ -238,16 +245,20 @@ export class HmrManager implements IHmrManager {
 	}
 
 	/**
-	 * Loads the runtimes that built successfully from an HTML response, and leaves it alone while HMR is off.
+	 * Loads the HMR client and the runtimes that built successfully from an HTML response, and leaves it alone while
+	 * HMR is off.
 	 */
 	public async injectDevClientRuntimes(response: Response): Promise<Response> {
 		if (!this.enabled) {
 			return response;
 		}
 
+		const runtimeUrls = this.getDevClientRuntimes()
+			.filter((runtime) => this.readyRuntimes.has(runtime))
+			.map((runtime) => runtime.url);
 		return injectDevClientRuntimes(
 			response,
-			this.getDevClientRuntimes().filter((runtime) => this.readyRuntimes.has(runtime)),
+			this.hmrClientUrl === undefined ? runtimeUrls : [this.hmrClientUrl, ...runtimeUrls],
 			{ vendorGraphVersion: this.getVendorGraphVersion() },
 		);
 	}
@@ -482,6 +493,7 @@ export class HmrManager implements IHmrManager {
 
 	public stop() {
 		this.enabled = false;
+		this.hmrClientUrl = undefined;
 		this.readyRuntimes.clear();
 		this.scriptEntrypointChangeHandlers.length = 0;
 		this.registeredScriptReloadRequired.clear();

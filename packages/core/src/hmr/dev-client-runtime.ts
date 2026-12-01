@@ -94,12 +94,13 @@ function insertDevClientScripts(html: string, scripts: string): string {
 }
 
 /**
- * Loads each runtime from an HTML response with a module script at the start of `<head>`, or before `</html>`
+ * Loads each runtime URL from an HTML response with a module script at the start of `<head>`, or before `</html>`
  * when the document has no head.
  *
  * @remarks
- * A response without a body, such as a `304` or the answer to HEAD, is returned as it is. A runtime already imported
- * by the document is skipped, because a response can pass through more than one
+ * Each script names its runtime in `src`, so a Content Security Policy that allows `'self'` scripts allows it,
+ * whatever URL the vendor graph gives the runtime. A response without a body, such as a `304` or the answer to HEAD,
+ * is returned as it is. A runtime the document already loads is skipped, because a response can pass through more than one
  * development layer before it reaches the client. `vendorGraphVersion` is stamped in a `<meta>` element first, once,
  * so the HMR client and the routers know which vendor build the page was rendered against. Module scripts run in
  * document order, so in a document with a `<head>`, as every Page's Html shell has, the runtimes run before the
@@ -108,10 +109,10 @@ function insertDevClientScripts(html: string, scripts: string): string {
  */
 export async function injectDevClientRuntimes(
 	response: Response,
-	runtimes: readonly DevClientRuntime[],
+	runtimeUrls: readonly string[],
 	options: { vendorGraphVersion?: string } = {},
 ): Promise<Response> {
-	if ((runtimes.length === 0 && options.vendorGraphVersion === undefined) || response.body === null) {
+	if ((runtimeUrls.length === 0 && options.vendorGraphVersion === undefined) || response.body === null) {
 		return response;
 	}
 
@@ -125,10 +126,9 @@ export async function injectDevClientRuntimes(
 			: `<meta name="${VENDOR_GRAPH_VERSION_META}" content="${options.vendorGraphVersion}">`;
 	const scripts =
 		versionTag +
-		runtimes
-			.map((runtime) => `import '${runtime.url}'`)
-			.filter((specifier) => !html.includes(specifier))
-			.map((specifier) => `<script type="module">${specifier};</script>`)
+		runtimeUrls
+			.map((url) => `<script type="module" src="${url}"></script>`)
+			.filter((script) => !html.includes(script))
 			.join('');
 
 	return new Response(scripts ? insertDevClientScripts(html, scripts) : html, {

@@ -6,10 +6,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import { DEV_TRANSFORM_URL_PREFIX } from '../../dev/transform-server/dev-transform-url.ts';
-import { HMR_RUNTIME_WORK_DIR_SEGMENT } from '../../hmr/hmr-runtime-paths.ts';
 import { HmrManager } from '../../adapters/shared/hmr/hmr-manager.ts';
 import type { ClientBridgeEvent } from '../../types/contracts.ts';
-import { resolveInternalWorkDir } from '../../utils/resolve-work-dir.ts';
 
 const tempRoots: string[] = [];
 
@@ -78,16 +76,6 @@ describe('JsHmrStrategy integration', () => {
 		expect(manager.getRegisteredEntrypoints().get(path.resolve(entrypointPath))?.outputUrl).toBe(
 			`${DEV_TRANSFORM_URL_PREFIX}/components/script-hmr/widget.script.js`,
 		);
-
-		const legacyOutputPath = path.join(
-			resolveInternalWorkDir(config),
-			'assets',
-			HMR_RUNTIME_WORK_DIR_SEGMENT,
-			'components',
-			'script-hmr',
-			'widget.script.js',
-		);
-		expect(fs.existsSync(legacyOutputPath)).toBe(false);
 
 		expect(await readDevTransformModule(manager, entrypointPath)).toContain('BASELINE');
 
@@ -214,15 +202,6 @@ describe('JsHmrStrategy integration', () => {
 			`${DEV_TRANSFORM_URL_PREFIX}/layouts/base-layout/base-layout.script.js`,
 		);
 
-		const legacyOutputPath = path.join(
-			resolveInternalWorkDir(config),
-			'assets',
-			HMR_RUNTIME_WORK_DIR_SEGMENT,
-			'layouts',
-			'base-layout',
-			'base-layout.script.js',
-		);
-		expect(fs.existsSync(legacyOutputPath)).toBe(false);
 		expect(await readDevTransformModule(manager, entrypointPath)).toContain('BASELINE');
 
 		writeMarker('UPDATED');

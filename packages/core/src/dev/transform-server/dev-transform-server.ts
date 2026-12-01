@@ -216,6 +216,11 @@ export class DevTransformServer {
 		return plugins;
 	}
 
+	/** The version of the vendor files a page rendered now loads; see {@link DevTransformVendorRegistry.graphVersion}. */
+	getVendorGraphVersion(): string {
+		return this.vendorRegistry.graphVersion;
+	}
+
 	/** Error messages of modules whose last transpile failed, since the last {@link clearFailures}. */
 	getFailureMessages(): string[] {
 		return [...this.failedSources.values()];

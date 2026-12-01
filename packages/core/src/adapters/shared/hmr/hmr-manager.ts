@@ -248,6 +248,7 @@ export class HmrManager implements IHmrManager {
 		return injectDevClientRuntimes(
 			response,
 			this.getDevClientRuntimes().filter((runtime) => this.readyRuntimes.has(runtime)),
+			{ vendorGraphVersion: this.getVendorGraphVersion() },
 		);
 	}
 
@@ -420,6 +421,27 @@ export class HmrManager implements IHmrManager {
 	 * socket connects. A change error can share its batch with a `reload`, which drops the error shown before
 	 * it. Without this replay that browser would never show the error.
 	 */
+	/** The vendor graph version a page rendered now is stamped with; see {@link DevTransformServer.getVendorGraphVersion}. */
+	public getVendorGraphVersion(): string {
+		return this.devTransformServer.getVendorGraphVersion();
+	}
+
+	/**
+	 * Greets a client that just connected: tells it to reload when its page was rendered at another vendor graph
+	 * version, and sends the build errors it missed.
+	 *
+	 * @remarks
+	 * A vendor rebuild broadcasts `reload` only to connected clients, and a page's socket connects after the page
+	 * loads, so a rebuild that changed a file the page holds can commit before the page can hear about it. The page
+	 * sends its version on connect, and a stale one gets the reload then, so it is never lost.
+	 */
+	public greetClient(client: { send(payload: string): void }, pageVersion: string | null): void {
+		if (pageVersion !== null && pageVersion !== this.getVendorGraphVersion()) {
+			client.send(JSON.stringify({ type: 'reload' } satisfies ClientBridgeEvent));
+		}
+		this.sendPendingBuildErrors(client);
+	}
+
 	public sendPendingBuildErrors(client: { send(payload: string): void }): void {
 		for (const message of [
 			...this.devTransformServer.getFailureMessages(),

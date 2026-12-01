@@ -6,6 +6,7 @@
 import { getEcoNavigationRuntime } from '../../router/client/navigation-coordinator.ts';
 import { applyModuleUpdate, resolveActiveModuleUrl } from './module-update.ts';
 import { resetBuildErrors, reportBuildError } from './build-error-presentation.ts';
+import { readVendorGraphVersion, VENDOR_GRAPH_VERSION_PARAM } from '../../router/client/vendor-graph-version.ts';
 
 interface HMRPayload {
 	type: 'reload' | 'error' | 'update' | 'css-update' | 'layout-update';
@@ -15,12 +16,23 @@ interface HMRPayload {
 }
 
 (function () {
-	const WS_URL = 'ws://' + location.host + '/_hmr';
 	let socket: WebSocket;
 	let reconnectAttempts = 0;
 
+	/**
+	 * @remarks
+	 * The URL carries the vendor graph version the page was rendered at, so the server tells a page rendered against
+	 * an earlier vendor build to reload even when the rebuild committed before the socket opened.
+	 */
+	function socketUrl(): string {
+		const url = new URL(`ws://${location.host}/_hmr`);
+		const version = readVendorGraphVersion(document);
+		if (version !== null) url.searchParams.set(VENDOR_GRAPH_VERSION_PARAM, version);
+		return url.href;
+	}
+
 	function connect() {
-		socket = new WebSocket(WS_URL);
+		socket = new WebSocket(socketUrl());
 
 		socket.addEventListener('open', () => {
 			console.log('[ecopages] HMR Connected');

@@ -48,7 +48,7 @@ const devRuntime = vi.hoisted(() => ({
 	hmrManager: {
 		setEnabled: () => undefined,
 		ensureRuntimeReady: async () => undefined,
-		sendPendingBuildErrors: (_ws: unknown) => undefined,
+		greetClient: (_ws: unknown, _pageVersion: string | null) => undefined,
 		isEnabled: () => true,
 		stop: () => undefined,
 		warmupBrowserGraph: async () => undefined,
@@ -837,7 +837,7 @@ describe('NodeServerAdapter', () => {
 			}
 		});
 
-		it('sends pending build errors to an HMR socket right after subscribing it', async () => {
+		it('greets an HMR socket with the vendor graph version of its page right after subscribing it', async () => {
 			const wiringDone = new Error('stop after upgrade wiring');
 			upgrades.attach.mockImplementationOnce(() => {
 				throw wiringDone;
@@ -846,21 +846,19 @@ describe('NodeServerAdapter', () => {
 			vi.spyOn(devRuntime.bridge, 'subscribe').mockImplementation(() => {
 				calls.push('subscribe');
 			});
-			const sendPendingBuildErrors = vi
-				.spyOn(devRuntime.hmrManager, 'sendPendingBuildErrors')
-				.mockImplementation(() => {
-					calls.push('sendPendingBuildErrors');
-				});
+			const greetClient = vi.spyOn(devRuntime.hmrManager, 'greetClient').mockImplementation(() => {
+				calls.push('greetClient');
+			});
 			const adapter = makeNodeServerAdapter({ options: { watch: true } });
 			await expect(adapter.completeInitialization(server)).rejects.toBe(wiringDone);
 			const { preflight } = upgrades.attach.mock.calls[0][1] as {
 				preflight: (req: { url: string }, socket: unknown, head: unknown) => boolean;
 			};
 
-			expect(preflight({ url: '/_hmr' }, {}, Buffer.alloc(0))).toBe(true);
+			expect(preflight({ url: '/_hmr?vendorGraph=abc.2' }, {}, Buffer.alloc(0))).toBe(true);
 
-			expect(calls).toEqual(['subscribe', 'sendPendingBuildErrors']);
-			expect(sendPendingBuildErrors).toHaveBeenCalledWith(devRuntime.socket);
+			expect(calls).toEqual(['subscribe', 'greetClient']);
+			expect(greetClient).toHaveBeenCalledWith(devRuntime.socket, 'abc.2');
 		});
 	});
 

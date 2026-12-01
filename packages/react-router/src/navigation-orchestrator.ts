@@ -15,11 +15,14 @@ import {
 	commitNavigationPage,
 	ECO_PERSIST_ATTRIBUTE,
 	fetchNavigationPage,
+	isSameVendorGraph,
 	loadNavigationGlobalScripts,
 } from '@ecopages/core/client';
 import { type FetchedPageDocument, type LoadedPageModule, loadPageModuleFromDocument } from './navigation.ts';
 
 export type NavigationDirection = EcoNavigationDirection;
+
+type FetchedPage = NonNullable<Awaited<ReturnType<typeof fetchNavigationPage>>>;
 
 /**
  * Terminal decision for one navigate() attempt before React/DOM commit.
@@ -101,24 +104,15 @@ function resolveDirection(isPopState: boolean, pushHistory: boolean): Navigation
 }
 
 /**
- * Resolves fetch + module discovery into an explicit navigation outcome.
- *
- * @remarks
- * A failed fetch, or a page module that fails to load or import, resolves to a
- * full document navigation unless the attempt was superseded, so the link never goes dead.
+ * Fetches the next page, or returns the outcome when it cannot be swapped in: `stale`, or a full navigation for a
+ * failed fetch or a page of another vendor graph version.
  */
-export async function resolveReactNavigation(input: ResolveReactNavigationInput): Promise<ReactNavigationOutcome> {
-	if (isStaticAssetHref(input.url)) {
-		return {
-			kind: 'hard-navigation',
-			href: new URL(input.url, window.location.origin).href,
-			mode: 'assign',
-		};
-	}
-
-	let sharedPage: Awaited<ReturnType<typeof fetchNavigationPage>>;
+async function fetchSoftNavigationPage(
+	input: ResolveReactNavigationInput,
+): Promise<{ page: FetchedPage } | ReactNavigationOutcome> {
+	let page: FetchedPage | null;
 	try {
-		sharedPage = await fetchNavigationPage(input.url, {
+		page = await fetchNavigationPage(input.url, {
 			signal: input.signal,
 			bypassCache: true,
 		});
@@ -131,10 +125,34 @@ export async function resolveReactNavigation(input: ResolveReactNavigationInput)
 	if (input.isStale()) {
 		return { kind: 'stale' };
 	}
-
-	if (!sharedPage) {
+	if (!page || !isSameVendorGraph(page.document)) {
 		return { kind: 'hard-navigation', href: input.url, mode: 'location' };
 	}
+	return { page };
+}
+
+/**
+ * Resolves fetch + module discovery into an explicit navigation outcome.
+ *
+ * @remarks
+ * A failed fetch, or a page module that fails to load or import, resolves to a
+ * full document navigation unless the attempt was superseded, so the link never goes dead. So does a page rendered
+ * at another vendor graph version, before any of its scripts or modules load; see `isSameVendorGraph`.
+ */
+export async function resolveReactNavigation(input: ResolveReactNavigationInput): Promise<ReactNavigationOutcome> {
+	if (isStaticAssetHref(input.url)) {
+		return {
+			kind: 'hard-navigation',
+			href: new URL(input.url, window.location.origin).href,
+			mode: 'assign',
+		};
+	}
+
+	const fetched = await fetchSoftNavigationPage(input);
+	if ('kind' in fetched) {
+		return fetched;
+	}
+	const { page: sharedPage } = fetched;
 	const finalPath = sharedPage.finalUrl.pathname + sharedPage.finalUrl.search + sharedPage.finalUrl.hash;
 	const fetchedPage: FetchedPageDocument = {
 		doc: sharedPage.document,

@@ -10,19 +10,21 @@ sources:
   - packages/core/src/adapters/shared/hmr/hmr-manager.ts
   - packages/core/src/assets/asset-processing-service/processors/script/file-script.processor.ts
   - packages/core/src/build/rolldown/entry-module-closures.ts
+  - packages/core/src/router/client/vendor-graph-version.ts
+  - packages/core/src/adapters/node/dev-session.ts
 ---
 
 # Dev server
 
-In `ecopages dev` every browser module has exactly one URL, and nothing compiles until the browser asks for it. The dev transform server compiles each source module on request and serves it at a URL derived from its path, while bare package imports go to a vendor graph prebundled from a scan of the app's browser modules before the first response. Production reaches the same rule by emitting hashed chunks once per app; see [Build pipeline](/dev/build-pipeline).
+In `ecopages dev` every browser module has exactly one URL. The dev transform server compiles a source module when a render registers it or the browser asks for it, and serves it at a URL derived from its path, while bare package imports go to a vendor graph that holds every package of a page's browser modules before the page's HTML goes out. Production reaches the same rule by emitting hashed chunks once per app; see [Build pipeline](/dev/build-pipeline).
 
 The rule exists because browsers key ES modules by URL: two URLs for one file are two module instances.
 
 ## The transform server
 
-`DevTransformServer` (`dev/transform-server/dev-transform-server.ts`) serves browser ESM on demand during `ecopages dev`. The HMR manager owns one instance and registers into it every module that needs a browser URL: page and island modules an Integration hydrates (React calls `registerEntrypoint`), and every bundled file script, which the file-script processor sends to the HMR manager instead of bundling while HMR is on.
+`DevTransformServer` (`dev/transform-server/dev-transform-server.ts`) serves browser ESM on demand during `ecopages dev`. The HMR manager owns one instance and registers into it every module that needs a browser URL: page and island modules an Integration hydrates (React calls `registerEntrypoint` for a Page and `registerEntrypoints` once for all the island files of a page), and every bundled file script, which the file-script processor sends to the HMR manager instead of bundling while HMR is on.
 
-Registration only computes a URL; nothing compiles until the browser asks for it.
+Registration computes the URL and crawls the module's closure, as [the vendor graph](#the-vendor-graph) describes, so the vendor graph holds its packages before the render sends HTML.
 
 ### URL shape
 
@@ -102,12 +104,18 @@ The dev server crawls the browser module closure of every module it is about to 
 The crawl runs at three points:
 
 - **Startup**, after every Integration's `setup()`: the closure of every `.script.` file under the app source. With the entries Integrations declare and the persisted entries, every graph builds once before the first response. No Page module loads, so startup does not grow with the number of Pages.
-- **Render**: `HmrManager.registerEntrypoint()` and `registerScriptEntrypoint()` crawl the module they register, such as a React Page module, its islands or a Browser Script, through `DevTransformServer.ensureBrowserGraph()`, and resolve once the graph holds its packages. A render awaits them, so the HTML goes out only when the page's whole static closure can load from the current build: a cold first visit does not reload, and a page never mixes two builds, so it never holds two copies of a package.
+- **Render**: `HmrManager.registerEntrypoint()` and `registerScriptEntrypoint()` crawl the module they register, such as a React Page module, its islands or a Browser Script, through `DevTransformServer.ensureBrowserGraph()`, and resolve once the graph holds its packages. `registerEntrypoints()` crawls several modules in one call, so the islands of one page join one vendor build. A render awaits them, so the HTML goes out only when the page's whole static closure can load from the current build, and a cold first visit does not reload unless another request rebuilt a file it loads in the meantime, which the vendor graph version below catches.
 - **Serve**: every module the browser requests has its closure walked before it is compiled and sent, so a module no crawl reached, such as a Page module a client navigation requests directly, or one whose closure another crawl is still reading, waits until the graph holds its packages. A walk over finished readings compiles nothing.
 
 A module crawled before costs a walk of its cached reading and no compile, and a graph that already holds every package of a closure does not build, so a page seen before adds nothing. Concurrent crawls share module compiles, and the entries they add join one build through the 50 ms quiet period. A module the crawl cannot compile, such as one with a syntax error, has no imports and is not remembered, so the next crawl that reaches it compiles it again; serving it reports the same error. A reading keeps the compile it was made from, and the server serves that compile when it is still current, so a first visit compiles each module once. Every compile carries the source's version, its server generation, invalidation count and hash, in its build request identity, so a compile requested after a save never shares the build or the request-scoped result of one that read the source before; the server serves a crawl's compile only when it was made for the version a compile would ask for now and the same contributor owns the module, and otherwise reads the module again first. A reading is dropped by every event that can change its compile: `invalidateSource()` for the module or for any file its compile read, watched or inlined ones included, an Integration finishing `setup()` (`invalidateCompiledModules()`), and an install change. A vendor build that such an event made obsolete while it ran is never committed and never handed to a waiter: the waiter gets the build scheduled in its place.
 
-After that, an import can still reach an entry the graph does not hold: an edit adds a bare import, or a resolution changes, as when a directory is replaced by a link to another install. The rewriter adds the entry and the graph rebuilds; the byte comparison then decides whether a page that loaded the previous build reloads. That reload, after an edit or a change of installed packages, is the only one; a first visit never triggers it.
+After that, an import can still reach an entry the graph does not hold: an edit adds a bare import, or a resolution changes, as when a directory is replaced by a link to another install. The rewriter adds the entry and the graph rebuilds; the byte comparison then decides whether a page that loaded the previous build reloads. A first visit triggers that reload only for a page another request's rebuild changed.
+
+Every HTML page the dev server sends carries the vendor graph version it was rendered at, in `<meta name="eco-vendor-graph">` (`DevTransformVendorRegistry.graphVersion`, stamped by `injectDevClientRuntimes()`). The version changes when a committed build changes or drops a file an earlier build held, and stays when a build only adds entries. A page whose version is not the current one may hold files of an earlier build, so no page runs files of two builds:
+
+- **Before its socket connects**: the HMR client sends its page's version as the `vendorGraph` query of the `/_hmr` URL, and `HmrManager.greetClient()` answers `reload` when it is not the current one. The `reload` broadcast after a rebuild reaches only connected clients, so a rebuild that committed between the page's HTML and its socket would otherwise go unheard.
+- **On a client navigation**: `commitNavigationPage()` and `resolveReactNavigation()` make a full navigation to a fetched page whose version differs from the current page's (`isSameVendorGraph()`), before any of its scripts or modules load. Production pages carry no version and always match.
+- **After it connects**: the `reload` broadcast of the Changes row.
 
 `devPrewarmPaths` renders the listed paths in the background once the dev server answers, so those Pages and the modules their renders register load and crawl then, before their first visit.
 

@@ -46,6 +46,7 @@ flowchart TD
   S -->|yes| H1["hard-navigation: assign"]
   S -->|no| F["fetchNavigationPage, bypassCache"]
   F -->|"fetch error or non-HTML or non-2xx"| H2["hard-navigation: location"]
+  F -->|"another vendor graph version"| H2
   F --> G["Load global scripts"]
   G -->|"a script fails to load"| H2
   G --> M["Read page data, import module"]
@@ -55,7 +56,7 @@ flowchart TD
   F -.->|"superseded"| ST[stale]
 ```
 
-Every step checks `isStale()` and returns `stale` instead of acting, so a newer navigation never races an older one; `isNavigating` is cleared by non-stale terminals only. A failed fetch or module import becomes a full document navigation so the link never goes dead. Fetches always pass `bypassCache`: react-router does not read the prefetch cache that browser-router fills.
+Every step checks `isStale()` and returns `stale` instead of acting, so a newer navigation never races an older one; `isNavigating` is cleared by non-stale terminals only. A failed fetch or module import becomes a full document navigation so the link never goes dead. So does a page the dev server rendered at another vendor graph version than the current page, before any of its scripts load, since it may import files of a vendor build the current page did not load ([Dev server](/dev/dev-server#the-vendor-graph)). Fetches always pass `bypassCache`: react-router does not read the prefetch cache that browser-router fills.
 
 Before it imports the module, `resolveReactNavigation()` calls `loadNavigationGlobalScripts()` on the fetched document. The scripts the document marks `data-eco-global-script` (the global scripts of every Integration the Page uses, which core tags when it assembles the Page Package, see [From graph to HTML](/dev/graph-to-html)) and the live head lacks are inserted in document order, and the navigation waits until each has run. The shared commit starts the other head scripts only after the swap, which is too late for a hook such as Lit's hydration support, which must be in place before a Component module defines its elements and before a Foreign Subtree is inserted. A script that fails to load becomes a full document navigation. The scripts stay in the head, so the commit's head diff sees them as present.
 

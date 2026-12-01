@@ -624,6 +624,38 @@ describe('DevTransformVendorRegistry', () => {
 		expect(bundleCallsUnder(bundle, rootDir)).toBe(2);
 	});
 
+	it('moves to a new graph version when a build changes a file an earlier build held, and only then', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-graph-version');
+		writePackage(
+			path.join(modules, 'chunked-lib'),
+			'chunked-lib',
+			{ type: 'module', exports: { '.': './index.js', './hooks': './hooks.js' } },
+			{
+				'shared.js': "export const context = { marker: 'chunked-shared-code' };\n",
+				'index.js': "import { context } from './shared.js';\nexport const providerContext = context;\n",
+				'hooks.js': "import { context } from './shared.js';\nexport const hookContext = context;\n",
+			},
+		);
+		writePackage(
+			path.join(modules, 'lone-lib'),
+			'lone-lib',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export const marker = 'lone-lib-code';\n" },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const importer = path.join(config.absolutePaths.srcDir, 'page.ts');
+
+		await registry.resolveVendorImport('chunked-lib', importer);
+		const first = registry.graphVersion;
+		await registry.resolveVendorImport('lone-lib', importer);
+		const afterAddition = registry.graphVersion;
+		await registry.resolveVendorImport('chunked-lib/hooks', importer);
+
+		expect(afterAddition).toBe(first);
+		expect(registry.graphVersion).not.toBe(first);
+	});
+
 	it('ignores a persisted entries file of another format version', async () => {
 		const { rootDir, modules } = createAppRoot('dev-transform-vendor-persisted-version');
 		writePackage(

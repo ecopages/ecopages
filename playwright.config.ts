@@ -284,6 +284,20 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-router' } },
 	},
 	{
+		name: 'vendor-graph-reload-dev-e2e',
+		testMatch: 'e2e/fixtures/react-router/vendor-graph-version.test.e2e.ts',
+		grep: /reloads on connect/,
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-router' } },
+	},
+	{
+		name: 'vendor-graph-navigation-dev-e2e',
+		testMatch: 'e2e/fixtures/react-router/vendor-graph-version.test.e2e.ts',
+		grep: /full navigation/,
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-router' } },
+	},
+	{
 		name: 'react-router-persist-layouts-dev-e2e',
 		testMatch: 'e2e/fixtures/react-router/persist-layouts-hmr.test.e2e.ts',
 		timeout: 60_000,

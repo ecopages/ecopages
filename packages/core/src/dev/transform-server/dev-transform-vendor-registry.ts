@@ -183,6 +183,23 @@ export class DevTransformVendorRegistry {
 	private generation = 0;
 	private readonly warnedPackageCopies = new Set<string>();
 	private persistedContents?: string;
+	/** Identifies this registry's process, so a version from another dev process never equals one of this. */
+	private readonly instanceId = contentHash(`${process.pid}:${Date.now()}:${Math.random()}`, 8);
+	private graphChanges = 0;
+
+	/**
+	 * The version of the vendor files a page loads: it changes whenever a committed build changes or drops a file an
+	 * earlier build held.
+	 *
+	 * @remarks
+	 * A page carries the version it was rendered at. A page whose version is not the current one may hold files of an
+	 * earlier build, and loading a file of the current build beside them could load a module twice, so the HMR client
+	 * reloads such a page on connect and the routers make a full navigation to a page of another version. A build
+	 * that only adds entries leaves every held file as it was and keeps the version.
+	 */
+	get graphVersion(): string {
+		return `${this.instanceId}.${this.graphChanges}`;
+	}
 
 	constructor(options: DevTransformVendorRegistryOptions) {
 		this.appConfig = options.appConfig;
@@ -560,6 +577,12 @@ export class DevTransformVendorRegistry {
 		if (!previous) {
 			this.persistEntries();
 			return;
+		}
+		for (const [url, content] of previous.outputs) {
+			if (build.outputs.get(url) !== content) {
+				this.graphChanges += 1;
+				break;
+			}
 		}
 		let changed = false;
 		for (const url of previous.servedUrls) {

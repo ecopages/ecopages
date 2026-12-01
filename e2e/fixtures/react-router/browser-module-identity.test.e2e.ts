@@ -10,16 +10,8 @@ import { waitForReactHydration } from '../../utils/react-hydration';
  */
 test('a cold first visit builds the page packages before its HTML, loads without a reload, and shares one React', async ({
 	page,
-	request,
 	app,
 }) => {
-	const html = await request.get('/identity');
-	expect(html.status()).toBe(200);
-	const entries = readFileSync(path.join(app.dir, '.eco', 'dev-vendor-entries.json'), 'utf8');
-	expect(entries, 'the page package is in the vendor graph before the HTML is sent').toContain(
-		'@ecopages/e2e-browser-identity',
-	);
-
 	let navigations = 0;
 	page.on('framenavigated', (frame) => {
 		if (frame === page.mainFrame()) navigations += 1;
@@ -31,7 +23,12 @@ test('a cold first visit builds the page packages before its HTML, loads without
 		if (body.includes('exports.useState =')) reactCopies.add(response.url());
 	});
 
-	await page.goto('/identity');
+	const response = await page.goto('/identity');
+	expect(response?.status()).toBe(200);
+	const entries = readFileSync(path.join(app.dir, '.eco', 'dev-vendor-entries.json'), 'utf8');
+	expect(entries, 'the page package is in the vendor graph before the HTML is sent').toContain(
+		'@ecopages/e2e-browser-identity',
+	);
 	const counter = page.getByTestId('identity-counter');
 	await expect(counter).toHaveText('0');
 	await waitForReactHydration(counter);

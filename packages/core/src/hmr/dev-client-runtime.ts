@@ -2,6 +2,7 @@ import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import type { BrowserBundleService } from '../assets/browser-bundle.service.ts';
 import { removeStaleHmrEntrypointOutput } from './hmr-entrypoint-output.ts';
+import { VENDOR_GRAPH_VERSION_META } from '../router/client/vendor-graph-version.ts';
 
 /**
  * One browser script the dev server bundles once, serves at a fixed URL and loads from every HTML page.
@@ -98,15 +99,17 @@ function insertDevClientScripts(html: string, scripts: string): string {
  *
  * @remarks
  * A runtime already imported by the document is skipped, because a response can pass through more than one
- * development layer before it reaches the client. Module scripts run in document order, so the runtimes run
+ * development layer before it reaches the client. `vendorGraphVersion` is stamped in a `<meta>` element first, once,
+ * so the HMR client and the routers know which vendor build the page was rendered against. Module scripts run in document order, so the runtimes run
  * before the page's scripts: the HMR client asks the navigation runtime to preserve reload state before a page
  * script changes the markup the router records.
  */
 export async function injectDevClientRuntimes(
 	response: Response,
 	runtimes: readonly DevClientRuntime[],
+	options: { vendorGraphVersion?: string } = {},
 ): Promise<Response> {
-	if (runtimes.length === 0) {
+	if (runtimes.length === 0 && options.vendorGraphVersion === undefined) {
 		return response;
 	}
 
@@ -114,11 +117,17 @@ export async function injectDevClientRuntimes(
 	const headers = new Headers(response.headers);
 	headers.delete('Content-Length');
 
-	const scripts = runtimes
-		.map((runtime) => `import '${runtime.url}'`)
-		.filter((specifier) => !html.includes(specifier))
-		.map((specifier) => `<script type="module">${specifier};</script>`)
-		.join('');
+	const versionTag =
+		options.vendorGraphVersion === undefined || html.includes(`<meta name="${VENDOR_GRAPH_VERSION_META}"`)
+			? ''
+			: `<meta name="${VENDOR_GRAPH_VERSION_META}" content="${options.vendorGraphVersion}">`;
+	const scripts =
+		versionTag +
+		runtimes
+			.map((runtime) => `import '${runtime.url}'`)
+			.filter((specifier) => !html.includes(specifier))
+			.map((specifier) => `<script type="module">${specifier};</script>`)
+			.join('');
 
 	return new Response(scripts ? insertDevClientScripts(html, scripts) : html, {
 		status: response.status,

@@ -290,6 +290,36 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 		assert.deepEqual(handler.mock.calls[0], [scriptPath]);
 	});
 
+	test('stamps the vendor graph version into every HTML page it serves', async () => {
+		const rootDir = createTempRoot('ecopages-hmr-contract-vendor-graph-stamp');
+		const { manager } = await createAt(rootDir);
+		manager.setEnabled(true);
+
+		const html = await (
+			await manager.injectDevClientRuntimes(
+				new Response('<html><head><title>x</title></head><body></body></html>', {
+					headers: { 'Content-Type': 'text/html' },
+				}),
+			)
+		).text();
+
+		assert.ok(html.includes(`<meta name="eco-vendor-graph" content="${manager.getVendorGraphVersion()}">`), html);
+	});
+
+	test('tells a connecting client of a page rendered at another vendor graph version to reload', async () => {
+		const rootDir = createTempRoot('ecopages-hmr-contract-vendor-graph-handshake');
+		const { manager } = await createAt(rootDir);
+		const sent = (pageVersion: string | null) => {
+			const messages: unknown[] = [];
+			manager.greetClient({ send: (payload) => messages.push(JSON.parse(payload)) }, pageVersion);
+			return messages;
+		};
+
+		assert.deepEqual(sent('stale.0'), [{ type: 'reload' }]);
+		assert.deepEqual(sent(manager.getVendorGraphVersion()), []);
+		assert.deepEqual(sent(null), []);
+	});
+
 	describe('when the Dev Toolbar runtime fails', () => {
 		test('keeps HMR on and logs when the Dev Toolbar package is not installed', async () => {
 			const rootDir = createTempRoot('ecopages-hmr-contract-toolbar-missing');

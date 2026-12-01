@@ -541,8 +541,16 @@ describe('RolldownBuildAdapter', () => {
 
 	test('a server graph build keeps core and the Ecopages packages external, linked or not, and binds createApp to the graph', async () => {
 		writeAppPackageJson({
-			dependencies: { '@ecopages/core': '*', '@ecopages/fixtures': '*', 'core-plugin': '1.0.0' },
+			dependencies: {
+				'@ecopages/core': '*',
+				'@ecopages/fixtures': '*',
+				'@ecopages/esm-only': '*',
+				'core-plugin': '1.0.0',
+			},
 		});
+		writeLinkedPackage('@ecopages/esm-only', { 'path.ts': 'export const sep: string = "/";\n' }, {
+			'./path': { import: './path.ts' },
+		} as unknown as Record<string, string>);
 		writeLinkedPackage(
 			'@ecopages/core',
 			{
@@ -564,7 +572,8 @@ describe('RolldownBuildAdapter', () => {
 				"import { createApp } from '@ecopages/core/create-app';",
 				"import { shell } from '@ecopages/fixtures/shell';",
 				"import { name as plugin } from 'core-plugin';",
-				'export default [core, createApp, shell, plugin];',
+				"import { sep } from '@ecopages/esm-only/path';",
+				'export default [core, createApp, shell, plugin, sep];',
 				'',
 			].join('\n'),
 		);
@@ -589,6 +598,7 @@ describe('RolldownBuildAdapter', () => {
 		const binding = result.outputs.find((output) => String(output.content).includes('createAppFromServerGraph'));
 		expect(app?.content).toContain('from "@ecopages/core"');
 		expect(app?.content).toContain('from "core-plugin"');
+		expect(app?.content).toContain('from "@ecopages/esm-only/path"');
 		expect(app?.content).not.toContain('from "@ecopages/core/create-app"');
 		expect(app?.content).not.toContain('@ecopages/fixtures');
 		expect(binding?.content).toContain('from "@ecopages/core/create-app"');

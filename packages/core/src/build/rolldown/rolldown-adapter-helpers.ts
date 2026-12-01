@@ -171,6 +171,23 @@ function isEcopagesPackageExternal(id: string, resolvedPath: string | undefined)
 	);
 }
 
+/**
+ * Whether the package `name`, installed in a `node_modules` folder above `contextRoot`, is not private.
+ *
+ * @remarks
+ * For an import `require.resolve` cannot answer, such as an export with only an `import` condition: the runtime
+ * resolves it with ESM conditions, and a published Ecopages package exports only modules it loads natively.
+ */
+function isPublishedInstalledPackage(name: string, contextRoot: string): boolean {
+	for (let dir = contextRoot; ; dir = path.dirname(dir)) {
+		const manifest = path.join(dir, 'node_modules', name, 'package.json');
+		if (fileSystem.exists(manifest)) {
+			return (JSON.parse(fileSystem.readFileSync(manifest).toString()) as { private?: unknown }).private !== true;
+		}
+		if (path.dirname(dir) === dir) return false;
+	}
+}
+
 function createExternalMatcher(
 	options: BuildOptions,
 	appRootRequireCache: Map<string, NodeJS.Require>,
@@ -182,13 +199,14 @@ function createExternalMatcher(
 	const isDeclaredEcopagesExternal = (id: string): boolean => {
 		let answer = ecopagesExternals.get(id);
 		if (answer === undefined) {
-			answer =
-				id.startsWith(ECOPAGES_PACKAGE_SCOPE) &&
-				isDeclaredAppPackageImport(id, contextRoot) &&
-				isEcopagesPackageExternal(
-					id,
-					tryResolveModule(id, getAppRootRequire(appRootRequireCache, contextRoot)),
-				);
+			if (!id.startsWith(ECOPAGES_PACKAGE_SCOPE) || !isDeclaredAppPackageImport(id, contextRoot)) {
+				answer = false;
+			} else {
+				const resolved = tryResolveModule(id, getAppRootRequire(appRootRequireCache, contextRoot));
+				answer = resolved
+					? isEcopagesPackageExternal(id, resolved)
+					: isPublishedInstalledPackage(toPackageRootSpecifier(id), contextRoot);
+			}
 			ecopagesExternals.set(id, answer);
 		}
 		return answer;

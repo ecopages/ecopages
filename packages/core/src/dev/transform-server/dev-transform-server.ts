@@ -256,9 +256,19 @@ export class DevTransformServer {
 	/**
 	 * Records that a file changed, so every compile that read it, as a module or as an input its plugins watched or
 	 * inlined, is compiled again, including one still running.
+	 *
+	 * @remarks
+	 * A file that no longer exists is also forgotten: its compiles and its last compiled module are dropped, so a
+	 * renamed or regenerated module does not keep the outputs of its retired path for the rest of the session.
 	 */
 	invalidateSource(sourcePath: string): void {
 		this.state.fileChanged(sourcePath);
+		if (fileSystem.exists(sourcePath)) return;
+		this.graph.evict(sourcePath);
+		const key = browserModuleKey(sourcePath);
+		for (const compiled of this.lastCompiled.keys()) {
+			if (compiled === key || compiled.startsWith(`${key}?`)) this.lastCompiled.delete(compiled);
+		}
 	}
 
 	/**

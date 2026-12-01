@@ -85,6 +85,14 @@ export class BrowserModuleGraph {
 		this.options = options;
 	}
 
+	/** Drops every compile of `modulePath`, in every variant, such as a module whose file was deleted or renamed. */
+	evict(modulePath: string): void {
+		const key = browserModuleKey(modulePath);
+		for (const existing of this.modules.keys()) {
+			if (existing === key || existing.startsWith(`${key}?`)) this.modules.delete(existing);
+		}
+	}
+
 	isCurrent(module: BrowserModule): boolean {
 		return this.options.state.isCurrent(module.startedAt, module.inputs);
 	}

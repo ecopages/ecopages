@@ -1630,6 +1630,24 @@ describe('DevTransformServer', () => {
 			expect(await recovered?.text()).toMatch(/\/assets\/vendors\/lib-a/u);
 		});
 
+		it('forgets what a deleted module compiled to, so a broken module created at its path is not served the old one', async () => {
+			const rootDir = createApp('dev-transform-retired-path', []);
+			const script = writeSource(rootDir, 'src/counter.script.ts', 'export const count = 1;\n');
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+			const serve = () =>
+				server.tryHandleRequest(new Request(`http://localhost${server.registerModule(script)}`));
+			expect((await serve())?.status).toBe(200);
+
+			fs.rmSync(script);
+			server.invalidateSource(script);
+			writeSource(rootDir, 'src/counter.script.ts', 'export const = ;\n');
+			server.invalidateSource(script);
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+
+			expect((await serve())?.status).toBe(500);
+		});
+
 		it('answers 404 for a module deleted while its first request compiled it', async () => {
 			const rootDir = createApp('dev-transform-deleted-mid-compile', []);
 			const script = writeSource(rootDir, 'src/counter.script.ts', 'export const count = 1;\n');

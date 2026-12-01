@@ -2,14 +2,17 @@ import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 
 /**
- * A file's real path, or its resolved path once it no longer exists, so a compile input and the path a watcher
- * reports for it compare equal through a symlinked directory such as a temporary root.
+ * A file's real path, or for a file that does not exist the real path of its nearest existing directory joined with
+ * the rest, so a compile input and the path a watcher reports for it compare equal through a symlinked directory
+ * such as a temporary root, also for a file created later.
  */
 export function canonicalPath(filePath: string): string {
+	const resolved = path.resolve(filePath);
 	try {
-		return fileSystem.realpath(filePath);
+		return fileSystem.realpath(resolved);
 	} catch {
-		return path.resolve(filePath);
+		const parent = path.dirname(resolved);
+		return parent === resolved ? resolved : path.join(canonicalPath(parent), path.basename(resolved));
 	}
 }
 

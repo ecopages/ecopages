@@ -1576,6 +1576,30 @@ describe('DevTransformServer', () => {
 			expect(await vendor?.text()).toMatch(/marker = ["']lib-a["']/u);
 		});
 
+		it.each(['./child.ts', './child'])(
+			'serves an import %s of a module created after its importer compiled at the created module URL',
+			async (specifier) => {
+				const rootDir = createApp('dev-transform-created-import', []);
+				const script = writeSource(
+					rootDir,
+					'src/app.script.ts',
+					`import '${specifier}';\nexport const app = 1;\n`,
+				);
+				const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+				const server = new DevTransformServer({ appConfig: config });
+				const serve = async () =>
+					(
+						await server.tryHandleRequest(new Request(`http://localhost${server.registerModule(script)}`))
+					)?.text();
+				expect(await serve()).toContain(`"${specifier}"`);
+
+				const child = writeSource(rootDir, 'src/child.ts', 'export const child = 1;\n');
+				server.invalidateSource(child);
+
+				expect(await serve()).toContain(`${DEV_TRANSFORM_URL_PREFIX}/child.js`);
+			},
+		);
+
 		it('answers 404 for a module deleted while its first request compiled it', async () => {
 			const rootDir = createApp('dev-transform-deleted-mid-compile', []);
 			const script = writeSource(rootDir, 'src/counter.script.ts', 'export const count = 1;\n');

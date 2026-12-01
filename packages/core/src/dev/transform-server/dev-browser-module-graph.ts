@@ -25,7 +25,7 @@ export type BrowserModule = {
 	startedAt: number;
 	/** The source's hash when the compile started, or `undefined` when the file did not exist. */
 	sourceHash: string | undefined;
-	/** The canonical paths of the module and of every file its compile read. */
+	/** The canonical paths of the module, of every file its compile read, and of every file an unresolved import would. */
 	inputs: readonly string[];
 	/** The compile, absent for a missing module and for one that failed. */
 	compiled?: CompiledDevModule;
@@ -171,12 +171,14 @@ export class BrowserModuleGraph {
 				return { ...empty, sourceHash, compiled: { code, inputs: [resolved] } };
 			}
 			const compiled = await this.options.compileModule(resolved, variant, `${startedAt}:${sourceHash}`);
+			const { entrySources, children, unresolved } = this.readImports(resolved, compiled.code);
 			return {
 				startedAt,
 				sourceHash,
-				inputs: [own, ...compiled.inputs.slice(1).map(canonicalPath)],
+				inputs: [own, ...[...compiled.inputs.slice(1), ...unresolved].map(canonicalPath)],
 				compiled,
-				...this.readImports(resolved, compiled.code),
+				entrySources,
+				children,
 			};
 		} catch (error) {
 			return { ...empty, sourceHash, error: describeError(error) };
@@ -186,7 +188,7 @@ export class BrowserModuleGraph {
 	private readImports(
 		modulePath: string,
 		code: string,
-	): { entrySources: BrowserGraphEntrySource[]; children: BrowserModuleRef[] } {
+	): { entrySources: BrowserGraphEntrySource[]; children: BrowserModuleRef[]; unresolved: readonly string[] } {
 		const imports = readBrowserImports(code, modulePath, this.options.projectRoot);
 		const resolveDir = resolveImporterDir(modulePath);
 		const entrySources: BrowserGraphEntrySource[] = [];
@@ -198,7 +200,7 @@ export class BrowserModuleGraph {
 				children.push({ path: target.path, variant: target.variant });
 		}
 		for (const worker of imports.workers) children.push({ path: worker.path });
-		return { entrySources, children };
+		return { entrySources, children, unresolved: imports.unresolved };
 	}
 }
 

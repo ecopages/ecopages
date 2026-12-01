@@ -2,7 +2,11 @@ import { path } from '@ecopages/file-system/path';
 
 import { fileSystem } from '@ecopages/file-system';
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
-import { isBarePackageImportSpecifier, resolveProjectModulePath } from '../../plugins/tsconfig-import-resolver.ts';
+import {
+	isBarePackageImportSpecifier,
+	relativeModuleCandidates,
+	resolveProjectModulePath,
+} from '../../plugins/tsconfig-import-resolver.ts';
 import { resolveDevTransformModuleUrl } from './dev-transform-url.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import {
@@ -174,6 +178,11 @@ export type BrowserImports = {
 	workers: readonly BrowserWorker[];
 	/** Worker URLs that are not relative literals, which stay as written. */
 	unbundledWorkers: readonly WorkerUrl[];
+	/**
+	 * The files a relative import that resolves to no file would resolve to once one exists, so creating one makes
+	 * the importer compile again.
+	 */
+	unresolved: readonly string[];
 };
 
 /**
@@ -214,7 +223,12 @@ export function readBrowserImports(code: string, sourcePath: string, projectRoot
 	const imports = collectImportSites(parseResult.program)
 		.filter((site) => !site.isTypeOnly)
 		.map((site) => ({ site, target: resolveImportTarget(site.specifier, normalizedSource, projectRoot) }));
-	return { imports, workers, unbundledWorkers };
+	const unresolved = imports.flatMap(({ site, target }) =>
+		target === undefined && site.specifier.startsWith('.')
+			? relativeModuleCandidates(normalizedSource, site.specifier.replace(/[?#].*$/u, ''))
+			: [],
+	);
+	return { imports, workers, unbundledWorkers, unresolved };
 }
 
 /** Where one specifier of `sourcePath` leads; see {@link readBrowserImports}. */

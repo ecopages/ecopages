@@ -332,26 +332,20 @@ export function resolveRelativeModulePath(fromFile: string, specifier: string): 
 		return undefined;
 	}
 
+	return relativeModuleCandidates(fromFile, specifier).find((candidate) => fileSystem.exists(candidate));
+}
+
+/**
+ * The files a relative import resolves to, in the order {@link resolveRelativeModulePath} tries them: the path as
+ * written, then with each resolvable extension, then as a directory's `index` file.
+ */
+export function relativeModuleCandidates(fromFile: string, specifier: string): string[] {
 	const targetBase = path.resolve(path.dirname(fromFile), specifier);
-	if (fileSystem.exists(targetBase)) {
-		return path.resolve(targetBase);
-	}
-
-	for (const candidateExtension of RESOLVABLE_EXTENSIONS) {
-		const candidate = `${targetBase}${candidateExtension}`;
-		if (fileSystem.exists(candidate)) {
-			return path.resolve(candidate);
-		}
-	}
-
-	for (const candidateExtension of RESOLVABLE_EXTENSIONS) {
-		const candidate = path.join(targetBase, `index${candidateExtension}`);
-		if (fileSystem.exists(candidate)) {
-			return path.resolve(candidate);
-		}
-	}
-
-	return undefined;
+	return [
+		targetBase,
+		...RESOLVABLE_EXTENSIONS.map((extension) => `${targetBase}${extension}`),
+		...RESOLVABLE_EXTENSIONS.map((extension) => path.join(targetBase, `index${extension}`)),
+	];
 }
 
 /**

@@ -96,17 +96,21 @@ function packPackages(tarballsDir: string): Map<string, string> {
 /**
  * Copies a template into a standalone project that installs every Ecopages package from its tarball.
  *
+ * @returns The package directory inside the project, where the template's `package.json` sits.
+ *
  * @remarks
+ * The whole template is copied, as `ecopages init` copies it, so a package in a subfolder (`packageDirectory`)
+ * keeps the sibling files it reads, such as the llm-wiki app's `../wiki`.
  * pnpm 11 ignores `overrides` in `package.json`, so they live in the project's `pnpm-workspace.yaml`.
  * Without them, pnpm resolves the sibling packages that the tarballs depend on from the registry and
  * the smoke test would run published code. `allowBuilds` keeps pnpm from failing on the esbuild and
  * sharp install scripts, and `minimumReleaseAge: 0` lets a template depend on a just-published release.
  */
-function createProject(templateId: string, projectDir: string, tarballs: Map<string, string>): void {
+function createProject(templateId: string, projectRoot: string, tarballs: Map<string, string>): string {
 	const template = findTemplate(readTemplateManifest(), templateId);
+	const projectDir = path.join(projectRoot, template.packageDirectory);
 
-	const sourceDir = path.join(repoRoot, 'templates', template.source, template.packageDirectory);
-	cpSync(sourceDir, projectDir, {
+	cpSync(path.join(repoRoot, 'templates', template.source), projectRoot, {
 		recursive: true,
 		filter: (source) =>
 			![
@@ -149,6 +153,7 @@ function createProject(templateId: string, projectDir: string, tarballs: Map<str
 			'',
 		].join('\n'),
 	);
+	return projectDir;
 }
 
 /**
@@ -279,14 +284,20 @@ async function smokeServing(projectDir: string, { mode, runtimeArgs }: ServeSmok
 }
 
 async function smokeTemplate(templateId: string, workDir: string, tarballs: Map<string, string>): Promise<void> {
-	const projectDir = path.join(workDir, 'projects', templateId);
-	mkdirSync(projectDir, { recursive: true });
+	const projectRoot = path.join(workDir, 'projects', templateId);
+	mkdirSync(projectRoot, { recursive: true });
+	let projectDir = projectRoot;
 	const label = (name: string) => `${templateId}: ${name}`;
 	const { build, serve } = templateSmokes[templateId] ?? defaultTemplateSmoke;
 	const outputs = templateBuildOutputs(findTemplate(readTemplateManifest(), templateId));
 
 	const steps: Array<[string, () => void | Promise<void>]> = [
-		['create project from tarballs', () => createProject(templateId, projectDir, tarballs)],
+		[
+			'create project from tarballs',
+			() => {
+				projectDir = createProject(templateId, projectRoot, tarballs);
+			},
+		],
 		['pnpm install', () => void run('pnpm', ['install', '--no-frozen-lockfile'], projectDir)],
 		['every repository package comes from a tarball', () => assertInstalledFromTarballs(projectDir, tarballs)],
 		['ecopages build', () => void run(build[0], build[1], projectDir)],

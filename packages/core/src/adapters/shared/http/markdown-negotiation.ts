@@ -1,3 +1,5 @@
+import { isFileResponse, markFileResponse } from './dist-file-handler.ts';
+
 const QUALITY = /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/u;
 const MEDIA_RANGES = /(?:[^",]|"(?:[^"\\]|\\.)*")+/gu;
 
@@ -36,5 +38,6 @@ export function withVaryAccept(response: Response): Response {
 		.map((field) => field.trim().toLowerCase());
 	if (vary?.includes('*') || vary?.includes('accept')) return response;
 	headers.append('Vary', 'Accept');
-	return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+	const varied = new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+	return isFileResponse(response) ? markFileResponse(varied) : varied;
 }

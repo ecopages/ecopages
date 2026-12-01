@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { prefersMarkdown, withVaryAccept } from './markdown-negotiation.ts';
+import { createFileResponse, isFileResponse } from './dist-file-handler.ts';
 
 describe('prefersMarkdown', () => {
 	it.each([
@@ -59,5 +60,21 @@ describe('withVaryAccept', () => {
 		const response = withVaryAccept(new Response(null, { headers: { Vary: 'Accept-Encoding' } }));
 
 		expect(response.headers.get('Vary')).toBe('Accept-Encoding, Accept');
+	});
+
+	it('keeps a file response a file response, so the dev pipeline still leaves its bytes alone', () => {
+		const file = createFileResponse(
+			new Request('http://localhost/notes/intro.html'),
+			'notes/intro.html',
+			Buffer.from('<p>intro</p>'),
+			{
+				watchMode: true,
+			},
+		);
+
+		const response = withVaryAccept(file);
+
+		expect(response.headers.get('Vary')).toBe('Accept');
+		expect(isFileResponse(response)).toBe(true);
 	});
 });

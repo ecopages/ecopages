@@ -192,6 +192,18 @@ export function isFileResponse(response: Response): boolean {
 }
 
 /**
+ * Marks `response` as a file's exact bytes, as {@link createFileResponse} does.
+ *
+ * @remarks
+ * A wrapper that copies a file response into a new one with other headers, such as `Vary`, marks the copy, or the
+ * dev pipeline would inject into it.
+ */
+export function markFileResponse(response: Response): Response {
+	fileResponses.add(response);
+	return response;
+}
+
+/**
  * The response `serveDistFile` gives for the bytes of a file at `filePath`: its content type, cache headers and
  * ETag, `304` when `If-None-Match` matches, and no body for HEAD.
  *
@@ -211,11 +223,11 @@ export function createFileResponse(
 		...cacheHeaders,
 		...options.headers,
 	});
-	const response = matchesIfNoneMatch(request.headers.get('If-None-Match'), cacheHeaders.ETag)
-		? new Response(null, { status: 304, headers })
-		: new Response(request.method.toUpperCase() === 'HEAD' ? null : (file as unknown as BodyInit), { headers });
-	fileResponses.add(response);
-	return response;
+	return markFileResponse(
+		matchesIfNoneMatch(request.headers.get('If-None-Match'), cacheHeaders.ETag)
+			? new Response(null, { status: 304, headers })
+			: new Response(request.method.toUpperCase() === 'HEAD' ? null : (file as unknown as BodyInit), { headers }),
+	);
 }
 
 function getErrorCode(error: unknown): string | undefined {

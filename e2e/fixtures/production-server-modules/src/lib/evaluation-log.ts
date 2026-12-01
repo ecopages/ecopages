@@ -6,14 +6,17 @@
  * Page scripts import the modules that record here, and the browser build rejects Node builtins, so `node:fs` comes
  * from `process.getBuiltinModule` rather than an import; the browser, which has no `process`, records nothing. The
  * log is per thread as well as per process, because the Lit static-render worker is a thread with its own modules.
+ *
+ * The log lives in `ECOPAGES_EVALUATION_LOG_DIR`, or the working directory: a test that runs the app in its own
+ * process runs it from a temporary copy of the app, which the test removes, and a test that loads the app in its
+ * own process points the variable at its temporary directory, so no log outlives its test.
  */
 function evaluationLog(): { fs: typeof import('node:fs'); file: string } | undefined {
 	if (typeof process === 'undefined') return undefined;
-	const { tmpdir } = process.getBuiltinModule('node:os');
 	const { threadId } = process.getBuiltinModule('node:worker_threads');
 	return {
 		fs: process.getBuiltinModule('node:fs'),
-		file: `${tmpdir()}/eco-production-server-modules-${process.pid}-${threadId}.log`,
+		file: `${process.env.ECOPAGES_EVALUATION_LOG_DIR ?? process.cwd()}/.eco-production-server-modules-${process.pid}-${threadId}.log`,
 	};
 }
 

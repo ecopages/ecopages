@@ -5,14 +5,18 @@
  * @remarks
  * The probe scripts are also bundled for the browser, which rejects Node builtins, so `node:fs` comes from
  * `process.getBuiltinModule` rather than an import; the browser, which has no `process`, records nothing.
+ *
+ * The log lives in `ECOPAGES_EVALUATION_LOG_DIR`, which the test points at its temporary directory, so no log
+ * outlives its test; without it nothing is recorded.
  */
 function evaluationLog(): { fs: typeof import('node:fs'); file: string } | undefined {
 	if (typeof process === 'undefined') return undefined;
-	const { tmpdir } = process.getBuiltinModule('node:os');
+	const dir = process.env.ECOPAGES_EVALUATION_LOG_DIR;
+	if (!dir) return undefined;
 	const { threadId } = process.getBuiltinModule('node:worker_threads');
 	return {
 		fs: process.getBuiltinModule('node:fs'),
-		file: `${tmpdir()}/eco-mixed-server-dom-ssr-scripts-${process.pid}-${threadId}.log`,
+		file: `${dir}/.eco-mixed-server-dom-ssr-scripts-${process.pid}-${threadId}.log`,
 	};
 }
 

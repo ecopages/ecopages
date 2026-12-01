@@ -16,7 +16,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '@ecopages/core/create-app';
 import { loadEcoPagesConfig } from '@ecopages/core/config';
 import { createViewReference } from '@ecopages/core/view-reference';
@@ -344,14 +344,23 @@ async function waitForProcessExit(child: ChildProcess, timeoutMs: number): Promi
 
 describe('production server modules', () => {
 	const appDirs: string[] = [];
+	const evaluationLogDir = mkdtempSync(path.join(tmpdir(), 'eco-evaluation-log-'));
+
+	beforeEach(() => {
+		vi.stubEnv('ECOPAGES_EVALUATION_LOG_DIR', evaluationLogDir);
+	});
+
+	afterAll(() => {
+		rmSync(evaluationLogDir, { recursive: true, force: true });
+	});
 
 	afterEach(async () => {
+		clearEvaluations();
 		vi.unstubAllEnvs();
 		for (const appDir of appDirs.splice(0)) {
 			rmSync(appDir, { recursive: true, force: true });
 		}
 		clearSsrCustomElementRegistry();
-		clearEvaluations();
 	});
 
 	it('serves every route from the build output without compiling', { timeout: 180_000 }, async () => {

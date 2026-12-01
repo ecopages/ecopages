@@ -1,7 +1,7 @@
 import { cpSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadEcoPagesConfig } from '../../../../core/src/config/load-eco-config.ts';
 import { createNodeApp } from '../../../../core/src/adapters/node/create-app.ts';
 import type { EcopagesApp } from '@ecopages/core/create-app';
@@ -27,7 +27,12 @@ async function requestPage(pathname: string): Promise<{ status: number; html: st
 	return { status: response.status, html: await response.text() };
 }
 
+beforeEach(() => {
+	vi.stubEnv('ECOPAGES_EVALUATION_LOG_DIR', appDir);
+});
+
 beforeAll(async () => {
+	vi.stubEnv('ECOPAGES_EVALUATION_LOG_DIR', appDir);
 	clearSsrScriptEvaluations();
 	app = await createNodeApp({
 		appConfig: await loadEcoPagesConfig({ configFile: path.join(appDir, 'eco.config.ts') }),
@@ -40,8 +45,10 @@ afterAll(async () => {
 	try {
 		await app?.stop();
 	} finally {
-		rmSync(appDir, { recursive: true, force: true });
+		vi.stubEnv('ECOPAGES_EVALUATION_LOG_DIR', appDir);
 		clearSsrScriptEvaluations();
+		rmSync(appDir, { recursive: true, force: true });
+		vi.unstubAllEnvs();
 	}
 });
 

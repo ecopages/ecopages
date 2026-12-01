@@ -1104,14 +1104,10 @@ describe('DevTransformVendorRegistry', () => {
 		failing = false;
 
 		expect([...(await readVendorGraph(registry, [builtUrl])).values()].join('\n')).toContain('built-lib-code');
-		const persisted = fs.readFileSync(path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json'), 'utf8');
-		if (failResolver) {
-			expect(persisted).toContain('built-lib');
-			expect(persisted).toContain('new-lib');
-		} else {
-			/** Every entry failed when built alone, so none is written for the next start to seed. */
-			expect(persisted).not.toContain('new-lib');
-		}
+		const entriesFile = path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json');
+		/** The committed build has no output for the new entry, so it is not written for the next start to seed. */
+		expect(fs.readFileSync(entriesFile, 'utf8')).toContain('built-lib');
+		expect(fs.readFileSync(entriesFile, 'utf8')).not.toContain('new-lib');
 
 		const retries = vi.spyOn(BrowserBundleService.prototype, 'bundle');
 		await expect(registry.resolveVendorUrl('new-lib')).rejects.toThrow(/transient/);
@@ -1122,6 +1118,7 @@ describe('DevTransformVendorRegistry', () => {
 		const newUrl = await registry.resolveVendorUrl('new-lib');
 		expect([...(await readVendorGraph(registry, [newUrl])).values()].join('\n')).toContain('new-lib-code');
 		expect(bundleCallsUnder(retries, rootDir)).toBe(1);
+		expect(fs.readFileSync(entriesFile, 'utf8')).toContain('new-lib');
 		vi.restoreAllMocks();
 	});
 

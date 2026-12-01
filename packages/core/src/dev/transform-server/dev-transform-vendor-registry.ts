@@ -115,11 +115,6 @@ type VendorGraph = {
 	entries: Map<string, VendorEntry>;
 	/** Entries that failed alone in this generation; they stay out of later builds until {@link DevTransformVendorRegistry.invalidateAll}. */
 	failed: Map<string, Error>;
-	/**
-	 * Entries whose last build of them alone failed, including a graph of one entry and a graph whose every entry
-	 * failed alone, which count as a failure of the whole graph and are retried; the persisted file leaves them out.
-	 */
-	failedAlone: Set<string>;
 	/** The last committed build; after {@link DevTransformVendorRegistry.invalidateAll} it only backs a failed rebuild. */
 	current?: VendorGraphBuild;
 	scheduled?: ScheduledVendorGraphBuild;
@@ -378,7 +373,6 @@ export class DevTransformVendorRegistry {
 		clearBarePackageResolverCaches();
 		for (const graph of this.graphs.values()) {
 			graph.failed.clear();
-			graph.failedAlone.clear();
 			const previous = [...graph.entries.values()];
 			graph.entries.clear();
 			for (const entry of previous) this.entriesByUrl.delete(entry.url);
@@ -613,9 +607,6 @@ export class DevTransformVendorRegistry {
 		const failed = new Map(knownFailed);
 		const entryPaths = new Set(entries.map((entry) => entry.entryPath));
 		const finish = (result?: Extract<BuildResult, { success: true }>): VendorGraphBuild => {
-			if (result)
-				for (const entry of entries)
-					if (!failed.has(entry.entryPath)) graph.failedAlone.delete(entry.entryPath);
 			return {
 				generation,
 				entryPaths,
@@ -643,7 +634,6 @@ export class DevTransformVendorRegistry {
 			}
 			const graphError = createPrebundleError(describeEntries(toBuild), result);
 			if (toBuild.length === 1) {
-				graph.failedAlone.add(toBuild[0]!.entryPath);
 				return failGraph(graphError);
 			}
 
@@ -654,7 +644,6 @@ export class DevTransformVendorRegistry {
 			for (const { entry, result: entryResult } of isolated) {
 				if (!entryResult.success) {
 					isolatedErrors.set(entry.entryPath, createPrebundleError(entry.specifier, entryResult));
-					graph.failedAlone.add(entry.entryPath);
 				}
 			}
 			if (isolatedErrors.size === 0 || isolatedErrors.size === toBuild.length) {
@@ -875,24 +864,21 @@ export class DevTransformVendorRegistry {
 	}
 
 	/**
-	 * @remarks
-	 * Every known entry is written, failing ones included, so a failure never costs the next process its seed.
-	 * The write is synchronous so it finishes before the build's waiters resume; a failed write only costs the
-	 * next process its seed, so it is logged at debug level.
-	 */
-	/**
-	 * Writes every known specifier and directory pair, except those of entries that failed on their own.
+	 * Writes every known specifier and directory pair, except those of entries the graph's committed build has an
+	 * error for.
 	 *
 	 * @remarks
 	 * A failing entry would make the next start's first build fail and isolate every entry again before it answers.
-	 * An import of it still reaches the graph when a module that imports it is crawled or served.
+	 * An import of it still reaches the graph when a module that imports it is crawled or served. A graph with no
+	 * build yet keeps every entry. The write is synchronous so it finishes before the build's waiters resume; a failed
+	 * write only costs the next process its seed, so it is logged at debug level.
 	 */
 	private persistEntries(): void {
 		const persisted: PersistedVendorEntries = {
 			version: VENDOR_ENTRIES_VERSION,
 			entries: [...this.graphs.values()].flatMap((graph) =>
 				[...graph.entries.values()]
-					.filter((entry) => !graph.failed.has(entry.entryPath) && !graph.failedAlone.has(entry.entryPath))
+					.filter((entry) => !graph.current?.errors.has(entry.entryPath))
 					.flatMap((entry) => entry.sources.map((source) => ({ ...source, conditions: graph.key }))),
 			),
 		};
@@ -972,7 +958,7 @@ export function resolveImporterDir(importer: string): string {
 }
 
 function createVendorGraph(key: VendorGraphKey, conditions: readonly string[]): VendorGraph {
-	return { key, conditions, entries: new Map(), failed: new Map(), failedAlone: new Set(), queue: Promise.resolve() };
+	return { key, conditions, entries: new Map(), failed: new Map(), queue: Promise.resolve() };
 }
 
 function isPersistedVendorEntries(value: unknown): value is PersistedVendorEntries {

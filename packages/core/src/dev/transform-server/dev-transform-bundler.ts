@@ -95,8 +95,7 @@ export class DevTransformBundler {
 	 * @remarks
 	 * Every bare and project import stays external, so the output is this one module. The browser graph crawl
 	 * reads the same compile the server rewrites and serves, so the two agree on its imports.
-	 */
-	/**
+	 *
 	 * @param version - The state of the source the compile must read, such as its generation and hash. It enters the
 	 * build request identity, so a compile requested after a save never shares the build or the request-scoped result
 	 * of a compile that read the source before it.

@@ -17,7 +17,7 @@ const match: RouteMatch = {
 	query: {},
 };
 
-function createHandler(module: Record<string, unknown>) {
+function createHandler(module: Record<string, unknown>, router?: RouteRegistry) {
 	return new EndpointRouteHandler({
 		apiRequestPipeline: new ApiRequestPipeline({
 			getRenderContext: () => ({}) as RenderContext,
@@ -25,7 +25,7 @@ function createHandler(module: Record<string, unknown>) {
 		}),
 		importServerModule: async () => module,
 		staticOutputDir: '/app/dist/client',
-		appConfig: {} as EcoPagesAppConfig,
+		appConfig: { appRuntime: { router } } as unknown as EcoPagesAppConfig,
 		notFound: async () => new Response('app 404 page', { status: 404 }),
 	});
 }
@@ -72,9 +72,15 @@ describe('EndpointRouteHandler in development, for an endpoint that lists paths'
 		paths: () => [{ params: { name: 'listed' } }],
 		GET: defineGet({ handler: ({ params }) => new Response(`note ${String(params.name)}`) }),
 	};
+	/** Routes `/notes/<name>.txt` to the endpoint, as the Route Registry does. */
+	const notesRouter = {
+		appConfig: {},
+		matchRequest: (_href: string, segments: readonly string[]) =>
+			segments[0] === 'notes' ? notesMatch(String(segments[1]).replace(/\.txt$/u, '')) : null,
+	} as unknown as RouteRegistry;
 
 	it('runs the handler for a listed path', async () => {
-		const response = await createHandler(notes).handleMatch(
+		const response = await createHandler(notes, notesRouter).handleMatch(
 			notesMatch('listed'),
 			new Request('http://localhost/notes/listed.txt'),
 			{},
@@ -85,7 +91,7 @@ describe('EndpointRouteHandler in development, for an endpoint that lists paths'
 	});
 
 	it('runs the handler for a percent-encoded spelling of a listed path, whose Params match it', async () => {
-		const response = await createHandler(notes).handleMatch(
+		const response = await createHandler(notes, notesRouter).handleMatch(
 			notesMatch('listed'),
 			new Request('http://localhost/notes/%6cisted.txt'),
 			{},
@@ -97,7 +103,7 @@ describe('EndpointRouteHandler in development, for an endpoint that lists paths'
 	it.each(['GET', 'HEAD'])(
 		'answers a %s for a path it does not list with the app 404, as production does',
 		async (method) => {
-			const response = await createHandler(notes).handleMatch(
+			const response = await createHandler(notes, notesRouter).handleMatch(
 				notesMatch('unlisted'),
 				new Request('http://localhost/notes/unlisted.txt', { method }),
 				{},

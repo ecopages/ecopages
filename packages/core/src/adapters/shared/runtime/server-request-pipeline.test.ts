@@ -410,18 +410,40 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.equal(await response.text(), 'guides/intro');
 	});
 
-	test('answers HEAD on a listed path of a GET endpoint with the GET headers and no body, as start does', async () => {
+	test('answers GET and HEAD on a listed path with the exported file, its headers derived from the file as start serves it', async () => {
 		const app = await createEndpointApp({
 			'notes/[name].txt.api.ts': `import { defineGet } from ${helpersPath};
 				export const paths = () => [{ params: { name: 'listed' } }];
-				export const GET = defineGet({ handler: ({ params, response }) => response.text('note ' + params.name) });`,
+				export const GET = defineGet({
+					handler: ({ params }) => new Response('note ' + params.name, { headers: { 'X-Example': 'test', 'Content-Type': 'application/json' } }),
+				});`,
 		});
 
+		const get = await app.fetch('/notes/listed.txt');
 		const head = await app.fetch('/notes/listed.txt', { method: 'HEAD' });
 
+		assert.equal(get.status, 200);
+		assert.equal(await get.text(), 'note listed');
 		assert.equal(head.status, 200);
-		assert.match(head.headers.get('Content-Type') ?? '', /text\/plain/u);
 		assert.equal(await head.text(), '');
+		for (const response of [get, head]) {
+			assert.equal(response.headers.get('X-Example'), null);
+			assert.match(response.headers.get('Content-Type') ?? '', /text\/plain/u);
+		}
+		assert.ok(get.headers.get('ETag'));
+		assert.equal(head.headers.get('ETag'), get.headers.get('ETag'));
+	});
+
+	test('rejects a listed path whose decoded segment holds a slash, as the build rejects it', async () => {
+		const app = await createEndpointApp({
+			'notes/[...name].txt.api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { name: 'guides%2Fintro' } }];
+				export const GET = defineGet({ handler: ({ response }) => response.text('guide') });`,
+		});
+
+		const response = await app.fetch('/notes/guides/intro.txt');
+
+		assert.equal(response.status, 500);
 	});
 
 	test('answers 404 for a listed catch-all path spelled with an encoded slash, whose Params the build never wrote', async () => {

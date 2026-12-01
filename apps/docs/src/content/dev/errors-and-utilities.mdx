@@ -70,7 +70,7 @@ Most modules in `utils/` are small and named for what they do. These carry behav
 | `parse-cli-args` | `resolveEntryCommand` reads the command flags and options with no side effects; `parseCliArgs` calls it and sets the runtime mode. It recognizes the `ecopages` binary's own entry, not another tool's `cli.js`. |
 | `resolve-entry-file` | The one precedence chain for the entry file: explicit argument, then `ECOPAGES_ENTRY_FILE`, then `--entry-file` or `-e`, then `app.ts`. |
 | `runtime`, `app-runtime` | `getProcessRuntime` names Bun or Node by `process.versions.bun`; `requireAppRuntime` throws when a config skipped finalization. See [App runtime](/dev/app-runtime). |
-| `deployment/server-graph` | `currentServerGraphDir()` and `currentServerGraphBuildId()` read the metadata the server graph build wrote into its own copy of core, so each graph, and each app a host process loads, knows its own directory. See [Build pipeline](/dev/build-pipeline#one-server-graph). |
+| `deployment/server-graph` | The `ServerGraph` record a graph-local module passes to `createAppFromServerGraph()`, and the apps `ecopages build` prepared for their graph (`registerPreparedServerGraphApp()`, `takePreparedServerGraphApp()`), which also detect a second copy of core. See [Build pipeline](/dev/build-pipeline#one-server-graph). |
 
 ### Watching and matching
 

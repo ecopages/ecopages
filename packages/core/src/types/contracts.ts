@@ -363,6 +363,16 @@ export interface IHmrManager {
 
 	registerScriptEntrypoint(entrypointPath: string): Promise<ResolvedHmrEntrypoint>;
 
+	/**
+	 * Drops every compiled browser module and every crawl reading, so the next request compiles with the current
+	 * plugins.
+	 *
+	 * @remarks
+	 * An Integration's `setup()` can change the plugins that compile modules, such as a retried setup that provides
+	 * a transform, so the runtime calls it each time an Integration finishes setup.
+	 */
+	invalidateCompiledModules(): void;
+
 	/** Serves a requested module from the active development transform server, when the path is managed by HMR. */
 	tryHandleDevClientRequest(request: Request): Promise<Response | null>;
 

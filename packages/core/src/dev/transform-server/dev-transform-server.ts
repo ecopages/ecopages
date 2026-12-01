@@ -244,6 +244,20 @@ export class DevTransformServer {
 		this.crawler.forget(normalized);
 	}
 
+	/**
+	 * Drops every compiled module and crawl reading, keeping the vendor graph.
+	 *
+	 * @remarks
+	 * A compile depends on the plugins of the app and of the owning contributor, which an Integration's setup can
+	 * change; the next request and the next crawl compile with the current ones. Compiles already running belong to
+	 * the previous generation and are neither cached nor served.
+	 */
+	invalidateCompiledModules(): void {
+		this.cacheGeneration += 1;
+		this.cache.clear();
+		this.crawler.clear();
+	}
+
 	invalidateAll(): void {
 		this.cacheGeneration += 1;
 		this.cache.clear();

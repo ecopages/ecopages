@@ -37,6 +37,18 @@ test('activation resolves global scripts once, after setup, however many callers
 	expect(events).toEqual(['setup', 'resolve']);
 });
 
+test('an Integration that finishes setup makes the dev server compile its browser modules again', async () => {
+	const { appConfig, integration } = await createApp();
+	const invalidateCompiledModules = vi.fn();
+	appConfig.appRuntime!.hmr = { invalidateCompiledModules } as unknown as NonNullable<
+		NonNullable<typeof appConfig.appRuntime>['hmr']
+	>;
+
+	await ensureIntegrationRuntimeReady({ appConfig, integrationName: integration.name });
+
+	expect(invalidateCompiledModules).toHaveBeenCalledOnce();
+});
+
 test('a browser-build runtime leaves global scripts to resolveIntegrationDependencies, whichever caller activates first', async () => {
 	const { appConfig, integration, events } = await createApp('browser-build');
 

@@ -131,6 +131,7 @@ describe('IntegrationPlugin', () => {
 			registerDevTransformContributor: vi.fn(),
 			registerEntrypoint: vi.fn(),
 			registerScriptEntrypoint: vi.fn(),
+			invalidateCompiledModules: vi.fn(),
 			resolveModuleUrl: vi.fn(),
 			setEnabled: vi.fn(),
 			stop: vi.fn(),

@@ -508,6 +508,10 @@ export class HmrManager implements IHmrManager {
 		return outputUrl;
 	}
 
+	public invalidateCompiledModules(): void {
+		this.devTransformServer.invalidateCompiledModules();
+	}
+
 	public resolveModuleUrl(specifier: string, importerPath: string): Promise<string> {
 		return this.devTransformServer.resolveImportUrl(specifier, importerPath);
 	}

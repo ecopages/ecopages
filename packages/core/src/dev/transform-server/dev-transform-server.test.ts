@@ -1364,6 +1364,42 @@ describe('DevTransformServer', () => {
 			expect(crawl.entrySources.map((source) => source.specifier)).toEqual(['lib-b']);
 		});
 
+		it('compiles and crawls again with the plugins an Integration provides once its setup completes', async () => {
+			const rootDir = createWarmupApp('dev-transform-setup-change', ['added-lib']);
+			const script = writeSource(rootDir, 'src/app.script.ts', 'export const app = 1;\n');
+			let ready = false;
+			const contributor: DevTransformBundleContributor = {
+				ownsModule: (sourcePath) => sourcePath === script,
+				getModulePlugins: async () =>
+					ready
+						? [
+								{
+									name: 'adds-an-import-after-setup',
+									setup(build) {
+										build.onLoad({ filter: /app\.script\.ts$/u }, () => ({
+											contents: "export { marker } from 'added-lib';\n",
+											loader: 'ts',
+										}));
+									},
+								},
+							]
+						: [],
+			};
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config, contributors: [contributor] });
+			await server.warmupBrowserGraph({ entryFiles: [script] });
+
+			ready = true;
+			server.invalidateCompiledModules();
+			const crawl = await server.ensureBrowserGraph([{ path: script }]);
+			const served = await server.tryHandleRequest(
+				new Request(`http://localhost${server.registerModule(script)}`),
+			);
+
+			expect(crawl.entrySources.map((source) => source.specifier)).toEqual(['added-lib']);
+			expect(await served?.text()).toMatch(/\/assets\/vendors\/added-lib/u);
+		});
+
 		it('shares one vendor build between concurrent crawls of different pages', async () => {
 			const rootDir = createWarmupApp('dev-transform-crawl-concurrent', ['first-lib', 'second-lib']);
 			const first = writeSource(rootDir, 'src/pages/first.ts', "export { marker } from 'first-lib';\n");

@@ -659,6 +659,74 @@ describe('ServerStaticBuilder', () => {
 				},
 			);
 
+			it('fails the build on a broken endpoint file before publishing the bundle even with keepGoing', async () => {
+				const { AppConfig, StaticSiteGenerator, ServeOptions, RouteRendererFactory, logger, calls } =
+					createMockDependencies();
+				const distDir = setupBundleFixture('broken-endpoint-keep-going');
+				fs.writeFileSync(path.join(tmpDir, 'app.ts'), 'await Promise.resolve();', 'utf8');
+				const appConfig = createAppConfigWithOutputDirectory(AppConfig, distDir);
+				const buildCalls = recordServerEntryBuilds(appConfig);
+				const filePath = 'src/pages/health.api.ts';
+				const router = {
+					templateRoutes: [{ pathname: '/health', kind: 'exact', role: 'endpoint', filePath }],
+				} as unknown as RouteRegistry;
+				const builder = new ServerStaticBuilder({
+					appConfig,
+					runtime: AppConfig.appRuntime!,
+					staticSiteGenerator: StaticSiteGenerator,
+					serveOptions: ServeOptions,
+					logger,
+				});
+
+				await expect(
+					builder.build(
+						{ keepGoing: true },
+						{
+							router,
+							routeRendererFactory: RouteRendererFactory,
+							importServerModule: async () => ({ helper: () => 'not a handler' }),
+						},
+					),
+				).rejects.toThrow(`${filePath} defines the endpoint "/health" but exports no request handler.`);
+				assert.equal(buildCalls.length, 0);
+				assert.equal(calls.staticSiteGeneratorRun.length, 0);
+			});
+
+			it('fails the build on a Page that cannot be loaded even with keepGoing', async () => {
+				const { AppConfig, StaticSiteGenerator, ServeOptions, logger, calls } = createMockDependencies();
+				const distDir = setupBundleFixture('broken-page-keep-going');
+				fs.writeFileSync(path.join(tmpDir, 'app.ts'), 'await Promise.resolve();', 'utf8');
+				const appConfig = createAppConfigWithOutputDirectory(AppConfig, distDir);
+				const router = {
+					templateRoutes: [{ pathname: '/about', kind: 'exact', role: 'page', filePath: 'about.tsx' }],
+				} as unknown as RouteRegistry;
+				const builder = new ServerStaticBuilder({
+					appConfig,
+					runtime: AppConfig.appRuntime!,
+					staticSiteGenerator: StaticSiteGenerator,
+					serveOptions: ServeOptions,
+					logger,
+				});
+
+				await expect(
+					builder.build(
+						{ keepGoing: true },
+						{
+							router,
+							routeRendererFactory: {
+								getPageRenderer: () => ({
+									loadPageModule: async () => {
+										throw new Error('about.tsx: SyntaxError');
+									},
+								}),
+							} as unknown as StaticGenerationRendererResolver,
+							importServerModule,
+						},
+					),
+				).rejects.toThrow('about.tsx: SyntaxError');
+				assert.equal(calls.staticSiteGeneratorRun.length, 0);
+			});
+
 			it('skips the server entry when the registry holds only Static Pages', async () => {
 				const { AppConfig, StaticSiteGenerator, ServeOptions, logger } = createMockDependencies();
 				const distDir = setupBundleFixture('page-route');

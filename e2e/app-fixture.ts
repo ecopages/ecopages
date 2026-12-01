@@ -1,5 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { renameSync, rmSync } from 'node:fs';
+import { existsSync, renameSync, rmSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import path from 'node:path';
 import { test as base } from '@playwright/test';
@@ -137,7 +137,8 @@ function buildAndMove(builtDir: string, dir: string, runtime: string, env: NodeJ
  * @remarks
  * `app` is a worker-scoped fixture: the first test of a worker that needs it copies the project's
  * `appOptions.source` to `.e2e-tmp/<project>-w<workerIndex>`, starts `ecopages dev` there on a free port,
- * and waits for the ready line. With `serve: 'moved-start'` it builds the copy in `<that folder>-built`, moves it to
+ * and waits for the ready line; a `dev` copy that carries a `.eco` cache fails the start, so every dev server, and
+ * every `*.fresh-dev` spec, starts without one. With `serve: 'moved-start'` it builds the copy in `<that folder>-built`, moves it to
  * that folder and runs `ecopages start` instead. `baseURL` points at that server, so `page` and `request` reach it, and a worker
  * whose tests never ask for a page or for `app` starts nothing. Every worker has its own copy, so specs edit
  * files under `app.dir` and parallel workers never see each other's edits. The server stops and the copy is
@@ -173,6 +174,9 @@ export const test = base.extend<{}, { appOptions: AppOptions | undefined; app: A
 			});
 			const builtDir = serve === 'moved-start' ? `${dir}-built` : undefined;
 			copyFixtureApp(path.join(repoRoot, appOptions.source), builtDir ?? dir);
+			if (serve === 'dev' && existsSync(path.join(dir, '.eco'))) {
+				throw new Error(`The copy at ${dir} carries a .eco cache, so its dev server would not start fresh.`);
+			}
 			if (builtDir) buildAndMove(builtDir, dir, runtime, envFor(builtDir));
 			const port = await pickFreePort();
 			const command = serve === 'dev' ? 'dev' : 'start';

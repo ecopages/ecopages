@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fileSystem } from '@ecopages/file-system';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import type { IntegrationPlugin } from '../../plugins/integration-plugin.ts';
 import { defineIntegration } from '../../plugins/define-integration.ts';
@@ -356,6 +357,34 @@ describe('BrowserModuleGraph', () => {
 		const result = await crawl(rootDir, [script]);
 
 		expect([...result.modules.keys()]).toEqual([script]);
+	});
+});
+
+describe('BrowserModuleGraph under a file deleted while it is read', () => {
+	it('records a module whose file vanished before it was hashed as missing, and compiles it once it is back', async () => {
+		const rootDir = createAppRoot('dev-crawl-vanished');
+		const script = write(rootDir, 'src/counter.script.ts', 'export const count = 1;\n');
+		const state = new DevState();
+		const graph = new BrowserModuleGraph({
+			projectRoot: rootDir,
+			state,
+			compileModule: async (modulePath) => ({ code: 'export const count = 1;\n', inputs: [modulePath] }),
+			compileStylesheet: async () => ({ code: '' }),
+			isStylesheet: () => false,
+		});
+		const hash = fileSystem.hash.bind(fileSystem);
+		vi.spyOn(fileSystem, 'hash').mockImplementationOnce(() => {
+			throw Object.assign(new Error(`ENOENT: ${script}`), { code: 'ENOENT' });
+		});
+
+		const vanished = await graph.get({ path: script });
+		vi.mocked(fileSystem.hash).mockImplementation(hash);
+		state.fileChanged(script);
+		const restored = await graph.get({ path: script });
+
+		expect(vanished.compiled).toBeUndefined();
+		expect(restored.compiled?.code).toContain('count = 1');
+		vi.restoreAllMocks();
 	});
 });
 

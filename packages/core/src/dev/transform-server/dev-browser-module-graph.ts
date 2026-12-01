@@ -159,11 +159,19 @@ export class BrowserModuleGraph {
 		return { entrySources: [...entrySources.values()], modules, unreadable };
 	}
 
+	/**
+	 * @remarks
+	 * A compile that failed, or a read that threw, is dropped once it settles, so the next reader reads the module
+	 * again; the readers that already wait on it get the failure.
+	 */
 	private track(key: string, pending: Promise<BrowserModule>): void {
 		this.modules.set(key, pending);
-		void pending.then((module) => {
-			if (module.error !== undefined && this.modules.get(key) === pending) this.modules.delete(key);
-		});
+		const drop = () => {
+			if (this.modules.get(key) === pending) this.modules.delete(key);
+		};
+		pending.then((module) => {
+			if (module.error !== undefined) drop();
+		}, drop);
 	}
 
 	private async read({ path: modulePath, variant }: BrowserModuleRef): Promise<BrowserModule> {
@@ -171,8 +179,8 @@ export class BrowserModuleGraph {
 		const resolved = path.resolve(modulePath);
 		const own = canonicalPath(resolved);
 		const empty = { startedAt, inputs: [own], entrySources: [], children: [] };
-		if (!fileSystem.exists(resolved)) return { ...empty, sourceHash: undefined };
-		const sourceHash = fileSystem.hash(resolved);
+		const sourceHash = hashIfExists(resolved);
+		if (sourceHash === undefined) return { ...empty, sourceHash };
 		try {
 			if (this.options.isStylesheet(resolved)) {
 				const { code } = await this.options.compileStylesheet(resolved);
@@ -209,6 +217,16 @@ export class BrowserModuleGraph {
 		}
 		for (const worker of imports.workers) children.push({ path: worker.path });
 		return { entrySources, children, unresolved: imports.unresolved };
+	}
+}
+
+/** A file's hash, or `undefined` when it does not exist, also when it is deleted between the check and the read. */
+function hashIfExists(filePath: string): string | undefined {
+	try {
+		return fileSystem.exists(filePath) ? fileSystem.hash(filePath) : undefined;
+	} catch (error) {
+		if ((error as { code?: unknown }).code === 'ENOENT') return undefined;
+		throw error;
 	}
 }
 

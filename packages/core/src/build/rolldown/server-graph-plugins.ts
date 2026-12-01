@@ -334,7 +334,8 @@ function createEntryGraphCollectorPlugin(collect: (file: string) => void): Rolld
  * Each import of `@ecopages/core/create-app` or `@ecopages/core/config`, under any key core publishes for them
  * ({@link serverGraphBoundSpecifiers}), resolves to a graph-local module that re-exports it, with the function replaced by one that hands the graph to its bound form
  * (`createAppFromServerGraph`, `loadEcoPagesConfigFromServerGraph`): its directory, read from the module's own emitted
- * URL, so it holds wherever the graph moves, and its source config. The URL climbs from the chunk's own file to the
+ * URL, so it holds wherever the graph moves, and its source config, a path from the graph's directory that
+ * `path.resolve` reads, so a `#` in a folder name or a config on another Windows drive survives. The URL climbs from the chunk's own file to the
  * output root, inserted when that one chunk renders, after every transform. The module's source is the same in
  * every build of the same project, so its file name is stable.
  *
@@ -343,13 +344,14 @@ function createEntryGraphCollectorPlugin(collect: (file: string) => void): Rolld
  */
 function createServerGraphBindingPlugin(options: ServerGraphBuildOptions): RolldownPlugin {
 	const sourceConfig = options.sourceConfig
-		? `fileURLToPath(new URL(${JSON.stringify(options.sourceConfig)}, root))`
+		? `resolve(fileURLToPath(root), ${JSON.stringify(options.sourceConfig)})`
 		: 'undefined';
 	const boundSpecifiers = serverGraphBoundSpecifiers(options.appRoot);
 	const moduleSource = (name: BindingName) => {
 		const { exported, bound } = SERVER_GRAPH_BINDINGS[name];
 		const specifier = canonicalSpecifier(name);
 		return [
+			"import { resolve } from 'node:path';",
 			"import { fileURLToPath } from 'node:url';",
 			`import { ${bound} } from ${JSON.stringify(specifier)};`,
 			`export * from ${JSON.stringify(specifier)};`,

@@ -65,6 +65,32 @@ describe('createPreserveImportMetaPlugin', () => {
 		);
 	});
 
+	it('rewrites a config module whatever its extension, and other .mts modules only in the config graph', () => {
+		const source = 'export default import.meta.dirname;';
+		const production = getPluginTransform(
+			createPreserveImportMetaPlugin('/project/dist/server', '/project', {
+				configModule: '/project/site.config.mts',
+			}),
+		);
+		const configGraph = getPluginTransform(
+			createPreserveImportMetaPlugin('/project/cache', '/project', {
+				configModule: '/project/site.config.mjs',
+				everyModule: true,
+			}),
+		);
+
+		expect(JSON.stringify(production.transform(source, '/project/site.config.mts'))).toContain(
+			'__ecoServerPath.resolve',
+		);
+		expect(JSON.stringify(configGraph.transform(source, '/project/site.config.mjs'))).toContain(
+			'__ecoServerPath.resolve',
+		);
+		expect(JSON.stringify(configGraph.transform(source, '/project/src/site.ts'))).toContain(
+			'__ecoServerPath.resolve',
+		);
+		expect(configGraph.transform(source, '/project/src/vendor.mjs')).toBeUndefined();
+	});
+
 	it('keys the transform by its runtime directory relative to the app root', () => {
 		const keyUnder = (rootDir: string) =>
 			createPreserveImportMetaPlugin(`${rootDir}/dist/server`, rootDir).cacheKey;

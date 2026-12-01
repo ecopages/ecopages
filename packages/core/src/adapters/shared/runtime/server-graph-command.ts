@@ -93,7 +93,10 @@ async function loadConfigGraph(sourceConfig: string, outdir: string): Promise<Ec
 		externalPackages: true,
 		entrypoints: { 'eco.config': sourceConfig },
 		outdir,
-		plugins: [createAliasResolverPlugin(configDir), createPreserveImportMetaPlugin(outdir, configDir)],
+		plugins: [
+			createAliasResolverPlugin(configDir),
+			createPreserveImportMetaPlugin(outdir, configDir, { configModule: sourceConfig, everyModule: true }),
+		],
 	});
 	assertBuildSucceeded(result, `Could not build ${path.relative(path.cwd(), sourceConfig)}`);
 	const configFile = getBuildEntryOutput(result, sourceConfig, configDir);

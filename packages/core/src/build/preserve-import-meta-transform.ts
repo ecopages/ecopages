@@ -138,12 +138,12 @@ function collectImportMetaEdits(
  * plugin already requires. `import.meta.resolve()` is not rewritten and
  * resolves from the output chunk.
  *
- * The filter matches the extensions this transform accepts
- * (`.ts`, `.tsx`, `.js`, `.jsx`), so bundled `.mjs`, `.cjs`, `.mts` and
- * `.cts` modules keep the `import.meta` of their output chunk.
+ * Other modules are rewritten only with the extensions `.ts`, `.tsx`, `.js` and `.jsx`, so bundled `.mjs`, `.cjs`,
+ * `.mts` and `.cts` modules keep the `import.meta` of their output chunk; the config module is rewritten whatever its
+ * extension, since `eco.config.mts` describes the project as `eco.config.ts` does.
  *
- * Without `scope`, every module is rewritten, as development needs. With it, only `configModule` is: the config,
- * whose `import.meta` keeps naming its source because the config describes the project at its source
+ * Without `scope`, or with `everyModule`, every module is rewritten, as development and the config graph need. With
+ * `scope` alone, only `configModule` is: the config, whose `import.meta` keeps naming its source because the config describes the project at its source
  * (`rootDir: import.meta.dirname`, a stylesheet path built from it). Every other module keeps the `import.meta` of
  * its emitted file, the files the config imports included.
  *
@@ -152,16 +152,20 @@ function collectImportMetaEdits(
 export function createPreserveImportMetaPlugin(
 	runtimeDir: string,
 	rootDir: string,
-	scope?: { configModule?: string },
+	scope?: { configModule?: string; everyModule?: boolean },
 ): EcoBuildPlugin {
 	let realRuntimeDir: string | undefined;
 	const configModule = scope?.configModule ? realpathOfDirectory(path.resolve(scope.configModule)) : undefined;
-	const selects = (id: string): boolean => !scope || realpathOfDirectory(id) === configModule;
-	const scopeKey = scope ? `:${scope.configModule ? toRootRelativePath(rootDir, scope.configModule) : ''}` : '';
+	const selects = (id: string): boolean =>
+		(configModule !== undefined && realpathOfDirectory(id) === configModule) ||
+		((!scope || scope.everyModule === true) && /\.[jt]sx?$/u.test(id));
+	const scopeKey = scope
+		? `:${scope.everyModule ? 'every;' : ''}${scope.configModule ? toRootRelativePath(rootDir, scope.configModule) : ''}`
+		: '';
 	return createCoreTransformPlugin({
 		name: 'preserve-import-meta-for-server-output',
 		cacheKey: `${toRootRelativePath(rootDir, runtimeDir)}${scopeKey}`,
-		filter: /\.[jt]sx?$/,
+		filter: /\.(?:[cm]?[jt]s|[jt]sx)$/,
 		transform(code, id) {
 			if (!code.includes('import.meta') || !selects(id)) {
 				return undefined;

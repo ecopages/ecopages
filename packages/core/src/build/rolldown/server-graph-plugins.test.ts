@@ -353,13 +353,13 @@ describe('createServerGraphPlugins', () => {
 		const files = await buildGraph(
 			root,
 			{ app: path.join(root, 'app.ts') },
-			graphOptions(root, { sourceConfig: '../site.config.ts' }),
+			graphOptions(root, { sourceConfig: '../config#staging/site.config.ts' }),
 		);
 		const app = await import(path.toFileUrl(path.join(root, 'out', fileFor(files, 'app'))).href);
 
 		const graph = {
 			dir: `${path.toNative(path.join(root, 'out'))}${path.sep}`,
-			sourceConfig: path.toNative(path.join(root, 'site.config.ts')),
+			sourceConfig: path.toNative(path.join(root, 'config#staging/site.config.ts')),
 		};
 		expect(app.default).toEqual({
 			app: { graph, options: { port: 1 } },

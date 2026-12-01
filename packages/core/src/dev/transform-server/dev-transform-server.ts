@@ -95,7 +95,8 @@ export class DevTransformServer {
 		});
 		this.crawler = new BrowserGraphCrawler({
 			projectRoot: this.appConfig.rootDir,
-			compileModule: (modulePath, variant) => this.bundler.compileModule(modulePath, variant),
+			compileModule: (modulePath, variant) =>
+				this.bundler.compileModule(modulePath, variant, this.sourceVersion(modulePath)),
 			isStylesheet: (modulePath) => this.stylesheetKinds.isStylesheet(modulePath),
 		});
 	}
@@ -376,7 +377,20 @@ export class DevTransformServer {
 		variant?: string,
 	): Promise<{ code: string; dependencies?: string[] }> {
 		await this.ensureBrowserGraph([{ path: sourcePath, variant }]);
-		return this.bundler.transpileModule(sourcePath, variant);
+		return this.bundler.transpileModule(sourcePath, variant, this.sourceVersion(sourcePath));
+	}
+
+	/**
+	 * The state of a source a compile reads: the server generation, the source's invalidation count and its hash.
+	 *
+	 * @remarks
+	 * It enters each compile's build request identity, so an invalidation or a save makes the next compile a new
+	 * build, never the in-flight or request-scoped result of one that read the source before it.
+	 */
+	private sourceVersion(sourcePath: string): string {
+		const normalized = path.resolve(sourcePath);
+		const hash = fileSystem.exists(normalized) ? fileSystem.hash(normalized) : 'missing';
+		return `${this.cacheGeneration}:${this.sourceGenerations.get(normalized) ?? 0}:${hash}`;
 	}
 
 	private async materialize(sourcePath: string, variant?: string): Promise<CacheEntry> {

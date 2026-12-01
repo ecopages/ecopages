@@ -8,6 +8,7 @@ import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts
 import { DEV_TRANSFORM_URL_PREFIX } from './dev-transform-url.ts';
 import { DevTransformBundler } from './dev-transform-bundler.ts';
 import { DevTransformServer } from './dev-transform-server.ts';
+import { requireBuildQueue } from '../../build/runtime/build-queue.ts';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import { BuildInputDependencyIndex } from '../../build/cache/build-input-dependency-index.ts';
 import { Processor } from '../../plugins/processor.ts';
@@ -1274,6 +1275,56 @@ describe('DevTransformServer', () => {
 
 			expect(settledBeforeRelease).toBe(false);
 			expect(response?.status).toBe(200);
+		});
+
+		it('never serves or keeps a compile that read the source before a save it was invalidated by', async () => {
+			const rootDir = createWarmupApp('dev-transform-stale-compile', []);
+			const counter = writeSource(rootDir, 'src/counter.ts', 'export const value = "before";\n');
+			let release: () => void = () => {};
+			const gate = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			let firstReadDone: () => void = () => {};
+			const firstRead = new Promise<void>((resolve) => {
+				firstReadDone = resolve;
+			});
+			let paused = false;
+			const contributor: DevTransformBundleContributor = {
+				ownsModule: (sourcePath) => sourcePath === counter,
+				getModulePlugins: async () => [
+					{
+						name: 'pauses-after-reading',
+						setup(build) {
+							build.onLoad({ filter: /counter\.ts$/u }, async (args) => {
+								const contents = fs.readFileSync(args.path, 'utf8');
+								if (!paused) {
+									paused = true;
+									firstReadDone();
+									await gate;
+								}
+								return { contents, loader: 'ts' };
+							});
+						},
+					},
+				],
+			};
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config, contributors: [contributor] });
+			await server.warmupBrowserGraph({ entryFiles: [] });
+			const url = server.registerModule(counter);
+
+			const first = requireBuildQueue(config).withRequestScope(() =>
+				server.tryHandleRequest(new Request(`http://localhost${url}`)),
+			);
+			await firstRead;
+			fs.writeFileSync(counter, 'export const value = "after";\n');
+			server.invalidateSource(counter);
+			release();
+
+			expect(await (await first)?.text()).toContain('"after"');
+			expect(await (await server.tryHandleRequest(new Request(`http://localhost${url}`)))?.text()).toContain(
+				'"after"',
+			);
 		});
 
 		it('shares one vendor build between concurrent crawls of different pages', async () => {

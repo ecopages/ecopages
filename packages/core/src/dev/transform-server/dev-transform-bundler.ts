@@ -9,6 +9,7 @@ import { rewriteModuleImports } from './dev-transform-import-rewriter.ts';
 import { getDevelopmentStylesheetService } from '../stylesheets/development-stylesheet.service.ts';
 import type { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
 import type { DevTransformBundleContributor, DevTransformBundleResult } from './types.ts';
+import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 import { collectBuildEntryInputPaths, getBuildEntryOutput } from '../../build/build-graph.ts';
 import { assertBuildSucceeded } from '../../build/build-log.ts';
 
@@ -20,6 +21,11 @@ export type CompiledDevModule = {
 	/** The module and every file its plugins inlined, which decide the output. */
 	inputs: readonly string[];
 };
+
+/** A plugin that does nothing but carry the source version into the build request identity. */
+function createSourceVersionPlugin(version: string): EcoBuildPlugin {
+	return { name: 'ecopages-dev-transform-source-version', cacheKey: version, setup: () => {} };
+}
 
 export type DevTransformBundlerOptions = {
 	appConfig: EcoPagesAppConfig;
@@ -88,7 +94,12 @@ export class DevTransformBundler {
 	 * Every bare and project import stays external, so the output is this one module. The browser graph crawl
 	 * reads the same compile the server rewrites and serves, so the two agree on its imports.
 	 */
-	async compileModule(sourcePath: string, variant?: string): Promise<CompiledDevModule> {
+	/**
+	 * @param version - The state of the source the compile must read, such as its generation and hash. It enters the
+	 * build request identity, so a compile requested after a save never shares the build or the request-scoped result
+	 * of a compile that read the source before it.
+	 */
+	async compileModule(sourcePath: string, variant?: string, version?: string): Promise<CompiledDevModule> {
 		const normalized = path.resolve(sourcePath);
 		const contributor = this.selectContributor(normalized, variant);
 		const pagePlugins = (await contributor?.getModulePlugins?.(normalized, variant)) ?? [];
@@ -106,7 +117,11 @@ export class DevTransformBundler {
 			entrypoints: { [entryKey]: normalized },
 			outdir: tempDir,
 			naming: '[name].js',
-			plugins: [createDevTransformExternalizeImportsPlugin(this.appConfig.rootDir), ...pagePlugins],
+			plugins: [
+				createDevTransformExternalizeImportsPlugin(this.appConfig.rootDir),
+				...pagePlugins,
+				...(version === undefined ? [] : [createSourceVersionPlugin(version)]),
+			],
 			minify: false,
 			workerEntries: false,
 			importAttributes: true,
@@ -139,7 +154,7 @@ export class DevTransformBundler {
 		};
 	}
 
-	async transpileModule(sourcePath: string, variant?: string): Promise<DevTransformBundleResult> {
-		return this.rewriteCompiledModule(sourcePath, await this.compileModule(sourcePath, variant));
+	async transpileModule(sourcePath: string, variant?: string, version?: string): Promise<DevTransformBundleResult> {
+		return this.rewriteCompiledModule(sourcePath, await this.compileModule(sourcePath, variant, version));
 	}
 }

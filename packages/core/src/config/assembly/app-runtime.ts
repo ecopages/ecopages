@@ -11,6 +11,7 @@ import { createHtmlPageModuleScriptState } from '../../html-pages/html-page-modu
 import { SessionPageBrowserGraphCache } from '../../route-renderer/orchestration/page-browser-graph/page-browser-graph-session.ts';
 import { AppModuleLoader } from '../../build/server/app-module-loader.service.ts';
 import type { EcoPagesAppConfig } from '../internal-types.ts';
+import type { ServerGraph } from '../../deployment/server-graph.ts';
 import type { BuildAdapter } from '../../build/build-adapter.ts';
 import type { AppBuildManifest } from '../../build/contracts/build-manifest.ts';
 import type { AppModuleLoaderContract } from '../../build/server/app-module-loader.service.ts';
@@ -119,6 +120,8 @@ export interface AppRuntime {
 	 * removes it when the build needs no server (see `prepareServerGraph`).
 	 */
 	serverGraphOutdir?: string;
+	/** The emitted server graph this app runs from, set when the graph's own `createApp` created it. */
+	serverGraph?: ServerGraph;
 	htmlPageModuleScripts: HtmlPageModuleScriptState;
 	htmlPageWarnings: HtmlPageWarningState;
 	customElementSsrPreloadScopes: Map<string, CustomElementScriptPreloadScopeState>;

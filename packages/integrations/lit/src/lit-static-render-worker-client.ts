@@ -3,6 +3,7 @@ import type { PageParams, PageQuery } from '@ecopages/core';
 import { fromLitStaticRenderErrorMessage } from './lit-static-render-error.ts';
 import type {
 	LitStaticRenderResult,
+	LitStaticRenderWorkerInitMessage,
 	LitStaticRenderWorkerRequestMessage,
 	LitStaticRenderWorkerResponseMessage,
 } from './lit-static-render-protocol.ts';
@@ -19,6 +20,7 @@ export class LitStaticRenderWorkerClient {
 	private readonly configModulePath: string;
 	private readonly runtimeOrigin: string;
 	private readonly directories: { distDir: string; workDir: string };
+	private readonly serverGraph: LitStaticRenderWorkerInitMessage['serverGraph'];
 	private worker: Worker | null = null;
 	private workerExitPromise: Promise<number> | null = null;
 	private workerExitCode: number | null = null;
@@ -31,14 +33,17 @@ export class LitStaticRenderWorkerClient {
 		configModulePath,
 		runtimeOrigin,
 		directories,
+		serverGraph,
 	}: {
 		configModulePath: string;
 		runtimeOrigin: string;
 		directories: { distDir: string; workDir: string };
+		serverGraph?: LitStaticRenderWorkerInitMessage['serverGraph'];
 	}) {
 		this.configModulePath = configModulePath;
 		this.runtimeOrigin = runtimeOrigin;
 		this.directories = directories;
+		this.serverGraph = serverGraph;
 	}
 
 	private rejectPending(error: Error): void {
@@ -141,6 +146,7 @@ export class LitStaticRenderWorkerClient {
 				configModulePath: this.configModulePath,
 				runtimeOrigin: this.runtimeOrigin,
 				directories: this.directories,
+				serverGraph: this.serverGraph,
 			};
 			worker.postMessage(initMessage);
 		});

@@ -16,7 +16,7 @@ import {
 	type StaticExportRelease,
 } from '@ecopages/core/integration';
 import { path } from '@ecopages/file-system/path';
-import { type AssetDefinition, AssetFactory } from '@ecopages/core/integration';
+import { type AssetDefinition, AssetFactory, requireAppRuntime } from '@ecopages/core/integration';
 import { LIT_PLUGIN_NAME } from './lit.constants.ts';
 import { ensureLitDomShim } from './dom-shim.ts';
 import { createLitRenderer, LitRenderer } from './lit-renderer.ts';
@@ -141,6 +141,7 @@ export class LitPlugin extends IntegrationPlugin {
 					distDir: path.resolve(context.appConfig.rootDir, context.appConfig.distDir),
 					workDir: context.appConfig.absolutePaths.workDir,
 				},
+				serverGraph: requireAppRuntime(context.appConfig).serverGraph,
 			});
 		} catch (error) {
 			await session.dispose();

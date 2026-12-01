@@ -88,7 +88,9 @@ describe('resolveEcoConfigPath', () => {
 
 		it('prefers the emitted config of the running server graph, whatever imported it', () => {
 			process.argv[1] = path.join(tempDir, 'server.js');
-			expect(resolveEcoConfigPathFromServerBundle({ cwd: tempDir }, path.dirname(emittedPath))).toBe(emittedPath);
+			expect(resolveEcoConfigPathFromServerBundle({ cwd: tempDir }, { dir: path.dirname(emittedPath) })).toBe(
+				emittedPath,
+			);
 		});
 
 		it('keeps eco.config.ts for a source entry', () => {
@@ -101,8 +103,7 @@ describe('resolveEcoConfigPath', () => {
 			expect(
 				resolveEcoConfigPathFromServerBundle(
 					{ cwd: tempDir, configFile: 'eco.config.ts' },
-					path.dirname(emittedPath),
-					sourcePath,
+					{ dir: path.dirname(emittedPath), sourceConfig: sourcePath },
 				),
 			).toBe(emittedPath);
 		});
@@ -112,8 +113,7 @@ describe('resolveEcoConfigPath', () => {
 			expect(
 				resolveEcoConfigPathFromServerBundle(
 					{ cwd: tempDir, configFile: emittedPath },
-					path.dirname(emittedPath),
-					sourcePath,
+					{ dir: path.dirname(emittedPath), sourceConfig: sourcePath },
 				),
 			).toBe(emittedPath);
 		});
@@ -126,8 +126,7 @@ describe('resolveEcoConfigPath', () => {
 			expect(() =>
 				resolveEcoConfigPathFromServerBundle(
 					{ cwd: tempDir, configFile: 'site.config.ts' },
-					path.dirname(emittedPath),
-					sourcePath,
+					{ dir: path.dirname(emittedPath), sourceConfig: sourcePath },
 				),
 			).toThrow(/site\.config\.ts.*eco\.config\.ts.*--config/su);
 		});
@@ -139,8 +138,7 @@ describe('resolveEcoConfigPath', () => {
 			expect(() =>
 				resolveEcoConfigPathFromServerBundle(
 					{ cwd: tempDir, configFile: 'site.config.ts' },
-					path.dirname(emittedPath),
-					sourcePath,
+					{ dir: path.dirname(emittedPath), sourceConfig: sourcePath },
 				),
 			).toThrow(/site\.config\.ts/u);
 		});
@@ -156,7 +154,9 @@ describe('resolveEcoConfigPath', () => {
 		it('still honors ECOPAGES_CONFIG_FILE', () => {
 			process.argv[1] = path.join(tempDir, 'server.js');
 			vi.stubEnv(ECOPAGES_CONFIG_FILE_ENV, sourcePath);
-			expect(resolveEcoConfigPathFromServerBundle({ cwd: tempDir }, path.dirname(emittedPath))).toBe(sourcePath);
+			expect(resolveEcoConfigPathFromServerBundle({ cwd: tempDir }, { dir: path.dirname(emittedPath) })).toBe(
+				sourcePath,
+			);
 		});
 	});
 });

@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
-import { currentServerGraphBuildId } from '../deployment/server-graph.ts';
 
 /**
  * Returns the build id for this production export, creating one if needed.
@@ -15,7 +14,7 @@ export function ensureProductionBuildId(appConfig: EcoPagesAppConfig): string {
 	if (runtime?.productionBuildId) {
 		return runtime.productionBuildId;
 	}
-	const buildId = currentServerGraphBuildId() ?? randomUUID();
+	const buildId = runtime?.serverGraph?.buildId ?? randomUUID();
 	if (runtime) {
 		runtime.productionBuildId = buildId;
 	}

@@ -3,7 +3,8 @@ import { loadEcoPagesConfig, loadEcoPagesConfigFromServerBundle } from '../confi
 import type { EcoPagesUserConfig } from '../config/user-config-types.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { parseCliArgs } from '../utils/parse-cli-args.ts';
-import { currentServerGraphDir, currentServerGraphSourceConfig } from '../deployment/server-graph.ts';
+import type { ServerGraph } from '../deployment/server-graph.ts';
+import { requireAppRuntime } from '../utils/app-runtime.ts';
 import {
 	createConfigFileMismatchError,
 	createInlineConfigUnderCliError,
@@ -50,32 +51,32 @@ export type EcopagesAppOptions = EcopagesAppConfigSource & {
  * `ecopages build` would: an inline `userConfig`, or a `configFile` naming another file, would be ignored there.
  * Programmatic hosts that call `createApp()` outside the CLI keep both options.
  */
-function assertCliConfigChoice(options: EcopagesAppOptions, serverBundleDir: string | undefined): void {
-	const underCli = serverBundleDir !== undefined || isEcopagesEnvEnabled('ECOPAGES_CLI');
+function assertCliConfigChoice(options: EcopagesAppOptions, graph: ServerGraph | undefined): void {
+	const underCli = graph !== undefined || isEcopagesEnvEnabled('ECOPAGES_CLI');
 	if (!underCli) return;
-	const cliConfig = serverBundleDir ? currentServerGraphSourceConfig() : resolveEcoConfigPath({ required: false });
+	const cliConfig = graph ? graph.sourceConfig : resolveEcoConfigPath({ required: false });
 	if (options.userConfig) throw createInlineConfigUnderCliError(cliConfig);
-	if (!serverBundleDir && options.configFile && !namesConfigFile(options.configFile, path.cwd(), cliConfig)) {
+	if (!graph && options.configFile && !namesConfigFile(options.configFile, path.cwd(), cliConfig)) {
 		throw createConfigFileMismatchError(options.configFile, path.cwd(), cliConfig);
 	}
 }
 
 async function resolveAppConfig(
 	options: EcopagesAppOptions,
-	serverBundleDir: string | undefined,
+	graph: ServerGraph | undefined,
 ): Promise<EcoPagesAppConfig> {
 	if (options.appConfig) {
 		return options.appConfig;
 	}
 
-	assertCliConfigChoice(options, serverBundleDir);
+	assertCliConfigChoice(options, graph);
 
 	if (options.userConfig) {
 		return await finalizeEcoPagesConfig(options.userConfig);
 	}
 
-	return serverBundleDir
-		? await loadEcoPagesConfigFromServerBundle({ configFile: options.configFile }, serverBundleDir)
+	return graph
+		? await loadEcoPagesConfigFromServerBundle({ configFile: options.configFile }, graph)
 		: await loadEcoPagesConfig({ configFile: options.configFile });
 }
 
@@ -113,8 +114,33 @@ async function resolveAppConfig(
  * ```
  */
 export async function createApp(options: EcopagesAppOptions = {}): Promise<EcopagesApp> {
-	const serverBundleDir = currentServerGraphDir();
-	const appConfig = await resolveAppConfig(options, serverBundleDir);
-	const cliArgs = parseCliArgs();
-	return createNodeApp({ appConfig, serverOptions: options.serverOptions, cliArgs, serverBundleDir });
+	const appConfig = await resolveAppConfig(options, undefined);
+	return createNodeApp({ appConfig, serverOptions: options.serverOptions, cliArgs: parseCliArgs() });
+}
+
+/**
+ * The `createApp()` of an app that runs from the emitted server graph `graph`.
+ *
+ * @remarks
+ * Not for app code: the graph build binds every `createApp` its modules import to this function and their own graph
+ * (`createServerGraphBindingPlugin`), so the app loads the graph's `eco.config.mjs` and records the graph on its
+ * runtime, where the build and the server read it.
+ */
+export async function createAppFromServerGraph(
+	graph: ServerGraph,
+	options: EcopagesAppOptions = {},
+): Promise<EcopagesApp> {
+	const ownGraph: ServerGraph = {
+		dir: path.fromNative(graph.dir).replace(/\/$/u, ''),
+		buildId: graph.buildId,
+		sourceConfig: graph.sourceConfig && path.fromNative(graph.sourceConfig),
+	};
+	const appConfig = await resolveAppConfig(options, ownGraph);
+	requireAppRuntime(appConfig).serverGraph = ownGraph;
+	return createNodeApp({
+		appConfig,
+		serverOptions: options.serverOptions,
+		cliArgs: parseCliArgs(),
+		serverBundleDir: ownGraph.dir,
+	});
 }

@@ -2,7 +2,7 @@ import { path } from '@ecopages/file-system/path';
 import { getEcopagesEnv } from '../env.ts';
 import { fileSystem } from '@ecopages/file-system';
 import { SERVER_BUNDLE_DIR } from '../utils/resolve-entry-file.ts';
-import { currentServerGraphDir, currentServerGraphSourceConfig } from '../deployment/server-graph.ts';
+import type { ServerGraph } from '../deployment/server-graph.ts';
 
 export const DEFAULT_ECO_CONFIG_FILENAME = 'eco.config.ts';
 
@@ -42,17 +42,10 @@ export function resolveEmittedEcoConfigPath(cwd: string, distDir: string): strin
 	return fileSystem.exists(candidate) ? candidate : undefined;
 }
 
-/**
- * Returns the emitted config next to the running server graph.
- *
- * @remarks
- * The graph writes its own directory into its copy of core (`currentServerGraphDir()`), so a wrapper that imports
- * `app.mjs` needs no `process.argv[1]`. `ecopages dev` runs from source and keeps using `eco.config.ts`.
- */
-function resolveRunningServerBundleConfigPath(serverBundleDir?: string): string | undefined {
-	const resolvedServerBundleDir = serverBundleDir ?? currentServerGraphDir();
-	if (!resolvedServerBundleDir) return undefined;
-	const candidate = path.join(resolvedServerBundleDir, EMITTED_ECO_CONFIG_FILENAME);
+/** Returns the emitted config next to a running server graph, or `undefined` outside one. */
+function resolveRunningServerBundleConfigPath(graph: ServerGraph | undefined): string | undefined {
+	if (!graph) return undefined;
+	const candidate = path.join(graph.dir, EMITTED_ECO_CONFIG_FILENAME);
 	return fileSystem.exists(candidate) ? candidate : undefined;
 }
 
@@ -60,32 +53,27 @@ function resolveRunningServerBundleConfigPath(serverBundleDir?: string): string 
  * Resolves the canonical absolute path to the Ecopages config module.
  *
  * @remarks
- * Precedence: explicit `configFile`, then `ECOPAGES_CONFIG_FILE`, then the
- * emitted config next to a running server graph, then `<cwd>/eco.config.ts`,
- * then the emitted production config. When `preferEmitted` is enabled, the
- * emitted config precedes the source config.
- *
- * In a running server graph, its emitted config is the config: the source file must not load beside the graph's
- * own core. A `configFile` must name the source config the graph was built from, and anything else fails, naming
- * both files, since under the `ecopages` CLI the config is the file the CLI resolves. `ECOPAGES_CONFIG_FILE` still
- * precedes the emitted config, which the CLI uses to pin it.
+ * Precedence: explicit `configFile`, then `ECOPAGES_CONFIG_FILE`, then
+ * `<cwd>/eco.config.ts`, then the emitted production config. When
+ * `preferEmitted` is enabled, the emitted config precedes the source config.
  */
 export function resolveEcoConfigPath(options: ResolveEcoConfigPathOptions & { required: false }): string | undefined;
 export function resolveEcoConfigPath(options?: ResolveEcoConfigPathOptions): string;
 export function resolveEcoConfigPath(options: ResolveEcoConfigPathOptions = {}): string | undefined {
-	return resolveEcoConfigPathWithServerBundleDir(options, currentServerGraphDir(), currentServerGraphSourceConfig());
+	return resolveEcoConfigPathWithServerBundleDir(options, undefined);
 }
 
 /**
- * @param sourceConfig - The source config the graph in `serverBundleDir` was built from; defaults to the running
- * graph's own record.
+ * Resolves the config of an app that runs from the emitted server graph `graph`.
+ *
+ * @remarks
+ * The graph's emitted config is the config: the source file must not load beside the graph's modules. A
+ * `configFile` must name the source config the graph was built from, and anything else fails, naming both files,
+ * since under the `ecopages` CLI the config is the file the CLI resolves. `ECOPAGES_CONFIG_FILE` still precedes the
+ * emitted config, which the CLI uses to pin it.
  */
-export function resolveEcoConfigPathFromServerBundle(
-	options: ResolveEcoConfigPathOptions,
-	serverBundleDir: string,
-	sourceConfig = currentServerGraphDir() === serverBundleDir ? currentServerGraphSourceConfig() : undefined,
-): string {
-	const resolvedPath = resolveEcoConfigPathWithServerBundleDir(options, serverBundleDir, sourceConfig);
+export function resolveEcoConfigPathFromServerBundle(options: ResolveEcoConfigPathOptions, graph: ServerGraph): string {
+	const resolvedPath = resolveEcoConfigPathWithServerBundleDir(options, graph);
 	if (!resolvedPath) throw new Error('Ecopages config path was unexpectedly unresolved.');
 	return resolvedPath;
 }
@@ -147,8 +135,7 @@ function resolveExplicitConfigPath(
 
 function resolveEcoConfigPathWithServerBundleDir(
 	options: ResolveEcoConfigPathOptions,
-	serverBundleDir: string | undefined,
-	sourceConfig?: string,
+	graph: ServerGraph | undefined,
 ): string | undefined {
 	const cwd = options.cwd ?? path.cwd();
 	const required = options.required ?? true;
@@ -156,8 +143,8 @@ function resolveEcoConfigPathWithServerBundleDir(
 	const explicitPath = resolveExplicitConfigPath(
 		options,
 		cwd,
-		resolveRunningServerBundleConfigPath(serverBundleDir),
-		sourceConfig,
+		resolveRunningServerBundleConfigPath(graph),
+		graph?.sourceConfig,
 	);
 	if (explicitPath) {
 		const resolved = path.resolve(cwd, explicitPath);

@@ -315,22 +315,22 @@ describe('createServerGraphPlugins', () => {
 		expect(fileFor(after, 'app')).not.toBe(fileFor(before, 'app'));
 	});
 
-	it("writes the graph's directory and build id into its copy of core", async () => {
+	it('binds every createApp the graph imports to the graph itself', async () => {
 		const root = createRoot();
 		write(
 			root,
 			'node_modules/@ecopages/core/package.json',
-			JSON.stringify({ name: '@ecopages/core', type: 'module' }),
+			JSON.stringify({ name: '@ecopages/core', type: 'module', exports: { './create-app': './create-app.js' } }),
 		);
 		write(
 			root,
-			'node_modules/@ecopages/core/src/deployment/emitted-deployment.ts',
-			'export const emittedServerGraph = undefined;\n',
+			'node_modules/@ecopages/core/create-app.js',
+			"export const createAppFromServerGraph = (graph, options) => ({ graph, options });\nexport const kept = 'kept';\n",
 		);
 		write(
 			root,
 			'app.ts',
-			"import { emittedServerGraph } from './node_modules/@ecopages/core/src/deployment/emitted-deployment.ts';\nexport default emittedServerGraph;\n",
+			"import { createApp, kept } from '@ecopages/core/create-app';\nexport default { app: await createApp({ port: 1 }), kept };\n",
 		);
 
 		const files = await buildGraph(
@@ -341,9 +341,15 @@ describe('createServerGraphPlugins', () => {
 		const app = await import(path.toFileUrl(path.join(root, 'out', fileFor(files, 'app'))).href);
 
 		expect(app.default).toEqual({
-			serverDir: `${path.toNative(path.join(root, 'out'))}${path.sep}`,
-			buildId: 'build-1',
-			sourceConfig: '../site.config.ts',
+			app: {
+				graph: {
+					dir: `${path.toNative(path.join(root, 'out'))}${path.sep}`,
+					buildId: 'build-1',
+					sourceConfig: path.toNative(path.join(root, 'site.config.ts')),
+				},
+				options: { port: 1 },
+			},
+			kept: 'kept',
 		});
 	});
 

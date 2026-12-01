@@ -41,10 +41,10 @@ export type ServerGraphBuildOptions = {
 	 */
 	scanEntryGraph?: (file: string) => void;
 	appRoot: string;
-	/** Id written into the graph's copy of core and shared with the other manifests. */
+	/** Id the graph records about itself, shared with the other manifests. */
 	buildId?: string;
 	/**
-	 * The source config the graph is built from, relative to the graph's directory, written into its copy of core so a
+	 * The source config the graph is built from, relative to the graph's directory, which the graph records so a
 	 * `createApp({ configFile })` naming another file fails instead of being ignored.
 	 */
 	sourceConfig?: string;
@@ -73,40 +73,10 @@ export const FIXED_SERVER_GRAPH_ENTRY_FILES: Readonly<Record<string, string>> = 
 	'eco.config': 'eco.config.mjs',
 };
 
-const EMITTED_SERVER_GRAPH_MODULE_PATTERN = /\/src\/deployment\/emitted-deployment\.[cm]?[jt]s$/u;
-const CORE_PACKAGE_NAME = '@ecopages/core';
+/** The graph's own module, which stands in for `@ecopages/core/create-app` in every module of the graph. */
+const SERVER_GRAPH_MODULE_ID = '\0ecopages:server-graph';
 
-const packageNames = new Map<string, string | undefined>();
-
-function nearestPackageName(file: string): string | undefined {
-	let dir = path.dirname(file);
-	while (true) {
-		if (packageNames.has(dir)) return packageNames.get(dir);
-		const manifest = path.join(dir, 'package.json');
-		if (fileSystem.exists(manifest)) {
-			const name = (JSON.parse(fileSystem.readFileSync(manifest).toString()) as { name?: string }).name;
-			packageNames.set(dir, name);
-			return name;
-		}
-		const parent = path.dirname(dir);
-		if (parent === dir) return undefined;
-		dir = parent;
-	}
-}
-
-/**
- * True for the metadata module of the copy of core the graph bundles.
- *
- * @remarks
- * Matched by its place in the `@ecopages/core` package, not by this file's own path: the CLI that prepares the
- * graph may load another copy of core than the app installs, and the graph bundles the app's.
- */
-function isEmittedServerGraphModule(id: string): boolean {
-	const file = path.resolve(fromRolldownModuleId(id));
-	return EMITTED_SERVER_GRAPH_MODULE_PATTERN.test(file) && nearestPackageName(file) === CORE_PACKAGE_NAME;
-}
-
-/** Placeholder the metadata module carries until its chunk renders, so no other transform rewrites the URL. */
+/** Placeholder the graph's module carries until its chunk renders, so no transform rewrites the URL. */
 const GRAPH_ROOT_URL_PLACEHOLDER = '__ECOPAGES_SERVER_GRAPH_ROOT_URL__';
 
 const PARSER_LANGUAGES = ['js', 'jsx', 'ts', 'tsx'] as const;
@@ -277,25 +247,47 @@ function createEntryGraphCollectorPlugin(collect: (file: string) => void): Rolld
 }
 
 /**
- * Writes the graph's own directory and build id into its copy of `deployment/emitted-deployment.ts`.
+ * Binds every `createApp` the graph's modules import to the graph itself.
  *
  * @remarks
- * The URL is inserted when that one chunk renders, after every transform, so no other module's output changes and no
- * transform rewrites `import.meta.url` for it. It climbs from the chunk's own file to the output root.
+ * Each import of `@ecopages/core/create-app` resolves to the graph's own module, which re-exports it with a
+ * `createApp` that hands the graph to `createAppFromServerGraph`: its directory, read from the module's own emitted
+ * URL, so it holds wherever the graph moves, its build id and its source config. The URL climbs from the chunk's own
+ * file to the output root, inserted when that one chunk renders, after every transform. Core stays one package that every
+ * graph shares, so a wrapper that imports `app.mjs`, or two apps in one host process, each read their own graph from
+ * the module that created them, with no launcher or process state.
  */
-function createServerGraphMetadataPlugin(options: ServerGraphBuildOptions): RolldownPlugin {
+function createServerGraphBindingPlugin(options: ServerGraphBuildOptions): RolldownPlugin {
+	const sourceConfig = options.sourceConfig
+		? `fileURLToPath(new URL(${JSON.stringify(options.sourceConfig)}, root))`
+		: 'undefined';
+	const source = [
+		"import { fileURLToPath } from 'node:url';",
+		"import { createAppFromServerGraph } from '@ecopages/core/create-app';",
+		"export * from '@ecopages/core/create-app';",
+		`const root = ${GRAPH_ROOT_URL_PLACEHOLDER};`,
+		`const graph = { dir: fileURLToPath(root), buildId: ${JSON.stringify(options.buildId)}, sourceConfig: ${sourceConfig} };`,
+		'export function createApp(options) {',
+		'\treturn createAppFromServerGraph(graph, options);',
+		'}',
+		'',
+	].join('\n');
 	return {
-		name: 'ecopages-server-graph-metadata',
-		load(id) {
-			if (!isEmittedServerGraphModule(id)) return null;
-			return [
-				"import { fileURLToPath } from 'node:url';",
-				`export const emittedServerGraph = { serverDir: fileURLToPath(${GRAPH_ROOT_URL_PLACEHOLDER}), buildId: ${JSON.stringify(options.buildId)}, sourceConfig: ${JSON.stringify(options.sourceConfig)} };`,
-				'',
-			].join('\n');
+		name: 'ecopages-server-graph-binding',
+		resolveId: {
+			filter: { id: /^@ecopages\/core\/create-app$/u },
+			handler(_source, importer) {
+				return importer === SERVER_GRAPH_MODULE_ID ? null : SERVER_GRAPH_MODULE_ID;
+			},
+		},
+		load: {
+			filter: { id: /^\0ecopages:server-graph$/u },
+			handler() {
+				return { code: source, moduleSideEffects: false };
+			},
 		},
 		renderChunk(code, chunk) {
-			if (!chunk.facadeModuleId || !isEmittedServerGraphModule(chunk.facadeModuleId)) return null;
+			if (chunk.facadeModuleId !== SERVER_GRAPH_MODULE_ID) return null;
 			const toRoot = path.relative(path.dirname(chunk.fileName), '.') || '.';
 			return {
 				code: code.replaceAll(
@@ -455,7 +447,7 @@ export function createServerGraphPlugins(options: ServerGraphBuildOptions): Roll
 	}
 	return [
 		createViewReferencePlugin(options),
-		createServerGraphMetadataPlugin(options),
+		createServerGraphBindingPlugin(options),
 		createServerWorkerEntriesPlugin(),
 		createImportMetaResolvePlugin(),
 		createModuleSignaturePlugin(),

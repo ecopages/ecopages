@@ -36,7 +36,6 @@ import {
 } from '../build/app-build-manifest-runtime.ts';
 import { emitProductionServerModules, shouldBuildPagesUnifiedGraph } from '../build/cache/pages-unified-graph-build.ts';
 import { getServerGraphViewPaths } from '../build/server/server-modules-manifest.ts';
-import { currentServerGraphDir } from '../deployment/server-graph.ts';
 import {
 	clearProductionPageBrowserGraphSession,
 	getPlannedRouteKey,
@@ -448,7 +447,7 @@ export class StaticSiteGenerator {
 		errorPageLoaders?: ErrorPageLoaders;
 	}): Promise<void> {
 		if (
-			currentServerGraphDir() ||
+			requireAppRuntime(this.appConfig).serverGraph ||
 			requireAppRuntime(this.appConfig).productionServerModules ||
 			!shouldBuildPagesUnifiedGraph()
 		) {

@@ -2,7 +2,7 @@ import { path } from '@ecopages/file-system/path';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { finalizeEcoPagesConfig } from './assembly/finalize-config.ts';
 import { resolveEcoConfigPath, resolveEcoConfigPathFromServerBundle } from './resolve-eco-config-path.ts';
-import { currentServerGraphDir } from '../deployment/server-graph.ts';
+import type { ServerGraph } from '../deployment/server-graph.ts';
 import type {
 	EcoPagesUserConfig,
 	EcoPagesUserConfigFactory,
@@ -93,23 +93,24 @@ export async function loadEcoPagesUserConfig(
  * state belongs to each caller.
  */
 export async function loadEcoPagesConfig(options: LoadEcoPagesConfigOptions = {}): Promise<EcoPagesAppConfig> {
-	return await loadEcoPagesConfigWithBundleDir(options, currentServerGraphDir());
+	return await loadEcoPagesConfigWithBundleDir(options, undefined);
 }
 
+/** Loads the config of an app that runs from the emitted server graph `graph`: the graph's own `eco.config.mjs`. */
 export async function loadEcoPagesConfigFromServerBundle(
 	options: LoadEcoPagesConfigOptions,
-	serverBundleDir: string,
+	graph: ServerGraph,
 ): Promise<EcoPagesAppConfig> {
-	return await loadEcoPagesConfigWithBundleDir(options, serverBundleDir);
+	return await loadEcoPagesConfigWithBundleDir(options, graph);
 }
 
 async function loadEcoPagesConfigWithBundleDir(
 	options: LoadEcoPagesConfigOptions,
-	serverBundleDir: string | undefined,
+	graph: ServerGraph | undefined,
 ): Promise<EcoPagesAppConfig> {
 	const cwd = resolveLoaderCwd(options.cwd);
-	const configFilePath = serverBundleDir
-		? resolveEcoConfigPathFromServerBundle({ ...options, cwd }, serverBundleDir)
+	const configFilePath = graph
+		? resolveEcoConfigPathFromServerBundle({ ...options, cwd }, graph)
 		: resolveEcoConfigPath({ ...options, cwd });
 	const exported = await loadConfigModule(configFilePath);
 	const userConfig = materializeUserConfig(exported, configFilePath);

@@ -1,31 +1,21 @@
-import { path } from '@ecopages/file-system/path';
-import { emittedServerGraph } from './emitted-deployment.ts';
-
 /**
- * Absolute directory of the emitted server graph this process runs, or `undefined` when it runs from source.
+ * The emitted server graph an app runs from, as the graph records it about itself.
  *
  * @remarks
- * The graph build writes the directory into core's own copy (see `emitted-deployment.ts`), so a wrapper that loads
- * `app.mjs`, or two apps in one host process, need no launcher state.
+ * The graph build binds every `createApp` its modules import to the graph (`createServerGraphBindingPlugin`), so
+ * each app reads its own graph from the module that created it, with no process state: a wrapper that imports
+ * `app.mjs`, or two apps in one host process, need nothing from the launcher.
  */
-export function currentServerGraphDir(): string | undefined {
-	return emittedServerGraph ? path.fromNative(emittedServerGraph.serverDir).replace(/\/$/u, '') : undefined;
-}
-
-/** The build id the graph was emitted with, or `undefined` when core runs from source. */
-export function currentServerGraphBuildId(): string | undefined {
-	return emittedServerGraph?.buildId;
-}
-
-/**
- * Absolute path of the source config the running graph was built from, or `undefined` when core runs from source
- * or the graph emitted no config.
- *
- * @remarks
- * Stored relative to the graph, so it names the same file wherever the deployment moved, as long as the graph and
- * the project keep their relative positions. The file itself need not exist in a deployment.
- */
-export function currentServerGraphSourceConfig(): string | undefined {
-	if (!emittedServerGraph?.sourceConfig) return undefined;
-	return path.resolve(path.fromNative(emittedServerGraph.serverDir), emittedServerGraph.sourceConfig);
-}
+export type ServerGraph = {
+	/** Absolute directory of the emitted graph. */
+	dir: string;
+	/** Id the graph was emitted with, shared with the other manifests of the same build. */
+	buildId?: string;
+	/**
+	 * Absolute path of the source config the graph was built from, or `undefined` when the graph emitted no config.
+	 *
+	 * @remarks
+	 * The file itself need not exist in a deployment: it names the config a `createApp({ configFile })` must name.
+	 */
+	sourceConfig?: string;
+};

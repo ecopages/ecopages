@@ -346,29 +346,37 @@ describe('shared navigation document loading', () => {
 				},
 			);
 
-			it('lets a navigation that starts during a prefetch of a no-store page fetch it again once the prefetch settles', async () => {
-				let release!: () => void;
-				const gate = new Promise<void>((resolve) => {
-					release = resolve;
+			it('lets a navigation that starts during a prefetch of a no-store page request it as soon as the prefetch headers forbid reuse', async () => {
+				let releaseBody!: () => void;
+				const bodyGate = new Promise<void>((resolve) => {
+					releaseBody = resolve;
 				});
 				let visit = 0;
 				const fetchMock = vi.fn(async () => {
 					visit += 1;
 					const current = visit;
-					if (current === 1) await gate;
-					return new Response(`<html><body>visit ${current}</body></html>`, {
+					const encoder = new TextEncoder();
+					const body = new ReadableStream<Uint8Array>({
+						async start(controller) {
+							if (current === 1) await bodyGate;
+							controller.enqueue(encoder.encode(`<html><body>visit ${current}</body></html>`));
+							controller.close();
+						},
+					});
+					return new Response(body, {
 						headers: { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' },
 					});
 				});
 				vi.stubGlobal('fetch', fetchMock);
 
 				const prefetch = fetchNavigationPage(href, { prefetch: true });
-				const navigation = fetchNavigationPage(href);
-				release();
-				const [, page] = await Promise.all([prefetch, navigation]);
+				await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+				const page = await fetchNavigationPage(href);
+				releaseBody();
+				await prefetch;
 
-				expect(fetchMock).toHaveBeenCalledTimes(2);
 				expect(page?.html).toContain('visit 2');
+				expect(fetchMock).toHaveBeenCalledTimes(2);
 			});
 
 			it('lets a navigation that starts during a prefetch of a cacheable page share its response', async () => {

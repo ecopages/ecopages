@@ -289,7 +289,7 @@ To disable prefetching entirely, set `prefetch: false`.
 | `hover`    | Prefetches only when the user hovers over a link.                                                                   |
 | `viewport` | Prefetches links as soon as they enter the viewport using IntersectionObserver.                                     |
 
-A hover or focus prefetch is sent with the browser's default priority, because a click may follow at once, and a click that comes while it is in flight waits for it instead of requesting the page again. A viewport prefetch, or one started with `router.prefetch()`, is sent with low priority, and a click never waits for it.
+A hover or focus prefetch is sent with the browser's default priority, because a click may follow at once. A click that comes while it is in flight waits for its response headers: when the page may be reused, the click waits for the rest and shows it without requesting the page again; when it may not, such as a `no-store` page, the click requests the page itself as soon as the headers say so, which makes a second request. A viewport prefetch, or one started with `router.prefetch()`, is sent with low priority, and a click never waits for it.
 
 #### Priority images
 
@@ -320,7 +320,7 @@ You can override prefetching behavior on individual links:
 
 The router keeps the pages it fetches or prefetches in memory, so a link back to a page renders it without a request. A page whose response carries `Cache-Control: no-store` or an unqualified `no-cache` is never kept: the router fetches it again on every navigation, back and forward included. A page with a `cache: 'dynamic'` [Cache Strategy](/docs/server/caching) is sent `no-store`, so a cart or any other per-request page stays current without `data-eco-reload` on the links to it. An Explicit Route or Endpoint that returns HTML opts out the same way with `Cache-Control: no-store`. A page sent with a positive `max-age`, which is what a `cache: { revalidate: N }` page carries, is kept for N seconds and fetched again after that. A page sent without one, or with `max-age=0` as a Static Page is, stays until the visitor leaves the site.
 
-Hovering a link to a `no-store` page still prefetches it once, because the header is known only from the response, but the router never shows that copy: the click fetches the page again, so a cart shows what it holds at the moment of the click. Set `data-eco-no-prefetch` on links to pages that are costly to render, so a hover does not render them for nothing.
+Hovering a link to a `no-store` page still prefetches it once, because the header is known only from the response, but the router never shows that copy: the click fetches the page again, starting as soon as the prefetch's headers arrive if the hover's request is still in flight, so a cart shows what it holds at the moment of the click. Set `data-eco-no-prefetch` on links to pages that are costly to render, so a hover does not render them for nothing.
 
 The page the visitor lands on is not kept, because a script cannot read the headers of its own document and so cannot tell whether it may be reused. The first link back to it fetches it, and later visits reuse that copy when its response allows. With `prefetch: false` the router keeps no pages at all.
 

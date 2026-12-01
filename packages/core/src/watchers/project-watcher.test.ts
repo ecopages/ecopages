@@ -481,6 +481,29 @@ describe('ProjectWatcher', () => {
 			);
 		});
 
+		test('applies the rest of a batch whose public file collides with a file route, and still reports the clash', async () => {
+			vi.useFakeTimers();
+			Config.additionalWatchPaths = ['**/*.txt'];
+			requireAppRuntime(Config).router = {
+				assertNoPublicAssetClash: () => {
+					throw new Error('src/pages/about.txt.api.ts and src/public/about.txt both claim "/about.txt".');
+				},
+			} as unknown as RouteRegistry;
+			const errors = vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+			const choice = path.resolve(Config.absolutePaths.srcDir, 'choice.txt');
+			const { emit } = await subscribe({ changeDebounceMs: 50 });
+
+			const settled = Promise.all([
+				emit('change', choice),
+				emit('add', path.join(Config.absolutePaths.publicDir, 'about.txt')),
+			]);
+			await vi.advanceTimersByTimeAsync(50);
+			await settled;
+
+			expect(HmrManager.markFilesChanged).toHaveBeenCalledWith(expect.arrayContaining([choice]));
+			expect(errors.mock.calls.flat().join(' ')).toContain('both claim "/about.txt"');
+		});
+
 		test('copies a created public file that collides with a file route, so renaming the route serves it', async () => {
 			const rootDir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'eco-public-clash-')));
 			try {
@@ -735,18 +758,19 @@ describe('ProjectWatcher', () => {
 			expect(Bridge.reload).toHaveBeenCalledOnce();
 		});
 
-		test('reports a processing error to the browser and keeps handling later events', async () => {
+		test('reports a route refresh error to the browser after the rest of the batch, and keeps handling later events', async () => {
 			RefreshCallback.mockRejectedValueOnce(new Error('HMR error'));
 			const { emit } = await subscribe();
 			const filePath = path.join(Config.absolutePaths.pagesDir, 'about.tsx');
 
 			await emit('change', filePath);
 
+			expect(HmrManager.handleFileChanges).toHaveBeenCalledWith([path.resolve(filePath)], { broadcast: true });
 			expect(HmrManager.broadcast).toHaveBeenCalledTimes(1);
 			expect(HmrManager.broadcast).toHaveBeenCalledWith({ type: 'error', message: 'HMR error' });
 			expect(Bridge.error).not.toHaveBeenCalled();
-			expect(HmrManager.handleFileChanges).not.toHaveBeenCalled();
 
+			vi.mocked(HmrManager.handleFileChanges).mockClear();
 			await emit('change', filePath);
 
 			expect(HmrManager.handleFileChanges).toHaveBeenCalledWith([path.resolve(filePath)], { broadcast: true });

@@ -318,8 +318,13 @@ export class ProjectWatcher {
 
 	/**
 	 * Applies one collected batch: mark dirty, refresh routes once, notify once.
+	 *
+	 * @remarks
+	 * A route refresh or public-asset clash error is reported once the rest of the batch is applied, so an unrelated
+	 * file of the same batch is still invalidated and sent to HMR.
 	 */
 	private async processDevFileChanges(changes: DevFileChanges, directoryPaths: string[] = []): Promise<void> {
+		let routeError: unknown;
 		try {
 			const planningContext = this.getInvalidationPlanningContext();
 			const applied = await this.applyFileChanges(changes, planningContext);
@@ -328,8 +333,10 @@ export class ProjectWatcher {
 				return;
 			}
 
-			if (await this.refreshRouteRegistry(applied, directoryPaths)) {
-				return;
+			try {
+				await this.refreshRouteRegistry(applied, directoryPaths);
+			} catch (error) {
+				routeError = error;
 			}
 
 			if (!applied || applied.files.length === 0) {
@@ -339,6 +346,8 @@ export class ProjectWatcher {
 			await this.notifyBatchClientUpdate(await this.restyleStylesheets(applied, planningContext));
 		} catch (error) {
 			this.handleError(error);
+		} finally {
+			if (routeError !== undefined) this.handleError(routeError);
 		}
 	}
 
@@ -393,10 +402,10 @@ export class ProjectWatcher {
 	private async refreshRouteRegistry(
 		applied: AppliedDevFileChanges | undefined,
 		directoryPaths: string[],
-	): Promise<boolean> {
+	): Promise<void> {
 		const refreshDirectoryRoutes = directoryPaths.some((filePath) => this.isRouteDirectoryEvent(filePath));
 		if ((!applied || applied.files.length === 0) && !refreshDirectoryRoutes) {
-			return false;
+			return;
 		}
 
 		let refreshError: unknown;
@@ -409,7 +418,6 @@ export class ProjectWatcher {
 		}
 		await this.copyPublicAssets(applied?.files ?? []);
 		if (refreshError !== undefined) throw refreshError;
-		return !applied || applied.files.length === 0;
 	}
 
 	/**

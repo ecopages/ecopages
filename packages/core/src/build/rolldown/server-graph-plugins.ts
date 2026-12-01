@@ -427,10 +427,35 @@ function createModuleSignaturePlugin(): RolldownPlugin {
 	};
 }
 
+const NODE_WORKER_MODULES = new Set(['node:worker_threads', 'worker_threads']);
+
+/** Whether `program` imports `Worker` from `node:worker_threads` under that name. */
+function importsNodeWorker(program: unknown): boolean {
+	const body = (program as { body?: unknown[] }).body ?? [];
+	return body.some((statement) => {
+		const node = statement as {
+			type?: string;
+			source?: { value?: unknown };
+			specifiers?: Array<{ type?: string; imported?: { name?: string }; local?: { name?: string } }>;
+		};
+		return (
+			node.type === 'ImportDeclaration' &&
+			NODE_WORKER_MODULES.has(String(node.source?.value)) &&
+			(node.specifiers ?? []).some(
+				(specifier) => specifier.imported?.name === 'Worker' && specifier.local?.name === 'Worker',
+			)
+		);
+	});
+}
+
 /**
  * Builds each server `new Worker(new URL('./x', import.meta.url))` as an entry of the graph.
  *
  * @remarks
+ * Only a module that imports `Worker` from `node:worker_threads` makes server Workers: the global `Worker` is the
+ * browser's, as in an `ssr: true` script that starts one only in the browser, and its module may need browser-only
+ * build plugins the server graph does not have.
+ *
  * Node's `worker_threads` loads the emitted file as a module from its extension, so the URL's options are not read.
  * The expression becomes a `URL` object, the argument type Node requires. It runs before the other transforms, so the
  * `import.meta.url` it reads is still the source's, before the config module's `import.meta` is rewritten.
@@ -446,6 +471,7 @@ function createServerWorkerEntriesPlugin(): RolldownPlugin {
 					sourceType: 'module',
 					lang: parserLanguage(meta.moduleType),
 				}).program;
+				if (!importsNodeWorker(program)) return null;
 				let source: MagicString | undefined;
 				for (const url of findWorkerUrls(program, code)) {
 					if ((url.kind !== 'entry' && url.kind !== 'classic') || isUnbundledWorkerUrl(url)) continue;

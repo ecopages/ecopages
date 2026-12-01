@@ -395,6 +395,21 @@ describe('createServerGraphPlugins', () => {
 		});
 	});
 
+	it('leaves a browser Worker the global constructor starts to the browser build', async () => {
+		const root = createRoot();
+		write(root, 'ui.worker.ts', "import { data } from './generated-browser-data.ts';\nexport default data;\n");
+		write(
+			root,
+			'app.ts',
+			"export const start = () => typeof window !== 'undefined' && new Worker(new URL('./ui.worker.ts', import.meta.url), { type: 'module' });\n",
+		);
+
+		const files = await buildGraph(root, { app: path.join(root, 'app.ts') }, graphOptions(root));
+
+		expect(files.get(fileFor(files, 'app'))).toMatch(/new URL\(["']\.\/ui\.worker\.ts["'], import\.meta\.url\)/u);
+		expect([...files.keys()].some((file) => file.startsWith('ui.worker'))).toBe(false);
+	});
+
 	it('builds a server Worker URL as an entry and passes Node a URL object', async () => {
 		const root = createRoot();
 		write(root, 'worker.ts', 'export const ready = true;\n');

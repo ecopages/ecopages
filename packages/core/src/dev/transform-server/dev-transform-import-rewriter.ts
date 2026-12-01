@@ -4,7 +4,7 @@ import { fileSystem } from '@ecopages/file-system';
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
 import {
 	isBarePackageImportSpecifier,
-	relativeModuleCandidates,
+	projectModuleCandidates,
 	resolveProjectModulePath,
 } from '../../plugins/tsconfig-import-resolver.ts';
 import { resolveDevTransformModuleUrl } from './dev-transform-url.ts';
@@ -179,8 +179,8 @@ export type BrowserImports = {
 	/** Worker URLs that are not relative literals, which stay as written. */
 	unbundledWorkers: readonly WorkerUrl[];
 	/**
-	 * The files a relative import that resolves to no file would resolve to once one exists, so creating one makes
-	 * the importer compile again.
+	 * The files a project import that resolves to no file would resolve to once one exists, so creating one makes
+	 * the importer compile again; see `projectModuleCandidates`.
 	 */
 	unresolved: readonly string[];
 };
@@ -224,9 +224,7 @@ export function readBrowserImports(code: string, sourcePath: string, projectRoot
 		.filter((site) => !site.isTypeOnly)
 		.map((site) => ({ site, target: resolveImportTarget(site.specifier, normalizedSource, projectRoot) }));
 	const unresolved = imports.flatMap(({ site, target }) =>
-		target === undefined && site.specifier.startsWith('.')
-			? relativeModuleCandidates(normalizedSource, site.specifier.replace(/[?#].*$/u, ''))
-			: [],
+		target === undefined ? projectModuleCandidates(projectRoot, normalizedSource, site.specifier) : [],
 	);
 	return { imports, workers, unbundledWorkers, unresolved };
 }

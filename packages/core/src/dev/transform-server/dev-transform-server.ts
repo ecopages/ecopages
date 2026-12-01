@@ -6,6 +6,7 @@ import { isEcopagesEnvEnabled } from '../../env.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { startupTrace } from '../../diagnostics/startup-trace.ts';
 import { DevTransformBundler, type CompiledDevModule } from './dev-transform-bundler.ts';
+import { clearProjectModuleResolverCaches } from '../../plugins/tsconfig-import-resolver.ts';
 import { collectImportSites } from './dev-transform-import-rewriter.ts';
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
 import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
@@ -258,11 +259,13 @@ export class DevTransformServer {
 	 * inlined, is compiled again, including one still running.
 	 *
 	 * @remarks
-	 * A file that no longer exists is also forgotten: its compiles and its last compiled module are dropped, so a
+	 * The project module resolvers forget their lookups too, since a created or deleted file changes what an import
+	 * resolves to. A file that no longer exists is also forgotten: its compiles and its last compiled module are dropped, so a
 	 * renamed or regenerated module does not keep the outputs of its retired path for the rest of the session.
 	 */
 	invalidateSource(sourcePath: string): void {
 		this.state.fileChanged(sourcePath);
+		clearProjectModuleResolverCaches();
 		if (fileSystem.exists(sourcePath)) return;
 		this.graph.evict(sourcePath);
 		const key = browserModuleKey(sourcePath);

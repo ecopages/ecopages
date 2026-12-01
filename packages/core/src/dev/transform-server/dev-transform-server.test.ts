@@ -1576,10 +1576,28 @@ describe('DevTransformServer', () => {
 			expect(await vendor?.text()).toMatch(/marker = ["']lib-a["']/u);
 		});
 
-		it.each(['./child.ts', './child'])(
-			'serves an import %s of a module created after its importer compiled at the created module URL',
-			async (specifier) => {
-				const rootDir = createApp('dev-transform-created-import', []);
+		it.each([
+			{ specifier: './child.ts', setup: () => {} },
+			{ specifier: './child', setup: () => {} },
+			{
+				specifier: '@/child',
+				setup: (rootDir: string) =>
+					writeSource(rootDir, 'tsconfig.json', '{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}'),
+			},
+			{
+				specifier: '#app/child',
+				setup: (rootDir: string) =>
+					fs.writeFileSync(
+						path.join(rootDir, 'package.json'),
+						JSON.stringify({ name: 'app', type: 'module', imports: { '#app/*': './src/*.ts' } }),
+					),
+			},
+		])(
+			'serves an import $specifier of a module created after its importer compiled at the created module URL',
+			async ({ specifier, setup }) => {
+				/** The resolver returns real paths, so the root is the real one, outside any symlinked temp folder. */
+				const rootDir = path.fromNative(fs.realpathSync(createApp('dev-transform-created-import', [])));
+				setup(rootDir);
 				const script = writeSource(
 					rootDir,
 					'src/app.script.ts',

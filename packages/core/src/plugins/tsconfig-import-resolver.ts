@@ -242,6 +242,18 @@ function getBrowserPackageResolver(
  * The resolvers cache directory lookups and symlink targets, so after a package install a specifier would keep
  * resolving to the file it reached before.
  */
+/**
+ * Clears what the project module resolvers remember about the filesystem.
+ *
+ * @remarks
+ * oxc-resolver caches each lookup, a failed one included, so a file created or deleted after a lookup would keep its
+ * old answer. The dev server clears the caches on every file change.
+ */
+export function clearProjectModuleResolverCaches(): void {
+	for (const resolver of resolverCache.values()) resolver.clearCache();
+	subpathImportResolver.clearCache();
+}
+
 export function clearBarePackageResolverCaches(): void {
 	for (const resolver of browserPackageResolvers.values()) resolver.clearCache();
 }
@@ -340,7 +352,10 @@ export function resolveRelativeModulePath(fromFile: string, specifier: string): 
  * written, then with each resolvable extension, then as a directory's `index` file.
  */
 export function relativeModuleCandidates(fromFile: string, specifier: string): string[] {
-	const targetBase = path.resolve(path.dirname(fromFile), specifier);
+	return moduleFileCandidates(path.resolve(path.dirname(fromFile), specifier));
+}
+
+function moduleFileCandidates(targetBase: string): string[] {
 	return [
 		targetBase,
 		...RESOLVABLE_EXTENSIONS.map((extension) => `${targetBase}${extension}`),
@@ -349,10 +364,72 @@ export function relativeModuleCandidates(fromFile: string, specifier: string): s
 }
 
 /**
- * Resolves a relative or tsconfig path alias import (via oxc-resolver).
+ * The files a project import resolves to once one exists: a relative or absolute path, a tsconfig `paths` alias or a
+ * package `imports` (`#`) specifier, each expanded as {@link relativeModuleCandidates} expands a relative one.
  *
  * @remarks
- * A query or hash on the specifier, such as a module variant, is not part of the file and is dropped.
+ * The dev server records them for an import that resolves to no file, so creating the module compiles the importer
+ * again. A bare package specifier has none: the vendor graph resolves it.
+ */
+export function projectModuleCandidates(projectRoot: string, fromFile: string, moduleSpecifier: string): string[] {
+	const specifier = stripSpecifierQuery(moduleSpecifier);
+	if (specifier.startsWith('.') || path.isAbsolute(specifier)) return relativeModuleCandidates(fromFile, specifier);
+	const targets = specifier.startsWith('#')
+		? subpathImportTargets(fromFile, specifier)
+		: aliasTargets(loadTsconfigResolutionOptions(projectRoot)?.paths ?? {}, specifier);
+	return targets.flatMap(moduleFileCandidates);
+}
+
+/** The targets of a `paths` (or `imports`) map whose key matches `specifier`, with `*` replaced by the matched text. */
+function aliasTargets(map: Readonly<Record<string, readonly string[]>>, specifier: string): string[] {
+	return Object.entries(map).flatMap(([key, targets]) => {
+		const star = key.indexOf('*');
+		if (star === -1) return key === specifier ? [...targets] : [];
+		const [prefix, suffix] = [key.slice(0, star), key.slice(star + 1)];
+		if (!specifier.startsWith(prefix) || !specifier.endsWith(suffix)) return [];
+		const matched = specifier.slice(prefix.length, specifier.length - suffix.length);
+		return targets.map((target) => target.replace('*', matched));
+	});
+}
+
+/** The files the nearest `package.json` `imports` field maps a `#` specifier to, every condition included. */
+function subpathImportTargets(fromFile: string, specifier: string): string[] {
+	for (let directory = path.dirname(path.resolve(fromFile)); ; directory = path.dirname(directory)) {
+		const manifest = path.join(directory, 'package.json');
+		const imports = fileSystem.exists(manifest)
+			? (readJsonFile(manifest) as { imports?: Record<string, unknown> }).imports
+			: undefined;
+		if (imports) {
+			const map = Object.fromEntries(Object.entries(imports).map(([key, value]) => [key, collectStrings(value)]));
+			return aliasTargets(map, specifier).map((target) => path.resolve(directory, target));
+		}
+		if (path.dirname(directory) === directory) return [];
+	}
+}
+
+function collectStrings(value: unknown): string[] {
+	if (typeof value === 'string') return [value];
+	if (Array.isArray(value)) return value.flatMap(collectStrings);
+	if (typeof value === 'object' && value !== null) return Object.values(value).flatMap(collectStrings);
+	return [];
+}
+
+/** A specifier without its query and hash, keeping the `#` that starts a package `imports` specifier. */
+function stripSpecifierQuery(specifier: string): string {
+	return specifier.replace(/(?!^)[?#].*$/u, '');
+}
+
+const subpathImportResolver = new ResolverFactory({
+	conditionNames: ['browser', 'module', 'import', 'default'],
+	extensions: [...RESOLVABLE_EXTENSIONS],
+});
+
+/**
+ * Resolves a relative, tsconfig path alias or package `imports` (`#`) import (via oxc-resolver).
+ *
+ * @remarks
+ * A query or hash on the specifier, such as a module variant, is not part of the file and is dropped; the `#` that
+ * starts a package `imports` specifier is kept.
  * oxc-resolver returns native paths, so a result is converted to forward slashes like every other path core
  * compares; it is already real, since the resolver follows symbolic links.
  */
@@ -362,7 +439,11 @@ export function resolveProjectModulePath(
 	moduleSpecifier: string,
 	options?: { preserveBarrel?: boolean },
 ): string | undefined {
-	const specifier = moduleSpecifier.replace(/[?#].*$/u, '');
+	const specifier = stripSpecifierQuery(moduleSpecifier);
+	if (specifier.startsWith('#')) {
+		const result = subpathImportResolver.sync(path.dirname(fromFile), specifier);
+		return result.path ? path.fromNative(result.path) : undefined;
+	}
 	const prefixes = loadTsconfigPathPrefixes(projectRoot);
 	const isRelative = specifier.startsWith('.');
 	const isPathAlias = matchesTsconfigPathPrefix(specifier, prefixes);

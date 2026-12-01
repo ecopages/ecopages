@@ -430,11 +430,6 @@ export interface IHmrManager {
 	reportBuildError(source: string, message: string): void;
 
 	/**
-	 * Returns an existing emitted HMR script artifact without registering it.
-	 */
-	getResolvedScriptOutput?(entrypointPath: string): ResolvedHmrEntrypoint | undefined;
-
-	/**
 	 * Gets the map of watched files.
 	 */
 	getWatchedFiles(): Map<string, string>;

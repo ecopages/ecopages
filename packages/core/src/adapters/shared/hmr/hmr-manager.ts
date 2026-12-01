@@ -395,24 +395,6 @@ export class HmrManager implements IHmrManager {
 		}
 	}
 
-	/**
-	 * Returns the registered script output when the entrypoint is already tracked for HMR.
-	 *
-	 * @remarks
-	 * Dev-transform scripts use the source path as `outputPath`. A fresh dev session must
-	 * still register the entrypoint so file watchers can invalidate it on change.
-	 */
-	public getResolvedScriptOutput(entrypointPath: string): ResolvedHmrEntrypoint | undefined {
-		const normalizedEntrypoint = path.resolve(entrypointPath);
-		const registered = this.entrypointRegistry.getRegisteredEntrypoints().get(normalizedEntrypoint);
-
-		if (!registered || !fileSystem.exists(registered.outputPath)) {
-			return undefined;
-		}
-
-		return registered;
-	}
-
 	private isPageFile(filePath: string): boolean {
 		return requireAppRuntime(this.appConfig).router?.isPageFile(filePath) ?? false;
 	}

@@ -21,7 +21,6 @@ import { createServerBuildRequest, type ServerBuildRequestInput } from '../runti
 import type { BuildSuccess } from '../contracts/build-contracts.ts';
 import { getBuildEntryOutput } from '../build-graph.ts';
 import { fromRolldownModuleId } from '../rolldown/rolldown-module-id.ts';
-import { collectServerGraphBundlePackages } from '../server-graph-packages.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type { ErrorPageLoaders, StaticRoute } from '../../types/contracts.ts';
 import { contentHash } from '../../utils/content-hash.ts';
@@ -165,7 +164,6 @@ function createServerGraphBuildInput(
 				extensions: integration.extensions,
 				compilesPageModules: Boolean(integration.compilePageModule),
 			})),
-			bundlePackages: collectServerGraphBundlePackages(appConfig, serverEntry.configPath),
 			onViewReference: (file: string) => reported.views.add(file),
 			onSsrScriptEntry: (file: string) => reported.ssrScripts.add(file),
 		},

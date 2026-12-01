@@ -54,6 +54,7 @@ import type {
 	BuildSourcemap,
 } from '../build-adapter.ts';
 
+import { dependsOnCore } from './core-dependents.ts';
 import { createServerGraphPlugins, FIXED_SERVER_GRAPH_ENTRY_FILES } from './server-graph-plugins.ts';
 
 const coreSourceFile = path.fromFileUrl(import.meta.url);
@@ -153,16 +154,17 @@ function createExternalMatcher(
 	const externalPackages = options.externalPackages === true;
 	const contextRoot = options.root ? path.resolve(options.root) : path.cwd();
 
-	const bundlePackages = new Set(options.serverGraph?.bundlePackages ?? []);
+	const bundlesCoreDependents = options.serverGraph !== undefined;
 	return (id: string): boolean => {
 		if (explicitExternals.has(id)) {
 			return true;
 		}
-		if (bundlePackages.has(toPackageRootSpecifier(id))) {
-			return false;
-		}
 		if (!externalPackages || !isPackageImport(id, contextRoot)) {
 			return false;
+		}
+		if (bundlesCoreDependents) {
+			const resolved = tryResolveModule(id, getAppRootRequire(appRootRequireCache, contextRoot));
+			if (resolved && dependsOnCore(resolved)) return false;
 		}
 		return isAppPackageExternal(id, contextRoot, appRootRequireCache);
 	};
@@ -273,20 +275,21 @@ export function createInstalledPackageExternalPlugin(
 	contextRoot: string,
 	outdir: string,
 	reportDir?: string,
-	bundled: readonly string[] = [],
+	bundlesCoreDependents = false,
 ): RolldownPlugin {
 	const coreNames = getCorePackageNames();
-	const bundlePackages = new Set(bundled);
 	const externalIds = new Set<string>();
 	const outsideRootPackages = new Set<string>();
 	let realOutdir: string | undefined;
 	let realContextRoot: string | undefined;
+	const staysExternal = (resolvedPath: string) =>
+		isInstalledCompiledModule(resolvedPath) && !(bundlesCoreDependents && dependsOnCore(resolvedPath));
 	return {
 		name: 'ecopages-installed-package-external',
 		resolveId: {
 			filter: { id: /^[^./\\\0]/u },
 			async handler(id, importer, extraOptions) {
-				if (!isUndeclaredPackageImport(id, contextRoot) || bundlePackages.has(toPackageRootSpecifier(id))) {
+				if (!isUndeclaredPackageImport(id, contextRoot)) {
 					return null;
 				}
 				const packageName = toPackageRootSpecifier(id);
@@ -295,7 +298,7 @@ export function createInstalledPackageExternalPlugin(
 					(importer ? await this.resolve(id, importer, resolveOptions) : null) ??
 					(coreNames.has(packageName) ? await this.resolve(id, coreSourceFile, resolveOptions) : null);
 				const resolvedPath = resolved && !resolved.external ? fromRolldownModuleId(resolved.id) : undefined;
-				if (!resolvedPath || !isInstalledCompiledModule(resolvedPath)) {
+				if (!resolvedPath || !staysExternal(resolvedPath)) {
 					return null;
 				}
 				realOutdir ??= realpathOfDirectory(outdir);
@@ -584,7 +587,7 @@ async function buildRolldownInputPlugins(
 						contextRoot,
 						outdir,
 						options.reportPackagesOutsideRoot === true ? (options.runtimeOutdir ?? outdir) : undefined,
-						options.serverGraph?.bundlePackages,
+						options.serverGraph !== undefined,
 					),
 				]
 			: []),

@@ -25,7 +25,7 @@ sources:
   - packages/core/src/build/runtime/build-environment-options.ts
   - packages/core/src/build/server-graph-launch.ts
   - packages/core/src/adapters/shared/runtime/prepare-server-graph.ts
-  - packages/core/src/build/server-graph-packages.ts
+  - packages/core/src/build/rolldown/core-dependents.ts
   - packages/core/src/build/rolldown/server-graph-plugins.ts
   - packages/core/src/deployment/
   - packages/core/src/adapters/shared/http/dist-file-handler.ts
@@ -92,7 +92,7 @@ The graph is one Rolldown build with `preserveModules`. Its entries are the serv
 - **`import.meta.resolve()` of a package resolves as from the source.** A bundled module, such as an Integration's, that resolves a package the app does not declare gets the relative URL the installed-package plugin gives that package, since an isolated install does not expose it to the graph's directory.
 - **Every module keeps its export signature.** Each module is emitted as a chunk with `preserveSignature: 'strict'`, so a module's file and hash depend only on its source and the files it imports, never on which exports other modules use.
 
-Core and the packages the config imports (its Integrations and Processors, `collectServerGraphBundlePackages`) are bundled even when installed compiled, so the graph holds one core and every Integration uses it. Their own compiled dependencies stay external.
+Core and every package that declares core as a dependency or peer dependency (the Integrations, Processors and packages built on core, `dependsOnCore`) are bundled even when installed compiled, so the graph holds one core and every one of them uses it. Every other package keeps the ordinary rules below.
 
 Once the graph, the route list and the declared server files are at their final paths, `hasRequestTimePage` loads every Filesystem Page. A load failure stops the build, including with `--keep-going` or when a server is already required. The decision reads the evaluated Cache Strategy and middleware, so computed strategies work and a Page can read `serverFiles` beside its emitted module. The app needs a server if it has API handlers, WebSocket handlers, Endpoint files, a Dynamic or revalidating Page, or a Page with middleware. A Page without a declared `cache` uses the app's `cache.defaultStrategy`, including HTML Pages. A static host or `ecopages preview` can serve a static-only build's `dist/client/`.
 
@@ -116,7 +116,7 @@ No file a build writes holds a path of the machine that built it. The deploy man
 
 Core resolves them against the app root at load; a package path resolves from its importing module's folder, as Node resolves it. Why: the deployed folder can move to another machine or directory; only `dist/client/`, `dist/server/` and `node_modules/` must keep their relative positions. A dependency upgrade that moves a package to another store folder, as a pnpm version bump does, resolves the same way.
 
-Server builds pass `externalPackages`. Source code is bundled: the app, workspace packages, TypeScript or JSX packages, and, in the server graph, core and the config's packages. A compiled package the app declares stays a bare import, so Integration renderers and the server graph share one instance (one React). Every other compiled package under a `node_modules` folder stays external as a `./` or `../` path from the output directory to the installed file, written by a `resolveId` hook that resolves it with the `node` and `import` conditions. Why: isolated installs do not expose undeclared packages as bare specifiers, and a compiled package may load files relative to itself (a native binding, a sibling file through `createRequire`), which breaks once bundled into another folder. A chunk written below the output directory that imports such a path fails the build. Exceptions:
+Server builds pass `externalPackages`. Source code is bundled: the app, workspace packages, TypeScript or JSX packages, and, in the server graph, core and the packages that depend on it. A compiled package the app declares stays a bare import, so Integration renderers and the server graph share one instance (one React). Every other compiled package under a `node_modules` folder stays external as a `./` or `../` path from the output directory to the installed file, written by a `resolveId` hook that resolves it with the `node` and `import` conditions. Why: isolated installs do not expose undeclared packages as bare specifiers, and a compiled package may load files relative to itself (a native binding, a sibling file through `createRequire`), which breaks once bundled into another folder. A chunk written below the output directory that imports such a path fails the build. Exceptions:
 
 - `ws`, which needs CommonJS named-export interop, is bundled.
 - A package store whose real path has no `node_modules` segment, and a Yarn Plug'n'Play install (`.zip` archives Node cannot import), are bundled.

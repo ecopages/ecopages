@@ -21,11 +21,6 @@ export type ServerGraphBuildOptions = {
 	/** Id written into the graph's copy of core and shared with the other manifests. */
 	buildId?: string;
 	integrations: readonly { name: string; extensions: readonly string[]; compilesPageModules: boolean }[];
-	/**
-	 * Core and the packages the config imports, bundled even when installed compiled, so the graph owns one core and
-	 * the metadata module below.
-	 */
-	bundlePackages: readonly string[];
 	/** Called with each view the entry imports, so the build can record the explicit views it must prepare. */
 	onViewReference?: (file: string) => void;
 	/**

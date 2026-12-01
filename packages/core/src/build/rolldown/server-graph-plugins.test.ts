@@ -26,7 +26,6 @@ function graphOptions(root: string, overrides: Partial<ServerGraphBuildOptions> 
 		appRoot: root,
 		buildId: 'build-1',
 		integrations: [{ name: 'kitajs', extensions: ['.kita.tsx'], compilesPageModules: false }],
-		bundlePackages: ['@ecopages/core'],
 		...overrides,
 	};
 }

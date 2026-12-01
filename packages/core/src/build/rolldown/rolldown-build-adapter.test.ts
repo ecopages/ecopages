@@ -513,6 +513,46 @@ describe('RolldownBuildAdapter', () => {
 		expect(loaded.trim()).toBe(process.platform === 'win32' ? '\\' : '/');
 	});
 
+	function writeCompiledPackage(name: string, packageJson: Record<string, unknown>): void {
+		const packageDir = path.join(workDir, 'node_modules', name);
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({ name, version: '1.0.0', type: 'module', main: './index.js', ...packageJson }),
+		);
+		writeFileSync(path.join(packageDir, 'index.js'), `export const name = ${JSON.stringify(name)};\n`);
+	}
+
+	test('a server graph build bundles the packages that depend on core and keeps every other package external', async () => {
+		writeAppPackageJson({ dependencies: { 'core-plugin': '1.0.0', 'plain-lib': '1.0.0' } });
+		writeCompiledPackage('core-plugin', { peerDependencies: { '@ecopages/core': '*' } });
+		writeCompiledPackage('plain-lib', {});
+		const entrypoint = writeFixture(
+			'app.ts',
+			"import { name as plugin } from 'core-plugin';\nimport { name as lib } from 'plain-lib';\nexport default [plugin, lib];\n",
+		);
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: { app: entrypoint },
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			preserveModules: true,
+			preserveModulesRoot: workDir,
+			naming: '[name]-[hash].[ext]',
+			root: workDir,
+			writeToDisk: false,
+			serverGraph: { entryPath: entrypoint, appRoot: workDir, integrations: [] },
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		const app = result.outputs.find((output) => path.basename(output.path) === 'app.mjs');
+		expect(app?.content).toContain('from "plain-lib"');
+		expect(app?.content).not.toContain('from "core-plugin"');
+	});
+
 	test('shortens flattened preserved module names from deep pnpm store paths', async () => {
 		const entrypoint = writeFixture('entry.ts', 'export {};\n');
 		const outdir = path.join(workDir, 'dist');

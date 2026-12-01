@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import os from 'node:os';
-import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';

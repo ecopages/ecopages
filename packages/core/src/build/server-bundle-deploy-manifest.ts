@@ -67,7 +67,8 @@ function hashExistingFile(filePath: string | undefined): string | undefined {
 }
 
 /**
- * Writes the deploy manifest beside the server entry.
+ * Writes the deploy manifest beside the server entry, after the `package.json` that makes its chunks ESM, so the
+ * manifest is the last file a build writes.
  *
  * @param options.outputDir - Directory that receives the manifest instead of `<distDir>/server`.
  */
@@ -89,12 +90,12 @@ export function writeServerBundleDeployManifest(
 	};
 	fileSystem.ensureDir(manifestDir);
 	fileSystem.write(
-		path.join(manifestDir, SERVER_BUNDLE_MANIFEST_FILENAME),
-		`${JSON.stringify(payload, null, '\t')}\n`,
-	);
-	fileSystem.write(
 		path.join(manifestDir, SERVER_BUNDLE_PACKAGE_FILENAME),
 		`${JSON.stringify({ type: 'module' }, null, '\t')}\n`,
+	);
+	fileSystem.write(
+		path.join(manifestDir, SERVER_BUNDLE_MANIFEST_FILENAME),
+		`${JSON.stringify(payload, null, '\t')}\n`,
 	);
 }
 

@@ -221,7 +221,9 @@ export class RouteRegistry {
 		const file = path.relative(this.appConfig.absolutePaths.publicDir, assetPath);
 		const match = findRouteMatch(fileMatchers, file.split('/'));
 		if (match) {
-			throw new Error(`${match.route.filePath} and ${assetPath} both claim "/${file}". Rename one of them.`);
+			throw new Error(
+				`${match.route.filePath} and ${assetPath} both claim "/${file}". Delete ${assetPath} if the route replaces it, or rename one of them.`,
+			);
 		}
 	}
 

@@ -47,7 +47,7 @@ A role suffix is `.api`, `.server` or `.script` followed by `.ts`, `.tsx`, `.js`
 - `src/pages/about/team.tsx` → `/about/team`
 - `src/pages/v1.2.html` → `/v1.2`
 
-A dot in the last segment is part of the route. The server treats a path as a file only when it ends in a known static extension, such as `.js`, `.css`, `.png`, or `.html`.
+A dot in the last segment is part of the route, and the build still writes the Page as `<route>.html`: `docs/api.reference.tsx` becomes `docs/api.reference.html`. The server treats a path as a file only when it ends in a known static extension, such as `.js`, `.css`, `.png`, or `.html`.
 
 ---
 
@@ -105,7 +105,7 @@ An `app.ts` catch-all keeps each decoded path segment in an array. A request to 
 ### Route Priority
 
 1. **`app.ts` routes**, then `app.static()` routes
-2. **Filesystem Routes**, the Pages and endpoint files in `src/pages`; a dotted URL is answered only by a route that claims a literal extension, so `/feed.xml` reaches `feed.xml.api.ts` and stays an asset otherwise
+2. **Filesystem Routes**, the Pages and endpoint files in `src/pages`; a URL that ends in a known static extension is answered only by a route that claims that extension, an endpoint such as `feed.xml.api.ts` or a Param with a suffix such as `[slug].md`, so `/feed.xml` reaches `feed.xml.api.ts` and stays an asset otherwise
 3. **Static files** from `public` and the build output
 
 An `app.ts` route registered on an endpoint file's URL keeps the methods it registers, and the file answers the rest. `:slug` and `[slug]` name the same URL.

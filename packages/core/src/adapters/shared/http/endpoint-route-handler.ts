@@ -60,7 +60,7 @@ function readEndpointPaths(module: Record<string, unknown>, route: EndpointFile)
 	if (module.paths === undefined) return undefined;
 	invariant(typeof module.paths === 'function', `${route.filePath}: the endpoint paths export must be a function.`);
 	invariant(
-		hasLiteralRouteExtension(compileSegmentPattern(route.pathname, 'filesystem')),
+		hasLiteralRouteExtension(compileSegmentPattern(route.pathname, 'filesystem'), 'endpoint'),
 		`${route.filePath}: an endpoint that exports paths needs a literal file extension in its route.`,
 	);
 	return module.paths as EndpointPaths;

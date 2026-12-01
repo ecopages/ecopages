@@ -114,7 +114,7 @@ type RouteMatcher = {
 function createRouteMatchers(routes: readonly TemplateRoute[]): RouteMatcher[] {
 	return routes.map((route) => {
 		const pattern = compileSegmentPattern(route.pathname, 'filesystem');
-		return { route, pattern, claimsFileExtension: hasLiteralRouteExtension(pattern) };
+		return { route, pattern, claimsFileExtension: hasLiteralRouteExtension(pattern, route.role) };
 	});
 }
 

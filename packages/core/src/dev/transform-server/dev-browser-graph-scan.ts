@@ -1,5 +1,6 @@
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
+import { TsconfigCache, transformSync } from 'rolldown/utils';
 
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
 import {
@@ -37,7 +38,9 @@ const PAGE_ENTRY_EXTENSIONS = new Set([...BROWSER_MODULE_EXTENSIONS, '.md']);
  * Enumerates the bare package imports of the app's browser modules before the dev server answers.
  *
  * @remarks
- * The scan reads each entry file and follows its static imports through project modules, stopping at
+ * The scan compiles each entry file's TypeScript and JSX as the dev transform does, so imports the compile adds,
+ * such as a JSX runtime, are enumerated and imports used only as types are not, and follows the static imports
+ * of the output through project modules, stopping at
  * what the browser never reaches: a bare specifier itself (the vendor build follows its own imports), a
  * Node builtin, a `.server.` Role Suffix, and project files that are not browser module source. Every bare
  * import is recorded as a vendor entry, whatever file it resolves to, since the dev transform sends each one to
@@ -59,6 +62,7 @@ export async function scanBrowserGraphEntries(options: {
 		unreadable: [] as string[],
 	};
 	const pending = [...new Set(options.entryFiles.map((file) => path.resolve(file)))];
+	const tsconfigs = new TsconfigCache();
 
 	while (pending.length > 0) {
 		const modulePath = pending.pop();
@@ -66,7 +70,7 @@ export async function scanBrowserGraphEntries(options: {
 		if (!fileSystem.exists(modulePath)) continue;
 
 		const sourceHash = fileSystem.hash(modulePath);
-		const sites = readModuleImportSites(modulePath);
+		const sites = readModuleImportSites(modulePath, tsconfigs);
 		if (!sites) {
 			scan.unreadable.push(modulePath);
 			continue;
@@ -84,18 +88,44 @@ export async function scanBrowserGraphEntries(options: {
 }
 
 /** The import sites of one module, or `undefined` when the scan cannot read its imports. */
-function readModuleImportSites(modulePath: string): readonly ImportSite[] | undefined {
+function readModuleImportSites(modulePath: string, tsconfigs: TsconfigCache): readonly ImportSite[] | undefined {
 	const source = readModuleSource(modulePath);
 	if (source === undefined) return undefined;
 	try {
-		const code = isMdxDocument(modulePath) ? extractMdxEsm(source) : source;
+		if (isMdxDocument(modulePath)) {
+			const esm = extractMdxEsm(source);
+			if (esm === undefined) return undefined;
+			const parsed = parseModuleSource(modulePath, esm, {
+				lang: path.extname(modulePath) === '.mdx' ? 'tsx' : 'ts',
+			});
+			if (parsed.errors.length > 0) return undefined;
+			return collectImportSites(parsed.program);
+		}
+		const code = compileModuleSource(modulePath, source, tsconfigs);
 		if (code === undefined) return undefined;
-		const parsed = parseModuleSource(modulePath, code, { lang: parseLang(modulePath) });
-		if (parsed.errors.length > 0) throw new Error(parsed.errors[0]?.message ?? 'unparsable module');
+		const parsed = parseModuleSource(modulePath, code, { lang: 'js' });
+		if (parsed.errors.length > 0) return undefined;
 		return collectImportSites(parsed.program);
 	} catch {
 		return undefined;
 	}
+}
+
+/**
+ * Compiles a module's TypeScript and JSX as the dev transform's build does, or returns `undefined` when it does
+ * not compile.
+ *
+ * @remarks
+ * The served module is the compile's output, not the source, so its imports are what the scan enumerates. The
+ * compile adds the JSX runtime import of the `jsxImportSource` the nearest tsconfig or a file pragma names,
+ * whichever Integration renders the module, and drops imports used only as types. Both read the tsconfig the
+ * same way, since Rolldown resolves it for each file by default. Helpers are external because the build inlines
+ * the ones it needs instead of importing them. Imports an Integration's own plugins add are not seen here: the
+ * Integration declares them through `getVendorEntries`.
+ */
+function compileModuleSource(modulePath: string, source: string, tsconfigs: TsconfigCache): string | undefined {
+	const compiled = transformSync(modulePath, source, { tsconfig: true, helpers: { mode: 'External' } }, tsconfigs);
+	return compiled.errors.length > 0 ? undefined : compiled.code;
 }
 
 /**
@@ -132,10 +162,6 @@ function recordEntrySource(
 	resolveDir: string,
 ): void {
 	entrySources.set(`${specifier}\0${resolveDir}`, { specifier, resolveDir });
-}
-
-function parseLang(modulePath: string): 'ts' | 'tsx' {
-	return path.extname(modulePath).endsWith('x') ? 'tsx' : 'ts';
 }
 
 function readModuleSource(modulePath: string): string | undefined {

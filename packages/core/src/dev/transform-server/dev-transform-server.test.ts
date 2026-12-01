@@ -952,7 +952,43 @@ describe('DevTransformServer', () => {
 			expect(persisted).toContain('kept-lib');
 		});
 
-		it('fails an unchanged scanned module whose compile imports a package the scan did not enumerate', async () => {
+		it.each([
+			['the tsconfig', '{"compilerOptions":{"jsx":"react-jsx","jsxImportSource":"fixture-jsx"}}', ''],
+			['a pragma', '{"compilerOptions":{"jsx":"react-jsx"}}', '/** @jsxImportSource fixture-jsx */\n'],
+		])(
+			'serves an unchanged scanned module whose JSX compile imports the runtime %s names, from the warmup build',
+			async (_source, tsconfig, pragma) => {
+				const rootDir = createTempRoot('dev-transform-warmup-jsx-runtime');
+				fs.writeFileSync(
+					path.join(rootDir, 'package.json'),
+					JSON.stringify({ name: 'warmup-jsx-runtime', type: 'module' }),
+				);
+				fs.writeFileSync(path.join(rootDir, 'tsconfig.json'), tsconfig);
+				writeFixturePackage(rootDir, 'fixture-jsx', "export const marker = 'fixture-jsx';\n");
+				fs.writeFileSync(
+					path.join(rootDir, 'node_modules', 'fixture-jsx', 'jsx-runtime.js'),
+					"export const jsx = (type, props) => ({ type, props, runtime: 'fixture-jsx' });\n",
+				);
+				const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+				const server = new DevTransformServer({ appConfig: config });
+				const script = path.join(config.absolutePaths.srcDir, 'widget.script.tsx');
+				fs.mkdirSync(path.dirname(script), { recursive: true });
+				fs.writeFileSync(script, `${pragma}export const widget = <span>widget</span>;\n`);
+				const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
+
+				await server.warmupBrowserGraph({ entryFiles: [script] });
+				const buildsDuringWarmup = vendorBuildsUnder(bundle, rootDir);
+
+				const response = await server.tryHandleRequest(
+					new Request(`http://localhost${server.registerModule(script)}`),
+				);
+				expect(response?.status).toBe(200);
+				expect(await response?.text()).toMatch(/\/assets\/vendors\/fixture-jsx[^'"]*jsx-runtime[^'"]*\.js/u);
+				expect(vendorBuildsUnder(bundle, rootDir)).toBe(buildsDuringWarmup);
+			},
+		);
+
+		it('fails an unchanged scanned module whose Integration plugin imports a package no contributor declares', async () => {
 			const rootDir = createTempRoot('dev-transform-warmup-strict');
 			fs.writeFileSync(
 				path.join(rootDir, 'package.json'),
@@ -961,13 +997,28 @@ describe('DevTransformServer', () => {
 			writeFixturePackage(rootDir, 'known-lib', "export const marker = 'known-lib';\n");
 			writeFixturePackage(rootDir, 'unknown-lib', "export const marker = 'unknown-lib';\n");
 			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
-			const server = new DevTransformServer({ appConfig: config });
-			const script = path.join(config.absolutePaths.srcDir, 'widget.script.tsx');
+			const script = path.join(config.absolutePaths.srcDir, 'widget.script.ts');
+			const server = new DevTransformServer({
+				appConfig: config,
+				contributors: [
+					{
+						ownsModule: (sourcePath) => sourcePath === script,
+						getModulePlugins: async () => [
+							{
+								name: 'adds-undeclared-import',
+								setup(build) {
+									build.onLoad({ filter: /widget\.script\.ts$/u }, (args) => ({
+										contents: `import 'unknown-lib';\n${fs.readFileSync(args.path, 'utf8')}`,
+										loader: 'ts',
+									}));
+								},
+							},
+						],
+					},
+				],
+			});
 			fs.mkdirSync(path.dirname(script), { recursive: true });
-			fs.writeFileSync(
-				script,
-				"/** @jsxImportSource unknown-lib */\nimport { marker } from 'known-lib';\nexport const widget = <span>{marker}</span>;\n",
-			);
+			fs.writeFileSync(script, "import { marker } from 'known-lib';\nexport const widget = marker;\n");
 
 			await server.warmupBrowserGraph({ entryFiles: [script] });
 

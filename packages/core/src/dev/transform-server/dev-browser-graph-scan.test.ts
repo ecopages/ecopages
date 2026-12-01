@@ -135,6 +135,31 @@ describe('scanBrowserGraphEntries', () => {
 		expect([...scan.visited.keys()].map((visitedPath) => path.basename(visitedPath))).toEqual(['index.tsx']);
 	});
 
+	it('enumerates the JSX runtime import the compile adds, from the tsconfig or a pragma', async () => {
+		const rootDir = createAppRoot('dev-scan-jsx-runtime');
+		fs.writeFileSync(
+			path.join(rootDir, 'tsconfig.json'),
+			'{"compilerOptions":{"jsx":"react-jsx","jsxImportSource":"page-lib"}}',
+		);
+		fs.mkdirSync(path.join(rootDir, 'src', 'components'), { recursive: true });
+		fs.writeFileSync(
+			path.join(rootDir, 'src', 'components', 'card.script.tsx'),
+			"import { badge } from './badge.tsx';\nexport const card = <div>{badge}</div>;\n",
+		);
+		fs.writeFileSync(
+			path.join(rootDir, 'src', 'components', 'badge.tsx'),
+			'/** @jsxImportSource other-lib */\nexport const badge = <span>badge</span>;\n',
+		);
+
+		const scan = await scanBrowserGraphEntries({
+			projectRoot: rootDir,
+			entryFiles: [path.join(rootDir, 'src', 'components', 'card.script.tsx')],
+		});
+
+		expect(sourceLabels(scan, 'src/components')).toEqual(['other-lib/jsx-runtime', 'page-lib/jsx-runtime']);
+		expect(scan.unreadable).toEqual([]);
+	});
+
 	it('enumerates a bare import of a package stylesheet or data file, which the dev server vendors like any package file', async () => {
 		const rootDir = createAppRoot('dev-scan-package-files');
 		fs.mkdirSync(path.join(rootDir, 'src', 'pages'), { recursive: true });

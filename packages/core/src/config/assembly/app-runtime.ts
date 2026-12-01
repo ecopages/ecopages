@@ -119,7 +119,7 @@ export interface AppRuntime {
 	 * starts.
 	 *
 	 * @remarks
-	 * `ecopages build` prepares both before it emits the server graph into `dist/server/` (`runServerGraphCommand`),
+	 * `ecopages build` prepares both before it emits the server graph into `dist/server/` (`prepareServerGraphEntry`),
 	 * so the build the graph's app runs skips them once, instead of emptying the graph and setting the Processors up
 	 * twice.
 	 */

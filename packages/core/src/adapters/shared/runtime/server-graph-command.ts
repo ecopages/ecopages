@@ -12,7 +12,11 @@ import { createBuildAdapter, setupAppRuntimePlugins } from '../../../build/build
 import { emitProductionServerModules } from '../../../build/cache/pages-unified-graph-build.ts';
 import { writeProductionRouteList } from '../../../build/production-route-list.ts';
 import { copyDeclaredServerFiles } from '../../../build/copy-server-files.ts';
-import { getServerBundleOutputPaths } from '../../../build/server-bundle-deploy-manifest.ts';
+import {
+	getServerBundleOutputPaths,
+	SERVER_BUNDLE_MANIFEST_FILENAME,
+} from '../../../build/server-bundle-deploy-manifest.ts';
+import { SERVER_MODULES_MANIFEST_FILENAME } from '../../../build/server/server-modules-manifest.ts';
 import { assertBuildSucceeded } from '../../../build/build-log.ts';
 import { getBuildEntryOutput } from '../../../build/build-graph.ts';
 import { resolveTranspileOptions } from '../../../build/runtime/build-environment-options.ts';
@@ -97,8 +101,54 @@ async function loadConfigGraph(sourceConfig: string, outdir: string): Promise<Ec
 	return await loadEcoPagesConfig({ configFile, globalScriptResolution: 'browser-build' });
 }
 
+/** What a build leaves behind when its process exits. */
+export type ServerGraphLease = { configGraphDir: string; serverDir?: string; buildId: string };
+
 /**
- * Runs `ecopages build`, or `ecopages preview` without `--serve-only`, in this one process.
+ * Removes what a build made only for itself once its process is done: the config graph, and a server graph that holds
+ * no deploy manifest, so a failed or static-only build leaves no `<distDir>/server/`.
+ *
+ * @remarks
+ * Runs when the process exits, after `app.mjs` and whatever it imported later have finished, since a module may
+ * still load a chunk of the graph after `app.start()` returned. A graph with a deploy manifest is a finished build,
+ * even when the preview that served it then failed. A graph another build wrote since (`server-modules.json` names
+ * another build id) is that build's to keep.
+ */
+export function releaseServerGraph(lease: ServerGraphLease): void {
+	if (fileSystem.exists(lease.configGraphDir)) fileSystem.remove(lease.configGraphDir);
+	const { serverDir } = lease;
+	if (!serverDir || !fileSystem.exists(serverDir)) return;
+	if (fileSystem.exists(path.join(serverDir, SERVER_BUNDLE_MANIFEST_FILENAME))) return;
+	const modulesManifest = path.join(serverDir, SERVER_MODULES_MANIFEST_FILENAME);
+	if (fileSystem.exists(modulesManifest)) {
+		const { buildId } = JSON.parse(fileSystem.readFileSync(modulesManifest).toString()) as { buildId?: string };
+		if (buildId !== lease.buildId) return;
+	}
+	fileSystem.remove(serverDir);
+}
+
+/**
+ * Makes `entryPath`, the file the runtime runs as the main module, the graph's `app.mjs`.
+ *
+ * @remarks
+ * The CLI names a placeholder before the config, and so `<distDir>`, is known; the runtime resolves the main module
+ * only after the preloads, and through symbolic links, so `app.mjs` runs as the process's main module, from its own
+ * URL, as the source entry did (`import.meta.main`). On a platform that refuses the link, as Windows does without
+ * the privilege, the entry imports `app.mjs` instead, which then is not the main module.
+ */
+function linkServerGraphEntry(entryPath: string, appEntry: string): void {
+	if (fileSystem.exists(entryPath)) fileSystem.remove(entryPath);
+	try {
+		fileSystem.symlink(appEntry, entryPath);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== 'EPERM') throw error;
+		fileSystem.write(entryPath, `import ${JSON.stringify(path.toFileUrl(appEntry).href)};\n`);
+	}
+}
+
+/**
+ * Prepares `ecopages build`, or `ecopages preview` without `--serve-only`, before the runtime runs the graph's
+ * `app.mjs` as the main module of this one process: a preload, run with `--import` on Node and `--preload` on Bun.
  *
  * @remarks
  * Core is a package of its own that the graph, the config and every Worker share, so the build and the app it builds
@@ -107,62 +157,54 @@ async function loadConfigGraph(sourceConfig: string, outdir: string): Promise<Ec
  * 1. The config graph is built and loaded ({@link loadConfigGraph}); that app is the one the build runs.
  * 2. `<distDir>` is emptied, the Processors are set up, once, and the server graph is emitted into `<distDir>/server`,
  *    with its own `eco.config.mjs` for `ecopages start`. The declared `serverFiles` are copied beside it.
- * 3. The graph's `app.mjs` runs with the command's arguments. Its `createApp` and `loadEcoPagesConfig` take the app
- *    prepared here (`registerPreparedServerGraphApp`), so the build loads no config and sets no Processor up again.
+ * 3. The app is handed to the graph (`registerPreparedServerGraphApp`) and `entryPath` becomes the graph's `app.mjs`
+ *    ({@link linkServerGraphEntry}). The runtime then runs it with the command's arguments; its `createApp` and
+ *    `loadEcoPagesConfig` take the prepared app, so the build loads no config and sets no Processor up again.
  *
  * A module that both the config and the app import is loaded once from each graph in this process: the config's
  * build keeps source `import.meta`, the server graph the emitted one, as `ecopages start` runs it. The graph builds
- * in place, and the build writes its deploy manifest last, so `start` never takes a graph whose build failed. A
- * failure removes the graph.
+ * in place, and the build writes its deploy manifest last, so `start` never takes a graph whose build failed. What
+ * the build made for itself goes when the process exits ({@link releaseServerGraph}).
  */
-export async function runServerGraphCommand(): Promise<void> {
+export async function prepareServerGraphEntry(entryPath: string): Promise<void> {
 	const sourceConfig = resolveCliConfig();
 	const cacheDir = configGraphCacheDir(path.dirname(sourceConfig));
 	removeStaleConfigGraphs(cacheDir);
-	const configGraphDir = path.join(cacheDir, `${process.pid}-${randomUUID()}`);
-	try {
-		await buildFromConfigGraph(sourceConfig, configGraphDir);
-	} finally {
-		if (fileSystem.exists(configGraphDir)) fileSystem.remove(configGraphDir);
-	}
-}
-
-/** Builds from the config graph in `configGraphDir`; resolves once the graph's `app.mjs` finished its build. */
-async function buildFromConfigGraph(sourceConfig: string, configGraphDir: string): Promise<void> {
-	const appConfig = await loadConfigGraph(sourceConfig, configGraphDir);
+	const lease: ServerGraphLease = {
+		configGraphDir: path.join(cacheDir, `${process.pid}-${randomUUID()}`),
+		buildId: randomUUID(),
+	};
+	process.once('exit', () => releaseServerGraph(lease));
+	const appConfig = await loadConfigGraph(sourceConfig, lease.configGraphDir);
 	const serverDir = getServerBundleOutputPaths(appConfig).serverOutdir;
-	const entryPath = path.resolve(appConfig.rootDir, resolveEntryFile());
+	const entry = path.resolve(path.cwd(), resolveEntryFile());
 	prepareExportDirectory(appConfig);
+	lease.serverDir = serverDir;
 	const runtime = requireAppRuntime(appConfig);
-	runtime.serverGraph = { dir: serverDir, buildId: randomUUID(), sourceConfig };
-	try {
-		await setupAppRuntimePlugins({ appConfig });
-		runtime.exportPrepared = true;
-		const router = new RouteRegistry({
-			pagesDir: appConfig.absolutePaths.pagesDir,
-			appConfig,
-			origin: appConfig.baseUrl,
-			templatesExt: appConfig.templatesExt,
-			buildMode: true,
-			pageModuleAdapter: {
-				loadPageModule: async () => {
-					throw new Error('Emitting the server graph does not load Pages.');
-				},
+	runtime.serverGraph = { dir: serverDir, buildId: lease.buildId, sourceConfig };
+	await setupAppRuntimePlugins({ appConfig });
+	runtime.exportPrepared = true;
+	const router = new RouteRegistry({
+		pagesDir: appConfig.absolutePaths.pagesDir,
+		appConfig,
+		origin: appConfig.baseUrl,
+		templatesExt: appConfig.templatesExt,
+		buildMode: true,
+		pageModuleAdapter: {
+			loadPageModule: async () => {
+				throw new Error('Emitting the server graph does not load Pages.');
 			},
-		});
-		await router.init();
-		await emitProductionServerModules({
-			appConfig,
-			router,
-			outdir: serverDir,
-			serverEntry: { entryPath, configPath: sourceConfig },
-		});
-		writeProductionRouteList(appConfig, router.templateRoutes);
-		await copyDeclaredServerFiles(appConfig);
-		registerPreparedServerGraphApp(serverDir, appConfig);
-		await import(path.toFileUrl(path.join(serverDir, SERVER_BUNDLE_FILENAME)).href);
-	} catch (error) {
-		if (fileSystem.exists(serverDir)) fileSystem.remove(serverDir);
-		throw error;
-	}
+		},
+	});
+	await router.init();
+	await emitProductionServerModules({
+		appConfig,
+		router,
+		outdir: serverDir,
+		serverEntry: { entryPath: entry, configPath: sourceConfig },
+	});
+	writeProductionRouteList(appConfig, router.templateRoutes);
+	await copyDeclaredServerFiles(appConfig);
+	registerPreparedServerGraphApp(serverDir, appConfig);
+	linkServerGraphEntry(entryPath, path.join(serverDir, SERVER_BUNDLE_FILENAME));
 }

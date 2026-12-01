@@ -93,10 +93,10 @@ afterEach(() => {
 });
 
 describe('ServerStaticBuilder with a Page that needs a server', () => {
-	it('emits the server graph and files once, then writes its deploy manifest when a Page needs a server', async () => {
+	it('emits the server graph and files once, and writes its deploy manifest last when a Page needs a server', async () => {
 		await build(createBuilder(), () => Object.assign(() => '', { cache: 'dynamic' }));
 
-		expect(events).toEqual(['emit', 'files', 'load', 'manifest', 'generate']);
+		expect(events).toEqual(['emit', 'files', 'load', 'generate', 'manifest']);
 	});
 
 	it('leaves a static build alone: no deploy manifest and no second emit', async () => {

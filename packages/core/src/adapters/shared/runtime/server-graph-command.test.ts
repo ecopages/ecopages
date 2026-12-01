@@ -1,9 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { removeStaleConfigGraphs } from './server-graph-command.ts';
+import { releaseServerGraph, removeStaleConfigGraphs } from './server-graph-command.ts';
 
 describe('removeStaleConfigGraphs', () => {
 	let cacheDir: string | undefined;
@@ -34,5 +34,52 @@ describe('removeStaleConfigGraphs', () => {
 		removeStaleConfigGraphs(cacheDir);
 
 		expect(existsSync(cacheDir)).toBe(false);
+	});
+});
+
+describe('releaseServerGraph', () => {
+	let root: string | undefined;
+
+	afterEach(() => {
+		if (root) rmSync(root, { recursive: true, force: true });
+		root = undefined;
+	});
+
+	function graph(files: Record<string, string>): { configGraphDir: string; serverDir: string } {
+		root = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-release-')));
+		const configGraphDir = path.join(root, 'config-graph');
+		const serverDir = path.join(root, 'dist/server');
+		mkdirSync(configGraphDir, { recursive: true });
+		mkdirSync(serverDir, { recursive: true });
+		for (const [name, content] of Object.entries(files)) writeFileSync(path.join(serverDir, name), content);
+		return { configGraphDir, serverDir };
+	}
+
+	it('removes the config graph and a graph of its own build that has no deploy manifest', () => {
+		const lease = { ...graph({ 'server-modules.json': JSON.stringify({ buildId: 'own' }) }), buildId: 'own' };
+
+		releaseServerGraph(lease);
+
+		expect(existsSync(lease.configGraphDir)).toBe(false);
+		expect(existsSync(lease.serverDir)).toBe(false);
+	});
+
+	it('keeps a finished graph, even when what ran after the build failed', () => {
+		const lease = {
+			...graph({ 'server-modules.json': JSON.stringify({ buildId: 'own' }), 'manifest.json': '{}' }),
+			buildId: 'own',
+		};
+
+		releaseServerGraph(lease);
+
+		expect(existsSync(lease.serverDir)).toBe(true);
+	});
+
+	it('keeps a graph that another build wrote since', () => {
+		const lease = { ...graph({ 'server-modules.json': JSON.stringify({ buildId: 'other' }) }), buildId: 'own' };
+
+		releaseServerGraph(lease);
+
+		expect(existsSync(lease.serverDir)).toBe(true);
 	});
 });

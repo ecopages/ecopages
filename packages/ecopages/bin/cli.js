@@ -206,6 +206,7 @@ function runLaunchPlan(launchPlan, options = {}) {
 	}
 
 	child.on('error', (error) => {
+		if (launchPlan.entryDir) fileSystem.remove(launchPlan.entryDir);
 		if (error && error.code === 'ENOENT') {
 			const hint =
 				launchPlan.runtime === 'bun'
@@ -223,6 +224,7 @@ function runLaunchPlan(launchPlan, options = {}) {
 		for (const signal of FORWARDED_SIGNALS) {
 			process.off(signal, forwardSignal);
 		}
+		if (launchPlan.entryDir) fileSystem.remove(launchPlan.entryDir);
 
 		if (options.superviseDevRestarts && code === ECOPAGES_DEV_RESTART_EXIT_CODE) {
 			options.onDevRestart?.();

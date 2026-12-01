@@ -130,7 +130,7 @@ export async function createApp(options: EcopagesAppOptions = {}): Promise<Ecopa
  * Not for app code: the graph build binds every `createApp` its modules import to this function and their own graph
  * (`createServerGraphBindingPlugin`), so the app loads the graph's `eco.config.mjs` and records the graph on its
  * runtime, where the build and the server read it. When `ecopages build` prepared the app for this graph in the same
- * process (`runServerGraphCommand`), the app is that one: its config was loaded and its Processors set up once.
+ * process (`prepareServerGraphEntry`), the app is that one: its config was loaded and its Processors set up once.
  */
 export async function createAppFromServerGraph(
 	graph: ServerGraph,

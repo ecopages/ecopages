@@ -29,6 +29,7 @@ export const fileSystem: FileSystem = {
 	lstat: (path) => target().lstat(path),
 	readdir: (path, options) => target().readdir(path, options),
 	readlink: (path) => target().readlink(path),
+	symlink: (linkTarget, linkPath) => target().symlink(linkTarget, linkPath),
 	mkdtemp: (prefix) => target().mkdtemp(prefix),
 	tempDir: () => target().tempDir(),
 	rename: (source, destination) => target().rename(source, destination),

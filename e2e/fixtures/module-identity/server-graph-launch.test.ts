@@ -1,0 +1,132 @@
+import { spawnSync } from 'node:child_process';
+import { createServer, type AddressInfo, type Server } from 'node:net';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
+import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
+
+const cliPath = fileURLToPath(new URL('../../../packages/ecopages/bin/cli.js', import.meta.url));
+const hasBun = spawnSync('bun', ['--version']).status === 0;
+const runtimes = (hasBun ? ['node', 'bun'] : ['node']) as Array<'node' | 'bun'>;
+
+function run(appDir: string, args: string[]) {
+	return spawnSync(process.execPath, [cliPath, ...args], {
+		cwd: appDir,
+		env: {
+			...process.env,
+			VITEST: '',
+			NODE_ENV: 'production',
+			ECOPAGES_CONFIG_FILE: '',
+			ECOPAGES_HOSTNAME: '127.0.0.1',
+		},
+		encoding: 'utf8',
+		timeout: 180_000,
+	});
+}
+
+/** Leaves the fixture only static Pages, so the build needs no server and writes no `dist/server/`. */
+function makeStaticOnly(appDir: string): void {
+	for (const file of [
+		'src/pages/api',
+		'src/pages/dynamic.kita.tsx',
+		'src/pages/shared.kita.tsx',
+		'src/pages/barrel.kita.tsx',
+	]) {
+		rmSync(path.join(appDir, file), { recursive: true, force: true });
+	}
+	writeFileSync(
+		path.join(appDir, 'app.ts'),
+		"import { createApp } from '@ecopages/core/create-app';\n\nconst app = await createApp();\nawait app.start();\nawait import('./src/lib/report.ts');\n",
+	);
+	writeFileSync(
+		path.join(appDir, 'src/lib/report.ts'),
+		"import { writeFileSync } from 'node:fs';\nimport { join } from 'node:path';\n\nwriteFileSync(join(process.cwd(), 'report.txt'), 'written after the build');\n",
+	);
+}
+
+describe('the server graph build process', () => {
+	const appDirs: string[] = [];
+	const blockers: Server[] = [];
+
+	afterEach(async () => {
+		for (const blocker of blockers.splice(0)) await new Promise<void>((resolve) => blocker.close(() => resolve()));
+		for (const appDir of appDirs.splice(0)) rmSync(appDir, { recursive: true, force: true });
+	});
+
+	function createApp(): string {
+		const appDir = copyFixtureApp(import.meta.dirname);
+		appDirs.push(appDir);
+		return appDir;
+	}
+
+	it.each(runtimes)(
+		'runs app.mjs as the main module, so an entry guarded by import.meta.main builds, on %s',
+		{ timeout: 200_000 },
+		(runtime) => {
+			const appDir = createApp();
+			const entry = path.join(appDir, 'app.ts');
+			writeFileSync(
+				entry,
+				readFileSync(entry, 'utf8').replace('await app.start();', 'if (import.meta.main) await app.start();'),
+			);
+
+			const result = run(appDir, ['build', '--runtime', runtime]);
+
+			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+			expect(existsSync(path.join(appDir, 'dist/server/manifest.json'))).toBe(true);
+			expect(existsSync(path.join(appDir, 'dist/client/other.html'))).toBe(true);
+		},
+	);
+
+	it.each(runtimes)(
+		'lets a static-only entry import from the graph after the build, then removes the graph, on %s',
+		{ timeout: 200_000 },
+		(runtime) => {
+			const appDir = createApp();
+			makeStaticOnly(appDir);
+
+			const result = run(appDir, ['build', '--runtime', runtime]);
+
+			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+			expect(readFileSync(path.join(appDir, 'report.txt'), 'utf8')).toBe('written after the build');
+			expect(existsSync(path.join(appDir, 'dist/server'))).toBe(false);
+			expect(existsSync(path.join(appDir, 'dist/client/other.html'))).toBe(true);
+		},
+	);
+
+	it.each(runtimes)(
+		'keeps a finished build when preview then fails to listen, on %s',
+		{ timeout: 200_000 },
+		async (runtime) => {
+			const appDir = createApp();
+			const blocker = createServer();
+			await new Promise<void>((resolve) => blocker.listen(0, '127.0.0.1', resolve));
+			blockers.push(blocker);
+			const { port } = blocker.address() as AddressInfo;
+
+			const result = run(appDir, ['preview', '--runtime', runtime, '--port', String(port)]);
+
+			expect(result.status, `${result.stdout}\n${result.stderr}`).not.toBe(0);
+			expect(existsSync(path.join(appDir, 'dist/server/manifest.json'))).toBe(true);
+		},
+	);
+
+	it.each(runtimes)(
+		'removes the graph of a build that failed, which never wrote its deploy manifest, on %s',
+		{ timeout: 200_000 },
+		(runtime) => {
+			const appDir = createApp();
+			writeFileSync(
+				path.join(appDir, 'src/pages/broken.kita.tsx'),
+				"import { eco } from '@ecopages/core';\n\nexport default eco.page({\n\trender: () => {\n\t\tthrow new Error('broken page');\n\t},\n});\n",
+			);
+
+			const result = run(appDir, ['build', '--runtime', runtime]);
+
+			expect(result.status, `${result.stdout}\n${result.stderr}`).not.toBe(0);
+			expect(`${result.stdout}\n${result.stderr}`).toContain('broken page');
+			expect(existsSync(path.join(appDir, 'dist/server'))).toBe(false);
+		},
+	);
+});

@@ -47,24 +47,38 @@ describe('launch-plan', () => {
 	}
 
 	describe('createServerGraphLaunchPlan', () => {
-		const serverGraphScript = path.fromFileUrl(import.meta.resolve('./server-graph.js'));
+		const serverGraphPreload = import.meta.resolve('./server-graph-preload.js');
 
 		it.each(['node', 'bun'] as const)(
-			'runs the build and the app in one process with no loader, from the config the CLI chose, on %s',
+			'runs a placeholder entry the preload replaces with the graph app, with no loader, on %s',
 			(runtime) => {
 				const plan = createServerGraphLaunchPlan(
 					['--build'],
 					{ runtime, nodeEnv: 'production', configFile: 'site.config.ts' },
 					'server.ts',
 				);
-
-				expect(plan.env.ECOPAGES_CONFIG_FILE).toBe(path.resolve('site.config.ts'));
-				expect(plan.env.ECOPAGES_ENTRY_FILE).toBe('server.ts');
-				expect(plan.env.ECOPAGES_CLI).toBe('true');
-				expect(plan.commandArgs).toEqual(
-					runtime === 'node' ? [serverGraphScript, '--build'] : ['run', serverGraphScript, '--build'],
-				);
-				expect(plan.command).toBe(runtime === 'node' ? process.execPath : 'bun');
+				try {
+					const entry = plan.env.ECOPAGES_SERVER_GRAPH_ENTRY;
+					expect(entry).toBe(path.join(plan.entryDir, 'app.mjs'));
+					expect(fs.readFileSync(entry, 'utf8')).toContain('preload did not run');
+					expect(plan.env.ECOPAGES_CONFIG_FILE).toBe(path.resolve('site.config.ts'));
+					expect(plan.env.ECOPAGES_ENTRY_FILE).toBe('server.ts');
+					expect(plan.env.ECOPAGES_CLI).toBe('true');
+					expect(plan.commandArgs).toEqual(
+						runtime === 'node'
+							? ['--import', serverGraphPreload, path.toNative(entry), '--build']
+							: [
+									'run',
+									'--preload',
+									path.fromFileUrl(serverGraphPreload),
+									path.toNative(entry),
+									'--build',
+								],
+					);
+					expect(plan.command).toBe(runtime === 'node' ? process.execPath : 'bun');
+				} finally {
+					fs.rmSync(plan.entryDir, { recursive: true, force: true });
+				}
 			},
 		);
 	});

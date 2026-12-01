@@ -208,11 +208,11 @@ export class ServerStaticBuilder {
 	}
 
 	/**
-	 * Removes the server graph of a static-only build, so `<distDir>` holds only the client output.
+	 * Removes the server graph a static-only build emitted in process, so `<distDir>` holds only the client output.
 	 *
 	 * @remarks
-	 * A CLI build runs from the graph it emitted into `<distDir>/server`; by now it has loaded every module it renders
-	 * with, so the folder goes as it does after an in-process build.
+	 * An app that runs from a graph leaves it: the entry may still import from it after `app.start()` returns, so the
+	 * CLI removes it when the process exits (`releaseServerGraph`).
 	 */
 	private discardServerGraph(): void {
 		const { serverOutdir } = getServerBundleOutputPaths(this.appConfig);
@@ -220,7 +220,8 @@ export class ServerStaticBuilder {
 	}
 
 	/**
-	 * Makes the server graph visible to `ecopages start` by writing its deploy manifest last.
+	 * Makes the server graph visible to `ecopages start` by writing its deploy manifest, after every other file of the
+	 * build, so a build that failed or was killed is never taken for a finished one.
 	 *
 	 * @throws When the server entry file does not exist.
 	 */
@@ -322,10 +323,7 @@ export class ServerStaticBuilder {
 			readEndpointHandlers(await dependencies.importServerModule(route.filePath), route);
 		}
 
-		if (buildsServerBundle) {
-			if (!this.serverGraphEmitted) await this.emitServerGraph(dependencies);
-			this.writeServerGraphDeployManifest();
-		}
+		if (buildsServerBundle && !this.serverGraphEmitted) await this.emitServerGraph(dependencies);
 
 		await this.staticSiteGenerator.run({
 			router: dependencies.router,
@@ -338,7 +336,8 @@ export class ServerStaticBuilder {
 		});
 
 		await this.writeAssetLedger(buildsServerBundle);
-		if (!buildsServerBundle) this.discardServerGraph();
+		if (buildsServerBundle) this.writeServerGraphDeployManifest();
+		else if (!runsFromServerGraph) this.discardServerGraph();
 
 		if (isEcopagesEnvEnabled('ECOPAGES_BENCH') && !isEcopagesEnvEnabled('ECOPAGES_BENCH_VERBOSE')) {
 			this.logger.debug('Build completed');

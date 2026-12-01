@@ -6,7 +6,7 @@ order: 8.2
 sources:
   - packages/ecopages/bin/cli.js
   - packages/ecopages/bin/launch-plan.js
-  - packages/ecopages/bin/server-graph.js
+  - packages/ecopages/bin/server-graph-preload.js
   - packages/ecopages/bin/node-require-preload.js
   - packages/ecopages/bin/view-reference-preload.js
   - packages/ecopages/bin/node-version.js
@@ -41,7 +41,7 @@ sequenceDiagram
     L->>L: find dist/server/manifest.json, assert config identity
     L-->>P: run dist/server/app.mjs
   else build, preview
-    L-->>P: server-graph.js, no loader: emits the graph, then runs its app.mjs
+    L-->>P: the preload emits the graph, then app.mjs runs as the main module
   else dev, types
     L-->>P: run the entry file with tsx and the view reference preload
   end
@@ -55,12 +55,12 @@ sequenceDiagram
 | Command | Entry argument | Process |
 | --- | --- | --- |
 | `dev`, `dev:watch` | `--dev` | `app.ts` (or `--entry-file`) through tsx and the preloads; `dev:watch` adds the runtime's `--watch` |
-| `build` | `--build` | `server-graph.js` emits the server graph from the config the CLI resolves into `<distDir>/server/`, then runs its `app.mjs` in the same process; `--keep-going` is forwarded |
+| `build` | `--build` | the preload `server-graph-preload.js` emits the server graph from the config the CLI resolves into `<distDir>/server/`, then runs its `app.mjs` in the same process; `--keep-going` is forwarded |
 | `preview` | `--preview` | the same process as `build`, whose app builds and then serves the static export; `--serve-only` or `ECOPAGES_PREVIEW_SERVE_ONLY` (`isPreviewServeOnly`, read from the environment the app would get) skips the build and serves an existing one |
 | `types` | none | `@ecopages/core/config/write-types`, which loads the config so Processors write their types, then exits |
 | `start` | none | `dist/server/app.mjs` of the one build directory, or `--dist-dir`; no source is loaded |
 
-`build` and `preview` use `createServerGraphLaunchPlan()`: one launch of `server-graph.js` with no loader, which resolves `@ecopages/core/server-graph` from the app, so the build runs on the core the app installs, and calls `runServerGraphCommand()`. It loads the config the CLI resolves (`--config`, `ECOPAGES_CONFIG_FILE` or `eco.config.ts`) from a build of it alone, emits the server graph into `<distDir>/server/`, and runs the graph's `app.mjs` with the command's arguments, so `ecopages build` evaluates `app.ts` once and sets each Processor up once. The graph records the source config it was built from; a `configFile` passed to `createApp()`, or `ECOPAGES_CONFIG_FILE`, in a running graph must name that file or the graph's `eco.config.mjs`, and another one fails, naming both. Why: core is a package the graph shares, so the build, the config and the app run on one core, with exactly the modules `start` serves. See [Build pipeline](/dev/build-pipeline).
+`build` and `preview` use `createServerGraphLaunchPlan()`: one launch with no loader, whose main module is a placeholder in a folder of its own (`entryDir`, removed when the child exits) and whose preload, `--import` on Node and `--preload` on Bun, is `server-graph-preload.js`. The preload resolves `@ecopages/core/server-graph` from the app, so the build runs on the core the app installs, and calls `prepareServerGraphEntry()`. It loads the config the CLI resolves (`--config`, `ECOPAGES_CONFIG_FILE` or `eco.config.ts`) from a build of it alone, emits the server graph into `<distDir>/server/`, and links the placeholder to the graph's `app.mjs`. The runtime resolves the main module after the preloads, and through the link, so `app.mjs` runs as the process's main module with the command's arguments (`import.meta.main` holds, as for `app.ts` from source), and `ecopages build` evaluates `app.ts` once and sets each Processor up once. The graph records the source config it was built from; a `configFile` passed to `createApp()`, or `ECOPAGES_CONFIG_FILE`, in a running graph must name that file or the graph's `eco.config.mjs`, and another one fails, naming both. Why: core is a package the graph shares, so the build, the config and the app run on one core, with exactly the modules `start` serves. See [Build pipeline](/dev/build-pipeline).
 
 `preview` without `--serve-only` is that same process with `--preview`: the app builds, then serves the static export in `dist/client/` and no API route, as preview always has, from the graph it built. With `--serve-only`, `createLaunchPlan()` runs the entry with `--preview --serve-only`.
 

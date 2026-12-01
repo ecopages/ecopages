@@ -13,6 +13,7 @@ import {
 	readdirSync,
 	readFileSync,
 	readlinkSync,
+	symlinkSync,
 	realpathSync,
 	renameSync,
 	rmSync,
@@ -219,6 +220,10 @@ export abstract class BaseFileSystem {
 
 	readlink(filePath: string): string {
 		return path.fromNative(readlinkSync(filePath));
+	}
+
+	symlink(target: string, linkPath: string): void {
+		symlinkSync(path.toNative(target), path.toNative(linkPath), 'file');
 	}
 
 	mkdtemp(prefix: string): string {

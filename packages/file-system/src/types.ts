@@ -196,6 +196,13 @@ export interface FileSystem {
 	readlink(path: string): string;
 
 	/**
+	 * Create a symbolic link at `linkPath` that points at `target`, a file.
+	 * @throws If `linkPath` exists, or the platform refuses to create the link (`EPERM` on Windows without the
+	 * privilege)
+	 */
+	symlink(target: string, linkPath: string): void;
+
+	/**
 	 * Create a uniquely named directory and return its path.
 	 * @param prefix - Path prefix; six random characters are appended to it
 	 */

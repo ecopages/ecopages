@@ -167,6 +167,16 @@ export type ProcessedAsset = {
 	packageRole?: AssetPackageRole;
 	groupedBundle?: GroupedScriptBundle;
 	bundledSourceFilepaths?: string[];
+	/**
+	 * Whether the asset is a URL the dev server resolves, such as a package's vendor URL, which the asset cache never
+	 * keeps.
+	 *
+	 * @remarks
+	 * An install can move the file a package resolves to while no source of the app changes, so a cached URL could
+	 * name a file no build holds. The dev server keeps its own resolutions, so resolving again on each render costs
+	 * no build.
+	 */
+	resolvedByDevServer?: boolean;
 };
 
 export type AssetDefinition =

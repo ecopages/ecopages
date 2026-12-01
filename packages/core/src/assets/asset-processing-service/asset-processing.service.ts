@@ -746,9 +746,11 @@ export class AssetProcessingService {
 	 * @remarks
 	 * Clears the development HTML cache when a page-script asset is stored over an
 	 * existing entry under a new file path, because cached pages embed the previous URL. This
-	 * happens when a grouped bundle is rebuilt for a new member and re-emits its cached siblings.
+	 * happens when a grouped bundle is rebuilt for a new member and re-emits its cached siblings. An asset the dev
+	 * server resolved is not stored; see {@link ProcessedAsset.resolvedByDevServer}.
 	 */
 	private setCachedAsset(dep: AssetDefinition, depKey: string, asset: ProcessedAsset): void {
+		if (asset.resolvedByDevServer) return;
 		const previous = this.cache.get(depKey)?.asset;
 		const isPageScript = dep.packageRole === 'page-script';
 

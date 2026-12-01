@@ -43,6 +43,7 @@ export class NodeModuleScriptProcessor extends BaseScriptProcessor<NodeModuleScr
 			excludeFromHtml: dep.excludeFromHtml,
 			packageRole: dep.packageRole,
 			groupedBundle: dep.groupedBundle,
+			resolvedByDevServer: true,
 		};
 	}
 

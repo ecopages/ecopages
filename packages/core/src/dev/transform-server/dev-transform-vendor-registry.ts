@@ -81,8 +81,6 @@ type VendorGraphBuild = {
 	errors: ReadonlyMap<string, Error>;
 	/** Entries that failed alone while others built; they stay out of later builds of the generation. */
 	failed: ReadonlyMap<string, Error>;
-	/** URLs of this build that a browser has received. */
-	servedUrls: Set<string>;
 	/** When the graph failed as a whole; set only on a build that kept the last good outputs. */
 	failedAt?: number;
 };
@@ -141,8 +139,8 @@ export type DevTransformVendorRegistryOptions = {
 	appConfig: EcoPagesAppConfig;
 	resolveVendorBundlePlugins?: () => Promise<readonly EcoBuildPlugin[]>;
 	/**
-	 * Called when a vendor graph was rebuilt after a browser received output of its previous build that the new
-	 * build changes or drops.
+	 * Called when a vendor graph rebuild changes or drops a file of the previous build, which moves
+	 * {@link DevTransformVendorRegistry.graphVersion}.
 	 *
 	 * @remarks
 	 * A page that keeps the old chunks and loads new ones could hold two copies of one module, so the caller
@@ -237,7 +235,7 @@ export class DevTransformVendorRegistry {
 	 * rewriter reads named imports of it from the default export.
 	 *
 	 * An import whose entry the graph does not hold, because no crawl reached it or its resolution changed since,
-	 * adds the entry and rebuilds the graph; the byte comparison of served files decides whether open pages reload.
+	 * adds the entry and rebuilds the graph; the byte comparison with the previous build decides whether open pages reload.
 	 */
 	resolveVendorImport(specifier: string, importer: string): Promise<VendorImport> {
 		return this.resolveVendorEntry(specifier, resolveImporterDir(importer));
@@ -258,7 +256,7 @@ export class DevTransformVendorRegistry {
 	 * @remarks
 	 * A request for a known entry whose graph is still building, or was invalidated, waits for a build that
 	 * contains it. A chunk is only requested by a file that a finished build served, and a rebuild that changes a
-	 * served file reports a graph change, so a chunk request does not wait. Responses carry `no-cache` and a
+	 * file of the previous build reports a graph change, so a chunk request does not wait. Responses carry `no-cache` and a
 	 * content `ETag`, so browsers revalidate each load and get `304` while `ifNoneMatch` still matches the
 	 * in-memory output.
 	 */
@@ -279,7 +277,6 @@ export class DevTransformVendorRegistry {
 			});
 		}
 
-		found.build.servedUrls.add(found.url);
 		return createVendorResponse(found.url, found.content, ifNoneMatch);
 	}
 
@@ -559,8 +556,8 @@ export class DevTransformVendorRegistry {
 
 	/**
 	 * @remarks
-	 * A file the previous build served and this build left unchanged counts as served by this one too, so a later
-	 * build that changes it still reports the change.
+	 * A build that changes or drops a file of the previous build moves the graph to a new version and reports the
+	 * change, so connected pages reload; one that only adds files keeps the version.
 	 */
 	private commitBuild(graph: VendorGraph, build: VendorGraphBuild): void {
 		const previous = graph.current;
@@ -568,22 +565,9 @@ export class DevTransformVendorRegistry {
 		for (const [entryPath, error] of build.failed) {
 			graph.failed.set(entryPath, error);
 		}
-		if (!previous) {
-			this.persistEntries();
-			return;
-		}
-		for (const [url, content] of previous.outputs) {
-			if (build.outputs.get(url) !== content) {
-				this.graphChanges += 1;
-				break;
-			}
-		}
-		let changed = false;
-		for (const url of previous.servedUrls) {
-			if (previous.outputs.get(url) === build.outputs.get(url)) build.servedUrls.add(url);
-			else changed = true;
-		}
+		const changed = [...(previous?.outputs ?? [])].some(([url, content]) => build.outputs.get(url) !== content);
 		if (changed) {
+			this.graphChanges += 1;
 			this.onVendorGraphChange?.();
 		}
 		this.persistEntries();
@@ -616,7 +600,6 @@ export class DevTransformVendorRegistry {
 				),
 				errors: failed,
 				failed,
-				servedUrls: new Set(),
 			};
 		};
 		const failGraph = (error: Error, entryErrors: ReadonlyMap<string, Error> = new Map()) =>
@@ -704,7 +687,6 @@ export class DevTransformVendorRegistry {
 			commonJsEntryPaths: lastGood?.commonJsEntryPaths ?? new Set(),
 			errors,
 			failed: failure.failed,
-			servedUrls: lastGood?.servedUrls ?? new Set(),
 			failedAt: Date.now(),
 		};
 	}
@@ -799,7 +781,7 @@ export class DevTransformVendorRegistry {
 	 * @remarks
 	 * After {@link DevTransformVendorRegistry.invalidateAll} an entry URL waits for the rebuild, but a chunk or an
 	 * entry URL that is no longer known is still served from the previous build until the rebuild commits, so an
-	 * open page can load its lazy chunks; a rebuild that changes a served file then reloads the page.
+	 * open page can load its lazy chunks; a rebuild that changes a file of the previous build then reloads the page.
 	 */
 	private findBuiltOutput(url: string): VendorOutputLookup {
 		const known = this.entriesByUrl.get(url);

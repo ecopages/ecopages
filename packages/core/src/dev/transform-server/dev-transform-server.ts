@@ -35,7 +35,7 @@ export type DevTransformServerOptions = {
 	onModuleDependencies?: (modulePath: string, dependencies: string[]) => void;
 	/** Called with the error message when a module fails to transpile, before the 500 response is returned. */
 	onTransformError?: (message: string) => void;
-	/** Called when a vendor graph rebuild changes vendor files a browser already loaded, so connected pages can reload. */
+	/** Called when a vendor graph rebuild changes or drops a file of the previous build, so connected pages can reload. */
 	onVendorGraphChange?: () => void;
 };
 

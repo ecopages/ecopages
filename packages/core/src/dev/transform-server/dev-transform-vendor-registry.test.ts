@@ -917,7 +917,7 @@ describe('DevTransformVendorRegistry', () => {
 		expect(importer?.answer).toBe(42);
 	});
 
-	it('reports a change to a file an earlier build served and the build after it kept', async () => {
+	it('reports a change to a file an earlier build held, across a build that kept it', async () => {
 		const { rootDir, modules } = createAppRoot('dev-transform-vendor-served-carry');
 		writePackage(
 			path.join(modules, 'shared-dep'),
@@ -980,7 +980,7 @@ describe('DevTransformVendorRegistry', () => {
 		expect(pluginB.registry).toBe(sharedCore.registry);
 	});
 
-	it('reports a vendor graph change only when a browser loaded output that the rebuild changed', async () => {
+	it('reports a vendor graph change when a rebuild changes a file of the previous build, whether or not a browser loaded it', async () => {
 		const { rootDir, modules } = createAppRoot('dev-transform-vendor-graph-change');
 		writePackage(
 			path.join(modules, 'shared-core'),
@@ -1006,16 +1006,15 @@ describe('DevTransformVendorRegistry', () => {
 		const onVendorGraphChange = vi.fn();
 		const registry = new DevTransformVendorRegistry({ appConfig: config, onVendorGraphChange });
 
-		const pluginA = await registry.resolveVendorUrl('plugin-a');
+		await registry.resolveVendorUrl('plugin-a');
 		await registry.resolveVendorUrl('standalone');
 		expect(onVendorGraphChange).not.toHaveBeenCalled();
 
-		await readVendorGraph(registry, [pluginA]);
 		await registry.resolveVendorUrl('plugin-b');
 		expect(onVendorGraphChange).toHaveBeenCalledTimes(1);
 	});
 
-	it('does not report a vendor graph change when the output a browser loaded stays the same', async () => {
+	it('does not report a vendor graph change when a rebuild keeps every file of the previous build', async () => {
 		const { rootDir, modules } = createAppRoot('dev-transform-vendor-graph-unchanged');
 		for (const name of ['first-lib', 'second-lib']) {
 			writePackage(

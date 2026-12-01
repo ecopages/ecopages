@@ -623,6 +623,30 @@ describe('DevTransformVendorRegistry', () => {
 		expect(persisted).not.toContain('bad-lib');
 	});
 
+	it.each([
+		['the only entry of its graph', ['bad-lib']],
+		['one of entries that all fail alone', ['bad-lib', 'worse-lib']],
+	])('does not persist an entry that fails as %s', async (_case, names) => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-persist-failed-alone');
+		for (const name of names) {
+			writePackage(
+				path.join(modules, name),
+				name,
+				{ type: 'module', module: 'index.js' },
+				{ 'index.js': "export { missing } from './missing.js';\n" },
+			);
+		}
+		vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+
+		await Promise.allSettled(names.map((name) => registry.resolveVendorUrl(name)));
+
+		const file = path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json');
+		const persisted = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+		for (const name of names) expect(persisted).not.toContain(name);
+	});
+
 	it('does not seed an entry whose importer directory no longer exists', async () => {
 		const { rootDir, modules } = createAppRoot('dev-transform-vendor-persisted-gone');
 		writePackage(
@@ -1002,8 +1026,13 @@ describe('DevTransformVendorRegistry', () => {
 
 		expect([...(await readVendorGraph(registry, [builtUrl])).values()].join('\n')).toContain('built-lib-code');
 		const persisted = fs.readFileSync(path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json'), 'utf8');
-		expect(persisted).toContain('built-lib');
-		expect(persisted).toContain('new-lib');
+		if (failResolver) {
+			expect(persisted).toContain('built-lib');
+			expect(persisted).toContain('new-lib');
+		} else {
+			/** Every entry failed when built alone, so none is written for the next start to seed. */
+			expect(persisted).not.toContain('new-lib');
+		}
 
 		const retries = vi.spyOn(BrowserBundleService.prototype, 'bundle');
 		await expect(registry.resolveVendorUrl('new-lib')).rejects.toThrow(/transient/);

@@ -84,6 +84,28 @@ describe('the server graph build process', () => {
 	);
 
 	it.each(runtimes)(
+		'sets process.argv[1] to the real path of app.mjs, so an entry guarded by a process.argv[1] check builds, on %s',
+		{ timeout: 200_000 },
+		(runtime) => {
+			const appDir = createApp();
+			const entry = path.join(appDir, 'app.ts');
+			writeFileSync(
+				entry,
+				`import { fileURLToPath } from 'node:url';\n${readFileSync(entry, 'utf8').replace(
+					'await app.start();',
+					'if (process.argv[1] === fileURLToPath(import.meta.url)) await app.start();',
+				)}`,
+			);
+
+			const result = run(appDir, ['build', '--runtime', runtime]);
+
+			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+			expect(existsSync(path.join(appDir, 'dist/server/manifest.json'))).toBe(true);
+			expect(existsSync(path.join(appDir, 'dist/client/other.html'))).toBe(true);
+		},
+	);
+
+	it.each(runtimes)(
 		'gives app.ts and the modules it imports the import.meta of their emitted files, at build and under start, on %s',
 		{ timeout: 200_000 },
 		async (runtime) => {

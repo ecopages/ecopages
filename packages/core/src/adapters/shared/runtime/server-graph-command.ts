@@ -139,6 +139,8 @@ export function releaseServerGraph(lease: ServerGraphLease): void {
  * module before its preloads run. The folder becomes a link to the graph's directory: a junction on Windows, which
  * needs no privilege, and a symbolic link elsewhere. The runtime reads the entry through it, from the real path, so
  * `app.mjs` runs as the process's main module, from its own URL, as the source entry did (`import.meta.main`).
+ * `process.argv[1]` becomes that real path too, in native form, so a main-module check that compares it with
+ * `fileURLToPath(import.meta.url)` holds, and code that derives paths from it sees the graph, not the placeholder.
  */
 function linkServerGraphEntry(entryPath: string, serverDir: string): void {
 	if (path.basename(entryPath) !== SERVER_BUNDLE_FILENAME) {
@@ -147,6 +149,7 @@ function linkServerGraphEntry(entryPath: string, serverDir: string): void {
 	const entryDir = path.dirname(entryPath);
 	if (fileSystem.exists(entryDir)) fileSystem.remove(entryDir);
 	fileSystem.linkDirectory(serverDir, entryDir);
+	process.argv[1] = path.toNative(fileSystem.realpath(path.join(serverDir, SERVER_BUNDLE_FILENAME)));
 }
 
 /**
@@ -154,15 +157,15 @@ function linkServerGraphEntry(entryPath: string, serverDir: string): void {
  * without building.
  *
  * @remarks
- * Runs when the process exits. `app.mjs` may finish without calling `app.start()`, for example behind an
- * `import.meta.main` check that does not hold; nothing was built then.
+ * Runs when the process exits. `app.mjs` may finish without calling `app.start()`, for example behind a condition
+ * that does not hold under the CLI; nothing was built then.
  */
 function assertServerGraphStarted(serverDir: string): void {
 	if (process.exitCode !== undefined && process.exitCode !== 0) return;
 	if (wasServerGraphStarted(serverDir)) return;
 	const command = process.argv.includes('--preview') ? 'preview' : 'build';
 	appLogger.error(
-		`ecopages ${command}: app.mjs finished, but app.start() never ran, so nothing was built. Call app.start() when the entry runs, outside an import.meta.main check or another condition that does not hold under ecopages ${command}.`,
+		`ecopages ${command}: app.mjs finished, but app.start() never ran, so nothing was built. Call app.start() when the entry runs: check that the condition around it, such as a main-module check or an environment variable, holds under ecopages ${command}.`,
 	);
 	process.exitCode = 1;
 }

@@ -95,8 +95,8 @@ export class DevSession {
 			onRestartRequest: this.options.onDevelopmentRestart,
 			entryWatcherOwnsConfig: entryWatcherOwnsConfig(),
 		});
-		await this.warmupBrowserGraphWhileWatching(this.watcher);
 		await startDevWarmup({ appConfig });
+		await this.warmupBrowserGraphWhileWatching(this.watcher);
 		this.options.configureResponseHandlers();
 
 		this.prewarm = startDevStaticRoutePrewarm({
@@ -122,6 +122,8 @@ export class DevSession {
 	 * @remarks
 	 * The entries are the source files of the Page Filesystem Routes an Integration loads in the browser and
 	 * every `.script.` file under the app source. `requestReadiness` resolves after this, so a request waits for the graph.
+	 * It runs after every Integration's `setup()`, because the scan compiles each module as the server does, with
+	 * plugins an Integration only provides once it is set up, such as React's MDX loader.
 	 *
 	 * The subscription starts with the build so an edit made during it is seen. The graph scan records the
 	 * hash of each module it read, so a module edited afterwards is no longer treated as enumerated and is

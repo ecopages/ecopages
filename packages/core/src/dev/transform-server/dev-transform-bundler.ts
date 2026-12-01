@@ -12,6 +12,15 @@ import type { DevTransformBundleContributor, DevTransformBundleResult } from './
 import { collectBuildEntryInputPaths, getBuildEntryOutput } from '../../build/build-graph.ts';
 import { assertBuildSucceeded } from '../../build/build-log.ts';
 
+/** One module compiled for the browser, before its imports are rewritten to URLs. */
+export type CompiledDevModule = {
+	code: string;
+	/** The contributor whose plugins compiled it, or `undefined` for core's compile alone. */
+	contributor: DevTransformBundleContributor | undefined;
+	/** The module and every file its plugins inlined, which decide the output. */
+	inputs: readonly string[];
+};
+
 export type DevTransformBundlerOptions = {
 	appConfig: EcoPagesAppConfig;
 	contributors?: readonly DevTransformBundleContributor[];
@@ -41,7 +50,8 @@ export class DevTransformBundler {
 		this.contributors.push(contributor);
 	}
 
-	private selectContributor(sourcePath: string, variant?: string): DevTransformBundleContributor | undefined {
+	/** The contributor whose plugins compile `sourcePath` in `variant`, or `undefined` for core's compile alone. */
+	selectContributor(sourcePath: string, variant?: string): DevTransformBundleContributor | undefined {
 		return this.contributors.find((contributor) => contributor.ownsModule?.(sourcePath, variant));
 	}
 
@@ -80,11 +90,15 @@ export class DevTransformBundler {
 		});
 	}
 
-	async transpileModule(
-		sourcePath: string,
-		variant?: string,
-		options?: { enumeratedFrom?: string },
-	): Promise<DevTransformBundleResult> {
+	/**
+	 * Compiles one module to browser ESM, with the plugins the app and its owning contributor apply, and leaves its
+	 * imports as written.
+	 *
+	 * @remarks
+	 * Every bare and project import stays external, so the output is this one module. The startup browser graph scan
+	 * reads the same output the server rewrites and serves, so the two agree on its imports.
+	 */
+	async compileModule(sourcePath: string, variant?: string): Promise<CompiledDevModule> {
 		const normalized = path.resolve(sourcePath);
 		const contributor = this.selectContributor(normalized, variant);
 		const pagePlugins = (await contributor?.getModulePlugins?.(normalized, variant)) ?? [];
@@ -115,14 +129,35 @@ export class DevTransformBundler {
 			throw new Error(`[dev-transform] No transpile output for ${normalized}`);
 		}
 
-		const rewritten = await this.rewriteImports(fileSystem.readFileSync(outputPath), normalized, options);
-
 		const inlinedInputs = collectBuildEntryInputPaths(result, normalized, this.appConfig.rootDir).filter(
 			(filePath) => filePath !== normalized,
 		);
 		return {
-			code: rewritten.code,
-			dependencies: [...new Set([...rewritten.dependencies, ...inlinedInputs])],
+			code: fileSystem.readFileSync(outputPath),
+			contributor,
+			inputs: [normalized, ...new Set(inlinedInputs)],
 		};
+	}
+
+	/** Rewrites the imports of a {@link compileModule} result to URLs, which is what the server serves. */
+	async rewriteCompiledModule(
+		sourcePath: string,
+		compiled: CompiledDevModule,
+		options?: { enumeratedFrom?: string },
+	): Promise<DevTransformBundleResult> {
+		const normalized = path.resolve(sourcePath);
+		const rewritten = await this.rewriteImports(compiled.code, normalized, options);
+		return {
+			code: rewritten.code,
+			dependencies: [...new Set([...rewritten.dependencies, ...compiled.inputs.slice(1)])],
+		};
+	}
+
+	async transpileModule(
+		sourcePath: string,
+		variant?: string,
+		options?: { enumeratedFrom?: string },
+	): Promise<DevTransformBundleResult> {
+		return this.rewriteCompiledModule(sourcePath, await this.compileModule(sourcePath, variant), options);
 	}
 }

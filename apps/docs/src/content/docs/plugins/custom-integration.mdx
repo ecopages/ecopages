@@ -75,7 +75,7 @@ The base contract keeps configuration reads separate from runtime work:
 
 A browser runtime the Integration's generated scripts import, such as a framework package, needs no declaration in production, where it is bundled into the app-wide build like any other import. In development, declare it as described below.
 
-In `ecopages dev`, the vendor graph is built once from what the app's browser modules import statically, before the first response, and afterwards only changes when a file or dependency changes. Discovery reads each module after core's TypeScript and JSX compile, so the JSX runtime the tsconfig names is found without a declaration. Generated code — a script whose source the Integration produces while rendering — and imports the Integration's own build plugins add are invisible to it, so declare every package such code imports through a `DevTransformBundleContributor`:
+In `ecopages dev`, the vendor graph is built once from what the app's browser modules import statically, before the first response, and afterwards only changes when a file or dependency changes. Discovery compiles each module exactly as the dev server serves it, the Integration's build and module plugins included, so a JSX runtime or any import those plugins add is found without a declaration. Generated code — a script whose source the Integration produces while rendering — is invisible to it, so declare every package such code imports through a `DevTransformBundleContributor`:
 
 ```typescript
 import { path } from '@ecopages/file-system/path';
@@ -90,7 +90,6 @@ manager.registerDevTransformContributor({
 
 Every member of a contributor is optional: it declares only what the Integration does, so one that only lists packages leaves out `ownsModule` and `getModulePlugins`, which claim and compile modules.
 
-The same rule covers what the Integration's compiled modules import beyond their source, such as the JSX runtime a transform emits. A browser import nothing declares reaches the server with a clear error naming the importer and the package, instead of rebuilding the graph behind the page.
 
 Discovery starts from every Browser Script and from the Pages the browser loads as modules. Only the Integration knows which those are, so a Page counts only when a contributor's `isBrowserPage(pagePath)` returns `true` for it. An Integration that hydrates its Pages, as React does for each Page and MDX document it renders, returns `true` for them. A Page no contributor claims renders on the server only, so its imports, server-only ones included, never reach the browser's vendor graph:
 

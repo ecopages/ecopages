@@ -12,6 +12,14 @@ import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import { BuildInputDependencyIndex } from '../../build/cache/build-input-dependency-index.ts';
 import { Processor } from '../../plugins/processor.ts';
 import { ScopingProcessor } from '../../__fixtures__/stylesheets/scoping-processor.ts';
+import { defineIntegration } from '../../plugins/define-integration.ts';
+import type { IntegrationPlugin } from '../../plugins/integration-plugin.ts';
+import { StringMarkupRenderer } from '../../route-renderer/orchestration/string-markup-renderer.ts';
+import type { DevTransformBundleContributor } from './types.ts';
+
+class KitaLikeRenderer extends StringMarkupRenderer {
+	name = 'kita-like';
+}
 
 const tempRoots: string[] = [];
 
@@ -1002,45 +1010,143 @@ describe('DevTransformServer', () => {
 			},
 		);
 
-		it('fails an unchanged scanned module whose Integration plugin imports a package no contributor declares', async () => {
-			const rootDir = createTempRoot('dev-transform-warmup-strict');
-			fs.writeFileSync(
-				path.join(rootDir, 'package.json'),
-				JSON.stringify({ name: 'warmup-strict', type: 'module' }),
+		/** Warms up a fresh server on `entryFiles`, requests `requested`, and reports its status and the vendor builds it caused. */
+		async function serveAfterWarmup(
+			rootDir: string,
+			entryFiles: string[],
+			requested: string,
+			options: { integrations?: IntegrationPlugin[]; contributors?: DevTransformBundleContributor[] } = {},
+		): Promise<{ status: number | undefined; code: string; buildsAfterWarmup: number }> {
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: options.integrations ?? [] });
+			const server = new DevTransformServer({ appConfig: config, contributors: options.contributors });
+			const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
+			await server.warmupBrowserGraph({ entryFiles });
+			const buildsDuringWarmup = vendorBuildsUnder(bundle, rootDir);
+			for (const entry of entryFiles) {
+				await server.tryHandleRequest(new Request(`http://localhost${server.registerModule(entry)}`));
+			}
+			const response = await server.tryHandleRequest(
+				new Request(`http://localhost${server.registerModule(requested)}`),
 			);
-			writeFixturePackage(rootDir, 'known-lib', "export const marker = 'known-lib';\n");
-			writeFixturePackage(rootDir, 'unknown-lib', "export const marker = 'unknown-lib';\n");
-			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
-			const script = path.join(config.absolutePaths.srcDir, 'widget.script.ts');
-			const server = new DevTransformServer({
-				appConfig: config,
-				contributors: [
+			return {
+				status: response?.status,
+				code: (await response?.text()) ?? '',
+				buildsAfterWarmup: vendorBuildsUnder(bundle, rootDir) - buildsDuringWarmup,
+			};
+		}
+
+		function createWarmupApp(prefix: string, packages: string[]): string {
+			const rootDir = createTempRoot(prefix);
+			fs.writeFileSync(path.join(rootDir, 'package.json'), JSON.stringify({ name: prefix, type: 'module' }));
+			for (const name of packages) writeFixturePackage(rootDir, name, `export const marker = '${name}';\n`);
+			return rootDir;
+		}
+
+		function writeSource(rootDir: string, file: string, source: string): string {
+			const filePath = path.join(rootDir, file);
+			fs.mkdirSync(path.dirname(filePath), { recursive: true });
+			fs.writeFileSync(filePath, source);
+			return filePath;
+		}
+
+		it("serves a module whose JSX an Integration's extension owns, from the warmup build", async () => {
+			const rootDir = createWarmupApp('dev-transform-warmup-jsx-ownership', ['react-lib', 'kita-lib']);
+			fs.writeFileSync(
+				path.join(rootDir, 'node_modules', 'react-lib', 'jsx-runtime.js'),
+				'export const jsx = () => null;\n',
+			);
+			fs.writeFileSync(
+				path.join(rootDir, 'node_modules', 'kita-lib', 'jsx-runtime.js'),
+				'export const jsx = () => null;\n',
+			);
+			fs.writeFileSync(
+				path.join(rootDir, 'tsconfig.json'),
+				'{"compilerOptions":{"jsx":"react-jsx","jsxImportSource":"react-lib"}}',
+			);
+			const script = writeSource(
+				rootDir,
+				'src/widget.script.ts',
+				"import { badge } from './badge.kita.tsx';\nexport const widget = () => badge;\n",
+			);
+			const badge = writeSource(rootDir, 'src/badge.kita.tsx', 'export const badge = <span />;\n');
+			const kitaLike = defineIntegration({
+				name: 'kita-like',
+				extensions: ['.kita.tsx'],
+				jsxImportSource: 'kita-lib',
+				renderer: KitaLikeRenderer,
+			});
+
+			const served = await serveAfterWarmup(rootDir, [script], badge, { integrations: [kitaLike()] });
+
+			expect(served.status).toBe(200);
+			expect(served.code).toMatch(/\/assets\/vendors\/kita-lib[^'"]*jsx-runtime/u);
+			expect(served.buildsAfterWarmup).toBe(0);
+		});
+
+		it('serves a module whose Integration plugin adds a dynamic import, from the warmup build', async () => {
+			const rootDir = createWarmupApp('dev-transform-warmup-plugin-import', ['lazy-lib']);
+			const page = writeSource(rootDir, 'src/pages/index.mdx', '# Title\n');
+			const contributor: DevTransformBundleContributor = {
+				ownsModule: (sourcePath) => sourcePath === page,
+				getModulePlugins: async () => [
 					{
-						ownsModule: (sourcePath) => sourcePath === script,
-						getModulePlugins: async () => [
-							{
-								name: 'adds-undeclared-import',
-								setup(build) {
-									build.onLoad({ filter: /widget\.script\.ts$/u }, (args) => ({
-										contents: `import 'unknown-lib';\n${fs.readFileSync(args.path, 'utf8')}`,
-										loader: 'ts',
-									}));
-								},
-							},
-						],
+						name: 'compiles-mdx-like',
+						setup(build) {
+							build.onLoad({ filter: /index\.mdx$/u }, () => ({
+								contents:
+									"export const load = () => import('lazy-lib');\nexport default () => 'Title';\n",
+								loader: 'js',
+							}));
+						},
 					},
 				],
-			});
-			fs.mkdirSync(path.dirname(script), { recursive: true });
-			fs.writeFileSync(script, "import { marker } from 'known-lib';\nexport const widget = marker;\n");
+			};
+
+			const served = await serveAfterWarmup(rootDir, [page], page, { contributors: [contributor] });
+
+			expect(served.status).toBe(200);
+			expect(served.code).toMatch(/\/assets\/vendors\/lazy-lib/u);
+			expect(served.buildsAfterWarmup).toBe(0);
+		});
+
+		it('serves the module Worker a script starts, from the warmup build', async () => {
+			const rootDir = createWarmupApp('dev-transform-warmup-worker', ['worker-lib']);
+			const script = writeSource(
+				rootDir,
+				'src/resize.script.ts',
+				"export const worker = new Worker(new URL('./resize.worker.ts', import.meta.url), { type: 'module' });\n",
+			);
+			const worker = writeSource(
+				rootDir,
+				'src/resize.worker.ts',
+				"import { marker } from 'worker-lib';\npostMessage(marker);\n",
+			);
+
+			const served = await serveAfterWarmup(rootDir, [script], worker);
+
+			expect(served.status).toBe(200);
+			expect(served.code).toMatch(/\/assets\/vendors\/worker-lib/u);
+			expect(served.buildsAfterWarmup).toBe(0);
+		});
+
+		it('serves an unchanged module from the output the scan compiled, without compiling it again', async () => {
+			const rootDir = createWarmupApp('dev-transform-warmup-reuse', ['fixture-lib']);
+			const script = writeSource(
+				rootDir,
+				'src/counter.script.ts',
+				"import { marker } from 'fixture-lib';\nexport const count = marker;\n",
+			);
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+			const compile = vi.spyOn(DevTransformBundler.prototype, 'compileModule');
 
 			await server.warmupBrowserGraph({ entryFiles: [script] });
-
 			const response = await server.tryHandleRequest(
 				new Request(`http://localhost${server.registerModule(script)}`),
 			);
-			expect(response?.status).toBe(500);
-			expect(await response?.text()).toContain('unknown-lib');
+
+			expect(response?.status).toBe(200);
+			expect(compile).toHaveBeenCalledOnce();
 		});
 	});
 });

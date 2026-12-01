@@ -15,7 +15,8 @@ import { RESOLVED_ASSETS_DIR } from '../../constants.ts';
 import { compileStylesheetModule } from '../../assets/asset-processing-service/processors/stylesheet/stylesheet-module.ts';
 import { resolveWorkspacePackageWatchRoots } from '../../watchers/workspace-package-watch-roots.ts';
 import { resolveDevTransformModuleSourcePath, resolveDevTransformModuleUrl } from './dev-transform-url.ts';
-import { scanBrowserGraphEntries, type BrowserGraphScan } from './dev-browser-graph-scan.ts';
+import { browserModuleKey, scanBrowserGraphEntries, type BrowserGraphScan } from './dev-browser-graph-scan.ts';
+import type { CompiledDevModule } from './dev-transform-bundler.ts';
 import type { DevTransformBundleContributor } from './types.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 
@@ -139,34 +140,47 @@ export class DevTransformServer {
 	 * response is served from the complete graph and no open page reloads for packages that were there all
 	 * along.
 	 *
-	 * After the warmup, a module whose source is unchanged since the scan is enumerated: an import that
-	 * resolves to an entry the graph does not have fails with the enumeration error instead of rebuilding.
-	 * A module that changed, or one the scan could not read, keeps the previous behaviour and may add
-	 * entries when it is first served.
+	 * The scan compiles each module with {@link DevTransformBundler.compileModule}, the compile the server serves,
+	 * and reads its imports as the rewriter does. A module served later whose inputs are unchanged since the scan,
+	 * and that the same contributor owns, is enumerated: the server rewrites the output the scan compiled, and an
+	 * import that resolves to an entry the graph does not have fails with the enumeration error instead of
+	 * rebuilding. Since both read one output, that error means a vendor resolution changed, not a scan gap. A
+	 * module that changed, or one the scan could not compile, may add entries when it is first served.
 	 */
 	async warmupBrowserGraph(options: { entryFiles: readonly string[] }): Promise<void> {
+		const startedAt = performance.now();
 		const scan = await scanBrowserGraphEntries({
 			projectRoot: this.appConfig.rootDir,
 			entryFiles: options.entryFiles,
+			compileModule: (modulePath, variant) => this.bundler.compileModule(modulePath, variant),
 		});
 		this.browserGraphScan = scan;
 		this.vendorRegistry.addEntrySources(scan.entrySources);
 		if (scan.unreadable.length > 0) {
 			appLogger.warn(
-				`[dev-transform] The browser graph scan could not read ${scan.unreadable.length} module(s); their package imports are discovered on first load:\n${scan.unreadable.join('\n')}`,
+				`[dev-transform] The browser graph scan could not compile ${scan.unreadable.length} module(s); their package imports are discovered on first load:\n${scan.unreadable.map(({ key, error }) => `${key}: ${error}`).join('\n')}`,
 			);
 		}
 		await this.vendorRegistry.prebuildGraphs();
 		appLogger.debug(
-			`[dev-transform] Browser graph warmup enumerated ${scan.entrySources.length} bare imports across ${scan.visited.size} modules (${scan.unreadable.length} unreadable)`,
+			`[dev-transform] Browser graph warmup enumerated ${scan.entrySources.length} bare imports across ${scan.modules.size} modules (${scan.unreadable.length} unreadable) in ${Math.round(performance.now() - startedAt)} ms`,
 		);
 	}
 
-	/** Whether the scan enumerated `sourcePath` and its source is unchanged since. */
-	private enumeratedFrom(sourcePath: string, sourceHash: string): string | undefined {
-		return this.browserGraphScan?.visited.get(path.resolve(sourcePath)) === sourceHash
-			? path.resolve(sourcePath)
-			: undefined;
+	/**
+	 * The output the scan compiled for a module, when it is still the output a compile would give: every input
+	 * hashes as it did, and the same contributor owns the module.
+	 */
+	private scannedCompile(sourcePath: string, variant?: string): CompiledDevModule | undefined {
+		const scanned = this.browserGraphScan?.modules.get(browserModuleKey(sourcePath, variant));
+		if (!scanned) return undefined;
+		if (scanned.compiled.contributor !== this.bundler.selectContributor(path.resolve(sourcePath), variant)) {
+			return undefined;
+		}
+		for (const [input, hash] of scanned.inputHashes) {
+			if (!fileSystem.exists(input) || fileSystem.hash(input) !== hash) return undefined;
+		}
+		return scanned.compiled;
 	}
 
 	/**
@@ -388,11 +402,12 @@ export class DevTransformServer {
 			sourceGeneration !== (this.sourceGenerations.get(normalized) ?? 0) ||
 			!fileSystem.exists(normalized) ||
 			fileSystem.hash(normalized) !== sourceHash;
+		const scanned = isStylesheet ? undefined : this.scannedCompile(normalized, variant);
 		const compile: Promise<{ code: string; dependencies?: string[] }> = isStylesheet
 			? this.compileStylesheet(normalized)
-			: this.bundler.transpileModule(normalized, variant, {
-					enumeratedFrom: this.enumeratedFrom(normalized, sourceHash),
-				});
+			: scanned
+				? this.bundler.rewriteCompiledModule(normalized, scanned, { enumeratedFrom: normalized })
+				: this.bundler.transpileModule(normalized, variant);
 		const promise = compile
 			.then((result) => {
 				if (isStale()) {

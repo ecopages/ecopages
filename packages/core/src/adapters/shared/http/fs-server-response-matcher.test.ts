@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { path } from '@ecopages/file-system/path';
 import { APP_TEST_ROUTES } from '../../../../__fixtures__/constants.ts';
 import { copyFixtureApp } from '../../../../__fixtures__/app/copy-fixture-app.ts';
@@ -1133,19 +1133,28 @@ describe('FileSystemResponseMatcher', () => {
 	});
 
 	describe('props hook', () => {
-		type RecordedContext = Record<string, unknown>;
-		const recorded = globalThis as typeof globalThis & {
-			__ecoRequestPropsContexts?: RecordedContext[];
-			__ecoStaticPropsContexts?: string[][];
-			__ecoRenderPropKeys?: string[][];
-		};
+		const hookLog = path.join(appDir, 'props-hook.log');
+		const recordLine = `const record = (hook, value) => appendFileSync(${JSON.stringify(hookLog)}, \`\${JSON.stringify({ hook, value })}\\n\`);`;
+		/** What the fixture Pages recorded for `hook`, in order. */
+		function recorded(hook: string): unknown[] {
+			if (!existsSync(hookLog)) return [];
+			return readFileSync(hookLog, 'utf8')
+				.split('\n')
+				.filter(Boolean)
+				.map((line) => JSON.parse(line) as { hook: string; value: unknown })
+				.filter((entry) => entry.hook === hook)
+				.map((entry) => entry.value);
+		}
 		const requestPropsFile = path.join(appDir, 'src/pages/request-props/[slug].ts');
 		const staticPropsFile = path.join(appDir, 'src/pages/static-props.ts');
 		mkdirSync(path.dirname(requestPropsFile), { recursive: true });
 		writeFileSync(
 			requestPropsFile,
 			[
+				"import { appendFileSync } from 'node:fs';",
 				"import { createMiddleware, eco } from '@ecopages/core';",
+				'',
+				recordLine,
 				'',
 				"const session = createMiddleware((_ctx, next) => next({ session: { userId: 'u1', token: 'tok-secret' } }));",
 				'',
@@ -1153,7 +1162,7 @@ describe('FileSystemResponseMatcher', () => {
 				"	cache: 'dynamic',",
 				'	middleware: [session],',
 				'	props: async ({ request, params, query, locals }) => {',
-				'		(globalThis.__ecoRequestPropsContexts ??= []).push({',
+				"		record('request-props', {",
 				'			url: request.url,',
 				'			params,',
 				'			query,',
@@ -1162,7 +1171,7 @@ describe('FileSystemResponseMatcher', () => {
 				'		return { userId: locals.session.userId, slug: String(params.slug) };',
 				'	},',
 				'	render: (props) => {',
-				'		(globalThis.__ecoRenderPropKeys ??= []).push(Object.keys(props).sort());',
+				"		record('render', Object.keys(props).sort());",
 				'		return `<p data-user="${props.userId}">${props.slug}</p>`;',
 				'	},',
 				'});',
@@ -1172,15 +1181,18 @@ describe('FileSystemResponseMatcher', () => {
 		writeFileSync(
 			staticPropsFile,
 			[
+				"import { appendFileSync } from 'node:fs';",
 				"import { eco } from '@ecopages/core';",
+				'',
+				recordLine,
 				'',
 				'export default eco.page({',
 				'	props: async (context) => {',
-				'		(globalThis.__ecoStaticPropsContexts ??= []).push(Object.keys(context).sort());',
+				"		record('static-props', Object.keys(context).sort());",
 				"		return { label: 'static' };",
 				'	},',
 				'	render: (props) => {',
-				'		(globalThis.__ecoRenderPropKeys ??= []).push(Object.keys(props).sort());',
+				"		record('render', Object.keys(props).sort());",
 				'		return `<p>${props.label}</p>`;',
 				'	},',
 				'});',
@@ -1189,8 +1201,7 @@ describe('FileSystemResponseMatcher', () => {
 		);
 
 		it("gives a Dynamic Page's props the request, Params, Query and Locals, and render only what props returned", async () => {
-			recorded.__ecoRequestPropsContexts = [];
-			recorded.__ecoRenderPropKeys = [];
+			rmSync(hookLog, { force: true });
 			const matcher = new FileSystemResponseMatcher({
 				appConfig,
 				assetPrefix: appConfig.absolutePaths.distDir,
@@ -1219,8 +1230,8 @@ describe('FileSystemResponseMatcher', () => {
 			expect(response.status).toBe(200);
 			expect(html).toContain('<p data-user="u1">a</p>');
 			expect(html).not.toContain('tok-secret');
-			expect(recorded.__ecoRenderPropKeys).toEqual([['params', 'query', 'slug', 'userId']]);
-			expect(recorded.__ecoRequestPropsContexts).toEqual([
+			expect(recorded('render')).toEqual([['params', 'query', 'slug', 'userId']]);
+			expect(recorded('request-props')).toEqual([
 				{
 					url: 'http://localhost:3000/request-props/a?tab=x',
 					params: { slug: 'a' },
@@ -1231,8 +1242,7 @@ describe('FileSystemResponseMatcher', () => {
 		});
 
 		it("gives a Static Page's props the build context only, render no locals, and does not run props on a cache hit", async () => {
-			recorded.__ecoStaticPropsContexts = [];
-			recorded.__ecoRenderPropKeys = [];
+			rmSync(hookLog, { force: true });
 			const matcher = new FileSystemResponseMatcher({
 				appConfig,
 				assetPrefix: appConfig.absolutePaths.distDir,
@@ -1255,8 +1265,8 @@ describe('FileSystemResponseMatcher', () => {
 			expect(first.headers.get('X-Cache')).toBe('MISS');
 			expect(second.headers.get('X-Cache')).toBe('HIT');
 			expect(await second.text()).toContain('<p>static</p>');
-			expect(recorded.__ecoStaticPropsContexts).toEqual([['appConfig', 'params', 'runtimeOrigin']]);
-			expect(recorded.__ecoRenderPropKeys).toEqual([['label', 'params', 'query']]);
+			expect(recorded('static-props')).toEqual([['appConfig', 'params', 'runtimeOrigin']]);
+			expect(recorded('render')).toEqual([['label', 'params', 'query']]);
 		});
 	});
 

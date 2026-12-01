@@ -214,8 +214,6 @@ describe('loadEcoPagesConfig', () => {
 
 	afterEach(() => {
 		fs.rmSync(tempDir, { recursive: true, force: true });
-		delete (globalThis as { __ecoPluginReads?: () => number }).__ecoPluginReads;
-		delete (globalThis as { __ecoConfigModuleLoads?: number }).__ecoConfigModuleLoads;
 	});
 
 	it('finalizes user config and preserves absolutePaths.config', async () => {
@@ -262,19 +260,19 @@ describe('loadEcoPagesConfig', () => {
 			path.join(path.dirname(path.fromFileUrl(import.meta.url)), '../plugins/processor.ts'),
 		).href;
 		const configPath = path.join(tempDir, 'eco.config.ts');
+		const logPath = path.join(tempDir, 'config.log');
 		const otherRoot = path.join(tempDir, 'other-root');
 		fs.mkdirSync(otherRoot);
 		fs.writeFileSync(
 			configPath,
 			[
-				'globalThis.__ecoConfigModuleLoads = (globalThis.__ecoConfigModuleLoads ?? 0) + 1;',
+				"import { appendFileSync } from 'node:fs';",
 				`import { Processor } from ${JSON.stringify(processorModule)};`,
-				'let reads = 0;',
-				'globalThis.__ecoPluginReads = () => reads;',
+				`appendFileSync(${JSON.stringify(logPath)}, 'load\\n');`,
 				'class CountingProcessor extends Processor {',
 				"  constructor() { super({ name: 'counting' }); }",
 				'  getConfiguredRootDir() { return this.context?.rootDir; }',
-				'  override plugins() { reads += 1; return []; }',
+				`  override plugins() { appendFileSync(${JSON.stringify(logPath)}, 'read\\n'); return []; }`,
 				'  async setup() {}',
 				'}',
 				'export default () => ({ processors: [new CountingProcessor()] });',
@@ -301,8 +299,9 @@ describe('loadEcoPagesConfig', () => {
 		]);
 		expect(firstProcessor.getConfiguredRootDir()).toBe(tempDir);
 		expect(secondProcessor.getConfiguredRootDir()).toBe(otherRoot);
-		expect((globalThis as { __ecoConfigModuleLoads?: number }).__ecoConfigModuleLoads).toBe(1);
-		expect((globalThis as { __ecoPluginReads?: () => number }).__ecoPluginReads?.()).toBe(2);
+		const log = fs.readFileSync(logPath, 'utf8').split('\n');
+		expect(log.filter((line) => line === 'load')).toHaveLength(1);
+		expect(log.filter((line) => line === 'read')).toHaveLength(2);
 	});
 
 	it('rejects reusing mutable plugin instances from an object config for a second app', async () => {

@@ -290,20 +290,33 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 		assert.deepEqual(handler.mock.calls[0], [scriptPath]);
 	});
 
-	test('stamps the vendor graph version into every HTML page it serves', async () => {
+	test('pins every HTML page it serves to the current vendor graph version', async () => {
 		const rootDir = createTempRoot('ecopages-hmr-contract-vendor-graph-stamp');
 		const { manager } = await createAt(rootDir);
 		manager.setEnabled(true);
+		const version = manager.getVendorGraphVersion();
 
 		const html = await (
 			await manager.injectDevClientRuntimes(
-				new Response('<html><head><title>x</title></head><body></body></html>', {
-					headers: { 'Content-Type': 'text/html' },
-				}),
+				new Response(
+					'<html><head><title>x</title><link rel="modulepreload" href="/assets/__eco_vendors__/lib.1.js"></head><body><script type="module" src="/assets/__eco_vendors__/boot.2.js"></script><script type="module" src="/assets/vendors/static-3.js"></script><p>/assets/__eco_vendors__/ in text</p></body></html>',
+					{ headers: { 'Content-Type': 'text/html' } },
+				),
 			)
 		).text();
 
-		assert.ok(html.includes(`<meta name="eco-vendor-graph" content="${manager.getVendorGraphVersion()}">`), html);
+		const head = html.slice(0, html.indexOf('<title>'));
+		assert.ok(head.includes(`<meta name="eco-vendor-graph" content="${version}">`), html);
+		assert.ok(
+			head.includes(
+				`<script type="importmap">{"imports":{"/assets/__eco_vendors__/":"/assets/__eco_vendors__@${version}/"}}</script>`,
+			),
+			html,
+		);
+		assert.ok(html.includes(`href="/assets/__eco_vendors__@${version}/lib.1.js"`), html);
+		assert.ok(html.includes(`src="/assets/__eco_vendors__@${version}/boot.2.js"`), html);
+		assert.ok(html.includes('src="/assets/vendors/static-3.js"'), 'a static vendor file is not pinned');
+		assert.ok(html.includes('<p>/assets/__eco_vendors__/ in text</p>'), html);
 	});
 
 	test('tells a connecting client of a page rendered at another vendor graph version to reload', async () => {

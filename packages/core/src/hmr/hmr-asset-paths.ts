@@ -1,8 +1,9 @@
-import { RESOLVED_ASSETS_DIR } from '../constants.ts';
+import { RESOLVED_ASSETS_DIR, RESOLVED_DEV_VENDORS_DIR } from '../constants.ts';
 
 export const DEV_TRANSFORM_URL_PREFIX = `/${RESOLVED_ASSETS_DIR}/__eco_dev__`;
 
-export const VENDOR_URL_PREFIX = `/${RESOLVED_ASSETS_DIR}/vendors`;
+/** The prefix of the dev vendor graph's URLs; see {@link RESOLVED_DEV_VENDORS_DIR}. */
+export const VENDOR_URL_PREFIX = `/${RESOLVED_DEV_VENDORS_DIR}`;
 
 /**
  * Strips cache-busting query parameters from a browser module URL.

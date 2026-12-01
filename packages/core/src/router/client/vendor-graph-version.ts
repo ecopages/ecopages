@@ -18,12 +18,10 @@ export function readVendorGraphVersion(doc: Document): string | null {
  * Whether a soft navigation from `current` to `next` keeps every loaded module consistent.
  *
  * @remarks
- * A document of another vendor graph version may import files of a build the current page did not load, beside
- * files of the build it did, which could load one package twice. A router makes a full navigation to such a page
- * instead of swapping it in. Documents without a version, as in production, always match.
+ * A dev page is pinned to the vendor files of its version by an import map, which a swap cannot change, so a
+ * document of another version, or one with a version swapped into one without, as a dev page after a production one
+ * on the same origin, gets a full navigation instead. Two documents without a version, as in production, match.
  */
 export function isSameVendorGraph(next: Document, current: Document = document): boolean {
-	const currentVersion = readVendorGraphVersion(current);
-	const nextVersion = readVendorGraphVersion(next);
-	return currentVersion === null || nextVersion === null || currentVersion === nextVersion;
+	return readVendorGraphVersion(current) === readVendorGraphVersion(next);
 }

@@ -18,7 +18,7 @@ test('a cold first visit builds the page packages before its HTML, loads without
 	});
 	const reactCopies = new Set<string>();
 	page.on('response', async (response) => {
-		if (!new URL(response.url()).pathname.startsWith('/assets/vendors/')) return;
+		if (!new URL(response.url()).pathname.startsWith('/assets/__eco_vendors__')) return;
 		const body = await response.text().catch(() => '');
 		if (body.includes('exports.useState =')) reactCopies.add(response.url());
 	});

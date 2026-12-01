@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Page, Response } from '@playwright/test';
 import { test, expect } from '../../app-fixture';
 import { waitForReactHydration } from '../../utils/react-hydration';
 
@@ -34,11 +34,39 @@ test('a page whose vendor files were rebuilt before its HMR socket connected rel
 		socket.connectToServer();
 	});
 	const loads = countDocumentLoads(page);
+	const loadedVendorFiles = new Map<string, string>();
+	const recordVendorFile = async (response: Response) => {
+		const { pathname } = new URL(response.url());
+		if (pathname.startsWith('/assets/__eco_vendors__'))
+			loadedVendorFiles.set(pathname, await response.text().catch(() => ''));
+	};
+	page.on('response', recordVendorFile);
 
 	await page.goto('/identity/provider');
+	await expect(page.getByTestId('identity-link')).toBeVisible();
+	page.off('response', recordVendorFile);
 	const renderedAt = await vendorGraphVersion(page);
 	expect(renderedAt).toBeTruthy();
-	expect((await request.get('/identity')).status()).toBe(200);
+	expect([...loadedVendorFiles.keys()].length).toBeGreaterThan(0);
+	expect(
+		[...loadedVendorFiles.keys()].filter(
+			(pathname) => !pathname.startsWith(`/assets/__eco_vendors__@${renderedAt}/`),
+		),
+		'the page loads only files of the version it was rendered at',
+	).toEqual([]);
+
+	const rebuilt = await request.get('/identity');
+	expect(rebuilt.status()).toBe(200);
+	const rebuiltAt = /name="eco-vendor-graph" content="([^"]+)"/.exec(await rebuilt.text())?.[1];
+	expect(rebuiltAt).toBeTruthy();
+	expect(rebuiltAt).not.toBe(renderedAt);
+	const fetchText = (url: string) => page.evaluate(async (target) => (await fetch(target)).text(), url);
+	let changedFiles = 0;
+	for (const [pathname, body] of loadedVendorFiles) {
+		expect(await fetchText(pathname), `${pathname} keeps the bytes of its version`).toBe(body);
+		if ((await fetchText(pathname.replace(`@${renderedAt}/`, `@${rebuiltAt}/`))) !== body) changedFiles += 1;
+	}
+	expect(changedFiles, 'the rebuild changed a file the page holds').toBeGreaterThan(0);
 	releaseSocket();
 
 	await expect.poll(() => loads.count).toBe(2);

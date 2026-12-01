@@ -195,7 +195,7 @@ flowchart TD
     I["Browser module imports a bare package specifier"] --> M{"Mode"}
     M -- "ecopages dev" --> RW["rewriteModuleImports in the dev transform server"]
     RW --> V["DevTransformVendorRegistry: one prebundled entry per resolved file"]
-    V --> VU["/assets/vendors/specifier.entryhash.js, in memory, no-cache with ETag"]
+    V --> VU["/assets/__eco_vendors__/specifier.entryhash.js, in memory, no-cache with ETag"]
     M -- "ecopages build" --> AB["app-wide Rolldown browser build"]
     AB --> G{"Package at least 10 KiB of source?"}
     G -- yes --> PC["vendor-package-hash.js, content-hashed, immutable"]

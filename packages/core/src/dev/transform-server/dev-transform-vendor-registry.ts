@@ -2,7 +2,8 @@ import { contentHash } from '../../utils/content-hash.ts';
 import { path } from '@ecopages/file-system/path';
 
 import { fileSystem } from '@ecopages/file-system';
-import { RESOLVED_ASSETS_VENDORS_DIR } from '../../constants.ts';
+import { RESOLVED_DEV_VENDORS_DIR } from '../../constants.ts';
+import { VENDOR_URL_PREFIX } from '../../hmr/hmr-asset-paths.ts';
 import { resolveAppBuildPlugins } from '../../build/runtime/build-request-policy.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 import type { BuildFailure, BuildResult } from '../../build/contracts/build-contracts.ts';
@@ -128,6 +129,20 @@ type PersistedVendorEntries = {
 
 type VendorOutputLookup = { build: VendorGraphBuild; url: string; content: string } | { error: Error } | null;
 
+const VENDOR_DIR_PREFIX = `${VENDOR_URL_PREFIX}/`;
+const VENDOR_SNAPSHOT_URL = new RegExp(`^/${escapeRegExp(RESOLVED_DEV_VENDORS_DIR)}@([^/]+)/(.+)$`, 'u');
+
+/**
+ * The URL prefix the files of one vendor graph version are served under: `/assets/__eco_vendors__@<version>/`.
+ *
+ * @remarks
+ * Served modules import vendors at `/assets/__eco_vendors__/<file>`. A dev page maps that prefix to its version's prefix with
+ * an import map, so every vendor file the page loads, statically or lazily, belongs to the version it was rendered at.
+ */
+export function vendorSnapshotUrlPrefix(version: string): string {
+	return `/${RESOLVED_DEV_VENDORS_DIR}@${version}/`;
+}
+
 const BROWSER_FIRST_PACKAGE = '@ecopages/core';
 const BROWSER_FIRST_SPECIFIER = new RegExp(`^${escapeRegExp(BROWSER_FIRST_PACKAGE)}(?:/|$)`, 'u');
 
@@ -150,7 +165,7 @@ export type DevTransformVendorRegistryOptions = {
 };
 
 /**
- * Prebundles bare npm imports into process-local `/assets/vendors/*` files, one code-split Rolldown build per
+ * Prebundles bare npm imports into process-local `/assets/__eco_vendors__/*` files, one code-split Rolldown build per
  * vendor graph.
  *
  * @remarks
@@ -179,6 +194,15 @@ export class DevTransformVendorRegistry {
 	/** Identifies this registry's process, so a version from another dev process never equals one of this. */
 	private readonly instanceId = contentHash(`${process.pid}:${Date.now()}:${Math.random()}`, 8);
 	private graphChanges = 0;
+	/**
+	 * The files of each vendor graph version, by path under the vendors directory, kept for the session.
+	 *
+	 * @remarks
+	 * A build that only adds files extends its version's snapshot, since the files it held are unchanged; a build
+	 * that changes or drops one starts the next version. A page pinned to a version therefore always gets the bytes it
+	 * was rendered against, whatever the graph builds afterwards.
+	 */
+	private readonly snapshots = new Map<string, Map<string, string>>();
 
 	/**
 	 * The version of the vendor files a page loads: it changes whenever a committed build changes or drops a file an
@@ -261,7 +285,11 @@ export class DevTransformVendorRegistry {
 	 * in-memory output.
 	 */
 	async tryHandleVendorRequest(pathname: string, ifNoneMatch?: string | null): Promise<Response | null> {
-		if (!pathname.startsWith(`/${RESOLVED_ASSETS_VENDORS_DIR}/`)) {
+		const snapshot = VENDOR_SNAPSHOT_URL.exec(pathname);
+		if (snapshot) {
+			return this.handleSnapshotRequest(snapshot[1]!, snapshot[2]!, pathname, ifNoneMatch);
+		}
+		if (!pathname.startsWith(VENDOR_DIR_PREFIX)) {
 			return null;
 		}
 
@@ -278,6 +306,36 @@ export class DevTransformVendorRegistry {
 		}
 
 		return createVendorResponse(found.url, found.content, ifNoneMatch);
+	}
+
+	/**
+	 * Serves a file of one vendor graph version.
+	 *
+	 * @remarks
+	 * A file of the current version that no build holds yet, such as a known entry still building, waits for its
+	 * build as an unpinned request does, and is served only if that build kept the version. A file a version never
+	 * held answers `404`: a page pinned to an earlier version does not get a file of a later one.
+	 */
+	private async handleSnapshotRequest(
+		version: string,
+		file: string,
+		pathname: string,
+		ifNoneMatch?: string | null,
+	): Promise<Response> {
+		if (!this.snapshots.get(version)?.has(file) && version === this.graphVersion) {
+			const found = await this.findOutput(`${VENDOR_DIR_PREFIX}${file}`);
+			if (found && 'error' in found) {
+				return new Response(found.error.message, {
+					status: 500,
+					headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' },
+				});
+			}
+		}
+		const content = this.snapshots.get(version)?.get(file);
+		if (content === undefined) {
+			return new Response('Not Found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
+		}
+		return createVendorResponse(pathname, content, ifNoneMatch);
 	}
 
 	/**
@@ -420,7 +478,7 @@ export class DevTransformVendorRegistry {
 		const entry: VendorEntry = {
 			specifier,
 			entryPath,
-			url: `/${RESOLVED_ASSETS_VENDORS_DIR}/${sanitizeSpecifierForFileName(specifier)}.${contentHash(entryPath, 8)}.js`,
+			url: `/${RESOLVED_DEV_VENDORS_DIR}/${sanitizeSpecifierForFileName(specifier)}.${contentHash(entryPath, 8)}.js`,
 			sources: [{ specifier, resolveDir }],
 		};
 		graph.entries.set(entryPath, entry);
@@ -566,10 +624,14 @@ export class DevTransformVendorRegistry {
 			graph.failed.set(entryPath, error);
 		}
 		const changed = [...(previous?.outputs ?? [])].some(([url, content]) => build.outputs.get(url) !== content);
-		if (changed) {
-			this.graphChanges += 1;
-			this.onVendorGraphChange?.();
+		if (changed) this.graphChanges += 1;
+		const snapshot = new Map<string, string>();
+		for (const { current } of this.graphs.values()) {
+			for (const [url, content] of current?.outputs ?? [])
+				snapshot.set(url.slice(VENDOR_DIR_PREFIX.length), content);
 		}
+		this.snapshots.set(this.graphVersion, snapshot);
+		if (changed) this.onVendorGraphChange?.();
 		this.persistEntries();
 	}
 
@@ -744,7 +806,7 @@ export class DevTransformVendorRegistry {
 	/**
 	 * @remarks
 	 * Every output lands in one directory, so the relative imports between entries and chunks resolve under
-	 * `/assets/vendors/` in the browser as they are.
+	 * `/assets/__eco_vendors__/` in the browser as they are.
 	 */
 	private collectOutputs(result: Extract<BuildResult, { success: true }>): Map<string, string> {
 		const outdir = this.resolveOutdir();
@@ -752,7 +814,7 @@ export class DevTransformVendorRegistry {
 		for (const output of result.outputs) {
 			if (typeof output.content !== 'string') continue;
 			const relative = path.relative(outdir, output.path);
-			outputs.set(`/${RESOLVED_ASSETS_VENDORS_DIR}/${relative}`, output.content);
+			outputs.set(`/${RESOLVED_DEV_VENDORS_DIR}/${relative}`, output.content);
 		}
 		return outputs;
 	}

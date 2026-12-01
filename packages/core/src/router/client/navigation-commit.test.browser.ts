@@ -50,7 +50,9 @@ describe('commitNavigationPage', () => {
 		{ current: 'a1.1', next: 'a1.2', swaps: false },
 		{ current: 'a1.1', next: 'b7.1', swaps: false },
 		{ current: 'a1.2', next: 'a1.2', swaps: true },
-		{ current: null, next: 'a1.2', swaps: true },
+		{ current: null, next: 'a1.2', swaps: false },
+		{ current: 'a1.2', next: null, swaps: false },
+		{ current: null, next: null, swaps: true },
 	])(
 		'swaps a page of vendor graph $next in for one of $current only when they match',
 		async ({ current, next, swaps }) => {
@@ -69,7 +71,9 @@ describe('commitNavigationPage', () => {
 				url: new URL('https://example.test/next'),
 				direction: 'forward',
 				newDocument: parseDocument(
-					`<head><meta name="eco-vendor-graph" content="${next}"></head><body></body>`,
+					next === null
+						? '<head></head><body></body>'
+						: `<head><meta name="eco-vendor-graph" content="${next}"></head><body></body>`,
 				),
 				isStale: () => false,
 				viewTransitionsEnabled: false,

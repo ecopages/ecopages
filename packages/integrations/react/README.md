@@ -255,7 +255,7 @@ With `ecoRouter()`, Ecopages keeps outer layout tiers mounted across client navi
 A package imported by both a persisted Layout and several Pages must be one browser module instance. Otherwise a library with module-level state, such as a React context, MobX store or TanStack Query client, is duplicated and navigation fails with errors such as `No QueryClient set`. Ecopages guarantees one instance without configuration:
 
 - Production builds every browser entry of the app in one build with code splitting, so a package that several Pages, Layouts or islands import is one chunk with one URL. See the build README for the options that still separate entries.
-- `ecopages dev` serves Page modules from `/assets/__eco_dev__/` and every bare import from a vendor URL under `/assets/vendors/`, one per resolved package entry, so every importer shares it.
+- `ecopages dev` serves Page modules from `/assets/__eco_dev__/` and every bare import from a vendor URL under `/assets/__eco_vendors__/`, one per resolved package entry, so every importer shares it.
 
 React, React DOM, `layout-compose`, the bootstraps and the configured router are ordinary packages. Production bundles them into the app-wide build's content-hashed chunks, served `immutable`, with Rolldown's CommonJS interop giving importers React's named exports. `ecopages dev` serves each from its one vendor URL; React's entries are CommonJS, so the dev transform reads named imports of them from the default export (`import { useState } from 'react'` becomes a default import plus a destructuring). Both builds define `process.env.NODE_ENV`, so React picks its development or production build the same way in each.
 

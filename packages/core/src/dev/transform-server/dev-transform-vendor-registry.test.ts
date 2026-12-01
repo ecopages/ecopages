@@ -7,7 +7,7 @@ import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts
 import { resolveBarePackageBrowserEntry } from '../../plugins/tsconfig-import-resolver.ts';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import { contentHash } from '../../utils/content-hash.ts';
-import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
+import { DevTransformVendorRegistry, vendorSnapshotUrlPrefix } from './dev-transform-vendor-registry.ts';
 import { appLogger } from '../../global/app-logger.ts';
 
 const tempRoots: string[] = [];
@@ -127,7 +127,7 @@ describe('DevTransformVendorRegistry', () => {
 		});
 
 		const url = await registry.resolveVendorUrl('@ecopages/core');
-		expect(url).toMatch(/^\/assets\/vendors\/ecopages-core\.[a-f0-9]+\.js$/);
+		expect(url).toMatch(/^\/assets\/__eco_vendors__\/ecopages-core\.[a-f0-9]+\.js$/);
 		expect(fs.existsSync(path.join(config.absolutePaths.distDir, url.slice('/'.length)))).toBe(false);
 
 		const response = await registry.tryHandleVendorRequest(url);
@@ -489,7 +489,7 @@ describe('DevTransformVendorRegistry', () => {
 		writeButton('button-v3');
 		const restarted = createRegistry();
 		const restartedUrl = await restarted.resolveVendorUrl('@acme/ui');
-		expect(restartedUrl).toMatch(/^\/assets\/vendors\/acme-ui\.[a-f0-9]+\.js$/);
+		expect(restartedUrl).toMatch(/^\/assets\/__eco_vendors__\/acme-ui\.[a-f0-9]+\.js$/);
 		expect(restartedUrl).toBe(oldUrl);
 		const restartedCode = await readServed(restarted, restartedUrl);
 		expect(restartedCode).toContain('button-v3');
@@ -980,6 +980,68 @@ describe('DevTransformVendorRegistry', () => {
 		expect(pluginB.registry).toBe(sharedCore.registry);
 	});
 
+	it('keeps serving the files of a vendor graph version, as they were, after a rebuild moves to the next', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-snapshot');
+		const sharedFile = path.join(modules, 'shared-core', 'index.js');
+		writePackage(
+			path.join(modules, 'shared-core'),
+			'shared-core',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export const registry = new Map(); export const marker = 'shared-core-v1';\n" },
+		);
+		for (const name of ['plugin-a', 'plugin-b']) {
+			writePackage(
+				path.join(modules, name),
+				name,
+				{ type: 'module', module: 'index.js' },
+				{ 'index.js': "export { registry, marker } from 'shared-core';\n" },
+			);
+		}
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const urls = await Promise.all(
+			['plugin-a', 'plugin-b'].map((specifier) => registry.resolveVendorUrl(specifier)),
+		);
+		const first = registry.graphVersion;
+		const pinned = (version: string) =>
+			urls.map((url) => url.replace('/assets/__eco_vendors__/', vendorSnapshotUrlPrefix(version)));
+		const firstFiles = await readVendorGraph(registry, pinned(first));
+
+		fs.writeFileSync(sharedFile, "export const registry = new Map(); export const marker = 'shared-core-v2';\n");
+		registry.invalidateAll();
+		await registry.resolveVendorUrl('plugin-a');
+		const second = registry.graphVersion;
+
+		expect(second).not.toBe(first);
+		expect(await readVendorGraph(registry, pinned(first))).toEqual(firstFiles);
+		const [pluginA, pluginB] = (await importVendorGraph(registry, pinned(first))) as {
+			registry: unknown;
+			marker: string;
+		}[];
+		expect(pluginA?.registry).toBe(pluginB?.registry);
+		expect(pluginB?.marker).toBe('shared-core-v1');
+		expect([...(await readVendorGraph(registry, pinned(second))).values()].join('\n')).toContain('shared-core-v2');
+	});
+
+	it('answers 404 for a file a vendor graph version never held', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-snapshot-missing');
+		writePackage(
+			path.join(modules, 'lone-lib'),
+			'lone-lib',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export const marker = 'lone-lib-code';\n" },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const url = await registry.resolveVendorUrl('lone-lib');
+
+		const response = await registry.tryHandleVendorRequest(
+			url.replace('/assets/__eco_vendors__/', vendorSnapshotUrlPrefix('another-process.0')),
+		);
+
+		expect(response?.status).toBe(404);
+	});
+
 	it('reports a vendor graph change when a rebuild changes a file of the previous build, whether or not a browser loaded it', async () => {
 		const { rootDir, modules } = createAppRoot('dev-transform-vendor-graph-change');
 		writePackage(
@@ -1062,7 +1124,7 @@ describe('DevTransformVendorRegistry', () => {
 		const badEntry = resolveBarePackageBrowserEntry(rootDir, 'bad-lib');
 		assert.ok(badEntry);
 		const badResponse = await registry.tryHandleVendorRequest(
-			`/assets/vendors/bad-lib.${contentHash(badEntry.path, 8)}.js`,
+			`/assets/__eco_vendors__/bad-lib.${contentHash(badEntry.path, 8)}.js`,
 		);
 		expect(badResponse?.status).toBe(500);
 		expect(await badResponse?.text()).toContain('Vendor prebundle failed for bad-lib');

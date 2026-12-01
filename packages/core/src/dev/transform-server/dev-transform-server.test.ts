@@ -300,7 +300,7 @@ describe('DevTransformServer', () => {
 		const moduleUrl = server.registerModule(sourcePath);
 		const consumer = await server.tryHandleRequest(new Request(`http://localhost${moduleUrl}`));
 		const consumerCode = await consumer?.text();
-		const vendorUrl = consumerCode?.match(/['"](\/assets\/vendors\/[^'"]+)['"]/u)?.[1];
+		const vendorUrl = consumerCode?.match(/['"](\/assets\/__eco_vendors__\/[^'"]+)['"]/u)?.[1];
 		expect(vendorUrl).toBeTruthy();
 
 		const first = await server.tryHandleRequest(new Request(`http://localhost${vendorUrl}`));
@@ -725,7 +725,7 @@ describe('DevTransformServer', () => {
 			`${names.map((name, index) => `import { marker as m${index} } from '${name}';`).join('\n')}\nexport const markers = [m0, m1, m2, m3, m4];\n`,
 		);
 
-		expect(code.match(/\/assets\/vendors\//gu)).toHaveLength(5);
+		expect(code.match(/\/assets\/__eco_vendors__\//gu)).toHaveLength(5);
 		expect(vendorBuildsUnder(bundle, rootDir)).toBe(1);
 	});
 
@@ -789,7 +789,7 @@ describe('DevTransformServer', () => {
 
 		async function vendorUrlOf(server: DevTransformServer, importerPath: string, specifier: string) {
 			const code = await server.rewriteImports(`export { marker } from '${specifier}';\n`, importerPath);
-			const url = code.match(/['"](\/assets\/vendors\/[^'"]+)['"]/u)?.[1];
+			const url = code.match(/['"](\/assets\/__eco_vendors__\/[^'"]+)['"]/u)?.[1];
 			if (!url) throw new Error(`no vendor URL in ${code}`);
 			return url;
 		}
@@ -890,7 +890,7 @@ describe('DevTransformServer', () => {
 			path.join(config.absolutePaths.srcDir, 'vendor-consumer.ts'),
 			"import { release } from 'fixture-lib';\nexport { release };\n",
 		);
-		const vendorUrl = consumer.match(/['"](\/assets\/vendors\/[^'"]+)['"]/u)?.[1];
+		const vendorUrl = consumer.match(/['"](\/assets\/__eco_vendors__\/[^'"]+)['"]/u)?.[1];
 		const readVendor = async () =>
 			(await server.tryHandleRequest(new Request(`http://localhost${vendorUrl}`)))?.text();
 		expect(await readVendor()).toContain('release-one');
@@ -931,7 +931,7 @@ describe('DevTransformServer', () => {
 			expect(buildsDuringWarmup).toBeGreaterThan(0);
 
 			const consumer = await requestConsumer(server, script, fs.readFileSync(script, 'utf8'));
-			const vendorUrl = consumer.match(/['"](\/assets\/vendors\/[^'"]+)['"]/u)?.[1];
+			const vendorUrl = consumer.match(/['"](\/assets\/__eco_vendors__\/[^'"]+)['"]/u)?.[1];
 			assert.ok(vendorUrl);
 			expect(
 				await (await server.tryHandleRequest(new Request(`http://localhost${vendorUrl}`)))?.text(),
@@ -997,7 +997,9 @@ describe('DevTransformServer', () => {
 					new Request(`http://localhost${server.registerModule(script)}`),
 				);
 				expect(response?.status).toBe(200);
-				expect(await response?.text()).toMatch(/\/assets\/vendors\/fixture-jsx[^'"]*jsx-runtime[^'"]*\.js/u);
+				expect(await response?.text()).toMatch(
+					/\/assets\/__eco_vendors__\/fixture-jsx[^'"]*jsx-runtime[^'"]*\.js/u,
+				);
 				expect(vendorBuildsUnder(bundle, rootDir)).toBe(buildsDuringWarmup);
 			},
 		);
@@ -1071,7 +1073,7 @@ describe('DevTransformServer', () => {
 			const served = await serveAfterWarmup(rootDir, [script], badge, { integrations: [kitaLike()] });
 
 			expect(served.status).toBe(200);
-			expect(served.code).toMatch(/\/assets\/vendors\/kita-lib[^'"]*jsx-runtime/u);
+			expect(served.code).toMatch(/\/assets\/__eco_vendors__\/kita-lib[^'"]*jsx-runtime/u);
 			expect(served.buildsAfterWarmup).toBe(0);
 		});
 
@@ -1097,7 +1099,7 @@ describe('DevTransformServer', () => {
 			const served = await serveAfterWarmup(rootDir, [page], page, { contributors: [contributor] });
 
 			expect(served.status).toBe(200);
-			expect(served.code).toMatch(/\/assets\/vendors\/lazy-lib/u);
+			expect(served.code).toMatch(/\/assets\/__eco_vendors__\/lazy-lib/u);
 			expect(served.buildsAfterWarmup).toBe(0);
 		});
 
@@ -1117,7 +1119,7 @@ describe('DevTransformServer', () => {
 			const served = await serveAfterWarmup(rootDir, [script], worker);
 
 			expect(served.status).toBe(200);
-			expect(served.code).toMatch(/\/assets\/vendors\/worker-lib/u);
+			expect(served.code).toMatch(/\/assets\/__eco_vendors__\/worker-lib/u);
 			expect(served.buildsAfterWarmup).toBe(0);
 		});
 
@@ -1140,7 +1142,7 @@ describe('DevTransformServer', () => {
 				new Request(`http://localhost${first.registerModule(lateModule)}`),
 			);
 			expect(discovered?.status).toBe(200);
-			expect(await discovered?.text()).toMatch(/\/assets\/vendors\/late-lib/u);
+			expect(await discovered?.text()).toMatch(/\/assets\/__eco_vendors__\/late-lib/u);
 
 			const restarted = new DevTransformServer({ appConfig: config });
 			const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
@@ -1370,7 +1372,7 @@ describe('DevTransformServer', () => {
 			);
 
 			expect(crawl.entrySources.map((source) => source.specifier)).toEqual(['lib-b']);
-			expect(await served?.text()).toMatch(/\/assets\/vendors\/lib-b/u);
+			expect(await served?.text()).toMatch(/\/assets\/__eco_vendors__\/lib-b/u);
 		});
 
 		it('serves a first-visit module from the compile its crawl made, compiling it once', async () => {
@@ -1421,7 +1423,7 @@ describe('DevTransformServer', () => {
 			);
 
 			expect(crawl.entrySources.map((source) => source.specifier)).toEqual(['added-lib']);
-			expect(await served?.text()).toMatch(/\/assets\/vendors\/added-lib/u);
+			expect(await served?.text()).toMatch(/\/assets\/__eco_vendors__\/added-lib/u);
 		});
 
 		it('shares one vendor build between concurrent crawls of different pages', async () => {
@@ -1466,7 +1468,7 @@ describe('DevTransformServer', () => {
 			const response = await server.tryHandleRequest(
 				new Request(`http://localhost${server.registerModule(script)}`),
 			);
-			const vendorUrl = (await response?.text())?.match(/['"](\/assets\/vendors\/[^'"]+)['"]/u)?.[1];
+			const vendorUrl = (await response?.text())?.match(/['"](\/assets\/__eco_vendors__\/[^'"]+)['"]/u)?.[1];
 
 			expect(response?.status).toBe(200);
 			assert.ok(vendorUrl);

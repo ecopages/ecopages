@@ -120,44 +120,13 @@ export type ComponentRenderContext<TState extends object = object> = {
 };
 
 /**
- * Process-wide state for component render contexts.
+ * The active component render context of each async flow.
  *
- * Duplicate module instances can exist in development or mixed-runtime flows, so
- * the storage is attached to a shared global scope instead of module-local state.
+ * @remarks
+ * Module state: the renderer that opens a context and the Components that read it import one core, in development
+ * as in production (`e2e/fixtures/module-identity` pins it), so they share this module.
  */
-type ComponentRenderContextState = {
-	storage: AsyncLocalStorage<ComponentRenderContext<object>>;
-};
-
-const GLOBAL_COMPONENT_RENDER_CONTEXT_STATE_KEY = '__ECOPAGES_COMPONENT_RENDER_CONTEXT_STATE__';
-
-/**
- * Chooses the widest shared global scope available for process-wide state.
- *
- * `process` is preferred when present so duplicate bundles or module instances in
- * the same runtime still converge on one shared context registry.
- */
-function getSharedContextScope(): Record<string, unknown> {
-	const globalProcess = globalThis.process as (NodeJS.Process & Record<string, unknown>) | undefined;
-	if (globalProcess && typeof globalProcess === 'object') {
-		return globalProcess;
-	}
-
-	return globalThis as Record<string, unknown>;
-}
-
-/**
- * Returns the singleton mutable state used by component render contexts.
- */
-function getComponentRenderContextState(): ComponentRenderContextState {
-	const sharedScope = getSharedContextScope() as typeof globalThis & {
-		__ECOPAGES_COMPONENT_RENDER_CONTEXT_STATE__?: ComponentRenderContextState;
-	};
-
-	sharedScope[GLOBAL_COMPONENT_RENDER_CONTEXT_STATE_KEY] ??= { storage: new AsyncLocalStorage() };
-
-	return sharedScope[GLOBAL_COMPONENT_RENDER_CONTEXT_STATE_KEY];
-}
+const componentRenderContextStorage = new AsyncLocalStorage<ComponentRenderContext<object>>();
 
 /**
  * Returns the current component render context, if one is active.
@@ -166,7 +135,7 @@ function getComponentRenderContextState(): ComponentRenderContextState {
  */
 export function getComponentRenderContext<TState extends object = object>():
 	ComponentRenderContext<TState> | undefined {
-	return getComponentRenderContextState().storage.getStore() as ComponentRenderContext<TState> | undefined;
+	return componentRenderContextStorage.getStore() as ComponentRenderContext<TState> | undefined;
 }
 
 const componentRenderOutputRuntime = new ComponentRenderOutputRuntime();
@@ -210,8 +179,7 @@ export async function runWithComponentRenderContext<T, TState extends object = o
 	},
 	render: () => Promise<T>,
 ): Promise<{ value: T }> {
-	const storage = getComponentRenderContextState().storage;
-	const parent = storage.getStore();
+	const parent = componentRenderContextStorage.getStore();
 	const renderState =
 		input.renderState === undefined ? parent?.renderState : { ...parent?.renderState, ...input.renderState };
 	const context = {
@@ -225,7 +193,7 @@ export async function runWithComponentRenderContext<T, TState extends object = o
 	context.finalizeComponentRender = <TContent>(component: EcoComponent, content: TContent) =>
 		runtime.finalizeComponentRender(component, content);
 
-	const value = await storage.run(context, render);
+	const value = await componentRenderContextStorage.run(context, render);
 
 	return {
 		value,

@@ -6,11 +6,7 @@ import { describe, expect, test } from 'vitest';
 import { eco } from './eco.ts';
 import type { GetMetadataContext, HtmlTemplateProps, LayoutProps, PageParams } from '../types/contracts.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
-import {
-	type ForeignChildRuntime,
-	getComponentRenderContext,
-	runWithComponentRenderContext,
-} from './component-render-context.ts';
+import { type ForeignChildRuntime, runWithComponentRenderContext } from './component-render-context.ts';
 
 const mockAppConfig = {} as EcoPagesAppConfig;
 
@@ -172,25 +168,6 @@ describe('eco namespace', () => {
 			);
 
 			expect(execution.value).toBe('<section><span data-serialized="true">Leaf</span></section>');
-		});
-
-		test('should share render context across duplicated module instances', async () => {
-			const duplicateModule = (await import(
-				'./component-render-context.ts?duplicate-instance' as string
-			)) as typeof import('./component-render-context.ts');
-
-			const execution = await runWithComponentRenderContext(
-				{
-					currentIntegration: 'kitajs',
-				},
-				async () => {
-					expect(getComponentRenderContext()?.currentIntegration).toBe('kitajs');
-					expect(duplicateModule.getComponentRenderContext()?.currentIntegration).toBe('kitajs');
-					return 'shared-context';
-				},
-			);
-
-			expect(execution.value).toBe('shared-context');
 		});
 
 		test('should embed children through a third argument without manual prop merging', () => {

@@ -64,6 +64,21 @@ function readEndpointPaths(module: Record<string, unknown>, route: EndpointFile)
 	return module.paths as EndpointPaths;
 }
 
+/** Whether two sets of Params name the same path: the same names, each with the same value or values. */
+function sameParams(left: RouteParams, right: RouteParams): boolean {
+	const names = Object.keys(left);
+	if (names.length !== Object.keys(right).length) return false;
+	return names.every((name) => {
+		const [a, b] = [left[name], right[name]];
+		return Array.isArray(a) || Array.isArray(b)
+			? Array.isArray(a) &&
+					Array.isArray(b) &&
+					a.length === b.length &&
+					a.every((value, i) => String(value) === String(b[i]))
+			: b !== undefined && String(a) === String(b);
+	});
+}
+
 function isApiHandler(value: unknown): value is EndpointHandler {
 	return (
 		typeof value === 'object' &&
@@ -227,19 +242,17 @@ export class EndpointRouteHandler {
 	}
 
 	/**
-	 * Whether the endpoint's `paths` lists the requested path, compared the way the build names each listed file.
+	 * Whether the endpoint's `paths` lists the Params the request matched.
 	 *
 	 * @remarks
-	 * Development reads `paths` on each GET or HEAD, so an edit to the list or its data shows without a restart.
+	 * The matched Params are decoded, so every spelling of a listed path counts, as production serves the file each
+	 * spelling decodes to. Development reads `paths` on each GET or HEAD, so an edit to the list or its data shows
+	 * without a restart.
 	 */
 	private async listsPath(paths: EndpointPaths, match: RouteMatch, request: Request): Promise<boolean> {
-		const url = new URL(request.url);
-		for (const { params } of await paths({ appConfig: this.appConfig, runtimeOrigin: url.origin })) {
-			const listed = new URL(url.origin);
-			listed.pathname = buildSegmentPath(match.templateRoute.pathname, params, 'filesystem');
-			if (listed.pathname === url.pathname) return true;
-		}
-		return false;
+		const runtimeOrigin = new URL(request.url).origin;
+		const listed = await paths({ appConfig: this.appConfig, runtimeOrigin });
+		return listed.some(({ params }) => sameParams(params, match.params));
 	}
 
 	async handleMatch(match: RouteMatch, request: Request, context: EndpointRequestContext): Promise<Response> {

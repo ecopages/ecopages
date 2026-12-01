@@ -84,6 +84,16 @@ describe('EndpointRouteHandler in development, for an endpoint that lists paths'
 		expect(await response.text()).toBe('note listed');
 	});
 
+	it('runs the handler for a percent-encoded spelling of a listed path, whose Params match it', async () => {
+		const response = await createHandler(notes).handleMatch(
+			notesMatch('listed'),
+			new Request('http://localhost/notes/%6cisted.txt'),
+			{},
+		);
+
+		expect(response.status).toBe(200);
+	});
+
 	it.each(['GET', 'HEAD'])(
 		'answers a %s for a path it does not list with the app 404, as production does',
 		async (method) => {

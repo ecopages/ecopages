@@ -8,6 +8,7 @@ test.describe('An endpoint that lists paths, under ecopages dev', () => {
 		expect(listed.status()).toBe(200);
 		expect(await listed.text()).toBe('note listed');
 
+		expect((await request.get('/notes/%6cisted.txt')).status()).toBe(200);
 		expect((await request.get('/notes/unlisted.txt')).status()).toBe(404);
 	});
 });

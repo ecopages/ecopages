@@ -104,8 +104,9 @@ Ecopages now discovers the document shell and error pages semantically:
 
 <ApiField name="serverFiles" type="string[]">
 	Globs, relative to the project root, of files copied into `dist/server/` at build so production code can read
-	them next to `import.meta`. Two matches that share a basename fail the build. Prefer `public/` for static files
-	the browser should fetch.
+	them next to `import.meta`, which names the emitted file in production. Two matches that share a basename fail
+	the build. Prefer `public/` for static files the browser should fetch. The config and the files it imports keep
+	their source `import.meta`, so they need no entry here.
 </ApiField>
 
 <ApiField

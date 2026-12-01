@@ -142,7 +142,8 @@ function collectImportMetaEdits(
  * (`.ts`, `.tsx`, `.js`, `.jsx`), so bundled `.mjs`, `.cjs`, `.mts` and
  * `.cts` modules keep the `import.meta` of their output chunk.
  *
- * With `files`, only those modules are rewritten.
+ * With `files`, only those modules are rewritten: production passes the config and the project files it imports
+ * (`projectDescriptionFiles`), and every other module keeps the `import.meta` of its emitted file.
  *
  * The `cacheKey` names `runtimeDir` and `files` relative to `rootDir`, as no plugin key may hold an absolute path.
  */

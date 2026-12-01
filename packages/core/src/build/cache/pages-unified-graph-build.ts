@@ -151,7 +151,7 @@ function createServerGraphBuildInput(
 ): Omit<ServerBuildRequestInput, 'entrypoints'> {
 	return {
 		sourcemap: 'linked',
-		sourceImportMetaFiles: [
+		projectDescriptionFiles: [
 			...(configEntry ? [configEntry] : []),
 			...(appConfig.absolutePaths.configModuleFiles ?? []),
 		],

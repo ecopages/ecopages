@@ -12,6 +12,7 @@ import {
 } from '../server/view-reference.ts';
 import { WORKER_CONSTRUCTOR_PATTERN, findWorkerUrls, isUnbundledWorkerUrl } from '../worker-urls.ts';
 import { fromRolldownModuleId } from './rolldown-module-id.ts';
+import { publishedEcopagesPackageOf } from './ecopages-packages.ts';
 
 /** How one build emits the server graph that `ecopages start` runs. */
 export type ServerGraphBuildOptions = {
@@ -393,12 +394,43 @@ function createServerWorkerEntriesPlugin(): RolldownPlugin {
 	};
 }
 
+/**
+ * Fails the build when the graph would bundle a module of a published Ecopages package.
+ *
+ * @remarks
+ * Core and the Ecopages packages stay external (`isEcopagesPackageExternal`), so the app, the config and every Worker
+ * share the installed copy. An import that reaches one of their modules another way, such as a source path into a
+ * linked checkout or an alias, would bundle a second copy beside it; the build names the import instead.
+ */
+function createOneCorePlugin(options: ServerGraphBuildOptions): RolldownPlugin {
+	return {
+		name: 'ecopages-server-graph-one-core',
+		buildEnd(error) {
+			if (error) return;
+			for (const id of this.getModuleIds()) {
+				if (id.startsWith('\0')) continue;
+				const file = path.resolve(fromRolldownModuleId(id));
+				const packageName = publishedEcopagesPackageOf(file);
+				if (!packageName) continue;
+				const importer = this.getModuleInfo(id)?.importers.find(
+					(candidate) => !publishedEcopagesPackageOf(fromRolldownModuleId(candidate)),
+				);
+				const from = importer ? path.relative(options.appRoot, fromRolldownModuleId(importer)) : 'the graph';
+				this.error(
+					`${from} imports ${file}, a module of ${packageName}, by its path. Import it as ${packageName} or one of its exports, so the app runs on the one installed ${packageName}.`,
+				);
+			}
+		},
+	};
+}
+
 /** The plugins that make one build the server graph. */
 export function createServerGraphPlugins(options: ServerGraphBuildOptions): RolldownPlugin[] {
 	if (options.scanEntryGraph) {
 		return [createViewReferencePlugin(options), createEntryGraphCollectorPlugin(options.scanEntryGraph)];
 	}
 	return [
+		createOneCorePlugin(options),
 		createViewReferencePlugin(options),
 		createServerGraphBindingPlugin(options),
 		createServerWorkerEntriesPlugin(),

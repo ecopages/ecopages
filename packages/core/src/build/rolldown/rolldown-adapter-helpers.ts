@@ -54,6 +54,7 @@ import type {
 	BuildSourcemap,
 } from '../build-adapter.ts';
 
+import { ECOPAGES_PACKAGE_SCOPE, isPrivatePackageFile, NATIVE_MODULE_PATTERN } from './ecopages-packages.ts';
 import {
 	createServerGraphPlugins,
 	FIXED_SERVER_GRAPH_ENTRY_FILES,
@@ -148,37 +149,6 @@ function isAppPackageExternal(
 
 	const appResolvedPath = tryResolveModule(id, getAppRootRequire(appRootRequireCache, contextRoot));
 	return !appResolvedPath || !/\.(?:[cm]?ts|tsx|jsx)$/u.test(appResolvedPath);
-}
-
-const ECOPAGES_PACKAGE_SCOPE = '@ecopages/';
-const NATIVE_MODULE_PATTERN = /\.(?:[cm]?js|m?ts)$/u;
-
-const privateByManifest = new Map<string, boolean>();
-
-/**
- * Whether the package that holds `file` is private: the nearest `package.json` with a `name` sets `private: true`.
- *
- * @remarks
- * A package may ship a nested `package.json` that only sets `"type"`, such as `dist/package.json`, so the walk goes
- * past one without a name. Answered once per manifest.
- */
-function isPrivatePackageFile(file: string): boolean {
-	for (let dir = path.dirname(file); ; dir = path.dirname(dir)) {
-		const manifest = path.join(dir, 'package.json');
-		const cached = privateByManifest.get(manifest);
-		if (cached !== undefined) return cached;
-		if (fileSystem.exists(manifest)) {
-			const packageJson = JSON.parse(fileSystem.readFileSync(manifest).toString()) as {
-				name?: unknown;
-				private?: unknown;
-			};
-			if (typeof packageJson.name === 'string') {
-				privateByManifest.set(manifest, packageJson.private === true);
-				return packageJson.private === true;
-			}
-		}
-		if (path.dirname(dir) === dir) return false;
-	}
 }
 
 /**

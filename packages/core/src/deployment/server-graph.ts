@@ -33,23 +33,14 @@ export function normalizeServerGraph(graph: ServerGraph): ServerGraph {
 	};
 }
 
-/** The apps `ecopages build` and `ecopages preview` prepared for their graph's `createApp`, by real graph directory. */
-const preparedApps = new Map<string, EcoPagesAppConfig>();
-
 /**
- * Graph directories prepared in this isolate, readable by every copy of core.
+ * The apps `ecopages build` and `ecopages preview` prepared for their graph's `createApp`, by real graph directory.
  *
  * @remarks
- * Only to detect a second copy of core: the graph's `createApp` must find the app in the same core instance that
- * prepared it, or the process holds two cores.
+ * Module state of core, which the build and the graph share: core is one package in the process, since the graph
+ * keeps it external and refuses to bundle a copy (`createOneCorePlugin`).
  */
-const PREPARED_GRAPHS_KEY = Symbol.for('ecopages.preparedServerGraphs');
-
-function preparedGraphDirs(): Set<string> {
-	const store = globalThis as typeof globalThis & { [PREPARED_GRAPHS_KEY]?: Set<string> };
-	store[PREPARED_GRAPHS_KEY] ??= new Set();
-	return store[PREPARED_GRAPHS_KEY];
-}
+const preparedApps = new Map<string, EcoPagesAppConfig>();
 
 function graphKey(dir: string): string {
 	return fileSystem.exists(dir) ? fileSystem.realpath(dir) : path.resolve(dir);
@@ -62,30 +53,16 @@ function graphKey(dir: string): string {
 export function registerPreparedServerGraphApp(dir: string, appConfig: EcoPagesAppConfig): void {
 	const key = graphKey(dir);
 	preparedApps.set(key, appConfig);
-	preparedGraphDirs().add(key);
 }
 
-/**
- * The app prepared for the graph in `dir`, or `undefined` when none was.
- *
- * @throws When another copy of core prepared that graph: the app and the build would each run their own core.
- */
+/** The app prepared for the graph in `dir`, or `undefined` when none was. */
 export function peekPreparedServerGraphApp(dir: string): EcoPagesAppConfig | undefined {
-	const key = graphKey(dir);
-	const appConfig = preparedApps.get(key);
-	if (!appConfig && preparedGraphDirs().has(key)) {
-		throw new Error(
-			`ecopages prepared the server graph in ${dir} with another copy of @ecopages/core than the graph loads. Install one version of @ecopages/core, so the app and the build share it.`,
-		);
-	}
-	return appConfig;
+	return preparedApps.get(graphKey(dir));
 }
 
 /** Takes the app prepared for the graph in `dir`, so a later `createApp` in the same graph loads its own. */
 export function takePreparedServerGraphApp(dir: string): EcoPagesAppConfig | undefined {
 	const appConfig = peekPreparedServerGraphApp(dir);
-	const key = graphKey(dir);
-	preparedApps.delete(key);
-	preparedGraphDirs().delete(key);
+	preparedApps.delete(graphKey(dir));
 	return appConfig;
 }

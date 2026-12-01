@@ -597,6 +597,40 @@ describe('RolldownBuildAdapter', () => {
 		expect(emitted.some((file) => file.includes('ecopages-core'))).toBe(false);
 	});
 
+	test('a server graph build fails on a source-path import of a linked Ecopages package, naming the import', async () => {
+		writeAppPackageJson({ dependencies: { '@ecopages/core': '*' } });
+		writeLinkedPackage(
+			'@ecopages/core',
+			{ 'index.ts': 'export const core: string = "core";\n' },
+			{ '.': './index.ts' },
+		);
+		const entrypoint = writeFixture('app.ts', "import { core } from '@ecopages/core';\nexport default core;\n");
+		const route = writeFixture(
+			'route.ts',
+			"import { core } from './packages/@ecopages-core/index.ts';\nexport default core;\n",
+		);
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: { app: entrypoint, route },
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			preserveModules: true,
+			preserveModulesRoot: workDir,
+			naming: '[name]-[hash].[ext]',
+			root: workDir,
+			writeToDisk: false,
+			serverGraph: { entryPath: entrypoint, appRoot: workDir, integrations: [] },
+		});
+
+		assertBuildFailed(result);
+		expect(result.logs.map((log) => log.message).join('\n')).toMatch(
+			/route\.ts imports .*index\.ts, a module of @ecopages\/core, by its path/u,
+		);
+	});
+
 	test('shortens flattened preserved module names from deep pnpm store paths', async () => {
 		const entrypoint = writeFixture('entry.ts', 'export {};\n');
 		const outdir = path.join(workDir, 'dist');

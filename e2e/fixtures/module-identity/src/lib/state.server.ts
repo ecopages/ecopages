@@ -1,4 +1,4 @@
-import { HttpError } from '@ecopages/core/errors';
+import type { HttpError } from '@ecopages/core/errors';
 
 /**
  * Stateful helper that `app.ts`, a Dynamic Page and two Endpoints import.
@@ -21,13 +21,17 @@ export class Store {
 
 export const store = new Store();
 
-/** Called by `app.ts` so every other consumer can compare its own import with the app's. */
-export function publishAppStore(): void {
+/**
+ * Called by `app.ts` with its own `HttpError` import, so every other consumer can compare its own imports with the
+ * app's.
+ */
+export function publishAppStore(appHttpError: typeof HttpError): void {
 	instrumentation.appStore = store;
-	instrumentation.appHttpError = HttpError;
+	instrumentation.appHttpError = appHttpError;
 }
 
-export function describeState(consumer: string) {
+/** Describes the state a consumer sees; `consumerHttpError` is that consumer's own import of core's `HttpError`. */
+export function describeState(consumer: string, consumerHttpError: typeof HttpError) {
 	const appStore = instrumentation.appStore;
 	return {
 		consumer,
@@ -36,6 +40,6 @@ export function describeState(consumer: string) {
 		counter: store.counter,
 		sameStoreAsApp: appStore === store,
 		appStoreIsStore: appStore instanceof Store,
-		httpErrorSameAsApp: instrumentation.appHttpError === HttpError,
+		httpErrorSameAsApp: instrumentation.appHttpError === consumerHttpError,
 	};
 }

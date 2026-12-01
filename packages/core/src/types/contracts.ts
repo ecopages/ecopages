@@ -341,6 +341,11 @@ export type ClientBridgeEvent = {
 	 * Timestamp for cache busting
 	 */
 	timestamp?: number;
+	/**
+	 * For an `update`, the events the client applies instead when the module cannot take the update in place:
+	 * every handler of the module declined it, or the module has none.
+	 */
+	fallback?: ClientBridgeEvent[];
 };
 
 export interface HmrAction {

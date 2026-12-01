@@ -79,6 +79,30 @@ it('keeps an HMR error visible when it follows an update in the same batch', asy
 	unregister();
 });
 
+it('applies the fallback events of an update the module declines', async () => {
+	vi.spyOn(console, 'log').mockImplementation(() => undefined);
+	vi.stubGlobal('WebSocket', FakeSocket);
+	await import('./hmr-runtime.ts');
+	const socket = FakeSocket.instances[0]!;
+	const pageHandler = vi.fn(async () => undefined);
+	const unregisterComponent = registerHmrHandler('/@eco/dev/clicker.js', () => false);
+	const unregisterPage = registerHmrHandler('/@eco/dev/page.js', pageHandler);
+
+	try {
+		socket.receive({
+			type: 'update',
+			path: '/@eco/dev/clicker.js',
+			timestamp: 2,
+			fallback: [{ type: 'update', path: '/@eco/dev/page.js', timestamp: 2 }],
+		});
+
+		await vi.waitFor(() => expect(pageHandler).toHaveBeenCalledWith('/@eco/dev/page.js?t=2'));
+	} finally {
+		unregisterComponent();
+		unregisterPage();
+	}
+});
+
 it('refreshes only the stylesheet link at the href a css-update names', async () => {
 	vi.spyOn(console, 'log').mockImplementation(() => undefined);
 	vi.stubGlobal('WebSocket', FakeSocket);

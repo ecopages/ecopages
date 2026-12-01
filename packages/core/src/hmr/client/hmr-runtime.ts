@@ -14,6 +14,7 @@ interface HMRPayload {
 	path?: string;
 	message?: string;
 	timestamp?: number;
+	fallback?: HMRPayload[];
 }
 
 (function () {
@@ -87,7 +88,7 @@ interface HMRPayload {
 				break;
 			case 'update':
 				if (payload.path) {
-					await applyUpdate(payload.path, payload.timestamp);
+					await applyUpdate(payload.path, payload.timestamp, payload.fallback);
 				}
 				break;
 			case 'css-update':
@@ -98,7 +99,7 @@ interface HMRPayload {
 		}
 	}
 
-	async function applyUpdate(path: string, timestamp?: number) {
+	async function applyUpdate(path: string, timestamp?: number, fallback?: HMRPayload[]) {
 		const navigationRuntime = getEcoNavigationRuntime(window);
 
 		await applyModuleUpdate(
@@ -112,6 +113,10 @@ interface HMRPayload {
 				reloadPage,
 			},
 			timestamp,
+			fallback &&
+				(async () => {
+					for (const event of fallback) await handleMessage(event);
+				}),
 		);
 	}
 

@@ -1,7 +1,14 @@
 import { stripModuleUrlQuery } from '../hmr-asset-paths.ts';
 
-/** Applies a hot update of one browser module, given the cache-busted URL of its new version. */
-export type HmrHandler = (url: string) => Promise<void> | void;
+/**
+ * Applies a hot update of one browser module, given the cache-busted URL of its new version.
+ *
+ * @remarks
+ * Returning `false` declines the update: the module cannot take it in place. When every handler of the module
+ * declines, the HMR client applies the events the server sent as the update's fallback, or reloads the page when
+ * it sent none. Any other result, including `undefined`, applies the update.
+ */
+export type HmrHandler = (url: string) => Promise<boolean | void> | boolean | void;
 
 /**
  * The handlers of each module path.

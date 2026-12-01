@@ -1425,6 +1425,28 @@ describe('RolldownBuildAdapter', () => {
 		]);
 	});
 
+	test('a server build with several entries reports the whole graph in one line', async () => {
+		const warn = vi.spyOn(appLogger, 'warn').mockReturnValue(appLogger);
+		const first = writeFixture('first.ts', "export * as parser from 'oxc-parser';\n");
+		const second = writeFixture('second.ts', "export * as logger from '@ecopages/logger';\n");
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: [first, second],
+			outdir: path.join(workDir, 'dist/server'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			reportPackagesOutsideRoot: true,
+			root: workDir,
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		expect(warn.mock.calls.map((call) => String(call[0]).split(';')[0])).toEqual([
+			'The server graph in dist/server/ imports 2 packages from outside the app folder (@ecopages/logger, oxc-parser)',
+		]);
+	});
+
 	test('a production module build does not report packages outside the app root', async () => {
 		vi.stubEnv('NODE_ENV', 'production');
 		const warn = vi.spyOn(appLogger, 'warn').mockReturnValue(appLogger);

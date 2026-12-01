@@ -58,7 +58,7 @@ import { ECOPAGES_PACKAGE_SCOPE, isPrivatePackageFile, NATIVE_MODULE_PATTERN } f
 import {
 	createServerGraphPlugins,
 	FIXED_SERVER_GRAPH_ENTRY_FILES,
-	SERVER_GRAPH_BOUND_SPECIFIERS,
+	serverGraphBoundSpecifiers,
 } from './server-graph-plugins.ts';
 
 const coreSourceFile = path.fromFileUrl(import.meta.url);
@@ -201,7 +201,7 @@ function createExternalMatcher(
 		if (!externalPackages || !isPackageImport(id, contextRoot)) {
 			return false;
 		}
-		if (bindsGraph && SERVER_GRAPH_BOUND_SPECIFIERS.has(id)) return false;
+		if (bindsGraph && serverGraphBoundSpecifiers(options.serverGraph?.appRoot ?? contextRoot).has(id)) return false;
 		if (isDeclaredEcopagesExternal(id)) return true;
 		return isAppPackageExternal(id, contextRoot, appRootRequireCache);
 	};

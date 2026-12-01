@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import MagicString from 'magic-string';
 import type { ModuleType, PluginContext, RolldownPlugin } from 'rolldown';
 import { fileSystem } from '@ecopages/file-system';
@@ -73,27 +74,87 @@ export const FIXED_SERVER_GRAPH_ENTRY_FILES: Readonly<Record<string, string>> = 
 };
 
 /**
- * The core functions that read the graph an app runs from, by the module that exports them: each import of that
- * module in the graph resolves to a graph-local module that binds the function to the graph.
+ * The core functions that read the graph an app runs from, by the core export that holds them: each import of that
+ * export in the graph resolves to a graph-local module that binds the function to the graph.
  */
 const SERVER_GRAPH_BINDINGS = {
-	'@ecopages/core/create-app': { module: 'create-app', exported: 'createApp', bound: 'createAppFromServerGraph' },
-	'@ecopages/core/config': {
-		module: 'config',
-		exported: 'loadEcoPagesConfig',
-		bound: 'loadEcoPagesConfigFromServerGraph',
-	},
+	'create-app': { exported: 'createApp', bound: 'createAppFromServerGraph' },
+	config: { exported: 'loadEcoPagesConfig', bound: 'loadEcoPagesConfigFromServerGraph' },
 } as const;
 
-type BoundSpecifier = keyof typeof SERVER_GRAPH_BINDINGS;
+type BindingName = keyof typeof SERVER_GRAPH_BINDINGS;
+
+const BINDING_NAMES = Object.keys(SERVER_GRAPH_BINDINGS) as BindingName[];
 
 const SERVER_GRAPH_MODULE_PREFIX = '\0ecopages:server-graph:';
 
-/** The imports the graph binds to itself; the `external` option must leave them to {@link createServerGraphBindingPlugin}. */
-export const SERVER_GRAPH_BOUND_SPECIFIERS: ReadonlySet<string> = new Set(Object.keys(SERVER_GRAPH_BINDINGS));
+const CORE_PACKAGE = '@ecopages/core';
 
-function isBoundSpecifier(specifier: string): specifier is BoundSpecifier {
-	return SERVER_GRAPH_BOUND_SPECIFIERS.has(specifier);
+/** The specifier the graph-local module imports the real export by. */
+function canonicalSpecifier(name: BindingName): string {
+	return `${CORE_PACKAGE}/${name}`;
+}
+
+function exportTarget(value: unknown): string | undefined {
+	if (typeof value === 'string') return value;
+	if (!value || typeof value !== 'object') return undefined;
+	const conditions = value as Record<string, unknown>;
+	return exportTarget(conditions.import ?? conditions.default ?? conditions.node);
+}
+
+const boundSpecifiersByRoot = new Map<string, ReadonlyMap<string, BindingName>>();
+
+/**
+ * Every specifier of the installed core that names one of the bound exports, from core's own exports map, with the
+ * export each names.
+ *
+ * @remarks
+ * A package may publish one export under several keys, as the npm build publishes `./create-app.ts` beside
+ * `./create-app`; every key whose target is the bound export's file is bound, so no spelling bypasses the graph.
+ * Answered once per app root.
+ */
+export function serverGraphBoundSpecifiers(appRoot: string): ReadonlyMap<string, BindingName> {
+	const cached = boundSpecifiersByRoot.get(appRoot);
+	if (cached) return cached;
+	const bound = new Map<string, BindingName>(BINDING_NAMES.map((name) => [canonicalSpecifier(name), name]));
+	const manifestPath = coreManifestPath(appRoot);
+	if (manifestPath) {
+		const exportsMap = (JSON.parse(fileSystem.readFileSync(manifestPath).toString()) as { exports?: unknown })
+			.exports;
+		if (exportsMap && typeof exportsMap === 'object') {
+			const entries = Object.entries(exportsMap as Record<string, unknown>);
+			for (const name of BINDING_NAMES) {
+				const target = exportTarget((exportsMap as Record<string, unknown>)[`./${name}`]);
+				if (!target) continue;
+				for (const [key, value] of entries) {
+					if (key.startsWith('./') && exportTarget(value) === target)
+						bound.set(`${CORE_PACKAGE}${key.slice(1)}`, name);
+				}
+			}
+		}
+	}
+	boundSpecifiersByRoot.set(appRoot, bound);
+	return bound;
+}
+
+/** The `package.json` of the core the app at `appRoot` resolves, or `undefined` when it resolves none. */
+function coreManifestPath(appRoot: string): string | undefined {
+	let resolved: string;
+	try {
+		resolved = path.fromNative(
+			createRequire(path.join(appRoot, 'package.json')).resolve(canonicalSpecifier('create-app')),
+		);
+	} catch {
+		return undefined;
+	}
+	for (let dir = path.dirname(resolved); ; dir = path.dirname(dir)) {
+		const manifest = path.join(dir, 'package.json');
+		if (fileSystem.exists(manifest)) {
+			const name = (JSON.parse(fileSystem.readFileSync(manifest).toString()) as { name?: unknown }).name;
+			if (name === CORE_PACKAGE) return manifest;
+		}
+		if (path.dirname(dir) === dir) return undefined;
+	}
 }
 
 /** Placeholder a graph-local module carries until its chunk renders, so no transform rewrites the URL. */
@@ -270,8 +331,8 @@ function createEntryGraphCollectorPlugin(collect: (file: string) => void): Rolld
  * Binds every `createApp` and `loadEcoPagesConfig` the graph's modules import to the graph itself.
  *
  * @remarks
- * Each import of `@ecopages/core/create-app` or `@ecopages/core/config` resolves to a graph-local module that
- * re-exports it, with the function replaced by one that hands the graph to its bound form
+ * Each import of `@ecopages/core/create-app` or `@ecopages/core/config`, under any key core publishes for them
+ * ({@link serverGraphBoundSpecifiers}), resolves to a graph-local module that re-exports it, with the function replaced by one that hands the graph to its bound form
  * (`createAppFromServerGraph`, `loadEcoPagesConfigFromServerGraph`): its directory, read from the module's own emitted
  * URL, so it holds wherever the graph moves, and its source config. The URL climbs from the chunk's own file to the
  * output root, inserted when that one chunk renders, after every transform. The module's source is the same in
@@ -284,8 +345,10 @@ function createServerGraphBindingPlugin(options: ServerGraphBuildOptions): Rolld
 	const sourceConfig = options.sourceConfig
 		? `fileURLToPath(new URL(${JSON.stringify(options.sourceConfig)}, root))`
 		: 'undefined';
-	const moduleSource = (specifier: BoundSpecifier) => {
-		const { exported, bound } = SERVER_GRAPH_BINDINGS[specifier];
+	const boundSpecifiers = serverGraphBoundSpecifiers(options.appRoot);
+	const moduleSource = (name: BindingName) => {
+		const { exported, bound } = SERVER_GRAPH_BINDINGS[name];
+		const specifier = canonicalSpecifier(name);
 		return [
 			"import { fileURLToPath } from 'node:url';",
 			`import { ${bound} } from ${JSON.stringify(specifier)};`,
@@ -301,22 +364,20 @@ function createServerGraphBindingPlugin(options: ServerGraphBuildOptions): Rolld
 	return {
 		name: 'ecopages-server-graph-binding',
 		resolveId: {
-			filter: { id: /^@ecopages\/core\/(?:create-app|config)$/u },
+			filter: { id: /^@ecopages\/core\// },
 			handler(source, importer) {
-				if (!isBoundSpecifier(source)) return null;
+				const name = boundSpecifiers.get(source);
+				if (!name) return null;
 				return importer?.startsWith(SERVER_GRAPH_MODULE_PREFIX)
 					? { id: source, external: true }
-					: `${SERVER_GRAPH_MODULE_PREFIX}${SERVER_GRAPH_BINDINGS[source].module}`;
+					: `${SERVER_GRAPH_MODULE_PREFIX}${name}`;
 			},
 		},
 		load: {
 			filter: { id: /^\0ecopages:server-graph:/u },
 			handler(id) {
-				const name = id.slice(SERVER_GRAPH_MODULE_PREFIX.length);
-				const specifier = Object.keys(SERVER_GRAPH_BINDINGS).find(
-					(key): key is BoundSpecifier => isBoundSpecifier(key) && SERVER_GRAPH_BINDINGS[key].module === name,
-				);
-				return specifier ? { code: moduleSource(specifier), moduleSideEffects: false } : null;
+				const name = BINDING_NAMES.find((candidate) => id === `${SERVER_GRAPH_MODULE_PREFIX}${candidate}`);
+				return name ? { code: moduleSource(name), moduleSideEffects: false } : null;
 			},
 		},
 		renderChunk(code, chunk) {

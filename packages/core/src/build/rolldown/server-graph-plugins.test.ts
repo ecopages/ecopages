@@ -314,7 +314,7 @@ describe('createServerGraphPlugins', () => {
 		expect(fileFor(after, 'app')).not.toBe(fileFor(before, 'app'));
 	});
 
-	it('binds every createApp and loadEcoPagesConfig the graph imports to the graph itself', async () => {
+	it('binds every createApp and loadEcoPagesConfig the graph imports to the graph itself, under every published spelling', async () => {
 		const root = createRoot();
 		write(
 			root,
@@ -322,7 +322,11 @@ describe('createServerGraphPlugins', () => {
 			JSON.stringify({
 				name: '@ecopages/core',
 				type: 'module',
-				exports: { './create-app': './create-app.js', './config': './config.js' },
+				exports: {
+					'./create-app': './create-app.js',
+					'./create-app.ts': './create-app.js',
+					'./config': './config.js',
+				},
 			}),
 		);
 		write(
@@ -339,7 +343,7 @@ describe('createServerGraphPlugins', () => {
 			root,
 			'app.ts',
 			[
-				"import { createApp, kept } from '@ecopages/core/create-app';",
+				"import { createApp, kept } from '@ecopages/core/create-app.ts';",
 				"import { loadEcoPagesConfig } from '@ecopages/core/config';",
 				'export default { app: await createApp({ port: 1 }), config: await loadEcoPagesConfig({ cwd: "." }), kept };',
 				'',

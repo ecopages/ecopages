@@ -33,9 +33,8 @@ export interface ServerBundleDeployManifest {
  *
  * @remarks
  * `serverOutdir` is the server graph the app runs from when it runs from one (`AppRuntime.serverGraph`), so a
- * build launched by the CLI writes its route list, ledger and server files beside the graph it renders from, and the
- * CLI publishes them together. Otherwise it is `<distDir>/server`, or the staging directory a CLI build prepares the
- * graph in (`AppRuntime.serverGraphOutdir`).
+ * build writes its route list, ledger and server files beside the graph it renders from. Otherwise it is
+ * `<distDir>/server`.
  */
 export function getServerBundleOutputPaths(appConfig: EcoPagesAppConfig): {
 	distDir: string;
@@ -44,10 +43,7 @@ export function getServerBundleOutputPaths(appConfig: EcoPagesAppConfig): {
 	manifestPath: string;
 } {
 	const distDir = path.resolve(appConfig.rootDir, appConfig.distDir);
-	const serverOutdir =
-		appConfig.appRuntime?.serverGraph?.dir ??
-		appConfig.appRuntime?.serverGraphOutdir ??
-		path.join(distDir, SERVER_BUNDLE_DIR);
+	const serverOutdir = appConfig.appRuntime?.serverGraph?.dir ?? path.join(distDir, SERVER_BUNDLE_DIR);
 	const serverEntryPath = path.join(serverOutdir, SERVER_BUNDLE_FILENAME);
 	const manifestPath = path.join(serverOutdir, SERVER_BUNDLE_MANIFEST_FILENAME);
 
@@ -73,8 +69,7 @@ function hashExistingFile(filePath: string | undefined): string | undefined {
 /**
  * Writes the deploy manifest beside the server entry.
  *
- * @param options.outputDir - Directory that receives the manifest instead of the published server directory,
- * such as the staging directory of a build in progress.
+ * @param options.outputDir - Directory that receives the manifest instead of `<distDir>/server`.
  */
 export function writeServerBundleDeployManifest(
 	appConfig: EcoPagesAppConfig,

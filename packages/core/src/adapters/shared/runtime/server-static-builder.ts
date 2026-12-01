@@ -30,6 +30,35 @@ import {
 	shouldBuildPagesUnifiedGraph,
 } from '../../../build/cache/pages-unified-graph-build.ts';
 
+/**
+ * Empties the configured output directory, then copies public files into `client/`.
+ *
+ * @remarks
+ * Every build renders from source in a fresh process, so nothing in a previous output is reusable. The server graph
+ * the app runs from (`AppRuntime.serverGraph`) stays: an app the CLI built its graph for in `<distDir>/server` runs
+ * from it while it builds.
+ */
+export function prepareExportDirectory(appConfig: EcoPagesAppConfig): void {
+	const { distDir: outputDir } = getServerBundleOutputPaths(appConfig);
+	const exportDir = appConfig.absolutePaths?.distDir ?? path.join(outputDir, CLIENT_OUTPUT_DIR);
+	const runningGraph = appConfig.appRuntime?.serverGraph?.dir;
+	if (runningGraph && fileSystem.exists(outputDir)) {
+		for (const entry of fileSystem.readdir(outputDir)) {
+			const entryPath = path.join(outputDir, entry.name);
+			if (path.resolve(entryPath) !== path.resolve(runningGraph)) fileSystem.remove(entryPath);
+		}
+	} else {
+		fileSystem.ensureDir(outputDir, true);
+	}
+	fileSystem.ensureDir(exportDir);
+
+	const srcPublicDir = path.join(appConfig.rootDir, appConfig.srcDir ?? 'src', appConfig.publicDir ?? 'public');
+	if (fileSystem.exists(srcPublicDir)) {
+		copyRuntimePublicDirIfChanged(srcPublicDir, exportDir);
+	}
+	fileSystem.ensureDir(path.join(exportDir, RESOLVED_ASSETS_DIR));
+}
+
 type StaticBuildDependencies = {
 	router: RouteRegistry;
 	routeRendererFactory: StaticGenerationRendererResolver;
@@ -117,40 +146,23 @@ export class ServerStaticBuilder {
 	}
 
 	/**
-	 * Empties the configured output directory, then copies public files into `client/`.
-	 *
-	 * @remarks
-	 * Every build renders from source in a fresh process, so nothing in a previous output is reusable.
-	 */
-	private prepareExportDirectory(): void {
-		const { distDir: outputDir } = getServerBundleOutputPaths(this.appConfig);
-		const exportDir = this.appConfig.absolutePaths?.distDir ?? path.join(outputDir, CLIENT_OUTPUT_DIR);
-		fileSystem.ensureDir(outputDir, true);
-		fileSystem.ensureDir(exportDir);
-
-		this.runtime.runtimeAssetsPrepared = false;
-
-		const srcPublicDir = path.join(
-			this.appConfig.rootDir,
-			this.appConfig.srcDir ?? 'src',
-			this.appConfig.publicDir ?? 'public',
-		);
-		if (fileSystem.exists(srcPublicDir)) {
-			copyRuntimePublicDirIfChanged(srcPublicDir, exportDir);
-		}
-		fileSystem.ensureDir(path.join(exportDir, RESOLVED_ASSETS_DIR));
-	}
-
-	/**
 	 * Empties `dist/`, copies the public directory into `dist/client/` and sets the Processors up.
 	 *
 	 * @remarks
 	 * Call it before the router reads any Page, so a Page module that resolves what a Processor generates in
 	 * `setup()` finds it. Integrations are activated when production emit imports their modules. The next
-	 * {@link build} then skips this work once; a build without a prior call prepares the export itself.
+	 * {@link build} then skips this work once; a build without a prior call prepares the export itself. An app the
+	 * `ecopages` CLI built its server graph for was prepared before the graph (`AppRuntime.exportPrepared`), with the
+	 * graph in `dist/server/`, so it is not prepared twice.
 	 */
 	async prepareExport(): Promise<void> {
-		this.prepareExportDirectory();
+		if (this.runtime.exportPrepared) {
+			this.runtime.exportPrepared = false;
+			this.exportPrepared = true;
+			return;
+		}
+		prepareExportDirectory(this.appConfig);
+		this.runtime.runtimeAssetsPrepared = false;
 		await this.refreshRuntimeAssets();
 		this.exportPrepared = true;
 	}
@@ -196,10 +208,11 @@ export class ServerStaticBuilder {
 	}
 
 	/**
-	 * Removes the server graph a static-only build emitted in process, so `<distDir>` holds only the client output.
+	 * Removes the server graph of a static-only build, so `<distDir>` holds only the client output.
 	 *
 	 * @remarks
-	 * A CLI build leaves this to the CLI, which removes the staged graph it prepared (`publishServerGraph`).
+	 * A CLI build runs from the graph it emitted into `<distDir>/server`; by now it has loaded every module it renders
+	 * with, so the folder goes as it does after an in-process build.
 	 */
 	private discardServerGraph(): void {
 		const { serverOutdir } = getServerBundleOutputPaths(this.appConfig);
@@ -325,7 +338,7 @@ export class ServerStaticBuilder {
 		});
 
 		await this.writeAssetLedger(buildsServerBundle);
-		if (!buildsServerBundle && !runsFromServerGraph) this.discardServerGraph();
+		if (!buildsServerBundle) this.discardServerGraph();
 
 		if (isEcopagesEnvEnabled('ECOPAGES_BENCH') && !isEcopagesEnvEnabled('ECOPAGES_BENCH_VERBOSE')) {
 			this.logger.debug('Build completed');

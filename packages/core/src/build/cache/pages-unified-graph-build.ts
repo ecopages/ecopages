@@ -132,7 +132,41 @@ export async function importEmittedServerModule<T>(
 export type ServerGraphEntry = {
 	entryPath: string;
 	configPath?: string;
+	/**
+	 * The files of the config graph already emitted into the output and loaded ({@link emitServerConfigGraph}), by the
+	 * real path of each source module. The build fails unless it emits each of them under the same name, since the
+	 * running process holds those instances.
+	 */
+	configGraph?: ReadonlyMap<string, string>;
 };
+
+/** Maps the real path of each module the build emitted as its own chunk to its file, relative to `outdir`. */
+function emittedChunksBySource(buildResult: BuildSuccess, outdir: string): Map<string, string> {
+	const realpathOf = (file: string) => (fileSystem.exists(file) ? fileSystem.realpath(file) : path.resolve(file));
+	const chunks = new Map<string, string>();
+	for (const [outputPath, chunk] of Object.entries(buildResult.outputGraph)) {
+		if (!chunk.isEntry || !chunk.facadeModuleId || chunk.facadeModuleId.startsWith('\0')) continue;
+		chunks.set(realpathOf(fromRolldownModuleId(chunk.facadeModuleId)), toRootRelativePath(outdir, outputPath));
+	}
+	return chunks;
+}
+
+/**
+ * Fails when the server graph emitted a module of the config graph under another file than the loaded one.
+ *
+ * @remarks
+ * Both builds run the same plugins over the same sources, so this holds unless a plugin's output depends on the rest
+ * of the graph. The process would then hold two instances of the module, so the build stops instead.
+ */
+function assertConfigGraphReused(configGraph: ReadonlyMap<string, string>, emitted: ReadonlyMap<string, string>): void {
+	for (const [source, file] of configGraph) {
+		const rebuilt = emitted.get(source);
+		if (rebuilt === file) continue;
+		throw new Error(
+			`ecopages: the server graph emitted ${source} as ${rebuilt ?? 'nothing'}, but the config was loaded with ${file}. The config and the files it imports must build the same way alone and in the graph.`,
+		);
+	}
+}
 
 function resolveNamedServerGraphEntries(serverEntry: ServerGraphEntry | undefined): Record<string, string> {
 	const namedEntries: Record<string, string> = {};
@@ -203,7 +237,6 @@ function createServerGraphBuildInput(
 		serverGraph: {
 			entryPath: path.resolve(serverEntry.entryPath),
 			appRoot: appConfig.rootDir,
-			buildId: ensureProductionBuildId(appConfig),
 			integrations: serverGraphIntegrations(appConfig),
 			entryGraph,
 			...scope,
@@ -273,6 +306,8 @@ async function emitRolldownServerModules(
 	if (!buildResult.success && foundShared) buildResult = await buildGraph(foundShared);
 	appLogger.debugTimeEnd('pagesUnifiedGraphBuild');
 	assertBuildSucceeded(buildResult, 'Pages unified graph build failed');
+	if (serverEntry?.configGraph)
+		assertConfigGraphReused(serverEntry.configGraph, emittedChunksBySource(buildResult, outdir));
 
 	return collectEmittedServerModules(
 		appConfig,
@@ -315,6 +350,47 @@ function collectEmittedServerModules(
 		modules[toRootRelativePath(appConfig.rootDir, chunk.facadeModuleId)] ??= toRootRelativePath(outdir, outputPath);
 	}
 	return modules;
+}
+
+/**
+ * Emits the config module and the files it imports into `outdir`, as the server graph emits them, and returns the
+ * file of each by the real path of its source.
+ *
+ * @remarks
+ * `ecopages build` loads the config from here before it can build the rest of the graph, which needs the config.
+ * The server graph build then emits the same files again under the same names (`ServerGraphEntry.configGraph`), so
+ * the process keeps one instance of each. `appConfig` only supplies the build's plugins: the config the CLI loaded
+ * first, from a build that kept every module's source `import.meta`.
+ */
+export async function emitServerConfigGraph(
+	appConfig: EcoPagesAppConfig,
+	serverEntry: { entryPath: string; configPath: string },
+	outdir: string,
+): Promise<ReadonlyMap<string, string>> {
+	const buildResult = await requireBuildQueue(appConfig).build(
+		createServerBuildRequest(appConfig, {
+			entrypoints: { 'eco.config': path.resolve(serverEntry.configPath) },
+			outdir,
+			splitting: true,
+			preserveModules: true,
+			preserveModulesRoot: appConfig.rootDir,
+			naming: '[name]-[hash].[ext]',
+			ssrScriptEntries: true,
+			...createServerGraphBuildInput(
+				appConfig,
+				serverEntry,
+				path.resolve(serverEntry.configPath),
+				outdir,
+				new Set(),
+				{ routeEntries: () => [], onSharedModules: () => undefined },
+				{ views: new Set(), ssrScripts: new Set() },
+			),
+			reportPackagesOutsideRoot: false,
+		}),
+		'build',
+	);
+	assertBuildSucceeded(buildResult, 'Server config graph build failed');
+	return emittedChunksBySource(buildResult, outdir);
 }
 
 function assignProductionServerModules(appConfig: EcoPagesAppConfig, manifest: ProductionServerModulesManifest): void {

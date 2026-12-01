@@ -136,9 +136,9 @@
 			"default": "./src/errors/index.ts"
 		},
 		"./server-graph": {
-			"import": "./src/adapters/shared/runtime/prepare-server-graph.ts",
-			"types": "./src/adapters/shared/runtime/prepare-server-graph.ts",
-			"default": "./src/adapters/shared/runtime/prepare-server-graph.ts"
+			"import": "./src/adapters/shared/runtime/server-graph-command.ts",
+			"types": "./src/adapters/shared/runtime/server-graph-command.ts",
+			"default": "./src/adapters/shared/runtime/server-graph-command.ts"
 		},
 		"./view-reference": {
 			"import": "./src/build/server/view-reference.ts",

@@ -3,11 +3,12 @@ import { loadEcoPagesConfig, loadEcoPagesConfigFromServerBundle } from '../confi
 import type { EcoPagesUserConfig } from '../config/user-config-types.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { parseCliArgs } from '../utils/parse-cli-args.ts';
-import type { ServerGraph } from '../deployment/server-graph.ts';
+import { normalizeServerGraph, takePreparedServerGraphApp, type ServerGraph } from '../deployment/server-graph.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import {
 	createConfigFileMismatchError,
 	createInlineConfigUnderCliError,
+	EMITTED_ECO_CONFIG_FILENAME,
 	namesConfigFile,
 	resolveEcoConfigPath,
 } from '../config/resolve-eco-config-path.ts';
@@ -47,8 +48,9 @@ export type EcopagesAppOptions = EcopagesAppConfigSource & {
  * Applies the rules of a process the ecopages CLI launched: the config is the file the CLI resolves.
  *
  * @remarks
- * A running server graph checks the same rules against the config it was built from, so `ecopages dev` fails where
- * `ecopages build` would: an inline `userConfig`, or a `configFile` naming another file, would be ignored there.
+ * A running server graph checks the same rules against the config it was built from, which its own `eco.config.mjs`
+ * also names, so `ecopages dev` fails where `ecopages build` would: an inline `userConfig`, or a `configFile` naming
+ * another file, would be ignored there.
  * Programmatic hosts that call `createApp()` outside the CLI keep both options.
  */
 function assertCliConfigChoice(options: EcopagesAppOptions, graph: ServerGraph | undefined): void {
@@ -56,8 +58,11 @@ function assertCliConfigChoice(options: EcopagesAppOptions, graph: ServerGraph |
 	if (!underCli) return;
 	const cliConfig = graph ? graph.sourceConfig : resolveEcoConfigPath({ required: false });
 	if (options.userConfig) throw createInlineConfigUnderCliError(cliConfig);
-	if (!graph && options.configFile && !namesConfigFile(options.configFile, path.cwd(), cliConfig)) {
-		throw createConfigFileMismatchError(options.configFile, path.cwd(), cliConfig);
+	const { configFile } = options;
+	if (!configFile || (graph && !graph.sourceConfig)) return;
+	const accepted = [cliConfig, graph && path.join(graph.dir, EMITTED_ECO_CONFIG_FILENAME)];
+	if (!accepted.some((config) => namesConfigFile(configFile, path.cwd(), config))) {
+		throw createConfigFileMismatchError(configFile, path.cwd(), cliConfig);
 	}
 }
 
@@ -124,19 +129,18 @@ export async function createApp(options: EcopagesAppOptions = {}): Promise<Ecopa
  * @remarks
  * Not for app code: the graph build binds every `createApp` its modules import to this function and their own graph
  * (`createServerGraphBindingPlugin`), so the app loads the graph's `eco.config.mjs` and records the graph on its
- * runtime, where the build and the server read it.
+ * runtime, where the build and the server read it. When `ecopages build` prepared the app for this graph in the same
+ * process (`runServerGraphCommand`), the app is that one: its config was loaded and its Processors set up once.
  */
 export async function createAppFromServerGraph(
 	graph: ServerGraph,
 	options: EcopagesAppOptions = {},
 ): Promise<EcopagesApp> {
-	const ownGraph: ServerGraph = {
-		dir: path.fromNative(graph.dir).replace(/\/$/u, ''),
-		buildId: graph.buildId,
-		sourceConfig: graph.sourceConfig && path.fromNative(graph.sourceConfig),
-	};
-	const appConfig = await resolveAppConfig(options, ownGraph);
-	requireAppRuntime(appConfig).serverGraph = ownGraph;
+	const ownGraph = normalizeServerGraph(graph);
+	const prepared = takePreparedServerGraphApp(ownGraph.dir);
+	if (prepared && !options.appConfig) assertCliConfigChoice(options, ownGraph);
+	const appConfig = options.appConfig ?? prepared ?? (await resolveAppConfig(options, ownGraph));
+	requireAppRuntime(appConfig).serverGraph ??= ownGraph;
 	return createNodeApp({
 		appConfig,
 		serverOptions: options.serverOptions,

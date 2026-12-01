@@ -2,7 +2,6 @@ import { path } from '@ecopages/file-system/path';
 import { parseEnv } from 'node:util';
 import { fileSystem } from '@ecopages/file-system';
 import {
-	EMITTED_ECO_CONFIG_FILENAME,
 	resolveEcoConfigPath,
 	resolveEmittedEcoConfigPath,
 	resolveProductionServerEntry,
@@ -12,15 +11,13 @@ import {
 	getDevEnvFileNames,
 	getEcopagesEnv,
 	isEcopagesEnvEnabled,
-	SERVER_BUNDLE_FILENAME,
-	SERVER_GRAPH_RESULT_ENV,
 } from '@ecopages/core/cli';
 
 const nodeRequirePreload = import.meta.resolve('./node-require-preload.js');
 const tsxLoader = import.meta.resolve('tsx/esm');
 const viewReferencePreload = import.meta.resolve('./view-reference-preload.js');
 const viewReferencePreloadPath = path.fromFileUrl(viewReferencePreload);
-const prepareServerGraphScript = path.fromFileUrl(import.meta.resolve('./prepare-server-graph.js'));
+const serverGraphScript = path.fromFileUrl(import.meta.resolve('./server-graph.js'));
 
 function getEnvFilePaths(nodeEnv) {
 	return getDevEnvFileNames(nodeEnv).filter((envFile) => fileSystem.exists(envFile));
@@ -237,70 +234,26 @@ function createSourceLaunchPlan(runtime, options, entryFile, args, envOverrides,
 }
 
 /**
- * Builds the two launches of `ecopages build` and `ecopages preview`: preparing the server graph from the config
- * the CLI chose, then running the build from that graph.
+ * Builds the one launch of `ecopages build`, and of `ecopages preview` without `--serve-only`.
  *
  * @remarks
- * Preparing runs `prepare-server-graph.js` with the config the CLI resolves (`--config`, `ECOPAGES_CONFIG_FILE`, or
- * `eco.config.ts`), with tsx and the global `require` on Node; it never runs the entry, so the build evaluates
- * `app.ts` once, from the graph. The build then runs the emitted `app.mjs` like `ecopages start` does, with no
- * loader. When the graph emitted a config, `ECOPAGES_CONFIG_FILE` is pinned to it, so the source config never loads
- * beside the graph's core; otherwise it is cleared. `resultFile` receives the prepared graph's directories (see
- * `prepareServerGraph`).
+ * `server-graph.js` loads the config the CLI resolves (`--config`, `ECOPAGES_CONFIG_FILE`, or `eco.config.ts`),
+ * emits the server graph into `<distDir>/server` and runs its `app.mjs` with `args` in the same process, with no
+ * loader: core is a package the graph shares, so the build and the app run on one core, and `app.ts` is evaluated
+ * once, from the graph.
  *
- * @param {string[]} args - Arguments forwarded to the app entry, such as `--build`.
+ * @param {string[]} args - Arguments for the app entry, such as `--build` or `--preview`.
  * @param {object} options - CLI options (nodeEnv, runtime, port, etc.).
  * @param {string} entryFile - Path to the entry file (default: `app.ts`).
- * @param {string} resultFile - File the prepare step writes the prepared graph to.
- * @returns {{ prepare: { runtime: string, command: string, commandArgs: string[], envOverrides: object, env: object }, run: (serverDir: string) => { runtime: string, command: string, commandArgs: string[], envOverrides: object, env: object } }}
+ * @returns {{ runtime: string, command: string, commandArgs: string[], envOverrides: object, env: object }}
  */
-export function createServerGraphLaunchPlans(args, options, entryFile, resultFile) {
+export function createServerGraphLaunchPlan(args, options, entryFile) {
 	const resolvedOptions = options ?? {};
-	const resolvedEntryFile = entryFile ?? 'app.ts';
 	const { envOverrides, env } = buildLaunchEnv(resolvedOptions);
-	envOverrides.ECOPAGES_ENTRY_FILE = resolvedEntryFile;
-	env.ECOPAGES_ENTRY_FILE = resolvedEntryFile;
+	envOverrides.ECOPAGES_ENTRY_FILE = entryFile ?? 'app.ts';
+	env.ECOPAGES_ENTRY_FILE = envOverrides.ECOPAGES_ENTRY_FILE;
 	const runtime = detectRuntime(resolvedOptions);
-	const prepareEnv = { ...env, [SERVER_GRAPH_RESULT_ENV]: resultFile };
-	const prepare =
-		runtime === 'node'
-			? {
-					runtime,
-					command: process.execPath,
-					commandArgs: ['--import', nodeRequirePreload, '--import', tsxLoader, prepareServerGraphScript],
-					envOverrides,
-					env: prepareEnv,
-				}
-			: {
-					runtime,
-					command: 'bun',
-					commandArgs: ['run', prepareServerGraphScript],
-					envOverrides,
-					env: prepareEnv,
-				};
-	const run = (serverDir) => {
-		const appEntry = path.join(serverDir, SERVER_BUNDLE_FILENAME);
-		const emittedConfig = path.join(serverDir, EMITTED_ECO_CONFIG_FILENAME);
-		const { ECOPAGES_CONFIG_FILE: _overrideConfig, ...otherOverrides } = envOverrides;
-		const { ECOPAGES_CONFIG_FILE: _envConfig, ...otherEnv } = env;
-		const pinned = fileSystem.exists(emittedConfig) ? { ECOPAGES_CONFIG_FILE: emittedConfig } : {};
-		const runOverrides = { ...otherOverrides, ...pinned };
-		const runEnv = { ...otherEnv, ...pinned };
-		return runtime === 'node'
-			? {
-					runtime,
-					command: process.execPath,
-					commandArgs: [appEntry, ...args],
-					envOverrides: runOverrides,
-					env: runEnv,
-				}
-			: {
-					runtime,
-					command: 'bun',
-					commandArgs: ['run', appEntry, ...args],
-					envOverrides: runOverrides,
-					env: runEnv,
-				};
-	};
-	return { prepare, run };
+	return runtime === 'node'
+		? { runtime, command: process.execPath, commandArgs: [serverGraphScript, ...args], envOverrides, env }
+		: { runtime, command: 'bun', commandArgs: ['run', serverGraphScript, ...args], envOverrides, env };
 }

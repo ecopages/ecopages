@@ -112,16 +112,18 @@ export interface AppRuntime {
 	 * from the files in `dist/` instead of this field.
 	 */
 	productionBuildId: string | null;
-	/**
-	 * Where a CLI build prepares the server graph before rendering from it, instead of `<distDir>/server`.
-	 *
-	 * @remarks
-	 * The CLI publishes the directory into `<distDir>/server` once the build that renders from it has exited, or
-	 * removes it when the build needs no server (see `prepareServerGraph`).
-	 */
-	serverGraphOutdir?: string;
 	/** The emitted server graph this app runs from, set when the graph's own `createApp` created it. */
 	serverGraph?: ServerGraph;
+	/**
+	 * Whether the export directory is prepared and the Processors are set up, before the build that renders the export
+	 * starts.
+	 *
+	 * @remarks
+	 * `ecopages build` prepares both before it emits the server graph into `dist/server/` (`runServerGraphCommand`),
+	 * so the build the graph's app runs skips them once, instead of emptying the graph and setting the Processors up
+	 * twice.
+	 */
+	exportPrepared?: boolean;
 	htmlPageModuleScripts: HtmlPageModuleScriptState;
 	htmlPageWarnings: HtmlPageWarningState;
 	customElementSsrPreloadScopes: Map<string, CustomElementScriptPreloadScopeState>;

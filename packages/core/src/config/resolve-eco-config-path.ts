@@ -69,8 +69,7 @@ export function resolveEcoConfigPath(options: ResolveEcoConfigPathOptions = {}):
  * @remarks
  * The graph's emitted config is the config: the source file must not load beside the graph's modules. A
  * `configFile` must name the source config the graph was built from, and anything else fails, naming both files,
- * since under the `ecopages` CLI the config is the file the CLI resolves. `ECOPAGES_CONFIG_FILE` still precedes the
- * emitted config, which the CLI uses to pin it.
+ * since under the `ecopages` CLI the config is the file the CLI resolves. `ECOPAGES_CONFIG_FILE` follows the same rule.
  */
 export function resolveEcoConfigPathFromServerBundle(options: ResolveEcoConfigPathOptions, graph: ServerGraph): string {
 	const resolvedPath = resolveEcoConfigPathWithServerBundleDir(options, graph);
@@ -103,24 +102,21 @@ export function namesConfigFile(configFile: string, cwd: string, config: string 
 }
 
 /**
- * Fails when `createApp({ configFile })` names another config than the running graph was built from.
- *
- * @remarks
- * The graph's own `eco.config.mjs` is accepted too, which is what the Lit static-render worker and other in-graph
- * loaders pass.
+ * Whether `named` names the config the running graph was built from, or the graph's own `eco.config.mjs`, which the
+ * CLI and in-graph loaders pass.
  */
-function assertGraphBuiltFromConfig(
-	configFile: string,
-	cwd: string,
-	graphConfig: string,
-	sourceConfig: string | undefined,
-): void {
-	if (!sourceConfig) return;
-	if (namesConfigFile(configFile, cwd, sourceConfig) || namesConfigFile(configFile, cwd, graphConfig)) return;
-	throw createConfigFileMismatchError(configFile, cwd, sourceConfig);
+function namesGraphConfig(named: string, cwd: string, graphConfig: string, sourceConfig: string | undefined): boolean {
+	return !sourceConfig || namesConfigFile(named, cwd, sourceConfig) || namesConfigFile(named, cwd, graphConfig);
 }
 
-/** The explicit config path to use: the running graph's rules, or `configFile` before the variable outside a graph. */
+/**
+ * The explicit config path to use: the running graph's own config, or `configFile` before the variable outside a
+ * graph.
+ *
+ * @remarks
+ * In a graph, `configFile` and `ECOPAGES_CONFIG_FILE` may only name the config the graph was built from: the source
+ * file must not load beside the graph's modules, and anything else would be ignored, so it fails naming both files.
+ */
 function resolveExplicitConfigPath(
 	options: ResolveEcoConfigPathOptions,
 	cwd: string,
@@ -129,8 +125,15 @@ function resolveExplicitConfigPath(
 ): string | undefined {
 	const envPath = getEcopagesEnv(ECOPAGES_CONFIG_FILE_ENV);
 	if (!runningGraphConfigPath) return options.configFile || envPath;
-	if (options.configFile) assertGraphBuiltFromConfig(options.configFile, cwd, runningGraphConfigPath, sourceConfig);
-	return envPath || runningGraphConfigPath;
+	if (options.configFile && !namesGraphConfig(options.configFile, cwd, runningGraphConfigPath, sourceConfig)) {
+		throw createConfigFileMismatchError(options.configFile, cwd, sourceConfig);
+	}
+	if (envPath && !namesGraphConfig(envPath, cwd, runningGraphConfigPath, sourceConfig)) {
+		throw new Error(
+			`${ECOPAGES_CONFIG_FILE_ENV} names ${path.resolve(cwd, envPath)}, but the server graph in ${path.dirname(runningGraphConfigPath)} was built from ${sourceConfig}. Unset it, or build again with that config.`,
+		);
+	}
+	return runningGraphConfigPath;
 }
 
 function resolveEcoConfigPathWithServerBundleDir(

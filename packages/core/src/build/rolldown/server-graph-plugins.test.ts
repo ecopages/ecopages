@@ -28,7 +28,6 @@ function graphOptions(root: string, overrides: Partial<ServerGraphBuildOptions> 
 	return {
 		entryPath: path.join(root, 'app.ts'),
 		appRoot: root,
-		buildId: 'build-1',
 		integrations: [{ name: 'kitajs', extensions: ['.kita.tsx'], compilesPageModules: false }],
 		entryGraph: new Set([path.join(root, 'app.ts')]),
 		routeEntries: () => [],
@@ -315,12 +314,16 @@ describe('createServerGraphPlugins', () => {
 		expect(fileFor(after, 'app')).not.toBe(fileFor(before, 'app'));
 	});
 
-	it('binds every createApp the graph imports to the graph itself', async () => {
+	it('binds every createApp and loadEcoPagesConfig the graph imports to the graph itself', async () => {
 		const root = createRoot();
 		write(
 			root,
 			'node_modules/@ecopages/core/package.json',
-			JSON.stringify({ name: '@ecopages/core', type: 'module', exports: { './create-app': './create-app.js' } }),
+			JSON.stringify({
+				name: '@ecopages/core',
+				type: 'module',
+				exports: { './create-app': './create-app.js', './config': './config.js' },
+			}),
 		);
 		write(
 			root,
@@ -329,8 +332,18 @@ describe('createServerGraphPlugins', () => {
 		);
 		write(
 			root,
+			'node_modules/@ecopages/core/config.js',
+			'export const loadEcoPagesConfigFromServerGraph = (graph, options) => ({ graph, options });\n',
+		);
+		write(
+			root,
 			'app.ts',
-			"import { createApp, kept } from '@ecopages/core/create-app';\nexport default { app: await createApp({ port: 1 }), kept };\n",
+			[
+				"import { createApp, kept } from '@ecopages/core/create-app';",
+				"import { loadEcoPagesConfig } from '@ecopages/core/config';",
+				'export default { app: await createApp({ port: 1 }), config: await loadEcoPagesConfig({ cwd: "." }), kept };',
+				'',
+			].join('\n'),
 		);
 
 		const files = await buildGraph(
@@ -340,15 +353,13 @@ describe('createServerGraphPlugins', () => {
 		);
 		const app = await import(path.toFileUrl(path.join(root, 'out', fileFor(files, 'app'))).href);
 
+		const graph = {
+			dir: `${path.toNative(path.join(root, 'out'))}${path.sep}`,
+			sourceConfig: path.toNative(path.join(root, 'site.config.ts')),
+		};
 		expect(app.default).toEqual({
-			app: {
-				graph: {
-					dir: `${path.toNative(path.join(root, 'out'))}${path.sep}`,
-					buildId: 'build-1',
-					sourceConfig: path.toNative(path.join(root, 'site.config.ts')),
-				},
-				options: { port: 1 },
-			},
+			app: { graph, options: { port: 1 } },
+			config: { graph, options: { cwd: '.' } },
 			kept: 'kept',
 		});
 	});

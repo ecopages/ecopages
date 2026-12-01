@@ -2,7 +2,8 @@ import { path } from '@ecopages/file-system/path';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { finalizeEcoPagesConfig } from './assembly/finalize-config.ts';
 import { resolveEcoConfigPath, resolveEcoConfigPathFromServerBundle } from './resolve-eco-config-path.ts';
-import type { ServerGraph } from '../deployment/server-graph.ts';
+import { normalizeServerGraph, peekPreparedServerGraphApp, type ServerGraph } from '../deployment/server-graph.ts';
+import { requireAppRuntime } from '../utils/app-runtime.ts';
 import type {
 	EcoPagesUserConfig,
 	EcoPagesUserConfigFactory,
@@ -102,6 +103,31 @@ export async function loadEcoPagesConfigFromServerBundle(
 	graph: ServerGraph,
 ): Promise<EcoPagesAppConfig> {
 	return await loadEcoPagesConfigWithBundleDir(options, graph);
+}
+
+/**
+ * The `loadEcoPagesConfig()` of an app that runs from the emitted server graph `graph`.
+ *
+ * @remarks
+ * Not for app code: the graph build binds every `loadEcoPagesConfig` its modules import to this function and their
+ * own graph (`createServerGraphBindingPlugin`). It loads the graph's `eco.config.mjs` and records the graph on the
+ * app's runtime. When `ecopages build` prepared the app for this graph in the same process, it returns that app, so
+ * an entry that loads its config and passes it to `createApp({ appConfig })` sets no Processor up a second time.
+ */
+export async function loadEcoPagesConfigFromServerGraph(
+	graph: ServerGraph,
+	options: LoadEcoPagesConfigOptions = {},
+): Promise<EcoPagesAppConfig> {
+	const ownGraph = normalizeServerGraph(graph);
+	const cwd = resolveLoaderCwd(options.cwd);
+	const prepared = peekPreparedServerGraphApp(ownGraph.dir);
+	if (prepared) {
+		resolveEcoConfigPathFromServerBundle({ ...options, cwd }, ownGraph);
+		return prepared;
+	}
+	const appConfig = await loadEcoPagesConfigWithBundleDir(options, ownGraph);
+	requireAppRuntime(appConfig).serverGraph = ownGraph;
+	return appConfig;
 }
 
 async function loadEcoPagesConfigWithBundleDir(

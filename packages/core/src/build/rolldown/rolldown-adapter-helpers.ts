@@ -57,7 +57,7 @@ import type {
 import {
 	createServerGraphPlugins,
 	FIXED_SERVER_GRAPH_ENTRY_FILES,
-	SERVER_GRAPH_BOUND_SPECIFIER,
+	SERVER_GRAPH_BOUND_SPECIFIERS,
 } from './server-graph-plugins.ts';
 
 const coreSourceFile = path.fromFileUrl(import.meta.url);
@@ -223,7 +223,7 @@ function createExternalMatcher(
 		}
 		return answer;
 	};
-	const bindsCreateApp = options.serverGraph !== undefined && options.serverGraph.scanEntryGraph === undefined;
+	const bindsGraph = options.serverGraph !== undefined && options.serverGraph.scanEntryGraph === undefined;
 	return (id: string): boolean => {
 		if (explicitExternals.has(id)) {
 			return true;
@@ -231,7 +231,7 @@ function createExternalMatcher(
 		if (!externalPackages || !isPackageImport(id, contextRoot)) {
 			return false;
 		}
-		if (bindsCreateApp && id === SERVER_GRAPH_BOUND_SPECIFIER) return false;
+		if (bindsGraph && SERVER_GRAPH_BOUND_SPECIFIERS.has(id)) return false;
 		if (isDeclaredEcopagesExternal(id)) return true;
 		return isAppPackageExternal(id, contextRoot, appRootRequireCache);
 	};

@@ -151,12 +151,27 @@ describe('resolveEcoConfigPath', () => {
 			expect(resolveEcoConfigPath({ cwd: tempDir, configFile: 'site.config.ts' })).toBe(otherPath);
 		});
 
-		it('still honors ECOPAGES_CONFIG_FILE', () => {
-			process.argv[1] = path.join(tempDir, 'server.js');
+		it('takes the emitted config when ECOPAGES_CONFIG_FILE names the source config the graph was built from', () => {
 			vi.stubEnv(ECOPAGES_CONFIG_FILE_ENV, sourcePath);
-			expect(resolveEcoConfigPathFromServerBundle({ cwd: tempDir }, { dir: path.dirname(emittedPath) })).toBe(
-				sourcePath,
-			);
+			expect(
+				resolveEcoConfigPathFromServerBundle(
+					{ cwd: tempDir },
+					{ dir: path.dirname(emittedPath), sourceConfig: sourcePath },
+				),
+			).toBe(emittedPath);
+		});
+
+		it('fails when ECOPAGES_CONFIG_FILE names another config than the graph was built from', () => {
+			const otherPath = path.join(tempDir, 'site.config.ts');
+			fs.writeFileSync(otherPath, 'export default {}');
+			vi.stubEnv(ECOPAGES_CONFIG_FILE_ENV, otherPath);
+
+			expect(() =>
+				resolveEcoConfigPathFromServerBundle(
+					{ cwd: tempDir },
+					{ dir: path.dirname(emittedPath), sourceConfig: sourcePath },
+				),
+			).toThrow(/ECOPAGES_CONFIG_FILE names .*site\.config\.ts.*eco\.config\.ts/su);
 		});
 	});
 });

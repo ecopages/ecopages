@@ -8,11 +8,9 @@ import * as childProcess from 'node:child_process';
 import { path } from '@ecopages/file-system/path';
 import * as prompts from '@clack/prompts';
 import {
-	discardServerGraph,
 	ECOPAGES_DEV_RESTART_EXIT_CODE,
 	ECOPAGES_DEV_RESTART_REASON_ENV,
 	ENTRY_COMMAND_FLAGS,
-	publishServerGraph,
 	resolveDevelopmentRecoveryWatch,
 } from '@ecopages/core/cli';
 import { fileSystem, type WatchOptions } from '@ecopages/file-system';
@@ -44,15 +42,12 @@ vi.mock('@ecopages/file-system', async (importOriginal) => {
 vi.mock('@ecopages/core/cli', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@ecopages/core/cli')>()),
 	resolveDevelopmentRecoveryWatch: vi.fn(),
-	readPreparedServerGraph: vi.fn(() => ({ serverDir: '/app/.eco/server-graph', distServerDir: '/app/dist/server' })),
-	publishServerGraph: vi.fn(),
-	discardServerGraph: vi.fn(),
 }));
 
 vi.mock('./launch-plan.js', async (importOriginal) => ({
 	isPreviewServeOnly: (await importOriginal<typeof import('./launch-plan.js')>()).isPreviewServeOnly,
 	createLaunchPlan: vi.fn(),
-	createServerGraphLaunchPlans: vi.fn(),
+	createServerGraphLaunchPlan: vi.fn(),
 	resolveEcoConfigFilePath: vi.fn(() => undefined),
 }));
 
@@ -264,16 +259,14 @@ describe('CLI Commands', () => {
 		expect(launchPlan.createLaunchPlan).toHaveBeenCalledWith(args, expect.objectContaining(options), entry, mode);
 	});
 
-	function mockServerGraphChildren(exits: Array<{ code: number | null; signal: NodeJS.Signals | null }>) {
+	function mockServerGraphChild(exit: { code: number | null; signal: NodeJS.Signals | null }) {
 		const plan = { runtime: 'node', command: 'node', commandArgs: [], envOverrides: {}, env: {} };
-		vi.mocked(launchPlan.createServerGraphLaunchPlans).mockReturnValue({ prepare: plan, run: () => plan } as never);
-		for (const exit of exits) {
-			vi.mocked(childProcess.spawn).mockReturnValueOnce({
-				on: vi.fn((event: string, handler: (code: number | null, signal: NodeJS.Signals | null) => void) => {
-					if (event === 'exit') queueMicrotask(() => handler(exit.code, exit.signal));
-				}),
-			} as never);
-		}
+		vi.mocked(launchPlan.createServerGraphLaunchPlan).mockReturnValue(plan as never);
+		vi.mocked(childProcess.spawn).mockReturnValueOnce({
+			on: vi.fn((event: string, handler: (code: number | null, signal: NodeJS.Signals | null) => void) => {
+				if (event === 'exit') queueMicrotask(() => handler(exit.code, exit.signal));
+			}),
+		} as never);
 	}
 
 	it.each([
@@ -283,7 +276,6 @@ describe('CLI Commands', () => {
 			args: ['--build'],
 			options: { nodeEnv: 'production', entryFile: 'server.ts' },
 			entry: 'server.ts',
-			mode: 'build',
 		},
 		{
 			name: 'shared build options',
@@ -291,7 +283,6 @@ describe('CLI Commands', () => {
 			args: ['--build'],
 			options: { nodeEnv: 'production', baseUrl: '/docs/', hostname: '127.0.0.1' },
 			entry: 'app.ts',
-			mode: 'build',
 		},
 		{
 			name: 'keep going after page render failures',
@@ -299,7 +290,6 @@ describe('CLI Commands', () => {
 			args: ['--build', '--keep-going'],
 			options: { nodeEnv: 'production' },
 			entry: 'app.ts',
-			mode: 'build',
 		},
 		{
 			name: 'base url and debug overrides',
@@ -307,100 +297,60 @@ describe('CLI Commands', () => {
 			args: ['--build'],
 			options: { nodeEnv: 'production', baseUrl: '/my-app/', debug: true },
 			entry: 'app.ts',
-			mode: 'build',
 		},
-	])('prepares the server graph, then builds from it, for $name', async ({ argv, args, options, entry }) => {
+	])(
+		'builds the server graph and runs the build from it in one process, for $name',
+		async ({ argv, args, options, entry }) => {
+			const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+			mockServerGraphChild({ code: 0, signal: null });
+
+			await runCli(argv);
+			await new Promise((resolve) => setImmediate(resolve));
+
+			expect(launchPlan.createServerGraphLaunchPlan).toHaveBeenCalledWith(
+				args,
+				expect.objectContaining(options),
+				entry,
+			);
+			expect(childProcess.spawn).toHaveBeenCalledTimes(1);
+			expect(exitSpy).toHaveBeenCalledWith(0);
+			exitSpy.mockRestore();
+		},
+	);
+
+	it('exits like a signal-killed build, so a killed build does not pass', async () => {
 		const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-		mockServerGraphChildren([
-			{ code: 0, signal: null },
-			{ code: 0, signal: null },
-		]);
+		mockServerGraphChild({ code: null, signal: 'SIGKILL' });
 
-		await runCli(argv);
+		await runCli(['build']);
+		await new Promise((resolve) => setImmediate(resolve));
 
-		expect(launchPlan.createServerGraphLaunchPlans).toHaveBeenCalledWith(
-			args,
-			expect.objectContaining(options),
-			entry,
-			expect.stringMatching(/prepared\.json$/),
-		);
-		expect(childProcess.spawn).toHaveBeenCalledTimes(2);
-		expect(publishServerGraph).toHaveBeenCalledWith({
-			serverDir: '/app/.eco/server-graph',
-			distServerDir: '/app/dist/server',
-		});
-		expect(exitSpy).toHaveBeenCalledWith(0);
+		expect(exitSpy).toHaveBeenCalledWith(137);
 		exitSpy.mockRestore();
 	});
 
 	describe('preview', () => {
-		it('builds and publishes like build, then serves the published graph as start does', async () => {
+		it('builds and serves in one process, from the graph it built', async () => {
 			const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-			vi.mocked(publishServerGraph).mockReturnValueOnce('published');
-			mockServerGraphChildren([
-				{ code: 0, signal: null },
-				{ code: 0, signal: null },
-			]);
+			mockServerGraphChild({ code: 0, signal: null });
 
 			await runCli(['preview', '--port', '4417']);
+			await new Promise((resolve) => setImmediate(resolve));
+			exitSpy.mockRestore();
 
-			expect(launchPlan.createServerGraphLaunchPlans).toHaveBeenCalledWith(
-				['--build'],
+			expect(launchPlan.createServerGraphLaunchPlan).toHaveBeenCalledWith(
+				['--preview'],
 				expect.objectContaining({ nodeEnv: 'production', port: '4417' }),
 				'app.ts',
-				expect.stringMatching(/prepared\.json$/),
 			);
-			expect(publishServerGraph).toHaveBeenCalledTimes(1);
-			expect(launchPlan.createLaunchPlan).toHaveBeenCalledWith(
-				['--preview', '--serve-only'],
-				expect.objectContaining({ port: '4417', distDir: '/app/dist' }),
-				'app.ts',
-				'start',
-			);
-			expect(childProcess.spawn).toHaveBeenCalledTimes(3);
-			expect(exitSpy).not.toHaveBeenCalled();
-			exitSpy.mockRestore();
-		});
-
-		it('serves a static-only build from the entry, as before, once its graph is removed', async () => {
-			const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-			vi.mocked(publishServerGraph).mockReturnValueOnce('discarded');
-			mockServerGraphChildren([
-				{ code: 0, signal: null },
-				{ code: 0, signal: null },
-			]);
-
-			await runCli(['preview']);
-
-			expect(launchPlan.createLaunchPlan).toHaveBeenCalledWith(
-				['--preview', '--serve-only'],
-				expect.not.objectContaining({ distDir: expect.anything() }),
-				'app.ts',
-				'preview',
-			);
-			exitSpy.mockRestore();
-		});
-
-		it('removes the graph and serves nothing when the build fails', async () => {
-			const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-			mockServerGraphChildren([
-				{ code: 0, signal: null },
-				{ code: 1, signal: null },
-			]);
-
-			await runCli(['preview']);
-
-			expect(discardServerGraph).toHaveBeenCalledTimes(1);
-			expect(publishServerGraph).not.toHaveBeenCalled();
 			expect(launchPlan.createLaunchPlan).not.toHaveBeenCalled();
-			expect(exitSpy).toHaveBeenCalledWith(1);
-			exitSpy.mockRestore();
+			expect(childProcess.spawn).toHaveBeenCalledTimes(1);
 		});
 
-		it('serves an existing build with --serve-only without preparing a graph', async () => {
+		it('serves an existing build with --serve-only without building a graph', async () => {
 			await runCli(['preview', '--serve-only', '--port', '4417']);
 
-			expect(launchPlan.createServerGraphLaunchPlans).not.toHaveBeenCalled();
+			expect(launchPlan.createServerGraphLaunchPlan).not.toHaveBeenCalled();
 			expect(launchPlan.createLaunchPlan).toHaveBeenCalledWith(
 				['--preview', '--serve-only'],
 				expect.objectContaining({ nodeEnv: 'production', port: '4417' }),
@@ -409,12 +359,12 @@ describe('CLI Commands', () => {
 			);
 		});
 
-		it('serves an existing build without preparing a graph when ECOPAGES_PREVIEW_SERVE_ONLY is set', async () => {
+		it('serves an existing build without building a graph when ECOPAGES_PREVIEW_SERVE_ONLY is set', async () => {
 			vi.stubEnv('ECOPAGES_PREVIEW_SERVE_ONLY', 'true');
 			try {
 				await runCli(['preview']);
 
-				expect(launchPlan.createServerGraphLaunchPlans).not.toHaveBeenCalled();
+				expect(launchPlan.createServerGraphLaunchPlan).not.toHaveBeenCalled();
 				expect(launchPlan.createLaunchPlan).toHaveBeenCalledWith(
 					['--preview', '--serve-only'],
 					expect.objectContaining({ nodeEnv: 'production' }),
@@ -425,33 +375,6 @@ describe('CLI Commands', () => {
 				vi.unstubAllEnvs();
 			}
 		});
-	});
-
-	it('removes the prepared graph and exits non-zero when the build from it fails', async () => {
-		const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-		mockServerGraphChildren([
-			{ code: 0, signal: null },
-			{ code: null, signal: 'SIGKILL' },
-		]);
-
-		await runCli(['build']);
-
-		expect(discardServerGraph).toHaveBeenCalledTimes(1);
-		expect(publishServerGraph).not.toHaveBeenCalled();
-		expect(exitSpy).toHaveBeenCalledWith(137);
-		exitSpy.mockRestore();
-	});
-
-	it('does not run the build when preparing the server graph fails', async () => {
-		const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-		mockServerGraphChildren([{ code: 1, signal: null }]);
-
-		await runCli(['build']);
-
-		expect(childProcess.spawn).toHaveBeenCalledTimes(1);
-		expect(publishServerGraph).not.toHaveBeenCalled();
-		expect(exitSpy).toHaveBeenCalledWith(1);
-		exitSpy.mockRestore();
 	});
 
 	it('respawns supervised dev children after a restart request', async () => {

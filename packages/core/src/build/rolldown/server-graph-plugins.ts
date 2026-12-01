@@ -41,8 +41,6 @@ export type ServerGraphBuildOptions = {
 	 */
 	scanEntryGraph?: (file: string) => void;
 	appRoot: string;
-	/** Id the graph records about itself, shared with the other manifests. */
-	buildId?: string;
 	/**
 	 * The source config the graph is built from, relative to the graph's directory, which the graph records so a
 	 * `createApp({ configFile })` naming another file fails instead of being ignored.
@@ -73,13 +71,31 @@ export const FIXED_SERVER_GRAPH_ENTRY_FILES: Readonly<Record<string, string>> = 
 	'eco.config': 'eco.config.mjs',
 };
 
-/** The graph's own module, which stands in for `@ecopages/core/create-app` in every module of the graph. */
-const SERVER_GRAPH_MODULE_ID = '\0ecopages:server-graph';
+/**
+ * The core functions that read the graph an app runs from, by the module that exports them: each import of that
+ * module in the graph resolves to a graph-local module that binds the function to the graph.
+ */
+const SERVER_GRAPH_BINDINGS = {
+	'@ecopages/core/create-app': { module: 'create-app', exported: 'createApp', bound: 'createAppFromServerGraph' },
+	'@ecopages/core/config': {
+		module: 'config',
+		exported: 'loadEcoPagesConfig',
+		bound: 'loadEcoPagesConfigFromServerGraph',
+	},
+} as const;
 
-/** The import the graph binds to itself; the `external` option must leave it to {@link createServerGraphBindingPlugin}. */
-export const SERVER_GRAPH_BOUND_SPECIFIER = '@ecopages/core/create-app';
+type BoundSpecifier = keyof typeof SERVER_GRAPH_BINDINGS;
 
-/** Placeholder the graph's module carries until its chunk renders, so no transform rewrites the URL. */
+const SERVER_GRAPH_MODULE_PREFIX = '\0ecopages:server-graph:';
+
+/** The imports the graph binds to itself; the `external` option must leave them to {@link createServerGraphBindingPlugin}. */
+export const SERVER_GRAPH_BOUND_SPECIFIERS: ReadonlySet<string> = new Set(Object.keys(SERVER_GRAPH_BINDINGS));
+
+function isBoundSpecifier(specifier: string): specifier is BoundSpecifier {
+	return SERVER_GRAPH_BOUND_SPECIFIERS.has(specifier);
+}
+
+/** Placeholder a graph-local module carries until its chunk renders, so no transform rewrites the URL. */
 const GRAPH_ROOT_URL_PLACEHOLDER = '__ECOPAGES_SERVER_GRAPH_ROOT_URL__';
 
 const PARSER_LANGUAGES = ['js', 'jsx', 'ts', 'tsx'] as const;
@@ -250,47 +266,60 @@ function createEntryGraphCollectorPlugin(collect: (file: string) => void): Rolld
 }
 
 /**
- * Binds every `createApp` the graph's modules import to the graph itself.
+ * Binds every `createApp` and `loadEcoPagesConfig` the graph's modules import to the graph itself.
  *
  * @remarks
- * Each import of `@ecopages/core/create-app` resolves to the graph's own module, which re-exports it with a
- * `createApp` that hands the graph to `createAppFromServerGraph`: its directory, read from the module's own emitted
- * URL, so it holds wherever the graph moves, its build id and its source config. The URL climbs from the chunk's own
- * file to the output root, inserted when that one chunk renders, after every transform. Core stays one package that every
- * graph shares, so a wrapper that imports `app.mjs`, or two apps in one host process, each read their own graph from
- * the module that created them, with no launcher or process state.
+ * Each import of `@ecopages/core/create-app` or `@ecopages/core/config` resolves to a graph-local module that
+ * re-exports it, with the function replaced by one that hands the graph to its bound form
+ * (`createAppFromServerGraph`, `loadEcoPagesConfigFromServerGraph`): its directory, read from the module's own emitted
+ * URL, so it holds wherever the graph moves, and its source config. The URL climbs from the chunk's own file to the
+ * output root, inserted when that one chunk renders, after every transform. The module's source is the same in
+ * every build of the same project, so its file name is stable.
+ *
+ * Core stays one package that every graph shares, so a wrapper that imports `app.mjs`, or two apps in one host
+ * process, each read their own graph from the module that created them, with no launcher or process state.
  */
 function createServerGraphBindingPlugin(options: ServerGraphBuildOptions): RolldownPlugin {
 	const sourceConfig = options.sourceConfig
 		? `fileURLToPath(new URL(${JSON.stringify(options.sourceConfig)}, root))`
 		: 'undefined';
-	const source = [
-		"import { fileURLToPath } from 'node:url';",
-		"import { createAppFromServerGraph } from '@ecopages/core/create-app';",
-		"export * from '@ecopages/core/create-app';",
-		`const root = ${GRAPH_ROOT_URL_PLACEHOLDER};`,
-		`const graph = { dir: fileURLToPath(root), buildId: ${JSON.stringify(options.buildId)}, sourceConfig: ${sourceConfig} };`,
-		'export function createApp(options) {',
-		'\treturn createAppFromServerGraph(graph, options);',
-		'}',
-		'',
-	].join('\n');
+	const moduleSource = (specifier: BoundSpecifier) => {
+		const { exported, bound } = SERVER_GRAPH_BINDINGS[specifier];
+		return [
+			"import { fileURLToPath } from 'node:url';",
+			`import { ${bound} } from ${JSON.stringify(specifier)};`,
+			`export * from ${JSON.stringify(specifier)};`,
+			`const root = ${GRAPH_ROOT_URL_PLACEHOLDER};`,
+			`const graph = { dir: fileURLToPath(root), sourceConfig: ${sourceConfig} };`,
+			`export function ${exported}(options) {`,
+			`\treturn ${bound}(graph, options);`,
+			'}',
+			'',
+		].join('\n');
+	};
 	return {
 		name: 'ecopages-server-graph-binding',
 		resolveId: {
-			filter: { id: /^@ecopages\/core\/create-app$/u },
+			filter: { id: /^@ecopages\/core\/(?:create-app|config)$/u },
 			handler(source, importer) {
-				return importer === SERVER_GRAPH_MODULE_ID ? { id: source, external: true } : SERVER_GRAPH_MODULE_ID;
+				if (!isBoundSpecifier(source)) return null;
+				return importer?.startsWith(SERVER_GRAPH_MODULE_PREFIX)
+					? { id: source, external: true }
+					: `${SERVER_GRAPH_MODULE_PREFIX}${SERVER_GRAPH_BINDINGS[source].module}`;
 			},
 		},
 		load: {
-			filter: { id: /^\0ecopages:server-graph$/u },
-			handler() {
-				return { code: source, moduleSideEffects: false };
+			filter: { id: /^\0ecopages:server-graph:/u },
+			handler(id) {
+				const name = id.slice(SERVER_GRAPH_MODULE_PREFIX.length);
+				const specifier = Object.keys(SERVER_GRAPH_BINDINGS).find(
+					(key): key is BoundSpecifier => isBoundSpecifier(key) && SERVER_GRAPH_BINDINGS[key].module === name,
+				);
+				return specifier ? { code: moduleSource(specifier), moduleSideEffects: false } : null;
 			},
 		},
 		renderChunk(code, chunk) {
-			if (chunk.facadeModuleId !== SERVER_GRAPH_MODULE_ID) return null;
+			if (!chunk.facadeModuleId?.startsWith(SERVER_GRAPH_MODULE_PREFIX)) return null;
 			const toRoot = path.relative(path.dirname(chunk.fileName), '.') || '.';
 			return {
 				code: code.replaceAll(

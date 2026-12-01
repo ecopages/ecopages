@@ -7,16 +7,13 @@ import { parseArgs } from 'node:util';
 import { Logger } from '@ecopages/logger';
 import {
 	createLaunchPlan,
-	createServerGraphLaunchPlans,
+	createServerGraphLaunchPlan,
 	isPreviewServeOnly,
 	resolveEcoConfigFilePath,
 } from './launch-plan.js';
 import {
-	discardServerGraph,
 	ECOPAGES_DEV_RESTART_EXIT_CODE,
 	ECOPAGES_DEV_RESTART_REASON_ENV,
-	publishServerGraph,
-	readPreparedServerGraph,
 	ENTRY_COMMAND_FLAGS,
 	getEntryCommandFlagNames,
 	isEcopagesEnvEnabled,
@@ -243,84 +240,20 @@ function runLaunchPlan(launchPlan, options = {}) {
 }
 
 /**
- * Runs one launch plan to completion and resolves with its exit, forwarding termination signals to it.
- */
-function runToExit(launchPlan) {
-	logger.debug(`Running: ${launchPlan.command} ${launchPlan.commandArgs.join(' ')}`);
-	return new Promise((resolve) => {
-		const child = spawn(launchPlan.command, launchPlan.commandArgs, { stdio: 'inherit', env: launchPlan.env });
-		const forwardSignal = (signal) => child.kill(signal);
-		for (const signal of FORWARDED_SIGNALS) process.on(signal, forwardSignal);
-		child.on('error', (error) => {
-			logger.error(`Failed to run command: ${error.message}`);
-			resolve({ code: 1, signal: null });
-		});
-		child.on('exit', (code, signal) => {
-			for (const signal of FORWARDED_SIGNALS) process.off(signal, forwardSignal);
-			resolve({ code, signal });
-		});
-	});
-}
-
-/**
- * Prepares the server graph from source, runs the build from that graph, then publishes the graph into
- * `<distDir>/server` or removes it.
+ * Runs `ecopages preview`: the build and the server in one process, or only the server for `--serve-only`.
  *
  * @remarks
- * The graph is published only when the build succeeded and wrote its deploy manifest, which it does only when the
- * app needs a server. A failed build removes it, so `<distDir>` never holds half a graph.
- * @returns {Promise<{ exitCode: number, published?: import('@ecopages/core/cli').PreparedServerGraph }>}
- */
-async function buildServerGraph(args, options, entryFile) {
-	const resultDir = fileSystem.mkdtemp(path.join(os.tmpdir(), 'ecopages-server-graph-'));
-	const resultFile = path.join(resultDir, 'prepared.json');
-	const exitCodeOf = ({ code, signal }) => (signal ? getSignalExitCode(signal) : code || 0);
-	try {
-		const { prepare, run } = createServerGraphLaunchPlans(args, options, entryFile, resultFile);
-		const prepared = await runToExit(prepare);
-		if (prepared.code !== 0) return { exitCode: exitCodeOf(prepared) || 1 };
-		const graph = readPreparedServerGraph(resultFile);
-		const built = await runToExit(run(graph.serverDir));
-		if (built.code !== 0) {
-			discardServerGraph(graph);
-			return { exitCode: exitCodeOf(built) || 1 };
-		}
-		return { exitCode: 0, published: publishServerGraph(graph) === 'published' ? graph : undefined };
-	} finally {
-		fileSystem.remove(resultDir);
-	}
-}
-
-/**
- * Runs `ecopages preview`: the same build and publication as `ecopages build`, then a new process that serves it.
- *
- * @remarks
- * A published graph is launched the way `ecopages start` launches it, from `<distDir>/server/app.mjs`, with
- * `--preview --serve-only`: it serves the static export in `<distDir>/client` and no API route, as preview always
- * has, and a killed preview leaves the published build. A static-only build has no graph, so the entry serves its
- * static output, as `--serve-only` does.
+ * Without `--serve-only` the app builds `<distDir>` from the server graph it emitted and then serves the static
+ * export, as preview always has, from the same graph and core. With it, an existing build is served the way
+ * `ecopages start` serves it.
  */
 async function runPreviewCommand(args, options, entryFile) {
 	const flags = args.filter((arg) => arg !== '--preview');
-	const serveArgs = ['--preview', '--serve-only'];
 	if (isPreviewServeOnly(flags, options)) {
-		runLaunchPlan(await createLaunchPlan(serveArgs, options, entryFile, 'preview'));
+		runLaunchPlan(await createLaunchPlan(['--preview', '--serve-only'], options, entryFile, 'preview'));
 		return;
 	}
-	const { exitCode, published } = await buildServerGraph(['--build', ...flags], options, entryFile);
-	if (exitCode !== 0) {
-		process.exit(exitCode);
-		return;
-	}
-	const servePlan = published
-		? await createLaunchPlan(
-				serveArgs,
-				{ ...options, distDir: path.dirname(published.distServerDir) },
-				entryFile,
-				'start',
-			)
-		: await createLaunchPlan(serveArgs, options, entryFile, 'preview');
-	runLaunchPlan(servePlan);
+	runLaunchPlan(createServerGraphLaunchPlan(['--preview', ...flags], options, entryFile));
 }
 
 /**
@@ -387,8 +320,7 @@ async function runEntryCommand(args, options = {}, entryFile = 'app.ts', launchM
 	}
 
 	if (launchMode === 'build') {
-		const { exitCode } = await buildServerGraph(args, options, entryFile);
-		process.exit(exitCode);
+		runLaunchPlan(createServerGraphLaunchPlan(args, options, entryFile));
 		return;
 	}
 	if (launchMode === 'preview') {

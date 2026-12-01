@@ -40,6 +40,44 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 		return create(await finalizeEcoPagesConfig({ rootDir }), subscriberCount);
 	}
 
+	test('offers resolveModuleUrl and registration per render instead of the removed rewriteModuleImports and getResolvedScriptOutput', async () => {
+		const { manager } = await createAt(createTempRoot('ecopages-hmr-contract-removed-members'));
+
+		assert.equal('rewriteModuleImports' in manager, false);
+		assert.equal('getResolvedScriptOutput' in manager, false);
+		assert.equal(typeof manager.resolveModuleUrl, 'function');
+		assert.equal(typeof manager.registerScriptEntrypoint, 'function');
+	});
+
+	test('registers several modules in one call so their packages join one vendor build', async () => {
+		const rootDir = createTempRoot('ecopages-hmr-contract-register-many');
+		fs.writeFileSync(path.join(rootDir, 'package.json'), '{"name":"app","type":"module"}');
+		for (const name of ['lib-a', 'lib-b']) {
+			writeSourceFile(
+				rootDir,
+				`node_modules/${name}/package.json`,
+				`{"name":"${name}","type":"module","module":"index.js"}`,
+			);
+			writeSourceFile(rootDir, `node_modules/${name}/index.js`, `export const marker = '${name}';`);
+		}
+		const islandA = writeSourceFile(rootDir, 'src/components/a.ts', "export { marker } from 'lib-a';");
+		const islandB = writeSourceFile(rootDir, 'src/components/b.ts', "export { marker } from 'lib-b';");
+		const { manager } = await createAt(rootDir);
+		const { BrowserBundleService } = await import('../../../assets/browser-bundle.service.ts');
+		const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
+
+		await manager.registerEntrypoints([islandA, islandB]);
+
+		const vendorBuilds = bundle.mock.calls
+			.filter(([options]) => options.lane === 'build')
+			.map(([options]) => Object.values(options.entrypoints as Record<string, string>).join(' '));
+		const withPackages = vendorBuilds.filter((entries) => /lib-a|lib-b/u.test(entries));
+		assert.equal(withPackages.length, 1, withPackages.join('\n'));
+		assert.match(withPackages[0]!, /lib-a/u);
+		assert.match(withPackages[0]!, /lib-b/u);
+		bundle.mockRestore();
+	});
+
 	test('shares one transform URL across concurrent page registrations', async () => {
 		const rootDir = createTempRoot('ecopages-hmr-contract-register');
 		const entrypointPath = writeSourceFile(rootDir, 'src/pages/react-lab.tsx', PAGE_SOURCE);

@@ -29,4 +29,19 @@ describe('@ecopages/core package exports', () => {
 			].sort(),
 		);
 	});
+
+	it('no longer exports the APIs the release removed', async () => {
+		const integration = await import('./integration.ts');
+
+		expect(integration).not.toHaveProperty('createAppBrowserClientEntry');
+		expect(integration.AssetFactory).not.toHaveProperty('createContentScript');
+		expect(integration.AssetFactory).not.toHaveProperty('createInlineContentScript');
+		expect(integration.AssetFactory).toHaveProperty('createInlineScript');
+	});
+
+	it('exports isSameVendorGraph from the client entry for custom navigation runtimes', async () => {
+		const client = await import('./client.ts');
+
+		expect(typeof client.isSameVendorGraph).toBe('function');
+	});
 });

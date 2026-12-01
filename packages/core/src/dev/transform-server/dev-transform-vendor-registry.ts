@@ -673,7 +673,7 @@ export class DevTransformVendorRegistry {
 				return finish();
 			}
 
-			const result = await this.bundleGraph(graph, toBuild);
+			const result = await this.bundleGraph(graph, toBuild, generation);
 			if (result.success) {
 				return finish(result);
 			}
@@ -683,7 +683,7 @@ export class DevTransformVendorRegistry {
 			}
 
 			const isolated = await Promise.all(
-				toBuild.map(async (entry) => ({ entry, result: await this.bundleGraph(graph, [entry]) })),
+				toBuild.map(async (entry) => ({ entry, result: await this.bundleGraph(graph, [entry], generation) })),
 			);
 			const isolatedErrors = new Map<string, Error>();
 			for (const { entry, result: entryResult } of isolated) {
@@ -697,7 +697,7 @@ export class DevTransformVendorRegistry {
 
 			for (const [entryPath, error] of isolatedErrors) failed.set(entryPath, error);
 			const remaining = toBuild.filter((entry) => !failed.has(entry.entryPath));
-			const retried = await this.bundleGraph(graph, remaining);
+			const retried = await this.bundleGraph(graph, remaining, generation);
 			if (!retried.success) {
 				return failGraph(createPrebundleError(describeEntries(remaining), retried));
 			}
@@ -780,7 +780,17 @@ export class DevTransformVendorRegistry {
 		};
 	}
 
-	private async bundleGraph(graph: VendorGraph, entries: readonly VendorEntry[]): Promise<BuildResult> {
+	/**
+	 * @remarks
+	 * The registry generation enters the build request identity through a plugin that does nothing else, so a build
+	 * of a new generation never shares the in-flight or request-scoped result of one that read the packages before an
+	 * install or invalidation.
+	 */
+	private async bundleGraph(
+		graph: VendorGraph,
+		entries: readonly VendorEntry[],
+		generation: number,
+	): Promise<BuildResult> {
 		const vendorPlugins = this.resolveVendorBundlePlugins ? await this.resolveVendorBundlePlugins() : [];
 		const graphPlugins = graph.key === 'module-first' ? [this.createBrowserFirstImportsPlugin()] : [];
 		return this.browserBundleService.bundle({
@@ -799,7 +809,12 @@ export class DevTransformVendorRegistry {
 			splitting: true,
 			conditions: [...graph.conditions],
 			excludeAppBuildPlugins: resolveAppBuildPlugins(this.appConfig, 'browser').map((plugin) => plugin.name),
-			plugins: [createVendorPinPlugin(entries), ...graphPlugins, ...vendorPlugins],
+			plugins: [
+				createVendorPinPlugin(entries),
+				...graphPlugins,
+				...vendorPlugins,
+				{ name: 'ecopages-dev-vendor-generation', cacheKey: String(generation), setup: () => {} },
+			],
 		});
 	}
 

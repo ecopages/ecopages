@@ -9,6 +9,7 @@ import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import { contentHash } from '../../utils/content-hash.ts';
 import { DevTransformVendorRegistry, vendorSnapshotUrlPrefix } from './dev-transform-vendor-registry.ts';
 import { appLogger } from '../../global/app-logger.ts';
+import { requireBuildQueue } from '../../build/runtime/build-queue.ts';
 
 const tempRoots: string[] = [];
 const repoRoot = path.resolve(path.dirname(path.fromFileUrl(import.meta.url)), '../../../../..');
@@ -575,6 +576,58 @@ describe('DevTransformVendorRegistry', () => {
 		await registry.buildEntrySources(sources);
 
 		expect(bundleCallsUnder(bundle, rootDir)).toBe(1);
+	});
+
+	it('commits the bytes the replacement build read, not those of the build an install discarded in the same request', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-discarded-bytes');
+		const libFile = path.join(modules, 'fixture-lib', 'index.js');
+		writePackage(
+			path.join(modules, 'fixture-lib'),
+			'fixture-lib',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export const marker = 'fixture-lib-v1';\n" },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		fs.mkdirSync(config.absolutePaths.srcDir, { recursive: true });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const original = BrowserBundleService.prototype.bundle;
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let built: () => void = () => {};
+		const firstBuildRead = new Promise<void>((resolve) => {
+			built = resolve;
+		});
+		let calls = 0;
+		vi.spyOn(BrowserBundleService.prototype, 'bundle').mockImplementation(async function (
+			this: BrowserBundleService,
+			options,
+		) {
+			const result = await original.call(this, options);
+			calls += 1;
+			if (calls === 1) {
+				built();
+				await gate;
+			}
+			return result;
+		});
+
+		const url = await requireBuildQueue(config).withRequestScope(async () => {
+			const waiting = registry.buildEntrySources([
+				{ specifier: 'fixture-lib', resolveDir: config.absolutePaths.srcDir },
+			]);
+			await firstBuildRead;
+			fs.writeFileSync(libFile, "export const marker = 'fixture-lib-v2';\n");
+			registry.invalidateAll();
+			release();
+			await waiting;
+			return registry.resolveVendorUrl('fixture-lib');
+		});
+
+		const served = [...(await readVendorGraph(registry, [url])).values()].join('\n');
+		expect(served).toContain('fixture-lib-v2');
+		expect(served).not.toContain('fixture-lib-v1');
 	});
 
 	it('resolves a crawl waiting on a build that an invalidation discarded only with the replacement build', async () => {

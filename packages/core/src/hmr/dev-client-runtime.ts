@@ -101,9 +101,10 @@ function insertDevClientScripts(html: string, scripts: string): string {
  * A response without a body, such as a `304` or the answer to HEAD, is returned as it is. A runtime already imported
  * by the document is skipped, because a response can pass through more than one
  * development layer before it reaches the client. `vendorGraphVersion` is stamped in a `<meta>` element first, once,
- * so the HMR client and the routers know which vendor build the page was rendered against. Module scripts run in document order, so the runtimes run
- * before the page's scripts: the HMR client asks the navigation runtime to preserve reload state before a page
- * script changes the markup the router records.
+ * so the HMR client and the routers know which vendor build the page was rendered against. Module scripts run in
+ * document order, so in a document with a `<head>`, as every Page's Html shell has, the runtimes run before the
+ * page's scripts: the HMR client asks the navigation runtime to preserve reload state before a page script changes
+ * the markup the router records. In a document without one they come last, after the page's scripts.
  */
 export async function injectDevClientRuntimes(
 	response: Response,

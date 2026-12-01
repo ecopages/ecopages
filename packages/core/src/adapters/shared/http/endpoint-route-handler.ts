@@ -67,13 +67,6 @@ function readEndpointPaths(module: Record<string, unknown>, route: EndpointFile)
 }
 
 /**
- * The URL and decoded path segments of one path an endpoint's `paths` lists, as the build expands it.
- *
- * @remarks
- * The build writes the file the segments name, and development compares a request's segments with them, so both
- * expand a listed path the same way: a catch-all listed as one string such as `'guides/intro'` names two segments.
- */
-/**
  * Whether decoded path segments name a file under the output directory: none holds a slash or a backslash, which an
  * encoded `%2F` or `%5C` would put there, and none is `.` or `..`.
  *
@@ -85,7 +78,13 @@ function areFileSegments(segments: readonly string[]): boolean {
 	return segments.every((segment) => !/[/\\]/u.test(segment) && segment !== '.' && segment !== '..');
 }
 
-/** A listed path as the build exports it: its URL, its decoded segments and the Params its route matched. */
+/**
+ * A listed path as the build exports it: its URL, its decoded segments and the Params its route matched.
+ *
+ * @remarks
+ * The build writes the file the segments name, and development compares a request's segments with them, so both
+ * expand a listed path the same way: a catch-all listed as one string such as `'guides/intro'` names two segments.
+ */
 type OwnedListedPath = { url: URL; segments: ParsedSegmentPath; params: RouteParams };
 
 /**

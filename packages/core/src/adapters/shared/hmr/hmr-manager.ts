@@ -412,15 +412,6 @@ export class HmrManager implements IHmrManager {
 		return this.entrypointRegistry.getRegisteredEntrypoints();
 	}
 
-	/**
-	 * Sends a browser that just connected the build errors of modules that still fail to transpile, of
-	 * changed files whose last processing failed, and of assets a request failed to build.
-	 *
-	 * @remarks
-	 * A build error is broadcast while the failing module is served, which can happen before the page's HMR
-	 * socket connects. A change error can share its batch with a `reload`, which drops the error shown before
-	 * it. Without this replay that browser would never show the error.
-	 */
 	/** The vendor graph version a page rendered now is stamped with; see {@link DevTransformServer.getVendorGraphVersion}. */
 	public getVendorGraphVersion(): string {
 		return this.devTransformServer.getVendorGraphVersion();
@@ -431,9 +422,9 @@ export class HmrManager implements IHmrManager {
 	 * version, and sends the build errors it missed.
 	 *
 	 * @remarks
-	 * A vendor rebuild broadcasts `reload` only to connected clients, and a page's socket connects after the page
-	 * loads, so a rebuild that changed a file the page holds can commit before the page can hear about it. The page
-	 * sends its version on connect, and a stale one gets the reload then, so it is never lost.
+	 * A vendor rebuild that moves the version broadcasts `reload` only to connected clients, and a page's socket
+	 * connects after the page loads, so such a rebuild can commit before the page can hear about it. The page sends
+	 * its version on connect, and a stale one gets the reload then, so it is never lost.
 	 */
 	public greetClient(client: { send(payload: string): void }, pageVersion: string | null): void {
 		if (pageVersion !== null && pageVersion !== this.getVendorGraphVersion()) {
@@ -442,6 +433,15 @@ export class HmrManager implements IHmrManager {
 		this.sendPendingBuildErrors(client);
 	}
 
+	/**
+	 * Sends a browser that just connected the build errors of modules that still fail to transpile, of
+	 * changed files whose last processing failed, and of assets a request failed to build.
+	 *
+	 * @remarks
+	 * A build error is broadcast while the failing module is served, which can happen before the page's HMR
+	 * socket connects. A change error can share its batch with a `reload`, which drops the error shown before
+	 * it. Without this replay that browser would never show the error.
+	 */
 	public sendPendingBuildErrors(client: { send(payload: string): void }): void {
 		for (const message of [
 			...this.devTransformServer.getFailureMessages(),

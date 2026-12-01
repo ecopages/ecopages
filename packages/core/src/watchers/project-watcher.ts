@@ -399,6 +399,14 @@ export class ProjectWatcher {
 		return this.invalidationService.applyDevFileChanges(changes, context);
 	}
 
+	/**
+	 * Refreshes the routes when the batch can change them, then mirrors and checks the batch's public files.
+	 *
+	 * @remarks
+	 * The routes refresh before the batch's public files are copied and checked, so a batch that renames a route
+	 * and adds the file the old name clashed with checks the file against the new routes. The files are copied even
+	 * when the refresh fails, and its error is thrown after.
+	 */
 	private async refreshRouteRegistry(
 		applied: AppliedDevFileChanges | undefined,
 		directoryPaths: string[],
@@ -422,11 +430,6 @@ export class ProjectWatcher {
 
 	/**
 	 * Whether a public asset was created or deleted, which can start or end a clash with a file route.
-	 *
-	 * @remarks
-	 * The routes refresh before the batch's public files are copied and checked, so a batch that renames a route
-	 * and adds the file the old name clashed with checks the file against the new routes. The files are copied even
-	 * when the refresh fails, and its error is thrown after.
 	 *
 	 * @remarks
 	 * A route refresh that failed on a clash keeps the previous route table, so deleting the asset the error named

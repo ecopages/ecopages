@@ -269,6 +269,44 @@ describe('scanBrowserGraphEntries', () => {
 		expect(result.entrySources).toEqual([]);
 	});
 
+	it('reads a module that failed to compile again on the next crawl, so fixing an outside cause recovers', async () => {
+		const rootDir = createAppRoot('dev-scan-failed-reading');
+		const flag = write(rootDir, 'flag.txt', 'bad');
+		const script = write(rootDir, 'src/app.script.ts', 'export const app = 1;\n');
+		const appConfig = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const contributor: DevTransformBundleContributor = {
+			ownsModule: (sourcePath) => sourcePath === script,
+			getModulePlugins: async () => [
+				{
+					name: 'reads-flag',
+					setup(build) {
+						build.onLoad({ filter: /app\.script\.ts$/u }, () => {
+							if (fs.readFileSync(flag, 'utf8') === 'bad') throw new Error('flag is bad');
+							return { contents: "export { part } from 'page-lib';\n", loader: 'ts' };
+						});
+					},
+				},
+			],
+		};
+		const bundler = new DevTransformBundler({
+			appConfig,
+			contributors: [contributor],
+			vendorRegistry: new DevTransformVendorRegistry({ appConfig }),
+		});
+		const crawler = new BrowserGraphCrawler({
+			projectRoot: rootDir,
+			compileModule: (modulePath, variant) => bundler.compileModule(modulePath, variant),
+			isStylesheet: () => false,
+		});
+
+		expect((await crawler.crawl([{ path: script }])).unreadable).toHaveLength(1);
+		fs.writeFileSync(flag, 'good');
+		const recovered = await crawler.crawl([{ path: script }]);
+
+		expect(recovered.unreadable).toEqual([]);
+		expect(recovered.entrySources.map((source) => source.specifier)).toEqual(['page-lib']);
+	});
+
 	it('follows every module the transform server compiles, such as a Markdown file an Integration owns', async () => {
 		const rootDir = createAppRoot('dev-scan-markdown');
 		const script = write(

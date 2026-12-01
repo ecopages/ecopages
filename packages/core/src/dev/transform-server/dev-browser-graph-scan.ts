@@ -62,7 +62,7 @@ export type BrowserGraphCrawlerOptions = {
  *
  * Each module is compiled once until {@link forget} drops it; concurrent crawls that reach one module share its
  * compile, and each crawl still walks the whole closure it starts from. A module that does not compile is reported
- * in `unreadable` with no imports: serving it reports the same error, and an edit that fixes it drops its reading.
+ * in `unreadable` with no imports and is read again by the next crawl; serving it reports the same error.
  */
 export class BrowserGraphCrawler {
 	private readonly options: BrowserGraphCrawlerOptions;
@@ -115,12 +115,19 @@ export class BrowserGraphCrawler {
 		return { entrySources: [...entrySources.values()], modules: [...visited], unreadable };
 	}
 
+	/**
+	 * @remarks
+	 * A reading that failed is not kept: its cause may lie outside the module, such as a plugin input or the
+	 * tsconfig, so the next crawl that reaches the module compiles it again.
+	 */
 	private read(ref: BrowserModuleRef, key: string): Promise<ModuleReading> {
-		let reading = this.readings.get(key);
-		if (!reading) {
-			reading = this.readModule(ref);
-			this.readings.set(key, reading);
-		}
+		const cached = this.readings.get(key);
+		if (cached) return cached;
+		const reading = this.readModule(ref);
+		this.readings.set(key, reading);
+		void reading.then((result) => {
+			if (result.error !== undefined && this.readings.get(key) === reading) this.readings.delete(key);
+		});
 		return reading;
 	}
 

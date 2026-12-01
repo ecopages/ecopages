@@ -1024,7 +1024,10 @@ describe('RolldownBuildAdapter', () => {
 		},
 	);
 
-	function buildCardScript(deliveredStylesheets: readonly string[]) {
+	function buildCardScript(
+		deliveredStylesheets: readonly string[],
+		deliveredStylesheetsByEntry?: (entrypoint: string) => Record<string, readonly string[]>,
+	) {
 		writeAppPackageJson();
 		writeFixture('card.module.css', '.card { color: red; }\n');
 		const entrypoint = writeFixture(
@@ -1040,12 +1043,28 @@ describe('RolldownBuildAdapter', () => {
 			root: workDir,
 			writeToDisk: false,
 			deliveredStylesheets,
+			deliveredStylesheetsByEntry: deliveredStylesheetsByEntry?.(entrypoint),
 			stylesheets: {
 				extensions: ['.css'],
 				compileModule: async () => ({ code: 'export default { card: "x_card" };' }),
 			},
 		});
 	}
+
+	test("a browser build fails on a script's CSS Module that only another Page delivers", async () => {
+		const card = path.join(workDir, 'card.module.css');
+		const result = await buildCardScript([card], (entrypoint) => ({ [entrypoint]: [] }));
+
+		assertBuildFailed(result);
+		expect(result.logs.map((log) => log.message).join('\n')).toContain('"./card.module.css"');
+	});
+
+	test("a browser build takes a script's CSS Module as delivered when every Page that loads the script delivers it", async () => {
+		const card = path.join(workDir, 'card.module.css');
+		const result = await buildCardScript([card], (entrypoint) => ({ [entrypoint]: [card] }));
+
+		assertBuildSucceeded(result, 'Build failed');
+	});
 
 	test("a browser build takes a script's CSS Module as delivered when the Pages it builds for deliver it", async () => {
 		const result = await buildCardScript([path.join(workDir, 'card.module.css')]);

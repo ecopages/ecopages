@@ -103,7 +103,7 @@ Once the graph, the route list and the declared server files are at their final 
 
 The graph is emitted where `ecopages start` runs it, `<distDir>/server/`, and every file the build adds goes beside it (`getServerBundleOutputPaths()` names the running graph). The graph's paths to installed packages and the config's source `import.meta` are relative to its own directory, so it works wherever `dist/` and `node_modules/` move together. The deploy manifest is written last, so `ecopages start` never takes a graph whose build failed or was killed.
 
-The build process transforms only browser code, not the declarations. The app-wide browser build checks a CSS Module a script imports against the stylesheets its planned Pages deliver (`deliveredStylesheets`; see [Pages, Layouts and Components](/dev/pages-layouts-components#css-module-flow)), so it needs nothing the graph build recorded in its own process.
+The build process transforms only browser code, not the declarations. The app-wide browser build checks a CSS Module a script imports against the stylesheets every planned Page that loads that script delivers (`deliveredStylesheetsByEntry`, checked at the end of the build for each entry that reaches the importer; entries no Page plans, such as HTML Page module scripts, take the union `deliveredStylesheets`; see [Pages, Layouts and Components](/dev/pages-layouts-components#css-module-flow)), so it needs nothing the graph build recorded in its own process.
 
 ### Portable paths
 

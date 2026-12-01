@@ -176,6 +176,10 @@ describe('RouteModuleBuildCache', () => {
 			importAttributes: [true, false],
 			ssrScriptEntries: [true, false],
 			deliveredStylesheets: [['/app/a.module.css'], ['/app/b.module.css']],
+			deliveredStylesheetsByEntry: [
+				{ '/app/a.ts': ['/app/a.module.css'] },
+				{ '/app/a.ts': ['/app/b.module.css'] },
+			],
 			packageChunks: [{ minSize: 1 }, { minSize: 2 }],
 			serverGraph: [
 				{ entryPath: '/app/app.ts', appRoot: '/app', integrations: [] },

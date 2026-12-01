@@ -190,6 +190,14 @@ export interface BuildOptions {
 	 */
 	deliveredStylesheets?: readonly string[];
 	/**
+	 * The stylesheets every Page that loads an entry delivers, by the entry's file.
+	 *
+	 * @remarks
+	 * With it, a CSS Module must be delivered by every Page of every entry that reaches its importer, so one Page's
+	 * stylesheet never stands in for another's. An entry it does not list takes `deliveredStylesheets`.
+	 */
+	deliveredStylesheetsByEntry?: Readonly<Record<string, readonly string[]>>;
+	/**
 	 * Makes this build the server graph `ecopages start` runs: View References keyed on the server entry, the graph's
 	 * metadata in its copy of core, server Worker entries, and every module emitted with its whole export signature.
 	 * Server builds with `preserveModules` only.

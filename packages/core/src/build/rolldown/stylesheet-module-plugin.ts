@@ -56,6 +56,36 @@ function collectSideEffectStylesheetImports(
 }
 
 /**
+ * Whether every entry that reaches `importer` delivers `cssFile`; an entry `deliveredByEntry` does not list takes
+ * `fallback`.
+ */
+function everyEntryDeliversCss(
+	context: Pick<PluginContext, 'getModuleInfo'>,
+	importer: string,
+	cssFile: string,
+	deliveredByEntry: ReadonlyMap<string, ReadonlySet<string>>,
+	fallback: ReadonlySet<string> | undefined,
+	canonical: (file: string) => string,
+): boolean {
+	const seen = new Set<string>();
+	const pending = [importer];
+	let reachedEntry = false;
+	for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
+		if (seen.has(id)) continue;
+		seen.add(id);
+		const info = context.getModuleInfo(id);
+		if (!info) continue;
+		if (info.isEntry) {
+			reachedEntry = true;
+			const delivered = deliveredByEntry.get(canonical(fromRolldownModuleId(id))) ?? fallback;
+			if (!delivered?.has(cssFile)) return false;
+		}
+		pending.push(...info.importers, ...info.dynamicImporters);
+	}
+	return reachedEntry;
+}
+
+/**
  * Builds the Rolldown plugin that gives every stylesheet import of a build one module shape, in server builds and
  * browser bundles alike.
  *
@@ -79,7 +109,8 @@ function collectSideEffectStylesheetImports(
  * module, so they join the module closure of every entry that imports it.
  *
  * A CSS Module reaches a Page when it is in `build.deliveredStylesheets`, or, without that list, when the discovery
- * records of this process reached it or its importer.
+ * records of this process reached it or its importer. With `build.deliveredStylesheetsByEntry`, the check runs at
+ * the end of the build, against each entry that reaches the importer: every one must deliver it.
  *
  * @param build - The build's environment and root, and the stylesheets its Pages deliver; a module under
  * `node_modules` or outside the root is a package.
@@ -87,7 +118,12 @@ function collectSideEffectStylesheetImports(
  * @param watchFiles - Receives the files each compiled stylesheet inlined, by module id.
  */
 export function createStylesheetModulePlugin(
-	build: { environment: 'server' | 'browser'; root: string; deliveredStylesheets?: readonly string[] },
+	build: {
+		environment: 'server' | 'browser';
+		root: string;
+		deliveredStylesheets?: readonly string[];
+		deliveredStylesheetsByEntry?: Readonly<Record<string, readonly string[]>>;
+	},
 	stylesheets: BuildStylesheets | undefined,
 	watchFiles: WatchFilesByModule,
 ): RolldownPlugin {
@@ -108,6 +144,24 @@ export function createStylesheetModulePlugin(
 	const unreachedAppCssModules: Array<{ importerFile: string; cssFile: string; source: string }> = [];
 	const canonical = (file: string) => (fileSystem.exists(file) ? path.fromNative(fileSystem.realpath(file)) : file);
 	const delivered = build.deliveredStylesheets ? new Set(build.deliveredStylesheets.map(canonical)) : undefined;
+	const deliveredByEntry = build.deliveredStylesheetsByEntry
+		? new Map(
+				Object.entries(build.deliveredStylesheetsByEntry).map(([entry, list]) => [
+					canonical(entry),
+					new Set(list.map(canonical)),
+				]),
+			)
+		: undefined;
+	const perEntryChecks: Array<{
+		importer: string;
+		importerFile: string;
+		cssFile?: string;
+		source: string;
+		fromPackage: boolean;
+	}> = [];
+	const everyEntryDelivers = (context: Pick<PluginContext, 'getModuleInfo'>, importer: string, cssFile: string) =>
+		deliveredByEntry !== undefined &&
+		everyEntryDeliversCss(context, importer, cssFile, deliveredByEntry, delivered, canonical);
 	const reachesPage = (importerFile: string, cssFile: string | undefined) =>
 		delivered
 			? cssFile !== undefined && delivered.has(canonical(cssFile))
@@ -125,6 +179,10 @@ export function createStylesheetModulePlugin(
 		const resolved = await context.resolve(source, importer, { ...extraOptions, skipSelf: true });
 		const cssFile =
 			resolved && !resolved.external ? fromRolldownModuleId(resolved.id).replace(/[?#].*$/u, '') : undefined;
+		if (deliveredByEntry) {
+			perEntryChecks.push({ importer, importerFile, cssFile, source, fromPackage });
+			return;
+		}
 		if (fromPackage) {
 			if (!reachesPage(importerFile, cssFile)) {
 				report(createUndeliverablePackageCssModuleError(appRoot, importerFile, source));
@@ -146,6 +204,15 @@ export function createStylesheetModulePlugin(
 			},
 		},
 		buildEnd() {
+			for (const check of perEntryChecks) {
+				if (check.cssFile !== undefined && everyEntryDelivers(this, check.importer, canonical(check.cssFile)))
+					continue;
+				report(
+					check.fromPackage
+						? createUndeliverablePackageCssModuleError(appRoot, check.importerFile, check.source)
+						: createUndeliverableCssModuleError(appRoot, check.importerFile, check.source),
+				);
+			}
 			for (const { importerFile, cssFile, source } of unreachedAppCssModules) {
 				if (reachesPage(importerFile, cssFile)) continue;
 				report(createUndeliverableCssModuleError(appRoot, importerFile, source));

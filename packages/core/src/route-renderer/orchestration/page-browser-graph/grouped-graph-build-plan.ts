@@ -23,4 +23,9 @@ export type GroupedGraphBuildPlan = {
 	 * checks a script's CSS Module import against.
 	 */
 	deliveredStylesheets: ReadonlyArray<string>;
+	/**
+	 * The stylesheets every planned route that bundles a script delivers, by the script's declared dependency key
+	 * (`getDeclaredDependencyKey`), so the browser build checks each script against its own Pages only.
+	 */
+	deliveredStylesheetsByScript?: ReadonlyMap<string, ReadonlyArray<string>>;
 };

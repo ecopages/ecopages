@@ -87,6 +87,11 @@ class BuildEntries {
 		return [...this.entriesByKey.values()];
 	}
 
+	/** Each entry with the declared dependency key it was added under. */
+	get keyedEntries(): ReadonlyMap<string, BuildEntry> {
+		return this.entriesByKey;
+	}
+
 	/** Adds `dependency` to the build when it can be bundled, and records it as one of its entry's declarations. */
 	add(dependency: AssetDefinition): void {
 		if (!isBundleableScript(dependency)) return;
@@ -260,6 +265,7 @@ async function executeAppBrowserBuild(
 	buildEntries: BuildEntry[],
 	htmlEntryNames: ReadonlyMap<string, string>,
 	deliveredStylesheets: readonly string[],
+	deliveredStylesheetsByEntry: Readonly<Record<string, readonly string[]>>,
 ): Promise<{ htmlScriptUrls: Map<string, string>; outputPaths: string[] }> {
 	const htmlScriptUrls = new Map<string, string>();
 	const outputPaths: string[] = [];
@@ -279,6 +285,7 @@ async function executeAppBrowserBuild(
 			minify: group.options.minify ?? true,
 			packageChunks: { minSize: PACKAGE_CHUNK_MIN_SIZE },
 			deliveredStylesheets,
+			deliveredStylesheetsByEntry,
 		});
 		assertBuildSucceeded(result, '[ecopages] Could not build the app browser client');
 		for (const { path: output } of result.outputs) {
@@ -299,6 +306,27 @@ async function executeAppBrowserBuild(
 	}
 
 	return { htmlScriptUrls, outputPaths };
+}
+
+/**
+ * The stylesheets every Page that loads a script entry delivers, by the entry's file: what all the plans that bundle
+ * it share.
+ */
+function deliveredStylesheetsByEntry(
+	plans: readonly GroupedGraphBuildPlan[],
+	entries: BuildEntries,
+): Record<string, readonly string[]> {
+	const byEntry: Record<string, readonly string[]> = {};
+	for (const [key, entry] of entries.keyedEntries) {
+		let delivered: string[] | undefined;
+		for (const plan of plans) {
+			const planned = plan.deliveredStylesheetsByScript?.get(key);
+			if (!planned) continue;
+			delivered = delivered ? delivered.filter((file) => planned.includes(file)) : [...planned];
+		}
+		if (delivered) byEntry[entry.entrypoint] = delivered;
+	}
+	return byEntry;
 }
 
 /**
@@ -327,9 +355,13 @@ export async function buildAppBrowserClient(
 
 	const build =
 		buildEntries.length > 0
-			? await executeAppBrowserBuild(appConfig, buildEntries, htmlEntryNames, [
-					...new Set(plans.flatMap((plan) => plan.deliveredStylesheets)),
-				])
+			? await executeAppBrowserBuild(
+					appConfig,
+					buildEntries,
+					htmlEntryNames,
+					[...new Set(plans.flatMap((plan) => plan.deliveredStylesheets))],
+					deliveredStylesheetsByEntry(plans, entries),
+				)
 			: { htmlScriptUrls: new Map<string, string>(), outputPaths: [] };
 	requireAppRuntime(appConfig).processedAssets.recordBrowserOutputs(build.outputPaths);
 	setPrebuiltHtmlPageModuleScriptUrls(appConfig, build.htmlScriptUrls);

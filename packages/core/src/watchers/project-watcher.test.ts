@@ -441,6 +441,35 @@ describe('ProjectWatcher', () => {
 			if (checks) expect(assertNoPublicAssetClash).toHaveBeenCalledWith(path.resolve(publicFile));
 		});
 
+		test('refreshes routes before checking a public file of the same batch, so a route rename and the new file recover together', async () => {
+			vi.useFakeTimers();
+			const clashing = {
+				assertNoPublicAssetClash: () => {
+					throw new Error('src/pages/feed.xml.api.ts and src/public/feed.xml both claim "/feed.xml".');
+				},
+			} as unknown as RouteRegistry;
+			const renamed = { assertNoPublicAssetClash: vi.fn() } as unknown as RouteRegistry;
+			requireAppRuntime(Config).router = clashing;
+			const refresh = vi.fn(async () => {
+				requireAppRuntime(Config).router = renamed;
+			});
+			vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+			const { emit } = await subscribe({ changeDebounceMs: 50, refreshRouterRoutesCallback: refresh });
+
+			const settled = Promise.all([
+				emit('unlink', path.join(Config.absolutePaths.pagesDir, 'feed.xml.api.ts')),
+				emit('add', path.join(Config.absolutePaths.pagesDir, 'other.xml.api.ts')),
+				emit('add', path.join(Config.absolutePaths.publicDir, 'feed.xml')),
+			]);
+			await vi.advanceTimersByTimeAsync(50);
+			await settled;
+
+			expect(refresh).toHaveBeenCalledOnce();
+			expect(renamed.assertNoPublicAssetClash).toHaveBeenCalledWith(
+				path.resolve(path.join(Config.absolutePaths.publicDir, 'feed.xml')),
+			);
+		});
+
 		test('copies a created public file that collides with a file route, so renaming the route serves it', async () => {
 			const rootDir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'eco-public-clash-')));
 			try {

@@ -399,15 +399,26 @@ export class ProjectWatcher {
 			return false;
 		}
 
-		await this.copyPublicAssets(applied?.files ?? []);
+		let refreshError: unknown;
 		if (applied?.refreshRoutes || refreshDirectoryRoutes || this.addsOrRemovesPublicAsset(applied)) {
-			await this.refreshRouterRoutesCallback();
+			try {
+				await this.refreshRouterRoutesCallback();
+			} catch (error) {
+				refreshError = error;
+			}
 		}
+		await this.copyPublicAssets(applied?.files ?? []);
+		if (refreshError !== undefined) throw refreshError;
 		return !applied || applied.files.length === 0;
 	}
 
 	/**
 	 * Whether a public asset was created or deleted, which can start or end a clash with a file route.
+	 *
+	 * @remarks
+	 * The routes refresh before the batch's public files are copied and checked, so a batch that renames a route
+	 * and adds the file the old name clashed with checks the file against the new routes. The files are copied even
+	 * when the refresh fails, and its error is thrown after.
 	 *
 	 * @remarks
 	 * A route refresh that failed on a clash keeps the previous route table, so deleting the asset the error named

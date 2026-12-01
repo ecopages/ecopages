@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { agentToolConfig } from './agent-tool-config';
-import { storeToolSchemas } from './store-tool-schemas';
+import storeToolSchemas from './store-tool-schemas.json' with { type: 'json' };
 import { toolsByName } from './store-tool-definitions';
 import { addToCartInfo, getProductInfo } from './store-tool-info';
 import { storeTools } from './store-tools.server';

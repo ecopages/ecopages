@@ -853,7 +853,7 @@ describe('RouteRegistry', () => {
 		});
 
 		test.each([false, true])(
-			'names the file route and the public asset it would claim in build mode %s',
+			'names the file route and the public asset it would claim, and which to delete, in build mode %s',
 			async (buildMode) => {
 				const publicDir = fileSystem.mkdtemp(path.join(fileSystem.tempDir(), 'eco-public-'));
 				try {
@@ -867,7 +867,7 @@ describe('RouteRegistry', () => {
 						appConfig: { ...appConfig, absolutePaths: { publicDir } } as EcoPagesAppConfig,
 					});
 					await expect(registry.init()).rejects.toThrow(
-						`${path.join(pagesDir, 'docs/[...slug].md.api.ts')} and ${asset} both claim "/docs/.guide/install.md"`,
+						`${path.join(pagesDir, 'docs/[...slug].md.api.ts')} and ${asset} both claim "/docs/.guide/install.md". Delete ${asset} if the route replaces it, or rename one of them.`,
 					);
 				} finally {
 					fileSystem.remove(publicDir);

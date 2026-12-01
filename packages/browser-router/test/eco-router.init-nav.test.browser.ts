@@ -1,3 +1,5 @@
+import { DEFAULT_OPTIONS } from '../src/client/types.ts';
+import routerDocs from '../../../apps/docs/src/content/docs/ecosystem/browser-router.mdx?raw';
 import { describe, expect, it, vi } from 'vitest';
 import { getEcoNavigationRuntime } from '@ecopages/core/client';
 import { createRouter, EcoRouter } from '../src/client/eco-router';
@@ -85,6 +87,39 @@ describe('EcoRouter', () => {
 
 			expect(document.documentElement.getAttribute('data-theme')).toBe('light');
 			expect(document.documentElement.getAttribute('lang')).toBe('fr');
+		});
+	});
+
+	describe('Defaults', () => {
+		/** A literal default as the docs write it, such as `'top'`, `false` or `['lang', 'dir']`, as a value. */
+		const parseLiteral = (literal: string): unknown => JSON.parse(literal.trim().replaceAll("'", '"'));
+
+		it('uses the option defaults the docs give in their table', () => {
+			const rows = [...routerDocs.matchAll(/^\| `(\w+)`\s*\|[^|\n]*\|\s*`([^`]+)`\s*\|/gmu)];
+			const literalRows = rows.filter(([, , literal]) => /^['[]|^(?:true|false|\d+)$/u.test(literal!));
+
+			expect(literalRows.length).toBeGreaterThan(5);
+			for (const [, name, literal] of literalRows) {
+				expect(DEFAULT_OPTIONS[name as keyof typeof DEFAULT_OPTIONS], name).toEqual(parseLiteral(literal!));
+			}
+			expect(DEFAULT_OPTIONS.updateHistory).toBe(
+				parseLiteral(/`updateHistory` \(default `(\w+)`\)/u.exec(routerDocs)![1]!),
+			);
+		});
+
+		it('uses the prefetch defaults the docs give in their example', () => {
+			const block = /prefetch: \{([^}]*)\}/u.exec(routerDocs)![1]!;
+			const documented = Object.fromEntries(
+				[...block.matchAll(/^\s*(\w+): ([^,\n]+),$/gmu)].map(([, key, literal]) => [
+					key,
+					parseLiteral(literal!),
+				]),
+			);
+
+			expect(Object.keys(documented).sort()).toEqual(
+				['delay', 'images', 'noPrefetchAttribute', 'respectDataSaver', 'strategy'].sort(),
+			);
+			expect(DEFAULT_OPTIONS.prefetch).toMatchObject(documented);
 		});
 	});
 });

@@ -148,3 +148,42 @@ describe('a Page request outside development with a broken script', () => {
 		},
 	);
 });
+
+describe('a package script in development', () => {
+	function writeLib(rootDir: string, entry: string): void {
+		const packageDir = `${rootDir}/node_modules/fixture-lib`;
+		fs.mkdirSync(`${packageDir}/${entry.split('/')[0]}`, { recursive: true });
+		fs.writeFileSync(
+			`${packageDir}/package.json`,
+			JSON.stringify({ name: 'fixture-lib', type: 'module', module: entry }),
+		);
+		fs.writeFileSync(`${packageDir}/${entry}`, `export const entry = '${entry}';\n`);
+	}
+
+	test('links the vendor URL the package resolves to now, after an install moved its entry', async () => {
+		const rootDir = fs.realpathSync(createTempRoot('ecopages-dev-node-module-install'));
+		fs.writeFileSync(`${rootDir}/package.json`, JSON.stringify({ name: 'app', type: 'module' }));
+		writeLib(rootDir, 'v1/index.js');
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const { manager } = startHmrManager(config, 0);
+		manager.setEnabled(true);
+		const service = AssetProcessingService.createWithDefaultProcessors(config);
+		const dependency: AssetDefinition = {
+			kind: 'script',
+			source: 'node-module',
+			importPath: 'fixture-lib',
+			bundle: true,
+			attributes: { type: 'module' },
+		};
+		const linked = async () => (await service.processDependencies([dependency], undefined))[0]?.srcUrl;
+		const before = await linked();
+
+		writeLib(rootDir, 'v2/index.js');
+		manager.invalidateCompiledModules();
+		const after = await linked();
+
+		expect(before).toMatch(/^\/assets\/vendors\/fixture-lib\./u);
+		expect(after).toBe(await manager.resolveModuleUrl('fixture-lib', `${rootDir}/package.json`));
+		expect(after).not.toBe(before);
+	});
+});

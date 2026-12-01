@@ -202,11 +202,19 @@ export function compileSegmentPattern<S extends SegmentPathSyntax>(pattern: stri
 	return { syntax, segments, score: scorePatternSegments(segments, syntax) };
 }
 
-/** Whether a route claims a file extension in its final segment, independently of any Params. */
-export function hasLiteralRouteExtension(pattern: SegmentPattern): boolean {
+/**
+ * Whether a route of `role` claims a file extension in its final segment, independently of any Params.
+ *
+ * @remarks
+ * A suffix on a Param or catch-all, such as `[slug].html` or `[...path].md`, claims one for every route. A dot in a
+ * literal final segment claims one only for an endpoint (`feed.xml.api.ts`): for a Page it is part of the name, so
+ * `docs/api.reference.tsx` is the Page `/docs/api.reference`, written as `docs/api.reference.html`.
+ */
+export function hasLiteralRouteExtension(pattern: SegmentPattern, role: 'page' | 'endpoint'): boolean {
 	const last = pattern.segments.at(-1);
 	if (!last || last.kind === 'wildcard') return false;
-	return last.kind === 'literal' ? /\.[a-z][\w+-]*$/iu.test(last.value) : last.suffix !== '';
+	if (last.kind !== 'literal') return last.suffix !== '';
+	return role === 'endpoint' && /\.[a-z][\w+-]*$/iu.test(last.value);
 }
 
 /**

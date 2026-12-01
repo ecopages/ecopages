@@ -58,9 +58,7 @@ async function createSession(appConfig: EcoPagesAppConfig): Promise<DevSession> 
 		runtime: requireAppRuntime(appConfig),
 		server: createServer(),
 		hostPolicy: {} as DevSessionOptions['hostPolicy'],
-		requestPipeline: {
-			listPageSourceFiles: () => [],
-		} as unknown as DevSessionOptions['requestPipeline'],
+		requestPipeline: {} as unknown as DevSessionOptions['requestPipeline'],
 		websocketHandlers: new Map(),
 		configureResponseHandlers: () => lifecycle.events.push('handlers-configured'),
 		createWatchRefreshCallback: () => async () => {},
@@ -77,7 +75,7 @@ describe('DevSession.start', () => {
 		lifecycle.events.length = 0;
 	});
 
-	it('subscribes to the filesystem while the vendor graph builds and processes an edit that lands during the build', async () => {
+	it('sets up the Integrations, then subscribes to the filesystem while the vendor graph builds and processes an edit that lands during the build', async () => {
 		const fake = installFakeFileSystemWatch();
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
 		const session = await createSession(appConfig);
@@ -87,7 +85,7 @@ describe('DevSession.start', () => {
 		});
 
 		await vi.waitFor(() => {
-			expect(lifecycle.events).toEqual(['graph-build-started']);
+			expect(lifecycle.events).toEqual(['integrations-warmed', 'graph-build-started']);
 			expect(fake.watch).toHaveBeenCalledOnce();
 		});
 		expect(started).toBe(false);
@@ -102,9 +100,9 @@ describe('DevSession.start', () => {
 		await start;
 
 		expect(lifecycle.events).toEqual([
+			'integrations-warmed',
 			'graph-build-started',
 			'graph-build-finished',
-			'integrations-warmed',
 			'handlers-configured',
 		]);
 		await session.dispose();

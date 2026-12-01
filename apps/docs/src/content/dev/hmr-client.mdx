@@ -15,7 +15,7 @@ sources:
 # HMR client
 
 
-`HmrManager` bundles the HMR client and serves it at `/_hmr_runtime.js`; every HTML response gets it as a module script at the start of `<head>`, so it runs before page scripts. It connects to `/_hmr` and handles each event the [strategies](/dev/hmr-strategies) send:
+`HmrManager` bundles the HMR client and serves it at `/_hmr_runtime.js`; every HTML response gets it as a module script at the start of `<head>`, so it runs before page scripts. It connects to `/_hmr` with the page's vendor graph version as the `vendorGraph` query, so the server sends `reload` to a page rendered against an earlier vendor build ([Dev server](/dev/dev-server#the-vendor-graph)), and handles each event the [strategies](/dev/hmr-strategies) send:
 
 | Event | Client behavior |
 | --- | --- |

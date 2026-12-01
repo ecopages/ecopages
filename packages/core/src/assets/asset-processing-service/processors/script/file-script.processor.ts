@@ -103,10 +103,13 @@ export class FileScriptProcessor extends BaseScriptProcessor<FileScriptAsset> {
 	 * A Page module is imported by the page bootstrap and, on a client navigation, by the router, so its URL is
 	 * the one an importing module gets, with the version of its source: every import resolves to one module
 	 * instance, and a changed source is a new URL.
+	 *
+	 * The script is registered on every render, not only the first: registration resolves once the vendor graph
+	 * holds every package of the script's closure, so a render after an edit that added an import sends its HTML only
+	 * when the new package is built. A registration seen before costs a walk of cached readings.
 	 */
 	private async processWithHmr(dep: FileScriptAsset, hmrManager: IHmrManager): Promise<ProcessedAsset> {
-		const resolvedOutput = hmrManager.getResolvedScriptOutput?.(dep.filepath);
-		const output = resolvedOutput ?? (await hmrManager.registerScriptEntrypoint(dep.filepath));
+		const output = await hmrManager.registerScriptEntrypoint(dep.filepath);
 		const srcUrl =
 			dep.packageRole === 'page-module'
 				? await hmrManager.resolveModuleUrl(dep.filepath, dep.filepath)

@@ -40,6 +40,57 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 		return create(await finalizeEcoPagesConfig({ rootDir }), subscriberCount);
 	}
 
+	test('resolves a package to the URL its importers import, in place of the removed rewriteModuleImports and getResolvedScriptOutput', async () => {
+		const rootDir = createTempRoot('ecopages-hmr-contract-removed-members');
+		fs.writeFileSync(path.join(rootDir, 'package.json'), '{"name":"app","type":"module"}');
+		writeSourceFile(
+			rootDir,
+			'node_modules/boot-lib/package.json',
+			'{"name":"boot-lib","type":"module","module":"index.js"}',
+		);
+		writeSourceFile(rootDir, 'node_modules/boot-lib/index.js', "export const marker = 'boot-lib';");
+		const importer = writeSourceFile(rootDir, 'src/components/boot.ts', "export { marker } from 'boot-lib';");
+		const { manager } = await createAt(rootDir);
+
+		assert.equal('rewriteModuleImports' in manager, false);
+		assert.equal('getResolvedScriptOutput' in manager, false);
+		const url = await manager.resolveModuleUrl('boot-lib', path.join(rootDir, 'package.json'));
+		assert.match(url, /^\/assets\/vendors\/boot-lib\.[0-9a-f]+\.js$/u);
+		const importerUrl = await manager.registerEntrypoint(importer);
+		const served = await manager.tryHandleDevClientRequest(new Request(`http://localhost${importerUrl}`));
+		const code = (await served?.text()) ?? '';
+		assert.ok(code.includes(url), code);
+	});
+
+	test('registers several modules in one call so their packages join one vendor build', async () => {
+		const rootDir = createTempRoot('ecopages-hmr-contract-register-many');
+		fs.writeFileSync(path.join(rootDir, 'package.json'), '{"name":"app","type":"module"}');
+		for (const name of ['lib-a', 'lib-b']) {
+			writeSourceFile(
+				rootDir,
+				`node_modules/${name}/package.json`,
+				`{"name":"${name}","type":"module","module":"index.js"}`,
+			);
+			writeSourceFile(rootDir, `node_modules/${name}/index.js`, `export const marker = '${name}';`);
+		}
+		const islandA = writeSourceFile(rootDir, 'src/components/a.ts', "export { marker } from 'lib-a';");
+		const islandB = writeSourceFile(rootDir, 'src/components/b.ts', "export { marker } from 'lib-b';");
+		const { manager } = await createAt(rootDir);
+		const { BrowserBundleService } = await import('../../../assets/browser-bundle.service.ts');
+		const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
+
+		await manager.registerEntrypoints([islandA, islandB]);
+
+		const vendorBuilds = bundle.mock.calls
+			.filter(([options]) => options.lane === 'build')
+			.map(([options]) => Object.values(options.entrypoints as Record<string, string>).join(' '));
+		const withPackages = vendorBuilds.filter((entries) => /lib-a|lib-b/u.test(entries));
+		assert.equal(withPackages.length, 1, withPackages.join('\n'));
+		assert.match(withPackages[0]!, /lib-a/u);
+		assert.match(withPackages[0]!, /lib-b/u);
+		bundle.mockRestore();
+	});
+
 	test('shares one transform URL across concurrent page registrations', async () => {
 		const rootDir = createTempRoot('ecopages-hmr-contract-register');
 		const entrypointPath = writeSourceFile(rootDir, 'src/pages/react-lab.tsx', PAGE_SOURCE);
@@ -107,14 +158,14 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 		assert.deepEqual(broadcasts, []);
 	});
 
-	test('registers explicit script entrypoints with dev transform URLs without blocking builds', async () => {
+	test('registers an explicit script entrypoint at its dev transform URL after compiling only it to crawl its imports', async () => {
 		const rootDir = createTempRoot('ecopages-hmr-contract-script-register');
 		const entrypointPath = writeSourceFile(rootDir, 'src/script.ts', 'console.log("hello");');
 		const { manager } = await createAt(rootDir);
 		const buildQueue = requireBuildQueue(manager.appConfig);
 		const buildCalls: string[] = [];
 		buildQueue.build = vi.fn(async (options) => {
-			buildCalls.push(options.entrypoints[0] as string);
+			buildCalls.push(...Object.values(options.entrypoints as Record<string, string>));
 			return createBuildSuccess({ outputs: [{ path: '/tmp/unused.js' }] });
 		});
 
@@ -122,7 +173,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 
 		assert.equal(resolved.outputUrl, `${DEV_TRANSFORM_URL_PREFIX}/script.js`);
 		assert.equal(resolved.outputPath, path.resolve(entrypointPath));
-		assert.deepEqual(buildCalls, []);
+		assert.deepEqual(buildCalls, [path.resolve(entrypointPath)]);
 	});
 
 	test('registering one script entrypoint does not rebuild previously watched script entrypoints', async () => {
@@ -288,6 +339,54 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 
 		assert.equal(handler.mock.calls.length, 1);
 		assert.deepEqual(handler.mock.calls[0], [scriptPath]);
+	});
+
+	test('stamps the vendor graph version into every HTML page it serves', async () => {
+		const rootDir = createTempRoot('ecopages-hmr-contract-vendor-graph-stamp');
+		const { manager } = await createAt(rootDir);
+		manager.setEnabled(true);
+
+		const html = await (
+			await manager.injectDevClientRuntimes(
+				new Response('<html><head><title>x</title></head><body></body></html>', {
+					headers: { 'Content-Type': 'text/html' },
+				}),
+			)
+		).text();
+
+		assert.ok(html.includes(`<meta name="eco-vendor-graph" content="${manager.getVendorGraphVersion()}">`), html);
+	});
+
+	test("keeps a page's own import map the only one, so the page's bare imports still resolve", async () => {
+		const rootDir = createTempRoot('ecopages-hmr-contract-page-import-map');
+		const { manager } = await createAt(rootDir);
+		manager.setEnabled(true);
+		const importMap = '<script type="importmap">{"imports":{"widget":"/widget.js"}}</script>';
+
+		const html = await (
+			await manager.injectDevClientRuntimes(
+				new Response(`<html><head>${importMap}<script type="module">import 'widget';</script></head></html>`, {
+					headers: { 'Content-Type': 'text/html' },
+				}),
+			)
+		).text();
+
+		assert.ok(html.includes(importMap), html);
+		assert.equal(html.match(/type="importmap"/gu)?.length, 1, html);
+	});
+
+	test('tells a connecting client of a page rendered at another vendor graph version to reload', async () => {
+		const rootDir = createTempRoot('ecopages-hmr-contract-vendor-graph-handshake');
+		const { manager } = await createAt(rootDir);
+		const sent = (pageVersion: string | null) => {
+			const messages: unknown[] = [];
+			manager.greetClient({ send: (payload) => messages.push(JSON.parse(payload)) }, pageVersion);
+			return messages;
+		};
+
+		assert.deepEqual(sent('stale.0'), [{ type: 'reload' }]);
+		assert.deepEqual(sent(manager.getVendorGraphVersion()), []);
+		assert.deepEqual(sent(null), []);
 	});
 
 	describe('when the Dev Toolbar runtime fails', () => {

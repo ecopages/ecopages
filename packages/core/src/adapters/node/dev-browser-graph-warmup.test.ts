@@ -9,6 +9,7 @@ import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { NodeHttpRequestBridge } from './http-request-bridge.ts';
 import { NodeRuntimeHost } from './runtime-host.ts';
 import { NodeServerAdapter } from './server-adapter.ts';
+import { IntegrationRenderer } from '../../route-renderer/orchestration/integration-renderer.ts';
 
 const tempRoots: string[] = [];
 
@@ -68,7 +69,7 @@ async function createFixtureApp(prefix: string) {
 	return await finalizeEcoPagesConfig({ rootDir, integrations: [] });
 }
 
-it('builds the vendor graph from the browser graph scan before the first response', async () => {
+it('builds the vendor graph from the browser graph scan before the first response, loading no Page module', async () => {
 	vi.stubEnv('NODE_ENV', 'development');
 	const appConfig = await createFixtureApp('dev-browser-graph-warmup-');
 	const entriesFile = path.join(appConfig.absolutePaths.workDir, 'dev-vendor-entries.json');
@@ -79,10 +80,12 @@ it('builds the vendor graph from the browser graph scan before the first respons
 		serveOptions: {},
 		options: { watch: true },
 	});
+	const loadPageModule = vi.spyOn(IntegrationRenderer.prototype, 'loadPageModule');
 	try {
 		await adapter.initialize();
 		await adapter.completeInitialization(createServer());
 
+		expect(loadPageModule, 'no Page module loads before the first response').not.toHaveBeenCalled();
 		const persisted = fs.readFileSync(entriesFile, 'utf8');
 		expect(persisted).toContain('fixture-lib');
 

@@ -114,7 +114,7 @@ type RouteMatcher = {
 function createRouteMatchers(routes: readonly TemplateRoute[]): RouteMatcher[] {
 	return routes.map((route) => {
 		const pattern = compileSegmentPattern(route.pathname, 'filesystem');
-		return { route, pattern, claimsFileExtension: hasLiteralRouteExtension(pattern) };
+		return { route, pattern, claimsFileExtension: hasLiteralRouteExtension(pattern, route.role) };
 	});
 }
 
@@ -176,11 +176,6 @@ export class RouteRegistry {
 		);
 	}
 
-	/** The source files of every Page Filesystem Route, which the dev browser graph scan enumerates. */
-	listPageSourceFiles(): readonly string[] {
-		return this.pageRoutes.map((route) => route.filePath);
-	}
-
 	private get pageRoutes(): TemplateRoute[] {
 		return this.templateRouteList.filter((route) => route.role === 'page');
 	}
@@ -221,7 +216,9 @@ export class RouteRegistry {
 		const file = path.relative(this.appConfig.absolutePaths.publicDir, assetPath);
 		const match = findRouteMatch(fileMatchers, file.split('/'));
 		if (match) {
-			throw new Error(`${match.route.filePath} and ${assetPath} both claim "/${file}". Rename one of them.`);
+			throw new Error(
+				`${match.route.filePath} and ${assetPath} both claim "/${file}". Delete ${assetPath} if the route replaces it, or rename one of them.`,
+			);
 		}
 	}
 

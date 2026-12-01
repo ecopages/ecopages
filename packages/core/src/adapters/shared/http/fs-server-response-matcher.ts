@@ -136,6 +136,22 @@ export class FileSystemResponseMatcher {
 	}
 
 	/**
+	 * Renders the app's not-found page for a path, without serving a file from disk.
+	 *
+	 * @remarks
+	 * A path a route owns but does not answer, such as an endpoint path its `paths` does not list in development,
+	 * must not fall back to a file an earlier build left in the output: production serves only what the current
+	 * build wrote.
+	 */
+	async renderNotFound(requestUrl: string): Promise<Response> {
+		return await this.renderClientErrorResponseOrServerError(
+			requestUrl,
+			{ status: 404, kind: 'notFound', logAsServerError: false },
+			undefined,
+		);
+	}
+
+	/**
 	 * Handles a matched file-system page route.
 	 *
 	 * The method inspects page metadata needed for request-time execution,

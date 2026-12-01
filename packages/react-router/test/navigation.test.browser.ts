@@ -468,6 +468,60 @@ describe('resolveReactNavigation', () => {
 		});
 	});
 
+	describe('when the next page was rendered at another vendor graph version', () => {
+		const createVersionedPageHtml = (version: string, moduleUrl: string) =>
+			`<html><head><meta name="eco-vendor-graph" content="${version}"></head><body><script id="__ECO_PAGE_DATA__" type="application/json">${JSON.stringify(
+				{ schemaVersion: 2, moduleUrl, props: {} },
+			)}</script></body></html>`;
+
+		beforeEach(() => {
+			const meta = document.createElement('meta');
+			meta.name = 'eco-vendor-graph';
+			meta.content = 'a1.1';
+			document.head.append(meta);
+		});
+
+		afterEach(() => {
+			document.head.querySelector('meta[name="eco-vendor-graph"]')?.remove();
+		});
+
+		it('uses a full navigation before loading anything of the page', async () => {
+			const moduleUrl = new URL('./fixtures/throwing-page-module.ts', import.meta.url).toString();
+			vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+				htmlPageResponse(createVersionedPageHtml('a1.2', moduleUrl)),
+			);
+			const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+			const outcome = await resolveReactNavigation({
+				url: '/rebuilt',
+				signal: new AbortController().signal,
+				isStale: () => false,
+				isPopState: false,
+				pushHistory: true,
+			});
+
+			expect(outcome).toEqual({ kind: 'hard-navigation', href: '/rebuilt', mode: 'location' });
+			expect(errorSpy).not.toHaveBeenCalled();
+		});
+
+		it('swaps the page in when its version matches', async () => {
+			const moduleUrl = new URL('./fixtures/test-page-module.ts', import.meta.url).toString();
+			vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+				htmlPageResponse(createVersionedPageHtml('a1.1', moduleUrl)),
+			);
+
+			const outcome = await resolveReactNavigation({
+				url: '/same',
+				signal: new AbortController().signal,
+				isStale: () => false,
+				isPopState: false,
+				pushHistory: true,
+			});
+
+			expect(outcome.kind).toBe('spa');
+		});
+	});
+
 	it('fetches the page on every visit instead of reusing the shared HTML cache', async () => {
 		const fetchMock = vi
 			.spyOn(globalThis, 'fetch')

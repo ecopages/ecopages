@@ -124,7 +124,14 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 	{
 		name: 'endpoints-only-e2e',
 		testMatch: 'e2e/fixtures/endpoints-only/**/*.test.e2e.ts',
+		testIgnore: ['e2e/fixtures/endpoints-only/**/*.dev.test.e2e.ts'],
 		use: { ...chrome, baseURL: 'http://localhost:4621' },
+	},
+	{
+		name: 'endpoints-only-dev-e2e',
+		testMatch: 'e2e/fixtures/endpoints-only/**/*.dev.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/endpoints-only' } },
 	},
 	{
 		name: 'html-pages-e2e',
@@ -273,6 +280,20 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 	{
 		name: 'browser-module-identity-dev-e2e',
 		testMatch: 'e2e/fixtures/react-router/browser-module-identity.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-router' } },
+	},
+	{
+		name: 'vendor-graph-reload-dev-e2e',
+		testMatch: 'e2e/fixtures/react-router/vendor-graph-version.test.e2e.ts',
+		grep: /reloads on connect/,
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-router' } },
+	},
+	{
+		name: 'vendor-graph-navigation-dev-e2e',
+		testMatch: 'e2e/fixtures/react-router/vendor-graph-version.test.e2e.ts',
+		grep: /full navigation/,
 		timeout: 60_000,
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-router' } },
 	},

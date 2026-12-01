@@ -5,7 +5,7 @@
  * @remarks
  * The Radiant hosts that register the page tools with WebMCP import this module, so it holds no schema and imports
  * none: the schema library stays out of the browser. `store-tool-definitions.ts` adds each tool's input schema to
- * these and is the module the server reads; `store-tool-schemas.ts` is its JSON Schema, which the hosts take through
+ * these and is the module the server reads; `store-tool-schemas.json` is its JSON Schema, which the hosts take through
  * `agentToolConfig` (`agent-tool-config.ts`).
  *
  * @module

@@ -210,6 +210,18 @@ describe('ProjectWatcher', () => {
 				expected: reloaded,
 			},
 			{
+				name: 'a created public file, which may now collide with a file route',
+				file: (c) => path.join(c.absolutePaths.publicDir, 'feed.xml'),
+				event: 'add',
+				expected: { ...reloaded, refreshRoutes: true },
+			},
+			{
+				name: 'a deleted public file, which may have kept a file route from registering',
+				file: (c) => path.join(c.absolutePaths.publicDir, 'feed.xml'),
+				event: 'unlink',
+				expected: { ...reloaded, refreshRoutes: true },
+			},
+			{
 				name: 'a public file in a subdirectory',
 				file: (c) => path.join(c.absolutePaths.publicDir, 'images', 'logo.png'),
 				expected: reloaded,
@@ -413,6 +425,17 @@ describe('ProjectWatcher', () => {
 			}
 		});
 
+		test('tells the dev server a file no HMR strategy processes changed, so a compile that read it is redone', async () => {
+			Config.additionalWatchPaths = ['**/*.txt'];
+			const choice = path.resolve('/test/project/src/choice.txt');
+			const { emit } = await subscribe();
+
+			await emit('change', choice);
+
+			expect(HmrManager.handleFileChanges).not.toHaveBeenCalled();
+			expect(HmrManager.markFilesChanged).toHaveBeenCalledWith([choice]);
+		});
+
 		test.each([
 			['add', 1],
 			['change', 1],
@@ -427,6 +450,81 @@ describe('ProjectWatcher', () => {
 
 			expect(assertNoPublicAssetClash).toHaveBeenCalledTimes(checks);
 			if (checks) expect(assertNoPublicAssetClash).toHaveBeenCalledWith(path.resolve(publicFile));
+		});
+
+		test('refreshes routes before checking a public file of the same batch, so a route rename and the new file recover together', async () => {
+			vi.useFakeTimers();
+			const clashing = {
+				assertNoPublicAssetClash: () => {
+					throw new Error('src/pages/feed.xml.api.ts and src/public/feed.xml both claim "/feed.xml".');
+				},
+			} as unknown as RouteRegistry;
+			const renamed = { assertNoPublicAssetClash: vi.fn() } as unknown as RouteRegistry;
+			requireAppRuntime(Config).router = clashing;
+			const refresh = vi.fn(async () => {
+				requireAppRuntime(Config).router = renamed;
+			});
+			vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+			const { emit } = await subscribe({ changeDebounceMs: 50, refreshRouterRoutesCallback: refresh });
+
+			const settled = Promise.all([
+				emit('unlink', path.join(Config.absolutePaths.pagesDir, 'feed.xml.api.ts')),
+				emit('add', path.join(Config.absolutePaths.pagesDir, 'other.xml.api.ts')),
+				emit('add', path.join(Config.absolutePaths.publicDir, 'feed.xml')),
+			]);
+			await vi.advanceTimersByTimeAsync(50);
+			await settled;
+
+			expect(refresh).toHaveBeenCalledOnce();
+			expect(renamed.assertNoPublicAssetClash).toHaveBeenCalledWith(
+				path.resolve(path.join(Config.absolutePaths.publicDir, 'feed.xml')),
+			);
+		});
+
+		test('applies the rest of a batch whose public file collides with a file route, and still reports the clash', async () => {
+			vi.useFakeTimers();
+			Config.additionalWatchPaths = ['**/*.txt'];
+			requireAppRuntime(Config).router = {
+				assertNoPublicAssetClash: () => {
+					throw new Error('src/pages/about.txt.api.ts and src/public/about.txt both claim "/about.txt".');
+				},
+			} as unknown as RouteRegistry;
+			const errors = vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+			const choice = path.resolve(Config.absolutePaths.srcDir, 'choice.txt');
+			const { emit } = await subscribe({ changeDebounceMs: 50 });
+
+			const settled = Promise.all([
+				emit('change', choice),
+				emit('add', path.join(Config.absolutePaths.publicDir, 'about.txt')),
+			]);
+			await vi.advanceTimersByTimeAsync(50);
+			await settled;
+
+			expect(HmrManager.markFilesChanged).toHaveBeenCalledWith(expect.arrayContaining([choice]));
+			expect(errors.mock.calls.flat().join(' ')).toContain('both claim "/about.txt"');
+		});
+
+		test('copies a created public file that collides with a file route, so renaming the route serves it', async () => {
+			const rootDir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'eco-public-clash-')));
+			try {
+				const config = await createMockConfig(rootDir);
+				requireAppRuntime(config).router = {
+					assertNoPublicAssetClash: () => {
+						throw new Error('src/pages/feed.xml.api.ts and src/public/feed.xml both claim "/feed.xml".');
+					},
+				} as unknown as RouteRegistry;
+				const publicFile = path.join(config.absolutePaths.publicDir, 'feed.xml');
+				mkdirSync(path.dirname(publicFile), { recursive: true });
+				writeFileSync(publicFile, '<feed />');
+				vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+				const { emit } = await subscribe({ config });
+
+				await emit('add', publicFile).catch(() => undefined);
+
+				expect(fileSystem.exists(path.join(config.absolutePaths.distDir, 'feed.xml'))).toBe(true);
+			} finally {
+				rmSync(rootDir, { recursive: true, force: true });
+			}
 		});
 
 		test('should only invalidate server modules for route and server source changes', async () => {
@@ -660,18 +758,19 @@ describe('ProjectWatcher', () => {
 			expect(Bridge.reload).toHaveBeenCalledOnce();
 		});
 
-		test('reports a processing error to the browser and keeps handling later events', async () => {
+		test('reports a route refresh error to the browser after the rest of the batch, and keeps handling later events', async () => {
 			RefreshCallback.mockRejectedValueOnce(new Error('HMR error'));
 			const { emit } = await subscribe();
 			const filePath = path.join(Config.absolutePaths.pagesDir, 'about.tsx');
 
 			await emit('change', filePath);
 
+			expect(HmrManager.handleFileChanges).toHaveBeenCalledWith([path.resolve(filePath)], { broadcast: true });
 			expect(HmrManager.broadcast).toHaveBeenCalledTimes(1);
 			expect(HmrManager.broadcast).toHaveBeenCalledWith({ type: 'error', message: 'HMR error' });
 			expect(Bridge.error).not.toHaveBeenCalled();
-			expect(HmrManager.handleFileChanges).not.toHaveBeenCalled();
 
+			vi.mocked(HmrManager.handleFileChanges).mockClear();
 			await emit('change', filePath);
 
 			expect(HmrManager.handleFileChanges).toHaveBeenCalledWith([path.resolve(filePath)], { broadcast: true });

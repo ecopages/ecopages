@@ -24,6 +24,7 @@ import {
 import { appLogger } from '../../../global/app-logger.ts';
 import { parseSegmentPath, type ParsedSegmentPath } from '../../../router/server/segment-path-matcher.ts';
 import { isHtmlResponse, withUncachedDevHtml } from '../hmr/hmr-html-response.ts';
+import { isFileResponse } from '../http/dist-file-handler.ts';
 import type { EcoPageComponent, EcoPageFile } from '../../../types/contracts.ts';
 import { ensureIntegrationRuntimeReady } from '../../../build/app-build-manifest-runtime.ts';
 import type { RouteRegistryPageModuleAdapter } from '../../../router/server/route-registry.ts';
@@ -90,6 +91,8 @@ export class ServerRequestPipeline {
 			apiRequestPipeline: this.apiRequestPipeline,
 			importServerModule: this.importEndpointModule,
 			staticOutputDir: this.appConfig.absolutePaths?.distDir,
+			appConfig: this.appConfig,
+			notFound: (request) => this.routeHandler.renderNotFound(request),
 		});
 		this.watchMode = options.watch ?? false;
 		this.runInRequestBuildScope = options.runInRequestBuildScope ?? ((operation) => operation());
@@ -344,7 +347,7 @@ export class ServerRequestPipeline {
 
 	private async injectSharedHmrHtmlResponse(response: Response): Promise<Response> {
 		const hmrManager = this.runtime.hmr;
-		if (!isHtmlResponse(response) || !hmrManager?.isEnabled()) {
+		if (!isHtmlResponse(response) || isFileResponse(response) || !hmrManager?.isEnabled()) {
 			return response;
 		}
 
@@ -398,16 +401,6 @@ export class ServerRequestPipeline {
 		runtimeOrigin: string;
 	}): Promise<readonly StaticGenerationRoute[]> {
 		return await this.router.listStaticGenerationRoutes(input);
-	}
-
-	/**
-	 * The source files of every Page Filesystem Route, which the dev browser graph scan enumerates.
-	 *
-	 * @remarks
-	 * Route handling owns the routes, so a pipeline that never initialized it has none to list.
-	 */
-	public listPageSourceFiles(): readonly string[] {
-		return this.router ? this.router.listPageSourceFiles() : [];
 	}
 
 	/**

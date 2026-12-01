@@ -1,4 +1,3 @@
-import { sql } from 'drizzle-orm';
 import { path } from '@ecopages/file-system/path';
 import { openCatalogDatabase } from './database.server.ts';
 import { carts } from './schema.ts';
@@ -16,6 +15,5 @@ const { db, close } = await openCatalogDatabase({
 	sizeName,
 	migrationsFolder: path.resolve(path.fromNative(import.meta.dirname), './migrations'),
 });
-await db.run(sql`PRAGMA busy_timeout = 10000`);
 await db.insert(carts).values({ id: cartId, updatedAt: Date.now() });
 close();

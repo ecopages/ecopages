@@ -60,7 +60,7 @@ describe('dev client runtimes', () => {
 		);
 
 		expect(await response.text()).toContain(
-			`<head lang="en"><script type="module">${HMR_RUNTIME_IMPORT};</script><script type="module">${DEV_TOOLBAR_RUNTIME_IMPORT};</script><script type="module" src="/page.js">`,
+			`<head lang="en"><meta name="eco-vendor-graph" content="${manager.getVendorGraphVersion()}"><script type="module">${HMR_RUNTIME_IMPORT};</script><script type="module">${DEV_TOOLBAR_RUNTIME_IMPORT};</script><script type="module" src="/page.js">`,
 		);
 	});
 

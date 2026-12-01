@@ -20,10 +20,10 @@ The HMR system consists of three main parts:
 
 Different file types require different update methods. Ecopages handles this automatically:
 
-- **CSS Updates**: When a `.css` file changes, Ecopages broadcasts a `css-update` event with the href of that stylesheet. The browser refreshes that one `<link>` without a full page reload. A component that imports the stylesheet as text, such as a Lit component, gets a module update with the new CSS.
+- **CSS Updates**: When an app has a stylesheet Processor, such as PostCSS or Lightning CSS, and a `.css` file it processes changes, Ecopages broadcasts a `css-update` event with the href of that stylesheet. The browser refreshes that one `<link>` without a full page reload. Without a stylesheet Processor, a `.css` change reloads the page, which still shows the new CSS. A component that imports the stylesheet as text, such as a Lit component, gets a module update with the new CSS.
 - **React Fast Refresh**: The React integration uses a custom strategy to apply component updates in-place while keeping state.
 - **Server-Rendered Templates**: When an include file (like `head.ts`), an explicit view, or a page, layout or component template (Kita, Lit, MDX, HTML Page) that the browser does not load as a module changes, Ecopages refreshes the page in place when the navigation runtime is available, and reloads it otherwise. With `@ecopages/browser-router`, the refresh keeps every element whose server-rendered markup did not change: custom elements keep their state and stay connected, and classes or attributes added at runtime stay.
-- **Full Reload**: If a core configuration file changes, Ecopages triggers a full page reload to ensure consistency.
+- **Configuration changes**: A change to `eco.config.ts` or a supported `.env` file restarts the dev server (see [Configuration](/docs/getting-started/configuration)). An open page reconnects once the server is back and reloads, because the version of the vendor files it was rendered with belongs to the previous process.
 - **Build Errors**: When a client-side module that the dev server sends to the browser, such as a `*.script.ts` file or a hydrated component, fails to build, for example after a syntax error, the error appears at the bottom of the page and in the browser console. A page opened while the module still fails shows it too. The next update removes it; press Escape or Dismiss to close it sooner.
 
 ## Client-Side Scripting

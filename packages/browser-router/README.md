@@ -12,7 +12,7 @@ Client-side navigation and view transitions for Ecopages. It intercepts same-ori
 
 The core navigation pipeline shares document fetching, parsing, head reconciliation, stylesheet staging, script activation, named view transitions, and lifecycle events with `@ecopages/react-router`. Browser-router always morphs the incoming body, preserving persisted elements across navigation regardless of view-transition settings or rerun scripts. View transitions only wrap the morph; scroll restoration uses the shared post-swap hook.
 
-Browser-router keeps its own cache of prefetched and visited pages: a revisit renders the cached HTML immediately, and the cached copy is not refreshed in the background. A page served with `Cache-Control: no-store` or an unqualified `no-cache`, such as a `cache: 'dynamic'` Page, is never cached and is fetched on every navigation, except that a hover prefetch of it is kept for five seconds and used once for the click that follows. A page served with a positive `max-age`, such as a `cache: { revalidate: N }` Page, is fetched again once its copy is older than that. Set `prefetch: false` to turn the cache off, so every navigation fetches fresh HTML. `@ecopages/react-router` does not read this cache and always fetches fresh HTML.
+Browser-router keeps its own cache of prefetched and visited pages: a revisit renders the cached HTML immediately, and the cached copy is not refreshed in the background. A page served with `Cache-Control: no-store` or an unqualified `no-cache`, such as a `cache: 'dynamic'` Page, is never cached and is fetched on every navigation, including the click that follows a hover prefetch of it. A page served with a positive `max-age`, such as a `cache: { revalidate: N }` Page, is fetched again once its copy is older than that. Set `prefetch: false` to turn the cache off, so every navigation fetches fresh HTML. `@ecopages/react-router` does not read this cache and always fetches fresh HTML.
 
 ## Compatibility
 
@@ -90,17 +90,17 @@ Call `router.stop()` before replacing the router script in long-lived sessions (
 
 ## Configuration
 
-| Option                            | Type                            | Default                                      | Description                                                                                 |
-| :-------------------------------- | :------------------------------ | :------------------------------------------- | :------------------------------------------------------------------------------------------ |
-| `linkSelector`                    | `string`                        | `'a[href]'`                                  | Selector for links to intercept                                                             |
-| `documentElementAttributesToSync` | `string[]`                      | `['lang', 'dir', 'data-eco-document-owner']` | `<html>` attributes to sync from the incoming document; other root attributes are preserved |
-| `persistAttribute`                | `string`                        | `'data-eco-persist'`                         | Attribute to mark elements for DOM persistence                                              |
-| `reloadAttribute`                 | `string`                        | `'data-eco-reload'`                          | Attribute to force full page reload                                                         |
-| `updateHistory`                   | `boolean`                       | `true`                                       | Whether to update browser history                                                           |
-| `scrollBehavior`                  | `'top' \| 'preserve' \| 'auto'` | `'top'`                                      | Scroll behavior after navigation                                                            |
-| `viewTransitions`                 | `boolean`                       | `true`                                       | View Transition API; disables UA root crossfade by default. `false` disables.               |
-| `smoothScroll`                    | `boolean`                       | `false`                                      | Use smooth scrolling during navigation                                                      |
-| `reloadDocument`                  | `(href: string) => void`        | `(href) => window.location.assign(href)`     | Loads a URL as a full document when the router hands a navigation back to the browser       |
+| Option                            | Type                            | Default                                      | Description                                                                                  |
+| :-------------------------------- | :------------------------------ | :------------------------------------------- | :------------------------------------------------------------------------------------------- |
+| `linkSelector`                    | `string`                        | `'a[href]'`                                  | Selector for links to intercept                                                              |
+| `documentElementAttributesToSync` | `string[]`                      | `['lang', 'dir', 'data-eco-document-owner']` | `<html>` attributes to sync from the incoming document; other root attributes are preserved  |
+| `persistAttribute`                | `string`                        | `'data-eco-persist'`                         | Attribute to mark elements for DOM persistence                                               |
+| `reloadAttribute`                 | `string`                        | `'data-eco-reload'`                          | Attribute on a link, a form or its submit button (not an ancestor) to force full page reload |
+| `updateHistory`                   | `boolean`                       | `true`                                       | Whether to update browser history                                                            |
+| `scrollBehavior`                  | `'top' \| 'preserve' \| 'auto'` | `'top'`                                      | Scroll behavior after navigation                                                             |
+| `viewTransitions`                 | `boolean`                       | `true`                                       | View Transition API; disables UA root crossfade by default. `false` disables.                |
+| `smoothScroll`                    | `boolean`                       | `false`                                      | Use smooth scrolling during navigation                                                       |
+| `reloadDocument`                  | `(href: string) => void`        | `(href) => window.location.assign(href)`     | Loads a URL as a full document when the router hands a navigation back to the browser        |
 
 ## Persistence
 

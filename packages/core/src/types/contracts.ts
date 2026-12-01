@@ -351,10 +351,20 @@ export interface IHmrManager {
 	 * Registers a client entrypoint for dev-transform delivery and HMR watching.
 	 *
 	 * @remarks
-	 * Returns a stable `/assets/__eco_dev__/…` URL immediately; the module is
-	 * transpiled on the first browser request (per-file ESM, not a page bundle).
+	 * Resolves with the module's stable `/assets/__eco_dev__/…` URL (per-file ESM, not a page bundle) once its closure
+	 * is crawled and the vendor graph holds every package in it, so a render that awaits it sends HTML whose modules
+	 * load from the current vendor build.
 	 */
 	registerEntrypoint(entrypointPath: string): Promise<string>;
+
+	/**
+	 * Registers several client entrypoints, as {@link registerEntrypoint} does, crawling their closures together.
+	 *
+	 * @remarks
+	 * Resolves with each entrypoint's URL once the vendor graph holds every package of every closure, so the modules
+	 * of one page, such as all its islands, join one vendor build.
+	 */
+	registerEntrypoints(entrypointPaths: readonly string[]): Promise<string[]>;
 
 	/**
 	 * Registers an integration contributor that supplies per-module transform plugins.
@@ -362,6 +372,19 @@ export interface IHmrManager {
 	registerDevTransformContributor(contributor: DevTransformBundleContributor): void;
 
 	registerScriptEntrypoint(entrypointPath: string): Promise<ResolvedHmrEntrypoint>;
+
+	/**
+	 * Drops every compiled browser module, crawl reading and vendor build, so the next request compiles and builds
+	 * with the current plugins.
+	 *
+	 * @remarks
+	 * An Integration's `setup()` can change the plugins that compile modules and vendors, such as a retried setup that
+	 * provides a transform, so the runtime calls it each time an Integration finishes setup.
+	 */
+	invalidateCompiledModules(): void;
+
+	/** Records that files changed, so every browser module compile that read one is redone. */
+	markFilesChanged(filePaths: readonly string[]): void;
 
 	/** Serves a requested module from the active development transform server, when the path is managed by HMR. */
 	tryHandleDevClientRequest(request: Request): Promise<Response | null>;
@@ -418,11 +441,6 @@ export interface IHmrManager {
 	 * does; a request that still fails reports it again.
 	 */
 	reportBuildError(source: string, message: string): void;
-
-	/**
-	 * Returns an existing emitted HMR script artifact without registering it.
-	 */
-	getResolvedScriptOutput?(entrypointPath: string): ResolvedHmrEntrypoint | undefined;
 
 	/**
 	 * Gets the map of watched files.

@@ -232,7 +232,7 @@ export class StaticSiteGenerator {
 		templatePathname?: string,
 	): string {
 		const outputPath =
-			templatePathname && hasLiteralRouteExtension(compileSegmentPattern(templatePathname, 'filesystem'))
+			templatePathname && hasLiteralRouteExtension(compileSegmentPattern(templatePathname, 'filesystem'), 'page')
 				? path.join(this.getExportDir(), routePath)
 				: this.getOutputPath(routePath, sourceFile);
 		fileSystem.ensureDir(path.dirname(outputPath));

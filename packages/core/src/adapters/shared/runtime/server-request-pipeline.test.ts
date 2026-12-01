@@ -35,6 +35,9 @@ function createHmrAssetManager(runtimePath: string, enabled = true): IHmrManager
 	return {
 		registerEntrypoint: vi.fn(),
 		registerScriptEntrypoint: vi.fn(),
+		invalidateCompiledModules: vi.fn(),
+		markFilesChanged: vi.fn(),
+		registerEntrypoints: vi.fn(),
 		resolveModuleUrl: vi.fn(),
 		registerStrategy: vi.fn(),
 		registerDevTransformContributor: vi.fn(),
@@ -375,6 +378,217 @@ describe('ServerRequestPipeline endpoint files', () => {
 
 		assert.deepEqual(await (await app.fetch('/blog/hello/comments')).json(), { slug: 'hello' });
 		assert.deepEqual(await (await app.fetch('/docs/a/b')).json(), { slug: ['a', 'b'] });
+	});
+
+	test("answers an endpoint path that paths does not list with the app's 404, never a file a previous build wrote", async () => {
+		const app = await createEndpointApp({
+			'notes/[name].txt.api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { name: 'listed' } }];
+				export const GET = defineGet({ handler: ({ params, response }) => response.text('note ' + params.name) });`,
+		});
+		const stale = path.join(app.appConfig.absolutePaths.distDir, 'notes', 'old.txt');
+		fs.mkdirSync(path.dirname(stale), { recursive: true });
+		fs.writeFileSync(stale, 'stale export');
+
+		const unlisted = await app.fetch('/notes/old.txt');
+
+		assert.equal(unlisted.status, 404);
+		assert.notEqual(await unlisted.text(), 'stale export');
+		assert.equal(await (await app.fetch('/notes/listed.txt')).text(), 'note listed');
+	});
+
+	test('answers a catch-all endpoint path that paths lists as one string, as the build expands it', async () => {
+		const app = await createEndpointApp({
+			'docs/[...slug].txt.api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { slug: 'guides/intro' } }];
+				export const GET = defineGet({ handler: ({ params, response }) => response.text([params.slug].flat().join('/')) });`,
+		});
+
+		const response = await app.fetch('/docs/guides/intro.txt');
+
+		assert.equal(response.status, 200);
+		assert.equal(await response.text(), 'guides/intro');
+	});
+
+	test('answers GET and HEAD on a listed path with the exported file, its headers derived from the file as start serves it', async () => {
+		const app = await createEndpointApp({
+			'notes/[name].txt.api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { name: 'listed' } }];
+				export const GET = defineGet({
+					handler: ({ params }) => new Response('note ' + params.name, { headers: { 'X-Example': 'test', 'Content-Type': 'application/json' } }),
+				});`,
+		});
+
+		const get = await app.fetch('/notes/listed.txt');
+		const head = await app.fetch('/notes/listed.txt', { method: 'HEAD' });
+
+		assert.equal(get.status, 200);
+		assert.equal(await get.text(), 'note listed');
+		assert.equal(head.status, 200);
+		assert.equal(await head.text(), '');
+		for (const response of [get, head]) {
+			assert.equal(response.headers.get('X-Example'), null);
+			assert.match(response.headers.get('Content-Type') ?? '', /text\/plain/u);
+		}
+		assert.ok(get.headers.get('ETag'));
+		assert.equal(head.headers.get('ETag'), get.headers.get('ETag'));
+	});
+
+	test('answers a listed .html path with the exported bytes and their ETag, and its conditional GET with 304', async () => {
+		const page = '<html><head><title>Intro</title></head><body>intro</body></html>';
+		const app = await createEndpointApp({
+			'notes/[name].html.api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { name: 'intro' } }];
+				export const GET = defineGet({ handler: () => new Response(${JSON.stringify(page)}, { headers: { 'Content-Type': 'text/html' } }) });`,
+		});
+		app.appConfig.appRuntime!.hmr = {
+			isEnabled: () => true,
+			tryHandleDevClientRequest: async () => null,
+			tryHandleAssetRequest: () => null,
+			injectDevClientRuntimes: (response: Response) =>
+				injectDevClientRuntimes(response, [], { vendorGraphVersion: 'test.1' }),
+		} as unknown as NonNullable<typeof app.appConfig.appRuntime>['hmr'];
+
+		const get = await app.fetch('/notes/intro.html');
+		const etag = get.headers.get('ETag');
+		const revalidated = await app.fetch('/notes/intro.html', { headers: { 'If-None-Match': etag ?? '' } });
+
+		assert.equal(get.status, 200);
+		assert.equal(await get.text(), page);
+		assert.ok(etag);
+		assert.equal(revalidated.status, 304);
+		assert.equal(await revalidated.text(), '');
+	});
+
+	test('matches nested paths with a suffixed catch-all app.get route in the bracket spelling', async () => {
+		const app = await createEndpointApp(
+			{},
+			{
+				apiHandlers: [
+					{
+						path: '/docs/[...path].md',
+						method: 'GET',
+						handler: ({ params, response }) => response.json({ path: params.path }),
+					},
+				],
+			},
+		);
+
+		const response = await app.fetch('/docs/core/routing.md');
+
+		assert.equal(response.status, 200);
+		assert.deepEqual(await response.json(), { path: ['core', 'routing'] });
+		assert.equal((await app.fetch('/docs/core/routing')).status, 404);
+	});
+
+	test('serves an app.get route whose URL ends in a static file extension', async () => {
+		const app = await createEndpointApp(
+			{},
+			{ apiHandlers: [{ path: '/feed.xml', method: 'GET', handler: () => new Response('<feed />') }] },
+		);
+
+		const response = await app.fetch('/feed.xml');
+
+		assert.equal(response.status, 200);
+		assert.equal(await response.text(), '<feed />');
+	});
+
+	test('matches a dotted path that is not a static file with a catch-all route, and leaves a static file path to the assets', async () => {
+		const app = await createEndpointApp({
+			'docs/[...slug].api.ts': `import { defineGet } from ${helpersPath};
+				export const GET = defineGet({ handler: ({ params, response }) => response.json(params.slug) });`,
+		});
+
+		const versioned = await app.fetch('/docs/v1.2');
+
+		assert.equal(versioned.status, 200);
+		assert.deepEqual(await versioned.json(), ['v1.2']);
+		assert.equal((await app.fetch('/docs/site.css')).status, 404);
+	});
+
+	test('fails an endpoint that exports paths without a literal file extension in its route, naming its file', async () => {
+		const error = vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+		onTestFinished(() => error.mockRestore());
+		const app = await createEndpointApp({
+			'notes/[name].api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { name: 'intro' } }];
+				export const GET = defineGet({ handler: ({ response }) => response.text('intro') });`,
+		});
+
+		const response = await app.fetch('/notes/intro');
+
+		assert.equal(response.status, 500);
+		assert.match(
+			error.mock.calls.flat().map(String).join(' '),
+			/notes\/\[name\]\.api\.ts: an endpoint that exports paths needs a literal file extension/u,
+		);
+	});
+
+	test('reads paths on every request in development, so a change to the listed data shows without a restart', async () => {
+		const app = await createEndpointApp({
+			'notes/[name].txt.api.ts': `import fs from 'node:fs';
+				import { defineGet } from ${helpersPath};
+				const listFile = new URL('./notes.json', import.meta.url);
+				export const paths = () => JSON.parse(fs.readFileSync(listFile, 'utf8')).map((name) => ({ params: { name } }));
+				export const GET = defineGet({ handler: ({ params, response }) => response.text('note ' + params.name) });`,
+		});
+		const listFile = path.join(app.rootDir, 'src', 'pages', 'notes', 'notes.json');
+		fs.writeFileSync(listFile, JSON.stringify(['intro']));
+		assert.equal((await app.fetch('/notes/later.txt')).status, 404);
+
+		fs.writeFileSync(listFile, JSON.stringify(['intro', 'later']));
+
+		const later = await app.fetch('/notes/later.txt');
+		assert.equal(later.status, 200);
+		assert.equal(await later.text(), 'note later');
+	});
+
+	test('rejects a list that names one file twice, as the build rejects it', async () => {
+		const app = await createEndpointApp({
+			'notes/[name].txt.api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { name: 'intro' } }, { params: { name: '%69ntro' } }];
+				export const GET = defineGet({ handler: ({ response }) => response.text('intro') });`,
+		});
+
+		assert.equal((await app.fetch('/notes/intro.txt')).status, 500);
+	});
+
+	test('renders a listed path at the app origin the build renders it at, whatever origin the request came to', async () => {
+		const app = await createEndpointApp({
+			'notes/[name].txt.api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { name: 'origin' } }];
+				export const GET = defineGet({ handler: ({ request, response }) => response.text(new URL(request.url).origin) });`,
+		});
+		app.appConfig.appRuntime!.origin = 'http://localhost:4100';
+
+		const response = await app.pipeline.handleSharedRequest(new Request('http://127.0.0.1:4100/notes/origin.txt'), {
+			apiRoutes: compileApiRoutes([]),
+		});
+
+		assert.equal(await response.text(), 'http://localhost:4100');
+	});
+
+	test('rejects a listed path whose decoded segment holds a slash, as the build rejects it', async () => {
+		const app = await createEndpointApp({
+			'notes/[...name].txt.api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { name: 'guides%2Fintro' } }];
+				export const GET = defineGet({ handler: ({ response }) => response.text('guide') });`,
+		});
+
+		const response = await app.fetch('/notes/guides/intro.txt');
+
+		assert.equal(response.status, 500);
+	});
+
+	test('answers 404 for a listed catch-all path spelled with an encoded slash, whose Params the build never wrote', async () => {
+		const app = await createEndpointApp({
+			'docs/[...slug].txt.api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { slug: 'guides/intro' } }];
+				export const GET = defineGet({ handler: ({ params, response }) => response.text(JSON.stringify(params.slug)) });`,
+		});
+
+		assert.equal((await app.fetch('/docs/guides%2Fintro.txt')).status, 404);
+		assert.equal(await (await app.fetch('/docs/guides/intro.txt')).text(), '["guides","intro"]');
 	});
 
 	test('validates the request body against the handler schema', async () => {

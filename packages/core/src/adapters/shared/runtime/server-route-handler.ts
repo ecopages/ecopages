@@ -152,6 +152,12 @@ export class ServerRouteHandler {
 		return refuseCrossSiteRequest(request, this.router.appConfig?.csrf);
 	}
 
+	/** Answers a path a route owns but does not answer with the app's not-found page, never a file from disk. */
+	async renderNotFound(request: Request): Promise<Response> {
+		const response = await this.fileSystemResponseMatcher.renderNotFound(new URL(request.url).pathname);
+		return request.method.toUpperCase() === 'HEAD' ? new Response(null, response) : response;
+	}
+
 	/**
 	 * Handles requests that do not match any routes.
 	 *

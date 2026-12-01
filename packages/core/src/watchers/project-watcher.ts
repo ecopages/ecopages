@@ -318,8 +318,13 @@ export class ProjectWatcher {
 
 	/**
 	 * Applies one collected batch: mark dirty, refresh routes once, notify once.
+	 *
+	 * @remarks
+	 * A route refresh or public-asset clash error is reported once the rest of the batch is applied, so an unrelated
+	 * file of the same batch is still invalidated and sent to HMR.
 	 */
 	private async processDevFileChanges(changes: DevFileChanges, directoryPaths: string[] = []): Promise<void> {
+		let routeError: unknown;
 		try {
 			const planningContext = this.getInvalidationPlanningContext();
 			const applied = await this.applyFileChanges(changes, planningContext);
@@ -328,8 +333,10 @@ export class ProjectWatcher {
 				return;
 			}
 
-			if (await this.refreshRouteRegistry(applied, directoryPaths)) {
-				return;
+			try {
+				await this.refreshRouteRegistry(applied, directoryPaths);
+			} catch (error) {
+				routeError = error;
 			}
 
 			if (!applied || applied.files.length === 0) {
@@ -339,6 +346,8 @@ export class ProjectWatcher {
 			await this.notifyBatchClientUpdate(await this.restyleStylesheets(applied, planningContext));
 		} catch (error) {
 			this.handleError(error);
+		} finally {
+			if (routeError !== undefined) this.handleError(routeError);
 		}
 	}
 
@@ -390,20 +399,45 @@ export class ProjectWatcher {
 		return this.invalidationService.applyDevFileChanges(changes, context);
 	}
 
+	/**
+	 * Refreshes the routes when the batch can change them, then mirrors and checks the batch's public files.
+	 *
+	 * @remarks
+	 * The routes refresh before the batch's public files are copied and checked, so a batch that renames a route
+	 * and adds the file the old name clashed with checks the file against the new routes. The files are copied even
+	 * when the refresh fails, and its error is thrown after.
+	 */
 	private async refreshRouteRegistry(
 		applied: AppliedDevFileChanges | undefined,
 		directoryPaths: string[],
-	): Promise<boolean> {
+	): Promise<void> {
 		const refreshDirectoryRoutes = directoryPaths.some((filePath) => this.isRouteDirectoryEvent(filePath));
 		if ((!applied || applied.files.length === 0) && !refreshDirectoryRoutes) {
-			return false;
+			return;
 		}
 
-		await this.copyPublicAssets(applied?.files ?? []);
-		if (applied?.refreshRoutes || refreshDirectoryRoutes) {
-			await this.refreshRouterRoutesCallback();
+		let refreshError: unknown;
+		if (applied?.refreshRoutes || refreshDirectoryRoutes || this.addsOrRemovesPublicAsset(applied)) {
+			try {
+				await this.refreshRouterRoutesCallback();
+			} catch (error) {
+				refreshError = error;
+			}
 		}
-		return !applied || applied.files.length === 0;
+		await this.copyPublicAssets(applied?.files ?? []);
+		if (refreshError !== undefined) throw refreshError;
+	}
+
+	/**
+	 * Whether a public asset was created or deleted, which can start or end a clash with a file route.
+	 *
+	 * @remarks
+	 * A route refresh that failed on a clash keeps the previous route table, so deleting the asset the error named
+	 * has to refresh the routes for the new route to register. A created asset refreshes them too, so the clash is
+	 * reported by the same check either way. An edited asset cannot change a clash.
+	 */
+	private addsOrRemovesPublicAsset(applied: AppliedDevFileChanges | undefined): boolean {
+		return (applied?.files ?? []).some((file) => file.plan.category === 'public-asset' && file.kind !== 'changed');
 	}
 
 	private getInvalidationPlanningContext(): DevelopmentInvalidationPlanningContext {
@@ -413,14 +447,19 @@ export class ProjectWatcher {
 		};
 	}
 
+	/**
+	 * Mirrors the batch's public files into the output, then checks each created or changed one against the routes.
+	 *
+	 * @remarks
+	 * The copy comes first, so the output always mirrors the public directory. A file that clashes with a file route
+	 * is still copied and the clash is reported; renaming the route, as the error suggests, then serves the file
+	 * without another save of it, and deleting the file removes the copy.
+	 */
 	private async copyPublicAssets(files: AppliedDevFileChange[]): Promise<void> {
-		for (const file of files) {
-			if (file.plan.category === 'public-asset') {
-				if (file.kind !== 'deleted') {
-					this.appConfig.appRuntime?.router?.assertNoPublicAssetClash(file.filePath);
-				}
-				await this.syncPublicDirFile(file.filePath, file.kind);
-			}
+		const publicFiles = files.filter((file) => file.plan.category === 'public-asset');
+		for (const file of publicFiles) await this.syncPublicDirFile(file.filePath, file.kind);
+		for (const file of publicFiles) {
+			if (file.kind !== 'deleted') this.appConfig.appRuntime?.router?.assertNoPublicAssetClash(file.filePath);
 		}
 	}
 
@@ -456,7 +495,14 @@ export class ProjectWatcher {
 		}
 	}
 
+	/**
+	 * @remarks
+	 * Every changed file is reported to the dev server first, whatever its category: a browser module's compile can
+	 * read any file, such as one a plugin watches that `additionalWatchPaths` also names, which no HMR strategy
+	 * processes.
+	 */
 	private async notifyBatchClientUpdate(applied: AppliedDevFileChanges): Promise<void> {
+		this.hmrManager.markFilesChanged(applied.files.map((file) => file.filePath));
 		const hmrCandidates = applied.files.filter(
 			(file) => file.plan.delegateToHmr && !this.stylesheets.keepsClassMap(file.filePath),
 		);

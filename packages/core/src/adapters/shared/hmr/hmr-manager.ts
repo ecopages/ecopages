@@ -248,6 +248,7 @@ export class HmrManager implements IHmrManager {
 		return injectDevClientRuntimes(
 			response,
 			this.getDevClientRuntimes().filter((runtime) => this.readyRuntimes.has(runtime)),
+			{ vendorGraphVersion: this.getVendorGraphVersion() },
 		);
 	}
 
@@ -395,24 +396,6 @@ export class HmrManager implements IHmrManager {
 		}
 	}
 
-	/**
-	 * Returns the registered script output when the entrypoint is already tracked for HMR.
-	 *
-	 * @remarks
-	 * Dev-transform scripts use the source path as `outputPath`. A fresh dev session must
-	 * still register the entrypoint so file watchers can invalidate it on change.
-	 */
-	public getResolvedScriptOutput(entrypointPath: string): ResolvedHmrEntrypoint | undefined {
-		const normalizedEntrypoint = path.resolve(entrypointPath);
-		const registered = this.entrypointRegistry.getRegisteredEntrypoints().get(normalizedEntrypoint);
-
-		if (!registered || !fileSystem.exists(registered.outputPath)) {
-			return undefined;
-		}
-
-		return registered;
-	}
-
 	private isPageFile(filePath: string): boolean {
 		return requireAppRuntime(this.appConfig).router?.isPageFile(filePath) ?? false;
 	}
@@ -427,6 +410,27 @@ export class HmrManager implements IHmrManager {
 
 	public getRegisteredEntrypoints(): ReadonlyMap<string, ResolvedHmrEntrypoint> {
 		return this.entrypointRegistry.getRegisteredEntrypoints();
+	}
+
+	/** The vendor graph version a page rendered now is stamped with; see {@link DevTransformServer.getVendorGraphVersion}. */
+	public getVendorGraphVersion(): string {
+		return this.devTransformServer.getVendorGraphVersion();
+	}
+
+	/**
+	 * Greets a client that just connected: tells it to reload when its page was rendered at another vendor graph
+	 * version, and sends the build errors it missed.
+	 *
+	 * @remarks
+	 * A vendor rebuild that moves the version broadcasts `reload` only to connected clients, and a page's socket
+	 * connects after the page loads, so such a rebuild can commit before the page can hear about it. The page sends
+	 * its version on connect, and a stale one gets the reload then, so it is never lost.
+	 */
+	public greetClient(client: { send(payload: string): void }, pageVersion: string | null): void {
+		if (pageVersion !== null && pageVersion !== this.getVendorGraphVersion()) {
+			client.send(JSON.stringify({ type: 'reload' } satisfies ClientBridgeEvent));
+		}
+		this.sendPendingBuildErrors(client);
 	}
 
 	/**
@@ -496,8 +500,31 @@ export class HmrManager implements IHmrManager {
 		this.buildInputIndex.unregister({ consumer: 'entrypoint', key: path.resolve(entrypointPath) });
 	}
 
+	/**
+	 * @remarks
+	 * Resolves once the vendor graph holds every package of the entrypoint's browser closure, so the render that
+	 * registers it sends HTML whose modules load without a vendor rebuild; see
+	 * {@link DevTransformServer.ensureBrowserGraph}.
+	 */
 	public async registerEntrypoint(entrypointPath: string): Promise<string> {
-		return this.registerDevTransformEntrypoint(entrypointPath, 'page').outputUrl;
+		const [outputUrl] = await this.registerEntrypoints([entrypointPath]);
+		return outputUrl!;
+	}
+
+	public async registerEntrypoints(entrypointPaths: readonly string[]): Promise<string[]> {
+		const registered = entrypointPaths.map((entrypointPath) =>
+			this.registerDevTransformEntrypoint(entrypointPath, 'page'),
+		);
+		await this.devTransformServer.ensureBrowserGraph(registered.map(({ normalized }) => ({ path: normalized })));
+		return registered.map(({ outputUrl }) => outputUrl);
+	}
+
+	public invalidateCompiledModules(): void {
+		this.devTransformServer.invalidateAll();
+	}
+
+	public markFilesChanged(filePaths: readonly string[]): void {
+		for (const filePath of filePaths) this.devTransformServer.invalidateSource(filePath);
 	}
 
 	public resolveModuleUrl(specifier: string, importerPath: string): Promise<string> {
@@ -505,18 +532,19 @@ export class HmrManager implements IHmrManager {
 	}
 
 	/**
-	 * Scans the app's browser module graph and builds the complete vendor graph before the first response.
+	 * Crawls the Browser Scripts and builds the vendor graph before the first response.
 	 *
 	 * @remarks
-	 * Entry files are the Filesystem Pages and the `.script.` files under the app source; see
-	 * {@link DevTransformServer.warmupBrowserGraph}.
+	 * Entry files are the `.script.` files under the app source; see {@link DevTransformServer.warmupBrowserGraph}.
 	 */
 	public async warmupBrowserGraph(entryFiles: readonly string[]): Promise<void> {
 		await this.devTransformServer.warmupBrowserGraph({ entryFiles });
 	}
 
+	/** Registers a Browser Script and, as {@link registerEntrypoint} does, builds its closure's packages first. */
 	public async registerScriptEntrypoint(entrypointPath: string): Promise<ResolvedHmrEntrypoint> {
 		const { normalized, outputUrl, role } = this.registerDevTransformEntrypoint(entrypointPath, 'script');
+		await this.devTransformServer.ensureBrowserGraph([{ path: normalized }]);
 		return {
 			sourcePath: normalized,
 			outputPath: normalized,

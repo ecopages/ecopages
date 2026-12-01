@@ -24,6 +24,7 @@ import {
 	RUNTIME_PIN_SPECIFIER,
 } from './dev-transform-vendor-pin.ts';
 import { createVendorResponse } from './dev-transform-vendor-response.ts';
+import { DevState } from './dev-state.ts';
 import type { VendorImport } from './dev-transform-import-rewriter.ts';
 import type { DevTransformVendorEntries } from '../../types/dev-transform-types.ts';
 
@@ -32,7 +33,17 @@ const MODULE_FIRST_VENDOR_CONDITIONS = ['module', 'import', 'default'] as const;
 const BROWSER_NODE_BUILTIN_GUARD_MARKER = '[browser-build] Node builtin';
 const VENDOR_GRAPH_QUIET_PERIOD_MS = 50;
 const VENDOR_GRAPH_RETRY_BACKOFF_MS = 2_000;
+/** How many times a specifier resolves again after an install moved it while its build ran. */
+const VENDOR_RESOLVE_ROUNDS = 3;
 const VENDOR_ENTRIES_FILE = 'dev-vendor-entries.json';
+/**
+ * The format of the persisted entries file.
+ *
+ * @remarks
+ * A file of another version is ignored, so a cache an older dev server wrote, with entries it should never have
+ * recorded such as a Page's server-only imports, cannot seed failing builds on every start.
+ */
+const VENDOR_ENTRIES_VERSION = 2;
 
 /** The bare subpaths of `@ecopages/core` that browser code imports, which core declares so generated modules reach them. */
 const CORE_BROWSER_SPECIFIERS = [
@@ -73,15 +84,13 @@ type VendorGraphBuild = {
 	errors: ReadonlyMap<string, Error>;
 	/** Entries that failed alone while others built; they stay out of later builds of the generation. */
 	failed: ReadonlyMap<string, Error>;
-	/** URLs of this build that a browser has received. */
-	servedUrls: Set<string>;
 	/** When the graph failed as a whole; set only on a build that kept the last good outputs. */
 	failedAt?: number;
 };
 
 type ScheduledVendorGraphBuild = {
 	promise: Promise<VendorGraphBuild>;
-	resolve: (build: VendorGraphBuild) => void;
+	resolve: (build: VendorGraphBuild | PromiseLike<VendorGraphBuild>) => void;
 	timer: ReturnType<typeof setTimeout>;
 };
 
@@ -116,6 +125,7 @@ type VendorGraph = {
 };
 
 type PersistedVendorEntries = {
+	version: typeof VENDOR_ENTRIES_VERSION;
 	entries: { specifier: string; resolveDir: string; conditions: VendorGraphKey }[];
 };
 
@@ -130,10 +140,18 @@ function getVendorGraphKey(specifier: string): VendorGraphKey {
 
 export type DevTransformVendorRegistryOptions = {
 	appConfig: EcoPagesAppConfig;
+	/**
+	 * The dev state the registry shares with the module graph; a registry made without one keeps its own.
+	 *
+	 * @remarks
+	 * A build belongs to the state's last reset, an install change or an Integration setup, and is committed only if
+	 * no reset happened while it ran. File edits do not touch vendors, so they do not discard a vendor build.
+	 */
+	state?: DevState;
 	resolveVendorBundlePlugins?: () => Promise<readonly EcoBuildPlugin[]>;
 	/**
-	 * Called when a vendor graph was rebuilt after a browser received output of its previous build that the new
-	 * build changes or drops.
+	 * Called when a vendor graph rebuild changes or drops a file of the previous build, which moves
+	 * {@link DevTransformVendorRegistry.graphVersion}.
 	 *
 	 * @remarks
 	 * A page that keeps the old chunks and loads new ones could hold two copies of one module, so the caller
@@ -154,7 +172,7 @@ export type DevTransformVendorRegistryOptions = {
  *
  * A new entry rebuilds its graph after a short quiet period, which collects the bare imports of one page load
  * into one build. The known entries are written to the app's `workDir` after each build and seed the next dev
- * process, which then builds the full graph on its first request. Bundle contents stay in memory.
+ * process, which builds the full graph before its first response. Bundle contents stay in memory.
  *
  * A build that fails as a whole, rather than for some of its entries, keeps the previous build's outputs, so a
  * transient failure such as one during a package install leaves working vendors serving.
@@ -166,15 +184,33 @@ export class DevTransformVendorRegistry {
 	private readonly onVendorGraphChange?: () => void;
 	private readonly graphs = new Map<VendorGraphKey, VendorGraph>();
 	private readonly entriesByUrl = new Map<string, { graph: VendorGraph; entry: VendorEntry }>();
-	private generation = 0;
+	private readonly state: DevState;
 	private readonly warnedPackageCopies = new Set<string>();
 	private persistedContents?: string;
+	/** Identifies this registry's process, so a version from another dev process never equals one of this. */
+	private readonly instanceId = contentHash(`${process.pid}:${Date.now()}:${Math.random()}`, 8);
+	private graphChanges = 0;
+
+	/**
+	 * The version of the vendor files a page loads: it changes whenever a committed build changes or drops a file an
+	 * earlier build held.
+	 *
+	 * @remarks
+	 * A page carries the version it was rendered at. A page whose version is not the current one may hold files of an
+	 * earlier build, and loading a file of the current build beside them could load a module twice, so the HMR client
+	 * reloads such a page on connect and the routers make a full navigation to a page of another version. A build
+	 * that only adds entries leaves every held file as it was and keeps the version.
+	 */
+	get graphVersion(): string {
+		return `${this.instanceId}.${this.graphChanges}`;
+	}
 
 	constructor(options: DevTransformVendorRegistryOptions) {
 		this.appConfig = options.appConfig;
 		this.browserBundleService = new BrowserBundleService(options.appConfig);
 		this.resolveVendorBundlePlugins = options.resolveVendorBundlePlugins;
 		this.onVendorGraphChange = options.onVendorGraphChange;
+		this.state = options.state ?? new DevState();
 		this.graphs.set('browser-first', createVendorGraph('browser-first', BROWSER_FIRST_VENDOR_CONDITIONS));
 		this.graphs.set('module-first', createVendorGraph('module-first', MODULE_FIRST_VENDOR_CONDITIONS));
 		this.seedPersistedEntries();
@@ -210,38 +246,41 @@ export class DevTransformVendorRegistry {
 	 * A CommonJS entry is served with `module.exports` as its default export and no named exports, so the import
 	 * rewriter reads named imports of it from the default export.
 	 *
-	 * @param enumeratedFrom - Set when the browser graph scan enumerated `importer` and its source is unchanged
-	 * since. The vendor graph must then already contain the entry, so an import that resolves to an unknown entry
-	 * fails with the enumeration error instead of rebuilding the graph after the first response.
+	 * An import whose entry the graph does not hold, because no crawl reached it or its resolution changed since,
+	 * adds the entry and rebuilds the graph; the byte comparison with the previous build decides whether open pages reload.
 	 */
-	resolveVendorImport(
-		specifier: string,
-		importer: string,
-		options?: { enumeratedFrom?: string },
-	): Promise<VendorImport> {
-		return this.resolveVendorEntry(specifier, resolveImporterDir(importer), options?.enumeratedFrom);
+	resolveVendorImport(specifier: string, importer: string): Promise<VendorImport> {
+		return this.resolveVendorEntry(specifier, resolveImporterDir(importer));
 	}
 
-	private async resolveVendorEntry(
-		specifier: string,
-		resolveDir: string,
-		enumeratedFrom?: string,
-	): Promise<VendorImport> {
-		const entryPath = this.resolvePackageEntry(specifier, resolveDir);
-		const { graph, entry } = this.addEntry(specifier, resolveDir, entryPath, enumeratedFrom);
-		const build = await this.waitForBuildContaining(graph, entry.entryPath);
-		const error = build.errors.get(entry.entryPath);
-		if (error) {
-			throw error;
+	/**
+	 * @remarks
+	 * The specifier resolves again once the build it waited for is in: an install during the wait can move it to
+	 * another file, whose entry has another URL, and the URL returned must be one the committed build holds. The
+	 * resolution settles within a few rounds, or the install is still changing it and the call fails.
+	 */
+	private async resolveVendorEntry(specifier: string, resolveDir: string): Promise<VendorImport> {
+		for (let round = 0; round < VENDOR_RESOLVE_ROUNDS; round += 1) {
+			const entryPath = this.resolvePackageEntry(specifier, resolveDir);
+			const { graph, entry } = this.addEntry(specifier, resolveDir, entryPath);
+			const build = await this.waitForBuildContaining(graph, entry.entryPath);
+			if (this.resolvePackageEntry(specifier, resolveDir) !== entryPath) continue;
+			const error = build.errors.get(entry.entryPath);
+			if (error) {
+				throw error;
+			}
+			return { url: entry.url, commonJs: build.commonJsEntryPaths.has(entry.entryPath) };
 		}
-		return { url: entry.url, commonJs: build.commonJsEntryPaths.has(entry.entryPath) };
+		throw new Error(
+			`[dev-transform] "${specifier}" kept resolving to another file from ${resolveDir} while its vendor graph built`,
+		);
 	}
 
 	/**
 	 * @remarks
 	 * A request for a known entry whose graph is still building, or was invalidated, waits for a build that
 	 * contains it. A chunk is only requested by a file that a finished build served, and a rebuild that changes a
-	 * served file reports a graph change, so a chunk request does not wait. Responses carry `no-cache` and a
+	 * file of the previous build reports a graph change, so a chunk request does not wait. Responses carry `no-cache` and a
 	 * content `ETag`, so browsers revalidate each load and get `304` while `ifNoneMatch` still matches the
 	 * in-memory output.
 	 */
@@ -262,7 +301,6 @@ export class DevTransformVendorRegistry {
 			});
 		}
 
-		found.build.servedUrls.add(found.url);
 		return createVendorResponse(found.url, found.content, ifNoneMatch);
 	}
 
@@ -286,7 +324,7 @@ export class DevTransformVendorRegistry {
 	}
 
 	/**
-	 * Adds the bare-import sources a browser graph scan enumerated, without building.
+	 * Adds the bare-import sources the startup crawl found, without building.
 	 *
 	 * @remarks
 	 * Each source carries the directory its importer resolved it from, as the persisted entries file stores
@@ -294,10 +332,35 @@ export class DevTransformVendorRegistry {
 	 * when the browser requests it.
 	 */
 	addEntrySources(sources: readonly { specifier: string; resolveDir: string }[]): void {
+		this.addResolvedSources(sources);
+	}
+
+	/**
+	 * Adds the bare-import sources a crawl found and resolves once a build of each graph holds all of them.
+	 *
+	 * @remarks
+	 * A graph whose current build already holds every entry does not build again, so a crawl of a page seen before
+	 * costs no build. New entries of concurrent crawls join the same build through the quiet period of
+	 * {@link scheduleBuild}. A specifier that does not resolve is skipped; the module answers its own error when the
+	 * browser requests it.
+	 */
+	async buildEntrySources(sources: readonly { specifier: string; resolveDir: string }[]): Promise<void> {
+		await Promise.all(
+			this.addResolvedSources(sources).map(({ graph, entry }) =>
+				this.waitForBuildContaining(graph, entry.entryPath),
+			),
+		);
+	}
+
+	private addResolvedSources(
+		sources: readonly { specifier: string; resolveDir: string }[],
+	): { graph: VendorGraph; entry: VendorEntry }[] {
+		const added: { graph: VendorGraph; entry: VendorEntry }[] = [];
 		for (const { specifier, resolveDir } of sources) {
 			const resolved = resolveBarePackageBrowserEntry(this.appConfig.rootDir, specifier, resolveDir);
-			if (resolved) this.addEntry(specifier, resolveDir, resolved.path);
+			if (resolved) added.push(this.addEntry(specifier, resolveDir, resolved.path));
 		}
+		return added;
 	}
 
 	/**
@@ -320,14 +383,14 @@ export class DevTransformVendorRegistry {
 	 * entries.
 	 *
 	 * @remarks
-	 * A build that started before this call still settles for its waiters but is not kept. The last build is kept
+	 * It resets the dev state, so a build that started before this call is neither kept nor handed to a waiter. The last build is kept
 	 * only as the fallback of a rebuild that fails as a whole. Each specifier resolves again from every directory
 	 * that reached its entry, so after a package upgrade each importer moves to the file it now reaches; an entry
 	 * that no source resolves any more is kept as it was. A source whose directory no longer exists, such as a
 	 * deleted workspace package, is dropped, and an entry left without sources goes with it.
 	 */
 	invalidateAll(): void {
-		this.generation += 1;
+		this.state.reset();
 		clearBarePackageResolverCaches();
 		for (const graph of this.graphs.values()) {
 			graph.failed.clear();
@@ -361,16 +424,11 @@ export class DevTransformVendorRegistry {
 	 * @remarks
 	 * Entries are keyed by the resolved file, so importers that reach one file share its entry and URL; the first
 	 * specifier names the URL, and every specifier and directory pair is kept as a source of the entry.
-	 *
-	 * A new entry for an import the browser graph scan enumerated fails with the enumeration error, because the
-	 * scan should have produced it: the graph is complete before the first response, and only a change to the
-	 * source or the dependencies grows it afterwards.
 	 */
 	private addEntry(
 		specifier: string,
 		resolveDir: string,
 		entryPath: string,
-		enumeratedFrom?: string,
 	): { graph: VendorGraph; entry: VendorEntry } {
 		const graph = this.requireGraph(getVendorGraphKey(specifier));
 		const existing = graph.entries.get(entryPath);
@@ -381,15 +439,6 @@ export class DevTransformVendorRegistry {
 				existing.sources.push({ specifier, resolveDir });
 			}
 			return { graph, entry: existing };
-		}
-
-		if (enumeratedFrom) {
-			throw new Error(
-				`[dev-transform] The browser import "${specifier}" of ${enumeratedFrom} is not in the vendor graph built ` +
-					`from the declared browser entries. The module is unchanged since the startup scan, so the import ` +
-					`should have been enumerated; declare the package in the Integration's getVendorEntries, or report ` +
-					`the scan gap.`,
-			);
 		}
 
 		const entry: VendorEntry = {
@@ -451,8 +500,11 @@ export class DevTransformVendorRegistry {
 		if (current?.entryPaths.has(entryPath) && !isRetryDue(current, entryPath)) {
 			return Promise.resolve(current);
 		}
-		if (graph.running?.generation === this.generation && graph.running.entryPaths.has(entryPath)) {
-			return graph.running.promise;
+		const running = graph.running;
+		if (running?.generation === this.generation && running.entryPaths.has(entryPath)) {
+			return running.promise.then((build) =>
+				build.generation === this.generation ? build : this.waitForBuildContaining(graph, entryPath),
+			);
 		}
 		return this.scheduleBuild(graph);
 	}
@@ -471,7 +523,7 @@ export class DevTransformVendorRegistry {
 			return graph.scheduled.promise;
 		}
 
-		let resolve: (build: VendorGraphBuild) => void = () => {};
+		let resolve: (build: VendorGraphBuild | PromiseLike<VendorGraphBuild>) => void = () => {};
 		const promise = new Promise<VendorGraphBuild>((resolvePromise) => {
 			resolve = resolvePromise;
 		});
@@ -492,6 +544,12 @@ export class DevTransformVendorRegistry {
 		graph.queue = graph.queue.then(() => this.runBuild(graph, scheduled));
 	}
 
+	/**
+	 * @remarks
+	 * A build of an older generation, one an invalidation or install change made obsolete while it ran, is never
+	 * committed and never handed to a waiter: the waiters get the build of the current generation scheduled in its
+	 * place, so a render never sends HTML on the strength of a discarded build.
+	 */
 	private async runBuild(graph: VendorGraph, scheduled: ScheduledVendorGraphBuild): Promise<void> {
 		const generation = this.generation;
 		const entries = [...graph.entries.values()];
@@ -507,10 +565,12 @@ export class DevTransformVendorRegistry {
 		if (graph.running === running) {
 			graph.running = undefined;
 		}
+		if (generation !== this.generation) {
+			scheduled.resolve(this.scheduleBuild(graph));
+			return;
+		}
 		try {
-			if (generation === this.generation) {
-				this.commitBuild(graph, build);
-			}
+			this.commitBuild(graph, build);
 		} catch (error) {
 			appLogger.error(`[dev-transform] Vendor graph update failed: ${String(error)}`);
 		} finally {
@@ -520,8 +580,8 @@ export class DevTransformVendorRegistry {
 
 	/**
 	 * @remarks
-	 * A file the previous build served and this build left unchanged counts as served by this one too, so a later
-	 * build that changes it still reports the change.
+	 * A build that changes or drops a file of the previous build moves the graph to a new version and reports the
+	 * change, so connected pages reload; one that only adds files keeps the version.
 	 */
 	private commitBuild(graph: VendorGraph, build: VendorGraphBuild): void {
 		const previous = graph.current;
@@ -529,16 +589,9 @@ export class DevTransformVendorRegistry {
 		for (const [entryPath, error] of build.failed) {
 			graph.failed.set(entryPath, error);
 		}
-		if (!previous) {
-			this.persistEntries();
-			return;
-		}
-		let changed = false;
-		for (const url of previous.servedUrls) {
-			if (previous.outputs.get(url) === build.outputs.get(url)) build.servedUrls.add(url);
-			else changed = true;
-		}
+		const changed = [...(previous?.outputs ?? [])].some(([url, content]) => build.outputs.get(url) !== content);
 		if (changed) {
+			this.graphChanges += 1;
 			this.onVendorGraphChange?.();
 		}
 		this.persistEntries();
@@ -561,17 +614,18 @@ export class DevTransformVendorRegistry {
 	): Promise<VendorGraphBuild> {
 		const failed = new Map(knownFailed);
 		const entryPaths = new Set(entries.map((entry) => entry.entryPath));
-		const finish = (result?: Extract<BuildResult, { success: true }>): VendorGraphBuild => ({
-			generation,
-			entryPaths,
-			outputs: result ? this.collectOutputs(result) : new Map(),
-			commonJsEntryPaths: new Set(
-				(result?.dependencyGraph.commonJsEntrypoints ?? []).map((entryPath) => path.resolve(entryPath)),
-			),
-			errors: failed,
-			failed,
-			servedUrls: new Set(),
-		});
+		const finish = (result?: Extract<BuildResult, { success: true }>): VendorGraphBuild => {
+			return {
+				generation,
+				entryPaths,
+				outputs: result ? this.collectOutputs(result) : new Map(),
+				commonJsEntryPaths: new Set(
+					(result?.dependencyGraph.commonJsEntrypoints ?? []).map((entryPath) => path.resolve(entryPath)),
+				),
+				errors: failed,
+				failed,
+			};
+		};
 		const failGraph = (error: Error, entryErrors: ReadonlyMap<string, Error> = new Map()) =>
 			this.keepLastGoodBuild(graph, { generation, entries, entryPaths, failed, error, entryErrors });
 
@@ -581,7 +635,7 @@ export class DevTransformVendorRegistry {
 				return finish();
 			}
 
-			const result = await this.bundleGraph(graph, toBuild);
+			const result = await this.bundleGraph(graph, toBuild, generation);
 			if (result.success) {
 				return finish(result);
 			}
@@ -591,7 +645,7 @@ export class DevTransformVendorRegistry {
 			}
 
 			const isolated = await Promise.all(
-				toBuild.map(async (entry) => ({ entry, result: await this.bundleGraph(graph, [entry]) })),
+				toBuild.map(async (entry) => ({ entry, result: await this.bundleGraph(graph, [entry], generation) })),
 			);
 			const isolatedErrors = new Map<string, Error>();
 			for (const { entry, result: entryResult } of isolated) {
@@ -605,7 +659,7 @@ export class DevTransformVendorRegistry {
 
 			for (const [entryPath, error] of isolatedErrors) failed.set(entryPath, error);
 			const remaining = toBuild.filter((entry) => !failed.has(entry.entryPath));
-			const retried = await this.bundleGraph(graph, remaining);
+			const retried = await this.bundleGraph(graph, remaining, generation);
 			if (!retried.success) {
 				return failGraph(createPrebundleError(describeEntries(remaining), retried));
 			}
@@ -657,7 +711,6 @@ export class DevTransformVendorRegistry {
 			commonJsEntryPaths: lastGood?.commonJsEntryPaths ?? new Set(),
 			errors,
 			failed: failure.failed,
-			servedUrls: lastGood?.servedUrls ?? new Set(),
 			failedAt: Date.now(),
 		};
 	}
@@ -689,7 +742,17 @@ export class DevTransformVendorRegistry {
 		};
 	}
 
-	private async bundleGraph(graph: VendorGraph, entries: readonly VendorEntry[]): Promise<BuildResult> {
+	/**
+	 * @remarks
+	 * The registry generation enters the build request identity through a plugin that does nothing else, so a build
+	 * of a new generation never shares the in-flight or request-scoped result of one that read the packages before an
+	 * install or invalidation.
+	 */
+	private async bundleGraph(
+		graph: VendorGraph,
+		entries: readonly VendorEntry[],
+		generation: number,
+	): Promise<BuildResult> {
 		const vendorPlugins = this.resolveVendorBundlePlugins ? await this.resolveVendorBundlePlugins() : [];
 		const graphPlugins = graph.key === 'module-first' ? [this.createBrowserFirstImportsPlugin()] : [];
 		return this.browserBundleService.bundle({
@@ -708,7 +771,12 @@ export class DevTransformVendorRegistry {
 			splitting: true,
 			conditions: [...graph.conditions],
 			excludeAppBuildPlugins: resolveAppBuildPlugins(this.appConfig, 'browser').map((plugin) => plugin.name),
-			plugins: [createVendorPinPlugin(entries), ...graphPlugins, ...vendorPlugins],
+			plugins: [
+				createVendorPinPlugin(entries),
+				...graphPlugins,
+				...vendorPlugins,
+				{ name: 'ecopages-dev-vendor-generation', cacheKey: String(generation), setup: () => {} },
+			],
 		});
 	}
 
@@ -752,7 +820,7 @@ export class DevTransformVendorRegistry {
 	 * @remarks
 	 * After {@link DevTransformVendorRegistry.invalidateAll} an entry URL waits for the rebuild, but a chunk or an
 	 * entry URL that is no longer known is still served from the previous build until the rebuild commits, so an
-	 * open page can load its lazy chunks; a rebuild that changes a served file then reloads the page.
+	 * open page can load its lazy chunks; a rebuild that changes a file of the previous build then reloads the page.
 	 */
 	private findBuiltOutput(url: string): VendorOutputLookup {
 		const known = this.entriesByUrl.get(url);
@@ -772,6 +840,11 @@ export class DevTransformVendorRegistry {
 		return null;
 	}
 
+	/** The generation builds of the current state belong to: that of the dev state's last reset. */
+	private get generation(): number {
+		return this.state.resetGeneration;
+	}
+
 	/** The graph's last build when it belongs to the current generation. */
 	private currentBuild(graph: VendorGraph): VendorGraphBuild | undefined {
 		return graph.current?.generation === this.generation ? graph.current : undefined;
@@ -789,8 +862,9 @@ export class DevTransformVendorRegistry {
 	 * Seeds the known entries from the previous dev process.
 	 *
 	 * @remarks
-	 * A specifier that no longer resolves from its directory, or now belongs to another graph, is skipped without
-	 * an error.
+	 * A file of another format version is ignored. A source whose directory no longer exists is skipped, since
+	 * resolving from a missing directory walks up to an ancestor's install and could seed a copy no importer uses.
+	 * A specifier that no longer resolves from its directory, or now belongs to another graph, is skipped too.
 	 */
 	private seedPersistedEntries(): void {
 		const file = this.resolveEntriesFile();
@@ -809,24 +883,30 @@ export class DevTransformVendorRegistry {
 		}
 
 		for (const { specifier, resolveDir, conditions } of persisted.entries) {
-			if (getVendorGraphKey(specifier) !== conditions) continue;
+			if (getVendorGraphKey(specifier) !== conditions || !fileSystem.exists(resolveDir)) continue;
 			const resolved = resolveBarePackageBrowserEntry(this.appConfig.rootDir, specifier, resolveDir);
 			if (resolved) this.addEntry(specifier, resolveDir, resolved.path);
 		}
 	}
 
 	/**
+	 * Writes every known specifier and directory pair, except those of entries that failed alone while others built.
+	 *
 	 * @remarks
-	 * Every known entry is written, failing ones included, so a failure never costs the next process its seed.
-	 * The write is synchronous so it finishes before the build's waiters resume; a failed write only costs the
-	 * next process its seed, so it is logged at debug level.
+	 * Such an entry would make the next start's first build fail and isolate every entry again before it answers; an
+	 * import of it still reaches the graph when a module that imports it is crawled or served. A graph that failed as
+	 * a whole keeps every entry, its first build included: the failure can be transient, such as one during an
+	 * install, and dropping the entries would cost the next start its seed. The write is synchronous so it finishes
+	 * before the build's waiters resume; a failed write only costs the next process its seed, so it is logged at debug
+	 * level.
 	 */
 	private persistEntries(): void {
 		const persisted: PersistedVendorEntries = {
+			version: VENDOR_ENTRIES_VERSION,
 			entries: [...this.graphs.values()].flatMap((graph) =>
-				[...graph.entries.values()].flatMap((entry) =>
-					entry.sources.map((source) => ({ ...source, conditions: graph.key })),
-				),
+				[...graph.entries.values()]
+					.filter((entry) => !graph.failed.has(entry.entryPath))
+					.flatMap((entry) => entry.sources.map((source) => ({ ...source, conditions: graph.key }))),
 			),
 		};
 		const contents = `${JSON.stringify(persisted, null, '\t')}\n`;
@@ -909,7 +989,14 @@ function createVendorGraph(key: VendorGraphKey, conditions: readonly string[]): 
 }
 
 function isPersistedVendorEntries(value: unknown): value is PersistedVendorEntries {
-	if (typeof value !== 'object' || value === null || !('entries' in value) || !Array.isArray(value.entries)) {
+	if (
+		typeof value !== 'object' ||
+		value === null ||
+		!('version' in value) ||
+		value.version !== VENDOR_ENTRIES_VERSION ||
+		!('entries' in value) ||
+		!Array.isArray(value.entries)
+	) {
 		return false;
 	}
 	return value.entries.every(

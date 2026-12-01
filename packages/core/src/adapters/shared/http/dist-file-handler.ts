@@ -157,18 +157,14 @@ async function createDistFileResponse(
 		const hasGzipVariant = gzipEligible && fileSystem.exists(gzipPath) && isRealPathInside(distDir, gzipPath);
 		const useGzip = hasGzipVariant && acceptsGzip(request.headers.get('Accept-Encoding'));
 		const file = fileSystem.readFileAsBuffer(useGzip ? gzipPath : filePath);
-		const cacheHeaders = fileCacheHeaders(filePath, file, watchMode);
-		const headers = new Headers({
-			'Content-Type': contentType,
-			...cacheHeaders,
-			...(useGzip ? { 'Content-Encoding': 'gzip' } : {}),
-			...(hasGzipVariant ? { Vary: 'Accept-Encoding' } : {}),
+		return createFileResponse(request, filePath, file, {
+			watchMode,
+			contentType,
+			headers: {
+				...(useGzip ? { 'Content-Encoding': 'gzip' } : {}),
+				...(hasGzipVariant ? { Vary: 'Accept-Encoding' } : {}),
+			},
 		});
-		if (matchesIfNoneMatch(request.headers.get('If-None-Match'), cacheHeaders.ETag)) {
-			return new Response(null, { status: 304, headers });
-		}
-
-		return new Response(file as unknown as BodyInit, { headers });
 	} catch (error) {
 		const errorDetails = error instanceof Error ? error : new Error(String(error));
 		const errorCode = getErrorCode(error);
@@ -179,6 +175,59 @@ async function createDistFileResponse(
 		}
 		return null;
 	}
+}
+
+/** The responses {@link createFileResponse} made, which carry a file's exact bytes. */
+const fileResponses = new WeakSet<Response>();
+
+/**
+ * Whether `response` is a file's bytes as {@link createFileResponse} serves them.
+ *
+ * @remarks
+ * The dev request pipeline leaves such a response as it is: injecting the dev client runtimes into an HTML file
+ * would change bytes its ETag names, and send in development a file the build never wrote.
+ */
+export function isFileResponse(response: Response): boolean {
+	return fileResponses.has(response);
+}
+
+/**
+ * Marks `response` as a file's exact bytes, as {@link createFileResponse} does.
+ *
+ * @remarks
+ * A wrapper that copies a file response into a new one with other headers, such as `Vary`, marks the copy, or the
+ * dev pipeline would inject into it.
+ */
+export function markFileResponse(response: Response): Response {
+	fileResponses.add(response);
+	return response;
+}
+
+/**
+ * The response `serveDistFile` gives for the bytes of a file at `filePath`: its content type, cache headers and
+ * ETag, `304` when `If-None-Match` matches, and no body for HEAD.
+ *
+ * @remarks
+ * Development answers a listed Endpoint path with it, from the bytes the build would export, so both modes send the
+ * bytes and headers of the exported file rather than those of the handler.
+ */
+export function createFileResponse(
+	request: Request,
+	filePath: string,
+	file: Buffer,
+	options: { watchMode: boolean; contentType?: string; headers?: Record<string, string> },
+): Response {
+	const cacheHeaders = fileCacheHeaders(filePath, file, options.watchMode);
+	const headers = new Headers({
+		'Content-Type': options.contentType ?? ServerUtils.getContentType(filePath),
+		...cacheHeaders,
+		...options.headers,
+	});
+	return markFileResponse(
+		matchesIfNoneMatch(request.headers.get('If-None-Match'), cacheHeaders.ETag)
+			? new Response(null, { status: 304, headers })
+			: new Response(request.method.toUpperCase() === 'HEAD' ? null : (file as unknown as BodyInit), { headers }),
+	);
 }
 
 function getErrorCode(error: unknown): string | undefined {

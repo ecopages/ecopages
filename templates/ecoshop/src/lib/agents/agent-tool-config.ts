@@ -1,7 +1,7 @@
 import type { AgentToolConfig, AgentToolHost } from '@ecopages/radiant/helpers/create-agent-tool';
 import type * as z from 'zod/mini';
 import { modelContextPresent } from './model-context';
-import { storeToolSchemas } from './store-tool-schemas';
+import storeToolSchemas from './store-tool-schemas.json' with { type: 'json' };
 import type { toolsByName } from './store-tool-definitions';
 import type { StoreToolInfo } from './store-tool-info';
 
@@ -30,7 +30,7 @@ export type StoreAgentToolConfig<Input, Host extends AgentToolHost> = Omit<Agent
  * @param options `getEnabled` replaces the default, which follows {@link modelContextPresent}.
  *
  * @remarks
- * The input schema is the static JSON Schema in `store-tool-schemas.ts`, written from the Zod definitions in
+ * The input schema is the static JSON Schema in `store-tool-schemas.json`, written from the Zod definitions in
  * `store-tool-definitions.ts` by `pnpm schemas` and kept in step by a test. This module imports nothing from the
  * definitions except types, which is why a host imports its `info` from `store-tool-info.ts` and takes the type of a
  * tool's input from {@link ToolInputOf}: the schema library never reaches the browser, with or without WebMCP.

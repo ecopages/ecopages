@@ -4,7 +4,7 @@ import { createClient } from '@libsql/client';
 import { drizzle } from 'drizzle-orm/libsql';
 import { migrate } from 'drizzle-orm/libsql/migrator';
 import { path } from '@ecopages/file-system/path';
-import { count, eq } from 'drizzle-orm';
+import { count, eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { CATALOG_SIZES, generateCatalog, type CatalogSize } from './seed/generator.ts';
 import { createTempDir, migrationsFolder } from './database.fixture.ts';
@@ -219,6 +219,20 @@ describe('openCatalogDatabase', () => {
 		close();
 		expect(row?.value).toBe(productTotal(CATALOG_SIZES.small));
 		expect(fileSystem.readdir(path.dirname(filePath)).map((entry) => entry.name)).toEqual(['catalog.db']);
+	});
+
+	test('still waits for a lock after the seed transaction', async () => {
+		const { db, close } = await openCatalogDatabase({
+			url: path.toFileUrl(filePath).href,
+			migrationsFolder,
+			sizeName: 'small',
+		});
+
+		try {
+			expect(await db.all(sql`PRAGMA busy_timeout`)).toEqual([{ timeout: 60_000 }]);
+		} finally {
+			close();
+		}
 	});
 
 	test('a transaction takes the write lock before its first statement', async () => {

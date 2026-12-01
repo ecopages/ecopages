@@ -221,15 +221,19 @@ describe('HydrationAssetService island assets', () => {
 		expect(processDependencies).not.toHaveBeenCalled();
 	});
 
-	it('registers each island file with the HMR manager in development and ungroups its module', async () => {
-		const registerEntrypoint = vi.fn(async () => '/assets/__eco_dev__/components/counter.js');
-		const service = createService({ hmr: { isEnabled: () => true, registerEntrypoint } });
+	it('registers every island file with the HMR manager in one call in development and ungroups its module', async () => {
+		const registerEntrypoints = vi.fn(async (files: readonly string[]) =>
+			files.map(() => '/assets/__eco_dev__/components/counter.js'),
+		);
+		const service = createService({ hmr: { isEnabled: () => true, registerEntrypoints } });
 
 		const entries = await service.collectAppBrowserClientBuildEntries([
 			{ file: islandA, config: config('Counter', islandA) },
+			{ file: islandB, config: config('Cart', islandB) },
 		]);
 
-		expect(registerEntrypoint).toHaveBeenCalledWith(islandA);
+		expect(registerEntrypoints).toHaveBeenCalledOnce();
+		expect(registerEntrypoints).toHaveBeenCalledWith([islandA, islandB]);
 		expect(entries[1]?.dependency).toMatchObject({ source: 'file', filepath: islandA });
 		expect(entries[1]?.dependency).not.toHaveProperty('groupedBundle');
 	});

@@ -237,19 +237,25 @@ export class HydrationAssetService {
 		return dependencies.map((dependency) => ({ dependency }));
 	}
 
-	/** One island bootstrap and one module per island file, however many components the file declares. */
+	/**
+	 * One island bootstrap and one module per island file, however many components the file declares.
+	 *
+	 * @remarks
+	 * In development every island file of the page is registered in one call, so their closures are crawled
+	 * together and their packages join one vendor build before the HTML is sent.
+	 */
 	private async collectIslandDependencies(uniqueIslands: IslandInput[]): Promise<AssetDefinition[]> {
 		if (uniqueIslands.length === 0) return [];
 
 		const files = [...new Set(uniqueIslands.map(({ file }) => file))];
 		const hmrManager = this.getHmrManager();
+		if (hmrManager) {
+			await hmrManager.registerEntrypoints(files);
+			for (const file of files) this.config.hmrPageMetadataCache?.markOwnedEntrypoint(file);
+		}
 		const modules: AssetDefinition[] = [];
 		for (const file of files) {
 			const bundleName = this.getIslandBundleName(file);
-			if (hmrManager) {
-				await hmrManager.registerEntrypoint(file);
-				this.config.hmrPageMetadataCache?.markOwnedEntrypoint(file);
-			}
 			modules.push(
 				this.createModuleScript({
 					filepath: file,

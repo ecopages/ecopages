@@ -8,8 +8,14 @@ import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts
 import { DEV_TRANSFORM_URL_PREFIX } from './dev-transform-url.ts';
 import { DevTransformBundler } from './dev-transform-bundler.ts';
 import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
+import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 
 const tempRoots: string[] = [];
+
+/** Compiles a module and rewrites its imports, which is what the dev server serves. */
+async function transpile(bundler: DevTransformBundler, sourcePath: string) {
+	return bundler.rewriteCompiledModule(sourcePath, await bundler.compileModule(sourcePath));
+}
 
 function createTempRoot(prefix: string): string {
 	const root = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), `${prefix}-`)));
@@ -53,7 +59,7 @@ describe('DevTransformBundler', () => {
 			}),
 		});
 
-		await expect(bundler.transpileModule(entrypointPath)).rejects.toThrow(
+		await expect(transpile(bundler, entrypointPath)).rejects.toThrow(
 			`[widget-loader] ${path.fromNative(fs.realpathSync(entrypointPath))}: loader boom`,
 		);
 	});
@@ -87,14 +93,14 @@ describe('DevTransformBundler', () => {
 			}),
 		});
 
-		const before = await bundler.transpileModule(pagePath);
+		const before = await transpile(bundler, pagePath);
 		const beforeMatch = before.code.match(
 			new RegExp(`${DEV_TRANSFORM_URL_PREFIX}/layouts/docs-layout\\.js\\?v=([0-9a-f]+)`),
 		);
 		expect(beforeMatch?.[1]).toBeTruthy();
 
 		fs.writeFileSync(layoutPath, "export const label = 'after';\n", 'utf8');
-		const after = await bundler.transpileModule(pagePath);
+		const after = await transpile(bundler, pagePath);
 		const afterMatch = after.code.match(
 			new RegExp(`${DEV_TRANSFORM_URL_PREFIX}/layouts/docs-layout\\.js\\?v=([0-9a-f]+)`),
 		);
@@ -120,8 +126,8 @@ describe('DevTransformBundler', () => {
 		});
 
 		const [pageResult, componentResult] = await Promise.all([
-			bundler.transpileModule(firstPath),
-			bundler.transpileModule(secondPath),
+			transpile(bundler, firstPath),
+			transpile(bundler, secondPath),
 		]);
 
 		expect(pageResult.code).toContain('page');
@@ -165,7 +171,7 @@ describe('DevTransformBundler', () => {
 			}),
 		});
 
-		const result = await bundler.transpileModule(entrypointPath);
+		const result = await transpile(bundler, entrypointPath);
 
 		expect(result.code).toContain('/hero.jpg');
 		expect(result.code).not.toMatch(/from ["']images["']/);
@@ -185,7 +191,7 @@ describe('DevTransformBundler', () => {
 				appConfig: config,
 				vendorRegistry: new DevTransformVendorRegistry({ appConfig: config }),
 			});
-			return bundler.transpileModule(scriptPath);
+			return transpile(bundler, scriptPath);
 		}
 
 		it.each(['Worker', 'SharedWorker'])(
@@ -221,10 +227,13 @@ describe('DevTransformBundler', () => {
 				"self.postMessage('changed');\n",
 			);
 			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
-			const after = await new DevTransformBundler({
-				appConfig: config,
-				vendorRegistry: new DevTransformVendorRegistry({ appConfig: config }),
-			}).transpileModule(path.join(rootDir, 'src', 'components', 'demo.script.ts'));
+			const after = await transpile(
+				new DevTransformBundler({
+					appConfig: config,
+					vendorRegistry: new DevTransformVendorRegistry({ appConfig: config }),
+				}),
+				path.join(rootDir, 'src', 'components', 'demo.script.ts'),
+			);
 
 			expect(before).toBeTruthy();
 			expect(workerVersion(after.code)).toBeTruthy();
@@ -302,5 +311,51 @@ describe('DevTransformBundler', () => {
 			expect(result.code).toContain('./workers/${name}.worker.ts');
 			expect(warn).toHaveBeenCalledWith(expect.stringContaining('is not a string literal'));
 		});
+	});
+	it('gives each compile the bytes its own build emitted, even when another build of the module writes after it', async () => {
+		const rootDir = createTempRoot('dev-transform-bundler-own-bytes');
+		fs.writeFileSync(path.join(rootDir, 'package.json'), JSON.stringify({ name: 'own-bytes', type: 'module' }));
+		const modulePath = path.join(rootDir, 'src', 'value.ts');
+		fs.mkdirSync(path.dirname(modulePath), { recursive: true });
+		fs.writeFileSync(modulePath, "export const value = 'after';\n");
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const bundler = new DevTransformBundler({
+			appConfig: config,
+			vendorRegistry: new DevTransformVendorRegistry({ appConfig: config }),
+		});
+		const original = BrowserBundleService.prototype.bundle;
+		let olderMayRun: () => void = () => {};
+		const olderGate = new Promise<void>((resolve) => {
+			olderMayRun = resolve;
+		});
+		let olderWrote: () => void = () => {};
+		const olderDone = new Promise<void>((resolve) => {
+			olderWrote = resolve;
+		});
+		let calls = 0;
+		vi.spyOn(BrowserBundleService.prototype, 'bundle').mockImplementation(async function (
+			this: BrowserBundleService,
+			options,
+		) {
+			calls += 1;
+			if (calls === 1) {
+				await olderGate;
+				fs.writeFileSync(modulePath, "export const value = 'before';\n");
+				const result = await original.call(this, options);
+				olderWrote();
+				return result;
+			}
+			const result = await original.call(this, options);
+			olderMayRun();
+			await olderDone;
+			return result;
+		});
+
+		const older = bundler.compileModule(modulePath, undefined, 'older');
+		const newer = await bundler.compileModule(modulePath, undefined, 'newer');
+		await older;
+
+		expect(newer.code).toContain('"after"');
+		expect(newer.code).not.toContain('"before"');
 	});
 });

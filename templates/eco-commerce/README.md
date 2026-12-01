@@ -116,7 +116,7 @@ The database records the preset and the generator version. When either differs f
 
 Product images come from `src/lib/images/placeholder.ts`, a few hundred bytes of SVG drawn from the product handle. To use real photos, replace `src/pages/images/products/[slug].api.ts` and `thumbnailUrl` in `src/lib/commerce/drizzle/mappers.ts`.
 
-To use your own data, make `seed` in `src/lib/commerce/drizzle/database.server.ts` insert your rows in the generator's shape instead of calling `generateCatalog`, or write another adapter.
+To use your own data, make `seedIfNeeded` in `src/lib/commerce/drizzle/database.server.ts` insert your rows in the generator's shape instead of calling `generateCatalog`, or write another adapter.
 
 ## The cart
 

@@ -609,6 +609,46 @@ test('an edit made right after ready, which the native watcher has not started t
 	}
 }, 20_000);
 
+test.each([
+	['darwin', true],
+	['linux', false],
+	['win32', false],
+] as const)(
+	'rescans for dropped events on %s: %s',
+	async (platform, rescans) => {
+		const descriptor = Object.getOwnPropertyDescriptor(process, 'platform')!;
+		Object.defineProperty(process, 'platform', { ...descriptor, value: platform });
+		const rootDir = makeTempDirectory('eco-node-fs-watch-platform-gate-');
+		const edited = path.join(rootDir, 'edited.ts');
+		writeFileSync(edited, 'export const value = 1;', 'utf8');
+		const changes: Array<{ type: string; path: string }> = [];
+		nativeWatchers.watchers.length = 0;
+		const watcher = new RecursiveFileWatcher(
+			[rootDir],
+			{
+				onChange: (change) => changes.push(change),
+				onError: (error) => {
+					throw error;
+				},
+			},
+			{ safetyRescanMs: 100 },
+		);
+
+		try {
+			await watcher.ready;
+			writeFileSync(edited, 'export const value = 22;', 'utf8');
+			await new Promise((resolve) => setTimeout(resolve, 600));
+
+			expect(changes.some(({ path: changed }) => changed === edited)).toBe(rescans);
+		} finally {
+			Object.defineProperty(process, 'platform', descriptor);
+			await watcher.close();
+			rmSync(rootDir, { recursive: true, force: true });
+		}
+	},
+	20_000,
+);
+
 test('a rescan reports a directory before the entries it holds', async () => {
 	const rootDir = makeTempDirectory('eco-node-fs-watch-rescan-order-');
 	const nested = path.join(rootDir, 'nested');

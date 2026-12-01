@@ -88,6 +88,24 @@ describe('official template contracts', () => {
 		}
 	});
 
+	test('browser targets start at Chrome 112, the first that builds a GET form query with its submitter', () => {
+		const targets = readTemplateManifest()
+			.templates.flatMap((template) => [
+				path.join(template.id, 'eco.config.ts'),
+				path.join(template.id, 'app', 'eco.config.ts'),
+			])
+			.filter((file) => existsSync(path.join(templatesRoot, file)))
+			.flatMap((file) =>
+				[...read(file).matchAll(/chrome >= (\d+)/gu)].map((match) => ({ file, version: Number(match[1]) })),
+			);
+
+		assert.ok(targets.length > 0);
+		assert.deepEqual(
+			targets.filter((target) => target.version < 112),
+			[],
+		);
+	});
+
 	test('app roots come from the working directory, not the bundled module location', () => {
 		for (const file of configFiles) {
 			assert.doesNotMatch(

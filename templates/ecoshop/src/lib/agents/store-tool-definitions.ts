@@ -22,7 +22,7 @@ import {
  * @remarks
  * The `/mcp` server and the `/api/agent-tools` Endpoint import this module and validate with these schemas. The
  * browser never does: the Radiant hosts that register the page tools with WebMCP take their JSON Schema from
- * `store-tool-schemas.ts`, and only `agent-tool-config.ts` imports this module, for its types. `pnpm schemas` writes
+ * `store-tool-schemas.json`, and only `agent-tool-config.ts` imports this module, for its types. `pnpm schemas` writes
  * that file from these schemas, and `store-tool-schemas.test.ts` fails when the two differ. All of them read the same
  * info and the same schema, so they cannot disagree about what a tool is called or what it takes. The module carries no server
  * code and no `run`; what a tool does lives in `store-tools.server.ts`.
@@ -272,7 +272,7 @@ export const getUcpProfileTool = defineSpec({
 });
 
 /**
- * Every tool by its name: what `store-tool-schemas.ts` is written from, and what `agentToolConfig` takes the type of a
+ * Every tool by its name: what `store-tool-schemas.json` is written from, and what `agentToolConfig` takes the type of a
  * host method's input from.
  */
 export const toolsByName = {

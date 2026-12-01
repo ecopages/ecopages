@@ -31,8 +31,14 @@ const LOCK_WAIT_MS = 60_000;
 /** Where the migrations live, relative to the app root. */
 const MIGRATIONS_FOLDER = 'src/lib/commerce/drizzle/migrations';
 
+/**
+ * @remarks
+ * `timeout` is the busy timeout of every connection the client opens. A `PRAGMA busy_timeout` would set it on
+ * the first connection only: `transaction()` takes that connection and the client opens a new one after it.
+ * Remote clients ignore it.
+ */
 function connect(url: string, authToken?: string): { client: Client; db: CatalogDb } {
-	const client = createClient({ url, authToken });
+	const client = createClient({ url, authToken, timeout: LOCK_WAIT_MS });
 	return { client, db: drizzle(client, { schema }) };
 }
 
@@ -130,7 +136,6 @@ export async function openCatalogDatabase(options: OpenCatalogDatabaseOptions): 
 	if (isFile) fileSystem.ensureDir(path.dirname(path.fromFileUrl(options.url)));
 	const { client, db } = connect(options.url, options.authToken);
 	try {
-		if (isFile) await client.execute(`PRAGMA busy_timeout = ${LOCK_WAIT_MS}`);
 		await applyMigrations(db, options.migrationsFolder);
 		await seedIfNeeded(db, options);
 	} catch (error) {

@@ -71,6 +71,27 @@ describe('EcoRouter form submission', () => {
 	}
 
 	describe('GET forms', () => {
+		it('leaves a form inside a shadow root to the browser, since its submit event does not reach the document', async () => {
+			fixtures.router = createRouter();
+			const host = document.createElement('div');
+			document.body.append(host);
+			const shadow = host.attachShadow({ mode: 'open' });
+			const form = createForm({ action: '/search', method: 'get' });
+			shadow.append(form);
+			let routerCancelled: boolean | null = null;
+			shadow.addEventListener('submit', (event) => {
+				routerCancelled = event.defaultPrevented;
+				event.preventDefault();
+			});
+
+			await userEvent.click(form.querySelector('button')!);
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			host.remove();
+
+			expect(routerCancelled).toBe(false);
+			expect(fetchedUrls()).toEqual([]);
+		});
+
 		it('navigates to the action with the fields as its query when the button is pressed', async () => {
 			fixtures.router = createRouter();
 			const pushStateSpy = spyPushState();

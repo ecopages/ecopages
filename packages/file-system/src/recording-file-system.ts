@@ -21,7 +21,7 @@ export type RecordingFileSystem = FileSystem & {
  * Wraps `inner` and records path arguments passed to each method.
  *
  * @remarks
- * Glob patterns are not recorded; the glob `cwd` is. Copy, rename, link and watch
+ * Glob patterns are not recorded; the glob `cwd` is. Copy, rename and watch
  * record every path they receive.
  */
 export function createRecordingFileSystem(inner: FileSystem): RecordingFileSystem {

@@ -100,8 +100,11 @@ export class PrefetchManager {
 	 * images are warmed too.
 	 *
 	 * @param href - The URL to prefetch
+	 * @param intent - Set for a hover or focus, which a click may follow at once: the page is requested with the
+	 * default priority, and a click waits for it. Other prefetches, a link scrolled into view or `router.prefetch()`,
+	 * are requested with low priority, and a click does not wait for them.
 	 */
-	async prefetch(href: string): Promise<void> {
+	async prefetch(href: string, intent = false): Promise<void> {
 		if (!this.shouldPrefetch()) return;
 
 		const url = new URL(href, window.location.origin);
@@ -114,7 +117,10 @@ export class PrefetchManager {
 		this.prefetched.add(url.href);
 
 		try {
-			const page = await fetchNavigationPage(url, { priority: 'low', prefetch: true });
+			const page = await fetchNavigationPage(
+				url,
+				intent ? { prefetch: true } : { priority: 'low', prefetch: true },
+			);
 			if (!page) {
 				this.prefetched.delete(url.href);
 				return;
@@ -359,7 +365,7 @@ export class PrefetchManager {
 
 		const timeout = setTimeout(() => {
 			this.hoverTimeouts.delete(href);
-			this.prefetch(href);
+			this.prefetch(href, true);
 		}, delay);
 
 		this.hoverTimeouts.set(href, timeout);

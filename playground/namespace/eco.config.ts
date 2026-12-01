@@ -14,7 +14,7 @@ export default defineConfig({
 			...tailwindV4Preset({
 				referencePath: path.resolve(import.meta.dirname, 'src/styles/global.css'),
 			}),
-			targets: ['chrome >= 111', 'safari >= 16.4', 'firefox >= 128'],
+			targets: ['chrome >= 112', 'safari >= 16.4', 'firefox >= 128'],
 			plugins: [suffixNesting()],
 		}),
 	],

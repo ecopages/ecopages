@@ -32,7 +32,7 @@ What a tool does lives in a `.server` module, so the build refuses to bundle it 
 
 WebMCP needs the input schema as JSON Schema. Radiant takes plain values only, so the schema reaches the browser as data, written at development time from the Zod definitions: the browser downloads no schema library, with WebMCP or without it.
 
-The template commits the written file, `store-tool-schemas.ts`, so it reads in a diff and the template stands alone after `ecopages init`. A test writes it again from the definitions with `pnpm schemas` and fails when the committed file differs, so a changed schema cannot ship unnoticed:
+The template commits the written file, `store-tool-schemas.json`, so it reads in a diff and the template stands alone after `ecopages init`. A test writes it again from the definitions with `pnpm schemas` and fails when the committed file differs, so a changed schema cannot ship unnoticed:
 
 ```ts file="templates/ecoshop/src/lib/agents/store-tool-schemas.test.ts"
 ```

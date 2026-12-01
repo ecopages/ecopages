@@ -71,7 +71,7 @@ afterEach(async () => {
 });
 
 describe('PrefetchManager', () => {
-	it('requests prefetched HTML with low network priority', async () => {
+	it('requests HTML prefetched without a hover with low network priority', async () => {
 		const prefetchManager = new PrefetchManager({ strategy: 'hover' });
 
 		await prefetchManager.prefetch(new URL('/prefetch-priority', window.location.href).href);
@@ -80,6 +80,15 @@ describe('PrefetchManager', () => {
 			new URL('/prefetch-priority', window.location.href).href,
 			expect.objectContaining({ priority: 'low' }),
 		);
+	});
+
+	it('requests the HTML of a hovered link with the default network priority', async () => {
+		startManager(`<a id="hovered" href="${destination('hovered')}">Hovered</a>`, { delay: 0 });
+
+		await userEvent.hover(link('hovered'));
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+
+		expect(fetchSpy.mock.calls[0]?.[1]).not.toHaveProperty('priority');
 	});
 
 	describe('eager', () => {
@@ -188,7 +197,7 @@ describe('PrefetchManager', () => {
 		});
 	});
 
-	describe('one-use hold of a no-store page', () => {
+	describe('a hovered no-store page', () => {
 		const noStore = async () =>
 			new Response(HTML, { headers: { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' } });
 
@@ -196,18 +205,14 @@ describe('PrefetchManager', () => {
 			fetchSpy.mockImplementation(noStore);
 		});
 
-		async function hover(id: string): Promise<void> {
-			await userEvent.hover(link(id));
+		it('is fetched again by the click that follows the hover', async () => {
+			startManager(`<a id="cart" href="${destination('hover-click')}">Cart</a>`);
+			await userEvent.hover(link('cart'));
 			await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalled());
-		}
 
-		it('answers the click that follows a hover from the prefetched copy', async () => {
-			startManager(`<a id="cart" href="${destination('hold-click')}">Cart</a>`);
-			await hover('cart');
+			await fetchNavigationPage(destination('hover-click'));
 
-			await fetchNavigationPage(destination('hold-click'));
-
-			expect(requestedTests()).toEqual(['hold-click']);
+			expect(requestedTests()).toEqual(['hover-click', 'hover-click']);
 		});
 	});
 
@@ -509,6 +514,31 @@ describe('PrefetchManager', () => {
 			vi.advanceTimersByTime(65);
 
 			expect(requestedTests()).toEqual(['intent']);
+		});
+
+		it('prefetches an intent link when it gets the focus, after the delay, and not if it loses it first', async () => {
+			startManager(
+				`<a id="focused" href="${destination('focused')}" data-eco-prefetch="intent">Focused</a>
+				<a id="left" href="${destination('left')}" data-eco-prefetch="intent">Left</a>`,
+			);
+
+			link('left').focus();
+			vi.advanceTimersByTime(30);
+			link('left').blur();
+			link('focused').focus();
+			vi.advanceTimersByTime(64);
+			expect(requestedTests()).toEqual([]);
+			vi.advanceTimersByTime(1);
+
+			expect(requestedTests()).toEqual(['focused']);
+		});
+
+		it('does not prefetch an intent link only because it is in the viewport', async () => {
+			startManager(`<a id="visible" href="${destination('visible')}" data-eco-prefetch="intent">Visible</a>`);
+
+			vi.advanceTimersByTime(5_000);
+
+			expect(requestedTests()).toEqual([]);
 		});
 
 		it('prefetches a link that follows the strategy of the manager when it is hovered', async () => {

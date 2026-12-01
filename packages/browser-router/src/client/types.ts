@@ -12,9 +12,10 @@ import { ECO_PERSIST_ATTRIBUTE } from '@ecopages/core/client';
 export interface PrefetchConfig {
 	/**
 	 * Prefetching strategy:
-	 * - 'viewport': Prefetch when links enter viewport
-	 * - 'hover': Prefetch on hover/focus intent
-	 * - 'intent': Viewport + prioritize hover (recommended)
+	 * - 'viewport': Prefetch when a link enters the viewport
+	 * - 'hover' and 'intent': Prefetch when a link is hovered or gets the focus, after the delay; `intent` is the
+	 *   recommended default. Neither prefetches a link only because it is in the viewport: mark that link
+	 *   `data-eco-prefetch="viewport"`.
 	 * @default 'intent'
 	 */
 	strategy?: 'viewport' | 'hover' | 'intent';
@@ -66,7 +67,10 @@ export interface EcoRouterOptions {
 	documentElementAttributesToSync?: string[];
 	/** Attribute to mark elements for DOM persistence. @default 'data-eco-persist' */
 	persistAttribute?: string;
-	/** Attribute to force full page reload. @default 'data-eco-reload' */
+	/**
+	 * Attribute that makes a link, a form or the form's submit button load as a full document instead of a client
+	 * navigation. Only that element is checked, not its ancestors. @default 'data-eco-reload'
+	 */
 	reloadAttribute?: string;
 	/** Whether to update browser history. @default true */
 	updateHistory?: boolean;

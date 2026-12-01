@@ -72,7 +72,7 @@ export type EcoPagesUserConfig = {
 	srcDir?: string;
 
 	/**
-	 * Directory for static public assets copied into `<distDir>/client`, relative to `rootDir`.
+	 * Directory for static public assets copied into `<distDir>/client`, relative to `srcDir`.
 	 *
 	 * @default 'public'
 	 */

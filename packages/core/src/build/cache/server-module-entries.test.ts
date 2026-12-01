@@ -8,8 +8,11 @@ import { collectServerModuleEntries } from './server-module-entries.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 
 class ExtraEntryProcessor extends Processor {
-	constructor(private readonly extraEntries: string[]) {
+	private readonly extraEntries: string[];
+
+	constructor(extraEntries: string[]) {
 		super({ name: 'extra-entry-processor' });
+		this.extraEntries = extraEntries;
 	}
 
 	override async setup(): Promise<void> {}

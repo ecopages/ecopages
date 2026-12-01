@@ -58,10 +58,13 @@ export class NodeRuntimeHost {
 	/**
 	 * Creates a Node runtime host; tests inject the request bridge and server factory.
 	 */
-	constructor(
-		private readonly requestBridge: NodeHttpRequestBridge,
-		private readonly serverFactory: NodeServerFactory = createServer,
-	) {}
+	private readonly requestBridge: NodeHttpRequestBridge;
+	private readonly serverFactory: NodeServerFactory;
+
+	constructor(requestBridge: NodeHttpRequestBridge, serverFactory: NodeServerFactory = createServer) {
+		this.requestBridge = requestBridge;
+		this.serverFactory = serverFactory;
+	}
 
 	/**
 	 * Starts the Node HTTP server and wires each request through the shared Web

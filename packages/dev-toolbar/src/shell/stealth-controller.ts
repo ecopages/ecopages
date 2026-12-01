@@ -31,7 +31,11 @@ export class DevToolbarStealthController {
 	private dwellTimer: ReturnType<typeof setTimeout> | undefined;
 	private fadeTimer: ReturnType<typeof setTimeout> | undefined;
 
-	constructor(private readonly options: StealthControllerOptions) {}
+	private readonly options: StealthControllerOptions;
+
+	constructor(options: StealthControllerOptions) {
+		this.options = options;
+	}
 
 	setPhase(phase: StealthPhase): void {
 		this.phase = phase;

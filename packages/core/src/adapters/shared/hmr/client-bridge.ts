@@ -12,7 +12,11 @@ import type { ClientBridgeEvent, IClientBridge } from '../../../types/contracts.
  * href a `css-update` carries, are the same whatever the transport.
  */
 export abstract class ClientBridge implements IClientBridge {
-	constructor(private readonly stylesheetDirs: SourceRelativeStylesheetDirs) {}
+	private readonly stylesheetDirs: SourceRelativeStylesheetDirs;
+
+	constructor(stylesheetDirs: SourceRelativeStylesheetDirs) {
+		this.stylesheetDirs = stylesheetDirs;
+	}
 
 	abstract broadcast(event: ClientBridgeEvent): void;
 

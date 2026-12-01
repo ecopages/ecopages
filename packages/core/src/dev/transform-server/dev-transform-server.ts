@@ -22,7 +22,7 @@ import {
 	type BrowserModule,
 	type BrowserModuleRef,
 } from './dev-browser-module-graph.ts';
-import { DevState, FRESHNESS_ROUNDS, yieldToEventLoop } from './dev-state.ts';
+import { DevState, FRESHNESS_ROUNDS, hashIfExists, yieldToEventLoop } from './dev-state.ts';
 import type { DevTransformBundleContributor, DevTransformBundleResult } from './types.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 
@@ -403,7 +403,7 @@ export class DevTransformServer {
 	 * @remarks
 	 * The response is the rewrite of the module's compile in the {@link BrowserModuleGraph}, the one its crawl read,
 	 * so a first visit compiles each module once. It is sent only if that compile is still current when the rewrite
-	 * is done, and only if the source still has the hash it compiled, so a save the watcher has not reported yet is
+	 * is done, and only if the source still has the hash it compiled then, so a save the watcher has not reported yet is
 	 * compiled first too. A compile error is reported on the same terms, so a failure of a source fixed meanwhile is
 	 * not. Otherwise the module is served again, a bounded number of times with the event loop running
 	 * in between. A module whose source no longer exists answers `404`.
@@ -417,18 +417,20 @@ export class DevTransformServer {
 			const module = isStylesheet
 				? await this.graph.get(ref)
 				: ((await this.ensureBrowserGraph([ref])).modules.get(key) ?? (await this.graph.get(ref)));
-			if (!fileSystem.exists(normalized)) {
+			const sourceHash = hashIfExists(normalized);
+			if (sourceHash === undefined) {
 				throw new MissingModuleError(`[dev-transform] Missing source module: ${normalized}`);
 			}
-			if (module.sourceHash !== fileSystem.hash(normalized)) {
+			const isCurrent = () => this.graph.isCurrent(module) && hashIfExists(normalized) === module.sourceHash;
+			if (module.sourceHash !== sourceHash) {
 				this.state.fileChanged(normalized);
 			} else if (module.error !== undefined) {
-				if (this.graph.isCurrent(module)) throw new Error(module.error);
+				if (isCurrent()) throw new Error(module.error);
 			} else if (module.compiled) {
 				const result = isStylesheet
 					? { code: module.compiled.code }
 					: await this.rewrite(normalized, module, module.compiled);
-				if (this.graph.isCurrent(module)) {
+				if (isCurrent()) {
 					if (result.dependencies) this.onModuleDependencies?.(normalized, result.dependencies);
 					this.lastCompiled.set(key, result.code);
 					return result;

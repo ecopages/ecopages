@@ -58,6 +58,16 @@ export class DevState {
 	}
 }
 
+/** A file's hash, or `undefined` when it does not exist, also when it is deleted between the check and the read. */
+export function hashIfExists(filePath: string): string | undefined {
+	try {
+		return fileSystem.exists(filePath) ? fileSystem.hash(filePath) : undefined;
+	} catch (error) {
+		if ((error as { code?: unknown }).code === 'ENOENT') return undefined;
+		throw error;
+	}
+}
+
 /** How many times work an input change made stale is redone before it fails. */
 export const FRESHNESS_ROUNDS = 5;
 

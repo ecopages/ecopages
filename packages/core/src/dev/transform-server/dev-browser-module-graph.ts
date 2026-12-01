@@ -5,7 +5,7 @@ import { matchRoleSuffix } from '../../utils/file-roles.ts';
 import { readBrowserImports } from './dev-transform-import-rewriter.ts';
 import type { CompiledDevModule } from './dev-transform-bundler.ts';
 import { resolveImporterDir } from './dev-transform-vendor-registry.ts';
-import { canonicalPath, FRESHNESS_ROUNDS, yieldToEventLoop, type DevState } from './dev-state.ts';
+import { canonicalPath, FRESHNESS_ROUNDS, hashIfExists, yieldToEventLoop, type DevState } from './dev-state.ts';
 
 /** A bare specifier and the directory an importer resolved it from, as the vendor registry stores them. */
 export type BrowserGraphEntrySource = {
@@ -217,16 +217,6 @@ export class BrowserModuleGraph {
 		}
 		for (const worker of imports.workers) children.push({ path: worker.path });
 		return { entrySources, children, unresolved: imports.unresolved };
-	}
-}
-
-/** A file's hash, or `undefined` when it does not exist, also when it is deleted between the check and the read. */
-function hashIfExists(filePath: string): string | undefined {
-	try {
-		return fileSystem.exists(filePath) ? fileSystem.hash(filePath) : undefined;
-	} catch (error) {
-		if ((error as { code?: unknown }).code === 'ENOENT') return undefined;
-		throw error;
 	}
 }
 

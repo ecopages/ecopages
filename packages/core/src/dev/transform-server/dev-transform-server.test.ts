@@ -1648,6 +1648,35 @@ describe('DevTransformServer', () => {
 			expect((await serve())?.status).toBe(500);
 		});
 
+		it('serves a save made while the module was rewritten, before the watcher reported it', async () => {
+			const rootDir = createApp('dev-transform-save-mid-rewrite', []);
+			const script = writeSource(rootDir, 'src/counter.script.ts', 'export const count = 1;\n');
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+			const original = DevTransformBundler.prototype.rewriteCompiledModule;
+			const rewriting = Promise.withResolvers<void>();
+			const release = Promise.withResolvers<void>();
+			let calls = 0;
+			vi.spyOn(DevTransformBundler.prototype, 'rewriteCompiledModule').mockImplementation(async function (
+				this: DevTransformBundler,
+				...args
+			) {
+				calls += 1;
+				if (calls === 1) {
+					rewriting.resolve();
+					await release.promise;
+				}
+				return original.apply(this, args);
+			});
+
+			const response = server.tryHandleRequest(new Request(`http://localhost${server.registerModule(script)}`));
+			await rewriting.promise;
+			fs.writeFileSync(script, 'export const count = 2;\n');
+			release.resolve();
+
+			expect(await (await response)?.text()).toContain('count = 2');
+		});
+
 		it('answers 404 for a module deleted while its first request compiled it', async () => {
 			const rootDir = createApp('dev-transform-deleted-mid-compile', []);
 			const script = writeSource(rootDir, 'src/counter.script.ts', 'export const count = 1;\n');

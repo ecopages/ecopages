@@ -295,9 +295,10 @@ async function buildServerGraph(args, options, entryFile) {
  * Runs `ecopages preview`: the same build and publication as `ecopages build`, then a new process that serves it.
  *
  * @remarks
- * A published graph is served the way `ecopages start` runs it, from `<distDir>/server/app.mjs`, so preview serves
- * exactly what `start` would and a killed preview leaves the published build. A static-only build has no graph, so
- * the entry serves its static output, as `--serve-only` does.
+ * A published graph is launched the way `ecopages start` launches it, from `<distDir>/server/app.mjs`, with
+ * `--preview --serve-only`: it serves the static export in `<distDir>/client` and no API route, as preview always
+ * has, and a killed preview leaves the published build. A static-only build has no graph, so the entry serves its
+ * static output, as `--serve-only` does.
  */
 async function runPreviewCommand(args, options, entryFile) {
 	const flags = args.filter((arg) => arg !== '--preview');

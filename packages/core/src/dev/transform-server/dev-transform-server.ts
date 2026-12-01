@@ -58,7 +58,13 @@ export class DevTransformServer {
 	private readonly urlToSource = new Map<string, string>();
 	private readonly sourceToUrl = new Map<string, string>();
 	private readonly state = new DevState();
-	/** The served form of each compiled module, which lives as long as the compile it rewrites. */
+	/**
+	 * The served form of each compiled module, which lives as long as the compile it rewrites.
+	 *
+	 * @remarks
+	 * A rewrite that rejected is not kept: it fails on a vendor build, whose failure can pass while the compile
+	 * stays current, so the next request rewrites again.
+	 */
 	private readonly served = new WeakMap<BrowserModule, Promise<DevTransformBundleResult>>();
 	/**
 	 * The module each source last compiled to, by cache key.
@@ -430,8 +436,12 @@ export class DevTransformServer {
 	): Promise<DevTransformBundleResult> {
 		let served = this.served.get(module);
 		if (!served) {
-			served = this.bundler.rewriteCompiledModule(sourcePath, compiled);
-			this.served.set(module, served);
+			const rewriting = this.bundler.rewriteCompiledModule(sourcePath, compiled);
+			served = rewriting;
+			this.served.set(module, rewriting);
+			rewriting.catch(() => {
+				if (this.served.get(module) === rewriting) this.served.delete(module);
+			});
 		}
 		return served;
 	}

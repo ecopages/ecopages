@@ -1600,6 +1600,36 @@ describe('DevTransformServer', () => {
 			},
 		);
 
+		it('serves a script again once a vendor failure its rewrite hit has passed', async () => {
+			const rootDir = createApp('dev-transform-rewrite-recovers', ['lib-a']);
+			const script = writeSource(rootDir, 'src/app.script.ts', "export { marker } from 'lib-a';\n");
+			let failing = true;
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({
+				appConfig: config,
+				contributors: [
+					{
+						getVendorBundlePlugins: async () => {
+							if (failing) throw new Error('transient vendor plugin failure');
+							return [];
+						},
+					},
+				],
+			});
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			const serve = () =>
+				server.tryHandleRequest(new Request(`http://localhost${server.registerModule(script)}`));
+			expect((await serve())?.status).toBe(500);
+
+			failing = false;
+			const failedAt = Date.now();
+			vi.spyOn(Date, 'now').mockReturnValue(failedAt + 2_000);
+			const recovered = await serve();
+
+			expect(recovered?.status).toBe(200);
+			expect(await recovered?.text()).toMatch(/\/assets\/vendors\/lib-a/u);
+		});
+
 		it('answers 404 for a module deleted while its first request compiled it', async () => {
 			const rootDir = createApp('dev-transform-deleted-mid-compile', []);
 			const script = writeSource(rootDir, 'src/counter.script.ts', 'export const count = 1;\n');

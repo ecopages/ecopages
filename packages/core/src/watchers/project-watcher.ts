@@ -425,14 +425,19 @@ export class ProjectWatcher {
 		};
 	}
 
+	/**
+	 * Mirrors the batch's public files into the output, then checks each created or changed one against the routes.
+	 *
+	 * @remarks
+	 * The copy comes first, so the output always mirrors the public directory. A file that clashes with a file route
+	 * is still copied and the clash is reported; renaming the route, as the error suggests, then serves the file
+	 * without another save of it, and deleting the file removes the copy.
+	 */
 	private async copyPublicAssets(files: AppliedDevFileChange[]): Promise<void> {
-		for (const file of files) {
-			if (file.plan.category === 'public-asset') {
-				if (file.kind !== 'deleted') {
-					this.appConfig.appRuntime?.router?.assertNoPublicAssetClash(file.filePath);
-				}
-				await this.syncPublicDirFile(file.filePath, file.kind);
-			}
+		const publicFiles = files.filter((file) => file.plan.category === 'public-asset');
+		for (const file of publicFiles) await this.syncPublicDirFile(file.filePath, file.kind);
+		for (const file of publicFiles) {
+			if (file.kind !== 'deleted') this.appConfig.appRuntime?.router?.assertNoPublicAssetClash(file.filePath);
 		}
 	}
 

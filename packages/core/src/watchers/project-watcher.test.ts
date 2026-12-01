@@ -441,6 +441,29 @@ describe('ProjectWatcher', () => {
 			if (checks) expect(assertNoPublicAssetClash).toHaveBeenCalledWith(path.resolve(publicFile));
 		});
 
+		test('copies a created public file that collides with a file route, so renaming the route serves it', async () => {
+			const rootDir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'eco-public-clash-')));
+			try {
+				const config = await createMockConfig(rootDir);
+				requireAppRuntime(config).router = {
+					assertNoPublicAssetClash: () => {
+						throw new Error('src/pages/feed.xml.api.ts and src/public/feed.xml both claim "/feed.xml".');
+					},
+				} as unknown as RouteRegistry;
+				const publicFile = path.join(config.absolutePaths.publicDir, 'feed.xml');
+				mkdirSync(path.dirname(publicFile), { recursive: true });
+				writeFileSync(publicFile, '<feed />');
+				vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+				const { emit } = await subscribe({ config });
+
+				await emit('add', publicFile).catch(() => undefined);
+
+				expect(fileSystem.exists(path.join(config.absolutePaths.distDir, 'feed.xml'))).toBe(true);
+			} finally {
+				rmSync(rootDir, { recursive: true, force: true });
+			}
+		});
+
 		test('should only invalidate server modules for route and server source changes', async () => {
 			const pageFilePath = path.join(Config.absolutePaths.pagesDir, 'about.tsx');
 			const cssFilePath = path.join(Config.absolutePaths.srcDir, 'styles', 'main.css');

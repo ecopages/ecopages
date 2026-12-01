@@ -6,20 +6,15 @@ import { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
 import { ReactHmrStrategy } from '../hmr/hmr-strategy.ts';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 
-function createStrategy(
-	routerAdapter?: ReactRouterAdapter,
-	options: Partial<ConstructorParameters<typeof ReactHmrStrategy>[0]> = {},
-	isPageFile: (filePath: string) => boolean = () => false,
-): ReactHmrStrategy {
+function createStrategy(routerAdapter?: ReactRouterAdapter): ReactHmrStrategy {
 	return new ReactHmrStrategy({
-		...options,
 		routerAdapter,
 		integrationOf: () => undefined,
 		context: {
 			getWatchedFiles: () => new Map(),
 			getRegisteredEntrypoints: () => new Map(),
 			getSrcDir: () => '/tmp/src',
-			isPageFile,
+			isPageFile: () => false,
 			isLayoutFile: () => false,
 			getEntrypointDependencyGraph: () => ({
 				supportsSelectiveInvalidation: () => true,
@@ -58,33 +53,6 @@ describe('ReactDevTransformContributor', () => {
 			]),
 		);
 		expect(resolveFrom).toContain(path.join('packages', 'integrations', 'react'));
-	});
-
-	it('claims the Pages React renders, MDX included, as Pages the browser loads, and no other Page', () => {
-		const contributor = new ReactDevTransformContributor({
-			strategy: createStrategy(
-				undefined,
-				{
-					ownedTemplateExtensions: ['.tsx'],
-					allTemplateExtensions: ['.tsx', '.kita.tsx'],
-					getMdxLoaderPlugin: () => ({ name: 'mdx-loader', setup: () => {} }),
-				},
-				() => true,
-			),
-		});
-
-		expect(contributor.isBrowserPage('/tmp/src/pages/index.tsx')).toBe(true);
-		expect(contributor.isBrowserPage('/tmp/src/pages/post.mdx')).toBe(true);
-		expect(contributor.isBrowserPage('/tmp/src/pages/about.kita.tsx')).toBe(false);
-		expect(contributor.isBrowserPage('/tmp/src/pages/legacy.html')).toBe(false);
-	});
-
-	it('claims no MDX Page when React has no MDX loader', () => {
-		const contributor = new ReactDevTransformContributor({
-			strategy: createStrategy(undefined, {}, () => true),
-		});
-
-		expect(contributor.isBrowserPage('/tmp/src/pages/post.mdx')).toBe(false);
 	});
 
 	it('declares the bootstrap of a router adapter, which no scanned module imports', () => {

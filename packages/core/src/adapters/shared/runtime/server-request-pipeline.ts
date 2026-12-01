@@ -22,6 +22,10 @@ import {
 	type EndpointRouteHandlerOptions,
 } from '../http/endpoint-route-handler.ts';
 import { appLogger } from '../../../global/app-logger.ts';
+import type {
+	IntegrationRenderer,
+	PlannedRouteInstance,
+} from '../../../route-renderer/orchestration/integration-renderer.ts';
 import { parseSegmentPath, type ParsedSegmentPath } from '../../../router/server/segment-path-matcher.ts';
 import { isHtmlResponse, withUncachedDevHtml } from '../hmr/hmr-html-response.ts';
 import type { EcoPageComponent, EcoPageFile } from '../../../types/contracts.ts';
@@ -403,13 +407,53 @@ export class ServerRequestPipeline {
 	}
 
 	/**
-	 * The source files of every Page Filesystem Route, which the dev browser graph scan enumerates.
+	 * Plans the Page Filesystem Routes as the production build does and lists the browser module files the plans
+	 * load.
 	 *
 	 * @remarks
-	 * Route handling owns the routes, so a pipeline that never initialized it has none to list.
+	 * The route instances are the ones the build plans: every Static Path Expansion and exact Page with its Params,
+	 * every listed path of a Dynamic Page, and each other dynamic Page as a route template without its `props` hook.
+	 * The files are the bundled scripts and the Page and island modules the Integrations add for them, from the same
+	 * hydration decisions that emit those modules, so a Page that renders on the server only adds none of its own
+	 * imports, and a React island on a Kita Page adds its island module. A route that fails to plan is logged and
+	 * left out; its request reports the error. Route handling owns the routes, so a pipeline that never initialized
+	 * it plans none.
 	 */
-	public listPageSourceFiles(): readonly string[] {
-		return this.router ? this.router.listPageSourceFiles() : [];
+	public async planDevBrowserModules(): Promise<string[]> {
+		if (!this.router) return [];
+		const router = this.router;
+		const files = new Set<string>();
+		await this.runInRequestBuildScope(async () => {
+			const runtimeOrigin = this.runtime.origin;
+			const expansions = [
+				...(await router.listStaticGenerationRoutes({ runtimeOrigin })),
+				...(await router.listDynamicPagePathExpansions({ runtimeOrigin })),
+			];
+			const expanded = new Set(expansions.map((route) => route.templateRoute.filePath));
+			const instances: PlannedRouteInstance[] = [
+				...expansions.map((route) => ({ routeFile: route.templateRoute.filePath, params: route.params })),
+				...router.templateRoutes
+					.filter((route) => route.role === 'page' && !expanded.has(route.filePath))
+					.map((route) => ({ routeFile: route.filePath, skipPropsHook: true, isRouteTemplate: true })),
+			];
+			const instancesByRenderer = new Map<IntegrationRenderer<unknown>, PlannedRouteInstance[]>();
+			for (const instance of instances) {
+				const renderer = this.routeRendererFactory.getPageRenderer(
+					instance.routeFile,
+				) as IntegrationRenderer<unknown>;
+				instancesByRenderer.set(renderer, [...(instancesByRenderer.get(renderer) ?? []), instance]);
+			}
+			for (const [renderer, rendererInstances] of instancesByRenderer) {
+				const modules = await renderer.planBrowserModules(rendererInstances, {
+					onRouteFailure: (instance, error) =>
+						appLogger.warn(
+							`[dev-transform] Could not plan ${instance.routeFile} for the browser graph scan; its browser modules are discovered on first load: ${error instanceof Error ? error.message : String(error)}`,
+						),
+				});
+				for (const file of modules) files.add(file);
+			}
+		});
+		return [...files];
 	}
 
 	/**

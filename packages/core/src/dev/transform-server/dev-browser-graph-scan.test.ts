@@ -285,38 +285,15 @@ describe('scanBrowserGraphEntries', () => {
 });
 
 describe('collectBrowserGraphEntryFiles', () => {
-	it('starts from browser module Pages and Browser Scripts, and leaves out an HTML Page', () => {
+	it('starts from the browser modules the route plans load and every Browser Script', () => {
 		const rootDir = createAppRoot('dev-scan-entries');
 		const srcDir = path.join(rootDir, 'src');
-		fs.mkdirSync(path.join(srcDir, 'components'), { recursive: true });
-		const page = path.join(srcDir, 'pages', 'index.tsx');
-		const mdxPage = path.join(srcDir, 'pages', 'post.mdx');
-		const markdownPage = path.join(srcDir, 'pages', 'notes.md');
-		const htmlPage = path.join(srcDir, 'pages', 'about.html');
-		const script = path.join(srcDir, 'components', 'counter.script.ts');
-		fs.writeFileSync(script, '');
+		const island = path.join(srcDir, 'components', 'counter.react.tsx');
+		const script = write(rootDir, 'src/components/menu.script.ts', '');
+		write(rootDir, 'src/pages/about.kita.tsx', '');
 
-		expect(
-			collectBrowserGraphEntryFiles({
-				srcDir,
-				pageFiles: [page, mdxPage, markdownPage, htmlPage],
-				isBrowserPage: () => true,
-			}).sort(),
-		).toEqual([page, mdxPage, markdownPage, script].sort());
-	});
-
-	it('leaves out a Page that no Integration loads in the browser', () => {
-		const rootDir = createAppRoot('dev-scan-browser-pages');
-		const srcDir = path.join(rootDir, 'src');
-		const reactPage = path.join(srcDir, 'pages', 'index.tsx');
-		const kitaPage = path.join(srcDir, 'pages', 'about.kita.tsx');
-
-		expect(
-			collectBrowserGraphEntryFiles({
-				srcDir,
-				pageFiles: [reactPage, kitaPage],
-				isBrowserPage: (file) => file === reactPage,
-			}),
-		).toEqual([reactPage]);
+		expect(collectBrowserGraphEntryFiles({ srcDir, browserModules: [island] }).sort()).toEqual(
+			[island, script].sort(),
+		);
 	});
 });

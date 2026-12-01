@@ -20,11 +20,6 @@ export class ReactDevTransformContributor implements DevTransformBundleContribut
 		return this.strategy.ownsDevTransformEntrypoint(sourcePath, variant);
 	}
 
-	/** React hydrates every Page it renders, MDX included, so the browser loads each as a module. */
-	isBrowserPage(pagePath: string): boolean {
-		return this.strategy.isBrowserPage(pagePath);
-	}
-
 	async getModulePlugins(sourcePath: string, variant?: string): Promise<readonly EcoBuildPlugin[]> {
 		return this.strategy.createDevTransformPlugins(sourcePath, variant);
 	}

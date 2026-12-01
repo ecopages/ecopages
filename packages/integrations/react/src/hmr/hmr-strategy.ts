@@ -102,11 +102,6 @@ export class ReactHmrStrategy extends HmrStrategy {
 		];
 	}
 
-	/** Whether React renders the Page at `pagePath`, which it then hydrates in the browser. */
-	isBrowserPage(pagePath: string): boolean {
-		return this.isReactEntrypoint(pagePath);
-	}
-
 	private isReactEntrypoint(filePath: string): boolean {
 		if (filePath.endsWith('.mdx')) {
 			return this.getMdxLoaderPlugin !== undefined;

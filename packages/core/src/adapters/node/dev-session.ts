@@ -120,8 +120,8 @@ export class DevSession {
 	 * filesystem subscription becomes ready.
 	 *
 	 * @remarks
-	 * The entries are the source files of the Page Filesystem Routes an Integration loads in the browser and
-	 * every `.script.` file under the app source. `requestReadiness` resolves after this, so a request waits for the graph.
+	 * The entries are the browser modules the plans of the Page Filesystem Routes load, the Page and island modules
+	 * the Integrations' hydration decisions name included, and every `.script.` file under the app source. `requestReadiness` resolves after this, so a request waits for the graph.
 	 * It runs after every Integration's `setup()`, because the scan compiles each module as the server does, with
 	 * plugins an Integration only provides once it is set up, such as React's MDX loader.
 	 *
@@ -135,8 +135,7 @@ export class DevSession {
 			this.hmrManager.warmupBrowserGraph(
 				collectBrowserGraphEntryFiles({
 					srcDir: this.options.appConfig.absolutePaths.srcDir,
-					pageFiles: this.options.requestPipeline.listPageSourceFiles(),
-					isBrowserPage: (pagePath) => this.hmrManager.isBrowserPage(pagePath),
+					browserModules: await this.options.requestPipeline.planDevBrowserModules(),
 				}),
 			),
 			watcher.createWatcherSubscription(),

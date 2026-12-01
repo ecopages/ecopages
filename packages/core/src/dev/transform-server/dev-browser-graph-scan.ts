@@ -32,9 +32,6 @@ export type BrowserGraphScan = {
 /** The source extensions the dev transform serves as browser modules. */
 const BROWSER_MODULE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.mdx']);
 
-/** What a Page may be besides a browser module: a Markdown Page the MDX plugin opts in, which the transform serves too. */
-const PAGE_ENTRY_EXTENSIONS = new Set([...BROWSER_MODULE_EXTENSIONS, '.md']);
-
 /** How many modules the scan compiles at once. */
 const SCAN_CONCURRENCY = 16;
 
@@ -141,24 +138,16 @@ function isBrowserModuleSource(resolvedPath: string): boolean {
  * Collects the browser entry files the graph scan starts from.
  *
  * @remarks
- * They are the browser module source files of the Page Filesystem Routes that `isBrowserPage` claims, which
- * leaves out an HTML Page and every Page that renders on the server only, and every Browser Script under the app
- * source, which the `.script.` Role Suffix names. A page or script created after the last scan joins through the
- * same rule.
+ * They are the browser modules the route plans load, which the Integrations name from their hydration decisions,
+ * and every Browser Script under the app source, which the `.script.` Role Suffix names. A page or script created
+ * after the last scan joins on the next start.
  */
 export function collectBrowserGraphEntryFiles(options: {
 	srcDir: string;
-	pageFiles: readonly string[];
-	/** Whether the browser loads the Page as a module; see `DevTransformBundleContributor.isBrowserPage`. */
-	isBrowserPage: (pagePath: string) => boolean;
+	/** The browser module files the route plans load; see `ServerRequestPipeline.planDevBrowserModules`. */
+	browserModules: readonly string[];
 }): string[] {
-	const entryFiles = new Set(
-		options.pageFiles
-			.filter(
-				(file) => PAGE_ENTRY_EXTENSIONS.has(path.extname(file)) && options.isBrowserPage(path.resolve(file)),
-			)
-			.map((file) => path.resolve(file)),
-	);
+	const entryFiles = new Set(options.browserModules.map((file) => path.resolve(file)));
 	if (fileSystem.exists(options.srcDir)) {
 		for (const { name, isDirectory } of fileSystem.readdir(options.srcDir, { recursive: true })) {
 			if (!isDirectory && matchRoleSuffix(name)?.role === 'script')

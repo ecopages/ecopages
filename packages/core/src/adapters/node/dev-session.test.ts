@@ -59,7 +59,7 @@ async function createSession(appConfig: EcoPagesAppConfig): Promise<DevSession> 
 		server: createServer(),
 		hostPolicy: {} as DevSessionOptions['hostPolicy'],
 		requestPipeline: {
-			listPageSourceFiles: () => [],
+			planDevBrowserModules: async () => [],
 		} as unknown as DevSessionOptions['requestPipeline'],
 		websocketHandlers: new Map(),
 		configureResponseHandlers: () => lifecycle.events.push('handlers-configured'),

@@ -24,9 +24,8 @@ export type DevTransformVendorEntries = {
  *
  * @remarks
  * A contributor declares only the capabilities it has: it can compile modules (`ownsModule` and
- * `getModulePlugins`), say which Pages the browser loads as modules (`isBrowserPage`), declare packages its
- * generated modules import (`getVendorEntries`), or add plugins to the vendor prebundles (`getVendorBundlePlugins`).
- * One registration point carries all of them, so an Integration that
+ * `getModulePlugins`), declare packages its generated modules import (`getVendorEntries`), or add plugins to the
+ * vendor prebundles (`getVendorBundlePlugins`). One registration point carries all four, so an Integration that
  * only declares vendor entries, such as MDX, leaves the module members out instead of stubbing them. A contributor
  * that owns no module contributes no module plugins; `getModulePlugins` is read only for a module `ownsModule` claimed.
  */
@@ -42,15 +41,6 @@ export type DevTransformBundleContributor = {
 	ownsModule?(sourcePath: string, variant?: string): boolean;
 	/** Integration-owned plugins for one dev-transform module (boundary, MDX, etc.). */
 	getModulePlugins?(sourcePath: string, variant?: string): Promise<readonly EcoBuildPlugin[]>;
-	/**
-	 * Returns whether the browser loads the Page at `pagePath` as a module, as a hydrated Page does.
-	 *
-	 * @remarks
-	 * The dev browser graph scan starts from the Pages a contributor claims and from every Browser Script. A Page no
-	 * contributor claims renders on the server only, so its imports, server-only ones included, are not browser
-	 * imports.
-	 */
-	isBrowserPage?(pagePath: string): boolean;
 	/**
 	 * Bare specifiers the contributor's generated browser modules import, such as a hydration bootstrap's
 	 * framework packages.

@@ -1327,6 +1327,43 @@ describe('DevTransformServer', () => {
 			);
 		});
 
+		it('reports the inputs a crawl compile watched, so editing one makes the next crawl read the module again', async () => {
+			const rootDir = createWarmupApp('dev-transform-crawl-watched', ['lib-a', 'lib-b']);
+			const choice = writeSource(rootDir, 'src/choice.txt', 'lib-a');
+			const script = writeSource(rootDir, 'src/app.script.ts', 'export const app = 1;\n');
+			const index = new BuildInputDependencyIndex();
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({
+				appConfig: config,
+				contributors: [
+					{
+						ownsModule: (sourcePath) => sourcePath === script,
+						getModulePlugins: async () => [
+							{
+								name: 'imports-the-chosen-package',
+								setup(build) {
+									build.transform({ filter: /app\.script\.ts$/u }, () => {
+										build.addWatchFile(choice);
+										return `export { marker } from '${fs.readFileSync(choice, 'utf8')}';\n`;
+									});
+								},
+							},
+						],
+					},
+				],
+				onModuleDependencies: (modulePath, dependencies) =>
+					index.register({ consumer: 'entrypoint', key: modulePath }, [modulePath, ...dependencies]),
+			});
+			await server.warmupBrowserGraph({ entryFiles: [script] });
+
+			fs.writeFileSync(choice, 'lib-b');
+			for (const modulePath of index.resolveKeys('entrypoint', choice)) server.invalidateSource(modulePath);
+			server.invalidateSource(choice);
+			const crawl = await server.ensureBrowserGraph([{ path: script }]);
+
+			expect(crawl.entrySources.map((source) => source.specifier)).toEqual(['lib-b']);
+		});
+
 		it('shares one vendor build between concurrent crawls of different pages', async () => {
 			const rootDir = createWarmupApp('dev-transform-crawl-concurrent', ['first-lib', 'second-lib']);
 			const first = writeSource(rootDir, 'src/pages/first.ts', "export { marker } from 'first-lib';\n");

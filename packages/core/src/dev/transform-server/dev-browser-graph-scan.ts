@@ -33,6 +33,18 @@ type ModuleReading = {
 	error?: string;
 };
 
+/**
+ * A file's real path, or its resolved path once it no longer exists, so a compile input and the path a watcher
+ * reports for it compare equal through a symlinked directory such as a temporary root.
+ */
+function canonicalPath(filePath: string): string {
+	try {
+		return fileSystem.realpath(filePath);
+	} catch {
+		return path.resolve(filePath);
+	}
+}
+
 /** The key of one served module: its path, and its `eco-variant` when it is served in another compiled form. */
 export function browserModuleKey(modulePath: string, variant?: string): string {
 	const resolved = path.resolve(modulePath);
@@ -67,21 +79,30 @@ export type BrowserGraphCrawlerOptions = {
 export class BrowserGraphCrawler {
 	private readonly options: BrowserGraphCrawlerOptions;
 	private readonly readings = new Map<string, Promise<ModuleReading>>();
+	/** The readings whose compile read each file besides the module itself, such as a file a plugin watched or inlined. */
+	private readonly readersOfInput = new Map<string, Set<string>>();
 
 	constructor(options: BrowserGraphCrawlerOptions) {
 		this.options = options;
 	}
 
-	/** Drops the reading of a module and of its variants, so the next crawl that reaches it compiles it again. */
-	forget(modulePath: string): void {
-		const key = browserModuleKey(modulePath);
+	/**
+	 * Drops the reading of a file, of its variants, and of every reading whose compile read it, such as a module whose
+	 * plugin watched or inlined the file, so the next crawl that reaches them compiles them again.
+	 */
+	forget(filePath: string): void {
+		const key = browserModuleKey(filePath);
 		for (const readingKey of this.readings.keys()) {
 			if (readingKey === key || readingKey.startsWith(`${key}?`)) this.readings.delete(readingKey);
 		}
+		const input = canonicalPath(filePath);
+		for (const readingKey of this.readersOfInput.get(input) ?? []) this.readings.delete(readingKey);
+		this.readersOfInput.delete(input);
 	}
 
 	clear(): void {
 		this.readings.clear();
+		this.readersOfInput.clear();
 	}
 
 	/** Walks the closure of `entries` and lists its bare imports. */
@@ -130,8 +151,9 @@ export class BrowserGraphCrawler {
 		const resolved = path.resolve(modulePath);
 		if (!fileSystem.exists(resolved)) return { entrySources: [], children: [] };
 		let imports: ReturnType<typeof readBrowserImports>;
+		let compiled: CompiledDevModule;
 		try {
-			const compiled = await this.options.compileModule(resolved, variant);
+			compiled = await this.options.compileModule(resolved, variant);
 			imports = readBrowserImports(compiled.code, resolved, this.options.projectRoot);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
@@ -147,6 +169,11 @@ export class BrowserGraphCrawler {
 				children.push({ path: target.path, variant: target.variant });
 		}
 		for (const worker of imports.workers) children.push({ path: worker.path });
+		for (const input of compiled.inputs.slice(1).map(canonicalPath)) {
+			const readers = this.readersOfInput.get(input) ?? new Set<string>();
+			readers.add(browserModuleKey(resolved, variant));
+			this.readersOfInput.set(input, readers);
+		}
 		return { entrySources, children };
 	}
 }

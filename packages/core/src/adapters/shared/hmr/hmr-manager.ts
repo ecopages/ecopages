@@ -485,9 +485,16 @@ export class HmrManager implements IHmrManager {
 	 * {@link DevTransformServer.ensureBrowserGraph}.
 	 */
 	public async registerEntrypoint(entrypointPath: string): Promise<string> {
-		const { normalized, outputUrl } = this.registerDevTransformEntrypoint(entrypointPath, 'page');
-		await this.devTransformServer.ensureBrowserGraph([{ path: normalized }]);
-		return outputUrl;
+		const [outputUrl] = await this.registerEntrypoints([entrypointPath]);
+		return outputUrl!;
+	}
+
+	public async registerEntrypoints(entrypointPaths: readonly string[]): Promise<string[]> {
+		const registered = entrypointPaths.map((entrypointPath) =>
+			this.registerDevTransformEntrypoint(entrypointPath, 'page'),
+		);
+		await this.devTransformServer.ensureBrowserGraph(registered.map(({ normalized }) => ({ path: normalized })));
+		return registered.map(({ outputUrl }) => outputUrl);
 	}
 
 	public invalidateCompiledModules(): void {

@@ -357,6 +357,15 @@ export interface IHmrManager {
 	registerEntrypoint(entrypointPath: string): Promise<string>;
 
 	/**
+	 * Registers several client entrypoints, as {@link registerEntrypoint} does, crawling their closures together.
+	 *
+	 * @remarks
+	 * Resolves with each entrypoint's URL once the vendor graph holds every package of every closure, so the modules
+	 * of one page, such as all its islands, join one vendor build.
+	 */
+	registerEntrypoints(entrypointPaths: readonly string[]): Promise<string[]>;
+
+	/**
 	 * Registers an integration contributor that supplies per-module transform plugins.
 	 */
 	registerDevTransformContributor(contributor: DevTransformBundleContributor): void;

@@ -132,6 +132,7 @@ describe('IntegrationPlugin', () => {
 			registerEntrypoint: vi.fn(),
 			registerScriptEntrypoint: vi.fn(),
 			invalidateCompiledModules: vi.fn(),
+			registerEntrypoints: vi.fn(),
 			resolveModuleUrl: vi.fn(),
 			setEnabled: vi.fn(),
 			stop: vi.fn(),

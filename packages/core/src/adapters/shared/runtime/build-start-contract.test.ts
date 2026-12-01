@@ -174,7 +174,7 @@ describe('build → start contract', () => {
 		assert.equal(resolveProductionServerEntry(rootDir, 'dist'), path.join(serverOutdir, SERVER_BUNDLE_FILENAME));
 	});
 
-	it('fails the build when a module other than the server entry imports an HTML view', async () => {
+	it('turns an HTML view a handler module of the server entry imports into a View Reference', async () => {
 		vi.stubEnv('NODE_ENV', 'production');
 		const rootDir = fileSystem.realpath(fileSystem.mkdtemp(path.join(fileSystem.tempDir(), 'eco-html-view-')));
 		tempDirs.push(rootDir);
@@ -191,14 +191,19 @@ describe('build → start contract', () => {
 			needsServerBundle: true,
 		});
 
-		await assert.rejects(
-			builder.build(undefined, {
-				router: { templateRoutes: [] } as unknown as RouteRegistry,
-				routeRendererFactory: {} as unknown as StaticGenerationRendererResolver,
-				importServerModule: async () => ({}),
-			}),
-			/src\/handler\.ts imports src\/pages\/latest\.html, a view its Integration compiles itself, which only the server entry can import\. Import it from app\.ts/,
-		);
+		await builder.build(undefined, {
+			router: { templateRoutes: [] } as unknown as RouteRegistry,
+			routeRendererFactory: {} as unknown as StaticGenerationRendererResolver,
+			importServerModule: async () => ({}),
+		});
+
+		const { serverOutdir } = getServerBundleOutputPaths(appConfig);
+		const manifest = JSON.parse(
+			fileSystem.readFileSync(path.join(serverOutdir, 'server-modules.json')).toString(),
+		) as {
+			views?: string[];
+		};
+		assert.deepEqual(manifest.views, ['src/pages/latest.html']);
 	});
 
 	it('defaults omitted rootDir to the project cwd after emitting the config', async () => {

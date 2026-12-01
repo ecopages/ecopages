@@ -15,8 +15,18 @@ import { fromRolldownModuleId } from './rolldown-module-id.ts';
 
 /** How one build emits the server graph that `ecopages start` runs. */
 export type ServerGraphBuildOptions = {
-	/** The server entry (`app.ts`). Its direct imports of views become View References. */
+	/** The server entry (`app.ts`). */
 	entryPath: string;
+	/**
+	 * The modules of the server entry's import graph, found by a scan of the entry that stops at views. A view any of
+	 * them imports becomes a View Reference.
+	 */
+	entryGraph?: ReadonlySet<string>;
+	/**
+	 * Scan mode: called with each module of the server entry's graph, and the build is only that scan. The plugins
+	 * are then the View Reference plugin, which keeps the scan from entering views, and the collector.
+	 */
+	scanEntryGraph?: (file: string) => void;
 	appRoot: string;
 	/** Id written into the graph's copy of core and shared with the other manifests. */
 	buildId?: string;
@@ -87,17 +97,21 @@ function parserLanguage(moduleType: ModuleType): (typeof PARSER_LANGUAGES)[numbe
 }
 
 /**
- * Turns the server entry's direct imports of views into View References.
+ * Turns the views the server entry's import graph imports into View References, as development does.
  *
  * @remarks
- * Only an import whose importer is the entry becomes a reference, so the same view file stays the real module for
- * every other importer, such as a Page that uses it as a Layout. The reference does not import the view; the view is
- * emitted as its own chunk so the module loader finds it. A view whose Integration compiles Pages itself (HTML Pages)
- * has no module to emit and is compiled beside the graph; another module that imports one fails the build, naming
- * both files, since it has no JavaScript module to receive.
+ * A view any module of `entryGraph` imports, at any depth, becomes a reference, so a handler file can import the
+ * views it renders. The reference is a virtual module of its own, `\0ecopages:view-ref:<root-relative path>`, so it
+ * is never the same module as the view: a Page that imports the same file as its Layout gets the real view, and the
+ * view is emitted once, as its own chunk, which the module loader finds. A view whose Integration compiles Pages
+ * itself (HTML Pages) has no module to emit; a module outside the entry's graph that imports one fails the build,
+ * naming both files. In scan mode every module the scan reaches is in the entry's graph.
  */
 function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPlugin {
 	const entryPath = realpathOf(options.entryPath);
+	const entryGraph = options.entryGraph ? new Set([...options.entryGraph].map(realpathOf)) : undefined;
+	const inEntryGraph = (file: string) =>
+		options.scanEntryGraph !== undefined || file === entryPath || entryGraph?.has(file) === true;
 	const integrations = collectViewIntegrations(options.integrations);
 	const compilesPageModules = new Set(
 		options.integrations
@@ -109,7 +123,7 @@ function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPl
 		resolveId: {
 			order: 'pre',
 			async handler(source, importer, extra) {
-				if (!importer) return null;
+				if (!importer || importer.startsWith('\0')) return null;
 				const importerPath = realpathOf(fromRolldownModuleId(importer));
 				const resolved = await this.resolve(source, importer, { ...extra, skipSelf: true });
 				if (!resolved || resolved.external) return null;
@@ -117,11 +131,11 @@ function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPl
 				if (isExemptFromViewReference(file, { entryPath, appRoot: options.appRoot })) return null;
 				const owner = findViewOwner(integrations, file);
 				if (!owner || !isViewModule(file, fileSystem.readFileSync(file))) return null;
-				if (importerPath === entryPath)
+				if (inEntryGraph(importerPath))
 					return `${VIEW_REFERENCE_PREFIX}${path.relative(options.appRoot, file)}`;
 				if (compilesPageModules.has(owner.name)) {
 					this.error(
-						`${path.relative(options.appRoot, importerPath)} imports ${path.relative(options.appRoot, file)}, a view its Integration compiles itself, which only the server entry can import. Import it from ${path.relative(options.appRoot, entryPath)}, where it becomes a View Reference.`,
+						`${path.relative(options.appRoot, importerPath)} imports ${path.relative(options.appRoot, file)}, a view its Integration compiles itself, which only the server entry and the modules it imports can import. Import it from ${path.relative(options.appRoot, entryPath)} or a module it imports, where it becomes a View Reference.`,
 					);
 				}
 				return null;
@@ -131,9 +145,29 @@ function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPl
 			if (!id.startsWith(VIEW_REFERENCE_PREFIX)) return null;
 			const file = path.resolve(options.appRoot, id.slice(VIEW_REFERENCE_PREFIX.length));
 			const owner = findViewOwner(integrations, file);
+			if (options.scanEntryGraph) {
+				return {
+					code: viewReferenceModuleSource(file, owner?.name, options.appRoot),
+					moduleSideEffects: false,
+				};
+			}
 			options.onViewReference?.(file);
 			if (!owner || !compilesPageModules.has(owner.name)) this.emitFile({ type: 'chunk', id: file });
 			return { code: viewReferenceModuleSource(file, owner?.name, options.appRoot), moduleSideEffects: false };
+		},
+	};
+}
+
+/** Scan mode: reports every module the scan of the server entry reaches. */
+function createEntryGraphCollectorPlugin(collect: (file: string) => void): RolldownPlugin {
+	return {
+		name: 'ecopages-server-graph-entry-collector',
+		transform: {
+			order: 'post',
+			handler(_code, id) {
+				if (!id.startsWith('\0')) collect(realpathOf(fromRolldownModuleId(id)));
+				return null;
+			},
 		},
 	};
 }
@@ -312,6 +346,9 @@ function createImportMetaResolvePlugin(): RolldownPlugin {
 
 /** The plugins that make one build the server graph. */
 export function createServerGraphPlugins(options: ServerGraphBuildOptions): RolldownPlugin[] {
+	if (options.scanEntryGraph) {
+		return [createViewReferencePlugin(options), createEntryGraphCollectorPlugin(options.scanEntryGraph)];
+	}
 	return [
 		createViewReferencePlugin(options),
 		createServerGraphMetadataPlugin(options),

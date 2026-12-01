@@ -17,6 +17,7 @@ import {
 import { appLogger } from '../../global/app-logger.ts';
 import { findIntegrationForFile } from '../../plugins/find-integration-for-file.ts';
 import { buildOrThrow } from '../runtime/build-queue.ts';
+import { scanRolldownBuild } from '../rolldown/rolldown-build-adapter.ts';
 import { createServerBuildRequest, type ServerBuildRequestInput } from '../runtime/build-request-policy.ts';
 import type { BuildSuccess } from '../contracts/build-contracts.ts';
 import { getBuildEntryOutput } from '../build-graph.ts';
@@ -142,10 +143,48 @@ function resolveNamedServerGraphEntries(serverEntry: ServerGraphEntry | undefine
 }
 
 /** The build options that make the unified graph the server graph, and the entries its plugins report. */
+function serverGraphIntegrations(appConfig: EcoPagesAppConfig) {
+	return appConfig.integrations.map((integration) => ({
+		name: integration.name,
+		extensions: integration.extensions,
+		compilesPageModules: Boolean(integration.compilePageModule),
+	}));
+}
+
+/**
+ * The modules of the server entry's import graph, which import views as View References.
+ *
+ * @remarks
+ * A scan of the entry alone with the same resolution as the graph build, stopping at every view. It runs before the
+ * build, so whether an import is a reference never depends on the order the build reaches a module that the entry's
+ * graph and a route share.
+ */
+async function scanServerEntryGraph(
+	appConfig: EcoPagesAppConfig,
+	serverEntry: ServerGraphEntry,
+	outdir: string,
+): Promise<Set<string>> {
+	const entryGraph = new Set<string>();
+	await scanRolldownBuild(
+		createServerBuildRequest(appConfig, {
+			entrypoints: { app: path.resolve(serverEntry.entryPath) },
+			outdir,
+			serverGraph: {
+				entryPath: path.resolve(serverEntry.entryPath),
+				appRoot: appConfig.rootDir,
+				integrations: serverGraphIntegrations(appConfig),
+				scanEntryGraph: (file) => entryGraph.add(file),
+			},
+		}),
+	);
+	return entryGraph;
+}
+
 function createServerGraphBuildInput(
 	appConfig: EcoPagesAppConfig,
 	serverEntry: ServerGraphEntry,
 	configEntry: string | undefined,
+	entryGraph: ReadonlySet<string>,
 	reported: { views: Set<string>; ssrScripts: Set<string> },
 ): Omit<ServerBuildRequestInput, 'entrypoints'> {
 	return {
@@ -156,11 +195,8 @@ function createServerGraphBuildInput(
 			entryPath: path.resolve(serverEntry.entryPath),
 			appRoot: appConfig.rootDir,
 			buildId: ensureProductionBuildId(appConfig),
-			integrations: appConfig.integrations.map((integration) => ({
-				name: integration.name,
-				extensions: integration.extensions,
-				compilesPageModules: Boolean(integration.compilePageModule),
-			})),
+			integrations: serverGraphIntegrations(appConfig),
+			entryGraph,
 			onViewReference: (file: string) => reported.views.add(file),
 			onSsrScriptEntry: (file: string) => reported.ssrScripts.add(file),
 		},
@@ -184,6 +220,15 @@ async function emitRolldownServerModules(
 		entryRecord[createSafeGraphEntryKey(entryPath, appConfig.rootDir)] = entryPath;
 	}
 	const ssrScripts = new Set<string>();
+	const graphInput = serverEntry
+		? createServerGraphBuildInput(
+				appConfig,
+				serverEntry,
+				namedEntries['eco.config'],
+				await scanServerEntryGraph(appConfig, serverEntry, outdir),
+				{ views, ssrScripts },
+			)
+		: {};
 
 	appLogger.debugTime('pagesUnifiedGraphBuild');
 	const buildOptions = createServerBuildRequest(appConfig, {
@@ -194,9 +239,7 @@ async function emitRolldownServerModules(
 		preserveModulesRoot: appConfig.rootDir,
 		naming: '[name]-[hash].[ext]',
 		ssrScriptEntries: true,
-		...(serverEntry
-			? createServerGraphBuildInput(appConfig, serverEntry, namedEntries['eco.config'], { views, ssrScripts })
-			: {}),
+		...graphInput,
 	});
 	const buildResult = await buildOrThrow(appConfig, buildOptions, 'Pages unified graph build failed').finally(() =>
 		appLogger.debugTimeEnd('pagesUnifiedGraphBuild'),

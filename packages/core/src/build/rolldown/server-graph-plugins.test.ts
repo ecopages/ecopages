@@ -26,6 +26,7 @@ function graphOptions(root: string, overrides: Partial<ServerGraphBuildOptions> 
 		appRoot: root,
 		buildId: 'build-1',
 		integrations: [{ name: 'kitajs', extensions: ['.kita.tsx'], compilesPageModules: false }],
+		entryGraph: new Set([path.join(root, 'app.ts')]),
 		...overrides,
 	};
 }
@@ -78,45 +79,94 @@ afterEach(() => {
 });
 
 describe('createServerGraphPlugins', () => {
-	it('turns only the server entry import of a view into a View Reference', async () => {
+	it("turns a view any module of the server entry's graph imports into a View Reference, apart from the real view", async () => {
 		const root = createRoot();
 		write(root, 'views/page.kita.tsx', 'export default function Page() { return "page"; }\n');
-		write(root, 'app.ts', "import Page from './views/page.kita.tsx';\nexport const view = Page;\n");
+		write(root, 'handler.ts', "import Page from './views/page.kita.tsx';\nexport const view = Page;\n");
+		write(root, 'app.ts', "import { view } from './handler.ts';\nexport default view;\n");
 		write(root, 'pages/index.ts', "import Page from '../views/page.kita.tsx';\nexport default Page;\n");
 		const views: string[] = [];
 
 		const files = await buildGraph(
 			root,
 			{ app: path.join(root, 'app.ts'), index: path.join(root, 'pages/index.ts') },
-			graphOptions(root, { onViewReference: (file) => views.push(file) }),
+			graphOptions(root, {
+				entryGraph: new Set([path.join(root, 'app.ts'), path.join(root, 'handler.ts')]),
+				onViewReference: (file) => views.push(file),
+			}),
 		);
 
-		const app = files.get(fileFor(files, 'app'))!;
+		const handler = files.get(fileFor(files, 'handler'))!;
 		const route = files.get(fileFor(files, 'index'))!;
 		expect([...files.values()].some((source) => source.includes('createViewReference("views/page.kita.tsx"'))).toBe(
 			true,
 		);
-		expect(app).toMatch(/from "\.\/_virtual\/[^"]+"/u);
-		expect(app).not.toMatch(/from "\.\/views\/page\.kita-/u);
+		expect(handler).toMatch(/from "\.\/_virtual\/[^"]+"/u);
+		expect(handler).not.toMatch(/from "\.\/views\/page\.kita-/u);
 		expect(route).toMatch(/from "\.\/views\/page\.kita-[^"]+\.mjs"/u);
+		expect([...files.keys()].filter((file) => /^views\/page\.kita-[^/]+\.mjs$/u.test(file))).toHaveLength(1);
 		expect(views).toEqual([path.join(root, 'views/page.kita.tsx')]);
 	});
 
-	it('fails when a module other than the entry imports a view its Integration compiles itself', async () => {
+	it("collects the server entry's graph in scan mode, stopping at the views it imports", async () => {
+		const root = createRoot();
+		write(
+			root,
+			'views/page.kita.tsx',
+			"import './view-only.ts';\nexport default function Page() { return 'page'; }\n",
+		);
+		write(root, 'views/view-only.ts', 'export const viewOnly = true;\n');
+		write(root, 'handler.ts', "import Page from './views/page.kita.tsx';\nexport const view = Page;\n");
+		write(root, 'app.ts', "import { view } from './handler.ts';\nexport default view;\n");
+		const { scan } = await import('rolldown/experimental');
+		const collected: string[] = [];
+
+		await scan({
+			input: { app: path.join(root, 'app.ts') },
+			cwd: root,
+			platform: 'node',
+			external: (id) => id === '@ecopages/core/view-reference' || id.startsWith('node:'),
+			plugins: createServerGraphPlugins(graphOptions(root, { scanEntryGraph: (file) => collected.push(file) })),
+		});
+
+		expect(collected.sort()).toEqual([path.join(root, 'app.ts'), path.join(root, 'handler.ts')]);
+	});
+
+	it('fails when a module outside the server entry graph imports a view its Integration compiles itself', async () => {
+		const root = createRoot();
+		write(root, 'views/latest.html', '<h1>Latest</h1>\n');
+		write(root, 'pages/index.ts', "export { default } from '../views/latest.html';\n");
+		write(root, 'app.ts', 'export const ready = true;\n');
+
+		await expect(
+			buildGraph(
+				root,
+				{ app: path.join(root, 'app.ts'), index: path.join(root, 'pages/index.ts') },
+				graphOptions(root, {
+					integrations: [{ name: 'html-pages', extensions: ['.html'], compilesPageModules: true }],
+				}),
+			),
+		).rejects.toThrow(/pages\/index\.ts imports views\/latest\.html.*server entry/su);
+	});
+
+	it('turns an HTML view a handler of the server entry imports into a View Reference', async () => {
 		const root = createRoot();
 		write(root, 'views/latest.html', '<h1>Latest</h1>\n');
 		write(root, 'handler.ts', "export { default } from './views/latest.html';\n");
 		write(root, 'app.ts', "export const load = () => import('./handler.ts');\n");
 
-		await expect(
-			buildGraph(
-				root,
-				{ app: path.join(root, 'app.ts') },
-				graphOptions(root, {
-					integrations: [{ name: 'html-pages', extensions: ['.html'], compilesPageModules: true }],
-				}),
-			),
-		).rejects.toThrow(/handler\.ts imports views\/latest\.html.*Import it from app\.ts/su);
+		const files = await buildGraph(
+			root,
+			{ app: path.join(root, 'app.ts') },
+			graphOptions(root, {
+				entryGraph: new Set([path.join(root, 'app.ts'), path.join(root, 'handler.ts')]),
+				integrations: [{ name: 'html-pages', extensions: ['.html'], compilesPageModules: true }],
+			}),
+		);
+
+		expect([...files.values()].some((source) => source.includes('createViewReference("views/latest.html"'))).toBe(
+			true,
+		);
 	});
 
 	it('keeps an unchanged module on the same file when another module starts using more of its exports', async () => {

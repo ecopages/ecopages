@@ -40,3 +40,30 @@ test.describe('one instance of a server module per app process', () => {
 		expect(readDynamicState(await (await request.get('/dynamic')).text()).counter).toBe(1);
 	});
 });
+
+type SharedViewState = { evaluations: number; instanceId: string };
+
+function readSharedView(html: string): SharedViewState {
+	const match = html.match(/<pre id="shared-view">([^<]*)<\/pre>/);
+	if (!match?.[1]) throw new Error(`The shared view did not render:\n${html.slice(0, 500)}`);
+	return JSON.parse(match[1].replaceAll('&quot;', '"').replaceAll('&#34;', '"')) as SharedViewState;
+}
+
+test.describe('a view imported from a handler file', () => {
+	test('renders through the handler and through a Page that imports the same view, from one module', async ({
+		request,
+		appOptions,
+	}) => {
+		const handlerResponse = await request.get('/handler-view');
+		const pageResponse = await request.get('/shared');
+		expect(handlerResponse.status()).toBe(200);
+		expect(pageResponse.status()).toBe(200);
+		const viaHandler = readSharedView(await handlerResponse.text());
+		const viaPage = readSharedView(await pageResponse.text());
+
+		if (appOptions?.serve === 'moved-start') {
+			expect(viaHandler.instanceId).toBe(viaPage.instanceId);
+			expect([viaHandler.evaluations, viaPage.evaluations]).toEqual([1, 1]);
+		}
+	});
+});

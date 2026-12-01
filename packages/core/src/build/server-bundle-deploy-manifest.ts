@@ -7,6 +7,8 @@ import { ensureProductionBuildId } from './production-build-id.ts';
 import { currentServerGraphDir } from '../deployment/server-graph.ts';
 
 export const SERVER_BUNDLE_MANIFEST_FILENAME = 'manifest.json';
+/** The `package.json` beside the deploy manifest, which makes `.js` chunks load as ES modules. */
+export const SERVER_BUNDLE_PACKAGE_FILENAME = 'package.json';
 const DEFAULT_DIST_DIR = 'dist';
 
 /**
@@ -94,7 +96,10 @@ export function writeServerBundleDeployManifest(
 		path.join(manifestDir, SERVER_BUNDLE_MANIFEST_FILENAME),
 		`${JSON.stringify(payload, null, '\t')}\n`,
 	);
-	fileSystem.write(path.join(manifestDir, 'package.json'), `${JSON.stringify({ type: 'module' }, null, '\t')}\n`);
+	fileSystem.write(
+		path.join(manifestDir, SERVER_BUNDLE_PACKAGE_FILENAME),
+		`${JSON.stringify({ type: 'module' }, null, '\t')}\n`,
+	);
 }
 
 function resolveServerBundleDir(rootDir: string, distDir: string): string {

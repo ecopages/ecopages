@@ -163,6 +163,38 @@ describe('EcopagesApp route registration', () => {
 		});
 	});
 
+	it('registers app.put, patch, delete, options and head for their own method', async () => {
+		const handler = (_context: unknown) => new Response('ok');
+		let receivedHandlers: NodeServerAdapterParams['apiHandlers'];
+		const { app } = createTestApp(async (params) => {
+			receivedHandlers = params.apiHandlers;
+			return createServerAdapter();
+		});
+
+		app.put('/items', handler).patch('/items', handler).delete('/items', handler);
+		app.options('/items', handler).head('/items', handler);
+		await app.fetch(new Request('http://localhost:3000/'));
+
+		expect(receivedHandlers?.map(({ path, method }) => ({ path, method }))).toEqual(
+			['PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD'].map((method) => ({ path: '/items', method })),
+		);
+	});
+
+	it('answers a group route registered at / at the bare prefix', async () => {
+		const handler = (_context: unknown) => new Response('ok');
+		let receivedHandlers: NodeServerAdapterParams['apiHandlers'];
+		const { app } = createTestApp(async (params) => {
+			receivedHandlers = params.apiHandlers;
+			return createServerAdapter();
+		});
+
+		app.group('/admin', (routes) => routes.get('/', handler));
+		app.group({ prefix: '/reports/', routes: [{ path: '/', method: 'GET', handler }] });
+		await app.fetch(new Request('http://localhost:3000/'));
+
+		expect(receivedHandlers?.map(({ path }) => path)).toEqual(['/admin', '/reports']);
+	});
+
 	it('forwards onInvalid from every way to register a route', async () => {
 		const handler = (_context: unknown) => new Response('ok');
 		const onInvalid = () => new Response('invalid');

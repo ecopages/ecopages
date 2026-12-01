@@ -493,6 +493,56 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.equal(await response.text(), '<feed />');
 	});
 
+	test('matches a dotted path that is not a static file with a catch-all route, and leaves a static file path to the assets', async () => {
+		const app = await createEndpointApp({
+			'docs/[...slug].api.ts': `import { defineGet } from ${helpersPath};
+				export const GET = defineGet({ handler: ({ params, response }) => response.json(params.slug) });`,
+		});
+
+		const versioned = await app.fetch('/docs/v1.2');
+
+		assert.equal(versioned.status, 200);
+		assert.deepEqual(await versioned.json(), ['v1.2']);
+		assert.equal((await app.fetch('/docs/site.css')).status, 404);
+	});
+
+	test('fails an endpoint that exports paths without a literal file extension in its route, naming its file', async () => {
+		const error = vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+		onTestFinished(() => error.mockRestore());
+		const app = await createEndpointApp({
+			'notes/[name].api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { name: 'intro' } }];
+				export const GET = defineGet({ handler: ({ response }) => response.text('intro') });`,
+		});
+
+		const response = await app.fetch('/notes/intro');
+
+		assert.equal(response.status, 500);
+		assert.match(
+			error.mock.calls.flat().map(String).join(' '),
+			/notes\/\[name\]\.api\.ts: an endpoint that exports paths needs a literal file extension/u,
+		);
+	});
+
+	test('reads paths on every request in development, so a change to the listed data shows without a restart', async () => {
+		const app = await createEndpointApp({
+			'notes/[name].txt.api.ts': `import fs from 'node:fs';
+				import { defineGet } from ${helpersPath};
+				const listFile = new URL('./notes.json', import.meta.url);
+				export const paths = () => JSON.parse(fs.readFileSync(listFile, 'utf8')).map((name) => ({ params: { name } }));
+				export const GET = defineGet({ handler: ({ params, response }) => response.text('note ' + params.name) });`,
+		});
+		const listFile = path.join(app.rootDir, 'src', 'pages', 'notes', 'notes.json');
+		fs.writeFileSync(listFile, JSON.stringify(['intro']));
+		assert.equal((await app.fetch('/notes/later.txt')).status, 404);
+
+		fs.writeFileSync(listFile, JSON.stringify(['intro', 'later']));
+
+		const later = await app.fetch('/notes/later.txt');
+		assert.equal(later.status, 200);
+		assert.equal(await later.text(), 'note later');
+	});
+
 	test('rejects a list that names one file twice, as the build rejects it', async () => {
 		const app = await createEndpointApp({
 			'notes/[name].txt.api.ts': `import { defineGet } from ${helpersPath};

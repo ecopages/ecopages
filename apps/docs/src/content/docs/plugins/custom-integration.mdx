@@ -91,7 +91,7 @@ manager.registerDevTransformContributor({
 Every member of a contributor is optional: it declares only what the Integration does, so one that only lists packages leaves out `ownsModule` and `getModulePlugins`, which claim and compile modules.
 
 
-Discovery starts from every Browser Script and from the browser modules the routes load. `ecopages dev` plans each route before its first response as the production build does, so the modules are the ones the Integration's own hooks name when they decide what to hydrate: its Page Browser Graph contribution, such as a hydrated Page's module, and the island modules it returns from `collectAppBrowserClientBuildEntries`, such as a React island on a Kita Page. An Integration needs no other declaration; a Page it renders on the server only adds none of its imports to the browser's vendor graph.
+Discovery starts from every Browser Script and from the browser modules the routes load. `ecopages dev` plans each Page as a route template before its first response, without running `paths` or `props`, so the modules are the ones the Integration's own hooks name when they decide what to hydrate: its Page Browser Graph contribution, such as a hydrated Page's module, and the island modules it returns from `collectAppBrowserClientBuildEntries`, such as a React island on a Kita Page. An Integration needs no other declaration; a Page it renders on the server only adds none of its imports to the browser's vendor graph.
 
 ## Pages That Are Not JavaScript Modules
 

@@ -285,6 +285,37 @@ test('RouteRegistry page module adapter loads page modules through integration r
 	assert.equal(typeof (result as { paths?: unknown }).paths, 'function');
 });
 
+test('ServerRequestPipeline plans every Page as a route template for the dev browser graph, without running paths or props', async () => {
+	const rootDir = createTempRoot('ecopages-dev-browser-plan');
+	const adapter = new TestServerRequestPipeline(rootDir);
+	const listStaticGenerationRoutes = vi.fn();
+	const listDynamicPagePathExpansions = vi.fn();
+	(adapter as unknown as { router: unknown }).router = {
+		templateRoutes: [
+			{ pathname: '/', kind: 'exact', role: 'page', filePath: '/app/pages/index.tsx' },
+			{ pathname: '/posts/[slug]', kind: 'dynamic', role: 'page', filePath: '/app/pages/posts/[slug].tsx' },
+			{ pathname: '/api/health', kind: 'exact', role: 'endpoint', filePath: '/app/pages/api/health.api.ts' },
+		],
+		listStaticGenerationRoutes,
+		listDynamicPagePathExpansions,
+	};
+	const planBrowserModules = vi.fn(async (_instances: unknown[]) => ['/app/components/counter.react.tsx']);
+	const renderer = { planBrowserModules };
+	(adapter as unknown as { routeRendererFactory: unknown }).routeRendererFactory = {
+		getPageRenderer: () => renderer,
+	};
+
+	const modules = await adapter.planDevBrowserModules();
+
+	assert.deepEqual(modules, ['/app/components/counter.react.tsx']);
+	assert.equal(listStaticGenerationRoutes.mock.calls.length, 0);
+	assert.equal(listDynamicPagePathExpansions.mock.calls.length, 0);
+	assert.deepEqual(planBrowserModules.mock.calls[0]?.[0], [
+		{ routeFile: '/app/pages/index.tsx', params: {}, query: {}, skipPropsHook: true, isRouteTemplate: true },
+		{ routeFile: '/app/pages/posts/[slug].tsx', params: {}, query: {}, skipPropsHook: true, isRouteTemplate: true },
+	]);
+});
+
 describe('ServerRequestPipeline endpoint files', () => {
 	const helpersPath = JSON.stringify(
 		path.resolve(path.dirname(path.fromFileUrl(import.meta.url)), '../http/define-api-handler.ts'),

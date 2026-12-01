@@ -407,47 +407,35 @@ export class ServerRequestPipeline {
 	}
 
 	/**
-	 * Plans the Page Filesystem Routes as the production build does and lists the browser module files the plans
-	 * load.
+	 * Plans every Page Filesystem Route as a route template and lists the browser module files the plans load.
 	 *
 	 * @remarks
-	 * The route instances are the ones the build plans: every Static Path Expansion and exact Page with its Params,
-	 * every listed path of a Dynamic Page, and each other dynamic Page as a route template without its `props` hook.
-	 * The files are the bundled scripts and the Page and island modules the Integrations add for them, from the same
-	 * hydration decisions that emit those modules, so a Page that renders on the server only adds none of its own
-	 * imports, and a React island on a Kita Page adds its island module. A route that fails to plan is logged and
-	 * left out; its request reports the error. Route handling owns the routes, so a pipeline that never initialized
-	 * it plans none.
+	 * Dev startup stays lazy: no `paths` or `props` hook runs before the first response, so each Page is planned as
+	 * production plans a route template, with empty Params and without its `props` hook. The files are the bundled
+	 * scripts and the Page and island modules the Integrations add, from the same hydration decisions that emit
+	 * those modules, so a Page that renders on the server only adds none of its own imports, and a React island on
+	 * a Kita Page adds its island module. A module reached only through a Page's data, or a Page whose plan needs
+	 * its props, is discovered when it is first served, and the persisted vendor entries keep its packages for
+	 * later starts. Route handling owns the routes, so a pipeline that never initialized it plans none.
 	 */
 	public async planDevBrowserModules(): Promise<string[]> {
 		if (!this.router) return [];
-		const router = this.router;
+		const instancesByRenderer = new Map<IntegrationRenderer<unknown>, PlannedRouteInstance[]>();
+		for (const route of this.router.templateRoutes) {
+			if (route.role !== 'page') continue;
+			const renderer = this.routeRendererFactory.getPageRenderer(route.filePath) as IntegrationRenderer<unknown>;
+			instancesByRenderer.set(renderer, [
+				...(instancesByRenderer.get(renderer) ?? []),
+				{ routeFile: route.filePath, params: {}, query: {}, skipPropsHook: true, isRouteTemplate: true },
+			]);
+		}
 		const files = new Set<string>();
 		await this.runInRequestBuildScope(async () => {
-			const runtimeOrigin = this.runtime.origin;
-			const expansions = [
-				...(await router.listStaticGenerationRoutes({ runtimeOrigin })),
-				...(await router.listDynamicPagePathExpansions({ runtimeOrigin })),
-			];
-			const expanded = new Set(expansions.map((route) => route.templateRoute.filePath));
-			const instances: PlannedRouteInstance[] = [
-				...expansions.map((route) => ({ routeFile: route.templateRoute.filePath, params: route.params })),
-				...router.templateRoutes
-					.filter((route) => route.role === 'page' && !expanded.has(route.filePath))
-					.map((route) => ({ routeFile: route.filePath, skipPropsHook: true, isRouteTemplate: true })),
-			];
-			const instancesByRenderer = new Map<IntegrationRenderer<unknown>, PlannedRouteInstance[]>();
-			for (const instance of instances) {
-				const renderer = this.routeRendererFactory.getPageRenderer(
-					instance.routeFile,
-				) as IntegrationRenderer<unknown>;
-				instancesByRenderer.set(renderer, [...(instancesByRenderer.get(renderer) ?? []), instance]);
-			}
-			for (const [renderer, rendererInstances] of instancesByRenderer) {
-				const modules = await renderer.planBrowserModules(rendererInstances, {
+			for (const [renderer, instances] of instancesByRenderer) {
+				const modules = await renderer.planBrowserModules(instances, {
 					onRouteFailure: (instance, error) =>
-						appLogger.warn(
-							`[dev-transform] Could not plan ${instance.routeFile} for the browser graph scan; its browser modules are discovered on first load: ${error instanceof Error ? error.message : String(error)}`,
+						appLogger.debug(
+							`[dev-transform] ${instance.routeFile} does not plan without its data; its browser modules are discovered on first load: ${error instanceof Error ? error.message : String(error)}`,
 						),
 				});
 				for (const file of modules) files.add(file);

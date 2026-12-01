@@ -1115,6 +1115,45 @@ describe('DevTransformServer', () => {
 			expect(served.buildsAfterWarmup).toBe(0);
 		});
 
+		it('remembers a package first found when a module the scan did not reach is served, and builds it before the next start answers', async () => {
+			const rootDir = createWarmupApp('dev-transform-warmup-late-entry', ['scanned-lib', 'late-lib']);
+			const script = writeSource(
+				rootDir,
+				'src/app.script.ts',
+				"import { marker } from 'scanned-lib';\nexport const app = marker;\n",
+			);
+			const lateModule = writeSource(
+				rootDir,
+				'src/components/post-body.tsx',
+				"import { marker } from 'late-lib';\nexport const body = marker;\n",
+			);
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const first = new DevTransformServer({ appConfig: config });
+			await first.warmupBrowserGraph({ entryFiles: [script] });
+			const discovered = await first.tryHandleRequest(
+				new Request(`http://localhost${first.registerModule(lateModule)}`),
+			);
+			expect(discovered?.status).toBe(200);
+			expect(await discovered?.text()).toMatch(/\/assets\/vendors\/late-lib/u);
+
+			const restarted = new DevTransformServer({ appConfig: config });
+			const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
+			await restarted.warmupBrowserGraph({ entryFiles: [script] });
+			const buildsDuringWarmup = vendorBuildsUnder(bundle, rootDir);
+			const builtDuringWarmup = bundle.mock.calls.some(([options]) =>
+				Object.values((options as { entrypoints: Record<string, string> }).entrypoints).some((entry) =>
+					entry.includes(`${path.sep}late-lib${path.sep}`),
+				),
+			);
+			const served = await restarted.tryHandleRequest(
+				new Request(`http://localhost${restarted.registerModule(lateModule)}`),
+			);
+
+			expect(builtDuringWarmup).toBe(true);
+			expect(served?.status).toBe(200);
+			expect(vendorBuildsUnder(bundle, rootDir)).toBe(buildsDuringWarmup);
+		});
+
 		it('serves an unchanged module from the output the scan compiled, without compiling it again', async () => {
 			const rootDir = createWarmupApp('dev-transform-warmup-reuse', ['fixture-lib']);
 			const script = writeSource(

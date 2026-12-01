@@ -30,6 +30,8 @@ export type BrowserGraphCrawl = {
 type ModuleReading = {
 	entrySources: BrowserGraphEntrySource[];
 	children: BrowserModuleRef[];
+	/** The compile the reading was made from, which the server may serve while it is still current. */
+	compiled?: CompiledDevModule;
 	error?: string;
 };
 
@@ -174,7 +176,13 @@ export class BrowserGraphCrawler {
 			readers.add(browserModuleKey(resolved, variant));
 			this.readersOfInput.set(input, readers);
 		}
-		return { entrySources, children };
+		return { entrySources, children, compiled };
+	}
+
+	/** The compile a finished reading of `ref` was made from, or `undefined` when there is none. */
+	async compiledOutput(ref: BrowserModuleRef): Promise<CompiledDevModule | undefined> {
+		const reading = this.readings.get(browserModuleKey(ref.path, ref.variant));
+		return reading ? (await reading).compiled : undefined;
 	}
 }
 

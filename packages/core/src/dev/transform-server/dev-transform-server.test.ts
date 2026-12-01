@@ -158,12 +158,12 @@ describe('DevTransformServer', () => {
 			const started = Promise.withResolvers<void>();
 			const release = Promise.withResolvers<void>();
 			const transpile = vi
-				.spyOn(DevTransformBundler.prototype, 'transpileModule')
-				.mockImplementation(async () => {
+				.spyOn(DevTransformBundler.prototype, 'compileModule')
+				.mockImplementation(async (_modulePath, _variant, version) => {
 					const code = fs.readFileSync(sourcePath, 'utf8');
 					started.resolve();
 					await release.promise;
-					return { code };
+					return { code, contributor: undefined, inputs: [sourcePath], version };
 				});
 
 			const response = server.tryHandleRequest(new Request(`http://localhost${outputUrl}`));
@@ -236,14 +236,19 @@ describe('DevTransformServer', () => {
 			let active = 0;
 			let maxActive = 0;
 			const transpile = vi
-				.spyOn(DevTransformBundler.prototype, 'transpileModule')
-				.mockImplementation(async () => {
+				.spyOn(DevTransformBundler.prototype, 'compileModule')
+				.mockImplementation(async (_modulePath, _variant, version) => {
 					const attempt = ++attempts;
 					maxActive = Math.max(maxActive, ++active);
 					try {
 						started.resolve();
 						await release.promise;
-						return { code: `export const attempt = ${attempt};` };
+						return {
+							code: `export const attempt = ${attempt};`,
+							contributor: undefined,
+							inputs: [sourcePath],
+							version,
+						};
 					} finally {
 						active--;
 					}
@@ -1360,8 +1365,27 @@ describe('DevTransformServer', () => {
 			for (const modulePath of index.resolveKeys('entrypoint', choice)) server.invalidateSource(modulePath);
 			server.invalidateSource(choice);
 			const crawl = await server.ensureBrowserGraph([{ path: script }]);
+			const served = await server.tryHandleRequest(
+				new Request(`http://localhost${server.registerModule(script)}`),
+			);
 
 			expect(crawl.entrySources.map((source) => source.specifier)).toEqual(['lib-b']);
+			expect(await served?.text()).toMatch(/\/assets\/vendors\/lib-b/u);
+		});
+
+		it('serves a first-visit module from the compile its crawl made, compiling it once', async () => {
+			const rootDir = createWarmupApp('dev-transform-crawl-handoff', ['page-lib']);
+			const page = writeSource(rootDir, 'src/pages/index.ts', "export { marker } from 'page-lib';\n");
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+			await server.warmupBrowserGraph({ entryFiles: [] });
+			const compile = vi.spyOn(DevTransformBundler.prototype, 'compileModule');
+
+			await server.ensureBrowserGraph([{ path: page }]);
+			const served = await server.tryHandleRequest(new Request(`http://localhost${server.registerModule(page)}`));
+
+			expect(served?.status).toBe(200);
+			expect(compile).toHaveBeenCalledOnce();
 		});
 
 		it('compiles and crawls again with the plugins an Integration provides once its setup completes', async () => {

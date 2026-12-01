@@ -15,7 +15,12 @@ import { RESOLVED_ASSETS_DIR } from '../../constants.ts';
 import { compileStylesheetModule } from '../../assets/asset-processing-service/processors/stylesheet/stylesheet-module.ts';
 import { resolveWorkspacePackageWatchRoots } from '../../watchers/workspace-package-watch-roots.ts';
 import { resolveDevTransformModuleSourcePath, resolveDevTransformModuleUrl } from './dev-transform-url.ts';
-import { BrowserGraphCrawler, type BrowserGraphCrawl, type BrowserModuleRef } from './dev-browser-graph-scan.ts';
+import {
+	BrowserGraphCrawler,
+	browserModuleKey,
+	type BrowserGraphCrawl,
+	type BrowserModuleRef,
+} from './dev-browser-graph-scan.ts';
 import type { DevTransformBundleContributor } from './types.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 
@@ -385,13 +390,34 @@ export class DevTransformServer {
 	 * The closure is always walked: a module whose reading is done may still lead to a reading another crawl has not
 	 * finished, and only a finished walk of the whole closure says the graph holds its packages. A walk over cached
 	 * readings compiles nothing and builds nothing.
+	 *
+	 * The crawl's compile is served when it is still current, so a first visit compiles each module once. It is
+	 * current when it was requested for the source version a compile would ask for now, which an invalidation, a save
+	 * or a new server generation changes, and the same contributor owns the module. A reading that is not current, or
+	 * one an invalidation dropped while the crawl ran, is read again before the module is served. A module that does
+	 * not compile is compiled by the server, which reports the error. Every event that can change a
+	 * compile's output also drops the reading: an invalidation of the module or of a file its compile read, an
+	 * Integration finishing setup, and an install change.
 	 */
 	private async crawlAndTranspile(
 		sourcePath: string,
 		variant?: string,
 	): Promise<{ code: string; dependencies?: string[] }> {
-		await this.ensureBrowserGraph([{ path: sourcePath, variant }]);
-		return this.bundler.transpileModule(sourcePath, variant, this.sourceVersion(sourcePath));
+		const ref = { path: sourcePath, variant };
+		for (;;) {
+			const crawl = await this.ensureBrowserGraph([ref]);
+			if (crawl.unreadable.some(({ key }) => key === browserModuleKey(sourcePath, variant))) {
+				return this.bundler.transpileModule(sourcePath, variant, this.sourceVersion(sourcePath));
+			}
+			const compiled = await this.crawler.compiledOutput(ref);
+			if (
+				compiled?.version === this.sourceVersion(sourcePath) &&
+				compiled.contributor === this.bundler.selectContributor(path.resolve(sourcePath), variant)
+			) {
+				return this.bundler.rewriteCompiledModule(sourcePath, compiled);
+			}
+			this.crawler.forget(sourcePath);
+		}
 	}
 
 	/**

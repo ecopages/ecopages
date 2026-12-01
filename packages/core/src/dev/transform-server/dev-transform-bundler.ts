@@ -20,6 +20,8 @@ export type CompiledDevModule = {
 	contributor: DevTransformBundleContributor | undefined;
 	/** The module and every file its plugins inlined, which decide the output. */
 	inputs: readonly string[];
+	/** The source version the compile was requested for, when the caller gave one. */
+	version?: string;
 };
 
 /** A plugin that does nothing but carry the source version into the build request identity. */
@@ -141,6 +143,7 @@ export class DevTransformBundler {
 			code: fileSystem.readFileSync(outputPath),
 			contributor,
 			inputs: [normalized, ...new Set(inlinedInputs)],
+			version,
 		};
 	}
 

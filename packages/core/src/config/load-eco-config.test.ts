@@ -51,6 +51,24 @@ describe('resolveEcoConfigPath', () => {
 		expect(resolveEcoConfigPath({ cwd: tempDir })).toBe(customPath);
 	});
 
+	it('takes configFile over ECOPAGES_CONFIG_FILE, and the variable over eco.config.ts', () => {
+		for (const name of ['eco.config.ts', 'from-env.ts', 'from-option.ts']) {
+			fs.writeFileSync(path.join(tempDir, name), 'export default {}');
+		}
+		vi.stubEnv(ECOPAGES_CONFIG_FILE_ENV, 'from-env.ts');
+
+		expect(resolveEcoConfigPath({ cwd: tempDir, configFile: 'from-option.ts' })).toBe(
+			path.join(tempDir, 'from-option.ts'),
+		);
+		expect(resolveEcoConfigPath({ cwd: tempDir })).toBe(path.join(tempDir, 'from-env.ts'));
+	});
+
+	it('fails, naming <cwd>/eco.config.ts, when no config file exists', () => {
+		expect(() => resolveEcoConfigPath({ cwd: tempDir })).toThrow(
+			`Ecopages config file not found: ${path.join(tempDir, 'eco.config.ts')}`,
+		);
+	});
+
 	it('ignores the emitted config of an unnamed output directory', () => {
 		const emittedPath = path.join(tempDir, 'dist', 'server', 'eco.config.mjs');
 		fs.mkdirSync(path.dirname(emittedPath), { recursive: true });

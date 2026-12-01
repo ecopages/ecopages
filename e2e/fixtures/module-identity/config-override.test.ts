@@ -120,6 +120,7 @@ describe('ecopages build with a config other than eco.config.ts', () => {
 			const output = `${result.stdout}\n${result.stderr}`;
 
 			expect(result.status, output).not.toBe(0);
+			expect(output).toContain(`ecopages found no eco.config.ts in ${appDir}`);
 			expect(output).toContain('--config');
 		},
 	);

@@ -9,7 +9,8 @@ import { defineIntegration } from '../../plugins/define-integration.ts';
 import { StringMarkupRenderer } from '../../route-renderer/orchestration/string-markup-renderer.ts';
 import { DevTransformBundler } from './dev-transform-bundler.ts';
 import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
-import { browserModuleKey, collectBrowserGraphEntryFiles, scanBrowserGraphEntries } from './dev-browser-graph-scan.ts';
+import { BrowserGraphCrawler, collectBrowserGraphEntryFiles } from './dev-browser-graph-scan.ts';
+import { getStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
 import type { DevTransformBundleContributor } from './types.ts';
 
 const tempRoots: string[] = [];
@@ -63,11 +64,12 @@ async function scan(
 		contributors: options.contributors,
 		vendorRegistry: new DevTransformVendorRegistry({ appConfig }),
 	});
-	return scanBrowserGraphEntries({
+	const stylesheets = getStylesheetKinds(appConfig);
+	return new BrowserGraphCrawler({
 		projectRoot: rootDir,
-		entryFiles,
 		compileModule: (modulePath, variant) => bundler.compileModule(modulePath, variant),
-	});
+		isStylesheet: (modulePath) => stylesheets.isStylesheet(modulePath),
+	}).crawl(entryFiles.map((file) => ({ path: file })));
 }
 
 /** The scanned specifiers recorded from importers whose directory ends with `resolveDirTail`. */
@@ -98,13 +100,11 @@ describe('scanBrowserGraphEntries', () => {
 
 		expect(sourceLabels(result, 'src/scripts')).toEqual(['page-lib']);
 		expect(sourceLabels(result, 'src/lib')).toEqual(['nested-lib']);
-		expect([...result.modules.keys()]).toEqual(
-			expect.arrayContaining([script, path.join(rootDir, 'src/lib/widget.ts')]),
-		);
+		expect(result.modules).toEqual(expect.arrayContaining([script, path.join(rootDir, 'src/lib/widget.ts')]));
 		expect(result.unreadable).toEqual([]);
 	});
 
-	it('skips data files and type-only imports', async () => {
+	it('follows a project data file the server compiles, and skips type-only imports', async () => {
 		const rootDir = createAppRoot('dev-scan-server-only');
 		writePackage(rootDir, 'types-only-lib');
 		const script = write(
@@ -122,7 +122,7 @@ describe('scanBrowserGraphEntries', () => {
 		const result = await scan(rootDir, [script]);
 
 		expect(result.entrySources.map((source) => source.specifier)).toEqual(['page-lib']);
-		expect([...result.modules.keys()]).toEqual([script]);
+		expect(result.modules).toEqual([script, path.join(rootDir, 'src/data.json')]);
 	});
 
 	it('enumerates a bare import of a package data file, which the dev server vendors like any package file', async () => {
@@ -151,7 +151,7 @@ describe('scanBrowserGraphEntries', () => {
 		const result = await scan(rootDir, [script]);
 
 		expect(result.entrySources).toEqual([]);
-		expect([...result.modules.keys()]).not.toContain(path.join(rootDir, 'src/secret.server.ts'));
+		expect(result.modules).not.toContain(path.join(rootDir, 'src/secret.server.ts'));
 	});
 
 	it('enumerates the JSX runtime the compile adds, from the tsconfig or a pragma', async () => {
@@ -234,7 +234,7 @@ describe('scanBrowserGraphEntries', () => {
 		const result = await scan(rootDir, [script]);
 
 		expect(result.entrySources.map((source) => source.specifier)).toEqual(['worker-lib']);
-		expect([...result.modules.keys()]).toEqual(expect.arrayContaining([script, worker]));
+		expect(result.modules).toEqual(expect.arrayContaining([script, worker]));
 	});
 
 	it('stops at a workspace-linked package a bare import resolves to, which the vendor build bundles with its imports', async () => {
@@ -257,7 +257,7 @@ describe('scanBrowserGraphEntries', () => {
 		const result = await scan(rootDir, [script]);
 
 		expect(result.entrySources.map((source) => source.specifier)).toEqual(['@scan/shell']);
-		expect([...result.modules.keys()]).toEqual([script]);
+		expect(result.modules).toEqual([script]);
 	});
 
 	it('reports a module that does not compile and records no imports for it', async () => {
@@ -270,17 +270,47 @@ describe('scanBrowserGraphEntries', () => {
 		expect(result.entrySources).toEqual([]);
 	});
 
-	it('records the hash of each input the compile read, which the transform server compares against', async () => {
-		const rootDir = createAppRoot('dev-scan-hash');
+	it('follows every module the transform server compiles, such as a Markdown file an Integration owns', async () => {
+		const rootDir = createAppRoot('dev-scan-markdown');
 		const script = write(
 			rootDir,
-			'src/counter.script.ts',
-			"import { part } from 'page-lib';\nexport const count = () => part;\n",
+			'src/app.script.ts',
+			"import guide from './guide.md';\nexport const app = guide;\n",
 		);
+		const guide = write(rootDir, 'src/guide.md', '# Guide\n');
+		const contributor: DevTransformBundleContributor = {
+			ownsModule: (sourcePath) => sourcePath === guide,
+			getModulePlugins: async () => [
+				{
+					name: 'compiles-markdown-like',
+					setup(build) {
+						build.onLoad({ filter: /guide\.md$/u }, () => ({
+							contents: "import { part } from 'md-lib';\nexport default part;\n",
+							loader: 'js',
+						}));
+					},
+				},
+			],
+		};
+
+		const result = await scan(rootDir, [script], { contributors: [contributor] });
+
+		expect(result.modules).toContain(guide);
+		expect(sourceLabels(result, 'src')).toEqual(['md-lib']);
+	});
+
+	it('stops at a stylesheet, which the transform server compiles as CSS', async () => {
+		const rootDir = createAppRoot('dev-scan-stylesheet');
+		const script = write(
+			rootDir,
+			'src/app.script.ts',
+			"import styles from './card.css?inline';\nexport const app = styles;\n",
+		);
+		write(rootDir, 'src/card.css', '.card { color: red; }');
 
 		const result = await scan(rootDir, [script]);
 
-		expect(result.modules.get(browserModuleKey(script))?.inputHashes.get(script)).toBe(fileSystem.hash(script));
+		expect(result.modules).toEqual([script]);
 	});
 });
 

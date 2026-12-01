@@ -496,8 +496,16 @@ export class HmrManager implements IHmrManager {
 		this.buildInputIndex.unregister({ consumer: 'entrypoint', key: path.resolve(entrypointPath) });
 	}
 
+	/**
+	 * @remarks
+	 * Resolves once the vendor graph holds every package of the entrypoint's browser closure, so the render that
+	 * registers it sends HTML whose modules load without a vendor rebuild; see
+	 * {@link DevTransformServer.ensureBrowserGraph}.
+	 */
 	public async registerEntrypoint(entrypointPath: string): Promise<string> {
-		return this.registerDevTransformEntrypoint(entrypointPath, 'page').outputUrl;
+		const { normalized, outputUrl } = this.registerDevTransformEntrypoint(entrypointPath, 'page');
+		await this.devTransformServer.ensureBrowserGraph([{ path: normalized }]);
+		return outputUrl;
 	}
 
 	public resolveModuleUrl(specifier: string, importerPath: string): Promise<string> {
@@ -505,18 +513,19 @@ export class HmrManager implements IHmrManager {
 	}
 
 	/**
-	 * Scans the app's browser module graph and builds the complete vendor graph before the first response.
+	 * Crawls the Browser Scripts and builds the vendor graph before the first response.
 	 *
 	 * @remarks
-	 * Entry files are the `.script.` files under the app source; see
-	 * {@link DevTransformServer.warmupBrowserGraph}.
+	 * Entry files are the `.script.` files under the app source; see {@link DevTransformServer.warmupBrowserGraph}.
 	 */
 	public async warmupBrowserGraph(entryFiles: readonly string[]): Promise<void> {
 		await this.devTransformServer.warmupBrowserGraph({ entryFiles });
 	}
 
+	/** Registers a Browser Script and, as {@link registerEntrypoint} does, builds its closure's packages first. */
 	public async registerScriptEntrypoint(entrypointPath: string): Promise<ResolvedHmrEntrypoint> {
 		const { normalized, outputUrl, role } = this.registerDevTransformEntrypoint(entrypointPath, 'script');
+		await this.devTransformServer.ensureBrowserGraph([{ path: normalized }]);
 		return {
 			sourcePath: normalized,
 			outputPath: normalized,

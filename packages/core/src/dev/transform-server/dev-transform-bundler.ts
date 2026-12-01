@@ -66,15 +66,8 @@ export class DevTransformBundler {
 	 * @remarks
 	 * A stylesheet import is versioned by the output the development stylesheet service last produced for it, so an
 	 * edit to one of its `@import` partials gives the importer a new URL.
-	 *
-	 * @param enumeratedFrom - Set when the browser graph scan enumerated `sourcePath` and its source is unchanged
-	 * since; the vendor registry then fails an import that resolves to an entry it does not know.
 	 */
-	rewriteImports(
-		code: string,
-		sourcePath: string,
-		options?: { enumeratedFrom?: string },
-	): Promise<{ code: string; dependencies: string[] }> {
+	rewriteImports(code: string, sourcePath: string): Promise<{ code: string; dependencies: string[] }> {
 		const stylesheets = getDevelopmentStylesheetService(this.appConfig);
 		return rewriteModuleImports({
 			code,
@@ -82,10 +75,7 @@ export class DevTransformBundler {
 			srcDir: this.appConfig.absolutePaths.srcDir,
 			projectRoot: this.appConfig.rootDir,
 			extraModuleRoots: this.extraModuleRoots,
-			resolveVendorImport: (specifier) =>
-				this.vendorRegistry.resolveVendorImport(specifier, sourcePath, {
-					enumeratedFrom: options?.enumeratedFrom,
-				}),
+			resolveVendorImport: (specifier) => this.vendorRegistry.resolveVendorImport(specifier, sourcePath),
 			moduleVersion: (resolvedPath) => stylesheets.version(resolvedPath),
 		});
 	}
@@ -95,8 +85,8 @@ export class DevTransformBundler {
 	 * imports as written.
 	 *
 	 * @remarks
-	 * Every bare and project import stays external, so the output is this one module. The startup browser graph scan
-	 * reads the same output the server rewrites and serves, so the two agree on its imports.
+	 * Every bare and project import stays external, so the output is this one module. The browser graph crawl
+	 * reads the same compile the server rewrites and serves, so the two agree on its imports.
 	 */
 	async compileModule(sourcePath: string, variant?: string): Promise<CompiledDevModule> {
 		const normalized = path.resolve(sourcePath);
@@ -140,24 +130,16 @@ export class DevTransformBundler {
 	}
 
 	/** Rewrites the imports of a {@link compileModule} result to URLs, which is what the server serves. */
-	async rewriteCompiledModule(
-		sourcePath: string,
-		compiled: CompiledDevModule,
-		options?: { enumeratedFrom?: string },
-	): Promise<DevTransformBundleResult> {
+	async rewriteCompiledModule(sourcePath: string, compiled: CompiledDevModule): Promise<DevTransformBundleResult> {
 		const normalized = path.resolve(sourcePath);
-		const rewritten = await this.rewriteImports(compiled.code, normalized, options);
+		const rewritten = await this.rewriteImports(compiled.code, normalized);
 		return {
 			code: rewritten.code,
 			dependencies: [...new Set([...rewritten.dependencies, ...compiled.inputs.slice(1)])],
 		};
 	}
 
-	async transpileModule(
-		sourcePath: string,
-		variant?: string,
-		options?: { enumeratedFrom?: string },
-	): Promise<DevTransformBundleResult> {
-		return this.rewriteCompiledModule(sourcePath, await this.compileModule(sourcePath, variant), options);
+	async transpileModule(sourcePath: string, variant?: string): Promise<DevTransformBundleResult> {
+		return this.rewriteCompiledModule(sourcePath, await this.compileModule(sourcePath, variant));
 	}
 }

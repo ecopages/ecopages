@@ -107,14 +107,14 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 		assert.deepEqual(broadcasts, []);
 	});
 
-	test('registers explicit script entrypoints with dev transform URLs without blocking builds', async () => {
+	test('registers an explicit script entrypoint at its dev transform URL after compiling only it to crawl its imports', async () => {
 		const rootDir = createTempRoot('ecopages-hmr-contract-script-register');
 		const entrypointPath = writeSourceFile(rootDir, 'src/script.ts', 'console.log("hello");');
 		const { manager } = await createAt(rootDir);
 		const buildQueue = requireBuildQueue(manager.appConfig);
 		const buildCalls: string[] = [];
 		buildQueue.build = vi.fn(async (options) => {
-			buildCalls.push(options.entrypoints[0] as string);
+			buildCalls.push(...Object.values(options.entrypoints as Record<string, string>));
 			return createBuildSuccess({ outputs: [{ path: '/tmp/unused.js' }] });
 		});
 
@@ -122,7 +122,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 
 		assert.equal(resolved.outputUrl, `${DEV_TRANSFORM_URL_PREFIX}/script.js`);
 		assert.equal(resolved.outputPath, path.resolve(entrypointPath));
-		assert.deepEqual(buildCalls, []);
+		assert.deepEqual(buildCalls, [path.resolve(entrypointPath)]);
 	});
 
 	test('registering one script entrypoint does not rebuild previously watched script entrypoints', async () => {

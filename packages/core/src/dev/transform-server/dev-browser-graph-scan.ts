@@ -1,7 +1,7 @@
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 
-import { isServerOnlyModuleSpecifier, matchRoleSuffix } from '../../utils/file-roles.ts';
+import { matchRoleSuffix } from '../../utils/file-roles.ts';
 import { readBrowserImports } from './dev-transform-import-rewriter.ts';
 import type { CompiledDevModule } from './dev-transform-bundler.ts';
 import { resolveImporterDir } from './dev-transform-vendor-registry.ts';
@@ -12,28 +12,26 @@ export type BrowserGraphEntrySource = {
 	resolveDir: string;
 };
 
-/** One module the scan compiled, with the hash of every input its output depends on at that time. */
-export type ScannedBrowserModule = {
-	compiled: CompiledDevModule;
-	/** The hash of the module and of every file its plugins inlined, when the scan compiled it. */
-	inputHashes: ReadonlyMap<string, string>;
+/** A module the dev transform serves: its path, and its `eco-variant` when it is served in another compiled form. */
+export type BrowserModuleRef = {
+	path: string;
+	variant?: string;
 };
 
-/** The result of one scan of the app's browser module graph. */
-export type BrowserGraphScan = {
-	/** The bare-import sources the scan enumerated. */
+/** What one crawl found: the bare imports of the closure it walked, and the modules it could not compile. */
+export type BrowserGraphCrawl = {
 	entrySources: BrowserGraphEntrySource[];
-	/** Every module the scan compiled, keyed by {@link browserModuleKey}. */
-	modules: ReadonlyMap<string, ScannedBrowserModule>;
-	/** Modules that did not compile or whose imports could not be read, with the error; their imports are not enumerated. */
+	/** Every module of the closure, compiled now or by an earlier crawl, keyed by {@link browserModuleKey}. */
+	modules: readonly string[];
 	unreadable: readonly { key: string; error: string }[];
 };
 
-/** The source extensions the dev transform serves as browser modules. */
-const BROWSER_MODULE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.mdx']);
-
-/** How many modules the scan compiles at once. */
-const SCAN_CONCURRENCY = 16;
+/** One module's reading: the bare imports it records, the modules it leads to, or why it could not be read. */
+type ModuleReading = {
+	entrySources: BrowserGraphEntrySource[];
+	children: BrowserModuleRef[];
+	error?: string;
+};
 
 /** The key of one served module: its path, and its `eco-variant` when it is served in another compiled form. */
 export function browserModuleKey(modulePath: string, variant?: string): string {
@@ -41,107 +39,123 @@ export function browserModuleKey(modulePath: string, variant?: string): string {
 	return variant ? `${resolved}?${variant}` : resolved;
 }
 
+export type BrowserGraphCrawlerOptions = {
+	projectRoot: string;
+	/** The compile the dev transform serves, so the crawl reads the imports of what the browser receives. */
+	compileModule: (modulePath: string, variant?: string) => Promise<CompiledDevModule>;
+	/** Whether the transform server compiles a module as a stylesheet, which has no module imports to follow. */
+	isStylesheet: (modulePath: string) => boolean;
+};
+
 /**
- * Enumerates the bare package imports of the app's browser modules before the dev server answers.
+ * Walks the browser module closure of the modules the dev server serves and lists the bare imports in it.
  *
  * @remarks
- * Each module is compiled by `compileModule`, the compile the dev transform serves, with the plugins of the app
- * and of the contributor that owns the module, and its imports are read by `readBrowserImports`, which the
- * rewriter uses too. The scan therefore sees what the served module imports, whatever adds it: a JSX runtime of
- * the tsconfig, a pragma or an Integration's ownership transform, an MDX document's compiled expressions, or an
- * Integration plugin. Static imports, literal dynamic `import()` calls and module Worker URLs are followed through
- * project modules, with the variant a specifier names. The walk stops where the browser never reaches: a bare
- * specifier, whose imports the vendor build follows, linked workspace package included; a `.server.` Role Suffix;
- * and a project file that is not browser module source, such as a stylesheet or data file. Every bare import is
- * recorded as a vendor entry from the directory of the module that imports it.
+ * Each module is compiled by `compileModule`, the compile the dev transform serves, with the plugins of the app and
+ * of the contributor that owns it, and its imports are read by `readBrowserImports`, which the rewriter uses too. So
+ * the crawl sees what the served module imports, whatever adds it: a JSX runtime, an Integration's ownership
+ * transform, an MDX expression's dynamic import, a module Worker. The walk follows every project module the
+ * rewriter points the browser at, with the variant a specifier names, and stops where the transform server does not
+ * compile a module: a bare specifier, whose imports the vendor build follows, linked workspace package included, and
+ * a stylesheet, which the server compiles as CSS. Every bare import is recorded from the directory of the module that
+ * imports it.
  *
- * A module that does not compile, or whose imports cannot be read, is reported in `unreadable` and left out: its
- * imports are discovered when it is first served, and serving it reports the same error.
+ * Each module is compiled once until {@link forget} drops it; concurrent crawls that reach one module share its
+ * compile, and each crawl still walks the whole closure it starts from. A module that does not compile is reported
+ * in `unreadable` with no imports: serving it reports the same error, and an edit that fixes it drops its reading.
  */
-export async function scanBrowserGraphEntries(options: {
-	projectRoot: string;
-	entryFiles: readonly string[];
-	compileModule: (modulePath: string, variant?: string) => Promise<CompiledDevModule>;
-}): Promise<BrowserGraphScan> {
-	const entrySources = new Map<string, BrowserGraphEntrySource>();
-	const modules = new Map<string, ScannedBrowserModule>();
-	const unreadable: { key: string; error: string }[] = [];
-	const seen = new Set<string>();
-	let pending: { modulePath: string; variant?: string }[] = [];
-	const enqueue = (modulePath: string, variant?: string) => {
-		const key = browserModuleKey(modulePath, variant);
-		if (seen.has(key)) return;
-		seen.add(key);
-		pending.push({ modulePath: path.resolve(modulePath), variant });
-	};
-	for (const file of options.entryFiles) enqueue(file);
+export class BrowserGraphCrawler {
+	private readonly options: BrowserGraphCrawlerOptions;
+	private readonly readings = new Map<string, Promise<ModuleReading>>();
 
-	const scanModule = async ({ modulePath, variant }: { modulePath: string; variant?: string }) => {
-		if (!fileSystem.exists(modulePath)) return;
-		const sourceHash = fileSystem.hash(modulePath);
-		let compiled: CompiledDevModule;
-		let imports: ReturnType<typeof readBrowserImports>;
-		try {
-			compiled = await options.compileModule(modulePath, variant);
-			imports = readBrowserImports(compiled.code, modulePath, options.projectRoot);
-		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			unreadable.push({
-				key: browserModuleKey(modulePath, variant),
-				error: message.split('\n').slice(0, 3).join(' '),
-			});
-			return;
-		}
-		const inputHashes = new Map<string, string>([[modulePath, sourceHash]]);
-		for (const input of compiled.inputs.slice(1)) {
-			if (fileSystem.exists(input)) inputHashes.set(input, fileSystem.hash(input));
-		}
-		modules.set(browserModuleKey(modulePath, variant), { compiled, inputHashes });
+	constructor(options: BrowserGraphCrawlerOptions) {
+		this.options = options;
+	}
 
-		const resolveDir = resolveImporterDir(modulePath);
-		for (const { target } of imports.imports) {
-			if (!target) continue;
-			if (target.kind === 'vendor') {
-				entrySources.set(`${target.specifier}\0${resolveDir}`, { specifier: target.specifier, resolveDir });
-			} else if (isBrowserModuleSource(target.path)) {
-				enqueue(target.path, target.variant);
-			}
-		}
-		for (const worker of imports.workers) {
-			if (isBrowserModuleSource(worker.path)) enqueue(worker.path);
-		}
-	};
+	/** Whether a crawl has read `ref`, so its imports are in the graph unless it changed since. */
+	has(ref: BrowserModuleRef): boolean {
+		return this.readings.has(browserModuleKey(ref.path, ref.variant));
+	}
 
-	while (pending.length > 0) {
-		const wave = pending;
-		pending = [];
-		for (let start = 0; start < wave.length; start += SCAN_CONCURRENCY) {
-			await Promise.all(wave.slice(start, start + SCAN_CONCURRENCY).map(scanModule));
+	/** Drops the reading of a module and of its variants, so the next crawl that reaches it compiles it again. */
+	forget(modulePath: string): void {
+		const key = browserModuleKey(modulePath);
+		for (const readingKey of this.readings.keys()) {
+			if (readingKey === key || readingKey.startsWith(`${key}?`)) this.readings.delete(readingKey);
 		}
 	}
 
-	return { entrySources: [...entrySources.values()], modules, unreadable };
+	clear(): void {
+		this.readings.clear();
+	}
+
+	/** Walks the closure of `entries` and lists its bare imports. */
+	async crawl(entries: readonly BrowserModuleRef[]): Promise<BrowserGraphCrawl> {
+		const entrySources = new Map<string, BrowserGraphEntrySource>();
+		const unreadable: { key: string; error: string }[] = [];
+		const visited = new Set<string>();
+		let wave = [...entries];
+		while (wave.length > 0) {
+			const next: BrowserModuleRef[] = [];
+			await Promise.all(
+				wave.map(async (ref) => {
+					const key = browserModuleKey(ref.path, ref.variant);
+					if (visited.has(key)) return;
+					visited.add(key);
+					const reading = await this.read(ref, key);
+					if (reading.error !== undefined) unreadable.push({ key, error: reading.error });
+					for (const source of reading.entrySources) {
+						entrySources.set(`${source.specifier}\0${source.resolveDir}`, source);
+					}
+					next.push(...reading.children);
+				}),
+			);
+			wave = next;
+		}
+		return { entrySources: [...entrySources.values()], modules: [...visited], unreadable };
+	}
+
+	private read(ref: BrowserModuleRef, key: string): Promise<ModuleReading> {
+		let reading = this.readings.get(key);
+		if (!reading) {
+			reading = this.readModule(ref);
+			this.readings.set(key, reading);
+		}
+		return reading;
+	}
+
+	private async readModule({ path: modulePath, variant }: BrowserModuleRef): Promise<ModuleReading> {
+		const resolved = path.resolve(modulePath);
+		if (!fileSystem.exists(resolved)) return { entrySources: [], children: [] };
+		let imports: ReturnType<typeof readBrowserImports>;
+		try {
+			const compiled = await this.options.compileModule(resolved, variant);
+			imports = readBrowserImports(compiled.code, resolved, this.options.projectRoot);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			return { entrySources: [], children: [], error: message.split('\n').slice(0, 3).join(' ') };
+		}
+		const resolveDir = resolveImporterDir(resolved);
+		const entrySources: BrowserGraphEntrySource[] = [];
+		const children: BrowserModuleRef[] = [];
+		for (const { target } of imports.imports) {
+			if (!target) continue;
+			if (target.kind === 'vendor') entrySources.push({ specifier: target.specifier, resolveDir });
+			else if (!this.options.isStylesheet(target.path))
+				children.push({ path: target.path, variant: target.variant });
+		}
+		for (const worker of imports.workers) children.push({ path: worker.path });
+		return { entrySources, children };
+	}
 }
 
 /**
- * Whether a module is browser module source the dev transform may serve.
+ * Collects the Browser Scripts under the app source, which the `.script.` Role Suffix names: the modules the dev
+ * server crawls before its first response.
  *
  * @remarks
- * A `.server.` Role Suffix module never is. Stylesheets, data files and other non-JS imports stop the
- * walk: the stylesheet service and the vendor build own them.
- */
-function isBrowserModuleSource(resolvedPath: string): boolean {
-	return BROWSER_MODULE_EXTENSIONS.has(path.extname(resolvedPath)) && !isServerOnlyModuleSpecifier(resolvedPath);
-}
-
-/**
- * Collects the browser entry files the graph scan starts from: every Browser Script under the app source, which the
- * `.script.` Role Suffix names.
- *
- * @remarks
- * No Page module is an entry, so startup loads no Page and its cost does not grow with the number of Pages. A Page
- * or island module is found when it is first served, which may reload the page that one time, and the persisted
- * vendor entries keep its packages for later starts. A script created after the last scan joins on the next start.
+ * No Page module is crawled at startup, so startup loads no Page and its cost does not grow with the number of Pages.
+ * A Page or island module is crawled when a render registers it, before its HTML is sent.
  */
 export function collectBrowserGraphEntryFiles(options: { srcDir: string }): string[] {
 	if (!fileSystem.exists(options.srcDir)) return [];

@@ -15,8 +15,7 @@ import { RESOLVED_ASSETS_DIR } from '../../constants.ts';
 import { compileStylesheetModule } from '../../assets/asset-processing-service/processors/stylesheet/stylesheet-module.ts';
 import { resolveWorkspacePackageWatchRoots } from '../../watchers/workspace-package-watch-roots.ts';
 import { resolveDevTransformModuleSourcePath, resolveDevTransformModuleUrl } from './dev-transform-url.ts';
-import { browserModuleKey, scanBrowserGraphEntries, type BrowserGraphScan } from './dev-browser-graph-scan.ts';
-import type { CompiledDevModule } from './dev-transform-bundler.ts';
+import { BrowserGraphCrawler, type BrowserGraphCrawl, type BrowserModuleRef } from './dev-browser-graph-scan.ts';
 import type { DevTransformBundleContributor } from './types.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 
@@ -69,8 +68,7 @@ export class DevTransformServer {
 	private readonly extraModuleRoots: readonly string[];
 	private readonly stylesheetKinds: StylesheetKinds;
 	private readonly installStamp: DevTransformInstallStamp;
-	/** The browser graph scan of the current startup, or `undefined` before it ran or after it was invalidated. */
-	private browserGraphScan?: BrowserGraphScan;
+	private readonly crawler: BrowserGraphCrawler;
 
 	constructor(options: DevTransformServerOptions) {
 		this.appConfig = options.appConfig;
@@ -94,6 +92,11 @@ export class DevTransformServer {
 			contributors: this.contributors,
 			vendorRegistry: this.vendorRegistry,
 			extraModuleRoots: this.extraModuleRoots,
+		});
+		this.crawler = new BrowserGraphCrawler({
+			projectRoot: this.appConfig.rootDir,
+			compileModule: (modulePath, variant) => this.bundler.compileModule(modulePath, variant),
+			isStylesheet: (modulePath) => this.stylesheetKinds.isStylesheet(modulePath),
 		});
 	}
 
@@ -126,56 +129,44 @@ export class DevTransformServer {
 	}
 
 	/**
-	 * Scans the app's Browser Scripts and builds the vendor graph before the first response.
+	 * Crawls the Browser Scripts and builds the vendor graph before the first response.
 	 *
 	 * @remarks
-	 * The scan enumerates the bare imports of every entry file the caller provides, the `.script.` files under the
-	 * app source, and joins them with the entries the Integration
-	 * contributors declare and the previous process persisted. Every graph then builds once, so the first
-	 * response is served from that graph and no open page reloads for a package it holds; a package only a Page
-	 * or island module imports joins when that module is first served.
-	 *
-	 * The scan compiles each module with {@link DevTransformBundler.compileModule}, the compile the server serves,
-	 * and reads its imports as the rewriter does. A module served later whose inputs are unchanged since the scan,
-	 * and that the same contributor owns, is enumerated: the server rewrites the output the scan compiled, and an
-	 * import that resolves to an entry the graph does not have fails with the enumeration error instead of
-	 * rebuilding. Since both read one output, that error means a vendor resolution changed, not a scan gap. A
-	 * module that changed, or one the scan could not compile, may add entries when it is first served.
+	 * The graph holds the bare imports of the scripts' closure, the entries the Integration contributors declare and
+	 * the entries the previous process persisted, and every graph builds once. No Page module is crawled here: a
+	 * render crawls the modules it registers through {@link ensureBrowserGraph}, before its HTML is sent.
 	 */
 	async warmupBrowserGraph(options: { entryFiles: readonly string[] }): Promise<void> {
 		const startedAt = performance.now();
-		const scan = await scanBrowserGraphEntries({
-			projectRoot: this.appConfig.rootDir,
-			entryFiles: options.entryFiles,
-			compileModule: (modulePath, variant) => this.bundler.compileModule(modulePath, variant),
-		});
-		this.browserGraphScan = scan;
-		this.vendorRegistry.addEntrySources(scan.entrySources);
-		if (scan.unreadable.length > 0) {
+		const crawl = await this.crawler.crawl(options.entryFiles.map((file) => ({ path: file })));
+		this.vendorRegistry.addEntrySources(crawl.entrySources);
+		if (crawl.unreadable.length > 0) {
 			appLogger.warn(
-				`[dev-transform] The browser graph scan could not compile ${scan.unreadable.length} module(s); their package imports are discovered on first load:\n${scan.unreadable.map(({ key, error }) => `${key}: ${error}`).join('\n')}`,
+				`[dev-transform] The browser graph crawl could not compile ${crawl.unreadable.length} module(s); serving them reports the error:\n${crawl.unreadable.map(({ key, error }) => `${key}: ${error}`).join('\n')}`,
 			);
 		}
 		await this.vendorRegistry.prebuildGraphs();
 		appLogger.debug(
-			`[dev-transform] Browser graph warmup enumerated ${scan.entrySources.length} bare imports across ${scan.modules.size} modules (${scan.unreadable.length} unreadable) in ${Math.round(performance.now() - startedAt)} ms`,
+			`[dev-transform] Browser graph warmup enumerated ${crawl.entrySources.length} bare imports across ${crawl.modules.length} modules (${crawl.unreadable.length} unreadable) in ${Math.round(performance.now() - startedAt)} ms`,
 		);
 	}
 
 	/**
-	 * The output the scan compiled for a module, when it is still the output a compile would give: every input
-	 * hashes as it did, and the same contributor owns the module.
+	 * Crawls the closure of modules a render or a request is about to send to the browser and builds the vendor
+	 * graph until it holds every package in it.
+	 *
+	 * @remarks
+	 * The HMR manager calls it when a render registers an entrypoint, before the HTML that loads it is sent, and
+	 * {@link materialize} calls it for a module no crawl reached, such as a Page module a client navigation requests.
+	 * The page then loads from a graph that already holds its whole static closure, literal dynamic imports and
+	 * module Workers included, so a cold first visit does not reload and never holds two copies of a package. A
+	 * module crawled before costs a walk of its readings and no compile; a graph that already holds every package
+	 * does not build. Concurrent calls share module compiles and join one vendor build.
 	 */
-	private scannedCompile(sourcePath: string, variant?: string): CompiledDevModule | undefined {
-		const scanned = this.browserGraphScan?.modules.get(browserModuleKey(sourcePath, variant));
-		if (!scanned) return undefined;
-		if (scanned.compiled.contributor !== this.bundler.selectContributor(path.resolve(sourcePath), variant)) {
-			return undefined;
-		}
-		for (const [input, hash] of scanned.inputHashes) {
-			if (!fileSystem.exists(input) || fileSystem.hash(input) !== hash) return undefined;
-		}
-		return scanned.compiled;
+	async ensureBrowserGraph(modules: readonly BrowserModuleRef[]): Promise<BrowserGraphCrawl> {
+		const crawl = await this.crawler.crawl(modules);
+		await this.vendorRegistry.buildEntrySources(crawl.entrySources);
+		return crawl;
 	}
 
 	/**
@@ -249,6 +240,7 @@ export class DevTransformServer {
 			if (key === normalized || key.startsWith(`${normalized}?`)) this.cache.delete(key);
 		}
 		this.sourceGenerations.set(normalized, (this.sourceGenerations.get(normalized) ?? 0) + 1);
+		this.crawler.forget(normalized);
 	}
 
 	invalidateAll(): void {
@@ -256,7 +248,7 @@ export class DevTransformServer {
 		this.cache.clear();
 		this.failedSources.clear();
 		this.sourceGenerations.clear();
-		this.browserGraphScan = undefined;
+		this.crawler.clear();
 		this.vendorRegistry.invalidateAll();
 	}
 
@@ -371,6 +363,19 @@ export class DevTransformServer {
 		return variant ? `${normalizedSourcePath}?${variant}` : normalizedSourcePath;
 	}
 
+	/**
+	 * Transpiles a module after crawling its closure when no crawl reached it, so its packages are in the graph
+	 * before the browser receives it.
+	 */
+	private async crawlAndTranspile(
+		sourcePath: string,
+		variant?: string,
+	): Promise<{ code: string; dependencies?: string[] }> {
+		if (!this.crawler.has({ path: sourcePath, variant }))
+			await this.ensureBrowserGraph([{ path: sourcePath, variant }]);
+		return this.bundler.transpileModule(sourcePath, variant);
+	}
+
 	private async materialize(sourcePath: string, variant?: string): Promise<CacheEntry> {
 		const normalized = path.resolve(sourcePath);
 		const cacheKey = this.cacheKey(normalized, variant);
@@ -397,12 +402,9 @@ export class DevTransformServer {
 			sourceGeneration !== (this.sourceGenerations.get(normalized) ?? 0) ||
 			!fileSystem.exists(normalized) ||
 			fileSystem.hash(normalized) !== sourceHash;
-		const scanned = isStylesheet ? undefined : this.scannedCompile(normalized, variant);
 		const compile: Promise<{ code: string; dependencies?: string[] }> = isStylesheet
 			? this.compileStylesheet(normalized)
-			: scanned
-				? this.bundler.rewriteCompiledModule(normalized, scanned, { enumeratedFrom: normalized })
-				: this.bundler.transpileModule(normalized, variant);
+			: this.crawlAndTranspile(normalized, variant);
 		const promise = compile
 			.then((result) => {
 				if (isStale()) {

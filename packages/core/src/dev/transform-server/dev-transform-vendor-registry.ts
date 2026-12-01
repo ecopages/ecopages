@@ -33,6 +33,14 @@ const BROWSER_NODE_BUILTIN_GUARD_MARKER = '[browser-build] Node builtin';
 const VENDOR_GRAPH_QUIET_PERIOD_MS = 50;
 const VENDOR_GRAPH_RETRY_BACKOFF_MS = 2_000;
 const VENDOR_ENTRIES_FILE = 'dev-vendor-entries.json';
+/**
+ * The format of the persisted entries file.
+ *
+ * @remarks
+ * A file of another version is ignored, so a cache an older dev server wrote, with entries it should never have
+ * recorded such as a Page's server-only imports, cannot seed failing builds on every start.
+ */
+const VENDOR_ENTRIES_VERSION = 2;
 
 /** The bare subpaths of `@ecopages/core` that browser code imports, which core declares so generated modules reach them. */
 const CORE_BROWSER_SPECIFIERS = [
@@ -116,6 +124,7 @@ type VendorGraph = {
 };
 
 type PersistedVendorEntries = {
+	version: typeof VENDOR_ENTRIES_VERSION;
 	entries: { specifier: string; resolveDir: string; conditions: VendorGraphKey }[];
 };
 
@@ -210,25 +219,16 @@ export class DevTransformVendorRegistry {
 	 * A CommonJS entry is served with `module.exports` as its default export and no named exports, so the import
 	 * rewriter reads named imports of it from the default export.
 	 *
-	 * @param enumeratedFrom - Set when the browser graph scan enumerated `importer` and its source is unchanged
-	 * since. The vendor graph must then already contain the entry, so an import that resolves to an unknown entry
-	 * fails with the enumeration error instead of rebuilding the graph after the first response.
+	 * An import whose entry the graph does not hold, because no crawl reached it or its resolution changed since,
+	 * adds the entry and rebuilds the graph; the byte comparison of served files decides whether open pages reload.
 	 */
-	resolveVendorImport(
-		specifier: string,
-		importer: string,
-		options?: { enumeratedFrom?: string },
-	): Promise<VendorImport> {
-		return this.resolveVendorEntry(specifier, resolveImporterDir(importer), options?.enumeratedFrom);
+	resolveVendorImport(specifier: string, importer: string): Promise<VendorImport> {
+		return this.resolveVendorEntry(specifier, resolveImporterDir(importer));
 	}
 
-	private async resolveVendorEntry(
-		specifier: string,
-		resolveDir: string,
-		enumeratedFrom?: string,
-	): Promise<VendorImport> {
+	private async resolveVendorEntry(specifier: string, resolveDir: string): Promise<VendorImport> {
 		const entryPath = this.resolvePackageEntry(specifier, resolveDir);
-		const { graph, entry } = this.addEntry(specifier, resolveDir, entryPath, enumeratedFrom);
+		const { graph, entry } = this.addEntry(specifier, resolveDir, entryPath);
 		const build = await this.waitForBuildContaining(graph, entry.entryPath);
 		const error = build.errors.get(entry.entryPath);
 		if (error) {
@@ -294,10 +294,35 @@ export class DevTransformVendorRegistry {
 	 * when the browser requests it.
 	 */
 	addEntrySources(sources: readonly { specifier: string; resolveDir: string }[]): void {
+		this.addResolvedSources(sources);
+	}
+
+	/**
+	 * Adds the bare-import sources a crawl found and resolves once a build of each graph holds all of them.
+	 *
+	 * @remarks
+	 * A graph whose current build already holds every entry does not build again, so a crawl of a page seen before
+	 * costs no build. New entries of concurrent crawls join the same build through the quiet period of
+	 * {@link scheduleBuild}. A specifier that does not resolve is skipped; the module answers its own error when the
+	 * browser requests it.
+	 */
+	async buildEntrySources(sources: readonly { specifier: string; resolveDir: string }[]): Promise<void> {
+		await Promise.all(
+			this.addResolvedSources(sources).map(({ graph, entry }) =>
+				this.waitForBuildContaining(graph, entry.entryPath),
+			),
+		);
+	}
+
+	private addResolvedSources(
+		sources: readonly { specifier: string; resolveDir: string }[],
+	): { graph: VendorGraph; entry: VendorEntry }[] {
+		const added: { graph: VendorGraph; entry: VendorEntry }[] = [];
 		for (const { specifier, resolveDir } of sources) {
 			const resolved = resolveBarePackageBrowserEntry(this.appConfig.rootDir, specifier, resolveDir);
-			if (resolved) this.addEntry(specifier, resolveDir, resolved.path);
+			if (resolved) added.push(this.addEntry(specifier, resolveDir, resolved.path));
 		}
+		return added;
 	}
 
 	/**
@@ -361,16 +386,11 @@ export class DevTransformVendorRegistry {
 	 * @remarks
 	 * Entries are keyed by the resolved file, so importers that reach one file share its entry and URL; the first
 	 * specifier names the URL, and every specifier and directory pair is kept as a source of the entry.
-	 *
-	 * A new entry for an import the browser graph scan enumerated fails with the enumeration error, because the
-	 * scan should have produced it: the graph is complete before the first response, and only a change to the
-	 * source or the dependencies grows it afterwards.
 	 */
 	private addEntry(
 		specifier: string,
 		resolveDir: string,
 		entryPath: string,
-		enumeratedFrom?: string,
 	): { graph: VendorGraph; entry: VendorEntry } {
 		const graph = this.requireGraph(getVendorGraphKey(specifier));
 		const existing = graph.entries.get(entryPath);
@@ -381,15 +401,6 @@ export class DevTransformVendorRegistry {
 				existing.sources.push({ specifier, resolveDir });
 			}
 			return { graph, entry: existing };
-		}
-
-		if (enumeratedFrom) {
-			throw new Error(
-				`[dev-transform] The browser import "${specifier}" of ${enumeratedFrom} is not in the vendor graph built ` +
-					`from the declared browser entries. The module is unchanged since the startup scan, so the import ` +
-					`should have been enumerated; declare the package in the Integration's getVendorEntries, or report ` +
-					`the scan gap.`,
-			);
 		}
 
 		const entry: VendorEntry = {
@@ -789,8 +800,9 @@ export class DevTransformVendorRegistry {
 	 * Seeds the known entries from the previous dev process.
 	 *
 	 * @remarks
-	 * A specifier that no longer resolves from its directory, or now belongs to another graph, is skipped without
-	 * an error.
+	 * A file of another format version is ignored. A source whose directory no longer exists is skipped, since
+	 * resolving from a missing directory walks up to an ancestor's install and could seed a copy no importer uses.
+	 * A specifier that no longer resolves from its directory, or now belongs to another graph, is skipped too.
 	 */
 	private seedPersistedEntries(): void {
 		const file = this.resolveEntriesFile();
@@ -809,7 +821,7 @@ export class DevTransformVendorRegistry {
 		}
 
 		for (const { specifier, resolveDir, conditions } of persisted.entries) {
-			if (getVendorGraphKey(specifier) !== conditions) continue;
+			if (getVendorGraphKey(specifier) !== conditions || !fileSystem.exists(resolveDir)) continue;
 			const resolved = resolveBarePackageBrowserEntry(this.appConfig.rootDir, specifier, resolveDir);
 			if (resolved) this.addEntry(specifier, resolveDir, resolved.path);
 		}
@@ -821,12 +833,20 @@ export class DevTransformVendorRegistry {
 	 * The write is synchronous so it finishes before the build's waiters resume; a failed write only costs the
 	 * next process its seed, so it is logged at debug level.
 	 */
+	/**
+	 * Writes every known specifier and directory pair, except those of entries that failed on their own.
+	 *
+	 * @remarks
+	 * A failing entry would make the next start's first build fail and isolate every entry again before it answers.
+	 * An import of it still reaches the graph when a module that imports it is crawled or served.
+	 */
 	private persistEntries(): void {
 		const persisted: PersistedVendorEntries = {
+			version: VENDOR_ENTRIES_VERSION,
 			entries: [...this.graphs.values()].flatMap((graph) =>
-				[...graph.entries.values()].flatMap((entry) =>
-					entry.sources.map((source) => ({ ...source, conditions: graph.key })),
-				),
+				[...graph.entries.values()]
+					.filter((entry) => !graph.failed.has(entry.entryPath))
+					.flatMap((entry) => entry.sources.map((source) => ({ ...source, conditions: graph.key }))),
 			),
 		};
 		const contents = `${JSON.stringify(persisted, null, '\t')}\n`;
@@ -909,7 +929,14 @@ function createVendorGraph(key: VendorGraphKey, conditions: readonly string[]): 
 }
 
 function isPersistedVendorEntries(value: unknown): value is PersistedVendorEntries {
-	if (typeof value !== 'object' || value === null || !('entries' in value) || !Array.isArray(value.entries)) {
+	if (
+		typeof value !== 'object' ||
+		value === null ||
+		!('version' in value) ||
+		value.version !== VENDOR_ENTRIES_VERSION ||
+		!('entries' in value) ||
+		!Array.isArray(value.entries)
+	) {
 		return false;
 	}
 	return value.entries.every(

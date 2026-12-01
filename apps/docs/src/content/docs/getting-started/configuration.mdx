@@ -146,8 +146,8 @@ Ecopages now discovers the document shell and error pages semantically:
 </ApiField>
 
 <ApiField name="devPrewarmPaths" type="string[]" defaultValue="[]">
-	Routes such as `/` or `/docs` to render in the background when the development server starts, so the first visit is
-	fast.
+	Routes such as `/` or `/docs` to render in the background once the development server answers. Their Pages load,
+	and the packages their browser modules import are built, before their first visit, so that visit is fast.
 </ApiField>
 
 <ApiField name="devToolbar" type="DevToolbarConfig">

@@ -535,9 +535,9 @@ describe('DevTransformVendorRegistry', () => {
 		expect(await changed?.text()).toContain('release = 22');
 	});
 
-	it('errors on an unknown import of a module the graph scan enumerated', async () => {
-		const { rootDir, modules } = createAppRoot('dev-transform-vendor-strict');
-		for (const name of ['known-lib', 'unknown-lib']) {
+	it('adds an import the graph does not hold, such as one whose resolution changed, and serves it', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-late');
+		for (const name of ['known-lib', 'late-lib']) {
 			writePackage(
 				path.join(modules, name),
 				name,
@@ -548,39 +548,110 @@ describe('DevTransformVendorRegistry', () => {
 		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
 		const registry = new DevTransformVendorRegistry({ appConfig: config });
 		const importer = path.join(config.absolutePaths.srcDir, 'page.tsx');
-		fs.mkdirSync(path.dirname(importer), { recursive: true });
-		fs.writeFileSync(importer, 'export const page = 1;\n');
-		registry.addEntrySources([{ specifier: 'known-lib', resolveDir: path.dirname(importer) }]);
-		await registry.resolveVendorUrl('known-lib');
+		await registry.buildEntrySources([{ specifier: 'known-lib', resolveDir: path.dirname(importer) }]);
 
-		await expect(
-			registry.resolveVendorImport('unknown-lib', importer, { enumeratedFrom: importer }),
-		).rejects.toThrow(/unknown-lib[\s\S]*page\.tsx/);
+		const late = await registry.resolveVendorImport('late-lib', importer);
 
-		expect((await registry.resolveVendorImport('unknown-lib', importer)).url).toMatch(/unknown-lib\./);
+		expect(late.url).toMatch(/late-lib\./);
+		const response = await registry.tryHandleVendorRequest(late.url);
+		expect(response?.status).toBe(200);
+		expect([...(await readVendorGraph(registry, [late.url])).values()].join('\n')).toContain('late-lib-code');
 	});
 
-	it('reports the scan state of the module it enumerates for', async () => {
-		const { rootDir, modules } = createAppRoot('dev-transform-vendor-scan-state');
+	it('builds the sources a crawl found once, and not again when the build already holds them', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-crawl-sources');
 		writePackage(
-			path.join(modules, 'scanned-lib'),
-			'scanned-lib',
+			path.join(modules, 'page-lib'),
+			'page-lib',
 			{ type: 'module', module: 'index.js' },
-			{ 'index.js': "export const marker = 'scanned-lib-code';\n" },
+			{ 'index.js': "export const marker = 'page-lib-code';\n" },
 		);
 		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
 		const registry = new DevTransformVendorRegistry({ appConfig: config });
-		const importer = path.join(config.absolutePaths.srcDir, 'page.tsx');
-		fs.mkdirSync(path.dirname(importer), { recursive: true });
-		fs.writeFileSync(importer, 'export const page = 1;\n');
+		const sources = [{ specifier: 'page-lib', resolveDir: config.absolutePaths.srcDir }];
+		const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
 
-		registry.addEntrySources([{ specifier: 'scanned-lib', resolveDir: path.dirname(importer) }]);
+		await Promise.all([registry.buildEntrySources(sources), registry.buildEntrySources(sources)]);
+		await registry.buildEntrySources(sources);
 
-		expect(await registry.resolveVendorImport('scanned-lib', importer, { enumeratedFrom: importer })).toMatchObject(
-			{
-				commonJs: false,
-			},
+		expect(bundleCallsUnder(bundle, rootDir)).toBe(1);
+	});
+
+	it('ignores a persisted entries file of another format version', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-persisted-version');
+		writePackage(
+			path.join(modules, 'stale-lib'),
+			'stale-lib',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export const marker = 'stale-lib-code';\n" },
 		);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		fs.mkdirSync(config.absolutePaths.workDir, { recursive: true });
+		fs.writeFileSync(
+			path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json'),
+			JSON.stringify({ entries: [{ specifier: 'stale-lib', resolveDir: rootDir, conditions: 'module-first' }] }),
+		);
+		const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+
+		await registry.prebuildGraphs();
+
+		expect(bundleEntriesUnder(bundle, rootDir).flat()).not.toContainEqual(expect.stringContaining('stale-lib'));
+	});
+
+	it('does not persist an entry that failed on its own', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-persist-failed');
+		writePackage(
+			path.join(modules, 'good-lib'),
+			'good-lib',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export const marker = 'good-lib-code';\n" },
+		);
+		writePackage(
+			path.join(modules, 'bad-lib'),
+			'bad-lib',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export { missing } from './missing.js';\n" },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+
+		await Promise.allSettled([registry.resolveVendorUrl('good-lib'), registry.resolveVendorUrl('bad-lib')]);
+
+		const persisted = fs.readFileSync(path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json'), 'utf8');
+		expect(persisted).toContain('good-lib');
+		expect(persisted).not.toContain('bad-lib');
+	});
+
+	it('does not seed an entry whose importer directory no longer exists', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-persisted-gone');
+		writePackage(
+			path.join(modules, 'ancestor-lib'),
+			'ancestor-lib',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export const marker = 'ancestor-lib-code';\n" },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		fs.mkdirSync(config.absolutePaths.workDir, { recursive: true });
+		fs.writeFileSync(
+			path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json'),
+			JSON.stringify({
+				version: 2,
+				entries: [
+					{
+						specifier: 'ancestor-lib',
+						resolveDir: path.join(rootDir, 'packages', 'deleted', 'src'),
+						conditions: 'module-first',
+					},
+				],
+			}),
+		);
+		const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+
+		await registry.prebuildGraphs();
+
+		expect(bundleEntriesUnder(bundle, rootDir).flat()).not.toContainEqual(expect.stringContaining('ancestor-lib'));
 	});
 
 	function writePackage(dir: string, name: string, manifest: Record<string, unknown>, files: Record<string, string>) {
@@ -1028,6 +1099,7 @@ describe('DevTransformVendorRegistry', () => {
 			{ type: 'module', module: 'index.js' },
 			{ 'index.js': "export const marker = 'app-lib-code';\n" },
 		);
+		fs.mkdirSync(path.join(hostDir, 'src'), { recursive: true });
 		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
 		const previous = new DevTransformVendorRegistry({ appConfig: config });
 		const hostUrl = await previous.resolveVendorUrl('host-only-lib', path.join(hostDir, 'src', 'hydrate.js'));
@@ -1208,6 +1280,7 @@ describe('DevTransformVendorRegistry', () => {
 		fs.writeFileSync(
 			path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json'),
 			JSON.stringify({
+				version: 2,
 				entries: [
 					{ specifier: 'removed-lib', resolveDir: rootDir, conditions: 'module-first' },
 					{ specifier: 'kept-lib', resolveDir: rootDir, conditions: 'module-first' },

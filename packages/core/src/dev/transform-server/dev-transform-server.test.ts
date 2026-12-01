@@ -1154,24 +1154,124 @@ describe('DevTransformServer', () => {
 			expect(vendorBuildsUnder(bundle, rootDir)).toBe(buildsDuringWarmup);
 		});
 
-		it('serves an unchanged module from the output the scan compiled, without compiling it again', async () => {
-			const rootDir = createWarmupApp('dev-transform-warmup-reuse', ['fixture-lib']);
+		it('compiles an invalidated module again, even when the startup crawl compiled it', async () => {
+			const rootDir = createWarmupApp('dev-transform-warmup-invalidate', []);
+			const data = writeSource(rootDir, 'data.txt', 'before');
 			const script = writeSource(
 				rootDir,
-				'src/counter.script.ts',
-				"import { marker } from 'fixture-lib';\nexport const count = marker;\n",
+				'src/x.script.ts',
+				"import value from 'virtual:data';\nexport const v = value;\n",
+			);
+			const contributor: DevTransformBundleContributor = {
+				ownsModule: () => true,
+				getModulePlugins: async () => [
+					{
+						name: 'virtual-data',
+						setup(build) {
+							build.onResolve({ filter: /^virtual:data$/u }, () => ({ path: '\0virtual:data' }));
+							build.onLoad({ filter: /^\0virtual:data$/u }, () => ({
+								contents: `export default ${JSON.stringify(fs.readFileSync(data, 'utf8'))};`,
+								loader: 'js',
+							}));
+						},
+					},
+				],
+			};
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config, contributors: [contributor] });
+			await server.warmupBrowserGraph({ entryFiles: [script] });
+			const get = async () =>
+				(await server.tryHandleRequest(
+					new Request(`http://localhost${server.registerModule(script)}`),
+				))!.text();
+
+			expect(await get()).toContain('"before"');
+			fs.writeFileSync(data, 'after');
+			server.invalidateSource(script);
+
+			expect(await get()).toContain('"after"');
+		});
+
+		it("builds the packages of a module's closure before serving a module no crawl reached", async () => {
+			const rootDir = createWarmupApp('dev-transform-crawl-on-serve', ['page-lib', 'island-lib']);
+			const page = writeSource(
+				rootDir,
+				'src/pages/index.tsx',
+				"import { marker } from 'page-lib';\nexport const load = () => import('../components/island.ts');\nexport default marker;\n",
+			);
+			const island = writeSource(
+				rootDir,
+				'src/components/island.ts',
+				"import { marker } from 'island-lib';\nexport default marker;\n",
 			);
 			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
 			const server = new DevTransformServer({ appConfig: config });
-			const compile = vi.spyOn(DevTransformBundler.prototype, 'compileModule');
+			await server.warmupBrowserGraph({ entryFiles: [] });
+			const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
 
+			const pageResponse = await server.tryHandleRequest(
+				new Request(`http://localhost${server.registerModule(page)}`),
+			);
+			const buildsForPage = vendorBuildsUnder(bundle, rootDir);
+			const islandResponse = await server.tryHandleRequest(
+				new Request(`http://localhost${server.registerModule(island)}`),
+			);
+
+			expect(pageResponse?.status).toBe(200);
+			expect(islandResponse?.status).toBe(200);
+			expect(buildsForPage).toBe(1);
+			expect(vendorBuildsUnder(bundle, rootDir)).toBe(buildsForPage);
+		});
+
+		it('shares one vendor build between concurrent crawls of different pages', async () => {
+			const rootDir = createWarmupApp('dev-transform-crawl-concurrent', ['first-lib', 'second-lib']);
+			const first = writeSource(rootDir, 'src/pages/first.ts', "export { marker } from 'first-lib';\n");
+			const second = writeSource(rootDir, 'src/pages/second.ts', "export { marker } from 'second-lib';\n");
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+			await server.warmupBrowserGraph({ entryFiles: [] });
+			const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
+
+			await Promise.all([
+				server.ensureBrowserGraph([{ path: first }]),
+				server.ensureBrowserGraph([{ path: second }]),
+			]);
+
+			expect(vendorBuildsUnder(bundle, rootDir)).toBe(1);
+		});
+
+		it('adds and serves a package whose resolution changed after a crawl', async () => {
+			const rootDir = createWarmupApp('dev-transform-crawl-resolution', ['moved-lib']);
+			const source = "export { marker } from 'moved-lib';\n";
+			const script = writeSource(rootDir, 'src/widgets/app.script.ts', source);
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
 			await server.warmupBrowserGraph({ entryFiles: [script] });
+			const otherDir = path.join(rootDir, 'src', 'other');
+			writeSource(rootDir, 'src/other/app.script.ts', source);
+			writeSource(
+				rootDir,
+				'src/other/node_modules/moved-lib/package.json',
+				JSON.stringify({ name: 'moved-lib', version: '2.0.0', type: 'module', module: 'index.js' }),
+			);
+			writeSource(
+				rootDir,
+				'src/other/node_modules/moved-lib/index.js',
+				"export const marker = 'moved-lib-two';\n",
+			);
+			fs.rmSync(path.join(rootDir, 'src', 'widgets'), { recursive: true });
+			fs.symlinkSync(otherDir, path.join(rootDir, 'src', 'widgets'), 'dir');
+
 			const response = await server.tryHandleRequest(
 				new Request(`http://localhost${server.registerModule(script)}`),
 			);
+			const vendorUrl = (await response?.text())?.match(/['"](\/assets\/vendors\/[^'"]+)['"]/u)?.[1];
 
 			expect(response?.status).toBe(200);
-			expect(compile).toHaveBeenCalledOnce();
+			assert.ok(vendorUrl);
+			expect(
+				await (await server.tryHandleRequest(new Request(`http://localhost${vendorUrl}`)))?.text(),
+			).toContain('moved-lib-two');
 		});
 	});
 });

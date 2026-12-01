@@ -43,11 +43,11 @@ sources:
 
 `ecopages build` runs in three steps, each in its own process:
 
-1. **Prepare** (`prepareServerGraph`): the CLI runs the entry from source with `--prepare-server-graph`, and `app.start()` prepares from the config `createApp()` resolved instead of building: sets up the Processors, scans the Filesystem Routes and emits the server graph into `.dist.server-graph/staged/`, a hidden sibling of `dist/`, with `routes.json` beside it.
+1. **Prepare** (`prepareServerGraph`, run by the CLI's `prepare-server-graph.js` with the config the CLI resolves; the entry does not run): sets up the Processors, scans the Filesystem Routes and emits the server graph into `.dist.server-graph/staged/`, a hidden sibling of `dist/`, with `routes.json` beside it.
 2. **Build** (the emitted `app.mjs --build`, with no loader): `ServerStaticBuilder.build()` renders from that graph, the same modules `ecopages start` will run, and writes the rest of the server artifacts beside it.
 3. **Publish** (`publishServerGraph`, in the CLI after the build exits): moves the staged graph to `<distDir>/server/` when the build wrote its deploy manifest, and removes it otherwise.
 
-The source config and core loaded in step 1 never share an isolate with the graph's own bundled core. Step 1 runs the entry as `build` always has, with the global `require` and the View Reference preload; the graph in step 2 needs neither, since Rolldown gives each emitted module that calls `require` its own `createRequire(import.meta.url)`.
+The source config and core loaded in step 1 never share an isolate with the graph's own bundled core. Step 1 runs no app code but the config and what it imports, so `app.ts` is evaluated once per build, in step 2; Processor setup runs in both steps, since step 1 needs it for the virtual modules the graph compiles and step 2 for asset processing. The graph in step 2 needs no global `require`: Rolldown gives each emitted module that calls `require` its own `createRequire(import.meta.url)`.meta.url)`.
 
 ```mermaid
 flowchart TD

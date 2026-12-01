@@ -25,6 +25,7 @@ describe('@ecopages/core package exports', () => {
 				'./integration',
 				'./processor',
 				'./processor/contract',
+				'./server-graph',
 				'./view-reference',
 			].sort(),
 		);

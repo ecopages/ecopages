@@ -20,6 +20,7 @@ const nodeRequirePreload = import.meta.resolve('./node-require-preload.js');
 const tsxLoader = import.meta.resolve('tsx/esm');
 const viewReferencePreload = import.meta.resolve('./view-reference-preload.js');
 const viewReferencePreloadPath = path.fromFileUrl(viewReferencePreload);
+const prepareServerGraphScript = path.fromFileUrl(import.meta.resolve('./prepare-server-graph.js'));
 
 function getEnvFilePaths(nodeEnv) {
 	return getDevEnvFileNames(nodeEnv).filter((envFile) => fileSystem.exists(envFile));
@@ -232,15 +233,16 @@ function createSourceLaunchPlan(runtime, options, entryFile, args, envOverrides,
 }
 
 /**
- * Builds the two launches of `ecopages build` and `ecopages preview`: preparing the server graph from source, then
- * running the build from that graph.
+ * Builds the two launches of `ecopages build` and `ecopages preview`: preparing the server graph from the config
+ * the CLI chose, then running the build from that graph.
  *
  * @remarks
- * Preparing runs the entry from source with `--prepare-server-graph`, so the config `createApp()` resolves, from
- * `--config`, `ECOPAGES_CONFIG_FILE` or `createApp({ configFile })`, is the one the graph is built from. The build
- * then runs the emitted `app.mjs` like `ecopages start` does, with no loader, and with `ECOPAGES_CONFIG_FILE` pinned
- * to the graph's own `eco.config.mjs`, so the source config never loads beside the graph's core. `resultFile`
- * receives the prepared graph's directories (see `prepareServerGraph`).
+ * Preparing runs `prepare-server-graph.js` with the config the CLI resolves (`--config`, `ECOPAGES_CONFIG_FILE`, or
+ * `eco.config.ts`), with tsx and the global `require` on Node; it never runs the entry, so the build evaluates
+ * `app.ts` once, from the graph. The build then runs the emitted `app.mjs` like `ecopages start` does, with no
+ * loader. When the graph emitted a config, `ECOPAGES_CONFIG_FILE` is pinned to it, so the source config never loads
+ * beside the graph's core; otherwise it is cleared. `resultFile` receives the prepared graph's directories (see
+ * `prepareServerGraph`).
  *
  * @param {string[]} args - Arguments forwarded to the app entry, such as `--build`.
  * @param {object} options - CLI options (nodeEnv, runtime, port, etc.).
@@ -249,25 +251,37 @@ function createSourceLaunchPlan(runtime, options, entryFile, args, envOverrides,
  * @returns {{ prepare: { runtime: string, command: string, commandArgs: string[], envOverrides: object, env: object }, run: (serverDir: string) => { runtime: string, command: string, commandArgs: string[], envOverrides: object, env: object } }}
  */
 export function createServerGraphLaunchPlans(args, options, entryFile, resultFile) {
-	const resolvedOptions = { ...options, watch: false };
+	const resolvedOptions = options ?? {};
 	const resolvedEntryFile = entryFile ?? 'app.ts';
 	const { envOverrides, env } = buildLaunchEnv(resolvedOptions);
 	envOverrides.ECOPAGES_ENTRY_FILE = resolvedEntryFile;
 	env.ECOPAGES_ENTRY_FILE = resolvedEntryFile;
 	const runtime = detectRuntime(resolvedOptions);
-	const prepare = createSourceLaunchPlan(
-		runtime,
-		resolvedOptions,
-		resolvedEntryFile,
-		[...args, '--prepare-server-graph'],
-		envOverrides,
-		{ ...env, [SERVER_GRAPH_RESULT_ENV]: resultFile },
-	);
+	const prepareEnv = { ...env, [SERVER_GRAPH_RESULT_ENV]: resultFile };
+	const prepare =
+		runtime === 'node'
+			? {
+					runtime,
+					command: process.execPath,
+					commandArgs: ['--import', nodeRequirePreload, '--import', tsxLoader, prepareServerGraphScript],
+					envOverrides,
+					env: prepareEnv,
+				}
+			: {
+					runtime,
+					command: 'bun',
+					commandArgs: ['run', prepareServerGraphScript],
+					envOverrides,
+					env: prepareEnv,
+				};
 	const run = (serverDir) => {
 		const appEntry = path.join(serverDir, SERVER_BUNDLE_FILENAME);
 		const emittedConfig = path.join(serverDir, EMITTED_ECO_CONFIG_FILENAME);
-		const runOverrides = { ...envOverrides, ECOPAGES_CONFIG_FILE: emittedConfig };
-		const runEnv = { ...env, ECOPAGES_CONFIG_FILE: emittedConfig };
+		const { ECOPAGES_CONFIG_FILE: _overrideConfig, ...otherOverrides } = envOverrides;
+		const { ECOPAGES_CONFIG_FILE: _envConfig, ...otherEnv } = env;
+		const pinned = fileSystem.exists(emittedConfig) ? { ECOPAGES_CONFIG_FILE: emittedConfig } : {};
+		const runOverrides = { ...otherOverrides, ...pinned };
+		const runEnv = { ...otherEnv, ...pinned };
 		return runtime === 'node'
 			? {
 					runtime,

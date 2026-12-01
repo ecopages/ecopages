@@ -40,7 +40,7 @@ sequenceDiagram
     L->>L: find dist/server/manifest.json, assert config identity
     L-->>P: run dist/server/app.mjs
   else build, preview
-    L-->>P: the entry with tsx and --prepare-server-graph, then the staged app.mjs --build
+    L-->>P: prepare-server-graph.js with tsx, then the staged app.mjs --build
   else dev, types
     L-->>P: run the entry file with tsx and the view reference preload
   end
@@ -56,12 +56,12 @@ sequenceDiagram
 | Command | Entry argument | Process |
 | --- | --- | --- |
 | `dev`, `dev:watch` | `--dev` | `app.ts` (or `--entry-file`) through tsx and the preloads; `dev:watch` adds the runtime's `--watch` |
-| `build` | `--build` | the entry, run from source with `--prepare-server-graph`, emits the server graph into `.dist.server-graph/staged/`, beside `dist/`, then the staged `app.mjs` runs the build from it; `--keep-going` is forwarded |
+| `build` | `--build` | `prepare-server-graph.js` emits the server graph from the config the CLI resolves into `.dist.server-graph/staged/`, beside `dist/`, then the staged `app.mjs` runs the build from it; `--keep-going` is forwarded |
 | `preview` | `--preview` | the same steps as `build`, then `<distDir>/server/app.mjs --preview --serve-only` as `start` launches it, or the entry with `--serve-only` for a static-only build; `--serve-only` or `ECOPAGES_PREVIEW_SERVE_ONLY` (`isPreviewServeOnly`, read from the environment the app would get) skips the build |
 | `types` | none | `@ecopages/core/config/write-types`, which loads the config so Processors write their types, then exits |
 | `start` | none | `dist/server/app.mjs` of the one build directory, or `--dist-dir`; no source is loaded |
 
-`build` and `preview` use `createServerGraphLaunchPlans()`: a prepare launch, which runs the entry from source as `build` used to (the same preloads) with `--prepare-server-graph`, so `app.start()` prepares from the config `createApp()` resolved, whether it came from `--config`, `ECOPAGES_CONFIG_FILE` or `createApp({ configFile })`, and writes the staged graph's directories to the file named by `ECOPAGES_SERVER_GRAPH_RESULT`; and a run launch of the staged `app.mjs` with no loader, as `start` runs it, with `ECOPAGES_CONFIG_FILE` pinned to the graph's `eco.config.mjs`. In a running graph its own `eco.config.mjs` also takes precedence over a `configFile` passed to `createApp()`, which names the source it was built from (`resolveEcoConfigPath`). After the run exits, the parent calls `publishServerGraph()`, which moves the graph to `<distDir>/server/` when the build wrote its deploy manifest and removes it otherwise; a failed build removes it. Why: the build renders with exactly the modules `start` serves, and the source core never shares an isolate with the graph's bundled core. See [Build pipeline](/dev/build-pipeline).
+`build` and `preview` use `createServerGraphLaunchPlans()`: a prepare launch of `prepare-server-graph.js` (tsx and the global `require` on Node), which loads the config the CLI resolves (`--config`, `ECOPAGES_CONFIG_FILE` or `eco.config.ts`), never runs the entry, and writes the staged graph's directories to the file named by `ECOPAGES_SERVER_GRAPH_RESULT`; and a run launch of the staged `app.mjs` with no loader, as `start` runs it, with `ECOPAGES_CONFIG_FILE` pinned to the graph's `eco.config.mjs` when the graph emitted one, and cleared otherwise. So `ecopages build` evaluates `app.ts` once. The graph records the source config it was built from, and a `configFile` passed to `createApp()` in a running graph must name that file; another one fails, naming both (`resolveEcoConfigPath`). After the run exits, the parent calls `publishServerGraph()`, which moves the graph to `<distDir>/server/` when the build wrote its deploy manifest and removes it otherwise; a failed build removes it. Why: the build renders with exactly the modules `start` serves, and the source core never shares an isolate with the graph's bundled core. See [Build pipeline](/dev/build-pipeline).
 
 `preview` runs that build and publication (`buildServerGraph()`), then a separate process that serves the output (`runPreviewCommand()`): the published graph launched by `createLaunchPlan()` in `start` mode with the known `--dist-dir` and `--preview --serve-only`, which serves the static export in `dist/client/` and no API route, as preview always has, or, when the build needed no server and left no graph, the entry with `--serve-only`, which serves the static output. Why: a killed preview leaves a published build, never a staged one.
 

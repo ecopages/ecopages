@@ -48,47 +48,69 @@ describe('launch-plan', () => {
 	}
 
 	describe('createServerGraphLaunchPlans', () => {
-		it.each(['node', 'bun'] as const)(
-			'prepares the graph by running the entry from source, then runs the emitted app entry, on %s',
-			(runtime) => {
-				const { prepare, run } = createServerGraphLaunchPlans(
-					['--build'],
-					{ runtime, nodeEnv: 'production', configFile: 'site.config.ts' },
-					'server.ts',
-					'/tmp/prepared.json',
-				);
-				const build = run('/app/.dist.server-graph/staged');
+		const prepareScript = path.fromFileUrl(import.meta.resolve('./prepare-server-graph.js'));
 
-				expect(prepare.env[SERVER_GRAPH_RESULT_ENV]).toBe('/tmp/prepared.json');
-				expect(prepare.env.ECOPAGES_CONFIG_FILE).toBe(path.resolve('site.config.ts'));
-				expect(prepare.commandArgs.slice(-3)).toEqual(['server.ts', '--build', '--prepare-server-graph']);
-				expect(build.commandArgs).toContain(
-					path.join('/app/.dist.server-graph/staged', SERVER_BUNDLE_FILENAME),
-				);
-				expect(build.commandArgs.at(-1)).toBe('--build');
-				expect(build.env[SERVER_GRAPH_RESULT_ENV]).toBeUndefined();
-				expect(build.env.ECOPAGES_CONFIG_FILE).toBe(
-					path.join('/app/.dist.server-graph/staged', 'eco.config.mjs'),
-				);
-				expect(build.envOverrides.ECOPAGES_CONFIG_FILE).toBe(
-					path.join('/app/.dist.server-graph/staged', 'eco.config.mjs'),
-				);
-				if (runtime === 'node') {
-					expect(prepare.commandArgs.slice(0, 6)).toEqual([
-						'--import',
-						nodeRequirePreload,
-						'--import',
-						tsxLoader,
-						'--import',
-						viewReferencePreload,
-					]);
-					expect(build.commandArgs).not.toContain('--import');
-				} else {
-					expect(prepare.commandArgs.slice(0, 3)).toEqual(['run', '--preload', viewReferencePreloadPath]);
-					expect(build.commandArgs[0]).toBe('run');
+		it.each(['node', 'bun'] as const)(
+			'prepares the graph from the config the CLI chose without running the entry, then runs the emitted app entry, on %s',
+			(runtime) => {
+				const tempDir = fs.mkdtempSync(path.join(tmpdir(), 'ecopages-graph-launch-'));
+				const serverDir = path.join(tempDir, 'staged');
+				fs.mkdirSync(serverDir, { recursive: true });
+				fs.writeFileSync(path.join(serverDir, 'eco.config.mjs'), 'export default {};\n');
+				try {
+					const { prepare, run } = createServerGraphLaunchPlans(
+						['--build'],
+						{ runtime, nodeEnv: 'production', configFile: 'site.config.ts' },
+						'server.ts',
+						'/tmp/prepared.json',
+					);
+					const build = run(serverDir);
+
+					expect(prepare.env[SERVER_GRAPH_RESULT_ENV]).toBe('/tmp/prepared.json');
+					expect(prepare.env.ECOPAGES_CONFIG_FILE).toBe(path.resolve('site.config.ts'));
+					expect(prepare.env.ECOPAGES_ENTRY_FILE).toBe('server.ts');
+					expect(prepare.commandArgs.at(-1)).toBe(prepareScript);
+					expect(prepare.commandArgs).not.toContain('server.ts');
+					expect(build.commandArgs).toContain(path.join(serverDir, SERVER_BUNDLE_FILENAME));
+					expect(build.commandArgs.at(-1)).toBe('--build');
+					expect(build.env[SERVER_GRAPH_RESULT_ENV]).toBeUndefined();
+					expect(build.env.ECOPAGES_CONFIG_FILE).toBe(path.join(serverDir, 'eco.config.mjs'));
+					if (runtime === 'node') {
+						expect(prepare.commandArgs).toEqual([
+							'--import',
+							nodeRequirePreload,
+							'--import',
+							tsxLoader,
+							prepareScript,
+						]);
+						expect(build.commandArgs).not.toContain('--import');
+					} else {
+						expect(prepare.commandArgs).toEqual(['run', prepareScript]);
+						expect(build.commandArgs[0]).toBe('run');
+					}
+				} finally {
+					fs.rmSync(tempDir, { recursive: true, force: true });
 				}
 			},
 		);
+
+		it('pins ECOPAGES_CONFIG_FILE in the run step only when the graph emitted a config', () => {
+			const tempDir = fs.mkdtempSync(path.join(tmpdir(), 'ecopages-graph-launch-'));
+			try {
+				const { run } = createServerGraphLaunchPlans(
+					['--build'],
+					{ runtime: 'node', nodeEnv: 'production', configFile: 'site.config.ts' },
+					'app.ts',
+					'/tmp/prepared.json',
+				);
+				const build = run(tempDir);
+
+				expect(build.env.ECOPAGES_CONFIG_FILE).toBeUndefined();
+				expect(build.envOverrides.ECOPAGES_CONFIG_FILE).toBeUndefined();
+			} finally {
+				fs.rmSync(tempDir, { recursive: true, force: true });
+			}
+		});
 	});
 
 	it('buildEnvOverrides maps CLI options onto environment variables', () => {

@@ -30,6 +30,11 @@ export type ServerGraphBuildOptions = {
 	appRoot: string;
 	/** Id written into the graph's copy of core and shared with the other manifests. */
 	buildId?: string;
+	/**
+	 * The source config the graph is built from, relative to the graph's directory, written into its copy of core so a
+	 * `createApp({ configFile })` naming another file fails instead of being ignored.
+	 */
+	sourceConfig?: string;
 	integrations: readonly { name: string; extensions: readonly string[]; compilesPageModules: boolean }[];
 	/** Called with each view the entry imports, so the build can record the explicit views it must prepare. */
 	onViewReference?: (file: string) => void;
@@ -186,7 +191,7 @@ function createServerGraphMetadataPlugin(options: ServerGraphBuildOptions): Roll
 			if (!isEmittedServerGraphModule(id)) return null;
 			return [
 				"import { fileURLToPath } from 'node:url';",
-				`export const emittedServerGraph = { serverDir: fileURLToPath(${GRAPH_ROOT_URL_PLACEHOLDER}), buildId: ${JSON.stringify(options.buildId)} };`,
+				`export const emittedServerGraph = { serverDir: fileURLToPath(${GRAPH_ROOT_URL_PLACEHOLDER}), buildId: ${JSON.stringify(options.buildId)}, sourceConfig: ${JSON.stringify(options.sourceConfig)} };`,
 				'',
 			].join('\n');
 		},

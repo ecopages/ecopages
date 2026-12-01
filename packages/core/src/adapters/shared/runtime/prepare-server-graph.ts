@@ -1,6 +1,8 @@
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
+import { loadEcoPagesConfig } from '../../../config/load-eco-config.ts';
+import { DEFAULT_ECO_CONFIG_FILENAME, resolveEcoConfigPath } from '../../../config/resolve-eco-config-path.ts';
 import { resolveEntryFile } from '../../../utils/resolve-entry-file.ts';
 import { RouteRegistry } from '../../../router/server/route-registry.ts';
 import { requireAppRuntime } from '../../../utils/app-runtime.ts';
@@ -21,9 +23,8 @@ import {
  * Emits the production server graph from source, for a build that then renders from it in another process.
  *
  * @remarks
- * Runs in its own process, the entry run from source with the config `createApp()` resolved, so `--config`,
- * `ECOPAGES_CONFIG_FILE` and `createApp({ configFile })` all reach it. The graph bundles its own core, so the
- * source core loaded here must never share an isolate with it. The graph lands in a staging directory beside `<distDir>` (`serverGraphStagingDir`),
+ * Runs in its own process with the config the CLI chose, and never runs the entry. The graph bundles its own core,
+ * so the source core loaded here must never share an isolate with it. The graph lands in a staging directory beside `<distDir>` (`serverGraphStagingDir`),
  * outside the directory the build empties. The route list and the declared `serverFiles` are written beside it, so
  * the build registers the same routes, and a file the config's imports read while the build loads the config is
  * already there. The CLI
@@ -71,11 +72,29 @@ export async function prepareServerGraph(options: {
 }
 
 /**
- * Prepares the server graph for the entry the CLI runs with `--prepare-server-graph`, and writes where it went to
- * the file `ECOPAGES_SERVER_GRAPH_RESULT` names.
+ * Loads the config the `ecopages` CLI chose: `--config`, `ECOPAGES_CONFIG_FILE`, or `eco.config.ts`.
+ *
+ * @remarks
+ * Under the CLI the config is a file the CLI resolves, so preparing never runs the entry: `app.ts` is evaluated once
+ * per build, by the graph. A `createApp({ configFile })` naming another file fails when the graph runs.
  */
-export async function runServerGraphPreparation(appConfig: EcoPagesAppConfig): Promise<void> {
+async function loadCliConfig(): Promise<EcoPagesAppConfig> {
+	const configFile = resolveEcoConfigPath({ required: false });
+	if (!configFile) {
+		throw new Error(
+			`ecopages found no ${DEFAULT_ECO_CONFIG_FILENAME} in ${path.cwd()}. Pass --config <file> or set ECOPAGES_CONFIG_FILE: under the ecopages CLI the config is the file the CLI resolves, and createApp({ configFile }) does not choose it.`,
+		);
+	}
+	return await loadEcoPagesConfig({ configFile, globalScriptResolution: 'browser-build' });
+}
+
+/**
+ * Prepares the server graph from the config the CLI chose, for `ecopages build` and `ecopages preview`, and writes
+ * where it went to the file `ECOPAGES_SERVER_GRAPH_RESULT` names.
+ */
+export async function runServerGraphPreparation(): Promise<void> {
 	const resultFile = process.env[SERVER_GRAPH_RESULT_ENV];
 	if (!resultFile) throw new Error(`${SERVER_GRAPH_RESULT_ENV} must name the file that receives the prepared graph.`);
+	const appConfig = await loadCliConfig();
 	writePreparedServerGraph(resultFile, await prepareServerGraph({ appConfig, entryFile: resolveEntryFile() }));
 }

@@ -11,6 +11,8 @@ export type EmittedServerGraph = {
 	serverDir: string;
 	/** Id shared with the other manifests of the same build. */
 	buildId?: string;
+	/** The source config the graph was built from, relative to `serverDir`. */
+	sourceConfig?: string;
 };
 
 export const emittedServerGraph = undefined as EmittedServerGraph | undefined;

@@ -96,25 +96,61 @@ describe('resolveEcoConfigPath', () => {
 			expect(resolveEcoConfigPath({ cwd: tempDir })).toBe(sourcePath);
 		});
 
-		it('prefers the emitted config of the running server graph over the configFile createApp names', () => {
+		it('takes the emitted config of the running server graph when createApp names the file it was built from', () => {
 			process.argv[1] = path.join(tempDir, 'server.js');
 			expect(
 				resolveEcoConfigPathFromServerBundle(
-					{ cwd: tempDir, configFile: sourcePath },
+					{ cwd: tempDir, configFile: 'eco.config.ts' },
 					path.dirname(emittedPath),
+					sourcePath,
 				),
 			).toBe(emittedPath);
 		});
 
-		it('takes ECOPAGES_CONFIG_FILE over the configFile createApp names in a running server graph', () => {
+		it("accepts the running graph's own emitted config as configFile", () => {
 			process.argv[1] = path.join(tempDir, 'server.js');
-			vi.stubEnv(ECOPAGES_CONFIG_FILE_ENV, emittedPath);
 			expect(
 				resolveEcoConfigPathFromServerBundle(
-					{ cwd: tempDir, configFile: sourcePath },
+					{ cwd: tempDir, configFile: emittedPath },
 					path.dirname(emittedPath),
+					sourcePath,
 				),
 			).toBe(emittedPath);
+		});
+
+		it('fails, naming both files, when createApp names another config than the graph was built from', () => {
+			process.argv[1] = path.join(tempDir, 'server.js');
+			const otherPath = path.join(tempDir, 'site.config.ts');
+			fs.writeFileSync(otherPath, 'export default {}');
+
+			expect(() =>
+				resolveEcoConfigPathFromServerBundle(
+					{ cwd: tempDir, configFile: 'site.config.ts' },
+					path.dirname(emittedPath),
+					sourcePath,
+				),
+			).toThrow(/site\.config\.ts.*eco\.config\.ts.*--config/su);
+		});
+
+		it('fails on a mismatch even when the run step pinned ECOPAGES_CONFIG_FILE to the emitted config', () => {
+			process.argv[1] = path.join(tempDir, 'server.js');
+			vi.stubEnv(ECOPAGES_CONFIG_FILE_ENV, emittedPath);
+
+			expect(() =>
+				resolveEcoConfigPathFromServerBundle(
+					{ cwd: tempDir, configFile: 'site.config.ts' },
+					path.dirname(emittedPath),
+					sourcePath,
+				),
+			).toThrow(/site\.config\.ts/u);
+		});
+
+		it('honours createApp({ configFile }) outside a server graph, for programmatic hosts', () => {
+			process.argv[1] = path.join(tempDir, 'host.js');
+			const otherPath = path.join(tempDir, 'site.config.ts');
+			fs.writeFileSync(otherPath, 'export default {}');
+
+			expect(resolveEcoConfigPath({ cwd: tempDir, configFile: 'site.config.ts' })).toBe(otherPath);
 		});
 
 		it('still honors ECOPAGES_CONFIG_FILE', () => {

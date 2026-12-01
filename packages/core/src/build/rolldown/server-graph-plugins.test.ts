@@ -203,12 +203,17 @@ describe('createServerGraphPlugins', () => {
 			"import { emittedServerGraph } from './node_modules/@ecopages/core/src/deployment/emitted-deployment.ts';\nexport default emittedServerGraph;\n",
 		);
 
-		const files = await buildGraph(root, { app: path.join(root, 'app.ts') }, graphOptions(root));
+		const files = await buildGraph(
+			root,
+			{ app: path.join(root, 'app.ts') },
+			graphOptions(root, { sourceConfig: '../site.config.ts' }),
+		);
 		const app = await import(path.toFileUrl(path.join(root, 'out', fileFor(files, 'app'))).href);
 
 		expect(app.default).toEqual({
 			serverDir: `${path.toNative(path.join(root, 'out'))}${path.sep}`,
 			buildId: 'build-1',
+			sourceConfig: '../site.config.ts',
 		});
 	});
 

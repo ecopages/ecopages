@@ -18,6 +18,7 @@ import { appLogger } from '../../global/app-logger.ts';
 import { findIntegrationForFile } from '../../plugins/find-integration-for-file.ts';
 import { buildOrThrow } from '../runtime/build-queue.ts';
 import { scanRolldownBuild } from '../rolldown/rolldown-build-adapter.ts';
+import { realpathOfDirectory } from '../preserve-import-meta-transform.ts';
 import { createServerBuildRequest, type ServerBuildRequestInput } from '../runtime/build-request-policy.ts';
 import type { BuildSuccess } from '../contracts/build-contracts.ts';
 import { getBuildEntryOutput } from '../build-graph.ts';
@@ -184,6 +185,7 @@ function createServerGraphBuildInput(
 	appConfig: EcoPagesAppConfig,
 	serverEntry: ServerGraphEntry,
 	configEntry: string | undefined,
+	outdir: string,
 	entryGraph: ReadonlySet<string>,
 	reported: { views: Set<string>; ssrScripts: Set<string> },
 ): Omit<ServerBuildRequestInput, 'entrypoints'> {
@@ -197,6 +199,9 @@ function createServerGraphBuildInput(
 			buildId: ensureProductionBuildId(appConfig),
 			integrations: serverGraphIntegrations(appConfig),
 			entryGraph,
+			sourceConfig: configEntry
+				? path.relative(realpathOfDirectory(outdir), fileSystem.realpath(configEntry))
+				: undefined,
 			onViewReference: (file: string) => reported.views.add(file),
 			onSsrScriptEntry: (file: string) => reported.ssrScripts.add(file),
 		},
@@ -225,6 +230,7 @@ async function emitRolldownServerModules(
 				appConfig,
 				serverEntry,
 				namedEntries['eco.config'],
+				outdir,
 				await scanServerEntryGraph(appConfig, serverEntry, outdir),
 				{ views, ssrScripts },
 			)

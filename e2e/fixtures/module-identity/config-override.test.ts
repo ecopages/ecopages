@@ -55,23 +55,85 @@ describe('ecopages build with a config other than eco.config.ts', () => {
 		expect(readFileSync(path.join(appDir, 'dist/server/eco.config.mjs'), 'utf8')).toMatch(/site-origin-[^"]+\.mjs/);
 	});
 
-	it.each(runtimes)('builds the graph from createApp({ configFile }) on %s', { timeout: 200_000 }, (runtime) => {
-		const appDir = createSiteConfigApp();
-		appDirs.push(appDir);
+	function useConfigFileOption(appDir: string, configFile: string): void {
 		const appEntry = path.join(appDir, 'app.ts');
 		writeFileSync(
 			appEntry,
 			readFileSync(appEntry, 'utf8').replace(
 				'await createApp()',
-				"await createApp({ configFile: 'site.config.ts' })",
+				`await createApp({ configFile: '${configFile}' })`,
 			),
+		);
+	}
+
+	it.each(runtimes)(
+		'builds when createApp({ configFile }) names the file --config chose, on %s',
+		{ timeout: 200_000 },
+		(runtime) => {
+			const appDir = createSiteConfigApp();
+			appDirs.push(appDir);
+			useConfigFileOption(appDir, 'site.config.ts');
+
+			const result = build(appDir, runtime, ['--config', 'site.config.ts']);
+
+			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+			expect(existsSync(path.join(appDir, 'dist/server/manifest.json'))).toBe(true);
+		},
+	);
+
+	it.each(runtimes)(
+		'fails, naming both files, when createApp({ configFile }) names another file than the CLI chose, on %s',
+		{ timeout: 200_000 },
+		(runtime) => {
+			const appDir = createSiteConfigApp();
+			appDirs.push(appDir);
+			writeFileSync(
+				path.join(appDir, 'eco.config.ts'),
+				readFileSync(path.join(appDir, 'site.config.ts'), 'utf8'),
+			);
+			useConfigFileOption(appDir, 'site.config.ts');
+
+			const result = build(appDir, runtime);
+			const output = `${result.stdout}\n${result.stderr}`;
+
+			expect(result.status, output).not.toBe(0);
+			expect(output).toContain('site.config.ts');
+			expect(output).toContain('eco.config.ts');
+			expect(output).toContain('--config');
+		},
+	);
+
+	it(
+		'fails with a hint at --config when no eco.config.ts exists and only createApp({ configFile }) names one',
+		{
+			timeout: 200_000,
+		},
+		() => {
+			const appDir = createSiteConfigApp();
+			appDirs.push(appDir);
+			useConfigFileOption(appDir, 'site.config.ts');
+
+			const result = build(appDir, 'node');
+			const output = `${result.stdout}\n${result.stderr}`;
+
+			expect(result.status, output).not.toBe(0);
+			expect(output).toContain('--config');
+		},
+	);
+
+	it.each(runtimes)('evaluates app.ts once per build, on %s', { timeout: 200_000 }, (runtime) => {
+		const appDir = copyFixtureApp(import.meta.dirname);
+		appDirs.push(appDir);
+		const appEntry = path.join(appDir, 'app.ts');
+		writeFileSync(
+			appEntry,
+			`import { appendFileSync } from 'node:fs';\nappendFileSync(${JSON.stringify(path.join(appDir, 'evaluations.log'))}, 'x');\n${readFileSync(appEntry, 'utf8')}`,
 		);
 
 		const result = build(appDir, runtime);
 
 		expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
-		expect(existsSync(path.join(appDir, 'dist/server/manifest.json'))).toBe(true);
-		expect(readFileSync(path.join(appDir, 'dist/server/eco.config.mjs'), 'utf8')).toMatch(/site-origin-[^"]+\.mjs/);
+		expect(readFileSync(path.join(appDir, 'evaluations.log'), 'utf8')).toBe('x');
 	});
 });
 

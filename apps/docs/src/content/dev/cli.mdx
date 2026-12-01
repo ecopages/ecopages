@@ -57,7 +57,7 @@ sequenceDiagram
 | --- | --- | --- |
 | `dev`, `dev:watch` | `--dev` | `app.ts` (or `--entry-file`) through tsx and the preloads; `dev:watch` adds the runtime's `--watch` |
 | `build` | `--build` | `prepare-server-graph.js` emits the server graph into `.dist.server-graph/staged/`, beside `dist/`, then the staged `app.mjs` runs the build from it; `--keep-going` is forwarded |
-| `preview` | `--preview` | the same steps as `build`, then `<distDir>/server/app.mjs --preview --serve-only` as `start` launches it, or the entry with `--serve-only` for a static-only build; `--serve-only` alone skips the build |
+| `preview` | `--preview` | the same steps as `build`, then `<distDir>/server/app.mjs --preview --serve-only` as `start` launches it, or the entry with `--serve-only` for a static-only build; `--serve-only` or `ECOPAGES_PREVIEW_SERVE_ONLY` (`isPreviewServeOnly`, read from the environment the app would get) skips the build |
 | `types` | none | `@ecopages/core/config/write-types`, which loads the config so Processors write their types, then exits |
 | `start` | none | `dist/server/app.mjs` of the one build directory, or `--dist-dir`; no source is loaded |
 

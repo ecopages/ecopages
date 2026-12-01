@@ -10,6 +10,7 @@ import {
 	ECOPAGES_ENTRY_WATCH_ENV,
 	getDevEnvFileNames,
 	getEcopagesEnv,
+	isEcopagesEnvEnabled,
 	SERVER_BUNDLE_FILENAME,
 	SERVER_GRAPH_RESULT_ENV,
 } from '@ecopages/core/cli';
@@ -62,6 +63,24 @@ export function buildLaunchEnv(options) {
 		envOverrides,
 		env: { ...envFileValues, ...process.env, ...envOverrides },
 	};
+}
+
+/**
+ * Whether `ecopages preview` only serves an existing build: `--serve-only`, or `ECOPAGES_PREVIEW_SERVE_ONLY` in the
+ * environment the app process would get, `.env` files included.
+ *
+ * @remarks
+ * The app reads the same flag and variable (`resolveEntryCommand`), so the CLI must decide the same way before it
+ * prepares and builds anything.
+ * @param {string[]} args - Arguments for the app entry.
+ * @param {object} options - CLI options.
+ * @returns {boolean}
+ */
+export function isPreviewServeOnly(args, options) {
+	return (
+		args.includes('--serve-only') ||
+		isEcopagesEnvEnabled('ECOPAGES_PREVIEW_SERVE_ONLY', buildLaunchEnv(options ?? {}).env)
+	);
 }
 
 /**

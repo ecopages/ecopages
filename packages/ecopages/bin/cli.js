@@ -5,7 +5,12 @@ import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { parseArgs } from 'node:util';
 import { Logger } from '@ecopages/logger';
-import { createLaunchPlan, createServerGraphLaunchPlans, resolveEcoConfigFilePath } from './launch-plan.js';
+import {
+	createLaunchPlan,
+	createServerGraphLaunchPlans,
+	isPreviewServeOnly,
+	resolveEcoConfigFilePath,
+} from './launch-plan.js';
 import {
 	discardServerGraph,
 	ECOPAGES_DEV_RESTART_EXIT_CODE,
@@ -297,7 +302,7 @@ async function buildServerGraph(args, options, entryFile) {
 async function runPreviewCommand(args, options, entryFile) {
 	const flags = args.filter((arg) => arg !== '--preview');
 	const serveArgs = ['--preview', '--serve-only'];
-	if (flags.includes('--serve-only')) {
+	if (isPreviewServeOnly(flags, options)) {
 		runLaunchPlan(await createLaunchPlan(serveArgs, options, entryFile, 'preview'));
 		return;
 	}

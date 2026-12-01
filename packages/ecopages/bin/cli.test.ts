@@ -49,7 +49,8 @@ vi.mock('@ecopages/core/cli', async (importOriginal) => ({
 	discardServerGraph: vi.fn(),
 }));
 
-vi.mock('./launch-plan.js', () => ({
+vi.mock('./launch-plan.js', async (importOriginal) => ({
+	isPreviewServeOnly: (await importOriginal<typeof import('./launch-plan.js')>()).isPreviewServeOnly,
 	createLaunchPlan: vi.fn(),
 	createServerGraphLaunchPlans: vi.fn(),
 	resolveEcoConfigFilePath: vi.fn(() => undefined),
@@ -406,6 +407,23 @@ describe('CLI Commands', () => {
 				'app.ts',
 				'preview',
 			);
+		});
+
+		it('serves an existing build without preparing a graph when ECOPAGES_PREVIEW_SERVE_ONLY is set', async () => {
+			vi.stubEnv('ECOPAGES_PREVIEW_SERVE_ONLY', 'true');
+			try {
+				await runCli(['preview']);
+
+				expect(launchPlan.createServerGraphLaunchPlans).not.toHaveBeenCalled();
+				expect(launchPlan.createLaunchPlan).toHaveBeenCalledWith(
+					['--preview', '--serve-only'],
+					expect.objectContaining({ nodeEnv: 'production' }),
+					'app.ts',
+					'preview',
+				);
+			} finally {
+				vi.unstubAllEnvs();
+			}
 		});
 	});
 

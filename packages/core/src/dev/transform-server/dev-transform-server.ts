@@ -364,15 +364,18 @@ export class DevTransformServer {
 	}
 
 	/**
-	 * Transpiles a module after crawling its closure when no crawl reached it, so its packages are in the graph
-	 * before the browser receives it.
+	 * Transpiles a module once the vendor graph holds every package of its closure.
+	 *
+	 * @remarks
+	 * The closure is always walked: a module whose reading is done may still lead to a reading another crawl has not
+	 * finished, and only a finished walk of the whole closure says the graph holds its packages. A walk over cached
+	 * readings compiles nothing and builds nothing.
 	 */
 	private async crawlAndTranspile(
 		sourcePath: string,
 		variant?: string,
 	): Promise<{ code: string; dependencies?: string[] }> {
-		if (!this.crawler.has({ path: sourcePath, variant }))
-			await this.ensureBrowserGraph([{ path: sourcePath, variant }]);
+		await this.ensureBrowserGraph([{ path: sourcePath, variant }]);
 		return this.bundler.transpileModule(sourcePath, variant);
 	}
 

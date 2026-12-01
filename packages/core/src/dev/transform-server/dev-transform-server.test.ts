@@ -1223,6 +1223,59 @@ describe('DevTransformServer', () => {
 			expect(vendorBuildsUnder(bundle, rootDir)).toBe(buildsForPage);
 		});
 
+		it('serves a module whose closure a running crawl is still reading only once that crawl has built its packages', async () => {
+			const rootDir = createWarmupApp('dev-transform-crawl-pending', ['child-lib']);
+			const entry = writeSource(rootDir, 'src/pages/entry.ts', "export { child } from './child.ts';\n");
+			const child = writeSource(rootDir, 'src/pages/child.ts', "export { marker as child } from 'child-lib';\n");
+			let release: () => void = () => {};
+			const gate = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			let childCompileStarted: () => void = () => {};
+			const started = new Promise<void>((resolve) => {
+				childCompileStarted = resolve;
+			});
+			let gated = false;
+			const contributor: DevTransformBundleContributor = {
+				ownsModule: (sourcePath) => sourcePath === child,
+				getModulePlugins: async () => [
+					{
+						name: 'pauses-first-child-compile',
+						setup(build) {
+							build.onLoad({ filter: /child\.ts$/u }, async (args) => {
+								if (!gated) {
+									gated = true;
+									childCompileStarted();
+									await gate;
+								}
+								return { contents: fs.readFileSync(args.path, 'utf8'), loader: 'ts' };
+							});
+						},
+					},
+				],
+			};
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config, contributors: [contributor] });
+			await server.warmupBrowserGraph({ entryFiles: [] });
+
+			const crawl = server.ensureBrowserGraph([{ path: entry }]);
+			await started;
+			let childSettled = false;
+			const childServed = server
+				.tryHandleRequest(new Request(`http://localhost${server.registerModule(entry)}`))
+				.finally(() => {
+					childSettled = true;
+				});
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			const settledBeforeRelease = childSettled;
+			release();
+			await crawl;
+			const response = await childServed;
+
+			expect(settledBeforeRelease).toBe(false);
+			expect(response?.status).toBe(200);
+		});
+
 		it('shares one vendor build between concurrent crawls of different pages', async () => {
 			const rootDir = createWarmupApp('dev-transform-crawl-concurrent', ['first-lib', 'second-lib']);
 			const first = writeSource(rootDir, 'src/pages/first.ts', "export { marker } from 'first-lib';\n");

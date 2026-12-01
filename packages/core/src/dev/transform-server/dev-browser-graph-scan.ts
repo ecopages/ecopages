@@ -72,11 +72,6 @@ export class BrowserGraphCrawler {
 		this.options = options;
 	}
 
-	/** Whether a crawl has read `ref`, so its imports are in the graph unless it changed since. */
-	has(ref: BrowserModuleRef): boolean {
-		return this.readings.has(browserModuleKey(ref.path, ref.variant));
-	}
-
 	/** Drops the reading of a module and of its variants, so the next crawl that reaches it compiles it again. */
 	forget(modulePath: string): void {
 		const key = browserModuleKey(modulePath);

@@ -41,3 +41,21 @@ test('a cold first visit builds the page packages before its HTML, loads without
 	expect(reactCopies.size).toBe(1);
 	await expect(counter).toHaveText('1');
 });
+
+/**
+ * @remarks
+ * The fixture prewarms `/docs`, whose layout imports `@tanstack/react-query`, a
+ * package no Integration declares and no Browser Script imports, so only the prewarm render can bring it in.
+ */
+test('devPrewarmPaths builds the packages of a prewarmed Page before anything visits it', async ({ app }) => {
+	const entriesFile = path.join(app.dir, '.eco', 'dev-vendor-entries.json');
+	const readEntries = () => {
+		try {
+			return readFileSync(entriesFile, 'utf8');
+		} catch {
+			return '';
+		}
+	};
+
+	await expect.poll(readEntries, { timeout: 30_000 }).toContain('@tanstack/react-query');
+});

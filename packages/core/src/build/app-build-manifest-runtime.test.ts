@@ -2,10 +2,12 @@ import { expect, test, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import type { GlobalScriptResolution } from '../config/assembly/app-runtime.ts';
 import { HtmlPagesPlugin } from '../html-pages/html-pages.plugin.ts';
+import { InliningProcessor } from '../__fixtures__/stylesheets/inlining-processor.ts';
 import {
 	ensureIntegrationRuntimeReady,
 	resolveIntegrationDependencies,
 	setupAppRuntimeIntegrations,
+	setupAppRuntimePlugins,
 	teardownAppRuntimeIntegrations,
 } from './app-build-manifest-runtime.ts';
 
@@ -120,4 +122,21 @@ test('the global script of an Integration is back in its resolved list when it a
 
 	await setupAppRuntimeIntegrations({ appConfig });
 	expect(plugin.getResolvedIntegrationDependencies()).toEqual([script]);
+});
+
+test('a Processor that appends a path to devPrewarmPaths from setup() leaves it in the list core prewarms', async () => {
+	class PrewarmingProcessor extends InliningProcessor {
+		override async setup(): Promise<void> {
+			this.context!.config.devPrewarmPaths!.push('/owned-by-processor');
+		}
+	}
+	const appConfig = await finalizeEcoPagesConfig({
+		rootDir: '/project',
+		devPrewarmPaths: ['/'],
+		processors: [new PrewarmingProcessor({ name: 'prewarming', capabilities: [] })],
+	});
+
+	await setupAppRuntimePlugins({ appConfig });
+
+	expect(appConfig.devPrewarmPaths).toEqual(['/', '/owned-by-processor']);
 });

@@ -152,6 +152,52 @@ export interface EcopagesWebSocketHandler<
 	onClose?(socket: EcopagesSocket<TContext, TParams>, event: WebSocketCloseInfo): void | Promise<void>;
 	onError?(socket: EcopagesSocket<TContext, TParams>, error: unknown): void | Promise<void>;
 }
+
+/**
+ * @remarks
+ * Mirrors `parseColonParameter`: an empty name, or a dot that ends the segment, leaves the segment a literal.
+ */
+type WebSocketSegmentParam<TSegment extends string> = TSegment extends `:${infer Name}.${infer Suffix}`
+	? Name extends ''
+		? never
+		: Suffix extends ''
+			? never
+			: Name
+	: TSegment extends `:${infer Name}`
+		? Name extends ''
+			? never
+			: Name
+		: never;
+
+type WebSocketParamNames<TPath extends string> = TPath extends `${infer Segment}/${infer Rest}`
+	? WebSocketSegmentParam<Segment> | WebSocketParamNames<Rest>
+	: WebSocketSegmentParam<TPath>;
+
+/**
+ * The `params` a WebSocket route pattern captures, one string per `:name` segment.
+ *
+ * @remarks
+ * A suffixed segment such as `:file.json` captures `file`, as the `websocket` segment syntax does. A segment the
+ * router reads as a literal, such as `:name.` or `:...rest`, captures nothing. A path typed only as `string` gives
+ * `Record<string, string>`.
+ */
+export type WebSocketPathParams<TPath extends string> = string extends TPath
+	? Record<string, string>
+	: { [Name in WebSocketParamNames<TPath>]: string };
+
+/**
+ * A WebSocket route built with `defineWebSocket()`: the handler hooks with the route pattern they serve.
+ *
+ * @remarks
+ * `TContext` defaults to `undefined` because a route without `context()` gives every socket an undefined
+ * `context`.
+ */
+export type WebSocketDefinition<TPath extends string = string, TContext = undefined> = EcopagesWebSocketHandler<
+	TContext,
+	WebSocketPathParams<TPath>
+> & {
+	path: TPath;
+};
 type InteractionEventsString = ScriptsInjectorInteractionEventsString;
 
 export type DependencyLazyTrigger =

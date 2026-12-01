@@ -18,6 +18,8 @@ import type {
 	ErrorPageTemplateProps,
 	EcopagesRouteInfo,
 	EcopagesWebSocketHandler,
+	WebSocketDefinition,
+	WebSocketPathParams,
 } from '../../types/contracts.ts';
 import { ERROR_PAGE_KIND_BY_STATUS, type HttpErrorPageStatus } from '../../errors/http-error-page-contract.ts';
 import {
@@ -363,14 +365,14 @@ export class EcopagesApp implements AsyncDisposable {
 	}
 
 	/**
-	 * Register a WebSocket handler for the given path pattern.
+	 * Register a WebSocket handler for the given path pattern, or a route built with `defineWebSocket()`.
 	 *
 	 * The runtime adapter handles the HTTP→WebSocket upgrade for this path
-	 * and routes lifecycle events to `handler`.
+	 * and routes lifecycle events to the handler.
 	 *
-	 * Supports dynamic segments via `:param` syntax. The handler receives
-	 * typed `params` and `search` fields (a query key repeated in the URL is an array in `search`), and a typed `context` produced by
-	 * the optional `context()` factory.
+	 * Supports dynamic segments via `:param` syntax. `params` is typed from the pattern's `:name`
+	 * segments, `search` holds the query (a key repeated in the URL is an array), and `socket.context`
+	 * is typed from what the optional `context()` factory returns.
 	 *
 	 * One pattern registration matches infinite path variations. For example,
 	 * `app.websocket('/ws/chat/:roomId', handler)` matches `/ws/chat/abc`,
@@ -380,7 +382,7 @@ export class EcopagesApp implements AsyncDisposable {
 	 *
 	 * @example
 	 * ```typescript
-	 * app.websocket<ChatContext, { roomId: string }>('/ws/chat/:roomId', {
+	 * app.websocket('/ws/chat/:roomId', {
 	 *   async context({ params, search }) {
 	 *     const username = Array.isArray(search.username) ? search.username[0] : search.username;
 	 *     return { username: username ?? 'anonymous', roomId: params.roomId };
@@ -388,18 +390,21 @@ export class EcopagesApp implements AsyncDisposable {
 	 *   onConnect(socket) {
 	 *     socket.send(`Welcome to room ${socket.context.roomId}`);
 	 *   },
-	 *   onMessage(socket, message) {
-	 *     if (message.kind === 'text') {
-	 *       socket.send(message.text);
-	 *     }
-	 *   },
 	 * });
 	 * ```
 	 */
-	websocket<TContext = unknown, TParams extends Record<string, string> = Record<string, string>>(
-		path: string,
-		handler: EcopagesWebSocketHandler<TContext, TParams>,
+	websocket<const TPath extends string, TContext = undefined>(
+		path: TPath,
+		handler: EcopagesWebSocketHandler<TContext, WebSocketPathParams<TPath>>,
+	): this;
+	websocket<const TPath extends string, TContext = undefined>(definition: WebSocketDefinition<TPath, TContext>): this;
+	websocket(
+		pathOrDefinition: string | WebSocketDefinition<string, unknown>,
+		inlineHandler?: EcopagesWebSocketHandler<unknown, Record<string, string>>,
 	): this {
+		const path = typeof pathOrDefinition === 'string' ? pathOrDefinition : pathOrDefinition?.path;
+		const handler = typeof pathOrDefinition === 'string' ? inlineHandler : pathOrDefinition;
+
 		invariant(
 			typeof path === 'string' && path.startsWith('/'),
 			`app.websocket(): path must be a string starting with "/", got "${path}".`,
@@ -426,10 +431,8 @@ export class EcopagesApp implements AsyncDisposable {
 			}
 		}
 
-		this.websocketHandlers.set(
-			path,
-			handler as unknown as EcopagesWebSocketHandler<unknown, Record<string, string>>,
-		);
+		invariant(handler !== undefined, `app.websocket(): no handler given for "${path}".`);
+		this.websocketHandlers.set(path, handler);
 		return this;
 	}
 

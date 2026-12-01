@@ -1,17 +1,18 @@
 /**
  * WebSocket room-based chat handler.
  *
- * One registration (`/ws/chat/:roomId`) supports effectively infinite chat
+ * One definition (`/ws/chat/:roomId`) supports effectively infinite chat
  * rooms. Each connection captures the room id from the URL via `params.roomId`,
  * and broadcast is scoped to clients in the same room.
  *
  * The handler uses the long-term shape:
+ * - `defineWebSocket()` types `params` from the path and `socket.context` from `context()`.
  * - `context()` resolves per-connection state.
  * - `onMessage` is typed against `IncomingWebSocketMessage`.
  * - Outgoing payloads can be text, binary, or a `ReadableStream<Uint8Array>`.
  */
 
-import type { EcopagesSocket, EcopagesWebSocketHandler } from '@ecopages/core';
+import { defineWebSocket, type EcopagesSocket } from '@ecopages/core';
 
 export type ChatRoomData = {
 	username: string;
@@ -89,8 +90,10 @@ function appendToHistory(roomId: string, message: ChatRoomMessage): void {
 	}
 }
 
-export const chatRoomWebsocketHandler: EcopagesWebSocketHandler<ChatRoomData, { roomId: string }> = {
-	async context({ params, search }) {
+export const chatRoomWebsocket = defineWebSocket({
+	path: '/ws/chat/:roomId',
+
+	async context({ params, search }): Promise<ChatRoomData> {
 		const username = Array.isArray(search.username) ? search.username[0] : search.username;
 		return {
 			username: username ?? 'anonymous',
@@ -151,4 +154,4 @@ export const chatRoomWebsocketHandler: EcopagesWebSocketHandler<ChatRoomData, { 
 			roomClients.delete(roomId);
 		}
 	},
-};
+});

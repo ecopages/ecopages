@@ -84,6 +84,8 @@ export type {
 	StaticPageContext,
 	PagePath,
 	WebSocketCloseInfo,
+	WebSocketDefinition,
+	WebSocketPathParams,
 } from './contracts.ts';
 export type { ViewReference } from './view-reference.ts';
 export type { CacheConfig, CacheStrategy } from './cache-types.ts';

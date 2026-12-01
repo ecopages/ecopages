@@ -178,7 +178,7 @@ describe('scanBrowserGraphEntries', () => {
 		expect(sourceLabels(scan, 'src/pages')).toEqual(['page-lib/button.module.css', 'page-lib/data.json']);
 	});
 
-	it('walks a workspace-linked package file a bare import resolves to', async () => {
+	it('stops at a workspace-linked package a bare import resolves to, which the vendor build bundles with its imports', async () => {
 		const rootDir = createAppRoot('dev-scan-workspace');
 		const packageDir = path.join(rootDir, 'packages', 'shell');
 		fs.mkdirSync(path.join(packageDir, 'src'), { recursive: true });
@@ -207,11 +207,8 @@ describe('scanBrowserGraphEntries', () => {
 			entryFiles: [path.join(rootDir, 'src', 'pages', 'index.tsx')],
 		});
 
-		const packageResolveDir = path.join(path.fromNative(fs.realpathSync(packageDir)), 'src');
-		const sources = scan.entrySources.filter((source) => source.resolveDir === packageResolveDir);
-		expect(sources.map((source) => source.specifier)).toEqual(['page-lib']);
-		expect([...scan.visited.keys()]).toContain(path.join(packageDir, 'src', 'index.ts'));
-		expect([...scan.visited.keys()]).toContain(path.join(packageDir, 'src', 'inner.ts'));
+		expect(scan.entrySources.map((source) => source.specifier)).toEqual(['@scan/shell']);
+		expect([...scan.visited.keys()]).toEqual([path.join(rootDir, 'src', 'pages', 'index.tsx')]);
 	});
 
 	it('reads the ESM blocks of a Markdown page and reports a file it cannot parse', async () => {

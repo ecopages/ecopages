@@ -3,11 +3,7 @@ import { path } from '@ecopages/file-system/path';
 import { TsconfigCache, transformSync } from 'rolldown/utils';
 
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
-import {
-	isBarePackageImportSpecifier,
-	resolveBarePackageBrowserEntry,
-	resolveProjectModulePath,
-} from '../../plugins/tsconfig-import-resolver.ts';
+import { isBarePackageImportSpecifier, resolveProjectModulePath } from '../../plugins/tsconfig-import-resolver.ts';
 import { isServerOnlyModuleSpecifier, matchRoleSuffix } from '../../utils/file-roles.ts';
 import { collectImportSites, type ImportSite } from './dev-transform-import-rewriter.ts';
 import { resolveImporterDir } from './dev-transform-vendor-registry.ts';
@@ -44,9 +40,9 @@ const PAGE_ENTRY_EXTENSIONS = new Set([...BROWSER_MODULE_EXTENSIONS, '.md']);
  * what the browser never reaches: a bare specifier itself (the vendor build follows its own imports), a
  * Node builtin, a `.server.` Role Suffix, and project files that are not browser module source. Every bare
  * import is recorded as a vendor entry, whatever file it resolves to, since the dev transform sends each one to
- * the vendor graph: a package stylesheet or data file is an entry like a package module. A bare import whose
- * specifier resolves to a project source file, such as a linked workspace package the dev transform serves at an
- * `@fs` URL, is also followed, so its own imports are enumerated from its directory.
+ * the vendor graph: a package stylesheet or data file is an entry like a package module. That holds for a linked
+ * workspace package too: the vendor build bundles its source and follows its imports, so the scan does not walk
+ * into it, and the server-side imports of a package such as `@ecopages/core` are never recorded.
  *
  * A file the scan cannot parse, such as a JavaScript module with a syntax error, is reported in
  * `unreadable` and left out: its imports are discovered the way they were before the scan, when the
@@ -150,10 +146,7 @@ function followImportSite(
 	}
 
 	recordEntrySource(entrySources, site.specifier, resolveDir);
-	const resolvedPath = resolveBarePackageBrowserEntry(projectRoot, site.specifier, resolveDir)?.path;
-	return resolvedPath && isBrowserModuleSource(resolvedPath) && isWorkspaceSource(resolvedPath)
-		? resolvedPath
-		: undefined;
+	return undefined;
 }
 
 function recordEntrySource(
@@ -238,18 +231,6 @@ function closesFence(open: string, line: RegExpExecArray | null): boolean {
  */
 function isBrowserModuleSource(resolvedPath: string): boolean {
 	return BROWSER_MODULE_EXTENSIONS.has(path.extname(resolvedPath)) && !isServerOnlyModuleSpecifier(resolvedPath);
-}
-
-/**
- * Whether a module is project source the dev transform may serve at its own URL.
- *
- * @remarks
- * An installed package is not: the vendor build follows its imports, so the walk stops at it. A linked
- * workspace package is, because the dev transform serves its files at `@fs` URLs and resolves their bare
- * imports like any browser module's.
- */
-function isWorkspaceSource(resolvedPath: string): boolean {
-	return !resolvedPath.replaceAll('\\', '/').includes('/node_modules/');
 }
 
 /**

@@ -301,7 +301,7 @@ export class ServerStaticBuilder {
 			await this.emitServerGraph(dependencies);
 		}
 		writeProductionRouteList(this.appConfig, dependencies.router.templateRoutes);
-		await copyDeclaredServerFiles(this.appConfig);
+		if (!runsFromServerGraph) await copyDeclaredServerFiles(this.appConfig);
 
 		const hasRequestTimePage = await this.hasRequestTimePage(dependencies);
 		const buildsServerBundle = this.needsServerBundle || endpointRoutes.length > 0 || hasRequestTimePage;

@@ -7,6 +7,7 @@ import { requireAppRuntime } from '../../../utils/app-runtime.ts';
 import { setupAppRuntimePlugins } from '../../../build/build-adapter.ts';
 import { emitProductionServerModules } from '../../../build/cache/pages-unified-graph-build.ts';
 import { writeProductionRouteList } from '../../../build/production-route-list.ts';
+import { copyDeclaredServerFiles } from '../../../build/copy-server-files.ts';
 import { getServerBundleOutputPaths } from '../../../build/server-bundle-deploy-manifest.ts';
 import {
 	serverGraphStagingDir,
@@ -23,7 +24,9 @@ import {
  * Runs in its own process, the entry run from source with the config `createApp()` resolved, so `--config`,
  * `ECOPAGES_CONFIG_FILE` and `createApp({ configFile })` all reach it. The graph bundles its own core, so the
  * source core loaded here must never share an isolate with it. The graph lands in a staging directory beside `<distDir>` (`serverGraphStagingDir`),
- * outside the directory the build empties. The route list is written beside it, so the build registers the same routes. The CLI
+ * outside the directory the build empties. The route list and the declared `serverFiles` are written beside it, so
+ * the build registers the same routes, and a file the config's imports read while the build loads the config is
+ * already there. The CLI
  * publishes the directory or removes it once the build exits (`publishServerGraph`).
  */
 export async function prepareServerGraph(options: {
@@ -63,6 +66,7 @@ export async function prepareServerGraph(options: {
 		},
 	});
 	writeProductionRouteList(appConfig, router.templateRoutes);
+	await copyDeclaredServerFiles(appConfig);
 	return { serverDir, distServerDir };
 }
 

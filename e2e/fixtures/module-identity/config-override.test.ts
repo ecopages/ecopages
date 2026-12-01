@@ -1,4 +1,5 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { createServer, type AddressInfo } from 'node:net';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +8,7 @@ import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fix
 
 const cliPath = fileURLToPath(new URL('../../../packages/ecopages/bin/cli.js', import.meta.url));
 const hasBun = spawnSync('bun', ['--version']).status === 0;
+const runtimes = (hasBun ? ['node', 'bun'] : ['node']) as Array<'node' | 'bun'>;
 
 /**
  * Turns the fixture into an app whose config is `site.config.ts`, with no `eco.config.ts`, and which imports a
@@ -42,8 +44,6 @@ describe('ecopages build with a config other than eco.config.ts', () => {
 		for (const appDir of appDirs.splice(0)) rmSync(appDir, { recursive: true, force: true });
 	});
 
-	const runtimes = (hasBun ? ['node', 'bun'] : ['node']) as Array<'node' | 'bun'>;
-
 	it.each(runtimes)('builds the graph from --config <file> on %s', { timeout: 200_000 }, (runtime) => {
 		const appDir = createSiteConfigApp();
 		appDirs.push(appDir);
@@ -74,3 +74,107 @@ describe('ecopages build with a config other than eco.config.ts', () => {
 		expect(readFileSync(path.join(appDir, 'dist/server/eco.config.mjs'), 'utf8')).toMatch(/site-origin-[^"]+\.mjs/);
 	});
 });
+
+describe('the config and the files it imports in a server graph', () => {
+	const appDirs: string[] = [];
+	const servers: ChildProcess[] = [];
+
+	afterEach(() => {
+		for (const server of servers.splice(0)) server.kill('SIGKILL');
+		for (const appDir of appDirs.splice(0)) rmSync(appDir, { recursive: true, force: true });
+	});
+
+	/**
+	 * The config reads its root from `import.meta.dirname` and fails unless that is the app root, and it imports a
+	 * helper that reads a declared `serverFiles` file next to its own module.
+	 */
+	function createRootCheckingApp(): string {
+		const appDir = copyFixtureApp(import.meta.dirname);
+		writeFileSync(path.join(appDir, 'src/lib/origin.txt'), 'http://localhost:4623\n');
+		writeFileSync(
+			path.join(appDir, 'src/lib/site-origin.ts'),
+			"import { readFileSync } from 'node:fs';\n\nexport const SITE_ORIGIN = readFileSync(new URL('./origin.txt', import.meta.url), 'utf8').trim();\n",
+		);
+		writeFileSync(
+			path.join(appDir, 'eco.config.ts'),
+			[
+				"import { existsSync } from 'node:fs';",
+				"import { join } from 'node:path';",
+				"import { defineConfig } from '@ecopages/core/config';",
+				"import { kitajsPlugin } from '@ecopages/kitajs';",
+				"import { SITE_ORIGIN } from './src/lib/site-origin';",
+				'',
+				'const rootDir = import.meta.dirname;',
+				"if (!existsSync(join(rootDir, 'app.ts')) && !existsSync(join(rootDir, 'dist'))) {",
+				'\tthrow new Error(`The config import.meta.dirname is not the app root: ${rootDir}`);',
+				'}',
+				'',
+				'export default defineConfig({',
+				'\trootDir,',
+				'\tbaseUrl: process.env.ECOPAGES_BASE_URL ?? SITE_ORIGIN,',
+				'\tintegrations: [kitajsPlugin()],',
+				"\tserverFiles: ['src/lib/origin.txt'],",
+				'});',
+				'',
+			].join('\n'),
+		);
+		return appDir;
+	}
+
+	it.each(runtimes)(
+		'gives the config its source folder and the files it imports their emitted one, at build and from dist/ alone, on %s',
+		{ timeout: 200_000 },
+		async (runtime) => {
+			const appDir = createRootCheckingApp();
+			appDirs.push(appDir);
+
+			const result = build(appDir, runtime);
+			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+
+			for (const source of ['src', 'app.ts', 'eco.config.ts'])
+				rmSync(path.join(appDir, source), { recursive: true });
+			const port = await reservePort();
+			const server = spawn(runtime === 'bun' ? 'bun' : process.execPath, ['dist/server/app.mjs'], {
+				cwd: appDir,
+				env: {
+					...process.env,
+					VITEST: '',
+					NODE_ENV: 'production',
+					ECOPAGES_CONFIG_FILE: '',
+					ECOPAGES_HOSTNAME: '127.0.0.1',
+					ECOPAGES_BASE_URL: `http://127.0.0.1:${port}`,
+					ECOPAGES_PORT: String(port),
+				},
+				stdio: ['ignore', 'pipe', 'pipe'],
+			});
+			servers.push(server);
+			let output = '';
+			server.stdout?.on('data', (chunk: Buffer) => (output += chunk.toString()));
+			server.stderr?.on('data', (chunk: Buffer) => (output += chunk.toString()));
+
+			const response = await waitFor(`http://127.0.0.1:${port}/explicit`, server, () => output);
+			expect(response.status, output).toBe(200);
+		},
+	);
+});
+
+async function reservePort(): Promise<number> {
+	const server = createServer();
+	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+	const { port } = server.address() as AddressInfo;
+	await new Promise<void>((resolve) => server.close(() => resolve()));
+	return port;
+}
+
+async function waitFor(url: string, server: ChildProcess, output: () => string): Promise<Response> {
+	const deadline = Date.now() + 60_000;
+	while (Date.now() < deadline) {
+		if (server.exitCode !== null) throw new Error(`The server exited before listening.\n${output()}`);
+		try {
+			return await fetch(url);
+		} catch {
+			await new Promise((resolve) => setTimeout(resolve, 200));
+		}
+	}
+	throw new Error(`The server did not answer ${url}.\n${output()}`);
+}

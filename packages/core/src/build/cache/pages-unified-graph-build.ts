@@ -150,10 +150,7 @@ function createServerGraphBuildInput(
 ): Omit<ServerBuildRequestInput, 'entrypoints'> {
 	return {
 		sourcemap: 'linked',
-		projectDescriptionFiles: [
-			...(configEntry ? [configEntry] : []),
-			...(appConfig.absolutePaths.configModuleFiles ?? []),
-		],
+		configModule: configEntry,
 		reportPackagesOutsideRoot: true,
 		serverGraph: {
 			entryPath: path.resolve(serverEntry.entryPath),

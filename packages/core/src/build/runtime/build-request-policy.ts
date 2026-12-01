@@ -150,15 +150,15 @@ function resolveBuildStylesheets(appConfig: EcoPagesAppConfig): BuildStylesheets
 export type ServerBuildRequestInput = Partial<BuildOptions> & {
 	entrypoints: BuildOptions['entrypoints'];
 	/**
-	 * The config and the project files it imports, whose `import.meta` names their source file in production too.
+	 * The config module, whose `import.meta` names its source file in production too.
 	 *
 	 * @remarks
-	 * These files describe the project rather than run in it: `rootDir: import.meta.dirname` or a stylesheet path
-	 * built from it must name the source folder wherever the emitted config runs, and the server graph runs the config
-	 * to build. Every other module's `import.meta` names its emitted file, so app code declares the files it reads at
-	 * runtime in `serverFiles`.
+	 * The one exception to the production rule that app code's `import.meta` names its emitted file: the config
+	 * describes the project at its source, so `rootDir: import.meta.dirname` or a stylesheet path built from it must
+	 * name the source folder wherever the emitted config runs, and the server graph runs it to build. The files it
+	 * imports follow the rule, so a file they read at runtime is declared in `serverFiles`.
 	 */
-	projectDescriptionFiles?: readonly string[];
+	configModule?: string;
 };
 
 export type BrowserBuildRequestInput = Partial<BuildOptions> & {
@@ -179,7 +179,7 @@ export type BrowserBuildRequestInput = Partial<BuildOptions> & {
  * keep reading files next to their sources. Production emit leaves app code's
  * `import.meta` on its emitted file in `dist/server/`, where `serverFiles` are
  * copied; package code, bundled or not, keeps naming its installed file, and
- * `projectDescriptionFiles` keep naming their source.
+ * only `configModule` keeps naming its source.
  */
 export function createServerBuildRequest(appConfig: EcoPagesAppConfig, input: ServerBuildRequestInput): BuildOptions {
 	const importMetaDir = input.runtimeOutdir ?? input.outdir;
@@ -191,11 +191,11 @@ export function createServerBuildRequest(appConfig: EcoPagesAppConfig, input: Se
 					createPreserveImportMetaPlugin(
 						importMetaDir,
 						appConfig.rootDir,
-						isProductionRuntime() ? { files: input.projectDescriptionFiles, packages: true } : undefined,
+						isProductionRuntime() ? { configModule: input.configModule, packages: true } : undefined,
 					),
 				],
 	});
-	const { plugins: _callerPlugins, projectDescriptionFiles: _projectDescriptionFiles, ...overrides } = input;
+	const { plugins: _callerPlugins, configModule: _configModule, ...overrides } = input;
 
 	return {
 		...resolveBuildEnvironmentOptions('server', appConfig),

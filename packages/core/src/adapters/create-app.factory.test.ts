@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReturnParseCliArgs } from '../utils/parse-cli-args.ts';
 
@@ -80,5 +83,77 @@ describe('createApp initialization', () => {
 		await createApp({ userConfig: { rootDir: '/app' } });
 
 		expect(createNodeApp).toHaveBeenCalledWith(expect.objectContaining({ appConfig: { finalized: true } }));
+	});
+
+	describe('in a process the ecopages CLI launched, running from source', () => {
+		function mockSourceRun() {
+			const loadEcoPagesConfig = vi.fn(async () => ({ loaded: true }));
+			vi.doMock('../deployment/server-graph.ts', () => ({
+				currentServerGraphDir: () => undefined,
+				currentServerGraphSourceConfig: () => undefined,
+			}));
+			vi.doMock('../config/load-eco-config.ts', () => ({
+				loadEcoPagesConfig,
+				loadEcoPagesConfigFromServerBundle: vi.fn(),
+			}));
+			vi.doMock('./node/create-app.ts', () => ({ createNodeApp: vi.fn(() => ({})), EcopagesApp: class {} }));
+			vi.resetModules();
+			return loadEcoPagesConfig;
+		}
+
+		afterEach(() => {
+			vi.unstubAllEnvs();
+			vi.doUnmock('../config/load-eco-config.ts');
+		});
+
+		it('fails for createApp({ userConfig }), with the message the build gives', async () => {
+			mockSourceRun();
+			vi.stubEnv('ECOPAGES_CLI', 'true');
+			const { createApp } = await import('./create-app.ts');
+
+			await expect(createApp({ userConfig: { rootDir: '/app' } })).rejects.toThrow(
+				/createApp\(\{ userConfig \}\) is not supported under the ecopages CLI.*eco\.config\.ts/su,
+			);
+		});
+
+		it('fails for a createApp({ configFile }) that names another file than the CLI chose', async () => {
+			const dir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-cli-config-')));
+			writeFileSync(path.join(dir, 'eco.config.ts'), 'export default {};\n');
+			writeFileSync(path.join(dir, 'site.config.ts'), 'export default {};\n');
+			const cwd = path.cwd();
+			process.chdir(dir);
+			try {
+				mockSourceRun();
+				vi.stubEnv('ECOPAGES_CLI', 'true');
+				const { createApp } = await import('./create-app.ts');
+
+				await expect(createApp({ configFile: 'site.config.ts' })).rejects.toThrow(
+					/site\.config\.ts.*eco\.config\.ts.*--config/su,
+				);
+			} finally {
+				process.chdir(cwd);
+				rmSync(dir, { recursive: true, force: true });
+			}
+		});
+
+		it('accepts a createApp({ configFile }) that names the file the CLI chose', async () => {
+			const dir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-cli-config-')));
+			writeFileSync(path.join(dir, 'site.config.ts'), 'export default {};\n');
+			const cwd = path.cwd();
+			process.chdir(dir);
+			try {
+				const loadEcoPagesConfig = mockSourceRun();
+				vi.stubEnv('ECOPAGES_CLI', 'true');
+				vi.stubEnv('ECOPAGES_CONFIG_FILE', path.join(dir, 'site.config.ts'));
+				const { createApp } = await import('./create-app.ts');
+
+				await createApp({ configFile: 'site.config.ts' });
+
+				expect(loadEcoPagesConfig).toHaveBeenCalledWith({ configFile: 'site.config.ts' });
+			} finally {
+				process.chdir(cwd);
+				rmSync(dir, { recursive: true, force: true });
+			}
+		});
 	});
 });

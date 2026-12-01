@@ -94,6 +94,26 @@ function canonicalPath(file: string): string {
 	return fileSystem.exists(file) ? fileSystem.realpath(file) : path.resolve(file);
 }
 
+/** The error for a `createApp({ configFile })` that names another file than the config the ecopages CLI uses. */
+export function createConfigFileMismatchError(configFile: string, cwd: string, cliConfig: string | undefined): Error {
+	const used = cliConfig ?? `${path.resolve(cwd, DEFAULT_ECO_CONFIG_FILENAME)}, which does not exist`;
+	return new Error(
+		`createApp({ configFile: ${JSON.stringify(configFile)} }) names ${path.resolve(cwd, configFile)}, but the ecopages CLI uses ${used}. Under the ecopages CLI the config is the file the CLI resolves: pass --config ${configFile}, or remove configFile.`,
+	);
+}
+
+/** The error for `createApp({ userConfig })` under the ecopages CLI, which builds and serves from the config file. */
+export function createInlineConfigUnderCliError(cliConfig: string | undefined): Error {
+	return new Error(
+		`createApp({ userConfig }) is not supported under the ecopages CLI: the CLI uses the config file (${cliConfig ?? DEFAULT_ECO_CONFIG_FILENAME}), so an inline config would be ignored. Move the config into eco.config.ts, or the file you pass with --config, and call createApp() without userConfig.`,
+	);
+}
+
+/** Whether `configFile` names `config`, compared by real path. */
+export function namesConfigFile(configFile: string, cwd: string, config: string | undefined): boolean {
+	return config !== undefined && canonicalPath(path.resolve(cwd, configFile)) === canonicalPath(config);
+}
+
 /**
  * Fails when `createApp({ configFile })` names another config than the running graph was built from.
  *
@@ -108,11 +128,8 @@ function assertGraphBuiltFromConfig(
 	sourceConfig: string | undefined,
 ): void {
 	if (!sourceConfig) return;
-	const requested = canonicalPath(path.resolve(cwd, configFile));
-	if (requested === canonicalPath(sourceConfig) || requested === canonicalPath(graphConfig)) return;
-	throw new Error(
-		`createApp({ configFile: ${JSON.stringify(configFile)} }) names ${path.resolve(cwd, configFile)}, but this server graph was built from ${sourceConfig}. Under the ecopages CLI the config is the file the CLI resolves: build with --config ${configFile}, or remove configFile.`,
-	);
+	if (namesConfigFile(configFile, cwd, sourceConfig) || namesConfigFile(configFile, cwd, graphConfig)) return;
+	throw createConfigFileMismatchError(configFile, cwd, sourceConfig);
 }
 
 /** The explicit config path to use: the running graph's rules, or `configFile` before the variable outside a graph. */

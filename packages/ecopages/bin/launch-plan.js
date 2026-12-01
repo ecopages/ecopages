@@ -54,6 +54,10 @@ export function resolveEcoConfigFilePath(options = {}, cwd = path.cwd(), resolve
 	});
 }
 
+/**
+ * The environment of a process the CLI launches: `.env` files, the parent's environment and the flag overrides, plus
+ * `ECOPAGES_CLI`, which tells `createApp()` that the config is the file the CLI resolves.
+ */
 export function buildLaunchEnv(options) {
 	const envOverrides = buildEnvOverrides(options);
 	const envFileValues = getEnvFilePaths(options.nodeEnv).reduce((env, envFile) => {
@@ -62,7 +66,7 @@ export function buildLaunchEnv(options) {
 
 	return {
 		envOverrides,
-		env: { ...envFileValues, ...process.env, ...envOverrides },
+		env: { ...envFileValues, ...process.env, ...envOverrides, ECOPAGES_CLI: 'true' },
 	};
 }
 

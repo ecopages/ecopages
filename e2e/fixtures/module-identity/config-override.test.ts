@@ -2,11 +2,13 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createServer, type AddressInfo } from 'node:net';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 
 const cliPath = fileURLToPath(new URL('../../../packages/ecopages/bin/cli.js', import.meta.url));
+const tsxLoaderUrl = pathToFileURL(createRequire(cliPath).resolve('tsx/esm')).href;
 const hasBun = spawnSync('bun', ['--version']).status === 0;
 const runtimes = (hasBun ? ['node', 'bun'] : ['node']) as Array<'node' | 'bun'>;
 
@@ -150,6 +152,55 @@ describe('ecopages build with a config other than eco.config.ts', () => {
 		},
 	);
 
+	function dev(appDir: string, runtime: 'node' | 'bun') {
+		return spawnSync(process.execPath, [cliPath, 'dev', '--runtime', runtime, '--port', '0'], {
+			cwd: appDir,
+			env: { ...process.env, VITEST: '', NODE_ENV: 'development', ECOPAGES_CONFIG_FILE: '' },
+			encoding: 'utf8',
+			timeout: 60_000,
+		});
+	}
+
+	it.each(runtimes.flatMap((runtime) => [true, false].map((withConfigFile) => [runtime, withConfigFile] as const)))(
+		'fails ecopages dev for createApp({ userConfig }) as the build does, on %s (eco.config.ts present: %s)',
+		{ timeout: 90_000 },
+		(runtime, withConfigFile) => {
+			const appDir = copyFixtureApp(import.meta.dirname);
+			appDirs.push(appDir);
+			useInlineConfig(appDir);
+			if (!withConfigFile) rmSync(path.join(appDir, 'eco.config.ts'));
+
+			const result = dev(appDir, runtime);
+			const output = `${result.stdout}\n${result.stderr}`;
+
+			expect(result.status, output).not.toBe(0);
+			expect(output).toContain('createApp({ userConfig }) is not supported under the ecopages CLI');
+			expect(output).toContain('eco.config.ts');
+		},
+	);
+
+	it.each(runtimes)(
+		'fails ecopages dev for a createApp({ configFile }) that names another file than the CLI chose, on %s',
+		{ timeout: 90_000 },
+		(runtime) => {
+			const appDir = createSiteConfigApp();
+			appDirs.push(appDir);
+			writeFileSync(
+				path.join(appDir, 'eco.config.ts'),
+				readFileSync(path.join(appDir, 'site.config.ts'), 'utf8'),
+			);
+			useConfigFileOption(appDir, 'site.config.ts');
+
+			const result = dev(appDir, runtime);
+			const output = `${result.stdout}\n${result.stderr}`;
+
+			expect(result.status, output).not.toBe(0);
+			expect(output).toContain('site.config.ts');
+			expect(output).toContain('eco.config.ts');
+			expect(output).toContain('--config');
+		},
+	);
+
 	it.each(runtimes)('evaluates app.ts once per build, on %s', { timeout: 200_000 }, (runtime) => {
 		const appDir = copyFixtureApp(import.meta.dirname);
 		appDirs.push(appDir);
@@ -269,3 +320,62 @@ async function waitFor(url: string, server: ChildProcess, output: () => string):
 	}
 	throw new Error(`The server did not answer ${url}.\n${output()}`);
 }
+
+describe('a programmatic host outside the ecopages CLI', () => {
+	const appDirs: string[] = [];
+	const servers: ChildProcess[] = [];
+
+	afterEach(() => {
+		for (const server of servers.splice(0)) server.kill('SIGKILL');
+		for (const appDir of appDirs.splice(0)) rmSync(appDir, { recursive: true, force: true });
+	});
+
+	it.each(runtimes)(
+		'serves an app built from createApp({ userConfig }), on %s',
+		{ timeout: 90_000 },
+		async (runtime) => {
+			const appDir = copyFixtureApp(import.meta.dirname);
+			appDirs.push(appDir);
+			rmSync(path.join(appDir, 'eco.config.ts'));
+			const port = await reservePort();
+			writeFileSync(
+				path.join(appDir, 'host.ts'),
+				[
+					"import { createApp } from '@ecopages/core/create-app';",
+					"import { kitajsPlugin } from '@ecopages/kitajs';",
+					'',
+					'const app = await createApp({',
+					`\tuserConfig: { rootDir: import.meta.dirname, baseUrl: 'http://127.0.0.1:${port}', integrations: [kitajsPlugin()] },`,
+					'});',
+					"app.get('/host', ({ response }) => response.json({ host: true }));",
+					'await app.start();',
+					'',
+				].join('\n'),
+			);
+			const command =
+				runtime === 'bun'
+					? ['bun', ['host.ts', '--dev']]
+					: [process.execPath, ['--import', tsxLoaderUrl, 'host.ts', '--dev']];
+			const server = spawn(command[0] as string, command[1] as string[], {
+				cwd: appDir,
+				env: {
+					...process.env,
+					VITEST: '',
+					ECOPAGES_CLI: '',
+					NODE_ENV: 'development',
+					ECOPAGES_HOSTNAME: '127.0.0.1',
+					ECOPAGES_PORT: String(port),
+				},
+				stdio: ['ignore', 'pipe', 'pipe'],
+			});
+			servers.push(server);
+			let output = '';
+			server.stdout?.on('data', (chunk: Buffer) => (output += chunk.toString()));
+			server.stderr?.on('data', (chunk: Buffer) => (output += chunk.toString()));
+
+			const response = await waitFor(`http://127.0.0.1:${port}/host`, server, () => output);
+			expect(response.status, output).toBe(200);
+			expect(await response.json()).toEqual({ host: true });
+		},
+	);
+});

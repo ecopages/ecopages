@@ -2,6 +2,7 @@ export type EcopagesEnvironmentVariable =
 	| 'ECOPAGES_BASE_URL'
 	| 'ECOPAGES_BENCH'
 	| 'ECOPAGES_BENCH_VERBOSE'
+	| 'ECOPAGES_CLI'
 	| 'ECOPAGES_CONFIG_FILE'
 	| 'ECOPAGES_DEBUG'
 	| 'ECOPAGES_DEV_PREWARM_STATIC_ROUTES_PARALLELISM'
@@ -29,6 +30,7 @@ const nodeEnvironmentVariable = 'NODE_ENV';
 export type EcopagesBooleanEnvironmentVariable =
 	| 'ECOPAGES_BENCH'
 	| 'ECOPAGES_BENCH_VERBOSE'
+	| 'ECOPAGES_CLI'
 	| 'ECOPAGES_DEBUG'
 	| 'ECOPAGES_ENTRY_WATCH'
 	| 'ECOPAGES_DEV_TOOLBAR'

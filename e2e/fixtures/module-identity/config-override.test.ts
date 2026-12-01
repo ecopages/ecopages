@@ -1,4 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import { createServer, type AddressInfo } from 'node:net';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -215,6 +216,90 @@ describe('ecopages build with a config other than eco.config.ts', () => {
 		expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
 		expect(readFileSync(path.join(appDir, 'evaluations.log'), 'utf8')).toBe('x');
 	});
+});
+
+describe('ecopages start with an explicit config', () => {
+	const appDirs: string[] = [];
+	const servers: ChildProcess[] = [];
+
+	afterEach(() => {
+		for (const server of servers.splice(0)) server.kill('SIGKILL');
+		for (const appDir of appDirs.splice(0)) rmSync(appDir, { recursive: true, force: true });
+	});
+
+	function start(
+		appDir: string,
+		runtime: 'node' | 'bun',
+		port: number,
+		args: string[],
+		env: Record<string, string> = {},
+	) {
+		const server = spawn(process.execPath, [cliPath, 'start', '--runtime', runtime, ...args], {
+			cwd: appDir,
+			env: {
+				...process.env,
+				VITEST: '',
+				NODE_ENV: 'production',
+				ECOPAGES_CONFIG_FILE: '',
+				ECOPAGES_HOSTNAME: '127.0.0.1',
+				ECOPAGES_BASE_URL: `http://127.0.0.1:${port}`,
+				ECOPAGES_PORT: String(port),
+				...env,
+			},
+			stdio: ['ignore', 'pipe', 'pipe'],
+		});
+		servers.push(server);
+		let output = '';
+		server.stdout?.on('data', (chunk: Buffer) => (output += chunk.toString()));
+		server.stderr?.on('data', (chunk: Buffer) => (output += chunk.toString()));
+		return { server, output: () => output };
+	}
+
+	it.each(runtimes)(
+		'fails, naming both files, when --config names another file than the build used, on %s',
+		{ timeout: 200_000 },
+		async (runtime) => {
+			const appDir = createSiteConfigApp();
+			appDirs.push(appDir);
+			writeFileSync(
+				path.join(appDir, 'other.config.ts'),
+				readFileSync(path.join(appDir, 'site.config.ts'), 'utf8'),
+			);
+			expect(build(appDir, runtime, ['--config', 'site.config.ts']).status).toBe(0);
+
+			const { server, output } = start(appDir, runtime, await reservePort(), ['--config', 'other.config.ts']);
+			const [code] = (await once(server, 'exit')) as [number | null];
+
+			expect(code, output()).not.toBe(0);
+			expect(output()).toMatch(/other\.config\.ts.*site\.config\.ts/su);
+		},
+	);
+
+	it.each(runtimes)(
+		'starts a deploy without sources when ECOPAGES_CONFIG_FILE names the config the build used, on %s',
+		{ timeout: 200_000 },
+		async (runtime) => {
+			const appDir = createSiteConfigApp();
+			appDirs.push(appDir);
+			const configPath = path.join(appDir, 'site.config.ts');
+			writeFileSync(
+				configPath,
+				readFileSync(configPath, 'utf8').replace(
+					'baseUrl: SITE_ORIGIN',
+					'baseUrl: process.env.ECOPAGES_BASE_URL ?? SITE_ORIGIN',
+				),
+			);
+			expect(build(appDir, runtime, ['--config', 'site.config.ts']).status).toBe(0);
+			for (const source of ['src', 'app.ts', 'site.config.ts'])
+				rmSync(path.join(appDir, source), { recursive: true });
+
+			const port = await reservePort();
+			const { server, output } = start(appDir, runtime, port, [], { ECOPAGES_CONFIG_FILE: 'site.config.ts' });
+			const response = await waitFor(`http://127.0.0.1:${port}/explicit`, server, output);
+
+			expect(response.status, `${output()}\n${await response.text()}`).toBe(200);
+		},
+	);
 });
 
 describe('the config and the files it imports in a server graph', () => {

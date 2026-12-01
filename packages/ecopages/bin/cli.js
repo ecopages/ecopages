@@ -330,11 +330,11 @@ async function runEntryCommand(args, options = {}, entryFile = 'app.ts', launchM
 		return;
 	}
 
-	const projectRoot = path.dirname(resolveEcoConfigFilePath(options) ?? path.resolve('eco.config.ts'));
+	const projectRoot = () => path.dirname(resolveEcoConfigFilePath(options) ?? path.resolve('eco.config.ts'));
 	const devRestartReason = 'configuration or environment change';
 
 	const launchChild = async (restartReason) => {
-		const restartWatch = restartReason ? await watchProjectForRestart(projectRoot) : undefined;
+		const restartWatch = restartReason ? await watchProjectForRestart(projectRoot()) : undefined;
 		const relaunchOnChange = () => restartWatch.relaunchOnChange(() => void launchChild(devRestartReason));
 		let launchPlan;
 		try {

@@ -139,6 +139,10 @@ function inferLaunchMode(args, launchMode) {
 /**
  * Builds the command and environment needed to launch the app.
  *
+ * An explicit `--config` or `ECOPAGES_CONFIG_FILE` reaches a `start` app unchanged and need not exist: the graph
+ * accepts the source config it was built from, or its own `eco.config.mjs`, and fails naming both on any other.
+ * Without one, `ECOPAGES_CONFIG_FILE` is pinned to the emitted config.
+ *
  * In `start` mode, the server bundle of one build output directory is used
  * directly: `options.distDir` names it, otherwise the only directory below the
  * working directory that holds `server/manifest.json`. A missing or ambiguous
@@ -168,12 +172,6 @@ export async function createLaunchPlan(args, options, entryFile, launchMode) {
 	const distDir = shouldUseBundle
 		? await resolveProductionDistDir({ cwd: path.cwd(), distDir: resolvedOptions.distDir })
 		: undefined;
-	const isExplicitConfig = Boolean(resolvedOptions.configFile || getEcopagesEnv('ECOPAGES_CONFIG_FILE'));
-	const resolvedConfigFile = resolveEcoConfigFilePath(resolvedOptions, path.cwd(), {
-		preferEmitted: shouldUseBundle && !isExplicitConfig,
-		distDir,
-	});
-
 	if (shouldUseBundle) {
 		const distServerApp = resolveProductionServerEntry(path.cwd(), distDir);
 		if (!distServerApp) {
@@ -181,11 +179,17 @@ export async function createLaunchPlan(args, options, entryFile, launchMode) {
 				`Production server entry not found in ${path.relative(path.cwd(), distDir) || '.'}. Run \`ecopages build\` again.`,
 			);
 		}
-		const runtimeConfigFile = resolveEmittedEcoConfigPath(path.cwd(), distDir) ?? resolvedConfigFile;
+		const emittedConfig = resolveEmittedEcoConfigPath(path.cwd(), distDir);
+		const explicitConfig = resolvedOptions.configFile || getEcopagesEnv('ECOPAGES_CONFIG_FILE');
+		const runtimeConfigFile =
+			emittedConfig ??
+			(explicitConfig
+				? path.resolve(path.cwd(), explicitConfig)
+				: resolveEcoConfigFilePath(resolvedOptions, path.cwd(), { distDir }));
 		assertProductionConfigIdentity(path.cwd(), runtimeConfigFile, {
 			distDir,
 		});
-		if (runtimeConfigFile) {
+		if (!explicitConfig && runtimeConfigFile) {
 			envOverrides.ECOPAGES_CONFIG_FILE = runtimeConfigFile;
 			env.ECOPAGES_CONFIG_FILE = runtimeConfigFile;
 		}

@@ -539,7 +539,7 @@ describe('launch-plan', () => {
 			}
 		});
 
-		it('runs the emitted config of the selected output directory for an explicit --config', async () => {
+		it('passes an explicit --config to the app unchanged, for the graph to check', async () => {
 			const tempDir = setupBundleFixture();
 			const realTempDir = path.fromNative(fs.realpathSync(tempDir));
 			try {
@@ -552,8 +552,8 @@ describe('launch-plan', () => {
 
 				const plan = await startPlan({ configFile: 'eco.config.ts' });
 
-				expect(plan.env.ECOPAGES_CONFIG_FILE).toBe(
-					path.join(realTempDir, 'build', SERVER_BUNDLE_DIR, 'eco.config.mjs'),
+				expect(path.fromNative(fs.realpathSync(plan.env.ECOPAGES_CONFIG_FILE))).toBe(
+					path.join(realTempDir, 'eco.config.ts'),
 				);
 			} finally {
 				process.chdir(originalCwd);
@@ -561,24 +561,20 @@ describe('launch-plan', () => {
 			}
 		});
 
-		it('runs the emitted config of the selected output even when --config names a source file', async () => {
+		it('passes an explicit --config that names another file unchanged, and needs no source file', async () => {
 			const tempDir = setupBundleFixture();
 			const realTempDir = path.fromNative(fs.realpathSync(tempDir));
 			try {
-				fs.writeFileSync(path.join(tempDir, 'other.config.ts'), 'export default { other: true };', 'utf8');
 				writeBundle(tempDir, 'dist', { emittedConfigModule: 'eco.config.mjs' });
 				writeBundle(tempDir, 'build', { emittedConfigModule: 'eco.config.mjs' });
 				fs.writeFileSync(path.join(tempDir, 'dist', SERVER_BUNDLE_DIR, 'eco.config.mjs'), 'export default {}');
 				fs.writeFileSync(path.join(tempDir, 'build', SERVER_BUNDLE_DIR, 'eco.config.mjs'), 'export default {}');
 
 				const buildPlan = await startPlan({ distDir: 'build', configFile: 'other.config.ts' });
-				expect(buildPlan.env.ECOPAGES_CONFIG_FILE).toBe(
-					path.join(realTempDir, 'build', SERVER_BUNDLE_DIR, 'eco.config.mjs'),
-				);
+				expect(buildPlan.env.ECOPAGES_CONFIG_FILE).toBe(path.resolve('other.config.ts'));
+				expect(buildPlan.commandArgs.at(-1)).toContain(path.join('build', SERVER_BUNDLE_DIR));
 				const distPlan = await startPlan({ distDir: 'dist', configFile: 'other.config.ts' });
-				expect(distPlan.env.ECOPAGES_CONFIG_FILE).toBe(
-					path.join(realTempDir, 'dist', SERVER_BUNDLE_DIR, 'eco.config.mjs'),
-				);
+				expect(distPlan.commandArgs.at(-1)).toContain(path.join('dist', SERVER_BUNDLE_DIR));
 			} finally {
 				process.chdir(originalCwd);
 				fs.rmSync(tempDir, { recursive: true, force: true });

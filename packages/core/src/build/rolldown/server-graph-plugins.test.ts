@@ -125,6 +125,33 @@ describe('createServerGraphPlugins', () => {
 		expect(shared).toEqual([]);
 	});
 
+	it('finds a module of the entry graph a route reaches through a virtual module', async () => {
+		const root = createRoot();
+		const input = barrelApp(root);
+		write(root, 'pages/index.ts', "import { Card } from 'virtual:cards';\nexport default Card;\n");
+		const barrel = path.join(root, 'components/index.ts');
+		const virtualCards: RolldownPlugin = {
+			name: 'virtual-cards',
+			resolveId: (source) => (source === 'virtual:cards' ? '\0virtual:cards' : null),
+			load: (id) => (id === '\0virtual:cards' ? `export { Card } from ${JSON.stringify(barrel)};\n` : null),
+		};
+		const shared: Array<ReadonlyMap<string, string>> = [];
+
+		await expect(
+			buildGraph(
+				root,
+				input,
+				graphOptions(root, {
+					entryGraph: new Set([input.app!, path.join(root, 'handler.ts'), barrel]),
+					routeEntries: () => [input.index!],
+					onSharedModules: (modules) => shared.push(modules),
+				}),
+				[virtualCards],
+			),
+		).rejects.toThrow(SHARED_ENTRY_MODULES_MESSAGE);
+		expect(shared).toEqual([new Map([[barrel, input.index]])]);
+	});
+
 	it('stops the build before it emits anything when a route reaches a module of the entry graph, and names it', async () => {
 		const root = createRoot();
 		const input = barrelApp(root);

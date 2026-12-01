@@ -177,8 +177,10 @@ function parserLanguage(moduleType: ModuleType): (typeof PARSER_LANGUAGES)[numbe
  * route that reached it first; `referenceFile` turns a View Reference id into the view it stands for.
  *
  * @remarks
- * Rolldown names modules by their real path, so module ids are compared as they are; only the route entries, which
- * come from configuration, are resolved through symlinks.
+ * The walk follows module ids, virtual ones included, so a route that reaches a module through a plugin's virtual
+ * module, such as one that re-exports a barrel, is found too. A View Reference is read as an edge to its view, since
+ * that is the import a shared module will have. Rolldown names modules by their real path, so module ids are compared
+ * as they are; only the route entries, which come from configuration, are resolved through symlinks.
  */
 function findRouteReachedModules(
 	context: Pick<PluginContext, 'getModuleIds' | 'getModuleInfo'>,
@@ -190,18 +192,24 @@ function findRouteReachedModules(
 	for (const id of context.getModuleIds()) {
 		if (!id.startsWith('\0')) idByFile.set(path.resolve(fromRolldownModuleId(id)), id);
 	}
-	const toFile = (id: string) => referenceFile(id) ?? path.resolve(fromRolldownModuleId(id));
+	const edgeTarget = (id: string) => {
+		const view = referenceFile(id);
+		return view === undefined ? id : (idByFile.get(view) ?? id);
+	};
 	const found = new Map<string, string>();
 	const visited = new Set<string>();
 	for (const route of routes.map(realpathOf)) {
-		const pending = [route];
-		for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
-			if (visited.has(file)) continue;
-			visited.add(file);
-			if (importsView.has(file)) found.set(file, route);
-			const id = idByFile.get(file);
-			const info = id ? context.getModuleInfo(id) : null;
-			if (info) pending.push(...[...info.importedIds, ...info.dynamicallyImportedIds].map(toFile));
+		const start = idByFile.get(route);
+		const pending = start ? [start] : [];
+		for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
+			if (visited.has(id)) continue;
+			visited.add(id);
+			if (!id.startsWith('\0')) {
+				const file = path.resolve(fromRolldownModuleId(id));
+				if (importsView.has(file)) found.set(file, route);
+			}
+			const info = context.getModuleInfo(id);
+			if (info) pending.push(...[...info.importedIds, ...info.dynamicallyImportedIds].map(edgeTarget));
 		}
 	}
 	return found;

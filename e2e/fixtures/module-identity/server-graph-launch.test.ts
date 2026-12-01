@@ -263,6 +263,40 @@ describe('the server graph build process', () => {
 	);
 
 	it.each(runtimes)(
+		'prepares the build only in the process the CLI launched, not in a child the build forks, on %s',
+		{ timeout: 200_000 },
+		(runtime) => {
+			const appDir = createApp();
+			writeFileSync(
+				path.join(appDir, 'child.mjs'),
+				"import { writeFileSync } from 'node:fs';\nimport { join } from 'node:path';\n\nwriteFileSync(join(process.cwd(), 'child-ran.txt'), 'ran');\n",
+			);
+			const entry = path.join(appDir, 'app.ts');
+			writeFileSync(
+				entry,
+				[
+					"import { fork } from 'node:child_process';",
+					"import { writeFileSync } from 'node:fs';",
+					"import { join } from 'node:path';",
+					"const child = fork(join(process.cwd(), 'child.mjs'), { stdio: 'inherit' });",
+					"const childExit = await new Promise((resolve) => child.on('exit', resolve));",
+					"writeFileSync(join(process.cwd(), 'child-exit.txt'), String(childExit));",
+					readFileSync(entry, 'utf8'),
+				].join('\n'),
+			);
+
+			const result = run(appDir, ['build', '--runtime', runtime]);
+
+			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+			expect(readFileSync(path.join(appDir, 'child-ran.txt'), 'utf8')).toBe('ran');
+			expect(readFileSync(path.join(appDir, 'child-exit.txt'), 'utf8')).toBe('0');
+			expect(`${result.stdout}\n${result.stderr}`).not.toContain('app.start() never ran');
+			expect(existsSync(path.join(appDir, 'dist/server/manifest.json'))).toBe(true);
+			expect(existsSync(path.join(appDir, 'dist/client/other.html'))).toBe(true);
+		},
+	);
+
+	it.each(runtimes)(
 		'lets a static-only entry import from the graph after the build, then removes the graph, on %s',
 		{ timeout: 200_000 },
 		(runtime) => {

@@ -1,5 +1,4 @@
 import { createRequire } from 'node:module';
-import { isMainThread } from 'node:worker_threads';
 import { path } from '@ecopages/file-system/path';
 
 /** The placeholder entry the CLI launched, which this preload replaces with the graph's `app.mjs`. */
@@ -34,10 +33,15 @@ function resolveServerGraphModule(entryFile) {
  * `prepareServerGraphEntry`).
  *
  * @remarks
- * Worker threads inherit the preload, such as the Lit static-render worker, so it prepares only on the main thread.
+ * Acts only in the process the CLI launched. Every process the app starts inherits the preload: a Worker thread, such
+ * as the Lit static-render worker, and a `child_process.fork()` child, which also inherits the environment. The
+ * preload consumes `ECOPAGES_SERVER_GRAPH_ENTRY` before any app code runs, so neither sees it and none prepares a
+ * build of its own, which would empty `<distDir>` under the running one.
  */
-if (isMainThread) {
+const graphEntry = process.env[SERVER_GRAPH_ENTRY_ENV];
+delete process.env[SERVER_GRAPH_ENTRY_ENV];
+if (graphEntry) {
 	const entryFile = path.resolve(path.cwd(), process.env.ECOPAGES_ENTRY_FILE || 'app.ts');
 	const { prepareServerGraphEntry } = await import(resolveServerGraphModule(entryFile));
-	await prepareServerGraphEntry(path.fromNative(process.env[SERVER_GRAPH_ENTRY_ENV] ?? ''));
+	await prepareServerGraphEntry(path.fromNative(graphEntry));
 }

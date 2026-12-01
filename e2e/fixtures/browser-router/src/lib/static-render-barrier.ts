@@ -6,10 +6,6 @@ type StaticRenderProbe = {
 	releaseBarrier: () => void;
 };
 
-type StaticRenderProbeGlobal = typeof globalThis & {
-	__ecopagesStaticRenderProbe?: StaticRenderProbe;
-};
-
 function createStaticRenderProbe(): StaticRenderProbe {
 	let releaseBarrier = () => {};
 	const barrier = new Promise<void>((resolve) => {
@@ -19,15 +15,15 @@ function createStaticRenderProbe(): StaticRenderProbe {
 	return { activeRenders: 0, peakConcurrentRenders: 0, arrivals: 0, barrier, releaseBarrier };
 }
 
-const runtimeGlobal = globalThis as StaticRenderProbeGlobal;
-const probe = (runtimeGlobal.__ecopagesStaticRenderProbe ??= createStaticRenderProbe());
+const probe = createStaticRenderProbe();
 
 /**
  * Blocks the two fixture Pages at one shared point during static export.
  *
  * @remarks
- * The timeout lets the build finish if route rendering regresses to serial execution. In that
- * case the returned peak remains one and the browser test reports the concurrency failure.
+ * The probe is module state, so both Pages must import one instance of this module, as the server graph gives them.
+ * The timeout lets the build finish if route rendering regresses to serial execution, or if the Pages get separate
+ * instances. In either case the returned peak remains one and the browser test reports the concurrency failure.
  */
 export async function waitForPeerStaticRender(): Promise<number> {
 	probe.activeRenders += 1;

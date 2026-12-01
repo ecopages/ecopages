@@ -5,6 +5,7 @@ import { HttpError } from '../../../errors/http-error.ts';
 import { appLogger } from '../../../global/app-logger.ts';
 import type { RouteMatch, RouteRegistry } from '../../../router/server/route-registry.ts';
 import type { RenderContext } from '../../../types/contracts.ts';
+import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import { ApiRequestPipeline } from './api-request-pipeline.ts';
 import { defineGet } from './define-api-handler.ts';
 import { EndpointRouteHandler, findExplicitRoutesOnEndpoints } from './endpoint-route-handler.ts';
@@ -24,6 +25,8 @@ function createHandler(module: Record<string, unknown>) {
 		}),
 		importServerModule: async () => module,
 		staticOutputDir: '/app/dist/client',
+		appConfig: {} as EcoPagesAppConfig,
+		notFound: async () => new Response('app 404 page', { status: 404 }),
 	});
 }
 
@@ -51,6 +54,49 @@ describe('EndpointRouteHandler', () => {
 		expect(response.status).toBe(500);
 		expect(String(error.mock.calls[0]?.[1])).toContain('/app/posts/[id].api.ts defines the endpoint "/posts/[id]"');
 	});
+});
+
+describe('EndpointRouteHandler in development, for an endpoint that lists paths', () => {
+	const notesMatch = (name: string): RouteMatch => ({
+		requestedPathname: `/notes/${name}.txt`,
+		templateRoute: {
+			pathname: '/notes/[name].txt',
+			kind: 'dynamic',
+			role: 'endpoint',
+			filePath: '/app/notes/[name].txt.api.ts',
+		},
+		params: { name },
+		query: {},
+	});
+	const notes = {
+		paths: () => [{ params: { name: 'listed' } }],
+		GET: defineGet({ handler: ({ params }) => new Response(`note ${String(params.name)}`) }),
+	};
+
+	it('runs the handler for a listed path', async () => {
+		const response = await createHandler(notes).handleMatch(
+			notesMatch('listed'),
+			new Request('http://localhost/notes/listed.txt'),
+			{},
+		);
+
+		expect(response.status).toBe(200);
+		expect(await response.text()).toBe('note listed');
+	});
+
+	it.each(['GET', 'HEAD'])(
+		'answers a %s for a path it does not list with the app 404, as production does',
+		async (method) => {
+			const response = await createHandler(notes).handleMatch(
+				notesMatch('unlisted'),
+				new Request('http://localhost/notes/unlisted.txt', { method }),
+				{},
+			);
+
+			expect(response.status).toBe(404);
+			expect(await response.text()).toBe('app 404 page');
+		},
+	);
 });
 
 describe('EndpointRouteHandler.exportStaticResponses', () => {
@@ -98,6 +144,8 @@ describe('EndpointRouteHandler.exportStaticResponses', () => {
 					GET: defineGet({ handler: () => new Response('# Intro') }),
 				},
 			staticOutputDir: outputDir,
+			appConfig: {} as EcoPagesAppConfig,
+			notFound: async () => new Response(null, { status: 404 }),
 		});
 		await handler.exportStaticResponses(router, 'http://localhost:3000');
 		return outputDir;

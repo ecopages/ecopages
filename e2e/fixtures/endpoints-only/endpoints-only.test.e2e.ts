@@ -24,6 +24,16 @@ test.describe('An app whose only handlers are endpoint files', () => {
 		expect(await response.json()).toEqual({ status: 'ok' });
 	});
 
+	test('serves a path an endpoint lists with paths from the build, and answers 404 for one it does not list', async ({
+		request,
+	}) => {
+		const listed = await request.get('/notes/listed.txt');
+		expect(listed.status()).toBe(200);
+		expect(await listed.text()).toBe('note listed');
+
+		expect((await request.get('/notes/unlisted.txt')).status()).toBe(404);
+	});
+
 	test('answers a GET on a dynamic endpoint with its params', async ({ request }) => {
 		const response = await request.get('/api/users/5');
 

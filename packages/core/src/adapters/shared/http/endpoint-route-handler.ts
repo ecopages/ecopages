@@ -22,6 +22,7 @@ import {
 	type ErrorHandler,
 } from '../../../types/contracts.ts';
 import { invariant } from '../../../utils/invariant.ts';
+import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import type { ApiRequestPipeline } from './api-request-pipeline.ts';
 import { serveDistFile } from './dist-file-handler.ts';
 
@@ -39,6 +40,13 @@ export type EndpointRouteHandlerOptions = {
 	staticOutputDir?: string;
 	/** The server-module loader Pages use, so a dev save drops the cached endpoint module. */
 	importServerModule: (filePath: string) => Promise<Record<string, unknown>>;
+	/** The app config an endpoint's `paths` receives. */
+	appConfig: EcoPagesAppConfig;
+	/**
+	 * The response to a request no route answers, which a path an endpoint's `paths` does not list gets in
+	 * development, as the build output's 404 answers it in production.
+	 */
+	notFound: (request: Request) => Promise<Response>;
 };
 
 type EndpointFile = Pick<TemplateRoute, 'pathname' | 'filePath'>;
@@ -152,11 +160,21 @@ export class EndpointRouteHandler {
 	private readonly apiRequestPipeline: ApiRequestPipeline<Request, unknown>;
 	private readonly importServerModule: EndpointRouteHandlerOptions['importServerModule'];
 	private readonly staticOutputDir: EndpointRouteHandlerOptions['staticOutputDir'];
+	private readonly appConfig: EcoPagesAppConfig;
+	private readonly notFound: EndpointRouteHandlerOptions['notFound'];
 
-	constructor({ apiRequestPipeline, importServerModule, staticOutputDir }: EndpointRouteHandlerOptions) {
+	constructor({
+		apiRequestPipeline,
+		importServerModule,
+		staticOutputDir,
+		appConfig,
+		notFound,
+	}: EndpointRouteHandlerOptions) {
 		this.apiRequestPipeline = apiRequestPipeline;
 		this.importServerModule = importServerModule;
 		this.staticOutputDir = staticOutputDir;
+		this.appConfig = appConfig;
+		this.notFound = notFound;
 	}
 
 	/** The build output, which listing and serving endpoint paths requires. */
@@ -208,14 +226,34 @@ export class EndpointRouteHandler {
 		}
 	}
 
+	/**
+	 * Whether the endpoint's `paths` lists the requested path, compared the way the build names each listed file.
+	 *
+	 * @remarks
+	 * Development reads `paths` on each GET or HEAD, so an edit to the list or its data shows without a restart.
+	 */
+	private async listsPath(paths: EndpointPaths, match: RouteMatch, request: Request): Promise<boolean> {
+		const url = new URL(request.url);
+		for (const { params } of await paths({ appConfig: this.appConfig, runtimeOrigin: url.origin })) {
+			const listed = new URL(url.origin);
+			listed.pathname = buildSegmentPath(match.templateRoute.pathname, params, 'filesystem');
+			if (listed.pathname === url.pathname) return true;
+		}
+		return false;
+	}
+
 	async handleMatch(match: RouteMatch, request: Request, context: EndpointRequestContext): Promise<Response> {
 		const { errorHandler, serverInstance } = context;
+		const requestMethod = request.method.toUpperCase();
+		const readsFile = requestMethod === 'GET' || requestMethod === 'HEAD';
 		let handlers: ReadonlyMap<ApiHandlerMethod, EndpointHandler>;
-		let exported: boolean;
+		let paths: EndpointPaths | undefined;
+		let listed = true;
 		try {
 			const module = await this.importServerModule(match.templateRoute.filePath);
 			handlers = readEndpointHandlers(module, match.templateRoute);
-			exported = readEndpointPaths(module, match.templateRoute) !== undefined;
+			paths = readEndpointPaths(module, match.templateRoute);
+			if (paths && readsFile && !isProductionRuntime()) listed = await this.listsPath(paths, match, request);
 		} catch (error) {
 			return await this.apiRequestPipeline.handleError(error, {
 				request,
@@ -225,14 +263,14 @@ export class EndpointRouteHandler {
 			});
 		}
 
-		const requestMethod = request.method.toUpperCase();
-		if (exported && isProductionRuntime() && (requestMethod === 'GET' || requestMethod === 'HEAD')) {
+		if (paths && readsFile && isProductionRuntime()) {
 			invariant(
 				this.staticOutputDir !== undefined,
 				'Serving a listed endpoint path requires the build output directory.',
 			);
 			return await serveDistFile(request, { distDir: this.staticOutputDir, watchMode: false });
 		}
+		if (!listed) return await this.notFound(request);
 		const method = API_HANDLER_METHODS.find((candidate) => candidate === requestMethod);
 		const handler = method && handlers.get(method);
 		if (!handler) {

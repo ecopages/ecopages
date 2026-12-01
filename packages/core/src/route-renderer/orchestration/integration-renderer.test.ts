@@ -333,31 +333,6 @@ describe('IntegrationRenderer', () => {
 		validateGraph.mockRestore();
 	});
 
-	it("lists the browser module files a route template's plan loads, without running its data hooks", async () => {
-		const routeFile = path.resolve('/app/pages/index.tsx');
-		const appConfig = createMockAppConfig({ rootDir: path.resolve('/app') });
-		const Card = (() => '<div>card</div>') as EcoComponent;
-		Card.config = {
-			identity: { id: 'card', file: path.resolve('/app/components/card.tsx'), integration: 'test-renderer' },
-			dependencies: { scripts: ['./card.script.ts'] },
-		};
-		const props = vi.fn(async () => ({}));
-		const Page = (() => 'page') as EcoPageComponent<Record<string, unknown>>;
-		Page.config = {
-			identity: { id: 'index', file: routeFile, integration: 'test-renderer' },
-			dependencies: { components: [Card] },
-		};
-		Page.props = props;
-		const renderer = new TestIntegrationRenderer({ appConfig, assetProcessingService: testAssetService });
-		renderer.PageModule = { default: Page };
-		renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
-
-		const modules = await renderer.planBrowserModules([{ routeFile, skipPropsHook: true, isRouteTemplate: true }]);
-
-		expect(modules).toEqual([path.resolve('/app/components/card.script.ts')]);
-		expect(props).not.toHaveBeenCalled();
-	});
-
 	it('continues grouped production prebuild after a route data hook fails', async () => {
 		const routeFile = path.resolve('/app/pages/[slug].tsx');
 		const failure = new Error('broken static props');

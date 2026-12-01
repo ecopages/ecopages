@@ -135,24 +135,18 @@ function isBrowserModuleSource(resolvedPath: string): boolean {
 }
 
 /**
- * Collects the browser entry files the graph scan starts from.
+ * Collects the browser entry files the graph scan starts from: every Browser Script under the app source, which the
+ * `.script.` Role Suffix names.
  *
  * @remarks
- * They are the browser modules the route plans load, which the Integrations name from their hydration decisions,
- * and every Browser Script under the app source, which the `.script.` Role Suffix names. A page or script created
- * after the last scan joins on the next start.
+ * No Page module is an entry, so startup loads no Page and its cost does not grow with the number of Pages. A Page
+ * or island module is found when it is first served, which may reload the page that one time, and the persisted
+ * vendor entries keep its packages for later starts. A script created after the last scan joins on the next start.
  */
-export function collectBrowserGraphEntryFiles(options: {
-	srcDir: string;
-	/** The browser module files the route plans load; see `ServerRequestPipeline.planDevBrowserModules`. */
-	browserModules: readonly string[];
-}): string[] {
-	const entryFiles = new Set(options.browserModules.map((file) => path.resolve(file)));
-	if (fileSystem.exists(options.srcDir)) {
-		for (const { name, isDirectory } of fileSystem.readdir(options.srcDir, { recursive: true })) {
-			if (!isDirectory && matchRoleSuffix(name)?.role === 'script')
-				entryFiles.add(path.join(options.srcDir, name));
-		}
-	}
-	return [...entryFiles];
+export function collectBrowserGraphEntryFiles(options: { srcDir: string }): string[] {
+	if (!fileSystem.exists(options.srcDir)) return [];
+	return fileSystem
+		.readdir(options.srcDir, { recursive: true })
+		.filter(({ name, isDirectory }) => !isDirectory && matchRoleSuffix(name)?.role === 'script')
+		.map(({ name }) => path.join(options.srcDir, name));
 }

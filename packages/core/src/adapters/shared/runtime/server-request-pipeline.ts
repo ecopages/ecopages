@@ -22,10 +22,6 @@ import {
 	type EndpointRouteHandlerOptions,
 } from '../http/endpoint-route-handler.ts';
 import { appLogger } from '../../../global/app-logger.ts';
-import type {
-	IntegrationRenderer,
-	PlannedRouteInstance,
-} from '../../../route-renderer/orchestration/integration-renderer.ts';
 import { parseSegmentPath, type ParsedSegmentPath } from '../../../router/server/segment-path-matcher.ts';
 import { isHtmlResponse, withUncachedDevHtml } from '../hmr/hmr-html-response.ts';
 import type { EcoPageComponent, EcoPageFile } from '../../../types/contracts.ts';
@@ -404,44 +400,6 @@ export class ServerRequestPipeline {
 		runtimeOrigin: string;
 	}): Promise<readonly StaticGenerationRoute[]> {
 		return await this.router.listStaticGenerationRoutes(input);
-	}
-
-	/**
-	 * Plans every Page Filesystem Route as a route template and lists the browser module files the plans load.
-	 *
-	 * @remarks
-	 * Dev startup stays lazy: no `paths` or `props` hook runs before the first response, so each Page is planned as
-	 * production plans a route template, with empty Params and without its `props` hook. The files are the bundled
-	 * scripts and the Page and island modules the Integrations add, from the same hydration decisions that emit
-	 * those modules, so a Page that renders on the server only adds none of its own imports, and a React island on
-	 * a Kita Page adds its island module. A module reached only through a Page's data, or a Page whose plan needs
-	 * its props, is discovered when it is first served, and the persisted vendor entries keep its packages for
-	 * later starts. Route handling owns the routes, so a pipeline that never initialized it plans none.
-	 */
-	public async planDevBrowserModules(): Promise<string[]> {
-		if (!this.router) return [];
-		const instancesByRenderer = new Map<IntegrationRenderer<unknown>, PlannedRouteInstance[]>();
-		for (const route of this.router.templateRoutes) {
-			if (route.role !== 'page') continue;
-			const renderer = this.routeRendererFactory.getPageRenderer(route.filePath) as IntegrationRenderer<unknown>;
-			instancesByRenderer.set(renderer, [
-				...(instancesByRenderer.get(renderer) ?? []),
-				{ routeFile: route.filePath, params: {}, query: {}, skipPropsHook: true, isRouteTemplate: true },
-			]);
-		}
-		const files = new Set<string>();
-		await this.runInRequestBuildScope(async () => {
-			for (const [renderer, instances] of instancesByRenderer) {
-				const modules = await renderer.planBrowserModules(instances, {
-					onRouteFailure: (instance, error) =>
-						appLogger.debug(
-							`[dev-transform] ${instance.routeFile} does not plan without its data; its browser modules are discovered on first load: ${error instanceof Error ? error.message : String(error)}`,
-						),
-				});
-				for (const file of modules) files.add(file);
-			}
-		});
-		return [...files];
 	}
 
 	/**

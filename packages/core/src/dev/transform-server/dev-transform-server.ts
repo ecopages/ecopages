@@ -126,14 +126,14 @@ export class DevTransformServer {
 	}
 
 	/**
-	 * Scans the app's browser module graph and builds the complete vendor graph before the first response.
+	 * Scans the app's Browser Scripts and builds the vendor graph before the first response.
 	 *
 	 * @remarks
-	 * The scan enumerates the bare imports of every entry file the caller provides, typically the Filesystem
-	 * browser modules the route plans load and the `.script.` files under the app source, and joins them with the entries the Integration
+	 * The scan enumerates the bare imports of every entry file the caller provides, the `.script.` files under the
+	 * app source, and joins them with the entries the Integration
 	 * contributors declare and the previous process persisted. Every graph then builds once, so the first
-	 * response is served from the complete graph and no open page reloads for packages that were there all
-	 * along.
+	 * response is served from that graph and no open page reloads for a package it holds; a package only a Page
+	 * or island module imports joins when that module is first served.
 	 *
 	 * The scan compiles each module with {@link DevTransformBundler.compileModule}, the compile the server serves,
 	 * and reads its imports as the rewriter does. A module served later whose inputs are unchanged since the scan,

@@ -176,11 +176,6 @@ export class RouteRegistry {
 		);
 	}
 
-	/** The source files of every Page Filesystem Route, which the dev browser graph scan enumerates. */
-	listPageSourceFiles(): readonly string[] {
-		return this.pageRoutes.map((route) => route.filePath);
-	}
-
 	private get pageRoutes(): TemplateRoute[] {
 		return this.templateRouteList.filter((route) => route.role === 'page');
 	}

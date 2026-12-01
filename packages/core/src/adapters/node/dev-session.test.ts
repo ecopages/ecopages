@@ -58,9 +58,7 @@ async function createSession(appConfig: EcoPagesAppConfig): Promise<DevSession> 
 		runtime: requireAppRuntime(appConfig),
 		server: createServer(),
 		hostPolicy: {} as DevSessionOptions['hostPolicy'],
-		requestPipeline: {
-			planDevBrowserModules: async () => [],
-		} as unknown as DevSessionOptions['requestPipeline'],
+		requestPipeline: {} as unknown as DevSessionOptions['requestPipeline'],
 		websocketHandlers: new Map(),
 		configureResponseHandlers: () => lifecycle.events.push('handlers-configured'),
 		createWatchRefreshCallback: () => async () => {},

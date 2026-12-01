@@ -120,8 +120,8 @@ export class DevSession {
 	 * filesystem subscription becomes ready.
 	 *
 	 * @remarks
-	 * The entries are the browser modules the plans of the Page Filesystem Routes load, the Page and island modules
-	 * the Integrations' hydration decisions name included, and every `.script.` file under the app source. `requestReadiness` resolves after this, so a request waits for the graph.
+	 * The entries are every `.script.` file under the app source; no Page module loads before the first response, so
+	 * the startup cost does not grow with the number of Pages. Page and island modules are found when first served. `requestReadiness` resolves after this, so a request waits for the graph.
 	 * It runs after every Integration's `setup()`, because the scan compiles each module as the server does, with
 	 * plugins an Integration only provides once it is set up, such as React's MDX loader.
 	 *
@@ -133,10 +133,7 @@ export class DevSession {
 	private async warmupBrowserGraphWhileWatching(watcher: ProjectWatcher): Promise<void> {
 		const settled = await Promise.allSettled([
 			this.hmrManager.warmupBrowserGraph(
-				collectBrowserGraphEntryFiles({
-					srcDir: this.options.appConfig.absolutePaths.srcDir,
-					browserModules: await this.options.requestPipeline.planDevBrowserModules(),
-				}),
+				collectBrowserGraphEntryFiles({ srcDir: this.options.appConfig.absolutePaths.srcDir }),
 			),
 			watcher.createWatcherSubscription(),
 		]);

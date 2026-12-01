@@ -285,15 +285,13 @@ describe('scanBrowserGraphEntries', () => {
 });
 
 describe('collectBrowserGraphEntryFiles', () => {
-	it('starts from the browser modules the route plans load and every Browser Script', () => {
+	it('starts from every Browser Script and from no Page', () => {
 		const rootDir = createAppRoot('dev-scan-entries');
 		const srcDir = path.join(rootDir, 'src');
-		const island = path.join(srcDir, 'components', 'counter.react.tsx');
 		const script = write(rootDir, 'src/components/menu.script.ts', '');
-		write(rootDir, 'src/pages/about.kita.tsx', '');
+		write(rootDir, 'src/pages/index.tsx', '');
+		write(rootDir, 'src/components/counter.react.tsx', '');
 
-		expect(collectBrowserGraphEntryFiles({ srcDir, browserModules: [island] }).sort()).toEqual(
-			[island, script].sort(),
-		);
+		expect(collectBrowserGraphEntryFiles({ srcDir })).toEqual([script]);
 	});
 });

@@ -436,36 +436,6 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	}
 
 	/**
-	 * The browser module files the planned routes load: their bundled scripts and the Page and island modules the
-	 * Integrations add for them.
-	 *
-	 * @remarks
-	 * It reads the plan {@link planProductionRoutes} builds, so the files are the ones the Integrations' own
-	 * hydration decisions name, the same decisions that emit those modules. The dev browser graph scan starts from
-	 * them. A route that fails to plan is left out and reported to `onRouteFailure`.
-	 */
-	public async planBrowserModules(
-		instances: ReadonlyArray<PlannedRouteInstance>,
-		options?: { onRouteFailure?: (routeInstance: PlannedRouteInstance, error: unknown) => void },
-	): Promise<string[]> {
-		const routesPlan = await this.planProductionRoutes(instances, options);
-		if (!routesPlan) return [];
-		const dependencies = [
-			...routesPlan.plan.bundledScripts,
-			...routesPlan.plan.pageClientEntries.map((entry) => entry.dependency),
-		];
-		return [
-			...new Set(
-				dependencies.flatMap((dependency) =>
-					dependency.kind === 'script' && dependency.source === 'file'
-						? [path.resolve(this.appConfig.rootDir, dependency.filepath)]
-						: [],
-				),
-			),
-		];
-	}
-
-	/**
 	 * Plans one route instance without processing any of its assets.
 	 *
 	 * @remarks

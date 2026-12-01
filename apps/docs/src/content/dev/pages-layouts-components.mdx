@@ -100,7 +100,7 @@ flowchart TD
   R -- "no" --> U["Production build fails, dev warns once"]
 ```
 
-The production app-wide browser build transforms scripts, not the declarations that deliver CSS, and runs in another process than the server graph build that transformed them. So it checks a CSS Module against `BuildOptions.deliveredStylesheets`: the stylesheet files the Components of the Pages it builds for deliver, declared or discovered, which planning collects (`collectDeliveredStylesheets`, `GroupedGraphBuildPlan.deliveredStylesheets`). A build without that list, a server build or a development browser build, transforms the declarations in its own process and reads the discovery records instead (`hasDiscoveryRecord`).
+The production app-wide browser build transforms scripts, not the declarations that deliver CSS, so its transforms leave no discovery record that names them. It checks a CSS Module against what planning collected instead: the stylesheet files the Components of each planned Page deliver, declared or discovered (`collectDeliveredStylesheets`). A CSS Module must be delivered by every planned Page that loads a script reaching its importer (`BuildOptions.deliveredStylesheetsByEntry`, built from `GroupedGraphBuildPlan.deliveredStylesheetsByScript` and checked at the end of the build for each such entry), so one Page's stylesheet never stands in for another's. An entry no Page plans, such as an HTML Page module script, takes the union of what the planned Pages deliver (`BuildOptions.deliveredStylesheets`). A build without that list, a server build or a development browser build, transforms the declarations in its own process and reads the discovery records instead (`hasDiscoveryRecord`).
 
 ## Package stylesheets
 

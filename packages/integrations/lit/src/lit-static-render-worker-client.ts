@@ -57,8 +57,9 @@ export class LitStaticRenderWorkerClient {
 	 * Starts the worker from the module next to this one.
 	 *
 	 * @remarks
-	 * The relative `new URL(..., import.meta.url)` is what the server graph build turns into an entry of the graph,
-	 * so a build that renders from the emitted graph starts the worker from the same artifact set.
+	 * `@ecopages/lit` stays external to the server graph, so the worker starts from the installed package, never from
+	 * an entry of the graph, and loads the config the init message names: during `ecopages build`, the config graph's
+	 * copy (`absolutePaths.config`). The graph record in the message makes it read the graph's module map.
 	 */
 	async start(): Promise<void> {
 		if (this.readyPromise) {

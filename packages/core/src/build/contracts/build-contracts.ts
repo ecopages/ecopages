@@ -198,8 +198,9 @@ export interface BuildOptions {
 	 */
 	deliveredStylesheetsByEntry?: Readonly<Record<string, readonly string[]>>;
 	/**
-	 * Makes this build the server graph `ecopages start` runs: View References keyed on the server entry, the graph's
-	 * metadata in its copy of core, server Worker entries, and every module emitted with its whole export signature.
+	 * Makes this build the server graph `ecopages start` runs: View References keyed on the server entry, one core
+	 * kept external, `createApp` and `loadEcoPagesConfig` bound to the graph, server Worker entries, and every module
+	 * emitted with its whole export signature.
 	 * Server builds with `preserveModules` only.
 	 */
 	serverGraph?: import('../rolldown/server-graph-plugins.ts').ServerGraphBuildOptions;

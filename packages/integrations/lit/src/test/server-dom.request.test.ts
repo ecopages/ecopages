@@ -5,6 +5,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadEcoPagesConfig } from '../../../../core/src/config/load-eco-config.ts';
 import { createNodeApp } from '../../../../core/src/adapters/node/create-app.ts';
 import type { EcopagesApp } from '@ecopages/core/create-app';
+import {
+	clearSsrScriptEvaluations,
+	countSsrScriptEvaluations,
+} from './fixtures/mixed-server-dom-app/src/components/ssr-script-evaluations.ts';
 
 const ORIGIN = 'http://localhost:3000';
 const FIXTURE_SOURCE = path.fromFileUrl(new URL('./fixtures/mixed-server-dom-app', import.meta.url));
@@ -24,6 +28,7 @@ async function requestPage(pathname: string): Promise<{ status: number; html: st
 }
 
 beforeAll(async () => {
+	clearSsrScriptEvaluations();
 	app = await createNodeApp({
 		appConfig: await loadEcoPagesConfig({ configFile: path.join(appDir, 'eco.config.ts') }),
 		serverOptions: { hostname: '127.0.0.1', port: 0 },
@@ -36,6 +41,7 @@ afterAll(async () => {
 		await app?.stop();
 	} finally {
 		rmSync(appDir, { recursive: true, force: true });
+		clearSsrScriptEvaluations();
 	}
 });
 
@@ -105,11 +111,6 @@ describe('server DOM across Lit and Radiant', () => {
 		expect(concurrent[4].html).toContain('<template shadowrootmode="open">');
 	}, 60_000);
 });
-
-function countSsrScriptEvaluations(script: string): number {
-	const store = globalThis as typeof globalThis & { __ecoSsrScriptEvaluations?: string[] };
-	return (store.__ecoSsrScriptEvaluations ?? []).filter((evaluated) => evaluated === script).length;
-}
 
 /** Lists the script tags of a document in order, each by its `data-eco-script-id`, else its `src`. */
 function listScripts(html: string): string[] {

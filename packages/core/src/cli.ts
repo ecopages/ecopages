@@ -16,7 +16,11 @@ export {
 } from './dev/development-restart.ts';
 export { ENTRY_COMMAND_FLAGS, getEntryCommandFlagNames } from './utils/entry-command-flags.ts';
 export { getEcopagesEnv, isEcopagesEnvEnabled } from './env.ts';
-export { resolveEcoConfigPath, resolveEmittedEcoConfigPath } from './config/resolve-eco-config-path.ts';
+export {
+	EMITTED_ECO_CONFIG_FILENAME,
+	resolveEcoConfigPath,
+	resolveEmittedEcoConfigPath,
+} from './config/resolve-eco-config-path.ts';
 export {
 	assertProductionConfigIdentity,
 	resolveProductionDistDir,

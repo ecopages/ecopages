@@ -64,6 +64,10 @@ function resolveRunningServerBundleConfigPath(serverBundleDir?: string): string 
  * emitted config next to a running server graph, then `<cwd>/eco.config.ts`,
  * then the emitted production config. When `preferEmitted` is enabled, the
  * emitted config precedes the source config.
+ *
+ * In a running server graph, its emitted config precedes `configFile`: the graph was built from the config that
+ * very `createApp({ configFile })` call named, and the source file must not load beside the graph's own core.
+ * `ECOPAGES_CONFIG_FILE` still precedes it.
  */
 export function resolveEcoConfigPath(options: ResolveEcoConfigPathOptions & { required: false }): string | undefined;
 export function resolveEcoConfigPath(options?: ResolveEcoConfigPathOptions): string;
@@ -87,7 +91,11 @@ function resolveEcoConfigPathWithServerBundleDir(
 	const cwd = options.cwd ?? path.cwd();
 	const required = options.required ?? true;
 
-	const explicitPath = options.configFile || getEcopagesEnv(ECOPAGES_CONFIG_FILE_ENV);
+	const envPath = getEcopagesEnv(ECOPAGES_CONFIG_FILE_ENV);
+	const runningGraphConfigPath = resolveRunningServerBundleConfigPath(serverBundleDir);
+	if (runningGraphConfigPath && !envPath) return runningGraphConfigPath;
+
+	const explicitPath = runningGraphConfigPath ? envPath : options.configFile || envPath;
 	if (explicitPath) {
 		const resolved = path.resolve(cwd, explicitPath);
 		if (!fileSystem.exists(resolved)) {
@@ -95,9 +103,6 @@ function resolveEcoConfigPathWithServerBundleDir(
 		}
 		return resolved;
 	}
-
-	const serverBundleConfigPath = resolveRunningServerBundleConfigPath(serverBundleDir);
-	if (serverBundleConfigPath) return serverBundleConfigPath;
 
 	const defaultPath = path.resolve(cwd, DEFAULT_ECO_CONFIG_FILENAME);
 	const emittedConfigPath = options.distDir ? resolveEmittedEcoConfigPath(cwd, options.distDir) : undefined;

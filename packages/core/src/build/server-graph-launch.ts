@@ -10,7 +10,7 @@ export type PreparedServerGraph = {
 	distServerDir: string;
 };
 
-/** Environment variable naming the file `prepare-server-graph.js` writes its {@link PreparedServerGraph} to. */
+/** Environment variable naming the file the entry run with `--prepare-server-graph` writes its {@link PreparedServerGraph} to. */
 export const SERVER_GRAPH_RESULT_ENV = 'ECOPAGES_SERVER_GRAPH_RESULT';
 
 /**

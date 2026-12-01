@@ -33,6 +33,7 @@ import { ECOPAGES_DEV_RESTART_EXIT_CODE, ECOPAGES_DEV_RESTART_REASON_ENV } from 
 import { getEcopagesEnv } from '../../env.ts';
 import { resolveRuntimeBinding } from '../shared/runtime/runtime-app-bootstrap.ts';
 import { bindRuntimeServer } from '../shared/runtime/bind-runtime-server.ts';
+import { runServerGraphPreparation } from '../shared/runtime/prepare-server-graph.ts';
 import { NodeHttpRequestBridge } from './http-request-bridge.ts';
 import { NodeRuntimeHost, type RuntimeHost } from './runtime-host.ts';
 import { NodeServerAdapter, type NodeServerAdapterParams, type NodeServerInstance } from './server-adapter.ts';
@@ -70,6 +71,8 @@ export type EcopagesAppRuntimeOptions = {
 export type EcopagesAppDependencies = {
 	runtimeHost: RuntimeHost;
 	createServerAdapter?: (params: NodeServerAdapterParams) => Promise<NodeServerAdapter>;
+	/** Prepares the server graph when the CLI asks for it (`prepareServerGraph`); defaults to {@link runServerGraphPreparation}. */
+	prepareServerGraph?: (appConfig: EcoPagesAppConfig) => Promise<void>;
 };
 
 export type RouteGroupDefinition<TRequest extends Request = Request, TServer = unknown> = {
@@ -130,6 +133,7 @@ export class EcopagesApp implements AsyncDisposable {
 	private readonly runtimeLabel: EcopagesRuntimeLabel;
 	private readonly runtimeHost: RuntimeHost;
 	private readonly createServerAdapter: NonNullable<EcopagesAppDependencies['createServerAdapter']>;
+	private readonly prepareServerGraph: NonNullable<EcopagesAppDependencies['prepareServerGraph']>;
 	/** @remarks Initialized by the first `fetch()` or `start()` call and exposed for host-level request middleware. */
 	public serverAdapter: NodeServerAdapter | undefined;
 	private lifecycle: AppLifecycle = { phase: 'idle' };
@@ -152,6 +156,7 @@ export class EcopagesApp implements AsyncDisposable {
 		this.runtimeHost = dependencies.runtimeHost;
 		this.createServerAdapter =
 			dependencies.createServerAdapter ?? (async (params) => new NodeServerAdapter(params));
+		this.prepareServerGraph = dependencies.prepareServerGraph ?? runServerGraphPreparation;
 
 		startupTrace.markConfigReady();
 	}
@@ -516,6 +521,10 @@ export class EcopagesApp implements AsyncDisposable {
 	public async start(onAppStart?: OnAppStartCallback): Promise<NodeServerInstance | void> {
 		if (onAppStart) {
 			this.onAppStartCallback = onAppStart;
+		}
+		if (this.cliArgs.prepareServerGraph) {
+			await this.prepareServerGraph(this.appConfig);
+			return;
 		}
 
 		return await this.bootServer();

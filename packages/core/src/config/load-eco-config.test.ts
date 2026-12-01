@@ -96,6 +96,27 @@ describe('resolveEcoConfigPath', () => {
 			expect(resolveEcoConfigPath({ cwd: tempDir })).toBe(sourcePath);
 		});
 
+		it('prefers the emitted config of the running server graph over the configFile createApp names', () => {
+			process.argv[1] = path.join(tempDir, 'server.js');
+			expect(
+				resolveEcoConfigPathFromServerBundle(
+					{ cwd: tempDir, configFile: sourcePath },
+					path.dirname(emittedPath),
+				),
+			).toBe(emittedPath);
+		});
+
+		it('takes ECOPAGES_CONFIG_FILE over the configFile createApp names in a running server graph', () => {
+			process.argv[1] = path.join(tempDir, 'server.js');
+			vi.stubEnv(ECOPAGES_CONFIG_FILE_ENV, emittedPath);
+			expect(
+				resolveEcoConfigPathFromServerBundle(
+					{ cwd: tempDir, configFile: sourcePath },
+					path.dirname(emittedPath),
+				),
+			).toBe(emittedPath);
+		});
+
 		it('still honors ECOPAGES_CONFIG_FILE', () => {
 			process.argv[1] = path.join(tempDir, 'server.js');
 			vi.stubEnv(ECOPAGES_CONFIG_FILE_ENV, sourcePath);

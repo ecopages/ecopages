@@ -19,6 +19,11 @@ export type ReturnParseCliArgs = {
 	dev: boolean;
 	serveOnly: boolean;
 	keepGoing: boolean;
+	/**
+	 * Set by the `ecopages` CLI on the first step of `build` and `preview`: the entry prepares the server graph from
+	 * the config `createApp()` resolved, instead of building.
+	 */
+	prepareServerGraph?: boolean;
 	port?: number;
 	hostname?: string;
 };
@@ -31,6 +36,7 @@ const ENTRY_PARSE_OPTIONS = {
 	dev: { type: 'boolean' },
 	preview: { type: 'boolean' },
 	build: { type: 'boolean' },
+	'prepare-server-graph': { type: 'boolean' },
 	...ENTRY_FLAG_OPTIONS,
 	port: { type: 'string' },
 	hostname: { type: 'string' },
@@ -91,6 +97,7 @@ export function resolveEntryCommand(
 		dev,
 		serveOnly: values['serve-only'] === true || isEcopagesEnvEnabled('ECOPAGES_PREVIEW_SERVE_ONLY', environment),
 		keepGoing: values['keep-going'] === true,
+		prepareServerGraph: values['prepare-server-graph'] === true,
 		port,
 		hostname: typeof values.hostname === 'string' ? values.hostname : undefined,
 	};

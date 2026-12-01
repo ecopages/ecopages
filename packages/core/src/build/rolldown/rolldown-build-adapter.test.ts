@@ -483,6 +483,36 @@ describe('RolldownBuildAdapter', () => {
 		expect(JSON.parse(loaded)).toEqual({ dir: realpathSync(outdir), parse: 'function' });
 	});
 
+	test('an emitted server module can call require, as a source module can through the global require', async () => {
+		const entrypoint = writeFixture('req.ts', "export const sep = require('node:path').sep;\n");
+		const outdir = path.join(workDir, 'dist');
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: { req: entrypoint },
+			outdir,
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			preserveModules: true,
+			preserveModulesRoot: workDir,
+			naming: '[name]-[hash].[ext]',
+			root: workDir,
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		const loaded = execFileSync(
+			process.execPath,
+			[
+				'--input-type=module',
+				'-e',
+				`const m = await import(${JSON.stringify(path.toFileUrl(result.entryOutputs[entrypoint]!).href)}); console.log(m.sep);`,
+			],
+			{ encoding: 'utf8' },
+		);
+		expect(loaded.trim()).toBe(process.platform === 'win32' ? '\\' : '/');
+	});
+
 	test('shortens flattened preserved module names from deep pnpm store paths', async () => {
 		const entrypoint = writeFixture('entry.ts', 'export {};\n');
 		const outdir = path.join(workDir, 'dist');

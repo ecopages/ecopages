@@ -43,11 +43,11 @@ sources:
 
 `ecopages build` runs in three steps, each in its own process:
 
-1. **Prepare** (`prepareServerGraph`, run by the CLI's `prepare-server-graph.js` with the source config): sets up the Processors, scans the Filesystem Routes and emits the server graph into `.dist.server-graph/staged/`, a hidden sibling of `dist/`, with `routes.json` beside it.
+1. **Prepare** (`prepareServerGraph`): the CLI runs the entry from source with `--prepare-server-graph`, and `app.start()` prepares from the config `createApp()` resolved instead of building: sets up the Processors, scans the Filesystem Routes and emits the server graph into `.dist.server-graph/staged/`, a hidden sibling of `dist/`, with `routes.json` beside it.
 2. **Build** (the emitted `app.mjs --build`, with no loader): `ServerStaticBuilder.build()` renders from that graph, the same modules `ecopages start` will run, and writes the rest of the server artifacts beside it.
 3. **Publish** (`publishServerGraph`, in the CLI after the build exits): moves the staged graph to `<distDir>/server/` when the build wrote its deploy manifest, and removes it otherwise.
 
-The source config and core loaded in step 1 never share an isolate with the graph's own bundled core.
+The source config and core loaded in step 1 never share an isolate with the graph's own bundled core. Step 1 runs the entry as `build` always has, with the global `require` and the View Reference preload; the graph in step 2 needs neither, since Rolldown gives each emitted module that calls `require` its own `createRequire(import.meta.url)`.
 
 ```mermaid
 flowchart TD

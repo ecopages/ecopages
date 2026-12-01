@@ -17,7 +17,7 @@ import type {
 import type { ReturnParseCliArgs } from '../../utils/parse-cli-args.ts';
 import { defineGet } from '../shared/http/define-api-handler.ts';
 import { defineWebSocket } from '../shared/ws/define-websocket.ts';
-import { EcopagesApp } from './create-app.ts';
+import { EcopagesApp, type EcopagesAppDependencies } from './create-app.ts';
 import type { RuntimeHost } from './runtime-host.ts';
 import type { NodeServerAdapter, NodeServerAdapterParams } from './server-adapter.ts';
 
@@ -64,6 +64,7 @@ function createTestApp(
 	stop?: () => Promise<void>,
 	appCliArgs: ReturnParseCliArgs = cliArgs,
 	serverBundleDir?: string,
+	prepareServerGraph?: EcopagesAppDependencies['prepareServerGraph'],
 ) {
 	const { runtimeHost, server } = createRuntimeHost(stop);
 	const app = new EcopagesApp(
@@ -75,7 +76,7 @@ function createTestApp(
 			cliArgs: appCliArgs,
 			serverBundleDir,
 		},
-		{ runtimeHost, createServerAdapter: createServerAdapterFactory },
+		{ runtimeHost, createServerAdapter: createServerAdapterFactory, prepareServerGraph },
 	);
 	return { app, runtimeHost, server };
 }
@@ -543,6 +544,26 @@ describe('EcopagesApp startup', () => {
 
 		expect(servePreviewOnly).toHaveBeenCalledOnce();
 		expect(buildStatic).not.toHaveBeenCalled();
+		expect(runtimeHost.start).not.toHaveBeenCalled();
+	});
+});
+
+describe('EcopagesApp server graph preparation', () => {
+	it('prepares the server graph from the config createApp resolved, without starting a server or building', async () => {
+		const createAdapter = vi.fn(async () => createServerAdapter());
+		const prepare = vi.fn(async () => {});
+		const { app, runtimeHost } = createTestApp(
+			createAdapter,
+			undefined,
+			{ ...cliArgs, build: true, start: false, prepareServerGraph: true },
+			undefined,
+			prepare,
+		);
+
+		await app.start();
+
+		expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ baseUrl: 'http://localhost:3000' }));
+		expect(createAdapter).not.toHaveBeenCalled();
 		expect(runtimeHost.start).not.toHaveBeenCalled();
 	});
 });

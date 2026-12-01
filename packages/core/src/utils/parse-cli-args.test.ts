@@ -56,6 +56,12 @@ describe('parseCliArgs', () => {
 		expect(() => parseCliArgs()).not.toThrow();
 	});
 
+	it('parses the server graph preparation the CLI asks a build entry for', () => {
+		process.argv = ['node', 'app.ts', '--build', '--prepare-server-graph'];
+
+		expect(parseCliArgs()).toMatchObject({ build: true, prepareServerGraph: true });
+	});
+
 	it('parses the serve-only preview option', () => {
 		process.argv = ['node', '/usr/local/bin/ecopages.js', 'preview', '--serve-only'];
 

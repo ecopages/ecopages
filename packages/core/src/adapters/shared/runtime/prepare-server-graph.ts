@@ -1,6 +1,7 @@
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
-import { loadEcoPagesConfig } from '../../../config/load-eco-config.ts';
+import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
+import { resolveEntryFile } from '../../../utils/resolve-entry-file.ts';
 import { RouteRegistry } from '../../../router/server/route-registry.ts';
 import { requireAppRuntime } from '../../../utils/app-runtime.ts';
 import { setupAppRuntimePlugins } from '../../../build/build-adapter.ts';
@@ -10,6 +11,8 @@ import { getServerBundleOutputPaths } from '../../../build/server-bundle-deploy-
 import {
 	serverGraphStagingDir,
 	serverGraphStagingRoot,
+	SERVER_GRAPH_RESULT_ENV,
+	writePreparedServerGraph,
 	type PreparedServerGraph,
 } from '../../../build/server-graph-launch.ts';
 
@@ -17,13 +20,17 @@ import {
  * Emits the production server graph from source, for a build that then renders from it in another process.
  *
  * @remarks
- * Runs in its own process: it loads the source config and core, and the graph bundles its own core, so the two must
- * never share an isolate. The graph lands in a staging directory beside `<distDir>` (`serverGraphStagingDir`),
+ * Runs in its own process, the entry run from source with the config `createApp()` resolved, so `--config`,
+ * `ECOPAGES_CONFIG_FILE` and `createApp({ configFile })` all reach it. The graph bundles its own core, so the
+ * source core loaded here must never share an isolate with it. The graph lands in a staging directory beside `<distDir>` (`serverGraphStagingDir`),
  * outside the directory the build empties. The route list is written beside it, so the build registers the same routes. The CLI
  * publishes the directory or removes it once the build exits (`publishServerGraph`).
  */
-export async function prepareServerGraph(options: { entryFile: string }): Promise<PreparedServerGraph> {
-	const appConfig = await loadEcoPagesConfig({ globalScriptResolution: 'browser-build' });
+export async function prepareServerGraph(options: {
+	appConfig: EcoPagesAppConfig;
+	entryFile: string;
+}): Promise<PreparedServerGraph> {
+	const { appConfig } = options;
 	const runtime = requireAppRuntime(appConfig);
 	const distServerDir = getServerBundleOutputPaths(appConfig).serverOutdir;
 	const stagingRoot = serverGraphStagingRoot(distServerDir);
@@ -57,4 +64,14 @@ export async function prepareServerGraph(options: { entryFile: string }): Promis
 	});
 	writeProductionRouteList(appConfig, router.templateRoutes);
 	return { serverDir, distServerDir };
+}
+
+/**
+ * Prepares the server graph for the entry the CLI runs with `--prepare-server-graph`, and writes where it went to
+ * the file `ECOPAGES_SERVER_GRAPH_RESULT` names.
+ */
+export async function runServerGraphPreparation(appConfig: EcoPagesAppConfig): Promise<void> {
+	const resultFile = process.env[SERVER_GRAPH_RESULT_ENV];
+	if (!resultFile) throw new Error(`${SERVER_GRAPH_RESULT_ENV} must name the file that receives the prepared graph.`);
+	writePreparedServerGraph(resultFile, await prepareServerGraph({ appConfig, entryFile: resolveEntryFile() }));
 }

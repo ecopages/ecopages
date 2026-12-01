@@ -49,27 +49,42 @@ describe('launch-plan', () => {
 
 	describe('createServerGraphLaunchPlans', () => {
 		it.each(['node', 'bun'] as const)(
-			'prepares the graph from source, then runs the emitted app entry, on %s',
+			'prepares the graph by running the entry from source, then runs the emitted app entry, on %s',
 			(runtime) => {
 				const { prepare, run } = createServerGraphLaunchPlans(
 					['--build'],
-					{ runtime, nodeEnv: 'production' },
+					{ runtime, nodeEnv: 'production', configFile: 'site.config.ts' },
 					'server.ts',
 					'/tmp/prepared.json',
 				);
-				const build = run('/app/.eco/server-graph');
+				const build = run('/app/.dist.server-graph/staged');
 
 				expect(prepare.env[SERVER_GRAPH_RESULT_ENV]).toBe('/tmp/prepared.json');
-				expect(prepare.env.ECOPAGES_ENTRY_FILE).toBe('server.ts');
-				expect(prepare.commandArgs.at(-1)).toMatch(/prepare-server-graph\.js$/);
-				expect(build.commandArgs).toContain(path.join('/app/.eco/server-graph', SERVER_BUNDLE_FILENAME));
+				expect(prepare.env.ECOPAGES_CONFIG_FILE).toBe(path.resolve('site.config.ts'));
+				expect(prepare.commandArgs.slice(-3)).toEqual(['server.ts', '--build', '--prepare-server-graph']);
+				expect(build.commandArgs).toContain(
+					path.join('/app/.dist.server-graph/staged', SERVER_BUNDLE_FILENAME),
+				);
 				expect(build.commandArgs.at(-1)).toBe('--build');
 				expect(build.env[SERVER_GRAPH_RESULT_ENV]).toBeUndefined();
+				expect(build.env.ECOPAGES_CONFIG_FILE).toBe(
+					path.join('/app/.dist.server-graph/staged', 'eco.config.mjs'),
+				);
+				expect(build.envOverrides.ECOPAGES_CONFIG_FILE).toBe(
+					path.join('/app/.dist.server-graph/staged', 'eco.config.mjs'),
+				);
 				if (runtime === 'node') {
-					expect(prepare.commandArgs).toContain('--import');
+					expect(prepare.commandArgs.slice(0, 6)).toEqual([
+						'--import',
+						nodeRequirePreload,
+						'--import',
+						tsxLoader,
+						'--import',
+						viewReferencePreload,
+					]);
 					expect(build.commandArgs).not.toContain('--import');
 				} else {
-					expect(prepare.command).toBe('bun');
+					expect(prepare.commandArgs.slice(0, 3)).toEqual(['run', '--preload', viewReferencePreloadPath]);
 					expect(build.commandArgs[0]).toBe('run');
 				}
 			},

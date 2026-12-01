@@ -27,6 +27,7 @@ import { SERVER_MODULES_MANIFEST_FILENAME } from '../../../packages/core/src/bui
 import { requireAppRuntime } from '../../../packages/core/src/utils/app-runtime.ts';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { checkClientAssetReachability } from '../../utils/client-asset-reachability.ts';
+import { clearEvaluations } from './src/lib/evaluation-log.ts';
 
 const ORIGIN = 'http://localhost:3000';
 const MAX_PRODUCTION_SERVER_START_ATTEMPTS = 3;
@@ -321,12 +322,10 @@ function clearSsrCustomElementRegistry(): void {
 				__definitions?: Map<string, { ctor: CustomElementConstructor }>;
 				__reverseDefinitions?: Map<object, string>;
 			};
-			litLayoutModuleEvaluations?: number;
 		}
 	).customElements;
 	registry?.__definitions?.clear();
 	registry?.__reverseDefinitions?.clear();
-	delete (globalThis as typeof globalThis & { litLayoutModuleEvaluations?: number }).litLayoutModuleEvaluations;
 }
 
 async function waitForProcessExit(child: ChildProcess, timeoutMs: number): Promise<number | null> {
@@ -352,6 +351,7 @@ describe('production server modules', () => {
 			rmSync(appDir, { recursive: true, force: true });
 		}
 		clearSsrCustomElementRegistry();
+		clearEvaluations();
 	});
 
 	it('serves every route from the build output without compiling', { timeout: 180_000 }, async () => {

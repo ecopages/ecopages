@@ -75,7 +75,7 @@ pnpm run start
 
 Copy the `node_modules` the build used, installed on the same operating system and CPU architecture as the server, because packages with native bindings install files for one platform. Some imports point into the package manager's own folders, such as `node_modules/.pnpm/<name>@<version>_<peers>/`, so a fresh install only works when it produces the same folder names: same lockfile, same package manager version and same layout settings (for pnpm `node-linker`, `virtual-store-dir` and `virtual-store-dir-max-length`; for Bun the linker).
 
-Start the server from that folder with `node dist/server/app.mjs`, or `bun dist/server/app.mjs`. Both, like `ecopages start`, check that `dist/` is complete and load the routes, server modules and config compiled into `dist/server/`. The server does not compile Pages; when runtime asset setup copies an available source public directory, those files go into `dist/client/`.
+Start the server from that folder with `node dist/server/app.mjs`, or `bun dist/server/app.mjs`, with `NODE_ENV=production` set: `ecopages start` sets it, a direct run reads it from the environment. With it, both check that `dist/` is complete and load the routes, server modules and config compiled into `dist/server/`; without it, the completeness check is skipped. The server does not compile Pages; when runtime asset setup copies an available source public directory, those files go into `dist/client/`.
 
 Production `import.meta.url`, `import.meta.dirname` and `import.meta.filename` point at the emitted files in `dist/server/`. App code that reads a file next to its module must declare it in `serverFiles` so the build copies it into `dist/server/` by basename, or move the file to `public/` for the browser to fetch. Development still rewrites `import.meta` to source locations.
 
@@ -85,7 +85,7 @@ In a monorepo, the packages live in the workspace root `node_modules`, outside y
 
 ### 3. Docker Deployment
 
-You can containerize the app with the official Node image. To build in one stage and run in another, copy the entries listed above. Both stages use the same base image, so native bindings match. Add `node_modules` and `dist` to `.dockerignore`, or `COPY . .` overwrites the image's install with the one from your machine:
+You can containerize the app with the official Node image. To build in one stage and run in another, copy the entries listed above. Both stages use the same base image, so native bindings match. Add `node_modules` and `dist` to `.dockerignore`, or `COPY . .` overwrites the image's install with the one from your machine. Replace `https://example.com` with the URL the public reaches the container at, or set `baseUrl` in `eco.config.ts` instead: the server answers only that host, so without it every public request gets HTTP 400 (see [Hosts and reverse proxies](#5-hosts-and-reverse-proxies)):
 
 ```dockerfile
 FROM node:24-slim AS build
@@ -98,7 +98,7 @@ RUN pnpm run build
 
 FROM node:24-slim
 WORKDIR /srv/app
-ENV NODE_ENV=production ECOPAGES_HOSTNAME=0.0.0.0
+ENV NODE_ENV=production ECOPAGES_HOSTNAME=0.0.0.0 ECOPAGES_BASE_URL=https://example.com
 COPY --from=build /build/node_modules ./node_modules
 COPY --from=build /build/dist ./dist
 
@@ -118,7 +118,7 @@ RUN bun run build
 
 FROM oven/bun:latest
 WORKDIR /srv/app
-ENV NODE_ENV=production ECOPAGES_HOSTNAME=0.0.0.0
+ENV NODE_ENV=production ECOPAGES_HOSTNAME=0.0.0.0 ECOPAGES_BASE_URL=https://example.com
 COPY --from=build /build/node_modules ./node_modules
 COPY --from=build /build/dist ./dist
 
@@ -146,9 +146,9 @@ The production server answers only the host of `baseUrl` (`ECOPAGES_BASE_URL` wh
 
 Before going live, check that these environment variables are set on your hosting provider:
 
-| Variable            | Recommended Value                                    |
+| Variable            | Value                                                |
 | :------------------ | :--------------------------------------------------- |
-| `NODE_ENV`          | `production`                                         |
+| `NODE_ENV`          | `production`; required when you run `dist/server/app.mjs` directly, which `ecopages start` sets for you |
 | `ECOPAGES_BASE_URL` | Your production domain (e.g., `https://example.com`); the server answers only this host unless `allowedHosts` is set |
 | `ECOPAGES_PORT`     | The port required by your host (e.g., `8080`)        |
 | `ECOPAGES_HOSTNAME` | `0.0.0.0` (for Docker/Cloud environments)            |

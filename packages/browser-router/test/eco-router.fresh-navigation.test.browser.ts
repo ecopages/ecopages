@@ -101,6 +101,43 @@ describe('EcoRouter fresh navigation', () => {
 			expect(fixtures.fetchSpy).toHaveBeenCalledTimes(2);
 		});
 
+		it('makes one request for a cacheable page hovered, then clicked', async () => {
+			serveVersionedPages({ '/catalog': 'public, max-age=0, must-revalidate' });
+			fixtures.router = createRouter({ prefetch: { strategy: 'intent', delay: 0 } });
+			const link = createLink({ href: '/catalog', id: 'catalog-link' });
+
+			await userEvent.hover(link);
+			await vi.waitFor(() => expect(fixtures.fetchSpy).toHaveBeenCalledTimes(1));
+			await Promise.all([waitForNavigation(), userEvent.click(link)]);
+
+			expect(document.body.innerHTML).toContain('/catalog visit 1');
+			expect(fixtures.fetchSpy).toHaveBeenCalledTimes(1);
+		});
+
+		it('makes one request for a cacheable page clicked while its hover prefetch is in flight', async () => {
+			const release = Promise.withResolvers<void>();
+			fixtures.fetchSpy?.mockImplementation(async () => {
+				await release.promise;
+				const response = htmlFetchResponse(
+					'<html><head></head><body><div id="content">/shelf from the prefetch</div></body></html>',
+				);
+				response.headers.set('Cache-Control', 'public, max-age=0, must-revalidate');
+				return response;
+			});
+			fixtures.router = createRouter({ prefetch: { strategy: 'intent', delay: 0 } });
+			const link = createLink({ href: '/shelf', id: 'shelf-link' });
+
+			await userEvent.hover(link);
+			await vi.waitFor(() => expect(fixtures.fetchSpy).toHaveBeenCalledTimes(1));
+			const navigated = waitForNavigation();
+			await userEvent.click(link);
+			release.resolve();
+			await navigated;
+
+			expect(document.body.innerHTML).toContain('/shelf from the prefetch');
+			expect(fixtures.fetchSpy).toHaveBeenCalledTimes(1);
+		});
+
 		it('reuses a cacheable page it visited', async () => {
 			serveVersionedPages({ '/about': 'public, max-age=0, must-revalidate' });
 			fixtures.router = createRouter();

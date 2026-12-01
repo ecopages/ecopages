@@ -40,13 +40,26 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 		return create(await finalizeEcoPagesConfig({ rootDir }), subscriberCount);
 	}
 
-	test('offers resolveModuleUrl and registration per render instead of the removed rewriteModuleImports and getResolvedScriptOutput', async () => {
-		const { manager } = await createAt(createTempRoot('ecopages-hmr-contract-removed-members'));
+	test('resolves a package to the URL its importers import, in place of the removed rewriteModuleImports and getResolvedScriptOutput', async () => {
+		const rootDir = createTempRoot('ecopages-hmr-contract-removed-members');
+		fs.writeFileSync(path.join(rootDir, 'package.json'), '{"name":"app","type":"module"}');
+		writeSourceFile(
+			rootDir,
+			'node_modules/boot-lib/package.json',
+			'{"name":"boot-lib","type":"module","module":"index.js"}',
+		);
+		writeSourceFile(rootDir, 'node_modules/boot-lib/index.js', "export const marker = 'boot-lib';");
+		const importer = writeSourceFile(rootDir, 'src/components/boot.ts', "export { marker } from 'boot-lib';");
+		const { manager } = await createAt(rootDir);
 
 		assert.equal('rewriteModuleImports' in manager, false);
 		assert.equal('getResolvedScriptOutput' in manager, false);
-		assert.equal(typeof manager.resolveModuleUrl, 'function');
-		assert.equal(typeof manager.registerScriptEntrypoint, 'function');
+		const url = await manager.resolveModuleUrl('boot-lib', path.join(rootDir, 'package.json'));
+		assert.match(url, /^\/assets\/vendors\/boot-lib\.[0-9a-f]+\.js$/u);
+		const importerUrl = await manager.registerEntrypoint(importer);
+		const served = await manager.tryHandleDevClientRequest(new Request(`http://localhost${importerUrl}`));
+		const code = (await served?.text()) ?? '';
+		assert.ok(code.includes(url), code);
 	});
 
 	test('registers several modules in one call so their packages join one vendor build', async () => {

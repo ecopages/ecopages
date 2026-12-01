@@ -289,19 +289,21 @@ test('NodeFileSystem.tempDir names an existing directory in the Ecopages path fo
 	expect(fileSystem.isDirectory(dir)).toBe(true);
 });
 
-test('NodeFileSystem.symlink links a path to a file, which reads and resolves through it', () => {
+test('NodeFileSystem.linkDirectory links a directory, which reads and resolves through the link', () => {
 	const fileSystem = new NodeFileSystem();
-	const dir = fileSystem.mkdtemp(path.join(fileSystem.tempDir(), 'eco-symlink-'));
+	const dir = fileSystem.mkdtemp(path.join(fileSystem.tempDir(), 'eco-link-'));
 	try {
-		const target = path.join(dir, 'target.mjs');
-		const link = path.join(dir, 'link.mjs');
-		fileSystem.write(target, 'export default 1;\n');
+		const target = path.join(dir, 'target');
+		const link = path.join(dir, 'link');
+		fileSystem.write(path.join(target, 'app.mjs'), 'export default 1;\n');
 
-		fileSystem.symlink(target, link);
+		fileSystem.linkDirectory(target, link);
 
-		expect(fileSystem.readFileSync(link)).toBe('export default 1;\n');
-		expect(fileSystem.realpath(link)).toBe(fileSystem.realpath(target));
-		expect(() => fileSystem.symlink(target, link)).toThrow();
+		expect(fileSystem.readFileSync(path.join(link, 'app.mjs'))).toBe('export default 1;\n');
+		expect(fileSystem.realpath(path.join(link, 'app.mjs'))).toBe(fileSystem.realpath(path.join(target, 'app.mjs')));
+		expect(() => fileSystem.linkDirectory(target, link)).toThrow();
+		fileSystem.remove(link);
+		expect(fileSystem.exists(path.join(target, 'app.mjs'))).toBe(true);
 	} finally {
 		fs.rmSync(dir, { recursive: true, force: true });
 	}

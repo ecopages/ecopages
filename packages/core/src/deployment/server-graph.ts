@@ -66,3 +66,16 @@ export function takePreparedServerGraphApp(dir: string): EcoPagesAppConfig | und
 	preparedApps.delete(graphKey(dir));
 	return appConfig;
 }
+
+/** Real graph directories whose app started a build or preview in this process. */
+const startedGraphs = new Set<string>();
+
+/** Records that an app running from the graph in `dir` started its build or preview. */
+export function markServerGraphStarted(dir: string): void {
+	startedGraphs.add(graphKey(dir));
+}
+
+/** Whether an app running from the graph in `dir` started its build or preview in this process. */
+export function wasServerGraphStarted(dir: string): boolean {
+	return startedGraphs.has(graphKey(dir));
+}

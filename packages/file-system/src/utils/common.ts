@@ -222,8 +222,8 @@ export abstract class BaseFileSystem {
 		return path.fromNative(readlinkSync(filePath));
 	}
 
-	symlink(target: string, linkPath: string): void {
-		symlinkSync(path.toNative(target), path.toNative(linkPath), 'file');
+	linkDirectory(target: string, linkPath: string): void {
+		symlinkSync(path.toNative(path.resolve(target)), path.toNative(linkPath), 'junction');
 	}
 
 	mkdtemp(prefix: string): string {

@@ -105,10 +105,10 @@ export function createRecordingFileSystem(inner: FileSystem): RecordingFileSyste
 			recordString(recorded, path);
 			return inner.readlink(path);
 		},
-		symlink: (target, linkPath) => {
+		linkDirectory: (target, linkPath) => {
 			recordString(recorded, target);
 			recordString(recorded, linkPath);
-			inner.symlink(target, linkPath);
+			inner.linkDirectory(target, linkPath);
 		},
 		tempDir: () => inner.tempDir(),
 		mkdtemp: (prefix) => {

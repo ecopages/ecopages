@@ -59,7 +59,7 @@ describe('launch-plan', () => {
 				);
 				try {
 					const entry = plan.env.ECOPAGES_SERVER_GRAPH_ENTRY;
-					expect(entry).toBe(path.join(plan.entryDir, 'app.mjs'));
+					expect(entry).toBe(path.join(plan.entryDir, 'graph', 'app.mjs'));
 					expect(fs.readFileSync(entry, 'utf8')).toContain('preload did not run');
 					expect(plan.env.ECOPAGES_CONFIG_FILE).toBe(path.resolve('site.config.ts'));
 					expect(plan.env.ECOPAGES_ENTRY_FILE).toBe('server.ts');

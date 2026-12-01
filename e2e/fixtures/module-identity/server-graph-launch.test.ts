@@ -179,6 +179,27 @@ describe('the server graph build process', () => {
 		},
 	);
 
+	it.each(
+		runtimes.flatMap((runtime) => (['build', 'preview'] as const).map((command) => [runtime, command] as const)),
+	)(
+		'fails, naming the cause, when the entry never starts the app, on %s %s',
+		{ timeout: 200_000 },
+		(runtime, command) => {
+			const appDir = createApp();
+			const entry = path.join(appDir, 'app.ts');
+			writeFileSync(
+				entry,
+				readFileSync(entry, 'utf8').replace('await app.start();', 'if (process.env.NEVER) await app.start();'),
+			);
+
+			const result = run(appDir, [command, '--runtime', runtime]);
+
+			expect(result.status, `${result.stdout}\n${result.stderr}`).not.toBe(0);
+			expect(`${result.stdout}\n${result.stderr}`).toContain('app.start() never ran');
+			expect(existsSync(path.join(appDir, 'dist/server'))).toBe(false);
+		},
+	);
+
 	it.each(runtimes)(
 		'keeps a finished build when preview then fails to listen, on %s',
 		{ timeout: 200_000 },

@@ -4,7 +4,8 @@ import { path } from '@ecopages/file-system/path';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import { loadEcoPagesConfig } from '../../../config/load-eco-config.ts';
 import { DEFAULT_ECO_CONFIG_FILENAME, resolveEcoConfigPath } from '../../../config/resolve-eco-config-path.ts';
-import { registerPreparedServerGraphApp } from '../../../deployment/server-graph.ts';
+import { registerPreparedServerGraphApp, wasServerGraphStarted } from '../../../deployment/server-graph.ts';
+import { appLogger } from '../../../global/app-logger.ts';
 import { resolveEntryFile, SERVER_BUNDLE_FILENAME } from '../../../utils/resolve-entry-file.ts';
 import { RouteRegistry } from '../../../router/server/route-registry.ts';
 import { requireAppRuntime } from '../../../utils/app-runtime.ts';
@@ -134,19 +135,36 @@ export function releaseServerGraph(lease: ServerGraphLease): void {
  * Makes `entryPath`, the file the runtime runs as the main module, the graph's `app.mjs`.
  *
  * @remarks
- * The CLI names a placeholder before the config, and so `<distDir>`, is known; the runtime resolves the main module
- * only after the preloads, and through symbolic links, so `app.mjs` runs as the process's main module, from its own
- * URL, as the source entry did (`import.meta.main`). On a platform that refuses the link, as Windows does without
- * the privilege, the entry imports `app.mjs` instead, which then is not the main module.
+ * The CLI names `<folder>/app.mjs` before the config, and so `<distDir>`, is known, since Bun resolves the main
+ * module before its preloads run. The folder becomes a link to the graph's directory: a junction on Windows, which
+ * needs no privilege, and a symbolic link elsewhere. The runtime reads the entry through it, from the real path, so
+ * `app.mjs` runs as the process's main module, from its own URL, as the source entry did (`import.meta.main`).
  */
-function linkServerGraphEntry(entryPath: string, appEntry: string): void {
-	if (fileSystem.exists(entryPath)) fileSystem.remove(entryPath);
-	try {
-		fileSystem.symlink(appEntry, entryPath);
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== 'EPERM') throw error;
-		fileSystem.write(entryPath, `import ${JSON.stringify(path.toFileUrl(appEntry).href)};\n`);
+function linkServerGraphEntry(entryPath: string, serverDir: string): void {
+	if (path.basename(entryPath) !== SERVER_BUNDLE_FILENAME) {
+		throw new Error(`The server graph entry must be named ${SERVER_BUNDLE_FILENAME}, but it is ${entryPath}.`);
 	}
+	const entryDir = path.dirname(entryPath);
+	if (fileSystem.exists(entryDir)) fileSystem.remove(entryDir);
+	fileSystem.linkDirectory(serverDir, entryDir);
+}
+
+/**
+ * Fails the command when the graph's app never started its build or preview, so `ecopages build` never passes
+ * without building.
+ *
+ * @remarks
+ * Runs when the process exits. `app.mjs` may finish without calling `app.start()`, for example behind an
+ * `import.meta.main` check that does not hold; nothing was built then.
+ */
+function assertServerGraphStarted(serverDir: string): void {
+	if (process.exitCode !== undefined && process.exitCode !== 0) return;
+	if (wasServerGraphStarted(serverDir)) return;
+	const command = process.argv.includes('--preview') ? 'preview' : 'build';
+	appLogger.error(
+		`ecopages ${command}: app.mjs finished, but app.start() never ran, so nothing was built. Call app.start() when the entry runs, outside an import.meta.main check or another condition that does not hold under ecopages ${command}.`,
+	);
+	process.exitCode = 1;
 }
 
 /**
@@ -177,7 +195,10 @@ export async function prepareServerGraphEntry(entryPath: string): Promise<void> 
 		configGraphDir: path.join(cacheDir, `${process.pid}-${randomUUID()}`),
 		buildId: randomUUID(),
 	};
-	process.once('exit', () => releaseServerGraph(lease));
+	process.once('exit', () => {
+		if (lease.serverDir) assertServerGraphStarted(lease.serverDir);
+		releaseServerGraph(lease);
+	});
 	const appConfig = await loadConfigGraph(sourceConfig, lease.configGraphDir);
 	const serverDir = getServerBundleOutputPaths(appConfig).serverOutdir;
 	const entry = path.resolve(path.cwd(), resolveEntryFile());
@@ -209,5 +230,5 @@ export async function prepareServerGraphEntry(entryPath: string): Promise<void> 
 	writeProductionRouteList(appConfig, router.templateRoutes);
 	await copyDeclaredServerFiles(appConfig);
 	registerPreparedServerGraphApp(serverDir, appConfig);
-	linkServerGraphEntry(entryPath, path.join(serverDir, SERVER_BUNDLE_FILENAME));
+	linkServerGraphEntry(entryPath, serverDir);
 }

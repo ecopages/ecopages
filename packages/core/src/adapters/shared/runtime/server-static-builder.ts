@@ -31,6 +31,7 @@ import {
 	shouldBuildPagesUnifiedGraph,
 } from '../../../build/cache/pages-unified-graph-build.ts';
 import { collectServerModuleEntries } from '../../../build/cache/server-module-entries.ts';
+import { markServerGraphStarted } from '../../../deployment/server-graph.ts';
 
 /**
  * Empties the configured output directory, then copies public files into `client/`.
@@ -269,6 +270,7 @@ export class ServerStaticBuilder {
 	 */
 	async build(options: StaticBuildOptions | undefined, dependencies: StaticBuildDependencies): Promise<void> {
 		const { baseUrl: explicitBaseUrl, force = false } = options ?? {};
+		if (this.runtime.serverGraph) markServerGraphStarted(this.runtime.serverGraph.dir);
 
 		const baseUrl =
 			explicitBaseUrl ??

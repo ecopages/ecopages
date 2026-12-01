@@ -248,7 +248,8 @@ function createSourceLaunchPlan(runtime, options, entryFile, args, envOverrides,
  * holds. `<distDir>` is known only once the config ran, so the launch names a placeholder entry in a folder of its
  * own (`entryDir`, which the caller removes when the process exits), and the preload `server-graph-preload.js`, with
  * `--import` on Node and `--preload` on Bun, loads the config the CLI resolves (`--config`, `ECOPAGES_CONFIG_FILE`, or
- * `eco.config.ts`), emits the server graph into `<distDir>/server` and makes the placeholder `app.mjs`. No loader
+ * `eco.config.ts`), emits the server graph into `<distDir>/server` and links the placeholder's folder to it. Bun
+ * resolves the main module before its preloads, so the placeholder exists from the start. No loader
  * runs: core is a package the graph shares, so the build and the app run on one core, and `app.ts` is evaluated
  * once, from the graph.
  *
@@ -263,7 +264,7 @@ export function createServerGraphLaunchPlan(args, options, entryFile) {
 	envOverrides.ECOPAGES_ENTRY_FILE = entryFile ?? 'app.ts';
 	env.ECOPAGES_ENTRY_FILE = envOverrides.ECOPAGES_ENTRY_FILE;
 	const entryDir = fileSystem.mkdtemp(path.join(fileSystem.tempDir(), 'ecopages-entry-'));
-	const entry = path.join(entryDir, 'app.mjs');
+	const entry = path.join(entryDir, 'graph', 'app.mjs');
 	fileSystem.write(entry, "throw new Error('The ecopages server graph preload did not run.');\n");
 	envOverrides[SERVER_GRAPH_ENTRY_ENV] = entry;
 	env[SERVER_GRAPH_ENTRY_ENV] = entry;

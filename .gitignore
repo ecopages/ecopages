@@ -13,7 +13,6 @@ node_modules
 public/js
 **/dist
 **/dist-*/
-**/.*.server-graph/
 
 # misc
 .DS_Store

@@ -6,7 +6,6 @@
 /build/
 /artifacts/
 /dist/
-/.dist.server-graph/
 .env
 .env.local
 

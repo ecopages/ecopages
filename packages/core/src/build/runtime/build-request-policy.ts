@@ -178,8 +178,7 @@ export type BrowserBuildRequestInput = Partial<BuildOptions> & {
  * `outdir`) in development, so compiled modules in `.eco/.server-modules/`
  * keep reading files next to their sources. Production emit leaves app code's
  * `import.meta` on its emitted file in `dist/server/`, where `serverFiles` are
- * copied; package code, bundled or not, keeps naming its installed file, and
- * only `configModule` keeps naming its source.
+ * copied, and only `configModule` keeps naming its source.
  */
 export function createServerBuildRequest(appConfig: EcoPagesAppConfig, input: ServerBuildRequestInput): BuildOptions {
 	const importMetaDir = input.runtimeOutdir ?? input.outdir;
@@ -191,7 +190,7 @@ export function createServerBuildRequest(appConfig: EcoPagesAppConfig, input: Se
 					createPreserveImportMetaPlugin(
 						importMetaDir,
 						appConfig.rootDir,
-						isProductionRuntime() ? { configModule: input.configModule, packages: true } : undefined,
+						isProductionRuntime() ? { configModule: input.configModule } : undefined,
 					),
 				],
 	});

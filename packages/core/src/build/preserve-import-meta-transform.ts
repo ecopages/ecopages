@@ -1,7 +1,6 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { toRootRelativePath } from '../utils/root-relative-path.ts';
-import { isPathInside } from '../utils/path-containment.ts';
 import { parseModuleSource } from '../cache/module-parse-cache.ts';
 import type { EcoBuildPlugin } from './contracts/build-types.ts';
 import { createCoreTransformPlugin, createMappedSourceTransformResult } from './mapped-source-transform.ts';
@@ -143,32 +142,22 @@ function collectImportMetaEdits(
  * (`.ts`, `.tsx`, `.js`, `.jsx`), so bundled `.mjs`, `.cjs`, `.mts` and
  * `.cts` modules keep the `import.meta` of their output chunk.
  *
- * Without `scope`, every module is rewritten, as development needs. With it, only the modules it selects are:
- * `configModule`, the config, whose `import.meta` keeps naming its source because the config describes the project
- * at its source (`rootDir: import.meta.dirname`, a stylesheet path built from it), and with `packages`, every module
- * of a package: one under `node_modules` or outside `rootDir`. A bundled package then finds the files beside it,
- * such as its own `package.json`, where it is installed, as it would unbundled. Every other module keeps the
- * `import.meta` of its emitted file, the files the config imports included.
+ * Without `scope`, every module is rewritten, as development needs. With it, only `configModule` is: the config,
+ * whose `import.meta` keeps naming its source because the config describes the project at its source
+ * (`rootDir: import.meta.dirname`, a stylesheet path built from it). Every other module keeps the `import.meta` of
+ * its emitted file, the files the config imports included.
  *
  * The `cacheKey` names `runtimeDir` and `scope` relative to `rootDir`, as no plugin key may hold an absolute path.
  */
 export function createPreserveImportMetaPlugin(
 	runtimeDir: string,
 	rootDir: string,
-	scope?: { configModule?: string; packages?: boolean },
+	scope?: { configModule?: string },
 ): EcoBuildPlugin {
 	let realRuntimeDir: string | undefined;
-	const realRootDir = realpathOfDirectory(path.resolve(rootDir));
 	const configModule = scope?.configModule ? realpathOfDirectory(path.resolve(scope.configModule)) : undefined;
-	const selects = (id: string): boolean => {
-		if (!scope) return true;
-		const file = realpathOfDirectory(id);
-		if (file === configModule) return true;
-		return scope.packages === true && (file.includes('/node_modules/') || !isPathInside(file, realRootDir));
-	};
-	const scopeKey = scope
-		? `:${scope.packages ? 'packages;' : ''}${scope.configModule ? toRootRelativePath(rootDir, scope.configModule) : ''}`
-		: '';
+	const selects = (id: string): boolean => !scope || realpathOfDirectory(id) === configModule;
+	const scopeKey = scope ? `:${scope.configModule ? toRootRelativePath(rootDir, scope.configModule) : ''}` : '';
 	return createCoreTransformPlugin({
 		name: 'preserve-import-meta-for-server-output',
 		cacheKey: `${toRootRelativePath(rootDir, runtimeDir)}${scopeKey}`,

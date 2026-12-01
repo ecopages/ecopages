@@ -76,6 +76,9 @@ export const FIXED_SERVER_GRAPH_ENTRY_FILES: Readonly<Record<string, string>> = 
 /** The graph's own module, which stands in for `@ecopages/core/create-app` in every module of the graph. */
 const SERVER_GRAPH_MODULE_ID = '\0ecopages:server-graph';
 
+/** The import the graph binds to itself; the `external` option must leave it to {@link createServerGraphBindingPlugin}. */
+export const SERVER_GRAPH_BOUND_SPECIFIER = '@ecopages/core/create-app';
+
 /** Placeholder the graph's module carries until its chunk renders, so no transform rewrites the URL. */
 const GRAPH_ROOT_URL_PLACEHOLDER = '__ECOPAGES_SERVER_GRAPH_ROOT_URL__';
 
@@ -276,8 +279,8 @@ function createServerGraphBindingPlugin(options: ServerGraphBuildOptions): Rolld
 		name: 'ecopages-server-graph-binding',
 		resolveId: {
 			filter: { id: /^@ecopages\/core\/create-app$/u },
-			handler(_source, importer) {
-				return importer === SERVER_GRAPH_MODULE_ID ? null : SERVER_GRAPH_MODULE_ID;
+			handler(source, importer) {
+				return importer === SERVER_GRAPH_MODULE_ID ? { id: source, external: true } : SERVER_GRAPH_MODULE_ID;
 			},
 		},
 		load: {
@@ -329,8 +332,7 @@ function createModuleSignaturePlugin(): RolldownPlugin {
  * @remarks
  * Node's `worker_threads` loads the emitted file as a module from its extension, so the URL's options are not read.
  * The expression becomes a `URL` object, the argument type Node requires. It runs before the other transforms, so the
- * `import.meta.url` it reads is still the source's, before a package module's `import.meta` is rewritten to its
- * installed file.
+ * `import.meta.url` it reads is still the source's, before the config module's `import.meta` is rewritten.
  */
 function createServerWorkerEntriesPlugin(): RolldownPlugin {
 	return {
@@ -362,84 +364,6 @@ function createServerWorkerEntriesPlugin(): RolldownPlugin {
 	};
 }
 
-type AstNode = { type?: string; start?: number; end?: number; [key: string]: unknown };
-
-function isAstNode(value: unknown): value is AstNode {
-	return typeof value === 'object' && value !== null;
-}
-
-function walk(value: unknown, visit: (node: AstNode) => void): void {
-	if (Array.isArray(value)) {
-		for (const child of value) walk(child, visit);
-		return;
-	}
-	if (!isAstNode(value)) return;
-	visit(value);
-	for (const child of Object.values(value)) walk(child, visit);
-}
-
-/** Matches `import.meta.resolve('<bare specifier>')` and returns the specifier. */
-function readImportMetaResolveSpecifier(node: AstNode): string | undefined {
-	if (node.type !== 'CallExpression' || !isAstNode(node.callee)) return undefined;
-	const callee = node.callee;
-	if (callee.type !== 'MemberExpression' && callee.type !== 'StaticMemberExpression') return undefined;
-	const object = callee.object;
-	const property = callee.property;
-	if (!isAstNode(object) || object.type !== 'MetaProperty') return undefined;
-	if (!isAstNode(property) || property.name !== 'resolve') return undefined;
-	const [argument] = Array.isArray(node.arguments) ? node.arguments : [];
-	if (!isAstNode(argument) || argument.type !== 'Literal' || typeof argument.value !== 'string') return undefined;
-	return /^(?:\.|\/|[a-z]+:)/u.test(argument.value) ? undefined : argument.value;
-}
-
-const IMPORT_META_RESOLVE_PATTERN = /import\.meta\.resolve\s*\(/u;
-
-/**
- * Resolves a bundled module's `import.meta.resolve('<package>')` from the module's source location.
- *
- * @remarks
- * Bundled into the graph, a module resolves from its output file, where an isolated install (pnpm, Bun's isolated
- * linker) does not expose the packages it depends on but the app does not declare, such as an Integration's own
- * renderer. The call becomes the same relative URL the installed-package plugin gives that package as an external
- * import, so it holds wherever the graph and `node_modules` keep their relative positions. A package the app declares
- * stays a bare specifier, which the output file resolves as the source did.
- */
-function createImportMetaResolvePlugin(): RolldownPlugin {
-	return {
-		name: 'ecopages-server-graph-import-meta-resolve',
-		transform: {
-			filter: { code: IMPORT_META_RESOLVE_PATTERN },
-			async handler(code, id, meta) {
-				if (id.startsWith('\0')) return null;
-				const program = parseModuleSource(id, code, {
-					sourceType: 'module',
-					lang: parserLanguage(meta.moduleType),
-				}).program;
-				const calls: { start: number; end: number; specifier: string }[] = [];
-				walk(program, (node) => {
-					const specifier = readImportMetaResolveSpecifier(node);
-					if (specifier && typeof node.start === 'number' && typeof node.end === 'number')
-						calls.push({ start: node.start, end: node.end, specifier });
-				});
-				let source: MagicString | undefined;
-				for (const call of calls) {
-					const resolved = await this.resolve(call.specifier, id, { skipSelf: true });
-					if (!resolved?.external || !/^(?:\.{1,2}\/|file:)/u.test(resolved.id)) continue;
-					source ??= new MagicString(code);
-					source.overwrite(
-						call.start,
-						call.end,
-						resolved.id.startsWith('file:')
-							? JSON.stringify(resolved.id)
-							: `new URL(${JSON.stringify(resolved.id)}, import.meta.url).href`,
-					);
-				}
-				return source ? { code: source.toString(), map: source.generateMap({ hires: true }) } : null;
-			},
-		},
-	};
-}
-
 /** The plugins that make one build the server graph. */
 export function createServerGraphPlugins(options: ServerGraphBuildOptions): RolldownPlugin[] {
 	if (options.scanEntryGraph) {
@@ -449,7 +373,6 @@ export function createServerGraphPlugins(options: ServerGraphBuildOptions): Roll
 		createViewReferencePlugin(options),
 		createServerGraphBindingPlugin(options),
 		createServerWorkerEntriesPlugin(),
-		createImportMetaResolvePlugin(),
 		createModuleSignaturePlugin(),
 	];
 }

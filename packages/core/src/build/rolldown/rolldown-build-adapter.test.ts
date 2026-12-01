@@ -523,13 +523,50 @@ describe('RolldownBuildAdapter', () => {
 		writeFileSync(path.join(packageDir, 'index.js'), `export const name = ${JSON.stringify(name)};\n`);
 	}
 
-	test('a server graph build bundles the packages that depend on core and keeps every other package external', async () => {
-		writeAppPackageJson({ dependencies: { 'core-plugin': '1.0.0', 'plain-lib': '1.0.0' } });
+	function writeLinkedPackage(
+		name: string,
+		files: Record<string, string>,
+		exportsField: Record<string, string>,
+	): void {
+		const packageDir = path.join(workDir, 'packages', name.replace('/', '-'));
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({ name, type: 'module', exports: exportsField }),
+		);
+		for (const [file, source] of Object.entries(files)) writeFileSync(path.join(packageDir, file), source);
+		mkdirSync(path.join(workDir, 'node_modules/@ecopages'), { recursive: true });
+		symlinkSync(packageDir, path.join(workDir, 'node_modules', name), 'dir');
+	}
+
+	test('a server graph build keeps core and the Ecopages packages external, linked or not, and binds createApp to the graph', async () => {
+		writeAppPackageJson({
+			dependencies: { '@ecopages/core': '*', '@ecopages/fixtures': '*', 'core-plugin': '1.0.0' },
+		});
+		writeLinkedPackage(
+			'@ecopages/core',
+			{
+				'index.ts': 'export const core: string = "core";\n',
+				'create-app.ts': 'export const createAppFromServerGraph = (graph: unknown) => graph;\n',
+			},
+			{ '.': './index.ts', './create-app': './create-app.ts' },
+		);
+		writeLinkedPackage(
+			'@ecopages/fixtures',
+			{ 'shell.tsx': 'export const shell = <div />;\n' },
+			{ './shell': './shell.tsx' },
+		);
 		writeCompiledPackage('core-plugin', { peerDependencies: { '@ecopages/core': '*' } });
-		writeCompiledPackage('plain-lib', {});
 		const entrypoint = writeFixture(
 			'app.ts',
-			"import { name as plugin } from 'core-plugin';\nimport { name as lib } from 'plain-lib';\nexport default [plugin, lib];\n",
+			[
+				"import { core } from '@ecopages/core';",
+				"import { createApp } from '@ecopages/core/create-app';",
+				"import { shell } from '@ecopages/fixtures/shell';",
+				"import { name as plugin } from 'core-plugin';",
+				'export default [core, createApp, shell, plugin];',
+				'',
+			].join('\n'),
 		);
 
 		const result = await new RolldownBuildAdapter().build({
@@ -549,8 +586,15 @@ describe('RolldownBuildAdapter', () => {
 
 		assertBuildSucceeded(result, 'Build failed');
 		const app = result.outputs.find((output) => path.basename(output.path) === 'app.mjs');
-		expect(app?.content).toContain('from "plain-lib"');
-		expect(app?.content).not.toContain('from "core-plugin"');
+		const binding = result.outputs.find((output) => String(output.content).includes('createAppFromServerGraph'));
+		expect(app?.content).toContain('from "@ecopages/core"');
+		expect(app?.content).toContain('from "core-plugin"');
+		expect(app?.content).not.toContain('from "@ecopages/core/create-app"');
+		expect(app?.content).not.toContain('@ecopages/fixtures');
+		expect(binding?.content).toContain('from "@ecopages/core/create-app"');
+		const emitted = result.outputs.map((output) => path.basename(output.path));
+		expect(emitted.some((file) => file.includes('ecopages-fixtures-shell'))).toBe(true);
+		expect(emitted.some((file) => file.includes('ecopages-core'))).toBe(false);
 	});
 
 	test('shortens flattened preserved module names from deep pnpm store paths', async () => {

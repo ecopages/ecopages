@@ -369,27 +369,4 @@ describe('createServerGraphPlugins', () => {
 		);
 		expect([...files.keys()].some((file) => file.startsWith('worker-'))).toBe(true);
 	});
-
-	it("resolves a bundled module's import.meta.resolve of an undeclared package from its source", async () => {
-		const root = createRoot();
-		write(
-			root,
-			'app.ts',
-			"export const shim = import.meta.resolve('dep/shim');\nexport const declared = import.meta.resolve('declared');\n",
-		);
-		const installed: RolldownPlugin = {
-			name: 'installed-package-external',
-			resolveId(id) {
-				if (id === 'dep/shim') return { id: '../node_modules/.pnpm/dep/shim.js', external: true };
-				if (id === 'declared') return { id, external: true };
-				return null;
-			},
-		};
-
-		const files = await buildGraph(root, { app: path.join(root, 'app.ts') }, graphOptions(root), [installed]);
-		const app = files.get(fileFor(files, 'app'))!;
-
-		expect(app).toContain('new URL("../node_modules/.pnpm/dep/shim.js", import.meta.url).href');
-		expect(app).toContain('import.meta.resolve("declared")');
-	});
 });

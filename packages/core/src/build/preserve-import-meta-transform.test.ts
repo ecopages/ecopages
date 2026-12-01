@@ -65,21 +65,6 @@ describe('createPreserveImportMetaPlugin', () => {
 		);
 	});
 
-	it('rewrites package modules to their installed file and leaves app modules on their emitted file', () => {
-		const transform = getPluginTransform(
-			createPreserveImportMetaPlugin('/project/dist/server', '/project', { packages: true }),
-		);
-		const source = 'export default import.meta.dirname;';
-
-		expect(transform.transform(source, '/project/src/page.ts')).toBeUndefined();
-		expect(JSON.stringify(transform.transform(source, '/project/node_modules/pkg/dist/index.js'))).toContain(
-			'__ecoServerPath.resolve(import.meta.dirname, \\"../../node_modules/pkg/dist\\")',
-		);
-		expect(JSON.stringify(transform.transform(source, '/workspace/packages/core/src/x.ts'))).toContain(
-			'__ecoServerPath.resolve(import.meta.dirname, \\"../../../workspace/packages/core/src\\")',
-		);
-	});
-
 	it('keys the transform by its runtime directory relative to the app root', () => {
 		const keyUnder = (rootDir: string) =>
 			createPreserveImportMetaPlugin(`${rootDir}/dist/server`, rootDir).cacheKey;

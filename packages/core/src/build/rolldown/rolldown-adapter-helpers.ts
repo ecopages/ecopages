@@ -54,8 +54,11 @@ import type {
 	BuildSourcemap,
 } from '../build-adapter.ts';
 
-import { dependsOnCore } from './core-dependents.ts';
-import { createServerGraphPlugins, FIXED_SERVER_GRAPH_ENTRY_FILES } from './server-graph-plugins.ts';
+import {
+	createServerGraphPlugins,
+	FIXED_SERVER_GRAPH_ENTRY_FILES,
+	SERVER_GRAPH_BOUND_SPECIFIER,
+} from './server-graph-plugins.ts';
 
 const coreSourceFile = path.fromFileUrl(import.meta.url);
 const MAX_FLATTENED_PRESERVED_MODULE_NAME_BYTES = 120;
@@ -128,7 +131,8 @@ function getAppRootRequire(cache: Map<string, NodeJS.Require>, contextRoot: stri
  * Only packages the app declares and ships compiled qualify: the app's own
  * `node_modules` resolves them at runtime, so Integration renderers and
  * server bundles share one instance (for example one React). Workspace
- * packages and source (TypeScript or JSX) packages are bundled. Undeclared
+ * packages and source (TypeScript or JSX) packages are bundled, except the
+ * Ecopages packages ({@link isEcopagesPackageExternal}). Undeclared
  * compiled packages are handled by {@link createInstalledPackageExternalPlugin},
  * because isolated installs (pnpm, Bun's isolated linker) do not expose them
  * as bare specifiers to output directories like `.eco/` or `dist/server/`.
@@ -146,6 +150,57 @@ function isAppPackageExternal(
 	return !appResolvedPath || !/\.(?:[cm]?ts|tsx|jsx)$/u.test(appResolvedPath);
 }
 
+const ECOPAGES_PACKAGE_SCOPE = '@ecopages/';
+const NATIVE_MODULE_PATTERN = /\.(?:[cm]?js|m?ts)$/u;
+
+const privateByManifest = new Map<string, boolean>();
+
+/**
+ * Whether the package that holds `file` is private: the nearest `package.json` with a `name` sets `private: true`.
+ *
+ * @remarks
+ * A package may ship a nested `package.json` that only sets `"type"`, such as `dist/package.json`, so the walk goes
+ * past one without a name. Answered once per manifest.
+ */
+function isPrivatePackageFile(file: string): boolean {
+	for (let dir = path.dirname(file); ; dir = path.dirname(dir)) {
+		const manifest = path.join(dir, 'package.json');
+		const cached = privateByManifest.get(manifest);
+		if (cached !== undefined) return cached;
+		if (fileSystem.exists(manifest)) {
+			const packageJson = JSON.parse(fileSystem.readFileSync(manifest).toString()) as {
+				name?: unknown;
+				private?: unknown;
+			};
+			if (typeof packageJson.name === 'string') {
+				privateByManifest.set(manifest, packageJson.private === true);
+				return packageJson.private === true;
+			}
+		}
+		if (path.dirname(dir) === dir) return false;
+	}
+}
+
+/**
+ * Whether an import of an Ecopages package stays external, so the runtime loads the package itself, from where it is
+ * installed or linked.
+ *
+ * @remarks
+ * Core and the Ecopages packages are normal packages in every server build: bundling one would give the output its
+ * own copy of core beside the one every other module, Worker and host loads. A workspace link counts too, so the
+ * monorepo runs like a published install. The published packages export only modules the runtime loads natively
+ * (`check:portability`); a private one is a test fixture, and it and any import that resolves to something else,
+ * such as a stylesheet, are compiled with the app.
+ */
+function isEcopagesPackageExternal(id: string, resolvedPath: string | undefined): boolean {
+	return (
+		id.startsWith(ECOPAGES_PACKAGE_SCOPE) &&
+		resolvedPath !== undefined &&
+		NATIVE_MODULE_PATTERN.test(resolvedPath) &&
+		!isPrivatePackageFile(resolvedPath)
+	);
+}
+
 function createExternalMatcher(
 	options: BuildOptions,
 	appRootRequireCache: Map<string, NodeJS.Require>,
@@ -153,19 +208,22 @@ function createExternalMatcher(
 	const explicitExternals = new Set(options.external ?? []);
 	const externalPackages = options.externalPackages === true;
 	const contextRoot = options.root ? path.resolve(options.root) : path.cwd();
-
-	const bundlesCoreDependents = options.serverGraph !== undefined;
-	const coreDependents = new Map<string, boolean>();
-	const isCoreDependent = (id: string): boolean => {
-		const packageName = toPackageRootSpecifier(id);
-		let answer = coreDependents.get(packageName);
+	const ecopagesExternals = new Map<string, boolean>();
+	const isDeclaredEcopagesExternal = (id: string): boolean => {
+		let answer = ecopagesExternals.get(id);
 		if (answer === undefined) {
-			const resolved = tryResolveModule(id, getAppRootRequire(appRootRequireCache, contextRoot));
-			answer = resolved !== undefined && dependsOnCore(resolved);
-			coreDependents.set(packageName, answer);
+			answer =
+				id.startsWith(ECOPAGES_PACKAGE_SCOPE) &&
+				isDeclaredAppPackageImport(id, contextRoot) &&
+				isEcopagesPackageExternal(
+					id,
+					tryResolveModule(id, getAppRootRequire(appRootRequireCache, contextRoot)),
+				);
+			ecopagesExternals.set(id, answer);
 		}
 		return answer;
 	};
+	const bindsCreateApp = options.serverGraph !== undefined && options.serverGraph.scanEntryGraph === undefined;
 	return (id: string): boolean => {
 		if (explicitExternals.has(id)) {
 			return true;
@@ -173,7 +231,8 @@ function createExternalMatcher(
 		if (!externalPackages || !isPackageImport(id, contextRoot)) {
 			return false;
 		}
-		if (bundlesCoreDependents && isCoreDependent(id)) return false;
+		if (bindsCreateApp && id === SERVER_GRAPH_BOUND_SPECIFIER) return false;
+		if (isDeclaredEcopagesExternal(id)) return true;
 		return isAppPackageExternal(id, contextRoot, appRootRequireCache);
 	};
 }
@@ -254,8 +313,9 @@ export function toInstalledPackageExternalId(resolvedPath: string, outdir: strin
  * runtime, and the bundle cannot tell which packages do it. So server builds
  * bundle source code only (the app, workspace packages, TypeScript or JSX
  * packages) and keep every compiled package installed in `node_modules`
- * external, including the dependencies of bundled workspace packages and of
- * Core itself.
+ * external, including the dependencies of bundled workspace packages. The
+ * Ecopages packages stay external even when linked from source
+ * ({@link isEcopagesPackageExternal}).
  *
  * Under isolated installs (pnpm, Bun's isolated linker) a package the app does
  * not declare is not reachable as a bare specifier from `dist/server`, so the
@@ -275,7 +335,8 @@ export function toInstalledPackageExternalId(resolvedPath: string, outdir: strin
  *
  * Packages the app declares stay bare specifiers through the `external`
  * option, which Rolldown checks before this hook. Packages in
- * `CORE_RUNTIME_BUNDLED_PACKAGES`, workspace and source packages, anything
+ * `CORE_RUNTIME_BUNDLED_PACKAGES`, workspace and source packages other than
+ * the Ecopages packages, anything
  * that does not resolve are bundled. On Windows a package on another drive than
  * `outdir` stays external as a `file:` URL.
  */
@@ -283,15 +344,14 @@ export function createInstalledPackageExternalPlugin(
 	contextRoot: string,
 	outdir: string,
 	reportDir?: string,
-	bundlesCoreDependents = false,
 ): RolldownPlugin {
 	const coreNames = getCorePackageNames();
 	const externalIds = new Set<string>();
 	const outsideRootPackages = new Set<string>();
 	let realOutdir: string | undefined;
 	let realContextRoot: string | undefined;
-	const staysExternal = (resolvedPath: string) =>
-		isInstalledCompiledModule(resolvedPath) && !(bundlesCoreDependents && dependsOnCore(resolvedPath));
+	const staysExternal = (id: string, resolvedPath: string) =>
+		isInstalledCompiledModule(resolvedPath) || isEcopagesPackageExternal(id, resolvedPath);
 	return {
 		name: 'ecopages-installed-package-external',
 		resolveId: {
@@ -306,7 +366,7 @@ export function createInstalledPackageExternalPlugin(
 					(importer ? await this.resolve(id, importer, resolveOptions) : null) ??
 					(coreNames.has(packageName) ? await this.resolve(id, coreSourceFile, resolveOptions) : null);
 				const resolvedPath = resolved && !resolved.external ? fromRolldownModuleId(resolved.id) : undefined;
-				if (!resolvedPath || !staysExternal(resolvedPath)) {
+				if (!resolvedPath || !staysExternal(id, resolvedPath)) {
 					return null;
 				}
 				realOutdir ??= realpathOfDirectory(outdir);
@@ -595,7 +655,6 @@ async function buildRolldownInputPlugins(
 						contextRoot,
 						outdir,
 						options.reportPackagesOutsideRoot === true ? (options.runtimeOutdir ?? outdir) : undefined,
-						options.serverGraph !== undefined,
 					),
 				]
 			: []),

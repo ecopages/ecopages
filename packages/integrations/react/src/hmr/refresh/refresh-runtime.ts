@@ -1,0 +1,75 @@
+/**
+ * The browser runtime of React Fast Refresh in `ecopages dev`, which every module compiled with React Refresh imports.
+ *
+ * @remarks
+ * One instance serves the page: it is an entry of the development vendor graph, so every module imports it from
+ * one URL, and it holds the React Refresh runtime that `@ecopages/react/refresh-setup` connected to React DOM.
+ *
+ * @module
+ */
+
+import RefreshRuntime from 'react-refresh/runtime';
+import { registerHmrHandler } from '@ecopages/core/client';
+
+/** The URL of the latest evaluation of each refreshable module, by module path. */
+const latestModuleUrls = new Map<string, string>();
+
+function toModulePath(moduleUrl: string): string {
+	return new URL(moduleUrl, window.location.href).pathname;
+}
+
+export const createSignatureFunctionForTransform = RefreshRuntime.createSignatureFunctionForTransform;
+
+/**
+ * Registers the component `type` that the module at `moduleUrl` declares as `name`.
+ *
+ * @remarks
+ * The family is the module path and the name, without the URL's query: each edit gives a module a new version or
+ * cache-bust query, and every version must join the family of the first so React keeps the component's state.
+ */
+export function register(type: unknown, moduleUrl: string, name: string): void {
+	RefreshRuntime.register(type, `${toModulePath(moduleUrl)} ${name}`);
+}
+
+/**
+ * Makes the module at `moduleUrl` take its hot updates through React Refresh; each evaluation calls it once its
+ * exports are initialized.
+ *
+ * @remarks
+ * The first evaluation registers the module's handler, and later ones record their URL, so the handler can read the
+ * exports of the version the page runs.
+ */
+export function acceptModule(moduleUrl: string): void {
+	const modulePath = toModulePath(moduleUrl);
+	const registered = latestModuleUrls.has(modulePath);
+	latestModuleUrls.set(modulePath, moduleUrl);
+	if (!registered) {
+		registerHmrHandler(moduleUrl, (url) => refreshModule(modulePath, url));
+	}
+}
+
+/**
+ * Evaluates the new version of a module and refreshes its components in place, or declines when React cannot.
+ *
+ * @remarks
+ * React's rule: a module is refreshed only when both its running and its new version export components and nothing
+ * else, since a component's state survives an edit while a constant, hook or context another module imported would
+ * keep its old value there. Importing the running version again returns its cached exports. A declined update goes
+ * to the update's fallback, the Page update.
+ */
+async function refreshModule(modulePath: string, url: string): Promise<boolean> {
+	const runningUrl = latestModuleUrls.get(modulePath) ?? url;
+	const running = (await import(/* @vite-ignore */ runningUrl)) as Record<string, unknown>;
+	const next = (await import(/* @vite-ignore */ url)) as Record<string, unknown>;
+	if (!exportsOnlyComponents(running) || !exportsOnlyComponents(next)) {
+		return false;
+	}
+
+	RefreshRuntime.performReactRefresh();
+	return true;
+}
+
+function exportsOnlyComponents(moduleExports: Record<string, unknown>): boolean {
+	const values = Object.values(moduleExports);
+	return values.length > 0 && values.every((value) => RefreshRuntime.isLikelyComponentType(value));
+}

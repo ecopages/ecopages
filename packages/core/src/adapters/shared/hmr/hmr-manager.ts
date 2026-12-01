@@ -478,6 +478,7 @@ export class HmrManager implements IHmrManager {
 		return {
 			getWatchedFiles: () => this.entrypointRegistry.getWatchedOutputUrls(),
 			getRegisteredEntrypoints: () => this.entrypointRegistry.getRegisteredEntrypoints(),
+			getModuleUrl: (filePath: string) => this.devTransformServer.registerModule(filePath),
 			getSrcDir: () => this.appConfig.absolutePaths.srcDir,
 			isPageFile: (filePath: string) => this.isPageFile(filePath),
 			isLayoutFile: (filePath: string) => this.isLayoutFile(filePath),

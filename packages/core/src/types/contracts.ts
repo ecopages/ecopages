@@ -291,6 +291,11 @@ export interface DefaultHmrContext {
 	getRegisteredEntrypoints(): ReadonlyMap<string, ResolvedHmrEntrypoint>;
 
 	/**
+	 * The URL the dev transform server serves the browser module at `filePath` from, without a query.
+	 */
+	getModuleUrl(filePath: string): string;
+
+	/**
 	 * Absolute path to the source directory.
 	 */
 	getSrcDir(): string;

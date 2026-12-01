@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import type { EcoBuildPluginBuilder } from '@ecopages/core/integration';
+import { createReactRefreshPlugin, withRefreshUpdate } from './react-refresh.ts';
+
+type TransformCallback = Parameters<EcoBuildPluginBuilder['transform']>[1];
+
+/** Returns the transform the plugin registers for the module at `sourcePath`. */
+async function getTransform(sourcePath: string): Promise<TransformCallback> {
+	let transform: TransformCallback | undefined;
+	await createReactRefreshPlugin(sourcePath).setup({
+		transform: (_options: unknown, callback: TransformCallback) => {
+			transform = callback;
+		},
+	} as unknown as EcoBuildPluginBuilder);
+	return transform!;
+}
+
+async function compile(sourcePath: string, code: string, id = sourcePath): Promise<string | undefined> {
+	const result = await (await getTransform(sourcePath))(code, id);
+	return typeof result === 'string' ? result : result?.code;
+}
+
+const CLICKER = `import { useState } from 'react';
+export function Clicker() {
+	const [clicks, setClicks] = useState(0);
+	return <button onClick={() => setClicks(clicks + 1)}>{clicks}</button>;
+}
+`;
+
+describe('createReactRefreshPlugin', () => {
+	it('registers each component and signs its hooks through module-local functions', async () => {
+		const code = await compile('/app/src/components/clicker.tsx', CLICKER);
+
+		expect(code).toContain('__ecoRefreshReg(_c, "Clicker")');
+		expect(code).toContain('__ecoRefreshSig()');
+		expect(code).toContain("from '@ecopages/react/refresh'");
+		expect(code).toContain('__ecoRefreshAccept(import.meta.url)');
+		expect(code).not.toContain('$RefreshReg$');
+		expect(code).not.toContain('$RefreshSig$');
+		expect(code).not.toContain('<button');
+	});
+
+	it('registers the components of a module that also exports a constant, and nothing else', async () => {
+		const code = await compile(
+			'/app/src/components/labeled.tsx',
+			`export const LABEL = 'Presses';\nexport function Labeled() { return <span>{LABEL}</span>; }\n`,
+		);
+
+		expect(code).toContain('__ecoRefreshReg(_c, "Labeled")');
+		expect(code).not.toContain('"LABEL"');
+	});
+
+	it('takes the JSX runtime a pragma names', async () => {
+		const code = await compile(
+			'/app/src/components/preact.tsx',
+			`/** @jsxImportSource preact */\nexport function Box() { return <div />; }\n`,
+		);
+
+		expect(code).toContain('preact/jsx-dev-runtime');
+	});
+
+	it('leaves every module but its own alone', async () => {
+		expect(await compile('/app/src/components/clicker.tsx', CLICKER, '/app/src/components/other.tsx')).toBe(
+			undefined,
+		);
+	});
+
+	it('fails the compile of a module with a syntax error', async () => {
+		await expect(
+			compile('/app/src/components/broken.tsx', 'export function Broken() { return (( }'),
+		).rejects.toThrow();
+	});
+});
+
+describe('withRefreshUpdate', () => {
+	const moduleUrl = '/assets/__eco_dev__/components/clicker.js';
+
+	it('sends the update to the module, with the Page update as its fallback', () => {
+		const pageUpdate = { type: 'update' as const, path: '/assets/__eco_dev__/pages/index.js', timestamp: 1 };
+
+		expect(withRefreshUpdate(moduleUrl, { type: 'broadcast', events: [pageUpdate] })).toEqual({
+			type: 'broadcast',
+			events: [{ type: 'update', path: moduleUrl, timestamp: expect.any(Number), fallback: [pageUpdate] }],
+		});
+	});
+
+	it('leaves an update of the module itself out of the fallback, and the fallback out when nothing is left', () => {
+		const action = withRefreshUpdate(moduleUrl, {
+			type: 'broadcast',
+			events: [{ type: 'update', path: moduleUrl, timestamp: 1 }],
+		});
+
+		expect(action.events).toEqual([{ type: 'update', path: moduleUrl, timestamp: expect.any(Number) }]);
+		expect(withRefreshUpdate(moduleUrl, { type: 'none' }).events).toEqual([
+			{ type: 'update', path: moduleUrl, timestamp: expect.any(Number) },
+		]);
+	});
+});

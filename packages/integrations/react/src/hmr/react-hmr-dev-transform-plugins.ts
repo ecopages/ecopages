@@ -1,4 +1,5 @@
 import type { EcoBuildPlugin } from '@ecopages/core/integration';
+import { createReactRefreshPlugin } from './react-refresh.ts';
 
 export type ReactHmrBuildTarget = {
 	entrypointPath: string;
@@ -10,15 +11,22 @@ export type ReactHmrDevTransformPluginOptions = {
 	getBuildPlugins: () => EcoBuildPlugin[];
 };
 
+/**
+ * The plugins of the dev compile of the module at `sourcePath`.
+ *
+ * @remarks
+ * An MDX module goes through the MDX loader first. A module compiled with React Refresh gets it after the plugins
+ * that rewrite its imports.
+ */
 export function buildReactDevTransformPlugins(
 	options: ReactHmrDevTransformPluginOptions,
-	shouldEnableMdx: boolean,
+	module: { sourcePath: string; refresh: boolean },
 ): EcoBuildPlugin[] {
 	const plugins = options.getBuildPlugins();
 
-	if (shouldEnableMdx && options.getMdxLoaderPlugin) {
-		plugins.unshift(options.getMdxLoaderPlugin());
+	if (module.sourcePath.endsWith('.mdx')) {
+		return options.getMdxLoaderPlugin ? [options.getMdxLoaderPlugin(), ...plugins] : plugins;
 	}
 
-	return plugins;
+	return module.refresh ? [...plugins, createReactRefreshPlugin(module.sourcePath)] : plugins;
 }

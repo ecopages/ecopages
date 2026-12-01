@@ -1,11 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { BUILD_ERROR_OVERLAY_ID } from '../../../packages/core/src/hmr/client/build-error-overlay.ts';
 import { expect, test } from '../../app-fixture';
 import { gotoAndWait } from '../../utils/test-helpers';
 
 const PAGE_FILE = 'src/pages/index.tsx';
 const HMR_TIMEOUT_MS = 15_000;
+const CLICKER_FILE = 'src/components/clicker.tsx';
+const LABELED_CLICKER_FILE = 'src/components/labeled-clicker.tsx';
 
 type MarkedWindow = Window & { __beforeEdit__?: boolean };
 
@@ -29,8 +32,20 @@ test.describe('A React Page without a router and a foreign Lit Component, in dev
 		original = fs.readFileSync(pageFile, 'utf-8');
 	});
 
-	test.afterEach(() => {
+	/**
+	 * @remarks
+	 * Waits for the open page to apply the restore, so its update cannot reach the page of the next test.
+	 */
+	test.afterEach(async ({ page }) => {
+		if (fs.readFileSync(pageFile, 'utf-8') === original) return;
 		fs.writeFileSync(pageFile, original, 'utf-8');
+		await expect(page.getByRole('heading', { name: 'Direct HMR', exact: true })).toBeVisible({
+			timeout: HMR_TIMEOUT_MS,
+		});
+		await expect(page.getByTestId('static-count')).toHaveText('1', { timeout: HMR_TIMEOUT_MS });
+		await expect(page.locator('[data-testid="inline"] lit-counter')).toHaveAttribute('count', '1', {
+			timeout: HMR_TIMEOUT_MS,
+		});
 	});
 
 	async function openHydratedPage(page: Page) {
@@ -83,6 +98,98 @@ test.describe('A React Page without a router and a foreign Lit Component, in dev
 				page.evaluate(() => (window.__ECO_PAGES__?.page?.props as { count?: number } | undefined)?.count),
 			)
 			.toBe(5);
+		await expectSameDocument(page);
+	});
+});
+
+test.describe('React Fast Refresh in a React Page without a router @hmr', () => {
+	const sources = new Map<string, string>();
+
+	test.beforeAll(({ app }) => {
+		for (const file of [CLICKER_FILE, LABELED_CLICKER_FILE]) {
+			sources.set(file, fs.readFileSync(path.join(app.dir, file), 'utf-8'));
+		}
+	});
+
+	/**
+	 * @remarks
+	 * Waits for the open page to apply the restore, so its update cannot reach the page of the next test.
+	 */
+	test.afterEach(async ({ app, page }) => {
+		for (const [file, source] of sources) {
+			const filePath = path.join(app.dir, file);
+			if (fs.readFileSync(filePath, 'utf-8') !== source) fs.writeFileSync(filePath, source, 'utf-8');
+		}
+		await expect(page.getByTestId('clicker')).toHaveText(/^Clicks \d+$/u, { timeout: HMR_TIMEOUT_MS });
+		await expect(page.getByTestId('labeled-clicker')).toHaveText(/^Presses \d+$/u, { timeout: HMR_TIMEOUT_MS });
+		await expect(page.locator(`#${BUILD_ERROR_OVERLAY_ID}`)).toHaveCount(0, { timeout: HMR_TIMEOUT_MS });
+	});
+
+	function edit(app: { dir: string }, file: string, change: (source: string) => string): void {
+		fs.writeFileSync(path.join(app.dir, file), change(sources.get(file)!), 'utf-8');
+	}
+
+	async function openWithClicks(page: Page, testId: string, label: string): Promise<Locator> {
+		await gotoAndWait(page, '/');
+		await page.waitForFunction(() => !!window.__ECO_PAGES__?.react?.pageRoot, null, { timeout: 10_000 });
+		const button = page.getByTestId(testId);
+		await button.click();
+		await button.click();
+		await expect(button).toHaveText(`${label} 2`);
+		await markDocument(page);
+		return button;
+	}
+
+	test('applies an edit to a component in place and keeps its state', async ({ page, app }) => {
+		const button = await openWithClicks(page, 'clicker', 'Clicks');
+
+		edit(app, CLICKER_FILE, (source) => source.replace("'Clicks'", "'Taps'"));
+
+		await expect(button).toHaveText('Taps 2', { timeout: HMR_TIMEOUT_MS });
+		await expectSameDocument(page);
+	});
+
+	test('remounts a component whose hooks changed', async ({ page, app }) => {
+		const button = await openWithClicks(page, 'clicker', 'Clicks');
+
+		edit(app, CLICKER_FILE, (source) =>
+			source
+				.replace("'Clicks'", "'Taps'")
+				.replace(
+					'const [clicks, setClicks] = useState(0);',
+					"const [clicks, setClicks] = useState(0);\n\tconst [suffix] = useState('');",
+				)
+				.replace('{LABEL} {clicks}', '{LABEL} {clicks}{suffix}'),
+		);
+
+		await expect(button).toHaveText('Taps 0', { timeout: HMR_TIMEOUT_MS });
+		await expectSameDocument(page);
+	});
+
+	test('updates the Page, not the component alone, when the module also exports a non-component', async ({
+		page,
+		app,
+	}) => {
+		const button = await openWithClicks(page, 'labeled-clicker', 'Presses');
+
+		edit(app, LABELED_CLICKER_FILE, (source) => source.replace("'Presses'", "'Pushes'"));
+
+		await expect(button).toHaveText('Pushes 0', { timeout: HMR_TIMEOUT_MS });
+		await expectSameDocument(page);
+	});
+
+	test('keeps the component and its state through a syntax error, then applies the fix', async ({ page, app }) => {
+		const button = await openWithClicks(page, 'clicker', 'Clicks');
+
+		edit(app, CLICKER_FILE, (source) => source.replace('return (', 'return ((('));
+
+		await expect(page.locator(`#${BUILD_ERROR_OVERLAY_ID}`)).toBeVisible({ timeout: HMR_TIMEOUT_MS });
+		await expect(button).toHaveText('Clicks 2');
+
+		edit(app, CLICKER_FILE, (source) => source.replace("'Clicks'", "'Taps'"));
+
+		await expect(button).toHaveText('Taps 2', { timeout: HMR_TIMEOUT_MS });
+		await expect(page.locator(`#${BUILD_ERROR_OVERLAY_ID}`)).toHaveCount(0);
 		await expectSameDocument(page);
 	});
 });

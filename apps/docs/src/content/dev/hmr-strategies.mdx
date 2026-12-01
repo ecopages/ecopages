@@ -26,7 +26,7 @@ Strategies extend `HmrStrategy` and are tried in descending `priority` (`type` p
 | Strategy | Owner | Priority | Claims | Sends |
 | --- | --- | --- | --- | --- |
 | `ServerRenderedTemplateHmrStrategy` | core | 150 | files in the includes directory and the views the server entry imported (View References) | `layout-update` |
-| `ReactHmrStrategy` | React | 100 | React entrypoints and files React-owned entrypoints import | `update` per module URL, or `layout-update` for a Layout |
+| `ReactHmrStrategy` | React | 100 | React entrypoints, files React-owned entrypoints import, and React modules the browser loaded | `update` of a changed component module with the Page update as `fallback`; otherwise `update` per module URL, or `layout-update` for a Layout |
 | `EcopagesJsxHmrStrategy` | Ecopages JSX | 100 | JSX Pages and Layouts, and files rendered under JSX ownership | `layout-update` |
 | `JsHmrStrategy` | core | 25 | watched JS/TS entrypoints and their JS, TS, stylesheet and JSON dependencies in the source directory | `update` per entrypoint URL, or `reload` |
 | `TemplateSourceHmrStrategy` | core | 0 | any unclaimed template-extension file that is not a registered script entrypoint | `layout-update` |

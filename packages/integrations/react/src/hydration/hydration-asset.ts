@@ -31,6 +31,7 @@ import {
 	PAGE_BOOTSTRAP_SCRIPT_ID,
 } from '../bundling/bootstrap-package-paths.ts';
 import type { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
+import { REACT_REFRESH_SETUP_PACKAGE } from '../hmr/react-refresh.ts';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 
 /**
@@ -142,6 +143,25 @@ export class HydrationAssetService {
 	}
 
 	/**
+	 * Creates the development script that installs React's DevTools hook for React Refresh, which every Page that
+	 * runs React links ahead of its bootstraps.
+	 *
+	 * @remarks
+	 * React DOM connects to the hook when it evaluates, and module scripts evaluate in document order, so the hook
+	 * is in place before a bootstrap loads React DOM. Production links no such script.
+	 */
+	private createRefreshSetupScript(): AssetDefinition {
+		return AssetFactory.createNodeModuleScript({
+			position: 'head',
+			importPath: REACT_REFRESH_SETUP_PACKAGE,
+			name: 'ecopages-react-refresh-setup',
+			bundle: true,
+			packageRole: 'keep-separate',
+			attributes: { type: 'module', 'data-eco-persist': 'true' },
+		});
+	}
+
+	/**
 	 * Creates the entry of a Page or island module: the file itself, excluded from the HTML and preloaded.
 	 *
 	 * @remarks
@@ -189,6 +209,7 @@ export class HydrationAssetService {
 		};
 		const { routerAdapter } = this.config;
 		return [
+			...(hmrManager ? [this.createRefreshSetupScript()] : []),
 			this.createBootstrapScript(routerAdapter?.bootstrap ?? PAGE_BOOTSTRAP_PACKAGE, PAGE_BOOTSTRAP_SCRIPT_ID, {
 				'data-eco-page-bootstrap': routerAdapter?.name ?? 'react',
 			}),
@@ -265,7 +286,11 @@ export class HydrationAssetService {
 				}),
 			);
 		}
-		return [this.createBootstrapScript(ISLAND_BOOTSTRAP_PACKAGE, ISLAND_BOOTSTRAP_SCRIPT_ID), ...modules];
+		return [
+			...(hmrManager ? [this.createRefreshSetupScript()] : []),
+			this.createBootstrapScript(ISLAND_BOOTSTRAP_PACKAGE, ISLAND_BOOTSTRAP_SCRIPT_ID),
+			...modules,
+		];
 	}
 
 	/**

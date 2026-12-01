@@ -251,3 +251,41 @@ test.describe('React Router Persist Layouts - Dev HMR', () => {
 		});
 	});
 });
+
+test.describe('React Fast Refresh in a React Page with react-router @hmr', () => {
+	const CLICKER_FILE = 'src/components/clicker.tsx';
+	let clickerFile = '';
+	let original = '';
+
+	test.beforeAll(({ app }) => {
+		clickerFile = path.join(app.dir, CLICKER_FILE);
+		original = fs.readFileSync(clickerFile, 'utf-8');
+	});
+
+	test.afterEach(async ({ page }) => {
+		if (fs.readFileSync(clickerFile, 'utf-8') === original) return;
+		fs.writeFileSync(clickerFile, original, 'utf-8');
+		await expect(page.getByTestId('clicker')).toHaveText(/^Clicks \d+$/u, { timeout: 15_000 });
+	});
+
+	test('applies an edit to a component in place, keeps its state, and keeps the router working', async ({ page }) => {
+		await gotoAndWait(page, '/');
+		await waitForNavigationOwner(page, 'react-router');
+		const button = page.getByTestId('clicker');
+		await button.click();
+		await button.click();
+		await expect(button).toHaveText('Clicks 2');
+		await page.evaluate(() => {
+			(window as Window & { __beforeEdit__?: boolean }).__beforeEdit__ = true;
+		});
+
+		fs.writeFileSync(clickerFile, original.replace("'Clicks'", "'Taps'"), 'utf-8');
+
+		await expect(button).toHaveText('Taps 2', { timeout: 15_000 });
+		await page.click('[data-testid="link-about"]');
+		await expect(page.locator('[data-testid="about-page"]')).toBeVisible();
+		expect(await page.evaluate(() => (window as Window & { __beforeEdit__?: boolean }).__beforeEdit__)).toBe(true);
+		await page.goBack();
+		await expect(page.getByTestId('clicker')).toHaveText(/^Taps \d+$/u);
+	});
+});

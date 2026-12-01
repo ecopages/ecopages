@@ -125,10 +125,13 @@ describe('HydrationAssetService page assets', () => {
 			hmrPageMetadataCache: fake<HydrationAssetServiceOptions['hmrPageMetadataCache']>({ markOwnedEntrypoint }),
 		});
 
-		const [, pageModule] = await service.createPageBrowserGraphDependencies('/app/src/pages/index.tsx');
+		const [refreshSetup, bootstrap, pageModule] =
+			await service.createPageBrowserGraphDependencies('/app/src/pages/index.tsx');
 
 		expect(registerEntrypoint).toHaveBeenCalledWith('/app/src/pages/index.tsx');
 		expect(markOwnedEntrypoint).toHaveBeenCalledWith('/app/src/pages/index.tsx');
+		expect(refreshSetup).toMatchObject({ source: 'node-module', importPath: '@ecopages/react/refresh-setup' });
+		expect(bootstrap).toMatchObject({ source: 'node-module', importPath: '@ecopages/react/page-bootstrap' });
 		expect(pageModule).toMatchObject({ source: 'file', preload: true, excludeFromHtml: true });
 		expect(pageModule).not.toHaveProperty('groupedBundle');
 	});
@@ -234,8 +237,16 @@ describe('HydrationAssetService island assets', () => {
 
 		expect(registerEntrypoints).toHaveBeenCalledOnce();
 		expect(registerEntrypoints).toHaveBeenCalledWith([islandA, islandB]);
-		expect(entries[1]?.dependency).toMatchObject({ source: 'file', filepath: islandA });
-		expect(entries[1]?.dependency).not.toHaveProperty('groupedBundle');
+		expect(entries[0]?.dependency).toMatchObject({
+			source: 'node-module',
+			importPath: '@ecopages/react/refresh-setup',
+		});
+		expect(entries[1]?.dependency).toMatchObject({
+			source: 'node-module',
+			importPath: '@ecopages/react/island-bootstrap',
+		});
+		expect(entries[2]?.dependency).toMatchObject({ source: 'file', filepath: islandA });
+		expect(entries[2]?.dependency).not.toHaveProperty('groupedBundle');
 	});
 
 	it('resolves the module URL of an island file by the dev transform URL in development', async () => {

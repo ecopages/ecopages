@@ -41,6 +41,8 @@
 		"./page-hydration": "./src/hydration/browser/page-hydration.ts",
 		"./page-bootstrap": "./src/hydration/browser/page-bootstrap.ts",
 		"./foreign-boundary": "./src/hydration/browser/foreign-boundary.ts",
+		"./refresh": "./src/hmr/refresh/refresh-runtime.ts",
+		"./refresh-setup": "./src/hmr/refresh/refresh-setup.ts",
 		"./lazy-collection-components": "./src/content/lazy-collection-components.ts",
 		"./serialize-page-data-script": "./src/hydration/serialize-page-data-script.ts",
 		"./page-data-reader": "./src/hydration/page-data-reader.ts"
@@ -65,7 +67,9 @@
 		"@ecopages/logger": "^0.2.3",
 		"@ecopages/mdx": "workspace:*",
 		"@mdx-js/mdx": "^3.1.1",
-		"oxc-parser": "^0.141.0"
+		"oxc-parser": "^0.141.0",
+		"react-refresh": "^0.18.0",
+		"rolldown": "^1.3.2"
 	},
 	"devDependencies": {
 		"@ecopages/core": "workspace:*",

@@ -121,6 +121,35 @@ describe('ecopages build with a config other than eco.config.ts', () => {
 		},
 	);
 
+	function useInlineConfig(appDir: string): void {
+		const appEntry = path.join(appDir, 'app.ts');
+		writeFileSync(
+			appEntry,
+			`import { kitajsPlugin } from '@ecopages/kitajs';\n${readFileSync(appEntry, 'utf8').replace(
+				'await createApp()',
+				'await createApp({ userConfig: { rootDir: import.meta.dirname, integrations: [kitajsPlugin()] } })',
+			)}`,
+		);
+	}
+
+	it.each([true, false])(
+		'fails clearly for createApp({ userConfig }) under the CLI (eco.config.ts present: %s)',
+		{ timeout: 200_000 },
+		(withConfigFile) => {
+			const appDir = copyFixtureApp(import.meta.dirname);
+			appDirs.push(appDir);
+			useInlineConfig(appDir);
+			if (!withConfigFile) rmSync(path.join(appDir, 'eco.config.ts'));
+
+			const result = build(appDir, 'node');
+			const output = `${result.stdout}\n${result.stderr}`;
+
+			expect(result.status, output).not.toBe(0);
+			expect(output).toContain('createApp({ userConfig })');
+			expect(output).toContain('eco.config.ts');
+		},
+	);
+
 	it.each(runtimes)('evaluates app.ts once per build, on %s', { timeout: 200_000 }, (runtime) => {
 		const appDir = copyFixtureApp(import.meta.dirname);
 		appDirs.push(appDir);

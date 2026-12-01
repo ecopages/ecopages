@@ -3,7 +3,8 @@ import { loadEcoPagesConfig, loadEcoPagesConfigFromServerBundle } from '../confi
 import type { EcoPagesUserConfig } from '../config/user-config-types.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { parseCliArgs } from '../utils/parse-cli-args.ts';
-import { currentServerGraphDir } from '../deployment/server-graph.ts';
+import { currentServerGraphDir, currentServerGraphSourceConfig } from '../deployment/server-graph.ts';
+import { DEFAULT_ECO_CONFIG_FILENAME } from '../config/resolve-eco-config-path.ts';
 import { createNodeApp } from './node/create-app.ts';
 import type { EcopagesApp } from './node/create-app.ts';
 
@@ -43,6 +44,12 @@ async function resolveAppConfig(
 	}
 
 	if (options.userConfig) {
+		if (serverBundleDir) {
+			const configFile = currentServerGraphSourceConfig() ?? DEFAULT_ECO_CONFIG_FILENAME;
+			throw new Error(
+				`createApp({ userConfig }) is not supported under the ecopages CLI: the server graph is built from the config file (${configFile}), so an inline config would be ignored. Move the config into eco.config.ts, or the file you pass with --config, and call createApp() without userConfig.`,
+			);
+		}
 		return await finalizeEcoPagesConfig(options.userConfig);
 	}
 
@@ -73,7 +80,8 @@ async function resolveAppConfig(
  * const app = await createApp({ configFile: 'eco.custom.config.ts' });
  * ```
  *
- * @example In tests with inline user config
+ * @example In tests or a host outside the ecopages CLI, with inline user config (the CLI builds from the config
+ * file, so `userConfig` fails under `ecopages build`, `preview` and `start`)
  * ```typescript
  * const app = await createApp({
  *   userConfig: {

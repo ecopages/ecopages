@@ -26,7 +26,7 @@ export default defineConfig({
 });
 ```
 
-`createApp()` loads and finalizes this file automatically. Override the path with `createApp({ configFile })`, `ECOPAGES_CONFIG_FILE`, or `ecopages dev --config <file>`. Under `ecopages build`, `preview` and `start`, the config is the file the CLI resolves: `--config <file>`, `ECOPAGES_CONFIG_FILE`, or `eco.config.ts`. A `createApp({ configFile })` that names another file fails there, naming both files; pass the same file with `--config`. An app that calls `createApp()` itself, outside the CLI, keeps the option.
+`createApp()` loads and finalizes this file automatically. Override the path with `createApp({ configFile })`, `ECOPAGES_CONFIG_FILE`, or `ecopages dev --config <file>`. Under `ecopages build`, `preview` and `start`, the config is the file the CLI resolves: `--config <file>`, `ECOPAGES_CONFIG_FILE`, or `eco.config.ts`. A `createApp({ configFile })` that names another file fails there, naming both files; pass the same file with `--config`. An inline `createApp({ userConfig })` fails there too, whether or not `eco.config.ts` exists: move the config into `eco.config.ts`. An app that calls `createApp()` itself, outside the CLI, keeps both options.
 
 When one process needs to create more than one app from the same config module, export a factory so each app gets fresh plugin instances:
 

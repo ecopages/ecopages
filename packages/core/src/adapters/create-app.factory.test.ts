@@ -4,6 +4,8 @@ import type { ReturnParseCliArgs } from '../utils/parse-cli-args.ts';
 afterEach(() => {
 	vi.doUnmock('../utils/parse-cli-args.ts');
 	vi.doUnmock('./node/create-app.ts');
+	vi.doUnmock('../deployment/server-graph.ts');
+	vi.doUnmock('../config/assembly/finalize-config.ts');
 	vi.resetModules();
 });
 
@@ -45,5 +47,38 @@ describe('createApp initialization', () => {
 		expect(createNodeApp).toHaveBeenCalledOnce();
 		expect(createNodeApp).toHaveBeenCalledWith({ appConfig, serverOptions, cliArgs });
 		expect(app).toBe(createdApp);
+	});
+
+	it('fails clearly for createApp({ userConfig }) in a server graph the CLI built', async () => {
+		vi.doMock('../deployment/server-graph.ts', () => ({
+			currentServerGraphDir: () => '/app/dist/server',
+			currentServerGraphSourceConfig: () => '/app/eco.config.ts',
+		}));
+		vi.doMock('./node/create-app.ts', () => ({ createNodeApp: vi.fn(), EcopagesApp: class EcopagesApp {} }));
+		vi.resetModules();
+
+		const { createApp } = await import('./create-app.ts');
+
+		await expect(createApp({ userConfig: { rootDir: '/app' } })).rejects.toThrow(
+			/createApp\(\{ userConfig \}\).*eco\.config\.ts/su,
+		);
+	});
+
+	it('keeps createApp({ userConfig }) for a programmatic host outside a server graph', async () => {
+		const createNodeApp = vi.fn().mockReturnValue({ created: true });
+		vi.doMock('../deployment/server-graph.ts', () => ({
+			currentServerGraphDir: () => undefined,
+			currentServerGraphSourceConfig: () => undefined,
+		}));
+		vi.doMock('../config/assembly/finalize-config.ts', () => ({
+			finalizeEcoPagesConfig: vi.fn(async () => ({ finalized: true })),
+		}));
+		vi.doMock('./node/create-app.ts', () => ({ createNodeApp, EcopagesApp: class EcopagesApp {} }));
+		vi.resetModules();
+
+		const { createApp } = await import('./create-app.ts');
+		await createApp({ userConfig: { rootDir: '/app' } });
+
+		expect(createNodeApp).toHaveBeenCalledWith(expect.objectContaining({ appConfig: { finalized: true } }));
 	});
 });

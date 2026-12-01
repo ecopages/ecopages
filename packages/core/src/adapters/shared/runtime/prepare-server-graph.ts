@@ -82,7 +82,7 @@ async function loadCliConfig(): Promise<EcoPagesAppConfig> {
 	const configFile = resolveEcoConfigPath({ required: false });
 	if (!configFile) {
 		throw new Error(
-			`ecopages found no ${DEFAULT_ECO_CONFIG_FILENAME} in ${path.cwd()}. Pass --config <file> or set ECOPAGES_CONFIG_FILE: under the ecopages CLI the config is the file the CLI resolves, and createApp({ configFile }) does not choose it.`,
+			`ecopages found no ${DEFAULT_ECO_CONFIG_FILENAME} in ${path.cwd()}. Under the ecopages CLI the config is the file the CLI resolves: move an inline createApp({ userConfig }) into eco.config.ts, or pass --config <file> or set ECOPAGES_CONFIG_FILE; createApp({ configFile }) does not choose it.`,
 		);
 	}
 	return await loadEcoPagesConfig({ configFile, globalScriptResolution: 'browser-build' });

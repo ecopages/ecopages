@@ -65,6 +65,28 @@ describe('createApp initialization', () => {
 		).rejects.toThrow(/createApp\(\{ userConfig \}\).*eco\.config\.ts/su);
 	});
 
+	it('fails clearly for createApp({ appConfig }) that moves an output folder away from the config ecopages build prepared', async () => {
+		vi.doMock('./node/create-app.ts', () => ({ createNodeApp: vi.fn(), EcopagesApp: class EcopagesApp {} }));
+		vi.resetModules();
+		const { registerPreparedServerGraphApp, takePreparedServerGraphApp } =
+			await import('../deployment/server-graph.ts');
+		const { createAppFromServerGraph } = await import('./create-app.ts');
+		const graph = { dir: '/app/dist/server', sourceConfig: '/app/eco.config.ts' };
+		registerPreparedServerGraphApp(graph.dir, { rootDir: '/app', distDir: 'dist', workDir: '.eco' } as never);
+
+		try {
+			await expect(
+				createAppFromServerGraph(graph, {
+					appConfig: { rootDir: '/app', distDir: 'out', workDir: '.eco' } as never,
+				}),
+			).rejects.toThrow(
+				/createApp\(\{ appConfig \}\) sets distDir to \/app\/out.*\/app\/eco\.config\.ts.*Set distDir in eco\.config\.ts/su,
+			);
+		} finally {
+			takePreparedServerGraphApp(graph.dir);
+		}
+	});
+
 	it('keeps createApp({ userConfig }) for a programmatic host outside a server graph', async () => {
 		const createNodeApp = vi.fn().mockReturnValue({ created: true });
 		vi.doMock('../config/assembly/finalize-config.ts', () => ({

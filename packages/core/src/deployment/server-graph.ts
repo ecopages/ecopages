@@ -67,6 +67,35 @@ export function takePreparedServerGraphApp(dir: string): EcoPagesAppConfig | und
 	return appConfig;
 }
 
+/** The output folders an app builds into, relative to its `rootDir`. */
+type OutputDirectories = Pick<EcoPagesAppConfig, 'rootDir' | 'distDir' | 'workDir'>;
+
+/**
+ * Fails when `app.ts` moves an output folder, `distDir` or `workDir`, away from the one the config file sets, under
+ * `ecopages build` or `ecopages preview`, which prepared `prepared` from that config.
+ *
+ * @remarks
+ * The build empties the prepared `<distDir>`, sets the Processors up in its `<workDir>` and emits the server graph into
+ * `<distDir>/server` before `app.ts` runs. An app that built into other folders would split the output: the static export in its folder, the
+ * graph and its deploy manifest in the config's, which `ecopages start` then refuses. `option` names what `app.ts`
+ * passed, as the message shows it. Programmatic hosts outside the CLI prepare no app, so they keep the option.
+ */
+export function assertServerGraphDirectories(
+	option: string,
+	prepared: OutputDirectories,
+	candidate: OutputDirectories,
+	sourceConfig: string | undefined,
+): void {
+	for (const key of ['distDir', 'workDir'] as const) {
+		const configured = path.resolve(prepared.rootDir, prepared[key]);
+		const requested = path.resolve(candidate.rootDir, candidate[key]);
+		if (requested === configured) continue;
+		throw new Error(
+			`${option} sets ${key} to ${requested}, but ${sourceConfig ?? 'the config file'} sets ${configured}, and ecopages build and preview prepare the build there, the server graph included, before app.ts runs, so the output would be split. Set ${key} in eco.config.ts, or the file you pass with --config, instead.`,
+		);
+	}
+}
+
 /** Real graph directories whose app started a build or preview in this process. */
 const startedGraphs = new Set<string>();
 

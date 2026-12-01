@@ -3,7 +3,12 @@ import { loadEcoPagesConfig, loadEcoPagesConfigFromServerBundle } from '../confi
 import type { EcoPagesUserConfig } from '../config/user-config-types.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { parseCliArgs } from '../utils/parse-cli-args.ts';
-import { normalizeServerGraph, takePreparedServerGraphApp, type ServerGraph } from '../deployment/server-graph.ts';
+import {
+	assertServerGraphDirectories,
+	normalizeServerGraph,
+	takePreparedServerGraphApp,
+	type ServerGraph,
+} from '../deployment/server-graph.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import {
 	createConfigFileMismatchError,
@@ -130,7 +135,8 @@ export async function createApp(options: EcopagesAppOptions = {}): Promise<Ecopa
  * Not for app code: the graph build binds every `createApp` its modules import to this function and their own graph
  * (`createServerGraphBindingPlugin`), so the app loads the graph's `eco.config.mjs` and records the graph on its
  * runtime, where the build and the server read it. When `ecopages build` prepared the app for this graph in the same
- * process (`prepareServerGraphEntry`), the app is that one: its config was loaded and its Processors set up once.
+ * process (`prepareServerGraphEntry`), the app is that one: its config was loaded and its Processors set up once. An
+ * `appConfig` passed then must build into the folders the config file sets ({@link assertServerGraphDirectories}).
  */
 export async function createAppFromServerGraph(
 	graph: ServerGraph,
@@ -139,6 +145,9 @@ export async function createAppFromServerGraph(
 	const ownGraph = normalizeServerGraph(graph);
 	const prepared = takePreparedServerGraphApp(ownGraph.dir);
 	if (prepared && !options.appConfig) assertCliConfigChoice(options, ownGraph);
+	if (prepared && options.appConfig && options.appConfig !== prepared) {
+		assertServerGraphDirectories('createApp({ appConfig })', prepared, options.appConfig, ownGraph.sourceConfig);
+	}
 	const appConfig = options.appConfig ?? prepared ?? (await resolveAppConfig(options, ownGraph));
 	requireAppRuntime(appConfig).serverGraph ??= ownGraph;
 	return createNodeApp({

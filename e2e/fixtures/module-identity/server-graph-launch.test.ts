@@ -174,11 +174,10 @@ describe('the server graph build process', () => {
 	);
 
 	it.each(runtimes)(
-		'builds into the directories an entry passes to loadEcoPagesConfig, as start reads them, on %s',
+		'fails, asking to set distDir in eco.config.ts, when the entry passes other directories to loadEcoPagesConfig, on %s',
 		{ timeout: 200_000 },
 		(runtime) => {
 			const appDir = createApp();
-			makeStaticOnly(appDir);
 			writeFileSync(
 				path.join(appDir, 'app.ts'),
 				[
@@ -194,9 +193,12 @@ describe('the server graph build process', () => {
 
 			const result = run(appDir, ['build', '--runtime', runtime]);
 
-			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
-			expect(existsSync(path.join(appDir, 'out/client/other.html'))).toBe(true);
-			expect(existsSync(path.join(appDir, 'dist/client/other.html'))).toBe(false);
+			const output = `${result.stdout}\n${result.stderr}`;
+			expect(result.status, output).not.toBe(0);
+			expect(output).toContain('loadEcoPagesConfig({ directories }) sets distDir to');
+			expect(output).toContain('Set distDir in eco.config.ts');
+			expect(existsSync(path.join(appDir, 'out'))).toBe(false);
+			expect(existsSync(path.join(appDir, 'dist/server'))).toBe(false);
 		},
 	);
 

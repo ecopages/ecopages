@@ -4,7 +4,8 @@ import { path } from '@ecopages/file-system/path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineConfig } from './define-config.ts';
 import { finalizeEcoPagesConfig } from './assembly/finalize-config.ts';
-import { loadEcoPagesConfig, loadEcoPagesUserConfig } from './load-eco-config.ts';
+import { loadEcoPagesConfig, loadEcoPagesConfigFromServerGraph, loadEcoPagesUserConfig } from './load-eco-config.ts';
+import { registerPreparedServerGraphApp, takePreparedServerGraphApp } from '../deployment/server-graph.ts';
 import { setupAppRuntimePlugins } from '../build/app-build-manifest-runtime.ts';
 import {
 	ECOPAGES_CONFIG_FILE_ENV,
@@ -493,5 +494,80 @@ describe('loadEcoPagesConfig', () => {
 		await expect(loadEcoPagesConfig({ cwd: tempDir, configFile: configPath })).rejects.toThrow(
 			`already finalized app config from ${configPath}`,
 		);
+	});
+});
+
+describe('loadEcoPagesConfigFromServerGraph', () => {
+	let tempDir: string;
+	let configPath: string;
+	let graphDir: string;
+
+	beforeEach(() => {
+		tempDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'eco-config-graph-')));
+		vi.stubEnv(ECOPAGES_CONFIG_FILE_ENV, undefined);
+		configPath = path.join(tempDir, 'eco.config.ts');
+		fs.writeFileSync(configPath, `export default { rootDir: ${JSON.stringify(tempDir)} };`);
+		graphDir = path.join(tempDir, 'dist/server');
+		fs.mkdirSync(graphDir, { recursive: true });
+		fs.writeFileSync(
+			path.join(graphDir, 'eco.config.mjs'),
+			`export default { rootDir: ${JSON.stringify(tempDir)} };`,
+		);
+	});
+
+	afterEach(() => {
+		takePreparedServerGraphApp(graphDir);
+		fs.rmSync(tempDir, { recursive: true, force: true });
+	});
+
+	async function prepareBuild() {
+		const prepared = await loadEcoPagesConfig({ cwd: tempDir, configFile: configPath });
+		registerPreparedServerGraphApp(graphDir, prepared);
+		return prepared;
+	}
+
+	it('fails under ecopages build, asking to set it in the config file, for directories that move distDir', async () => {
+		await prepareBuild();
+
+		await expect(
+			loadEcoPagesConfigFromServerGraph(
+				{ dir: graphDir, sourceConfig: configPath },
+				{ cwd: tempDir, directories: { distDir: 'out', workDir: '.eco' } },
+			),
+		).rejects.toThrow(
+			/loadEcoPagesConfig\(\{ directories \}\) sets distDir to .*out.*eco\.config\.ts.*Set distDir in eco\.config\.ts/su,
+		);
+	});
+
+	it('fails under ecopages build for directories that move workDir', async () => {
+		await prepareBuild();
+
+		await expect(
+			loadEcoPagesConfigFromServerGraph(
+				{ dir: graphDir, sourceConfig: configPath },
+				{ cwd: tempDir, directories: { distDir: 'dist', workDir: '.work' } },
+			),
+		).rejects.toThrow(/sets workDir to .*\.work.*Set workDir in eco\.config\.ts/su);
+	});
+
+	it('returns the app ecopages build prepared for directories the config file sets', async () => {
+		const prepared = await prepareBuild();
+
+		const appConfig = await loadEcoPagesConfigFromServerGraph(
+			{ dir: graphDir, sourceConfig: configPath },
+			{ cwd: tempDir, directories: { distDir: path.join(tempDir, 'dist'), workDir: '.eco' } },
+		);
+
+		expect(appConfig).toBe(prepared);
+	});
+
+	it('applies directories when no build prepared the app, as for a host outside the CLI', async () => {
+		const appConfig = await loadEcoPagesConfigFromServerGraph(
+			{ dir: graphDir, sourceConfig: configPath },
+			{ cwd: tempDir, directories: { distDir: 'out', workDir: '.work' } },
+		);
+
+		expect(appConfig.absolutePaths.distDir).toBe(path.join(tempDir, 'out/client'));
+		expect(appConfig.absolutePaths.workDir).toBe(path.join(tempDir, '.work'));
 	});
 });

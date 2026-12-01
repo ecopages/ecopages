@@ -2,7 +2,12 @@ import { path } from '@ecopages/file-system/path';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { finalizeEcoPagesConfig } from './assembly/finalize-config.ts';
 import { resolveEcoConfigPath, resolveEcoConfigPathFromServerBundle } from './resolve-eco-config-path.ts';
-import { normalizeServerGraph, peekPreparedServerGraphApp, type ServerGraph } from '../deployment/server-graph.ts';
+import {
+	assertServerGraphDirectories,
+	normalizeServerGraph,
+	peekPreparedServerGraphApp,
+	type ServerGraph,
+} from '../deployment/server-graph.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import type {
 	EcoPagesUserConfig,
@@ -113,8 +118,9 @@ export async function loadEcoPagesConfigFromServerBundle(
  * own graph (`createServerGraphBindingPlugin`). It loads the graph's `eco.config.mjs` and records the graph on the
  * app's runtime. When `ecopages build` prepared the app for this graph in the same process, it returns that app, so
  * an entry that loads its config and passes it to `createApp({ appConfig })` sets no Processor up a second time.
- * With `directories` it loads the graph's `eco.config.mjs` with those directories instead, as under `ecopages start`;
- * the graph stays where the config put it.
+ * There, `directories` must name the folders the config file sets, since the graph was emitted into them before the
+ * entry ran, and other ones fail ({@link assertServerGraphDirectories}). Without a prepared app, as under
+ * `ecopages start` or in a host outside the CLI, it loads the graph's `eco.config.mjs` with those directories.
  */
 export async function loadEcoPagesConfigFromServerGraph(
 	graph: ServerGraph,
@@ -123,15 +129,20 @@ export async function loadEcoPagesConfigFromServerGraph(
 	const ownGraph = normalizeServerGraph(graph);
 	const cwd = resolveLoaderCwd(options.cwd);
 	const prepared = peekPreparedServerGraphApp(ownGraph.dir);
-	if (prepared && !options.directories) {
+	if (prepared) {
+		if (options.directories) {
+			assertServerGraphDirectories(
+				'loadEcoPagesConfig({ directories })',
+				prepared,
+				{ rootDir: prepared.rootDir, ...options.directories },
+				ownGraph.sourceConfig,
+			);
+		}
 		resolveEcoConfigPathFromServerBundle({ ...options, cwd }, ownGraph);
 		return prepared;
 	}
-	const appConfig = await loadEcoPagesConfigWithBundleDir(
-		prepared ? { ...options, globalScriptResolution: requireAppRuntime(prepared).globalScriptResolution } : options,
-		ownGraph,
-	);
-	requireAppRuntime(appConfig).serverGraph = prepared ? requireAppRuntime(prepared).serverGraph : ownGraph;
+	const appConfig = await loadEcoPagesConfigWithBundleDir(options, ownGraph);
+	requireAppRuntime(appConfig).serverGraph = ownGraph;
 	return appConfig;
 }
 

@@ -203,12 +203,15 @@ function createModuleSignaturePlugin(): RolldownPlugin {
  *
  * @remarks
  * Node's `worker_threads` loads the emitted file as a module from its extension, so the URL's options are not read.
- * The expression becomes a `URL` object, the argument type Node requires.
+ * The expression becomes a `URL` object, the argument type Node requires. It runs before the other transforms, so the
+ * `import.meta.url` it reads is still the source's, before a package module's `import.meta` is rewritten to its
+ * installed file.
  */
 function createServerWorkerEntriesPlugin(): RolldownPlugin {
 	return {
 		name: 'ecopages-server-graph-worker-entries',
 		transform: {
+			order: 'pre',
 			filter: { code: WORKER_CONSTRUCTOR_PATTERN },
 			async handler(code, id, meta) {
 				const program = parseModuleSource(id, code, {

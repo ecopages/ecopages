@@ -53,13 +53,28 @@ describe('createPreserveImportMetaPlugin', () => {
 
 	it('rewrites only the listed files when given files', () => {
 		const transform = getPluginTransform(
-			createPreserveImportMetaPlugin('/project/dist/server', '/project', ['/project/eco.config.ts']),
+			createPreserveImportMetaPlugin('/project/dist/server', '/project', { files: ['/project/eco.config.ts'] }),
 		);
 		const source = 'export default import.meta.dirname;';
 
 		expect(transform.transform(source, '/project/src/page.ts')).toBeUndefined();
 		expect(JSON.stringify(transform.transform(source, '/project/eco.config.ts'))).toContain(
 			'__ecoServerPath.resolve(import.meta.dirname, \\"../..\\")',
+		);
+	});
+
+	it('rewrites package modules to their installed file and leaves app modules on their emitted file', () => {
+		const transform = getPluginTransform(
+			createPreserveImportMetaPlugin('/project/dist/server', '/project', { packages: true }),
+		);
+		const source = 'export default import.meta.dirname;';
+
+		expect(transform.transform(source, '/project/src/page.ts')).toBeUndefined();
+		expect(JSON.stringify(transform.transform(source, '/project/node_modules/pkg/dist/index.js'))).toContain(
+			'__ecoServerPath.resolve(import.meta.dirname, \\"../../node_modules/pkg/dist\\")',
+		);
+		expect(JSON.stringify(transform.transform(source, '/workspace/packages/core/src/x.ts'))).toContain(
+			'__ecoServerPath.resolve(import.meta.dirname, \\"../../../workspace/packages/core/src\\")',
 		);
 	});
 

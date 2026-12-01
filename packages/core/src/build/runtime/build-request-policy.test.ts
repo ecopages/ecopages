@@ -63,7 +63,7 @@ test('mergeCallerBuildPlugins keeps app plugins on collision and prepends unique
 	assert.equal(merged[1]?.setup, appPlugin.setup);
 });
 
-test('createServerBuildRequest omits the import.meta source rewrite in production', () => {
+test('createServerBuildRequest rewrites import.meta only for package modules in production', () => {
 	vi.stubEnv('NODE_ENV', 'production');
 	try {
 		const request = createServerBuildRequest(createAppConfig(), {
@@ -71,10 +71,8 @@ test('createServerBuildRequest omits the import.meta source rewrite in productio
 			outdir: '/out',
 		});
 
-		assert.equal(
-			request.plugins?.some((plugin) => plugin.name === 'preserve-import-meta-for-server-output'),
-			false,
-		);
+		const plugin = request.plugins?.find((entry) => entry.name === 'preserve-import-meta-for-server-output');
+		assert.match(plugin?.cacheKey ?? '', /:packages;$/);
 	} finally {
 		vi.unstubAllEnvs();
 	}

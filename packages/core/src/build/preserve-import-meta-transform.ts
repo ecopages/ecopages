@@ -1,6 +1,7 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { toRootRelativePath } from '../utils/root-relative-path.ts';
+import { isPathInside } from '../utils/path-containment.ts';
 import { parseModuleSource } from '../cache/module-parse-cache.ts';
 import type { EcoBuildPlugin } from './contracts/build-types.ts';
 import { createCoreTransformPlugin, createMappedSourceTransformResult } from './mapped-source-transform.ts';
@@ -142,20 +143,31 @@ function collectImportMetaEdits(
  * (`.ts`, `.tsx`, `.js`, `.jsx`), so bundled `.mjs`, `.cjs`, `.mts` and
  * `.cts` modules keep the `import.meta` of their output chunk.
  *
- * With `files`, only those modules are rewritten: production passes the config and the project files it imports
- * (`projectDescriptionFiles`), and every other module keeps the `import.meta` of its emitted file.
+ * Without `scope`, every module is rewritten, as development needs. With it, only the modules it selects are:
+ * `files`, which production passes for the config and the project files it imports (`projectDescriptionFiles`),
+ * and with `packages`, every module of a package: one under `node_modules` or outside `rootDir`. A bundled package
+ * then finds the files beside it, such as its own `package.json`, where it is installed, as it would unbundled.
+ * Every other module keeps the `import.meta` of its emitted file.
  *
- * The `cacheKey` names `runtimeDir` and `files` relative to `rootDir`, as no plugin key may hold an absolute path.
+ * The `cacheKey` names `runtimeDir` and `scope` relative to `rootDir`, as no plugin key may hold an absolute path.
  */
 export function createPreserveImportMetaPlugin(
 	runtimeDir: string,
 	rootDir: string,
-	files?: readonly string[],
+	scope?: { files?: readonly string[]; packages?: boolean },
 ): EcoBuildPlugin {
 	let realRuntimeDir: string | undefined;
-	const only = files ? new Set(files.map((file) => realpathOfDirectory(path.resolve(file)))) : undefined;
-	const filesKey = files
-		? `:${files
+	const realRootDir = realpathOfDirectory(path.resolve(rootDir));
+	const files = scope?.files ?? [];
+	const only = new Set(files.map((file) => realpathOfDirectory(path.resolve(file))));
+	const selects = (id: string): boolean => {
+		if (!scope) return true;
+		const file = realpathOfDirectory(id);
+		if (only.has(file)) return true;
+		return scope.packages === true && (file.includes('/node_modules/') || !isPathInside(file, realRootDir));
+	};
+	const filesKey = scope
+		? `:${scope.packages ? 'packages;' : ''}${files
 				.map((file) => toRootRelativePath(rootDir, file))
 				.sort()
 				.join(',')}`
@@ -165,7 +177,7 @@ export function createPreserveImportMetaPlugin(
 		cacheKey: `${toRootRelativePath(rootDir, runtimeDir)}${filesKey}`,
 		filter: /\.[jt]sx?$/,
 		transform(code, id) {
-			if (!code.includes('import.meta') || (only && !only.has(realpathOfDirectory(id)))) {
+			if (!code.includes('import.meta') || !selects(id)) {
 				return undefined;
 			}
 

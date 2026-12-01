@@ -96,7 +96,7 @@ it('builds the vendor graph from the browser graph scan before the first respons
 		const script = await adapter.handleRequest(new Request(`http://localhost:3000${scriptUrl}`));
 		expect(script.status).toBe(200);
 		const code = await script.text();
-		const vendorUrl = /['"](\/assets\/__eco_vendors__\/[^'"]+)['"]/.exec(code)?.[1];
+		const vendorUrl = /['"](\/assets\/vendors\/[^'"]+)['"]/.exec(code)?.[1];
 		assert.ok(vendorUrl, 'the compiled script should import its vendor');
 		expect((await adapter.handleRequest(new Request(`http://localhost:3000${vendorUrl}`)))?.status).toBe(200);
 

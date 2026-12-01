@@ -248,7 +248,7 @@ export class HmrManager implements IHmrManager {
 		return injectDevClientRuntimes(
 			response,
 			this.getDevClientRuntimes().filter((runtime) => this.readyRuntimes.has(runtime)),
-			{ vendorGraph: this.devTransformServer.getVendorGraphPin() },
+			{ vendorGraphVersion: this.getVendorGraphVersion() },
 		);
 	}
 

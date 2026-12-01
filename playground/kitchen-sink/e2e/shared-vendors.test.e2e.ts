@@ -7,12 +7,12 @@ const VENDOR_SHARE_B_MODULE = '/assets/__eco_dev__/pages/vendor-share/b.react.js
 const VENDOR_SHARE_DATA_MODULE = '/assets/__eco_dev__/data/vendor-share.js';
 
 function extractVendorImportUrls(moduleSource: string): string[] {
-	const matches = moduleSource.matchAll(/from\s+["'](\/assets\/__eco_vendors__\/[^"']+)["']/g);
+	const matches = moduleSource.matchAll(/from\s+["'](\/assets\/vendors\/[^"']+)["']/g);
 	return [...matches].map((match) => match[1]);
 }
 
 function findZodVendorUrl(vendorImports: string[]): string {
-	const zodVendorUrl = vendorImports.find((url) => url.includes('/assets/__eco_vendors__/zod'));
+	const zodVendorUrl = vendorImports.find((url) => url.includes('/assets/vendors/zod'));
 	expect(zodVendorUrl, 'expected zod vendor import').toBeDefined();
 	if (!zodVendorUrl) {
 		throw new Error('expected zod vendor import');
@@ -30,14 +30,14 @@ async function fetchModuleSource(request: APIRequestContext, moduleUrl: string):
 function assertDataModuleUsesZodVendor(dataSource: string): void {
 	const dataVendorImports = extractVendorImportUrls(dataSource);
 
-	expect(dataVendorImports.some((url) => url.includes('/assets/__eco_vendors__/zod'))).toBe(true);
+	expect(dataVendorImports.some((url) => url.includes('/assets/vendors/zod'))).toBe(true);
 	expect(dataSource).not.toContain('node_modules/zod');
 }
 
 function assertPageModuleUsesReactVendor(pageSource: string): string[] {
 	const pageVendorImports = extractVendorImportUrls(pageSource);
 
-	expect(pageVendorImports.some((url) => url.includes('/assets/__eco_vendors__/react'))).toBe(true);
+	expect(pageVendorImports.some((url) => url.includes('/assets/vendors/react'))).toBe(true);
 	expect(pageSource).not.toContain('node_modules/react');
 
 	return pageVendorImports;
@@ -51,11 +51,10 @@ test.describe('Shared browser vendors @content', () => {
 		const runtime = trackRuntimeErrors(page);
 		const zodVendorRequests: string[] = [];
 
-		/** The page loads vendors under its vendor graph version's prefix, `/assets/__eco_vendors__@<version>/`. */
 		page.on('response', (response) => {
-			const { pathname } = new URL(response.url());
-			if (/^\/assets\/__eco_vendors__@[^/]+\/zod/.test(pathname)) {
-				zodVendorRequests.push(pathname);
+			const url = response.url();
+			if (url.includes('/assets/vendors/zod')) {
+				zodVendorRequests.push(url);
 			}
 		});
 
@@ -85,11 +84,9 @@ test.describe('Shared browser vendors @content', () => {
 
 		assertPageModuleUsesReactVendor(await fetchModuleSource(request, VENDOR_SHARE_B_MODULE));
 
-		const zodUrls = [...new Set(zodVendorRequests)];
+		const zodUrls = [...new Set(zodVendorRequests.map((url) => new URL(url).pathname))];
 		expect(zodUrls).toHaveLength(1);
-		expect(zodUrls[0]?.replace(/^\/assets\/__eco_vendors__@[^/]+\//, '/assets/__eco_vendors__/')).toBe(
-			zodVendorUrl,
-		);
+		expect(zodUrls[0]).toBe(zodVendorUrl);
 
 		runtime.assertClean();
 	});

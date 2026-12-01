@@ -3,7 +3,6 @@ import { fileSystem } from '@ecopages/file-system';
 import type { BrowserBundleService } from '../assets/browser-bundle.service.ts';
 import { removeStaleHmrEntrypointOutput } from './hmr-entrypoint-output.ts';
 import { VENDOR_GRAPH_VERSION_META } from '../router/client/vendor-graph-version.ts';
-import { escapeRegExp } from '../utils/regex-escaping.ts';
 
 /**
  * One browser script the dev server bundles once, serves at a fixed URL and loads from every HTML page.
@@ -94,62 +93,36 @@ function insertDevClientScripts(html: string, scripts: string): string {
 	return html.replace(/<\/html>/i, `${scripts}</html>`);
 }
 
-/** The vendor graph version a page is pinned to: the prefix served modules import vendors under, and its own. */
-export type VendorGraphPin = {
-	version: string;
-	/** The prefix of the vendor URLs served modules and HTML name, such as `/assets/__eco_vendors__/`. */
-	from: string;
-	/** The prefix the version's files are served under, such as `/assets/__eco_vendors__@<version>/`. */
-	to: string;
-};
-
-/**
- * Pins a page to one vendor graph version: stamps the version, maps the vendor prefix to the version's files with an
- * import map, and points the page's own vendor `src` and `href` attributes there too.
- *
- * @remarks
- * An import map remaps the imports of every module the page loads, a lazy one included, but not a URL in an
- * attribute, so the attributes are pinned in the same step, with the same version. The page then loads only files of
- * that version, which stay served after later builds.
- */
-function pinVendorGraph(html: string, pin: VendorGraphPin): { html: string; head: string } {
-	if (html.includes(`<meta name="${VENDOR_GRAPH_VERSION_META}"`)) return { html, head: '' };
-	const attribute = new RegExp(`(\\s(?:src|href)=["'])${escapeRegExp(pin.from)}`, 'gu');
-	const importMap = JSON.stringify({ imports: { [pin.from]: pin.to } });
-	return {
-		html: html.replace(attribute, `$1${pin.to}`),
-		head: `<meta name="${VENDOR_GRAPH_VERSION_META}" content="${pin.version}"><script type="importmap">${importMap}</script>`,
-	};
-}
-
 /**
  * Loads each runtime from an HTML response with a module script at the start of `<head>`, or before `</html>`
  * when the document has no head.
  *
  * @remarks
- * A runtime already imported by the document is skipped, and a document already pinned is not pinned again, because
- * a response can pass through more than one development layer before it reaches the client. The vendor graph pin
- * comes first, since an import map must precede every module script. Module scripts run in document order, so the
- * runtimes run before the page's scripts: the HMR client asks the navigation runtime to preserve reload state
- * before a page script changes the markup the router records.
+ * A runtime already imported by the document is skipped, because a response can pass through more than one
+ * development layer before it reaches the client. `vendorGraphVersion` is stamped in a `<meta>` element first, once,
+ * so the HMR client and the routers know which vendor build the page was rendered against. Module scripts run in document order, so the runtimes run
+ * before the page's scripts: the HMR client asks the navigation runtime to preserve reload state before a page
+ * script changes the markup the router records.
  */
 export async function injectDevClientRuntimes(
 	response: Response,
 	runtimes: readonly DevClientRuntime[],
-	options: { vendorGraph?: VendorGraphPin } = {},
+	options: { vendorGraphVersion?: string } = {},
 ): Promise<Response> {
-	if (runtimes.length === 0 && options.vendorGraph === undefined) {
+	if (runtimes.length === 0 && options.vendorGraphVersion === undefined) {
 		return response;
 	}
 
+	const html = await response.text();
 	const headers = new Headers(response.headers);
 	headers.delete('Content-Length');
-	const pinned = options.vendorGraph
-		? pinVendorGraph(await response.text(), options.vendorGraph)
-		: { html: await response.text(), head: '' };
-	const html = pinned.html;
+
+	const versionTag =
+		options.vendorGraphVersion === undefined || html.includes(`<meta name="${VENDOR_GRAPH_VERSION_META}"`)
+			? ''
+			: `<meta name="${VENDOR_GRAPH_VERSION_META}" content="${options.vendorGraphVersion}">`;
 	const scripts =
-		pinned.head +
+		versionTag +
 		runtimes
 			.map((runtime) => `import '${runtime.url}'`)
 			.filter((specifier) => !html.includes(specifier))

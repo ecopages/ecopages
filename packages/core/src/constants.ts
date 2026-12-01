@@ -27,15 +27,6 @@ export const RESOLVED_ASSETS_DIR = 'assets';
 export const RESOLVED_ASSETS_VENDORS_DIR: string = `${RESOLVED_ASSETS_DIR}/vendors`;
 
 /**
- * URL directory the dev server's vendor graph is served under, in `ecopages dev` only.
- *
- * @remarks
- * Only the vendor registry serves it, apart from the static files of {@link RESOLVED_ASSETS_VENDORS_DIR}, so a dev page
- * can map it to one vendor graph version with an import map without touching any other file.
- */
-export const RESOLVED_DEV_VENDORS_DIR: string = `${RESOLVED_ASSETS_DIR}/__eco_vendors__`;
-
-/**
  * Base paths for generated project files.
  */
 export const GENERATED_BASE_PATHS = {

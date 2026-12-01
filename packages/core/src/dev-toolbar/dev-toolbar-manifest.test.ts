@@ -25,19 +25,4 @@ describe('buildDevToolbarManifestPayload', () => {
 			devTransformUrls: [],
 		});
 	});
-
-	it('lists the dev vendor graph URLs and dev transform URLs the page links', () => {
-		const payload = buildDevToolbarManifestPayload({
-			routeFile: '/tmp/src/pages/index.tsx',
-			pagePackage: {
-				assets: [
-					{ kind: 'script', srcUrl: '/assets/__eco_vendors__/react.1a2b3c4d.js' },
-					{ kind: 'script', srcUrl: '/assets/__eco_dev__/pages/index.js' },
-				],
-			} as unknown as Parameters<typeof buildDevToolbarManifestPayload>[0]['pagePackage'],
-		});
-
-		expect(payload.vendorUrls).toEqual(['/assets/__eco_vendors__/react.1a2b3c4d.js']);
-		expect(payload.devTransformUrls).toEqual(['/assets/__eco_dev__/pages/index.js']);
-	});
 });

@@ -54,7 +54,7 @@ sequenceDiagram
   R-->>S: transpiled module
   S->>S: rewrite import specifiers
   S->>V: "resolveVendorUrl('react-aria')"
-  V-->>S: "/assets/__eco_vendors__/react-aria.1a2b3c4d.js"
+  V-->>S: "/assets/vendors/react-aria.1a2b3c4d.js"
   S-->>B: "ESM, Cache-Control: no-store"
 ```
 
@@ -77,7 +77,7 @@ A vendor entry whose own module is CommonJS, such as `react` or `react-dom/clien
 ```js
 import { useState, version as reactVersion } from 'react';
 // becomes
-import __eco_cjs_0 from '/assets/__eco_vendors__/react.1a2b3c4d.js'; const { useState, version: reactVersion } = __eco_cjs_0;
+import __eco_cjs_0 from '/assets/vendors/react.1a2b3c4d.js'; const { useState, version: reactVersion } = __eco_cjs_0;
 ```
 
 The interop matches the one the production build applies (Rolldown's `__toESM` outside Node mode), so a module behaves the same in both: named imports read `module.exports`; `default`, `default as` and a namespace's `default` are `module.exports.default` when the module sets `__esModule`, otherwise `module.exports` itself; a namespace holds the properties plus that `default`; `import()` resolves to the same namespace; and `export { name } from` re-exports the property. The names are read once, when the importer evaluates; CommonJS has no live bindings. `export * from` a CommonJS vendor cannot list names, so it re-exports nothing and logs a warning naming the module. No export names are read from the package at build time.
@@ -88,15 +88,15 @@ The `?v=` query makes the browser treat an edited dependency as a new module, so
 
 ## The vendor graph
 
-Bare package imports are not compiled one by one. `DevTransformVendorRegistry` prebundles them into process-local files under `/assets/__eco_vendors__/`, a directory only the registry serves; the static files a node-module script processor writes keep `/assets/vendors/`.
+Bare package imports are not compiled one by one. `DevTransformVendorRegistry` prebundles them into process-local files under `/assets/vendors/`.
 
 ```mermaid
 flowchart TD
   A["crawl of the Browser Scripts at startup, and of each module a render registers"] --> S[known entries: declared, persisted, crawled]
   S --> B["one code-split Rolldown build per graph, before the response that needs it"]
   B --> M[(in-memory outputs)]
-  M --> U["/assets/__eco_vendors__/name.entryhash.js"]
-  M --> C["/assets/__eco_vendors__/chunk-contenthash.js"]
+  M --> U["/assets/vendors/name.entryhash.js"]
+  M --> C["/assets/vendors/chunk-contenthash.js"]
 ```
 
 The dev server crawls the browser module closure of every module it is about to send, and builds the vendor graph until it holds every package of that closure before the response goes out. The crawl and the server share one compile and one reading of imports: each module goes through `DevTransformBundler.compileModule()`, with the app's build plugins, the JSX ownership plugins and the plugins of the contributor that owns the module, and `readBrowserImports()` lists its static imports, literal dynamic `import()` calls and module Worker URLs, which is what the rewriter turns into URLs. Whatever adds an import, whether the tsconfig's JSX runtime, an Integration's ownership transform, an MDX expression or an Integration plugin, the crawl sees it because it reads the compile the server serves. The crawl follows every project module the rewriter points the browser at, whatever its extension, such as a `.md` file the MDX Integration owns, and stops where the transform server does not compile a module: a bare specifier, whose own imports the vendor build follows even when it resolves to a linked workspace package's source, so a package's server-side imports are never entries, and a stylesheet, which the server compiles as CSS. Every bare import is an entry whatever file it resolves to, because the rewriter sends each one to the vendor graph: a package stylesheet, such as a CSS Module, or a data file is an entry like a package module.
@@ -111,19 +111,13 @@ A module crawled before costs a walk of its current compile and no compile, and 
 
 After that, an import can still reach an entry the graph does not hold: an edit adds a bare import, or a resolution changes, as when a directory is replaced by a link to another install. The rewriter adds the entry and the graph rebuilds; the byte comparison then decides whether a page that loaded the previous build reloads. A first visit triggers that reload only for a page another request's rebuild changed.
 
-Every HTML page the dev server sends is pinned to the vendor graph version current when it is sent (`DevTransformVendorRegistry.graphVersion`, by `injectDevClientRuntimes()`). The version changes when a committed build changes or drops a file an earlier build held, and stays when a build only adds files. The registry keeps the files of every version for the session, a version's snapshot growing only by files a build adds. The pin has three parts, written at the start of `<head>` before any module script:
-
-- `<meta name="eco-vendor-graph">` with the version;
-- an import map from `/assets/__eco_vendors__/` to `/assets/__eco_vendors__@<version>/`, so every import of every module the page loads, a lazy one included, gets that version's file;
-- the page's own `src` and `href` attributes under `/assets/__eco_vendors__/`, pointed at the version's prefix, since an import map does not remap them.
-
-A page therefore loads only files of one version, whatever the graph builds while it is open. Served modules keep the unversioned URLs, so one compile serves every version. A page of an older version is brought to the current one:
+Every HTML page the dev server sends carries the vendor graph version it was rendered at, in `<meta name="eco-vendor-graph">` (`DevTransformVendorRegistry.graphVersion`, stamped by `injectDevClientRuntimes()`). The version changes when a committed build changes or drops a file an earlier build held, and stays when a build only adds entries. Vendor files are served at stable URLs with the current build's bytes, so a page whose version is not the current one may hold files of an earlier build. Three checks bring such a page to the current version:
 
 - **Before its socket connects**: the HMR client sends its page's version as the `vendorGraph` query of the `/_hmr` URL, and `HmrManager.greetClient()` answers `reload` when it is not the current one. The `reload` broadcast after a rebuild reaches only connected clients, so a rebuild that committed between the page's HTML and its socket would otherwise go unheard.
-- **On a client navigation**: `commitNavigationPage()` and `resolveReactNavigation()` make a full navigation to a fetched page whose version differs from the current page's (`isSameVendorGraph()`), before any of its scripts or modules load, since a swap cannot change the import map. A page with a version and one without, such as a dev page after a production one on the same origin, differ; two production pages, which carry none, match.
-- **After it connects**: the `reload` broadcast of the Changes row.
+- **On a client navigation**: `commitNavigationPage()` and `resolveReactNavigation()` make a full navigation to a fetched page whose version differs from the current page's (`isSameVendorGraph()`), before any of its scripts or modules load. A page with a version and one without, such as a dev page after a production one on the same origin, differ; two production pages, which carry none, match.
+- **After it connects**: the `reload` broadcast of the Changes row, which reaches every connected page, also one that loaded none of the changed files.
 
-Until it reloads, such a page still loads its own version's files; one its version never held, such as a package a later build added, answers `404`.
+These checks do not close every window. A rebuild that commits after a router accepted a page of the current version, or after a page loaded, and before a module that page imports is requested, serves that module the new build's files beside the old ones, so a package can load twice for a moment. The version change then reloads the page, after any navigation in progress settles, so the mix lasts until that reload.
 
 `devPrewarmPaths` renders the listed paths in the background once the dev server answers, so those Pages and the modules their renders register load and crawl then, before their first visit.
 
@@ -140,9 +134,8 @@ A rebuild that changes a file of the previous build moves the graph to a new ver
 
 | Behavior | Rule |
 | --- | --- |
-| Entry URL | `/assets/__eco_vendors__/<specifier>.<hash of entry path>.js`, stable across rebuilds, so URLs already embedded in served modules stay valid |
-| Chunk URL | `/assets/__eco_vendors__/<name>-<content hash>.js` |
-| Version URL | `/assets/__eco_vendors__@<version>/<file>`: the file as the graph version held it, kept for the session; a file the version never held answers `404` |
+| Entry URL | `/assets/vendors/<specifier>.<hash of entry path>.js`, stable across rebuilds, so URLs already embedded in served modules stay valid |
+| Chunk URL | `/assets/vendors/<name>-<content hash>.js` |
 | Batching | entries added after the first build, such as one an edited module's new import brings in, schedule a rebuild after a 50 ms quiet period, so the imports of one save share one build |
 | Storage | outputs stay in process memory; nothing is written under `dist` |
 | Seeding | every known specifier and directory pair that reached an entry, except an entry the graph's committed build has an error for, is written to `dev-vendor-entries.json` in the work directory with a format `version`; the next process ignores a file of another version, skips a pair whose directory no longer exists, seeds the rest, joins the crawl's entries and builds the graph before its first response |

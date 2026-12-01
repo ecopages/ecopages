@@ -8,11 +8,10 @@ import { startupTrace } from '../../diagnostics/startup-trace.ts';
 import { DevTransformBundler, type CompiledDevModule } from './dev-transform-bundler.ts';
 import { collectImportSites } from './dev-transform-import-rewriter.ts';
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
-import { DevTransformVendorRegistry, vendorSnapshotUrlPrefix } from './dev-transform-vendor-registry.ts';
-import type { VendorGraphPin } from '../../hmr/dev-client-runtime.ts';
+import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
 import { DevTransformInstallStamp } from './dev-transform-install-stamp.ts';
 import { getStylesheetKinds, type StylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
-import { RESOLVED_ASSETS_DIR, RESOLVED_DEV_VENDORS_DIR } from '../../constants.ts';
+import { RESOLVED_ASSETS_DIR } from '../../constants.ts';
 import { compileStylesheetModule } from '../../assets/asset-processing-service/processors/stylesheet/stylesheet-module.ts';
 import { resolveWorkspacePackageWatchRoots } from '../../watchers/workspace-package-watch-roots.ts';
 import { resolveDevTransformModuleSourcePath, resolveDevTransformModuleUrl } from './dev-transform-url.ts';
@@ -227,12 +226,6 @@ export class DevTransformServer {
 	/** The version of the vendor files a page rendered now loads; see {@link DevTransformVendorRegistry.graphVersion}. */
 	getVendorGraphVersion(): string {
 		return this.vendorRegistry.graphVersion;
-	}
-
-	/** The pin of a page rendered now to the current vendor graph version; see {@link vendorSnapshotUrlPrefix}. */
-	getVendorGraphPin(): VendorGraphPin {
-		const version = this.vendorRegistry.graphVersion;
-		return { version, from: `/${RESOLVED_DEV_VENDORS_DIR}/`, to: vendorSnapshotUrlPrefix(version) };
 	}
 
 	/** Error messages of modules whose last transpile failed, since the last {@link clearFailures}. */

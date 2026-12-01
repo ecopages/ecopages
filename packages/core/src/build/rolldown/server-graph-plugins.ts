@@ -55,6 +55,11 @@ export type ServerGraphBuildOptions = {
 	 */
 	onEntryGraphView?: (file: string) => void;
 	/**
+	 * Modules a graph already emitted, by real source path, with their file relative to the output: an import of one
+	 * becomes an external import of that file, so a build that adds entries to the graph emits only new modules.
+	 */
+	reuseModules?: ReadonlyMap<string, string>;
+	/**
 	 * Called with each `ssr: true` script emitted as an entry. Every module of the graph is an entry chunk, so the
 	 * build cannot tell these from the build output.
 	 */
@@ -521,12 +526,30 @@ function createOneCorePlugin(options: ServerGraphBuildOptions): RolldownPlugin {
 	};
 }
 
+/** Imports each module of `reuseModules` from the file the graph emitted it as, instead of building it again. */
+function createReuseModulesPlugin(reuseModules: ReadonlyMap<string, string>): RolldownPlugin {
+	return {
+		name: 'ecopages-server-graph-reuse-modules',
+		resolveId: {
+			order: 'pre',
+			async handler(source, importer, extra) {
+				if (!importer || source.startsWith('\0')) return null;
+				const resolved = await this.resolve(source, importer, { ...extra, skipSelf: true });
+				if (!resolved || resolved.external || resolved.id.startsWith('\0')) return null;
+				const emitted = reuseModules.get(realpathOf(fromRolldownModuleId(resolved.id)));
+				return emitted ? { id: `./${emitted}`, external: true } : null;
+			},
+		},
+	};
+}
+
 /** The plugins that make one build the server graph. */
 export function createServerGraphPlugins(options: ServerGraphBuildOptions): RolldownPlugin[] {
 	if (options.scanEntryGraph) {
 		return [createViewReferencePlugin(options), createEntryGraphCollectorPlugin(options.scanEntryGraph)];
 	}
 	return [
+		...(options.reuseModules ? [createReuseModulesPlugin(options.reuseModules)] : []),
 		createOneCorePlugin(options),
 		createViewReferencePlugin(options),
 		createServerGraphBindingPlugin(options),

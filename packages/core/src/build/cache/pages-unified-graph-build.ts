@@ -134,6 +134,17 @@ export type ServerGraphEntry = {
 	configPath?: string;
 };
 
+/** Maps the real path of each module the build emitted as its own chunk to its file, relative to `outdir`. */
+function emittedChunksBySource(buildResult: BuildSuccess, outdir: string): Map<string, string> {
+	const realpathOf = (file: string) => (fileSystem.exists(file) ? fileSystem.realpath(file) : path.resolve(file));
+	const chunks = new Map<string, string>();
+	for (const [outputPath, chunk] of Object.entries(buildResult.outputGraph)) {
+		if (!chunk.isEntry || !chunk.facadeModuleId || chunk.facadeModuleId.startsWith('\0')) continue;
+		chunks.set(realpathOf(fromRolldownModuleId(chunk.facadeModuleId)), toRootRelativePath(outdir, outputPath));
+	}
+	return chunks;
+}
+
 function resolveNamedServerGraphEntries(serverEntry: ServerGraphEntry | undefined): Record<string, string> {
 	const namedEntries: Record<string, string> = {};
 	if (!serverEntry) return namedEntries;
@@ -272,6 +283,7 @@ async function emitRolldownServerModules(
 	if (!buildResult.success && foundShared) buildResult = await buildGraph(foundShared);
 	appLogger.debugTimeEnd('pagesUnifiedGraphBuild');
 	assertBuildSucceeded(buildResult, 'Pages unified graph build failed');
+	if (serverEntry) requireAppRuntime(appConfig).serverGraphChunks = emittedChunksBySource(buildResult, outdir);
 
 	return collectEmittedServerModules(
 		appConfig,
@@ -314,6 +326,69 @@ function collectEmittedServerModules(
 		modules[toRootRelativePath(appConfig.rootDir, chunk.facadeModuleId)] ??= toRootRelativePath(outdir, outputPath);
 	}
 	return modules;
+}
+
+/**
+ * Adds to the emitted server graph the entries in `entryPaths` it does not hold yet, such as a view the server entry
+ * registered by its path, which no build could see before `app.ts` ran.
+ *
+ * @remarks
+ * Each new entry is built with every module the graph already holds imported from its emitted file
+ * (`AppRuntime.serverGraphChunks`), so the process keeps one instance of each and only new modules are written.
+ * `server-modules.json` is written again with the new entries.
+ */
+export async function emitMissingServerModules(
+	appConfig: EcoPagesAppConfig,
+	entryPaths: readonly string[],
+	serverEntryPath: string,
+): Promise<void> {
+	const runtime = requireAppRuntime(appConfig);
+	const manifest = runtime.productionServerModules;
+	const chunks = runtime.serverGraphChunks;
+	if (!manifest || !chunks) return;
+	const missing = uniqueEntryPaths(entryPaths).filter(
+		(entryPath) => !(toRootRelativePath(appConfig.rootDir, entryPath) in manifest.modules),
+	);
+	if (missing.length === 0) return;
+	const rolldownEntries = missing.filter((entryPath) => isRolldownServerModuleEntry(entryPath, appConfig));
+	if (rolldownEntries.length > 0) {
+		const entrypoints: Record<string, string> = {};
+		for (const entryPath of rolldownEntries)
+			entrypoints[createSafeGraphEntryKey(entryPath, appConfig.rootDir)] = entryPath;
+		const buildResult = await requireBuildQueue(appConfig).build(
+			createServerBuildRequest(appConfig, {
+				entrypoints,
+				outdir: manifest.outdir,
+				splitting: true,
+				preserveModules: true,
+				preserveModulesRoot: appConfig.rootDir,
+				naming: '[name]-[hash].[ext]',
+				sourcemap: 'linked',
+				serverGraph: {
+					entryPath: serverEntryPath,
+					appRoot: appConfig.rootDir,
+					integrations: serverGraphIntegrations(appConfig),
+					entryGraph: new Set(),
+					routeEntries: () => [],
+					reuseModules: chunks,
+				},
+			}),
+			'build',
+		);
+		assertBuildSucceeded(buildResult, 'Server graph build of registered views failed');
+		Object.assign(
+			manifest.modules,
+			collectEmittedServerModules(appConfig, buildResult, manifest.outdir, rolldownEntries, {
+				reportedEntries: [],
+			}),
+		);
+		for (const [source, file] of emittedChunksBySource(buildResult, manifest.outdir)) chunks.set(source, file);
+	}
+	for (const htmlEntry of missing.filter((entryPath) => !isRolldownServerModuleEntry(entryPath, appConfig))) {
+		const emitted = await emitCompiledPageModule(appConfig, htmlEntry, manifest.outdir);
+		manifest.modules[emitted.sourceKey] = emitted.relativePath;
+	}
+	writeProductionServerModulesManifest(manifest);
 }
 
 function assignProductionServerModules(appConfig: EcoPagesAppConfig, manifest: ProductionServerModulesManifest): void {

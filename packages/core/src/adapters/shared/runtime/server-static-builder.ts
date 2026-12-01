@@ -26,9 +26,11 @@ import { pageNeedsServer } from '../../../eco/page-data-hooks.ts';
 import { copyRuntimePublicDirIfChanged } from './copy-runtime-public-dir.ts';
 import { readEndpointHandlers, type EndpointRouteHandlerOptions } from '../http/endpoint-route-handler.ts';
 import {
+	emitMissingServerModules,
 	emitProductionServerModules,
 	shouldBuildPagesUnifiedGraph,
 } from '../../../build/cache/pages-unified-graph-build.ts';
+import { collectServerModuleEntries } from '../../../build/cache/server-module-entries.ts';
 
 /**
  * Empties the configured output directory, then copies public files into `client/`.
@@ -314,7 +316,20 @@ export class ServerStaticBuilder {
 			await this.emitServerGraph(dependencies);
 		}
 		writeProductionRouteList(this.appConfig, dependencies.router.templateRoutes);
-		if (!runsFromServerGraph) await copyDeclaredServerFiles(this.appConfig);
+		if (runsFromServerGraph) {
+			await emitMissingServerModules(
+				this.appConfig,
+				collectServerModuleEntries({
+					appConfig: this.appConfig,
+					router: dependencies.router,
+					staticRoutes: dependencies.staticRoutes,
+					errorPageLoaders: dependencies.errorPageLoaders,
+				}),
+				this.serverEntryPath,
+			);
+		} else {
+			await copyDeclaredServerFiles(this.appConfig);
+		}
 
 		const hasRequestTimePage = await this.hasRequestTimePage(dependencies);
 		const buildsServerBundle = this.needsServerBundle || endpointRoutes.length > 0 || hasRequestTimePage;

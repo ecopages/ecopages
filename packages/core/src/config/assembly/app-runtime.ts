@@ -115,6 +115,14 @@ export interface AppRuntime {
 	/** The emitted server graph this app runs from, set when the graph's own `createApp` created it. */
 	serverGraph?: ServerGraph;
 	/**
+	 * Every module the server graph build emitted as its own file, by its real source path, relative to the graph.
+	 *
+	 * @remarks
+	 * Kept for the build that emitted the graph, so a later build of a view the entry registered by path imports
+	 * those files instead of a second copy (`emitMissingServerModules`).
+	 */
+	serverGraphChunks?: Map<string, string>;
+	/**
 	 * Whether the export directory is prepared and the Processors are set up, before the build that renders the export
 	 * starts.
 	 *

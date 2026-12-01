@@ -148,6 +148,38 @@ describe('the server graph build process', () => {
 	);
 
 	it.each(runtimes)(
+		'emits a view the entry registers by path after the graph, so start serves it, on %s',
+		{ timeout: 200_000 },
+		async (runtime) => {
+			const appDir = createApp();
+			writeFileSync(
+				path.join(appDir, 'src/views/not-found.kita.tsx'),
+				"import { eco } from '@ecopages/core';\n\nexport default eco.page({\n\trender: () => <h1>custom not found</h1>,\n});\n",
+			);
+			const entry = path.join(appDir, 'app.ts');
+			writeFileSync(
+				entry,
+				`import { join } from 'node:path';\nimport { createViewReference } from '@ecopages/core';\n${readFileSync(
+					entry,
+					'utf8',
+				).replace(
+					'await app.start();',
+					"app.notFound(createViewReference(join(process.cwd(), 'src/views/not-found.kita.tsx'), 'kitajs'));\nawait app.start();",
+				)}`,
+			);
+
+			const result = run(appDir, ['build', '--runtime', runtime]);
+
+			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+			const modules = JSON.parse(readFileSync(path.join(appDir, 'dist/server/server-modules.json'), 'utf8')) as {
+				modules: Record<string, string>;
+			};
+			expect(Object.keys(modules.modules)).toContain('src/views/not-found.kita.tsx');
+			expect(readFileSync(path.join(appDir, 'dist/client/404.html'), 'utf8')).toContain('custom not found');
+		},
+	);
+
+	it.each(runtimes)(
 		'keeps a finished build when preview then fails to listen, on %s',
 		{ timeout: 200_000 },
 		async (runtime) => {

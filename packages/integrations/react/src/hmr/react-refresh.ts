@@ -12,6 +12,7 @@
 import { transform } from 'rolldown/utils';
 import type { ClientBridgeEvent, EcoBuildPlugin, HmrAction } from '@ecopages/core/integration';
 import { REACT_PACKAGE } from '../bundling/bootstrap-package-paths.ts';
+import { toRealPath } from '../client-graph/foreign-jsx-reach.ts';
 
 export const REACT_REFRESH_PACKAGE = '@ecopages/react/refresh';
 export const REACT_REFRESH_SETUP_PACKAGE = '@ecopages/react/refresh-setup';
@@ -50,16 +51,18 @@ const REFRESH_EPILOGUE = [
  * @remarks
  * The module leaves this plugin as JavaScript, so the bundler's own transform finds no JSX or TypeScript left. It
  * runs last, after the plugins that rewrite the module's imports. Only `sourcePath` is transformed: a dev compile
- * holds one module, and its imports stay external. JSX imports its runtime from React unless the module names
- * another source in a `@jsxImportSource` pragma.
+ * holds one module, and its imports stay external. Paths compare with symbolic links resolved, since the bundler
+ * names a module by its real path. JSX imports its runtime from React unless the module names another source in a
+ * `@jsxImportSource` pragma.
  */
 export function createReactRefreshPlugin(sourcePath: string): EcoBuildPlugin {
+	const modulePath = toRealPath(sourcePath);
 	return {
 		name: 'ecopages-react-refresh',
 		environments: ['browser'],
 		setup(build) {
 			build.transform({ filter: /\.[jt]sx(?:\?.*)?$/ }, async (code, id) => {
-				if (id.replace(/[?#].*$/, '') !== sourcePath) return undefined;
+				if (toRealPath(id.replace(/[?#].*$/, '')) !== modulePath) return undefined;
 				const result = await transform(sourcePath, code, {
 					lang: sourcePath.endsWith('.jsx') ? 'jsx' : 'tsx',
 					sourceType: 'module',

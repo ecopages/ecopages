@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import { path } from '@ecopages/file-system/path';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { EcoBuildPluginBuilder } from '@ecopages/core/integration';
 import { createReactRefreshPlugin, withRefreshUpdate } from './react-refresh.ts';
 
@@ -27,7 +30,25 @@ export function Clicker() {
 }
 `;
 
+const tempRoots: string[] = [];
+
+afterEach(() => {
+	for (const root of tempRoots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
+});
+
 describe('createReactRefreshPlugin', () => {
+	it('finds its module when the bundler names it by the real path behind a symbolic link', async () => {
+		const root = path.fromNative(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-refresh-'))));
+		tempRoots.push(root);
+		fs.mkdirSync(path.join(root, 'real'));
+		fs.writeFileSync(path.join(root, 'real/clicker.tsx'), CLICKER);
+		fs.symlinkSync(path.join(root, 'real'), path.join(root, 'linked'), 'dir');
+
+		const code = await compile(path.join(root, 'linked/clicker.tsx'), CLICKER, path.join(root, 'real/clicker.tsx'));
+
+		expect(code).toContain('__ecoRefreshAccept(import.meta.url)');
+	});
+
 	it('registers each component and signs its hooks through module-local functions', async () => {
 		const code = await compile('/app/src/components/clicker.tsx', CLICKER);
 

@@ -92,6 +92,14 @@ Every member of a contributor is optional: it declares only what the Integration
 
 The same rule covers what the Integration's compiled modules import beyond their source, such as the JSX runtime a transform emits. A browser import nothing declares reaches the server with a clear error naming the importer and the package, instead of rebuilding the graph behind the page.
 
+Discovery starts from every Browser Script and from the Pages the browser loads as modules. Only the Integration knows which those are, so a Page counts only when a contributor's `isBrowserPage(pagePath)` returns `true` for it. An Integration that hydrates its Pages, as React does for each Page and MDX document it renders, returns `true` for them. A Page no contributor claims renders on the server only, so its imports, server-only ones included, never reach the browser's vendor graph:
+
+```typescript
+manager.registerDevTransformContributor({
+	isBrowserPage: (pagePath) => pagePath.endsWith('.my-framework.tsx'),
+});
+```
+
 ## Pages That Are Not JavaScript Modules
 
 Core bundles an Integration's Page files and imports the result. An Integration whose files are not JavaScript, such as core's own HTML Pages, can compile them itself instead:

@@ -891,6 +891,20 @@ describe('DevTransformServer', () => {
 		expect(await readVendor()).toContain('release-two');
 	});
 
+	it('treats a Page as one the browser loads only when a contributor claims it', async () => {
+		const rootDir = createTempRoot('dev-transform-browser-pages');
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const reactPage = path.join(config.absolutePaths.srcDir, 'pages', 'index.tsx');
+		const kitaPage = path.join(config.absolutePaths.srcDir, 'pages', 'about.kita.tsx');
+		const server = new DevTransformServer({ appConfig: config, contributors: [{}] });
+
+		expect(server.isBrowserPage(reactPage)).toBe(false);
+		server.addContributor({ isBrowserPage: (pagePath) => pagePath === reactPage });
+
+		expect(server.isBrowserPage(reactPage)).toBe(true);
+		expect(server.isBrowserPage(kitaPage)).toBe(false);
+	});
+
 	describe('warmupBrowserGraph', () => {
 		it('builds the scanned browser graph before the first module request', async () => {
 			const rootDir = createTempRoot('dev-transform-warmup');

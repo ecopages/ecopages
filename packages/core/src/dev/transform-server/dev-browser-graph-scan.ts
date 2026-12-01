@@ -237,14 +237,22 @@ function isBrowserModuleSource(resolvedPath: string): boolean {
  * Collects the browser entry files the graph scan starts from.
  *
  * @remarks
- * They are the browser module source files of the Page Filesystem Routes, which leaves out an HTML Page, and
- * every Browser Script under the app source, which the `.script.` Role Suffix names. A page or script created after the last scan joins through the
+ * They are the browser module source files of the Page Filesystem Routes that `isBrowserPage` claims, which
+ * leaves out an HTML Page and every Page that renders on the server only, and every Browser Script under the app
+ * source, which the `.script.` Role Suffix names. A page or script created after the last scan joins through the
  * same rule.
  */
-export function collectBrowserGraphEntryFiles(options: { srcDir: string; pageFiles: readonly string[] }): string[] {
+export function collectBrowserGraphEntryFiles(options: {
+	srcDir: string;
+	pageFiles: readonly string[];
+	/** Whether the browser loads the Page as a module; see `DevTransformBundleContributor.isBrowserPage`. */
+	isBrowserPage: (pagePath: string) => boolean;
+}): string[] {
 	const entryFiles = new Set(
 		options.pageFiles
-			.filter((file) => PAGE_ENTRY_EXTENSIONS.has(path.extname(file)))
+			.filter(
+				(file) => PAGE_ENTRY_EXTENSIONS.has(path.extname(file)) && options.isBrowserPage(path.resolve(file)),
+			)
 			.map((file) => path.resolve(file)),
 	);
 	if (fileSystem.exists(options.srcDir)) {

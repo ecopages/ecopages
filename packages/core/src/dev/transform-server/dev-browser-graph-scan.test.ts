@@ -328,7 +328,26 @@ describe('collectBrowserGraphEntryFiles', () => {
 		fs.writeFileSync(script, '');
 
 		expect(
-			collectBrowserGraphEntryFiles({ srcDir, pageFiles: [page, mdxPage, markdownPage, htmlPage] }).sort(),
+			collectBrowserGraphEntryFiles({
+				srcDir,
+				pageFiles: [page, mdxPage, markdownPage, htmlPage],
+				isBrowserPage: () => true,
+			}).sort(),
 		).toEqual([page, mdxPage, markdownPage, script].sort());
+	});
+
+	it('leaves out a Page that no Integration loads in the browser', () => {
+		const rootDir = createAppRoot('dev-scan-browser-pages');
+		const srcDir = path.join(rootDir, 'src');
+		const reactPage = path.join(srcDir, 'pages', 'index.tsx');
+		const kitaPage = path.join(srcDir, 'pages', 'about.kita.tsx');
+
+		expect(
+			collectBrowserGraphEntryFiles({
+				srcDir,
+				pageFiles: [reactPage, kitaPage],
+				isBrowserPage: (file) => file === reactPage,
+			}),
+		).toEqual([reactPage]);
 	});
 });

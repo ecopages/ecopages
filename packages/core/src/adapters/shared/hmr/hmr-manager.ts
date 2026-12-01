@@ -508,9 +508,14 @@ export class HmrManager implements IHmrManager {
 	 * Scans the app's browser module graph and builds the complete vendor graph before the first response.
 	 *
 	 * @remarks
-	 * Entry files are the Filesystem Pages and the `.script.` files under the app source; see
+	 * Entry files are the Filesystem Pages the browser loads and the `.script.` files under the app source; see
 	 * {@link DevTransformServer.warmupBrowserGraph}.
 	 */
+	/** Whether an Integration's dev transform contributor claims the Page as one the browser loads as a module. */
+	public isBrowserPage(pagePath: string): boolean {
+		return this.devTransformServer.isBrowserPage(pagePath);
+	}
+
 	public async warmupBrowserGraph(entryFiles: readonly string[]): Promise<void> {
 		await this.devTransformServer.warmupBrowserGraph({ entryFiles });
 	}

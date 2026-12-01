@@ -120,8 +120,8 @@ export class DevSession {
 	 * filesystem subscription becomes ready.
 	 *
 	 * @remarks
-	 * The entries are the source files of the Page Filesystem Routes and every `.script.` file under the
-	 * app source. `requestReadiness` resolves after this, so a request waits for the graph.
+	 * The entries are the source files of the Page Filesystem Routes an Integration loads in the browser and
+	 * every `.script.` file under the app source. `requestReadiness` resolves after this, so a request waits for the graph.
 	 *
 	 * The subscription starts with the build so an edit made during it is seen. The graph scan records the
 	 * hash of each module it read, so a module edited afterwards is no longer treated as enumerated and is
@@ -134,6 +134,7 @@ export class DevSession {
 				collectBrowserGraphEntryFiles({
 					srcDir: this.options.appConfig.absolutePaths.srcDir,
 					pageFiles: this.options.requestPipeline.listPageSourceFiles(),
+					isBrowserPage: (pagePath) => this.hmrManager.isBrowserPage(pagePath),
 				}),
 			),
 			watcher.createWatcherSubscription(),

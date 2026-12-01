@@ -117,6 +117,11 @@ export class DevTransformServer {
 		return this.urlToSource.get(moduleUrl);
 	}
 
+	/** Whether a contributor claims the Page at `pagePath` as one the browser loads as a module. */
+	isBrowserPage(pagePath: string): boolean {
+		return this.contributors.some((contributor) => contributor.isBrowserPage?.(pagePath) === true);
+	}
+
 	addContributor(contributor: DevTransformBundleContributor): void {
 		this.contributors.push(contributor);
 		this.bundler.addContributor(contributor);
@@ -129,7 +134,7 @@ export class DevTransformServer {
 	 *
 	 * @remarks
 	 * The scan enumerates the bare imports of every entry file the caller provides, typically the Filesystem
-	 * Pages and the `.script.` files under the app source, and joins them with the entries the Integration
+	 * Pages a contributor claims through {@link isBrowserPage} and the `.script.` files under the app source, and joins them with the entries the Integration
 	 * contributors declare and the previous process persisted. Every graph then builds once, so the first
 	 * response is served from the complete graph and no open page reloads for packages that were there all
 	 * along.

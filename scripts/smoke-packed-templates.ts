@@ -6,6 +6,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { findPublishablePackageDirs, readJsonFile, writeJsonFile } from './package-utils.ts';
 import { findTemplate, readTemplateManifest, templateBuildOutputs } from './template-manifest.ts';
+import { readServedOrigin } from './served-origin.ts';
 
 type PackageJson = {
 	name: string;
@@ -202,7 +203,6 @@ function killGroup(child: ChildProcess, signal: NodeJS.Signals): void {
 
 interface ServeSmoke {
 	mode: 'preview' | 'start';
-	host: string;
 	runtimeArgs: string[];
 	/** Serve the build with the `src` folder removed, proving the server needs no source files. */
 	withoutSource: boolean;
@@ -220,22 +220,26 @@ const defaultTemplateSmoke: TemplateSmoke = {
 const templateSmokes: Record<string, TemplateSmoke> = {
 	html: {
 		...defaultTemplateSmoke,
-		serve: { mode: 'preview', host: 'localhost', runtimeArgs: [], withoutSource: false },
+		serve: { mode: 'preview', runtimeArgs: [], withoutSource: false },
 	},
 	electrobun: {
 		build: ['pnpm', ['run', 'build']],
-		serve: { mode: 'start', host: '127.0.0.1', runtimeArgs: ['--runtime', 'bun'], withoutSource: true },
+		serve: { mode: 'start', runtimeArgs: ['--runtime', 'bun'], withoutSource: true },
 	},
 	ecoshop: {
 		...defaultTemplateSmoke,
-		serve: { mode: 'start', host: '127.0.0.1', runtimeArgs: [], withoutSource: false },
+		serve: { mode: 'start', runtimeArgs: [], withoutSource: false },
 	},
 };
 
 /**
  * Checks that the built project serves `/` and stops on SIGTERM.
+ *
+ * @remarks
+ * `/` is requested at the origin the server logs once it listens (see {@link readServedOrigin}), never at a host of
+ * the smoke's choosing, since the server listens and answers only where its own config says.
  */
-async function smokeServing(projectDir: string, { mode, host, runtimeArgs }: ServeSmoke): Promise<void> {
+async function smokeServing(projectDir: string, { mode, runtimeArgs }: ServeSmoke): Promise<void> {
 	const port = await findFreePort();
 	const child = spawn('npx', ['--no-install', 'ecopages', mode, '--port', String(port), ...runtimeArgs], {
 		cwd: projectDir,
@@ -255,7 +259,8 @@ async function smokeServing(projectDir: string, { mode, host, runtimeArgs }: Ser
 		while (!response && Date.now() < deadline) {
 			if (child.exitCode !== null)
 				throw new Error(`${mode} exited with ${child.exitCode} before serving\n${output}`);
-			response = await fetch(`http://${host}:${port}/`).catch(() => undefined);
+			const origin = readServedOrigin(output);
+			response = origin ? await fetch(`${origin}/`).catch(() => undefined) : undefined;
 			if (!response) await new Promise((resolve) => setTimeout(resolve, 500));
 		}
 		if (!response) throw new Error(`${mode} did not serve / within ${serverReadyTimeoutMs / 1000}s\n${output}`);

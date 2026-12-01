@@ -73,6 +73,18 @@ function readEndpointPaths(module: Record<string, unknown>, route: EndpointFile)
  * The build writes the file the segments name, and development compares a request's segments with them, so both
  * expand a listed path the same way: a catch-all listed as one string such as `'guides/intro'` names two segments.
  */
+/**
+ * Whether decoded path segments name a file under the output directory: none holds a slash or a backslash, which an
+ * encoded `%2F` or `%5C` would put there, and none is `.` or `..`.
+ *
+ * @remarks
+ * The build writes only such paths, and a request is a listed path only when its segments are such a path, so a
+ * catch-all can never receive Params the build did not write the file from.
+ */
+function areFileSegments(segments: readonly string[]): boolean {
+	return segments.every((segment) => !/[/\\]/u.test(segment) && segment !== '.' && segment !== '..');
+}
+
 function expandListedPath(
 	pathname: string,
 	params: RouteParams,
@@ -224,8 +236,7 @@ export class EndpointRouteHandler {
 				const { url, segments } = expandListedPath(route.pathname, params, runtimeOrigin);
 				const match = router.matchRequest(url.href, segments);
 				invariant(
-					match?.templateRoute.filePath === route.filePath &&
-						segments.every((segment) => !/[/\\]/u.test(segment) && segment !== '.' && segment !== '..'),
+					match?.templateRoute.filePath === route.filePath && areFileSegments(segments),
 					`${route.filePath}: "${url.pathname}" is not a file path owned by this Endpoint.`,
 				);
 				const output = path.resolve(staticOutputDir, ...segments);
@@ -253,7 +264,9 @@ export class EndpointRouteHandler {
 	 */
 	private async listsPath(paths: EndpointPaths, match: RouteMatch, request: Request): Promise<boolean> {
 		const url = new URL(request.url);
-		const requested = parseSegmentPath(url.pathname).join('/');
+		const segments = parseSegmentPath(url.pathname);
+		if (!areFileSegments(segments)) return false;
+		const requested = segments.join('/');
 		const listed = await paths({ appConfig: this.appConfig, runtimeOrigin: url.origin });
 		return listed.some(
 			({ params }) =>
@@ -261,18 +274,47 @@ export class EndpointRouteHandler {
 		);
 	}
 
+	/**
+	 * Answers HEAD on a listed path in development as production does: production serves the file the build wrote
+	 * from the GET response, so HEAD gets that response's status and headers, without a body.
+	 */
+	private async headOfListedPath(
+		request: Request,
+		match: RouteMatch,
+		handlers: ReadonlyMap<ApiHandlerMethod, EndpointHandler>,
+		{ errorHandler, serverInstance }: EndpointRequestContext,
+	): Promise<Response> {
+		const get = handlers.get('GET');
+		invariant(
+			get !== undefined,
+			`${match.templateRoute.filePath}: exporting endpoint paths requires a GET handler.`,
+		);
+		const response = await this.apiRequestPipeline.execute(
+			new Request(request.url, { method: 'GET', headers: request.headers }),
+			match.params,
+			get,
+			serverInstance,
+			errorHandler,
+		);
+		return new Response(null, {
+			status: response.status,
+			statusText: response.statusText,
+			headers: response.headers,
+		});
+	}
+
 	async handleMatch(match: RouteMatch, request: Request, context: EndpointRequestContext): Promise<Response> {
 		const { errorHandler, serverInstance } = context;
 		const requestMethod = request.method.toUpperCase();
-		const readsFile = requestMethod === 'GET' || requestMethod === 'HEAD';
 		let handlers: ReadonlyMap<ApiHandlerMethod, EndpointHandler>;
-		let paths: EndpointPaths | undefined;
-		let listed = true;
+		let listedPathResponse: Response | undefined;
 		try {
 			const module = await this.importServerModule(match.templateRoute.filePath);
 			handlers = readEndpointHandlers(module, match.templateRoute);
-			paths = readEndpointPaths(module, match.templateRoute);
-			if (paths && readsFile && !isProductionRuntime()) listed = await this.listsPath(paths, match, request);
+			const paths = readEndpointPaths(module, match.templateRoute);
+			if (paths && (requestMethod === 'GET' || requestMethod === 'HEAD')) {
+				listedPathResponse = await this.answerListedPathRequest(paths, match, request, handlers, context);
+			}
 		} catch (error) {
 			return await this.apiRequestPipeline.handleError(error, {
 				request,
@@ -281,15 +323,8 @@ export class EndpointRouteHandler {
 				errorHandler,
 			});
 		}
+		if (listedPathResponse) return listedPathResponse;
 
-		if (paths && readsFile && isProductionRuntime()) {
-			invariant(
-				this.staticOutputDir !== undefined,
-				'Serving a listed endpoint path requires the build output directory.',
-			);
-			return await serveDistFile(request, { distDir: this.staticOutputDir, watchMode: false });
-		}
-		if (!listed) return await this.notFound(request);
 		const method = API_HANDLER_METHODS.find((candidate) => candidate === requestMethod);
 		const handler = method && handlers.get(method);
 		if (!handler) {
@@ -297,5 +332,35 @@ export class EndpointRouteHandler {
 		}
 
 		return await this.apiRequestPipeline.execute(request, match.params, handler, serverInstance, errorHandler);
+	}
+
+	/**
+	 * Answers a GET or HEAD of an endpoint that exports `paths` the way the build output answers it, or returns
+	 * `undefined` for a listed GET in development, which the handler then answers.
+	 *
+	 * @remarks
+	 * A path whose decoded segments are not file segments is never listed. Production serves the file the build
+	 * wrote, or the 404 when there is none. Development answers an unlisted path with the app's 404 and HEAD on a
+	 * listed path with the GET response's headers.
+	 */
+	private async answerListedPathRequest(
+		paths: EndpointPaths,
+		match: RouteMatch,
+		request: Request,
+		handlers: ReadonlyMap<ApiHandlerMethod, EndpointHandler>,
+		context: EndpointRequestContext,
+	): Promise<Response | undefined> {
+		if (!areFileSegments(parseSegmentPath(new URL(request.url).pathname))) return await this.notFound(request);
+		if (isProductionRuntime()) {
+			invariant(
+				this.staticOutputDir !== undefined,
+				'Serving a listed endpoint path requires the build output directory.',
+			);
+			return await serveDistFile(request, { distDir: this.staticOutputDir, watchMode: false });
+		}
+		if (!(await this.listsPath(paths, match, request))) return await this.notFound(request);
+		if (request.method.toUpperCase() === 'HEAD')
+			return await this.headOfListedPath(request, match, handlers, context);
+		return undefined;
 	}
 }

@@ -407,6 +407,31 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.equal(await response.text(), 'guides/intro');
 	});
 
+	test('answers HEAD on a listed path of a GET endpoint with the GET headers and no body, as start does', async () => {
+		const app = await createEndpointApp({
+			'notes/[name].txt.api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { name: 'listed' } }];
+				export const GET = defineGet({ handler: ({ params, response }) => response.text('note ' + params.name) });`,
+		});
+
+		const head = await app.fetch('/notes/listed.txt', { method: 'HEAD' });
+
+		assert.equal(head.status, 200);
+		assert.match(head.headers.get('Content-Type') ?? '', /text\/plain/u);
+		assert.equal(await head.text(), '');
+	});
+
+	test('answers 404 for a listed catch-all path spelled with an encoded slash, whose Params the build never wrote', async () => {
+		const app = await createEndpointApp({
+			'docs/[...slug].txt.api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { slug: 'guides/intro' } }];
+				export const GET = defineGet({ handler: ({ params, response }) => response.text(JSON.stringify(params.slug)) });`,
+		});
+
+		assert.equal((await app.fetch('/docs/guides%2Fintro.txt')).status, 404);
+		assert.equal(await (await app.fetch('/docs/guides/intro.txt')).text(), '["guides","intro"]');
+	});
+
 	test('validates the request body against the handler schema', async () => {
 		const app = await createEndpointApp({
 			'comments.api.ts': `import { definePost } from ${helpersPath};

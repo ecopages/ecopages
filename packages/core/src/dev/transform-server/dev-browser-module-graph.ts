@@ -48,6 +48,12 @@ export function browserModuleKey(modulePath: string, variant?: string): string {
 	return variant ? `${resolved}?${variant}` : resolved;
 }
 
+/** The {@link browserModuleKey} keys among `keys` that name `modulePath`, in any variant and through any symlink. */
+export function keysOfModule(keys: Iterable<string>, modulePath: string): string[] {
+	const target = canonicalPath(modulePath);
+	return [...keys].filter((key) => canonicalPath(key.replace(/\?[^/]*$/u, '')) === target);
+}
+
 export type BrowserModuleGraphOptions = {
 	projectRoot: string;
 	state: DevState;
@@ -85,12 +91,15 @@ export class BrowserModuleGraph {
 		this.options = options;
 	}
 
-	/** Drops every compile of `modulePath`, in every variant, such as a module whose file was deleted or renamed. */
+	/**
+	 * Drops every compile of `modulePath`, in every variant, such as a module whose file was deleted or renamed.
+	 *
+	 * @remarks
+	 * Keys are compared by canonical path, so a module keyed through a symlinked directory is dropped when the
+	 * watcher reports its real path.
+	 */
 	evict(modulePath: string): void {
-		const key = browserModuleKey(modulePath);
-		for (const existing of this.modules.keys()) {
-			if (existing === key || existing.startsWith(`${key}?`)) this.modules.delete(existing);
-		}
+		for (const key of keysOfModule(this.modules.keys(), modulePath)) this.modules.delete(key);
 	}
 
 	isCurrent(module: BrowserModule): boolean {

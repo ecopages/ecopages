@@ -19,6 +19,7 @@ import { resolveDevTransformModuleSourcePath, resolveDevTransformModuleUrl } fro
 import {
 	BrowserModuleGraph,
 	browserModuleKey,
+	keysOfModule,
 	type BrowserGraphCrawl,
 	type BrowserModule,
 	type BrowserModuleRef,
@@ -268,10 +269,7 @@ export class DevTransformServer {
 		clearProjectModuleResolverCaches();
 		if (fileSystem.exists(sourcePath)) return;
 		this.graph.evict(sourcePath);
-		const key = browserModuleKey(sourcePath);
-		for (const compiled of this.lastCompiled.keys()) {
-			if (compiled === key || compiled.startsWith(`${key}?`)) this.lastCompiled.delete(compiled);
-		}
+		for (const key of keysOfModule(this.lastCompiled.keys(), sourcePath)) this.lastCompiled.delete(key);
 	}
 
 	/**

@@ -388,6 +388,54 @@ describe('BrowserModuleGraph under a file deleted while it is read', () => {
 	});
 });
 
+describe('BrowserModuleGraph.evict', () => {
+	function countingGraph(rootDir: string) {
+		const compiles: string[] = [];
+		const graph = new BrowserModuleGraph({
+			projectRoot: rootDir,
+			state: new DevState(),
+			compileModule: async (modulePath) => {
+				compiles.push(modulePath);
+				return { code: 'export const count = 1;\n', inputs: [modulePath] };
+			},
+			compileStylesheet: async () => ({ code: '' }),
+			isStylesheet: () => false,
+		});
+		return { graph, compiles };
+	}
+
+	it('drops every compile of a module, in every variant, so the next reader compiles it again', async () => {
+		const rootDir = createAppRoot('dev-graph-evict');
+		const script = write(rootDir, 'src/counter.script.ts', 'export const count = 1;\n');
+		const { graph, compiles } = countingGraph(rootDir);
+		await graph.get({ path: script });
+		await graph.get({ path: script, variant: 'boundary' });
+		await graph.get({ path: script });
+		expect(compiles).toHaveLength(2);
+
+		graph.evict(script);
+		await graph.get({ path: script });
+		await graph.get({ path: script, variant: 'boundary' });
+
+		expect(compiles).toHaveLength(4);
+	});
+
+	it('drops a compile keyed through a symlinked directory when given the real path', async () => {
+		const rootDir = createAppRoot('dev-graph-evict-symlink');
+		const script = write(rootDir, 'src/counter.script.ts', 'export const count = 1;\n');
+		const linked = path.join(rootDir, 'linked-src');
+		fs.symlinkSync(path.join(rootDir, 'src'), linked, 'dir');
+		const throughLink = path.join(linked, 'counter.script.ts');
+		const { graph, compiles } = countingGraph(rootDir);
+		await graph.get({ path: throughLink });
+
+		graph.evict(script);
+		await graph.get({ path: throughLink });
+
+		expect(compiles).toHaveLength(2);
+	});
+});
+
 describe('collectBrowserGraphEntryFiles', () => {
 	it('starts from every Browser Script and from no Page', () => {
 		const rootDir = createAppRoot('dev-crawl-entries');

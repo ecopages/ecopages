@@ -1695,6 +1695,29 @@ describe('DevTransformServer', () => {
 			expect(await (await response)?.text()).toContain('count = 2');
 		});
 
+		it('forgets what a module served through a symlinked folder compiled to when its real path is reported deleted', async () => {
+			const rootDir = path.fromNative(fs.realpathSync(createApp('dev-transform-retired-symlink', [])));
+			const linked = path.join(rootDir, 'src', 'linked');
+			fs.mkdirSync(path.join(rootDir, 'real'));
+			fs.mkdirSync(path.join(rootDir, 'src'));
+			fs.symlinkSync(path.join(rootDir, 'real'), linked, 'dir');
+			const real = writeSource(rootDir, 'real/counter.script.ts', 'export const count = 1;\n');
+			const throughLink = path.join(linked, 'counter.script.ts');
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+			const serve = () =>
+				server.tryHandleRequest(new Request(`http://localhost${server.registerModule(throughLink)}`));
+			expect((await serve())?.status).toBe(200);
+
+			fs.rmSync(real);
+			server.invalidateSource(real);
+			fs.writeFileSync(real, 'export const = ;\n');
+			server.invalidateSource(real);
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+
+			expect((await serve())?.status).toBe(500);
+		});
+
 		it('answers 404 for a module deleted while its first request compiled it', async () => {
 			const rootDir = createApp('dev-transform-deleted-mid-compile', []);
 			const script = writeSource(rootDir, 'src/counter.script.ts', 'export const count = 1;\n');

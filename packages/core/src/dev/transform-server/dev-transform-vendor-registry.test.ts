@@ -577,6 +577,53 @@ describe('DevTransformVendorRegistry', () => {
 		expect(bundleCallsUnder(bundle, rootDir)).toBe(1);
 	});
 
+	it('resolves a crawl waiting on a build that an invalidation discarded only with the replacement build', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-discarded-build');
+		writePackage(
+			path.join(modules, 'page-lib'),
+			'page-lib',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export const marker = 'page-lib-code';\n" },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		fs.mkdirSync(config.absolutePaths.srcDir, { recursive: true });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const original = BrowserBundleService.prototype.bundle;
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let started: () => void = () => {};
+		const firstBuildStarted = new Promise<void>((resolve) => {
+			started = resolve;
+		});
+		let calls = 0;
+		const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle').mockImplementation(async function (
+			this: BrowserBundleService,
+			options,
+		) {
+			calls += 1;
+			if (calls === 1) {
+				started();
+				await gate;
+			}
+			return original.call(this, options);
+		});
+
+		const waiting = registry.buildEntrySources([
+			{ specifier: 'page-lib', resolveDir: config.absolutePaths.srcDir },
+		]);
+		await firstBuildStarted;
+		registry.invalidateAll();
+		release();
+		await waiting;
+
+		expect(bundleCallsUnder(bundle, rootDir)).toBe(2);
+		const url = await registry.resolveVendorUrl('page-lib');
+		expect((await registry.tryHandleVendorRequest(url))?.status).toBe(200);
+		expect(bundleCallsUnder(bundle, rootDir)).toBe(2);
+	});
+
 	it('ignores a persisted entries file of another format version', async () => {
 		const { rootDir, modules } = createAppRoot('dev-transform-vendor-persisted-version');
 		writePackage(

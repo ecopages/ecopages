@@ -89,7 +89,7 @@ type VendorGraphBuild = {
 
 type ScheduledVendorGraphBuild = {
 	promise: Promise<VendorGraphBuild>;
-	resolve: (build: VendorGraphBuild) => void;
+	resolve: (build: VendorGraphBuild | PromiseLike<VendorGraphBuild>) => void;
 	timer: ReturnType<typeof setTimeout>;
 };
 
@@ -468,8 +468,11 @@ export class DevTransformVendorRegistry {
 		if (current?.entryPaths.has(entryPath) && !isRetryDue(current, entryPath)) {
 			return Promise.resolve(current);
 		}
-		if (graph.running?.generation === this.generation && graph.running.entryPaths.has(entryPath)) {
-			return graph.running.promise;
+		const running = graph.running;
+		if (running?.generation === this.generation && running.entryPaths.has(entryPath)) {
+			return running.promise.then((build) =>
+				build.generation === this.generation ? build : this.waitForBuildContaining(graph, entryPath),
+			);
 		}
 		return this.scheduleBuild(graph);
 	}
@@ -488,7 +491,7 @@ export class DevTransformVendorRegistry {
 			return graph.scheduled.promise;
 		}
 
-		let resolve: (build: VendorGraphBuild) => void = () => {};
+		let resolve: (build: VendorGraphBuild | PromiseLike<VendorGraphBuild>) => void = () => {};
 		const promise = new Promise<VendorGraphBuild>((resolvePromise) => {
 			resolve = resolvePromise;
 		});
@@ -509,6 +512,12 @@ export class DevTransformVendorRegistry {
 		graph.queue = graph.queue.then(() => this.runBuild(graph, scheduled));
 	}
 
+	/**
+	 * @remarks
+	 * A build of an older generation, one an invalidation or install change made obsolete while it ran, is never
+	 * committed and never handed to a waiter: the waiters get the build of the current generation scheduled in its
+	 * place, so a render never sends HTML on the strength of a discarded build.
+	 */
 	private async runBuild(graph: VendorGraph, scheduled: ScheduledVendorGraphBuild): Promise<void> {
 		const generation = this.generation;
 		const entries = [...graph.entries.values()];
@@ -524,10 +533,12 @@ export class DevTransformVendorRegistry {
 		if (graph.running === running) {
 			graph.running = undefined;
 		}
+		if (generation !== this.generation) {
+			scheduled.resolve(this.scheduleBuild(graph));
+			return;
+		}
 		try {
-			if (generation === this.generation) {
-				this.commitBuild(graph, build);
-			}
+			this.commitBuild(graph, build);
 		} catch (error) {
 			appLogger.error(`[dev-transform] Vendor graph update failed: ${String(error)}`);
 		} finally {

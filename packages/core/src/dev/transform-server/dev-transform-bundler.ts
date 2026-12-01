@@ -1,7 +1,6 @@
 import { contentHash } from '../../utils/content-hash.ts';
 import { path } from '@ecopages/file-system/path';
 
-import { fileSystem } from '@ecopages/file-system';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { createDevTransformExternalizeImportsPlugin } from './dev-transform-externalize-plugin.ts';
@@ -16,17 +15,13 @@ import { assertBuildSucceeded } from '../../build/build-log.ts';
 /** One module compiled for the browser, before its imports are rewritten to URLs. */
 export type CompiledDevModule = {
 	code: string;
-	/** The contributor whose plugins compiled it, or `undefined` for core's compile alone. */
-	contributor: DevTransformBundleContributor | undefined;
-	/** The module and every file its plugins inlined, which decide the output. */
+	/** The module and every file its plugins inlined or watched, which decide the output. */
 	inputs: readonly string[];
-	/** The source version the compile was requested for, when the caller gave one. */
-	version?: string;
 };
 
-/** A plugin that does nothing but carry the source version into the build request identity. */
-function createSourceVersionPlugin(version: string): EcoBuildPlugin {
-	return { name: 'ecopages-dev-transform-source-version', cacheKey: version, setup: () => {} };
+/** A plugin that does nothing but carry a compile's identity into the build request identity. */
+function createCompileIdentityPlugin(identity: string): EcoBuildPlugin {
+	return { name: 'ecopages-dev-transform-compile-identity', cacheKey: identity, setup: () => {} };
 }
 
 export type DevTransformBundlerOptions = {
@@ -37,7 +32,7 @@ export type DevTransformBundlerOptions = {
 };
 
 /**
- * Transpiles one dev client module at a time to browser ESM with rewritten imports.
+ * Compiles one dev client module at a time to browser ESM, and rewrites its imports to URLs.
  */
 export class DevTransformBundler {
 	private readonly appConfig: EcoPagesAppConfig;
@@ -59,11 +54,12 @@ export class DevTransformBundler {
 	}
 
 	/** The contributor whose plugins compile `sourcePath` in `variant`, or `undefined` for core's compile alone. */
-	selectContributor(sourcePath: string, variant?: string): DevTransformBundleContributor | undefined {
+	private selectContributor(sourcePath: string, variant?: string): DevTransformBundleContributor | undefined {
 		return this.contributors.find((contributor) => contributor.ownsModule?.(sourcePath, variant));
 	}
 
-	private resolveTempOutdir(): string {
+	/** Where a compile's output would land; nothing is written, but the output paths are named under it. */
+	private resolveOutdir(): string {
 		const distDir = this.appConfig.absolutePaths?.distDir ?? path.join(this.appConfig.rootDir, '.eco', 'assets');
 		return path.join(distDir, '.dev-transform');
 	}
@@ -94,34 +90,28 @@ export class DevTransformBundler {
 	 *
 	 * @remarks
 	 * Every bare and project import stays external, so the output is this one module. The browser graph crawl
-	 * reads the same compile the server rewrites and serves, so the two agree on its imports.
+	 * reads the same compile the server rewrites and serves, so the two agree on its imports. The output stays in
+	 * memory, so each compile returns the bytes its own build emitted, whatever another build of the module does.
 	 *
-	 * @param version - The state of the source the compile must read, such as its generation and hash. It enters the
-	 * build request identity, so a compile requested after a save never shares the build or the request-scoped result
-	 * of a compile that read the source before it.
+	 * @param identity - The state the compile reads, such as the dev state generation and the source hash. It enters
+	 * the build request identity, so a compile requested after a change never shares the build or the request-scoped
+	 * result of a compile that read the state before it.
 	 */
-	async compileModule(sourcePath: string, variant?: string, version?: string): Promise<CompiledDevModule> {
+	async compileModule(sourcePath: string, variant?: string, identity?: string): Promise<CompiledDevModule> {
 		const normalized = path.resolve(sourcePath);
 		const contributor = this.selectContributor(normalized, variant);
 		const pagePlugins = (await contributor?.getModulePlugins?.(normalized, variant)) ?? [];
-		const tempDir = this.resolveTempOutdir();
-		fileSystem.ensureDir(tempDir);
-
-		/**
-		 * @remarks
-		 * Entry key is a path hash so concurrent transpiles of different modules that
-		 * share a basename (e.g. multiple `index.tsx`) never collide on disk output.
-		 */
 		const entryKey = contentHash(variant ? `${normalized}?${variant}` : normalized, 16);
 		const result = await this.browserBundleService.bundle({
 			lane: 'hmr',
 			entrypoints: { [entryKey]: normalized },
-			outdir: tempDir,
+			outdir: this.resolveOutdir(),
 			naming: '[name].js',
+			writeToDisk: false,
 			plugins: [
 				createDevTransformExternalizeImportsPlugin(this.appConfig.rootDir),
 				...pagePlugins,
-				...(version === undefined ? [] : [createSourceVersionPlugin(version)]),
+				...(identity === undefined ? [] : [createCompileIdentityPlugin(identity)]),
 			],
 			minify: false,
 			workerEntries: false,
@@ -131,19 +121,15 @@ export class DevTransformBundler {
 		assertBuildSucceeded(result, `[dev-transform] Transpile failed for ${normalized}`);
 
 		const outputPath = getBuildEntryOutput(result, entryKey, this.appConfig.rootDir);
-		if (!outputPath) {
+		const code = result.outputs.find((output) => output.path === outputPath)?.content;
+		if (typeof code !== 'string') {
 			throw new Error(`[dev-transform] No transpile output for ${normalized}`);
 		}
 
 		const inlinedInputs = collectBuildEntryInputPaths(result, normalized, this.appConfig.rootDir).filter(
 			(filePath) => filePath !== normalized,
 		);
-		return {
-			code: fileSystem.readFileSync(outputPath),
-			contributor,
-			inputs: [normalized, ...new Set(inlinedInputs)],
-			version,
-		};
+		return { code, inputs: [normalized, ...new Set(inlinedInputs)] };
 	}
 
 	/** Rewrites the imports of a {@link compileModule} result to URLs, which is what the server serves. */
@@ -154,9 +140,5 @@ export class DevTransformBundler {
 			code: rewritten.code,
 			dependencies: [...new Set([...rewritten.dependencies, ...compiled.inputs.slice(1)])],
 		};
-	}
-
-	async transpileModule(sourcePath: string, variant?: string, version?: string): Promise<DevTransformBundleResult> {
-		return this.rewriteCompiledModule(sourcePath, await this.compileModule(sourcePath, variant, version));
 	}
 }

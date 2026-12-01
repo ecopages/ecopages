@@ -25,6 +25,7 @@ import {
 	RUNTIME_PIN_SPECIFIER,
 } from './dev-transform-vendor-pin.ts';
 import { createVendorResponse } from './dev-transform-vendor-response.ts';
+import { DevState } from './dev-state.ts';
 import type { VendorImport } from './dev-transform-import-rewriter.ts';
 import type { DevTransformVendorEntries } from '../../types/dev-transform-types.ts';
 
@@ -154,6 +155,14 @@ function getVendorGraphKey(specifier: string): VendorGraphKey {
 
 export type DevTransformVendorRegistryOptions = {
 	appConfig: EcoPagesAppConfig;
+	/**
+	 * The dev state the registry shares with the module graph; a registry made without one keeps its own.
+	 *
+	 * @remarks
+	 * A build belongs to the state's last reset, an install change or an Integration setup, and is committed only if
+	 * no reset happened while it ran. File edits do not touch vendors, so they do not discard a vendor build.
+	 */
+	state?: DevState;
 	resolveVendorBundlePlugins?: () => Promise<readonly EcoBuildPlugin[]>;
 	/**
 	 * Called when a vendor graph rebuild changes or drops a file of the previous build, which moves
@@ -190,7 +199,7 @@ export class DevTransformVendorRegistry {
 	private readonly onVendorGraphChange?: () => void;
 	private readonly graphs = new Map<VendorGraphKey, VendorGraph>();
 	private readonly entriesByUrl = new Map<string, { graph: VendorGraph; entry: VendorEntry }>();
-	private generation = 0;
+	private readonly state: DevState;
 	private readonly warnedPackageCopies = new Set<string>();
 	private persistedContents?: string;
 	/** Identifies this registry's process, so a version from another dev process never equals one of this. */
@@ -225,6 +234,7 @@ export class DevTransformVendorRegistry {
 		this.browserBundleService = new BrowserBundleService(options.appConfig);
 		this.resolveVendorBundlePlugins = options.resolveVendorBundlePlugins;
 		this.onVendorGraphChange = options.onVendorGraphChange;
+		this.state = options.state ?? new DevState();
 		this.graphs.set('browser-first', createVendorGraph('browser-first', BROWSER_FIRST_VENDOR_CONDITIONS));
 		this.graphs.set('module-first', createVendorGraph('module-first', MODULE_FIRST_VENDOR_CONDITIONS));
 		this.seedPersistedEntries();
@@ -431,14 +441,14 @@ export class DevTransformVendorRegistry {
 	 * entries.
 	 *
 	 * @remarks
-	 * A build that started before this call still settles for its waiters but is not kept. The last build is kept
+	 * It resets the dev state, so a build that started before this call is neither kept nor handed to a waiter. The last build is kept
 	 * only as the fallback of a rebuild that fails as a whole. Each specifier resolves again from every directory
 	 * that reached its entry, so after a package upgrade each importer moves to the file it now reaches; an entry
 	 * that no source resolves any more is kept as it was. A source whose directory no longer exists, such as a
 	 * deleted workspace package, is dropped, and an entry left without sources goes with it.
 	 */
 	invalidateAll(): void {
-		this.generation += 1;
+		this.state.reset();
 		clearBarePackageResolverCaches();
 		for (const graph of this.graphs.values()) {
 			graph.failed.clear();
@@ -890,6 +900,11 @@ export class DevTransformVendorRegistry {
 			}
 		}
 		return null;
+	}
+
+	/** The generation builds of the current state belong to: that of the dev state's last reset. */
+	private get generation(): number {
+		return this.state.resetGeneration;
 	}
 
 	/** The graph's last build when it belongs to the current generation. */

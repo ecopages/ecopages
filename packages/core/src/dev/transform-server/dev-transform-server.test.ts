@@ -194,14 +194,14 @@ describe('DevTransformServer', () => {
 			const outputUrl = server.registerModule(sourcePath);
 			const started = Promise.withResolvers<void>();
 			const release = Promise.withResolvers<void>();
-			vi.spyOn(DevTransformBundler.prototype, 'transpileModule').mockImplementation(async () => {
+			vi.spyOn(DevTransformBundler.prototype, 'compileModule').mockImplementation(async () => {
 				const code = fs.readFileSync(sourcePath, 'utf8');
 				if (code.includes('= ;')) {
 					started.resolve();
 					await release.promise;
 					throw new Error('broken build');
 				}
-				return { code };
+				return { code, inputs: [sourcePath] };
 			});
 
 			const response = server.tryHandleRequest(new Request(`http://localhost${outputUrl}`));
@@ -235,24 +235,17 @@ describe('DevTransformServer', () => {
 			let attempts = 0;
 			let active = 0;
 			let maxActive = 0;
-			const transpile = vi
-				.spyOn(DevTransformBundler.prototype, 'compileModule')
-				.mockImplementation(async (_modulePath, _variant, version) => {
-					const attempt = ++attempts;
-					maxActive = Math.max(maxActive, ++active);
-					try {
-						started.resolve();
-						await release.promise;
-						return {
-							code: `export const attempt = ${attempt};`,
-							contributor: undefined,
-							inputs: [sourcePath],
-							version,
-						};
-					} finally {
-						active--;
-					}
-				});
+			const transpile = vi.spyOn(DevTransformBundler.prototype, 'compileModule').mockImplementation(async () => {
+				const attempt = ++attempts;
+				maxActive = Math.max(maxActive, ++active);
+				try {
+					started.resolve();
+					await release.promise;
+					return { code: `export const attempt = ${attempt};`, inputs: [sourcePath] };
+				} finally {
+					active--;
+				}
+			});
 
 			const first = server.tryHandleRequest(new Request(`http://localhost${outputUrl}`));
 			await started.promise;
@@ -581,14 +574,14 @@ describe('DevTransformServer', () => {
 			expect(errors).toHaveLength(1);
 		});
 
-		it('answers 500 once a script that compiled before is deleted', async () => {
+		it('answers 404 once a script that compiled before is deleted', async () => {
 			const { server, request, scriptPath } = await createScriptServer('export const value = "good";');
 			expect((await request()).status).toBe(200);
 
 			fs.rmSync(scriptPath);
 			server.invalidateSource(scriptPath);
 
-			expect((await request()).status).toBe(500);
+			expect((await request()).status).toBe(404);
 		});
 	});
 
@@ -657,14 +650,14 @@ describe('DevTransformServer', () => {
 			expect(server.getFailureMessages()).toEqual([]);
 		});
 
-		it('answers 500 once a stylesheet that compiled before is deleted', async () => {
+		it('answers 404 once a stylesheet that compiled before is deleted', async () => {
 			const { server, request, cssPath } = await createStylesheetServer(GOOD);
 			expect(await request()).toEqual(COMPILED);
 
 			fs.rmSync(cssPath);
 			server.invalidateSource(cssPath);
 
-			expect((await request()).status).toBe(500);
+			expect((await request()).status).toBe(404);
 		});
 
 		it('answers 500 when the stylesheet never compiled', async () => {
@@ -1510,6 +1503,132 @@ describe('DevTransformServer', () => {
 			expect(
 				await (await server.tryHandleRequest(new Request(`http://localhost${vendorUrl}`)))?.text(),
 			).toContain('moved-lib-two');
+		});
+	});
+	describe('under edits made while a compile or build runs', () => {
+		function writePackage(rootDir: string, name: string): void {
+			const packageDir = path.join(rootDir, 'node_modules', name);
+			fs.mkdirSync(packageDir, { recursive: true });
+			fs.writeFileSync(
+				path.join(packageDir, 'package.json'),
+				JSON.stringify({ name, version: '1.0.0', type: 'module', module: 'index.js' }),
+			);
+			fs.writeFileSync(path.join(packageDir, 'index.js'), `export const marker = '${name}';\n`);
+		}
+
+		function createApp(prefix: string, packages: string[]): string {
+			const rootDir = createTempRoot(prefix);
+			fs.writeFileSync(path.join(rootDir, 'package.json'), JSON.stringify({ name: prefix, type: 'module' }));
+			for (const name of packages) writePackage(rootDir, name);
+			return rootDir;
+		}
+
+		function writeSource(rootDir: string, file: string, source: string): string {
+			const filePath = path.join(rootDir, file);
+			fs.mkdirSync(path.dirname(filePath), { recursive: true });
+			fs.writeFileSync(filePath, source);
+			return filePath;
+		}
+
+		/** Holds the first `bundle()` call that `matches` once it ran, until `release` is called. */
+		function holdBundle(matches: (options: Parameters<BrowserBundleService['bundle']>[0]) => boolean) {
+			const original = BrowserBundleService.prototype.bundle;
+			let release: () => void = () => {};
+			const gate = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			let ran: () => void = () => {};
+			const held = new Promise<void>((resolve) => {
+				ran = resolve;
+			});
+			let holding = true;
+			vi.spyOn(BrowserBundleService.prototype, 'bundle').mockImplementation(async function (
+				this: BrowserBundleService,
+				options,
+			) {
+				const result = await original.call(this, options);
+				if (holding && matches(options)) {
+					holding = false;
+					ran();
+					await gate;
+				}
+				return result;
+			});
+			return { held, release: () => release() };
+		}
+
+		it('answers 404 for a module deleted while its first request compiled it', async () => {
+			const rootDir = createApp('dev-transform-deleted-mid-compile', []);
+			const script = writeSource(rootDir, 'src/counter.script.ts', 'export const count = 1;\n');
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+			const compile = holdBundle((options) => options.lane === 'hmr');
+
+			const response = server.tryHandleRequest(new Request(`http://localhost${server.registerModule(script)}`));
+			await compile.held;
+			fs.rmSync(script);
+			server.invalidateSource(script);
+			compile.release();
+
+			expect((await response)?.status).toBe(404);
+		});
+
+		it('serves the package a watched input chose when the input changed while the compile ran', async () => {
+			const rootDir = createApp('dev-transform-watched-mid-compile', ['lib-a', 'lib-b']);
+			const choice = writeSource(rootDir, 'src/choice.txt', 'lib-a');
+			const script = writeSource(rootDir, 'src/app.script.ts', 'export const app = 1;\n');
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({
+				appConfig: config,
+				contributors: [
+					{
+						ownsModule: (sourcePath) => sourcePath === script,
+						getModulePlugins: async () => [
+							{
+								name: 'imports-the-chosen-package',
+								setup(build) {
+									build.transform({ filter: /app\.script\.ts$/u }, () => {
+										build.addWatchFile(choice);
+										return `export { marker } from '${fs.readFileSync(choice, 'utf8')}';\n`;
+									});
+								},
+							},
+						],
+					},
+				],
+			});
+			const compile = holdBundle((options) => options.lane === 'hmr');
+
+			const response = server.tryHandleRequest(new Request(`http://localhost${server.registerModule(script)}`));
+			await compile.held;
+			fs.writeFileSync(choice, 'lib-b');
+			server.invalidateSource(choice);
+			compile.release();
+
+			expect(await (await response)?.text()).toMatch(/__eco_vendors__\/lib-b/u);
+		});
+
+		it('builds the package an edit adds to a crawled closure while its vendor build ran, before the crawl resolves', async () => {
+			const rootDir = createApp('dev-transform-closure-mid-build', ['lib-a', 'lib-b']);
+			const script = writeSource(rootDir, 'src/app.script.ts', "import './child.ts';\nexport const app = 1;\n");
+			const child = writeSource(rootDir, 'src/child.ts', "export { marker } from 'lib-a';\n");
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+			await server.warmupBrowserGraph({ entryFiles: [] });
+			const vendorBuild = holdBundle((options) => options.lane === 'build');
+			const bundle = vi.mocked(BrowserBundleService.prototype.bundle);
+
+			const ensuring = server.ensureBrowserGraph([{ path: script }]);
+			await vendorBuild.held;
+			fs.writeFileSync(child, "export { marker } from 'lib-b';\n");
+			server.invalidateSource(child);
+			vendorBuild.release();
+			await ensuring;
+
+			const vendorEntries = bundle.mock.calls
+				.filter(([options]) => options.lane === 'build')
+				.flatMap(([options]) => Object.values(options.entrypoints as Record<string, string>));
+			expect(vendorEntries.some((entry) => entry.includes('/node_modules/lib-b/'))).toBe(true);
 		});
 	});
 });

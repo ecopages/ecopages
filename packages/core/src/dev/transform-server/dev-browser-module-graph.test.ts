@@ -8,7 +8,8 @@ import { defineIntegration } from '../../plugins/define-integration.ts';
 import { StringMarkupRenderer } from '../../route-renderer/orchestration/string-markup-renderer.ts';
 import { DevTransformBundler } from './dev-transform-bundler.ts';
 import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
-import { BrowserGraphCrawler, collectBrowserGraphEntryFiles } from './dev-browser-graph-crawler.ts';
+import { BrowserModuleGraph, collectBrowserGraphEntryFiles } from './dev-browser-module-graph.ts';
+import { DevState } from './dev-state.ts';
 import { getStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
 import type { DevTransformBundleContributor } from './types.ts';
 
@@ -51,7 +52,18 @@ function write(rootDir: string, file: string, source: string): string {
 	return filePath;
 }
 
-/** Scans `entryFiles` with the compile the dev transform serves. */
+/** A module graph over the compile the dev transform serves. */
+function createGraph(rootDir: string, bundler: DevTransformBundler, isStylesheet: (modulePath: string) => boolean) {
+	return new BrowserModuleGraph({
+		projectRoot: rootDir,
+		state: new DevState(),
+		compileModule: (modulePath, variant, identity) => bundler.compileModule(modulePath, variant, identity),
+		compileStylesheet: async () => ({ code: '' }),
+		isStylesheet,
+	});
+}
+
+/** Crawls `entryFiles` with the compile the dev transform serves. */
 async function crawl(
 	rootDir: string,
 	entryFiles: string[],
@@ -64,11 +76,9 @@ async function crawl(
 		vendorRegistry: new DevTransformVendorRegistry({ appConfig }),
 	});
 	const stylesheets = getStylesheetKinds(appConfig);
-	return new BrowserGraphCrawler({
-		projectRoot: rootDir,
-		compileModule: (modulePath, variant) => bundler.compileModule(modulePath, variant),
-		isStylesheet: (modulePath) => stylesheets.isStylesheet(modulePath),
-	}).crawl(entryFiles.map((file) => ({ path: file })));
+	return createGraph(rootDir, bundler, (modulePath) => stylesheets.isStylesheet(modulePath)).crawl(
+		entryFiles.map((file) => ({ path: file })),
+	);
 }
 
 /** The crawled specifiers recorded from importers whose directory ends with `resolveDirTail`. */
@@ -83,7 +93,7 @@ class ExampleRenderer extends StringMarkupRenderer {
 	name = 'kita-like';
 }
 
-describe('BrowserGraphCrawler', () => {
+describe('BrowserModuleGraph', () => {
 	it('enumerates the bare imports of a script and the local modules it reaches', async () => {
 		const rootDir = createAppRoot('dev-crawl-reachable');
 		writePackage(rootDir, 'nested-lib');
@@ -99,7 +109,9 @@ describe('BrowserGraphCrawler', () => {
 
 		expect(sourceLabels(result, 'src/scripts')).toEqual(['page-lib']);
 		expect(sourceLabels(result, 'src/lib')).toEqual(['nested-lib']);
-		expect(result.modules).toEqual(expect.arrayContaining([script, path.join(rootDir, 'src/lib/widget.ts')]));
+		expect([...result.modules.keys()]).toEqual(
+			expect.arrayContaining([script, path.join(rootDir, 'src/lib/widget.ts')]),
+		);
 		expect(result.unreadable).toEqual([]);
 	});
 
@@ -121,7 +133,7 @@ describe('BrowserGraphCrawler', () => {
 		const result = await crawl(rootDir, [script]);
 
 		expect(result.entrySources.map((source) => source.specifier)).toEqual(['page-lib']);
-		expect(result.modules).toEqual([script, path.join(rootDir, 'src/data.json')]);
+		expect([...result.modules.keys()]).toEqual([script, path.join(rootDir, 'src/data.json')]);
 	});
 
 	it('enumerates a bare import of a package data file, which the dev server vendors like any package file', async () => {
@@ -150,7 +162,7 @@ describe('BrowserGraphCrawler', () => {
 		const result = await crawl(rootDir, [script]);
 
 		expect(result.entrySources).toEqual([]);
-		expect(result.modules).not.toContain(path.join(rootDir, 'src/secret.server.ts'));
+		expect([...result.modules.keys()]).not.toContain(path.join(rootDir, 'src/secret.server.ts'));
 	});
 
 	it('enumerates the JSX runtime the compile adds, from the tsconfig or a pragma', async () => {
@@ -233,7 +245,7 @@ describe('BrowserGraphCrawler', () => {
 		const result = await crawl(rootDir, [script]);
 
 		expect(result.entrySources.map((source) => source.specifier)).toEqual(['worker-lib']);
-		expect(result.modules).toEqual(expect.arrayContaining([script, worker]));
+		expect([...result.modules.keys()]).toEqual(expect.arrayContaining([script, worker]));
 	});
 
 	it('stops at a workspace-linked package a bare import resolves to, which the vendor build bundles with its imports', async () => {
@@ -256,7 +268,7 @@ describe('BrowserGraphCrawler', () => {
 		const result = await crawl(rootDir, [script]);
 
 		expect(result.entrySources.map((source) => source.specifier)).toEqual(['@scan/shell']);
-		expect(result.modules).toEqual([script]);
+		expect([...result.modules.keys()]).toEqual([script]);
 	});
 
 	it('reports a module that does not compile and records no imports for it', async () => {
@@ -293,11 +305,7 @@ describe('BrowserGraphCrawler', () => {
 			contributors: [contributor],
 			vendorRegistry: new DevTransformVendorRegistry({ appConfig }),
 		});
-		const crawler = new BrowserGraphCrawler({
-			projectRoot: rootDir,
-			compileModule: (modulePath, variant) => bundler.compileModule(modulePath, variant),
-			isStylesheet: () => false,
-		});
+		const crawler = createGraph(rootDir, bundler, () => false);
 
 		expect((await crawler.crawl([{ path: script }])).unreadable).toHaveLength(1);
 		fs.writeFileSync(flag, 'good');
@@ -332,7 +340,7 @@ describe('BrowserGraphCrawler', () => {
 
 		const result = await crawl(rootDir, [script], { contributors: [contributor] });
 
-		expect(result.modules).toContain(guide);
+		expect([...result.modules.keys()]).toContain(guide);
 		expect(sourceLabels(result, 'src')).toEqual(['md-lib']);
 	});
 
@@ -347,7 +355,7 @@ describe('BrowserGraphCrawler', () => {
 
 		const result = await crawl(rootDir, [script]);
 
-		expect(result.modules).toEqual([script]);
+		expect([...result.modules.keys()]).toEqual([script]);
 	});
 });
 

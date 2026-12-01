@@ -21,7 +21,7 @@ import { HmrManager } from '../shared/hmr/hmr-manager.ts';
 import { ProjectWatcher } from '../../watchers/project-watcher.ts';
 import { entryWatcherOwnsConfig } from '../../dev/development-restart.ts';
 import { attachNodeHttpWebSocketUpgrades } from '../shared/ws/node-http-websocket-upgrades.ts';
-import { collectBrowserGraphEntryFiles } from '../../dev/transform-server/dev-browser-graph-crawler.ts';
+import { collectBrowserGraphEntryFiles } from '../../dev/transform-server/dev-browser-module-graph.ts';
 
 export type DevSessionOptions = {
 	appConfig: EcoPagesAppConfig;

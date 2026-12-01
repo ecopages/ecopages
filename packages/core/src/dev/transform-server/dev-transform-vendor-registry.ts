@@ -890,21 +890,22 @@ export class DevTransformVendorRegistry {
 	}
 
 	/**
-	 * Writes every known specifier and directory pair, except those of entries the graph's committed build has an
-	 * error for.
+	 * Writes every known specifier and directory pair, except those of entries that failed alone while others built.
 	 *
 	 * @remarks
-	 * A failing entry would make the next start's first build fail and isolate every entry again before it answers.
-	 * An import of it still reaches the graph when a module that imports it is crawled or served. A graph with no
-	 * build yet keeps every entry. The write is synchronous so it finishes before the build's waiters resume; a failed
-	 * write only costs the next process its seed, so it is logged at debug level.
+	 * Such an entry would make the next start's first build fail and isolate every entry again before it answers; an
+	 * import of it still reaches the graph when a module that imports it is crawled or served. A graph that failed as
+	 * a whole keeps every entry, its first build included: the failure can be transient, such as one during an
+	 * install, and dropping the entries would cost the next start its seed. The write is synchronous so it finishes
+	 * before the build's waiters resume; a failed write only costs the next process its seed, so it is logged at debug
+	 * level.
 	 */
 	private persistEntries(): void {
 		const persisted: PersistedVendorEntries = {
 			version: VENDOR_ENTRIES_VERSION,
 			entries: [...this.graphs.values()].flatMap((graph) =>
 				[...graph.entries.values()]
-					.filter((entry) => !graph.current?.errors.has(entry.entryPath))
+					.filter((entry) => !graph.failed.has(entry.entryPath))
 					.flatMap((entry) => entry.sources.map((source) => ({ ...source, conditions: graph.key }))),
 			),
 		};

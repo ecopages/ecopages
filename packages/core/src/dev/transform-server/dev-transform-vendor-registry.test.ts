@@ -810,25 +810,58 @@ describe('DevTransformVendorRegistry', () => {
 	it.each([
 		['the only entry of its graph', ['bad-lib']],
 		['one of entries that all fail alone', ['bad-lib', 'worse-lib']],
-	])('does not persist an entry that fails as %s', async (_case, names) => {
-		const { rootDir, modules } = createAppRoot('dev-transform-vendor-persist-failed-alone');
-		for (const name of names) {
+	])(
+		'keeps persisting an entry that fails as %s, since a failure of the whole graph can be transient',
+		async (_case, names) => {
+			const { rootDir, modules } = createAppRoot('dev-transform-vendor-persist-failed-alone');
+			for (const name of names) {
+				writePackage(
+					path.join(modules, name),
+					name,
+					{ type: 'module', module: 'index.js' },
+					{ 'index.js': "export { missing } from './missing.js';\n" },
+				);
+			}
+			vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const registry = new DevTransformVendorRegistry({ appConfig: config });
+
+			await Promise.allSettled(names.map((name) => registry.resolveVendorUrl(name)));
+
+			const persisted = fs.readFileSync(
+				path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json'),
+				'utf8',
+			);
+			for (const name of names) expect(persisted).toContain(name);
+		},
+	);
+
+	it('keeps the seeded entries persisted when the first build of the graph fails as a whole', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-persist-first-failure');
+		for (const name of ['first-lib', 'second-lib']) {
 			writePackage(
 				path.join(modules, name),
 				name,
 				{ type: 'module', module: 'index.js' },
-				{ 'index.js': "export { missing } from './missing.js';\n" },
+				{ 'index.js': `export const marker = '${name}-code';\n` },
 			);
 		}
-		vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
 		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
-		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const previous = new DevTransformVendorRegistry({ appConfig: config });
+		await Promise.all(['first-lib', 'second-lib'].map((name) => previous.resolveVendorUrl(name)));
+		vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
 
-		await Promise.allSettled(names.map((name) => registry.resolveVendorUrl(name)));
+		const restarted = new DevTransformVendorRegistry({
+			appConfig: config,
+			resolveVendorBundlePlugins: async () => {
+				throw new Error('transient install failure');
+			},
+		});
+		await restarted.prebuildGraphs();
 
-		const file = path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json');
-		const persisted = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
-		for (const name of names) expect(persisted).not.toContain(name);
+		const persisted = fs.readFileSync(path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json'), 'utf8');
+		expect(persisted).toContain('first-lib');
+		expect(persisted).toContain('second-lib');
 	});
 
 	it('does not seed an entry whose importer directory no longer exists', async () => {
@@ -1209,9 +1242,9 @@ describe('DevTransformVendorRegistry', () => {
 
 		expect([...(await readVendorGraph(registry, [builtUrl])).values()].join('\n')).toContain('built-lib-code');
 		const entriesFile = path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json');
-		/** The committed build has no output for the new entry, so it is not written for the next start to seed. */
+		/** The graph failed as a whole, which can be transient, so the new entry stays in the next start's seed. */
 		expect(fs.readFileSync(entriesFile, 'utf8')).toContain('built-lib');
-		expect(fs.readFileSync(entriesFile, 'utf8')).not.toContain('new-lib');
+		expect(fs.readFileSync(entriesFile, 'utf8')).toContain('new-lib');
 
 		const retries = vi.spyOn(BrowserBundleService.prototype, 'bundle');
 		await expect(registry.resolveVendorUrl('new-lib')).rejects.toThrow(/transient/);

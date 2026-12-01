@@ -71,7 +71,7 @@ afterEach(async () => {
 });
 
 describe('PrefetchManager', () => {
-	it('requests prefetched HTML with low network priority', async () => {
+	it('requests HTML prefetched without a hover with low network priority', async () => {
 		const prefetchManager = new PrefetchManager({ strategy: 'hover' });
 
 		await prefetchManager.prefetch(new URL('/prefetch-priority', window.location.href).href);
@@ -80,6 +80,15 @@ describe('PrefetchManager', () => {
 			new URL('/prefetch-priority', window.location.href).href,
 			expect.objectContaining({ priority: 'low' }),
 		);
+	});
+
+	it('requests the HTML of a hovered link with the default network priority', async () => {
+		startManager(`<a id="hovered" href="${destination('hovered')}">Hovered</a>`, { delay: 0 });
+
+		await userEvent.hover(link('hovered'));
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+
+		expect(fetchSpy.mock.calls[0]?.[1]).not.toHaveProperty('priority');
 	});
 
 	describe('eager', () => {

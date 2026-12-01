@@ -17,8 +17,9 @@ export type FetchNavigationPageOptions = {
 	 * @remarks
 	 * A navigation fetch that starts while the prefetch is still in flight waits for it and then reads the cache,
 	 * so a hover and the click that follows make one request for a page whose response allows reuse. A response
-	 * that forbids reuse is never kept, so the navigation then fetches the page itself. A prefetch a newer fetch
-	 * of the same URL has overtaken stores nothing.
+	 * that forbids reuse is never kept, so the navigation then fetches the page itself. A `low` priority prefetch
+	 * is background work, such as a link scrolled into view, and a navigation never waits for it: the request
+	 * would keep its low priority. A prefetch a newer fetch of the same URL has overtaken stores nothing.
 	 */
 	prefetch?: boolean;
 };
@@ -198,8 +199,8 @@ function storeFetchedHtml(requestedUrl: URL, html: string, finalUrl: URL, header
  * and returned but not cached, and any copy held for its URLs is dropped, so the next navigation to that URL
  * fetches it again, a `prefetch` included. A copy older than the positive `max-age` of its response counts as
  * missing, so a page sent with `{ revalidate: N }` is fetched again once N seconds have passed. A navigation
- * fetch that finds a prefetch of its URL still in flight waits for it first, and one that bypasses the cache does
- * not wait.
+ * fetch that finds a prefetch of its URL still in flight waits for it first, unless the prefetch has `low`
+ * priority, and one that bypasses the cache does not wait.
  */
 export async function fetchNavigationPage(
 	href: string | URL,
@@ -207,6 +208,10 @@ export async function fetchNavigationPage(
 ): Promise<FetchedNavigationPage | null> {
 	const requestedUrl = new URL(href, window.location.href);
 	const requestCacheKey = getCacheKey(requestedUrl);
+
+	if (options.prefetch && options.priority === 'low') {
+		return loadNavigationPage(requestedUrl, options);
+	}
 
 	if (options.prefetch) {
 		const load = loadNavigationPage(requestedUrl, options);

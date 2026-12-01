@@ -289,6 +289,8 @@ To disable prefetching entirely, set `prefetch: false`.
 | `hover`    | Prefetches only when the user hovers over a link.                                                                   |
 | `viewport` | Prefetches links as soon as they enter the viewport using IntersectionObserver.                                     |
 
+A hover or focus prefetch is sent with the browser's default priority, because a click may follow at once, and a click that comes while it is in flight waits for it instead of requesting the page again. A viewport prefetch, or one started with `router.prefetch()`, is sent with low priority, and a click never waits for it.
+
 #### Priority images
 
 A prefetch also warms the images the page marks as critical, so its largest element does not start loading after the click: the `<link rel="preload" as="image">` elements in the head and the `<img fetchpriority="high">` elements in the body, the first two in that order. They are requested at low priority and once each, unless a load fails. `srcset`, `sizes` and `<picture>` sources are honored, so the browser warms the candidate this device will use. Lazy and unmarked images are never requested, and nothing is added to the document, so the browser has no unused preload to warn about.

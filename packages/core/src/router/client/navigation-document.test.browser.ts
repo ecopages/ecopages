@@ -390,6 +390,31 @@ describe('shared navigation document loading', () => {
 				expect(fetchMock).toHaveBeenCalledOnce();
 			});
 
+			it('does not make a navigation wait for a low-priority prefetch', async () => {
+				let release!: () => void;
+				const gate = new Promise<void>((resolve) => {
+					release = resolve;
+				});
+				let visit = 0;
+				const fetchMock = vi.fn(async () => {
+					visit += 1;
+					const current = visit;
+					if (current === 1) await gate;
+					return new Response(`<html><body>visit ${current}</body></html>`, {
+						headers: { 'Content-Type': 'text/html', 'Cache-Control': 'public, max-age=60' },
+					});
+				});
+				vi.stubGlobal('fetch', fetchMock);
+
+				const prefetch = fetchNavigationPage(href, { prefetch: true, priority: 'low' });
+				const page = await fetchNavigationPage(href);
+				release();
+				await prefetch;
+
+				expect(page?.html).toContain('visit 2');
+				expect(fetchMock).toHaveBeenCalledTimes(2);
+			});
+
 			it('fetches for itself when the prefetch it waited for failed', async () => {
 				const fetchMock = vi
 					.fn()

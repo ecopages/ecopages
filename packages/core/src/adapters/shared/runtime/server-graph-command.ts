@@ -37,6 +37,37 @@ function resolveCliConfig(): string {
 	return configFile;
 }
 
+/** Where the config graphs of the builds of the config in `configDir` go, one folder per build. */
+function configGraphCacheDir(configDir: string): string {
+	return path.join(configDir, 'node_modules/.cache/ecopages-config');
+}
+
+function isProcessAlive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === 'EPERM';
+	}
+}
+
+/**
+ * Removes the config graph folders of builds whose process is gone.
+ *
+ * @remarks
+ * Each build names its folder after its process id and removes it when it is done; a build that was killed, as a
+ * `SIGKILL` does, leaves it behind. The folder of a build that still runs, such as another copy of the project that
+ * shares this `node_modules`, stays.
+ */
+export function removeStaleConfigGraphs(cacheDir: string): void {
+	if (!fileSystem.exists(cacheDir)) return;
+	for (const entry of fileSystem.readdir(cacheDir)) {
+		const pid = Number.parseInt(entry.name, 10);
+		if (Number.isInteger(pid) && pid > 0 && isProcessAlive(pid)) continue;
+		fileSystem.remove(path.join(cacheDir, entry.name));
+	}
+}
+
 /**
  * Loads the config from a build of it alone that keeps every module's source `import.meta`: the config graph.
  *
@@ -86,7 +117,9 @@ async function loadConfigGraph(sourceConfig: string, outdir: string): Promise<Ec
  */
 export async function runServerGraphCommand(): Promise<void> {
 	const sourceConfig = resolveCliConfig();
-	const configGraphDir = path.join(path.dirname(sourceConfig), 'node_modules/.cache/ecopages-config', randomUUID());
+	const cacheDir = configGraphCacheDir(path.dirname(sourceConfig));
+	removeStaleConfigGraphs(cacheDir);
+	const configGraphDir = path.join(cacheDir, `${process.pid}-${randomUUID()}`);
 	try {
 		await buildFromConfigGraph(sourceConfig, configGraphDir);
 	} finally {

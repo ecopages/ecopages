@@ -3,7 +3,11 @@ import { tmpdir } from 'node:os';
 import { rolldown, type RolldownPlugin } from 'rolldown';
 import { afterEach, describe, expect, it } from 'vitest';
 import { path } from '@ecopages/file-system/path';
-import { createServerGraphPlugins, type ServerGraphBuildOptions } from './server-graph-plugins.ts';
+import {
+	createServerGraphPlugins,
+	SHARED_ENTRY_MODULES_MESSAGE,
+	type ServerGraphBuildOptions,
+} from './server-graph-plugins.ts';
 
 const roots: string[] = [];
 
@@ -27,6 +31,7 @@ function graphOptions(root: string, overrides: Partial<ServerGraphBuildOptions> 
 		buildId: 'build-1',
 		integrations: [{ name: 'kitajs', extensions: ['.kita.tsx'], compilesPageModules: false }],
 		entryGraph: new Set([path.join(root, 'app.ts')]),
+		routeEntries: () => [],
 		...overrides,
 	};
 }
@@ -79,20 +84,32 @@ afterEach(() => {
 });
 
 describe('createServerGraphPlugins', () => {
-	it("turns a view any module of the server entry's graph imports into a View Reference, apart from the real view", async () => {
+	function barrelApp(root: string): Record<string, string> {
+		write(root, 'views/card.kita.tsx', 'export default function Card() { return "card"; }\n');
+		write(root, 'components/index.ts', "export { default as Card } from '../views/card.kita.tsx';\n");
+		write(root, 'handler.ts', "import { Card } from './components/index.ts';\nexport const view = Card;\n");
+		write(root, 'app.ts', "import { view } from './handler.ts';\nexport default view;\n");
+		write(root, 'pages/index.ts', "import { Card } from '../components/index.ts';\nexport default Card;\n");
+		return { app: path.join(root, 'app.ts'), index: path.join(root, 'pages/index.ts') };
+	}
+
+	it('keeps a View Reference for a view only modules of the server entry import, apart from the real view', async () => {
 		const root = createRoot();
 		write(root, 'views/page.kita.tsx', 'export default function Page() { return "page"; }\n');
 		write(root, 'handler.ts', "import Page from './views/page.kita.tsx';\nexport const view = Page;\n");
 		write(root, 'app.ts', "import { view } from './handler.ts';\nexport default view;\n");
 		write(root, 'pages/index.ts', "import Page from '../views/page.kita.tsx';\nexport default Page;\n");
 		const views: string[] = [];
+		const shared: Array<ReadonlyMap<string, string>> = [];
 
 		const files = await buildGraph(
 			root,
 			{ app: path.join(root, 'app.ts'), index: path.join(root, 'pages/index.ts') },
 			graphOptions(root, {
 				entryGraph: new Set([path.join(root, 'app.ts'), path.join(root, 'handler.ts')]),
-				onViewReference: (file) => views.push(file),
+				routeEntries: () => [path.join(root, 'pages/index.ts')],
+				onEntryGraphView: (file) => views.push(file),
+				onSharedModules: (modules) => shared.push(modules),
 			}),
 		);
 
@@ -106,6 +123,96 @@ describe('createServerGraphPlugins', () => {
 		expect(route).toMatch(/from "\.\/views\/page\.kita-[^"]+\.mjs"/u);
 		expect([...files.keys()].filter((file) => /^views\/page\.kita-[^/]+\.mjs$/u.test(file))).toHaveLength(1);
 		expect(views).toEqual([path.join(root, 'views/page.kita.tsx')]);
+		expect(shared).toEqual([]);
+	});
+
+	it('stops the build before it emits anything when a route reaches a module of the entry graph, and names it', async () => {
+		const root = createRoot();
+		const input = barrelApp(root);
+		const shared: Array<ReadonlyMap<string, string>> = [];
+
+		await expect(
+			buildGraph(
+				root,
+				input,
+				graphOptions(root, {
+					entryGraph: new Set([
+						input.app!,
+						path.join(root, 'handler.ts'),
+						path.join(root, 'components/index.ts'),
+					]),
+					routeEntries: () => [input.index!],
+					onSharedModules: (modules) => shared.push(modules),
+				}),
+			),
+		).rejects.toThrow(SHARED_ENTRY_MODULES_MESSAGE);
+		expect(shared).toEqual([new Map([[path.join(root, 'components/index.ts'), input.index]])]);
+		expect(() => readdirSync(path.join(root, 'out'))).toThrow();
+	});
+
+	it('imports the real view in a module marked shared, such as a barrel a Page also imports', async () => {
+		const root = createRoot();
+		const input = barrelApp(root);
+		const views: string[] = [];
+
+		const files = await buildGraph(
+			root,
+			input,
+			graphOptions(root, {
+				entryGraph: new Set([
+					input.app!,
+					path.join(root, 'handler.ts'),
+					path.join(root, 'components/index.ts'),
+				]),
+				sharedModules: new Map([[path.join(root, 'components/index.ts'), input.index!]]),
+				routeEntries: () => [input.index!],
+				onEntryGraphView: (file) => views.push(file),
+			}),
+		);
+
+		expect(files.get(fileFor(files, 'components/index'))).toMatch(/from "\.\.\/views\/card\.kita-[^"]+\.mjs"/u);
+		expect([...files.values()].some((source) => source.includes('createViewReference('))).toBe(false);
+		expect(views).toEqual([path.join(root, 'views/card.kita.tsx')]);
+	});
+
+	it('names, as shared, a module a route reaches only through a view a shared module will import', async () => {
+		const root = createRoot();
+		write(root, 'views/badge.kita.tsx', 'export default function Badge() { return "badge"; }\n');
+		write(root, 'lib/helper.ts', "import Badge from '../views/badge.kita.tsx';\nexport const helper = Badge;\n");
+		write(root, 'lib/plain.ts', 'export const plain = 1;\n');
+		write(
+			root,
+			'views/card.kita.tsx',
+			"import '../lib/helper.ts';\nimport '../lib/plain.ts';\nexport default function Card() { return 'card'; }\n",
+		);
+		write(root, 'components/index.ts', "export { default as Card } from '../views/card.kita.tsx';\n");
+		write(
+			root,
+			'app.ts',
+			"import './lib/helper.ts';\nimport './lib/plain.ts';\nexport { Card } from './components/index.ts';\n",
+		);
+		write(root, 'pages/index.ts', "export { Card as default } from '../components/index.ts';\n");
+		const shared: Array<ReadonlyMap<string, string>> = [];
+
+		await expect(
+			buildGraph(
+				root,
+				{ app: path.join(root, 'app.ts'), index: path.join(root, 'pages/index.ts') },
+				graphOptions(root, {
+					entryGraph: new Set(
+						['app.ts', 'lib/helper.ts', 'lib/plain.ts', 'components/index.ts'].map((file) =>
+							path.join(root, file),
+						),
+					),
+					routeEntries: () => [path.join(root, 'pages/index.ts')],
+					onSharedModules: (modules) => shared.push(modules),
+				}),
+			),
+		).rejects.toThrow(SHARED_ENTRY_MODULES_MESSAGE);
+		expect([...shared[0]!.keys()].sort()).toEqual([
+			path.join(root, 'components/index.ts'),
+			path.join(root, 'lib/helper.ts'),
+		]);
 	});
 
 	it("collects the server entry's graph in scan mode, stopping at the views it imports", async () => {
@@ -130,6 +237,29 @@ describe('createServerGraphPlugins', () => {
 		});
 
 		expect(collected.sort()).toEqual([path.join(root, 'app.ts'), path.join(root, 'handler.ts')]);
+	});
+
+	it('fails, naming the module, the view and a route, when a shared module imports a view its Integration compiles itself', async () => {
+		const root = createRoot();
+		write(root, 'views/latest.html', '<h1>Latest</h1>\n');
+		write(root, 'components/index.ts', "export { default as Latest } from '../views/latest.html';\n");
+		write(root, 'app.ts', "export { Latest } from './components/index.ts';\n");
+		write(root, 'pages/index.ts', "export { Latest as default } from '../components/index.ts';\n");
+
+		await expect(
+			buildGraph(
+				root,
+				{ app: path.join(root, 'app.ts'), index: path.join(root, 'pages/index.ts') },
+				graphOptions(root, {
+					entryGraph: new Set([path.join(root, 'app.ts'), path.join(root, 'components/index.ts')]),
+					sharedModules: new Map([
+						[path.join(root, 'components/index.ts'), path.join(root, 'pages/index.ts')],
+					]),
+					routeEntries: () => [path.join(root, 'pages/index.ts')],
+					integrations: [{ name: 'html-pages', extensions: ['.html'], compilesPageModules: true }],
+				}),
+			),
+		).rejects.toThrow(/components\/index\.ts imports views\/latest\.html.*app\.ts.*pages\/index\.ts/su);
 	});
 
 	it('fails when a module outside the server entry graph imports a view its Integration compiles itself', async () => {

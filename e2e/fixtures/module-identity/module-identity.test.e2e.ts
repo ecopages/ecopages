@@ -67,3 +67,25 @@ test.describe('a view imported from a handler file', () => {
 		}
 	});
 });
+
+function readBarrelView(html: string): SharedViewState {
+	const match = html.match(/<pre id="barrel-view">([^<]*)<\/pre>/);
+	if (!match?.[1]) throw new Error(`The barrel view did not render:\n${html.slice(0, 500)}`);
+	return JSON.parse(match[1].replaceAll('&quot;', '"').replaceAll('&#34;', '"')) as SharedViewState;
+}
+
+test.describe('a view a barrel re-exports to a handler and a Page', () => {
+	test('renders through both, from one module', async ({ request, appOptions }) => {
+		const handlerResponse = await request.get('/barrel-handler');
+		const pageResponse = await request.get('/barrel');
+		expect(handlerResponse.status()).toBe(200);
+		expect(pageResponse.status()).toBe(200);
+		const viaHandler = readBarrelView(await handlerResponse.text());
+		const viaPage = readBarrelView(await pageResponse.text());
+
+		if (appOptions?.serve === 'moved-start') {
+			expect(viaHandler.instanceId).toBe(viaPage.instanceId);
+			expect([viaHandler.evaluations, viaPage.evaluations]).toEqual([1, 1]);
+		}
+	});
+});

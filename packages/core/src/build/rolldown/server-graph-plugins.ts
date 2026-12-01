@@ -1,5 +1,5 @@
 import MagicString from 'magic-string';
-import type { ModuleType, RolldownPlugin } from 'rolldown';
+import type { ModuleType, PluginContext, RolldownPlugin } from 'rolldown';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
@@ -19,9 +19,22 @@ export type ServerGraphBuildOptions = {
 	entryPath: string;
 	/**
 	 * The modules of the server entry's import graph, found by a scan of the entry that stops at views. A view any of
-	 * them imports becomes a View Reference.
+	 * them imports becomes a View Reference, unless the module is in `sharedModules`.
 	 */
 	entryGraph?: ReadonlySet<string>;
+	/**
+	 * The modules of `entryGraph` a route reaches too, each with one route that reaches it. They import real views,
+	 * since one ESM module cannot import both a reference and the view.
+	 */
+	sharedModules?: ReadonlyMap<string, string>;
+	/** Every entry but the server entry, read once the build has loaded its modules: routes, views, `ssr: true` scripts. */
+	routeEntries?: () => readonly string[];
+	/**
+	 * Called at the end of loading when a route reaches a module of `entryGraph` that `sharedModules` does not list.
+	 * The build then stops before it emits anything, with {@link SHARED_ENTRY_MODULES_MESSAGE}, and is run again
+	 * with those modules shared.
+	 */
+	onSharedModules?: (modules: ReadonlyMap<string, string>) => void;
 	/**
 	 * Scan mode: called with each module of the server entry's graph, and the build is only that scan. The plugins
 	 * are then the View Reference plugin, which keeps the scan from entering views, and the collector.
@@ -36,8 +49,11 @@ export type ServerGraphBuildOptions = {
 	 */
 	sourceConfig?: string;
 	integrations: readonly { name: string; extensions: readonly string[]; compilesPageModules: boolean }[];
-	/** Called with each view the entry imports, so the build can record the explicit views it must prepare. */
-	onViewReference?: (file: string) => void;
+	/**
+	 * Called with each view a module of the entry's graph imports, as a reference or not, so the build records every
+	 * view `ctx.render` or `app.static` may receive.
+	 */
+	onEntryGraphView?: (file: string) => void;
 	/**
 	 * Called with each `ssr: true` script emitted as an entry. Every module of the graph is an entry chunk, so the
 	 * build cannot tell these from the build output.
@@ -46,6 +62,10 @@ export type ServerGraphBuildOptions = {
 };
 
 const VIEW_REFERENCE_PREFIX = '\0ecopages:view-ref:';
+
+/** The error a build stops with when it found shared modules, so the caller runs it again with them shared. */
+export const SHARED_ENTRY_MODULES_MESSAGE =
+	'ecopages: a route reaches modules of the server entry graph; building again with them shared.';
 
 /** Entry names whose output files keep a fixed name, so launchers and the deploy manifest can find them. */
 export const FIXED_SERVER_GRAPH_ENTRY_FILES: Readonly<Record<string, string>> = {
@@ -102,27 +122,76 @@ function parserLanguage(moduleType: ModuleType): (typeof PARSER_LANGUAGES)[numbe
 }
 
 /**
- * Turns the views the server entry's import graph imports into View References, as development does.
+ * Walks the module graph from every route entry and returns each module of `importsView` it reaches, with the
+ * route that reached it first; `referenceFile` turns a View Reference id into the view it stands for.
+ */
+function findRouteReachedModules(
+	context: Pick<PluginContext, 'getModuleIds' | 'getModuleInfo'>,
+	routes: readonly string[],
+	importsView: ReadonlySet<string>,
+	referenceFile: (id: string) => string | undefined,
+): Map<string, string> {
+	const idByFile = new Map<string, string>();
+	for (const id of context.getModuleIds()) {
+		if (!id.startsWith('\0')) idByFile.set(realpathOf(fromRolldownModuleId(id)), id);
+	}
+	const toFile = (id: string) => realpathOf(referenceFile(id) ?? fromRolldownModuleId(id));
+	const found = new Map<string, string>();
+	const visited = new Set<string>();
+	for (const route of routes.map(realpathOf)) {
+		const pending = [route];
+		for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
+			if (visited.has(file)) continue;
+			visited.add(file);
+			if (importsView.has(file)) found.set(file, route);
+			const id = idByFile.get(file);
+			const info = id ? context.getModuleInfo(id) : null;
+			if (info) pending.push(...[...info.importedIds, ...info.dynamicallyImportedIds].map(toFile));
+		}
+	}
+	return found;
+}
+
+/**
+ * Turns the views `app.ts`'s own modules import into View References.
  *
  * @remarks
- * A view any module of `entryGraph` imports, at any depth, becomes a reference, so a handler file can import the
- * views it renders. The reference is a virtual module of its own, `\0ecopages:view-ref:<root-relative path>`, so it
- * is never the same module as the view: a Page that imports the same file as its Layout gets the real view, and the
- * view is emitted once, as its own chunk, which the module loader finds. A view whose Integration compiles Pages
- * itself (HTML Pages) has no module to emit; a module outside the entry's graph that imports one fails the build,
- * naming both files. In scan mode every module the scan reaches is in the entry's graph.
+ * A module of `entryGraph`, the server entry's graph that a scan found by stopping at views, imports its views as
+ * references, so `app.ts` and its handlers keep view code out of their own modules, as on 0.10.3. The reference is a
+ * virtual module of its own, `\0ecopages:view-ref:<root-relative path>`, never the same module as the view; the view
+ * is emitted once, as its own chunk, which the module loader finds.
+ *
+ * A route may reach a module of `entryGraph` too, such as a barrel a Page and a handler both import. One ESM module
+ * cannot import both a reference and the view, so such a module imports the real view, which `ctx.render` accepts.
+ * Which modules those are is known only once every module is loaded: at `buildEnd` the plugin walks the module graph
+ * from every route entry, reading a reference as an edge to its view, since that is the import a shared module will
+ * have. It names each module of `entryGraph` that imports a view, is reached, and is not in `sharedModules` (a
+ * module that imports no view behaves the same either way), and stops the build before anything is emitted; the caller builds once more with those modules shared, and that second walk must find nothing
+ * new. A view whose Integration compiles Pages itself (HTML Pages) has no module: a shared module or a route that
+ * imports one fails the build, naming the files.
  */
 function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPlugin {
 	const entryPath = realpathOf(options.entryPath);
-	const entryGraph = options.entryGraph ? new Set([...options.entryGraph].map(realpathOf)) : undefined;
-	const inEntryGraph = (file: string) =>
-		options.scanEntryGraph !== undefined || file === entryPath || entryGraph?.has(file) === true;
+	const scanning = options.scanEntryGraph !== undefined;
+	const entryGraph = new Set([entryPath, ...[...(options.entryGraph ?? [])].map(realpathOf)]);
+	const shared = new Map([...(options.sharedModules ?? [])].map(([module, route]) => [realpathOf(module), route]));
 	const integrations = collectViewIntegrations(options.integrations);
 	const compilesPageModules = new Set(
 		options.integrations
 			.filter((integration) => integration.compilesPageModules)
 			.map((integration) => integration.name),
 	);
+	const importsView = new Set<string>();
+	const relative = (file: string) => path.relative(options.appRoot, file);
+	const referenceFile = (id: string) =>
+		id.startsWith(VIEW_REFERENCE_PREFIX)
+			? path.resolve(options.appRoot, id.slice(VIEW_REFERENCE_PREFIX.length))
+			: undefined;
+	const viewOwnerOf = (file: string) => {
+		if (isExemptFromViewReference(file, { entryPath, appRoot: options.appRoot })) return undefined;
+		const owner = findViewOwner(integrations, file);
+		return owner && isViewModule(file, fileSystem.readFileSync(file)) ? owner : undefined;
+	};
 	return {
 		name: 'ecopages-server-graph-view-references',
 		resolveId: {
@@ -133,32 +202,44 @@ function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPl
 				const resolved = await this.resolve(source, importer, { ...extra, skipSelf: true });
 				if (!resolved || resolved.external) return null;
 				const file = path.resolve(fromRolldownModuleId(resolved.id).split('?')[0]!);
-				if (isExemptFromViewReference(file, { entryPath, appRoot: options.appRoot })) return null;
-				const owner = findViewOwner(integrations, file);
-				if (!owner || !isViewModule(file, fileSystem.readFileSync(file))) return null;
-				if (inEntryGraph(importerPath))
-					return `${VIEW_REFERENCE_PREFIX}${path.relative(options.appRoot, file)}`;
-				if (compilesPageModules.has(owner.name)) {
-					this.error(
-						`${path.relative(options.appRoot, importerPath)} imports ${path.relative(options.appRoot, file)}, a view its Integration compiles itself, which only the server entry and the modules it imports can import. Import it from ${path.relative(options.appRoot, entryPath)} or a module it imports, where it becomes a View Reference.`,
-					);
-				}
-				return null;
+				const owner = viewOwnerOf(file);
+				if (!owner) return null;
+				const inEntryGraph = scanning || entryGraph.has(importerPath);
+				if (inEntryGraph) importsView.add(importerPath);
+				const route = shared.get(importerPath);
+				if (inEntryGraph && !route) return `${VIEW_REFERENCE_PREFIX}${relative(file)}`;
+				if (inEntryGraph) options.onEntryGraphView?.(file);
+				if (!compilesPageModules.has(owner.name)) return null;
+				this.error(
+					route
+						? `${relative(importerPath)} imports ${relative(file)}, a view its Integration compiles itself, but both ${relative(entryPath)} and the route ${relative(route)} reach ${relative(importerPath)}, so it cannot be a View Reference. Import the view from a module only ${relative(entryPath)} reaches.`
+						: `${relative(importerPath)} imports ${relative(file)}, a view its Integration compiles itself, which only the server entry and the modules it imports can import. Import it from ${relative(entryPath)} or a module it imports, where it becomes a View Reference.`,
+				);
 			},
 		},
 		load(id) {
-			if (!id.startsWith(VIEW_REFERENCE_PREFIX)) return null;
-			const file = path.resolve(options.appRoot, id.slice(VIEW_REFERENCE_PREFIX.length));
+			const file = referenceFile(id);
+			if (!file) return null;
 			const owner = findViewOwner(integrations, file);
-			if (options.scanEntryGraph) {
-				return {
-					code: viewReferenceModuleSource(file, owner?.name, options.appRoot),
-					moduleSideEffects: false,
-				};
+			if (!scanning) {
+				options.onEntryGraphView?.(file);
+				if (!owner || !compilesPageModules.has(owner.name)) this.emitFile({ type: 'chunk', id: file });
 			}
-			options.onViewReference?.(file);
-			if (!owner || !compilesPageModules.has(owner.name)) this.emitFile({ type: 'chunk', id: file });
 			return { code: viewReferenceModuleSource(file, owner?.name, options.appRoot), moduleSideEffects: false };
+		},
+		buildEnd(error) {
+			if (scanning || error || !options.routeEntries) return;
+			const found = findRouteReachedModules(this, options.routeEntries(), importsView, referenceFile);
+			found.delete(entryPath);
+			for (const module of shared.keys()) found.delete(module);
+			if (found.size === 0) return;
+			if (options.sharedModules) {
+				this.error(
+					`ecopages: building with the shared modules found ${[...found.keys()].map(relative).join(', ')} shared as well; the server graph build is not deterministic.`,
+				);
+			}
+			options.onSharedModules?.(found);
+			this.error(SHARED_ENTRY_MODULES_MESSAGE);
 		},
 	};
 }

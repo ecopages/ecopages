@@ -16,7 +16,8 @@ import {
 } from '../app-build-manifest-runtime.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { findIntegrationForFile } from '../../plugins/find-integration-for-file.ts';
-import { buildOrThrow } from '../runtime/build-queue.ts';
+import { requireBuildQueue } from '../runtime/build-queue.ts';
+import { assertBuildSucceeded } from '../build-log.ts';
 import { scanRolldownBuild } from '../rolldown/rolldown-build-adapter.ts';
 import { realpathOfDirectory } from '../preserve-import-meta-transform.ts';
 import { createServerBuildRequest, type ServerBuildRequestInput } from '../runtime/build-request-policy.ts';
@@ -166,6 +167,7 @@ async function scanServerEntryGraph(
 	outdir: string,
 ): Promise<Set<string>> {
 	const entryGraph = new Set<string>();
+	appLogger.debugTime('serverEntryGraphScan');
 	await scanRolldownBuild(
 		createServerBuildRequest(appConfig, {
 			entrypoints: { app: path.resolve(serverEntry.entryPath) },
@@ -177,7 +179,7 @@ async function scanServerEntryGraph(
 				scanEntryGraph: (file) => entryGraph.add(file),
 			},
 		}),
-	);
+	).finally(() => appLogger.debugTimeEnd('serverEntryGraphScan'));
 	return entryGraph;
 }
 
@@ -187,6 +189,11 @@ function createServerGraphBuildInput(
 	configEntry: string | undefined,
 	outdir: string,
 	entryGraph: ReadonlySet<string>,
+	scope: {
+		routeEntries: () => readonly string[];
+		sharedModules?: ReadonlyMap<string, string>;
+		onSharedModules: (modules: ReadonlyMap<string, string>) => void;
+	},
 	reported: { views: Set<string>; ssrScripts: Set<string> },
 ): Omit<ServerBuildRequestInput, 'entrypoints'> {
 	return {
@@ -199,10 +206,11 @@ function createServerGraphBuildInput(
 			buildId: ensureProductionBuildId(appConfig),
 			integrations: serverGraphIntegrations(appConfig),
 			entryGraph,
+			...scope,
 			sourceConfig: configEntry
 				? path.relative(realpathOfDirectory(outdir), fileSystem.realpath(configEntry))
 				: undefined,
-			onViewReference: (file: string) => reported.views.add(file),
+			onEntryGraphView: (file: string) => reported.views.add(file),
 			onSsrScriptEntry: (file: string) => reported.ssrScripts.add(file),
 		},
 	};
@@ -225,31 +233,46 @@ async function emitRolldownServerModules(
 		entryRecord[createSafeGraphEntryKey(entryPath, appConfig.rootDir)] = entryPath;
 	}
 	const ssrScripts = new Set<string>();
-	const graphInput = serverEntry
-		? createServerGraphBuildInput(
-				appConfig,
-				serverEntry,
-				namedEntries['eco.config'],
+	const entryGraph = serverEntry ? await scanServerEntryGraph(appConfig, serverEntry, outdir) : undefined;
+	const entryPath = serverEntry ? path.resolve(serverEntry.entryPath) : undefined;
+	const routeEntries = () => [
+		...Object.values(entryRecord).filter((file) => path.resolve(file) !== entryPath),
+		...ssrScripts,
+	];
+	let foundShared: ReadonlyMap<string, string> | undefined;
+	const buildGraph = (sharedModules?: ReadonlyMap<string, string>) => {
+		views.clear();
+		ssrScripts.clear();
+		return requireBuildQueue(appConfig).build(
+			createServerBuildRequest(appConfig, {
+				entrypoints: entryRecord,
 				outdir,
-				await scanServerEntryGraph(appConfig, serverEntry, outdir),
-				{ views, ssrScripts },
-			)
-		: {};
+				splitting: true,
+				preserveModules: true,
+				preserveModulesRoot: appConfig.rootDir,
+				naming: '[name]-[hash].[ext]',
+				ssrScriptEntries: true,
+				...(serverEntry && entryGraph
+					? createServerGraphBuildInput(
+							appConfig,
+							serverEntry,
+							namedEntries['eco.config'],
+							outdir,
+							entryGraph,
+							{ routeEntries, sharedModules, onSharedModules: (modules) => (foundShared = modules) },
+							{ views, ssrScripts },
+						)
+					: {}),
+			}),
+			'build',
+		);
+	};
 
 	appLogger.debugTime('pagesUnifiedGraphBuild');
-	const buildOptions = createServerBuildRequest(appConfig, {
-		entrypoints: entryRecord,
-		outdir,
-		splitting: true,
-		preserveModules: true,
-		preserveModulesRoot: appConfig.rootDir,
-		naming: '[name]-[hash].[ext]',
-		ssrScriptEntries: true,
-		...graphInput,
-	});
-	const buildResult = await buildOrThrow(appConfig, buildOptions, 'Pages unified graph build failed').finally(() =>
-		appLogger.debugTimeEnd('pagesUnifiedGraphBuild'),
-	);
+	let buildResult = await buildGraph();
+	if (!buildResult.success && foundShared) buildResult = await buildGraph(foundShared);
+	appLogger.debugTimeEnd('pagesUnifiedGraphBuild');
+	assertBuildSucceeded(buildResult, 'Pages unified graph build failed');
 
 	return collectEmittedServerModules(
 		appConfig,

@@ -16,13 +16,13 @@ sources:
 
 # Dev server
 
-In `ecopages dev` every browser module has exactly one URL. The dev transform server compiles a source module when a render registers it or the browser asks for it, and serves it at a URL derived from its path, while bare package imports go to a vendor graph that holds every package of a page's browser modules before the page's HTML goes out. Production reaches the same rule by emitting hashed chunks once per app; see [Build pipeline](/dev/build-pipeline).
+In `ecopages dev` every browser module has exactly one URL. The dev transform server compiles a source module the first time something needs it: the startup crawl of the Browser Scripts, a render that registers it, or a browser request, and serves it at a URL derived from its path, while bare package imports go to a vendor graph that holds every package of a page's browser modules before the page's HTML goes out. Production reaches the same rule by emitting hashed chunks once per app; see [Build pipeline](/dev/build-pipeline).
 
 The rule exists because browsers key ES modules by URL: two URLs for one file are two module instances.
 
 ## The transform server
 
-`DevTransformServer` (`dev/transform-server/dev-transform-server.ts`) serves browser ESM on demand during `ecopages dev`. The HMR manager owns one instance and registers into it every module that needs a browser URL: page and island modules an Integration hydrates (React calls `registerEntrypoint` for a Page and `registerEntrypoints` once for all the island files of a page), and every bundled file script, which the file-script processor sends to the HMR manager instead of bundling while HMR is on.
+`DevTransformServer` (`dev/transform-server/dev-transform-server.ts`) serves browser ESM during `ecopages dev`. The HMR manager owns one instance and registers into it every module that needs a browser URL: page and island modules an Integration hydrates (React calls `registerEntrypoint` for a Page and `registerEntrypoints` once for all the island files of a page), and every bundled file script, which the file-script processor sends to the HMR manager instead of bundling while HMR is on.
 
 Registration computes the URL and crawls the module's closure, as [the vendor graph](#the-vendor-graph) describes, so the vendor graph holds its packages before the render sends HTML.
 

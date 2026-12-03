@@ -71,6 +71,40 @@ describe('createReactRefreshPlugin', () => {
 		expect(code).not.toContain('"LABEL"');
 	});
 
+	it('registers each top-level eco.component by its binding, and an exported default one as default', async () => {
+		const code = await compile(
+			'/app/src/components/card.tsx',
+			`import { eco } from '@ecopages/core';
+import { useState, type ReactNode } from 'react';
+export const Card = eco.component<{}, ReactNode>({
+	render: () => {
+		const [count, setCount] = useState(0);
+		return <button onClick={() => setCount(count + 1)}>{count}</button>;
+	},
+});
+const Inner = eco.component({ render: () => <span /> });
+export default eco.component({ render: () => <Inner /> });
+`,
+		);
+
+		expect(code).toContain('__ecoRefreshComponent(eco.component, import.meta.url, "Card")({');
+		expect(code).toContain('__ecoRefreshComponent(eco.component, import.meta.url, "Inner")({');
+		expect(code).toContain('__ecoRefreshComponent(eco.component, import.meta.url, "default")({');
+		expect(code).toMatch(/render: _s\(\(\) => \{/u);
+	});
+
+	it('leaves other eco factories, and an eco.component inside an expression, to the Page update', async () => {
+		const code = await compile(
+			'/app/src/components/shell.tsx',
+			`import { eco } from '@ecopages/core';
+export const Shell = eco.layout({ render: ({ children }) => <main>{children}</main> });
+export const kit = { Badge: eco.component({ render: () => <b /> }) };
+`,
+		);
+
+		expect(code).not.toContain('__ecoRefreshComponent(');
+	});
+
 	it('takes the JSX runtime a pragma names', async () => {
 		const code = await compile(
 			'/app/src/components/preact.tsx',

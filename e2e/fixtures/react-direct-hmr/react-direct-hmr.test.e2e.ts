@@ -9,6 +9,7 @@ const PAGE_FILE = 'src/pages/index.tsx';
 const HMR_TIMEOUT_MS = 15_000;
 const CLICKER_FILE = 'src/components/clicker.tsx';
 const LABELED_CLICKER_FILE = 'src/components/labeled-clicker.tsx';
+const ECO_CLICKER_FILE = 'src/components/eco-clicker.tsx';
 
 type MarkedWindow = Window & { __beforeEdit__?: boolean };
 
@@ -106,7 +107,7 @@ test.describe('React Fast Refresh in a React Page without a router @hmr', () => 
 	const sources = new Map<string, string>();
 
 	test.beforeAll(({ app }) => {
-		for (const file of [CLICKER_FILE, LABELED_CLICKER_FILE]) {
+		for (const file of [CLICKER_FILE, LABELED_CLICKER_FILE, ECO_CLICKER_FILE]) {
 			sources.set(file, fs.readFileSync(path.join(app.dir, file), 'utf-8'));
 		}
 	});
@@ -122,6 +123,7 @@ test.describe('React Fast Refresh in a React Page without a router @hmr', () => 
 		}
 		await expect(page.getByTestId('clicker')).toHaveText(/^Clicks \d+$/u, { timeout: HMR_TIMEOUT_MS });
 		await expect(page.getByTestId('labeled-clicker')).toHaveText(/^Presses \d+$/u, { timeout: HMR_TIMEOUT_MS });
+		await expect(page.getByTestId('eco-clicker')).toHaveText(/^Hits \d+$/u, { timeout: HMR_TIMEOUT_MS });
 		await expect(page.locator(`#${BUILD_ERROR_OVERLAY_ID}`)).toHaveCount(0, { timeout: HMR_TIMEOUT_MS });
 	});
 
@@ -163,6 +165,31 @@ test.describe('React Fast Refresh in a React Page without a router @hmr', () => 
 		);
 
 		await expect(button).toHaveText('Taps 0', { timeout: HMR_TIMEOUT_MS });
+		await expectSameDocument(page);
+	});
+
+	test('applies an edit to an eco.component in place and keeps its state', async ({ page, app }) => {
+		const button = await openWithClicks(page, 'eco-clicker', 'Hits');
+
+		edit(app, ECO_CLICKER_FILE, (source) => source.replace('Hits {hits}', 'Strikes {hits}'));
+
+		await expect(button).toHaveText('Strikes 2', { timeout: HMR_TIMEOUT_MS });
+		await expectSameDocument(page);
+	});
+
+	test('remounts an eco.component whose hooks changed', async ({ page, app }) => {
+		const button = await openWithClicks(page, 'eco-clicker', 'Hits');
+
+		edit(app, ECO_CLICKER_FILE, (source) =>
+			source
+				.replace(
+					'const [hits, setHits] = useState(0);',
+					"const [hits, setHits] = useState(0);\n\t\tconst [suffix] = useState('');",
+				)
+				.replace('Hits {hits}', 'Strikes {hits}{suffix}'),
+		);
+
+		await expect(button).toHaveText('Strikes 0', { timeout: HMR_TIMEOUT_MS });
 		await expectSameDocument(page);
 	});
 

@@ -33,6 +33,29 @@ export function register(type: unknown, moduleUrl: string, name: string): void {
 }
 
 /**
+ * Wraps a component factory, `eco.component`, so the component it returns is registered as the component `name`
+ * that the module at `moduleUrl` declares.
+ *
+ * @remarks
+ * The factory returns a new function that calls the `render` of its options, so the hooks run in that function's
+ * render while the refresh transform signs `render`. The component's signature takes `render` as its one custom hook,
+ * which gives it the hooks of `render`: an edit that keeps them keeps the component's state, one that changes them
+ * remounts it.
+ */
+export function withComponentRegistration<Options extends { render?: unknown }, Component>(
+	factory: (options: Options) => Component,
+	moduleUrl: string,
+	name: string,
+): (options: Options) => Component {
+	return (options) => {
+		const component = factory(options);
+		register(component, moduleUrl, name);
+		RefreshRuntime.setSignature(component, '', false, () => [options.render]);
+		return component;
+	};
+}
+
+/**
  * Makes the module at `moduleUrl` take its hot updates through React Refresh; each evaluation calls it once its
  * exports are initialized.
  *
@@ -85,7 +108,18 @@ async function refreshModule(modulePath: string, url: string): Promise<boolean> 
 	return true;
 }
 
+/**
+ * @remarks
+ * A component registered with React Refresh counts whatever its name, such as one `eco.component` returns, which
+ * {@link withComponentRegistration} registers.
+ */
 function exportsOnlyComponents(moduleExports: Record<string, unknown>): boolean {
 	const values = Object.values(moduleExports);
-	return values.length > 0 && values.every((value) => RefreshRuntime.isLikelyComponentType(value));
+	return (
+		values.length > 0 &&
+		values.every(
+			(value) =>
+				RefreshRuntime.isLikelyComponentType(value) || RefreshRuntime.getFamilyByType(value) !== undefined,
+		)
+	);
 }

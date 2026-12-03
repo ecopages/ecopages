@@ -1,7 +1,7 @@
 import RefreshRuntime from 'react-refresh/runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getHmrHandlers } from '../../../../../core/src/hmr/client/hmr-handler-registry.ts';
-import { acceptModule } from './refresh-runtime.ts';
+import { acceptModule, withComponentRegistration } from './refresh-runtime.ts';
 
 /** A module URL the browser can import, holding `source`; the fragment keeps each URL apart. */
 function moduleUrl(source: string, version: number): string {
@@ -60,6 +60,27 @@ describe('acceptModule', () => {
 		await expect(handler!(moduleUrl('export const useCard = () => null;', 2))).resolves.toBe(false);
 	});
 
+	it('refreshes a module whose exports are components registered with React Refresh', async () => {
+		const performReactRefresh = vi.spyOn(RefreshRuntime, 'performReactRefresh').mockReturnValue(null);
+		const source = (version: number) =>
+			`export const Card = (() => { const component = () => ${version}; return component; })();`;
+		const running = moduleUrl(source(1), 1);
+		const next = moduleUrl(source(2), 2);
+		RefreshRuntime.register(
+			((await import(/* @vite-ignore */ running)) as { Card: unknown }).Card,
+			'registered-card Card',
+		);
+		RefreshRuntime.register(
+			((await import(/* @vite-ignore */ next)) as { Card: unknown }).Card,
+			'registered-card Card',
+		);
+		acceptModule(running);
+		const [handler] = getHmrHandlers(running);
+
+		await expect(handler!(next)).resolves.toBe(true);
+		expect(performReactRefresh).toHaveBeenCalledOnce();
+	});
+
 	it('brings the head in line with the server render of the page once it refreshes', async () => {
 		vi.spyOn(RefreshRuntime, 'performReactRefresh').mockReturnValue(null);
 		const fetchPage = serveHead(`<link rel="stylesheet" href="${FIXTURE_STYLESHEET}">`);
@@ -91,5 +112,48 @@ describe('acceptModule', () => {
 		acceptModule(moduleUrl('export function Badge() { return null; }', 1));
 
 		expect(getHmrHandlers(first)).toHaveLength(1);
+	});
+});
+
+describe('withComponentRegistration', () => {
+	type Options = { render: () => unknown };
+
+	/** A factory like `eco.component`: it returns a new function that calls `render`. */
+	const factory = (options: Options) => () => options.render();
+
+	/** A render function signed with the hooks `key`, as the refresh transform signs one. */
+	function signedRender(key: string): () => unknown {
+		const render = () => null;
+		RefreshRuntime.createSignatureFunctionForTransform()(render, key);
+		return render;
+	}
+
+	function declare(version: number, hooksKey: string): unknown {
+		return withComponentRegistration(
+			factory,
+			`/assets/__eco_dev__/components/eco-card.js?t=${version}`,
+			'EcoCard',
+		)({ render: signedRender(hooksKey) });
+	}
+
+	it('registers each version of a component in the family of its module and name', () => {
+		const first = declare(1, 'useState{[count, setCount](0)}');
+		const second = declare(2, 'useState{[count, setCount](0)}');
+
+		expect(RefreshRuntime.getFamilyByType(first)).toBeDefined();
+		expect(RefreshRuntime.getFamilyByType(second)).toBe(RefreshRuntime.getFamilyByType(first));
+		expect([...(RefreshRuntime.performReactRefresh()?.updatedFamilies ?? [])]).toContain(
+			RefreshRuntime.getFamilyByType(first),
+		);
+	});
+
+	it('gives a component the hooks of its render, so a change of hooks resets its state', () => {
+		const first = declare(3, 'useState{[count, setCount](0)}');
+		RefreshRuntime.performReactRefresh();
+		declare(4, "useState{[count, setCount](0)}\nuseState{[suffix]('')}");
+
+		expect([...(RefreshRuntime.performReactRefresh()?.staleFamilies ?? [])]).toContain(
+			RefreshRuntime.getFamilyByType(first),
+		);
 	});
 });

@@ -10,7 +10,7 @@ import {
 	toRerunScriptActivation,
 } from '../../client/navigation-scripts/index.ts';
 import { getNavigationScriptIdentity } from '../../client/navigation-scripts/identity.ts';
-import { ECO_PERSIST_ATTRIBUTE } from '../../client/navigation-attributes.ts';
+import { ECO_HMR_HREF_ATTRIBUTE, ECO_PERSIST_ATTRIBUTE } from '../../client/navigation-attributes.ts';
 
 export type NavigationHeadUpdate = {
 	scriptActivations: ScriptActivation[];
@@ -43,9 +43,17 @@ function resolveMetaElementKey(element: Element): string | null {
 	return identity ? `meta:${identity.toLowerCase()}` : null;
 }
 
+/**
+ * The `href` that names a link: the one the server rendered, also for a stylesheet the HMR client refreshed.
+ */
+function resolveLinkHref(element: Element): string {
+	const serverHref = element.getAttribute(ECO_HMR_HREF_ATTRIBUTE);
+	return serverHref === null ? (element as HTMLLinkElement).href : new URL(serverHref, element.baseURI).href;
+}
+
 function resolveLinkElementKey(element: Element): string | null {
 	const rel = element.getAttribute('rel')?.toLowerCase() ?? '';
-	const href = (element as HTMLLinkElement).href;
+	const href = resolveLinkHref(element);
 	if (!href) return null;
 	if (rel === 'icon' || rel === 'shortcut icon') return 'link:icon';
 	if (rel === 'canonical') return 'link:canonical';
@@ -110,15 +118,25 @@ function syncHeadElement(current: Element, incoming: Element): void {
 	if (current.tagName === 'TITLE' || current.tagName === 'STYLE') {
 		current.textContent = incoming.textContent;
 	}
-	syncAttributes(current, incoming);
+	syncAttributes(
+		current,
+		incoming,
+		current.hasAttribute(ECO_HMR_HREF_ATTRIBUTE) ? ['href', ECO_HMR_HREF_ATTRIBUTE] : [],
+	);
 }
 
-function syncAttributes(current: Element, incoming: Element): void {
+/**
+ * @param kept - The attributes `current` keeps as they are, such as the `href` of a stylesheet the HMR client
+ * refreshed, which names a newer version than the incoming one.
+ */
+function syncAttributes(current: Element, incoming: Element, kept: readonly string[] = []): void {
 	const incomingNames = new Set(Array.from(incoming.attributes, (attribute) => attribute.name));
 	for (const attribute of Array.from(current.attributes)) {
-		if (!incomingNames.has(attribute.name)) current.removeAttribute(attribute.name);
+		if (!incomingNames.has(attribute.name) && !kept.includes(attribute.name))
+			current.removeAttribute(attribute.name);
 	}
 	for (const attribute of Array.from(incoming.attributes)) {
+		if (kept.includes(attribute.name)) continue;
 		if ((incoming.tagName === 'LINK' || incoming.tagName === 'BASE') && attribute.name === 'href') {
 			const href = (incoming as HTMLLinkElement).href;
 			if ((current as HTMLLinkElement).href !== href) current.setAttribute('href', href);

@@ -1,6 +1,7 @@
 import { afterAll, expect, it, vi } from 'vitest';
 import { BUILD_ERROR_OVERLAY_ID } from './build-error-overlay.ts';
 import { registerHmrHandler } from './hmr-handler-registry.ts';
+import { ECO_HMR_HREF_ATTRIBUTE } from '../../client/navigation-attributes.ts';
 
 class FakeSocket {
 	static readonly instances: FakeSocket[] = [];
@@ -123,5 +124,27 @@ it('refreshes only the stylesheet link at the href a css-update names', async ()
 		expect(links[1]!.getAttribute('href')).toBe('/assets/b/my style.css');
 	} finally {
 		for (const link of links) link.remove();
+	}
+});
+
+it('marks a stylesheet it refreshes with the href the server rendered, however often it refreshes it', async () => {
+	vi.spyOn(console, 'log').mockImplementation(() => undefined);
+	vi.stubGlobal('WebSocket', FakeSocket);
+	await import('./hmr-runtime.ts');
+	const socket = FakeSocket.instances[0]!;
+	const href = '/packages/core/src/router/client/navigation-head.fixture.css';
+	const link = document.createElement('link');
+	link.rel = 'stylesheet';
+	link.setAttribute('href', href);
+	document.head.append(link);
+
+	try {
+		socket.receive({ type: 'css-update', path: href });
+		socket.receive({ type: 'css-update', path: href });
+
+		expect(new URL(link.href).searchParams.has('t')).toBe(true);
+		expect(link.getAttribute(ECO_HMR_HREF_ATTRIBUTE)).toBe(href);
+	} finally {
+		link.remove();
 	}
 });

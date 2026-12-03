@@ -24,12 +24,26 @@ export type ServerGraph = {
 	sourceConfig?: string;
 };
 
-/** The graph record a graph-local module passes, with forward slashes and no trailing separator. */
-export function normalizeServerGraph(graph: ServerGraph): ServerGraph {
+/**
+ * Where a graph-local module finds its graph, as the module computes it from its own URL.
+ *
+ * @remarks
+ * The module holds no path of the machine that built it, and no path in native form: core turns this into a
+ * {@link ServerGraph} ({@link serverGraphAt}).
+ */
+export type ServerGraphLocation = {
+	/** The `file:` URL of the graph's directory. */
+	url: string;
+	/** The source config, relative to the graph's directory, or absolute when it has no relative form. */
+	sourceConfig?: string;
+};
+
+/** The graph at `location`, with the paths in the form of `@ecopages/file-system/path`. */
+export function serverGraphAt(location: ServerGraphLocation): ServerGraph {
+	const dir = path.resolve(path.fromFileUrl(location.url));
 	return {
-		dir: path.fromNative(graph.dir).replace(/\/$/u, ''),
-		buildId: graph.buildId,
-		sourceConfig: graph.sourceConfig && path.fromNative(graph.sourceConfig),
+		dir,
+		sourceConfig: location.sourceConfig === undefined ? undefined : path.resolve(dir, location.sourceConfig),
 	};
 }
 

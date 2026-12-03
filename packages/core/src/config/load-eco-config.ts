@@ -4,9 +4,10 @@ import { finalizeEcoPagesConfig } from './assembly/finalize-config.ts';
 import { resolveEcoConfigPath, resolveEcoConfigPathFromServerBundle } from './resolve-eco-config-path.ts';
 import {
 	assertServerGraphDirectories,
-	normalizeServerGraph,
 	peekPreparedServerGraphApp,
+	serverGraphAt,
 	type ServerGraph,
+	type ServerGraphLocation,
 } from '../deployment/server-graph.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import type {
@@ -111,7 +112,7 @@ export async function loadEcoPagesConfigFromServerBundle(
 }
 
 /**
- * The `loadEcoPagesConfig()` of an app that runs from the emitted server graph `graph`.
+ * The `loadEcoPagesConfig()` of an app that runs from the emitted server graph at `location`.
  *
  * @remarks
  * Not for app code: the graph build binds every `loadEcoPagesConfig` its modules import to this function and their
@@ -123,10 +124,10 @@ export async function loadEcoPagesConfigFromServerBundle(
  * `ecopages start` or in a host outside the CLI, it loads the graph's `eco.config.mjs` with those directories.
  */
 export async function loadEcoPagesConfigFromServerGraph(
-	graph: ServerGraph,
+	location: ServerGraphLocation,
 	options: LoadEcoPagesConfigOptions = {},
 ): Promise<EcoPagesAppConfig> {
-	const ownGraph = normalizeServerGraph(graph);
+	const ownGraph = serverGraphAt(location);
 	const cwd = resolveLoaderCwd(options.cwd);
 	const prepared = peekPreparedServerGraphApp(ownGraph.dir);
 	if (prepared) {

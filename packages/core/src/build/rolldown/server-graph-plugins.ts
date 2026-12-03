@@ -346,9 +346,10 @@ function createEntryGraphCollectorPlugin(collect: (file: string) => void): Rolld
  * @remarks
  * Each import of `@ecopages/core/create-app` or `@ecopages/core/config`, under any key core publishes for them
  * ({@link serverGraphBoundSpecifiers}), resolves to a graph-local module that re-exports it, with the function replaced by one that hands the graph to its bound form
- * (`createAppFromServerGraph`, `loadEcoPagesConfigFromServerGraph`): its directory, read from the module's own emitted
- * URL, so it holds wherever the graph moves, and its source config, a path from the graph's directory that
- * `path.resolve` reads, so a `#` in a folder name or a config on another Windows drive survives. The URL climbs from the chunk's own file to the
+ * (`createAppFromServerGraph`, `loadEcoPagesConfigFromServerGraph`): the `file:` URL of its directory, read from the
+ * module's own emitted URL, so it holds wherever the graph moves, and its source config, a path from the graph's
+ * directory, so a `#` in a folder name or a config on another Windows drive survives. Core turns both into paths
+ * (`serverGraphAt`), so the module names no path in native form. The URL climbs from the chunk's own file to the
  * output root, inserted when that one chunk renders, after every transform. The module's source is the same in
  * every build of the same project, so its file name is stable.
  *
@@ -356,20 +357,16 @@ function createEntryGraphCollectorPlugin(collect: (file: string) => void): Rolld
  * process, each read their own graph from the module that created them, with no launcher or process state.
  */
 function createServerGraphBindingPlugin(options: ServerGraphBuildOptions): RolldownPlugin {
-	const sourceConfig = options.sourceConfig
-		? `resolve(fileURLToPath(root), ${JSON.stringify(options.sourceConfig)})`
-		: 'undefined';
+	const sourceConfig =
+		options.sourceConfig === undefined ? '' : `, sourceConfig: ${JSON.stringify(options.sourceConfig)}`;
 	const boundSpecifiers = serverGraphBoundSpecifiers(options.appRoot);
 	const moduleSource = (name: BindingName) => {
 		const { exported, bound } = SERVER_GRAPH_BINDINGS[name];
 		const specifier = canonicalSpecifier(name);
 		return [
-			"import { resolve } from 'node:path';",
-			"import { fileURLToPath } from 'node:url';",
 			`import { ${bound} } from ${JSON.stringify(specifier)};`,
 			`export * from ${JSON.stringify(specifier)};`,
-			`const root = ${GRAPH_ROOT_URL_PLACEHOLDER};`,
-			`const graph = { dir: fileURLToPath(root), sourceConfig: ${sourceConfig} };`,
+			`const graph = { url: ${GRAPH_ROOT_URL_PLACEHOLDER}${sourceConfig} };`,
 			`export function ${exported}(options) {`,
 			`\treturn ${bound}(graph, options);`,
 			'}',
@@ -401,7 +398,7 @@ function createServerGraphBindingPlugin(options: ServerGraphBuildOptions): Rolld
 			return {
 				code: code.replaceAll(
 					GRAPH_ROOT_URL_PLACEHOLDER,
-					`new URL(${JSON.stringify(`${toRoot}/`)}, import.meta.url)`,
+					`new URL(${JSON.stringify(`${toRoot}/`)}, import.meta.url).href`,
 				),
 				map: null,
 			};

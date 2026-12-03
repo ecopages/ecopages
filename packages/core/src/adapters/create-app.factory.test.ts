@@ -59,7 +59,7 @@ describe('createApp initialization', () => {
 
 		await expect(
 			createAppFromServerGraph(
-				{ dir: '/app/dist/server', sourceConfig: '/app/eco.config.ts' },
+				{ url: path.toFileUrl(path.resolve('/app/dist/server/')).href, sourceConfig: '../../eco.config.ts' },
 				{ userConfig: { rootDir: '/app' } },
 			),
 		).rejects.toThrow(/createApp\(\{ userConfig \}\).*eco\.config\.ts/su);
@@ -72,19 +72,20 @@ describe('createApp initialization', () => {
 			await import('../deployment/server-graph.ts');
 		const { createAppFromServerGraph } = await import('./create-app.ts');
 		const rootDir = path.resolve('/app');
-		const graph = { dir: `${rootDir}/dist/server`, sourceConfig: `${rootDir}/eco.config.ts` };
-		registerPreparedServerGraphApp(graph.dir, { rootDir, distDir: 'dist', workDir: '.eco' } as never);
+		const graphDir = path.join(rootDir, 'dist/server');
+		const graph = { url: path.toFileUrl(graphDir).href, sourceConfig: '../../eco.config.ts' };
+		registerPreparedServerGraphApp(graphDir, { rootDir, distDir: 'dist', workDir: '.eco' } as never);
 
 		try {
 			const created = createAppFromServerGraph(graph, {
 				appConfig: { rootDir, distDir: 'out', workDir: '.eco' } as never,
 			});
 			await expect(created).rejects.toThrow(
-				`createApp({ appConfig }) sets distDir to ${rootDir}/out, but ${rootDir}/eco.config.ts sets ${rootDir}/dist,`,
+				`createApp({ appConfig }) sets distDir to ${path.join(rootDir, 'out')}, but ${path.join(rootDir, 'eco.config.ts')} sets ${path.join(rootDir, 'dist')},`,
 			);
 			await expect(created).rejects.toThrow('Set distDir in eco.config.ts');
 		} finally {
-			takePreparedServerGraphApp(graph.dir);
+			takePreparedServerGraphApp(graphDir);
 		}
 	});
 

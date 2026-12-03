@@ -5,9 +5,10 @@ import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { parseCliArgs } from '../utils/parse-cli-args.ts';
 import {
 	assertServerGraphDirectories,
-	normalizeServerGraph,
+	serverGraphAt,
 	takePreparedServerGraphApp,
 	type ServerGraph,
+	type ServerGraphLocation,
 } from '../deployment/server-graph.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import {
@@ -129,7 +130,7 @@ export async function createApp(options: EcopagesAppOptions = {}): Promise<Ecopa
 }
 
 /**
- * The `createApp()` of an app that runs from the emitted server graph `graph`.
+ * The `createApp()` of an app that runs from the emitted server graph at `location`.
  *
  * @remarks
  * Not for app code: the graph build binds every `createApp` its modules import to this function and their own graph
@@ -139,10 +140,10 @@ export async function createApp(options: EcopagesAppOptions = {}): Promise<Ecopa
  * `appConfig` passed then must build into the folders the config file sets ({@link assertServerGraphDirectories}).
  */
 export async function createAppFromServerGraph(
-	graph: ServerGraph,
+	location: ServerGraphLocation,
 	options: EcopagesAppOptions = {},
 ): Promise<EcopagesApp> {
-	const ownGraph = normalizeServerGraph(graph);
+	const ownGraph = serverGraphAt(location);
 	const prepared = takePreparedServerGraphApp(ownGraph.dir);
 	if (prepared && !options.appConfig) assertCliConfigChoice(options, ownGraph);
 	if (prepared && options.appConfig && options.appConfig !== prepared) {

@@ -531,7 +531,7 @@ describe('loadEcoPagesConfigFromServerGraph', () => {
 
 		await expect(
 			loadEcoPagesConfigFromServerGraph(
-				{ dir: graphDir, sourceConfig: configPath },
+				{ url: path.toFileUrl(graphDir).href, sourceConfig: configPath },
 				{ cwd: tempDir, directories: { distDir: 'out', workDir: '.eco' } },
 			),
 		).rejects.toThrow(
@@ -544,7 +544,7 @@ describe('loadEcoPagesConfigFromServerGraph', () => {
 
 		await expect(
 			loadEcoPagesConfigFromServerGraph(
-				{ dir: graphDir, sourceConfig: configPath },
+				{ url: path.toFileUrl(graphDir).href, sourceConfig: configPath },
 				{ cwd: tempDir, directories: { distDir: 'dist', workDir: '.work' } },
 			),
 		).rejects.toThrow(/sets workDir to .*\.work.*Set workDir in eco\.config\.ts/su);
@@ -554,7 +554,7 @@ describe('loadEcoPagesConfigFromServerGraph', () => {
 		const prepared = await prepareBuild();
 
 		const appConfig = await loadEcoPagesConfigFromServerGraph(
-			{ dir: graphDir, sourceConfig: configPath },
+			{ url: path.toFileUrl(graphDir).href, sourceConfig: configPath },
 			{ cwd: tempDir, directories: { distDir: path.join(tempDir, 'dist'), workDir: '.eco' } },
 		);
 
@@ -563,7 +563,7 @@ describe('loadEcoPagesConfigFromServerGraph', () => {
 
 	it('applies directories when no build prepared the app, as for a host outside the CLI', async () => {
 		const appConfig = await loadEcoPagesConfigFromServerGraph(
-			{ dir: graphDir, sourceConfig: configPath },
+			{ url: path.toFileUrl(graphDir).href, sourceConfig: configPath },
 			{ cwd: tempDir, directories: { distDir: 'out', workDir: '.work' } },
 		);
 

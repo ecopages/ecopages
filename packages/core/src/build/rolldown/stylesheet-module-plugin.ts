@@ -56,19 +56,19 @@ function collectSideEffectStylesheetImports(
 }
 
 /**
- * Whether every entry that reaches `importer` delivers `cssFile`; an entry `deliveredByEntry` does not list takes
- * `fallback`.
+ * Whether every entry that reaches the module `start` delivers `cssFile`; an entry `deliveredByEntry` does not list
+ * takes `fallback`. `start` is a Rolldown module id, and no module means no entry reaches it.
  */
 function everyEntryDeliversCss(
 	context: Pick<PluginContext, 'getModuleInfo'>,
-	importer: string,
+	start: string | undefined,
 	cssFile: string,
 	deliveredByEntry: ReadonlyMap<string, ReadonlySet<string>>,
 	fallback: ReadonlySet<string> | undefined,
 	canonical: (file: string) => string,
 ): boolean {
 	const seen = new Set<string>();
-	const pending = [importer];
+	const pending = start === undefined ? [] : [start];
 	let reachedEntry = false;
 	for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
 		if (seen.has(id)) continue;
@@ -83,6 +83,19 @@ function everyEntryDeliversCss(
 		pending.push(...info.importers, ...info.dynamicImporters);
 	}
 	return reachedEntry;
+}
+
+/**
+ * Each module id of the build by the file it names, in the form of {@link fromRolldownModuleId}.
+ *
+ * @remarks
+ * A `resolveId` hook may receive its importer with forward slashes on Windows, while Rolldown keys the module by its
+ * own id, with backslashes, so the importer is looked up by the file it names.
+ */
+function moduleIdsByFile(context: Pick<PluginContext, 'getModuleIds'>): Map<string, string> {
+	const ids = new Map<string, string>();
+	for (const id of context.getModuleIds()) ids.set(fromRolldownModuleId(id), id);
+	return ids;
 }
 
 /**
@@ -159,9 +172,13 @@ export function createStylesheetModulePlugin(
 		source: string;
 		fromPackage: boolean;
 	}> = [];
-	const everyEntryDelivers = (context: Pick<PluginContext, 'getModuleInfo'>, importer: string, cssFile: string) =>
+	const everyEntryDelivers = (
+		context: Pick<PluginContext, 'getModuleInfo'>,
+		start: string | undefined,
+		cssFile: string,
+	) =>
 		deliveredByEntry !== undefined &&
-		everyEntryDeliversCss(context, importer, cssFile, deliveredByEntry, delivered, canonical);
+		everyEntryDeliversCss(context, start, cssFile, deliveredByEntry, delivered, canonical);
 	const reachesPage = (importerFile: string, cssFile: string | undefined) =>
 		delivered
 			? cssFile !== undefined && delivered.has(canonical(cssFile))
@@ -204,9 +221,10 @@ export function createStylesheetModulePlugin(
 			},
 		},
 		buildEnd() {
+			const idsByFile = perEntryChecks.length > 0 ? moduleIdsByFile(this) : undefined;
 			for (const check of perEntryChecks) {
-				if (check.cssFile !== undefined && everyEntryDelivers(this, check.importer, canonical(check.cssFile)))
-					continue;
+				const start = idsByFile?.get(fromRolldownModuleId(check.importer));
+				if (check.cssFile !== undefined && everyEntryDelivers(this, start, canonical(check.cssFile))) continue;
 				report(
 					check.fromPackage
 						? createUndeliverablePackageCssModuleError(appRoot, check.importerFile, check.source)

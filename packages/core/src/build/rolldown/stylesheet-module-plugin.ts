@@ -207,25 +207,11 @@ export function createStylesheetModulePlugin(
 			for (const check of perEntryChecks) {
 				if (check.cssFile !== undefined && everyEntryDelivers(this, check.importer, canonical(check.cssFile)))
 					continue;
-				const error = check.fromPackage
-					? createUndeliverablePackageCssModuleError(appRoot, check.importerFile, check.source)
-					: createUndeliverableCssModuleError(appRoot, check.importerFile, check.source);
-				const entries: string[] = [];
-				const seen = new Set<string>();
-				const pending = [check.importer];
-				for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
-					if (seen.has(id)) continue;
-					seen.add(id);
-					const info = this.getModuleInfo(id);
-					if (!info) {
-						entries.push(`no module info: ${id}`);
-						continue;
-					}
-					if (info.isEntry) entries.push(`entry: ${id} as ${canonical(fromRolldownModuleId(id))}`);
-					pending.push(...info.importers, ...info.dynamicImporters);
-				}
-				error.message += `\n[windows diagnostic] importer: ${check.importer}\ncssFile: ${check.cssFile} as ${check.cssFile && canonical(check.cssFile)}\n${entries.join('\n')}\ndelivered: ${JSON.stringify([...(delivered ?? [])])}\nbyEntry: ${JSON.stringify([...(deliveredByEntry ?? [])].map(([entry, list]) => [entry, [...list]]))}`;
-				report(error);
+				report(
+					check.fromPackage
+						? createUndeliverablePackageCssModuleError(appRoot, check.importerFile, check.source)
+						: createUndeliverableCssModuleError(appRoot, check.importerFile, check.source),
+				);
 			}
 			for (const { importerFile, cssFile, source } of unreachedAppCssModules) {
 				if (reachesPage(importerFile, cssFile)) continue;

@@ -1,13 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { applyServerHead } from './server-document.ts';
+import { cacheNavigationHtml, DEV_PAGE_REFETCH_HEADER, getCachedNavigationHtml } from '@ecopages/core/client';
+import { BUILD_ERROR_OVERLAY_ID } from '../../../../../core/src/hmr/client/build-error-overlay.ts';
+import { resetBuildErrors } from '../../../../../core/src/hmr/client/build-error-presentation.ts';
+import { refetchServerRender } from './server-document.ts';
+
+const FIRST_STYLESHEET = '/packages/core/src/router/client/navigation-head.fixture.css';
+const SECOND_STYLESHEET = '/packages/core/src/router/client/navigation-head-order.fixture.css';
 
 type MarkedDocument = { dataset: DOMStringMap };
 
-function parseDocument(head: string): Document {
-	return new DOMParser().parseFromString(
-		`<!DOCTYPE html><html><head>${head}</head><body></body></html>`,
-		'text/html',
-	);
+function page(head: string): string {
+	return `<!DOCTYPE html><html><head>${head}</head><body></body></html>`;
+}
+
+function htmlResponse(html: string): Response {
+	return new Response(html, { headers: { 'content-type': 'text/html' } });
 }
 
 /** A classic script that counts its runs on the root element. */
@@ -16,38 +23,111 @@ function countingScript(name: string): string {
 	return `<script src="data:text/javascript,${encodeURIComponent(source)}"></script>`;
 }
 
+function stylesheetPaths(): string[] {
+	return [...document.head.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].map(
+		(link) => new URL(link.href).pathname,
+	);
+}
+
 afterEach(() => {
 	document.head.replaceChildren();
 	delete document.documentElement.dataset.kept;
 	delete document.documentElement.dataset.added;
+	resetBuildErrors();
 	vi.restoreAllMocks();
 });
 
-describe('applyServerHead', () => {
+describe('refetchServerRender', () => {
+	it('refetches the open page past the HTTP cache, the page cache and the navigation cache', async () => {
+		cacheNavigationHtml(window.location.href, page('<title>Stale</title>'));
+		const fetchPage = vi.spyOn(window, 'fetch').mockResolvedValue(htmlResponse(page('<title>Fresh</title>')));
+
+		await expect(refetchServerRender()).resolves.toMatchObject({ status: 'applied' });
+
+		const [url, init] = fetchPage.mock.calls[0]!;
+		expect(url).toBe(window.location.href);
+		expect(init?.cache).toBe('no-store');
+		expect(new Headers(init?.headers).has(DEV_PAGE_REFETCH_HEADER)).toBe(true);
+		expect(getCachedNavigationHtml(window.location.href)).toBeNull();
+		expect(document.title).toBe('Fresh');
+	});
+
+	it('refetches once for the updates of one batch', async () => {
+		const fetchPage = vi.spyOn(window, 'fetch').mockImplementation(async () => htmlResponse(page('')));
+
+		const outcomes = await Promise.all([refetchServerRender(), refetchServerRender()]);
+
+		expect(fetchPage).toHaveBeenCalledOnce();
+		expect(outcomes[0]).toEqual(outcomes[1]);
+	});
+
+	it('aborts a refetch a newer update supersedes, and never applies its older response', async () => {
+		const responses: Array<{ signal: AbortSignal; respond: (html: string) => void }> = [];
+		vi.spyOn(window, 'fetch').mockImplementation(
+			(_url, init) =>
+				new Promise<Response>((resolve) => {
+					responses.push({ signal: init!.signal!, respond: (html) => resolve(htmlResponse(html)) });
+				}),
+		);
+
+		const older = refetchServerRender();
+		await vi.waitFor(() => expect(responses).toHaveLength(1));
+		const newer = refetchServerRender();
+		await vi.waitFor(() => expect(responses).toHaveLength(2));
+		expect(responses[0]!.signal.aborted).toBe(true);
+
+		responses[1]!.respond(page(`<link rel="stylesheet" href="${SECOND_STYLESHEET}">`));
+		await newer;
+		responses[0]!.respond(page(`<link rel="stylesheet" href="${FIRST_STYLESHEET}">`));
+		const [olderOutcome, newerOutcome] = await Promise.all([older, newer]);
+
+		expect(olderOutcome).toEqual(newerOutcome);
+		expect(stylesheetPaths()).toEqual([SECOND_STYLESHEET]);
+	});
+
+	it('keeps the page and shows the error when the refetch fails, and the next update tries again', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		document.title = 'Before the edit';
+		const fetchPage = vi
+			.spyOn(window, 'fetch')
+			.mockResolvedValueOnce(new Response('render failed', { status: 500 }))
+			.mockResolvedValueOnce(htmlResponse(page('<title>After the fix</title>')));
+
+		await expect(refetchServerRender()).resolves.toEqual({ status: 'failed' });
+		expect(document.title).toBe('Before the edit');
+		expect(document.getElementById(BUILD_ERROR_OVERLAY_ID)?.textContent).toContain('500');
+
+		await expect(refetchServerRender()).resolves.toMatchObject({ status: 'applied' });
+		expect(fetchPage).toHaveBeenCalledTimes(2);
+		expect(document.title).toBe('After the fix');
+	});
+
 	it('runs a script the head of the server render gains, once, and not one the page already has', async () => {
 		const root = document.documentElement as unknown as MarkedDocument;
-		await expect(applyServerHead(parseDocument(countingScript('kept')))).resolves.toBe(true);
-		await vi.waitFor(() => expect(root.dataset.kept).toBe('1'));
+		vi.spyOn(window, 'fetch')
+			.mockResolvedValueOnce(htmlResponse(page(countingScript('kept'))))
+			.mockResolvedValueOnce(htmlResponse(page(`${countingScript('kept')}${countingScript('added')}`)));
 
-		await expect(
-			applyServerHead(parseDocument(`${countingScript('kept')}${countingScript('added')}`)),
-		).resolves.toBe(true);
+		await refetchServerRender();
+		await vi.waitFor(() => expect(root.dataset.kept).toBe('1'));
+		await refetchServerRender();
 
 		await vi.waitFor(() => expect(root.dataset.added).toBe('1'));
 		expect(root.dataset.kept).toBe('1');
 	});
 
-	it('changes nothing and answers false when the head cannot change in place', async () => {
-		const first = '/packages/core/src/router/client/navigation-head.fixture.css';
-		const second = '/packages/core/src/router/client/navigation-head-order.fixture.css';
-		document.head.innerHTML = `<link rel="stylesheet" href="${first}" data-eco-persist><link rel="stylesheet" href="${second}">`;
+	it('changes nothing and answers reload when the head cannot change in place', async () => {
+		document.head.innerHTML = `<link rel="stylesheet" href="${FIRST_STYLESHEET}" data-eco-persist><link rel="stylesheet" href="${SECOND_STYLESHEET}">`;
 		const before = document.head.innerHTML;
-
-		await expect(
-			applyServerHead(
-				parseDocument(`<link rel="stylesheet" href="${second}"><link rel="stylesheet" href="${first}">`),
+		vi.spyOn(window, 'fetch').mockResolvedValue(
+			htmlResponse(
+				page(
+					`<link rel="stylesheet" href="${SECOND_STYLESHEET}"><link rel="stylesheet" href="${FIRST_STYLESHEET}">`,
+				),
 			),
-		).resolves.toBe(false);
+		);
+
+		await expect(refetchServerRender()).resolves.toEqual({ status: 'reload' });
 		expect(document.head.innerHTML).toBe(before);
 	});
 });

@@ -1,7 +1,7 @@
 import type { PageHydrationOptions, PageRoot } from './page-hydration.ts';
 import { readPageDataDocument, type PageData } from '../page-data-reader.ts';
 import { resolvePageComponent } from './page-hydration-module.ts';
-import { applyServerHead, fetchServerDocument } from './server-document.ts';
+import { refetchServerRender } from './server-document.ts';
 
 type PageWindowRuntime = {
 	navigation?: {
@@ -68,21 +68,21 @@ async function applyRouterHmrUpdate<TRouter>(
 }
 
 /**
- * Renders the new Page from the server render of the current URL, which a direct update fetches since no router does.
+ * Renders the new Page from the server render of the current URL, which a direct update refetches since no router
+ * does ({@link refetchServerRender}).
  *
  * @remarks
- * The fetched document serves three things:
+ * The refetched document serves three things:
+ * - its head, merged before the render, since an edit can change the Page's Dependencies;
  * - the server HTML of the Page's Foreign Subtrees, which their boundaries read. An edit can change a Foreign Child's
  *   props, so the boundary has no HTML in the live document, and the live boundary of a hydrated custom element no
  *   longer holds its declarative shadow root. The parsed document keeps the `<template shadowrootmode>` of each, as a
  *   client navigation's does;
  * - the Page's props, and its module URL when the page data carries one, since an edit can change what `props`
- *   returns and the live `__ECO_PAGE_DATA__` still holds the old values;
- * - its head, applied before the render, since an edit can change the Page's Dependencies. A head that cannot change
- *   in place reloads the document.
+ *   returns and the live `__ECO_PAGE_DATA__` still holds the old values.
  *
- * A response that is not a page, such as a server render error, throws, so the update is not applied and the next
- * edit retries it.
+ * A head that cannot change in place reloads the document. A failed refetch keeps the page and shows its error, so
+ * the update is not applied and the next edit retries it.
  */
 async function applyDirectHmrRender<TRouter>(
 	options: PageHydrationOptions<TRouter>,
@@ -93,18 +93,17 @@ async function applyDirectHmrRender<TRouter>(
 ): Promise<void> {
 	const isStale = () => !getRuntime().react?.pageRoot || !isCurrentMountGeneration(generation) || isSuperseded();
 	if (isStale()) return;
-	const fetchedDocument = await fetchServerDocument();
-	if (isStale()) return;
-	const pageData = readPageDataDocument<TRouter>(fetchedDocument);
-	if (!(await applyServerHead(fetchedDocument))) {
+	const refetch = await refetchServerRender();
+	if (refetch.status === 'reload') {
 		window.location.reload();
 		return;
 	}
 	const activeRoot = getRuntime().react?.pageRoot;
-	if (!activeRoot || isStale()) return;
+	if (refetch.status === 'failed' || !activeRoot || isStale()) return;
+	const pageData = readPageDataDocument<TRouter>(refetch.document);
 	setPageState(options, pageData);
 	const runtime = getRuntime();
-	if (runtime.page) runtime.page.document = fetchedDocument;
+	if (runtime.page) runtime.page.document = refetch.document;
 	activeRoot.render(options.createTree(nextPage, pageData));
 	console.log(`[ecopages] ${options.isMdx ? 'MDX' : 'React'} component updated`);
 }

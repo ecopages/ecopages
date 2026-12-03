@@ -1,6 +1,8 @@
 import RefreshRuntime from 'react-refresh/runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getHmrHandlers } from '../../../../../core/src/hmr/client/hmr-handler-registry.ts';
+import { BUILD_ERROR_OVERLAY_ID } from '../../../../../core/src/hmr/client/build-error-overlay.ts';
+import { resetBuildErrors } from '../../../../../core/src/hmr/client/build-error-presentation.ts';
 import { acceptModule, registerComponent, registerComponentRender } from './refresh-runtime.ts';
 
 /** A module URL the browser can import, holding `source`; the fragment keeps each URL apart. */
@@ -95,7 +97,7 @@ describe('acceptModule', () => {
 		expect(getComputedStyle(document.documentElement).backgroundColor).toBe('rgb(12, 34, 56)');
 	});
 
-	it('keeps a refreshed module when the server cannot render the page, so the next edit retries', async () => {
+	it('keeps a refreshed module and shows the error when the server cannot render the page, so the next edit retries', async () => {
 		vi.spyOn(RefreshRuntime, 'performReactRefresh').mockReturnValue(null);
 		vi.spyOn(window, 'fetch').mockResolvedValue(new Response('render failed', { status: 500 }));
 		vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -104,6 +106,8 @@ describe('acceptModule', () => {
 		const [handler] = getHmrHandlers(running);
 
 		await expect(handler!(moduleUrl('export function Gauge() { return 1; }', 2))).resolves.toBe(true);
+		expect(document.getElementById(BUILD_ERROR_OVERLAY_ID)?.textContent).toContain('500');
+		resetBuildErrors();
 	});
 
 	it('registers one handler for every version of a module', () => {

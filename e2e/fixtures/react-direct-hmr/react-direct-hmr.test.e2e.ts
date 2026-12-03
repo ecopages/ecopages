@@ -151,6 +151,17 @@ test.describe('React Fast Refresh in a React Page without a router @hmr', () => 
 		await expectSameDocument(page);
 	});
 
+	test('applies the newer of two rapid edits in place and keeps the state', async ({ page, app }) => {
+		const button = await openWithClicks(page, 'clicker', 'Clicks');
+
+		edit(app, CLICKER_FILE, (source) => source.replace("'Clicks'", "'Taps'"));
+		edit(app, CLICKER_FILE, (source) => source.replace("'Clicks'", "'Knocks'"));
+
+		await expect(button).toHaveText('Knocks 2', { timeout: HMR_TIMEOUT_MS });
+		await expect(page.locator(`#${BUILD_ERROR_OVERLAY_ID}`)).toHaveCount(0);
+		await expectSameDocument(page);
+	});
+
 	test('remounts a component whose hooks changed', async ({ page, app }) => {
 		const button = await openWithClicks(page, 'clicker', 'Clicks');
 

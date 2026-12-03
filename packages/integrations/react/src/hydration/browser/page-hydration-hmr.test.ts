@@ -1,12 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { handlePageHmr } from './page-hydration-hmr.ts';
 import type { PageHydrationOptions } from './page-hydration.ts';
-import { applyServerHead } from './server-document.ts';
+import { refetchServerRender, type ServerRenderRefetch } from './server-document.ts';
 
-vi.mock('./server-document.ts', async (importOriginal) => ({
-	...(await importOriginal<typeof import('./server-document.ts')>()),
-	applyServerHead: vi.fn(async () => true),
-}));
+vi.mock('./server-document.ts', () => ({ refetchServerRender: vi.fn() }));
+
+/** Makes the next refetch of the server render merge its head and answer `serverDocument`. */
+function serve(serverDocument: unknown): void {
+	vi.mocked(refetchServerRender).mockResolvedValueOnce({
+		status: 'applied',
+		document: serverDocument as Document,
+	});
+}
 
 type TestGlobal = {
 	window?: unknown;
@@ -90,9 +95,10 @@ describe('handlePageHmr without the router', () => {
 	afterEach(() => {
 		delete testGlobal.window;
 		vi.unstubAllGlobals();
+		vi.mocked(refetchServerRender).mockReset();
 	});
 
-	async function applyDirectUpdate(response: { ok: boolean; status: number }, onRender?: () => void) {
+	async function applyDirectUpdate(refetch: ServerRenderRefetch | undefined, onRender?: () => void) {
 		const render = vi.fn();
 		const reload = vi.fn();
 		const runtime = {
@@ -103,13 +109,8 @@ describe('handlePageHmr without the router', () => {
 			__ECO_PAGES__: runtime,
 			location: { href: 'http://localhost/page', pathname: '/page', reload },
 		};
-		const fetchMock = vi.fn(async () => ({ ...response, text: async () => '<html></html>' }));
-		vi.stubGlobal('fetch', fetchMock);
-		vi.stubGlobal(
-			'DOMParser',
-			class {
-				parseFromString = () => fetchedDocument;
-			},
+		vi.mocked(refetchServerRender).mockResolvedValueOnce(
+			refetch ?? { status: 'applied', document: fetchedDocument as unknown as Document },
 		);
 		const documentSeenByRender: unknown[] = [];
 		render.mockImplementation(() => {
@@ -128,71 +129,75 @@ describe('handlePageHmr without the router', () => {
 		});
 
 		await handlePageHmr(options, pageModuleUrl(), 0, setPageState);
-		return { render, reload, fetchMock, documentSeenByRender };
+		return { render, reload, documentSeenByRender };
 	}
 
-	it('publishes the fetched document as the server HTML source before it renders the new tree', async () => {
-		const { render, fetchMock, documentSeenByRender } = await applyDirectUpdate({ ok: true, status: 200 });
-
-		expect(fetchMock).toHaveBeenCalledWith('http://localhost/page', expect.anything());
-		expect(render).toHaveBeenCalledTimes(1);
-		expect(documentSeenByRender).toEqual([fetchedDocument]);
-	});
-
-	it('applies the head of the fetched document before it renders the new tree', async () => {
-		const order: unknown[] = [];
-		vi.mocked(applyServerHead).mockImplementationOnce(async (serverDocument) => {
-			order.push(serverDocument);
-			return true;
-		});
-		const { render } = await applyDirectUpdate({ ok: true, status: 200 }, () => order.push('render'));
-
-		expect(render).toHaveBeenCalledTimes(1);
-		expect(order).toHaveLength(2);
-		expect(order[0]).toBe(fetchedDocument);
-		expect(order[1]).toBe('render');
-	});
-
-	it('reloads the document instead of rendering when its head cannot change in place', async () => {
-		vi.mocked(applyServerHead).mockResolvedValueOnce(false);
-		const { render, reload } = await applyDirectUpdate({ ok: true, status: 200 });
-
-		expect(reload).toHaveBeenCalledOnce();
-		expect(render).not.toHaveBeenCalled();
-	});
-
-	it('renders and publishes the page data of the fetched document, not the live one', async () => {
-		const render = vi.fn();
-		const runtime = {
-			react: { mountGeneration: 0, pageRoot: { render } },
-			page: undefined as unknown,
-		};
-		testGlobal.window = { __ECO_PAGES__: runtime, location: { href: 'http://localhost/page', pathname: '/page' } };
-		const envelope = (moduleUrl: string, count: number) => ({
-			schemaVersion: 2,
-			moduleUrl,
-			props: { count },
-		});
-		vi.stubGlobal('document', documentWithPageData(envelope('/assets/old.js', 1)));
-		vi.stubGlobal(
-			'fetch',
-			vi.fn(async () => ({ ok: true, status: 200, text: async () => '<html></html>' })),
-		);
-		vi.stubGlobal(
-			'DOMParser',
-			class {
-				parseFromString = () => documentWithPageData(envelope('/assets/new.js', 2));
-			},
-		);
-		const setPageState = vi.fn();
-		const createTree = vi.fn((_page: unknown, data: { props: unknown }) => data.props);
-		const options = {
+	function directOptions(createTree: (page: never, data: never) => unknown): PageHydrationOptions {
+		return {
 			Page: () => null,
 			hasRouter: false,
 			isMdx: false,
 			hmr: { importPath: '/page.js' },
 			createTree,
 		} as unknown as PageHydrationOptions;
+	}
+
+	function openPage(render: () => void): void {
+		testGlobal.window = {
+			__ECO_PAGES__: { react: { mountGeneration: 0, pageRoot: { render } } },
+			location: { href: 'http://localhost/page', pathname: '/page' },
+		};
+	}
+
+	it('publishes the refetched document as the server HTML source before it renders the new tree', async () => {
+		const { render, documentSeenByRender } = await applyDirectUpdate(undefined);
+
+		expect(refetchServerRender).toHaveBeenCalledOnce();
+		expect(render).toHaveBeenCalledTimes(1);
+		expect(documentSeenByRender).toEqual([fetchedDocument]);
+	});
+
+	it('renders the new tree only once the refetch merged the head of the server render', async () => {
+		const order: string[] = [];
+		vi.mocked(refetchServerRender).mockImplementationOnce(async () => {
+			order.push('head merged');
+			return { status: 'applied', document: fetchedDocument as unknown as Document };
+		});
+		const render = vi.fn(() => order.push('render'));
+		openPage(render);
+
+		await handlePageHmr(
+			directOptions(() => 'tree'),
+			pageModuleUrl(),
+			0,
+			vi.fn(),
+		);
+
+		expect(order).toEqual(['head merged', 'render']);
+	});
+
+	it('reloads the document instead of rendering when its head cannot change in place', async () => {
+		const { render, reload } = await applyDirectUpdate({ status: 'reload' });
+
+		expect(reload).toHaveBeenCalledOnce();
+		expect(render).not.toHaveBeenCalled();
+	});
+
+	it('keeps the page when the refetch fails, so the next edit retries', async () => {
+		const { render, reload } = await applyDirectUpdate({ status: 'failed' });
+
+		expect(render).not.toHaveBeenCalled();
+		expect(reload).not.toHaveBeenCalled();
+	});
+
+	it('renders and publishes the page data of the refetched document, not the live one', async () => {
+		const render = vi.fn();
+		openPage(render);
+		const envelope = (moduleUrl: string, count: number) => ({ schemaVersion: 2, moduleUrl, props: { count } });
+		vi.stubGlobal('document', documentWithPageData(envelope('/assets/old.js', 1)));
+		serve(documentWithPageData(envelope('/assets/new.js', 2)));
+		const setPageState = vi.fn();
+		const options = directOptions((_page, data: { props: unknown }) => data.props);
 
 		await handlePageHmr(options, pageModuleUrl(), 0, setPageState);
 
@@ -200,39 +205,20 @@ describe('handlePageHmr without the router', () => {
 		expect(render).toHaveBeenCalledWith({ count: 2 });
 	});
 
-	it('renders the fetched document with its tiers', async () => {
+	it('renders the refetched document with its tiers', async () => {
 		const render = vi.fn();
-		vi.stubGlobal('window', {
-			__ECO_PAGES__: { react: { mountGeneration: 0, pageRoot: { render } } },
-			location: { href: 'http://localhost/page', pathname: '/page' },
-		});
-		vi.stubGlobal(
-			'fetch',
-			vi.fn(async () => ({ ok: true, status: 200, text: async () => '<html></html>' })),
-		);
-		vi.stubGlobal(
-			'DOMParser',
-			class {
-				parseFromString() {
-					return documentWithPageData({
-						schemaVersion: 2,
-						moduleUrl: '/assets/page.js',
-						props: { count: 2 },
-						tiers: [{ user: 'Ada' }],
-					});
-				}
-			},
+		openPage(render);
+		serve(
+			documentWithPageData({
+				schemaVersion: 2,
+				moduleUrl: '/assets/page.js',
+				props: { count: 2 },
+				tiers: [{ user: 'Ada' }],
+			}),
 		);
 		const createTree = vi.fn((_page: unknown, data: { tiers?: unknown }) => data.tiers);
-		const options = {
-			Page: () => null,
-			hasRouter: false,
-			isMdx: false,
-			hmr: { importPath: '/page.js' },
-			createTree,
-		} as unknown as PageHydrationOptions;
 
-		await handlePageHmr(options, pageModuleUrl(), 0, vi.fn());
+		await handlePageHmr(directOptions(createTree), pageModuleUrl(), 0, vi.fn());
 
 		expect(createTree).toHaveBeenCalledWith(expect.anything(), {
 			moduleUrl: '/assets/page.js',
@@ -242,34 +228,18 @@ describe('handlePageHmr without the router', () => {
 		expect(render).toHaveBeenCalledWith([{ user: 'Ada' }]);
 	});
 
-	it('does not render a fetched document whose page data is not JSON, so the next edit retries', async () => {
+	it('does not render a refetched document whose page data is not JSON, so the next edit retries', async () => {
 		const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 		const render = vi.fn();
-		testGlobal.window = {
-			__ECO_PAGES__: { react: { mountGeneration: 0, pageRoot: { render } } },
-			location: { href: 'http://localhost/page', pathname: '/page' },
-		};
-		vi.stubGlobal(
-			'fetch',
-			vi.fn(async () => ({ ok: true, status: 200, text: async () => '<html></html>' })),
-		);
-		vi.stubGlobal(
-			'DOMParser',
-			class {
-				parseFromString = () => ({
-					getElementById: () => ({ textContent: '{not json' }),
-				});
-			},
-		);
-		const options = {
-			Page: () => null,
-			hasRouter: false,
-			isMdx: false,
-			hmr: { importPath: '/page.js' },
-			createTree: () => 'tree',
-		} as unknown as PageHydrationOptions;
+		openPage(render);
+		serve({ getElementById: () => ({ textContent: '{not json' }) });
 
-		await handlePageHmr(options, pageModuleUrl(), 0, vi.fn());
+		await handlePageHmr(
+			directOptions(() => 'tree'),
+			pageModuleUrl(),
+			0,
+			vi.fn(),
+		);
 
 		expect(render).not.toHaveBeenCalled();
 		expect(error).toHaveBeenCalledWith(
@@ -281,35 +251,17 @@ describe('handlePageHmr without the router', () => {
 		);
 	});
 
-	it('drops an update that a newer one overtook while it fetched', async () => {
+	it('drops an update that a newer one overtook while it refetched', async () => {
 		const render = vi.fn();
-		testGlobal.window = {
-			__ECO_PAGES__: { react: { mountGeneration: 0, pageRoot: { render } } },
-			location: { href: 'http://localhost/page', pathname: '/page' },
-		};
+		openPage(render);
 		const releases: Array<() => void> = [];
-		vi.stubGlobal(
-			'fetch',
-			vi.fn(
-				() =>
-					new Promise((resolve) => {
-						releases.push(() => resolve({ ok: true, status: 200, text: async () => '' }));
-					}),
-			),
+		vi.mocked(refetchServerRender).mockImplementation(
+			() =>
+				new Promise((resolve) => {
+					releases.push(() => resolve({ status: 'applied', document: documentWithPageData() as Document }));
+				}),
 		);
-		vi.stubGlobal(
-			'DOMParser',
-			class {
-				parseFromString = () => documentWithPageData();
-			},
-		);
-		const options = {
-			Page: () => null,
-			hasRouter: false,
-			isMdx: false,
-			hmr: { importPath: '/page.js' },
-			createTree: (page: { tag?: string }) => page.tag,
-		} as unknown as PageHydrationOptions;
+		const options = directOptions((page: { tag?: string }) => page.tag);
 		const update = (tag: string) =>
 			handlePageHmr(
 				options,
@@ -328,14 +280,5 @@ describe('handlePageHmr without the router', () => {
 
 		expect(render).toHaveBeenCalledTimes(1);
 		expect(render).toHaveBeenCalledWith('second');
-	});
-
-	it('does not render when the server answers with an error, so the next edit retries', async () => {
-		const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-		const { render } = await applyDirectUpdate({ ok: false, status: 500 });
-
-		expect(render).not.toHaveBeenCalled();
-		expect(error).toHaveBeenCalled();
-		error.mockRestore();
 	});
 });

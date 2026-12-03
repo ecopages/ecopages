@@ -10,7 +10,7 @@
 
 import RefreshRuntime from 'react-refresh/runtime';
 import { registerHmrHandler } from '@ecopages/core/client';
-import { applyServerHead, fetchServerDocument } from '../../hydration/browser/server-document.ts';
+import { refetchServerRender } from '../../hydration/browser/server-document.ts';
 
 /** The URL of the latest evaluation of each refreshable module, by module path. */
 const latestModuleUrls = new Map<string, string>();
@@ -99,10 +99,10 @@ export function acceptModule(moduleUrl: string): void {
  * keep its old value there. Importing the running version again returns its cached exports. A declined update goes
  * to the update's fallback, the Page update.
  *
- * A refreshed module then brings the page's head in line with its server render, since the edit can change the
- * Page's Dependencies, such as the stylesheets the module imports. A head that cannot change in place throws, so the
- * HMR client reloads the page. A server that cannot render the page leaves the head as it was, and the next edit
- * tries again.
+ * A refreshed module then refetches the page's server render and merges its head ({@link refetchServerRender}),
+ * since the edit can change the Page's Dependencies, such as the stylesheets the module imports. A head that cannot
+ * change in place throws, so the HMR client reloads the page. A failed refetch keeps the page and shows its error,
+ * and the next edit tries again.
  */
 async function refreshModule(modulePath: string, url: string): Promise<boolean> {
 	const runningUrl = latestModuleUrls.get(modulePath) ?? url;
@@ -113,14 +113,7 @@ async function refreshModule(modulePath: string, url: string): Promise<boolean> 
 	}
 
 	RefreshRuntime.performReactRefresh();
-	let serverDocument: Document;
-	try {
-		serverDocument = await fetchServerDocument();
-	} catch (error) {
-		console.error('[ecopages] Could not read the server render of the page to update its head:', error);
-		return true;
-	}
-	if (!(await applyServerHead(serverDocument))) {
+	if ((await refetchServerRender()).status === 'reload') {
 		throw new Error('[ecopages] The head of the page cannot change in place.');
 	}
 	return true;

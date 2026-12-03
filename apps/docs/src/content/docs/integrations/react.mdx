@@ -146,7 +146,7 @@ import { ClientOnly } from '@ecopages/react/utils/client-only';
 ## Key Features
 
 - **React 19**: Server rendering and hydration for standard React 19 components and hooks.
-- **Fast Refresh**: In `ecopages dev`, an edit to a component is applied in place and the component keeps its state, in a React Page with or without `@ecopages/react-router`. Components declared with `eco.component` refresh too. See [HMR](/docs/core/hmr) for what refreshes and what updates the Page.
+- **Fast Refresh**: In `ecopages dev`, an edit to a component is applied in place and the component keeps its state, in a React Page with or without `@ecopages/react-router`. Components declared with `eco.component` refresh too. A React island on a page that another Integration renders, such as an Ecopages JSX or Kita page, reloads the page on an edit instead. See [HMR](/docs/core/hmr) for what refreshes and what updates the Page.
 - **MDX**: Built-in React MDX support through `reactPlugin({ mdx: {} })`.
 - **Mixed Rendering**: React can own routes directly or resolve nested React boundaries inside non-React shells. Use [`EcoEmbed`](/docs/reference/eco-namespace#ecoembed) from `@ecopages/react/eco-embed` when a React page composes foreign-integration shells or passes children across integration boundaries.
 

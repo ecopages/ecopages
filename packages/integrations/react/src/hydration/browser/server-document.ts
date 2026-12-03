@@ -9,7 +9,7 @@
  * @module
  */
 
-import { prepareNavigationHead } from '@ecopages/core/client';
+import { activateScriptsInOrder, prepareNavigationHead } from '@ecopages/core/client';
 
 /**
  * Fetches the current URL and parses it.
@@ -30,8 +30,9 @@ export async function fetchServerDocument(): Promise<Document> {
  *
  * @remarks
  * The head changes as on a client navigation, through `prepareNavigationHead`: new stylesheets load before they
- * apply, removed ones go, and no script runs again. It cannot change in place when a persisted stylesheet would move
- * in the cascade or a new stylesheet fails to load.
+ * apply, removed ones go, and a script the head gains runs, in order. Unlike a navigation, no script the page already
+ * has runs again, `data-eco-rerun` ones included, since the page was not replaced. The head cannot change in place
+ * when a persisted stylesheet would move in the cascade or a new stylesheet fails to load.
  */
 export async function applyServerHead(serverDocument: Document): Promise<boolean> {
 	const update = await prepareNavigationHead(serverDocument);
@@ -40,5 +41,6 @@ export async function applyServerHead(serverDocument: Document): Promise<boolean
 		return false;
 	}
 	update.commit();
+	void activateScriptsInOrder(update.scriptActivations);
 	return true;
 }

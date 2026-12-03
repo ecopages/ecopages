@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	Component,
 	createElement,
@@ -134,6 +134,17 @@ function createPageOptions(
 }
 
 describe('React page lifecycle', () => {
+	/**
+	 * @remarks
+	 * A direct HMR update fetches the server render of the page and applies its head; the server render here is the
+	 * live document, so an update changes no head element and runs no script of the test runner again.
+	 */
+	beforeEach(() => {
+		vi.spyOn(globalThis, 'fetch').mockImplementation(
+			async () => new Response(document.documentElement.outerHTML, { headers: { 'Content-Type': 'text/html' } }),
+		);
+	});
+
 	afterEach(() => {
 		document.body.innerHTML = '';
 		document.getElementById('__ECO_PAGE_DATA__')?.remove();
@@ -326,9 +337,6 @@ describe('React page lifecycle', () => {
 		};
 		document.body.innerHTML = '<script data-eco-script-id="ecopages-react-page"></script>';
 		writePageData('/assets/page.js', { title: 'Hello React' });
-		vi.spyOn(globalThis, 'fetch').mockImplementation(
-			async () => new Response(document.documentElement.outerHTML, { headers: { 'Content-Type': 'text/html' } }),
-		);
 		const options = createPageOptions(testWindow, false);
 		const initialPage = options.Page;
 		options.hmr = { importPath: '/assets/page.js' };

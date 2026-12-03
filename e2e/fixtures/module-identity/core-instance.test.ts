@@ -1,11 +1,11 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { once } from 'node:events';
 import { createServer, type AddressInfo } from 'node:net';
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
+import { removeAppDir, stopProcessTree } from '../../utils/process-tree.ts';
 
 const cliPath = fileURLToPath(new URL('../../../packages/ecopages/bin/cli.js', import.meta.url));
 const hasBun = spawnSync('bun', ['--version']).status === 0;
@@ -147,13 +147,8 @@ describe('one core instance per process', () => {
 	const servers: ChildProcess[] = [];
 
 	afterEach(async () => {
-		for (const server of servers.splice(0)) {
-			if (server.exitCode !== null || server.signalCode !== null) continue;
-			const exited = once(server, 'exit');
-			server.kill('SIGKILL');
-			await exited;
-		}
-		for (const appDir of appDirs.splice(0)) rmSync(appDir, { recursive: true, force: true });
+		for (const server of servers.splice(0)) await stopProcessTree(server);
+		for (const appDir of appDirs.splice(0)) removeAppDir(appDir);
 	});
 
 	async function serve(appDir: string, command: string[], port: number): Promise<ChildProcess> {

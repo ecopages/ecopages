@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
+import { removeAppDir, stopProcessTree } from '../../utils/process-tree.ts';
 
 const cliPath = fileURLToPath(new URL('../../../packages/ecopages/bin/cli.js', import.meta.url));
 const hasBun = spawnSync('bun', ['--version']).status === 0;
@@ -54,8 +55,8 @@ describe('the server graph build process', () => {
 
 	afterEach(async () => {
 		for (const blocker of blockers.splice(0)) await new Promise<void>((resolve) => blocker.close(() => resolve()));
-		for (const server of servers.splice(0)) server.kill('SIGKILL');
-		for (const appDir of appDirs.splice(0)) rmSync(appDir, { recursive: true, force: true });
+		for (const server of servers.splice(0)) await stopProcessTree(server);
+		for (const appDir of appDirs.splice(0)) removeAppDir(appDir);
 	});
 
 	function createApp(): string {

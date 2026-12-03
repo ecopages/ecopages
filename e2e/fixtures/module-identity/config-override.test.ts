@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
+import { removeAppDir, stopProcessTree } from '../../utils/process-tree.ts';
 
 const cliPath = fileURLToPath(new URL('../../../packages/ecopages/bin/cli.js', import.meta.url));
 const tsxLoaderUrl = pathToFileURL(createRequire(cliPath).resolve('tsx/esm')).href;
@@ -223,9 +224,9 @@ describe('ecopages start with an explicit config', () => {
 	const appDirs: string[] = [];
 	const servers: ChildProcess[] = [];
 
-	afterEach(() => {
-		for (const server of servers.splice(0)) server.kill('SIGKILL');
-		for (const appDir of appDirs.splice(0)) rmSync(appDir, { recursive: true, force: true });
+	afterEach(async () => {
+		for (const server of servers.splice(0)) await stopProcessTree(server);
+		for (const appDir of appDirs.splice(0)) removeAppDir(appDir);
 	});
 
 	function start(
@@ -307,9 +308,9 @@ describe('the config and the files it imports in a server graph', () => {
 	const appDirs: string[] = [];
 	const servers: ChildProcess[] = [];
 
-	afterEach(() => {
-		for (const server of servers.splice(0)) server.kill('SIGKILL');
-		for (const appDir of appDirs.splice(0)) rmSync(appDir, { recursive: true, force: true });
+	afterEach(async () => {
+		for (const server of servers.splice(0)) await stopProcessTree(server);
+		for (const appDir of appDirs.splice(0)) removeAppDir(appDir);
 	});
 
 	/**
@@ -415,9 +416,9 @@ describe('a programmatic host outside the ecopages CLI', () => {
 	const appDirs: string[] = [];
 	const servers: ChildProcess[] = [];
 
-	afterEach(() => {
-		for (const server of servers.splice(0)) server.kill('SIGKILL');
-		for (const appDir of appDirs.splice(0)) rmSync(appDir, { recursive: true, force: true });
+	afterEach(async () => {
+		for (const server of servers.splice(0)) await stopProcessTree(server);
+		for (const appDir of appDirs.splice(0)) removeAppDir(appDir);
 	});
 
 	it.each(runtimes)(

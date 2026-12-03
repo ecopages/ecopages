@@ -10,8 +10,9 @@
  * - **Fresh.** The server sends an update only once it has marked the edit's results dirty, and the refetch bypasses
  *   every cache: the HTTP cache (`no-store`), the page cache ({@link DEV_PAGE_REFETCH_HEADER}) and the navigation
  *   cache, whose entry for the page it drops, so neither a prefetch nor a later navigation serves the old render.
- * - **One per batch, newest wins.** Updates that ask before the refetch starts share it. One that asks later aborts
- *   it and starts another, and every caller gets the outcome of the newest, so an older response never applies.
+ * - **One per batch, newest wins.** The updates of one batch of HMR events share one refetch. An update of a newer
+ *   batch aborts the refetch of an older one, and every caller gets the outcome of the newest, so an older response
+ *   never applies.
  * - **Merged by identity.** `prepareNavigationHead` keys head elements by `href` and identity: an unchanged link or
  *   style stays the same node, a new stylesheet loads before the one it replaces goes, a link the render dropped is
  *   removed, and only the scripts the head gains run.
@@ -24,6 +25,7 @@
 import {
 	activateScriptsInOrder,
 	DEV_PAGE_REFETCH_HEADER,
+	getHmrUpdateBatch,
 	invalidateNavigationHtml,
 	parseNavigationDocument,
 	prepareNavigationHead,
@@ -39,39 +41,32 @@ export type ServerRenderRefetch =
 	{ status: 'applied'; document: Document } | { status: 'failed' } | { status: 'reload' };
 
 type Refetch = {
+	/** The batch of HMR events whose updates share this refetch; see `getHmrUpdateBatch`. */
+	batch: number;
 	controller: AbortController;
-	started: boolean;
 	outcome: Promise<ServerRenderRefetch | 'superseded'>;
 };
 
 let latest: Refetch | undefined;
 
 /**
- * Refetches the server render of the open page and merges its head into the page; see the module notes.
+ * Refetches the server render of the open page and merges its head into the page, once per batch of HMR events; see
+ * the module notes.
+ *
+ * @remarks
+ * The server marks the results of a whole batch dirty before it sends any of its events, so every update of a batch
+ * sees the same server state and shares one refetch, however late it asks, and gets its outcome. An update of a
+ * newer batch aborts the refetch of an older one.
  */
 export function refetchServerRender(): Promise<ServerRenderRefetch> {
-	if (!latest || latest.started) {
+	const batch = getHmrUpdateBatch();
+	if (latest?.batch !== batch) {
 		latest?.controller.abort();
-		latest = scheduleRefetch();
+		const refetch: Refetch = { batch, controller: new AbortController(), outcome: Promise.resolve('superseded') };
+		latest = refetch;
+		refetch.outcome = runRefetch(refetch);
 	}
 	return settle(latest);
-}
-
-/**
- * @remarks
- * The refetch starts in a later task, so the updates of one batch that ask meanwhile share it.
- */
-function scheduleRefetch(): Refetch {
-	const refetch: Refetch = {
-		controller: new AbortController(),
-		started: false,
-		outcome: Promise.resolve('superseded'),
-	};
-	refetch.outcome = new Promise<void>((resolve) => setTimeout(resolve, 0)).then(() => {
-		refetch.started = true;
-		return runRefetch(refetch);
-	});
-	return refetch;
 }
 
 async function settle(refetch: Refetch): Promise<ServerRenderRefetch> {

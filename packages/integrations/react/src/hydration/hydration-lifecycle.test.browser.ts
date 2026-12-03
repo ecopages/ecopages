@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getHmrUpdateBatch, recordHmrUpdateBatch } from '../../../../core/src/hmr/client/hmr-update-batch.ts';
 import {
 	Component,
 	createElement,
@@ -137,9 +138,11 @@ describe('React page lifecycle', () => {
 	/**
 	 * @remarks
 	 * A direct HMR update fetches the server render of the page and applies its head; the server render here is the
-	 * live document, so an update changes no head element and runs no script of the test runner again.
+	 * live document, so an update changes no head element and runs no script of the test runner again. Each test
+	 * applies the updates of its own batch of HMR events, so each refetches the page.
 	 */
 	beforeEach(() => {
+		recordHmrUpdateBatch(getHmrUpdateBatch() + 1);
 		vi.spyOn(globalThis, 'fetch').mockImplementation(
 			async () => new Response(document.documentElement.outerHTML, { headers: { 'Content-Type': 'text/html' } }),
 		);

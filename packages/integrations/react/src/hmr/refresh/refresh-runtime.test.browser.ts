@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getHmrHandlers } from '../../../../../core/src/hmr/client/hmr-handler-registry.ts';
 import { BUILD_ERROR_OVERLAY_ID } from '../../../../../core/src/hmr/client/build-error-overlay.ts';
 import { resetBuildErrors } from '../../../../../core/src/hmr/client/build-error-presentation.ts';
+import { getHmrUpdateBatch, recordHmrUpdateBatch } from '../../../../../core/src/hmr/client/hmr-update-batch.ts';
 import { acceptModule, registerComponent, registerComponentRender } from './refresh-runtime.ts';
 
 /** A module URL the browser can import, holding `source`; the fragment keeps each URL apart. */
@@ -22,7 +23,13 @@ function serveHead(head: string) {
 	);
 }
 
+/**
+ * @remarks
+ * Each test applies the updates of its own batch of HMR events, so each refetches the page; see
+ * `refetchServerRender`.
+ */
 beforeEach(() => {
+	recordHmrUpdateBatch(getHmrUpdateBatch() + 1);
 	serveHead('');
 });
 

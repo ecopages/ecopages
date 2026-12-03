@@ -7,4 +7,4 @@ Apply React component edits in place in `ecopages dev` with React Fast Refresh, 
 
 An edit to a React Page, or to a component it imports, no longer reloads the document when the Page has no router: the Page is updated in place.
 
-`@ecopages/core/client` exports `reportBuildError`, which shows a message in the build error overlay, and `DEV_PAGE_REFETCH_HEADER`, the header that makes the dev server render a page past its page cache. A head update, on a client navigation or after a hot update, keeps a stylesheet that a CSS edit refreshed instead of loading it again.
+`@ecopages/core/client` exports `reportBuildError`, which shows a message in the build error overlay, `DEV_PAGE_REFETCH_HEADER`, the header that makes the dev server render a page past its page cache, and `getHmrUpdateBatch`, the number of the newest batch of HMR events, which every event of a batch now carries as `batch`. A head update, on a client navigation or after a hot update, keeps a stylesheet that a CSS edit refreshed instead of loading it again.

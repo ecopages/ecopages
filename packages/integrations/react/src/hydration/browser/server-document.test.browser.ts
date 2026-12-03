@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cacheNavigationHtml, DEV_PAGE_REFETCH_HEADER, getCachedNavigationHtml } from '@ecopages/core/client';
 import { BUILD_ERROR_OVERLAY_ID } from '../../../../../core/src/hmr/client/build-error-overlay.ts';
 import { resetBuildErrors } from '../../../../../core/src/hmr/client/build-error-presentation.ts';
+import { getHmrUpdateBatch, recordHmrUpdateBatch } from '../../../../../core/src/hmr/client/hmr-update-batch.ts';
 import { refetchServerRender } from './server-document.ts';
 
 const FIRST_STYLESHEET = '/packages/core/src/router/client/navigation-head.fixture.css';
@@ -29,6 +30,15 @@ function stylesheetPaths(): string[] {
 	);
 }
 
+/** Receives a new batch of HMR events, as the HMR client records one before it runs its updates. */
+function receiveBatch(): void {
+	recordHmrUpdateBatch(getHmrUpdateBatch() + 1);
+}
+
+beforeEach(() => {
+	receiveBatch();
+});
+
 afterEach(() => {
 	document.head.replaceChildren();
 	delete document.documentElement.dataset.kept;
@@ -52,16 +62,18 @@ describe('refetchServerRender', () => {
 		expect(document.title).toBe('Fresh');
 	});
 
-	it('refetches once for the updates of one batch', async () => {
+	it('refetches once for the updates of one batch, however late they ask', async () => {
 		const fetchPage = vi.spyOn(window, 'fetch').mockImplementation(async () => htmlResponse(page('')));
 
-		const outcomes = await Promise.all([refetchServerRender(), refetchServerRender()]);
+		const together = await Promise.all([refetchServerRender(), refetchServerRender()]);
+		const later = await refetchServerRender();
 
 		expect(fetchPage).toHaveBeenCalledOnce();
-		expect(outcomes[0]).toEqual(outcomes[1]);
+		expect(together[1]).toEqual(together[0]);
+		expect(later).toEqual(together[0]);
 	});
 
-	it('aborts a refetch a newer update supersedes, and never applies its older response', async () => {
+	it('aborts the refetch of a batch a newer batch supersedes, and never applies its older response', async () => {
 		const responses: Array<{ signal: AbortSignal; respond: (html: string) => void }> = [];
 		vi.spyOn(window, 'fetch').mockImplementation(
 			(_url, init) =>
@@ -72,6 +84,7 @@ describe('refetchServerRender', () => {
 
 		const older = refetchServerRender();
 		await vi.waitFor(() => expect(responses).toHaveLength(1));
+		receiveBatch();
 		const newer = refetchServerRender();
 		await vi.waitFor(() => expect(responses).toHaveLength(2));
 		expect(responses[0]!.signal.aborted).toBe(true);
@@ -85,7 +98,7 @@ describe('refetchServerRender', () => {
 		expect(stylesheetPaths()).toEqual([SECOND_STYLESHEET]);
 	});
 
-	it('keeps the page and shows the error when the refetch fails, and the next update tries again', async () => {
+	it('keeps the page and shows the error when the refetch fails, and the next batch tries again', async () => {
 		vi.spyOn(console, 'error').mockImplementation(() => undefined);
 		document.title = 'Before the edit';
 		const fetchPage = vi
@@ -96,7 +109,9 @@ describe('refetchServerRender', () => {
 		await expect(refetchServerRender()).resolves.toEqual({ status: 'failed' });
 		expect(document.title).toBe('Before the edit');
 		expect(document.getElementById(BUILD_ERROR_OVERLAY_ID)?.textContent).toContain('500');
+		await expect(refetchServerRender()).resolves.toEqual({ status: 'failed' });
 
+		receiveBatch();
 		await expect(refetchServerRender()).resolves.toMatchObject({ status: 'applied' });
 		expect(fetchPage).toHaveBeenCalledTimes(2);
 		expect(document.title).toBe('After the fix');
@@ -110,6 +125,7 @@ describe('refetchServerRender', () => {
 
 		await refetchServerRender();
 		await vi.waitFor(() => expect(root.dataset.kept).toBe('1'));
+		receiveBatch();
 		await refetchServerRender();
 
 		await vi.waitFor(() => expect(root.dataset.added).toBe('1'));

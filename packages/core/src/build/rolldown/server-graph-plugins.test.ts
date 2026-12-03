@@ -385,7 +385,7 @@ describe('createServerGraphPlugins', () => {
 		const app = await import(path.toFileUrl(path.join(root, 'out', fileFor(files, 'app'))).href);
 
 		const graph = {
-			dir: `${path.toNative(path.join(root, 'out'))}${path.sep}`,
+			dir: path.toNative(`${path.join(root, 'out')}/`),
 			sourceConfig: path.toNative(path.join(root, 'config#staging/site.config.ts')),
 		};
 		expect(app.default).toEqual({

@@ -282,7 +282,7 @@ describe('React page lifecycle', () => {
 		testWindow.__ECO_PAGES__!.react!.pageRoot = replacementRoot;
 		document.dispatchEvent(new Event('eco-test-hmr-release'));
 		await update;
-		await hmrHandler?.('data:text/javascript,export default function RemovedPage() {}');
+		await pageHmr?.('data:text/javascript,export default function RemovedPage() {}');
 
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.renderCalls).toHaveLength(0);
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.unmountCount).toBe(1);

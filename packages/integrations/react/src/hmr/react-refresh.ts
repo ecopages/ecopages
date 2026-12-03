@@ -10,7 +10,7 @@
  */
 
 import MagicString from 'magic-string';
-import type { CallExpression, Expression, ExportDefaultDeclarationKind, Statement } from 'oxc-parser';
+import type { CallExpression, Expression, ExportDefaultDeclarationKind, ObjectProperty, Statement } from 'oxc-parser';
 import { transform } from 'rolldown/utils';
 import { parseModuleSource } from '@ecopages/core/build';
 import type { ClientBridgeEvent, EcoBuildPlugin, HmrAction } from '@ecopages/core/integration';
@@ -33,6 +33,7 @@ export const REACT_REFRESH_PACKAGES = [REACT_REFRESH_PACKAGE, REACT_REFRESH_SETU
 const REFRESH_REG = '__ecoRefreshReg';
 const REFRESH_SIG = '__ecoRefreshSig';
 const REFRESH_COMPONENT = '__ecoRefreshComponent';
+const REFRESH_RENDER = '__ecoRefreshRender';
 
 /**
  * The code appended to a refreshable module.
@@ -43,7 +44,7 @@ const REFRESH_COMPONENT = '__ecoRefreshComponent';
  * export is initialized.
  */
 const REFRESH_EPILOGUE = [
-	`import { register as __ecoRefreshRegister, createSignatureFunctionForTransform as ${REFRESH_SIG}, withComponentRegistration as ${REFRESH_COMPONENT}, acceptModule as __ecoRefreshAccept } from '${REACT_REFRESH_PACKAGE}';`,
+	`import { register as __ecoRefreshRegister, createSignatureFunctionForTransform as ${REFRESH_SIG}, registerComponentRender as ${REFRESH_RENDER}, registerComponent as ${REFRESH_COMPONENT}, acceptModule as __ecoRefreshAccept } from '${REACT_REFRESH_PACKAGE}';`,
 	`function ${REFRESH_REG}(type, id) { __ecoRefreshRegister(type, import.meta.url, id); }`,
 	'__ecoRefreshAccept(import.meta.url);',
 ].join('\n');
@@ -91,16 +92,22 @@ export function createReactRefreshPlugin(sourcePath: string): EcoBuildPlugin {
 }
 
 /**
- * Registers each top-level `eco.component` declaration of a module with React Refresh: the factory of the call is
- * wrapped by `withComponentRegistration` from `@ecopages/react/refresh`, under the name of its binding, or `default`
- * for an exported default.
+ * Registers each top-level `eco.component` declaration of a module with React Refresh, under the name of its binding,
+ * or `default` for an exported default.
  *
  * @remarks
  * The refresh transform registers only functions it reads as components, and `eco.component` takes an object, so
- * without this its component would be a new type on every edit and the module could not refresh. The names follow
- * the transform's, so a binding it also registers, one rendered as JSX in the module, joins the same family. An
- * `eco.component` call inside another expression is left alone, as the transform leaves components it cannot name.
- * Only text is inserted, and the map leads back to `code`.
+ * without this its component would be a new type on every edit and the module could not refresh. Two calls from
+ * `@ecopages/react/refresh` are inserted around the declaration:
+ * `registerComponentRender` around the value of its `render` property, and `registerComponent` around the call:
+ * `__ecoRefreshComponent(import.meta.url, "Card", eco.component({ render: __ecoRefreshRender(import.meta.url, "Card", ...) }))`.
+ * The `eco.component` call and its options object stay as they were, since core's identity plugin, which runs after
+ * this one, reads them. The names follow the transform's, so a binding it also registers, one rendered as JSX in the
+ * module, joins the same family.
+ *
+ * A declaration is left to the Page update when its `render` is not a property of an options object literal, or is
+ * an async or generator method, and so is an `eco.component` call inside another expression, as the transform
+ * leaves a component it cannot name. Only text is inserted, and the map leads back to `code`.
  */
 function registerEcoComponents(sourcePath: string, code: string): { code: string; map: SourceMapInput } | undefined {
 	if (!code.includes('eco.component')) return undefined;
@@ -108,9 +115,24 @@ function registerEcoComponents(sourcePath: string, code: string): { code: string
 	if (declarations.length === 0) return undefined;
 
 	const source = new MagicString(code);
-	for (const { call, name } of declarations) {
-		source.appendLeft(call.callee.start, `${REFRESH_COMPONENT}(`);
-		source.appendRight(call.callee.end, `, import.meta.url, ${JSON.stringify(name)})`);
+	for (const { call, render, name } of declarations) {
+		const familyArguments = `import.meta.url, ${JSON.stringify(name)}`;
+		source.appendLeft(call.start, `${REFRESH_COMPONENT}(${familyArguments}, `);
+		source.appendRight(call.end, ')');
+		if (render.method) {
+			source.overwrite(
+				render.key.start,
+				render.key.end,
+				`render: ${REFRESH_RENDER}(${familyArguments}, function render`,
+			);
+			source.appendRight(render.end, ')');
+		} else if (render.shorthand) {
+			source.appendLeft(render.start, `render: ${REFRESH_RENDER}(${familyArguments}, `);
+			source.appendRight(render.end, ')');
+		} else {
+			source.appendLeft(render.value.start, `${REFRESH_RENDER}(${familyArguments}, `);
+			source.appendRight(render.value.end, ')');
+		}
 	}
 	const { version, sources, names, mappings } = source.generateMap({ hires: true, source: sourcePath });
 	return { code: source.toString(), map: { version, sources, names, mappings, sourcesContent: [code] } };
@@ -118,22 +140,47 @@ function registerEcoComponents(sourcePath: string, code: string): { code: string
 
 type SourceMapInput = NonNullable<NonNullable<Parameters<typeof transform>[2]>['inputMap']>;
 
-function collectEcoComponentDeclarations(statement: Statement): Array<{ call: CallExpression; name: string }> {
+type EcoComponentDeclaration = { call: CallExpression; render: ObjectProperty; name: string };
+
+function collectEcoComponentDeclarations(statement: Statement): EcoComponentDeclaration[] {
 	if (statement.type === 'ExportDefaultDeclaration') {
-		return isEcoComponentCall(statement.declaration) ? [{ call: statement.declaration, name: 'default' }] : [];
+		const render = findEcoComponentRender(statement.declaration);
+		return render ? [{ call: statement.declaration as CallExpression, render, name: 'default' }] : [];
 	}
 	const declaration = statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement;
 	if (declaration?.type !== 'VariableDeclaration') return [];
-	return declaration.declarations.flatMap((declarator) =>
-		declarator.id.type === 'Identifier' && isEcoComponentCall(declarator.init)
-			? [{ call: declarator.init, name: declarator.id.name }]
-			: [],
-	);
+	return declaration.declarations.flatMap((declarator) => {
+		const render = declarator.id.type === 'Identifier' ? findEcoComponentRender(declarator.init) : undefined;
+		return render && declarator.id.type === 'Identifier'
+			? [{ call: declarator.init as CallExpression, render, name: declarator.id.name }]
+			: [];
+	});
 }
 
-function isEcoComponentCall(value: Expression | ExportDefaultDeclarationKind | null): value is CallExpression {
-	if (value?.type !== 'CallExpression') return false;
-	const callee = value.callee;
+/**
+ * The `render` property of `value` when it is an `eco.component` call whose options are an object literal that
+ * names its `render` as a property, shorthand or plain method.
+ */
+function findEcoComponentRender(value: Expression | ExportDefaultDeclarationKind | null): ObjectProperty | undefined {
+	if (value?.type !== 'CallExpression' || !isEcoComponentCallee(value.callee)) return undefined;
+	const [options] = value.arguments;
+	if (options?.type !== 'ObjectExpression') return undefined;
+	const render = options.properties.find(
+		(property): property is ObjectProperty =>
+			property.type === 'Property' &&
+			!property.computed &&
+			property.kind === 'init' &&
+			property.key.type === 'Identifier' &&
+			property.key.name === 'render',
+	);
+	if (!render) return undefined;
+	if (render.method && render.value.type === 'FunctionExpression' && (render.value.async || render.value.generator)) {
+		return undefined;
+	}
+	return render;
+}
+
+function isEcoComponentCallee(callee: Expression): boolean {
 	return (
 		callee.type === 'MemberExpression' &&
 		!callee.computed &&

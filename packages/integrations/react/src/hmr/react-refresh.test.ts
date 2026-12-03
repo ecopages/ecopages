@@ -87,10 +87,48 @@ export default eco.component({ render: () => <Inner /> });
 `,
 		);
 
-		expect(code).toContain('__ecoRefreshComponent(eco.component, import.meta.url, "Card")({');
-		expect(code).toContain('__ecoRefreshComponent(eco.component, import.meta.url, "Inner")({');
-		expect(code).toContain('__ecoRefreshComponent(eco.component, import.meta.url, "default")({');
-		expect(code).toMatch(/render: _s\(\(\) => \{/u);
+		expect(code).toContain('__ecoRefreshComponent(import.meta.url, "Card", eco.component({');
+		expect(code).toContain('__ecoRefreshRender(import.meta.url, "Card", _s(() => {');
+		expect(code).toContain('__ecoRefreshComponent(import.meta.url, "Inner", eco.component({');
+		expect(code).toContain('__ecoRefreshComponent(import.meta.url, "default", eco.component({');
+	});
+
+	it('keeps each eco.component call, with its options object, for the identity plugin that runs after it', async () => {
+		const code = await compile(
+			'/app/src/components/card.tsx',
+			`import { eco } from '@ecopages/core';\nimport './card.css';\nexport const Card = eco.component({ render: () => <b /> });\n`,
+		);
+
+		expect(code).toMatch(/eco\.component\(\{\s*render:/u);
+	});
+
+	it('records the render of a shorthand or method render property', async () => {
+		const code = await compile(
+			'/app/src/components/forms.tsx',
+			`import { eco } from '@ecopages/core';
+function render() { return <b />; }
+export const Short = eco.component({ render });
+export const Method = eco.component({ render() { return <i />; } });
+`,
+		);
+
+		expect(code).toContain('render: __ecoRefreshRender(import.meta.url, "Short", render)');
+		expect(code).toMatch(/render: __ecoRefreshRender\(import\.meta\.url, "Method", function render\(\) \{/u);
+		expect(code).toContain('__ecoRefreshComponent(import.meta.url, "Method", eco.component({');
+	});
+
+	it('leaves an eco.component whose render it cannot find to the Page update', async () => {
+		const code = await compile(
+			'/app/src/components/spread.tsx',
+			`import { eco } from '@ecopages/core';
+import { base } from './base';
+export const Spread = eco.component({ ...base });
+export const Async = eco.component({ async render() { return <b />; } });
+`,
+		);
+
+		expect(code).not.toContain('__ecoRefreshComponent(');
+		expect(code).not.toContain('__ecoRefreshRender(');
 	});
 
 	it('leaves other eco factories, and an eco.component inside an expression, to the Page update', async () => {

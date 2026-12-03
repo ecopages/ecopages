@@ -29,30 +29,48 @@ export const createSignatureFunctionForTransform = RefreshRuntime.createSignatur
  * cache-bust query, and every version must join the family of the first so React keeps the component's state.
  */
 export function register(type: unknown, moduleUrl: string, name: string): void {
-	RefreshRuntime.register(type, `${toModulePath(moduleUrl)} ${name}`);
+	RefreshRuntime.register(type, toFamilyId(moduleUrl, name));
 }
 
 /**
- * Wraps a component factory, `eco.component`, so the component it returns is registered as the component `name`
- * that the module at `moduleUrl` declares.
+ * The `render` of each `eco.component` declaration whose component is not registered yet, by family id.
  *
  * @remarks
- * The factory returns a new function that calls the `render` of its options, so the hooks run in that function's
- * render while the refresh transform signs `render`. The component's signature takes `render` as its one custom hook,
- * which gives it the hooks of `render`: an edit that keeps them keeps the component's state, one that changes them
- * remounts it.
+ * Compiled code records a declaration's `render` while it evaluates the options of the `eco.component` call, and
+ * {@link registerComponent} takes it once the call returns, so an entry lives only within one declaration.
  */
-export function withComponentRegistration<Options extends { render?: unknown }, Component>(
-	factory: (options: Options) => Component,
-	moduleUrl: string,
-	name: string,
-): (options: Options) => Component {
-	return (options) => {
-		const component = factory(options);
-		register(component, moduleUrl, name);
-		RefreshRuntime.setSignature(component, '', false, () => [options.render]);
-		return component;
-	};
+const pendingRenders = new Map<string, unknown>();
+
+function toFamilyId(moduleUrl: string, name: string): string {
+	return `${toModulePath(moduleUrl)} ${name}`;
+}
+
+/**
+ * Records `render`, the render function of the `eco.component` declaration `name` in the module at `moduleUrl`, for
+ * {@link registerComponent}, and returns it.
+ */
+export function registerComponentRender<Render>(moduleUrl: string, name: string, render: Render): Render {
+	pendingRenders.set(toFamilyId(moduleUrl, name), render);
+	return render;
+}
+
+/**
+ * Registers `component`, which `eco.component` returned for the declaration `name` in the module at `moduleUrl`, and
+ * returns it.
+ *
+ * @remarks
+ * `eco.component` returns a new function that calls the `render` of its options, so the hooks run in that function's
+ * render while the refresh transform signs `render`. The component's signature takes `render`, which
+ * {@link registerComponentRender} recorded, as its one custom hook, which gives it the hooks of `render`: an edit
+ * that keeps them keeps the component's state, one that changes them remounts it.
+ */
+export function registerComponent<Component>(moduleUrl: string, name: string, component: Component): Component {
+	const familyId = toFamilyId(moduleUrl, name);
+	const render = pendingRenders.get(familyId);
+	pendingRenders.delete(familyId);
+	RefreshRuntime.register(component, familyId);
+	RefreshRuntime.setSignature(component, '', false, () => [render]);
+	return component;
 }
 
 /**
@@ -111,7 +129,7 @@ async function refreshModule(modulePath: string, url: string): Promise<boolean> 
 /**
  * @remarks
  * A component registered with React Refresh counts whatever its name, such as one `eco.component` returns, which
- * {@link withComponentRegistration} registers.
+ * {@link registerComponent} registers.
  */
 function exportsOnlyComponents(moduleExports: Record<string, unknown>): boolean {
 	const values = Object.values(moduleExports);

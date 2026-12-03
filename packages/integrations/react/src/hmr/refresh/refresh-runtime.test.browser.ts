@@ -1,7 +1,7 @@
 import RefreshRuntime from 'react-refresh/runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getHmrHandlers } from '../../../../../core/src/hmr/client/hmr-handler-registry.ts';
-import { acceptModule, withComponentRegistration } from './refresh-runtime.ts';
+import { acceptModule, registerComponent, registerComponentRender } from './refresh-runtime.ts';
 
 /** A module URL the browser can import, holding `source`; the fragment keeps each URL apart. */
 function moduleUrl(source: string, version: number): string {
@@ -115,12 +115,7 @@ describe('acceptModule', () => {
 	});
 });
 
-describe('withComponentRegistration', () => {
-	type Options = { render: () => unknown };
-
-	/** A factory like `eco.component`: it returns a new function that calls `render`. */
-	const factory = (options: Options) => () => options.render();
-
+describe('registerComponent', () => {
 	/** A render function signed with the hooks `key`, as the refresh transform signs one. */
 	function signedRender(key: string): () => unknown {
 		const render = () => null;
@@ -128,12 +123,11 @@ describe('withComponentRegistration', () => {
 		return render;
 	}
 
+	/** Declares `EcoCard` as compiled code does: its render is recorded, then the component `eco.component` returns. */
 	function declare(version: number, hooksKey: string): unknown {
-		return withComponentRegistration(
-			factory,
-			`/assets/__eco_dev__/components/eco-card.js?t=${version}`,
-			'EcoCard',
-		)({ render: signedRender(hooksKey) });
+		const moduleUrl = `/assets/__eco_dev__/components/eco-card.js?t=${version}`;
+		const render = registerComponentRender(moduleUrl, 'EcoCard', signedRender(hooksKey));
+		return registerComponent(moduleUrl, 'EcoCard', () => render());
 	}
 
 	it('registers each version of a component in the family of its module and name', () => {

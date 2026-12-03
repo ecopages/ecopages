@@ -6,6 +6,7 @@
 import { getEcoNavigationRuntime } from '../../router/client/navigation-coordinator.ts';
 import { applyModuleUpdate, resolveActiveModuleUrl } from './module-update.ts';
 import { getHmrHandlerPaths, getHmrHandlers } from './hmr-handler-registry.ts';
+import { recordHmrUpdateBatch } from './hmr-update-batch.ts';
 import { resetBuildErrors, reportBuildError } from './build-error-presentation.ts';
 import { readVendorGraphVersion, VENDOR_GRAPH_VERSION_PARAM } from '../../router/client/vendor-graph-version.ts';
 import { ECO_HMR_HREF_ATTRIBUTE } from '../../client/navigation-attributes.ts';
@@ -16,6 +17,7 @@ interface HMRPayload {
 	message?: string;
 	timestamp?: number;
 	fallback?: HMRPayload[];
+	batch?: number;
 }
 
 (function () {
@@ -71,6 +73,9 @@ interface HMRPayload {
 
 		if (payload.type !== 'error') {
 			resetBuildErrors();
+		}
+		if (payload.batch !== undefined) {
+			recordHmrUpdateBatch(payload.batch);
 		}
 
 		switch (payload.type) {

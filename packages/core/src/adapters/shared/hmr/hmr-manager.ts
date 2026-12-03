@@ -75,6 +75,8 @@ export class HmrManager implements IHmrManager {
 	private readonly fileChangeErrors = new Map<string, string>();
 	/** Build errors found while answering a request, by the file that failed, until the next file change. */
 	private readonly requestBuildErrors = new Map<string, string>();
+	/** The number of the last batch of file changes broadcast; see {@link ClientBridgeEvent.batch}. */
+	private lastBatch = 0;
 	protected readonly entrypointRegistry: DevTransformEntrypointRegistry;
 	protected readonly browserBundleService: BrowserBundleService;
 	protected readonly invalidationService: DevelopmentInvalidationService;
@@ -340,7 +342,7 @@ export class HmrManager implements IHmrManager {
 	 * With no browser connected the events are dropped, not queued. A tab opened later loads its page after the
 	 * change, so its HTML and versioned module URLs are already current. A tab that was reconnecting keeps its old
 	 * page until the next change; replaying a `reload` for it would also reload every freshly opened tab, because
-	 * the server cannot tell the two apart.
+	 * the server cannot tell the two apart. Every event of the batch carries the batch's number.
 	 */
 	private broadcastBatchEvents(
 		events: ClientBridgeEvent[],
@@ -358,8 +360,9 @@ export class HmrManager implements IHmrManager {
 			return;
 		}
 
+		const batch = ++this.lastBatch;
 		for (const event of batchEvents) {
-			this.broadcast(event);
+			this.broadcast({ ...event, batch });
 		}
 	}
 

@@ -1,6 +1,7 @@
 import { afterAll, expect, it, vi } from 'vitest';
 import { BUILD_ERROR_OVERLAY_ID } from './build-error-overlay.ts';
 import { registerHmrHandler } from './hmr-handler-registry.ts';
+import { getHmrUpdateBatch } from './hmr-update-batch.ts';
 import { ECO_HMR_HREF_ATTRIBUTE } from '../../client/navigation-attributes.ts';
 
 class FakeSocket {
@@ -146,5 +147,26 @@ it('marks a stylesheet it refreshes with the href the server rendered, however o
 		expect(link.getAttribute(ECO_HMR_HREF_ATTRIBUTE)).toBe(href);
 	} finally {
 		link.remove();
+	}
+});
+
+it('records the batch of an update before it runs the update', async () => {
+	vi.spyOn(console, 'log').mockImplementation(() => undefined);
+	vi.stubGlobal('WebSocket', FakeSocket);
+	await import('./hmr-runtime.ts');
+	const socket = FakeSocket.instances[0]!;
+	const batchesSeen: number[] = [];
+	const unregister = registerHmrHandler('/@eco/dev/batched.js', () => {
+		batchesSeen.push(getHmrUpdateBatch());
+	});
+
+	try {
+		socket.receive({ type: 'update', path: '/@eco/dev/batched.js', timestamp: 3, batch: 41 });
+		socket.receive({ type: 'update', path: '/@eco/dev/batched.js', timestamp: 4, batch: 42 });
+
+		await vi.waitFor(() => expect(batchesSeen).toHaveLength(2));
+		expect(getHmrUpdateBatch()).toBe(42);
+	} finally {
+		unregister();
 	}
 });

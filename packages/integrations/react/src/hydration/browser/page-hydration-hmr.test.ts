@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { handlePageHmr } from './page-hydration-hmr.ts';
 import type { PageHydrationOptions } from './page-hydration.ts';
+import { applyServerHead } from './server-document.ts';
+
+vi.mock('./server-document.ts', async (importOriginal) => ({
+	...(await importOriginal<typeof import('./server-document.ts')>()),
+	applyServerHead: vi.fn(async () => true),
+}));
 
 type TestGlobal = {
 	window?: unknown;
@@ -86,13 +92,17 @@ describe('handlePageHmr without the router', () => {
 		vi.unstubAllGlobals();
 	});
 
-	async function applyDirectUpdate(response: { ok: boolean; status: number }) {
+	async function applyDirectUpdate(response: { ok: boolean; status: number }, onRender?: () => void) {
 		const render = vi.fn();
+		const reload = vi.fn();
 		const runtime = {
 			react: { mountGeneration: 0, pageRoot: { render } },
 			page: undefined as { document?: unknown } | undefined,
 		};
-		testGlobal.window = { __ECO_PAGES__: runtime, location: { href: 'http://localhost/page', pathname: '/page' } };
+		testGlobal.window = {
+			__ECO_PAGES__: runtime,
+			location: { href: 'http://localhost/page', pathname: '/page', reload },
+		};
 		const fetchMock = vi.fn(async () => ({ ...response, text: async () => '<html></html>' }));
 		vi.stubGlobal('fetch', fetchMock);
 		vi.stubGlobal(
@@ -102,7 +112,10 @@ describe('handlePageHmr without the router', () => {
 			},
 		);
 		const documentSeenByRender: unknown[] = [];
-		render.mockImplementation(() => documentSeenByRender.push(runtime.page?.document));
+		render.mockImplementation(() => {
+			documentSeenByRender.push(runtime.page?.document);
+			onRender?.();
+		});
 		const options = {
 			Page: () => null,
 			hasRouter: false,
@@ -115,7 +128,7 @@ describe('handlePageHmr without the router', () => {
 		});
 
 		await handlePageHmr(options, pageModuleUrl(), 0, setPageState);
-		return { render, fetchMock, documentSeenByRender };
+		return { render, reload, fetchMock, documentSeenByRender };
 	}
 
 	it('publishes the fetched document as the server HTML source before it renders the new tree', async () => {
@@ -124,6 +137,28 @@ describe('handlePageHmr without the router', () => {
 		expect(fetchMock).toHaveBeenCalledWith('http://localhost/page', expect.anything());
 		expect(render).toHaveBeenCalledTimes(1);
 		expect(documentSeenByRender).toEqual([fetchedDocument]);
+	});
+
+	it('applies the head of the fetched document before it renders the new tree', async () => {
+		const order: unknown[] = [];
+		vi.mocked(applyServerHead).mockImplementationOnce(async (serverDocument) => {
+			order.push(serverDocument);
+			return true;
+		});
+		const { render } = await applyDirectUpdate({ ok: true, status: 200 }, () => order.push('render'));
+
+		expect(render).toHaveBeenCalledTimes(1);
+		expect(order).toHaveLength(2);
+		expect(order[0]).toBe(fetchedDocument);
+		expect(order[1]).toBe('render');
+	});
+
+	it('reloads the document instead of rendering when its head cannot change in place', async () => {
+		vi.mocked(applyServerHead).mockResolvedValueOnce(false);
+		const { render, reload } = await applyDirectUpdate({ ok: true, status: 200 });
+
+		expect(reload).toHaveBeenCalledOnce();
+		expect(render).not.toHaveBeenCalled();
 	});
 
 	it('renders and publishes the page data of the fetched document, not the live one', async () => {

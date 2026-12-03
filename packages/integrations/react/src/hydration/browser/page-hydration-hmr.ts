@@ -1,6 +1,7 @@
 import type { PageHydrationOptions, PageRoot } from './page-hydration.ts';
 import { readPageDataDocument, type PageData } from '../page-data-reader.ts';
 import { resolvePageComponent } from './page-hydration-module.ts';
+import { applyServerHead, fetchServerDocument } from './server-document.ts';
 
 type PageWindowRuntime = {
 	navigation?: {
@@ -67,25 +68,22 @@ async function applyRouterHmrUpdate<TRouter>(
 }
 
 /**
- * Fetches the current URL and parses it, so a direct re-render has the server HTML of its Foreign Subtrees.
+ * Renders the new Page from the server render of the current URL, which a direct update fetches since no router does.
  *
  * @remarks
- * A direct update has no router to refetch the document. The Foreign Subtree boundaries of the edited Page read
- * their server HTML from it: an edit can change a Foreign Child's props, so the boundary has no HTML in the live
- * document, and the live boundary of a hydrated custom element no longer holds its declarative shadow root. The
- * parsed document keeps the `<template shadowrootmode>` of each, as a client navigation's does. A response that is
- * not a page, such as a server render error, throws, so the update is not applied and the next edit retries it.
- * The same document is the source of the Page's props, and of its module URL when the page data carries one, since an edit can change what `props`
- * returns and the live `__ECO_PAGE_DATA__` still holds the old values.
+ * The fetched document serves three things:
+ * - the server HTML of the Page's Foreign Subtrees, which their boundaries read. An edit can change a Foreign Child's
+ *   props, so the boundary has no HTML in the live document, and the live boundary of a hydrated custom element no
+ *   longer holds its declarative shadow root. The parsed document keeps the `<template shadowrootmode>` of each, as a
+ *   client navigation's does;
+ * - the Page's props, and its module URL when the page data carries one, since an edit can change what `props`
+ *   returns and the live `__ECO_PAGE_DATA__` still holds the old values;
+ * - its head, applied before the render, since an edit can change the Page's Dependencies. A head that cannot change
+ *   in place reloads the document.
+ *
+ * A response that is not a page, such as a server render error, throws, so the update is not applied and the next
+ * edit retries it.
  */
-async function fetchCurrentDocument(): Promise<Document> {
-	const response = await fetch(window.location.href, { headers: { accept: 'text/html' }, cache: 'no-store' });
-	if (!response.ok) {
-		throw new Error(`The server answered ${response.status} for ${window.location.pathname}`);
-	}
-	return new DOMParser().parseFromString(await response.text(), 'text/html');
-}
-
 async function applyDirectHmrRender<TRouter>(
 	options: PageHydrationOptions<TRouter>,
 	nextPage: unknown,
@@ -93,11 +91,17 @@ async function applyDirectHmrRender<TRouter>(
 	generation: number,
 	isSuperseded: () => boolean,
 ): Promise<void> {
-	if (!getRuntime().react?.pageRoot || !isCurrentMountGeneration(generation)) return;
-	const fetchedDocument = await fetchCurrentDocument();
-	const activeRoot = getRuntime().react?.pageRoot ?? null;
-	if (!activeRoot || !isCurrentMountGeneration(generation) || isSuperseded()) return;
+	const isStale = () => !getRuntime().react?.pageRoot || !isCurrentMountGeneration(generation) || isSuperseded();
+	if (isStale()) return;
+	const fetchedDocument = await fetchServerDocument();
+	if (isStale()) return;
 	const pageData = readPageDataDocument<TRouter>(fetchedDocument);
+	if (!(await applyServerHead(fetchedDocument))) {
+		window.location.reload();
+		return;
+	}
+	const activeRoot = getRuntime().react?.pageRoot;
+	if (!activeRoot || isStale()) return;
 	setPageState(options, pageData);
 	const runtime = getRuntime();
 	if (runtime.page) runtime.page.document = fetchedDocument;

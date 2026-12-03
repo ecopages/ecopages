@@ -44,8 +44,10 @@ vi.mock('@ecopages/core/cli', async (importOriginal) => ({
 	resolveDevelopmentRecoveryWatch: vi.fn(),
 }));
 
-vi.mock('./launch-plan.js', () => ({
+vi.mock('./launch-plan.js', async (importOriginal) => ({
+	isPreviewServeOnly: (await importOriginal<typeof import('./launch-plan.js')>()).isPreviewServeOnly,
 	createLaunchPlan: vi.fn(),
+	createServerGraphLaunchPlan: vi.fn(),
 	resolveEcoConfigFilePath: vi.fn(() => undefined),
 }));
 
@@ -237,38 +239,6 @@ describe('CLI Commands', () => {
 			mode: 'dev',
 		},
 		{
-			name: 'a custom build entry file',
-			argv: ['build', '--entry-file', 'server.ts'],
-			args: ['--build'],
-			options: { nodeEnv: 'production', entryFile: 'server.ts' },
-			entry: 'server.ts',
-			mode: 'build',
-		},
-		{
-			name: 'shared build options',
-			argv: ['build', '--base-url', '/docs/', '--hostname', '127.0.0.1'],
-			args: ['--build'],
-			options: { nodeEnv: 'production', baseUrl: '/docs/', hostname: '127.0.0.1' },
-			entry: 'app.ts',
-			mode: 'build',
-		},
-		{
-			name: 'serving an existing build without rebuilding',
-			argv: ['preview', '--serve-only', '--port', '4417'],
-			args: ['--preview', '--serve-only'],
-			options: { nodeEnv: 'production', port: '4417' },
-			entry: 'app.ts',
-			mode: 'preview',
-		},
-		{
-			name: 'keep going after page render failures',
-			argv: ['build', '--keep-going'],
-			args: ['--build', '--keep-going'],
-			options: { nodeEnv: 'production' },
-			entry: 'app.ts',
-			mode: 'build',
-		},
-		{
 			name: 'shared server options',
 			argv: ['start', '-p', '4000', '--hostname', '0.0.0.0'],
 			args: [],
@@ -284,17 +254,127 @@ describe('CLI Commands', () => {
 			entry: 'app.ts',
 			mode: 'start',
 		},
-		{
-			name: 'base url and debug overrides',
-			argv: ['preview', '--base-url', '/my-app/', '-d'],
-			args: ['--preview'],
-			options: { nodeEnv: 'production', baseUrl: '/my-app/', debug: true },
-			entry: 'app.ts',
-			mode: 'preview',
-		},
 	])('passes $name to the launch plan', async ({ argv, args, options, entry, mode }) => {
 		await runCli(argv);
 		expect(launchPlan.createLaunchPlan).toHaveBeenCalledWith(args, expect.objectContaining(options), entry, mode);
+	});
+
+	function mockServerGraphChild(exit: { code: number | null; signal: NodeJS.Signals | null }) {
+		const plan = { runtime: 'node', command: 'node', commandArgs: [], envOverrides: {}, env: {} };
+		vi.mocked(launchPlan.createServerGraphLaunchPlan).mockReturnValue(plan as never);
+		vi.mocked(childProcess.spawn).mockReturnValueOnce({
+			on: vi.fn((event: string, handler: (code: number | null, signal: NodeJS.Signals | null) => void) => {
+				if (event === 'exit') queueMicrotask(() => handler(exit.code, exit.signal));
+			}),
+		} as never);
+	}
+
+	it.each([
+		{
+			name: 'a custom build entry file',
+			argv: ['build', '--entry-file', 'server.ts'],
+			args: ['--build'],
+			options: { nodeEnv: 'production', entryFile: 'server.ts' },
+			entry: 'server.ts',
+		},
+		{
+			name: 'shared build options',
+			argv: ['build', '--base-url', '/docs/', '--hostname', '127.0.0.1'],
+			args: ['--build'],
+			options: { nodeEnv: 'production', baseUrl: '/docs/', hostname: '127.0.0.1' },
+			entry: 'app.ts',
+		},
+		{
+			name: 'keep going after page render failures',
+			argv: ['build', '--keep-going'],
+			args: ['--build', '--keep-going'],
+			options: { nodeEnv: 'production' },
+			entry: 'app.ts',
+		},
+		{
+			name: 'base url and debug overrides',
+			argv: ['build', '--base-url', '/my-app/', '-d'],
+			args: ['--build'],
+			options: { nodeEnv: 'production', baseUrl: '/my-app/', debug: true },
+			entry: 'app.ts',
+		},
+	])(
+		'builds the server graph and runs the build from it in one process, for $name',
+		async ({ argv, args, options, entry }) => {
+			const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+			mockServerGraphChild({ code: 0, signal: null });
+
+			await runCli(argv);
+			await new Promise((resolve) => setImmediate(resolve));
+
+			expect(launchPlan.createServerGraphLaunchPlan).toHaveBeenCalledWith(
+				args,
+				expect.objectContaining(options),
+				entry,
+			);
+			expect(childProcess.spawn).toHaveBeenCalledTimes(1);
+			expect(exitSpy).toHaveBeenCalledWith(0);
+			exitSpy.mockRestore();
+		},
+	);
+
+	it('exits like a signal-killed build, so a killed build does not pass', async () => {
+		const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+		mockServerGraphChild({ code: null, signal: 'SIGKILL' });
+
+		await runCli(['build']);
+		await new Promise((resolve) => setImmediate(resolve));
+
+		expect(exitSpy).toHaveBeenCalledWith(137);
+		exitSpy.mockRestore();
+	});
+
+	describe('preview', () => {
+		it('builds and serves in one process, from the graph it built', async () => {
+			const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+			mockServerGraphChild({ code: 0, signal: null });
+
+			await runCli(['preview', '--port', '4417']);
+			await new Promise((resolve) => setImmediate(resolve));
+			exitSpy.mockRestore();
+
+			expect(launchPlan.createServerGraphLaunchPlan).toHaveBeenCalledWith(
+				['--preview'],
+				expect.objectContaining({ nodeEnv: 'production', port: '4417' }),
+				'app.ts',
+			);
+			expect(launchPlan.createLaunchPlan).not.toHaveBeenCalled();
+			expect(childProcess.spawn).toHaveBeenCalledTimes(1);
+		});
+
+		it('serves an existing build with --serve-only without building a graph', async () => {
+			await runCli(['preview', '--serve-only', '--port', '4417']);
+
+			expect(launchPlan.createServerGraphLaunchPlan).not.toHaveBeenCalled();
+			expect(launchPlan.createLaunchPlan).toHaveBeenCalledWith(
+				['--preview', '--serve-only'],
+				expect.objectContaining({ nodeEnv: 'production', port: '4417' }),
+				'app.ts',
+				'preview',
+			);
+		});
+
+		it('serves an existing build without building a graph when ECOPAGES_PREVIEW_SERVE_ONLY is set', async () => {
+			vi.stubEnv('ECOPAGES_PREVIEW_SERVE_ONLY', 'true');
+			try {
+				await runCli(['preview']);
+
+				expect(launchPlan.createServerGraphLaunchPlan).not.toHaveBeenCalled();
+				expect(launchPlan.createLaunchPlan).toHaveBeenCalledWith(
+					['--preview', '--serve-only'],
+					expect.objectContaining({ nodeEnv: 'production' }),
+					'app.ts',
+					'preview',
+				);
+			} finally {
+				vi.unstubAllEnvs();
+			}
+		});
 	});
 
 	it('respawns supervised dev children after a restart request', async () => {
@@ -551,7 +631,7 @@ describe('CLI Commands', () => {
 			}),
 		} as never);
 
-		await runCli(['build']);
+		await runCli(['start']);
 
 		expect(() => exitHandlers[0]?.(null, signal)).toThrow(`process.exit:${expectedCode}`);
 

@@ -32,7 +32,10 @@ import {
 } from '../../assets/asset-processing-service/index.ts';
 import type { AssetProcessingIntegration } from '../../assets/asset-processing-service/asset-processing-integration.ts';
 import { resolveAssetProcessingIntegration } from '../../assets/asset-processing-service/asset-processing-integration.ts';
-import { getAssetDependencyKey } from '../../assets/asset-processing-service/asset-dependency-keys.ts';
+import {
+	getAssetDependencyKey,
+	getDeclaredDependencyKey,
+} from '../../assets/asset-processing-service/asset-dependency-keys.ts';
 import { HtmlTransformerService } from '../../html/html-transformer.service.ts';
 import type { HtmlDocumentContribution } from '../../html/html-transformer.service.ts';
 import { fileSystem } from '@ecopages/file-system';
@@ -333,7 +336,26 @@ type PlannedRoute = {
 	preparation: PlannedRoutePreparation;
 	bundledScripts: AssetDefinition[];
 	pageClientEntries: PlannedPageClientBuildEntry[];
+	deliveredStylesheets: string[];
 };
+
+/** The stylesheets every route that bundles a script delivers, by the script's declared dependency key. */
+function intersectStylesheetsByScript(
+	routes: ReadonlyArray<{ scripts: readonly AssetDefinition[]; stylesheets: readonly string[] }>,
+	rootDir: string,
+): Map<string, string[]> {
+	const byScript = new Map<string, string[]>();
+	for (const route of routes) {
+		for (const key of new Set(route.scripts.map((script) => getDeclaredDependencyKey(script, rootDir)))) {
+			const delivered = byScript.get(key);
+			byScript.set(
+				key,
+				delivered ? delivered.filter((file) => route.stylesheets.includes(file)) : [...route.stylesheets],
+			);
+		}
+	}
+	return byScript;
+}
 
 /**
  * The IntegrationRenderer class is an abstract class that provides a base for rendering integration-specific components in the EcoPages framework.
@@ -423,6 +445,14 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 				integrationName: this.name,
 				bundledScripts: [...bundledScripts.values()],
 				pageClientEntries: plannedRoutes.flatMap((route) => route.pageClientEntries),
+				deliveredStylesheets: [...new Set(plannedRoutes.flatMap((route) => route.deliveredStylesheets))],
+				deliveredStylesheetsByScript: intersectStylesheetsByScript(
+					plannedRoutes.map((route) => ({
+						scripts: [...route.bundledScripts, ...route.pageClientEntries.map((entry) => entry.dependency)],
+						stylesheets: route.deliveredStylesheets,
+					})),
+					this.appConfig.rootDir,
+				),
 			},
 			prepare: async () => {
 				for (const { routeOptions, preparation } of plannedRoutes) {
@@ -472,6 +502,23 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			graphContext.graphContext,
 		);
 		const integration = this.getAssetProcessingIntegration();
+		const deliveredStylesheets = [
+			...this.dependencyResolverService.collectDeliveredStylesheets(
+				graphContext.shellDependencyComponents,
+				this.name,
+				true,
+			),
+			...this.dependencyResolverService.collectDeliveredStylesheets(
+				graphContext.pageDependencyNodes.map((node) => node.component),
+				this.name,
+				true,
+			),
+			...this.dependencyResolverService.collectDeliveredStylesheets(
+				[...(contribution?.components ?? [])],
+				this.name,
+				false,
+			),
+		];
 		const bundledScripts = [
 			...this.dependencyResolverService.collectBundleableScripts(
 				graphContext.shellDependencyComponents,
@@ -500,6 +547,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			preparation: { resolvedInputs, graphContext },
 			bundledScripts,
 			pageClientEntries,
+			deliveredStylesheets,
 		};
 	}
 

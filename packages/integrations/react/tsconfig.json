@@ -1,9 +1,9 @@
 {
 	"compilerOptions": {
+		"erasableSyntaxOnly": true,
 		"allowSyntheticDefaultImports": true,
 		"allowImportingTsExtensions": true,
 		"noEmit": true,
-		"outDir": "./dist",
 		"esModuleInterop": true,
 		"experimentalDecorators": true,
 		"forceConsistentCasingInFileNames": true,

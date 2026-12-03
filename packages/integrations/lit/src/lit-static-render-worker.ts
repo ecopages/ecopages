@@ -12,6 +12,7 @@ import { RouteRendererFactory } from '@ecopages/core/integration';
 import type { PageParams, PageQuery } from '@ecopages/core';
 import type {
 	LitStaticRenderResult,
+	LitStaticRenderWorkerInitMessage,
 	LitStaticRenderWorkerRequestMessage,
 	LitStaticRenderWorkerResponseMessage,
 } from './lit-static-render-protocol.ts';
@@ -36,18 +37,15 @@ let resolveRendersIdle: (() => void) | undefined;
  * still need setup in this isolate before route renderers are created. Its `'browser-build'` runtime resolves their
  * global scripts once {@link restoreAppBrowserBuild} has restored the browser build.
  */
-async function initializeWorker(
-	configModulePath: string,
-	runtimeOrigin: string,
-	directories: { distDir: string; workDir: string },
-): Promise<void> {
+async function initializeWorker(message: LitStaticRenderWorkerInitMessage): Promise<void> {
 	appConfig = await loadEcoPagesConfig({
-		configFile: configModulePath,
-		directories,
+		configFile: message.configModulePath,
+		directories: message.directories,
 		globalScriptResolution: 'browser-build',
 	});
 	const runtime = requireAppRuntime(appConfig);
-	runtime.origin = runtimeOrigin;
+	runtime.serverGraph = message.serverGraph;
+	runtime.origin = message.runtimeOrigin;
 	runtime.staticGenerationActive = true;
 
 	await setupAppRuntimePlugins({
@@ -126,7 +124,7 @@ if (!parentPort) {
 parentPort.on('message', async (message: LitStaticRenderWorkerRequestMessage) => {
 	try {
 		if (message.type === 'init') {
-			await initializeWorker(message.configModulePath, message.runtimeOrigin, message.directories);
+			await initializeWorker(message);
 			postMessage({ type: 'ready' });
 			return;
 		}

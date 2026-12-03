@@ -1128,6 +1128,22 @@ describe('DependencyResolverService', () => {
 			return component;
 		}
 
+		it('returns the stylesheet files the components deliver without processing anything', () => {
+			const processDependencies = vi.fn(async () => []);
+			const service = new DependencyResolverService(appConfig, {
+				processDependencies,
+			} as unknown as AssetProcessingService);
+
+			const stylesheets = service.collectDeliveredStylesheets(
+				[createComponent(path.resolve('/app/card.tsx'), ['./card.script.ts'])],
+				'react',
+				true,
+			);
+
+			expect(processDependencies).not.toHaveBeenCalled();
+			expect(stylesheets).toEqual([path.resolve('/app/style.css')]);
+		});
+
 		it('returns the bundleable scripts as prepared definitions without processing anything', () => {
 			const processDependencies = vi.fn(async () => []);
 			const service = new DependencyResolverService(appConfig, {

@@ -288,3 +288,23 @@ test('NodeFileSystem.tempDir names an existing directory in the Ecopages path fo
 	expect(dir).not.toContain('\\');
 	expect(fileSystem.isDirectory(dir)).toBe(true);
 });
+
+test('NodeFileSystem.linkDirectory links a directory, which reads and resolves through the link', () => {
+	const fileSystem = new NodeFileSystem();
+	const dir = fileSystem.mkdtemp(path.join(fileSystem.tempDir(), 'eco-link-'));
+	try {
+		const target = path.join(dir, 'target');
+		const link = path.join(dir, 'link');
+		fileSystem.write(path.join(target, 'app.mjs'), 'export default 1;\n');
+
+		fileSystem.linkDirectory(target, link);
+
+		expect(fileSystem.readFileSync(path.join(link, 'app.mjs'))).toBe('export default 1;\n');
+		expect(fileSystem.realpath(path.join(link, 'app.mjs'))).toBe(fileSystem.realpath(path.join(target, 'app.mjs')));
+		expect(() => fileSystem.linkDirectory(target, link)).toThrow();
+		fileSystem.remove(link);
+		expect(fileSystem.exists(path.join(target, 'app.mjs'))).toBe(true);
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});

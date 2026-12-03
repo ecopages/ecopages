@@ -5,7 +5,10 @@ class FakeSocket {
 	static readonly instances: FakeSocket[] = [];
 	private readonly listeners = new Map<string, (event: { data?: string }) => unknown>();
 
-	constructor(readonly url: string) {
+	readonly url: string;
+
+	constructor(url: string) {
+		this.url = url;
 		FakeSocket.instances.push(this);
 	}
 

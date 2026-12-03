@@ -67,7 +67,10 @@ export class DevSession {
 	private prewarm: Promise<void> | undefined;
 	private disposePromise: Promise<void> | undefined;
 
-	constructor(private readonly options: DevSessionOptions) {
+	private readonly options: DevSessionOptions;
+
+	constructor(options: DevSessionOptions) {
+		this.options = options;
 		this.bridge = new NodeClientBridge(options.appConfig.absolutePaths);
 		this.hmrManager = new HmrManager({ appConfig: options.appConfig, bridge: this.bridge });
 	}

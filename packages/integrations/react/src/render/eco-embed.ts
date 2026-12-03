@@ -1,4 +1,3 @@
-/** @jsxImportSource react */
 import { eco } from '@ecopages/core';
 import type { EcoComponent, EcoEmbedProps as CoreEcoEmbedProps } from '@ecopages/core';
 import type { ReactNode } from 'react';

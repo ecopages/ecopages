@@ -11,6 +11,7 @@ import { createHtmlPageModuleScriptState } from '../../html-pages/html-page-modu
 import { SessionPageBrowserGraphCache } from '../../route-renderer/orchestration/page-browser-graph/page-browser-graph-session.ts';
 import { AppModuleLoader } from '../../build/server/app-module-loader.service.ts';
 import type { EcoPagesAppConfig } from '../internal-types.ts';
+import type { ServerGraph } from '../../deployment/server-graph.ts';
 import type { BuildAdapter } from '../../build/build-adapter.ts';
 import type { AppBuildManifest } from '../../build/contracts/build-manifest.ts';
 import type { AppModuleLoaderContract } from '../../build/server/app-module-loader.service.ts';
@@ -111,6 +112,26 @@ export interface AppRuntime {
 	 * from the files in `dist/` instead of this field.
 	 */
 	productionBuildId: string | null;
+	/** The emitted server graph this app runs from, set when the graph's own `createApp` created it. */
+	serverGraph?: ServerGraph;
+	/**
+	 * Every module the server graph build emitted as its own file, by its real source path, relative to the graph.
+	 *
+	 * @remarks
+	 * Kept for the build that emitted the graph, so a later build of a view the entry registered by path imports
+	 * those files instead of a second copy (`emitMissingServerModules`).
+	 */
+	serverGraphChunks?: Map<string, string>;
+	/**
+	 * Whether the export directory is prepared and the Processors are set up, before the build that renders the export
+	 * starts.
+	 *
+	 * @remarks
+	 * `ecopages build` prepares both before it emits the server graph into `dist/server/` (`prepareServerGraphEntry`),
+	 * so the build the graph's app runs skips them once, instead of emptying the graph and setting the Processors up
+	 * twice.
+	 */
+	exportPrepared?: boolean;
 	htmlPageModuleScripts: HtmlPageModuleScriptState;
 	htmlPageWarnings: HtmlPageWarningState;
 	customElementSsrPreloadScopes: Map<string, CustomElementScriptPreloadScopeState>;

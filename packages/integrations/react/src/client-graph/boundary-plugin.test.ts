@@ -307,13 +307,8 @@ describe('createClientGraphBoundaryPlugin', () => {
 		const store = path.join(tempDir, 'cart-store.js');
 		const hydrationA = path.join(tempDir, 'hydration-a.js');
 		const hydrationB = path.join(tempDir, 'hydration-b.js');
-		const globalKey = `__ecopages_cart_store_${Math.random().toString(36).slice(2)}`;
-		const globalState = globalThis as Record<string, unknown>;
 		writeFileSync(path.join(tempDir, 'package.json'), '{"type":"module"}');
-		writeFileSync(
-			store,
-			`globalThis[${JSON.stringify(globalKey)}] = (globalThis[${JSON.stringify(globalKey)}] ?? 0) + 1; export const cart = {};`,
-		);
+		writeFileSync(store, 'export const cart = {};');
 		writeFileSync(hydrationA, "import { cart } from './cart-store.js'; export { cart };");
 		writeFileSync(hydrationB, "import { cart } from './cart-store.js'; export { cart };");
 
@@ -333,12 +328,11 @@ describe('createClientGraphBoundaryPlugin', () => {
 			expect(hydrationAOutput).toBeDefined();
 			expect(hydrationBOutput).toBeDefined();
 
-			await import(path.toFileUrl(hydrationAOutput!).href);
-			await import(path.toFileUrl(hydrationBOutput!).href);
+			const a = (await import(path.toFileUrl(hydrationAOutput!).href)) as { cart: object };
+			const b = (await import(path.toFileUrl(hydrationBOutput!).href)) as { cart: object };
 
-			expect(globalState[globalKey]).toBe(1);
+			expect(a.cart).toBe(b.cart);
 		} finally {
-			delete globalState[globalKey];
 			rmSync(tempDir, { recursive: true, force: true });
 		}
 	});

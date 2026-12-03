@@ -97,6 +97,7 @@ const module = await import(path.toFileUrl(page).href);
 | `lstat(path)`                      | Kind, size and mtime of the path itself       |
 | `readdir(path, options)`           | List entries with their kind                  |
 | `readlink(path)`                   | Read a symlink's stored target                |
+| `linkDirectory(target, linkPath)`  | Link a directory: junction on Windows         |
 | `mkdtemp(prefix)`                  | Create a uniquely named directory             |
 | `tempDir()`                        | The OS directory for temporary files          |
 | `rename(src, dest)`                | Move a file or directory                      |

@@ -87,7 +87,7 @@ function createPlanningRenderer(plan: GroupedGraphBuildPlan, events: string[] = 
 }
 
 function createPlan(integrationName: string): GroupedGraphBuildPlan {
-	return { integrationName, bundledScripts: [], pageClientEntries: [] };
+	return { integrationName, bundledScripts: [], pageClientEntries: [], deliveredStylesheets: [] };
 }
 
 /** Adds an Integration without global scripts whose resolution appends `resolve` to `events`. */

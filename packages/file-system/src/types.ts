@@ -196,6 +196,13 @@ export interface FileSystem {
 	readlink(path: string): string;
 
 	/**
+	 * Link the directory `linkPath` to the directory `target`: a junction on Windows, which needs no privilege, and a
+	 * symbolic link elsewhere. Paths read through the link resolve to `target`.
+	 * @throws If `linkPath` exists
+	 */
+	linkDirectory(target: string, linkPath: string): void;
+
+	/**
 	 * Create a uniquely named directory and return its path.
 	 * @param prefix - Path prefix; six random characters are appended to it
 	 */

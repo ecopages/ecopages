@@ -5,7 +5,12 @@ import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { parseArgs } from 'node:util';
 import { Logger } from '@ecopages/logger';
-import { createLaunchPlan, resolveEcoConfigFilePath } from './launch-plan.js';
+import {
+	createLaunchPlan,
+	createServerGraphLaunchPlan,
+	isPreviewServeOnly,
+	resolveEcoConfigFilePath,
+} from './launch-plan.js';
 import {
 	ECOPAGES_DEV_RESTART_EXIT_CODE,
 	ECOPAGES_DEV_RESTART_REASON_ENV,
@@ -201,6 +206,7 @@ function runLaunchPlan(launchPlan, options = {}) {
 	}
 
 	child.on('error', (error) => {
+		if (launchPlan.entryDir) fileSystem.remove(launchPlan.entryDir);
 		if (error && error.code === 'ENOENT') {
 			const hint =
 				launchPlan.runtime === 'bun'
@@ -218,6 +224,7 @@ function runLaunchPlan(launchPlan, options = {}) {
 		for (const signal of FORWARDED_SIGNALS) {
 			process.off(signal, forwardSignal);
 		}
+		if (launchPlan.entryDir) fileSystem.remove(launchPlan.entryDir);
 
 		if (options.superviseDevRestarts && code === ECOPAGES_DEV_RESTART_EXIT_CODE) {
 			options.onDevRestart?.();
@@ -232,6 +239,23 @@ function runLaunchPlan(launchPlan, options = {}) {
 
 		process.exit(signal ? getSignalExitCode(signal) : code || 0);
 	});
+}
+
+/**
+ * Runs `ecopages preview`: the build and the server in one process, or only the server for `--serve-only`.
+ *
+ * @remarks
+ * Without `--serve-only` the app builds `<distDir>` from the server graph it emitted and then serves the static
+ * export, as preview always has, from the same graph and core. With it, an existing build is served the way
+ * `ecopages start` serves it.
+ */
+async function runPreviewCommand(args, options, entryFile) {
+	const flags = args.filter((arg) => arg !== '--preview');
+	if (isPreviewServeOnly(flags, options)) {
+		runLaunchPlan(await createLaunchPlan(['--preview', '--serve-only'], options, entryFile, 'preview'));
+		return;
+	}
+	runLaunchPlan(createServerGraphLaunchPlan(['--preview', ...flags], options, entryFile));
 }
 
 /**
@@ -297,11 +321,20 @@ async function runEntryCommand(args, options = {}, entryFile = 'app.ts', launchM
 		process.exit(1);
 	}
 
-	const projectRoot = path.dirname(resolveEcoConfigFilePath(options) ?? path.resolve('eco.config.ts'));
+	if (launchMode === 'build') {
+		runLaunchPlan(createServerGraphLaunchPlan(args, options, entryFile));
+		return;
+	}
+	if (launchMode === 'preview') {
+		await runPreviewCommand(args, options, entryFile);
+		return;
+	}
+
+	const projectRoot = () => path.dirname(resolveEcoConfigFilePath(options) ?? path.resolve('eco.config.ts'));
 	const devRestartReason = 'configuration or environment change';
 
 	const launchChild = async (restartReason) => {
-		const restartWatch = restartReason ? await watchProjectForRestart(projectRoot) : undefined;
+		const restartWatch = restartReason ? await watchProjectForRestart(projectRoot()) : undefined;
 		const relaunchOnChange = () => restartWatch.relaunchOnChange(() => void launchChild(devRestartReason));
 		let launchPlan;
 		try {

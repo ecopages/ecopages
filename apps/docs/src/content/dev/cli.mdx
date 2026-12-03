@@ -6,6 +6,7 @@ order: 8.2
 sources:
   - packages/ecopages/bin/cli.js
   - packages/ecopages/bin/launch-plan.js
+  - packages/ecopages/bin/server-graph-preload.js
   - packages/ecopages/bin/node-require-preload.js
   - packages/ecopages/bin/view-reference-preload.js
   - packages/ecopages/bin/node-version.js
@@ -39,7 +40,9 @@ sequenceDiagram
   alt start
     L->>L: find dist/server/manifest.json, assert config identity
     L-->>P: run dist/server/app.mjs
-  else dev, build, preview, types
+  else build, preview
+    L-->>P: the preload emits the graph, then app.mjs runs as the main module
+  else dev, types
     L-->>P: run the entry file with tsx and the view reference preload
   end
   P->>A: spawn with inherited stdio
@@ -52,14 +55,18 @@ sequenceDiagram
 | Command | Entry argument | Process |
 | --- | --- | --- |
 | `dev`, `dev:watch` | `--dev` | `app.ts` (or `--entry-file`) through tsx and the preloads; `dev:watch` adds the runtime's `--watch` |
-| `build` | `--build` | the same entry; `--keep-going` is forwarded |
-| `preview` | `--preview` | the same entry; `--serve-only` skips the rebuild |
+| `build` | `--build` | the preload `server-graph-preload.js` emits the server graph from the config the CLI resolves into `<distDir>/server/`, then runs its `app.mjs` in the same process; `--keep-going` is forwarded |
+| `preview` | `--preview` | the same process as `build`, whose app builds and then serves the static export; `--serve-only` or `ECOPAGES_PREVIEW_SERVE_ONLY` (`isPreviewServeOnly`, read from the environment the app would get) skips the build and serves an existing one |
 | `types` | none | `@ecopages/core/config/write-types`, which loads the config so Processors write their types, then exits |
 | `start` | none | `dist/server/app.mjs` of the one build directory, or `--dist-dir`; no source is loaded |
 
-The runtime is Node unless the command came through Bun (`bun dev`, `bunx ecopages`, the Bun user agent), the CLI itself runs on Bun, or `--runtime bun` says so. Node runs the entry with `--import` preloads: `node-require-preload.js` defines a global `require`, tsx compiles TypeScript, and `view-reference-preload.js` loads the user config to learn which Integrations own view modules, so an imported view resolves to its View Reference. Bun gets `run --preload` for the view reference preload alone.
+`build` and `preview` use `createServerGraphLaunchPlan()`: one launch with no loader, whose main module is a placeholder in a folder of its own (`entryDir`, removed when the child exits) and whose preload, `--import` on Node and `--preload` on Bun, is `server-graph-preload.js`. The preload resolves `@ecopages/core/server-graph` from the entry file, never from the working directory or the CLI's own install, so the build runs on the core the app imports, and calls `prepareServerGraphEntry()`; an app that resolves no core fails there. The preload acts only in the process the CLI launched: it consumes `ECOPAGES_SERVER_GRAPH_ENTRY` before app code runs, so a Worker thread or a `child_process.fork()` child, which inherit the preload, prepare no build of their own. It loads the config the CLI resolves (`--config`, `ECOPAGES_CONFIG_FILE` or `eco.config.ts`) from a build of it alone, emits the server graph into `<distDir>/server/`, and links the placeholder's folder to it: a junction on Windows, which needs no privilege, and a symbolic link elsewhere. The placeholder exists from the start because Bun resolves the main module before its preloads; Node resolves it after them. The runtime reads the entry through the link, so `app.mjs` runs as the process's main module with the command's arguments (`import.meta.main` holds, as for `app.ts` from source, and the preload sets `process.argv[1]` to the real path of `app.mjs`, so a main-module check against `fileURLToPath(import.meta.url)` holds too), and `ecopages build` evaluates `app.ts` once and sets each Processor up once. The graph records the source config it was built from; a `configFile` passed to `createApp()`, or `ECOPAGES_CONFIG_FILE`, in a running graph must name that file or the graph's `eco.config.mjs`, and another one fails, naming both. Why: core is a package the graph shares, so the build, the config and the app run on one core, with exactly the modules `start` serves. See [Build pipeline](/dev/build-pipeline).
 
-The environment is `.env`, `.env.local`, `.env.<NODE_ENV>` and `.env.<NODE_ENV>.local`, then the parent's own environment, then the overrides the flags set (`ECOPAGES_PORT`, `ECOPAGES_HOSTNAME`, `ECOPAGES_BASE_URL`, `ECOPAGES_CONFIG_FILE`, `ECOPAGES_ENTRY_FILE`, `ECOPAGES_LOGGER_DEBUG`). `start` prefers the emitted `eco.config.mjs` the deploy manifest names unless `--config` or `ECOPAGES_CONFIG_FILE` is explicit, and `assertProductionConfigIdentity()` refuses a `dist/` whose config belongs to another project.
+`preview` without `--serve-only` is that same process with `--preview`: the app builds, then serves the static export in `dist/client/` and no API route, as preview always has, from the graph it built. With `--serve-only`, `createLaunchPlan()` runs the entry with `--preview --serve-only`.
+
+The runtime is Node unless the command came through Bun (`bun dev`, `bunx ecopages`, the Bun user agent), the CLI itself runs on Bun, or `--runtime bun` says so. For `dev`, `types` and `preview --serve-only`, Node runs the entry with `--import` preloads: `node-require-preload.js` defines a global `require`, tsx compiles TypeScript, and `view-reference-preload.js` loads the user config to learn which Integrations own view modules, so an imported view resolves to its View Reference. Bun gets `run --preload` for the view reference preload alone.
+
+The environment is `.env`, `.env.local`, `.env.<NODE_ENV>` and `.env.<NODE_ENV>.local`, then the parent's own environment, then the overrides the flags set (`ECOPAGES_PORT`, `ECOPAGES_HOSTNAME`, `ECOPAGES_BASE_URL`, `ECOPAGES_CONFIG_FILE`, `ECOPAGES_ENTRY_FILE`, `ECOPAGES_LOGGER_DEBUG`). Every launched process also gets `ECOPAGES_CLI`: `createApp()` then applies the CLI's config rules from source too (`assertCliConfigChoice`), so `ecopages dev` refuses an inline `userConfig` or a `configFile` naming another file, as `build` and `start` do from the graph. `start` pins `ECOPAGES_CONFIG_FILE` to the emitted `eco.config.mjs` the deploy manifest names. An explicit `--config` or `ECOPAGES_CONFIG_FILE` reaches the app unchanged and need not exist, so a deploy without sources can name its source config: the graph accepts the config it was built from or its own `eco.config.mjs`, and fails naming both on another. `assertProductionConfigIdentity()` refuses a `dist/` whose config belongs to another project.
 
 The parent forwards `SIGTERM` and `SIGINT` to the child so it can shut down and release its port, and exits with the child's code. A child ended by a signal exits `128` plus the signal number, so a build killed by the out-of-memory killer does not look like a pass.
 

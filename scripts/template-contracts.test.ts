@@ -115,4 +115,24 @@ describe('official template contracts', () => {
 			);
 		}
 	});
+
+	test('every template entry builds from its eco.config.ts, with no inline config the ecopages CLI would refuse', () => {
+		const entries = readTemplateManifest().templates.map((template) =>
+			existsSync(path.join(templatesRoot, template.id, 'app.ts'))
+				? path.join(template.id, 'app.ts')
+				: path.join(template.id, 'app', 'app.ts'),
+		);
+		assert.ok(entries.length > 0);
+		for (const entry of entries) {
+			assert.ok(
+				existsSync(path.join(templatesRoot, path.dirname(entry), 'eco.config.ts')),
+				`${entry} has no eco.config.ts`,
+			);
+			assert.doesNotMatch(
+				read(entry),
+				/createApp\(\s*\{[^}]*\b(?:userConfig|configFile)\b/su,
+				`${entry} passes an inline config`,
+			);
+		}
+	});
 });

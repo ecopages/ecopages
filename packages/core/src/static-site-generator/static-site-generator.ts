@@ -35,7 +35,7 @@ import {
 	teardownAppRuntimeIntegrations,
 } from '../build/app-build-manifest-runtime.ts';
 import { emitProductionServerModules, shouldBuildPagesUnifiedGraph } from '../build/cache/pages-unified-graph-build.ts';
-import { getImportedViewPaths } from '../build/server/imported-view-plugin.ts';
+import { getServerGraphViewPaths } from '../build/server/server-modules-manifest.ts';
 import {
 	clearProductionPageBrowserGraphSession,
 	getPlannedRouteKey,
@@ -446,7 +446,11 @@ export class StaticSiteGenerator {
 		staticRoutes?: StaticRoute[];
 		errorPageLoaders?: ErrorPageLoaders;
 	}): Promise<void> {
-		if (requireAppRuntime(this.appConfig).productionServerModules || !shouldBuildPagesUnifiedGraph()) {
+		if (
+			requireAppRuntime(this.appConfig).serverGraph ||
+			requireAppRuntime(this.appConfig).productionServerModules ||
+			!shouldBuildPagesUnifiedGraph()
+		) {
 			return;
 		}
 		await emitProductionServerModules({
@@ -527,7 +531,7 @@ export class StaticSiteGenerator {
 						route.kind !== 'exact' && route.role === 'page' && !expandedRouteFiles.has(route.filePath),
 				)
 				.map((route) => ({ routeFile: route.filePath, skipPropsHook: true, isRouteTemplate: true }));
-			const importedViews = getImportedViewPaths(this.appConfig).map((routeFile) => ({
+			const importedViews = getServerGraphViewPaths(this.appConfig).map((routeFile) => ({
 				routeFile,
 				skipPropsHook: true,
 				isRouteTemplate: true,

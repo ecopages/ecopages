@@ -149,6 +149,16 @@ function resolveBuildStylesheets(appConfig: EcoPagesAppConfig): BuildStylesheets
 
 export type ServerBuildRequestInput = Partial<BuildOptions> & {
 	entrypoints: BuildOptions['entrypoints'];
+	/**
+	 * The config module, whose `import.meta` names its source file in production too.
+	 *
+	 * @remarks
+	 * The one exception to the production rule that app code's `import.meta` names its emitted file: the config
+	 * describes the project at its source, so `rootDir: import.meta.dirname` or a stylesheet path built from it must
+	 * name the source folder wherever the emitted config runs, and the server graph runs it to build. The files it
+	 * imports follow the rule, so a file they read at runtime is declared in `serverFiles`.
+	 */
+	configModule?: string;
 };
 
 export type BrowserBuildRequestInput = Partial<BuildOptions> & {
@@ -166,19 +176,25 @@ export type BrowserBuildRequestInput = Partial<BuildOptions> & {
  * attribution. Every server request
  * also gets {@link createPreserveImportMetaPlugin} for `runtimeOutdir` (or
  * `outdir`) in development, so compiled modules in `.eco/.server-modules/`
- * keep reading files next to their sources. Production emit leaves
- * `import.meta` pointing at the files in `dist/server/`.
+ * keep reading files next to their sources. Production emit leaves app code's
+ * `import.meta` on its emitted file in `dist/server/`, where `serverFiles` are
+ * copied, and only `configModule` keeps naming its source.
  */
 export function createServerBuildRequest(appConfig: EcoPagesAppConfig, input: ServerBuildRequestInput): BuildOptions {
 	const importMetaDir = input.runtimeOutdir ?? input.outdir;
 	const plugins = resolveBuildPluginOrder(appConfig, 'server', {
 		callerPlugins: input.plugins,
-		coreTransforms:
-			importMetaDir && !isProductionRuntime()
-				? [createPreserveImportMetaPlugin(importMetaDir, appConfig.rootDir)]
-				: [],
+		coreTransforms: !importMetaDir
+			? []
+			: [
+					createPreserveImportMetaPlugin(
+						importMetaDir,
+						appConfig.rootDir,
+						isProductionRuntime() ? { configModule: input.configModule } : undefined,
+					),
+				],
 	});
-	const { plugins: _callerPlugins, ...overrides } = input;
+	const { plugins: _callerPlugins, configModule: _configModule, ...overrides } = input;
 
 	return {
 		...resolveBuildEnvironmentOptions('server', appConfig),

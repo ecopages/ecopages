@@ -18,7 +18,6 @@ if (devRoot) {
 } else {
 	const webRoot = resolve(PATHS.RESOURCES_FOLDER, 'app', 'web');
 	const serverDir = resolve(webRoot, 'dist', 'server');
-	process.env.ECOPAGES_CONFIG_FILE = resolve(serverDir, 'eco.config.mjs');
 	process.chdir(webRoot);
 	await import(pathToFileURL(resolve(serverDir, 'app.mjs')).href);
 }

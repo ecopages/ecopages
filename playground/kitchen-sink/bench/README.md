@@ -273,7 +273,7 @@ buildStatic cold (force, scoped bench dist)        |      4453   |   5474   |  0
 
 ### Unified pages graph baseline (kitchen-sink, 2026-06-25)
 
-Measured via `static-build-bench.ts` and `static-build-unified-graph-parity.test.ts`.
+Measured via `static-build-bench.ts` and the parity suite that compared it with `ECOPAGES_UNIFIED_PAGES_GRAPH=0`. Both the graph-off scenario and the parity suite were removed with that variable: every production build now emits the map, and `static-build-export.test.ts` checks the export it renders.
 
 ```
 Scenario                                          | Notes
@@ -283,7 +283,6 @@ buildStatic cold unified graph (default on)       | Asserts 0 per-page route-mod
 StaticSiteGenerator.run cold unified graph        | Asserts 0 per-page route-module Rolldowns
 ```
 
-Parity suite compares normalized HTML for all static routes with graph on vs `ECOPAGES_UNIFIED_PAGES_GRAPH=0`.
 Primary success metric: `getPageModuleRolldownBuildInvocations() === 0` during SSG after one graph build.
 
 ### End-to-end HMR baseline (Node, kitchen-sink, 2026-10-17)
@@ -332,7 +331,7 @@ bench/
 - `memory-snap-bench.ts` — repeated rebuild stability.
 - `build-speed-bench.ts` — route-module in-process cache warm hits.
 - `static-build-bench.ts` — static production build segments (server entry,
-  route-module Rolldown, SSG, full `buildStatic`, unified graph on/off). Uses isolated
+  route-module Rolldown, SSG, full `buildStatic`). Uses isolated
   `dist/__bench-static-build__` / `.eco/__bench-static-build__` dirs.
-- `static-build-unified-graph-parity.test.ts` — HTML parity and eligibility for unified graph.
+- `static-build-export.test.ts` — the kitchen-sink export from the server-modules map, and eligibility for it.
 - `results/bench-baseline.json` — versioned baseline.

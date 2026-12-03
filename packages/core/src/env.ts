@@ -2,6 +2,7 @@ export type EcopagesEnvironmentVariable =
 	| 'ECOPAGES_BASE_URL'
 	| 'ECOPAGES_BENCH'
 	| 'ECOPAGES_BENCH_VERBOSE'
+	| 'ECOPAGES_CLI'
 	| 'ECOPAGES_CONFIG_FILE'
 	| 'ECOPAGES_DEBUG'
 	| 'ECOPAGES_DEV_PREWARM_STATIC_ROUTES_PARALLELISM'
@@ -20,7 +21,6 @@ export type EcopagesEnvironmentVariable =
 	| 'ECOPAGES_ROLLDOWN_BUILD_METRICS'
 	| 'ECOPAGES_STARTUP_TRACE'
 	| 'ECOPAGES_STARTUP_TRACE_JSON'
-	| 'ECOPAGES_UNIFIED_PAGES_GRAPH'
 	| 'ECOPAGES_WATCH_CHANGE_DEBOUNCE_MS'
 	| 'ECOPAGES_WORK_DIR';
 
@@ -29,6 +29,7 @@ const nodeEnvironmentVariable = 'NODE_ENV';
 export type EcopagesBooleanEnvironmentVariable =
 	| 'ECOPAGES_BENCH'
 	| 'ECOPAGES_BENCH_VERBOSE'
+	| 'ECOPAGES_CLI'
 	| 'ECOPAGES_DEBUG'
 	| 'ECOPAGES_ENTRY_WATCH'
 	| 'ECOPAGES_DEV_TOOLBAR'
@@ -38,8 +39,7 @@ export type EcopagesBooleanEnvironmentVariable =
 	| 'ECOPAGES_PROFILE_BUILD'
 	| 'ECOPAGES_REQUEST_PIPELINE_METRICS'
 	| 'ECOPAGES_ROLLDOWN_BUILD_METRICS'
-	| 'ECOPAGES_STARTUP_TRACE'
-	| 'ECOPAGES_UNIFIED_PAGES_GRAPH';
+	| 'ECOPAGES_STARTUP_TRACE';
 
 /** Reads a declared Ecopages environment variable from the provided environment or the current process. */
 export function getEcopagesEnv(name: EcopagesEnvironmentVariable, environment?: NodeJS.ProcessEnv): string | undefined {

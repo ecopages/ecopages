@@ -6,6 +6,8 @@ import { CLIENT_OUTPUT_DIR, SERVER_BUNDLE_DIR, SERVER_BUNDLE_FILENAME } from '..
 import { ensureProductionBuildId } from './production-build-id.ts';
 
 export const SERVER_BUNDLE_MANIFEST_FILENAME = 'manifest.json';
+/** The `package.json` beside the deploy manifest, which makes `.js` chunks load as ES modules. */
+export const SERVER_BUNDLE_PACKAGE_FILENAME = 'package.json';
 const DEFAULT_DIST_DIR = 'dist';
 
 /**
@@ -26,6 +28,14 @@ export interface ServerBundleDeployManifest {
 	buildId?: string;
 }
 
+/**
+ * The output directories of one app's production build.
+ *
+ * @remarks
+ * `serverOutdir` is the server graph the app runs from when it runs from one (`AppRuntime.serverGraph`), so a
+ * build writes its route list, ledger and server files beside the graph it renders from. Otherwise it is
+ * `<distDir>/server`.
+ */
 export function getServerBundleOutputPaths(appConfig: EcoPagesAppConfig): {
 	distDir: string;
 	serverOutdir: string;
@@ -33,7 +43,7 @@ export function getServerBundleOutputPaths(appConfig: EcoPagesAppConfig): {
 	manifestPath: string;
 } {
 	const distDir = path.resolve(appConfig.rootDir, appConfig.distDir);
-	const serverOutdir = path.join(distDir, SERVER_BUNDLE_DIR);
+	const serverOutdir = appConfig.appRuntime?.serverGraph?.dir ?? path.join(distDir, SERVER_BUNDLE_DIR);
 	const serverEntryPath = path.join(serverOutdir, SERVER_BUNDLE_FILENAME);
 	const manifestPath = path.join(serverOutdir, SERVER_BUNDLE_MANIFEST_FILENAME);
 
@@ -57,10 +67,10 @@ function hashExistingFile(filePath: string | undefined): string | undefined {
 }
 
 /**
- * Writes the deploy manifest beside the server entry.
+ * Writes the deploy manifest beside the server entry, after the `package.json` that makes its chunks ESM, so the
+ * manifest is the last file a build writes.
  *
- * @param options.outputDir - Directory that receives the manifest instead of the published server directory,
- * such as the staging directory of a build in progress.
+ * @param options.outputDir - Directory that receives the manifest instead of `<distDir>/server`.
  */
 export function writeServerBundleDeployManifest(
 	appConfig: EcoPagesAppConfig,
@@ -80,10 +90,13 @@ export function writeServerBundleDeployManifest(
 	};
 	fileSystem.ensureDir(manifestDir);
 	fileSystem.write(
+		path.join(manifestDir, SERVER_BUNDLE_PACKAGE_FILENAME),
+		`${JSON.stringify({ type: 'module' }, null, '\t')}\n`,
+	);
+	fileSystem.write(
 		path.join(manifestDir, SERVER_BUNDLE_MANIFEST_FILENAME),
 		`${JSON.stringify(payload, null, '\t')}\n`,
 	);
-	fileSystem.write(path.join(manifestDir, 'package.json'), `${JSON.stringify({ type: 'module' }, null, '\t')}\n`);
 }
 
 function resolveServerBundleDir(rootDir: string, distDir: string): string {

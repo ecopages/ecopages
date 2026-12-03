@@ -28,7 +28,7 @@ A handler can instead live in an endpoint file (`*.api.ts`, `.api.tsx`, `.api.js
 
 ## Starting the server
 
-Call `app.start()` after you register routes. It boots the server for the current CLI mode (`dev`, `preview`, `build`, or `start`).
+Call `app.start()` after you register routes. It boots the server for the current CLI mode (`dev`, `preview`, `build`, or `start`). `ecopages build` and `ecopages preview` fail when the entry finishes without calling it, for example behind a condition that does not hold under the CLI, since nothing was built.
 
 Pass an optional callback to run logic once the server can accept traffic. It receives `{ origin, routes }`; `origin` is the resolved base URL with no trailing slash.
 

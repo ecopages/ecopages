@@ -21,7 +21,6 @@ interface EcopagesEnv {
 	/** Emits startup phase timings to stderr. Also enabled by `ECOPAGES_LOGGER_DEBUG`. */
 	ECOPAGES_STARTUP_TRACE?: string;
 	ECOPAGES_STARTUP_TRACE_JSON?: string;
-	ECOPAGES_UNIFIED_PAGES_GRAPH?: string;
 	ECOPAGES_WATCH_CHANGE_DEBOUNCE_MS?: string;
 	ECOPAGES_WORK_DIR?: string;
 }

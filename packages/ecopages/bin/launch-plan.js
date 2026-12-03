@@ -10,12 +10,17 @@ import {
 	ECOPAGES_ENTRY_WATCH_ENV,
 	getDevEnvFileNames,
 	getEcopagesEnv,
+	isEcopagesEnvEnabled,
 } from '@ecopages/core/cli';
 
 const nodeRequirePreload = import.meta.resolve('./node-require-preload.js');
 const tsxLoader = import.meta.resolve('tsx/esm');
 const viewReferencePreload = import.meta.resolve('./view-reference-preload.js');
 const viewReferencePreloadPath = path.fromFileUrl(viewReferencePreload);
+const serverGraphPreload = import.meta.resolve('./server-graph-preload.js');
+
+/** Names the placeholder entry `server-graph-preload.js` replaces with the graph's `app.mjs`. */
+export const SERVER_GRAPH_ENTRY_ENV = 'ECOPAGES_SERVER_GRAPH_ENTRY';
 
 function getEnvFilePaths(nodeEnv) {
 	return getDevEnvFileNames(nodeEnv).filter((envFile) => fileSystem.exists(envFile));
@@ -49,6 +54,10 @@ export function resolveEcoConfigFilePath(options = {}, cwd = path.cwd(), resolve
 	});
 }
 
+/**
+ * The environment of a process the CLI launches: `.env` files, the parent's environment and the flag overrides, plus
+ * `ECOPAGES_CLI`, which tells `createApp()` that the config is the file the CLI resolves.
+ */
 export function buildLaunchEnv(options) {
 	const envOverrides = buildEnvOverrides(options);
 	const envFileValues = getEnvFilePaths(options.nodeEnv).reduce((env, envFile) => {
@@ -57,8 +66,26 @@ export function buildLaunchEnv(options) {
 
 	return {
 		envOverrides,
-		env: { ...envFileValues, ...process.env, ...envOverrides },
+		env: { ...envFileValues, ...process.env, ...envOverrides, ECOPAGES_CLI: 'true' },
 	};
+}
+
+/**
+ * Whether `ecopages preview` only serves an existing build: `--serve-only`, or `ECOPAGES_PREVIEW_SERVE_ONLY` in the
+ * environment the app process would get, `.env` files included.
+ *
+ * @remarks
+ * The app reads the same flag and variable (`resolveEntryCommand`), so the CLI must decide the same way before it
+ * prepares and builds anything.
+ * @param {string[]} args - Arguments for the app entry.
+ * @param {object} options - CLI options.
+ * @returns {boolean}
+ */
+export function isPreviewServeOnly(args, options) {
+	return (
+		args.includes('--serve-only') ||
+		isEcopagesEnvEnabled('ECOPAGES_PREVIEW_SERVE_ONLY', buildLaunchEnv(options ?? {}).env)
+	);
 }
 
 /**
@@ -112,6 +139,10 @@ function inferLaunchMode(args, launchMode) {
 /**
  * Builds the command and environment needed to launch the app.
  *
+ * An explicit `--config` or `ECOPAGES_CONFIG_FILE` reaches a `start` app unchanged and need not exist: the graph
+ * accepts the source config it was built from, or its own `eco.config.mjs`, and fails naming both on any other.
+ * Without one, `ECOPAGES_CONFIG_FILE` is pinned to the emitted config.
+ *
  * In `start` mode, the server bundle of one build output directory is used
  * directly: `options.distDir` names it, otherwise the only directory below the
  * working directory that holds `server/manifest.json`. A missing or ambiguous
@@ -141,12 +172,6 @@ export async function createLaunchPlan(args, options, entryFile, launchMode) {
 	const distDir = shouldUseBundle
 		? await resolveProductionDistDir({ cwd: path.cwd(), distDir: resolvedOptions.distDir })
 		: undefined;
-	const isExplicitConfig = Boolean(resolvedOptions.configFile || getEcopagesEnv('ECOPAGES_CONFIG_FILE'));
-	const resolvedConfigFile = resolveEcoConfigFilePath(resolvedOptions, path.cwd(), {
-		preferEmitted: shouldUseBundle && !isExplicitConfig,
-		distDir,
-	});
-
 	if (shouldUseBundle) {
 		const distServerApp = resolveProductionServerEntry(path.cwd(), distDir);
 		if (!distServerApp) {
@@ -154,11 +179,17 @@ export async function createLaunchPlan(args, options, entryFile, launchMode) {
 				`Production server entry not found in ${path.relative(path.cwd(), distDir) || '.'}. Run \`ecopages build\` again.`,
 			);
 		}
-		const runtimeConfigFile = resolveEmittedEcoConfigPath(path.cwd(), distDir) ?? resolvedConfigFile;
+		const emittedConfig = resolveEmittedEcoConfigPath(path.cwd(), distDir);
+		const explicitConfig = resolvedOptions.configFile || getEcopagesEnv('ECOPAGES_CONFIG_FILE');
+		const runtimeConfigFile =
+			emittedConfig ??
+			(explicitConfig
+				? path.resolve(path.cwd(), explicitConfig)
+				: resolveEcoConfigFilePath(resolvedOptions, path.cwd(), { distDir }));
 		assertProductionConfigIdentity(path.cwd(), runtimeConfigFile, {
 			distDir,
 		});
-		if (runtimeConfigFile) {
+		if (!explicitConfig && runtimeConfigFile) {
 			envOverrides.ECOPAGES_CONFIG_FILE = runtimeConfigFile;
 			env.ECOPAGES_CONFIG_FILE = runtimeConfigFile;
 		}
@@ -181,33 +212,73 @@ export async function createLaunchPlan(args, options, entryFile, launchMode) {
 		};
 	}
 
+	return createSourceLaunchPlan(runtime, resolvedOptions, resolvedEntryFile, args, envOverrides, env);
+}
+
+/**
+ * Runs the entry from source: tsx and the preloads on Node, the view reference preload on Bun.
+ *
+ * @remarks
+ * `node-require-preload.js` defines a global `require` for source modules, `view-reference-preload.js` turns the
+ * entry's imports of views into View References.
+ */
+function createSourceLaunchPlan(runtime, options, entryFile, args, envOverrides, env) {
 	if (runtime === 'node') {
 		const commandArgs = ['--import', nodeRequirePreload, '--import', tsxLoader, '--import', viewReferencePreload];
-		if (resolvedOptions.watch) {
+		if (options.watch) {
 			commandArgs.push('--watch');
 		}
-		commandArgs.push(resolvedEntryFile, ...args);
-
-		return {
-			runtime,
-			command: process.execPath,
-			commandArgs,
-			envOverrides,
-			env,
-		};
+		commandArgs.push(entryFile, ...args);
+		return { runtime, command: process.execPath, commandArgs, envOverrides, env };
 	}
 
 	const commandArgs = [];
-	if (resolvedOptions.watch) {
+	if (options.watch) {
 		commandArgs.push('--watch');
 	}
-	commandArgs.push('run', '--preload', viewReferencePreloadPath, resolvedEntryFile, ...args);
+	commandArgs.push('run', '--preload', viewReferencePreloadPath, entryFile, ...args);
+	return { runtime, command: 'bun', commandArgs, envOverrides, env };
+}
 
+/**
+ * Builds the one launch of `ecopages build`, and of `ecopages preview` without `--serve-only`.
+ *
+ * @remarks
+ * The runtime runs the graph's `app.mjs` as its main module, as it ran `app.ts` from source, so `import.meta.main`
+ * holds. `<distDir>` is known only once the config ran, so the launch names a placeholder entry in a folder of its
+ * own (`entryDir`, which the caller removes when the process exits), and the preload `server-graph-preload.js`, with
+ * `--import` on Node and `--preload` on Bun, loads the config the CLI resolves (`--config`, `ECOPAGES_CONFIG_FILE`, or
+ * `eco.config.ts`), emits the server graph into `<distDir>/server` and links the placeholder's folder to it. Bun
+ * resolves the main module before its preloads, so the placeholder exists from the start. No loader
+ * runs: core is a package the graph shares, so the build and the app run on one core, and `app.ts` is evaluated
+ * once, from the graph.
+ *
+ * @param {string[]} args - Arguments for the app entry, such as `--build` or `--preview`.
+ * @param {object} options - CLI options (nodeEnv, runtime, port, etc.).
+ * @param {string} entryFile - Path to the entry file (default: `app.ts`).
+ * @returns {{ runtime: string, command: string, commandArgs: string[], envOverrides: object, env: object, entryDir: string }}
+ */
+export function createServerGraphLaunchPlan(args, options, entryFile) {
+	const resolvedOptions = options ?? {};
+	const { envOverrides, env } = buildLaunchEnv(resolvedOptions);
+	envOverrides.ECOPAGES_ENTRY_FILE = entryFile ?? 'app.ts';
+	env.ECOPAGES_ENTRY_FILE = envOverrides.ECOPAGES_ENTRY_FILE;
+	const entryDir = fileSystem.mkdtemp(path.join(fileSystem.tempDir(), 'ecopages-entry-'));
+	const entry = path.join(entryDir, 'graph', 'app.mjs');
+	fileSystem.write(entry, "throw new Error('The ecopages server graph preload did not run.');\n");
+	envOverrides[SERVER_GRAPH_ENTRY_ENV] = entry;
+	env[SERVER_GRAPH_ENTRY_ENV] = entry;
+	const runtime = detectRuntime(resolvedOptions);
+	const commandArgs =
+		runtime === 'node'
+			? ['--import', serverGraphPreload, path.toNative(entry), ...args]
+			: ['run', '--preload', path.fromFileUrl(serverGraphPreload), path.toNative(entry), ...args];
 	return {
 		runtime,
-		command: 'bun',
+		command: runtime === 'node' ? process.execPath : 'bun',
 		commandArgs,
 		envOverrides,
 		env,
+		entryDir,
 	};
 }

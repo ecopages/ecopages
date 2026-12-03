@@ -333,6 +333,29 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-direct-hmr' } },
 	},
 	{
+		name: 'module-identity-dev-e2e',
+		testMatch: 'e2e/fixtures/module-identity/**/*.test.e2e.ts',
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/module-identity' } },
+	},
+	{
+		name: 'module-identity-bun-dev-e2e',
+		testMatch: 'e2e/fixtures/module-identity/**/*.test.e2e.ts',
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/module-identity', runtime: 'bun' } },
+	},
+	{
+		name: 'module-identity-start-e2e',
+		testMatch: 'e2e/fixtures/module-identity/**/*.test.e2e.ts',
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/module-identity', serve: 'moved-start' } },
+	},
+	{
+		name: 'module-identity-bun-start-e2e',
+		testMatch: 'e2e/fixtures/module-identity/**/*.test.e2e.ts',
+		use: {
+			...chrome,
+			appOptions: { source: 'e2e/fixtures/module-identity', serve: 'moved-start', runtime: 'bun' },
+		},
+	},
+	{
 		name: 'imported-views-dev-e2e',
 		testMatch: 'e2e/fixtures/imported-views/**/*.test.e2e.ts',
 		timeout: 90_000,

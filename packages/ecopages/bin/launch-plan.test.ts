@@ -4,7 +4,13 @@ import { spawn } from 'node:child_process';
 import { path } from '@ecopages/file-system/path';
 import { tmpdir } from 'node:os';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { buildEnvOverrides, buildLaunchEnv, createLaunchPlan, detectRuntime } from './launch-plan.js';
+import {
+	buildEnvOverrides,
+	buildLaunchEnv,
+	createLaunchPlan,
+	createServerGraphLaunchPlan,
+	detectRuntime,
+} from './launch-plan.js';
 import { SERVER_BUNDLE_DIR, SERVER_BUNDLE_FILENAME } from '@ecopages/core/build';
 
 const nodeRequirePreload = import.meta.resolve('./node-require-preload.js');
@@ -39,6 +45,43 @@ describe('launch-plan', () => {
 			'utf8',
 		);
 	}
+
+	describe('createServerGraphLaunchPlan', () => {
+		const serverGraphPreload = import.meta.resolve('./server-graph-preload.js');
+
+		it.each(['node', 'bun'] as const)(
+			'runs a placeholder entry the preload replaces with the graph app, with no loader, on %s',
+			(runtime) => {
+				const plan = createServerGraphLaunchPlan(
+					['--build'],
+					{ runtime, nodeEnv: 'production', configFile: 'site.config.ts' },
+					'server.ts',
+				);
+				try {
+					const entry = plan.env.ECOPAGES_SERVER_GRAPH_ENTRY;
+					expect(entry).toBe(path.join(plan.entryDir, 'graph', 'app.mjs'));
+					expect(fs.readFileSync(entry, 'utf8')).toContain('preload did not run');
+					expect(plan.env.ECOPAGES_CONFIG_FILE).toBe(path.resolve('site.config.ts'));
+					expect(plan.env.ECOPAGES_ENTRY_FILE).toBe('server.ts');
+					expect(plan.env.ECOPAGES_CLI).toBe('true');
+					expect(plan.commandArgs).toEqual(
+						runtime === 'node'
+							? ['--import', serverGraphPreload, path.toNative(entry), '--build']
+							: [
+									'run',
+									'--preload',
+									path.fromFileUrl(serverGraphPreload),
+									path.toNative(entry),
+									'--build',
+								],
+					);
+					expect(plan.command).toBe(runtime === 'node' ? process.execPath : 'bun');
+				} finally {
+					fs.rmSync(plan.entryDir, { recursive: true, force: true });
+				}
+			},
+		);
+	});
 
 	it('buildEnvOverrides maps CLI options onto environment variables', () => {
 		expect(
@@ -496,7 +539,7 @@ describe('launch-plan', () => {
 			}
 		});
 
-		it('runs the emitted config of the selected output directory for an explicit --config', async () => {
+		it('passes an explicit --config to the app unchanged, for the graph to check', async () => {
 			const tempDir = setupBundleFixture();
 			const realTempDir = path.fromNative(fs.realpathSync(tempDir));
 			try {
@@ -509,8 +552,8 @@ describe('launch-plan', () => {
 
 				const plan = await startPlan({ configFile: 'eco.config.ts' });
 
-				expect(plan.env.ECOPAGES_CONFIG_FILE).toBe(
-					path.join(realTempDir, 'build', SERVER_BUNDLE_DIR, 'eco.config.mjs'),
+				expect(path.fromNative(fs.realpathSync(plan.env.ECOPAGES_CONFIG_FILE))).toBe(
+					path.join(realTempDir, 'eco.config.ts'),
 				);
 			} finally {
 				process.chdir(originalCwd);
@@ -518,24 +561,20 @@ describe('launch-plan', () => {
 			}
 		});
 
-		it('runs the emitted config of the selected output even when --config names a source file', async () => {
+		it('passes an explicit --config that names another file unchanged, and needs no source file', async () => {
 			const tempDir = setupBundleFixture();
 			const realTempDir = path.fromNative(fs.realpathSync(tempDir));
 			try {
-				fs.writeFileSync(path.join(tempDir, 'other.config.ts'), 'export default { other: true };', 'utf8');
 				writeBundle(tempDir, 'dist', { emittedConfigModule: 'eco.config.mjs' });
 				writeBundle(tempDir, 'build', { emittedConfigModule: 'eco.config.mjs' });
 				fs.writeFileSync(path.join(tempDir, 'dist', SERVER_BUNDLE_DIR, 'eco.config.mjs'), 'export default {}');
 				fs.writeFileSync(path.join(tempDir, 'build', SERVER_BUNDLE_DIR, 'eco.config.mjs'), 'export default {}');
 
 				const buildPlan = await startPlan({ distDir: 'build', configFile: 'other.config.ts' });
-				expect(buildPlan.env.ECOPAGES_CONFIG_FILE).toBe(
-					path.join(realTempDir, 'build', SERVER_BUNDLE_DIR, 'eco.config.mjs'),
-				);
+				expect(buildPlan.env.ECOPAGES_CONFIG_FILE).toBe(path.resolve('other.config.ts'));
+				expect(buildPlan.commandArgs.at(-1)).toContain(path.join('build', SERVER_BUNDLE_DIR));
 				const distPlan = await startPlan({ distDir: 'dist', configFile: 'other.config.ts' });
-				expect(distPlan.env.ECOPAGES_CONFIG_FILE).toBe(
-					path.join(realTempDir, 'dist', SERVER_BUNDLE_DIR, 'eco.config.mjs'),
-				);
+				expect(distPlan.commandArgs.at(-1)).toContain(path.join('dist', SERVER_BUNDLE_DIR));
 			} finally {
 				process.chdir(originalCwd);
 				fs.rmSync(tempDir, { recursive: true, force: true });

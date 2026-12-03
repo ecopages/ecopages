@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, beforeEach, describe, it, vi } from 'vitest';
 import { fileSystem } from '@ecopages/file-system';
 import { copyFixtureApp } from '../../../__fixtures__/app/copy-fixture-app.ts';
 import { createFixtureAppConfig } from '../../../__fixtures__/app/test-app-config.ts';
+import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import {
 	emitProductionServerModules,
 	importPagesUnifiedGraphModule,
@@ -48,17 +49,13 @@ describe('production server-module graph', () => {
 		assert.equal(isPagesUnifiedGraphPage(path.join(pagesDir, 'index.ts'), withTemplates), true);
 	});
 
-	it('opts out of production server-module emit only when the build flag is disabled', () => {
+	it('emits server modules in every production build, whatever the removed ECOPAGES_UNIFIED_PAGES_GRAPH says', () => {
 		vi.stubEnv('NODE_ENV', 'production');
-		vi.stubEnv('ECOPAGES_UNIFIED_PAGES_GRAPH', undefined);
-		assert.equal(shouldBuildPagesUnifiedGraph(), true);
-
-		for (const disabledValue of ['0', 'false']) {
-			vi.stubEnv('ECOPAGES_UNIFIED_PAGES_GRAPH', disabledValue);
-			assert.equal(shouldBuildPagesUnifiedGraph(), false);
+		for (const value of [undefined, '0', 'false', '1']) {
+			vi.stubEnv('ECOPAGES_UNIFIED_PAGES_GRAPH', value);
+			assert.equal(shouldBuildPagesUnifiedGraph(), true, `ECOPAGES_UNIFIED_PAGES_GRAPH=${value}`);
 		}
 
-		vi.stubEnv('ECOPAGES_UNIFIED_PAGES_GRAPH', '1');
 		vi.stubEnv('NODE_ENV', 'development');
 		assert.equal(shouldBuildPagesUnifiedGraph(), false);
 	});
@@ -111,6 +108,72 @@ describe('production server-module graph', () => {
 
 		assert.ok(manifest.modules['src/pages/counter.script.ts']);
 		assert.ok(fileSystem.exists(path.join(manifest.outdir, manifest.modules['src/pages/counter.script.ts'])));
+	});
+
+	/**
+	 * Builds the server graph of an app whose handler imports `src/views/card.ts`, a view of the fixture's `.ts`
+	 * Integration, and counts the graph builds. With `shared`, the handler and a Page reach it through a barrel.
+	 */
+	async function buildCardGraph(shared: boolean) {
+		vi.stubEnv('NODE_ENV', 'production');
+		const appConfig = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });
+		mkdirSync(path.join(appDir, 'src/views'), { recursive: true });
+		mkdirSync(path.join(appDir, 'src/components'), { recursive: true });
+		writeFileSync(path.join(appDir, 'src/views/card.ts'), 'export default function Card() { return "card"; }\n');
+		writeFileSync(
+			path.join(appDir, 'src/components/barrel.ts'),
+			"export { default as Card } from '../views/card.ts';\n",
+		);
+		writeFileSync(
+			path.join(appDir, 'src/handler.ts'),
+			shared
+				? "import { Card } from './components/barrel.ts';\nexport const card = Card;\n"
+				: "import Card from './views/card.ts';\nexport const card = Card;\n",
+		);
+		writeFileSync(path.join(appDir, 'graph-app.ts'), "export { card } from './src/handler.ts';\n");
+		const pagePath = path.join(appDir, 'src/pages/card-page.ts');
+		writeFileSync(
+			pagePath,
+			shared
+				? "import { Card } from '../components/barrel.ts';\nexport default Card;\n"
+				: 'export default function CardPage() { return "page"; }\n',
+		);
+		const queue = requireAppRuntime(appConfig).buildQueue;
+		const build = vi.spyOn(queue, 'build');
+
+		const manifest = await emitProductionServerModules({
+			appConfig,
+			router: { templateRoutes: [{ filePath: pagePath }] },
+			serverEntry: { entryPath: path.join(appDir, 'graph-app.ts') },
+		});
+
+		const graphBuilds = build.mock.calls.filter(([options]) => options.serverGraph !== undefined).length;
+		const barrel = readdirSync(manifest.outdir).find((name) => name.startsWith('src-components-barrel-'));
+		return { graphBuilds, manifest, barrel };
+	}
+
+	it('runs exactly one graph build when no route reaches a module of the server entry graph', async () => {
+		const { graphBuilds, manifest } = await buildCardGraph(false);
+
+		assert.equal(graphBuilds, 1);
+		assert.deepEqual(manifest.views, ['src/views/card.ts']);
+	});
+
+	it('runs exactly two graph builds when a route reaches one, and publishes only the second', async () => {
+		const { graphBuilds, manifest, barrel } = await buildCardGraph(true);
+
+		assert.equal(graphBuilds, 2);
+		assert.ok(barrel);
+		const barrelSource = fileSystem.readFileSync(path.join(manifest.outdir, barrel)).toString();
+		assert.match(barrelSource, /from "\.\/src-views-card-[^"]+\.mjs"/u);
+		assert.doesNotMatch(
+			readdirSync(manifest.outdir)
+				.filter((name) => name.endsWith('.mjs'))
+				.map((name) => fileSystem.readFileSync(path.join(manifest.outdir, name)).toString())
+				.join('\n'),
+			/createViewReference\("src\/views\/card\.ts"/u,
+		);
+		assert.deepEqual(manifest.views, ['src/views/card.ts']);
 	});
 
 	it('emits distinct modules for HTML Pages whose sanitized names would collide', async () => {

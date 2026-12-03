@@ -1,10 +1,14 @@
 import { cpSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadEcoPagesConfig } from '../../../../core/src/config/load-eco-config.ts';
 import { createNodeApp } from '../../../../core/src/adapters/node/create-app.ts';
 import type { EcopagesApp } from '@ecopages/core/create-app';
+import {
+	clearSsrScriptEvaluations,
+	countSsrScriptEvaluations,
+} from './fixtures/mixed-server-dom-app/src/components/ssr-script-evaluations.ts';
 
 const ORIGIN = 'http://localhost:3000';
 const FIXTURE_SOURCE = path.fromFileUrl(new URL('./fixtures/mixed-server-dom-app', import.meta.url));
@@ -23,7 +27,13 @@ async function requestPage(pathname: string): Promise<{ status: number; html: st
 	return { status: response.status, html: await response.text() };
 }
 
+beforeEach(() => {
+	vi.stubEnv('ECOPAGES_EVALUATION_LOG_DIR', appDir);
+});
+
 beforeAll(async () => {
+	vi.stubEnv('ECOPAGES_EVALUATION_LOG_DIR', appDir);
+	clearSsrScriptEvaluations();
 	app = await createNodeApp({
 		appConfig: await loadEcoPagesConfig({ configFile: path.join(appDir, 'eco.config.ts') }),
 		serverOptions: { hostname: '127.0.0.1', port: 0 },
@@ -35,7 +45,10 @@ afterAll(async () => {
 	try {
 		await app?.stop();
 	} finally {
+		vi.stubEnv('ECOPAGES_EVALUATION_LOG_DIR', appDir);
+		clearSsrScriptEvaluations();
 		rmSync(appDir, { recursive: true, force: true });
+		vi.unstubAllEnvs();
 	}
 });
 
@@ -105,11 +118,6 @@ describe('server DOM across Lit and Radiant', () => {
 		expect(concurrent[4].html).toContain('<template shadowrootmode="open">');
 	}, 60_000);
 });
-
-function countSsrScriptEvaluations(script: string): number {
-	const store = globalThis as typeof globalThis & { __ecoSsrScriptEvaluations?: string[] };
-	return (store.__ecoSsrScriptEvaluations ?? []).filter((evaluated) => evaluated === script).length;
-}
 
 /** Lists the script tags of a document in order, each by its `data-eco-script-id`, else its `src`. */
 function listScripts(html: string): string[] {

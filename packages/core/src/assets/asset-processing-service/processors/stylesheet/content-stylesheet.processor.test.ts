@@ -190,11 +190,10 @@ describe('ContentStylesheetProcessor', () => {
 		};
 
 		class AppendingProcessor extends TestStylesheetProcessor {
-			constructor(
-				config: Pick<ProcessorConfig, 'name' | 'capabilities'>,
-				private readonly suffix: string,
-			) {
+			private readonly suffix: string;
+			constructor(config: Pick<ProcessorConfig, 'name' | 'capabilities'>, suffix: string) {
 				super(config);
+				this.suffix = suffix;
 			}
 
 			override async transformStylesheet(css: string): Promise<{ css: string }> {

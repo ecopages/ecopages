@@ -64,8 +64,8 @@ test.describe('A built React app under `ecopages start`', () => {
 	});
 
 	test('writes nothing into the build output while it serves', () => {
-		const ledgerWrittenAt = statSync(path.join(distDir, 'server/processed-assets.json')).mtimeMs;
+		const buildFinishedAt = statSync(path.join(distDir, 'server/manifest.json')).mtimeMs;
 
-		expect(listFilesWrittenAfter(distDir, ledgerWrittenAt)).toEqual([]);
+		expect(listFilesWrittenAfter(distDir, buildFinishedAt)).toEqual([]);
 	});
 });

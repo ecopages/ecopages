@@ -4,7 +4,6 @@ import type { PageHydrationOptions } from './page-hydration.ts';
 
 type TestGlobal = {
 	window?: unknown;
-	__ecoTestLayouts?: unknown[];
 };
 
 const testGlobal = globalThis as unknown as TestGlobal;
@@ -20,18 +19,21 @@ function documentWithPageData(data?: unknown): Pick<Document, 'getElementById'> 
 	};
 }
 
-/** A plain layout function, with no component identity. */
-const SharedLayout = () => null;
+/** A layout module of its own, which a page update imports without reloading it, as an HMR update does. */
+const layoutModuleUrl = `data:text/javascript,${encodeURIComponent('export const SharedLayout = () => null;')}`;
 
 /** Each update imports a new module URL, as a cache-busted HMR update does. */
-function pageModuleUrl(): string {
+function pageModuleUrl(source = 'export default () => null;'): string {
 	moduleVersion += 1;
-	return `data:text/javascript,${encodeURIComponent(
-		`export default Object.assign(() => null, { config: { layouts: globalThis.__ecoTestLayouts } }); // ${moduleVersion}`,
-	)}`;
+	return `data:text/javascript,${encodeURIComponent(`${source} // ${moduleVersion}`)}`;
 }
 
-async function applyUpdate(nextLayouts: unknown[]) {
+/**
+ * Updates a page whose current version uses the plain layout function `SharedLayout`, to a version that passes the
+ * layouts `nextLayouts`, a source expression in which `SharedLayout` is the same function.
+ */
+async function applyUpdate(nextLayouts: string) {
+	const { SharedLayout } = (await import(/* @vite-ignore */ layoutModuleUrl)) as { SharedLayout: () => null };
 	const reloadCurrentPage = vi.fn();
 	testGlobal.window = {
 		__ECO_PAGES__: {
@@ -39,7 +41,6 @@ async function applyUpdate(nextLayouts: unknown[]) {
 			react: { mountGeneration: 0 },
 		},
 	};
-	testGlobal.__ecoTestLayouts = nextLayouts;
 	const currentPage = Object.assign(() => null, { config: { layouts: [SharedLayout] } });
 	const options = {
 		Page: currentPage,
@@ -51,24 +52,27 @@ async function applyUpdate(nextLayouts: unknown[]) {
 		},
 	} as unknown as PageHydrationOptions;
 
-	await handlePageHmr(options, pageModuleUrl(), 0, vi.fn());
+	const nextPage = [
+		`import { SharedLayout } from ${JSON.stringify(layoutModuleUrl)};`,
+		`export default Object.assign(() => null, { config: { layouts: ${nextLayouts} } });`,
+	].join('\n');
+	await handlePageHmr(options, pageModuleUrl(nextPage), 0, vi.fn());
 	return reloadCurrentPage;
 }
 
 describe('handlePageHmr with the router', () => {
 	afterEach(() => {
 		delete testGlobal.window;
-		delete testGlobal.__ecoTestLayouts;
 	});
 
 	it('keeps the navigation cache when the updated page passes the same plain layout function', async () => {
-		const reloadCurrentPage = await applyUpdate([SharedLayout]);
+		const reloadCurrentPage = await applyUpdate('[SharedLayout]');
 
 		expect(reloadCurrentPage).toHaveBeenCalledWith(expect.objectContaining({ clearCache: false }));
 	});
 
 	it('clears the navigation cache when the updated page passes another layout function', async () => {
-		const reloadCurrentPage = await applyUpdate([() => null]);
+		const reloadCurrentPage = await applyUpdate('[() => null]');
 
 		expect(reloadCurrentPage).toHaveBeenCalledWith(expect.objectContaining({ clearCache: true }));
 	});

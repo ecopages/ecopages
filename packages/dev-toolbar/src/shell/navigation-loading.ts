@@ -13,7 +13,11 @@ export class DevToolbarNavigationLoading {
 	private timeoutTimer: ReturnType<typeof setTimeout> | undefined;
 	private loading = false;
 
-	constructor(private readonly options: NavigationLoadingOptions) {}
+	private readonly options: NavigationLoadingOptions;
+
+	constructor(options: NavigationLoadingOptions) {
+		this.options = options;
+	}
 
 	begin(): void {
 		this.clear();

@@ -1,6 +1,6 @@
 import type { PageParams, PageQuery } from '@ecopages/core';
 import { LitStaticRenderWorkerClient } from './lit-static-render-worker-client.ts';
-import type { LitStaticRenderResult } from './lit-static-render-protocol.ts';
+import type { LitStaticRenderResult, LitStaticRenderWorkerInitMessage } from './lit-static-render-protocol.ts';
 
 type LitStaticRenderWorkerClientContract = Pick<LitStaticRenderWorkerClient, 'start' | 'renderPage' | 'dispose'>;
 
@@ -8,6 +8,7 @@ type LitStaticRenderWorkerIdentity = {
 	configModulePath: string;
 	runtimeOrigin: string;
 	directories: { distDir: string; workDir: string };
+	serverGraph?: LitStaticRenderWorkerInitMessage['serverGraph'];
 };
 
 type LitStaticRenderSessionOptions = {
@@ -56,7 +57,8 @@ export class LitStaticRenderSession {
 			this.workerIdentity.configModulePath === input.configModulePath &&
 			this.workerIdentity.runtimeOrigin === input.runtimeOrigin &&
 			this.workerIdentity.directories.distDir === input.directories.distDir &&
-			this.workerIdentity.directories.workDir === input.directories.workDir
+			this.workerIdentity.directories.workDir === input.directories.workDir &&
+			this.workerIdentity.serverGraph?.dir === input.serverGraph?.dir
 		) {
 			return;
 		}

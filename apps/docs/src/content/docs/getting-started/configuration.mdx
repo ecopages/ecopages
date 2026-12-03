@@ -26,7 +26,23 @@ export default defineConfig({
 });
 ```
 
-`createApp()` loads and finalizes this file automatically. Override the path with `createApp({ configFile })`, `ECOPAGES_CONFIG_FILE`, or `ecopages dev --config <file>`.
+`createApp()` loads and finalizes this file automatically. Override the path with `createApp({ configFile })`, `ECOPAGES_CONFIG_FILE`, or `ecopages dev --config <file>`. Under every `ecopages` command (`dev`, `build`, `preview` and `start`), the config is the file the CLI resolves: `--config <file>`, `ECOPAGES_CONFIG_FILE`, or `eco.config.ts`. A `createApp({ configFile })` that names another file fails there, naming both files; pass the same file with `--config`. An inline `createApp({ userConfig })` fails there too, whether or not `eco.config.ts` exists: move the config into `eco.config.ts`. An app that calls `createApp()` itself, outside the CLI, keeps both options.
+
+### The config runs apart from the app at build time
+
+During `ecopages build` and `ecopages preview`, the config and the files it imports are a copy of their own, loaded from their source, apart from the copy app code runs. Vite, Astro, SvelteKit and Next.js load their config apart from the app the same way. `ecopages start` loads the config from the server graph, so there it shares one copy of each module with the app. A module that both the config and app code import is therefore two modules at build time:
+
+```typescript title="src/lib/registry.ts"
+export const registry: string[] = [];
+```
+
+```typescript title="eco.config.ts"
+import { registry } from './src/lib/registry';
+
+registry.push('from the config');
+```
+
+A Page that reads `registry` renders an empty list in `ecopages build` and `ecopages preview`, and `['from the config']` under `ecopages start`. Pass what the app needs through the config itself, such as `defaultMetadata`, or compute it in the module the app imports, rather than through state the config writes.
 
 When one process needs to create more than one app from the same config module, export a factory so each app gets fresh plugin instances:
 
@@ -104,8 +120,12 @@ Ecopages now discovers the document shell and error pages semantically:
 
 <ApiField name="serverFiles" type="string[]">
 	Globs, relative to the project root, of files copied into `dist/server/` at build so production code can read
-	them next to `import.meta`. Two matches that share a basename fail the build. Prefer `public/` for static files
-	the browser should fetch.
+	them next to `import.meta`, which names the emitted file in production and during `ecopages build` and `ecopages preview`. Two matches that share a basename fail
+	the build, and so does a name the build writes there itself: `app.mjs`, `eco.config.mjs`, `manifest.json`,
+	`package.json`, `server-modules.json`, `routes.json` or `processed-assets.json`. Prefer `public/` for static files the browser should fetch. This holds for the files the config imports too:
+	only the config module itself keeps its source `import.meta`, so a file it reads next to itself is read from the
+	deploy root, the folder that holds `dist/`. During `ecopages build` the config and the files it imports run from
+	their source, so a build tool the config imports finds its files there.
 </ApiField>
 
 <ApiField

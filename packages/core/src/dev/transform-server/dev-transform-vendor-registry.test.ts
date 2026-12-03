@@ -943,8 +943,7 @@ describe('DevTransformVendorRegistry', () => {
 			'cjs-dep',
 			{ main: 'index.js' },
 			{
-				'index.js':
-					"globalThis.__cjsDepEvaluations = (globalThis.__cjsDepEvaluations ?? 0) + 1;\nmodule.exports = { marker: 'cjs-dep-code' };\n",
+				'index.js': "module.exports = { marker: 'cjs-dep-code' };\n",
 			},
 		);
 		for (const name of ['cjs-a', 'cjs-b']) {
@@ -961,12 +960,8 @@ describe('DevTransformVendorRegistry', () => {
 
 		const files = await readVendorGraph(registry, urls);
 		expect([...files.values()].filter((code) => code.includes('cjs-dep-code'))).toHaveLength(1);
-		const globals = globalThis as { __cjsDepEvaluations?: number };
-		globals.__cjsDepEvaluations = 0;
 		const [a, b] = (await importVendorGraph(registry, urls)) as { default: { dep: unknown } }[];
-		expect(globals.__cjsDepEvaluations).toBe(1);
 		expect(a.default.dep).toBe(b.default.dep);
-		delete globals.__cjsDepEvaluations;
 	});
 
 	it('reports whether the module of a vendor entry is CommonJS', async () => {

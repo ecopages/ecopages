@@ -76,7 +76,10 @@ export class ApiRequestPipeline<TRequest extends Request = Request, TServer = un
 	private readonly getCacheService: () => CacheInvalidator | null;
 	private readonly getMaxRequestBodySize: () => number;
 
-	constructor(private readonly options: ApiRequestPipelineOptions) {
+	private readonly options: ApiRequestPipelineOptions;
+
+	constructor(options: ApiRequestPipelineOptions) {
+		this.options = options;
 		this.getRenderContext = options.getRenderContext;
 		this.getCacheService = options.getCacheService;
 		this.getMaxRequestBodySize = options.getMaxRequestBodySize ?? (() => DEFAULT_MAX_REQUEST_BODY_SIZE);

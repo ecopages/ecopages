@@ -10,6 +10,7 @@ import type { IClientBridge } from '../config/internal-types.ts';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import type { RouteRegistry } from '../router/server/route-registry.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
+import { getDevelopmentInvalidationService } from '../dev/invalidation/development-invalidation.service.ts';
 import type { AppModuleLoaderContract } from '../build/server/app-module-loader.service.ts';
 import {
 	createMockHmrManager,
@@ -615,6 +616,25 @@ describe('ProjectWatcher', () => {
 			});
 			expect(imported).toBe(false);
 			expect(Bridge.reload).not.toHaveBeenCalled();
+		});
+
+		test('marks the results of a change dirty before the browser hears of it, so a refetch renders the edit', async () => {
+			const pageFilePath = path.join(Config.absolutePaths.pagesDir, 'contact.tsx');
+			const order: string[] = [];
+			const invalidation = getDevelopmentInvalidationService(Config);
+			const applyDevFileChanges = invalidation.applyDevFileChanges.bind(invalidation);
+			vi.spyOn(invalidation, 'applyDevFileChanges').mockImplementation(async (...args) => {
+				order.push('invalidated');
+				return applyDevFileChanges(...args);
+			});
+			vi.mocked(HmrManager.handleFileChanges).mockImplementation(async () => {
+				order.push('broadcast');
+			});
+			const { emit } = await subscribe();
+
+			await emit('change', pageFilePath);
+
+			expect(order).toEqual(['invalidated', 'broadcast']);
 		});
 
 		test('should await route refresh before broadcasting a browser update', async () => {

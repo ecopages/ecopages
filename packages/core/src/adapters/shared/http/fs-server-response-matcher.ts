@@ -23,6 +23,7 @@ import { requireAppRuntime } from '../../../utils/app-runtime.ts';
 import { ensureIntegrationRuntimeReady } from '../../../build/app-build-manifest-runtime.ts';
 import { findIntegrationForFile } from '../../../plugins/find-integration-for-file.ts';
 import { isDynamicPage } from '../../../eco/page-data-hooks.ts';
+import { DEV_PAGE_REFETCH_HEADER } from '../../../hmr/dev-page-refetch.ts';
 
 type FileRouteExecutionPlan = {
 	cacheKey: string;
@@ -39,8 +40,9 @@ type FileRouteExecutionPlan = {
 	 */
 	isDynamic: boolean;
 	/**
-	 * Whether the render skips the page cache: a Dynamic Page, or a Page that declares no `cache` under a `'dynamic'`
-	 * app default.
+	 * Whether the render skips the page cache: a Dynamic Page, a Page that declares no `cache` under a `'dynamic'`
+	 * app default, or, in development, the refetch of the open page that follows a hot update
+	 * ({@link DEV_PAGE_REFETCH_HEADER}).
 	 *
 	 * @remarks
 	 * The strategy a cached render is stored under comes from its render result, which resolves a `cache` function.
@@ -325,7 +327,8 @@ export class FileSystemResponseMatcher {
 		const bypassCache =
 			isDynamic ||
 			(pageComponent.cache === undefined &&
-				this.pageRequestCacheCoordinator.getDefaultCacheStrategy() === 'dynamic');
+				this.pageRequestCacheCoordinator.getDefaultCacheStrategy() === 'dynamic') ||
+			(this.watchMode && resolvedRequest.headers.has(DEV_PAGE_REFETCH_HEADER));
 
 		return {
 			cacheKey,

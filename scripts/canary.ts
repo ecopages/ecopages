@@ -1,0 +1,301 @@
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { findPublishablePackageDirs, readJsonFile } from './package-utils.ts';
+
+/**
+ * The npm dist-tag every canary publishes under. `latest` is never used.
+ */
+export const CANARY_TAG = 'canary';
+
+/**
+ * `<major>.<minor>.<patch>-canary-<UTC datetime>-<short commit>`, as produced by `changeset version --snapshot canary`
+ * with the `snapshot.prereleaseTemplate` in `.changeset/config.json`.
+ *
+ * @remarks
+ * The datetime leads the suffix and has a fixed width, so semver compares canaries of one release in publish order.
+ */
+const canaryVersionPattern = /^\d+\.\d+\.\d+-canary-\d{14}-[0-9a-f]{7}$/u;
+
+const dependencyFields = ['dependencies', 'peerDependencies', 'optionalDependencies'] as const;
+
+export type CanaryManifest = {
+	name: string;
+	version: string;
+	private?: boolean;
+	publishConfig?: { directory?: string };
+} & Partial<Record<(typeof dependencyFields)[number], Record<string, string>>>;
+
+export type CanaryPackage = {
+	/** The workspace manifest, after `changeset version --snapshot`. */
+	manifest: CanaryManifest;
+	/** The manifest `build-npm-packages.ts` wrote into `dist`, which is what npm receives. */
+	distManifest: CanaryManifest | undefined;
+};
+
+/**
+ * Lists everything that would make a canary publish unsafe or inconsistent.
+ *
+ * @remarks
+ * Run it after versioning and building, before `changeset publish`. `changeset publish` publishes any package whose
+ * version is not on npm, so a skipped or failed snapshot step would otherwise push a stable version under `canary`.
+ * Failing closed here is what keeps the dist-tag and the version in step.
+ */
+export function findCanaryProblems(packages: CanaryPackage[]): string[] {
+	if (packages.length === 0) {
+		return ['no publishable package found'];
+	}
+
+	const problems: string[] = [];
+	const names = new Set(packages.map(({ manifest }) => manifest.name));
+	const versions = new Set(packages.map(({ manifest }) => manifest.version));
+
+	if (versions.size > 1) {
+		problems.push(`packages do not share one version: ${[...versions].sort().join(', ')}`);
+	}
+
+	for (const { manifest, distManifest } of packages) {
+		if (!canaryVersionPattern.test(manifest.version)) {
+			problems.push(`${manifest.name}@${manifest.version} is not a canary version`);
+		}
+
+		if (manifest.publishConfig?.directory !== 'dist') {
+			problems.push(`${manifest.name} does not publish from dist; stamp the publish directory before publishing`);
+		}
+
+		if (!distManifest) {
+			problems.push(`${manifest.name} has no dist/package.json; build before publishing`);
+			continue;
+		}
+
+		if (distManifest.version !== manifest.version) {
+			problems.push(
+				`${manifest.name}: dist is ${distManifest.version} but the workspace manifest is ${manifest.version}`,
+			);
+		}
+
+		for (const field of dependencyFields) {
+			for (const [name, range] of Object.entries(distManifest[field] ?? {})) {
+				if (names.has(name) && range !== manifest.version) {
+					problems.push(`${manifest.name} ${field}.${name} is "${range}", expected "${manifest.version}"`);
+				}
+			}
+		}
+	}
+
+	return problems;
+}
+
+export type NpmDryRun = {
+	name: string;
+	version: string;
+	tag: string;
+};
+
+/**
+ * Reads the tag and the package out of `npm publish --dry-run` output.
+ *
+ * @remarks
+ * npm prints `Publishing to <registry> with tag <tag> and <access> access (dry-run)` and then `+ <name>@<version>`.
+ */
+export function parseNpmDryRun(output: string): NpmDryRun {
+	const tag = /Publishing to \S+ with tag (\S+) and \w+ access \(dry-run\)/u.exec(output)?.[1];
+	const published = /^\+ (\S+)@([^@\s]+)$/mu.exec(output);
+	if (!tag || !published) {
+		throw new Error(`Unrecognised npm publish --dry-run output:\n${output}`);
+	}
+
+	return { name: published[1], version: published[2], tag };
+}
+
+export type RecordedPublish = {
+	args: string[];
+	cwd: string;
+};
+
+/**
+ * Lists the ways the recorded `pnpm publish` calls differ from "every package, once, under `canary`".
+ */
+export function findPublishCallProblems(calls: RecordedPublish[], packages: CanaryPackage[]): string[] {
+	const problems: string[] = [];
+
+	for (const call of calls) {
+		const tagIndex = call.args.indexOf('--tag');
+		const tag = tagIndex === -1 ? undefined : call.args[tagIndex + 1];
+		if (tag !== CANARY_TAG) {
+			problems.push(`${call.cwd} would publish with tag ${tag ?? '(none, so latest)'}`);
+		}
+	}
+
+	const publishedDirs = new Set(calls.map((call) => path.resolve(call.cwd)));
+	if (publishedDirs.size !== calls.length) {
+		problems.push('a package would be published more than once');
+	}
+
+	if (calls.length !== packages.length) {
+		problems.push(`${calls.length} packages would be published, expected ${packages.length}`);
+	}
+
+	return problems;
+}
+
+function readPackages(packagesRoot: string): { dir: string; package: CanaryPackage }[] {
+	return findPublishablePackageDirs(packagesRoot)
+		.sort()
+		.map((dir) => {
+			const distManifestPath = path.join(dir, 'dist', 'package.json');
+			return {
+				dir,
+				package: {
+					manifest: readJsonFile<CanaryManifest>(path.join(dir, 'package.json')),
+					distManifest: existsSync(distManifestPath)
+						? readJsonFile<CanaryManifest>(distManifestPath)
+						: undefined,
+				},
+			};
+		});
+}
+
+/**
+ * A stand-in for `pnpm` that `changeset publish` runs during a dry run.
+ *
+ * @remarks
+ * `changeset publish` has no dry-run mode. It asks the registry about each package with `pnpm info` and publishes with
+ * `pnpm publish`, resolving both through `PATH`. This stand-in answers `info` with "not found", appends every
+ * `publish` call to a log and publishes nothing, so the real command line runs against the real manifests with no
+ * network write and no credentials. It never forwards a call to the real `pnpm`.
+ */
+const fakePnpmSource = `#!/usr/bin/env node
+const { appendFileSync } = require('node:fs');
+const [command, ...args] = process.argv.slice(2);
+if (command === 'info') {
+	process.stdout.write(JSON.stringify({ error: { code: 'ERR_PNPM_PACKAGE_NOT_FOUND', message: 'not found' } }));
+	process.exit(1);
+}
+if (command === 'publish') {
+	appendFileSync(process.env.CANARY_PUBLISH_LOG, JSON.stringify({ args, cwd: process.cwd() }) + '\\n');
+	process.exit(0);
+}
+process.stderr.write('fake pnpm: unsupported command ' + command + '\\n');
+process.exit(2);
+`;
+
+function run(command: string, args: string[], options: { cwd: string; env?: NodeJS.ProcessEnv }): string {
+	return execFileSync(command, args, {
+		cwd: options.cwd,
+		env: options.env ?? process.env,
+		encoding: 'utf8',
+		stdio: ['ignore', 'pipe', 'inherit'],
+	});
+}
+
+function checkCommand(repoRoot: string): void {
+	const packages = readPackages(path.join(repoRoot, 'packages')).map(({ package: pkg }) => pkg);
+	const problems = findCanaryProblems(packages);
+	if (problems.length > 0) {
+		throw new Error(`Refusing to publish a canary:\n- ${problems.join('\n- ')}`);
+	}
+
+	console.log(`Canary check passed: ${packages.length} packages at ${packages[0].manifest.version}`);
+}
+
+/**
+ * Versions, builds and publishes in dry-run mode, then restores the checkout.
+ *
+ * @remarks
+ * It rewrites manifests, deletes changesets and builds `dist`, so it needs a clean tree and puts it back with
+ * `git restore` and `git clean` on `packages/` and `.changeset/` when it ends. Nothing is published: `changeset
+ * publish` runs against {@link fakePnpmSource}, and npm runs with `--dry-run`. `changeset version` calls the GitHub API
+ * for the changelog, so `GITHUB_TOKEN` must be set (`GITHUB_TOKEN=$(gh auth token)` works locally).
+ */
+function dryRunCommand(repoRoot: string): void {
+	if (!process.env.GITHUB_TOKEN) {
+		throw new Error('Set GITHUB_TOKEN: changeset version reads pull request links from the GitHub API.');
+	}
+
+	if (run('git', ['status', '--porcelain'], { cwd: repoRoot }).trim() !== '') {
+		throw new Error('The dry run rewrites tracked files and restores them afterwards, so it needs a clean tree.');
+	}
+
+	const scratch = mkdtempSync(path.join(tmpdir(), 'canary-dry-run-'));
+	try {
+		console.log('1. changeset version --snapshot canary');
+		run('pnpm', ['exec', 'changeset', 'version', '--snapshot', CANARY_TAG], { cwd: repoRoot });
+
+		console.log('2. build dist and stamp the publish directory');
+		run('node', ['scripts/build-npm-packages.ts', '--stamp-publish-directory'], { cwd: repoRoot });
+
+		console.log('3. check the versions and manifests');
+		checkCommand(repoRoot);
+		const packages = readPackages(path.join(repoRoot, 'packages'));
+
+		console.log('4. changeset publish --tag canary --no-git-tag, against a stand-in pnpm');
+		const binDir = path.join(scratch, 'bin');
+		const log = path.join(scratch, 'publish.log');
+		mkdirSync(binDir);
+		writeFileSync(log, '');
+		writeFileSync(path.join(binDir, 'pnpm'), fakePnpmSource);
+		chmodSync(path.join(binDir, 'pnpm'), 0o755);
+		run('node', ['node_modules/@changesets/cli/bin.js', 'publish', '--tag', CANARY_TAG, '--no-git-tag'], {
+			cwd: repoRoot,
+			env: { ...process.env, PATH: `${binDir}${path.delimiter}${process.env.PATH}`, CANARY_PUBLISH_LOG: log },
+		});
+		const calls = readFileSync(log, 'utf8')
+			.split('\n')
+			.filter(Boolean)
+			.map((line) => JSON.parse(line) as RecordedPublish);
+		const callProblems = findPublishCallProblems(
+			calls,
+			packages.map(({ package: pkg }) => pkg),
+		);
+		if (callProblems.length > 0) {
+			throw new Error(`The publish plan is wrong:\n- ${callProblems.join('\n- ')}`);
+		}
+
+		console.log('5. npm publish --dry-run --tag canary from each dist');
+		for (const { dir, package: pkg } of packages) {
+			const output = run(
+				'npm',
+				['publish', path.join(dir, 'dist'), '--dry-run', '--tag', CANARY_TAG, '--access', 'public'],
+				{
+					cwd: repoRoot,
+					env: { ...process.env, NPM_CONFIG_PROVENANCE: 'false' },
+				},
+			);
+			const result = parseNpmDryRun(output);
+			if (
+				result.tag !== CANARY_TAG ||
+				result.version !== pkg.manifest.version ||
+				result.name !== pkg.manifest.name
+			) {
+				throw new Error(`npm would publish ${result.name}@${result.version} under ${result.tag}`);
+			}
+			console.log(`   ${result.name}@${result.version} -> dist-tag ${result.tag}`);
+		}
+
+		console.log(`Dry run passed: ${packages.length} packages, all under "${CANARY_TAG}", none under "latest".`);
+	} finally {
+		rmSync(scratch, { recursive: true, force: true });
+		run('git', ['restore', '--staged', '--worktree', '--source=HEAD', '--', '.'], { cwd: repoRoot });
+		run('git', ['clean', '-fdq', '--', 'packages', '.changeset'], { cwd: repoRoot });
+	}
+}
+
+if (import.meta.main) {
+	const repoRoot = path.resolve(import.meta.dirname, '..');
+	const command = process.argv[2];
+
+	try {
+		if (command === 'check') {
+			checkCommand(repoRoot);
+		} else if (command === 'dry-run') {
+			dryRunCommand(repoRoot);
+		} else {
+			throw new Error('Usage: node scripts/canary.ts <check|dry-run>');
+		}
+	} catch (error) {
+		console.error(error instanceof Error ? error.message : error);
+		process.exitCode = 1;
+	}
+}

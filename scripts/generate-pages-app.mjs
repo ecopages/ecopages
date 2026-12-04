@@ -8,8 +8,8 @@
  * crawl from `/` reaches them all. The config imports `src/lib/site.ts`, a file whose edit restarts dev.
  *
  * The app goes to `<os temp dir>/ecopages-generated-<pages>` unless `--out` names a folder, outside the repo so no
- * workspace tool sees it. Writing again leaves files whose content is already right untouched, so the dev cache in
- * `.eco` stays valid between runs. `node_modules` links to the one of {@link DEPENDENCY_SOURCE}, which declares the
+ * workspace tool sees it. Writing again leaves files whose content is already right untouched, so regenerating
+ * between runs changes nothing on disk. `node_modules` links to the one of {@link DEPENDENCY_SOURCE}, which declares the
  * packages the app imports, as the e2e fixture copies link theirs.
  *
  * Usage: `node scripts/generate-pages-app.mjs [--pages 1000] [--out <dir>]`; prints the app folder.

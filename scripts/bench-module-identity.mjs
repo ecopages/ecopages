@@ -23,6 +23,12 @@
  *
  * Every edit is reverted when the script exits. Run it on a quiet machine, one app at a time.
  *
+ * `cold` is a cold process on warm disk caches: these persist between runs and are not cleared here. The app's
+ * `.eco` (the vendor memory seeds the next dev session), its `dist` (the `build` metric writes it), the tsx
+ * transform cache Node uses in `$TMPDIR/tsx-<uid>`, Bun's runtime transpiler cache and the OS file cache. The first
+ * run after one of them is cleared or the app is new is therefore a different population from the runs after it:
+ * clear them once before a series and read the median, or discard the first run.
+ *
  * Usage: `node scripts/bench-module-identity.mjs --app eco-commerce --runtime node --metrics cold,server-edit,warm,build`
  *
  * `--dir <path>` runs the same measurements on another copy of the app, such as one installed from packed
@@ -252,7 +258,14 @@ async function measureVisibleEdit(session, { file, find, replace, route = app.ro
 		headers,
 	);
 	restoreAll();
-	await pollUntil(url, (r) => r.status === 200 && !r.text.includes(marker), performance.now(), session);
+	await pollUntil(
+		url,
+		(r) => r.status === 200 && !r.text.includes(marker),
+		performance.now(),
+		session,
+		120_000,
+		headers,
+	);
 	return elapsed;
 }
 
@@ -267,9 +280,11 @@ function decodeHref(href) {
  * Requests every route a crawl from `/` reaches, once each and one at a time.
  *
  * @remarks
- * The crawl follows same-origin `<a href>` links and reads only HTML answers for more. Under lazy route builds the
- * dev server holds only the routes requested so far, so the edits that follow see every route only after this.
- * @returns {Promise<{ elapsed: number, routes: number, failed: string[] }>} `failed` lists answers of 500 or more.
+ * The crawl follows same-origin `<a href>` links and reads only HTML answers for more, resolving each link against
+ * the URL that answered, after any redirect. Under lazy route builds the dev server holds only the routes requested
+ * so far, so the edits that follow see every route only after this.
+ * @returns {Promise<{ elapsed: number, routes: number, failed: string[] }>} `failed` lists answers of 400 or more,
+ * such as a broken link, which the route count includes.
  */
 async function visitAllRoutes(session) {
 	const start = performance.now();
@@ -278,10 +293,10 @@ async function visitAllRoutes(session) {
 	const failed = [];
 	while (queue.length > 0) {
 		const route = queue.shift();
-		const pageUrl = new URL(route, session.base);
-		const response = await fetch(pageUrl, { signal: AbortSignal.timeout(60_000) });
+		const response = await fetch(new URL(route, session.base), { signal: AbortSignal.timeout(60_000) });
+		const pageUrl = new URL(response.url);
 		const body = await response.text();
-		if (response.status >= 500) failed.push(`${route} ${response.status}`);
+		if (response.status >= 400) failed.push(`${route} ${response.status}`);
 		if (!response.headers.get('content-type')?.includes('text/html')) continue;
 		for (const [, href] of body.matchAll(/<a\b[^>]*?\shref="([^"#]+)/g)) {
 			const url = new URL(decodeHref(href), pageUrl);

@@ -34,7 +34,7 @@ export type ServerGraphBuildOptions = {
 	/**
 	 * Called at the end of loading when a route reaches a module of `entryGraph` that `sharedModules` does not list.
 	 * The build then stops before it emits anything, with {@link SHARED_ENTRY_MODULES_MESSAGE}, and is run again
-	 * with those modules shared.
+	 * with those modules shared; the caller fails when that build finds more.
 	 */
 	onSharedModules?: (modules: ReadonlyMap<string, string>) => void;
 	/**
@@ -54,11 +54,15 @@ export type ServerGraphBuildOptions = {
 	 * view `ctx.render` or `app.static` may receive.
 	 */
 	onEntryGraphView?: (file: string) => void;
+	/** Called with each module of the entry's graph that imports a view, as a View Reference or as the real view. */
+	onEntryGraphViewImporter?: (file: string) => void;
 	/**
 	 * Modules a graph already emitted, by real source path, with their file relative to the output: an import of one
 	 * becomes an external import of that file, so a build that adds entries to the graph emits only new modules.
 	 */
 	reuseModules?: ReadonlyMap<string, string>;
+	/** Called with the real source path of each module of `reuseModules` the build imports from its emitted file. */
+	onReusedModule?: (file: string) => void;
 	/**
 	 * Called with each `ssr: true` script emitted as an entry. Every module of the graph is an entry chunk, so the
 	 * build cannot tell these from the build output.
@@ -234,8 +238,8 @@ function findRouteReachedModules(
  * Which modules those are is known only once every module is loaded: at `buildEnd` the plugin walks the module graph
  * from every route entry, reading a reference as an edge to its view, since that is the import a shared module will
  * have. It names each module of `entryGraph` that imports a view, is reached, and is not in `sharedModules` (a
- * module that imports no view behaves the same either way), and stops the build before anything is emitted; the caller builds once more with those modules shared, and that second walk must find nothing
- * new. A view whose Integration compiles Pages itself (HTML Pages) has no module: a shared module or a route that
+ * module that imports no view behaves the same either way), and stops the build before anything is emitted; the caller
+ * builds once more with those modules shared, and that second walk must find nothing new. A view whose Integration compiles Pages itself (HTML Pages) has no module: a shared module or a route that
  * imports one fails the build, naming the files.
  */
 function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPlugin {
@@ -268,6 +272,11 @@ function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPl
 		id.startsWith(VIEW_REFERENCE_PREFIX)
 			? path.resolve(realAppRoot, id.slice(VIEW_REFERENCE_PREFIX.length))
 			: undefined;
+	const recordViewImporter = (importerPath: string) => {
+		if (importsView.has(importerPath)) return;
+		importsView.add(importerPath);
+		if (!scanning) options.onEntryGraphViewImporter?.(importerPath);
+	};
 	const viewOwnerOf = (file: string) => {
 		if (isExemptFromViewReference(file, { entryPath, appRoot: options.appRoot })) return undefined;
 		const owner = findViewOwner(integrations, file);
@@ -287,7 +296,7 @@ function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPl
 				const file = path.resolve(fromRolldownModuleId(resolved.id).split('?')[0]!);
 				const owner = viewOwnerOf(file);
 				if (!owner) return null;
-				if (inEntryGraph) importsView.add(importerPath);
+				if (inEntryGraph) recordViewImporter(importerPath);
 				const route = shared.get(importerPath);
 				if (inEntryGraph && !route) return `${VIEW_REFERENCE_PREFIX}${relative(file)}`;
 				if (inEntryGraph) options.onEntryGraphView?.(file);
@@ -315,11 +324,6 @@ function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPl
 			found.delete(entryPath);
 			for (const module of shared.keys()) found.delete(module);
 			if (found.size === 0) return;
-			if (options.sharedModules) {
-				this.error(
-					`ecopages: building with the shared modules found ${[...found.keys()].map(relative).join(', ')} shared as well; the server graph build is not deterministic.`,
-				);
-			}
 			options.onSharedModules?.(found);
 			this.error(SHARED_ENTRY_MODULES_MESSAGE);
 		},
@@ -524,7 +528,10 @@ function createOneCorePlugin(options: ServerGraphBuildOptions): RolldownPlugin {
 }
 
 /** Imports each module of `reuseModules` from the file the graph emitted it as, instead of building it again. */
-function createReuseModulesPlugin(reuseModules: ReadonlyMap<string, string>): RolldownPlugin {
+function createReuseModulesPlugin(
+	reuseModules: ReadonlyMap<string, string>,
+	onReusedModule: ((file: string) => void) | undefined,
+): RolldownPlugin {
 	return {
 		name: 'ecopages-server-graph-reuse-modules',
 		resolveId: {
@@ -533,8 +540,11 @@ function createReuseModulesPlugin(reuseModules: ReadonlyMap<string, string>): Ro
 				if (!importer || source.startsWith('\0')) return null;
 				const resolved = await this.resolve(source, importer, { ...extra, skipSelf: true });
 				if (!resolved || resolved.external || resolved.id.startsWith('\0')) return null;
-				const emitted = reuseModules.get(realpathOf(fromRolldownModuleId(resolved.id)));
-				return emitted ? { id: `./${emitted}`, external: true } : null;
+				const file = realpathOf(fromRolldownModuleId(resolved.id));
+				const emitted = reuseModules.get(file);
+				if (!emitted) return null;
+				onReusedModule?.(file);
+				return { id: `./${emitted}`, external: true };
 			},
 		},
 	};
@@ -546,7 +556,7 @@ export function createServerGraphPlugins(options: ServerGraphBuildOptions): Roll
 		return [createViewReferencePlugin(options), createEntryGraphCollectorPlugin(options.scanEntryGraph)];
 	}
 	return [
-		...(options.reuseModules ? [createReuseModulesPlugin(options.reuseModules)] : []),
+		...(options.reuseModules ? [createReuseModulesPlugin(options.reuseModules, options.onReusedModule)] : []),
 		createOneCorePlugin(options),
 		createViewReferencePlugin(options),
 		createServerGraphBindingPlugin(options),

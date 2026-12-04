@@ -1,9 +1,14 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { configGraphCacheDir, releaseServerGraph, removeStaleConfigGraphs } from './server-graph-command.ts';
+import {
+	configGraphCacheDir,
+	loadConfigGraph,
+	releaseServerGraph,
+	removeStaleConfigGraphs,
+} from './server-graph-command.ts';
 
 describe('configGraphCacheDir', () => {
 	let root: string | undefined;
@@ -108,5 +113,36 @@ describe('releaseServerGraph', () => {
 		releaseServerGraph(lease);
 
 		expect(existsSync(lease.serverDir)).toBe(true);
+	});
+});
+
+describe('loadConfigGraph', () => {
+	let root: string | undefined;
+
+	afterEach(() => {
+		if (root) rmSync(root, { recursive: true, force: true });
+		root = undefined;
+	});
+
+	it('records the source config, the project files it imports, and the module it loaded', async () => {
+		root = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-config-graph-'))));
+		const config = path.join(root, 'eco.config.ts');
+		const options = path.join(root, 'src/lib/options.ts');
+		const title = path.join(root, 'src/lib/title.ts');
+		mkdirSync(path.dirname(options), { recursive: true });
+		writeFileSync(title, "export const title = 'Graph';\n");
+		writeFileSync(options, "import { title } from './title';\nexport const options = { title };\n");
+		writeFileSync(
+			config,
+			"import { options } from './src/lib/options';\nexport default { rootDir: import.meta.dirname, defaultMetadata: options };\n",
+		);
+		const outdir = path.join(root, 'node_modules/.cache/ecopages-config/graph');
+
+		const appConfig = await loadConfigGraph(config, outdir, 'browser-build');
+
+		expect(appConfig.absolutePaths.config).toBe(config);
+		expect([...appConfig.absolutePaths.configModuleFiles].sort()).toEqual([config, options, title].sort());
+		expect(appConfig.absolutePaths.configModule).toMatch(new RegExp(`^${outdir}/.+\\.mjs$`, 'u'));
+		expect(appConfig.defaultMetadata.title).toBe('Graph');
 	});
 });

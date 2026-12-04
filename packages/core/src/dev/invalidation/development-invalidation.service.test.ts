@@ -146,18 +146,6 @@ describe('DevelopmentInvalidationService', () => {
 					processorHandledAsset: false,
 				},
 			},
-			{
-				filePath: appConfig.absolutePaths.config,
-				context: { entryWatcherOwnsConfig: true },
-				expected: {
-					category: 'entry-watched-config',
-					invalidateServerModules: false,
-					refreshRoutes: false,
-					reloadBrowser: false,
-					delegateToHmr: false,
-					processorHandledAsset: false,
-				},
-			},
 		];
 
 		expect(categories.map(({ filePath, context }) => service.planFileChange(filePath, context))).toEqual(
@@ -181,29 +169,17 @@ describe('DevelopmentInvalidationService', () => {
 		expect(invalidateServerModules).not.toHaveBeenCalled();
 	});
 
-	it('leaves an entry-watcher-owned config module out of invalidation batches', async () => {
+	it("restarts for an edit to a module of the server entry's graph, which the dev graph cannot swap", async () => {
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
+		const helper = path.resolve('/test/project/src/lib/state.server.ts');
+		requireAppRuntime(appConfig).devServerGraph = {
+			restartsOn: (filePath: string) => filePath === helper,
+		} as never;
 		const service = new DevelopmentInvalidationService(appConfig);
-		const configPath = appConfig.absolutePaths.config;
-		const context = { entryWatcherOwnsConfig: true };
 
-		expect(service.planFileChange(configPath, context)).toMatchObject({
-			category: 'entry-watched-config',
-			invalidateServerModules: false,
-			refreshRoutes: false,
-			reloadBrowser: false,
-			delegateToHmr: false,
-			processorHandledAsset: false,
-		});
-
-		await expect(
-			service.applyDevFileChanges({ changed: [configPath], created: [], deleted: [] }, context),
-		).resolves.toMatchObject({
-			files: [],
-			invalidateServerModules: false,
-			refreshRoutes: false,
-			reloadBrowser: false,
-			delegateToHmr: false,
+		expect(service.planFileChange(helper)).toMatchObject({ category: 'runtime-restart' });
+		expect(service.planFileChange(path.resolve('/test/project/src/lib/label.server.ts'))).toMatchObject({
+			category: 'source',
 		});
 	});
 
@@ -584,7 +560,7 @@ describe('DevelopmentInvalidationService', () => {
 
 		expect(moduleLoader.getDevelopmentGeneration()).toBe(0);
 
-		service.invalidateServerModules();
+		service.invalidateServerModules([]);
 		expect(moduleLoader.getDevelopmentGeneration()).toBe(1);
 	});
 
@@ -690,7 +666,7 @@ describe('DevelopmentInvalidationService', () => {
 				}),
 			).toMatchObject({ outputPath });
 
-			service.invalidateServerModules();
+			service.invalidateServerModules([]);
 			expect(
 				cache.lookup({
 					filePath,

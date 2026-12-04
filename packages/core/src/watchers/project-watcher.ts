@@ -50,8 +50,6 @@ export interface ProjectWatcherConfig {
 	changeDebounceMs?: number;
 	/** Applies config, dotenv, or linked package changes through the owning runtime lifecycle. */
 	onRestartRequest?: (filePath: string) => Promise<void>;
-	/** Whether an entry watcher already owns changes to the config module. */
-	entryWatcherOwnsConfig?: boolean;
 	/**
 	 * Reports each file the subscription's initial index finds modified at or after this time, in milliseconds since
 	 * the epoch, as a change.
@@ -94,7 +92,6 @@ export class ProjectWatcher {
 	private readonly stylesheets: DevelopmentStylesheetService;
 	private readonly changeDebounceMs: number;
 	private readonly onRestartRequest?: (filePath: string) => Promise<void>;
-	private readonly entryWatcherOwnsConfig: boolean;
 	private restartRequestScheduled = false;
 	private workspacePackageRoots: string[] = [];
 	private watcher: FileWatcher | null = null;
@@ -140,7 +137,6 @@ export class ProjectWatcher {
 		bridge,
 		changeDebounceMs,
 		onRestartRequest,
-		entryWatcherOwnsConfig,
 		changesSince,
 	}: ProjectWatcherConfig) {
 		this.appConfig = config;
@@ -151,7 +147,6 @@ export class ProjectWatcher {
 		this.changeDebounceMs =
 			changeDebounceMs ?? ProjectWatcher.resolveEnvDebounceMs() ?? ProjectWatcher.duplicateChangeWindowMs;
 		this.onRestartRequest = onRestartRequest;
-		this.entryWatcherOwnsConfig = entryWatcherOwnsConfig === true;
 		this.invalidationService = getDevelopmentInvalidationService(config);
 		this.stylesheets = getDevelopmentStylesheetService(config);
 		this.handleError = this.handleError.bind(this);
@@ -458,7 +453,6 @@ export class ProjectWatcher {
 	private getInvalidationPlanningContext(): DevelopmentInvalidationPlanningContext {
 		return {
 			workspacePackageRoots: this.workspacePackageRoots,
-			entryWatcherOwnsConfig: this.entryWatcherOwnsConfig,
 			appliesInPlaceOnForeignPages: (filePath) => this.hmrManager.appliesInPlaceOnForeignPages(filePath),
 		};
 	}
@@ -506,7 +500,11 @@ export class ProjectWatcher {
 					await watchConfig.onChanges(changes);
 				} catch (error) {
 					this.reportError(`Processor ${processor.name} failed to handle file changes`, error);
+					continue;
 				}
+				const runtime = requireAppRuntime(this.appConfig);
+				const plugins = runtime.buildManifest.processorPlugins.get(processor.name);
+				if (plugins) runtime.devServerGraph?.markVirtualModulesDirty(plugins);
 			}
 		}
 	}

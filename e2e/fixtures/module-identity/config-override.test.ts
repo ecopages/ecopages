@@ -203,8 +203,9 @@ describe('ecopages build with a config other than eco.config.ts', () => {
 			expect(result.isErrorPage, result.output).toBe(true);
 			expect(result.status).toBe(503);
 			expect(result.running).toBe(true);
-			expect(result.page).toContain('createApp({ userConfig }) is not supported under the ecopages CLI');
+			expect(result.page).toContain('createApp({ userConfig })');
 			expect(result.page).toContain('eco.config.ts');
+			expect(result.page).toContain('--config');
 		},
 	);
 

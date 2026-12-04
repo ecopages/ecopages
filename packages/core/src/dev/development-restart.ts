@@ -10,15 +10,12 @@ export const ECOPAGES_DEV_RESTART_EXIT_CODE = 100;
 /** Env var carrying a short restart reason for the next child process startup log. */
 export const ECOPAGES_DEV_RESTART_REASON_ENV = 'ECOPAGES_DEV_RESTART_REASON';
 
-/**
- * When set, the CLI entry watcher (`bun --watch` or `node --watch`) owns hard restarts;
- * core skips a second config-file exit for the same change.
- */
-export const ECOPAGES_ENTRY_WATCH_ENV = 'ECOPAGES_ENTRY_WATCH';
+/** Set by `ecopages dev:watch`: the dev child restarts on every change to a server module instead of swapping it. */
+export const ECOPAGES_DEV_WATCH_ENV = 'ECOPAGES_DEV_WATCH';
 
-/** Returns whether the runtime's entry watcher owns config-module restarts. */
-export function entryWatcherOwnsConfig(env: NodeJS.ProcessEnv = process.env): boolean {
-	return isEcopagesEnvEnabled(ECOPAGES_ENTRY_WATCH_ENV, env);
+/** Whether the dev child restarts on every change to a server module, as `ecopages dev:watch` asks. */
+export function restartsOnServerChange(env: NodeJS.ProcessEnv = process.env): boolean {
+	return isEcopagesEnvEnabled(ECOPAGES_DEV_WATCH_ENV, env);
 }
 
 /** Relative dotenv filenames loaded by the CLI, in precedence order. */

@@ -5,7 +5,7 @@ import { path } from '@ecopages/file-system/path';
 const SERVER_GRAPH_ENTRY_ENV = 'ECOPAGES_SERVER_GRAPH_ENTRY';
 
 /**
- * Resolves the core module that prepares the build from the entry file, so the build runs on the core the app
+ * Resolves the core module that prepares the graph from the entry file, so the graph runs on the core the app
  * imports.
  *
  * @remarks
@@ -28,9 +28,9 @@ function resolveServerGraphModule(entryFile) {
 }
 
 /**
- * Preloads `ecopages build`, or `ecopages preview` without `--serve-only`: emits the server graph from the config the
- * CLI chose and makes the entry the runtime runs next, `ECOPAGES_SERVER_GRAPH_ENTRY`, the graph's `app.mjs` (see
- * `prepareServerGraphEntry`).
+ * Preloads `ecopages build`, `ecopages dev`, or `ecopages preview` without `--serve-only`: emits the server graph from
+ * the config the CLI chose and makes the entry the runtime runs next, `ECOPAGES_SERVER_GRAPH_ENTRY`, the graph's
+ * `app.mjs` (see `prepareServerGraphEntry`, and `prepareDevServerGraphEntry` for a `--dev` child).
  *
  * @remarks
  * Acts only in the process the CLI launched. Every process the app starts inherits the preload: a Worker thread, such
@@ -42,6 +42,7 @@ const graphEntry = process.env[SERVER_GRAPH_ENTRY_ENV];
 delete process.env[SERVER_GRAPH_ENTRY_ENV];
 if (graphEntry) {
 	const entryFile = path.resolve(path.cwd(), process.env.ECOPAGES_ENTRY_FILE || 'app.ts');
-	const { prepareServerGraphEntry } = await import(resolveServerGraphModule(entryFile));
-	await prepareServerGraphEntry(path.fromNative(graphEntry));
+	const { prepareServerGraphEntry, prepareDevServerGraphEntry } = await import(resolveServerGraphModule(entryFile));
+	const prepare = process.argv.includes('--dev') ? prepareDevServerGraphEntry : prepareServerGraphEntry;
+	await prepare(path.fromNative(graphEntry));
 }

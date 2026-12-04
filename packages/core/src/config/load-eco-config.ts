@@ -161,5 +161,6 @@ async function loadEcoPagesConfigWithBundleDir(
 		configFilePath,
 		cwd,
 		globalScriptResolution: options.globalScriptResolution,
+		source: options.source,
 	});
 }

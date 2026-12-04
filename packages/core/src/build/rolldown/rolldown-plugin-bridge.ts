@@ -45,6 +45,18 @@ import type {
 /** Files each module's plugins declared with `addWatchFile`, keyed by Rolldown module id. */
 export type WatchFilesByModule = Map<string, Set<string>>;
 
+/** What a build's plugins declare about its modules, beyond the modules themselves. */
+export type BuildModuleRecords = {
+	watchFiles: WatchFilesByModule;
+	/** Each `\0` virtual module a plugin declared with `module()`, by its id, with the plugin's name. */
+	virtualModules: Map<string, string>;
+};
+
+/** Empty records, for a build whose records nobody reads. */
+export function createBuildModuleRecords(): BuildModuleRecords {
+	return { watchFiles: new Map(), virtualModules: new Map() };
+}
+
 const VIRTUAL_MODULE_ID = /^\0/;
 
 const ROLLDOWN_MODULE_LOADERS = new Set(['js', 'jsx', 'ts', 'tsx']);
@@ -207,11 +219,17 @@ const hookScope = new AsyncLocalStorage<HookScope>();
  * @param plugins - `EcoBuildPlugin` instances registered for this build.
  * @param contextRoot - Project root used to resolve a relative path an `onResolve` callback returns.
  * @param options.watchFiles - Receives each file a callback declares with `addWatchFile`, under the module it ran for.
+ * @param options.virtualModules - Receives the id of each virtual module a plugin declares with `module()`, with the
+ * plugin's name.
  */
 export async function createRolldownPluginBridge(
 	plugins: EcoBuildPlugin[],
 	contextRoot: string,
-	options: { entrypoints?: Readonly<Record<string, string>>; watchFiles?: WatchFilesByModule } = {},
+	options: {
+		entrypoints?: Readonly<Record<string, string>>;
+		watchFiles?: WatchFilesByModule;
+		virtualModules?: Map<string, string>;
+	} = {},
 ): Promise<Plugin[]> {
 	const rolldownPlugins: Plugin[] = [];
 	let registrationClosed = false;
@@ -300,6 +318,7 @@ export async function createRolldownPluginBridge(
 			module(specifier, callback) {
 				assertOpen('module');
 				const virtualId = `\0${specifier}`;
+				options.virtualModules?.set(virtualId, name);
 				rolldownPlugins.push({
 					name,
 					resolveId: { filter: exactIdFilter(specifier), handler: () => virtualId },

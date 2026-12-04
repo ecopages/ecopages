@@ -87,8 +87,10 @@ type LoadModuleOptions = PageModuleBuildImportOptions & {
 /**
  * Loads page-like modules for route scanning, page data loading, and request-time inspection.
  *
- * Production imports the module `ecopages build` emitted. Development compiles
- * from source through the Ecopages build pipeline.
+ * Production imports the module `ecopages build` emitted. `ecopages dev` imports the module its dev server graph
+ * emitted (`AppRuntime.devServerGraph`); without one, as in a programmatic host, development compiles from source
+ * through the Ecopages build pipeline. A Page an Integration compiles itself (`compilePageModule`) is compiled in
+ * process.
  */
 export class PageModuleImportService {
 	private readonly appConfig: EcoPagesAppConfig;
@@ -127,7 +129,8 @@ export class PageModuleImportService {
 	 * dependencies on a hit, because the watcher records every server module closure and invalidates it.
 	 */
 	invalidateDevelopmentGraph(): void {
-		requireAppRuntime(this.appConfig).serverInvalidation.advance();
+		const runtime = requireAppRuntime(this.appConfig);
+		runtime.serverInvalidation.advance();
 		this.clearImportCache();
 	}
 
@@ -148,6 +151,16 @@ export class PageModuleImportService {
 	async importModule<T = unknown>(options: PageModuleBuildImportOptions): Promise<T> {
 		if (isProductionRuntime() && loadProductionServerModules(this.appConfig)) {
 			return this.importFromProductionManifest<T>(options);
+		}
+
+		const devServerGraph = requireAppRuntime(this.appConfig).devServerGraph;
+		if (
+			devServerGraph &&
+			!findIntegrationForFile(this.appConfig.integrations, options.filePath)?.compilePageModule
+		) {
+			const loaded = await devServerGraph.importModule<T>(options.filePath);
+			this.recordPipelineLoad('unified-graph');
+			return loaded;
 		}
 
 		const fileHash = this.dependencies.hashFile(options.filePath);

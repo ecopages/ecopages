@@ -81,6 +81,24 @@ describe('launch-plan', () => {
 				}
 			},
 		);
+
+		it.each(['node', 'bun'] as const)(
+			'tells a dev:watch child to restart on every server change, without the runtime watch mode, on %s',
+			(runtime) => {
+				const plan = createServerGraphLaunchPlan(
+					['--dev'],
+					{ runtime, nodeEnv: 'development', watch: true },
+					'app.ts',
+				);
+				try {
+					expect(plan.env.ECOPAGES_DEV_WATCH).toBe('1');
+					expect(plan.env.ECOPAGES_ENTRY_WATCH).toBeUndefined();
+					expect(plan.commandArgs).not.toContain('--watch');
+				} finally {
+					fs.rmSync(plan.entryDir, { recursive: true, force: true });
+				}
+			},
+		);
 	});
 
 	it('buildEnvOverrides maps CLI options onto environment variables', () => {
@@ -116,35 +134,6 @@ describe('launch-plan', () => {
 		expect(detectRuntime({ runtime: 'node' })).toBe('node');
 	});
 
-	it('createLaunchPlan adds bun --watch for dev:watch', async () => {
-		const tempDir = path.fromNative(fs.mkdtempSync(path.join(tmpdir(), 'eco-cli-launch-plan-')));
-		try {
-			process.chdir(tempDir);
-			fs.writeFileSync(path.join(tempDir, 'app.ts'), 'await Promise.resolve();', 'utf8');
-
-			const plan = await createLaunchPlan(
-				['--dev'],
-				{ runtime: 'bun', nodeEnv: 'development', watch: true },
-				'app.ts',
-				'dev',
-			);
-
-			expect(plan.command).toBe('bun');
-			expect(plan.commandArgs).toEqual([
-				'--watch',
-				'run',
-				'--preload',
-				viewReferencePreloadPath,
-				'app.ts',
-				'--dev',
-			]);
-			expect(plan.env.ECOPAGES_ENTRY_WATCH).toBe('1');
-		} finally {
-			process.chdir(originalCwd);
-			fs.rmSync(tempDir, { recursive: true, force: true });
-		}
-	});
-
 	it('buildLaunchEnv loads env files and lets process env and CLI overrides win', () => {
 		const tempDir = path.fromNative(fs.mkdtempSync(path.join(tmpdir(), 'eco-cli-launch-plan-')));
 		try {
@@ -165,38 +154,6 @@ describe('launch-plan', () => {
 				EXPORTED_ENV: 'loaded',
 				ECOPAGES_PORT: '2222',
 			});
-		} finally {
-			process.chdir(originalCwd);
-			fs.rmSync(tempDir, { recursive: true, force: true });
-		}
-	});
-
-	it('createLaunchPlan adds node --watch for dev:watch', async () => {
-		const tempDir = path.fromNative(fs.mkdtempSync(path.join(tmpdir(), 'eco-cli-launch-plan-')));
-		try {
-			vi.stubEnv('npm_config_user_agent', 'pnpm/10.0.0 npm/? node/v24.0.0 darwin arm64');
-			process.chdir(tempDir);
-			fs.writeFileSync(path.join(tempDir, 'app.ts'), 'await Promise.resolve();', 'utf8');
-
-			const plan = await createLaunchPlan(
-				['--dev'],
-				{ runtime: 'node', nodeEnv: 'development', watch: true },
-				'app.ts',
-				'dev',
-			);
-
-			expect(plan.commandArgs).toEqual([
-				'--import',
-				nodeRequirePreload,
-				'--import',
-				tsxLoader,
-				'--import',
-				viewReferencePreload,
-				'--watch',
-				'app.ts',
-				'--dev',
-			]);
-			expect(plan.env.ECOPAGES_ENTRY_WATCH).toBe('1');
 		} finally {
 			process.chdir(originalCwd);
 			fs.rmSync(tempDir, { recursive: true, force: true });
@@ -678,7 +635,8 @@ describe('launch-plan', () => {
 		/**
 		 * @remarks
 		 * One fixture app and one `cli.js` spawn cover every Node loader case, because each spawn pays for
-		 * the Node start-up and the tsx loader. The entry records one field per case in `result.json`.
+		 * the Node start-up and the tsx loader. The entry records one field per case in `result.json`. The spawn is
+		 * `preview --serve-only`, which runs `app.ts` from source; `dev` runs the server graph.
 		 */
 		beforeAll(async () => {
 			tempDir = path.fromNative(fs.mkdtempSync(path.join(tmpdir(), 'eco-cli-launch-plan-')));
@@ -732,7 +690,7 @@ describe('launch-plan', () => {
 			run = await new Promise((resolve) => {
 				const child = spawn(
 					process.execPath,
-					[cliPath, 'dev', '--entry-file', 'app.ts', '--runtime', 'node', '-p', '2222'],
+					[cliPath, 'preview', '--serve-only', '--entry-file', 'app.ts', '--runtime', 'node', '-p', '2222'],
 					{
 						cwd: tempDir,
 						env: { ...inheritedEnv, VITEST: '' },

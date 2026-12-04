@@ -10,12 +10,16 @@ import type { BuildEnvironment } from './build-contracts.ts';
 export interface AppBuildManifest {
 	server: EcoBuildPlugin[];
 	browser: EcoBuildPlugin[];
+	/** The names of the plugins each Processor contributed, by the Processor's name. */
+	processorPlugins: ReadonlyMap<string, readonly string[]>;
 }
 
 /** One plugin an app contributes to its build manifest, and who contributed it. */
 export interface BuildPluginRegistration {
 	plugin: EcoBuildPlugin;
 	source: string;
+	/** The name of the Processor that contributed the plugin, if a Processor did. */
+	processor?: string;
 }
 
 export function appliesToBuildEnvironment(plugin: EcoBuildPlugin, environment: BuildEnvironment): boolean {
@@ -55,7 +59,12 @@ export function createAppBuildManifest(registrations: readonly BuildPluginRegist
 	validateBuildPluginRegistrations(registrations);
 	const plugins = registrations.map(({ plugin }) => plugin);
 	const browserPlugins = plugins.filter((plugin) => appliesToBuildEnvironment(plugin, 'browser'));
+	const processorPlugins = new Map<string, string[]>();
+	for (const { plugin, processor } of registrations) {
+		if (processor) processorPlugins.set(processor, [...(processorPlugins.get(processor) ?? []), plugin.name]);
+	}
 	return {
+		processorPlugins,
 		server: plugins.filter((plugin) => appliesToBuildEnvironment(plugin, 'server')),
 		browser: [
 			...browserPlugins.filter((plugin) => appliesToBuildEnvironment(plugin, 'server')),

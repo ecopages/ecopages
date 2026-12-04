@@ -127,7 +127,7 @@ export class LitPlugin extends IntegrationPlugin {
 	 * prebuild runs, and a render that saw a half-started session would fail instead of rendering in-process.
 	 */
 	override async staticExport(context: StaticExportContext): Promise<StaticExportRelease> {
-		const configModulePath = context.appConfig.absolutePaths.config;
+		const configModulePath = context.appConfig.absolutePaths.configModule ?? context.appConfig.absolutePaths.config;
 		if (!configModulePath) {
 			throw new Error('[ecopages][lit] Lit static export requires appConfig.absolutePaths.config');
 		}

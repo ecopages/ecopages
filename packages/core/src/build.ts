@@ -34,7 +34,7 @@ export { GENERATED_BASE_PATHS, RESOLVED_ASSETS_DIR } from './constants.ts';
 export {
 	ECOPAGES_DEV_RESTART_EXIT_CODE,
 	ECOPAGES_DEV_RESTART_REASON_ENV,
-	ECOPAGES_ENTRY_WATCH_ENV,
+	ECOPAGES_DEV_WATCH_ENV,
 	getDevEnvFileNames,
 	resolveDevelopmentRecoveryWatch,
 } from './dev/development-restart.ts';

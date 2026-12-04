@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
+import type { GlobalScriptResolution } from '../../../config/assembly/app-runtime.ts';
 import { loadEcoPagesConfig } from '../../../config/load-eco-config.ts';
 import { DEFAULT_ECO_CONFIG_FILENAME, resolveEcoConfigPath } from '../../../config/resolve-eco-config-path.ts';
 import { registerPreparedServerGraphApp, wasServerGraphStarted } from '../../../deployment/server-graph.ts';
@@ -19,11 +20,16 @@ import {
 } from '../../../build/server-bundle-deploy-manifest.ts';
 import { SERVER_MODULES_MANIFEST_FILENAME } from '../../../build/server/server-modules-manifest.ts';
 import { assertBuildSucceeded } from '../../../build/build-log.ts';
-import { getBuildEntryOutput } from '../../../build/build-graph.ts';
+import { collectBuildEntryInputPaths, getBuildEntryOutput } from '../../../build/build-graph.ts';
 import { resolveTranspileOptions } from '../../../build/runtime/build-environment-options.ts';
 import { createPreserveImportMetaPlugin } from '../../../build/preserve-import-meta-transform.ts';
 import { createAliasResolverPlugin } from '../../../plugins/alias-resolver-plugin.ts';
 import { prepareExportDirectory } from './server-static-builder.ts';
+import { DevServerGraph } from '../../../build/server/dev-server-graph.ts';
+import { restartsOnServerChange } from '../../../dev/development-restart.ts';
+
+/** The folder under `<workDir>` that holds the graph of each dev process. */
+export const DEV_SERVER_GRAPH_DIR = 'server-graph';
 
 /**
  * The config file the `ecopages` CLI chose: `--config`, `ECOPAGES_CONFIG_FILE`, or `eco.config.ts`.
@@ -70,12 +76,12 @@ function isProcessAlive(pid: number): boolean {
 }
 
 /**
- * Removes the config graph folders of builds whose process is gone.
+ * Removes the folders in `cacheDir` of processes that are gone: config graphs, and the graphs of dev processes.
  *
  * @remarks
- * Each build names its folder after its process id and removes it when it is done; a build that was killed, as a
- * `SIGKILL` does, leaves it behind. The folder of a build that still runs, such as another copy of the project that
- * shares this `node_modules`, stays.
+ * Each process names its folder after its process id and removes it when it is done; a process that was killed, as a
+ * `SIGKILL` does, leaves it behind. The folder of a process that still runs, such as another copy of the project that
+ * shares this `node_modules`, or another dev server on the same project, stays.
  */
 export function removeStaleConfigGraphs(cacheDir: string): void {
 	if (!fileSystem.exists(cacheDir)) return;
@@ -95,9 +101,16 @@ export function removeStaleConfigGraphs(cacheDir: string): void {
  * names the output folder too, so it must run before anything is emitted where `ecopages start` runs it. The build
  * lands in the nearest `node_modules` of the config ({@link configGraphCacheDir}), so its package imports resolve as
  * the config's do, in a folder of its own, since project copies may share one `node_modules`. It stays until the build is done, since the Lit
- * static-render worker loads the config from it (`absolutePaths.config`).
+ * static-render worker loads the config from it (`absolutePaths.configModule`).
+ *
+ * @param globalScriptResolution - `'browser-build'` for a build, whose browser build resolves global scripts;
+ * `'activation'` for dev, which serves them from the dev transform server.
  */
-async function loadConfigGraph(sourceConfig: string, outdir: string): Promise<EcoPagesAppConfig> {
+export async function loadConfigGraph(
+	sourceConfig: string,
+	outdir: string,
+	globalScriptResolution: GlobalScriptResolution,
+): Promise<EcoPagesAppConfig> {
 	const configDir = path.dirname(sourceConfig);
 	const result = await createBuildAdapter().build({
 		environment: 'server',
@@ -115,7 +128,11 @@ async function loadConfigGraph(sourceConfig: string, outdir: string): Promise<Ec
 	assertBuildSucceeded(result, `Could not build ${path.relative(path.cwd(), sourceConfig)}`);
 	const configFile = getBuildEntryOutput(result, sourceConfig, configDir);
 	if (!configFile) throw new Error(`Building ${sourceConfig} produced no config module.`);
-	return await loadEcoPagesConfig({ configFile, globalScriptResolution: 'browser-build' });
+	return await loadEcoPagesConfig({
+		configFile,
+		globalScriptResolution,
+		source: { configFile: sourceConfig, moduleFiles: collectBuildEntryInputPaths(result, sourceConfig, configDir) },
+	});
 }
 
 /** What a build leaves behind when its process exits. */
@@ -215,7 +232,7 @@ export async function prepareServerGraphEntry(entryPath: string): Promise<void> 
 		if (lease.serverDir) assertServerGraphStarted(lease.serverDir);
 		releaseServerGraph(lease);
 	});
-	const appConfig = await loadConfigGraph(sourceConfig, lease.configGraphDir);
+	const appConfig = await loadConfigGraph(sourceConfig, lease.configGraphDir, 'browser-build');
 	const serverDir = getServerBundleOutputPaths(appConfig).serverOutdir;
 	const entry = path.resolve(path.cwd(), resolveEntryFile());
 	prepareExportDirectory(appConfig);
@@ -247,4 +264,82 @@ export async function prepareServerGraphEntry(entryPath: string): Promise<void> 
 	await copyDeclaredServerFiles(appConfig);
 	registerPreparedServerGraphApp(serverDir, appConfig);
 	linkServerGraphEntry(entryPath, serverDir);
+}
+
+const TERMINATING_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+
+/**
+ * Runs `cleanup` once when the process ends: when it exits, or when a signal ends it.
+ *
+ * @remarks
+ * A signal nothing else listens for ends the process without an `exit` event, as the CLI's forwarded SIGTERM does to
+ * a dev child. So `cleanup` also runs on such a signal, which is then sent again with no listener left, and ends the
+ * process as it would have. When the app listens for the signal itself, its listener decides when the process exits,
+ * and `cleanup` runs then.
+ */
+function onProcessEnd(cleanup: () => void): void {
+	let done = false;
+	const run = () => {
+		if (done) return;
+		done = true;
+		cleanup();
+	};
+	process.once('exit', run);
+	const handlers = new Map<NodeJS.Signals, () => void>();
+	for (const signal of TERMINATING_SIGNALS) {
+		const onSignal = () => {
+			for (const other of TERMINATING_SIGNALS) process.off(other, handlers.get(other)!);
+			if (process.listenerCount(signal) > 0) return;
+			run();
+			process.kill(process.pid, signal);
+		};
+		handlers.set(signal, onSignal);
+		process.on(signal, onSignal);
+	}
+}
+
+/**
+ * Prepares `ecopages dev` before the runtime runs the dev graph's `app.mjs` as the main module of the dev child: the
+ * preload of {@link prepareServerGraphEntry}, without what only an export does.
+ *
+ * @remarks
+ * 1. The config graph is built and loaded ({@link loadConfigGraph}); that app is the dev app. It records the source
+ *    config and the project files it imports, so an edit to either restarts the child.
+ * 2. The Processors are set up, once, so virtual modules such as `ecopages:images` have their data.
+ * 3. `app.ts`'s graph is built into `<workDir>/server-graph/<pid>-<uuid>/` (`DevServerGraph`), a folder of this
+ *    process's own, so two dev servers on one project never share files; it goes when the process exits, and the
+ *    folders of dead processes go at the next start. Routes join the graph on their first request.
+ * 4. The app is handed to the graph and `entryPath` becomes the graph's `app.mjs`, as for a build.
+ *
+ * Node applies the linked source maps the graph is emitted with, so a stack names the source files, as it did when
+ * dev ran the source through tsx.
+ */
+export async function prepareDevServerGraphEntry(entryPath: string): Promise<void> {
+	process.setSourceMapsEnabled(true);
+	const sourceConfig = resolveCliConfig();
+	const cacheDir = configGraphCacheDir(path.dirname(sourceConfig));
+	removeStaleConfigGraphs(cacheDir);
+	const configGraphDir = path.join(cacheDir, `${process.pid}-${randomUUID()}`);
+	let graphDir: string | undefined;
+	onProcessEnd(() => {
+		for (const dir of [configGraphDir, graphDir]) if (dir && fileSystem.exists(dir)) fileSystem.remove(dir);
+	});
+	const appConfig = await loadConfigGraph(sourceConfig, configGraphDir, 'activation');
+	const graphRoot = path.join(appConfig.absolutePaths.workDir, DEV_SERVER_GRAPH_DIR);
+	removeStaleConfigGraphs(graphRoot);
+	graphDir = path.join(graphRoot, `${process.pid}-${randomUUID()}`);
+	fileSystem.ensureDir(graphDir);
+	const runtime = requireAppRuntime(appConfig);
+	runtime.serverGraph = { dir: graphDir, sourceConfig };
+	await setupAppRuntimePlugins({ appConfig });
+	const graph = new DevServerGraph(appConfig, {
+		outdir: graphDir,
+		serverEntryPath: path.resolve(path.cwd(), resolveEntryFile()),
+		sourceConfig,
+		restartOnChange: restartsOnServerChange(),
+	});
+	runtime.devServerGraph = graph;
+	await graph.start();
+	registerPreparedServerGraphApp(graphDir, appConfig);
+	linkServerGraphEntry(entryPath, graphDir);
 }

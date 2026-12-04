@@ -7,7 +7,11 @@ import { isPathStrictlyInside } from '../utils/path-containment.ts';
 
 const SCRIPT_MODULE_PATTERN = /\.(?:[cm]?[jt]sx?|json)$/;
 
-function toProjectPath(id: string, realRoot: string, root: string): string | undefined {
+/**
+ * `id`, a module path as a build names it, in the spelling of `root`, or `undefined` when it is no project file: a
+ * package module, or a file outside `root`.
+ */
+export function toProjectPath(id: string, realRoot: string, root: string): string | undefined {
 	if (!path.isAbsolute(id) || id.split('/').includes('node_modules')) {
 		return undefined;
 	}

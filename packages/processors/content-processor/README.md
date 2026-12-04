@@ -311,7 +311,7 @@ const raw = await scanner.getRawContent('getting-started/intro');
 | :------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------- |
 | `.eco/cache/ecopages-content-processor/<collection>.ts`              | Generated collection module (manifest + MDX imports).                                                                    |
 | `.eco/cache/ecopages-content-processor/<collection>.browser.ts`      | Browser-safe MDX loaders behind `/component` in the Page Browser Graph. Relative imports resolve from this file on disk. |
-| `.eco/.server-collections/<collection>/<collection>-<identity>.mjs`  | Lazy-built server artifact for one collection.                                                                           |
+| `.eco/.server-collections/<collection>/<collection>-<identity>.mjs`  | Lazy-built server artifact for one collection, in a dev app the CLI did not launch.                                      |
 | `node_modules/@types/ecopages-content-processor/virtual-module.d.ts` | Generated TypeScript declarations for virtual modules.                                                                   |
 
 Do not edit generated files manually.
@@ -322,7 +322,7 @@ Invalid frontmatter throws `SchemaError` from `@standard-schema/utils` during sc
 
 ## Dev / HMR
 
-In development, the processor watches collection files to regenerate `ecopages:content/*` manifests when MDX changes. The generated server artifact is built lazily on the first server import and reused by its content-derived identity; MDX edits invalidate that artifact before the next Page build. Collection MDX is still server source: Ecopages invalidates server modules and runs HMR so page imports pick up the updated MDX component.
+In development, the processor watches collection files to regenerate `ecopages:content/*` manifests when MDX changes. Under `ecopages dev` a collection's server module is built into the dev server graph with the Pages that import it, and an MDX edit rebuilds it on the next request. A dev app the CLI did not launch builds the server artifact lazily on the first server import instead, reused by its content-derived identity; MDX edits invalidate that artifact before the next Page build. Collection MDX is still server source: Ecopages invalidates server modules and runs HMR so page imports pick up the updated MDX component.
 
 Watch config drives manifest regeneration only. Asset ownership (which would skip server invalidation) requires declared processor capabilities. Content-processor does not claim MDX as an asset, so no `capabilities` workaround is needed in `eco.config.ts`.
 

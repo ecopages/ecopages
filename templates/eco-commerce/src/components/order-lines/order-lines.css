@@ -35,8 +35,24 @@
 	@apply col-span-2 flex items-center gap-2 md:col-span-1;
 }
 
-.order-line__input {
-	@apply w-16 rounded-md border border-border bg-background px-2 py-1 tabular-nums;
+rui-number-field {
+	.order-line__quantity & {
+		@apply w-32;
+	}
+
+	.rui-number-field__input {
+		appearance: textfield;
+	}
+
+	.rui-number-field__input::-webkit-inner-spin-button,
+	.rui-number-field__input::-webkit-outer-spin-button {
+		appearance: none;
+	}
+}
+
+/* With JavaScript a quantity saves as it changes, so the button that posts it without JavaScript goes. */
+order-lines:defined .order-line__update {
+	@apply hidden;
 }
 
 .order-line__subtotal {

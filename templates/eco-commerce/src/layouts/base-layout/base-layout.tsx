@@ -42,10 +42,20 @@ export const BaseLayout = eco.layout<JsxRenderable, BaseLayoutProps>({
 				{children}
 			</main>
 			<footer class="site-footer">
-				<p>
-					{STORE_NAME} is a demo store built with <a href="https://ecopages.app">Ecopages</a>. Products,
-					prices and images are generated; nothing here is for sale.
-				</p>
+				<div class="site-footer__inner">
+					<nav aria-label="Store" class="site-footer__links">
+						<a href="/">Home</a>
+						<a href="/order">Your order</a>
+					</nav>
+					<p>
+						Built with <a href="https://ecopages.app">Ecopages</a>. Products, prices and images are
+						generated; nothing here is for sale.
+					</p>
+					<p>
+						For agents: WebMCP tools on every page, and the catalog as JSON at{' '}
+						<a href="/api/products">/api/products</a>.
+					</p>
+				</div>
 			</footer>
 			<CartDrawer />
 			<RuiToaster position="bottom-end" data-eco-persist="toaster" />

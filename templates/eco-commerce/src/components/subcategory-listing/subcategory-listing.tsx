@@ -8,7 +8,7 @@ import { categoryUrl, collectionUrl, subcategoryUrl } from '@/lib/storefront/url
 import './subcategory-listing.css';
 
 /**
- * A subcategory listing page: filters beside a product grid, with links to the other pages.
+ * A subcategory listing page: a filter bar above a product grid, with links to the other pages.
  *
  * @remarks
  * The listing itself is static. Filtering sends the visitor to the search page scoped to this subcategory
@@ -28,23 +28,20 @@ export function SubcategoryListing({ detail, results, filters }: SubcategoryPage
 			/>
 			<header class="page-header">
 				<h1>{subcategory.name}</h1>
-				<p>
-					{results.total} products
-					{results.pageCount > 1 ? `, page ${results.page} of ${results.pageCount}` : ''}
-				</p>
+				{results.pageCount > 1 ? (
+					<p>
+						Page {results.page} of {results.pageCount}
+					</p>
+				) : null}
 			</header>
 			<div class="listing-layout">
-				<aside class="listing-layout__filters">
-					<ProductFilters filters={filters} facets={results.facets} />
-				</aside>
-				<div>
-					<ProductGrid products={results.items} eagerCount={8} label={subcategory.name} />
-					<ListingPagination
-						page={results.page}
-						pageCount={results.pageCount}
-						href={(page) => subcategoryUrl(collection, category, subcategory, page)}
-					/>
-				</div>
+				<ProductFilters filters={filters} facets={results.facets} total={results.total} />
+				<ProductGrid products={results.items} eagerCount={8} label={subcategory.name} />
+				<ListingPagination
+					page={results.page}
+					pageCount={results.pageCount}
+					href={(page) => subcategoryUrl(collection, category, subcategory, page)}
+				/>
 			</div>
 		</>
 	);

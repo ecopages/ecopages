@@ -1,5 +1,5 @@
 import type { CatalogBackend } from '../commerce/backend.ts';
-import type { ProductPage } from '../commerce/types.ts';
+import type { ProductPage, SubcategoryDetail } from '../commerce/types.ts';
 import { emptyProductPage } from '../commerce/product-page.ts';
 import { LIMITS } from '../limits.ts';
 import {
@@ -14,7 +14,19 @@ import { productListJson } from './to-json.ts';
 export type SearchPageProps = {
 	filters: ListingFilters;
 	results: ProductPage;
+	/** The subcategory `?in=` names, so a filtered subcategory keeps its title and breadcrumbs. */
+	scope: SubcategoryDetail | null;
 };
+
+async function findScope(catalog: CatalogBackend, handle: string): Promise<SubcategoryDetail | null> {
+	for (const collection of await catalog.getStoreTree()) {
+		for (const category of collection.categories) {
+			const subcategory = category.subcategories.find((item) => item.handle === handle);
+			if (subcategory) return { collection, category, subcategory };
+		}
+	}
+	return null;
+}
 
 /** Reads `?pageSize=`; a size outside 1 to `LIMITS.maxListSize` falls back to the listing default. */
 function readPageSize(value: QueryValue): number | undefined {
@@ -29,9 +41,13 @@ export async function getSearchPage(
 ): Promise<SearchPageProps> {
 	const filters = parseListingQuery(query);
 	if (!filters.q && !filters.in) {
-		return { filters, results: emptyProductPage() };
+		return { filters, results: emptyProductPage(), scope: null };
 	}
-	return { filters, results: await catalog.listProducts(toProductQuery(filters)) };
+	const [results, scope] = await Promise.all([
+		catalog.listProducts(toProductQuery(filters)),
+		filters.in ? findScope(catalog, filters.in) : null,
+	]);
+	return { filters, results, scope };
 }
 
 /**

@@ -157,7 +157,7 @@ test.describe('eco-commerce template', () => {
 		await expect(page.getByRole('heading', { level: 1, name: 'Results for “chair”' })).toBeVisible();
 	});
 
-	test('the search form and the Apply button of the filters are client navigations', async ({ page }) => {
+	test('the search form and a sort change in the filter bar are client navigations', async ({ page }) => {
 		const marker = () => page.evaluate(() => (window as Window & { __loadMarker?: boolean }).__loadMarker);
 		const markDocument = () =>
 			page.evaluate(() => {
@@ -175,24 +175,29 @@ test.describe('eco-commerce template', () => {
 		await page.goto(SUBCATEGORY);
 		await markDocument();
 		await page.waitForFunction(() => customElements.get('product-filters'));
-		await page.getByRole('button', { name: 'Apply' }).click();
-		await expect(page).toHaveURL(/\/search\?in=lounge-chairs&sort=featured&min=&max=$/);
-		await expect(page.getByRole('heading', { level: 1, name: 'Filtered products' })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Apply' })).toBeHidden();
+		await page.getByLabel('Sort by').selectOption('price-asc');
+		await expect(page).toHaveURL(/\/search\?in=lounge-chairs&min=&max=&sort=price-asc$/);
+		await expect(page.getByRole('heading', { level: 1, name: 'Lounge chairs' })).toBeVisible();
 		expect(await marker()).toBe(true);
 	});
 
-	test('checking a material filters the listing without a submit', async ({ page }) => {
+	test('checking a material filters the listing without a submit, and keeps its dropdown open', async ({ page }) => {
 		await page.goto(SUBCATEGORY);
 		await page.waitForFunction(
 			() => customElements.get('product-filters') && customElements.get('rui-checkbox-group'),
 		);
-		const material = page.locator('product-filters input[name="material"]').first();
+		const menu = page.locator('product-filters details[data-menu="material"]');
+		await menu.locator('summary').click();
+		const material = menu.locator('input[name="material"]').first();
 		const value = (await material.getAttribute('value')) ?? '';
 		await material.check({ force: true });
 
 		await expect(page).toHaveURL(
-			new RegExp(`/search\\?in=lounge-chairs&sort=featured&min=&max=&material=${value}$`),
+			new RegExp(`/search\\?in=lounge-chairs&min=&max=&material=${value}&sort=featured$`),
 		);
+		await expect(menu).toHaveAttribute('open', '');
+		await expect(page.locator('product-filters [role="status"]')).toHaveText(/^\d+ products?$/);
 		await expect
 			.poll(async () => {
 				const titles = await page.locator('.product-card__title').allTextContents();
@@ -215,11 +220,11 @@ test.describe('eco-commerce template', () => {
 			(window as Window & { __loadMarker?: boolean }).__loadMarker = true;
 		});
 
-		await waitForIslands(page, 'add-to-cart', 'cart-link', 'rui-toaster');
+		await waitForIslands(page, 'add-to-cart', 'cart-link', 'cart-drawer');
 		await page.getByRole('button', { name: 'Add to cart' }).click();
 
 		await expect(count).toHaveText('3');
-		await expect(page.getByText('Added to your cart.').first()).toBeVisible();
+		await expect(page.getByRole('dialog', { name: 'Your cart' })).toBeVisible();
 		expect(await page.evaluate(() => (window as Window & { __loadMarker?: boolean }).__loadMarker)).toBe(true);
 		expect((await cartJson(page)).itemCount).toBe(3);
 	});
@@ -238,8 +243,7 @@ test.describe('eco-commerce template', () => {
 			await stored;
 		};
 		const reviewOrder = async () => {
-			await page.locator('cart-link a').click();
-			await page.getByRole('link', { name: 'Review order' }).click();
+			await page.getByRole('dialog', { name: 'Your cart' }).getByRole('link', { name: 'Review order' }).click();
 			await expect(page.getByRole('heading', { level: 1, name: 'Your order' })).toBeVisible();
 			await expect(page.getByRole('dialog', { name: 'Your cart' })).toBeHidden();
 		};
@@ -259,28 +263,46 @@ test.describe('eco-commerce template', () => {
 		expect(await page.evaluate(() => (window as Window & { __loadMarker?: boolean }).__loadMarker)).toBe(true);
 	});
 
+	test('the order page saves a quantity from its stepper, with no Update button', async ({ page }) => {
+		const [first] = (await (await page.request.get('/api/products?in=lounge-chairs&pageSize=1')).json()).items;
+		const { variants } = await (await page.request.get(`/api/products/${first.handle}`)).json();
+		await page.request.post('/cart/add', {
+			form: { variantId: variants[0].id, quantity: '1' },
+			headers: { 'Sec-Fetch-Site': 'same-origin' },
+		});
+		await page.goto('/order');
+		await waitForIslands(page, 'order-lines', 'rui-number-field');
+		const line = page.locator('main .order-line').first();
+		await expect(line.getByRole('button', { name: 'Update' })).toBeHidden();
+
+		await line.getByRole('button', { name: 'Increment' }).click();
+		await line.getByRole('button', { name: 'Increment' }).click();
+
+		await expect.poll(async () => (await cartJson(page)).itemCount).toBe(3);
+		await expect(line.getByRole('spinbutton', { name: `Quantity of ${first.title}` })).toHaveValue('3');
+		await expect(page.locator('cart-link [data-ref="count"]')).toHaveText('3');
+	});
+
 	test('the chosen finish is carried into the cart line', async ({ page }) => {
 		await openFirstProduct(page);
-		await waitForIslands(page, 'add-to-cart', 'rui-radio-group', 'rui-toaster');
+		await waitForIslands(page, 'add-to-cart', 'rui-radio-group', 'cart-drawer');
 		const finish = page.locator('add-to-cart .rui-radio').nth(1);
 		const finishName = ((await finish.textContent()) ?? '').trim();
 		await finish.click();
 
 		await page.getByRole('button', { name: 'Add to cart' }).click();
-		await expect(page.getByText('Added to your cart.').first()).toBeVisible();
+		await expect(page.getByRole('dialog', { name: 'Your cart' })).toBeVisible();
 
 		expect((await cartJson(page)).lines).toEqual([
 			expect.objectContaining({ variantTitle: finishName, quantity: 1 }),
 		]);
 	});
 
-	test('the cart link opens a drawer with the cart, where a line can be removed', async ({ page }) => {
+	test('adding a product opens the cart drawer, where a line can be removed', async ({ page }) => {
 		const title = await openFirstProduct(page);
-		await waitForIslands(page, 'add-to-cart', 'cart-link', 'cart-drawer', 'rui-toaster');
+		await waitForIslands(page, 'add-to-cart', 'cart-link', 'cart-drawer');
 		await page.getByRole('button', { name: 'Add to cart' }).click();
-		await expect(page.getByText('Added to your cart.').first()).toBeVisible();
 
-		await page.locator('cart-link a').click();
 		const drawer = page.getByRole('dialog', { name: 'Your cart' });
 		await expect(drawer.getByRole('link', { name: title })).toBeVisible();
 
@@ -289,14 +311,27 @@ test.describe('eco-commerce template', () => {
 		await expect(page.locator('cart-link [data-ref="count"]')).toBeHidden();
 	});
 
+	test('the header cart opens the drawer on the same page, and "Review order" goes to the order page', async ({
+		page,
+	}) => {
+		await page.goto('/');
+		await waitForIslands(page, 'cart-link', 'cart-drawer');
+		await page.getByRole('link', { name: /^Cart/ }).click();
+
+		const drawer = page.getByRole('dialog', { name: 'Your cart' });
+		await expect(drawer).toBeVisible();
+		await expect(page).toHaveURL(/\/$/);
+
+		await drawer.getByRole('link', { name: 'Review order' }).click();
+		await expect(page).toHaveURL(/\/order$/);
+	});
+
 	test('two quantity changes in the drawer reach the store in order, and the drawer shows the last', async ({
 		page,
 	}) => {
 		const title = await openFirstProduct(page);
-		await waitForIslands(page, 'add-to-cart', 'cart-link', 'cart-drawer', 'rui-toaster');
+		await waitForIslands(page, 'add-to-cart', 'cart-link', 'cart-drawer');
 		await page.getByRole('button', { name: 'Add to cart' }).click();
-		await expect(page.getByText('Added to your cart.').first()).toBeVisible();
-		await page.locator('cart-link a').click();
 		const quantity = page.getByRole('dialog', { name: 'Your cart' }).getByRole('spinbutton', {
 			name: `Quantity of ${title}`,
 		});
@@ -448,10 +483,10 @@ test.describe('eco-commerce template without JavaScript', () => {
 		await expect(page).toHaveURL(/\/search\?q=chair$/);
 
 		await page.goto(SUBCATEGORY);
-		await page.locator('product-filters label', { hasText: 'Price, low to high' }).click();
+		await page.getByLabel('Sort by').selectOption('price-asc');
 		await page.getByRole('button', { name: 'Apply' }).click();
 
-		await expect(page).toHaveURL(/\/search\?in=lounge-chairs&sort=price-asc/);
+		await expect(page).toHaveURL(/\/search\?in=lounge-chairs&min=&max=&sort=price-asc$/);
 		const prices = await page
 			.locator('.product-card__price')
 			.evaluateAll((elements) =>

@@ -64,7 +64,7 @@ function createContentResolvePlugin(
 	collectionBrowserModules: Record<string, string>,
 	ensureCollectionServerArtifact: EnsureCollectionServerArtifact | undefined,
 	ensureCollectionsGenerated: EnsureCollectionsGenerated | undefined,
-	options: { graph: 'server' | 'browser'; externalizeCompiledServerModules?: boolean },
+	options: { graph: 'server' | 'browser'; inlinesServerModules?: () => boolean },
 ): EcoBuildPlugin {
 	return {
 		name: 'ecopages:content',
@@ -91,13 +91,13 @@ function createContentResolvePlugin(
 				const resolveServerBackedModule = async (args: { path: string }) => {
 					await ensureCollectionsGenerated?.();
 					const parsed = parseCollectionSpecifier(args.path);
-					const inlineInUnifiedGraph = shouldBuildPagesUnifiedGraph();
-					if (parsed && !inlineInUnifiedGraph) {
+					const inline = options.inlinesServerModules?.() ?? shouldBuildPagesUnifiedGraph();
+					if (parsed && !inline) {
 						await ensureCollectionServerArtifact?.(parsed.collectionName);
 					}
 
 					const compiledPath = parsed ? collectionServerCompiledModules?.[parsed.collectionName] : undefined;
-					if (compiledPath && options.externalizeCompiledServerModules && !inlineInUnifiedGraph) {
+					if (compiledPath && !inline) {
 						return { path: compiledPath, external: true };
 					}
 
@@ -118,10 +118,12 @@ function createContentResolvePlugin(
  * Creates the server graph resolver for collection virtual modules.
  *
  * @remarks
- * Compiled `/server` and `/component` modules are externalized in development so Node can load
- * the collection artifact directly; both specifiers share one module instance and one component
- * cache. Production emit inlines those generated files in the unified graph and writes them to
- * `dist/server/`. Every resolve waits for `ensureCollectionsGenerated`, so a build that runs
+ * A build that `inlinesServerModules` says is one of a server graph, as production emit and the dev
+ * server graph are, inlines the generated `/server` and `/component` modules, so they share the graph's
+ * instance of every module they import; production writes them to `dist/server/`. It defaults to
+ * {@link shouldBuildPagesUnifiedGraph}. Any other development build externalizes the collection's
+ * compiled artifact, so Node loads it directly and both specifiers share one instance and one component
+ * cache. Every resolve waits for `ensureCollectionsGenerated`, so a build that runs
  * before the Processor's `setup()` still finds the generated modules. The Page Browser Graph uses
  * `createContentPluginBundler`, where the content boundary rejects `/server` and `/component`
  * resolves to the browser-safe loader.
@@ -132,6 +134,7 @@ export function createContentPlugin(
 	collectionServerCompiledModules?: Record<string, string>,
 	ensureCollectionServerArtifact?: EnsureCollectionServerArtifact,
 	ensureCollectionsGenerated?: EnsureCollectionsGenerated,
+	inlinesServerModules?: () => boolean,
 ): EcoBuildPlugin {
 	return createContentResolvePlugin(
 		collectionModules,
@@ -140,7 +143,7 @@ export function createContentPlugin(
 		{},
 		ensureCollectionServerArtifact,
 		ensureCollectionsGenerated,
-		{ graph: 'server', externalizeCompiledServerModules: true },
+		{ graph: 'server', inlinesServerModules },
 	);
 }
 

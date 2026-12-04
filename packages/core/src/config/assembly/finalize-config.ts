@@ -19,9 +19,9 @@ import {
 } from '../../constants.ts';
 import { assertAllowedHosts } from '../../adapters/shared/http/host-policy.ts';
 import { assertResponseHeaderRules } from '../../adapters/shared/http/response-headers.ts';
-import { collectConfigModuleFiles } from '../config-module-files.ts';
+import { collectConfigModuleFiles, toProjectPath } from '../config-module-files.ts';
 import { DEFAULT_ECO_CONFIG_FILENAME, resolveUserConfigRootDir } from '../resolve-eco-config-path.ts';
-import type { EcoPagesUserConfig, FinalizeEcoPagesConfigOptions } from '../user-config-types.ts';
+import type { ConfigModuleSource, EcoPagesUserConfig, FinalizeEcoPagesConfigOptions } from '../user-config-types.ts';
 import { listProductionServerModuleKeysFromDist } from '../../build/server/server-modules-manifest.ts';
 import { findStylesheetProcessor } from '../../plugins/stylesheet-kinds.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
@@ -289,7 +289,14 @@ async function resolveConfigModuleFiles(
 	loadedFromFile: boolean,
 	rootDir: string,
 	distDir: string,
+	source: ConfigModuleSource | undefined,
 ): Promise<string[]> {
+	if (source) {
+		const root = path.resolve(rootDir);
+		const realRoot = fileSystem.exists(root) ? fileSystem.realpath(root) : root;
+		const projectFiles = source.moduleFiles.flatMap((file) => toProjectPath(file, realRoot, root) ?? []);
+		return [...new Set([path.resolve(source.configFile), ...projectFiles])];
+	}
 	const isEmittedConfig = isPathInside(path.resolve(configFilePath), path.resolve(rootDir, distDir));
 	if (!loadedFromFile || isEmittedConfig || !fileSystem.exists(configFilePath)) {
 		return [configFilePath];
@@ -301,6 +308,7 @@ function createAbsolutePaths(
 	config: Omit<EcoPagesAppConfig, 'absolutePaths'>,
 	configFilePath: string,
 	configModuleFiles: string[],
+	source: ConfigModuleSource | undefined,
 ): EcoPagesAppConfig['absolutePaths'] {
 	const srcDir = path.resolve(config.rootDir, config.srcDir);
 	const includesDir = path.join(srcDir, config.includesDir);
@@ -317,8 +325,9 @@ function createAbsolutePaths(
 	};
 
 	return {
-		config: configFilePath,
+		config: source ? path.resolve(source.configFile) : configFilePath,
 		configModuleFiles,
+		...(source ? { configModule: configFilePath } : {}),
 		projectDir: config.rootDir,
 		srcDir,
 		distDir: path.resolve(config.rootDir, config.distDir, CLIENT_OUTPUT_DIR),
@@ -436,7 +445,9 @@ export async function finalizeEcoPagesConfig(
 					options.configFilePath !== undefined,
 					rootDir,
 					partialConfig.distDir,
+					options.source,
 				),
+				options.source,
 			),
 		};
 

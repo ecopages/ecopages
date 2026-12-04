@@ -571,29 +571,76 @@ describe('ProjectWatcher', () => {
 			await expect(onRestartRequest.mock.results[0]?.value).resolves.toBeUndefined();
 		});
 
-		test('leaves config-module changes to the entry watcher when configured', async () => {
-			const onRestartRequest = vi.fn(async () => {});
-			const { emit } = await subscribe({ onRestartRequest, entryWatcherOwnsConfig: true });
-
-			await emit('change', Config.absolutePaths.config);
-
-			expect(onRestartRequest).not.toHaveBeenCalled();
-			expect(HmrManager.handleFileChanges).not.toHaveBeenCalled();
-			expect(Bridge.reload).not.toHaveBeenCalled();
-			expect(requireAppRuntime(Config).moduleLoader.getDevelopmentGeneration()).toBe(0);
-		});
-
-		test('restarts when a file the config imports changes, even if the entry watcher owns the config', async () => {
+		test('restarts when a file the config imports changes', async () => {
 			const optionsPath = path.join(Config.rootDir, 'mdx-plugin-options.ts');
 			Config.absolutePaths.configModuleFiles = [Config.absolutePaths.config, optionsPath];
 			const onRestartRequest = vi.fn(async () => {});
-			const { emit } = await subscribe({ onRestartRequest, entryWatcherOwnsConfig: true });
+			const { emit } = await subscribe({ onRestartRequest });
 
 			await emit('change', optionsPath);
 
 			await vi.waitFor(() => expect(onRestartRequest).toHaveBeenCalledOnce());
 			expect(onRestartRequest).toHaveBeenCalledWith(optionsPath);
 			expect(HmrManager.handleFileChanges).not.toHaveBeenCalled();
+		});
+
+		test("marks stale the dev server graph modules that import a Processor's modules once the Processor handled a change", async () => {
+			const calls: string[] = [];
+			const imagePath = path.join(Config.rootDir, 'src/images/new.png');
+			Config.processors.set('images', {
+				name: 'images',
+				getWatchConfig: vi.fn(() => ({
+					paths: [path.join(Config.rootDir, 'src/images')],
+					extensions: ['.png'],
+					onChanges: vi.fn(async () => {
+						calls.push('processor');
+					}),
+				})),
+				getAssetCapabilities: vi.fn(() => [{ kind: 'image', extensions: ['*.png'] }]),
+				canProcessAsset: vi.fn((_kind: string, filePath?: string) => filePath?.endsWith('.png')),
+			} as never);
+			const runtime = requireAppRuntime(Config);
+			runtime.buildManifest = {
+				...runtime.buildManifest,
+				processorPlugins: new Map([['images', ['app-images']]]),
+			};
+			runtime.devServerGraph = {
+				restartsOn: () => false,
+				markDirty: vi.fn(),
+				markPluginModulesStale: vi.fn((plugins: readonly string[]) => calls.push(`graph ${plugins.join()}`)),
+			} as never;
+			const { emit } = await subscribe();
+
+			await emit('add', imagePath);
+
+			await vi.waitFor(() => expect(calls).toEqual(['processor', 'graph app-images']));
+		});
+
+		test("leaves the dev server graph alone when a Processor's extension matches a file outside its watch paths", async () => {
+			const onChanges = vi.fn(async () => undefined);
+			const markPluginModulesStale = vi.fn();
+			Config.processors.set('content', {
+				name: 'content',
+				getWatchConfig: vi.fn(() => ({
+					paths: [path.join(Config.rootDir, 'src/content')],
+					extensions: ['.tsx'],
+					onChanges,
+				})),
+				getAssetCapabilities: vi.fn(() => []),
+				canProcessAsset: vi.fn(() => false),
+			} as never);
+			const runtime = requireAppRuntime(Config);
+			runtime.buildManifest = {
+				...runtime.buildManifest,
+				processorPlugins: new Map([['content', ['app-content']]]),
+			};
+			runtime.devServerGraph = { restartsOn: () => false, markDirty: vi.fn(), markPluginModulesStale } as never;
+			const { emit } = await subscribe();
+
+			await emit('change', path.join(Config.rootDir, 'src/components/button.tsx'));
+
+			await vi.waitFor(() => expect(onChanges).toHaveBeenCalledOnce());
+			expect(markPluginModulesStale).not.toHaveBeenCalled();
 		});
 
 		test('marks an unopened page dirty without rebuilding it', async () => {

@@ -33,6 +33,30 @@ describe('generatePagesApp', () => {
 		expect(fileSystem.exists(path.join(appDir, 'node_modules/@ecopages/kitajs/package.json'))).toBe(true);
 	});
 
+	it("writes to a temp folder of this checkout's own, linked to this checkout's packages", () => {
+		const appDir = generatePagesApp({ pages: 2 });
+		dirs.push(appDir);
+
+		expect(path.basename(appDir)).toMatch(/^ecopages-generated-2-[0-9a-f]{8}$/);
+		expect(fileSystem.realpath(path.join(appDir, 'node_modules/@ecopages/core'))).toBe(
+			fileSystem.realpath(path.join(import.meta.dirname, '../packages/core')),
+		);
+	});
+
+	it("links a package again when the app's link points at another checkout's copy", () => {
+		const appDir = generate(1);
+		const core = path.join(appDir, 'node_modules/@ecopages/core');
+		const otherCheckout = path.join(path.dirname(appDir), 'other-checkout-core');
+		fileSystem.ensureDir(otherCheckout);
+		fileSystem.remove(core);
+		fileSystem.linkDirectory(otherCheckout, core);
+
+		generatePagesApp({ pages: 1, outDir: appDir });
+
+		expect(fileSystem.realpath(core)).toBe(fileSystem.realpath(path.join(import.meta.dirname, '../packages/core')));
+		expect(fileSystem.exists(otherCheckout)).toBe(true);
+	});
+
 	it('leaves files that already hold the right content untouched when it writes again', () => {
 		const appDir = generate(3);
 		const layout = path.join(appDir, 'src/layouts/base-layout.kita.tsx');

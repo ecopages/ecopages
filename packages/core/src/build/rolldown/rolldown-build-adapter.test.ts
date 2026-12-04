@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { appLogger } from '../../global/app-logger.ts';
 import type { BuildOptions } from '../contracts/build-contracts.ts';
 import { resolveRolldownOptions } from './rolldown-adapter-helpers.ts';
+import { createBuildModuleRecords } from './rolldown-plugin-bridge.ts';
 import { RolldownBuildAdapter } from './rolldown-build-adapter.ts';
 import { attributeComponentIdentity } from '../../plugins/eco-component-meta-plugin.ts';
 import { Processor } from '../../plugins/processor.ts';
@@ -655,7 +656,7 @@ describe('RolldownBuildAdapter', () => {
 			naming: '[name]-[hash].[ext]',
 			root: workDir,
 		};
-		const resolved = await resolveRolldownOptions(options, workDir, outdir, new Map(), new Map());
+		const resolved = await resolveRolldownOptions(options, workDir, outdir, new Map(), createBuildModuleRecords());
 		const entryFileNames = resolved.outputOptions.entryFileNames;
 		if (typeof entryFileNames !== 'function') {
 			throw new Error('Expected preserved module naming to use a function.');
@@ -1738,6 +1739,63 @@ describe('RolldownBuildAdapter', () => {
 		const code = readFileSync(entryOutputPath, 'utf-8');
 		expect(code).toContain('lazy-value');
 		expect(code).not.toMatch(/import\(['"]\.\/lazy-dep/);
+	});
+
+	test('records the plugin that declared each virtual module the build holds', async () => {
+		const entry = writeFixture('entry.ts', "import { size } from 'app:images';\nexport const read = () => size;\n");
+		const images: EcoBuildPlugin = {
+			name: 'app-images',
+			setup(build) {
+				build.module('app:images', () => ({ contents: 'export const size = 1;', loader: 'ts' }));
+				build.module('app:unused', () => ({ contents: 'export {};', loader: 'ts' }));
+			},
+		};
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: [entry],
+			root: workDir,
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			plugins: [images],
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		expect(result.dependencyGraph.pluginModules).toEqual({ '\0app:images': 'app-images' });
+	});
+
+	test('records the plugin that resolved each module the build holds, an external one too', async () => {
+		const generated = path.fromNative(
+			realpathSync(writeFixture('posts.generated.ts', 'export const posts = 1;\n')),
+		);
+		const compiled = path.join(path.dirname(generated), 'posts-1.mjs');
+		const entry = writeFixture(
+			'entry.ts',
+			"import { posts } from 'app:posts';\nimport { server } from 'app:posts/server';\nimport './plain.ts';\nexport const read = () => [posts, server];\n",
+		);
+		writeFixture('plain.ts', 'export {};\n');
+		const content: EcoBuildPlugin = {
+			name: 'app-content',
+			setup(build) {
+				build.onResolve({ filter: /^app:posts$/ }, () => ({ path: generated }));
+				build.onResolve({ filter: /^app:posts\/server$/ }, () => ({ path: compiled, external: true }));
+				build.onResolve({ filter: /^app:unused$/ }, () => ({ path: generated }));
+			},
+		};
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: [entry],
+			root: workDir,
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			plugins: [content],
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		expect(result.dependencyGraph.pluginModules).toEqual({ [generated]: 'app-content', [compiled]: 'app-content' });
 	});
 
 	test('retains inlined and unused imports in the source dependency closure', async () => {

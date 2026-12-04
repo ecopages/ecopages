@@ -418,6 +418,10 @@ async function runEntryCommand(args, options = {}, entryFile = 'app.ts', launchM
 /**
  * Runs `ecopages dev`: the app in a child the supervisor relaunches after a restart request or a fixed error.
  *
+ * @remarks
+ * Each child is launched as `ecopages build` is ({@link createServerGraphLaunchPlan}): its preload builds the config
+ * graph and the dev server graph, and the runtime runs the graph's `app.mjs`, with no loader.
+ *
  * @param {string[]} args - Arguments for the app entry.
  * @param {object} options - CLI options.
  * @param {string} entryFile - Entry file to run.
@@ -435,7 +439,7 @@ async function superviseDevServer(args, options, entryFile) {
 		const recoveryWatch = restartReason ? await watchProjectForRestart(projectRoot()) : undefined;
 		let launchPlan;
 		try {
-			launchPlan = await createLaunchPlan(args, options, entryFile, 'dev');
+			launchPlan = createServerGraphLaunchPlan(args, options, entryFile);
 		} catch (error) {
 			logger.error(error instanceof Error ? error.message : String(error));
 			await waitForFix(recoveryWatch);
@@ -451,7 +455,7 @@ async function superviseDevServer(args, options, entryFile) {
 			dev: {
 				onRestart: () => {
 					void recoveryWatch?.close();
-					void launchChild('configuration or environment change');
+					void launchChild('a change the running server cannot apply');
 				},
 				onFailure: (failure) =>
 					void waitForFix(recoveryWatch, {

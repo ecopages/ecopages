@@ -15,11 +15,6 @@ function readDynamicState(html: string): ConsumerState {
 }
 
 test.describe('one instance of a server module per app process', () => {
-	test.fail(
-		({ appOptions }) => appOptions?.serve !== 'moved-start',
-		'Development still loads app.ts and each route as separate module copies until the dev server graph lands.',
-	);
-
 	test('app.ts, a Dynamic Page and two Endpoints share one instance and one class', async ({ request, baseURL }) => {
 		const states: ConsumerState[] = [
 			await (await request.get('/explicit')).json(),
@@ -49,7 +44,6 @@ function readSharedView(html: string): SharedViewState {
 test.describe('a view imported from a handler file', () => {
 	test('renders through the handler and through a Page that imports the same view, from one module', async ({
 		request,
-		appOptions,
 	}) => {
 		const handlerResponse = await request.get('/handler-view');
 		const pageResponse = await request.get('/shared');
@@ -58,10 +52,8 @@ test.describe('a view imported from a handler file', () => {
 		const viaHandler = readSharedView(await handlerResponse.text());
 		const viaPage = readSharedView(await pageResponse.text());
 
-		if (appOptions?.serve === 'moved-start') {
-			expect(viaHandler.instanceId).toBe(viaPage.instanceId);
-			expect([viaHandler.evaluations, viaPage.evaluations]).toEqual([1, 1]);
-		}
+		expect(viaHandler.instanceId).toBe(viaPage.instanceId);
+		expect([viaHandler.evaluations, viaPage.evaluations]).toEqual([1, 1]);
 	});
 });
 
@@ -72,7 +64,18 @@ function readBarrelView(html: string): SharedViewState {
 }
 
 test.describe('a view a barrel re-exports to a handler and a Page', () => {
-	test('renders through both, from one module', async ({ request, appOptions }) => {
+	/**
+	 * @remarks
+	 * Under `ecopages dev` the Page joins the graph on its first request. The barrel, which `app.ts`'s graph imports
+	 * the view through as a View Reference, must then import the real view, so the dev child restarts once and
+	 * answers 503 meanwhile; the next start builds the barrel shared from the outset.
+	 */
+	test('renders through both, from one module', async ({ request }) => {
+		expect((await request.get('/barrel-handler')).status()).toBe(200);
+		await expect
+			.poll(async () => (await request.get('/barrel').catch(() => undefined))?.status(), { timeout: 60_000 })
+			.toBe(200);
+
 		const handlerResponse = await request.get('/barrel-handler');
 		const pageResponse = await request.get('/barrel');
 		expect(handlerResponse.status()).toBe(200);
@@ -80,10 +83,8 @@ test.describe('a view a barrel re-exports to a handler and a Page', () => {
 		const viaHandler = readBarrelView(await handlerResponse.text());
 		const viaPage = readBarrelView(await pageResponse.text());
 
-		if (appOptions?.serve === 'moved-start') {
-			expect(viaHandler.instanceId).toBe(viaPage.instanceId);
-			expect([viaHandler.evaluations, viaPage.evaluations]).toEqual([1, 1]);
-		}
+		expect(viaHandler.instanceId).toBe(viaPage.instanceId);
+		expect([viaHandler.evaluations, viaPage.evaluations]).toEqual([1, 1]);
 	});
 });
 

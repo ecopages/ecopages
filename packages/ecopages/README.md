@@ -29,8 +29,8 @@ The commands above run on Node.js `^24.22.0 || >=26.0.0`; the CLI exits with an 
 | Command               | Description                                             | What it runs                                                         |
 | :-------------------- | :------------------------------------------------------ | :------------------------------------------------------------------- |
 | `ecopages init [dir]` | Scaffolds a new project (interactive without `dir`)     | N/A                                                                  |
-| `ecopages dev`        | Starts the dev server (supervises config/.env restarts) | `[entry] --dev` through tsx on Node, `bun run [entry] --dev` on Bun  |
-| `ecopages dev:watch`  | Dev server + hard restarts on file changes              | Node: `node --watch …`; Bun: `bun --watch run [entry] --dev`         |
+| `ecopages dev`        | Starts the dev server (supervises config/.env restarts) | Builds `[entry]`'s server graph, then runs its `app.mjs --dev`       |
+| `ecopages dev:watch`  | Dev server + hard restarts on server changes            | As `dev`, restarting on every server change instead of swapping      |
 | `ecopages build`      | Creates a production build                              | Emits the server graph from `[entry]`, then builds from it           |
 | `ecopages start`      | Starts the production server from the built output      | Runs the emitted server graph in `dist/server/`                      |
 | `ecopages preview`    | Previews the production build locally                   | Builds as `ecopages build` does, then serves the output              |

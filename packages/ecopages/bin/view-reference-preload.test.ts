@@ -54,7 +54,7 @@ describe('view-reference preload', () => {
 			const previousCwd = path.cwd();
 			process.chdir(rootDir);
 			try {
-				const plan = await createLaunchPlan([], { runtime }, 'entry.ts', 'dev');
+				const plan = await createLaunchPlan([], { runtime }, 'entry.ts', 'preview');
 				const result = spawnSync(plan.command, plan.commandArgs, {
 					cwd: rootDir,
 					encoding: 'utf8',
@@ -109,7 +109,7 @@ describe('view-reference preload', () => {
 			const previousCwd = path.cwd();
 			process.chdir(rootDir);
 			try {
-				const plan = await createLaunchPlan([], { runtime }, 'entry.ts', 'dev');
+				const plan = await createLaunchPlan([], { runtime }, 'entry.ts', 'preview');
 				const result = spawnSync(plan.command, plan.commandArgs, {
 					cwd: rootDir,
 					encoding: 'utf8',
@@ -152,7 +152,7 @@ describe('view-reference preload', () => {
 		const previousCwd = path.cwd();
 		process.chdir(rootDir);
 		try {
-			const plan = await createLaunchPlan([], { runtime }, 'entry.ts', 'dev');
+			const plan = await createLaunchPlan([], { runtime }, 'entry.ts', 'preview');
 			const result = spawnSync(plan.command, plan.commandArgs, { cwd: rootDir, encoding: 'utf8', env: plan.env });
 			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
 			return JSON.parse(result.stdout.trim());

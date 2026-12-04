@@ -108,7 +108,14 @@ describe('CLI Commands', () => {
 			commandArgs: [],
 			envOverrides: {},
 			env: {},
-		} as any);
+		} as never);
+		vi.mocked(launchPlan.createServerGraphLaunchPlan).mockReturnValue({
+			runtime: 'node',
+			command: 'node',
+			commandArgs: [],
+			envOverrides: {},
+			env: {},
+		} as never);
 		mockProjectWatches();
 	});
 
@@ -227,7 +234,6 @@ describe('CLI Commands', () => {
 			args: ['--dev'],
 			options: { nodeEnv: 'development' },
 			entry: 'app.ts',
-			mode: 'dev',
 		},
 		{
 			name: 'dev:watch',
@@ -235,7 +241,6 @@ describe('CLI Commands', () => {
 			args: ['--dev'],
 			options: { watch: true, nodeEnv: 'development' },
 			entry: 'app.ts',
-			mode: 'dev',
 		},
 		{
 			name: 'the runtime flag',
@@ -243,8 +248,19 @@ describe('CLI Commands', () => {
 			args: ['--dev'],
 			options: { nodeEnv: 'development', runtime: 'bun' },
 			entry: 'app.ts',
-			mode: 'dev',
 		},
+	])('launches dev from the server graph, as build does, with $name', async ({ argv, args, options, entry }) => {
+		await runCli(argv);
+
+		expect(launchPlan.createServerGraphLaunchPlan).toHaveBeenCalledWith(
+			args,
+			expect.objectContaining(options),
+			entry,
+		);
+		expect(launchPlan.createLaunchPlan).not.toHaveBeenCalled();
+	});
+
+	it.each([
 		{
 			name: 'shared server options',
 			argv: ['start', '-p', '4000', '--hostname', '0.0.0.0'],
@@ -392,15 +408,15 @@ describe('CLI Commands', () => {
 			}),
 			stderr: new PassThrough(),
 		} as never);
-		vi.mocked(launchPlan.createLaunchPlan)
-			.mockResolvedValueOnce({
+		vi.mocked(launchPlan.createServerGraphLaunchPlan)
+			.mockReturnValueOnce({
 				runtime: 'node',
 				command: 'node',
 				commandArgs: [],
 				envOverrides: {},
 				env: {},
 			} as never)
-			.mockResolvedValueOnce({
+			.mockReturnValueOnce({
 				runtime: 'node',
 				command: 'node',
 				commandArgs: [],
@@ -411,9 +427,11 @@ describe('CLI Commands', () => {
 		await runCli(['dev']);
 		childHandlers.get('exit')?.(ECOPAGES_DEV_RESTART_EXIT_CODE);
 
-		await vi.waitFor(() => expect(launchPlan.createLaunchPlan).toHaveBeenCalledTimes(2), { interval: 1 });
-		const restartedPlan = await vi.mocked(launchPlan.createLaunchPlan).mock.results[1]?.value;
-		expect(restartedPlan.env[ECOPAGES_DEV_RESTART_REASON_ENV]).toBe('configuration or environment change');
+		await vi.waitFor(() => expect(launchPlan.createServerGraphLaunchPlan).toHaveBeenCalledTimes(2), {
+			interval: 1,
+		});
+		const restartedPlan = await vi.mocked(launchPlan.createServerGraphLaunchPlan).mock.results[1]?.value;
+		expect(restartedPlan.env[ECOPAGES_DEV_RESTART_REASON_ENV]).toBe('a change the running server cannot apply');
 	});
 
 	const childStderrs: PassThrough[] = [];
@@ -485,7 +503,7 @@ describe('CLI Commands', () => {
 
 		closeHandlers[1]?.(1);
 		expect(exitSpy).not.toHaveBeenCalled();
-		expect(launchPlan.createLaunchPlan).toHaveBeenCalledTimes(2);
+		expect(launchPlan.createServerGraphLaunchPlan).toHaveBeenCalledTimes(2);
 		await vi.waitFor(() => expect(serveDevStartError).toHaveBeenCalledTimes(1), { interval: 1 });
 		expect(watches).toHaveLength(1);
 
@@ -500,19 +518,23 @@ describe('CLI Commands', () => {
 		const exitSpy = mockProcessExit();
 		const closeHandlers = mockSpawnedChildren();
 		const watches = mockProjectWatches();
-		vi.mocked(launchPlan.createLaunchPlan)
-			.mockResolvedValueOnce({
+		vi.mocked(launchPlan.createServerGraphLaunchPlan)
+			.mockReturnValueOnce({
 				runtime: 'node',
 				command: 'node',
 				commandArgs: [],
 				envOverrides: {},
 				env: {},
 			} as never)
-			.mockRejectedValueOnce(new Error('invalid config'));
+			.mockImplementationOnce(() => {
+				throw new Error('invalid config');
+			});
 
 		await runCli(['dev']);
 		closeHandlers[0]?.(ECOPAGES_DEV_RESTART_EXIT_CODE);
-		await vi.waitFor(() => expect(launchPlan.createLaunchPlan).toHaveBeenCalledTimes(2), { interval: 1 });
+		await vi.waitFor(() => expect(launchPlan.createServerGraphLaunchPlan).toHaveBeenCalledTimes(2), {
+			interval: 1,
+		});
 		expect(exitSpy).not.toHaveBeenCalled();
 
 		changeProjectFile(watches[0]);
@@ -535,7 +557,7 @@ describe('CLI Commands', () => {
 		changeProjectFile(watches[0]);
 		await vi.waitFor(() => expect(closeHandlers).toHaveLength(3), { interval: 1 });
 		await new Promise((resolve) => setImmediate(resolve));
-		expect(launchPlan.createLaunchPlan).toHaveBeenCalledTimes(3);
+		expect(launchPlan.createServerGraphLaunchPlan).toHaveBeenCalledTimes(3);
 
 		exitSpy.mockRestore();
 	});
@@ -550,7 +572,7 @@ describe('CLI Commands', () => {
 		await vi.waitFor(() => expect(closeHandlers).toHaveLength(2), { interval: 1 });
 
 		changeProjectFile(watches[0]);
-		expect(launchPlan.createLaunchPlan).toHaveBeenCalledTimes(2);
+		expect(launchPlan.createServerGraphLaunchPlan).toHaveBeenCalledTimes(2);
 		closeHandlers[1]?.(1);
 
 		expect(watches[0]?.close).toHaveBeenCalled();
@@ -615,7 +637,7 @@ describe('CLI Commands', () => {
 		const closeHandlers = mockSpawnedChildren();
 		const watches = mockProjectWatches();
 		const pages = mockErrorPages();
-		vi.mocked(launchPlan.createLaunchPlan).mockResolvedValue(
+		vi.mocked(launchPlan.createServerGraphLaunchPlan).mockReturnValue(
 			devPlan({
 				ECOPAGES_PORT: '4100',
 				ECOPAGES_HOSTNAME: '127.0.0.1',
@@ -650,7 +672,7 @@ describe('CLI Commands', () => {
 		changeProjectFile(watches[0]);
 		await vi.waitFor(() => expect(closeHandlers).toHaveLength(2), { interval: 1 });
 		expect(pages[0]?.close).toHaveBeenCalled();
-		const relaunchedPlan = await vi.mocked(launchPlan.createLaunchPlan).mock.results[1]?.value;
+		const relaunchedPlan = await vi.mocked(launchPlan.createServerGraphLaunchPlan).mock.results[1]?.value;
 		expect(relaunchedPlan.env[ECOPAGES_DEV_RESTART_REASON_ENV]).toBe('a change after a failed start');
 
 		exitSpy.mockRestore();
@@ -662,7 +684,7 @@ describe('CLI Commands', () => {
 		const watches = mockProjectWatches();
 		let finishClose: () => void = () => {};
 		const close = vi.fn(() => new Promise<void>((resolve) => (finishClose = resolve)));
-		vi.mocked(serveDevStartError).mockResolvedValue({ origin: 'http://localhost:3000', close });
+		vi.mocked(serveDevStartError).mockReturnValue({ origin: 'http://localhost:3000', close });
 
 		await runCli(['dev']);
 		closeHandlers[0]?.(1);
@@ -738,7 +760,9 @@ describe('CLI Commands', () => {
 		const exitSpy = mockProcessExit();
 		const closeHandlers = mockSpawnedChildren();
 		const watches = mockProjectWatches();
-		vi.mocked(launchPlan.createLaunchPlan).mockRejectedValueOnce(new Error('cannot read .env'));
+		vi.mocked(launchPlan.createServerGraphLaunchPlan).mockImplementationOnce(() => {
+			throw new Error('cannot read .env');
+		});
 		const startedAt = Date.now();
 
 		await runCli(['dev']);
@@ -814,6 +838,7 @@ describe('CLI Commands', () => {
 		async function devChildEnv(command: string, env: Record<string, string> = {}) {
 			mockSpawnedChildren();
 			vi.mocked(launchPlan.createLaunchPlan).mockResolvedValue(devPlan(env));
+			vi.mocked(launchPlan.createServerGraphLaunchPlan).mockReturnValue(devPlan(env));
 			await runCli([command]);
 			return vi.mocked(childProcess.spawn).mock.calls[0]?.[2]?.env;
 		}

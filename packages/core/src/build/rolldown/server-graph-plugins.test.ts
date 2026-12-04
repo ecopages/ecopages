@@ -125,6 +125,54 @@ describe('createServerGraphPlugins', () => {
 		expect(shared).toEqual([]);
 	});
 
+	it('reports each module of the entry graph that imports a view as a View Reference', async () => {
+		const root = createRoot();
+		write(root, 'views/page.kita.tsx', 'export default function Page() { return "page"; }\n');
+		write(root, 'handler.ts', "import Page from './views/page.kita.tsx';\nexport const view = Page;\n");
+		write(root, 'app.ts', "import { view } from './handler.ts';\nexport default view;\n");
+		const importers: string[] = [];
+
+		await buildGraph(
+			root,
+			{ app: path.join(root, 'app.ts') },
+			graphOptions(root, {
+				entryGraph: new Set([path.join(root, 'app.ts'), path.join(root, 'handler.ts')]),
+				onEntryGraphViewImporter: (file) => importers.push(file),
+			}),
+		);
+
+		expect([...new Set(importers)]).toEqual([path.join(root, 'handler.ts')]);
+	});
+
+	it('imports a module of reuseModules from its emitted file, builds the rest, and reports each one reused', async () => {
+		const root = createRoot();
+		write(root, 'lib/layout.ts', "import { widget } from './widget.ts';\nexport const layout = widget;\n");
+		write(root, 'lib/widget.ts', 'export const widget = 1;\n');
+		write(root, 'lib/fresh.ts', 'export const fresh = 2;\n');
+		write(
+			root,
+			'pages/index.ts',
+			"import { layout } from '../lib/layout.ts';\nimport { fresh } from '../lib/fresh.ts';\nexport default [layout, fresh];\n",
+		);
+		const reused: string[] = [];
+
+		const files = await buildGraph(
+			root,
+			{ index: path.join(root, 'pages/index.ts') },
+			graphOptions(root, {
+				reuseModules: new Map([[path.join(root, 'lib/layout.ts'), 'lib/layout-abc123.mjs']]),
+				onReusedModule: (file) => reused.push(file),
+			}),
+		);
+
+		expect(files.get(fileFor(files, 'index'))).toMatch(/from "\.\/lib\/layout-abc123\.mjs"/u);
+		expect([...files.keys()].some((file) => file.startsWith('lib/layout-') || file.startsWith('lib/widget-'))).toBe(
+			false,
+		);
+		expect([...files.keys()].some((file) => file.startsWith('lib/fresh-'))).toBe(true);
+		expect(reused).toEqual([path.join(root, 'lib/layout.ts')]);
+	});
+
 	it('finds a module of the entry graph a route reaches through a virtual module', async () => {
 		const root = createRoot();
 		const input = barrelApp(root);

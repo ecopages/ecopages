@@ -7,7 +7,7 @@ import {
 	resolveProductionServerEntry,
 	resolveProductionDistDir,
 	assertProductionConfigIdentity,
-	ECOPAGES_ENTRY_WATCH_ENV,
+	ECOPAGES_DEV_WATCH_ENV,
 	getDevEnvFileNames,
 	getEcopagesEnv,
 	isEcopagesEnvEnabled,
@@ -39,7 +39,7 @@ export function buildEnvOverrides(options) {
 			: path.resolve(path.cwd(), options.configFile);
 	}
 	if (options.watch) {
-		env[ECOPAGES_ENTRY_WATCH_ENV] = '1';
+		env[ECOPAGES_DEV_WATCH_ENV] = '1';
 	}
 	return env;
 }
@@ -116,25 +116,8 @@ function usesProductionBundle(launchMode) {
 	return launchMode === 'start';
 }
 
-function inferLaunchMode(args, launchMode) {
-	if (launchMode) {
-		return launchMode;
-	}
-
-	if (args.includes('--build')) {
-		return 'build';
-	}
-
-	if (args.includes('--preview')) {
-		return 'preview';
-	}
-
-	if (args.includes('--dev')) {
-		return 'dev';
-	}
-
-	return 'start';
-}
+/** The commands {@link createLaunchPlan} launches; `build`, `dev` and `preview` launch from the server graph. */
+const LAUNCH_PLAN_MODES = new Set(['preview', 'start', 'types']);
 
 /**
  * Builds the command and environment needed to launch the app.
@@ -148,27 +131,29 @@ function inferLaunchMode(args, launchMode) {
  * working directory that holds `server/manifest.json`. A missing or ambiguous
  * bundle throws an error that says how to fix it.
  *
- * In `build`, `dev`, `preview`, and `types` modes, the source entry file is executed via tsx
- * on Node, or as `bun run` with the same forwarded arguments. `--watch` is added for both
- * when watch mode is on.
+ * `preview --serve-only` and `types` run the source entry file through tsx on Node, or as `bun run`, with the same
+ * forwarded arguments. `build`, `dev` and `preview` launch from the server graph ({@link createServerGraphLaunchPlan});
+ * asking this function for `build` or `dev` throws.
  *
  * @param {string[]} args - Arguments forwarded to the entry file.
  * @param {object} options - CLI options (nodeEnv, runtime, port, etc.).
  * @param {string} entryFile - Path to the entry file (default: `app.ts`).
- * @param {'build' | 'dev' | 'preview' | 'start' | 'types'} launchMode - The CLI command mode.
+ * @param {'preview' | 'start' | 'types'} [launchMode] - The CLI command mode, `start` by default.
  * @returns {{ runtime: string, command: string, commandArgs: string[], envOverrides: object, env: object }}
- * @throws {Error} When `launchMode` is `start` and no single bundle can be selected.
+ * @throws {Error} When `launchMode` is `start` and no single bundle can be selected, or names another command.
  */
 
-export async function createLaunchPlan(args, options, entryFile, launchMode) {
+export async function createLaunchPlan(args, options, entryFile, launchMode = 'start') {
+	if (!LAUNCH_PLAN_MODES.has(launchMode)) {
+		throw new Error(`ecopages ${launchMode} launches from the server graph: use createServerGraphLaunchPlan.`);
+	}
 	const resolvedOptions = options ?? {};
 	const resolvedEntryFile = entryFile ?? 'app.ts';
 	const { envOverrides, env } = buildLaunchEnv(resolvedOptions);
 	envOverrides.ECOPAGES_ENTRY_FILE = resolvedEntryFile;
 	env.ECOPAGES_ENTRY_FILE = resolvedEntryFile;
 	const runtime = detectRuntime(resolvedOptions);
-	const resolvedLaunchMode = inferLaunchMode(args, launchMode);
-	const shouldUseBundle = usesProductionBundle(resolvedLaunchMode);
+	const shouldUseBundle = usesProductionBundle(launchMode);
 	const distDir = shouldUseBundle
 		? await resolveProductionDistDir({ cwd: path.cwd(), distDir: resolvedOptions.distDir })
 		: undefined;
@@ -212,7 +197,7 @@ export async function createLaunchPlan(args, options, entryFile, launchMode) {
 		};
 	}
 
-	return createSourceLaunchPlan(runtime, resolvedOptions, resolvedEntryFile, args, envOverrides, env);
+	return createSourceLaunchPlan(runtime, resolvedEntryFile, args, envOverrides, env);
 }
 
 /**
@@ -222,33 +207,36 @@ export async function createLaunchPlan(args, options, entryFile, launchMode) {
  * `node-require-preload.js` defines a global `require` for source modules, `view-reference-preload.js` turns the
  * entry's imports of views into View References.
  */
-function createSourceLaunchPlan(runtime, options, entryFile, args, envOverrides, env) {
+function createSourceLaunchPlan(runtime, entryFile, args, envOverrides, env) {
 	if (runtime === 'node') {
-		const commandArgs = ['--import', nodeRequirePreload, '--import', tsxLoader, '--import', viewReferencePreload];
-		if (options.watch) {
-			commandArgs.push('--watch');
-		}
-		commandArgs.push(entryFile, ...args);
+		const commandArgs = [
+			'--import',
+			nodeRequirePreload,
+			'--import',
+			tsxLoader,
+			'--import',
+			viewReferencePreload,
+			entryFile,
+			...args,
+		];
 		return { runtime, command: process.execPath, commandArgs, envOverrides, env };
 	}
 
-	const commandArgs = [];
-	if (options.watch) {
-		commandArgs.push('--watch');
-	}
-	commandArgs.push('run', '--preload', viewReferencePreloadPath, entryFile, ...args);
+	const commandArgs = ['run', '--preload', viewReferencePreloadPath, entryFile, ...args];
 	return { runtime, command: 'bun', commandArgs, envOverrides, env };
 }
 
 /**
- * Builds the one launch of `ecopages build`, and of `ecopages preview` without `--serve-only`.
+ * Builds the one launch of `ecopages build`, `ecopages dev`, and `ecopages preview` without `--serve-only`.
  *
  * @remarks
  * The runtime runs the graph's `app.mjs` as its main module, as it ran `app.ts` from source, so `import.meta.main`
  * holds. `<distDir>` is known only once the config ran, so the launch names a placeholder entry in a folder of its
  * own (`entryDir`, which the caller removes when the process exits), and the preload `server-graph-preload.js`, with
  * `--import` on Node and `--preload` on Bun, loads the config the CLI resolves (`--config`, `ECOPAGES_CONFIG_FILE`, or
- * `eco.config.ts`), emits the server graph into `<distDir>/server` and links the placeholder's folder to it. Bun
+ * `eco.config.ts`), emits the server graph, into `<distDir>/server` for `build` and `preview` and into a folder of
+ * the dev process's own for `dev`, and links the placeholder's folder to it. `dev:watch` (`options.watch`) sets
+ * `ECOPAGES_DEV_WATCH`, so the child restarts on every server change instead of swapping the graph. Bun
  * resolves the main module before its preloads, so the placeholder exists from the start. No loader
  * runs: core is a package the graph shares, so the build and the app run on one core, and `app.ts` is evaluated
  * once, from the graph.

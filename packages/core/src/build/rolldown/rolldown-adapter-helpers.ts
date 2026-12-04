@@ -42,7 +42,7 @@ import { createStylesheetModulePlugin } from './stylesheet-module-plugin.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { realpathOfDirectory } from '../preserve-import-meta-transform.ts';
 import { fromRolldownModuleId } from './rolldown-module-id.ts';
-import { createRolldownPluginBridge, type WatchFilesByModule } from './rolldown-plugin-bridge.ts';
+import { createRolldownPluginBridge, type BuildModuleRecords } from './rolldown-plugin-bridge.ts';
 import { isDeclaredAppPackageImport, isWorkspacePackageImport } from './app-package-declarations.ts';
 import type {
 	BuildDependencyGraph,
@@ -626,7 +626,7 @@ async function buildRolldownInputPlugins(
 	contextRoot: string,
 	outdir: string,
 	rolldownPlatform: 'browser' | 'node',
-	watchFiles: WatchFilesByModule,
+	records: BuildModuleRecords,
 ): Promise<RolldownPlugin[]> {
 	const entrypoints = Array.isArray(options.entrypoints)
 		? Object.fromEntries(options.entrypoints.map((entry, index) => [String(index), entry]))
@@ -634,7 +634,7 @@ async function buildRolldownInputPlugins(
 	const appPlugins = await createRolldownPluginBridge(
 		(options.plugins ?? []).filter((plugin) => plugin.environments?.includes(options.environment) ?? true),
 		contextRoot,
-		{ entrypoints, watchFiles },
+		{ entrypoints, ...records },
 	);
 	return [
 		...(options.externalPackages === true
@@ -656,12 +656,16 @@ async function buildRolldownInputPlugins(
 				deliveredStylesheetsByEntry: options.deliveredStylesheetsByEntry,
 			},
 			options.stylesheets,
-			watchFiles,
+			records.watchFiles,
 		),
 		...appPlugins,
 		...(options.environment === 'browser' && options.workerEntries !== false ? [createWorkerEntriesPlugin()] : []),
 		...(options.ssrScriptEntries === true
-			? [createSsrScriptEntriesPlugin(options.serverGraph?.onSsrScriptEntry)]
+			? [
+					createSsrScriptEntriesPlugin(options.serverGraph?.onSsrScriptEntry, (script) =>
+						Boolean(options.serverGraph?.reuseModules?.has(script)),
+					),
+				]
 			: []),
 		...(options.serverGraph ? createServerGraphPlugins(options.serverGraph) : []),
 	];
@@ -673,7 +677,7 @@ async function buildRolldownInputOptions(
 	outdir: string,
 	external: (id: string) => boolean,
 	rolldownPlatform: 'browser' | 'node',
-	watchFiles: WatchFilesByModule,
+	records: BuildModuleRecords,
 ): Promise<InputOptions> {
 	return {
 		input: options.entrypoints,
@@ -694,7 +698,7 @@ async function buildRolldownInputOptions(
 			nativeMagicString: true,
 			importAttributes: options.importAttributes,
 		},
-		plugins: await buildRolldownInputPlugins(options, contextRoot, outdir, rolldownPlatform, watchFiles),
+		plugins: await buildRolldownInputPlugins(options, contextRoot, outdir, rolldownPlatform, records),
 	};
 }
 
@@ -834,14 +838,14 @@ function buildRolldownOutputOptions(options: BuildOptions, outdir: string): Outp
  * Translates a {@link BuildOptions} into Rolldown's `InputOptions` and
  * `OutputOptions`. Always sets `experimental.nativeMagicString: true`
  * and always maps eco plugins via the bridge, which runs every plugin
- * `setup`. `watchFiles` receives the files those plugins declare.
+ * `setup`. `records` receives what those plugins declare about the modules.
  */
 export async function resolveRolldownOptions(
 	options: BuildOptions,
 	contextRoot: string,
 	outdir: string,
 	appRootRequireCache: Map<string, NodeJS.Require>,
-	watchFiles: WatchFilesByModule,
+	records: BuildModuleRecords,
 ): Promise<ResolvedRolldownOptions> {
 	const rolldownPlatform = options.environment === 'browser' ? 'browser' : 'node';
 	const external = createExternalMatcher(options, appRootRequireCache);
@@ -852,7 +856,7 @@ export async function resolveRolldownOptions(
 			outdir,
 			external,
 			rolldownPlatform,
-			watchFiles,
+			records,
 		),
 		outputOptions: buildRolldownOutputOptions(options, outdir),
 	};

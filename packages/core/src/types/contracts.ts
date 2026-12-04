@@ -997,6 +997,11 @@ export type EcoPagesAppConfig = {
 	absolutePaths: {
 		config: string;
 		configModuleFiles: string[];
+		/**
+		 * The module the config was loaded from, when that is a build of `config`, such as the config graph of
+		 * `ecopages build` and `ecopages dev`. A Worker that loads the config imports this file.
+		 */
+		configModule?: string;
 		distDir: string;
 		workDir: string;
 		includesDir: string;

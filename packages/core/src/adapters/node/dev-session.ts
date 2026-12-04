@@ -19,7 +19,6 @@ import { requestUrlOnOrigin } from './http-request-bridge.ts';
 import { NodeClientBridge } from './node-client-bridge.ts';
 import { HmrManager } from '../shared/hmr/hmr-manager.ts';
 import { ProjectWatcher } from '../../watchers/project-watcher.ts';
-import { entryWatcherOwnsConfig } from '../../dev/development-restart.ts';
 import { attachNodeHttpWebSocketUpgrades } from '../shared/ws/node-http-websocket-upgrades.ts';
 import { collectBrowserGraphEntryFiles } from '../../dev/transform-server/dev-browser-module-graph.ts';
 
@@ -97,7 +96,6 @@ export class DevSession {
 			hmrManager: this.hmrManager,
 			bridge: this.bridge,
 			onRestartRequest: this.options.onDevelopmentRestart,
-			entryWatcherOwnsConfig: entryWatcherOwnsConfig(),
 			changesSince: performance.timeOrigin,
 		});
 		await startDevWarmup({ appConfig });

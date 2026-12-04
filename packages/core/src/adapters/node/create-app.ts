@@ -474,6 +474,9 @@ export class EcopagesApp implements AsyncDisposable {
 		});
 		const runtime = requireAppRuntime(this.appConfig);
 		runtime.origin = binding.runtimeOrigin;
+		if (runtime.devServerGraph) {
+			runtime.devServerGraph.setRestartHandler((reason) => void this.restartDevelopmentServer(reason));
+		}
 
 		const serverAdapter = await this.createServerAdapter({
 			runtime,
@@ -762,17 +765,18 @@ export class EcopagesApp implements AsyncDisposable {
 	}
 
 	private createDevelopmentRestartHandler(): (changedFile: string) => Promise<void> {
-		return async (changedFile: string) => {
-			appLogger.info(`Restarting the development server (${changedFile} changed)...`);
-			try {
-				await this.stop();
-			} catch (error) {
-				appLogger.error(
-					`Failed to stop the development server before restart: ${formatRestartStopFailure(error)}`,
-				);
-			}
-			process.exit(ECOPAGES_DEV_RESTART_EXIT_CODE);
-		};
+		return async (changedFile: string) => await this.restartDevelopmentServer(`${changedFile} changed`);
+	}
+
+	/** Stops the app and exits with the code the CLI supervisor relaunches the dev child for. */
+	private async restartDevelopmentServer(reason: string): Promise<void> {
+		appLogger.info(`Restarting the development server (${reason})...`);
+		try {
+			await this.stop();
+		} catch (error) {
+			appLogger.error(`Failed to stop the development server before restart: ${formatRestartStopFailure(error)}`);
+		}
+		process.exit(ECOPAGES_DEV_RESTART_EXIT_CODE);
 	}
 }
 

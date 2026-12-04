@@ -23,7 +23,7 @@ import {
 import { recordRolldownBuildInvocation } from './rolldown-build-invocation-metrics.ts';
 import { createEntryModuleClosuresPlugin } from './entry-module-closures.ts';
 import type { BuildDependencyGraph } from '../build-adapter.ts';
-import type { WatchFilesByModule } from './rolldown-plugin-bridge.ts';
+import { createBuildModuleRecords } from './rolldown-plugin-bridge.ts';
 
 const moduleRequire = createRequire(import.meta.url);
 
@@ -32,7 +32,13 @@ export async function scanRolldownBuild(options: BuildOptions): Promise<void> {
 	const { scan } = await import('rolldown/experimental');
 	const contextRoot = path.resolve(options.root ?? path.cwd());
 	const outdir = path.resolve(options.outdir ?? 'dist/client/assets');
-	const { inputOptions } = await resolveRolldownOptions(options, contextRoot, outdir, new Map(), new Map());
+	const { inputOptions } = await resolveRolldownOptions(
+		options,
+		contextRoot,
+		outdir,
+		new Map(),
+		createBuildModuleRecords(),
+	);
 	await scan(inputOptions);
 }
 
@@ -54,20 +60,20 @@ export class RolldownBuildAdapter implements BuildAdapter {
 		recordRolldownBuildInvocation();
 		const contextRoot = options.root ? path.resolve(options.root) : path.cwd();
 		const outdir = path.resolve(options.outdir ?? 'dist/client/assets');
-		const watchFiles: WatchFilesByModule = new Map();
+		const records = createBuildModuleRecords();
 
 		const { inputOptions, outputOptions } = await resolveRolldownOptions(
 			options,
 			contextRoot,
 			outdir,
 			this.appRootRequireCache,
-			watchFiles,
+			records,
 		);
 
-		const dependencyGraph: BuildDependencyGraph = { entrypoints: {}, commonJsEntrypoints: [] };
+		const dependencyGraph: BuildDependencyGraph = { entrypoints: {}, commonJsEntrypoints: [], pluginModules: {} };
 		inputOptions.plugins = [
 			inputOptions.plugins,
-			createEntryModuleClosuresPlugin(dependencyGraph, contextRoot, watchFiles),
+			createEntryModuleClosuresPlugin(dependencyGraph, contextRoot, records),
 		];
 		const warnings: BuildLog[] = [];
 		const bundle = await rolldown({

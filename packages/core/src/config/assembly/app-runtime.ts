@@ -30,6 +30,7 @@ import type { IHmrManager } from '../../types/contracts.ts';
 import { getRuntimeArgv } from '../../utils/runtime.ts';
 import { MISSING_APP_RUNTIME } from '../../utils/app-runtime.ts';
 import { isProductionExport, resolveEntryCommand } from '../../utils/parse-cli-args.ts';
+import type { DevServerGraph } from '../../build/server/dev-server-graph.ts';
 
 export { requireAppRuntime } from '../../utils/app-runtime.ts';
 
@@ -115,6 +116,8 @@ export interface AppRuntime {
 	productionBuildId: string | null;
 	/** The emitted server graph this app runs from, set when the graph's own `createApp` created it. */
 	serverGraph?: ServerGraph;
+	/** The graph `ecopages dev` runs from, which serves the server modules the app imports. */
+	devServerGraph?: DevServerGraph;
 	/**
 	 * Every module the server graph build emitted as its own file, by its real source path, relative to the graph.
 	 *

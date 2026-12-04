@@ -275,6 +275,23 @@ export type FinalizeEcoPagesConfigOptions = {
 	 * @defaultValue `'browser-build'` for a production export command, otherwise `'activation'`.
 	 */
 	globalScriptResolution?: GlobalScriptResolution;
+	/**
+	 * The source of a config module that `configFilePath` names a build of, such as the config graph the CLI loads.
+	 *
+	 * @remarks
+	 * `absolutePaths.config` then names `configFile`, the file a watcher sees edited, and
+	 * `absolutePaths.configModuleFiles` the project files of `moduleFiles`, the closure the build of it read;
+	 * `configFilePath` becomes `absolutePaths.configModule`, the file a Worker can load.
+	 */
+	source?: ConfigModuleSource;
+};
+
+/** The source config a config module was built from, and the files that build read. */
+export type ConfigModuleSource = {
+	/** Absolute path of the source config. */
+	configFile: string;
+	/** Absolute paths of the modules the build of `configFile` read, packages included; only project files are kept. */
+	moduleFiles: readonly string[];
 };
 
 export type LoadEcoPagesConfigOptions = {
@@ -290,4 +307,6 @@ export type LoadEcoPagesConfigOptions = {
 	 * of that build, which may differ from the configured ones.
 	 */
 	directories?: { distDir: string; workDir: string };
+	/** See {@link FinalizeEcoPagesConfigOptions.source}. */
+	source?: ConfigModuleSource;
 };

@@ -20,6 +20,8 @@ In `ecopages dev` every browser module has exactly one URL. The dev transform se
 
 The rule exists because browsers key ES modules by URL: two URLs for one file are two module instances.
 
+The server side keeps the same rule per process: the dev child runs `app.ts`'s graph, built before `app.ts` runs, and imports every Page, Layout and Endpoint from that one graph, so `app.ts` and the routes share one instance of each server module. [Module loading](/dev/module-loading#development-the-dev-server-graph) covers the dev server graph, and [CLI](/dev/cli) its launch.
+
 ## The transform server
 
 `DevTransformServer` (`dev/transform-server/dev-transform-server.ts`) serves browser ESM during `ecopages dev`. The HMR manager owns one instance and registers into it every module that needs a browser URL: page and island modules an Integration hydrates (React calls `registerEntrypoint` for a Page and `registerEntrypoints` once for all the island files of a page), and every bundled file script, which the file-script processor sends to the HMR manager instead of bundling while HMR is on.

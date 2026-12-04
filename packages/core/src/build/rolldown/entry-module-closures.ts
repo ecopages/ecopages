@@ -2,7 +2,7 @@ import type { RolldownPlugin } from 'rolldown';
 import { path } from '@ecopages/file-system/path';
 import type { BuildDependencyGraph } from '../build-adapter.ts';
 import { resolveBuildEntryPath } from '../build-graph.ts';
-import type { WatchFilesByModule } from './rolldown-plugin-bridge.ts';
+import type { BuildModuleRecords } from './rolldown-plugin-bridge.ts';
 import { fromRolldownModuleId } from './rolldown-module-id.ts';
 
 /**
@@ -11,12 +11,13 @@ import { fromRolldownModuleId } from './rolldown-module-id.ts';
  * remove modules. External ids are retained as leaves for local file hashing.
  * The files a plugin declared with `addWatchFile` for a module join the closure
  * of every entry that holds that module. An entry whose module Rolldown detected
- * as CommonJS is also listed in `commonJsEntrypoints`.
+ * as CommonJS is also listed in `commonJsEntrypoints`. Each module of a closure that
+ * a plugin provides, by `module()` or `onResolve`, is listed in `pluginModules`.
  */
 export function createEntryModuleClosuresPlugin(
 	graph: BuildDependencyGraph,
 	root: string,
-	watchFiles: WatchFilesByModule,
+	{ watchFiles, pluginModules }: BuildModuleRecords,
 ): RolldownPlugin {
 	return {
 		name: 'ecopages-entry-module-closures',
@@ -47,11 +48,14 @@ export function createEntryModuleClosuresPlugin(
 					if (!info) continue;
 					for (const imported of [...info.importedIds, ...info.dynamicallyImportedIds]) closure.add(imported);
 				}
-				const modules = [...closure].map(
-					(moduleId) =>
+				const modules = [...closure].map((moduleId) => {
+					const normalized =
 						normalizedIds.get(moduleId) ??
-						(moduleId.startsWith('file:') ? path.fromFileUrl(moduleId) : fromRolldownModuleId(moduleId)),
-				);
+						(moduleId.startsWith('file:') ? path.fromFileUrl(moduleId) : fromRolldownModuleId(moduleId));
+					const plugin = pluginModules.get(moduleId);
+					if (plugin) (graph.pluginModules ??= {})[normalized] = plugin;
+					return normalized;
+				});
 				const declared = [...closure].flatMap((moduleId) => [
 					...(watchFiles.get(fromRolldownModuleId(moduleId)) ?? []),
 				]);

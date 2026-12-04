@@ -19,7 +19,7 @@ import { requireBuildQueue } from '../runtime/build-queue.ts';
 import { assertBuildSucceeded } from '../build-log.ts';
 import { scanRolldownBuild } from '../rolldown/rolldown-build-adapter.ts';
 import { realpathOfDirectory } from '../preserve-import-meta-transform.ts';
-import { createServerBuildRequest, type ServerBuildRequestInput } from '../runtime/build-request-policy.ts';
+import { createServerBuildRequest } from '../runtime/build-request-policy.ts';
 import type { BuildSuccess } from '../contracts/build-contracts.ts';
 import { getBuildEntryOutput } from '../build-graph.ts';
 import { fromRolldownModuleId } from '../rolldown/rolldown-module-id.ts';
@@ -65,7 +65,7 @@ export function isPagesUnifiedGraphPage(filePath: string, appConfig: EcoPagesApp
  * Sanitizing `src/pages/foo-bar` and `src/pages/foo/bar` would otherwise yield
  * the same stem and overwrite one emitted module with the other.
  */
-function createSafeGraphEntryKey(entryPath: string, rootDir: string): string {
+export function createSafeGraphEntryKey(entryPath: string, rootDir: string): string {
 	const sourceKey = toRootRelativePath(rootDir, entryPath);
 	const relativePath = sourceKey.replace(/\.[^.]+$/u, '');
 	const readable = relativePath.replace(/[^a-zA-Z0-9]+/gu, '-').replace(/^-+|-+$/gu, '');
@@ -123,15 +123,20 @@ export async function importEmittedServerModule<T>(
 	return (await import(/* @vite-ignore */ path.toFileUrl(outputPath).href)) as T;
 }
 
-/** The server entry and config of a server graph build; see {@link emitProductionServerModules}. */
+/** The server entry and config of a server graph build; see {@link buildServerGraph}. */
 export type ServerGraphEntry = {
 	entryPath: string;
+	/** The config module, emitted as the graph's `eco.config.mjs` when the file exists. */
 	configPath?: string;
+	/**
+	 * The source config the graph records for `createApp({ configFile })` to be checked against, with or without a
+	 * config entry; `configPath` when unset.
+	 */
+	sourceConfig?: string;
 };
 
 /** Maps the real path of each module the build emitted as its own chunk to its file, relative to `outdir`. */
 function emittedChunksBySource(buildResult: BuildSuccess, outdir: string): Map<string, string> {
-	const realpathOf = (file: string) => (fileSystem.exists(file) ? fileSystem.realpath(file) : path.resolve(file));
 	const chunks = new Map<string, string>();
 	for (const [outputPath, chunk] of Object.entries(buildResult.outputGraph)) {
 		if (!chunk.isEntry || !chunk.facadeModuleId || chunk.facadeModuleId.startsWith('\0')) continue;
@@ -189,65 +194,69 @@ async function scanServerEntryGraph(
 	return entryGraph;
 }
 
-function createServerGraphBuildInput(
-	appConfig: EcoPagesAppConfig,
-	serverEntry: ServerGraphEntry,
-	configEntry: string | undefined,
-	outdir: string,
-	entryGraph: ReadonlySet<string>,
-	scope: {
-		routeEntries: () => readonly string[];
-		sharedModules?: ReadonlyMap<string, string>;
-		onSharedModules: (modules: ReadonlyMap<string, string>) => void;
-	},
-	reported: { views: Set<string>; ssrScripts: Set<string> },
-): Omit<ServerBuildRequestInput, 'entrypoints'> {
-	return {
-		sourcemap: 'linked',
-		configModule: configEntry,
-		reportPackagesOutsideRoot: true,
-		serverGraph: {
-			entryPath: path.resolve(serverEntry.entryPath),
-			appRoot: appConfig.rootDir,
-			integrations: serverGraphIntegrations(appConfig),
-			entryGraph,
-			...scope,
-			sourceConfig: configEntry
-				? path.relative(realpathOfDirectory(outdir), fileSystem.realpath(configEntry))
-				: undefined,
-			onEntryGraphView: (file: string) => reported.views.add(file),
-			onSsrScriptEntry: (file: string) => reported.ssrScripts.add(file),
-		},
-	};
+/** The source config a graph records, relative to its directory (`ServerGraphBuildOptions.sourceConfig`). */
+function graphRelativeSourceConfig(serverEntry: ServerGraphEntry, outdir: string): string | undefined {
+	const sourceConfig = serverEntry.sourceConfig ?? serverEntry.configPath;
+	if (!sourceConfig) return undefined;
+	const real = fileSystem.exists(sourceConfig) ? fileSystem.realpath(sourceConfig) : path.resolve(sourceConfig);
+	return path.relative(realpathOfDirectory(outdir), real);
 }
 
-async function emitRolldownServerModules(
-	appConfig: EcoPagesAppConfig,
-	entryPaths: readonly string[],
-	outdir: string,
-	serverEntry: ServerGraphEntry | undefined,
-	views: Set<string>,
-): Promise<Record<string, string>> {
-	const namedEntries = resolveNamedServerGraphEntries(serverEntry);
-	if (entryPaths.length === 0 && Object.keys(namedEntries).length === 0) {
-		return {};
-	}
+/** What one server graph build emitted; see {@link buildServerGraph}. */
+export type ServerGraphBuildOutput = {
+	buildResult: BuildSuccess;
+	/** Each entry's source, relative to the app root, with its file, relative to the output directory. */
+	modules: Record<string, string>;
+	/** The views a module of the server entry's graph imports. */
+	views: Set<string>;
+	/** Each module emitted as its own chunk, by real source path, with its file relative to the output directory. */
+	chunks: Map<string, string>;
+	/** The modules of the entry's graph a route reaches, which import real views, with a route that reaches each. */
+	sharedModules: ReadonlyMap<string, string>;
+	/** The modules of the entry's graph that import a view, as a View Reference or, when shared, as the real view. */
+	viewImporters: ReadonlySet<string>;
+};
 
+/**
+ * Builds the server graph of `entryPaths` and the server entry into `outdir`: one Rolldown build that keeps every
+ * module its own content-hashed chunk, shared by `ecopages build` and `ecopages dev`.
+ *
+ * @remarks
+ * A route that reaches a module of the server entry's graph that imports a view makes the build stop and run once
+ * more with that module shared (X1). `sharedModules` starts the build with modules already known to be shared, such
+ * as those a previous dev start found; one the entry's graph no longer holds is ignored. A second build that finds a
+ * module the first did not means the build is not deterministic, and it fails.
+ */
+export async function buildServerGraph(
+	appConfig: EcoPagesAppConfig,
+	input: {
+		entryPaths: readonly string[];
+		outdir: string;
+		serverEntry?: ServerGraphEntry;
+		sharedModules?: ReadonlyMap<string, string>;
+	},
+): Promise<ServerGraphBuildOutput> {
+	const { outdir, serverEntry } = input;
+	const namedEntries = resolveNamedServerGraphEntries(serverEntry);
 	const entryRecord: Record<string, string> = { ...namedEntries };
-	for (const entryPath of entryPaths) {
+	for (const entryPath of input.entryPaths) {
 		entryRecord[createSafeGraphEntryKey(entryPath, appConfig.rootDir)] = entryPath;
 	}
+	const views = new Set<string>();
 	const ssrScripts = new Set<string>();
+	const viewImporters = new Set<string>();
 	const entryGraph = serverEntry ? await scanServerEntryGraph(appConfig, serverEntry, outdir) : undefined;
 	const entryPath = serverEntry ? path.resolve(serverEntry.entryPath) : undefined;
 	const routeEntries = () => [
 		...Object.values(entryRecord).filter((file) => path.resolve(file) !== entryPath),
 		...ssrScripts,
 	];
-	let foundShared: ReadonlyMap<string, string> | undefined;
-	const buildGraph = (sharedModules?: ReadonlyMap<string, string>) => {
+	let found: ReadonlyMap<string, string> | undefined;
+	const buildGraph = (sharedModules: ReadonlyMap<string, string> | undefined) => {
 		views.clear();
 		ssrScripts.clear();
+		viewImporters.clear();
+		found = undefined;
 		return requireBuildQueue(appConfig).build(
 			createServerBuildRequest(appConfig, {
 				entrypoints: entryRecord,
@@ -258,15 +267,24 @@ async function emitRolldownServerModules(
 				naming: '[name]-[hash].[ext]',
 				ssrScriptEntries: true,
 				...(serverEntry && entryGraph
-					? createServerGraphBuildInput(
-							appConfig,
-							serverEntry,
-							namedEntries['eco.config'],
-							outdir,
-							entryGraph,
-							{ routeEntries, sharedModules, onSharedModules: (modules) => (foundShared = modules) },
-							{ views, ssrScripts },
-						)
+					? {
+							sourcemap: 'linked' as const,
+							configModule: namedEntries['eco.config'],
+							reportPackagesOutsideRoot: true,
+							serverGraph: {
+								entryPath: path.resolve(serverEntry.entryPath),
+								appRoot: appConfig.rootDir,
+								integrations: serverGraphIntegrations(appConfig),
+								entryGraph,
+								routeEntries,
+								sharedModules,
+								onSharedModules: (modules: ReadonlyMap<string, string>) => (found = modules),
+								sourceConfig: graphRelativeSourceConfig(serverEntry, outdir),
+								onEntryGraphView: (file: string) => views.add(file),
+								onEntryGraphViewImporter: (file: string) => viewImporters.add(file),
+								onSsrScriptEntry: (file: string) => ssrScripts.add(file),
+							},
+						}
 					: {}),
 			}),
 			'build',
@@ -274,21 +292,54 @@ async function emitRolldownServerModules(
 	};
 
 	appLogger.debugTime('pagesUnifiedGraphBuild');
-	let buildResult = await buildGraph();
-	if (!buildResult.success && foundShared) buildResult = await buildGraph(foundShared);
+	let sharedModules = entryGraph
+		? new Map([...(input.sharedModules ?? [])].filter(([module]) => entryGraph.has(realpathOf(module))))
+		: new Map<string, string>();
+	let buildResult = await buildGraph(sharedModules.size > 0 ? sharedModules : undefined);
+	if (!buildResult.success && found) {
+		sharedModules = new Map([...sharedModules, ...found]);
+		buildResult = await buildGraph(sharedModules);
+		if (!buildResult.success && found) {
+			throw new Error(
+				`ecopages: building with the shared modules found ${[...found.keys()].map((module) => toRootRelativePath(appConfig.rootDir, module)).join(', ')} shared as well; the server graph build is not deterministic.`,
+			);
+		}
+	}
 	appLogger.debugTimeEnd('pagesUnifiedGraphBuild');
 	assertBuildSucceeded(buildResult, 'Pages unified graph build failed');
-	if (serverEntry) requireAppRuntime(appConfig).serverGraphChunks = emittedChunksBySource(buildResult, outdir);
 
-	return collectEmittedServerModules(
-		appConfig,
+	return {
 		buildResult,
-		outdir,
-		[...entryPaths, ...Object.values(namedEntries)],
-		{
-			reportedEntries: serverEntry ? [...views, ...ssrScripts] : undefined,
-		},
-	);
+		modules: collectEmittedServerModules(
+			appConfig,
+			buildResult,
+			outdir,
+			[...input.entryPaths, ...Object.values(namedEntries)],
+			{ reportedEntries: serverEntry ? [...views, ...ssrScripts] : undefined },
+		),
+		views,
+		chunks: emittedChunksBySource(buildResult, outdir),
+		sharedModules,
+		viewImporters,
+	};
+}
+
+function realpathOf(file: string): string {
+	return fileSystem.exists(file) ? fileSystem.realpath(file) : path.resolve(file);
+}
+
+async function emitRolldownServerModules(
+	appConfig: EcoPagesAppConfig,
+	entryPaths: readonly string[],
+	outdir: string,
+	serverEntry: ServerGraphEntry | undefined,
+	views: Set<string>,
+): Promise<Record<string, string>> {
+	if (entryPaths.length === 0 && !serverEntry) return {};
+	const graph = await buildServerGraph(appConfig, { entryPaths, outdir, serverEntry });
+	for (const view of graph.views) views.add(view);
+	if (serverEntry) requireAppRuntime(appConfig).serverGraphChunks = graph.chunks;
+	return graph.modules;
 }
 
 /**
@@ -313,7 +364,6 @@ function collectEmittedServerModules(
 		}
 		modules[toRootRelativePath(appConfig.rootDir, entryPath)] = toRootRelativePath(outdir, compiledOutput);
 	}
-	const realpathOf = (file: string) => (fileSystem.exists(file) ? fileSystem.realpath(file) : path.resolve(file));
 	const reported = options.reportedEntries ? new Set(options.reportedEntries.map(realpathOf)) : undefined;
 	for (const [outputPath, chunk] of Object.entries(buildResult.outputGraph)) {
 		if (!chunk.isEntry || !chunk.facadeModuleId) continue;
@@ -323,14 +373,87 @@ function collectEmittedServerModules(
 	return modules;
 }
 
+/** What {@link buildServerGraphEntries} emitted. */
+export type ServerGraphEntriesOutput = {
+	buildResult: BuildSuccess;
+	/** Each new entry's source, relative to the app root, with its file, relative to the output directory. */
+	modules: Record<string, string>;
+	/** Each module the build emitted, by real source path, with its file relative to the output directory. */
+	chunks: Map<string, string>;
+};
+
+/**
+ * Builds `entryPaths`, Rolldown entries an emitted server graph lacks, into the graph's `outdir`, with every module
+ * of `reuseModules` imported from the file the graph already emitted.
+ *
+ * @remarks
+ * So the process keeps one instance of each module, and only new modules are written. A module of the server entry's
+ * graph that imports views as View References is reused too, so the caller that cares, the dev graph, watches
+ * `onReusedModule` for one (X1).
+ */
+export async function buildServerGraphEntries(
+	appConfig: EcoPagesAppConfig,
+	input: {
+		entryPaths: readonly string[];
+		outdir: string;
+		serverEntryPath: string;
+		reuseModules: ReadonlyMap<string, string>;
+		sourceConfig?: string;
+		/** Whether the `ssr: true` scripts the new entries declare join them; see `createSsrScriptEntriesPlugin`. */
+		ssrScriptEntries?: boolean;
+		onReusedModule?: (file: string) => void;
+	},
+): Promise<ServerGraphEntriesOutput> {
+	const entrypoints: Record<string, string> = {};
+	for (const entryPath of input.entryPaths) {
+		entrypoints[createSafeGraphEntryKey(entryPath, appConfig.rootDir)] = entryPath;
+	}
+	const ssrScripts = new Set<string>();
+	const buildResult = await requireBuildQueue(appConfig).build(
+		createServerBuildRequest(appConfig, {
+			entrypoints,
+			outdir: input.outdir,
+			splitting: true,
+			preserveModules: true,
+			preserveModulesRoot: appConfig.rootDir,
+			naming: '[name]-[hash].[ext]',
+			sourcemap: 'linked',
+			ssrScriptEntries: input.ssrScriptEntries === true,
+			serverGraph: {
+				entryPath: input.serverEntryPath,
+				appRoot: appConfig.rootDir,
+				integrations: serverGraphIntegrations(appConfig),
+				entryGraph: new Set(),
+				routeEntries: () => [],
+				reuseModules: input.reuseModules,
+				onReusedModule: input.onReusedModule,
+				onSsrScriptEntry: (file: string) => ssrScripts.add(file),
+				sourceConfig: graphRelativeSourceConfig(
+					{ entryPath: input.serverEntryPath, sourceConfig: input.sourceConfig },
+					input.outdir,
+				),
+			},
+		}),
+		'build',
+	);
+	assertBuildSucceeded(buildResult, 'Server graph build of new entries failed');
+	return {
+		buildResult,
+		modules: collectEmittedServerModules(appConfig, buildResult, input.outdir, input.entryPaths, {
+			reportedEntries: [...ssrScripts],
+		}),
+		chunks: emittedChunksBySource(buildResult, input.outdir),
+	};
+}
+
 /**
  * Adds to the emitted server graph the entries in `entryPaths` it does not hold yet, such as a view the server entry
  * registered by its path, which no build could see before `app.ts` ran.
  *
  * @remarks
  * Each new entry is built with every module the graph already holds imported from its emitted file
- * (`AppRuntime.serverGraphChunks`), so the process keeps one instance of each and only new modules are written.
- * `server-modules.json` is written again with the new entries.
+ * (`AppRuntime.serverGraphChunks`, {@link buildServerGraphEntries}). `server-modules.json` is written again with the
+ * new entries.
  */
 export async function emitMissingServerModules(
 	appConfig: EcoPagesAppConfig,
@@ -347,37 +470,15 @@ export async function emitMissingServerModules(
 	if (missing.length === 0) return;
 	const rolldownEntries = missing.filter((entryPath) => isRolldownServerModuleEntry(entryPath, appConfig));
 	if (rolldownEntries.length > 0) {
-		const entrypoints: Record<string, string> = {};
-		for (const entryPath of rolldownEntries)
-			entrypoints[createSafeGraphEntryKey(entryPath, appConfig.rootDir)] = entryPath;
-		const buildResult = await requireBuildQueue(appConfig).build(
-			createServerBuildRequest(appConfig, {
-				entrypoints,
-				outdir: manifest.outdir,
-				splitting: true,
-				preserveModules: true,
-				preserveModulesRoot: appConfig.rootDir,
-				naming: '[name]-[hash].[ext]',
-				sourcemap: 'linked',
-				serverGraph: {
-					entryPath: serverEntryPath,
-					appRoot: appConfig.rootDir,
-					integrations: serverGraphIntegrations(appConfig),
-					entryGraph: new Set(),
-					routeEntries: () => [],
-					reuseModules: chunks,
-				},
-			}),
-			'build',
-		);
-		assertBuildSucceeded(buildResult, 'Server graph build of registered views failed');
-		Object.assign(
-			manifest.modules,
-			collectEmittedServerModules(appConfig, buildResult, manifest.outdir, rolldownEntries, {
-				reportedEntries: [],
-			}),
-		);
-		for (const [source, file] of emittedChunksBySource(buildResult, manifest.outdir)) chunks.set(source, file);
+		const added = await buildServerGraphEntries(appConfig, {
+			entryPaths: rolldownEntries,
+			outdir: manifest.outdir,
+			serverEntryPath,
+			reuseModules: chunks,
+			sourceConfig: runtime.serverGraph?.sourceConfig,
+		});
+		Object.assign(manifest.modules, added.modules);
+		for (const [source, file] of added.chunks) chunks.set(source, file);
 	}
 	for (const htmlEntry of missing.filter((entryPath) => !isRolldownServerModuleEntry(entryPath, appConfig))) {
 		const emitted = await emitCompiledPageModule(appConfig, htmlEntry, manifest.outdir);

@@ -28,7 +28,7 @@ export function sealAppBuildManifest(appConfig: EcoPagesAppConfig): AppBuildMani
 
 	for (const processor of appConfig.processors.values()) {
 		for (const plugin of processor.plugins(appConfig)) {
-			registrations.push({ plugin, source: `Processor "${processor.name}"` });
+			registrations.push({ plugin, source: `Processor "${processor.name}"`, processor: processor.name });
 		}
 	}
 

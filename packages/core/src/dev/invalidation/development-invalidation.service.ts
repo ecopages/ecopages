@@ -17,12 +17,10 @@ export type DevelopmentInvalidationCategory =
 	| 'processor-owned-asset'
 	| 'source'
 	| 'runtime-restart'
-	| 'entry-watched-config'
 	| 'other';
 
 export type DevelopmentInvalidationPlanningContext = {
 	workspacePackageRoots?: readonly string[];
-	entryWatcherOwnsConfig?: boolean;
 	/**
 	 * Whether the Integration that owns `filePath` applies an edit to it in place on a page another Integration
 	 * renders, through its Island Hosts; the HMR manager answers through that Integration's HMR strategy.
@@ -53,13 +51,6 @@ type CategoryInvalidationPlan = Omit<DevelopmentInvalidationPlan, 'category'>;
 
 const INVALIDATION_PLAN_BY_CATEGORY = {
 	'runtime-restart': {
-		invalidateServerModules: false,
-		refreshRoutes: false,
-		reloadBrowser: false,
-		delegateToHmr: false,
-		processorHandledAsset: false,
-	},
-	'entry-watched-config': {
 		invalidateServerModules: false,
 		refreshRoutes: false,
 		reloadBrowser: false,
@@ -169,14 +160,17 @@ export class DevelopmentInvalidationService {
 	}
 
 	/**
-	 * Marks the app-owned server-module graph stale and advances the development generation.
+	 * Marks the app-owned server-module graph stale and advances the development generation; in the dev server graph,
+	 * marks `files` dirty.
 	 *
 	 * @remarks
 	 * The generation lives on the app module loader. Dev caches that outlive one import, such as the compiled
 	 * collection modules and the Lit render worker, compare it instead of keeping a counter of their own.
 	 */
-	invalidateServerModules(): void {
-		requireAppRuntime(this.appConfig).moduleLoader.invalidateDevelopmentGraph();
+	invalidateServerModules(files: readonly string[]): void {
+		const runtime = requireAppRuntime(this.appConfig);
+		runtime.moduleLoader.invalidateDevelopmentGraph();
+		runtime.devServerGraph?.markDirty(files);
 		clearAppDevelopmentRouteModuleBuildCaches(this.appConfig);
 	}
 
@@ -213,11 +207,7 @@ export class DevelopmentInvalidationService {
 
 		const files: AppliedDevFileChange[] = [];
 		for (const [filePath, kind] of byPath) {
-			const plan = this.planFileChange(filePath, context);
-			if (plan.category === 'entry-watched-config') {
-				continue;
-			}
-			files.push({ filePath, kind, plan });
+			files.push({ filePath, kind, plan: this.planFileChange(filePath, context) });
 		}
 		return files;
 	}
@@ -249,7 +239,9 @@ export class DevelopmentInvalidationService {
 	private async markAppliedFilesDirty(files: AppliedDevFileChange[], applied: AppliedDevFileChanges): Promise<void> {
 		requireAppRuntime(this.appConfig).buildInputIndex.recordChanges(files.map((file) => file.filePath));
 		if (applied.invalidateServerModules) {
-			this.invalidateServerModules();
+			this.invalidateServerModules(
+				files.filter((file) => file.plan.invalidateServerModules).map((file) => file.filePath),
+			);
 		}
 
 		await this.invalidatePageHtmlCache(files);
@@ -385,10 +377,6 @@ export class DevelopmentInvalidationService {
 		filePath: string,
 		context: DevelopmentInvalidationPlanningContext,
 	): DevelopmentInvalidationCategory {
-		if (context.entryWatcherOwnsConfig && this.isConfigModuleFile(filePath)) {
-			return 'entry-watched-config';
-		}
-
 		if (
 			context.workspacePackageRoots?.some((root) => isPathInside(filePath, root)) ||
 			this.isRuntimeRestartFile(filePath)
@@ -423,10 +411,15 @@ export class DevelopmentInvalidationService {
 	}
 
 	/**
-	 * Returns whether a config, config-imported, or dotenv edit should restart the development process.
+	 * Returns whether an edit restarts the development process: the config, a file it imports, a dotenv file, or a
+	 * module of the server entry's graph, which the runtime ran as the main module, so the dev graph cannot swap it.
 	 */
 	isRuntimeRestartFile(filePath: string): boolean {
-		return this.isConfigImportedFile(filePath) || isDevEnvFilePath(filePath, this.appConfig.rootDir);
+		return (
+			this.isConfigImportedFile(filePath) ||
+			isDevEnvFilePath(filePath, this.appConfig.rootDir) ||
+			requireAppRuntime(this.appConfig).devServerGraph?.restartsOn(filePath) === true
+		);
 	}
 
 	/** Returns whether `filePath` is the resolved application config module. */
@@ -439,13 +432,7 @@ export class DevelopmentInvalidationService {
 		return configPath !== undefined && resolvedPath === configPath;
 	}
 
-	/**
-	 * Returns whether `filePath` is the config module or a project file it imports.
-	 *
-	 * @remarks
-	 * Entry watchers own only `eco.config.ts`. Imported files still restart through
-	 * the Project Watcher so plugin options cannot stay stale under `dev:watch`.
-	 */
+	/** Returns whether `filePath` is the config module or a project file it imports. */
 	private isConfigImportedFile(filePath: string): boolean {
 		const resolvedPath = path.resolve(filePath);
 		const files = this.appConfig.absolutePaths?.configModuleFiles;

@@ -80,8 +80,8 @@ function isProcessAlive(pid: number): boolean {
  *
  * @remarks
  * Each process names its folder after its process id and removes it when it is done; a process that was killed, as a
- * `SIGKILL` does, leaves it behind. The folder of a process that still runs, such as another copy of the project that
- * shares this `node_modules`, or another dev server on the same project, stays.
+ * `SIGKILL` or `taskkill /F` does, leaves it behind. The folder of a process that still runs, such as another copy of
+ * the project that shares this `node_modules`, or another dev server on the same project, stays.
  */
 export function removeStaleConfigGraphs(cacheDir: string): void {
 	if (!fileSystem.exists(cacheDir)) return;

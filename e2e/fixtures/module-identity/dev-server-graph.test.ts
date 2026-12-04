@@ -136,7 +136,7 @@ describe('ecopages dev runs the app from a server graph', () => {
 			expect(graphFolders).toEqual([expect.stringMatching(new RegExp(`^${report.pid}-`, 'u'))]);
 
 			await stopProcessTree(dev.server);
-			expect(readdirSync(path.join(appDir, '.eco/server-graph'))).toEqual([]);
+			if (process.platform !== 'win32') expect(readdirSync(path.join(appDir, '.eco/server-graph'))).toEqual([]);
 		},
 	);
 
@@ -267,7 +267,7 @@ describe('ecopages dev runs the app from a server graph', () => {
 
 		const body = await (await dev.get('/stack')).text();
 
-		expect(body).toMatch(/src\/pages\/stack\.kita\.tsx:6/u);
+		expect(body.replaceAll('\\', '/')).toMatch(/src\/pages\/stack\.kita\.tsx:6/u);
 	});
 
 	it.each(runtimes)(

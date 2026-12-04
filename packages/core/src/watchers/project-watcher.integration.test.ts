@@ -113,6 +113,38 @@ describe('ProjectWatcher - Integration Tests', () => {
 		}, 30_000);
 	});
 
+	describe('Edits saved before the subscription indexes the project', () => {
+		test('reports a source file modified since changesSince once it is indexed', async () => {
+			const config = await createIntegrationConfig('changes-since');
+			const sourceFile = path.join(config.absolutePaths.srcDir, 'lib', 'saved-early.ts');
+			const changesSince = Date.now() - 1_000;
+			writeTestFile(sourceFile, 'export const savedEarly = 1;\n');
+			const hmrManager = createMockHmrManager();
+			const watcher = new ProjectWatcher({
+				config,
+				refreshRouterRoutesCallback: vi.fn(async () => {}),
+				hmrManager,
+				bridge: createMockBridge(),
+				onRestartRequest: vi.fn(async () => {}),
+				changeDebounceMs: 0,
+				changesSince,
+			});
+
+			try {
+				await watcher.createWatcherSubscription();
+				await vi.waitFor(
+					() =>
+						expect(hmrManager.handleFileChanges).toHaveBeenCalledWith([path.resolve(sourceFile)], {
+							broadcast: true,
+						}),
+					{ timeout: EVENT_DEADLINE_MS },
+				);
+			} finally {
+				await watcher.close();
+			}
+		}, 30_000);
+	});
+
 	describe('Public Directory File Operations', () => {
 		test('copies a file added to the public directory', async () => {
 			const config = await createIntegrationConfig('public-file-add');

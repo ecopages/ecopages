@@ -8,11 +8,13 @@ import { join } from 'node:path';
  *
  * The log lives in `ECOPAGES_EVALUATION_LOG_DIR`, or the working directory: a test that runs the app in its own
  * process runs it from a temporary copy of the app, which the test removes, and a test that loads the app in its
- * own process points the variable at its temporary directory, so no log outlives its test.
+ * own process points the variable at its temporary directory, so no log outlives its test. The file is named by the
+ * process and its `performance.timeOrigin`, so a later process that the system gives a reused id, as Windows does
+ * within seconds, never reads an earlier process's log.
  */
 const evaluationLog = join(
 	process.env.ECOPAGES_EVALUATION_LOG_DIR ?? process.cwd(),
-	`.eco-module-identity-evaluations-${process.pid}.log`,
+	`.eco-module-identity-evaluations-${process.pid}-${performance.timeOrigin}.log`,
 );
 
 /** Records one evaluation of the module named `name`. */

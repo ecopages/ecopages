@@ -130,6 +130,7 @@ export class RecursiveFileWatcher implements FileWatcher {
 	private readonly rootsToReconcileAgain = new Map<string, RootReconcileRequest>();
 	private readonly rootsToReconcileAfterIndex = new Map<string, RootReconcileRequest>();
 	private readonly changesDuringIndex = new Map<string, boolean>();
+	private readonly modifiedDuringIndex = new Map<string, readonly string[]>();
 	private pathUpdates: Promise<void> = Promise.resolve();
 	private indexing = false;
 	private readyResolve!: () => void;
@@ -222,11 +223,13 @@ export class RecursiveFileWatcher implements FileWatcher {
 			await this.catchUpNewWatchRoots(existingWatchRoots, nativeWatchRegistrationStartedAt);
 			this.closeUnneededWatchers();
 			this.startSafetyRescans();
+			for (const mappedPaths of this.modifiedDuringIndex.values()) this.emitChange('change', mappedPaths);
 		} catch (error) {
 			this.rollbackAddedPaths(newPaths, existingWatchRoots);
 			throw error;
 		} finally {
 			this.indexing = false;
+			this.modifiedDuringIndex.clear();
 			for (const [changePath, forceChange] of this.changesDuringIndex) this.queueChange(changePath, forceChange);
 			this.changesDuringIndex.clear();
 			for (const { root, notifyRescan } of this.rootsToReconcileAfterIndex.values())
@@ -830,6 +833,7 @@ export class RecursiveFileWatcher implements FileWatcher {
 			const kind = getEntryKind(stats);
 			this.knownEntries.set(watchedPath.canonicalPath, kind);
 			this.knownStats.set(watchedPath.canonicalPath, stats);
+			this.reportIfModifiedSince(watchedPath.canonicalPath, kind, stats);
 			this.promoteUnknownPaths(watchedPath.canonicalPath, kind);
 			if (watchedPath.scope === 'file') {
 				continue;
@@ -856,8 +860,19 @@ export class RecursiveFileWatcher implements FileWatcher {
 			const kind: EntryKind = entry.isDirectory() && !entry.isSymbolicLink() ? 'directory' : 'file';
 			this.knownEntries.set(entryPath, kind);
 			this.knownStats.set(entryPath, stats);
+			this.reportIfModifiedSince(entryPath, kind, stats);
 			if (kind === 'directory') await this.seedDirectory(entryPath);
 		}
+	}
+
+	/**
+	 * Records an indexed file modified since `options.modifiedSince`, which `addPaths` reports once indexing is done
+	 * and before it resolves, so a caller knows of it when `ready` or `add()` resolves.
+	 */
+	private reportIfModifiedSince(entryPath: string, kind: EntryKind, stats: Stats): void {
+		const since = this.options.modifiedSince;
+		if (since === undefined || kind !== 'file' || stats.mtimeMs < since) return;
+		this.modifiedDuringIndex.set(entryPath, this.getMappedPaths(entryPath, stats));
 	}
 
 	private queueChange(canonicalPath: string, forceChange = false): void {

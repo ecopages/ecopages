@@ -43,9 +43,11 @@ function build(appDir: string, runtime: 'node' | 'bun', extraArgs: string[] = []
 
 describe('ecopages build with a config other than eco.config.ts', () => {
 	const appDirs: string[] = [];
+	const devServers: ChildProcess[] = [];
 
-	afterEach(() => {
-		for (const appDir of appDirs.splice(0)) rmSync(appDir, { recursive: true, force: true });
+	afterEach(async () => {
+		for (const server of devServers.splice(0)) await stopProcessTree(server);
+		for (const appDir of appDirs.splice(0)) removeAppDir(appDir);
 	});
 
 	it.each(runtimes)('builds the graph from --config <file> on %s', { timeout: 200_000 }, (runtime) => {
@@ -155,37 +157,61 @@ describe('ecopages build with a config other than eco.config.ts', () => {
 		},
 	);
 
-	function dev(appDir: string, runtime: 'node' | 'bun') {
-		return spawnSync(process.execPath, [cliPath, 'dev', '--runtime', runtime, '--port', '0'], {
+	/**
+	 * Runs `ecopages dev` until its port answers, which for a dev server that fails to start is the supervisor's error
+	 * page, and returns that answer with the CLI's output so far.
+	 */
+	async function devStartError(appDir: string, runtime: 'node' | 'bun') {
+		const port = await reservePort();
+		const server = spawn(process.execPath, [cliPath, 'dev', '--runtime', runtime, '--port', String(port)], {
 			cwd: appDir,
-			env: { ...process.env, VITEST: '', NODE_ENV: 'development', ECOPAGES_CONFIG_FILE: '' },
-			encoding: 'utf8',
-			timeout: 60_000,
+			env: {
+				...process.env,
+				VITEST: '',
+				NODE_ENV: 'development',
+				ECOPAGES_CONFIG_FILE: '',
+				ECOPAGES_HOSTNAME: '127.0.0.1',
+			},
+			stdio: ['ignore', 'pipe', 'pipe'],
 		});
+		devServers.push(server);
+		let output = '';
+		server.stdout?.on('data', (chunk: Buffer) => (output += chunk.toString()));
+		server.stderr?.on('data', (chunk: Buffer) => (output += chunk.toString()));
+
+		const response = await waitFor(`http://127.0.0.1:${port}/`, server, () => output);
+		return {
+			status: response.status,
+			isErrorPage: response.headers.get('x-ecopages-dev-start-error') === '1',
+			page: await response.text(),
+			output,
+			running: server.exitCode === null,
+		};
 	}
 
 	it.each(runtimes.flatMap((runtime) => [true, false].map((withConfigFile) => [runtime, withConfigFile] as const)))(
-		'fails ecopages dev for createApp({ userConfig }) as the build does, on %s (eco.config.ts present: %s)',
+		'serves the createApp({ userConfig }) error on the ecopages dev port, as the build fails, on %s (eco.config.ts present: %s)',
 		{ timeout: 90_000 },
-		(runtime, withConfigFile) => {
+		async (runtime, withConfigFile) => {
 			const appDir = copyFixtureApp(import.meta.dirname);
 			appDirs.push(appDir);
 			useInlineConfig(appDir);
 			if (!withConfigFile) rmSync(path.join(appDir, 'eco.config.ts'));
 
-			const result = dev(appDir, runtime);
-			const output = `${result.stdout}\n${result.stderr}`;
+			const result = await devStartError(appDir, runtime);
 
-			expect(result.status, output).not.toBe(0);
-			expect(output).toContain('createApp({ userConfig }) is not supported under the ecopages CLI');
-			expect(output).toContain('eco.config.ts');
+			expect(result.isErrorPage, result.output).toBe(true);
+			expect(result.status).toBe(503);
+			expect(result.running).toBe(true);
+			expect(result.page).toContain('createApp({ userConfig }) is not supported under the ecopages CLI');
+			expect(result.page).toContain('eco.config.ts');
 		},
 	);
 
 	it.each(runtimes)(
-		'fails ecopages dev for a createApp({ configFile }) that names another file than the CLI chose, on %s',
+		'serves the error of a createApp({ configFile }) that names another file than the CLI chose on the ecopages dev port, on %s',
 		{ timeout: 90_000 },
-		(runtime) => {
+		async (runtime) => {
 			const appDir = createSiteConfigApp();
 			appDirs.push(appDir);
 			writeFileSync(
@@ -194,13 +220,13 @@ describe('ecopages build with a config other than eco.config.ts', () => {
 			);
 			useConfigFileOption(appDir, 'site.config.ts');
 
-			const result = dev(appDir, runtime);
-			const output = `${result.stdout}\n${result.stderr}`;
+			const result = await devStartError(appDir, runtime);
 
-			expect(result.status, output).not.toBe(0);
-			expect(output).toContain('site.config.ts');
-			expect(output).toContain('eco.config.ts');
-			expect(output).toContain('--config');
+			expect(result.isErrorPage, result.output).toBe(true);
+			expect(result.running).toBe(true);
+			expect(result.page).toContain('site.config.ts');
+			expect(result.page).toContain('eco.config.ts');
+			expect(result.page).toContain('--config');
 		},
 	);
 

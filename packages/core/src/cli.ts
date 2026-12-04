@@ -27,3 +27,6 @@ export {
 	resolveProductionServerEntry,
 } from './build/server-bundle-deploy-manifest.ts';
 export { SERVER_BUNDLE_FILENAME } from './utils/resolve-entry-file.ts';
+export { resolveEnvServeAddress } from './adapters/shared/runtime/runtime-app-bootstrap.ts';
+export { createHostPolicy } from './adapters/shared/http/host-policy.ts';
+export { refuseHost, resolveAllowedOrigin } from './adapters/node/request-host.ts';

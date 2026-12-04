@@ -10,6 +10,7 @@ sources:
   - packages/ecopages/bin/node-require-preload.js
   - packages/ecopages/bin/view-reference-preload.js
   - packages/ecopages/bin/node-version.js
+  - packages/ecopages/bin/dev-start-error-server.js
   - packages/core/src/cli.ts
   - packages/core/src/dev/development-restart.ts
   - packages/core/src/utils/entry-command-flags.ts
@@ -68,7 +69,7 @@ The runtime is Node unless the command came through Bun (`bun dev`, `bunx ecopag
 
 The environment is `.env`, `.env.local`, `.env.<NODE_ENV>` and `.env.<NODE_ENV>.local`, then the parent's own environment, then the overrides the flags set (`ECOPAGES_PORT`, `ECOPAGES_HOSTNAME`, `ECOPAGES_BASE_URL`, `ECOPAGES_CONFIG_FILE`, `ECOPAGES_ENTRY_FILE`, `ECOPAGES_LOGGER_DEBUG`). Every launched process also gets `ECOPAGES_CLI`: `createApp()` then applies the CLI's config rules from source too (`assertCliConfigChoice`), so `ecopages dev` refuses an inline `userConfig` or a `configFile` naming another file, as `build` and `start` do from the graph. `start` pins `ECOPAGES_CONFIG_FILE` to the emitted `eco.config.mjs` the deploy manifest names. An explicit `--config` or `ECOPAGES_CONFIG_FILE` reaches the app unchanged and need not exist, so a deploy without sources can name its source config: the graph accepts the config it was built from or its own `eco.config.mjs`, and fails naming both on another. `assertProductionConfigIdentity()` refuses a `dist/` whose config belongs to another project.
 
-The parent forwards `SIGTERM` and `SIGINT` to the child so it can shut down and release its port, and exits with the child's code. A child ended by a signal exits `128` plus the signal number, so a build killed by the out-of-memory killer does not look like a pass.
+The parent forwards `SIGTERM` and `SIGINT` to the child so it can shut down and release its port, and exits with the child's code. A child ended by a signal exits `128` plus the signal number, so a build killed by the out-of-memory killer does not look like a pass. A dev child's restart or failure is handled on its `exit` event, so a process the child started that keeps its stderr open, such as a database or `tailwindcss --watch`, cannot delay it; the error page reads the stderr kept so far when it answers. Ending the session waits for `close` as well, once the child's stdio has closed, so its last stderr lines reach the terminal first.
 
 ## Development restarts
 
@@ -76,14 +77,16 @@ The parent forwards `SIGTERM` and `SIGINT` to the child so it can shut down and 
 
 ```mermaid
 flowchart TD
-  C["App child exits"] --> X{"Exit code 100?"}
-  X -- no --> Q["Parent exits with the child's status"]
-  X -- yes --> W["Watch the project and linked workspace packages"]
+  C["App child exits"] --> X{"Exit code?"}
+  X -- "0, a signal, or after a forwarded signal" --> Q["Parent exits with the child's status"]
+  X -- "100" --> W["Watch the project and linked workspace packages"]
+  X -- "another code" --> E["Watch the project, serve the error page on the dev port"]
   W --> N["createLaunchPlan, spawn a new child"]
+  E --> CH["Next change: close the error page, await the close"]
+  CH --> W
   N --> F{"Plan or child fails?"}
   F -- no --> RUN["Dev server runs"]
-  F -- yes --> K["Keep the parent alive and wait for the next change"]
-  K --> N
+  F -- yes --> E
 ```
 
-The watch starts before the new child, so a fix saved while it loads relaunches at once; a restarted child that exits with an error leaves the parent waiting for the next change instead of ending the session. `resolveDevelopmentRecoveryWatch()` lists what is watched: the project root and every linked workspace package, skipping dependencies, VCS metadata and the default work and build directories as the Project Watcher does. Under `dev:watch` the runtime's own `--watch` owns hard restarts and `ECOPAGES_ENTRY_WATCH` tells core not to exit a second time for the same config change.
+Any dev child that exits with an error code, the first one included, leaves the parent waiting for the next change instead of ending the session, and so does a launch plan that fails. A child that exits after the parent forwarded it `SIGINT` or `SIGTERM` ends the session whatever its code, since a graceful shutdown often exits non-zero (130 after `SIGINT`); so does a child that exits with `STATUS_CONTROL_C_EXIT` (3221225786), the code a Windows console Ctrl-C gives, which can reach the child before the parent's own listener runs. Meanwhile the parent serves an error page on the dev address (`dev-start-error-server.js`): every request gets status 503, the child's exit code and the tail of what it wrote to stderr, which the parent pipes through to the terminal, pausing the child's stream while the terminal is not taking more, and keeps for the page. A piped stderr is not a TTY, so when the parent's stderr is one the child gets `FORCE_COLOR` at the terminal's color depth, unless the environment sets `FORCE_COLOR` or `NO_COLOR`. On macOS a child that writes more than a pipe buffer (64 KiB) and then calls `process.exit` loses the rest, since Node writes to a pipe asynchronously there; an uncaught error is written synchronously. The page answers only the hosts the dev server would, through core's host policy for development (`createHostPolicy`, `resolveAllowedOrigin`): `localhost`, its subdomains, IP literals and the host of `ECOPAGES_BASE_URL`. Any other host gets 400, so a page on a rebound DNS name cannot read the stderr. The config did not load, so `allowedHosts`, `trustProxy` and a `baseUrl` set only in the config are unknown, and a custom dev host they name gets 400 too. The address is `ECOPAGES_PORT` and `ECOPAGES_HOSTNAME` from the launch environment, or the defaults (`resolveEnvServeAddress()`); a port the app passes to `app.start()` is not visible to the parent. The page has no HMR socket, so it requests its own URL until an answer lacks its `x-ecopages-dev-start-error` header, then reloads. On the next change the parent closes the page and awaits the close before it spawns the child. Why: dev binds through the port manager, which would find the port taken and move the child to another one. A port that is taken already, or a launch plan that failed and has no environment to read, gets no page; the parent only waits. Every child after the first starts with its watch already running, so a fix saved while it loads relaunches at once; the first child starts without one, since a watch over the whole project would only delay a start that works. Its watch starts once it has failed, with `modifiedSince` set to that moment, so a file saved before the watch has indexed the project counts as a change. A fix saved while the first child was still failing, after it had read the file, waits for the next save. `resolveDevelopmentRecoveryWatch()` lists what is watched: the project root and every linked workspace package, skipping dependencies, VCS metadata and the default work and build directories as the Project Watcher does. Under `dev:watch` the runtime's own `--watch` owns hard restarts and `ECOPAGES_ENTRY_WATCH` tells core not to exit a second time for the same config change.

@@ -1,5 +1,14 @@
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+	mkdirSync,
+	mkdtempSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	unlinkSync,
+	utimesSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '../path.ts';
 import { expect, test, vi } from 'vitest';
@@ -384,6 +393,37 @@ test('catches a file edit during native watcher registration before add resolves
 		nativePromises.delayedStatPath = undefined;
 		nativePromises.statStarted = undefined;
 		nativePromises.releaseStat = undefined;
+		await watcher.close();
+		rmSync(rootDir, { recursive: true, force: true });
+	}
+}, 20_000);
+
+test('reports the existing files modified since `modifiedSince` before `ready` resolves, and no older ones', async () => {
+	const rootDir = path.fromNative(
+		realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-node-fs-watch-modified-since-'))),
+	);
+	const olderFile = path.join(rootDir, 'older.ts');
+	const savedFile = path.join(rootDir, 'nested', 'saved.ts');
+	mkdirSync(path.join(rootDir, 'nested'));
+	writeFileSync(olderFile, 'export const value = 1;', 'utf8');
+	writeFileSync(savedFile, 'export const value = 2;', 'utf8');
+	const since = Date.now();
+	utimesSync(olderFile, new Date(since - 10_000), new Date(since - 10_000));
+	utimesSync(savedFile, new Date(since), new Date(since));
+	nativeWatchers.watchers.length = 0;
+	const changes: Array<{ type: string; path: string }> = [];
+	const watcher = new NodeFileSystem().watch([rootDir], {
+		modifiedSince: since,
+		onChange: (change) => changes.push(change),
+		onError: (error) => {
+			throw error;
+		},
+	});
+
+	try {
+		await watcher.ready;
+		expect(changes).toEqual([{ type: 'change', path: savedFile }]);
+	} finally {
 		await watcher.close();
 		rmSync(rootDir, { recursive: true, force: true });
 	}

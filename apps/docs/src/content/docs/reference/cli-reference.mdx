@@ -54,10 +54,12 @@ Starts the development server.
 - Enables **Hot Module Replacement (HMR)**.
 - Enables file watching for automatic reloads.
 - Uses `http://localhost:3000` by default (unless overridden).
+- Builds `app.ts` and the modules it imports before it runs them, and each route on its first request, so `app.ts`, Pages and Endpoints share one instance of each server module, as in production.
+- Applies an edit to a module only routes import without a restart; an edit to `app.ts`, a module it imports, the config or a `.env` file restarts the server.
 
 ### `dev:watch`
 
-Starts the development server with restart-on-change behavior.
+Starts the development server with restart-on-change behavior: every change to a server module restarts it, instead of being applied in place.
 
 ### `build`
 

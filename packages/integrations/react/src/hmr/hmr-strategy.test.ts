@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { path } from '@ecopages/file-system/path';
 import { ReactHmrStrategy } from './hmr-strategy.ts';
 import { HmrPageMetadataCache } from './page-metadata-cache.ts';
-import type { DefaultHmrContext } from '@ecopages/core/integration';
+import type { ClientBridgeEvent, DefaultHmrContext } from '@ecopages/core/integration';
 
 function devTransformPageUrl(relativeJsPath: string): string {
 	return `/assets/__eco_dev__/pages/${relativeJsPath}`;
@@ -32,10 +32,31 @@ function createImportServerModuleMock(result: {
 	) as unknown as DefaultHmrContext['importServerModule'];
 }
 
+/** The dev transform URL of a module under `/tmp/src`, as the dev server names it. */
+function devTransformModuleUrl(filePath: string): string {
+	return `/assets/__eco_dev__/${path.relative(path.resolve('/tmp/src'), filePath).replace(/\.[jt]sx?$/, '.js')}`;
+}
+
+/** The action of an edit to a component module: an update of the module itself, with the Page update as fallback. */
+function refreshAction(filePath: string, fallback?: ClientBridgeEvent[] | ReturnType<typeof expect.arrayContaining>) {
+	return {
+		type: 'broadcast',
+		events: [
+			{
+				type: 'update',
+				path: devTransformModuleUrl(filePath),
+				timestamp: expect.any(Number),
+				...(fallback ? { fallback } : {}),
+			},
+		],
+	};
+}
+
 function createMockContext(overrides: Partial<DefaultHmrContext> = {}): DefaultHmrContext {
 	return {
 		getWatchedFiles: () => new Map(),
 		getRegisteredEntrypoints: () => new Map(),
+		getModuleUrl: devTransformModuleUrl,
 		getSrcDir: () => path.resolve('/tmp/src'),
 		isPageFile: (filePath) => filePath.startsWith(`${path.resolve('/tmp/src/pages')}/`),
 		isLayoutFile: (filePath) => filePath.startsWith(`${path.resolve('/tmp/src/layouts')}/`),
@@ -197,9 +218,9 @@ describe('ReactHmrStrategy', () => {
 		const shell = path.resolve('/tmp/src/shells/app-shell.tsx');
 		const unreferenced = path.resolve('/tmp/src/layouts/utils.tsx');
 		const layoutUpdate = { type: 'broadcast', events: [{ type: 'layout-update' }] };
+		const pageEntrypoint = path.resolve('/tmp/src/pages/index.tsx');
 
 		const createStrategy = (overrides: Partial<DefaultHmrContext>) => {
-			const pageEntrypoint = path.resolve('/tmp/src/pages/index.tsx');
 			const pageMetadataCache = new HmrPageMetadataCache();
 			pageMetadataCache.markOwnedEntrypoint(pageEntrypoint);
 			return new ReactHmrStrategy({
@@ -220,6 +241,33 @@ describe('ReactHmrStrategy', () => {
 
 		it('does not take the layout path for a file in a layouts folder that no Page references', async () => {
 			await expect(createStrategy({}).process(unreferenced)).resolves.not.toEqual(layoutUpdate);
+		});
+
+		it('compiles a component with React Refresh, but not under a production NODE_ENV, where it cannot run', async () => {
+			const strategy = createStrategy({});
+			const component = path.resolve('/tmp/src/components/clicker.tsx');
+			const pluginNames = async () =>
+				(await strategy.createDevTransformPlugins(component)).map((plugin) => plugin.name);
+
+			expect(await pluginNames()).toContain('ecopages-react-refresh');
+			vi.stubEnv('NODE_ENV', 'production');
+			try {
+				expect(await pluginNames()).not.toContain('ecopages-react-refresh');
+			} finally {
+				vi.unstubAllEnvs();
+			}
+		});
+
+		it('compiles a component with React Refresh, but not a Page or a Layout, which take the Page update', async () => {
+			const strategy = createStrategy({});
+			const pluginNames = async (sourcePath: string) =>
+				(await strategy.createDevTransformPlugins(sourcePath)).map((plugin) => plugin.name);
+
+			expect(await pluginNames(path.resolve('/tmp/src/components/clicker.tsx'))).toContain(
+				'ecopages-react-refresh',
+			);
+			expect(await pluginNames(pageEntrypoint)).not.toContain('ecopages-react-refresh');
+			expect(await pluginNames(shell)).not.toContain('ecopages-react-refresh');
 		});
 
 		it('does not treat a file in a pages folder as a Page unless the Route Registry holds it', async () => {
@@ -320,22 +368,24 @@ describe('ReactHmrStrategy', () => {
 
 		const action = await strategy.process(changedDependency);
 
-		expect(action).toEqual({
-			type: 'broadcast',
-			events: expect.arrayContaining([
-				{
-					type: 'update',
-					path: '/assets/__eco_dev__/pages/react-lab.react.js',
-					timestamp: expect.any(Number),
-				},
-				{
-					type: 'update',
-					path: '/assets/__eco_dev__/pages/react-content.js',
-					timestamp: expect.any(Number),
-				},
-			]),
-		});
-		expect(action.events).toHaveLength(2);
+		expect(action).toEqual(
+			refreshAction(
+				changedDependency,
+				expect.arrayContaining([
+					{
+						type: 'update',
+						path: '/assets/__eco_dev__/pages/react-lab.react.js',
+						timestamp: expect.any(Number),
+					},
+					{
+						type: 'update',
+						path: '/assets/__eco_dev__/pages/react-content.js',
+						timestamp: expect.any(Number),
+					},
+				]),
+			),
+		);
+		expect(action.events?.[0]?.fallback).toHaveLength(2);
 	});
 
 	it('process broadcasts only the requested dev transform page when sibling pages are grouped', async () => {
@@ -415,11 +465,11 @@ describe('ReactHmrStrategy', () => {
 			}),
 		});
 
-		const action = await strategy.process(path.resolve('/tmp/src/components/theme-toggle.tsx'));
+		const changedComponent = path.resolve('/tmp/src/components/theme-toggle.tsx');
+		const action = await strategy.process(changedComponent);
 
-		expect(action).toEqual({
-			type: 'broadcast',
-			events: [
+		expect(action).toEqual(
+			refreshAction(changedComponent, [
 				{
 					type: 'update',
 					path: '/assets/__eco_dev__/pages/index.js',
@@ -430,8 +480,8 @@ describe('ReactHmrStrategy', () => {
 					path: '/assets/__eco_dev__/components/counter.js',
 					timestamp: expect.any(Number),
 				},
-			],
-		});
+			]),
+		);
 	});
 
 	describe('dependency graph selective invalidation', () => {
@@ -491,6 +541,46 @@ describe('ReactHmrStrategy', () => {
 			expect(strategy.matches(changedComponent)).toBe(false);
 		});
 
+		it('claims a component module the browser loaded, and sends it an update without a fallback when no owned Page imports it directly', async () => {
+			const pageEntrypoint = path.resolve('/tmp/src/pages/index.tsx');
+			const card = path.resolve('/tmp/src/components/card.tsx');
+			const clicker = path.resolve('/tmp/src/components/clicker.tsx');
+			const strategy = new ReactHmrStrategy({
+				integrationOf: () => undefined,
+				context: createMockContext({
+					getWatchedFiles: () => new Map([[pageEntrypoint, '/assets/__eco_dev__/pages/index.js']]),
+					getEntrypointDependencyGraph: () => ({
+						supportsSelectiveInvalidation: () => true,
+						getDependencyEntrypoints: (filePath: string) =>
+							filePath === clicker ? new Set([card, clicker]) : new Set(),
+						setEntrypointDependencies: () => {},
+						clearEntrypointDependencies: () => {},
+						reset: () => {},
+					}),
+				}),
+				pageMetadataCache: createPageMetadataCache({ initialOwnedEntrypoints: [pageEntrypoint] }),
+			});
+
+			expect(strategy.matches(clicker)).toBe(true);
+			expect(await strategy.process(clicker)).toEqual(refreshAction(clicker));
+		});
+
+		it('keeps the Page update for an edit to a Page module', async () => {
+			const pageEntrypoint = path.resolve('/tmp/src/pages/index.tsx');
+			const strategy = new ReactHmrStrategy({
+				integrationOf: () => undefined,
+				context: createMockContext({
+					getWatchedFiles: () => new Map([[pageEntrypoint, '/assets/__eco_dev__/pages/index.js']]),
+				}),
+				pageMetadataCache: createPageMetadataCache({ initialOwnedEntrypoints: [pageEntrypoint] }),
+			});
+
+			expect(await strategy.process(pageEntrypoint)).toEqual({
+				type: 'broadcast',
+				events: [{ type: 'update', path: '/assets/__eco_dev__/pages/index.js', timestamp: expect.any(Number) }],
+			});
+		});
+
 		it('process rebuilds only affected entrypoints when dependency hits are present', async () => {
 			const entrypointA = path.resolve('/tmp/src/pages/page-a.tsx');
 			const entrypointB = path.resolve('/tmp/src/pages/page-b.tsx');
@@ -521,16 +611,15 @@ describe('ReactHmrStrategy', () => {
 
 			const action = await strategy.process(changedComponent);
 
-			expect(action).toEqual({
-				type: 'broadcast',
-				events: [
+			expect(action).toEqual(
+				refreshAction(changedComponent, [
 					{
 						type: 'update',
 						path: '/assets/__eco_dev__/pages/page-a.js',
 						timestamp: expect.any(Number),
 					},
-				],
-			});
+				]),
+			);
 		});
 
 		it('process returns none when dependency hits are present but none map to React-owned watched entrypoints', async () => {
@@ -596,14 +685,7 @@ describe('ReactHmrStrategy', () => {
 
 			const action = await strategy.process(changedComponent);
 
-			expect(action).toEqual({
-				type: 'broadcast',
-				events: [
-					{
-						type: 'layout-update',
-					},
-				],
-			});
+			expect(action).toEqual(refreshAction(changedComponent, [{ type: 'layout-update' }]));
 		});
 
 		it('process falls back to all watched entrypoints when dependency graph has no hits', async () => {
@@ -636,9 +718,8 @@ describe('ReactHmrStrategy', () => {
 
 			const action = await strategy.process(changedComponent);
 
-			expect(action).toEqual({
-				type: 'broadcast',
-				events: [
+			expect(action).toEqual(
+				refreshAction(changedComponent, [
 					{
 						type: 'update',
 						path: '/assets/__eco_dev__/pages/page-a.js',
@@ -649,8 +730,8 @@ describe('ReactHmrStrategy', () => {
 						path: '/assets/__eco_dev__/pages/page-b.js',
 						timestamp: expect.any(Number),
 					},
-				],
-			});
+				]),
+			);
 		});
 
 		it('process refreshes the pages that import a changed watched entrypoint', async () => {
@@ -687,17 +768,11 @@ describe('ReactHmrStrategy', () => {
 
 			const action = await strategy.process(changedComponent);
 
-			expect(action).toEqual({
-				type: 'broadcast',
-				events: expect.arrayContaining([
+			expect(action).toEqual(
+				refreshAction(changedComponent, [
 					{ type: 'update', path: '/assets/__eco_dev__/pages/page-a.js', timestamp: expect.any(Number) },
-					{
-						type: 'update',
-						path: '/assets/__eco_dev__/components/app-shell.js',
-						timestamp: expect.any(Number),
-					},
 				]),
-			});
+			);
 			expect(JSON.stringify(action)).not.toContain('page-b.js');
 		});
 		it('matches gives precedence to watched entrypoint check over dependency graph hits', () => {

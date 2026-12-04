@@ -3,6 +3,7 @@ import {
 	type SourceRelativeStylesheetDirs,
 } from '../../../assets/asset-processing-service/processors/stylesheet/source-relative-stylesheet.ts';
 import type { ClientBridgeEvent, IClientBridge } from '../../../types/contracts.ts';
+import { nextHmrBatch } from './hmr-batch.ts';
 
 /**
  * The events every client bridge sends, over the transport a subclass provides.
@@ -38,8 +39,13 @@ export abstract class ClientBridge implements IClientBridge {
 		this.broadcast({ type: 'css-update', path: href, timestamp: Date.now() });
 	}
 
+	/**
+	 * @remarks
+	 * The update is a batch of its own ({@link nextHmrBatch}), so a page that refetches itself after an update
+	 * refetches for it too.
+	 */
 	update(path: string): void {
-		this.broadcast({ type: 'update', path, timestamp: Date.now() });
+		this.broadcast({ type: 'update', path, timestamp: Date.now(), batch: nextHmrBatch() });
 	}
 
 	error(message: string): void {

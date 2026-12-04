@@ -10,7 +10,8 @@ import {
 	toRerunScriptActivation,
 } from '../../client/navigation-scripts/index.ts';
 import { getNavigationScriptIdentity } from '../../client/navigation-scripts/identity.ts';
-import { ECO_PERSIST_ATTRIBUTE } from '../../client/navigation-attributes.ts';
+import { ECO_HMR_HREF_ATTRIBUTE, ECO_PERSIST_ATTRIBUTE } from '../../client/navigation-attributes.ts';
+import { IS_PRODUCTION_BUILD } from '../../browser-env.ts';
 
 export type NavigationHeadUpdate = {
 	scriptActivations: ScriptActivation[];
@@ -31,6 +32,15 @@ type StagedStylesheet = {
 };
 
 const stagedStylesheetLoads = new Map<string, StagedStylesheet>();
+
+/**
+ * The keys of the head elements the server rendered for the page on screen, once {@link recordServerHead} ran.
+ *
+ * @remarks
+ * Every commit replaces it with the keys of the head it applied, so a commit diffs the previous server head against
+ * the next one and never touches an element the page inserted at runtime.
+ */
+let serverHeadKeys: Set<string> | undefined;
 const pendingStylesheetLinks = new Map<HTMLLinkElement, StagedStylesheet>();
 let latestHeadUpdateGeneration = 0;
 
@@ -43,9 +53,30 @@ function resolveMetaElementKey(element: Element): string | null {
 	return identity ? `meta:${identity.toLowerCase()}` : null;
 }
 
+/**
+ * The `href` the server rendered on a stylesheet the HMR client refreshed, or `null` for any other element.
+ *
+ * @remarks
+ * Only development has the HMR client, so a production build drops the check. The check follows the build, not the
+ * client: a host that runs in watch mode under a production `NODE_ENV` gets production browser builds beside the
+ * HMR client, so after a CSS edit a head update there keys the refreshed stylesheet by its new `href` and adds the
+ * server's link beside it, which loads the same stylesheet again.
+ */
+function readHmrRefreshedHref(element: Element): string | null {
+	return IS_PRODUCTION_BUILD ? null : element.getAttribute(ECO_HMR_HREF_ATTRIBUTE);
+}
+
+/**
+ * The `href` that names a link: the one the server rendered, also for a stylesheet the HMR client refreshed.
+ */
+function resolveLinkHref(element: Element): string {
+	const serverHref = readHmrRefreshedHref(element);
+	return serverHref === null ? (element as HTMLLinkElement).href : new URL(serverHref, element.baseURI).href;
+}
+
 function resolveLinkElementKey(element: Element): string | null {
 	const rel = element.getAttribute('rel')?.toLowerCase() ?? '';
-	const href = (element as HTMLLinkElement).href;
+	const href = resolveLinkHref(element);
 	if (!href) return null;
 	if (rel === 'icon' || rel === 'shortcut icon') return 'link:icon';
 	if (rel === 'canonical') return 'link:canonical';
@@ -110,15 +141,22 @@ function syncHeadElement(current: Element, incoming: Element): void {
 	if (current.tagName === 'TITLE' || current.tagName === 'STYLE') {
 		current.textContent = incoming.textContent;
 	}
-	syncAttributes(current, incoming);
+	const hmrRefreshed = !IS_PRODUCTION_BUILD && current.hasAttribute(ECO_HMR_HREF_ATTRIBUTE);
+	syncAttributes(current, incoming, hmrRefreshed ? ['href', ECO_HMR_HREF_ATTRIBUTE] : []);
 }
 
-function syncAttributes(current: Element, incoming: Element): void {
+/**
+ * @param kept - The attributes `current` keeps as they are, such as the `href` of a stylesheet the HMR client
+ * refreshed, which names a newer version than the incoming one.
+ */
+function syncAttributes(current: Element, incoming: Element, kept: readonly string[] = []): void {
 	const incomingNames = new Set(Array.from(incoming.attributes, (attribute) => attribute.name));
 	for (const attribute of Array.from(current.attributes)) {
-		if (!incomingNames.has(attribute.name)) current.removeAttribute(attribute.name);
+		if (!incomingNames.has(attribute.name) && !kept.includes(attribute.name))
+			current.removeAttribute(attribute.name);
 	}
 	for (const attribute of Array.from(incoming.attributes)) {
+		if (kept.includes(attribute.name)) continue;
 		if ((incoming.tagName === 'LINK' || incoming.tagName === 'BASE') && attribute.name === 'href') {
 			const href = (incoming as HTMLLinkElement).href;
 			if ((current as HTMLLinkElement).href !== href) current.setAttribute('href', href);
@@ -412,6 +450,26 @@ function reconcileIncomingHead(
 }
 
 /**
+ * Records the head the server rendered for the page, before any script of the page runs, so a later head update
+ * removes only the elements a server render put there.
+ *
+ * @remarks
+ * A library can insert head elements at runtime, as CSS-in-JS libraries insert `<style>` elements and React 19 hoists
+ * resources, and keep a cache of what it inserted, so it never inserts them again. Removing such an element because
+ * the next server head lacks it would leave the page without it until a reload. A runtime that merges heads calls
+ * this as early as it starts: the HMR client in development, and each router. The first call records; later calls do
+ * nothing, and every commit then records the head it applied. Without a call, a commit removes every element the
+ * incoming head lacks, persisted ones aside.
+ */
+export function recordServerHead(): void {
+	serverHeadKeys ??= new Set(indexHeadChildren(document.head).keys());
+}
+
+function isServerRendered(key: string): boolean {
+	return serverHeadKeys === undefined || serverHeadKeys.has(key);
+}
+
+/**
  * Stages incoming stylesheets without applying them and prepares one diff for either router to commit.
  */
 export async function prepareNavigationHead(
@@ -461,9 +519,11 @@ export async function prepareNavigationHead(
 			}
 
 			for (const [key, element] of current) {
-				if (incomingElements.has(key) || isPersisted(element, persistAttribute)) continue;
+				if (incomingElements.has(key) || isPersisted(element, persistAttribute) || !isServerRendered(key))
+					continue;
 				element.remove();
 			}
+			if (serverHeadKeys) serverHeadKeys = new Set(incomingElements.keys());
 			for (const stage of stagedStylesheets.values()) {
 				stage.committed = true;
 				pendingStylesheetLinks.delete(stage.link);

@@ -125,12 +125,37 @@ describe('HydrationAssetService page assets', () => {
 			hmrPageMetadataCache: fake<HydrationAssetServiceOptions['hmrPageMetadataCache']>({ markOwnedEntrypoint }),
 		});
 
-		const [, pageModule] = await service.createPageBrowserGraphDependencies('/app/src/pages/index.tsx');
+		const [refreshSetup, pageHmrSetup, bootstrap, pageModule] =
+			await service.createPageBrowserGraphDependencies('/app/src/pages/index.tsx');
 
 		expect(registerEntrypoint).toHaveBeenCalledWith('/app/src/pages/index.tsx');
 		expect(markOwnedEntrypoint).toHaveBeenCalledWith('/app/src/pages/index.tsx');
+		expect(refreshSetup).toMatchObject({ source: 'node-module', importPath: '@ecopages/react/refresh-setup' });
+		expect(pageHmrSetup).toMatchObject({ source: 'node-module', importPath: '@ecopages/react/page-hmr-setup' });
+		expect(bootstrap).toMatchObject({ source: 'node-module', importPath: '@ecopages/react/page-bootstrap' });
 		expect(pageModule).toMatchObject({ source: 'file', preload: true, excludeFromHtml: true });
 		expect(pageModule).not.toHaveProperty('groupedBundle');
+	});
+
+	it('links no React Refresh setup under a production NODE_ENV, where React Refresh cannot run', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		try {
+			const service = createService({
+				hmr: {
+					isEnabled: () => true,
+					registerEntrypoint: vi.fn(async () => devTransformPageUrl('pages/index.js')),
+				},
+				hmrPageMetadataCache: fake<HydrationAssetServiceOptions['hmrPageMetadataCache']>({
+					markOwnedEntrypoint: vi.fn(),
+				}),
+			});
+
+			const assets = await service.createPageBrowserGraphDependencies('/app/src/pages/index.tsx');
+
+			expect(assets).not.toContainEqual(expect.objectContaining({ importPath: '@ecopages/react/refresh-setup' }));
+		} finally {
+			vi.unstubAllEnvs();
+		}
 	});
 });
 
@@ -234,8 +259,16 @@ describe('HydrationAssetService island assets', () => {
 
 		expect(registerEntrypoints).toHaveBeenCalledOnce();
 		expect(registerEntrypoints).toHaveBeenCalledWith([islandA, islandB]);
-		expect(entries[1]?.dependency).toMatchObject({ source: 'file', filepath: islandA });
-		expect(entries[1]?.dependency).not.toHaveProperty('groupedBundle');
+		expect(entries[0]?.dependency).toMatchObject({
+			source: 'node-module',
+			importPath: '@ecopages/react/refresh-setup',
+		});
+		expect(entries[1]?.dependency).toMatchObject({
+			source: 'node-module',
+			importPath: '@ecopages/react/island-bootstrap',
+		});
+		expect(entries[2]?.dependency).toMatchObject({ source: 'file', filepath: islandA });
+		expect(entries[2]?.dependency).not.toHaveProperty('groupedBundle');
 	});
 
 	it('resolves the module URL of an island file by the dev transform URL in development', async () => {

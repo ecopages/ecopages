@@ -13,6 +13,7 @@ function createStrategy(routerAdapter?: ReactRouterAdapter): ReactHmrStrategy {
 		context: {
 			getWatchedFiles: () => new Map(),
 			getRegisteredEntrypoints: () => new Map(),
+			getModuleUrl: () => '/assets/__eco_dev__/module.js',
 			getSrcDir: () => '/tmp/src',
 			isPageFile: () => false,
 			isLayoutFile: () => false,

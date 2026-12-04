@@ -225,19 +225,23 @@ test.describe('React Router Persist Layouts - Dev HMR', () => {
 
 	/**
 	 * @remarks
-	 * The edited layout is not on the index page, so the server answers the edit with a full reload. The back
-	 * traversal waits for that reload to finish and for the router to own the new document: earlier, it either
-	 * aborts the reload or lands before the router listens for `popstate` and leaves the index HTML under `/docs`.
+	 * The edited layout is not on the index page, so the server answers the edit with a `layout-update`, which the
+	 * router applies as a soft reload of the index page with its cache cleared. The back traversal waits for that
+	 * update: earlier, it lands before the update and renders the cached `/docs`.
 	 */
 	test('navigating back after a layout edit renders the edited layout', async ({ page }) => {
+		const hmrMessages: string[] = [];
+		page.on('websocket', (socket) =>
+			socket.on('framereceived', (frame) => hmrMessages.push(String(frame.payload))),
+		);
 		await gotoWithCleanDocsLayout(page, '/docs');
 		await page.getByRole('link', { name: '← Back to Home' }).click();
 		await page.waitForURL('**/');
 		await expect(page.getByTestId('index-page')).toBeVisible();
 
-		const reloaded = page.waitForEvent('load', { timeout: 10000 });
 		fs.writeFileSync(docsLayoutFile, patchLayoutMdxLabel(originalDocsLayout, '(edited away)'), 'utf-8');
-		await reloaded;
+		await expect.poll(() => hmrMessages.some((message) => message.includes('layout-update'))).toBe(true);
+		await expect(page.getByTestId('index-page')).toBeVisible();
 		await waitForNavigationOwner(page, 'react-router');
 
 		await page.goBack();
@@ -245,5 +249,77 @@ test.describe('React Router Persist Layouts - Dev HMR', () => {
 		await expect(page.getByRole('link', { name: 'MDX Docs 1 (edited away)', exact: true })).toBeVisible({
 			timeout: 10000,
 		});
+	});
+});
+
+test.describe('React Fast Refresh in a React Page with react-router @hmr', () => {
+	const CLICKER_FILE = 'src/components/clicker.tsx';
+	let clickerFile = '';
+	let original = '';
+
+	test.beforeAll(({ app }) => {
+		clickerFile = path.join(app.dir, CLICKER_FILE);
+		original = fs.readFileSync(clickerFile, 'utf-8');
+	});
+
+	test.afterEach(async ({ page }) => {
+		if (fs.readFileSync(clickerFile, 'utf-8') === original) return;
+		fs.writeFileSync(clickerFile, original, 'utf-8');
+		await expect(page.getByTestId('clicker')).toHaveText(/^Clicks \d+$/u, { timeout: 15_000 });
+	});
+
+	test('applies an edit to a component in place, keeps its state, and keeps the router working', async ({ page }) => {
+		await gotoAndWait(page, '/');
+		await waitForNavigationOwner(page, 'react-router');
+		const button = page.getByTestId('clicker');
+		await button.click();
+		await button.click();
+		await expect(button).toHaveText('Clicks 2');
+		await page.evaluate(() => {
+			(window as Window & { __beforeEdit__?: boolean }).__beforeEdit__ = true;
+		});
+
+		fs.writeFileSync(clickerFile, original.replace("'Clicks'", "'Taps'"), 'utf-8');
+
+		await expect(button).toHaveText('Taps 2', { timeout: 15_000 });
+		await page.click('[data-testid="link-about"]');
+		await expect(page.locator('[data-testid="about-page"]')).toBeVisible();
+		expect(await page.evaluate(() => (window as Window & { __beforeEdit__?: boolean }).__beforeEdit__)).toBe(true);
+		await page.goBack();
+		await expect(page.getByTestId('clicker')).toHaveText(/^Taps \d+$/u);
+	});
+
+	test('applies the fix of a component that threw while rendering, with no reload, and keeps the router working', async ({
+		page,
+	}) => {
+		await gotoAndWait(page, '/');
+		await waitForNavigationOwner(page, 'react-router');
+		const button = page.getByTestId('clicker');
+		await button.click();
+		await expect(button).toHaveText('Clicks 1');
+		await page.evaluate(() => {
+			(window as Window & { __beforeEdit__?: boolean }).__beforeEdit__ = true;
+		});
+
+		fs.writeFileSync(
+			clickerFile,
+			original.replace(
+				'const [clicks, setClicks] = useState(0);',
+				"const [clicks, setClicks] = useState(0);\n\tif (clicks >= 0) throw new Error('render failed');",
+			),
+			'utf-8',
+		);
+		await expect(button).toHaveText('Clicks 0', { timeout: 15_000 });
+		fs.writeFileSync(clickerFile, original.replace("'Clicks'", "'Taps'"), 'utf-8');
+
+		await expect(button).toHaveText('Taps 0', { timeout: 15_000 });
+		await button.click();
+		await expect(button).toHaveText('Taps 1');
+		await waitForNavigationOwner(page, 'react-router');
+		await page.click('[data-testid="link-about"]');
+		await expect(page.locator('[data-testid="about-page"]')).toBeVisible();
+		expect(await page.evaluate(() => (window as Window & { __beforeEdit__?: boolean }).__beforeEdit__)).toBe(true);
+		await page.goBack();
+		await expect(page.getByTestId('clicker')).toHaveText(/^Taps \d+$/u);
 	});
 });

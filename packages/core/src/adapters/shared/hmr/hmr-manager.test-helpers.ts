@@ -33,16 +33,20 @@ export function writeSourceFile(rootDir: string, relativePath: string, source: s
  *
  * @remarks
  * `subscriberCount` is what the bridge reports as connected browsers. The manager stops when the test finishes.
+ * `broadcasts` holds each event without its batch number, and `batches` the batch number of each, in the same order,
+ * so a test compares what an event says apart from the batch it came in.
  */
 export function startHmrManager(
 	config: EcoPagesAppConfig,
 	subscriberCount = 0,
-): { manager: HmrManager; broadcasts: ClientBridgeEvent[] } {
+): { manager: HmrManager; broadcasts: ClientBridgeEvent[]; batches: Array<number | undefined> } {
 	const broadcasts: ClientBridgeEvent[] = [];
+	const batches: Array<number | undefined> = [];
 	const bridge: IClientBridge = {
 		subscriberCount,
-		broadcast: (event) => {
+		broadcast: ({ batch, ...event }) => {
 			broadcasts.push(event);
+			batches.push(batch);
 		},
 		reload: () => {},
 		cssUpdate: () => {},
@@ -51,7 +55,7 @@ export function startHmrManager(
 	};
 	const manager = new HmrManager({ appConfig: config, bridge });
 	onTestFinished(() => manager.stop());
-	return { manager, broadcasts };
+	return { manager, broadcasts, batches };
 }
 
 /**

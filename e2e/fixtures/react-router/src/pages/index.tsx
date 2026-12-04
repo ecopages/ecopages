@@ -1,4 +1,5 @@
 import { eco } from '@ecopages/core';
+import { Clicker } from '@/components/clicker';
 import { BaseLayout } from '@/layouts/base-layout';
 import type { ReactNode } from 'react';
 
@@ -13,6 +14,7 @@ export default eco.page<{}, ReactNode>({
 	render: () => (
 		<div data-testid="index-page">
 			<h1 data-view-transition="page-title">Home</h1>
+			<Clicker />
 			<nav>
 				<ul>
 					<li>

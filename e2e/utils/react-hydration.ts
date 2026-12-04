@@ -1,4 +1,4 @@
-import { expect, type Locator } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /**
  * Waits until React owns `element`, which hydration marks with a `__reactFiber` key on the DOM node.
@@ -11,4 +11,23 @@ export async function waitForReactHydration(element: Locator): Promise<void> {
 	await expect
 		.poll(() => element.evaluate((node) => Object.keys(node).some((key) => key.startsWith('__reactFiber'))))
 		.toBe(true);
+}
+
+/**
+ * Collects the uncaught errors React page hydration reports, and returns a function that waits until it handled one.
+ *
+ * @remarks
+ * Page hydration reports the error, then puts the server HTML back on a microtask of the same task, so the server
+ * HTML is back before the test sees the report. In production it releases the
+ * page root; under `ecopages dev` it keeps the root for the update that brings a fix. The report, not the root,
+ * therefore shows the error was handled in both. Call it before the page loads.
+ */
+export function watchUncaughtPageErrors(page: Page): () => Promise<void> {
+	const reports: string[] = [];
+	page.on('console', (message) => {
+		if (message.text().includes('Uncaught error in the React Page')) reports.push(message.text());
+	});
+	return async () => {
+		await expect.poll(() => reports.length).toBeGreaterThan(0);
+	};
 }

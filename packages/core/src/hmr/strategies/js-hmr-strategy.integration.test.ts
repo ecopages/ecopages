@@ -6,10 +6,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import { DEV_TRANSFORM_URL_PREFIX } from '../../dev/transform-server/dev-transform-url.ts';
-import { HMR_RUNTIME_WORK_DIR_SEGMENT } from '../../hmr/hmr-runtime-paths.ts';
 import { HmrManager } from '../../adapters/shared/hmr/hmr-manager.ts';
 import type { ClientBridgeEvent } from '../../types/contracts.ts';
-import { resolveInternalWorkDir } from '../../utils/resolve-work-dir.ts';
 
 const tempRoots: string[] = [];
 
@@ -79,16 +77,6 @@ describe('JsHmrStrategy integration', () => {
 			`${DEV_TRANSFORM_URL_PREFIX}/components/script-hmr/widget.script.js`,
 		);
 
-		const legacyOutputPath = path.join(
-			resolveInternalWorkDir(config),
-			'assets',
-			HMR_RUNTIME_WORK_DIR_SEGMENT,
-			'components',
-			'script-hmr',
-			'widget.script.js',
-		);
-		expect(fs.existsSync(legacyOutputPath)).toBe(false);
-
 		expect(await readDevTransformModule(manager, entrypointPath)).toContain('BASELINE');
 
 		writeMarker('UPDATED');
@@ -128,6 +116,7 @@ describe('JsHmrStrategy integration', () => {
 				type: 'update',
 				path: `${DEV_TRANSFORM_URL_PREFIX}/components/widget.script.js`,
 				timestamp: expect.any(Number),
+				batch: expect.any(Number),
 			},
 		]);
 		expect(await readDevTransformModule(manager, entrypointPath)).not.toBe(baseline);
@@ -214,15 +203,6 @@ describe('JsHmrStrategy integration', () => {
 			`${DEV_TRANSFORM_URL_PREFIX}/layouts/base-layout/base-layout.script.js`,
 		);
 
-		const legacyOutputPath = path.join(
-			resolveInternalWorkDir(config),
-			'assets',
-			HMR_RUNTIME_WORK_DIR_SEGMENT,
-			'layouts',
-			'base-layout',
-			'base-layout.script.js',
-		);
-		expect(fs.existsSync(legacyOutputPath)).toBe(false);
 		expect(await readDevTransformModule(manager, entrypointPath)).toContain('BASELINE');
 
 		writeMarker('UPDATED');
@@ -265,6 +245,6 @@ describe('JsHmrStrategy integration', () => {
 		fs.writeFileSync(entrypointPath, `export const marker = "UPDATED";\nconsole.log("UPDATED");\n`, 'utf8');
 		await manager.handleFileChanges([entrypointPath]);
 
-		expect(broadcasts).toEqual([{ type: 'reload' }]);
+		expect(broadcasts).toEqual([{ type: 'reload', batch: expect.any(Number) }]);
 	});
 });

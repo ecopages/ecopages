@@ -7,6 +7,7 @@
  * imports the modules the hosts name and hydrates each host in place. This module itself has no React import.
  */
 
+import { registerHmrHandler } from '@ecopages/core/client';
 import {
 	ISLAND_BOOTSTRAP_SCRIPT_ID,
 	ISLAND_COMPONENT_REF_ATTRIBUTE,
@@ -53,7 +54,6 @@ type IslandWindowRuntime = {
 	islandRoots?: Record<string, IslandRoot>;
 	islandComponents?: Record<string, IslandComponent>;
 	__ecoIslandRuntime?: IslandHydrationRuntime;
-	hmrHandlers?: Record<string, (url: string) => Promise<void>>;
 	rerunScripts?: Record<string, () => void>;
 };
 
@@ -275,12 +275,9 @@ function registerIslandHmr(options: IslandHydrationOptions, moduleUrl: string): 
 	options.runtimeState.hmrModules ??= new Set();
 	if (options.runtimeState.hmrModules.has(moduleUrl)) return;
 	options.runtimeState.hmrModules.add(moduleUrl);
-	const pageWindow = window as IslandWindow;
-	const pageRuntime = (pageWindow.__ECO_PAGES__ ??= {});
-	pageRuntime.hmrHandlers ??= {};
-	pageRuntime.hmrHandlers[moduleUrl] = async (url) => {
+	registerHmrHandler(moduleUrl, async (url) => {
 		updateIslandHosts(options, moduleUrl, await options.importModule(url));
-	};
+	});
 }
 
 /**

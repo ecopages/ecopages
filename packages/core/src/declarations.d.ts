@@ -3,7 +3,6 @@ import './css-imports.d.ts';
 import type { EcoPagesAppConfig } from './config/internal-types';
 import type { EcoNavigationRuntime } from './router/client/navigation-coordinator';
 
-type HMRHandler = (url: string) => Promise<void>;
 type CleanupPageRootFunction = () => void;
 type EcoPageRoot = { render: (node: unknown) => void; unmount: () => void };
 type EcoIslandComponent = (props: Record<string, unknown>) => unknown;
@@ -21,7 +20,6 @@ type EcoPageData = {
 	document?: Document;
 };
 type EcoPagesWindowRuntime = {
-	hmrHandlers?: Record<string, HMRHandler>;
 	navigation?: EcoNavigationRuntime;
 	react?: {
 		cleanupPageRoot?: CleanupPageRootFunction;

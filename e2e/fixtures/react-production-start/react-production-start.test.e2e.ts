@@ -1,7 +1,8 @@
-import { readdirSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { registerReactAppTests } from './react-production-start.e2e-shared';
+import { DEVELOPMENT_UPDATE_CODE, readBrowserOutput } from '../../utils/browser-build-output';
 
 const distDir = path.join(import.meta.dirname, 'dist-react-production-start-e2e');
 
@@ -61,6 +62,15 @@ test.describe('A built React app under `ecopages start`', () => {
 		const font = await request.get(new URL(fontReference!, packageStylesheets[0]!.url).href);
 		expect(font.ok()).toBe(true);
 		expect(await font.text()).toBe('package-css-lib font fixture\n');
+	});
+
+	test('ships none of the development update code in its browser output', () => {
+		const browserFiles = readBrowserOutput(path.join(distDir, 'client'));
+
+		expect(browserFiles.length).toBeGreaterThan(0);
+		for (const { file, text } of browserFiles) {
+			expect(text, file).not.toMatch(DEVELOPMENT_UPDATE_CODE);
+		}
 	});
 
 	test('writes nothing into the build output while it serves', () => {

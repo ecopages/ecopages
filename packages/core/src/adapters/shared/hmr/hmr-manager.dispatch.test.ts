@@ -76,6 +76,33 @@ describe('handleFileChanges dispatch', () => {
 		]);
 	});
 
+	test('stamps every event of a batch with one batch number, and a later batch with a higher one', async () => {
+		const rootDir = createTempRoot('ecopages-dispatch-batch-number');
+		const srcDir = path.join(rootDir, 'src');
+		fs.mkdirSync(srcDir, { recursive: true });
+		const { manager, batches } = await startHmrManagerAt(rootDir, 1);
+		const files = ['first.tsx', 'second.tsx'].map((name) => path.join(srcDir, name));
+		for (const file of files) fs.writeFileSync(file, 'export const value = true;\n', 'utf8');
+		manager.registerStrategy(
+			new FakeHmrStrategy(
+				HmrStrategyType.INTEGRATION,
+				(filePath) => files.includes(filePath),
+				(filePath) => ({
+					type: 'broadcast',
+					events: [{ type: 'update', path: `/@eco/dev/${path.basename(filePath)}`, timestamp: 1 }],
+				}),
+			),
+		);
+
+		await manager.handleFileChanges(files);
+		await manager.handleFileChanges([files[0]!]);
+
+		const [first, second, third] = batches;
+		assert.equal(typeof first, 'number');
+		assert.equal(second, first);
+		assert.ok(third! > first!);
+	});
+
 	test('a reload from one file in a batch replaces the updates from the others', async () => {
 		const rootDir = createTempRoot('ecopages-dispatch-reload-wins');
 		const srcDir = path.join(rootDir, 'src');

@@ -29,8 +29,10 @@ import {
 	ISLAND_BOOTSTRAP_SCRIPT_ID,
 	PAGE_BOOTSTRAP_PACKAGE,
 	PAGE_BOOTSTRAP_SCRIPT_ID,
+	PAGE_HMR_SETUP_PACKAGE,
 } from '../bundling/bootstrap-package-paths.ts';
 import type { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
+import { REACT_REFRESH_SETUP_PACKAGE, usesReactRefresh } from '../hmr/react-refresh.ts';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 
 /**
@@ -142,6 +144,45 @@ export class HydrationAssetService {
 	}
 
 	/**
+	 * Creates the development script that installs React's DevTools hook for React Refresh, which every Page that
+	 * runs React links ahead of its bootstraps.
+	 *
+	 * @remarks
+	 * React DOM connects to the hook when it evaluates, and module scripts evaluate in document order, so the hook
+	 * is in place before a bootstrap loads React DOM. Production links no such script, and neither does a watch mode
+	 * under a production `NODE_ENV` ({@link usesReactRefresh}).
+	 */
+	private createRefreshSetupScript(): AssetDefinition {
+		return AssetFactory.createNodeModuleScript({
+			position: 'head',
+			importPath: REACT_REFRESH_SETUP_PACKAGE,
+			name: 'ecopages-react-refresh-setup',
+			bundle: true,
+			packageRole: 'keep-separate',
+			attributes: { type: 'module', 'data-eco-persist': 'true' },
+		});
+	}
+
+	/**
+	 * Creates the development script that gives each React Page its HMR handler, which a Page links ahead of its
+	 * bootstrap.
+	 *
+	 * @remarks
+	 * The handler and everything it imports, the refetch of the server render, the head merge and the overlay code,
+	 * load only through this script, so production, which links none, builds none of it.
+	 */
+	private createPageHmrSetupScript(): AssetDefinition {
+		return AssetFactory.createNodeModuleScript({
+			position: 'head',
+			importPath: PAGE_HMR_SETUP_PACKAGE,
+			name: 'ecopages-react-page-hmr-setup',
+			bundle: true,
+			packageRole: 'keep-separate',
+			attributes: { type: 'module', 'data-eco-persist': 'true' },
+		});
+	}
+
+	/**
 	 * Creates the entry of a Page or island module: the file itself, excluded from the HTML and preloaded.
 	 *
 	 * @remarks
@@ -189,6 +230,8 @@ export class HydrationAssetService {
 		};
 		const { routerAdapter } = this.config;
 		return [
+			...(hmrManager && usesReactRefresh() ? [this.createRefreshSetupScript()] : []),
+			...(hmrManager ? [this.createPageHmrSetupScript()] : []),
 			this.createBootstrapScript(routerAdapter?.bootstrap ?? PAGE_BOOTSTRAP_PACKAGE, PAGE_BOOTSTRAP_SCRIPT_ID, {
 				'data-eco-page-bootstrap': routerAdapter?.name ?? 'react',
 			}),
@@ -265,7 +308,11 @@ export class HydrationAssetService {
 				}),
 			);
 		}
-		return [this.createBootstrapScript(ISLAND_BOOTSTRAP_PACKAGE, ISLAND_BOOTSTRAP_SCRIPT_ID), ...modules];
+		return [
+			...(hmrManager && usesReactRefresh() ? [this.createRefreshSetupScript()] : []),
+			this.createBootstrapScript(ISLAND_BOOTSTRAP_PACKAGE, ISLAND_BOOTSTRAP_SCRIPT_ID),
+			...modules,
+		];
 	}
 
 	/**

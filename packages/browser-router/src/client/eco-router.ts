@@ -4,7 +4,7 @@
  */
 
 import type { EcoNavigationEvent } from '@ecopages/core/client';
-import { getEcoNavigationRuntime, schedulePageLoad } from '@ecopages/core/client';
+import { getEcoNavigationRuntime, recordServerHead, schedulePageLoad } from '@ecopages/core/client';
 import {
 	getAnchorFromNavigationEvent,
 	isStaticAssetHref,
@@ -83,13 +83,15 @@ export class EcoRouter {
 	 * Starts the router and begins intercepting navigation.
 	 *
 	 * Attaches click handlers for links, submit handlers for GET forms and popstate handlers for browser
-	 * back/forward buttons. Also starts the prefetch manager if configured.
+	 * back/forward buttons. Also starts the prefetch manager if configured, and records the server head
+	 * (`recordServerHead`), so a navigation keeps the head elements the page inserts at runtime.
 	 */
 	public start(): void {
 		if (this.started) {
 			return;
 		}
 
+		recordServerHead();
 		const navigationRuntime = getEcoNavigationRuntime(window);
 		navigationRuntime.cancelCurrentNavigationTransaction();
 		this.pendingNavigations = 0;
@@ -104,6 +106,7 @@ export class EcoRouter {
 		this.unregisterNavigationRuntime?.();
 		this.unregisterNavigationRuntime = navigationRuntime.register({
 			owner: 'browser-router',
+			persistAttribute: this.options.persistAttribute,
 			navigate: async (request) => {
 				await this.performNavigation(
 					new URL(request.href, window.location.origin),

@@ -16,6 +16,7 @@ import { HttpError } from '../../../errors/http-error.ts';
 import { appLogger } from '../../../global/app-logger.ts';
 import { FileSystemServerResponseFactory } from './fs-server-response-factory.ts';
 import { FileSystemResponseMatcher } from './fs-server-response-matcher.ts';
+import { DEV_PAGE_REFETCH_HEADER } from '../../../hmr/dev-page-refetch.ts';
 
 const appDir = copyFixtureApp();
 afterAll(() => {
@@ -295,6 +296,38 @@ describe('FileSystemResponseMatcher', () => {
 
 			expect(response1.headers.get('X-Cache')).toBe('MISS');
 			expect(response2.headers.get('X-Cache')).toBe('HIT');
+		});
+
+		it('renders a page refetched after a hot update in dev, past the page cache, and ignores the request elsewhere', async () => {
+			const createMatcher = (watchMode: boolean) =>
+				new FileSystemResponseMatcher({
+					appConfig,
+					assetPrefix: appConfig.absolutePaths.distDir,
+					router,
+					routeRendererFactory,
+					fileSystemResponseFactory,
+					watchMode,
+					cacheService: new PageCacheService({ store: new MemoryCacheStore(), enabled: true }),
+					defaultCacheStrategy: 'static',
+				});
+			const uniquePath = `/cache-test-refetch-${Date.now()}`;
+			const match: RouteMatch = {
+				requestedPathname: uniquePath,
+				templateRoute: { role: 'page', kind: 'exact', pathname: uniquePath, filePath: INDEX_TEMPLATE_FILE },
+				params: {},
+				query: {},
+			};
+			const refetch = () =>
+				new Request(`http://localhost${uniquePath}`, { headers: { [DEV_PAGE_REFETCH_HEADER]: '1' } });
+
+			const dev = createMatcher(true);
+			expect((await dev.handleMatch(match)).headers.get('X-Cache')).toBe('MISS');
+			expect((await dev.handleMatch(match, refetch())).headers.get('X-Cache')).toBe('DISABLED');
+			expect((await dev.handleMatch(match)).headers.get('X-Cache')).toBe('HIT');
+
+			const production = createMatcher(false);
+			expect((await production.handleMatch(match)).headers.get('X-Cache')).toBe('MISS');
+			expect((await production.handleMatch(match, refetch())).headers.get('X-Cache')).toBe('HIT');
 		});
 
 		it('returns 304 when If-None-Match matches the static HTML ETag', async () => {

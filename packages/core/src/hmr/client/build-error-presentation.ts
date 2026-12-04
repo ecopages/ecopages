@@ -23,12 +23,24 @@ function present(message: string): void {
 	if (unhandled) showBuildError(message);
 }
 
-window.addEventListener(BUILD_ERROR_REQUEST_EVENT, () => {
-	clearBuildError();
-	for (const message of messages) present(message);
-});
+let answersRequests = false;
 
+/**
+ * Shows `message` in the Dev Toolbar or, without one, in the build error overlay, until the next HMR message that is
+ * not an error.
+ *
+ * @remarks
+ * The first report starts answering a Dev Toolbar that mounts later and asks for the active errors, so loading the
+ * module has no side effect.
+ */
 export function reportBuildError(message: string): void {
+	if (!answersRequests) {
+		answersRequests = true;
+		window.addEventListener(BUILD_ERROR_REQUEST_EVENT, () => {
+			clearBuildError();
+			for (const active of messages) present(active);
+		});
+	}
 	messages.add(message);
 	present(message);
 }

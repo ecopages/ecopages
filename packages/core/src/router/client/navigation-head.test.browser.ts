@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { activatePreparedNavigationScripts, prepareNavigationHead } from './navigation-pipeline.ts';
 import { stageStylesheets } from './staged-stylesheets.test-fixtures.ts';
+import { ECO_HMR_HREF_ATTRIBUTE } from '../../client/navigation-attributes.ts';
 
 function parseDocument(html: string): Document {
 	return new DOMParser().parseFromString(html, 'text/html');
@@ -530,5 +531,79 @@ describe('shared navigation head updates', () => {
 		expect(document.head.querySelectorAll('script#route-module')).toHaveLength(1);
 		expect(document.head.querySelector('script[src*="ecopages-react-"]')).toBeNull();
 		expect(update.rerunScriptActivations).toHaveLength(0);
+	});
+});
+
+describe('a head update keyed by href and identity', () => {
+	const first = '/packages/core/src/router/client/navigation-head.fixture.css';
+	const second = '/packages/core/src/router/client/navigation-head-order.fixture.css';
+
+	async function appendLoadedStylesheet(
+		href: string,
+		attributes: Record<string, string> = {},
+	): Promise<HTMLLinkElement> {
+		const link = document.createElement('link');
+		link.rel = 'stylesheet';
+		link.href = href;
+		for (const [name, value] of Object.entries(attributes)) link.setAttribute(name, value);
+		const loaded = new Promise<void>((resolve) => link.addEventListener('load', () => resolve(), { once: true }));
+		document.head.append(link);
+		await loaded;
+		return link;
+	}
+
+	it('keeps every unchanged link and style element, node for node', async () => {
+		const link = await appendLoadedStylesheet(first);
+		const style = document.createElement('style');
+		style.textContent = '.kept { color: red; }';
+		document.head.append(style);
+
+		const update = await prepareNavigationHead(
+			parseDocument(
+				`<head><title>Next</title><link rel="stylesheet" href="${first}"><style>.kept { color: red; }</style></head>`,
+			),
+		);
+		update.commit();
+
+		expect(document.head.querySelector('link')).toBe(link);
+		expect(document.head.querySelector('style')).toBe(style);
+	});
+
+	it('keeps a stylesheet the HMR client refreshed as the link of the href the server rendered', async () => {
+		const link = await appendLoadedStylesheet(`${first}?t=5`, { [ECO_HMR_HREF_ATTRIBUTE]: first });
+
+		const update = await prepareNavigationHead(
+			parseDocument(`<head><link rel="stylesheet" href="${first}"></head>`),
+		);
+		expect(update.requiresReload).toBe(false);
+		update.commit();
+
+		expect([...document.head.querySelectorAll('link')]).toEqual([link]);
+		expect(new URL(link.href).searchParams.get('t')).toBe('5');
+		expect(link.getAttribute(ECO_HMR_HREF_ATTRIBUTE)).toBe(first);
+	});
+
+	it('applies a stylesheet that replaces another before it removes the other', async () => {
+		const old = await appendLoadedStylesheet(first);
+		const update = await prepareNavigationHead(
+			parseDocument(`<head><link rel="stylesheet" href="${second}"></head>`),
+		);
+		const observer = new MutationObserver(() => undefined);
+		observer.observe(document.head, {
+			childList: true,
+			subtree: true,
+			attributes: true,
+			attributeFilter: ['media'],
+		});
+		update.commit();
+		const events: string[] = [];
+		for (const record of observer.takeRecords()) {
+			if (record.type === 'attributes' && record.target !== old) events.push('new stylesheet applied');
+			if ([...record.removedNodes].includes(old)) events.push('old stylesheet removed');
+		}
+		observer.disconnect();
+
+		expect(events.indexOf('new stylesheet applied')).toBeGreaterThanOrEqual(0);
+		expect(events.indexOf('new stylesheet applied')).toBeLessThan(events.indexOf('old stylesheet removed'));
 	});
 });

@@ -291,6 +291,11 @@ export interface DefaultHmrContext {
 	getRegisteredEntrypoints(): ReadonlyMap<string, ResolvedHmrEntrypoint>;
 
 	/**
+	 * The URL the dev transform server serves the browser module at `filePath` from, without a query.
+	 */
+	getModuleUrl(filePath: string): string;
+
+	/**
 	 * Absolute path to the source directory.
 	 */
 	getSrcDir(): string;
@@ -341,6 +346,22 @@ export type ClientBridgeEvent = {
 	 * Timestamp for cache busting
 	 */
 	timestamp?: number;
+	/**
+	 * For an `update`, the events the client applies instead when the module cannot take the update in place:
+	 * every handler of the module declined it, or the module has none.
+	 */
+	fallback?: ClientBridgeEvent[];
+	/**
+	 * The number of the batch of file changes the event belongs to, the same for every event of one batch and higher
+	 * for a later one.
+	 *
+	 * @internal
+	 *
+	 * @remarks
+	 * The server marks the results of a whole batch dirty before it sends any of its events, so a browser module that
+	 * refetches the page after an update can share one refetch among the updates of a batch.
+	 */
+	batch?: number;
 };
 
 export interface HmrAction {

@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { getHmrUpdateBatch, recordHmrUpdateBatch } from '../../../../core/src/hmr/client/hmr-update-batch.ts';
 import {
 	Component,
 	createElement,
@@ -19,11 +20,33 @@ import {
 } from './browser/island-hydration.ts';
 import {
 	bootPage,
+	enablePageHmr,
 	startPageHydration,
 	type PageHydrateRootOptions,
 	type PageHydrationOptions,
 } from './browser/page-hydration.ts';
 import type { PageData } from './page-data-reader.ts';
+import { handlePageHmr } from './browser/page-hydration-hmr.ts';
+import { clearPageRootFailure, hasFailedPageRoot, markPageRootFailed } from './browser/page-root-failure.ts';
+import { getHmrHandlers } from '../../../../core/src/hmr/client/hmr-handler-registry.ts';
+
+/** Turns on hot updates as `@ecopages/react/page-hmr-setup` does, and returns the function that turns them off. */
+function enableDevelopmentPageHmr(): () => void {
+	const disable = enablePageHmr({
+		handleUpdate: handlePageHmr,
+		markRootFailed: markPageRootFailed,
+		clearRootFailure: clearPageRootFailure,
+	});
+	return () => {
+		disable();
+		clearPageRootFailure();
+	};
+}
+
+/** The handler a Page or island registered last for `moduleUrl`. */
+function hmrHandler(moduleUrl: string) {
+	return getHmrHandlers(moduleUrl).at(-1);
+}
 
 type TestHydrationRegistration = {
 	owner: string;
@@ -54,7 +77,6 @@ type TestWindow = Window &
 				claimOwnership?: (owner: string) => void;
 				releaseOwnership?: (owner: string) => void;
 			};
-			hmrHandlers?: Record<string, (url: string) => Promise<void>>;
 			react?: {
 				pageRoot?: { render: (tree: unknown) => void; unmount: () => void } | null;
 				cleanupPageRoot?: () => void;
@@ -129,6 +151,20 @@ function createPageOptions(
 }
 
 describe('React page lifecycle', () => {
+	/**
+	 * @remarks
+	 * A direct HMR update fetches the server render of the page and applies its head; the server render here is the
+	 * live document, so an update changes no head element and runs no script of the test runner again. Each test
+	 * applies the updates of its own batch of HMR events, so each refetches the page.
+	 */
+	beforeEach(() => {
+		onTestFinished(enableDevelopmentPageHmr());
+		recordHmrUpdateBatch(getHmrUpdateBatch() + 1);
+		vi.spyOn(globalThis, 'fetch').mockImplementation(
+			async () => new Response(document.documentElement.outerHTML, { headers: { 'Content-Type': 'text/html' } }),
+		);
+	});
+
 	afterEach(() => {
 		document.body.innerHTML = '';
 		document.getElementById('__ECO_PAGE_DATA__')?.remove();
@@ -251,9 +287,9 @@ describe('React page lifecycle', () => {
 			"document.documentElement.setAttribute('data-hmr-import-started', '')",
 			"await new Promise((resolve) => document.addEventListener('eco-test-hmr-release', resolve, { once: true }))",
 		].join('\n');
-		const hmrHandler = testWindow.__ECO_PAGES__?.hmrHandlers?.['/assets/page.js'];
-		expect(hmrHandler).toBeDefined();
-		const update = hmrHandler?.(`data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`);
+		const pageHmr = hmrHandler('/assets/page.js');
+		expect(pageHmr).toBeDefined();
+		const update = pageHmr?.(`data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`);
 		await vi.waitFor(() => expect(document.documentElement.hasAttribute('data-hmr-import-started')).toBe(true), {
 			interval: 1,
 		});
@@ -266,7 +302,7 @@ describe('React page lifecycle', () => {
 		testWindow.__ECO_PAGES__!.react!.pageRoot = replacementRoot;
 		document.dispatchEvent(new Event('eco-test-hmr-release'));
 		await update;
-		await hmrHandler?.('data:text/javascript,export default function RemovedPage() {}');
+		await pageHmr?.('data:text/javascript,export default function RemovedPage() {}');
 
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.renderCalls).toHaveLength(0);
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.unmountCount).toBe(1);
@@ -290,7 +326,7 @@ describe('React page lifecycle', () => {
 		startPageHydration(options);
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(1);
 
-		const initialHmr = testWindow.__ECO_PAGES__?.hmrHandlers?.['/assets/page.js'];
+		const initialHmr = hmrHandler('/assets/page.js');
 		expect(initialHmr).toBeDefined();
 
 		await testWindow.__ECO_PAGES__?.react?.cleanupPageRoot?.();
@@ -302,7 +338,7 @@ describe('React page lifecycle', () => {
 		startPageHydration(options);
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(2);
 
-		const restoredHmr = testWindow.__ECO_PAGES__?.hmrHandlers?.['/assets/page.js'];
+		const restoredHmr = hmrHandler('/assets/page.js');
 		expect(restoredHmr).toBeDefined();
 
 		await restoredHmr?.('data:text/javascript,export default function UpdatedPage() {}');
@@ -321,15 +357,12 @@ describe('React page lifecycle', () => {
 		};
 		document.body.innerHTML = '<script data-eco-script-id="ecopages-react-page"></script>';
 		writePageData('/assets/page.js', { title: 'Hello React' });
-		vi.spyOn(globalThis, 'fetch').mockImplementation(
-			async () => new Response(document.documentElement.outerHTML, { headers: { 'Content-Type': 'text/html' } }),
-		);
 		const options = createPageOptions(testWindow, false);
 		const initialPage = options.Page;
 		options.hmr = { importPath: '/assets/page.js' };
 		startPageHydration(options);
 
-		await testWindow.__ECO_PAGES__!.hmrHandlers!['/assets/page.js']!(
+		await hmrHandler('/assets/page.js')!(
 			`data:text/javascript,${encodeURIComponent('export default function ReadyPage() {}')}`,
 		);
 
@@ -396,6 +429,7 @@ describe('React Page bootstrap', () => {
 	}
 
 	it('imports the Page module the page data names and hydrates it with the data it reads', async () => {
+		onTestFinished(enableDevelopmentPageHmr());
 		const testWindow = setUp();
 		const url = pageModule('IntroPage');
 		writePageData(url, { slug: 'intro' }, { debug: true });
@@ -411,7 +445,7 @@ describe('React Page bootstrap', () => {
 			expect.objectContaining({ moduleUrl: url, props: { slug: 'intro' }, router: { debug: true } }),
 		);
 		expect(testWindow.__ECO_PAGES__?.page?.module).toBe(url);
-		expect(testWindow.__ECO_PAGES__?.hmrHandlers?.[url]).toBeTypeOf('function');
+		expect(hmrHandler(url)).toBeTypeOf('function');
 	});
 
 	it('imports the next Page when a navigation reruns the one bootstrap tag', async () => {
@@ -644,7 +678,7 @@ describe('React page first hydration keeps server HTML', () => {
 		expect(document.body.lastChild).toBe(widget);
 	});
 
-	it('rejects HMR updates after restoring the server HTML so the client reloads', async () => {
+	it('keeps the root in development when it restores the server HTML, so the next update renders into it', async () => {
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		vi.spyOn(globalThis, 'reportError').mockImplementation(() => {});
 		const script = document.createElement('script');
@@ -654,16 +688,40 @@ describe('React page first hydration keeps server HTML', () => {
 
 		const Heavy = lazy(() => Promise.reject(new Error('chunk failed')));
 		const Page = () => createElement('main', { 'data-testid': 'page' }, createElement(Heavy));
-		const options = createRealPageHydrationOptions(Page);
-		options.hmr = { importPath: '/assets/page.js' };
+		const disablePageHmr = enableDevelopmentPageHmr();
+		onTestFinished(disablePageHmr);
 
-		startPageHydration(options);
-		await vi.waitFor(() => expect((window as TestWindow).__ECO_PAGES__?.react?.pageRoot).toBeNull());
+		startPageHydration(createRealPageHydrationOptions(Page));
+		await vi.waitFor(() => expect(document.querySelector('[data-testid="heavy"]')?.textContent).toBe('heavy'));
+		await vi.waitFor(() => expect(hasFailedPageRoot()).toBe(true));
+		expect((window as TestWindow).__ECO_PAGES__?.react?.pageRoot).not.toBeNull();
 
-		const handler = (window as TestWindow).__ECO_PAGES__?.hmrHandlers?.['/assets/page.js'];
-		await expect(handler?.('data:text/javascript,export default function UpdatedPage() {}')).rejects.toThrow(
-			'server HTML was restored',
+		recordHmrUpdateBatch(getHmrUpdateBatch() + 1);
+		vi.spyOn(globalThis, 'fetch').mockImplementation(
+			async () => new Response(document.documentElement.outerHTML, { headers: { 'Content-Type': 'text/html' } }),
 		);
+		await hmrHandler('/assets/page.js')!(
+			`data:text/javascript,${encodeURIComponent("export default function FixedPage() { return 'the fixed page'; }")}`,
+		);
+
+		await vi.waitFor(() => expect(document.body.textContent).toContain('the fixed page'));
+		expect(document.querySelector('[data-testid="heavy"]')).toBeNull();
+		expect(hasFailedPageRoot()).toBe(false);
+	});
+
+	it('clears the failure of a root it releases, so the root of the next Page does not inherit it', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.spyOn(globalThis, 'reportError').mockImplementation(() => {});
+		document.body.innerHTML = '<main data-testid="page"><p data-testid="heavy">heavy</p></main>';
+		const Heavy = lazy(() => Promise.reject(new Error('chunk failed')));
+		const Page = () => createElement('main', { 'data-testid': 'page' }, createElement(Heavy));
+		onTestFinished(enableDevelopmentPageHmr());
+
+		startPageHydration(createRealPageHydrationOptions(Page));
+		await vi.waitFor(() => expect(hasFailedPageRoot()).toBe(true));
+		(window as TestWindow).__ECO_PAGES__?.react?.cleanupPageRoot?.();
+
+		expect(hasFailedPageRoot()).toBe(false);
 	});
 
 	it('lets a Page-level error boundary catch the lazy rejection instead of restoring', async () => {
@@ -973,7 +1031,7 @@ describe('React Island Host lifecycle', () => {
 		await hydrateIslandHosts(options);
 		await flushTasks();
 
-		await testWindow().__ECO_PAGES__!.hmrHandlers!['/assets/widgets.js']!('/assets/widgets.js?t=1');
+		await hmrHandler('/assets/widgets.js')!('/assets/widgets.js?t=1');
 
 		expect(options.importModule).toHaveBeenLastCalledWith('/assets/widgets.js?t=1');
 		expect(renderedComponents.get(counterHost)).toBe(NextCounter);
@@ -994,17 +1052,11 @@ describe('React Island Host lifecycle', () => {
 		}));
 		await flushTasks();
 
-		await expect(
-			testWindow().__ECO_PAGES__!.hmrHandlers!['/assets/renamed.js']!('/assets/renamed.js?t=1'),
-		).rejects.toThrow('counter-id');
+		await expect(hmrHandler('/assets/renamed.js')!('/assets/renamed.js?t=1')).rejects.toThrow('counter-id');
 		expect(renderedComponents.get(host)).toBe(Counter);
 		options.runtimeState.observer?.disconnect();
 	});
 });
-
-function testWindow(): TestWindow {
-	return window as TestWindow;
-}
 
 function withIdentity<T extends object>(component: T, id: string): T {
 	return Object.assign(component, { config: { identity: { id } } });

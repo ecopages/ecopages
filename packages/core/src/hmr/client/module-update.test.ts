@@ -5,9 +5,7 @@ import { applyModuleUpdate, resolveActiveModuleUrl } from './module-update.ts';
 describe('resolveActiveModuleUrl', () => {
 	it('prefers the active dev transform page module', () => {
 		const moduleUrl = resolveActiveModuleUrl(
-			{
-				[`${DEV_TRANSFORM_URL_PREFIX}/components/counter.js`]: vi.fn(),
-			},
+			[`${DEV_TRANSFORM_URL_PREFIX}/components/counter.js`],
 			`${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js`,
 		);
 
@@ -15,10 +13,10 @@ describe('resolveActiveModuleUrl', () => {
 	});
 
 	it('prefers the latest dev transform handler when no page module is set', () => {
-		const moduleUrl = resolveActiveModuleUrl({
-			[`${DEV_TRANSFORM_URL_PREFIX}/pages/about.js`]: vi.fn(),
-			[`${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js`]: vi.fn(),
-		});
+		const moduleUrl = resolveActiveModuleUrl([
+			`${DEV_TRANSFORM_URL_PREFIX}/pages/about.js`,
+			`${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js`,
+		]);
 
 		expect(moduleUrl).toBe(`${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js`);
 	});
@@ -34,9 +32,8 @@ describe('applyModuleUpdate', () => {
 		await applyModuleUpdate(
 			`${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js`,
 			{
-				getHandlers: () => ({
-					[`${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js`]: handler,
-				}),
+				getHandlers: (modulePath) =>
+					modulePath === `${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js` ? [handler] : [],
 				reloadCurrentPage,
 				importModule,
 				waitForSettled: async () => undefined,
@@ -51,13 +48,134 @@ describe('applyModuleUpdate', () => {
 		expect(reloadPage).not.toHaveBeenCalled();
 	});
 
+	it('runs every handler of the module with one URL', async () => {
+		const calls: string[] = [];
+		const reloadPage = vi.fn(async () => undefined);
+
+		await applyModuleUpdate(
+			`${DEV_TRANSFORM_URL_PREFIX}/components/counter.js?v=1`,
+			{
+				getHandlers: () => [
+					(url) => void calls.push(`first ${url}`),
+					(url) => void calls.push(`second ${url}`),
+				],
+				reloadCurrentPage: async () => true,
+				importModule: async () => ({}),
+				waitForSettled: async () => undefined,
+				reloadPage,
+			},
+			7,
+		);
+
+		expect(calls).toEqual([
+			`first ${DEV_TRANSFORM_URL_PREFIX}/components/counter.js?t=7`,
+			`second ${DEV_TRANSFORM_URL_PREFIX}/components/counter.js?t=7`,
+		]);
+		expect(reloadPage).not.toHaveBeenCalled();
+	});
+
+	it('applies the update when one handler of the module applies it and another declines it', async () => {
+		const applyFallback = vi.fn(async () => undefined);
+		const reloadPage = vi.fn(async () => undefined);
+
+		await applyModuleUpdate(
+			`${DEV_TRANSFORM_URL_PREFIX}/components/counter.js`,
+			{
+				getHandlers: () => [() => false, () => undefined],
+				reloadCurrentPage: async () => true,
+				importModule: async () => ({}),
+				waitForSettled: async () => undefined,
+				reloadPage,
+			},
+			1,
+			applyFallback,
+		);
+
+		expect(applyFallback).not.toHaveBeenCalled();
+		expect(reloadPage).not.toHaveBeenCalled();
+	});
+
+	it('applies the fallback when every handler of the module declines the update', async () => {
+		const applyFallback = vi.fn(async () => undefined);
+		const reloadPage = vi.fn(async () => undefined);
+
+		await applyModuleUpdate(
+			`${DEV_TRANSFORM_URL_PREFIX}/components/counter.js`,
+			{
+				getHandlers: () => [async () => false],
+				reloadCurrentPage: async () => true,
+				importModule: async () => ({}),
+				waitForSettled: async () => undefined,
+				reloadPage,
+			},
+			1,
+			applyFallback,
+		);
+
+		expect(applyFallback).toHaveBeenCalledTimes(1);
+		expect(reloadPage).not.toHaveBeenCalled();
+	});
+
+	it('reloads the page when every handler of a module the page shows declines an update without a fallback', async () => {
+		const reloadPage = vi.fn(async () => undefined);
+		const importModule = vi.fn(async () => ({}));
+
+		await applyModuleUpdate(`${DEV_TRANSFORM_URL_PREFIX}/components/counter.js`, {
+			getHandlers: () => [() => false],
+			getActivePageModule: () => `${DEV_TRANSFORM_URL_PREFIX}/pages/index.js`,
+			reloadCurrentPage: async () => true,
+			importModule,
+			waitForSettled: async () => undefined,
+			reloadPage,
+		});
+
+		expect(reloadPage).toHaveBeenCalledTimes(1);
+		expect(importModule).not.toHaveBeenCalled();
+	});
+
+	it('reloads the page when every handler of a module outside the dev transform declines without a fallback', async () => {
+		vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+		const reloadPage = vi.fn(async () => undefined);
+
+		await applyModuleUpdate('/assets/widget.js', {
+			getHandlers: () => [() => false],
+			reloadCurrentPage: async () => true,
+			importModule: async () => ({}),
+			waitForSettled: async () => undefined,
+			reloadPage,
+		});
+
+		expect(reloadPage).toHaveBeenCalledTimes(1);
+	});
+
+	it('applies the fallback instead of importing a module that has no handler', async () => {
+		const applyFallback = vi.fn(async () => undefined);
+		const importModule = vi.fn(async () => ({}));
+
+		await applyModuleUpdate(
+			`${DEV_TRANSFORM_URL_PREFIX}/components/counter.js`,
+			{
+				getHandlers: () => [],
+				reloadCurrentPage: async () => true,
+				importModule,
+				waitForSettled: async () => undefined,
+				reloadPage: async () => undefined,
+			},
+			1,
+			applyFallback,
+		);
+
+		expect(applyFallback).toHaveBeenCalledTimes(1);
+		expect(importModule).not.toHaveBeenCalled();
+	});
+
 	it('re-imports dev transform modules that are not the active page', async () => {
 		const reloadCurrentPage = vi.fn(async () => true);
 		const importModule = vi.fn(async () => ({}));
 		const reloadPage = vi.fn(async () => undefined);
 
 		await applyModuleUpdate(`${DEV_TRANSFORM_URL_PREFIX}/layouts/base-layout/base-layout.script.js`, {
-			getHandlers: () => ({}),
+			getHandlers: () => [],
 			getActivePageModule: () => `${DEV_TRANSFORM_URL_PREFIX}/pages/script-hmr.js`,
 			reloadCurrentPage,
 			importModule,
@@ -79,7 +197,7 @@ describe('applyModuleUpdate', () => {
 		const pageModule = `${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js`;
 
 		await applyModuleUpdate(pageModule, {
-			getHandlers: () => ({}),
+			getHandlers: () => [],
 			getActivePageModule: () => pageModule,
 			reloadCurrentPage,
 			importModule,
@@ -101,7 +219,7 @@ describe('applyModuleUpdate', () => {
 		const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
 		await applyModuleUpdate('/assets/built/components/counter.js', {
-			getHandlers: () => ({}),
+			getHandlers: () => [],
 			reloadCurrentPage,
 			importModule,
 			waitForSettled: async () => undefined,
@@ -122,11 +240,11 @@ describe('applyModuleUpdate', () => {
 		const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
 		await applyModuleUpdate(pageModule, {
-			getHandlers: () => ({
-				[pageModule]: async () => {
+			getHandlers: () => [
+				async () => {
 					throw new Error('evaluation failed');
 				},
-			}),
+			],
 			reloadCurrentPage: async () => true,
 			importModule: async () => ({}),
 			waitForSettled: async () => undefined,
@@ -142,7 +260,7 @@ describe('applyModuleUpdate', () => {
 		vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
 		await applyModuleUpdate(`${DEV_TRANSFORM_URL_PREFIX}/components/counter.js`, {
-			getHandlers: () => ({}),
+			getHandlers: () => [],
 			reloadCurrentPage: async () => true,
 			importModule: async () => {
 				throw new Error('evaluation failed');
@@ -159,7 +277,7 @@ describe('applyModuleUpdate', () => {
 		const reloadPage = vi.fn(async () => undefined);
 
 		await applyModuleUpdate(pageModule, {
-			getHandlers: () => ({}),
+			getHandlers: () => [],
 			getActivePageModule: () => pageModule,
 			reloadCurrentPage: async () => false,
 			importModule: async () => ({}),

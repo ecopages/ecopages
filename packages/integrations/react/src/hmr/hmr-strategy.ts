@@ -23,6 +23,7 @@ import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import { getReactBrowserPackages } from '../bundling/bootstrap-package-paths.ts';
 import type { HmrPageMetadataCache } from './page-metadata-cache.ts';
 import { buildReactDevTransformPlugins, type ReactHmrBuildTarget } from './react-hmr-dev-transform-plugins.ts';
+import { REACT_REFRESH_PACKAGES, usesReactRefresh, withRefreshUpdate } from './react-refresh.ts';
 import {
 	buildHmrAction,
 	collectHmrUpdateUrls,
@@ -137,6 +138,22 @@ export class ReactHmrStrategy extends HmrStrategy {
 		return this.context.isPageFile(filePath) || this.context.isLayoutFile(filePath);
 	}
 
+	/**
+	 * Whether an edit to `filePath` goes to its own module first, for React Refresh to apply in place.
+	 *
+	 * @remarks
+	 * A Page, a Layout or an MDX module keeps the Page update: the router compares a Page's Layouts, and an MDX
+	 * module exports more than components.
+	 */
+	private isRefreshCandidate(filePath: string): boolean {
+		return (
+			!filePath.endsWith('.mdx') &&
+			this.isReactEntrypoint(filePath) &&
+			!this.context.isPageFile(filePath) &&
+			!this.context.isLayoutFile(filePath)
+		);
+	}
+
 	private resolveTemplateExtension(filePath: string): string | undefined {
 		return this.allTemplateExtensions.find((extension) => filePath.endsWith(extension));
 	}
@@ -184,6 +201,10 @@ export class ReactHmrStrategy extends HmrStrategy {
 		}
 
 		const dependencyHits = this.context.getEntrypointDependencyGraph().getDependencyEntrypoints(resolvedFilePath);
+		if (this.isRefreshCandidate(resolvedFilePath) && dependencyHits.has(resolvedFilePath)) {
+			return true;
+		}
+
 		if (dependencyHits.size > 0) {
 			for (const entrypoint of dependencyHits) {
 				if (this.ownsWatchedEntrypoint(entrypoint)) {
@@ -208,13 +229,13 @@ export class ReactHmrStrategy extends HmrStrategy {
 	}
 
 	/**
-	 * Packages the generated Page and island entries import, plus the JSX runtimes of compiled React modules,
-	 * resolved from this package.
+	 * Packages the generated Page and island entries import, the JSX runtimes of compiled React modules and the React
+	 * Refresh modules, resolved from this package.
 	 */
 	getVendorEntries(): DevTransformVendorEntries {
 		return {
 			resolveFrom: path.dirname(path.fromFileUrl(import.meta.url)),
-			specifiers: getReactBrowserPackages(this.routerAdapter),
+			specifiers: [...getReactBrowserPackages(this.routerAdapter), ...REACT_REFRESH_PACKAGES],
 		};
 	}
 
@@ -222,8 +243,19 @@ export class ReactHmrStrategy extends HmrStrategy {
 		return this.getBuildPlugins();
 	}
 
+	/**
+	 * @remarks
+	 * Only a refresh candidate compiles with React Refresh ({@link isRefreshCandidate}), unless React Refresh cannot
+	 * run ({@link usesReactRefresh}): only an edit to one is sent as an update of its own module. A Page or a Layout
+	 * takes the Page update, which renders its new version without a refresh, so a refresh handler there could only
+	 * decline and its registrations would serve nothing. A module of another Integration that React compiles only in
+	 * its boundary variant keeps its own JSX.
+	 */
 	async createDevTransformPlugins(sourcePath: string, _variant?: string): Promise<EcoBuildPlugin[]> {
-		return buildReactDevTransformPlugins(this.getDevTransformPluginOptions(), sourcePath.endsWith('.mdx'));
+		return buildReactDevTransformPlugins(this.getDevTransformPluginOptions(), {
+			sourcePath,
+			refresh: usesReactRefresh() && this.isRefreshCandidate(path.resolve(sourcePath)),
+		});
 	}
 
 	private isLayoutFile(filePath: string): boolean {
@@ -332,9 +364,30 @@ export class ReactHmrStrategy extends HmrStrategy {
 		};
 	}
 
-	async process(_filePath: string): Promise<HmrAction> {
-		appLogger.debug(`Processing ${_filePath}`);
-		const resolvedFilePath = path.resolve(_filePath);
+	/**
+	 * @remarks
+	 * An edit to a refresh candidate is an `update` of its own module, which React Refresh applies in place when the
+	 * module exports only components. The events of the Page update are its fallback, for a module that does not.
+	 */
+	async process(filePath: string): Promise<HmrAction> {
+		const resolvedFilePath = path.resolve(filePath);
+		const action = await this.processPageUpdate(resolvedFilePath);
+		if (
+			!this.isRefreshCandidate(resolvedFilePath) ||
+			(action.type === 'none' && !this.isServed(resolvedFilePath))
+		) {
+			return action;
+		}
+		return withRefreshUpdate(this.context.getModuleUrl(resolvedFilePath), action);
+	}
+
+	/** Whether the dev server served the module at `filePath` to a browser, which records the module's imports. */
+	private isServed(filePath: string): boolean {
+		return this.context.getEntrypointDependencyGraph().getDependencyEntrypoints(filePath).has(filePath);
+	}
+
+	private async processPageUpdate(resolvedFilePath: string): Promise<HmrAction> {
+		appLogger.debug(`Processing ${resolvedFilePath}`);
 		const watchedFiles = this.context.getWatchedFiles();
 
 		if (watchedFiles.size === 0) {

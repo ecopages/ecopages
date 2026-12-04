@@ -166,19 +166,40 @@ function registerEcoComponents(sourcePath: string, code: string): { code: string
 }
 
 /**
- * Whether every value the module exports is a component: a capitalized function declaration, or a capitalized
- * `const` holding a function, an `eco.component` call or a `memo` or `forwardRef` call. Type exports are ignored.
+ * Whether the module exports at least one value and every value it exports is a component React Refresh registers.
+ * Type exports are ignored.
  *
  * @remarks
  * Only then does an edit to the module reach a page through components alone, which React Refresh renders again in
- * place. Any other export, such as a constant, a hook, a class, a re-export or `export *`, can print into server
- * HTML the browser cannot update, so the module is reported as not component-only, as is one that fails to parse.
+ * place. The rule follows the registration of Rolldown's refresh transform, and the `eco.component` declarations
+ * {@link registerEcoComponents} registers: a capitalized function declaration, or a capitalized `const` holding a
+ * function, an `eco.component` call or a higher-order call such as `memo(...)`, whose first argument is a function,
+ * a local component or another such call, whether exported where it is declared, through `export { ... }` or as the
+ * default export. An anonymous default function is not registered, so the browser declines it. Any other export,
+ * such as a constant, a hook, a class, a `let`, a re-export or `export *`, can print into server HTML the browser
+ * cannot update, and a module with no value export may write it through a side effect, so either is reported as not
+ * component-only, as is one that fails to parse.
  */
 export function exportsOnlyComponents(sourcePath: string, code: string): boolean {
 	const { program, errors } = parseModuleSource(sourcePath, code);
 	if (errors.length > 0) return false;
+	const locals = collectLocalValues(program.body);
+	const resolving = new Set<string>();
+	const isLocalComponent = (name: string): boolean => {
+		if (!isComponentName(name) || resolving.has(name)) return false;
+		resolving.add(name);
+		const component = isComponentValue(locals.get(name) ?? null, isLocalComponent);
+		resolving.delete(name);
+		return component;
+	};
+	const verdicts = program.body.flatMap((statement) => exportedValueVerdicts(statement, isLocalComponent));
+	return verdicts.length > 0 && verdicts.every(Boolean);
+}
+
+/** The value of each top-level function declaration and `const`, by name. */
+function collectLocalValues(statements: readonly Statement[]): Map<string, Declaration | Expression | null> {
 	const locals = new Map<string, Declaration | Expression | null>();
-	for (const statement of program.body) {
+	for (const statement of statements) {
 		const declaration = statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement;
 		if (declaration?.type === 'FunctionDeclaration' && declaration.id) locals.set(declaration.id.name, declaration);
 		if (declaration?.type === 'VariableDeclaration' && declaration.kind === 'const') {
@@ -187,49 +208,54 @@ export function exportsOnlyComponents(sourcePath: string, code: string): boolean
 			}
 		}
 	}
-	const isLocalComponent = (name: string) => isComponentName(name) && isComponentValue(locals.get(name) ?? null);
+	return locals;
+}
 
-	return program.body.every((statement) => {
-		switch (statement.type) {
-			case 'ExportAllDeclaration':
-				return statement.exportKind === 'type';
-			case 'ExportDefaultDeclaration': {
-				const value = statement.declaration;
-				if (value.type === 'Identifier') return isLocalComponent(value.name);
-				return value.type === 'FunctionDeclaration' || isComponentValue(value as Expression);
-			}
-			case 'ExportNamedDeclaration': {
-				if (statement.exportKind === 'type') return true;
-				const { declaration } = statement;
-				if (!declaration) {
-					return statement.specifiers.every(
+/** Whether each value `statement` exports is a component React Refresh registers; empty when it exports none. */
+function exportedValueVerdicts(statement: Statement, isLocalComponent: (name: string) => boolean): boolean[] {
+	switch (statement.type) {
+		case 'ExportAllDeclaration':
+			return statement.exportKind === 'type' ? [] : [false];
+		case 'ExportDefaultDeclaration':
+			return [isComponentDefaultExport(statement.declaration, isLocalComponent)];
+		case 'ExportNamedDeclaration': {
+			if (statement.exportKind === 'type') return [];
+			const { declaration, source } = statement;
+			if (!declaration) {
+				return statement.specifiers
+					.filter((specifier) => specifier.exportKind !== 'type')
+					.map(
 						(specifier) =>
-							specifier.exportKind === 'type' ||
-							(statement.source === null &&
-								isComponentName(exportName(specifier.exported)) &&
-								isLocalComponent(exportName(specifier.local))),
+							source === null &&
+							isComponentName(exportName(specifier.exported)) &&
+							isLocalComponent(exportName(specifier.local)),
 					);
-				}
-				if (declaration.type === 'FunctionDeclaration') {
-					return declaration.id !== null && isComponentName(declaration.id.name);
-				}
-				if (declaration.type === 'VariableDeclaration') {
-					return (
-						declaration.kind === 'const' &&
-						declaration.declarations.every(
-							(declarator) =>
-								declarator.id.type === 'Identifier' &&
-								isComponentName(declarator.id.name) &&
-								isComponentValue(declarator.init),
-						)
-					);
-				}
-				return declaration.type === 'TSTypeAliasDeclaration' || declaration.type === 'TSInterfaceDeclaration';
 			}
-			default:
-				return true;
+			if (declaration.type === 'TSTypeAliasDeclaration' || declaration.type === 'TSInterfaceDeclaration')
+				return [];
+			if (declaration.type === 'FunctionDeclaration') {
+				return [declaration.id !== null && isComponentName(declaration.id.name)];
+			}
+			if (declaration.type !== 'VariableDeclaration' || declaration.kind !== 'const') return [false];
+			return declaration.declarations.map(
+				(declarator) =>
+					declarator.id.type === 'Identifier' &&
+					isComponentName(declarator.id.name) &&
+					isComponentValue(declarator.init, isLocalComponent),
+			);
 		}
-	});
+		default:
+			return [];
+	}
+}
+
+function isComponentDefaultExport(
+	value: ExportDefaultDeclarationKind,
+	isLocalComponent: (name: string) => boolean,
+): boolean {
+	if (value.type === 'Identifier') return isLocalComponent(value.name);
+	if (value.type === 'FunctionDeclaration') return value.id !== null && isComponentName(value.id.name);
+	return value.type === 'CallExpression' && isComponentValue(value, isLocalComponent);
 }
 
 function exportName(name: ModuleExportName): string {
@@ -240,22 +266,23 @@ function isComponentName(name: string): boolean {
 	return /^[A-Z]/.test(name);
 }
 
-function isComponentValue(value: Declaration | Expression | null): boolean {
+function isComponentValue(
+	value: Declaration | Expression | null,
+	isLocalComponent: (name: string) => boolean,
+): boolean {
 	if (!value) return false;
 	if (value.type === 'FunctionDeclaration') return true;
 	if (value.type === 'ArrowFunctionExpression' || value.type === 'FunctionExpression') return true;
 	if (value.type !== 'CallExpression') return false;
-	return isEcoComponentCallee(value.callee) || isReactWrapperCallee(value.callee);
-}
-
-function isReactWrapperCallee(callee: Expression): boolean {
-	const name =
-		callee.type === 'Identifier'
-			? callee.name
-			: callee.type === 'MemberExpression' && !callee.computed && callee.property.type === 'Identifier'
-				? callee.property.name
-				: undefined;
-	return name === 'memo' || name === 'forwardRef';
+	if (isEcoComponentCallee(value.callee)) return true;
+	const [wrapped] = value.arguments;
+	if (!wrapped || wrapped.type === 'SpreadElement') return false;
+	if (wrapped.type === 'Identifier') return isLocalComponent(wrapped.name);
+	return (
+		wrapped.type === 'ArrowFunctionExpression' ||
+		wrapped.type === 'FunctionExpression' ||
+		(wrapped.type === 'CallExpression' && isComponentValue(wrapped, isLocalComponent))
+	);
 }
 
 type SourceMapInput = NonNullable<NonNullable<Parameters<typeof transform>[2]>['inputMap']>;

@@ -89,6 +89,7 @@ describe('DevSession.start', () => {
 			expect(fake.watch).toHaveBeenCalledOnce();
 		});
 		expect(started).toBe(false);
+		expect(fake.watch.mock.calls[0]?.[1]).toMatchObject({ modifiedSince: performance.timeOrigin });
 
 		const editedFile = path.join(appConfig.absolutePaths.pagesDir, 'about.tsx');
 		await fake.emit('change', editedFile);

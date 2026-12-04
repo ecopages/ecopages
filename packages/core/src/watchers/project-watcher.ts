@@ -53,14 +53,15 @@ export interface ProjectWatcherConfig {
 	/** Whether an entry watcher already owns changes to the config module. */
 	entryWatcherOwnsConfig?: boolean;
 	/**
-	 * Reports each file modified at or after this time, in milliseconds since the epoch, as a change once the
-	 * subscription indexes it.
+	 * Reports each file the subscription's initial index finds modified at or after this time, in milliseconds since
+	 * the epoch, as a change.
 	 *
 	 * @remarks
 	 * Indexing takes what it finds for the existing state, and on macOS the native stream may not deliver an edit
 	 * saved while the subscription starts, so without it a save made after the process read the file and before the
 	 * index reached it is never seen. The development session passes the time its process started, which comes before
-	 * any read of the project.
+	 * its own reads of the project; the CLI reads the `.env` files before it spawns the process. Paths added later,
+	 * such as a linked package a render first reaches, are not reported.
 	 */
 	changesSince?: number;
 }

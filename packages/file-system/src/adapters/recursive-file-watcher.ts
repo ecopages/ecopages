@@ -143,6 +143,8 @@ export class RecursiveFileWatcher implements FileWatcher {
 	private lastSafetyRescanError: string | undefined;
 	private readonly rescanReports: RescanReports;
 	private safetyRescanTimer: ReturnType<typeof setTimeout> | undefined;
+	private initialIndexStarted = false;
+	private indexingInitialPaths = false;
 
 	public constructor(paths: readonly string[], options: WatchOptions, internals: RecursiveFileWatcherInternals = {}) {
 		this.options = options;
@@ -199,6 +201,8 @@ export class RecursiveFileWatcher implements FileWatcher {
 	}
 
 	private async addPaths(paths: readonly string[]): Promise<void> {
+		const initial = !this.initialIndexStarted;
+		this.initialIndexStarted = true;
 		if (this.closed || paths.length === 0) return;
 		this.ignoredDirectories.clear();
 		const requestedPaths = new Set(this.watchedPaths.map(({ requestedPath }) => requestedPath));
@@ -217,7 +221,9 @@ export class RecursiveFileWatcher implements FileWatcher {
 		try {
 			this.watchedPaths.push(...newPaths);
 			for (const watcher of this.getWatchRoots()) this.openWatcher(watcher);
+			this.indexingInitialPaths = initial;
 			await this.seedKnownEntries(newPaths);
+			this.indexingInitialPaths = false;
 			if (this.closed) return;
 			for (const watcher of this.getWatchRoots()) this.openWatcher(watcher);
 			await this.catchUpNewWatchRoots(existingWatchRoots, nativeWatchRegistrationStartedAt);
@@ -229,6 +235,7 @@ export class RecursiveFileWatcher implements FileWatcher {
 			throw error;
 		} finally {
 			this.indexing = false;
+			this.indexingInitialPaths = false;
 			this.modifiedDuringIndex.clear();
 			for (const [changePath, forceChange] of this.changesDuringIndex) this.queueChange(changePath, forceChange);
 			this.changesDuringIndex.clear();
@@ -866,12 +873,16 @@ export class RecursiveFileWatcher implements FileWatcher {
 	}
 
 	/**
-	 * Records an indexed file modified since `options.modifiedSince`, which `addPaths` reports once indexing is done
-	 * and before it resolves, so a caller knows of it when `ready` or `add()` resolves.
+	 * Records a file the initial index finds modified since `options.modifiedSince`, which `addPaths` reports once
+	 * indexing is done and before `ready` resolves.
+	 *
+	 * @remarks
+	 * Paths a later `add()` indexes are not reported: they are added once something has read them, such as a linked
+	 * package a render first reached, so their state at that moment is what the caller has seen.
 	 */
 	private reportIfModifiedSince(entryPath: string, kind: EntryKind, stats: Stats): void {
 		const since = this.options.modifiedSince;
-		if (since === undefined || kind !== 'file' || stats.mtimeMs < since) return;
+		if (!this.indexingInitialPaths || since === undefined || kind !== 'file' || stats.mtimeMs < since) return;
 		this.modifiedDuringIndex.set(entryPath, this.getMappedPaths(entryPath, stats));
 	}
 

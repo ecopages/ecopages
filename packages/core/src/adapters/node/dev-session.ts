@@ -132,9 +132,9 @@ export class DevSession {
 	 * only provides once it is set up, such as React's MDX loader.
 	 *
 	 * The subscription starts with the crawl so an edit made during it is seen: the edit drops the module's reading,
-	 * and the next crawl that reaches it reads it again. The watcher also reports every file modified since this
-	 * process started (`changesSince`), so an edit saved before the subscription indexed the file is not lost. Both settle before either error is thrown, so a failure
-	 * leaves no rejection unhandled.
+	 * and the next crawl that reaches it reads it again. The watcher also reports every file its initial index finds
+	 * modified since this process started (`changesSince`), so an edit saved before the index reached the file is not
+	 * lost. Both settle before either error is thrown, so a failure leaves no rejection unhandled.
 	 */
 	private async warmupBrowserGraphWhileWatching(watcher: ProjectWatcher): Promise<void> {
 		const settled = await Promise.allSettled([

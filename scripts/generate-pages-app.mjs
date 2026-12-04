@@ -7,18 +7,25 @@
  * shared Layout with one shared component, and a stylesheet on each. An index Page at `/` links every Page, so a
  * crawl from `/` reaches them all. The config imports `src/lib/site.ts`, a file whose edit restarts dev.
  *
- * The app goes to `<os temp dir>/ecopages-generated-<pages>` unless `--out` names a folder, outside the repo so no
+ * The app goes to `<os temp dir>/ecopages-generated-<pages>-<checkout id>` unless `--out` names a folder, outside the repo so no
  * workspace tool sees it. Writing again leaves files whose content is already right untouched, so regenerating
  * between runs changes nothing on disk. `node_modules` links each package the app imports to the real folder that
  * {@link DEPENDENCY_SOURCE} resolves it to.
  *
  * Usage: `node scripts/generate-pages-app.mjs [--pages 1000] [--out <dir>]`; prints the app folder.
  */
+import { createHash } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { fileSystem } from '../packages/file-system/src/index.ts';
 import { path } from '../packages/file-system/src/path.ts';
 
 const repoRoot = path.dirname(path.dirname(path.fromFileUrl(import.meta.url)));
+
+/**
+ * Names this checkout in the default output folder, so checkouts benched side by side never share an app whose links
+ * name the other's packages.
+ */
+const CHECKOUT_ID = createHash('sha256').update(repoRoot).digest('hex').slice(0, 8);
 
 /** Workspace app whose `node_modules` holds {@link DEPENDENCIES}. */
 const DEPENDENCY_SOURCE = path.join(repoRoot, 'e2e/fixtures/module-identity');
@@ -205,7 +212,9 @@ export const Card = eco.component<{ title: string }>({
  */
 export function generatePagesApp({ pages = 1000, outDir } = {}) {
 	if (!Number.isInteger(pages) || pages < 1) throw new Error(`--pages must be a positive integer, got ${pages}`);
-	const appDir = outDir ? path.resolve(outDir) : path.join(fileSystem.tempDir(), `ecopages-generated-${pages}`);
+	const appDir = outDir
+		? path.resolve(outDir)
+		: path.join(fileSystem.tempDir(), `ecopages-generated-${pages}-${CHECKOUT_ID}`);
 	for (const [relativePath, contents] of Object.entries(appFiles(pages))) {
 		const filePath = path.join(appDir, relativePath);
 		if (fileSystem.exists(filePath) && fileSystem.readFileSync(filePath) === contents) continue;

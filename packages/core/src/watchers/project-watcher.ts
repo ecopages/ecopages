@@ -473,6 +473,15 @@ export class ProjectWatcher {
 		}
 	}
 
+	/**
+	 * Notifies each Processor of the batch's files its watch `extensions` select, and once one handled them, marks
+	 * stale the dev server graph modules that import a module its plugins provide, when a file is one of its inputs.
+	 *
+	 * @remarks
+	 * A Processor's watch `paths` say where its inputs live, as the content Processor's collection folders do; a file
+	 * outside them that its extensions select, such as a component of the same extension, leaves its data unchanged.
+	 * A Processor with no `paths` counts every file it handled.
+	 */
 	private async notifyProcessorsForBatch(files: AppliedDevFileChange[]): Promise<void> {
 		for (const processor of this.appConfig.processors.values()) {
 			const watchConfig = processor.getWatchConfig();
@@ -502,9 +511,12 @@ export class ProjectWatcher {
 					this.reportError(`Processor ${processor.name} failed to handle file changes`, error);
 					continue;
 				}
-				const runtime = requireAppRuntime(this.appConfig);
-				const plugins = runtime.buildManifest.processorPlugins.get(processor.name);
-				if (plugins) runtime.devServerGraph?.markPluginModulesStale(plugins);
+				const handled = [...changes.created, ...changes.changed, ...changes.deleted];
+				if (handled.some((filePath) => isProcessorInput(filePath, watchConfig.paths))) {
+					const runtime = requireAppRuntime(this.appConfig);
+					const plugins = runtime.buildManifest.processorPlugins.get(processor.name);
+					if (plugins) runtime.devServerGraph?.markPluginModulesStale(plugins);
+				}
 			}
 		}
 	}
@@ -844,4 +856,9 @@ function takePendingDirectoryPaths(pending: Set<string>): string[] {
 	const directoryPaths = [...pending];
 	pending.clear();
 	return directoryPaths;
+}
+
+/** Whether `filePath` lies in one of a Processor's watch `paths`, or the Processor declares none. */
+function isProcessorInput(filePath: string, paths: readonly string[]): boolean {
+	return paths.length === 0 || paths.some((watchPath) => isPathInside(filePath, watchPath));
 }

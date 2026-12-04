@@ -616,6 +616,33 @@ describe('ProjectWatcher', () => {
 			await vi.waitFor(() => expect(calls).toEqual(['processor', 'graph app-images']));
 		});
 
+		test("leaves the dev server graph alone when a Processor's extension matches a file outside its watch paths", async () => {
+			const onChanges = vi.fn(async () => undefined);
+			const markPluginModulesStale = vi.fn();
+			Config.processors.set('content', {
+				name: 'content',
+				getWatchConfig: vi.fn(() => ({
+					paths: [path.join(Config.rootDir, 'src/content')],
+					extensions: ['.tsx'],
+					onChanges,
+				})),
+				getAssetCapabilities: vi.fn(() => []),
+				canProcessAsset: vi.fn(() => false),
+			} as never);
+			const runtime = requireAppRuntime(Config);
+			runtime.buildManifest = {
+				...runtime.buildManifest,
+				processorPlugins: new Map([['content', ['app-content']]]),
+			};
+			runtime.devServerGraph = { restartsOn: () => false, markDirty: vi.fn(), markPluginModulesStale } as never;
+			const { emit } = await subscribe();
+
+			await emit('change', path.join(Config.rootDir, 'src/components/button.tsx'));
+
+			await vi.waitFor(() => expect(onChanges).toHaveBeenCalledOnce());
+			expect(markPluginModulesStale).not.toHaveBeenCalled();
+		});
+
 		test('marks an unopened page dirty without rebuilding it', async () => {
 			const pageFilePath = path.join(Config.absolutePaths.pagesDir, 'contact.tsx');
 			let imported = false;

@@ -15,6 +15,11 @@ type MarkedWindow = Window & { __beforeEdit__?: boolean };
 /** Opens `url` once its islands hydrated, and sets a property on its window that a reload would drop. */
 async function openMarked(page: Page, url: string): Promise<void> {
 	await gotoAndWait(page, url);
+	await markDocument(page);
+}
+
+/** Sets a property on the window of the open document, once its islands hydrated, that a reload would drop. */
+async function markDocument(page: Page): Promise<void> {
 	await page.waitForFunction(
 		() =>
 			[...document.querySelectorAll('[data-eco-island]')].every((host) => host.hasAttribute('data-eco-hydrated')),
@@ -97,11 +102,17 @@ test.describe('React islands on a Kita Page @hmr', () => {
 			ISLAND_COUNTER_FILE,
 			(source) =>
 				`${source.replace('export const IslandCounter =', 'const Counter =')}\nexport { Counter as IslandCounter };\n`,
-			() => expect(page.getByTestId('island-counter')).toHaveText('Count 0', { timeout: HMR_TIMEOUT_MS }),
+			async () => {
+				await expect
+					.poll(() => isSameDocument(page).catch(() => true), { timeout: HMR_TIMEOUT_MS })
+					.toBe(false);
+				await expect(page.getByTestId('island-counter')).toHaveText('Count 0');
+			},
 		);
 
 		await expect.poll(() => isSameDocument(page).catch(() => true), { timeout: HMR_TIMEOUT_MS }).toBe(false);
 		await expect(page.getByTestId('island-counter')).toHaveText('Count 0');
+		await markDocument(page);
 	});
 
 	test('reloads a Kita Page that prints a constant of the island it renders, when the constant changes', async ({

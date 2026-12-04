@@ -56,6 +56,7 @@ const createMockConfig = (): EcoPagesAppConfig => {
 		absolutePaths: {
 			distDir: '/test/project/dist/client',
 			workDir: '/test/project/.eco',
+			pagesDir: '/test/project/src/pages',
 		} as EcoPagesAppConfig['absolutePaths'],
 		loaders: new Map(),
 		integrations: [],

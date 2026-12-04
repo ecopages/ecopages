@@ -25,14 +25,7 @@ export function SearchForm({
 			<label class="sr-only" for={id}>
 				Search products
 			</label>
-			<RuiInput
-				id={id}
-				type="search"
-				name="q"
-				value={query}
-				placeholder="Search products"
-				autocomplete="off"
-			/>
+			<RuiInput id={id} type="search" name="q" value={query} placeholder="Search products" autocomplete="off" />
 		</form>
 	);
 }

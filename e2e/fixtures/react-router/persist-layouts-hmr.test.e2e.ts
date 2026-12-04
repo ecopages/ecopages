@@ -288,4 +288,38 @@ test.describe('React Fast Refresh in a React Page with react-router @hmr', () =>
 		await page.goBack();
 		await expect(page.getByTestId('clicker')).toHaveText(/^Taps \d+$/u);
 	});
+
+	test('applies the fix of a component that threw while rendering, with no reload, and keeps the router working', async ({
+		page,
+	}) => {
+		await gotoAndWait(page, '/');
+		await waitForNavigationOwner(page, 'react-router');
+		const button = page.getByTestId('clicker');
+		await button.click();
+		await expect(button).toHaveText('Clicks 1');
+		await page.evaluate(() => {
+			(window as Window & { __beforeEdit__?: boolean }).__beforeEdit__ = true;
+		});
+
+		fs.writeFileSync(
+			clickerFile,
+			original.replace(
+				'const [clicks, setClicks] = useState(0);',
+				"const [clicks, setClicks] = useState(0);\n\tif (clicks >= 0) throw new Error('render failed');",
+			),
+			'utf-8',
+		);
+		await expect(button).toHaveText('Clicks 0', { timeout: 15_000 });
+		fs.writeFileSync(clickerFile, original.replace("'Clicks'", "'Taps'"), 'utf-8');
+
+		await expect(button).toHaveText('Taps 0', { timeout: 15_000 });
+		await button.click();
+		await expect(button).toHaveText('Taps 1');
+		await waitForNavigationOwner(page, 'react-router');
+		await page.click('[data-testid="link-about"]');
+		await expect(page.locator('[data-testid="about-page"]')).toBeVisible();
+		expect(await page.evaluate(() => (window as Window & { __beforeEdit__?: boolean }).__beforeEdit__)).toBe(true);
+		await page.goBack();
+		await expect(page.getByTestId('clicker')).toHaveText(/^Taps \d+$/u);
+	});
 });

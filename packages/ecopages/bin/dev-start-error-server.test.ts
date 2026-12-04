@@ -1,5 +1,5 @@
 import { request as httpRequest } from 'node:http';
-import { createServer, type AddressInfo } from 'node:net';
+import { connect, createServer, type AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEV_START_ERROR_HEADER, serveDevStartError } from './dev-start-error-server.js';
 
@@ -11,9 +11,10 @@ async function freePort(): Promise<number> {
 	return port;
 }
 
-function get(port: number, agent?: import('node:http').Agent) {
+function get(port: number, host?: string) {
 	return new Promise<{ status: number; headers: Record<string, unknown>; body: string }>((resolve, reject) => {
-		const req = httpRequest({ host: '127.0.0.1', port, path: '/dynamic', agent }, (response) => {
+		const headers = host ? { host } : undefined;
+		const req = httpRequest({ host: '127.0.0.1', port, path: '/dynamic', headers }, (response) => {
 			let body = '';
 			response.setEncoding('utf8');
 			response.on('data', (chunk: string) => (body += chunk));
@@ -55,12 +56,49 @@ describe('serveDevStartError', () => {
 		expect(response.body).not.toContain('\u001B[31m');
 	});
 
-	it('frees the port once close resolves, even while a client holds a connection open', async () => {
+	it.each([
+		['localhost:3000', undefined],
+		['[::1]:3000', undefined],
+		['app.test:3000', 'http://app.test:3000'],
+	])('answers the host %s, as the dev server would', async (host, baseUrl) => {
+		const port = await freePort();
+		const page = await serveDevStartError({
+			hostname: '127.0.0.1',
+			port,
+			baseUrl,
+			exitCode: 1,
+			readOutput: () => '',
+		});
+		pages.push(page);
+
+		expect((await get(port, host)).status).toBe(503);
+	});
+
+	it('refuses a host the dev server does not serve, without the output', async () => {
+		const port = await freePort();
+		const page = await serveDevStartError({
+			hostname: '127.0.0.1',
+			port,
+			baseUrl: 'http://app.test:3000',
+			exitCode: 1,
+			readOutput: () => 'Error: /Users/someone/project/eco.config.ts',
+		});
+		pages.push(page);
+
+		const response = await get(port, 'evil.example');
+
+		expect(response.status).toBe(400);
+		expect(response.headers[DEV_START_ERROR_HEADER]).toBeUndefined();
+		expect(response.body).not.toContain('eco.config.ts');
+	});
+
+	it('frees the port once close resolves, even while a request is half sent', async () => {
 		const port = await freePort();
 		const page = await serveDevStartError({ hostname: '127.0.0.1', port, exitCode: 1, readOutput: () => '' });
-		const { Agent } = await import('node:http');
-		const agent = new Agent({ keepAlive: true });
-		await get(port, agent);
+		const client = connect(port, '127.0.0.1');
+		client.on('error', () => {});
+		await new Promise<void>((resolve) => client.write('GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n', () => resolve()));
+		await get(port);
 
 		await page.close();
 
@@ -70,7 +108,7 @@ describe('serveDevStartError', () => {
 			reuse.listen(port, '127.0.0.1', resolve);
 		});
 		await new Promise<void>((resolve) => reuse.close(() => resolve()));
-		agent.destroy();
+		client.destroy();
 	});
 
 	it('rejects when the port is taken', async () => {

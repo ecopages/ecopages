@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { stripVTControlCharacters } from 'node:util';
+import { createHostPolicy, refuseHost, resolveAllowedOrigin } from '@ecopages/core/cli';
 
 /** Response header that marks the supervisor's error page, so the page can tell its own answer from the app's. */
 export const DEV_START_ERROR_HEADER = 'x-ecopages-dev-start-error';
@@ -57,11 +58,22 @@ askLater();
  * Every request gets the page with status 503, the exit code, and the child's stderr as `readOutput` returns it at
  * the time of the request, so output that arrives after the child exited still shows. `close` ends open
  * connections too, so the port is free once it resolves and the next child binds it rather than a fallback port.
- * @param {{ hostname: string, port: number, exitCode: number, readOutput: () => string }} failure
+ *
+ * The page answers only the hosts a dev server answers, with the dev server's host policy, and refuses others with
+ * 400, so a page on a rebound DNS name cannot read the stderr. The config did not load, so the policy knows
+ * `baseUrl` only from `ECOPAGES_BASE_URL` and none of `allowedHosts` or `trustProxy`: a custom dev host they name
+ * gets 400, and the error stays in the terminal.
+ * @param {{ hostname: string, port: number, baseUrl?: string, exitCode: number, readOutput: () => string }} failure
  * @returns {Promise<{ origin: string, close: () => Promise<void> }>} Rejects when the address cannot be bound.
  */
-export async function serveDevStartError({ hostname, port, exitCode, readOutput }) {
-	const server = createServer((_request, response) => {
+export async function serveDevStartError({ hostname, port, baseUrl, exitCode, readOutput }) {
+	const hostPolicy = createHostPolicy({ allowedHosts: undefined, baseUrl: baseUrl ?? '', development: true });
+	let origin = '';
+	const server = createServer((request, response) => {
+		if (resolveAllowedOrigin(request, origin, undefined, hostPolicy) === null) {
+			refuseHost(response);
+			return;
+		}
 		response.writeHead(503, {
 			'content-type': 'text/html; charset=utf-8',
 			'cache-control': 'no-store',
@@ -80,8 +92,9 @@ export async function serveDevStartError({ hostname, port, exitCode, readOutput 
 	});
 
 	const host = hostname.includes(':') ? `[${hostname}]` : hostname;
+	origin = `http://${host}:${server.address().port}`;
 	return {
-		origin: `http://${host}:${server.address().port}`,
+		origin,
 		close: () =>
 			new Promise((resolve, reject) => {
 				server.close((error) => (error ? reject(error) : resolve()));

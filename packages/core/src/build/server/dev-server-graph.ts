@@ -63,7 +63,9 @@ export class DevServerGraph {
 	/** Each built entry's source, relative to the app root, with its file, relative to the output directory. */
 	private modules: Record<string, string> = {};
 	/** Each emitted module, by real source path, with its file relative to the output directory. */
-	private chunks = new Map<string, string>();
+	private readonly chunks = new Map<string, string>();
+	/** The source of each file in {@link chunks}, by absolute path, which a reused module's closure leaf names. */
+	private readonly sourceByFile = new Map<string, string>();
 	/** Each module the graph serves, the ones `importModule` is asked for, by source key, with its absolute path. */
 	private readonly served = new Map<string, string>();
 	private sharedModules: ReadonlyMap<string, string> = new Map();
@@ -112,7 +114,7 @@ export class DevServerGraph {
 		});
 		this.sharedModules = graph.sharedModules;
 		this.viewImporters = graph.viewImporters;
-		this.chunks = new Map(graph.chunks);
+		for (const [source, file] of graph.chunks) this.addChunk(source, file);
 		this.record(graph, new Map());
 		const entry = path.resolve(this.options.serverEntryPath);
 		this.entryClosure = new Set([entry, ...(this.closures.get(this.sourceKey(entry)) ?? [])]);
@@ -242,7 +244,10 @@ export class DevServerGraph {
 		const entryPaths = entries.filter((entry) => fileSystem.exists(entry));
 		if (entryPaths.length === 0) return {};
 		const marks = this.marks;
-		const reuse = new Map([...this.chunks].filter(([source]) => !this.stale.has(source)));
+		const reuse =
+			this.stale.size === 0
+				? this.chunks
+				: new Map([...this.chunks].filter(([source]) => !this.stale.has(source)));
 		const hashes = this.hashSources(entryPaths);
 		let built: Awaited<ReturnType<typeof buildServerGraphEntries>>;
 		try {
@@ -257,13 +262,18 @@ export class DevServerGraph {
 			return { error };
 		}
 		for (const [source, file] of built.chunks) {
-			this.chunks.set(source, file);
+			this.addChunk(source, file);
 			if ((this.stale.get(source) ?? 0) <= marks) this.stale.delete(source);
 			const served = this.served.get(source);
 			if (served) this.modules[this.relative(served)] = file;
 		}
 		this.record(built, hashes);
 		return {};
+	}
+
+	private addChunk(source: string, file: string): void {
+		this.chunks.set(source, file);
+		this.sourceByFile.set(path.join(this.outdir, file), source);
 	}
 
 	/** Drops a module whose source is gone from the map. */
@@ -358,7 +368,6 @@ export class DevServerGraph {
 		for (const [id, plugin] of Object.entries(buildResult.dependencyGraph.virtualModules ?? {})) {
 			this.virtualModules.set(id, plugin);
 		}
-		const sourceByFile = new Map([...this.chunks].map(([source, file]) => [path.join(this.outdir, file), source]));
 		for (const [entry, closure] of Object.entries(buildResult.dependencyGraph.entrypoints)) {
 			if (entry.startsWith('\0')) continue;
 			const files = new Set<string>();
@@ -372,7 +381,7 @@ export class DevServerGraph {
 					files.add(file);
 					continue;
 				}
-				const reused = sourceByFile.get(path.resolve(this.outdir, file));
+				const reused = this.sourceByFile.get(path.resolve(this.outdir, file));
 				if (!reused) continue;
 				files.add(reused);
 				for (const inner of this.closures.get(reused) ?? []) files.add(inner);

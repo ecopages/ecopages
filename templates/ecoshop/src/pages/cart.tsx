@@ -35,28 +35,30 @@ function LineItem({ line }: { line: CartLine }): JsxRenderable {
 				) : null}
 				<p class="cart-line__unit">{formatMoney(line.unitPrice)} each</p>
 			</div>
-			<form method="post" action={storePaths.cartApi} class="cart-line__form">
-				<input type="hidden" name="intent" value="set" />
-				<input type="hidden" name="variantId" value={line.variantId} />
-				<RuiNumberField
-					name="quantity"
-					label={`Quantity of ${line.productTitle}`}
-					minValue={0}
-					maxValue={MAX_LINE_QUANTITY}
-					class="cart-line__quantity"
-				>
-					<RuiNumberFieldGroup>
-						<RuiNumberFieldInput value={line.quantity} />
-						<RuiNumberFieldSteppers>
-							<RuiNumberFieldDecrementButton />
-							<RuiNumberFieldIncrementButton />
-						</RuiNumberFieldSteppers>
-					</RuiNumberFieldGroup>
-				</RuiNumberField>
-				<RuiButton type="submit" variant="outline" size="sm">
-					Update
-				</RuiButton>
-			</form>
+			<cart-line-quantity class="cart-line__quantity-host">
+				<form method="post" action={storePaths.cartApi} class="cart-line__form">
+					<input type="hidden" name="intent" value="set" />
+					<input type="hidden" name="variantId" value={line.variantId} />
+					<RuiNumberField
+						name="quantity"
+						label={`Quantity of ${line.productTitle}`}
+						minValue={0}
+						maxValue={MAX_LINE_QUANTITY}
+						class="cart-line__quantity"
+					>
+						<RuiNumberFieldGroup>
+							<RuiNumberFieldInput value={line.quantity} />
+							<RuiNumberFieldSteppers>
+								<RuiNumberFieldDecrementButton />
+								<RuiNumberFieldIncrementButton />
+							</RuiNumberFieldSteppers>
+						</RuiNumberFieldGroup>
+					</RuiNumberField>
+					<RuiButton type="submit" variant="outline" size="sm" class="cart-line__update">
+						Update
+					</RuiButton>
+				</form>
+			</cart-line-quantity>
 			<form method="post" action={storePaths.cartApi}>
 				<input type="hidden" name="intent" value="set" />
 				<input type="hidden" name="variantId" value={line.variantId} />
@@ -74,7 +76,8 @@ function LineItem({ line }: { line: CartLine }): JsxRenderable {
  * The shopper's cart, rendered per request from the cart cookie.
  *
  * @remarks
- * Its forms post to `/api/cart`, which redirects back here, so the page works without JavaScript.
+ * Its forms post to `/api/cart`, which redirects back here, so the page works without JavaScript. With it, each
+ * line's quantity saves as it changes, through `cart-line-quantity`.
  */
 export default eco.page<CartPageProps, JsxRenderable>({
 	layout: StoreLayout,

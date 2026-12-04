@@ -10,6 +10,7 @@ sources:
   - packages/ecopages/bin/node-require-preload.js
   - packages/ecopages/bin/view-reference-preload.js
   - packages/ecopages/bin/node-version.js
+  - packages/ecopages/bin/dev-start-error-server.js
   - packages/core/src/cli.ts
   - packages/core/src/dev/development-restart.ts
   - packages/core/src/utils/entry-command-flags.ts
@@ -76,14 +77,16 @@ The parent forwards `SIGTERM` and `SIGINT` to the child so it can shut down and 
 
 ```mermaid
 flowchart TD
-  C["App child exits"] --> X{"Exit code 100?"}
-  X -- no --> Q["Parent exits with the child's status"]
-  X -- yes --> W["Watch the project and linked workspace packages"]
+  C["App child exits"] --> X{"Exit code?"}
+  X -- "0 or a signal" --> Q["Parent exits with the child's status"]
+  X -- "100" --> W["Watch the project and linked workspace packages"]
+  X -- "another code" --> E["Watch the project, serve the error page on the dev port"]
   W --> N["createLaunchPlan, spawn a new child"]
+  E --> CH["Next change: close the error page, await the close"]
+  CH --> W
   N --> F{"Plan or child fails?"}
   F -- no --> RUN["Dev server runs"]
-  F -- yes --> K["Keep the parent alive and wait for the next change"]
-  K --> N
+  F -- yes --> E
 ```
 
-The watch starts before the new child, so a fix saved while it loads relaunches at once; a restarted child that exits with an error leaves the parent waiting for the next change instead of ending the session. `resolveDevelopmentRecoveryWatch()` lists what is watched: the project root and every linked workspace package, skipping dependencies, VCS metadata and the default work and build directories as the Project Watcher does. Under `dev:watch` the runtime's own `--watch` owns hard restarts and `ECOPAGES_ENTRY_WATCH` tells core not to exit a second time for the same config change.
+Any dev child that exits with an error code, the first one included, leaves the parent waiting for the next change instead of ending the session, and so does a launch plan that fails. Meanwhile the parent serves an error page on the dev address (`dev-start-error-server.js`): every request gets status 503, the child's exit code and the tail of what it wrote to stderr, which the parent pipes through to the terminal and keeps for the page. The address is `ECOPAGES_PORT` and `ECOPAGES_HOSTNAME` from the launch environment, or the defaults (`resolveEnvServeAddress()`); a port the app passes to `app.start()` is not visible to the parent. The page has no HMR socket, so it requests its own URL until an answer lacks its `x-ecopages-dev-start-error` header, then reloads. On the next change the parent closes the page and awaits the close before it spawns the child. Why: dev binds through the port manager, which would find the port taken and move the child to another one. A port that is taken already, or a launch plan that failed and has no environment to read, gets no page; the parent only waits. Every child after the first starts with its watch already running, so a fix saved while it loads relaunches at once; the first child starts without one, since a watch over the whole project would only delay a start that works. `resolveDevelopmentRecoveryWatch()` lists what is watched: the project root and every linked workspace package, skipping dependencies, VCS metadata and the default work and build directories as the Project Watcher does. Under `dev:watch` the runtime's own `--watch` owns hard restarts and `ECOPAGES_ENTRY_WATCH` tells core not to exit a second time for the same config change.

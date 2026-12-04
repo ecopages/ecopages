@@ -444,6 +444,7 @@ export class ProjectWatcher {
 		return {
 			workspacePackageRoots: this.workspacePackageRoots,
 			entryWatcherOwnsConfig: this.entryWatcherOwnsConfig,
+			appliesInPlaceOnForeignPages: (filePath) => this.hmrManager.appliesInPlaceOnForeignPages(filePath),
 		};
 	}
 

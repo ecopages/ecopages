@@ -981,6 +981,52 @@ describe('IntegrationRenderer', () => {
 		expect(nestedHasPage).toBe(true);
 	});
 
+	it('records which Integrations a route rendered a Component of as static HTML, and not an Island Host', async () => {
+		const appConfig = createMockAppConfig();
+		const file = path.resolve('/app/pages/static-and-island.tsx');
+		const Page = (() => 'page') as EcoComponent;
+		Page.config = { identity: { id: 'page', file, integration: 'test-renderer' } };
+		const staticFile = path.resolve('/app/components/static.tsx');
+		const Static = (() => '<p>static</p>') as EcoComponent;
+		Static.config = { identity: { id: 'static', file: staticFile, integration: 'islands' } };
+		const renderer = new TestIntegrationRenderer({
+			appConfig,
+			assetProcessingService: testAssetService,
+			hooks: {
+				renderComponent: async (input) => ({
+					html: '<b>island</b>',
+					canAttachAttributes: true,
+					integrationName: 'islands',
+					...(input.props.island ? { rootAttributes: { 'data-eco-island': '' } } : {}),
+				}),
+			},
+		});
+		renderer.PageModule = { default: Page };
+		renderer.HtmlTemplate = (() => 'html') as EcoComponent<HtmlTemplateProps>;
+		const renders = requireAppRuntime(appConfig).staticComponentRenders;
+
+		renderer.RenderBodyFactory = async () => {
+			await renderer.renderComponent({ component: Static, props: { island: true } });
+			return '<html><body>ok</body></html>';
+		};
+		await renderer.execute({ file, params: {}, query: {} });
+		expect(renders.rendersStatically(file, 'islands', () => true)).toBe(false);
+
+		renderer.RenderBodyFactory = async () => {
+			await renderer.renderComponent({ component: Static, props: {} });
+			return '<html><body>ok</body></html>';
+		};
+		await renderer.execute({ file, params: { slug: 'b' }, query: {} });
+		const files: Array<string | undefined> = [];
+		expect(
+			renders.rendersStatically(file, 'islands', (componentFile) => {
+				files.push(componentFile);
+				return true;
+			}),
+		).toBe(true);
+		expect(files).toEqual([staticFile]);
+	});
+
 	it('keeps a separate client plan for each finished route render and an explicit view', async () => {
 		const seen = new Set<string>();
 		const declare = (file: string) => {

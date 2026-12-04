@@ -383,6 +383,10 @@ export class HmrManager implements IHmrManager {
 		return [...this.strategies].sort((left, right) => right.priority - left.priority);
 	}
 
+	public appliesInPlaceOnForeignPages(filePath: string): boolean {
+		return this.selectChangeStrategy(filePath).appliesInPlaceOnForeignPages(filePath);
+	}
+
 	private selectChangeStrategy(filePath: string): HmrStrategy {
 		const strategy = this.getStrategiesByPriority().find((candidate) => {
 			try {

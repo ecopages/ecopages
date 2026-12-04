@@ -49,6 +49,7 @@ import { HttpError } from '../../errors/http-error.ts';
 import { DependencyResolverService } from '../page-loading/dependency-resolver.ts';
 import { PageModuleLoaderService } from '../page-loading/page-module-loader.ts';
 import { getComponentIdentity } from '../../eco/component-identity.ts';
+import type { StaticComponentRender } from './static-component-renders.ts';
 import { isDynamicPage } from '../../eco/page-data-hooks.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
 import { createLiteralPageDeclarationError, isPageDeclaredIn, isUnattributedPage } from '../page-declaration.ts';
@@ -72,7 +73,11 @@ import {
 	getComponentRenderContext,
 	runWithComponentRenderContext,
 } from '../../eco/component-render-context.ts';
-import { createRenderSession, type RouteRenderContextState } from './foreign-child/render-session.ts';
+import {
+	createRenderSession,
+	type RenderSession,
+	type RouteRenderContextState,
+} from './foreign-child/render-session.ts';
 import {
 	RouteRenderOrchestrator,
 	type PlannedRoutePreparation,
@@ -122,7 +127,7 @@ import {
 	resolvePageLayoutComponents,
 	resolveRenderLayouts,
 } from './document-shell/layout-shell-props.service.ts';
-import { stampIslandHost } from '../../islands/island-host.ts';
+import { ECO_ISLAND_HOST_ATTRIBUTE, stampIslandHost } from '../../islands/island-host.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { prepareAssetDependencies } from '../../assets/asset-processing-service/asset-processing.service.ts';
 import { isBundleableScript } from '../../assets/asset-processing-service/bundleable-script.ts';
@@ -339,6 +344,26 @@ type PlannedRoute = {
 	deliveredStylesheets: string[];
 };
 
+/**
+ * Records in the active render session that `input` rendered `result` as static HTML, unless it is an Island Host,
+ * and returns it.
+ *
+ * @remarks
+ * Every Component another Integration renders on a Page passes here, the Html template and nested foreign
+ * Components included, so the session knows what a route showed as server HTML only (`StaticComponentRenders`).
+ */
+function recordStaticRender(input: ComponentRenderInput, result: ComponentRenderResult): ComponentRenderResult {
+	const session = getComponentRenderContext<RouteRenderContextState>()?.renderState?.session;
+	if (session && result.rootAttributes?.[ECO_ISLAND_HOST_ATTRIBUTE] === undefined) {
+		const componentFile = getComponentIdentity(input.component)?.file;
+		session.staticRenders.set(`${result.integrationName}:${componentFile ?? ''}`, {
+			integrationName: result.integrationName,
+			componentFile,
+		});
+	}
+	return result;
+}
+
 /** The stylesheets every route that bundles a script delivers, by the script's declared dependency key. */
 function intersectStylesheetsByScript(
 	routes: ReadonlyArray<{ scripts: readonly AssetDefinition[]; stylesheets: readonly string[] }>,
@@ -551,14 +576,14 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		};
 	}
 
-	private async runInRenderSession<T>(run: () => Promise<T>): Promise<T> {
+	private async runInRenderSession<T>(run: (session: RenderSession) => Promise<T>): Promise<T> {
 		const session = createRenderSession();
 		const { value } = await runWithComponentRenderContext(
 			{
 				currentIntegration: this.name,
 				renderState: { session },
 			},
-			run,
+			() => run(session),
 		);
 		return value;
 	}
@@ -1225,18 +1250,37 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		await this.ensureIntegrationRuntimeActivated();
 		const remoteResult = await this.renderRemote(options);
 		if (remoteResult) {
+			this.recordStaticComponentRenders(options, null);
 			return remoteResult;
 		}
 
-		return this.runInRenderSession(async () => {
+		return this.runInRenderSession(async (session) => {
 			const renderOptions = await this.prepareRenderOptions(options, planned);
 			const renderState = getComponentRenderContext<RouteRenderContextState>()?.renderState;
 			if (renderState) {
 				renderState.pageClientPlan = renderOptions.pageClientPlan;
 				renderState.preparedGraphComponents = renderOptions.preparedGraphComponents;
 			}
-			return this.routeRenderOrchestrator.executePrepared(renderOptions, this);
+			const result = await this.routeRenderOrchestrator.executePrepared(renderOptions, this);
+			this.recordStaticComponentRenders(options, [...session.staticRenders.values()]);
+			return result;
 		});
+	}
+
+	/**
+	 * Records the Components this render of the route showed as static HTML, or `null` when it rendered in another
+	 * thread, in development, where planning reads them (`StaticComponentRenders`).
+	 */
+	private recordStaticComponentRenders(
+		options: RouteRendererOptions,
+		renders: readonly StaticComponentRender[] | null,
+	): void {
+		if (isProductionRuntime()) return;
+		requireAppRuntime(this.appConfig).staticComponentRenders.record(
+			options.file,
+			JSON.stringify([options.params ?? {}, options.query ?? {}]),
+			renders,
+		);
 	}
 
 	protected async renderRemote(_options: RouteRendererOptions): Promise<RouteRenderResult | undefined> {
@@ -1687,6 +1731,10 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * framework-specific rendering or hydration metadata.
 	 */
 	async renderComponent(input: ComponentRenderInput): Promise<ComponentRenderResult> {
+		return recordStaticRender(input, await this.renderComponentOutput(input));
+	}
+
+	private async renderComponentOutput(input: ComponentRenderInput): Promise<ComponentRenderResult> {
 		const renderHook = this.integrationHooks.renderComponent;
 		if (renderHook) {
 			const resolvedRender = await this.resolveQueuedForeignChildren(input, await renderHook(input));

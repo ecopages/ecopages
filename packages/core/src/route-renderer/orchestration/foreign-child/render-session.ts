@@ -1,4 +1,5 @@
 import type { PageClientPlan } from '../ownership-graph/page-client-plan.ts';
+import type { StaticComponentRender } from '../static-component-renders.ts';
 
 /**
  * Mutable state for one route or view render.
@@ -10,6 +11,8 @@ import type { PageClientPlan } from '../ownership-graph/page-client-plan.ts';
  */
 export type RenderSession = {
 	rendererCache: Map<string, unknown>;
+	/** The Components this render showed as static HTML, outside an Island Host, by Integration and file. */
+	staticRenders: Map<string, StaticComponentRender>;
 };
 
 /** Renderer-owned state attached to an active Eco component render context. */
@@ -23,5 +26,6 @@ export type RouteRenderContextState = {
 export function createRenderSession(): RenderSession {
 	return {
 		rendererCache: new Map(),
+		staticRenders: new Map(),
 	};
 }

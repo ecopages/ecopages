@@ -154,6 +154,23 @@ Public packages are a **fixed** group: they always share one version. The Publis
 
 How versioning works: [`.changeset/README.md`](.changeset/README.md).
 
+### Canary builds
+
+Every push to `next` whose CI run passes publishes all public packages under the `canary` dist-tag, built by CI with provenance. The version is the next version the pending changesets calculate, then `-canary-`, the UTC date and time, and the short commit, for example `0.11.0-canary-20261204221742-f6ee2ce`. `latest` is never touched. A push to `next` with no pending changeset publishes no canary.
+
+Install one, and pin the exact version when you need a reproducible result:
+
+```bash
+pnpm add ecopages@canary @ecopages/core@canary
+pnpm add ecopages@0.11.0-canary-20261204221742-f6ee2ce
+```
+
+Add the other `@ecopages/*` packages you use at `@canary` too, so they resolve to the same build. Peer ranges on `@ecopages/jsx` and `@ecopages/radiant` do not accept prerelease versions of those packages, so installing a Radiant canary next to an ecopages canary needs an override or an exact version.
+
+The canary of the release commit is the release candidate. Before opening the release PR from `next` into `main`, verify that canary, not local tarballs: install it in schema-engine and run its tests, and run the packed templates and the apps (ecoshop, eco-commerce, electrobun) on it. Name the commit in the release PR and merge nothing into `next` between the check and the release. The release builds the same commit again and publishes the real version; the canary tarballs are not promoted.
+
+`pnpm canary:dry-run` shows what a canary would publish without publishing it; see [CI gate](apps/docs/src/content/dev/benchmarks-and-ci.mdx).
+
 ## Embracing Simplicity with a Side of Verbosity
 
 In our quest to simplify, we've made choices that sometimes lead to more verbose code. By being a bit more explicit in our code, we aim to peel back the layers of "magic" that often obscure what's happening in many modern technologies. We believe this clarity not only aids in learning but also in debugging and customizing your projects. It's all about striking the right balance between simplicity and control.

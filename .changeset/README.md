@@ -25,9 +25,13 @@ These files must name the same production line. Editing only this README does no
 | File                                                                                   | Role                                                                                                 |
 | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | [`config.json`](./config.json) `baseBranch`                                            | Branch Changesets diffs against when assembling a release.                                           |
-| [`.github/workflows/publish.yml`](../.github/workflows/publish.yml) `on.push.branches` | Pushes that run versioning and publish. Production is `main` only.                                   |
+| [`.github/workflows/publish.yml`](../.github/workflows/publish.yml) `on.push.branches` | Pushes that run versioning and publish. Production is `main`; `next` runs the canary jobs only.      |
 | `pnpm run changeset:version`                                                           | Version Packages command: `changeset version`, then sync root `package.json` to the CLI version.     |
 | [`pre.json`](./pre.json)                                                               | Present in pre mode (`mode: pre`) or while exiting it (`mode: exit`). Delete after a stable version. |
+
+## Canary builds
+
+A push to `next` with CI green publishes every public package under the `canary` dist-tag, versioned in CI only with `changeset version --snapshot canary` and never committed. `snapshot.useCalculatedVersion` and `snapshot.prereleaseTemplate` in `config.json` give `<next version>-canary-<UTC datetime>-<short commit>`. With no changeset pending, `changeset version --snapshot` exits with "No unreleased changesets found" and the job publishes nothing. Pre mode and snapshots cannot be combined, so `pre.json` must not exist on `next`. Install lines and the release-candidate rule are in the root [README](../README.md#canary-builds).
 
 ## Pre mode
 

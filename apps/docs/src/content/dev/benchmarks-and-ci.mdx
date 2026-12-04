@@ -16,6 +16,9 @@ sources:
   - scripts/benchmark-docs-dev.mjs
   - .github/workflows/pr-stats.yml
   - .github/workflows/ci.yml
+  - .github/workflows/publish.yml
+  - scripts/canary.ts
+  - .changeset/config.json
 ---
 
 # Benchmarks and CI
@@ -87,3 +90,28 @@ sequenceDiagram
 ## CI gate
 
 The suites and what each job runs are described in [Testing](/dev/testing). `ci.yml` runs on every pull request and on pushes to `next` and `main`. The `fast` job runs `pnpm run test:ci:fast` (ignore, template, lint, format, typecheck and unit checks), then builds every template and recipe fixture. The `windows` job typechecks, runs the production smoke start and the unit suites on Windows. Playwright runs in four shards behind one `e2e` job that fails if a shard failed, and docs end-to-end tests run only when docs inputs changed.
+
+## Canary publish
+
+`publish.yml` publishes from two branches. A push to `main` is the release: the `publish` job tests, then versions and publishes through Changesets. A push to `next` runs two jobs and never `publish`, and each is guarded on `github.ref`, so a pull request or a fork cannot reach them:
+
+```mermaid
+flowchart TD
+  P["push to next"] --> G["canary-gate: wait for the ci.yml run of the commit"]
+  G -->|"CI failed or cancelled"| X["no canary"]
+  G -->|"CI green"| C["canary: queued behind a running publish"]
+  C --> N{"changeset pending?"}
+  N -->|"no"| S["skip, say so in the job summary"]
+  N -->|"yes"| V["changeset version --snapshot canary"]
+  V --> B["build dist, stamp publishConfig.directory"]
+  B --> K["canary.ts check"]
+  K --> U["changeset publish --tag canary --no-git-tag, with provenance"]
+```
+
+The gate waits for the CI run of the same commit with `gh run watch --exit-status` instead of listening for the CI workflow with `workflow_run`, because `workflow_run` only fires for a workflow file on the default branch, which is `main`; the canary has to work from `next`. On a push, CI is the end-to-end shards, plus the docs end-to-end tests when docs inputs changed; the unit and lint gate ran on the pull request. A newer push cancels a waiting gate (`cancel-in-progress: true`), since only the newest commit needs a canary. The `canary` job uses its own queued group with `cancel-in-progress: false` instead: cancelling it halfway through `changeset publish` would leave `canary` pointing at a mix of two builds. A newer push replaces a run that is still waiting, never one that has started to publish.
+
+Both jobs stay in `publish.yml` because each package's npm trusted publisher names that workflow file. npm validates the workflow file name, not the job or the trigger, so another job in the same file publishes with the existing registration, while a new file would need every package registered again.
+
+`snapshot.useCalculatedVersion` makes the version the next one the pending changesets calculate, and `prereleaseTemplate` `{tag}-{datetime}-{commit-short}` adds the UTC date and the commit. The datetime is fixed-width and comes first, so semver orders canaries of one release by publish time. The fixed group moves all 16 packages to one version. `workspace:*` ranges stay in the source manifests, and `build-npm-packages.ts` rewrites them to that exact version in each `dist/package.json`, so `ecopages@canary` and `@ecopages/core@canary` resolve to one build. The snapshot version exists only in the CI checkout.
+
+`changeset publish` publishes every package whose version is not on npm, so `scripts/canary.ts check` runs before it and fails unless all packages share one canary version, publish from `dist`, and depend on each other at exactly that version. A skipped snapshot step then cannot push a stable version under `canary`. `pnpm canary:dry-run` runs the whole sequence in a clean checkout and restores it: it versions, builds, checks, runs `changeset publish --tag canary --no-git-tag` against a stand-in `pnpm` that records the calls and publishes nothing, then runs `npm publish --dry-run --tag canary` from each `dist` and compares the tag and version. It needs `GITHUB_TOKEN` (`GITHUB_TOKEN=$(gh auth token) pnpm canary:dry-run`), because `changeset version` reads pull request links from the GitHub API for the changelog.

@@ -100,6 +100,7 @@ export class ThemeToggle extends RuiCycleToggleElement {
 		const effective = isDark ? 'dark' : 'light';
 		document.documentElement.setAttribute('data-theme', effective);
 		document.documentElement.classList.toggle('dark', isDark);
+		document.documentElement.classList.toggle('light', !isDark);
 	}
 }
 

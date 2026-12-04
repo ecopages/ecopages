@@ -54,10 +54,12 @@ Starts the development server.
 - Enables **Hot Module Replacement (HMR)**.
 - Enables file watching for automatic reloads.
 - Uses `http://localhost:3000` by default (unless overridden).
+- Builds `app.ts` and the modules it imports before it runs them, and each route on its first request, so `app.ts`, Pages and Endpoints share one instance of each server module, as in production.
+- Applies an edit to a module only routes import without a restart; an edit to `app.ts`, a module it imports, the config or a `.env` file restarts the server.
 
 ### `dev:watch`
 
-Starts the development server with restart-on-change behavior.
+Starts the development server with restart-on-change behavior: every change to a server module restarts it, instead of being applied in place.
 
 ### `build`
 
@@ -70,7 +72,7 @@ Generates the production build of your project.
 - Writes public files to `dist/client/` and private server files, when needed, to `dist/server/` under the configured output directory.
 - Strips development-only code.
 - Empties the configured output directory and renders every Page from source on each run; the command takes no option to reuse earlier output.
-- By default, exits with status 1 after exporting the remaining pages if a Page fails to render. Pass `--keep-going` to retain the earlier log-and-continue behavior.
+- Fails before bundling the server entry if a Filesystem Page cannot load. If a Page fails later during rendering, the build exports the remaining pages and exits with status 1. Pass `--keep-going` to log render failures and continue.
 
 ### `preview`
 
@@ -82,7 +84,7 @@ Builds your project and starts a local production server for testing.
 
 ### `start`
 
-Starts the production server using the existing build. It needs a server bundle, and only apps that register API or WebSocket handlers or have endpoint files build one. A static-only app has no server bundle, so `start` stops and says so when `dist/client/` (or the selected `--dist-dir` output's `client/`) holds built HTML; serve it with `preview`, or deploy `dist/client/` to a static host. `start` does not read `distDir` from `eco.config.ts`. It runs the only `<dir>/server/manifest.json` one level below the app root, including dot-prefixed output directories such as `.output`. With none it asks you to run `ecopages build`, and with several it fails and lists them. Pass `--dist-dir <dir>` to choose one, which is also needed for a nested output such as `out/web` or a symlinked directory. An app that builds several outputs, such as `dist-<scope>` per build target, therefore needs `--dist-dir` for a plain `start`.
+Starts the production server using the existing build. It needs a server bundle, and only apps that register API or WebSocket handlers, have endpoint files, or have a Page that needs a server (`cache: 'dynamic'`, a revalidating `cache` or middleware, or the app default `cache.defaultStrategy` is dynamic or revalidating) build one. A static-only app has no server bundle, so `start` stops and says so when `dist/client/` (or the selected `--dist-dir` output's `client/`) holds built HTML; serve it with `preview`, or deploy `dist/client/` to a static host. `start` does not read `distDir` from `eco.config.ts`. It runs the only `<dir>/server/manifest.json` one level below the app root, including dot-prefixed output directories such as `.output`. With none it asks you to run `ecopages build`, and with several it fails and lists them. Pass `--dist-dir <dir>` to choose one, which is also needed for a nested output such as `out/web` or a symlinked directory. An app that builds several outputs, such as `dist-<scope>` per build target, therefore needs `--dist-dir` for a plain `start`.
 
 - Does not watch files for changes.
 - optimized for performance.

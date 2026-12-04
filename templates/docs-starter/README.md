@@ -10,7 +10,7 @@ An Ecopages docs site using `@ecopages/content-processor`, frontmatter-driven MD
 - [Building with Radiant UI](.agents/skills/radiant-ui/SKILL.md) ([hosted](https://radiant-ui.ecopages.app/skill/SKILL.md))
 - [Radiant reactive hosts](.agents/skills/radiant/SKILL.md) ([hosted](https://radiant.ecopages.app/skill/SKILL.md))
 
-Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framework. Generated docs for _this_ site are `/llms.txt` and `/docs-llm/<section>/<slug>.md` (see [LLM exports](#llm-exports)).
+Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framework. Generated docs for _this_ site are `/llms.txt` and `/docs/<section>/<slug>.md` (see [LLM exports](#llm-exports)).
 
 ## Structure
 
@@ -42,7 +42,7 @@ Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framew
 - `RuiBreadcrumb` — resolved server-side from `docsNav` and passed into the docs layout
 - Cycle theme toggle — system / light / dark, persisted in `localStorage`
 - Code block Copy buttons — handled by `src/layouts/base-layout/code-copy.ts`. The visible text reads Copy, then Copied or Try again for 1.2 s; the accessible name stays "Copy code". The result is announced through the visually hidden `role="status"` region that `BaseLayout` renders at the end of `<body>`, so it is present on every page after browser-router navigation
-- `CopyForLlm` — fetches `/docs-llm/<section>/<slug>.md` for the current page (path-derived; see LLM exports)
+- `CopyForLlm` — fetches `/docs/<section>/<slug>.md` for the current page (path-derived; see LLM exports)
 - Previous / next pagination across the flattened docs set, rendered on the server
 
 ### Code tabs
@@ -71,17 +71,15 @@ A fence labelled `mermaid` then becomes inline SVG that follows the light and da
 
 This template publishes an agent index; it is not a hosted API.
 
-| Surface                         | Role                                               |
-| ------------------------------- | -------------------------------------------------- |
-| `/llms.txt`                     | Index only (when-to-use, CLI, section links)       |
-| `/docs-llm/<section>/<slug>.md` | Raw MDX body for one exported page                 |
-| HTML `rel="alternate"`          | Advertises the markdown URL from the docs pathname |
+| Surface                     | Role                                               |
+| --------------------------- | -------------------------------------------------- |
+| `/llms.txt`                 | Index only (when-to-use, CLI, section links)       |
+| `/docs/<section>/<slug>.md` | Raw MDX body for one exported page                 |
+| HTML `rel="alternate"`      | Advertises the markdown URL from the docs pathname |
 
-`pnpm run generate:llms` runs before `dev` and `build`. `ContentScanner` reads `src/content/docs`; the script writes `src/public/llms.txt` and **replaces** `src/public/docs-llm/`. Deleted pages and `llms: false` entries are omitted from the index and removed from that tree.
+Route files serve the index and each Markdown twin in development and emit them during `ecopages build`. Set `llms: false` to omit a twin, its index entry, and its alternate link on the HTML Page.
 
 Absolute links in `llms.txt` use `configuredSiteOrigin()` in `src/lib/docs/site-meta.ts` — the same helper `eco.config.ts` sets as `baseUrl`. Set `ECOPAGES_BASE_URL` or change that helper. Do not hardcode a different origin only in `baseUrl`.
-
-HTML alternate tags and Copy for LLM do **not** read `llms`. After generate, an excluded page can still point at a markdown URL that is gone. Treat generator output as the fetch contract.
 
 `sitemap: { enabled: true, extraUrls: ['/llms.txt'] }` writes `sitemap.xml` during `ecopages build` / `preview` only. `ecopages dev` does not serve it.
 
@@ -91,7 +89,6 @@ HTML alternate tags and Copy for LLM do **not** read `llms`. After generate, an 
 pnpm install
 pnpm dev
 pnpm build
-pnpm run generate:llms
 pnpm test
 ```
 

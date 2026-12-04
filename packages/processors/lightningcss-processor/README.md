@@ -45,7 +45,7 @@ export default defineConfig({
 	processors: [
 		lightningCssProcessorPlugin({
 			...tailwindV4Preset({ referencePath: path.resolve(import.meta.dirname, 'src/styles/tailwind.css') }),
-			targets: ['chrome >= 111', 'safari >= 16.4'],
+			targets: ['chrome >= 112', 'safari >= 16.4'],
 		}),
 	],
 });
@@ -91,7 +91,7 @@ import { suffixNesting } from '@ecopages/lightningcss-processor/plugins/suffix-n
 
 lightningCssProcessorPlugin({
 	...tailwindV4Preset({ referencePath }),
-	targets: ['chrome >= 111', 'safari >= 16.4'],
+	targets: ['chrome >= 112', 'safari >= 16.4'],
 	plugins: [suffixNesting()],
 });
 ```

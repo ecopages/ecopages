@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { requireAppRuntime, type IClientBridge } from '@ecopages/core/integration';
 import { BuildQueue, GENERATED_BASE_PATHS } from '@ecopages/core/build';
@@ -612,6 +612,63 @@ order: 2
 
 		expect(await resolveServerModule()).toEqual({ path: compiledOutputs[1], external: true });
 		expect(compiledOutputs).toHaveLength(2);
+	});
+
+	test('inlines the generated /server module in a dev process whose server modules come from a server graph', async () => {
+		const rootDir = createTempRoot('ecopages-content-dev-server-graph-');
+		tempRoots.push(rootDir);
+		const contentDir = path.join(rootDir, 'src', 'content', 'docs');
+		fileSystem.ensureDir(contentDir);
+		fileSystem.write(
+			path.join(contentDir, 'intro.mdx'),
+			'---\ntitle: Intro\ndescription: Test\norder: 1\n---\n# Intro\n',
+		);
+		const plugin = createContentProcessorPlugin({ docs: { contentDir: 'content/docs' } });
+		const appConfig = await finalizeEcoPagesConfig({
+			rootDir,
+			baseUrl: 'http://localhost:3000',
+			processors: [plugin],
+		});
+		const compiled = vi.fn();
+		const adapter: BuildAdapter = {
+			async build() {
+				compiled();
+				return { success: false, logs: [] };
+			},
+			resolve: (specifier) => specifier,
+		};
+		appConfig.appRuntime!.buildAdapter = adapter;
+		appConfig.appRuntime!.buildQueue = new BuildQueue(adapter);
+		appConfig.appRuntime!.serverGraph = {
+			dir: path.join(rootDir, '.eco/server-graph/1'),
+			sourceConfig: path.join(rootDir, 'eco.config.ts'),
+		};
+		await setupContentProcessor(plugin, appConfig);
+		const resolvers: Array<{ filter: RegExp; callback: (args: { path: string }) => unknown }> = [];
+		await plugin
+			.plugins()
+			.find((candidate) => candidate.environments?.includes('server'))
+			?.setup({
+				onResolve(options, callback) {
+					resolvers.push({
+						filter: options.filter,
+						callback: callback as (args: { path: string }) => unknown,
+					});
+				},
+				onLoad() {},
+				module() {},
+				transform() {},
+				onEnd() {},
+				addWatchFile() {},
+				resolve: async () => undefined,
+			} as EcoBuildPluginBuilder);
+
+		const resolved = await resolvers
+			.find(({ filter }) => filter.test('ecopages:content/docs/server'))
+			?.callback({ path: 'ecopages:content/docs/server' });
+
+		expect(resolved).toEqual({ path: plugin.collectionServerModules.docs });
+		expect(compiled).not.toHaveBeenCalled();
 	});
 
 	test('resolves /component per graph: compiled server module on the server, browser loader in the Page Browser Graph', async () => {

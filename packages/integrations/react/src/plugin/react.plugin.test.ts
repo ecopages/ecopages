@@ -27,6 +27,18 @@ async function getMdxLoaderFilter(
 }
 
 describe('ReactPlugin', () => {
+	it('rejects a router adapter that still uses the generated-entry contract', () => {
+		const legacy = { name: 'old-router', importPath: '@old/router', components: {}, getRouterProps: () => '' };
+
+		expect(() => reactPlugin({ router: legacy as never })).toThrow(/adapter "old-router" has none/);
+	});
+
+	it('accepts a router adapter with a bootstrap', () => {
+		expect(() =>
+			reactPlugin({ router: { name: 'my-router', bootstrap: '@my/router/page-bootstrap' } }),
+		).not.toThrow();
+	});
+
 	it('supports direct construction with default public options', () => {
 		const plugin = reactPlugin();
 

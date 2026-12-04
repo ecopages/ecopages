@@ -6,7 +6,11 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { isEcopagesEnvEnabled } from '@ecopages/core/processor';
-import { loadProductionServerModules, missingProductionServerModuleError } from '@ecopages/core/build';
+import {
+	loadProductionServerModules,
+	missingProductionServerModuleError,
+	shouldBuildPagesUnifiedGraph,
+} from '@ecopages/core/build';
 import { requireAppRuntime } from '@ecopages/core/integration';
 import {
 	mergeProcessorOptions,
@@ -138,6 +142,7 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 					this.collectionServerCompiledModules,
 					(collectionName) => this.ensureCollectionServerArtifact(collectionName),
 					() => this.ensureCollectionsGenerated(),
+					() => this.inlinesServerModules(),
 				),
 				environments: ['server'],
 			},
@@ -581,6 +586,19 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 		if (!this.collectionServerCompiledModules[collectionName]) {
 			await this.ensureCollectionServerArtifact(collectionName);
 		}
+	}
+
+	/**
+	 * Whether the server modules of this process come from a server graph, so a collection's `/server` module is
+	 * inlined in the graph rather than compiled on its own.
+	 *
+	 * @remarks
+	 * The dev server graph sets `AppRuntime.serverGraph`, as `ecopages build` does; a production build that does not
+	 * run from one still inlines ({@link shouldBuildPagesUnifiedGraph}).
+	 */
+	private inlinesServerModules(): boolean {
+		if (shouldBuildPagesUnifiedGraph()) return true;
+		return this.context !== undefined && requireAppRuntime(this.context.config).serverGraph !== undefined;
 	}
 
 	/**

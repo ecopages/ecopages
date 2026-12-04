@@ -55,8 +55,8 @@ test('docsPageHeadLinks emits canonical and markdown alternate URLs', () => {
 		canonical: 'https://ecopages.app/',
 		markdownAlternate: null,
 	});
-	expect(docsPageHeadLinks('/docs/getting-started/introduction', origin)).toEqual({
-		canonical: 'https://ecopages.app/docs/getting-started/introduction',
-		markdownAlternate: 'https://ecopages.app/docs-llm/getting-started/introduction.md',
+	expect(docsPageHeadLinks('/docs/getting-started/nested/introduction', origin)).toEqual({
+		canonical: 'https://ecopages.app/docs/getting-started/nested/introduction',
+		markdownAlternate: 'https://ecopages.app/docs/getting-started/nested/introduction.md',
 	});
 });

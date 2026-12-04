@@ -15,6 +15,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
+import ts from 'typescript';
 import { afterEach, expect, test } from 'vitest';
 
 const repoRoot = path.fromFileUrl(new URL('../../../../', import.meta.url));
@@ -43,6 +44,41 @@ function findPackageDir(fromDir: string, name: string): string | undefined {
 	}
 }
 
+/**
+ * Compiles a copied workspace package to JavaScript in place, as the npm build publishes it.
+ *
+ * @remarks
+ * Core and the Ecopages packages stay external to the server graph, so the runtime loads them from `node_modules`,
+ * where Node strips no types: a published install ships them compiled. Each `.ts` module becomes a `.js` module with
+ * its relative imports renamed, and the manifest points at the `.js` files.
+ */
+function compileLikePublished(packageDir: string): void {
+	const compile = (dir: string): void => {
+		for (const entry of readdirSync(dir, { withFileTypes: true })) {
+			const file = path.join(dir, entry.name);
+			if (entry.isDirectory()) {
+				if (entry.name !== 'node_modules') compile(file);
+				continue;
+			}
+			if (!/\.m?ts$/u.test(entry.name) || entry.name.endsWith('.d.ts')) continue;
+			const { outputText } = ts.transpileModule(readFileSync(file, 'utf8'), {
+				fileName: file,
+				compilerOptions: {
+					module: ts.ModuleKind.ESNext,
+					target: ts.ScriptTarget.ES2022,
+					verbatimModuleSyntax: true,
+					rewriteRelativeImportExtensions: true,
+				},
+			});
+			writeFileSync(file.replace(/ts$/u, 'js'), outputText);
+			rmSync(file);
+		}
+	};
+	compile(packageDir);
+	const manifestPath = path.join(packageDir, 'package.json');
+	writeFileSync(manifestPath, readFileSync(manifestPath, 'utf8').replace(/(?<!\.d)\.(m?)ts"/gu, '.$1js"'));
+}
+
 function linkDirectory(linkPath: string, targetPath: string): void {
 	mkdirSync(path.dirname(linkPath), { recursive: true });
 	symlinkSync(path.relative(path.dirname(linkPath), targetPath), linkPath, 'dir');
@@ -57,7 +93,8 @@ function linkDirectory(linkPath: string, targetPath: string): void {
  * and sees its dependencies only as sibling symlinks, so Core's dependencies
  * are not reachable as bare specifiers from the app. This is the layout the
  * server output has to survive. Packages outside a `node_modules` folder copy
- * only their published `files`, like the published `@ecopages/*` packages.
+ * only their published `files`; the `@ecopages/*` ones are compiled to
+ * JavaScript, as they are published ({@link compileLikePublished}).
  * Native `.node` bindings are symlinked to the installed file instead of copied.
  * The build only loads them and never bundles them, and the OS vets every
  * newly written binary on its first load, which costs about half a second
@@ -90,6 +127,7 @@ function installIsolated(appDir: string, packages: Record<string, string>): void
 				},
 			});
 		}
+		if (isWorkspacePackage && name.startsWith('@ecopages/')) compileLikePublished(path.join(storeDir(name), name));
 		for (const binding of nativeBindings) {
 			const bindingPath = path.join(storeDir(name), name, binding);
 			mkdirSync(path.dirname(bindingPath), { recursive: true });
@@ -223,6 +261,7 @@ async function expectDeployServes(cwd: string, command: string, args: string[]):
 			VITEST: '',
 			NODE_ENV: 'production',
 			ECOPAGES_HOSTNAME: '127.0.0.1',
+			ECOPAGES_BASE_URL: 'http://127.0.0.1',
 			ECOPAGES_PORT: '0',
 		},
 		stdio: 'pipe',
@@ -464,6 +503,7 @@ async function serveMovedStyledApp(
 			VITEST: '',
 			NODE_ENV: 'production',
 			ECOPAGES_HOSTNAME: '127.0.0.1',
+			ECOPAGES_BASE_URL: 'http://127.0.0.1',
 			ECOPAGES_PORT: '0',
 		},
 		stdio: 'pipe',

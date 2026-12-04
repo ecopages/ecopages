@@ -2,6 +2,7 @@ import type { EcoComponentScriptEntry, EcoComponentStylesheetEntry } from '../..
 import type { AssetDefinition } from '../../assets/asset-processing-service/index.ts';
 import { AssetFactory } from '../../assets/asset-processing-service/index.ts';
 import { path } from '@ecopages/file-system/path';
+import { parseModuleSource } from '../../cache/module-parse-cache.ts';
 
 /** One declared stylesheet or eager script, with the key that dedupes it within a collection pass. */
 export type DeclaredAsset = { kind: 'stylesheet' | 'script'; key: string; asset: AssetDefinition };
@@ -10,6 +11,8 @@ type DeclareAssetEntriesOptions = {
 	stylesheetEntries: Array<string | EcoComponentStylesheetEntry>;
 	scriptEntries: Array<string | EcoComponentScriptEntry>;
 	componentDir: string;
+	/** The declaring file, as error messages name it. */
+	componentFile: string;
 	errors: { invalidStylesheetEntry: string; invalidScriptEntry: string };
 };
 
@@ -66,17 +69,53 @@ function declareStylesheet(
 	};
 }
 
+/**
+ * Fails an inline script that is not a classic script, or that imports.
+ *
+ * @remarks
+ * The script is written as authored and never bundled, so an import cannot resolve, and a module could not run
+ * before first paint. Oxc reports `import.meta` and a top-level `await` as syntax errors of a classic script, and
+ * reports the other module syntax and a dynamic `import()` in its module record.
+ */
+function assertClassicScript(
+	componentFile: string,
+	content: string,
+	attributes: Record<string, string> | undefined,
+): void {
+	const fail = (reason: string): never => {
+		throw new Error(
+			`[ecopages] ${componentFile}: an inline script declared with \`content\` ${reason}. It is written as a classic script as authored, so move code that imports or needs a module to a \`.script.ts\` file and declare it with \`src\`.`,
+		);
+	};
+	if (attributes && 'type' in attributes) fail('sets a `type` attribute, but it is always a classic script');
+	const { errors, module } = parseModuleSource(`${componentFile}.inline-script.js`, content, {
+		lang: 'js',
+		sourceType: 'script',
+	});
+	const [syntaxError] = errors;
+	if (syntaxError) fail(`is not a valid classic script (${syntaxError.message})`);
+	if (module.hasModuleSyntax) fail('uses `import` or `export`');
+	if (module.dynamicImports.length > 0) fail('calls `import()`');
+}
+
 function declareScript(
 	script: string | EcoComponentScriptEntry,
 	componentDir: string,
+	componentFile: string,
 	invalidEntry: string,
 ): DeclaredAsset {
 	const { src, content, attributes } = readEntry(script);
-	if (content) {
+	if (content !== undefined) {
+		if (src !== undefined) {
+			throw new Error(
+				`[ecopages] ${componentFile}: a script entry sets both \`src\` and \`content\`. Declare a file with \`src\`, or an authored classic script with \`content\`.`,
+			);
+		}
+		assertClassicScript(componentFile, content, attributes);
 		return {
 			kind: 'script',
 			key: `script:content:${content}:${JSON.stringify(attributes ?? {})}`,
-			asset: AssetFactory.createInlineContentScript({ position: 'head', content, bundle: false, attributes }),
+			asset: AssetFactory.createInlineScript({ content, attributes }),
 		};
 	}
 	if (!src) throw new Error(invalidEntry);
@@ -107,6 +146,6 @@ export function declareAssetEntries(options: DeclareAssetEntriesOptions): Declar
 		),
 		...options.scriptEntries
 			.filter((script) => !(isDependencyEntryObject(script) && 'lazy' in script && script.lazy))
-			.map((script) => declareScript(script, componentDir, errors.invalidScriptEntry)),
+			.map((script) => declareScript(script, componentDir, options.componentFile, errors.invalidScriptEntry)),
 	];
 }

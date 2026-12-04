@@ -48,7 +48,7 @@ export const GET = defineGet({
 
 The handler context below, schemas, middleware and `app.onError` work the same in both forms. See [Endpoint Files](/docs/server/endpoint-files) for the file rules, examples, and what the build and the server do with the files.
 
-Use an endpoint file when the URL should mirror the folder tree or the handler lives beside a Page; use `app.get()` / `app.add()` for groups with a shared prefix and shared middleware, or URLs that end in a static file extension.
+Use an endpoint file when the URL should mirror the folder tree or the handler lives beside a Page; use `app.get()` / `app.add()` for groups with a shared prefix and shared middleware. A URL with a literal file extension can be an endpoint file too.
 
 ## Handler Context
 
@@ -99,7 +99,7 @@ app.get(
 
 The `ApiHandlerContext` contains:
 
-- `request`: The incoming Fetch `Request` object.
+- `request`: The incoming Fetch `Request` object. On the Ecopages server (Node or Bun) its URL carries the `Host` the visitor sent, so `new URL(request.url).origin` is the address they used, while `app.fetch()` keeps the URL it is given; see [`trustProxy`](/docs/getting-started/configuration#request-url-and-proxies) for forwarded headers.
 	- Standard `Request` properties like `headers`, `method`, `url`, etc.
 	- Methods like `json()`, `text()`, `formData()` to parse the request body.
 - `params`: Route parameters parsed from the path (e.g., `:id` in `/api/users/:id`).
@@ -109,6 +109,25 @@ The `ApiHandlerContext` contains:
 - `query`: The parsed query parameters. With `schema.query`, the validated output, typed from the schema.
 - `headers`: The request headers validated by `schema.headers` and typed from it. Unset without a headers schema; read `request.headers` instead.
 - `services`: An object containing framework services like `cache`.
+
+### Same-origin requests
+
+Ecopages checks the origin of requests using unsafe methods before it runs route middleware or reads the body. `GET`, `HEAD`, `OPTIONS` and `QUERY` pass without an origin check.
+
+An exact `Origin` in the app's `csrf.trustedOrigins` list passes. Otherwise, `Sec-Fetch-Site` takes precedence when present and must be `same-origin` or `none`. With only `Origin`, it must equal the origin of the requested URL. With neither header, the request gets HTTP 403.
+
+Use `crossSite: 'allow-non-browser'` on a handler intended for clients that omit both headers, such as a webhook sender. The same option works in `app.post(path, handler, options)` and the other Explicit Route methods.
+
+```typescript
+export const POST = definePost({
+	crossSite: 'allow-non-browser',
+	handler: ({ request }) => handleSignedWebhook(request),
+});
+```
+
+`crossSite: false` disables the check for that handler. Setting `csrf: false` in `defineConfig` disables it for the whole app and is unsafe for routes that rely on browser credentials. Refused requests return HTTP 403 with `{ "error": "Cross-origin request refused" }`.
+
+The origin fallback uses the address accepted by [`allowedHosts`](/docs/getting-started/configuration#allowed-hosts). Behind a TLS-terminating proxy, set `trustProxy: { proto: true }` so the request URL uses the visitor's scheme.
 
 ### Accessing the Server Instance
 

@@ -46,12 +46,12 @@ Per collection, `regenerateCollectionModule` writes three files under the Proces
 
 `plugins()` returns one `server` plugin and the browser plugins (`environments: ['browser']`), declared separately so registration order cannot pick the wrong implementation.
 
-- Server: resolves all three specifiers. For `/server` and `/component` it first builds a compiled collection artifact, then externalizes it so Node loads one instance. In the unified production graph (`shouldBuildPagesUnifiedGraph()`) the generated files are inlined instead and emitted to `dist/server/`.
+- Server: resolves all three specifiers. When the process's server modules come from a server graph, under `ecopages dev` (the dev server graph, which sets `AppRuntime.serverGraph`) and in a production build (`shouldBuildPagesUnifiedGraph()`), `/server` and `/component` resolve to the generated file, which the graph inlines with every entry's MDX, so the collection shares the graph's instance of each module it imports; production emits them to `dist/server/`. A dev app the CLI did not launch has no server graph: for `/server` and `/component` it first builds a compiled collection artifact, then externalizes it so Node loads one instance.
 - Browser: resolves entries and `/component` to generated files on disk (not a virtual namespace, so relative MDX imports resolve), and omits `/server`. `createContentServerBoundaryPlugin` throws if `/server` is still reached, with a message to move the import into a server-only Page option.
 
 Every resolve awaits `ensureCollectionsGenerated()`, which `setup()` also calls. `setup()` and every resolve share one generation promise, so a build that starts before `setup()` waits for the generated modules instead of finding none. A failed generation is dropped so the next caller retries.
 
-The compiled artifact (`ensureCollectionServerArtifact`) is built lazily, single-flight per collection, because it bundles every entry's MDX. It is named from a hash of the generated file plus entry sources and the app module loader's development generation, and discarded when a source changes during the build.
+That compiled artifact (`ensureCollectionServerArtifact`) is built lazily, single-flight per collection, because it bundles every entry's MDX. It is named from a hash of the generated file plus entry sources and the app module loader's development generation, and discarded when a source changes during the build.
 
 ## Ownership at render time
 

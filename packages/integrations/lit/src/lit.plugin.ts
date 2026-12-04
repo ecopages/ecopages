@@ -16,7 +16,7 @@ import {
 	type StaticExportRelease,
 } from '@ecopages/core/integration';
 import { path } from '@ecopages/file-system/path';
-import { type AssetDefinition, AssetFactory } from '@ecopages/core/integration';
+import { type AssetDefinition, AssetFactory, requireAppRuntime } from '@ecopages/core/integration';
 import { LIT_PLUGIN_NAME } from './lit.constants.ts';
 import { ensureLitDomShim } from './dom-shim.ts';
 import { createLitRenderer, LitRenderer } from './lit-renderer.ts';
@@ -127,7 +127,7 @@ export class LitPlugin extends IntegrationPlugin {
 	 * prebuild runs, and a render that saw a half-started session would fail instead of rendering in-process.
 	 */
 	override async staticExport(context: StaticExportContext): Promise<StaticExportRelease> {
-		const configModulePath = context.appConfig.absolutePaths.config;
+		const configModulePath = context.appConfig.absolutePaths.configModule ?? context.appConfig.absolutePaths.config;
 		if (!configModulePath) {
 			throw new Error('[ecopages][lit] Lit static export requires appConfig.absolutePaths.config');
 		}
@@ -141,6 +141,7 @@ export class LitPlugin extends IntegrationPlugin {
 					distDir: path.resolve(context.appConfig.rootDir, context.appConfig.distDir),
 					workDir: context.appConfig.absolutePaths.workDir,
 				},
+				serverGraph: requireAppRuntime(context.appConfig).serverGraph,
 			});
 		} catch (error) {
 			await session.dispose();

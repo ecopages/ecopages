@@ -20,8 +20,17 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 	{
 		name: 'browser-router-e2e',
 		testMatch: 'e2e/fixtures/browser-router/**/*.test.e2e.ts',
-		testIgnore: 'e2e/fixtures/browser-router/hmr-soft-reload.dev.test.e2e.ts',
+		testIgnore: [
+			'e2e/fixtures/browser-router/hmr-soft-reload.dev.test.e2e.ts',
+			'e2e/fixtures/browser-router/cache-control.start.test.e2e.ts',
+		],
 		use: { ...chrome, baseURL: 'http://localhost:4002' },
+	},
+	{
+		name: 'browser-router-cache-control-start-e2e',
+		testMatch: 'e2e/fixtures/browser-router/cache-control.start.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/browser-router', serve: 'moved-start' } },
 	},
 	{
 		name: 'browser-router-hmr-dev-e2e',
@@ -115,7 +124,14 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 	{
 		name: 'endpoints-only-e2e',
 		testMatch: 'e2e/fixtures/endpoints-only/**/*.test.e2e.ts',
+		testIgnore: ['e2e/fixtures/endpoints-only/**/*.dev.test.e2e.ts'],
 		use: { ...chrome, baseURL: 'http://localhost:4621' },
+	},
+	{
+		name: 'endpoints-only-dev-e2e',
+		testMatch: 'e2e/fixtures/endpoints-only/**/*.dev.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/endpoints-only' } },
 	},
 	{
 		name: 'html-pages-e2e',
@@ -196,6 +212,27 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		use: { ...chrome, baseURL: 'http://localhost:4640' },
 	},
 	{
+		name: 'template-ecoshop-start-e2e',
+		testMatch: 'e2e/fixtures/templates/ecoshop.start.test.e2e.ts',
+		fullyParallel: false,
+		timeout: 120_000,
+		use: {
+			...chrome,
+			appOptions: {
+				source: 'templates/ecoshop',
+				serve: 'moved-start',
+				env: { SHOPIFY_WEBHOOK_SECRET: 'whsec-ecoshop-e2e' },
+			},
+		},
+	},
+	{
+		name: 'template-ecoshop-dev-e2e',
+		testMatch: 'e2e/fixtures/templates/ecoshop.dev.test.e2e.ts',
+		fullyParallel: false,
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'templates/ecoshop' } },
+	},
+	{
 		name: 'recipe-auth-gate-dev-e2e',
 		testMatch: 'e2e/fixtures/recipes/auth-gate.dev.test.e2e.ts',
 		timeout: 60_000,
@@ -229,6 +266,13 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		use: { ...chrome, baseURL: 'http://localhost:4643' },
 	},
 	{
+		name: 'template-eco-commerce-dev-e2e',
+		testMatch: 'e2e/fixtures/templates/eco-commerce*.dev.test.e2e.ts',
+		timeout: 60_000,
+		workers: 2,
+		use: { ...chrome, appOptions: { source: 'templates/eco-commerce' } },
+	},
+	{
 		name: 'react-router-preview-e2e',
 		testMatch: 'e2e/fixtures/react-router/persist-layouts.test.e2e.ts',
 		use: { ...chrome, baseURL: 'http://localhost:4004' },
@@ -236,6 +280,20 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 	{
 		name: 'browser-module-identity-dev-e2e',
 		testMatch: 'e2e/fixtures/react-router/browser-module-identity.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-router' } },
+	},
+	{
+		name: 'vendor-graph-reload-dev-e2e',
+		testMatch: 'e2e/fixtures/react-router/vendor-graph-version.test.e2e.ts',
+		grep: /reloads on connect/,
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-router' } },
+	},
+	{
+		name: 'vendor-graph-navigation-dev-e2e',
+		testMatch: 'e2e/fixtures/react-router/vendor-graph-version.test.e2e.ts',
+		grep: /full navigation/,
 		timeout: 60_000,
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-router' } },
 	},
@@ -273,6 +331,36 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		timeout: 60_000,
 		workers: 1,
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-direct-hmr' } },
+	},
+	{
+		name: 'module-identity-dev-e2e',
+		testMatch: 'e2e/fixtures/module-identity/**/*.test.e2e.ts',
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/module-identity' } },
+	},
+	{
+		name: 'module-identity-bun-dev-e2e',
+		testMatch: 'e2e/fixtures/module-identity/**/*.test.e2e.ts',
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/module-identity', runtime: 'bun' } },
+	},
+	{
+		name: 'module-identity-start-e2e',
+		testMatch: 'e2e/fixtures/module-identity/**/*.test.e2e.ts',
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/module-identity', serve: 'moved-start' } },
+	},
+	{
+		name: 'module-identity-bun-start-e2e',
+		testMatch: 'e2e/fixtures/module-identity/**/*.test.e2e.ts',
+		use: {
+			...chrome,
+			appOptions: { source: 'e2e/fixtures/module-identity', serve: 'moved-start', runtime: 'bun' },
+		},
+	},
+	{
+		name: 'react-direct-hmr-bun-parity-e2e',
+		testMatch: 'e2e/fixtures/react-direct-hmr/**/*.test.e2e.ts',
+		timeout: 60_000,
+		workers: 1,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-direct-hmr', runtime: 'bun' } },
 	},
 	{
 		name: 'imported-views-dev-e2e',

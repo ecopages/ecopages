@@ -22,6 +22,11 @@ export interface BuildDependencyGraph {
 	 */
 	entrypoints: Record<string, string[]>;
 	/**
+	 * Each module the build holds that a plugin provides, with the plugin's name: a `\0` virtual module it declared with
+	 * `module()`, or an id one of its `onResolve` callbacks resolved, an external one included.
+	 */
+	pluginModules?: Record<string, string>;
+	/**
 	 * Resolved paths of the entries whose own module the bundler detected as CommonJS.
 	 *
 	 * @remarks
@@ -173,10 +178,37 @@ export interface BuildOptions {
 	 * The dev transform server sets `false`: it compiles one module at a time and points the URL at its own module URL.
 	 */
 	workerEntries?: boolean;
+	/** Lets resolve hooks read and replace import attributes. */
+	importAttributes?: boolean;
 	/**
 	 * Builds each `ssr: true` script a declaration lists as an entry of the same build. Server builds only; defaults to `false`.
 	 */
 	ssrScriptEntries?: boolean;
+	/**
+	 * The stylesheets the Pages a browser build serves deliver: each of their Components' declared and discovered
+	 * CSS. With it, a CSS Module a script imports counts as reaching a Page only when it is listed.
+	 *
+	 * @remarks
+	 * The production browser build passes what planning collected from the Pages it builds for. Without it, the check
+	 * reads the discovery records the component meta transform made in this process, which a build that transforms
+	 * the declarations itself, or development, has.
+	 */
+	deliveredStylesheets?: readonly string[];
+	/**
+	 * The stylesheets every Page that loads an entry delivers, by the entry's file.
+	 *
+	 * @remarks
+	 * With it, a CSS Module must be delivered by every Page of every entry that reaches its importer, so one Page's
+	 * stylesheet never stands in for another's. An entry it does not list takes `deliveredStylesheets`.
+	 */
+	deliveredStylesheetsByEntry?: Readonly<Record<string, readonly string[]>>;
+	/**
+	 * Makes this build the server graph `ecopages start` runs: View References keyed on the server entry, one core
+	 * kept external, `createApp` and `loadEcoPagesConfig` bound to the graph, server Worker entries, and every module
+	 * emitted with its whole export signature.
+	 * Server builds with `preserveModules` only.
+	 */
+	serverGraph?: import('../rolldown/server-graph-plugins.ts').ServerGraphBuildOptions;
 	/**
 	 * Gives each installed package with at least `minSize` bytes of source in the build a chunk of its own, named
 	 * `vendor-<package>-[hash]`. Browser builds with code splitting only; off when unset.

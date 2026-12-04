@@ -140,7 +140,7 @@ function collectIntegrationScriptPlans(appConfig: EcoPagesAppConfig): GroupedGra
 			appConfig.rootDir,
 		).filter(isBundleableScript);
 		return bundledScripts.length > 0
-			? [{ integrationName: integration.name, bundledScripts, pageClientEntries: [] }]
+			? [{ integrationName: integration.name, bundledScripts, pageClientEntries: [], deliveredStylesheets: [] }]
 			: [];
 	});
 }

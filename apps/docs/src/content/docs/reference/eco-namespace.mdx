@@ -71,7 +71,7 @@ Named barrel re-exports (`export { Counter } from './counter'`) are followed for
 
 ## Component Patterns
 
-EcoPages provides a unified API for creating components and pages. A component is a plain function by default: discovery follows its CSS and component imports. Wrap it in `eco.component()` only when it needs browser scripts, `modules`, stylesheet attributes, an `integration` override, or rendering by another Integration. See [Components and layouts](/docs/recipes/components-and-layouts) for when to use each.
+EcoPages provides a unified API for creating components and pages. A component is a plain function by default: discovery follows its CSS and component imports. Wrap it in `eco.component()` only when it needs browser scripts, stylesheet attributes, an `integration` override, or rendering by another Integration. See [Components and layouts](/docs/recipes/components-and-layouts) for when to use each.
 
 ## Component Creation
 
@@ -112,7 +112,7 @@ While `eco.component()` is the default, there are specific scenarios where light
 
 ### Simple JSX Functions (Optimization)
 
-For purely presentational components (static UI) that **do not require** client-side scripts, you can use plain JSX functions, and they may import their own stylesheet. This is a performance optimization that avoids the overhead of a custom element wrapper and works especially well with utility-first CSS where styles are expressed inline through class names. Wrap a component in `eco.component()` only when it needs browser scripts, `modules`, stylesheet attributes, an `integration` override, or rendering by another Integration. Layouts use `eco.layout()` and the document shell uses `eco.html()`; every other component can be a plain function.
+For purely presentational components (static UI) that **do not require** client-side scripts, you can use plain JSX functions, and they may import their own stylesheet. This is a performance optimization that avoids the overhead of a custom element wrapper and works especially well with utility-first CSS where styles are expressed inline through class names. Wrap a component in `eco.component()` only when it needs browser scripts, stylesheet attributes, an `integration` override, or rendering by another Integration. Layouts use `eco.layout()` and the document shell uses `eco.html()`; every other component can be a plain function.
 
 ```tsx
 import type { PropsWithChildren } from '@/types';
@@ -130,7 +130,7 @@ export function Card({ children, className }: PropsWithChildren<{ className?: st
 - Components that only render HTML without scripts, or that import their own stylesheet (`import './card.css'`)
 - Zero runtime cost - just functions returning markup
 
-> **Note:** Use `eco.component()` only when it needs browser scripts, `modules`, stylesheet attributes, an `integration` override, or rendering by another Integration.
+> **Note:** Use `eco.component()` only when it needs browser scripts, stylesheet attributes, an `integration` override, or rendering by another Integration.
 
 ### Plain React Components (Integration)
 
@@ -165,7 +165,7 @@ export function Counter() {
 - Complex state logic within a single component
 - When you are already using the React integration
 
-> **Note:** Use `eco.component()` only when it needs browser scripts, `modules`, stylesheet attributes, an `integration` override, or rendering by another Integration.
+> **Note:** Use `eco.component()` only when it needs browser scripts, stylesheet attributes, an `integration` override, or rendering by another Integration.
 
 ### Comparison
 
@@ -284,7 +284,7 @@ export const Document = eco.html<JsxRenderable>({
 
 ### `eco.layout()`
 
-Creates a route layout component — a wrapper rendered around page content — for a layout that declares browser `scripts`, `modules`, stylesheet attributes, or an `integration` override. Any other layout is a plain function typed with `LayoutProps`:
+Creates a route layout component — a wrapper rendered around page content — for a layout that declares browser `scripts`, stylesheet attributes, or an `integration` override. Any other layout is a plain function typed with `LayoutProps`:
 
 ```tsx
 import type { LayoutProps } from '@ecopages/core';

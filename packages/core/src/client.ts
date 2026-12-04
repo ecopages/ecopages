@@ -1,3 +1,7 @@
+export { type HmrHandler, registerHmrHandler } from './hmr/client/hmr-handler-registry.ts';
+export { reportBuildError } from './hmr/client/build-error-presentation.ts';
+export { getHmrUpdateBatch } from './hmr/client/hmr-update-batch.ts';
+export { DEV_PAGE_REFETCH_HEADER } from './hmr/dev-page-refetch.ts';
 export { manageWindowScroll, type ManageWindowScrollOptions, type WindowScrollBehavior } from './client/scroll.ts';
 export {
 	applyViewTransitionNames,
@@ -6,6 +10,7 @@ export {
 	navigationHasNamedViewTransitions,
 } from './client/view-transitions.ts';
 export { ensurePageConfigLayouts } from './eco/page-layout-normalization.ts';
+export { isSameVendorGraph } from './router/client/vendor-graph-version.ts';
 export { type DefineDevToolOptions, defineDevTool } from './dev-toolbar/define-dev-tool.ts';
 export * from './dev-toolbar/build-error-contract.ts';
 export {
@@ -41,8 +46,11 @@ export {
 	recoverPendingNavigationHref,
 } from './router/client/link-intent.ts';
 export {
+	type FormNavigationDecision,
+	getFormNavigationDecision,
 	getLinkNavigationDecision,
 	getNavigableHrefFromClick,
+	getNavigableHrefFromSubmit,
 	isSamePageHashNavigationHref,
 	isSamePageHref,
 	shouldPrefetchLink,
@@ -78,5 +86,6 @@ export {
 	type NavigationHeadUpdate,
 	parseNavigationDocument,
 	prepareNavigationHead,
+	recordServerHead,
 	type ScriptActivation,
 } from './router/client/navigation-pipeline.ts';

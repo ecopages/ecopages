@@ -28,7 +28,7 @@ A handler can instead live in an endpoint file (`*.api.ts`, `.api.tsx`, `.api.js
 
 ## Starting the server
 
-Call `app.start()` after you register routes. It boots the server for the current CLI mode (`dev`, `preview`, `build`, or `start`).
+Call `app.start()` after you register routes. It boots the server for the current CLI mode (`dev`, `preview`, `build`, or `start`). `ecopages build` and `ecopages preview` fail when the entry finishes without calling it, for example behind a condition that does not hold under the CLI, since nothing was built.
 
 Pass an optional callback to run logic once the server can accept traffic. It receives `{ origin, routes }`; `origin` is the resolved base URL with no trailing slash.
 
@@ -134,19 +134,15 @@ Use `server` when a handler needs Node HTTP server state. `app.fetch()` does not
 
 ## Static Site Generation
 
-During static site generation, the server can still handle API requests, making it possible to generate static content from API responses:
+`ecopages build` renders Pages in its own process and starts no server, so a Page's `props` cannot reach the app's own API routes by URL during static site generation. Call the code behind the route instead, from a module both the handler and the Page import:
 
 ```tsx
 import { eco } from '@ecopages/core';
+import { listItems } from '../data/items';
 
 export default eco.page({
-	props: async ({ appConfig }) => {
-		const response = await fetch(`${appConfig.baseUrl}/api/data`);
-		const data = (await response.json()) as { items: string[] };
-
-		return { data };
-	},
-	render: ({ data }) => <pre>{JSON.stringify(data)}</pre>
+	props: async () => ({ items: await listItems() }),
+	render: ({ items }) => <pre>{JSON.stringify(items)}</pre>,
 });
 ```
 
@@ -176,10 +172,12 @@ The server includes built-in error handling:
 ```typescript
 app.get('/api/error', async () => {
 	throw new Error('Something went wrong');
-	// Will return a 500 response with error details in development
-	// and a safe error message in production
+	// Answers HTTP 500 with the plain text "Internal Server Error", in development and production alike,
+	// and logs the error with its stack on the server.
 });
 ```
+
+An `HttpError` keeps its own status, such as `HttpError.NotFound()` for a 404. To answer errors your way, register `app.onError`.
 
 ## WebSocket Support
 

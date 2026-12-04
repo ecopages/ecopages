@@ -2,6 +2,7 @@ import { path } from '@ecopages/file-system/path';
 import { RESOLVED_ASSETS_DIR } from '../../constants.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
 import { isProductionRuntime } from '../../utils/runtime.ts';
+import { escapeInlineScript, escapeScriptEnd } from '../../utils/html-escaping.ts';
 import { keepsLastGoodOutput, reportAssetFailure } from './last-good-output.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import type { EcoPagesAppConfig, IHmrManager } from '../../config/internal-types.ts';
@@ -15,22 +16,18 @@ import type {
 	ContentStylesheetAsset,
 	FileScriptAsset,
 	FileStylesheetAsset,
+	JsonScriptAsset,
 	NodeModuleScriptAsset,
 	ProcessedAsset,
 } from './assets.types.ts';
 import { deduplicateAssetDependencies, getAssetDependencyKey } from './asset-dependency-keys.ts';
-import {
-	ensureGroupedContentScriptsBundle,
-	partitionGroupedContentScriptDependencies,
-} from './grouped-content-bundles.ts';
+import { ensureGroupedScriptsBundle, partitionGroupedScriptDependencies } from './grouped-script-bundles.ts';
 import type { AssetProcessor } from './processor.interface.ts';
-import { materializeContentScriptAsset } from './materialize-content-script-asset.ts';
 import { clearPageCacheForPageScriptChange } from '../page-script-page-cache.ts';
 import type { AssetProcessingIntegration } from './asset-processing-integration.ts';
 import { finalizeProcessedAsset } from './finalize-processed-asset.ts';
 import { isBundleableScript } from './bundleable-script.ts';
 import {
-	ContentScriptProcessor,
 	ContentStylesheetProcessor,
 	FileScriptProcessor,
 	FileStylesheetProcessor,
@@ -51,7 +48,6 @@ type GroupedAssetProcessor<T extends AssetDefinition> = AssetProcessor<T> & {
 };
 
 type RegisteredAssetProcessor =
-	| GroupedAssetProcessor<ContentScriptAsset>
 	| GroupedAssetProcessor<FileScriptAsset>
 	| AssetProcessor<NodeModuleScriptAsset>
 	| AssetProcessor<ContentStylesheetAsset>
@@ -59,7 +55,6 @@ type RegisteredAssetProcessor =
 
 type AssetProcessorRecord = {
 	script: {
-		content?: GroupedAssetProcessor<ContentScriptAsset>;
 		file?: GroupedAssetProcessor<FileScriptAsset>;
 		'node-module'?: AssetProcessor<NodeModuleScriptAsset>;
 	};
@@ -69,16 +64,33 @@ type AssetProcessorRecord = {
 	};
 };
 
-function isContentScriptBundle(dependencies: AssetDefinition[]): dependencies is ContentScriptAsset[] {
-	return dependencies.every(
-		(dependency) => dependency.kind === 'script' && dependency.source === 'content' && dependency.groupedBundle,
-	);
-}
-
 function isFileScriptBundle(dependencies: AssetDefinition[]): dependencies is FileScriptAsset[] {
 	return dependencies.every(
 		(dependency) => dependency.kind === 'script' && dependency.source === 'file' && dependency.groupedBundle,
 	);
+}
+
+/** Whether `dep` is a content script, which is written into the document as it is. */
+function isContentScript(dep: AssetDefinition): dep is ContentScriptAsset | JsonScriptAsset {
+	return dep.kind === 'script' && dep.source === 'content';
+}
+
+/**
+ * The inline asset of a content script: an authored classic script or a data script.
+ *
+ * @remarks
+ * Nothing processes, caches or records it, in development or production, so `ecopages start` writes it from the
+ * declaration it reads, and a sealed ledger needs no entry for it.
+ */
+function toContentProcessedAsset(dep: ContentScriptAsset | JsonScriptAsset): ProcessedAsset {
+	return {
+		kind: 'script',
+		inline: true,
+		content: dep.attributes?.type === undefined ? escapeInlineScript(dep.content) : escapeScriptEnd(dep.content),
+		position: dep.position,
+		attributes: dep.attributes,
+		packageRole: dep.packageRole,
+	};
 }
 
 /** Names `dep` in an error message: its file or package path, else its name, else that it is inline content. */
@@ -111,7 +123,7 @@ export function prepareAssetDependencies(
 	rootDir: string,
 ): AssetDefinition[] {
 	const dedupedDeps = deduplicateAssetDependencies(deps, rootDir);
-	return ensureGroupedContentScriptsBundle(integration?.prepareAssetDependencies?.(dedupedDeps) ?? dedupedDeps);
+	return ensureGroupedScriptsBundle(integration?.prepareAssetDependencies?.(dedupedDeps) ?? dedupedDeps);
 }
 
 export class AssetProcessingService {
@@ -166,17 +178,11 @@ export class AssetProcessingService {
 	 * @param variant The asset source.
 	 * @param processor The processor to register.
 	 */
-	registerProcessor(kind: 'script', variant: 'content', processor: GroupedAssetProcessor<ContentScriptAsset>): void;
 	registerProcessor(kind: 'script', variant: 'file', processor: GroupedAssetProcessor<FileScriptAsset>): void;
 	registerProcessor(kind: 'script', variant: 'node-module', processor: AssetProcessor<NodeModuleScriptAsset>): void;
 	registerProcessor(kind: 'stylesheet', variant: 'content', processor: AssetProcessor<ContentStylesheetAsset>): void;
 	registerProcessor(kind: 'stylesheet', variant: 'file', processor: AssetProcessor<FileStylesheetAsset>): void;
 	registerProcessor(kind: AssetKind, variant: AssetSource, processor: RegisteredAssetProcessor): void {
-		if (kind === 'script' && variant === 'content') {
-			this.processors.script.content = processor as GroupedAssetProcessor<ContentScriptAsset>;
-			return;
-		}
-
 		if (kind === 'script' && variant === 'file') {
 			this.processors.script.file = processor as GroupedAssetProcessor<FileScriptAsset>;
 			return;
@@ -223,13 +229,19 @@ export class AssetProcessingService {
 		const preparedDeps = prepareAssetDependencies(deps, integration, this.config.rootDir);
 		const ledger = requireAppRuntime(this.config).processedAssets;
 		if (ledger.isSealed) {
-			return preparedDeps.map((dep) => this.requireRecordedAsset(dep));
+			return preparedDeps.map((dep) =>
+				isContentScript(dep) ? toContentProcessedAsset(dep) : this.requireRecordedAsset(dep),
+			);
 		}
 
 		fileSystem.ensureDir(path.join(this.config.absolutePaths.distDir, RESOLVED_ASSETS_DIR));
 		const prebuilt: ProcessedAsset[] = [];
 		const pending: AssetDefinition[] = [];
 		for (const dep of preparedDeps) {
+			if (isContentScript(dep)) {
+				prebuilt.push(toContentProcessedAsset(dep));
+				continue;
+			}
 			const asset = ledger.hasBrowserBuild && isBundleableScript(dep) ? this.lookupRecordedAsset(dep) : undefined;
 			if (asset) {
 				prebuilt.push(asset);
@@ -258,6 +270,7 @@ export class AssetProcessingService {
 		const processed = await this.processDependencies(deps, integration);
 		if (requireAppRuntime(this.config).processedAssets.isSealed) return processed;
 		return prepareAssetDependencies(deps, integration, this.config.rootDir).flatMap((dep) => {
+			if (isContentScript(dep)) return [toContentProcessedAsset(dep)];
 			const recorded = this.lookupRecordedAsset(dep);
 			return recorded
 				? [finalizeProcessedAsset(recorded, (asset) => this.resolveProcessedAssetSrcUrl(asset))]
@@ -303,7 +316,7 @@ export class AssetProcessingService {
 	private async processDependenciesParallel(deps: AssetDefinition[]): Promise<ProcessedAsset[]> {
 		const grouped = this.groupDependenciesByType(deps);
 		const groupPromises = Object.entries(grouped).map(async ([, typeDeps]) => {
-			const { groupedBundleDeps, ungroupedDeps } = partitionGroupedContentScriptDependencies(typeDeps);
+			const { groupedBundleDeps, ungroupedDeps } = partitionGroupedScriptDependencies(typeDeps);
 
 			const typePromises = ungroupedDeps.map((dep) =>
 				this.shareInFlight(this.getDependencyKey(dep), () => this.processUngroupedDependency(dep)),
@@ -403,8 +416,6 @@ export class AssetProcessingService {
 		switch (dep.kind) {
 			case 'script':
 				switch (dep.source) {
-					case 'content':
-						return this.processors.script.content?.process(dep);
 					case 'file':
 						return this.processors.script.file?.process(dep);
 					case 'node-module':
@@ -494,9 +505,6 @@ export class AssetProcessingService {
 	}
 
 	private runGroupedProcessor(deps: AssetDefinition[]): Promise<ProcessedAsset[]> | undefined {
-		if (isContentScriptBundle(deps)) {
-			return this.processors.script.content?.processGrouped?.(deps);
-		}
 		if (isFileScriptBundle(deps)) {
 			return this.processors.script.file?.processGrouped?.(deps);
 		}
@@ -649,10 +657,6 @@ export class AssetProcessingService {
 	 * asset is reused as is instead of hashing its source on every request.
 	 */
 	private getCachedAsset(dep: AssetDefinition, depKey: string): ProcessedAsset | null {
-		if (dep.kind === 'script' && dep.source === 'content') {
-			return this.getCachedContentScriptAsset(dep, depKey);
-		}
-
 		if (isProductionRuntime()) {
 			return this.cache.get(depKey)?.asset ?? null;
 		}
@@ -737,62 +741,16 @@ export class AssetProcessingService {
 	}
 
 	/**
-	 * @remarks
-	 * A bundled inline script keeps its code and no output file, so it is reused as cached.
-	 */
-	private getCachedContentScriptAsset(dep: ContentScriptAsset, depKey: string): ProcessedAsset | null {
-		const cachedInline = this.cache.get(depKey)?.asset;
-		if (cachedInline?.inline && !cachedInline.filepath && cachedInline.content !== undefined) {
-			return cachedInline;
-		}
-
-		const filepath = this.resolveCachedContentScriptFilepath(depKey);
-
-		if (!filepath) {
-			return null;
-		}
-
-		const cached = this.cache.get(depKey);
-		const materialized = materializeContentScriptAsset(dep, filepath);
-		const bundledSourceFilepaths = [
-			...new Set([
-				...(cached?.asset.bundledSourceFilepaths ?? []),
-				...(materialized.bundledSourceFilepaths ?? []),
-			]),
-		];
-		if (bundledSourceFilepaths.length > 0) {
-			materialized.bundledSourceFilepaths = bundledSourceFilepaths;
-		}
-		this.cache.set(depKey, {
-			asset: materialized,
-			sourceHash: cached?.sourceHash,
-		});
-		return materialized;
-	}
-
-	private resolveCachedContentScriptFilepath(depKey: string): string | undefined {
-		const cached = this.cache.get(depKey);
-		if (!cached?.asset.filepath) {
-			return undefined;
-		}
-
-		if (!fileSystem.exists(cached.asset.filepath)) {
-			this.cache.delete(depKey);
-			return undefined;
-		}
-
-		return cached.asset.filepath;
-	}
-
-	/**
 	 * Stores one processed asset in the dependency cache.
 	 *
 	 * @remarks
 	 * Clears the development HTML cache when a page-script asset is stored over an
 	 * existing entry under a new file path, because cached pages embed the previous URL. This
-	 * happens when a grouped bundle is rebuilt for a new member and re-emits its cached siblings.
+	 * happens when a grouped bundle is rebuilt for a new member and re-emits its cached siblings. An asset the dev
+	 * server resolved is not stored; see {@link ProcessedAsset.resolvedByDevServer}.
 	 */
 	private setCachedAsset(dep: AssetDefinition, depKey: string, asset: ProcessedAsset): void {
+		if (asset.resolvedByDevServer) return;
 		const previous = this.cache.get(depKey)?.asset;
 		const isPageScript = dep.packageRole === 'page-script';
 
@@ -881,15 +839,14 @@ export class AssetProcessingService {
 
 		service.registerProcessor(
 			'script',
-			'content',
-			new ContentScriptProcessor({ appConfig, getHmrManager: () => service.getHmrManager() }),
-		);
-		service.registerProcessor(
-			'script',
 			'file',
 			new FileScriptProcessor({ appConfig, getHmrManager: () => service.getHmrManager() }),
 		);
-		service.registerProcessor('script', 'node-module', new NodeModuleScriptProcessor({ appConfig }));
+		service.registerProcessor(
+			'script',
+			'node-module',
+			new NodeModuleScriptProcessor({ appConfig, getHmrManager: () => service.getHmrManager() }),
+		);
 
 		service.registerProcessor('stylesheet', 'content', new ContentStylesheetProcessor({ appConfig }));
 		service.registerProcessor('stylesheet', 'file', new FileStylesheetProcessor({ appConfig }));

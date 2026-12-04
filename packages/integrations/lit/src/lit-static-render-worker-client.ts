@@ -1,9 +1,9 @@
 import { Worker } from 'node:worker_threads';
-import { path } from '@ecopages/file-system/path';
 import type { PageParams, PageQuery } from '@ecopages/core';
 import { fromLitStaticRenderErrorMessage } from './lit-static-render-error.ts';
 import type {
 	LitStaticRenderResult,
+	LitStaticRenderWorkerInitMessage,
 	LitStaticRenderWorkerRequestMessage,
 	LitStaticRenderWorkerResponseMessage,
 } from './lit-static-render-protocol.ts';
@@ -16,20 +16,11 @@ type PendingRender = {
 const workerShutdownTimeoutMs = 30_000;
 const workerExitTimeoutMs = 1_000;
 
-/**
- * @remarks
- * The package export keeps the worker in `@ecopages/lit` under `node_modules`
- * after production emit, instead of a sibling of the bundled file in
- * `dist/server/`.
- */
-function resolveLitStaticRenderWorkerUrl(): URL {
-	return new URL(import.meta.resolve('@ecopages/lit/static-render-worker'));
-}
-
 export class LitStaticRenderWorkerClient {
 	private readonly configModulePath: string;
 	private readonly runtimeOrigin: string;
 	private readonly directories: { distDir: string; workDir: string };
+	private readonly serverGraph: LitStaticRenderWorkerInitMessage['serverGraph'];
 	private worker: Worker | null = null;
 	private workerExitPromise: Promise<number> | null = null;
 	private workerExitCode: number | null = null;
@@ -42,14 +33,17 @@ export class LitStaticRenderWorkerClient {
 		configModulePath,
 		runtimeOrigin,
 		directories,
+		serverGraph,
 	}: {
 		configModulePath: string;
 		runtimeOrigin: string;
 		directories: { distDir: string; workDir: string };
+		serverGraph?: LitStaticRenderWorkerInitMessage['serverGraph'];
 	}) {
 		this.configModulePath = configModulePath;
 		this.runtimeOrigin = runtimeOrigin;
 		this.directories = directories;
+		this.serverGraph = serverGraph;
 	}
 
 	private rejectPending(error: Error): void {
@@ -59,13 +53,21 @@ export class LitStaticRenderWorkerClient {
 		this.pending.clear();
 	}
 
+	/**
+	 * Starts the worker from the module next to this one.
+	 *
+	 * @remarks
+	 * `@ecopages/lit` stays external to the server graph, so the worker starts from the installed package, never from
+	 * an entry of the graph, and loads the config the init message names: during `ecopages build`, the config graph's
+	 * copy (`absolutePaths.configModule`). The graph record in the message makes it read the graph's module map.
+	 */
 	async start(): Promise<void> {
 		if (this.readyPromise) {
 			return this.readyPromise;
 		}
 
 		this.readyPromise = new Promise<void>((resolveReady, rejectReady) => {
-			const worker = new Worker(resolveLitStaticRenderWorkerUrl(), {
+			const worker = new Worker(new URL('./lit-static-render-worker.ts', import.meta.url), {
 				execArgv: [...process.execArgv],
 				env: {
 					...process.env,
@@ -145,6 +147,7 @@ export class LitStaticRenderWorkerClient {
 				configModulePath: this.configModulePath,
 				runtimeOrigin: this.runtimeOrigin,
 				directories: this.directories,
+				serverGraph: this.serverGraph,
 			};
 			worker.postMessage(initMessage);
 		});
@@ -240,5 +243,3 @@ export class LitStaticRenderWorkerClient {
 		if (shutdownError) throw shutdownError;
 	}
 }
-
-export const litStaticRenderWorkerEntryPath = path.fromFileUrl(resolveLitStaticRenderWorkerUrl());

@@ -11,7 +11,6 @@ import type { PlannedRouteInstance } from '../route-renderer/orchestration/integ
 import type { AssetDefinition, ProcessedAsset } from '../assets/asset-processing-service/assets.types.ts';
 import { AssetFactory } from '../assets/asset-processing-service/asset.factory.ts';
 import { APP_BROWSER_CLIENT_BUNDLE_ID } from '../assets/asset-processing-service/app-browser-client-bundle.ts';
-import { packagePageDependencies } from '../route-renderer/page-loading/page-dependency-bundling.ts';
 import {
 	PRODUCTION_ASSET_LEDGER_FILENAME,
 	writeProductionAssetLedger,
@@ -88,7 +87,7 @@ function createPlanningRenderer(plan: GroupedGraphBuildPlan, events: string[] = 
 }
 
 function createPlan(integrationName: string): GroupedGraphBuildPlan {
-	return { integrationName, bundledScripts: [], pageClientEntries: [] };
+	return { integrationName, bundledScripts: [], pageClientEntries: [], deliveredStylesheets: [] };
 }
 
 /** Adds an Integration without global scripts whose resolution appends `resolve` to `events`. */
@@ -289,26 +288,16 @@ test('restoreProductionBrowserBuild restores a non-React build moved to another 
 	temporaryRoots.push(parentDir);
 	const buildRoot = path.join(parentDir, 'built-here');
 	const startRoot = path.join(parentDir, 'started-there');
-	const memberFiles = ['src/a.script.ts', 'src/b.script.ts'];
+	const memberFiles = ['src/a.script.ts'];
 	for (const file of memberFiles) writeFile(path.join(buildRoot, file));
-	/** The Page script route preparation bundles, named into its grouped bundle as ecopages-jsx does. */
-	const pageScriptUnder = (rootDir: string): AssetDefinition => {
-		const [pageScript] = packagePageDependencies(
-			memberFiles.map((file) =>
-				AssetFactory.createFileScript({
-					filepath: path.join(rootDir, file),
-					position: 'head',
-					attributes: { type: 'module', defer: '' },
-				}),
-			),
-			'ecopages-jsx',
-			true,
-			rootDir,
-		);
-		assert.ok(pageScript?.kind === 'script' && pageScript.source === 'content' && 'name' in pageScript);
-		const entryName = String(pageScript.name);
-		return { ...pageScript, groupedBundle: { id: APP_BROWSER_CLIENT_BUNDLE_ID, entryName } };
-	};
+	/** The Page script route preparation bundles, an entry of the app-wide browser build. */
+	const pageScriptUnder = (rootDir: string): AssetDefinition =>
+		AssetFactory.createFileScript({
+			filepath: path.join(rootDir, memberFiles[0]!),
+			position: 'head',
+			attributes: { type: 'module', defer: '' },
+			groupedBundle: { id: APP_BROWSER_CLIENT_BUNDLE_ID, entryName: 'page-a' },
+		});
 	const islandUnder = (rootDir: string): AssetDefinition => ({
 		kind: 'script',
 		source: 'file',

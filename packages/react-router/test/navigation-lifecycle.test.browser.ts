@@ -26,8 +26,7 @@ function createLinkPage(name: string, href: string, label: string) {
 function createNavigablePageHtml(moduleUrl: string, props: Record<string, unknown> = {}) {
 	return `<html data-eco-document-owner="react-router"><body>
 		<script id="__ECO_PAGE_DATA__" type="application/json">${JSON.stringify({
-			schemaVersion: 1,
-			navigationOwner: 'react-router',
+			schemaVersion: 2,
 			moduleUrl,
 			props,
 		})}</script>

@@ -45,6 +45,21 @@ import type {
 /** Files each module's plugins declared with `addWatchFile`, keyed by Rolldown module id. */
 export type WatchFilesByModule = Map<string, Set<string>>;
 
+/** What a build's plugins declare about its modules, beyond the modules themselves. */
+export type BuildModuleRecords = {
+	watchFiles: WatchFilesByModule;
+	/**
+	 * Each module a plugin provides, by its Rolldown id, with the plugin's name: the `\0` virtual modules it declared
+	 * with `module()` and the ids its `onResolve` callbacks resolved, an external one included.
+	 */
+	pluginModules: Map<string, string>;
+};
+
+/** Empty records, for a build whose records nobody reads. */
+export function createBuildModuleRecords(): BuildModuleRecords {
+	return { watchFiles: new Map(), pluginModules: new Map() };
+}
+
 const VIRTUAL_MODULE_ID = /^\0/;
 
 const ROLLDOWN_MODULE_LOADERS = new Set(['js', 'jsx', 'ts', 'tsx']);
@@ -88,6 +103,7 @@ function toResolveResult(
 				? toRolldownModuleId(resolvePluginPath(result.path, importer, contextRoot))
 				: source,
 		...(typeof result.external === 'boolean' ? { external: result.external } : {}),
+		...(result.attributes ? { attributes: result.attributes } : {}),
 	};
 }
 
@@ -206,11 +222,17 @@ const hookScope = new AsyncLocalStorage<HookScope>();
  * @param plugins - `EcoBuildPlugin` instances registered for this build.
  * @param contextRoot - Project root used to resolve a relative path an `onResolve` callback returns.
  * @param options.watchFiles - Receives each file a callback declares with `addWatchFile`, under the module it ran for.
+ * @param options.pluginModules - Receives the id of each module a plugin declares with `module()` or resolves in
+ * `onResolve`, with the plugin's name.
  */
 export async function createRolldownPluginBridge(
 	plugins: EcoBuildPlugin[],
 	contextRoot: string,
-	options: { entrypoints?: Readonly<Record<string, string>>; watchFiles?: WatchFilesByModule } = {},
+	options: {
+		entrypoints?: Readonly<Record<string, string>>;
+		watchFiles?: WatchFilesByModule;
+		pluginModules?: Map<string, string>;
+	} = {},
 ): Promise<Plugin[]> {
 	const rolldownPlugins: Plugin[] = [];
 	let registrationClosed = false;
@@ -261,15 +283,23 @@ export async function createRolldownPluginBridge(
 					name,
 					resolveId: {
 						filter: toHookFilter(filter),
-						handler: async (source, rolldownImporter) => {
+						handler: async (source, _importer, { attributes, importerRawId }) => {
 							const importer =
-								rolldownImporter === undefined ? undefined : fromRolldownModuleId(rolldownImporter);
-							return toResolveResult(
-								await attribute(importer, () => callback({ path: source, importer })),
+								importerRawId === undefined ? undefined : fromRolldownModuleId(importerRawId);
+							const resolved = toResolveResult(
+								await attribute(importer, () =>
+									callback({
+										path: source,
+										importer,
+										...(Object.keys(attributes).length ? { attributes } : {}),
+									}),
+								),
 								source,
 								importer,
 								contextRoot,
 							);
+							if (resolved) options.pluginModules?.set(resolved.id, name);
+							return resolved;
 						},
 					},
 				});
@@ -293,6 +323,7 @@ export async function createRolldownPluginBridge(
 			module(specifier, callback) {
 				assertOpen('module');
 				const virtualId = `\0${specifier}`;
+				options.pluginModules?.set(virtualId, name);
 				rolldownPlugins.push({
 					name,
 					resolveId: { filter: exactIdFilter(specifier), handler: () => virtualId },

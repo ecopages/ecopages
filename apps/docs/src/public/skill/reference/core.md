@@ -71,9 +71,11 @@ In files declaring `eco.component()`, `eco.layout()`, `eco.html()`, or `eco.page
 
 **Best practice:** Author **one `eco.component()` per file**. Co-locating multiple declared components in a single file will cause all components in that file to share discovered dependencies.
 
+**Development vendor graph:** `ecopages dev` scans the static imports of every Page and `.script.` file before the first response and prebundles all package imports into `/assets/vendors/`; afterwards the graph changes only when a file or dependency changes, and a first page visit never reloads. A browser import nothing declares reaches the dev server with an error naming the importer: keep browser code in modules reachable from a Page or a `.script.` file, and have custom integrations declare the packages their generated or compiled browser code imports.
+
 **What remains explicit:**
 
-- **Browser scripts:** Declare in `dependencies.scripts`. Use `{ src, ssr: true }` when the script registers a custom element that must SSR (Lit and Ecopages JSX Radiant hosts). `lazy` controls browser timing only.
+- **Browser scripts:** Declare in `dependencies.scripts`. Bundled Browser Script files can import local `.json` files as ES modules, including `with { type: 'json' }`. These imports update when the data changes in development. Use `{ src, ssr: true }` when the script registers a custom element that must SSR (Lit and Ecopages JSX Radiant hosts). `lazy` controls browser timing only. Code that must run before first paint, such as applying a stored theme, goes in `{ content }` on the Html shell: it is written into the `<head>` as an authored classic script, so it cannot import (move that to a `.script.ts` and use `src`) and cannot combine with `src`, `lazy` or `ssr`.
 - **`export *` barrels & packages:** `export * from ...` and external packages are not followed. Use explicit `dependencies.components` for these. Named `export { Counter } from './counter'` barrels are discovered.
 
 ```tsx
@@ -125,13 +127,13 @@ export default defineConfig({
 });
 ```
 
-Included URLs: successfully exported static pages whose metadata resolves and `robots.index !== false`. Omitted when metadata throws (fail-closed) or `cache: 'dynamic'`. `exclude` filters eligible pathnames; `extraUrls` always append (not filtered by exclude or page robots). Written to `dist/client/` after all pages export, during `ecopages build` only — not served by `ecopages dev`. Requires correct `baseUrl` / `ECOPAGES_BASE_URL` at build time. Output is sitemap.org 0.9 `<loc>` only (no `lastmod`). Full rules: [/docs-llm/core/sitemap.md](/docs-llm/core/sitemap.md).
+Included URLs: successfully exported static pages whose metadata resolves and `robots.index !== false`. Omitted when metadata throws (fail-closed) or `cache: 'dynamic'`. `exclude` filters eligible pathnames; `extraUrls` always append (not filtered by exclude or page robots). Written to `dist/client/` after all pages export, during `ecopages build` only — not served by `ecopages dev`. Requires correct `baseUrl` / `ECOPAGES_BASE_URL` at build time. Output is sitemap.org 0.9 `<loc>` only (no `lastmod`). Full rules: [/docs/core/sitemap.md](/docs/core/sitemap.md).
 
 ## Common patterns
 
 **Dynamic routes:** `src/pages/blog/[slug].tsx` sets `paths` returning `[{ params: { slug } }]` and `props` reading `params` and returning the props object. A catch-all `[...path]` captures an array.
 
-**Cache Strategy:** `cache: 'static'` (the default; rendered at build), `cache: 'dynamic'` (rendered per request; `props` receives the request, Params, Query and Locals and returns what `render` receives, `render` never sees Locals, and Page `middleware` needs it), or `cache: { revalidate: seconds, tags }`.
+**Cache Strategy:** `cache: 'static'` (the default; rendered at build), `cache: 'dynamic'` (rendered per request; `props` receives the request, Params, Query and Locals and returns what `render` receives, `render` never sees Locals, and Page `middleware` needs it), or `cache: { revalidate: seconds, tags }`. On any page other than a `cache: 'dynamic'` one, `cache` can be a function of `{ props, params, query }` that returns `'static'` or `{ revalidate, tags }`, evaluated per render, to tag each page of a dynamic route: ``cache: ({ params }) => ({ revalidate: 3600, tags: [`product:${params.slug}`] })``, so `services.cache.invalidateByTags(['product:a'])` drops only that page.
 
 **Data fetching:** Prefer direct function calls in `paths` / `props` over HTTP to your own API during static generation.
 

@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from 'playwright-core';
 import { kitchenSinkShellTestId } from '../src/data/primary-links';
 import { gotoPath, requestGetAndWait, trackRuntimeErrors } from './helpers';
+import { watchUncaughtPageErrors } from '../../../e2e/utils/react-hydration';
 
 type PostTimeline = {
 	fallbackShown: boolean;
@@ -80,11 +81,6 @@ async function expectServerPostVisible(page: Page) {
 	await expect(page.getByTestId(firstPost)).toBeVisible();
 	await expect(page.getByTestId(kitchenSinkShellTestId)).toBeVisible();
 	await expect(page.getByTestId('post-loading')).toHaveCount(0);
-}
-
-/** Waits until page hydration has handled the uncaught error and dropped the page root. */
-async function waitForPageRootTeardown(page: Page) {
-	await page.waitForFunction(() => window.__ECO_PAGES__?.react?.pageRoot === null);
 }
 
 async function expectNoFurtherDocument(page: Page, urlPart: string) {
@@ -228,6 +224,7 @@ test.describe('First hydration of a collection Page @content', () => {
 				documentRequests += 1;
 			}
 		});
+		const uncaughtErrorHandled = watchUncaughtPageErrors(page);
 		const chunk = await holdFirstPostChunk(page, { failOnce: true });
 
 		await gotoPath(page, '/posts/first-post');
@@ -235,7 +232,7 @@ test.describe('First hydration of a collection Page @content', () => {
 		await expect.poll(() => chunk.chunkRequests).toBeGreaterThanOrEqual(1);
 		chunk.release();
 
-		await waitForPageRootTeardown(page);
+		await uncaughtErrorHandled();
 		await expectServerPostVisible(page);
 		await expectNoFurtherDocument(page, '/posts/first-post');
 		expect(documentRequests).toBe(1);
@@ -249,6 +246,7 @@ test.describe('First hydration of a collection Page @content', () => {
 				documentRequests += 1;
 			}
 		});
+		const uncaughtErrorHandled = watchUncaughtPageErrors(page);
 		const chunk = await holdFirstPostChunk(page);
 
 		await gotoPath(page, '/posts/first-post');
@@ -256,7 +254,7 @@ test.describe('First hydration of a collection Page @content', () => {
 		await expect.poll(() => chunk.chunkRequests).toBeGreaterThanOrEqual(1);
 		chunk.release();
 
-		await waitForPageRootTeardown(page);
+		await uncaughtErrorHandled();
 		await expectServerPostVisible(page);
 		await expectNoFurtherDocument(page, '/posts/first-post');
 		expect(documentRequests).toBe(1);

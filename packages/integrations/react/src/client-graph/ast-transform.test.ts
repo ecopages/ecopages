@@ -6,14 +6,12 @@ function transform(
 	source: string,
 	filename = '/app/component.tsx',
 	options?: {
-		globallyAllowed?: Map<string, Set<string> | '*'>;
 		requestedExports?: Map<string, RequestedExportRules>;
 	},
 ) {
 	return transformModuleImports(
 		source,
 		filename,
-		options?.globallyAllowed ?? new Map(),
 		options?.requestedExports?.get(normalizeRequestedExportsKey(filename)),
 	);
 }
@@ -226,18 +224,6 @@ describe('transformModuleImports', () => {
 		expect(transformed).toContain("import { register } from './registry';");
 	});
 
-	it('fails when kept code uses a named import the declared rules remove', () => {
-		const source = [
-			"import { keepMe, dropMe } from 'left-pad';",
-			"export const Component = eco.component({ dependencies: { modules: ['left-pad{keepMe}'] }, render: () => keepMe() });",
-			'export default [Component, dropMe()];',
-		].join('\n');
-
-		expect(() => transform(source)).toThrow(
-			"'dropMe' (imported from 'left-pad') is used at /app/component.tsx:3:28",
-		);
-	});
-
 	it('removes trailing server-only options and their commas', () => {
 		const source = [
 			'export default eco.page({',
@@ -317,18 +303,17 @@ describe('transformModuleImports', () => {
 		expect(() => transform(source)).toThrow('Forbidden client import');
 	});
 
-	it('keeps only declared named specifiers on a reachable import', () => {
+	it('keeps every named import of an ordinary package', () => {
 		const source = [
 			"import { keepMe, dropMe } from 'left-pad';",
-			"const Component = eco.component({ dependencies: { modules: ['left-pad{keepMe}'] }, render: () => keepMe() });",
-			'export default Component;',
+			'const Component = eco.component({ render: () => keepMe() });',
+			'export default [Component, dropMe];',
 		].join('\n');
 
 		const { transformed, modified } = transform(source);
 
-		expect(modified).toBe(true);
-		expect(transformed).toContain("import { keepMe } from 'left-pad';");
-		expect(transformed).not.toContain('dropMe');
+		expect(modified).toBe(false);
+		expect(transformed).toBe(source);
 	});
 
 	it('strips server-only eco.page options when requested', () => {

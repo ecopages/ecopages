@@ -99,7 +99,7 @@ describe('extractProps', () => {
 		const html = `
 			<html>
 				<body>
-					<script id="__ECO_PAGE_DATA__" type="application/json">{"params":{"slug":"test-post"},"query":{}}</script>
+					<script id="__ECO_PAGE_DATA__" type="application/json">{"schemaVersion":2,"moduleUrl":"/page.js","props":{"params":{"slug":"test-post"},"query":{}}}</script>
 				</body>
 			</html>
 		`;
@@ -108,11 +108,11 @@ describe('extractProps', () => {
 		expect(props).toEqual({ params: { slug: 'test-post' }, query: {} });
 	});
 
-	it('should extract props from a v1 page-data envelope', () => {
+	it('should extract props from a page-data envelope', () => {
 		const doc = createMockDocument(`
 			<html><body>
 				<script id="__ECO_PAGE_DATA__" type="application/json">
-					{"schemaVersion":1,"navigationOwner":"react-router","moduleUrl":"/assets/docs.js","props":{"slug":"intro"}}
+					{"schemaVersion":2,"moduleUrl":"/assets/docs.js","props":{"slug":"intro"}}
 				</script>
 			</body></html>
 		`);
@@ -137,7 +137,7 @@ describe('extractProps', () => {
 		const html = `
 			<html>
 				<body>
-					<script id="__ECO_PAGE_DATA__" type="application/json">{"user":{"name":"John","roles":["admin","user"]},"items":[1,2,3]}</script>
+					<script id="__ECO_PAGE_DATA__" type="application/json">{"schemaVersion":2,"moduleUrl":"/page.js","props":{"user":{"name":"John","roles":["admin","user"]},"items":[1,2,3]}}</script>
 				</body>
 			</html>
 		`;
@@ -233,11 +233,11 @@ describe('extractComponentUrl', () => {
 		expect(url).toBeNull();
 	});
 
-	it('should discover the page module from a v1 page-data envelope', async () => {
+	it('should discover the page module from a page-data envelope', async () => {
 		const doc = createMockDocument(`
 			<html><body>
 				<script id="__ECO_PAGE_DATA__" type="application/json">
-					{"schemaVersion":1,"navigationOwner":"react-router","moduleUrl":"/assets/pages/docs.js","props":{}}
+					{"schemaVersion":2,"moduleUrl":"/assets/pages/docs.js","props":{}}
 				</script>
 			</body></html>
 		`);
@@ -248,18 +248,17 @@ describe('extractComponentUrl', () => {
 		fetchSpy.mockRestore();
 	});
 
-	it('should use the explicit page bootstrap script src when the envelope is absent', async () => {
+	it('does not take the Page module from the bootstrap tag, which is the same on every Page', async () => {
 		const doc = createMockDocument(`
 			<html>
 				<body>
-					<script src="/assets/grouped/react-pages-dashboard.js" type="module" data-eco-page-bootstrap="react-router"></script>
+					<script src="/assets/page-bootstrap.js" type="module" data-eco-page-bootstrap="eco-router"></script>
 				</body>
 			</html>
 		`);
 		const fetchSpy = vi.spyOn(globalThis, 'fetch');
 
-		const url = await extractComponentUrl(doc);
-		expect(url).toBe(`${window.location.origin}/assets/grouped/react-pages-dashboard.js`);
+		expect(extractComponentUrl(doc)).toBeNull();
 		expect(fetchSpy).not.toHaveBeenCalled();
 		fetchSpy.mockRestore();
 	});
@@ -323,7 +322,7 @@ describe('loadPageModuleFromDocument', () => {
 			[
 				`<html ${ECO_DOCUMENT_OWNER_ATTRIBUTE}="react-router">`,
 				'<body>',
-				`<script id="__ECO_PAGE_DATA__" type="application/json">{"schemaVersion":1,"navigationOwner":"react-router","moduleUrl":"${moduleUrl}","props":{"message":"hello"}}</script>`,
+				`<script id="__ECO_PAGE_DATA__" type="application/json">{"schemaVersion":2,"moduleUrl":"${moduleUrl}","props":{"message":"hello"}}</script>`,
 				'</body>',
 				'</html>',
 			].join(''),
@@ -344,7 +343,7 @@ describe('loadPageModuleFromDocument', () => {
 			[
 				`<html ${ECO_DOCUMENT_OWNER_ATTRIBUTE}="react-router">`,
 				'<body>',
-				'<script id="__ECO_PAGE_DATA__" type="application/json">{"message":"override"}</script>',
+				'<script id="__ECO_PAGE_DATA__" type="application/json">{"schemaVersion":2,"moduleUrl":"/stale.js","props":{"message":"override"}}</script>',
 				'<script src="/assets/ecopages-react-stale.js" type="module"></script>',
 				'</body>',
 				'</html>',
@@ -358,6 +357,51 @@ describe('loadPageModuleFromDocument', () => {
 		expect(result?.props).toEqual({ message: 'override' });
 		expect(result?.moduleUrl).toBe(moduleUrl);
 		expect(typeof result?.Component).toBe('function');
+	});
+});
+
+describe('loadPageModuleFromDocument after an HMR edit', () => {
+	beforeEach(() => {
+		delete window.__ECO_PAGES__;
+	});
+
+	afterEach(() => {
+		delete window.__ECO_PAGES__;
+	});
+
+	it('keeps the module instance the page runs when the document names the same module at another version', async () => {
+		const base = '/packages/react-router/test/fixtures/test-page-module.ts';
+		const hotUrl = `${base}?hot=1`;
+		const hotModule = (await import(/* @vite-ignore */ hotUrl)) as { default: unknown };
+		window.__ECO_PAGES__ = { page: { module: hotUrl, props: {} } };
+		const doc = createMockDocument(
+			[
+				`<html ${ECO_DOCUMENT_OWNER_ATTRIBUTE}="react-router"><body>`,
+				`<script id="__ECO_PAGE_DATA__" type="application/json">{"schemaVersion":2,"moduleUrl":"${base}?v=document","props":{}}</script>`,
+				'</body></html>',
+			].join(''),
+		);
+
+		const result = await loadPageModuleFromDocument(doc, '/next');
+
+		expect(result?.moduleUrl).toBe(hotUrl);
+		expect(result?.Component).toBe(hotModule.default);
+	});
+
+	it('imports the document module when the page runs another module', async () => {
+		const base = '/packages/react-router/test/fixtures/test-page-module.ts';
+		window.__ECO_PAGES__ = { page: { module: '/packages/react-router/test/fixtures/other.ts?hot=1', props: {} } };
+		const doc = createMockDocument(
+			[
+				`<html ${ECO_DOCUMENT_OWNER_ATTRIBUTE}="react-router"><body>`,
+				`<script id="__ECO_PAGE_DATA__" type="application/json">{"schemaVersion":2,"moduleUrl":"${base}?v=document","props":{}}</script>`,
+				'</body></html>',
+			].join(''),
+		);
+
+		const result = await loadPageModuleFromDocument(doc, '/next');
+
+		expect(result?.moduleUrl).toBe(`${base}?v=document`);
 	});
 });
 
@@ -383,8 +427,7 @@ describe('resolveReactNavigation', () => {
 	describe('when the page module fails', () => {
 		const createPageHtml = (moduleUrl: string) =>
 			`<html><body><script id="__ECO_PAGE_DATA__" type="application/json">${JSON.stringify({
-				schemaVersion: 1,
-				navigationOwner: 'react-router',
+				schemaVersion: 2,
 				moduleUrl,
 				props: {},
 			})}</script></body></html>`;
@@ -422,6 +465,60 @@ describe('resolveReactNavigation', () => {
 			});
 
 			expect(outcome).toEqual({ kind: 'stale' });
+		});
+	});
+
+	describe('when the next page was rendered at another vendor graph version', () => {
+		const createVersionedPageHtml = (version: string, moduleUrl: string) =>
+			`<html><head><meta name="eco-vendor-graph" content="${version}"></head><body><script id="__ECO_PAGE_DATA__" type="application/json">${JSON.stringify(
+				{ schemaVersion: 2, moduleUrl, props: {} },
+			)}</script></body></html>`;
+
+		beforeEach(() => {
+			const meta = document.createElement('meta');
+			meta.name = 'eco-vendor-graph';
+			meta.content = 'a1.1';
+			document.head.append(meta);
+		});
+
+		afterEach(() => {
+			document.head.querySelector('meta[name="eco-vendor-graph"]')?.remove();
+		});
+
+		it('uses a full navigation before loading anything of the page', async () => {
+			const moduleUrl = new URL('./fixtures/throwing-page-module.ts', import.meta.url).toString();
+			vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+				htmlPageResponse(createVersionedPageHtml('a1.2', moduleUrl)),
+			);
+			const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+			const outcome = await resolveReactNavigation({
+				url: '/rebuilt',
+				signal: new AbortController().signal,
+				isStale: () => false,
+				isPopState: false,
+				pushHistory: true,
+			});
+
+			expect(outcome).toEqual({ kind: 'hard-navigation', href: '/rebuilt', mode: 'location' });
+			expect(errorSpy).not.toHaveBeenCalled();
+		});
+
+		it('swaps the page in when its version matches', async () => {
+			const moduleUrl = new URL('./fixtures/test-page-module.ts', import.meta.url).toString();
+			vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+				htmlPageResponse(createVersionedPageHtml('a1.1', moduleUrl)),
+			);
+
+			const outcome = await resolveReactNavigation({
+				url: '/same',
+				signal: new AbortController().signal,
+				isStale: () => false,
+				isPopState: false,
+				pushHistory: true,
+			});
+
+			expect(outcome.kind).toBe('spa');
 		});
 	});
 

@@ -99,17 +99,18 @@ describe('StaticSiteGenerator', () => {
 	});
 
 	describe('generateStaticPages', () => {
-		const createMockRouter = (routes: Record<string, { filePath: string; pathname: string }>) =>
+		const createMockRouter = (routes: Record<string, { filePath: string; pathname: string; template?: string }>) =>
 			({
 				listStaticGenerationRoutes: vi.fn(async () =>
 					Object.values(routes)
 						.filter((value) => !value.pathname.includes('['))
-						.map((value) => ({
+						.map(({ template, ...value }) => ({
 							requestUrl: `http://localhost:3000${value.pathname}`,
 							pathname: value.pathname,
 							templateRoute: {
 								...value,
-								kind: 'exact' as const,
+								pathname: template ?? value.pathname,
+								kind: template ? ('dynamic' as const) : ('exact' as const),
 								role: 'page' as const,
 								paramNames: [],
 							},
@@ -125,12 +126,17 @@ describe('StaticSiteGenerator', () => {
 		describe('Page output path', () => {
 			const exportDir = '/test/project/dist/client';
 
-			async function exportedFiles(pages: Array<{ pathname: string; file: string }>): Promise<string[]> {
+			async function exportedFiles(
+				pages: Array<{ pathname: string; file: string; template?: string }>,
+			): Promise<string[]> {
 				writeMock.mockClear();
 				const ssg = new StaticSiteGenerator({ appConfig: createMockConfig() });
 				const Router = createMockRouter(
 					Object.fromEntries(
-						pages.map(({ pathname, file }) => [pathname, { filePath: `/src/pages/${file}`, pathname }]),
+						pages.map(({ pathname, file, template }) => [
+							pathname,
+							{ filePath: `/src/pages/${file}`, pathname, template },
+						]),
 					),
 				);
 				const RendererFactory = {
@@ -165,6 +171,29 @@ describe('StaticSiteGenerator', () => {
 					expect(alone).toEqual([expected]);
 					expect(withSibling).toContain(expected);
 					expect(withSibling).toContain(`${exportDir}/blog/about.html`);
+				},
+			);
+
+			test('writes a Filesystem Page whose Param carries an extension to that filename', async () => {
+				expect(
+					await exportedFiles([
+						{
+							pathname: '/reports/install.html',
+							file: 'reports/[slug].html.tsx',
+							template: '/reports/[slug].html',
+						},
+					]),
+				).toEqual([`${exportDir}/reports/install.html`]);
+			});
+
+			test.each([
+				{ file: 'docs/api.reference.tsx', pathname: '/docs/api.reference' },
+				{ file: 'node.js.tsx', pathname: '/node.js' },
+				{ file: 'a.b.tsx', pathname: '/a.b' },
+			])(
+				'writes a Page with a dot in its file name, $file, to its route plus .html',
+				async ({ file, pathname }) => {
+					expect(await exportedFiles([{ pathname, file }])).toEqual([`${exportDir}${pathname}.html`]);
 				},
 			);
 

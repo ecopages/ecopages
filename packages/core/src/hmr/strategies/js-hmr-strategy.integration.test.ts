@@ -1,14 +1,13 @@
 import fs from 'node:fs';
+import { fileSystem } from '@ecopages/file-system';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import { DEV_TRANSFORM_URL_PREFIX } from '../../dev/transform-server/dev-transform-url.ts';
-import { HMR_RUNTIME_WORK_DIR_SEGMENT } from '../../hmr/hmr-runtime-paths.ts';
 import { HmrManager } from '../../adapters/shared/hmr/hmr-manager.ts';
 import type { ClientBridgeEvent } from '../../types/contracts.ts';
-import { resolveInternalWorkDir } from '../../utils/resolve-work-dir.ts';
 
 const tempRoots: string[] = [];
 
@@ -78,16 +77,6 @@ describe('JsHmrStrategy integration', () => {
 			`${DEV_TRANSFORM_URL_PREFIX}/components/script-hmr/widget.script.js`,
 		);
 
-		const legacyOutputPath = path.join(
-			resolveInternalWorkDir(config),
-			'assets',
-			HMR_RUNTIME_WORK_DIR_SEGMENT,
-			'components',
-			'script-hmr',
-			'widget.script.js',
-		);
-		expect(fs.existsSync(legacyOutputPath)).toBe(false);
-
 		expect(await readDevTransformModule(manager, entrypointPath)).toContain('BASELINE');
 
 		writeMarker('UPDATED');
@@ -127,9 +116,45 @@ describe('JsHmrStrategy integration', () => {
 				type: 'update',
 				path: `${DEV_TRANSFORM_URL_PREFIX}/components/widget.script.js`,
 				timestamp: expect.any(Number),
+				batch: expect.any(Number),
 			},
 		]);
 		expect(await readDevTransformModule(manager, entrypointPath)).not.toBe(baseline);
+	});
+
+	it('updates an importing script when its JSON dependency changes', async () => {
+		const rootDir = createTempRoot('js-hmr-json');
+		const script = path.join(rootDir, 'src/widget.script.ts');
+		const data = path.join(rootDir, 'src/value.json');
+		fileSystem.write(script, 'export { default } from "./value.json";');
+		fileSystem.write(data, '{"count":1}');
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const events: ClientBridgeEvent[] = [];
+		using manager = new HmrManager({
+			appConfig: config,
+			bridge: {
+				subscriberCount: 1,
+				broadcast: (event) => events.push(event),
+				reload: () => {},
+				cssUpdate: () => {},
+				update: () => {},
+				error: () => {},
+			},
+		});
+		manager.setEnabled(true);
+
+		await manager.registerScriptEntrypoint(script);
+		const before = await readDevTransformModule(manager, script);
+		fileSystem.write(data, '{"count":2}');
+		await manager.handleFileChanges([data]);
+
+		expect(events).toEqual([
+			expect.objectContaining({
+				type: 'update',
+				path: `${DEV_TRANSFORM_URL_PREFIX}/widget.script.js`,
+			}),
+		]);
+		expect(await readDevTransformModule(manager, script)).not.toBe(before);
 	});
 
 	it('rebuilds a registered script entrypoint without server-importing it', async () => {
@@ -178,15 +203,6 @@ describe('JsHmrStrategy integration', () => {
 			`${DEV_TRANSFORM_URL_PREFIX}/layouts/base-layout/base-layout.script.js`,
 		);
 
-		const legacyOutputPath = path.join(
-			resolveInternalWorkDir(config),
-			'assets',
-			HMR_RUNTIME_WORK_DIR_SEGMENT,
-			'layouts',
-			'base-layout',
-			'base-layout.script.js',
-		);
-		expect(fs.existsSync(legacyOutputPath)).toBe(false);
 		expect(await readDevTransformModule(manager, entrypointPath)).toContain('BASELINE');
 
 		writeMarker('UPDATED');
@@ -229,6 +245,6 @@ describe('JsHmrStrategy integration', () => {
 		fs.writeFileSync(entrypointPath, `export const marker = "UPDATED";\nconsole.log("UPDATED");\n`, 'utf8');
 		await manager.handleFileChanges([entrypointPath]);
 
-		expect(broadcasts).toEqual([{ type: 'reload' }]);
+		expect(broadcasts).toEqual([{ type: 'reload', batch: expect.any(Number) }]);
 	});
 });

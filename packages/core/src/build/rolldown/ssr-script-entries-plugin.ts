@@ -85,9 +85,13 @@ function scriptModuleLanguage(file: string): (typeof PARSER_LANGUAGES)[number] |
  * the declaration names it: `dependencies.scripts: [{ src: './x.script.ts', ssr: true }]`, with `src` relative to the
  * declaring module. The script then shares chunks with the rest of the build and keeps its exports like any
  * entry, so no second build is needed to add it. Only a literal `src` beside a literal `ssr: true` is found; a
- * script path computed at runtime is not.
+ * script path computed at runtime is not. A script `isEmitted` reports, one a graph already emitted for a build that
+ * adds entries to it, is left to that graph, so the process keeps one instance of it.
  */
-export function createSsrScriptEntriesPlugin(): RolldownPlugin {
+export function createSsrScriptEntriesPlugin(
+	onEntry?: (script: string) => void,
+	isEmitted?: (script: string) => boolean,
+): RolldownPlugin {
 	return {
 		name: 'ecopages:ssr-script-entries',
 		transform: {
@@ -98,7 +102,9 @@ export function createSsrScriptEntriesPlugin(): RolldownPlugin {
 				for (const { src, ssr } of findDeclaredScripts(file, code, lang)) {
 					if (!ssr) continue;
 					const script = path.resolve(path.dirname(file), src);
-					if (fileSystem.exists(script)) this.emitFile({ type: 'chunk', id: script });
+					if (!fileSystem.exists(script) || isEmitted?.(fileSystem.realpath(script))) continue;
+					this.emitFile({ type: 'chunk', id: script });
+					onEntry?.(script);
 				}
 				return null;
 			},

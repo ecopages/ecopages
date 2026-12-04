@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { trackRuntimeErrors } from './test-support';
+import { waitForReactHydration } from '../../../e2e/utils/react-hydration';
 
 export function registerDependencyDiscoveryTests() {
 	test.describe('Dependency discovery @parity', () => {
@@ -111,6 +112,7 @@ export function registerDependencyDiscoveryTests() {
 		await page.goto('/discovery-react');
 		const card = page.getByRole('button', { name: 'Count 0' });
 		await expect(card).toHaveCSS('border-top-width', '9px');
+		await waitForReactHydration(card);
 		await card.click();
 		await expect(page.getByRole('button', { name: 'Count 1' })).toBeVisible();
 		runtime.assertClean();

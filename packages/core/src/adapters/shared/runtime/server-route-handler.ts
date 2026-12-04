@@ -1,11 +1,13 @@
+import { refuseCrossSiteRequest } from '../http/request-origin.ts';
 import type { RouteRegistry } from '../../../router/server/route-registry.ts';
 import type { ExplicitStaticRouteMatcher } from '../http/explicit-static-route-matcher.ts';
+import type { RouteMatch } from '../../../router/server/route-registry.ts';
 import type { FileSystemResponseMatcher } from '../http/fs-server-response-matcher.ts';
 import type { EndpointRequestContext, EndpointRouteHandler } from '../http/endpoint-route-handler.ts';
 import { appLogger } from '../../../global/app-logger.ts';
 import { HttpError } from '../../../errors/http-error.ts';
-import { ServerUtils } from '../../../utils/server-utils.module.ts';
 import { parseSegmentPath, type ParsedSegmentPath } from '../../../router/server/segment-path-matcher.ts';
+import { prefersMarkdown, withVaryAccept } from '../http/markdown-negotiation.ts';
 
 /**
  * Configuration parameters for ServerRouteHandler.
@@ -26,7 +28,7 @@ export interface ServerRouteHandlerParams {
  *
  * This class manages the request routing flow with a priority-based approach:
  * 1. Explicit static routes (highest priority - intentional mappings like /sitemap.xml)
- * 2. File-based routes without extensions (application routes)
+ * 2. Filesystem Routes
  * 3. Static file fallback (lowest priority - disk serving)
  *
  */
@@ -58,8 +60,7 @@ export class ServerRouteHandler {
 	 *
 	 * Priority-based routing flow:
 	 * 1. Check explicit static routes first (e.g., /sitemap.xml, /image.webp from plugins)
-	 * 2. Match file-based routes, unless the path ends in a known static file extension, so a
-	 *    dotted route such as `/v1.2` still matches its Page or endpoint
+	 * 2. Match Filesystem Routes. Static asset requests only match patterns with a literal extension.
 	 * 3. Fall back to static file serving from disk
 	 *
 	 * @param request - The incoming HTTP request
@@ -79,7 +80,10 @@ export class ServerRouteHandler {
 
 			if (explicitMatch) {
 				try {
-					return await this.explicitStaticRouteMatcher!.handleMatch(explicitMatch);
+					return (
+						this.refuseCrossSite(request) ??
+						(await this.explicitStaticRouteMatcher!.handleMatch(explicitMatch))
+					);
 				} catch (error) {
 					if (error instanceof Response) {
 						return error;
@@ -88,22 +92,70 @@ export class ServerRouteHandler {
 				}
 			}
 
-			const fsMatch =
-				!ServerUtils.hasKnownStaticExtension(pathname) && this.router.matchRequest(request.url, pathSegments);
+			const fsMatch = this.router.matchRequest(request.url, pathSegments);
 
-			if (!fsMatch) {
-				return await this.handleNoMatch(request);
+			if (fsMatch && fsMatch.templateRoute.role === 'endpoint') {
+				return await this.endpointRouteHandler.handleMatch(fsMatch, request, requestContext);
 			}
 
-			return await (fsMatch.templateRoute.role === 'endpoint'
-				? this.endpointRouteHandler.handleMatch(fsMatch, request, requestContext)
-				: this.fileSystemResponseMatcher.handleMatch(fsMatch, request));
+			const refusal = this.refuseCrossSite(request);
+			if (refusal) return refusal;
+			if (!fsMatch) return await this.handleNoMatch(request);
+			return await this.handleFilesystemMatch(fsMatch, request, requestContext);
 		} catch (error) {
 			if (HttpError.isHttpError(error)) {
 				return HttpError.responseFor(error);
 			}
 			throw error;
 		}
+	}
+
+	/**
+	 * Answers a Filesystem Route match, negotiating a Markdown twin when the request prefers it.
+	 *
+	 * @remarks
+	 * Every response for a pathname that has a twin carries `Vary: Accept`, so a cache never mixes the
+	 * twin's response with the HTML response of the same path.
+	 */
+	private async handleFilesystemMatch(
+		match: RouteMatch,
+		request: Request,
+		requestContext: EndpointRequestContext,
+	): Promise<Response> {
+		const twin = this.matchMarkdownTwin(match.requestedPathname, request);
+		if (!twin) return await this.fileSystemResponseMatcher.handleMatch(match, request);
+		try {
+			if (!prefersMarkdown(request.headers.get('Accept'))) {
+				return withVaryAccept(await this.fileSystemResponseMatcher.handleMatch(match, request));
+			}
+			const twinRequest = new Request(twin.url, request);
+			const response =
+				twin.match.templateRoute.role === 'endpoint'
+					? await this.endpointRouteHandler.handleMatch(twin.match, twinRequest, requestContext)
+					: await this.fileSystemResponseMatcher.handleMatch(twin.match, twinRequest);
+			return withVaryAccept(response);
+		} catch (error) {
+			if (HttpError.isHttpError(error)) return withVaryAccept(HttpError.responseFor(error));
+			throw error;
+		}
+	}
+
+	private matchMarkdownTwin(pathname: string, request: Request) {
+		if ((request.method !== 'GET' && request.method !== 'HEAD') || pathname.endsWith('.md')) return null;
+		const url = new URL(request.url);
+		url.pathname = `${pathname}.md`;
+		const match = this.router.matchRequest(url.href);
+		return match && { url, match };
+	}
+
+	private refuseCrossSite(request: Request): Response | undefined {
+		return refuseCrossSiteRequest(request, this.router.appConfig?.csrf);
+	}
+
+	/** Answers a path a route owns but does not answer with the app's not-found page, never a file from disk. */
+	async renderNotFound(request: Request): Promise<Response> {
+		const response = await this.fileSystemResponseMatcher.renderNotFound(new URL(request.url).pathname);
+		return request.method.toUpperCase() === 'HEAD' ? new Response(null, response) : response;
 	}
 
 	/**

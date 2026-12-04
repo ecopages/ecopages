@@ -25,7 +25,6 @@ sources:
   - templates/electrobun/desktop/stage.ts
   - templates/electrobun/eco.config.ts
   - templates/electrobun/src/includes/html.tsx
-  - templates/electrobun/src/lib/system-appearance.ts
   - templates/electrobun/electrobun.config.ts
   - templates/electrobun/src/layouts/shell-layout/shell-layout.css
   - templates/electrobun/src/layouts/shell-layout/shell-layout.tsx
@@ -53,9 +52,9 @@ sources:
 `ProcessedAssetLedger`, stored on `AppRuntime.processedAssets`, maps a dependency key (`getAssetDependencyKey`) to the emitted asset. Two writers fill it during a build:
 
 - `buildAppBrowserClient()` records each entry's output under the key of every dependency that declared it, then records every emitted file, chunks included, as `browserOutputs`.
-- `AssetProcessingService` records every dependency it processes in production, stylesheets and content scripts included, as each one lands in its cache.
+- `AssetProcessingService` records every dependency it processes in production, stylesheets included, as each one lands in its cache. An inline content script is written as authored and never recorded.
 
-After the app-wide build, each planned route runs its preparation, so asset processing records every remaining dependency those routes are served with. A bundleable script the build already produced resolves to the recorded output instead of being bundled again. Inline assets keep their content and drop `filepath`, since no file reaches `dist/`. A bundled inline content script is built without chunks in a work-directory folder that is removed once read, so its bundle never reaches `dist/` either.
+After the app-wide build, each planned route runs its preparation, so asset processing records every remaining dependency those routes are served with. A bundleable script the build already produced resolves to the recorded output instead of being bundled again. Inline assets keep their content and drop `filepath`, since no file reaches `dist/`.
 
 `writeProductionAssetLedger()` writes the ledger, plus the HTML module-script URLs by root-relative source, to `dist/server/processed-assets.json`. It runs right after prebuild, because the Lit static-render worker restores the ledger, unsealed, during the export. When the build has a server bundle, it runs again after rendering to add what rendering processed. A failed generation clears the file, so a retry records only its own outputs.
 
@@ -135,7 +134,7 @@ Once sealed, `AssetProcessingService.processDependencies()` is a pure lookup. It
 
 ## A moved build
 
-A build copied or moved to another folder starts like one that stayed. Every dependency key is free of the build machine's location: file paths are relative to the app root, a generated entry hashes its text with the files it imports written relative to the root, a package stylesheet (`fromPackage`) and a node-module script are keyed by package name, version and subpath rather than store folder, and no plugin `cacheKey` holds an absolute path. The emitted modules name their sources relative to the root too, so the dependencies rendering collects resolve against the new root and match the keys the build recorded. `processed-assets.json` is version 5; a file from an earlier format fails startup and asks for a new build.
+A build copied or moved to another folder starts like one that stayed. Every dependency key is free of the build machine's location: file paths are relative to the app root, a package stylesheet (`fromPackage`) and a node-module script are keyed by package name, version and subpath rather than store folder, and no plugin `cacheKey` holds an absolute path. The emitted modules name their sources relative to the root too, so the dependencies rendering collects resolve against the new root and match the keys the build recorded. `processed-assets.json` is version 5; a file from an earlier format fails startup and asks for a new build.
 
 Only a start from a complete `dist/` restores and seals the ledger. Any other start restores no ledger, so a source edited after the build is never served from stale outputs. For how content collections join this map, see [Content processor](/dev/content-processor).
 
@@ -147,7 +146,7 @@ The starter uses Electrobun's draggable-region preload. macOS uses inset native 
 
 All starter Pages use `ShellLayout` for the window header and Zed Compact styles. Dashboard and Account pass `workspace` layout props to add the sidebar and content panel. The sign-in Page uses the same header and supplies its own content.
 
-The Html shell applies the webview's `prefers-color-scheme` setting before loading styles and listens for changes. The desktop content policy allows the inline bootstrap by its SHA-256 hash.
+The Html shell runs no theme script: the Zed Compact theme follows the webview's `color-scheme`, which is `light dark`, so the window changes with the system appearance while it is open. The packaged content policy allows scripts from the loopback origin only.
 
 Explicit Route handlers run Effect workflows for credentials, session lookup, and the GitHub handoff. The POST handlers check Host and Origin before parsing input with Effect Schema, and the GitHub GET handlers that the system browser calls check Host and turn workflow outcomes into redirects, cookies, or status codes. The app entry and Page bundles share one Effect runtime per process. Its auth Layer opens SQLite in a scope, uses Drizzle for app settings, and runs Better Auth's migrations on the same connection. The GitHub browser script runs an Effect with a timeout that cancels pending fetches.
 

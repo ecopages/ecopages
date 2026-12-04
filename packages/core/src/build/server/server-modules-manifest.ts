@@ -16,11 +16,14 @@ export type ProductionServerModulesManifest = {
 	outdir: string;
 	buildId?: string;
 	modules: Record<string, string>;
+	/** Root-relative views the server entry imported, which `ctx.render` may prepare (see `createServerGraphPlugins`). */
+	views?: string[];
 };
 
 type ServerModulesManifestFile = {
 	buildId?: string;
 	modules: Record<string, string>;
+	views?: string[];
 };
 
 export function getServerModulesManifestPath(outdir: string): string {
@@ -35,6 +38,7 @@ export function writeProductionServerModulesManifest(manifest: ProductionServerM
 	const payload: ServerModulesManifestFile = {
 		...(manifest.buildId ? { buildId: manifest.buildId } : {}),
 		modules: manifest.modules,
+		...(manifest.views?.length ? { views: manifest.views } : {}),
 	};
 	fileSystem.write(getServerModulesManifestPath(manifest.outdir), `${JSON.stringify(payload, null, '\t')}\n`);
 }
@@ -84,9 +88,15 @@ export function loadProductionServerModules(appConfig: EcoPagesAppConfig): Produ
 		outdir: serverOutdir,
 		buildId: payload.buildId,
 		modules: payload.modules,
+		views: payload.views,
 	};
 	runtime.productionServerModules = manifest;
 	return manifest;
+}
+
+/** Absolute paths of the views the server entry imported, from the emitted server graph. */
+export function getServerGraphViewPaths(appConfig: EcoPagesAppConfig): string[] {
+	return (loadProductionServerModules(appConfig)?.views ?? []).map((view) => path.resolve(appConfig.rootDir, view));
 }
 
 /**

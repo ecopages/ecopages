@@ -43,6 +43,17 @@ export class HtmlTransformerService {
 			: `<link rel="stylesheet" href="${escapeHtmlAttribute(String(dep.srcUrl))}"${this.formatAttributes(dep.attributes)}>`;
 	}
 
+	/** `modulepreload` links for each preloaded module that stays out of the document, then the chunks it imports. */
+	private buildPreloadTags(dependencies: ProcessedAsset[]): string {
+		const urls = new Set<string>();
+		for (const dep of dependencies) {
+			if (dep.kind !== 'script' || !dep.excludeFromHtml || !dep.preload || !dep.srcUrl) continue;
+			urls.add(dep.srcUrl);
+			for (const imported of dep.preloadImports ?? []) urls.add(imported);
+		}
+		return [...urls].map((url) => `<link rel="modulepreload" href="${escapeHtmlAttribute(url)}">`).join('');
+	}
+
 	private buildDependencyTags(dependencies: ProcessedAsset[]): string {
 		return dependencies
 			.map((dep) =>
@@ -89,10 +100,11 @@ export class HtmlTransformerService {
 	 */
 	private createRewriter(contributions: HtmlDocumentContribution[], pagePackage?: PagePackageResult) {
 		const { head, body } = this.groupDependenciesByPosition(pagePackage);
+		const preloads = this.buildPreloadTags(pagePackage?.assets ?? []);
 		const slots = {
 			head: {
 				prepend: this.joinContributions(contributions, 'head-prepend'),
-				append: `${this.buildDependencyTags(head)}${this.joinContributions(contributions, 'head-append')}`,
+				append: `${preloads}${this.buildDependencyTags(head)}${this.joinContributions(contributions, 'head-append')}`,
 			},
 			body: {
 				prepend: this.joinContributions(contributions, 'body-prepend'),

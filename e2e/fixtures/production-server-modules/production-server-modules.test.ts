@@ -16,7 +16,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '@ecopages/core/create-app';
 import { loadEcoPagesConfig } from '@ecopages/core/config';
 import { createViewReference } from '@ecopages/core/view-reference';
@@ -27,6 +27,7 @@ import { SERVER_MODULES_MANIFEST_FILENAME } from '../../../packages/core/src/bui
 import { requireAppRuntime } from '../../../packages/core/src/utils/app-runtime.ts';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { checkClientAssetReachability } from '../../utils/client-asset-reachability.ts';
+import { clearEvaluations } from './src/lib/evaluation-log.ts';
 
 const ORIGIN = 'http://localhost:3000';
 const MAX_PRODUCTION_SERVER_START_ATTEMPTS = 3;
@@ -52,6 +53,8 @@ const PAGE_ROUTES = [
 ] as const;
 
 const EXPECTED_SERVER_MODULE_KEYS = [
+	'app.ts',
+	'eco.config.ts',
 	'src/pages/index.kita.tsx',
 	'src/pages/kita-dynamic/[slug].kita.tsx',
 	'src/pages/react.react.tsx',
@@ -247,8 +250,8 @@ function spawnProductionServer(
 			VITEST: '',
 			NODE_ENV: 'production',
 			ECOPAGES_HOSTNAME: '127.0.0.1',
+			ECOPAGES_BASE_URL: `http://127.0.0.1:${port}`,
 			ECOPAGES_PORT: String(port),
-			ECOPAGES_UNIFIED_PAGES_GRAPH: '0',
 		},
 		stdio: ['ignore', 'pipe', 'pipe'],
 	});
@@ -319,12 +322,10 @@ function clearSsrCustomElementRegistry(): void {
 				__definitions?: Map<string, { ctor: CustomElementConstructor }>;
 				__reverseDefinitions?: Map<object, string>;
 			};
-			litLayoutModuleEvaluations?: number;
 		}
 	).customElements;
 	registry?.__definitions?.clear();
 	registry?.__reverseDefinitions?.clear();
-	delete (globalThis as typeof globalThis & { litLayoutModuleEvaluations?: number }).litLayoutModuleEvaluations;
 }
 
 async function waitForProcessExit(child: ChildProcess, timeoutMs: number): Promise<number | null> {
@@ -343,8 +344,18 @@ async function waitForProcessExit(child: ChildProcess, timeoutMs: number): Promi
 
 describe('production server modules', () => {
 	const appDirs: string[] = [];
+	const evaluationLogDir = mkdtempSync(path.join(tmpdir(), 'eco-evaluation-log-'));
+
+	beforeEach(() => {
+		vi.stubEnv('ECOPAGES_EVALUATION_LOG_DIR', evaluationLogDir);
+	});
+
+	afterAll(() => {
+		rmSync(evaluationLogDir, { recursive: true, force: true });
+	});
 
 	afterEach(async () => {
+		clearEvaluations();
 		vi.unstubAllEnvs();
 		for (const appDir of appDirs.splice(0)) {
 			rmSync(appDir, { recursive: true, force: true });

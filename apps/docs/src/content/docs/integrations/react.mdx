@@ -71,7 +71,7 @@ export const Counter = eco.component({
 
 You can also write standard React components directly when they only need React runtime behavior. A plain component can import its own stylesheet (`import './counter.css'`): Ecopages hands it to the nearest declared component, layout or page that imports the component.
 
-Wrap a component in `eco.component()` only when it needs browser scripts, `modules`, stylesheet attributes, an `integration` override, or rendering by another Integration. A layout follows the same rule ([Layout components](/docs/core/layouts#layout-components)); the document shell uses `eco.html()`. A page of another Integration cannot render a plain React component; for a Kita or Ecopages JSX page the build fails and suggests `eco.component()`, which renders it as a Foreign Child.
+Wrap a component in `eco.component()` only when it needs browser scripts, stylesheet attributes, an `integration` override, or rendering by another Integration. A layout follows the same rule ([Layout components](/docs/core/layouts#layout-components)); the document shell uses `eco.html()`. A page of another Integration cannot render a plain React component; for a Kita or Ecopages JSX page the build fails and suggests `eco.component()`, which renders it as a Foreign Child.
 
 ```tsx
 import { useState } from 'react';
@@ -146,7 +146,7 @@ import { ClientOnly } from '@ecopages/react/utils/client-only';
 ## Key Features
 
 - **React 19**: Server rendering and hydration for standard React 19 components and hooks.
-- **Fast Refresh**: Built-in Hot Module Replacement (HMR) for instant feedback.
+- **Fast Refresh**: In `ecopages dev`, an edit to a component is applied in place and the component keeps its state, in a React Page with or without `@ecopages/react-router`. Components declared with `eco.component` refresh too. A React island on a page that another Integration renders, such as an Ecopages JSX or Kita page, reloads the page on an edit instead. See [HMR](/docs/core/hmr) for what refreshes and what updates the Page.
 - **MDX**: Built-in React MDX support through `reactPlugin({ mdx: {} })`.
 - **Mixed Rendering**: React can own routes directly or resolve nested React boundaries inside non-React shells. Use [`EcoEmbed`](/docs/reference/eco-namespace#ecoembed) from `@ecopages/react/eco-embed` when a React page composes foreign-integration shells or passes children across integration boundaries.
 

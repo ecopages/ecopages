@@ -18,6 +18,8 @@ import type {
 	ErrorPageTemplateProps,
 	EcopagesRouteInfo,
 	EcopagesWebSocketHandler,
+	WebSocketDefinition,
+	WebSocketPathParams,
 } from '../../types/contracts.ts';
 import { ERROR_PAGE_KIND_BY_STATUS, type HttpErrorPageStatus } from '../../errors/http-error-page-contract.ts';
 import {
@@ -155,8 +157,7 @@ export class EcopagesApp implements AsyncDisposable {
 	}
 
 	private method(method: ApiHandler['method']): RouteMethod<this, Request, unknown> {
-		return (path, handler, options) =>
-			this.addRouteHandler(path, method, handler, options?.middleware, options?.schema);
+		return (path, handler, options) => this.addRouteHandler(path, method, handler, options);
 	}
 
 	readonly get: RouteMethod<this, Request, unknown> = this.method('GET');
@@ -189,7 +190,7 @@ export class EcopagesApp implements AsyncDisposable {
 			handler.path !== '',
 			`The ${handler.method} handler has no path. Export it from an endpoint file (\`*.api.ts\`, \`.api.tsx\`, \`.api.js\` or \`.api.jsx\`) under the pages directory, or give it a \`path\` to register it with app.add().`,
 		);
-		return this.addRouteHandler(handler.path, handler.method, handler.handler, handler.middleware, handler.schema);
+		return this.addRouteHandler(handler.path, handler.method, handler.handler, handler);
 	}
 
 	/**
@@ -201,8 +202,7 @@ export class EcopagesApp implements AsyncDisposable {
 		path: string,
 		method: ApiHandler['method'],
 		handler: (context: never) => Promise<Response> | Response,
-		middleware?: MiddlewareList,
-		schema?: ApiHandler['schema'],
+		options?: Pick<ApiHandler, 'middleware' | 'schema' | 'onInvalid' | 'crossSite'>,
 	): this {
 		invariant(
 			typeof path === 'string',
@@ -218,8 +218,10 @@ export class EcopagesApp implements AsyncDisposable {
 			path,
 			method,
 			handler: handler as ApiHandler<string, Request, unknown>['handler'],
-			middleware,
-			schema,
+			middleware: options?.middleware,
+			schema: options?.schema,
+			onInvalid: options?.onInvalid,
+			crossSite: options?.crossSite,
 		});
 		return this;
 	}
@@ -251,13 +253,12 @@ export class EcopagesApp implements AsyncDisposable {
 			(path, handler, routeOptions) => {
 				const combinedMiddleware = [...groupMiddleware, ...(routeOptions?.middleware ?? [])];
 				const fullPath = path === '/' ? normalizedPrefix : `${normalizedPrefix}${path}`;
-				this.addRouteHandler(
-					fullPath,
-					method,
-					handler,
-					combinedMiddleware.length > 0 ? combinedMiddleware : undefined,
-					routeOptions?.schema,
-				);
+				this.addRouteHandler(fullPath, method, handler, {
+					middleware: combinedMiddleware.length > 0 ? combinedMiddleware : undefined,
+					schema: routeOptions?.schema,
+					onInvalid: routeOptions?.onInvalid,
+					crossSite: routeOptions?.crossSite,
+				});
 				return builder;
 			};
 
@@ -288,13 +289,12 @@ export class EcopagesApp implements AsyncDisposable {
 			const normalizedPath = route.path.startsWith('/') ? route.path : `/${route.path}`;
 			const fullPath = route.path === '/' ? normalizedPrefix : `${normalizedPrefix}${normalizedPath}`;
 			const combinedMiddleware = [...groupMiddleware, ...(route.middleware ?? [])];
-			this.addRouteHandler(
-				fullPath,
-				route.method,
-				route.handler,
-				combinedMiddleware.length > 0 ? combinedMiddleware : undefined,
-				route.schema,
-			);
+			this.addRouteHandler(fullPath, route.method, route.handler, {
+				middleware: combinedMiddleware.length > 0 ? combinedMiddleware : undefined,
+				schema: route.schema,
+				onInvalid: route.onInvalid,
+				crossSite: route.crossSite,
+			});
 		}
 
 		return this;
@@ -365,14 +365,14 @@ export class EcopagesApp implements AsyncDisposable {
 	}
 
 	/**
-	 * Register a WebSocket handler for the given path pattern.
+	 * Register a WebSocket handler for the given path pattern, or a route built with `defineWebSocket()`.
 	 *
 	 * The runtime adapter handles the HTTP→WebSocket upgrade for this path
-	 * and routes lifecycle events to `handler`.
+	 * and routes lifecycle events to the handler.
 	 *
-	 * Supports dynamic segments via `:param` syntax. The handler receives
-	 * typed `params` and `search` fields (a query key repeated in the URL is an array in `search`), and a typed `context` produced by
-	 * the optional `context()` factory.
+	 * Supports dynamic segments via `:param` syntax. `params` is typed from the pattern's `:name`
+	 * segments, `search` holds the query (a key repeated in the URL is an array), and `socket.context`
+	 * is typed from what the optional `context()` factory returns.
 	 *
 	 * One pattern registration matches infinite path variations. For example,
 	 * `app.websocket('/ws/chat/:roomId', handler)` matches `/ws/chat/abc`,
@@ -382,7 +382,7 @@ export class EcopagesApp implements AsyncDisposable {
 	 *
 	 * @example
 	 * ```typescript
-	 * app.websocket<ChatContext, { roomId: string }>('/ws/chat/:roomId', {
+	 * app.websocket('/ws/chat/:roomId', {
 	 *   async context({ params, search }) {
 	 *     const username = Array.isArray(search.username) ? search.username[0] : search.username;
 	 *     return { username: username ?? 'anonymous', roomId: params.roomId };
@@ -390,18 +390,21 @@ export class EcopagesApp implements AsyncDisposable {
 	 *   onConnect(socket) {
 	 *     socket.send(`Welcome to room ${socket.context.roomId}`);
 	 *   },
-	 *   onMessage(socket, message) {
-	 *     if (message.kind === 'text') {
-	 *       socket.send(message.text);
-	 *     }
-	 *   },
 	 * });
 	 * ```
 	 */
-	websocket<TContext = unknown, TParams extends Record<string, string> = Record<string, string>>(
-		path: string,
-		handler: EcopagesWebSocketHandler<TContext, TParams>,
+	websocket<const TPath extends string, TContext = undefined>(
+		path: TPath,
+		handler: EcopagesWebSocketHandler<TContext, WebSocketPathParams<TPath>>,
+	): this;
+	websocket<const TPath extends string, TContext = undefined>(definition: WebSocketDefinition<TPath, TContext>): this;
+	websocket(
+		pathOrDefinition: string | WebSocketDefinition<string, unknown>,
+		inlineHandler?: EcopagesWebSocketHandler<unknown, Record<string, string>>,
 	): this {
+		const path = typeof pathOrDefinition === 'string' ? pathOrDefinition : pathOrDefinition?.path;
+		const handler = typeof pathOrDefinition === 'string' ? inlineHandler : pathOrDefinition;
+
 		invariant(
 			typeof path === 'string' && path.startsWith('/'),
 			`app.websocket(): path must be a string starting with "/", got "${path}".`,
@@ -428,10 +431,8 @@ export class EcopagesApp implements AsyncDisposable {
 			}
 		}
 
-		this.websocketHandlers.set(
-			path,
-			handler as unknown as EcopagesWebSocketHandler<unknown, Record<string, string>>,
-		);
+		invariant(handler !== undefined, `app.websocket(): no handler given for "${path}".`);
+		this.websocketHandlers.set(path, handler);
 		return this;
 	}
 
@@ -473,6 +474,9 @@ export class EcopagesApp implements AsyncDisposable {
 		});
 		const runtime = requireAppRuntime(this.appConfig);
 		runtime.origin = binding.runtimeOrigin;
+		if (runtime.devServerGraph) {
+			runtime.devServerGraph.setRestartHandler((reason) => void this.restartDevelopmentServer(reason));
+		}
 
 		const serverAdapter = await this.createServerAdapter({
 			runtime,
@@ -761,17 +765,18 @@ export class EcopagesApp implements AsyncDisposable {
 	}
 
 	private createDevelopmentRestartHandler(): (changedFile: string) => Promise<void> {
-		return async (changedFile: string) => {
-			appLogger.info(`Restarting the development server (${changedFile} changed)...`);
-			try {
-				await this.stop();
-			} catch (error) {
-				appLogger.error(
-					`Failed to stop the development server before restart: ${formatRestartStopFailure(error)}`,
-				);
-			}
-			process.exit(ECOPAGES_DEV_RESTART_EXIT_CODE);
-		};
+		return async (changedFile: string) => await this.restartDevelopmentServer(`${changedFile} changed`);
+	}
+
+	/** Stops the app and exits with the code the CLI supervisor relaunches the dev child for. */
+	private async restartDevelopmentServer(reason: string): Promise<void> {
+		appLogger.info(`Restarting the development server (${reason})...`);
+		try {
+			await this.stop();
+		} catch (error) {
+			appLogger.error(`Failed to stop the development server before restart: ${formatRestartStopFailure(error)}`);
+		}
+		process.exit(ECOPAGES_DEV_RESTART_EXIT_CODE);
 	}
 }
 

@@ -60,13 +60,12 @@ export class JsHmrStrategy extends HmrStrategy {
 	 * With a selective dependency graph, a file the dev transform has not served and no served module
 	 * imports is left to the fallback reload: hot-updating the watched entrypoints would not apply it.
 	 * That covers server-only modules and HTML Page classic scripts, which are compiled outside the dev
-	 * transform. A stylesheet a served module imports as text matches the same way, so its importer re-imports
-	 * the new CSS.
+	 * transform. Imported stylesheets and JSON files also match, so their importers load the changed module.
 	 */
 	matches(filePath: string): boolean {
 		const watchedFiles = this.context.getWatchedFiles();
 		const resolvedPath = path.resolve(filePath);
-		const isModule = /\.(ts|tsx|js|jsx)$/.test(resolvedPath) || this.context.isStylesheet(resolvedPath);
+		const isModule = /\.(ts|tsx|js|jsx|json)$/.test(resolvedPath) || this.context.isStylesheet(resolvedPath);
 		const srcDir = path.resolve(this.context.getSrcDir());
 		const isInSrc = resolvedPath.startsWith(`${srcDir}/`) || resolvedPath === srcDir;
 		const isIntegrationTemplate = this.context

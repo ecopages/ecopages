@@ -33,6 +33,7 @@ describe('EcoRouter navigation runtime ownership', () => {
 		expect(getEcoNavigationRuntime(window).getOwnerState()).toEqual({
 			owner: 'react-router',
 			canHandleSpaNavigation: true,
+			persistAttribute: 'data-eco-persist',
 		});
 
 		ctx.root.unmount();
@@ -40,6 +41,7 @@ describe('EcoRouter navigation runtime ownership', () => {
 			expect(getEcoNavigationRuntime(window).getOwnerState()).toEqual({
 				owner: 'none',
 				canHandleSpaNavigation: false,
+				persistAttribute: 'data-eco-persist',
 			}),
 		);
 	});
@@ -64,6 +66,7 @@ describe('EcoRouter navigation runtime ownership', () => {
 		expect(runtime.getOwnerState()).toEqual({
 			owner: 'none',
 			canHandleSpaNavigation: false,
+			persistAttribute: 'data-eco-persist',
 		});
 
 		const fetchSpy = vi

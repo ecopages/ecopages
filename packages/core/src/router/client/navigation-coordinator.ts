@@ -12,6 +12,8 @@
  * @module
  */
 
+import { ECO_PERSIST_ATTRIBUTE } from '../../client/navigation-attributes.ts';
+
 /** Logical owner name for a browser navigation runtime. */
 export type EcoNavigationOwner = 'none' | 'browser-router' | 'react-router' | (string & {});
 
@@ -68,6 +70,8 @@ export type EcoReloadRequest = {
 export type EcoNavigationOwnerState = {
 	owner: EcoNavigationOwner;
 	canHandleSpaNavigation: boolean;
+	/** The attribute that keeps an element across the owner's head and body updates; see the registration's. */
+	persistAttribute: string;
 };
 
 /**
@@ -120,6 +124,15 @@ export type EcoNavigationRuntimeRegistration = {
 	 * is told on registration, so production navigation never pays for it.
 	 */
 	enableReloadStatePreservation?: () => void;
+	/**
+	 * The attribute that keeps an element across the runtime's head and body updates, when it is not
+	 * `data-eco-persist`.
+	 *
+	 * @remarks
+	 * A head update another runtime applies on the owner's page, such as the refetch after a hot update, keeps the
+	 * elements the owner persists.
+	 */
+	persistAttribute?: string;
 };
 
 /** Public browser-side navigation coordinator interface. */
@@ -231,6 +244,7 @@ function createEcoNavigationRuntime(): EcoNavigationRuntime {
 			return {
 				owner,
 				canHandleSpaNavigation: typeof activeRuntime?.navigate === 'function',
+				persistAttribute: activeRuntime?.persistAttribute ?? ECO_PERSIST_ATTRIBUTE,
 			};
 		},
 

@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../../app-fixture';
+import { waitForReactHydration } from '../../utils/react-hydration';
 
 /** The `class` attribute of the element with `data-testid`, from the HTML text the server sent. */
 function classInServerHtml(html: string, testId: string): string | undefined {
@@ -9,24 +10,71 @@ function classInServerHtml(html: string, testId: string): string | undefined {
 	return /\sclass="([^"]*)"/.exec(tag ?? '')?.[1];
 }
 
+/** Clicks a React island once React owns it, since a click on the server HTML before hydration does nothing. */
+async function clickHydrated(page: Page, testId: string) {
+	const element = page.getByTestId(testId);
+	await waitForReactHydration(element);
+	await element.click();
+}
+
 /** Waits until the React island responds, which means it hydrated. */
 async function waitForHydration(page: Page) {
-	await page.getByTestId('react-button').click();
+	await clickHydrated(page, 'react-button');
 	await expect(page.getByTestId('react-button')).toContainText('React 1');
 }
 
+/** App-relative files the tests edit, each restored after the test that edited it. */
+const BUTTON_MODULE = 'src/components/button.module.css';
+const CARD_SCRIPT = 'src/components/card.script.ts';
+
 test.describe('CSS Modules under ecopages dev', () => {
+	const originals = new Map<string, string>();
+
+	test.beforeAll(({ app }) => {
+		for (const file of [BUTTON_MODULE, CARD_SCRIPT]) {
+			originals.set(file, readFileSync(path.join(app.dir, file), 'utf8'));
+		}
+	});
+
+	/**
+	 * Puts back each edited file and waits until the dev server serves it again.
+	 *
+	 * @remarks
+	 * The worker's tests share one app copy, so an edit a test leaves behind becomes the next test's starting point:
+	 * a later test would read a red `.primary` as its last good stylesheet, or count Lit clicks by two.
+	 */
+	test.afterEach(async ({ app, page }) => {
+		const restore = (file: string): boolean => {
+			const original = originals.get(file)!;
+			const target = path.join(app.dir, file);
+			if (readFileSync(target, 'utf8') === original) return false;
+			writeFileSync(target, original);
+			return true;
+		};
+		if (restore(BUTTON_MODULE)) {
+			await page.goto('/');
+			await expect(page.getByTestId('react-button')).toHaveCSS('color', 'rgb(0, 0, 255)', { timeout: 30_000 });
+		}
+		if (restore(CARD_SCRIPT)) {
+			await expect(async () => {
+				await page.goto('/lit');
+				await page.getByTestId('lit-card').click();
+				await expect(page.getByTestId('lit-card')).toContainText('Lit 1', { timeout: 2_000 });
+			}).toPass({ timeout: 30_000 });
+		}
+	});
+
 	test('the server HTML and the hydrated page use the same scoped class names', async ({ page, request }) => {
 		const html = await (await request.get('/')).text();
 		await page.goto('/');
 		await waitForHydration(page);
-		await page.getByTestId('kit-button').click();
+		await clickHydrated(page, 'kit-button');
 		await expect(page.getByTestId('kit-button')).toContainText('Kit 1');
 
 		const kit = classInServerHtml(html, 'kit-button');
 		expect(kit, 'the package CSS Module has no scoped class in the server HTML').toMatch(/\w+_kit/);
 		await expect(page.getByTestId('kit-button')).toHaveAttribute('class', kit!);
-		await page.getByTestId('kit-lib-react').click();
+		await clickHydrated(page, 'kit-lib-react');
 		await expect(page.getByTestId('kit-lib-react')).toContainText('Kit lib 1');
 		for (const testId of ['kit-lib-eco', 'kit-lib-react']) {
 			expect(classInServerHtml(html, testId), `${testId} has another class than the package CSS Module`).toBe(

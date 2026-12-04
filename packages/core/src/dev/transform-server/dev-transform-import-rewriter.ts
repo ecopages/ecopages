@@ -2,10 +2,15 @@ import { path } from '@ecopages/file-system/path';
 
 import { fileSystem } from '@ecopages/file-system';
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
-import { isBarePackageImportSpecifier, resolveProjectModulePath } from '../../plugins/tsconfig-import-resolver.ts';
+import {
+	isBarePackageImportSpecifier,
+	projectModuleCandidates,
+	resolveProjectModulePath,
+} from '../../plugins/tsconfig-import-resolver.ts';
 import { resolveDevTransformModuleUrl } from './dev-transform-url.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import {
+	type WorkerUrl,
 	WORKER_CONSTRUCTOR_PATTERN,
 	findWorkerUrls,
 	formatClassicWorkerError,
@@ -59,12 +64,68 @@ export type VendorImport = {
 };
 
 /** A module specifier and, for a static import or re-export with a source, the declaration that holds it. */
-type SpecifierSite = {
-	literal: StringLiteralNode;
-	declaration?: Record<string, unknown>;
+export type ImportSite = {
+	specifier: string;
+	/** The bounds of the specifier literal, for rewriters that replace it. */
+	literal: { start: number; end: number };
+	/** `true` for a type-only import or re-export, which carries no runtime import. */
+	isTypeOnly: boolean;
 	/** The `import(...)` call of a dynamic import. */
 	expression?: { start: number; end: number };
+	/** The declaration node, for rewriters that edit it. */
+	declaration?: Record<string, unknown>;
 };
+
+/** The import, re-export and literal dynamic import sites of a parsed module. */
+export function collectImportSites(program: unknown): readonly ImportSite[] {
+	const sites: ImportSite[] = [];
+	const walk = (node: unknown): void => {
+		if (!isRecord(node)) {
+			return;
+		}
+
+		if (
+			node.type === 'ImportDeclaration' ||
+			node.type === 'ExportNamedDeclaration' ||
+			node.type === 'ExportAllDeclaration'
+		) {
+			const literal = readStringLiteral(node.source);
+			if (literal) {
+				sites.push({
+					specifier: literal.value,
+					literal: { start: literal.start, end: literal.end },
+					isTypeOnly: node.importKind === 'type' || node.exportKind === 'type',
+					declaration: node,
+				});
+			}
+		}
+
+		if (node.type === 'ImportExpression') {
+			const literal = readStringLiteral(node.source);
+			if (literal && typeof node.start === 'number' && typeof node.end === 'number') {
+				sites.push({
+					specifier: literal.value,
+					literal: { start: literal.start, end: literal.end },
+					isTypeOnly: false,
+					expression: { start: node.start, end: node.end },
+				});
+			}
+		}
+
+		for (const value of Object.values(node)) {
+			if (Array.isArray(value)) {
+				for (const child of value) {
+					walk(child);
+				}
+			} else {
+				walk(value);
+			}
+		}
+	};
+
+	walk(program);
+	return sites;
+}
 
 type ResolvedSpecifier = {
 	specifier: string;
@@ -101,52 +162,103 @@ function readStringLiteral(node: unknown): StringLiteralNode | undefined {
 	return { start: node.start, end: node.end, value: node.value };
 }
 
+/** Where one import of a served module leads: a bare import goes to the vendor graph, any other to a module file. */
+export type BrowserImportTarget =
+	{ kind: 'vendor'; specifier: string } | { kind: 'module'; path: string; variant?: string };
+
+/** One import site of a served module and where it leads, or `undefined` when it resolves to nothing. */
+export type BrowserImport = { site: ImportSite; target: BrowserImportTarget | undefined };
+
+/** One module Worker URL of a served module and the worker file it names. */
+export type BrowserWorker = { url: WorkerUrl; path: string };
+
+/** The browser imports of one compiled module: what the dev transform rewrites and serves. */
+export type BrowserImports = {
+	imports: readonly BrowserImport[];
+	workers: readonly BrowserWorker[];
+	/** Worker URLs that are not relative literals, which stay as written. */
+	unbundledWorkers: readonly WorkerUrl[];
+	/**
+	 * The files a project import that resolves to no file would resolve to once one exists, so creating one makes
+	 * the importer compile again; see `projectModuleCandidates`.
+	 */
+	unresolved: readonly string[];
+};
+
 /**
- * Points each relative module Worker URL at the worker's dev-transform URL.
+ * Reads the browser imports of a compiled module the way the dev transform serves them.
  *
  * @remarks
- * The URL stays an argument of `new URL(..., import.meta.url)`; an absolute path resolves against the page origin.
- * A classic worker fails like a production build, since the served worker is an ES module with imports. A URL
- * that is not a relative literal is left as written and warned on each compile.
+ * This is the one reading of a module's imports: the rewriter turns its result into URLs, and the browser graph
+ * crawl follows it, so the two agree on every module by construction. It covers static imports and re-exports,
+ * literal dynamic `import()` calls, and relative module Worker URLs (`new Worker(new URL('./w.ts', import.meta.url))`).
+ * A type-only site carries no runtime import and is left out. A Node builtin, a classic worker, a Worker URL with a
+ * query and a Worker URL that resolves to no file throw, as serving the module would.
  */
-function rewriteWorkerUrls(
-	program: unknown,
-	options: RewriteModuleImportsOptions,
-	sourcePath: string,
-	dependencies: Set<string>,
-): ImportEdit[] {
-	const edits: ImportEdit[] = [];
-	if (!WORKER_CONSTRUCTOR_PATTERN.test(options.code)) return edits;
-	for (const url of findWorkerUrls(program, options.code)) {
-		if (url.kind === 'classic') throw new Error(formatClassicWorkerError(url, sourcePath));
-		if (url.kind === 'query') throw new Error(formatWorkerUrlQueryError(url, sourcePath));
-		if (isUnbundledWorkerUrl(url)) {
-			appLogger.warn(formatUnbundledWorkerWarning(url, sourcePath));
-			continue;
+export function readBrowserImports(code: string, sourcePath: string, projectRoot: string): BrowserImports {
+	const normalizedSource = path.resolve(sourcePath);
+	const parseResult = parseModuleSource(normalizedSource, code, {
+		sourceType: 'module',
+		lang: path.extname(normalizedSource).endsWith('x') ? 'tsx' : 'ts',
+	});
+	const workers: BrowserWorker[] = [];
+	const unbundledWorkers: WorkerUrl[] = [];
+	if (WORKER_CONSTRUCTOR_PATTERN.test(code)) {
+		for (const url of findWorkerUrls(parseResult.program, code)) {
+			if (url.kind === 'classic') throw new Error(formatClassicWorkerError(url, normalizedSource));
+			if (url.kind === 'query') throw new Error(formatWorkerUrlQueryError(url, normalizedSource));
+			if (isUnbundledWorkerUrl(url)) {
+				unbundledWorkers.push(url);
+				continue;
+			}
+			const workerPath = resolveProjectModulePath(projectRoot, normalizedSource, url.specifier);
+			if (!workerPath) {
+				throw new Error(
+					`[dev-transform] Could not resolve the ${url.constructorName} URL ${JSON.stringify(url.specifier)} in ${normalizedSource}.`,
+				);
+			}
+			workers.push({ url, path: workerPath });
 		}
-		const workerPath = resolveProjectModulePath(options.projectRoot, sourcePath, url.specifier);
-		if (!workerPath) {
-			throw new Error(
-				`[dev-transform] Could not resolve the ${url.constructorName} URL ${JSON.stringify(url.specifier)} in ${sourcePath}.`,
-			);
-		}
-		dependencies.add(workerPath);
-		const workerUrl = resolveVersionedDevTransformModuleUrl(
-			options.srcDir,
-			workerPath,
-			options.extraModuleRoots,
-			options.moduleVersion,
-		);
-		edits.push({ start: url.start, end: url.end, replacement: JSON.stringify(workerUrl) });
 	}
-	return edits;
+	const imports = collectImportSites(parseResult.program)
+		.filter((site) => !site.isTypeOnly)
+		.map((site) => ({ site, target: resolveImportTarget(site.specifier, normalizedSource, projectRoot) }));
+	const unresolved = imports.flatMap(({ site, target }) =>
+		target === undefined ? projectModuleCandidates(projectRoot, normalizedSource, site.specifier) : [],
+	);
+	return { imports, workers, unbundledWorkers, unresolved };
+}
+
+/** Where one specifier of `sourcePath` leads; see {@link readBrowserImports}. */
+function resolveImportTarget(
+	specifier: string,
+	sourcePath: string,
+	projectRoot: string,
+): BrowserImportTarget | undefined {
+	if (specifier.startsWith('node:')) {
+		throw new Error(
+			`[dev-transform] Node builtin "${specifier}" imported from client module ${sourcePath}. ` +
+				`Check package "browser" exports / client-graph boundary for the importer.`,
+		);
+	}
+	if (!specifier.startsWith('.') && isBarePackageImportSpecifier(specifier, projectRoot)) {
+		return { kind: 'vendor', specifier };
+	}
+	const variant = /[?&]eco-variant=([\w-]+)/u.exec(specifier)?.[1];
+	const withoutQuery = variant ? specifier.replace(/\?.*$/u, '') : specifier;
+	const resolvedPath =
+		resolveAbsoluteModulePath(withoutQuery) ?? resolveProjectModulePath(projectRoot, sourcePath, withoutQuery);
+	return resolvedPath ? { kind: 'module', path: resolvedPath, variant } : undefined;
 }
 
 /**
- * Rewrites static and dynamic import specifiers to dev-transform or vendor URLs.
+ * Rewrites static and dynamic import specifiers and module Worker URLs to dev-transform or vendor URLs.
  *
  * @remarks
- * A project specifier with an `eco-variant` query keeps it on its URL, so the server compiles that module variant.
+ * The sites and their targets come from {@link readBrowserImports}. A project specifier with an `eco-variant`
+ * query keeps it on its URL, so the server compiles that module variant. A Worker URL stays an argument of
+ * `new URL(..., import.meta.url)`; an absolute path resolves against the page origin. A Worker URL that is not a
+ * relative literal is left as written and warned on each compile.
  *
  * Every specifier resolves at once, so the new bare imports of one module join the same vendor build instead of
  * waiting for one build each.
@@ -157,65 +269,37 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 }> {
 	const normalizedSource = path.resolve(options.sourcePath);
 	const dependencies = new Set<string>();
-	const sites: SpecifierSite[] = [];
-
-	const parseResult = parseModuleSource(normalizedSource, options.code, {
-		sourceType: 'module',
-		lang: path.extname(normalizedSource).endsWith('x') ? 'tsx' : 'ts',
-	});
-
-	const walk = (node: unknown): void => {
-		if (!isRecord(node)) {
-			return;
-		}
-
-		if (
-			node.type === 'ImportDeclaration' ||
-			node.type === 'ExportNamedDeclaration' ||
-			node.type === 'ExportAllDeclaration'
-		) {
-			const literal = readStringLiteral(node.source);
-			if (literal) {
-				sites.push({ literal, declaration: node });
-			}
-		}
-
-		if (node.type === 'ImportExpression') {
-			const literal = readStringLiteral(node.source);
-			if (literal && typeof node.start === 'number' && typeof node.end === 'number') {
-				sites.push({ literal, expression: { start: node.start, end: node.end } });
-			}
-		}
-
-		for (const value of Object.values(node)) {
-			if (Array.isArray(value)) {
-				for (const child of value) {
-					walk(child);
-				}
-			} else {
-				walk(value);
-			}
-		}
-	};
-
-	walk(parseResult.program);
-
-	const edits: ImportEdit[] = rewriteWorkerUrls(parseResult.program, options, normalizedSource, dependencies);
-	const resolvedSpecifiers = await Promise.all(
-		sites.map((site) =>
-			resolveImportSpecifier({
-				specifier: site.literal.value,
-				sourcePath: normalizedSource,
-				srcDir: options.srcDir,
-				projectRoot: options.projectRoot,
-				extraModuleRoots: options.extraModuleRoots,
-				resolveVendorImport: options.resolveVendorImport,
-				moduleVersion: options.moduleVersion,
-				dependencies,
-			}),
-		),
+	const { imports, workers, unbundledWorkers } = readBrowserImports(
+		options.code,
+		normalizedSource,
+		options.projectRoot,
 	);
-	for (const [index, site] of sites.entries()) {
+	for (const url of unbundledWorkers) appLogger.warn(formatUnbundledWorkerWarning(url, normalizedSource));
+
+	const moduleUrl = (resolvedPath: string) =>
+		resolveVersionedDevTransformModuleUrl(
+			options.srcDir,
+			resolvedPath,
+			options.extraModuleRoots,
+			options.moduleVersion,
+		);
+	const edits: ImportEdit[] = workers.map(({ url, path: workerPath }) => {
+		dependencies.add(workerPath);
+		return { start: url.start, end: url.end, replacement: JSON.stringify(moduleUrl(workerPath)) };
+	});
+	const resolvedSpecifiers = await Promise.all(
+		imports.map(async ({ target }): Promise<ResolvedSpecifier | undefined> => {
+			if (!target) return undefined;
+			if (target.kind === 'vendor') {
+				const vendor = await options.resolveVendorImport(target.specifier);
+				return { specifier: vendor.url, commonJs: vendor.commonJs };
+			}
+			dependencies.add(target.path);
+			const variant = target.variant ? `&eco-variant=${target.variant}` : '';
+			return { specifier: `${moduleUrl(target.path)}${variant}`, commonJs: false };
+		}),
+	);
+	for (const [index, { site }] of imports.entries()) {
 		const resolved = resolvedSpecifiers[index];
 		if (!resolved) {
 			continue;
@@ -230,7 +314,7 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 			edits.push(interop);
 			continue;
 		}
-		if (resolved.specifier === site.literal.value) {
+		if (resolved.specifier === site.specifier) {
 			continue;
 		}
 
@@ -256,49 +340,6 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
  */
 function resolveAbsoluteModulePath(specifier: string): string | undefined {
 	return path.isAbsolute(specifier) && fileSystem.exists(specifier) ? path.resolve(specifier) : undefined;
-}
-
-async function resolveImportSpecifier(options: {
-	specifier: string;
-	sourcePath: string;
-	srcDir: string;
-	projectRoot: string;
-	extraModuleRoots?: readonly string[];
-	resolveVendorImport: (specifier: string) => Promise<VendorImport>;
-	moduleVersion?: ModuleVersion;
-	dependencies: Set<string>;
-}): Promise<ResolvedSpecifier | undefined> {
-	if (options.specifier.startsWith('node:')) {
-		throw new Error(
-			`[dev-transform] Node builtin "${options.specifier}" imported from client module ${options.sourcePath}. ` +
-				`Check package "browser" exports / client-graph boundary for the importer.`,
-		);
-	}
-
-	if (options.specifier.startsWith('.') || !isBarePackageImportSpecifier(options.specifier, options.projectRoot)) {
-		const variant = /[?&]eco-variant=([\w-]+)/u.exec(options.specifier)?.[1];
-		const specifier = variant ? options.specifier.replace(/\?.*$/u, '') : options.specifier;
-		const resolvedPath =
-			resolveAbsoluteModulePath(specifier) ??
-			resolveProjectModulePath(options.projectRoot, options.sourcePath, specifier);
-		if (!resolvedPath) {
-			return undefined;
-		}
-
-		options.dependencies.add(resolvedPath);
-		return {
-			specifier: `${resolveVersionedDevTransformModuleUrl(
-				options.srcDir,
-				resolvedPath,
-				options.extraModuleRoots,
-				options.moduleVersion,
-			)}${variant ? `&eco-variant=${variant}` : ''}`,
-			commonJs: false,
-		};
-	}
-
-	const vendor = await options.resolveVendorImport(options.specifier);
-	return { specifier: vendor.url, commonJs: vendor.commonJs };
 }
 
 const IDENTIFIER_NAME = /^[$A-Z_a-z][$\w]*$/u;
@@ -328,7 +369,7 @@ function readName(node: unknown): string | undefined {
  * keeps its form.
  */
 function rewriteCommonJsSite(
-	site: SpecifierSite,
+	site: ImportSite,
 	quotedSpecifier: string,
 	index: number,
 	sourcePath: string,

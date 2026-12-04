@@ -36,7 +36,7 @@ flowchart LR
     APPS["Apps: build errors, navigation, deps, islands, a11y, settings"]
   end
   HTML -- "script#__ECO_DEV_MANIFEST__ in body" --> APPS
-  BUNDLE -- "import '/_dev_toolbar.js' in head" --> BOOT
+  BUNDLE -- "script src=/_dev_toolbar.js in head" --> BOOT
   BOOT --> TB
   TB --> APPS
   HMRC -- "window: ecopages:build-error, ecopages:build-error-clear" --> TB

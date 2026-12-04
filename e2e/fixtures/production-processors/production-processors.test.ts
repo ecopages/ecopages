@@ -3,14 +3,14 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createApp } from '../../../packages/core/src/adapters/create-app.ts';
+import { createNodeApp } from '../../../packages/core/src/adapters/node/create-app.ts';
+import { parseCliArgs } from '../../../packages/core/src/utils/parse-cli-args.ts';
 import { loadEcoPagesConfig } from '../../../packages/core/src/config/index.ts';
 import type { EcoPagesAppConfig } from '../../../packages/core/src/config/internal-types.ts';
 import { BuildQueue } from '../../../packages/core/src/build/runtime/build-queue.ts';
 import type { BuildAdapter } from '../../../packages/core/src/build/build-adapter.ts';
 import { SERVER_MODULES_MANIFEST_FILENAME } from '../../../packages/core/src/build/server/server-modules-manifest.ts';
 import { requireAppRuntime } from '../../../packages/core/src/utils/app-runtime.ts';
-import { runWithProductionServerBundleDir } from '../../../packages/core/src/utils/server-bundle-context.ts';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 
 const ORIGIN = 'http://localhost:3000';
@@ -46,11 +46,22 @@ function runCliBuild(appDir: string): ReturnType<typeof spawnSync> {
 	});
 }
 
-async function createProductionStartApp(appConfig: EcoPagesAppConfig, appDir: string) {
+/**
+ * Creates the app in process as `ecopages start` does from `dist/server/`.
+ *
+ * @remarks
+ * The running graph's directory is what tells `start` that it serves a complete build, which skips Processor setup.
+ * A test that loads the source config passes it explicitly, as the emitted `app.mjs` reads it from its own core.
+ */
+function createProductionStartApp(appConfig: EcoPagesAppConfig, appDir: string) {
 	const previousArgv = process.argv;
 	try {
 		process.argv = [process.execPath, path.join(appDir, 'server.js')];
-		return await runWithProductionServerBundleDir(path.join(appDir, 'dist/server'), () => createApp({ appConfig }));
+		return createNodeApp({
+			appConfig,
+			cliArgs: parseCliArgs(),
+			serverBundleDir: path.join(appDir, 'dist/server'),
+		});
 	} finally {
 		process.argv = previousArgv;
 	}

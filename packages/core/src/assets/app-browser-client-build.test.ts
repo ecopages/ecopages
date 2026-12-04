@@ -1,3 +1,4 @@
+import { getDeclaredDependencyKey } from './asset-processing-service/asset-dependency-keys.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -51,8 +52,8 @@ function createIslandEntry(
 		integrationName: 'react',
 		dependency: {
 			kind: 'script' as const,
-			source: 'content' as const,
-			content: `import ${JSON.stringify(islandFile)};`,
+			source: 'file' as const,
+			filepath: islandFile,
 			bundle: true,
 			position: 'head' as const,
 			attributes: { type: 'module', 'data-eco-script-id': islandName },
@@ -65,8 +66,8 @@ function createLazyEntry(): GroupedGraphBuildPlan['pageClientEntries'][number] {
 		integrationName: 'ecopages-jsx',
 		dependency: {
 			kind: 'script',
-			source: 'content',
-			content: 'console.log("lazy client entry");',
+			source: 'file',
+			filepath: path.join(rootDir, 'src', 'lazy.script.ts'),
 			bundle: true,
 			position: 'head',
 			attributes: { type: 'module', 'data-eco-lazy-key': 'lazy-route-a' },
@@ -128,6 +129,7 @@ function createPlan(
 		pageClientEntries: routes.flatMap((route, index) =>
 			route.pageClientEntries ? [...route.pageClientEntries] : [createIslandEntry(rootDir, `island-${index}`)],
 		),
+		deliveredStylesheets: [],
 	};
 }
 
@@ -204,8 +206,8 @@ afterEach(() => {
 test('buildAppBrowserClient builds a script two Integrations declare once and records it under each declaring key', async () => {
 	const routeScript = {
 		kind: 'script' as const,
-		source: 'content' as const,
-		content: 'import "./shared-store.js";',
+		source: 'file' as const,
+		filepath: path.join(rootDir, 'src', 'shared-store.ts'),
 		bundle: true,
 		position: 'head' as const,
 	};
@@ -236,11 +238,53 @@ test('buildAppBrowserClient builds a script two Integrations declare once and re
 	assertHtmlModuleScriptUrls();
 });
 
+test('buildAppBrowserClient passes the stylesheets every planned Page delivers to the build', async () => {
+	const appConfig = createTestAppConfig(rootDir);
+	const card = path.join(rootDir, 'src', 'card.module.css');
+	const button = path.join(rootDir, 'src', 'button.module.css');
+	const plans = [
+		{ ...createPlan(appConfig, 'ecopages-jsx', [{}]), deliveredStylesheets: [card] },
+		{ ...createPlan(appConfig, 'lit', [{}]), deliveredStylesheets: [button, card] },
+	];
+
+	await buildAppBrowserClient(appConfig, plans);
+
+	const [, options] = required(bundleGroupedEntries.mock.calls[0]);
+	assert.deepEqual([...(options.deliveredStylesheets ?? [])].sort(), [button, card].sort());
+});
+
+test('buildAppBrowserClient passes each script the stylesheets that every plan bundling it delivers', async () => {
+	const appConfig = createTestAppConfig(rootDir);
+	const card = path.join(rootDir, 'src', 'card.module.css');
+	const first = createPlan(appConfig, 'ecopages-jsx', [
+		{
+			script: {
+				kind: 'script',
+				source: 'file',
+				filepath: path.join(rootDir, 'src', 'shared-store.ts'),
+				bundle: true,
+				position: 'head',
+			},
+		},
+	]);
+	const script = required(first.bundledScripts[0]);
+	const key = getDeclaredDependencyKey(script, appConfig.rootDir);
+	const plans = [
+		{ ...first, deliveredStylesheets: [card], deliveredStylesheetsByScript: new Map([[key, [card]]]) },
+		{ ...first, deliveredStylesheets: [], deliveredStylesheetsByScript: new Map([[key, []]]) },
+	];
+
+	await buildAppBrowserClient(appConfig, plans);
+
+	const [entries, options] = required(bundleGroupedEntries.mock.calls[0]);
+	assert.deepEqual(options.deliveredStylesheetsByEntry, { [required(entries[0]).entrypoint]: [] });
+});
+
 test('buildAppBrowserClient records a shared script once however many routes declare it', async () => {
 	const routeScript: Extract<AssetDefinition, { kind: 'script' }> = {
 		kind: 'script',
-		source: 'content',
-		content: 'import "./shared-store.js";',
+		source: 'file',
+		filepath: path.join(rootDir, 'src', 'shared-store.ts'),
 		bundle: true,
 		position: 'head',
 	};
@@ -281,7 +325,12 @@ test('buildAppBrowserClient records outputs that a build moved to another folder
 	});
 	const appConfig = createTestAppConfig(rootDir);
 	await buildAppBrowserClient(appConfig, [
-		{ integrationName: 'lit', bundledScripts: [componentScript(rootDir)], pageClientEntries: [] },
+		{
+			integrationName: 'lit',
+			bundledScripts: [componentScript(rootDir)],
+			pageClientEntries: [],
+			deliveredStylesheets: [],
+		},
 	]);
 	const built = required(ledgerOf(appConfig).lookup(componentScript(rootDir)));
 
@@ -301,8 +350,8 @@ test('buildAppBrowserClient builds entries apart only when build-wide options di
 	const appConfig = createTestAppConfig(rootDir);
 	const specialRouteScript: AssetDefinition = {
 		kind: 'script',
-		source: 'content',
-		content: 'import "./special-route.js";',
+		source: 'file',
+		filepath: path.join(rootDir, 'src', 'special-route.ts'),
 		bundle: true,
 		position: 'head',
 		bundleOptions: {
@@ -314,8 +363,8 @@ test('buildAppBrowserClient builds entries apart only when build-wide options di
 	};
 	const defaultRouteScript: AssetDefinition = {
 		kind: 'script',
-		source: 'content',
-		content: 'import "./default-route.js";',
+		source: 'file',
+		filepath: path.join(rootDir, 'src', 'default-route.ts'),
 		bundle: true,
 		position: 'head',
 	};
@@ -367,8 +416,8 @@ test('buildAppBrowserClient builds entries with different plugin lists together 
 		{
 			script: {
 				kind: 'script',
-				source: 'content',
-				content: 'import "./plain-route.js";',
+				source: 'file',
+				filepath: path.join(rootDir, 'src', 'plain-route.ts'),
 				bundle: true,
 				position: 'head',
 			},

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { eco } from './eco.ts';
 import { mergePageDependencies } from './page-dependency-contributions.ts';
+import type { EcoComponentDependencies } from '../types/contracts.ts';
 
 describe('page-dependency-contributions', () => {
 	describe('mergePageDependencies', () => {
@@ -57,24 +58,13 @@ describe('page-dependency-contributions', () => {
 			});
 		});
 
-		it('preserves modules when the other argument is empty or also declares modules', () => {
-			const base = { modules: ['react-aria-components{Table}'] };
+		it('rejects a bag that still declares modules', () => {
+			const removed = { modules: ['react-aria-components{Table}'] } as EcoComponentDependencies;
 
-			expect(mergePageDependencies(base, {})).toEqual(base);
-			expect(
-				mergePageDependencies(base, {
-					modules: ['react-aria-components{Select}'],
-					ownerFile: '/app/content/post.mdx',
-				}),
-			).toEqual({
-				contributions: [
-					{ modules: ['react-aria-components{Table}'] },
-					{
-						modules: ['react-aria-components{Select}'],
-						ownerFile: '/app/content/post.mdx',
-					},
-				],
-			});
+			expect(() => mergePageDependencies(removed, {})).toThrow(/dependencies\.modules` was removed/);
+			expect(() => mergePageDependencies({ scripts: ['./a.script.ts'] }, removed)).toThrow(
+				/dependencies\.modules` was removed/,
+			);
 		});
 	});
 });

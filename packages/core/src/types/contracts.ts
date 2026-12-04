@@ -35,6 +35,7 @@ export type HmrStrategyContract = {
 	readonly priority: number;
 	matches(filePath: string): boolean;
 	ownsDevTransformEntrypoint(sourcePath: string, variant?: string): boolean;
+	appliesInPlaceOnForeignPages(filePath: string): boolean;
 	process(filePath: string): Promise<HmrAction>;
 };
 
@@ -152,6 +153,52 @@ export interface EcopagesWebSocketHandler<
 	onClose?(socket: EcopagesSocket<TContext, TParams>, event: WebSocketCloseInfo): void | Promise<void>;
 	onError?(socket: EcopagesSocket<TContext, TParams>, error: unknown): void | Promise<void>;
 }
+
+/**
+ * @remarks
+ * Mirrors `parseColonParameter`: an empty name, or a dot that ends the segment, leaves the segment a literal.
+ */
+type WebSocketSegmentParam<TSegment extends string> = TSegment extends `:${infer Name}.${infer Suffix}`
+	? Name extends ''
+		? never
+		: Suffix extends ''
+			? never
+			: Name
+	: TSegment extends `:${infer Name}`
+		? Name extends ''
+			? never
+			: Name
+		: never;
+
+type WebSocketParamNames<TPath extends string> = TPath extends `${infer Segment}/${infer Rest}`
+	? WebSocketSegmentParam<Segment> | WebSocketParamNames<Rest>
+	: WebSocketSegmentParam<TPath>;
+
+/**
+ * The `params` a WebSocket route pattern captures, one string per `:name` segment.
+ *
+ * @remarks
+ * A suffixed segment such as `:file.json` captures `file`, as the `websocket` segment syntax does. A segment the
+ * router reads as a literal, such as `:name.` or `:...rest`, captures nothing. A path typed only as `string` gives
+ * `Record<string, string>`.
+ */
+export type WebSocketPathParams<TPath extends string> = string extends TPath
+	? Record<string, string>
+	: { [Name in WebSocketParamNames<TPath>]: string };
+
+/**
+ * A WebSocket route built with `defineWebSocket()`: the handler hooks with the route pattern they serve.
+ *
+ * @remarks
+ * `TContext` defaults to `undefined` because a route without `context()` gives every socket an undefined
+ * `context`.
+ */
+export type WebSocketDefinition<TPath extends string = string, TContext = undefined> = EcopagesWebSocketHandler<
+	TContext,
+	WebSocketPathParams<TPath>
+> & {
+	path: TPath;
+};
 type InteractionEventsString = ScriptsInjectorInteractionEventsString;
 
 export type DependencyLazyTrigger =
@@ -165,13 +212,32 @@ export type EcoComponentStylesheetEntry = {
 	attributes?: DependencyAttributes;
 };
 
-export type EcoComponentScriptEntry = {
-	src?: string;
-	content?: string;
-	attributes?: DependencyAttributes;
-	lazy?: DependencyLazyTrigger;
-	ssr?: boolean;
-};
+/**
+ * A Browser Script that `src` names, or an authored inline classic script.
+ *
+ * @remarks
+ * `content` is written into the document as a classic `<script>`, never `type="module"`, exactly as authored. It
+ * is never bundled or processed, so it cannot import: core rejects `import`, `export`, `import()`, `import.meta`
+ * and a top-level `await`, and a `type` attribute, when it resolves the declaration. Use it for code that must run
+ * before first paint, such as applying a stored theme, and keep every other script a file named by `src`.
+ * It runs again only when a navigation brings a head that does not already hold the same script, so it must be
+ * idempotent.
+ */
+export type EcoComponentScriptEntry =
+	| {
+			src: string;
+			content?: never;
+			attributes?: DependencyAttributes;
+			lazy?: DependencyLazyTrigger;
+			ssr?: boolean;
+	  }
+	| {
+			content: string;
+			src?: never;
+			attributes?: DependencyAttributes;
+			lazy?: never;
+			ssr?: never;
+	  };
 
 export type LazyTriggerRule =
 	| { 'on:idle': { scripts: string[] } }
@@ -226,6 +292,11 @@ export interface DefaultHmrContext {
 	getRegisteredEntrypoints(): ReadonlyMap<string, ResolvedHmrEntrypoint>;
 
 	/**
+	 * The URL the dev transform server serves the browser module at `filePath` from, without a query.
+	 */
+	getModuleUrl(filePath: string): string;
+
+	/**
 	 * Absolute path to the source directory.
 	 */
 	getSrcDir(): string;
@@ -276,6 +347,22 @@ export type ClientBridgeEvent = {
 	 * Timestamp for cache busting
 	 */
 	timestamp?: number;
+	/**
+	 * For an `update`, the events the client applies instead when the module cannot take the update in place:
+	 * every handler of the module declined it, or the module has none.
+	 */
+	fallback?: ClientBridgeEvent[];
+	/**
+	 * The number of the batch of file changes the event belongs to, the same for every event of one batch and higher
+	 * for a later one.
+	 *
+	 * @internal
+	 *
+	 * @remarks
+	 * The server marks the results of a whole batch dirty before it sends any of its events, so a browser module that
+	 * refetches the page after an update can share one refetch among the updates of a batch.
+	 */
+	batch?: number;
 };
 
 export interface HmrAction {
@@ -332,10 +419,20 @@ export interface IHmrManager {
 	 * Registers a client entrypoint for dev-transform delivery and HMR watching.
 	 *
 	 * @remarks
-	 * Returns a stable `/assets/__eco_dev__/…` URL immediately; the module is
-	 * transpiled on the first browser request (per-file ESM, not a page bundle).
+	 * Resolves with the module's stable `/assets/__eco_dev__/…` URL (per-file ESM, not a page bundle) once its closure
+	 * is crawled and the vendor graph holds every package in it, so a render that awaits it sends HTML whose modules
+	 * load from the current vendor build.
 	 */
 	registerEntrypoint(entrypointPath: string): Promise<string>;
+
+	/**
+	 * Registers several client entrypoints, as {@link registerEntrypoint} does, crawling their closures together.
+	 *
+	 * @remarks
+	 * Resolves with each entrypoint's URL once the vendor graph holds every package of every closure, so the modules
+	 * of one page, such as all its islands, join one vendor build.
+	 */
+	registerEntrypoints(entrypointPaths: readonly string[]): Promise<string[]>;
 
 	/**
 	 * Registers an integration contributor that supplies per-module transform plugins.
@@ -344,17 +441,32 @@ export interface IHmrManager {
 
 	registerScriptEntrypoint(entrypointPath: string): Promise<ResolvedHmrEntrypoint>;
 
+	/**
+	 * Drops every compiled browser module, crawl reading and vendor build, so the next request compiles and builds
+	 * with the current plugins.
+	 *
+	 * @remarks
+	 * An Integration's `setup()` can change the plugins that compile modules and vendors, such as a retried setup that
+	 * provides a transform, so the runtime calls it each time an Integration finishes setup.
+	 */
+	invalidateCompiledModules(): void;
+
+	/** Records that files changed, so every browser module compile that read one is redone. */
+	markFilesChanged(filePaths: readonly string[]): void;
+
 	/** Serves a requested module from the active development transform server, when the path is managed by HMR. */
 	tryHandleDevClientRequest(request: Request): Promise<Response | null>;
 
 	/**
-	 * Rewrites the imports of a module the browser loads as written, as the dev transform server rewrites a
-	 * transpiled module: bare imports become vendor URLs, and named imports of a CommonJS vendor read its default
-	 * export.
+	 * Returns the URL a module that imports the package `specifier` is served, the one every importer shares.
 	 *
-	 * @param importerPath - Path relative imports resolve from.
+	 * @remarks
+	 * A script that links a package loads this URL instead of a copy bundled on its own, so it shares the package's
+	 * modules, React for one, with the modules that import it.
+	 *
+	 * @param importerPath - Path the specifier resolves from.
 	 */
-	rewriteModuleImports(code: string, importerPath: string): Promise<string>;
+	resolveModuleUrl(specifier: string, importerPath: string): Promise<string>;
 
 	/**
 	 * Registers a custom HMR strategy.
@@ -399,11 +511,6 @@ export interface IHmrManager {
 	reportBuildError(source: string, message: string): void;
 
 	/**
-	 * Returns an existing emitted HMR script artifact without registering it.
-	 */
-	getResolvedScriptOutput?(entrypointPath: string): ResolvedHmrEntrypoint | undefined;
-
-	/**
 	 * Gets the map of watched files.
 	 */
 	getWatchedFiles(): Map<string, string>;
@@ -433,6 +540,12 @@ export interface IHmrManager {
 	 * Handles all file changes from one watcher batch and coalesces their client update.
 	 */
 	handleFileChanges(paths: string[], options?: HmrFileChangeOptions): Promise<void>;
+
+	/**
+	 * Whether the strategy that handles a change to `filePath` applies it in place on a page another Integration
+	 * renders, through its Island Hosts; see `HmrStrategy.appliesInPlaceOnForeignPages`.
+	 */
+	appliesInPlaceOnForeignPages(filePath: string): boolean;
 }
 
 /**
@@ -441,13 +554,6 @@ export interface IHmrManager {
 export type EcoComponentDependencies = {
 	stylesheets?: Array<string | EcoComponentStylesheetEntry>;
 	scripts?: Array<string | EcoComponentScriptEntry>;
-	/**
-	 * Browser module declarations resolved from node_modules.
-	 *
-	 * Supports grammar entries such as `react-aria-components{Table,Select}`
-	 * to express explicit module imports for client bundles.
-	 */
-	modules?: string[];
 	/**
 	 * Child components whose assets and foreign-child graph are collected transitively.
 	 * Each entry must be an `eco.component()`, `eco.layout()`, or `eco.html()` result
@@ -891,6 +997,11 @@ export type EcoPagesAppConfig = {
 	absolutePaths: {
 		config: string;
 		configModuleFiles: string[];
+		/**
+		 * The module the config was loaded from, when that is a build of `config`, such as the config graph of
+		 * `ecopages build` and `ecopages dev`. A Worker that loads the config imports this file.
+		 */
+		configModule?: string;
 		distDir: string;
 		workDir: string;
 		includesDir: string;
@@ -928,10 +1039,36 @@ type PageStaticsBase<T> = {
 export type StaticCacheStrategy = Exclude<CacheStrategy, 'dynamic'>;
 
 /**
+ * What a Page's `cache` function receives on each render.
+ *
+ * @remarks
+ * `props` is what the Page's `props` hook returned, as `metadata` receives it.
+ */
+export type GetCacheStrategyContext<T = Record<string, unknown>> = Required<StaticPageContext> & {
+	props: T;
+};
+
+/**
+ * A Cache Strategy computed from the route's Params and the Page's props, so a Page tags itself per entity.
+ *
+ * @remarks
+ * It runs on every render of the Page, including a background regeneration, and the page cache stores the strategy
+ * it returns with the entry.
+ */
+export type GetCacheStrategy<T = Record<string, unknown>> = (
+	context: GetCacheStrategyContext<T>,
+) => StaticCacheStrategy;
+
+/**
+ * The `cache` a Static or revalidating Page declares: a fixed strategy, or a function that computes it per render.
+ */
+export type StaticCacheStrategyInput<T = Record<string, unknown>> = StaticCacheStrategy | GetCacheStrategy<T>;
+
+/**
  * What `eco.page()` keeps on a Static or revalidating Page: its `props` hook receives the build context.
  */
 export type StaticPageStatics<T> = PageStaticsBase<T> & {
-	cache?: StaticCacheStrategy;
+	cache?: StaticCacheStrategyInput<T>;
 	props?: GetProps<T>;
 	resolveDependencies?: GetPageDependencies<T>;
 };
@@ -1653,6 +1790,26 @@ export type ApiHandlerMethod = (typeof API_HANDLER_METHODS)[number];
  * });
  * ```
  */
+/**
+ * One failure of a request part against its schema: the message, and the path of the value inside that part.
+ */
+export type RequestValidationIssue = { message: string; path?: Array<string | number> };
+
+/**
+ * Answers a request that failed its route's `schema`, in place of the default HTTP 400 JSON.
+ *
+ * @remarks
+ * It receives every issue of the part that failed. The context is the route's base context: `params`, `query` and
+ * `headers` are validated before the route's middleware and the body after it, so a body failure comes with the
+ * locals middleware provided and an unset `body`.
+ */
+export type InvalidRequestHandler<TRequest extends Request = Request, TServer = any> = (
+	issues: RequestValidationIssue[],
+	context: ApiHandlerContext<TRequest, TServer>,
+) => Promise<Response> | Response;
+
+export type CrossSitePolicy = false | 'allow-non-browser';
+
 export interface ApiHandler<TPath extends string = string, TRequest extends Request = Request, TServer = any> {
 	/**
 	 * The URL pattern. `''` for a handler built without `path`, which an endpoint file exports;
@@ -1661,6 +1818,8 @@ export interface ApiHandler<TPath extends string = string, TRequest extends Requ
 	path: TPath;
 	method: ApiHandlerMethod;
 	handler: (context: ApiHandlerContext<TRequest, TServer>) => Promise<Response> | Response;
+	/** Controls origin checks for unsafe requests to this route. */
+	crossSite?: CrossSitePolicy;
 	/** Optional middleware chain executed before the handler */
 	middleware?: MiddlewareList;
 	/** Optional validation schemas for request body, query parameters, and headers */
@@ -1670,6 +1829,11 @@ export interface ApiHandler<TPath extends string = string, TRequest extends Requ
 		headers?: StandardSchema;
 		params?: StandardSchema;
 	};
+	/**
+	 * Answers a request that fails `schema`. Without it the route answers HTTP 400 with the issues as JSON, which
+	 * suits a JSON client; a route that serves an HTML form can redirect back with a message instead.
+	 */
+	onInvalid?: InvalidRequestHandler<TRequest, TServer>;
 }
 
 /**
@@ -1694,6 +1858,9 @@ export interface RouteOptions<
 > {
 	middleware?: TMiddleware;
 	schema?: TSchema;
+	crossSite?: CrossSitePolicy;
+	/** Answers a request that fails `schema`, in place of the default HTTP 400 JSON. */
+	onInvalid?: InvalidRequestHandler;
 }
 
 /**

@@ -6,18 +6,12 @@
 /// <reference types="@ecopages/core/declarations" />
 
 import { getEcoDocumentOwner } from '@ecopages/core/client';
-import { isProductionRuntime } from '@ecopages/core';
 import type { EcoComponentConfig } from '@ecopages/core';
-import {
-	resolveEcoPageDataModuleUrl,
-	resolveEcoPageDataProps,
-	resolveEcoPageDataTiers,
-} from '@ecopages/react/serialize-page-data-script';
+import { parseEcoPageData } from '@ecopages/react/serialize-page-data-script';
 import type { ComponentType } from 'react';
 import { adaptPageModule } from './page-module-adapter.ts';
 
 const ROUTER_PROPS_SCRIPT_ID = '__ECO_PAGE_DATA__';
-const PAGE_BOOTSTRAP_SELECTOR = 'script[data-eco-page-bootstrap="react-router"]';
 
 type PageProps = Record<string, unknown>;
 type NavigablePageComponent = ComponentType<PageProps> & { config?: EcoComponentConfig };
@@ -98,10 +92,10 @@ function parsePageDataPayload(doc: Document): unknown {
  */
 export function extractProps(doc: Document): PageProps {
 	if (doc === document && window.__ECO_PAGES__?.page?.props) {
-		return resolveEcoPageDataProps(window.__ECO_PAGES__.page.props);
+		return window.__ECO_PAGES__.page.props;
 	}
 
-	return resolveEcoPageDataProps(parsePageDataPayload(doc));
+	return parseEcoPageData(parsePageDataPayload(doc))?.props ?? {};
 }
 
 /**
@@ -115,26 +109,11 @@ export function extractTierProps(doc: Document): readonly PageProps[] | undefine
 		return window.__ECO_PAGES__.page.tiers;
 	}
 
-	return resolveEcoPageDataTiers(parsePageDataPayload(doc));
+	return parseEcoPageData(parsePageDataPayload(doc))?.tiers;
 }
 
 function isReactRouteDocument(doc: Document): boolean {
 	return getEcoDocumentOwner(doc) === 'react-router';
-}
-
-/**
- * Adds cache-busting timestamp for HMR in development.
- *
- * @remarks
- * Prevents loading stale cached modules when navigating to previously visited pages.
- * Disabled in production where filenames have content hashes.
- */
-function addCacheBuster(url: string): string {
-	if (isProductionRuntime()) {
-		return url;
-	}
-	const separator = url.includes('?') ? '&' : '?';
-	return `${url}${separator}t=${Date.now()}`;
 }
 
 /**
@@ -144,32 +123,41 @@ function addCacheBuster(url: string): string {
  * Discovery order:
  * 1. `#__ECO_PAGE_DATA__` envelope (`schemaVersion` + `moduleUrl`)
  * 2. `window.__ECO_PAGES__.page.module` on the current document
- * 3. `script[data-eco-page-bootstrap="react-router"]` `src` (the page entry asset)
  *
- * Hydration JavaScript is never parsed. Documents without an explicit module
- * source return `null`.
+ * The bootstrap tag is the same module on every Page, so it never names the Page. Documents without an explicit
+ * module source return `null`.
  */
 export function extractComponentUrl(doc: Document): string | null {
-	const manifestUrl = resolveEcoPageDataModuleUrl(parsePageDataPayload(doc));
+	const manifestUrl = parseEcoPageData(parsePageDataPayload(doc))?.moduleUrl;
 	if (manifestUrl) {
 		return manifestUrl;
 	}
 
-	const markerUrl = extractComponentUrlFromMarker(doc);
-	if (markerUrl) {
-		return markerUrl;
-	}
+	return extractComponentUrlFromMarker(doc);
+}
 
-	const bootstrapScript = doc.querySelector<HTMLScriptElement>(PAGE_BOOTSTRAP_SELECTOR);
-	return bootstrapScript?.src || null;
+/**
+ * The URL of the Page module the page is running when `moduleUrl` names that module, otherwise `moduleUrl`.
+ *
+ * @remarks
+ * A document names its Page module at the version its source had when it rendered, while the page may run a newer
+ * instance that a hot update imported. Importing the document's URL would create a second instance of the one
+ * module, and the router would remount the tree instead of keeping it.
+ */
+function keepRunningModuleUrl(moduleUrl: string | null): string | null {
+	const running = window.__ECO_PAGES__?.page?.module;
+	if (moduleUrl && running && running.split('?')[0] === moduleUrl.split('?')[0]) {
+		return running;
+	}
+	return moduleUrl;
 }
 
 /**
  * Loads the page module for a fetched or current document.
  *
  * @remarks
- * The router extracts the page module URL from the document page-data payload or
- * bootstrap marker. Callers can provide `options.moduleUrlOverride` when the
+ * The router extracts the page module URL from the document page-data payload or the
+ * runtime page marker. Callers can provide `options.moduleUrlOverride` when the
  * document is stale with respect to the active runtime module identity, such as
  * during HMR-driven current-page reloads.
  */
@@ -180,7 +168,7 @@ export async function loadPageModuleFromDocument(
 ): Promise<LoadedPageModule | null> {
 	const props = extractProps(doc);
 	const tierProps = extractTierProps(doc);
-	const componentUrl = options.moduleUrlOverride ?? extractComponentUrl(doc);
+	const componentUrl = options.moduleUrlOverride ?? keepRunningModuleUrl(extractComponentUrl(doc));
 
 	if (!componentUrl) {
 		if (isReactRouteDocument(doc)) {
@@ -189,8 +177,7 @@ export async function loadPageModuleFromDocument(
 		return null;
 	}
 
-	const moduleUrl = addCacheBuster(componentUrl);
-	const module = (await import(/* @vite-ignore */ moduleUrl)) as unknown;
+	const module = (await import(/* @vite-ignore */ componentUrl)) as unknown;
 	const adapted = adaptPageModule(module);
 	if (!adapted) {
 		console.error('[EcoRouter] No component found in module');

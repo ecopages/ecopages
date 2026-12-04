@@ -1,4 +1,6 @@
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { fileSystem } from '@ecopages/file-system';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -6,10 +8,19 @@ import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts
 import { DEV_TRANSFORM_URL_PREFIX } from './dev-transform-url.ts';
 import { DevTransformBundler } from './dev-transform-bundler.ts';
 import { DevTransformServer } from './dev-transform-server.ts';
+import { requireBuildQueue } from '../../build/runtime/build-queue.ts';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import { BuildInputDependencyIndex } from '../../build/cache/build-input-dependency-index.ts';
 import { Processor } from '../../plugins/processor.ts';
 import { ScopingProcessor } from '../../__fixtures__/stylesheets/scoping-processor.ts';
+import { defineIntegration } from '../../plugins/define-integration.ts';
+import type { IntegrationPlugin } from '../../plugins/integration-plugin.ts';
+import { StringMarkupRenderer } from '../../route-renderer/orchestration/string-markup-renderer.ts';
+import type { DevTransformBundleContributor } from './types.ts';
+
+class KitaLikeRenderer extends StringMarkupRenderer {
+	name = 'kita-like';
+}
 
 const tempRoots: string[] = [];
 
@@ -27,6 +38,69 @@ afterEach(() => {
 });
 
 describe('DevTransformServer', () => {
+	it.each([
+		"export { default, count } from './data.json' with { type: 'json' };",
+		"import data from './data.json' with { type: 'json' }; export default data;",
+		"export const data = () => import('./data.json', { with: { type: 'json' } });",
+	])('serves attributed JSON imports as JavaScript modules from %s', async (source) => {
+		const rootDir = createTempRoot('dev-transform-json-attributes');
+		const script = path.join(rootDir, 'src/example.script.ts');
+		fileSystem.write(script, source);
+		fileSystem.write(path.join(rootDir, 'src/data.json'), '{"count":1}');
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const server = new DevTransformServer({ appConfig: config });
+		const response = await server.tryHandleRequest(new Request(`http://localhost${server.registerModule(script)}`));
+
+		expect(response?.status).toBe(200);
+		const code = await response!.text();
+		const jsonUrl = /["']([^"']+data\.json\?v=[^"']+)["']/.exec(code)?.[1];
+		expect(jsonUrl).toBeDefined();
+		expect(code).not.toMatch(/\bwith\b/);
+		const json = await server.tryHandleRequest(new Request(`http://localhost${jsonUrl}`));
+		expect(json?.headers.get('Content-Type')).toBe('application/javascript');
+	});
+
+	it('serves versioned JSON imports with the browser build’s default and named exports', async () => {
+		const rootDir = createTempRoot('dev-transform-json');
+		const script = path.join(rootDir, 'src/example.script.ts');
+		const data = path.join(rootDir, 'src/data.json');
+		fileSystem.write(script, "export { default, count } from './data.json';");
+		fileSystem.write(data, '{"count":1,"label":"before"}');
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const index = new BuildInputDependencyIndex();
+		const server = new DevTransformServer({
+			appConfig: config,
+			onModuleDependencies: (modulePath, dependencies) =>
+				index.register({ consumer: 'entrypoint', key: modulePath }, [modulePath, ...dependencies]),
+		});
+		const get = (url: string) => server.tryHandleRequest(new Request(new URL(url, 'http://localhost')));
+		const scriptUrl = server.registerModule(script);
+		const readImport = async () => {
+			const source = await (await get(scriptUrl))?.text();
+			expect(source).toContain('/data.json?v=');
+			return /["']([^"']+data\.json\?v=[^"']+)["']/.exec(source ?? '')![1]!;
+		};
+		const readJsonModule = async (url: string): Promise<unknown> => {
+			const response = await get(url);
+			expect(response?.status).toBe(200);
+			expect(response?.headers.get('Content-Type')).toContain('javascript');
+			const code = await response!.text();
+			return import(/* @vite-ignore */ `data:text/javascript,${encodeURIComponent(code)}`);
+		};
+
+		const before = await readImport();
+		expect(await readJsonModule(before)).toMatchObject({ default: { count: 1, label: 'before' }, count: 1 });
+
+		fileSystem.write(data, '{"count":2,"label":"after"}');
+		expect(index.resolveKeys('entrypoint', data)).toContain(script);
+		for (const entrypoint of index.resolveKeys('entrypoint', data)) server.invalidateSource(entrypoint);
+		server.invalidateSource(data);
+
+		const after = await readImport();
+		expect(after).not.toBe(before);
+		expect(await readJsonModule(after)).toMatchObject({ default: { count: 2, label: 'after' }, count: 2 });
+	});
+
 	it('serves a module with the new contents of a file its plugin inlined after that file changes', async () => {
 		const rootDir = createTempRoot('dev-transform-watch-file');
 		const sourcePath = path.join(rootDir, 'src', 'greeting.ts');
@@ -84,12 +158,12 @@ describe('DevTransformServer', () => {
 			const started = Promise.withResolvers<void>();
 			const release = Promise.withResolvers<void>();
 			const transpile = vi
-				.spyOn(DevTransformBundler.prototype, 'transpileModule')
-				.mockImplementation(async () => {
+				.spyOn(DevTransformBundler.prototype, 'compileModule')
+				.mockImplementation(async (_modulePath, _variant, version) => {
 					const code = fs.readFileSync(sourcePath, 'utf8');
 					started.resolve();
 					await release.promise;
-					return { code };
+					return { code, contributor: undefined, inputs: [sourcePath], version };
 				});
 
 			const response = server.tryHandleRequest(new Request(`http://localhost${outputUrl}`));
@@ -120,14 +194,14 @@ describe('DevTransformServer', () => {
 			const outputUrl = server.registerModule(sourcePath);
 			const started = Promise.withResolvers<void>();
 			const release = Promise.withResolvers<void>();
-			vi.spyOn(DevTransformBundler.prototype, 'transpileModule').mockImplementation(async () => {
+			vi.spyOn(DevTransformBundler.prototype, 'compileModule').mockImplementation(async () => {
 				const code = fs.readFileSync(sourcePath, 'utf8');
 				if (code.includes('= ;')) {
 					started.resolve();
 					await release.promise;
 					throw new Error('broken build');
 				}
-				return { code };
+				return { code, inputs: [sourcePath] };
 			});
 
 			const response = server.tryHandleRequest(new Request(`http://localhost${outputUrl}`));
@@ -161,19 +235,17 @@ describe('DevTransformServer', () => {
 			let attempts = 0;
 			let active = 0;
 			let maxActive = 0;
-			const transpile = vi
-				.spyOn(DevTransformBundler.prototype, 'transpileModule')
-				.mockImplementation(async () => {
-					const attempt = ++attempts;
-					maxActive = Math.max(maxActive, ++active);
-					try {
-						started.resolve();
-						await release.promise;
-						return { code: `export const attempt = ${attempt};` };
-					} finally {
-						active--;
-					}
-				});
+			const transpile = vi.spyOn(DevTransformBundler.prototype, 'compileModule').mockImplementation(async () => {
+				const attempt = ++attempts;
+				maxActive = Math.max(maxActive, ++active);
+				try {
+					started.resolve();
+					await release.promise;
+					return { code: `export const attempt = ${attempt};`, inputs: [sourcePath] };
+				} finally {
+					active--;
+				}
+			});
 
 			const first = server.tryHandleRequest(new Request(`http://localhost${outputUrl}`));
 			await started.promise;
@@ -502,14 +574,14 @@ describe('DevTransformServer', () => {
 			expect(errors).toHaveLength(1);
 		});
 
-		it('answers 500 once a script that compiled before is deleted', async () => {
+		it('answers 404 once a script that compiled before is deleted', async () => {
 			const { server, request, scriptPath } = await createScriptServer('export const value = "good";');
 			expect((await request()).status).toBe(200);
 
 			fs.rmSync(scriptPath);
 			server.invalidateSource(scriptPath);
 
-			expect((await request()).status).toBe(500);
+			expect((await request()).status).toBe(404);
 		});
 	});
 
@@ -578,14 +650,14 @@ describe('DevTransformServer', () => {
 			expect(server.getFailureMessages()).toEqual([]);
 		});
 
-		it('answers 500 once a stylesheet that compiled before is deleted', async () => {
+		it('answers 404 once a stylesheet that compiled before is deleted', async () => {
 			const { server, request, cssPath } = await createStylesheetServer(GOOD);
 			expect(await request()).toEqual(COMPILED);
 
 			fs.rmSync(cssPath);
 			server.invalidateSource(cssPath);
 
-			expect((await request()).status).toBe(500);
+			expect((await request()).status).toBe(404);
 		});
 
 		it('answers 500 when the stylesheet never compiled', async () => {
@@ -662,8 +734,6 @@ describe('DevTransformServer', () => {
 				writeFixturePackage(rootDir, name, `export const marker = '${name}';\n`);
 			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
 			const contributor = {
-				ownsModule: () => false,
-				getModulePlugins: async () => [],
 				getVendorEntries: () => ({ resolveFrom: rootDir, specifiers: ['lib-a', 'lib-b'] }),
 			};
 			const server = new DevTransformServer({
@@ -749,6 +819,18 @@ describe('DevTransformServer', () => {
 			expect(await readVendor(server, url)).toContain('"store-only"');
 		});
 
+		it('gives a script that links a package the URL an import of it gets', async () => {
+			const { rootDir, hostDir, server } = await createWorkspaceApp('dev-transform-vendor-script-url');
+			writePackageAt(path.join(hostDir, 'node_modules', 'bootstrap-lib'), 'bootstrap-lib', '1.0.0', 'boot');
+			const importer = path.join(hostDir, 'src', 'hydrate.js');
+
+			const url = await server.resolveImportUrl('bootstrap-lib', importer);
+
+			expect(url).toBe(await vendorUrlOf(server, importer, 'bootstrap-lib'));
+			expect(await readVendor(server, url)).toContain('"boot"');
+			expect(fs.existsSync(path.join(rootDir, 'node_modules', 'bootstrap-lib'))).toBe(false);
+		});
+
 		it('gives two installed versions of one package two vendor URLs', async () => {
 			const { rootDir, hostDir, config, server } = await createWorkspaceApp('dev-transform-vendor-versions');
 			writePackageAt(path.join(rootDir, 'node_modules', 'dup-lib'), 'dup-lib', '1.0.0', 'dup-one');
@@ -814,5 +896,904 @@ describe('DevTransformServer', () => {
 		fs.utimesSync(lockfile, later, later);
 		vi.spyOn(Date, 'now').mockReturnValue(later.getTime());
 		expect(await readVendor()).toContain('release-two');
+	});
+
+	describe('warmupBrowserGraph', () => {
+		it('builds the scanned browser graph before the first module request', async () => {
+			const rootDir = createTempRoot('dev-transform-warmup');
+			fs.writeFileSync(
+				path.join(rootDir, 'package.json'),
+				JSON.stringify({ name: 'warmup-app', type: 'module' }),
+			);
+			writeFixturePackage(rootDir, 'fixture-lib', "export const marker = 'fixture-lib';\n");
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+			const script = path.join(config.absolutePaths.srcDir, 'counter.script.ts');
+			fs.mkdirSync(path.dirname(script), { recursive: true });
+			fs.writeFileSync(script, "import { marker } from 'fixture-lib';\nexport const count = marker;\n");
+			const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
+
+			await server.warmupBrowserGraph({ entryFiles: [script] });
+
+			const persisted = fs.readFileSync(
+				path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json'),
+				'utf8',
+			);
+			expect(persisted).toContain('fixture-lib');
+			const buildsDuringWarmup = vendorBuildsUnder(bundle, rootDir);
+			expect(buildsDuringWarmup).toBeGreaterThan(0);
+
+			const consumer = await requestConsumer(server, script, fs.readFileSync(script, 'utf8'));
+			const vendorUrl = consumer.match(/['"](\/assets\/vendors\/[^'"]+)['"]/u)?.[1];
+			assert.ok(vendorUrl);
+			expect(
+				await (await server.tryHandleRequest(new Request(`http://localhost${vendorUrl}`)))?.text(),
+			).toContain('fixture-lib');
+			expect(vendorBuildsUnder(bundle, rootDir)).toBe(buildsDuringWarmup);
+		});
+
+		it('rescans a file changed between processes and leaves unchanged files to the persisted seed', async () => {
+			const rootDir = createTempRoot('dev-transform-warmup-restart');
+			fs.writeFileSync(
+				path.join(rootDir, 'package.json'),
+				JSON.stringify({ name: 'warmup-restart', type: 'module' }),
+			);
+			writeFixturePackage(rootDir, 'kept-lib', "export const marker = 'kept-lib';\n");
+			writeFixturePackage(rootDir, 'added-lib', "export const marker = 'added-lib';\n");
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const script = path.join(config.absolutePaths.srcDir, 'counter.script.ts');
+			fs.mkdirSync(path.dirname(script), { recursive: true });
+			const first = new DevTransformServer({ appConfig: config });
+			fs.writeFileSync(script, "import { marker } from 'kept-lib';\nexport const count = marker;\n");
+			await first.warmupBrowserGraph({ entryFiles: [script] });
+
+			fs.writeFileSync(script, "import { marker } from 'added-lib';\nexport const count = marker;\n");
+			const restarted = new DevTransformServer({ appConfig: config });
+			await restarted.warmupBrowserGraph({ entryFiles: [script] });
+
+			const persisted = fs.readFileSync(
+				path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json'),
+				'utf8',
+			);
+			expect(persisted).toContain('added-lib');
+			expect(persisted).toContain('kept-lib');
+		});
+
+		it.each([
+			['the tsconfig', '{"compilerOptions":{"jsx":"react-jsx","jsxImportSource":"fixture-jsx"}}', ''],
+			['a pragma', '{"compilerOptions":{"jsx":"react-jsx"}}', '/** @jsxImportSource fixture-jsx */\n'],
+		])(
+			'serves an unchanged scanned module whose JSX compile imports the runtime %s names, from the warmup build',
+			async (_source, tsconfig, pragma) => {
+				const rootDir = createTempRoot('dev-transform-warmup-jsx-runtime');
+				fs.writeFileSync(
+					path.join(rootDir, 'package.json'),
+					JSON.stringify({ name: 'warmup-jsx-runtime', type: 'module' }),
+				);
+				fs.writeFileSync(path.join(rootDir, 'tsconfig.json'), tsconfig);
+				writeFixturePackage(rootDir, 'fixture-jsx', "export const marker = 'fixture-jsx';\n");
+				fs.writeFileSync(
+					path.join(rootDir, 'node_modules', 'fixture-jsx', 'jsx-runtime.js'),
+					"export const jsx = (type, props) => ({ type, props, runtime: 'fixture-jsx' });\n",
+				);
+				const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+				const server = new DevTransformServer({ appConfig: config });
+				const script = path.join(config.absolutePaths.srcDir, 'widget.script.tsx');
+				fs.mkdirSync(path.dirname(script), { recursive: true });
+				fs.writeFileSync(script, `${pragma}export const widget = <span>widget</span>;\n`);
+				const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
+
+				await server.warmupBrowserGraph({ entryFiles: [script] });
+				const buildsDuringWarmup = vendorBuildsUnder(bundle, rootDir);
+
+				const response = await server.tryHandleRequest(
+					new Request(`http://localhost${server.registerModule(script)}`),
+				);
+				expect(response?.status).toBe(200);
+				expect(await response?.text()).toMatch(/\/assets\/vendors\/fixture-jsx[^'"]*jsx-runtime[^'"]*\.js/u);
+				expect(vendorBuildsUnder(bundle, rootDir)).toBe(buildsDuringWarmup);
+			},
+		);
+
+		/** Warms up a fresh server on `entryFiles`, requests `requested`, and reports its status and the vendor builds it caused. */
+		async function serveAfterWarmup(
+			rootDir: string,
+			entryFiles: string[],
+			requested: string,
+			options: { integrations?: IntegrationPlugin[]; contributors?: DevTransformBundleContributor[] } = {},
+		): Promise<{ status: number | undefined; code: string; buildsAfterWarmup: number }> {
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: options.integrations ?? [] });
+			const server = new DevTransformServer({ appConfig: config, contributors: options.contributors });
+			const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
+			await server.warmupBrowserGraph({ entryFiles });
+			const buildsDuringWarmup = vendorBuildsUnder(bundle, rootDir);
+			for (const entry of entryFiles) {
+				await server.tryHandleRequest(new Request(`http://localhost${server.registerModule(entry)}`));
+			}
+			const response = await server.tryHandleRequest(
+				new Request(`http://localhost${server.registerModule(requested)}`),
+			);
+			return {
+				status: response?.status,
+				code: (await response?.text()) ?? '',
+				buildsAfterWarmup: vendorBuildsUnder(bundle, rootDir) - buildsDuringWarmup,
+			};
+		}
+
+		function createWarmupApp(prefix: string, packages: string[]): string {
+			const rootDir = createTempRoot(prefix);
+			fs.writeFileSync(path.join(rootDir, 'package.json'), JSON.stringify({ name: prefix, type: 'module' }));
+			for (const name of packages) writeFixturePackage(rootDir, name, `export const marker = '${name}';\n`);
+			return rootDir;
+		}
+
+		function writeSource(rootDir: string, file: string, source: string): string {
+			const filePath = path.join(rootDir, file);
+			fs.mkdirSync(path.dirname(filePath), { recursive: true });
+			fs.writeFileSync(filePath, source);
+			return filePath;
+		}
+
+		it("serves a module whose JSX an Integration's extension owns, from the warmup build", async () => {
+			const rootDir = createWarmupApp('dev-transform-warmup-jsx-ownership', ['react-lib', 'kita-lib']);
+			fs.writeFileSync(
+				path.join(rootDir, 'node_modules', 'react-lib', 'jsx-runtime.js'),
+				'export const jsx = () => null;\n',
+			);
+			fs.writeFileSync(
+				path.join(rootDir, 'node_modules', 'kita-lib', 'jsx-runtime.js'),
+				'export const jsx = () => null;\n',
+			);
+			fs.writeFileSync(
+				path.join(rootDir, 'tsconfig.json'),
+				'{"compilerOptions":{"jsx":"react-jsx","jsxImportSource":"react-lib"}}',
+			);
+			const script = writeSource(
+				rootDir,
+				'src/widget.script.ts',
+				"import { badge } from './badge.kita.tsx';\nexport const widget = () => badge;\n",
+			);
+			const badge = writeSource(rootDir, 'src/badge.kita.tsx', 'export const badge = <span />;\n');
+			const kitaLike = defineIntegration({
+				name: 'kita-like',
+				extensions: ['.kita.tsx'],
+				jsxImportSource: 'kita-lib',
+				renderer: KitaLikeRenderer,
+			});
+
+			const served = await serveAfterWarmup(rootDir, [script], badge, { integrations: [kitaLike()] });
+
+			expect(served.status).toBe(200);
+			expect(served.code).toMatch(/\/assets\/vendors\/kita-lib[^'"]*jsx-runtime/u);
+			expect(served.buildsAfterWarmup).toBe(0);
+		});
+
+		it('serves a module whose Integration plugin adds a dynamic import, from the warmup build', async () => {
+			const rootDir = createWarmupApp('dev-transform-warmup-plugin-import', ['lazy-lib']);
+			const page = writeSource(rootDir, 'src/pages/index.mdx', '# Title\n');
+			const contributor: DevTransformBundleContributor = {
+				ownsModule: (sourcePath) => sourcePath === page,
+				getModulePlugins: async () => [
+					{
+						name: 'compiles-mdx-like',
+						setup(build) {
+							build.onLoad({ filter: /index\.mdx$/u }, () => ({
+								contents:
+									"export const load = () => import('lazy-lib');\nexport default () => 'Title';\n",
+								loader: 'js',
+							}));
+						},
+					},
+				],
+			};
+
+			const served = await serveAfterWarmup(rootDir, [page], page, { contributors: [contributor] });
+
+			expect(served.status).toBe(200);
+			expect(served.code).toMatch(/\/assets\/vendors\/lazy-lib/u);
+			expect(served.buildsAfterWarmup).toBe(0);
+		});
+
+		it('serves the module Worker a script starts, from the warmup build', async () => {
+			const rootDir = createWarmupApp('dev-transform-warmup-worker', ['worker-lib']);
+			const script = writeSource(
+				rootDir,
+				'src/resize.script.ts',
+				"export const worker = new Worker(new URL('./resize.worker.ts', import.meta.url), { type: 'module' });\n",
+			);
+			const worker = writeSource(
+				rootDir,
+				'src/resize.worker.ts',
+				"import { marker } from 'worker-lib';\npostMessage(marker);\n",
+			);
+
+			const served = await serveAfterWarmup(rootDir, [script], worker);
+
+			expect(served.status).toBe(200);
+			expect(served.code).toMatch(/\/assets\/vendors\/worker-lib/u);
+			expect(served.buildsAfterWarmup).toBe(0);
+		});
+
+		it('remembers a package first found when a module the scan did not reach is served, and builds it before the next start answers', async () => {
+			const rootDir = createWarmupApp('dev-transform-warmup-late-entry', ['scanned-lib', 'late-lib']);
+			const script = writeSource(
+				rootDir,
+				'src/app.script.ts',
+				"import { marker } from 'scanned-lib';\nexport const app = marker;\n",
+			);
+			const lateModule = writeSource(
+				rootDir,
+				'src/components/post-body.tsx',
+				"import { marker } from 'late-lib';\nexport const body = marker;\n",
+			);
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const first = new DevTransformServer({ appConfig: config });
+			await first.warmupBrowserGraph({ entryFiles: [script] });
+			const discovered = await first.tryHandleRequest(
+				new Request(`http://localhost${first.registerModule(lateModule)}`),
+			);
+			expect(discovered?.status).toBe(200);
+			expect(await discovered?.text()).toMatch(/\/assets\/vendors\/late-lib/u);
+
+			const restarted = new DevTransformServer({ appConfig: config });
+			const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
+			await restarted.warmupBrowserGraph({ entryFiles: [script] });
+			const buildsDuringWarmup = vendorBuildsUnder(bundle, rootDir);
+			const builtDuringWarmup = bundle.mock.calls.some(([options]) =>
+				Object.values((options as { entrypoints: Record<string, string> }).entrypoints).some((entry) =>
+					entry.includes(`${path.sep}late-lib${path.sep}`),
+				),
+			);
+			const served = await restarted.tryHandleRequest(
+				new Request(`http://localhost${restarted.registerModule(lateModule)}`),
+			);
+
+			expect(builtDuringWarmup).toBe(true);
+			expect(served?.status).toBe(200);
+			expect(vendorBuildsUnder(bundle, rootDir)).toBe(buildsDuringWarmup);
+		});
+
+		it('compiles an invalidated module again, even when the startup crawl compiled it', async () => {
+			const rootDir = createWarmupApp('dev-transform-warmup-invalidate', []);
+			const data = writeSource(rootDir, 'data.txt', 'before');
+			const script = writeSource(
+				rootDir,
+				'src/x.script.ts',
+				"import value from 'virtual:data';\nexport const v = value;\n",
+			);
+			const contributor: DevTransformBundleContributor = {
+				ownsModule: () => true,
+				getModulePlugins: async () => [
+					{
+						name: 'virtual-data',
+						setup(build) {
+							build.onResolve({ filter: /^virtual:data$/u }, () => ({ path: '\0virtual:data' }));
+							build.onLoad({ filter: /^\0virtual:data$/u }, () => ({
+								contents: `export default ${JSON.stringify(fs.readFileSync(data, 'utf8'))};`,
+								loader: 'js',
+							}));
+						},
+					},
+				],
+			};
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config, contributors: [contributor] });
+			await server.warmupBrowserGraph({ entryFiles: [script] });
+			const get = async () =>
+				(await server.tryHandleRequest(
+					new Request(`http://localhost${server.registerModule(script)}`),
+				))!.text();
+
+			expect(await get()).toContain('"before"');
+			fs.writeFileSync(data, 'after');
+			server.invalidateSource(script);
+
+			expect(await get()).toContain('"after"');
+		});
+
+		it("builds the packages of a module's closure before serving a module no crawl reached", async () => {
+			const rootDir = createWarmupApp('dev-transform-crawl-on-serve', ['page-lib', 'island-lib']);
+			const page = writeSource(
+				rootDir,
+				'src/pages/index.tsx',
+				"import { marker } from 'page-lib';\nexport const load = () => import('../components/island.ts');\nexport default marker;\n",
+			);
+			const island = writeSource(
+				rootDir,
+				'src/components/island.ts',
+				"import { marker } from 'island-lib';\nexport default marker;\n",
+			);
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+			await server.warmupBrowserGraph({ entryFiles: [] });
+			const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
+
+			const pageResponse = await server.tryHandleRequest(
+				new Request(`http://localhost${server.registerModule(page)}`),
+			);
+			const buildsForPage = vendorBuildsUnder(bundle, rootDir);
+			const islandResponse = await server.tryHandleRequest(
+				new Request(`http://localhost${server.registerModule(island)}`),
+			);
+
+			expect(pageResponse?.status).toBe(200);
+			expect(islandResponse?.status).toBe(200);
+			expect(buildsForPage).toBe(1);
+			expect(vendorBuildsUnder(bundle, rootDir)).toBe(buildsForPage);
+		});
+
+		it('serves a module whose closure a running crawl is still reading only once that crawl has built its packages', async () => {
+			const rootDir = createWarmupApp('dev-transform-crawl-pending', ['child-lib']);
+			const entry = writeSource(rootDir, 'src/pages/entry.ts', "export { child } from './child.ts';\n");
+			const child = writeSource(rootDir, 'src/pages/child.ts', "export { marker as child } from 'child-lib';\n");
+			let release: () => void = () => {};
+			const gate = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			let childCompileStarted: () => void = () => {};
+			const started = new Promise<void>((resolve) => {
+				childCompileStarted = resolve;
+			});
+			let gated = false;
+			const contributor: DevTransformBundleContributor = {
+				ownsModule: (sourcePath) => sourcePath === child,
+				getModulePlugins: async () => [
+					{
+						name: 'pauses-first-child-compile',
+						setup(build) {
+							build.onLoad({ filter: /child\.ts$/u }, async (args) => {
+								if (!gated) {
+									gated = true;
+									childCompileStarted();
+									await gate;
+								}
+								return { contents: fs.readFileSync(args.path, 'utf8'), loader: 'ts' };
+							});
+						},
+					},
+				],
+			};
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config, contributors: [contributor] });
+			await server.warmupBrowserGraph({ entryFiles: [] });
+
+			const crawl = server.ensureBrowserGraph([{ path: entry }]);
+			await started;
+			let childSettled = false;
+			const childServed = server
+				.tryHandleRequest(new Request(`http://localhost${server.registerModule(entry)}`))
+				.finally(() => {
+					childSettled = true;
+				});
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			const settledBeforeRelease = childSettled;
+			release();
+			await crawl;
+			const response = await childServed;
+
+			expect(settledBeforeRelease).toBe(false);
+			expect(response?.status).toBe(200);
+		});
+
+		it('never serves or keeps a compile that read the source before a save it was invalidated by', async () => {
+			const rootDir = createWarmupApp('dev-transform-stale-compile', []);
+			const counter = writeSource(rootDir, 'src/counter.ts', 'export const value = "before";\n');
+			let release: () => void = () => {};
+			const gate = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			let firstReadDone: () => void = () => {};
+			const firstRead = new Promise<void>((resolve) => {
+				firstReadDone = resolve;
+			});
+			let paused = false;
+			const contributor: DevTransformBundleContributor = {
+				ownsModule: (sourcePath) => sourcePath === counter,
+				getModulePlugins: async () => [
+					{
+						name: 'pauses-after-reading',
+						setup(build) {
+							build.onLoad({ filter: /counter\.ts$/u }, async (args) => {
+								const contents = fs.readFileSync(args.path, 'utf8');
+								if (!paused) {
+									paused = true;
+									firstReadDone();
+									await gate;
+								}
+								return { contents, loader: 'ts' };
+							});
+						},
+					},
+				],
+			};
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config, contributors: [contributor] });
+			await server.warmupBrowserGraph({ entryFiles: [] });
+			const url = server.registerModule(counter);
+
+			const first = requireBuildQueue(config).withRequestScope(() =>
+				server.tryHandleRequest(new Request(`http://localhost${url}`)),
+			);
+			await firstRead;
+			fs.writeFileSync(counter, 'export const value = "after";\n');
+			server.invalidateSource(counter);
+			release();
+
+			expect(await (await first)?.text()).toContain('"after"');
+			expect(await (await server.tryHandleRequest(new Request(`http://localhost${url}`)))?.text()).toContain(
+				'"after"',
+			);
+		});
+
+		it('reports the inputs a crawl compile watched, so editing one makes the next crawl read the module again', async () => {
+			const rootDir = createWarmupApp('dev-transform-crawl-watched', ['lib-a', 'lib-b']);
+			const choice = writeSource(rootDir, 'src/choice.txt', 'lib-a');
+			const script = writeSource(rootDir, 'src/app.script.ts', 'export const app = 1;\n');
+			const index = new BuildInputDependencyIndex();
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({
+				appConfig: config,
+				contributors: [
+					{
+						ownsModule: (sourcePath) => sourcePath === script,
+						getModulePlugins: async () => [
+							{
+								name: 'imports-the-chosen-package',
+								setup(build) {
+									build.transform({ filter: /app\.script\.ts$/u }, () => {
+										build.addWatchFile(choice);
+										return `export { marker } from '${fs.readFileSync(choice, 'utf8')}';\n`;
+									});
+								},
+							},
+						],
+					},
+				],
+				onModuleDependencies: (modulePath, dependencies) =>
+					index.register({ consumer: 'entrypoint', key: modulePath }, [modulePath, ...dependencies]),
+			});
+			await server.warmupBrowserGraph({ entryFiles: [script] });
+
+			fs.writeFileSync(choice, 'lib-b');
+			for (const modulePath of index.resolveKeys('entrypoint', choice)) server.invalidateSource(modulePath);
+			server.invalidateSource(choice);
+			const crawl = await server.ensureBrowserGraph([{ path: script }]);
+			const served = await server.tryHandleRequest(
+				new Request(`http://localhost${server.registerModule(script)}`),
+			);
+
+			expect(crawl.entrySources.map((source) => source.specifier)).toEqual(['lib-b']);
+			expect(await served?.text()).toMatch(/\/assets\/vendors\/lib-b/u);
+		});
+
+		it('serves a first-visit module from the compile its crawl made, compiling it once', async () => {
+			const rootDir = createWarmupApp('dev-transform-crawl-handoff', ['page-lib']);
+			const page = writeSource(rootDir, 'src/pages/index.ts', "export { marker } from 'page-lib';\n");
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+			await server.warmupBrowserGraph({ entryFiles: [] });
+			const compile = vi.spyOn(DevTransformBundler.prototype, 'compileModule');
+
+			await server.ensureBrowserGraph([{ path: page }]);
+			const served = await server.tryHandleRequest(new Request(`http://localhost${server.registerModule(page)}`));
+
+			expect(served?.status).toBe(200);
+			expect(compile).toHaveBeenCalledOnce();
+		});
+
+		it('compiles and crawls again with the plugins an Integration provides once its setup completes', async () => {
+			const rootDir = createWarmupApp('dev-transform-setup-change', ['added-lib']);
+			const script = writeSource(rootDir, 'src/app.script.ts', 'export const app = 1;\n');
+			let ready = false;
+			const contributor: DevTransformBundleContributor = {
+				ownsModule: (sourcePath) => sourcePath === script,
+				getModulePlugins: async () =>
+					ready
+						? [
+								{
+									name: 'adds-an-import-after-setup',
+									setup(build) {
+										build.onLoad({ filter: /app\.script\.ts$/u }, () => ({
+											contents: "export { marker } from 'added-lib';\n",
+											loader: 'ts',
+										}));
+									},
+								},
+							]
+						: [],
+			};
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config, contributors: [contributor] });
+			await server.warmupBrowserGraph({ entryFiles: [script] });
+
+			ready = true;
+			server.invalidateAll();
+			const crawl = await server.ensureBrowserGraph([{ path: script }]);
+			const served = await server.tryHandleRequest(
+				new Request(`http://localhost${server.registerModule(script)}`),
+			);
+
+			expect(crawl.entrySources.map((source) => source.specifier)).toEqual(['added-lib']);
+			expect(await served?.text()).toMatch(/\/assets\/vendors\/added-lib/u);
+		});
+
+		it('builds the vendors again with the vendor plugins an Integration provides once its setup completes', async () => {
+			const rootDir = createWarmupApp('dev-transform-setup-vendor-plugins', ['fixture-lib']);
+			let ready = false;
+			const contributor: DevTransformBundleContributor = {
+				getVendorEntries: () => ({ resolveFrom: rootDir, specifiers: ['fixture-lib'] }),
+				getVendorBundlePlugins: async () =>
+					ready
+						? [
+								{
+									name: 'transforms-fixture-lib-after-setup',
+									setup(build) {
+										build.onLoad({ filter: /fixture-lib[\\/]index\.js$/u }, () => ({
+											contents: "export const marker = 'transformed-after-setup';\n",
+											loader: 'js',
+										}));
+									},
+								},
+							]
+						: [],
+			};
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config, contributors: [contributor] });
+			await server.warmupBrowserGraph({ entryFiles: [] });
+			const url = await server.resolveImportUrl('fixture-lib', path.join(rootDir, 'package.json'));
+			expect(await (await server.tryHandleRequest(new Request(`http://localhost${url}`)))?.text()).not.toContain(
+				'transformed-after-setup',
+			);
+
+			ready = true;
+			server.invalidateAll();
+
+			const served = await server.tryHandleRequest(new Request(`http://localhost${url}`));
+			expect(await served?.text()).toContain('transformed-after-setup');
+		});
+
+		it('shares one vendor build between concurrent crawls of different pages', async () => {
+			const rootDir = createWarmupApp('dev-transform-crawl-concurrent', ['first-lib', 'second-lib']);
+			const first = writeSource(rootDir, 'src/pages/first.ts', "export { marker } from 'first-lib';\n");
+			const second = writeSource(rootDir, 'src/pages/second.ts', "export { marker } from 'second-lib';\n");
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+			await server.warmupBrowserGraph({ entryFiles: [] });
+			const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
+
+			await Promise.all([
+				server.ensureBrowserGraph([{ path: first }]),
+				server.ensureBrowserGraph([{ path: second }]),
+			]);
+
+			expect(vendorBuildsUnder(bundle, rootDir)).toBe(1);
+		});
+
+		it('adds and serves a package whose resolution changed after a crawl', async () => {
+			const rootDir = createWarmupApp('dev-transform-crawl-resolution', ['moved-lib']);
+			const source = "export { marker } from 'moved-lib';\n";
+			const script = writeSource(rootDir, 'src/widgets/app.script.ts', source);
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+			await server.warmupBrowserGraph({ entryFiles: [script] });
+			const otherDir = path.join(rootDir, 'src', 'other');
+			writeSource(rootDir, 'src/other/app.script.ts', source);
+			writeSource(
+				rootDir,
+				'src/other/node_modules/moved-lib/package.json',
+				JSON.stringify({ name: 'moved-lib', version: '2.0.0', type: 'module', module: 'index.js' }),
+			);
+			writeSource(
+				rootDir,
+				'src/other/node_modules/moved-lib/index.js',
+				"export const marker = 'moved-lib-two';\n",
+			);
+			fs.rmSync(path.join(rootDir, 'src', 'widgets'), { recursive: true });
+			fs.symlinkSync(otherDir, path.join(rootDir, 'src', 'widgets'), 'dir');
+
+			const response = await server.tryHandleRequest(
+				new Request(`http://localhost${server.registerModule(script)}`),
+			);
+			const vendorUrl = (await response?.text())?.match(/['"](\/assets\/vendors\/[^'"]+)['"]/u)?.[1];
+
+			expect(response?.status).toBe(200);
+			assert.ok(vendorUrl);
+			expect(
+				await (await server.tryHandleRequest(new Request(`http://localhost${vendorUrl}`)))?.text(),
+			).toContain('moved-lib-two');
+		});
+	});
+	describe('under edits made while a compile or build runs', () => {
+		function writePackage(rootDir: string, name: string): void {
+			const packageDir = path.join(rootDir, 'node_modules', name);
+			fs.mkdirSync(packageDir, { recursive: true });
+			fs.writeFileSync(
+				path.join(packageDir, 'package.json'),
+				JSON.stringify({ name, version: '1.0.0', type: 'module', module: 'index.js' }),
+			);
+			fs.writeFileSync(path.join(packageDir, 'index.js'), `export const marker = '${name}';\n`);
+		}
+
+		function createApp(prefix: string, packages: string[]): string {
+			const rootDir = createTempRoot(prefix);
+			fs.writeFileSync(path.join(rootDir, 'package.json'), JSON.stringify({ name: prefix, type: 'module' }));
+			for (const name of packages) writePackage(rootDir, name);
+			return rootDir;
+		}
+
+		function writeSource(rootDir: string, file: string, source: string): string {
+			const filePath = path.join(rootDir, file);
+			fs.mkdirSync(path.dirname(filePath), { recursive: true });
+			fs.writeFileSync(filePath, source);
+			return filePath;
+		}
+
+		/** Holds the first `bundle()` call that `matches` once it ran, until `release` is called. */
+		function holdBundle(matches: (options: Parameters<BrowserBundleService['bundle']>[0]) => boolean) {
+			const original = BrowserBundleService.prototype.bundle;
+			let release: () => void = () => {};
+			const gate = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			let ran: () => void = () => {};
+			const held = new Promise<void>((resolve) => {
+				ran = resolve;
+			});
+			let holding = true;
+			vi.spyOn(BrowserBundleService.prototype, 'bundle').mockImplementation(async function (
+				this: BrowserBundleService,
+				options,
+			) {
+				const result = await original.call(this, options);
+				if (holding && matches(options)) {
+					holding = false;
+					ran();
+					await gate;
+				}
+				return result;
+			});
+			return { held, release: () => release() };
+		}
+
+		it('serves a module Worker the vendor URL of a package it imports, which loads the package', async () => {
+			const rootDir = createApp('dev-transform-worker-vendor', ['lib-a']);
+			const worker = writeSource(
+				rootDir,
+				'src/workers/echo.worker.ts',
+				"import { marker } from 'lib-a';\nself.postMessage(marker);\n",
+			);
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+
+			const code = await (
+				await server.tryHandleRequest(new Request(`http://localhost${server.registerModule(worker)}`))
+			)?.text();
+			const vendorUrl = code?.match(/["'](\/assets\/vendors\/lib-a[^"']+)["']/u)?.[1];
+			assert.ok(vendorUrl, code);
+			const vendor = await server.tryHandleRequest(new Request(`http://localhost${vendorUrl}`));
+
+			expect(vendor?.status).toBe(200);
+			expect(await vendor?.text()).toMatch(/marker = ["']lib-a["']/u);
+		});
+
+		it.each([
+			{ specifier: './child.ts', setup: () => {} },
+			{ specifier: './child', setup: () => {} },
+			{
+				specifier: '@/child',
+				setup: (rootDir: string) =>
+					writeSource(rootDir, 'tsconfig.json', '{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}'),
+			},
+			{
+				specifier: '#app/child',
+				setup: (rootDir: string) =>
+					fs.writeFileSync(
+						path.join(rootDir, 'package.json'),
+						JSON.stringify({ name: 'app', type: 'module', imports: { '#app/*': './src/*.ts' } }),
+					),
+			},
+		])(
+			'serves an import $specifier of a module created after its importer compiled at the created module URL',
+			async ({ specifier, setup }) => {
+				/** The resolver returns real paths, so the root is the real one, outside any symlinked temp folder. */
+				const rootDir = path.fromNative(fs.realpathSync(createApp('dev-transform-created-import', [])));
+				setup(rootDir);
+				const script = writeSource(
+					rootDir,
+					'src/app.script.ts',
+					`import '${specifier}';\nexport const app = 1;\n`,
+				);
+				const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+				const server = new DevTransformServer({ appConfig: config });
+				const serve = async () =>
+					(
+						await server.tryHandleRequest(new Request(`http://localhost${server.registerModule(script)}`))
+					)?.text();
+				expect(await serve()).toContain(`"${specifier}"`);
+
+				const child = writeSource(rootDir, 'src/child.ts', 'export const child = 1;\n');
+				server.invalidateSource(child);
+
+				expect(await serve()).toContain(`${DEV_TRANSFORM_URL_PREFIX}/child.js`);
+			},
+		);
+
+		it('serves a script again once a vendor failure its rewrite hit has passed', async () => {
+			const rootDir = createApp('dev-transform-rewrite-recovers', ['lib-a']);
+			const script = writeSource(rootDir, 'src/app.script.ts', "export { marker } from 'lib-a';\n");
+			let failing = true;
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({
+				appConfig: config,
+				contributors: [
+					{
+						getVendorBundlePlugins: async () => {
+							if (failing) throw new Error('transient vendor plugin failure');
+							return [];
+						},
+					},
+				],
+			});
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			const serve = () =>
+				server.tryHandleRequest(new Request(`http://localhost${server.registerModule(script)}`));
+			expect((await serve())?.status).toBe(500);
+
+			failing = false;
+			const failedAt = Date.now();
+			vi.spyOn(Date, 'now').mockReturnValue(failedAt + 2_000);
+			const recovered = await serve();
+
+			expect(recovered?.status).toBe(200);
+			expect(await recovered?.text()).toMatch(/\/assets\/vendors\/lib-a/u);
+		});
+
+		it('forgets what a deleted module compiled to, so a broken module created at its path is not served the old one', async () => {
+			const rootDir = createApp('dev-transform-retired-path', []);
+			const script = writeSource(rootDir, 'src/counter.script.ts', 'export const count = 1;\n');
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+			const serve = () =>
+				server.tryHandleRequest(new Request(`http://localhost${server.registerModule(script)}`));
+			expect((await serve())?.status).toBe(200);
+
+			fs.rmSync(script);
+			server.invalidateSource(script);
+			writeSource(rootDir, 'src/counter.script.ts', 'export const = ;\n');
+			server.invalidateSource(script);
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+
+			expect((await serve())?.status).toBe(500);
+		});
+
+		it('serves a save made while the module was rewritten, before the watcher reported it', async () => {
+			const rootDir = createApp('dev-transform-save-mid-rewrite', []);
+			const script = writeSource(rootDir, 'src/counter.script.ts', 'export const count = 1;\n');
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+			const original = DevTransformBundler.prototype.rewriteCompiledModule;
+			const rewriting = Promise.withResolvers<void>();
+			const release = Promise.withResolvers<void>();
+			let calls = 0;
+			vi.spyOn(DevTransformBundler.prototype, 'rewriteCompiledModule').mockImplementation(async function (
+				this: DevTransformBundler,
+				...args
+			) {
+				calls += 1;
+				if (calls === 1) {
+					rewriting.resolve();
+					await release.promise;
+				}
+				return original.apply(this, args);
+			});
+
+			const response = server.tryHandleRequest(new Request(`http://localhost${server.registerModule(script)}`));
+			await rewriting.promise;
+			fs.writeFileSync(script, 'export const count = 2;\n');
+			release.resolve();
+
+			expect(await (await response)?.text()).toContain('count = 2');
+		});
+
+		it('forgets what a module served through a symlinked folder compiled to when its real path is reported deleted', async () => {
+			const rootDir = path.fromNative(fs.realpathSync(createApp('dev-transform-retired-symlink', [])));
+			const linked = path.join(rootDir, 'src', 'linked');
+			fs.mkdirSync(path.join(rootDir, 'real'));
+			fs.mkdirSync(path.join(rootDir, 'src'));
+			fs.symlinkSync(path.join(rootDir, 'real'), linked, 'dir');
+			const real = writeSource(rootDir, 'real/counter.script.ts', 'export const count = 1;\n');
+			const throughLink = path.join(linked, 'counter.script.ts');
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+			const serve = () =>
+				server.tryHandleRequest(new Request(`http://localhost${server.registerModule(throughLink)}`));
+			expect((await serve())?.status).toBe(200);
+
+			fs.rmSync(real);
+			server.invalidateSource(real);
+			fs.writeFileSync(real, 'export const = ;\n');
+			server.invalidateSource(real);
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+
+			expect((await serve())?.status).toBe(500);
+		});
+
+		it('answers 404 for a module deleted while its first request compiled it', async () => {
+			const rootDir = createApp('dev-transform-deleted-mid-compile', []);
+			const script = writeSource(rootDir, 'src/counter.script.ts', 'export const count = 1;\n');
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+			const compile = holdBundle((options) => options.lane === 'hmr');
+
+			const response = server.tryHandleRequest(new Request(`http://localhost${server.registerModule(script)}`));
+			await compile.held;
+			fs.rmSync(script);
+			server.invalidateSource(script);
+			compile.release();
+
+			const missing = await response;
+			expect(missing?.status).toBe(404);
+			const body = await missing?.text();
+			expect(body).toContain('/src/counter.script.ts');
+			expect(body).not.toContain(rootDir);
+		});
+
+		it('serves the package a watched input chose when the input changed while the compile ran', async () => {
+			const rootDir = createApp('dev-transform-watched-mid-compile', ['lib-a', 'lib-b']);
+			const choice = writeSource(rootDir, 'src/choice.txt', 'lib-a');
+			const script = writeSource(rootDir, 'src/app.script.ts', 'export const app = 1;\n');
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({
+				appConfig: config,
+				contributors: [
+					{
+						ownsModule: (sourcePath) => sourcePath === script,
+						getModulePlugins: async () => [
+							{
+								name: 'imports-the-chosen-package',
+								setup(build) {
+									build.transform({ filter: /app\.script\.ts$/u }, () => {
+										build.addWatchFile(choice);
+										return `export { marker } from '${fs.readFileSync(choice, 'utf8')}';\n`;
+									});
+								},
+							},
+						],
+					},
+				],
+			});
+			const compile = holdBundle((options) => options.lane === 'hmr');
+
+			const response = server.tryHandleRequest(new Request(`http://localhost${server.registerModule(script)}`));
+			await compile.held;
+			fs.writeFileSync(choice, 'lib-b');
+			server.invalidateSource(choice);
+			compile.release();
+
+			expect(await (await response)?.text()).toMatch(/assets\/vendors\/lib-b/u);
+		});
+
+		it('builds the package an edit adds to a crawled closure while its vendor build ran, before the crawl resolves', async () => {
+			const rootDir = createApp('dev-transform-closure-mid-build', ['lib-a', 'lib-b']);
+			const script = writeSource(rootDir, 'src/app.script.ts', "import './child.ts';\nexport const app = 1;\n");
+			const child = writeSource(rootDir, 'src/child.ts', "export { marker } from 'lib-a';\n");
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+			await server.warmupBrowserGraph({ entryFiles: [] });
+			const vendorBuild = holdBundle((options) => options.lane === 'build');
+			const bundle = vi.mocked(BrowserBundleService.prototype.bundle);
+
+			const ensuring = server.ensureBrowserGraph([{ path: script }]);
+			await vendorBuild.held;
+			fs.writeFileSync(child, "export { marker } from 'lib-b';\n");
+			server.invalidateSource(child);
+			vendorBuild.release();
+			await ensuring;
+
+			const vendorEntries = bundle.mock.calls
+				.filter(([options]) => options.lane === 'build')
+				.flatMap(([options]) => Object.values(options.entrypoints as Record<string, string>));
+			expect(vendorEntries.some((entry) => entry.includes('/node_modules/lib-b/'))).toBe(true);
+		});
 	});
 });

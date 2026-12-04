@@ -82,7 +82,7 @@ Plain `.html` files in `src/pages/` are HTML Pages and need no Integration: `src
 
 ### 4. Reusable Components
 
-A component's imported stylesheet is injected only when a Page uses it, plain function or not. Define components with `eco.component()` when they also need scripts, `modules`, stylesheet attributes, an `integration` override, or rendering by another Integration:
+A component's imported stylesheet is injected only when a Page uses it, plain function or not. Define components with `eco.component()` when they also need scripts, stylesheet attributes, an `integration` override, or rendering by another Integration:
 
 ```tsx
 import { eco } from '@ecopages/core';
@@ -161,7 +161,7 @@ export const GET = defineGet({
 });
 ```
 
-The file's rules (405 and `Allow`, load errors, `app.ts` routes on the same URL) are in the [Endpoint Files docs](https://ecopages.app/docs/server/endpoint-files); the internals are on the [Routing](../../apps/docs/src/content/dev/routing.mdx) developer page. A build of an app with an endpoint file publishes the server bundle (`dist/server/`), emits server modules, then checks each file's exports, even when nothing else registers a handler, so `ecopages start` serves it.
+The file's rules (405 and `Allow`, load errors, `app.ts` routes on the same URL) are in the [Endpoint Files docs](https://ecopages.app/docs/server/endpoint-files); the internals are on the [Routing](../../apps/docs/src/content/dev/routing.mdx) developer page. A build of an app with an endpoint file emits the server modules, checks each file's exports, then bundles the server entry into `dist/server/`, even when nothing else registers a handler, so `ecopages start` serves it.
 
 ### 6. Error pages
 

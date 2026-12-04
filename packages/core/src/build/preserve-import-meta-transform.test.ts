@@ -51,6 +51,51 @@ describe('createPreserveImportMetaPlugin', () => {
 		expect(transformed).toContain('new URL("../../eco.config.ts", import.meta.url).href');
 	});
 
+	it('rewrites the config module but not the project files it imports', () => {
+		const transform = getPluginTransform(
+			createPreserveImportMetaPlugin('/project/dist/server', '/project', {
+				configModule: '/project/eco.config.ts',
+			}),
+		);
+		const source = 'export default import.meta.dirname;';
+
+		expect(transform.transform(source, '/project/src/lib/site-origin.ts')).toBeUndefined();
+		expect(JSON.stringify(transform.transform(source, '/project/eco.config.ts'))).toContain(
+			'__ecoServerPath.resolve(import.meta.dirname, \\"../..\\")',
+		);
+	});
+
+	it('rewrites a config module whatever its extension, and every module the config graph bundles', () => {
+		const source = 'export default import.meta.dirname;';
+		const production = getPluginTransform(
+			createPreserveImportMetaPlugin('/project/dist/server', '/project', {
+				configModule: '/project/site.config.mts',
+			}),
+		);
+		const configGraph = getPluginTransform(
+			createPreserveImportMetaPlugin('/project/cache', '/project', {
+				configModule: '/project/site.config.mjs',
+				everyModule: true,
+			}),
+		);
+
+		expect(JSON.stringify(production.transform(source, '/project/site.config.mts'))).toContain(
+			'__ecoServerPath.resolve',
+		);
+		expect(JSON.stringify(configGraph.transform(source, '/project/site.config.mjs'))).toContain(
+			'__ecoServerPath.resolve',
+		);
+		expect(JSON.stringify(configGraph.transform(source, '/project/src/site.ts'))).toContain(
+			'__ecoServerPath.resolve',
+		);
+		for (const file of ['vendor.mjs', 'vendor.cjs', 'vendor.mts', 'vendor.cts']) {
+			expect(JSON.stringify(configGraph.transform(source, `/project/src/${file}`))).toContain(
+				'__ecoServerPath.resolve',
+			);
+		}
+		expect(production.transform(source, '/project/src/vendor.mts')).toBeUndefined();
+	});
+
 	it('keys the transform by its runtime directory relative to the app root', () => {
 		const keyUnder = (rootDir: string) =>
 			createPreserveImportMetaPlugin(`${rootDir}/dist/server`, rootDir).cacheKey;

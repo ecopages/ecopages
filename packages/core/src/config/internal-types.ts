@@ -2,7 +2,7 @@ import type { EcoBuildPlugin } from '../build/contracts/build-types.ts';
 import type { AppRuntime } from './assembly/app-runtime.ts';
 import type { AnyIntegrationPlugin } from '../plugins/integration-plugin.ts';
 import type { Processor } from '../plugins/processor.ts';
-import type { ResponseHeaderRule } from './user-config-types.ts';
+import type { AllowedHosts, EcoPagesUserConfig, ResponseHeaderRule, TrustProxy } from './user-config-types.ts';
 import type {
 	CacheConfig,
 	ComponentRenderInput,
@@ -111,6 +111,12 @@ export type EcoPagesAppConfig = {
 	devPrewarmPaths?: string[];
 	/** Response headers from the user's `headers` option, validated at finalization. */
 	headers?: ResponseHeaderRule[];
+	/** The user's `maxRequestBodySize` in bytes, validated at finalization, or the default. */
+	maxRequestBodySize: number;
+	trustProxy?: TrustProxy;
+	/** The user's `allowedHosts`, validated at finalization. */
+	allowedHosts?: AllowedHosts;
+	csrf?: EcoPagesUserConfig['csrf'];
 	/**
 	 * @default { title: 'Ecopages', description: 'Ecopages' }
 	 */
@@ -130,6 +136,11 @@ export type EcoPagesAppConfig = {
 		 * restarts on the same set.
 		 */
 		configModuleFiles: string[];
+		/**
+		 * The module the config was loaded from, when that is a build of `config`, such as the config graph of
+		 * `ecopages build` and `ecopages dev`. A Worker that loads the config imports this file.
+		 */
+		configModule?: string;
 		/** Public output directory served by the runtime (`<distDir>/client`). */
 		distDir: string;
 		workDir: string;

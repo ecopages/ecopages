@@ -1,6 +1,5 @@
 import { path } from '@ecopages/file-system/path';
 import { getServerModuleBuildCacheOutdir } from '../../../build/server/route-module-build-cache-registry.ts';
-import { HMR_RUNTIME_SCRIPT_URL, resolveHmrRuntimeWorkDir } from '../../../hmr/hmr-runtime-paths.ts';
 import {
 	bundleDevClientRuntime,
 	injectDevClientRuntimes,
@@ -16,6 +15,7 @@ import type {
 	IHmrManager,
 	IClientBridge,
 } from '../../../config/internal-types.ts';
+import { nextHmrBatch } from './hmr-batch.ts';
 import { getDevelopmentStylesheetService } from '../../../dev/stylesheets/development-stylesheet.service.ts';
 import { clearFailedCustomElementScriptPreloads } from '../../../route-renderer/orchestration/custom-element-scripts/custom-element-script-preload-invalidation.ts';
 import { fileSystem } from '@ecopages/file-system';
@@ -38,13 +38,15 @@ import type {
 import { DevTransformEntrypointRegistry } from './dev-transform-entrypoint-registry.ts';
 import { BrowserBundleService } from '../../../assets/browser-bundle.service.ts';
 import { requireAppRuntime } from '../../../utils/app-runtime.ts';
-import { resolveInternalWorkDir } from '../../../utils/resolve-work-dir.ts';
 import { DevTransformServer } from '../../../dev/transform-server/dev-transform-server.ts';
 import { getStylesheetKinds, type StylesheetKinds } from '../../../plugins/stylesheet-kinds.ts';
 import type { DevTransformBundleContributor } from '../../../dev/transform-server/types.ts';
 import type { BuildInputDependencyIndex } from '../../../build/cache/build-input-dependency-index.ts';
 
 type EntrypointDependencyGraph = ReturnType<DefaultHmrContext['getEntrypointDependencyGraph']>;
+
+/** The HMR client, which the page loads from the browser-first vendor graph. */
+const HMR_CLIENT_SPECIFIER = '@ecopages/core/hmr/client/hmr-runtime';
 
 type HmrManagerParams = {
 	appConfig: EcoPagesAppConfig;
@@ -54,7 +56,6 @@ type HmrManagerParams = {
 export class HmrManager implements IHmrManager {
 	public readonly appConfig: EcoPagesAppConfig;
 	protected readonly bridge: IClientBridge;
-	protected runtimeWorkDir: string;
 	protected enabled = false;
 	protected strategies: HmrStrategy[] = [];
 	/**
@@ -82,7 +83,8 @@ export class HmrManager implements IHmrManager {
 	private readonly entrypointDependencyGraph: EntrypointDependencyGraph = {
 		getDependencyEntrypoints: (filePath) => new Set(this.buildInputIndex.resolveKeys('entrypoint', filePath)),
 	};
-	private readonly hmrRuntime: DevClientRuntime;
+	/** The vendor URL of the HMR client, once its vendor graph built it. */
+	private hmrClientUrl: string | undefined;
 	private readonly devToolbarRuntime: DevClientRuntime;
 	private readonly runtimeBuilds = new Map<DevClientRuntime, Promise<boolean>>();
 	private readonly readyRuntimes = new Set<DevClientRuntime>();
@@ -92,14 +94,6 @@ export class HmrManager implements IHmrManager {
 	constructor({ appConfig, bridge }: HmrManagerParams) {
 		this.appConfig = appConfig;
 		this.bridge = bridge;
-		this.runtimeWorkDir = resolveHmrRuntimeWorkDir(resolveInternalWorkDir(this.appConfig));
-		this.hmrRuntime = {
-			name: 'HMR',
-			url: HMR_RUNTIME_SCRIPT_URL,
-			workDir: this.runtimeWorkDir,
-			resolveEntry: () => path.fromFileUrl(import.meta.resolve('@ecopages/core/hmr/client/hmr-runtime')),
-			onFailure: (error) => this.onRuntimeBundleFailure(error),
-		};
 		this.devToolbarRuntime = createDevToolbarClientRuntime(appConfig);
 		this.entrypointRegistry = new DevTransformEntrypointRegistry();
 		this.browserBundleService = new BrowserBundleService(appConfig);
@@ -119,34 +113,24 @@ export class HmrManager implements IHmrManager {
 			onTransformError: (message) => this.broadcast({ type: 'error', message }),
 			onVendorGraphChange: () => this.broadcast({ type: 'reload' }),
 		});
-		this.ensureRuntimeWorkDir();
 		this.initializeStrategies();
 	}
 
 	/**
-	 * Reacts to a failed HMR runtime bundle.
+	 * Reacts to an HMR client that failed to build.
 	 *
 	 * @remarks
-	 * Only the HMR runtime reports here. A Dev Toolbar bundle failure is logged by the manager and
+	 * Only the HMR client reports here. A Dev Toolbar bundle failure is logged by the manager and
 	 * leaves HMR running, because the toolbar is an optional client the page does not need to update.
 	 */
 	protected onRuntimeBundleFailure(error: unknown): void {
 		this.enabled = false;
-		appLogger.error('[HMR] Failed to build runtime script; continuing with HMR disabled.', error);
+		appLogger.error('[HMR] Failed to build the HMR client; continuing with HMR disabled.', error);
 	}
 
-	protected ensureRuntimeWorkDir(): void {
-		fileSystem.ensureDir(this.runtimeWorkDir);
-	}
-
-	/**
-	 * Returns the browser runtimes this session serves: the HMR client, plus the Dev Toolbar client when it is
-	 * configured and HMR is enabled.
-	 */
+	/** Returns the Dev Toolbar client when it is configured and HMR is enabled. */
 	private getDevClientRuntimes(): DevClientRuntime[] {
-		return isDevToolbarEnabled(this.appConfig, { watch: this.enabled })
-			? [this.hmrRuntime, this.devToolbarRuntime]
-			: [this.hmrRuntime];
+		return isDevToolbarEnabled(this.appConfig, { watch: this.enabled }) ? [this.devToolbarRuntime] : [];
 	}
 
 	protected shouldJsStrategyProcessEntrypoint(entrypointPath: string): boolean {
@@ -208,11 +192,35 @@ export class HmrManager implements IHmrManager {
 	}
 
 	/**
-	 * Builds each browser runtime once per manager session and reuses an in-flight build for concurrent callers.
+	 * Resolves the HMR client's vendor URL and builds the Dev Toolbar client, each once per manager session.
+	 *
+	 * @remarks
+	 * The HMR client is a vendor entry of the browser-first graph, so it shares `@ecopages/core/client`'s modules,
+	 * and the state they hold, with every other browser module of the page.
 	 */
 	public async ensureRuntimeReady(): Promise<boolean> {
-		const ready = await Promise.all(this.getDevClientRuntimes().map((runtime) => this.ensureRuntimeBuilt(runtime)));
+		const ready = await Promise.all([
+			this.ensureHmrClientUrl(),
+			...this.getDevClientRuntimes().map((runtime) => this.ensureRuntimeBuilt(runtime)),
+		]);
 		return ready.every(Boolean);
+	}
+
+	private async ensureHmrClientUrl(): Promise<boolean> {
+		if (this.hmrClientUrl !== undefined) {
+			return true;
+		}
+
+		try {
+			this.hmrClientUrl = await this.devTransformServer.resolveImportUrl(
+				HMR_CLIENT_SPECIFIER,
+				path.fromFileUrl(import.meta.url),
+			);
+			return true;
+		} catch (error) {
+			this.onRuntimeBundleFailure(error);
+			return false;
+		}
 	}
 
 	private async ensureRuntimeBuilt(runtime: DevClientRuntime): Promise<boolean> {
@@ -238,16 +246,21 @@ export class HmrManager implements IHmrManager {
 	}
 
 	/**
-	 * Loads the runtimes that built successfully from an HTML response, and leaves it alone while HMR is off.
+	 * Loads the HMR client and the runtimes that built successfully from an HTML response, and leaves it alone while
+	 * HMR is off.
 	 */
 	public async injectDevClientRuntimes(response: Response): Promise<Response> {
 		if (!this.enabled) {
 			return response;
 		}
 
+		const runtimeUrls = this.getDevClientRuntimes()
+			.filter((runtime) => this.readyRuntimes.has(runtime))
+			.map((runtime) => runtime.url);
 		return injectDevClientRuntimes(
 			response,
-			this.getDevClientRuntimes().filter((runtime) => this.readyRuntimes.has(runtime)),
+			this.hmrClientUrl === undefined ? runtimeUrls : [this.hmrClientUrl, ...runtimeUrls],
+			{ vendorGraphVersion: this.getVendorGraphVersion() },
 		);
 	}
 
@@ -328,7 +341,7 @@ export class HmrManager implements IHmrManager {
 	 * With no browser connected the events are dropped, not queued. A tab opened later loads its page after the
 	 * change, so its HTML and versioned module URLs are already current. A tab that was reconnecting keeps its old
 	 * page until the next change; replaying a `reload` for it would also reload every freshly opened tab, because
-	 * the server cannot tell the two apart.
+	 * the server cannot tell the two apart. Every event of the batch carries the batch's number.
 	 */
 	private broadcastBatchEvents(
 		events: ClientBridgeEvent[],
@@ -346,8 +359,9 @@ export class HmrManager implements IHmrManager {
 			return;
 		}
 
+		const batch = nextHmrBatch();
 		for (const event of batchEvents) {
-			this.broadcast(event);
+			this.broadcast({ ...event, batch });
 		}
 	}
 
@@ -367,6 +381,10 @@ export class HmrManager implements IHmrManager {
 
 	private getStrategiesByPriority(): HmrStrategy[] {
 		return [...this.strategies].sort((left, right) => right.priority - left.priority);
+	}
+
+	public appliesInPlaceOnForeignPages(filePath: string): boolean {
+		return this.selectChangeStrategy(filePath).appliesInPlaceOnForeignPages(filePath);
 	}
 
 	private selectChangeStrategy(filePath: string): HmrStrategy {
@@ -395,24 +413,6 @@ export class HmrManager implements IHmrManager {
 		}
 	}
 
-	/**
-	 * Returns the registered script output when the entrypoint is already tracked for HMR.
-	 *
-	 * @remarks
-	 * Dev-transform scripts use the source path as `outputPath`. A fresh dev session must
-	 * still register the entrypoint so file watchers can invalidate it on change.
-	 */
-	public getResolvedScriptOutput(entrypointPath: string): ResolvedHmrEntrypoint | undefined {
-		const normalizedEntrypoint = path.resolve(entrypointPath);
-		const registered = this.entrypointRegistry.getRegisteredEntrypoints().get(normalizedEntrypoint);
-
-		if (!registered || !fileSystem.exists(registered.outputPath)) {
-			return undefined;
-		}
-
-		return registered;
-	}
-
 	private isPageFile(filePath: string): boolean {
 		return requireAppRuntime(this.appConfig).router?.isPageFile(filePath) ?? false;
 	}
@@ -427,6 +427,27 @@ export class HmrManager implements IHmrManager {
 
 	public getRegisteredEntrypoints(): ReadonlyMap<string, ResolvedHmrEntrypoint> {
 		return this.entrypointRegistry.getRegisteredEntrypoints();
+	}
+
+	/** The vendor graph version a page rendered now is stamped with; see {@link DevTransformServer.getVendorGraphVersion}. */
+	public getVendorGraphVersion(): string {
+		return this.devTransformServer.getVendorGraphVersion();
+	}
+
+	/**
+	 * Greets a client that just connected: tells it to reload when its page was rendered at another vendor graph
+	 * version, and sends the build errors it missed.
+	 *
+	 * @remarks
+	 * A vendor rebuild that moves the version broadcasts `reload` only to connected clients, and a page's socket
+	 * connects after the page loads, so such a rebuild can commit before the page can hear about it. The page sends
+	 * its version on connect, and a stale one gets the reload then, so it is never lost.
+	 */
+	public greetClient(client: { send(payload: string): void }, pageVersion: string | null): void {
+		if (pageVersion !== null && pageVersion !== this.getVendorGraphVersion()) {
+			client.send(JSON.stringify({ type: 'reload' } satisfies ClientBridgeEvent));
+		}
+		this.sendPendingBuildErrors(client);
 	}
 
 	/**
@@ -463,6 +484,7 @@ export class HmrManager implements IHmrManager {
 		return {
 			getWatchedFiles: () => this.entrypointRegistry.getWatchedOutputUrls(),
 			getRegisteredEntrypoints: () => this.entrypointRegistry.getRegisteredEntrypoints(),
+			getModuleUrl: (filePath: string) => this.devTransformServer.registerModule(filePath),
 			getSrcDir: () => this.appConfig.absolutePaths.srcDir,
 			isPageFile: (filePath: string) => this.isPageFile(filePath),
 			isLayoutFile: (filePath: string) => this.isLayoutFile(filePath),
@@ -478,6 +500,7 @@ export class HmrManager implements IHmrManager {
 
 	public stop() {
 		this.enabled = false;
+		this.hmrClientUrl = undefined;
 		this.readyRuntimes.clear();
 		this.scriptEntrypointChangeHandlers.length = 0;
 		this.registeredScriptReloadRequired.clear();
@@ -496,16 +519,51 @@ export class HmrManager implements IHmrManager {
 		this.buildInputIndex.unregister({ consumer: 'entrypoint', key: path.resolve(entrypointPath) });
 	}
 
+	/**
+	 * @remarks
+	 * Resolves once the vendor graph holds every package of the entrypoint's browser closure, so the render that
+	 * registers it sends HTML whose modules load without a vendor rebuild; see
+	 * {@link DevTransformServer.ensureBrowserGraph}.
+	 */
 	public async registerEntrypoint(entrypointPath: string): Promise<string> {
-		return this.registerDevTransformEntrypoint(entrypointPath, 'page').outputUrl;
+		const [outputUrl] = await this.registerEntrypoints([entrypointPath]);
+		return outputUrl!;
 	}
 
-	public rewriteModuleImports(code: string, importerPath: string): Promise<string> {
-		return this.devTransformServer.rewriteImports(code, importerPath);
+	public async registerEntrypoints(entrypointPaths: readonly string[]): Promise<string[]> {
+		const registered = entrypointPaths.map((entrypointPath) =>
+			this.registerDevTransformEntrypoint(entrypointPath, 'page'),
+		);
+		await this.devTransformServer.ensureBrowserGraph(registered.map(({ normalized }) => ({ path: normalized })));
+		return registered.map(({ outputUrl }) => outputUrl);
 	}
 
+	public invalidateCompiledModules(): void {
+		this.devTransformServer.invalidateAll();
+	}
+
+	public markFilesChanged(filePaths: readonly string[]): void {
+		for (const filePath of filePaths) this.devTransformServer.invalidateSource(filePath);
+	}
+
+	public resolveModuleUrl(specifier: string, importerPath: string): Promise<string> {
+		return this.devTransformServer.resolveImportUrl(specifier, importerPath);
+	}
+
+	/**
+	 * Crawls the Browser Scripts and builds the vendor graph before the first response.
+	 *
+	 * @remarks
+	 * Entry files are the `.script.` files under the app source; see {@link DevTransformServer.warmupBrowserGraph}.
+	 */
+	public async warmupBrowserGraph(entryFiles: readonly string[]): Promise<void> {
+		await this.devTransformServer.warmupBrowserGraph({ entryFiles });
+	}
+
+	/** Registers a Browser Script and, as {@link registerEntrypoint} does, builds its closure's packages first. */
 	public async registerScriptEntrypoint(entrypointPath: string): Promise<ResolvedHmrEntrypoint> {
 		const { normalized, outputUrl, role } = this.registerDevTransformEntrypoint(entrypointPath, 'script');
+		await this.devTransformServer.ensureBrowserGraph([{ path: normalized }]);
 		return {
 			sourcePath: normalized,
 			outputPath: normalized,

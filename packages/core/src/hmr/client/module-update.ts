@@ -1,9 +1,9 @@
 import { isDevTransformModuleUrl, stripModuleUrlQuery, withModuleCacheBust } from '../hmr-asset-paths.ts';
-
-export type HmrModuleHandlers = Record<string, (url: string) => Promise<void> | void>;
+import type { HmrHandler } from './hmr-handler-registry.ts';
 
 export type ApplyModuleUpdateContext = {
-	getHandlers: () => HmrModuleHandlers | undefined;
+	/** The handlers registered for a module path; see {@link registerHmrHandler}. */
+	getHandlers: (modulePath: string) => readonly HmrHandler[];
 	getActivePageModule?: () => string | undefined;
 	reloadCurrentPage: (request: { clearCache: boolean; moduleUrl: string }) => Promise<boolean>;
 	importModule: (url: string) => Promise<unknown>;
@@ -11,7 +11,7 @@ export type ApplyModuleUpdateContext = {
 	reloadPage: () => Promise<void>;
 };
 
-export function resolveActiveModuleUrl(handlers: HmrModuleHandlers, pageModule?: string): string | undefined {
+export function resolveActiveModuleUrl(handlerPaths: readonly string[], pageModule?: string): string | undefined {
 	if (pageModule) {
 		const basePath = stripModuleUrlQuery(pageModule);
 		if (isDevTransformModuleUrl(basePath)) {
@@ -19,7 +19,6 @@ export function resolveActiveModuleUrl(handlers: HmrModuleHandlers, pageModule?:
 		}
 	}
 
-	const handlerPaths = Object.keys(handlers);
 	for (let index = handlerPaths.length - 1; index >= 0; index -= 1) {
 		const handlerPath = handlerPaths[index]!;
 		if (isDevTransformModuleUrl(handlerPath)) {
@@ -31,24 +30,35 @@ export function resolveActiveModuleUrl(handlers: HmrModuleHandlers, pageModule?:
 }
 
 /**
+ * @param applyFallback - Applies the update's fallback events, when the server sent any.
+ *
  * @remarks
+ * A module whose handlers all decline the update, or that has no handler, takes `applyFallback` when the update has
+ * one: the server named those events for the case where the module itself cannot take the update in place.
+ *
  * A hot update that cannot be applied leaves the page running stale modules, so every failure path ends in
- * `reloadPage`: a handler or import that throws, an active page module the navigation owner does not reload, and a
- * module without a handler. Thrown errors are still logged.
+ * `reloadPage`: a handler, import or fallback that throws, an active page module the navigation owner does not
+ * reload, a module whose handlers all decline an update without a fallback, and a module outside the dev transform
+ * without a handler. Thrown errors are still logged.
  */
 export async function applyModuleUpdate(
 	path: string,
 	context: ApplyModuleUpdateContext,
 	timestamp?: number,
+	applyFallback?: () => Promise<void>,
 ): Promise<void> {
 	const basePath = stripModuleUrlQuery(path);
 	const url = withModuleCacheBust(basePath, timestamp);
-	const handlers = context.getHandlers();
 
 	await context.waitForSettled();
 
 	try {
-		if (await applyHotUpdate(basePath, url, handlers, context)) {
+		const outcome = await applyHotUpdate(basePath, url, context, applyFallback !== undefined);
+		if (outcome === 'fallback') {
+			await applyFallback!();
+			return;
+		}
+		if (outcome === 'applied') {
 			return;
 		}
 	} catch (error) {
@@ -58,16 +68,29 @@ export async function applyModuleUpdate(
 	await context.reloadPage();
 }
 
+/**
+ * @remarks
+ * Every handler of the module runs, in registration order, with the same URL, so the browser evaluates the new
+ * version once. The update is applied when one handler applies it.
+ */
 async function applyHotUpdate(
 	basePath: string,
 	url: string,
-	handlers: HmrModuleHandlers | undefined,
 	context: ApplyModuleUpdateContext,
-): Promise<boolean> {
-	const handler = handlers?.[basePath];
-	if (handler) {
-		await handler(url);
-		return true;
+	hasFallback: boolean,
+): Promise<'applied' | 'fallback' | 'failed'> {
+	const handlers = context.getHandlers(basePath);
+	if (handlers.length > 0) {
+		let applied = false;
+		for (const handler of handlers) {
+			if ((await handler(url)) !== false) applied = true;
+		}
+		if (applied) return 'applied';
+		return hasFallback ? 'fallback' : 'failed';
+	}
+
+	if (hasFallback) {
+		return 'fallback';
 	}
 
 	if (isDevTransformModuleUrl(basePath)) {
@@ -75,13 +98,13 @@ async function applyHotUpdate(
 		const isActivePageModule = activePageModule !== undefined && stripModuleUrlQuery(activePageModule) === basePath;
 
 		if (isActivePageModule) {
-			return context.reloadCurrentPage({ clearCache: false, moduleUrl: url });
+			return (await context.reloadCurrentPage({ clearCache: false, moduleUrl: url })) ? 'applied' : 'failed';
 		}
 
 		await context.importModule(url);
-		return true;
+		return 'applied';
 	}
 
 	console.warn(`[ecopages] No HMR handler for module update: ${basePath}`);
-	return false;
+	return 'failed';
 }

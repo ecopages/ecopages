@@ -52,14 +52,14 @@ describe('collectFileScopedDependencyComponents', () => {
 			integrationName: 'react',
 			dependencies: {
 				components: [child],
-				modules: ['react-aria-components{Table}'],
+				scripts: ['./table.script.ts'],
 			},
 		});
 
 		expect(components).toHaveLength(2);
 		expect(components[0]).toBe(child);
 		expect(components[1]?.config?.identity?.file).toBe(path.resolve('/app/pages/demo.tsx'));
-		expect(components[1]?.config?.dependencies?.modules).toEqual(['react-aria-components{Table}']);
+		expect(components[1]?.config?.dependencies?.scripts).toEqual(['./table.script.ts']);
 	});
 });
 

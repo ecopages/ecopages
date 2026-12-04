@@ -5,7 +5,12 @@ import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { parseArgs } from 'node:util';
 import { Logger } from '@ecopages/logger';
-import { createLaunchPlan, resolveEcoConfigFilePath } from './launch-plan.js';
+import {
+	createLaunchPlan,
+	createServerGraphLaunchPlan,
+	isPreviewServeOnly,
+	resolveEcoConfigFilePath,
+} from './launch-plan.js';
 import {
 	ECOPAGES_DEV_RESTART_EXIT_CODE,
 	ECOPAGES_DEV_RESTART_REASON_ENV,
@@ -13,9 +18,11 @@ import {
 	getEntryCommandFlagNames,
 	isEcopagesEnvEnabled,
 	resolveDevelopmentRecoveryWatch,
+	resolveEnvServeAddress,
 } from '@ecopages/core/cli';
 import { fileSystem } from '@ecopages/file-system';
 import { withBrandBanner } from './brand.js';
+import { serveDevStartError } from './dev-start-error-server.js';
 import { getUnsupportedNodeMessage } from './node-version.js';
 
 const logger = new Logger('[ecopages:cli]', { debug: isEcopagesEnvEnabled('ECOPAGES_LOGGER_DEBUG') });
@@ -180,6 +187,73 @@ function getSignalExitCode(signal) {
 	return 128 + (os.constants.signals[signal] ?? 0);
 }
 
+/**
+ * The exit code of a Windows process that a console Ctrl-C ended (`STATUS_CONTROL_C_EXIT`).
+ *
+ * @remarks
+ * Windows sends console Ctrl-C to every process on the console, so the dev child can exit with this code before
+ * the supervisor's own SIGINT listener runs and records that the session is stopping.
+ */
+const WINDOWS_CTRL_C_EXIT_CODE = 3_221_225_786;
+
+/** How much of a dev child's stderr the supervisor keeps for the error page, in characters. */
+const DEV_ERROR_OUTPUT_LIMIT = 16_000;
+
+/**
+ * Writes a dev child's stderr through to the supervisor's and keeps its tail for the error page.
+ *
+ * @remarks
+ * The child's stderr is paused while the supervisor's stderr is not taking more, such as a slow `| tee`, so the
+ * output never piles up in the supervisor. The supervisor acts on the child once that stream has closed
+ * ({@link runLaunchPlan}), so it has read all of it by then. One case stays lossy: Node writes to a pipe
+ * asynchronously on macOS, so a child that writes more than the pipe buffer (64 KiB) and then calls
+ * `process.exit` loses the rest in the child itself, before the supervisor can read it. An uncaught error is
+ * written synchronously and is not affected.
+ * @returns {() => string} Reads the tail kept so far.
+ */
+function mirrorErrorOutput(stream) {
+	let output = '';
+	stream.setEncoding('utf8');
+	stream.on('data', (chunk) => {
+		output = `${output}${chunk}`.slice(-DEV_ERROR_OUTPUT_LIMIT);
+	});
+	stream.pipe(process.stderr, { end: false });
+	return () => output;
+}
+
+/** The `FORCE_COLOR` level for each color depth `getColorDepth` reports. */
+const FORCE_COLOR_LEVELS = { 4: '1', 8: '2', 24: '3' };
+
+/**
+ * The environment of a dev child with the colors of the terminal its piped stderr leaves.
+ *
+ * @remarks
+ * A piped stderr is not a TTY, so Node and Bun would print the child's errors without colors. `FORCE_COLOR` keeps
+ * the depth of the supervisor's terminal, and applies to the child's stdout too. An environment that sets
+ * `FORCE_COLOR` or `NO_COLOR` keeps it, and a supervisor whose own stderr is not a terminal adds nothing.
+ */
+function withTerminalColors(env) {
+	if (!process.stderr.isTTY || env.FORCE_COLOR !== undefined || env.NO_COLOR !== undefined) return env;
+	const level = FORCE_COLOR_LEVELS[process.stderr.getColorDepth(env)];
+	return level ? { ...env, FORCE_COLOR: level } : env;
+}
+
+/**
+ * Spawns the launch plan's process and exits with its status.
+ *
+ * @remarks
+ * A dev child's restart or failure is handled as soon as it exits, whatever still holds its stderr open, such as a
+ * process the child started: the error page reads the stderr kept so far when it answers. Ending the session waits
+ * for the child's stdio to close as well, so its last stderr lines reach the terminal first.
+ * `options.dev` supervises a dev child instead: exit code 100 calls `dev.onRestart`, and another non-zero code calls
+ * `dev.onFailure` with what the child wrote to stderr, so the session can wait for a fix. A child that exits after
+ * the supervisor forwarded it SIGINT or SIGTERM, or after a Windows console Ctrl-C, ends the session with its
+ * status whatever the code, since a graceful shutdown often exits non-zero, such as 130 after SIGINT. A dev child's stderr is
+ * piped through the supervisor for that; every other stream, and every other command, stays attached to the
+ * terminal.
+ * @param {object} launchPlan - From `createLaunchPlan` or `createServerGraphLaunchPlan`.
+ * @param {{ dev?: { onRestart: () => void, onFailure: (failure: { exitCode: number, readOutput: () => string }) => void } }} [options]
+ */
 function runLaunchPlan(launchPlan, options = {}) {
 	if (Object.keys(launchPlan.envOverrides).length > 0) {
 		logger.debug(`Environment overrides: ${JSON.stringify(launchPlan.envOverrides)}`);
@@ -189,11 +263,14 @@ function runLaunchPlan(launchPlan, options = {}) {
 	logger.debug(`Running: ${launchPlan.command} ${launchPlan.commandArgs.join(' ')}`);
 
 	const child = spawn(launchPlan.command, launchPlan.commandArgs, {
-		stdio: 'inherit',
-		env: launchPlan.env,
+		stdio: options.dev ? ['inherit', 'inherit', 'pipe'] : 'inherit',
+		env: options.dev ? withTerminalColors(launchPlan.env) : launchPlan.env,
 	});
+	const readErrorOutput = options.dev ? mirrorErrorOutput(child.stderr) : undefined;
 
+	let stopping = false;
 	const forwardSignal = (signal) => {
+		stopping = true;
 		child.kill(signal);
 	};
 	for (const signal of FORWARDED_SIGNALS) {
@@ -201,6 +278,7 @@ function runLaunchPlan(launchPlan, options = {}) {
 	}
 
 	child.on('error', (error) => {
+		if (launchPlan.entryDir) fileSystem.remove(launchPlan.entryDir);
 		if (error && error.code === 'ENOENT') {
 			const hint =
 				launchPlan.runtime === 'bun'
@@ -218,38 +296,63 @@ function runLaunchPlan(launchPlan, options = {}) {
 		for (const signal of FORWARDED_SIGNALS) {
 			process.off(signal, forwardSignal);
 		}
+		if (launchPlan.entryDir) fileSystem.remove(launchPlan.entryDir);
 
-		if (options.superviseDevRestarts && code === ECOPAGES_DEV_RESTART_EXIT_CODE) {
-			options.onDevRestart?.();
+		const supervising = options.dev && !stopping && code !== WINDOWS_CTRL_C_EXIT_CODE;
+		if (supervising && code === ECOPAGES_DEV_RESTART_EXIT_CODE) {
+			options.dev.onRestart();
 			return;
 		}
 
-		if (code && options.onRestartFailure) {
-			logger.error(`The restarted development server exited with code ${code}.`);
-			options.onRestartFailure();
+		if (supervising && code) {
+			logger.error(`The development server exited with code ${code}.`);
+			options.dev.onFailure({ exitCode: code, readOutput: readErrorOutput });
 			return;
 		}
 
-		process.exit(signal ? getSignalExitCode(signal) : code || 0);
+		const exitCode = signal ? getSignalExitCode(signal) : code || 0;
+		if (!readErrorOutput) process.exit(exitCode);
+		child.on('close', () => process.exit(exitCode));
 	});
 }
 
 /**
- * Watches the project from before a restarted dev child launches until that child exits.
+ * Runs `ecopages preview`: the build and the server in one process, or only the server for `--serve-only`.
  *
  * @remarks
- * A restarted child that exits with an error keeps the supervisor alive until the next change in the
- * project or a linked workspace package, so an error in the config or a file it imports does not end
- * the dev session. The watch starts before the child, so a fix saved while it was loading relaunches
- * at once.
- * @param {string} rootDir - Project root, the directory of the resolved config
+ * Without `--serve-only` the app builds `<distDir>` from the server graph it emitted and then serves the static
+ * export, as preview always has, from the same graph and core. With it, an existing build is served the way
+ * `ecopages start` serves it.
  */
-async function watchProjectForRestart(rootDir) {
+async function runPreviewCommand(args, options, entryFile) {
+	const flags = args.filter((arg) => arg !== '--preview');
+	if (isPreviewServeOnly(flags, options)) {
+		runLaunchPlan(await createLaunchPlan(['--preview', '--serve-only'], options, entryFile, 'preview'));
+		return;
+	}
+	runLaunchPlan(createServerGraphLaunchPlan(['--preview', ...flags], options, entryFile));
+}
+
+/**
+ * Watches the project for the change that relaunches a dev child after an error.
+ *
+ * @remarks
+ * A dev child that exits with an error keeps the supervisor alive until the next change in the project or a linked
+ * workspace package, so an error in the config, `app.ts` or a file they import does not end the dev session. For a
+ * restarted or relaunched child the watch starts before the child, so a fix saved while it was loading relaunches at
+ * once; the first child starts without one, which the watch would only delay. Its watch starts once it has failed,
+ * with `modifiedSince` set then, so a fix saved before the watch has indexed the project still counts. A fix saved
+ * while the first child was still failing, after it had read the file, waits for the next save.
+ * @param {string} rootDir - Project root, the directory of the resolved config
+ * @param {number} [modifiedSince] - Counts the files modified since this time, in milliseconds since the epoch, as changed.
+ */
+async function watchProjectForRestart(rootDir, modifiedSince) {
 	const { paths, ignored } = resolveDevelopmentRecoveryWatch(rootDir);
 	let changed = false;
 	let onNextChange;
 	const watcher = fileSystem.watch(paths, {
 		ignored,
+		modifiedSince,
 		onChange: () => {
 			changed = true;
 			onNextChange?.();
@@ -271,7 +374,7 @@ async function watchProjectForRestart(rootDir) {
 				relaunch();
 			};
 			if (changed) {
-				logger.info('The project changed since the restart. Restarting...');
+				logger.info('The project changed since the dev server started. Restarting...');
 				run();
 				return;
 			}
@@ -290,30 +393,57 @@ async function watchProjectForRestart(rootDir) {
  */
 async function runEntryCommand(args, options = {}, entryFile = 'app.ts', launchMode = 'start') {
 	const requiresBuiltBundle = launchMode === 'start';
-	const superviseDevRestarts = launchMode === 'dev';
 
 	if (!requiresBuiltBundle && !fileSystem.exists(entryFile)) {
 		logger.error(`Error: Entry file "${entryFile}" not found in the current directory.`);
 		process.exit(1);
 	}
 
-	const projectRoot = path.dirname(resolveEcoConfigFilePath(options) ?? path.resolve('eco.config.ts'));
-	const devRestartReason = 'configuration or environment change';
+	if (launchMode === 'build') {
+		runLaunchPlan(createServerGraphLaunchPlan(args, options, entryFile));
+		return;
+	}
+	if (launchMode === 'preview') {
+		await runPreviewCommand(args, options, entryFile);
+		return;
+	}
+	if (launchMode === 'dev') {
+		await superviseDevServer(args, options, entryFile);
+		return;
+	}
 
+	runLaunchPlan(await createLaunchPlan(args, options, entryFile, launchMode));
+}
+
+/**
+ * Runs `ecopages dev`: the app in a child the supervisor relaunches after a restart request or a fixed error.
+ *
+ * @remarks
+ * Each child is launched as `ecopages build` is ({@link createServerGraphLaunchPlan}): its preload builds the config
+ * graph and the dev server graph, and the runtime runs the graph's `app.mjs`, with no loader.
+ *
+ * @param {string[]} args - Arguments for the app entry.
+ * @param {object} options - CLI options.
+ * @param {string} entryFile - Entry file to run.
+ */
+async function superviseDevServer(args, options, entryFile) {
+	const projectRoot = () => path.dirname(resolveEcoConfigFilePath(options) ?? path.resolve('eco.config.ts'));
+
+	/**
+	 * Launches a dev child: the first one without a reason, and every later one with the reason its startup log names.
+	 *
+	 * @remarks
+	 * A child, or its launch plan, that fails leaves the session waiting for a fix ({@link waitForFix}).
+	 */
 	const launchChild = async (restartReason) => {
-		const restartWatch = restartReason ? await watchProjectForRestart(projectRoot) : undefined;
-		const relaunchOnChange = () => restartWatch.relaunchOnChange(() => void launchChild(devRestartReason));
+		const recoveryWatch = restartReason ? await watchProjectForRestart(projectRoot()) : undefined;
 		let launchPlan;
 		try {
-			launchPlan = await createLaunchPlan(args, options, entryFile, launchMode);
+			launchPlan = createServerGraphLaunchPlan(args, options, entryFile);
 		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			logger.error(message);
-			if (restartWatch) {
-				relaunchOnChange();
-				return;
-			}
-			process.exit(1);
+			logger.error(error instanceof Error ? error.message : String(error));
+			await waitForFix(recoveryWatch);
+			return;
 		}
 
 		if (restartReason) {
@@ -322,16 +452,53 @@ async function runEntryCommand(args, options = {}, entryFile = 'app.ts', launchM
 		}
 
 		runLaunchPlan(launchPlan, {
-			superviseDevRestarts,
-			onDevRestart: () => {
-				void restartWatch?.close();
-				void launchChild(devRestartReason);
+			dev: {
+				onRestart: () => {
+					void recoveryWatch?.close();
+					void launchChild('a change the running server cannot apply');
+				},
+				onFailure: (failure) =>
+					void waitForFix(recoveryWatch, {
+						...failure,
+						...resolveEnvServeAddress(launchPlan.env),
+						baseUrl: launchPlan.env.ECOPAGES_BASE_URL,
+					}),
 			},
-			onRestartFailure: restartWatch ? relaunchOnChange : undefined,
+		});
+	};
+
+	/**
+	 * Keeps a failed dev session alive: serves the error on the dev port and relaunches on the next project change.
+	 *
+	 * @remarks
+	 * The error page is closed, and the close awaited, before the next child spawns: the child binds through the port
+	 * manager, which would otherwise find the port taken and move to another one. A launch plan that failed has no
+	 * environment to read the dev address from, so it only waits; so does a session whose port is taken.
+	 * @param recoveryWatch - The watch a relaunched child started with, or none for the first child.
+	 * @param failure - The failed child and the address it would have served on.
+	 */
+	const waitForFix = async (recoveryWatch, failure) => {
+		const watch = recoveryWatch ?? (await watchProjectForRestart(projectRoot(), Date.now()));
+		const errorPage = failure ? serveErrorPage(failure) : undefined;
+		watch.relaunchOnChange(async () => {
+			await (await errorPage)?.close();
+			void launchChild('a change after a failed start');
 		});
 	};
 
 	await launchChild();
+}
+
+/** Serves a failed dev start, or logs why it cannot and resolves nothing. */
+async function serveErrorPage(failure) {
+	try {
+		const errorPage = await serveDevStartError(failure);
+		logger.info(`Serving the error on ${errorPage.origin} until the next change.`);
+		return errorPage;
+	} catch (error) {
+		logger.warn(`Cannot serve the error on port ${failure.port}: ${error.message}`);
+		return undefined;
+	}
 }
 
 async function runServerCommand(rawArgs, definition) {

@@ -14,8 +14,11 @@ import { DevelopmentStylesheetService } from './development-stylesheet.service.t
 class InvalidatingProcessor extends InliningProcessor {
 	readonly received: string[][] = [];
 
-	constructor(private readonly invalidation: StylesheetInvalidation | Error) {
+	private readonly invalidation: StylesheetInvalidation | Error;
+
+	constructor(invalidation: StylesheetInvalidation | Error) {
 		super();
+		this.invalidation = invalidation;
 	}
 
 	override invalidateStylesheets(files: readonly string[]): StylesheetInvalidation {

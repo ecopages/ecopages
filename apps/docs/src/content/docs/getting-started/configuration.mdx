@@ -26,7 +26,23 @@ export default defineConfig({
 });
 ```
 
-`createApp()` loads and finalizes this file automatically. Override the path with `createApp({ configFile })`, `ECOPAGES_CONFIG_FILE`, or `ecopages dev --config <file>`.
+`createApp()` loads and finalizes this file automatically. Override the path with `createApp({ configFile })`, `ECOPAGES_CONFIG_FILE`, or `ecopages dev --config <file>`. Under every `ecopages` command (`dev`, `build`, `preview` and `start`), the config is the file the CLI resolves: `--config <file>`, `ECOPAGES_CONFIG_FILE`, or `eco.config.ts`. A `createApp({ configFile })` that names another file fails there, naming both files; pass the same file with `--config`. An inline `createApp({ userConfig })` fails there too, whether or not `eco.config.ts` exists: move the config into `eco.config.ts`. An app that calls `createApp()` itself, outside the CLI, keeps both options.
+
+### The config runs apart from the app at build time
+
+During `ecopages build` and `ecopages preview`, the config and the files it imports are a copy of their own, loaded from their source, apart from the copy app code runs. Vite, Astro, SvelteKit and Next.js load their config apart from the app the same way. `ecopages start` loads the config from the server graph, so there it shares one copy of each module with the app. A module that both the config and app code import is therefore two modules at build time:
+
+```typescript title="src/lib/registry.ts"
+export const registry: string[] = [];
+```
+
+```typescript title="eco.config.ts"
+import { registry } from './src/lib/registry';
+
+registry.push('from the config');
+```
+
+A Page that reads `registry` renders an empty list in `ecopages build` and `ecopages preview`, and `['from the config']` under `ecopages start`. Pass what the app needs through the config itself, such as `defaultMetadata`, or compute it in the module the app imports, rather than through state the config writes.
 
 When one process needs to create more than one app from the same config module, export a factory so each app gets fresh plugin instances:
 
@@ -38,7 +54,7 @@ export default defineConfig(() => ({
 
 An object config containing integrations, processors, or loaders can create one app. Loading it again for another app throws because those plugin instances carry app state.
 
-In development, adding, changing, or removing `eco.config.ts` or a supported project `.env` file restarts the dev server so integrations, directories, and environment values reload. Supported files are `.env`, `.env.local`, `.env.[NODE_ENV]`, and `.env.[NODE_ENV].local`. If the restarted dev server exits with an error, for example because of an invalid `eco.config.ts`, `ecopages dev` waits for the next change in the project or a linked workspace package and starts again. Page and component files still hot-reload without a full restart.
+In development, adding, changing, or removing `eco.config.ts` or a supported project `.env` file restarts the dev server so integrations, directories, and environment values reload. Supported files are `.env`, `.env.local`, `.env.[NODE_ENV]`, and `.env.[NODE_ENV].local`. If the dev server exits with an error, on its first start or after a restart, for example because of an invalid `eco.config.ts`, `ecopages dev` serves the error on the dev port and waits for the next change in the project or a linked workspace package, then starts again on the same port; the error page reloads itself once the dev server answers. Page and component files still hot-reload without a full restart.
 
 ## Configuration API
 
@@ -104,8 +120,12 @@ Ecopages now discovers the document shell and error pages semantically:
 
 <ApiField name="serverFiles" type="string[]">
 	Globs, relative to the project root, of files copied into `dist/server/` at build so production code can read
-	them next to `import.meta`. Two matches that share a basename fail the build. Prefer `public/` for static files
-	the browser should fetch.
+	them next to `import.meta`, which names the emitted file in production and during `ecopages build` and `ecopages preview`. Two matches that share a basename fail
+	the build, and so does a name the build writes there itself: `app.mjs`, `eco.config.mjs`, `manifest.json`,
+	`package.json`, `server-modules.json`, `routes.json` or `processed-assets.json`. Prefer `public/` for static files the browser should fetch. This holds for the files the config imports too:
+	only the config module itself keeps its source `import.meta`, so a file it reads next to itself is read from the
+	deploy root, the folder that holds `dist/`. During `ecopages build` the config and the files it imports run from
+	their source, so a build tool the config imports finds its files there.
 </ApiField>
 
 <ApiField
@@ -146,14 +166,84 @@ Ecopages now discovers the document shell and error pages semantically:
 </ApiField>
 
 <ApiField name="devPrewarmPaths" type="string[]" defaultValue="[]">
-	Routes such as `/` or `/docs` to render in the background when the development server starts, so the first visit is
-	fast.
+	Routes such as `/` or `/docs` to render in the background once the development server answers. Their Pages load,
+	and the packages their browser modules import are built, before their first visit, so that visit is fast.
 </ApiField>
 
 <ApiField name="devToolbar" type="DevToolbarConfig">
 	Development-only in-browser inspector. Install `@ecopages/dev-toolbar` and set `devToolbar: devToolbar()`. See
 	[Dev toolbar](/docs/core/dev-toolbar).
 </ApiField>
+
+## Request body size
+
+<ApiField name="maxRequestBodySize" type="number" defaultValue="10485760">
+	The most bytes of request body a route's `schema.body` reads before it answers HTTP 413 (10 MiB by default). It is
+	checked against `Content-Length` first and counted while the body streams, so an oversized JSON, text, urlencoded or
+	multipart body is refused without buffering more than the limit. A handler that reads `request` itself is not limited. Use
+	`Infinity` for no limit. A value that is not above 0 fails when the config loads.
+</ApiField>
+
+```typescript
+export default defineConfig({
+	maxRequestBodySize: 2 * 1024 * 1024,
+});
+```
+
+On Node, an HTTP error sent during an unfinished upload closes the connection. This includes an HTTP 403 from the origin policy or from middleware.
+
+## Request URL and proxies
+
+<ApiField name="trustProxy" type="boolean | { host?: boolean; proto?: boolean }" defaultValue="false">
+	Whether `new URL(request.url)` takes its host and protocol from `X-Forwarded-Host` and `X-Forwarded-Proto`. By
+	default the origin of `request.url` on the Ecopages server (Node or Bun) is the `Host` header the visitor sent, so `new URL(request.url).origin`
+	is the address they used even behind a proxy that passes `Host` on. A request whose `Host` is missing or is not a
+	plain host is refused with HTTP 400 (see [`allowedHosts`](#allowed-hosts)). Set `trustProxy: true` only when every request comes through a proxy you
+	control that overwrites both forwarded headers. When a proxy sets the protocol but passes the client's
+	`X-Forwarded-Host` through, as some load balancers do, trust only that one: `trustProxy: { proto: true }` reads
+	`X-Forwarded-Proto` and keeps `Host`; `{ host: true }` does the reverse. Any other client can send them, and an app that builds absolute links,
+	redirects or compares `Origin` with the request origin would then trust a value the visitor chose. Only the first
+	value of a comma separated forwarded header is read, and the protocol must be `http` or `https`.
+</ApiField>
+
+```typescript
+export default defineConfig({
+	trustProxy: true,
+});
+```
+
+## Allowed hosts
+
+<ApiField name="allowedHosts" type="string[] | true" defaultValue="the host of baseUrl, plus localhost and IP addresses in development">
+	The hostnames the Ecopages server answers. A request whose host is not allowed, or that names no usable host, gets HTTP
+	400 before routing, and a WebSocket upgrade for it is refused the same way. The host checked is the one `request.url`
+	carries: the `Host` header, or `X-Forwarded-Host` when [`trustProxy`](#request-url-and-proxies) trusts it. Entries are
+	hostnames, without scheme, port or path, and a list with any other entry (or one that is not an array) fails the config
+	load; `*.example.com` matches any subdomain of `example.com`, not `example.com` itself. `true` allows every host that a
+	request names.
+</ApiField>
+
+This is the defence against DNS rebinding: an attacker's domain resolves to your server, so the browser sends the attacker's name as `Host` and `Origin`, and a check that compares the two would pass. Once a host is allowed, `request.url` is the address the visitor used, so the [default origin check](/docs/server/api-handlers#same-origin-requests) uses the address the visitor reached.
+
+- The list is the host of `baseUrl` (`ECOPAGES_BASE_URL` when `baseUrl` is unset) plus `allowedHosts`. `allowedHosts` adds to the `baseUrl` host and never replaces it.
+- In development (`ecopages dev`), `localhost`, its subdomains and IP addresses are allowed on top of the list.
+- In production (`ecopages start`, `node dist/server/app.mjs`), only the list is allowed, so loopback and every other name are refused. Add `localhost` to `allowedHosts` when a health check calls the server by that name.
+- `ecopages preview` applies the same list and the development defaults, since a preview is a local look at an export whose `baseUrl` names the production site.
+- Ports are not compared. `app.fetch()` is not checked, since it takes the URL it is given.
+- A WebSocket upgrade is also refused with HTTP 403 when it carries an `Origin` other than the origin of the request, such as a handshake from a page of another site; a client that sends no `Origin` passes. Behind a proxy that terminates TLS, set `trustProxy: { proto: true }`, or the browser's `https` `Origin` does not match the `http` request origin.
+
+```typescript
+export default defineConfig({
+	baseUrl: 'https://shop.example.com',
+	allowedHosts: ['shop.example.com', '*.shop.example.com', 'localhost'],
+});
+```
+
+`allowedHosts: true` is unsafe: it turns the host check off (a request that names no usable `Host` is still refused), so a rebinding attacker can reach the server by name. Use it only when a proxy in front of the server already refuses unknown hosts.
+
+## Cross-site requests
+
+Ecopages checks the origin of unsafe requests by default. In `defineConfig`, set `csrf: { trustedOrigins: ['https://admin.example.com'] }` to allow requests from an exact HTTP(S) origin. List each origin with its scheme and any non-default port. Set `csrf: false` to disable the check for the whole app. This is unsafe for routes that rely on browser credentials. See [Same-origin requests](/docs/server/api-handlers#same-origin-requests) for per-handler options.
 
 ## Response headers
 

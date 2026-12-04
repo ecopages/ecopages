@@ -8,6 +8,7 @@ import { clearAppDevelopmentRouteModuleBuildCaches } from '../../build/server/ro
 import { clearAppPageCache, invalidateAppPageCacheBySourcePaths } from '../../page-cache/page-cache-service.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { forgetDiscoveryOwner } from '../../plugins/component-import-discovery.ts';
+import { findIntegrationForFile } from '../../plugins/find-integration-for-file.ts';
 
 export type DevelopmentInvalidationCategory =
 	| 'public-asset'
@@ -16,12 +17,15 @@ export type DevelopmentInvalidationCategory =
 	| 'processor-owned-asset'
 	| 'source'
 	| 'runtime-restart'
-	| 'entry-watched-config'
 	| 'other';
 
 export type DevelopmentInvalidationPlanningContext = {
 	workspacePackageRoots?: readonly string[];
-	entryWatcherOwnsConfig?: boolean;
+	/**
+	 * Whether the Integration that owns `filePath` applies an edit to it in place on a page another Integration
+	 * renders, through its Island Hosts; the HMR manager answers through that Integration's HMR strategy.
+	 */
+	appliesInPlaceOnForeignPages?: (filePath: string) => boolean;
 };
 
 const sourceFileExtension = /\.(?:[cm]?ts|[jt]sx?|mdx)$/u;
@@ -47,13 +51,6 @@ type CategoryInvalidationPlan = Omit<DevelopmentInvalidationPlan, 'category'>;
 
 const INVALIDATION_PLAN_BY_CATEGORY = {
 	'runtime-restart': {
-		invalidateServerModules: false,
-		refreshRoutes: false,
-		reloadBrowser: false,
-		delegateToHmr: false,
-		processorHandledAsset: false,
-	},
-	'entry-watched-config': {
 		invalidateServerModules: false,
 		refreshRoutes: false,
 		reloadBrowser: false,
@@ -163,14 +160,17 @@ export class DevelopmentInvalidationService {
 	}
 
 	/**
-	 * Marks the app-owned server-module graph stale and advances the development generation.
+	 * Marks the app-owned server-module graph stale and advances the development generation; in the dev server graph,
+	 * marks `files` dirty.
 	 *
 	 * @remarks
 	 * The generation lives on the app module loader. Dev caches that outlive one import, such as the compiled
 	 * collection modules and the Lit render worker, compare it instead of keeping a counter of their own.
 	 */
-	invalidateServerModules(): void {
-		requireAppRuntime(this.appConfig).moduleLoader.invalidateDevelopmentGraph();
+	invalidateServerModules(files: readonly string[]): void {
+		const runtime = requireAppRuntime(this.appConfig);
+		runtime.moduleLoader.invalidateDevelopmentGraph();
+		runtime.devServerGraph?.markDirty(files);
 		clearAppDevelopmentRouteModuleBuildCaches(this.appConfig);
 	}
 
@@ -207,11 +207,7 @@ export class DevelopmentInvalidationService {
 
 		const files: AppliedDevFileChange[] = [];
 		for (const [filePath, kind] of byPath) {
-			const plan = this.planFileChange(filePath, context);
-			if (plan.category === 'entry-watched-config') {
-				continue;
-			}
-			files.push({ filePath, kind, plan });
+			files.push({ filePath, kind, plan: this.planFileChange(filePath, context) });
 		}
 		return files;
 	}
@@ -243,7 +239,9 @@ export class DevelopmentInvalidationService {
 	private async markAppliedFilesDirty(files: AppliedDevFileChange[], applied: AppliedDevFileChanges): Promise<void> {
 		requireAppRuntime(this.appConfig).buildInputIndex.recordChanges(files.map((file) => file.filePath));
 		if (applied.invalidateServerModules) {
-			this.invalidateServerModules();
+			this.invalidateServerModules(
+				files.filter((file) => file.plan.invalidateServerModules).map((file) => file.filePath),
+			);
 		}
 
 		await this.invalidatePageHtmlCache(files);
@@ -294,8 +292,11 @@ export class DevelopmentInvalidationService {
 	 * category. A public file or a processor-owned asset that a route module read (a stylesheet or data
 	 * file it imports) would otherwise leave the cached import serving the old content, because cached
 	 * imports no longer re-hash their dependencies. A source file also used by a browser entrypoint
-	 * reloads the browser so server-rendered markup is refreshed when the same module is used by an
-	 * island. A processor-owned stylesheet a browser module imports also goes to HMR, which hot-updates that module
+	 * reloads the browser when a server route module that reads it renders on the server alone, so that route's
+	 * markup is refreshed when the same module is used by an island, unless the island applies the edit in place
+	 * (`appliesInPlaceOnForeignPages`). A server route module the browser loads too,
+	 * such as a hydrated React Page, has its markup rendered again in the browser on an update, so it needs no
+	 * reload. A processor-owned stylesheet a browser module imports also goes to HMR, which hot-updates that module
 	 * with the new CSS, while the Processor still refreshes the links that deliver it. Other categories keep their own
 	 * reload and processing behavior.
 	 */
@@ -306,7 +307,11 @@ export class DevelopmentInvalidationService {
 		const category = this.classifyFileChange(filePath, context);
 		const plan = INVALIDATION_PLAN_BY_CATEGORY[category];
 		const inputIndex = requireAppRuntime(this.appConfig).buildInputIndex;
-		const readByServerRouteModule = inputIndex.resolveKeys('server-route-module', filePath).length > 0;
+		const serverRouteModules = inputIndex.resolveKeys('server-route-module', filePath);
+		const readByServerRouteModule = serverRouteModules.length > 0;
+		const serverOnlyRouteModules = serverRouteModules.filter(
+			(key) => inputIndex.sourcePaths({ consumer: 'entrypoint', key }).length === 0,
+		);
 		const readByBrowserEntrypoint = inputIndex.resolveKeys('entrypoint', filePath).length > 0;
 		const stylesheetReadByBrowserModule =
 			category === 'processor-owned-asset' &&
@@ -318,18 +323,60 @@ export class DevelopmentInvalidationService {
 			delegateToHmr: plan.delegateToHmr || stylesheetReadByBrowserModule,
 			invalidateServerModules: plan.invalidateServerModules || readByServerRouteModule,
 			reloadBrowser:
-				plan.reloadBrowser || (category === 'source' && readByServerRouteModule && readByBrowserEntrypoint),
+				plan.reloadBrowser ||
+				(category === 'source' &&
+					serverOnlyRouteModules.length > 0 &&
+					readByBrowserEntrypoint &&
+					!this.appliesInPlaceOnForeignPages(filePath, serverOnlyRouteModules, context)),
 		};
+	}
+
+	/**
+	 * Whether an edit to `filePath`, which the server-only route modules `readers` read, needs no reload of them.
+	 *
+	 * @remarks
+	 * The Integration that owns the file answers whether its Island Hosts apply the edit in place, such as React when
+	 * the module exports only components. That holds only where the pages show the file through Island Hosts alone
+	 * (`StaticComponentRenders`). So the page reloads when:
+	 * - the Html template reads the file, since every route renders the template and its own Components show the
+	 *   file as static HTML, or as islands planning cannot tell apart;
+	 * - a route of the owning Integration that reads the file rendered, since all of its HTML is static: a server-only
+	 *   React Page, for one, renders its Layouts in one tree that never reaches `renderComponent`;
+	 * - a route that reads the file showed a Component of the owning Integration as static HTML, or rendered where
+	 *   that is unknown. A static Component counts unless it is a module with its own recorded closure that does not
+	 *   read the file, such as the Html template of an app whose Html template is React; other Components have no
+	 *   closure of their own, so they count.
+	 *
+	 * A route this process never rendered is shown by no open tab, so it does not count.
+	 */
+	private appliesInPlaceOnForeignPages(
+		filePath: string,
+		readers: readonly string[],
+		context: DevelopmentInvalidationPlanningContext,
+	): boolean {
+		const { integrations, absolutePaths } = this.appConfig;
+		const owner = findIntegrationForFile(integrations, filePath)?.name;
+		if (!owner || !context.appliesInPlaceOnForeignPages?.(filePath)) return false;
+		const { staticComponentRenders, buildInputIndex } = requireAppRuntime(this.appConfig);
+		const resolvedFilePath = path.resolve(filePath);
+		const htmlTemplate = path.resolve(absolutePaths.htmlTemplatePath);
+		const reads = (componentFile: string | undefined) => {
+			if (!componentFile) return true;
+			const closure = buildInputIndex.sourcePaths({ consumer: 'server-route-module', key: componentFile });
+			return closure.length === 0 || closure.includes(resolvedFilePath);
+		};
+		return !readers.some((reader) => {
+			if (path.resolve(reader) === htmlTemplate) return true;
+			if (!staticComponentRenders.rendered(reader)) return false;
+			if (findIntegrationForFile(integrations, reader)?.name === owner) return true;
+			return staticComponentRenders.rendersStatically(reader, owner, reads);
+		});
 	}
 
 	private classifyFileChange(
 		filePath: string,
 		context: DevelopmentInvalidationPlanningContext,
 	): DevelopmentInvalidationCategory {
-		if (context.entryWatcherOwnsConfig && this.isConfigModuleFile(filePath)) {
-			return 'entry-watched-config';
-		}
-
 		if (
 			context.workspacePackageRoots?.some((root) => isPathInside(filePath, root)) ||
 			this.isRuntimeRestartFile(filePath)
@@ -364,10 +411,15 @@ export class DevelopmentInvalidationService {
 	}
 
 	/**
-	 * Returns whether a config, config-imported, or dotenv edit should restart the development process.
+	 * Returns whether an edit restarts the development process: the config, a file it imports, a dotenv file, or a
+	 * module of the server entry's graph, which the runtime ran as the main module, so the dev graph cannot swap it.
 	 */
 	isRuntimeRestartFile(filePath: string): boolean {
-		return this.isConfigImportedFile(filePath) || isDevEnvFilePath(filePath, this.appConfig.rootDir);
+		return (
+			this.isConfigImportedFile(filePath) ||
+			isDevEnvFilePath(filePath, this.appConfig.rootDir) ||
+			requireAppRuntime(this.appConfig).devServerGraph?.restartsOn(filePath) === true
+		);
 	}
 
 	/** Returns whether `filePath` is the resolved application config module. */
@@ -380,13 +432,7 @@ export class DevelopmentInvalidationService {
 		return configPath !== undefined && resolvedPath === configPath;
 	}
 
-	/**
-	 * Returns whether `filePath` is the config module or a project file it imports.
-	 *
-	 * @remarks
-	 * Entry watchers own only `eco.config.ts`. Imported files still restart through
-	 * the Project Watcher so plugin options cannot stay stale under `dev:watch`.
-	 */
+	/** Returns whether `filePath` is the config module or a project file it imports. */
 	private isConfigImportedFile(filePath: string): boolean {
 		const resolvedPath = path.resolve(filePath);
 		const files = this.appConfig.absolutePaths?.configModuleFiles;

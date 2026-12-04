@@ -1,4 +1,5 @@
 import type { IncomingMessage } from 'node:http';
+import { VENDOR_GRAPH_VERSION_PARAM } from '../../router/client/vendor-graph-version.ts';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer } from 'ws';
 import { appLogger } from '../../global/app-logger.ts';
@@ -13,16 +14,20 @@ import {
 import { startDevStaticRoutePrewarm } from '../shared/runtime/dev-static-route-prewarm.ts';
 import type { ServerRequestPipeline } from '../shared/runtime/server-request-pipeline.ts';
 import type { NodeServerInstance } from './server-adapter.ts';
+import type { HostPolicy } from '../shared/http/host-policy.ts';
+import { requestUrlOnOrigin } from './http-request-bridge.ts';
 import { NodeClientBridge } from './node-client-bridge.ts';
 import { HmrManager } from '../shared/hmr/hmr-manager.ts';
 import { ProjectWatcher } from '../../watchers/project-watcher.ts';
-import { entryWatcherOwnsConfig } from '../../dev/development-restart.ts';
 import { attachNodeHttpWebSocketUpgrades } from '../shared/ws/node-http-websocket-upgrades.ts';
+import { collectBrowserGraphEntryFiles } from '../../dev/transform-server/dev-browser-module-graph.ts';
 
 export type DevSessionOptions = {
 	appConfig: EcoPagesAppConfig;
 	runtime: AppRuntime;
 	server: NodeServerInstance;
+	/** The hosts the dev server answers, applied to WebSocket upgrades, the HMR socket included. */
+	hostPolicy: HostPolicy;
 	requestPipeline: ServerRequestPipeline;
 	/** The `app.onError` handler a prewarmed endpoint's errors resolve with. */
 	errorHandler?: ErrorHandler;
@@ -61,7 +66,10 @@ export class DevSession {
 	private prewarm: Promise<void> | undefined;
 	private disposePromise: Promise<void> | undefined;
 
-	constructor(private readonly options: DevSessionOptions) {
+	private readonly options: DevSessionOptions;
+
+	constructor(options: DevSessionOptions) {
+		this.options = options;
 		this.bridge = new NodeClientBridge(options.appConfig.absolutePaths);
 		this.hmrManager = new HmrManager({ appConfig: options.appConfig, bridge: this.bridge });
 	}
@@ -74,13 +82,13 @@ export class DevSession {
 
 		attachNodeHttpWebSocketUpgrades(server, {
 			runtimeOrigin: runtime.origin,
+			trustProxy: appConfig.trustProxy,
+			hostPolicy: this.options.hostPolicy,
 			websocketHandlers,
 			preflight: (request, socket, head) => this.handleHmrUpgrade(request, socket, head),
 		});
 
 		attachHmrToIntegrations(appConfig);
-		await startDevWarmup({ appConfig });
-		this.options.configureResponseHandlers();
 
 		this.watcher = new ProjectWatcher({
 			config: appConfig,
@@ -88,9 +96,11 @@ export class DevSession {
 			hmrManager: this.hmrManager,
 			bridge: this.bridge,
 			onRestartRequest: this.options.onDevelopmentRestart,
-			entryWatcherOwnsConfig: entryWatcherOwnsConfig(),
+			changesSince: performance.timeOrigin,
 		});
-		await this.watcher.createWatcherSubscription();
+		await startDevWarmup({ appConfig });
+		await this.warmupBrowserGraphWhileWatching(this.watcher);
+		this.options.configureResponseHandlers();
 
 		this.prewarm = startDevStaticRoutePrewarm({
 			pathnames: [...new Set(appConfig.devPrewarmPaths)],
@@ -106,6 +116,34 @@ export class DevSession {
 	public dispose(): Promise<void> {
 		this.disposePromise ??= this.disposeResources();
 		return this.disposePromise;
+	}
+
+	/**
+	 * Crawls the closure of every Browser Script and builds the vendor graph before the first response, while the
+	 * filesystem subscription becomes ready.
+	 *
+	 * @remarks
+	 * The entries are every `.script.` file under the app source; no Page module loads before the first response, so
+	 * the startup cost does not grow with the number of Pages. A Page module and its islands are crawled when a render
+	 * registers them. `requestReadiness` resolves after this, so a request waits for the graph. It runs after every
+	 * Integration's `setup()`, because the crawl compiles each module as the server does, with plugins an Integration
+	 * only provides once it is set up, such as React's MDX loader.
+	 *
+	 * The subscription starts with the crawl so an edit made during it is seen: the edit drops the module's reading,
+	 * and the next crawl that reaches it reads it again. The watcher also reports every file its initial index finds
+	 * modified since this process started (`changesSince`), so an edit saved before the index reached the file is not
+	 * lost. Both settle before either error is thrown, so a failure leaves no rejection unhandled.
+	 */
+	private async warmupBrowserGraphWhileWatching(watcher: ProjectWatcher): Promise<void> {
+		const settled = await Promise.allSettled([
+			this.hmrManager.warmupBrowserGraph(
+				collectBrowserGraphEntryFiles({ srcDir: this.options.appConfig.absolutePaths.srcDir }),
+			),
+			watcher.createWatcherSubscription(),
+		]);
+		const failures = settled.flatMap((result) => (result.status === 'rejected' ? [result.reason] : []));
+		if (failures.length === 1) throw failures[0];
+		if (failures.length > 1) throw new AggregateError(failures, 'Failed to start the development session');
 	}
 
 	private async disposeResources(): Promise<void> {
@@ -137,12 +175,12 @@ export class DevSession {
 
 	private handleHmrUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): boolean {
 		const { runtime } = this.options;
-		const url = new URL(request.url ?? '/', runtime.origin);
+		const url = requestUrlOnOrigin(request.url, runtime.origin);
 		if (url.pathname !== '/_hmr') return false;
 
 		this.websocketServer.handleUpgrade(request, socket, head, (ws) => {
 			this.bridge.subscribe(ws);
-			this.hmrManager.sendPendingBuildErrors(ws);
+			this.hmrManager.greetClient(ws, url.searchParams.get(VENDOR_GRAPH_VERSION_PARAM));
 			ws.on('close', () => this.bridge.unsubscribe(ws));
 			ws.on('error', (error) => appLogger.error('[HMR] WebSocket error:', error));
 		});

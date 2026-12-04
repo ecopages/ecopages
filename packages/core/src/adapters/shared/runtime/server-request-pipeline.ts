@@ -24,6 +24,7 @@ import {
 import { appLogger } from '../../../global/app-logger.ts';
 import { parseSegmentPath, type ParsedSegmentPath } from '../../../router/server/segment-path-matcher.ts';
 import { isHtmlResponse, withUncachedDevHtml } from '../hmr/hmr-html-response.ts';
+import { isFileResponse } from '../http/dist-file-handler.ts';
 import type { EcoPageComponent, EcoPageFile } from '../../../types/contracts.ts';
 import { ensureIntegrationRuntimeReady } from '../../../build/app-build-manifest-runtime.ts';
 import type { RouteRegistryPageModuleAdapter } from '../../../router/server/route-registry.ts';
@@ -68,24 +69,31 @@ export class ServerRequestPipeline {
 	protected fileSystemResponseMatcher!: FileSystemResponseMatcher;
 	protected routeRendererFactory!: RouteRendererFactory;
 	protected routeHandler!: ServerRouteHandler;
-	protected readonly apiRequestPipeline = new ApiRequestPipeline<Request, unknown>({
-		getRenderContext: () => this.getRenderContext(),
-		getCacheService: () => this.getCacheService(),
-	});
+	protected readonly apiRequestPipeline: ApiRequestPipeline<Request, unknown>;
 	private sharedPageCacheService: PageCacheService | null | undefined;
 	/** The one endpoint loader, shared by requests and the build. Production imports the emitted module. */
 	private readonly importEndpointModule: EndpointRouteHandlerOptions['importServerModule'] = (filePath) =>
 		this.importServerModule<Record<string, unknown>>(filePath);
-	private readonly endpointRouteHandler = new EndpointRouteHandler({
-		apiRequestPipeline: this.apiRequestPipeline,
-		importServerModule: this.importEndpointModule,
-	});
+	private readonly endpointRouteHandler: EndpointRouteHandler;
 	/** Warnings already logged, so a dev route refresh repeats none of them. */
 	private readonly loggedEndpointWarnings = new Set<string>();
 
 	public constructor(options: ServerRequestPipelineOptions) {
 		this.appConfig = options.appConfig;
 		this.runtime = options.runtime;
+		this.apiRequestPipeline = new ApiRequestPipeline({
+			getRenderContext: () => this.getRenderContext(),
+			getCacheService: () => this.getCacheService(),
+			getMaxRequestBodySize: () => this.appConfig.maxRequestBodySize,
+			csrf: this.appConfig.csrf,
+		});
+		this.endpointRouteHandler = new EndpointRouteHandler({
+			apiRequestPipeline: this.apiRequestPipeline,
+			importServerModule: this.importEndpointModule,
+			staticOutputDir: this.appConfig.absolutePaths?.distDir,
+			appConfig: this.appConfig,
+			notFound: (request) => this.routeHandler.renderNotFound(request),
+		});
 		this.watchMode = options.watch ?? false;
 		this.runInRequestBuildScope = options.runInRequestBuildScope ?? ((operation) => operation());
 	}
@@ -339,7 +347,7 @@ export class ServerRequestPipeline {
 
 	private async injectSharedHmrHtmlResponse(response: Response): Promise<Response> {
 		const hmrManager = this.runtime.hmr;
-		if (!isHtmlResponse(response) || !hmrManager?.isEnabled()) {
+		if (!isHtmlResponse(response) || isFileResponse(response) || !hmrManager?.isEnabled()) {
 			return response;
 		}
 
@@ -393,6 +401,17 @@ export class ServerRequestPipeline {
 		runtimeOrigin: string;
 	}): Promise<readonly StaticGenerationRoute[]> {
 		return await this.router.listStaticGenerationRoutes(input);
+	}
+
+	/**
+	 * Writes the files an Endpoint lists with `paths`.
+	 *
+	 * @remarks
+	 * Route handling owns the routes, so a pipeline that never initialized it has none to export.
+	 */
+	public async exportStaticEndpoints(runtimeOrigin: string): Promise<void> {
+		if (!this.router) return;
+		await this.endpointRouteHandler.exportStaticResponses(this.router, runtimeOrigin);
 	}
 
 	/**

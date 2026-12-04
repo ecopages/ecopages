@@ -40,23 +40,14 @@ const testAppConfig = {
 } as unknown as IntegrationRuntimeContext['appConfig'];
 
 describe('BundleService', () => {
-	it('marks neither React nor the router external, so the bundler resolves them like any package', async () => {
+	it('marks nothing external, so the bundler resolves React like any package', async () => {
 		const service = new BundleService({
 			rootDir: '/app',
 			appConfig: testAppConfig,
 			hostIntegrationName: 'react',
-			routerAdapter: {
-				name: 'eco-router',
-				importPath: '@ecopages/react-router/browser',
-				components: {
-					router: 'EcoRouter',
-					pageContent: 'PageContent',
-				},
-				getRouterProps: () => '{}',
-			},
 		});
 
-		const options = await service.createBundleOptions('ecopages-react-page', []);
+		const options = await service.createBundleOptions('ecopages-react-page');
 		const pluginNames = (options.plugins as Array<{ name: string }>).map((plugin) => plugin.name);
 
 		expect(pluginNames).toContain('ecopages-client-graph-boundary');
@@ -72,8 +63,8 @@ describe('BundleService', () => {
 			getMdxLoaderPlugin: () => mdxLoader,
 		});
 
-		const mdxPageOptions = await service.createBundleOptions('ecopages-react-mdx-page', [], '/app/page.mdx');
-		const tsxPageOptions = await service.createBundleOptions('ecopages-react-tsx-page', [], '/app/page.tsx');
+		const mdxPageOptions = await service.createBundleOptions('ecopages-react-mdx-page', '/app/page.mdx');
+		const tsxPageOptions = await service.createBundleOptions('ecopages-react-tsx-page', '/app/page.tsx');
 		const pluginNames = (options: Record<string, unknown>) =>
 			(options.plugins as Array<{ name: string }>).map((plugin) => plugin.name);
 
@@ -89,8 +80,8 @@ describe('BundleService', () => {
 				(plugin) => plugin.name === 'ecopages-react-foreign-boundary',
 			);
 
-		const first = await service.createBundleOptions('ecopages-react-first', [], '/app/first.tsx');
-		const second = await service.createBundleOptions('ecopages-react-second', [], '/app/second.tsx');
+		const first = await service.createBundleOptions('ecopages-react-first', '/app/first.tsx');
+		const second = await service.createBundleOptions('ecopages-react-second', '/app/second.tsx');
 
 		expect(boundaryOf(first)).toBeDefined();
 		expect(boundaryOf(second)).toBe(boundaryOf(first));
@@ -104,10 +95,10 @@ describe('BundleService', () => {
 		});
 
 		const developmentOptions = await withNodeEnv('development', () =>
-			service.createBundleOptions('ecopages-react-page', []),
+			service.createBundleOptions('ecopages-react-page'),
 		);
 		const productionOptions = await withNodeEnv('production', () =>
-			service.createBundleOptions('ecopages-react-page', []),
+			service.createBundleOptions('ecopages-react-page'),
 		);
 
 		expect(developmentOptions.minify).toBeUndefined();
@@ -127,7 +118,7 @@ describe('BundleService', () => {
 			} as unknown as IntegrationRuntimeContext['appConfig'],
 			hostIntegrationName: 'react',
 		});
-		const options = await service.createBundleOptions('island', [], entrypoint);
+		const options = await service.createBundleOptions('island', entrypoint);
 		const result = await new RolldownBuildAdapter().build({
 			environment: 'browser' as const,
 			entrypoints: [entrypoint],
@@ -225,7 +216,7 @@ describe('BundleService', () => {
 				],
 			} as unknown as IntegrationRuntimeContext['appConfig'];
 			const service = new BundleService({ rootDir: tempDir, appConfig, hostIntegrationName: 'react' });
-			const options = await service.createBundleOptions('island', [], entrypoints.island);
+			const options = await service.createBundleOptions('island', entrypoints.island);
 			return new RolldownBuildAdapter().build({
 				environment: 'browser' as const,
 				entrypoints,

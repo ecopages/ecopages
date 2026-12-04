@@ -122,6 +122,11 @@
 			"types": "./src/config/write-types.ts",
 			"default": "./src/config/write-types.ts"
 		},
+		"./global-injector-bootstrap": {
+			"import": "./src/client/global-injector-bootstrap.ts",
+			"types": "./src/client/global-injector-bootstrap.ts",
+			"default": "./src/client/global-injector-bootstrap.ts"
+		},
 		"./hmr/client/hmr-runtime": {
 			"types": "./src/hmr/client/hmr-runtime.ts",
 			"default": "./src/hmr/client/hmr-runtime.ts"
@@ -129,6 +134,11 @@
 		"./errors": {
 			"types": "./src/errors/index.ts",
 			"default": "./src/errors/index.ts"
+		},
+		"./server-graph": {
+			"import": "./src/adapters/shared/runtime/server-graph-command.ts",
+			"types": "./src/adapters/shared/runtime/server-graph-command.ts",
+			"default": "./src/adapters/shared/runtime/server-graph-command.ts"
 		},
 		"./view-reference": {
 			"import": "./src/build/server/view-reference.ts",

@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import type { EcoComponentScriptEntry } from '../../types/contracts.ts';
+import { declareAssetEntries } from './declared-asset-collection.ts';
+import { declareLazyScriptEntries } from './lazy-entry-collection.ts';
+
+const errors = { invalidStylesheetEntry: 'invalid stylesheet', invalidScriptEntry: 'invalid script' };
+
+function declare(scriptEntries: Array<string | EcoComponentScriptEntry>) {
+	return declareAssetEntries({
+		stylesheetEntries: [],
+		scriptEntries,
+		componentDir: '/app/src/includes',
+		componentFile: 'src/includes/html.tsx',
+		errors,
+	});
+}
+
+describe('declareAssetEntries inline scripts', () => {
+	it('declares an authored script as an inline classic head script', () => {
+		const [declared] = declare([{ content: "document.documentElement.dataset.theme = 'dark';" }]);
+
+		expect(declared).toMatchObject({
+			kind: 'script',
+			asset: {
+				kind: 'script',
+				source: 'content',
+				content: "document.documentElement.dataset.theme = 'dark';",
+				inline: true,
+				bundle: false,
+				position: 'head',
+			},
+		});
+		expect(declared?.asset).not.toHaveProperty('attributes.type');
+	});
+
+	it('keeps the declared attributes', () => {
+		const [declared] = declare([
+			{ content: 'run()', attributes: { id: 'theme-init', 'data-eco-persist': 'true' } },
+		]);
+
+		expect(declared?.asset).toMatchObject({ attributes: { id: 'theme-init', 'data-eco-persist': 'true' } });
+	});
+
+	it.each([
+		['a static import', "import x from 'y';"],
+		['a side-effect import', "import 'y';"],
+		['an export', 'export const a = 1;'],
+		['a dynamic import', "import('y');"],
+		['import.meta', 'console.log(import.meta.url);'],
+		['a top-level await', 'await Promise.resolve();'],
+		['a syntax error', 'const = ;'],
+	])('rejects %s and names the component', (_label, content) => {
+		expect(() => declare([{ content }])).toThrow(/src\/includes\/html\.tsx.*classic script.*\.script\.ts/s);
+	});
+
+	it('accepts the words import and export in a comment, a string and an identifier', () => {
+		const content = [
+			"// import x from 'y'",
+			"const s = 'export const a = 1';",
+			'const importer = { export: 1, await: 2 };',
+			'/* import("y") */',
+		].join('\n');
+
+		expect(() => declare([{ content }])).not.toThrow();
+	});
+
+	it('rejects a type attribute, since the script is always classic', () => {
+		expect(() => declare([{ content: 'run()', attributes: { type: 'module' } }])).toThrow(
+			/src\/includes\/html\.tsx.*type/s,
+		);
+	});
+
+	it('rejects an entry that sets both src and content', () => {
+		const entry = { src: './a.script.ts', content: 'run()' } as unknown as EcoComponentScriptEntry;
+
+		expect(() => declare([entry])).toThrow(/src\/includes\/html\.tsx.*both/s);
+	});
+
+	it('rejects an entry with neither src nor content', () => {
+		expect(() => declare([{} as unknown as EcoComponentScriptEntry])).toThrow('invalid script');
+	});
+});
+
+describe('declareLazyScriptEntries', () => {
+	it('rejects a lazy entry that carries content', () => {
+		const entry = {
+			lazy: { 'on:idle': true },
+			content: 'console.log(1)',
+		} as unknown as EcoComponentScriptEntry;
+
+		expect(() =>
+			declareLazyScriptEntries({
+				scriptEntries: [entry],
+				rootDir: '/app',
+				componentFile: '/app/src/components/a.tsx',
+				componentDir: '/app/src/components',
+				resolveLazyScripts: () => '',
+				lazyScriptMissingSrcMessage: 'a lazy script needs src',
+			}),
+		).toThrow('a lazy script needs src');
+	});
+});

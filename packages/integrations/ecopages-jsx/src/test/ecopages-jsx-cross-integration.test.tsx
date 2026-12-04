@@ -14,7 +14,7 @@ import { ReactShell } from '@ecopages/testing/kitchen-sink/react-shell';
 import { kitajsPlugin } from '../../../kitajs/src/kitajs.plugin';
 import { litPlugin } from '../../../lit/src/lit.plugin';
 import { reactPlugin } from '../../../react/src/plugin/react.plugin.ts';
-import { EcoEmbed } from '../eco-embed.tsx';
+import { EcoEmbed } from '../eco-embed.ts';
 import { ecopagesJsxPlugin } from '../ecopages-jsx.plugin';
 import { EcopagesJsxRenderer } from '../ecopages-jsx-renderer';
 

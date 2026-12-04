@@ -8,7 +8,9 @@ import { ProjectWatcher, type ProjectWatcherConfig } from './project-watcher';
 import type { EcoPagesAppConfig, IHmrManager } from '../config/internal-types.ts';
 import type { IClientBridge } from '../config/internal-types.ts';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
+import type { RouteRegistry } from '../router/server/route-registry.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
+import { getDevelopmentInvalidationService } from '../dev/invalidation/development-invalidation.service.ts';
 import type { AppModuleLoaderContract } from '../build/server/app-module-loader.service.ts';
 import {
 	createMockHmrManager,
@@ -207,6 +209,18 @@ describe('ProjectWatcher', () => {
 				name: 'a public file',
 				file: (c) => path.join(c.absolutePaths.publicDir, 'favicon.ico'),
 				expected: reloaded,
+			},
+			{
+				name: 'a created public file, which may now collide with a file route',
+				file: (c) => path.join(c.absolutePaths.publicDir, 'feed.xml'),
+				event: 'add',
+				expected: { ...reloaded, refreshRoutes: true },
+			},
+			{
+				name: 'a deleted public file, which may have kept a file route from registering',
+				file: (c) => path.join(c.absolutePaths.publicDir, 'feed.xml'),
+				event: 'unlink',
+				expected: { ...reloaded, refreshRoutes: true },
 			},
 			{
 				name: 'a public file in a subdirectory',
@@ -412,6 +426,108 @@ describe('ProjectWatcher', () => {
 			}
 		});
 
+		test('tells the dev server a file no HMR strategy processes changed, so a compile that read it is redone', async () => {
+			Config.additionalWatchPaths = ['**/*.txt'];
+			const choice = path.resolve('/test/project/src/choice.txt');
+			const { emit } = await subscribe();
+
+			await emit('change', choice);
+
+			expect(HmrManager.handleFileChanges).not.toHaveBeenCalled();
+			expect(HmrManager.markFilesChanged).toHaveBeenCalledWith([choice]);
+		});
+
+		test.each([
+			['add', 1],
+			['change', 1],
+			['unlink', 0],
+		] as const)('checks a %s public file against the file routes %i times', async (event, checks) => {
+			const assertNoPublicAssetClash = vi.fn();
+			requireAppRuntime(Config).router = { assertNoPublicAssetClash } as unknown as RouteRegistry;
+			const publicFile = path.join(Config.absolutePaths.publicDir, 'feed.xml');
+			const { emit } = await subscribe();
+
+			await emit(event, publicFile);
+
+			expect(assertNoPublicAssetClash).toHaveBeenCalledTimes(checks);
+			if (checks) expect(assertNoPublicAssetClash).toHaveBeenCalledWith(path.resolve(publicFile));
+		});
+
+		test('refreshes routes before checking a public file of the same batch, so a route rename and the new file recover together', async () => {
+			vi.useFakeTimers();
+			const clashing = {
+				assertNoPublicAssetClash: () => {
+					throw new Error('src/pages/feed.xml.api.ts and src/public/feed.xml both claim "/feed.xml".');
+				},
+			} as unknown as RouteRegistry;
+			const renamed = { assertNoPublicAssetClash: vi.fn() } as unknown as RouteRegistry;
+			requireAppRuntime(Config).router = clashing;
+			const refresh = vi.fn(async () => {
+				requireAppRuntime(Config).router = renamed;
+			});
+			vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+			const { emit } = await subscribe({ changeDebounceMs: 50, refreshRouterRoutesCallback: refresh });
+
+			const settled = Promise.all([
+				emit('unlink', path.join(Config.absolutePaths.pagesDir, 'feed.xml.api.ts')),
+				emit('add', path.join(Config.absolutePaths.pagesDir, 'other.xml.api.ts')),
+				emit('add', path.join(Config.absolutePaths.publicDir, 'feed.xml')),
+			]);
+			await vi.advanceTimersByTimeAsync(50);
+			await settled;
+
+			expect(refresh).toHaveBeenCalledOnce();
+			expect(renamed.assertNoPublicAssetClash).toHaveBeenCalledWith(
+				path.resolve(path.join(Config.absolutePaths.publicDir, 'feed.xml')),
+			);
+		});
+
+		test('applies the rest of a batch whose public file collides with a file route, and still reports the clash', async () => {
+			vi.useFakeTimers();
+			Config.additionalWatchPaths = ['**/*.txt'];
+			requireAppRuntime(Config).router = {
+				assertNoPublicAssetClash: () => {
+					throw new Error('src/pages/about.txt.api.ts and src/public/about.txt both claim "/about.txt".');
+				},
+			} as unknown as RouteRegistry;
+			const errors = vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+			const choice = path.resolve(Config.absolutePaths.srcDir, 'choice.txt');
+			const { emit } = await subscribe({ changeDebounceMs: 50 });
+
+			const settled = Promise.all([
+				emit('change', choice),
+				emit('add', path.join(Config.absolutePaths.publicDir, 'about.txt')),
+			]);
+			await vi.advanceTimersByTimeAsync(50);
+			await settled;
+
+			expect(HmrManager.markFilesChanged).toHaveBeenCalledWith(expect.arrayContaining([choice]));
+			expect(errors.mock.calls.flat().join(' ')).toContain('both claim "/about.txt"');
+		});
+
+		test('copies a created public file that collides with a file route, so renaming the route serves it', async () => {
+			const rootDir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'eco-public-clash-')));
+			try {
+				const config = await createMockConfig(rootDir);
+				requireAppRuntime(config).router = {
+					assertNoPublicAssetClash: () => {
+						throw new Error('src/pages/feed.xml.api.ts and src/public/feed.xml both claim "/feed.xml".');
+					},
+				} as unknown as RouteRegistry;
+				const publicFile = path.join(config.absolutePaths.publicDir, 'feed.xml');
+				mkdirSync(path.dirname(publicFile), { recursive: true });
+				writeFileSync(publicFile, '<feed />');
+				vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+				const { emit } = await subscribe({ config });
+
+				await emit('add', publicFile).catch(() => undefined);
+
+				expect(fileSystem.exists(path.join(config.absolutePaths.distDir, 'feed.xml'))).toBe(true);
+			} finally {
+				rmSync(rootDir, { recursive: true, force: true });
+			}
+		});
+
 		test('should only invalidate server modules for route and server source changes', async () => {
 			const pageFilePath = path.join(Config.absolutePaths.pagesDir, 'about.tsx');
 			const cssFilePath = path.join(Config.absolutePaths.srcDir, 'styles', 'main.css');
@@ -455,29 +571,76 @@ describe('ProjectWatcher', () => {
 			await expect(onRestartRequest.mock.results[0]?.value).resolves.toBeUndefined();
 		});
 
-		test('leaves config-module changes to the entry watcher when configured', async () => {
-			const onRestartRequest = vi.fn(async () => {});
-			const { emit } = await subscribe({ onRestartRequest, entryWatcherOwnsConfig: true });
-
-			await emit('change', Config.absolutePaths.config);
-
-			expect(onRestartRequest).not.toHaveBeenCalled();
-			expect(HmrManager.handleFileChanges).not.toHaveBeenCalled();
-			expect(Bridge.reload).not.toHaveBeenCalled();
-			expect(requireAppRuntime(Config).moduleLoader.getDevelopmentGeneration()).toBe(0);
-		});
-
-		test('restarts when a file the config imports changes, even if the entry watcher owns the config', async () => {
+		test('restarts when a file the config imports changes', async () => {
 			const optionsPath = path.join(Config.rootDir, 'mdx-plugin-options.ts');
 			Config.absolutePaths.configModuleFiles = [Config.absolutePaths.config, optionsPath];
 			const onRestartRequest = vi.fn(async () => {});
-			const { emit } = await subscribe({ onRestartRequest, entryWatcherOwnsConfig: true });
+			const { emit } = await subscribe({ onRestartRequest });
 
 			await emit('change', optionsPath);
 
 			await vi.waitFor(() => expect(onRestartRequest).toHaveBeenCalledOnce());
 			expect(onRestartRequest).toHaveBeenCalledWith(optionsPath);
 			expect(HmrManager.handleFileChanges).not.toHaveBeenCalled();
+		});
+
+		test("marks stale the dev server graph modules that import a Processor's modules once the Processor handled a change", async () => {
+			const calls: string[] = [];
+			const imagePath = path.join(Config.rootDir, 'src/images/new.png');
+			Config.processors.set('images', {
+				name: 'images',
+				getWatchConfig: vi.fn(() => ({
+					paths: [path.join(Config.rootDir, 'src/images')],
+					extensions: ['.png'],
+					onChanges: vi.fn(async () => {
+						calls.push('processor');
+					}),
+				})),
+				getAssetCapabilities: vi.fn(() => [{ kind: 'image', extensions: ['*.png'] }]),
+				canProcessAsset: vi.fn((_kind: string, filePath?: string) => filePath?.endsWith('.png')),
+			} as never);
+			const runtime = requireAppRuntime(Config);
+			runtime.buildManifest = {
+				...runtime.buildManifest,
+				processorPlugins: new Map([['images', ['app-images']]]),
+			};
+			runtime.devServerGraph = {
+				restartsOn: () => false,
+				markDirty: vi.fn(),
+				markPluginModulesStale: vi.fn((plugins: readonly string[]) => calls.push(`graph ${plugins.join()}`)),
+			} as never;
+			const { emit } = await subscribe();
+
+			await emit('add', imagePath);
+
+			await vi.waitFor(() => expect(calls).toEqual(['processor', 'graph app-images']));
+		});
+
+		test("leaves the dev server graph alone when a Processor's extension matches a file outside its watch paths", async () => {
+			const onChanges = vi.fn(async () => undefined);
+			const markPluginModulesStale = vi.fn();
+			Config.processors.set('content', {
+				name: 'content',
+				getWatchConfig: vi.fn(() => ({
+					paths: [path.join(Config.rootDir, 'src/content')],
+					extensions: ['.tsx'],
+					onChanges,
+				})),
+				getAssetCapabilities: vi.fn(() => []),
+				canProcessAsset: vi.fn(() => false),
+			} as never);
+			const runtime = requireAppRuntime(Config);
+			runtime.buildManifest = {
+				...runtime.buildManifest,
+				processorPlugins: new Map([['content', ['app-content']]]),
+			};
+			runtime.devServerGraph = { restartsOn: () => false, markDirty: vi.fn(), markPluginModulesStale } as never;
+			const { emit } = await subscribe();
+
+			await emit('change', path.join(Config.rootDir, 'src/components/button.tsx'));
+
+			await vi.waitFor(() => expect(onChanges).toHaveBeenCalledOnce());
+			expect(markPluginModulesStale).not.toHaveBeenCalled();
 		});
 
 		test('marks an unopened page dirty without rebuilding it', async () => {
@@ -500,6 +663,25 @@ describe('ProjectWatcher', () => {
 			});
 			expect(imported).toBe(false);
 			expect(Bridge.reload).not.toHaveBeenCalled();
+		});
+
+		test('marks the results of a change dirty before the browser hears of it, so a refetch renders the edit', async () => {
+			const pageFilePath = path.join(Config.absolutePaths.pagesDir, 'contact.tsx');
+			const order: string[] = [];
+			const invalidation = getDevelopmentInvalidationService(Config);
+			const applyDevFileChanges = invalidation.applyDevFileChanges.bind(invalidation);
+			vi.spyOn(invalidation, 'applyDevFileChanges').mockImplementation(async (...args) => {
+				order.push('invalidated');
+				return applyDevFileChanges(...args);
+			});
+			vi.mocked(HmrManager.handleFileChanges).mockImplementation(async () => {
+				order.push('broadcast');
+			});
+			const { emit } = await subscribe();
+
+			await emit('change', pageFilePath);
+
+			expect(order).toEqual(['invalidated', 'broadcast']);
 		});
 
 		test('should await route refresh before broadcasting a browser update', async () => {
@@ -643,18 +825,19 @@ describe('ProjectWatcher', () => {
 			expect(Bridge.reload).toHaveBeenCalledOnce();
 		});
 
-		test('reports a processing error to the browser and keeps handling later events', async () => {
+		test('reports a route refresh error to the browser after the rest of the batch, and keeps handling later events', async () => {
 			RefreshCallback.mockRejectedValueOnce(new Error('HMR error'));
 			const { emit } = await subscribe();
 			const filePath = path.join(Config.absolutePaths.pagesDir, 'about.tsx');
 
 			await emit('change', filePath);
 
+			expect(HmrManager.handleFileChanges).toHaveBeenCalledWith([path.resolve(filePath)], { broadcast: true });
 			expect(HmrManager.broadcast).toHaveBeenCalledTimes(1);
 			expect(HmrManager.broadcast).toHaveBeenCalledWith({ type: 'error', message: 'HMR error' });
 			expect(Bridge.error).not.toHaveBeenCalled();
-			expect(HmrManager.handleFileChanges).not.toHaveBeenCalled();
 
+			vi.mocked(HmrManager.handleFileChanges).mockClear();
 			await emit('change', filePath);
 
 			expect(HmrManager.handleFileChanges).toHaveBeenCalledWith([path.resolve(filePath)], { broadcast: true });

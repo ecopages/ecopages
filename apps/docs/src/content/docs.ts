@@ -33,9 +33,6 @@ export const DOCS_SECTION_ORDER_INDEX = new Map<string, number>(
 	DOCS_SECTION_ORDER.map((section, index) => [section, index]),
 );
 
-/** Preferred section order for `llms.txt`. */
-export const LLM_SECTION_ORDER = [...DOCS_SECTION_ORDER] as const;
-
 export const DOCS_SECTION_CONFIG: Record<
 	DocsSectionId,
 	{

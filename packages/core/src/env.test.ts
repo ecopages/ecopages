@@ -24,19 +24,15 @@ describe('environment accessors', () => {
 	});
 
 	it.each(['false', '0'])('treats %s as an explicitly disabled value', (value) => {
-		expect(isEcopagesEnvDisabled('ECOPAGES_UNIFIED_PAGES_GRAPH', { ECOPAGES_UNIFIED_PAGES_GRAPH: value })).toBe(
-			true,
-		);
+		expect(isEcopagesEnvDisabled('ECOPAGES_DEV_TOOLBAR', { ECOPAGES_DEV_TOOLBAR: value })).toBe(true);
 	});
 
 	it.each(['true', '1'])('does not treat %s as explicitly disabled', (value) => {
-		expect(isEcopagesEnvDisabled('ECOPAGES_UNIFIED_PAGES_GRAPH', { ECOPAGES_UNIFIED_PAGES_GRAPH: value })).toBe(
-			false,
-		);
+		expect(isEcopagesEnvDisabled('ECOPAGES_DEV_TOOLBAR', { ECOPAGES_DEV_TOOLBAR: value })).toBe(false);
 	});
 
 	it('does not treat an unset variable as explicitly disabled', () => {
-		expect(isEcopagesEnvDisabled('ECOPAGES_UNIFIED_PAGES_GRAPH', {})).toBe(false);
+		expect(isEcopagesEnvDisabled('ECOPAGES_DEV_TOOLBAR', {})).toBe(false);
 	});
 
 	it('centralizes runtime mode checks', () => {

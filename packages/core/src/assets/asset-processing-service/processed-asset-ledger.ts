@@ -106,6 +106,24 @@ export class ProcessedAssetLedger {
 		return asset ? this.toAbsolute(asset) : undefined;
 	}
 
+	/**
+	 * Returns the output the build recorded for the entry built from `filepath`, the way a build manifest is read
+	 * by source file.
+	 *
+	 * @remarks
+	 * A module several declarations name, such as an island module of two Pages, is one entry with one output
+	 * whatever declared it, so a renderer that does not know the declaration still finds the URL. Only a file
+	 * entry has a source file.
+	 */
+	lookupEntrySource(filepath: string): ProcessedAsset | undefined {
+		const source = this.relative(filepath);
+		for (const asset of this.entries.values()) {
+			if (asset.sourceFilepath === source && asset.kind === 'script' && !asset.inline)
+				return this.toAbsolute(asset);
+		}
+		return undefined;
+	}
+
 	/** Names `dep` in error messages: its app-root relative file, import path or content name. */
 	describe(dep: AssetDefinition): string {
 		if ('filepath' in dep) return this.relative(dep.filepath);

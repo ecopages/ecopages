@@ -4,7 +4,13 @@ import { spawn } from 'node:child_process';
 import { path } from '@ecopages/file-system/path';
 import { tmpdir } from 'node:os';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { buildEnvOverrides, buildLaunchEnv, createLaunchPlan, detectRuntime } from './launch-plan.js';
+import {
+	buildEnvOverrides,
+	buildLaunchEnv,
+	createLaunchPlan,
+	createServerGraphLaunchPlan,
+	detectRuntime,
+} from './launch-plan.js';
 import { SERVER_BUNDLE_DIR, SERVER_BUNDLE_FILENAME } from '@ecopages/core/build';
 
 const nodeRequirePreload = import.meta.resolve('./node-require-preload.js');
@@ -40,6 +46,60 @@ describe('launch-plan', () => {
 		);
 	}
 
+	describe('createServerGraphLaunchPlan', () => {
+		const serverGraphPreload = import.meta.resolve('./server-graph-preload.js');
+
+		it.each(['node', 'bun'] as const)(
+			'runs a placeholder entry the preload replaces with the graph app, with no loader, on %s',
+			(runtime) => {
+				const plan = createServerGraphLaunchPlan(
+					['--build'],
+					{ runtime, nodeEnv: 'production', configFile: 'site.config.ts' },
+					'server.ts',
+				);
+				try {
+					const entry = plan.env.ECOPAGES_SERVER_GRAPH_ENTRY;
+					expect(entry).toBe(path.join(plan.entryDir, 'graph', 'app.mjs'));
+					expect(fs.readFileSync(entry, 'utf8')).toContain('preload did not run');
+					expect(plan.env.ECOPAGES_CONFIG_FILE).toBe(path.resolve('site.config.ts'));
+					expect(plan.env.ECOPAGES_ENTRY_FILE).toBe('server.ts');
+					expect(plan.env.ECOPAGES_CLI).toBe('true');
+					expect(plan.commandArgs).toEqual(
+						runtime === 'node'
+							? ['--import', serverGraphPreload, path.toNative(entry), '--build']
+							: [
+									'run',
+									'--preload',
+									path.fromFileUrl(serverGraphPreload),
+									path.toNative(entry),
+									'--build',
+								],
+					);
+					expect(plan.command).toBe(runtime === 'node' ? process.execPath : 'bun');
+				} finally {
+					fs.rmSync(plan.entryDir, { recursive: true, force: true });
+				}
+			},
+		);
+
+		it.each(['node', 'bun'] as const)(
+			'tells a dev:watch child to restart on every server change, without the runtime watch mode, on %s',
+			(runtime) => {
+				const plan = createServerGraphLaunchPlan(
+					['--dev'],
+					{ runtime, nodeEnv: 'development', watch: true },
+					'app.ts',
+				);
+				try {
+					expect(plan.env.ECOPAGES_DEV_WATCH).toBe('1');
+					expect(plan.commandArgs).not.toContain('--watch');
+				} finally {
+					fs.rmSync(plan.entryDir, { recursive: true, force: true });
+				}
+			},
+		);
+	});
+
 	it('buildEnvOverrides maps CLI options onto environment variables', () => {
 		expect(
 			buildEnvOverrides({
@@ -73,35 +133,6 @@ describe('launch-plan', () => {
 		expect(detectRuntime({ runtime: 'node' })).toBe('node');
 	});
 
-	it('createLaunchPlan adds bun --watch for dev:watch', async () => {
-		const tempDir = path.fromNative(fs.mkdtempSync(path.join(tmpdir(), 'eco-cli-launch-plan-')));
-		try {
-			process.chdir(tempDir);
-			fs.writeFileSync(path.join(tempDir, 'app.ts'), 'await Promise.resolve();', 'utf8');
-
-			const plan = await createLaunchPlan(
-				['--dev'],
-				{ runtime: 'bun', nodeEnv: 'development', watch: true },
-				'app.ts',
-				'dev',
-			);
-
-			expect(plan.command).toBe('bun');
-			expect(plan.commandArgs).toEqual([
-				'--watch',
-				'run',
-				'--preload',
-				viewReferencePreloadPath,
-				'app.ts',
-				'--dev',
-			]);
-			expect(plan.env.ECOPAGES_ENTRY_WATCH).toBe('1');
-		} finally {
-			process.chdir(originalCwd);
-			fs.rmSync(tempDir, { recursive: true, force: true });
-		}
-	});
-
 	it('buildLaunchEnv loads env files and lets process env and CLI overrides win', () => {
 		const tempDir = path.fromNative(fs.mkdtempSync(path.join(tmpdir(), 'eco-cli-launch-plan-')));
 		try {
@@ -128,42 +159,10 @@ describe('launch-plan', () => {
 		}
 	});
 
-	it('createLaunchPlan adds node --watch for dev:watch', async () => {
-		const tempDir = path.fromNative(fs.mkdtempSync(path.join(tmpdir(), 'eco-cli-launch-plan-')));
-		try {
-			vi.stubEnv('npm_config_user_agent', 'pnpm/10.0.0 npm/? node/v24.0.0 darwin arm64');
-			process.chdir(tempDir);
-			fs.writeFileSync(path.join(tempDir, 'app.ts'), 'await Promise.resolve();', 'utf8');
-
-			const plan = await createLaunchPlan(
-				['--dev'],
-				{ runtime: 'node', nodeEnv: 'development', watch: true },
-				'app.ts',
-				'dev',
-			);
-
-			expect(plan.commandArgs).toEqual([
-				'--import',
-				nodeRequirePreload,
-				'--import',
-				tsxLoader,
-				'--import',
-				viewReferencePreload,
-				'--watch',
-				'app.ts',
-				'--dev',
-			]);
-			expect(plan.env.ECOPAGES_ENTRY_WATCH).toBe('1');
-		} finally {
-			process.chdir(originalCwd);
-			fs.rmSync(tempDir, { recursive: true, force: true });
-		}
-	});
-
 	it.each([
 		{ name: 'without a config file', withConfig: false },
 		{ name: 'next to an eco.config.ts', withConfig: true },
-	])('createLaunchPlan runs the requested Node entry directly $name', async ({ withConfig }) => {
+	])('createLaunchPlan runs the source entry of preview --serve-only on Node $name', async ({ withConfig }) => {
 		const tempDir = path.fromNative(fs.mkdtempSync(path.join(tmpdir(), 'eco-cli-launch-plan-')));
 		try {
 			vi.stubEnv('npm_config_user_agent', 'pnpm/10.0.0 npm/? node/v24.0.0 darwin arm64');
@@ -172,10 +171,10 @@ describe('launch-plan', () => {
 			if (withConfig) writeExperimentalRuntimeConfig(tempDir);
 
 			const plan = await createLaunchPlan(
-				['--dev'],
-				{ runtime: 'node', nodeEnv: 'development' },
+				['--preview', '--serve-only'],
+				{ runtime: 'node', nodeEnv: 'production' },
 				'app.ts',
-				'dev',
+				'preview',
 			);
 
 			expect(plan).toMatchObject({
@@ -190,7 +189,8 @@ describe('launch-plan', () => {
 				'--import',
 				viewReferencePreload,
 				'app.ts',
-				'--dev',
+				'--preview',
+				'--serve-only',
 			]);
 		} finally {
 			process.chdir(originalCwd);
@@ -198,30 +198,36 @@ describe('launch-plan', () => {
 		}
 	});
 
-	it.each([
-		{ mode: 'dev', flag: '--dev', nodeEnv: 'development', withConfig: false },
-		{ mode: 'preview', flag: '--preview', nodeEnv: 'production', withConfig: true },
-	])('createLaunchPlan runs a Bun $mode with the entry file and the Node arguments', async (row) => {
-		const tempDir = path.fromNative(fs.mkdtempSync(path.join(tmpdir(), 'eco-cli-launch-plan-')));
-		try {
-			process.chdir(tempDir);
-			fs.writeFileSync(path.join(tempDir, 'app.ts'), 'await Promise.resolve();', 'utf8');
-			if (row.withConfig) writeExperimentalRuntimeConfig(tempDir);
-
-			const plan = await createLaunchPlan(
-				[row.flag],
-				{ runtime: 'bun', nodeEnv: row.nodeEnv },
-				'app.ts',
-				row.mode,
-			);
-
-			expect(plan).toMatchObject({ runtime: 'bun', command: 'bun' });
-			expect(plan.commandArgs).toEqual(['run', '--preload', viewReferencePreloadPath, 'app.ts', row.flag]);
-		} finally {
-			process.chdir(originalCwd);
-			fs.rmSync(tempDir, { recursive: true, force: true });
-		}
+	it.each(['dev', 'build'])('createLaunchPlan does not launch %s, which runs from the server graph', async (mode) => {
+		await expect(createLaunchPlan([], { runtime: 'node' }, 'app.ts', mode)).rejects.toThrow(
+			'createServerGraphLaunchPlan',
+		);
 	});
+
+	it.each([{ mode: 'preview', flag: '--preview', nodeEnv: 'production', withConfig: true }])(
+		'createLaunchPlan runs a Bun $mode with the entry file and the Node arguments',
+		async (row) => {
+			const tempDir = path.fromNative(fs.mkdtempSync(path.join(tmpdir(), 'eco-cli-launch-plan-')));
+			try {
+				process.chdir(tempDir);
+				fs.writeFileSync(path.join(tempDir, 'app.ts'), 'await Promise.resolve();', 'utf8');
+				if (row.withConfig) writeExperimentalRuntimeConfig(tempDir);
+
+				const plan = await createLaunchPlan(
+					[row.flag],
+					{ runtime: 'bun', nodeEnv: row.nodeEnv },
+					'app.ts',
+					row.mode,
+				);
+
+				expect(plan).toMatchObject({ runtime: 'bun', command: 'bun' });
+				expect(plan.commandArgs).toEqual(['run', '--preload', viewReferencePreloadPath, 'app.ts', row.flag]);
+			} finally {
+				process.chdir(originalCwd);
+				fs.rmSync(tempDir, { recursive: true, force: true });
+			}
+		},
+	);
 
 	describe('bundle detection', () => {
 		function setupBundleFixture() {
@@ -311,42 +317,6 @@ describe('launch-plan', () => {
 				expect(plan.commandArgs).toEqual([
 					'run',
 					path.join(realTempDir, 'dist', SERVER_BUNDLE_DIR, SERVER_BUNDLE_FILENAME),
-				]);
-			} finally {
-				process.chdir(originalCwd);
-				fs.rmSync(tempDir, { recursive: true, force: true });
-			}
-		});
-
-		it('does not use the bundle in development mode even when present', async () => {
-			const tempDir = setupBundleFixture();
-			try {
-				vi.stubEnv('npm_config_user_agent', 'pnpm/10.0.0 npm/? node/v24.0.0 darwin arm64');
-				fs.mkdirSync(path.join(tempDir, 'dist', SERVER_BUNDLE_DIR), { recursive: true });
-				fs.writeFileSync(
-					path.join(tempDir, 'dist', SERVER_BUNDLE_DIR, SERVER_BUNDLE_FILENAME),
-					'// bundled',
-					'utf8',
-				);
-				writeBundleManifest(path.join(tempDir, 'dist'));
-				fs.writeFileSync(path.join(tempDir, 'app.ts'), 'await Promise.resolve();', 'utf8');
-
-				const plan = await createLaunchPlan(
-					['--dev'],
-					{ runtime: 'node', nodeEnv: 'development' },
-					'app.ts',
-					'dev',
-				);
-
-				expect(plan.commandArgs).toEqual([
-					'--import',
-					nodeRequirePreload,
-					'--import',
-					tsxLoader,
-					'--import',
-					viewReferencePreload,
-					'app.ts',
-					'--dev',
 				]);
 			} finally {
 				process.chdir(originalCwd);
@@ -496,7 +466,7 @@ describe('launch-plan', () => {
 			}
 		});
 
-		it('runs the emitted config of the selected output directory for an explicit --config', async () => {
+		it('passes an explicit --config to the app unchanged, for the graph to check', async () => {
 			const tempDir = setupBundleFixture();
 			const realTempDir = path.fromNative(fs.realpathSync(tempDir));
 			try {
@@ -509,8 +479,8 @@ describe('launch-plan', () => {
 
 				const plan = await startPlan({ configFile: 'eco.config.ts' });
 
-				expect(plan.env.ECOPAGES_CONFIG_FILE).toBe(
-					path.join(realTempDir, 'build', SERVER_BUNDLE_DIR, 'eco.config.mjs'),
+				expect(path.fromNative(fs.realpathSync(plan.env.ECOPAGES_CONFIG_FILE))).toBe(
+					path.join(realTempDir, 'eco.config.ts'),
 				);
 			} finally {
 				process.chdir(originalCwd);
@@ -518,24 +488,20 @@ describe('launch-plan', () => {
 			}
 		});
 
-		it('runs the emitted config of the selected output even when --config names a source file', async () => {
+		it('passes an explicit --config that names another file unchanged, and needs no source file', async () => {
 			const tempDir = setupBundleFixture();
 			const realTempDir = path.fromNative(fs.realpathSync(tempDir));
 			try {
-				fs.writeFileSync(path.join(tempDir, 'other.config.ts'), 'export default { other: true };', 'utf8');
 				writeBundle(tempDir, 'dist', { emittedConfigModule: 'eco.config.mjs' });
 				writeBundle(tempDir, 'build', { emittedConfigModule: 'eco.config.mjs' });
 				fs.writeFileSync(path.join(tempDir, 'dist', SERVER_BUNDLE_DIR, 'eco.config.mjs'), 'export default {}');
 				fs.writeFileSync(path.join(tempDir, 'build', SERVER_BUNDLE_DIR, 'eco.config.mjs'), 'export default {}');
 
 				const buildPlan = await startPlan({ distDir: 'build', configFile: 'other.config.ts' });
-				expect(buildPlan.env.ECOPAGES_CONFIG_FILE).toBe(
-					path.join(realTempDir, 'build', SERVER_BUNDLE_DIR, 'eco.config.mjs'),
-				);
+				expect(buildPlan.env.ECOPAGES_CONFIG_FILE).toBe(path.resolve('other.config.ts'));
+				expect(buildPlan.commandArgs.at(-1)).toContain(path.join('build', SERVER_BUNDLE_DIR));
 				const distPlan = await startPlan({ distDir: 'dist', configFile: 'other.config.ts' });
-				expect(distPlan.env.ECOPAGES_CONFIG_FILE).toBe(
-					path.join(realTempDir, 'dist', SERVER_BUNDLE_DIR, 'eco.config.mjs'),
-				);
+				expect(distPlan.commandArgs.at(-1)).toContain(path.join('dist', SERVER_BUNDLE_DIR));
 			} finally {
 				process.chdir(originalCwd);
 				fs.rmSync(tempDir, { recursive: true, force: true });
@@ -639,7 +605,8 @@ describe('launch-plan', () => {
 		/**
 		 * @remarks
 		 * One fixture app and one `cli.js` spawn cover every Node loader case, because each spawn pays for
-		 * the Node start-up and the tsx loader. The entry records one field per case in `result.json`.
+		 * the Node start-up and the tsx loader. The entry records one field per case in `result.json`. The spawn is
+		 * `preview --serve-only`, which runs `app.ts` from source; `dev` runs the server graph.
 		 */
 		beforeAll(async () => {
 			tempDir = path.fromNative(fs.mkdtempSync(path.join(tmpdir(), 'eco-cli-launch-plan-')));
@@ -693,7 +660,7 @@ describe('launch-plan', () => {
 			run = await new Promise((resolve) => {
 				const child = spawn(
 					process.execPath,
-					[cliPath, 'dev', '--entry-file', 'app.ts', '--runtime', 'node', '-p', '2222'],
+					[cliPath, 'preview', '--serve-only', '--entry-file', 'app.ts', '--runtime', 'node', '-p', '2222'],
 					{
 						cwd: tempDir,
 						env: { ...inheritedEnv, VITEST: '' },

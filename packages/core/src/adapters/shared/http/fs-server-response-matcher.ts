@@ -23,6 +23,7 @@ import { requireAppRuntime } from '../../../utils/app-runtime.ts';
 import { ensureIntegrationRuntimeReady } from '../../../build/app-build-manifest-runtime.ts';
 import { findIntegrationForFile } from '../../../plugins/find-integration-for-file.ts';
 import { isDynamicPage } from '../../../eco/page-data-hooks.ts';
+import { DEV_PAGE_REFETCH_HEADER } from '../../../hmr/dev-page-refetch.ts';
 
 type FileRouteExecutionPlan = {
 	cacheKey: string;
@@ -38,8 +39,15 @@ type FileRouteExecutionPlan = {
 	 * its `props` hook and its layout factories follow its own declaration, so the request and locals do too.
 	 */
 	isDynamic: boolean;
-	/** The strategy the page cache applies: the Page's own, or the app default when it declares none. */
-	pageCacheStrategy: CacheStrategy;
+	/**
+	 * Whether the render skips the page cache: a Dynamic Page, a Page that declares no `cache` under a `'dynamic'`
+	 * app default, or, in development, the refetch of the open page that follows a hot update
+	 * ({@link DEV_PAGE_REFETCH_HEADER}).
+	 *
+	 * @remarks
+	 * The strategy a cached render is stored under comes from its render result, which resolves a `cache` function.
+	 */
+	bypassCache: boolean;
 	localsStore: Record<string, unknown>;
 	localsForRender: Record<string, unknown> | undefined;
 	/** The request a Dynamic Page's `props` hook receives; a cached render runs without one. */
@@ -130,6 +138,22 @@ export class FileSystemResponseMatcher {
 	}
 
 	/**
+	 * Renders the app's not-found page for a path, without serving a file from disk.
+	 *
+	 * @remarks
+	 * A path a route owns but does not answer, such as an endpoint path its `paths` does not list in development,
+	 * must not fall back to a file an earlier build left in the output: production serves only what the current
+	 * build wrote.
+	 */
+	async renderNotFound(requestUrl: string): Promise<Response> {
+		return await this.renderClientErrorResponseOrServerError(
+			requestUrl,
+			{ status: 404, kind: 'notFound', logAsServerError: false },
+			undefined,
+		);
+	}
+
+	/**
 	 * Handles a matched file-system page route.
 	 *
 	 * The method inspects page metadata needed for request-time execution,
@@ -177,7 +201,7 @@ export class FileSystemResponseMatcher {
 			const renderResponse = async (): Promise<Response> => {
 				return this.pageRequestCacheCoordinator.render({
 					cacheKey: executionPlan.cacheKey,
-					pageCacheStrategy: executionPlan.pageCacheStrategy,
+					bypassCache: executionPlan.bypassCache,
 					renderFn,
 					ifNoneMatch: executionPlan.request.headers.get('If-None-Match'),
 				});
@@ -300,9 +324,11 @@ export class FileSystemResponseMatcher {
 			`page ${pageFilePath}`,
 		);
 		const isDynamic = isDynamicPage(pageComponent);
-		const pageCacheStrategy = isDynamic
-			? 'dynamic'
-			: (pageComponent.cache ?? this.pageRequestCacheCoordinator.getDefaultCacheStrategy());
+		const bypassCache =
+			isDynamic ||
+			(pageComponent.cache === undefined &&
+				this.pageRequestCacheCoordinator.getDefaultCacheStrategy() === 'dynamic') ||
+			(this.watchMode && resolvedRequest.headers.has(DEV_PAGE_REFETCH_HEADER));
 
 		return {
 			cacheKey,
@@ -311,7 +337,7 @@ export class FileSystemResponseMatcher {
 			pageModule,
 			pageMiddleware,
 			isDynamic,
-			pageCacheStrategy,
+			bypassCache,
 			localsStore,
 			localsForRender: isDynamic ? localsStore : undefined,
 			requestForRender: isDynamic ? resolvedRequest : undefined,

@@ -1,5 +1,6 @@
 {
 	"compilerOptions": {
+		"erasableSyntaxOnly": true,
 		"lib": ["ESNext", "DOM", "DOM.Iterable"],
 		"target": "ESNext",
 		"module": "Preserve",
@@ -9,7 +10,6 @@
 		"esModuleInterop": true,
 		"declaration": true,
 		"declarationMap": true,
-		"outDir": "./dist",
 		"allowImportingTsExtensions": true,
 		"noEmit": true
 	}

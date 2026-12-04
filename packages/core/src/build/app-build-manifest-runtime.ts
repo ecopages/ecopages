@@ -28,7 +28,7 @@ export function sealAppBuildManifest(appConfig: EcoPagesAppConfig): AppBuildMani
 
 	for (const processor of appConfig.processors.values()) {
 		for (const plugin of processor.plugins(appConfig)) {
-			registrations.push({ plugin, source: `Processor "${processor.name}"` });
+			registrations.push({ plugin, source: `Processor "${processor.name}"`, processor: processor.name });
 		}
 	}
 
@@ -129,6 +129,7 @@ export async function ensureIntegrationRuntimeReady(options: {
 	const activation = (async () => {
 		await installConfiguredServerDom(options.appConfig.integrations);
 		await integration.setup({ appConfig: options.appConfig, runtime });
+		runtime.hmr?.invalidateCompiledModules();
 		if (runtime.globalScriptResolution === 'activation' || browserBuildResolved.has(runtime)) {
 			await integration.refreshResolvedIntegrationDependencies();
 		}

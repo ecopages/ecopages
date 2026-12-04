@@ -20,12 +20,29 @@ describe('@ecopages/core package exports', () => {
 				'./declarations',
 				'./env',
 				'./errors',
+				'./global-injector-bootstrap',
 				'./hmr/client/hmr-runtime',
 				'./integration',
 				'./processor',
 				'./processor/contract',
+				'./server-graph',
 				'./view-reference',
 			].sort(),
 		);
+	});
+
+	it('no longer exports the APIs the release removed', async () => {
+		const integration = await import('./integration.ts');
+
+		expect(integration).not.toHaveProperty('createAppBrowserClientEntry');
+		expect(integration.AssetFactory).not.toHaveProperty('createContentScript');
+		expect(integration.AssetFactory).not.toHaveProperty('createInlineContentScript');
+		expect(integration.AssetFactory).toHaveProperty('createInlineScript');
+	});
+
+	it('exports isSameVendorGraph from the client entry for custom navigation runtimes', async () => {
+		const client = await import('./client.ts');
+
+		expect(typeof client.isSameVendorGraph).toBe('function');
 	});
 });

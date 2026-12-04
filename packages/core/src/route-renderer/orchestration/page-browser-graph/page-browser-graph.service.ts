@@ -17,15 +17,15 @@ import {
 	type GraphPolicy,
 } from './page-browser-graph-session.ts';
 
-type GroupedContentScriptAsset = Extract<AssetDefinition, { kind: 'script'; source: 'content' }> & {
+type GroupedScriptAsset = Extract<AssetDefinition, { kind: 'script' }> & {
 	groupedBundle: {
 		id: string;
 		entryName: string;
 	};
 };
 
-function isGroupedContentScriptAsset(asset: AssetDefinition): asset is GroupedContentScriptAsset {
-	return asset.kind === 'script' && asset.source === 'content' && Boolean(asset.groupedBundle?.id);
+function isGroupedScriptAsset(asset: AssetDefinition): asset is GroupedScriptAsset {
+	return asset.kind === 'script' && Boolean(asset.groupedBundle?.id);
 }
 
 function getGroupedBundleAssetKey(groupedBundle: { id: string; entryName: string }): string {
@@ -156,8 +156,8 @@ export class PageBrowserGraphService {
 	): Promise<GraphBuildResult | undefined> {
 		const integration = this.getAssetProcessingIntegration(input.integrationName);
 		const dependencies = contribution.dependencies ?? [];
-		const groupedDependencies = dependencies.filter(isGroupedContentScriptAsset);
-		const ungroupedDependencies = dependencies.filter((dep) => !isGroupedContentScriptAsset(dep));
+		const groupedDependencies = dependencies.filter(isGroupedScriptAsset);
+		const ungroupedDependencies = dependencies.filter((dep) => !isGroupedScriptAsset(dep));
 		const groupedAssets = groupedDependencies.length
 			? await this.processGroupedDependencies(input, groupedDependencies, integration)
 			: [];
@@ -185,7 +185,7 @@ export class PageBrowserGraphService {
 	 */
 	private async processGroupedDependencies(
 		input: PageBrowserGraphResolveInput,
-		groupedDependencies: GroupedContentScriptAsset[],
+		groupedDependencies: GroupedScriptAsset[],
 		integration: AssetProcessingIntegration | undefined,
 	): Promise<ProcessedAsset[]> {
 		const bundleKeys = new Set(groupedDependencies.map((dep) => getGroupedBundleAssetKey(dep.groupedBundle)));

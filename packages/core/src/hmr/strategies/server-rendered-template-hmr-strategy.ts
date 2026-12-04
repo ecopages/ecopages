@@ -18,8 +18,11 @@ export class ServerRenderedTemplateHmrStrategy extends HmrStrategy {
 	override readonly type = HmrStrategyType.INTEGRATION;
 	override readonly priorityOffset = SERVER_RENDERED_TEMPLATE_PRIORITY_OFFSET;
 
-	constructor(private readonly invalidationService: DevelopmentInvalidationService) {
+	private readonly invalidationService: DevelopmentInvalidationService;
+
+	constructor(invalidationService: DevelopmentInvalidationService) {
 		super();
+		this.invalidationService = invalidationService;
 	}
 
 	matches(filePath: string): boolean {

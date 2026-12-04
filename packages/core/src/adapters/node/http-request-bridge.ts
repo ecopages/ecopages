@@ -1,26 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-
-/**
- * Signals that the remote client closed the HTTP exchange before the Node
- * adapter finished reading or writing the body.
- *
- * @remarks
- * This error represents a transport-level disconnect, not an application
- * failure. Higher layers may safely suppress logging for this error when the
- * client socket is already gone and no meaningful response can still be sent.
- */
-export class NodeClientAbortError extends Error {
-	/**
-	 * Creates the canonical Node transport abort error used across request-body
-	 * reads and response-body writes.
-	 */
-	constructor() {
-		super('Client closed the request');
-		this.name = 'ClientAbortError';
-	}
-}
+import { ClientAbortError, isClientAbortError } from '../shared/http/client-abort-error.ts';
+import type { TrustProxy } from '../../config/user-config-types.ts';
 
 /**
  * Returns whether a Node stream error code corresponds to a normal client-side
@@ -42,20 +24,8 @@ function isNodeClientDisconnectCode(code: string | undefined): boolean {
 }
 
 /**
- * Type guard for the canonical client-abort error used by the Node adapter.
- *
- * @remarks
- * Runtime hosts use this guard before logging so only explicitly classified
- * client disconnects are muted. All other failures continue through the normal
- * error-reporting path.
- */
-export function isNodeClientAbortError(error: unknown): error is NodeClientAbortError {
-	return error instanceof NodeClientAbortError;
-}
-
-/**
  * Normalizes low-level Node socket and stream shutdown errors into the shared
- * `NodeClientAbortError` abstraction used by the adapter stack.
+ * `ClientAbortError` abstraction used by the adapter stack.
  *
  * @remarks
  * This normalization exists at the transport boundary because Node exposes
@@ -63,19 +33,127 @@ export function isNodeClientAbortError(error: unknown): error is NodeClientAbort
  * disappeared before the response stream finished. Converting them here keeps
  * the rest of the adapter stack independent from those Node-specific details.
  */
-function toNodeClientAbortError(error: unknown): NodeClientAbortError | null {
-	if (error instanceof NodeClientAbortError) {
+function toClientAbortError(error: unknown): ClientAbortError | null {
+	if (isClientAbortError(error)) {
 		return error;
 	}
 
 	if (typeof error === 'object' && error !== null && 'code' in error) {
 		const code = typeof error.code === 'string' ? error.code : undefined;
 		if (isNodeClientDisconnectCode(code)) {
-			return new NodeClientAbortError();
+			return new ClientAbortError();
 		}
 	}
 
 	return null;
+}
+
+/**
+ * The first value of a header that may carry a comma separated list, trimmed, or `undefined` when it is empty.
+ */
+function firstHeaderValue(value: string | string[] | undefined): string | undefined {
+	const first = (Array.isArray(value) ? value[0] : value)?.split(',', 1)[0]?.trim();
+	return first || undefined;
+}
+
+function hasRequestBody(req: IncomingMessage): boolean {
+	return req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) > 0;
+}
+
+/**
+ * The origin a request's URL carries: the `Host` the visitor sent, or the listen origin when there is none.
+ * Shared by the HTTP bridge and the WebSocket upgrade, so both give a handler the same origin.
+ *
+ * @remarks
+ * A host that is not a plain authority (a path, credentials, whitespace) is ignored rather than refused, so a
+ * malformed header cannot change the origin the app sees. `X-Forwarded-Host` and `X-Forwarded-Proto` replace the
+ * host and the protocol only where `trustProxy` names them: any client can send them, so an app that does not sit behind its
+ * own proxy must not read them. The protocol is `http` or `https`, the listen origin's protocol by default.
+ */
+export function resolveRequestOrigin(
+	req: IncomingMessage,
+	runtimeOrigin: string,
+	trustProxy: TrustProxy | undefined,
+): string {
+	return pickRequestOrigin(req, runtimeOrigin, trustProxy).origin;
+}
+
+/**
+ * The origin the request names in its headers, or `null` when it names no usable host.
+ *
+ * @remarks
+ * Unlike {@link resolveRequestOrigin} it never substitutes the listen origin: a missing or malformed `Host` gives
+ * `null`, so the host policy refuses a request that does not say where it is going. `resolveAllowedOrigin()` checks
+ * this origin and hands it to the request URL and the upgrade, so the host that was checked is the host used.
+ */
+export function resolveHeaderOrigin(
+	req: IncomingMessage,
+	runtimeOrigin: string,
+	trustProxy: TrustProxy | undefined,
+): string | null {
+	const { origin, fromHeader } = pickRequestOrigin(req, runtimeOrigin, trustProxy);
+	return fromHeader ? origin : null;
+}
+
+/**
+ * The URL of a Node request on `origin`, taking only the path and query from the request target.
+ *
+ * @remarks
+ * The target is not resolved with `new URL(target, origin)`: a target such as `//evil.example/x` or the absolute
+ * form `http://evil.example/x` would replace the host the policy checked. The path and query are appended to the
+ * origin instead, so the URL always carries the host that was checked. A target that is neither an origin-form path
+ * nor an absolute URL with a path, such as `*` or `foo:@evil.example/x`, becomes `/`, so the answer does not depend
+ * on how the parser reads it.
+ */
+export function requestUrlOnOrigin(target: string | undefined, origin: string): URL {
+	const value = target ?? '/';
+	if (value.startsWith('/')) return new URL(`${origin}${value}`);
+	try {
+		const absolute = new URL(value);
+		const path = absolute.pathname.startsWith('/') ? `${absolute.pathname}${absolute.search}` : '/';
+		return new URL(`${origin}${path}`);
+	} catch {
+		return new URL(`${origin}/`);
+	}
+}
+
+/**
+ * The origin the request names, and whether a header gave it or the listen origin stands in for a missing one.
+ */
+function pickRequestOrigin(
+	req: IncomingMessage,
+	runtimeOrigin: string,
+	trustProxy: TrustProxy | undefined,
+): { origin: string; fromHeader: boolean } {
+	const trusted = typeof trustProxy === 'object' ? trustProxy : { host: trustProxy, proto: trustProxy };
+	const fallback = new URL(runtimeOrigin);
+	const forwardedProto = trusted.proto
+		? firstHeaderValue(req.headers['x-forwarded-proto'])?.toLowerCase()
+		: undefined;
+	const protocol = forwardedProto === 'http' || forwardedProto === 'https' ? `${forwardedProto}:` : fallback.protocol;
+	const hosts = [
+		trusted.host ? firstHeaderValue(req.headers['x-forwarded-host']) : undefined,
+		req.headers.host?.trim(),
+	];
+	for (const host of hosts) {
+		const origin = host ? originOfAuthority(protocol, host) : null;
+		if (origin) return { origin, fromHeader: true };
+	}
+	return { origin: `${protocol}//${fallback.host}`, fromHeader: false };
+}
+
+/**
+ * The origin of `protocol` and `host`, or `null` when `host` is not a plain authority (a hostname or address with an
+ * optional port).
+ */
+function originOfAuthority(protocol: string, host: string): string | null {
+	if (/[\s,/?#@\\]/u.test(host)) return null;
+	try {
+		const candidate = new URL(`${protocol}//${host}`);
+		return candidate.host === '' ? null : candidate.origin;
+	} catch {
+		return null;
+	}
 }
 
 /**
@@ -95,9 +173,22 @@ export class NodeHttpRequestBridge {
 	 * @remarks
 	 * Requests with body framing retain streaming semantics via a `ReadableStream`
 	 * so large request bodies do not need to be buffered before route handling begins.
+	 * The Node request is paused once a chunk is queued and resumed as the body is read, so a handler that waits
+	 * before it reads, such as one behind slow middleware, does not make the server queue the whole upload.
+	 *
+	 * The request URL carries `options.origin` when the caller already checked one, which is what the runtime host
+	 * does with the origin `resolveAllowedOrigin()` returned. Otherwise it carries the origin the visitor used: the
+	 * `Host` header, or the forwarded headers when `trustProxy` is set, and `runtimeOrigin` only when neither is usable.
 	 */
-	public createWebRequest(req: IncomingMessage, runtimeOrigin: string): Request {
-		const url = new URL(req.url ?? '/', runtimeOrigin);
+	public createWebRequest(
+		req: IncomingMessage,
+		runtimeOrigin: string,
+		options: { trustProxy?: TrustProxy; origin?: string } = {},
+	): Request {
+		const url = requestUrlOnOrigin(
+			req.url,
+			options.origin ?? resolveRequestOrigin(req, runtimeOrigin, options.trustProxy),
+		);
 		const headers = new Headers();
 
 		for (const [key, value] of Object.entries(req.headers)) {
@@ -119,16 +210,16 @@ export class NodeHttpRequestBridge {
 			headers,
 		};
 
-		const hasBodyFraming =
-			req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) > 0;
-		if (method !== 'GET' && method !== 'HEAD' && hasBodyFraming) {
+		if (method !== 'GET' && method !== 'HEAD' && hasRequestBody(req)) {
 			let cancelled = false;
 			let settled = false;
 			let onData: ((chunk: Buffer) => void) | undefined;
 			const body = new ReadableStream({
 				start(controller) {
 					const dataListener = (chunk: Buffer) => {
-						if (!cancelled) controller.enqueue(chunk);
+						if (cancelled) return;
+						controller.enqueue(chunk);
+						if ((controller.desiredSize ?? 1) <= 0) req.pause();
 					};
 					const onEnd = () => {
 						cleanup();
@@ -142,14 +233,14 @@ export class NodeHttpRequestBridge {
 						req.off('aborted', onAborted);
 						if (cancelled || settled) return;
 						settled = true;
-						controller.error(new NodeClientAbortError());
+						controller.error(new ClientAbortError());
 					};
 					const onError = (err: Error) => {
 						cleanup();
 						if (cancelled || settled) return;
 						settled = true;
 						const isClientAbort = (err as NodeJS.ErrnoException).code === 'ECONNRESET';
-						controller.error(isClientAbort ? new NodeClientAbortError() : err);
+						controller.error(isClientAbort ? new ClientAbortError() : err);
 					};
 					const onClose = () => cleanup();
 					const cleanup = () => {
@@ -165,6 +256,9 @@ export class NodeHttpRequestBridge {
 					req.once('aborted', onAborted);
 					req.once('error', onError);
 					req.once('close', onClose);
+				},
+				pull() {
+					req.resume();
 				},
 				cancel() {
 					cancelled = true;
@@ -193,6 +287,9 @@ export class NodeHttpRequestBridge {
 	 * `Headers.forEach` yields every `Set-Cookie` value as a separate entry, so
 	 * writing them one by one would let each overwrite the previous. They are
 	 * collected with `getSetCookie()` and written as a single array value.
+	 *
+	 * An error response sent before Node has received the complete upload closes
+	 * the connection. A client can then send its next request on a fresh socket.
 	 */
 	public async sendNodeResponse(res: ServerResponse, response: Response): Promise<void> {
 		res.statusCode = response.status;
@@ -200,6 +297,9 @@ export class NodeHttpRequestBridge {
 		response.headers.forEach((value, key) => {
 			if (key !== 'set-cookie') res.setHeader(key, value);
 		});
+		if (response.status >= 400 && !res.req.complete && hasRequestBody(res.req)) {
+			res.setHeader('connection', 'close');
+		}
 
 		const setCookies = response.headers.getSetCookie();
 		if (setCookies.length > 0) res.setHeader('set-cookie', setCookies);
@@ -213,7 +313,7 @@ export class NodeHttpRequestBridge {
 		try {
 			await pipeline(Readable.fromWeb(responseBody), res);
 		} catch (error) {
-			throw toNodeClientAbortError(error) ?? error;
+			throw toClientAbortError(error) ?? error;
 		}
 	}
 }

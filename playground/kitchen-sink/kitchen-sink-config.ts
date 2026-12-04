@@ -93,7 +93,7 @@ export function createKitchenSinkUserConfig(options: KitchenSinkConfigOptions): 
 				...tailwindV4Preset({
 					referencePath: path.resolve(projectRoot, 'src/styles/tailwind.css'),
 				}),
-				targets: ['chrome >= 111', 'safari >= 16.4', 'firefox >= 128'],
+				targets: ['chrome >= 112', 'safari >= 16.4', 'firefox >= 128'],
 				plugins: [suffixNesting()],
 			}),
 		],

@@ -55,7 +55,7 @@ export default defineConfig({
 			...tailwindV4Preset({
 				referencePath: path.resolve(appRoot, 'src/styles/app.css'),
 			}),
-			targets: ['chrome >= 111', 'safari >= 16.4', 'firefox >= 128'],
+			targets: ['chrome >= 112', 'safari >= 16.4', 'firefox >= 128'],
 		}),
 	],
 });

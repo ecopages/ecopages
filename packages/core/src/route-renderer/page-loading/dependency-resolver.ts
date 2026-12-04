@@ -26,8 +26,10 @@ import {
 
 export const DEPENDENCY_ERRORS = {
 	INVALID_STYLESHEET_ENTRY: 'Invalid stylesheet dependency entry: expected src or content',
-	INVALID_SCRIPT_ENTRY: 'Invalid script dependency entry: expected src or content',
-	LAZY_SCRIPT_MISSING_SRC: 'Lazy script dependency entry in dependencies.scripts requires a src value',
+	INVALID_SCRIPT_ENTRY:
+		'Invalid script dependency entry: expected `src`, a file in a `.script.ts`, or `content`, an authored classic script',
+	LAZY_SCRIPT_MISSING_SRC:
+		'A lazy script dependency entry in dependencies.scripts requires a `src` file and cannot carry `content`',
 } as const;
 
 function resolveLazyScripts(appConfig: EcoPagesAppConfig, componentDir: string, scripts: string[]): string {
@@ -161,6 +163,20 @@ export class DependencyResolverService {
 		).filter(isBundleableScript);
 	}
 
+	/** Returns the stylesheet files processing `components` would deliver to the Page, without processing anything. */
+	collectDeliveredStylesheets(
+		components: Array<EcoComponent | Partial<EcoComponent> | undefined | null>,
+		integrationName: string,
+		skipNestedComponents: boolean,
+	): string[] {
+		const { dependencies } = this.collectDependencies(components, integrationName, skipNestedComponents);
+		const files = new Set<string>();
+		for (const dependency of dependencies) {
+			if (dependency.kind === 'stylesheet' && dependency.source === 'file') files.add(dependency.filepath);
+		}
+		return [...files];
+	}
+
 	private bundlesPageDependencies(integrationName: string): boolean {
 		return (
 			this.appConfig.integrations?.find((integration) => integration.name === integrationName)
@@ -171,9 +187,7 @@ export class DependencyResolverService {
 	private packageDependencies(dependencies: AssetDefinition[], integrationName: string): AssetDefinition[] {
 		return packagePageDependencies(
 			dependencies,
-			integrationName,
 			this.bundlesPageDependencies(integrationName),
-			this.appConfig.rootDir,
 			getStylesheetKinds(this.appConfig),
 		);
 	}

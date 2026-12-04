@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { path } from '@ecopages/file-system/path';
 import { APP_TEST_ROUTES } from '../../../../__fixtures__/constants.ts';
 import { copyFixtureApp } from '../../../../__fixtures__/app/copy-fixture-app.ts';
@@ -16,6 +16,7 @@ import { HttpError } from '../../../errors/http-error.ts';
 import { appLogger } from '../../../global/app-logger.ts';
 import { FileSystemServerResponseFactory } from './fs-server-response-factory.ts';
 import { FileSystemResponseMatcher } from './fs-server-response-matcher.ts';
+import { DEV_PAGE_REFETCH_HEADER } from '../../../hmr/dev-page-refetch.ts';
 
 const appDir = copyFixtureApp();
 afterAll(() => {
@@ -295,6 +296,38 @@ describe('FileSystemResponseMatcher', () => {
 
 			expect(response1.headers.get('X-Cache')).toBe('MISS');
 			expect(response2.headers.get('X-Cache')).toBe('HIT');
+		});
+
+		it('renders a page refetched after a hot update in dev, past the page cache, and ignores the request elsewhere', async () => {
+			const createMatcher = (watchMode: boolean) =>
+				new FileSystemResponseMatcher({
+					appConfig,
+					assetPrefix: appConfig.absolutePaths.distDir,
+					router,
+					routeRendererFactory,
+					fileSystemResponseFactory,
+					watchMode,
+					cacheService: new PageCacheService({ store: new MemoryCacheStore(), enabled: true }),
+					defaultCacheStrategy: 'static',
+				});
+			const uniquePath = `/cache-test-refetch-${Date.now()}`;
+			const match: RouteMatch = {
+				requestedPathname: uniquePath,
+				templateRoute: { role: 'page', kind: 'exact', pathname: uniquePath, filePath: INDEX_TEMPLATE_FILE },
+				params: {},
+				query: {},
+			};
+			const refetch = () =>
+				new Request(`http://localhost${uniquePath}`, { headers: { [DEV_PAGE_REFETCH_HEADER]: '1' } });
+
+			const dev = createMatcher(true);
+			expect((await dev.handleMatch(match)).headers.get('X-Cache')).toBe('MISS');
+			expect((await dev.handleMatch(match, refetch())).headers.get('X-Cache')).toBe('DISABLED');
+			expect((await dev.handleMatch(match)).headers.get('X-Cache')).toBe('HIT');
+
+			const production = createMatcher(false);
+			expect((await production.handleMatch(match)).headers.get('X-Cache')).toBe('MISS');
+			expect((await production.handleMatch(match, refetch())).headers.get('X-Cache')).toBe('HIT');
 		});
 
 		it('returns 304 when If-None-Match matches the static HTML ETag', async () => {
@@ -1133,19 +1166,28 @@ describe('FileSystemResponseMatcher', () => {
 	});
 
 	describe('props hook', () => {
-		type RecordedContext = Record<string, unknown>;
-		const recorded = globalThis as typeof globalThis & {
-			__ecoRequestPropsContexts?: RecordedContext[];
-			__ecoStaticPropsContexts?: string[][];
-			__ecoRenderPropKeys?: string[][];
-		};
+		const hookLog = path.join(appDir, 'props-hook.log');
+		const recordLine = `const record = (hook, value) => appendFileSync(${JSON.stringify(hookLog)}, \`\${JSON.stringify({ hook, value })}\\n\`);`;
+		/** What the fixture Pages recorded for `hook`, in order. */
+		function recorded(hook: string): unknown[] {
+			if (!existsSync(hookLog)) return [];
+			return readFileSync(hookLog, 'utf8')
+				.split('\n')
+				.filter(Boolean)
+				.map((line) => JSON.parse(line) as { hook: string; value: unknown })
+				.filter((entry) => entry.hook === hook)
+				.map((entry) => entry.value);
+		}
 		const requestPropsFile = path.join(appDir, 'src/pages/request-props/[slug].ts');
 		const staticPropsFile = path.join(appDir, 'src/pages/static-props.ts');
 		mkdirSync(path.dirname(requestPropsFile), { recursive: true });
 		writeFileSync(
 			requestPropsFile,
 			[
+				"import { appendFileSync } from 'node:fs';",
 				"import { createMiddleware, eco } from '@ecopages/core';",
+				'',
+				recordLine,
 				'',
 				"const session = createMiddleware((_ctx, next) => next({ session: { userId: 'u1', token: 'tok-secret' } }));",
 				'',
@@ -1153,7 +1195,7 @@ describe('FileSystemResponseMatcher', () => {
 				"	cache: 'dynamic',",
 				'	middleware: [session],',
 				'	props: async ({ request, params, query, locals }) => {',
-				'		(globalThis.__ecoRequestPropsContexts ??= []).push({',
+				"		record('request-props', {",
 				'			url: request.url,',
 				'			params,',
 				'			query,',
@@ -1162,7 +1204,7 @@ describe('FileSystemResponseMatcher', () => {
 				'		return { userId: locals.session.userId, slug: String(params.slug) };',
 				'	},',
 				'	render: (props) => {',
-				'		(globalThis.__ecoRenderPropKeys ??= []).push(Object.keys(props).sort());',
+				"		record('render', Object.keys(props).sort());",
 				'		return `<p data-user="${props.userId}">${props.slug}</p>`;',
 				'	},',
 				'});',
@@ -1172,15 +1214,18 @@ describe('FileSystemResponseMatcher', () => {
 		writeFileSync(
 			staticPropsFile,
 			[
+				"import { appendFileSync } from 'node:fs';",
 				"import { eco } from '@ecopages/core';",
+				'',
+				recordLine,
 				'',
 				'export default eco.page({',
 				'	props: async (context) => {',
-				'		(globalThis.__ecoStaticPropsContexts ??= []).push(Object.keys(context).sort());',
+				"		record('static-props', Object.keys(context).sort());",
 				"		return { label: 'static' };",
 				'	},',
 				'	render: (props) => {',
-				'		(globalThis.__ecoRenderPropKeys ??= []).push(Object.keys(props).sort());',
+				"		record('render', Object.keys(props).sort());",
 				'		return `<p>${props.label}</p>`;',
 				'	},',
 				'});',
@@ -1189,8 +1234,7 @@ describe('FileSystemResponseMatcher', () => {
 		);
 
 		it("gives a Dynamic Page's props the request, Params, Query and Locals, and render only what props returned", async () => {
-			recorded.__ecoRequestPropsContexts = [];
-			recorded.__ecoRenderPropKeys = [];
+			rmSync(hookLog, { force: true });
 			const matcher = new FileSystemResponseMatcher({
 				appConfig,
 				assetPrefix: appConfig.absolutePaths.distDir,
@@ -1219,8 +1263,8 @@ describe('FileSystemResponseMatcher', () => {
 			expect(response.status).toBe(200);
 			expect(html).toContain('<p data-user="u1">a</p>');
 			expect(html).not.toContain('tok-secret');
-			expect(recorded.__ecoRenderPropKeys).toEqual([['params', 'query', 'slug', 'userId']]);
-			expect(recorded.__ecoRequestPropsContexts).toEqual([
+			expect(recorded('render')).toEqual([['params', 'query', 'slug', 'userId']]);
+			expect(recorded('request-props')).toEqual([
 				{
 					url: 'http://localhost:3000/request-props/a?tab=x',
 					params: { slug: 'a' },
@@ -1231,8 +1275,7 @@ describe('FileSystemResponseMatcher', () => {
 		});
 
 		it("gives a Static Page's props the build context only, render no locals, and does not run props on a cache hit", async () => {
-			recorded.__ecoStaticPropsContexts = [];
-			recorded.__ecoRenderPropKeys = [];
+			rmSync(hookLog, { force: true });
 			const matcher = new FileSystemResponseMatcher({
 				appConfig,
 				assetPrefix: appConfig.absolutePaths.distDir,
@@ -1255,8 +1298,145 @@ describe('FileSystemResponseMatcher', () => {
 			expect(first.headers.get('X-Cache')).toBe('MISS');
 			expect(second.headers.get('X-Cache')).toBe('HIT');
 			expect(await second.text()).toContain('<p>static</p>');
-			expect(recorded.__ecoStaticPropsContexts).toEqual([['appConfig', 'params', 'runtimeOrigin']]);
-			expect(recorded.__ecoRenderPropKeys).toEqual([['label', 'params', 'query']]);
+			expect(recorded('static-props')).toEqual([['appConfig', 'params', 'runtimeOrigin']]);
+			expect(recorded('render')).toEqual([['label', 'params', 'query']]);
+		});
+	});
+
+	describe('cache tags from Params', () => {
+		const productFile = path.join(appDir, 'src/pages/tagged-products/[slug].ts');
+		const staticTaggedFile = path.join(appDir, 'src/pages/tagged-static.ts');
+		const propsTaggedFile = path.join(appDir, 'src/pages/tagged-from-props/[slug].ts');
+		mkdirSync(path.dirname(productFile), { recursive: true });
+		mkdirSync(path.dirname(propsTaggedFile), { recursive: true });
+		writeFileSync(
+			productFile,
+			[
+				"import { eco } from '@ecopages/core';",
+				'',
+				'export default eco.page({',
+				'	cache: ({ params }) => ({ revalidate: 3600, tags: [`product:${params.slug}`] }),',
+				'	render: ({ params }) => `<p>${params.slug}</p>`,',
+				'});',
+				'',
+			].join('\n'),
+		);
+		writeFileSync(
+			staticTaggedFile,
+			[
+				"import { eco } from '@ecopages/core';",
+				'',
+				'export default eco.page({',
+				"	cache: { revalidate: 60, tags: ['static'] },",
+				"	render: () => '<p>static</p>',",
+				'});',
+				'',
+			].join('\n'),
+		);
+		writeFileSync(
+			propsTaggedFile,
+			[
+				"import { eco } from '@ecopages/core';",
+				'',
+				'export default eco.page({',
+				'	props: async ({ params }) => ({ category: `category-of-${params.slug}` }),',
+				'	cache: ({ props }) => ({ revalidate: 60, tags: [props.category] }),',
+				'	render: ({ category }) => `<p>${category}</p>`,',
+				'});',
+				'',
+			].join('\n'),
+		);
+
+		function createMatcher(defaultCacheStrategy: 'static' | 'dynamic' = 'static') {
+			const cacheService = new PageCacheService({ store: new MemoryCacheStore(), enabled: true });
+			const matcher = new FileSystemResponseMatcher({
+				appConfig,
+				assetPrefix: appConfig.absolutePaths.distDir,
+				router,
+				routeRendererFactory,
+				fileSystemResponseFactory,
+				cacheService,
+				defaultCacheStrategy,
+			});
+			return { cacheService, matcher };
+		}
+
+		function productMatch(slug: string): RouteMatch {
+			return {
+				requestedPathname: `/tagged-products/${slug}`,
+				templateRoute: {
+					role: 'page',
+					kind: 'dynamic',
+					pathname: '/tagged-products/[slug]',
+					filePath: productFile,
+				},
+				params: { slug },
+				query: {},
+			};
+		}
+
+		async function xCache(matcher: FileSystemResponseMatcher, match: RouteMatch): Promise<string | null> {
+			const response = await matcher.handleMatch(match);
+			return response.headers.get('X-Cache');
+		}
+
+		it('drops only the page whose Params produced the invalidated tag', async () => {
+			const { cacheService, matcher } = createMatcher();
+			expect(await xCache(matcher, productMatch('a'))).toBe('MISS');
+			expect(await xCache(matcher, productMatch('b'))).toBe('MISS');
+			expect(await xCache(matcher, productMatch('a'))).toBe('HIT');
+			expect(await xCache(matcher, productMatch('b'))).toBe('HIT');
+
+			await cacheService.invalidateByTags(['product:a']);
+
+			expect(await xCache(matcher, productMatch('a'))).toBe('MISS');
+			expect(await xCache(matcher, productMatch('b'))).toBe('HIT');
+		});
+
+		it('caches a function Page even when the app default strategy is dynamic', async () => {
+			const { matcher } = createMatcher('dynamic');
+			const response = await matcher.handleMatch(productMatch('a'));
+			expect(response.headers.get('X-Cache')).toBe('MISS');
+			expect(response.headers.get('Cache-Control')).toBe('public, max-age=3600, stale-while-revalidate=7200');
+			expect(await xCache(matcher, productMatch('a'))).toBe('HIT');
+		});
+
+		it('tags from the props the Page resolved', async () => {
+			const { cacheService, matcher } = createMatcher();
+			const match = (slug: string): RouteMatch => ({
+				requestedPathname: `/tagged-from-props/${slug}`,
+				templateRoute: {
+					role: 'page',
+					kind: 'dynamic',
+					pathname: '/tagged-from-props/[slug]',
+					filePath: propsTaggedFile,
+				},
+				params: { slug },
+				query: {},
+			});
+			await matcher.handleMatch(match('a'));
+			await matcher.handleMatch(match('b'));
+
+			await cacheService.invalidateByTags(['category-of-a']);
+
+			expect(await xCache(matcher, match('a'))).toBe('MISS');
+			expect(await xCache(matcher, match('b'))).toBe('HIT');
+		});
+
+		it('keeps a static cache object working', async () => {
+			const { cacheService, matcher } = createMatcher();
+			const match: RouteMatch = {
+				requestedPathname: '/tagged-static',
+				templateRoute: { role: 'page', kind: 'exact', pathname: '/tagged-static', filePath: staticTaggedFile },
+				params: {},
+				query: {},
+			};
+			expect(await xCache(matcher, match)).toBe('MISS');
+			expect(await xCache(matcher, match)).toBe('HIT');
+
+			expect(await cacheService.invalidateByTags(['static'])).toBe(1);
+
+			expect(await xCache(matcher, match)).toBe('MISS');
 		});
 	});
 

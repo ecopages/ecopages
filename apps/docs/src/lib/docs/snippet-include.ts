@@ -77,7 +77,7 @@ export function remarkSnippetInclude(options: { root?: string } = {}) {
 }
 
 /**
- * Fills the same fences in raw Markdown, for exports that do not go through MDX such as `docs-llm`.
+ * Fills the same fences in the raw Markdown served by the docs Endpoint.
  */
 export function expandSnippetFences(markdown: string, root = REPO_ROOT): string {
 	return markdown.replace(FENCE, (fence, ticks: string, info: string) => {

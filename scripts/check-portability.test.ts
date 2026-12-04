@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { checkCoreLayering } from './check-portability.ts';
+import { checkCoreLayering, checkNativeLoadableExports } from './check-portability.ts';
 
 describe('core layering check', () => {
 	let repositoryRoot: string;
@@ -167,5 +167,61 @@ describe('core layering check', () => {
 		const violations = await checkCoreLayering(repositoryRoot);
 		expect(violations).toHaveLength(1);
 		expect(violations[0]?.message).toContain('cannot import from the higher Build layer');
+	});
+});
+
+describe('native loadable exports check', () => {
+	let repositoryRoot: string;
+
+	beforeEach(async () => {
+		repositoryRoot = await mkdtemp(path.join(os.tmpdir(), 'ecopages-native-exports-'));
+		await mkdir(path.join(repositoryRoot, 'packages/integrations/demo/node_modules/dep'), { recursive: true });
+	});
+
+	afterEach(async () => {
+		await rm(repositoryRoot, { recursive: true, force: true });
+	});
+
+	test('reports every published package export that points at a JSX source file', async () => {
+		await writeFile(
+			path.join(repositoryRoot, 'packages/integrations/demo/package.json'),
+			JSON.stringify(
+				{
+					name: '@ecopages/demo',
+					exports: {
+						'.': './src/index.ts',
+						'./embed': { types: './src/embed.tsx', default: './src/embed.tsx' },
+						'./legacy': './src/legacy.jsx',
+					},
+				},
+				null,
+				'\t',
+			),
+		);
+		await writeFile(
+			path.join(repositoryRoot, 'packages/integrations/demo/node_modules/dep/package.json'),
+			JSON.stringify({ name: 'dep', exports: './index.tsx' }),
+		);
+		await mkdir(path.join(repositoryRoot, 'packages/__internals/fixtures'), { recursive: true });
+		await writeFile(
+			path.join(repositoryRoot, 'packages/__internals/fixtures/package.json'),
+			JSON.stringify({
+				name: '@ecopages/fixtures',
+				private: true,
+				exports: { './shell': './src/shell.kita.tsx' },
+			}),
+		);
+
+		const violations = await checkNativeLoadableExports(repositoryRoot);
+
+		expect(violations.map(({ relativePath, text }) => [relativePath, text])).toEqual([
+			['packages/integrations/demo/package.json', 'exports[./embed].types: ./src/embed.tsx'],
+			['packages/integrations/demo/package.json', 'exports[./embed].default: ./src/embed.tsx'],
+			['packages/integrations/demo/package.json', 'exports[./legacy]: ./src/legacy.jsx'],
+		]);
+	});
+
+	test('passes the workspace packages', async () => {
+		expect(await checkNativeLoadableExports()).toEqual([]);
 	});
 });

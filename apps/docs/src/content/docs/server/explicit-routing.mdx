@@ -43,7 +43,9 @@ await app.start();
 
 ## Rendering Views
 
-Route handlers render `eco.page` views with `ctx.render(View, props)`. Import the view: the default export of an Integration-owned file becomes a view reference, so development reloads on save and production reads the built module. A file without a default export, such as a file of named plain components, imports as itself. Any default export of an Integration-owned file counts as a view, so import only the default from a view file. No folder makes a file a view: the examples use `src/views/`, but a view is any file the server entry imports that has a default export.
+Route handlers render `eco.page` views with `ctx.render(View, props)`. Import the view: the default export of an Integration-owned file becomes a view reference, so development reloads on save and production reads the built module. A file without a default export, such as a file of named plain components, imports as itself. Any default export of an Integration-owned file counts as a view, so import only the default from a view file. No folder makes a file a view: the examples use `src/views/`, but a view is any file with a default export that the server entry imports, directly or through the modules it imports, such as a handler file.
+
+A view whose Integration compiles it itself, such as an `.html` view, can only be a view reference: import it from the server entry or from a module only the server entry reaches. Any other module that imports one, such as a Page, or a barrel both the server entry and a Page import, fails `ecopages build`, naming the importing module, the view and, for a module both reach, the route that reaches it.
 
 ```typescript
 import PostView from './src/views/post-view.kita';
@@ -279,7 +281,7 @@ app.post('/api/posts', async (ctx) => {
 
 | Target | Description | Access |
 |--------|-------------|--------|
-| `body` | Request body (JSON) | `ctx.body` |
+| `body` | Request body (JSON, text, urlencoded or multipart) | `ctx.body` |
 | `query` | Query string parameters | `ctx.query` |
 | `headers` | Request headers | `ctx.headers` |
 | `params` | Route path parameters | `ctx.params` |
@@ -343,12 +345,13 @@ A schema written for a single value, such as `z.string()` or `z.coerce.number()`
 Validate required headers like API keys or webhook signatures:
 
 ```typescript
-// API key authentication
+// API key header validation (check the key against your store before trusting it)
 app.post('/api/webhooks', async (ctx) => {
 	const apiKey = ctx.headers['x-api-key'];
 	// apiKey is guaranteed to be a valid UUID
 	return ctx.json({ received: true });
 }, {
+	crossSite: 'allow-non-browser',
 	schema: {
 		headers: z.object({
 			'x-api-key': z.string().uuid()
@@ -362,6 +365,7 @@ app.post('/webhooks/stripe', async (ctx) => {
 	const isValid = verifyStripeSignature(ctx.body, signature);
 	return ctx.json({ verified: isValid });
 }, {
+	crossSite: 'allow-non-browser',
 	schema: {
 		body: z.any(),
 		headers: z.object({
@@ -370,6 +374,8 @@ app.post('/webhooks/stripe', async (ctx) => {
 	}
 });
 ```
+
+A server-to-server sender sends neither `Sec-Fetch-Site` nor `Origin`, so these routes set `crossSite: 'allow-non-browser'`; without it the [origin check](/docs/server/api-handlers#same-origin-requests) answers HTTP 403 before the schema runs.
 
 ### Validation Errors
 

@@ -16,6 +16,7 @@ import type {
 } from '../../types/contracts.ts';
 import type { ReturnParseCliArgs } from '../../utils/parse-cli-args.ts';
 import { defineGet } from '../shared/http/define-api-handler.ts';
+import { defineWebSocket } from '../shared/ws/define-websocket.ts';
 import { EcopagesApp } from './create-app.ts';
 import type { RuntimeHost } from './runtime-host.ts';
 import type { NodeServerAdapter, NodeServerAdapterParams } from './server-adapter.ts';
@@ -161,6 +162,64 @@ describe('EcopagesApp route registration', () => {
 			middleware: [groupMiddleware, routeMiddleware],
 			schema,
 		});
+	});
+
+	it('registers app.put, patch, delete, options and head for their own method', async () => {
+		const handler = (_context: unknown) => new Response('ok');
+		let receivedHandlers: NodeServerAdapterParams['apiHandlers'];
+		const { app } = createTestApp(async (params) => {
+			receivedHandlers = params.apiHandlers;
+			return createServerAdapter();
+		});
+
+		app.put('/items', handler).patch('/items', handler).delete('/items', handler);
+		app.options('/items', handler).head('/items', handler);
+		await app.fetch(new Request('http://localhost:3000/'));
+
+		expect(receivedHandlers?.map(({ path, method }) => ({ path, method }))).toEqual(
+			['PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD'].map((method) => ({ path: '/items', method })),
+		);
+	});
+
+	it('answers a group route registered at / at the bare prefix', async () => {
+		const handler = (_context: unknown) => new Response('ok');
+		let receivedHandlers: NodeServerAdapterParams['apiHandlers'];
+		const { app } = createTestApp(async (params) => {
+			receivedHandlers = params.apiHandlers;
+			return createServerAdapter();
+		});
+
+		app.group('/admin', (routes) => routes.get('/', handler));
+		app.group({ prefix: '/reports/', routes: [{ path: '/', method: 'GET', handler }] });
+		await app.fetch(new Request('http://localhost:3000/'));
+
+		expect(receivedHandlers?.map(({ path }) => path)).toEqual(['/admin', '/reports']);
+	});
+
+	it('forwards onInvalid from every way to register a route', async () => {
+		const handler = (_context: unknown) => new Response('ok');
+		const onInvalid = () => new Response('invalid');
+		let receivedHandlers: NodeServerAdapterParams['apiHandlers'];
+		const { app } = createTestApp(async (params) => {
+			receivedHandlers = params.apiHandlers;
+			return createServerAdapter();
+		});
+
+		app.post('/direct', handler, { onInvalid });
+		app.add({ path: '/prebuilt', method: 'POST', handler, onInvalid });
+		app.group('/v1', (routes) => routes.post('/items', handler, { onInvalid }));
+		app.group({ prefix: '/v2', routes: [{ path: 'items', method: 'POST', handler, onInvalid }] });
+		app.post('/plain', handler);
+
+		await app.fetch(new Request('http://localhost:3000/'));
+
+		expect(receivedHandlers?.slice(0, 4).map((route) => route.onInvalid)).toEqual([
+			onInvalid,
+			onInvalid,
+			onInvalid,
+			onInvalid,
+		]);
+		expect(receivedHandlers?.[4]?.onInvalid).toBeUndefined();
 	});
 
 	it('rejects a handler defined without a path', () => {
@@ -324,6 +383,65 @@ describe('EcopagesApp route registration', () => {
 				}),
 			{ middleware: [withSession] },
 		);
+	});
+
+	it('forwards inline and defined WebSocket routes to the server adapter as given', async () => {
+		class PrototypeHandler {
+			onConnect() {}
+		}
+		const inline = new PrototypeHandler();
+		let receivedHandlers: NodeServerAdapterParams['websocketHandlers'];
+		const { app } = createTestApp(async (params) => {
+			receivedHandlers = params.websocketHandlers;
+			return createServerAdapter();
+		});
+
+		const defined = defineWebSocket({ path: '/ws/defined/:id', onMessage() {} });
+		app.websocket('/ws/inline/:id', inline);
+		app.websocket(defined);
+
+		await app.fetch(new Request('http://localhost:3000/'));
+
+		expect([...(receivedHandlers?.keys() ?? [])]).toEqual(['/ws/inline/:id', '/ws/defined/:id']);
+		expect(receivedHandlers?.get('/ws/inline/:id')).toBe(inline);
+		expect(receivedHandlers?.get('/ws/defined/:id')).toBe(defined);
+	});
+
+	it('answers a missing WebSocket path with the path message', () => {
+		const { app } = createTestApp();
+		const register = app.websocket as (definition: unknown) => unknown;
+
+		expect(() => register.call(app, undefined)).toThrow(
+			'app.websocket(): path must be a string starting with "/", got "undefined".',
+		);
+	});
+
+	it('rejects a defined WebSocket route whose path has no leading slash', () => {
+		const { app } = createTestApp();
+
+		expect(() => app.websocket(defineWebSocket({ path: 'ws/echo' }))).toThrow(
+			'app.websocket(): path must be a string starting with "/", got "ws/echo".',
+		);
+	});
+
+	it('types inline WebSocket params from the path and the context from context()', () => {
+		const { app } = createTestApp();
+
+		app.websocket('/ws/chat/:roomId/:file.json', {
+			context: ({ params }) => {
+				expectTypeOf(params).toEqualTypeOf<{ roomId: string; file: string }>();
+				return { roomId: params.roomId };
+			},
+			onConnect(socket) {
+				expectTypeOf(socket.params).toEqualTypeOf<{ roomId: string; file: string }>();
+				expectTypeOf(socket.context).toEqualTypeOf<{ roomId: string }>();
+			},
+		});
+		app.websocket('/ws/echo', {
+			onMessage(socket) {
+				expectTypeOf(socket.context).toEqualTypeOf<undefined>();
+			},
+		});
 	});
 
 	it('registers semantic error page loaders', () => {

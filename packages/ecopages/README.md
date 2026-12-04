@@ -29,11 +29,11 @@ The commands above run on Node.js `^24.22.0 || >=26.0.0`; the CLI exits with an 
 | Command               | Description                                             | What it runs                                                         |
 | :-------------------- | :------------------------------------------------------ | :------------------------------------------------------------------- |
 | `ecopages init [dir]` | Scaffolds a new project (interactive without `dir`)     | N/A                                                                  |
-| `ecopages dev`        | Starts the dev server (supervises config/.env restarts) | `[entry] --dev` through tsx on Node, `bun run [entry] --dev` on Bun  |
-| `ecopages dev:watch`  | Dev server + hard restarts on file changes              | Node: `node --watch …`; Bun: `bun --watch run [entry] --dev`         |
-| `ecopages build`      | Creates a production build                              | `[entry] --build` through tsx on Node, `bun run [entry] --build`     |
-| `ecopages start`      | Starts the production server from the built output      | Runs the emitted server bundle and imports `dist/server/` modules    |
-| `ecopages preview`    | Previews the production build locally                   | `[entry] --preview` through tsx on Node, `bun run [entry] --preview` |
+| `ecopages dev`        | Starts the dev server (supervises config/.env restarts) | Builds `[entry]`'s server graph, then runs its `app.mjs --dev`       |
+| `ecopages dev:watch`  | Dev server + hard restarts on server changes            | As `dev`, restarting on every server change instead of swapping      |
+| `ecopages build`      | Creates a production build                              | Emits the server graph from `[entry]`, then builds from it           |
+| `ecopages start`      | Starts the production server from the built output      | Runs the emitted server graph in `dist/server/`                      |
+| `ecopages preview`    | Previews the production build locally                   | Builds as `ecopages build` does, then serves the output              |
 | `ecopages types`      | Writes virtual-module types for `tsc`, then exits       | Loads `eco.config.ts` and sets processors up; the entry does not run |
 
 > [!NOTE]
@@ -50,7 +50,7 @@ ecopages init my-site --template jsx
 ecopages init my-site --from github:acme/my-template#v1.0.0
 ```
 
-The official template IDs are `jsx`, `jsx-postcss`, `jsx-css-modules`, `html`, `react`, `react-postcss`, `react-shadcn`, `lit-jsx`, `radiant`, `blog-jsx`, `blog-react`, `docs-starter`, `react-better-auth`, `electrobun`, and `llm-wiki`.
+The official template IDs are `jsx`, `jsx-postcss`, `jsx-css-modules`, `html`, `react`, `react-postcss`, `react-shadcn`, `lit-jsx`, `radiant`, `blog-jsx`, `blog-react`, `docs-starter`, `react-better-auth`, `electrobun`, `llm-wiki`, `eco-commerce`, and `ecoshop`.
 
 ## Environment & Runtime Options
 
@@ -67,19 +67,18 @@ Server and build commands accept the following shared options. They automaticall
 
 Boolean environment settings accept `true` or `1` to enable, and `false` or `0` to disable.
 
-| Environment variable                               | Description                                                                                                                                                                                                             |
-| :------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ECOPAGES_CONFIG_FILE`                             | Config path, equivalent to `--config`.                                                                                                                                                                                  |
-| `ECOPAGES_PREVIEW_SERVE_ONLY`                      | For `ecopages preview`, serve existing `client/` output without rebuilding.                                                                                                                                             |
-| `ECOPAGES_DEV_TOOLBAR=false`                       | Disable the configured development toolbar for this process.                                                                                                                                                            |
-| `ECOPAGES_WATCH_CHANGE_DEBOUNCE_MS=<milliseconds>` | Set the quiet period used to batch development file changes.                                                                                                                                                            |
-| `ECOPAGES_DEV_PREWARM_STATIC_ROUTES_PARALLELISM`   | Limit concurrent development prewarm renders to this positive integer.                                                                                                                                                  |
-| `ECOPAGES_UNIFIED_PAGES_GRAPH=0`                   | During `ecopages build`, skip emitting `dist/server/server-modules.json`; the bench oracle uses this for per-Page compilation. `ecopages start` always requires and loads the emitted map, regardless of this variable. |
-| `ECOPAGES_REQUEST_PIPELINE_METRICS=1`              | Add request-pipeline measurements to development responses.                                                                                                                                                             |
-| `ECOPAGES_ROLLDOWN_BUILD_METRICS=1`                | Log Rolldown build invocation counts.                                                                                                                                                                                   |
-| `ECOPAGES_PROFILE_BUILD=1`                         | Include build profiling data in debug output.                                                                                                                                                                           |
-| `ECOPAGES_STARTUP_TRACE_JSON=<path>`               | Write the startup trace report to this JSON file.                                                                                                                                                                       |
-| `ECOPAGES_DEBUG=1`                                 | Log when SSR skips a browser-only custom-element script preload.                                                                                                                                                        |
+| Environment variable                               | Description                                                                 |
+| :------------------------------------------------- | :-------------------------------------------------------------------------- |
+| `ECOPAGES_CONFIG_FILE`                             | Config path, equivalent to `--config`.                                      |
+| `ECOPAGES_PREVIEW_SERVE_ONLY`                      | For `ecopages preview`, serve existing `client/` output without rebuilding. |
+| `ECOPAGES_DEV_TOOLBAR=false`                       | Disable the configured development toolbar for this process.                |
+| `ECOPAGES_WATCH_CHANGE_DEBOUNCE_MS=<milliseconds>` | Set the quiet period used to batch development file changes.                |
+| `ECOPAGES_DEV_PREWARM_STATIC_ROUTES_PARALLELISM`   | Limit concurrent development prewarm renders to this positive integer.      |
+| `ECOPAGES_REQUEST_PIPELINE_METRICS=1`              | Add request-pipeline measurements to development responses.                 |
+| `ECOPAGES_ROLLDOWN_BUILD_METRICS=1`                | Log Rolldown build invocation counts.                                       |
+| `ECOPAGES_PROFILE_BUILD=1`                         | Include build profiling data in debug output.                               |
+| `ECOPAGES_STARTUP_TRACE_JSON=<path>`               | Write the startup trace report to this JSON file.                           |
+| `ECOPAGES_DEBUG=1`                                 | Log when SSR skips a browser-only custom-element script preload.            |
 
 ### Runtime Detection
 
@@ -98,7 +97,7 @@ ecopages build --runtime bun
 ecopages dev --port 8080 --debug
 ```
 
-During `ecopages dev`, adding, changing, or removing `eco.config.ts` (or `--config`) and supported project `.env` files restarts the dev server automatically. The CLI supervises that restart and reloads dotenv files. If the restarted dev server exits with an error, for example because of an invalid config, `ecopages dev` logs the exit code and waits for the next change in the project or a linked workspace package, then starts again. When the preferred port is busy, development startup uses the same fallback flow as preview: TTY sessions show a Clack confirmation, while non-interactive sessions scan automatically only when the port was not pinned with `--port` or `ECOPAGES_PORT`.
+During `ecopages dev`, adding, changing, or removing `eco.config.ts` (or `--config`) and supported project `.env` files restarts the dev server automatically. The CLI supervises that restart and reloads dotenv files. If the dev server exits with an error, on its first start or after a restart, for example because of an invalid config or a syntax error in a file `app.ts` imports, `ecopages dev` logs the exit code, serves an error page with the server's stderr on the dev port, and waits for the next change in the project or a linked workspace package, then starts again on the same port. The error page reloads itself once the dev server answers. When the preferred port is busy, development startup uses the same fallback flow as preview: TTY sessions show a Clack confirmation, while non-interactive sessions scan automatically only when the port was not pinned with `--port` or `ECOPAGES_PORT`.
 
 `SIGTERM` and `SIGINT` sent to `ecopages` are forwarded to the server it started, and `ecopages` exits once that server has. `ecopages` exits with the server's exit code, or with 128 plus the signal number when a signal ended the server, for example 137 when the build is killed (SIGKILL).
 

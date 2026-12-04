@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, test, vi } from 'vitest';
+import { readTemplateManifest } from './template-manifest.ts';
 
 const templatesRoot = path.resolve(import.meta.dirname, '../templates');
 
@@ -12,9 +13,11 @@ const seoFiles = [
 	'react/src/includes/seo.tsx',
 	'react-shadcn/src/includes/seo.tsx',
 	'react-better-auth/src/includes/seo.tsx',
+	'eco-commerce/src/includes/seo.tsx',
 	'blog-jsx/src/includes/seo.tsx',
 	'blog-react/src/includes/seo.tsx',
 	'lit-jsx/src/includes/seo.kita.tsx',
+	'ecoshop/src/includes/seo.tsx',
 ];
 
 const configFiles = [
@@ -28,6 +31,8 @@ const configFiles = [
 	'docs-starter/eco.config.ts',
 	'blog-jsx/app.ts',
 	'blog-react/app.ts',
+	'ecoshop/eco.config.ts',
+	'ecoshop/app.ts',
 ];
 
 const read = (relativePath: string) => readFileSync(path.join(templatesRoot, relativePath), 'utf8');
@@ -35,6 +40,22 @@ const read = (relativePath: string) => readFileSync(path.join(templatesRoot, rel
 describe('official template contracts', () => {
 	afterEach(() => {
 		vi.unstubAllEnvs();
+	});
+
+	test('the getting-started skill reference names every official template id', () => {
+		const manifest = readTemplateManifest();
+		const reference = readFileSync(
+			path.resolve(import.meta.dirname, '../apps/docs/src/public/skill/reference/getting-started.md'),
+			'utf8',
+		);
+		const named = new Set(
+			[...reference.matchAll(/`([a-z0-9-]+)`|--template ([a-z0-9-]+)/gu)].map((match) => match[1] ?? match[2]),
+		);
+
+		assert.deepEqual(
+			manifest.templates.map((template) => template.id).filter((id) => !named.has(id)),
+			[],
+		);
 	});
 
 	test('counters serialize count as an attribute', () => {
@@ -67,12 +88,50 @@ describe('official template contracts', () => {
 		}
 	});
 
+	test('browser targets start at Chrome 112, the first that builds a GET form query with its submitter', () => {
+		const targets = readTemplateManifest()
+			.templates.flatMap((template) => [
+				path.join(template.id, 'eco.config.ts'),
+				path.join(template.id, 'app', 'eco.config.ts'),
+			])
+			.filter((file) => existsSync(path.join(templatesRoot, file)))
+			.flatMap((file) =>
+				[...read(file).matchAll(/chrome >= (\d+)/gu)].map((match) => ({ file, version: Number(match[1]) })),
+			);
+
+		assert.ok(targets.length > 0);
+		assert.deepEqual(
+			targets.filter((target) => target.version < 112),
+			[],
+		);
+	});
+
 	test('app roots come from the working directory, not the bundled module location', () => {
 		for (const file of configFiles) {
 			assert.doesNotMatch(
 				read(file),
 				/import\.meta\.dirname/u,
 				`${file} derives the app root from import.meta.dirname`,
+			);
+		}
+	});
+
+	test('every template entry builds from its eco.config.ts, with no inline config the ecopages CLI would refuse', () => {
+		const entries = readTemplateManifest().templates.map((template) =>
+			existsSync(path.join(templatesRoot, template.id, 'app.ts'))
+				? path.join(template.id, 'app.ts')
+				: path.join(template.id, 'app', 'app.ts'),
+		);
+		assert.ok(entries.length > 0);
+		for (const entry of entries) {
+			assert.ok(
+				existsSync(path.join(templatesRoot, path.dirname(entry), 'eco.config.ts')),
+				`${entry} has no eco.config.ts`,
+			);
+			assert.doesNotMatch(
+				read(entry),
+				/createApp\(\s*\{[^}]*\b(?:userConfig|configFile)\b/su,
+				`${entry} passes an inline config`,
 			);
 		}
 	});

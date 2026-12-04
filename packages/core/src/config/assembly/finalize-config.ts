@@ -15,11 +15,13 @@ import {
 	DEFAULT_ECOPAGES_HOSTNAME,
 	DEFAULT_ECOPAGES_PORT,
 	DEFAULT_ECOPAGES_WORK_DIR,
+	DEFAULT_MAX_REQUEST_BODY_SIZE,
 } from '../../constants.ts';
+import { assertAllowedHosts } from '../../adapters/shared/http/host-policy.ts';
 import { assertResponseHeaderRules } from '../../adapters/shared/http/response-headers.ts';
-import { collectConfigModuleFiles } from '../config-module-files.ts';
+import { collectConfigModuleFiles, toProjectPath } from '../config-module-files.ts';
 import { DEFAULT_ECO_CONFIG_FILENAME, resolveUserConfigRootDir } from '../resolve-eco-config-path.ts';
-import type { EcoPagesUserConfig, FinalizeEcoPagesConfigOptions } from '../user-config-types.ts';
+import type { ConfigModuleSource, EcoPagesUserConfig, FinalizeEcoPagesConfigOptions } from '../user-config-types.ts';
 import { listProductionServerModuleKeysFromDist } from '../../build/server/server-modules-manifest.ts';
 import { findStylesheetProcessor } from '../../plugins/stylesheet-kinds.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
@@ -30,6 +32,26 @@ const finalizedPluginInstances = new WeakSet<object>();
 
 /** Options that named a folder the framework used to treat as a role. */
 const REMOVED_DIRECTORY_OPTIONS = ['layoutsDir', 'componentsDir'] as const;
+
+function assertCsrfConfig(csrf: EcoPagesUserConfig['csrf']): void {
+	if (csrf === undefined || csrf === false) return;
+	if (!csrf || typeof csrf !== 'object' || Array.isArray(csrf)) {
+		throw new Error('The csrf option must be false or an object with trustedOrigins.');
+	}
+	const { trustedOrigins } = csrf;
+	if (trustedOrigins === undefined) return;
+	if (!Array.isArray(trustedOrigins)) {
+		throw new Error('csrf.trustedOrigins must be a list of HTTP(S) origins.');
+	}
+	for (const origin of trustedOrigins) {
+		const url = typeof origin === 'string' ? URL.parse(origin) : null;
+		if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:') || url.origin !== origin) {
+			throw new Error(
+				`Invalid csrf.trustedOrigins entry ${JSON.stringify(origin)}. Use the exact HTTP(S) origin without a path.`,
+			);
+		}
+	}
+}
 
 /**
  * Rejects values that are not a `defineConfig(...)` object.
@@ -82,6 +104,9 @@ function resolveEmittedConfigRootDir(
 	const serverDir = path.dirname(resolvedConfig);
 	if (path.basename(serverDir) === SERVER_BUNDLE_DIR) {
 		const emittedDistDir = path.dirname(serverDir);
+		if (path.isAbsolute(distDirName)) {
+			return path.resolve(distDirName) === emittedDistDir ? cwd : rootDir;
+		}
 		const normalizedDistDir = path.normalize(distDirName);
 		const distSegments = normalizedDistDir.split('/').filter((segment) => segment !== '' && segment !== '.');
 		const deployRoot = path.resolve(emittedDistDir, ...distSegments.map(() => '..'));
@@ -264,7 +289,14 @@ async function resolveConfigModuleFiles(
 	loadedFromFile: boolean,
 	rootDir: string,
 	distDir: string,
+	source: ConfigModuleSource | undefined,
 ): Promise<string[]> {
+	if (source) {
+		const root = path.resolve(rootDir);
+		const realRoot = fileSystem.exists(root) ? fileSystem.realpath(root) : root;
+		const projectFiles = source.moduleFiles.flatMap((file) => toProjectPath(file, realRoot, root) ?? []);
+		return [...new Set([path.resolve(source.configFile), ...projectFiles])];
+	}
 	const isEmittedConfig = isPathInside(path.resolve(configFilePath), path.resolve(rootDir, distDir));
 	if (!loadedFromFile || isEmittedConfig || !fileSystem.exists(configFilePath)) {
 		return [configFilePath];
@@ -276,6 +308,7 @@ function createAbsolutePaths(
 	config: Omit<EcoPagesAppConfig, 'absolutePaths'>,
 	configFilePath: string,
 	configModuleFiles: string[],
+	source: ConfigModuleSource | undefined,
 ): EcoPagesAppConfig['absolutePaths'] {
 	const srcDir = path.resolve(config.rootDir, config.srcDir);
 	const includesDir = path.join(srcDir, config.includesDir);
@@ -292,8 +325,9 @@ function createAbsolutePaths(
 	};
 
 	return {
-		config: configFilePath,
+		config: source ? path.resolve(source.configFile) : configFilePath,
 		configModuleFiles,
+		...(source ? { configModule: configFilePath } : {}),
 		projectDir: config.rootDir,
 		srcDir,
 		distDir: path.resolve(config.rootDir, config.distDir, CLIENT_OUTPUT_DIR),
@@ -312,6 +346,16 @@ function createAbsolutePaths(
 		error404TemplatePath: errorPageTemplatePaths[404],
 		error500TemplatePath: errorPageTemplatePaths[500],
 	};
+}
+
+/**
+ * Fails the load of a `maxRequestBodySize` that is not a number of bytes above 0 (`Infinity` is allowed).
+ */
+function assertMaxRequestBodySize(size: number | undefined): void {
+	if (size === undefined || size > 0) return;
+	throw new Error(
+		`Invalid "maxRequestBodySize" option ${String(size)}: use a number of bytes above 0, or Infinity for no limit.`,
+	);
 }
 
 /**
@@ -360,6 +404,9 @@ export async function finalizeEcoPagesConfig(
 			: path.join(rootDir, DEFAULT_ECO_CONFIG_FILENAME);
 		rootDir = resolveEmittedConfigRootDir(rootDir, configFilePath, directories.distDir, cwd);
 		if (userConfig.headers !== undefined) assertResponseHeaderRules(userConfig.headers);
+		assertMaxRequestBodySize(userConfig.maxRequestBodySize);
+		assertAllowedHosts(userConfig.allowedHosts);
+		assertCsrfConfig(userConfig.csrf);
 		const integrations = withHtmlPagesIntegration(userConfig.integrations ?? []);
 		const partialConfig: Omit<EcoPagesAppConfig, 'absolutePaths'> = {
 			baseUrl: resolveBaseUrl(userConfig.baseUrl),
@@ -380,6 +427,10 @@ export async function finalizeEcoPagesConfig(
 			devPrewarmPaths: userConfig.devPrewarmPaths ?? [],
 			serverFiles: userConfig.serverFiles,
 			headers: userConfig.headers,
+			trustProxy: userConfig.trustProxy,
+			allowedHosts: userConfig.allowedHosts,
+			csrf: userConfig.csrf,
+			maxRequestBodySize: userConfig.maxRequestBodySize ?? DEFAULT_MAX_REQUEST_BODY_SIZE,
 			cache: userConfig.cache,
 			devToolbar: userConfig.devToolbar,
 		};
@@ -394,7 +445,9 @@ export async function finalizeEcoPagesConfig(
 					options.configFilePath !== undefined,
 					rootDir,
 					partialConfig.distDir,
+					options.source,
 				),
+				options.source,
 			),
 		};
 

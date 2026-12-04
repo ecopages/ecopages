@@ -2,15 +2,29 @@ import { lookup } from 'node:dns/promises';
 import { createServer, type Server as NodeServerInstance } from 'node:http';
 import type { Socket } from 'node:net';
 import { DEFAULT_ECOPAGES_HOSTNAME, DEFAULT_ECOPAGES_PORT } from '../../constants.ts';
+import type { TrustProxy } from '../../config/user-config-types.ts';
 import { appLogger } from '../../global/app-logger.ts';
+import type { HostPolicy } from '../shared/http/host-policy.ts';
+import { refuseHost, resolveAllowedOrigin } from './request-host.ts';
 import { resolveServeRuntimeOrigin } from '../shared/runtime/runtime-app-bootstrap.ts';
-import { isNodeClientAbortError, NodeHttpRequestBridge } from './http-request-bridge.ts';
+import { isClientAbortError } from '../shared/http/client-abort-error.ts';
+import { NodeHttpRequestBridge } from './http-request-bridge.ts';
 
 type NodeServerFactory = typeof createServer;
 
 export type NodeRuntimeServeOptions = {
 	port?: number;
 	hostname?: string;
+	/** Which of `X-Forwarded-Host` and `X-Forwarded-Proto` a request URL may read. */
+	trustProxy?: TrustProxy;
+	/**
+	 * The hosts this server answers. A request for any other host gets HTTP 400 before `handleRequest`.
+	 *
+	 * @remarks
+	 * Required, so no server can start without deciding which hosts it answers. `NodeServerAdapter` builds it from
+	 * the config for the app server and for `ecopages preview`; `allowedHosts: true` allows every host.
+	 */
+	hostPolicy: HostPolicy;
 	handleRequest(request: Request): Promise<Response>;
 };
 
@@ -44,10 +58,13 @@ export class NodeRuntimeHost {
 	/**
 	 * Creates a Node runtime host; tests inject the request bridge and server factory.
 	 */
-	constructor(
-		private readonly requestBridge: NodeHttpRequestBridge,
-		private readonly serverFactory: NodeServerFactory = createServer,
-	) {}
+	private readonly requestBridge: NodeHttpRequestBridge;
+	private readonly serverFactory: NodeServerFactory;
+
+	constructor(requestBridge: NodeHttpRequestBridge, serverFactory: NodeServerFactory = createServer) {
+		this.requestBridge = requestBridge;
+		this.serverFactory = serverFactory;
+	}
 
 	/**
 	 * Starts the Node HTTP server and wires each request through the shared Web
@@ -72,11 +89,24 @@ export class NodeRuntimeHost {
 		server = this.serverFactory(async (req, res) => {
 			try {
 				const runtimeOrigin = this.getOrigin(server, serveOptions);
-				const webRequest = this.requestBridge.createWebRequest(req, runtimeOrigin);
+				const origin = resolveAllowedOrigin(
+					req,
+					runtimeOrigin,
+					serveOptions.trustProxy,
+					serveOptions.hostPolicy,
+				);
+				if (origin === null) {
+					refuseHost(res);
+					return;
+				}
+				const webRequest = this.requestBridge.createWebRequest(req, runtimeOrigin, {
+					trustProxy: serveOptions.trustProxy,
+					origin,
+				});
 				const response = await serveOptions.handleRequest(webRequest);
 				await this.requestBridge.sendNodeResponse(res, response);
 			} catch (error) {
-				if (isNodeClientAbortError(error)) {
+				if (isClientAbortError(error)) {
 					return;
 				}
 

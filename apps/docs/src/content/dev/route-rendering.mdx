@@ -12,6 +12,7 @@ sources:
   - packages/core/src/route-renderer/orchestration/route-pipeline/
   - packages/core/src/route-renderer/orchestration/document-shell/
   - packages/core/src/route-renderer/orchestration/foreign-child/render-session.ts
+  - packages/core/src/route-renderer/orchestration/static-component-renders.ts
   - packages/core/src/route-renderer/orchestration/custom-element-scripts/
   - packages/core/src/route-renderer/error-pages/
   - packages/core/src/errors/http-error-page-contract.ts
@@ -85,7 +86,7 @@ A route module is imported through `importRouteModule()`, which the `loadPageMod
 
 ### Render sessions and context
 
-Each `execute()` opens a session that holds the render's cache of owning renderers. The component render context, which names the current Integration and holds the foreign-child runtime, lives in `node:async_hooks` `AsyncLocalStorage`. Nested and concurrent renders therefore never see each other's state, and static export can render several Pages of one Integration at once. Every component render runs under a context that names its Integration, even with no foreign-child runtime, so an ownership guard such as the content Processor's `getComponent()` can tell which Integration is rendering.
+Each `execute()` opens a session that holds the render's cache of owning renderers and, while HMR runs, in `staticRenders`, the Components `renderComponent` returned as static HTML rather than as an Island Host, by Integration and file, the Html template and Foreign Children included. A finished render adds them, with their files resolved against `rootDir`, to the route's entry in `AppRuntime.staticComponentRenders`, which only grows; a partial explicit view adds them under the view's file, and a `renderRemote` render marks the route unknown, since its Components are unknown. HMR planning reads them ([Watcher and invalidation](/dev/hmr-watcher-invalidation#invalidation-classifying-a-change)). The component render context, which names the current Integration and holds the foreign-child runtime, lives in `node:async_hooks` `AsyncLocalStorage`. Nested and concurrent renders therefore never see each other's state, and static export can render several Pages of one Integration at once. Every component render runs under a context that names its Integration, even with no foreign-child runtime, so an ownership guard such as the content Processor's `getComponent()` can tell which Integration is rendering.
 
 ### Document shell
 
@@ -111,13 +112,14 @@ A failing custom page propagates its error; the request adapter then calls `rend
 
 ## Page cache
 
-`PageCacheService` stores rendered HTML for request-time Pages under their cache strategy. The strategies and their headers are in [Caching](/docs/server/caching). Internally:
+`PageCacheService` stores rendered HTML for request-time Pages under the cache strategy their render result carries: `getOrCreate(key, renderFn)` takes no default, because the matcher applies `cache.defaultStrategy` to a Page that declares none before the result reaches the cache. The strategies and their headers are in [Caching](/docs/server/caching). Internally:
 
 - A stale `revalidate` hit returns the stored HTML and regenerates once in the background, deduplicated per key. App shutdown waits for in-flight regenerations before Integration teardown.
 - Invalidations advance a generation counter before waiting for in-flight writes, so a render that began earlier cannot repopulate an entry after an invalidation.
 - Each entry is bound to the source files it read (`collectHtmlCacheSourceDependencyPaths`): the route module closure, identity files and watch hops of the whole declared Component graph, Page Browser Graph inputs, processed assets and the Html template's imports. A development edit evicts only the entries bound to the changed file; see [Watcher and invalidation](/dev/hmr-watcher-invalidation). Path invalidation also releases the entry's build-input bindings.
+- A Page's `cache` may be a function. `buildPreparedRenderOptions` resolves it with `resolveCacheStrategy` once the render's props, Params and Query exist, and the result travels as the render result's `cacheStrategy`, which `createEntry` stores with its tags. A function that returns `'dynamic'` throws, naming the Page. The matcher passes the coordinator only whether to bypass the cache, so a function Page is cached even under a `'dynamic'` `cache.defaultStrategy`, and the strategy is never needed before the render; a cache hit serves the stored strategy and never calls the function.
 - `PageRequestCacheCoordinator` applies the policy to one request and builds the response headers, including the ETag and 304 for `static` HTML.
-- `FileSystemResponseMatcher` decides whether a Page is a Dynamic Page with `isDynamicPage()`, the Page's own `cache: 'dynamic'`, the same predicate its `props` hook, build planning and types follow. Only a Dynamic Page gets the request and Locals and may list middleware. The page cache applies the Page's strategy, or `cache.defaultStrategy` when it declares none, so a `'dynamic'` default renders every such Page per request without making it a Dynamic Page. A module-level `cache` export is a legacy export name: the module fails to load, naming the file, instead of being read.
+- `FileSystemResponseMatcher` decides whether a Page is a Dynamic Page with `isDynamicPage()`, the Page's own `cache: 'dynamic'`, the same predicate its `props` hook, build planning and types follow. Only a Dynamic Page gets the request and Locals and may list middleware. In development (`watchMode`), a request with the `x-ecopages-page-refetch` header (`DEV_PAGE_REFETCH_HEADER`), which the refetch after a hot update sends, also bypasses the page cache, so it renders the edit even when the app enables the cache in development; outside development the header is ignored. The page cache applies the Page's strategy, or `cache.defaultStrategy` when it declares none, so a `'dynamic'` default renders every such Page per request without making it a Dynamic Page. A module-level `cache` export is a legacy export name: the module fails to load, naming the file, instead of being read.
 
 ## Custom-element SSR scripts
 

@@ -10,8 +10,11 @@ import type { EcoComponent, EcoPageFile, EcoPagesElement } from '../../types/con
 class ShapeRenderer extends IntegrationRenderer<EcoPagesElement> {
 	name = 'shape-renderer';
 
-	constructor(private readonly routeModule: EcoPageFile) {
+	private readonly routeModule: EcoPageFile;
+
+	constructor(routeModule: EcoPageFile) {
 		super({ appConfig: createMockAppConfig(), assetProcessingService: testAssetService });
+		this.routeModule = routeModule;
 	}
 
 	override async render(): Promise<string> {

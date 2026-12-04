@@ -5,14 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { findPublishablePackageDirs, readJsonFile, writeJsonFile } from './package-utils.ts';
+import { findTemplate, readTemplateManifest, templateBuildOutputs } from './template-manifest.ts';
+import { readServedOrigin } from './served-origin.ts';
 
 type PackageJson = {
 	name: string;
 	[key: string]: unknown;
-};
-
-type TemplateManifest = {
-	templates: Array<{ id: string; source: string; packageDirectory: string }>;
 };
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
@@ -25,6 +23,8 @@ const defaultTemplateIds = [
 	'react-postcss',
 	'lit-jsx',
 	'electrobun',
+	'eco-commerce',
+	'ecoshop',
 ];
 const dependencyBlocks = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
 const serverStopTimeoutMs = 10_000;
@@ -96,19 +96,21 @@ function packPackages(tarballsDir: string): Map<string, string> {
 /**
  * Copies a template into a standalone project that installs every Ecopages package from its tarball.
  *
+ * @returns The package directory inside the project, where the template's `package.json` sits.
+ *
  * @remarks
+ * The whole template is copied, as `ecopages init` copies it, so a package in a subfolder (`packageDirectory`)
+ * keeps the sibling files it reads, such as the llm-wiki app's `../wiki`.
  * pnpm 11 ignores `overrides` in `package.json`, so they live in the project's `pnpm-workspace.yaml`.
  * Without them, pnpm resolves the sibling packages that the tarballs depend on from the registry and
  * the smoke test would run published code. `allowBuilds` keeps pnpm from failing on the esbuild and
  * sharp install scripts, and `minimumReleaseAge: 0` lets a template depend on a just-published release.
  */
-function createProject(templateId: string, projectDir: string, tarballs: Map<string, string>): void {
-	const manifest = readJsonFile<TemplateManifest>(path.join(repoRoot, 'packages/ecopages/templates.json'));
-	const template = manifest.templates.find((entry) => entry.id === templateId);
-	if (!template) throw new Error(`Unknown template "${templateId}".`);
+function createProject(templateId: string, projectRoot: string, tarballs: Map<string, string>): string {
+	const template = findTemplate(readTemplateManifest(), templateId);
+	const projectDir = path.join(projectRoot, template.packageDirectory);
 
-	const sourceDir = path.join(repoRoot, 'templates', template.source, template.packageDirectory);
-	cpSync(sourceDir, projectDir, {
+	cpSync(path.join(repoRoot, 'templates', template.source), projectRoot, {
 		recursive: true,
 		filter: (source) =>
 			![
@@ -151,6 +153,7 @@ function createProject(templateId: string, projectDir: string, tarballs: Map<str
 			'',
 		].join('\n'),
 	);
+	return projectDir;
 }
 
 /**
@@ -205,39 +208,43 @@ function killGroup(child: ChildProcess, signal: NodeJS.Signals): void {
 
 interface ServeSmoke {
 	mode: 'preview' | 'start';
-	host: string;
 	runtimeArgs: string[];
 	/** Serve the build with the `src` folder removed, proving the server needs no source files. */
 	withoutSource: boolean;
 }
 
 interface TemplateSmoke {
-	artifact: string;
 	build: [command: string, args: string[]];
 	serve?: ServeSmoke;
 }
 
 const defaultTemplateSmoke: TemplateSmoke = {
-	artifact: 'dist/client/index.html',
 	build: ['npx', ['--no-install', 'ecopages', 'build']],
 };
 
 const templateSmokes: Record<string, TemplateSmoke> = {
 	html: {
 		...defaultTemplateSmoke,
-		serve: { mode: 'preview', host: 'localhost', runtimeArgs: [], withoutSource: false },
+		serve: { mode: 'preview', runtimeArgs: [], withoutSource: false },
 	},
 	electrobun: {
-		artifact: 'dist/server/manifest.json',
 		build: ['pnpm', ['run', 'build']],
-		serve: { mode: 'start', host: '127.0.0.1', runtimeArgs: ['--runtime', 'bun'], withoutSource: true },
+		serve: { mode: 'start', runtimeArgs: ['--runtime', 'bun'], withoutSource: true },
+	},
+	ecoshop: {
+		...defaultTemplateSmoke,
+		serve: { mode: 'start', runtimeArgs: [], withoutSource: false },
 	},
 };
 
 /**
  * Checks that the built project serves `/` and stops on SIGTERM.
+ *
+ * @remarks
+ * `/` is requested at the origin the server logs once it listens (see {@link readServedOrigin}), never at a host of
+ * the smoke's choosing, since the server listens and answers only where its own config says.
  */
-async function smokeServing(projectDir: string, { mode, host, runtimeArgs }: ServeSmoke): Promise<void> {
+async function smokeServing(projectDir: string, { mode, runtimeArgs }: ServeSmoke): Promise<void> {
 	const port = await findFreePort();
 	const child = spawn('npx', ['--no-install', 'ecopages', mode, '--port', String(port), ...runtimeArgs], {
 		cwd: projectDir,
@@ -257,7 +264,8 @@ async function smokeServing(projectDir: string, { mode, host, runtimeArgs }: Ser
 		while (!response && Date.now() < deadline) {
 			if (child.exitCode !== null)
 				throw new Error(`${mode} exited with ${child.exitCode} before serving\n${output}`);
-			response = await fetch(`http://${host}:${port}/`).catch(() => undefined);
+			const origin = readServedOrigin(output);
+			response = origin ? await fetch(`${origin}/`).catch(() => undefined) : undefined;
 			if (!response) await new Promise((resolve) => setTimeout(resolve, 500));
 		}
 		if (!response) throw new Error(`${mode} did not serve / within ${serverReadyTimeoutMs / 1000}s\n${output}`);
@@ -276,22 +284,29 @@ async function smokeServing(projectDir: string, { mode, host, runtimeArgs }: Ser
 }
 
 async function smokeTemplate(templateId: string, workDir: string, tarballs: Map<string, string>): Promise<void> {
-	const projectDir = path.join(workDir, 'projects', templateId);
-	mkdirSync(projectDir, { recursive: true });
+	const projectRoot = path.join(workDir, 'projects', templateId);
+	mkdirSync(projectRoot, { recursive: true });
+	let projectDir = projectRoot;
 	const label = (name: string) => `${templateId}: ${name}`;
-	const { artifact, build, serve } = templateSmokes[templateId] ?? defaultTemplateSmoke;
+	const { build, serve } = templateSmokes[templateId] ?? defaultTemplateSmoke;
+	const outputs = templateBuildOutputs(findTemplate(readTemplateManifest(), templateId));
 
 	const steps: Array<[string, () => void | Promise<void>]> = [
-		['create project from tarballs', () => createProject(templateId, projectDir, tarballs)],
+		[
+			'create project from tarballs',
+			() => {
+				projectDir = createProject(templateId, projectRoot, tarballs);
+			},
+		],
 		['pnpm install', () => void run('pnpm', ['install', '--no-frozen-lockfile'], projectDir)],
 		['every repository package comes from a tarball', () => assertInstalledFromTarballs(projectDir, tarballs)],
 		['ecopages build', () => void run(build[0], build[1], projectDir)],
-		[
-			`${artifact} exists`,
+		...outputs.map((output): [string, () => void] => [
+			`${output} exists`,
 			() => {
-				if (!existsSync(path.join(projectDir, artifact))) throw new Error(`${artifact} is missing`);
+				if (!existsSync(path.join(projectDir, output))) throw new Error(`${output} is missing`);
 			},
-		],
+		]),
 	];
 	if (serve) {
 		steps.push([
@@ -312,7 +327,7 @@ async function smokeTemplate(templateId: string, workDir: string, tarballs: Map<
 
 /**
  * Builds and packs every public package, installs the requested templates from those tarballs, builds
- * them and serves the builds for `html` and `electrobun`. Exits non-zero when any step fails.
+ * them and serves the builds for `html`, `electrobun` and `ecoshop`. Exits non-zero when any step fails.
  *
  * @remarks
  * This is the slow, network-using release check, run locally or before a release. CI runs it only for

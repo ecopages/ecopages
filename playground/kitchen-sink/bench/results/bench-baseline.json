@@ -233,16 +233,6 @@
 			"p99": 0.512,
 			"hz": 3416
 		},
-		"kitchen-sink buildStatic cold baseline (unified graph off, metrics)": {
-			"count": 12,
-			"min": 1337.323,
-			"max": 1493.246,
-			"mean": 1384.227,
-			"median": 1361.733,
-			"p75": 1407.256,
-			"p99": 1442.173,
-			"hz": 1
-		},
 		"kitchen-sink buildStatic cold unified graph (default on, metrics)": {
 			"count": 12,
 			"min": 1316.771,

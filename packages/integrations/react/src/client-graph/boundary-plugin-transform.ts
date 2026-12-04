@@ -11,7 +11,6 @@ export type TransformClientGraphModuleOptions = {
 	/** The module after read-file inlining, with its parse when the caller has one. */
 	module: PlannedModule;
 	category: ClientGraphModuleKind;
-	globallyDeclaredSources: Map<string, Set<string> | '*'>;
 	requestedExports: RequestedExportRules | undefined;
 };
 
@@ -31,7 +30,6 @@ export function transformClientGraphModule(
 	const { transformed, modified } = transformModuleImports(
 		module.source,
 		options.filePath,
-		options.globallyDeclaredSources,
 		options.requestedExports,
 		module.program,
 	);

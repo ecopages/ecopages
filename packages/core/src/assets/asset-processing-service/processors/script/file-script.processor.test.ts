@@ -68,33 +68,83 @@ describe('FileScriptProcessor', () => {
 	}
 
 	describe('process', () => {
-		test('should reuse an existing HMR artifact without blocking on registration', async () => {
+		test('registers a script on every render, so a re-render waits for the graph to hold its closure', async () => {
 			const processor = createProcessor();
-			const registerScriptEntrypoint = vi.fn(async () => '/assets/__eco_dev__/script.js');
 			const scriptPath = '/test/project/src/script.ts';
-			const HmrManager = {
+			const registerScriptEntrypoint = vi.fn(async () => ({
+				outputUrl: '/assets/__eco_dev__/script.js',
+				outputPath: scriptPath,
+			}));
+			activeHmrManager = {
 				isEnabled: () => true,
 				registerScriptEntrypoint,
-				getWatchedFiles: () => new Map([[scriptPath, '/assets/__eco_dev__/script.js']]),
-				getResolvedScriptOutput: () => ({
-					outputUrl: '/assets/__eco_dev__/script.js',
-					outputPath: scriptPath,
-				}),
 			} as unknown as IHmrManager;
-			activeHmrManager = HmrManager;
+			const dep: FileScriptAsset = { kind: 'script', source: 'file', filepath: scriptPath, inline: false };
 
-			const dep: FileScriptAsset = {
-				kind: 'script',
-				source: 'file',
-				filepath: scriptPath,
-				inline: false,
-			};
-
+			await processor.process(dep);
 			const result = await processor.process(dep);
 
-			expect(registerScriptEntrypoint).not.toHaveBeenCalled();
+			expect(registerScriptEntrypoint).toHaveBeenCalledTimes(2);
 			expect(result.srcUrl).toBe('/assets/__eco_dev__/script.js');
 			expect(result.filepath).toBe(scriptPath);
+		});
+
+		test('keeps the grouped bundle and the preload flag of a script it serves at its dev transform URL', async () => {
+			const processor = createProcessor();
+			activeHmrManager = {
+				isEnabled: () => true,
+				registerScriptEntrypoint: vi.fn(async () => ({
+					outputUrl: '/assets/__eco_dev__/lazy.js',
+					outputPath: '/test/project/src/lazy.ts',
+				})),
+			} as unknown as IHmrManager;
+			const groupedBundle = { id: 'ecopages-app-browser-client', entryName: 'lazy-a' };
+
+			const [result] = await processor.processGrouped([
+				{
+					kind: 'script',
+					source: 'file',
+					filepath: '/test/project/src/lazy.ts',
+					groupedBundle,
+					excludeFromHtml: true,
+					preload: true,
+					attributes: { 'data-eco-lazy-key': 'lazy:1' },
+				},
+			]);
+
+			expect(result).toMatchObject({
+				srcUrl: '/assets/__eco_dev__/lazy.js',
+				groupedBundle,
+				excludeFromHtml: true,
+				preload: true,
+				attributes: { 'data-eco-lazy-key': 'lazy:1' },
+			});
+		});
+
+		test('serves a Page module at the URL the modules that import it use, so one file is one module instance', async () => {
+			const processor = createProcessor();
+			const resolveModuleUrl = vi.fn(async () => '/assets/__eco_dev__/pages/index.js?v=abc');
+			activeHmrManager = {
+				isEnabled: () => true,
+				registerScriptEntrypoint: vi.fn(async () => ({
+					outputUrl: '/assets/__eco_dev__/pages/index.js',
+					outputPath: '/test/project/src/pages/index.tsx',
+				})),
+				resolveModuleUrl,
+			} as unknown as IHmrManager;
+
+			const result = await processor.process({
+				kind: 'script',
+				source: 'file',
+				filepath: '/test/project/src/pages/index.tsx',
+				packageRole: 'page-module',
+			});
+
+			expect(resolveModuleUrl).toHaveBeenCalledWith(
+				'/test/project/src/pages/index.tsx',
+				'/test/project/src/pages/index.tsx',
+			);
+			expect(result.srcUrl).toBe('/assets/__eco_dev__/pages/index.js?v=abc');
 		});
 
 		test('should register stale on-disk HMR artifacts that are not yet watched', async () => {
@@ -105,7 +155,6 @@ describe('FileScriptProcessor', () => {
 				isEnabled: () => true,
 				registerScriptEntrypoint,
 				getWatchedFiles: () => new Map(),
-				getResolvedScriptOutput: () => undefined,
 			} as unknown as IHmrManager;
 			activeHmrManager = HmrManager;
 
@@ -225,7 +274,6 @@ describe('FileScriptProcessor', () => {
 			const processor = createProcessor();
 			const HmrManager = {
 				isEnabled: () => true,
-				getResolvedScriptOutput: vi.fn(),
 				registerScriptEntrypoint: vi.fn(),
 			} as unknown as IHmrManager;
 			activeHmrManager = HmrManager;
@@ -238,7 +286,6 @@ describe('FileScriptProcessor', () => {
 				inline: false,
 			});
 
-			expect(HmrManager.getResolvedScriptOutput).not.toHaveBeenCalled();
 			expect(HmrManager.registerScriptEntrypoint).not.toHaveBeenCalled();
 			expect(copyFileMock).not.toHaveBeenCalled();
 			expect(result.filepath).toBe(
@@ -251,7 +298,6 @@ describe('FileScriptProcessor', () => {
 			const processor = createProcessor();
 			const HmrManager = {
 				isEnabled: () => true,
-				getResolvedScriptOutput: vi.fn(),
 				registerScriptEntrypoint: vi.fn(),
 			} as unknown as IHmrManager;
 			activeHmrManager = HmrManager;

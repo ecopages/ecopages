@@ -27,15 +27,15 @@ import {
 	resolveExplicitViewRenderer,
 } from '../route-renderer/explicit-view-render-preparation.ts';
 import type { StaticExportContext, StaticExportRelease } from './static-export-context.ts';
+import { releaseStaticExports, startStaticExports } from './static-export-lifecycle.ts';
 import {
-	ensureIntegrationRuntimeReady,
 	requireBrowserBuildGlobalScriptResolution,
 	resolveIntegrationDependencies,
 	setupAppRuntimeIntegrations,
 	teardownAppRuntimeIntegrations,
 } from '../build/app-build-manifest-runtime.ts';
 import { emitProductionServerModules, shouldBuildPagesUnifiedGraph } from '../build/cache/pages-unified-graph-build.ts';
-import { getImportedViewPaths } from '../build/server/imported-view-plugin.ts';
+import { getServerGraphViewPaths } from '../build/server/server-modules-manifest.ts';
 import {
 	clearProductionPageBrowserGraphSession,
 	getPlannedRouteKey,
@@ -47,7 +47,11 @@ import type { PlannedRouteInstance } from '../route-renderer/orchestration/integ
 import type { PlannedRoutePreparation } from '../route-renderer/orchestration/route-pipeline/route-render-orchestrator.ts';
 import { resolveSitemapLocations } from './sitemap-routes.ts';
 import { toEcopagesRouteInfo } from '../utils/ecopages-route-info.ts';
-import { buildSegmentPath } from '../router/server/segment-path-matcher.ts';
+import {
+	buildSegmentPath,
+	compileSegmentPattern,
+	hasLiteralRouteExtension,
+} from '../router/server/segment-path-matcher.ts';
 import { normalizePathname } from '../utils/path-pattern.ts';
 import { ErrorPageRenderer } from '../route-renderer/error-pages/error-page-renderer.ts';
 import { isDynamicPage } from '../eco/page-data-hooks.ts';
@@ -221,8 +225,16 @@ export class StaticSiteGenerator {
 		fileSystem.write(path.join(this.getExportDir(), fileName), renderSitemap(locations));
 	}
 
-	private writeStaticOutput(routePath: string, contents: string | Buffer, sourceFile?: string): string {
-		const outputPath = this.getOutputPath(routePath, sourceFile);
+	private writeStaticOutput(
+		routePath: string,
+		contents: string | Buffer,
+		sourceFile?: string,
+		templatePathname?: string,
+	): string {
+		const outputPath =
+			templatePathname && hasLiteralRouteExtension(compileSegmentPattern(templatePathname, 'filesystem'), 'page')
+				? path.join(this.getExportDir(), routePath)
+				: this.getOutputPath(routePath, sourceFile);
 		fileSystem.ensureDir(path.dirname(outputPath));
 		fileSystem.write(outputPath, contents);
 		return outputPath;
@@ -231,6 +243,7 @@ export class StaticSiteGenerator {
 	private async writeStaticPageArtifact(options: {
 		pathname: string;
 		sourceFile?: string;
+		templatePathname?: string;
 		createContents: () => Promise<string | Buffer | null>;
 		activeStaticPathnames?: Set<string>;
 		onSuccessfulExport?: () => Promise<void>;
@@ -240,7 +253,7 @@ export class StaticSiteGenerator {
 			return;
 		}
 
-		this.writeStaticOutput(options.pathname, contents, options.sourceFile);
+		this.writeStaticOutput(options.pathname, contents, options.sourceFile, options.templatePathname);
 		options.activeStaticPathnames?.add(options.pathname);
 		await options.onSuccessfulExport?.();
 	}
@@ -362,6 +375,7 @@ export class StaticSiteGenerator {
 				await this.writeStaticPageArtifact({
 					pathname: route.pathname,
 					sourceFile: route.templateRoute.filePath,
+					templatePathname: route.templateRoute.pathname,
 					activeStaticPathnames,
 					onSuccessfulExport: () =>
 						this.considerSitemapEligibility({
@@ -414,44 +428,6 @@ export class StaticSiteGenerator {
 		};
 	}
 
-	/**
-	 * Starts every Integration's static export.
-	 *
-	 * @remarks
-	 * The caller runs this concurrently with planning and the browser-graph prebuild and awaits it before the
-	 * first page render, the earliest point an export's output (the Lit render worker) is consumed.
-	 */
-	private async startStaticExports(context: StaticExportContext): Promise<StaticExportRelease[]> {
-		const releases: StaticExportRelease[] = [];
-		try {
-			for (const integration of this.appConfig.integrations) {
-				if (!integration.staticExport) continue;
-				await ensureIntegrationRuntimeReady({ appConfig: this.appConfig, integrationName: integration.name });
-				const release = await integration.staticExport(context);
-				if (release) {
-					releases.push(release);
-				}
-			}
-		} catch (error) {
-			await this.releaseStaticExports(releases);
-			throw error;
-		}
-		return releases;
-	}
-
-	private async releaseStaticExports(releases: readonly StaticExportRelease[]): Promise<void> {
-		for (const release of [...releases].reverse()) {
-			try {
-				await release();
-			} catch (error) {
-				appLogger.error(
-					'Failed to release an Integration after static export:',
-					error instanceof Error ? error : new Error(String(error)),
-				);
-			}
-		}
-	}
-
 	private resetStaticGenerationState(force: boolean): void {
 		if (shouldPrebuildProductionPageBrowserGraphs() && force) {
 			clearProductionPageBrowserGraphSession(this.appConfig);
@@ -470,7 +446,11 @@ export class StaticSiteGenerator {
 		staticRoutes?: StaticRoute[];
 		errorPageLoaders?: ErrorPageLoaders;
 	}): Promise<void> {
-		if (requireAppRuntime(this.appConfig).productionServerModules || !shouldBuildPagesUnifiedGraph()) {
+		if (
+			requireAppRuntime(this.appConfig).serverGraph ||
+			requireAppRuntime(this.appConfig).productionServerModules ||
+			!shouldBuildPagesUnifiedGraph()
+		) {
 			return;
 		}
 		await emitProductionServerModules({
@@ -551,7 +531,7 @@ export class StaticSiteGenerator {
 						route.kind !== 'exact' && route.role === 'page' && !expandedRouteFiles.has(route.filePath),
 				)
 				.map((route) => ({ routeFile: route.filePath, skipPropsHook: true, isRouteTemplate: true }));
-			const importedViews = getImportedViewPaths(this.appConfig).map((routeFile) => ({
+			const importedViews = getServerGraphViewPaths(this.appConfig).map((routeFile) => ({
 				routeFile,
 				skipPropsHook: true,
 				isRouteTemplate: true,
@@ -708,7 +688,7 @@ export class StaticSiteGenerator {
 				routes: exportRoutes,
 			});
 
-			staticExportsStarted = this.startStaticExports(staticExportContext);
+			staticExportsStarted = startStaticExports(this.appConfig, staticExportContext);
 			staticExportsStarted.catch(() => undefined);
 
 			try {
@@ -770,7 +750,7 @@ export class StaticSiteGenerator {
 			if (!input.generationFailed || error !== input.generationError) cleanupErrors.push(error);
 		}
 		try {
-			await this.releaseStaticExports(releases);
+			await releaseStaticExports(releases);
 		} catch (error) {
 			cleanupErrors.push(error);
 		}

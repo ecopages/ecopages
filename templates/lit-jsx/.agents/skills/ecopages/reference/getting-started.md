@@ -30,7 +30,7 @@ npx ecopages init blog-react --template blog-react && cd blog-react && pnpm inst
 npx ecopages init react-better-auth --template react-better-auth && cd react-better-auth && pnpm install && cp .env.example .env && pnpm db:generate && pnpm db:migrate && pnpm dev
 ```
 
-Other `--template` IDs: `jsx` (the default), `html`, `react`, `react-shadcn`, `lit-jsx`, `radiant`, `docs-starter`, `llm-wiki`.
+Other `--template` IDs: `jsx` (the default), `jsx-postcss`, `jsx-css-modules`, `html`, `react`, `react-postcss`, `react-shadcn`, `lit-jsx`, `radiant`, `docs-starter`, `electrobun`, `llm-wiki`, `eco-commerce`, `ecoshop`.
 
 Ecopages needs Node `^24.22.0 || >=26.0.0`. The app runs on Node by default. Launch the same commands through Bun (`bunx ecopages init`, `bun dev`) or pass `--runtime bun` to run it on Bun.
 
@@ -68,7 +68,7 @@ export default defineConfig({
 			...tailwindV4Preset({
 				referencePath: path.resolve(appRoot, 'src/styles/app.css'),
 			}),
-			targets: ['chrome >= 111', 'safari >= 16.4', 'firefox >= 128'],
+			targets: ['chrome >= 112', 'safari >= 16.4', 'firefox >= 128'],
 		}),
 	],
 });
@@ -139,4 +139,4 @@ export default eco.html<JsxRenderable>({
 
 The CLI sets `NODE_ENV=production` for `build`, `preview`, `start` and `types`.
 
-`ecopages start` runs the server bundle, which only apps with API handlers, WebSocket handlers or endpoint files build. Such an app uses `"start": "ecopages build && ecopages start"`. A static-only app has no server bundle: keep `ecopages preview` for `start`, or deploy `dist/client/` to a static host.
+`ecopages start` runs the server bundle. Apps with API handlers, WebSocket handlers, Endpoint files, Dynamic or revalidating Pages, or Pages with middleware build one. The build loads Filesystem Pages from their emitted modules before bundling. A Page load error fails the build even with `--keep-going`. A static-only app can use `ecopages preview` or deploy `dist/client/` to a static host.

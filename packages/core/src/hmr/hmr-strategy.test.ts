@@ -4,11 +4,11 @@ import { HmrStrategy, HmrStrategyType, type HmrAction } from './hmr-strategy';
 class MockStrategy extends HmrStrategy {
 	override readonly priorityOffset: number;
 
-	constructor(
-		readonly type: HmrStrategyType,
-		priorityOffset = 0,
-	) {
+	readonly type: HmrStrategyType;
+
+	constructor(type: HmrStrategyType, priorityOffset = 0) {
 		super();
+		this.type = type;
 		this.priorityOffset = priorityOffset;
 	}
 

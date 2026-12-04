@@ -5,6 +5,7 @@ import { NodeModuleScriptProcessor } from './node-module-script.processor';
 import { createAppRuntime } from '../../../../config/assembly/app-runtime';
 import type { EcoPagesAppConfig } from '../../../../config/internal-types';
 import type { NodeModuleScriptAsset } from '../../assets.types';
+import type { IHmrManager } from '../../../../config/internal-types';
 
 const originalExists = fileSystem.exists;
 const originalReadFileAsBuffer = fileSystem.readFileAsBuffer;
@@ -91,6 +92,56 @@ describe('NodeModuleScriptProcessor', () => {
 			const result = await processor.process(dep);
 
 			expect(result.position).toBe('head');
+		});
+	});
+
+	describe('process - package script in development', () => {
+		const dep: NodeModuleScriptAsset = {
+			kind: 'script',
+			source: 'node-module',
+			importPath: '@scope/pkg/bootstrap',
+			position: 'head',
+			attributes: { type: 'module' },
+			packageRole: 'keep-separate',
+		};
+
+		test('links the URL an import of the package gets, and bundles nothing', async () => {
+			const resolveModuleUrl = vi.fn(async () => '/assets/vendors/scope-pkg-bootstrap.js');
+			const processor = new NodeModuleScriptProcessor({
+				appConfig: createMockConfig(),
+				getHmrManager: () => ({ isEnabled: () => true, resolveModuleUrl }) as unknown as IHmrManager,
+			});
+
+			const result = await processor.process(dep);
+
+			expect(resolveModuleUrl).toHaveBeenCalledWith('@scope/pkg/bootstrap', '/test/project/package.json');
+			expect(result).toMatchObject({
+				kind: 'script',
+				srcUrl: '/assets/vendors/scope-pkg-bootstrap.js',
+				position: 'head',
+				attributes: { type: 'module' },
+				packageRole: 'keep-separate',
+			});
+			expect(result.filepath).toBeUndefined();
+			expect(result.inline).toBeFalsy();
+		});
+
+		test.each([
+			['an absolute path', { ...dep, importPath: '/test/project/node_modules/pkg/index.js' }],
+			['an inline script', { ...dep, inline: true }],
+			['a script that is not bundled', { ...dep, bundle: false }],
+		])('does not resolve %s through the manager', async (_label, other) => {
+			const resolveModuleUrl = vi.fn();
+			const processor = new NodeModuleScriptProcessor({
+				appConfig: createMockConfig(),
+				getHmrManager: () => ({ isEnabled: () => true, resolveModuleUrl }) as unknown as IHmrManager,
+			});
+			existsMock = vi.fn(() => true);
+			fileSystem.exists = existsMock;
+
+			await processor.process(other as NodeModuleScriptAsset).catch(() => undefined);
+
+			expect(resolveModuleUrl).not.toHaveBeenCalled();
 		});
 	});
 

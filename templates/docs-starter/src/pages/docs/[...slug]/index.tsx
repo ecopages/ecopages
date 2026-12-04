@@ -12,12 +12,15 @@ type DocsCatchAllProps = {
 	slug: string;
 	title: string;
 	description?: string;
+	path: string;
+	markdownTwin: boolean;
 };
 
-const getMetadata: GetMetadata<DocsCatchAllProps> = ({ props: { section, slug, title, description } }) => ({
+const getMetadata: GetMetadata<DocsCatchAllProps> = ({ props: { path, title, description, markdownTwin } }) => ({
 	title: `Docs | ${title}`,
 	description: description ?? '',
-	url: `/docs/${section}/${slug}`,
+	url: `/docs/${path}`,
+	markdownTwin,
 });
 
 const getProps: GetProps<DocsCatchAllProps> = async ({ params }) => {
@@ -33,6 +36,8 @@ const getProps: GetProps<DocsCatchAllProps> = async ({ params }) => {
 		section: entry.segments[0]!,
 		slug: entry.segments[entry.segments.length - 1]!,
 		title: entry.title,
+		path: entry.slug,
+		markdownTwin: entry.llms !== false,
 		description: entry.description,
 	};
 };
@@ -40,7 +45,14 @@ const getProps: GetProps<DocsCatchAllProps> = async ({ params }) => {
 export default eco.page<DocsCatchAllProps, JsxRenderable>({
 	layout: {
 		component: DocsLayout,
-		props: ({ params }) => resolveFromCatchAll(params?.slug),
+		props: ({ params }) => {
+			const slug = parseDocsCatchAllSegments(params?.slug).join('/');
+			const entry = entries.find((candidate) => candidate.slug === slug);
+			return {
+				...resolveFromCatchAll(params?.slug),
+				markdownPath: entry && entry.llms !== false ? `/docs/${slug}.md` : undefined,
+			};
+		},
 	},
 	paths: async () =>
 		entries.map((entry) => ({
@@ -50,9 +62,9 @@ export default eco.page<DocsCatchAllProps, JsxRenderable>({
 		})),
 	props: getProps,
 	metadata: getMetadata,
-	dependencies: async ({ props }) => getEntryDependencies(`${props.section}/${props.slug}`),
-	render: async ({ section, slug }) => {
-		const Content = await getComponent(`${section}/${slug}`);
+	dependencies: async ({ props }) => getEntryDependencies(props.path),
+	render: async ({ path }) => {
+		const Content = await getComponent(path);
 
 		return await Content({});
 	},

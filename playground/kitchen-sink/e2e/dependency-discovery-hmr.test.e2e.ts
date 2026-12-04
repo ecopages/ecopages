@@ -123,7 +123,7 @@ test('invalidates discovered CSS after import addition, edit and removal @hmr', 
 	}
 });
 
-test('updates page stylesheets after a plain component import edit @hmr', async ({ page, app }) => {
+test('updates page stylesheets in place after a plain component import edit @hmr', async ({ page, app }) => {
 	test.setTimeout(210_000);
 	const componentFile = path.join(app.dir, 'src/components/dependency-discovery/plain-card.react.tsx');
 	const originalComponent = readFileSync(componentFile, 'utf8');
@@ -131,6 +131,7 @@ test('updates page stylesheets after a plain component import edit @hmr', async 
 	const diagnostics = captureFailureDiagnostics(page, app);
 	try {
 		const hmrReady = startEcopagesHmrConnectionWatch(page);
+		await installFullDocumentReloadWatcher(page);
 		await gotoPathSimple(page, '/discovery-plain');
 		await hmrReady;
 		await expect(card).toHaveCSS('border-bottom-width', '0px');
@@ -142,10 +143,11 @@ test('updates page stylesheets after a plain component import edit @hmr', async 
 				`import './plain-card.css';\nimport './plain-extra.css';`,
 			),
 		);
-		await expect(card).toHaveCSS('border-bottom-width', '4px', { timeout: HMR_FULL_RELOAD_ASSERT_TIMEOUT_MS });
+		await expect(card).toHaveCSS('border-bottom-width', '4px', { timeout: HMR_MUTATION_ASSERT_TIMEOUT_MS });
 		diagnostics.mark('removing CSS import from the plain component');
 		writeFileSync(componentFile, originalComponent);
-		await expect(card).toHaveCSS('border-bottom-width', '0px', { timeout: HMR_FULL_RELOAD_ASSERT_TIMEOUT_MS });
+		await expect(card).toHaveCSS('border-bottom-width', '0px', { timeout: HMR_MUTATION_ASSERT_TIMEOUT_MS });
+		await assertNoMainFrameNavigationAfterHmr(page);
 	} catch (error) {
 		diagnostics.reportFailure(error);
 		throw error;

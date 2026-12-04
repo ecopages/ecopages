@@ -1,8 +1,7 @@
-import { randomUUID } from 'node:crypto';
 import { contentHash } from '../utils/content-hash.ts';
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
-import { getBuildEntryOutput, collectBuildEntryInputPaths } from '../build/build-graph.ts';
+import { collectBuildEntryInputPaths, collectBuildOutputImports, getBuildEntryOutput } from '../build/build-graph.ts';
 import type { BuildSuccess } from '../build/build-adapter.ts';
 import { assertBuildSucceeded } from '../build/build-log.ts';
 import { RESOLVED_ASSETS_DIR } from '../constants.ts';
@@ -15,13 +14,19 @@ import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { BrowserBundleService, type BrowserBundleGroupedEntry } from './browser-bundle.service.ts';
 import { getAssetDependencyKey, getDeclaredDependencyKey } from './asset-processing-service/asset-dependency-keys.ts';
-import type { AssetDefinition, ProcessedAsset, ScriptAsset } from './asset-processing-service/assets.types.ts';
+import type {
+	AssetDefinition,
+	FileScriptAsset,
+	NodeModuleScriptAsset,
+	ProcessedAsset,
+	ScriptAsset,
+} from './asset-processing-service/assets.types.ts';
 import { isBundleableScript } from './asset-processing-service/bundleable-script.ts';
 
 /** Source bytes from which an installed package gets a chunk of its own in the app-wide build. */
 const PACKAGE_CHUNK_MIN_SIZE = 10 * 1024;
 
-type BundledScript = Extract<AssetDefinition, { kind: 'script' }>;
+type BundledScript = FileScriptAsset | NodeModuleScriptAsset;
 
 type BuildEntry = {
 	entryName: string;
@@ -30,7 +35,6 @@ type BuildEntry = {
 	dependency?: BundledScript;
 	/** Each dependency that declared this entry, by the dependency key rendering looks its output up with. */
 	declarations: Map<string, AssetDefinition>;
-	cleanup?: () => void;
 };
 
 function hash(value: string): string {
@@ -41,23 +45,27 @@ function toPublicUrl(appConfig: EcoPagesAppConfig, filepath: string): string {
 	return `/${path.relative(appConfig.absolutePaths.distDir, filepath)}`;
 }
 
-function createBundleEntryPath(
-	appConfig: EcoPagesAppConfig,
-	dependency: AssetDefinition,
-): {
-	entrypoint: string;
-	cleanup?: () => void;
-} {
-	if (dependency.source === 'file') {
-		return { entrypoint: dependency.filepath };
-	}
+/**
+ * The file a package script's specifier resolves to from the app, which is the entry of the build.
+ *
+ * @remarks
+ * A script that names a package is the file itself, as Vite builds a module a page links, so the build adds no
+ * module of its own that imports it.
+ */
+function resolvePackageScriptEntry(appConfig: EcoPagesAppConfig, importPath: string): string {
+	return path.isAbsolute(importPath)
+		? importPath
+		: requireAppRuntime(appConfig).buildAdapter.resolve(importPath, appConfig.rootDir);
+}
 
-	const entrypoint = path.join(appConfig.absolutePaths.workDir, 'content-script-entries', `${randomUUID()}.js`);
-	fileSystem.ensureDir(path.dirname(entrypoint));
-	const content =
-		dependency.source === 'content' ? dependency.content : `import ${JSON.stringify(dependency.importPath)};`;
-	fileSystem.write(entrypoint, content);
-	return { entrypoint, cleanup: () => fileSystem.remove(entrypoint) };
+/** The file a bundled script is built from: the file itself, or the file a package specifier resolves to. */
+function resolveBundleEntryPath(
+	appConfig: EcoPagesAppConfig,
+	dependency: FileScriptAsset | NodeModuleScriptAsset,
+): string {
+	return dependency.source === 'file'
+		? dependency.filepath
+		: resolvePackageScriptEntry(appConfig, dependency.importPath);
 }
 
 /**
@@ -70,33 +78,33 @@ function createBundleEntryPath(
 class BuildEntries {
 	private readonly entriesByKey = new Map<string, BuildEntry>();
 	private readonly appConfig: EcoPagesAppConfig;
-	private readonly cleanupEntries: Array<() => void>;
 
-	constructor(appConfig: EcoPagesAppConfig, cleanupEntries: Array<() => void>) {
+	constructor(appConfig: EcoPagesAppConfig) {
 		this.appConfig = appConfig;
-		this.cleanupEntries = cleanupEntries;
 	}
 
 	get entries(): BuildEntry[] {
 		return [...this.entriesByKey.values()];
 	}
 
+	/** Each entry with the declared dependency key it was added under. */
+	get keyedEntries(): ReadonlyMap<string, BuildEntry> {
+		return this.entriesByKey;
+	}
+
 	/** Adds `dependency` to the build when it can be bundled, and records it as one of its entry's declarations. */
 	add(dependency: AssetDefinition): void {
-		if (dependency.kind !== 'script' || !isBundleableScript(dependency)) return;
+		if (!isBundleableScript(dependency)) return;
 		const key = getDeclaredDependencyKey(dependency, this.appConfig.rootDir);
 		let entry = this.entriesByKey.get(key);
 		if (!entry) {
-			const entrypoint = createBundleEntryPath(this.appConfig, dependency);
 			entry = {
 				entryName: `client-${hash(key)}`,
-				entrypoint: entrypoint.entrypoint,
+				entrypoint: resolveBundleEntryPath(this.appConfig, dependency),
 				dependency,
 				declarations: new Map(),
-				...(entrypoint.cleanup ? { cleanup: entrypoint.cleanup } : {}),
 			};
 			this.entriesByKey.set(key, entry);
-			if (entrypoint.cleanup) this.cleanupEntries.push(entrypoint.cleanup);
 		}
 		entry.declarations.set(getAssetDependencyKey(dependency, this.appConfig.rootDir), dependency);
 	}
@@ -109,6 +117,7 @@ function createProcessedAsset(
 	filepath: string,
 	entrypoint: string,
 	inputPaths: string[],
+	preloadImports: readonly string[],
 ): ProcessedAsset {
 	const bundledSourceFilepaths = [
 		...new Set([
@@ -125,6 +134,9 @@ function createProcessedAsset(
 		attributes: declaration.attributes,
 		inline: false,
 		excludeFromHtml: declaration.kind === 'script' ? declaration.excludeFromHtml : undefined,
+		...(declaration.kind === 'script' && declaration.preload
+			? { preload: true, preloadImports: [...preloadImports] }
+			: {}),
 		packageRole: declaration.packageRole,
 		groupedBundle: declaration.kind === 'script' ? declaration.groupedBundle : undefined,
 		...(bundledSourceFilepaths.length > 0 ? { bundledSourceFilepaths } : {}),
@@ -220,10 +232,14 @@ function recordBuiltEntries(appConfig: EcoPagesAppConfig, result: BuildSuccess, 
 		const output = getBuildEntryOutput(result, entry.entryName, appConfig.rootDir);
 		if (!output) throw new Error(`No build output generated for app browser client entry ${entry.entryName}`);
 		const inputPaths = collectBuildEntryInputPaths(result, entry.entrypoint, appConfig.rootDir);
+		const emitted = new Set(result.outputs.map(({ path: emittedPath }) => emittedPath));
+		const preloadImports = collectBuildOutputImports(result, output, { staticOnly: true })
+			.filter((imported) => emitted.has(imported))
+			.map((imported) => toPublicUrl(appConfig, imported));
 		for (const declaration of entry.declarations.values()) {
 			ledger.record(
 				declaration,
-				createProcessedAsset(appConfig, declaration, output, entry.entrypoint, inputPaths),
+				createProcessedAsset(appConfig, declaration, output, entry.entrypoint, inputPaths, preloadImports),
 			);
 		}
 	}
@@ -248,6 +264,8 @@ async function executeAppBrowserBuild(
 	appConfig: EcoPagesAppConfig,
 	buildEntries: BuildEntry[],
 	htmlEntryNames: ReadonlyMap<string, string>,
+	deliveredStylesheets: readonly string[],
+	deliveredStylesheetsByEntry: Readonly<Record<string, readonly string[]>>,
 ): Promise<{ htmlScriptUrls: Map<string, string>; outputPaths: string[] }> {
 	const htmlScriptUrls = new Map<string, string>();
 	const outputPaths: string[] = [];
@@ -266,6 +284,8 @@ async function executeAppBrowserBuild(
 			naming: '[name]-[hash].[ext]',
 			minify: group.options.minify ?? true,
 			packageChunks: { minSize: PACKAGE_CHUNK_MIN_SIZE },
+			deliveredStylesheets,
+			deliveredStylesheetsByEntry,
 		});
 		assertBuildSucceeded(result, '[ecopages] Could not build the app browser client');
 		for (const { path: output } of result.outputs) {
@@ -289,6 +309,27 @@ async function executeAppBrowserBuild(
 }
 
 /**
+ * The stylesheets every Page that loads a script entry delivers, by the entry's file: what all the plans that bundle
+ * it share.
+ */
+function deliveredStylesheetsByEntry(
+	plans: readonly GroupedGraphBuildPlan[],
+	entries: BuildEntries,
+): Record<string, readonly string[]> {
+	const byEntry: Record<string, readonly string[]> = {};
+	for (const [key, entry] of entries.keyedEntries) {
+		let delivered: string[] | undefined;
+		for (const plan of plans) {
+			const planned = plan.deliveredStylesheetsByScript?.get(key);
+			if (!planned) continue;
+			delivered = delivered ? delivered.filter((file) => planned.includes(file)) : [...planned];
+		}
+		if (delivered) byEntry[entry.entrypoint] = delivered;
+	}
+	return byEntry;
+}
+
+/**
  * Builds the production browser client once for the app.
  *
  * @remarks
@@ -300,27 +341,28 @@ export async function buildAppBrowserClient(
 	appConfig: EcoPagesAppConfig,
 	plans: readonly GroupedGraphBuildPlan[],
 ): Promise<void> {
-	const cleanupEntries: Array<() => void> = [];
-	try {
-		const entries = new BuildEntries(appConfig, cleanupEntries);
-		for (const plan of plans) addPlanEntries(plan, entries);
-		const htmlInputs = collectHtmlPageModuleScriptBuildInputs(appConfig);
-		const buildEntries = entries.entries;
-		const htmlEntryNames = new Map<string, string>();
-		for (const script of htmlInputs.scripts) {
-			if (!fileSystem.exists(script)) continue;
-			const entryName = `html-${hash(path.resolve(script))}`;
-			htmlEntryNames.set(script, entryName);
-			buildEntries.push({ entryName, entrypoint: script, declarations: new Map() });
-		}
-
-		const build =
-			buildEntries.length > 0
-				? await executeAppBrowserBuild(appConfig, buildEntries, htmlEntryNames)
-				: { htmlScriptUrls: new Map<string, string>(), outputPaths: [] };
-		requireAppRuntime(appConfig).processedAssets.recordBrowserOutputs(build.outputPaths);
-		setPrebuiltHtmlPageModuleScriptUrls(appConfig, build.htmlScriptUrls);
-	} finally {
-		for (const cleanup of cleanupEntries) cleanup();
+	const entries = new BuildEntries(appConfig);
+	for (const plan of plans) addPlanEntries(plan, entries);
+	const htmlInputs = collectHtmlPageModuleScriptBuildInputs(appConfig);
+	const buildEntries = entries.entries;
+	const htmlEntryNames = new Map<string, string>();
+	for (const script of htmlInputs.scripts) {
+		if (!fileSystem.exists(script)) continue;
+		const entryName = `html-${hash(path.resolve(script))}`;
+		htmlEntryNames.set(script, entryName);
+		buildEntries.push({ entryName, entrypoint: script, declarations: new Map() });
 	}
+
+	const build =
+		buildEntries.length > 0
+			? await executeAppBrowserBuild(
+					appConfig,
+					buildEntries,
+					htmlEntryNames,
+					[...new Set(plans.flatMap((plan) => plan.deliveredStylesheets))],
+					deliveredStylesheetsByEntry(plans, entries),
+				)
+			: { htmlScriptUrls: new Map<string, string>(), outputPaths: [] };
+	requireAppRuntime(appConfig).processedAssets.recordBrowserOutputs(build.outputPaths);
+	setPrebuiltHtmlPageModuleScriptUrls(appConfig, build.htmlScriptUrls);
 }

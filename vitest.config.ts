@@ -1,6 +1,6 @@
 /**
  * Root Vitest config: `shared-core` (node), `browser`, and one project per app or template that keeps its own `@` alias:
- * `docs`, `docs-starter` and `llm-wiki`.
+ * `docs`, `docs-starter`, `llm-wiki`, `eco-commerce` and `ecoshop`.
  */
 import { defineConfig, configDefaults } from 'vitest/config';
 
@@ -11,6 +11,13 @@ import { defineConfig, configDefaults } from 'vitest/config';
  */
 const localMaxWorkers = process.env.CI ? undefined : '50%';
 
+const sharedCoreOptions = {
+	environment: 'node',
+	unstubEnvs: true,
+	unstubGlobals: true,
+	restoreMocks: true,
+} as const;
+
 export default defineConfig({
 	test: {
 		silent: 'passed-only',
@@ -20,13 +27,12 @@ export default defineConfig({
 			'apps/docs/vitest.config.ts',
 			'templates/docs-starter/vitest.config.ts',
 			'templates/llm-wiki/app/vitest.config.ts',
+			'templates/eco-commerce/vitest.config.ts',
+			'templates/ecoshop/vitest.config.ts',
 			{
 				test: {
 					name: 'shared-core',
-					environment: 'node',
-					unstubEnvs: true,
-					unstubGlobals: true,
-					restoreMocks: true,
+					...sharedCoreOptions,
 					include: [
 						'packages/codemod/**/*.test.ts',
 						'packages/core/src/**/*.test.ts',

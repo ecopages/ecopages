@@ -72,6 +72,14 @@ describe('parseCliArgs', () => {
 		expect(isDevelopmentRuntime()).toBe(true);
 	});
 
+	it('forces development NODE_ENV for dev commands when ambient env is production', () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		process.argv = ['node', '/app/app.ts', '--dev'];
+
+		expect(parseCliArgs()).toMatchObject({ dev: true });
+		expect(isDevelopmentRuntime()).toBe(true);
+	});
+
 	it('forces production NODE_ENV for preview when ambient env is development', () => {
 		vi.stubEnv('NODE_ENV', 'development');
 		process.argv = ['node', '/usr/local/bin/ecopages.js', 'preview'];

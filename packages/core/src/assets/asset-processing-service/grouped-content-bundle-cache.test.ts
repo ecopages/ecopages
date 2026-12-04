@@ -5,11 +5,12 @@ import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import type { AppRuntime } from '../../config/assembly/app-runtime.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { AssetProcessingService } from './asset-processing.service.ts';
-import type { ContentScriptAsset } from './assets.types.ts';
+import type { FileScriptAsset } from './assets.types.ts';
 import { ProcessedAssetLedger } from './processed-asset-ledger.ts';
 
 const createConfig = (): EcoPagesAppConfig =>
 	({
+		rootDir: '/test',
 		absolutePaths: {
 			distDir: '/test/dist/client',
 		},
@@ -21,16 +22,19 @@ const createConfig = (): EcoPagesAppConfig =>
 
 const originalEnsureDir = fileSystem.ensureDir;
 const originalExists = fileSystem.exists;
+const originalHash = fileSystem.hash;
 
 beforeEach(() => {
 	fileSystem.ensureDir = vi.fn(() => {});
 	fileSystem.exists = vi.fn(() => true);
+	fileSystem.hash = vi.fn(() => 'test-hash');
 	vi.stubEnv('NODE_ENV', 'development');
 });
 
 afterEach(() => {
 	fileSystem.ensureDir = originalEnsureDir;
 	fileSystem.exists = originalExists;
+	fileSystem.hash = originalHash;
 	vi.unstubAllEnvs();
 	vi.restoreAllMocks();
 });
@@ -38,7 +42,7 @@ afterEach(() => {
 test('AssetProcessingService caches grouped outputs as a complete dependency set', async () => {
 	const service = new AssetProcessingService(createConfig());
 	let buildNumber = 0;
-	const processGroupedMock = vi.fn(async (deps: { groupedBundle?: ContentScriptAsset['groupedBundle'] }[]) => {
+	const processGroupedMock = vi.fn(async (deps: { groupedBundle?: FileScriptAsset['groupedBundle'] }[]) => {
 		buildNumber += 1;
 		return deps.map((dep) => ({
 			filepath: `/test/dist/client/assets/${dep.groupedBundle?.entryName}-build-${buildNumber}.js`,
@@ -47,12 +51,12 @@ test('AssetProcessingService caches grouped outputs as a complete dependency set
 			groupedBundle: dep.groupedBundle,
 		}));
 	});
-	service.registerProcessor('script', 'content', { process: vi.fn(), processGrouped: processGroupedMock });
+	service.registerProcessor('script', 'file', { process: vi.fn(), processGrouped: processGroupedMock });
 
-	const entry = (entryName: string): ContentScriptAsset => ({
+	const entry = (entryName: string): FileScriptAsset => ({
 		kind: 'script',
-		source: 'content',
-		content: `import './${entryName}.ts';`,
+		source: 'file',
+		filepath: `/test/src/${entryName}.ts`,
 		groupedBundle: { id: 'browser-client', entryName },
 	});
 	const islandOne = entry('island-one');
@@ -76,7 +80,7 @@ test('AssetProcessingService invalidates a grouped cache when a bundled input ch
 	const appConfig = createConfig();
 	const service = new AssetProcessingService(appConfig);
 	let buildNumber = 0;
-	const processGroupedMock = vi.fn(async (deps: { groupedBundle?: ContentScriptAsset['groupedBundle'] }[]) => {
+	const processGroupedMock = vi.fn(async (deps: { groupedBundle?: FileScriptAsset['groupedBundle'] }[]) => {
 		buildNumber += 1;
 		return deps.map((dep) => ({
 			filepath: `/test/dist/client/assets/${dep.groupedBundle?.entryName}-build-${buildNumber}.js`,
@@ -86,19 +90,19 @@ test('AssetProcessingService invalidates a grouped cache when a bundled input ch
 			bundledSourceFilepaths: ['/test/src/shared-store.ts'],
 		}));
 	});
-	service.registerProcessor('script', 'content', { process: vi.fn(), processGrouped: processGroupedMock });
+	service.registerProcessor('script', 'file', { process: vi.fn(), processGrouped: processGroupedMock });
 
-	const dependencies: ContentScriptAsset[] = [
+	const dependencies: FileScriptAsset[] = [
 		{
 			kind: 'script',
-			source: 'content',
-			content: "import './first.ts';",
+			source: 'file',
+			filepath: '/test/src/first.ts',
 			groupedBundle: { id: 'browser-client', entryName: 'island-one' },
 		},
 		{
 			kind: 'script',
-			source: 'content',
-			content: "import './second.ts';",
+			source: 'file',
+			filepath: '/test/src/second.ts',
 			groupedBundle: { id: 'browser-client', entryName: 'island-two' },
 		},
 	];

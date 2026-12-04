@@ -4,8 +4,9 @@
  * @module prefetch-manager
  */
 
-import { cacheNavigationHtml, fetchNavigationPage, invalidateNavigationHtml } from '@ecopages/core/client';
+import { fetchNavigationPage, getCachedNavigationHtml, invalidateNavigationHtml } from '@ecopages/core/client';
 import { isSamePageHref, shouldPrefetchLink } from '@ecopages/core/client';
+import { discoverPriorityImages, warmPriorityImage } from '../dom/image-discovery.ts';
 import { discoverNewStylesheetLinks, getCurrentStylesheetHrefs } from '../dom/stylesheet-discovery.ts';
 
 export type PrefetchStrategy = 'viewport' | 'hover' | 'intent';
@@ -16,6 +17,7 @@ export interface PrefetchOptions {
 	reloadAttribute: string;
 	noPrefetchAttribute: string;
 	respectDataSaver: boolean;
+	images: boolean;
 	linkSelector: string;
 }
 
@@ -25,13 +27,26 @@ const DEFAULT_PREFETCH_OPTIONS: PrefetchOptions = {
 	reloadAttribute: 'data-eco-reload',
 	noPrefetchAttribute: 'data-eco-no-prefetch',
 	respectDataSaver: true,
+	images: true,
 	linkSelector: 'a[href]',
 };
+
+/**
+ * Most images warmed for one prefetched page.
+ *
+ * @remarks
+ * `fetchpriority="high"` is for the image the first paint waits for, so one is the usual case. Two leaves room
+ * for a head preload that names another image than the body's, such as a hero and the logo above it, while a
+ * page that marks many images cannot turn one prefetch into a download of its gallery.
+ */
+const MAX_PREFETCH_IMAGES = 2;
 
 export class PrefetchManager {
 	private options: PrefetchOptions;
 	private prefetched: Set<string> = new Set();
+	private cachedPrefetches: Set<string> = new Set();
 	private prefetchedStylesheets: Set<string> = new Set();
+	private prefetchedImages: Set<string> = new Set();
 	private observer: IntersectionObserver | null = null;
 	private hoverTimeouts: Map<string, ReturnType<typeof setTimeout>> = new Map();
 
@@ -78,29 +93,41 @@ export class PrefetchManager {
 	/**
 	 * Fetches and caches HTML content for a given URL.
 	 *
-	 * Skips cross-origin URLs or already-prefetched URLs. On success, both the
+	 * Skips cross-origin URLs, already-prefetched URLs and every URL while the connection is a slow or
+	 * data-saving one and `respectDataSaver` is on. On success, both the
 	 * HTML content is cached and any new stylesheets are preloaded to prevent
-	 * FOUC during navigation.
+	 * FOUC during navigation. Unless `images` is off, the page's high-priority
+	 * images are warmed too.
 	 *
 	 * @param href - The URL to prefetch
+	 * @param intent - Set for a hover or focus, which a click may follow at once: the page is requested with the
+	 * default priority, and a click waits for it. Other prefetches, a link scrolled into view or `router.prefetch()`,
+	 * are requested with low priority, and a click does not wait for them.
 	 */
-	async prefetch(href: string): Promise<void> {
+	async prefetch(href: string, intent = false): Promise<void> {
+		if (!this.shouldPrefetch()) return;
+
 		const url = new URL(href, window.location.origin);
 
 		if (url.origin !== window.location.origin) return;
-		if (this.prefetched.has(url.href)) return;
+		if (this.isPrefetched(url.href)) return;
 
 		if (isSamePageHref(url.href)) return;
 
 		this.prefetched.add(url.href);
 
 		try {
-			const page = await fetchNavigationPage(url, { priority: 'low' });
+			const page = await fetchNavigationPage(
+				url,
+				intent ? { prefetch: true } : { priority: 'low', prefetch: true },
+			);
 			if (!page) {
 				this.prefetched.delete(url.href);
 				return;
 			}
 
+			this.recordIfCached(url);
+			if (this.options.images) this.prefetchImages(page.document);
 			await this.prefetchStylesheets(page.document);
 		} catch {
 			this.prefetched.delete(url.href);
@@ -111,24 +138,48 @@ export class PrefetchManager {
 		const url = new URL(href, window.location.origin);
 		invalidateNavigationHtml(url);
 		this.prefetched.delete(url.href);
+		this.cachedPrefetches.delete(url.href);
 	}
 
 	/**
-	 * Caches the HTML of a visited page so a revisit renders it immediately.
+	 * Records that the router navigated to a page, so a link to it is not prefetched again.
 	 *
 	 * @remarks
-	 * The cached copy is not refreshed in the background. The page on screen was just fetched or loaded, so
-	 * fetching it again would add a request to every page load and navigation without a stale copy to fix.
+	 * The page's HTML is already in the navigation cache when its response allowed reuse, because the fetch
+	 * that loaded it stored it; a `no-store` page stays out, so a revisit fetches it. The document the router
+	 * started on is not stored at all: a page script cannot read the response headers of its own document,
+	 * so that copy could not be told from a `no-store` page. The first return to it fetches it.
 	 *
 	 * @param href - The URL of the visited page
-	 * @param html - The HTML content to cache
 	 */
-	cacheVisitedPage(href: string, html: string): void {
+	markVisited(href: string): void {
 		const url = new URL(href, window.location.origin);
 		if (url.origin !== window.location.origin) return;
 
-		cacheNavigationHtml(url, html);
 		this.prefetched.add(url.href);
+		this.recordIfCached(url);
+	}
+
+	/**
+	 * Reports whether a page was prefetched or visited and its copy is still there to use.
+	 *
+	 * @remarks
+	 * A page whose copy went into the navigation cache is forgotten once that copy is gone, expired after its
+	 * `max-age` or invalidated, so the next hover warms it again. A page that never entered the cache, a
+	 * `no-store` page, stays prefetched: forgetting it would render it again on every hover.
+	 */
+	private isPrefetched(href: string): boolean {
+		if (!this.prefetched.has(href)) return false;
+		if (this.cachedPrefetches.has(href) && getCachedNavigationHtml(href) === null) {
+			this.prefetched.delete(href);
+			this.cachedPrefetches.delete(href);
+			return false;
+		}
+		return true;
+	}
+
+	private recordIfCached(url: URL): void {
+		if (getCachedNavigationHtml(url) !== null) this.cachedPrefetches.add(url.href);
 	}
 
 	/**
@@ -283,7 +334,7 @@ export class PrefetchManager {
 	 * @param eager - If true, prefetch immediately without waiting for idle
 	 */
 	private scheduleIdlePrefetch(href: string, eager: boolean = false): void {
-		if (this.prefetched.has(href)) return;
+		if (this.isPrefetched(href)) return;
 
 		const prefetch = () => this.prefetch(href);
 
@@ -309,12 +360,12 @@ export class PrefetchManager {
 	 * @param delay - Milliseconds to wait before prefetching
 	 */
 	private scheduleHoverPrefetch(href: string, delay: number = this.options.delay): void {
-		if (this.prefetched.has(href)) return;
+		if (this.isPrefetched(href)) return;
 		if (this.hoverTimeouts.has(href)) return;
 
 		const timeout = setTimeout(() => {
 			this.hoverTimeouts.delete(href);
-			this.prefetch(href);
+			this.prefetch(href, true);
 		}, delay);
 
 		this.hoverTimeouts.set(href, timeout);
@@ -370,6 +421,27 @@ export class PrefetchManager {
 		});
 
 		await Promise.allSettled(stylesheetFetches);
+	}
+
+	/**
+	 * Warms the images the prefetched page marks as critical, so its largest element does not start loading
+	 * after the click.
+	 *
+	 * @remarks
+	 * Runs inside {@link prefetch}, so it follows a page prefetch wherever it comes from: a hover, a focus, a
+	 * viewport entry, an eager link or `router.prefetch()`, and the data-saver check in {@link prefetch} has
+	 * already covered all of them. The images are the page's own `fetchpriority="high"` images
+	 * and image preloads, at most {@link MAX_PREFETCH_IMAGES}, requested at low priority and once each, unless
+	 * a load fails. They are not added to the document, so the browser has nothing to warn about as unused.
+	 * `srcset`, `sizes` and `<picture>` sources are kept, so the candidate warmed is the one this device will
+	 * pick.
+	 */
+	private prefetchImages(doc: Document): void {
+		for (const image of discoverPriorityImages(doc, MAX_PREFETCH_IMAGES)) {
+			if (this.prefetchedImages.has(image.key)) continue;
+			this.prefetchedImages.add(image.key);
+			warmPriorityImage(image).catch(() => this.prefetchedImages.delete(image.key));
+		}
 	}
 
 	private async prefetchStylesheet(href: string): Promise<void> {

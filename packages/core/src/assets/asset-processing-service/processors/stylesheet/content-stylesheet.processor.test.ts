@@ -8,6 +8,7 @@ import { Processor, type ProcessorConfig } from '../../../../plugins/processor.t
 function createMockConfig(processors = new Map<string, Processor>()): EcoPagesAppConfig {
 	return {
 		baseUrl: 'http://localhost:3000',
+		maxRequestBodySize: 1024,
 		rootDir: '/test/project',
 		srcDir: 'src',
 		publicDir: 'public',
@@ -189,11 +190,10 @@ describe('ContentStylesheetProcessor', () => {
 		};
 
 		class AppendingProcessor extends TestStylesheetProcessor {
-			constructor(
-				config: Pick<ProcessorConfig, 'name' | 'capabilities'>,
-				private readonly suffix: string,
-			) {
+			private readonly suffix: string;
+			constructor(config: Pick<ProcessorConfig, 'name' | 'capabilities'>, suffix: string) {
 				super(config);
+				this.suffix = suffix;
 			}
 
 			override async transformStylesheet(css: string): Promise<{ css: string }> {

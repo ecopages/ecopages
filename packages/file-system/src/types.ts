@@ -21,7 +21,10 @@ export interface FileChange {
 
 /** Options for {@link FileSystem.watch}. */
 export interface WatchOptions {
-	/** Called after `watcher.ready` for each file or directory change; filename-less native events can produce rescans for mapped roots. */
+	/**
+	 * Called after `watcher.ready` for each file or directory change; filename-less native events can produce rescans
+	 * for mapped roots. A file {@link WatchOptions.modifiedSince} reports is the exception: it comes before `ready`.
+	 */
 	onChange: (change: FileChange) => void;
 	/** Called when watching fails, for example on a permission or watch-limit error. */
 	onError: (error: unknown) => void;
@@ -31,9 +34,21 @@ export interface WatchOptions {
 	 * @remarks
 	 * Tested before a directory is read, so ignored subdirectories are skipped during initial indexing.
 	 * Called without stats, it decides which subtrees native recursive watchers never descend into; return
-	 * `true` there only for paths that stay ignored for the watcher's lifetime, such as `node_modules`.
+	 * `true` there only for paths that stay ignored for the watcher's lifetime, such as `node_modules`. On macOS it
+	 * also runs for every entry of a watched root on every safety rescan, so keep it cheap and free of side effects.
 	 */
 	ignored?: (path: string, stats?: FileStats) => boolean;
+	/**
+	 * Reports each existing file the initial index finds with a modification time at or after this time, in
+	 * milliseconds since the epoch, as a `change` before `ready` resolves. Paths a later `add()` indexes are not
+	 * reported.
+	 *
+	 * @remarks
+	 * Indexing takes what it finds for the existing state, so without this an edit made before the watch indexed the
+	 * file is never reported. A file system whose clock runs ahead of this process's, such as a network share,
+	 * reports recently written files too.
+	 */
+	modifiedSince?: number;
 }
 
 /** A running watch started by {@link FileSystem.watch}. */
@@ -193,6 +208,13 @@ export interface FileSystem {
 	 * @throws If the path does not exist or is not a symbolic link
 	 */
 	readlink(path: string): string;
+
+	/**
+	 * Link the directory `linkPath` to the directory `target`: a junction on Windows, which needs no privilege, and a
+	 * symbolic link elsewhere. Paths read through the link resolve to `target`.
+	 * @throws If `linkPath` exists
+	 */
+	linkDirectory(target: string, linkPath: string): void;
 
 	/**
 	 * Create a uniquely named directory and return its path.

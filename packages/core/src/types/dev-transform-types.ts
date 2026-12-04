@@ -19,6 +19,16 @@ export type DevTransformVendorEntries = {
 	specifiers: readonly string[];
 };
 
+/**
+ * What an Integration contributes to the dev transform server, one optional member per capability.
+ *
+ * @remarks
+ * A contributor declares only the capabilities it has: it can compile modules (`ownsModule` and
+ * `getModulePlugins`), declare packages its generated modules import (`getVendorEntries`), or add plugins to the
+ * vendor prebundles (`getVendorBundlePlugins`). One registration point carries all four, so an Integration that
+ * only declares vendor entries, such as MDX, leaves the module members out instead of stubbing them. A contributor
+ * that owns no module contributes no module plugins; `getModulePlugins` is read only for a module `ownsModule` claimed.
+ */
 export type DevTransformBundleContributor = {
 	/**
 	 * Returns whether this contributor owns the source module path.
@@ -28,9 +38,9 @@ export type DevTransformBundleContributor = {
 	 * form, each requested under its own variant, when a contributor needs a form of a shared module that the
 	 * others do not get.
 	 */
-	ownsModule(sourcePath: string, variant?: string): boolean;
+	ownsModule?(sourcePath: string, variant?: string): boolean;
 	/** Integration-owned plugins for one dev-transform module (boundary, MDX, etc.). */
-	getModulePlugins(sourcePath: string, variant?: string): Promise<readonly EcoBuildPlugin[]>;
+	getModulePlugins?(sourcePath: string, variant?: string): Promise<readonly EcoBuildPlugin[]>;
 	/**
 	 * Bare specifiers the contributor's generated browser modules import, such as a hydration bootstrap's
 	 * framework packages.

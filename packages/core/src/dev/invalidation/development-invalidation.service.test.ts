@@ -17,6 +17,7 @@ import {
 } from '../../build/server/route-module-build-cache-registry.ts';
 import { RouteModuleBuildCache } from '../../build/server/route-module-build-cache.store.ts';
 import { PageCacheService } from '../../page-cache/page-cache-service.ts';
+import { createMockIntegrationPlugin } from '../../route-renderer/orchestration/integration-renderer.test-fixtures.ts';
 
 class StylesheetProcessor extends Processor {
 	constructor() {
@@ -145,18 +146,6 @@ describe('DevelopmentInvalidationService', () => {
 					processorHandledAsset: false,
 				},
 			},
-			{
-				filePath: appConfig.absolutePaths.config,
-				context: { entryWatcherOwnsConfig: true },
-				expected: {
-					category: 'entry-watched-config',
-					invalidateServerModules: false,
-					refreshRoutes: false,
-					reloadBrowser: false,
-					delegateToHmr: false,
-					processorHandledAsset: false,
-				},
-			},
 		];
 
 		expect(categories.map(({ filePath, context }) => service.planFileChange(filePath, context))).toEqual(
@@ -180,29 +169,17 @@ describe('DevelopmentInvalidationService', () => {
 		expect(invalidateServerModules).not.toHaveBeenCalled();
 	});
 
-	it('leaves an entry-watcher-owned config module out of invalidation batches', async () => {
+	it("restarts for an edit to a module of the server entry's graph, which the dev graph cannot swap", async () => {
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
+		const helper = path.resolve('/test/project/src/lib/state.server.ts');
+		requireAppRuntime(appConfig).devServerGraph = {
+			restartsOn: (filePath: string) => filePath === helper,
+		} as never;
 		const service = new DevelopmentInvalidationService(appConfig);
-		const configPath = appConfig.absolutePaths.config;
-		const context = { entryWatcherOwnsConfig: true };
 
-		expect(service.planFileChange(configPath, context)).toMatchObject({
-			category: 'entry-watched-config',
-			invalidateServerModules: false,
-			refreshRoutes: false,
-			reloadBrowser: false,
-			delegateToHmr: false,
-			processorHandledAsset: false,
-		});
-
-		await expect(
-			service.applyDevFileChanges({ changed: [configPath], created: [], deleted: [] }, context),
-		).resolves.toMatchObject({
-			files: [],
-			invalidateServerModules: false,
-			refreshRoutes: false,
-			reloadBrowser: false,
-			delegateToHmr: false,
+		expect(service.planFileChange(helper)).toMatchObject({ category: 'runtime-restart' });
+		expect(service.planFileChange(path.resolve('/test/project/src/lib/label.server.ts'))).toMatchObject({
+			category: 'source',
 		});
 	});
 
@@ -278,6 +255,142 @@ describe('DevelopmentInvalidationService', () => {
 			invalidateServerModules: true,
 			reloadBrowser: false,
 			delegateToHmr: true,
+		});
+	});
+
+	describe('a source an island module and a server-only route both read', () => {
+		const island = path.resolve('/test/project/src/components/counter.tsx');
+		const islandPage = path.resolve('/test/project/src/pages/islands.kita.tsx');
+		const staticPage = path.resolve('/test/project/src/pages/static.kita.tsx');
+		const reactPage = path.resolve('/test/project/src/pages/index.tsx');
+		const htmlTemplate = path.resolve('/test/project/src/includes/html.tsx');
+		const kitaPage = { integrationName: 'kitajs', componentFile: islandPage };
+		const staticReact = (componentFile?: string) => ({ integrationName: 'react', componentFile });
+		const panel = path.resolve('/test/project/src/components/panel.tsx');
+
+		async function createService(readers: readonly string[] = [islandPage, staticPage]) {
+			const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
+			appConfig.integrations = [
+				createMockIntegrationPlugin({ name: 'react', extensions: ['.tsx'] }),
+				createMockIntegrationPlugin({ name: 'kitajs', extensions: ['.kita.tsx'] }),
+			];
+			appConfig.absolutePaths.htmlTemplatePath = htmlTemplate;
+			const runtime = requireAppRuntime(appConfig);
+			for (const reader of readers) {
+				runtime.buildInputIndex.register({ consumer: 'server-route-module', key: reader }, [reader, island]);
+			}
+			if (!readers.includes(htmlTemplate)) {
+				runtime.buildInputIndex.register({ consumer: 'server-route-module', key: htmlTemplate }, [
+					htmlTemplate,
+				]);
+			}
+			runtime.buildInputIndex.register({ consumer: 'entrypoint', key: island }, [island]);
+			return {
+				service: new DevelopmentInvalidationService(appConfig),
+				renders: runtime.staticComponentRenders,
+				inputIndex: runtime.buildInputIndex,
+			};
+		}
+
+		const inPlace = { appliesInPlaceOnForeignPages: () => true };
+
+		it('leaves it to HMR when its Integration applies it in place and no route that rendered showed a Component of that Integration as static HTML', async () => {
+			const { service, renders } = await createService();
+			renders.record(islandPage, [kitaPage]);
+
+			expect(service.planFileChange(island, inPlace)).toMatchObject({
+				reloadBrowser: false,
+				delegateToHmr: true,
+			});
+		});
+
+		it('reloads when a route that reads it showed a Component of its Integration as static HTML', async () => {
+			const { service, renders } = await createService();
+			renders.record(islandPage, [kitaPage]);
+			renders.record(staticPage, [kitaPage, staticReact(panel)]);
+
+			expect(service.planFileChange(island, inPlace).reloadBrowser).toBe(true);
+		});
+
+		it('ignores a static Component whose own recorded closure does not read it, such as the Html template', async () => {
+			const { service, renders } = await createService();
+			renders.record(islandPage, [kitaPage, staticReact(htmlTemplate)]);
+
+			expect(service.planFileChange(island, inPlace).reloadBrowser).toBe(false);
+		});
+
+		it('reloads when the Html template reads it, since every route renders the template', async () => {
+			const { service, renders } = await createService([htmlTemplate]);
+			renders.record(islandPage, [kitaPage]);
+
+			expect(service.planFileChange(island, inPlace).reloadBrowser).toBe(true);
+		});
+
+		it('reloads when a route of its own Integration that reads it rendered, as all of its HTML is static', async () => {
+			const { service, renders } = await createService([reactPage, islandPage]);
+			renders.record(islandPage, [kitaPage]);
+
+			expect(service.planFileChange(island, inPlace).reloadBrowser).toBe(false);
+
+			renders.record(reactPage, []);
+			expect(service.planFileChange(island, inPlace).reloadBrowser).toBe(true);
+		});
+
+		it('reloads when a route that reads it rendered in another thread, whose Components are unknown', async () => {
+			const { service, renders } = await createService();
+			renders.record(islandPage, null);
+
+			expect(service.planFileChange(island, inPlace).reloadBrowser).toBe(true);
+		});
+
+		it('reloads when its Integration cannot apply it in place, or no Integration answers', async () => {
+			const { service } = await createService();
+
+			expect(service.planFileChange(island, { appliesInPlaceOnForeignPages: () => false }).reloadBrowser).toBe(
+				true,
+			);
+			expect(service.planFileChange(island).reloadBrowser).toBe(true);
+		});
+
+		it('keeps every static Component a route showed, and an unknown render, across later renders without them', async () => {
+			const { service, renders } = await createService();
+			renders.record(staticPage, [staticReact(panel)]);
+			renders.record(staticPage, [kitaPage]);
+
+			expect(service.planFileChange(island, inPlace).reloadBrowser).toBe(true);
+
+			const islandOnly = await createService([islandPage]);
+			islandOnly.renders.record(islandPage, null);
+			islandOnly.renders.record(islandPage, [kitaPage]);
+			expect(islandOnly.service.planFileChange(island, inPlace).reloadBrowser).toBe(true);
+		});
+	});
+
+	it('leaves a source to HMR when every server route that reads it is a module the browser loads too', async () => {
+		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
+		const service = new DevelopmentInvalidationService(appConfig);
+		const pageModule = path.resolve('/test/project/src/pages/index.tsx');
+		const serverPage = path.resolve('/test/project/src/pages/about.kita.tsx');
+		const component = path.resolve('/test/project/src/components/clicker.tsx');
+		const sharedComponent = path.resolve('/test/project/src/components/shared.tsx');
+		const inputIndex = requireAppRuntime(appConfig).buildInputIndex;
+		inputIndex.register({ consumer: 'server-route-module', key: pageModule }, [
+			pageModule,
+			component,
+			sharedComponent,
+		]);
+		inputIndex.register({ consumer: 'entrypoint', key: pageModule }, [pageModule, component, sharedComponent]);
+		inputIndex.register({ consumer: 'server-route-module', key: serverPage }, [serverPage, sharedComponent]);
+
+		expect(service.planFileChange(component)).toMatchObject({
+			category: 'source',
+			invalidateServerModules: true,
+			reloadBrowser: false,
+			delegateToHmr: true,
+		});
+		expect(service.planFileChange(sharedComponent)).toMatchObject({
+			category: 'source',
+			reloadBrowser: true,
 		});
 	});
 
@@ -447,7 +560,7 @@ describe('DevelopmentInvalidationService', () => {
 
 		expect(moduleLoader.getDevelopmentGeneration()).toBe(0);
 
-		service.invalidateServerModules();
+		service.invalidateServerModules([]);
 		expect(moduleLoader.getDevelopmentGeneration()).toBe(1);
 	});
 
@@ -553,7 +666,7 @@ describe('DevelopmentInvalidationService', () => {
 				}),
 			).toMatchObject({ outputPath });
 
-			service.invalidateServerModules();
+			service.invalidateServerModules([]);
 			expect(
 				cache.lookup({
 					filePath,
@@ -779,8 +892,8 @@ describe('DevelopmentInvalidationService', () => {
 			};
 		};
 
-		await pageCache.getOrCreate('/affected', 'static', renderAffected);
-		await pageCache.getOrCreate('/unrelated', 'static', renderUnrelated);
+		await pageCache.getOrCreate('/affected', renderAffected);
+		await pageCache.getOrCreate('/unrelated', renderUnrelated);
 
 		await service.applyDevFileChanges({
 			changed: [changedSource],
@@ -788,8 +901,8 @@ describe('DevelopmentInvalidationService', () => {
 			deleted: [],
 		});
 
-		await pageCache.getOrCreate('/affected', 'static', renderAffected);
-		await pageCache.getOrCreate('/unrelated', 'static', renderUnrelated);
+		await pageCache.getOrCreate('/affected', renderAffected);
+		await pageCache.getOrCreate('/unrelated', renderUnrelated);
 
 		expect(clearHtml).not.toHaveBeenCalled();
 		expect(affectedRenders).toBe(2);
@@ -807,7 +920,7 @@ describe('DevelopmentInvalidationService', () => {
 		const service = new DevelopmentInvalidationService(appConfig);
 		let renders = 0;
 
-		await pageCache.getOrCreate('/page', 'static', async () => ({
+		await pageCache.getOrCreate('/page', async () => ({
 			html: `<p>${++renders}</p>`,
 			strategy: 'static',
 			sourceDependencyPaths: [path.resolve('/test/project/src/pages/page.tsx')],
@@ -819,7 +932,7 @@ describe('DevelopmentInvalidationService', () => {
 			deleted: [],
 		});
 
-		await pageCache.getOrCreate('/page', 'static', async () => ({
+		await pageCache.getOrCreate('/page', async () => ({
 			html: `<p>${++renders}</p>`,
 			strategy: 'static',
 			sourceDependencyPaths: [path.resolve('/test/project/src/pages/page.tsx')],

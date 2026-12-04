@@ -27,7 +27,7 @@ function packagedSources(secondCss: string): string[] {
 	const dependencies = files.map((filepath) =>
 		AssetFactory.createFileStylesheet({ filepath, attributes: { rel: 'stylesheet' } }),
 	);
-	return packagePageDependencies(dependencies, 'react', true, tempDir).map((dependency) => dependency.source);
+	return packagePageDependencies(dependencies, true).map((dependency) => dependency.source);
 }
 
 describe('packagePageDependencies stylesheets', () => {
@@ -64,7 +64,7 @@ describe('packagePageDependencies, for a CSS Module', () => {
 			AssetFactory.createFileStylesheet({ filepath, attributes: { rel: 'stylesheet' } }),
 		);
 
-		const packaged = packagePageDependencies(dependencies, 'react', true, tempDir, scoping);
+		const packaged = packagePageDependencies(dependencies, true, scoping);
 
 		expect(packaged.map((dependency) => dependency.source)).toEqual(['file', 'file', 'file']);
 	});
@@ -76,7 +76,7 @@ describe('packagePageDependencies, for a CSS Module', () => {
 			AssetFactory.createFileStylesheet({ filepath, attributes: { rel: 'stylesheet' } }),
 		);
 
-		const packaged = packagePageDependencies(dependencies, 'react', true, tempDir, scoping);
+		const packaged = packagePageDependencies(dependencies, true, scoping);
 
 		expect(packaged.map((dependency) => dependency.source)).toEqual(['content', 'file']);
 	});

@@ -15,6 +15,7 @@ import { collectPageClientPlan } from './ownership-graph/page-client-plan.ts';
 import type { PreparedComponentGraphNode } from './ownership-graph/component-graph.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import type { StaticComponentRenders } from './static-component-renders.ts';
 import type {
 	AssetDefinition,
 	AssetProcessingService,
@@ -41,6 +42,7 @@ import { MissingProductionServerModuleError } from '../../build/server/server-mo
 import {
 	TestIntegrationRenderer,
 	createMockAppConfig,
+	createEnabledHmrManager,
 	createMockIntegrationPlugin,
 	declaredPage,
 	testAppConfig,
@@ -535,14 +537,14 @@ describe('IntegrationRenderer', () => {
 		};
 		const dependency: AssetDefinition = {
 			kind: 'script',
-			source: 'content',
-			content: 'window.lazyTemplate = true;',
+			source: 'file',
+			filepath: path.resolve('/app/components/lazy-template.script.ts'),
 			name: 'lazy-template',
 		};
 		const otherDependency: AssetDefinition = {
 			kind: 'script',
-			source: 'content',
-			content: 'window.otherTemplate = true;',
+			source: 'file',
+			filepath: path.resolve('/app/components/other-template.script.ts'),
 			name: 'other-template',
 		};
 		const builtAsset = { kind: 'script', srcUrl: '/assets/template-client.js' } as ProcessedAsset;
@@ -981,6 +983,83 @@ describe('IntegrationRenderer', () => {
 		expect(nestedHasPage).toBe(true);
 	});
 
+	describe('static Component renders', () => {
+		const file = path.resolve('/app/pages/static-and-island.tsx');
+		const staticFile = 'components/static.tsx';
+
+		function createRecordingRenderer(hmr: boolean) {
+			const appConfig = createMockAppConfig();
+			if (hmr) requireAppRuntime(appConfig).hmr = createEnabledHmrManager();
+			const Page = (() => 'page') as EcoComponent;
+			Page.config = { identity: { id: 'page', file, integration: 'test-renderer' } };
+			const Static = (() => '<p>static</p>') as EcoComponent;
+			Static.config = { identity: { id: 'static', file: staticFile, integration: 'islands' } };
+			const renderer = new TestIntegrationRenderer({
+				appConfig,
+				assetProcessingService: testAssetService,
+				hooks: {
+					renderComponent: async (input) => ({
+						html: '<b>island</b>',
+						canAttachAttributes: true,
+						integrationName: 'islands',
+						...(input.props.island ? { rootAttributes: { 'data-eco-island': '' } } : {}),
+					}),
+				},
+			});
+			renderer.PageModule = { default: Page };
+			renderer.HtmlTemplate = (() => 'html') as EcoComponent<HtmlTemplateProps>;
+			const renderStatic = (props: Record<string, unknown>) => {
+				renderer.RenderBodyFactory = async () => {
+					await renderer.renderComponent({ component: Static, props });
+					return '<html><body>ok</body></html>';
+				};
+			};
+			return { renderer, Static, renderStatic, renders: requireAppRuntime(appConfig).staticComponentRenders };
+		}
+
+		function staticFilesOf(renders: StaticComponentRenders, routeFile: string): Array<string | undefined> {
+			const files: Array<string | undefined> = [];
+			renders.rendersStatically(routeFile, 'islands', (componentFile) => {
+				files.push(componentFile);
+				return false;
+			});
+			return files;
+		}
+
+		it('records the Components a route showed as static HTML, and not an Island Host, by file under rootDir', async () => {
+			const { renderer, renderStatic, renders } = createRecordingRenderer(true);
+
+			renderStatic({ island: true });
+			await renderer.execute({ file, params: {}, query: {} });
+			expect(renders.rendered(file)).toBe(true);
+			expect(staticFilesOf(renders, file)).toEqual([]);
+
+			renderStatic({});
+			await renderer.execute({ file, params: { slug: 'b' }, query: {} });
+			expect(staticFilesOf(renders, file)).toEqual([path.resolve('/app', staticFile)]);
+		});
+
+		it('records nothing while HMR does not run', async () => {
+			const { renderer, renderStatic, renders } = createRecordingRenderer(false);
+
+			renderStatic({});
+			await renderer.execute({ file, params: {}, query: {} });
+
+			expect(renders.rendered(file)).toBe(false);
+		});
+
+		it('records a partial explicit view under its file', async () => {
+			const { renderer, renders } = createRecordingRenderer(true);
+			const View = (() => '<div>fragment</div>') as EcoComponent<Record<string, never>>;
+			View.config = { identity: { id: 'view', file: 'views/fragment.tsx', integration: 'test-renderer' } };
+
+			await renderer.renderExplicitView(View, {}, { partial: true });
+
+			const viewFile = path.resolve('/app/views/fragment.tsx');
+			expect(staticFilesOf(renders, viewFile)).toEqual([viewFile]);
+		});
+	});
+
 	it('keeps a separate client plan for each finished route render and an explicit view', async () => {
 		const seen = new Set<string>();
 		const declare = (file: string) => {
@@ -1211,7 +1290,7 @@ describe('IntegrationRenderer', () => {
 		);
 	});
 
-	it('resolves resolveDependencies modules through file-scoped dependency roots', async () => {
+	it('resolves resolveDependencies scripts through file-scoped dependency roots', async () => {
 		const assetProcessingIntegration = { name: 'declarative-renderer' };
 		const processDependencies = vi.fn(async (dependencies: Array<{ content?: string; name?: string }>) =>
 			dependencies.map((dependency) => ({
@@ -1224,7 +1303,7 @@ describe('IntegrationRenderer', () => {
 		let renderOptions: IntegrationRendererRenderOptions<EcoPagesElement> | undefined;
 		const Page = (() => 'Page') as EcoPageComponent<any>;
 		Page.resolveDependencies = async () => ({
-			modules: ['react-aria-components{Table}'],
+			scripts: ['./table.script.ts'],
 		});
 		const renderer = new (class extends IntegrationRenderer<EcoPagesElement> {
 			name = 'declarative-renderer';
@@ -1256,14 +1335,14 @@ describe('IntegrationRenderer', () => {
 			expect.arrayContaining([
 				expect.objectContaining({
 					kind: 'script',
-					source: 'content',
-					content: expect.stringContaining('react-aria-components'),
+					source: 'file',
+					filepath: path.resolve('/app/pages/table.script.ts'),
 				}),
 			]),
 			assetProcessingIntegration,
 		);
 		expect(renderOptions?.pagePackage?.pageBrowserGraph?.entryAssets).toEqual([
-			{ kind: 'script', inline: true, content: expect.stringContaining('react-aria-components') },
+			{ kind: 'script', inline: true, content: 'module' },
 		]);
 	});
 
@@ -2190,7 +2269,7 @@ describe('IntegrationRenderer', () => {
 				vi.spyOn(console, 'warn').mockImplementation(() => {});
 				const { imports, renderer, Page, appConfig } = createPreloadingApp('lit');
 				const reportBuildError = vi.fn();
-				const hmr: Partial<IHmrManager> = { reportBuildError };
+				const hmr: Partial<IHmrManager> = { reportBuildError, invalidateCompiledModules: vi.fn() };
 				const runtime = requireAppRuntime(appConfig);
 				runtime.hmr = hmr as IHmrManager;
 				runtime.staticGenerationActive = staticGenerationActive;

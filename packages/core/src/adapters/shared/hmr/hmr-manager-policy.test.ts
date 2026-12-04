@@ -9,22 +9,21 @@ import { createTempRoot, startHmrManagerAt, writeSourceFile } from './hmr-manage
  * Covers the concrete manager's runtime failure and missing-file policy.
  */
 
-test('HmrManager disables HMR instead of throwing when runtime bundle generation crashes', async () => {
+test('HmrManager disables HMR instead of throwing when the HMR client fails to build', async () => {
 	const { manager } = await startHmrManagerAt(createTempRoot('ecopages-hmr-runtime-failure'));
 	manager.setEnabled(true);
 	const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-	let runtimeEntrypoint: string | undefined;
-	vi.spyOn(BrowserBundleService.prototype, 'bundle').mockImplementationOnce(async (options) => {
-		runtimeEntrypoint = Object.values(options.entrypoints)[0];
+	const entrypoints: string[] = [];
+	vi.spyOn(BrowserBundleService.prototype, 'bundle').mockImplementation(async (options) => {
+		entrypoints.push(...Object.values(options.entrypoints));
 		throw new Error('Unexpected end of JSON input');
 	});
 
 	await assert.doesNotReject(() => manager.ensureRuntimeReady());
 
 	assert.equal(manager.isEnabled(), false);
-	assert.equal(runtimeEntrypoint, path.fromFileUrl(import.meta.resolve('@ecopages/core/hmr/client/hmr-runtime')));
-	assert.equal(runtimeEntrypoint?.includes(`/.eco/hmr/client/`), false);
-	assert.match(errorSpy.mock.calls.flat().join(' '), /Failed to build runtime script; continuing with HMR disabled/);
+	assert.ok(entrypoints.includes(path.fromFileUrl(import.meta.resolve('@ecopages/core/hmr/client/hmr-runtime'))));
+	assert.match(errorSpy.mock.calls.flat().join(' '), /Failed to build the HMR client; continuing with HMR disabled/);
 });
 
 test('HmrManager skips a change to a registered file that was removed', async () => {

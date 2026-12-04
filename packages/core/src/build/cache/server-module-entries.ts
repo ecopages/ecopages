@@ -3,7 +3,6 @@ import { fileSystem } from '@ecopages/file-system';
 import { findIntegrationForFile } from '../../plugins/find-integration-for-file.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type { ErrorPageLoaders, StaticRoute, ViewLoader } from '../../types/contracts.ts';
-import { getImportedViewPaths } from '../server/imported-view-plugin.ts';
 
 export type ServerModuleEntryRouteSource = {
 	templateRoutes: readonly { filePath: string }[];
@@ -39,7 +38,8 @@ function addViewLoader(entries: Set<string>, loader: ViewLoader | undefined): vo
  * Processor `listProductionServerModuleEntries()` files, such as generated content
  * collection modules, join the same map so production start can import them without
  * calling Processor `setup()`. A Layout is not an entry: the Page that passes it as `eco.page({ layout })` uses
- * it, so it is bundled once with that Page and keeps its exports. Views imported into the server entry (`ctx.render`, `ctx.renderPartial`) are recorded by the imported-view plugin during that bundle.
+ * it, so it is bundled once with that Page and keeps its exports. Views the server entry imports join the graph
+ * through the View Reference plugin of the same build.
  */
 export function collectServerModuleEntries(options: {
 	appConfig: EcoPagesAppConfig;
@@ -62,10 +62,6 @@ export function collectServerModuleEntries(options: {
 
 	for (const loader of Object.values(options.errorPageLoaders ?? {})) {
 		addViewLoader(entries, loader);
-	}
-
-	for (const filePath of getImportedViewPaths(appConfig)) {
-		addExistingPath(entries, filePath);
 	}
 
 	for (const processor of appConfig.processors.values()) {

@@ -12,7 +12,8 @@ import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { ProjectWatcher } from '../../watchers/project-watcher.ts';
 import type { NodeServerAdapterParams } from './server-adapter.ts';
 import { NodeServerAdapter } from './server-adapter.ts';
-import { NodeClientAbortError, NodeHttpRequestBridge } from './http-request-bridge.ts';
+import { ClientAbortError } from '../shared/http/client-abort-error.ts';
+import { NodeHttpRequestBridge } from './http-request-bridge.ts';
 import { NodeRuntimeHost } from './runtime-host.ts';
 import { Processor } from '../../plugins/processor.ts';
 import { HtmlPagesPlugin } from '../../html-pages/html-pages.plugin.ts';
@@ -47,9 +48,13 @@ const devRuntime = vi.hoisted(() => ({
 	hmrManager: {
 		setEnabled: () => undefined,
 		ensureRuntimeReady: async () => undefined,
-		sendPendingBuildErrors: (_ws: unknown) => undefined,
+		greetClient: (_ws: unknown, _pageVersion: string | null) => undefined,
 		isEnabled: () => true,
 		stop: () => undefined,
+		warmupBrowserGraph: async () => undefined,
+		invalidateCompiledModules: () => undefined,
+		markFilesChanged: () => undefined,
+		broadcast: () => undefined,
 	},
 }));
 
@@ -187,6 +192,21 @@ describe('NodeServerAdapter', () => {
 		vi.restoreAllMocks();
 	});
 
+	it('hands the trustProxy option of the config to the server options', async () => {
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-trust-proxy-')));
+		const trusting = makeNodeServerAdapter({
+			appConfig: await finalizeEcoPagesConfig({ rootDir, trustProxy: true }),
+			options: { watch: false },
+		});
+		const defaulting = makeNodeServerAdapter({
+			appConfig: await finalizeEcoPagesConfig({ rootDir }),
+			options: { watch: false },
+		});
+
+		expect(trusting.getServerOptions().trustProxy).toBe(true);
+		expect(defaulting.getServerOptions().trustProxy).toBeUndefined();
+	});
+
 	it('adds configured headers to matching responses and keeps the handler headers', async () => {
 		const appConfig = await finalizeEcoPagesConfig({
 			rootDir: path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-response-headers-'))),
@@ -217,7 +237,7 @@ describe('NodeServerAdapter', () => {
 	it('returns 499 for normalized client aborts', async () => {
 		const adapter = makeNodeServerAdapter({ options: { watch: false } });
 		adapter.setReadyForTest();
-		vi.spyOn(ServerRequestPipeline.prototype, 'handleSharedRequest').mockRejectedValue(new NodeClientAbortError());
+		vi.spyOn(ServerRequestPipeline.prototype, 'handleSharedRequest').mockRejectedValue(new ClientAbortError());
 
 		const response = await adapter.handleRequest(new Request('http://localhost:3000/upload'));
 
@@ -818,7 +838,7 @@ describe('NodeServerAdapter', () => {
 			}
 		});
 
-		it('sends pending build errors to an HMR socket right after subscribing it', async () => {
+		it('greets an HMR socket with the vendor graph version of its page right after subscribing it', async () => {
 			const wiringDone = new Error('stop after upgrade wiring');
 			upgrades.attach.mockImplementationOnce(() => {
 				throw wiringDone;
@@ -827,21 +847,19 @@ describe('NodeServerAdapter', () => {
 			vi.spyOn(devRuntime.bridge, 'subscribe').mockImplementation(() => {
 				calls.push('subscribe');
 			});
-			const sendPendingBuildErrors = vi
-				.spyOn(devRuntime.hmrManager, 'sendPendingBuildErrors')
-				.mockImplementation(() => {
-					calls.push('sendPendingBuildErrors');
-				});
+			const greetClient = vi.spyOn(devRuntime.hmrManager, 'greetClient').mockImplementation(() => {
+				calls.push('greetClient');
+			});
 			const adapter = makeNodeServerAdapter({ options: { watch: true } });
 			await expect(adapter.completeInitialization(server)).rejects.toBe(wiringDone);
 			const { preflight } = upgrades.attach.mock.calls[0][1] as {
 				preflight: (req: { url: string }, socket: unknown, head: unknown) => boolean;
 			};
 
-			expect(preflight({ url: '/_hmr' }, {}, Buffer.alloc(0))).toBe(true);
+			expect(preflight({ url: '/_hmr?vendorGraph=abc.2' }, {}, Buffer.alloc(0))).toBe(true);
 
-			expect(calls).toEqual(['subscribe', 'sendPendingBuildErrors']);
-			expect(sendPendingBuildErrors).toHaveBeenCalledWith(devRuntime.socket);
+			expect(calls).toEqual(['subscribe', 'greetClient']);
+			expect(greetClient).toHaveBeenCalledWith(devRuntime.socket, 'abc.2');
 		});
 	});
 

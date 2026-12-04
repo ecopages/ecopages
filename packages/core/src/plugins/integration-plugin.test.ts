@@ -131,7 +131,10 @@ describe('IntegrationPlugin', () => {
 			registerDevTransformContributor: vi.fn(),
 			registerEntrypoint: vi.fn(),
 			registerScriptEntrypoint: vi.fn(),
-			rewriteModuleImports: vi.fn(),
+			invalidateCompiledModules: vi.fn(),
+			markFilesChanged: vi.fn(),
+			registerEntrypoints: vi.fn(),
+			resolveModuleUrl: vi.fn(),
 			setEnabled: vi.fn(),
 			stop: vi.fn(),
 			isEnabled: vi.fn(() => true),
@@ -144,6 +147,7 @@ describe('IntegrationPlugin', () => {
 			getDefaultContext: vi.fn(),
 			handleFileChanges: vi.fn(),
 			reportBuildError: vi.fn(),
+			appliesInPlaceOnForeignPages: vi.fn(() => false),
 		} satisfies IHmrManager;
 		const strategy = { matches: vi.fn(() => false), process: vi.fn(), priority: 10, type: 'integration' } as any;
 		const pluginWithStrategy = new (class extends TestIntegrationPlugin {

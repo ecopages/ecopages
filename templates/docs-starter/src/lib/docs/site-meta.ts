@@ -5,7 +5,7 @@
  * Mirrored from `apps/docs/src/lib/docs/site-meta.ts` on purpose:
  * the starter must stay self-contained, so this module is kept in sync rather than shared.
  */
-import { getDocsLlmUrlFromPathname } from './docs-llm-url';
+import type { PageMetadataProps } from '@ecopages/core';
 
 export const ECOPAGES_GITHUB = 'https://github.com/ecopages/ecopages';
 export const DEFAULT_OG_IMAGE_PATH = '/assets/images/default-og.png';
@@ -75,6 +75,8 @@ export function ogTypeForPathname(pathname: string | undefined): 'website' | 'ar
 	return pathname.startsWith('/docs/') ? 'article' : 'website';
 }
 
+export type DocsPageMetadata = PageMetadataProps & { markdownTwin?: boolean };
+
 export type DocsPageHeadLinks = {
 	canonical: string | null;
 	markdownAlternate: string | null;
@@ -83,15 +85,20 @@ export type DocsPageHeadLinks = {
 /**
  * Canonical and Markdown alternate URLs emitted in docs HTML `<head>`.
  */
-export function docsPageHeadLinks(pathname: string | undefined, origin?: string): DocsPageHeadLinks {
+export function docsPageHeadLinks(
+	pathname: string | undefined,
+	origin?: string,
+	markdownTwin = true,
+): DocsPageHeadLinks {
 	if (!pathname) {
 		return { canonical: null, markdownAlternate: null };
 	}
 
-	const llmPath = getDocsLlmUrlFromPathname(pathname);
+	const docsPath = pathname.replace(/\/+$/u, '');
+	const hasMarkdown = markdownTwin && /^\/docs\/[^/]+\/[^/]+/u.test(docsPath);
 	return {
 		canonical: absoluteUrl(pathname, origin),
-		markdownAlternate: llmPath ? absoluteUrl(llmPath, origin) : null,
+		markdownAlternate: hasMarkdown ? absoluteUrl(`${docsPath}.md`, origin) : null,
 	};
 }
 

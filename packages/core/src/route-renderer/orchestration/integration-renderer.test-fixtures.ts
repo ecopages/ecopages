@@ -13,6 +13,7 @@ import type {
 	RouteRendererBody,
 	EcoComponent,
 	HtmlTemplateProps,
+	IHmrManager,
 } from '../../types/contracts.ts';
 
 /**
@@ -142,4 +143,31 @@ export class TestIntegrationRenderer extends IntegrationRenderer<EcoPagesElement
 	}): HtmlDocumentContribution[] | undefined {
 		return this.HtmlContributions;
 	}
+}
+
+/** An HMR manager that reports itself enabled and does nothing else, for renders that record what HMR reads. */
+export function createEnabledHmrManager(): IHmrManager {
+	return {
+		registerStrategy: vi.fn(),
+		registerDevTransformContributor: vi.fn(),
+		registerEntrypoint: vi.fn(),
+		registerScriptEntrypoint: vi.fn(),
+		invalidateCompiledModules: vi.fn(),
+		markFilesChanged: vi.fn(),
+		registerEntrypoints: vi.fn(),
+		resolveModuleUrl: vi.fn(),
+		setEnabled: vi.fn(),
+		stop: vi.fn(),
+		isEnabled: () => true,
+		broadcast: vi.fn(),
+		getWatchedFiles: () => new Map(),
+		getRegisteredEntrypoints: () => new Map(),
+		tryHandleDevClientRequest: async () => null,
+		tryHandleAssetRequest: () => null,
+		injectDevClientRuntimes: async (response: Response) => response,
+		getDefaultContext: vi.fn(),
+		handleFileChanges: vi.fn(),
+		reportBuildError: vi.fn(),
+		appliesInPlaceOnForeignPages: () => false,
+	};
 }

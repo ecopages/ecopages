@@ -21,11 +21,13 @@ import type { DevelopmentInvalidationService } from '../../dev/invalidation/deve
 export class TemplateSourceHmrStrategy extends HmrStrategy {
 	override readonly type = HmrStrategyType.FALLBACK;
 
-	constructor(
-		private readonly invalidationService: DevelopmentInvalidationService,
-		private readonly context: HmrRegisteredEntrypointsContext,
-	) {
+	private readonly invalidationService: DevelopmentInvalidationService;
+	private readonly context: HmrRegisteredEntrypointsContext;
+
+	constructor(invalidationService: DevelopmentInvalidationService, context: HmrRegisteredEntrypointsContext) {
 		super();
+		this.invalidationService = invalidationService;
+		this.context = context;
 	}
 
 	matches(filePath: string): boolean {

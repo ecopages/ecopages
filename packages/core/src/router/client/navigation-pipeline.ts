@@ -20,6 +20,7 @@ export {
 export {
 	activatePreparedNavigationScripts,
 	prepareNavigationHead,
+	recordServerHead,
 	type NavigationHeadUpdate,
 } from './navigation-head.ts';
 export { isSamePageHref, shouldPrefetchLink } from './link-navigation-policy.ts';

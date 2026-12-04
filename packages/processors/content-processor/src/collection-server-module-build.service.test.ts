@@ -28,7 +28,7 @@ function attachCollectionTestRuntime(
 	buildQueue: BuildExecutor,
 ): ProcessorContext['config'] {
 	appConfig.appRuntime = {
-		buildManifest: { server: [], browser: [] },
+		buildManifest: { server: [], browser: [], processorPlugins: new Map() },
 		buildQueue: buildQueue as BuildQueue,
 		moduleLoader: { getDevelopmentGeneration: () => generation },
 		requestPipelineMetrics: createRequestPipelineMetricsState(),

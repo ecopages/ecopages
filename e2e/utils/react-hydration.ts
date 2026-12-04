@@ -17,7 +17,8 @@ export async function waitForReactHydration(element: Locator): Promise<void> {
  * Collects the uncaught errors React page hydration reports, and returns a function that waits until it handled one.
  *
  * @remarks
- * Page hydration reports the error, then puts the server HTML back on a microtask. In production it releases the
+ * Page hydration reports the error, then puts the server HTML back on a microtask of the same task, so the server
+ * HTML is back before the test sees the report. In production it releases the
  * page root; under `ecopages dev` it keeps the root for the update that brings a fix. The report, not the root,
  * therefore shows the error was handled in both. Call it before the page loads.
  */
@@ -28,6 +29,5 @@ export function watchUncaughtPageErrors(page: Page): () => Promise<void> {
 	});
 	return async () => {
 		await expect.poll(() => reports.length).toBeGreaterThan(0);
-		await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
 	};
 }

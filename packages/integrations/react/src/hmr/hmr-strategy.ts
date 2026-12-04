@@ -245,16 +245,16 @@ export class ReactHmrStrategy extends HmrStrategy {
 
 	/**
 	 * @remarks
-	 * A module React owns, other than MDX, compiles with React Refresh, unless React Refresh cannot run
-	 * ({@link usesReactRefresh}). Only a refresh candidate registers a refresh handler, since only an edit to one
-	 * is sent as an update of its own module ({@link isRefreshCandidate}); a handler on a Page could only decline.
-	 * A module of another Integration that React compiles only in its boundary variant keeps its own JSX.
+	 * Only a refresh candidate compiles with React Refresh ({@link isRefreshCandidate}), unless React Refresh cannot
+	 * run ({@link usesReactRefresh}): only an edit to one is sent as an update of its own module. A Page or a Layout
+	 * takes the Page update, which renders its new version without a refresh, so a refresh handler there could only
+	 * decline and its registrations would serve nothing. A module of another Integration that React compiles only in
+	 * its boundary variant keeps its own JSX.
 	 */
 	async createDevTransformPlugins(sourcePath: string, _variant?: string): Promise<EcoBuildPlugin[]> {
-		const refresh = usesReactRefresh() && !sourcePath.endsWith('.mdx') && this.isReactEntrypoint(sourcePath);
 		return buildReactDevTransformPlugins(this.getDevTransformPluginOptions(), {
 			sourcePath,
-			...(refresh && { refresh: { acceptsUpdates: this.isRefreshCandidate(path.resolve(sourcePath)) } }),
+			refresh: usesReactRefresh() && this.isRefreshCandidate(path.resolve(sourcePath)),
 		});
 	}
 

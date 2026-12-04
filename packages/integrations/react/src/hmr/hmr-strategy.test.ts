@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { path } from '@ecopages/file-system/path';
 import { ReactHmrStrategy } from './hmr-strategy.ts';
 import { HmrPageMetadataCache } from './page-metadata-cache.ts';
-import type { ClientBridgeEvent, DefaultHmrContext, EcoBuildPluginBuilder } from '@ecopages/core/integration';
+import type { ClientBridgeEvent, DefaultHmrContext } from '@ecopages/core/integration';
 
 function devTransformPageUrl(relativeJsPath: string): string {
 	return `/assets/__eco_dev__/pages/${relativeJsPath}`;
@@ -258,29 +258,16 @@ describe('ReactHmrStrategy', () => {
 			}
 		});
 
-		it('compiles a Page and a Layout with React Refresh registrations but without a refresh handler, since no refresh update reaches them', async () => {
+		it('compiles a component with React Refresh, but not a Page or a Layout, which take the Page update', async () => {
 			const strategy = createStrategy({});
-			const component = path.resolve('/tmp/src/components/clicker.tsx');
-			const compile = async (sourcePath: string) => {
-				const plugin = (await strategy.createDevTransformPlugins(sourcePath)).find(
-					(candidate) => candidate.name === 'ecopages-react-refresh',
-				);
-				let transform: Parameters<EcoBuildPluginBuilder['transform']>[1] | undefined;
-				await plugin!.setup({
-					transform: (_options: unknown, callback: typeof transform) => {
-						transform = callback;
-					},
-				} as unknown as EcoBuildPluginBuilder);
-				const result = await transform!('export function View() { return <p />; }\n', sourcePath);
-				return typeof result === 'string' ? result : result?.code;
-			};
+			const pluginNames = async (sourcePath: string) =>
+				(await strategy.createDevTransformPlugins(sourcePath)).map((plugin) => plugin.name);
 
-			expect(await compile(component)).toContain('__ecoRefreshAccept(import.meta.url)');
-			for (const sourcePath of [pageEntrypoint, shell]) {
-				const code = await compile(sourcePath);
-				expect(code).toContain('__ecoRefreshReg(_c, "View")');
-				expect(code).not.toContain('__ecoRefreshAccept');
-			}
+			expect(await pluginNames(path.resolve('/tmp/src/components/clicker.tsx'))).toContain(
+				'ecopages-react-refresh',
+			);
+			expect(await pluginNames(pageEntrypoint)).not.toContain('ecopages-react-refresh');
+			expect(await pluginNames(shell)).not.toContain('ecopages-react-refresh');
 		});
 
 		it('does not treat a file in a pages folder as a Page unless the Route Registry holds it', async () => {

@@ -10,7 +10,7 @@ type TransformCallback = Parameters<EcoBuildPluginBuilder['transform']>[1];
 /** Returns the transform the plugin registers for the module at `sourcePath`. */
 async function getTransform(sourcePath: string): Promise<TransformCallback> {
 	let transform: TransformCallback | undefined;
-	await createReactRefreshPlugin(sourcePath, { acceptsUpdates: true }).setup({
+	await createReactRefreshPlugin(sourcePath).setup({
 		transform: (_options: unknown, callback: TransformCallback) => {
 			transform = callback;
 		},

@@ -16,6 +16,7 @@ import { DEFAULT_ECOPAGES_WORK_DIR } from '../constants.ts';
 import { createAppRuntime } from '../config/assembly/app-runtime.ts';
 import { StaticSiteGenerator } from './static-site-generator.ts';
 import { appLogger } from '../global/app-logger.ts';
+import { contentHash } from '../utils/content-hash.ts';
 import {
 	TestIntegrationRenderer,
 	testAssetService,
@@ -71,6 +72,31 @@ describe('StaticSiteGenerator production export', () => {
 		fileSystem.ensureDir = originalEnsureDir;
 		fileSystem.write = originalWrite;
 		vi.restoreAllMocks();
+	});
+
+	test('stamps the exported default error documents even in a build with no Pages', async () => {
+		writes.length = 0;
+		fileSystem.ensureDir = () => {};
+		fileSystem.write = (filePath, contents) => writes.push({ filePath, contents });
+		vi.stubEnv('NODE_ENV', 'production');
+		const appConfig = createMockConfig();
+		await new StaticSiteGenerator({ appConfig }).run({
+			router: { listStaticGenerationRoutes: async () => [] },
+			baseUrl: appConfig.baseUrl,
+			routeRendererFactory: {
+				getPageRenderer: () => {
+					throw new Error('No Page to render');
+				},
+				getExplicitViewRenderer: () => null,
+			},
+		});
+
+		for (const status of [404, 500]) {
+			const output = writes.find(({ filePath }) => filePath === `/test/project/dist/client/${status}.html`);
+			expect(String(output?.contents).match(/<meta name="eco-browser-build"[^>]*>/g)).toEqual([
+				`<meta name="eco-browser-build" content="${contentHash('')}">`,
+			]);
+		}
 	});
 
 	test('runs props once per expanded path, includes each path in the sitemap, and prebuilds no browser graph for an endpoint route', async () => {
@@ -172,6 +198,12 @@ describe('StaticSiteGenerator production export', () => {
 				expect.objectContaining({ filePath: '/test/project/dist/client/blog/second.html' }),
 			]),
 		);
+		for (const slug of ['first', 'second']) {
+			const output = writes.find(({ filePath }) => filePath === `/test/project/dist/client/blog/${slug}.html`);
+			expect(String(output?.contents).match(/<meta name="eco-browser-build"[^>]*>/g)).toEqual([
+				`<meta name="eco-browser-build" content="${contentHash('')}">`,
+			]);
+		}
 		const sitemap = writes.find(({ filePath }) => filePath === '/test/project/dist/client/sitemap.xml');
 		expect(sitemap?.contents).toContain('<loc>https://example.com/blog/first</loc>');
 		expect(sitemap?.contents).toContain('<loc>https://example.com/blog/second</loc>');

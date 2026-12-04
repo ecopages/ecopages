@@ -468,21 +468,21 @@ describe('resolveReactNavigation', () => {
 		});
 	});
 
-	describe('when the next page was rendered at another vendor graph version', () => {
+	describe('when the next page was rendered at another browser build', () => {
 		const createVersionedPageHtml = (version: string, moduleUrl: string) =>
-			`<html><head><meta name="eco-vendor-graph" content="${version}"></head><body><script id="__ECO_PAGE_DATA__" type="application/json">${JSON.stringify(
+			`<html><head><meta name="eco-browser-build" content="${version}"></head><body><script id="__ECO_PAGE_DATA__" type="application/json">${JSON.stringify(
 				{ schemaVersion: 2, moduleUrl, props: {} },
 			)}</script></body></html>`;
 
 		beforeEach(() => {
 			const meta = document.createElement('meta');
-			meta.name = 'eco-vendor-graph';
+			meta.name = 'eco-browser-build';
 			meta.content = 'a1.1';
 			document.head.append(meta);
 		});
 
 		afterEach(() => {
-			document.head.querySelector('meta[name="eco-vendor-graph"]')?.remove();
+			document.head.querySelector('meta[name="eco-browser-build"]')?.remove();
 		});
 
 		it('uses a full navigation before loading anything of the page', async () => {

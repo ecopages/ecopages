@@ -33,14 +33,14 @@ it('connects with the vendor graph version the page was rendered at', async () =
 	vi.spyOn(console, 'log').mockImplementation(() => undefined);
 	vi.stubGlobal('WebSocket', FakeSocket);
 	const meta = document.createElement('meta');
-	meta.name = 'eco-vendor-graph';
+	meta.name = 'eco-browser-build';
 	meta.content = 'a1b2.3';
 	document.head.append(meta);
 	await import('./hmr-runtime.ts');
 
 	const url = new URL(FakeSocket.instances[0]!.url);
 	expect(url.pathname).toBe('/_hmr');
-	expect(url.searchParams.get('vendorGraph')).toBe('a1b2.3');
+	expect(url.searchParams.get('browserBuild')).toBe('a1b2.3');
 });
 
 it('shows an HMR error in the page and removes it on the next update', async () => {

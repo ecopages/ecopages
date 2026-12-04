@@ -16,6 +16,12 @@ import { defineIntegration } from '../../../plugins/define-integration.ts';
 import { StringMarkupRenderer } from '../../../route-renderer/orchestration/string-markup-renderer.ts';
 import { ServerRequestPipeline } from './server-request-pipeline.ts';
 import { appLogger } from '../../../global/app-logger.ts';
+import {
+	prebuildProductionPageBrowserGraphs,
+	restoreProductionBrowserBuild,
+} from '../../../static-site-generator/production-page-browser-graph-prebuild.ts';
+import { contentHash } from '../../../utils/content-hash.ts';
+import { setupAppRuntimeIntegrations } from '../../../build/app-build-manifest-runtime.ts';
 
 const tempRoots: string[] = [];
 
@@ -296,15 +302,32 @@ describe('ServerRequestPipeline endpoint files', () => {
 
 	async function createEndpointApp(
 		files: Record<string, string>,
-		options: { apiHandlers?: ApiHandler[]; errorHandler?: ErrorHandler; staticRoutes?: StaticRoute[] } = {},
+		options: {
+			apiHandlers?: ApiHandler[];
+			errorHandler?: ErrorHandler;
+			staticRoutes?: StaticRoute[];
+			prepareProductionBuild?: boolean;
+		} = {},
 	) {
 		const rootDir = createTempRoot('ecopages-endpoint-files');
+		if (options.prepareProductionBuild) {
+			const scope = path.join(rootDir, 'node_modules', '@ecopages');
+			fs.mkdirSync(scope, { recursive: true });
+			fs.symlinkSync(
+				path.fromFileUrl(new URL('../../../../', import.meta.url)),
+				path.join(scope, 'core'),
+				'junction',
+			);
+		}
 		for (const [file, source] of Object.entries(files)) {
 			const filePath = path.join(rootDir, 'src', 'pages', file);
 			fs.mkdirSync(path.dirname(filePath), { recursive: true });
 			fs.writeFileSync(filePath, source);
 		}
-		const appConfig = await finalizeEcoPagesConfig({ rootDir, integrations: [stringIntegration()] });
+		const appConfig = await finalizeEcoPagesConfig(
+			{ rootDir, integrations: [stringIntegration()] },
+			options.prepareProductionBuild ? { globalScriptResolution: 'browser-build' } : undefined,
+		);
 		await attachDevServerGraph(appConfig);
 		const pipeline = new ServerRequestPipeline({ appConfig, runtime: appConfig.appRuntime!, watch: false });
 		const apiHandlers = options.apiHandlers ?? [];
@@ -324,6 +347,52 @@ describe('ServerRequestPipeline endpoint files', () => {
 				}),
 		};
 	}
+
+	test.each([
+		{ name: 'a Dynamic Page', url: '/dynamic', status: 200, text: '<p>Dynamic Page</p>' },
+		{ name: 'an app.static() Page', url: '/explicit', status: 200, text: '<p>Explicit Route</p>' },
+		{ name: 'a custom error Page', url: '/missing', status: 404, text: '<p>Custom not found</p>' },
+		{ name: 'a default error Page', url: '/broken', status: 500, text: 'Something went wrong' },
+	])('uses the restored browser build for $name', async ({ url, status, text }) => {
+		vi.stubEnv('NODE_ENV', 'production');
+		vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+		const ecoPath = JSON.stringify(path.fromFileUrl(new URL('../../../eco/eco.ts', import.meta.url)));
+		const explicitPage = eco.page({ integration: 'string', render: () => '<p>Explicit Route</p>' });
+		const app = await createEndpointApp(
+			{
+				'dynamic.string.ts': `import { eco } from ${ecoPath};
+					export default eco.page({ cache: 'dynamic', render: () => '<p>Dynamic Page</p>' });`,
+				'404.string.ts': `import { eco } from ${ecoPath};
+					export default eco.page({ render: () => '<p>Custom not found</p>' });`,
+				'broken.string.ts': `import { eco } from ${ecoPath};
+					export default eco.page({ render: () => { throw new Error('test failure'); } });`,
+			},
+			{
+				prepareProductionBuild: true,
+				staticRoutes: [{ path: '/explicit', loader: async () => ({ default: explicitPage }) }],
+			},
+		);
+		const ledger = app.appConfig.appRuntime!.processedAssets;
+		await setupAppRuntimeIntegrations({ appConfig: app.appConfig });
+		await prebuildProductionPageBrowserGraphs(
+			app.appConfig,
+			['dynamic', '404', 'broken'].map((file) => ({
+				routeFile: path.join(app.rootDir, 'src/pages', `${file}.string.ts`),
+			})),
+			app.pipeline.getStaticBuildContext().routeRendererFactory,
+		);
+		ledger.clearBuildOutputs();
+		await restoreProductionBrowserBuild(app.appConfig, { seal: true });
+
+		const response = await app.fetch(url);
+		const html = await response.text();
+
+		assert.equal(response.status, status);
+		assert.ok(html.includes(text), html);
+		assert.deepEqual(html.match(/<meta name="eco-browser-build"[^>]*>/g), [
+			`<meta name="eco-browser-build" content="${contentHash('')}">`,
+		]);
+	});
 
 	test('answers a request with the handler exported for its method', async () => {
 		const app = await createEndpointApp({
@@ -428,7 +497,7 @@ describe('ServerRequestPipeline endpoint files', () => {
 			tryHandleDevClientRequest: async () => null,
 			tryHandleAssetRequest: () => null,
 			injectDevClientRuntimes: (response: Response) =>
-				injectDevClientRuntimes(response, [], { vendorGraphVersion: 'test.1' }),
+				injectDevClientRuntimes(response, [], { browserBuildId: 'test.1' }),
 		} as unknown as NonNullable<typeof app.appConfig.appRuntime>['hmr'];
 
 		const get = await app.fetch('/notes/intro.html');

@@ -13,6 +13,7 @@ import type { AssetDefinition, ScriptAsset } from './asset-processing-service/as
 import { ProcessedAssetLedger } from './asset-processing-service/processed-asset-ledger.ts';
 import { prepareAssetDependencies } from './asset-processing-service/asset-processing.service.ts';
 import type { AppRuntime } from '../config/assembly/app-runtime.ts';
+import { contentHash } from '../utils/content-hash.ts';
 
 const { bundleGroupedEntries, setPrebuiltUrls, htmlScriptPath } = vi.hoisted(() => ({
 	bundleGroupedEntries: vi.fn(),
@@ -344,6 +345,41 @@ test('buildAppBrowserClient records outputs that a build moved to another folder
 	assert.equal(restored.sourceFilepath, componentScript(movedRoot).filepath);
 	assert.doesNotMatch(JSON.stringify(ledgerOf(appConfig).serialize()), /\\/);
 	assert.ok(!JSON.stringify(ledgerOf(appConfig).serialize()).includes(rootDir));
+});
+
+test('identifies the app-wide browser build by all of its output names, independent of order', async () => {
+	const files = ['entry-hash.js', 'shared-a.js', 'shared-a.css', 'image-a.png'];
+	const build = async (names: string[]) => {
+		const appConfig = createTestAppConfig(rootDir);
+		bundleGroupedEntries.mockImplementationOnce(async (entries, { outdir }) => {
+			const outputs = names.map((name) => ({ path: path.join(outdir, name) }));
+			return {
+				success: true,
+				outputs,
+				warnings: [],
+				dependencyGraph: { entrypoints: {} },
+				entryOutputs: { [entries[0].entryName]: path.join(outdir, files[0]!) },
+				outputGraph: {},
+			} satisfies BuildSuccess;
+		});
+		await buildAppBrowserClient(appConfig, []);
+		return ledgerOf(appConfig).serialize().browserBuildId;
+	};
+
+	const identity = await build(files);
+	assert.equal(
+		identity,
+		contentHash(
+			files
+				.map((file) => `dist/client/assets/${file}`)
+				.sort()
+				.join('\0'),
+		),
+	);
+	assert.equal(await build([...files].reverse()), identity);
+	for (const file of files) {
+		assert.notEqual(await build(files.map((name) => (name === file ? `next-${name}` : name))), identity);
+	}
 });
 
 test.each<[string, NonNullable<ScriptAsset['bundleOptions']>]>([

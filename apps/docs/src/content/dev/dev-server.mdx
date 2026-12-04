@@ -10,7 +10,7 @@ sources:
   - packages/core/src/adapters/shared/hmr/hmr-manager.ts
   - packages/core/src/assets/asset-processing-service/processors/script/file-script.processor.ts
   - packages/core/src/build/rolldown/entry-module-closures.ts
-  - packages/core/src/router/client/vendor-graph-version.ts
+  - packages/core/src/router/client/browser-build.ts
   - packages/core/src/adapters/node/dev-session.ts
 ---
 
@@ -113,10 +113,10 @@ A module crawled before costs a walk of its current compile and no compile, and 
 
 After that, an import can still reach an entry the graph does not hold: an edit adds a bare import, or a resolution changes, as when a directory is replaced by a link to another install. The rewriter adds the entry and the graph rebuilds; the byte comparison with the previous build then decides whether the version moves, which reloads every connected page. A first visit triggers that reload only for a page another request's rebuild changed.
 
-Every HTML page the dev server sends carries the vendor graph version it was rendered at, in `<meta name="eco-vendor-graph">` (`DevTransformVendorRegistry.graphVersion`, stamped by `injectDevClientRuntimes()`). The version changes when a committed build changes or drops a file an earlier build held, and stays when a build only adds entries. Vendor files are served at stable URLs with the current build's bytes, so a page whose version is not the current one may hold files of an earlier build. Three checks bring such a page to the current version:
+Every HTML page the dev server sends carries the vendor graph version it was rendered at, in `<meta name="eco-browser-build">`. `injectDevClientRuntimes()` writes `DevTransformVendorRegistry.graphVersion` to the same meta that carries the production build identity. The version changes when a committed build changes or drops a file an earlier build held, and stays when a build only adds entries. Vendor files are served at stable URLs with the current build's bytes, so a page whose version is not the current one may hold files of an earlier build. Three checks bring such a page to the current version:
 
-- **Before its socket connects**: the HMR client sends its page's version as the `vendorGraph` query of the `/_hmr` URL, and `HmrManager.greetClient()` answers `reload` when it is not the current one. The `reload` broadcast after a rebuild reaches only connected clients, so a rebuild that committed between the page's HTML and its socket would otherwise go unheard.
-- **On a client navigation**: `commitNavigationPage()` and `resolveReactNavigation()` make a full navigation to a fetched page whose version differs from the current page's (`isSameVendorGraph()`), before any of its scripts or modules load. A page with a version and one without, such as a dev page after a production one on the same origin, differ; two production pages, which carry none, match.
+- **Before its socket connects**: the HMR client sends its page's version as the `browserBuild` query of the `/_hmr` URL, and `HmrManager.greetClient()` answers `reload` when it is not the current one. The `reload` broadcast after a rebuild reaches only connected clients, so a rebuild that committed between the page's HTML and its socket would otherwise go unheard.
+- **On a client navigation**: `commitNavigationPage()` and `resolveReactNavigation()` make a full navigation to a fetched page whose version differs from the current page's (`isSameBrowserBuild()`), before any of its scripts or modules load. The same check applies in production. [Navigation](/dev/navigation#browser-build-identity)
 - **After it connects**: the `reload` broadcast of the Changes row, which reaches every connected page, also one that loaded none of the changed files.
 
 These checks do not close every window. A rebuild that commits after a router accepted a page of the current version, or after a page loaded, and before a module that page imports is requested, serves that module the new build's files beside the old ones, so a package can load twice for a moment. The version change then reloads the page, after any navigation in progress settles, so the mix lasts until that reload.

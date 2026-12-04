@@ -57,9 +57,9 @@ describe('@ecopages/core package exports', () => {
 		expect(HttpError).not.toHaveProperty('responseFor');
 	});
 
-	it('exports isSameVendorGraph from the client entry for custom navigation runtimes', async () => {
+	it('exports isSameBrowserBuild from the client entry for custom navigation runtimes', async () => {
 		const client = await import('./client.ts');
 
-		expect(typeof client.isSameVendorGraph).toBe('function');
+		expect(typeof client.isSameBrowserBuild).toBe('function');
 	});
 });

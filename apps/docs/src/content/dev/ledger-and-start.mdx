@@ -51,7 +51,7 @@ sources:
 
 `ProcessedAssetLedger`, stored on `AppRuntime.processedAssets`, maps a dependency key (`getAssetDependencyKey`) to the emitted asset. Two writers fill it during a build:
 
-- `buildAppBrowserClient()` records each entry's output under the key of every dependency that declared it, then records every emitted file, chunks included, as `browserOutputs`.
+- `buildAppBrowserClient()` records each entry's output under the key of every dependency that declared it, then records every emitted file, chunks included, as `browserOutputs`. It stores the digest of those names as `browserBuildId` for request-time document rendering. [Build pipeline](/dev/build-pipeline#outputs-of-the-browser-build)
 - `AssetProcessingService` records every dependency it processes in production, stylesheets included, as each one lands in its cache. An inline content script is written as authored and never recorded.
 
 After the app-wide build, each planned route runs its preparation, so asset processing records every remaining dependency those routes are served with. A bundleable script the build already produced resolves to the recorded output instead of being bundled again. Inline assets keep their content and drop `filepath`, since no file reaches `dist/`.
@@ -75,7 +75,7 @@ flowchart LR
     RS --> W["writeProductionAssetLedger"]
     RD --> W
   end
-  W --> PA[("dist/server/processed-assets.json: outputs, browserOutputs, shells (version 5)")]
+  W --> PA[("dist/server/processed-assets.json: outputs, browserOutputs, browserBuildId, shells (version 5)")]
   T --> SM[("dist/server/server-modules.json and the emitted modules")]
   subgraph Start["ecopages start (reads dist/ only)"]
     RE["restoreProductionBrowserBuild and seal"]

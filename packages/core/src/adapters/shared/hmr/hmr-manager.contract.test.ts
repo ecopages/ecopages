@@ -333,7 +333,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 			)
 		).text();
 
-		assert.ok(html.includes(`<meta name="eco-vendor-graph" content="${manager.getVendorGraphVersion()}">`), html);
+		assert.ok(html.includes(`<meta name="eco-browser-build" content="${manager.getBrowserBuildId()}">`), html);
 	});
 
 	test("keeps a page's own import map the only one, so the page's bare imports still resolve", async () => {
@@ -364,7 +364,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 		};
 
 		assert.deepEqual(sent('stale.0'), [{ type: 'reload' }]);
-		assert.deepEqual(sent(manager.getVendorGraphVersion()), []);
+		assert.deepEqual(sent(manager.getBrowserBuildId()), []);
 		assert.deepEqual(sent(null), []);
 	});
 

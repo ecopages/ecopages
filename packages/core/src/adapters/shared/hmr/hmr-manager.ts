@@ -259,7 +259,7 @@ export class HmrManager implements IHmrManager {
 		return injectDevClientRuntimes(
 			response,
 			this.hmrClientUrl === undefined ? runtimeUrls : [this.hmrClientUrl, ...runtimeUrls],
-			{ vendorGraphVersion: this.getVendorGraphVersion() },
+			{ browserBuildId: this.getBrowserBuildId() },
 		);
 	}
 
@@ -429,7 +429,7 @@ export class HmrManager implements IHmrManager {
 	}
 
 	/** The vendor graph version a page rendered now is stamped with; see {@link DevTransformServer.getVendorGraphVersion}. */
-	public getVendorGraphVersion(): string {
+	public getBrowserBuildId(): string {
 		return this.devTransformServer.getVendorGraphVersion();
 	}
 
@@ -443,7 +443,7 @@ export class HmrManager implements IHmrManager {
 	 * its version on connect, and a stale one gets the reload then, so it is never lost.
 	 */
 	public greetClient(client: { send(payload: string): void }, pageVersion: string | null): void {
-		if (pageVersion !== null && pageVersion !== this.getVendorGraphVersion()) {
+		if (pageVersion !== null && pageVersion !== this.getBrowserBuildId()) {
 			client.send(JSON.stringify({ type: 'reload' } satisfies ClientBridgeEvent));
 		}
 		this.sendPendingBuildErrors(client);

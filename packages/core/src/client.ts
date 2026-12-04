@@ -10,7 +10,7 @@ export {
 	navigationHasNamedViewTransitions,
 } from './client/view-transitions.ts';
 export { ensurePageConfigLayouts } from './eco/page-layout-normalization.ts';
-export { isSameVendorGraph } from './router/client/vendor-graph-version.ts';
+export { isSameBrowserBuild } from './router/client/browser-build.ts';
 export { type DefineDevToolOptions, defineDevTool } from './dev-toolbar/define-dev-tool.ts';
 export * from './dev-toolbar/build-error-contract.ts';
 export {

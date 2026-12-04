@@ -15,7 +15,7 @@ sources:
 # HMR client
 
 
-The HMR client, `@ecopages/core/hmr/client/hmr-runtime`, is an entry of the browser-first vendor graph ([Dev server](/dev/dev-server#the-vendor-graph)), so it shares the modules of `@ecopages/core/client`, and the state they hold, with every other browser module of the page. `HmrManager.ensureRuntimeReady()` resolves its vendor URL once per `DevSession`, and every HTML response gets it as a module script at the start of `<head>`, so it runs before page scripts. It connects to `/_hmr` with the page's vendor graph version as the `vendorGraph` query, so the server sends `reload` to a page rendered against an earlier vendor build ([Dev server](/dev/dev-server#the-vendor-graph)), and handles each event the [strategies](/dev/hmr-strategies) send:
+The HMR client, `@ecopages/core/hmr/client/hmr-runtime`, is an entry of the browser-first vendor graph ([Dev server](/dev/dev-server#the-vendor-graph)), so it shares the modules of `@ecopages/core/client`, and the state they hold, with every other browser module of the page. `HmrManager.ensureRuntimeReady()` resolves its vendor URL once per `DevSession`, and every HTML response gets it as a module script at the start of `<head>`, so it runs before page scripts. It connects to `/_hmr` with the vendor graph version read from the Page’s `eco-browser-build` meta as the `browserBuild` query, so the server sends `reload` to a page rendered against an earlier vendor build ([Dev server](/dev/dev-server#the-vendor-graph)), and handles each event the [strategies](/dev/hmr-strategies) send:
 
 | Event | Client behavior |
 | --- | --- |

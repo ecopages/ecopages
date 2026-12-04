@@ -284,7 +284,8 @@ function deliveredStylesheetsByEntry(
  *
  * @remarks
  * Every script the plans declare and every HTML module script share one module graph. Each entry's output is
- * recorded in `AppRuntime.processedAssets` along with every emitted file. HTML module-script URLs go to the HTML Page state.
+ * recorded in `AppRuntime.processedAssets` along with every emitted file and their shared build identity.
+ * HTML module-script URLs go to the HTML Page state.
  */
 export async function buildAppBrowserClient(
 	appConfig: EcoPagesAppConfig,

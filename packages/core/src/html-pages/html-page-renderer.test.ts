@@ -12,6 +12,7 @@ import type { EcoComponent, HtmlTemplateProps, IntegrationRendererRenderOptions 
 import { getBuiltInHtmlShell, getCompiledHtmlTemplate, loadHtmlPageModule } from './html-page-module.ts';
 import { HtmlPageRenderer } from './html-page-renderer.ts';
 import { findHtmlFilesLoading } from './html-page-module-scripts.ts';
+import { requireAppRuntime } from '../utils/app-runtime.ts';
 
 vi.mock('./html-page-module-scripts.ts', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('./html-page-module-scripts.ts')>();
@@ -154,6 +155,24 @@ describe('HtmlPageRenderer', () => {
 		expect(html).not.toContain('<title>Injected</title>');
 		expect(html.match(/<title>/g)).toHaveLength(1);
 		expect(html).toContain('<meta property="og:title" content="About">');
+	});
+
+	it('stamps one authoritative browser build identity after reconciling an HTML Page head', async () => {
+		const file = write(
+			'src/pages/about.html',
+			'<head><meta content="stale" name="eco-browser-build"><title>About</title></head><main>About</main>',
+		);
+		const ledger = requireAppRuntime(appConfig).processedAssets;
+		const build = { entries: [], browserOutputs: [], browserBuildId: 'published-build' };
+		ledger.restore(build);
+
+		const result = await createRenderer().execute({ file });
+		const html = String(result.body);
+
+		expect(html).toContain('<title>About</title>');
+		expect(html.match(/<meta[^>]*name="eco-browser-build"[^>]*>/g)).toEqual([
+			'<meta name="eco-browser-build" content="published-build">',
+		]);
 	});
 
 	it('wraps the Page in <body> when a JSX shell leaves <body> to its layouts', async () => {

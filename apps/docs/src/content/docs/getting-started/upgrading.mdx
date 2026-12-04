@@ -75,6 +75,7 @@ These affect custom Integrations, Processors and HMR managers only.
 
 ## Browser router
 
+- After a deploy, the first link an open tab follows into the new build loads the full page.
 - **A same-origin `<form method="get">` is a client navigation.** Add `data-eco-reload` to a form that must reload the page.
 - **A prefetch also warms the page's critical images.** Turn it off with `prefetch: { images: false }`.
 - **Navigation cache and prefetch timing.** `{ revalidate: N }` pages expire after their `max-age`. `no-store` and `no-cache` pages are never shown from the cache or from a prefetch. A click on any other page waits for its in-flight hover prefetch, and hover and focus prefetches use the browser's default priority. No change needed.

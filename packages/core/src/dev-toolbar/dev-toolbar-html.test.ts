@@ -62,7 +62,7 @@ describe('dev client runtimes', () => {
 
 		expect(await response.text()).toMatch(
 			new RegExp(
-				`<head lang="en"><meta name="eco-vendor-graph" content="${manager.getVendorGraphVersion()}">${HMR_CLIENT_SCRIPT}${DEV_TOOLBAR_RUNTIME_SCRIPT}<script type="module" src="/page.js">`,
+				`<head lang="en"><meta name="eco-browser-build" content="${manager.getBrowserBuildId()}">${HMR_CLIENT_SCRIPT}${DEV_TOOLBAR_RUNTIME_SCRIPT}<script type="module" src="/page.js">`,
 			),
 		);
 	});

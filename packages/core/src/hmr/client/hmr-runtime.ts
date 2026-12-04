@@ -14,7 +14,7 @@ import { applyModuleUpdate, resolveActiveModuleUrl } from './module-update.ts';
 import { getHmrHandlerPaths, getHmrHandlers } from './hmr-handler-registry.ts';
 import { recordHmrUpdateBatch } from './hmr-update-batch.ts';
 import { resetBuildErrors, reportBuildError } from './build-error-presentation.ts';
-import { readVendorGraphVersion, VENDOR_GRAPH_VERSION_PARAM } from '../../router/client/vendor-graph-version.ts';
+import { readBrowserBuild, BROWSER_BUILD_PARAM } from '../../router/client/browser-build.ts';
 import { ECO_HMR_HREF_ATTRIBUTE } from '../../client/navigation-attributes.ts';
 
 interface HMRPayload {
@@ -37,8 +37,8 @@ interface HMRPayload {
 	 */
 	function socketUrl(): string {
 		const url = new URL(`ws://${location.host}/_hmr`);
-		const version = readVendorGraphVersion(document);
-		if (version !== null) url.searchParams.set(VENDOR_GRAPH_VERSION_PARAM, version);
+		const version = readBrowserBuild(document);
+		if (version !== null) url.searchParams.set(BROWSER_BUILD_PARAM, version);
 		return url.href;
 	}
 

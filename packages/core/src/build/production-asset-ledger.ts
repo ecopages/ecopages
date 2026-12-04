@@ -79,6 +79,7 @@ function isLedgerFile(value: unknown): value is ProductionAssetLedgerFile {
 		Array.isArray(value.entries) &&
 		value.entries.every((entry) => isRecord(entry) && typeof entry.key === 'string' && isRecord(entry.asset)) &&
 		(value.browserOutputs === undefined || isStringArray(value.browserOutputs)) &&
+		(value.browserBuildId === undefined || typeof value.browserBuildId === 'string') &&
 		(value.shells === undefined ||
 			(isRecord(value.shells) && Object.values(value.shells).every((assets) => Array.isArray(assets)))) &&
 		isRecord(value.htmlPageModuleScriptUrls) &&

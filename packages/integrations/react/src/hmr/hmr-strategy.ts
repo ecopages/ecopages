@@ -7,6 +7,7 @@
  * @module
  */
 
+import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 
 import { HmrStrategy, HmrStrategyType, type HmrAction } from '@ecopages/core/integration';
@@ -23,7 +24,7 @@ import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import { getReactBrowserPackages } from '../bundling/bootstrap-package-paths.ts';
 import type { HmrPageMetadataCache } from './page-metadata-cache.ts';
 import { buildReactDevTransformPlugins, type ReactHmrBuildTarget } from './react-hmr-dev-transform-plugins.ts';
-import { REACT_REFRESH_PACKAGES, usesReactRefresh, withRefreshUpdate } from './react-refresh.ts';
+import { exportsOnlyComponents, REACT_REFRESH_PACKAGES, usesReactRefresh, withRefreshUpdate } from './react-refresh.ts';
 import {
 	buildHmrAction,
 	collectHmrUpdateUrls,
@@ -226,6 +227,24 @@ export class ReactHmrStrategy extends HmrStrategy {
 		}
 
 		return isPathInside(sourcePath, this.context.getSrcDir());
+	}
+
+	/**
+	 * @remarks
+	 * React Refresh renders an edited component again in every island that shows it, keeping its state, and the
+	 * island runtime renders each host with the new module. A page another Integration renders shows nothing else of
+	 * the module when it exports only components ({@link exportsOnlyComponents}). A module that also exports a
+	 * constant or a hook may print it into that page's server HTML, and a Page, a Layout or an MDX module takes the
+	 * Page update ({@link isRefreshCandidate}).
+	 */
+	override appliesInPlaceOnForeignPages(filePath: string): boolean {
+		const resolvedFilePath = path.resolve(filePath);
+		return (
+			usesReactRefresh() &&
+			this.isRefreshCandidate(resolvedFilePath) &&
+			fileSystem.exists(resolvedFilePath) &&
+			exportsOnlyComponents(resolvedFilePath, fileSystem.readFileSync(resolvedFilePath))
+		);
 	}
 
 	/**

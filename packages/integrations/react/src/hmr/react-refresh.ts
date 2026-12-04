@@ -10,7 +10,15 @@
  */
 
 import MagicString from 'magic-string';
-import type { CallExpression, Expression, ExportDefaultDeclarationKind, ObjectProperty, Statement } from 'oxc-parser';
+import type {
+	CallExpression,
+	Declaration,
+	Expression,
+	ExportDefaultDeclarationKind,
+	ModuleExportName,
+	ObjectProperty,
+	Statement,
+} from 'oxc-parser';
 import { transform } from 'rolldown/utils';
 import { parseModuleSource } from '@ecopages/core/build';
 import {
@@ -155,6 +163,99 @@ function registerEcoComponents(sourcePath: string, code: string): { code: string
 	}
 	const { version, sources, names, mappings } = source.generateMap({ hires: true, source: sourcePath });
 	return { code: source.toString(), map: { version, sources, names, mappings, sourcesContent: [code] } };
+}
+
+/**
+ * Whether every value the module exports is a component: a capitalized function declaration, or a capitalized
+ * `const` holding a function, an `eco.component` call or a `memo` or `forwardRef` call. Type exports are ignored.
+ *
+ * @remarks
+ * Only then does an edit to the module reach a page through components alone, which React Refresh renders again in
+ * place. Any other export, such as a constant, a hook, a class, a re-export or `export *`, can print into server
+ * HTML the browser cannot update, so the module is reported as not component-only, as is one that fails to parse.
+ */
+export function exportsOnlyComponents(sourcePath: string, code: string): boolean {
+	const { program, errors } = parseModuleSource(sourcePath, code);
+	if (errors.length > 0) return false;
+	const locals = new Map<string, Declaration | Expression | null>();
+	for (const statement of program.body) {
+		const declaration = statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement;
+		if (declaration?.type === 'FunctionDeclaration' && declaration.id) locals.set(declaration.id.name, declaration);
+		if (declaration?.type === 'VariableDeclaration' && declaration.kind === 'const') {
+			for (const declarator of declaration.declarations) {
+				if (declarator.id.type === 'Identifier') locals.set(declarator.id.name, declarator.init);
+			}
+		}
+	}
+	const isLocalComponent = (name: string) => isComponentName(name) && isComponentValue(locals.get(name) ?? null);
+
+	return program.body.every((statement) => {
+		switch (statement.type) {
+			case 'ExportAllDeclaration':
+				return statement.exportKind === 'type';
+			case 'ExportDefaultDeclaration': {
+				const value = statement.declaration;
+				if (value.type === 'Identifier') return isLocalComponent(value.name);
+				return value.type === 'FunctionDeclaration' || isComponentValue(value as Expression);
+			}
+			case 'ExportNamedDeclaration': {
+				if (statement.exportKind === 'type') return true;
+				const { declaration } = statement;
+				if (!declaration) {
+					return statement.specifiers.every(
+						(specifier) =>
+							specifier.exportKind === 'type' ||
+							(statement.source === null &&
+								isComponentName(exportName(specifier.exported)) &&
+								isLocalComponent(exportName(specifier.local))),
+					);
+				}
+				if (declaration.type === 'FunctionDeclaration') {
+					return declaration.id !== null && isComponentName(declaration.id.name);
+				}
+				if (declaration.type === 'VariableDeclaration') {
+					return (
+						declaration.kind === 'const' &&
+						declaration.declarations.every(
+							(declarator) =>
+								declarator.id.type === 'Identifier' &&
+								isComponentName(declarator.id.name) &&
+								isComponentValue(declarator.init),
+						)
+					);
+				}
+				return declaration.type === 'TSTypeAliasDeclaration' || declaration.type === 'TSInterfaceDeclaration';
+			}
+			default:
+				return true;
+		}
+	});
+}
+
+function exportName(name: ModuleExportName): string {
+	return name.type === 'Literal' ? name.value : name.name;
+}
+
+function isComponentName(name: string): boolean {
+	return /^[A-Z]/.test(name);
+}
+
+function isComponentValue(value: Declaration | Expression | null): boolean {
+	if (!value) return false;
+	if (value.type === 'FunctionDeclaration') return true;
+	if (value.type === 'ArrowFunctionExpression' || value.type === 'FunctionExpression') return true;
+	if (value.type !== 'CallExpression') return false;
+	return isEcoComponentCallee(value.callee) || isReactWrapperCallee(value.callee);
+}
+
+function isReactWrapperCallee(callee: Expression): boolean {
+	const name =
+		callee.type === 'Identifier'
+			? callee.name
+			: callee.type === 'MemberExpression' && !callee.computed && callee.property.type === 'Identifier'
+				? callee.property.name
+				: undefined;
+	return name === 'memo' || name === 'forwardRef';
 }
 
 type SourceMapInput = NonNullable<NonNullable<Parameters<typeof transform>[2]>['inputMap']>;

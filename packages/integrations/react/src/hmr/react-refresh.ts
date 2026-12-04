@@ -55,18 +55,21 @@ const REFRESH_COMPONENT = '__ecoRefreshComponent';
 const REFRESH_RENDER = '__ecoRefreshRender';
 
 /**
- * The code appended to a refreshable module.
+ * The code appended to a module compiled with React Refresh, which registers its components, and, when the module
+ * takes refresh updates (`acceptsUpdates`), registers its refresh handler.
  *
  * @remarks
  * Import declarations are hoisted, and the registration function is a function declaration, so the calls the
  * transform places above it, as each component is defined, find them bound. `acceptModule` runs last, once every
  * export is initialized.
  */
-const REFRESH_EPILOGUE = [
-	`import { register as __ecoRefreshRegister, createSignatureFunctionForTransform as ${REFRESH_SIG}, registerComponentRender as ${REFRESH_RENDER}, registerComponent as ${REFRESH_COMPONENT}, acceptModule as __ecoRefreshAccept } from '${REACT_REFRESH_PACKAGE}';`,
-	`function ${REFRESH_REG}(type, id) { __ecoRefreshRegister(type, import.meta.url, id); }`,
-	'__ecoRefreshAccept(import.meta.url);',
-].join('\n');
+function createRefreshEpilogue(acceptsUpdates: boolean): string {
+	return [
+		`import { register as __ecoRefreshRegister, createSignatureFunctionForTransform as ${REFRESH_SIG}, registerComponentRender as ${REFRESH_RENDER}, registerComponent as ${REFRESH_COMPONENT}${acceptsUpdates ? ', acceptModule as __ecoRefreshAccept' : ''} } from '${REACT_REFRESH_PACKAGE}';`,
+		`function ${REFRESH_REG}(type, id) { __ecoRefreshRegister(type, import.meta.url, id); }`,
+		...(acceptsUpdates ? ['__ecoRefreshAccept(import.meta.url);'] : []),
+	].join('\n');
+}
 
 /**
  * Compiles the module at `sourcePath` with React Refresh: each component is registered under a family that its later
@@ -79,9 +82,14 @@ const REFRESH_EPILOGUE = [
  * names a module by its real path. JSX imports its runtime from React unless the module names another source in a
  * `@jsxImportSource` pragma. A component declared with `eco.component` is registered too; see
  * {@link registerEcoComponents}.
+ *
+ * Only a module that takes refresh updates of its own (`acceptsUpdates`) registers a refresh handler. A Page or a
+ * Layout takes the Page update instead, and still registers its components, so a Page update that renders its new
+ * version keeps the state of the components whose family stays.
  */
-export function createReactRefreshPlugin(sourcePath: string): EcoBuildPlugin {
+export function createReactRefreshPlugin(sourcePath: string, options: { acceptsUpdates: boolean }): EcoBuildPlugin {
 	const modulePath = toRealPath(sourcePath);
+	const epilogue = createRefreshEpilogue(options.acceptsUpdates);
 	return {
 		name: 'ecopages-react-refresh',
 		environments: ['browser'],
@@ -104,7 +112,7 @@ export function createReactRefreshPlugin(sourcePath: string): EcoBuildPlugin {
 				});
 				const [error] = result.errors;
 				if (error) throw error;
-				return { code: `${result.code}\n${REFRESH_EPILOGUE}\n`, map: result.map };
+				return { code: `${result.code}\n${epilogue}\n`, map: result.map };
 			});
 		},
 	};

@@ -267,24 +267,31 @@ test.describe('React Fast Refresh in a React Page without a router @hmr', () => 
 	});
 
 	test('does not reload a tab when a Page it does not show is edited', async ({ page, app }) => {
-		const frames: string[] = [];
-		page.on('websocket', (socket) => socket.on('framereceived', (frame) => frames.push(String(frame.payload))));
 		await gotoAndWait(page, '/');
 		await gotoAndWait(page, '/other');
 		await page.waitForFunction(() => !!window.__ECO_PAGES__?.react?.pageRoot, null, { timeout: 10_000 });
 		await markDocument(page);
+		const documentRequests: string[] = [];
+		page.on('request', (request) => {
+			if (request.isNavigationRequest()) documentRequests.push(request.url());
+		});
 
 		edit(app, LABELED_CLICKER_FILE, (source) => source.replace("'Presses'", "'Pushes'"));
 		await expect(page.getByTestId('labeled-clicker')).toHaveText('Pushes 0', { timeout: HMR_TIMEOUT_MS });
-		edit(app, PAGE_FILE, (source) => source.replace('Direct HMR</h1>', 'Direct HMR [edited]</h1>'));
+		edit(
+			app,
+			PAGE_FILE,
+			(source) =>
+				`${source.replace('Direct HMR</h1>', 'Direct HMR [edited]</h1>')}\nif (typeof window !== 'undefined') (window as Window & { __editedPageEvaluated__?: boolean }).__editedPageEvaluated__ = true;\n`,
+		);
 
-		await expect
-			.poll(() => frames.filter((frame) => frame.includes('/pages/index.js')).length, {
-				timeout: HMR_TIMEOUT_MS,
-			})
-			.toBeGreaterThan(1);
-		await page.waitForTimeout(1_000);
+		await page.waitForFunction(
+			() => (window as Window & { __editedPageEvaluated__?: boolean }).__editedPageEvaluated__ === true,
+			null,
+			{ timeout: HMR_TIMEOUT_MS },
+		);
 		await expectSameDocument(page);
+		expect(documentRequests).toEqual([]);
 		await gotoAndWait(page, '/');
 	});
 

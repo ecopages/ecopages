@@ -15,12 +15,12 @@ export type ReactHmrDevTransformPluginOptions = {
  * The plugins of the dev compile of the module at `sourcePath`.
  *
  * @remarks
- * An MDX module goes through the MDX loader first. A module compiled with React Refresh gets it after the plugins
- * that rewrite its imports.
+ * An MDX module goes through the MDX loader first. A module compiled with React Refresh (`refresh`) gets it after
+ * the plugins that rewrite its imports.
  */
 export function buildReactDevTransformPlugins(
 	options: ReactHmrDevTransformPluginOptions,
-	module: { sourcePath: string; refresh: boolean },
+	module: { sourcePath: string; refresh?: { acceptsUpdates: boolean } },
 ): EcoBuildPlugin[] {
 	const plugins = options.getBuildPlugins();
 
@@ -28,5 +28,5 @@ export function buildReactDevTransformPlugins(
 		return options.getMdxLoaderPlugin ? [options.getMdxLoaderPlugin(), ...plugins] : plugins;
 	}
 
-	return module.refresh ? [...plugins, createReactRefreshPlugin(module.sourcePath)] : plugins;
+	return module.refresh ? [...plugins, createReactRefreshPlugin(module.sourcePath, module.refresh)] : plugins;
 }

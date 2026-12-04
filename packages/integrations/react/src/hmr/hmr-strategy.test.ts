@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { path } from '@ecopages/file-system/path';
 import { ReactHmrStrategy } from './hmr-strategy.ts';
 import { HmrPageMetadataCache } from './page-metadata-cache.ts';
-import type { ClientBridgeEvent, DefaultHmrContext } from '@ecopages/core/integration';
+import type { ClientBridgeEvent, DefaultHmrContext, EcoBuildPluginBuilder } from '@ecopages/core/integration';
 
 function devTransformPageUrl(relativeJsPath: string): string {
 	return `/assets/__eco_dev__/pages/${relativeJsPath}`;
@@ -218,9 +218,9 @@ describe('ReactHmrStrategy', () => {
 		const shell = path.resolve('/tmp/src/shells/app-shell.tsx');
 		const unreferenced = path.resolve('/tmp/src/layouts/utils.tsx');
 		const layoutUpdate = { type: 'broadcast', events: [{ type: 'layout-update' }] };
+		const pageEntrypoint = path.resolve('/tmp/src/pages/index.tsx');
 
 		const createStrategy = (overrides: Partial<DefaultHmrContext>) => {
-			const pageEntrypoint = path.resolve('/tmp/src/pages/index.tsx');
 			const pageMetadataCache = new HmrPageMetadataCache();
 			pageMetadataCache.markOwnedEntrypoint(pageEntrypoint);
 			return new ReactHmrStrategy({
@@ -255,6 +255,31 @@ describe('ReactHmrStrategy', () => {
 				expect(await pluginNames()).not.toContain('ecopages-react-refresh');
 			} finally {
 				vi.unstubAllEnvs();
+			}
+		});
+
+		it('compiles a Page and a Layout with React Refresh registrations but without a refresh handler, since no refresh update reaches them', async () => {
+			const strategy = createStrategy({});
+			const component = path.resolve('/tmp/src/components/clicker.tsx');
+			const compile = async (sourcePath: string) => {
+				const plugin = (await strategy.createDevTransformPlugins(sourcePath)).find(
+					(candidate) => candidate.name === 'ecopages-react-refresh',
+				);
+				let transform: Parameters<EcoBuildPluginBuilder['transform']>[1] | undefined;
+				await plugin!.setup({
+					transform: (_options: unknown, callback: typeof transform) => {
+						transform = callback;
+					},
+				} as unknown as EcoBuildPluginBuilder);
+				const result = await transform!('export function View() { return <p />; }\n', sourcePath);
+				return typeof result === 'string' ? result : result?.code;
+			};
+
+			expect(await compile(component)).toContain('__ecoRefreshAccept(import.meta.url)');
+			for (const sourcePath of [pageEntrypoint, shell]) {
+				const code = await compile(sourcePath);
+				expect(code).toContain('__ecoRefreshReg(_c, "View")');
+				expect(code).not.toContain('__ecoRefreshAccept');
 			}
 		});
 

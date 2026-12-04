@@ -412,6 +412,36 @@ describe('ecopages dev runs the app from a server graph', () => {
 		},
 	);
 
+	it.each(runtimes)(
+		'keeps the instance of a module only an untouched route imports across an edit to another route, on %s',
+		{ timeout: 120_000 },
+		async (runtime) => {
+			const appDir = createApp();
+			const labelPath = addLabelPage(appDir);
+			writeFileSync(
+				path.join(appDir, 'src/lib/untouched.server.ts'),
+				'export const instanceId = crypto.randomUUID();\n',
+			);
+			writeFileSync(
+				path.join(appDir, 'src/pages/untouched.kita.tsx'),
+				"import { eco } from '@ecopages/core';\nimport { instanceId } from '../lib/untouched.server';\n\nexport default eco.page({ cache: 'dynamic', render: () => <pre id=\"untouched\">{instanceId}</pre> });\n",
+			);
+			const readUntouched = async () =>
+				(await (await dev.get('/untouched')).text()).match(/<pre id="untouched">([^<]+)<\/pre>/u)?.[1];
+			const dev = await startDev(appDir, runtime);
+			const { pid } = await dev.report();
+			const before = await readUntouched();
+			await readLabel(dev);
+
+			writeFileSync(labelPath, "export const label = 'second';\n");
+			await expect.poll(async () => (await readLabel(dev)).label, { timeout: 30_000 }).toBe('second');
+
+			expect(before).toMatch(/^[0-9a-f-]{36}$/u);
+			expect(await readUntouched()).toBe(before);
+			expect((await dev.report()).pid).toBe(pid);
+		},
+	);
+
 	it(
 		'keeps serving the last good graph while a route does not build, then applies the fix',
 		{ timeout: 120_000 },

@@ -17,35 +17,46 @@ vi.mock('../cache/pages-unified-graph-build.ts', () => ({
 	importEmittedServerModule: vi.fn(async () => ({})),
 }));
 
+type Module = 'app' | 'appLib' | 'a' | 'b' | 'notes' | 'layout' | 'onlyA' | 'client';
+
 /**
- * The project: `app.ts` and two Pages read `src/lib/shared.ts`, the Page `notes` reads the virtual module
- * `\0app:notes`, and `src/client.ts` is read by no server module.
+ * The project: `app.ts` imports `src/lib/app-lib.ts`; the Pages `a`, `b` and `notes` import `src/lib/layout.ts`; `a`
+ * also imports `src/lib/only-a.ts`, and `notes` the virtual module `\0app:notes`; `src/client.ts` is read by no server
+ * module.
+ *
+ * A mocked build emits every module of its entries' closures that `reuseModules` does not hold, each as an entry
+ * chunk named after the build, as `preserveModules` with module signatures does.
  */
 describe('DevServerGraph', () => {
 	let root: string;
 	let appConfig: EcoPagesAppConfig;
-	let files: Record<'app' | 'a' | 'b' | 'notes' | 'shared' | 'client', string>;
+	let files: Record<Module, string>;
+	let imports: Record<string, string[]>;
 	let builds = 0;
 
-	const closureOf = (entry: string): string[] =>
-		entry === files.notes ? [entry, files.shared, '\0app:notes'] : [entry, files.shared];
-	const graphOf = (entryPaths: readonly string[]) => {
+	const closureOf = (module: string): string[] => {
+		const closure = new Set([module]);
+		for (const file of closure) for (const imported of imports[file] ?? []) closure.add(imported);
+		return [...closure];
+	};
+	const graphOf = (entryPaths: readonly string[], reuse: ReadonlyMap<string, string> = new Map(), app = false) => {
 		const generation = builds++;
-		const entries = [files.app, ...entryPaths];
-		const modules = Object.fromEntries(
-			entryPaths.map((entry) => [path.relative(root, entry), `${path.basename(entry)}-${generation}.mjs`]),
+		const entries = [...(app ? [files.app] : []), ...entryPaths];
+		const emitted = [...new Set(entries.flatMap(closureOf))].filter(
+			(module) => !module.startsWith('\0') && !reuse.has(module),
 		);
+		const fileOf = (module: string) => reuse.get(module) ?? `${path.basename(module)}-${generation}.mjs`;
 		return {
 			buildResult: {
 				success: true,
 				outputs: [],
 				dependencyGraph: {
-					entrypoints: Object.fromEntries(entries.map((entry) => [entry, closureOf(entry)])),
-					virtualModules: entryPaths.includes(files.notes) ? { '\0app:notes': 'app-notes' } : {},
+					entrypoints: Object.fromEntries(emitted.map((module) => [module, closureOf(module)])),
+					virtualModules: emitted.includes(files.notes) ? { '\0app:notes': 'app-notes' } : {},
 				},
 			},
-			modules,
-			chunks: new Map(entries.map((entry) => [entry, `${path.basename(entry)}-${generation}.mjs`])),
+			modules: Object.fromEntries(entryPaths.map((entry) => [path.relative(root, entry), fileOf(entry)])),
+			chunks: new Map(emitted.map((module) => [module, fileOf(module)])),
 			sharedModules: new Map(),
 			viewImporters: new Set(),
 		} as never;
@@ -57,19 +68,31 @@ describe('DevServerGraph', () => {
 		mkdirSync(path.join(root, 'src/lib'), { recursive: true });
 		files = {
 			app: path.join(root, 'app.ts'),
+			appLib: path.join(root, 'src/lib/app-lib.ts'),
 			a: path.join(root, 'src/pages/a.tsx'),
 			b: path.join(root, 'src/pages/b.tsx'),
 			notes: path.join(root, 'src/pages/notes.tsx'),
-			shared: path.join(root, 'src/lib/shared.ts'),
+			layout: path.join(root, 'src/lib/layout.ts'),
+			onlyA: path.join(root, 'src/lib/only-a.ts'),
 			client: path.join(root, 'src/client.ts'),
+		};
+		imports = {
+			[files.app]: [files.appLib],
+			[files.a]: [files.layout, files.onlyA],
+			[files.b]: [files.layout],
+			[files.notes]: [files.layout, '\0app:notes'],
 		};
 		for (const file of Object.values(files)) writeFileSync(file, '');
 		appConfig = await finalizeEcoPagesConfig({ rootDir: root });
 		builds = 0;
 		vi.mocked(buildServerGraph).mockReset();
-		vi.mocked(buildServerGraph).mockImplementation(async (_config, { entryPaths }) => graphOf(entryPaths));
+		vi.mocked(buildServerGraph).mockImplementation(async (_config, { entryPaths }) =>
+			graphOf(entryPaths, new Map(), true),
+		);
 		vi.mocked(buildServerGraphEntries).mockReset();
-		vi.mocked(buildServerGraphEntries).mockImplementation(async (_config, { entryPaths }) => graphOf(entryPaths));
+		vi.mocked(buildServerGraphEntries).mockImplementation(async (_config, { entryPaths, reuseModules }) =>
+			graphOf(entryPaths, reuseModules),
+		);
 		vi.mocked(importEmittedServerModule).mockClear();
 	});
 
@@ -77,28 +100,66 @@ describe('DevServerGraph', () => {
 		rmSync(root, { recursive: true, force: true });
 	});
 
-	async function startGraph(...routes: string[]): Promise<DevServerGraph> {
-		const graph = new DevServerGraph(appConfig, {
+	function createGraph(options: { restartOnChange?: boolean } = {}): DevServerGraph {
+		return new DevServerGraph(appConfig, {
 			outdir: path.join(root, '.eco/server-graph/1'),
 			serverEntryPath: files.app,
 			sourceConfig: path.join(root, 'eco.config.ts'),
+			...options,
 		});
+	}
+
+	async function startGraph(...routes: string[]): Promise<DevServerGraph> {
+		const graph = createGraph();
 		await graph.start();
 		for (const route of routes) await graph.importModule(route);
 		vi.mocked(buildServerGraph).mockClear();
+		vi.mocked(buildServerGraphEntries).mockClear();
 		return graph;
 	}
 
+	const rebuilds = () => vi.mocked(buildServerGraphEntries).mock.calls.map(([, input]) => input);
 	const importedFile = () => vi.mocked(importEmittedServerModule).mock.lastCall?.[2];
+	const fileOf = async (graph: DevServerGraph, module: string) => {
+		await graph.importModule(module);
+		return importedFile();
+	};
+
+	it('rebuilds only the importer cone of an edited file, and keeps every other module and its file', async () => {
+		const graph = await startGraph(files.a, files.b);
+		const bBefore = await fileOf(graph, files.b);
+
+		graph.markDirty([files.onlyA]);
+		const aAfter = await fileOf(graph, files.a);
+
+		expect(rebuilds()).toHaveLength(1);
+		const [cone] = rebuilds();
+		expect(cone?.entryPaths).toEqual([files.a]);
+		expect([...(cone?.reuseModules.keys() ?? [])].sort()).toEqual(
+			[files.app, files.appLib, files.b, files.layout].sort(),
+		);
+		expect(aAfter).toMatch(/a\.tsx-\d+\.mjs$/u);
+		expect(await fileOf(graph, files.b)).toBe(bBefore);
+		expect(buildServerGraph).not.toHaveBeenCalled();
+	});
 
 	it('rebuilds once before concurrent imports of modules that read an edited file', async () => {
 		const graph = await startGraph(files.a, files.b);
 
-		graph.markDirty([files.shared]);
+		graph.markDirty([files.layout]);
 		await Promise.all([graph.importModule(files.a), graph.importModule(files.b)]);
 
-		expect(buildServerGraph).toHaveBeenCalledOnce();
-		expect(vi.mocked(buildServerGraph).mock.lastCall?.[1].entryPaths).toEqual([files.a, files.b]);
+		expect(rebuilds()).toHaveLength(1);
+		expect([...(rebuilds()[0]?.entryPaths ?? [])].sort()).toEqual([files.a, files.b].sort());
+	});
+
+	it('serves a module at once after an edit to a file no server module reads', async () => {
+		const graph = await startGraph(files.a);
+
+		graph.markDirty([files.client]);
+		await graph.importModule(files.a);
+
+		expect(rebuilds()).toEqual([]);
 	});
 
 	it('rebuilds a route whose own source changed before the watcher reported it', async () => {
@@ -108,36 +169,26 @@ describe('DevServerGraph', () => {
 		await graph.importModule(files.a);
 		await graph.importModule(files.a);
 
-		expect(buildServerGraph).toHaveBeenCalledOnce();
+		expect(rebuilds()).toHaveLength(1);
 	});
 
-	it('serves a module at once after an edit to a file no server module reads', async () => {
+	it('rebuilds the stale cone before a new route reuses a module of it', async () => {
 		const graph = await startGraph(files.a);
 
-		graph.markDirty([files.client]);
-		await graph.importModule(files.a);
-
-		expect(buildServerGraph).not.toHaveBeenCalled();
-	});
-
-	it('rebuilds before a new route reuses a module that reads an edited file', async () => {
-		const graph = await startGraph(files.a);
-
-		graph.markDirty([files.shared]);
+		graph.markDirty([files.layout]);
 		await graph.importModule(files.b);
 
-		expect(buildServerGraph).toHaveBeenCalledOnce();
-		expect(buildServerGraphEntries).toHaveBeenCalledTimes(2);
+		expect(rebuilds().map((input) => input.entryPaths)).toEqual([[files.a], [files.b]]);
 	});
 
 	it('leaves a deleted route out of the rebuild', async () => {
 		const graph = await startGraph(files.a, files.b);
 
 		rmSync(files.a);
-		graph.markDirty([files.shared]);
+		graph.markDirty([files.layout]);
 		await graph.importModule(files.b);
 
-		expect(vi.mocked(buildServerGraph).mock.lastCall?.[1].entryPaths).toEqual([files.b]);
+		expect(rebuilds().map((input) => input.entryPaths)).toEqual([[files.b]]);
 	});
 
 	it('rebuilds a route that reads a virtual module once the plugin that declared it reports new data', async () => {
@@ -145,41 +196,49 @@ describe('DevServerGraph', () => {
 
 		graph.markVirtualModulesDirty(['another-plugin']);
 		await graph.importModule(files.notes);
-		expect(buildServerGraph).not.toHaveBeenCalled();
+		expect(rebuilds()).toEqual([]);
 
 		graph.markVirtualModulesDirty(['app-notes']);
 		await graph.importModule(files.a);
-		expect(buildServerGraph).not.toHaveBeenCalled();
+		expect(rebuilds()).toEqual([]);
 		await graph.importModule(files.notes);
-		expect(buildServerGraph).toHaveBeenCalledOnce();
+		expect(rebuilds().map((input) => input.entryPaths)).toEqual([[files.notes]]);
+	});
+
+	it('restarts instead of rebuilding when the stale cone reaches a module of app.ts', async () => {
+		imports[files.a] = [files.layout, files.appLib];
+		const graph = await startGraph(files.a);
+		const onRestart = vi.fn();
+		graph.onRestart = onRestart;
+
+		graph.markDirty([files.appLib]);
+		await graph.importModule(files.a);
+
+		expect(onRestart).toHaveBeenCalledOnce();
+		expect(rebuilds()).toEqual([]);
 	});
 
 	it('keeps serving the last good graph after a failed rebuild, and rebuilds again on the next import', async () => {
 		const graph = await startGraph(files.a);
 		const lastGood = importedFile();
-		vi.mocked(buildServerGraph).mockRejectedValueOnce(new Error('Unexpected token'));
+		vi.mocked(buildServerGraphEntries).mockRejectedValueOnce(new Error('Unexpected token'));
 
-		graph.markDirty([files.shared]);
+		graph.markDirty([files.layout]);
 		await graph.importModule(files.a);
 		expect(importedFile()).toBe(lastGood);
 
 		await graph.importModule(files.a);
-		expect(buildServerGraph).toHaveBeenCalledTimes(2);
+		expect(rebuilds()).toHaveLength(2);
 		expect(importedFile()).not.toBe(lastGood);
 	});
 
-	it('restarts instead of rebuilding under dev:watch', async () => {
-		const graph = new DevServerGraph(appConfig, {
-			outdir: path.join(root, '.eco/server-graph/1'),
-			serverEntryPath: files.app,
-			sourceConfig: path.join(root, 'eco.config.ts'),
-			restartOnChange: true,
-		});
+	it('restarts instead of rebuilding under dev:watch', () => {
+		const graph = createGraph({ restartOnChange: true });
 		const onRestart = vi.fn();
 		graph.onRestart = onRestart;
 
-		graph.markDirty([files.shared]);
+		graph.markDirty([files.layout]);
 
-		expect(onRestart).toHaveBeenCalledWith('src/lib/shared.ts changed');
+		expect(onRestart).toHaveBeenCalledWith('src/lib/layout.ts changed');
 	});
 });

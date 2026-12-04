@@ -11,7 +11,6 @@ import {
 	buildServerGraphEntries,
 	importEmittedServerModule,
 } from '../cache/pages-unified-graph-build.ts';
-import { FIXED_SERVER_GRAPH_ENTRY_FILES } from '../rolldown/server-graph-plugins.ts';
 
 /**
  * The file a dev server keeps the modules of the server entry's graph a route reaches, which import real views (X1),
@@ -41,11 +40,12 @@ export type DevServerGraphOptions = {
  * (`buildServerGraphEntries`), so the process keeps one instance of each module and writes only new ones.
  *
  * An edit marks its file dirty ({@link markDirty}). The next import of a module whose closure holds a dirty file
- * rebuilds the whole graph in memory, writes the files whose names are new, and swaps the map; an import of any other
- * module is served at once, so an edit only the browser reads rebuilds nothing. An unchanged module keeps its file, and
+ * rebuilds the dirty files' importer cone, every module whose closure holds one, with every other module imported
+ * from its file as when a route is added, then swaps the map; an import of any other module is served at once, so an
+ * edit only the browser reads rebuilds nothing. A module outside the cone is not built again and keeps its file, and
  * so its instance; an edited module and every module that imports it get new files. A rebuild that fails keeps the
- * last good map and reports the error to the browser, and the next edit rebuilds again. A request imports from the
- * map current at the time of the import.
+ * last good map and reports the error to the browser, and the next import of a module that reads the edit rebuilds
+ * again. A request imports from the map current at the time of the import.
  *
  * `app.mjs` is never swapped: the runtime ran it as the main module. The Project Watcher restarts the child for an
  * edit to a file of `app.ts`'s graph ({@link restartsOn}), and so does a route that reaches a module of that graph
@@ -60,8 +60,8 @@ export class DevServerGraph {
 	private modules: Record<string, string> = {};
 	/** Each emitted module, by real source path, with its file relative to the output directory. */
 	private chunks = new Map<string, string>();
-	/** The Rolldown entries the graph holds besides `app.ts`, by absolute source path. */
-	private readonly entries = new Set<string>();
+	/** Each module the graph serves, the ones `importModule` is asked for, by source key, with its absolute path. */
+	private readonly served = new Map<string, string>();
 	private sharedModules: ReadonlyMap<string, string> = new Map();
 	private viewImporters: ReadonlySet<string> = new Set();
 	private entryClosure: ReadonlySet<string> = new Set();
@@ -102,7 +102,12 @@ export class DevServerGraph {
 			serverEntry: { entryPath: this.options.serverEntryPath, sourceConfig: this.options.sourceConfig },
 			sharedModules: this.readSharedModules(),
 		});
-		this.publishGraph(graph);
+		this.sharedModules = graph.sharedModules;
+		this.viewImporters = graph.viewImporters;
+		this.chunks = new Map(graph.chunks);
+		this.record(graph, new Map());
+		const entry = path.resolve(this.options.serverEntryPath);
+		this.entryClosure = new Set([entry, ...(this.closures.get(this.sourceKey(entry)) ?? [])]);
 		this.writeSharedModules();
 	}
 
@@ -231,104 +236,108 @@ export class DevServerGraph {
 
 	private async addEntries(entryPaths: string[]): Promise<void> {
 		const hashes = this.hashSources(entryPaths);
+		const added = await this.buildEntries(entryPaths, this.chunks);
+		for (const [source, file] of added.chunks) this.chunks.set(source, file);
+		this.record(added, hashes);
+	}
+
+	/**
+	 * Builds `entryPaths` with every module of `reuse` imported from its file, the build that adds a route and the one
+	 * that rebuilds an importer cone.
+	 *
+	 * @remarks
+	 * A route that reaches a module of `app.ts`'s graph that imports a view, and is not built shared, restarts the
+	 * child (X1, {@link requestSharedModulesRestart}).
+	 */
+	private async buildEntries(
+		entryPaths: string[],
+		reuse: ReadonlyMap<string, string>,
+	): Promise<Awaited<ReturnType<typeof buildServerGraphEntries>>> {
 		const reached = new Set<string>();
-		const added = await buildServerGraphEntries(this.appConfig, {
+		const built = await buildServerGraphEntries(this.appConfig, {
 			entryPaths,
 			outdir: this.outdir,
 			serverEntryPath: this.options.serverEntryPath,
-			reuseModules: this.chunks,
+			reuseModules: reuse,
 			sourceConfig: this.options.sourceConfig,
 			ssrScriptEntries: true,
 			onReusedModule: (file) => {
 				if (this.viewImporters.has(file) && !this.sharedModules.has(file)) reached.add(file);
 			},
 		});
-		if (reached.size > 0) {
-			this.requestSharedModulesRestart(reached, entryPaths[0]!);
-			return;
-		}
-		for (const entryPath of entryPaths) this.entries.add(entryPath);
-		for (const [key, hash] of hashes) this.builtHashes.set(key, hash);
-		Object.assign(this.modules, added.modules);
-		for (const [source, file] of added.chunks) this.chunks.set(source, file);
-		this.registerClosures(added.buildResult, Object.keys(added.modules));
+		if (reached.size > 0) this.requestSharedModulesRestart(reached, entryPaths[0]!);
+		return built;
 	}
 
 	/**
-	 * Rebuilds the whole graph in memory, then writes the files whose names are new and swaps the map.
+	 * Rebuilds the importer cone of the `dirty` files and swaps it into the map.
 	 *
 	 * @remarks
-	 * Every file but `app.mjs` is content-hashed, so a reader of the current map never sees a file change under it.
-	 * A rebuild that would change `app.mjs`, as an edit the Project Watcher did not see restarting would, restarts
-	 * the child instead.
+	 * The served modules of the cone that still exist are the build's entries, and every module outside it is reused
+	 * from its file, so a module the cone build does not reach again leaves the graph. Every file is content-hashed,
+	 * so a reader of the current map never sees a file change under it. `app.mjs` cannot be swapped: a cone that
+	 * reaches `app.ts`, as an edit the Project Watcher did not see restarting would, restarts the child instead.
 	 */
 	private async rebuildGraph(dirty: ReadonlySet<string>): Promise<void> {
-		for (const entry of this.entries) {
-			if (!fileSystem.exists(entry)) this.entries.delete(entry);
+		const cone = this.importerCone(dirty);
+		if (cone.has(this.sourceKey(this.options.serverEntryPath))) {
+			this.onRestart?.(this.relative(this.options.serverEntryPath));
+			return;
 		}
-		const hashes = this.hashSources(this.entries);
-		let graph: Awaited<ReturnType<typeof buildServerGraph>>;
+		const entryPaths = [...cone].flatMap((key) => {
+			const served = this.served.get(key);
+			return served && fileSystem.exists(served) ? [served] : [];
+		});
+		const reuse = new Map([...this.chunks].filter(([source]) => !cone.has(source)));
+		const hashes = this.hashSources(entryPaths);
+		let rebuilt: Awaited<ReturnType<typeof buildServerGraphEntries>> | undefined;
 		try {
-			graph = await buildServerGraph(this.appConfig, {
-				entryPaths: [...this.entries],
-				outdir: this.outdir,
-				serverEntry: { entryPath: this.options.serverEntryPath, sourceConfig: this.options.sourceConfig },
-				sharedModules: this.sharedModules,
-				writeToDisk: false,
-			});
+			if (entryPaths.length > 0) rebuilt = await this.buildEntries(entryPaths, reuse);
 		} catch (error) {
+			if (error instanceof HttpError) throw error;
 			const message = error instanceof Error ? error.message : String(error);
 			appLogger.error(message);
 			requireAppRuntime(this.appConfig).hmr?.reportBuildError(this.options.serverEntryPath, message);
 			for (const file of dirty) this.dirty.add(file);
 			return;
 		}
-		const newlyShared = [...graph.sharedModules.keys()].filter((module) => !this.sharedModules.has(module));
-		if (newlyShared.length > 0) {
-			this.sharedModules = graph.sharedModules;
-			this.writeSharedModules();
-			this.onRestart?.(
-				`${newlyShared.map((module) => this.relative(module)).join(', ')} is now shared with a route`,
-			);
-			return;
+		for (const key of cone) {
+			this.closures.delete(key);
+			this.builtHashes.delete(key);
+			const served = this.served.get(key);
+			if (served) delete this.modules[this.relative(served)];
+			this.served.delete(key);
 		}
-		if (this.changesApp(graph)) {
-			this.onRestart?.(this.relative(this.options.serverEntryPath));
-			return;
+		this.chunks = new Map([...reuse, ...(rebuilt?.chunks ?? [])]);
+		if (rebuilt) this.record(rebuilt, hashes);
+	}
+
+	/** The modules the graph holds whose source closure holds a file of `dirty`, by source key. */
+	private importerCone(dirty: ReadonlySet<string>): Set<string> {
+		const cone = new Set<string>();
+		for (const [module, closure] of this.closures) {
+			if (closure.some((file) => dirty.has(file))) cone.add(module);
 		}
-		this.writeNewFiles(graph);
-		this.builtHashes.clear();
+		return cone;
+	}
+
+	/**
+	 * Adds the modules a build served to the map, with the content hash of each one's source when the build read it.
+	 *
+	 * @remarks
+	 * {@link chunks} must already hold the build's emitted modules, which {@link registerClosures} reads.
+	 */
+	private record(
+		built: { modules: Record<string, string>; buildResult: BuildSuccess },
+		hashes: ReadonlyMap<string, string>,
+	): void {
 		for (const [key, hash] of hashes) this.builtHashes.set(key, hash);
-		this.publishGraph(graph);
-	}
-
-	/** Writes the files of an in-memory build whose names are new; an existing name holds the same content. */
-	private writeNewFiles(graph: Awaited<ReturnType<typeof buildServerGraph>>): void {
-		for (const output of graph.buildResult.outputs) {
-			if (output.content === undefined || fileSystem.exists(output.path)) continue;
-			fileSystem.write(
-				output.path,
-				typeof output.content === 'string' ? output.content : Buffer.from(output.content),
-			);
+		Object.assign(this.modules, built.modules);
+		for (const source of Object.keys(built.modules)) {
+			const file = path.resolve(this.appConfig.rootDir, source);
+			this.served.set(this.sourceKey(file), file);
 		}
-	}
-
-	/** Whether a rebuild emitted an `app.mjs` other than the one the runtime runs. */
-	private changesApp(graph: Awaited<ReturnType<typeof buildServerGraph>>): boolean {
-		const appFile = path.join(this.outdir, FIXED_SERVER_GRAPH_ENTRY_FILES.app!);
-		const app = graph.buildResult.outputs.find((output) => output.path === appFile);
-		return app?.content !== undefined && fileSystem.readFileSync(appFile).toString() !== app.content;
-	}
-
-	private publishGraph(graph: Awaited<ReturnType<typeof buildServerGraph>>): void {
-		this.modules = { ...graph.modules };
-		this.chunks = new Map(graph.chunks);
-		this.sharedModules = graph.sharedModules;
-		this.viewImporters = graph.viewImporters;
-		this.virtualModules.clear();
-		this.registerClosures(graph.buildResult, Object.keys(graph.modules));
-		const entry = path.resolve(this.options.serverEntryPath);
-		this.entryClosure = new Set([entry, ...(this.closures.get(this.sourceKey(entry)) ?? [])]);
+		this.registerClosures(built.buildResult, Object.keys(built.modules));
 	}
 
 	/**

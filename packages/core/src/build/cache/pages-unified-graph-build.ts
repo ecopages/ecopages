@@ -234,8 +234,6 @@ export async function buildServerGraph(
 		outdir: string;
 		serverEntry?: ServerGraphEntry;
 		sharedModules?: ReadonlyMap<string, string>;
-		/** When `false`, the build writes nothing and the output is read from `buildResult`. */
-		writeToDisk?: boolean;
 	},
 ): Promise<ServerGraphBuildOutput> {
 	const { outdir, serverEntry } = input;
@@ -268,7 +266,6 @@ export async function buildServerGraph(
 				preserveModulesRoot: appConfig.rootDir,
 				naming: '[name]-[hash].[ext]',
 				ssrScriptEntries: true,
-				...(input.writeToDisk === false ? { writeToDisk: false } : {}),
 				...(serverEntry && entryGraph
 					? {
 							sourcemap: 'linked' as const,

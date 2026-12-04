@@ -15,6 +15,7 @@ import { collectPageClientPlan } from './ownership-graph/page-client-plan.ts';
 import type { PreparedComponentGraphNode } from './ownership-graph/component-graph.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import type { StaticComponentRenders } from './static-component-renders.ts';
 import type {
 	AssetDefinition,
 	AssetProcessingService,
@@ -41,6 +42,7 @@ import { MissingProductionServerModuleError } from '../../build/server/server-mo
 import {
 	TestIntegrationRenderer,
 	createMockAppConfig,
+	createEnabledHmrManager,
 	createMockIntegrationPlugin,
 	declaredPage,
 	testAppConfig,
@@ -981,50 +983,81 @@ describe('IntegrationRenderer', () => {
 		expect(nestedHasPage).toBe(true);
 	});
 
-	it('records which Integrations a route rendered a Component of as static HTML, and not an Island Host', async () => {
-		const appConfig = createMockAppConfig();
+	describe('static Component renders', () => {
 		const file = path.resolve('/app/pages/static-and-island.tsx');
-		const Page = (() => 'page') as EcoComponent;
-		Page.config = { identity: { id: 'page', file, integration: 'test-renderer' } };
-		const staticFile = path.resolve('/app/components/static.tsx');
-		const Static = (() => '<p>static</p>') as EcoComponent;
-		Static.config = { identity: { id: 'static', file: staticFile, integration: 'islands' } };
-		const renderer = new TestIntegrationRenderer({
-			appConfig,
-			assetProcessingService: testAssetService,
-			hooks: {
-				renderComponent: async (input) => ({
-					html: '<b>island</b>',
-					canAttachAttributes: true,
-					integrationName: 'islands',
-					...(input.props.island ? { rootAttributes: { 'data-eco-island': '' } } : {}),
-				}),
-			},
-		});
-		renderer.PageModule = { default: Page };
-		renderer.HtmlTemplate = (() => 'html') as EcoComponent<HtmlTemplateProps>;
-		const renders = requireAppRuntime(appConfig).staticComponentRenders;
+		const staticFile = 'components/static.tsx';
 
-		renderer.RenderBodyFactory = async () => {
-			await renderer.renderComponent({ component: Static, props: { island: true } });
-			return '<html><body>ok</body></html>';
-		};
-		await renderer.execute({ file, params: {}, query: {} });
-		expect(renders.rendersStatically(file, 'islands', () => true)).toBe(false);
+		function createRecordingRenderer(hmr: boolean) {
+			const appConfig = createMockAppConfig();
+			if (hmr) requireAppRuntime(appConfig).hmr = createEnabledHmrManager();
+			const Page = (() => 'page') as EcoComponent;
+			Page.config = { identity: { id: 'page', file, integration: 'test-renderer' } };
+			const Static = (() => '<p>static</p>') as EcoComponent;
+			Static.config = { identity: { id: 'static', file: staticFile, integration: 'islands' } };
+			const renderer = new TestIntegrationRenderer({
+				appConfig,
+				assetProcessingService: testAssetService,
+				hooks: {
+					renderComponent: async (input) => ({
+						html: '<b>island</b>',
+						canAttachAttributes: true,
+						integrationName: 'islands',
+						...(input.props.island ? { rootAttributes: { 'data-eco-island': '' } } : {}),
+					}),
+				},
+			});
+			renderer.PageModule = { default: Page };
+			renderer.HtmlTemplate = (() => 'html') as EcoComponent<HtmlTemplateProps>;
+			const renderStatic = (props: Record<string, unknown>) => {
+				renderer.RenderBodyFactory = async () => {
+					await renderer.renderComponent({ component: Static, props });
+					return '<html><body>ok</body></html>';
+				};
+			};
+			return { renderer, Static, renderStatic, renders: requireAppRuntime(appConfig).staticComponentRenders };
+		}
 
-		renderer.RenderBodyFactory = async () => {
-			await renderer.renderComponent({ component: Static, props: {} });
-			return '<html><body>ok</body></html>';
-		};
-		await renderer.execute({ file, params: { slug: 'b' }, query: {} });
-		const files: Array<string | undefined> = [];
-		expect(
-			renders.rendersStatically(file, 'islands', (componentFile) => {
+		function staticFilesOf(renders: StaticComponentRenders, routeFile: string): Array<string | undefined> {
+			const files: Array<string | undefined> = [];
+			renders.rendersStatically(routeFile, 'islands', (componentFile) => {
 				files.push(componentFile);
-				return true;
-			}),
-		).toBe(true);
-		expect(files).toEqual([staticFile]);
+				return false;
+			});
+			return files;
+		}
+
+		it('records the Components a route showed as static HTML, and not an Island Host, by file under rootDir', async () => {
+			const { renderer, renderStatic, renders } = createRecordingRenderer(true);
+
+			renderStatic({ island: true });
+			await renderer.execute({ file, params: {}, query: {} });
+			expect(renders.rendered(file)).toBe(true);
+			expect(staticFilesOf(renders, file)).toEqual([]);
+
+			renderStatic({});
+			await renderer.execute({ file, params: { slug: 'b' }, query: {} });
+			expect(staticFilesOf(renders, file)).toEqual([path.resolve('/app', staticFile)]);
+		});
+
+		it('records nothing while HMR does not run', async () => {
+			const { renderer, renderStatic, renders } = createRecordingRenderer(false);
+
+			renderStatic({});
+			await renderer.execute({ file, params: {}, query: {} });
+
+			expect(renders.rendered(file)).toBe(false);
+		});
+
+		it('records a partial explicit view under its file', async () => {
+			const { renderer, renders } = createRecordingRenderer(true);
+			const View = (() => '<div>fragment</div>') as EcoComponent<Record<string, never>>;
+			View.config = { identity: { id: 'view', file: 'views/fragment.tsx', integration: 'test-renderer' } };
+
+			await renderer.renderExplicitView(View, {}, { partial: true });
+
+			const viewFile = path.resolve('/app/views/fragment.tsx');
+			expect(staticFilesOf(renders, viewFile)).toEqual([viewFile]);
+		});
 	});
 
 	it('keeps a separate client plan for each finished route render and an explicit view', async () => {

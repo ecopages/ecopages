@@ -286,18 +286,28 @@ describe('DevelopmentInvalidationService', () => {
 		const island = path.resolve('/test/project/src/components/counter.tsx');
 		const islandPage = path.resolve('/test/project/src/pages/islands.kita.tsx');
 		const staticPage = path.resolve('/test/project/src/pages/static.kita.tsx');
+		const reactPage = path.resolve('/test/project/src/pages/index.tsx');
 		const htmlTemplate = path.resolve('/test/project/src/includes/html.tsx');
 		const kitaPage = { integrationName: 'kitajs', componentFile: islandPage };
 		const staticReact = (componentFile?: string) => ({ integrationName: 'react', componentFile });
+		const panel = path.resolve('/test/project/src/components/panel.tsx');
 
-		async function createService() {
+		async function createService(readers: readonly string[] = [islandPage, staticPage]) {
 			const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
-			appConfig.integrations = [createMockIntegrationPlugin({ name: 'react', extensions: ['.tsx'] })];
+			appConfig.integrations = [
+				createMockIntegrationPlugin({ name: 'react', extensions: ['.tsx'] }),
+				createMockIntegrationPlugin({ name: 'kitajs', extensions: ['.kita.tsx'] }),
+			];
+			appConfig.absolutePaths.htmlTemplatePath = htmlTemplate;
 			const runtime = requireAppRuntime(appConfig);
-			for (const page of [islandPage, staticPage]) {
-				runtime.buildInputIndex.register({ consumer: 'server-route-module', key: page }, [page, island]);
+			for (const reader of readers) {
+				runtime.buildInputIndex.register({ consumer: 'server-route-module', key: reader }, [reader, island]);
 			}
-			runtime.buildInputIndex.register({ consumer: 'server-route-module', key: htmlTemplate }, [htmlTemplate]);
+			if (!readers.includes(htmlTemplate)) {
+				runtime.buildInputIndex.register({ consumer: 'server-route-module', key: htmlTemplate }, [
+					htmlTemplate,
+				]);
+			}
 			runtime.buildInputIndex.register({ consumer: 'entrypoint', key: island }, [island]);
 			return {
 				service: new DevelopmentInvalidationService(appConfig),
@@ -310,7 +320,7 @@ describe('DevelopmentInvalidationService', () => {
 
 		it('leaves it to HMR when its Integration applies it in place and no route that rendered showed a Component of that Integration as static HTML', async () => {
 			const { service, renders } = await createService();
-			renders.record(islandPage, '{}', [kitaPage]);
+			renders.record(islandPage, [kitaPage]);
 
 			expect(service.planFileChange(island, inPlace)).toMatchObject({
 				reloadBrowser: false,
@@ -320,28 +330,39 @@ describe('DevelopmentInvalidationService', () => {
 
 		it('reloads when a route that reads it showed a Component of its Integration as static HTML', async () => {
 			const { service, renders } = await createService();
-			renders.record(islandPage, '{}', [kitaPage]);
-			renders.record(staticPage, '{"slug":"a"}', []);
-			renders.record(staticPage, '{"slug":"b"}', [
-				staticReact(path.resolve('/test/project/src/components/panel.tsx')),
-			]);
+			renders.record(islandPage, [kitaPage]);
+			renders.record(staticPage, [kitaPage, staticReact(panel)]);
 
 			expect(service.planFileChange(island, inPlace).reloadBrowser).toBe(true);
 		});
 
 		it('ignores a static Component whose own recorded closure does not read it, such as the Html template', async () => {
-			const { service, renders, inputIndex } = await createService();
-			renders.record(islandPage, '{}', [kitaPage, staticReact(htmlTemplate)]);
+			const { service, renders } = await createService();
+			renders.record(islandPage, [kitaPage, staticReact(htmlTemplate)]);
+
+			expect(service.planFileChange(island, inPlace).reloadBrowser).toBe(false);
+		});
+
+		it('reloads when the Html template reads it, since every route renders the template', async () => {
+			const { service, renders } = await createService([htmlTemplate]);
+			renders.record(islandPage, [kitaPage]);
+
+			expect(service.planFileChange(island, inPlace).reloadBrowser).toBe(true);
+		});
+
+		it('reloads when a route of its own Integration that reads it rendered, as all of its HTML is static', async () => {
+			const { service, renders } = await createService([reactPage, islandPage]);
+			renders.record(islandPage, [kitaPage]);
 
 			expect(service.planFileChange(island, inPlace).reloadBrowser).toBe(false);
 
-			inputIndex.register({ consumer: 'server-route-module', key: htmlTemplate }, [island]);
+			renders.record(reactPage, []);
 			expect(service.planFileChange(island, inPlace).reloadBrowser).toBe(true);
 		});
 
 		it('reloads when a route that reads it rendered in another thread, whose Components are unknown', async () => {
 			const { service, renders } = await createService();
-			renders.record(islandPage, '{}', null);
+			renders.record(islandPage, null);
 
 			expect(service.planFileChange(island, inPlace).reloadBrowser).toBe(true);
 		});
@@ -355,12 +376,17 @@ describe('DevelopmentInvalidationService', () => {
 			expect(service.planFileChange(island).reloadBrowser).toBe(true);
 		});
 
-		it('forgets the render of an instance that renders again without static HTML', async () => {
+		it('keeps every static Component a route showed, and an unknown render, across later renders without them', async () => {
 			const { service, renders } = await createService();
-			renders.record(staticPage, '{}', [staticReact()]);
-			renders.record(staticPage, '{}', []);
+			renders.record(staticPage, [staticReact(panel)]);
+			renders.record(staticPage, [kitaPage]);
 
-			expect(service.planFileChange(island, inPlace).reloadBrowser).toBe(false);
+			expect(service.planFileChange(island, inPlace).reloadBrowser).toBe(true);
+
+			const islandOnly = await createService([islandPage]);
+			islandOnly.renders.record(islandPage, null);
+			islandOnly.renders.record(islandPage, [kitaPage]);
+			expect(islandOnly.service.planFileChange(island, inPlace).reloadBrowser).toBe(true);
 		});
 	});
 

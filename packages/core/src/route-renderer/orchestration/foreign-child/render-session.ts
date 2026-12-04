@@ -11,8 +11,11 @@ import type { StaticComponentRender } from '../static-component-renders.ts';
  */
 export type RenderSession = {
 	rendererCache: Map<string, unknown>;
-	/** The Components this render showed as static HTML, outside an Island Host, by Integration and file. */
-	staticRenders: Map<string, StaticComponentRender>;
+	/**
+	 * The Components this render showed as static HTML, outside an Island Host, by Integration and file; present only
+	 * while HMR runs, which reads them (`StaticComponentRenders`).
+	 */
+	staticRenders?: Map<string, StaticComponentRender>;
 };
 
 /** Renderer-owned state attached to an active Eco component render context. */
@@ -22,10 +25,10 @@ export type RouteRenderContextState = {
 	session?: RenderSession;
 };
 
-/** Starts an empty render session. */
-export function createRenderSession(): RenderSession {
+/** Starts an empty render session, which collects its static Component renders when `recordsStaticRenders`. */
+export function createRenderSession(recordsStaticRenders = false): RenderSession {
 	return {
 		rendererCache: new Map(),
-		staticRenders: new Map(),
+		...(recordsStaticRenders ? { staticRenders: new Map() } : {}),
 	};
 }

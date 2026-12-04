@@ -1,35 +1,48 @@
 import { path } from '@ecopages/file-system/path';
 
-/** A Component a render showed as static HTML, outside an Island Host: its Integration, and its file when known. */
+/**
+ * A Component a render showed as static HTML, outside an Island Host: its Integration, and its absolute file when
+ * known.
+ */
 export type StaticComponentRender = {
 	integrationName: string;
 	componentFile: string | undefined;
 };
 
 /**
- * The Components each route rendered as static HTML, outside an Island Host, in this process, in development.
+ * The Components each route rendered as static HTML, outside an Island Host, while HMR runs in this process.
  *
  * @remarks
  * Static HTML only changes when the page renders again, while an Island Host takes an edit in the browser. Planning
  * reads this to tell whether an edit an Integration applies in place on a page another Integration renders can skip
  * the reload (`DevelopmentInvalidationService.planFileChange`).
  *
- * A route is keyed by its file, as its `server-route-module` closure is, and each render of it by its params and
- * query, so the latest render of each instance counts. A route this process never rendered has no record, and no
- * open page shows it. A route rendered in another thread, as a Lit Page is, records `null`: its Components are
- * unknown.
+ * A route is keyed by its file, as its `server-route-module` closure is, and keeps every static Component any of its
+ * renders showed: one URL can render other Components for another visitor, and a tab may still show an earlier
+ * render, so a later render never removes one. A route rendered in another thread, as a Lit Page is, becomes
+ * `null` for good: its Components are unknown. The record is bounded by the routes and the Components they render.
+ * A route with no record was not rendered by this process, so no open tab shows its current render; the Html
+ * template, which every route renders, is no route and never has a record of its own.
  */
 export class StaticComponentRenders {
-	private readonly byRoute = new Map<string, Map<string, readonly StaticComponentRender[] | null>>();
+	private readonly byRoute = new Map<string, Map<string, StaticComponentRender> | null>();
 
-	record(routeFile: string, instanceKey: string, renders: readonly StaticComponentRender[] | null): void {
+	record(routeFile: string, renders: readonly StaticComponentRender[] | null): void {
 		const key = path.resolve(routeFile);
-		let instances = this.byRoute.get(key);
-		if (!instances) {
-			instances = new Map();
-			this.byRoute.set(key, instances);
+		const known = this.byRoute.get(key);
+		if (known === null) return;
+		if (renders === null) {
+			this.byRoute.set(key, null);
+			return;
 		}
-		instances.set(instanceKey, renders);
+		const union = known ?? new Map<string, StaticComponentRender>();
+		for (const render of renders) union.set(`${render.integrationName}:${render.componentFile ?? ''}`, render);
+		this.byRoute.set(key, union);
+	}
+
+	/** Whether this process rendered the route at `routeFile`. */
+	rendered(routeFile: string): boolean {
+		return this.byRoute.has(path.resolve(routeFile));
 	}
 
 	/**
@@ -41,13 +54,11 @@ export class StaticComponentRenders {
 		integrationName: string,
 		reads: (componentFile: string | undefined) => boolean,
 	): boolean {
-		const instances = this.byRoute.get(path.resolve(routeFile));
-		if (!instances) return false;
-		for (const renders of instances.values()) {
-			if (renders === null) return true;
-			if (renders.some((render) => render.integrationName === integrationName && reads(render.componentFile))) {
-				return true;
-			}
+		const renders = this.byRoute.get(path.resolve(routeFile));
+		if (renders === undefined) return false;
+		if (renders === null) return true;
+		for (const render of renders.values()) {
+			if (render.integrationName === integrationName && reads(render.componentFile)) return true;
 		}
 		return false;
 	}

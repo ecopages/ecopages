@@ -353,10 +353,10 @@ type PlannedRoute = {
  * Components included, so the session knows what a route showed as server HTML only (`StaticComponentRenders`).
  */
 function recordStaticRender(input: ComponentRenderInput, result: ComponentRenderResult): ComponentRenderResult {
-	const session = getComponentRenderContext<RouteRenderContextState>()?.renderState?.session;
-	if (session && result.rootAttributes?.[ECO_ISLAND_HOST_ATTRIBUTE] === undefined) {
+	const staticRenders = getComponentRenderContext<RouteRenderContextState>()?.renderState?.session?.staticRenders;
+	if (staticRenders && result.rootAttributes?.[ECO_ISLAND_HOST_ATTRIBUTE] === undefined) {
 		const componentFile = getComponentIdentity(input.component)?.file;
-		session.staticRenders.set(`${result.integrationName}:${componentFile ?? ''}`, {
+		staticRenders.set(`${result.integrationName}:${componentFile ?? ''}`, {
 			integrationName: result.integrationName,
 			componentFile,
 		});
@@ -577,7 +577,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	}
 
 	private async runInRenderSession<T>(run: (session: RenderSession) => Promise<T>): Promise<T> {
-		const session = createRenderSession();
+		const session = createRenderSession(this.recordsStaticRenders());
 		const { value } = await runWithComponentRenderContext(
 			{
 				currentIntegration: this.name,
@@ -1250,7 +1250,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		await this.ensureIntegrationRuntimeActivated();
 		const remoteResult = await this.renderRemote(options);
 		if (remoteResult) {
-			this.recordStaticComponentRenders(options, null);
+			if (this.recordsStaticRenders()) this.recordStaticComponentRenders(options.file, null);
 			return remoteResult;
 		}
 
@@ -1262,24 +1262,33 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 				renderState.preparedGraphComponents = renderOptions.preparedGraphComponents;
 			}
 			const result = await this.routeRenderOrchestrator.executePrepared(renderOptions, this);
-			this.recordStaticComponentRenders(options, [...session.staticRenders.values()]);
+			if (session.staticRenders) this.recordStaticComponentRenders(options.file, session.staticRenders);
 			return result;
 		});
 	}
 
+	/** Whether renders collect the Components they show as static HTML: only while HMR runs, which reads them. */
+	private recordsStaticRenders(): boolean {
+		return requireAppRuntime(this.appConfig).hmr?.isEnabled() === true;
+	}
+
 	/**
-	 * Records the Components this render of the route showed as static HTML, or `null` when it rendered in another
-	 * thread, in development, where planning reads them (`StaticComponentRenders`).
+	 * Records the Components a render of the route or view at `file` showed as static HTML, with their files resolved
+	 * against `rootDir`, or `null` when it rendered in another thread, where planning reads them
+	 * (`StaticComponentRenders`).
 	 */
 	private recordStaticComponentRenders(
-		options: RouteRendererOptions,
-		renders: readonly StaticComponentRender[] | null,
+		file: string,
+		renders: ReadonlyMap<string, StaticComponentRender> | null,
 	): void {
-		if (isProductionRuntime()) return;
+		const { rootDir } = this.appConfig;
 		requireAppRuntime(this.appConfig).staticComponentRenders.record(
-			options.file,
-			JSON.stringify([options.params ?? {}, options.query ?? {}]),
-			renders,
+			file,
+			renders &&
+				[...renders.values()].map((render) => ({
+					integrationName: render.integrationName,
+					componentFile: render.componentFile && path.resolve(rootDir, render.componentFile),
+				})),
 		);
 	}
 
@@ -1299,7 +1308,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	async renderExplicitView<P>(view: EcoComponent<P>, props: P, ctx: ExplicitViewRenderContext): Promise<Response> {
 		if (ctx.partial) {
 			await this.ensureIntegrationRuntimeActivated();
-			const session = createRenderSession();
+			const session = createRenderSession(this.recordsStaticRenders());
 			const plan = collectPageClientPlan([{ component: view }], this.name);
 			const rendererCache = session.rendererCache as BaseIntegrationContext['rendererCache'];
 			const { value } = await runWithComponentRenderContext(
@@ -1313,6 +1322,12 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 						props: (props ?? {}) as Record<string, unknown>,
 						integrationContext: { rendererCache },
 					});
+					if (session.staticRenders) {
+						this.recordStaticComponentRenders(
+							this.resolveExplicitViewFile(view, ctx),
+							session.staticRenders,
+						);
+					}
 					return this.createHtmlResponse(rendered.html, ctx);
 				},
 			);
@@ -1321,6 +1336,16 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 
 		const result = await this.executeExplicitView(view, props, ctx);
 		return this.createHtmlResponse(result.body as BodyInit, ctx);
+	}
+
+	/** The file an explicit view renders as: the one the caller names, its identity file, or a synthetic key. */
+	private resolveExplicitViewFile<P>(view: EcoComponent<P>, ctx: { file?: string }): string {
+		const identity = getComponentIdentity(view);
+		return (
+			ctx.file ??
+			(identity?.file ? path.resolve(this.appConfig.rootDir, identity.file) : undefined) ??
+			getSyntheticExplicitViewKey(this.name, view)
+		);
 	}
 
 	/**
@@ -1336,12 +1361,8 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		props: P,
 		ctx: Omit<ExplicitViewRenderContext, 'partial'> = {},
 	): Promise<RouteRenderResult> {
-		const identity = getComponentIdentity(view);
 		return this.execute({
-			file:
-				ctx.file ??
-				(identity?.file ? path.resolve(this.appConfig.rootDir, identity.file) : undefined) ??
-				getSyntheticExplicitViewKey(this.name, view),
+			file: this.resolveExplicitViewFile(view, ctx),
 			pageModule: { default: view },
 			params: ctx.params,
 			query: ctx.query,

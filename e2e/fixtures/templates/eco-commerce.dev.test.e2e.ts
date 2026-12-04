@@ -311,6 +311,21 @@ test.describe('eco-commerce template', () => {
 		await expect(page.locator('cart-link [data-ref="count"]')).toBeHidden();
 	});
 
+	test('the header cart opens the drawer on the same page, and "Review order" goes to the order page', async ({
+		page,
+	}) => {
+		await page.goto('/');
+		await waitForIslands(page, 'cart-link', 'cart-drawer');
+		await page.getByRole('link', { name: /^Cart/ }).click();
+
+		const drawer = page.getByRole('dialog', { name: 'Your cart' });
+		await expect(drawer).toBeVisible();
+		await expect(page).toHaveURL(/\/$/);
+
+		await drawer.getByRole('link', { name: 'Review order' }).click();
+		await expect(page).toHaveURL(/\/order$/);
+	});
+
 	test('two quantity changes in the drawer reach the store in order, and the drawer shows the last', async ({
 		page,
 	}) => {

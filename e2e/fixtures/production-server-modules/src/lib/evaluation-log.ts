@@ -10,13 +10,17 @@
  * The log lives in `ECOPAGES_EVALUATION_LOG_DIR`, or the working directory: a test that runs the app in its own
  * process runs it from a temporary copy of the app, which the test removes, and a test that loads the app in its
  * own process points the variable at its temporary directory, so no log outlives its test.
+ *
+ * The file is named by the process, the thread and the thread's `performance.timeOrigin`: every instance of a module
+ * in one thread reads the same origin, while a later process that the system gives a reused id, as Windows does
+ * within seconds, has its own, so it never reads an earlier process's log.
  */
 function evaluationLog(): { fs: typeof import('node:fs'); file: string } | undefined {
 	if (typeof process === 'undefined') return undefined;
 	const { threadId } = process.getBuiltinModule('node:worker_threads');
 	return {
 		fs: process.getBuiltinModule('node:fs'),
-		file: `${process.env.ECOPAGES_EVALUATION_LOG_DIR ?? process.cwd()}/.eco-production-server-modules-${process.pid}-${threadId}.log`,
+		file: `${process.env.ECOPAGES_EVALUATION_LOG_DIR ?? process.cwd()}/.eco-production-server-modules-${process.pid}-${threadId}-${performance.timeOrigin}.log`,
 	};
 }
 

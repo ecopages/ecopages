@@ -7,7 +7,9 @@
  * `process.getBuiltinModule` rather than an import; the browser, which has no `process`, records nothing.
  *
  * The log lives in `ECOPAGES_EVALUATION_LOG_DIR`, which the test points at its temporary directory, so no log
- * outlives its test; without it nothing is recorded.
+ * outlives its test; without it nothing is recorded. The file is named by the process, the thread and the thread's
+ * `performance.timeOrigin`, so a later process that the system gives a reused id, as Windows does within seconds,
+ * never reads an earlier process's log.
  */
 function evaluationLog(): { fs: typeof import('node:fs'); file: string } | undefined {
 	if (typeof process === 'undefined') return undefined;
@@ -16,7 +18,7 @@ function evaluationLog(): { fs: typeof import('node:fs'); file: string } | undef
 	const { threadId } = process.getBuiltinModule('node:worker_threads');
 	return {
 		fs: process.getBuiltinModule('node:fs'),
-		file: `${dir}/.eco-mixed-server-dom-ssr-scripts-${process.pid}-${threadId}.log`,
+		file: `${dir}/.eco-mixed-server-dom-ssr-scripts-${process.pid}-${threadId}-${performance.timeOrigin}.log`,
 	};
 }
 

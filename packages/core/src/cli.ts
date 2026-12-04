@@ -27,3 +27,4 @@ export {
 	resolveProductionServerEntry,
 } from './build/server-bundle-deploy-manifest.ts';
 export { SERVER_BUNDLE_FILENAME } from './utils/resolve-entry-file.ts';
+export { resolveEnvServeAddress } from './adapters/shared/runtime/runtime-app-bootstrap.ts';

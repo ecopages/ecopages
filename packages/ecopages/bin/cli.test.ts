@@ -14,6 +14,8 @@ import {
 	resolveDevelopmentRecoveryWatch,
 } from '@ecopages/core/cli';
 import { fileSystem, type WatchOptions } from '@ecopages/file-system';
+import { PassThrough } from 'node:stream';
+import { serveDevStartError } from './dev-start-error-server.js';
 
 const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
 const cliVersionTag = `v${pkg.version}`;
@@ -51,8 +53,13 @@ vi.mock('./launch-plan.js', async (importOriginal) => ({
 	resolveEcoConfigFilePath: vi.fn(() => undefined),
 }));
 
-vi.mock('node:child_process', () => ({
-	spawn: vi.fn(() => ({ on: vi.fn() })),
+vi.mock('node:child_process', async () => {
+	const { PassThrough } = await import('node:stream');
+	return { spawn: vi.fn(() => ({ on: vi.fn(), stderr: new PassThrough() })) };
+});
+
+vi.mock('./dev-start-error-server.js', () => ({
+	serveDevStartError: vi.fn(async () => ({ origin: 'http://127.0.0.1:4100', close: vi.fn(async () => {}) })),
 }));
 
 vi.mock('@ecopages/logger', () => ({
@@ -383,6 +390,7 @@ describe('CLI Commands', () => {
 			on: vi.fn((event: string, handler: (...args: unknown[]) => void) => {
 				childHandlers.set(event, handler);
 			}),
+			stderr: new PassThrough(),
 		} as never);
 		vi.mocked(launchPlan.createLaunchPlan)
 			.mockResolvedValueOnce({
@@ -408,17 +416,36 @@ describe('CLI Commands', () => {
 		expect(restartedPlan.env[ECOPAGES_DEV_RESTART_REASON_ENV]).toBe('configuration or environment change');
 	});
 
+	const childStderrs: PassThrough[] = [];
+
 	function mockSpawnedChildren() {
 		const exitHandlers: Array<(code: number | null) => void> = [];
-		vi.mocked(childProcess.spawn).mockImplementation(
-			() =>
-				({
-					on: vi.fn((event: string, handler: (code: number | null) => void) => {
-						if (event === 'exit') exitHandlers.push(handler);
-					}),
-				}) as never,
-		);
+		childStderrs.length = 0;
+		vi.mocked(childProcess.spawn).mockImplementation(() => {
+			const stderr = new PassThrough();
+			childStderrs.push(stderr);
+			return {
+				on: vi.fn((event: string, handler: (code: number | null) => void) => {
+					if (event === 'exit') exitHandlers.push(handler);
+				}),
+				stderr,
+			} as never;
+		});
 		return exitHandlers;
+	}
+
+	function devPlan(env: Record<string, string> = {}) {
+		return { runtime: 'node', command: 'node', commandArgs: [], envOverrides: {}, env } as never;
+	}
+
+	function mockErrorPages() {
+		const pages: Array<{ close: ReturnType<typeof vi.fn> }> = [];
+		vi.mocked(serveDevStartError).mockImplementation(async () => {
+			const page = { origin: 'http://127.0.0.1:4100', close: vi.fn(async () => {}) };
+			pages.push(page);
+			return page;
+		});
+		return pages;
 	}
 
 	const recoveryWatch = { paths: ['/project', '/workspace/linked-ui'], ignored: () => false };
@@ -453,6 +480,8 @@ describe('CLI Commands', () => {
 		exitHandlers[1]?.(1);
 		expect(exitSpy).not.toHaveBeenCalled();
 		expect(launchPlan.createLaunchPlan).toHaveBeenCalledTimes(2);
+		await vi.waitFor(() => expect(serveDevStartError).toHaveBeenCalledTimes(1), { interval: 1 });
+		expect(watches).toHaveLength(1);
 
 		changeProjectFile(watches[0]);
 		expect(watches[0]?.close).toHaveBeenCalled();
@@ -575,16 +604,121 @@ describe('CLI Commands', () => {
 		exitSpy.mockRestore();
 	});
 
-	it('exits when the first dev child fails, without watching the project', async () => {
+	it('keeps the session alive when the first dev child fails, serves its error on the dev port, and relaunches on the next project change', async () => {
+		const exitSpy = mockProcessExit();
+		const exitHandlers = mockSpawnedChildren();
+		const watches = mockProjectWatches();
+		const pages = mockErrorPages();
+		vi.mocked(launchPlan.createLaunchPlan).mockResolvedValue(
+			devPlan({ ECOPAGES_PORT: '4100', ECOPAGES_HOSTNAME: '127.0.0.1' }),
+		);
+		const stderrWrite = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+
+		await runCli(['dev']);
+		expect(fileSystem.watch).not.toHaveBeenCalled();
+		childStderrs[0]?.write('SyntaxError: Unexpected token in src/lib/state.server.ts\n');
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(stderrWrite).toHaveBeenCalledWith('SyntaxError: Unexpected token in src/lib/state.server.ts\n');
+		stderrWrite.mockRestore();
+		exitHandlers[0]?.(1);
+
+		await vi.waitFor(() => expect(watches).toHaveLength(1), { interval: 1 });
+		await vi.waitFor(() => expect(serveDevStartError).toHaveBeenCalledTimes(1), { interval: 1 });
+		expect(exitSpy).not.toHaveBeenCalled();
+		expect(watches[0]?.paths).toEqual(recoveryWatch.paths);
+		const [failure] = vi.mocked(serveDevStartError).mock.calls[0]!;
+		expect(failure).toMatchObject({ hostname: '127.0.0.1', port: 4100, exitCode: 1 });
+		expect(failure.readOutput()).toContain('SyntaxError: Unexpected token in src/lib/state.server.ts');
+
+		changeProjectFile(watches[0]);
+		await vi.waitFor(() => expect(exitHandlers).toHaveLength(2), { interval: 1 });
+		expect(pages[0]?.close).toHaveBeenCalled();
+		const relaunchedPlan = await vi.mocked(launchPlan.createLaunchPlan).mock.results[1]?.value;
+		expect(relaunchedPlan.env[ECOPAGES_DEV_RESTART_REASON_ENV]).toBe('a change after a failed start');
+
+		exitSpy.mockRestore();
+	});
+
+	it('closes the error page, and waits for the close, before it spawns the next child', async () => {
+		const exitSpy = mockProcessExit();
+		const exitHandlers = mockSpawnedChildren();
+		const watches = mockProjectWatches();
+		let finishClose: () => void = () => {};
+		const close = vi.fn(() => new Promise<void>((resolve) => (finishClose = resolve)));
+		vi.mocked(serveDevStartError).mockResolvedValue({ origin: 'http://localhost:3000', close });
+
+		await runCli(['dev']);
+		exitHandlers[0]?.(1);
+		await vi.waitFor(() => expect(serveDevStartError).toHaveBeenCalledTimes(1), { interval: 1 });
+
+		changeProjectFile(watches[0]);
+		await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(1), { interval: 1 });
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(childProcess.spawn).toHaveBeenCalledTimes(1);
+
+		finishClose();
+		await vi.waitFor(() => expect(exitHandlers).toHaveLength(2), { interval: 1 });
+
+		exitSpy.mockRestore();
+	});
+
+	it('serves the error page on the default dev address when the environment names none', async () => {
 		const exitSpy = mockProcessExit();
 		const exitHandlers = mockSpawnedChildren();
 		mockProjectWatches();
+		mockErrorPages();
 
 		await runCli(['dev']);
-		expect(() => exitHandlers[0]?.(1)).toThrow('process.exit:1');
-		expect(fileSystem.watch).not.toHaveBeenCalled();
+		exitHandlers[0]?.(1);
+
+		await vi.waitFor(() => expect(serveDevStartError).toHaveBeenCalledTimes(1), { interval: 1 });
+		expect(vi.mocked(serveDevStartError).mock.calls[0]?.[0]).toMatchObject({ hostname: 'localhost', port: 3000 });
 
 		exitSpy.mockRestore();
+	});
+
+	it('keeps waiting for a fix when the error page cannot bind the dev port', async () => {
+		const exitSpy = mockProcessExit();
+		const exitHandlers = mockSpawnedChildren();
+		const watches = mockProjectWatches();
+		vi.mocked(serveDevStartError).mockRejectedValueOnce(
+			Object.assign(new Error('listen EADDRINUSE'), { code: 'EADDRINUSE' }),
+		);
+
+		await runCli(['dev']);
+		exitHandlers[0]?.(1);
+		await vi.waitFor(() => expect(serveDevStartError).toHaveBeenCalledTimes(1), { interval: 1 });
+		expect(exitSpy).not.toHaveBeenCalled();
+
+		changeProjectFile(watches[0]);
+		await vi.waitFor(() => expect(exitHandlers).toHaveLength(2), { interval: 1 });
+
+		exitSpy.mockRestore();
+	});
+
+	it('waits for a project change when the first launch plan fails', async () => {
+		const exitSpy = mockProcessExit();
+		const exitHandlers = mockSpawnedChildren();
+		const watches = mockProjectWatches();
+		vi.mocked(launchPlan.createLaunchPlan).mockRejectedValueOnce(new Error('cannot read .env'));
+
+		await runCli(['dev']);
+		await vi.waitFor(() => expect(watches).toHaveLength(1), { interval: 1 });
+		expect(exitSpy).not.toHaveBeenCalled();
+		expect(exitHandlers).toHaveLength(0);
+
+		changeProjectFile(watches[0]);
+		await vi.waitFor(() => expect(exitHandlers).toHaveLength(1), { interval: 1 });
+
+		exitSpy.mockRestore();
+	});
+
+	it('leaves the stderr of a command other than dev attached to the terminal', async () => {
+		vi.mocked(childProcess.spawn).mockReturnValueOnce({ on: vi.fn() } as never);
+
+		await runCli(['start']);
+
+		expect(vi.mocked(childProcess.spawn).mock.calls[0]?.[2]).toMatchObject({ stdio: 'inherit' });
 	});
 
 	it.each(['SIGTERM', 'SIGINT'] as const)(
@@ -598,6 +732,7 @@ describe('CLI Commands', () => {
 				on: vi.fn((event: string, handler: (code: number | null) => void) => {
 					if (event === 'exit') onExit = handler;
 				}),
+				stderr: new PassThrough(),
 			} as never);
 
 			await runCli(['dev']);

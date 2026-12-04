@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
-import { resolveRuntimeBinding, resolveServeRuntimeOrigin } from './runtime-app-bootstrap.ts';
+import { resolveEnvServeAddress, resolveRuntimeBinding, resolveServeRuntimeOrigin } from './runtime-app-bootstrap.ts';
 
 describe('resolveServeRuntimeOrigin', () => {
 	it('normalizes hostname and port into an origin string', () => {
@@ -21,6 +21,19 @@ describe('resolveServeRuntimeOrigin', () => {
 			}),
 			'http://[::1]:4567',
 		);
+	});
+});
+
+describe('resolveEnvServeAddress', () => {
+	it('reads ECOPAGES_PORT and ECOPAGES_HOSTNAME', () => {
+		assert.deepEqual(
+			resolveEnvServeAddress({ ECOPAGES_PORT: '4100', ECOPAGES_HOSTNAME: '127.0.0.1' } as NodeJS.ProcessEnv),
+			{ hostname: '127.0.0.1', port: 4100 },
+		);
+	});
+
+	it('falls back to the default dev address', () => {
+		assert.deepEqual(resolveEnvServeAddress({} as NodeJS.ProcessEnv), { hostname: 'localhost', port: 3000 });
 	});
 });
 

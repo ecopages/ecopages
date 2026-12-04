@@ -21,7 +21,10 @@ export interface FileChange {
 
 /** Options for {@link FileSystem.watch}. */
 export interface WatchOptions {
-	/** Called after `watcher.ready` for each file or directory change; filename-less native events can produce rescans for mapped roots. */
+	/**
+	 * Called after `watcher.ready` for each file or directory change; filename-less native events can produce rescans
+	 * for mapped roots. A file {@link WatchOptions.modifiedSince} reports is the exception: it comes before `ready`.
+	 */
 	onChange: (change: FileChange) => void;
 	/** Called when watching fails, for example on a permission or watch-limit error. */
 	onError: (error: unknown) => void;
@@ -37,7 +40,7 @@ export interface WatchOptions {
 	ignored?: (path: string, stats?: FileStats) => boolean;
 	/**
 	 * Reports each existing file whose modification time is at or after this time, in milliseconds since the epoch,
-	 * as a `change` once it is indexed.
+	 * as a `change` once it is indexed, before `ready`, or the `add()` that indexed it, resolves.
 	 *
 	 * @remarks
 	 * Indexing takes what it finds for the existing state, so without this an edit made before the watch indexed the

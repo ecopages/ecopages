@@ -398,7 +398,7 @@ test('catches a file edit during native watcher registration before add resolves
 	}
 }, 20_000);
 
-test('reports the existing files modified since `modifiedSince` once indexed, and no older ones', async () => {
+test('reports the existing files modified since `modifiedSince` before `ready` resolves, and no older ones', async () => {
 	const rootDir = path.fromNative(
 		realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-node-fs-watch-modified-since-'))),
 	);
@@ -422,7 +422,6 @@ test('reports the existing files modified since `modifiedSince` once indexed, an
 
 	try {
 		await watcher.ready;
-		await vi.waitFor(() => expect(changes).toContainEqual({ type: 'change', path: savedFile }));
 		expect(changes).toEqual([{ type: 'change', path: savedFile }]);
 	} finally {
 		await watcher.close();

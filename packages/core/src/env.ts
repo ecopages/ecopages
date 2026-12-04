@@ -94,13 +94,13 @@ export function isProductionRuntime(environment?: NodeJS.ProcessEnv): boolean {
 /** Sets the runtime mode before a CLI command launches its app process.
  *
  * @remarks
- * Development preserves an explicitly supplied `NODE_ENV`; build and server commands force
- * production so the launched app uses production behavior.
+ * The command decides, whatever `NODE_ENV` the environment holds: a dev command runs in development, and build and
+ * server commands in production, as the `ecopages` CLI sets them.
  */
 export function setRuntimeModeForCliCommand(isDevCommand: boolean): void {
 	const environment = process.env;
 	if (isDevCommand) {
-		environment[nodeEnvironmentVariable] ??= 'development';
+		environment[nodeEnvironmentVariable] = 'development';
 	} else {
 		environment[nodeEnvironmentVariable] = 'production';
 	}

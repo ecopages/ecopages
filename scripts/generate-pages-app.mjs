@@ -10,7 +10,8 @@
  * The app goes to `<os temp dir>/ecopages-generated-<pages>-<checkout id>` unless `--out` names a folder, outside the repo so no
  * workspace tool sees it. Writing again leaves files whose content is already right untouched, so regenerating
  * between runs changes nothing on disk. `node_modules` links each package the app imports to the real folder that
- * {@link DEPENDENCY_SOURCE} resolves it to.
+ * {@link DEPENDENCY_SOURCE} resolves it to; a link that points anywhere else, such as another checkout's copy, is made
+ * again.
  *
  * Usage: `node scripts/generate-pages-app.mjs [--pages 1000] [--out <dir>]`; prints the app folder.
  */
@@ -222,12 +223,11 @@ export function generatePagesApp({ pages = 1000, outDir } = {}) {
 	}
 	for (const dependency of DEPENDENCIES) {
 		const linkPath = path.join(appDir, 'node_modules', dependency);
-		if (fileSystem.exists(linkPath)) continue;
+		const target = fileSystem.realpath(path.join(DEPENDENCY_SOURCE, 'node_modules', dependency));
+		if (fileSystem.exists(linkPath) && fileSystem.realpath(linkPath) === target) continue;
+		fileSystem.remove(linkPath);
 		fileSystem.ensureDir(path.dirname(linkPath));
-		fileSystem.linkDirectory(
-			fileSystem.realpath(path.join(DEPENDENCY_SOURCE, 'node_modules', dependency)),
-			linkPath,
-		);
+		fileSystem.linkDirectory(target, linkPath);
 	}
 	return appDir;
 }

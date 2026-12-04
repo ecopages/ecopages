@@ -101,6 +101,16 @@ describe('DevServerGraph', () => {
 		expect(vi.mocked(buildServerGraph).mock.lastCall?.[1].entryPaths).toEqual([files.a, files.b]);
 	});
 
+	it('rebuilds a route whose own source changed before the watcher reported it', async () => {
+		const graph = await startGraph(files.a);
+
+		writeFileSync(files.a, 'export default 1;');
+		await graph.importModule(files.a);
+		await graph.importModule(files.a);
+
+		expect(buildServerGraph).toHaveBeenCalledOnce();
+	});
+
 	it('serves a module at once after an edit to a file no server module reads', async () => {
 		const graph = await startGraph(files.a);
 

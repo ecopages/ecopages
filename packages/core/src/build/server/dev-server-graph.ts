@@ -71,6 +71,8 @@ export class DevServerGraph {
 	private readonly closures = new Map<string, readonly string[]>();
 	/** The edited files and the virtual modules whose data changed since the last rebuild. */
 	private dirty = new Set<string>();
+	/** The content hash of each served module's own source when the graph last built it, by source key. */
+	private readonly builtHashes = new Map<string, string>();
 	/** Builds run one at a time, in the order they were asked for. */
 	private queue: Promise<unknown> = Promise.resolve();
 	private rebuild: Promise<void> | undefined;
@@ -170,7 +172,16 @@ export class DevServerGraph {
 		await this.rebuild;
 	}
 
+	/**
+	 * @remarks
+	 * The source of the module itself is compared with the content it was built from, so a save of a Page is served
+	 * on the next request even before the Project Watcher reports it, as it was before the dev graph. The files it
+	 * imports are covered by the watcher alone.
+	 */
 	private readsDirtyFile(filePath: string): boolean {
+		const key = this.sourceKey(filePath);
+		const built = this.builtHashes.get(key);
+		if (built !== undefined && fileSystem.exists(key) && fileSystem.hash(key) !== built) this.dirty.add(key);
 		if (this.dirty.size === 0) return false;
 		const closure = this.fileOf(filePath) ? this.closures.get(this.sourceKey(filePath)) : undefined;
 		const closures = closure ? [closure] : this.closures.values();
@@ -178,6 +189,16 @@ export class DevServerGraph {
 			if (files.some((file) => this.dirty.has(file))) return true;
 		}
 		return false;
+	}
+
+	/** The content hash of each source in `files` that exists, by source key, taken before a build reads them. */
+	private hashSources(files: Iterable<string>): Map<string, string> {
+		const hashes = new Map<string, string>();
+		for (const file of files) {
+			const key = this.sourceKey(file);
+			if (fileSystem.exists(key)) hashes.set(key, fileSystem.hash(key));
+		}
+		return hashes;
 	}
 
 	/** The key of a source file in {@link closures} and {@link dirty}: its real path, or a virtual module's id. */
@@ -209,6 +230,7 @@ export class DevServerGraph {
 	}
 
 	private async addEntries(entryPaths: string[]): Promise<void> {
+		const hashes = this.hashSources(entryPaths);
 		const reached = new Set<string>();
 		const added = await buildServerGraphEntries(this.appConfig, {
 			entryPaths,
@@ -226,6 +248,7 @@ export class DevServerGraph {
 			return;
 		}
 		for (const entryPath of entryPaths) this.entries.add(entryPath);
+		for (const [key, hash] of hashes) this.builtHashes.set(key, hash);
 		Object.assign(this.modules, added.modules);
 		for (const [source, file] of added.chunks) this.chunks.set(source, file);
 		this.registerClosures(added.buildResult, Object.keys(added.modules));
@@ -243,6 +266,7 @@ export class DevServerGraph {
 		for (const entry of this.entries) {
 			if (!fileSystem.exists(entry)) this.entries.delete(entry);
 		}
+		const hashes = this.hashSources(this.entries);
 		let graph: Awaited<ReturnType<typeof buildServerGraph>>;
 		try {
 			graph = await buildServerGraph(this.appConfig, {
@@ -272,6 +296,14 @@ export class DevServerGraph {
 			this.onRestart?.(this.relative(this.options.serverEntryPath));
 			return;
 		}
+		this.writeNewFiles(graph);
+		this.builtHashes.clear();
+		for (const [key, hash] of hashes) this.builtHashes.set(key, hash);
+		this.publishGraph(graph);
+	}
+
+	/** Writes the files of an in-memory build whose names are new; an existing name holds the same content. */
+	private writeNewFiles(graph: Awaited<ReturnType<typeof buildServerGraph>>): void {
 		for (const output of graph.buildResult.outputs) {
 			if (output.content === undefined || fileSystem.exists(output.path)) continue;
 			fileSystem.write(
@@ -279,7 +311,6 @@ export class DevServerGraph {
 				typeof output.content === 'string' ? output.content : Buffer.from(output.content),
 			);
 		}
-		this.publishGraph(graph);
 	}
 
 	/** Whether a rebuild emitted an `app.mjs` other than the one the runtime runs. */

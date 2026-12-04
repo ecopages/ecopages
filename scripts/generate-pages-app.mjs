@@ -9,8 +9,8 @@
  *
  * The app goes to `<os temp dir>/ecopages-generated-<pages>` unless `--out` names a folder, outside the repo so no
  * workspace tool sees it. Writing again leaves files whose content is already right untouched, so regenerating
- * between runs changes nothing on disk. `node_modules` links to the one of {@link DEPENDENCY_SOURCE}, which declares the
- * packages the app imports, as the e2e fixture copies link theirs.
+ * between runs changes nothing on disk. `node_modules` links each package the app imports to the real folder that
+ * {@link DEPENDENCY_SOURCE} resolves it to.
  *
  * Usage: `node scripts/generate-pages-app.mjs [--pages 1000] [--out <dir>]`; prints the app folder.
  */
@@ -20,8 +20,18 @@ import { path } from '../packages/file-system/src/path.ts';
 
 const repoRoot = path.dirname(path.dirname(path.fromFileUrl(import.meta.url)));
 
-/** Workspace app whose `node_modules` holds `@ecopages/core`, `@ecopages/kitajs` and `@kitajs/html`. */
+/** Workspace app whose `node_modules` holds {@link DEPENDENCIES}. */
 const DEPENDENCY_SOURCE = path.join(repoRoot, 'e2e/fixtures/module-identity');
+
+/**
+ * The packages the generated app imports, each linked to its real folder.
+ *
+ * @remarks
+ * Each link points at the package's real path, not at {@link DEPENDENCY_SOURCE}'s `node_modules`: pnpm's own links
+ * inside that folder may be relative, and on Windows a relative link reached through another link resolves from the
+ * wrong place.
+ */
+const DEPENDENCIES = ['@ecopages/core', '@ecopages/kitajs', '@kitajs/html'];
 
 const PAGES_PER_SECTION = 100;
 
@@ -201,9 +211,14 @@ export function generatePagesApp({ pages = 1000, outDir } = {}) {
 		if (fileSystem.exists(filePath) && fileSystem.readFileSync(filePath) === contents) continue;
 		fileSystem.write(filePath, contents);
 	}
-	const nodeModules = path.join(appDir, 'node_modules');
-	if (!fileSystem.exists(nodeModules)) {
-		fileSystem.linkDirectory(path.join(DEPENDENCY_SOURCE, 'node_modules'), nodeModules);
+	for (const dependency of DEPENDENCIES) {
+		const linkPath = path.join(appDir, 'node_modules', dependency);
+		if (fileSystem.exists(linkPath)) continue;
+		fileSystem.ensureDir(path.dirname(linkPath));
+		fileSystem.linkDirectory(
+			fileSystem.realpath(path.join(DEPENDENCY_SOURCE, 'node_modules', dependency)),
+			linkPath,
+		);
 	}
 	return appDir;
 }

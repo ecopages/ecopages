@@ -41,7 +41,7 @@ import { createWorkerEntriesPlugin } from './worker-entries-plugin.ts';
 import { createStylesheetModulePlugin } from './stylesheet-module-plugin.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { realpathOfDirectory } from '../preserve-import-meta-transform.ts';
-import { fromRolldownModuleId } from './rolldown-module-id.ts';
+import { fileFromRolldownModuleId, fromRolldownModuleId } from './rolldown-module-id.ts';
 import { createRolldownPluginBridge, type BuildModuleRecords } from './rolldown-plugin-bridge.ts';
 import { isDeclaredAppPackageImport, isWorkspacePackageImport } from './app-package-declarations.ts';
 import type {
@@ -54,7 +54,13 @@ import type {
 	BuildSourcemap,
 } from '../build-adapter.ts';
 
-import { ECOPAGES_PACKAGE_SCOPE, isPrivatePackageFile, NATIVE_MODULE_PATTERN } from './ecopages-packages.ts';
+import {
+	ECOPAGES_PACKAGE_SCOPE,
+	isPrivatePackageFile,
+	NATIVE_MODULE_PATTERN,
+	publishedEcopagesPackageOf,
+} from './ecopages-packages.ts';
+import { createOneEcopagesPackagePlugin } from './one-ecopages-package-plugin.ts';
 import {
 	createServerGraphPlugins,
 	FIXED_SERVER_GRAPH_ENTRY_FILES,
@@ -648,6 +654,7 @@ async function buildRolldownInputPlugins(
 			: []),
 		createFileRoleGrammarPlugin(),
 		...(rolldownPlatform === 'browser' ? [createBrowserServerOnlyGuardPlugin()] : []),
+		...(options.environment === 'browser' && options.packageChunks ? [createOneEcopagesPackagePlugin()] : []),
 		createStylesheetModulePlugin(
 			{
 				environment: options.environment,
@@ -791,6 +798,17 @@ export function getInstalledPackageChunkName(moduleId: string): string | null {
 	return `vendor-${packageName}`;
 }
 
+export function getEcopagesPackageChunkName(moduleId: string): string | null {
+	const file = fileFromRolldownModuleId(moduleId);
+	const packageName = file && publishedEcopagesPackageOf(file);
+	return packageName ? `vendor-ecopages-${packageName.slice(ECOPAGES_PACKAGE_SCOPE.length)}` : null;
+}
+
+/**
+ * @remarks
+ * Ecopages groups capture only their own modules. Rolldown's recursive grouping could put core in the chunk of
+ * a package that imports it before core gets a chunk of its own.
+ */
 function buildRolldownOutputOptions(options: BuildOptions, outdir: string): OutputOptions {
 	const entryFileNames = resolveRolldownEntryFileNames(options);
 	return {
@@ -820,6 +838,11 @@ function buildRolldownOutputOptions(options: BuildOptions, outdir: string): Outp
 			? {
 					codeSplitting: {
 						groups: [
+							{
+								name: getEcopagesPackageChunkName,
+								minSize: 0,
+								includeDependenciesRecursively: false,
+							},
 							{
 								name: getInstalledPackageChunkName,
 								minSize: options.packageChunks.minSize,

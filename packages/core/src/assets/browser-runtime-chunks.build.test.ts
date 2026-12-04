@@ -1,0 +1,160 @@
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	readdirSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { path } from '@ecopages/file-system/path';
+import { parseSync } from 'oxc-parser';
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import type { BuildSuccess } from '../build/build-adapter.ts';
+import { BROWSER_RUNTIME_MODULES, REPO_ROOT } from '../build/browser-runtime-modules.test-support.ts';
+import { assertBuildSucceeded } from '../build/build-log.ts';
+import { RolldownBuildAdapter } from '../build/rolldown/rolldown-build-adapter.ts';
+import { isPathInside } from '../utils/path-containment.ts';
+import { escapeRegExp } from '../utils/regex-escaping.ts';
+
+const workspaceRouter = path.join(REPO_ROOT, 'packages/browser-router');
+
+const workspaceCore = path.join(REPO_ROOT, 'packages/core');
+
+let root: string;
+let result: BuildSuccess;
+
+function writeScript(file: string, source: string): string {
+	const name = path.join(root, file);
+	writeFileSync(name, source);
+	return name;
+}
+
+beforeAll(async () => {
+	root = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-browser-runtime-chunks-'))));
+	const scope = path.join(root, 'node_modules/@ecopages');
+	mkdirSync(scope, { recursive: true });
+	symlinkSync(workspaceCore, path.join(scope, 'core'), 'junction');
+	symlinkSync(workspaceRouter, path.join(scope, 'browser-router'), 'junction');
+	const layout = writeScript(
+		'base-layout.script.ts',
+		`
+		import { createRouter } from '@ecopages/browser-router/client';
+		createRouter();
+	`,
+	);
+	const navigation = writeScript(
+		'navigation.script.ts',
+		`
+		import { getEcoNavigationRuntime, getRegisteredRerunScript } from '@ecopages/core/client';
+		console.log(getEcoNavigationRuntime(), getRegisteredRerunScript('fixture'));
+	`,
+	);
+	const lazy = writeScript(
+		'lazy.script.ts',
+		`
+		import { getRegisteredRerunScript } from '@ecopages/core/client';
+		console.log(getRegisteredRerunScript('lazy'));
+	`,
+	);
+
+	const build = await new RolldownBuildAdapter().build({
+		environment: 'browser',
+		root,
+		entrypoints: { 'base-layout': layout, navigation, lazy },
+		outdir: path.join(root, 'dist'),
+		format: 'esm',
+		naming: '[name]-[hash].[ext]',
+		splitting: true,
+		minify: true,
+		sourcemap: 'none',
+		writeToDisk: false,
+		packageChunks: { minSize: 10 * 1024 },
+	});
+	assertBuildSucceeded(build, 'The fixture app failed to build');
+	result = build;
+});
+
+afterAll(() => {
+	rmSync(root, { recursive: true, force: true });
+});
+
+test.each(BROWSER_RUNTIME_MODULES)('a Browser Runtime module is in one non-entry chunk (%s)', (runtimeModule) => {
+	const chunks = Object.values(result.outputGraph);
+	expect(chunks.filter((chunk) => chunk.facadeModuleId === runtimeModule && chunk.isEntry)).toEqual([]);
+	const containingChunks = chunks.filter((chunk) => chunk.modules.includes(runtimeModule));
+	expect(containingChunks).toEqual([expect.objectContaining({ isEntry: false })]);
+});
+
+test('the core modules are in their own Ecopages package chunk', () => {
+	const coreChunks = Object.values(result.outputGraph).filter((chunk) =>
+		chunk.modules.some((file) => isPathInside(file, workspaceCore)),
+	);
+	expect(coreChunks.map((chunk) => path.basename(chunk.fileName))).toEqual([
+		expect.stringMatching(/^vendor-ecopages-core-.+\.js$/u),
+	]);
+});
+
+test('a runtime module that one entry imports is outside the entry chunk', () => {
+	const routerChunks = Object.values(result.outputGraph).filter((chunk) =>
+		chunk.modules.some((file) => isPathInside(file, workspaceRouter)),
+	);
+	expect(routerChunks.map((chunk) => path.basename(chunk.fileName))).toEqual([
+		expect.stringMatching(/^vendor-ecopages-browser-router-.+\.js$/u),
+	]);
+	expect(routerChunks.map((chunk) => chunk.isEntry)).toEqual([false]);
+});
+
+test('Ecopages runtime chunks use only imports, exports and declarations at the top level', () => {
+	const vendorOutputs = result.outputs.filter(
+		({ path: file }) => file.endsWith('.js') && path.basename(file).startsWith('vendor-ecopages-'),
+	);
+	expect(vendorOutputs.length).toBeGreaterThan(0);
+	for (const output of vendorOutputs) {
+		expect(typeof output.content).toBe('string');
+		const { errors, program } = parseSync(output.path, String(output.content), { sourceType: 'module' });
+		expect(errors.map((error) => error.message)).toEqual([]);
+		const statements = program.body.map((statement) => statement.type);
+		expect(
+			statements.filter((statement) => !statement.endsWith('Declaration')),
+			output.path,
+		).toEqual([]);
+	}
+});
+
+function exportTargets(exports: unknown): string[] {
+	if (typeof exports === 'string') return [exports];
+	if (exports && typeof exports === 'object') return Object.values(exports).flatMap(exportTargets);
+	return [];
+}
+
+function resolvesToFile(target: string, file: string): boolean {
+	if (!target.includes('*')) return target === file;
+	const glob = escapeRegExp(target).replace('\\*', '(?<subpath>.+)').replaceAll('\\*', '\\k<subpath>');
+	return new RegExp(`^${glob}$`, 'u').test(file);
+}
+
+test('no package export names a Browser Runtime module', () => {
+	const violations: string[] = [];
+	for (const group of ['packages', 'packages/integrations']) {
+		const packagesDir = path.join(REPO_ROOT, group);
+		for (const entry of readdirSync(packagesDir, { withFileTypes: true })) {
+			if (!entry.isDirectory()) continue;
+			const packageDir = path.join(packagesDir, entry.name);
+			const manifestPath = path.join(packageDir, 'package.json');
+			if (!existsSync(manifestPath)) continue;
+			const manifest: { private?: boolean; exports?: unknown } = JSON.parse(readFileSync(manifestPath, 'utf8'));
+			if (manifest.private) continue;
+			for (const target of exportTargets(manifest.exports)) {
+				const resolved = path.resolve(packageDir, target);
+				if (BROWSER_RUNTIME_MODULES.some((file) => resolvesToFile(resolved, file))) {
+					violations.push(`${manifestPath}: ${target}`);
+				}
+			}
+		}
+	}
+	expect(violations).toEqual([]);
+});

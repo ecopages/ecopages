@@ -12,6 +12,9 @@ sources:
   - packages/core/src/build/production-route-list.ts
   - packages/core/src/build/rolldown/stylesheet-module-plugin.ts
   - packages/core/src/build/rolldown/rolldown-adapter-helpers.ts
+  - packages/core/src/build/rolldown/ecopages-packages.ts
+  - packages/core/src/build/rolldown/one-ecopages-package-plugin.ts
+  - packages/core/src/assets/browser-runtime-chunks.build.test.ts
   - packages/core/src/build/rolldown/ssr-script-entries-plugin.ts
   - packages/core/src/build/rolldown/file-role-grammar-plugin.ts
   - packages/core/src/utils/file-roles.ts
@@ -212,24 +215,26 @@ flowchart LR
 
 `buildAppBrowserClient()` turns every plan, each Integration's global scripts and the HTML Page module scripts into entries of one Rolldown browser build with code splitting. Integration `setup()` resolves no global script, and neither does activation: a production export runs on an app runtime created with `globalScriptResolution: 'browser-build'`, which finalization picks when the process runs `ecopages build` or `ecopages preview` without `--serve-only` (a test that builds in process passes it to `finalizeEcoPagesConfig()` or `loadEcoPagesConfig()`). Static generation and `emitProductionServerModules()` fail before they activate anything on any other runtime. Static generation calls `resolveIntegrationDependencies()` once, after this build, so each global script resolves to its output instead of being bundled on its own into `dist/client`; when the build plans no route, or the run prebuilds no browser graph, the same call bundles them on their own. Why: a module that several Pages reach, across Integrations, becomes one chunk and is evaluated once. Framework packages such as React and its router are bundled like any other import; [Dev server](/dev/dev-server) covers the development vendor graph.
 
-The app-wide build sets `BuildOptions.packageChunks` (`minSize` 10 KiB of source), which gives every installed package at least that size one chunk of its own, `vendor-<package>-[hash].js`, through a Rolldown code-splitting group named after the package that owns each module (the last `node_modules` segment of its path). The rule is the same for React, Lit, the router and app dependencies, and it names no package. A package chunk holds that package's modules and the modules they depend on that no other group takes (React DOM carries Scheduler this way), so its name and bytes depend on that package and its own dependencies alone: editing app code, adding a Page or changing another dependency leaves it cached across deploys, and a page loads only the vendor chunks of the packages it imports. Smaller packages stay in the chunks Rolldown shares them in. Why 10 KiB: below it a request costs more than the cache it buys, and React itself falls under 30 KiB.
+Every entry uses the app-wide defaults for `minify` and `treeshaking` (both on), `define` (no script-specific defines), and `excludeAppBuildPlugins` (none). A Browser Script with a different value fails the build with the script's file, the option and its declaring Integration. The build combines the `plugins` and `external` lists from all entries, so each plugin instance runs once and an external import stays external throughout the graph. [Plugin pipeline](/dev/plugin-pipeline) covers how those plugins reach Rolldown.
 
-A scoped package `@scope/name` is named `vendor-scope-name-[hash].js`. Development does not run this build: the transform server compiles each module on request and vendors bare imports through `DevTransformVendorRegistry`, so the same import takes one of two paths.
+`BuildOptions.packageChunks` puts each published Ecopages package's non-entry modules with native JavaScript and TypeScript extensions into its own `vendor-ecopages-<name>-[hash].js` chunk, even when only one entry imports them. Package ownership comes from the nearest named manifest, including for workspace links. The build fails if it reaches two roots of the same published Ecopages package and reports both roots and their importers. A workspace link and its real path count as one root.
+
+Each Page that loads one of these modules evaluates every captured module in that package's chunk. Keep top-level work in those modules to defining functions, classes and state. The browser build test checks the generated chunks for top-level statements other than imports, exports and declarations. Keep each Browser Runtime module internal. Its package's public subpath can re-export functions from it. Keep the module itself out of build entries, package scripts and direct targets of package exports, so a navigation re-run can re-evaluate the script while sharing the same Browser Runtime module.
+
+Outside that group, installed package modules, including JSX, use the 10 KiB source threshold and the last `node_modules` segment of their paths. They go in a `vendor-<package>-[hash].js` chunk when they meet the threshold (a scoped package `@scope/name` uses `vendor-scope-name-[hash].js`). Smaller packages can stay in a shared or entry chunk. Below 10 KiB, a request costs more than the cache it buys. Development compiles modules on request and prebundles bare imports separately through `DevTransformVendorRegistry`. See [Dev server](/dev/dev-server).
 
 ```mermaid
 flowchart TD
     I["Browser module imports a bare package specifier"] --> M{"Mode"}
-    M -- "ecopages dev" --> RW["rewriteModuleImports in the dev transform server"]
-    RW --> V["DevTransformVendorRegistry: one prebundled entry per resolved file"]
+    M -- "ecopages dev" --> V["DevTransformVendorRegistry: one prebundled entry per resolved file"]
     V --> VU["/assets/vendors/specifier.entryhash.js, in memory, no-cache with ETag"]
-    M -- "ecopages build" --> AB["app-wide Rolldown browser build"]
-    AB --> G{"Package at least 10 KiB of source?"}
-    G -- yes --> PC["vendor-package-hash.js, content-hashed, immutable"]
-    G -- no --> SC["Shared chunk Rolldown picks, or the entry chunk"]
+    M -- "ecopages build" --> AB["One app-wide Rolldown browser build"]
+    AB --> E{"Non-entry Ecopages package module with a native extension?"}
+    E -- yes --> EC["vendor-ecopages-name-hash.js"]
+    E -- no --> G{"Installed package meets the 10 KiB threshold?"}
+    G -- yes --> PC["vendor-package-hash.js"]
+    G -- no --> SC["Shared or entry chunk"]
 ```
-
-
-Only `define`, `minify`, `treeshaking` and plugin exclusions split entries into separate builds. Why: those options apply to a whole build. Plugins and external modules do not split it, because a module has one URL and therefore one compiled form; the build runs every plugin any entry declares, once each. [Plugin pipeline](/dev/plugin-pipeline) covers how those plugins reach Rolldown.
 
 A route that fails to plan is reported, not fatal on its own. A concrete instance becomes a page failure; a route template only warns (a dynamic Page whose `paths` lists entries is planned once per entry with that entry's Params, its `dependencies` resolver reading them, never as a template), and `ecopages start` then fails the requests that need a dependency only that plan would have recorded.
 

@@ -9,7 +9,7 @@ import type { EcoBuildPlugin } from '../build/contracts/build-types.ts';
 import type { BuildSuccess } from '../build/build-adapter.ts';
 import type { GroupedGraphBuildPlan } from '../route-renderer/orchestration/page-browser-graph/grouped-graph-build-plan.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
-import type { AssetDefinition } from './asset-processing-service/assets.types.ts';
+import type { AssetDefinition, ScriptAsset } from './asset-processing-service/assets.types.ts';
 import { ProcessedAssetLedger } from './asset-processing-service/processed-asset-ledger.ts';
 import { prepareAssetDependencies } from './asset-processing-service/asset-processing.service.ts';
 import type { AppRuntime } from '../config/assembly/app-runtime.ts';
@@ -346,53 +346,27 @@ test('buildAppBrowserClient records outputs that a build moved to another folder
 	assert.ok(!JSON.stringify(ledgerOf(appConfig).serialize()).includes(rootDir));
 });
 
-test('buildAppBrowserClient builds entries apart only when build-wide options differ', async () => {
+test.each<[string, NonNullable<ScriptAsset['bundleOptions']>]>([
+	['minify', { minify: false }],
+	['treeshaking', { treeshaking: false }],
+	['define', { define: { APP_MODE: '"special"' } }],
+	['excludeAppBuildPlugins', { excludeAppBuildPlugins: ['special-plugin'] }],
+])('buildAppBrowserClient rejects a script that overrides %s', async (option, bundleOptions) => {
 	const appConfig = createTestAppConfig(rootDir);
-	const specialRouteScript: AssetDefinition = {
-		kind: 'script',
-		source: 'file',
-		filepath: path.join(rootDir, 'src', 'special-route.ts'),
-		bundle: true,
-		position: 'head',
-		bundleOptions: {
-			external: ['special-dependency'],
-			excludeAppBuildPlugins: ['special-plugin'],
-			splitting: false,
-			minify: false,
+	const entry = createIslandEntry(rootDir, 'special-island');
+	entry.dependency.bundleOptions = bundleOptions;
+	const plan = createPlan(appConfig, 'ecopages-jsx', [{ pageClientEntries: [entry] }]);
+
+	await assert.rejects(
+		() => buildAppBrowserClient(appConfig, [plan]),
+		(error: Error) => {
+			assert.match(error.message, /special-island\.tsx/u);
+			assert.ok(error.message.includes(option));
+			assert.match(error.message, /Integration.*react/u);
+			return true;
 		},
-	};
-	const defaultRouteScript: AssetDefinition = {
-		kind: 'script',
-		source: 'file',
-		filepath: path.join(rootDir, 'src', 'default-route.ts'),
-		bundle: true,
-		position: 'head',
-	};
-	const plan = createPlan(appConfig, 'ecopages-jsx', [
-		{ script: specialRouteScript, pageClientEntries: [] },
-		{ script: defaultRouteScript, pageClientEntries: [] },
-	]);
-
-	await buildAppBrowserClient(appConfig, [plan]);
-
-	assert.equal(bundleGroupedEntries.mock.calls.length, 2);
-	const specialBuild = required(
-		bundleGroupedEntries.mock.calls.find(([, options]) => options.external?.includes('special-dependency')),
 	);
-	assert.equal(specialBuild[0].length, 1);
-	assert.equal(specialBuild[1].excludeAppBuildPlugins?.includes('special-plugin'), true);
-	assert.equal(specialBuild[1].splitting, true);
-	assert.equal(specialBuild[1].minify, false);
-	const defaultBuild = required(
-		bundleGroupedEntries.mock.calls.find(([, options]) => options.external === undefined),
-	);
-	assert.equal(defaultBuild[1].excludeAppBuildPlugins, undefined);
-	assert.equal(defaultBuild[1].splitting, true);
-	assert.equal(defaultBuild[1].minify, true);
-	assert.equal(
-		defaultBuild[0].some((entry: { entryName: string }) => entry.entryName.startsWith('html-')),
-		true,
-	);
+	assert.equal(bundleGroupedEntries.mock.calls.length, 0);
 });
 
 test('buildAppBrowserClient builds entries with different plugin lists together and passes each plugin once', async () => {
@@ -410,7 +384,14 @@ test('buildAppBrowserClient builds entries with different plugin lists together 
 	const firstIsland = createIslandEntry(rootDir, 'island-first');
 	const secondIsland = createIslandEntry(rootDir, 'island-second');
 	firstIsland.dependency.bundleOptions = { plugins: [firstBoundary, sharedPlugin], external: ['first-runtime'] };
-	secondIsland.dependency.bundleOptions = { plugins: [sharedPlugin, secondBoundary], external: ['second-runtime'] };
+	secondIsland.dependency.bundleOptions = {
+		plugins: [sharedPlugin, secondBoundary],
+		external: ['second-runtime'],
+		minify: true,
+		treeshaking: true,
+		define: {},
+		excludeAppBuildPlugins: [],
+	};
 	const appConfig = createTestAppConfig(rootDir);
 	const plan = createPlan(appConfig, 'react', [
 		{
@@ -433,4 +414,6 @@ test('buildAppBrowserClient builds entries with different plugin lists together 
 	assert.ok(entries.length > 2);
 	assert.deepEqual(options.plugins, [firstBoundary, sharedPlugin, secondBoundary]);
 	assert.deepEqual(options.external, ['first-runtime', 'second-runtime']);
+	assert.equal(options.minify, true);
+	assert.equal(options.splitting, true);
 });

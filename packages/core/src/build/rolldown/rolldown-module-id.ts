@@ -14,6 +14,15 @@ export function fromRolldownModuleId(id: string): string {
 }
 
 /**
+ * @remarks
+ * Query and hash suffixes describe a Rolldown module variant. Package ownership follows the underlying file.
+ */
+export function fileFromRolldownModuleId(id: string): string | undefined {
+	const file = fromRolldownModuleId(id).replace(/[?#].*$/u, '');
+	return path.isAbsolute(file) ? file : undefined;
+}
+
+/**
  * Converts a path a hook resolves into the module id form Rolldown's own resolver produces.
  *
  * @remarks

@@ -24,6 +24,7 @@ sources:
   - packages/core/src/build/browser/jsx-ownership-plugins.ts
   - packages/core/src/build/rolldown/rolldown-plugin-bridge.ts
   - packages/core/src/build/rolldown/rolldown-adapter-helpers.ts
+  - packages/core/src/build/rolldown/one-ecopages-package-plugin.ts
   - packages/core/src/build/rolldown/stylesheet-module-plugin.ts
   - packages/core/src/build/rolldown/file-role-grammar-plugin.ts
   - packages/core/src/build/rolldown/ssr-script-entries-plugin.ts
@@ -112,7 +113,7 @@ The browser list is not plain registration order. It holds the plugins that also
 Position in the list is priority. The bridge keeps that order for the Rolldown plugins it creates, so Rolldown asks `onResolve` and `onLoad` handlers in list order and the first non-null result wins, and `transform` runs every matching handler in list order, each one on the previous output. `resolveBuildPluginOrder()` in `build/runtime/build-request-policy.ts` is the one place that decides that list for a request:
 
 1. Caller plugins that apply to the environment and whose name no app plugin has. A caller cannot replace an app plugin of the same name; it gets first refusal on resolves and loads instead.
-2. App plugins: the alias resolver, then the manifest list for the environment, then the JSX ownership plugins. Within the manifest, registration order is loaders, then Processors, then Integrations, each in config order. A browser request can drop app plugins it replaces by name with `excludeAppBuildPlugins`.
+2. App plugins: the alias resolver, then the manifest list for the environment, then the JSX ownership plugins. Within the manifest, registration order is loaders, then Processors, then Integrations, each in config order. A browser request outside the app-wide build can drop app plugins it replaces by name with `excludeAppBuildPlugins`.
 3. Core transforms: component identity attribution (`eco-component-identity-attribution`), then any the request passes, such as the `import.meta` rewrite on development server requests. A contributed plugin with a core transform's name throws.
 
 Core transforms run last, so no contributed plugin runs after them. Caller plugins run first so per-request rewrites win over the general app loaders without being able to silently remove one.
@@ -165,7 +166,8 @@ Around the bridge, the adapter places native Rolldown plugins that are not part 
 flowchart LR
   X["Installed-package externalizer, with externalPackages"] --> F["File role grammar"]
   F --> G["Server-only guard, browser platform"]
-  G --> SM["Stylesheet module plugin"]
+  G --> OP["One Ecopages package root, app-wide browser build"]
+  OP --> SM["Stylesheet module plugin"]
   SM --> BR["Bridge plugins: ordered EcoBuildPlugins"]
   BR --> W["Worker entries, browser environment"]
   W --> SS["ssr script entries, server builds that ask for them"]
@@ -175,11 +177,11 @@ The file role grammar plugin fails a module whose name puts a role segment anywh
 
 ## Plugins in a merged build
 
-The app-wide browser build merges the entries of every Page, island and global script into as few builds as it can, so one plugin list serves many entries. `groupBuildEntriesByOptions()` in `assets/app-browser-client-build.ts` groups entries whose build-wide options match (`minify`, `treeshaking`, `define`, `excludeAppBuildPlugins`) and merges each group's `plugins` and `external` lists with a `Set`, which keeps one entry per plugin object, not per plugin name. An Integration that builds its plugin list per entry therefore has to hand back the same instance for plugins whose options do not depend on the entry; a fresh instance per entry registers its hooks once per entry and runs each transform that many times for every module. React keeps one foreign-JSX override, one foreign boundary and one MDX loader per `BundleService` (`bundling/bundle.ts`) for this reason ([React](/dev/react#client-graph-boundary)); its graph boundary instances share their options through the build's `entrypoints` and only the first registers a handler.
+The app-wide browser build uses one plugin list for every Page, island and global script. It rejects entries that override `minify`, `treeshaking`, `define` or `excludeAppBuildPlugins` and merges all entries' `plugins` and `external` lists with a `Set`, deduplicating plugins by object identity. An Integration that builds its plugin list per entry therefore has to hand back the same instance for plugins whose options do not depend on the entry; a fresh instance per entry registers its hooks once per entry and runs each transform that many times for every module. React keeps one foreign-JSX override, one foreign boundary and one MDX loader per `BundleService` (`bundling/bundle.ts`) for this reason ([React](/dev/react#client-graph-boundary)); its graph boundary instances share their options through the build's `entrypoints` and only the first registers a handler.
 
 ```mermaid
 flowchart TD
-  E1["Entry A: plugins [override, boundary, mdx]"] --> M["groupBuildEntriesByOptions"]
+  E1["Entry A: plugins [override, boundary, mdx]"] --> M["App-wide browser entries"]
   E2["Entry B: plugins [override, boundary, mdx]"] --> M
   M --> S["new Set over all entries' plugins: same instance once"]
   S --> B["One Rolldown build, each plugin's hooks registered once"]

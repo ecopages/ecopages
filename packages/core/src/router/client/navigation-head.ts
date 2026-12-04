@@ -57,10 +57,8 @@ function resolveMetaElementKey(element: Element): string | null {
  * The `href` the server rendered on a stylesheet the HMR client refreshed, or `null` for any other element.
  *
  * @remarks
- * Only development has the HMR client, so a production build drops the check. The check follows the build, not the
- * client: a host that runs in watch mode under a production `NODE_ENV` gets production browser builds beside the
- * HMR client, so after a CSS edit a head update there keys the refreshed stylesheet by its new `href` and adds the
- * server's link beside it, which loads the same stylesheet again.
+ * Only development has the HMR client, so a production build drops the check. Watch mode always runs under a
+ * development `NODE_ENV`, since `--dev` sets it.
  */
 function readHmrRefreshedHref(element: Element): string | null {
 	return IS_PRODUCTION_BUILD ? null : element.getAttribute(ECO_HMR_HREF_ATTRIBUTE);

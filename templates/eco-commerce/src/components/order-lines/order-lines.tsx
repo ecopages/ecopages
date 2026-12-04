@@ -1,7 +1,14 @@
 import { eco } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiButton } from '@ecopages/radiant-ui/button';
-import { RuiNumberField, RuiNumberFieldGroup, RuiNumberFieldInput } from '@ecopages/radiant-ui/number-field';
+import {
+	RuiNumberField,
+	RuiNumberFieldDecrementButton,
+	RuiNumberFieldGroup,
+	RuiNumberFieldIncrementButton,
+	RuiNumberFieldInput,
+	RuiNumberFieldSteppers,
+} from '@ecopages/radiant-ui/number-field';
 import { formatMoney } from '@/lib/commerce/money';
 import type { Cart } from '@/lib/commerce/types';
 import { LIMITS } from '@/lib/limits';
@@ -13,7 +20,8 @@ import './order-lines.css';
  *
  * @remarks
  * `RuiNumberField` names its input in the server markup, so the form submits `quantity` without
- * JavaScript; with it, the field adds steppers and keyboard stepping.
+ * JavaScript, through the Update button. With it, `<order-lines>` saves a quantity as it changes and the stylesheet
+ * hides Update.
  */
 export const OrderLines = eco.component<{ cart: Cart }, JsxRenderable>({
 	dependencies: {
@@ -43,13 +51,14 @@ export const OrderLines = eco.component<{ cart: Cart }, JsxRenderable>({
 								label={`Quantity of ${line.title}`}
 							>
 								<RuiNumberFieldGroup>
-									<RuiNumberFieldInput
-										id={`quantity-${line.variantId}`}
-										value={String(line.quantity)}
-									/>
+									<RuiNumberFieldInput id={`quantity-${line.variantId}`} value={line.quantity} />
+									<RuiNumberFieldSteppers>
+										<RuiNumberFieldDecrementButton />
+										<RuiNumberFieldIncrementButton />
+									</RuiNumberFieldSteppers>
 								</RuiNumberFieldGroup>
 							</RuiNumberField>
-							<RuiButton type="submit" variant="outline" size="sm">
+							<RuiButton type="submit" variant="outline" size="sm" class="order-line__update">
 								Update
 							</RuiButton>
 						</form>

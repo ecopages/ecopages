@@ -61,7 +61,7 @@ Endpoints live in `src/pages/**/*.api.ts`: `/api/products`, `/api/products/<slug
 
 ### Filters and sort
 
-Subcategory and search pages share one GET form, `src/components/product-filters/`: material and finish checkboxes, a price range, and a sort. Without JavaScript the form submits to `/search`, so every filtered view is a plain URL a visitor can bookmark or share. With JavaScript, a change applies the filters at once through a client navigation, and the Apply button is submitted by browser-router as one too.
+Subcategory and search pages share one GET form, `src/components/product-filters/`: a bar above the grid with the number of matching products, a dropdown each for price, material and finish, a sort, and the active filters as removable chips. The dropdowns are native `<details>` elements. Without JavaScript the form submits to `/search` with its Apply button, so every filtered view is a plain URL a visitor can bookmark or share. With JavaScript, a change applies the filters at once through a client navigation, the dropdown being used stays open, and Apply is hidden. A filtered subcategory keeps its title and breadcrumbs.
 
 Listings use `RuiPagination` with `getHref` (`src/components/listing-pagination/`), so each page is an `<a href>` that works without JavaScript, the browser router prefetches and crawlers follow.
 
@@ -123,7 +123,7 @@ To use your own data, make `seedIfNeeded` in `src/lib/commerce/drizzle/database.
 The cart lives in the database: a `carts` row per visitor and a `cart_lines` row per product option. The cookie, `HttpOnly` and `SameSite=Lax`, holds only the cart id, a random UUID; a cookie that names no cart reads as an empty cart. Each change is one operation on one line (add, set quantity, remove), applied in a single statement, so two tabs that change the cart at the same moment both keep their change. A cart holds up to 50 product options, checked by the database statement itself; adding a 51st is refused with the reason. A line holds up to 99: an addition that would go past it is capped at 99, and one to a line already at 99 is refused. Cart posts are refused unless they come from this site (see [Host and origin checks](#host-and-origin-checks)), so a post from another site, or a subdomain, never changes the cart. Carts untouched for 30 days are removed. There are no accounts and no checkout.
 
 - Without JavaScript, "Add to cart" is a form that posts the chosen finish and quantity to `/cart/add`, which answers with a redirect to `/order`. Quantities on `/order` are forms that post to `/cart/update`.
-- With JavaScript, `<add-to-cart>` sends the same form with `fetch`, shows a toast, and updates the header count. The header cart link opens a drawer with the cart, where quantities change and lines go away without leaving the page.
+- With JavaScript, `<add-to-cart>` sends the same form with `fetch`, updates the header count and opens the cart drawer, whose Review order button leads to `/order`. The header cart link opens the same drawer, where quantities change and lines go away without leaving the page. On `/order` a quantity saves as its stepper changes, and the Update button, there for visits without JavaScript, is hidden.
 - The product page lists related products and a "Recently viewed" strip, kept in the browser's `localStorage`.
 
 ## WebMCP

@@ -1,11 +1,3 @@
 .listing-layout {
-	@apply grid gap-6;
-
-	@media (min-width: 48rem) {
-		grid-template-columns: 14rem 1fr;
-	}
-}
-
-.listing-layout__filters {
-	@apply min-w-0;
+	@apply flex flex-col gap-6;
 }

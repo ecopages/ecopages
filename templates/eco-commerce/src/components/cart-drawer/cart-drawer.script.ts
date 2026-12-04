@@ -1,6 +1,6 @@
 import '@ecopages/radiant-ui/dialog';
 import '@ecopages/radiant-ui/number-field';
-import { RadiantElement, bindTo, customElement, onEvent, state } from '@ecopages/radiant';
+import { RadiantElement, bindTo, customElement, debounce, onEvent, state } from '@ecopages/radiant';
 import { toast } from '@ecopages/radiant-ui/toast';
 import { agentTool } from '@ecopages/radiant/decorators/agent-tool';
 import type { AgentToolExecuteOptions } from '@ecopages/radiant/helpers/register-agent-tool';
@@ -69,7 +69,9 @@ export class CartDrawerElement extends RadiantElement {
 		if ('cart' in event.detail) this.cart = event.detail.cart;
 	}
 
+	/** Waits for the field to rest, so a run of stepper presses sends one change. */
 	@onEvent({ selector: 'rui-number-field', type: 'change' })
+	@debounce(400)
 	onQuantityChange(event: Event): void {
 		const field = event.target instanceof Element ? event.target.closest('rui-number-field') : null;
 		const input = field?.querySelector<HTMLInputElement>('input');

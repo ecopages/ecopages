@@ -1,7 +1,14 @@
 import type { JSX_PROPS, JsxRenderable } from '@ecopages/jsx';
 import { RadiantElement, customElement, prop } from '@ecopages/radiant';
 import { RuiButton } from '@ecopages/radiant-ui/button';
-import { RuiNumberField, RuiNumberFieldGroup, RuiNumberFieldInput } from '@ecopages/radiant-ui/number-field';
+import {
+	RuiNumberField,
+	RuiNumberFieldDecrementButton,
+	RuiNumberFieldGroup,
+	RuiNumberFieldIncrementButton,
+	RuiNumberFieldInput,
+	RuiNumberFieldSteppers,
+} from '@ecopages/radiant-ui/number-field';
 import type { CartJson } from '@/lib/storefront/json';
 import { LIMITS } from '@/lib/limits';
 
@@ -44,7 +51,11 @@ export class CartLinesElement extends RadiantElement {
 								data-variant-id={line.variantId}
 							>
 								<RuiNumberFieldGroup>
-									<RuiNumberFieldInput value={String(line.quantity)} />
+									<RuiNumberFieldInput value={line.quantity} />
+									<RuiNumberFieldSteppers>
+										<RuiNumberFieldDecrementButton />
+										<RuiNumberFieldIncrementButton />
+									</RuiNumberFieldSteppers>
 								</RuiNumberFieldGroup>
 							</RuiNumberField>
 							<RuiButton

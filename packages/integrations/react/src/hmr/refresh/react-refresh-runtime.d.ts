@@ -23,6 +23,8 @@ declare module 'react-refresh/runtime' {
 		getFamilyByType(type: unknown): Family | undefined;
 		performReactRefresh(): { updatedFamilies: Set<Family>; staleFamilies: Set<Family> } | null;
 		isLikelyComponentType(value: unknown): boolean;
+		/** How many roots React Refresh has seen mount and not yet unmount or fail. */
+		_getMountedRootCount(): number;
 	};
 
 	export default runtime;

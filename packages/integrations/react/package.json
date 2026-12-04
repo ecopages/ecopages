@@ -40,6 +40,7 @@
 		"./island-bootstrap": "./src/hydration/browser/island-bootstrap.ts",
 		"./page-hydration": "./src/hydration/browser/page-hydration.ts",
 		"./page-bootstrap": "./src/hydration/browser/page-bootstrap.ts",
+		"./page-hmr-setup": "./src/hydration/browser/page-hmr-setup.ts",
 		"./foreign-boundary": "./src/hydration/browser/foreign-boundary.ts",
 		"./refresh": "./src/hmr/refresh/refresh-runtime.ts",
 		"./refresh-setup": "./src/hmr/refresh/refresh-setup.ts",

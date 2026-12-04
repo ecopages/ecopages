@@ -99,7 +99,7 @@ async function applyDirectHmrRender<TRouter>(
 		return;
 	}
 	const activeRoot = getRuntime().react?.pageRoot;
-	if (refetch.status === 'failed' || !activeRoot || isStale()) return;
+	if (refetch.status !== 'applied' || !activeRoot || isStale()) return;
 	const pageData = readPageDataDocument<TRouter>(refetch.document);
 	setPageState(options, pageData);
 	const runtime = getRuntime();

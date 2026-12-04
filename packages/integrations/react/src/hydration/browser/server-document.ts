@@ -25,6 +25,7 @@
 import {
 	activateScriptsInOrder,
 	DEV_PAGE_REFETCH_HEADER,
+	getEcoNavigationRuntime,
 	getHmrUpdateBatch,
 	invalidateNavigationHtml,
 	parseNavigationDocument,
@@ -33,12 +34,13 @@ import {
 } from '@ecopages/core/client';
 
 /**
- * How a refetch ended: its head `applied`, with the server document; `failed`, with the page left as it was; or
- * `reload`, since the head cannot change in place, such as when a persisted stylesheet would move in the cascade or a
- * new stylesheet fails to load.
+ * How a refetch ended: its head `applied`, with the server document, which is also published as the page's server
+ * document; `failed`, with the page left as it was; `reload`, since the head cannot change in place, such as when a
+ * persisted stylesheet would move in the cascade or a new stylesheet fails to load; or `skipped`, since the visitor
+ * left the page, or a navigation away from it began, while it refetched.
  */
 export type ServerRenderRefetch =
-	{ status: 'applied'; document: Document } | { status: 'failed' } | { status: 'reload' };
+	{ status: 'applied'; document: Document } | { status: 'failed' } | { status: 'reload' } | { status: 'skipped' };
 
 type Refetch = {
 	/** The batch of HMR events whose updates share this refetch; see `getHmrUpdateBatch`. */
@@ -77,12 +79,21 @@ async function settle(refetch: Refetch): Promise<ServerRenderRefetch> {
 
 async function runRefetch(refetch: Refetch): Promise<ServerRenderRefetch | 'superseded'> {
 	const { signal } = refetch.controller;
+	const href = window.location.href;
 	try {
-		const serverDocument = await fetchServerDocument(signal);
-		const update = await prepareNavigationHead(serverDocument);
+		const serverDocument = await fetchServerDocument(href, signal);
+		if (hasLeftPage(href)) return { status: 'skipped' };
+		const update = await prepareNavigationHead(
+			serverDocument,
+			getEcoNavigationRuntime(window).getOwnerState().persistAttribute,
+		);
 		if (refetch !== latest) {
 			update.cancel();
 			return 'superseded';
+		}
+		if (hasLeftPage(href)) {
+			update.cancel();
+			return { status: 'skipped' };
 		}
 		if (update.requiresReload) {
 			update.cancel();
@@ -90,6 +101,7 @@ async function runRefetch(refetch: Refetch): Promise<ServerRenderRefetch | 'supe
 		}
 		update.commit();
 		void activateScriptsInOrder(update.scriptActivations);
+		publishServerDocument(serverDocument);
 		return { status: 'applied', document: serverDocument };
 	} catch (error) {
 		if (refetch !== latest) return 'superseded';
@@ -102,8 +114,31 @@ async function runRefetch(refetch: Refetch): Promise<ServerRenderRefetch | 'supe
 	}
 }
 
-async function fetchServerDocument(signal: AbortSignal): Promise<Document> {
-	const href = window.location.href;
+/**
+ * Whether the visitor left the page refetched at `href`, or a navigation away from it is under way.
+ *
+ * @remarks
+ * The render of `href` would put that page's head on the next one, so the refetch drops it; the navigation brings
+ * the next page's head.
+ */
+function hasLeftPage(href: string): boolean {
+	return window.location.href !== href || getEcoNavigationRuntime(window).hasPendingNavigationTransaction();
+}
+
+type PageWindow = Window & { __ECO_PAGES__?: { page?: { document?: Document } } };
+
+/**
+ * Publishes `serverDocument` as the page's server document, where a Foreign Subtree reads its server HTML.
+ *
+ * @remarks
+ * An edit can change a foreign child's props, which gives its subtree a new key whose HTML only the new render has.
+ */
+function publishServerDocument(serverDocument: Document): void {
+	const page = (window as PageWindow).__ECO_PAGES__?.page;
+	if (page) page.document = serverDocument;
+}
+
+async function fetchServerDocument(href: string, signal: AbortSignal): Promise<Document> {
 	invalidateNavigationHtml(href);
 	const response = await fetch(href, {
 		signal,

@@ -34,7 +34,6 @@ import type { ReactNode } from 'react';
 import { registerHmrHandler } from '@ecopages/core/client';
 import { PAGE_BOOTSTRAP_SCRIPT_ID } from '../../bundling/bootstrap-package-paths.ts';
 import { readPageDataDocument, type PageData } from '../page-data-reader.ts';
-import { handlePageHmr } from './page-hydration-hmr.ts';
 import { resolvePageComponent } from './page-hydration-module.ts';
 
 /**
@@ -64,6 +63,7 @@ export type PageHydrationOptions<TRouter = unknown> = {
 	hasRouter: boolean;
 	isMdx: boolean;
 	normalizePageConfig?: (config: unknown) => void;
+	/** What a hot update of the Page needs, once development turns hot updates on ({@link enablePageHmr}). */
 	hmr: {
 		importPath: string;
 		getLayouts?: (Page: unknown) => readonly unknown[];
@@ -173,8 +173,36 @@ function setPageHmrHandler(importPath: string, handler: (url: string) => Promise
 	unregisterPageHmr = registerHmrHandler(importPath, handler);
 }
 
+/** Applies one hot update of a Page; see `handlePageHmr` in `page-hydration-hmr.ts`. */
+export type PageHmrHandler = <TRouter>(
+	options: PageHydrationOptions<TRouter>,
+	newUrl: string,
+	generation: number,
+	setPageState: (options: Pick<PageHydrationOptions, 'pageModuleUrl'>, pageData: PageData) => void,
+) => Promise<void>;
+
+/** How the Pages this module activates take hot updates, once development turned them on. */
+let pageHmr: PageHmrHandler | undefined;
+
 /**
- * Registers HMR before the page mounts and binds it to this page generation.
+ * Turns on hot updates for the Pages this module activates, and returns the function that turns them off.
+ *
+ * @internal
+ *
+ * @remarks
+ * Only `@ecopages/react/page-hmr-setup`, the script development links ahead of the bootstraps, calls it, so the HMR
+ * handler, the refetch, the head merge and the overlay code are no part of a production build: nothing this module
+ * imports reaches them. Turning hot updates on also keeps the root after an uncaught error (see `mount`).
+ */
+export function enablePageHmr(handler: PageHmrHandler): () => void {
+	pageHmr = handler;
+	return () => {
+		if (pageHmr === handler) pageHmr = undefined;
+	};
+}
+
+/**
+ * Registers HMR before the page mounts and binds it to this page generation, once hot updates are on.
  *
  * @remarks
  * An update can start before cleanup and finish after it. Capturing the generation here makes such a callback
@@ -182,8 +210,10 @@ function setPageHmrHandler(importPath: string, handler: (url: string) => Promise
  * Reactivation renews this binding for the new generation.
  */
 function registerHmr<TRouter>(options: PageHydrationOptions<TRouter>): void {
+	const handler = pageHmr;
+	if (!handler) return;
 	const generation = getRuntime().react?.mountGeneration ?? 0;
-	setPageHmrHandler(options.hmr.importPath, (newUrl) => handlePageHmr(options, newUrl, generation, setPageState));
+	setPageHmrHandler(options.hmr.importPath, (newUrl) => handler(options, newUrl, generation, setPageState));
 }
 
 /**
@@ -212,22 +242,6 @@ function restoreChildNodes(target: HTMLElement, serverNodes: Node[], serverClone
 	);
 }
 
-/**
- * Makes this Page's HMR handler reject so the HMR client reloads the document.
- *
- * @remarks
- * Restoring bumps the mount generation, so the registered handler would return
- * without rendering and the client would count the edit as applied. Deleting
- * the entry is not enough: the page module is a dev-transform URL, and the
- * client imports an unhandled one that is not the active page module and also
- * counts it as applied.
- */
-function requireReloadForHmr(options: Pick<PageHydrationOptions, 'hmr'>): void {
-	setPageHmrHandler(options.hmr.importPath, async () => {
-		throw new Error('The React Page root failed and its server HTML was restored; reloading to apply the update');
-	});
-}
-
 /** The path and query of the document, without the fragment, which does not change the Page. */
 function currentDocumentUrl(): string {
 	return `${window.location.pathname}${window.location.search}`;
@@ -250,9 +264,12 @@ function logUncaughtError(error: unknown, componentStack: string | null | undefi
  * React tears the root down after any uncaught error, such as a `React.lazy`
  * chunk that never loads with no Page-level error boundary, and would leave the
  * body empty. This snapshots the target before `hydrateRoot` and puts that
- * server HTML back on a microtask after `onUncaughtError`: the Page stays
- * readable but not interactive, and an HMR update reloads the document.
- * `React.lazy` caches a rejection, so nothing is retried.
+ * server HTML back on a microtask after `onUncaughtError`, so the Page stays
+ * readable but not interactive. Without hot updates the root is released, and
+ * `React.lazy` caches a rejection, so nothing is retried. With them, in
+ * development, the root stays, so the next update renders into it: React Refresh retries a root
+ * that failed, and a Page update renders the new Page, replacing the restored
+ * HTML, with no reload.
  *
  * Restore is not limited to hydration itself: it covers any uncaught error on
  * the first-loaded Page until `root.render` (a rerun or HMR update), `unmount`
@@ -288,8 +305,7 @@ function mount<TRouter>(options: PageHydrationOptions<TRouter>): void {
 		if (!allowRestore || currentDocumentUrl() !== serverUrl) return;
 		allowRestore = false;
 		const addedNodes = findAddedNodes(target, serverNodes);
-		cleanupPageRoot(runtime.react?.pageRoot ?? root ?? null);
-		requireReloadForHmr(options);
+		if (!pageHmr) cleanupPageRoot(runtime.react?.pageRoot ?? root ?? null);
 		restoreChildNodes(target, serverNodes, serverClones, addedNodes);
 	};
 

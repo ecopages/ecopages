@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cacheNavigationHtml, DEV_PAGE_REFETCH_HEADER, getCachedNavigationHtml } from '@ecopages/core/client';
+import {
+	cacheNavigationHtml,
+	DEV_PAGE_REFETCH_HEADER,
+	getCachedNavigationHtml,
+	getEcoNavigationRuntime,
+} from '@ecopages/core/client';
 import { BUILD_ERROR_OVERLAY_ID } from '../../../../../core/src/hmr/client/build-error-overlay.ts';
 import { resetBuildErrors } from '../../../../../core/src/hmr/client/build-error-presentation.ts';
 import { getHmrUpdateBatch, recordHmrUpdateBatch } from '../../../../../core/src/hmr/client/hmr-update-batch.ts';
@@ -130,6 +135,69 @@ describe('refetchServerRender', () => {
 
 		await vi.waitFor(() => expect(root.dataset.added).toBe('1'));
 		expect(root.dataset.kept).toBe('1');
+	});
+
+	it('publishes the refetched document as the server HTML of the page, for its Foreign Subtrees', async () => {
+		const pageWindow = window as Window & { __ECO_PAGES__?: { page?: { document?: Document } } };
+		pageWindow.__ECO_PAGES__ = { page: {} };
+		vi.spyOn(window, 'fetch').mockResolvedValue(htmlResponse(page('<title>Published</title>')));
+
+		try {
+			const outcome = await refetchServerRender();
+
+			expect(outcome).toMatchObject({ status: 'applied' });
+			expect(pageWindow.__ECO_PAGES__.page?.document?.title).toBe('Published');
+		} finally {
+			delete pageWindow.__ECO_PAGES__;
+		}
+	});
+
+	it('drops a response whose page the visitor left, or is leaving, while it refetched', async () => {
+		const initialUrl = `${window.location.pathname}${window.location.search}`;
+		const responses: Array<(html: string) => void> = [];
+		vi.spyOn(window, 'fetch').mockImplementation(
+			() => new Promise<Response>((resolve) => responses.push((html) => resolve(htmlResponse(html)))),
+		);
+		document.title = 'Before';
+
+		try {
+			const left = refetchServerRender();
+			await vi.waitFor(() => expect(responses).toHaveLength(1));
+			window.history.pushState(null, '', '/somewhere-else');
+			responses[0]!(page('<title>Old page</title>'));
+			await expect(left).resolves.toEqual({ status: 'skipped' });
+			expect(document.title).toBe('Before');
+
+			window.history.replaceState(null, '', initialUrl);
+			receiveBatch();
+			const navigation = getEcoNavigationRuntime(window);
+			const leaving = refetchServerRender();
+			await vi.waitFor(() => expect(responses).toHaveLength(2));
+			const transaction = navigation.beginNavigationTransaction();
+			responses[1]!(page('<title>Old page</title>'));
+			await expect(leaving).resolves.toEqual({ status: 'skipped' });
+			expect(document.title).toBe('Before');
+			transaction.complete?.();
+			navigation.cancelCurrentNavigationTransaction();
+		} finally {
+			window.history.replaceState(null, '', initialUrl);
+		}
+	});
+
+	it('keeps a head element the navigation owner persists under its own attribute', async () => {
+		const navigation = getEcoNavigationRuntime(window);
+		const unregister = navigation.register({ owner: 'browser-router', persistAttribute: 'data-keep' });
+		navigation.claimOwnership('browser-router');
+		document.head.innerHTML = '<meta name="kept" content="1" data-keep>';
+		vi.spyOn(window, 'fetch').mockResolvedValue(htmlResponse(page('<title>Next</title>')));
+
+		try {
+			await expect(refetchServerRender()).resolves.toMatchObject({ status: 'applied' });
+			expect(document.head.querySelector('meta[name="kept"]')).not.toBeNull();
+		} finally {
+			navigation.releaseOwnership('browser-router');
+			unregister();
+		}
 	});
 
 	it('changes nothing and answers reload when the head cannot change in place', async () => {

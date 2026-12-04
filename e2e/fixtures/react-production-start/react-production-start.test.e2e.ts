@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { registerReactAppTests } from './react-production-start.e2e-shared';
+import { DEVELOPMENT_UPDATE_CODE, readBrowserOutput } from '../../utils/browser-build-output';
 
 const distDir = path.join(import.meta.dirname, 'dist-react-production-start-e2e');
 
@@ -63,16 +64,12 @@ test.describe('A built React app under `ecopages start`', () => {
 		expect(await font.text()).toBe('package-css-lib font fixture\n');
 	});
 
-	test('ships no React Refresh in its browser output', () => {
-		const browserFiles = readdirSync(path.join(distDir, 'client'), { withFileTypes: true, recursive: true })
-			.filter((entry) => entry.isFile() && /\.(?:js|html)$/u.test(entry.name))
-			.map((entry) => path.join(entry.parentPath, entry.name));
+	test('ships none of the development update code in its browser output', () => {
+		const browserFiles = readBrowserOutput(path.join(distDir, 'client'));
 
 		expect(browserFiles.length).toBeGreaterThan(0);
-		for (const filePath of browserFiles) {
-			expect(readFileSync(filePath, 'utf-8'), path.relative(distDir, filePath)).not.toMatch(
-				/react-refresh|__ecoRefresh|performReactRefresh/u,
-			);
+		for (const { file, text } of browserFiles) {
+			expect(text, file).not.toMatch(DEVELOPMENT_UPDATE_CODE);
 		}
 	});
 

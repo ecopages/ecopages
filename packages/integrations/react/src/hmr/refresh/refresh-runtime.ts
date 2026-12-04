@@ -99,10 +99,18 @@ export function acceptModule(moduleUrl: string): void {
  * keep its old value there. Importing the running version again returns its cached exports. A declined update goes
  * to the update's fallback, the Page update.
  *
- * A refreshed module then refetches the page's server render and merges its head ({@link refetchServerRender}),
- * since the edit can change the Page's Dependencies, such as the stylesheets the module imports. A head that cannot
- * change in place throws, so the HMR client reloads the page. A failed refetch keeps the page and shows its error,
- * and the next edit tries again.
+ * Before it refreshes, the handler refetches the page's server render, merges its head and publishes the document
+ * ({@link refetchServerRender}), since the edit can change the Page's Dependencies, such as a stylesheet the module
+ * starts importing, and the props of a foreign child, whose Foreign Subtree reads its server HTML from that document.
+ * The refreshed components therefore render with their stylesheets and subtrees in place. A head that cannot change
+ * in place throws, so the HMR client reloads the page. A failed refetch keeps the head as it was and shows its error,
+ * and the components still refresh; the next edit tries again.
+ *
+ * A refresh that finds no React root mounted, before it or after it, reached none, so the handler declines and the
+ * update's fallback, the Page update, renders the new components. That is how a Page recovers once a render error is
+ * fixed: React Refresh retries a failed root only with the element it saw scheduled, and a root `hydrateRoot` created
+ * has none. A refresh that leaves no root mounted when one was mounted before it applied, and its result is the
+ * render error. The count is `_getMountedRootCount()`, the only way React Refresh reports its roots.
  */
 async function refreshModule(modulePath: string, url: string): Promise<boolean> {
 	const runningUrl = latestModuleUrls.get(modulePath) ?? url;
@@ -112,11 +120,12 @@ async function refreshModule(modulePath: string, url: string): Promise<boolean> 
 		return false;
 	}
 
-	RefreshRuntime.performReactRefresh();
 	if ((await refetchServerRender()).status === 'reload') {
 		throw new Error('[ecopages] The head of the page cannot change in place.');
 	}
-	return true;
+	const mountedBefore = RefreshRuntime._getMountedRootCount();
+	RefreshRuntime.performReactRefresh();
+	return mountedBefore > 0 || RefreshRuntime._getMountedRootCount() > 0;
 }
 
 /**

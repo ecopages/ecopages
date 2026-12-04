@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { getHmrUpdateBatch, recordHmrUpdateBatch } from '../../../../core/src/hmr/client/hmr-update-batch.ts';
 import {
 	Component,
@@ -20,11 +20,13 @@ import {
 } from './browser/island-hydration.ts';
 import {
 	bootPage,
+	enablePageHmr,
 	startPageHydration,
 	type PageHydrateRootOptions,
 	type PageHydrationOptions,
 } from './browser/page-hydration.ts';
 import type { PageData } from './page-data-reader.ts';
+import { handlePageHmr } from './browser/page-hydration-hmr.ts';
 import { getHmrHandlers } from '../../../../core/src/hmr/client/hmr-handler-registry.ts';
 
 /** The handler a Page or island registered last for `moduleUrl`. */
@@ -142,6 +144,7 @@ describe('React page lifecycle', () => {
 	 * applies the updates of its own batch of HMR events, so each refetches the page.
 	 */
 	beforeEach(() => {
+		onTestFinished(enablePageHmr(handlePageHmr));
 		recordHmrUpdateBatch(getHmrUpdateBatch() + 1);
 		vi.spyOn(globalThis, 'fetch').mockImplementation(
 			async () => new Response(document.documentElement.outerHTML, { headers: { 'Content-Type': 'text/html' } }),
@@ -412,6 +415,7 @@ describe('React Page bootstrap', () => {
 	}
 
 	it('imports the Page module the page data names and hydrates it with the data it reads', async () => {
+		onTestFinished(enablePageHmr(handlePageHmr));
 		const testWindow = setUp();
 		const url = pageModule('IntroPage');
 		writePageData(url, { slug: 'intro' }, { debug: true });
@@ -660,7 +664,7 @@ describe('React page first hydration keeps server HTML', () => {
 		expect(document.body.lastChild).toBe(widget);
 	});
 
-	it('rejects HMR updates after restoring the server HTML so the client reloads', async () => {
+	it('keeps the root in development when it restores the server HTML, so the next update renders into it', async () => {
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		vi.spyOn(globalThis, 'reportError').mockImplementation(() => {});
 		const script = document.createElement('script');
@@ -670,16 +674,23 @@ describe('React page first hydration keeps server HTML', () => {
 
 		const Heavy = lazy(() => Promise.reject(new Error('chunk failed')));
 		const Page = () => createElement('main', { 'data-testid': 'page' }, createElement(Heavy));
-		const options = createRealPageHydrationOptions(Page);
-		options.hmr = { importPath: '/assets/page.js' };
+		const disablePageHmr = enablePageHmr(handlePageHmr);
+		onTestFinished(disablePageHmr);
 
-		startPageHydration(options);
-		await vi.waitFor(() => expect((window as TestWindow).__ECO_PAGES__?.react?.pageRoot).toBeNull());
+		startPageHydration(createRealPageHydrationOptions(Page));
+		await vi.waitFor(() => expect(document.querySelector('[data-testid="heavy"]')?.textContent).toBe('heavy'));
+		expect((window as TestWindow).__ECO_PAGES__?.react?.pageRoot).not.toBeNull();
 
-		const handler = hmrHandler('/assets/page.js');
-		await expect(handler?.('data:text/javascript,export default function UpdatedPage() {}')).rejects.toThrow(
-			'server HTML was restored',
+		recordHmrUpdateBatch(getHmrUpdateBatch() + 1);
+		vi.spyOn(globalThis, 'fetch').mockImplementation(
+			async () => new Response(document.documentElement.outerHTML, { headers: { 'Content-Type': 'text/html' } }),
 		);
+		await hmrHandler('/assets/page.js')!(
+			`data:text/javascript,${encodeURIComponent("export default function FixedPage() { return 'the fixed page'; }")}`,
+		);
+
+		await vi.waitFor(() => expect(document.body.textContent).toContain('the fixed page'));
+		expect(document.querySelector('[data-testid="heavy"]')).toBeNull();
 	});
 
 	it('lets a Page-level error boundary catch the lazy rejection instead of restoring', async () => {

@@ -23,7 +23,7 @@ import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import { getReactBrowserPackages } from '../bundling/bootstrap-package-paths.ts';
 import type { HmrPageMetadataCache } from './page-metadata-cache.ts';
 import { buildReactDevTransformPlugins, type ReactHmrBuildTarget } from './react-hmr-dev-transform-plugins.ts';
-import { REACT_REFRESH_PACKAGES, withRefreshUpdate } from './react-refresh.ts';
+import { REACT_REFRESH_PACKAGES, usesReactRefresh, withRefreshUpdate } from './react-refresh.ts';
 import {
 	buildHmrAction,
 	collectHmrUpdateUrls,
@@ -245,13 +245,14 @@ export class ReactHmrStrategy extends HmrStrategy {
 
 	/**
 	 * @remarks
-	 * A module React owns, other than MDX, compiles with React Refresh. A module of another Integration that React
-	 * compiles only in its boundary variant keeps its own JSX.
+	 * A module React owns, other than MDX, compiles with React Refresh, unless React Refresh cannot run
+	 * ({@link usesReactRefresh}). A module of another Integration that React compiles only in its boundary variant
+	 * keeps its own JSX.
 	 */
 	async createDevTransformPlugins(sourcePath: string, _variant?: string): Promise<EcoBuildPlugin[]> {
 		return buildReactDevTransformPlugins(this.getDevTransformPluginOptions(), {
 			sourcePath,
-			refresh: !sourcePath.endsWith('.mdx') && this.isReactEntrypoint(sourcePath),
+			refresh: usesReactRefresh() && !sourcePath.endsWith('.mdx') && this.isReactEntrypoint(sourcePath),
 		});
 	}
 

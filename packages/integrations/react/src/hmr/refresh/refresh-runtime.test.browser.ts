@@ -31,6 +31,7 @@ function serveHead(head: string) {
 beforeEach(() => {
 	recordHmrUpdateBatch(getHmrUpdateBatch() + 1);
 	serveHead('');
+	vi.spyOn(RefreshRuntime, '_getMountedRootCount').mockReturnValue(1);
 });
 
 afterEach(() => {
@@ -104,6 +105,31 @@ describe('acceptModule', () => {
 		expect(getComputedStyle(document.documentElement).backgroundColor).toBe('rgb(12, 34, 56)');
 	});
 
+	it('refreshes only once the head of the server render applies and its document is published', async () => {
+		const pageWindow = window as Window & { __ECO_PAGES__?: { page?: { document?: Document } } };
+		pageWindow.__ECO_PAGES__ = { page: {} };
+		serveHead(`<title>Refetched</title><link rel="stylesheet" href="${FIXTURE_STYLESHEET}">`);
+		const seenAtRefresh: Array<{ title: string; published: string | undefined; stylesheets: number }> = [];
+		vi.spyOn(RefreshRuntime, 'performReactRefresh').mockImplementation(() => {
+			seenAtRefresh.push({
+				title: document.title,
+				published: pageWindow.__ECO_PAGES__?.page?.document?.title,
+				stylesheets: document.head.querySelectorAll('link[rel="stylesheet"]').length,
+			});
+			return null;
+		});
+		const running = moduleUrl('export function Ordered() { return null; }', 1);
+		acceptModule(running);
+		const [handler] = getHmrHandlers(running);
+
+		try {
+			await expect(handler!(moduleUrl('export function Ordered() { return 1; }', 2))).resolves.toBe(true);
+			expect(seenAtRefresh).toEqual([{ title: 'Refetched', published: 'Refetched', stylesheets: 1 }]);
+		} finally {
+			delete pageWindow.__ECO_PAGES__;
+		}
+	});
+
 	it('keeps a refreshed module and shows the error when the server cannot render the page, so the next edit retries', async () => {
 		vi.spyOn(RefreshRuntime, 'performReactRefresh').mockReturnValue(null);
 		vi.spyOn(window, 'fetch').mockResolvedValue(new Response('render failed', { status: 500 }));
@@ -115,6 +141,26 @@ describe('acceptModule', () => {
 		await expect(handler!(moduleUrl('export function Gauge() { return 1; }', 2))).resolves.toBe(true);
 		expect(document.getElementById(BUILD_ERROR_OVERLAY_ID)?.textContent).toContain('500');
 		resetBuildErrors();
+	});
+
+	it('declines a refresh that reaches no root when none was mounted before it, so the Page update renders the fix', async () => {
+		vi.spyOn(RefreshRuntime, 'performReactRefresh').mockReturnValue(null);
+		vi.spyOn(RefreshRuntime, '_getMountedRootCount').mockReturnValue(0);
+		const running = moduleUrl('export function Failed() { return null; }', 1);
+		acceptModule(running);
+		const [handler] = getHmrHandlers(running);
+
+		await expect(handler!(moduleUrl('export function Failed() { return 1; }', 2))).resolves.toBe(false);
+	});
+
+	it('applies a refresh that leaves no root mounted when one was mounted before it, since the error is its result', async () => {
+		vi.spyOn(RefreshRuntime, 'performReactRefresh').mockReturnValue(null);
+		vi.spyOn(RefreshRuntime, '_getMountedRootCount').mockReturnValueOnce(1).mockReturnValue(0);
+		const running = moduleUrl('export function Throwing() { return null; }', 1);
+		acceptModule(running);
+		const [handler] = getHmrHandlers(running);
+
+		await expect(handler!(moduleUrl('export function Throwing() { return 1; }', 2))).resolves.toBe(true);
 	});
 
 	it('registers one handler for every version of a module', () => {

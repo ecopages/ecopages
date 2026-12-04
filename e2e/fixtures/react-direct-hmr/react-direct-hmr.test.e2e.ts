@@ -10,6 +10,7 @@ const HMR_TIMEOUT_MS = 15_000;
 const CLICKER_FILE = 'src/components/clicker.tsx';
 const LABELED_CLICKER_FILE = 'src/components/labeled-clicker.tsx';
 const ECO_CLICKER_FILE = 'src/components/eco-clicker.tsx';
+const LIT_WRAPPER_FILE = 'src/components/lit-wrapper.tsx';
 
 type MarkedWindow = Window & { __beforeEdit__?: boolean };
 
@@ -107,7 +108,7 @@ test.describe('React Fast Refresh in a React Page without a router @hmr', () => 
 	const sources = new Map<string, string>();
 
 	test.beforeAll(({ app }) => {
-		for (const file of [CLICKER_FILE, LABELED_CLICKER_FILE, ECO_CLICKER_FILE]) {
+		for (const file of [CLICKER_FILE, LABELED_CLICKER_FILE, ECO_CLICKER_FILE, LIT_WRAPPER_FILE, PAGE_FILE]) {
 			sources.set(file, fs.readFileSync(path.join(app.dir, file), 'utf-8'));
 		}
 	});
@@ -151,7 +152,10 @@ test.describe('React Fast Refresh in a React Page without a router @hmr', () => 
 		await expectSameDocument(page);
 	});
 
-	test('applies the newer of two rapid edits in place and keeps the state', async ({ page, app }) => {
+	test('applies the last of two saves within one debounce window in place, and keeps the state', async ({
+		page,
+		app,
+	}) => {
 		const button = await openWithClicks(page, 'clicker', 'Clicks');
 
 		edit(app, CLICKER_FILE, (source) => source.replace("'Clicks'", "'Taps'"));
@@ -160,6 +164,112 @@ test.describe('React Fast Refresh in a React Page without a router @hmr', () => 
 		await expect(button).toHaveText('Knocks 2', { timeout: HMR_TIMEOUT_MS });
 		await expect(page.locator(`#${BUILD_ERROR_OVERLAY_ID}`)).toHaveCount(0);
 		await expectSameDocument(page);
+	});
+
+	test('applies the fix of a component that threw while rendering, with no reload', async ({ page, app }) => {
+		const button = await openWithClicks(page, 'clicker', 'Clicks');
+
+		edit(app, CLICKER_FILE, (source) =>
+			source.replace(
+				'const [clicks, setClicks] = useState(0);',
+				"const [clicks, setClicks] = useState(0);\n\tif (clicks >= 0) throw new Error('render failed');",
+			),
+		);
+		await expect(button).toHaveText('Clicks 0', { timeout: HMR_TIMEOUT_MS });
+		edit(app, CLICKER_FILE, (source) => source.replace("'Clicks'", "'Taps'"));
+
+		await expect(button).toHaveText('Taps 0', { timeout: HMR_TIMEOUT_MS });
+		await button.click();
+		await expect(button).toHaveText('Taps 1');
+		await expectSameDocument(page);
+	});
+
+	test('keeps a style a CSS-in-JS library inserted when a component refreshes', async ({ page, app }) => {
+		const button = await openWithClicks(page, 'clicker', 'Clicks');
+		await page.evaluate(() => {
+			const style = document.createElement('style');
+			style.setAttribute('data-emotion', 'css');
+			style.textContent = '.css-runtime { color: red; }';
+			document.head.append(style);
+		});
+
+		edit(app, CLICKER_FILE, (source) => source.replace("'Clicks'", "'Taps'"));
+
+		await expect(button).toHaveText('Taps 2', { timeout: HMR_TIMEOUT_MS });
+		await expect(page.locator('#__ecopages_build_error__')).toHaveCount(0);
+		await expect.poll(() => page.locator('style[data-emotion]').count()).toBe(1);
+		await expectSameDocument(page);
+	});
+
+	test('applies a stylesheet a component starts importing before the component renders with it', async ({
+		page,
+		app,
+	}) => {
+		const button = await openWithClicks(page, 'clicker', 'Clicks');
+		await page.route(/clicker-frame[^/]*\.css/u, async (route) => {
+			await new Promise((resolve) => setTimeout(resolve, 1_000));
+			await route.continue();
+		});
+		await page.evaluate(() => {
+			const observer = new MutationObserver(() => {
+				const clicker = document.querySelector<HTMLElement>('[data-testid="clicker"]');
+				if (!clicker?.textContent?.startsWith('Taps')) return;
+				(window as Window & { __borderAtRender__?: string }).__borderAtRender__ =
+					getComputedStyle(clicker).borderBottomWidth;
+				observer.disconnect();
+			});
+			observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+		});
+
+		edit(app, CLICKER_FILE, (source) =>
+			source
+				.replace(
+					"import { useState } from 'react';",
+					"import { useState } from 'react';\nimport './clicker-frame.css';",
+				)
+				.replace("'Clicks'", "'Taps'"),
+		);
+
+		await expect(button).toHaveText('Taps 2', { timeout: HMR_TIMEOUT_MS });
+		expect(await page.evaluate(() => (window as Window & { __borderAtRender__?: string }).__borderAtRender__)).toBe(
+			'5px',
+		);
+		await expectSameDocument(page);
+	});
+
+	test('shows a Lit child of a refreshed component with its new props', async ({ page, app }) => {
+		await openWithClicks(page, 'clicker', 'Clicks');
+		const litCounter = page.locator('[data-testid="wrapped"] lit-counter');
+		await expect(litCounter).toHaveAttribute('count', '1');
+
+		edit(app, LIT_WRAPPER_FILE, (source) => source.replace('count={1}', 'count={2}'));
+
+		await expect(litCounter).toHaveAttribute('count', '2', { timeout: HMR_TIMEOUT_MS });
+		expect(await litCounter.evaluate((element) => element.shadowRoot?.textContent?.trim())).toBe('2');
+		await expect(page.getByTestId('clicker')).toHaveText('Clicks 2');
+		await expectSameDocument(page);
+	});
+
+	test('does not reload a tab when a Page it does not show is edited', async ({ page, app }) => {
+		const frames: string[] = [];
+		page.on('websocket', (socket) => socket.on('framereceived', (frame) => frames.push(String(frame.payload))));
+		await gotoAndWait(page, '/');
+		await gotoAndWait(page, '/other');
+		await page.waitForFunction(() => !!window.__ECO_PAGES__?.react?.pageRoot, null, { timeout: 10_000 });
+		await markDocument(page);
+
+		edit(app, LABELED_CLICKER_FILE, (source) => source.replace("'Presses'", "'Pushes'"));
+		await expect(page.getByTestId('labeled-clicker')).toHaveText('Pushes 0', { timeout: HMR_TIMEOUT_MS });
+		edit(app, PAGE_FILE, (source) => source.replace('Direct HMR</h1>', 'Direct HMR [edited]</h1>'));
+
+		await expect
+			.poll(() => frames.filter((frame) => frame.includes('/pages/index.js')).length, {
+				timeout: HMR_TIMEOUT_MS,
+			})
+			.toBeGreaterThan(1);
+		await page.waitForTimeout(1_000);
+		await expectSameDocument(page);
+		await gotoAndWait(page, '/');
 	});
 
 	test('remounts a component whose hooks changed', async ({ page, app }) => {

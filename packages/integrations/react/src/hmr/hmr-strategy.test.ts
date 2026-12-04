@@ -243,6 +243,21 @@ describe('ReactHmrStrategy', () => {
 			await expect(createStrategy({}).process(unreferenced)).resolves.not.toEqual(layoutUpdate);
 		});
 
+		it('compiles a component with React Refresh, but not under a production NODE_ENV, where it cannot run', async () => {
+			const strategy = createStrategy({});
+			const component = path.resolve('/tmp/src/components/clicker.tsx');
+			const pluginNames = async () =>
+				(await strategy.createDevTransformPlugins(component)).map((plugin) => plugin.name);
+
+			expect(await pluginNames()).toContain('ecopages-react-refresh');
+			vi.stubEnv('NODE_ENV', 'production');
+			try {
+				expect(await pluginNames()).not.toContain('ecopages-react-refresh');
+			} finally {
+				vi.unstubAllEnvs();
+			}
+		});
+
 		it('does not treat a file in a pages folder as a Page unless the Route Registry holds it', async () => {
 			const importServerModule = createImportServerModuleMock({ config: {} });
 			const strategy = createStrategy({ importServerModule });

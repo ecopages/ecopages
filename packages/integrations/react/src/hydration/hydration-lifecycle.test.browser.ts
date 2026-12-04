@@ -27,7 +27,21 @@ import {
 } from './browser/page-hydration.ts';
 import type { PageData } from './page-data-reader.ts';
 import { handlePageHmr } from './browser/page-hydration-hmr.ts';
+import { clearPageRootFailure, hasFailedPageRoot, markPageRootFailed } from './browser/page-root-failure.ts';
 import { getHmrHandlers } from '../../../../core/src/hmr/client/hmr-handler-registry.ts';
+
+/** Turns on hot updates as `@ecopages/react/page-hmr-setup` does, and returns the function that turns them off. */
+function enableDevelopmentPageHmr(): () => void {
+	const disable = enablePageHmr({
+		handleUpdate: handlePageHmr,
+		markRootFailed: markPageRootFailed,
+		clearRootFailure: clearPageRootFailure,
+	});
+	return () => {
+		disable();
+		clearPageRootFailure();
+	};
+}
 
 /** The handler a Page or island registered last for `moduleUrl`. */
 function hmrHandler(moduleUrl: string) {
@@ -144,7 +158,7 @@ describe('React page lifecycle', () => {
 	 * applies the updates of its own batch of HMR events, so each refetches the page.
 	 */
 	beforeEach(() => {
-		onTestFinished(enablePageHmr(handlePageHmr));
+		onTestFinished(enableDevelopmentPageHmr());
 		recordHmrUpdateBatch(getHmrUpdateBatch() + 1);
 		vi.spyOn(globalThis, 'fetch').mockImplementation(
 			async () => new Response(document.documentElement.outerHTML, { headers: { 'Content-Type': 'text/html' } }),
@@ -415,7 +429,7 @@ describe('React Page bootstrap', () => {
 	}
 
 	it('imports the Page module the page data names and hydrates it with the data it reads', async () => {
-		onTestFinished(enablePageHmr(handlePageHmr));
+		onTestFinished(enableDevelopmentPageHmr());
 		const testWindow = setUp();
 		const url = pageModule('IntroPage');
 		writePageData(url, { slug: 'intro' }, { debug: true });
@@ -674,11 +688,12 @@ describe('React page first hydration keeps server HTML', () => {
 
 		const Heavy = lazy(() => Promise.reject(new Error('chunk failed')));
 		const Page = () => createElement('main', { 'data-testid': 'page' }, createElement(Heavy));
-		const disablePageHmr = enablePageHmr(handlePageHmr);
+		const disablePageHmr = enableDevelopmentPageHmr();
 		onTestFinished(disablePageHmr);
 
 		startPageHydration(createRealPageHydrationOptions(Page));
 		await vi.waitFor(() => expect(document.querySelector('[data-testid="heavy"]')?.textContent).toBe('heavy'));
+		await vi.waitFor(() => expect(hasFailedPageRoot()).toBe(true));
 		expect((window as TestWindow).__ECO_PAGES__?.react?.pageRoot).not.toBeNull();
 
 		recordHmrUpdateBatch(getHmrUpdateBatch() + 1);
@@ -691,6 +706,22 @@ describe('React page first hydration keeps server HTML', () => {
 
 		await vi.waitFor(() => expect(document.body.textContent).toContain('the fixed page'));
 		expect(document.querySelector('[data-testid="heavy"]')).toBeNull();
+		expect(hasFailedPageRoot()).toBe(false);
+	});
+
+	it('clears the failure of a root it releases, so the root of the next Page does not inherit it', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.spyOn(globalThis, 'reportError').mockImplementation(() => {});
+		document.body.innerHTML = '<main data-testid="page"><p data-testid="heavy">heavy</p></main>';
+		const Heavy = lazy(() => Promise.reject(new Error('chunk failed')));
+		const Page = () => createElement('main', { 'data-testid': 'page' }, createElement(Heavy));
+		onTestFinished(enableDevelopmentPageHmr());
+
+		startPageHydration(createRealPageHydrationOptions(Page));
+		await vi.waitFor(() => expect(hasFailedPageRoot()).toBe(true));
+		(window as TestWindow).__ECO_PAGES__?.react?.cleanupPageRoot?.();
+
+		expect(hasFailedPageRoot()).toBe(false);
 	});
 
 	it('lets a Page-level error boundary catch the lazy rejection instead of restoring', async () => {

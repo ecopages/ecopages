@@ -124,8 +124,8 @@ describe('handlePageHmr without the router', () => {
 			hmr: { importPath: '/page.js' },
 			createTree: () => 'tree',
 		} as unknown as PageHydrationOptions;
-		const setPageState = vi.fn(() => {
-			runtime.page = {};
+		const setPageState = vi.fn((_options: unknown, _pageData: unknown, serverDocument?: Document) => {
+			runtime.page = serverDocument ? { document: serverDocument } : {};
 		});
 
 		await handlePageHmr(options, pageModuleUrl(), 0, setPageState);
@@ -195,13 +195,18 @@ describe('handlePageHmr without the router', () => {
 		openPage(render);
 		const envelope = (moduleUrl: string, count: number) => ({ schemaVersion: 2, moduleUrl, props: { count } });
 		vi.stubGlobal('document', documentWithPageData(envelope('/assets/old.js', 1)));
-		serve(documentWithPageData(envelope('/assets/new.js', 2)));
+		const refetched = documentWithPageData(envelope('/assets/new.js', 2));
+		serve(refetched);
 		const setPageState = vi.fn();
 		const options = directOptions((_page, data: { props: unknown }) => data.props);
 
 		await handlePageHmr(options, pageModuleUrl(), 0, setPageState);
 
-		expect(setPageState).toHaveBeenCalledWith(options, { moduleUrl: '/assets/new.js', props: { count: 2 } });
+		expect(setPageState).toHaveBeenCalledWith(
+			options,
+			{ moduleUrl: '/assets/new.js', props: { count: 2 } },
+			refetched,
+		);
 		expect(render).toHaveBeenCalledWith({ count: 2 });
 	});
 

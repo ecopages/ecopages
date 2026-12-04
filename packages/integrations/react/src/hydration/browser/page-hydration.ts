@@ -85,7 +85,12 @@ type PageWindowRuntime = {
 		pageRoot?: PageRoot | null;
 		mountGeneration?: number;
 	};
-	page?: { module: string; props: Record<string, unknown>; tiers?: readonly Record<string, unknown>[] };
+	page?: {
+		module: string;
+		props: Record<string, unknown>;
+		tiers?: readonly Record<string, unknown>[];
+		document?: Document;
+	};
 	rerunScripts?: Record<string, () => unknown>;
 };
 
@@ -110,13 +115,21 @@ function recordHydrationTiming(): void {
 	pageWindow.__ECO_DEV_HYDRATION_MS__ = Math.round(performance.now() - pageWindow.__ECO_DEV_HYDRATION_STARTED__);
 }
 
-/** Publishes the current module URL and props for router/navigation consumers. */
-function setPageState(options: Pick<PageHydrationOptions, 'pageModuleUrl'>, pageData: PageData): void {
+/**
+ * Publishes the current module URL and props for router/navigation consumers, and the server document `pageData`
+ * was read from when it is not the live one, such as the render a direct HMR update refetched.
+ */
+function setPageState(
+	options: Pick<PageHydrationOptions, 'pageModuleUrl'>,
+	pageData: PageData,
+	serverDocument?: Document,
+): void {
 	const runtime = getRuntime();
 	runtime.page = {
 		module: pageData.moduleUrl || options.pageModuleUrl,
 		props: pageData.props,
 		...(pageData.tiers && { tiers: pageData.tiers }),
+		...(serverDocument && { document: serverDocument }),
 	};
 }
 
@@ -146,6 +159,7 @@ function cleanupPageRoot(root: PageRoot | null): void {
 	}
 	const activeRoot = runtime.react?.pageRoot || root;
 	runtime.react!.pageRoot = null;
+	pageHmr?.clearRootFailure();
 	runtime.navigation?.releaseOwnership?.('react-router');
 	delete runtime.page;
 	unmountPageRoot(activeRoot);
@@ -173,16 +187,32 @@ function setPageHmrHandler(importPath: string, handler: (url: string) => Promise
 	unregisterPageHmr = registerHmrHandler(importPath, handler);
 }
 
+/** Publishes the page state of a Page, from its page data and the server document that data was read from. */
+export type PageStateSetter = (
+	options: Pick<PageHydrationOptions, 'pageModuleUrl'>,
+	pageData: PageData,
+	serverDocument?: Document,
+) => void;
+
 /** Applies one hot update of a Page; see `handlePageHmr` in `page-hydration-hmr.ts`. */
 export type PageHmrHandler = <TRouter>(
 	options: PageHydrationOptions<TRouter>,
 	newUrl: string,
 	generation: number,
-	setPageState: (options: Pick<PageHydrationOptions, 'pageModuleUrl'>, pageData: PageData) => void,
+	setPageState: PageStateSetter,
 ) => Promise<void>;
 
+/** What development hands page hydration to give its Pages hot updates; see `page-hmr-setup.ts`. */
+export type PageHmr = {
+	handleUpdate: PageHmrHandler;
+	/** Records that the Page root failed and waits for a render, once an uncaught error put its server HTML back. */
+	markRootFailed: () => void;
+	/** Clears that record, once the Page root renders a tree or is released. */
+	clearRootFailure: () => void;
+};
+
 /** How the Pages this module activates take hot updates, once development turned them on. */
-let pageHmr: PageHmrHandler | undefined;
+let pageHmr: PageHmr | undefined;
 
 /**
  * Turns on hot updates for the Pages this module activates, and returns the function that turns them off.
@@ -192,12 +222,13 @@ let pageHmr: PageHmrHandler | undefined;
  * @remarks
  * Only `@ecopages/react/page-hmr-setup`, the script development links ahead of the bootstraps, calls it, so the HMR
  * handler, the refetch, the head merge and the overlay code are no part of a production build: nothing this module
- * imports reaches them. Turning hot updates on also keeps the root after an uncaught error (see `mount`).
+ * imports reaches them. Turning hot updates on also keeps the root after an uncaught error and marks it failed
+ * until it renders again (see `mount`).
  */
-export function enablePageHmr(handler: PageHmrHandler): () => void {
-	pageHmr = handler;
+export function enablePageHmr(hmr: PageHmr): () => void {
+	pageHmr = hmr;
 	return () => {
-		if (pageHmr === handler) pageHmr = undefined;
+		if (pageHmr === hmr) pageHmr = undefined;
 	};
 }
 
@@ -210,10 +241,10 @@ export function enablePageHmr(handler: PageHmrHandler): () => void {
  * Reactivation renews this binding for the new generation.
  */
 function registerHmr<TRouter>(options: PageHydrationOptions<TRouter>): void {
-	const handler = pageHmr;
-	if (!handler) return;
+	if (!pageHmr) return;
+	const { handleUpdate } = pageHmr;
 	const generation = getRuntime().react?.mountGeneration ?? 0;
-	setPageHmrHandler(options.hmr.importPath, (newUrl) => handler(options, newUrl, generation, setPageState));
+	setPageHmrHandler(options.hmr.importPath, (newUrl) => handleUpdate(options, newUrl, generation, setPageState));
 }
 
 /**
@@ -267,9 +298,10 @@ function logUncaughtError(error: unknown, componentStack: string | null | undefi
  * server HTML back on a microtask after `onUncaughtError`, so the Page stays
  * readable but not interactive. Without hot updates the root is released, and
  * `React.lazy` caches a rejection, so nothing is retried. With them, in
- * development, the root stays, so the next update renders into it: React Refresh retries a root
- * that failed, and a Page update renders the new Page, replacing the restored
- * HTML, with no reload.
+ * development, the root stays and is marked failed (`markRootFailed`), so the
+ * next update renders into it: React Refresh cannot retry a root `hydrateRoot`
+ * created, so the refresh handler hands the update to the Page update, which
+ * renders the new Page, replacing the restored HTML, with no reload.
  *
  * Restore is not limited to hydration itself: it covers any uncaught error on
  * the first-loaded Page until `root.render` (a rerun or HMR update), `unmount`
@@ -305,7 +337,11 @@ function mount<TRouter>(options: PageHydrationOptions<TRouter>): void {
 		if (!allowRestore || currentDocumentUrl() !== serverUrl) return;
 		allowRestore = false;
 		const addedNodes = findAddedNodes(target, serverNodes);
-		if (!pageHmr) cleanupPageRoot(runtime.react?.pageRoot ?? root ?? null);
+		if (pageHmr) {
+			pageHmr.markRootFailed();
+		} else {
+			cleanupPageRoot(runtime.react?.pageRoot ?? root ?? null);
+		}
 		restoreChildNodes(target, serverNodes, serverClones, addedNodes);
 	};
 
@@ -321,6 +357,7 @@ function mount<TRouter>(options: PageHydrationOptions<TRouter>): void {
 	runtime.react!.pageRoot = {
 		render: (tree) => {
 			allowRestore = false;
+			pageHmr?.clearRootFailure();
 			root.render(tree);
 		},
 		unmount: () => {

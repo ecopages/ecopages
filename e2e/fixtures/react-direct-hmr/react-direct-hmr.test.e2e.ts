@@ -132,8 +132,8 @@ test.describe('React Fast Refresh in a React Page without a router @hmr', () => 
 		fs.writeFileSync(path.join(app.dir, file), change(sources.get(file)!), 'utf-8');
 	}
 
-	async function openWithClicks(page: Page, testId: string, label: string): Promise<Locator> {
-		await gotoAndWait(page, '/');
+	async function openWithClicks(page: Page, testId: string, label: string, url = '/'): Promise<Locator> {
+		await gotoAndWait(page, url);
 		await page.waitForFunction(() => !!window.__ECO_PAGES__?.react?.pageRoot, null, { timeout: 10_000 });
 		const button = page.getByTestId(testId);
 		await button.click();
@@ -166,9 +166,7 @@ test.describe('React Fast Refresh in a React Page without a router @hmr', () => 
 		await expectSameDocument(page);
 	});
 
-	test('applies the fix of a component that threw while rendering, with no reload', async ({ page, app }) => {
-		const button = await openWithClicks(page, 'clicker', 'Clicks');
-
+	async function expectRecoveryFromRenderError(app: { dir: string }, page: Page, button: Locator): Promise<void> {
 		edit(app, CLICKER_FILE, (source) =>
 			source.replace(
 				'const [clicks, setClicks] = useState(0);',
@@ -182,6 +180,24 @@ test.describe('React Fast Refresh in a React Page without a router @hmr', () => 
 		await button.click();
 		await expect(button).toHaveText('Taps 1');
 		await expectSameDocument(page);
+	}
+
+	test('applies the fix of a component that threw while rendering, with no reload', async ({ page, app }) => {
+		const button = await openWithClicks(page, 'clicker', 'Clicks');
+
+		await expectRecoveryFromRenderError(app, page, button);
+	});
+
+	test('applies the fix of a component that threw while rendering when another React root is mounted', async ({
+		page,
+		app,
+	}) => {
+		const button = await openWithClicks(page, 'clicker', 'Clicks', '/second-root');
+		await expect(page.getByTestId('second-root')).toHaveCount(1);
+
+		await expectRecoveryFromRenderError(app, page, button);
+		await expect(page.getByTestId('second-root')).toHaveCount(1);
+		await gotoAndWait(page, '/');
 	});
 
 	test('keeps a style a CSS-in-JS library inserted when a component refreshes', async ({ page, app }) => {

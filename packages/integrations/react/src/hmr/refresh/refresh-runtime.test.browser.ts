@@ -4,6 +4,7 @@ import { getHmrHandlers } from '../../../../../core/src/hmr/client/hmr-handler-r
 import { BUILD_ERROR_OVERLAY_ID } from '../../../../../core/src/hmr/client/build-error-overlay.ts';
 import { resetBuildErrors } from '../../../../../core/src/hmr/client/build-error-presentation.ts';
 import { getHmrUpdateBatch, recordHmrUpdateBatch } from '../../../../../core/src/hmr/client/hmr-update-batch.ts';
+import { clearPageRootFailure, markPageRootFailed } from '../../hydration/browser/page-root-failure.ts';
 import { acceptModule, registerComponent, registerComponentRender } from './refresh-runtime.ts';
 
 /** A module URL the browser can import, holding `source`; the fragment keeps each URL apart. */
@@ -31,10 +32,10 @@ function serveHead(head: string) {
 beforeEach(() => {
 	recordHmrUpdateBatch(getHmrUpdateBatch() + 1);
 	serveHead('');
-	vi.spyOn(RefreshRuntime, '_getMountedRootCount').mockReturnValue(1);
 });
 
 afterEach(() => {
+	clearPageRootFailure();
 	document.head.replaceChildren();
 	vi.restoreAllMocks();
 });
@@ -143,19 +144,22 @@ describe('acceptModule', () => {
 		resetBuildErrors();
 	});
 
-	it('declines a refresh that reaches no root when none was mounted before it, so the Page update renders the fix', async () => {
-		vi.spyOn(RefreshRuntime, 'performReactRefresh').mockReturnValue(null);
-		vi.spyOn(RefreshRuntime, '_getMountedRootCount').mockReturnValue(0);
+	it('refreshes, then declines, while the Page root waits for a render after an error, so the Page update renders the fix', async () => {
+		const performReactRefresh = vi.spyOn(RefreshRuntime, 'performReactRefresh').mockReturnValue(null);
+		markPageRootFailed();
 		const running = moduleUrl('export function Failed() { return null; }', 1);
 		acceptModule(running);
 		const [handler] = getHmrHandlers(running);
 
 		await expect(handler!(moduleUrl('export function Failed() { return 1; }', 2))).resolves.toBe(false);
+		expect(performReactRefresh).toHaveBeenCalledOnce();
 	});
 
-	it('applies a refresh that leaves no root mounted when one was mounted before it, since the error is its result', async () => {
-		vi.spyOn(RefreshRuntime, 'performReactRefresh').mockReturnValue(null);
-		vi.spyOn(RefreshRuntime, '_getMountedRootCount').mockReturnValueOnce(1).mockReturnValue(0);
+	it('applies a refresh that makes the Page root fail, since the error is its result', async () => {
+		vi.spyOn(RefreshRuntime, 'performReactRefresh').mockImplementation(() => {
+			markPageRootFailed();
+			return null;
+		});
 		const running = moduleUrl('export function Throwing() { return null; }', 1);
 		acceptModule(running);
 		const [handler] = getHmrHandlers(running);

@@ -1,5 +1,5 @@
-import type { PageHydrationOptions, PageRoot } from './page-hydration.ts';
-import { readPageDataDocument, type PageData } from '../page-data-reader.ts';
+import type { PageHydrationOptions, PageRoot, PageStateSetter } from './page-hydration.ts';
+import { readPageDataDocument } from '../page-data-reader.ts';
 import { resolvePageComponent } from './page-hydration-module.ts';
 import { refetchServerRender } from './server-document.ts';
 
@@ -9,15 +9,7 @@ type PageWindowRuntime = {
 		reloadCurrentPage?: (options: Record<string, unknown>) => Promise<void> | void;
 	};
 	react?: { pageRoot?: PageRoot | null; mountGeneration?: number };
-	page?: {
-		module: string;
-		props: Record<string, unknown>;
-		tiers?: readonly Record<string, unknown>[];
-		document?: Document;
-	};
 };
-
-type PageStateSetter = (options: Pick<PageHydrationOptions, 'pageModuleUrl'>, pageData: PageData) => void;
 
 type PageWindow = Window & { __ECO_PAGES__?: PageWindowRuntime };
 
@@ -101,9 +93,7 @@ async function applyDirectHmrRender<TRouter>(
 	const activeRoot = getRuntime().react?.pageRoot;
 	if (refetch.status !== 'applied' || !activeRoot || isStale()) return;
 	const pageData = readPageDataDocument<TRouter>(refetch.document);
-	setPageState(options, pageData);
-	const runtime = getRuntime();
-	if (runtime.page) runtime.page.document = refetch.document;
+	setPageState(options, pageData, refetch.document);
 	activeRoot.render(options.createTree(nextPage, pageData));
 	console.log(`[ecopages] ${options.isMdx ? 'MDX' : 'React'} component updated`);
 }

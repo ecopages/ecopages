@@ -10,6 +10,7 @@
 
 import RefreshRuntime from 'react-refresh/runtime';
 import { registerHmrHandler } from '@ecopages/core/client';
+import { hasFailedPageRoot } from '../../hydration/browser/page-root-failure.ts';
 import { refetchServerRender } from '../../hydration/browser/server-document.ts';
 
 /** The URL of the latest evaluation of each refreshable module, by module path. */
@@ -106,11 +107,12 @@ export function acceptModule(moduleUrl: string): void {
  * in place throws, so the HMR client reloads the page. A failed refetch keeps the head as it was and shows its error,
  * and the components still refresh; the next edit tries again.
  *
- * A refresh that finds no React root mounted, before it or after it, reached none, so the handler declines and the
- * update's fallback, the Page update, renders the new components. That is how a Page recovers once a render error is
- * fixed: React Refresh retries a failed root only with the element it saw scheduled, and a root `hydrateRoot` created
- * has none. A refresh that leaves no root mounted when one was mounted before it applied, and its result is the
- * render error. The count is `_getMountedRootCount()`, the only way React Refresh reports its roots.
+ * While the Page root waits for a render after an uncaught error ({@link hasFailedPageRoot}), the handler still
+ * refreshes, so every other root takes the edit, and then declines, so the update's fallback, the Page update,
+ * renders the new components into the Page root. That is how a Page recovers once a render error is fixed: React
+ * Refresh retries a failed root only with the element it saw scheduled, and a root `hydrateRoot` created has none.
+ * The state is read before the refresh, so an edit that makes the Page root fail applies, and its result is the
+ * render error.
  */
 async function refreshModule(modulePath: string, url: string): Promise<boolean> {
 	const runningUrl = latestModuleUrls.get(modulePath) ?? url;
@@ -123,9 +125,9 @@ async function refreshModule(modulePath: string, url: string): Promise<boolean> 
 	if ((await refetchServerRender()).status === 'reload') {
 		throw new Error('[ecopages] The head of the page cannot change in place.');
 	}
-	const mountedBefore = RefreshRuntime._getMountedRootCount();
+	const pageRootFailed = hasFailedPageRoot();
 	RefreshRuntime.performReactRefresh();
-	return mountedBefore > 0 || RefreshRuntime._getMountedRootCount() > 0;
+	return !pageRootFailed;
 }
 
 /**

@@ -125,32 +125,58 @@ describe('DevServerGraph', () => {
 		return importedFile();
 	};
 
-	it('rebuilds only the importer cone of an edited file, and keeps every other module and its file', async () => {
-		const graph = await startGraph(files.a, files.b);
-		const bBefore = await fileOf(graph, files.b);
-
-		graph.markDirty([files.onlyA]);
-		const aAfter = await fileOf(graph, files.a);
-
-		expect(rebuilds()).toHaveLength(1);
-		const [cone] = rebuilds();
-		expect(cone?.entryPaths).toEqual([files.a]);
-		expect([...(cone?.reuseModules.keys() ?? [])].sort()).toEqual(
-			[files.app, files.appLib, files.b, files.layout].sort(),
+	const emitted = (input: { entryPaths: readonly string[]; reuseModules: ReadonlyMap<string, string> }) =>
+		[...new Set(input.entryPaths.flatMap(closureOf))].filter(
+			(module) => !module.startsWith('\0') && !input.reuseModules.has(module),
 		);
-		expect(aAfter).toMatch(/a\.tsx-\d+\.mjs$/u);
-		expect(await fileOf(graph, files.b)).toBe(bBefore);
-		expect(buildServerGraph).not.toHaveBeenCalled();
+
+	it('rebuilds a Layout once, with the Page asked for, and each other Page on its own first request', async () => {
+		const graph = await startGraph(files.a, files.b);
+
+		graph.markDirty([files.layout]);
+		const aFile = await fileOf(graph, files.a);
+		expect(rebuilds().map((input) => input.entryPaths)).toEqual([[files.a]]);
+		const [first] = rebuilds();
+		expect(emitted(first!)).toEqual([files.a, files.layout]);
+
+		const bFile = await fileOf(graph, files.b);
+		expect(rebuilds().map((input) => input.entryPaths)).toEqual([[files.a], [files.b]]);
+		const second = rebuilds()[1]!;
+		expect(emitted(second)).toEqual([files.b]);
+		expect(second.reuseModules.get(files.layout)).toMatch(/^layout\.ts-\d+\.mjs$/u);
+		expect(aFile).toMatch(/a\.tsx-\d+\.mjs$/u);
+		expect(bFile).toMatch(/b\.tsx-\d+\.mjs$/u);
+
+		await graph.importModule(files.a);
+		await graph.importModule(files.b);
+		expect(rebuilds()).toHaveLength(2);
 	});
 
-	it('rebuilds once before concurrent imports of modules that read an edited file', async () => {
+	it('builds concurrent requests for Pages that read an edited Layout together, with the Layout once', async () => {
 		const graph = await startGraph(files.a, files.b);
 
 		graph.markDirty([files.layout]);
 		await Promise.all([graph.importModule(files.a), graph.importModule(files.b)]);
 
 		expect(rebuilds()).toHaveLength(1);
-		expect([...(rebuilds()[0]?.entryPaths ?? [])].sort()).toEqual([files.a, files.b].sort());
+		expect([...rebuilds()[0]!.entryPaths].sort()).toEqual([files.a, files.b].sort());
+	});
+
+	it('does not rebuild a module outside the edit, and keeps its file', async () => {
+		const graph = await startGraph(files.a, files.b);
+		const bBefore = await fileOf(graph, files.b);
+
+		graph.markDirty([files.onlyA]);
+		await graph.importModule(files.a);
+
+		const [cone] = rebuilds();
+		expect(cone?.entryPaths).toEqual([files.a]);
+		expect([...(cone?.reuseModules.keys() ?? [])].sort()).toEqual(
+			[files.app, files.appLib, files.b, files.layout].sort(),
+		);
+		expect(await fileOf(graph, files.b)).toBe(bBefore);
+		expect(rebuilds()).toHaveLength(1);
+		expect(buildServerGraph).not.toHaveBeenCalled();
 	});
 
 	it('serves a module at once after an edit to a file no server module reads', async () => {
@@ -172,23 +198,41 @@ describe('DevServerGraph', () => {
 		expect(rebuilds()).toHaveLength(1);
 	});
 
-	it('rebuilds the stale cone before a new route reuses a module of it', async () => {
+	it('builds a new route with the stale modules it reaches built again, not reused', async () => {
 		const graph = await startGraph(files.a);
 
 		graph.markDirty([files.layout]);
 		await graph.importModule(files.b);
+		await graph.importModule(files.a);
 
-		expect(rebuilds().map((input) => input.entryPaths)).toEqual([[files.a], [files.b]]);
+		expect(rebuilds().map((input) => input.entryPaths)).toEqual([[files.b], [files.a]]);
+		expect(emitted(rebuilds()[0]!)).toEqual([files.b, files.layout]);
+		expect(emitted(rebuilds()[1]!)).toEqual([files.a]);
 	});
 
-	it('leaves a deleted route out of the rebuild', async () => {
+	it('keeps a module stale when its file changes again while a build reads it', async () => {
+		const graph = await startGraph(files.a);
+		vi.mocked(buildServerGraphEntries).mockImplementationOnce(async (_config, { entryPaths, reuseModules }) => {
+			graph.markDirty([files.layout]);
+			return graphOf(entryPaths, reuseModules);
+		});
+
+		graph.markDirty([files.layout]);
+		await graph.importModule(files.a);
+		await graph.importModule(files.a);
+
+		expect(rebuilds()).toHaveLength(2);
+	});
+
+	it('answers a deleted route with no module, and builds the others', async () => {
 		const graph = await startGraph(files.a, files.b);
 
 		rmSync(files.a);
-		graph.markDirty([files.layout]);
+		graph.markDirty([files.layout, files.a]);
 		await graph.importModule(files.b);
 
 		expect(rebuilds().map((input) => input.entryPaths)).toEqual([[files.b]]);
+		await expect(graph.importModule(files.a)).rejects.toThrow('src/pages/a.tsx');
 	});
 
 	it('rebuilds a route that reads a virtual module once the plugin that declared it reports new data', async () => {
@@ -205,16 +249,17 @@ describe('DevServerGraph', () => {
 		expect(rebuilds().map((input) => input.entryPaths)).toEqual([[files.notes]]);
 	});
 
-	it('restarts instead of rebuilding when the stale cone reaches a module of app.ts', async () => {
+	it('restarts, answering 503, instead of building once a module of app.ts is stale', async () => {
 		imports[files.a] = [files.layout, files.appLib];
 		const graph = await startGraph(files.a);
 		const onRestart = vi.fn();
 		graph.onRestart = onRestart;
 
 		graph.markDirty([files.appLib]);
-		await graph.importModule(files.a);
 
-		expect(onRestart).toHaveBeenCalledOnce();
+		await expect(graph.importModule(files.a)).rejects.toMatchObject({ status: 503 });
+		await expect(graph.importModule(files.b)).rejects.toMatchObject({ status: 503 });
+		expect(onRestart).toHaveBeenCalled();
 		expect(rebuilds()).toEqual([]);
 	});
 
@@ -230,6 +275,13 @@ describe('DevServerGraph', () => {
 		await graph.importModule(files.a);
 		expect(rebuilds()).toHaveLength(2);
 		expect(importedFile()).not.toBe(lastGood);
+	});
+
+	it('fails the first import of a route that does not build', async () => {
+		const graph = await startGraph();
+		vi.mocked(buildServerGraphEntries).mockRejectedValueOnce(new Error('Unexpected token'));
+
+		await expect(graph.importModule(files.a)).rejects.toThrow('Unexpected token');
 	});
 
 	it('restarts instead of rebuilding under dev:watch', () => {

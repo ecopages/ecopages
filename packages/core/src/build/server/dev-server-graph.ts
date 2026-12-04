@@ -20,6 +20,9 @@ export const DEV_SHARED_MODULES_FILE = 'server-graph-shared-modules.json';
 
 type SharedModulesFile = { version: 1; modules: Record<string, string> };
 
+/** A build that failed reports its error to each module it was asked for, which keeps its last good file or none. */
+type BuildOutcome = { error?: unknown };
+
 export type DevServerGraphOptions = {
 	/** The folder the graph is written to, one per dev process. */
 	outdir: string;
@@ -27,7 +30,7 @@ export type DevServerGraphOptions = {
 	serverEntryPath: string;
 	/** The source config the CLI resolved, which the graph records. */
 	sourceConfig: string;
-	/** Whether every change that marks the graph dirty restarts the dev child, as `ecopages dev:watch` does. */
+	/** Whether every change that marks a module stale restarts the dev child, as `ecopages dev:watch` does. */
 	restartOnChange?: boolean;
 };
 
@@ -39,13 +42,14 @@ export type DevServerGraphOptions = {
  * A route's entry is built with every module the graph already holds imported from its file
  * (`buildServerGraphEntries`), so the process keeps one instance of each module and writes only new ones.
  *
- * An edit marks its file dirty ({@link markDirty}). The next import of a module whose closure holds a dirty file
- * rebuilds the dirty files' importer cone, every module whose closure holds one, with every other module imported
- * from its file as when a route is added, then swaps the map; an import of any other module is served at once, so an
- * edit only the browser reads rebuilds nothing. A module outside the cone is not built again and keeps its file, and
- * so its instance; an edited module and every module that imports it get new files. A rebuild that fails keeps the
- * last good map and reports the error to the browser, and the next import of a module that reads the edit rebuilds
- * again. A request imports from the map current at the time of the import.
+ * An edit marks stale every module whose closure holds the file ({@link markDirty}). An import of a stale module
+ * rebuilds on request what it reaches: the build takes the module as its entry and imports every module that is not
+ * stale from its file, so it builds the module and the stale modules it imports, once, and a later request reuses
+ * them. Other stale modules wait for their own first request, and an import of a module that is not stale is served
+ * at once. Concurrent requests share one build in flight. A module that is not stale is never built again and keeps
+ * its file, and so its instance; an edited module and every module that imports it get new files. A rebuild that
+ * fails keeps the last good map and reports the error to the browser, and the next import of the module builds again.
+ * A request imports from the map current at the time of the import.
  *
  * `app.mjs` is never swapped: the runtime ran it as the main module. The Project Watcher restarts the child for an
  * edit to a file of `app.ts`'s graph ({@link restartsOn}), and so does a route that reaches a module of that graph
@@ -69,15 +73,19 @@ export class DevServerGraph {
 	private readonly virtualModules = new Map<string, string>();
 	/** The source closure of each module a build emitted, by real source path, with the virtual modules it holds. */
 	private readonly closures = new Map<string, readonly string[]>();
-	/** The edited files and the virtual modules whose data changed since the last rebuild. */
-	private dirty = new Set<string>();
+	/**
+	 * Each module an edit made stale, by source key, with the count of {@link markStale} calls at the time, so a build
+	 * clears only the marks made before it read the sources.
+	 */
+	private readonly stale = new Map<string, number>();
+	private marks = 0;
 	/** The content hash of each served module's own source when the graph last built it, by source key. */
 	private readonly builtHashes = new Map<string, string>();
 	/** Builds run one at a time, in the order they were asked for. */
 	private queue: Promise<unknown> = Promise.resolve();
-	private rebuild: Promise<void> | undefined;
-	private pendingEntries = new Set<string>();
-	private pendingAdd: Promise<void> | undefined;
+	/** The modules requested since the build in flight started, which the next build takes as its entries. */
+	private requested = new Set<string>();
+	private nextBuild: Promise<BuildOutcome> | undefined;
 	/** Called to restart the dev child; set by the app once its dev session runs. */
 	onRestart: ((reason: string) => void) | undefined;
 
@@ -120,8 +128,8 @@ export class DevServerGraph {
 	}
 
 	/**
-	 * Marks edited files stale; the next import of a module that reads one rebuilds the graph, or, under `dev:watch`,
-	 * the child restarts.
+	 * Marks stale every module that reads one of the edited `files`; the next import of each rebuilds it, or, under
+	 * `dev:watch`, the child restarts.
 	 */
 	markDirty(files: readonly string[]): void {
 		if (files.length === 0) return;
@@ -129,7 +137,15 @@ export class DevServerGraph {
 			this.onRestart?.(`${files.map((file) => this.relative(file)).join(', ')} changed`);
 			return;
 		}
-		for (const file of files) this.dirty.add(this.sourceKey(file));
+		this.markStale(new Set(files.map((file) => this.sourceKey(file))));
+	}
+
+	/** Marks stale every module whose closure holds a source key of `keys`. */
+	private markStale(keys: ReadonlySet<string>): void {
+		const mark = ++this.marks;
+		for (const [module, closure] of this.closures) {
+			if (closure.some((file) => keys.has(file))) this.stale.set(module, mark);
+		}
 	}
 
 	/**
@@ -141,20 +157,23 @@ export class DevServerGraph {
 	 * so no edit reaches it through a route's closure.
 	 */
 	markVirtualModulesDirty(plugins: readonly string[]): void {
-		for (const [id, plugin] of this.virtualModules) {
-			if (plugins.includes(plugin)) this.markDirty([id]);
-		}
+		const ids = [...this.virtualModules].filter(([, plugin]) => plugins.includes(plugin)).map(([id]) => id);
+		this.markDirty(ids);
 	}
 
-	/** Imports the module the graph emitted for `filePath`, adding it to the graph on its first import. */
+	/**
+	 * Imports the module the graph emitted for `filePath`, building it first on its first import or when it is stale.
+	 */
 	async importModule<T>(filePath: string): Promise<T> {
-		await this.ensureFresh(filePath);
-		let file = this.fileOf(filePath);
-		if (!file) {
-			await this.add(filePath);
-			file = this.fileOf(filePath);
+		const entry = path.resolve(filePath);
+		this.markOwnSourceEdit(entry);
+		if (!this.fileOf(entry) || this.stale.has(this.sourceKey(entry))) {
+			this.restartIfAppIsStale();
+			const { error } = await this.requestBuild(entry);
+			if (!this.fileOf(entry) && error !== undefined) throw error;
 		}
-		if (!file) throw new Error(`The dev server graph has no module for ${filePath}.`);
+		const file = this.fileOf(entry);
+		if (!file) throw new Error(`The dev server graph has no module for ${this.relative(entry)}.`);
 		return await importEmittedServerModule<T>(this.appConfig, filePath, path.join(this.outdir, file));
 	}
 
@@ -163,37 +182,97 @@ export class DevServerGraph {
 	}
 
 	/**
-	 * Rebuilds the graph first when the module of `filePath` reads a dirty file, or, for a module the graph does not
-	 * hold yet, when any module it holds does, since the new route's build reuses those modules.
+	 * Marks the module of `entry` stale when its own source no longer matches the content it was built from.
+	 *
+	 * @remarks
+	 * So a save of a Page is served on the next request even before the Project Watcher reports it, as it was before
+	 * the dev graph. The files it imports are covered by the watcher alone.
 	 */
-	private async ensureFresh(filePath: string): Promise<void> {
-		while (this.rebuild) await this.rebuild;
-		if (!this.readsDirtyFile(filePath)) return;
-		const dirty = this.dirty;
-		this.dirty = new Set();
-		this.rebuild = this.enqueue(() => this.rebuildGraph(dirty)).finally(() => {
-			this.rebuild = undefined;
-		});
-		await this.rebuild;
+	private markOwnSourceEdit(entry: string): void {
+		const key = this.sourceKey(entry);
+		const built = this.builtHashes.get(key);
+		if (built !== undefined && fileSystem.exists(key) && fileSystem.hash(key) !== built)
+			this.markStale(new Set([key]));
 	}
 
 	/**
+	 * Restarts the child, answering 503, once a module of `app.ts`'s graph is stale.
+	 *
 	 * @remarks
-	 * The source of the module itself is compared with the content it was built from, so a save of a Page is served
-	 * on the next request even before the Project Watcher reports it, as it was before the dev graph. The files it
-	 * imports are covered by the watcher alone.
+	 * `app.mjs` ran as the main module, so its graph cannot be swapped, and a build that rebuilt one of its modules
+	 * would give routes a second instance of it. The Project Watcher restarts the child for such an edit
+	 * ({@link restartsOn}); this covers the edits it does not see, a Processor's virtual module and a save it has not
+	 * reported yet.
 	 */
-	private readsDirtyFile(filePath: string): boolean {
-		const key = this.sourceKey(filePath);
-		const built = this.builtHashes.get(key);
-		if (built !== undefined && fileSystem.exists(key) && fileSystem.hash(key) !== built) this.dirty.add(key);
-		if (this.dirty.size === 0) return false;
-		const closure = this.fileOf(filePath) ? this.closures.get(this.sourceKey(filePath)) : undefined;
-		const closures = closure ? [closure] : this.closures.values();
-		for (const files of closures) {
-			if (files.some((file) => this.dirty.has(file))) return true;
+	private restartIfAppIsStale(): void {
+		if (!this.stale.has(this.sourceKey(this.options.serverEntryPath))) return;
+		const app = this.relative(this.options.serverEntryPath);
+		this.onRestart?.(`a module ${app} imports changed`);
+		throw new HttpError(503, `A module ${app} imports changed. The dev server is restarting; reload the page.`);
+	}
+
+	/**
+	 * Adds `entry` to the next build; the requests made while a build runs join the one after it, so concurrent
+	 * requests share one build in flight, and a module one request rebuilt is reused by the next.
+	 */
+	private requestBuild(entry: string): Promise<BuildOutcome> {
+		this.requested.add(entry);
+		this.nextBuild ??= this.enqueue(() => {
+			this.nextBuild = undefined;
+			const entries = [...this.requested].filter(
+				(requested) => !this.fileOf(requested) || this.stale.has(this.sourceKey(requested)),
+			);
+			this.requested = new Set();
+			return this.build(entries);
+		});
+		return this.nextBuild;
+	}
+
+	/**
+	 * Builds `entries` with every module that is not stale imported from its file, then swaps what it built into the
+	 * map.
+	 *
+	 * @remarks
+	 * The build emits each entry and every stale module it reaches, so each of those is built once and a later build
+	 * reuses it. A stale entry whose source is gone leaves the map. A build that fails changes nothing: a module it was
+	 * asked to rebuild keeps its last good file and stays stale, and the error goes to the browser overlay.
+	 */
+	private async build(entries: string[]): Promise<BuildOutcome> {
+		for (const entry of entries.filter((entry) => !fileSystem.exists(entry))) this.forget(this.sourceKey(entry));
+		const entryPaths = entries.filter((entry) => fileSystem.exists(entry));
+		if (entryPaths.length === 0) return {};
+		const marks = this.marks;
+		const reuse = new Map([...this.chunks].filter(([source]) => !this.stale.has(source)));
+		const hashes = this.hashSources(entryPaths);
+		let built: Awaited<ReturnType<typeof buildServerGraphEntries>>;
+		try {
+			built = await this.buildEntries(entryPaths, reuse);
+		} catch (error) {
+			if (error instanceof HttpError) throw error;
+			if (entryPaths.some((entry) => this.fileOf(entry))) {
+				const message = error instanceof Error ? error.message : String(error);
+				appLogger.error(message);
+				requireAppRuntime(this.appConfig).hmr?.reportBuildError(this.options.serverEntryPath, message);
+			}
+			return { error };
 		}
-		return false;
+		for (const [source, file] of built.chunks) {
+			this.chunks.set(source, file);
+			if ((this.stale.get(source) ?? 0) <= marks) this.stale.delete(source);
+			const served = this.served.get(source);
+			if (served) this.modules[this.relative(served)] = file;
+		}
+		this.record(built, hashes);
+		return {};
+	}
+
+	/** Drops a module whose source is gone from the map. */
+	private forget(key: string): void {
+		const served = this.served.get(key);
+		if (served) delete this.modules[this.relative(served)];
+		this.served.delete(key);
+		this.stale.delete(key);
+		this.builtHashes.delete(key);
 	}
 
 	/** The content hash of each source in `files` that exists, by source key, taken before a build reads them. */
@@ -206,7 +285,7 @@ export class DevServerGraph {
 		return hashes;
 	}
 
-	/** The key of a source file in {@link closures} and {@link dirty}: its real path, or a virtual module's id. */
+	/** The key of a source file in {@link closures} and {@link stale}: its real path, or a virtual module's id. */
 	private sourceKey(file: string): string {
 		if (file.startsWith('\0')) return file;
 		const resolved = path.resolve(file);
@@ -220,30 +299,7 @@ export class DevServerGraph {
 	}
 
 	/**
-	 * Adds `filePath` to the graph; concurrent first imports of other modules join the next build, so one build adds
-	 * them all.
-	 */
-	private add(filePath: string): Promise<void> {
-		this.pendingEntries.add(path.resolve(filePath));
-		this.pendingAdd ??= this.enqueue(async () => {
-			this.pendingAdd = undefined;
-			const entryPaths = [...this.pendingEntries].filter((entry) => !this.fileOf(entry));
-			this.pendingEntries = new Set();
-			if (entryPaths.length > 0) await this.addEntries(entryPaths);
-		});
-		return this.pendingAdd;
-	}
-
-	private async addEntries(entryPaths: string[]): Promise<void> {
-		const hashes = this.hashSources(entryPaths);
-		const added = await this.buildEntries(entryPaths, this.chunks);
-		for (const [source, file] of added.chunks) this.chunks.set(source, file);
-		this.record(added, hashes);
-	}
-
-	/**
-	 * Builds `entryPaths` with every module of `reuse` imported from its file, the build that adds a route and the one
-	 * that rebuilds an importer cone.
+	 * Builds `entryPaths` with every module of `reuse` imported from its file.
 	 *
 	 * @remarks
 	 * A route that reaches a module of `app.ts`'s graph that imports a view, and is not built shared, restarts the
@@ -267,58 +323,6 @@ export class DevServerGraph {
 		});
 		if (reached.size > 0) this.requestSharedModulesRestart(reached, entryPaths[0]!);
 		return built;
-	}
-
-	/**
-	 * Rebuilds the importer cone of the `dirty` files and swaps it into the map.
-	 *
-	 * @remarks
-	 * The served modules of the cone that still exist are the build's entries, and every module outside it is reused
-	 * from its file, so a module the cone build does not reach again leaves the graph. Every file is content-hashed,
-	 * so a reader of the current map never sees a file change under it. `app.mjs` cannot be swapped: a cone that
-	 * reaches `app.ts`, as an edit the Project Watcher did not see restarting would, restarts the child instead.
-	 */
-	private async rebuildGraph(dirty: ReadonlySet<string>): Promise<void> {
-		const cone = this.importerCone(dirty);
-		if (cone.has(this.sourceKey(this.options.serverEntryPath))) {
-			this.onRestart?.(this.relative(this.options.serverEntryPath));
-			return;
-		}
-		const entryPaths = [...cone].flatMap((key) => {
-			const served = this.served.get(key);
-			return served && fileSystem.exists(served) ? [served] : [];
-		});
-		const reuse = new Map([...this.chunks].filter(([source]) => !cone.has(source)));
-		const hashes = this.hashSources(entryPaths);
-		let rebuilt: Awaited<ReturnType<typeof buildServerGraphEntries>> | undefined;
-		try {
-			if (entryPaths.length > 0) rebuilt = await this.buildEntries(entryPaths, reuse);
-		} catch (error) {
-			if (error instanceof HttpError) throw error;
-			const message = error instanceof Error ? error.message : String(error);
-			appLogger.error(message);
-			requireAppRuntime(this.appConfig).hmr?.reportBuildError(this.options.serverEntryPath, message);
-			for (const file of dirty) this.dirty.add(file);
-			return;
-		}
-		for (const key of cone) {
-			this.closures.delete(key);
-			this.builtHashes.delete(key);
-			const served = this.served.get(key);
-			if (served) delete this.modules[this.relative(served)];
-			this.served.delete(key);
-		}
-		this.chunks = new Map([...reuse, ...(rebuilt?.chunks ?? [])]);
-		if (rebuilt) this.record(rebuilt, hashes);
-	}
-
-	/** The modules the graph holds whose source closure holds a file of `dirty`, by source key. */
-	private importerCone(dirty: ReadonlySet<string>): Set<string> {
-		const cone = new Set<string>();
-		for (const [module, closure] of this.closures) {
-			if (closure.some((file) => dirty.has(file))) cone.add(module);
-		}
-		return cone;
 	}
 
 	/**

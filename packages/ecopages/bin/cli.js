@@ -455,7 +455,7 @@ async function superviseDevServer(args, options, entryFile) {
 			dev: {
 				onRestart: () => {
 					void recoveryWatch?.close();
-					void launchChild('configuration or environment change');
+					void launchChild('a change the running server cannot apply');
 				},
 				onFailure: (failure) =>
 					void waitForFix(recoveryWatch, {

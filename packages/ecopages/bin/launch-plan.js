@@ -116,25 +116,8 @@ function usesProductionBundle(launchMode) {
 	return launchMode === 'start';
 }
 
-function inferLaunchMode(args, launchMode) {
-	if (launchMode) {
-		return launchMode;
-	}
-
-	if (args.includes('--build')) {
-		return 'build';
-	}
-
-	if (args.includes('--preview')) {
-		return 'preview';
-	}
-
-	if (args.includes('--dev')) {
-		return 'dev';
-	}
-
-	return 'start';
-}
+/** The commands {@link createLaunchPlan} launches; `build`, `dev` and `preview` launch from the server graph. */
+const LAUNCH_PLAN_MODES = new Set(['preview', 'start', 'types']);
 
 /**
  * Builds the command and environment needed to launch the app.
@@ -149,25 +132,28 @@ function inferLaunchMode(args, launchMode) {
  * bundle throws an error that says how to fix it.
  *
  * `preview --serve-only` and `types` run the source entry file through tsx on Node, or as `bun run`, with the same
- * forwarded arguments. `build`, `dev` and `preview` launch from the server graph ({@link createServerGraphLaunchPlan}).
+ * forwarded arguments. `build`, `dev` and `preview` launch from the server graph ({@link createServerGraphLaunchPlan});
+ * asking this function for `build` or `dev` throws.
  *
  * @param {string[]} args - Arguments forwarded to the entry file.
  * @param {object} options - CLI options (nodeEnv, runtime, port, etc.).
  * @param {string} entryFile - Path to the entry file (default: `app.ts`).
- * @param {'build' | 'dev' | 'preview' | 'start' | 'types'} launchMode - The CLI command mode.
+ * @param {'preview' | 'start' | 'types'} [launchMode] - The CLI command mode, `start` by default.
  * @returns {{ runtime: string, command: string, commandArgs: string[], envOverrides: object, env: object }}
- * @throws {Error} When `launchMode` is `start` and no single bundle can be selected.
+ * @throws {Error} When `launchMode` is `start` and no single bundle can be selected, or names another command.
  */
 
-export async function createLaunchPlan(args, options, entryFile, launchMode) {
+export async function createLaunchPlan(args, options, entryFile, launchMode = 'start') {
+	if (!LAUNCH_PLAN_MODES.has(launchMode)) {
+		throw new Error(`ecopages ${launchMode} launches from the server graph: use createServerGraphLaunchPlan.`);
+	}
 	const resolvedOptions = options ?? {};
 	const resolvedEntryFile = entryFile ?? 'app.ts';
 	const { envOverrides, env } = buildLaunchEnv(resolvedOptions);
 	envOverrides.ECOPAGES_ENTRY_FILE = resolvedEntryFile;
 	env.ECOPAGES_ENTRY_FILE = resolvedEntryFile;
 	const runtime = detectRuntime(resolvedOptions);
-	const resolvedLaunchMode = inferLaunchMode(args, launchMode);
-	const shouldUseBundle = usesProductionBundle(resolvedLaunchMode);
+	const shouldUseBundle = usesProductionBundle(launchMode);
 	const distDir = shouldUseBundle
 		? await resolveProductionDistDir({ cwd: path.cwd(), distDir: resolvedOptions.distDir })
 		: undefined;

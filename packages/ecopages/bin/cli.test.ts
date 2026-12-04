@@ -108,14 +108,14 @@ describe('CLI Commands', () => {
 			commandArgs: [],
 			envOverrides: {},
 			env: {},
-		} as any);
+		} as never);
 		vi.mocked(launchPlan.createServerGraphLaunchPlan).mockReturnValue({
 			runtime: 'node',
 			command: 'node',
 			commandArgs: [],
 			envOverrides: {},
 			env: {},
-		} as any);
+		} as never);
 		mockProjectWatches();
 	});
 
@@ -431,7 +431,7 @@ describe('CLI Commands', () => {
 			interval: 1,
 		});
 		const restartedPlan = await vi.mocked(launchPlan.createServerGraphLaunchPlan).mock.results[1]?.value;
-		expect(restartedPlan.env[ECOPAGES_DEV_RESTART_REASON_ENV]).toBe('configuration or environment change');
+		expect(restartedPlan.env[ECOPAGES_DEV_RESTART_REASON_ENV]).toBe('a change the running server cannot apply');
 	});
 
 	const childStderrs: PassThrough[] = [];

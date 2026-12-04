@@ -12,6 +12,7 @@ sources:
   - packages/core/src/route-renderer/orchestration/route-pipeline/
   - packages/core/src/route-renderer/orchestration/document-shell/
   - packages/core/src/route-renderer/orchestration/foreign-child/render-session.ts
+  - packages/core/src/route-renderer/orchestration/static-component-renders.ts
   - packages/core/src/route-renderer/orchestration/custom-element-scripts/
   - packages/core/src/route-renderer/error-pages/
   - packages/core/src/errors/http-error-page-contract.ts
@@ -85,7 +86,7 @@ A route module is imported through `importRouteModule()`, which the `loadPageMod
 
 ### Render sessions and context
 
-Each `execute()` opens a session that holds the render's cache of owning renderers. The component render context, which names the current Integration and holds the foreign-child runtime, lives in `node:async_hooks` `AsyncLocalStorage`. Nested and concurrent renders therefore never see each other's state, and static export can render several Pages of one Integration at once. Every component render runs under a context that names its Integration, even with no foreign-child runtime, so an ownership guard such as the content Processor's `getComponent()` can tell which Integration is rendering.
+Each `execute()` opens a session that holds the render's cache of owning renderers and, in `staticRenders`, the Components `renderComponent` returned as static HTML rather than as an Island Host, by Integration and file, the Html template and Foreign Children included. In development, a finished render stores them in `AppRuntime.staticComponentRenders` under its route file and its params and query, and a `renderRemote` render stores `null`, since its Components are unknown; HMR planning reads them ([Watcher and invalidation](/dev/hmr-watcher-invalidation#invalidation-classifying-a-change)). The component render context, which names the current Integration and holds the foreign-child runtime, lives in `node:async_hooks` `AsyncLocalStorage`. Nested and concurrent renders therefore never see each other's state, and static export can render several Pages of one Integration at once. Every component render runs under a context that names its Integration, even with no foreign-child runtime, so an ownership guard such as the content Processor's `getComponent()` can tell which Integration is rendering.
 
 ### Document shell
 

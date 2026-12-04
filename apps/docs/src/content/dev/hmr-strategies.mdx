@@ -45,6 +45,8 @@ flowchart TD
   X -->|no| RL[reload]
 ```
 
+A strategy also answers `appliesInPlaceOnForeignPages(filePath)`, through `HmrManager.appliesInPlaceOnForeignPages`, which asks the strategy that would handle the file: whether its Integration's Island Hosts apply an edit to the file in place on a page another Integration renders. The default is `false`, so such an edit reloads that page; React answers `true` for a module that exports only components ([React](/dev/react#hmr)). The invalidation plan reads it ([Watcher and invalidation](/dev/hmr-watcher-invalidation#invalidation-classifying-a-change)).
+
 Integration strategies ask the HMR context whether a file is a Page or a Layout (`isPageFile`, `isLayoutFile`) and never read a folder. A Page is a file the Route Registry holds as a Page route (`RouteRegistry.isPageFile`, reached through `AppRuntime.router`). A Layout is a module a rendered Page passed as `eco.page({ layout })`: route preparation records the file of every Layout node in `AppRuntime.layoutFiles`. The set only grows within a session and holds the Layouts that were rendered, so a Layout no Page has rendered yet takes the component path until one does, and a plain Layout function, which carries no identity, is known only through the Pages that import it. A file in `src/layouts/` that no Page references is not a Layout.
 
 Design choices in the order:

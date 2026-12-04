@@ -39,8 +39,9 @@ export interface WatchOptions {
 	 */
 	ignored?: (path: string, stats?: FileStats) => boolean;
 	/**
-	 * Reports each existing file whose modification time is at or after this time, in milliseconds since the epoch,
-	 * as a `change` once it is indexed, before `ready`, or the `add()` that indexed it, resolves.
+	 * Reports each existing file the initial index finds with a modification time at or after this time, in
+	 * milliseconds since the epoch, as a `change` before `ready` resolves. Paths a later `add()` indexes are not
+	 * reported.
 	 *
 	 * @remarks
 	 * Indexing takes what it finds for the existing state, so without this an edit made before the watch indexed the

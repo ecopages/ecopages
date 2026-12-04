@@ -52,6 +52,18 @@ export interface ProjectWatcherConfig {
 	onRestartRequest?: (filePath: string) => Promise<void>;
 	/** Whether an entry watcher already owns changes to the config module. */
 	entryWatcherOwnsConfig?: boolean;
+	/**
+	 * Reports each file the subscription's initial index finds modified at or after this time, in milliseconds since
+	 * the epoch, as a change.
+	 *
+	 * @remarks
+	 * Indexing takes what it finds for the existing state, and on macOS the native stream may not deliver an edit
+	 * saved while the subscription starts, so without it a save made after the process read the file and before the
+	 * index reached it is never seen. The development session passes the time its process started, which comes before
+	 * its own reads of the project; the CLI reads the `.env` files before it spawns the process. Paths added later,
+	 * such as a linked package a render first reaches, are not reported.
+	 */
+	changesSince?: number;
 }
 
 /**
@@ -72,6 +84,7 @@ export class ProjectWatcher {
 	 */
 	private static readonly duplicateChangeWindowMs = 150;
 	private static readonly maximumChangeWaitMs = 1_000;
+	private readonly changesSince: number | undefined;
 	private static readonly watcherReadyTimeoutMs = 30_000;
 	private appConfig: EcoPagesAppConfig;
 	private refreshRouterRoutesCallback: () => Promise<void>;
@@ -128,8 +141,10 @@ export class ProjectWatcher {
 		changeDebounceMs,
 		onRestartRequest,
 		entryWatcherOwnsConfig,
+		changesSince,
 	}: ProjectWatcherConfig) {
 		this.appConfig = config;
+		this.changesSince = changesSince;
 		this.refreshRouterRoutesCallback = refreshRouterRoutesCallback;
 		this.hmrManager = hmrManager;
 		this.bridge = bridge;
@@ -635,6 +650,7 @@ export class ProjectWatcher {
 					? !globWatchPaths.some((watchPath) => mayContainAdditionalWatchMatches(watchedPath, watchPath))
 					: !globWatchPaths.some((watchPath) => matchesAdditionalWatchPath(watchedPath, watchPath));
 			},
+			modifiedSince: this.changesSince,
 			onChange: (change) => this.handleWatchChange(change),
 			onError: (error) => {
 				this.handleError(error);

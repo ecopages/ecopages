@@ -429,6 +429,36 @@ test('reports the existing files modified since `modifiedSince` before `ready` r
 	}
 }, 20_000);
 
+test('does not report files modified since `modifiedSince` under a path a later add() indexes', async () => {
+	const rootDir = path.fromNative(
+		realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-node-fs-watch-modified-since-add-'))),
+	);
+	const firstDir = path.join(rootDir, 'first');
+	const laterDir = path.join(rootDir, 'later');
+	mkdirSync(firstDir);
+	mkdirSync(laterDir);
+	const since = Date.now() - 10_000;
+	writeFileSync(path.join(laterDir, 'built.js'), 'export const value = 1;', 'utf8');
+	nativeWatchers.watchers.length = 0;
+	const changes: Array<{ type: string; path: string }> = [];
+	const watcher = new NodeFileSystem().watch([firstDir], {
+		modifiedSince: since,
+		onChange: (change) => changes.push(change),
+		onError: (error) => {
+			throw error;
+		},
+	});
+
+	try {
+		await watcher.ready;
+		await watcher.add([laterDir]);
+		expect(changes).toEqual([]);
+	} finally {
+		await watcher.close();
+		rmSync(rootDir, { recursive: true, force: true });
+	}
+}, 20_000);
+
 test('lets native recursive watchers skip subtrees the caller always ignores', async () => {
 	const rootDir = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-node-fs-watch-native-ignore-'))));
 	mkdirSync(path.join(rootDir, 'node_modules'));

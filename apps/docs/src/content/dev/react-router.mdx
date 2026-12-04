@@ -34,7 +34,7 @@ Two registrations happen, in order, and the second replaces the first because th
 
 `mount()` with a router and an existing `pageRoot` returns without re-rendering; the router changes Pages inside the same root through `setCurrentPage`. Without a router, a rerun calls `root.render()` itself.
 
-The bootstrap script is emitted with `data-eco-rerun`, `data-eco-persist` and `data-eco-page-bootstrap` (the adapter's name). The shared script queue would run it again on every navigation, so the SPA commit passes `skipScriptActivation` for a script that carries `data-eco-page-bootstrap`, and `includeBodyScripts: false`; the router imports the next Page's module itself. The island bootstrap is not skipped, so a navigation reruns it and it hydrates the hosts the new page brought.
+The bootstrap records the server head (`recordServerHead`) when it loads, before React renders, so a navigation keeps the head elements a Page inserts at runtime, such as CSS-in-JS styles ([Navigation](/dev/navigation)). The bootstrap script is emitted with `data-eco-rerun`, `data-eco-persist` and `data-eco-page-bootstrap` (the adapter's name). The shared script queue would run it again on every navigation, so the SPA commit passes `skipScriptActivation` for a script that carries `data-eco-page-bootstrap`, and `includeBodyScripts: false`; the router imports the next Page's module itself. The island bootstrap is not skipped, so a navigation reruns it and it hydrates the hosts the new page brought.
 
 ## Navigation outcomes
 

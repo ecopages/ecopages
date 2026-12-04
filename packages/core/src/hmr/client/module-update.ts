@@ -38,8 +38,7 @@ export function resolveActiveModuleUrl(handlerPaths: readonly string[], pageModu
  *
  * A hot update that cannot be applied leaves the page running stale modules, so every failure path ends in
  * `reloadPage`: a handler, import or fallback that throws, an active page module the navigation owner does not
- * reload, a module whose handlers all decline an update without a fallback, and a module without a handler.
- * Thrown errors are still logged.
+ * reload, and a module outside the dev transform that no handler applies. Thrown errors are still logged.
  */
 export async function applyModuleUpdate(
 	path: string,
@@ -71,7 +70,10 @@ export async function applyModuleUpdate(
 /**
  * @remarks
  * Every handler of the module runs, in registration order, with the same URL, so the browser evaluates the new
- * version once. The update is applied when one handler applies it.
+ * version once. The update is applied when one handler applies it. When every handler declines and the update has
+ * no fallback, the module is handled as one without a handler: a module the page does not show, such as a Page
+ * module that a fallback of another tab imported, is only evaluated, and the active Page module is reloaded through
+ * the navigation runtime, so an unrelated tab never reloads.
  */
 async function applyHotUpdate(
 	basePath: string,
@@ -79,15 +81,11 @@ async function applyHotUpdate(
 	context: ApplyModuleUpdateContext,
 	hasFallback: boolean,
 ): Promise<'applied' | 'fallback' | 'failed'> {
-	const handlers = context.getHandlers(basePath);
-	if (handlers.length > 0) {
-		let applied = false;
-		for (const handler of handlers) {
-			if ((await handler(url)) !== false) applied = true;
-		}
-		if (applied) return 'applied';
-		return hasFallback ? 'fallback' : 'failed';
+	let applied = false;
+	for (const handler of context.getHandlers(basePath)) {
+		if ((await handler(url)) !== false) applied = true;
 	}
+	if (applied) return 'applied';
 
 	if (hasFallback) {
 		return 'fallback';

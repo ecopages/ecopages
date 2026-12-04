@@ -116,10 +116,46 @@ describe('applyModuleUpdate', () => {
 		expect(reloadPage).not.toHaveBeenCalled();
 	});
 
-	it('reloads the page when every handler declines an update without a fallback', async () => {
+	it('does not reload for an update every handler declines, without a fallback, of a module the page does not show', async () => {
+		const reloadPage = vi.fn(async () => undefined);
+		const reloadCurrentPage = vi.fn(async () => true);
+
+		await applyModuleUpdate(`${DEV_TRANSFORM_URL_PREFIX}/pages/index.js`, {
+			getHandlers: () => [() => false],
+			getActivePageModule: () => `${DEV_TRANSFORM_URL_PREFIX}/pages/other.js`,
+			reloadCurrentPage,
+			importModule: async () => ({}),
+			waitForSettled: async () => undefined,
+			reloadPage,
+		});
+
+		expect(reloadPage).not.toHaveBeenCalled();
+		expect(reloadCurrentPage).not.toHaveBeenCalled();
+	});
+
+	it('reloads the active page through the navigation runtime when every handler declines without a fallback', async () => {
+		const reloadPage = vi.fn(async () => undefined);
+		const reloadCurrentPage = vi.fn(async () => true);
+		const pageModule = `${DEV_TRANSFORM_URL_PREFIX}/pages/index.js`;
+
+		await applyModuleUpdate(pageModule, {
+			getHandlers: () => [() => false],
+			getActivePageModule: () => pageModule,
+			reloadCurrentPage,
+			importModule: async () => ({}),
+			waitForSettled: async () => undefined,
+			reloadPage,
+		});
+
+		expect(reloadCurrentPage).toHaveBeenCalledWith(expect.objectContaining({ clearCache: false }));
+		expect(reloadPage).not.toHaveBeenCalled();
+	});
+
+	it('reloads the page when every handler of a module outside the dev transform declines without a fallback', async () => {
+		vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 		const reloadPage = vi.fn(async () => undefined);
 
-		await applyModuleUpdate(`${DEV_TRANSFORM_URL_PREFIX}/components/counter.js`, {
+		await applyModuleUpdate('/assets/widget.js', {
 			getHandlers: () => [() => false],
 			reloadCurrentPage: async () => true,
 			importModule: async () => ({}),

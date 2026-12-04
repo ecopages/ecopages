@@ -40,6 +40,7 @@ describe('getEcoNavigationRuntime', () => {
 		expect(runtime.getOwnerState()).toEqual({
 			owner: 'react-router',
 			canHandleSpaNavigation: false,
+			persistAttribute: 'data-eco-persist',
 		});
 	});
 

@@ -15,6 +15,7 @@ import type {
 	IHmrManager,
 	IClientBridge,
 } from '../../../config/internal-types.ts';
+import { nextHmrBatch } from './hmr-batch.ts';
 import { getDevelopmentStylesheetService } from '../../../dev/stylesheets/development-stylesheet.service.ts';
 import { clearFailedCustomElementScriptPreloads } from '../../../route-renderer/orchestration/custom-element-scripts/custom-element-script-preload-invalidation.ts';
 import { fileSystem } from '@ecopages/file-system';
@@ -75,8 +76,6 @@ export class HmrManager implements IHmrManager {
 	private readonly fileChangeErrors = new Map<string, string>();
 	/** Build errors found while answering a request, by the file that failed, until the next file change. */
 	private readonly requestBuildErrors = new Map<string, string>();
-	/** The number of the last batch of file changes broadcast; see {@link ClientBridgeEvent.batch}. */
-	private lastBatch = 0;
 	protected readonly entrypointRegistry: DevTransformEntrypointRegistry;
 	protected readonly browserBundleService: BrowserBundleService;
 	protected readonly invalidationService: DevelopmentInvalidationService;
@@ -360,7 +359,7 @@ export class HmrManager implements IHmrManager {
 			return;
 		}
 
-		const batch = ++this.lastBatch;
+		const batch = nextHmrBatch();
 		for (const event of batchEvents) {
 			this.broadcast({ ...event, batch });
 		}

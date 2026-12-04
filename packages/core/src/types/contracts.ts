@@ -355,6 +355,8 @@ export type ClientBridgeEvent = {
 	 * The number of the batch of file changes the event belongs to, the same for every event of one batch and higher
 	 * for a later one.
 	 *
+	 * @internal
+	 *
 	 * @remarks
 	 * The server marks the results of a whole batch dirty before it sends any of its events, so a browser module that
 	 * refetches the page after an update can share one refetch among the updates of a batch.

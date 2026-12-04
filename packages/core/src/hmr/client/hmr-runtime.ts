@@ -1,9 +1,15 @@
 /**
  * Ecopages HMR Runtime
  * Injected into the browser to handle Hot Module Replacement updates.
+ *
+ * @remarks
+ * It is the first module script of a development page, so it records the server head (`recordServerHead`) before
+ * any script of the page runs: a head update after an edit then keeps the head elements the page inserts at
+ * runtime.
  */
 
 import { getEcoNavigationRuntime } from '../../router/client/navigation-coordinator.ts';
+import { recordServerHead } from '../../router/client/navigation-head.ts';
 import { applyModuleUpdate, resolveActiveModuleUrl } from './module-update.ts';
 import { getHmrHandlerPaths, getHmrHandlers } from './hmr-handler-registry.ts';
 import { recordHmrUpdateBatch } from './hmr-update-batch.ts';
@@ -194,6 +200,7 @@ interface HMRPayload {
 		});
 	}
 
+	recordServerHead();
 	getEcoNavigationRuntime(window).enableReloadStatePreservation();
 	connect();
 })();

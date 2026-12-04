@@ -86,5 +86,6 @@ export {
 	type NavigationHeadUpdate,
 	parseNavigationDocument,
 	prepareNavigationHead,
+	recordServerHead,
 	type ScriptActivation,
 } from './router/client/navigation-pipeline.ts';

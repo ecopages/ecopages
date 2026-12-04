@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NodeClientBridge } from './node-client-bridge.ts';
+import { nextHmrBatch } from '../shared/hmr/hmr-batch.ts';
 
 // ---------------------------------------------------------------------------
 // Minimal WebSocket mock — only the surface that NodeClientBridge touches
@@ -117,6 +118,21 @@ describe('NodeClientBridge', () => {
 			const payload = JSON.parse((ws.send as ReturnType<typeof vi.fn>).mock.calls[0][0]);
 			expect(payload.type).toBe('update');
 			expect(payload.path).toBe('/pages/index.ts');
+		});
+
+		it('update() sends each update in a batch of its own, numbered after every earlier batch', () => {
+			const ws = createMockWs();
+			bridge.subscribe(ws as never);
+			const firstBatch = nextHmrBatch();
+
+			bridge.update('/pages/index.ts');
+			bridge.update('/pages/about.ts');
+
+			const [first, second] = (ws.send as ReturnType<typeof vi.fn>).mock.calls.map(
+				([payload]) => JSON.parse(payload as string).batch as number,
+			);
+			expect(first).toBeGreaterThan(firstBatch);
+			expect(second).toBeGreaterThan(first!);
 		});
 
 		it('error() broadcasts an error event with the message', () => {

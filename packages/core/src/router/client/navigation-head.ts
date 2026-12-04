@@ -11,6 +11,7 @@ import {
 } from '../../client/navigation-scripts/index.ts';
 import { getNavigationScriptIdentity } from '../../client/navigation-scripts/identity.ts';
 import { ECO_HMR_HREF_ATTRIBUTE, ECO_PERSIST_ATTRIBUTE } from '../../client/navigation-attributes.ts';
+import { IS_PRODUCTION_BUILD } from '../../browser-env.ts';
 
 export type NavigationHeadUpdate = {
 	scriptActivations: ScriptActivation[];
@@ -31,6 +32,15 @@ type StagedStylesheet = {
 };
 
 const stagedStylesheetLoads = new Map<string, StagedStylesheet>();
+
+/**
+ * The keys of the head elements the server rendered for the page on screen, once {@link recordServerHead} ran.
+ *
+ * @remarks
+ * Every commit replaces it with the keys of the head it applied, so a commit diffs the previous server head against
+ * the next one and never touches an element the page inserted at runtime.
+ */
+let serverHeadKeys: Set<string> | undefined;
 const pendingStylesheetLinks = new Map<HTMLLinkElement, StagedStylesheet>();
 let latestHeadUpdateGeneration = 0;
 
@@ -44,10 +54,20 @@ function resolveMetaElementKey(element: Element): string | null {
 }
 
 /**
+ * The `href` the server rendered on a stylesheet the HMR client refreshed, or `null` for any other element.
+ *
+ * @remarks
+ * Only development has the HMR client, so a production build drops the check.
+ */
+function readHmrRefreshedHref(element: Element): string | null {
+	return IS_PRODUCTION_BUILD ? null : element.getAttribute(ECO_HMR_HREF_ATTRIBUTE);
+}
+
+/**
  * The `href` that names a link: the one the server rendered, also for a stylesheet the HMR client refreshed.
  */
 function resolveLinkHref(element: Element): string {
-	const serverHref = element.getAttribute(ECO_HMR_HREF_ATTRIBUTE);
+	const serverHref = readHmrRefreshedHref(element);
 	return serverHref === null ? (element as HTMLLinkElement).href : new URL(serverHref, element.baseURI).href;
 }
 
@@ -118,11 +138,8 @@ function syncHeadElement(current: Element, incoming: Element): void {
 	if (current.tagName === 'TITLE' || current.tagName === 'STYLE') {
 		current.textContent = incoming.textContent;
 	}
-	syncAttributes(
-		current,
-		incoming,
-		current.hasAttribute(ECO_HMR_HREF_ATTRIBUTE) ? ['href', ECO_HMR_HREF_ATTRIBUTE] : [],
-	);
+	const hmrRefreshed = !IS_PRODUCTION_BUILD && current.hasAttribute(ECO_HMR_HREF_ATTRIBUTE);
+	syncAttributes(current, incoming, hmrRefreshed ? ['href', ECO_HMR_HREF_ATTRIBUTE] : []);
 }
 
 /**
@@ -430,6 +447,26 @@ function reconcileIncomingHead(
 }
 
 /**
+ * Records the head the server rendered for the page, before any script of the page runs, so a later head update
+ * removes only the elements a server render put there.
+ *
+ * @remarks
+ * A library can insert head elements at runtime, as CSS-in-JS libraries insert `<style>` elements and React 19 hoists
+ * resources, and keep a cache of what it inserted, so it never inserts them again. Removing such an element because
+ * the next server head lacks it would leave the page without it until a reload. A runtime that merges heads calls
+ * this as early as it starts: the HMR client in development, and each router. The first call records; later calls do
+ * nothing, and every commit then records the head it applied. Without a call, a commit removes every element the
+ * incoming head lacks, persisted ones aside.
+ */
+export function recordServerHead(): void {
+	serverHeadKeys ??= new Set(indexHeadChildren(document.head).keys());
+}
+
+function isServerRendered(key: string): boolean {
+	return serverHeadKeys === undefined || serverHeadKeys.has(key);
+}
+
+/**
  * Stages incoming stylesheets without applying them and prepares one diff for either router to commit.
  */
 export async function prepareNavigationHead(
@@ -479,9 +516,11 @@ export async function prepareNavigationHead(
 			}
 
 			for (const [key, element] of current) {
-				if (incomingElements.has(key) || isPersisted(element, persistAttribute)) continue;
+				if (incomingElements.has(key) || isPersisted(element, persistAttribute) || !isServerRendered(key))
+					continue;
 				element.remove();
 			}
+			if (serverHeadKeys) serverHeadKeys = new Set(incomingElements.keys());
 			for (const stage of stagedStylesheets.values()) {
 				stage.committed = true;
 				pendingStylesheetLinks.delete(stage.link);

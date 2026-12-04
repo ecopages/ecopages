@@ -8,13 +8,19 @@
  */
 let latestBatch = 0;
 
-/** Records `batch`, the number the server stamped on an event, when it is newer than the one recorded. */
+/**
+ * Records `batch`, the number the server stamped on an event, when it is newer than the one recorded.
+ *
+ * @internal
+ */
 export function recordHmrUpdateBatch(batch: number): void {
 	if (batch > latestBatch) latestBatch = batch;
 }
 
 /**
  * Returns the number of the newest batch of HMR events the page received, `0` before the first.
+ *
+ * @internal
  *
  * @remarks
  * A browser module that refetches the page after an update keys the refetch by it: updates of one batch can share

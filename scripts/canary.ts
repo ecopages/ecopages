@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -190,6 +190,22 @@ function run(command: string, args: string[], options: { cwd: string; env?: Node
 	});
 }
 
+/**
+ * Runs a command and returns stdout and stderr together.
+ *
+ * @remarks
+ * npm prints the `Publishing to ... with tag` line on stderr and the `+ name@version` line on stdout.
+ */
+function runCombined(command: string, args: string[], options: { cwd: string; env?: NodeJS.ProcessEnv }): string {
+	const result = spawnSync(command, args, { cwd: options.cwd, env: options.env ?? process.env, encoding: 'utf8' });
+	const output = `${result.stderr}${result.stdout}`;
+	if (result.status !== 0) {
+		throw new Error(`${command} ${args.join(' ')} exited with ${result.status}:\n${output}`);
+	}
+
+	return output;
+}
+
 function checkCommand(repoRoot: string): void {
 	const packages = readPackages(path.join(repoRoot, 'packages')).map(({ package: pkg }) => pkg);
 	const problems = findCanaryProblems(packages);
@@ -255,7 +271,7 @@ function dryRunCommand(repoRoot: string): void {
 
 		console.log('5. npm publish --dry-run --tag canary from each dist');
 		for (const { dir, package: pkg } of packages) {
-			const output = run(
+			const output = runCombined(
 				'npm',
 				['publish', path.join(dir, 'dist'), '--dry-run', '--tag', CANARY_TAG, '--access', 'public'],
 				{

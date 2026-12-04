@@ -271,7 +271,7 @@ describe('CLI Commands', () => {
 		vi.mocked(launchPlan.createServerGraphLaunchPlan).mockReturnValue(plan as never);
 		vi.mocked(childProcess.spawn).mockReturnValueOnce({
 			on: vi.fn((event: string, handler: (code: number | null, signal: NodeJS.Signals | null) => void) => {
-				if (event === 'close') queueMicrotask(() => handler(exit.code, exit.signal));
+				if (event === 'exit') queueMicrotask(() => handler(exit.code, exit.signal));
 			}),
 		} as never);
 	}
@@ -409,7 +409,7 @@ describe('CLI Commands', () => {
 			} as never);
 
 		await runCli(['dev']);
-		childHandlers.get('close')?.(ECOPAGES_DEV_RESTART_EXIT_CODE);
+		childHandlers.get('exit')?.(ECOPAGES_DEV_RESTART_EXIT_CODE);
 
 		await vi.waitFor(() => expect(launchPlan.createLaunchPlan).toHaveBeenCalledTimes(2), { interval: 1 });
 		const restartedPlan = await vi.mocked(launchPlan.createLaunchPlan).mock.results[1]?.value;
@@ -424,10 +424,15 @@ describe('CLI Commands', () => {
 		vi.mocked(childProcess.spawn).mockImplementation(() => {
 			const stderr = new PassThrough();
 			childStderrs.push(stderr);
+			const childHandlers = new Map<string, (code: number | null) => void>();
+			closeHandlers.push((code) => {
+				childHandlers.get('exit')?.(code);
+				childHandlers.get('close')?.(code);
+			});
 			return {
 				kill: vi.fn(),
 				on: vi.fn((event: string, handler: (code: number | null) => void) => {
-					if (event === 'close') closeHandlers.push(handler);
+					childHandlers.set(event, handler);
 				}),
 				stderr,
 			} as never;
@@ -689,6 +694,27 @@ describe('CLI Commands', () => {
 		exitSpy.mockRestore();
 	});
 
+	it('serves the error page as soon as a dev child fails, while a process it started keeps its stderr open', async () => {
+		const exitSpy = mockProcessExit();
+		const handlers = new Map<string, (code: number | null) => void>();
+		vi.mocked(childProcess.spawn).mockReturnValueOnce({
+			kill: vi.fn(),
+			on: vi.fn((event: string, handler: (code: number | null) => void) => {
+				handlers.set(event, handler);
+			}),
+			stderr: new PassThrough(),
+		} as never);
+		mockProjectWatches();
+		mockErrorPages();
+
+		await runCli(['dev']);
+		handlers.get('exit')?.(1);
+
+		await vi.waitFor(() => expect(serveDevStartError).toHaveBeenCalledTimes(1), { interval: 1 });
+
+		exitSpy.mockRestore();
+	});
+
 	it('keeps waiting for a fix when the error page cannot bind the dev port', async () => {
 		const exitSpy = mockProcessExit();
 		const closeHandlers = mockSpawnedChildren();
@@ -836,10 +862,16 @@ describe('CLI Commands', () => {
 			const exitSpy = mockProcessExit();
 			const kill = vi.fn();
 			let onClose: ((code: number | null) => void) | undefined;
+			let closeHandler: ((code: number | null) => void) | undefined;
 			vi.mocked(childProcess.spawn).mockReturnValueOnce({
 				kill,
 				on: vi.fn((event: string, handler: (code: number | null) => void) => {
-					if (event === 'close') onClose = handler;
+					if (event === 'exit')
+						onClose = (code) => {
+							handler(code);
+							closeHandler?.(code);
+						};
+					if (event === 'close') closeHandler = handler;
 				}),
 				stderr: new PassThrough(),
 			} as never);
@@ -910,7 +942,7 @@ describe('CLI Commands', () => {
 		const closeHandlers: Array<(code: number | null, signal: NodeJS.Signals | null) => void> = [];
 		vi.mocked(childProcess.spawn).mockReturnValueOnce({
 			on: vi.fn((event: string, handler: (code: number | null, signal: NodeJS.Signals | null) => void) => {
-				if (event === 'close') closeHandlers.push(handler);
+				if (event === 'exit') closeHandlers.push(handler);
 			}),
 		} as never);
 

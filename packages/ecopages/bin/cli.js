@@ -242,8 +242,9 @@ function withTerminalColors(env) {
  * Spawns the launch plan's process and exits with its status.
  *
  * @remarks
- * The supervisor acts once the child has exited and its stdio has closed, so a dev child's stderr is read to its
- * end first. A process the child started that keeps that stderr open delays it until that process ends too.
+ * A dev child's restart or failure is handled as soon as it exits, whatever still holds its stderr open, such as a
+ * process the child started: the error page reads the stderr kept so far when it answers. Ending the session waits
+ * for the child's stdio to close as well, so its last stderr lines reach the terminal first.
  * `options.dev` supervises a dev child instead: exit code 100 calls `dev.onRestart`, and another non-zero code calls
  * `dev.onFailure` with what the child wrote to stderr, so the session can wait for a fix. A child that exits after
  * the supervisor forwarded it SIGINT or SIGTERM, or after a Windows console Ctrl-C, ends the session with its
@@ -291,7 +292,7 @@ function runLaunchPlan(launchPlan, options = {}) {
 		process.exit(1);
 	});
 
-	child.on('close', (code, signal) => {
+	child.on('exit', (code, signal) => {
 		for (const signal of FORWARDED_SIGNALS) {
 			process.off(signal, forwardSignal);
 		}
@@ -309,7 +310,9 @@ function runLaunchPlan(launchPlan, options = {}) {
 			return;
 		}
 
-		process.exit(signal ? getSignalExitCode(signal) : code || 0);
+		const exitCode = signal ? getSignalExitCode(signal) : code || 0;
+		if (!readErrorOutput) process.exit(exitCode);
+		child.on('close', () => process.exit(exitCode));
 	});
 }
 

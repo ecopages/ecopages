@@ -184,14 +184,14 @@ describe('DevServerGraph', () => {
 		expect(rebuilds()).toHaveLength(2);
 	});
 
-	it('builds concurrent requests for Pages that read an edited Layout together, with the Layout once', async () => {
+	it('builds an edited Layout once for concurrent requests of the Pages that read it, and each Page once', async () => {
 		const graph = await startGraph(files.a, files.b);
 
 		graph.markDirty([files.layout]);
-		await Promise.all([graph.importModule(files.a), graph.importModule(files.b)]);
+		await Promise.all([graph.importModule(files.a), graph.importModule(files.b), graph.importModule(files.a)]);
 
-		expect(rebuilds()).toHaveLength(1);
-		expect([...rebuilds()[0]!.entryPaths].sort()).toEqual([files.a, files.b].sort());
+		expect(rebuilds().map((input) => input.entryPaths)).toEqual([[files.a], [files.b]]);
+		expect(emittedByBuild).toEqual([[files.a, files.layout], [files.b]]);
 	});
 
 	it('does not rebuild a module outside the edit, and keeps its file', async () => {
@@ -387,7 +387,7 @@ describe('DevServerGraph', () => {
 		expect(importedFile()).not.toBe(lastGood);
 	});
 
-	it('builds each route of a failed batch on its own, and reports the error under the route that failed', async () => {
+	it('reports a failed rebuild under the route that failed, and builds a route requested with it', async () => {
 		const graph = await startGraph(files.a, files.b);
 		const aLastGood = await fileOf(graph, files.a);
 		const bLastGood = await fileOf(graph, files.b);
@@ -399,15 +399,14 @@ describe('DevServerGraph', () => {
 		});
 
 		graph.markDirty([files.layout]);
-		await Promise.all([graph.importModule(files.a), graph.importModule(files.b)]);
+		await Promise.all([graph.importModule(files.b), graph.importModule(files.a)]);
 
-		expect(rebuilds().map((input) => input.entryPaths)).toEqual([[files.a, files.b], [files.a], [files.b]]);
+		expect(reportBuildError).toHaveBeenCalledOnce();
+		expect(reportBuildError).toHaveBeenCalledWith(files.b, 'Unexpected token in b');
 		const aFile = await fileOf(graph, files.a);
 		expect(aFile).toMatch(/a\.tsx-\d+\.mjs$/u);
 		expect(aFile).not.toBe(aLastGood);
 		expect(await fileOf(graph, files.b)).toBe(bLastGood);
-		expect(reportBuildError).toHaveBeenCalledWith(files.b, 'Unexpected token in b');
-		expect(reportBuildError).not.toHaveBeenCalledWith(files.a, expect.anything());
 	});
 
 	it('fails the first import of a route that does not build', async () => {

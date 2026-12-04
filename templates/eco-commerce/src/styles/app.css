@@ -22,8 +22,14 @@ body {
 	font-family: var(--font-sans);
 }
 
-a {
-	color: inherit;
+/**
+ * @remarks
+ * In the base layer, so a link styled as a component, such as a `RuiButton` with `href`, keeps the component's color.
+ */
+@layer base {
+	a {
+		color: inherit;
+	}
 }
 
 :focus-visible {

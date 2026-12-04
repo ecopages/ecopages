@@ -3,16 +3,23 @@
  * Measures the development and build timings the one-server-graph work is gated on.
  *
  * @remarks
- * For each app and runtime it reports the median of `--runs` samples (default 5) of:
+ * For each app and runtime it reports the median and the interquartile range of `--runs` samples (default 5) of:
  * - `cold`: spawning `ecopages dev` until the measured route answers 200;
+ * - `warm`: the measured route's response time after warm-up (median of 20 requests per run);
+ * - `visit-all`: requesting, once each, every route a crawl from `/` reaches; it runs before the edits, so they
+ *   happen with every route loaded, and the report counts the routes;
  * - `server-edit`: saving a visible change to a Page until the route serves it;
  * - `shared-edit`: saving a visible change to a Layout every route uses, until the route serves it;
+ * - `refresh-edit`: saving a visible change to a React component a React Page renders, until the Fast Refresh
+ *   refetch of that Page (a request with `x-ecopages-page-refetch`) answers 200 with it;
  * - `browser-edit`: saving a stylesheet rule until the served stylesheet holds it;
  * - `restart-edit`: saving a file the config imports, which restarts the dev process today, until the new
  *   process answers 200;
- * - `warm`: the measured route's response time after warm-up (median of 20 requests per run);
  * - `build`: `ecopages build` end to end;
  * - `start-cold`: spawning `ecopages start` on the last build until the measured route answers 200.
+ *
+ * Apps: `eco-commerce`, `kitchen-sink`, `docs` (apps/docs), and `generated-<pages>`, such as `generated-1000`, which
+ * `scripts/generate-pages-app.mjs` writes to the OS temp folder first. A metric an app has no edit for is skipped.
  *
  * Every edit is reverted when the script exits. Run it on a quiet machine, one app at a time.
  *
@@ -32,6 +39,7 @@ import {
 	stopChildProcess,
 	waitForProcessExit,
 } from '../playground/kitchen-sink/bench/lib/startup-bench-process.mjs';
+import { generatedPageRoute, generatePagesApp } from './generate-pages-app.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(repoRoot, 'packages/ecopages/bin/cli.js');
@@ -68,8 +76,58 @@ const APPS = {
 			replace: (m) => `Ecopages JSX Layout baseline ${m}`,
 		},
 		restartFile: 'kitchen-sink-config.ts',
+		refreshEdit: {
+			route: '/react-lab',
+			file: 'src/components/react-counter.react.tsx',
+			find: 'data-counter-kind="react"',
+			replace: (m) => `data-counter-kind="react ${m}"`,
+		},
+	},
+	docs: {
+		dir: 'apps/docs',
+		route: '/docs/getting-started/installation',
+		serverEdit: {
+			file: 'src/pages/docs/[...slug]/index.tsx',
+			find: '<section class="docs-page">',
+			replace: (m) => `<section class="docs-page" data-bench="${m}">`,
+		},
+		stylesheet: 'src/layouts/docs-layout/docs-layout.css',
+		sharedEdit: {
+			file: 'src/layouts/docs-layout/docs-layout.tsx',
+			find: 'aria-label="Documentation navigation"',
+			replace: (m) => `aria-label="Documentation navigation ${m}"`,
+		},
+		restartFile: 'src/lib/docs/site-meta.ts',
 	},
 };
+
+/** The bench entry of the app `scripts/generate-pages-app.mjs` writes with `pages` Pages; its first Page is measured. */
+function generatedApp(pages) {
+	const route = generatedPageRoute(0);
+	return {
+		generate: () => generatePagesApp({ pages }),
+		route,
+		serverEdit: {
+			file: `src/pages${route}.kita.tsx`,
+			find: '<h1>Generated page 0000</h1>',
+			replace: (m) => `<h1>Generated page 0000 ${m}</h1>`,
+		},
+		stylesheet: 'src/layouts/base-layout.css',
+		sharedEdit: {
+			file: 'src/layouts/base-layout.kita.tsx',
+			find: 'Generated layout baseline',
+			replace: (m) => `Generated layout baseline ${m}`,
+		},
+		restartFile: 'src/lib/site.ts',
+	};
+}
+
+function resolveApp(name) {
+	if (Object.hasOwn(APPS, name)) return APPS[name];
+	const generated = /^generated-(\d+)$/.exec(name);
+	if (generated) return generatedApp(Number(generated[1]));
+	throw new Error(`Unknown app ${name}. Known: ${Object.keys(APPS).join(', ')}, generated-<pages>`);
+}
 
 const { values } = parseArgs({
 	options: {
@@ -82,9 +140,8 @@ const { values } = parseArgs({
 	},
 });
 
-const app = APPS[values.app];
-if (!app) throw new Error(`Unknown app ${values.app}. Known: ${Object.keys(APPS).join(', ')}`);
-const appDir = values.dir ? path.resolve(values.dir) : path.join(repoRoot, app.dir);
+const app = resolveApp(values.app);
+const appDir = values.dir ? path.resolve(values.dir) : (app.generate?.() ?? path.join(repoRoot, app.dir));
 const appCli = values.dir ? path.join(appDir, 'node_modules/ecopages/bin/cli.js') : cli;
 const runs = Number(values.runs);
 const metrics = values.metrics.split(',');
@@ -116,10 +173,17 @@ async function freePort() {
 	return port;
 }
 
-function median(samples) {
+/** The `q` quantile of `samples`, interpolated linearly between the closest ranks. */
+function quantile(samples, q) {
 	const sorted = [...samples].sort((a, b) => a - b);
-	const middle = Math.floor(sorted.length / 2);
-	return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+	const position = (sorted.length - 1) * q;
+	const lower = Math.floor(position);
+	const upper = Math.ceil(position);
+	return sorted[lower] + (sorted[upper] - sorted[lower]) * (position - lower);
+}
+
+function median(samples) {
+	return quantile(samples, 0.5);
 }
 
 function runtimeArgs() {
@@ -135,18 +199,18 @@ function spawnCli(args, env = {}) {
 	return { child, output: attachProcessOutput(child) };
 }
 
-async function fetchText(url) {
-	const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+async function fetchText(url, headers = {}) {
+	const response = await fetch(url, { headers, signal: AbortSignal.timeout(10_000) });
 	return { status: response.status, text: await response.text() };
 }
 
 /** Polls `url` until `accept` holds for a response, and returns the elapsed milliseconds from `start`. */
-async function pollUntil(url, accept, start, { child, output }, timeoutMs = 120_000) {
+async function pollUntil(url, accept, start, { child, output }, timeoutMs = 120_000, headers = {}) {
 	const deadline = start + timeoutMs;
 	while (performance.now() < deadline) {
 		if (child.exitCode !== null) throw new Error(`process exited (${child.exitCode})\n${output.getOutput()}`);
 		try {
-			const result = await fetchText(url);
+			const result = await fetchText(url, headers);
 			if (accept(result)) return performance.now() - start;
 		} catch {
 			/* booting or restarting */
@@ -165,18 +229,68 @@ async function startDev() {
 	return { ...proc, base, cold };
 }
 
-async function measureVisibleEdit(session, { file, find, replace }) {
+/**
+ * Saves a visible change and returns the milliseconds until `route` serves it, then reverts it.
+ *
+ * @param headers - Sent with every request, such as the Fast Refresh refetch header.
+ */
+async function measureVisibleEdit(session, { file, find, replace, route = app.route }, headers = {}) {
 	const marker = `eco-bench-${Date.now()}`;
-	const url = `${session.base}${app.route}`;
+	const url = `${session.base}${route}`;
+	await pollUntil(url, (r) => r.status === 200, performance.now(), session, 120_000, headers);
 	const start = performance.now();
 	editFile(file, (source) => {
 		if (!source.includes(find)) throw new Error(`${file} no longer contains ${find}`);
 		return source.replace(find, replace(marker));
 	});
-	const elapsed = await pollUntil(url, (r) => r.status === 200 && r.text.includes(marker), start, session);
+	const elapsed = await pollUntil(
+		url,
+		(r) => r.status === 200 && r.text.includes(marker),
+		start,
+		session,
+		120_000,
+		headers,
+	);
 	restoreAll();
 	await pollUntil(url, (r) => r.status === 200 && !r.text.includes(marker), performance.now(), session);
 	return elapsed;
+}
+
+/** Request header of the refetch React Fast Refresh makes after an update (`DEV_PAGE_REFETCH_HEADER` in core). */
+const PAGE_REFETCH_HEADERS = { accept: 'text/html', 'x-ecopages-page-refetch': '1' };
+
+function decodeHref(href) {
+	return href.replaceAll('&amp;', '&');
+}
+
+/**
+ * Requests every route a crawl from `/` reaches, once each and one at a time.
+ *
+ * @remarks
+ * The crawl follows same-origin `<a href>` links and reads only HTML answers for more. Under lazy route builds the
+ * dev server holds only the routes requested so far, so the edits that follow see every route only after this.
+ * @returns {Promise<{ elapsed: number, routes: number, failed: string[] }>} `failed` lists answers of 500 or more.
+ */
+async function visitAllRoutes(session) {
+	const start = performance.now();
+	const seen = new Set(['/']);
+	const queue = ['/'];
+	const failed = [];
+	while (queue.length > 0) {
+		const route = queue.shift();
+		const pageUrl = new URL(route, session.base);
+		const response = await fetch(pageUrl, { signal: AbortSignal.timeout(60_000) });
+		const body = await response.text();
+		if (response.status >= 500) failed.push(`${route} ${response.status}`);
+		if (!response.headers.get('content-type')?.includes('text/html')) continue;
+		for (const [, href] of body.matchAll(/<a\b[^>]*?\shref="([^"#]+)/g)) {
+			const url = new URL(decodeHref(href), pageUrl);
+			if (url.origin !== pageUrl.origin || seen.has(url.pathname)) continue;
+			seen.add(url.pathname);
+			queue.push(url.pathname);
+		}
+	}
+	return { elapsed: performance.now() - start, routes: seen.size, failed };
 }
 
 async function waitForStylesheet(session, marker, start) {
@@ -242,12 +356,25 @@ async function measureDevSession(results) {
 			}
 			results.warm.push(median(samples));
 		}
+		if (metrics.includes('visit-all')) {
+			const visit = await visitAllRoutes(session);
+			results['visit-all'].push(visit.elapsed);
+			visitedRoutes.push(visit.routes);
+			if (visit.failed.length > 0) {
+				process.stderr.write(
+					`[bench] visit-all: ${visit.failed.length} routes failed: ${visit.failed.join(', ')}\n`,
+				);
+			}
+		}
 		for (const [metric, edit] of [
 			['server-edit', app.serverEdit],
 			['shared-edit', app.sharedEdit],
 		]) {
 			if (!metrics.includes(metric) || !edit) continue;
 			results[metric].push(await measureVisibleEdit(session, edit));
+		}
+		if (metrics.includes('refresh-edit') && app.refreshEdit) {
+			results['refresh-edit'].push(await measureVisibleEdit(session, app.refreshEdit, PAGE_REFETCH_HEADERS));
 		}
 		if (metrics.includes('browser-edit')) {
 			const marker = `eco-bench-${Date.now()}`;
@@ -289,10 +416,13 @@ async function measureBuild(results) {
 	results.build.push(performance.now() - start);
 }
 
+const visitedRoutes = [];
 const results = {
 	cold: [],
 	warm: [],
+	'visit-all': [],
 	'server-edit': [],
+	'refresh-edit': [],
 	'shared-edit': [],
 	'browser-edit': [],
 	'restart-edit': [],
@@ -312,9 +442,19 @@ const summary = Object.fromEntries(
 		.filter(([, samples]) => samples.length > 0)
 		.map(([metric, samples]) => [
 			metric,
-			{ medianMs: Math.round(median(samples)), samplesMs: samples.map((sample) => Math.round(sample)) },
+			{
+				medianMs: Math.round(median(samples)),
+				iqrMs: Math.round(quantile(samples, 0.75) - quantile(samples, 0.25)),
+				samplesMs: samples.map((sample) => Math.round(sample)),
+			},
 		]),
 );
-const report = { app: values.app, runtime: values.runtime, runs, summary };
+const report = {
+	app: values.app,
+	runtime: values.runtime,
+	runs,
+	...(visitedRoutes.length > 0 ? { visitedRoutes } : {}),
+	summary,
+};
 console.log(JSON.stringify(report, null, '\t'));
 if (values.json) writeFileSync(values.json, `${JSON.stringify(report, null, '\t')}\n`);

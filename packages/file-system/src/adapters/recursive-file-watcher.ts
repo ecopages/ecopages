@@ -830,6 +830,7 @@ export class RecursiveFileWatcher implements FileWatcher {
 			const kind = getEntryKind(stats);
 			this.knownEntries.set(watchedPath.canonicalPath, kind);
 			this.knownStats.set(watchedPath.canonicalPath, stats);
+			this.reportIfModifiedSince(watchedPath.canonicalPath, kind, stats);
 			this.promoteUnknownPaths(watchedPath.canonicalPath, kind);
 			if (watchedPath.scope === 'file') {
 				continue;
@@ -856,8 +857,16 @@ export class RecursiveFileWatcher implements FileWatcher {
 			const kind: EntryKind = entry.isDirectory() && !entry.isSymbolicLink() ? 'directory' : 'file';
 			this.knownEntries.set(entryPath, kind);
 			this.knownStats.set(entryPath, stats);
+			this.reportIfModifiedSince(entryPath, kind, stats);
 			if (kind === 'directory') await this.seedDirectory(entryPath);
 		}
+	}
+
+	/** Queues an indexed file for a `change` after indexing when it was modified since `options.modifiedSince`. */
+	private reportIfModifiedSince(entryPath: string, kind: EntryKind, stats: Stats): void {
+		const since = this.options.modifiedSince;
+		if (since !== undefined && kind === 'file' && stats.mtimeMs >= since)
+			this.changesDuringIndex.set(entryPath, true);
 	}
 
 	private queueChange(canonicalPath: string, forceChange = false): void {

@@ -102,8 +102,7 @@ export class DevServerGraph {
 	private readonly queued = new Map<string, Promise<void>>();
 	/** Why the child restarts, once a restart was asked for. */
 	private restarting: string | undefined;
-	/** Called to restart the dev child; set by the app once its dev session runs. */
-	onRestart: ((reason: string) => void) | undefined;
+	private onRestart: ((reason: string) => void) | undefined;
 
 	constructor(appConfig: EcoPagesAppConfig, options: DevServerGraphOptions) {
 		this.appConfig = appConfig;
@@ -214,7 +213,6 @@ export class DevServerGraph {
 		if (!file) return;
 		this.modules[this.relative(entry)] = file;
 		this.served.set(key, entry);
-		if (fileSystem.exists(key)) this.builtHashes.set(key, fileSystem.hash(key));
 		this.registerServed(key, entry);
 	}
 
@@ -271,6 +269,18 @@ export class DevServerGraph {
 		if (this.restarting !== undefined) return;
 		this.restarting = reason;
 		this.onRestart?.(reason);
+	}
+
+	/**
+	 * Sets how the dev child restarts, once the app's dev session runs.
+	 *
+	 * @remarks
+	 * A restart asked for before that runs `handler` at once, so a request that was answered 503 is followed by the
+	 * restart.
+	 */
+	setRestartHandler(handler: (reason: string) => void): void {
+		this.onRestart = handler;
+		if (this.restarting !== undefined) handler(this.restarting);
 	}
 
 	private restartError(reason: string): HttpError {

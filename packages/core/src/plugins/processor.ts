@@ -116,6 +116,14 @@ export interface ProcessorWatchChanges {
 }
 
 export interface ProcessorWatchConfig {
+	/**
+	 * The files and directories the Processor reads its data from; an empty list means every file its `extensions`
+	 * select.
+	 *
+	 * @remarks
+	 * In dev, a change under these paths also marks stale the server modules that import a module the Processor
+	 * provides, so they rebuild with its new data. A change outside them does not.
+	 */
 	paths: string[];
 	/**
 	 * File extensions that select paths passed to `onChanges`.

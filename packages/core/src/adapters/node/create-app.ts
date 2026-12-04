@@ -475,7 +475,7 @@ export class EcopagesApp implements AsyncDisposable {
 		const runtime = requireAppRuntime(this.appConfig);
 		runtime.origin = binding.runtimeOrigin;
 		if (runtime.devServerGraph) {
-			runtime.devServerGraph.onRestart = (reason) => void this.restartDevelopmentServer(reason);
+			runtime.devServerGraph.setRestartHandler((reason) => void this.restartDevelopmentServer(reason));
 		}
 
 		const serverAdapter = await this.createServerAdapter({

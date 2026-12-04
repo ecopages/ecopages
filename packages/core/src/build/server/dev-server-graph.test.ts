@@ -230,6 +230,17 @@ describe('DevServerGraph', () => {
 		expect(imported).toMatch(/layout\.ts-1\.mjs$/u);
 	});
 
+	it('marks a held module stale when its save is reported after its first direct import', async () => {
+		const graph = await startGraph(files.a);
+
+		writeFileSync(files.layout, 'export default 2;');
+		await graph.importModule(files.layout);
+		graph.markDirty([files.layout]);
+		await graph.importModule(files.a);
+
+		expect(rebuilds().map((input) => input.entryPaths)).toEqual([[files.a]]);
+	});
+
 	it('serves a module at once after an edit to a file no server module reads', async () => {
 		const graph = await startGraph(files.a);
 
@@ -339,7 +350,7 @@ describe('DevServerGraph', () => {
 		imports[files.a] = [files.layout, files.appLib];
 		const graph = await startGraph(files.a);
 		const onRestart = vi.fn();
-		graph.onRestart = onRestart;
+		graph.setRestartHandler(onRestart);
 
 		graph.markDirty([files.appLib]);
 
@@ -350,11 +361,23 @@ describe('DevServerGraph', () => {
 		expect(rebuilds()).toEqual([]);
 	});
 
+	it('restarts once the restart handler is set, after a module of app.ts went stale before it', async () => {
+		imports[files.a] = [files.layout, files.appLib];
+		const graph = await startGraph(files.a);
+		const onRestart = vi.fn();
+
+		graph.markDirty([files.appLib]);
+		await expect(graph.importModule(files.a)).rejects.toMatchObject({ status: 503 });
+		graph.setRestartHandler(onRestart);
+
+		expect(onRestart).toHaveBeenCalledOnce();
+	});
+
 	it('restarts instead of building a request queued behind a build during which a module of app.ts went stale', async () => {
 		imports[files.a] = [files.layout, files.appLib];
 		const graph = await startGraph(files.a);
 		const onRestart = vi.fn();
-		graph.onRestart = onRestart;
+		graph.setRestartHandler(onRestart);
 		let release: () => void = () => undefined;
 		vi.mocked(buildServerGraphEntries).mockImplementationOnce(async (_config, { entryPaths, reuseModules }) => {
 			await new Promise<void>((resolve) => (release = resolve));
@@ -427,7 +450,7 @@ describe('DevServerGraph', () => {
 		it('records the module, restarts once and answers 503 until the child exits', async () => {
 			const graph = await startGraph();
 			const onRestart = vi.fn();
-			graph.onRestart = onRestart;
+			graph.setRestartHandler(onRestart);
 
 			await expect(graph.importModule(files.a)).rejects.toMatchObject({ status: 503 });
 			await expect(graph.importModule(files.b)).rejects.toMatchObject({ status: 503 });
@@ -444,7 +467,7 @@ describe('DevServerGraph', () => {
 			await (await startGraph()).importModule(files.a).catch(() => undefined);
 			const next = createGraph();
 			const onRestart = vi.fn();
-			next.onRestart = onRestart;
+			next.setRestartHandler(onRestart);
 
 			await next.start();
 			await next.importModule(files.a);
@@ -470,7 +493,7 @@ describe('DevServerGraph', () => {
 	it('restarts once instead of rebuilding under dev:watch', () => {
 		const graph = createGraph({ restartOnChange: true });
 		const onRestart = vi.fn();
-		graph.onRestart = onRestart;
+		graph.setRestartHandler(onRestart);
 
 		graph.markDirty([files.layout]);
 		graph.markDirty([files.widget]);

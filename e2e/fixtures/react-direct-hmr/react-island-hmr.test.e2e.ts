@@ -9,6 +9,7 @@ const ISLAND_COUNTER_FILE = 'src/components/islands/island-counter.tsx';
 const MIXED_COUNTER_FILE = 'src/components/islands/mixed-counter.tsx';
 const LABELED_ISLAND_FILE = 'src/components/islands/labeled-island.tsx';
 const PANEL_FILE = 'src/components/islands/panel.tsx';
+const BADGE_FILE = 'src/components/islands/badge.tsx';
 
 type MarkedWindow = Window & { __beforeEdit__?: boolean };
 
@@ -40,7 +41,7 @@ test.describe('React islands on a Kita Page @hmr', () => {
 	let showsRestoredSource: (() => Promise<void>) | undefined;
 
 	test.beforeAll(({ app }) => {
-		for (const file of [ISLAND_COUNTER_FILE, MIXED_COUNTER_FILE, LABELED_ISLAND_FILE, PANEL_FILE]) {
+		for (const file of [ISLAND_COUNTER_FILE, MIXED_COUNTER_FILE, LABELED_ISLAND_FILE, PANEL_FILE, BADGE_FILE]) {
 			sources.set(file, fs.readFileSync(path.join(app.dir, file), 'utf-8'));
 		}
 	});
@@ -185,6 +186,25 @@ test.describe('React islands on a Kita Page @hmr', () => {
 		);
 
 		await expect(page.getByTestId('mixed-counter')).toHaveText('Blend 0', { timeout: HMR_TIMEOUT_MS });
+		expect(await isSameDocument(page)).toBe(false);
+	});
+
+	test('reloads a Kita view a handler renders with React as static HTML, when the Component changes', async ({
+		page,
+		app,
+	}) => {
+		await openMarked(page, '/kita/badge');
+		await openMarked(page, '/badge-view');
+
+		edit(
+			app,
+			BADGE_FILE,
+			(source) => source.replace('<b>Badge</b>', '<b>Token</b>'),
+			() => expect(page.getByTestId('static-badge')).toContainText('Badge', { timeout: HMR_TIMEOUT_MS }),
+		);
+
+		await expect(page.getByTestId('island-badge')).toHaveText('Token', { timeout: HMR_TIMEOUT_MS });
+		await expect(page.getByTestId('static-badge')).toContainText('Token', { timeout: HMR_TIMEOUT_MS });
 		expect(await isSameDocument(page)).toBe(false);
 	});
 });

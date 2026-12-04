@@ -504,7 +504,7 @@ export class ProjectWatcher {
 				}
 				const runtime = requireAppRuntime(this.appConfig);
 				const plugins = runtime.buildManifest.processorPlugins.get(processor.name);
-				if (plugins) runtime.devServerGraph?.markVirtualModulesDirty(plugins);
+				if (plugins) runtime.devServerGraph?.markPluginModulesStale(plugins);
 			}
 		}
 	}

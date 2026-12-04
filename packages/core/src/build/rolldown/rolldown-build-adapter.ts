@@ -70,7 +70,7 @@ export class RolldownBuildAdapter implements BuildAdapter {
 			records,
 		);
 
-		const dependencyGraph: BuildDependencyGraph = { entrypoints: {}, commonJsEntrypoints: [], virtualModules: {} };
+		const dependencyGraph: BuildDependencyGraph = { entrypoints: {}, commonJsEntrypoints: [], pluginModules: {} };
 		inputOptions.plugins = [
 			inputOptions.plugins,
 			createEntryModuleClosuresPlugin(dependencyGraph, contextRoot, records),

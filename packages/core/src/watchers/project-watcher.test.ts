@@ -584,7 +584,7 @@ describe('ProjectWatcher', () => {
 			expect(HmrManager.handleFileChanges).not.toHaveBeenCalled();
 		});
 
-		test("marks the dev server graph's virtual modules of a Processor dirty once the Processor handled a change", async () => {
+		test("marks stale the dev server graph modules that import a Processor's modules once the Processor handled a change", async () => {
 			const calls: string[] = [];
 			const imagePath = path.join(Config.rootDir, 'src/images/new.png');
 			Config.processors.set('images', {
@@ -607,7 +607,7 @@ describe('ProjectWatcher', () => {
 			runtime.devServerGraph = {
 				restartsOn: () => false,
 				markDirty: vi.fn(),
-				markVirtualModulesDirty: vi.fn((plugins: readonly string[]) => calls.push(`graph ${plugins.join()}`)),
+				markPluginModulesStale: vi.fn((plugins: readonly string[]) => calls.push(`graph ${plugins.join()}`)),
 			} as never;
 			const { emit } = await subscribe();
 

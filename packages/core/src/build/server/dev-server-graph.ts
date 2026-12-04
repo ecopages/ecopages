@@ -71,8 +71,8 @@ export class DevServerGraph {
 	private sharedModules: ReadonlyMap<string, string> = new Map();
 	private viewImporters: ReadonlySet<string> = new Set();
 	private entryClosure: ReadonlySet<string> = new Set();
-	/** Each `\0` virtual module the graph holds, with the name of the plugin that declared it. */
-	private readonly virtualModules = new Map<string, string>();
+	/** Each module the graph holds that a plugin provides, a `\0` virtual module or one it resolved, with the plugin. */
+	private readonly pluginModules = new Map<string, string>();
 	/** The source closure of each module a build emitted, by real source path, with the virtual modules it holds. */
 	private readonly closures = new Map<string, readonly string[]>();
 	/**
@@ -151,15 +151,16 @@ export class DevServerGraph {
 	}
 
 	/**
-	 * Marks the graph stale when it holds a virtual module one of `plugins` declared, after the Processor that
-	 * contributed them updated the data the module exports.
+	 * Marks stale the modules that import a module one of `plugins` provides, after the Processor that contributed
+	 * them handled a change.
 	 *
 	 * @remarks
-	 * Such a module, as `ecopages:images` is, exports a snapshot of the Processor's data and declares no file it reads,
-	 * so no edit reaches it through a route's closure.
+	 * Such a module reads the Processor's data, not a file a route's closure holds: `ecopages:images` is a virtual
+	 * module that exports a snapshot of it, and a content collection's `/server` module resolves to the artifact the
+	 * Processor compiled, whose name changes with the entries. A rebuild resolves and loads them again.
 	 */
-	markVirtualModulesDirty(plugins: readonly string[]): void {
-		const ids = [...this.virtualModules].filter(([, plugin]) => plugins.includes(plugin)).map(([id]) => id);
+	markPluginModulesStale(plugins: readonly string[]): void {
+		const ids = [...this.pluginModules].filter(([, plugin]) => plugins.includes(plugin)).map(([id]) => id);
 		this.markDirty(ids);
 	}
 
@@ -203,7 +204,7 @@ export class DevServerGraph {
 	 * @remarks
 	 * `app.mjs` ran as the main module, so its graph cannot be swapped, and a build that rebuilt one of its modules
 	 * would give routes a second instance of it. The Project Watcher restarts the child for such an edit
-	 * ({@link restartsOn}); this covers the edits it does not see, a Processor's virtual module and a save it has not
+	 * ({@link restartsOn}); this covers the edits it does not see, a module a Processor provides and a save it has not
 	 * reported yet.
 	 */
 	private restartIfAppIsStale(): void {
@@ -365,14 +366,14 @@ export class DevServerGraph {
 	 * the per-route builds registered them.
 	 */
 	private registerClosures(buildResult: BuildSuccess, served: Iterable<string>): void {
-		for (const [id, plugin] of Object.entries(buildResult.dependencyGraph.virtualModules ?? {})) {
-			this.virtualModules.set(id, plugin);
+		for (const [id, plugin] of Object.entries(buildResult.dependencyGraph.pluginModules ?? {})) {
+			this.pluginModules.set(id, plugin);
 		}
 		for (const [entry, closure] of Object.entries(buildResult.dependencyGraph.entrypoints)) {
 			if (entry.startsWith('\0')) continue;
 			const files = new Set<string>();
 			for (const file of closure) {
-				if (this.virtualModules.has(file)) {
+				if (this.pluginModules.has(file)) {
 					files.add(file);
 					continue;
 				}

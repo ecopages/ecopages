@@ -1762,7 +1762,40 @@ describe('RolldownBuildAdapter', () => {
 		});
 
 		assertBuildSucceeded(result, 'Build failed');
-		expect(result.dependencyGraph.virtualModules).toEqual({ '\0app:images': 'app-images' });
+		expect(result.dependencyGraph.pluginModules).toEqual({ '\0app:images': 'app-images' });
+	});
+
+	test('records the plugin that resolved each module the build holds, an external one too', async () => {
+		const generated = path.fromNative(
+			realpathSync(writeFixture('posts.generated.ts', 'export const posts = 1;\n')),
+		);
+		const compiled = path.join(path.dirname(generated), 'posts-1.mjs');
+		const entry = writeFixture(
+			'entry.ts',
+			"import { posts } from 'app:posts';\nimport { server } from 'app:posts/server';\nimport './plain.ts';\nexport const read = () => [posts, server];\n",
+		);
+		writeFixture('plain.ts', 'export {};\n');
+		const content: EcoBuildPlugin = {
+			name: 'app-content',
+			setup(build) {
+				build.onResolve({ filter: /^app:posts$/ }, () => ({ path: generated }));
+				build.onResolve({ filter: /^app:posts\/server$/ }, () => ({ path: compiled, external: true }));
+				build.onResolve({ filter: /^app:unused$/ }, () => ({ path: generated }));
+			},
+		};
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: [entry],
+			root: workDir,
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			plugins: [content],
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		expect(result.dependencyGraph.pluginModules).toEqual({ [generated]: 'app-content', [compiled]: 'app-content' });
 	});
 
 	test('retains inlined and unused imports in the source dependency closure', async () => {

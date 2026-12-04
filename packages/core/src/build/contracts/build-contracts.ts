@@ -21,8 +21,11 @@ export interface BuildDependencyGraph {
 	 * changes.
 	 */
 	entrypoints: Record<string, string[]>;
-	/** Each `\0` virtual module the build holds that a plugin declared with `module()`, with the plugin's name. */
-	virtualModules?: Record<string, string>;
+	/**
+	 * Each module the build holds that a plugin provides, with the plugin's name: a `\0` virtual module it declared with
+	 * `module()`, or an id one of its `onResolve` callbacks resolved, an external one included.
+	 */
+	pluginModules?: Record<string, string>;
 	/**
 	 * Resolved paths of the entries whose own module the bundler detected as CommonJS.
 	 *

@@ -52,7 +52,7 @@ describe('DevServerGraph', () => {
 				outputs: [],
 				dependencyGraph: {
 					entrypoints: Object.fromEntries(emitted.map((module) => [module, closureOf(module)])),
-					virtualModules: emitted.includes(files.notes) ? { '\0app:notes': 'app-notes' } : {},
+					pluginModules: emitted.includes(files.notes) ? { '\0app:notes': 'app-notes' } : {},
 				},
 			},
 			modules: Object.fromEntries(entryPaths.map((entry) => [path.relative(root, entry), fileOf(entry)])),
@@ -238,11 +238,11 @@ describe('DevServerGraph', () => {
 	it('rebuilds a route that reads a virtual module once the plugin that declared it reports new data', async () => {
 		const graph = await startGraph(files.notes, files.a);
 
-		graph.markVirtualModulesDirty(['another-plugin']);
+		graph.markPluginModulesStale(['another-plugin']);
 		await graph.importModule(files.notes);
 		expect(rebuilds()).toEqual([]);
 
-		graph.markVirtualModulesDirty(['app-notes']);
+		graph.markPluginModulesStale(['app-notes']);
 		await graph.importModule(files.a);
 		expect(rebuilds()).toEqual([]);
 		await graph.importModule(files.notes);

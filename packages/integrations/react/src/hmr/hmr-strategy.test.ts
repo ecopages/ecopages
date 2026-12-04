@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import os from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { path } from '@ecopages/file-system/path';
 import { ReactHmrStrategy } from './hmr-strategy.ts';
@@ -268,6 +270,36 @@ describe('ReactHmrStrategy', () => {
 			);
 			expect(await pluginNames(pageEntrypoint)).not.toContain('ecopages-react-refresh');
 			expect(await pluginNames(shell)).not.toContain('ecopages-react-refresh');
+		});
+
+		it('applies an edit in place on a page another Integration renders only to a component-only refresh candidate', () => {
+			const root = path.fromNative(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-foreign-'))));
+			try {
+				const write = (name: string, code: string) => {
+					const filePath = path.join(root, name);
+					fs.writeFileSync(filePath, code);
+					return filePath;
+				};
+				const counter = write('counter.tsx', 'export function Counter() { return <b />; }');
+				const labeled = write(
+					'labeled.tsx',
+					"export const LABEL = 'Votes';\nexport function Counter() { return <b />; }",
+				);
+				const page = write('page.tsx', 'export default function Page() { return <b />; }');
+				const strategy = createStrategy({ isPageFile: (filePath) => filePath === page });
+
+				expect(strategy.appliesInPlaceOnForeignPages(counter)).toBe(true);
+				expect(strategy.appliesInPlaceOnForeignPages(labeled)).toBe(false);
+				expect(strategy.appliesInPlaceOnForeignPages(page)).toBe(false);
+				vi.stubEnv('NODE_ENV', 'production');
+				try {
+					expect(strategy.appliesInPlaceOnForeignPages(counter)).toBe(false);
+				} finally {
+					vi.unstubAllEnvs();
+				}
+			} finally {
+				fs.rmSync(root, { recursive: true, force: true });
+			}
 		});
 
 		it('does not treat a file in a pages folder as a Page unless the Route Registry holds it', async () => {

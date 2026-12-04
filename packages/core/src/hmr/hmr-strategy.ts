@@ -141,6 +141,21 @@ export abstract class HmrStrategy implements HmrStrategyContract {
 	}
 
 	/**
+	 * Returns whether an edit to `filePath` updates, in place, every page another Integration renders that shows the
+	 * file through this Integration's Island Hosts.
+	 *
+	 * @remarks
+	 * A page another Integration renders reads the file on the server too, so by default its edit reloads that page.
+	 * An Integration whose islands apply the edit themselves, as React's do with React Refresh when the module
+	 * exports only components, returns `true`, and the page is not reloaded when no route reading the file showed a
+	 * Component of this Integration as static HTML. Return `true` only when nothing else the file exports can reach
+	 * the server HTML of such a page.
+	 */
+	appliesInPlaceOnForeignPages(_filePath: string): boolean {
+		return false;
+	}
+
+	/**
 	 * Processes a file change and returns the action to take.
 	 *
 	 * This method may perform side effects such as:

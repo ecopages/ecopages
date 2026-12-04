@@ -3,7 +3,7 @@ import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { EcoBuildPluginBuilder } from '@ecopages/core/integration';
-import { createReactRefreshPlugin, withRefreshUpdate } from './react-refresh.ts';
+import { createReactRefreshPlugin, exportsOnlyComponents, withRefreshUpdate } from './react-refresh.ts';
 
 type TransformCallback = Parameters<EcoBuildPluginBuilder['transform']>[1];
 
@@ -187,5 +187,67 @@ describe('withRefreshUpdate', () => {
 		expect(withRefreshUpdate(moduleUrl, { type: 'none' }).events).toEqual([
 			{ type: 'update', path: moduleUrl, timestamp: expect.any(Number) },
 		]);
+	});
+});
+
+describe('exportsOnlyComponents', () => {
+	const only = (code: string) => exportsOnlyComponents('/app/src/components/module.tsx', code);
+
+	it('accepts a module whose every export is a component React Refresh registers', () => {
+		expect(
+			only(`import { eco } from '@ecopages/core';
+import { forwardRef, memo } from 'react';
+const label = 'Votes';
+export type CounterProps = { start?: number };
+export interface PanelProps { title: string }
+export function Clicker() { return <b>{label}</b>; }
+export const Counter = eco.component({ render: () => <i /> });
+export const Arrow = () => <i />, Expression = function () { return <i />; };
+export const Memoized = memo(() => <i />);
+export const Forwarded = React.forwardRef((_props, _ref) => <i />);
+export const Wrapped = forwardRef(function Wrapped() { return <i />; });
+const Local = () => <i />;
+export const Nested = withTheme(memo(Local));
+export { Local, Local as Renamed };
+export type { Other } from './other.ts';
+export default eco.component({ render: () => <i /> });
+`),
+		).toBe(true);
+		expect(only(`export default function Card() { return <i />; }`)).toBe(true);
+		expect(only(`const Card = () => <i />;\nexport default Card;`)).toBe(true);
+		expect(only(`export default memo(() => <i />);`)).toBe(true);
+	});
+
+	it('rejects a module that exports anything else, which the server HTML of a page can print', () => {
+		for (const code of [
+			`export const LABEL = 'Votes';\nexport function Clicker() { return <b />; }`,
+			`export const useCount = () => 1;`,
+			`export function formatCount() { return ''; }`,
+			`export class Store {}`,
+			`export let Counter = () => <i />;`,
+			`export const Counter = createCounter();`,
+			`export const Counter = withConfig({ size: 1 });`,
+			`export const { Counter } = components;`,
+			`const label = 'Votes';\nexport { label };`,
+			`export { Counter } from './counter.tsx';`,
+			`export * from './counter.tsx';`,
+			`export * as counters from './counter.tsx';`,
+			`export default 'Votes';`,
+			`const label = 'Votes';\nexport default label;`,
+			`export enum Size { Small }`,
+			`const A = memo(B);\nconst B = memo(A);\nexport { A };`,
+		]) {
+			expect(only(code), code).toBe(false);
+		}
+	});
+
+	it('rejects an anonymous default export, which React Refresh does not register', () => {
+		expect(only(`export default function () { return <i />; }`)).toBe(false);
+		expect(only(`export default () => <i />;`)).toBe(false);
+	});
+
+	it('rejects a module with no value export, whose side effects may reach server HTML', () => {
+		expect(only(`registry.add('Votes');`)).toBe(false);
+		expect(only(`export type CounterProps = { start?: number };`)).toBe(false);
 	});
 });

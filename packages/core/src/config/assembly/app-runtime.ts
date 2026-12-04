@@ -10,6 +10,7 @@ import { createHtmlPageWarningState } from '../../html-pages/html-page-warning-s
 import { createHtmlPageModuleScriptState } from '../../html-pages/html-page-module-scripts.ts';
 import { SessionPageBrowserGraphCache } from '../../route-renderer/orchestration/page-browser-graph/page-browser-graph-session.ts';
 import { AppModuleLoader } from '../../build/server/app-module-loader.service.ts';
+import { StaticComponentRenders } from '../../route-renderer/orchestration/static-component-renders.ts';
 import type { EcoPagesAppConfig } from '../internal-types.ts';
 import type { ServerGraph } from '../../deployment/server-graph.ts';
 import type { BuildAdapter } from '../../build/build-adapter.ts';
@@ -150,6 +151,8 @@ export interface AppRuntime {
 	 * rendered. A Layout is whatever a Page passes as `eco.page({ layout })`, never a folder.
 	 */
 	layoutFiles: Set<string>;
+	/** The Integrations each route rendered a Component of as static HTML, outside an Island Host, in development. */
+	staticComponentRenders: StaticComponentRenders;
 	/**
 	 * Processed and bundled dependencies of the production build, by dependency key, shared by every
 	 * asset-processing service.
@@ -222,6 +225,7 @@ export function createAppRuntime(appConfig: EcoPagesAppConfig, options: AppRunti
 		hmr: null,
 		router: null,
 		layoutFiles: new Set(),
+		staticComponentRenders: new StaticComponentRenders(),
 		processedAssets: new ProcessedAssetLedger(appConfig.rootDir),
 		processedStylesheets: new ProcessedStylesheetCache(),
 		staticGenerationActive: false,

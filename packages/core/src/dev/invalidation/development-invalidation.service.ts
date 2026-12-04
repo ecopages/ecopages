@@ -8,6 +8,7 @@ import { clearAppDevelopmentRouteModuleBuildCaches } from '../../build/server/ro
 import { clearAppPageCache, invalidateAppPageCacheBySourcePaths } from '../../page-cache/page-cache-service.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { forgetDiscoveryOwner } from '../../plugins/component-import-discovery.ts';
+import { findIntegrationForFile } from '../../plugins/find-integration-for-file.ts';
 
 export type DevelopmentInvalidationCategory =
 	| 'public-asset'
@@ -22,6 +23,11 @@ export type DevelopmentInvalidationCategory =
 export type DevelopmentInvalidationPlanningContext = {
 	workspacePackageRoots?: readonly string[];
 	entryWatcherOwnsConfig?: boolean;
+	/**
+	 * Whether the Integration that owns `filePath` applies an edit to it in place on a page another Integration
+	 * renders, through its Island Hosts; the HMR manager answers through that Integration's HMR strategy.
+	 */
+	appliesInPlaceOnForeignPages?: (filePath: string) => boolean;
 };
 
 const sourceFileExtension = /\.(?:[cm]?ts|[jt]sx?|mdx)$/u;
@@ -295,7 +301,8 @@ export class DevelopmentInvalidationService {
 	 * file it imports) would otherwise leave the cached import serving the old content, because cached
 	 * imports no longer re-hash their dependencies. A source file also used by a browser entrypoint
 	 * reloads the browser when a server route module that reads it renders on the server alone, so that route's
-	 * markup is refreshed when the same module is used by an island. A server route module the browser loads too,
+	 * markup is refreshed when the same module is used by an island, unless the island applies the edit in place
+	 * (`appliesInPlaceOnForeignPages`). A server route module the browser loads too,
 	 * such as a hydrated React Page, has its markup rendered again in the browser on an update, so it needs no
 	 * reload. A processor-owned stylesheet a browser module imports also goes to HMR, which hot-updates that module
 	 * with the new CSS, while the Processor still refreshes the links that deliver it. Other categories keep their own
@@ -310,7 +317,7 @@ export class DevelopmentInvalidationService {
 		const inputIndex = requireAppRuntime(this.appConfig).buildInputIndex;
 		const serverRouteModules = inputIndex.resolveKeys('server-route-module', filePath);
 		const readByServerRouteModule = serverRouteModules.length > 0;
-		const readByServerOnlyRouteModule = serverRouteModules.some(
+		const serverOnlyRouteModules = serverRouteModules.filter(
 			(key) => inputIndex.sourcePaths({ consumer: 'entrypoint', key }).length === 0,
 		);
 		const readByBrowserEntrypoint = inputIndex.resolveKeys('entrypoint', filePath).length > 0;
@@ -324,8 +331,54 @@ export class DevelopmentInvalidationService {
 			delegateToHmr: plan.delegateToHmr || stylesheetReadByBrowserModule,
 			invalidateServerModules: plan.invalidateServerModules || readByServerRouteModule,
 			reloadBrowser:
-				plan.reloadBrowser || (category === 'source' && readByServerOnlyRouteModule && readByBrowserEntrypoint),
+				plan.reloadBrowser ||
+				(category === 'source' &&
+					serverOnlyRouteModules.length > 0 &&
+					readByBrowserEntrypoint &&
+					!this.appliesInPlaceOnForeignPages(filePath, serverOnlyRouteModules, context)),
 		};
+	}
+
+	/**
+	 * Whether an edit to `filePath`, which the server-only route modules `readers` read, needs no reload of them.
+	 *
+	 * @remarks
+	 * The Integration that owns the file answers whether its Island Hosts apply the edit in place, such as React when
+	 * the module exports only components. That holds only where the pages show the file through Island Hosts alone
+	 * (`StaticComponentRenders`). So the page reloads when:
+	 * - the Html template reads the file, since every route renders the template and its own Components show the
+	 *   file as static HTML, or as islands planning cannot tell apart;
+	 * - a route of the owning Integration that reads the file rendered, since all of its HTML is static: a server-only
+	 *   React Page, for one, renders its Layouts in one tree that never reaches `renderComponent`;
+	 * - a route that reads the file showed a Component of the owning Integration as static HTML, or rendered where
+	 *   that is unknown. A static Component counts unless it is a module with its own recorded closure that does not
+	 *   read the file, such as the Html template of an app whose Html template is React; other Components have no
+	 *   closure of their own, so they count.
+	 *
+	 * A route this process never rendered is shown by no open tab, so it does not count.
+	 */
+	private appliesInPlaceOnForeignPages(
+		filePath: string,
+		readers: readonly string[],
+		context: DevelopmentInvalidationPlanningContext,
+	): boolean {
+		const { integrations, absolutePaths } = this.appConfig;
+		const owner = findIntegrationForFile(integrations, filePath)?.name;
+		if (!owner || !context.appliesInPlaceOnForeignPages?.(filePath)) return false;
+		const { staticComponentRenders, buildInputIndex } = requireAppRuntime(this.appConfig);
+		const resolvedFilePath = path.resolve(filePath);
+		const htmlTemplate = path.resolve(absolutePaths.htmlTemplatePath);
+		const reads = (componentFile: string | undefined) => {
+			if (!componentFile) return true;
+			const closure = buildInputIndex.sourcePaths({ consumer: 'server-route-module', key: componentFile });
+			return closure.length === 0 || closure.includes(resolvedFilePath);
+		};
+		return !readers.some((reader) => {
+			if (path.resolve(reader) === htmlTemplate) return true;
+			if (!staticComponentRenders.rendered(reader)) return false;
+			if (findIntegrationForFile(integrations, reader)?.name === owner) return true;
+			return staticComponentRenders.rendersStatically(reader, owner, reads);
+		});
 	}
 
 	private classifyFileChange(

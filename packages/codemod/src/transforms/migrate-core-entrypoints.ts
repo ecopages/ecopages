@@ -23,7 +23,6 @@ const coreEntryBySubpath: Record<string, string> = {
 	'client/view-transitions': 'client',
 	'config/app-runtime': 'integration',
 	constants: 'build',
-	'dev-toolbar/build-error-contract': 'client',
 	'dev-toolbar/define-dev-tool': 'client',
 	'dev-toolbar/dev-toolbar-manifest-contract': 'client',
 	'dev/development-restart': 'build',
@@ -62,6 +61,17 @@ const coreEntryBySubpath: Record<string, string> = {
 	'utils/path-containment': 'build',
 	'utils/resolve-entry-file': 'build',
 };
+
+/** Core subpaths that no longer exist, with what replaces them; an import of one is reported, never rewritten. */
+const removedCoreSubpaths: Record<string, string> = {
+	'dev-toolbar/build-error-contract':
+		'the build error window events are removed; subscribe with subscribeToBuildErrors() from @ecopages/core/client',
+};
+
+function removedSubpathAdvice(specifier: string): string | undefined {
+	const prefix = '@ecopages/core/';
+	return specifier.startsWith(prefix) ? removedCoreSubpaths[specifier.slice(prefix.length)] : undefined;
+}
 
 function entrypointFor(specifier: string): string | undefined {
 	const prefix = '@ecopages/core/';
@@ -319,6 +329,11 @@ function rewriteModuleImports(
 		collection.forEach((nodePath) => {
 			const declaration = nodePath.node as { source?: unknown };
 			const specifier = literalValue(declaration.source);
+			const removed = specifier ? removedSubpathAdvice(specifier) : undefined;
+			if (specifier && removed) {
+				console.warn(`[migrate-core-entrypoints] ${file.path}: left ${specifier} unchanged; ${removed}.`);
+				return;
+			}
 			const entrypoint = specifier ? entrypointFor(specifier) : undefined;
 			if (!specifier || !entrypoint) {
 				return;
@@ -359,6 +374,12 @@ function rewriteModuleImports(
 			return;
 		}
 		if (isImportMetaResolve(call.callee) || isRequireResolve(call.callee)) {
+			const resolved = literalValue(call.arguments[0]);
+			const removed = resolved ? removedSubpathAdvice(resolved) : undefined;
+			if (resolved && removed) {
+				console.warn(`[migrate-core-entrypoints] ${file.path}: left ${resolved} unchanged; ${removed}.`);
+				return;
+			}
 			changed = rewriteLiteral(call.arguments[0]) || changed;
 		} else if (
 			call.callee?.type === 'Import' ||
@@ -375,10 +396,41 @@ function rewriteModuleImports(
 	return changed;
 }
 
+/**
+ * Drops the argument of `getEcoNavigationRuntime(window)`, which takes none since the navigation runtime is module
+ * state, in a file that imports the function from `@ecopages/core`.
+ */
+function dropNavigationRuntimeArguments(root: ReturnType<API['jscodeshift']>, j: API['jscodeshift']): boolean {
+	const localNames = new Set<string>();
+	root.find(j.ImportDeclaration).forEach((nodePath) => {
+		const source = literalValue(nodePath.node.source);
+		if (!source?.startsWith('@ecopages/core/')) {
+			return;
+		}
+		for (const specifier of nodePath.node.specifiers ?? []) {
+			if (specifier.type === 'ImportSpecifier' && specifier.imported.name === 'getEcoNavigationRuntime') {
+				const local = specifier.local?.name;
+				localNames.add(typeof local === 'string' ? local : 'getEcoNavigationRuntime');
+			}
+		}
+	});
+	let changed = false;
+	root.find(j.CallExpression).forEach((nodePath) => {
+		const call = nodePath.node;
+		if (call.callee.type === 'Identifier' && localNames.has(call.callee.name) && call.arguments.length > 0) {
+			call.arguments = [];
+			changed = true;
+		}
+	});
+	return changed;
+}
+
 export default function transformer(file: FileInfo, api: API, _options: Options): string | null {
 	const j = api.jscodeshift;
 	const root = j(file.source);
-	if (!rewriteModuleImports(root, j, file, findCoreSourceRoot())) {
+	const rewroteImports = rewriteModuleImports(root, j, file, findCoreSourceRoot());
+	const droppedArguments = dropNavigationRuntimeArguments(root, j);
+	if (!rewroteImports && !droppedArguments) {
 		return null;
 	}
 

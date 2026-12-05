@@ -22,6 +22,15 @@ describe('stampVendorOutput', () => {
 		);
 	});
 
+	it.each(['chunk+a.js', 'chunk~b.js', 'chunk$c.js', 'chunk@d.js', 'chunk e.js'])(
+		'names the version on an import of the sibling file %s, whatever characters its name holds',
+		(name) => {
+			const source = `import { a } from "./${name}";`;
+
+			expect(stampVendorOutput(source, 'p.2', new Set([name]))).toBe(`import { a } from "./${name}?g=p.2";`);
+		},
+	);
+
 	it('leaves a string that is not an import as it is, even when it names a sibling file', () => {
 		const source = [
 			'import { a } from "./chunk-a.js";',

@@ -734,18 +734,6 @@ export interface ForeignChildRuntime {
 }
 
 /**
- * The Integration that renders Eco Components in the browser, and what it renders in place of a Foreign Child.
- *
- * @remarks
- * Kept for compatibility: the browser `eco` factories read no host. They render inline for every caller, and the
- * React integration swaps a foreign-owned Component for its boundary when it builds React modules.
- */
-export interface BrowserForeignChildHost {
-	integration: string;
-	renderForeignChild(component: EcoComponent, props: Record<string, unknown>): unknown;
-}
-
-/**
  * Represents a page in EcoPages.
  */
 export type PageProps<T = unknown> = T & StaticPageContext;

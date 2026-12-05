@@ -2,7 +2,6 @@ export type {
 	ApiHandler,
 	ApiHandlerContext,
 	ApiMiddlewareContext,
-	BrowserForeignChildHost,
 	EcoComponent,
 	EcoComponentConfig,
 	EcoComponentDependencies,

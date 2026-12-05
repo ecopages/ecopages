@@ -12,8 +12,6 @@ import { collectImportSites } from './dev-transform-import-rewriter.ts';
  */
 export const GRAPH_VERSION_TOKEN = '__ECO_GRAPH_VERSION__';
 
-const RELATIVE_SIBLING = /^\.\/([\w.-]+\.js)$/u;
-
 /**
  * Names the vendor graph `version` on every import of a vendor build output that loads another file of the build.
  *
@@ -33,7 +31,7 @@ export function stampVendorOutput(source: string, version: string, outputFiles: 
 	for (const site of collectImportSites(program)) {
 		const { start, end } = site.literal;
 		const quote = source[start]!;
-		const sibling = RELATIVE_SIBLING.exec(site.specifier)?.[1];
+		const sibling = site.specifier.startsWith('./') ? site.specifier.slice(2) : undefined;
 		if (site.specifier.includes(GRAPH_VERSION_TOKEN)) {
 			edits.push({
 				start,

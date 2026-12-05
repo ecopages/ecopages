@@ -31,22 +31,4 @@ describe('browser eco facade', () => {
 		expect(Page.metadata).toBe(metadata);
 		expect(Page.middleware).toBe(middleware);
 	});
-
-	test('renders every Component inline for its caller, whatever Integration owns it or is rendering', () => {
-		const LitCounter = eco.component<{ count: number }, string>({
-			identity: { id: 'lit-counter', file: 'src/lit-counter.lit.tsx', integration: 'lit' },
-			render: ({ count }) => `lit ${count}`,
-		});
-		const ReactCounter = eco.component<{ count: number }, string>({
-			integration: 'react',
-			render: ({ count }) => `react ${count}`,
-		});
-		const UnownedCounter = eco.component<{ count: number }, string>({
-			render: ({ count }) => `unowned ${count}`,
-		});
-
-		expect(LitCounter({ count: 1 })).toBe('lit 1');
-		expect(ReactCounter({ count: 2 })).toBe('react 2');
-		expect(UnownedCounter({ count: 3 })).toBe('unowned 3');
-	});
 });

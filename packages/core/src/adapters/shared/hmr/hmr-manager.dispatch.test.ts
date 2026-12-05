@@ -363,6 +363,22 @@ describe('handleFileChanges dispatch', () => {
 		assert.deepEqual(broadcasts, [{ type: 'reload' }]);
 	});
 
+	test('an update a Processor sends through the client bridge names the URL the importers import the module at', async () => {
+		const rootDir = createTempRoot('ecopages-dispatch-bridge-update');
+		const srcDir = path.join(rootDir, 'src');
+		fs.mkdirSync(srcDir, { recursive: true });
+		const { manager, broadcasts } = await startHmrManagerAt(rootDir, 1);
+		const scriptPath = path.join(srcDir, 'widget.script.ts');
+		fs.writeFileSync(scriptPath, 'export const widget = true;\n', 'utf8');
+		const { outputUrl } = await manager.registerScriptEntrypoint(scriptPath);
+
+		manager.clientBridge.update(outputUrl);
+
+		assert.equal(broadcasts.length, 1);
+		assert.equal(broadcasts[0]?.type, 'update');
+		assert.match(broadcasts[0]?.moduleUrl ?? '', /\/widget\.script\.js\?v=\d+$/u);
+	});
+
 	test('registered script entrypoints still route through integration strategies', async () => {
 		const rootDir = createTempRoot('ecopages-dispatch-script-strategy');
 		const srcDir = path.join(rootDir, 'src');

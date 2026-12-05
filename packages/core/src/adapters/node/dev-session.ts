@@ -93,7 +93,7 @@ export class DevSession {
 			config: appConfig,
 			refreshRouterRoutesCallback: this.options.createWatchRefreshCallback(),
 			hmrManager: this.hmrManager,
-			bridge: this.bridge,
+			bridge: this.hmrManager.clientBridge,
 			onRestartRequest: this.options.onDevelopmentRestart,
 			changesSince: performance.timeOrigin,
 		});

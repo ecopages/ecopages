@@ -1,36 +1,25 @@
 import { expect, it, vi } from 'vitest';
-import {
-	bumpMountGeneration,
-	cleanupPageRoot,
-	clearPageState,
-	getMountGeneration,
-	getPageRoot,
-	getPageState,
-	setCleanupPageRoot,
-	setPageRoot,
-	setPageState,
-} from './page-runtime.ts';
+import { cleanupPageRoot, setCleanupPageRoot, setPageHmrUnregister } from './page-runtime.ts';
 
-it('shares the active Page state and root until cleanup releases them', () => {
-	const page = { module: '/page.js', props: { count: 1 }, tiers: [{ title: 'Layout' }] };
-	const root = { render: vi.fn(), unmount: vi.fn() };
-	const generation = getMountGeneration();
-	setPageState(page);
-	setPageRoot(root);
-	setCleanupPageRoot(() => {
-		bumpMountGeneration();
-		clearPageState();
-		setPageRoot(null);
-		root.unmount();
-	});
+it('runs the registered cleanup once, also when the cleanup asks for cleanup again', () => {
+	const cleanup = vi.fn(() => cleanupPageRoot());
+	setCleanupPageRoot(cleanup);
 
-	expect(getPageState()).toEqual(page);
-	expect(getPageRoot()).toBe(root);
 	cleanupPageRoot();
 	cleanupPageRoot();
 
-	expect(getPageState()).toBeUndefined();
-	expect(getPageRoot()).toBeNull();
-	expect(getMountGeneration()).toBe(generation + 1);
-	expect(root.unmount).toHaveBeenCalledOnce();
+	expect(cleanup).toHaveBeenCalledOnce();
+});
+
+it('unregisters the handler of the previous Page when a new one registers', () => {
+	const first = vi.fn();
+	const second = vi.fn();
+	setPageHmrUnregister(first);
+
+	setPageHmrUnregister(second);
+
+	expect(first).toHaveBeenCalledOnce();
+	expect(second).not.toHaveBeenCalled();
+	setPageHmrUnregister(undefined);
+	expect(second).toHaveBeenCalledOnce();
 });

@@ -56,6 +56,9 @@ const devRuntime = vi.hoisted(() => ({
 		invalidateCompiledModules: () => undefined,
 		markFilesChanged: () => undefined,
 		broadcast: () => undefined,
+		get clientBridge() {
+			return { reload: devBridge.reload };
+		},
 	},
 }));
 

@@ -52,6 +52,11 @@ type HmrManagerParams = {
 export class HmrManager implements IHmrManager {
 	public readonly appConfig: EcoPagesAppConfig;
 	protected readonly bridge: IClientBridge;
+	/**
+	 * The bridge Processors and the watcher send through, which relays every event through {@link broadcast} so an
+	 * `update` of a dev-transform module leaves with the URL its importers import it at, whoever sends it.
+	 */
+	readonly clientBridge: IClientBridge;
 	protected enabled = false;
 	protected strategies: HmrStrategy[] = [];
 	/**
@@ -78,7 +83,6 @@ export class HmrManager implements IHmrManager {
 	private readonly entrypointDependencyGraph: EntrypointDependencyGraph = {
 		getDependencyEntrypoints: (filePath) => new Set(this.buildInputIndex.resolveKeys('entrypoint', filePath)),
 	};
-	/** The vendor URL of the HMR client, once its vendor graph built it. */
 	/**
 	 * The URLs of the HMR client and the Dev Toolbar entries with the vendor graph version they were written for.
 	 * A URL names the version, so it is written again when the graph moves.
@@ -92,6 +96,17 @@ export class HmrManager implements IHmrManager {
 	constructor({ appConfig, bridge }: HmrManagerParams) {
 		this.appConfig = appConfig;
 		this.bridge = bridge;
+		this.clientBridge = {
+			broadcast: (event) => this.broadcast(event),
+			reload: () => bridge.reload(),
+			cssUpdate: (sourceFile) => bridge.cssUpdate(sourceFile),
+			update: (modulePath) =>
+				this.broadcast({ type: 'update', path: modulePath, timestamp: Date.now(), batch: nextHmrBatch() }),
+			error: (message) => bridge.error(message),
+			get subscriberCount() {
+				return bridge.subscriberCount;
+			},
+		};
 		this.entrypointRegistry = new DevTransformEntrypointRegistry();
 		this.invalidationService = getDevelopmentInvalidationService(appConfig);
 		const runtime = requireAppRuntime(appConfig);
@@ -110,18 +125,6 @@ export class HmrManager implements IHmrManager {
 			onVendorGraphChange: () => this.handleVendorGraphChange(),
 		});
 		this.initializeStrategies();
-	}
-
-	/**
-	 * Reacts to an HMR client that failed to build.
-	 *
-	 * @remarks
-	 * Only the HMR client reports here. A Dev Toolbar bundle failure is logged by the manager and
-	 * leaves HMR running, because the toolbar is an optional client the page does not need to update.
-	 */
-	protected onRuntimeBundleFailure(error: unknown): void {
-		this.enabled = false;
-		appLogger.error('[HMR] Failed to build the HMR client; continuing with HMR disabled.', error);
 	}
 
 	protected shouldJsStrategyProcessEntrypoint(entrypointPath: string): boolean {
@@ -205,6 +208,13 @@ export class HmrManager implements IHmrManager {
 		return ready.every(Boolean);
 	}
 
+	/**
+	 * @remarks
+	 * A build failure of the HMR client throws and leaves HMR enabled. Turning HMR off would send each script to its own
+	 * bundle, and every bundle would inline its own copy of core, splitting the navigation coordinator and the
+	 * Browser Runtime state of the page; a failed dev server start or a `500` that names the cause, which the next
+	 * request retries, is the only mode that keeps one core.
+	 */
 	private async ensureHmrClientUrl(): Promise<boolean> {
 		if (this.hmrClientUrl?.version === this.getBrowserBuildId()) {
 			return true;
@@ -218,8 +228,12 @@ export class HmrManager implements IHmrManager {
 			this.hmrClientUrl = { version: this.getBrowserBuildId(), url };
 			return true;
 		} catch (error) {
-			this.onRuntimeBundleFailure(error);
-			return false;
+			throw new Error(
+				`Failed to build the HMR client: ${error instanceof Error ? error.message : String(error)}`,
+				{
+					cause: error,
+				},
+			);
 		}
 	}
 

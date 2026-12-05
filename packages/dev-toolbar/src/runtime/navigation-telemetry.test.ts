@@ -138,8 +138,7 @@ describe('navigation telemetry', () => {
 		expect(readNavigationTelemetrySnapshot(doc)?.history[0]?.navigationOwner).toBe('react-router');
 	});
 
-	it('records a full document load when the coordinator has no owner, even with a window router', () => {
-		Object.assign(window, { __ecopages_browser_router__: {} });
+	it('records a full document load when the coordinator has no owner', () => {
 		const { doc } = createDocumentHarness();
 
 		const api = initNavigationTelemetry(doc);
@@ -158,16 +157,16 @@ describe('navigation telemetry', () => {
 		expect(api.getSnapshot().history[0]?.hydrationMs).toBe(13);
 	});
 
-	it('reuses the browser runtime when HMR re-evaluates the telemetry module', async () => {
+	it('reuses the runtime of a document it already booted and leaves no window handle', () => {
 		const { addEventListener, doc } = createDocumentHarness();
 		const api = initNavigationTelemetry(doc);
 
-		vi.resetModules();
-		const reloadedModule = await import('./navigation-telemetry.ts');
-		const reloadedApi = reloadedModule.initNavigationTelemetry(doc);
+		const secondApi = initNavigationTelemetry(doc);
 
-		expect(reloadedApi).toBe(api);
+		expect(secondApi).toBe(api);
 		expect(addEventListener.mock.calls.filter(([event]) => event === 'eco:page-load')).toHaveLength(1);
+		expect(window).not.toHaveProperty('__ECO_DEV_NAV_TELEMETRY__');
+		expect(window).not.toHaveProperty('__ECO_DEV_NAV_TELEMETRY_RUNTIME__');
 	});
 
 	it('records client navigation durations across swap events', () => {

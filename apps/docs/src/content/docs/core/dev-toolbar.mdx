@@ -81,7 +81,7 @@ import {
 } from '@ecopages/core/client';
 ```
 
-Machine-readable navigation history is written to `#__ECO_DEV_NAV_TELEMETRY__` in `document.head` (with `data-eco-persist` so SPA re-renders do not drop it) and exposed on `window.__ECO_DEV_NAV_TELEMETRY__.getSnapshot()` for agents and debugging.
+Machine-readable navigation history is written to `#__ECO_DEV_NAV_TELEMETRY__` in `document.head` (with `data-eco-persist` so SPA re-renders do not drop it) for agents and debugging. Read and parse that element; the toolbar keeps no handle on `window`.
 
 ## Island discovery
 
@@ -100,39 +100,25 @@ import { defineDevTool } from '@ecopages/core/client';
 export default defineConfig({ devToolbar: defineDevTool('@acme/my-dev-toolbar') });
 ```
 
-Custom clients can claim build errors with the browser-safe core event contract. Register the listeners before requesting pending errors; call `preventDefault()` synchronously only when your client presents a message, so unclaimed messages keep the fallback. Dismissing the fallback does not discard pending errors.
+Custom clients can take build errors with `subscribeToBuildErrors` from `@ecopages/core/client`. The listener receives `{ messages, claim }` on every report, on every clear (an empty `messages` list) and at once when it subscribes while errors are active. Call `claim()` synchronously only when your client presents the messages, so unclaimed messages keep the fallback overlay. Dismissing the fallback does not discard pending errors.
 
 ```typescript
-import {
-  BUILD_ERROR_EVENT,
-  BUILD_ERROR_CLEAR_EVENT,
-  BUILD_ERROR_REQUEST_EVENT,
-  type BuildErrorDetail,
-} from '@ecopages/core/client';
+import { subscribeToBuildErrors } from '@ecopages/core/client';
 
 export function mountBuildErrors(container: HTMLElement): () => void {
-  const messages = new Set<string>();
-  const onError = (event: Event) => {
-    const { message } = (event as CustomEvent<BuildErrorDetail>).detail;
-    if (!messages.has(message)) {
-      messages.add(message);
-      const entry = document.createElement('pre');
-      entry.textContent = message;
-      container.append(entry);
-    }
-    event.preventDefault();
-  };
-  const onClear = () => {
-    messages.clear();
-    container.replaceChildren();
-  };
-  window.addEventListener(BUILD_ERROR_EVENT, onError);
-  window.addEventListener(BUILD_ERROR_CLEAR_EVENT, onClear);
-  window.dispatchEvent(new Event(BUILD_ERROR_REQUEST_EVENT));
+  const unsubscribe = subscribeToBuildErrors(({ messages, claim }) => {
+    claim();
+    container.replaceChildren(
+      ...messages.map((message) => {
+        const entry = document.createElement('pre');
+        entry.textContent = message;
+        return entry;
+      }),
+    );
+  });
   return () => {
-    window.removeEventListener(BUILD_ERROR_EVENT, onError);
-    window.removeEventListener(BUILD_ERROR_CLEAR_EVENT, onClear);
-    onClear();
+    unsubscribe();
+    container.replaceChildren();
   };
 }
 ```

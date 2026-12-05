@@ -1,0 +1,111 @@
+import type { Page } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { gotoPath, trackRuntimeErrors } from './helpers';
+
+/**
+ * Names the page itself may add to `window` or `document` while the Ecopages runtimes run.
+ *
+ * @remarks
+ * Everything else a visit adds is a global channel: the browser, Playwright, the React DevTools hook, Lit's
+ * registries and the two symbols that `@ecopages/jsx` and `@ecopages/radiant` register from their own repositories
+ * are the only expected sources. Named element access (an element id or name that the browser exposes as a
+ * property) is filtered out before the comparison.
+ */
+export const ALLOWED_ADDED_SURFACE: ReadonlyArray<string | RegExp> = [
+	/^__playwright/u,
+	/^__pw/u,
+	'__REACT_DEVTOOLS_GLOBAL_HOOK__',
+	'litElementHydrateSupport',
+	'litElementVersions',
+	'litHtmlVersions',
+	'litIssuedWarnings',
+	'litPropertyMetadata',
+	'reactiveElementVersions',
+	'Symbol(@ecopages/jsx.dom-renderer)',
+	'Symbol(@ecopages/radiant.hydrator-installed)',
+];
+
+const BASELINE_KEY = 'ecopages-page-surface-baseline';
+
+type SurfaceNames = { window: string[]; document: string[] };
+
+/** Records the own property names and symbols of `window` and `document` before any page script runs. */
+async function recordBaseline(page: Page): Promise<void> {
+	await page.addInitScript((key) => {
+		const names = (target: object) => [
+			...Object.getOwnPropertyNames(target),
+			...Object.getOwnPropertySymbols(target).map((symbol) => String(symbol)),
+		];
+		sessionStorage.setItem(key, JSON.stringify({ window: names(window), document: names(document) }));
+	}, BASELINE_KEY);
+}
+
+async function readAddedNames(page: Page): Promise<SurfaceNames> {
+	return page.evaluate((key) => {
+		const baseline = JSON.parse(sessionStorage.getItem(key) ?? 'null') as SurfaceNames | null;
+		if (!baseline) throw new Error('The baseline init script did not run');
+		const isNamedElement = (name: string) =>
+			document.getElementById(name) !== null || document.getElementsByName(name).length > 0;
+		const added = (target: object, before: string[]) => {
+			const known = new Set(before);
+			return [
+				...Object.getOwnPropertyNames(target),
+				...Object.getOwnPropertySymbols(target).map((symbol) => String(symbol)),
+			].filter((name) => !known.has(name) && !isNamedElement(name));
+		};
+		return { window: added(window, baseline.window), document: added(document, baseline.document) };
+	}, BASELINE_KEY);
+}
+
+function isAllowed(name: string): boolean {
+	return ALLOWED_ADDED_SURFACE.some((allowed) =>
+		typeof allowed === 'string' ? allowed === name : allowed.test(name),
+	);
+}
+
+/** Follows `href` the way a visitor does, with a click the browser router turns into a client navigation. */
+async function followLink(page: Page, href: string): Promise<void> {
+	await page.evaluate((target) => {
+		const anchor = document.createElement('a');
+		anchor.href = target;
+		anchor.dataset.pageSurfaceLink = 'true';
+		anchor.textContent = target;
+		document.body.append(anchor);
+	}, href);
+	await page.locator('[data-page-surface-link]').click();
+	await expect(page).toHaveURL(new RegExp(`${href.replace(/\//gu, '\\/')}$`, 'u'));
+	await page.evaluate(() => document.querySelectorAll('[data-page-surface-link]').forEach((el) => el.remove()));
+}
+
+/**
+ * Visits a Layout with the browser router, a React Page, a React Island and a lazy Browser Script, then
+ * returns the names `window` and `document` gained since before the first page script.
+ *
+ * @remarks
+ * `edit` runs while the React Island is on screen and is where the dev test saves the Island's module.
+ */
+export async function visitPageSurface(page: Page, edit?: () => Promise<void>): Promise<SurfaceNames> {
+	const runtime = trackRuntimeErrors(page);
+	await recordBaseline(page);
+	await gotoPath(page, '/');
+	await followLink(page, '/react-lab');
+	await page.locator('body[data-eco-hydrated]').waitFor({ state: 'attached', timeout: 10_000 });
+	await followLink(page, '/integration-matrix/react-entry');
+	await expect(page.locator('[data-react-counter]').first()).toBeVisible();
+	await edit?.();
+	await followLink(page, '/discovery');
+	await page.locator('discovery-counter').scrollIntoViewIfNeeded();
+	await expect
+		.poll(() => page.evaluate(() => Boolean(customElements.get('discovery-counter'))), { timeout: 10_000 })
+		.toBe(true);
+	runtime.assertClean();
+	return readAddedNames(page);
+}
+
+/** Fails when `window` or `document` gained a name outside {@link ALLOWED_ADDED_SURFACE}. */
+export function expectNoGlobalChannels(added: SurfaceNames): void {
+	for (const target of ['window', 'document'] as const) {
+		const unexpected = added[target].filter((name) => !isAllowed(name));
+		expect(unexpected, `${target} gained properties outside the allow-list`).toEqual([]);
+	}
+}

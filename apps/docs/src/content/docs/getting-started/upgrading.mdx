@@ -78,6 +78,9 @@ These affect custom Integrations, Processors, HMR managers and development setup
 - **Dev entrypoints resolve once their packages are built.** `registerEntrypoint`, `registerEntrypoints` and `registerScriptEntrypoint` crawl the module's imports and build the packages they reach before they resolve. Await them before sending the page's HTML. A package that no crawled module imports, such as a runtime your generated modules import, goes in the contributor's `getVendorEntries`.
 - **The HMR client and the Dev Toolbar load from `/assets/vendors/`.** Update CSP or proxy rules that named `/_hmr_runtime.js` or `/_dev_toolbar.js`. A custom toolbar package must resolve from the app and declare `@ecopages/core` as a peer if it imports it.
 - **Custom Integrations must share core.** Declare `@ecopages/core` as a peer dependency and ship ESM that imports `@ecopages/core/client` by bare specifier. Keep Browser Runtime state in internal modules imported by package scripts, outside the modules those scripts name. See [Creating a custom Integration](/docs/plugins/custom-integration#sharing-browser-runtimes).
+- **`window.__ECO_DEV_TOOLBAR_APPS__` is removed.** Use your own `devToolbar.package`. `DevToolbarApp` and `DevToolbarPanelContext` are no longer exported from `@ecopages/dev-toolbar/api`.
+- **`window.__ECO_DEV_NAV_TELEMETRY__` is removed.** Read the JSON in `#__ECO_DEV_NAV_TELEMETRY__`.
+- **Custom toolbars no longer listen for `ecopages:build-error` events.** Call `subscribeToBuildErrors(listener)` from `@ecopages/core/client` and call `claim()` to take the messages. `BUILD_ERROR_EVENT`, `BUILD_ERROR_CLEAR_EVENT`, `BUILD_ERROR_REQUEST_EVENT` and `BuildErrorDetail` are removed.
 
 ## Browser router
 

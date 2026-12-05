@@ -49,8 +49,18 @@ beforeAll(async () => {
 	const navigation = writeScript(
 		'navigation.script.ts',
 		`
-		import { getEcoNavigationRuntime, getRegisteredRerunScript, isHmrConnected } from '@ecopages/core/client';
-		console.log(getEcoNavigationRuntime(), getRegisteredRerunScript('fixture'), isHmrConnected());
+		import {
+			getEcoNavigationRuntime,
+			getRegisteredRerunScript,
+			isHmrConnected,
+			subscribeToBuildErrors,
+		} from '@ecopages/core/client';
+		console.log(
+			getEcoNavigationRuntime(),
+			getRegisteredRerunScript('fixture'),
+			isHmrConnected(),
+			subscribeToBuildErrors(() => undefined),
+		);
 	`,
 	);
 	const lazy = writeScript(
@@ -86,6 +96,7 @@ beforeAll(async () => {
 			'base-layout': layout,
 			navigation,
 			lazy,
+			'global-injector-bootstrap': path.join(workspaceCore, 'src/client/global-injector-bootstrap.ts'),
 			page,
 			island,
 			'react-page-bootstrap': path.join(react, 'src/hydration/browser/page-bootstrap.ts'),
@@ -117,8 +128,8 @@ test.each(BROWSER_RUNTIME_MODULES)('a Browser Runtime module is in one non-entry
 });
 
 test('the core modules are in their own Ecopages package chunk', () => {
-	const coreChunks = Object.values(result.outputGraph).filter((chunk) =>
-		chunk.modules.some((file) => isPathInside(file, workspaceCore)),
+	const coreChunks = Object.values(result.outputGraph).filter(
+		(chunk) => !chunk.isEntry && chunk.modules.some((file) => isPathInside(file, workspaceCore)),
 	);
 	expect(coreChunks.map((chunk) => path.basename(chunk.fileName))).toEqual([
 		expect.stringMatching(/^vendor-ecopages-core-.+\.js$/u),

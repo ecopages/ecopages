@@ -52,11 +52,6 @@ export type NavigationTelemetrySnapshot = {
 	summary: NavigationTelemetrySummary;
 };
 
-type NavigationTelemetryWindow = Window & {
-	__ECO_DEV_NAV_TELEMETRY__?: NavigationTelemetryApi;
-	__ECO_DEV_NAV_TELEMETRY_RUNTIME__?: NavigationTelemetryRuntime;
-};
-
 export type NavigationTelemetryApi = {
 	getSnapshot: () => NavigationTelemetrySnapshot;
 	clearHistory: () => NavigationTelemetrySnapshot;
@@ -75,6 +70,7 @@ let swapStartedAt: number | null = null;
 let initialized = false;
 let telemetryDocument: Document | undefined;
 let disposeTelemetryListeners: (() => void) | undefined;
+let telemetryRuntime: NavigationTelemetryRuntime | undefined;
 
 function createEntryId(): string {
 	nextEntryId += 1;
@@ -183,7 +179,6 @@ function syncTelemetryElement(doc: Document = getTelemetryDocument()): Navigatio
 	}
 
 	element.textContent = escapeTelemetryJson(snapshot);
-	(window as NavigationTelemetryWindow).__ECO_DEV_NAV_TELEMETRY__ = createNavigationTelemetryApi();
 	return snapshot;
 }
 
@@ -299,16 +294,14 @@ function createNavigationTelemetryApi(): NavigationTelemetryApi {
 }
 
 /**
- * Boots route timing collection, DOM JSON trace export, and `window.__ECO_DEV_NAV_TELEMETRY__`.
+ * Boots route timing collection and the DOM JSON trace export in `#__ECO_DEV_NAV_TELEMETRY__`.
  */
 export function initNavigationTelemetry(doc: Document = document): NavigationTelemetryApi {
-	const telemetryWindow = window as NavigationTelemetryWindow;
-	const existingRuntime = telemetryWindow.__ECO_DEV_NAV_TELEMETRY_RUNTIME__;
-	if (existingRuntime?.document === doc) {
-		return existingRuntime.api;
+	if (telemetryRuntime?.document === doc) {
+		return telemetryRuntime.api;
 	}
 
-	existingRuntime?.dispose();
+	telemetryRuntime?.dispose();
 	disposeTelemetryListeners?.();
 	disposeTelemetryListeners = undefined;
 
@@ -372,8 +365,7 @@ export function initNavigationTelemetry(doc: Document = document): NavigationTel
 	};
 
 	disposeTelemetryListeners = dispose;
-	telemetryWindow.__ECO_DEV_NAV_TELEMETRY_RUNTIME__ = { api, dispose, document: doc };
-	telemetryWindow.__ECO_DEV_NAV_TELEMETRY__ = api;
+	telemetryRuntime = { api, dispose, document: doc };
 	syncTelemetryElement(doc);
 	return api;
 }
@@ -388,12 +380,10 @@ export function readNavigationTelemetrySnapshot(doc: Document = document): Navig
 		}
 	}
 
-	const api = (window as NavigationTelemetryWindow).__ECO_DEV_NAV_TELEMETRY__;
-	return api?.getSnapshot();
+	return telemetryRuntime?.api.getSnapshot();
 }
 
 /** Clears persisted navigation history and the DOM telemetry trace. */
 export function clearNavigationTelemetryHistory(): NavigationTelemetrySnapshot | undefined {
-	const api = (window as NavigationTelemetryWindow).__ECO_DEV_NAV_TELEMETRY__;
-	return api?.clearHistory();
+	return telemetryRuntime?.api.clearHistory();
 }

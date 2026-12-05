@@ -224,7 +224,7 @@ Each Page that loads one of these modules evaluates every captured module in tha
 
 The browser build fixture imports `@ecopages/browser-router/client` from one Layout's Browser Script. The test checks that `active-router.ts` still lands in the shared `vendor-ecopages-browser-router` chunk.
 
-The build test checks that core's HMR session appears in one non-entry chunk and that a production build of React Page hydration drops the hydration clock read and report call.
+The fixture also builds `global-injector-bootstrap.ts` as an entry. The test checks that the injector's state in `global-injector-runtime.ts` and core's build error registry each appear in one non-entry chunk. The build test checks that core's HMR session appears in one non-entry chunk and that a production build of React Page hydration drops the hydration clock read and report call.
 
 Outside that group, installed package modules, including JSX, use the 10 KiB source threshold and the last `node_modules` segment of their paths. They go in a `vendor-<package>-[hash].js` chunk when they meet the threshold (a scoped package `@scope/name` uses `vendor-scope-name-[hash].js`). Smaller packages can stay in a shared or entry chunk. Below 10 KiB, a request costs more than the cache it buys. Development compiles modules on request and prebundles bare imports separately through `DevTransformVendorRegistry`. See [Dev server](/dev/dev-server).
 

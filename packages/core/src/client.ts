@@ -7,6 +7,11 @@ export {
 } from './hmr/client/hmr-session.ts';
 export { IS_PRODUCTION_BUILD } from './browser-env.ts';
 export { reportBuildError } from './hmr/client/build-error-presentation.ts';
+export {
+	type BuildErrorListener,
+	type BuildErrorSnapshot,
+	subscribeToBuildErrors,
+} from './hmr/client/build-error-registry.ts';
 export { getHmrUpdateBatch } from './hmr/client/hmr-update-batch.ts';
 export { DEV_PAGE_REFETCH_HEADER } from './hmr/dev-page-refetch.ts';
 export { manageWindowScroll, type ManageWindowScrollOptions, type WindowScrollBehavior } from './client/scroll.ts';
@@ -19,7 +24,6 @@ export {
 export { ensurePageConfigLayouts } from './eco/page-layout-normalization.ts';
 export { isSameBrowserBuild } from './router/client/browser-build.ts';
 export { type DefineDevToolOptions, defineDevTool } from './dev-toolbar/define-dev-tool.ts';
-export * from './dev-toolbar/build-error-contract.ts';
 export {
 	DEV_MANIFEST_ELEMENT_ID,
 	type DevManifestAsset,

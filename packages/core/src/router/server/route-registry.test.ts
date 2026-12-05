@@ -9,6 +9,7 @@ import type { FileSystemResponseMatcher } from '../../adapters/shared/http/fs-se
 import type { EndpointRouteHandler } from '../../adapters/shared/http/endpoint-route-handler.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.js';
 import { writeProductionRouteList } from '../../build/production-route-list.ts';
+import { SourceKeys } from '../../utils/source-key.ts';
 import { RouteRegistry, type RouteRegistryPageModuleAdapter, type TemplateRoute } from './route-registry.ts';
 
 const {
@@ -408,8 +409,28 @@ describe('RouteRegistry', () => {
 			await fs.symlink(outside, path.join(appPagesDir, 'external'));
 
 			await expect(registry().init()).rejects.toThrow(
-				`${path.join(appPagesDir, 'external/external.html')} leads to ${path.join(outside, 'external.html')}, outside the workspace root ${rootDir}`,
+				`${path.join(appPagesDir, 'external')} leads to ${outside}, outside the workspace root ${rootDir}`,
 			);
+		});
+
+		test('rejects a link to an empty folder outside the workspace before it watches that folder', async () => {
+			const { rootDir, appPagesDir } = await createApp();
+			const outside = path.fromNative(
+				await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'eco-route-outside-'))),
+			);
+			removed.push(rootDir, outside);
+			await fs.symlink(outside, path.join(appPagesDir, 'external'));
+			const config = await createFixtureAppConfig();
+			const routes = createRegistry({
+				pagesDir: appPagesDir,
+				templatesExt: ['.html'],
+				appConfig: { ...config, rootDir } as EcoPagesAppConfig,
+			});
+
+			await expect(routes.init()).rejects.toThrow(
+				`${path.join(appPagesDir, 'external')} leads to ${outside}, outside the workspace root ${rootDir}`,
+			);
+			expect(config.appRuntime?.buildInputIndex.recordedWatchPaths()).not.toContain(outside);
 		});
 	});
 
@@ -1061,6 +1082,7 @@ describe('RouteRegistry', () => {
 				rootDir,
 				distDir: 'dist',
 				absolutePaths: { distDir },
+				appRuntime: { sourceKeys: new SourceKeys(rootDir), processedAssets: { isSealed: false } },
 			} as unknown as EcoPagesAppConfig;
 			writeProductionRouteList(productionConfig, [
 				{
@@ -1121,6 +1143,7 @@ describe('RouteRegistry', () => {
 				rootDir,
 				distDir: 'dist',
 				absolutePaths: { distDir },
+				appRuntime: { sourceKeys: new SourceKeys(rootDir), processedAssets: { isSealed: false } },
 			} as unknown as EcoPagesAppConfig;
 			writeProductionRouteList(developmentConfig, [
 				{

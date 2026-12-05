@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
+import { createRecordingFileSystem, installFileSystem, nodeFs } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineConfig } from './define-config.ts';
@@ -178,6 +179,35 @@ describe('resolveEcoConfigPath', () => {
 					{ dir: path.dirname(emittedPath), sourceConfig: sourcePath },
 				),
 			).toBe(emittedPath);
+		});
+
+		it('takes the emitted config when ECOPAGES_CONFIG_FILE names it through a link to the folder of the graph', () => {
+			const releaseDir = path.join(tempDir, 'release');
+			fs.renameSync(path.join(tempDir, 'dist'), releaseDir);
+			fs.symlinkSync(releaseDir, path.join(tempDir, 'dist'), 'dir');
+			const graphDir = path.join(fs.realpathSync(releaseDir), 'server');
+			vi.stubEnv(ECOPAGES_CONFIG_FILE_ENV, emittedPath);
+
+			expect(
+				resolveEcoConfigPathFromServerBundle({ cwd: tempDir }, { dir: graphDir, sourceConfig: sourcePath }),
+			).toBe(path.join(graphDir, 'eco.config.mjs'));
+		});
+
+		it('asks for a rebuild, before it looks for the source config, when the graph lacks its emitted config', () => {
+			fs.rmSync(emittedPath);
+			const recording = createRecordingFileSystem(nodeFs);
+			const restore = installFileSystem(recording);
+			try {
+				expect(() =>
+					resolveEcoConfigPathFromServerBundle(
+						{ cwd: tempDir, configFile: 'eco.config.ts' },
+						{ dir: path.dirname(emittedPath), sourceConfig: sourcePath },
+					),
+				).toThrow(/dist\/server\/eco\.config\.mjs is missing.*ecopages build/su);
+			} finally {
+				restore();
+			}
+			expect(recording.recordedPaths).not.toContain(sourcePath);
 		});
 
 		it('fails when ECOPAGES_CONFIG_FILE names another config than the graph was built from', () => {

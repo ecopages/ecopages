@@ -332,7 +332,7 @@ describe('SourceKeys', () => {
 		expect(reads.flatMap((spy) => spy.mock.calls)).toEqual([]);
 	});
 
-	it('keeps the package key of a file in a package at a sealed start, reading only the package', () => {
+	it('keeps the package key of a file in a package at a sealed start, reading only the package and the install', () => {
 		const { rootDir, packageDir } = workspace();
 		const file = write(path.join(packageDir, 'src/hydrate.ts'));
 		const started = new SourceKeys(rootDir);
@@ -345,8 +345,39 @@ describe('SourceKeys', () => {
 		);
 		const outsidePackage = reads
 			.flatMap((spy) => spy.mock.calls.map(([read]) => path.resolve(String(read))))
-			.filter((read) => !read.startsWith(`${packageDir}/`) && !read.includes('/node_modules/'));
+			.filter((read) => !read.startsWith(`${packageDir}/`) && !read.split('/').includes('node_modules'));
 		expect(outsidePackage).toEqual([]);
+	});
+
+	it('keys the files of a source folder beside the root the build keyed by its record, and no other file of it, reading none of it at a sealed start', () => {
+		const { base, rootDir } = workspace();
+		const siteDir = path.join(base, 'shared-site');
+		write(path.join(siteDir, 'package.json'), JSON.stringify({ name: 'shared-site' }));
+		const page = write(path.join(siteDir, 'pages/about.tsx'));
+		const built = new SourceKeys(rootDir);
+		const pageKey = built.key(page);
+		const inlineStyleKey = built.key(`${page}.css`);
+		built.key(write(path.join(base, 'packages/ui/src/card.tsx')));
+		const started = new SourceKeys(rootDir);
+		started.seal({
+			declared: {},
+			paths: structuredClone(built.pathKeys()),
+			files: { [path.relative(rootDir, page)]: pageKey },
+		});
+		const reads = (['exists', 'realpath', 'readFileSync'] as const).map((method) => vi.spyOn(fileSystem, method));
+
+		expect(pageKey).toBe('package:shared-site/pages/about.tsx');
+		expect(built.pathKeys()).toEqual({
+			'../../shared-site/pages/about.tsx': pageKey,
+			'../../shared-site/pages/about.tsx.css': inlineStyleKey,
+		});
+		expect(started.find(page)).toBe(pageKey);
+		expect(started.find(`${page}.css`)).toBe(inlineStyleKey);
+		expect(started.find(path.join(siteDir, 'pages/500.tsx'))).toBeUndefined();
+		const inSite = reads
+			.flatMap((spy) => spy.mock.calls.map(([read]) => path.resolve(String(read))))
+			.filter((read) => read === siteDir || read.startsWith(`${siteDir}/`));
+		expect(inSite).toEqual([]);
 	});
 
 	it('fails a declared path a sealed start cannot key without the build, naming it', () => {

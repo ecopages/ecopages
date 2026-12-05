@@ -19,8 +19,11 @@ export type ProductionServerModulesManifest = {
 	/** Source keys of the views the server entry imported, which `ctx.render` may prepare (see `createServerGraphPlugins`). */
 	views?: string[];
 	/** See {@link ServerModulesManifestFile.templates}. */
-	templates?: Record<string, string>;
+	templates?: Record<string, RecordedTemplate>;
 };
+
+/** A template the build emitted: its path relative to the root, and the source key its module is mapped by. */
+export type RecordedTemplate = { filePath: string; sourceKey: string };
 
 /**
  * The format of `server-modules.json`. Version 3 records the templates the build emitted (`templates`), which a start
@@ -35,10 +38,11 @@ type ServerModulesManifestFile = {
 	modules: Record<string, string>;
 	views?: string[];
 	/**
-	 * The Html template (`html`) and error-page templates (`404`, ...) the build emitted, by name, each the path
-	 * relative to the root the build's config chose, so a production start takes the same ones without reading the source tree.
+	 * The Html template (`html`) and error-page templates (`404`, ...) the build emitted, by name, each with the path
+	 * relative to the root the build's config chose and its source key, so a production start takes the same ones and
+	 * keys their modules without reading the source tree.
 	 */
-	templates: Record<string, string>;
+	templates: Record<string, RecordedTemplate>;
 };
 
 export function getServerModulesManifestPath(outdir: string): string {
@@ -64,7 +68,7 @@ export function writeProductionServerModulesManifest(manifest: ProductionServerM
  * The templates the build of the server graph in `serverDir` emitted ({@link ServerModulesManifestFile.templates}),
  * before the app runtime exists, or `undefined` when this version of Ecopages wrote no map there.
  */
-export function readProductionServerTemplates(serverDir: string): Record<string, string> | undefined {
+export function readProductionServerTemplates(serverDir: string): Record<string, RecordedTemplate> | undefined {
 	return readProductionServerModulesFile(serverDir)?.templates;
 }
 
@@ -75,13 +79,15 @@ export function readProductionServerTemplates(serverDir: string): Record<string,
 export function collectEmittedTemplates(
 	appConfig: EcoPagesAppConfig,
 	modules: Readonly<Record<string, string>>,
-): Record<string, string> {
+): Record<string, RecordedTemplate> {
 	const { sourceKeys } = requireAppRuntime(appConfig);
 	const { htmlTemplatePath, errorPageTemplatePaths } = appConfig.absolutePaths;
-	const templates: Record<string, string> = {};
+	const templates: Record<string, RecordedTemplate> = {};
 	for (const [name, templatePath] of [['html', htmlTemplatePath], ...Object.entries(errorPageTemplatePaths ?? {})]) {
-		if (!templatePath || !(sourceKeys.key(templatePath) in modules)) continue;
-		templates[name] = toRootRelativePath(appConfig.rootDir, templatePath);
+		if (!templatePath) continue;
+		const sourceKey = sourceKeys.key(templatePath);
+		if (!(sourceKey in modules)) continue;
+		templates[name] = { filePath: toRootRelativePath(appConfig.rootDir, templatePath), sourceKey };
 	}
 	return templates;
 }
@@ -117,15 +123,18 @@ function readProductionServerModulesFile(outdir: string): ServerModulesManifestF
 		: undefined;
 }
 
-/** Whether `payload` holds the template map its format requires, each template a path. */
+/** Whether `payload` holds the template map its format requires, each template a path and a source key. */
 function hasTemplates(payload: Partial<ServerModulesManifestFile>): boolean {
 	const { templates } = payload;
-	return (
-		typeof templates === 'object' &&
-		templates !== null &&
-		!Array.isArray(templates) &&
-		Object.values(templates).every((template) => typeof template === 'string')
-	);
+	return isPlainRecord(templates) && Object.values(templates).every(isRecordedTemplate);
+}
+
+function isRecordedTemplate(value: unknown): value is RecordedTemplate {
+	return isPlainRecord(value) && typeof value.filePath === 'string' && typeof value.sourceKey === 'string';
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -177,7 +186,7 @@ export function requireProductionServerModules(appConfig: EcoPagesAppConfig): Pr
 	const payload = readServerModulesPayload(serverOutdir);
 	if (payload?.version === SERVER_MODULES_MANIFEST_VERSION) {
 		throw new Error(
-			`${path.relative(appConfig.rootDir, getServerModulesManifestPath(serverOutdir))} is invalid: format ${SERVER_MODULES_MANIFEST_VERSION} records each emitted template by name as a path. Run \`ecopages build\` again.`,
+			`${path.relative(appConfig.rootDir, getServerModulesManifestPath(serverOutdir))} is invalid: format ${SERVER_MODULES_MANIFEST_VERSION} records each emitted template by name, with its path and source key. Run \`ecopages build\` again.`,
 		);
 	}
 	if (payload) {

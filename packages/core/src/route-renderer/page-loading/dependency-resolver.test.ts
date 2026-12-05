@@ -3,7 +3,7 @@ import { appLogger } from '../../global/app-logger.ts';
 import { path } from '@ecopages/file-system/path';
 import { tmpdir } from 'node:os';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { DEPENDENCY_ERRORS, DependencyResolverService } from './dependency-resolver.ts';
+import { DEPENDENCY_ERRORS, DependencyResolverService, MAX_UNRECORDED_LIST_WARNINGS } from './dependency-resolver.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type {
 	AssetDefinition,
@@ -1263,6 +1263,38 @@ describe('DependencyResolverService', () => {
 			await service.processComponentDependencies([withNote], 'react');
 
 			expect(warn).toHaveBeenCalledTimes(1);
+		});
+
+		it('warns only once the stylesheets of a list are served, so a list that fails gives no warning', async () => {
+			const { config, assetProcessingService, page, ledger } = setup();
+			ledger.seal();
+			const warn = vi.spyOn(appLogger, 'warn').mockReturnValue(appLogger);
+			vi.mocked(assetProcessingService.processDependencies).mockRejectedValueOnce(new Error('not built'));
+			const service = new DependencyResolverService(config, assetProcessingService);
+
+			await expect(service.processComponentDependencies([page], 'react')).rejects.toThrow('not built');
+			expect(warn).not.toHaveBeenCalled();
+			await service.processComponentDependencies([page], 'react');
+			expect(warn).toHaveBeenCalledTimes(1);
+		});
+
+		it(`warns about at most ${MAX_UNRECORDED_LIST_WARNINGS} runs of stylesheets, however many a Dynamic Page returns`, async () => {
+			const { rootDir, config, assetProcessingService, page, ledger } = setup();
+			ledger.seal();
+			const warn = vi.spyOn(appLogger, 'warn').mockReturnValue(appLogger);
+			const service = new DependencyResolverService(config, assetProcessingService);
+
+			for (let index = 0; index <= MAX_UNRECORDED_LIST_WARNINGS; index++) {
+				writeFileSync(path.join(rootDir, `extra-${index}.css`), `.extra-${index} {}`);
+				const listed = (() => '') as EcoComponent;
+				listed.config = {
+					...page.config,
+					dependencies: { stylesheets: ['./first.css', `./extra-${index}.css`] },
+				};
+				await service.processComponentDependencies([listed], 'react');
+			}
+
+			expect(warn).toHaveBeenCalledTimes(MAX_UNRECORDED_LIST_WARNINGS);
 		});
 
 		it('replays the list the build recorded at a sealed start', async () => {

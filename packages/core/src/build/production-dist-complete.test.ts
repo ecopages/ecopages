@@ -1,8 +1,8 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { fileSystem } from '@ecopages/file-system';
+import { createRecordingFileSystem, fileSystem, installFileSystem, nodeFs } from '@ecopages/file-system';
 import { assertProductionDistComplete } from './production-dist-complete.ts';
 import { PRODUCTION_ASSET_LEDGER_FILENAME } from './production-asset-ledger.ts';
 import { PRODUCTION_ROUTES_FILENAME } from './production-route-list.ts';
@@ -111,6 +111,80 @@ describe('assertProductionDistComplete', () => {
 		expect(() => assertProductionDistComplete(rootDir, 'dist')).toThrow(
 			/The production asset ledger .*processed-assets\.json is missing\. Run `ecopages build` again\./,
 		);
+	});
+
+	/** Runs the check through a file system that records every path it touches, and returns those paths. */
+	function touchedByCheck(rootDir: string, distDir = 'dist'): { touched: string[]; failure: unknown } {
+		const recording = createRecordingFileSystem(nodeFs);
+		const restore = installFileSystem(recording);
+		let failure: unknown;
+		try {
+			assertProductionDistComplete(rootDir, distDir);
+		} catch (error) {
+			failure = error;
+		} finally {
+			restore();
+		}
+		return { touched: recording.recordedPaths.map((file) => path.resolve(file)), failure };
+	}
+
+	it.each([
+		[
+			'a server module',
+			(rootDir: string, outside: string) =>
+				writeJson(path.join(rootDir, 'dist', SERVER_BUNDLE_DIR, SERVER_MODULES_MANIFEST_FILENAME), {
+					buildId: 'build-1',
+					modules: {
+						'src/pages/index.tsx': path.relative(path.join(rootDir, 'dist', SERVER_BUNDLE_DIR), outside),
+					},
+				}),
+		],
+		[
+			'an asset output',
+			(rootDir: string, outside: string) =>
+				writeJson(path.join(rootDir, 'dist', SERVER_BUNDLE_DIR, PRODUCTION_ASSET_LEDGER_FILENAME), {
+					buildId: 'build-1',
+					entries: [],
+					browserOutputs: [path.relative(rootDir, outside)],
+				}),
+		],
+	])('rejects %s listed outside the bundle before it touches any listed file', (_case, list) => {
+		const rootDir = createCompleteDist();
+		const outside = path.join(rootDir, 'outside.mjs');
+		writeFileSync(outside, 'export {};\n');
+		list(rootDir, outside);
+
+		const { touched, failure } = touchedByCheck(rootDir);
+
+		expect(String(failure)).toMatch(/lists .*outside\.mjs, which is outside dist\. Run `ecopages build` again\./);
+		expect(touched).not.toContain(outside);
+		expect(touched).not.toContain(path.join(rootDir, 'dist', SERVER_BUNDLE_DIR, 'page.mjs'));
+	});
+
+	it('rejects a listed output that links out of the bundle, without reading what it links to', () => {
+		const rootDir = createCompleteDist();
+		const outside = path.join(rootDir, 'secret.css');
+		writeFileSync(outside, '.secret {}\n');
+		fileSystem.ensureDir(path.join(rootDir, 'dist/client'));
+		symlinkSync('../../secret.css', path.join(rootDir, 'dist/client/app.css'));
+		writeJson(path.join(rootDir, 'dist', SERVER_BUNDLE_DIR, PRODUCTION_ASSET_LEDGER_FILENAME), {
+			buildId: 'build-1',
+			entries: [],
+			browserOutputs: ['dist/client/app.css'],
+		});
+
+		const { touched, failure } = touchedByCheck(rootDir);
+
+		expect(String(failure)).toMatch(/dist\/client\/app\.css links outside dist\. Run `ecopages build` again\./);
+		expect(touched).not.toContain(outside);
+	});
+
+	it('accepts a bundle whose folder is a link to a folder of another name', () => {
+		const rootDir = createCompleteDist();
+		renameSync(path.join(rootDir, 'dist'), path.join(rootDir, 'release'));
+		symlinkSync('release', path.join(rootDir, 'dist'), 'dir');
+
+		expect(touchedByCheck(rootDir).failure).toBeUndefined();
 	});
 
 	it('rejects an unreadable asset ledger instead of starting without it', () => {

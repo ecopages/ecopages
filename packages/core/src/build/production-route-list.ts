@@ -2,6 +2,7 @@ import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { RouteKind, RouteRole, TemplateRoute } from '../router/server/route-registry.ts';
+import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { toRootRelativePath } from '../utils/root-relative-path.ts';
 import { ensureProductionBuildId } from './production-build-id.ts';
 import { SERVER_BUNDLE_DIR } from '../utils/resolve-entry-file.ts';
@@ -14,6 +15,8 @@ type SerializedTemplateRoute = {
 	kind: RouteKind;
 	role: RouteRole;
 	filePath: string;
+	/** The source key of {@link filePath}, which a start keys the route's module by without reading the source folder. */
+	sourceKey: string;
 	paramNames: string[];
 };
 
@@ -34,6 +37,7 @@ function getProductionRouteListPathFromDist(rootDir: string, distDir: string): s
  * Writes the filesystem route list `ecopages start` loads instead of scanning sources.
  */
 export function writeProductionRouteList(appConfig: EcoPagesAppConfig, routes: readonly TemplateRoute[]): void {
+	const { sourceKeys } = requireAppRuntime(appConfig);
 	const payload: ProductionRouteList = {
 		buildId: ensureProductionBuildId(appConfig),
 		routes: routes.map((route) => ({
@@ -41,6 +45,7 @@ export function writeProductionRouteList(appConfig: EcoPagesAppConfig, routes: r
 			kind: route.kind,
 			role: route.role,
 			filePath: toRootRelativePath(appConfig.rootDir, route.filePath),
+			sourceKey: sourceKeys.key(route.filePath),
 			paramNames: [...(route.paramNames ?? [])],
 		})),
 	};
@@ -60,6 +65,7 @@ function isSerializedTemplateRoute(value: unknown): value is SerializedTemplateR
 		ROUTE_KINDS.includes(route.kind) &&
 		ROUTE_ROLES.includes(route.role) &&
 		typeof route.filePath === 'string' &&
+		typeof route.sourceKey === 'string' &&
 		Array.isArray(route.paramNames) &&
 		route.paramNames.every((name) => typeof name === 'string')
 	);
@@ -81,6 +87,11 @@ function parseProductionRouteList(raw: string): ProductionRouteList | undefined 
 	} catch {
 		return undefined;
 	}
+}
+
+/** The source key of each route of `list`, by its path relative to the root. */
+export function recordedRouteSourceKeys(list: ProductionRouteList): Record<string, string> {
+	return Object.fromEntries(list.routes.map((route) => [route.filePath, route.sourceKey]));
 }
 
 export function readProductionRouteList(appConfig: EcoPagesAppConfig): ProductionRouteList | undefined {

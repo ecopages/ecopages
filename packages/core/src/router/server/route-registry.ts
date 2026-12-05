@@ -487,8 +487,10 @@ export class RouteRegistry {
 			{
 				cwd: this.pagesDir,
 				followSymlinks: (link, realPath) => {
-					if (!isPathInside(realPath, realPagesDir))
-						linkedFolders.set(realPath, path.join(this.pagesDir, link));
+					if (isPathInside(realPath, realPagesDir)) return;
+					const linkPath = path.join(this.pagesDir, link);
+					this.assertInWorkspace(linkPath, realPath);
+					linkedFolders.set(realPath, linkPath);
 				},
 			},
 		);
@@ -571,8 +573,8 @@ export class RouteRegistry {
 	 * A file is identified by its real path, as Node and Vite identify it, so a linked folder under the pages
 	 * directory routes its files under the link path, and the build keys their modules by the real one
 	 * (`SourceKeys.pathKeys`). A link out of the pages directory routes only files inside the workspace, the rule the dev
-	 * server serves files by (`findWorkspaceRoot`). One file reached through two links would serve two routes, which fails as two files of one
-	 * route do.
+	 * server serves files by (`findWorkspaceRoot`). A linked folder is checked before the scan enters it, and a linked
+	 * file here. One file reached through two links would serve two routes, which fails as two files of one route do.
 	 */
 	private assertRoutedOnce(
 		routesByRealFile: Map<string, { pathname: string; filePath: string }>,
@@ -580,19 +582,22 @@ export class RouteRegistry {
 		route: { pathname: string; filePath: string },
 	): void {
 		const realFile = realPathOf(route.filePath);
-		if (!isPathInside(realFile, realPagesDir)) {
-			const workspaceRoot = (this.workspaceRoot ??= findWorkspaceRoot(this.appConfig.rootDir));
-			invariant(
-				isPathInside(realFile, workspaceRoot),
-				`${route.filePath} leads to ${realFile}, outside the workspace root ${workspaceRoot}: the nearest folder at or above the app with pnpm-workspace.yaml, lerna.json or a package.json that declares workspaces. Ecopages routes only files inside the workspace, as the dev server serves them. Move the folder into the workspace, or remove the link.`,
-			);
-		}
+		if (!isPathInside(realFile, realPagesDir)) this.assertInWorkspace(route.filePath, realFile);
 		const other = routesByRealFile.get(realFile);
 		invariant(
 			other === undefined,
 			`${other?.filePath} and ${route.filePath} are one file, ${realFile}, reached through links, so it would serve both "${other?.pathname}" and "${route.pathname}". Keep one link.`,
 		);
 		routesByRealFile.set(realFile, route);
+	}
+
+	/** Fails when `linkPath`, a path under the pages directory, leads to `realPath` outside the workspace. */
+	private assertInWorkspace(linkPath: string, realPath: string): void {
+		const workspaceRoot = (this.workspaceRoot ??= findWorkspaceRoot(this.appConfig.rootDir));
+		invariant(
+			isPathInside(realPath, workspaceRoot),
+			`${linkPath} leads to ${realPath}, outside the workspace root ${workspaceRoot}: the nearest folder at or above the app with pnpm-workspace.yaml, lerna.json or a package.json that declares workspaces. Ecopages routes only files inside the workspace, as the dev server serves them. Move the folder into the workspace, or remove the link.`,
+		);
 	}
 
 	/**

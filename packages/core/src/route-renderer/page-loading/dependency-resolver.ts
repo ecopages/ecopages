@@ -63,12 +63,15 @@ function isLazyClientScript(dep: AssetDefinition): boolean {
 	return dep.kind === 'script' && Boolean(dep.attributes?.['data-eco-lazy-key']);
 }
 
+/** The runs of stylesheets a sealed start warns about at most, once each, in one process. */
+export const MAX_UNRECORDED_LIST_WARNINGS = 64;
+
 export class DependencyResolverService {
 	private appConfig: EcoPagesAppConfig;
 	private assetProcessingService: AssetProcessingService;
 	private readonly assetProcessingIntegration?: AssetProcessingIntegration;
 	private readonly declarations: ComponentDeclarationStore;
-	/** Keys of the unrecorded packaged lists a sealed start already warned about. */
+	/** The runs of stylesheets a sealed start already warned about ({@link warnUnrecordedPackagedList}). */
 	private readonly warnedPackagedLists = new Set<string>();
 
 	private getAssetProcessingIntegration(name: string): AssetProcessingIntegration | undefined {
@@ -236,7 +239,8 @@ export class DependencyResolverService {
 	 *
 	 * A list the build never rendered, such as one a Dynamic Page's `dependencies()` returns for one request, has no
 	 * bundle, since a bundle exists only once processed: a sealed start serves each of its dependencies from its own
-	 * recorded output, and fails as for any dependency when one is missing ({@link warnUnrecordedPackagedList}).
+	 * recorded output, and fails as for any dependency when one is missing; once served, it warns
+	 * ({@link warnUnrecordedPackagedList}).
 	 */
 	private async processPreparedDependencies(
 		components: Array<EcoComponent | Partial<EcoComponent> | undefined | null>,
@@ -254,7 +258,7 @@ export class DependencyResolverService {
 		const bundles = isProductionRuntime() && this.bundlesPageDependencies(integrationName);
 		const key =
 			bundles && !declarationOrder ? this.packagedDependenciesKey(dependencies, integrationName) : undefined;
-		const recorded = key !== undefined && ledger.isSealed ? this.replayPackaged(key, dependencies) : undefined;
+		const recorded = key !== undefined && ledger.isSealed ? ledger.lookupPackaged(key) : undefined;
 		const packagedDependencies =
 			bundles && !ledger.isSealed ? this.packageDependencies(dependencies, integrationName) : dependencies;
 		const lazyDeps = packagedDependencies.filter(isLazyClientScript);
@@ -266,6 +270,7 @@ export class DependencyResolverService {
 			? await this.assetProcessingService.processDependenciesInDeclarationOrder(eagerDeps, integration)
 			: await this.assetProcessingService.processDependencies(eagerDeps, integration);
 		if (key !== undefined && ledger.isRecordingBuild) ledger.recordPackaged(key, assets);
+		if (key !== undefined && ledger.isSealed) this.warnUnrecordedPackagedList(dependencies);
 		return assets;
 	}
 
@@ -276,24 +281,20 @@ export class DependencyResolverService {
 		return `${integrationName}:${contentHash(keys.join('\n'), 16)}`;
 	}
 
-	/** The outputs the build recorded for the packaged list `key`, warning when it recorded none. */
-	private replayPackaged(key: string, dependencies: AssetDefinition[]): ProcessedAsset[] | undefined {
-		const recorded = requireAppRuntime(this.appConfig).processedAssets.lookupPackaged(key);
-		if (!recorded) this.warnUnrecordedPackagedList(dependencies);
-		return recorded;
-	}
-
 	/**
-	 * Warns, once per run of stylesheets, that a sealed start serves a list the build never rendered without the Page
+	 * Warns, once per run of stylesheets, that a sealed start served a list the build never rendered without the Page
 	 * stylesheet the build would have bundled from it.
 	 *
 	 * @remarks
-	 * Only a list with consecutive plain stylesheets could have been bundled ({@link findConsecutivePlainStylesheets},
-	 * the check packaging makes), so any other list is served as the build would have served it, and gives no warning.
-	 * The warnings are told apart by those stylesheets, not by the list: a Dynamic Page can return a new list for each
-	 * request, but only the stylesheets the app declares.
+	 * It runs once each stylesheet of the list was served from its own output, so a list that fails, as one naming a
+	 * stylesheet the build never processed does, gives no warning. Only a list with consecutive plain stylesheets could
+	 * have been bundled ({@link findConsecutivePlainStylesheets}, the check packaging makes), so any other list is served
+	 * as the build would have served it, and gives no warning. The warnings are told apart by those stylesheets, not by
+	 * the list, and stop after {@link MAX_UNRECORDED_LIST_WARNINGS}: a Dynamic Page can return a new list for each
+	 * request, and the process keeps every run it warned about.
 	 */
 	private warnUnrecordedPackagedList(dependencies: AssetDefinition[]): void {
+		if (this.warnedPackagedLists.size >= MAX_UNRECORDED_LIST_WARNINGS) return;
 		const stylesheets = findConsecutivePlainStylesheets(dependencies, getStylesheetKinds(this.appConfig));
 		if (stylesheets.length === 0) return;
 		const ledger = requireAppRuntime(this.appConfig).processedAssets;

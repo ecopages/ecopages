@@ -448,7 +448,10 @@ describe('finalizeEcoPagesConfig', () => {
 				`${JSON.stringify({
 					version: 3,
 					modules: { 'src/shell/frame.kita.tsx': 'frame.mjs', 'src/pages/404.html': '404-html.json' },
-					templates: { html: 'src/includes/html.kita.tsx', 404: 'src/pages/404.html' },
+					templates: {
+						html: { filePath: 'src/includes/html.kita.tsx', sourceKey: 'src/shell/frame.kita.tsx' },
+						404: { filePath: 'src/pages/404.html', sourceKey: 'src/pages/404.html' },
+					},
 				})}\n`,
 			);
 			fs.mkdirSync(path.join(rootDir, 'src/includes'), { recursive: true });
@@ -486,7 +489,7 @@ describe('finalizeEcoPagesConfig', () => {
 			fs.mkdirSync(serverDir, { recursive: true });
 			fs.writeFileSync(
 				path.join(serverDir, 'server-modules.json'),
-				`${JSON.stringify({ modules: { 'src/pages/404.html': '404-html.json' }, templates: { 404: 'src/pages/404.html' } })}\n`,
+				`${JSON.stringify({ modules: { 'src/pages/404.html': '404-html.json' }, templates: { 404: { filePath: 'src/pages/404.html', sourceKey: 'src/pages/404.html' } } })}\n`,
 			);
 
 			const config = await finalizeEcoPagesConfig(

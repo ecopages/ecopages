@@ -28,7 +28,7 @@ sources:
 
 ## Discovery
 
-`init()` and `reload()` rebuild the route list. Development scans the pages directory for every registered template extension and every endpoint marker. Production `ecopages start` loads the list `ecopages build` wrote to `dist/server/routes.json` and scans nothing. Once the ledger is sealed the list is required: a missing or malformed one fails with the rebuild notice instead of falling back to a scan.
+`init()` and `reload()` rebuild the route list. Development scans the pages directory for every registered template extension and every endpoint marker. Production `ecopages start` loads the list `ecopages build` wrote to `dist/server/routes.json` and scans nothing. Each route record carries the source key of its file, which a start keys the route's module by ([Ledger and start](/dev/ledger-and-start#templates-at-start)). Once the ledger is sealed the list is required: a missing or malformed one fails with the rebuild notice instead of falling back to a scan.
 
 | File | Role | Kind | Route |
 | --- | --- | --- | --- |
@@ -52,7 +52,7 @@ Discovery fails, naming the files, when:
 - a dynamic Page belongs to an Integration with `acceptsParams: false`, such as `[slug].html`, because HTML Pages have no `paths` source.
 - a link leads back to a folder the scan is already inside, directly or through other links, since following it would never end: ``<path> leads back to <folder>, a folder the glob is already inside, ...``;
 - one file is reached through two links, so it would serve two routes: ``<first> and <second> are one file, <real path>, reached through links, so it would serve both "<url>" and "<url>". Keep one link.`` Next fails a build on a duplicate page the same way, rather than serving both;
-- a link leads out of the pages directory to a file outside the workspace root, the nearest folder at or above the app with `pnpm-workspace.yaml`, `lerna.json` or a `package.json` that declares `workspaces` (`findWorkspaceRoot`): Ecopages routes only files inside the workspace, as the dev server serves them.
+- a link leads out of the pages directory to a folder or file outside the workspace root, the nearest folder at or above the app with `pnpm-workspace.yaml`, `lerna.json` or a `package.json` that declares `workspaces` (`findWorkspaceRoot`): Ecopages routes only files inside the workspace, as the dev server serves them. A linked folder is checked as the glob reports it, before the scan enters it or records it as a watch path, so an empty folder outside the workspace fails too.
 
 ## Matching
 

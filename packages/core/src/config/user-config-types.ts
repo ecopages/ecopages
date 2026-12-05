@@ -292,11 +292,6 @@ export type FinalizeEcoPagesConfigOptions = {
 	 * build recorded there, and finalization reads no source file to choose them.
 	 */
 	serverGraphDir?: string;
-	/**
-	 * The app root and build output directory `ecopages start` ran the graph from (`ServerGraph.deployment`), which
-	 * finalization takes as `rootDir` and `distDir` instead of inferring them from the emitted config's folder.
-	 */
-	deployment?: { rootDir: string; distDir: string };
 };
 
 /** The source config a config module was built from, and the files that build read. */

@@ -124,7 +124,7 @@ const sources: Record<string, string> = {
 	'src/shared/components/card.css': '.card { color: purple; }\n',
 	'src/pages/package-declared.tsx': [
 		"import { eco } from '@ecopages/core';",
-		"export default eco.page({ dependencies: () => ({ stylesheets: ['../styles/alpha.css', '../../node_modules/prosemirror-gapcursor/style/gapcursor.css'] }), render: () => <main>declared</main> });",
+		"export default eco.page({ dependencies: () => ({ stylesheets: ['../styles/alpha.css', '<root>/node_modules/prosemirror-gapcursor/style/gapcursor.css'] }), render: () => <main>declared</main> });",
 	].join('\n'),
 	'src/pages/package-imported.tsx': [
 		"import { eco } from '@ecopages/core';",
@@ -164,7 +164,8 @@ const installedModules = path.join(repoRoot, 'node_modules/.pnpm/node_modules');
 
 /**
  * Where the fixture puts its source folder (`srcDir`) and its config file, relative to the root. A config outside the
- * root's top folder is built with `--config` and named by the entry's `createApp({ configFile })`.
+ * root's top folder is built with `--config` and named by the entry's `createApp({ configFile })`. A source folder
+ * beside the root is a named package the root does not install, referenced by path.
  */
 type Layout = { srcDir: string; configFile: string };
 
@@ -191,6 +192,15 @@ function appEntry({ configFile }: Layout): string {
 	].join('\n');
 }
 
+/**
+ * The content of the fixture file at `target` in `appDir`: `source` with each `<root>/` written as the path from the
+ * file's folder to the root, so a declaration names the root's `node_modules` in every layout.
+ */
+function writtenAt(source: string, target: string, appDir: string): string {
+	const toRoot = path.relative(path.dirname(target), appDir) || '.';
+	return source.replaceAll('<root>/', `${toRoot}/`);
+}
+
 /** The fixture path of `file`, a path of {@link sources} or {@link symlinks}, with its `src/` folder at `srcDir`. */
 function inSourceFolder(file: string, srcDir: string): string {
 	return file.startsWith('src/') ? path.join(srcDir, file.slice('src/'.length)) : file;
@@ -202,13 +212,21 @@ function buildFixture(layout: Layout): string {
 	if (!fileSystem.exists(installedModules)) {
 		throw new Error(`The sealed-start fixture links ${installedModules}, which is missing. Run \`pnpm install\`.`);
 	}
-	const appDir = path.fromNative(mkdtempSync(path.join(repoRoot, '.sealed-start-')));
+	const appDir = path.join(path.fromNative(mkdtempSync(path.join(repoRoot, '.sealed-start-'))), 'app');
+	mkdirSync(appDir);
 	symlinkSync(installedModules, path.join(appDir, 'node_modules'), 'dir');
+	const sourceRoot = path.resolve(appDir, srcDir);
+	if (!isPathInside(sourceRoot, appDir)) {
+		mkdirSync(sourceRoot, { recursive: true });
+		writeFileSync(path.join(sourceRoot, 'package.json'), JSON.stringify({ name: 'shared-site', type: 'module' }));
+		writeFileSync(path.join(sourceRoot, 'tsconfig.json'), sources['tsconfig.json']!);
+		symlinkSync(installedModules, path.join(sourceRoot, 'node_modules'), 'dir');
+	}
 	const files = { ...sources, 'app.ts': appEntry(layout) };
 	for (const [file, content] of Object.entries(files)) {
 		const target = path.join(appDir, inSourceFolder(file, srcDir));
 		mkdirSync(path.dirname(target), { recursive: true });
-		writeFileSync(target, content);
+		writeFileSync(target, writtenAt(content, target, appDir));
 	}
 	writeFileSync(path.join(appDir, configFile), ecoConfig(layout));
 	for (const [link, target] of Object.entries(symlinks)) {
@@ -227,12 +245,17 @@ function buildFixture(layout: Layout): string {
 	return appDir;
 }
 
-/** Removes everything from `appDir` but the build and the install, as a deploy that ships only those does. */
-function removeSourceTree(appDir: string): void {
+/**
+ * Removes everything from `appDir` but the build and the install, and the source folder of `layout` when it lies
+ * beside the root, as a deploy that ships only the build and the install does.
+ */
+function removeSourceTree(appDir: string, layout: Layout): void {
 	for (const entry of readdirSync(appDir)) {
 		if (entry !== 'dist' && entry !== 'node_modules')
 			rmSync(path.join(appDir, entry), { recursive: true, force: true });
 	}
+	const sourceRoot = path.resolve(appDir, layout.srcDir);
+	if (!isPathInside(sourceRoot, appDir)) rmSync(sourceRoot, { recursive: true, force: true });
 }
 
 /**
@@ -355,15 +378,16 @@ async function freePort(): Promise<number> {
 }
 
 /**
- * Runs `ecopages start` with `args` in `appDir`, answers `requests` with it, and stops it.
+ * Runs Node with `args` in `appDir` on a free port (`ECOPAGES_PORT`), answers `requests` with the server it starts,
+ * and stops it.
  *
  * @throws With the server's output when it does not answer within the deadline.
  */
-async function fetchCliStart(appDir: string, args: readonly string[], requests: readonly string[]) {
+async function fetchStarted(appDir: string, args: readonly string[], requests: readonly string[]) {
 	const port = await freePort();
-	const server = spawn(process.execPath, [cliPath, 'start', '--port', String(port), ...args], {
+	const server = spawn(process.execPath, args, {
 		cwd: appDir,
-		env: { ...process.env, VITEST: '', NODE_ENV: 'production' },
+		env: { ...process.env, VITEST: '', NODE_ENV: 'production', ECOPAGES_PORT: String(port) },
 	});
 	let output = '';
 	server.stdout.on('data', (chunk) => (output += chunk));
@@ -372,13 +396,13 @@ async function fetchCliStart(appDir: string, args: readonly string[], requests: 
 		await vi
 			.waitFor(
 				async () => {
-					if (server.exitCode !== null) throw new Error('ecopages start exited');
+					if (server.exitCode !== null) throw new Error(`${args.join(' ')} exited`);
 					await fetch(`http://localhost:${port}/`);
 				},
 				{ timeout: 30_000, interval: 200 },
 			)
 			.catch((error: unknown) => {
-				throw new Error(`ecopages start did not answer:\n${output}`, { cause: error });
+				throw new Error(`${args.join(' ')} did not answer:\n${output}`, { cause: error });
 			});
 		const answered: Record<string, string> = {};
 		for (const request of requests) {
@@ -395,6 +419,7 @@ describe.each<Layout>([
 	{ srcDir: 'src', configFile: 'eco.config.ts' },
 	{ srcDir: '.', configFile: 'eco.config.ts' },
 	{ srcDir: 'src', configFile: 'src/eco.config.ts' },
+	{ srcDir: '../shared-site', configFile: 'eco.config.ts' },
 ])('a sealed start of a real build with srcDir $srcDir and config $configFile', (layout) => {
 	let appDir: string;
 
@@ -403,9 +428,7 @@ describe.each<Layout>([
 	}, 200_000);
 
 	afterAll(() => {
-		if (!appDir) return;
-		rmSync(appDir, { recursive: true, force: true });
-		rmSync(`${appDir}-copy`, { recursive: true, force: true });
+		if (appDir) rmSync(path.dirname(appDir), { recursive: true, force: true });
 	});
 
 	it('renders the one Page stylesheet the build packaged', () => {
@@ -418,11 +441,15 @@ describe.each<Layout>([
 		const links = (file: string) =>
 			stylesheetLinks(fileSystem.readFileSync(path.join(appDir, 'dist/client', file)));
 
-		expect(links('package-declared.html')).toHaveLength(1);
+		const declared = links('package-declared.html');
+		expect(declared).toHaveLength(1);
+		expect(fileSystem.readFileSync(path.join(appDir, 'dist/client', declared[0]!))).toContain(
+			'.ProseMirror-gapcursor',
+		);
 		expect(links('package-imported.html')).toHaveLength(2);
 	});
 
-	it('serves a list the build never planned one recorded output per stylesheet, warning once, and fails on an unbuilt one', async () => {
+	it('serves a list the build never planned one recorded output per stylesheet, warning once, and fails on an unbuilt one without a warning', async () => {
 		const links = (file: string) =>
 			stylesheetLinks(fileSystem.readFileSync(path.join(appDir, 'dist/client', file)));
 		const warn = vi.spyOn(console, 'warn');
@@ -441,7 +468,9 @@ describe.each<Layout>([
 			links('card.html')[0],
 		]);
 		expect(served['/dynamic-query?list=pair&visit=2']).toEqual(served['/dynamic-query?list=pair']);
-		expect(unplanned(warn.mock.calls).filter((call) => call.join(' ').includes('card.css'))).toHaveLength(1);
+		const warnings = unplanned(warn.mock.calls);
+		expect(warnings).toHaveLength(1);
+		expect(warnings[0]!.join(' ')).toContain('card.css');
 		expect(served['/dynamic-query?list=unbuilt']).toMatch(/^500 /);
 	});
 
@@ -450,7 +479,7 @@ describe.each<Layout>([
 		const built = readBuildRenders(distDir);
 
 		const withSource = await renderSealedStart(distDir, layout);
-		removeSourceTree(appDir);
+		removeSourceTree(appDir, layout);
 		const withoutSource = await renderSealedStart(distDir, layout);
 		const copyDir = `${appDir}-copy`;
 		cpSync(distDir, path.join(copyDir, 'dist'), { recursive: true });
@@ -474,17 +503,23 @@ describe.each<Layout>([
 		expect(reordered).not.toEqual(stylesheetLinks(built['/']));
 	});
 
-	it.runIf(layout.srcDir === 'src' && layout.configFile === 'eco.config.ts')(
-		'starts through the CLI from a dist that links to a folder of another name',
+	/**
+	 * @remarks
+	 * Node names the graph's modules by their real path, so the graph's folder is `release/server` while the CLI names
+	 * `dist/server/eco.config.mjs`. A link to a folder at another depth (`dist -> releases/v1`) is not covered: it did
+	 * not start before the sealed start either, and the artifact owning its layout (#1348) is what makes it start.
+	 */
+	it.runIf(layout.srcDir === 'src')(
+		'starts, through the CLI and directly, from a dist that links to a folder of another name',
 		async () => {
 			const built = readBuildRenders(path.join(appDir, 'dist'));
 			renameSync(path.join(appDir, 'dist'), path.join(appDir, 'release'));
 			symlinkSync('release', path.join(appDir, 'dist'), 'dir');
+			const requests = Object.keys(pages);
 
-			const served = await fetchCliStart(appDir, ['--dist-dir', 'dist'], Object.keys(pages));
-
-			expect(served).toEqual(built);
+			expect(await fetchStarted(appDir, [cliPath, 'start', '--dist-dir', 'dist'], requests)).toEqual(built);
+			expect(await fetchStarted(appDir, ['dist/server/app.mjs'], requests)).toEqual(built);
 		},
-		60_000,
+		90_000,
 	);
 });

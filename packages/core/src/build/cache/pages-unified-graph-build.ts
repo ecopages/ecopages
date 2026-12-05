@@ -106,18 +106,20 @@ function reviveCompiledPageModuleFromDisk(appConfig: EcoPagesAppConfig, filePath
  * Imports the module emitted at `outputPath` for the source `sourceKey` names.
  *
  * @remarks
- * A module an Integration revives, an HTML Page, is a file of the source directory, so its key resolves without
- * the build's records.
+ * A module an Integration revives, an HTML Page, names its source file: `filePath` when the caller imports a file,
+ * otherwise the file `sourceKey` resolves to. A production start passes the file, since a key the build recorded for a
+ * source folder outside the root resolves to no folder there.
  */
 export async function importEmittedServerModule<T>(
 	appConfig: EcoPagesAppConfig,
 	sourceKey: string,
 	outputPath: string,
+	filePath?: string,
 ): Promise<T> {
 	const owner = findIntegrationForFile(appConfig.integrations, sourceKey);
 	if (owner?.reviveCompiledPageModule) {
-		const filePath = requireAppRuntime(appConfig).sourceKeys.resolve(sourceKey);
-		return reviveCompiledPageModuleFromDisk(appConfig, filePath, outputPath) as T;
+		const sourceFile = filePath ?? requireAppRuntime(appConfig).sourceKeys.resolve(sourceKey);
+		return reviveCompiledPageModuleFromDisk(appConfig, sourceFile, outputPath) as T;
 	}
 	return (await import(/* @vite-ignore */ path.toFileUrl(outputPath).href)) as T;
 }

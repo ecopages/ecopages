@@ -42,11 +42,23 @@ export function resolveEmittedEcoConfigPath(cwd: string, distDir: string): strin
 	return fileSystem.exists(candidate) ? candidate : undefined;
 }
 
-/** Returns the emitted config next to a running server graph, or `undefined` outside one. */
+/**
+ * Returns the emitted config next to a running server graph, or `undefined` outside one.
+ *
+ * @remarks
+ * A graph built from a config file emitted that config beside it, so it is required: without it the deployment is
+ * incomplete, and a start must not fall back to the source config the graph was built from.
+ *
+ * @throws When the graph was built from a config file and its `eco.config.mjs` is missing.
+ */
 function resolveRunningServerBundleConfigPath(graph: ServerGraph | undefined): string | undefined {
 	if (!graph) return undefined;
 	const candidate = path.join(graph.dir, EMITTED_ECO_CONFIG_FILENAME);
-	return fileSystem.exists(candidate) ? candidate : undefined;
+	if (fileSystem.exists(candidate)) return candidate;
+	if (graph.sourceConfig) {
+		throw new Error(`The server graph config ${candidate} is missing. Run \`ecopages build\` again.`);
+	}
+	return undefined;
 }
 
 /**
@@ -103,25 +115,28 @@ export function namesConfigFile(configFile: string, cwd: string, config: string 
 
 /**
  * Whether `named`, resolved against `cwd`, names a config of `graph`: its own `eco.config.mjs`, which the CLI and
- * in-graph loaders pass, also as `ecopages start` named it ({@link ServerGraph.deployment}), the source config it was built from, or a path of that config the build recorded.
+ * in-graph loaders pass, the source config it was built from, or a path of that config the build recorded.
  *
  * @remarks
- * The paths are compared as written, never by reading a file: a production start passes the graph's own config, and
- * the source config is a file of the build machine, which a start must not read. The build records the path the CLI
- * was given beside the real file ({@link ServerGraph.sourceConfigAliases}), so a config reached through a link is
- * named either way, in the build as at start.
+ * The source config is compared as written, never by reading a file: it is a file of the build machine, which a
+ * start must not read. The build records the path the CLI was given beside the real file
+ * ({@link ServerGraph.sourceConfigAliases}), so a config reached through a link is named either way, in the build as
+ * at start. The graph's own config is compared by real path, since the graph's folder is its real path and a start
+ * may name it through a link to the build output, as `ecopages start` does for a `dist` that links elsewhere.
  */
 export function namesGraphConfig(named: string, cwd: string, graph: ServerGraph): boolean {
 	if (!graph.sourceConfig) return true;
 	const resolved = path.resolve(cwd, named);
-	const launched =
-		graph.deployment && path.join(graph.deployment.distDir, SERVER_BUNDLE_DIR, EMITTED_ECO_CONFIG_FILENAME);
-	return [
-		path.join(graph.dir, EMITTED_ECO_CONFIG_FILENAME),
-		launched,
-		graph.sourceConfig,
-		...(graph.sourceConfigAliases ?? []),
-	].includes(resolved);
+	if ([graph.sourceConfig, ...(graph.sourceConfigAliases ?? [])].includes(resolved)) return true;
+	return namesEmittedConfig(resolved, graph);
+}
+
+/** Whether the absolute path `file` is the `eco.config.mjs` of `graph`, reached directly or through a link. */
+function namesEmittedConfig(file: string, graph: ServerGraph): boolean {
+	const emitted = path.join(graph.dir, EMITTED_ECO_CONFIG_FILENAME);
+	if (file === emitted) return true;
+	if (path.basename(file) !== EMITTED_ECO_CONFIG_FILENAME || !fileSystem.exists(file)) return false;
+	return fileSystem.exists(emitted) && fileSystem.realpath(file) === fileSystem.realpath(emitted);
 }
 
 /**

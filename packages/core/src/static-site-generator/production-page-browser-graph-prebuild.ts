@@ -24,6 +24,8 @@ import {
 } from '../html-pages/html-page-module-scripts.ts';
 import { isBundleableScript } from '../assets/asset-processing-service/bundleable-script.ts';
 import { resolveIntegrationDependencies } from '../build/app-build-manifest-runtime.ts';
+import { readProductionRouteList, recordedRouteSourceKeys } from '../build/production-route-list.ts';
+import { loadProductionServerModules } from '../build/server/server-modules-manifest.ts';
 
 /**
  * Returns whether production should reuse prebuilt Page Browser Graphs.
@@ -146,6 +148,19 @@ function collectIntegrationScriptPlans(appConfig: EcoPagesAppConfig): GroupedGra
 }
 
 /**
+ * The source keys the build recorded on its route and template records, by path relative to the root, so a sealed
+ * start keys those modules without reading the source folder, which may be gone or lie beside the root.
+ */
+function recordedModuleKeys(appConfig: EcoPagesAppConfig): Record<string, string> {
+	const list = readProductionRouteList(appConfig);
+	const templates = Object.values(loadProductionServerModules(appConfig)?.templates ?? {});
+	return {
+		...(list ? recordedRouteSourceKeys(list) : {}),
+		...Object.fromEntries(templates.map((template) => [template.filePath, template.sourceKey])),
+	};
+}
+
+/**
  * Restores the app-wide browser build `ecopages build` recorded in the asset ledger.
  *
  * @remarks
@@ -171,7 +186,11 @@ export async function restoreProductionBrowserBuild(
 	if (options.seal) {
 		const runtime = requireAppRuntime(appConfig);
 		runtime.processedAssets.seal();
-		runtime.sourceKeys.seal({ declared: restored.declaredKeys, paths: restored.pathKeys });
+		runtime.sourceKeys.seal({
+			declared: restored.declaredKeys,
+			paths: restored.pathKeys,
+			files: recordedModuleKeys(appConfig),
+		});
 	}
 	return true;
 }

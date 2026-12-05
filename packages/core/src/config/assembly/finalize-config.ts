@@ -22,7 +22,7 @@ import { assertResponseHeaderRules } from '../../adapters/shared/http/response-h
 import { collectConfigModuleFiles, toProjectPath } from '../config-module-files.ts';
 import { DEFAULT_ECO_CONFIG_FILENAME, resolveUserConfigRootDir } from '../resolve-eco-config-path.ts';
 import type { ConfigModuleSource, EcoPagesUserConfig, FinalizeEcoPagesConfigOptions } from '../user-config-types.ts';
-import { readProductionServerTemplates } from '../../build/server/server-modules-manifest.ts';
+import { readProductionServerTemplates, type RecordedTemplate } from '../../build/server/server-modules-manifest.ts';
 import { findStylesheetProcessor } from '../../plugins/stylesheet-kinds.ts';
 import { CLIENT_OUTPUT_DIR, SERVER_BUNDLE_DIR } from '../../utils/resolve-entry-file.ts';
 import { DEFAULT_PAGES_DIR } from '../../router/server/pages-dir.ts';
@@ -122,32 +122,6 @@ function resolveEmittedConfigRootDir(
 		return cwd;
 	}
 	return rootDir;
-}
-
-/**
- * The app root, directories and config path of a config: the deploy `ecopages start` announced
- * (`FinalizeEcoPagesConfigOptions.deployment`) when there is one, or else the config's own, rebased for an emitted
- * config ({@link resolveEmittedConfigRootDir}).
- */
-function resolveRootAndDirectories(
-	userConfig: EcoPagesUserConfig,
-	options: FinalizeEcoPagesConfigOptions,
-	cwd: string,
-) {
-	const { deployment } = options;
-	const configured = resolveDirectories(userConfig);
-	const directories = deployment
-		? { ...configured, distDir: path.relative(deployment.rootDir, deployment.distDir) }
-		: configured;
-	const rootDir = deployment?.rootDir ?? resolveUserConfigRootDir(userConfig.rootDir, cwd);
-	const configFilePath = options.configFilePath
-		? path.resolve(cwd, options.configFilePath)
-		: path.join(rootDir, DEFAULT_ECO_CONFIG_FILENAME);
-	return {
-		rootDir: deployment ? rootDir : resolveEmittedConfigRootDir(rootDir, configFilePath, directories.distDir, cwd),
-		directories,
-		configFilePath,
-	};
 }
 
 /** An empty string keeps the default, as an omitted field does. */
@@ -278,12 +252,12 @@ function resolveSemanticTemplatePath(
 	basename: string,
 	extensions: string[],
 	rootDir: string,
-	recorded: Readonly<Record<string, string>> | undefined,
+	recorded: Readonly<Record<string, RecordedTemplate>> | undefined,
 ): string {
 	const candidates = extensions.map((extension) => path.join(dirPath, `${basename}${extension}`));
 	if (recorded) {
-		const recordedPath = recorded[basename];
-		return recordedPath === undefined ? candidates[0]! : path.resolve(rootDir, recordedPath);
+		const template = recorded[basename];
+		return template === undefined ? candidates[0]! : path.resolve(rootDir, template.filePath);
 	}
 	const matches = candidates.filter((candidate) => fileSystem.exists(candidate));
 	invariant(matches.length <= 1, `Multiple ${basename} templates found: ${matches.join(', ')}`);
@@ -422,7 +396,12 @@ export async function finalizeEcoPagesConfig(
 
 	try {
 		const cwd = options.cwd ?? path.cwd();
-		const { rootDir, directories, configFilePath } = resolveRootAndDirectories(userConfig, options, cwd);
+		const directories = resolveDirectories(userConfig);
+		let rootDir = resolveUserConfigRootDir(userConfig.rootDir, cwd);
+		const configFilePath = options.configFilePath
+			? path.resolve(cwd, options.configFilePath)
+			: path.join(rootDir, DEFAULT_ECO_CONFIG_FILENAME);
+		rootDir = resolveEmittedConfigRootDir(rootDir, configFilePath, directories.distDir, cwd);
 		if (userConfig.headers !== undefined) assertResponseHeaderRules(userConfig.headers);
 		assertMaxRequestBodySize(userConfig.maxRequestBodySize);
 		assertAllowedHosts(userConfig.allowedHosts);

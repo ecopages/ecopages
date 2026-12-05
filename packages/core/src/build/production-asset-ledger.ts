@@ -20,7 +20,7 @@ const LEGACY_BROWSER_CLIENT_MANIFEST_FILENAME = 'browser-client-manifest.json';
  * Paths are relative to the app root with POSIX separators, and sources, the keys of the HTML module-script URLs
  * included, are source keys (`SourceKeys`), so the file serves a build moved to another folder, at any depth, or
  * to another platform. Version 8 records the packaged Dependencies of each dependency list and the keys of project
- * paths reached through a symlink (`pathKeys`); version 7 named each output's sources by key (`sourceKey`,
+ * paths reached through a symlink and of paths outside the root in no installed package (`pathKeys`); version 7 named each output's sources by key (`sourceKey`,
  * `bundledSourceKeys`), version 6 named them by path, and version 5 climbed out of the root.
  */
 export type ProductionAssetLedgerFile = SerializedProcessedAssetLedger & {
@@ -29,7 +29,7 @@ export type ProductionAssetLedgerFile = SerializedProcessedAssetLedger & {
 	htmlPageModuleScriptUrls: Record<string, string>;
 	/** The declared keys key arithmetic would not give (`SourceKeys.declaredKeys`), so a sealed start reads no file. */
 	declaredKeys: Record<string, Record<string, string>>;
-	/** The project path keys key arithmetic would not give (`SourceKeys.pathKeys`), so a sealed start reads no file. */
+	/** The path keys a sealed start could not compute without the source tree (`SourceKeys.pathKeys`). */
 	pathKeys: Record<string, string>;
 };
 

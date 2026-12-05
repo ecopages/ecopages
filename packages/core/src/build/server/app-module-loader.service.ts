@@ -51,7 +51,9 @@ export class AppModuleLoader implements AppModuleLoaderContract {
 
 	async importModule<T = unknown>(filePath: string): Promise<T> {
 		const runtime = requireAppRuntime(this.appConfig);
-		if (isProductionRuntime()) return await this.importFromProductionManifest<T>(this.productionKey(filePath));
+		if (isProductionRuntime()) {
+			return await this.importFromProductionManifest<T>(this.productionKey(filePath), filePath);
+		}
 		const owner = findIntegrationForFile(this.appConfig.integrations, filePath);
 		if (owner?.compilePageModule) {
 			recordPageModuleLoad(runtime.requestPipelineMetrics, 'host-loader');
@@ -74,13 +76,13 @@ export class AppModuleLoader implements AppModuleLoaderContract {
 	 * Production never compiles: a missing map entry or file is an error that names the source and says to run
 	 * `ecopages build`.
 	 */
-	private async importFromProductionManifest<T>(sourceKey: string): Promise<T> {
+	private async importFromProductionManifest<T>(sourceKey: string, filePath?: string): Promise<T> {
 		const manifest = loadProductionServerModules(this.appConfig);
 		const relativePath = manifest?.modules[sourceKey];
 		const outputPath = manifest && relativePath ? path.join(manifest.outdir, relativePath) : undefined;
 		if (!outputPath || !fileSystem.exists(outputPath)) throw missingProductionServerModuleError(sourceKey);
 		recordPageModuleLoad(requireAppRuntime(this.appConfig).requestPipelineMetrics, 'unified-graph');
-		return await importEmittedServerModule<T>(this.appConfig, sourceKey, outputPath);
+		return await importEmittedServerModule<T>(this.appConfig, sourceKey, outputPath, filePath);
 	}
 
 	/** The source key of `filePath`, or its path relative to the root to name it when it has none. */

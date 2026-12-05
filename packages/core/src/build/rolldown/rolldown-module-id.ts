@@ -38,3 +38,15 @@ export function toRolldownModuleId(id: string): string {
 		? path.toNative(id)
 		: `${path.toNative(id.slice(0, suffixIndex))}${id.slice(suffixIndex)}`;
 }
+
+/**
+ * Whether `id` is a root-relative URL such as `/assets/vendors/react.js` rather than a file.
+ *
+ * @remarks
+ * Rolldown's resolver returns a Windows file with a drive, so a root-relative id there is a URL an external import
+ * keeps. On other hosts the two cannot be told apart and the id stays a path. `windows` defaults to the host and is
+ * a parameter for tests.
+ */
+export function isRootRelativeUrlId(id: string, windows: boolean = process.platform === 'win32'): boolean {
+	return windows && id.startsWith('/') && !id.startsWith('//');
+}

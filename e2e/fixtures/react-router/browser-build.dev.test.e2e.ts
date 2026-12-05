@@ -11,6 +11,13 @@ import { waitForReactHydration } from '../../utils/react-hydration';
  */
 const readBrowserBuild = (page: Page) => page.locator('meta[name="eco-browser-build"]').getAttribute('content');
 
+/**
+ * The browser's console line for a file the server refused because the document holds an earlier vendor graph. The
+ * link prefetch of `/identity` moves the graph while `/identity/provider` is still loading scripts, and the HMR socket
+ * that would reload the document is held back here.
+ */
+const OUTDATED_REFUSAL = /status of 409/u;
+
 const countDocumentLoads = (page: Page) => {
 	const loads = { count: 0 };
 	page.on('load', () => {
@@ -53,7 +60,7 @@ test('a soft navigation to a page of a newer browser build becomes a full naviga
 	const errors: string[] = [];
 	page.on('pageerror', (error) => errors.push(error.message));
 	page.on('console', (message) => {
-		if (message.type() === 'error') errors.push(message.text());
+		if (message.type() === 'error' && !OUTDATED_REFUSAL.test(message.text())) errors.push(message.text());
 	});
 
 	await page.goto('/identity/provider');

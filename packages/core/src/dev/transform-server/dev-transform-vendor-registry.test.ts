@@ -160,7 +160,7 @@ describe('DevTransformVendorRegistry', () => {
 		const coreClientUrl = await registry.resolveVendorUrl('@ecopages/core/client');
 
 		const routerCode = (await readVendorGraph(registry, [routerUrl])).get(routerUrl) ?? '';
-		expect(routerCode).toContain(`from "${coreClientUrl}"`);
+		expect(routerCode).toContain(`from "${coreClientUrl}?g=${registry.graphVersion}"`);
 		expect(routerCode).not.toContain('packages/core/src');
 	});
 
@@ -395,7 +395,7 @@ describe('DevTransformVendorRegistry', () => {
 		);
 		const toolbarCode = [...(await readVendorGraph(registry, [toolbarUrl])).values()].join('\n');
 
-		expect(toolbarCode).toContain(`from "${clientUrl}"`);
+		expect(toolbarCode).toContain(`from "${clientUrl}?g=${registry.graphVersion}"`);
 		expect(toolbarCode).toContain('__ECO_DEV_MANIFEST__');
 		expect(toolbarCode).not.toContain('navigation-coordinator');
 		const coreFiles = await readVendorGraph(registry, [clientUrl]);

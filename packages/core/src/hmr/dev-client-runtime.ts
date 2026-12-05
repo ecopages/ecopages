@@ -1,4 +1,5 @@
 import { BROWSER_BUILD_META } from '../client/navigation-attributes.ts';
+import { stampGraphVersionUrls } from './graph-version-urls.ts';
 
 function insertDevClientScripts(html: string, scripts: string): string {
 	const headStart = /<head(?:\s[^>]*)?>/i;
@@ -20,12 +21,13 @@ function insertDevClientScripts(html: string, scripts: string): string {
  * so the HMR client and the routers know which vendor build the page was rendered against. Module scripts run in
  * document order, so in a document with a `<head>`, as every Page's Html shell has, the runtimes run before the
  * page's scripts: the HMR client asks the navigation runtime to preserve reload state before a page script changes
- * the markup the router records. In a document without one they come last, after the page's scripts.
+ * the markup the router records. In a document without one they come last, after the page's scripts. The version
+ * is also named on every dev module and vendor entry URL of the document; see {@link stampGraphVersionUrls}.
  */
 export async function injectDevClientRuntimes(
 	response: Response,
 	runtimeUrls: readonly string[],
-	options: { browserBuildId?: string } = {},
+	options: { browserBuildId?: string; isVendorEntry?: (pathname: string) => boolean } = {},
 ): Promise<Response> {
 	if ((runtimeUrls.length === 0 && options.browserBuildId === undefined) || response.body === null) {
 		return response;
@@ -46,9 +48,15 @@ export async function injectDevClientRuntimes(
 			.filter((script) => !html.includes(script))
 			.join('');
 
-	return new Response(scripts ? insertDevClientScripts(html, scripts) : html, {
-		status: response.status,
-		statusText: response.statusText,
-		headers,
-	});
+	const document = scripts ? insertDevClientScripts(html, scripts) : html;
+	return new Response(
+		options.browserBuildId === undefined
+			? document
+			: stampGraphVersionUrls(document, options.browserBuildId, options.isVendorEntry ?? (() => false)),
+		{
+			status: response.status,
+			statusText: response.statusText,
+			headers,
+		},
+	);
 }

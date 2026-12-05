@@ -14,7 +14,7 @@ const tempRoots: string[] = [];
 
 /** Compiles a module and rewrites its imports, which is what the dev server serves. */
 async function transpile(bundler: DevTransformBundler, sourcePath: string) {
-	return bundler.rewriteCompiledModule(sourcePath, await bundler.compileModule(sourcePath));
+	return bundler.rewriteCompiledModule(sourcePath, await bundler.compileModule(sourcePath), 'graph.1');
 }
 
 function createTempRoot(prefix: string): string {
@@ -205,7 +205,7 @@ describe('DevTransformBundler', () => {
 
 				expect(result.code).toMatch(
 					new RegExp(
-						`new URL\\(["']${DEV_TRANSFORM_URL_PREFIX}/components/workers/echo\\.worker\\.js\\?v=[0-9a-f]+["'], import\\.meta\\.url\\)`,
+						`new URL\\(["']${DEV_TRANSFORM_URL_PREFIX}/components/workers/echo\\.worker\\.js\\?v=[0-9a-f]+&g=graph\\.1["'], import\\.meta\\.url\\)`,
 					),
 				);
 				expect(result.code).not.toContain('echo.worker.ts');

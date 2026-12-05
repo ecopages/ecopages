@@ -7,6 +7,7 @@ import {
 	projectModuleCandidates,
 	resolveProjectModulePath,
 } from '../../plugins/tsconfig-import-resolver.ts';
+import { withGraphVersion } from '../../hmr/hmr-asset-paths.ts';
 import { resolveDevTransformModuleUrl } from './dev-transform-url.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import {
@@ -140,6 +141,8 @@ type RewriteModuleImportsOptions = {
 	extraModuleRoots?: readonly string[];
 	resolveVendorImport: (specifier: string) => Promise<VendorImport>;
 	moduleVersion?: ModuleVersion;
+	/** The vendor graph version every URL of the module is written for; see {@link withGraphVersion}. */
+	graphVersion: string;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -255,6 +258,9 @@ function resolveImportTarget(
  * Rewrites static and dynamic import specifiers and module Worker URLs to dev-transform or vendor URLs.
  *
  * @remarks
+ * Every URL names the vendor graph version it is written for, so the server can refuse a request of a document
+ * that holds files of an earlier graph instead of serving it a file of the new one.
+ *
  * The sites and their targets come from {@link readBrowserImports}. A project specifier with an `eco-variant`
  * query keeps it on its URL, so the server compiles that module variant. A Worker URL stays an argument of
  * `new URL(..., import.meta.url)`; an absolute path resolves against the page origin. A Worker URL that is not a
@@ -277,11 +283,14 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 	for (const url of unbundledWorkers) appLogger.warn(formatUnbundledWorkerWarning(url, normalizedSource));
 
 	const moduleUrl = (resolvedPath: string) =>
-		resolveVersionedDevTransformModuleUrl(
-			options.srcDir,
-			resolvedPath,
-			options.extraModuleRoots,
-			options.moduleVersion,
+		withGraphVersion(
+			resolveVersionedDevTransformModuleUrl(
+				options.srcDir,
+				resolvedPath,
+				options.extraModuleRoots,
+				options.moduleVersion,
+			),
+			options.graphVersion,
 		);
 	const edits: ImportEdit[] = workers.map(({ url, path: workerPath }) => {
 		dependencies.add(workerPath);
@@ -292,7 +301,7 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 			if (!target) return undefined;
 			if (target.kind === 'vendor') {
 				const vendor = await options.resolveVendorImport(target.specifier);
-				return { specifier: vendor.url, commonJs: vendor.commonJs };
+				return { specifier: withGraphVersion(vendor.url, options.graphVersion), commonJs: vendor.commonJs };
 			}
 			dependencies.add(target.path);
 			const variant = target.variant ? `&eco-variant=${target.variant}` : '';

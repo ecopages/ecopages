@@ -124,6 +124,7 @@ interface HMRPayload {
 				importModule: (url) => import(/* @vite-ignore */ url),
 				waitForSettled: async () => waitForNavigationToSettle(navigationRuntime),
 				reloadPage,
+				graphVersion: readBrowserBuild(document),
 			},
 			timestamp,
 			fallback &&

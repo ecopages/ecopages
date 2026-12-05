@@ -23,6 +23,25 @@ describe('resolveActiveModuleUrl', () => {
 });
 
 describe('applyModuleUpdate', () => {
+	it('names the vendor graph version of the document on the URL a handler imports', async () => {
+		const handler = vi.fn(async () => undefined);
+
+		await applyModuleUpdate(
+			`${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js`,
+			{
+				getHandlers: () => [handler],
+				reloadCurrentPage: vi.fn(async () => true),
+				importModule: vi.fn(async () => ({})),
+				waitForSettled: async () => undefined,
+				reloadPage: vi.fn(async () => undefined),
+				graphVersion: 'p.2',
+			},
+			99,
+		);
+
+		expect(handler).toHaveBeenCalledWith(`${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js?t=99&g=p.2`);
+	});
+
 	it('invokes registered handlers for dev transform modules', async () => {
 		const handler = vi.fn(async () => undefined);
 		const reloadCurrentPage = vi.fn(async () => true);

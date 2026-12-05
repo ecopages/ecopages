@@ -9,6 +9,8 @@ export type ApplyModuleUpdateContext = {
 	importModule: (url: string) => Promise<unknown>;
 	waitForSettled: () => Promise<void>;
 	reloadPage: () => Promise<void>;
+	/** The vendor graph version of the document, which the update URL names so the server can refuse a stale one. */
+	graphVersion?: string | null;
 };
 
 export function resolveActiveModuleUrl(handlerPaths: readonly string[], pageModule?: string): string | undefined {
@@ -48,7 +50,7 @@ export async function applyModuleUpdate(
 	applyFallback?: () => Promise<void>,
 ): Promise<void> {
 	const basePath = stripModuleUrlQuery(path);
-	const url = withModuleCacheBust(basePath, timestamp);
+	const url = withModuleCacheBust(basePath, timestamp, context.graphVersion);
 
 	await context.waitForSettled();
 

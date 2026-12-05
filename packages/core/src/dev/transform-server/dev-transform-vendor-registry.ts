@@ -25,7 +25,8 @@ import {
 	RUNTIME_PIN_ENTRY_NAME,
 	RUNTIME_PIN_SPECIFIER,
 } from './dev-transform-vendor-pin.ts';
-import { createVendorResponse } from './dev-transform-vendor-response.ts';
+import { GRAPH_VERSION_PARAM, stripModuleUrlQuery } from '../../hmr/hmr-asset-paths.ts';
+import { createOutdatedGraphResponse, createVendorResponse } from './dev-transform-vendor-response.ts';
 import { DevState } from './dev-state.ts';
 import type { VendorImport } from './dev-transform-import-rewriter.ts';
 import type { DevTransformVendorEntries } from '../../types/dev-transform-types.ts';
@@ -137,6 +138,15 @@ type VendorOutputLookup = { build: VendorGraphBuild; url: string; content: strin
 
 const BROWSER_FIRST_PACKAGE = '@ecopages/core';
 const BROWSER_FIRST_SPECIFIER = new RegExp(`^${escapeRegExp(BROWSER_FIRST_PACKAGE)}(?:/|$)`, 'u');
+/**
+ * Stands for the vendor graph version in the URL of a browser-first entry that a module-first output imports.
+ *
+ * @remarks
+ * The version changes whenever a build moves a file, so a version written into an output would change the output.
+ * The token keeps the output as it is and the server replaces it with the version of the request it answers.
+ */
+const GRAPH_VERSION_TOKEN = '__ECO_GRAPH_VERSION__';
+
 const CORE_PACKAGE = publishedEcopagesPackageIdentityOf(path.fromFileUrl(import.meta.url));
 
 function getVendorGraphKey(specifier: string): VendorGraphKey {
@@ -312,9 +322,17 @@ export class DevTransformVendorRegistry {
 	 * content `ETag`, so browsers revalidate each load and get `304` while `ifNoneMatch` still matches the
 	 * in-memory output.
 	 */
-	async tryHandleVendorRequest(pathname: string, ifNoneMatch?: string | null): Promise<Response | null> {
+	async tryHandleVendorRequest(
+		pathname: string,
+		ifNoneMatch?: string | null,
+		requestedVersion?: string | null,
+	): Promise<Response | null> {
 		if (!pathname.startsWith(`/${RESOLVED_ASSETS_VENDORS_DIR}/`)) {
 			return null;
+		}
+
+		if (requestedVersion != null && requestedVersion !== this.graphVersion) {
+			return createOutdatedGraphResponse();
 		}
 
 		if (this.toolbarSuspension && this.isToolbarEntryUrl(pathname)) {
@@ -336,7 +354,7 @@ export class DevTransformVendorRegistry {
 			});
 		}
 
-		return createVendorResponse(found.url, found.content, ifNoneMatch);
+		return createVendorResponse(found.url, this.stampGraphVersion(found.content), ifNoneMatch);
 	}
 
 	/**
@@ -363,6 +381,10 @@ export class DevTransformVendorRegistry {
 	}
 
 	/** Whether `url` is the Dev Toolbar entry, whose failure leaves the app working. */
+	isEntryUrl(url: string): boolean {
+		return this.entriesByUrl.has(url);
+	}
+
 	isToolbarEntryUrl(url: string): boolean {
 		const known = this.entriesByUrl.get(url);
 		return known !== undefined && known.entry.entryPath === this.toolbarEntryPath;
@@ -842,7 +864,8 @@ export class DevTransformVendorRegistry {
 	}
 
 	private findModulePackage(moduleId: string): ReturnType<typeof publishedEcopagesPackageIdentityOf> {
-		const file = this.entriesByUrl.get(moduleId)?.entry.entryPath ?? fileFromRolldownModuleId(moduleId);
+		const file =
+			this.entriesByUrl.get(stripModuleUrlQuery(moduleId))?.entry.entryPath ?? fileFromRolldownModuleId(moduleId);
 		if (!file) return undefined;
 		return publishedEcopagesPackageIdentityOf(fileSystem.exists(file) ? fileSystem.realpath(file) : file);
 	}
@@ -902,7 +925,9 @@ export class DevTransformVendorRegistry {
 	 * A package such as a router imports core's browser modules. Bundled into the module-first graph, they would
 	 * be a second copy next to the browser-first one that Pages import, and would move between that graph's chunks
 	 * as other packages that import them arrive. The import becomes the entry's stable URL instead, which a browser
-	 * request then builds like any other entry.
+	 * request then builds like any other entry. The URL carries the graph version token, which
+	 * {@link DevTransformVendorRegistry.tryHandleVendorRequest} fills in when the file is served: the build output stays
+	 * the same from one graph version to the next, and the file's imports still name the version of the document.
 	 */
 	private createBrowserFirstImportsPlugin(): EcoBuildPlugin {
 		return {
@@ -915,7 +940,8 @@ export class DevTransformVendorRegistry {
 							: this.rootResolveDir;
 					const resolved = resolveBarePackageBrowserEntry(this.appConfig.rootDir, args.path, resolveDir);
 					if (!resolved) return undefined;
-					return { path: this.addEntry(args.path, resolveDir, resolved.path).entry.url, external: true };
+					const { url } = this.addEntry(args.path, resolveDir, resolved.path).entry;
+					return { path: `${url}?${GRAPH_VERSION_PARAM}=${GRAPH_VERSION_TOKEN}`, external: true };
 				});
 			},
 		};
@@ -973,6 +999,13 @@ export class DevTransformVendorRegistry {
 			outputs.set(`/${RESOLVED_ASSETS_VENDORS_DIR}/${relative}`, output.content);
 		}
 		return outputs;
+	}
+
+	/** `content` with the graph version token of its imports filled in; see {@link GRAPH_VERSION_TOKEN}. */
+	private stampGraphVersion(content: string): string {
+		return content.includes(GRAPH_VERSION_TOKEN)
+			? content.replaceAll(GRAPH_VERSION_TOKEN, this.graphVersion)
+			: content;
 	}
 
 	private async findOutput(url: string): Promise<VendorOutputLookup> {

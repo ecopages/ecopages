@@ -55,7 +55,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 		assert.equal('rewriteModuleImports' in manager, false);
 		assert.equal('getResolvedScriptOutput' in manager, false);
 		const url = await manager.resolveModuleUrl('boot-lib', path.join(rootDir, 'package.json'));
-		assert.match(url, /^\/assets\/vendors\/boot-lib\.[0-9a-f]+\.js$/u);
+		assert.match(url, /^\/assets\/vendors\/boot-lib\.[0-9a-f]+\.js\?g=[\w.]+$/u);
 		const importerUrl = await manager.registerEntrypoint(importer);
 		const served = await manager.tryHandleDevClientRequest(new Request(`http://localhost${importerUrl}`));
 		const code = (await served?.text()) ?? '';
@@ -463,6 +463,25 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 			assert.equal(body.match(/<script type="module" /gu)?.length, 1);
 		});
 
+		test('names the current vendor graph version on every dev module URL of a page, whatever version its render wrote', async () => {
+			const rootDir = createTempRoot('ecopages-hmr-contract-stamp-page');
+			fs.writeFileSync(path.join(rootDir, 'package.json'), '{"name":"app","type":"module"}');
+			const { manager } = await create(await finalizeEcoPagesConfig({ rootDir }));
+			manager.setEnabled(true);
+			assert.equal(await manager.ensureRuntimeReady(), true);
+
+			const html = await (
+				await manager.injectDevClientRuntimes(
+					new Response(
+						'<html><head></head><script src="/assets/__eco_dev__/a.js?v=abc&g=stale.0"></script></html>',
+					),
+				)
+			).text();
+
+			assert.ok(html.includes(`/assets/__eco_dev__/a.js?v=abc&g=${manager.getBrowserBuildId()}"`), html);
+			assert.ok(!html.includes('stale.0'), html);
+		});
+
 		test('injects the toolbar at its new URL after an install moves its entry', async () => {
 			const rootDir = createTempRoot('ecopages-hmr-contract-toolbar-moved');
 			fs.writeFileSync(path.join(rootDir, 'package.json'), '{"name":"app","type":"module"}');
@@ -528,11 +547,15 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 			assert.doesNotMatch(body, /toolbar-fixture/);
 			assert.match(body, /hmr-runtime\./);
 			await page();
-			assert.equal(errorSpy.mock.calls.filter((call) => /Dev Toolbar is off/.test(call.join(' '))).length, 1);
+			assert.equal(errorSpy.mock.calls.filter((call) => /Dev Toolbar/.test(call.join(' '))).length, 1);
 			const served = await manager.tryHandleDevClientRequest(new Request(`http://localhost${appUrl}`));
 			assert.equal(served?.status, 200);
-			const stale = await manager.tryHandleDevClientRequest(new Request(`http://localhost${toolbarUrl}`));
+			const stale = await manager.tryHandleDevClientRequest(
+				new Request(`http://localhost${toolbarUrl.split('?')[0]}`),
+			);
 			assert.equal(stale?.status, 500);
+			const outdated = await manager.tryHandleDevClientRequest(new Request(`http://localhost${toolbarUrl}`));
+			assert.equal(outdated?.status, 409);
 			const sent: string[] = [];
 			manager.greetClient({ send: (payload) => sent.push(payload) }, null);
 			assert.deepEqual(sent, []);

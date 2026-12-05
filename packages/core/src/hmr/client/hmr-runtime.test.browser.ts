@@ -88,7 +88,7 @@ it('uses the active Page module published to the Browser Runtime for HMR reloads
 		await vi.waitFor(() =>
 			expect(reloadCurrentPage).toHaveBeenNthCalledWith(2, {
 				clearCache: false,
-				moduleUrl: '/assets/__eco_dev__/page.js?t=5',
+				moduleUrl: '/assets/__eco_dev__/page.js?t=5&g=a1b2.3',
 			}),
 		);
 	} finally {
@@ -152,7 +152,7 @@ it('applies the fallback events of an update the module declines', async () => {
 			fallback: [{ type: 'update', path: '/assets/__eco_dev__/page.js', timestamp: 2 }],
 		});
 
-		await vi.waitFor(() => expect(pageHandler).toHaveBeenCalledWith('/assets/__eco_dev__/page.js?t=2'));
+		await vi.waitFor(() => expect(pageHandler).toHaveBeenCalledWith('/assets/__eco_dev__/page.js?t=2&g=a1b2.3'));
 	} finally {
 		unregisterComponent();
 		unregisterPage();

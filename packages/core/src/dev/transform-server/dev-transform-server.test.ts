@@ -102,6 +102,109 @@ describe('DevTransformServer', () => {
 		expect(await stable.text()).toContain('/assets/vendors/');
 	});
 
+	describe('a document of an earlier vendor graph', () => {
+		async function createMovedGraph() {
+			const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-graph-generation')));
+			fs.writeFileSync(path.join(rootDir, 'package.json'), JSON.stringify({ name: 'app', type: 'module' }));
+			const lib = path.join(rootDir, 'node_modules', 'chunked-lib');
+			fs.mkdirSync(lib, { recursive: true });
+			fs.writeFileSync(
+				path.join(lib, 'package.json'),
+				JSON.stringify({
+					name: 'chunked-lib',
+					version: '1.0.0',
+					type: 'module',
+					exports: { '.': './index.js', './hooks': './hooks.js' },
+				}),
+			);
+			fs.writeFileSync(
+				path.join(lib, 'shared.js'),
+				"export const context = { marker: 'chunked-shared-code' };\n",
+			);
+			fs.writeFileSync(
+				path.join(lib, 'index.js'),
+				"import { context } from './shared.js';\nexport const providerContext = context;\n",
+			);
+			fs.writeFileSync(
+				path.join(lib, 'hooks.js'),
+				"import { context } from './shared.js';\nexport const hookContext = context;\n",
+			);
+			const first = path.join(rootDir, 'src/first.script.ts');
+			const second = path.join(rootDir, 'src/second.script.ts');
+			const helper = path.join(rootDir, 'src/helper.ts');
+			fileSystem.write(helper, 'export const helper = 1;');
+			fileSystem.write(
+				first,
+				"import { helper } from './helper.ts';\nexport { providerContext } from 'chunked-lib';\nexport { helper };",
+			);
+			fileSystem.write(second, "export { hookContext } from 'chunked-lib/hooks';");
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+			const request = (url: string) => server.tryHandleRequest(new Request(`http://localhost${url}`));
+			const firstUrl = server.registerModule(first);
+			const secondUrl = server.registerModule(second);
+			const firstResponse = (await request(firstUrl))!;
+			const oldVersion = server.getVendorGraphVersion();
+			const firstCode = await firstResponse.text();
+			expect((await request(secondUrl))!.status).toBe(409);
+			expect(server.getVendorGraphVersion()).not.toBe(oldVersion);
+			return { server, request, firstUrl, secondUrl, firstCode, oldVersion };
+		}
+
+		it('stamps every module and vendor URL a served module imports with the graph version it was served at', async () => {
+			const rootDir = createTempRoot('dev-transform-graph-stamp');
+			const script = path.join(rootDir, 'src/example.script.ts');
+			fileSystem.write(path.join(rootDir, 'src/helper.ts'), 'export const helper = 1;');
+			fileSystem.write(
+				script,
+				"import { helper } from './helper.ts';\nexport { helper };\nexport const lazy = () => import('./helper.ts');",
+			);
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+
+			const code = await (await server.tryHandleRequest(
+				new Request(`http://localhost${server.registerModule(script)}`),
+			))!.text();
+
+			const version = server.getVendorGraphVersion();
+			const specifiers = [...code.matchAll(/from "([^"]+)"|import\("([^"]+)"\)/gu)].map(
+				(match) => match[1] ?? match[2],
+			);
+			expect(specifiers.length).toBe(2);
+			for (const specifier of specifiers)
+				expect(new URL(specifier, 'http://localhost').searchParams.get('g')).toBe(version);
+		});
+
+		it('refuses a dynamic import of a module after the graph moved', async () => {
+			const { request, firstUrl, oldVersion } = await createMovedGraph();
+
+			const stale = (await request(`${firstUrl}?g=${oldVersion}`))!;
+
+			expect(stale.status).toBe(409);
+			expect(await stale.text()).not.toContain('/assets/vendors/');
+		});
+
+		it('refuses a vendor file that a module served before the move imports', async () => {
+			const { request, firstCode } = await createMovedGraph();
+			const vendorUrl = /"(\/assets\/vendors\/[^"]+)"/u.exec(firstCode)?.[1];
+			expect(vendorUrl).toBeDefined();
+
+			expect((await request(vendorUrl!))!.status).toBe(409);
+		});
+
+		it('serves a module and its vendor files to a document of the current graph', async () => {
+			const { server, request, secondUrl } = await createMovedGraph();
+			const version = server.getVendorGraphVersion();
+
+			const current = (await request(`${secondUrl}?g=${version}`))!;
+			const code = await current.text();
+			expect(current.status).toBe(200);
+			const vendorUrl = /"(\/assets\/vendors\/[^"]+)"/u.exec(code)?.[1];
+			expect(vendorUrl).toContain(`g=${version}`);
+			expect((await request(vendorUrl!))!.status).toBe(200);
+		});
+	});
+
 	it('serves versioned JSON imports with the browser build’s default and named exports', async () => {
 		const rootDir = createTempRoot('dev-transform-json');
 		const script = path.join(rootDir, 'src/example.script.ts');

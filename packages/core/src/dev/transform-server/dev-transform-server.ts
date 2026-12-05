@@ -10,9 +10,11 @@ import { clearProjectModuleResolverCaches } from '../../plugins/tsconfig-import-
 import { collectImportSites } from './dev-transform-import-rewriter.ts';
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
 import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
+import { createOutdatedGraphResponse } from './dev-transform-vendor-response.ts';
 import { DevTransformInstallStamp } from './dev-transform-install-stamp.ts';
 import { getStylesheetKinds, type StylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
 import { RESOLVED_ASSETS_DIR } from '../../constants.ts';
+import { GRAPH_VERSION_PARAM } from '../../hmr/hmr-asset-paths.ts';
 import { compileStylesheetModule } from '../../assets/asset-processing-service/processors/stylesheet/stylesheet-module.ts';
 import { resolveWorkspacePackageWatchRoots } from '../../watchers/workspace-package-watch-roots.ts';
 import { resolveDevTransformModuleSourcePath, resolveDevTransformModuleUrl } from './dev-transform-url.ts';
@@ -70,9 +72,13 @@ export class DevTransformServer {
 	 *
 	 * @remarks
 	 * A rewrite that rejected is not kept: it fails on a vendor build, whose failure can pass while the compile
-	 * stays current, so the next request rewrites again.
+	 * stays current, so the next request rewrites again. The URLs of a rewrite name the vendor graph version it was
+	 * written for, so a module is rewritten again when the graph moves to a new version.
 	 */
-	private readonly served = new WeakMap<BrowserModule, Promise<DevTransformBundleResult>>();
+	private readonly served = new WeakMap<
+		BrowserModule,
+		{ version: string; result: Promise<DevTransformBundleResult> }
+	>();
 	/**
 	 * The module each source last compiled to, by cache key.
 	 *
@@ -81,7 +87,7 @@ export class DevTransformServer {
 	 * page, and the next save that compiles replaces it. A module that never compiled answers `500`. The server only
 	 * exists in `ecopages dev`, so it applies the rule of `keepsLastGoodOutput` without asking it.
 	 */
-	private readonly lastCompiled = new Map<string, string>();
+	private readonly lastCompiled = new Map<string, { version: string; code: string }>();
 	private readonly extraModuleRoots: readonly string[];
 	private readonly stylesheetKinds: StylesheetKinds;
 	private readonly installStamp: DevTransformInstallStamp;
@@ -204,8 +210,26 @@ export class DevTransformServer {
 	 * `importerPath` resolves relative imports.
 	 */
 	async rewriteImports(code: string, importerPath: string): Promise<string> {
-		const rewritten = await this.bundler.rewriteImports(code, importerPath);
-		return rewritten.code;
+		return (await this.rewriteAtStableVersion(code, importerPath)).code;
+	}
+
+	/**
+	 * Rewrites `code` for the vendor graph version it ends at, so the URLs it writes are those a document rendered
+	 * now loads.
+	 *
+	 * @remarks
+	 * A vendor build the rewrite waits for can commit a new graph version. URLs written for the version it started
+	 * at would be refused, so it rewrites again at the version it ends at.
+	 */
+	private async rewriteAtStableVersion(
+		code: string,
+		importerPath: string,
+	): Promise<{ code: string; dependencies: string[] }> {
+		for (let round = 1; ; round += 1) {
+			const version = this.vendorRegistry.graphVersion;
+			const rewritten = await this.bundler.rewriteImports(code, importerPath, version);
+			if (this.vendorRegistry.graphVersion === version || round >= FRESHNESS_ROUNDS) return rewritten;
+		}
 	}
 
 	/**
@@ -217,7 +241,7 @@ export class DevTransformServer {
 	 */
 	async resolveImportUrl(specifier: string, importerPath: string): Promise<string> {
 		const source = `import ${JSON.stringify(specifier)};`;
-		const { code } = await this.bundler.rewriteImports(source, importerPath);
+		const { code } = await this.rewriteAtStableVersion(source, importerPath);
 		const [site] = collectImportSites(parseModuleSource(importerPath, code, { lang: 'js' }).program);
 		if (!site) throw new Error(`[dev-transform] Could not resolve ${specifier} from ${importerPath}.`);
 		return site.specifier;
@@ -239,6 +263,11 @@ export class DevTransformServer {
 	/** The version of the vendor files a page rendered now loads; see {@link DevTransformVendorRegistry.graphVersion}. */
 	getVendorGraphVersion(): string {
 		return this.vendorRegistry.graphVersion;
+	}
+
+	/** Whether `pathname` is the URL of a vendor entry, as opposed to one of its chunks. */
+	isVendorEntryUrl(pathname: string): boolean {
+		return this.vendorRegistry.isEntryUrl(pathname);
 	}
 
 	/** The vendor URL of the Dev Toolbar entry now; see {@link DevTransformVendorRegistry.getToolbarUrl}. */
@@ -319,9 +348,11 @@ export class DevTransformServer {
 			this.invalidateAll();
 		}
 
+		const requestedVersion = url.searchParams.get(GRAPH_VERSION_PARAM);
 		const vendorResponse = await this.vendorRegistry.tryHandleVendorRequest(
 			url.pathname,
 			request.headers.get('If-None-Match'),
+			requestedVersion,
 		);
 		if (vendorResponse) {
 			await this.recordVendorOutcome(url.pathname, vendorResponse);
@@ -333,15 +364,26 @@ export class DevTransformServer {
 			return null;
 		}
 
+		const vendorGraphVersion = this.vendorRegistry.graphVersion;
+		if (requestedVersion !== null && requestedVersion !== vendorGraphVersion) {
+			return createOutdatedGraphResponse();
+		}
+		return this.serveModule(url, sourcePath, vendorGraphVersion);
+	}
+
+	/**
+	 * Serves the module at `sourcePath` for the vendor graph version `vendorGraphVersion`, which the response is
+	 * refused for when the graph has moved by the time the module is rewritten.
+	 */
+	private async serveModule(url: URL, sourcePath: string, vendorGraphVersion: string): Promise<Response> {
 		const variant = url.searchParams.get('eco-variant') ?? undefined;
 		startupTrace.beginDevClientTransform();
 		const startedAt = performance.now();
-		const vendorGraphVersion = this.vendorRegistry.graphVersion;
 		try {
-			const entry = await this.materialize(sourcePath, variant);
+			const entry = await this.materialize(sourcePath, variant, vendorGraphVersion);
 			this.failedSources.delete(path.resolve(sourcePath));
 			if (this.vendorRegistry.graphVersion !== vendorGraphVersion) {
-				return this.createStaleVendorGraphResponse();
+				return createOutdatedGraphResponse();
 			}
 			if (isEcopagesEnvEnabled('ECOPAGES_STARTUP_TRACE')) {
 				appLogger.debug(
@@ -361,8 +403,8 @@ export class DevTransformServer {
 			const lastCompiled = fileSystem.exists(sourcePath)
 				? this.lastCompiled.get(browserModuleKey(sourcePath, variant))
 				: undefined;
-			if (lastCompiled !== undefined) {
-				return this.createJavaScriptResponse(lastCompiled);
+			if (lastCompiled?.version === vendorGraphVersion) {
+				return this.createJavaScriptResponse(lastCompiled.code);
 			}
 			return new Response(message, {
 				status: 500,
@@ -410,24 +452,6 @@ export class DevTransformServer {
 		return path.resolve(discoveredSourcePath);
 	}
 
-	/**
-	 * What a module request gets when compiling the module moved the vendor graph to a new version.
-	 *
-	 * @remarks
-	 * The document that asked holds files of the earlier graph, and the compiled module would import files of the
-	 * new one. A Browser Runtime module such as the router can have moved into a new chunk, so evaluating the module
-	 * there would run a second copy of it. The answer is an error status, not a module: a module body cannot run
-	 * before its static imports link, so a stub that exports nothing would fail a named import first. The failed
-	 * import evaluates nothing, and the `reload` that the commit broadcast reloads the document. The compiled module
-	 * stays cached for the documents of the new graph.
-	 */
-	private createStaleVendorGraphResponse(): Response {
-		return new Response('The vendor graph moved while this module compiled; the document reloads.', {
-			status: 409,
-			headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store, must-revalidate' },
-		});
-	}
-
 	private createJavaScriptResponse(code: string): Response {
 		return new Response(code, {
 			headers: {
@@ -465,7 +489,11 @@ export class DevTransformServer {
 	 * not. Otherwise the module is served again, a bounded number of times with the event loop running
 	 * in between. A module whose source no longer exists answers `404`.
 	 */
-	private async materialize(sourcePath: string, variant?: string): Promise<{ code: string }> {
+	private async materialize(
+		sourcePath: string,
+		variant: string | undefined,
+		graphVersion: string,
+	): Promise<{ code: string }> {
 		const normalized = path.resolve(sourcePath);
 		const key = browserModuleKey(normalized, variant);
 		const isStylesheet = this.stylesheetKinds.isStylesheet(normalized);
@@ -488,10 +516,10 @@ export class DevTransformServer {
 			} else if (module.compiled) {
 				const result = isStylesheet
 					? { code: module.compiled.code }
-					: await this.rewrite(normalized, module, module.compiled);
+					: await this.rewrite(normalized, module, module.compiled, graphVersion);
 				if (isCurrent()) {
 					if (result.dependencies) this.onModuleDependencies?.(normalized, result.dependencies);
-					this.lastCompiled.set(key, result.code);
+					this.lastCompiled.set(key, { version: graphVersion, code: result.code });
 					return result;
 				}
 			}
@@ -504,16 +532,17 @@ export class DevTransformServer {
 		sourcePath: string,
 		module: BrowserModule,
 		compiled: CompiledDevModule,
+		graphVersion: string,
 	): Promise<DevTransformBundleResult> {
 		let served = this.served.get(module);
-		if (!served) {
-			const rewriting = this.bundler.rewriteCompiledModule(sourcePath, compiled);
-			served = rewriting;
-			this.served.set(module, rewriting);
+		if (served?.version !== graphVersion) {
+			const rewriting = this.bundler.rewriteCompiledModule(sourcePath, compiled, graphVersion);
+			served = { version: graphVersion, result: rewriting };
+			this.served.set(module, served);
 			rewriting.catch(() => {
-				if (this.served.get(module) === rewriting) this.served.delete(module);
+				if (this.served.get(module)?.result === rewriting) this.served.delete(module);
 			});
 		}
-		return served;
+		return served.result;
 	}
 }

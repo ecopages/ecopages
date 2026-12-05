@@ -71,7 +71,11 @@ export class DevTransformBundler {
 	 * A stylesheet import is versioned by the output the development stylesheet service last produced for it, so an
 	 * edit to one of its `@import` partials gives the importer a new URL.
 	 */
-	rewriteImports(code: string, sourcePath: string): Promise<{ code: string; dependencies: string[] }> {
+	rewriteImports(
+		code: string,
+		sourcePath: string,
+		graphVersion: string,
+	): Promise<{ code: string; dependencies: string[] }> {
 		const stylesheets = getDevelopmentStylesheetService(this.appConfig);
 		return rewriteModuleImports({
 			code,
@@ -81,6 +85,7 @@ export class DevTransformBundler {
 			extraModuleRoots: this.extraModuleRoots,
 			resolveVendorImport: (specifier) => this.vendorRegistry.resolveVendorImport(specifier, sourcePath),
 			moduleVersion: (resolvedPath) => stylesheets.version(resolvedPath),
+			graphVersion,
 		});
 	}
 
@@ -133,9 +138,13 @@ export class DevTransformBundler {
 	}
 
 	/** Rewrites the imports of a {@link compileModule} result to URLs, which is what the server serves. */
-	async rewriteCompiledModule(sourcePath: string, compiled: CompiledDevModule): Promise<DevTransformBundleResult> {
+	async rewriteCompiledModule(
+		sourcePath: string,
+		compiled: CompiledDevModule,
+		graphVersion: string,
+	): Promise<DevTransformBundleResult> {
 		const normalized = path.resolve(sourcePath);
-		const rewritten = await this.rewriteImports(compiled.code, normalized);
+		const rewritten = await this.rewriteImports(compiled.code, normalized, graphVersion);
 		return {
 			code: rewritten.code,
 			dependencies: [...new Set([...rewritten.dependencies, ...compiled.inputs.slice(1)])],

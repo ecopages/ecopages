@@ -34,3 +34,23 @@ function matchesIfNoneMatch(ifNoneMatch: string | null | undefined, etag: string
 		return trimmed === '*' || trimmed.replace(/^W\//u, '') === etag;
 	});
 }
+
+/**
+ * The answer to a request that names a vendor graph version other than the current one.
+ *
+ * @remarks
+ * The document that asked holds files of the earlier graph, and a file of the current one could load a module
+ * twice, such as a Browser Runtime that moved into another chunk. The answer is an error status, not a module: a
+ * module body cannot run before its static imports link, so a stub that exports nothing would fail a named import
+ * first, while a refused import evaluates nothing. The commit of the new graph made the HMR server tell the document
+ * to reload, and a document that connects later is told on connect. Vite answers an outdated pre-bundled dependency
+ * the same way, with `504`; `409` fits better here, because the server is not a gateway and the request conflicts
+ * with the graph it holds.
+ */
+export function createOutdatedGraphResponse(): Response {
+	return new Response('This document holds files of an earlier vendor graph; it reloads.', {
+		status: 409,
+		statusText: 'Outdated Vendor Graph',
+		headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store, must-revalidate' },
+	});
+}

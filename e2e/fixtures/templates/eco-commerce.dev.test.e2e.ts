@@ -116,7 +116,9 @@ test.describe('eco-commerce template', () => {
 			const map = JSON.parse(
 				document.querySelector('script[type="ecopages/global-injector-map"]')?.textContent ?? '{}',
 			) as Record<string, { 'on:interaction'?: { scripts: string[] } }>;
-			return Object.values(map).flatMap((trigger) => trigger['on:interaction']?.scripts ?? []);
+			return Object.values(map)
+				.flatMap((trigger) => trigger['on:interaction']?.scripts ?? [])
+				.map((script) => new URL(script, document.baseURI).pathname);
 		});
 		expect(searchScripts.length).toBeGreaterThan(0);
 		expect(requested.filter((path) => searchScripts.includes(path))).toEqual([]);
@@ -124,7 +126,7 @@ test.describe('eco-commerce template', () => {
 		let releaseScripts = () => {};
 		const held = new Promise<void>((resolve) => (releaseScripts = resolve));
 		for (const script of searchScripts) {
-			await page.route(`**${script}`, async (route) => {
+			await page.route(`**${script}*`, async (route) => {
 				await held;
 				await route.continue();
 			});

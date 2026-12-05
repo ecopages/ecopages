@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, describe, onTestFinished, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, onTestFinished, test, vi } from 'vitest';
 import { injectDevClientRuntimes } from '../../../hmr/dev-client-runtime.ts';
+import { DEV_RECOVERY_SCRIPT_URL, DEV_STALE_DOCUMENT_META } from '../../../hmr/dev-recovery-script.ts';
 import type { AppRuntime } from '../../../config/assembly/app-runtime.ts';
 import { createAppRuntime } from '../../../config/assembly/app-runtime.ts';
 import { finalizeEcoPagesConfig } from '../../../config/assembly/finalize-config.ts';
@@ -17,6 +18,12 @@ import { StringMarkupRenderer } from '../../../route-renderer/orchestration/stri
 import { RouteRegistry } from '../../../router/server/route-registry.ts';
 import { ServerRequestPipeline } from './server-request-pipeline.ts';
 import { appLogger } from '../../../global/app-logger.ts';
+import {
+	prebuildProductionPageBrowserGraphs,
+	restoreProductionBrowserBuild,
+} from '../../../static-site-generator/production-page-browser-graph-prebuild.ts';
+import { contentHash } from '../../../utils/content-hash.ts';
+import { setupAppRuntimeIntegrations } from '../../../build/app-build-manifest-runtime.ts';
 
 const tempRoots: string[] = [];
 
@@ -52,8 +59,13 @@ function createHmrAssetManager(enabled = true): IHmrManager {
 		getWatchedFiles: vi.fn(() => new Map()),
 		getRegisteredEntrypoints: vi.fn(() => new Map()),
 		tryHandleDevClientRequest: vi.fn(async () => null),
-		tryHandleAssetRequest: () => null,
-		injectDevClientRuntimes: (response: Response) => injectDevClientRuntimes(response, [HMR_CLIENT_URL]),
+		injectDevClientRuntimes: (response: Response) =>
+			injectDevClientRuntimes(response, {
+				resolveRuntimes: async () => ({ snapshot: { version: 'test.1', reset: 0 }, urls: [HMR_CLIENT_URL] }),
+				isCurrentSnapshot: () => true,
+				isVendorOutput: (pathname) => pathname === HMR_CLIENT_URL,
+				isRetiredVendorOutput: () => false,
+			}),
 		getDefaultContext: vi.fn(),
 		handleFileChanges: vi.fn(),
 		reportBuildError: vi.fn(),
@@ -196,7 +208,7 @@ test('ServerRequestPipeline injects HMR script into HTML responses in watch mode
 	const response = await adapter.handleSharedRequestForTest(new Request('http://localhost/test'), [], hmrManager);
 	const text = await response.text();
 
-	assert.ok(text.includes(`<script type="module" src="${HMR_CLIENT_URL}"></script>`));
+	assert.ok(text.includes(`<script type="module" src="${HMR_CLIENT_URL}?g=test.1" data-eco-dev></script>`));
 	assert.equal(response.headers.get('Cache-Control'), 'no-store, must-revalidate');
 });
 
@@ -241,6 +253,68 @@ test('ServerRequestPipeline keeps an HTML error response out of the browser cach
 	assert.equal(inWatch.status, 500);
 	assert.equal(await inWatch.text(), '<html><body>Error</body></html>');
 	assert.equal(inWatch.headers.get('Cache-Control'), 'no-store, must-revalidate');
+});
+
+test('ServerRequestPipeline refuses a page whose vendor script an install moved, with the error document that recovers, and renders it once', async () => {
+	vi.stubEnv('NODE_ENV', 'development');
+	onTestFinished(() => {
+		vi.unstubAllEnvs();
+	});
+	const adapter = new TestServerRequestPipeline(createTempRoot('ecopages-shared-server-retired-vendor'));
+	adapter.setWatchModeForTest(true);
+	const hmrManager = {
+		...createHmrAssetManager(),
+		injectDevClientRuntimes: (response: Response) =>
+			injectDevClientRuntimes(response, {
+				resolveRuntimes: async () => ({ snapshot: { version: 'test.1', reset: 0 }, urls: [] }),
+				isCurrentSnapshot: () => true,
+				isVendorOutput: () => false,
+				isRetiredVendorOutput: (pathname) => pathname === '/assets/vendors/lib.11111111.js',
+			}),
+	};
+	let renders = 0;
+	adapter.setRouteHandlerForTest(async () => {
+		renders += 1;
+		return new Response('<html><head><script src="/assets/vendors/lib.11111111.js"></script></head></html>', {
+			headers: { 'Content-Type': 'text/html' },
+		});
+	});
+
+	const response = await adapter.handleSharedRequestForTest(new Request('http://localhost/test'), [], hmrManager);
+	const html = await response.text();
+
+	assert.equal(renders, 1);
+	assert.equal(response.status, 500);
+	assert.ok(response.headers.get('Cache-Control')?.includes('no-store'));
+	assert.ok(html.includes('lib.11111111.js'));
+	assert.ok(html.includes(`<meta name="${DEV_STALE_DOCUMENT_META}"`));
+	assert.ok(html.includes(DEV_RECOVERY_SCRIPT_URL));
+});
+
+test('ServerRequestPipeline answers an HTML request with an uncached error document that names a failed HMR client build', async () => {
+	vi.stubEnv('NODE_ENV', 'development');
+	onTestFinished(() => {
+		vi.unstubAllEnvs();
+	});
+	const rootDir = createTempRoot('ecopages-shared-server-hmr-client-failure');
+	const adapter = new TestServerRequestPipeline(rootDir);
+	adapter.setWatchModeForTest(true);
+	const cause = 'Failed to build the HMR client: Unexpected end of JSON input';
+	const hmrManager = {
+		...createHmrAssetManager(),
+		injectDevClientRuntimes: async () => {
+			throw new Error(cause);
+		},
+	};
+	adapter.setRouteHandlerForTest(
+		async () => new Response('<html><body></body></html>', { headers: { 'Content-Type': 'text/html' } }),
+	);
+	const response = await adapter.handleSharedRequestForTest(new Request('http://localhost/test'), [], hmrManager);
+
+	assert.equal(response.status, 500);
+	assert.match(response.headers.get('Content-Type') ?? '', /^text\/html/u);
+	assert.equal(response.headers.get('Cache-Control'), 'no-store, must-revalidate');
+	assert.match(await response.text(), /Failed to build the HMR client: Unexpected end of JSON input/u);
 });
 
 test('RouteRegistry page module adapter loads page modules through integration renderers', async () => {
@@ -298,15 +372,32 @@ describe('ServerRequestPipeline endpoint files', () => {
 
 	async function createEndpointApp(
 		files: Record<string, string>,
-		options: { apiHandlers?: ApiHandler[]; errorHandler?: ErrorHandler; staticRoutes?: StaticRoute[] } = {},
+		options: {
+			apiHandlers?: ApiHandler[];
+			errorHandler?: ErrorHandler;
+			staticRoutes?: StaticRoute[];
+			prepareProductionBuild?: boolean;
+		} = {},
 	) {
 		const rootDir = createTempRoot('ecopages-endpoint-files');
+		if (options.prepareProductionBuild) {
+			const scope = path.join(rootDir, 'node_modules', '@ecopages');
+			fs.mkdirSync(scope, { recursive: true });
+			fs.symlinkSync(
+				path.fromFileUrl(new URL('../../../../', import.meta.url)),
+				path.join(scope, 'core'),
+				'junction',
+			);
+		}
 		for (const [file, source] of Object.entries(files)) {
 			const filePath = path.join(rootDir, 'src', 'pages', file);
 			fs.mkdirSync(path.dirname(filePath), { recursive: true });
 			fs.writeFileSync(filePath, source);
 		}
-		const appConfig = await finalizeEcoPagesConfig({ rootDir, integrations: [stringIntegration()] });
+		const appConfig = await finalizeEcoPagesConfig(
+			{ rootDir, integrations: [stringIntegration()] },
+			options.prepareProductionBuild ? { globalScriptResolution: 'browser-build' } : undefined,
+		);
 		await attachDevServerGraph(appConfig);
 		const pipeline = new ServerRequestPipeline({ appConfig, runtime: appConfig.appRuntime!, watch: false });
 		const apiHandlers = options.apiHandlers ?? [];
@@ -326,6 +417,52 @@ describe('ServerRequestPipeline endpoint files', () => {
 				}),
 		};
 	}
+
+	test.each([
+		{ name: 'a Dynamic Page', url: '/dynamic', status: 200, text: '<p>Dynamic Page</p>' },
+		{ name: 'an app.static() Page', url: '/explicit', status: 200, text: '<p>Explicit Route</p>' },
+		{ name: 'a custom error Page', url: '/missing', status: 404, text: '<p>Custom not found</p>' },
+		{ name: 'a default error Page', url: '/broken', status: 500, text: 'Something went wrong' },
+	])('uses the restored browser build for $name', async ({ url, status, text }) => {
+		vi.stubEnv('NODE_ENV', 'production');
+		vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+		const explicitPage = eco.page({ integration: 'string', render: () => '<p>Explicit Route</p>' });
+		const app = await createEndpointApp(
+			{
+				'dynamic.string.ts': `import { eco } from '@ecopages/core';
+					export default eco.page({ cache: 'dynamic', render: () => '<p>Dynamic Page</p>' });`,
+				'404.string.ts': `import { eco } from '@ecopages/core';
+					export default eco.page({ render: () => '<p>Custom not found</p>' });`,
+				'broken.string.ts': `import { eco } from '@ecopages/core';
+					export default eco.page({ render: () => { throw new Error('test failure'); } });`,
+			},
+			{
+				prepareProductionBuild: true,
+				staticRoutes: [{ path: '/explicit', loader: async () => ({ default: explicitPage }) }],
+			},
+		);
+		const ledger = app.appConfig.appRuntime!.processedAssets;
+		await setupAppRuntimeIntegrations({ appConfig: app.appConfig });
+		await prebuildProductionPageBrowserGraphs(
+			app.appConfig,
+			['dynamic', '404', 'broken'].map((file) => ({
+				routeFile: path.join(app.rootDir, 'src/pages', `${file}.string.ts`),
+			})),
+			app.pipeline.getStaticBuildContext().routeRendererFactory,
+		);
+		ledger.clearBuildOutputs();
+		await restoreProductionBrowserBuild(app.appConfig, { seal: true });
+
+		vi.unstubAllEnvs();
+		const response = await app.fetch(url);
+		const html = await response.text();
+
+		assert.equal(response.status, status, html);
+		assert.ok(html.includes(text), html);
+		assert.deepEqual(html.match(/<meta name="eco-browser-build"[^>]*>/g), [
+			`<meta name="eco-browser-build" content="${contentHash('')}">`,
+		]);
+	});
 
 	test('answers a request with the handler exported for its method', async () => {
 		const app = await createEndpointApp({
@@ -490,6 +627,68 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.equal(head.headers.get('ETag'), get.headers.get('ETag'));
 	});
 
+	describe('an HTML response whose vendor script an install retired', () => {
+		const createApp = async () => {
+			const respond = `new Response('<html><head><script src="/assets/vendors/lib.11111111.js"></script></head></html>', { headers: { 'Content-Type': 'text/html' } })`;
+			const app = await createEndpointApp({
+				'save.api.ts': `import { defineGet, definePost } from ${helpersPath};
+					export const POST = definePost({ handler: () => {
+						globalThis.__ecoPostRuns = (globalThis.__ecoPostRuns ?? 0) + 1;
+						return ${respond};
+					} });
+					export const GET = defineGet({ handler: () => ${respond} });`,
+			});
+			app.appConfig.appRuntime!.hmr = {
+				isEnabled: () => true,
+				tryHandleDevClientRequest: async () => null,
+				injectDevClientRuntimes: (response: Response) =>
+					injectDevClientRuntimes(response, {
+						resolveRuntimes: async () => ({ snapshot: { version: 'test.1', reset: 0 }, urls: [] }),
+						isCurrentSnapshot: () => true,
+						isVendorOutput: () => false,
+						isRetiredVendorOutput: (pathname) => pathname === '/assets/vendors/lib.11111111.js',
+					}),
+			} as unknown as NonNullable<typeof app.appConfig.appRuntime>['hmr'];
+			return app;
+		};
+
+		beforeEach(() => {
+			vi.stubEnv('NODE_ENV', 'development');
+		});
+		afterEach(() => {
+			vi.unstubAllEnvs();
+			delete (globalThis as { __ecoPostRuns?: number }).__ecoPostRuns;
+		});
+
+		test('is answered to a GET with the document that reloads the page', async () => {
+			const app = await createApp();
+
+			const response = await app.fetch('/save');
+			const html = await response.text();
+
+			assert.equal(response.status, 500);
+			assert.ok(html.includes(`<meta name="${DEV_STALE_DOCUMENT_META}"`));
+			assert.ok(html.includes(DEV_RECOVERY_SCRIPT_URL));
+		});
+
+		test('is answered to a POST with a document that does not reload, after the Endpoint ran once', async () => {
+			const app = await createApp();
+
+			const response = await app.fetch('/save', {
+				method: 'POST',
+				headers: { 'Sec-Fetch-Site': 'same-origin' },
+				body: 'record',
+			});
+			const html = await response.text();
+
+			assert.equal((globalThis as { __ecoPostRuns?: number }).__ecoPostRuns, 1);
+			assert.equal(response.status, 500);
+			assert.ok(!html.includes(DEV_STALE_DOCUMENT_META));
+			assert.ok(!html.includes(DEV_RECOVERY_SCRIPT_URL));
+			assert.ok(html.includes('Reload the page to continue'));
+		});
+	});
+
 	test('answers a listed .html path with the exported bytes and their ETag, and its conditional GET with 304', async () => {
 		const page = '<html><head><title>Intro</title></head><body>intro</body></html>';
 		const app = await createEndpointApp({
@@ -500,9 +699,13 @@ describe('ServerRequestPipeline endpoint files', () => {
 		app.appConfig.appRuntime!.hmr = {
 			isEnabled: () => true,
 			tryHandleDevClientRequest: async () => null,
-			tryHandleAssetRequest: () => null,
 			injectDevClientRuntimes: (response: Response) =>
-				injectDevClientRuntimes(response, [], { vendorGraphVersion: 'test.1' }),
+				injectDevClientRuntimes(response, {
+					resolveRuntimes: async () => ({ snapshot: { version: 'test.1', reset: 0 }, urls: [] }),
+					isCurrentSnapshot: () => true,
+					isVendorOutput: () => false,
+					isRetiredVendorOutput: () => false,
+				}),
 		} as unknown as NonNullable<typeof app.appConfig.appRuntime>['hmr'];
 
 		const get = await app.fetch('/notes/intro.html');

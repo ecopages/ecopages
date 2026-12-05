@@ -1,12 +1,8 @@
+import { stripModuleUrlQuery } from '../../../hmr/hmr-asset-paths.ts';
 import { path } from '@ecopages/file-system/path';
-import {
-	bundleDevClientRuntime,
-	injectDevClientRuntimes,
-	readDevClientRuntime,
-	type DevClientRuntime,
-} from '../../../hmr/dev-client-runtime.ts';
+import { injectDevClientRuntimes, StaleDocumentError, type DevRuntimes } from '../../../hmr/dev-client-runtime.ts';
 import { isDevToolbarEnabled } from '../../../dev-toolbar/dev-toolbar-config.ts';
-import { createDevToolbarClientRuntime } from '../../../dev-toolbar/dev-toolbar-runtime.ts';
+import { resolveConfiguredDevToolbarClient } from '../../../dev-toolbar/dev-toolbar-package.ts';
 import { isRegisteredDevTransformEntrypoint } from '../../../hmr/hmr-entrypoint-output.ts';
 import type {
 	DefaultHmrContext,
@@ -35,8 +31,8 @@ import type {
 	ResolvedHmrEntrypoint,
 } from '../../../types/contracts.ts';
 import { DevTransformEntrypointRegistry } from './dev-transform-entrypoint-registry.ts';
-import { BrowserBundleService } from '../../../assets/browser-bundle.service.ts';
 import { requireAppRuntime } from '../../../utils/app-runtime.ts';
+import { clearAppPageCache } from '../../../page-cache/page-cache-service.ts';
 import { DevTransformServer } from '../../../dev/transform-server/dev-transform-server.ts';
 import { getStylesheetKinds, type StylesheetKinds } from '../../../plugins/stylesheet-kinds.ts';
 import type { DevTransformBundleContributor } from '../../../dev/transform-server/types.ts';
@@ -50,11 +46,18 @@ const HMR_CLIENT_SPECIFIER = '@ecopages/core/hmr/client/hmr-runtime';
 type HmrManagerParams = {
 	appConfig: EcoPagesAppConfig;
 	bridge: IClientBridge;
+	/** The clock of the vendor registry's retry cooldown; a test moves it past the cooldown. */
+	now?: () => number;
 };
 
 export class HmrManager implements IHmrManager {
 	public readonly appConfig: EcoPagesAppConfig;
 	protected readonly bridge: IClientBridge;
+	/**
+	 * The bridge Processors and the watcher send through, which relays every event through {@link broadcast} so an
+	 * `update` of a dev-transform module leaves with the URL its importers import it at, whoever sends it.
+	 */
+	readonly clientBridge: IClientBridge;
 	protected enabled = false;
 	protected strategies: HmrStrategy[] = [];
 	/**
@@ -76,26 +79,46 @@ export class HmrManager implements IHmrManager {
 	/** Build errors found while answering a request, by the file that failed, until the next file change. */
 	private readonly requestBuildErrors = new Map<string, string>();
 	protected readonly entrypointRegistry: DevTransformEntrypointRegistry;
-	protected readonly browserBundleService: BrowserBundleService;
 	protected readonly invalidationService: DevelopmentInvalidationService;
 	private readonly buildInputIndex: BuildInputDependencyIndex;
 	private readonly entrypointDependencyGraph: EntrypointDependencyGraph = {
 		getDependencyEntrypoints: (filePath) => new Set(this.buildInputIndex.resolveKeys('entrypoint', filePath)),
 	};
-	/** The vendor URL of the HMR client, once its vendor graph built it. */
+	/**
+	 * The URLs of the HMR client and the Dev Toolbar entries with the vendor graph version they were written for.
+	 * A URL names the version, so it is written again when the graph moves.
+	 */
 	private hmrClientUrl: string | undefined;
-	private readonly devToolbarRuntime: DevClientRuntime;
-	private readonly runtimeBuilds = new Map<DevClientRuntime, Promise<boolean>>();
-	private readonly readyRuntimes = new Set<DevClientRuntime>();
+	private devToolbarUrl: string | undefined;
+	private loggedDevToolbarFailure: string | undefined;
+	/**
+	 * The message of the last failed build of the HMR client, until a build succeeds.
+	 *
+	 * @remarks
+	 * A change that clears the other request build errors leaves it, because only a build of the client resolves it.
+	 */
+	private hmrClientFailure: string | undefined;
+	/** The events that wait for a module URL, in order; see {@link broadcast}. */
+	private broadcastTail: Promise<void> = Promise.resolve();
+	private pendingBroadcasts = 0;
 	protected readonly devTransformServer: DevTransformServer;
 	private stylesheetKinds?: StylesheetKinds;
 
-	constructor({ appConfig, bridge }: HmrManagerParams) {
+	constructor({ appConfig, bridge, now }: HmrManagerParams) {
 		this.appConfig = appConfig;
 		this.bridge = bridge;
-		this.devToolbarRuntime = createDevToolbarClientRuntime(appConfig);
+		this.clientBridge = {
+			broadcast: (event) => this.broadcast(event),
+			reload: () => this.deliver(() => bridge.reload(), false),
+			cssUpdate: (sourceFile) => this.deliver(() => bridge.cssUpdate(sourceFile), false),
+			update: (modulePath) =>
+				this.broadcast({ type: 'update', path: modulePath, timestamp: Date.now(), batch: nextHmrBatch() }),
+			error: (message) => this.deliver(() => bridge.error(message), false),
+			get subscriberCount() {
+				return bridge.subscriberCount;
+			},
+		};
 		this.entrypointRegistry = new DevTransformEntrypointRegistry();
-		this.browserBundleService = new BrowserBundleService(appConfig);
 		this.invalidationService = getDevelopmentInvalidationService(appConfig);
 		const runtime = requireAppRuntime(appConfig);
 		runtime.hmr = this;
@@ -110,26 +133,10 @@ export class HmrManager implements IHmrManager {
 				]);
 			},
 			onTransformError: (message) => this.broadcast({ type: 'error', message }),
-			onVendorGraphChange: () => this.broadcast({ type: 'reload' }),
+			onVendorGraphChange: () => this.handleVendorGraphChange(),
+			now,
 		});
 		this.initializeStrategies();
-	}
-
-	/**
-	 * Reacts to an HMR client that failed to build.
-	 *
-	 * @remarks
-	 * Only the HMR client reports here. A Dev Toolbar bundle failure is logged by the manager and
-	 * leaves HMR running, because the toolbar is an optional client the page does not need to update.
-	 */
-	protected onRuntimeBundleFailure(error: unknown): void {
-		this.enabled = false;
-		appLogger.error('[HMR] Failed to build the HMR client; continuing with HMR disabled.', error);
-	}
-
-	/** Returns the Dev Toolbar client when it is configured and HMR is enabled. */
-	private getDevClientRuntimes(): DevClientRuntime[] {
-		return isDevToolbarEnabled(this.appConfig, { watch: this.enabled }) ? [this.devToolbarRuntime] : [];
 	}
 
 	protected shouldJsStrategyProcessEntrypoint(entrypointPath: string): boolean {
@@ -182,6 +189,20 @@ export class HmrManager implements IHmrManager {
 		}
 	}
 
+	/**
+	 * @remarks
+	 * The URLs of a rendered page name the graph version it was rendered at, and the server refuses a request of
+	 * another version, so a cached page would load nothing. The page cache of a development server that enables it is
+	 * emptied, and every connected page reloads.
+	 */
+	private handleVendorGraphChange(): void {
+		clearAppPageCache(this.appConfig).catch((error: unknown) => {
+			appLogger.debug(`[HMR] Could not clear the page cache after the vendor graph moved: ${String(error)}`);
+		});
+		this.broadcast({ type: 'reload', reason: 'outdated-build' });
+		this.retryFailedRuntime();
+	}
+
 	public setEnabled(enabled: boolean): void {
 		this.enabled = enabled;
 	}
@@ -191,22 +212,32 @@ export class HmrManager implements IHmrManager {
 	}
 
 	/**
-	 * Resolves the HMR client's vendor URL and builds the Dev Toolbar client, each once per manager session.
+	 * Builds the HMR client and the Dev Toolbar, and resolves `false` when either is not ready.
 	 *
 	 * @remarks
-	 * The HMR client is a vendor entry of the browser-first graph, so it shares `@ecopages/core/client`'s modules,
-	 * and the state they hold, with every other browser module of the page.
+	 * The HMR client is a browser-first vendor entry. The Dev Toolbar is a module-first entry whose core imports
+	 * point at that same graph, so both clients share the Browser Runtimes of the Page. A failed build is a build
+	 * error and never rejects: the dev server starts, and the build runs again; see {@link ensureHmrClientUrl}.
 	 */
 	public async ensureRuntimeReady(): Promise<boolean> {
-		const ready = await Promise.all([
-			this.ensureHmrClientUrl(),
-			...this.getDevClientRuntimes().map((runtime) => this.ensureRuntimeBuilt(runtime)),
-		]);
+		const ready = await Promise.all([this.ensureHmrClientUrl().catch(() => false), this.ensureDevToolbarUrl()]);
 		return ready.every(Boolean);
 	}
 
+	/**
+	 * Resolves the URL of the HMR client, and throws with the cause when it does not build.
+	 *
+	 * @remarks
+	 * A failure leaves HMR enabled, because turning HMR off would send each script to its own bundle, and every
+	 * bundle would inline its own copy of core, splitting the navigation coordinator and the Browser Runtime state
+	 * of the page. It is a build error instead: it is logged once, replayed to every browser that connects, and
+	 * answers each HTML response with an error document that names the cause, which is not cached. The next HTML
+	 * request after the vendor registry's retry cooldown, and the next change, install or vendor commit, builds the
+	 * client again, and the first success clears the error and reloads the connected pages. The dev server never
+	 * needs a restart.
+	 */
 	private async ensureHmrClientUrl(): Promise<boolean> {
-		if (this.hmrClientUrl !== undefined) {
+		if (this.hmrClientUrl !== undefined && this.isHeldVendorUrl(this.hmrClientUrl)) {
 			return true;
 		}
 
@@ -215,33 +246,87 @@ export class HmrManager implements IHmrManager {
 				HMR_CLIENT_SPECIFIER,
 				path.fromFileUrl(import.meta.url),
 			);
+			if (this.hmrClientFailure !== undefined) {
+				this.hmrClientFailure = undefined;
+				this.bridge.reload();
+			}
 			return true;
 		} catch (error) {
-			this.onRuntimeBundleFailure(error);
+			this.hmrClientUrl = undefined;
+			const message = `Failed to build the HMR client: ${error instanceof Error ? error.message : String(error)}`;
+			if (this.hmrClientFailure !== message) {
+				this.hmrClientFailure = message;
+				appLogger.error(`[HMR] ${message}`);
+				this.broadcast({ type: 'error', message });
+			}
+			throw new Error(message, { cause: error });
+		}
+	}
+
+	/** Builds the HMR client again after a change, an install or a vendor commit, while its last build failed. */
+	private retryFailedRuntime(): void {
+		if (this.hmrClientFailure === undefined) return;
+		void this.ensureRuntimeReady();
+	}
+
+	private async ensureDevToolbarUrl(): Promise<boolean> {
+		if (!isDevToolbarEnabled(this.appConfig, { watch: this.enabled })) return true;
+		if (this.isDevToolbarUrlCurrent()) return true;
+		const client = resolveConfiguredDevToolbarClient(this.appConfig);
+		if (!client) return true;
+		try {
+			this.devToolbarUrl = await this.devTransformServer.resolveImportUrl(
+				client.specifier,
+				path.join(client.resolveFrom, 'package.json'),
+			);
+			this.loggedDevToolbarFailure = undefined;
+			return true;
+		} catch (error) {
+			this.devToolbarUrl = undefined;
+			const message = error instanceof Error ? error.message : String(error);
+			if (this.loggedDevToolbarFailure !== message) {
+				this.loggedDevToolbarFailure = message;
+				appLogger.error('[DevToolbar] Could not bundle the Dev Toolbar:', error);
+			}
 			return false;
 		}
 	}
 
-	private async ensureRuntimeBuilt(runtime: DevClientRuntime): Promise<boolean> {
-		if (this.readyRuntimes.has(runtime)) {
-			return true;
-		}
+	/** Whether `url` is the URL of a vendor entry the registry holds now. */
+	private isHeldVendorUrl(url: string): boolean {
+		return this.devTransformServer.isVendorOutputUrl(stripModuleUrlQuery(url));
+	}
 
-		let build = this.runtimeBuilds.get(runtime);
-		if (!build) {
-			build = bundleDevClientRuntime(runtime, this.browserBundleService);
-			this.runtimeBuilds.set(runtime, build);
-		}
+	/** Whether the toolbar URL still names the toolbar's entry. */
+	private isDevToolbarUrlCurrent(): boolean {
+		return (
+			this.devToolbarUrl !== undefined &&
+			stripModuleUrlQuery(this.devToolbarUrl) === this.devTransformServer.getToolbarVendorUrl()
+		);
+	}
 
-		try {
-			const ready = await build;
-			if (ready) {
-				this.readyRuntimes.add(runtime);
-			}
-			return ready;
-		} finally {
-			this.runtimeBuilds.delete(runtime);
+	/**
+	 * The Dev Toolbar URL while its entry is in the latest vendor build.
+	 *
+	 * @remarks
+	 * A toolbar that built at startup can fail in a later build, for example when an app entry reaches another copy
+	 * of a package the toolbar holds. The check reads the registry each time, so no page loads a script that
+	 * answers `500`, and the failure is logged once. The toolbar's failure never reaches the page as a build error,
+	 * because the app itself builds. An install that moves the toolbar's entry changes its URL, so a URL that no
+	 * longer names the toolbar entry is not injected until {@link ensureRuntimeReady} resolves the new one.
+	 */
+	private getInjectableDevToolbarUrl(): string | undefined {
+		if (this.devToolbarUrl === undefined || !this.isDevToolbarUrlCurrent()) return undefined;
+		const failure = this.devTransformServer.getVendorFailure(stripModuleUrlQuery(this.devToolbarUrl));
+		if (!failure) {
+			this.loggedDevToolbarFailure = undefined;
+			return this.devToolbarUrl;
 		}
+		if (this.loggedDevToolbarFailure !== failure.message) {
+			this.loggedDevToolbarFailure = failure.message;
+			appLogger.error('[DevToolbar] The Dev Toolbar is off:', failure);
+		}
+		return undefined;
 	}
 
 	/**
@@ -253,21 +338,103 @@ export class HmrManager implements IHmrManager {
 			return response;
 		}
 
-		const runtimeUrls = this.getDevClientRuntimes()
-			.filter((runtime) => this.readyRuntimes.has(runtime))
-			.map((runtime) => runtime.url);
-		return injectDevClientRuntimes(
-			response,
-			this.hmrClientUrl === undefined ? runtimeUrls : [this.hmrClientUrl, ...runtimeUrls],
-			{ vendorGraphVersion: this.getVendorGraphVersion() },
-		);
+		return injectDevClientRuntimes(response, {
+			resolveRuntimes: () => this.resolveRuntimes(),
+			isCurrentSnapshot: (snapshot) => this.devTransformServer.isCurrentVendorSnapshot(snapshot),
+			isVendorOutput: (pathname) => this.devTransformServer.isVendorOutputUrl(pathname),
+			isRetiredVendorOutput: (pathname) => this.devTransformServer.isRetiredVendorEntryUrl(pathname),
+			moduleUrl: (url) => this.devTransformServer.getModuleUrl(url),
+		});
 	}
 
+	/**
+	 * The runtimes of a document and the state of the vendor graph they are held at, as one snapshot.
+	 *
+	 * @remarks
+	 * Resolving a runtime can wait for a vendor build, and a build, an install or a setup can move the graph while it
+	 * does. The snapshot is therefore taken after the runtimes are resolved, in the same step as the check that each
+	 * URL is an entry the registry holds, so it names a state of the graph that holds them. A document made from it is
+	 * refused by the injector if the graph moves again before the document is stamped; and a runtime an install
+	 * retired before the snapshot is refused here with a {@link StaleDocumentError}. Nothing is resolved again to catch
+	 * up: the page recovers once the graph has settled.
+	 */
+	private async resolveRuntimes(): Promise<DevRuntimes | undefined> {
+		if (!(await this.ensureHmrClientUrl())) return undefined;
+		if (!this.isDevToolbarUrlCurrent()) await this.ensureDevToolbarUrl();
+		const snapshot = this.devTransformServer.getVendorSnapshot();
+		if (this.hmrClientUrl === undefined || !this.isHeldVendorUrl(this.hmrClientUrl)) {
+			throw new StaleDocumentError('The HMR client moved while its runtimes were resolved.');
+		}
+		const urls = [this.hmrClientUrl, this.getInjectableDevToolbarUrl()].filter((url) => url !== undefined);
+		return { snapshot, urls };
+	}
+
+	/**
+	 * @remarks
+	 * An `update` of a dev-transform module, and each update in its `fallback`, leaves with the URL the importers of
+	 * the module import it at, so the browser evaluates the new module once. That URL is read after the module's
+	 * closure is crawled again, so it names the version the module has now and not the one its old edges gave. Every
+	 * event of the client bridge, a `reload` and an `error` as well, leaves through the same queue, so an event that
+	 * waits for the crawl keeps its place: later events leave after it, in the order they were sent, and an event
+	 * with nothing to wait for leaves at once while nothing waits.
+	 */
 	public broadcast(event: ClientBridgeEvent) {
 		appLogger.debug(
 			`[HMR] Broadcasting ${event.type} event, path=${event.path || 'all'}, subscribers=${this.bridge.subscriberCount}`,
 		);
-		this.bridge.broadcast(event);
+		if (!namesModule(event)) {
+			this.deliver(() => this.bridge.broadcast(event), false);
+			return;
+		}
+		this.deliver(async () => {
+			try {
+				this.bridge.broadcast(await this.withModuleUrls(event));
+			} catch (error) {
+				appLogger.error(error instanceof Error ? error : new Error(String(error)));
+				this.bridge.broadcast(event);
+			}
+		}, true);
+	}
+
+	/**
+	 * Runs `send` after every event sent before it has left.
+	 *
+	 * @param waits - Whether `send` is asynchronous, and so must leave through the queue even when it is empty.
+	 */
+	private deliver(send: () => void | Promise<void>, waits: boolean): void {
+		if (this.pendingBroadcasts === 0 && !waits) {
+			send();
+			return;
+		}
+		this.pendingBroadcasts += 1;
+		this.broadcastTail = this.broadcastTail.then(async () => {
+			try {
+				await send();
+			} catch (error) {
+				appLogger.error(error instanceof Error ? error : new Error(String(error)));
+			} finally {
+				this.pendingBroadcasts -= 1;
+			}
+		});
+	}
+
+	/** Resolves once every event sent through {@link broadcast} before the call has left. */
+	public async flushBroadcasts(): Promise<void> {
+		await this.broadcastTail;
+	}
+
+	private async withModuleUrls(event: ClientBridgeEvent): Promise<ClientBridgeEvent> {
+		const moduleUrl =
+			event.type === 'update' && event.path
+				? await this.devTransformServer.getCurrentModuleUrl(event.path)
+				: undefined;
+		return {
+			...event,
+			...(moduleUrl === undefined ? {} : { moduleUrl }),
+			...(event.fallback === undefined
+				? {}
+				: { fallback: await Promise.all(event.fallback.map((fallback) => this.withModuleUrls(fallback))) }),
+		};
 	}
 
 	public reportBuildError(source: string, message: string): void {
@@ -301,6 +468,8 @@ export class HmrManager implements IHmrManager {
 		for (const message of this.stylesheetFailures()) events.push({ type: 'error', message });
 
 		this.broadcastBatchEvents(events, options, uniqueFilePaths);
+		await this.flushBroadcasts();
+		if (this.hmrClientFailure !== undefined) await this.ensureRuntimeReady();
 	}
 
 	/** The errors of the stylesheets that fail to process, which the development stylesheet service keeps. */
@@ -429,7 +598,7 @@ export class HmrManager implements IHmrManager {
 	}
 
 	/** The vendor graph version a page rendered now is stamped with; see {@link DevTransformServer.getVendorGraphVersion}. */
-	public getVendorGraphVersion(): string {
+	public getBrowserBuildId(): string {
 		return this.devTransformServer.getVendorGraphVersion();
 	}
 
@@ -443,8 +612,8 @@ export class HmrManager implements IHmrManager {
 	 * its version on connect, and a stale one gets the reload then, so it is never lost.
 	 */
 	public greetClient(client: { send(payload: string): void }, pageVersion: string | null): void {
-		if (pageVersion !== null && pageVersion !== this.getVendorGraphVersion()) {
-			client.send(JSON.stringify({ type: 'reload' } satisfies ClientBridgeEvent));
+		if (pageVersion !== null && pageVersion !== this.getBrowserBuildId()) {
+			client.send(JSON.stringify({ type: 'reload', reason: 'outdated-build' } satisfies ClientBridgeEvent));
 		}
 		this.sendPendingBuildErrors(client);
 	}
@@ -463,6 +632,7 @@ export class HmrManager implements IHmrManager {
 			...this.devTransformServer.getFailureMessages(),
 			...this.fileChangeErrors.values(),
 			...this.requestBuildErrors.values(),
+			...(this.hmrClientFailure === undefined ? [] : [this.hmrClientFailure]),
 			...this.stylesheetFailures(),
 		]) {
 			client.send(JSON.stringify({ type: 'error', message } satisfies ClientBridgeEvent));
@@ -471,12 +641,6 @@ export class HmrManager implements IHmrManager {
 
 	public async tryHandleDevClientRequest(request: Request): Promise<Response | null> {
 		return this.devTransformServer.tryHandleRequest(request);
-	}
-
-	public tryHandleAssetRequest(request: Request): Response | null {
-		const { pathname } = new URL(request.url);
-		const runtime = this.getDevClientRuntimes().find((candidate) => candidate.url === pathname);
-		return runtime ? readDevClientRuntime(runtime) : null;
 	}
 
 	public getDefaultContext(): DefaultHmrContext {
@@ -496,11 +660,13 @@ export class HmrManager implements IHmrManager {
 	public stop() {
 		this.enabled = false;
 		this.hmrClientUrl = undefined;
-		this.readyRuntimes.clear();
+		this.devToolbarUrl = undefined;
+		this.loggedDevToolbarFailure = undefined;
 		this.scriptEntrypointChangeHandlers.length = 0;
 		this.registeredScriptReloadRequired.clear();
 		this.fileChangeErrors.clear();
 		this.requestBuildErrors.clear();
+		this.hmrClientFailure = undefined;
 		this.entrypointRegistry.clearAll();
 		this.devTransformServer.reset();
 		this.buildInputIndex.clearConsumer('entrypoint');
@@ -535,6 +701,7 @@ export class HmrManager implements IHmrManager {
 
 	public invalidateCompiledModules(): void {
 		this.devTransformServer.invalidateAll();
+		this.retryFailedRuntime();
 	}
 
 	public markFilesChanged(filePaths: readonly string[]): void {
@@ -649,4 +816,9 @@ function deduplicateEvents(events: ClientBridgeEvent[]): ClientBridgeEvent[] {
 		uniqueEvents.set(key, event);
 	}
 	return [...uniqueEvents.values()];
+}
+
+/** Whether an event, or an event of its `fallback`, is an `update` of a module, which leaves with the module's URL. */
+function namesModule(event: ClientBridgeEvent): boolean {
+	return (event.type === 'update' && Boolean(event.path)) || (event.fallback?.some(namesModule) ?? false);
 }

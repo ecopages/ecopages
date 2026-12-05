@@ -12,7 +12,7 @@ function collectErrors(page: Page): string[] {
 
 async function loadedBy(page: Page): Promise<string | undefined> {
 	try {
-		return await page.evaluate(() => (window as Window & { loadedBy?: string[] }).loadedBy?.join(' + '));
+		return await page.evaluate(() => document.documentElement.getAttribute('data-e2e-loaded-by') ?? undefined);
 	} catch (error) {
 		if (error instanceof Error && /Execution context was destroyed|frame was detached/i.test(error.message)) {
 			return undefined;

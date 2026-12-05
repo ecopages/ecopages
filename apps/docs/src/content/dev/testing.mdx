@@ -114,6 +114,8 @@ Dev projects that edit sources use the worker app fixture (`e2e/app-fixture.ts`)
 
 `playwright.docs.config.ts` is a separate config with one project, `docs-e2e`, which builds `apps/docs` and tests the output. The `e2e/fixtures/docs` specs are not part of the main suite. [e2e/README.md](https://github.com/ecopages/ecopages/blob/next/e2e/README.md) is the reference for adding a project.
 
+Specs that edit sources after HMR connects start `waitForHmrConnected(page)` from `e2e/utils/hmr.ts` before navigation. The helper resolves when the client logs from its WebSocket open handler.
+
 ## Smoke scripts
 
 | Script | What it does |

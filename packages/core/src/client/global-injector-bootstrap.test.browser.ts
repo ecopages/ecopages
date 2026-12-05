@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-
-type GlobalInjectorWindow = Window & { __ecoGlobalInjectorCleanup?: () => void };
+import { stopGlobalInjector } from './global-injector-runtime.ts';
 
 const bootstrapUrl = new URL('./global-injector-bootstrap.ts', import.meta.url).href;
 let imports = 0;
@@ -21,12 +20,17 @@ function addTriggerMap(id: string): HTMLScriptElement {
 }
 
 afterEach(() => {
-	(window as GlobalInjectorWindow).__ecoGlobalInjectorCleanup?.();
-	delete (window as GlobalInjectorWindow).__ecoGlobalInjectorCleanup;
+	stopGlobalInjector();
 	document.head.querySelectorAll('script[type="ecopages/global-injector-map"]').forEach((script) => script.remove());
 });
 
 describe('global injector bootstrap', () => {
+	it('leaves no property on the window', async () => {
+		await runBootstrap();
+
+		expect(Object.getOwnPropertyNames(window).filter((name) => name.includes('lobalInjector'))).toEqual([]);
+	});
+
 	it('keeps only the latest trigger map when it loads', async () => {
 		addTriggerMap('first');
 		addTriggerMap('second');
@@ -54,7 +58,7 @@ describe('global injector bootstrap', () => {
 		addTriggerMap('first');
 		await runBootstrap();
 		await runBootstrap();
-		(window as GlobalInjectorWindow).__ecoGlobalInjectorCleanup?.();
+		stopGlobalInjector();
 		addTriggerMap('late');
 		addTriggerMap('later');
 

@@ -1,11 +1,10 @@
 export {};
 
-type KitaCounterWindow = Window &
-	typeof globalThis & {
-		__ecopages_kita_counter_cleanup__?: () => void;
-	};
-
-function mountKitaCounters(): () => void {
+/**
+ * Binds the counters of the current document and unbinds them on `eco:before-swap`, so the evaluation that follows
+ * a navigation binds the new document without a registry that outlives the module.
+ */
+function mountKitaCounters(): void {
 	const roots = document.querySelectorAll<HTMLElement>('[data-kita-counter]');
 	const abortController = new AbortController();
 
@@ -33,12 +32,6 @@ function mountKitaCounters(): () => void {
 		},
 		{ once: true, signal: abortController.signal },
 	);
-
-	return () => {
-		abortController.abort();
-	};
 }
 
-const runtimeWindow = window as KitaCounterWindow;
-runtimeWindow.__ecopages_kita_counter_cleanup__?.();
-runtimeWindow.__ecopages_kita_counter_cleanup__ = mountKitaCounters();
+mountKitaCounters();

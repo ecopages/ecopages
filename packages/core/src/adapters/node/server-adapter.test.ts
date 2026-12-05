@@ -56,6 +56,9 @@ const devRuntime = vi.hoisted(() => ({
 		invalidateCompiledModules: () => undefined,
 		markFilesChanged: () => undefined,
 		broadcast: () => undefined,
+		get clientBridge() {
+			return { reload: devBridge.reload };
+		},
 	},
 }));
 
@@ -900,7 +903,7 @@ describe('NodeServerAdapter', () => {
 				preflight: (req: { url: string }, socket: unknown, head: unknown) => boolean;
 			};
 
-			expect(preflight({ url: '/_hmr?vendorGraph=abc.2' }, {}, Buffer.alloc(0))).toBe(true);
+			expect(preflight({ url: '/_hmr?browserBuild=abc.2' }, {}, Buffer.alloc(0))).toBe(true);
 
 			expect(calls).toEqual(['subscribe', 'greetClient']);
 			expect(greetClient).toHaveBeenCalledWith(devRuntime.socket, 'abc.2');

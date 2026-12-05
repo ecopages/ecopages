@@ -186,7 +186,7 @@ describe('EcoRouter', () => {
 
 			const slowNavigation = fixtures.router.navigate('/slow-page');
 			await vi.waitFor(() => expect(fixtures.fetchSpy).toHaveBeenCalledOnce(), { interval: 1 });
-			await getEcoNavigationRuntime(window).cleanupOwner('browser-router');
+			await getEcoNavigationRuntime().cleanupOwner('browser-router');
 			slowPage.resolve();
 			await slowNavigation;
 

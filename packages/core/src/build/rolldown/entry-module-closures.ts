@@ -3,7 +3,26 @@ import { path } from '@ecopages/file-system/path';
 import type { BuildDependencyGraph } from '../build-adapter.ts';
 import { resolveBuildEntryPath } from '../build-graph.ts';
 import type { BuildModuleRecords } from './rolldown-plugin-bridge.ts';
-import { fromRolldownModuleId } from './rolldown-module-id.ts';
+import { fromRolldownModuleId, isRootRelativeUrlId } from './rolldown-module-id.ts';
+
+/**
+ * The path an entry's closure lists a module id of the build under.
+ *
+ * @remarks
+ * A module id that Rolldown knows and that is absolute resolves against `root`, so one file has one spelling. A
+ * root-relative URL such as the `/assets/vendors/` entry a plugin leaves an import at is no file: Windows takes it
+ * for an absolute path and `path.resolve` would put it on the drive of `root`, so the URL could no longer be found
+ * in the closure. `windows` defaults to the host and is a parameter for tests.
+ */
+export function normalizeClosureModuleId(
+	id: string,
+	{ known, root, windows = process.platform === 'win32' }: { known: boolean; root: string; windows?: boolean },
+): string {
+	if (id.startsWith('\0') || !known || !path.isAbsolute(id) || isRootRelativeUrlId(id, windows)) {
+		return fromRolldownModuleId(id);
+	}
+	return resolveBuildEntryPath(id, root);
+}
 
 /**
  * @remarks
@@ -29,9 +48,7 @@ export function createEntryModuleClosuresPlugin(
 					id,
 					id.startsWith('file:')
 						? path.fromFileUrl(id)
-						: id.startsWith('\0') || !infoById.get(id) || !path.isAbsolute(id)
-							? fromRolldownModuleId(id)
-							: resolveBuildEntryPath(id, root),
+						: normalizeClosureModuleId(id, { known: Boolean(infoById.get(id)), root }),
 				]),
 			);
 			for (const id of ids) {

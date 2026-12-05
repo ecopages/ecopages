@@ -31,9 +31,11 @@ describe('rewriteModuleImports', () => {
 			srcDir,
 			projectRoot: rootDir,
 			resolveVendorImport: async (specifier) => ({ url: specifier, commonJs: false }),
+			moduleVersion: () => '3',
+			graphVersion: 'graph.1',
 		});
 
-		expect(code).toContain(`"${DEV_TRANSFORM_URL_PREFIX}/layouts/sidebar-link.js?v=`);
+		expect(code).toContain(`"${DEV_TRANSFORM_URL_PREFIX}/layouts/sidebar-link.js?v=3&g=graph.1"`);
 		expect(code).not.toContain(linkPath);
 		expect(dependencies).toEqual([linkPath]);
 	});
@@ -54,10 +56,12 @@ describe('rewriteModuleImports', () => {
 			srcDir,
 			projectRoot: rootDir,
 			resolveVendorImport: async (specifier) => ({ url: specifier, commonJs: false }),
+			moduleVersion: () => '3',
+			graphVersion: 'graph.1',
 		});
 
 		expect(code).toMatch(
-			new RegExp(`['"]${DEV_TRANSFORM_URL_PREFIX}/shared\\.js\\?v=[^"&]+&eco-variant=react-boundary['"]`),
+			new RegExp(`['"]${DEV_TRANSFORM_URL_PREFIX}/shared\\.js\\?v=3&eco-variant=react-boundary&g=graph\\.1['"]`),
 		);
 		expect(dependencies).toEqual([sharedPath]);
 	});
@@ -78,6 +82,7 @@ describe('rewriteModuleImports', () => {
 					url: `/assets/vendors/${specifier.replaceAll('/', '-')}.js`,
 					commonJs: specifier.startsWith('react'),
 				}),
+				graphVersion: 'graph.1',
 			});
 			return result.code;
 		};
@@ -86,7 +91,10 @@ describe('rewriteModuleImports', () => {
 			let source = code;
 			for (const [url, exports] of Object.entries(vendors)) {
 				const vendorSource = `export default ${JSON.stringify(exports)};`;
-				source = source.replaceAll(url, `data:text/javascript,${encodeURIComponent(vendorSource)}`);
+				source = source.replaceAll(
+					`${url}?g=graph.1`,
+					`data:text/javascript,${encodeURIComponent(vendorSource)}`,
+				);
 			}
 			return import(`data:text/javascript,${encodeURIComponent(source)}`);
 		};
@@ -142,7 +150,7 @@ describe('rewriteModuleImports', () => {
 		});
 
 		it('keeps a side-effect import of a CommonJS vendor as an import of its URL', async () => {
-			expect(await rewriteVendorImports('import "react";')).toBe('import "/assets/vendors/react.js";');
+			expect(await rewriteVendorImports('import "react";')).toBe('import "/assets/vendors/react.js?g=graph.1";');
 		});
 
 		it('resolves import() of a CommonJS vendor to its properties plus default', async () => {
@@ -181,16 +189,16 @@ describe('rewriteModuleImports', () => {
 			const warn = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
 
 			expect(await rewriteVendorImports('export * from "react";')).toBe(
-				'export * from "/assets/vendors/react.js";',
+				'export * from "/assets/vendors/react.js?g=graph.1";',
 			);
-			expect(warn).toHaveBeenCalledWith(expect.stringContaining('"/assets/vendors/react.js"'));
+			expect(warn).toHaveBeenCalledWith(expect.stringContaining('"/assets/vendors/react.js?g=graph.1"'));
 			warn.mockRestore();
 		});
 
 		it('leaves the named imports of an ES module vendor as they are', async () => {
 			const code = await rewriteVendorImports('import { QueryClient } from "@tanstack/query-core";');
 
-			expect(code).toBe('import { QueryClient } from "/assets/vendors/@tanstack-query-core.js";');
+			expect(code).toBe('import { QueryClient } from "/assets/vendors/@tanstack-query-core.js?g=graph.1";');
 		});
 	});
 });

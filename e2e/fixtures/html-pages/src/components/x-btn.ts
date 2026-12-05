@@ -1,9 +1,8 @@
-const loadedBy: string[] = [];
-Object.assign(window, { loadedBy });
-
-/** Records that a script importing this module ran; the e2e spec reads `window.loadedBy`. */
+/** Records that a script importing this module ran; the e2e spec reads `data-e2e-loaded-by` on `<html>`. */
 export function markLoaded(name: string): void {
-	loadedBy.push(name);
+	const root = document.documentElement;
+	const loadedBy = root.getAttribute('data-e2e-loaded-by');
+	root.setAttribute('data-e2e-loaded-by', loadedBy ? `${loadedBy} + ${name}` : name);
 }
 
 class XBtn extends HTMLElement {

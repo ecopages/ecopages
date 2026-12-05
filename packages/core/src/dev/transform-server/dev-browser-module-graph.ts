@@ -4,6 +4,7 @@ import { path } from '@ecopages/file-system/path';
 import { matchRoleSuffix } from '../../utils/file-roles.ts';
 import { readBrowserImports } from './dev-transform-import-rewriter.ts';
 import type { CompiledDevModule } from './dev-transform-bundler.ts';
+import { ModuleVersionIndex } from './dev-module-versions.ts';
 import { resolveImporterDir } from './dev-transform-vendor-registry.ts';
 import {
 	canonicalPath,
@@ -33,7 +34,7 @@ export type BrowserModule = {
 	/** The source's hash when the compile started, or `undefined` when the file did not exist. */
 	sourceHash: string | undefined;
 	/**
-	 * The canonical paths of the module, of every file its compile read, and of every file an unresolved import would,
+	 * The canonical paths of the module, of every file its compile read, and of every file whose creation would change what an import resolves to,
 	 * and a {@link pluginInput} key for each plugin that provided a module the compile inlined.
 	 */
 	inputs: readonly string[];
@@ -42,6 +43,8 @@ export type BrowserModule = {
 	error?: string;
 	entrySources: BrowserGraphEntrySource[];
 	children: BrowserModuleRef[];
+	/** The canonical paths of the stylesheets it imports, which no compile of the graph follows. */
+	stylesheets: string[];
 };
 
 /** What one crawl found: the modules of the closure it walked, their bare imports, and those that failed. */
@@ -96,9 +99,39 @@ export type BrowserModuleGraphOptions = {
 export class BrowserModuleGraph {
 	private readonly options: BrowserModuleGraphOptions;
 	private readonly modules = new Map<string, Promise<BrowserModule>>();
+	private readonly versions: ModuleVersionIndex;
 
 	constructor(options: BrowserModuleGraphOptions) {
 		this.options = options;
+		this.versions = new ModuleVersionIndex(options.state);
+	}
+
+	/**
+	 * The version a URL of a module names, which changes exactly when something in the module's import closure does;
+	 * see {@link ModuleVersionIndex}. `undefined` for a module the graph has not read.
+	 */
+	moduleVersion(ref: BrowserModuleRef): number | undefined {
+		return this.versions.version(browserModuleKey(ref.path, ref.variant));
+	}
+
+	/** Holds the module under `key` at `version` while its compile fails; see {@link ModuleVersionIndex.pin}. */
+	pinModuleVersion(key: string, version: number): void {
+		this.versions.pin(key, canonicalPath(key.replace(/\?[^/]*$/u, '')), version);
+	}
+
+	/** Ends the pin of the module under `key`, when it has one. */
+	unpinModuleVersion(key: string): void {
+		this.versions.unpin(key);
+	}
+
+	/** Ends every pin. */
+	unpinAllModuleVersions(): void {
+		this.versions.unpinAll();
+	}
+
+	/** The version a URL of a stylesheet names. */
+	stylesheetVersion(stylesheetPath: string): number {
+		return this.versions.leafVersion(canonicalPath(stylesheetPath));
 	}
 
 	/**
@@ -106,10 +139,16 @@ export class BrowserModuleGraph {
 	 *
 	 * @remarks
 	 * Keys are compared by canonical path, so a module keyed through a symlinked directory is dropped when the
-	 * watcher reports its real path.
+	 * watcher reports its real path. The modules that import it read their imports again, since the import may now
+	 * resolve to another file, and keep its deletion as part of their version until they have; see
+	 * {@link ModuleVersionIndex.delete}.
 	 */
 	evict(modulePath: string): void {
-		for (const key of keysOfModule(this.modules.keys(), modulePath)) this.modules.delete(key);
+		for (const key of keysOfModule(this.modules.keys(), modulePath)) {
+			for (const importer of this.versions.importersOf(key)) this.modules.delete(importer);
+			this.modules.delete(key);
+			this.versions.delete(key, [canonicalPath(modulePath)]);
+		}
 	}
 
 	isCurrent(module: BrowserModule): boolean {
@@ -182,14 +221,30 @@ export class BrowserModuleGraph {
 	 * @remarks
 	 * A compile that failed, or a read that threw, is dropped once it settles, so the next reader reads the module
 	 * again; the readers that already wait on it get the failure.
+	 *
+	 * The version record of a module whose read failed keeps the inputs, imports and stylesheets of the read before
+	 * it, since a failure reads none of them and the module's closure has not shrunk: its version, and that of every
+	 * importer, never goes back.
 	 */
 	private track(key: string, pending: Promise<BrowserModule>): void {
 		this.modules.set(key, pending);
 		const drop = () => {
-			if (this.modules.get(key) === pending) this.modules.delete(key);
+			if (this.modules.get(key) !== pending) return;
+			this.modules.delete(key);
+			this.versions.delete(key);
 		};
 		pending.then((module) => {
-			if (module.error !== undefined) drop();
+			if (this.modules.get(key) !== pending) return;
+			if (module.error === undefined) this.versions.unpin(key);
+			const failedBefore = module.error === undefined ? undefined : this.versions.held(key);
+			this.versions.set(key, {
+				inputs: [...module.inputs, ...(failedBefore?.inputs ?? [])],
+				children:
+					failedBefore?.children ??
+					module.children.map((child) => browserModuleKey(child.path, child.variant)),
+				leaves: failedBefore?.leaves ?? module.stylesheets,
+			});
+			if (module.error !== undefined) this.modules.delete(key);
 		}, drop);
 	}
 
@@ -197,7 +252,7 @@ export class BrowserModuleGraph {
 		const startedAt = this.options.state.generation;
 		const resolved = path.resolve(modulePath);
 		const own = canonicalPath(resolved);
-		const empty = { startedAt, inputs: [own], entrySources: [], children: [] };
+		const empty = { startedAt, inputs: [own], entrySources: [], children: [], stylesheets: [] };
 		const sourceHash = hashIfExists(resolved);
 		if (sourceHash === undefined) return { ...empty, sourceHash };
 		try {
@@ -206,18 +261,19 @@ export class BrowserModuleGraph {
 				return { ...empty, sourceHash, compiled: { code, inputs: [resolved], plugins: [] } };
 			}
 			const compiled = await this.options.compileModule(resolved, variant, `${startedAt}:${sourceHash}`);
-			const { entrySources, children, unresolved } = this.readImports(resolved, compiled.code);
+			const { entrySources, children, stylesheets, resolutionInputs } = this.readImports(resolved, compiled.code);
 			return {
 				startedAt,
 				sourceHash,
 				inputs: [
 					own,
-					...[...compiled.inputs.slice(1), ...unresolved].map(canonicalPath),
+					...[...compiled.inputs.slice(1), ...resolutionInputs].map(canonicalPath),
 					...compiled.plugins.map(pluginInput),
 				],
 				compiled,
 				entrySources,
 				children,
+				stylesheets,
 			};
 		} catch (error) {
 			return { ...empty, sourceHash, error: describeError(error) };
@@ -227,19 +283,25 @@ export class BrowserModuleGraph {
 	private readImports(
 		modulePath: string,
 		code: string,
-	): { entrySources: BrowserGraphEntrySource[]; children: BrowserModuleRef[]; unresolved: readonly string[] } {
+	): {
+		entrySources: BrowserGraphEntrySource[];
+		children: BrowserModuleRef[];
+		stylesheets: string[];
+		resolutionInputs: readonly string[];
+	} {
 		const imports = readBrowserImports(code, modulePath, this.options.projectRoot);
 		const resolveDir = resolveImporterDir(modulePath);
 		const entrySources: BrowserGraphEntrySource[] = [];
 		const children: BrowserModuleRef[] = [];
+		const stylesheets: string[] = [];
 		for (const { target } of imports.imports) {
 			if (!target) continue;
 			if (target.kind === 'vendor') entrySources.push({ specifier: target.specifier, resolveDir });
-			else if (!this.options.isStylesheet(target.path))
-				children.push({ path: target.path, variant: target.variant });
+			else if (this.options.isStylesheet(target.path)) stylesheets.push(canonicalPath(target.path));
+			else children.push({ path: target.path, variant: target.variant });
 		}
 		for (const worker of imports.workers) children.push({ path: worker.path });
-		return { entrySources, children, unresolved: imports.unresolved };
+		return { entrySources, children, stylesheets, resolutionInputs: imports.resolutionInputs };
 	}
 }
 

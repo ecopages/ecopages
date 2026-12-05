@@ -43,6 +43,7 @@ export const createMockConfig = (overrides: Partial<EcoPagesAppConfig> = {}): Ec
 			({
 				integrationActivations: new Map(),
 				globalScriptResolution: 'browser-build',
+				processedAssets: { browserBuildId: undefined },
 				sourceKeys: new SourceKeys(overrides.rootDir ?? '/test/project'),
 			} as unknown as EcoPagesAppConfig['appRuntime']),
 	} as unknown as EcoPagesAppConfig;

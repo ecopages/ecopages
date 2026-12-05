@@ -139,6 +139,16 @@ describe('explicit views rendered through real renderers', () => {
 		expect(createRenderer).toHaveBeenCalledTimes(1);
 	});
 
+	it('leaves renderPartial output as a fragment when a browser build is loaded', async () => {
+		const { plugin, appConfig } = await createPlugin();
+		const build = { entries: [], browserOutputs: [], browserBuildId: 'published-build' };
+		requireAppRuntime(appConfig).processedAssets.restore(build);
+		const handler = createRenderContext({ integrations: [plugin] });
+		const view = createView(() => '<p>Fragment</p>');
+
+		expect(await (await handler.renderPartial(view, {})).text()).toBe('<p>Fragment</p>');
+	});
+
 	describe('asset preparation', () => {
 		async function createStyledView() {
 			const created = await createPlugin();

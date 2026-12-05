@@ -14,7 +14,7 @@ sources:
 
 # Strategies
 
-`HmrManager` receives the files the [watcher](/dev/hmr-watcher-invalidation) delegated to it and turns each into zero or more browser events. This page covers strategy selection and the coalescing of the result; [HMR client](/dev/hmr-client) covers how the browser applies each event.
+`HmrManager` receives the files the [watcher](/dev/hmr-watcher-invalidation) delegated to it and turns each into zero or more browser events. The [HMR client](/dev/hmr-client) applies those events in the browser and reads the active Page module from a shared Browser Runtime when deciding whether to reload it.
 
 
 `HmrManager.handleFileChanges()` clears recorded dev-transform failures and the build errors that requests reported (`reportBuildError`), then for each file invalidates the dev-transform modules of that file and of every entrypoint that imports it, selects a strategy, and collects its events. A missing file is skipped and its entrypoint registration cleared. A registered entrypoint first runs the Integrations' `onScriptEntrypointChanged` handlers, which Lit and Ecopages JSX (with Radiant) use to invalidate their custom-element SSR preload state.

@@ -19,6 +19,18 @@ describe('readIslandRecords', () => {
 		expect(records[2].componentKey).toBe('standalone-2');
 	});
 
+	it('finds hydrated Island Hosts by their SSR instance ID and excludes the Page root', () => {
+		document.body.setAttribute('data-eco-hydrated', 'true');
+		try {
+			document.body.innerHTML = '<div data-eco-component-id="hydrated-instance" data-eco-hydrated="true"></div>';
+			expect(readIslandRecords(document)).toEqual([
+				expect.objectContaining({ componentId: 'hydrated-instance', status: 'hydrated' }),
+			]);
+		} finally {
+			document.body.removeAttribute('data-eco-hydrated');
+		}
+	});
+
 	it('previews props that contain non-Latin-1 text', () => {
 		/** Props as core's `encodeIslandProps` writes them. */
 		document.body.innerHTML = `<eco-island data-eco-island data-eco-component-key="unicode" data-eco-props="eyJsYWJlbCI6IjEwIOKCrCIsImNpdHkiOiLmnbHkuqwiLCJpY29uIjoi8J+ZgiJ9"></eco-island>`;

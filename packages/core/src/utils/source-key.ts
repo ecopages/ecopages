@@ -124,10 +124,14 @@ export class SourceKeys {
 	}
 
 	/**
-	 * The key of `filePath` for a lookup, or `undefined` for a file no build could have recorded; it records the
-	 * file's package folder as {@link key} does, so the key resolves in this process.
+	 * The key of `filePath` for a lookup, recording the file's package folder as {@link key} does, so the key resolves
+	 * in this process.
 	 *
-	 * @throws When the file's `<name>@<version>` was already keyed from another folder.
+	 * @remarks
+	 * Unlike {@link key}, a file outside the root and outside every named package gives `undefined`, not an error. The
+	 * rule that one `<name>@<version>` has one folder still holds wherever a folder is recorded.
+	 *
+	 * @throws When the file's `<name>@<version>` was already recorded from another folder.
 	 */
 	find(filePath: string): string | undefined {
 		const file = describeSourceFile(this.realRoot(), path.resolve(this.rootDir, filePath));

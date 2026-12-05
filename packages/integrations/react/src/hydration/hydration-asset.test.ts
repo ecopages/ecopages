@@ -152,6 +152,35 @@ describe('HydrationAssetService page assets', () => {
 		});
 	});
 
+	it('gives every Page key its own grouped entry name, keeping the name of an ordinary Page under the source folder', async () => {
+		const service = createService();
+		const entryNameOf = async (page: string) => {
+			const module = (await service.createPageBrowserGraphDependencies(page))[1];
+			return module && 'groupedBundle' in module ? module.groupedBundle?.entryName : undefined;
+		};
+		const pages = [
+			'src/pages/a@b.tsx',
+			'src/pages/a_b.tsx',
+			'src/pages/a[b].tsx',
+			'src/pages/a/b.tsx',
+			'src/pages/a__b.tsx',
+			'src/pages/[x].tsx',
+			'src/pages/_x_.tsx',
+			'src/pages/post.tsx',
+			'src/pages/post.mdx',
+			'package:ui@1.0.0/src/view.tsx',
+			'package:ui_1.0.0/src/view.tsx',
+			'package:@a/ui@1.0.0/src/view.tsx',
+			'package:_a/ui_1.0.0/src/view.tsx',
+		];
+
+		const names = await Promise.all(pages.map(entryNameOf));
+
+		expect(new Set(names).size).toBe(pages.length);
+		expect(await entryNameOf('src/pages/dashboard/[project].tsx')).toBe('pages__dashboard___project_');
+		expect(await entryNameOf('src/pages/blog/[...slug].react.tsx')).toBe('pages__blog___...slug_.react');
+	});
+
 	it('replaces the default bootstrap with the one the router adapter names', async () => {
 		const [bootstrap] = await createService({ routerAdapter }).createPageBrowserGraphDependencies(
 			'/app/src/pages/index.tsx',

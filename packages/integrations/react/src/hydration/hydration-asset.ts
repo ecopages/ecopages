@@ -81,6 +81,9 @@ type IslandInput = { file: string; config?: EcoComponentConfig };
  * scripts, the same on every Page; the modules are file entries of the app-wide build, excluded from the HTML and
  * preloaded, and the page data and the Island Hosts carry their URLs.
  */
+/** A path segment of a Page named readably: letters, digits, `.` and `-`, with bracketed route params. */
+const READABLE_SEGMENT = /^(?:[A-Za-z0-9.-]|\[[A-Za-z0-9.-]+\])+$/;
+
 export class HydrationAssetService {
 	private readonly config: HydrationAssetServiceConfig;
 
@@ -100,17 +103,21 @@ export class HydrationAssetService {
 	 * The grouped entry name of a Page, from its key, so a start that cannot locate the Page names it as the build did.
 	 *
 	 * @remarks
-	 * A Page under the source folder is named by its path there; any other, such as a view of a linked package, by its
-	 * whole key, with the characters a file name cannot hold replaced.
+	 * The name is one to one with the key. A `.tsx` Page under the source folder whose path holds only letters, digits,
+	 * `.`, `-` and bracketed route params is named readably, as before: `/` becomes `__` and `[x]` becomes `_x_`,
+	 * which reads back unambiguously since such a path has no `_`. Any other key, such as a view of a linked package or
+	 * a path with `_`, `@` or `:`, is named by that readable form with the characters a file name cannot hold replaced,
+	 * then `~` and a hash of the key, a character no readable name holds.
 	 */
 	private getPageGroupedEntryName(pageKey: string): string {
 		const srcKey = path.relative(this.config.sourceKeys.rootDir, this.config.srcDir);
-		const name = pageKey.startsWith(`${srcKey}/`) ? pageKey.slice(srcKey.length + 1) : pageKey;
-		return name
-			.replace(/\.(tsx?|jsx?|mdx?)$/, '')
-			.replace(/[:@]/g, '_')
-			.replace(/\/+/g, '__')
-			.replace(/\[([^\]]+)\]/g, '_$1_');
+		const inSource = pageKey.startsWith(`${srcKey}/`) ? pageKey.slice(srcKey.length + 1) : undefined;
+		const stem = (inSource ?? pageKey).replace(/\.(tsx?|jsx?|mdx?)$/, '');
+		const readable = stem.replace(/\/+/g, '__').replace(/\[([^\]/]+)\]/g, '_$1_');
+		if (inSource?.endsWith('.tsx') && stem.split('/').every((segment) => READABLE_SEGMENT.test(segment))) {
+			return readable;
+		}
+		return `${readable.replace(/[^A-Za-z0-9._-]/g, '_')}~${contentHash(pageKey, 8)}`;
 	}
 
 	private getHmrManager() {

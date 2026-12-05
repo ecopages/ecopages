@@ -32,8 +32,21 @@
 		@apply text-sm text-muted;
 	}
 
+	.cart-line__quantity-host {
+		@apply col-start-2 block sm:col-start-auto;
+	}
+
+	.cart-line__quantity-host[aria-busy='true'] {
+		@apply opacity-60;
+	}
+
 	.cart-line__form {
-		@apply col-start-2 flex items-center gap-2 sm:col-start-auto;
+		@apply flex items-center gap-2;
+	}
+
+	/* The quantity saves as it changes once the host is defined; without JavaScript the button posts it. */
+	cart-line-quantity:defined .cart-line__update {
+		@apply hidden;
 	}
 
 	rui-number-field.cart-line__quantity {

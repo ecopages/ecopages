@@ -47,6 +47,7 @@ const DELIVERY_POLICIES = [
 
 export default eco.page<ProductPageProps, JsxRenderable>({
 	layout: StoreLayout,
+	dependencies: { scripts: ['./product.script.ts'] },
 	cache: ({ params, props }) => ({
 		revalidate: CATALOG_REVALIDATE_SECONDS,
 		tags: [CACHE_TAGS.products, productTag(String(params.handle)), productIdTag(props.product.id)],

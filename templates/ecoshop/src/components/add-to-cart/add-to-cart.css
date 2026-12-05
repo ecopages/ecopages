@@ -15,12 +15,6 @@
 		@apply text-sm font-medium mb-2;
 	}
 
-	/* The picker keeps Radiant UI's radio group behaviour and restyles its options as pills. */
-	rui-radio-group.variant-picker__options,
-	rui-radio-group.variant-picker__options > [data-radio-group-root] {
-		@apply flex flex-row flex-wrap gap-2;
-	}
-
 	.rui-radio.variant-option {
 		@apply relative inline-flex items-baseline gap-2 min-w-12 px-3.5 py-2 rounded-full border border-border text-sm justify-center transition-colors;
 	}
@@ -71,6 +65,19 @@
 	}
 
 	.add-to-cart__status {
-		@apply text-sm min-h-5;
+		@apply text-sm;
 	}
+
+	/* An empty status leaves the flow, so it adds no gap under the button, and stays in the tree as a live region. */
+	.add-to-cart__status:empty {
+		@apply absolute;
+	}
+}
+
+/*
+ * The picker keeps Radiant UI's radio group behaviour and restyles its options as pills. Radiant UI's own
+ * `rui-radio-group` display rule is unlayered, so this one is too, or the layered rule loses to it.
+ */
+rui-radio-group.variant-picker__options {
+	@apply flex flex-row flex-wrap gap-2;
 }

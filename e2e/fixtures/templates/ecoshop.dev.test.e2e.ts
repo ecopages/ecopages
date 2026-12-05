@@ -624,3 +624,39 @@ test('the cart page says a form without JavaScript posted something it cannot ad
 	await expect(page.getByText('That cart change was not valid.')).toBeVisible();
 	await context.close();
 });
+
+test('a cart line saves its quantity as the stepper changes it, with no Update button', async ({ page }) => {
+	await page.goto('/products/steel-bottle');
+	await page.waitForFunction(() => customElements.get('cart-form'));
+	await page.getByRole('button', { name: 'Add to cart' }).click();
+	await expect(page.locator('cart-count [data-ref="value"]')).toHaveText('1');
+
+	await page.goto('/cart');
+	await page.waitForFunction(
+		() => customElements.get('cart-line-quantity') && customElements.get('rui-number-field'),
+	);
+	const line = page.locator('.cart-line').first();
+	await expect(line.getByRole('button', { name: 'Update' })).toBeHidden();
+	await line.getByRole('button', { name: 'Increment' }).click();
+	await line.getByRole('button', { name: 'Increment' }).click();
+
+	await expect(page.locator('cart-count [data-ref="value"]')).toHaveText('3');
+	await expect(page.locator('.cart-line [data-number-field-input]')).toHaveValue('3');
+
+	for (let step = 0; step < 3; step += 1) await line.getByRole('button', { name: 'Decrement' }).click();
+	await expect(page.getByText('Your cart is empty.')).toBeVisible();
+});
+
+test('the shipping and returns panel on a product page opens and closes', async ({ page }) => {
+	await page.goto('/products/field-shirt');
+	await page.waitForFunction(() => customElements.get('rui-disclosure'));
+	const trigger = page.getByRole('button', { name: 'Shipping and returns' });
+	const policy = page.getByRole('link', { name: 'Shipping policy' });
+
+	await expect(policy).toBeHidden();
+	await trigger.click();
+	await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+	await expect(policy).toBeVisible();
+	await trigger.click();
+	await expect(policy).toBeHidden();
+});

@@ -65,6 +65,11 @@ export function viewExtensionFilter(extensions: readonly string[]): RegExp {
 	return new RegExp(`(${extensions.map(escapeRegExp).join('|')})$`);
 }
 
+/** A filter that matches exactly the given paths, for a loader that intercepts only those files. */
+export function exactPathFilter(paths: Iterable<string>): RegExp {
+	return new RegExp(`^(?:${[...paths].map(escapeRegExp).join('|')})$`);
+}
+
 /**
  * Returns the one view reference for `filePath`, the view's source key or, in development, its absolute path.
  *

@@ -31,22 +31,27 @@ function realpathOf(filePath: string): string | undefined {
 }
 
 /**
- * Whether the server may read `filePath`: it lies in an allowed root, or its real path is an allowed file.
+ * Whether the server may read `filePath`: it lies in an allowed root and its real path in `servingRoot`, or its real
+ * path is an allowed file.
  *
  * @remarks
- * The roots, `srcDir` and the workspace packages, are the app's own code, so a symlink the app placed in one is
- * followed, as the dev server does for a symlinked source folder. A file of an installed package is allowed only by
- * its real path, so a link in the package to a file the browser graph never reached is not served.
+ * The roots, `srcDir` and the workspace packages, are the app's own code, so a symlink in one is followed, but only to
+ * a file inside `servingRoot`, the real path of the workspace (`findWorkspaceRoot`), as Vite checks
+ * `server.fs.allow` on the real path. A file that does not exist yet passes on its path, and reading it fails. A file
+ * of an installed package is allowed only by its real path, so a link in the package to a file the browser graph never
+ * reached is not served.
  */
 function isAllowedModuleFile(
 	filePath: string,
 	allowedRoots: readonly string[],
 	allowedFiles?: AllowedModuleFiles,
+	servingRoot?: string,
 ): boolean {
-	if (allowedRoots.some((root) => isPathInside(filePath, root))) return true;
-	if (allowedFiles === undefined || allowedFiles.size === 0) return false;
 	const realFile = realpathOf(filePath);
-	return realFile !== undefined && allowedFiles.has(realFile);
+	if (allowedRoots.some((root) => isPathInside(filePath, root))) {
+		return servingRoot === undefined || realFile === undefined || isPathInside(realFile, servingRoot);
+	}
+	return realFile !== undefined && allowedFiles !== undefined && allowedFiles.has(realFile);
 }
 
 /**
@@ -63,11 +68,12 @@ export function resolveDevTransformModuleUrl(
 	entrypointPath: string,
 	extraRoots: readonly string[] = [],
 	allowedFiles?: AllowedModuleFiles,
+	servingRoot?: string,
 ): string {
 	const resolvedSrcDir = path.resolve(srcDir);
 	const normalizedEntrypoint = path.resolve(entrypointPath);
 	const allowedRoots = [resolvedSrcDir, ...extraRoots.map((root) => path.resolve(root))];
-	if (!isAllowedModuleFile(normalizedEntrypoint, allowedRoots, allowedFiles)) {
+	if (!isAllowedModuleFile(normalizedEntrypoint, allowedRoots, allowedFiles, servingRoot)) {
 		throw new Error(
 			`[dev-transform] Entrypoint must be under srcDir, a workspace package, or a module of an installed package a registered entrypoint reached: ${entrypointPath}`,
 		);
@@ -86,9 +92,10 @@ function resolveExistingModuleFile(
 	allowedRoots: readonly string[],
 	kinds: StylesheetKinds,
 	allowedFiles?: AllowedModuleFiles,
+	servingRoot?: string,
 ): string | undefined {
 	if (jsPath.endsWith('.json') || kinds.isStylesheet(jsPath)) {
-		if (fileSystem.exists(jsPath) && isAllowedModuleFile(jsPath, allowedRoots, allowedFiles)) {
+		if (fileSystem.exists(jsPath) && isAllowedModuleFile(jsPath, allowedRoots, allowedFiles, servingRoot)) {
 			return jsPath;
 		}
 		return undefined;
@@ -97,7 +104,7 @@ function resolveExistingModuleFile(
 	const basePath = jsPath.replace(/\.js$/u, '');
 	for (const extension of PAGE_SOURCE_EXTENSIONS) {
 		const candidate = `${basePath}${extension}`;
-		if (fileSystem.exists(candidate) && isAllowedModuleFile(candidate, allowedRoots, allowedFiles)) {
+		if (fileSystem.exists(candidate) && isAllowedModuleFile(candidate, allowedRoots, allowedFiles, servingRoot)) {
 			return candidate;
 		}
 	}
@@ -118,6 +125,7 @@ export function resolveDevTransformModuleSourcePath(
 	extraRoots: readonly string[] = [],
 	kinds: StylesheetKinds = PLAIN_CSS_KINDS,
 	allowedFiles?: AllowedModuleFiles,
+	servingRoot?: string,
 ): string | undefined {
 	const pathname = stripModuleUrlQuery(moduleUrl);
 	const prefix = `${DEV_TRANSFORM_URL_PREFIX}/`;
@@ -138,7 +146,7 @@ export function resolveDevTransformModuleSourcePath(
 	if (relativeUrlPath.startsWith(fsPrefix)) {
 		const fsPath = decodeHmrDynamicSegments(relativeUrlPath.slice(fsPrefix.length));
 		const absoluteJsPath = path.resolve(path.isAbsolute(fsPath) ? fsPath : `/${fsPath}`);
-		return resolveExistingModuleFile(absoluteJsPath, allowedRoots, kinds, allowedFiles);
+		return resolveExistingModuleFile(absoluteJsPath, allowedRoots, kinds, allowedFiles, servingRoot);
 	}
 
 	const decodedRelativePathJs = decodeHmrDynamicSegments(relativeUrlPath);
@@ -147,5 +155,6 @@ export function resolveDevTransformModuleSourcePath(
 		allowedRoots,
 		kinds,
 		allowedFiles,
+		servingRoot,
 	);
 }

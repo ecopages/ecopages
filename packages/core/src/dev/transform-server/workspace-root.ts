@@ -1,0 +1,30 @@
+import { fileSystem } from '@ecopages/file-system';
+import { path } from '@ecopages/file-system/path';
+
+const WORKSPACE_ROOT_FILES = ['pnpm-workspace.yaml', 'lerna.json'] as const;
+
+function declaresWorkspaces(dir: string): boolean {
+	const manifest = path.join(dir, 'package.json');
+	if (!fileSystem.exists(manifest)) return false;
+	const { workspaces } = JSON.parse(fileSystem.readFileSync(manifest)) as { workspaces?: unknown };
+	return workspaces !== undefined;
+}
+
+/**
+ * The real path of the workspace `appRoot` belongs to: the nearest folder at or above it with `pnpm-workspace.yaml`,
+ * `lerna.json` or a `package.json` that declares `workspaces`, or `appRoot` itself.
+ *
+ * @remarks
+ * The dev transform serves no file whose real path lies outside it, as Vite's `server.fs.allow` defaults to the root
+ * its `searchForWorkspaceRoot` finds by the same files: a symlink in the app followed to a folder of the monorepo is
+ * served, one to a folder outside it is not.
+ */
+export function findWorkspaceRoot(appRoot: string): string {
+	const start = path.fromNative(fileSystem.realpath(appRoot));
+	for (let dir = start; ; dir = path.dirname(dir)) {
+		if (WORKSPACE_ROOT_FILES.some((file) => fileSystem.exists(path.join(dir, file))) || declaresWorkspaces(dir)) {
+			return dir;
+		}
+		if (path.dirname(dir) === dir) return start;
+	}
+}

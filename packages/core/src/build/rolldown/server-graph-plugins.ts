@@ -53,7 +53,7 @@ export type ServerGraphBuildOptions = {
 	integrations: readonly { name: string; extensions: readonly string[]; compilesPageModules: boolean }[];
 	/**
 	 * Called with each view a module of the entry's graph imports, as a reference or not, so the build records every
-	 * view `ctx.render` or `app.static` may receive.
+	 * view `ctx.render` or `app.static` may receive. A scan reports each view the entry's graph imports.
 	 */
 	onEntryGraphView?: (file: string) => void;
 	/** Called with each module of the entry's graph that imports a view, as a View Reference or as the real view. */
@@ -336,9 +336,9 @@ function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPl
 			const file = referenceFile(id);
 			if (!file) return null;
 			const owner = findViewOwner(integrations, file);
-			if (!scanning) {
-				options.onEntryGraphView?.(file);
-				if (!owner || !compilesPageModules.has(owner.name)) this.emitFile({ type: 'chunk', id: file });
+			options.onEntryGraphView?.(file);
+			if (!scanning && (!owner || !compilesPageModules.has(owner.name))) {
+				this.emitFile({ type: 'chunk', id: file });
 			}
 			return { code: viewReferenceModuleSource(file, owner?.name, options.appRoot), moduleSideEffects: false };
 		},

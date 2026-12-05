@@ -11,7 +11,7 @@ import { resolveEntryFile, SERVER_BUNDLE_FILENAME } from '../../../utils/resolve
 import { RouteRegistry } from '../../../router/server/route-registry.ts';
 import { requireAppRuntime } from '../../../utils/app-runtime.ts';
 import { createBuildAdapter, setupAppRuntimePlugins } from '../../../build/build-adapter.ts';
-import { emitProductionServerModules } from '../../../build/cache/pages-unified-graph-build.ts';
+import { emitProductionServerModules, scanServerEntryViews } from '../../../build/cache/pages-unified-graph-build.ts';
 import { writeProductionRouteList } from '../../../build/production-route-list.ts';
 import { copyDeclaredServerFiles } from '../../../build/copy-server-files.ts';
 import {
@@ -24,6 +24,7 @@ import { collectBuildEntryInputPaths, getBuildEntryOutput } from '../../../build
 import { resolveTranspileOptions } from '../../../build/runtime/build-environment-options.ts';
 import { createPreserveImportMetaPlugin } from '../../../build/preserve-import-meta-transform.ts';
 import { createAliasResolverPlugin } from '../../../plugins/alias-resolver-plugin.ts';
+import { findIntegrationForFile } from '../../../plugins/find-integration-for-file.ts';
 import { prepareExportDirectory } from './server-static-builder.ts';
 import { DevServerGraph } from '../../../build/server/dev-server-graph.ts';
 import { restartsOnServerChange } from '../../../dev/development-restart.ts';
@@ -133,6 +134,33 @@ export async function loadConfigGraph(
 		globalScriptResolution,
 		source: { configFile: sourceConfig, moduleFiles: collectBuildEntryInputPaths(result, sourceConfig, configDir) },
 	});
+}
+
+/**
+ * The views `entryPath`'s import graph imports, each with the name of its Integration: the files the server graph
+ * build turns into View References, found by its own scan of the entry. `undefined` when there is no config.
+ *
+ * @remarks
+ * For a runtime that loads the entry from source, the Bun preload. The config loads from a config graph of its own,
+ * as a build's does, since the entry's `createApp` finalizes the config module's plugin instances, and a second
+ * finalization of them in one process fails. The config graph goes once the scan is done.
+ */
+export async function scanSourceEntryViews(entryPath: string): Promise<Map<string, string> | undefined> {
+	const sourceConfig = resolveEcoConfigPath({ required: false });
+	if (!sourceConfig) return undefined;
+	const cacheDir = configGraphCacheDir(path.dirname(sourceConfig));
+	const configGraphDir = path.join(cacheDir, `${process.pid}-${randomUUID()}`);
+	try {
+		const appConfig = await loadConfigGraph(sourceConfig, configGraphDir, 'activation');
+		const views = new Map<string, string>();
+		for (const file of await scanServerEntryViews(appConfig, entryPath)) {
+			const owner = findIntegrationForFile(appConfig.integrations, file);
+			if (owner) views.set(file, owner.name);
+		}
+		return views;
+	} finally {
+		fileSystem.remove(configGraphDir);
+	}
 }
 
 /** What a build leaves behind when its process exits. */

@@ -9,6 +9,15 @@ const tsxLoader = import.meta.resolve('tsx/esm');
 const viewReferencePreload = import.meta.resolve('./view-reference-preload.js');
 const viewReferencePreloadPath = path.fromFileUrl(viewReferencePreload);
 
+/** An app config whose one Integration, `name`, owns `extension`. */
+function appConfigSource(name: string, extension: string): string {
+	return [
+		"import { defineIntegration } from '@ecopages/core/integration';",
+		`const owner = defineIntegration({ name: '${name}', extensions: ['${extension}'], renderer: class {} });`,
+		'export default { integrations: [owner()] };',
+	].join('\n');
+}
+
 describe('view-reference preload', () => {
 	const roots: string[] = [];
 
@@ -31,11 +40,7 @@ describe('view-reference preload', () => {
 				'dir',
 			);
 			fs.writeFileSync(path.join(rootDir, 'package.json'), JSON.stringify({ type: 'module' }));
-			fs.writeFileSync(
-				path.join(rootDir, 'eco.config.ts'),
-				['export default {', "\tintegrations: [{ name: 'string', extensions: ['.ts'] }],", '};'].join('\n'),
-				'utf8',
-			);
+			fs.writeFileSync(path.join(rootDir, 'eco.config.ts'), appConfigSource('string', '.ts'), 'utf8');
 			fs.writeFileSync(
 				path.join(rootDir, 'entry.ts'),
 				[
@@ -84,13 +89,7 @@ describe('view-reference preload', () => {
 			);
 			fs.writeFileSync(path.join(rootDir, 'package.json'), JSON.stringify({ type: 'module' }));
 			const viewPath = path.join(rootDir, 'view.kita.tsx');
-			fs.writeFileSync(
-				path.join(rootDir, 'eco.config.ts'),
-				['export default {', "\tintegrations: [{ name: 'kitajs', extensions: ['.kita.tsx'] }],", '};'].join(
-					'\n',
-				),
-				'utf8',
-			);
+			fs.writeFileSync(path.join(rootDir, 'eco.config.ts'), appConfigSource('kitajs', '.kita.tsx'), 'utf8');
 			fs.writeFileSync(
 				viewPath,
 				'throw new Error("the view source must not run");\nexport default eco.page({});\n',
@@ -141,7 +140,7 @@ describe('view-reference preload', () => {
 		fs.symlinkSync(path.join(repoRoot, 'packages/core'), path.join(rootDir, 'node_modules/@ecopages/core'), 'dir');
 		const appFiles: Record<string, string> = {
 			'package.json': JSON.stringify({ type: 'module' }),
-			'eco.config.ts': "export default { integrations: [{ name: 'jsx', extensions: ['.tsx'] }] };\n",
+			'eco.config.ts': appConfigSource('jsx', '.tsx'),
 			...files,
 		};
 		for (const [relativePath, source] of Object.entries(appFiles)) {
@@ -201,6 +200,54 @@ describe('view-reference preload', () => {
 			});
 
 			expect(output).toEqual({ file: 'button:a', barrel: 'button:b' });
+		},
+	);
+
+	it.each(['node', 'bun'] as const)('loads a CommonJS module of a view extension as itself (%s)', async (runtime) => {
+		const output = await runTsxEntry(runtime, {
+			'legacy/package.json': JSON.stringify({ type: 'commonjs' }),
+			'legacy/label.tsx': "exports.label = 'legacy';\nmodule.exports.kind = typeof module;\n",
+			'entry.ts': [
+				"import legacy, { label } from './legacy/label.tsx';",
+				'console.log(JSON.stringify({ label, kind: legacy.kind }));',
+			].join('\n'),
+		});
+
+		expect(output).toEqual({ label: 'legacy', kind: 'object' });
+	});
+
+	it.each(['node', 'bun'] as const)(
+		'leaves a plain module of a view extension to the loader the app registers (%s)',
+		async (runtime) => {
+			const registerLoader =
+				runtime === 'bun'
+					? [
+							'Bun.plugin({',
+							"\tname: 'app-loader',",
+							'\tsetup(builder) {',
+							"\t\tbuilder.onLoad({ filter: /widget\\.tsx$/ }, () => ({ contents: 'export const origin = \"app-loader\";', loader: 'js' }));",
+							'\t},',
+							'});',
+						]
+					: [
+							"import { registerHooks } from 'node:module';",
+							'registerHooks({',
+							'\tload(url, context, nextLoad) {',
+							"\t\tif (!url.endsWith('widget.tsx')) return nextLoad(url, context);",
+							"\t\treturn { format: 'module', source: 'export const origin = \"app-loader\";', shortCircuit: true };",
+							'\t},',
+							'});',
+						];
+			const output = await runTsxEntry(runtime, {
+				'ui/widget.tsx': "export const origin = 'source';\n",
+				'entry.ts': [
+					...registerLoader,
+					"const { origin } = await import('./ui/widget.tsx');",
+					'console.log(JSON.stringify({ origin }));',
+				].join('\n'),
+			});
+
+			expect(output).toEqual({ origin: 'app-loader' });
 		},
 	);
 

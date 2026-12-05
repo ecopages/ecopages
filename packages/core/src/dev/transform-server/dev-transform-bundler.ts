@@ -36,6 +36,8 @@ export type DevTransformBundlerOptions = {
 	extraModuleRoots?: readonly string[];
 	/** The modules of installed packages the server serves, which a rewrite of one of them extends. */
 	allowedFiles?: Set<string>;
+	/** The real path every served file of `srcDir` or a workspace package lies in: the workspace root. */
+	servingRoot?: string;
 };
 
 /**
@@ -48,6 +50,7 @@ export class DevTransformBundler {
 	private readonly contributors: DevTransformBundleContributor[] = [];
 	private readonly extraModuleRoots: readonly string[];
 	private readonly allowedFiles: Set<string>;
+	private readonly servingRoot: string | undefined;
 
 	constructor(options: DevTransformBundlerOptions) {
 		this.appConfig = options.appConfig;
@@ -55,6 +58,7 @@ export class DevTransformBundler {
 		this.vendorRegistry = options.vendorRegistry;
 		this.extraModuleRoots = options.extraModuleRoots ?? [];
 		this.allowedFiles = options.allowedFiles ?? new Set();
+		this.servingRoot = options.servingRoot;
 		this.contributors.push(...(options.contributors ?? []));
 	}
 
@@ -89,6 +93,7 @@ export class DevTransformBundler {
 			projectRoot: this.appConfig.rootDir,
 			extraModuleRoots: this.extraModuleRoots,
 			allowedFiles: this.allowedFiles,
+			servingRoot: this.servingRoot,
 			resolveVendorImport: (specifier) => this.vendorRegistry.resolveVendorImport(specifier, sourcePath),
 			moduleVersion: (resolvedPath) => stylesheets.version(resolvedPath),
 		});

@@ -34,8 +34,9 @@ function resolveVersionedDevTransformModuleUrl(
 	extraRoots: readonly string[] = [],
 	moduleVersion?: ModuleVersion,
 	allowedFiles?: AllowedModuleFiles,
+	servingRoot?: string,
 ): string {
-	const baseUrl = resolveDevTransformModuleUrl(srcDir, resolvedPath, extraRoots, allowedFiles);
+	const baseUrl = resolveDevTransformModuleUrl(srcDir, resolvedPath, extraRoots, allowedFiles, servingRoot);
 	if (!fileSystem.exists(resolvedPath)) {
 		return baseUrl;
 	}
@@ -152,6 +153,8 @@ type RewriteModuleImportsOptions = {
 	 * the modules it imports join it, so a registered entrypoint authorizes what its browser graph reaches.
 	 */
 	allowedFiles?: Set<string>;
+	/** The real path every served file of `srcDir` or a workspace package lies in: the workspace root. */
+	servingRoot?: string;
 	resolveVendorImport: (specifier: string) => Promise<VendorImport>;
 	moduleVersion?: ModuleVersion;
 };
@@ -303,6 +306,7 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 			options.extraModuleRoots,
 			options.moduleVersion,
 			allowedFiles,
+			options.servingRoot,
 		);
 	};
 	const edits: ImportEdit[] = workers.map(({ url, path: workerPath }) => {

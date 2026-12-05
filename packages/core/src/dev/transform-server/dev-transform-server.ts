@@ -17,6 +17,7 @@ import { compileStylesheetModule } from '../../assets/asset-processing-service/p
 import { resolveWorkspacePackageWatchRoots } from '../../watchers/workspace-package-watch-roots.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
+import { findWorkspaceRoot } from './workspace-root.ts';
 import { resolveDevTransformModuleSourcePath, resolveDevTransformModuleUrl } from './dev-transform-url.ts';
 import {
 	BrowserModuleGraph,
@@ -90,6 +91,8 @@ export class DevTransformServer {
 	 * process compiled, and each module one of them imports, added as it is compiled.
 	 */
 	private readonly allowedPackageFiles = new Set<string>();
+	/** The real path of the workspace; no file of `srcDir` or a workspace package is served from outside it. */
+	private readonly servingRoot: string;
 	private readonly stylesheetKinds: StylesheetKinds;
 	private readonly installStamp: DevTransformInstallStamp;
 	private readonly graph: BrowserModuleGraph;
@@ -101,6 +104,7 @@ export class DevTransformServer {
 		this.onTransformError = options.onTransformError;
 		this.contributors.push(...(options.contributors ?? []));
 		this.workspacePackageRoots = resolveWorkspacePackageWatchRoots(this.appConfig.rootDir);
+		this.servingRoot = findWorkspaceRoot(this.appConfig.rootDir);
 		this.installStamp = new DevTransformInstallStamp(this.appConfig.rootDir);
 		this.vendorRegistry = new DevTransformVendorRegistry({
 			appConfig: options.appConfig,
@@ -118,6 +122,7 @@ export class DevTransformServer {
 			vendorRegistry: this.vendorRegistry,
 			extraModuleRoots: this.workspacePackageRoots,
 			allowedFiles: this.allowedPackageFiles,
+			servingRoot: this.servingRoot,
 		});
 		this.graph = new BrowserModuleGraph({
 			projectRoot: this.appConfig.rootDir,
@@ -155,6 +160,7 @@ export class DevTransformServer {
 			normalized,
 			this.workspacePackageRoots,
 			this.allowedPackageFiles,
+			this.servingRoot,
 		);
 		this.sourceToUrl.set(normalized, url);
 		this.urlToSource.set(url, normalized);
@@ -405,6 +411,7 @@ export class DevTransformServer {
 			this.workspacePackageRoots,
 			this.stylesheetKinds,
 			this.allowedPackageFiles,
+			this.servingRoot,
 		);
 		if (!discoveredSourcePath) {
 			return undefined;

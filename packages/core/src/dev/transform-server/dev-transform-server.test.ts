@@ -341,6 +341,41 @@ describe('DevTransformServer', () => {
 		expect(revalidated?.status).toBe(304);
 	});
 
+	it('serves no module a symlink in srcDir points to outside the workspace, and one inside it', async () => {
+		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-src-symlink')));
+		const outside = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-src-symlink-outside')));
+		fileSystem.write(path.join(rootDir, 'package.json'), '{"name":"app","private":true}');
+		fileSystem.write(path.join(outside, 'secret.ts'), "export const secret = 'outside';\n");
+		fileSystem.write(path.join(rootDir, 'shared/inside.ts'), "export const inside = 'app';\n");
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		fs.mkdirSync(config.absolutePaths.srcDir, { recursive: true });
+		fs.symlinkSync(path.join(outside, 'secret.ts'), path.join(config.absolutePaths.srcDir, 'leak.ts'));
+		fs.symlinkSync(path.join(rootDir, 'shared/inside.ts'), path.join(config.absolutePaths.srcDir, 'inside.ts'));
+		const server = new DevTransformServer({ appConfig: config });
+		const get = (url: string) => server.tryHandleRequest(new Request(`http://localhost${url}`));
+
+		expect(await get(`${DEV_TRANSFORM_URL_PREFIX}/leak.js`)).toBeNull();
+		expect((await get(`${DEV_TRANSFORM_URL_PREFIX}/inside.js`))?.status).toBe(200);
+	});
+
+	it('serves a module a symlink in srcDir points to in another folder of the workspace', async () => {
+		const workspace = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-workspace-symlink')));
+		fileSystem.write(path.join(workspace, 'pnpm-workspace.yaml'), "packages:\n  - 'apps/*'\n");
+		fileSystem.write(path.join(workspace, 'shared/tokens.ts'), "export const tokens = 'shared';\n");
+		const rootDir = path.join(workspace, 'apps/site');
+		fileSystem.write(path.join(rootDir, 'package.json'), '{"name":"site","private":true}');
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		fs.mkdirSync(config.absolutePaths.srcDir, { recursive: true });
+		fs.symlinkSync(path.join(workspace, 'shared/tokens.ts'), path.join(config.absolutePaths.srcDir, 'tokens.ts'));
+		const server = new DevTransformServer({ appConfig: config });
+
+		const response = await server.tryHandleRequest(
+			new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/tokens.js`),
+		);
+
+		expect(response?.status).toBe(200);
+	});
+
 	describe('a module of an installed package', () => {
 		async function installedPackageApp() {
 			const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-installed-package')));

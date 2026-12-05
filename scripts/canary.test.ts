@@ -30,6 +30,8 @@ function canaryPackage(name: string, overrides: Partial<CanaryManifest> = {}, di
 	return { manifest, distManifest: { ...manifest, ...dist } } satisfies CanaryPackage;
 }
 
+const fixedGroup = ['@ecopages/core', '@ecopages/react'];
+
 function consistentSet(): CanaryPackage[] {
 	return [
 		canaryPackage('@ecopages/core'),
@@ -38,20 +40,22 @@ function consistentSet(): CanaryPackage[] {
 }
 
 test('a consistent canary set has no problems', () => {
-	assert.deepEqual(findCanaryProblems(consistentSet()), []);
+	assert.deepEqual(findCanaryProblems(consistentSet(), fixedGroup), []);
 });
 
 test('a stable version is refused, so a skipped snapshot step cannot publish it under canary', () => {
 	const packages = [canaryPackage('@ecopages/core', { version: '0.11.0' }, { version: '0.11.0' })];
-	assert.deepEqual(findCanaryProblems(packages), ['@ecopages/core@0.11.0 is not a canary version']);
+	assert.deepEqual(findCanaryProblems(packages, ['@ecopages/core']), [
+		'@ecopages/core@0.11.0 is not a canary version',
+	]);
 });
 
 test('packages at different versions are refused', () => {
 	const other = '0.11.0-canary-20261204221800-abcdef0';
-	const problems = findCanaryProblems([
-		...consistentSet(),
-		canaryPackage('@ecopages/mdx', { version: other }, { version: other }),
-	]);
+	const problems = findCanaryProblems(
+		[...consistentSet(), canaryPackage('@ecopages/mdx', { version: other }, { version: other })],
+		[...fixedGroup, '@ecopages/mdx'],
+	);
 	assert.match(problems[0], /do not share one version/);
 });
 
@@ -60,7 +64,7 @@ test('an internal dependency that is not the exact canary version is refused', (
 		canaryPackage('@ecopages/core'),
 		canaryPackage('@ecopages/react', {}, { peerDependencies: { '@ecopages/core': '^0.10.0' } }),
 	];
-	assert.deepEqual(findCanaryProblems(packages), [
+	assert.deepEqual(findCanaryProblems(packages, ['@ecopages/core', '@ecopages/react']), [
 		`@ecopages/react peerDependencies.@ecopages/core is "^0.10.0", expected "${version}"`,
 	]);
 });
@@ -70,10 +74,40 @@ test('an unbuilt package or one that does not publish from dist is refused', () 
 		manifest: { name: '@ecopages/core', version, publishConfig: { directory: 'dist' } },
 		distManifest: undefined,
 	};
-	assert.match(findCanaryProblems([unbuilt])[0], /no dist\/package\.json/);
+	assert.match(findCanaryProblems([unbuilt], ['@ecopages/core'])[0], /no dist\/package\.json/);
 
 	const unstamped = canaryPackage('@ecopages/core', { publishConfig: {} });
-	assert.match(findCanaryProblems([unstamped])[0], /does not publish from dist/);
+	assert.match(findCanaryProblems([unstamped], ['@ecopages/core'])[0], /does not publish from dist/);
+});
+
+test('the public packages must be exactly the fixed group', () => {
+	assert.deepEqual(findCanaryProblems(consistentSet(), ['@ecopages/core']), [
+		'@ecopages/react is public but not in the fixed group, so it would not move to the canary version',
+	]);
+	assert.deepEqual(findCanaryProblems(consistentSet(), [...fixedGroup, '@ecopages/mdx']), [
+		'@ecopages/mdx is in the fixed group but is not a public workspace package',
+	]);
+});
+
+test('a workspace range, a publishConfig tag or a renamed dist package is refused', () => {
+	const workspaceRange = [
+		canaryPackage('@ecopages/core'),
+		canaryPackage('@ecopages/react', {}, { dependencies: { '@ecopages/core': 'workspace:*' } }),
+	];
+	assert.deepEqual(findCanaryProblems(workspaceRange, fixedGroup), [
+		'@ecopages/react dependencies.@ecopages/core is "workspace:*", which npm cannot resolve',
+	]);
+
+	const tagged = [canaryPackage('@ecopages/core', { publishConfig: { directory: 'dist', tag: 'latest' } })];
+	assert.deepEqual(findCanaryProblems(tagged, ['@ecopages/core']), [
+		'@ecopages/core sets publishConfig.tag, which would override the canary tag',
+		'@ecopages/core: dist/package.json sets publishConfig.tag',
+	]);
+
+	const renamed = [canaryPackage('@ecopages/core', {}, { name: 'other' })];
+	assert.deepEqual(findCanaryProblems(renamed, ['@ecopages/core']), [
+		'@ecopages/core: dist/package.json is named other',
+	]);
 });
 
 test('parseNpmDryRun reads the tag, name and version from npm output', () => {
@@ -151,11 +185,15 @@ function snapshotWorkspace(changesets: Record<string, string>) {
 	}
 
 	const git = (...args: string[]) =>
-		execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
-			cwd: dir,
-			encoding: 'utf8',
-			env: cleanGitEnv,
-		});
+		execFileSync(
+			'git',
+			['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args],
+			{
+				cwd: dir,
+				encoding: 'utf8',
+				env: cleanGitEnv,
+			},
+		);
 	git('init', '-q');
 	git('add', '.');
 	git('commit', '-q', '-m', 'fixture');
@@ -197,6 +235,15 @@ test('changeset version --snapshot exits non-zero with no pending changeset, so 
 	assert.equal(versionOf('a'), '0.10.2');
 });
 
+test('an empty changeset versions nothing, which the workflow reports as a skip', () => {
+	const { changeset, versionOf } = snapshotWorkspace({ empty: '---\n---\n' });
+
+	changeset('version', '--snapshot', CANARY_TAG);
+
+	assert.equal(versionOf('a'), '0.10.2');
+	assert.equal(versionOf('b'), '0.10.2');
+});
+
 test('the canary scripts always publish under the canary tag and never create git tags', () => {
 	const scripts = (
 		JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as { scripts: Record<string, string> }
@@ -231,13 +278,18 @@ test('publish.yml publishes canaries only from a push to next, behind CI, with p
 	const gate = jobBlock(workflow, 'canary-gate');
 	assert.match(gate, /if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/next'/);
 	assert.match(gate, /cancel-in-progress: true/);
+	assert.match(gate, /--branch next/);
 	assert.match(gate, /--exit-status/);
+	assert.match(gate, /"\$conclusion" != "success"/);
+	assert.match(gate, /timeout-minutes: \d+/);
 	assert.doesNotMatch(gate, /id-token/);
 
 	const canary = jobBlock(workflow, 'canary');
 	assert.match(canary, /needs: canary-gate/);
-	assert.match(canary, /if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/next'/);
+	assert.match(canary, /if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/next' && /);
+	assert.match(canary, /needs\.canary-gate\.outputs\.pending == 'true'/);
 	assert.match(canary, /cancel-in-progress: false/);
+	assert.match(canary, /timeout-minutes: \d+/);
 	assert.match(canary, /id-token: write/);
 	assert.match(canary, /NPM_CONFIG_PROVENANCE: true/);
 	assert.match(canary, /pnpm run canary:version/);

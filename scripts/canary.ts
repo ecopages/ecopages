@@ -24,7 +24,8 @@ export type CanaryManifest = {
 	name: string;
 	version: string;
 	private?: boolean;
-	publishConfig?: { directory?: string };
+	publishConfig?: { directory?: string; tag?: string };
+	devDependencies?: Record<string, string>;
 } & Partial<Record<(typeof dependencyFields)[number], Record<string, string>>>;
 
 export type CanaryPackage = {
@@ -41,45 +42,87 @@ export type CanaryPackage = {
  * Run it after versioning and building, before `changeset publish`. `changeset publish` publishes any package whose
  * version is not on npm, so a skipped or failed snapshot step would otherwise push a stable version under `canary`.
  * Failing closed here is what keeps the dist-tag and the version in step.
+ *
+ * The public packages must be exactly the `fixed` group of `.changeset/config.json`: a package outside it would not move
+ * to the canary version, and a new package has no npm trusted publisher until its first release.
  */
-export function findCanaryProblems(packages: CanaryPackage[]): string[] {
+export function findCanaryProblems(packages: CanaryPackage[], fixedGroup: string[]): string[] {
 	if (packages.length === 0) {
 		return ['no publishable package found'];
 	}
 
-	const problems: string[] = [];
 	const names = new Set(packages.map(({ manifest }) => manifest.name));
 	const versions = new Set(packages.map(({ manifest }) => manifest.version));
+	const problems = findFixedGroupProblems(names, fixedGroup);
 
 	if (versions.size > 1) {
 		problems.push(`packages do not share one version: ${[...versions].sort().join(', ')}`);
 	}
 
-	for (const { manifest, distManifest } of packages) {
-		if (!canaryVersionPattern.test(manifest.version)) {
-			problems.push(`${manifest.name}@${manifest.version} is not a canary version`);
+	for (const pkg of packages) {
+		problems.push(...findSourceProblems(pkg.manifest));
+		if (pkg.distManifest) {
+			problems.push(...findDistProblems(pkg.manifest, pkg.distManifest, names));
+		} else {
+			problems.push(`${pkg.manifest.name} has no dist/package.json; build before publishing`);
 		}
+	}
 
-		if (manifest.publishConfig?.directory !== 'dist') {
-			problems.push(`${manifest.name} does not publish from dist; stamp the publish directory before publishing`);
-		}
+	return problems;
+}
 
-		if (!distManifest) {
-			problems.push(`${manifest.name} has no dist/package.json; build before publishing`);
-			continue;
-		}
+function findFixedGroupProblems(names: Set<string>, fixedGroup: string[]): string[] {
+	return [
+		...[...names]
+			.filter((name) => !fixedGroup.includes(name))
+			.map((name) => `${name} is public but not in the fixed group, so it would not move to the canary version`),
+		...fixedGroup
+			.filter((name) => !names.has(name))
+			.map((name) => `${name} is in the fixed group but is not a public workspace package`),
+	];
+}
 
-		if (distManifest.version !== manifest.version) {
-			problems.push(
-				`${manifest.name}: dist is ${distManifest.version} but the workspace manifest is ${manifest.version}`,
-			);
-		}
+function findSourceProblems(manifest: CanaryManifest): string[] {
+	const problems: string[] = [];
 
-		for (const field of dependencyFields) {
-			for (const [name, range] of Object.entries(distManifest[field] ?? {})) {
-				if (names.has(name) && range !== manifest.version) {
-					problems.push(`${manifest.name} ${field}.${name} is "${range}", expected "${manifest.version}"`);
-				}
+	if (!canaryVersionPattern.test(manifest.version)) {
+		problems.push(`${manifest.name}@${manifest.version} is not a canary version`);
+	}
+
+	if (manifest.publishConfig?.tag !== undefined) {
+		problems.push(`${manifest.name} sets publishConfig.tag, which would override the canary tag`);
+	}
+
+	if (manifest.publishConfig?.directory !== 'dist') {
+		problems.push(`${manifest.name} does not publish from dist; stamp the publish directory before publishing`);
+	}
+
+	return problems;
+}
+
+function findDistProblems(manifest: CanaryManifest, distManifest: CanaryManifest, names: Set<string>): string[] {
+	const problems: string[] = [];
+
+	if (distManifest.name !== manifest.name) {
+		problems.push(`${manifest.name}: dist/package.json is named ${distManifest.name}`);
+	}
+
+	if (distManifest.publishConfig?.tag !== undefined) {
+		problems.push(`${manifest.name}: dist/package.json sets publishConfig.tag`);
+	}
+
+	if (distManifest.version !== manifest.version) {
+		problems.push(
+			`${manifest.name}: dist is ${distManifest.version} but the workspace manifest is ${manifest.version}`,
+		);
+	}
+
+	for (const field of [...dependencyFields, 'devDependencies'] as const) {
+		for (const [name, range] of Object.entries(distManifest[field] ?? {})) {
+			if (range.startsWith('workspace:')) {
+				problems.push(`${manifest.name} ${field}.${name} is "${range}", which npm cannot resolve`);
+			} else if (names.has(name) && range !== manifest.version) {
+				problems.push(`${manifest.name} ${field}.${name} is "${range}", expected "${manifest.version}"`);
 			}
 		}
 	}
@@ -181,6 +224,18 @@ process.stderr.write('fake pnpm: unsupported command ' + command + '\\n');
 process.exit(2);
 `;
 
+/**
+ * A stand-in for `npm` and `yarn` that fails every call.
+ *
+ * @remarks
+ * `changeset publish` picks its publish tool from the lockfile. If that ever changed, the dry run would reach for a tool
+ * it has no stand-in for, so these make it fail instead of running the real one.
+ */
+const failingToolSource = `#!/bin/sh
+echo "dry run: unexpected call to $(basename "$0") $*" >&2
+exit 3
+`;
+
 function run(command: string, args: string[], options: { cwd: string; env?: NodeJS.ProcessEnv }): string {
 	return execFileSync(command, args, {
 		cwd: options.cwd,
@@ -206,9 +261,14 @@ function runCombined(command: string, args: string[], options: { cwd: string; en
 	return output;
 }
 
+function readFixedGroup(repoRoot: string): string[] {
+	const config = readJsonFile<{ fixed?: string[][] }>(path.join(repoRoot, '.changeset', 'config.json'));
+	return (config.fixed ?? []).flat();
+}
+
 function checkCommand(repoRoot: string): void {
 	const packages = readPackages(path.join(repoRoot, 'packages')).map(({ package: pkg }) => pkg);
-	const problems = findCanaryProblems(packages);
+	const problems = findCanaryProblems(packages, readFixedGroup(repoRoot));
 	if (problems.length > 0) {
 		throw new Error(`Refusing to publish a canary:\n- ${problems.join('\n- ')}`);
 	}
@@ -222,7 +282,7 @@ function checkCommand(repoRoot: string): void {
  * @remarks
  * It rewrites manifests, deletes changesets and builds `dist`, so it needs a clean tree and puts it back with
  * `git restore` and `git clean` on `packages/` and `.changeset/` when it ends. Nothing is published: `changeset
- * publish` runs against {@link fakePnpmSource}, and npm runs with `--dry-run`. `changeset version` calls the GitHub API
+ * publish` runs against {@link fakePnpmSource}, and the real `pnpm publish` runs with `--dry-run`. `changeset version` calls the GitHub API
  * for the changelog, so `GITHUB_TOKEN` must be set (`GITHUB_TOKEN=$(gh auth token)` works locally).
  */
 function dryRunCommand(repoRoot: string): void {
@@ -252,7 +312,12 @@ function dryRunCommand(repoRoot: string): void {
 		mkdirSync(binDir);
 		writeFileSync(log, '');
 		writeFileSync(path.join(binDir, 'pnpm'), fakePnpmSource);
-		chmodSync(path.join(binDir, 'pnpm'), 0o755);
+		for (const tool of ['npm', 'yarn']) {
+			writeFileSync(path.join(binDir, tool), failingToolSource);
+		}
+		for (const tool of ['pnpm', 'npm', 'yarn']) {
+			chmodSync(path.join(binDir, tool), 0o755);
+		}
 		run('node', ['node_modules/@changesets/cli/bin.js', 'publish', '--tag', CANARY_TAG, '--no-git-tag'], {
 			cwd: repoRoot,
 			env: { ...process.env, PATH: `${binDir}${path.delimiter}${process.env.PATH}`, CANARY_PUBLISH_LOG: log },
@@ -269,13 +334,13 @@ function dryRunCommand(repoRoot: string): void {
 			throw new Error(`The publish plan is wrong:\n- ${callProblems.join('\n- ')}`);
 		}
 
-		console.log('5. npm publish --dry-run --tag canary from each dist');
+		console.log('5. pnpm publish --dry-run --tag canary from each package directory');
 		for (const { dir, package: pkg } of packages) {
 			const output = runCombined(
-				'npm',
-				['publish', path.join(dir, 'dist'), '--dry-run', '--tag', CANARY_TAG, '--access', 'public'],
+				'pnpm',
+				['publish', '--dry-run', '--tag', CANARY_TAG, '--access', 'public', '--no-git-checks'],
 				{
-					cwd: repoRoot,
+					cwd: dir,
 					env: { ...process.env, NPM_CONFIG_PROVENANCE: 'false' },
 				},
 			);
@@ -285,7 +350,7 @@ function dryRunCommand(repoRoot: string): void {
 				result.version !== pkg.manifest.version ||
 				result.name !== pkg.manifest.name
 			) {
-				throw new Error(`npm would publish ${result.name}@${result.version} under ${result.tag}`);
+				throw new Error(`pnpm would publish ${result.name}@${result.version} under ${result.tag}`);
 			}
 			console.log(`   ${result.name}@${result.version} -> dist-tag ${result.tag}`);
 		}

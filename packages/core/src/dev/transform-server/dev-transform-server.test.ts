@@ -290,6 +290,51 @@ describe('DevTransformServer', () => {
 		expect(await request()).toContain('"after"');
 	});
 
+	it('gives a module its importer imports a new URL when what its plugin inlined changes, though its source does not', async () => {
+		const rootDir = createTempRoot('dev-transform-inlined-version');
+		const pagePath = path.join(rootDir, 'src', 'page.ts');
+		const dataPath = path.join(rootDir, 'src', 'list.ts');
+		const inlinedPath = path.join(rootDir, 'src', 'list.txt');
+		fs.mkdirSync(path.dirname(pagePath), { recursive: true });
+		fs.writeFileSync(pagePath, "import { list } from './list.ts';\nexport const page = list;\n");
+		fs.writeFileSync(dataPath, 'export const list = LIST;');
+		fs.writeFileSync(inlinedPath, 'one');
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const server = new DevTransformServer({
+			appConfig: config,
+			contributors: [
+				{
+					ownsModule: () => true,
+					getModulePlugins: async () => [
+						{
+							name: 'inline-list',
+							setup(build) {
+								build.transform({ filter: /list\.ts$/ }, (code) => {
+									build.addWatchFile(inlinedPath);
+									return code.replace('LIST', JSON.stringify(fs.readFileSync(inlinedPath, 'utf8')));
+								});
+							},
+						},
+					],
+				},
+			],
+		});
+		const get = async (url: string) =>
+			(await server.tryHandleRequest(new Request(new URL(url, 'http://localhost'))))!;
+		const pageUrl = server.registerModule(pagePath);
+		const readListUrl = async () =>
+			/["']([^"']*list\.js\?v=[^"']+)["']/.exec(await (await get(pageUrl)).text())![1]!;
+
+		const before = await readListUrl();
+		expect(await (await get(before)).text()).toContain('"one"');
+		fs.writeFileSync(inlinedPath, 'two');
+		server.invalidateSource(inlinedPath);
+
+		const after = await readListUrl();
+		expect(after).not.toBe(before);
+		expect(await (await get(after)).text()).toContain('"two"');
+	});
+
 	it.each([true, false])(
 		'retries an edited source during compilation (watcher notified: %s)',
 		async (notifyWatcher) => {

@@ -4,6 +4,8 @@ export type DevTransformBundleResult = {
 	code: string;
 	/** Files whose edit invalidates the module: its imports and the files its plugins inlined. */
 	dependencies?: string[];
+	/** The version each project module the code imports was given in its URL, by path. */
+	moduleVersions?: ReadonlyMap<string, string>;
 };
 
 /** Bare specifiers a contributor's generated browser modules import, and where they resolve from. */

@@ -6,6 +6,8 @@ import { isEcopagesEnvEnabled } from '../../env.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { startupTrace } from '../../diagnostics/startup-trace.ts';
 import { DevTransformBundler, type CompiledDevModule } from './dev-transform-bundler.ts';
+import type { ModuleVersion } from './dev-transform-import-rewriter.ts';
+import { contentHash } from '../../utils/content-hash.ts';
 import { clearProjectModuleResolverCaches } from '../../plugins/tsconfig-import-resolver.ts';
 import { collectImportSites } from './dev-transform-import-rewriter.ts';
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
@@ -48,6 +50,13 @@ export type DevTransformServerOptions = {
 	onVendorGraphChange?: () => void;
 };
 
+/** The rewrite of one compiled module, with the versions its URLs name once the rewrite is done. */
+type ServedRewrite = {
+	version: string;
+	result: Promise<DevTransformBundleResult>;
+	moduleVersions?: ReadonlyMap<string, string>;
+};
+
 /**
  * Serves per-module browser ESM during `ecopages dev`.
  *
@@ -73,12 +82,12 @@ export class DevTransformServer {
 	 * @remarks
 	 * A rewrite that rejected is not kept: it fails on a vendor build, whose failure can pass while the compile
 	 * stays current, so the next request rewrites again. The URLs of a rewrite name the vendor graph version it was
-	 * written for, so a module is rewritten again when the graph moves to a new version.
+	 * written for, so a module is rewritten again when the graph moves to a new version, or when an imported module's
+	 * version moved; see {@link DevTransformServer.rewrite}.
 	 */
-	private readonly served = new WeakMap<
-		BrowserModule,
-		{ version: string; result: Promise<DevTransformBundleResult> }
-	>();
+	private readonly served = new WeakMap<BrowserModule, ServedRewrite>();
+	/** The hash of each compile's output, which the URL of the module names. */
+	private readonly compiledVersions = new WeakMap<CompiledDevModule, string>();
 	/**
 	 * The module each source last compiled to, by cache key.
 	 *
@@ -499,9 +508,9 @@ export class DevTransformServer {
 		const isStylesheet = this.stylesheetKinds.isStylesheet(normalized);
 		const ref = { path: normalized, variant };
 		for (let round = 0; round < FRESHNESS_ROUNDS; round += 1) {
-			const module = isStylesheet
-				? await this.graph.get(ref)
-				: ((await this.ensureBrowserGraph([ref])).modules.get(key) ?? (await this.graph.get(ref)));
+			const crawled = isStylesheet ? undefined : await this.ensureBrowserGraph([ref]);
+			const module = crawled?.modules.get(key) ?? (await this.graph.get(ref));
+			const compiledVersion = (resolvedPath: string) => this.compiledVersion(crawled, resolvedPath);
 			const sourceHash = hashIfExists(normalized);
 			if (sourceHash === undefined) {
 				throw new MissingModuleError(
@@ -516,7 +525,7 @@ export class DevTransformServer {
 			} else if (module.compiled) {
 				const result = isStylesheet
 					? { code: module.compiled.code }
-					: await this.rewrite(normalized, module, module.compiled, graphVersion);
+					: await this.rewrite(normalized, module, module.compiled, graphVersion, compiledVersion);
 				if (isCurrent()) {
 					if (result.dependencies) this.onModuleDependencies?.(normalized, result.dependencies);
 					this.lastCompiled.set(key, { version: graphVersion, code: result.code });
@@ -528,21 +537,63 @@ export class DevTransformServer {
 		throw new Error(`[dev-transform] ${normalized} kept changing while it was served`);
 	}
 
+	/**
+	 * The version of an imported module's output in the closure `crawl` walked, which names the module in the URL of
+	 * its importers.
+	 *
+	 * @remarks
+	 * A module whose plugins inline data, such as a collection's entries, changes when the data does and its source
+	 * does not, so its URL has to follow its output. A module outside the closure, such as a variant or a data file,
+	 * has none and is versioned by its source.
+	 */
+	private compiledVersion(crawl: BrowserGraphCrawl | undefined, resolvedPath: string): string | undefined {
+		const compiled = crawl?.modules.get(browserModuleKey(resolvedPath))?.compiled;
+		if (!compiled) return undefined;
+		let version = this.compiledVersions.get(compiled);
+		if (version === undefined) {
+			version = contentHash(compiled.code, 16);
+			this.compiledVersions.set(compiled, version);
+		}
+		return version;
+	}
+
+	/**
+	 * The rewrite of a compiled module, kept while the URLs it wrote still name the current version of each module it
+	 * imports.
+	 *
+	 * @remarks
+	 * The importer's compile does not read the modules it imports, so an import whose output changed leaves the
+	 * importer current. The versions the rewrite wrote are compared with the current ones before it is served again.
+	 */
 	private rewrite(
 		sourcePath: string,
 		module: BrowserModule,
 		compiled: CompiledDevModule,
 		graphVersion: string,
+		compiledVersion: ModuleVersion,
 	): Promise<DevTransformBundleResult> {
-		let served = this.served.get(module);
-		if (served?.version !== graphVersion) {
-			const rewriting = this.bundler.rewriteCompiledModule(sourcePath, compiled, graphVersion);
-			served = { version: graphVersion, result: rewriting };
-			this.served.set(module, served);
-			rewriting.catch(() => {
-				if (this.served.get(module)?.result === rewriting) this.served.delete(module);
-			});
+		const previous = this.served.get(module);
+		if (previous?.version === graphVersion && this.isServedCurrent(previous, compiledVersion)) {
+			return previous.result;
 		}
-		return served.result;
+		const rewriting = this.bundler.rewriteCompiledModule(sourcePath, compiled, graphVersion, compiledVersion);
+		const served: ServedRewrite = { version: graphVersion, result: rewriting };
+		this.served.set(module, served);
+		rewriting.then(
+			(result) => {
+				served.moduleVersions = result.moduleVersions;
+			},
+			() => {
+				if (this.served.get(module) === served) this.served.delete(module);
+			},
+		);
+		return rewriting;
+	}
+
+	private isServedCurrent(served: ServedRewrite, compiledVersion: ModuleVersion): boolean {
+		if (served.moduleVersions === undefined) return true;
+		return [...served.moduleVersions].every(
+			([resolvedPath, version]) => this.bundler.currentModuleVersion(resolvedPath, compiledVersion) === version,
+		);
 	}
 }

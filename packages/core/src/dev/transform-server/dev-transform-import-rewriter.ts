@@ -21,26 +21,35 @@ import {
 } from '../../build/worker-urls.ts';
 
 /**
- * Builds a browser-importable dev-transform URL that changes when the source changes.
+ * The version of the module at `resolvedPath` that its URL names, or `undefined` for a module that does not exist.
+ *
+ * @remarks
+ * `moduleVersion` is the module's output when the server has it, so the version reflects what its compile inlined
+ * and not only its source: a Processor's data enters a module through a plugin and changes it while the source stays.
+ * The source's hash is the version of a module the server has no output for.
+ */
+export function resolveModuleUrlVersion(resolvedPath: string, moduleVersion?: ModuleVersion): string | undefined {
+	return (
+		moduleVersion?.(resolvedPath) ?? (fileSystem.exists(resolvedPath) ? fileSystem.hash(resolvedPath) : undefined)
+	);
+}
+
+/**
+ * Builds a browser-importable dev-transform URL that changes when the module's output changes.
  *
  * @remarks
  * Soft HMR reloads cache-bust the active page module, but transitive layout/component
- * imports keep stable pathnames. A content hash query makes the browser ESM module map
- * treat the updated dependency as a new module without a full page reload. `moduleVersion` replaces the hash for a
- * module whose output changes without its source, such as a stylesheet whose `@import` partial changed.
+ * imports keep stable pathnames. A version query makes the browser ESM module map treat the updated dependency as a
+ * new module without a full page reload; see {@link resolveModuleUrlVersion}.
  */
 function resolveVersionedDevTransformModuleUrl(
 	srcDir: string,
 	resolvedPath: string,
 	extraRoots: readonly string[] = [],
-	moduleVersion?: ModuleVersion,
+	version?: string,
 ): string {
 	const baseUrl = resolveDevTransformModuleUrl(srcDir, resolvedPath, extraRoots);
-	if (!fileSystem.exists(resolvedPath)) {
-		return baseUrl;
-	}
-
-	return `${baseUrl}?v=${moduleVersion?.(resolvedPath) ?? fileSystem.hash(resolvedPath)}`;
+	return version === undefined ? baseUrl : `${baseUrl}?v=${version}`;
 }
 
 /** The version of the module at an absolute path, or `undefined` to version it by its source hash. */
@@ -272,6 +281,8 @@ function resolveImportTarget(
 export async function rewriteModuleImports(options: RewriteModuleImportsOptions): Promise<{
 	code: string;
 	dependencies: string[];
+	/** The version each project module the code imports was given, by path. */
+	moduleVersions: ReadonlyMap<string, string>;
 }> {
 	const normalizedSource = path.resolve(options.sourcePath);
 	const dependencies = new Set<string>();
@@ -282,16 +293,15 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 	);
 	for (const url of unbundledWorkers) appLogger.warn(formatUnbundledWorkerWarning(url, normalizedSource));
 
-	const moduleUrl = (resolvedPath: string) =>
-		withGraphVersion(
-			resolveVersionedDevTransformModuleUrl(
-				options.srcDir,
-				resolvedPath,
-				options.extraModuleRoots,
-				options.moduleVersion,
-			),
+	const moduleVersions = new Map<string, string>();
+	const moduleUrl = (resolvedPath: string) => {
+		const version = resolveModuleUrlVersion(resolvedPath, options.moduleVersion);
+		if (version !== undefined) moduleVersions.set(resolvedPath, version);
+		return withGraphVersion(
+			resolveVersionedDevTransformModuleUrl(options.srcDir, resolvedPath, options.extraModuleRoots, version),
 			options.graphVersion,
 		);
+	};
 	const edits: ImportEdit[] = workers.map(({ url, path: workerPath }) => {
 		dependencies.add(workerPath);
 		return { start: url.start, end: url.end, replacement: JSON.stringify(moduleUrl(workerPath)) };
@@ -339,6 +349,7 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 	return {
 		code,
 		dependencies: [...dependencies],
+		moduleVersions,
 	};
 }
 

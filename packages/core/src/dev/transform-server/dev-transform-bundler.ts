@@ -4,7 +4,7 @@ import { path } from '@ecopages/file-system/path';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { createDevTransformExternalizeImportsPlugin } from './dev-transform-externalize-plugin.ts';
-import { rewriteModuleImports } from './dev-transform-import-rewriter.ts';
+import { resolveModuleUrlVersion, rewriteModuleImports, type ModuleVersion } from './dev-transform-import-rewriter.ts';
 import { getDevelopmentStylesheetService } from '../stylesheets/development-stylesheet.service.ts';
 import type { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
 import type { DevTransformBundleContributor, DevTransformBundleResult } from './types.ts';
@@ -68,15 +68,14 @@ export class DevTransformBundler {
 	 * Rewrites the imports of browser ESM `code` whose source is `sourcePath`; see {@link rewriteModuleImports}.
 	 *
 	 * @remarks
-	 * A stylesheet import is versioned by the output the development stylesheet service last produced for it, so an
-	 * edit to one of its `@import` partials gives the importer a new URL.
+	 * The URL of an imported module is versioned as {@link DevTransformBundler.currentModuleVersion} says.
 	 */
 	rewriteImports(
 		code: string,
 		sourcePath: string,
 		graphVersion: string,
-	): Promise<{ code: string; dependencies: string[] }> {
-		const stylesheets = getDevelopmentStylesheetService(this.appConfig);
+		compiledVersion?: ModuleVersion,
+	): Promise<{ code: string; dependencies: string[]; moduleVersions: ReadonlyMap<string, string> }> {
 		return rewriteModuleImports({
 			code,
 			sourcePath,
@@ -84,9 +83,25 @@ export class DevTransformBundler {
 			projectRoot: this.appConfig.rootDir,
 			extraModuleRoots: this.extraModuleRoots,
 			resolveVendorImport: (specifier) => this.vendorRegistry.resolveVendorImport(specifier, sourcePath),
-			moduleVersion: (resolvedPath) => stylesheets.version(resolvedPath),
+			moduleVersion: this.moduleVersion(compiledVersion),
 			graphVersion,
 		});
+	}
+
+	/**
+	 * The version a module's URL names: the output the development stylesheet service last produced for a
+	 * stylesheet, otherwise `compiledVersion`'s, otherwise the module's source hash.
+	 *
+	 * @remarks
+	 * A stylesheet is versioned by its output, so an edit to one of its `@import` partials gives the importer a new URL.
+	 */
+	currentModuleVersion(resolvedPath: string, compiledVersion?: ModuleVersion): string | undefined {
+		return resolveModuleUrlVersion(resolvedPath, this.moduleVersion(compiledVersion));
+	}
+
+	private moduleVersion(compiledVersion?: ModuleVersion): ModuleVersion {
+		const stylesheets = getDevelopmentStylesheetService(this.appConfig);
+		return (resolvedPath) => stylesheets.version(resolvedPath) ?? compiledVersion?.(resolvedPath);
 	}
 
 	/**
@@ -142,12 +157,14 @@ export class DevTransformBundler {
 		sourcePath: string,
 		compiled: CompiledDevModule,
 		graphVersion: string,
+		compiledVersion?: ModuleVersion,
 	): Promise<DevTransformBundleResult> {
 		const normalized = path.resolve(sourcePath);
-		const rewritten = await this.rewriteImports(compiled.code, normalized, graphVersion);
+		const rewritten = await this.rewriteImports(compiled.code, normalized, graphVersion, compiledVersion);
 		return {
 			code: rewritten.code,
 			dependencies: [...new Set([...rewritten.dependencies, ...compiled.inputs.slice(1)])],
+			moduleVersions: rewritten.moduleVersions,
 		};
 	}
 }

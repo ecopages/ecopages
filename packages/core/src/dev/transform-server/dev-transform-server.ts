@@ -405,7 +405,10 @@ export class DevTransformServer {
 	 */
 	invalidateSource(sourcePath: string): void {
 		this.state.fileChanged(sourcePath);
-		for (const key of keysOfModule(this.failedRevisions.keys(), sourcePath)) this.failedRevisions.delete(key);
+		for (const key of keysOfModule(this.failedRevisions.keys(), sourcePath)) {
+			this.failedRevisions.delete(key);
+			this.graph.unpinModuleVersion(key);
+		}
 		clearProjectModuleResolverCaches();
 		if (fileSystem.exists(sourcePath)) return;
 		this.graph.evict(sourcePath);
@@ -436,6 +439,7 @@ export class DevTransformServer {
 		this.vendorRegistry.invalidateAll();
 		this.failedSources.clear();
 		this.failedRevisions.clear();
+		this.graph.unpinAllModuleVersions();
 	}
 
 	reset(): void {
@@ -588,6 +592,7 @@ export class DevTransformServer {
 		if (outcome.kind === 'served') {
 			this.failedSources.delete(path.resolve(sourcePath));
 			this.failedRevisions.delete(key);
+			this.graph.unpinModuleVersion(key);
 			if (outcome.dependencies) this.onModuleDependencies?.(path.resolve(sourcePath), outcome.dependencies);
 			this.lastCompiled.set(key, {
 				version,
@@ -604,6 +609,9 @@ export class DevTransformServer {
 		this.recordFailure(path.resolve(sourcePath), outcome.message);
 		this.failedRevisions.set(key, requestedModuleVersion ?? this.moduleVersion(sourcePath, variant));
 		const lastCompiled = fileSystem.exists(sourcePath) ? this.lastCompiled.get(key) : undefined;
+		if (lastCompiled?.version === version && lastCompiled.moduleVersion !== undefined) {
+			this.graph.pinModuleVersion(key, Number(lastCompiled.moduleVersion));
+		}
 		if (
 			lastCompiled?.version === version &&
 			(requestedModuleVersion === null || requestedModuleVersion === lastCompiled.moduleVersion)
@@ -732,16 +740,12 @@ export class DevTransformServer {
 	 * the modules that import it get a new URL.
 	 *
 	 * A module whose compile fails keeps the version of the bytes it last compiled to, which are the ones it still
-	 * serves. A failed edit is not a new revision, so a URL never names a version its bytes do not belong to, and a
-	 * tab that loaded the module imports the same URL again instead of a second instance of the old code. The fix
-	 * compiles and moves the version on.
+	 * serves; the graph holds it there, and so the modules of its import cycle, whose bytes name that version. A failed
+	 * edit is not a new revision, so a URL never names a version its bytes do not belong to, and a tab that loaded the
+	 * module imports the same URL again instead of a second instance of the old code. The fix compiles and moves the
+	 * version on.
 	 */
 	private readonly moduleVersion = (modulePath: string, variant?: string): string | undefined => {
-		const key = browserModuleKey(modulePath, variant);
-		const lastGood = this.failedRevisions.has(key) ? this.lastCompiled.get(key) : undefined;
-		if (lastGood?.moduleVersion !== undefined && lastGood.version === this.vendorRegistry.graphVersion) {
-			return lastGood.moduleVersion;
-		}
 		const version = this.stylesheetKinds.isStylesheet(modulePath)
 			? this.graph.stylesheetVersion(modulePath)
 			: this.graph.moduleVersion({ path: modulePath, variant });

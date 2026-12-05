@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, describe, onTestFinished, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, onTestFinished, test, vi } from 'vitest';
 import { injectDevClientRuntimes } from '../../../hmr/dev-client-runtime.ts';
 import { DEV_RECOVERY_SCRIPT_URL, DEV_STALE_DOCUMENT_META } from '../../../hmr/dev-recovery-script.ts';
 import type { AppRuntime } from '../../../config/assembly/app-runtime.ts';
@@ -627,40 +627,66 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.equal(head.headers.get('ETag'), get.headers.get('ETag'));
 	});
 
-	test('runs a filesystem POST Endpoint once when an install moved a vendor script its HTML names', async () => {
-		vi.stubEnv('NODE_ENV', 'development');
-		onTestFinished(() => {
+	describe('an HTML response whose vendor script an install retired', () => {
+		const createApp = async () => {
+			const respond = `new Response('<html><head><script src="/assets/vendors/lib.11111111.js"></script></head></html>', { headers: { 'Content-Type': 'text/html' } })`;
+			const app = await createEndpointApp({
+				'save.api.ts': `import { defineGet, definePost } from ${helpersPath};
+					export const POST = definePost({ handler: () => {
+						globalThis.__ecoPostRuns = (globalThis.__ecoPostRuns ?? 0) + 1;
+						return ${respond};
+					} });
+					export const GET = defineGet({ handler: () => ${respond} });`,
+			});
+			app.appConfig.appRuntime!.hmr = {
+				isEnabled: () => true,
+				tryHandleDevClientRequest: async () => null,
+				injectDevClientRuntimes: (response: Response) =>
+					injectDevClientRuntimes(response, {
+						resolveRuntimes: async () => ({ snapshot: { version: 'test.1', reset: 0 }, urls: [] }),
+						isCurrentSnapshot: () => true,
+						isVendorOutput: () => false,
+						isRetiredVendorOutput: (pathname) => pathname === '/assets/vendors/lib.11111111.js',
+					}),
+			} as unknown as NonNullable<typeof app.appConfig.appRuntime>['hmr'];
+			return app;
+		};
+
+		beforeEach(() => {
+			vi.stubEnv('NODE_ENV', 'development');
+		});
+		afterEach(() => {
 			vi.unstubAllEnvs();
 			delete (globalThis as { __ecoPostRuns?: number }).__ecoPostRuns;
 		});
-		const app = await createEndpointApp({
-			'save.api.ts': `import { definePost } from ${helpersPath};
-				export const POST = definePost({ handler: () => {
-					globalThis.__ecoPostRuns = (globalThis.__ecoPostRuns ?? 0) + 1;
-					return new Response('<html><head><script src="/assets/vendors/lib.11111111.js"></script></head></html>', { headers: { 'Content-Type': 'text/html' } });
-				} });`,
-		});
-		app.appConfig.appRuntime!.hmr = {
-			isEnabled: () => true,
-			tryHandleDevClientRequest: async () => null,
-			injectDevClientRuntimes: (response: Response) =>
-				injectDevClientRuntimes(response, {
-					resolveRuntimes: async () => ({ snapshot: { version: 'test.1', reset: 0 }, urls: [] }),
-					isCurrentSnapshot: () => true,
-					isVendorOutput: () => false,
-					isRetiredVendorOutput: (pathname) => pathname === '/assets/vendors/lib.11111111.js',
-				}),
-		} as unknown as NonNullable<typeof app.appConfig.appRuntime>['hmr'];
 
-		const response = await app.fetch('/save', {
-			method: 'POST',
-			headers: { 'Sec-Fetch-Site': 'same-origin' },
-			body: 'record',
+		test('is answered to a GET with the document that reloads the page', async () => {
+			const app = await createApp();
+
+			const response = await app.fetch('/save');
+			const html = await response.text();
+
+			assert.equal(response.status, 500);
+			assert.ok(html.includes(`<meta name="${DEV_STALE_DOCUMENT_META}"`));
+			assert.ok(html.includes(DEV_RECOVERY_SCRIPT_URL));
 		});
 
-		assert.equal((globalThis as { __ecoPostRuns?: number }).__ecoPostRuns, 1);
-		assert.equal(response.status, 500);
-		assert.ok((await response.text()).includes(`<meta name="${DEV_STALE_DOCUMENT_META}"`));
+		test('is answered to a POST with a document that does not reload, after the Endpoint ran once', async () => {
+			const app = await createApp();
+
+			const response = await app.fetch('/save', {
+				method: 'POST',
+				headers: { 'Sec-Fetch-Site': 'same-origin' },
+				body: 'record',
+			});
+			const html = await response.text();
+
+			assert.equal((globalThis as { __ecoPostRuns?: number }).__ecoPostRuns, 1);
+			assert.equal(response.status, 500);
+			assert.ok(!html.includes(DEV_STALE_DOCUMENT_META));
+			assert.ok(!html.includes(DEV_RECOVERY_SCRIPT_URL));
+			assert.ok(html.includes('Reload the page to continue'));
+		});
 	});
 
 	test('answers a listed .html path with the exported bytes and their ETag, and its conditional GET with 304', async () => {

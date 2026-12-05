@@ -51,19 +51,25 @@ export function createDevClientFailureResponse(error: unknown): Response {
 }
 
 /**
- * The `500` error document that refuses a response made while the vendor graph moved, and reloads the page once the graph
- * has settled.
+ * The `500` error document that refuses a response made while the vendor graph moved, and, for a request that can be
+ * repeated, reloads the page once the graph has settled.
  *
  * @remarks
  * Like {@link createDevClientFailureResponse} it is the framework document and is never cached, and it loads no Browser
- * Runtime, since the runtimes it could name are the ones that moved. It carries the recovery script and the
- * {@link DEV_STALE_DOCUMENT_META} marker, which makes that script reload the page within its shared budget: a
+ * Runtime, since the runtimes it could name are the ones that moved. With `recover`, it carries the recovery script
+ * and the {@link DEV_STALE_DOCUMENT_META} marker, which makes that script reload the page within its shared budget: a
  * request that crosses a rebuild is refused and the client recovers, and the server never renders again to reach
  * consistency.
+ *
+ * A request that is not safe to repeat gets no recovery: reloading the page the browser holds after a form `POST` can
+ * send that request again, and the Endpoint already ran. The document asks the person to reload instead.
  */
-export function createStaleDocumentResponse(error: Error): Response {
-	const html = buildDefaultErrorHtml(500, { message: error.message, stack: formatErrorChain(error) });
-	const tags = `<meta name="${DEV_STALE_DOCUMENT_META}" content=""><script src="${DEV_RECOVERY_SCRIPT_URL}"></script>`;
+export function createStaleDocumentResponse(error: Error, options: { recover: boolean }): Response {
+	const message = options.recover ? error.message : `${error.message} Reload the page to continue.`;
+	const html = buildDefaultErrorHtml(500, { message, stack: formatErrorChain(error) });
+	const tags = options.recover
+		? `<meta name="${DEV_STALE_DOCUMENT_META}" content=""><script src="${DEV_RECOVERY_SCRIPT_URL}"></script>`
+		: '';
 	return withUncachedDevHtml(
 		new Response(html.replace('<head>', `<head>${tags}`), {
 			status: 500,

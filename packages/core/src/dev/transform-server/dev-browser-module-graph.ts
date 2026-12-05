@@ -114,6 +114,21 @@ export class BrowserModuleGraph {
 		return this.versions.version(browserModuleKey(ref.path, ref.variant));
 	}
 
+	/** Holds the module under `key` at `version` while its compile fails; see {@link ModuleVersionIndex.pin}. */
+	pinModuleVersion(key: string, version: number): void {
+		this.versions.pin(key, canonicalPath(key.replace(/\?[^/]*$/u, '')), version);
+	}
+
+	/** Ends the pin of the module under `key`, when it has one. */
+	unpinModuleVersion(key: string): void {
+		this.versions.unpin(key);
+	}
+
+	/** Ends every pin. */
+	unpinAllModuleVersions(): void {
+		this.versions.unpinAll();
+	}
+
 	/** The version a URL of a stylesheet names. */
 	stylesheetVersion(stylesheetPath: string): number {
 		return this.versions.leafVersion(canonicalPath(stylesheetPath));
@@ -220,6 +235,7 @@ export class BrowserModuleGraph {
 		};
 		pending.then((module) => {
 			if (this.modules.get(key) !== pending) return;
+			if (module.error === undefined) this.versions.unpin(key);
 			const failedBefore = module.error === undefined ? undefined : this.versions.held(key);
 			this.versions.set(key, {
 				inputs: [...module.inputs, ...(failedBefore?.inputs ?? [])],

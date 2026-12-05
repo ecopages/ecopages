@@ -35,6 +35,8 @@ export class ModuleVersionIndex {
 	private readonly state: DevState;
 	private readonly modules = new Map<string, VersionedModule>();
 	private readonly versions = new Map<string, number>();
+	/** The version each pinned module holds in place of the generation of its own inputs; see {@link pin}. */
+	private readonly pins = new Map<string, { version: number; file: string }>();
 	/** The modules whose compile read, or whose imports include, an input. */
 	private readonly readers = new Map<string, Set<string>>();
 	/** The modules that import a module. */
@@ -43,6 +45,34 @@ export class ModuleVersionIndex {
 	constructor(state: DevState) {
 		this.state = state;
 		state.onChange((input) => (input === undefined ? this.clearVersions() : this.invalidateInput(input)));
+	}
+
+	/**
+	 * Holds the module under `key`, whose file is `file` as the {@link DevState} keys it, at `version` as far as its own inputs go, until it is unpinned or deleted.
+	 *
+	 * @remarks
+	 * A module whose compile fails still serves the bytes it last compiled to, written for the version it had then.
+	 * Its inputs have moved on, and a version taken from them would name bytes nobody serves, and move the modules of
+	 * its import cycle, whose bytes name the earlier one, to a version they are refused at. The pin keeps the version
+	 * of the bytes that are served. The file of a pinned module is not counted as an input of any module, since the
+	 * modules that read it, such as the others of its import cycle, would take its failed edit as their own change;
+	 * a change of anything else the module imports still moves it.
+	 */
+	pin(key: string, file: string, version: number): void {
+		this.pins.set(key, { version, file });
+		this.invalidateModule(key);
+	}
+
+	/** Ends the pin of the module under `key`, when it has one. */
+	unpin(key: string): void {
+		if (this.pins.delete(key)) this.invalidateModule(key);
+	}
+
+	/** Ends every pin. */
+	unpinAll(): void {
+		if (this.pins.size === 0) return;
+		this.pins.clear();
+		this.clearVersions();
 	}
 
 	/** Holds `module`, which replaces the one held under `key`, and drops what its old closure fixed. */
@@ -66,6 +96,7 @@ export class ModuleVersionIndex {
 	 */
 	delete(key: string, inputs: readonly string[] = []): void {
 		const previous = this.unhold(key);
+		this.pins.delete(key);
 		if (this.importers.has(key) && inputs.length > 0) {
 			this.modules.set(key, { inputs, children: [], leaves: [], deleted: true });
 			for (const input of inputs) addTo(this.readers, input, key);
@@ -194,10 +225,12 @@ export class ModuleVersionIndex {
 
 	private assign(members: readonly string[]): void {
 		const memberSet = new Set(members);
+		const pinnedFiles = new Set([...this.pins.values()].map((pin) => pin.file));
 		let version = 0;
 		for (const key of members) {
 			const module = this.modules.get(key)!;
-			version = Math.max(version, this.state.lastChange([...module.inputs, ...module.leaves]));
+			const inputs = [...module.inputs, ...module.leaves].filter((input) => !pinnedFiles.has(input));
+			version = Math.max(version, this.pins.get(key)?.version ?? 0, this.state.lastChange(inputs));
 			for (const child of module.children) {
 				if (memberSet.has(child)) continue;
 				version = Math.max(version, this.versions.get(child) ?? this.state.lastChange([]));

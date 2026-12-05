@@ -787,6 +787,28 @@ describe('DevTransformServer', () => {
 			expect((await get(`${entry}?v=9999`)).status).toBe(409);
 		});
 
+		it('links a cold tab to the last good bytes of a module of a cycle whose compile fails, without a 409', async () => {
+			const { server, get, importOf, at } = await createGraph('dev-transform-failed-cycle-cold', {
+				'page.ts': "import { barrel } from './barrel.ts';\nexport const page = () => barrel;\n",
+				'barrel.ts': "import { page } from './page.ts';\nexport const barrel = () => page;\n",
+			});
+			const entry = server.registerModule(at('page.ts'));
+			const barrelV1 = importOf(await (await get(entry)).text(), 'barrel');
+			expect((await get(barrelV1)).status).toBe(200);
+			fileSystem.write(at('page.ts'), 'export const page = ;\n');
+			server.invalidateSource(at('page.ts'));
+			await get((await server.getCurrentModuleUrl(entry))!);
+
+			const cold = (await server.getCurrentModuleUrl(entry))!;
+			const page = await get(cold);
+			const barrel = importOf(await page.text(), 'barrel');
+			const linked = await get(barrel);
+
+			expect(page.status).toBe(200);
+			expect(linked.status).toBe(200);
+			expect(importOf(await linked.text(), 'page').replace(/&g=.*$/u, '')).toBe(cold.replace(/&g=.*$/u, ''));
+		});
+
 		it('moves the version of a module on again when its fix is saved, so the update imports a new instance', async () => {
 			const { server, get, at } = await createGraph('dev-transform-failed-then-fixed', {
 				'page.ts': 'export const page = 1;\n',

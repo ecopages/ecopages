@@ -363,10 +363,12 @@ export class ServerRequestPipeline {
 	 * @remarks
 	 * A response that crosses a rebuild of the vendor graph is refused, not made again: the request ran once, with its
 	 * middleware and its handler, and running it again to reach a consistent document could repeat their effects. A
-	 * {@link StaleDocumentError} is answered with the document that reloads the page once the graph has settled; a
+	 * {@link StaleDocumentError} is answered with the document that reloads the page once the graph has settled, or,
+	 * for a method that is not `GET` or `HEAD`, with one that asks for the reload, since reloading can send the request
+	 * again; a
 	 * failed build of the dev client runtimes with the document that names its cause.
 	 */
-	private async injectSharedHmrHtmlResponse(response: Response): Promise<Response> {
+	private async injectSharedHmrHtmlResponse(request: Request, response: Response): Promise<Response> {
 		const hmrManager = this.runtime.hmr;
 		if (!isHtmlResponse(response) || isFileResponse(response) || !hmrManager?.isEnabled()) {
 			return response;
@@ -376,7 +378,7 @@ export class ServerRequestPipeline {
 			return await hmrManager.injectDevClientRuntimes(withUncachedDevHtml(response));
 		} catch (error) {
 			return error instanceof StaleDocumentError
-				? createStaleDocumentResponse(error)
+				? createStaleDocumentResponse(error, { recover: request.method === 'GET' || request.method === 'HEAD' })
 				: createDevClientFailureResponse(error);
 		}
 	}
@@ -473,10 +475,11 @@ export class ServerRequestPipeline {
 
 				const apiResponse = await this.tryHandleSharedApiRequest(request, context, parsedPathSegments);
 				if (apiResponse) {
-					return await this.injectSharedHmrHtmlResponse(apiResponse);
+					return await this.injectSharedHmrHtmlResponse(request, apiResponse);
 				}
 
 				return await this.injectSharedHmrHtmlResponse(
+					request,
 					await this.routeHandler.handleResponse(request, context, parsedPathSegments),
 				);
 			}),

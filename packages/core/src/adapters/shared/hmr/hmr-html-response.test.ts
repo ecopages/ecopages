@@ -8,6 +8,7 @@ describe('createStaleDocumentResponse', () => {
 		vi.stubEnv('NODE_ENV', 'development');
 		const response = createStaleDocumentResponse(
 			new StaleDocumentError('A rebuild finished before it was stamped.'),
+			{ recover: true },
 		);
 		const html = await response.text();
 		vi.unstubAllEnvs();
@@ -21,5 +22,22 @@ describe('createStaleDocumentResponse', () => {
 		);
 		expect(html).not.toContain('type="module"');
 		expect(html).not.toContain('eco-browser-build');
+	});
+
+	it('is the same document without the recovery script or its marker when the request is not safe to repeat', async () => {
+		vi.stubEnv('NODE_ENV', 'development');
+		const response = createStaleDocumentResponse(
+			new StaleDocumentError('A rebuild finished before it was stamped.'),
+			{ recover: false },
+		);
+		const html = await response.text();
+		vi.unstubAllEnvs();
+
+		expect(response.status).toBe(500);
+		expect(response.headers.get('Cache-Control')).toContain('no-store');
+		expect(html).toContain('A rebuild finished before it was stamped.');
+		expect(html).toContain('Reload the page to continue.');
+		expect(html).not.toContain(DEV_STALE_DOCUMENT_META);
+		expect(html).not.toContain(DEV_RECOVERY_SCRIPT_URL);
 	});
 });

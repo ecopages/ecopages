@@ -93,7 +93,7 @@ describe('createApp', () => {
 			fs.writeFileSync(path.join(rootDir, 'dist/server/stale.mjs'), "export default () => '<h1>Stale</h1>';\n");
 			fs.writeFileSync(
 				path.join(rootDir, 'dist/server/server-modules.json'),
-				JSON.stringify({ version: 2, modules: { 'src/pages/index.html': 'stale.mjs' } }),
+				JSON.stringify({ version: 3, modules: { 'src/pages/index.html': 'stale.mjs' }, templates: {} }),
 			);
 		}
 		const previousArgv = [...process.argv];

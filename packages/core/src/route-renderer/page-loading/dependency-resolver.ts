@@ -20,7 +20,8 @@ import { buildResolvedLazyTriggers, type ResolvedLazyGroup } from './lazy-trigge
 import { collectComponentDependencies } from './component-dependency-collection.ts';
 import { ComponentDeclarationStore } from './component-declarations.ts';
 import { getComponentOwner } from '../../eco/component-identity.ts';
-import { packagePageDependencies } from './page-dependency-bundling.ts';
+import { findConsecutivePlainStylesheets, packagePageDependencies } from './page-dependency-bundling.ts';
+import { appLogger } from '../../global/app-logger.ts';
 import { getStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
 import type { LazyGroup } from './lazy-entry-collection.ts';
 import {
@@ -67,6 +68,8 @@ export class DependencyResolverService {
 	private assetProcessingService: AssetProcessingService;
 	private readonly assetProcessingIntegration?: AssetProcessingIntegration;
 	private readonly declarations: ComponentDeclarationStore;
+	/** Keys of the unrecorded packaged lists a sealed start already warned about. */
+	private readonly warnedPackagedLists = new Set<string>();
 
 	private getAssetProcessingIntegration(name: string): AssetProcessingIntegration | undefined {
 		return resolveAssetProcessingIntegration(name, this.assetProcessingIntegration, this.appConfig.integrations);
@@ -226,10 +229,14 @@ export class DependencyResolverService {
 	 *
 	 * @remarks
 	 * Packaging reads the stylesheet sources to decide and build each Page stylesheet bundle, which a deploy may not
-	 * hold. So the build records the processed result of every list it packages under the list's key
-	 * ({@link packagedDependenciesKey}), and `ecopages start` replays that record instead of packaging: a sealed start
-	 * renders the stylesheets the build rendered whether or not `src/` is beside `dist/`. A list the build never
-	 * packaged resolves each dependency to its recorded output.
+	 * hold. So `ecopages build` records the processed result of every list it packages under the list's key
+	 * ({@link packagedDependenciesKey}), and a sealed start replays that record instead of packaging: it renders the
+	 * stylesheets the build rendered whether or not `src/` is beside `dist/`. A shell, resolved in declaration order,
+	 * has a record of its own and is not recorded here.
+	 *
+	 * A list the build never rendered, such as one a Dynamic Page's `dependencies()` returns for one request, has no
+	 * bundle, since a bundle exists only once processed: a sealed start serves each of its dependencies from its own
+	 * recorded output, and fails as for any dependency when one is missing ({@link warnUnrecordedPackagedList}).
 	 */
 	private async processPreparedDependencies(
 		components: Array<EcoComponent | Partial<EcoComponent> | undefined | null>,
@@ -244,11 +251,12 @@ export class DependencyResolverService {
 		);
 		const integration = this.getAssetProcessingIntegration(integrationName);
 		const ledger = requireAppRuntime(this.appConfig).processedAssets;
-		const packaged = isProductionRuntime() && this.bundlesPageDependencies(integrationName);
-		const key = packaged ? this.packagedDependenciesKey(dependencies, integrationName) : undefined;
-		const recorded = key !== undefined && ledger.isSealed ? ledger.lookupPackaged(key) : undefined;
+		const bundles = isProductionRuntime() && this.bundlesPageDependencies(integrationName);
+		const key =
+			bundles && !declarationOrder ? this.packagedDependenciesKey(dependencies, integrationName) : undefined;
+		const recorded = key !== undefined && ledger.isSealed ? this.replayPackaged(key, dependencies) : undefined;
 		const packagedDependencies =
-			packaged && !ledger.isSealed ? this.packageDependencies(dependencies, integrationName) : dependencies;
+			bundles && !ledger.isSealed ? this.packageDependencies(dependencies, integrationName) : dependencies;
 		const lazyDeps = packagedDependencies.filter(isLazyClientScript);
 		this.storePendingLazyClientDependencies(lazyScriptsByConfig, lazyDeps);
 		if (recorded) return recorded;
@@ -257,7 +265,7 @@ export class DependencyResolverService {
 		const assets = declarationOrder
 			? await this.assetProcessingService.processDependenciesInDeclarationOrder(eagerDeps, integration)
 			: await this.assetProcessingService.processDependencies(eagerDeps, integration);
-		if (key !== undefined && !ledger.isSealed) ledger.recordPackaged(key, assets);
+		if (key !== undefined && ledger.isRecordingBuild) ledger.recordPackaged(key, assets);
 		return assets;
 	}
 
@@ -266,6 +274,33 @@ export class DependencyResolverService {
 		const { sourceKeys } = requireAppRuntime(this.appConfig);
 		const keys = dependencies.map((dependency) => getAssetDependencyKey(dependency, sourceKeys));
 		return `${integrationName}:${contentHash(keys.join('\n'), 16)}`;
+	}
+
+	/** The outputs the build recorded for the packaged list `key`, warning when it recorded none. */
+	private replayPackaged(key: string, dependencies: AssetDefinition[]): ProcessedAsset[] | undefined {
+		const recorded = requireAppRuntime(this.appConfig).processedAssets.lookupPackaged(key);
+		if (!recorded) this.warnUnrecordedPackagedList(key, dependencies);
+		return recorded;
+	}
+
+	/**
+	 * Warns, once per list, that a sealed start serves a list the build never rendered without the Page stylesheet
+	 * the build would have bundled from it.
+	 *
+	 * @remarks
+	 * Only a list with consecutive plain stylesheets could have been bundled ({@link findConsecutivePlainStylesheets}),
+	 * so any other list is served as the build would have served it, and gives no warning.
+	 */
+	private warnUnrecordedPackagedList(key: string, dependencies: AssetDefinition[]): void {
+		if (this.warnedPackagedLists.has(key)) return;
+		this.warnedPackagedLists.add(key);
+		const ledger = requireAppRuntime(this.appConfig).processedAssets;
+		const stylesheets = findConsecutivePlainStylesheets(dependencies, getStylesheetKinds(this.appConfig));
+		if (stylesheets.length === 0) return;
+		const names = stylesheets.map((stylesheet) => ledger.describe(stylesheet)).join(', ');
+		appLogger.warn(
+			`The production build never rendered the Page stylesheets ${names} together, so ecopages start serves each one on its own instead of one bundle. Render the Page in the build, for example as a static Page, for one bundle.`,
+		);
 	}
 
 	private storePendingLazyClientDependencies(

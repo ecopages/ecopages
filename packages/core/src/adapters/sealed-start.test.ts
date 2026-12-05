@@ -17,15 +17,23 @@ const pages = {
 	'/linked': 'linked.html',
 	'/lit': 'lit.html',
 	'/plain': 'plain.html',
+	'/card': 'card.html',
+	'/chain': 'chain.html',
 };
+
+/** The Dynamic Pages of the fixture, which the build does not export, so start renders what no file holds. */
+const dynamicPages = ['/dynamic', '/dynamic-reordered'];
 
 /**
  * The fixture app, with:
  * - `index.tsx`, whose `dependencies()` result the build packages into one Page stylesheet, while `alpha.tsx` and
  *   `beta.tsx` make the build record each of those stylesheets on its own as well;
- * - a Html template and a Page route that are symlinks to files elsewhere under `src/`;
+ * - a Html template and a Page route that are symlinks to files elsewhere under `src/`, a Page reached through a
+ *   chain of two symlinks, and a component, with a stylesheet, in a folder that is a symlink to a folder there;
  * - a Lit Page, so rendering activates an Integration whose global script lives in an installed package;
- * - an HTML Page with an inline stylesheet, which the build compiles to a module of its own.
+ * - an HTML Page with an inline stylesheet, which the build compiles to a module of its own;
+ * - two Dynamic Pages, one whose stylesheets come in the order `index.tsx` declares, one in another order. The build
+ *   plans each and records the Page stylesheet it bundles for it, so start replays one link for each.
  */
 const sources: Record<string, string> = {
 	'eco.config.ts': [
@@ -81,6 +89,36 @@ const sources: Record<string, string> = {
 		'export default eco.page({ render: () => html`<main>lit</main>` as unknown as EcoPagesElement });',
 	].join('\n'),
 	'src/pages/plain.html': '<style>.plain { color: green; }</style><main>plain</main>\n',
+	'src/pages/dynamic.tsx': [
+		"import { eco } from '@ecopages/core';",
+		'export default eco.page({',
+		"\tcache: 'dynamic',",
+		"\tdependencies: () => ({ stylesheets: ['../styles/alpha.css', '../styles/beta.css'] }),",
+		'\trender: () => <main>dynamic</main>,',
+		'});',
+	].join('\n'),
+	'src/pages/dynamic-reordered.tsx': [
+		"import { eco } from '@ecopages/core';",
+		'export default eco.page({',
+		"\tcache: 'dynamic',",
+		"\tdependencies: () => ({ stylesheets: ['../styles/beta.css', '../styles/alpha.css'] }),",
+		'\trender: () => <main>dynamic reordered</main>,',
+		'});',
+	].join('\n'),
+	'src/pages/card.tsx': [
+		"import { eco } from '@ecopages/core';",
+		"import { Card } from '../components/card.tsx';",
+		'export default eco.page({ dependencies: { components: [Card] }, render: () => <main>{Card({})}</main> });',
+	].join('\n'),
+	'src/shared/components/card.tsx': [
+		"import { eco } from '@ecopages/core';",
+		'export const Card = eco.component({ dependencies: { stylesheets: [\'./card.css\'] }, render: () => <p class="card">card</p> });',
+	].join('\n'),
+	'src/shared/components/card.css': '.card { color: purple; }\n',
+	'src/shared/chain-page.tsx': [
+		"import { eco } from '@ecopages/core';",
+		'export default eco.page({ render: () => <main>chain</main> });',
+	].join('\n'),
 	'src/shared/linked-page.tsx': [
 		"import { eco } from '@ecopages/core';",
 		'export default eco.page({ render: () => <main>linked</main> });',
@@ -90,13 +128,22 @@ const sources: Record<string, string> = {
 const symlinks: Record<string, string> = {
 	'src/includes/html.tsx': '../shell/frame.tsx',
 	'src/pages/linked.tsx': '../shared/linked-page.tsx',
+	'src/components': 'shared/components',
+	'src/links/chain-hop.tsx': '../shared/chain-page.tsx',
+	'src/pages/chain.tsx': '../links/chain-hop.tsx',
 };
+
+/** The install the fixture links as its `node_modules`: pnpm's flat folder of every workspace dependency. */
+const installedModules = path.join(repoRoot, 'node_modules/.pnpm/node_modules');
 
 let appDir: string;
 
 beforeAll(() => {
+	if (!fileSystem.exists(installedModules)) {
+		throw new Error(`The sealed-start fixture links ${installedModules}, which is missing. Run \`pnpm install\`.`);
+	}
 	appDir = path.fromNative(mkdtempSync(path.join(repoRoot, '.sealed-start-')));
-	symlinkSync(path.join(repoRoot, 'node_modules/.pnpm/node_modules'), path.join(appDir, 'node_modules'), 'dir');
+	symlinkSync(installedModules, path.join(appDir, 'node_modules'), 'dir');
 	for (const [file, content] of Object.entries(sources)) {
 		mkdirSync(path.dirname(path.join(appDir, file)), { recursive: true });
 		writeFileSync(path.join(appDir, file), content);
@@ -160,7 +207,7 @@ async function renderSealedStart(distDir: string): Promise<Record<string, string
 			sourceConfig: '../../eco.config.ts',
 		});
 		const rendered: Record<string, string> = {};
-		for (const pathname of Object.keys(pages)) {
+		for (const pathname of [...Object.keys(pages), ...dynamicPages]) {
 			const response = await app.fetch(new Request(`http://localhost:3000${pathname}`));
 			rendered[pathname] = `${response.status} ${await response.text()}`;
 		}
@@ -168,7 +215,15 @@ async function renderSealedStart(distDir: string): Promise<Record<string, string
 		return rendered;
 	} finally {
 		guard.restore();
+		vi.unstubAllEnvs();
 	}
+}
+
+/** The `href` of every stylesheet link of a rendered document, in order. */
+function stylesheetLinks(html: string | undefined): string[] {
+	return [...(html ?? '').matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>/g)].map(
+		([link]) => link.match(/href="([^"]+)"/)?.[1] ?? link,
+	);
 }
 
 function readBuildRenders(distDir: string): Record<string, string> {
@@ -184,7 +239,7 @@ describe('a sealed start of a real build', () => {
 	it('renders the one Page stylesheet the build packaged', () => {
 		const html = fileSystem.readFileSync(path.join(appDir, 'dist/client/index.html'));
 
-		expect(html.match(/<link\b[^>]*rel="stylesheet"/g)).toHaveLength(1);
+		expect(stylesheetLinks(html)).toHaveLength(1);
 	});
 
 	it('renders exactly what the build rendered, with src present, with src absent, and from a copied dist', async () => {
@@ -205,9 +260,21 @@ describe('a sealed start of a real build', () => {
 			);
 			const fromCopy = await renderSealedStart(path.join(copyDir, 'dist'));
 
-			expect.soft(withSource).toEqual(built);
-			expect.soft(withoutSource).toEqual(built);
-			expect(fromCopy).toEqual(built);
+			const exported = (rendered: Record<string, string>) =>
+				Object.fromEntries(Object.keys(pages).map((pathname) => [pathname, rendered[pathname]]));
+			const dynamic = (rendered: Record<string, string>) =>
+				Object.fromEntries(dynamicPages.map((pathname) => [pathname, rendered[pathname]]));
+
+			expect.soft(exported(withSource)).toEqual(built);
+			expect.soft(exported(withoutSource)).toEqual(built);
+			expect.soft(exported(fromCopy)).toEqual(built);
+			expect.soft(dynamic(withoutSource)).toEqual(dynamic(withSource));
+			expect.soft(dynamic(fromCopy)).toEqual(dynamic(withSource));
+			expect(withSource['/dynamic']).toMatch(/^200 /);
+			expect(stylesheetLinks(withSource['/dynamic'])).toEqual(stylesheetLinks(built['/']));
+			const reordered = stylesheetLinks(withSource['/dynamic-reordered']);
+			expect(reordered).toHaveLength(1);
+			expect(reordered).not.toEqual(stylesheetLinks(built['/']));
 		} finally {
 			renameSync(`${srcDir}-away`, srcDir);
 		}

@@ -125,8 +125,23 @@ function readProductionAssetLedger(appConfig: EcoPagesAppConfig): ProductionAsse
 		}
 		return undefined;
 	}
+	let parsed: unknown;
 	try {
-		const parsed: unknown = JSON.parse(fileSystem.readFileSync(ledgerPath).toString());
+		parsed = JSON.parse(fileSystem.readFileSync(ledgerPath).toString());
+	} catch (error) {
+		const detail = error instanceof Error ? error.message : String(error);
+		throw new Error(
+			`Could not read ${path.relative(appConfig.rootDir, ledgerPath)} (${detail}). Run \`ecopages build\` again.`,
+			{ cause: error },
+		);
+	}
+	const version = isRecord(parsed) ? parsed.version : undefined;
+	if (version !== PRODUCTION_ASSET_LEDGER_VERSION) {
+		throw new Error(
+			`${path.relative(appConfig.rootDir, ledgerPath)} was written by another version of Ecopages (format ${typeof version === 'number' ? version : 1}; this version reads format ${PRODUCTION_ASSET_LEDGER_VERSION}). Run \`ecopages build\` again.`,
+		);
+	}
+	try {
 		if (!isLedgerFile(parsed)) throw new Error('unsupported ledger shape');
 		return parsed;
 	} catch (error) {
@@ -142,7 +157,13 @@ function assertOutputsExist(appConfig: EcoPagesAppConfig, ledger: ProductionAsse
 	const htmlOutputs = Object.values(ledger.htmlPageModuleScriptUrls).map((url) =>
 		path.resolve(appConfig.absolutePaths.distDir, url.replace(/^\/+/, '').split(/[?#]/, 1)[0] ?? ''),
 	);
-	const outputs = (ledger.browserOutputs ?? []).map((output) => path.resolve(appConfig.rootDir, output));
+	const replayed = [
+		...Object.values(ledger.shells ?? {}),
+		...Object.values(ledger.packagedDependencies ?? {}),
+	].flatMap((assets) => assets.flatMap((asset) => (asset.filepath && !asset.inline ? [asset.filepath] : [])));
+	const outputs = [...(ledger.browserOutputs ?? []), ...replayed].map((output) =>
+		path.resolve(appConfig.rootDir, output),
+	);
 	for (const outputPath of [...outputs, ...htmlOutputs]) {
 		if (!isPathStrictlyInside(outputPath, appConfig.absolutePaths.distDir) || !fileSystem.exists(outputPath)) {
 			throw new Error(

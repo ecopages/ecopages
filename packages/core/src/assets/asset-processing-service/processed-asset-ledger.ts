@@ -38,6 +38,7 @@ export class ProcessedAssetLedger {
 	private readonly packaged = new Map<string, ProcessedAsset[]>();
 	private browserOutputs: Set<string> | undefined;
 	private sealed = false;
+	private recordingBuild = false;
 
 	private readonly keys: SourceKeys;
 
@@ -57,6 +58,28 @@ export class ProcessedAssetLedger {
 	/** Serves every dependency from this record from now on; asset processing compiles and writes nothing. */
 	seal(): void {
 		this.sealed = true;
+	}
+
+	/**
+	 * True while `ecopages build` renders in this process, whose record of the ledger reaches `processed-assets.json`.
+	 *
+	 * @remarks
+	 * What only a build records, such as packaged Dependencies ({@link recordPackaged}), is recorded only then: an
+	 * unsealed start would hold a record per distinct list for as long as it runs, and the Lit static-render worker
+	 * renders into a ledger no file receives.
+	 */
+	get isRecordingBuild(): boolean {
+		return this.recordingBuild;
+	}
+
+	/** Marks the start of the build's rendering in this process ({@link isRecordingBuild}). */
+	beginBuildRecord(): void {
+		this.recordingBuild = true;
+	}
+
+	/** Marks the end of the build's rendering in this process ({@link isRecordingBuild}). */
+	endBuildRecord(): void {
+		this.recordingBuild = false;
 	}
 
 	/** True once the app-wide browser build recorded its outputs, in this process or in the restored build. */
@@ -90,9 +113,9 @@ export class ProcessedAssetLedger {
 		this.shells.set(key, assets);
 	}
 
-	/** Returns the processed Dependencies recorded for one route shell. */
+	/** Returns a copy of the processed Dependencies recorded for one route shell. */
 	lookupShell(key: string): ProcessedAsset[] | undefined {
-		return this.shells.get(key);
+		return this.shells.get(key)?.slice();
 	}
 
 	/**
@@ -106,9 +129,9 @@ export class ProcessedAssetLedger {
 		this.packaged.set(key, assets);
 	}
 
-	/** Returns the processed Dependencies recorded for one packaged dependency list. */
+	/** Returns a copy of the processed Dependencies recorded for one packaged dependency list. */
 	lookupPackaged(key: string): ProcessedAsset[] | undefined {
-		return this.packaged.get(key);
+		return this.packaged.get(key)?.slice();
 	}
 
 	/**

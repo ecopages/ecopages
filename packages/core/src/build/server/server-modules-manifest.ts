@@ -23,10 +23,11 @@ export type ProductionServerModulesManifest = {
 };
 
 /**
- * The format of `server-modules.json`. Version 2 keys sources by `toSourceKey`, a source outside the root by its
+ * The format of `server-modules.json`. Version 3 records the templates the build emitted (`templates`), which a start
+ * takes instead of reading `src/`. Version 2 keyed sources by `toSourceKey`, a source outside the root by its
  * package; the earlier unversioned file keyed it by a path climbing out of the root.
  */
-const SERVER_MODULES_MANIFEST_VERSION = 2;
+const SERVER_MODULES_MANIFEST_VERSION = 3;
 
 type ServerModulesManifestFile = {
 	version: typeof SERVER_MODULES_MANIFEST_VERSION;
@@ -37,7 +38,7 @@ type ServerModulesManifestFile = {
 	 * The Html template (`html`) and error-page templates (`404`, ...) the build emitted, by name, each the path
 	 * relative to the root the build's config chose, so a production start takes the same ones without reading `src/`.
 	 */
-	templates?: Record<string, string>;
+	templates: Record<string, string>;
 };
 
 export function getServerModulesManifestPath(outdir: string): string {
@@ -54,7 +55,7 @@ export function writeProductionServerModulesManifest(manifest: ProductionServerM
 		...(manifest.buildId ? { buildId: manifest.buildId } : {}),
 		modules: manifest.modules,
 		...(manifest.views?.length ? { views: manifest.views } : {}),
-		...(manifest.templates && Object.keys(manifest.templates).length > 0 ? { templates: manifest.templates } : {}),
+		templates: manifest.templates ?? {},
 	};
 	fileSystem.write(getServerModulesManifestPath(manifest.outdir), `${JSON.stringify(payload, null, '\t')}\n`);
 }
@@ -64,8 +65,7 @@ export function writeProductionServerModulesManifest(manifest: ProductionServerM
  * before the app runtime exists, or `undefined` when this version of Ecopages wrote no map there.
  */
 export function readProductionServerTemplates(serverDir: string): Record<string, string> | undefined {
-	const payload = readProductionServerModulesFile(serverDir);
-	return payload ? (payload.templates ?? {}) : undefined;
+	return readProductionServerModulesFile(serverDir)?.templates;
 }
 
 /**

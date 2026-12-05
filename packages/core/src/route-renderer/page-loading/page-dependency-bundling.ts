@@ -40,6 +40,34 @@ function isBundleableFileStylesheetAsset(dependency: AssetDefinition): dependenc
 	return dependency.kind === 'stylesheet' && dependency.source === 'file';
 }
 
+/**
+ * Whether `dependency` has the shape of a stylesheet packaging may bundle, judged from the declaration alone: a head
+ * stylesheet, not inline, with only `rel="stylesheet"`, no packaging role, and, for a file, outside a package and not
+ * a CSS Module. Packaging then reads a file's content to decide.
+ */
+function isPlainStylesheet(
+	dependency: AssetDefinition,
+	stylesheets: StylesheetKinds,
+): dependency is Extract<AssetDefinition, { kind: 'stylesheet' }> {
+	if (dependency.kind !== 'stylesheet' || dependency.inline || dependency.position === 'body') return false;
+	if (dependency.packageRole || !hasOnlyExpectedAttributes(dependency.attributes, { rel: 'stylesheet' }))
+		return false;
+	if (dependency.source !== 'file') return true;
+	return !dependency.fromPackage && !stylesheets.isCssModule(dependency.filepath ?? dependency.sourceKey);
+}
+
+/**
+ * The stylesheets of `dependencies` in runs of two or more consecutive plain stylesheets, the runs packaging could
+ * bundle into a Page stylesheet, found without reading any file.
+ */
+export function findConsecutivePlainStylesheets(
+	dependencies: AssetDefinition[],
+	stylesheets: StylesheetKinds = PLAIN_CSS_KINDS,
+): AssetDefinition[] {
+	const isPlain = (dependency: AssetDefinition) => isPlainStylesheet(dependency, stylesheets);
+	return collectContiguousEligibleRuns(dependencies, isPlain).flatMap((run) => run.assets);
+}
+
 type PageDependencyPackagingPlan = {
 	stylesheetBundles: Map<number, AssetDefinition>;
 	bundledStylesheetMembers: Set<number>;
@@ -71,22 +99,14 @@ function createPageDependencyPackagingPlan(
 				return false;
 			}
 
-			if (dependency.kind !== 'stylesheet' || dependency.inline || dependency.position === 'body') {
-				return false;
-			}
-
-			if (dependency.packageRole || !hasOnlyExpectedAttributes(dependency.attributes, { rel: 'stylesheet' })) {
-				return false;
-			}
+			if (!isPlainStylesheet(dependency, stylesheets)) return false;
 
 			if (dependency.source === 'content') {
 				return isSafeBundledStylesheetContent(dependency.content);
 			}
 
 			const filepath = dependency.filepath ?? keys.locate(dependency.sourceKey);
-			if (filepath === undefined || dependency.fromPackage || stylesheets.isCssModule(filepath)) {
-				return false;
-			}
+			if (filepath === undefined) return false;
 
 			if (!fileSystem.exists(filepath)) {
 				return false;

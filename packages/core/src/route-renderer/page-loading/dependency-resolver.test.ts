@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { appLogger } from '../../global/app-logger.ts';
 import { path } from '@ecopages/file-system/path';
 import { tmpdir } from 'node:os';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -1171,6 +1172,90 @@ describe('DependencyResolverService', () => {
 					sourceKey: 'card.script.ts',
 				}),
 			]);
+		});
+	});
+
+	describe('a packaged dependency list in production', () => {
+		const setup = () => {
+			vi.stubEnv('NODE_ENV', 'production');
+			const rootDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'ecopages-packaged-list-')));
+			onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }));
+			writeFileSync(path.join(rootDir, 'first.css'), '.first { color: red; }');
+			writeFileSync(path.join(rootDir, 'second.css'), '.second { color: blue; }');
+			const config = {
+				...configAt(rootDir),
+				integrations: [
+					{
+						name: 'react',
+						bundlesPageDependencies: true,
+					} as unknown as EcoPagesAppConfig['integrations'][number],
+				],
+			} as EcoPagesAppConfig;
+			const outputs = (deps: AssetDefinition[]): ProcessedAsset[] =>
+				deps.map((dep) => ({
+					kind: 'stylesheet',
+					filepath: path.join(
+						rootDir,
+						'dist/client',
+						dep.source === 'file' && 'sourceKey' in dep ? `${dep.sourceKey}` : 'page.css',
+					),
+				}));
+			const assetProcessingService = {
+				processDependencies: vi.fn(async (deps: AssetDefinition[]) => outputs(deps)),
+				processDependenciesInDeclarationOrder: vi.fn(async (deps: AssetDefinition[]) => outputs(deps)),
+			} as unknown as AssetProcessingService;
+			const page = (() => '') as EcoComponent;
+			page.config = {
+				identity: { id: 'page', integration: 'react', file: path.join(rootDir, 'page.tsx') },
+				dependencies: { stylesheets: ['./first.css', './second.css'] },
+			};
+			const ledger = config.appRuntime!.processedAssets;
+			return { rootDir, config, assetProcessingService, page, ledger };
+		};
+
+		it('records its processed result only while the build records, never for a shell resolved in declaration order', async () => {
+			const { config, assetProcessingService, page, ledger } = setup();
+			const service = new DependencyResolverService(config, assetProcessingService);
+			const recordPackaged = vi.spyOn(ledger, 'recordPackaged');
+
+			await service.processComponentDependencies([page], 'react');
+			expect(recordPackaged).not.toHaveBeenCalled();
+
+			ledger.beginBuildRecord();
+			await service.processPreparedComponentDependencies([page], 'react', true);
+			expect(recordPackaged).not.toHaveBeenCalled();
+
+			const built = await service.processComponentDependencies([page], 'react');
+			ledger.endBuildRecord();
+			expect(recordPackaged).toHaveBeenCalledTimes(1);
+			expect(built).toEqual([expect.objectContaining({ filepath: expect.stringMatching(/page\.css$/) })]);
+		});
+
+		it('serves a list the build never rendered one output per stylesheet at a sealed start, warning once', async () => {
+			const { config, assetProcessingService, page, ledger } = setup();
+			ledger.seal();
+			const warn = vi.spyOn(appLogger, 'warn').mockReturnValue(appLogger);
+			const service = new DependencyResolverService(config, assetProcessingService);
+
+			const first = await service.processComponentDependencies([page], 'react');
+			await service.processComponentDependencies([page], 'react');
+
+			expect(first.map((asset) => path.basename(asset.filepath!))).toEqual(['first.css', 'second.css']);
+			expect(warn).toHaveBeenCalledTimes(1);
+			expect(String(warn.mock.calls[0]![0])).toContain('first.css, second.css');
+		});
+
+		it('replays the list the build recorded at a sealed start', async () => {
+			const { config, assetProcessingService, page, ledger } = setup();
+			const service = new DependencyResolverService(config, assetProcessingService);
+			ledger.beginBuildRecord();
+			const built = await service.processComponentDependencies([page], 'react');
+			ledger.endBuildRecord();
+			ledger.seal();
+			vi.mocked(assetProcessingService.processDependencies).mockClear();
+
+			expect(await service.processComponentDependencies([page], 'react')).toEqual(built);
+			expect(assetProcessingService.processDependencies).not.toHaveBeenCalled();
 		});
 	});
 });

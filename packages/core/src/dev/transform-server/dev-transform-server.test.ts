@@ -421,6 +421,61 @@ describe('DevTransformServer', () => {
 		expect(response?.status).toBe(200);
 	});
 
+	describe("with srcDir '.', where the app root's node_modules lies inside srcDir", () => {
+		async function rootSourceApp() {
+			const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-root-src')));
+			fileSystem.write(path.join(rootDir, 'package.json'), '{"name":"app","private":true}');
+			const packageDir = path.join(rootDir, 'node_modules/acme');
+			fileSystem.write(path.join(packageDir, 'package.json'), '{"name":"acme","version":"1.0.0"}');
+			const packageFile = path.join(packageDir, 'widget.ts');
+			fileSystem.write(packageFile, "export const widget = 'acme';\n");
+			fileSystem.write(path.join(rootDir, 'pages/index.ts'), "export const page = 'home';\n");
+			fileSystem.write(path.join(rootDir, 'secret.json'), '{"token":"root-secret"}');
+			fileSystem.write(path.join(rootDir, '.env.local'), 'TOKEN=root-secret\n');
+			const config = await finalizeEcoPagesConfig({ rootDir, srcDir: '.', integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+			const get = (url: string) => server.tryHandleRequest(new Request(`http://localhost${url}`));
+			return { config, server, get, packageFile };
+		}
+
+		it('denies a file of an installed package that no browser graph reached', async () => {
+			const { get, packageFile } = await rootSourceApp();
+
+			expect(await get(`${DEV_TRANSFORM_URL_PREFIX}/node_modules/acme/widget.js`)).toBeNull();
+			expect(
+				await get(
+					`${DEV_TRANSFORM_URL_PREFIX}/@fs/${packageFile.replace(/^\//u, '').replace(/\.ts$/u, '.js')}`,
+				),
+			).toBeNull();
+		});
+
+		it('serves that file once registered as the entrypoint of a package this process compiled', async () => {
+			const { config, server, get, packageFile } = await rootSourceApp();
+			config.appRuntime!.sourceKeys.key(packageFile);
+
+			const response = await get(server.registerModule(packageFile));
+
+			expect(response?.status).toBe(200);
+			expect(await response!.text()).toContain('const widget = "acme"');
+		});
+
+		it('serves an app module under the root', async () => {
+			const { get } = await rootSourceApp();
+
+			expect((await get(`${DEV_TRANSFORM_URL_PREFIX}/pages/index.js`))?.status).toBe(200);
+		});
+
+		it('serves a JSON file at the root as any srcDir JSON file, and never a .env file', async () => {
+			const { get } = await rootSourceApp();
+
+			const json = await get(`${DEV_TRANSFORM_URL_PREFIX}/secret.json`);
+			expect(json?.status).toBe(200);
+			expect(await json!.text()).toContain('root-secret');
+			expect(await get(`${DEV_TRANSFORM_URL_PREFIX}/.env.local`)).toBeNull();
+			expect(await get(`${DEV_TRANSFORM_URL_PREFIX}/.env.js`)).toBeNull();
+		});
+	});
+
 	describe('a linked package outside the app, keyed by a server compile', () => {
 		async function linkedPackageApp(options: { workspaceMarker: boolean }) {
 			const parent = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-linked-package')));

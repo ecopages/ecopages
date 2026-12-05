@@ -28,7 +28,8 @@ export function realpathOrUndefined(filePath: string): string | undefined {
  *
  * - A file whose real path lies in a `node_modules` folder is a file of an installed package, whatever path reached
  *   it: it is served only once its browser graph allowed it ({@link allowPackageFile}), so a symlink in `src/` does not
- *   open the rest of the package. It is the only kind of file served from outside the workspace root.
+ *   open the rest of the package. That holds inside `srcDir` too, which contains the app's `node_modules` when
+ *   `srcDir` is the app root (`srcDir: '.'`). It is the only kind of file served from outside the workspace root.
  * - Any other file is the app's own: it is served when it lies in `srcDir` or a workspace package, by the path asked
  *   for or by its real path, and its real path lies in the workspace root, as Vite checks `server.fs.allow`. A linked
  *   package whose real folder lies outside the workspace root is not served, though a server compile keyed it.

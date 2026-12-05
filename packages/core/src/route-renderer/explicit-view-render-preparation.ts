@@ -4,6 +4,8 @@ import { assertNoRouteProps, isDynamicPage } from '../eco/page-data-hooks.ts';
 import { ensureIntegrationRuntimeReady } from '../build/app-build-manifest-runtime.ts';
 import type { EcoFunctionComponent, EcoPageComponent } from '../types/contracts.ts';
 import { assertViewDeclaredIn } from './page-declaration.ts';
+import { requireAppRuntime } from '../utils/app-runtime.ts';
+import type { SourceKeys } from '../utils/source-key.ts';
 import type { ExplicitViewRenderer, ExplicitViewRendererResolver } from './route-renderer.ts';
 
 type ExplicitStaticRenderPreparationResult = {
@@ -51,14 +53,14 @@ export function resolveExplicitViewRenderer(input: {
 	routePath: string;
 	view: EcoPageComponent<any>;
 	/** Source file the view was loaded from and the app root, when known; the view must declare its Page there. */
-	declaredIn?: { file: string; rootDir: string };
+	declaredIn?: { file: string; keys: SourceKeys };
 	routeRendererFactory: ExplicitViewRendererResolver;
 	errors: {
 		missingIntegration(routePath: string): string;
 		noRendererForIntegration(integrationName: string): string;
 	};
 }): { renderer: ExplicitViewRenderer; view: EcoFunctionComponent<Record<string, unknown>, any> } {
-	if (input.declaredIn) assertViewDeclaredIn(input.declaredIn.file, input.view, input.declaredIn.rootDir);
+	if (input.declaredIn) assertViewDeclaredIn(input.declaredIn.file, input.view, input.declaredIn.keys);
 	assertViewRendersWithoutRequest(input.routePath, input.view);
 	const integrationName = getComponentOwner(input.view);
 	if (!integrationName) {
@@ -137,7 +139,9 @@ export async function prepareExplicitStaticRender(input: {
 	}
 	const { renderer, view } = resolveExplicitViewRenderer({
 		...input,
-		declaredIn: input.viewFile ? { file: input.viewFile, rootDir: input.appConfig.rootDir } : undefined,
+		declaredIn: input.viewFile
+			? { file: input.viewFile, keys: requireAppRuntime(input.appConfig).sourceKeys }
+			: undefined,
 	});
 
 	const props = await readViewPropsWithoutRequest(input);

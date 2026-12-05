@@ -136,6 +136,7 @@ export class LitPlugin extends IntegrationPlugin {
 					workDir: context.appConfig.absolutePaths.workDir,
 				},
 				serverGraph: requireAppRuntime(context.appConfig).serverGraph,
+				sourceKeyPackages: requireAppRuntime(context.appConfig).sourceKeys.packageFolders(),
 			});
 		} catch (error) {
 			await session.dispose();

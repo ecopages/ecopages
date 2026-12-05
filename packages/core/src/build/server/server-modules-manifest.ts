@@ -2,7 +2,7 @@ import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
-import { findSourceKey, resolveSourceKey } from '../../utils/source-key.ts';
+import type { SourceKeys } from '../../utils/source-key.ts';
 import { getServerBundleOutputPaths } from '../server-bundle-deploy-manifest.ts';
 import { SERVER_BUNDLE_DIR } from '../../utils/resolve-entry-file.ts';
 
@@ -114,11 +114,15 @@ export function loadProductionServerModules(appConfig: EcoPagesAppConfig): Produ
 	return manifest;
 }
 
-/** Absolute paths of the views the server entry imported, from the emitted server graph. */
+/**
+ * Absolute paths of the views the server entry imported, from the emitted server graph.
+ *
+ * @remarks
+ * For the build that emitted the graph, which keyed every view and so resolves each key.
+ */
 export function getServerGraphViewPaths(appConfig: EcoPagesAppConfig): string[] {
-	return (loadProductionServerModules(appConfig)?.views ?? []).map((view) =>
-		resolveSourceKey(appConfig.rootDir, view),
-	);
+	const { sourceKeys } = requireAppRuntime(appConfig);
+	return (loadProductionServerModules(appConfig)?.views ?? []).map((view) => sourceKeys.resolve(view));
 }
 
 /**
@@ -166,19 +170,14 @@ function modulePathWithoutQuery(filePath: string): string {
 }
 
 /**
- * Finds the production map key for `filePath`: its source key (`toSourceKey`), when the map records it.
+ * The production map key of the module `filePath`, a module path that may carry a query: its source key.
  *
  * @remarks
  * Emitted modules name their sources by source key, relative to the app root inside it and by package outside it,
  * so a deploy moved or copied to any folder depth computes the same keys.
  */
-export function matchProductionModuleKey(
-	rootDir: string,
-	filePath: string,
-	modules: Record<string, string>,
-): string | undefined {
-	const sourceKey = findSourceKey(rootDir, modulePathWithoutQuery(filePath));
-	return sourceKey !== undefined && sourceKey in modules ? sourceKey : undefined;
+export function productionModuleKey(keys: SourceKeys, filePath: string): string | undefined {
+	return keys.find(modulePathWithoutQuery(filePath));
 }
 
 /**
@@ -192,5 +191,6 @@ export function hasProductionServerModule(appConfig: EcoPagesAppConfig, filePath
 	if (!manifest) {
 		return false;
 	}
-	return matchProductionModuleKey(appConfig.rootDir, filePath, manifest.modules) !== undefined;
+	const sourceKey = productionModuleKey(requireAppRuntime(appConfig).sourceKeys, filePath);
+	return sourceKey !== undefined && sourceKey in manifest.modules;
 }

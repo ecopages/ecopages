@@ -63,6 +63,9 @@ describe('Ecopages JSX SSR script preload integration', () => {
 				imported.push(filePath);
 				return (await import(path.toFileUrl(filePath).href)) as T;
 			},
+			async importSourceModule(): Promise<never> {
+				throw new Error('This test imports no view by its source key.');
+			},
 		};
 		const Host = eco.component<{}, JsxRenderable>({
 			integration: 'ecopages-jsx',
@@ -122,7 +125,10 @@ describe('Ecopages JSX SSR script preload integration', () => {
 			});
 
 			const renderer = new TestEcopagesJsxRenderer({
-				appConfig: Config,
+				appConfig: await createTestAppConfig({
+					rootDir: tempDir,
+					integrations: [createStringMarkupIntegration(), new EcopagesJsxPlugin()],
+				}),
 				assetProcessingService: {
 					processDependencies: vi.fn(async () => []),
 				} as never,

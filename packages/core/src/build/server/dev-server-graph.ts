@@ -4,8 +4,8 @@ import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
-import { findSourceKey, resolveSourceKey, toSourceKey } from '../../utils/source-key.ts';
 import { HttpError } from '../../errors/http-error.ts';
+import type { SourceKeys } from '../../utils/source-key.ts';
 import type { BuildSuccess } from '../contracts/build-contracts.ts';
 import {
 	buildServerGraph,
@@ -198,11 +198,11 @@ export class DevServerGraph {
 		}
 		const file = this.fileOf(entry);
 		if (!file) throw new Error(`The dev server graph has no module for ${this.relative(entry)}.`);
-		return await importEmittedServerModule<T>(this.appConfig, filePath, path.join(this.outdir, file));
+		return await importEmittedServerModule<T>(this.appConfig, this.moduleKey(entry), path.join(this.outdir, file));
 	}
 
 	private fileOf(filePath: string): string | undefined {
-		const key = findSourceKey(this.appConfig.rootDir, path.resolve(filePath));
+		const key = this.sourceKeys.find(path.resolve(filePath));
 		return key === undefined ? undefined : this.modules[key];
 	}
 
@@ -437,12 +437,12 @@ export class DevServerGraph {
 		for (const [key, hash] of hashes) this.builtHashes.set(key, hash);
 		Object.assign(this.modules, built.modules);
 		for (const source of Object.keys(built.modules)) {
-			const file = resolveSourceKey(this.appConfig.rootDir, source);
+			const file = this.sourceKeys.resolve(source);
 			this.served.set(this.sourceKey(file), file);
 		}
 		this.registerClosures(built.buildResult, edited);
 		for (const source of Object.keys(built.modules)) {
-			const file = resolveSourceKey(this.appConfig.rootDir, source);
+			const file = this.sourceKeys.resolve(source);
 			this.registerServed(this.sourceKey(file), file);
 		}
 	}
@@ -516,7 +516,8 @@ export class DevServerGraph {
 	 * @remarks
 	 * A cache: an entry for a module that no longer exists is dropped here, and {@link buildServerGraph} ignores one
 	 * the server entry's graph no longer holds. After the start, {@link writeSharedModules} keeps only the modules
-	 * that still import a view. A missing or unreadable file only costs the restart that finds the modules again.
+	 * that still import a view. A missing or unreadable file, or an entry of a package this process has not compiled yet, only costs the restart
+	 * that finds the modules again.
 	 */
 	private readSharedModules(): Map<string, string> {
 		let file: SharedModulesFile;
@@ -528,9 +529,11 @@ export class DevServerGraph {
 		if (file?.version !== 2 || typeof file.modules !== 'object' || file.modules === null) return new Map();
 		const shared = new Map<string, string>();
 		for (const [module, route] of Object.entries(file.modules)) {
-			const modulePath = resolveSourceKey(this.appConfig.rootDir, module);
-			if (typeof route !== 'string' || !fileSystem.exists(modulePath)) continue;
-			shared.set(fileSystem.realpath(modulePath), resolveSourceKey(this.appConfig.rootDir, route));
+			if (typeof route !== 'string') continue;
+			const modulePath = this.sourceKeys.locate(module);
+			const routePath = this.sourceKeys.locate(route);
+			if (modulePath === undefined || routePath === undefined || !fileSystem.exists(modulePath)) continue;
+			shared.set(fileSystem.realpath(modulePath), routePath);
 		}
 		return shared;
 	}
@@ -554,8 +557,12 @@ export class DevServerGraph {
 		return toRootRelativePath(this.appConfig.rootDir, file);
 	}
 
-	/** The key of `file` in {@link modules} and the shared-modules file, as the graph build records it (`toSourceKey`). */
+	/** The key of `file` in {@link modules} and the shared-modules file, as the graph build records it. */
 	private moduleKey(file: string): string {
-		return toSourceKey(this.appConfig.rootDir, path.resolve(file));
+		return this.sourceKeys.key(path.resolve(file));
+	}
+
+	private get sourceKeys(): SourceKeys {
+		return requireAppRuntime(this.appConfig).sourceKeys;
 	}
 }

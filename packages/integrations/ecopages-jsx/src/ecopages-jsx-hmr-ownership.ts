@@ -19,7 +19,7 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { contentHash } from '@ecopages/core/build';
-import { collectComponentConfigFilePaths } from '@ecopages/core/integration';
+import { collectComponentConfigFilePaths, type SourceKeys } from '@ecopages/core/integration';
 import type { EcoComponent } from '@ecopages/core';
 
 export type EjsxHmrOwnershipState = {
@@ -72,13 +72,13 @@ export async function withEjsxHmrOwnershipScope<T>(render: () => T | Promise<T>)
  *
  * @throws Error when called outside {@link withEjsxHmrOwnershipScope}.
  */
-export function recordEjsxHmrOwnership(components: ReadonlyArray<EcoComponent | undefined>, rootDir: string): void {
+export function recordEjsxHmrOwnership(components: ReadonlyArray<EcoComponent | undefined>, keys: SourceKeys): void {
 	const fileOwners = pendingFileOwners.getStore();
 	if (!fileOwners) {
 		throw new Error('Ecopages JSX HMR ownership can only be recorded inside an active render scope.');
 	}
 
-	for (const file of collectFileOwners(components, rootDir)) {
+	for (const file of collectFileOwners(components, keys)) {
 		fileOwners.add(file);
 	}
 }
@@ -98,9 +98,9 @@ function publishEjsxHmrOwnership(files: ReadonlySet<string>): void {
 
 function collectFileOwners(
 	components: ReadonlyArray<EcoComponent | Partial<EcoComponent> | undefined>,
-	rootDir: string,
+	keys: SourceKeys,
 ): Set<string> {
-	return collectComponentConfigFilePaths(components, { rootDir, includeLayouts: true });
+	return collectComponentConfigFilePaths(components, { keys, includeLayouts: true });
 }
 
 function hashFileSet(files: ReadonlySet<string>): string {

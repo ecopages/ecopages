@@ -7,8 +7,8 @@ import { PageCacheService } from '../../page-cache/page-cache-service.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { BuildInputDependencyIndex } from '../../build/cache/build-input-dependency-index.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
-import { ProcessedAssetLedger } from './processed-asset-ledger.ts';
 import type { AppRuntime } from '../../config/assembly/app-runtime.ts';
+import { createSourceKeysRuntime } from '../../__fixtures__/runtime/source-keys-runtime.ts';
 
 function createTestConfig(overrides: Record<string, unknown> = {}): EcoPagesAppConfig {
 	return {
@@ -18,7 +18,7 @@ function createTestConfig(overrides: Record<string, unknown> = {}): EcoPagesAppC
 		},
 		appRuntime: {
 			buildInputIndex: new BuildInputDependencyIndex(),
-			processedAssets: new ProcessedAssetLedger('/test'),
+			...createSourceKeysRuntime('/test'),
 		} as AppRuntime,
 		...overrides,
 	} as unknown as EcoPagesAppConfig;
@@ -56,7 +56,7 @@ beforeEach(() => {
 	fileSystem.hash = vi.fn(() => 'test-hash');
 	Config.appRuntime = {
 		buildInputIndex: new BuildInputDependencyIndex(),
-		processedAssets: new ProcessedAssetLedger('/test'),
+		...createSourceKeysRuntime('/test'),
 	} as AppRuntime;
 });
 
@@ -394,7 +394,7 @@ test('AssetProcessingService - rebuilds a cached bundle when one of its bundled 
 		filepath: '/test/dist/client/assets/entry.js',
 		kind: 'script' as const,
 		inline: false,
-		bundledSourceFilepaths: ['/test/src/helper.ts'],
+		bundledSourceKeys: ['src/helper.ts'],
 	}));
 	service.registerProcessor('script', 'file', { process: processMock });
 	const dependency: AssetDefinition = { kind: 'script' as const, source: 'file', filepath: '/test/src/entry.ts' };
@@ -415,7 +415,7 @@ test('AssetProcessingService - keeps a cached bundle without re-reading its inpu
 		filepath: '/test/dist/client/assets/entry.js',
 		kind: 'script' as const,
 		inline: false,
-		bundledSourceFilepaths: ['/test/src/helper.ts'],
+		bundledSourceKeys: ['src/helper.ts'],
 	}));
 	service.registerProcessor('script', 'file', { process: processMock });
 	const dependency: AssetDefinition = { kind: 'script' as const, source: 'file', filepath: '/test/src/entry.ts' };
@@ -804,7 +804,7 @@ test('AssetProcessingService - reuses service cache for scripts across processDe
 		inline: false,
 		packageRole: 'page-script' as const,
 		attributes: { type: 'module' },
-		bundledSourceFilepaths: ['/test/src/helper.ts'],
+		bundledSourceKeys: ['src/helper.ts'],
 	}));
 	service.registerProcessor('script', 'file', { process: processMock });
 
@@ -819,7 +819,7 @@ test('AssetProcessingService - reuses service cache for scripts across processDe
 	const [secondResult] = await service.processDependencies([dependency], undefined);
 
 	expect(processMock).toHaveBeenCalledTimes(1);
-	expect(secondResult?.bundledSourceFilepaths).toEqual(['/test/src/helper.ts']);
+	expect(secondResult?.bundledSourceKeys).toEqual(['src/helper.ts']);
 });
 
 test('AssetProcessingService - a change to a produced file evicts its cached asset', async () => {
@@ -1022,7 +1022,7 @@ test('AssetProcessingService - gzips a production asset once, not on every reque
 			filepath: '/test/dist/client/assets/gzip-once.js',
 			kind: 'script' as const,
 			inline: false,
-			sourceFilepath: '/test/src/gzip-once.ts',
+			sourceKey: 'src/gzip-once.ts',
 		})),
 	});
 	const dependency: AssetDefinition = { kind: 'script' as const, source: 'file', filepath: '/test/src/gzip-once.ts' };

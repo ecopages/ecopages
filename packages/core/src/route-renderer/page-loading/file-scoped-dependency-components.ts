@@ -2,7 +2,8 @@ import type { EcoComponent, EcoComponentConfig, EcoComponentDependencies } from 
 import type { PageDependenciesResult } from '../../types/contracts.ts';
 import { path } from '@ecopages/file-system/path';
 import { contentHash } from '../../utils/content-hash.ts';
-import { resolveSourceKey } from '../../utils/source-key.ts';
+import { sourceKeyDir, type SourceKeys } from '../../utils/source-key.ts';
+import { resolveDeclaredKey } from './declared-asset-collection.ts';
 import { bindComponentIdentity, getComponentIdentity, getComponentOwner } from '../../eco/component-identity.ts';
 import { resolveDiscoveredWatchFiles, resolveInferredStylesheets } from '../../eco/discovered-dependency-paths.ts';
 import {
@@ -103,8 +104,11 @@ export function collectPageDependencyComponents(options: {
 }
 
 export type CollectComponentConfigFilePathsOptions = {
-	/** The app root that root-relative identity files and discovered paths resolve against. */
-	rootDir: string;
+	/**
+	 * Locates identity files and discovered paths; a file it cannot locate is one this process never compiled,
+	 * which no edit reaches.
+	 */
+	keys: SourceKeys;
 	additionalPaths?: ReadonlyArray<string>;
 	includeLayouts?: boolean;
 	includeStylesheets?: boolean;
@@ -115,16 +119,17 @@ export type CollectComponentConfigFilePathsOptions = {
  */
 function collectStylesheetPathsForConfig(
 	config: EcoComponentConfig,
-	resolvedOwnerFile: string,
-	rootDir: string,
+	ownerKey: string,
+	keys: SourceKeys,
 	files: Set<string>,
 ): void {
 	for (const style of config.dependencies?.stylesheets ?? []) {
 		const src = typeof style === 'string' ? style : style.src;
-		if (src) files.add(path.resolve(path.dirname(resolvedOwnerFile), src));
+		const file = src ? keys.locate(resolveDeclaredKey(keys, sourceKeyDir(ownerKey), src)) : undefined;
+		if (file !== undefined) files.add(file);
 	}
 
-	for (const file of resolveInferredStylesheets(config, rootDir)) {
+	for (const file of resolveInferredStylesheets(config, keys)) {
 		files.add(file);
 	}
 }
@@ -160,14 +165,16 @@ function visitComponentConfigFilePaths(
 	}
 
 	visited.add(config);
-	const file = resolveSourceKey(options.rootDir, identityFile);
-	files.add(file);
+	const { keys } = options;
+	const ownerKey = keys.toKey(identityFile);
+	const file = keys.locate(ownerKey);
+	if (file !== undefined) files.add(file);
 
 	if (options.includeStylesheets) {
-		collectStylesheetPathsForConfig(config, file, options.rootDir, files);
+		collectStylesheetPathsForConfig(config, ownerKey, keys, files);
 	}
 
-	for (const watchFile of resolveDiscoveredWatchFiles(config, options.rootDir)) {
+	for (const watchFile of resolveDiscoveredWatchFiles(config, keys)) {
 		files.add(watchFile);
 	}
 
@@ -182,7 +189,7 @@ export function collectComponentConfigFilePaths(
 	const visited = new Set<EcoComponentConfig>();
 
 	for (const additionalPath of options.additionalPaths ?? []) {
-		files.add(path.resolve(options.rootDir, additionalPath));
+		files.add(path.resolve(options.keys.rootDir, additionalPath));
 	}
 
 	const visit = (config: EcoComponentConfig | undefined) => {
@@ -202,11 +209,11 @@ export function collectComponentConfigFilePaths(
 export function collectDependencyWatchPaths(
 	ownerFile: string,
 	components: ReadonlyArray<EcoComponent | Partial<EcoComponent>>,
-	rootDir: string,
+	keys: SourceKeys,
 ): string[] {
 	return Array.from(
 		collectComponentConfigFilePaths(components, {
-			rootDir,
+			keys,
 			additionalPaths: [ownerFile],
 			includeStylesheets: true,
 		}),

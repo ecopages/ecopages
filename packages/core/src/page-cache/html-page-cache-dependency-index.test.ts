@@ -2,6 +2,7 @@ import { path } from '@ecopages/file-system/path';
 import { describe, expect, test } from 'vitest';
 import { collectHtmlCacheSourceDependencyPaths } from './html-page-cache-dependency-index.ts';
 import { BuildInputDependencyIndex } from '../build/cache/build-input-dependency-index.ts';
+import { SourceKeys } from '../utils/source-key.ts';
 
 describe('HTML cache source paths', () => {
 	test('the shared index resolves HTML cache keys for registered source paths', () => {
@@ -20,7 +21,8 @@ describe('HTML cache source paths', () => {
 			routeFile: '/app/pages/docs/[...slug].tsx',
 			graphDependencyPaths: new Set(['/app/content/docs/intro.mdx']),
 			routeModulePaths: ['/app/src/lib/posts.ts'],
-			processedAssets: [{ sourceFilepath: '/app/src/components/Button.tsx' }],
+			processedAssets: [{ sourceKey: 'src/components/Button.tsx' }],
+			keys: new SourceKeys(path.resolve('/app')),
 		});
 
 		expect(paths).toEqual(

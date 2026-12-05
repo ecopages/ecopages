@@ -189,7 +189,7 @@ test('prebuildProductionPageBrowserGraphs writes the ledger once every planned r
 
 	const ledger = readLedgerFile(appConfig);
 	assert.deepEqual(ledgerExistedWhenPrepared, [false]);
-	assert.equal(ledger.version, 6);
+	assert.equal(ledger.version, 7);
 	assert.equal('plannedRoutes' in ledger, false);
 	assert.ok(ledger.entries.some((entry) => entry.asset.filepath === 'dist/client/assets/page.css'));
 });
@@ -326,6 +326,11 @@ test('restoreProductionBrowserBuild restores a non-React build moved to another 
 		kind: 'script',
 	});
 	writeFile(path.join(buildConfig.absolutePaths.distDir, 'assets/document.js'));
+	writeFile(
+		path.join(buildConfig.absolutePaths.pagesDir, 'docs.html'),
+		'<script type="module" src="../document.ts"></script>',
+	);
+	writeFile(path.join(buildRoot, 'src/document.ts'), 'export const documentScript = true;');
 	writeProductionAssetLedger(
 		buildConfig,
 		new Map([[path.join(buildRoot, 'src/document.ts'), '/assets/document.js']]),
@@ -366,10 +371,14 @@ test('restoreProductionBrowserBuild finds the HTML module script of a linked pac
 	writeFile(path.join(packageDir, 'src/document.ts'));
 	const buildRoot = path.join(parentDir, 'apps', 'site');
 	const startRoot = path.join(parentDir, 'deploy', 'a', 'b', 'site');
-	mkdirSync(path.join(buildRoot, 'node_modules', '@acme'), { recursive: true });
-	symlinkSync(packageDir, path.join(buildRoot, 'node_modules', '@acme', 'ui'));
+	mkdirSync(path.join(buildRoot, 'src'), { recursive: true });
+	symlinkSync(packageDir, path.join(buildRoot, 'src', 'ui'));
 	const buildConfig = await createAppConfig(buildRoot);
 	writeFile(path.join(buildConfig.absolutePaths.distDir, 'assets/document.js'));
+	writeFile(
+		path.join(buildConfig.absolutePaths.pagesDir, 'docs.html'),
+		'<script type="module" src="../ui/src/document.ts"></script>',
+	);
 	writeProductionAssetLedger(
 		buildConfig,
 		new Map([[path.join(packageDir, 'src/document.ts'), '/assets/document.js']]),
@@ -380,10 +389,9 @@ test('restoreProductionBrowserBuild finds the HTML module script of a linked pac
 
 	assert.equal(await restoreProductionBrowserBuild(startConfig, { seal: true }), true);
 
-	assert.deepEqual(
-		await getPrebuiltHtmlPageModuleScriptUrls(startConfig),
-		new Map([[path.join(packageDir, 'src/document.ts'), '/assets/document.js']]),
-	);
+	const [[script, url] = []] = [...(await getPrebuiltHtmlPageModuleScriptUrls(startConfig))];
+	assert.equal(url, '/assets/document.js');
+	assert.equal(realpathSync(script!), path.join(packageDir, 'src/document.ts'));
 });
 
 test('restoreProductionBrowserBuild leaves global scripts to its caller, which resolves them through the ledger', async () => {

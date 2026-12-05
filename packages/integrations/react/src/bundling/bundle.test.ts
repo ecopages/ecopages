@@ -10,6 +10,9 @@ import { assertBuildFailed } from '../../../../core/src/__fixtures__/build/build
 import { getJsxOwnershipPlugins } from '../../../../core/src/build/browser/jsx-ownership-plugins.ts';
 import { attributeComponentIdentity } from '../../../../core/src/plugins/eco-component-meta-plugin.ts';
 import { BundleService } from './bundle.ts';
+import type { ClientGraphBoundaryEntry } from '../client-graph/boundary-plugin.ts';
+
+const entry = (filepath: string): ClientGraphBoundaryEntry => ({ sourceKey: filepath, filepath });
 
 const withNodeEnv = async <T>(nodeEnv: string | undefined, run: () => Promise<T>): Promise<T> => {
 	if (nodeEnv === undefined) {
@@ -63,8 +66,8 @@ describe('BundleService', () => {
 			getMdxLoaderPlugin: () => mdxLoader,
 		});
 
-		const mdxPageOptions = await service.createBundleOptions('ecopages-react-mdx-page', '/app/page.mdx');
-		const tsxPageOptions = await service.createBundleOptions('ecopages-react-tsx-page', '/app/page.tsx');
+		const mdxPageOptions = await service.createBundleOptions('ecopages-react-mdx-page', entry('/app/page.mdx'));
+		const tsxPageOptions = await service.createBundleOptions('ecopages-react-tsx-page', entry('/app/page.tsx'));
 		const pluginNames = (options: Record<string, unknown>) =>
 			(options.plugins as Array<{ name: string }>).map((plugin) => plugin.name);
 
@@ -80,8 +83,8 @@ describe('BundleService', () => {
 				(plugin) => plugin.name === 'ecopages-react-foreign-boundary',
 			);
 
-		const first = await service.createBundleOptions('ecopages-react-first', '/app/first.tsx');
-		const second = await service.createBundleOptions('ecopages-react-second', '/app/second.tsx');
+		const first = await service.createBundleOptions('ecopages-react-first', entry('/app/first.tsx'));
+		const second = await service.createBundleOptions('ecopages-react-second', entry('/app/second.tsx'));
 
 		expect(boundaryOf(first)).toBeDefined();
 		expect(boundaryOf(second)).toBe(boundaryOf(first));
@@ -118,7 +121,7 @@ describe('BundleService', () => {
 			} as unknown as IntegrationRuntimeContext['appConfig'],
 			hostIntegrationName: 'react',
 		});
-		const options = await service.createBundleOptions('island', entrypoint);
+		const options = await service.createBundleOptions('island', entry(entrypoint));
 		const result = await new RolldownBuildAdapter().build({
 			environment: 'browser' as const,
 			entrypoints: [entrypoint],
@@ -216,7 +219,7 @@ describe('BundleService', () => {
 				],
 			} as unknown as IntegrationRuntimeContext['appConfig'];
 			const service = new BundleService({ rootDir: tempDir, appConfig, hostIntegrationName: 'react' });
-			const options = await service.createBundleOptions('island', entrypoints.island);
+			const options = await service.createBundleOptions('island', entry(entrypoints.island));
 			return new RolldownBuildAdapter().build({
 				environment: 'browser' as const,
 				entrypoints,

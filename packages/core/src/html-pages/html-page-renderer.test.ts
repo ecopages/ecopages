@@ -34,7 +34,10 @@ describe('HtmlPageRenderer', () => {
 			processed.push(...definitions);
 			return definitions.map((definition) => ({
 				kind: definition.kind,
-				srcUrl: 'filepath' in definition ? `/assets/${path.basename(definition.filepath)}` : undefined,
+				srcUrl:
+					definition.source === 'file' && definition.filepath
+						? `/assets/${path.basename(definition.filepath)}`
+						: undefined,
 				content: 'content' in definition ? definition.content : undefined,
 			}));
 		}),

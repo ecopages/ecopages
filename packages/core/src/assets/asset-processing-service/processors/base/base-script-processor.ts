@@ -186,18 +186,17 @@ export abstract class BaseScriptProcessor<T extends ScriptAsset> extends BasePro
 		return entryOutputs;
 	}
 
-	protected getBundledSourceFilepaths(
+	protected getBundledSourceKeys(
 		dep: T,
 		inputPaths: readonly string[] = [],
 		excludedPaths: readonly string[] = [],
 	): string[] | undefined {
 		const excluded = new Set(excludedPaths.map((sourcePath) => path.resolve(sourcePath)));
-		const sourcePaths = new Set(
+		return this.toSourceKeys(
 			[...(dep.bundledSourceFilepaths ?? []), ...inputPaths].filter(
 				(sourcePath) => !excluded.has(path.resolve(sourcePath)),
 			),
 		);
-		return sourcePaths.size > 0 ? [...sourcePaths] : undefined;
 	}
 
 	private toBundledScriptOutput(

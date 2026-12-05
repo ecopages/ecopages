@@ -32,10 +32,14 @@ import {
 } from '@ecopages/core/integration';
 import type { ProcessedAsset } from '@ecopages/core/integration';
 import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/client';
-import { ensurePageConfigLayouts, moveMdxMetadataOntoPage, resolveRenderLayouts } from '@ecopages/core/integration';
+import {
+	ensurePageConfigLayouts,
+	moveMdxMetadataOntoPage,
+	requireAppRuntime,
+	resolveRenderLayouts,
+} from '@ecopages/core/integration';
 import type { ReactNode } from 'react';
 import { hasSingleRootElement } from './html-boundary.ts';
-import { toSourceKey } from '@ecopages/core/build';
 import { getIslandComponentKey } from '../hydration/hydration-asset.ts';
 import { REACT_PLUGIN_NAME, REACT_SSR_RENDER_TIMEOUT_MS } from '../plugin/react.constants.ts';
 import type { ReactRendererConfig } from '../plugin/react.types.ts';
@@ -465,7 +469,10 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		const attributes = buildIslandHostAttributes({
 			integrationName: this.name,
 			componentInstanceId,
-			componentKey: getIslandComponentKey(toSourceKey(this.appConfig.rootDir, componentFile), componentConfig),
+			componentKey: getIslandComponentKey(
+				requireAppRuntime(this.appConfig).sourceKeys.toKey(componentFile),
+				componentConfig,
+			),
 			props,
 		});
 		const moduleUrl = await this.hydrationAssetService.resolveIslandModuleUrl(componentFile);
@@ -701,7 +708,7 @@ function createReactRendererHookFactory(
 			hasRouterAdapter: Boolean(routerAdapter),
 		});
 		const hydrationAssetService = new HydrationAssetService({
-			rootDir: appConfig.rootDir,
+			sourceKeys: requireAppRuntime(appConfig).sourceKeys,
 			srcDir: appConfig.srcDir,
 			routerAdapter,
 			assetProcessingService,
@@ -723,7 +730,7 @@ function createReactRendererHookFactory(
 			pagePayloadService: new PagePayloadService(),
 			mdxConfigDependencyService: new MdxConfigDependencyService({
 				integrationName: REACT_PLUGIN_NAME,
-				rootDir: appConfig.rootDir,
+				sourceKeys: requireAppRuntime(appConfig).sourceKeys,
 				pageModuleService,
 			}),
 			applyPendingLazyTriggers,

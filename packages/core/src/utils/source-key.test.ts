@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { resolveSourceKey, toSourceKey } from './source-key.ts';
+import { joinSourceKey, SourceKeys, sourceKeyDir, toSourceKey } from './source-key.ts';
 
 const roots: string[] = [];
 
@@ -90,26 +90,156 @@ describe('toSourceKey', () => {
 	});
 });
 
-describe('resolveSourceKey', () => {
+/** Writes a package `name@version` with `src/card.tsx` in `dir`. */
+function writePackage(dir: string, name: string, version: string): string {
+	write(path.join(dir, 'package.json'), JSON.stringify({ name, version }));
+	return write(path.join(dir, 'src/card.tsx'));
+}
+
+function link(from: string, to: string): void {
+	mkdirSync(path.dirname(from), { recursive: true });
+	symlinkSync(path.relative(path.dirname(from), to), from);
+}
+
+describe('SourceKeys', () => {
 	it('resolves a root-relative key against the app root', () => {
 		const { rootDir } = workspace();
 
-		expect(resolveSourceKey(rootDir, 'src/pages/index.tsx')).toBe(path.join(rootDir, 'src/pages/index.tsx'));
+		expect(new SourceKeys(rootDir).resolve('src/pages/index.tsx')).toBe(path.join(rootDir, 'src/pages/index.tsx'));
 	});
 
-	it('resolves a package key to the package the app installs, wherever the workspace was moved', () => {
-		const first = workspace();
-		const key = toSourceKey(first.rootDir, write(path.join(first.packageDir, 'src/button.ts')));
-		const deeper = path.join(
-			path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-source-key-')))),
-			'a',
-			'b',
-		);
-		const moved = workspace(deeper);
-		roots.push(path.dirname(path.dirname(deeper)));
-		write(path.join(moved.packageDir, 'src/button.ts'));
+	it('resolves a key of a linked package to the folder it keyed, wherever the workspace sits', () => {
+		const { rootDir, packageDir } = workspace();
+		const file = write(path.join(packageDir, 'src/button.ts'));
+		const keys = new SourceKeys(rootDir);
 
-		expect(resolveSourceKey(moved.rootDir, key)).toBe(path.join(moved.packageDir, 'src/button.ts'));
-		expect(toSourceKey(moved.rootDir, path.join(moved.packageDir, 'src/button.ts'))).toBe(key);
+		const key = keys.key(path.join(rootDir, 'node_modules/@acme/ui/src/button.ts'));
+
+		expect(key).toBe('package:@acme/ui@1.2.0/src/button.ts');
+		expect(keys.resolve(key)).toBe(file);
+	});
+
+	it('resolves a key of a package copied into a node_modules store inside the root to that copy', () => {
+		const { rootDir } = workspace();
+		const file = writePackage(
+			path.join(rootDir, 'node_modules/.pnpm/ui@file+packages+ui/node_modules/ui'),
+			'ui',
+			'1.0.0',
+		);
+		const keys = new SourceKeys(rootDir);
+
+		const key = keys.key(file);
+
+		expect(key).toBe('package:ui@1.0.0/src/card.tsx');
+		expect(keys.resolve(key)).toBe(file);
+		expect(keys.find(keys.resolve(key))).toBe(key);
+	});
+
+	it('refuses a package key it never keyed, as a start of an app that does not install the package carries it', () => {
+		const { rootDir } = workspace();
+
+		expect(new SourceKeys(rootDir).locate('package:ui@1.0.0/src/card.tsx')).toBeUndefined();
+		expect(() => new SourceKeys(rootDir).resolve('package:ui@1.0.0/src/card.tsx')).toThrow(
+			'No file for package:ui@1.0.0/src/card.tsx: this process has not compiled a file of that package',
+		);
+	});
+
+	it('resolves a key of a package only another linked package depends on to that package', () => {
+		const { base, rootDir, packageDir } = workspace();
+		const lib2 = writePackage(path.join(base, 'packages/lib2'), 'lib2', '2.0.0');
+		link(path.join(packageDir, 'node_modules/lib2'), path.join(base, 'packages/lib2'));
+		const keys = new SourceKeys(rootDir);
+
+		const key = keys.key(path.join(packageDir, 'node_modules/lib2/src/card.tsx'));
+
+		expect(key).toBe('package:lib2@2.0.0/src/card.tsx');
+		expect(keys.resolve(key)).toBe(lib2);
+	});
+
+	it('keeps two versions of one package apart, each key resolving to its own folder', () => {
+		const { base, rootDir } = workspace();
+		const one = writePackage(path.join(base, 'store/kit@1/node_modules/kit'), 'kit', '1.0.0');
+		const two = writePackage(path.join(base, 'store/kit@2/node_modules/kit'), 'kit', '2.0.0');
+		const keys = new SourceKeys(rootDir);
+
+		const [first, second] = [keys.key(one), keys.key(two)];
+
+		expect([first, second]).toEqual(['package:kit@1.0.0/src/card.tsx', 'package:kit@2.0.0/src/card.tsx']);
+		expect([keys.resolve(first), keys.resolve(second)]).toEqual([one, two]);
+	});
+
+	it('does not resolve a key the build made for a version the app no longer installs', () => {
+		const { base, rootDir } = workspace();
+		const built = new SourceKeys(rootDir).key(writePackage(path.join(base, 'store/kit'), 'kit', '1.0.0'));
+		writePackage(path.join(base, 'store/kit'), 'kit', '1.1.0');
+		const keys = new SourceKeys(rootDir);
+
+		expect(keys.key(path.join(base, 'store/kit/src/card.tsx'))).toBe('package:kit@1.1.0/src/card.tsx');
+		expect(() => keys.resolve(built)).toThrow(`No file for ${built}`);
+	});
+
+	it('fails when one name and version is keyed from two folders, naming both', () => {
+		const { base, rootDir } = workspace();
+		const one = writePackage(path.join(base, 'store/a/node_modules/kit'), 'kit', '1.0.0');
+		const two = writePackage(path.join(base, 'store/b/node_modules/kit'), 'kit', '1.0.0');
+		const keys = new SourceKeys(rootDir);
+		keys.key(one);
+
+		expect(() => keys.key(two)).toThrow(
+			`Two installed copies of "kit@1.0.0" were found at ${path.join(base, 'store/a/node_modules/kit')} and ${path.join(base, 'store/b/node_modules/kit')}`,
+		);
+	});
+
+	it('hands the packages it keyed to another process, which resolves their keys to the same folders', () => {
+		const { base, rootDir } = workspace();
+		const card = writePackage(path.join(base, 'store/kit@1/node_modules/kit'), 'kit', '1.0.0');
+		const built = new SourceKeys(rootDir);
+		const key = built.key(card);
+		const worker = new SourceKeys(rootDir);
+
+		worker.adoptPackageFolders(structuredClone(built.packageFolders()));
+
+		expect(worker.resolve(key)).toBe(card);
+	});
+
+	it('fails to adopt a package folder for a name and version it keyed from another folder, naming both', () => {
+		const { base, rootDir } = workspace();
+		const one = writePackage(path.join(base, 'store/a/node_modules/kit'), 'kit', '1.0.0');
+		const keys = new SourceKeys(rootDir);
+		keys.key(one);
+
+		expect(() => keys.adoptPackageFolders({ 'kit@1.0.0': path.join(base, 'store/b/node_modules/kit') })).toThrow(
+			`Two installed copies of "kit@1.0.0" were found at ${path.join(base, 'store/a/node_modules/kit')} and ${path.join(base, 'store/b/node_modules/kit')}`,
+		);
+	});
+
+	it('keys a shared folder of a monorepo by the root package and resolves it to that folder', () => {
+		const { base, rootDir } = workspace();
+		write(path.join(base, 'package.json'), JSON.stringify({ name: 'mono', private: true }));
+		const shared = write(path.join(base, 'shared/x.ts'));
+		const keys = new SourceKeys(rootDir);
+
+		const key = keys.key(shared);
+
+		expect(key).toBe('package:mono/shared/x.ts');
+		expect(keys.resolve(key)).toBe(shared);
+	});
+});
+
+describe('source key arithmetic', () => {
+	it('names the folder of a key and a file beside it, in the root and in a package', () => {
+		expect(sourceKeyDir('src/components/card.tsx')).toBe('src/components');
+		expect(sourceKeyDir('card.tsx')).toBe('');
+		expect(sourceKeyDir('package:@acme/ui@1.2.0/card.tsx')).toBe('package:@acme/ui@1.2.0');
+		expect(joinSourceKey('src/components', './card.css')).toBe('src/components/card.css');
+		expect(joinSourceKey('package:@acme/ui@1.2.0/src', '../styles/card.css')).toBe(
+			'package:@acme/ui@1.2.0/styles/card.css',
+		);
+		expect(joinSourceKey('package:@acme/ui@1.2.0', 'card.css')).toBe('package:@acme/ui@1.2.0/card.css');
+	});
+
+	it('has no key for a path that climbs out of the root or out of the package', () => {
+		expect(joinSourceKey('src', '../../shared/x.css')).toBeUndefined();
+		expect(joinSourceKey('package:ui@1.0.0/src', '../../other/x.css')).toBeUndefined();
 	});
 });

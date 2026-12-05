@@ -50,6 +50,11 @@ import {
 	testAssetService,
 } from './integration-renderer.test-fixtures.ts';
 
+/** The file or key a file asset names; a mocked processing service reads it, as the real one resolves either. */
+function fileAssetName(asset: Extract<AssetDefinition, { source: 'file' }>): string {
+	return asset.filepath === undefined ? asset.sourceKey : asset.filepath;
+}
+
 describe('IntegrationRenderer', () => {
 	it('keeps route params and query authoritative over extra page props', async () => {
 		const renderer = new TestIntegrationRenderer({
@@ -414,7 +419,7 @@ describe('IntegrationRenderer', () => {
 
 		expect(resolvedDependencies).toEqual([{ kind: 'script', srcUrl: '/assets/script.js' }]);
 		expect(routesPlan?.plan.bundledScripts).toEqual([
-			expect.objectContaining({ kind: 'script', filepath: path.resolve('/app/components/card.script.ts') }),
+			expect.objectContaining({ kind: 'script', sourceKey: 'components/card.script.ts' }),
 		]);
 		expect(processDependencies).toHaveBeenCalledOnce();
 	});
@@ -450,10 +455,10 @@ describe('IntegrationRenderer', () => {
 
 		expect(scriptProcessingCallsWhilePlanning).toEqual([]);
 		expect(routesPlan?.plan.bundledScripts).toEqual([
-			expect.objectContaining({ kind: 'script', filepath: path.resolve('/app/components/card.script.ts') }),
+			expect.objectContaining({ kind: 'script', sourceKey: 'components/card.script.ts' }),
 		]);
 		expect(processDependencies.mock.calls.flatMap(([deps]) => deps)).toContainEqual(
-			expect.objectContaining({ kind: 'script', filepath: path.resolve('/app/components/card.script.ts') }),
+			expect.objectContaining({ kind: 'script', sourceKey: 'components/card.script.ts' }),
 		);
 	});
 
@@ -466,7 +471,7 @@ describe('IntegrationRenderer', () => {
 					({
 						kind: dep.kind,
 						srcUrl:
-							dep.source === 'file' && dep.filepath.endsWith('ssr.script.ts')
+							dep.source === 'file' && fileAssetName(dep).endsWith('ssr.script.ts')
 								? '/assets/ssr.js'
 								: '/assets/mdx.js',
 					}) as ProcessedAsset,
@@ -479,7 +484,7 @@ describe('IntegrationRenderer', () => {
 		const ssrLazyScript: AssetDefinition = {
 			kind: 'script',
 			source: 'file',
-			filepath: path.resolve('/app/components/ssr.script.ts'),
+			sourceKey: 'components/ssr.script.ts',
 			position: 'head',
 		};
 		const Page = (() => 'page') as EcoPageComponent<Record<string, unknown>>;
@@ -508,13 +513,13 @@ describe('IntegrationRenderer', () => {
 		expect(scriptProcessingCallsWhilePlanning).toEqual([]);
 		expect(routesPlan?.plan.bundledScripts).toEqual(
 			expect.arrayContaining([
-				expect.objectContaining({ kind: 'script', filepath: path.resolve('/app/pages/post.script.ts') }),
-				expect.objectContaining({ kind: 'script', filepath: path.resolve('/app/components/ssr.script.ts') }),
+				expect.objectContaining({ kind: 'script', sourceKey: 'pages/post.script.ts' }),
+				expect.objectContaining({ kind: 'script', sourceKey: 'components/ssr.script.ts' }),
 			]),
 		);
 		const processedScripts = processDependencies.mock.calls.flatMap(([deps]) => deps);
 		expect(processedScripts).toContainEqual(
-			expect.objectContaining({ kind: 'script', filepath: path.resolve('/app/pages/post.script.ts') }),
+			expect.objectContaining({ kind: 'script', sourceKey: 'pages/post.script.ts' }),
 		);
 		expect(processedScripts).toContainEqual(ssrLazyScript);
 	});
@@ -539,13 +544,13 @@ describe('IntegrationRenderer', () => {
 		const dependency: AssetDefinition = {
 			kind: 'script',
 			source: 'file',
-			filepath: path.resolve('/app/components/lazy-template.script.ts'),
+			sourceKey: 'components/lazy-template.script.ts',
 			name: 'lazy-template',
 		};
 		const otherDependency: AssetDefinition = {
 			kind: 'script',
 			source: 'file',
-			filepath: path.resolve('/app/components/other-template.script.ts'),
+			sourceKey: 'components/other-template.script.ts',
 			name: 'other-template',
 		};
 		const builtAsset = { kind: 'script', srcUrl: '/assets/template-client.js' } as ProcessedAsset;
@@ -1230,7 +1235,7 @@ describe('IntegrationRenderer', () => {
 				expect.objectContaining({
 					kind: 'script',
 					source: 'file',
-					filepath: path.resolve('/app/pages/demo.client.ts'),
+					sourceKey: 'pages/demo.client.ts',
 				}),
 			]),
 			assetProcessingIntegration,
@@ -1284,7 +1289,7 @@ describe('IntegrationRenderer', () => {
 				expect.objectContaining({
 					kind: 'script',
 					source: 'file',
-					filepath: path.resolve('/app/content/docs/demo.client.ts'),
+					sourceKey: 'content/docs/demo.client.ts',
 				}),
 			]),
 			assetProcessingIntegration,
@@ -1337,7 +1342,7 @@ describe('IntegrationRenderer', () => {
 				expect.objectContaining({
 					kind: 'script',
 					source: 'file',
-					filepath: path.resolve('/app/pages/table.script.ts'),
+					sourceKey: 'pages/table.script.ts',
 				}),
 			]),
 			assetProcessingIntegration,
@@ -1352,7 +1357,7 @@ describe('IntegrationRenderer', () => {
 		const processDependencies = vi.fn(async (dependencies: AssetDefinition[]) =>
 			dependencies.flatMap((dependency): ProcessedAsset[] => {
 				if (dependency.source !== 'file') return [];
-				const srcUrl = `/assets/${dependency.filepath.split('/').at(-1)}`;
+				const srcUrl = `/assets/${fileAssetName(dependency).split('/').at(-1)}`;
 				return dependency.kind === 'stylesheet'
 					? [
 							{
@@ -2170,7 +2175,10 @@ describe('IntegrationRenderer', () => {
 				}),
 			);
 			const appConfig = createMockAppConfig({ integrations });
-			requireAppRuntime(appConfig).moduleLoader = { importModule } as AppModuleLoaderContract;
+			requireAppRuntime(appConfig).moduleLoader = {
+				importModule,
+				importSourceModule: importModule,
+			} as AppModuleLoaderContract;
 			const createPreloadingRenderer = (name: 'lit' | 'ecopages-jsx') =>
 				new (class extends createIntegrationRenderer(name, ({ createSsrScriptPreloader }) => {
 					createSsrScriptPreloader({

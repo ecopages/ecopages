@@ -1,17 +1,13 @@
 import { path } from '@ecopages/file-system/path';
-import { findSourceKey, resolveSourceKey, toSourceKey } from '../../utils/source-key.ts';
+import type { SourceKeys } from '../../utils/source-key.ts';
 import { getAssetDependencyKey } from './asset-dependency-keys.ts';
 import type { AssetDefinition, ProcessedAsset } from './assets.types.ts';
 
 /**
- * A processed asset whose output path is relative to the app root and whose source paths are source keys
- * (`toSourceKey`), so the record survives a move.
+ * A processed asset whose output path is relative to the app root, so the record survives a move. Its sources are
+ * source keys already.
  */
-export type LedgerProcessedAsset = Omit<ProcessedAsset, 'filepath' | 'sourceFilepath' | 'bundledSourceFilepaths'> & {
-	filepath?: string;
-	sourceFilepath?: string;
-	bundledSourceFilepaths?: string[];
-};
+export type LedgerProcessedAsset = ProcessedAsset;
 
 export type LedgerEntry = { key: string; asset: LedgerProcessedAsset };
 
@@ -31,8 +27,8 @@ export type SerializedProcessedAssetLedger = {
  * `ecopages build` records here every dependency it processes, and each script the app-wide browser build
  * bundled, under the key of every dependency that declared it. It writes the record beside the server bundle;
  * `ecopages start` restores and seals it, so rendering resolves each dependency to its file in `dist/` and never
- * compiles, writes or reads the build machine's source tree. Outputs are relative to the app root, and keys and
- * source paths are source keys (`toSourceKey`), which lets the deployed folder sit at any location and depth.
+ * compiles, writes or reads the build machine's source tree. Outputs are relative to the app root, and dependency
+ * keys and sources are source keys, which lets the deployed folder sit at any location and depth.
  */
 export class ProcessedAssetLedger {
 	private readonly entries = new Map<string, LedgerProcessedAsset>();
@@ -40,10 +36,14 @@ export class ProcessedAssetLedger {
 	private browserOutputs: Set<string> | undefined;
 	private sealed = false;
 
-	private readonly rootDir: string;
+	private readonly keys: SourceKeys;
 
-	constructor(rootDir: string) {
-		this.rootDir = rootDir;
+	constructor(keys: SourceKeys) {
+		this.keys = keys;
+	}
+
+	private get rootDir(): string {
+		return this.keys.rootDir;
 	}
 
 	/** True once `ecopages start` sealed the restored record: a dependency it does not record is an error. */
@@ -67,7 +67,7 @@ export class ProcessedAssetLedger {
 	 */
 	record(dep: AssetDefinition, asset: ProcessedAsset): void {
 		const recorded = asset.inline ? { ...asset, filepath: undefined } : asset;
-		this.entries.set(getAssetDependencyKey(dep, this.rootDir), this.toPortable(recorded));
+		this.entries.set(getAssetDependencyKey(dep, this.keys), this.toPortable(recorded));
 	}
 
 	/** Records the files one app-wide browser build emitted, which marks the ledger as holding that build. */
@@ -106,32 +106,32 @@ export class ProcessedAssetLedger {
 
 	/** Returns the recorded asset with paths resolved against the current app root. */
 	lookup(dep: AssetDefinition): ProcessedAsset | undefined {
-		const asset = this.entries.get(getAssetDependencyKey(dep, this.rootDir));
+		const asset = this.entries.get(getAssetDependencyKey(dep, this.keys));
 		return asset ? this.toAbsolute(asset) : undefined;
 	}
 
 	/**
-	 * Returns the output the build recorded for the entry built from `filepath`, the way a build manifest is read
-	 * by source file.
+	 * Returns the output the build recorded for the entry built from the file `sourceKey` names, the way a build
+	 * manifest is read by source file.
 	 *
 	 * @remarks
 	 * A module several declarations name, such as an island module of two Pages, is one entry with one output
 	 * whatever declared it, so a renderer that does not know the declaration still finds the URL. Only a file
 	 * entry has a source file.
 	 */
-	lookupEntrySource(filepath: string): ProcessedAsset | undefined {
-		const source = findSourceKey(this.rootDir, filepath);
-		if (source === undefined) return undefined;
+	lookupEntrySource(sourceKey: string): ProcessedAsset | undefined {
 		for (const asset of this.entries.values()) {
-			if (asset.sourceFilepath === source && asset.kind === 'script' && !asset.inline)
+			if (asset.sourceKey === sourceKey && asset.kind === 'script' && !asset.inline)
 				return this.toAbsolute(asset);
 		}
 		return undefined;
 	}
 
-	/** Names `dep` in error messages: its app-root relative file, import path or content name. */
+	/** Names `dep` in error messages: its source key, import path or content name. */
 	describe(dep: AssetDefinition): string {
-		if ('filepath' in dep) return this.relative(dep.filepath);
+		if (dep.source === 'file') {
+			return dep.filepath === undefined ? dep.sourceKey : (dep.sourceKey ?? this.relative(dep.filepath));
+		}
 		if ('importPath' in dep) return dep.importPath;
 		return 'name' in dep && dep.name ? `content ${dep.name}` : 'inline content';
 	}
@@ -170,23 +170,10 @@ export class ProcessedAssetLedger {
 	}
 
 	private toPortable(asset: ProcessedAsset): LedgerProcessedAsset {
-		return {
-			...asset,
-			filepath: asset.filepath ? this.relative(asset.filepath) : undefined,
-			sourceFilepath: asset.sourceFilepath ? toSourceKey(this.rootDir, asset.sourceFilepath) : undefined,
-			bundledSourceFilepaths: asset.bundledSourceFilepaths?.map((filepath) =>
-				toSourceKey(this.rootDir, filepath),
-			),
-		};
+		return { ...asset, filepath: asset.filepath ? this.relative(asset.filepath) : undefined };
 	}
 
 	private toAbsolute(asset: LedgerProcessedAsset): ProcessedAsset {
-		const resolve = (filepath: string) => path.resolve(this.rootDir, filepath);
-		return {
-			...asset,
-			filepath: asset.filepath ? resolve(asset.filepath) : undefined,
-			sourceFilepath: asset.sourceFilepath ? resolveSourceKey(this.rootDir, asset.sourceFilepath) : undefined,
-			bundledSourceFilepaths: asset.bundledSourceFilepaths?.map((key) => resolveSourceKey(this.rootDir, key)),
-		};
+		return { ...asset, filepath: asset.filepath ? path.resolve(this.rootDir, asset.filepath) : undefined };
 	}
 }

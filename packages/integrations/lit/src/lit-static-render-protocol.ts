@@ -14,6 +14,14 @@ export type LitStaticRenderWorkerInitMessage = {
 	directories: { distDir: string; workDir: string };
 	/** The server graph the exporting app runs from, which the worker's app runs from too. */
 	serverGraph?: AppRuntime['serverGraph'];
+	/**
+	 * The package folders the build keyed (`SourceKeys.packageFolders`).
+	 *
+	 * @remarks
+	 * The worker imports the modules the build compiled and compiles none, so without them it could not resolve the
+	 * package keys those modules name.
+	 */
+	sourceKeyPackages: Record<string, string>;
 };
 
 export type LitStaticRenderWorkerRenderMessage = {

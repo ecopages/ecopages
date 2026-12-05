@@ -117,7 +117,36 @@ export function setPrebuiltHtmlPageModuleScriptUrls(
 	appConfig: EcoPagesAppConfig,
 	urls: ReadonlyMap<string, string>,
 ): void {
+	installPrebuiltUrls(appConfig, collectHtmlPageModuleScriptBuildInputs(appConfig), urls);
+}
+
+/**
+ * Reuses the URLs a build recorded by source key, for the module scripts the HTML Pages name now.
+ *
+ * @remarks
+ * `ecopages start` reads the HTML Pages and finds their module scripts, a linked package's included, so it keys
+ * each script it finds and needs no record of where the build saw it.
+ */
+export function restorePrebuiltHtmlPageModuleScriptUrls(
+	appConfig: EcoPagesAppConfig,
+	urlsByKey: ReadonlyMap<string, string>,
+): void {
 	const inputs = collectHtmlPageModuleScriptBuildInputs(appConfig);
+	const { sourceKeys } = requireAppRuntime(appConfig);
+	const urls = new Map(
+		inputs.scripts.flatMap((script) => {
+			const url = urlsByKey.get(sourceKeys.key(script));
+			return url === undefined ? [] : [[script, url] as const];
+		}),
+	);
+	installPrebuiltUrls(appConfig, inputs, urls);
+}
+
+function installPrebuiltUrls(
+	appConfig: EcoPagesAppConfig,
+	inputs: HtmlPageModuleScriptBuildInputs,
+	urls: ReadonlyMap<string, string>,
+): void {
 	requireAppRuntime(appConfig).htmlPageModuleScripts.build = {
 		fingerprint: inputs.fingerprint,
 		files: inputs.files,

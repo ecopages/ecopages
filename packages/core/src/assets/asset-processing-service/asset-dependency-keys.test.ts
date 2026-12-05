@@ -7,6 +7,7 @@ import { getAssetDependencyKey, getDeclaredDependencyKey } from './asset-depende
 import { AssetFactory } from './asset.factory.ts';
 import { APP_BROWSER_CLIENT_BUNDLE_ID } from './app-browser-client-bundle.ts';
 import type { ContentScriptAsset, ContentStylesheetAsset, ScriptAsset } from './assets.types.ts';
+import { SourceKeys } from '../../utils/source-key.ts';
 
 const temporaryRoots: string[] = [];
 
@@ -41,7 +42,7 @@ function createContentStylesheet(overrides: Partial<ContentStylesheetAsset> = {}
 const ROOT = '/app';
 
 function keyOf(dependency: Parameters<typeof getAssetDependencyKey>[0], rootDir = ROOT): string {
-	return getAssetDependencyKey(dependency, rootDir);
+	return getAssetDependencyKey(dependency, new SourceKeys(rootDir));
 }
 
 describe('getAssetDependencyKey', () => {
@@ -262,14 +263,14 @@ describe('getAssetDependencyKey', () => {
 			expect(
 				getDeclaredDependencyKey(
 					{ ...declared, bundle: true, groupedBundle: { id: 'app-browser-client', entryName: 'client-1' } },
-					ROOT,
+					new SourceKeys(ROOT),
 				),
-			).toBe(getDeclaredDependencyKey(declared, ROOT));
+			).toBe(getDeclaredDependencyKey(declared, new SourceKeys(ROOT)));
 		});
 
 		it('keeps declarations with different build options apart', () => {
-			expect(getDeclaredDependencyKey(declared, ROOT)).not.toBe(
-				getDeclaredDependencyKey({ ...declared, bundleOptions: { minify: false } }, ROOT),
+			expect(getDeclaredDependencyKey(declared, new SourceKeys(ROOT))).not.toBe(
+				getDeclaredDependencyKey({ ...declared, bundleOptions: { minify: false } }, new SourceKeys(ROOT)),
 			);
 		});
 	});

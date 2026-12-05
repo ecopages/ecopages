@@ -57,7 +57,7 @@ describe('LitPlugin', () => {
 			throw new Error('Expected Lit hydrate support to be a file script');
 		}
 		expect(dependency.filepath).toBe(path.fromFileUrl(import.meta.resolve('@ecopages/lit/hydrate-support')));
-		expect(fs.readFileSync(dependency.filepath, 'utf8')).toContain(
+		expect(fs.readFileSync(dependency.filepath!, 'utf8')).toContain(
 			"import '@lit-labs/ssr-client/lit-element-hydrate-support.js';",
 		);
 	});
@@ -128,6 +128,7 @@ describe('LitPlugin staticExport', () => {
 			configModulePath: '/app/eco.config.ts',
 			runtimeOrigin: context.baseUrl,
 			directories: { distDir: path.resolve('/app/dist'), workDir: path.resolve('/app/.eco') },
+			sourceKeyPackages: {},
 		});
 		expect(dispose).not.toHaveBeenCalled();
 
@@ -135,6 +136,18 @@ describe('LitPlugin staticExport', () => {
 
 		expect(dispose).toHaveBeenCalledTimes(1);
 		expect(plugin['renderSession']).toBeNull();
+	});
+
+	it('hands its worker the package folders the build keyed, so the worker resolves their keys', async () => {
+		const { plugin, context, ensureWorker } = await createStaticExportFixture();
+		const runtime = requireAppRuntime(context.appConfig);
+		runtime.sourceKeys.adoptPackageFolders({ '@acme/ui@1.0.0': '/workspace/packages/ui' });
+
+		await plugin.staticExport(context);
+
+		expect(ensureWorker).toHaveBeenCalledWith(
+			expect.objectContaining({ sourceKeyPackages: { '@acme/ui@1.0.0': '/workspace/packages/ui' } }),
+		);
 	});
 
 	it('requires a config path when starting the export worker', async () => {

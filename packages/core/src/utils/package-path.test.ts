@@ -87,13 +87,11 @@ describe('resolvePackagePath', () => {
 		);
 	});
 
-	it('returns the path under the app node_modules when no folder holds the package', () => {
+	it('finds no file when no folder holds the package, rather than naming a path where none is', () => {
 		const root = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-package-path-'))));
 		roots.push(root);
 
-		expect(resolvePackagePath(root, '@scope/kit/theme.css')).toBe(
-			path.join(root, 'node_modules', '@scope', 'kit', 'theme.css'),
-		);
+		expect(resolvePackagePath(root, '@scope/kit/theme.css')).toBeUndefined();
 	});
 });
 

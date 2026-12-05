@@ -20,7 +20,7 @@ import {
 import { prepareAssetDependencies } from '../assets/asset-processing-service/asset-processing.service.ts';
 import {
 	getPrebuiltHtmlPageModuleScriptUrls,
-	setPrebuiltHtmlPageModuleScriptUrls,
+	restorePrebuiltHtmlPageModuleScriptUrls,
 } from '../html-pages/html-page-module-scripts.ts';
 import { isBundleableScript } from '../assets/asset-processing-service/bundleable-script.ts';
 import { resolveIntegrationDependencies } from '../build/app-build-manifest-runtime.ts';
@@ -137,7 +137,7 @@ function collectIntegrationScriptPlans(appConfig: EcoPagesAppConfig): GroupedGra
 		const bundledScripts = prepareAssetDependencies(
 			[...integration.getIntegrationDependencies()],
 			integration,
-			appConfig.rootDir,
+			requireAppRuntime(appConfig).sourceKeys,
 		).filter(isBundleableScript);
 		return bundledScripts.length > 0
 			? [{ integrationName: integration.name, bundledScripts, pageClientEntries: [], deliveredStylesheets: [] }]
@@ -166,7 +166,7 @@ export async function restoreProductionBrowserBuild(
 		}
 		return false;
 	}
-	setPrebuiltHtmlPageModuleScriptUrls(appConfig, restored.htmlPageModuleScriptUrls);
+	restorePrebuiltHtmlPageModuleScriptUrls(appConfig, restored.htmlPageModuleScriptUrls);
 	if (options.seal) requireAppRuntime(appConfig).processedAssets.seal();
 	return true;
 }

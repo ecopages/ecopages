@@ -5,38 +5,29 @@ import { describe, expect, it, onTestFinished } from 'vitest';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import {
 	listProductionServerModuleKeysFromDist,
-	matchProductionModuleKey,
+	productionModuleKey,
 	requireProductionServerModules,
 	writeProductionServerModulesManifest,
 } from './server-modules-manifest.ts';
+import { SourceKeys } from '../../utils/source-key.ts';
 
-const modules = {
-	'src/pages/hello.script.ts': 'hello.mjs',
-	'src/pages/lit.lit.tsx': 'lit.mjs',
-	'hello.script.ts': 'collision.mjs',
-};
+describe('productionModuleKey', () => {
+	const keys = new SourceKeys('/deploy');
 
-describe('matchProductionModuleKey', () => {
-	it('returns the root-relative key when the file is under rootDir', () => {
-		expect(matchProductionModuleKey('/deploy', '/deploy/src/pages/lit.lit.tsx', modules)).toBe(
-			'src/pages/lit.lit.tsx',
-		);
+	it('keys a file under the root by its root-relative path', () => {
+		expect(productionModuleKey(keys, '/deploy/src/pages/lit.lit.tsx')).toBe('src/pages/lit.lit.tsx');
 	});
 
-	it('matches a root-relative path, as emitted modules name their sources', () => {
-		expect(matchProductionModuleKey('/deploy', 'src/pages/hello.script.ts', modules)).toBe(
-			'src/pages/hello.script.ts',
-		);
+	it('keys a root-relative path, as emitted modules name their sources', () => {
+		expect(productionModuleKey(keys, 'src/pages/hello.script.ts')).toBe('src/pages/hello.script.ts');
 	});
 
-	it('does not match a path of the build machine by its suffix', () => {
-		expect(
-			matchProductionModuleKey('/deploy', '/build-machine/app/src/pages/hello.script.ts', modules),
-		).toBeUndefined();
+	it('drops the query of a module path', () => {
+		expect(productionModuleKey(keys, '/deploy/src/pages/hello.script.ts?v=1')).toBe('src/pages/hello.script.ts');
 	});
 
-	it('returns undefined when no recorded key matches', () => {
-		expect(matchProductionModuleKey('/deploy', '/build-machine/app/src/pages/missing.ts', modules)).toBeUndefined();
+	it('has no key for a path of the build machine, so a suffix never matches', () => {
+		expect(productionModuleKey(keys, '/build-machine/app/src/pages/hello.script.ts')).toBeUndefined();
 	});
 });
 

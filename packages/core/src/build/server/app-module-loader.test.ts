@@ -5,6 +5,7 @@ import { createTempRoot } from '../../adapters/shared/hmr/hmr-manager.test-helpe
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { attachDevServerGraph } from './dev-server-graph.test-helpers.ts';
+import { fileSystem } from '@ecopages/file-system';
 
 async function createApp() {
 	const rootDir = createTempRoot('ecopages-app-module-loader');
@@ -18,6 +19,7 @@ async function createApp() {
 describe('AppModuleLoader', () => {
 	afterEach(() => {
 		vi.unstubAllEnvs();
+		vi.restoreAllMocks();
 	});
 
 	it('imports a server module from the dev server graph', async () => {
@@ -42,6 +44,29 @@ describe('AppModuleLoader', () => {
 		await expect(loader.importModule(page)).rejects.toThrow(
 			'No compiled server module for src/pages/index.api.ts. Run `ecopages build`.',
 		);
+	});
+
+	it('reads no file to key a Page again on later requests, nor a view it imports by key', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const { appConfig, page, loader } = await createApp();
+		const outdir = path.join(appConfig.rootDir, 'dist/server');
+		fs.mkdirSync(outdir, { recursive: true });
+		fs.writeFileSync(path.join(outdir, 'index.mjs'), 'export const answer = 42;\n');
+		requireAppRuntime(appConfig).productionServerModules = {
+			outdir,
+			buildId: 'test',
+			modules: { 'src/pages/index.api.ts': 'index.mjs' },
+			views: [],
+		};
+		await loader.importModule(page);
+		const realpath = vi.spyOn(fileSystem, 'realpath');
+		const exists = vi.spyOn(fileSystem, 'exists');
+
+		await loader.importModule<{ answer: number }>(page);
+		await loader.importSourceModule<{ answer: number }>('src/pages/index.api.ts');
+
+		expect(realpath).not.toHaveBeenCalled();
+		expect(exists.mock.calls.filter(([file]) => file !== path.join(outdir, 'index.mjs'))).toEqual([]);
 	});
 
 	it('names a missing server module of a linked package by its package in production', async () => {

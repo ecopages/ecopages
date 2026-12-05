@@ -38,6 +38,7 @@ describe('resolveClassicScriptOptions', () => {
 			kind: 'script',
 			source: 'file',
 			filepath,
+			sourceKey: path.relative(dir, filepath),
 			...resolveClassicScriptOptions(page, `./${name}`, filepath),
 		});
 		return { code: readFileSync(processed.filepath!, 'utf8'), hmrManager };

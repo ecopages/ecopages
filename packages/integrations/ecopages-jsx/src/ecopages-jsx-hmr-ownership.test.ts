@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { path } from '@ecopages/file-system/path';
 import type { EcoComponent, EcoComponentConfig } from '@ecopages/core';
+import { SourceKeys } from '@ecopages/core/build';
 
 type OwnershipModule = typeof import('./ecopages-jsx-hmr-ownership.ts');
 
@@ -38,9 +39,9 @@ describe('withEjsxHmrOwnershipScope', () => {
 
 	it('publishes the merged ownership once the outermost scope completes', async () => {
 		await withEjsxHmrOwnershipScope(async () => {
-			recordEjsxHmrOwnership([makeComponent(PAGE_FILE)], '/');
+			recordEjsxHmrOwnership([makeComponent(PAGE_FILE)], new SourceKeys('/'));
 			await withEjsxHmrOwnershipScope(async () => {
-				recordEjsxHmrOwnership([makeComponent(MDX_FILE)], '/');
+				recordEjsxHmrOwnership([makeComponent(MDX_FILE)], new SourceKeys('/'));
 			});
 			expect(getEjsxHmrOwnership().fileOwners.size).toBe(0);
 		});
@@ -49,6 +50,8 @@ describe('withEjsxHmrOwnershipScope', () => {
 	});
 
 	it('rejects recording outside a render scope', () => {
-		expect(() => recordEjsxHmrOwnership([makeComponent(PAGE_FILE)], '/')).toThrow(/inside an active render scope/);
+		expect(() => recordEjsxHmrOwnership([makeComponent(PAGE_FILE)], new SourceKeys('/'))).toThrow(
+			/inside an active render scope/,
+		);
 	});
 });

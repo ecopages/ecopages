@@ -26,13 +26,14 @@ async function loadWorkerClient() {
 }
 
 describe('LitStaticRenderWorkerClient', () => {
-	it('tells the worker the output directory of the build it renders for', async () => {
+	it('tells the worker the output directory and the package folders of the build it renders for', async () => {
 		createdWorkers.length = 0;
 		const { LitStaticRenderWorkerClient } = await loadWorkerClient();
 		const client = new LitStaticRenderWorkerClient({
 			configModulePath: '/app/eco.config.ts',
 			runtimeOrigin: 'http://127.0.0.1:3000',
 			directories: { distDir: '/app/dist/scoped', workDir: '/app/.eco/scoped' },
+			sourceKeyPackages: { 'kit@1.0.0': '/store/kit' },
 		});
 
 		const startPromise = client.start();
@@ -45,6 +46,7 @@ describe('LitStaticRenderWorkerClient', () => {
 			configModulePath: '/app/eco.config.ts',
 			runtimeOrigin: 'http://127.0.0.1:3000',
 			directories: { distDir: '/app/dist/scoped', workDir: '/app/.eco/scoped' },
+			sourceKeyPackages: { 'kit@1.0.0': '/store/kit' },
 		});
 		const disposal = client.dispose();
 		createdWorker.emit('message', { type: 'shutdown-complete' });
@@ -59,6 +61,7 @@ describe('LitStaticRenderWorkerClient', () => {
 			configModulePath: '/app/eco.config.ts',
 			runtimeOrigin: 'http://127.0.0.1:3000',
 			directories: { distDir: '/app/dist', workDir: '/app/.eco' },
+			sourceKeyPackages: {},
 		});
 
 		const startPromise = client.start();
@@ -92,6 +95,7 @@ describe('LitStaticRenderWorkerClient', () => {
 				configModulePath: '/app/eco.config.ts',
 				runtimeOrigin: 'http://127.0.0.1:3000',
 				directories: { distDir: '/app/dist', workDir: '/app/.eco' },
+				sourceKeyPackages: {},
 			});
 
 			const startPromise = client.start();
@@ -119,6 +123,7 @@ describe('LitStaticRenderWorkerClient', () => {
 			configModulePath: '/app/eco.config.ts',
 			runtimeOrigin: 'http://127.0.0.1:3000',
 			directories: { distDir: '/app/dist', workDir: '/app/.eco' },
+			sourceKeyPackages: {},
 		});
 
 		const startPromise = client.start();
@@ -139,6 +144,7 @@ describe('LitStaticRenderWorkerClient', () => {
 			configModulePath: '/app/eco.config.ts',
 			runtimeOrigin: 'http://127.0.0.1:3000',
 			directories: { distDir: '/app/dist', workDir: '/app/.eco' },
+			sourceKeyPackages: {},
 		});
 
 		const renderPromise = client.renderPage({
@@ -185,6 +191,7 @@ describe('LitStaticRenderWorkerClient', () => {
 			configModulePath: '/app/eco.config.ts',
 			runtimeOrigin: 'http://127.0.0.1:3000',
 			directories: { distDir: '/app/dist', workDir: '/app/.eco' },
+			sourceKeyPackages: {},
 		});
 
 		const renderPromise = client.renderPage({ filePath: '/app/src/pages/missing.lit.tsx', params: {} });

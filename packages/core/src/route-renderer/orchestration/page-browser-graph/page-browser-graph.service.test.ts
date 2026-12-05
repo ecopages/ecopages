@@ -16,6 +16,7 @@ import {
 } from './page-browser-graph-session.ts';
 import { PageBrowserGraphService } from './page-browser-graph.service.ts';
 import { createPageDependencyInstanceKey } from './route-instance-key.ts';
+import { SourceKeys } from '../../../utils/source-key.ts';
 
 let appConfig: EcoPagesAppConfig;
 
@@ -376,7 +377,7 @@ test('PageBrowserGraphService reuses HMR graph records for unchanged requests', 
 			filepath: '/assets/index.js',
 			kind: 'script',
 			inline: false,
-			sourceFilepath: path.resolve('/app/pages/index.tsx'),
+			sourceKey: 'pages/index.tsx',
 		},
 	]);
 	const assetProcessingService = {
@@ -472,6 +473,7 @@ test('collectPageBrowserGraphDependencyPaths includes watch paths', () => {
 			watchPaths: [path.resolve('/app/content/docs/intro.mdx'), path.resolve('/app/components/demo.tsx')],
 		},
 		[],
+		new SourceKeys(path.resolve('/app')),
 	);
 
 	expect(dependencyPaths.has(path.resolve('/app/pages/docs/[...slug]/index.tsx'))).toBe(true);
@@ -489,10 +491,11 @@ test('collectPageBrowserGraphDependencyPaths includes bundled source paths', () 
 			{
 				kind: 'script',
 				inline: false,
-				sourceFilepath: path.resolve('/app/pages/index.tsx'),
-				bundledSourceFilepaths: [path.resolve('/app/src/components/Button.tsx')],
+				sourceKey: 'pages/index.tsx',
+				bundledSourceKeys: ['src/components/Button.tsx'],
 			},
 		],
+		new SourceKeys(path.resolve('/app')),
 	);
 
 	expect(dependencyPaths.has(path.resolve('/app/pages/index.tsx'))).toBe(true);

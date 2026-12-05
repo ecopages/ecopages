@@ -2,7 +2,7 @@ import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { isPathInside } from './path-containment.ts';
 
-function readPackageIdentity(packageJsonPath: string): { name: string; version?: string } | undefined {
+export function readPackageIdentity(packageJsonPath: string): { name: string; version?: string } | undefined {
 	try {
 		const { name, version } = JSON.parse(fileSystem.readFileSync(packageJsonPath)) as {
 			name?: unknown;
@@ -71,15 +71,13 @@ export function splitPackagePath(packagePath: string): { name: string; subpath: 
 
 /**
  * Resolves a path {@link toPackagePath} returned to the real path of that file in the package installed for
- * `fromDir`, the folder of the module that imported it.
+ * `fromDir`, the folder of the module that imported it, or `undefined` when no folder holds the package.
  *
  * @remarks
  * Looks for `node_modules/<package name>` in `fromDir` and each folder above it, as Node does, so a linked
- * workspace package reaches its own dependencies. When no folder holds the package, it returns the path the
- * package would have in `fromDir/node_modules`: a sealed `ecopages start` keys the file by its package path and
- * never reads it, so a deploy without the package still serves the file the build recorded.
+ * workspace package reaches its own dependencies.
  */
-export function resolvePackagePath(fromDir: string, packagePath: string): string {
+export function resolvePackagePath(fromDir: string, packagePath: string): string | undefined {
 	const { name, subpath } = splitPackagePath(packagePath);
 	let dir = path.resolve(fromDir);
 	while (true) {
@@ -88,10 +86,9 @@ export function resolvePackagePath(fromDir: string, packagePath: string): string
 			return path.join(fileSystem.realpath(packageDir), ...subpath.split('/'));
 		}
 		const parent = path.dirname(dir);
-		if (parent === dir) break;
+		if (parent === dir) return undefined;
 		dir = parent;
 	}
-	return path.join(path.resolve(fromDir), 'node_modules', ...name.split('/'), ...subpath.split('/'));
 }
 
 /**

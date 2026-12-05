@@ -23,7 +23,6 @@ import { isProductionRuntime } from '../../../utils/runtime.ts';
 import { collectHtmlCacheSourceDependencyPaths } from '../../../page-cache/html-page-cache-dependency-index.ts';
 import { requireAppRuntime } from '../../../utils/app-runtime.ts';
 import { getComponentIdentity, type ComponentIdentity } from '../../../eco/component-identity.ts';
-import { resolveSourceKey, toSourceKey } from '../../../utils/source-key.ts';
 import type { HtmlDocumentContribution } from '../../../html/html-transformer.service.ts';
 import {
 	createPreparedComponentGraphBuilder,
@@ -256,10 +255,10 @@ export class RouteRenderOrchestrator {
 
 	private recordLayoutFiles(shellGraph: PreparedComponentGraph): void {
 		if (isProductionRuntime()) return;
-		const layoutFiles = requireAppRuntime(this.appConfig).layoutFiles;
+		const { layoutFiles, sourceKeys } = requireAppRuntime(this.appConfig);
 		for (const node of shellGraph.nodes) {
 			if (node.source === 'layout' && node.componentFile) {
-				layoutFiles.add(resolveSourceKey(this.appConfig.rootDir, node.componentFile));
+				layoutFiles.add(sourceKeys.resolve(node.componentFile));
 			}
 		}
 	}
@@ -508,15 +507,15 @@ export class RouteRenderOrchestrator {
 	}
 
 	/**
-	 * Names a declaration the same wherever the app runs: the source key of its file (`toSourceKey`) and its id.
+	 * Names a declaration the same wherever the app runs: the source key of its file and its id.
 	 *
 	 * @remarks
-	 * A runtime identity, such as an HTML Page's, holds an absolute file, and the built-in Html shell has none.
+	 * A runtime identity, such as an HTML Page's, holds an absolute file ({@link SourceKeys.toKey}), and the built-in
+	 * Html shell has none.
 	 */
 	private describeIdentity(identity: ComponentIdentity | undefined): string {
 		if (!identity) return 'built-in';
-		const { rootDir } = this.appConfig;
-		return `${toSourceKey(rootDir, resolveSourceKey(rootDir, identity.file))}#${identity.id}`;
+		return `${requireAppRuntime(this.appConfig).sourceKeys.toKey(identity.file)}#${identity.id}`;
 	}
 
 	/**
@@ -581,6 +580,7 @@ export class RouteRenderOrchestrator {
 		const sourceDependencyPaths = collectHtmlCacheSourceDependencyPaths({
 			routeFile: input.routeFile,
 			processedAssets: input.processedAssets,
+			keys: requireAppRuntime(this.appConfig).sourceKeys,
 			graphDependencyPaths: input.graphDependencyPaths,
 			additionalSourcePaths: collectRenderShellSourcePaths(this.appConfig, input.graph),
 			routeModulePaths: buildInputIndex.sourcePaths({
@@ -622,5 +622,5 @@ export class RouteRenderOrchestrator {
  */
 function collectRenderShellSourcePaths(appConfig: EcoPagesAppConfig, graph: PreparedComponentGraph): string[] {
 	const additionalPaths = appConfig.absolutePaths?.htmlTemplatePath ? [appConfig.absolutePaths.htmlTemplatePath] : [];
-	return collectComponentGraphWatchPaths(graph.nodes, appConfig.rootDir, additionalPaths);
+	return collectComponentGraphWatchPaths(graph.nodes, requireAppRuntime(appConfig).sourceKeys, additionalPaths);
 }

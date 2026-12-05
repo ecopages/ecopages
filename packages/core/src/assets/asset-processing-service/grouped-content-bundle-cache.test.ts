@@ -6,7 +6,7 @@ import type { AppRuntime } from '../../config/assembly/app-runtime.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { AssetProcessingService } from './asset-processing.service.ts';
 import type { FileScriptAsset } from './assets.types.ts';
-import { ProcessedAssetLedger } from './processed-asset-ledger.ts';
+import { createSourceKeysRuntime } from '../../__fixtures__/runtime/source-keys-runtime.ts';
 
 const createConfig = (): EcoPagesAppConfig =>
 	({
@@ -16,7 +16,7 @@ const createConfig = (): EcoPagesAppConfig =>
 		},
 		appRuntime: {
 			buildInputIndex: new BuildInputDependencyIndex(),
-			processedAssets: new ProcessedAssetLedger('/test'),
+			...createSourceKeysRuntime('/test'),
 		} as AppRuntime,
 	}) as unknown as EcoPagesAppConfig;
 
@@ -90,7 +90,7 @@ test('AssetProcessingService invalidates a grouped cache when a bundled input ch
 			kind: 'script' as const,
 			inline: false,
 			groupedBundle: dep.groupedBundle,
-			bundledSourceFilepaths: ['/test/src/shared-store.ts'],
+			bundledSourceKeys: ['src/shared-store.ts'],
 		}));
 	});
 	service.registerProcessor('script', 'file', { process: vi.fn(), processGrouped: processGroupedMock });

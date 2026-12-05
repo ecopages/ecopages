@@ -5,10 +5,12 @@ import { ExplicitStaticRouteMatcher } from '../adapters/shared/http/explicit-sta
 import { createViewReference } from '../build/server/view-reference.ts';
 import { createMockAppConfig } from './orchestration/integration-renderer.test-fixtures.ts';
 import { assertViewDeclaredIn } from './page-declaration.ts';
+import { SourceKeys } from '../utils/source-key.ts';
 import type { EcoComponent } from '../types/contracts.ts';
 
 const rootDir = path.resolve('/app');
 const viewFile = path.join(rootDir, 'views/about.tsx');
+const keys = new SourceKeys(rootDir);
 
 function viewIdentifiedBy(file: string): EcoComponent {
 	const view = (() => 'view') as EcoComponent;
@@ -18,13 +20,13 @@ function viewIdentifiedBy(file: string): EcoComponent {
 
 describe('assertViewDeclaredIn', () => {
 	it('accepts a view whose literal eco.page() call is in its own file', () => {
-		expect(() => assertViewDeclaredIn(viewFile, viewIdentifiedBy(viewFile), rootDir)).not.toThrow();
+		expect(() => assertViewDeclaredIn(viewFile, viewIdentifiedBy(viewFile), keys)).not.toThrow();
 	});
 
 	it('fails a view made by a wrapper in another file with the literal-call message', () => {
 		const wrapped = viewIdentifiedBy(path.join(rootDir, 'views/_create-view.tsx'));
 
-		expect(() => assertViewDeclaredIn(viewFile, wrapped, rootDir)).toThrow(
+		expect(() => assertViewDeclaredIn(viewFile, wrapped, keys)).toThrow(
 			'A route file declares its Page with a literal `eco.page(...)` call in that file',
 		);
 	});
@@ -49,7 +51,7 @@ describe('explicit views', () => {
 		const wrapped = viewIdentifiedBy(path.join(rootDir, 'views/_create-view.tsx'));
 		const context = createRenderContext({
 			integrations: [],
-			rootDir,
+			sourceKeys: keys,
 			importServerModule: async () => ({ default: wrapped }),
 		});
 

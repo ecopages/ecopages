@@ -68,7 +68,7 @@ export class NodeModuleScriptProcessor extends BaseScriptProcessor<NodeModuleScr
 
 			return {
 				filepath,
-				sourceFilepath: modulePath,
+				sourceKey: this.sourceKeys.find(modulePath),
 				content,
 				kind: dep.kind,
 				position: dep.position,
@@ -76,7 +76,7 @@ export class NodeModuleScriptProcessor extends BaseScriptProcessor<NodeModuleScr
 				inline: dep.inline,
 				excludeFromHtml: dep.excludeFromHtml,
 				packageRole: dep.packageRole,
-				bundledSourceFilepaths: this.getBundledSourceFilepaths(dep),
+				bundledSourceKeys: this.getBundledSourceKeys(dep),
 			};
 		}
 
@@ -93,14 +93,14 @@ export class NodeModuleScriptProcessor extends BaseScriptProcessor<NodeModuleScr
 
 		return {
 			filepath: bundledOutput.filepath,
-			sourceFilepath: modulePath,
+			sourceKey: this.sourceKeys.find(modulePath),
 			kind: dep.kind,
 			position: dep.position,
 			attributes: dep.attributes,
 			inline: dep.inline,
 			excludeFromHtml: dep.excludeFromHtml,
 			packageRole: dep.packageRole,
-			bundledSourceFilepaths: this.getBundledSourceFilepaths(dep, bundledOutput.inputPaths),
+			bundledSourceKeys: this.getBundledSourceKeys(dep, bundledOutput.inputPaths),
 		};
 	}
 

@@ -18,6 +18,7 @@ import { ComponentDeclarationStore } from '../route-renderer/page-loading/compon
 import { bindComponentIdentity } from './component-identity.ts';
 import { resolveDiscoveredStylesheets, resolveDiscoveredWatchFiles } from './discovered-dependency-paths.ts';
 import { eco } from './eco.ts';
+import { SourceKeys } from '../utils/source-key.ts';
 
 const roots: string[] = [];
 
@@ -58,11 +59,12 @@ function badgeComponent() {
 }
 
 function collectPackageStylesheet(root: string, component: ReturnType<typeof badgeComponent>) {
+	const keys = new SourceKeys(root);
 	const { dependencies } = collectComponentDependencies({
 		components: [component],
 		integrationName: 'lit',
 		declarations: new ComponentDeclarationStore({
-			rootDir: root,
+			keys,
 			resolveLazyScripts: (_dir, scripts) => scripts.join(','),
 			errors: { invalidStylesheetEntry: 'style', invalidScriptEntry: 'script', lazyScriptMissingSrc: 'lazy' },
 		}),
@@ -70,7 +72,7 @@ function collectPackageStylesheet(root: string, component: ReturnType<typeof bad
 	const stylesheet = dependencies.find(
 		(asset) => asset.kind === 'stylesheet' && 'fromPackage' in asset && asset.fromPackage,
 	);
-	return { stylesheet: stylesheet as FileStylesheetAsset, key: getAssetDependencyKey(stylesheet!, root) };
+	return { stylesheet: stylesheet as FileStylesheetAsset, key: getAssetDependencyKey(stylesheet!, keys) };
 }
 
 describe('resolveDiscoveredStylesheets', () => {
@@ -78,11 +80,15 @@ describe('resolveDiscoveredStylesheets', () => {
 		const root = tempRoot();
 		const config = badgeComponent().config;
 
-		const { imported, packagePaths } = resolveDiscoveredStylesheets(config, root);
+		const keys = new SourceKeys(root);
 
-		expect(imported[0]).toBe(path.join(root, 'src', 'components', 'badge.css'));
-		expect([...packagePaths.values()]).toEqual(['some-lib@1.0.0/css/style.css']);
-		expect(resolveDiscoveredWatchFiles(config, root)).toEqual([path.join(root, 'src', 'components', 'card.ts')]);
+		const { imported } = resolveDiscoveredStylesheets(config, keys);
+
+		expect(imported).toEqual([
+			{ sourceKey: 'src/components/badge.css' },
+			{ sourceKey: 'package:some-lib@1.0.0/css/style.css', fromPackage: 'some-lib@1.0.0/css/style.css' },
+		]);
+		expect(resolveDiscoveredWatchFiles(config, keys)).toEqual([path.join(root, 'src', 'components', 'card.ts')]);
 	});
 });
 
@@ -110,10 +116,44 @@ describe('a component of a linked package outside the app root', () => {
 			),
 		).config;
 
-		const { imported } = resolveDiscoveredStylesheets(config, root);
+		const keys = new SourceKeys(root);
+		keys.key(path.join(uiDir, 'src', 'card.ts'));
 
-		expect(imported).toEqual([path.join(uiDir, 'src', 'card.css'), path.join(someLib, 'css', 'style.css')]);
-		expect(resolveDiscoveredWatchFiles(config, root)).toEqual([path.join(uiDir, 'src', 'util.ts')]);
+		const { imported } = resolveDiscoveredStylesheets(config, keys);
+
+		expect(imported.map((stylesheet) => stylesheet.filepath ?? keys.locate(stylesheet.sourceKey))).toEqual([
+			path.join(uiDir, 'src', 'card.css'),
+			path.join(someLib, 'css', 'style.css'),
+		]);
+		expect(resolveDiscoveredWatchFiles(config, keys)).toEqual([path.join(uiDir, 'src', 'util.ts')]);
+	});
+
+	it('names them by key alone in a process that never compiled the package', () => {
+		const workspace = tempRoot();
+		const root = path.join(workspace, 'apps', 'site');
+		mkdirSync(root, { recursive: true });
+		const entry = 'package:@acme/ui@1.0.0/src|some-lib@1.0.0/css/style.css';
+		const config = eco.component(
+			bindComponentIdentity(
+				{ id: 'card', file: 'package:@acme/ui@1.0.0/src/card.ts', integration: 'lit' },
+				{ render: () => '' },
+				{
+					components: () => [],
+					stylesheets: ['package:@acme/ui@1.0.0/src/card.css', entry],
+					packageStylesheets: [entry],
+					watchFiles: ['package:@acme/ui@1.0.0/src/util.ts'],
+				},
+			),
+		).config;
+		const keys = new SourceKeys(root);
+
+		const { imported } = resolveDiscoveredStylesheets(config, keys);
+
+		expect(imported).toEqual([
+			{ sourceKey: 'package:@acme/ui@1.0.0/src/card.css' },
+			{ sourceKey: 'package:some-lib@1.0.0/css/style.css', fromPackage: 'some-lib@1.0.0/css/style.css' },
+		]);
+		expect(resolveDiscoveredWatchFiles(config, keys)).toEqual([]);
 	});
 });
 
@@ -133,19 +173,22 @@ describe('a component the build keyed by its package', () => {
 			),
 		);
 
+		const keys = new SourceKeys(root);
+		keys.key(path.join(uiDir, 'src', 'card.ts'));
 		const { dependencies } = collectComponentDependencies({
 			components: [card],
 			integrationName: 'lit',
 			declarations: new ComponentDeclarationStore({
-				rootDir: root,
+				keys,
 				resolveLazyScripts: (_dir, scripts) => scripts.join(','),
 				errors: { invalidStylesheetEntry: 'style', invalidScriptEntry: 'script', lazyScriptMissingSrc: 'lazy' },
 			}),
 		});
 
 		expect(dependencies).toEqual([
-			expect.objectContaining({ kind: 'stylesheet', filepath: path.join(uiDir, 'src', 'card.css') }),
+			expect.objectContaining({ kind: 'stylesheet', sourceKey: 'package:@acme/ui@1.0.0/src/card.css' }),
 		]);
+		expect(keys.resolve('package:@acme/ui@1.0.0/src/card.css')).toBe(path.join(uiDir, 'src', 'card.css'));
 	});
 });
 
@@ -195,11 +238,12 @@ describe('a dependency at two versions', () => {
 			),
 		);
 
+		const keys = new SourceKeys(root);
 		const { dependencies } = collectComponentDependencies({
 			components: [page],
 			integrationName: 'lit',
 			declarations: new ComponentDeclarationStore({
-				rootDir: root,
+				keys,
 				resolveLazyScripts: (_dir, scripts) => scripts.join(','),
 				errors: { invalidStylesheetEntry: 'style', invalidScriptEntry: 'script', lazyScriptMissingSrc: 'lazy' },
 			}),
@@ -210,6 +254,6 @@ describe('a dependency at two versions', () => {
 			[path.join(appDep, 'x.css'), 'dep@2.0.0/x.css'],
 			[path.join(workspaceDep, 'x.css'), 'dep@1.0.0/x.css'],
 		]);
-		expect(getAssetDependencyKey(stylesheets[0]!, root)).not.toBe(getAssetDependencyKey(stylesheets[1]!, root));
+		expect(getAssetDependencyKey(stylesheets[0]!, keys)).not.toBe(getAssetDependencyKey(stylesheets[1]!, keys));
 	});
 });

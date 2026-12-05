@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
-import { toSourceKey } from '../../utils/source-key.ts';
 import {
 	buildServerGraph,
 	buildServerGraphEntries,
@@ -88,7 +87,9 @@ describe('DevServerGraph', () => {
 					),
 				},
 			},
-			modules: Object.fromEntries(entryPaths.map((entry) => [toSourceKey(root, entry), fileOf(entry)])),
+			modules: Object.fromEntries(
+				entryPaths.map((entry) => [requireAppRuntime(appConfig).sourceKeys.key(entry), fileOf(entry)]),
+			),
 			chunks: new Map(emitted.map((module) => [module, fileOf(module)])),
 			sharedModules: new Map(input.sharedModules ?? []),
 			viewImporters,

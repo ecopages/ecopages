@@ -6,7 +6,6 @@ import type { BuildAdapter, BuildResult } from '../../../build/build-adapter';
 import { createAppBuildManifest } from '../../../build/contracts/build-manifest.ts';
 import { BuildQueue } from '../../../build/runtime/build-queue.ts';
 import { requireAppRuntime } from '../../../utils/app-runtime.ts';
-import { ProcessedAssetLedger } from '../../../assets/asset-processing-service/processed-asset-ledger.ts';
 import { createHtmlPageModuleScriptState } from '../../../html-pages/html-page-module-scripts.ts';
 import type { AppRuntime } from '../../../config/assembly/app-runtime.ts';
 import type { EcoPagesAppConfig } from '../../../config/internal-types';
@@ -21,6 +20,7 @@ import { createBuildSuccess } from '../../../__fixtures__/build/build-result.ts'
 import { defineGet } from '../http/define-api-handler.ts';
 import { emitProductionServerModules, type ServerGraphEntry } from '../../../build/cache/pages-unified-graph-build.ts';
 import { getServerBundleOutputPaths } from '../../../build/server-bundle-deploy-manifest.ts';
+import { createSourceKeysRuntime } from '../../../__fixtures__/runtime/source-keys-runtime.ts';
 
 vi.mock('../../../build/cache/pages-unified-graph-build.ts', async (importOriginal) => ({
 	...(await importOriginal<typeof import('../../../build/cache/pages-unified-graph-build.ts')>()),
@@ -96,7 +96,7 @@ function createMockDependencies() {
 		hmr: null,
 		runtimeAssetsPrepared: false,
 		integrationActivations: new Map(),
-		processedAssets: new ProcessedAssetLedger('/test'),
+		...createSourceKeysRuntime('/test'),
 		htmlPageModuleScripts: createHtmlPageModuleScriptState(),
 	} as unknown as AppRuntime;
 

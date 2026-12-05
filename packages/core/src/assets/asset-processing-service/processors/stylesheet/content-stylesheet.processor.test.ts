@@ -2,14 +2,17 @@ import { describe, expect, test, beforeEach, afterEach, vi } from 'vitest';
 import { fileSystem } from '@ecopages/file-system';
 import { ContentStylesheetProcessor } from './content-stylesheet.processor';
 import type { EcoPagesAppConfig } from '../../../../config/internal-types';
+import type { AppRuntime } from '../../../../config/assembly/app-runtime.ts';
 import type { ContentStylesheetAsset } from '../../assets.types';
 import { Processor, type ProcessorConfig } from '../../../../plugins/processor.ts';
+import { createSourceKeysRuntime } from '../../../../__fixtures__/runtime/source-keys-runtime.ts';
 
 function createMockConfig(processors = new Map<string, Processor>()): EcoPagesAppConfig {
 	return {
 		baseUrl: 'http://localhost:3000',
 		maxRequestBodySize: 1024,
 		rootDir: '/test/project',
+		appRuntime: createSourceKeysRuntime('/test/project') as unknown as AppRuntime,
 		srcDir: 'src',
 		publicDir: 'public',
 		pagesDir: 'pages',
@@ -121,11 +124,11 @@ describe('ContentStylesheetProcessor', () => {
 				bundledSourceFilepaths,
 			});
 
-			const first = await processor.process(createBundle(['/app/a.css', '/app/b.css']));
-			const second = await processor.process(createBundle(['/app/d.css', '/app/e.css']));
+			const first = await processor.process(createBundle(['/test/project/a.css', '/test/project/b.css']));
+			const second = await processor.process(createBundle(['/test/project/d.css', '/test/project/e.css']));
 
-			expect(second.bundledSourceFilepaths).toEqual(['/app/d.css', '/app/e.css']);
-			expect(first.bundledSourceFilepaths).toEqual(['/app/a.css', '/app/b.css']);
+			expect(second.bundledSourceKeys).toEqual(['d.css', 'e.css']);
+			expect(first.bundledSourceKeys).toEqual(['a.css', 'b.css']);
 		});
 
 		test('keeps the URL when the processed bytes are unchanged and changes it when they are not', async () => {

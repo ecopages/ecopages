@@ -9,6 +9,7 @@ import {
 	collectPageDependencyComponents,
 	createFileScopedDependencyComponent,
 } from './file-scoped-dependency-components.ts';
+import { SourceKeys } from '../../utils/source-key.ts';
 
 describe('createFileScopedDependencyComponent', () => {
 	test('returns undefined when no direct assets are declared', () => {
@@ -117,13 +118,13 @@ describe('collectComponentConfigFilePaths', () => {
 			layouts: [layout],
 		};
 
-		const withoutLayouts = collectComponentConfigFilePaths([page], { rootDir: path.resolve('/app') });
+		const withoutLayouts = collectComponentConfigFilePaths([page], { keys: new SourceKeys(path.resolve('/app')) });
 		expect(withoutLayouts.has(path.resolve('/app/pages/docs/index.tsx'))).toBe(true);
 		expect(withoutLayouts.has(path.resolve('/app/components/demo.tsx'))).toBe(true);
 		expect(withoutLayouts.has(path.resolve('/app/layouts/docs.tsx'))).toBe(false);
 
 		const withLayouts = collectComponentConfigFilePaths([page], {
-			rootDir: path.resolve('/app'),
+			keys: new SourceKeys(path.resolve('/app')),
 			includeLayouts: true,
 		});
 		expect(withLayouts.has(path.resolve('/app/layouts/docs.tsx'))).toBe(true);
@@ -145,7 +146,7 @@ describe('collectDependencyWatchPaths', () => {
 					},
 				},
 			],
-			path.resolve('/app'),
+			new SourceKeys(path.resolve('/app')),
 		);
 
 		expect(watchPaths).toEqual(

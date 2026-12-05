@@ -5,7 +5,6 @@ import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { isPathStrictlyInside } from '../utils/path-containment.ts';
 import { toRootRelativePath } from '../utils/root-relative-path.ts';
-import { resolveSourceKey, toSourceKey } from '../utils/source-key.ts';
 import { getServerBundleOutputPaths } from './server-bundle-deploy-manifest.ts';
 import { ensureProductionBuildId } from './production-build-id.ts';
 
@@ -19,11 +18,12 @@ const LEGACY_BROWSER_CLIENT_MANIFEST_FILENAME = 'browser-client-manifest.json';
  *
  * @remarks
  * Paths are relative to the app root with POSIX separators, and sources, the keys of the HTML module-script URLs
- * included, are source keys (`toSourceKey`), so the file serves a build moved to another folder, at any depth, or
- * to another platform. Version 6 keys a source outside the root by its package; version 5 climbed out of the root.
+ * included, are source keys (`SourceKeys`), so the file serves a build moved to another folder, at any depth, or
+ * to another platform. Version 7 names each output's sources by key (`sourceKey`, `bundledSourceKeys`); version 6
+ * named them by path, and version 5 climbed out of the root.
  */
 export type ProductionAssetLedgerFile = SerializedProcessedAssetLedger & {
-	version: 6;
+	version: 7;
 	buildId: string;
 	htmlPageModuleScriptUrls: Record<string, string>;
 };
@@ -46,12 +46,12 @@ export function writeProductionAssetLedger(
 ): void {
 	const runtime = requireAppRuntime(appConfig);
 	const payload: ProductionAssetLedgerFile = {
-		version: 6,
+		version: 7,
 		buildId: ensureProductionBuildId(appConfig),
 		...runtime.processedAssets.serialize(),
 		htmlPageModuleScriptUrls: Object.fromEntries(
 			[...htmlPageModuleScriptUrls]
-				.map(([filePath, url]) => [toSourceKey(appConfig.rootDir, filePath), url] as const)
+				.map(([filePath, url]) => [runtime.sourceKeys.key(filePath), url] as const)
 				.sort(([left], [right]) => left.localeCompare(right)),
 		),
 	};
@@ -76,7 +76,7 @@ function isStringArray(value: unknown): value is string[] {
 function isLedgerFile(value: unknown): value is ProductionAssetLedgerFile {
 	return (
 		isRecord(value) &&
-		value.version === 6 &&
+		value.version === 7 &&
 		typeof value.buildId === 'string' &&
 		Array.isArray(value.entries) &&
 		value.entries.every((entry) => isRecord(entry) && typeof entry.key === 'string' && isRecord(entry.asset)) &&
@@ -131,7 +131,7 @@ function assertOutputsExist(appConfig: EcoPagesAppConfig, ledger: ProductionAsse
  *
  * @remarks
  * Once restored, asset processing serves every script the app-wide browser build bundled from its emitted
- * output. Returns the HTML module-script URLs, by absolute source path.
+ * output. Returns the HTML module-script URLs, by source key.
  */
 export function restoreProductionAssetLedger(
 	appConfig: EcoPagesAppConfig,
@@ -140,12 +140,5 @@ export function restoreProductionAssetLedger(
 	if (!ledger) return undefined;
 	assertOutputsExist(appConfig, ledger);
 	requireAppRuntime(appConfig).processedAssets.restore(ledger);
-	return {
-		htmlPageModuleScriptUrls: new Map(
-			Object.entries(ledger.htmlPageModuleScriptUrls).map(([sourceKey, url]) => [
-				resolveSourceKey(appConfig.rootDir, sourceKey),
-				url,
-			]),
-		),
-	};
+	return { htmlPageModuleScriptUrls: new Map(Object.entries(ledger.htmlPageModuleScriptUrls)) };
 }

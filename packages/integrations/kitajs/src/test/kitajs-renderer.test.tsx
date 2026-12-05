@@ -28,7 +28,7 @@ const HtmlTemplate: EcoComponent<HtmlTemplateProps> = async ({ children }) => {
 };
 HtmlTemplate.config = {
 	integration: 'kitajs',
-	identity: { id: 'html', file: '/app/includes/html.kita.tsx', integration: 'kitajs' },
+	identity: { id: 'html', file: `${Config.rootDir}/includes/html.kita.tsx`, integration: 'kitajs' },
 };
 
 class EcopagesJsxForeignRenderer extends IntegrationRenderer<MarkupNodeLike> {
@@ -92,7 +92,7 @@ const headedTemplate = (async ({ children, metadata }) =>
 	`<html><head><title>${metadata.title}</title></head><body>${children}</body></html>`) as EcoComponent<HtmlTemplateProps>;
 headedTemplate.config = {
 	integration: 'kitajs',
-	identity: { id: 'html', file: '/app/includes/html.kita.tsx', integration: 'kitajs' },
+	identity: { id: 'html', file: `${Config.rootDir}/includes/html.kita.tsx`, integration: 'kitajs' },
 };
 
 describeRendererContract({
@@ -158,7 +158,7 @@ describe('KitaRenderer', () => {
 		const EcopagesJsxLeaf = eco.component<{}, MarkupNodeLike>({
 			identity: {
 				id: 'kitajs-foreign-ecopages-jsx-leaf',
-				file: '/app/components/kitajs-foreign-ecopages-jsx-leaf.eco.tsx',
+				file: `${Config.rootDir}/components/kitajs-foreign-ecopages-jsx-leaf.eco.tsx`,
 				integration: 'ecopages-jsx',
 			},
 			integration: 'ecopages-jsx',
@@ -171,7 +171,7 @@ describe('KitaRenderer', () => {
 		const KitaHost = eco.component<{}, EcoPagesElement>({
 			identity: {
 				id: 'kitajs-foreign-ecopages-jsx-host',
-				file: '/app/components/kitajs-foreign-ecopages-jsx-host.kita.tsx',
+				file: `${Config.rootDir}/components/kitajs-foreign-ecopages-jsx-host.kita.tsx`,
 				integration: 'kitajs',
 			},
 			integration: 'kitajs',

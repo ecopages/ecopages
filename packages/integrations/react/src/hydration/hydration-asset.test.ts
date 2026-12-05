@@ -6,6 +6,7 @@ import { APP_BROWSER_CLIENT_BUNDLE_ID, DEV_TRANSFORM_URL_PREFIX } from '@ecopage
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import { getIslandComponentKey, HydrationAssetService } from './hydration-asset.ts';
+import { SourceKeys } from '@ecopages/core/build';
 
 type HydrationAssetServiceOptions = ConstructorParameters<typeof HydrationAssetService>[0];
 
@@ -30,10 +31,11 @@ const sourceKey = (file: string) => path.relative(path.resolve('/app'), path.res
 const islandBundleName = (file: string) =>
 	`ecopages-react-island-${BigInt(`0x${contentHash(sourceKey(file), 16)}`).toString()}`;
 
-function createService(overrides: Partial<HydrationAssetServiceOptions> & { hmr?: object } = {}) {
+function createService(overrides: Partial<HydrationAssetServiceOptions> & { hmr?: object; rootDir?: string } = {}) {
 	const { hmr, ...options } = overrides;
+	const { rootDir = '/app', ...rest } = options as typeof options & { rootDir?: string };
 	return new HydrationAssetService({
-		rootDir: '/app',
+		sourceKeys: new SourceKeys(rootDir),
 		srcDir: '/app/src',
 		assetProcessingService: fake<HydrationAssetServiceOptions['assetProcessingService']>({
 			getHmrManager: () => hmr,
@@ -41,7 +43,7 @@ function createService(overrides: Partial<HydrationAssetServiceOptions> & { hmr?
 		bundleService: fake<HydrationAssetServiceOptions['bundleService']>({
 			createBundleOptions: vi.fn(async () => ({ plugins: [] })),
 		}),
-		...options,
+		...rest,
 	});
 }
 
@@ -93,7 +95,7 @@ describe('HydrationAssetService page assets', () => {
 
 		expect(createBundleOptions).toHaveBeenCalledWith(
 			`ecopages-react-${BigInt(`0x${contentHash('src/pages/dashboard/[project].tsx', 16)}`).toString()}`,
-			'/app/src/pages/dashboard/[project].tsx',
+			{ sourceKey: 'src/pages/dashboard/[project].tsx', filepath: '/app/src/pages/dashboard/[project].tsx' },
 		);
 		expect(pageModule).toMatchObject({
 			kind: 'script',
@@ -200,7 +202,11 @@ describe('HydrationAssetService island assets', () => {
 			}),
 		]);
 		expect(dependencies.some((dependency) => dependency.source === 'content')).toBe(false);
-		expect(createBundleOptions).toHaveBeenNthCalledWith(1, islandBundleName(islandA), islandA, [islandA, islandB]);
+		const keyedIsland = (file: string) => ({ sourceKey: sourceKey(file), filepath: file });
+		expect(createBundleOptions).toHaveBeenNthCalledWith(1, islandBundleName(islandA), keyedIsland(islandA), [
+			keyedIsland(islandA),
+			keyedIsland(islandB),
+		]);
 	});
 
 	it('collects nothing for a page without islands', async () => {
@@ -282,7 +288,7 @@ describe('HydrationAssetService island assets', () => {
 
 	it('resolves the module URL of an island file from the output the production build recorded', async () => {
 		const lookupEntrySource = vi.fn((file: string) =>
-			file === islandA ? { kind: 'script' as const, srcUrl: '/assets/counter-1a2b.js' } : undefined,
+			file === sourceKey(islandA) ? { kind: 'script' as const, srcUrl: '/assets/counter-1a2b.js' } : undefined,
 		);
 		const appConfig = { rootDir: '/app' } as HydrationAssetServiceOptions['appConfig'];
 		const service = createService({ appConfig });

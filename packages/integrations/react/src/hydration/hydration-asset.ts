@@ -9,11 +9,12 @@
 
 import { path } from '@ecopages/file-system/path';
 import type { EcoComponentConfig } from '@ecopages/core';
-import { contentHash, resolveSourceKey, toSourceKey } from '@ecopages/core/build';
+import { contentHash } from '@ecopages/core/build';
 import type { PageClientBuildEntry } from '@ecopages/core/integration';
 import {
 	APP_BROWSER_CLIENT_BUNDLE_ID,
 	AssetFactory,
+	locateFileAssetSource,
 	requireAppRuntime,
 	type AssetDefinition,
 	type ProcessedAsset,
@@ -21,7 +22,9 @@ import {
 import type {
 	AssetProcessingIntegration,
 	AssetProcessingService,
+	FileAssetSource,
 	IntegrationRuntimeContext,
+	SourceKeys,
 } from '@ecopages/core/integration';
 import type { BundleService } from '../bundling/bundle.ts';
 import {
@@ -39,8 +42,8 @@ import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
  * Configuration for the HydrationAssetService.
  */
 export interface HydrationAssetServiceConfig {
-	/** The app root: entry names and keys hash source paths relative to it, so they survive a moved project. */
-	rootDir: string;
+	/** The app's source keys: entry names and component keys hash them, so they survive a moved project. */
+	sourceKeys: SourceKeys;
 	srcDir: string;
 	routerAdapter?: ReactRouterAdapter;
 	assetProcessingService: AssetProcessingService;
@@ -59,7 +62,7 @@ export interface HydrationAssetServiceConfig {
  * separate component ID, so repeated uses share browser assets without sharing
  * a React root.
  *
- * @param sourceKey - Source key of the React component file (`toSourceKey`), the same from any folder the app moves to.
+ * @param sourceKey - Source key of the React component file (`SourceKeys`), the same from any folder the app moves to.
  * @param config - Optional component identity used to distinguish entries.
  * @returns Stable key used in selectors and asset names.
  */
@@ -85,20 +88,12 @@ export class HydrationAssetService {
 		this.config = config;
 	}
 
-	private toSourceKey(filePath: string): string {
-		return toSourceKey(this.config.rootDir, filePath);
-	}
-
 	private getPageBundleName(pagePath: string): string {
-		return `ecopages-react-${BigInt(`0x${contentHash(this.toSourceKey(pagePath), 16)}`).toString()}`;
+		return `ecopages-react-${BigInt(`0x${contentHash(this.config.sourceKeys.key(pagePath), 16)}`).toString()}`;
 	}
 
-	private getIslandBundleName(componentFile: string): string {
-		return `ecopages-react-island-${BigInt(`0x${contentHash(this.toSourceKey(componentFile), 16)}`).toString()}`;
-	}
-
-	private getIslandComponentKey(island: IslandInput): string {
-		return getIslandComponentKey(this.toSourceKey(island.file), island.config);
+	private getIslandBundleName(sourceKey: string): string {
+		return `ecopages-react-island-${BigInt(`0x${contentHash(sourceKey, 16)}`).toString()}`;
 	}
 
 	private getPageGroupedEntryName(pagePath: string): string {
@@ -191,14 +186,14 @@ export class HydrationAssetService {
 	 * URL.
 	 */
 	private createModuleScript(options: {
-		filepath: string;
+		source: FileAssetSource;
 		entryName: string;
 		packageRole: 'page-module' | 'keep-separate';
 		bundleOptions: Record<string, unknown>;
 	}): AssetDefinition {
-		const { filepath, entryName, packageRole, bundleOptions } = options;
+		const { source, entryName, packageRole, bundleOptions } = options;
 		return AssetFactory.createFileScript({
-			filepath,
+			...source,
 			name: entryName,
 			position: 'head',
 			excludeFromHtml: true,
@@ -225,7 +220,10 @@ export class HydrationAssetService {
 		}
 
 		const bundleOptions = {
-			...(await this.config.bundleService.createBundleOptions(componentName, pagePath)),
+			...(await this.config.bundleService.createBundleOptions(componentName, {
+				sourceKey: this.config.sourceKeys.key(pagePath),
+				filepath: pagePath,
+			})),
 			splitting: true,
 		};
 		const { routerAdapter } = this.config;
@@ -236,7 +234,7 @@ export class HydrationAssetService {
 				'data-eco-page-bootstrap': routerAdapter?.name ?? 'react',
 			}),
 			this.createModuleScript({
-				filepath: pagePath,
+				source: { filepath: pagePath },
 				entryName: this.getPageGroupedEntryName(pagePath),
 				packageRole: 'page-module',
 				bundleOptions,
@@ -290,21 +288,25 @@ export class HydrationAssetService {
 	private async collectIslandDependencies(uniqueIslands: IslandInput[]): Promise<AssetDefinition[]> {
 		if (uniqueIslands.length === 0) return [];
 
-		const files = [...new Set(uniqueIslands.map(({ file }) => file))];
+		const { sourceKeys } = this.config;
+		const sources = [...new Set(uniqueIslands.map(({ file }) => file))].map((sourceKey) =>
+			locateFileAssetSource(sourceKeys, sourceKey),
+		);
+		const files = sources.flatMap((source) => (source.filepath === undefined ? [] : [source.filepath]));
 		const hmrManager = this.getHmrManager();
 		if (hmrManager) {
 			await hmrManager.registerEntrypoints(files);
 			for (const file of files) this.config.hmrPageMetadataCache?.markOwnedEntrypoint(file);
 		}
 		const modules: AssetDefinition[] = [];
-		for (const file of files) {
-			const bundleName = this.getIslandBundleName(file);
+		for (const source of sources) {
+			const bundleName = this.getIslandBundleName(source.sourceKey);
 			modules.push(
 				this.createModuleScript({
-					filepath: file,
+					source,
 					entryName: bundleName,
 					packageRole: 'keep-separate',
-					bundleOptions: await this.config.bundleService.createBundleOptions(bundleName, file, files),
+					bundleOptions: await this.config.bundleService.createBundleOptions(bundleName, source, sources),
 				}),
 			);
 		}
@@ -325,27 +327,26 @@ export class HydrationAssetService {
 	 */
 	async resolveIslandModuleUrl(file: string): Promise<string | undefined> {
 		const hmrManager = this.getHmrManager();
-		if (hmrManager) return hmrManager.registerEntrypoint(resolveSourceKey(this.config.rootDir, file));
+		const { sourceKeys } = this.config;
+		if (hmrManager) return hmrManager.registerEntrypoint(sourceKeys.resolve(file));
 		const { appConfig } = this.config;
 		if (!appConfig) return undefined;
-		return requireAppRuntime(appConfig).processedAssets.lookupEntrySource(
-			resolveSourceKey(this.config.rootDir, file),
-		)?.srcUrl;
+		return requireAppRuntime(appConfig).processedAssets.lookupEntrySource(sourceKeys.toKey(file))?.srcUrl;
 	}
 
 	/**
 	 * Keeps one entry per component; a file that declares several island components keeps each of them.
 	 *
 	 * @remarks
-	 * An island's `file` is its identity file, a source key (`toSourceKey`); it is resolved here so every later step
-	 * bundles and watches the real file.
+	 * An island's `file` is its identity file: a source key, or the absolute file of a runtime identity, keyed here,
+	 * so every later step names the island by its key.
 	 */
 	private uniqueIslands(islands: IslandInput[]): IslandInput[] {
 		const uniqueIslands: IslandInput[] = [];
 		const seenKeys = new Set<string>();
 		for (const input of islands) {
-			const island = { ...input, file: resolveSourceKey(this.config.rootDir, input.file) };
-			const key = this.getIslandComponentKey(island);
+			const island = { ...input, file: this.config.sourceKeys.toKey(input.file) };
+			const key = getIslandComponentKey(island.file, island.config);
 			if (seenKeys.has(key)) {
 				continue;
 			}

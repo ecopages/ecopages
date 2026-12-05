@@ -108,14 +108,14 @@ export function viewExtensionFilter(extensions: readonly string[]): RegExp {
 }
 
 /**
- * Returns the one view reference for `filePath`, the view's source key (`toSourceKey`).
+ * Returns the one view reference for `filePath`, the view's source key or, in development, its absolute path.
  *
  * @remarks
  * Two imports that name the file with the same string share this object. The
  * server-entry bundle names it by source key, so the bundle holds no path
  * of the machine that built it; the development preload names it by absolute path.
- * One process loads only one of them. Core resolves `filePath` with `resolveSourceKey`
- * when it renders the view.
+ * One process loads only one of them. Core imports the view by its source key (`SourceKeys.toKey`) when it
+ * renders it.
  */
 export function createViewReference<P = Record<string, unknown>>(
 	filePath: string,

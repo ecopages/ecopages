@@ -9,6 +9,17 @@ import type { IHmrManager } from '../../../../config/internal-types';
 
 const originalExists = fileSystem.exists;
 const originalReadFileAsBuffer = fileSystem.readFileAsBuffer;
+const originalReadFileSync = fileSystem.readFileSync;
+const originalRealpath = fileSystem.realpath;
+
+/** Serves `package.json` files with these identities, by folder, so the processor keys a module by its package. */
+function stubPackageManifests(identities: Record<string, { name: string; version?: string }>): void {
+	fileSystem.readFileSync = ((file: string) => {
+		const identity = identities[path.dirname(file)];
+		if (path.basename(file) === 'package.json' && identity) return JSON.stringify(identity);
+		throw new Error(`ENOENT: ${file}`);
+	}) as typeof fileSystem.readFileSync;
+}
 
 const createMockConfig = (): EcoPagesAppConfig => {
 	const config = {
@@ -36,11 +47,15 @@ describe('NodeModuleScriptProcessor', () => {
 		readFileAsBufferMock = vi.fn(() => Buffer.from('// module content'));
 		fileSystem.exists = existsMock;
 		fileSystem.readFileAsBuffer = readFileAsBufferMock;
+		fileSystem.realpath = ((file: string) => file) as typeof fileSystem.realpath;
+		stubPackageManifests({});
 	});
 
 	afterEach(() => {
 		fileSystem.exists = originalExists;
 		fileSystem.readFileAsBuffer = originalReadFileAsBuffer;
+		fileSystem.readFileSync = originalReadFileSync;
+		fileSystem.realpath = originalRealpath;
 		vi.restoreAllMocks();
 	});
 
@@ -166,6 +181,7 @@ describe('NodeModuleScriptProcessor', () => {
 			const parentModulePath = '/test/node_modules/parent-package/index.js';
 			existsMock = vi.fn((candidatePath: string) => candidatePath === parentModulePath);
 			fileSystem.exists = existsMock;
+			stubPackageManifests({ '/test/node_modules/parent-package': { name: 'parent-package', version: '2.0.0' } });
 
 			const processor = new NodeModuleScriptProcessor({ appConfig: createMockConfig() });
 
@@ -178,13 +194,16 @@ describe('NodeModuleScriptProcessor', () => {
 
 			const result = await processor.process(dep);
 
-			expect(result.sourceFilepath).toBe(parentModulePath);
+			expect(result.sourceKey).toBe('package:parent-package@2.0.0/index.js');
 		});
 
 		test('should probe file extensions for installed package subpaths', async () => {
 			const modulePath = '/test/project/node_modules/@ecopages/radiant/client/install-hydrator.js';
 			existsMock = vi.fn((candidatePath: string) => candidatePath === modulePath);
 			fileSystem.exists = existsMock;
+			stubPackageManifests({
+				'/test/project/node_modules/@ecopages/radiant': { name: '@ecopages/radiant', version: '1.0.0' },
+			});
 
 			const processor = new NodeModuleScriptProcessor({ appConfig: createMockConfig() });
 
@@ -197,7 +216,7 @@ describe('NodeModuleScriptProcessor', () => {
 
 			const result = await processor.process(dep);
 
-			expect(result.sourceFilepath).toBe(modulePath);
+			expect(result.sourceKey).toBe('package:@ecopages/radiant@1.0.0/client/install-hydrator.js');
 		});
 	});
 

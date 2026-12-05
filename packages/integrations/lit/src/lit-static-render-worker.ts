@@ -45,6 +45,7 @@ async function initializeWorker(message: LitStaticRenderWorkerInitMessage): Prom
 	});
 	const runtime = requireAppRuntime(appConfig);
 	runtime.serverGraph = message.serverGraph;
+	runtime.sourceKeys.adoptPackageFolders(message.sourceKeyPackages);
 	runtime.origin = message.runtimeOrigin;
 	runtime.staticGenerationActive = true;
 

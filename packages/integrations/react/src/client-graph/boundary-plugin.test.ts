@@ -14,6 +14,9 @@ import { createClientGraphBoundaryPlugin } from './boundary-plugin.ts';
 import { RolldownBuildAdapter } from '../../../../core/src/build/rolldown/rolldown-build-adapter.ts';
 import { getBuildEntryOutput } from '../../../../core/src/build/build-graph.ts';
 import { assertBuildSucceeded } from '../../../../core/src/build/build-log.ts';
+import type { ClientGraphBoundaryEntry } from './boundary-plugin.ts';
+
+const keyed = (filepath: string): ClientGraphBoundaryEntry => ({ sourceKey: filepath, filepath });
 
 type OnLoadRegistration = {
 	options: { filter: RegExp; exclude?: RegExp };
@@ -143,8 +146,8 @@ describe('createClientGraphBoundaryPlugin', () => {
 				{
 					absWorkingDir: tempDir,
 					projectRoot: tempDir,
-					entrypointFile: reactEntrypoint,
-					groupedEntrypointFiles: [reactEntrypoint],
+					entrypoint: keyed(reactEntrypoint),
+					groupedEntrypoints: [reactEntrypoint].map(keyed),
 				},
 				{ html: htmlEntrypoint, react: reactEntrypoint },
 			);
@@ -178,7 +181,7 @@ describe('createClientGraphBoundaryPlugin', () => {
 			);
 
 			const harness = createPluginTestHarness(
-				{ absWorkingDir: tempDir, projectRoot: tempDir, entrypointFile: reactEntrypoint },
+				{ absWorkingDir: tempDir, projectRoot: tempDir, entrypoint: keyed(reactEntrypoint) },
 				{ react: reactEntrypoint },
 			);
 			const transformed = (await harness.transformFile(script)) ?? readFileSync(script, 'utf-8');
@@ -210,7 +213,7 @@ describe('createClientGraphBoundaryPlugin', () => {
 			);
 
 			const harness = createPluginTestHarness(
-				{ absWorkingDir: tempDir, projectRoot: tempDir, entrypointFile: page },
+				{ absWorkingDir: tempDir, projectRoot: tempDir, entrypoint: keyed(page) },
 				{ react: page },
 			);
 			const transformed = (await harness.transformFile(page)) ?? readFileSync(page, 'utf-8');
@@ -230,7 +233,7 @@ describe('createClientGraphBoundaryPlugin', () => {
 			writeFileSync(entry, "import 'some-element-package/sidebar';\nexport const ready = true;", 'utf-8');
 
 			const harness = createPluginTestHarness(
-				{ absWorkingDir: tempDir, projectRoot: tempDir, entrypointFile: entry },
+				{ absWorkingDir: tempDir, projectRoot: tempDir, entrypoint: keyed(entry) },
 				{ script: entry },
 			);
 			const transformed = (await harness.transformFile(entry)) ?? readFileSync(entry, 'utf-8');
@@ -282,13 +285,13 @@ describe('createClientGraphBoundaryPlugin', () => {
 			for (const plugin of [
 				createClientGraphBoundaryPlugin({
 					absWorkingDir: tempDir,
-					entrypointFile: islandA,
-					groupedEntrypointFiles,
+					entrypoint: keyed(islandA),
+					groupedEntrypoints: groupedEntrypointFiles.map(keyed),
 				}),
 				createClientGraphBoundaryPlugin({
 					absWorkingDir: tempDir,
-					entrypointFile: islandB,
-					groupedEntrypointFiles,
+					entrypoint: keyed(islandB),
+					groupedEntrypoints: groupedEntrypointFiles.map(keyed),
 				}),
 			]) {
 				await plugin.setup(builder);
@@ -374,8 +377,8 @@ describe('createClientGraphBoundaryPlugin', () => {
 					createClientGraphBoundaryPlugin({
 						absWorkingDir: tempDir,
 						projectRoot: tempDir,
-						entrypointFile: island,
-						groupedEntrypointFiles: [island],
+						entrypoint: keyed(island),
+						groupedEntrypoints: [island].map(keyed),
 					}),
 				],
 			});
@@ -975,8 +978,8 @@ describe('client graph boundary: one plan per build', () => {
 					createClientGraphBoundaryPlugin({
 						absWorkingDir: tempDir,
 						projectRoot: tempDir,
-						entrypointFile,
-						groupedEntrypointFiles,
+						entrypoint: keyed(entrypointFile),
+						groupedEntrypoints: groupedEntrypointFiles.map(keyed),
 					}),
 				),
 			],
@@ -1068,8 +1071,8 @@ describe('client graph boundary: one plan per build', () => {
 					createClientGraphBoundaryPlugin({
 						absWorkingDir: tempDir,
 						projectRoot: tempDir,
-						entrypointFile: entry,
-						groupedEntrypointFiles: [entry],
+						entrypoint: keyed(entry),
+						groupedEntrypoints: [entry].map(keyed),
 					}),
 				],
 			});
@@ -1125,8 +1128,8 @@ describe('client graph boundary: one plan per build', () => {
 						createClientGraphBoundaryPlugin({
 							absWorkingDir: app,
 							projectRoot: app,
-							entrypointFile: island,
-							groupedEntrypointFiles: [island],
+							entrypoint: keyed(island),
+							groupedEntrypoints: [island].map(keyed),
 						}),
 					],
 				})
@@ -1153,8 +1156,8 @@ describe('client graph boundary: one plan per build', () => {
 		for (const entrypointFile of ['/app/a.tsx', '/app/b.tsx']) {
 			await createClientGraphBoundaryPlugin({
 				absWorkingDir: '/app',
-				entrypointFile,
-				groupedEntrypointFiles: ['/app/a.tsx', '/app/b.tsx'],
+				entrypoint: keyed(entrypointFile),
+				groupedEntrypoints: ['/app/a.tsx', '/app/b.tsx'].map(keyed),
 			}).setup(builder);
 		}
 
@@ -1189,25 +1192,22 @@ describe('client graph boundary: one plan per build', () => {
 			expect(result.dependencyGraph.entrypoints[entrypoint]).toContain(greeting);
 		}));
 
-	it('keys an entry of a linked package outside the root the same from a root at any depth', () => {
-		const workspace = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-boundary-key-'))));
-		try {
-			const packageDir = path.join(workspace, 'packages', 'ui');
-			mkdirSync(path.join(packageDir, 'src'), { recursive: true });
-			writeFileSync(
-				path.join(packageDir, 'package.json'),
-				JSON.stringify({ name: '@acme/ui', version: '1.0.0' }),
-			);
-			const entrypointFile = path.join(packageDir, 'src', 'shell.tsx');
-			writeFileSync(entrypointFile, '');
-			const cacheKeyFrom = (projectRoot: string) =>
-				createClientGraphBoundaryPlugin({ projectRoot, absWorkingDir: projectRoot, entrypointFile }).cacheKey;
+	it('names its entries in its cache key by source key, so a start that cannot locate an entry has the build key', () => {
+		const sourceKey = 'package:@acme/ui@1.0.0/src/shell.tsx';
+		const built = createClientGraphBoundaryPlugin({
+			projectRoot: '/workspace/apps/site',
+			absWorkingDir: '/workspace/apps/site',
+			entrypoint: { sourceKey, filepath: '/workspace/packages/ui/src/shell.tsx' },
+			groupedEntrypoints: [{ sourceKey, filepath: '/workspace/packages/ui/src/shell.tsx' }],
+		});
+		const started = createClientGraphBoundaryPlugin({
+			projectRoot: '/deploy/a/b/site',
+			absWorkingDir: '/deploy/a/b/site',
+			entrypoint: { sourceKey },
+			groupedEntrypoints: [{ sourceKey }],
+		});
 
-			expect(cacheKeyFrom(path.join(workspace, 'apps', 'site'))).toBe(
-				cacheKeyFrom(path.join(workspace, 'deploy', 'a', 'b', 'site')),
-			);
-		} finally {
-			rmSync(workspace, { recursive: true, force: true });
-		}
+		expect(built.cacheKey).toContain(sourceKey);
+		expect(started.cacheKey).toBe(built.cacheKey);
 	});
 });

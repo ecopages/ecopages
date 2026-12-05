@@ -57,8 +57,7 @@ type ComponentDependencyCollectionContext = {
 	lazyDependencyKeys: Set<string>;
 	visited: Set<NonNullable<EcoComponent['config']>>;
 	inferredStyles: InferredStyle[];
-	packageStylePaths: Map<string, string>;
-	explicitStylePaths: Set<string>;
+	explicitStyleKeys: Set<string>;
 	stylesheetDependencyKeys: Set<string>;
 	scriptDependencyKeys: Set<string>;
 };
@@ -69,10 +68,8 @@ function mergeComponentDeclarations(
 	declarations: ComponentDeclarations,
 	context: ComponentDependencyCollectionContext,
 ): void {
-	for (const filepath of declarations.explicitStylePaths) context.explicitStylePaths.add(filepath);
+	for (const sourceKey of declarations.explicitStyleKeys) context.explicitStyleKeys.add(sourceKey);
 	context.inferredStyles.push(...declarations.inferredStyles);
-	for (const [filepath, packagePath] of declarations.packageStylePaths)
-		context.packageStylePaths.set(filepath, packagePath);
 
 	for (const { kind, key, asset } of declarations.assets) {
 		const keys = kind === 'stylesheet' ? context.stylesheetDependencyKeys : context.scriptDependencyKeys;
@@ -107,18 +104,18 @@ function mergeComponentDeclarations(
  * A declaration's own import keeps its first position. A stylesheet that only plain modules import takes
  * the position of its last occurrence, so it follows the CSS of every declaration that imports its module.
  */
-function orderInferredStylesheets(styles: InferredStyle[], explicitStylePaths: ReadonlySet<string>): string[] {
-	const positions = new Map<string, { index: number; plainModule: boolean }>();
-	styles.forEach(({ filepath, plainModule }, index) => {
-		if (explicitStylePaths.has(filepath)) return;
-		const known = positions.get(filepath);
-		if (!known || (known.plainModule && !plainModule)) {
-			positions.set(filepath, { index, plainModule });
-		} else if (known.plainModule) {
+function orderInferredStylesheets(styles: InferredStyle[], explicitStyleKeys: ReadonlySet<string>): InferredStyle[] {
+	const positions = new Map<string, { index: number; style: InferredStyle }>();
+	styles.forEach((style, index) => {
+		if (explicitStyleKeys.has(style.sourceKey)) return;
+		const known = positions.get(style.sourceKey);
+		if (!known || (known.style.plainModule && !style.plainModule)) {
+			positions.set(style.sourceKey, { index, style });
+		} else if (known.style.plainModule) {
 			known.index = index;
 		}
 	});
-	return [...positions].sort(([, left], [, right]) => left.index - right.index).map(([filepath]) => filepath);
+	return [...positions.values()].sort((left, right) => left.index - right.index).map(({ style }) => style);
 }
 
 /**
@@ -162,7 +159,7 @@ function collectNestedComponentDependencies(
  * @remarks
  * Explicit stylesheet declarations are collected first across the graph. Inferred
  * stylesheets are read from component identity afterward and skipped when the same
- * resolved path already has an explicit entry (see {@link orderInferredStylesheets}). One a package import named
+ * source key already has an explicit entry (see {@link orderInferredStylesheets}). One a package import named
  * carries its package path as `fromPackage`. The returned structures preserve both
  * the flat asset list used by asset processing and the grouped lazy-trigger data used
  * later during render output.
@@ -176,8 +173,7 @@ export function collectComponentDependencies(
 	const lazyDependencyKeys = new Set<string>();
 	const visited = new Set<NonNullable<EcoComponent['config']>>();
 	const inferredStyles: InferredStyle[] = [];
-	const packageStylePaths = new Map<string, string>();
-	const explicitStylePaths = new Set<string>();
+	const explicitStyleKeys = new Set<string>();
 	const preparedStylesheetDependencyKeys = skipNestedComponents ? new Set<string>() : undefined;
 	const preparedScriptDependencyKeys = skipNestedComponents ? new Set<string>() : undefined;
 
@@ -196,8 +192,7 @@ export function collectComponentDependencies(
 			lazyDependencyKeys,
 			visited,
 			inferredStyles,
-			packageStylePaths,
-			explicitStylePaths,
+			explicitStyleKeys,
 			stylesheetDependencyKeys: preparedStylesheetDependencyKeys ?? new Set<string>(),
 			scriptDependencyKeys: preparedScriptDependencyKeys ?? new Set<string>(),
 		};
@@ -205,13 +200,14 @@ export function collectComponentDependencies(
 		collectComponentConfigDependencies(component.config, collectionContext);
 	}
 
-	for (const filepath of orderInferredStylesheets(inferredStyles, explicitStylePaths)) {
+	for (const { sourceKey, filepath, fromPackage } of orderInferredStylesheets(inferredStyles, explicitStyleKeys)) {
 		dependencies.push(
 			AssetFactory.createFileStylesheet({
-				filepath,
+				sourceKey,
+				...(filepath ? { filepath } : {}),
 				position: 'head',
 				attributes: { rel: 'stylesheet' },
-				...(packageStylePaths.has(filepath) ? { fromPackage: packageStylePaths.get(filepath) } : {}),
+				...(fromPackage ? { fromPackage } : {}),
 			}),
 		);
 	}

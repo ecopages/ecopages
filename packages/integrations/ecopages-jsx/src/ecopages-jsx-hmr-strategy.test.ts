@@ -2,6 +2,7 @@ import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { path } from '@ecopages/file-system/path';
 import type { EcoComponent, EcoComponentConfig } from '@ecopages/core';
 import type { ResolvedHmrEntrypoint } from '@ecopages/core/integration';
+import { SourceKeys } from '@ecopages/core/build';
 
 type OwnershipModule = typeof import('./ecopages-jsx-hmr-ownership.ts');
 
@@ -11,7 +12,7 @@ let recordEjsxHmrOwnership: OwnershipModule['recordEjsxHmrOwnership'];
 let withEjsxHmrOwnershipScope: OwnershipModule['withEjsxHmrOwnershipScope'];
 
 async function publishOwnership(components: Parameters<typeof recordEjsxHmrOwnership>[0]): Promise<void> {
-	await withEjsxHmrOwnershipScope(() => recordEjsxHmrOwnership(components, '/'));
+	await withEjsxHmrOwnershipScope(() => recordEjsxHmrOwnership(components, new SourceKeys('/')));
 }
 
 const SRC_DIR = path.resolve('/test/project/src');
@@ -335,8 +336,8 @@ describe('ecopages-jsx-hmr-ownership', () => {
 		const page = makeComponent(pageFile);
 
 		await withEjsxHmrOwnershipScope(async () => {
-			recordEjsxHmrOwnership([mdx], '/');
-			await withEjsxHmrOwnershipScope(() => recordEjsxHmrOwnership([page], '/'));
+			recordEjsxHmrOwnership([mdx], new SourceKeys('/'));
+			await withEjsxHmrOwnershipScope(() => recordEjsxHmrOwnership([page], new SourceKeys('/')));
 		});
 
 		const state = getEjsxHmrOwnership();

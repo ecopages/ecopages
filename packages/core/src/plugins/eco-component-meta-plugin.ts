@@ -13,7 +13,8 @@ import { contentHash } from '../utils/content-hash.ts';
 import { escapeRegExp } from '../utils/regex-escaping.ts';
 import { toPackagePath } from '../utils/package-path.ts';
 import { formatPackageStylesheetEntry } from '../eco/discovered-dependency-paths.ts';
-import { toSourceKey } from '../utils/source-key.ts';
+import { toSourceKey, type SourceKeys } from '../utils/source-key.ts';
+import { requireAppRuntime } from '../utils/app-runtime.ts';
 import {
 	collectStaticImports,
 	createDiscoveryCache,
@@ -160,7 +161,10 @@ function walkEcoFactoryCalls(node: unknown, binding: string, visit: (call: AstNo
 function createSourceKeyResolver(
 	projectRoot: string,
 	canonicalProjectRoot?: string,
+	sourceKeys?: SourceKeys,
 ): { toSourceKey: (file: string) => string; toCanonicalSourceKey: (file: string) => string } {
+	if (sourceKeys)
+		return { toSourceKey: (file) => sourceKeys.key(file), toCanonicalSourceKey: (file) => sourceKeys.key(file) };
 	const toRealPath = (file: string): string => {
 		if (fileSystem.exists(file)) return fileSystem.realpath(file);
 		const dir = path.dirname(file);
@@ -364,6 +368,11 @@ export type ComponentIdentityAttributionOptions = {
 	/** The real path of `projectRoot`, when the caller already resolved it; resolved from `projectRoot` otherwise. */
 	canonicalProjectRoot?: string;
 	/**
+	 * The app's source keys, which key each identity file and record its package, so the process that compiles the
+	 * module resolves the keys it embeds. Without them the keys only name the files.
+	 */
+	sourceKeys?: SourceKeys;
+	/**
 	 * Whether the discovered Components of plain modules are imported into the declaring module so collection can
 	 * read them; defaults to `true`. A browser build turns it off, since nothing there reads them.
 	 */
@@ -462,7 +471,11 @@ export function attributeComponentIdentity(
 		});
 	}
 
-	const { toCanonicalSourceKey } = createSourceKeyResolver(projectRoot, options.canonicalProjectRoot);
+	const { toCanonicalSourceKey } = createSourceKeyResolver(
+		projectRoot,
+		options.canonicalProjectRoot,
+		options.sourceKeys,
+	);
 	const sourceKey = toCanonicalSourceKey(filePath);
 	const factoryArguments = collectFactoryArguments(program, sourceKey, integration);
 
@@ -829,6 +842,7 @@ function createStylesheetMentionTest(kinds: StylesheetKinds): (code: string) => 
  */
 export function createEcoComponentMetaPlugin(options: EcoComponentDirPluginOptions): EcoBuildPlugin {
 	const { integrations, rootDir } = options.config;
+	const { sourceKeys } = requireAppRuntime(options.config);
 	const integrationOf = (file: string) => findIntegrationForFile(integrations, file);
 	const stylesheets = getStylesheetKinds(options.config);
 	const mentionsStylesheet = createStylesheetMentionTest(stylesheets);
@@ -855,6 +869,7 @@ export function createEcoComponentMetaPlugin(options: EcoComponentDirPluginOptio
 					integration: integration?.name,
 					projectRoot: rootDir,
 					canonicalProjectRoot: canonicalRoot,
+					sourceKeys,
 					plainModuleComponentImports: options.environment !== 'browser',
 					jsxImportSource: integration?.jsxImportSource,
 					integrationOf,

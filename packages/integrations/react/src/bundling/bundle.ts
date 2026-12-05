@@ -8,6 +8,7 @@
  */
 
 import {
+	type ClientGraphBoundaryEntry,
 	createClientGraphBoundaryPlugin,
 	createForeignBoundaryPlugin,
 	createForeignJsxScope,
@@ -90,8 +91,8 @@ export class BundleService {
 	 */
 	async createBundleOptions(
 		componentName: string,
-		entrypointFile?: string,
-		groupedEntrypointFiles?: readonly string[],
+		entrypoint?: ClientGraphBoundaryEntry,
+		groupedEntrypoints?: readonly ClientGraphBoundaryEntry[],
 	): Promise<Record<string, unknown>> {
 		return {
 			mainFields: ['module', 'browser', 'main'],
@@ -100,19 +101,19 @@ export class BundleService {
 				minify: true,
 				treeshaking: true,
 			}),
-			plugins: this.createClientBuildPlugins({ entrypointFile, groupedEntrypointFiles }),
+			plugins: this.createClientBuildPlugins({ entrypoint, groupedEntrypoints }),
 		};
 	}
 
 	private createClientBuildPlugins(options: {
-		entrypointFile?: string;
-		groupedEntrypointFiles?: readonly string[];
+		entrypoint?: ClientGraphBoundaryEntry;
+		groupedEntrypoints?: readonly ClientGraphBoundaryEntry[];
 	}): EcoBuildPlugin[] {
 		const graphBoundaryPlugin = createClientGraphBoundaryPlugin({
 			projectRoot: this.config.appConfig?.absolutePaths?.projectDir ?? this.config.rootDir,
 			absWorkingDir: this.config.rootDir,
-			entrypointFile: options.entrypointFile,
-			groupedEntrypointFiles: options.groupedEntrypointFiles,
+			entrypoint: options.entrypoint,
+			groupedEntrypoints: options.groupedEntrypoints,
 		});
 
 		const mdxPlugin = this.getMdxLoaderPlugin();

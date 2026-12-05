@@ -21,6 +21,7 @@ export class LitStaticRenderWorkerClient {
 	private readonly runtimeOrigin: string;
 	private readonly directories: { distDir: string; workDir: string };
 	private readonly serverGraph: LitStaticRenderWorkerInitMessage['serverGraph'];
+	private readonly sourceKeyPackages: LitStaticRenderWorkerInitMessage['sourceKeyPackages'];
 	private worker: Worker | null = null;
 	private workerExitPromise: Promise<number> | null = null;
 	private workerExitCode: number | null = null;
@@ -34,16 +35,19 @@ export class LitStaticRenderWorkerClient {
 		runtimeOrigin,
 		directories,
 		serverGraph,
+		sourceKeyPackages,
 	}: {
 		configModulePath: string;
 		runtimeOrigin: string;
 		directories: { distDir: string; workDir: string };
 		serverGraph?: LitStaticRenderWorkerInitMessage['serverGraph'];
+		sourceKeyPackages: LitStaticRenderWorkerInitMessage['sourceKeyPackages'];
 	}) {
 		this.configModulePath = configModulePath;
 		this.runtimeOrigin = runtimeOrigin;
 		this.directories = directories;
 		this.serverGraph = serverGraph;
+		this.sourceKeyPackages = sourceKeyPackages;
 	}
 
 	private rejectPending(error: Error): void {
@@ -148,6 +152,7 @@ export class LitStaticRenderWorkerClient {
 				runtimeOrigin: this.runtimeOrigin,
 				directories: this.directories,
 				serverGraph: this.serverGraph,
+				sourceKeyPackages: this.sourceKeyPackages,
 			};
 			worker.postMessage(initMessage);
 		});

@@ -1,7 +1,6 @@
-import { path } from '@ecopages/file-system/path';
 import type { EcoComponentConfig } from '../types/contracts.ts';
 import { resolvePackagePath } from '../utils/package-path.ts';
-import { resolveSourceKey } from '../utils/source-key.ts';
+import { packageSourceKey, sourceKeyDir, type SourceKeys } from '../utils/source-key.ts';
 import { getDiscoveredStylesheets, getDiscoveredWatchFiles } from './discovered-dependencies.ts';
 
 const PACKAGE_ENTRY_SEPARATOR = '|';
@@ -11,13 +10,12 @@ const PACKAGE_ENTRY_SEPARATOR = '|';
  * (`src/components|some-lib@1.2.0/css/style.css`).
  *
  * @remarks
- * The folder is where the package resolves from, as Node resolves it. It is the folder of the module's source key
- * (`toSourceKey`): relative to the app root, empty for the root itself, and `package:<name>@<version>/<folder>` in a
- * linked package outside it. `|` never appears in either part.
+ * The folder is where the package resolves from, as Node resolves it. It is the key of the importing module's
+ * folder ({@link sourceKeyDir}): relative to the app root, empty for the root itself, and
+ * `package:<name>@<version>/<folder>` in a package. `|` never appears in either part.
  */
 export function formatPackageStylesheetEntry(importerKey: string, packagePath: string): string {
-	const importerDir = path.dirname(importerKey);
-	return `${importerDir === '.' ? '' : importerDir}${PACKAGE_ENTRY_SEPARATOR}${packagePath}`;
+	return `${sourceKeyDir(importerKey)}${PACKAGE_ENTRY_SEPARATOR}${packagePath}`;
 }
 
 function parsePackageStylesheetEntry(entry: string): { importerDir: string; packagePath: string } {
@@ -27,38 +25,49 @@ function parsePackageStylesheetEntry(entry: string): { importerDir: string; pack
 		: { importerDir: entry.slice(0, separator), packagePath: entry.slice(separator + 1) };
 }
 
-/** The inferred stylesheets of one declaration as real paths of this app. */
+/**
+ * One stylesheet discovery recorded for a declaration.
+ *
+ * @remarks
+ * A package stylesheet is keyed by its package path and carries it as `fromPackage`. Its file is set when this
+ * process can locate the folder of the module that imports it and that folder resolves the package, as Node
+ * resolves it; `ecopages start`, which reads no source, does without it.
+ */
+export type DiscoveredStylesheet = { sourceKey: string; filepath?: string; fromPackage?: string };
+
+/** The inferred stylesheets of one declaration. */
 export type ResolvedDiscoveredStylesheets = {
-	imported: string[];
-	plainModules: string[];
-	/** The package path of each entry of `imported` or `plainModules` that a package import named. */
-	packagePaths: ReadonlyMap<string, string>;
+	imported: DiscoveredStylesheet[];
+	plainModules: DiscoveredStylesheet[];
 };
 
 /**
- * Resolves the stylesheets discovery recorded for a declaration against `rootDir`.
+ * The stylesheets discovery recorded for a declaration.
  *
  * @remarks
  * A local stylesheet is stored by its source key and a package one by the folder of its importing module and its
- * package path ({@link formatPackageStylesheetEntry}). {@link resolvePackagePath} finds it from that folder
- * in the package installed now, so a moved build, another store layout or a linked workspace package's own
- * dependency resolves the file where it is, not where the build saw it.
+ * package path ({@link formatPackageStylesheetEntry}). {@link resolvePackagePath} finds the package one from that
+ * folder in the package installed now, so another store layout or a linked workspace package's own dependency
+ * resolves the file where it is, not where the build saw it.
  */
 export function resolveDiscoveredStylesheets(
 	config: EcoComponentConfig | undefined,
-	rootDir: string,
+	keys: SourceKeys,
 ): ResolvedDiscoveredStylesheets {
 	const { imported, plainModules, packages } = getDiscoveredStylesheets(config);
 	const packageEntries = new Set(packages);
-	const packagePaths = new Map<string, string>();
-	const resolve = (entry: string): string => {
-		if (!packageEntries.has(entry)) return resolveSourceKey(rootDir, entry);
+	const toStylesheet = (entry: string): DiscoveredStylesheet => {
+		if (!packageEntries.has(entry)) return { sourceKey: entry };
 		const { importerDir, packagePath } = parsePackageStylesheetEntry(entry);
-		const file = resolvePackagePath(resolveSourceKey(rootDir, importerDir), packagePath);
-		packagePaths.set(file, packagePath);
-		return file;
+		const fromDir = keys.locate(importerDir);
+		const filepath = fromDir === undefined ? undefined : resolvePackagePath(fromDir, packagePath);
+		return {
+			sourceKey: packageSourceKey(packagePath),
+			fromPackage: packagePath,
+			...(filepath ? { filepath } : {}),
+		};
 	};
-	return { imported: imported.map(resolve), plainModules: plainModules.map(resolve), packagePaths };
+	return { imported: imported.map(toStylesheet), plainModules: plainModules.map(toStylesheet) };
 }
 
 /**
@@ -66,14 +75,17 @@ export function resolveDiscoveredStylesheets(
  *
  * @remarks
  * A package stylesheet installed under `node_modules` is left out, as the development watcher ignores that
- * directory; one in a linked workspace package stays a watch path.
+ * directory; one in a linked workspace package stays a watch path. A stylesheet this process cannot locate names a
+ * file it never compiled, which no edit reaches.
  */
-export function resolveInferredStylesheets(config: EcoComponentConfig | undefined, rootDir: string): string[] {
-	const { imported, plainModules } = resolveDiscoveredStylesheets(config, rootDir);
-	return [...imported, ...plainModules].filter((file) => !file.split('/').includes('node_modules'));
+export function resolveInferredStylesheets(config: EcoComponentConfig | undefined, keys: SourceKeys): string[] {
+	const { imported, plainModules } = resolveDiscoveredStylesheets(config, keys);
+	return [...imported, ...plainModules]
+		.flatMap((style) => style.filepath ?? keys.locate(style.sourceKey) ?? [])
+		.filter((file) => !file.split('/').includes('node_modules'));
 }
 
-/** The watch files discovery recorded for a declaration, as paths of this app. */
-export function resolveDiscoveredWatchFiles(config: EcoComponentConfig | undefined, rootDir: string): string[] {
-	return getDiscoveredWatchFiles(config).map((file) => resolveSourceKey(rootDir, file));
+/** The watch files discovery recorded for a declaration that this process can locate, as paths. */
+export function resolveDiscoveredWatchFiles(config: EcoComponentConfig | undefined, keys: SourceKeys): string[] {
+	return getDiscoveredWatchFiles(config).flatMap((key) => keys.locate(key) ?? []);
 }

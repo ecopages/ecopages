@@ -18,6 +18,7 @@ const pages = {
 	'/lit': 'lit.html',
 	'/plain': 'plain.html',
 	'/card': 'card.html',
+	'/guide/intro': 'guide/intro.html',
 	'/chain': 'chain.html',
 };
 
@@ -29,7 +30,8 @@ const dynamicPages = ['/dynamic', '/dynamic-reordered'];
  * - `index.tsx`, whose `dependencies()` result the build packages into one Page stylesheet, while `alpha.tsx` and
  *   `beta.tsx` make the build record each of those stylesheets on its own as well;
  * - a Html template and a Page route that are symlinks to files elsewhere under `src/`, a Page reached through a
- *   chain of two symlinks, and a component, with a stylesheet, in a folder that is a symlink to a folder there;
+ *   chain of two symlinks, a folder of Pages that is a symlink to a folder there, and a component, with a stylesheet,
+ *   in a folder that is a symlink to a folder there;
  * - a Lit Page, so rendering activates an Integration whose global script lives in an installed package;
  * - an HTML Page with an inline stylesheet, which the build compiles to a module of its own;
  * - two Dynamic Pages, one whose stylesheets come in the order `index.tsx` declares, one in another order. The build
@@ -115,6 +117,10 @@ const sources: Record<string, string> = {
 		'export const Card = eco.component({ dependencies: { stylesheets: [\'./card.css\'] }, render: () => <p class="card">card</p> });',
 	].join('\n'),
 	'src/shared/components/card.css': '.card { color: purple; }\n',
+	'src/shared/guide/intro.tsx': [
+		"import { eco } from '@ecopages/core';",
+		"export default eco.page({ dependencies: { stylesheets: ['../../styles/alpha.css'] }, render: () => <main>guide</main> });",
+	].join('\n'),
 	'src/shared/chain-page.tsx': [
 		"import { eco } from '@ecopages/core';",
 		'export default eco.page({ render: () => <main>chain</main> });',
@@ -129,6 +135,7 @@ const symlinks: Record<string, string> = {
 	'src/includes/html.tsx': '../shell/frame.tsx',
 	'src/pages/linked.tsx': '../shared/linked-page.tsx',
 	'src/components': 'shared/components',
+	'src/pages/guide': '../shared/guide',
 	'src/links/chain-hop.tsx': '../shared/chain-page.tsx',
 	'src/pages/chain.tsx': '../links/chain-hop.tsx',
 };

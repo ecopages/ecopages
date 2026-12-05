@@ -11,6 +11,15 @@ export interface GlobOptions {
 	cwd?: string;
 	/** Patterns to ignore */
 	ignore?: string[];
+	/**
+	 * Follow links to folders, matching the files inside under the path through the link, as Node and Vite name a
+	 * file reached through a link.
+	 *
+	 * @remarks
+	 * A link back to a folder the walk is inside, directly or through other links, fails the glob, naming the link,
+	 * since following it would never end. Without it, a glob does not enter a linked folder.
+	 */
+	followSymlinks?: boolean;
 }
 
 /** A watched file or directory changed, or a native notification requires a root rescan. */

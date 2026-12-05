@@ -5,6 +5,7 @@ section: rendering
 order: 9
 sources:
   - packages/core/src/router/server/
+  - packages/core/src/utils/workspace-root.ts
   - packages/core/src/utils/file-roles.ts
   - packages/core/src/build/rolldown/file-role-grammar-plugin.ts
   - packages/core/src/utils/static-file-extensions.ts
@@ -40,6 +41,7 @@ sources:
 - The kind comes from the path inside the pages directory, so brackets in the project path do not make routes dynamic.
 - `utils/file-roles.ts` is the one definition of file roles: `<name>.<role>.<ext>` with `api`, `server` or `script` as the role and `.ts`, `.tsx`, `.js` or `.jsx` as the extension. `ENDPOINT_FILE_EXTENSIONS` (the `api` suffixes) is shared with config finalization, which rejects an Integration that registers any role suffix. An endpoint drops the whole marker, so `users.api.tsx` is the endpoint `/users` even when `.tsx` is a template extension.
 - The scan skips, before it matches a template extension, every `.server.*` and `.script.*` file and every file with a `_`-prefixed path segment under the pages directory (`isPrivatePath()`). They are never routes, so they can sit beside Pages. The client graph and the Rolldown browser build read the `.server` boundary from the same module (`isServerOnlyModuleSpecifier()`).
+- The scan follows links to folders (`fileSystem.glob` with `followSymlinks`), as Node and Vite identify a file by its real path: a folder link under the pages directory contributes routes exactly as if its files were there. A route's URL and `filePath` come from the link path, the way the folder appears under the pages directory, and the build keys its module by the real path, which it records in `pathKeys` ([Ledger and start](/dev/ledger-and-start#a-moved-build)), so `routes.json`, dev routing and `ecopages start` list the same routes. The real path of each folder a link leads out of the pages directory is kept (`containsRouteSource()`): the dev watcher reports a file there by its real path, so adding, editing or removing it refreshes the routes like a file in the pages directory (`isRouteSourceFile()`, `isRouteDirectoryEvent()`), and a folder outside `srcDir` is recorded as a watch path so the watcher subscribes to it. A file added there is a route without a restart.
 - An endpoint has no Integration owner, Layout or Cache Strategy, and its dynamic segments need no `acceptsParams`; it may export `paths` only when its route has a literal file extension (see Endpoint files at request time). Static expansion, the sitemap and the browser-graph prebuild read `page` routes only.
 
 Discovery fails, naming the files, when:
@@ -48,6 +50,9 @@ Discovery fails, naming the files, when:
 - a role segment sits anywhere but directly before a script extension (`card.server.kita.tsx`, `nav.script.lit.tsx`, `users.api.html`), because the file would be a server-only module or a Page of that Integration and the build will not pick one (`findMisplacedRole()`); a private file is exempt; the router checks route files, and every Rolldown build also runs `createFileRoleGrammarPlugin`, which fails any compiled module outside `node_modules` with the same rule, so `src/components/card.server.kita.tsx` fails the server and browser builds and a dev rebuild after a rename succeeds;
 - a Filesystem Route claims a path a `public/` file also holds, such as `feed.xml.api.ts` beside `public/feed.xml`; `assertNoPublicAssetClash()` checks every public file when the routes are scanned and again when a public file is added or changed in dev, and the error names both files;
 - a dynamic Page belongs to an Integration with `acceptsParams: false`, such as `[slug].html`, because HTML Pages have no `paths` source.
+- a link leads back to a folder the scan is already inside, directly or through other links, since following it would never end: ``<path> leads back to <folder>, a folder the glob is already inside, ...``;
+- one file is reached through two links, so it would serve two routes: ``<first> and <second> are one file, <real path>, reached through links, so it would serve both "<url>" and "<url>". Keep one link.`` Next fails a build on a duplicate page the same way, rather than serving both;
+- a link leads out of the pages directory to a file outside the workspace root, the nearest folder at or above the app with `pnpm-workspace.yaml`, `lerna.json` or a `package.json` that declares `workspaces` (`findWorkspaceRoot`): Ecopages routes only files inside the workspace, as the dev server serves them.
 
 ## Matching
 

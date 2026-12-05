@@ -40,6 +40,62 @@ test('NodeFileSystem.glob uses native Node glob semantics with ignore support', 
 	}
 });
 
+test('NodeFileSystem.glob follows directory links when asked, naming files by the path through the link', async () => {
+	const rootDir = path.fromNative(fs.mkdtempSync(path.join(tmpdir(), 'eco-node-fs-glob-links-')));
+	const fileSystem = new NodeFileSystem();
+	fs.mkdirSync(path.join(rootDir, 'pages'), { recursive: true });
+	fs.mkdirSync(path.join(rootDir, 'shared/inner'), { recursive: true });
+	fs.writeFileSync(path.join(rootDir, 'pages/index.ts'), '');
+	fs.writeFileSync(path.join(rootDir, 'shared/page.ts'), '');
+	fs.writeFileSync(path.join(rootDir, 'shared/inner/deep.ts'), '');
+	fs.writeFileSync(path.join(rootDir, 'shared/inner/skipped.ts'), '');
+	fs.symlinkSync('../shared', path.join(rootDir, 'pages/linked'));
+	try {
+		assert.deepEqual((await fileSystem.glob(['**/*.ts'], { cwd: path.join(rootDir, 'pages') })).sort(), [
+			'index.ts',
+		]);
+		assert.deepEqual(
+			(
+				await fileSystem.glob(['**/*.ts'], {
+					cwd: path.join(rootDir, 'pages'),
+					ignore: ['**/skipped.ts'],
+					followSymlinks: true,
+				})
+			).sort(),
+			['index.ts', 'linked/inner/deep.ts', 'linked/page.ts'],
+		);
+	} finally {
+		fs.rmSync(rootDir, { recursive: true, force: true });
+	}
+});
+
+test.each([
+	['a link to a folder it is inside', (rootDir: string) => fs.symlinkSync('..', path.join(rootDir, 'pages/up'))],
+	[
+		'two folders that link to each other',
+		(rootDir: string) => {
+			fs.mkdirSync(path.join(rootDir, 'other'));
+			fs.symlinkSync('../other', path.join(rootDir, 'pages/to-other'));
+			fs.symlinkSync('../pages', path.join(rootDir, 'other/to-pages'));
+		},
+	],
+])('NodeFileSystem.glob fails on %s when it follows links, naming the link', async (_case, link) => {
+	const rootDir = path.fromNative(fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), 'eco-node-fs-glob-loop-'))));
+	const fileSystem = new NodeFileSystem();
+	fs.mkdirSync(path.join(rootDir, 'pages'));
+	fs.writeFileSync(path.join(rootDir, 'pages/index.ts'), '');
+	link(rootDir);
+	try {
+		await expect(
+			fileSystem.glob(['**/*.ts'], { cwd: path.join(rootDir, 'pages'), followSymlinks: true }),
+		).rejects.toThrow(
+			/leads back to .*, a folder the glob is already inside, so following links there would never end\./,
+		);
+	} finally {
+		fs.rmSync(rootDir, { recursive: true, force: true });
+	}
+});
+
 test('NodeFileSystem.watch reports nested changes without initial events', async () => {
 	const testRoot = path.fromNative(fs.mkdtempSync(path.join(tmpdir(), 'eco-node-fs-watch-parent-')));
 	const rootDir = path.fromNative(fs.realpathSync(fs.mkdtempSync(path.join(testRoot, 'root-'))));

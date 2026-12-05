@@ -552,7 +552,11 @@ export class ProjectWatcher {
 	}
 
 	private isRouteDirectoryEvent(directoryPath: string): boolean {
-		return isPathInside(path.resolve(directoryPath), this.appConfig.absolutePaths.pagesDir);
+		const resolvedPath = path.resolve(directoryPath);
+		const router = requireAppRuntime(this.appConfig).router;
+		return router
+			? router.containsRouteSource(resolvedPath)
+			: isPathInside(resolvedPath, this.appConfig.absolutePaths.pagesDir);
 	}
 
 	/**

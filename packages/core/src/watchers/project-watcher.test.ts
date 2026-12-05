@@ -6,6 +6,7 @@ import { fileSystem, type FileStats, type WatchOptions } from '@ecopages/file-sy
 import { appLogger } from '../global/app-logger.ts';
 import { ProjectWatcher, type ProjectWatcherConfig } from './project-watcher';
 import type { EcoPagesAppConfig, IHmrManager } from '../config/internal-types.ts';
+import { isPathInside } from '../utils/path-containment.ts';
 import type { IClientBridge } from '../config/internal-types.ts';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import type { RouteRegistry } from '../router/server/route-registry.ts';
@@ -52,6 +53,11 @@ function stubDevServerGraph(config: EcoPagesAppConfig) {
 	const graph = { restartsOn: () => false, markDirty: vi.fn(), markPluginModulesStale: vi.fn() };
 	requireAppRuntime(config).devServerGraph = graph as never;
 	return graph;
+}
+
+/** A router stub's route ownership: the files of the pages directory, as a router with no linked folder owns. */
+function routesIn(config: EcoPagesAppConfig): (filePath: string) => boolean {
+	return (filePath) => isPathInside(path.resolve(filePath), config.absolutePaths.pagesDir);
 }
 
 describe('ProjectWatcher', () => {
@@ -455,7 +461,10 @@ describe('ProjectWatcher', () => {
 			['unlink', 0],
 		] as const)('checks a %s public file against the file routes %i times', async (event, checks) => {
 			const assertNoPublicAssetClash = vi.fn();
-			requireAppRuntime(Config).router = { assertNoPublicAssetClash } as unknown as RouteRegistry;
+			requireAppRuntime(Config).router = {
+				assertNoPublicAssetClash,
+				containsRouteSource: routesIn(Config),
+			} as unknown as RouteRegistry;
 			const publicFile = path.join(Config.absolutePaths.publicDir, 'feed.xml');
 			const { emit } = await subscribe();
 
@@ -468,11 +477,15 @@ describe('ProjectWatcher', () => {
 		test('refreshes routes before checking a public file of the same batch, so a route rename and the new file recover together', async () => {
 			vi.useFakeTimers();
 			const clashing = {
+				containsRouteSource: routesIn(Config),
 				assertNoPublicAssetClash: () => {
 					throw new Error('src/pages/feed.xml.api.ts and src/public/feed.xml both claim "/feed.xml".');
 				},
 			} as unknown as RouteRegistry;
-			const renamed = { assertNoPublicAssetClash: vi.fn() } as unknown as RouteRegistry;
+			const renamed = {
+				assertNoPublicAssetClash: vi.fn(),
+				containsRouteSource: routesIn(Config),
+			} as unknown as RouteRegistry;
 			requireAppRuntime(Config).router = clashing;
 			const refresh = vi.fn(async () => {
 				requireAppRuntime(Config).router = renamed;
@@ -498,6 +511,7 @@ describe('ProjectWatcher', () => {
 			vi.useFakeTimers();
 			Config.additionalWatchPaths = ['**/*.txt'];
 			requireAppRuntime(Config).router = {
+				containsRouteSource: routesIn(Config),
 				assertNoPublicAssetClash: () => {
 					throw new Error('src/pages/about.txt.api.ts and src/public/about.txt both claim "/about.txt".');
 				},
@@ -522,6 +536,7 @@ describe('ProjectWatcher', () => {
 			try {
 				const config = await createMockConfig(rootDir);
 				requireAppRuntime(config).router = {
+					containsRouteSource: routesIn(config),
 					assertNoPublicAssetClash: () => {
 						throw new Error('src/pages/feed.xml.api.ts and src/public/feed.xml both claim "/feed.xml".');
 					},

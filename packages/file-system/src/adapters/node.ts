@@ -11,6 +11,7 @@ import {
 	readFile as readFileAsync,
 	writeFile as writeFileAsync,
 } from 'node:fs/promises';
+import { readdirSync, realpathSync, statSync } from 'node:fs';
 import { path } from '../path.ts';
 import type { FileSystem, FileWatcher, GlobOptions, WatchOptions } from '../types.ts';
 import { BaseFileSystem } from '../utils/common.ts';
@@ -27,6 +28,53 @@ async function collectGlobMatches(pattern: string, options: GlobOptions): Promis
 	}
 
 	return matches;
+}
+
+/**
+ * The files under `cwd` that match `patterns`, entering linked folders, each named by its path relative to `cwd`
+ * through the link.
+ *
+ * @remarks
+ * Node's `fs.glob` does not enter a linked folder, so this walks the tree and matches each path as `fs.glob` matches
+ * it (`path.matchesGlob`, which also skips dot files). `ancestors` holds the real path of every folder the walk is
+ * inside, so a link back to one of them fails instead of looping.
+ */
+function collectFollowedMatches(patterns: string[], options: GlobOptions): string[] {
+	const cwd = path.resolve(options.cwd ?? path.cwd());
+	const ignore = options.ignore ?? [];
+	const matches = (relative: string, globs: string[]) => globs.some((glob) => path.matchesGlob(relative, glob));
+	const found: string[] = [];
+	const walk = (dir: string, relativeDir: string, ancestors: readonly string[]): void => {
+		for (const entry of readdirSync(dir, { withFileTypes: true })) {
+			const absolute = path.join(dir, entry.name);
+			const relative = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
+			if (matches(relative, ignore)) continue;
+			const isDirectory = entry.isSymbolicLink() ? isLinkedDirectory(absolute) : entry.isDirectory();
+			if (!isDirectory) {
+				if (matches(relative, patterns)) found.push(relative);
+				continue;
+			}
+			const real = path.fromNative(realpathSync(absolute));
+			if (ancestors.includes(real)) {
+				throw new Error(
+					`${absolute} leads back to ${real}, a folder the glob is already inside, so following links there would never end. Remove the link that closes the loop.`,
+				);
+			}
+			walk(absolute, relative, [...ancestors, real]);
+		}
+	};
+	walk(cwd, '', [path.fromNative(realpathSync(cwd))]);
+	return found;
+}
+
+/** Whether the link at `linkPath` leads to a folder; a link to nothing leads to none. */
+function isLinkedDirectory(linkPath: string): boolean {
+	try {
+		return statSync(linkPath).isDirectory();
+	} catch (error) {
+		if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return false;
+		throw error;
+	}
 }
 
 /**
@@ -67,6 +115,7 @@ export class NodeFileSystem extends BaseFileSystem implements FileSystem {
 	}
 
 	async glob(patterns: string[], options: GlobOptions = {}): Promise<string[]> {
+		if (options.followSymlinks) return collectFollowedMatches(patterns, options);
 		const files = await Promise.all(patterns.map((pattern) => collectGlobMatches(pattern, options)));
 		return Array.from(new Set(files.flat()));
 	}

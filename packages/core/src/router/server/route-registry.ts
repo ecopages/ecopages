@@ -5,6 +5,9 @@ import { loadProductionTemplateRoutes } from '../../build/production-route-list.
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type { PageParams, PageQuery } from '../../types/contracts.ts';
 import { invariant } from '../../utils/invariant.ts';
+import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { isPathInside } from '../../utils/path-containment.ts';
+import { findWorkspaceRoot } from '../../utils/workspace-root.ts';
 import { isProductionRuntime } from '../../env.ts';
 import { hasKnownStaticExtension } from '../../utils/static-file-extensions.ts';
 import {
@@ -137,6 +140,20 @@ function selectFileMatchers(matchers: readonly RouteMatcher[]): RouteMatcher[] {
 	return matchers.filter(({ claimsFileExtension }) => claimsFileExtension);
 }
 
+/**
+ * The real path of `filePath`.
+ *
+ * @remarks
+ * A file removed since the scan listed it has no real path, and is judged by the path the scan gave.
+ */
+function realPathOf(filePath: string): string {
+	try {
+		return path.fromNative(fileSystem.realpath(filePath));
+	} catch {
+		return path.resolve(filePath);
+	}
+}
+
 export class RouteRegistry {
 	private readonly fallbackOrigin: string;
 	readonly appConfig: EcoPagesAppConfig;
@@ -148,6 +165,10 @@ export class RouteRegistry {
 	private routeMatchers: RouteMatcher[] = [];
 	private fileRouteMatchers: RouteMatcher[] = [];
 	private readonly reloadListeners = new Set<() => void>();
+	/** The real workspace root, found on the first scan ({@link assertRoutedOnce}). */
+	private workspaceRoot: string | undefined;
+	/** The real paths of the folders outside the pages directory that links in it lead to ({@link containsRouteSource}). */
+	private linkedFolders: string[] = [];
 
 	constructor(options: RouteRegistryOptions) {
 		this.fallbackOrigin = options.origin;
@@ -173,6 +194,20 @@ export class RouteRegistry {
 		const resolved = path.resolve(filePath);
 		return this.templateRouteList.some(
 			(route) => route.role === 'page' && path.resolve(route.filePath) === resolved,
+		);
+	}
+
+	/**
+	 * Whether `filePath`, a path as a file watcher reports it, is in the pages directory or in a folder a link in it
+	 * leads to, so that adding, editing or removing it can change the routes.
+	 *
+	 * @remarks
+	 * A watcher reports a file of a linked folder by its real path, which lies outside the pages directory.
+	 */
+	containsRouteSource(filePath: string): boolean {
+		const resolved = path.resolve(filePath);
+		return (
+			isPathInside(resolved, this.pagesDir) || this.linkedFolders.some((folder) => isPathInside(resolved, folder))
 		);
 	}
 
@@ -418,11 +453,15 @@ export class RouteRegistry {
 			[...this.templatesExt, ...ENDPOINT_FILE_EXTENSIONS].map((ext) => `**/*${ext}`),
 			{
 				cwd: this.pagesDir,
+				followSymlinks: true,
 			},
 		);
 
 		const templateRoutes: TemplateRoute[] = [];
 		const routesByKey = new Map<string, { pathname: string; filePath: string }>();
+		const routesByRealFile = new Map<string, { pathname: string; filePath: string }>();
+		const realPagesDir = realPathOf(this.pagesDir);
+		const linkedFolders = new Set<string>();
 
 		for await (const file of scannedFiles) {
 			const classified = this.classifyRouteFile(file);
@@ -448,6 +487,8 @@ export class RouteRegistry {
 				invariant(false, `${duplicate.filePath} and ${filePath} both define ${route}. Keep one of them.`);
 			}
 			routesByKey.set(routeKey, { pathname: routePathname, filePath });
+			this.assertRoutedOnce(routesByRealFile, realPagesDir, { pathname: routePathname, filePath });
+			this.collectLinkedFolders(linkedFolders, realPagesDir, file);
 			const owner =
 				role === 'page' && kind !== 'exact'
 					? findIntegrationForFile(this.appConfig.integrations, filePath)
@@ -466,6 +507,7 @@ export class RouteRegistry {
 			});
 		}
 
+		this.useLinkedFolders([...linkedFolders]);
 		return templateRoutes.sort((left, right) => {
 			const priorityDifference = ROUTE_PRIORITY[left.kind] - ROUTE_PRIORITY[right.kind];
 			if (priorityDifference !== 0) {
@@ -486,6 +528,63 @@ export class RouteRegistry {
 
 			return left.pathname.localeCompare(right.pathname);
 		});
+	}
+
+	/**
+	 * Fails when the route file at `route.filePath` is a file outside the workspace, or a file another route reached
+	 * through a link.
+	 *
+	 * @remarks
+	 * A file is identified by its real path, as Node and Vite identify it, so a linked folder under the pages
+	 * directory routes its files under the link path, and the build keys their modules by the real one
+	 * (`SourceKeys.pathKeys`). A link out of the pages directory routes only files inside the workspace, the rule the dev
+	 * server serves files by (`findWorkspaceRoot`). One file reached through two links would serve two routes, which fails as two files of one
+	 * route do.
+	 */
+	private assertRoutedOnce(
+		routesByRealFile: Map<string, { pathname: string; filePath: string }>,
+		realPagesDir: string,
+		route: { pathname: string; filePath: string },
+	): void {
+		const realFile = realPathOf(route.filePath);
+		if (!isPathInside(realFile, realPagesDir)) {
+			const workspaceRoot = (this.workspaceRoot ??= findWorkspaceRoot(this.appConfig.rootDir));
+			invariant(
+				isPathInside(realFile, workspaceRoot),
+				`${route.filePath} leads to ${realFile}, outside the workspace root ${workspaceRoot}: the nearest folder at or above the app with pnpm-workspace.yaml, lerna.json or a package.json that declares workspaces. Ecopages routes only files inside the workspace, as the dev server serves them. Move the folder into the workspace, or remove the link.`,
+			);
+		}
+		const other = routesByRealFile.get(realFile);
+		invariant(
+			other === undefined,
+			`${other?.filePath} and ${route.filePath} are one file, ${realFile}, reached through links, so it would serve both "${other?.pathname}" and "${route.pathname}". Keep one link.`,
+		);
+		routesByRealFile.set(realFile, route);
+	}
+
+	/**
+	 * Adds the real path of every link on the way from the pages directory to `file`, relative to it, when the file
+	 * lies outside the pages directory.
+	 */
+	private collectLinkedFolders(linkedFolders: Set<string>, realPagesDir: string, file: string): void {
+		if (isPathInside(realPathOf(path.join(this.pagesDir, file)), realPagesDir)) return;
+		const segments = file.split('/').slice(0, -1);
+		for (let depth = 1; depth <= segments.length; depth += 1) {
+			const folder = path.join(this.pagesDir, ...segments.slice(0, depth));
+			if (fileSystem.lstat(folder).isSymbolicLink) linkedFolders.add(realPathOf(folder));
+		}
+	}
+
+	/**
+	 * @remarks
+	 * The watcher watches the source directory, and a linked folder outside it only once recorded, so each is recorded
+	 * as a watch path: a file added there then refreshes the routes in `ecopages dev` without a restart.
+	 */
+	private useLinkedFolders(linkedFolders: string[]): void {
+		this.linkedFolders = linkedFolders;
+		if (linkedFolders.length === 0) return;
+		const { buildInputIndex } = requireAppRuntime(this.appConfig);
+		for (const folder of linkedFolders) buildInputIndex.recordWatchPath(folder);
 	}
 
 	/**

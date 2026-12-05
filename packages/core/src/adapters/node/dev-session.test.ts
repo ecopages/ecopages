@@ -23,7 +23,10 @@ vi.mock('../shared/hmr/hmr-manager.ts', async () => {
 		HmrManager: class {
 			constructor() {
 				const hmr = createMockHmrManager() as unknown as Record<string, unknown>;
-				hmr.ensureRuntimeReady = async () => true;
+				hmr.ensureRuntimeReady = async () => {
+					lifecycle.events.push('runtime-urls-resolved');
+					return true;
+				};
 				hmr.warmupBrowserGraph = async () => {
 					lifecycle.events.push('graph-build-started');
 					await lifecycle.graphBuilt;
@@ -104,6 +107,7 @@ describe('DevSession.start', () => {
 			'integrations-warmed',
 			'graph-build-started',
 			'graph-build-finished',
+			'runtime-urls-resolved',
 			'handlers-configured',
 		]);
 		await session.dispose();

@@ -1,17 +1,10 @@
-import type { PageHydrationOptions, PageRoot, PageStateSetter } from './page-hydration.ts';
+import { getEcoNavigationRuntime } from '@ecopages/core/client';
+import type { PageHydrationOptions, PageStateSetter } from './page-hydration.ts';
 import { readPageDataDocument } from '../page-data-reader.ts';
 import { resolvePageComponent } from './page-hydration-module.ts';
 import { refetchServerRender } from './server-document.ts';
 
-type PageWindowRuntime = {
-	navigation?: {
-		getOwnerState?: () => { owner: string };
-		reloadCurrentPage?: (options: Record<string, unknown>) => Promise<void> | void;
-	};
-	react?: { pageRoot?: PageRoot | null; mountGeneration?: number };
-};
-
-type PageWindow = Window & { __ECO_PAGES__?: PageWindowRuntime };
+import { getMountGeneration, getPageRoot } from './page-runtime.ts';
 
 /**
  * Numbers the updates so the newest one wins.
@@ -22,12 +15,8 @@ type PageWindow = Window & { __ECO_PAGES__?: PageWindowRuntime };
  */
 let latestUpdate = 0;
 
-function getRuntime(): PageWindowRuntime {
-	return ((window as PageWindow).__ECO_PAGES__ ??= {});
-}
-
 function isCurrentMountGeneration(generation: number): boolean {
-	return (getRuntime().react?.mountGeneration ?? 0) === generation;
+	return getMountGeneration() === generation;
 }
 
 /**
@@ -40,19 +29,17 @@ function haveSameLayouts(current: readonly unknown[], next: readonly unknown[]):
 
 async function applyRouterHmrUpdate<TRouter>(
 	options: PageHydrationOptions<TRouter>,
-	newUrl: string,
 	currentPage: unknown,
 	nextPage: unknown,
 ): Promise<boolean> {
-	if (!options.hasRouter || getRuntime().navigation?.getOwnerState?.().owner !== 'react-router') {
-		return false;
-	}
+	if (!options.hasRouter) return false;
+	const navigation = getEcoNavigationRuntime();
+	if (navigation.getOwnerState().owner !== 'react-router') return false;
 
 	const currentLayouts = options.hmr.getLayouts?.(currentPage) ?? [];
 	const nextLayouts = options.hmr.getLayouts?.(nextPage) ?? [];
-	await getRuntime().navigation?.reloadCurrentPage?.({
+	await navigation.reloadCurrentPage({
 		clearCache: !haveSameLayouts(currentLayouts, nextLayouts),
-		moduleUrl: newUrl,
 		source: 'react-router',
 	});
 	console.log(`[ecopages] ${options.isMdx ? 'MDX' : 'React'} component updated via router`);
@@ -83,14 +70,14 @@ async function applyDirectHmrRender<TRouter>(
 	generation: number,
 	isSuperseded: () => boolean,
 ): Promise<void> {
-	const isStale = () => !getRuntime().react?.pageRoot || !isCurrentMountGeneration(generation) || isSuperseded();
+	const isStale = () => !getPageRoot() || !isCurrentMountGeneration(generation) || isSuperseded();
 	if (isStale()) return;
 	const refetch = await refetchServerRender();
 	if (refetch.status === 'reload') {
 		window.location.reload();
 		return;
 	}
-	const activeRoot = getRuntime().react?.pageRoot;
+	const activeRoot = getPageRoot();
 	if (refetch.status !== 'applied' || !activeRoot || isStale()) return;
 	const pageData = readPageDataDocument<TRouter>(refetch.document);
 	setPageState(options, pageData, refetch.document);
@@ -117,7 +104,7 @@ export async function handlePageHmr<TRouter>(
 		const currentPage = options.Page;
 		options.Page = nextPage;
 
-		if (await applyRouterHmrUpdate(options, newUrl, currentPage, nextPage)) {
+		if (await applyRouterHmrUpdate(options, currentPage, nextPage)) {
 			return;
 		}
 

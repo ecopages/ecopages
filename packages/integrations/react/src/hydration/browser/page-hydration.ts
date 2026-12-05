@@ -30,11 +30,30 @@ export type PageReactRuntime = {
 
 export type { PageData };
 
-import type { ReactNode } from 'react';
-import { registerHmrHandler } from '@ecopages/core/client';
-import { PAGE_BOOTSTRAP_SCRIPT_ID } from '../../bundling/bootstrap-package-paths.ts';
+import { createElement, useEffect, type ReactNode } from 'react';
+import {
+	getEcoNavigationRuntime,
+	registerHmrHandler,
+	registerRerunScript,
+	setActivePageModule,
+} from '@ecopages/core/client';
+import { ECO_HYDRATED_ATTRIBUTE, PAGE_BOOTSTRAP_SCRIPT_ID } from '../../bundling/bootstrap-package-paths.ts';
+import { recordHydrationTiming, startHydrationClock } from './hydration-clock.ts';
 import { readPageDataDocument, type PageData } from '../page-data-reader.ts';
 import { resolvePageComponent } from './page-hydration-module.ts';
+import {
+	bumpMountGeneration,
+	cleanupPageRoot,
+	clearPageState,
+	getMountGeneration,
+	getPageHmr,
+	getPageRoot,
+	setCleanupPageRoot,
+	setPageHmr,
+	setPageHmrUnregister,
+	setPageRoot,
+	setPageState,
+} from './page-runtime.ts';
 
 /**
  * How a bootstrap builds the tree of the Page whose module the page data names.
@@ -70,67 +89,23 @@ export type PageHydrationOptions<TRouter = unknown> = {
 	};
 };
 
-type PageNavigationRuntime = {
-	getOwnerState?: () => { owner: string; canHandleSpaNavigation: boolean };
-	register?: (registration: { owner: string; cleanupBeforeHandoff: () => Promise<void> }) => void;
-	claimOwnership?: (owner: string) => void;
-	releaseOwnership?: (owner: string) => void;
-	reloadCurrentPage?: (options: Record<string, unknown>) => Promise<void> | void;
-};
-
-type PageWindowRuntime = {
-	navigation?: PageNavigationRuntime;
-	react?: {
-		cleanupPageRoot?: () => void;
-		pageRoot?: PageRoot | null;
-		mountGeneration?: number;
-	};
-	page?: {
-		module: string;
-		props: Record<string, unknown>;
-		tiers?: readonly Record<string, unknown>[];
-		document?: Document;
-	};
-	rerunScripts?: Record<string, () => unknown>;
-};
-
-type PageWindow = Window & {
-	__ECO_PAGES__?: PageWindowRuntime;
-	__ECO_DEV_HYDRATION_STARTED__?: number;
-	__ECO_DEV_HYDRATION_MS__?: number;
-};
-
-/** Returns and lazily initializes the shared page runtime on `window`. */
-function getRuntime(): PageWindowRuntime {
-	const pageWindow = window as PageWindow;
-	const runtime = (pageWindow.__ECO_PAGES__ ??= {});
-	runtime.react ??= {};
-	return runtime;
-}
-
-/** Records the development hydration duration when the dev marker is present. */
-function recordHydrationTiming(): void {
-	const pageWindow = window as PageWindow;
-	if (pageWindow.__ECO_DEV_HYDRATION_STARTED__ == null) return;
-	pageWindow.__ECO_DEV_HYDRATION_MS__ = Math.round(performance.now() - pageWindow.__ECO_DEV_HYDRATION_STARTED__);
-}
-
 /**
  * Publishes the current module URL and props for router/navigation consumers, and the server document `pageData`
  * was read from when it is not the live one, such as the render a direct HMR update refetched.
  */
-function setPageState(
+function publishPageState(
 	options: Pick<PageHydrationOptions, 'pageModuleUrl'>,
 	pageData: PageData,
 	serverDocument?: Document,
 ): void {
-	const runtime = getRuntime();
-	runtime.page = {
-		module: pageData.moduleUrl || options.pageModuleUrl,
+	const moduleUrl = pageData.moduleUrl || options.pageModuleUrl;
+	setActivePageModule(moduleUrl);
+	setPageState({
+		module: moduleUrl,
 		props: pageData.props,
 		...(pageData.tiers && { tiers: pageData.tiers }),
 		...(serverDocument && { document: serverDocument }),
-	};
+	});
 }
 
 /**
@@ -152,39 +127,30 @@ function unmountPageRoot(root: PageRoot | null | undefined): void {
  * Invalidates pending HMR updates, releases the page root, and hands navigation
  * ownership back to the document runtime.
  */
-function cleanupPageRoot(root: PageRoot | null): void {
-	const runtime = getRuntime();
-	if (runtime.react) {
-		runtime.react.mountGeneration = (runtime.react.mountGeneration ?? 0) + 1;
-	}
-	const activeRoot = runtime.react?.pageRoot || root;
-	runtime.react!.pageRoot = null;
-	pageHmr?.clearRootFailure();
-	runtime.navigation?.releaseOwnership?.('react-router');
-	delete runtime.page;
-	unmountPageRoot(activeRoot);
+function releasePageRoot(): void {
+	bumpMountGeneration();
+	const root = getPageRoot();
+	setPageRoot(null);
+	getPageHmr()?.clearRootFailure();
+	setPageHmrUnregister();
+	getEcoNavigationRuntime().releaseOwnership('react-router');
+	clearPageState();
+	setActivePageModule(undefined);
+	document.body.removeAttribute(ECO_HYDRATED_ATTRIBUTE);
+	unmountPageRoot(root);
 }
 
 /** Registers React Router as the page navigation owner when this page uses it. */
 function registerRouterOwnership(options: Pick<PageHydrationOptions, 'hasRouter'>): void {
 	if (!options.hasRouter) return;
-	const runtime = getRuntime();
-	const ownerState = runtime.navigation?.getOwnerState?.();
-	if (ownerState?.owner === 'react-router' && ownerState.canHandleSpaNavigation) return;
-	runtime.navigation?.register?.({
+	const navigation = getEcoNavigationRuntime();
+	const ownerState = navigation.getOwnerState();
+	if (ownerState.owner === 'react-router' && ownerState.canHandleSpaNavigation) return;
+	navigation.register({
 		owner: 'react-router',
-		cleanupBeforeHandoff: async () => cleanupPageRoot(runtime.react?.pageRoot ?? null),
+		cleanupBeforeHandoff: cleanupPageRoot,
 	});
-	runtime.navigation?.claimOwnership?.('react-router');
-}
-
-/** Removes the HMR handler of the last activated Page. */
-let unregisterPageHmr: (() => void) | undefined;
-
-/** Replaces the HMR handler of the last activated Page with `handler`, for the module at `importPath`. */
-function setPageHmrHandler(importPath: string, handler: (url: string) => Promise<void>): void {
-	unregisterPageHmr?.();
-	unregisterPageHmr = registerHmrHandler(importPath, handler);
+	navigation.claimOwnership('react-router');
 }
 
 /** Publishes the page state of a Page, from its page data and the server document that data was read from. */
@@ -211,9 +177,6 @@ export type PageHmr = {
 	clearRootFailure: () => void;
 };
 
-/** How the Pages this module activates take hot updates, once development turned them on. */
-let pageHmr: PageHmr | undefined;
-
 /**
  * Turns on hot updates for the Pages this module activates, and returns the function that turns them off.
  *
@@ -226,9 +189,12 @@ let pageHmr: PageHmr | undefined;
  * until it renders again (see `mount`).
  */
 export function enablePageHmr(hmr: PageHmr): () => void {
-	pageHmr = hmr;
+	setPageHmr(hmr);
 	return () => {
-		if (pageHmr === hmr) pageHmr = undefined;
+		if (getPageHmr() === hmr) {
+			setPageHmr();
+			setPageHmrUnregister();
+		}
 	};
 }
 
@@ -241,10 +207,15 @@ export function enablePageHmr(hmr: PageHmr): () => void {
  * Reactivation renews this binding for the new generation.
  */
 function registerHmr<TRouter>(options: PageHydrationOptions<TRouter>): void {
+	const pageHmr = getPageHmr();
 	if (!pageHmr) return;
 	const { handleUpdate } = pageHmr;
-	const generation = getRuntime().react?.mountGeneration ?? 0;
-	setPageHmrHandler(options.hmr.importPath, (newUrl) => handleUpdate(options, newUrl, generation, setPageState));
+	const generation = getMountGeneration();
+	setPageHmrUnregister(
+		registerHmrHandler(options.hmr.importPath, (newUrl) =>
+			handleUpdate(options, newUrl, generation, publishPageState),
+		),
+	);
 }
 
 /**
@@ -285,6 +256,17 @@ function logUncaughtError(error: unknown, componentStack: string | null | undefi
 }
 
 /**
+ * @remarks The Page tree's effects run first, so its router can register before the marker is visible.
+ */
+function PageCommit({ target, children }: { target: HTMLElement; children?: ReactNode }): ReactNode {
+	useEffect(() => {
+		target.setAttribute(ECO_HYDRATED_ATTRIBUTE, 'true');
+		return () => target.removeAttribute(ECO_HYDRATED_ATTRIBUTE);
+	}, [target]);
+	return children;
+}
+
+/**
  * Hydrates the page, or re-renders it when a root already exists.
  *
  * @remarks
@@ -314,38 +296,40 @@ function logUncaughtError(error: unknown, componentStack: string | null | undefi
  * calls `reportError` and logs the component stack.
  */
 function mount<TRouter>(options: PageHydrationOptions<TRouter>): void {
-	const runtime = getRuntime();
 	const pageData = readPageDataDocument<TRouter>();
-	setPageState(options, pageData);
+	publishPageState(options, pageData);
 
-	if (runtime.react?.pageRoot) {
+	const activeRoot = getPageRoot();
+	if (activeRoot) {
 		if (!options.hasRouter) {
-			runtime.react.pageRoot.render(options.createTree(options.Page, pageData));
+			activeRoot.render(options.createTree(options.Page, pageData));
 		}
 		return;
 	}
 
-	(window as PageWindow).__ECO_DEV_HYDRATION_STARTED__ = performance.now();
+	startHydrationClock();
 	const target = document.body;
 	const serverNodes = Array.from(target.childNodes);
 	const serverClones = serverNodes.map((node) => node.cloneNode(true));
 	const serverUrl = currentDocumentUrl();
 	let allowRestore = true;
-	let root: PageRoot | undefined;
 
 	const restoreServerHtml = () => {
 		if (!allowRestore || currentDocumentUrl() !== serverUrl) return;
 		allowRestore = false;
 		const addedNodes = findAddedNodes(target, serverNodes);
+		target.removeAttribute(ECO_HYDRATED_ATTRIBUTE);
+		const pageHmr = getPageHmr();
 		if (pageHmr) {
 			pageHmr.markRootFailed();
 		} else {
-			cleanupPageRoot(runtime.react?.pageRoot ?? root ?? null);
+			cleanupPageRoot();
 		}
 		restoreChildNodes(target, serverNodes, serverClones, addedNodes);
 	};
 
-	root = options.runtime.hydrateRoot(target, options.createTree(options.Page, pageData), {
+	const withCommitMarker = (children: ReactNode) => createElement(PageCommit, { target }, children);
+	const root = options.runtime.hydrateRoot(target, withCommitMarker(options.createTree(options.Page, pageData)), {
 		onRecoverableError: (error) => console.warn('[ecopages] Hydration error:', error),
 		onUncaughtError: (error, errorInfo) => {
 			reportError(error);
@@ -354,17 +338,17 @@ function mount<TRouter>(options: PageHydrationOptions<TRouter>): void {
 		},
 	});
 
-	runtime.react!.pageRoot = {
+	setPageRoot({
 		render: (tree) => {
 			allowRestore = false;
-			pageHmr?.clearRootFailure();
-			root.render(tree);
+			getPageHmr()?.clearRootFailure();
+			root.render(withCommitMarker(tree));
 		},
 		unmount: () => {
 			allowRestore = false;
 			unmountPageRoot(root);
 		},
-	};
+	});
 	recordHydrationTiming();
 }
 
@@ -372,8 +356,7 @@ function mount<TRouter>(options: PageHydrationOptions<TRouter>): void {
  * Registers the lifecycle of a loaded Page, and mounts it.
  */
 export function startPageHydration<TRouter>(options: PageHydrationOptions<TRouter>): void {
-	const runtime = getRuntime();
-	runtime.react!.cleanupPageRoot = () => cleanupPageRoot(runtime.react?.pageRoot ?? null);
+	setCleanupPageRoot(releasePageRoot);
 	registerRouterOwnership(options);
 	registerHmr(options);
 	mount(options);
@@ -419,18 +402,14 @@ async function loadPage<TRouter>(options: PageBootstrapOptions<TRouter>): Promis
  */
 export function bootPage<TRouter = unknown>(options: PageBootstrapOptions<TRouter>): void {
 	if (!document.querySelector(`script[data-eco-script-id="${PAGE_BOOTSTRAP_SCRIPT_ID}"]`)) return;
-	const runtime = getRuntime();
-	runtime.react!.pageRoot ??= null;
 
 	const activate = () => {
 		loadPage(options).then((page) => {
-			setPageState(page, readPageDataDocument());
 			startPageHydration(page);
 		}, reportBootstrapFailure);
 	};
 
-	runtime.rerunScripts ??= {};
-	runtime.rerunScripts[PAGE_BOOTSTRAP_SCRIPT_ID] = activate;
+	registerRerunScript(PAGE_BOOTSTRAP_SCRIPT_ID, activate);
 	if (document.readyState === 'loading') {
 		document.addEventListener('DOMContentLoaded', activate, { once: true });
 	} else {

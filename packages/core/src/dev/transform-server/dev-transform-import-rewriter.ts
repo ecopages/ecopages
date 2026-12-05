@@ -7,6 +7,8 @@ import {
 	projectModuleCandidates,
 	resolveProjectModulePath,
 } from '../../plugins/tsconfig-import-resolver.ts';
+import { withGraphVersion } from '../../hmr/hmr-asset-paths.ts';
+import type { ModuleVersionUse } from '../../types/dev-transform-types.ts';
 import { resolveDevTransformModuleUrl } from './dev-transform-url.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import {
@@ -20,30 +22,24 @@ import {
 } from '../../build/worker-urls.ts';
 
 /**
- * Builds a browser-importable dev-transform URL that changes when the source changes.
+ * The browser-importable dev-transform URL of a module, without the vendor graph version.
  *
  * @remarks
- * Soft HMR reloads cache-bust the active page module, but transitive layout/component
- * imports keep stable pathnames. A content hash query makes the browser ESM module map
- * treat the updated dependency as a new module without a full page reload. `moduleVersion` replaces the hash for a
- * module whose output changes without its source, such as a stylesheet whose `@import` partial changed.
+ * A transitive import keeps its pathname, so a version query makes the browser's module map treat the updated
+ * dependency as a new module without a full page reload; see {@link ModuleVersionIndex}. The browser names a module
+ * instance by its whole URL, so the parameters are always in this order: `v`, `eco-variant`, then `g`, which
+ * {@link withGraphVersion} appends. An HMR update imports the URL the server issues with the document's `g`, and the
+ * importers of the module import the same one.
  */
-function resolveVersionedDevTransformModuleUrl(
-	srcDir: string,
-	resolvedPath: string,
-	extraRoots: readonly string[] = [],
-	moduleVersion?: ModuleVersion,
-): string {
-	const baseUrl = resolveDevTransformModuleUrl(srcDir, resolvedPath, extraRoots);
-	if (!fileSystem.exists(resolvedPath)) {
-		return baseUrl;
-	}
-
-	return `${baseUrl}?v=${moduleVersion?.(resolvedPath) ?? fileSystem.hash(resolvedPath)}`;
+export function versionedDevTransformModuleUrl(baseUrl: string, version?: string, variant?: string): string {
+	const query = [version === undefined ? '' : `v=${version}`, variant ? `eco-variant=${variant}` : '']
+		.filter(Boolean)
+		.join('&');
+	return query === '' ? baseUrl : `${baseUrl}?${query}`;
 }
 
-/** The version of the module at an absolute path, or `undefined` to version it by its source hash. */
-export type ModuleVersion = (resolvedPath: string) => string | undefined;
+/** The version of the module at an absolute path that its URL names, or `undefined` for one the server has not read. */
+export type ModuleVersion = (resolvedPath: string, variant?: string) => string | undefined;
 
 type ImportEdit = {
 	start: number;
@@ -140,6 +136,8 @@ type RewriteModuleImportsOptions = {
 	extraModuleRoots?: readonly string[];
 	resolveVendorImport: (specifier: string) => Promise<VendorImport>;
 	moduleVersion?: ModuleVersion;
+	/** The vendor graph version every URL of the module is written for; see {@link withGraphVersion}. */
+	graphVersion: string;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -255,6 +253,9 @@ function resolveImportTarget(
  * Rewrites static and dynamic import specifiers and module Worker URLs to dev-transform or vendor URLs.
  *
  * @remarks
+ * Every URL names the vendor graph version it is written for, so the server can refuse a request of a document
+ * that holds files of an earlier graph instead of serving it a file of the new one.
+ *
  * The sites and their targets come from {@link readBrowserImports}. A project specifier with an `eco-variant`
  * query keeps it on its URL, so the server compiles that module variant. A Worker URL stays an argument of
  * `new URL(..., import.meta.url)`; an absolute path resolves against the page origin. A Worker URL that is not a
@@ -266,6 +267,8 @@ function resolveImportTarget(
 export async function rewriteModuleImports(options: RewriteModuleImportsOptions): Promise<{
 	code: string;
 	dependencies: string[];
+	/** The version each project module the code imports was given, by path. */
+	moduleVersions: readonly ModuleVersionUse[];
 }> {
 	const normalizedSource = path.resolve(options.sourcePath);
 	const dependencies = new Set<string>();
@@ -276,13 +279,13 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 	);
 	for (const url of unbundledWorkers) appLogger.warn(formatUnbundledWorkerWarning(url, normalizedSource));
 
-	const moduleUrl = (resolvedPath: string) =>
-		resolveVersionedDevTransformModuleUrl(
-			options.srcDir,
-			resolvedPath,
-			options.extraModuleRoots,
-			options.moduleVersion,
-		);
+	const moduleVersions: ModuleVersionUse[] = [];
+	const moduleUrl = (resolvedPath: string, variant?: string) => {
+		const version = options.moduleVersion?.(resolvedPath, variant);
+		moduleVersions.push({ path: resolvedPath, variant, version });
+		const baseUrl = resolveDevTransformModuleUrl(options.srcDir, resolvedPath, options.extraModuleRoots);
+		return withGraphVersion(versionedDevTransformModuleUrl(baseUrl, version, variant), options.graphVersion);
+	};
 	const edits: ImportEdit[] = workers.map(({ url, path: workerPath }) => {
 		dependencies.add(workerPath);
 		return { start: url.start, end: url.end, replacement: JSON.stringify(moduleUrl(workerPath)) };
@@ -292,11 +295,10 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 			if (!target) return undefined;
 			if (target.kind === 'vendor') {
 				const vendor = await options.resolveVendorImport(target.specifier);
-				return { specifier: vendor.url, commonJs: vendor.commonJs };
+				return { specifier: withGraphVersion(vendor.url, options.graphVersion), commonJs: vendor.commonJs };
 			}
 			dependencies.add(target.path);
-			const variant = target.variant ? `&eco-variant=${target.variant}` : '';
-			return { specifier: `${moduleUrl(target.path)}${variant}`, commonJs: false };
+			return { specifier: moduleUrl(target.path, target.variant), commonJs: false };
 		}),
 	);
 	for (const [index, { site }] of imports.entries()) {
@@ -330,6 +332,7 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 	return {
 		code,
 		dependencies: [...dependencies],
+		moduleVersions,
 	};
 }
 

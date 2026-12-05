@@ -18,10 +18,23 @@ export function isDevTransformModuleUrl(moduleUrl: string): boolean {
 	return stripModuleUrlQuery(moduleUrl).startsWith(`${DEV_TRANSFORM_URL_PREFIX}/`);
 }
 
+/** The query parameter that names the vendor graph version a dev module or vendor URL was written for. */
+export const GRAPH_VERSION_PARAM = 'g';
+
 /**
- * Appends a cache-busting query parameter for hot module imports.
+ * Names the vendor graph version a dev URL was written for.
+ *
+ * @remarks
+ * The dev server answers a request whose version is not the current one with `409` instead of a file of the new
+ * graph, so a document never mixes files of two graphs; see `DevTransformServer.tryHandleRequest`.
+ */
+export function withGraphVersion(url: string, graphVersion: string): string {
+	return `${url}${url.includes('?') ? '&' : '?'}${GRAPH_VERSION_PARAM}=${encodeURIComponent(graphVersion)}`;
+}
+
+/**
+ * Appends a cache-busting query parameter for the hot import of a module the dev transform server does not version.
  */
 export function withModuleCacheBust(moduleUrl: string, timestamp?: number): string {
-	const basePath = stripModuleUrlQuery(moduleUrl);
-	return `${basePath}?t=${timestamp ?? Date.now()}`;
+	return `${stripModuleUrlQuery(moduleUrl)}?t=${timestamp ?? Date.now()}`;
 }

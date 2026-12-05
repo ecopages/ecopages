@@ -86,7 +86,8 @@ function groupRouteInstancesByRenderer(
  * each planned route processes its dependencies through it, so the ledger records everything `ecopages start`
  * serves those routes with. The ledger is then written beside the server bundle, where the Lit static-render
  * worker restores it during the export. A route that fails to plan is left out and reported to `onRouteFailure`.
- * Each Integration's global scripts are resolved once, after that build, or on their own when no route is planned.
+ * Each Integration's global scripts are resolved once, after the build. With no entries, the build records
+ * the identity of the empty output set so built-in error documents also share the app's identity.
  *
  * Returns the preparation of every planned instance that runs its `props` hook, by {@link getPlannedRouteKey}, so
  * static export renders it without running its data hooks again. The caller owns the map for the build; no
@@ -110,10 +111,6 @@ export async function prebuildProductionPageBrowserGraphs(
 		if (routePlan) routePlans.push(routePlan);
 	}
 	const preparations = new Map<string, PlannedRoutePreparation>();
-	if (routePlans.length === 0) {
-		await resolveIntegrationDependencies({ appConfig });
-		return preparations;
-	}
 	await buildAppBrowserClient(appConfig, [
 		...routePlans.map(({ plan }) => plan),
 		...collectIntegrationScriptPlans(appConfig),

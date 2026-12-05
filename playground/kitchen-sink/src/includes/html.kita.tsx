@@ -18,7 +18,6 @@ const HtmlTemplate = eco.html({
 					<script data-eco-rerun="true" data-eco-script-id="theme-bootstrap">
 						{`
 							(() => {
-								const runtime = globalThis;
 								const applyTheme = (theme) => {
 									if (theme === 'dark') {
 										document.documentElement.setAttribute('data-theme', 'dark');
@@ -36,11 +35,11 @@ const HtmlTemplate = eco.html({
 									applyTheme(nextTheme);
 								};
 
-								runtime.__ecopagesThemeToggleCleanup__?.();
 								const abortController = new AbortController();
-								runtime.__ecopagesThemeToggleCleanup__ = () => {
-									abortController.abort();
-								};
+								document.addEventListener('eco:before-swap', () => abortController.abort(), {
+									once: true,
+									signal: abortController.signal,
+								});
 
 								applyTheme(resolveTheme());
 

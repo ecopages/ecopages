@@ -2,9 +2,13 @@
 	"name": "@ecopages/e2e-browser-router-app",
 	"private": true,
 	"type": "module",
+	"exports": {
+		"./broken-toolbar": "./broken-toolbar.mjs"
+	},
 	"devDependencies": {
 		"@ecopages/browser-router": "workspace:*",
 		"@ecopages/core": "workspace:*",
+		"@ecopages/dev-toolbar": "workspace:*",
 		"@ecopages/kitajs": "workspace:*",
 		"@ecopages/mdx": "workspace:*",
 		"@kitajs/html": "^4.2.13",

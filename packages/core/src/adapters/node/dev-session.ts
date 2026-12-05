@@ -1,5 +1,5 @@
 import type { IncomingMessage } from 'node:http';
-import { VENDOR_GRAPH_VERSION_PARAM } from '../../router/client/vendor-graph-version.ts';
+import { BROWSER_BUILD_PARAM } from '../../router/client/browser-build.ts';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer } from 'ws';
 import { appLogger } from '../../global/app-logger.ts';
@@ -78,7 +78,6 @@ export class DevSession {
 		const { appConfig, runtime, server, websocketHandlers } = this.options;
 		runtime.hmr = this.hmrManager;
 		this.hmrManager.setEnabled(true);
-		await this.hmrManager.ensureRuntimeReady();
 
 		attachNodeHttpWebSocketUpgrades(server, {
 			runtimeOrigin: runtime.origin,
@@ -100,6 +99,7 @@ export class DevSession {
 		});
 		await startDevWarmup({ appConfig });
 		await this.warmupBrowserGraphWhileWatching(this.watcher);
+		await this.hmrManager.ensureRuntimeReady();
 		this.options.configureResponseHandlers();
 
 		this.prewarm = startDevStaticRoutePrewarm({
@@ -180,7 +180,7 @@ export class DevSession {
 
 		this.websocketServer.handleUpgrade(request, socket, head, (ws) => {
 			this.bridge.subscribe(ws);
-			this.hmrManager.greetClient(ws, url.searchParams.get(VENDOR_GRAPH_VERSION_PARAM));
+			this.hmrManager.greetClient(ws, url.searchParams.get(BROWSER_BUILD_PARAM));
 			ws.on('close', () => this.bridge.unsubscribe(ws));
 			ws.on('error', (error) => appLogger.error('[HMR] WebSocket error:', error));
 		});

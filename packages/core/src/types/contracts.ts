@@ -348,6 +348,11 @@ export type ClientBridgeEvent = {
 	 */
 	timestamp?: number;
 	/**
+	 * For an `update` of a dev-transform module, the URL the browser imports the changed module at, without the vendor
+	 * graph version, which only the document knows. The server sets it, as the URL the importers of the module name.
+	 */
+	moduleUrl?: string;
+	/**
 	 * For an `update`, the events the client applies instead when the module cannot take the update in place:
 	 * every handler of the module declined it, or the module has none.
 	 */
@@ -525,11 +530,6 @@ export interface IHmrManager {
 	 * Gets registered dev-transform entrypoints keyed by resolved source path.
 	 */
 	getRegisteredEntrypoints(): ReadonlyMap<string, ResolvedHmrEntrypoint>;
-
-	/**
-	 * Serves a development HMR asset request when the URL matches a known HMR path.
-	 */
-	tryHandleAssetRequest(request: Request): Response | null;
 
 	/**
 	 * Loads the browser dev runtimes (the HMR client and, when configured, the Dev Toolbar client) from an
@@ -737,9 +737,8 @@ export interface ForeignChildRuntime {
  * The Integration that renders Eco Components in the browser, and what it renders in place of a Foreign Child.
  *
  * @remarks
- * Kept for compatibility: the browser `eco` factories no longer read a host from `window.__ECO_PAGES__`. They
- * render inline for every caller, and the React integration swaps a foreign-owned Component for its boundary
- * when it builds React modules.
+ * Kept for compatibility: the browser `eco` factories read no host. They render inline for every caller, and the
+ * React integration swaps a foreign-owned Component for its boundary when it builds React modules.
  */
 export interface BrowserForeignChildHost {
 	integration: string;

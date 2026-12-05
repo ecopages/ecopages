@@ -123,6 +123,13 @@ test.describe('Declared client script HMR @hmr', () => {
 	}, testInfo) => {
 		const timer = createHmrPhaseTimer(`${testInfo.project.name} :: Ecopages JSX Layout`);
 		const runtime = trackRuntimeErrors(page);
+		await page.addInitScript(() => {
+			document.addEventListener(
+				'eco:page-load',
+				() => document.documentElement.setAttribute('data-test-router-ready', ''),
+				{ once: true },
+			);
+		});
 		const hmrReady = startEcopagesHmrConnectionWatch(page);
 		await gotoPathSimple(page, '/ecopages-jsx-hmr');
 		timer.mark('navigation-ready');
@@ -130,17 +137,10 @@ test.describe('Declared client script HMR @hmr', () => {
 		timer.mark('hmr-connected');
 		await assertRegisteredHmrScript(page, 'ecopages-jsx-hmr-layout.script');
 		runtime.assertClean();
-		await expect
-			.poll(
-				() =>
-					page.evaluate(() =>
-						Boolean(
-							(window as Window & { __ecopages_browser_router__?: unknown }).__ecopages_browser_router__,
-						),
-					),
-				{ timeout: 5_000, message: 'the shared layout should start browser-router' },
-			)
-			.toBe(true);
+		await expect(page.locator('html'), 'the shared Layout should start browser-router').toHaveAttribute(
+			'data-test-router-ready',
+			'',
+		);
 		await expect(page.getByRole('heading', { name: 'Ecopages JSX HMR baseline' })).toBeVisible();
 		await expect(page.getByTestId('ecopages-jsx-hmr-layout-marker')).toHaveText('Ecopages JSX Layout baseline');
 

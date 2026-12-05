@@ -123,12 +123,16 @@ test.describe('WebMCP tools', () => {
 		await expect.poll(() => toolNames(page)).toContain('add_to_cart');
 		expect(await callTool(page, 'add_to_cart', {})).toMatchObject({ itemCount: 1 });
 
-		await page.evaluate(() =>
-			(
-				window as unknown as { __ecopages_browser_router__: { navigate(href: string): Promise<void> } }
-			).__ecopages_browser_router__.navigate('/order'),
-		);
+		const documentTimeOrigin = await page.evaluate(() => performance.timeOrigin);
+		await page.evaluate(() => {
+			const link = document.createElement('a');
+			link.href = '/order';
+			document.body.append(link);
+			link.click();
+			link.remove();
+		});
 		await expect(page.getByRole('heading', { level: 1, name: 'Your order' })).toBeVisible();
+		expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentTimeOrigin);
 
 		await expect
 			.poll(() => toolNames(page))

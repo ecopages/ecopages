@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test, expect } from '../../app-fixture';
+import { waitForHmrConnected } from '../../utils/hmr';
 import { gotoAndWait } from '../../utils/test-helpers';
 
 test.describe('HMR E2E PostCSS', () => {
@@ -11,11 +12,8 @@ test.describe('HMR E2E PostCSS', () => {
 		const title = page.locator('.postcss-title').first();
 
 		try {
-			await gotoAndWait(page, '/postcss-hmr');
+			await Promise.all([waitForHmrConnected(page), gotoAndWait(page, '/postcss-hmr')]);
 			await expect(title).toBeVisible();
-			await page.waitForFunction(
-				() => (window as Window & { __ECO_HMR_CONNECTED__?: boolean }).__ECO_HMR_CONNECTED__ === true,
-			);
 
 			const initialColor = await title.evaluate((el) => getComputedStyle(el).color);
 			expect(initialColor).toBeTruthy();
@@ -58,10 +56,7 @@ test.describe('HMR E2E PostCSS', () => {
 			);
 
 		try {
-			await gotoAndWait(page, '/postcss-hmr');
-			await page.waitForFunction(
-				() => (window as Window & { __ECO_HMR_CONNECTED__?: boolean }).__ECO_HMR_CONNECTED__ === true,
-			);
+			await Promise.all([waitForHmrConnected(page), gotoAndWait(page, '/postcss-hmr')]);
 
 			await writeFile(testCssFile, `${originalCss}\n.postcss-edited { color: red; }\n`, { flush: true });
 
@@ -94,10 +89,7 @@ test.describe('HMR E2E PostCSS', () => {
 			page.locator(`link[rel="stylesheet"][href*="postcss-twins/${twin}/style.css"]`).getAttribute('href');
 
 		try {
-			await gotoAndWait(page, '/postcss-twins');
-			await page.waitForFunction(
-				() => (window as Window & { __ECO_HMR_CONNECTED__?: boolean }).__ECO_HMR_CONNECTED__ === true,
-			);
+			await Promise.all([waitForHmrConnected(page), gotoAndWait(page, '/postcss-twins')]);
 			const otherHref = await linkHref('b');
 			expect(otherHref).not.toContain('t=');
 

@@ -35,11 +35,11 @@ describe('EcoRouter', () => {
 			it('should delegate clicks to the active runtime instead of dropping them', async () => {
 				const navigateSpy = vi.fn(async () => true);
 				fixtures.router = createRouter();
-				const unregister = getEcoNavigationRuntime(window).register({
+				const unregister = getEcoNavigationRuntime().register({
 					owner: 'react-router',
 					navigate: navigateSpy,
 				});
-				getEcoNavigationRuntime(window).claimOwnership('react-router');
+				getEcoNavigationRuntime().claimOwnership('react-router');
 				const link = createLink({ href: '/react-route', id: 'delegated-react-link' });
 				const pushStateSpy = spyPushState();
 
@@ -58,7 +58,7 @@ describe('EcoRouter', () => {
 
 			it('should keep intercepting clicks while another document owner is pending but not yet registered', async () => {
 				fixtures.router = createRouter();
-				getEcoNavigationRuntime(window).claimOwnership('react-router');
+				getEcoNavigationRuntime().claimOwnership('react-router');
 				const link = createLink({ href: '/pending-react-route', id: 'pending-react-link' });
 				const pushStateSpy = spyPushState();
 

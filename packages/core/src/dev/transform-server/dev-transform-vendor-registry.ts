@@ -6,6 +6,8 @@ import { RESOLVED_ASSETS_VENDORS_DIR } from '../../constants.ts';
 import { resolveAppBuildPlugins } from '../../build/runtime/build-request-policy.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 import type { BuildFailure, BuildResult } from '../../build/contracts/build-contracts.ts';
+import { publishedEcopagesPackageIdentityOf } from '../../build/rolldown/ecopages-packages.ts';
+import { fileFromRolldownModuleId } from '../../build/rolldown/rolldown-module-id.ts';
 import {
 	clearBarePackageResolverCaches,
 	resolveBarePackageBrowserEntry,
@@ -23,10 +25,14 @@ import {
 	RUNTIME_PIN_ENTRY_NAME,
 	RUNTIME_PIN_SPECIFIER,
 } from './dev-transform-vendor-pin.ts';
-import { createVendorResponse } from './dev-transform-vendor-response.ts';
+import { GRAPH_VERSION_PARAM, stripModuleUrlQuery } from '../../hmr/hmr-asset-paths.ts';
+import { GRAPH_VERSION_TOKEN, stampVendorOutput } from './dev-transform-vendor-stamp.ts';
+import { createOutdatedGraphResponse, createVendorResponse } from './dev-transform-vendor-response.ts';
 import { DevState } from './dev-state.ts';
 import type { VendorImport } from './dev-transform-import-rewriter.ts';
 import type { DevTransformVendorEntries } from '../../types/dev-transform-types.ts';
+import { isDevToolbarEnabled } from '../../dev-toolbar/dev-toolbar-config.ts';
+import { resolveConfiguredDevToolbarClient } from '../../dev-toolbar/dev-toolbar-package.ts';
 
 const BROWSER_FIRST_VENDOR_CONDITIONS = ['browser', 'module', 'import', 'default'] as const;
 const MODULE_FIRST_VENDOR_CONDITIONS = ['module', 'import', 'default'] as const;
@@ -43,7 +49,7 @@ const VENDOR_ENTRIES_FILE = 'dev-vendor-entries.json';
  * A file of another version is ignored, so a cache an older dev server wrote, with entries it should never have
  * recorded such as a Page's server-only imports, cannot seed failing builds on every start.
  */
-const VENDOR_ENTRIES_VERSION = 2;
+const VENDOR_ENTRIES_VERSION = 3;
 
 /** The bare subpaths of `@ecopages/core` that browser code imports, which core declares so generated modules reach them. */
 const CORE_BROWSER_SPECIFIERS = [
@@ -122,6 +128,8 @@ type VendorGraph = {
 	running?: RunningVendorGraphBuild;
 	/** Serializes the builds of the graph. */
 	queue: Promise<void>;
+	/** The files of {@link VendorGraph.current}, ready to serve at the current graph version; see {@link DevTransformVendorRegistry.stampServed}. */
+	served: Map<string, ServedOutput>;
 };
 
 type PersistedVendorEntries = {
@@ -129,10 +137,14 @@ type PersistedVendorEntries = {
 	entries: { specifier: string; resolveDir: string; conditions: VendorGraphKey }[];
 };
 
-type VendorOutputLookup = { build: VendorGraphBuild; url: string; content: string } | { error: Error } | null;
+/** A vendor output as served: its bytes after {@link stampVendorOutput} named the graph version, and their `ETag`. */
+type ServedOutput = { source: string; version: string; content: string; etag: string };
+
+type VendorOutputLookup = { graph: VendorGraph; url: string } | { error: Error } | null;
 
 const BROWSER_FIRST_PACKAGE = '@ecopages/core';
 const BROWSER_FIRST_SPECIFIER = new RegExp(`^${escapeRegExp(BROWSER_FIRST_PACKAGE)}(?:/|$)`, 'u');
+const CORE_PACKAGE = publishedEcopagesPackageIdentityOf(path.fromFileUrl(import.meta.url));
 
 function getVendorGraphKey(specifier: string): VendorGraphKey {
 	return toPackageRootSpecifier(specifier) === BROWSER_FIRST_PACKAGE ? 'browser-first' : 'module-first';
@@ -186,6 +198,13 @@ export class DevTransformVendorRegistry {
 	private readonly entriesByUrl = new Map<string, { graph: VendorGraph; entry: VendorEntry }>();
 	private readonly state: DevState;
 	private readonly warnedPackageCopies = new Set<string>();
+	private packageRoots = new Map<string, string>();
+	private toolbarEntryPath: string | undefined;
+	private toolbarGraph: VendorGraph | undefined;
+	/** Why the toolbar is unavailable from the moment conflicting roots commit until its rebuild decides. */
+	private toolbarSuspension: Error | undefined;
+	/** The package roots the last passing toolbar build reached; they are never merged into {@link packageRoots}. */
+	private toolbarRoots = new Map<string, string>();
 	private persistedContents?: string;
 	/** Identifies this registry's process, so a version from another dev process never equals one of this. */
 	private readonly instanceId = contentHash(`${process.pid}:${Date.now()}:${Math.random()}`, 8);
@@ -218,6 +237,22 @@ export class DevTransformVendorRegistry {
 			resolveFrom: path.fromFileUrl(new URL('.', import.meta.url)),
 			specifiers: CORE_BROWSER_SPECIFIERS,
 		});
+		this.registerToolbar();
+	}
+
+	/**
+	 * Registers the configured Dev Toolbar entry and gives it the toolbar role, which it keeps when an install moves it.
+	 */
+	private registerToolbar(): void {
+		if (!isDevToolbarEnabled(this.appConfig, { watch: true })) return;
+		const client = resolveConfiguredDevToolbarClient(this.appConfig);
+		if (!client) return;
+		const resolveDir = resolveDirectory(client.resolveFrom);
+		const resolved = resolveBarePackageBrowserEntry(this.appConfig.rootDir, client.specifier, resolveDir);
+		if (!resolved) return;
+		const { graph, entry } = this.addEntry(client.specifier, resolveDir, resolved.path);
+		this.toolbarEntryPath = entry.entryPath;
+		this.toolbarGraph = graph;
 	}
 
 	/**
@@ -284,15 +319,41 @@ export class DevTransformVendorRegistry {
 	 * content `ETag`, so browsers revalidate each load and get `304` while `ifNoneMatch` still matches the
 	 * in-memory output.
 	 */
-	async tryHandleVendorRequest(pathname: string, ifNoneMatch?: string | null): Promise<Response | null> {
+	async tryHandleVendorRequest(
+		pathname: string,
+		ifNoneMatch?: string | null,
+		requestedVersion?: string | null,
+	): Promise<Response | null> {
 		if (!pathname.startsWith(`/${RESOLVED_ASSETS_VENDORS_DIR}/`)) {
 			return null;
 		}
+
+		const version = this.graphVersion;
+		if (requestedVersion != null && requestedVersion !== version) {
+			return createOutdatedGraphResponse();
+		}
+
+		const response = await this.serveVendorOutput(pathname, ifNoneMatch);
+		return response && this.graphVersion !== version ? createOutdatedGraphResponse() : response;
+	}
+
+	/**
+	 * @remarks
+	 * The bytes come from the graph's {@link VendorGraph.served}, stamped once when the build committed, so a response
+	 * is a lookup and its `ETag` is the one the bytes had when they were stamped. The caller refuses the response
+	 * when the graph version moved while it waited.
+	 */
+	private async serveVendorOutput(pathname: string, ifNoneMatch?: string | null): Promise<Response | null> {
+		const suspended = this.createSuspendedToolbarResponse(pathname);
+		if (suspended) return suspended;
 
 		const found = await this.findOutput(pathname);
 		if (!found) {
 			return null;
 		}
+
+		const suspendedAfter = this.createSuspendedToolbarResponse(pathname);
+		if (suspendedAfter) return suspendedAfter;
 
 		if ('error' in found) {
 			return new Response(found.error.message, {
@@ -301,7 +362,55 @@ export class DevTransformVendorRegistry {
 			});
 		}
 
-		return createVendorResponse(found.url, found.content, ifNoneMatch);
+		const output = found.graph.served.get(found.url);
+		if (!output) return null;
+		return createVendorResponse(found.url, output.content, output.etag, ifNoneMatch);
+	}
+
+	/** The `500` the Dev Toolbar entry answers from the moment conflicting roots commit until its rebuild decides. */
+	private createSuspendedToolbarResponse(pathname: string): Response | undefined {
+		if (!this.toolbarSuspension || !this.isToolbarEntryUrl(pathname)) return undefined;
+		return new Response(this.toolbarSuspension.message, {
+			status: 500,
+			headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' },
+		});
+	}
+
+	/**
+	 * The error of the entry served at `url` in the latest committed build of its graph, when that build left the
+	 * entry out and still belongs to the current generation.
+	 *
+	 * @remarks
+	 * Read live, so it follows the graph: an entry can build at startup and fail in a later build, such as the
+	 * Dev Toolbar when an app entry reaches another copy of a package.
+	 */
+	getEntryFailure(url: string): Error | undefined {
+		const known = this.entriesByUrl.get(url);
+		if (known && known.entry.entryPath === this.toolbarEntryPath && this.toolbarSuspension) {
+			return this.toolbarSuspension;
+		}
+		return known && this.currentBuild(known.graph)?.errors.get(known.entry.entryPath);
+	}
+
+	/** The vendor URL of the Dev Toolbar entry now, which follows the entry when an install moves it. */
+	getToolbarUrl(): string | undefined {
+		const graph = this.toolbarGraph;
+		const entry = graph && this.toolbarEntryPath ? graph.entries.get(this.toolbarEntryPath) : undefined;
+		return entry?.url;
+	}
+
+	/** Whether `url` is a file of the vendor builds, an entry or a chunk. */
+	isOutputUrl(url: string): boolean {
+		return this.entriesByUrl.has(url) || this.hasBuiltOutput(url);
+	}
+
+	private hasBuiltOutput(url: string): boolean {
+		return [...this.graphs.values()].some((graph) => graph.current?.outputs.has(url));
+	}
+
+	isToolbarEntryUrl(url: string): boolean {
+		const known = this.entriesByUrl.get(url);
+		return known !== undefined && known.entry.entryPath === this.toolbarEntryPath;
 	}
 
 	/**
@@ -392,9 +501,16 @@ export class DevTransformVendorRegistry {
 	invalidateAll(): void {
 		this.state.reset();
 		clearBarePackageResolverCaches();
+		this.packageRoots.clear();
+		this.toolbarRoots = new Map();
+		this.toolbarSuspension = undefined;
+		const toolbarEntryPath = this.toolbarEntryPath;
 		for (const graph of this.graphs.values()) {
 			graph.failed.clear();
-			const previous = [...graph.entries.values()];
+			const previous = [...graph.entries.values()].filter((entry) => entry.entryPath !== toolbarEntryPath);
+			for (const entry of graph.entries.values()) {
+				if (entry.entryPath === toolbarEntryPath) this.entriesByUrl.delete(entry.url);
+			}
 			graph.entries.clear();
 			for (const entry of previous) this.entriesByUrl.delete(entry.url);
 			for (const entry of previous) {
@@ -418,6 +534,9 @@ export class DevTransformVendorRegistry {
 				}
 			}
 		}
+		this.toolbarEntryPath = undefined;
+		this.toolbarGraph = undefined;
+		this.registerToolbar();
 	}
 
 	/**
@@ -449,7 +568,7 @@ export class DevTransformVendorRegistry {
 		};
 		graph.entries.set(entryPath, entry);
 		this.entriesByUrl.set(entry.url, { graph, entry });
-		this.warnOnDuplicatePackageCopies(specifier);
+		if (!publishedEcopagesPackageIdentityOf(entryPath)) this.warnOnDuplicatePackageCopies(specifier);
 		return { graph, entry };
 	}
 
@@ -571,6 +690,7 @@ export class DevTransformVendorRegistry {
 		}
 		try {
 			this.commitBuild(graph, build);
+			this.revalidateToolbar(graph);
 		} catch (error) {
 			appLogger.error(`[dev-transform] Vendor graph update failed: ${String(error)}`);
 		} finally {
@@ -590,11 +710,46 @@ export class DevTransformVendorRegistry {
 			graph.failed.set(entryPath, error);
 		}
 		const changed = [...(previous?.outputs ?? [])].some(([url, content]) => build.outputs.get(url) !== content);
-		if (changed) {
-			this.graphChanges += 1;
-			this.onVendorGraphChange?.();
-		}
+		if (changed) this.graphChanges += 1;
+		for (const each of this.graphs.values()) this.stampServed(each);
+		if (changed) this.onVendorGraphChange?.();
 		this.persistEntries();
+	}
+
+	/**
+	 * Rebuilds the toolbar's graph when `committed` accepted a package root that the toolbar's own build conflicts
+	 * with.
+	 *
+	 * @remarks
+	 * The two graphs build in parallel, so the toolbar can pass before the other graph accepts core's copy of a
+	 * package the toolbar holds its own copy of. The toolbar never establishes a root, so the rebuild checks it
+	 * against every accepted root again and turns it off. Until that build commits the toolbar is unavailable
+	 * at once, in HTML injection and in direct requests, so no page loads the copy that just lost.
+	 */
+	private revalidateToolbar(committed: VendorGraph): void {
+		const toolbarGraph = this.toolbarGraph;
+		if (!toolbarGraph) return;
+		if (toolbarGraph === committed) {
+			if (this.toolbarSuspension && !this.findToolbarConflict()) this.toolbarSuspension = undefined;
+			return;
+		}
+		const conflict = this.findToolbarConflict();
+		if (!conflict) return;
+		this.toolbarSuspension = new Error(
+			formatVendorPrebundleError(
+				'the Dev Toolbar',
+				`Two installed copies of "${conflict.name}" were found at "${conflict.accepted}" and "${conflict.root}". Align the installed versions so dev uses one package root.`,
+			),
+		);
+		void this.scheduleBuild(toolbarGraph);
+	}
+
+	private findToolbarConflict(): { name: string; root: string; accepted: string } | undefined {
+		for (const [name, root] of this.toolbarRoots) {
+			const accepted = this.packageRoots.get(name);
+			if (accepted !== undefined && accepted !== root) return { name, root, accepted };
+		}
+		return undefined;
 	}
 
 	/**
@@ -630,43 +785,111 @@ export class DevTransformVendorRegistry {
 			this.keepLastGoodBuild(graph, { generation, entries, entryPaths, failed, error, entryErrors });
 
 		try {
-			const toBuild = entries.filter((entry) => !failed.has(entry.entryPath));
+			let toBuild = entries.filter((entry) => !failed.has(entry.entryPath));
 			if (toBuild.length === 0) {
 				return finish();
 			}
 
-			const result = await this.bundleGraph(graph, toBuild, generation);
-			if (result.success) {
-				return finish(result);
-			}
-			const graphError = createPrebundleError(describeEntries(toBuild), result);
-			if (toBuild.length === 1) {
-				return failGraph(graphError);
-			}
+			let result = await this.bundleGraph(graph, toBuild, generation);
+			if (!result.success) {
+				const graphError = createPrebundleError(describeEntries(toBuild), result);
+				if (toBuild.length === 1) return failGraph(graphError);
 
-			const isolated = await Promise.all(
-				toBuild.map(async (entry) => ({ entry, result: await this.bundleGraph(graph, [entry], generation) })),
-			);
-			const isolatedErrors = new Map<string, Error>();
-			for (const { entry, result: entryResult } of isolated) {
-				if (!entryResult.success) {
-					isolatedErrors.set(entry.entryPath, createPrebundleError(entry.specifier, entryResult));
+				const isolatedErrors = await this.findIsolatedBuildErrors(graph, toBuild, generation);
+				if (isolatedErrors.size === 0 || isolatedErrors.size === toBuild.length) {
+					return failGraph(graphError, isolatedErrors);
 				}
-			}
-			if (isolatedErrors.size === 0 || isolatedErrors.size === toBuild.length) {
-				return failGraph(graphError, isolatedErrors);
+				for (const [entryPath, error] of isolatedErrors) failed.set(entryPath, error);
+				toBuild = toBuild.filter((entry) => !failed.has(entry.entryPath));
+				result = await this.bundleGraph(graph, toBuild, generation);
 			}
 
-			for (const [entryPath, error] of isolatedErrors) failed.set(entryPath, error);
-			const remaining = toBuild.filter((entry) => !failed.has(entry.entryPath));
-			const retried = await this.bundleGraph(graph, remaining, generation);
-			if (!retried.success) {
-				return failGraph(createPrebundleError(describeEntries(remaining), retried));
+			while (result.success) {
+				const { roots, duplicates } = this.checkPackageCopies(toBuild, result);
+				if (duplicates.size === 0) {
+					const build = finish(result);
+					if (generation === this.generation) this.packageRoots = roots;
+					return build;
+				}
+				for (const [entryPath, error] of duplicates) failed.set(entryPath, error);
+				toBuild = toBuild.filter((entry) => !failed.has(entry.entryPath));
+				if (toBuild.length === 0) return finish();
+				result = await this.bundleGraph(graph, toBuild, generation);
 			}
-			return finish(retried);
+			return failGraph(createPrebundleError(describeEntries(toBuild), result));
 		} catch (error) {
 			return failGraph(error instanceof Error ? error : new Error(String(error)));
 		}
+	}
+
+	private async findIsolatedBuildErrors(
+		graph: VendorGraph,
+		entries: readonly VendorEntry[],
+		generation: number,
+	): Promise<Map<string, Error>> {
+		const failures = await Promise.all(
+			entries.map(async (entry) => {
+				const result = await this.bundleGraph(graph, [entry], generation);
+				return result.success
+					? []
+					: [[entry.entryPath, createPrebundleError(entry.specifier, result)] as const];
+			}),
+		);
+		return new Map(failures.flat());
+	}
+
+	/**
+	 * @remarks
+	 * Check each entry's resolved closure before serving it. This includes transitive imports and the core
+	 * imports rewritten to URLs in the other graph. The registry's own core is already in use by the HMR
+	 * client, so an import that resolves to another core root always fails. For other Ecopages packages,
+	 * a successful entry establishes the root shared by subsequent entries in either graph.
+	 *
+	 * The Dev Toolbar entry is checked last and never establishes a root. A copy of a package the app or an
+	 * Integration uses, whether it was built before or after the toolbar, wins over the toolbar's own copy: the
+	 * toolbar fails and stays off, and the app's entries keep working (DEV-112).
+	 */
+	private checkPackageCopies(
+		entries: readonly VendorEntry[],
+		{ dependencyGraph }: Extract<BuildResult, { success: true }>,
+	): { roots: Map<string, string>; duplicates: Map<string, Error> } {
+		const roots = new Map(this.packageRoots);
+		if (CORE_PACKAGE) roots.set(CORE_PACKAGE.name, CORE_PACKAGE.root);
+		const duplicates = new Map<string, Error>();
+		const owners = new Map<string, ReturnType<typeof publishedEcopagesPackageIdentityOf>>();
+		const ordered = [...entries].sort(
+			(a, b) => Number(a.entryPath === this.toolbarEntryPath) - Number(b.entryPath === this.toolbarEntryPath),
+		);
+		for (const { entryPath, specifier } of ordered) {
+			const entryRoots = new Map<string, string>();
+			for (const moduleId of dependencyGraph.entrypoints[entryPath] ?? [entryPath]) {
+				if (!owners.has(moduleId)) owners.set(moduleId, this.findModulePackage(moduleId));
+				const owner = owners.get(moduleId);
+				if (!owner) continue;
+				const first = roots.get(owner.name) ?? entryRoots.get(owner.name);
+				if (first && first !== owner.root) {
+					const detail = `Two installed copies of "${owner.name}" were found at "${first}" and "${owner.root}". Align the installed versions so dev uses one package root.`;
+					duplicates.set(entryPath, new Error(formatVendorPrebundleError(specifier, detail)));
+					if (entryPath === this.toolbarEntryPath) this.toolbarRoots = new Map();
+					break;
+				}
+				entryRoots.set(owner.name, owner.root);
+			}
+			if (duplicates.has(entryPath)) continue;
+			if (entryPath === this.toolbarEntryPath) {
+				this.toolbarRoots = entryRoots;
+				continue;
+			}
+			for (const [name, root] of entryRoots) roots.set(name, root);
+		}
+		return { roots, duplicates };
+	}
+
+	private findModulePackage(moduleId: string): ReturnType<typeof publishedEcopagesPackageIdentityOf> {
+		const file =
+			this.entriesByUrl.get(stripModuleUrlQuery(moduleId))?.entry.entryPath ?? fileFromRolldownModuleId(moduleId);
+		if (!file) return undefined;
+		return publishedEcopagesPackageIdentityOf(fileSystem.exists(file) ? fileSystem.realpath(file) : file);
 	}
 
 	/**
@@ -692,9 +915,10 @@ export class DevTransformVendorRegistry {
 		},
 	): VendorGraphBuild {
 		const lastGood = graph.current;
-		const outputs = lastGood?.outputs ?? new Map<string, string>();
+		const outputs = new Map(lastGood?.outputs);
 		const errors = new Map<string, Error>();
 		for (const entry of failure.entries) {
+			if (failure.failed.has(entry.entryPath)) outputs.delete(entry.url);
 			if (outputs.has(entry.url)) continue;
 			errors.set(
 				entry.entryPath,
@@ -723,7 +947,9 @@ export class DevTransformVendorRegistry {
 	 * A package such as a router imports core's browser modules. Bundled into the module-first graph, they would
 	 * be a second copy next to the browser-first one that Pages import, and would move between that graph's chunks
 	 * as other packages that import them arrive. The import becomes the entry's stable URL instead, which a browser
-	 * request then builds like any other entry.
+	 * request then builds like any other entry. The URL carries the graph version token, which
+	 * {@link DevTransformVendorRegistry.tryHandleVendorRequest} fills in when the file is served: the build output stays
+	 * the same from one graph version to the next, and the file's imports still name the version of the document.
 	 */
 	private createBrowserFirstImportsPlugin(): EcoBuildPlugin {
 		return {
@@ -736,7 +962,8 @@ export class DevTransformVendorRegistry {
 							: this.rootResolveDir;
 					const resolved = resolveBarePackageBrowserEntry(this.appConfig.rootDir, args.path, resolveDir);
 					if (!resolved) return undefined;
-					return { path: this.addEntry(args.path, resolveDir, resolved.path).entry.url, external: true };
+					const { url } = this.addEntry(args.path, resolveDir, resolved.path).entry;
+					return { path: `${url}?${GRAPH_VERSION_PARAM}=${GRAPH_VERSION_TOKEN}`, external: true };
 				});
 			},
 		};
@@ -796,6 +1023,33 @@ export class DevTransformVendorRegistry {
 		return outputs;
 	}
 
+	/**
+	 * Stamps the files of `graph`'s build with the current graph version, so each is made once per version and per
+	 * content.
+	 *
+	 * @remarks
+	 * The build output holds the graph version token of a browser-first import and relative imports of its own chunks;
+	 * see {@link stampVendorOutput}. The version is shared by every graph, so a commit that moves it stamps them all.
+	 * A file whose content and version did not change keeps its stamped bytes and `ETag`.
+	 */
+	private stampServed(graph: VendorGraph): void {
+		const version = this.graphVersion;
+		const outputs = graph.current?.outputs ?? new Map<string, string>();
+		const prefix = `/${RESOLVED_ASSETS_VENDORS_DIR}/`;
+		const files = new Set([...outputs.keys()].map((url) => url.slice(prefix.length)));
+		const served = new Map<string, ServedOutput>();
+		for (const [url, source] of outputs) {
+			const previous = graph.served.get(url);
+			if (previous && previous.version === version && previous.source === source) {
+				served.set(url, previous);
+				continue;
+			}
+			const content = stampVendorOutput(source, version, files);
+			served.set(url, { source, version, content, etag: `"${contentHash(content, 16)}"` });
+		}
+		graph.served = served;
+	}
+
 	private async findOutput(url: string): Promise<VendorOutputLookup> {
 		const built = this.findBuiltOutput(url);
 		if (built) {
@@ -809,8 +1063,7 @@ export class DevTransformVendorRegistry {
 			if (error) {
 				return { error };
 			}
-			const content = build.outputs.get(url);
-			return content === undefined ? null : { build, url, content };
+			return build.outputs.has(url) ? { graph: known.graph, url } : null;
 		}
 
 		return null;
@@ -827,9 +1080,8 @@ export class DevTransformVendorRegistry {
 		for (const graph of this.graphs.values()) {
 			const build = graph.current;
 			if (!build || (known && build.generation !== this.generation)) continue;
-			const content = build.outputs.get(url);
-			if (content !== undefined) {
-				return { build, url, content };
+			if (build.outputs.has(url)) {
+				return { graph, url };
 			}
 			const entryPath = known?.graph === graph ? known.entry.entryPath : undefined;
 			const error = entryPath && !isRetryDue(build, entryPath) ? build.errors.get(entryPath) : undefined;
@@ -905,7 +1157,7 @@ export class DevTransformVendorRegistry {
 			version: VENDOR_ENTRIES_VERSION,
 			entries: [...this.graphs.values()].flatMap((graph) =>
 				[...graph.entries.values()]
-					.filter((entry) => !graph.failed.has(entry.entryPath))
+					.filter((entry) => !graph.failed.has(entry.entryPath) && entry.entryPath !== this.toolbarEntryPath)
 					.flatMap((entry) => entry.sources.map((source) => ({ ...source, conditions: graph.key }))),
 			),
 		};
@@ -985,7 +1237,7 @@ export function resolveImporterDir(importer: string): string {
 }
 
 function createVendorGraph(key: VendorGraphKey, conditions: readonly string[]): VendorGraph {
-	return { key, conditions, entries: new Map(), failed: new Map(), queue: Promise.resolve() };
+	return { key, conditions, entries: new Map(), failed: new Map(), queue: Promise.resolve(), served: new Map() };
 }
 
 function isPersistedVendorEntries(value: unknown): value is PersistedVendorEntries {

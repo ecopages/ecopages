@@ -287,7 +287,15 @@ describe('handleFileChanges dispatch', () => {
 
 		fs.writeFileSync(direct, "import { deep } from './deep.ts';\nexport const direct = deep + 1;\n", 'utf8');
 		await manager.handleFileChanges([direct]);
-		assert.deepEqual(broadcasts, [{ type: 'update', path: outputUrl, timestamp: broadcasts[0]?.timestamp }]);
+		assert.deepEqual(broadcasts, [
+			{
+				type: 'update',
+				path: outputUrl,
+				timestamp: broadcasts[0]?.timestamp,
+				moduleUrl: `${outputUrl}?v=${broadcasts[0]?.moduleUrl?.split('?v=')[1]}`,
+			},
+		]);
+		assert.match(broadcasts[0]?.moduleUrl ?? '', /\?v=\d+$/u);
 
 		broadcasts.length = 0;
 		fs.writeFileSync(deep, 'export const deep = 2;\n', 'utf8');
@@ -382,8 +390,41 @@ describe('handleFileChanges dispatch', () => {
 		await manager.handleFileChanges([scriptPath]);
 
 		assert.equal(broadcasts.length, 1);
-		assert.deepEqual(broadcasts[0], integrationEvent);
+		assert.deepEqual(broadcasts[0], {
+			...integrationEvent,
+			moduleUrl: `${outputUrl}?v=${broadcasts[0]?.moduleUrl?.split('?v=')[1]}`,
+		});
+		assert.match(broadcasts[0]?.moduleUrl ?? '', /\?v=\d+$/u);
 		assert.equal(outputUrl, `${DEV_TRANSFORM_URL_PREFIX}/widget.script.js`);
+	});
+
+	test('names the URL its importers import on an update inside a fallback, and on none outside the dev transform', async () => {
+		const rootDir = createTempRoot('ecopages-dispatch-fallback-module-url');
+		const srcDir = path.join(rootDir, 'src');
+		fs.mkdirSync(srcDir, { recursive: true });
+		const { manager, broadcasts } = await startHmrManagerAt(rootDir, 1);
+		const scriptPath = path.join(srcDir, 'widget.script.ts');
+		fs.writeFileSync(scriptPath, 'export const widget = true;\n', 'utf8');
+		const { outputUrl } = await manager.registerScriptEntrypoint(scriptPath);
+		manager.registerStrategy(
+			new FakeHmrStrategy(HmrStrategyType.INTEGRATION, (filePath) => filePath === scriptPath, {
+				type: 'broadcast',
+				events: [
+					{
+						type: 'update',
+						path: '/assets/built/other.js',
+						timestamp: 1,
+						fallback: [{ type: 'update', path: outputUrl, timestamp: 1 }],
+					},
+				],
+			}),
+		);
+
+		await manager.handleFileChanges([scriptPath]);
+
+		const [event] = broadcasts;
+		assert.equal(event?.moduleUrl, undefined);
+		assert.match(event?.fallback?.[0]?.moduleUrl ?? '', /\/widget\.script\.js\?v=\d+$/u);
 	});
 
 	test('INTEGRATION strategy wins over DefaultHmrStrategy for matched files', async () => {

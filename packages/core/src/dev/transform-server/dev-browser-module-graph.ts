@@ -4,6 +4,7 @@ import { path } from '@ecopages/file-system/path';
 import { matchRoleSuffix } from '../../utils/file-roles.ts';
 import { readBrowserImports } from './dev-transform-import-rewriter.ts';
 import type { CompiledDevModule } from './dev-transform-bundler.ts';
+import { ModuleVersionIndex } from './dev-module-versions.ts';
 import { resolveImporterDir } from './dev-transform-vendor-registry.ts';
 import {
 	canonicalPath,
@@ -42,6 +43,8 @@ export type BrowserModule = {
 	error?: string;
 	entrySources: BrowserGraphEntrySource[];
 	children: BrowserModuleRef[];
+	/** The canonical paths of the stylesheets it imports, which no compile of the graph follows. */
+	stylesheets: string[];
 };
 
 /** What one crawl found: the modules of the closure it walked, their bare imports, and those that failed. */
@@ -96,9 +99,24 @@ export type BrowserModuleGraphOptions = {
 export class BrowserModuleGraph {
 	private readonly options: BrowserModuleGraphOptions;
 	private readonly modules = new Map<string, Promise<BrowserModule>>();
+	private readonly versions: ModuleVersionIndex;
 
 	constructor(options: BrowserModuleGraphOptions) {
 		this.options = options;
+		this.versions = new ModuleVersionIndex(options.state);
+	}
+
+	/**
+	 * The version a URL of a module names, which changes exactly when something in the module's import closure does;
+	 * see {@link ModuleVersionIndex}. `undefined` for a module the graph has not read.
+	 */
+	moduleVersion(ref: BrowserModuleRef): number | undefined {
+		return this.versions.version(browserModuleKey(ref.path, ref.variant));
+	}
+
+	/** The version a URL of a stylesheet names. */
+	stylesheetVersion(stylesheetPath: string): number {
+		return this.versions.leafVersion(canonicalPath(stylesheetPath));
 	}
 
 	/**
@@ -109,7 +127,10 @@ export class BrowserModuleGraph {
 	 * watcher reports its real path.
 	 */
 	evict(modulePath: string): void {
-		for (const key of keysOfModule(this.modules.keys(), modulePath)) this.modules.delete(key);
+		for (const key of keysOfModule(this.modules.keys(), modulePath)) {
+			this.modules.delete(key);
+			this.versions.delete(key);
+		}
 	}
 
 	isCurrent(module: BrowserModule): boolean {
@@ -186,10 +207,18 @@ export class BrowserModuleGraph {
 	private track(key: string, pending: Promise<BrowserModule>): void {
 		this.modules.set(key, pending);
 		const drop = () => {
-			if (this.modules.get(key) === pending) this.modules.delete(key);
+			if (this.modules.get(key) !== pending) return;
+			this.modules.delete(key);
+			this.versions.delete(key);
 		};
 		pending.then((module) => {
-			if (module.error !== undefined) drop();
+			if (this.modules.get(key) !== pending) return;
+			this.versions.set(key, {
+				inputs: module.inputs,
+				children: module.children.map((child) => browserModuleKey(child.path, child.variant)),
+				leaves: module.stylesheets,
+			});
+			if (module.error !== undefined) this.modules.delete(key);
 		}, drop);
 	}
 
@@ -197,7 +226,7 @@ export class BrowserModuleGraph {
 		const startedAt = this.options.state.generation;
 		const resolved = path.resolve(modulePath);
 		const own = canonicalPath(resolved);
-		const empty = { startedAt, inputs: [own], entrySources: [], children: [] };
+		const empty = { startedAt, inputs: [own], entrySources: [], children: [], stylesheets: [] };
 		const sourceHash = hashIfExists(resolved);
 		if (sourceHash === undefined) return { ...empty, sourceHash };
 		try {
@@ -206,7 +235,7 @@ export class BrowserModuleGraph {
 				return { ...empty, sourceHash, compiled: { code, inputs: [resolved], plugins: [] } };
 			}
 			const compiled = await this.options.compileModule(resolved, variant, `${startedAt}:${sourceHash}`);
-			const { entrySources, children, unresolved } = this.readImports(resolved, compiled.code);
+			const { entrySources, children, stylesheets, unresolved } = this.readImports(resolved, compiled.code);
 			return {
 				startedAt,
 				sourceHash,
@@ -218,6 +247,7 @@ export class BrowserModuleGraph {
 				compiled,
 				entrySources,
 				children,
+				stylesheets,
 			};
 		} catch (error) {
 			return { ...empty, sourceHash, error: describeError(error) };
@@ -227,19 +257,25 @@ export class BrowserModuleGraph {
 	private readImports(
 		modulePath: string,
 		code: string,
-	): { entrySources: BrowserGraphEntrySource[]; children: BrowserModuleRef[]; unresolved: readonly string[] } {
+	): {
+		entrySources: BrowserGraphEntrySource[];
+		children: BrowserModuleRef[];
+		stylesheets: string[];
+		unresolved: readonly string[];
+	} {
 		const imports = readBrowserImports(code, modulePath, this.options.projectRoot);
 		const resolveDir = resolveImporterDir(modulePath);
 		const entrySources: BrowserGraphEntrySource[] = [];
 		const children: BrowserModuleRef[] = [];
+		const stylesheets: string[] = [];
 		for (const { target } of imports.imports) {
 			if (!target) continue;
 			if (target.kind === 'vendor') entrySources.push({ specifier: target.specifier, resolveDir });
-			else if (!this.options.isStylesheet(target.path))
-				children.push({ path: target.path, variant: target.variant });
+			else if (this.options.isStylesheet(target.path)) stylesheets.push(canonicalPath(target.path));
+			else children.push({ path: target.path, variant: target.variant });
 		}
 		for (const worker of imports.workers) children.push({ path: worker.path });
-		return { entrySources, children, unresolved: imports.unresolved };
+		return { entrySources, children, stylesheets, unresolved: imports.unresolved };
 	}
 }
 

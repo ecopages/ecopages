@@ -90,7 +90,14 @@ describe('a stylesheet imported as text, through the PostCSS Processor', () => {
 		expect(pendingErrors()).toHaveLength(1);
 
 		await save(GOOD_CSS);
-		expect(broadcasts).toEqual([{ type: 'update', path: outputUrl, timestamp: expect.any(Number) }]);
+		expect(broadcasts).toEqual([
+			{
+				type: 'update',
+				path: outputUrl,
+				moduleUrl: expect.stringMatching(new RegExp(`^${outputUrl}\\?v=\\d+$`, 'u')),
+				timestamp: expect.any(Number),
+			},
+		]);
 		expect(await requestStylesheet()).toEqual({ status: 200, code: COMPILED_MODULE });
 		expect(broadcasts.some((event) => event.type === 'error')).toBe(false);
 		expect(pendingErrors()).toEqual([]);

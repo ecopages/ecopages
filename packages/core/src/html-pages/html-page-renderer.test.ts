@@ -166,6 +166,24 @@ describe('HtmlPageRenderer', () => {
 		expect(html).toContain('<meta property="og:title" content="About">');
 	});
 
+	it('stamps one authoritative browser build identity after reconciling an HTML Page head', async () => {
+		const file = write(
+			'src/pages/about.html',
+			'<head><meta content="stale" name="eco-browser-build"><title>About</title></head><main>About</main>',
+		);
+		const ledger = requireAppRuntime(appConfig).processedAssets;
+		const build = { entries: [], browserOutputs: [], browserBuildId: 'published-build' };
+		ledger.restore(build);
+
+		const result = await createRenderer().execute({ file });
+		const html = String(result.body);
+
+		expect(html).toContain('<title>About</title>');
+		expect(html.match(/<meta[^>]*name="eco-browser-build"[^>]*>/g)).toEqual([
+			'<meta name="eco-browser-build" content="published-build">',
+		]);
+	});
+
 	it('wraps the Page in <body> when a JSX shell leaves <body> to its layouts', async () => {
 		const file = write('src/pages/about.html', '<main>About</main>');
 		const BodylessShell = (async ({ children }: HtmlTemplateProps) =>

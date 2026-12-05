@@ -1,28 +1,45 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEV_TRANSFORM_URL_PREFIX } from '../hmr-asset-paths.ts';
-import { applyModuleUpdate, resolveActiveModuleUrl } from './module-update.ts';
-
-describe('resolveActiveModuleUrl', () => {
-	it('prefers the active dev transform page module', () => {
-		const moduleUrl = resolveActiveModuleUrl(
-			[`${DEV_TRANSFORM_URL_PREFIX}/components/counter.js`],
-			`${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js`,
-		);
-
-		expect(moduleUrl).toBe(`${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js`);
-	});
-
-	it('prefers the latest dev transform handler when no page module is set', () => {
-		const moduleUrl = resolveActiveModuleUrl([
-			`${DEV_TRANSFORM_URL_PREFIX}/pages/about.js`,
-			`${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js`,
-		]);
-
-		expect(moduleUrl).toBe(`${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js`);
-	});
-});
+import { applyModuleUpdate } from './module-update.ts';
 
 describe('applyModuleUpdate', () => {
+	it('names the vendor graph version of the document on the URL a handler imports', async () => {
+		const handler = vi.fn(async () => undefined);
+
+		await applyModuleUpdate(
+			`${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js`,
+			{
+				getHandlers: () => [handler],
+				reloadCurrentPage: vi.fn(async () => true),
+				importModule: vi.fn(async () => ({})),
+				waitForSettled: async () => undefined,
+				reloadPage: vi.fn(async () => undefined),
+				graphVersion: 'p.2',
+			},
+			{ moduleUrl: `${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js?v=14`, timestamp: 99 },
+		);
+
+		expect(handler).toHaveBeenCalledWith(`${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js?v=14&g=p.2`);
+	});
+
+	it('imports the URL the server issued, which the importers of the module name', async () => {
+		const handler = vi.fn(async () => undefined);
+
+		await applyModuleUpdate(
+			`${DEV_TRANSFORM_URL_PREFIX}/shared.js?v=3`,
+			{
+				getHandlers: () => [handler],
+				reloadCurrentPage: vi.fn(async () => true),
+				importModule: vi.fn(async () => ({})),
+				waitForSettled: async () => undefined,
+				reloadPage: vi.fn(async () => undefined),
+			},
+			{ moduleUrl: `${DEV_TRANSFORM_URL_PREFIX}/shared.js?v=14&eco-variant=react-boundary`, timestamp: 99 },
+		);
+
+		expect(handler).toHaveBeenCalledWith(`${DEV_TRANSFORM_URL_PREFIX}/shared.js?v=14&eco-variant=react-boundary`);
+	});
+
 	it('invokes registered handlers for dev transform modules', async () => {
 		const handler = vi.fn(async () => undefined);
 		const reloadCurrentPage = vi.fn(async () => true);
@@ -39,7 +56,7 @@ describe('applyModuleUpdate', () => {
 				waitForSettled: async () => undefined,
 				reloadPage,
 			},
-			99,
+			{ timestamp: 99 },
 		);
 
 		expect(handler).toHaveBeenCalledWith(`${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js?t=99`);
@@ -64,7 +81,7 @@ describe('applyModuleUpdate', () => {
 				waitForSettled: async () => undefined,
 				reloadPage,
 			},
-			7,
+			{ timestamp: 7 },
 		);
 
 		expect(calls).toEqual([
@@ -87,7 +104,7 @@ describe('applyModuleUpdate', () => {
 				waitForSettled: async () => undefined,
 				reloadPage,
 			},
-			1,
+			{ timestamp: 1 },
 			applyFallback,
 		);
 
@@ -108,7 +125,7 @@ describe('applyModuleUpdate', () => {
 				waitForSettled: async () => undefined,
 				reloadPage,
 			},
-			1,
+			{ timestamp: 1 },
 			applyFallback,
 		);
 
@@ -161,7 +178,7 @@ describe('applyModuleUpdate', () => {
 				waitForSettled: async () => undefined,
 				reloadPage: async () => undefined,
 			},
-			1,
+			{ timestamp: 1 },
 			applyFallback,
 		);
 
@@ -206,10 +223,7 @@ describe('applyModuleUpdate', () => {
 		});
 
 		expect(importModule).not.toHaveBeenCalled();
-		expect(reloadCurrentPage).toHaveBeenCalledWith({
-			clearCache: false,
-			moduleUrl: expect.stringContaining(`${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js?t=`),
-		});
+		expect(reloadCurrentPage).toHaveBeenCalledWith({ clearCache: false });
 	});
 
 	it('warns and reloads the page when a module update has no handler and is not dev-transform', async () => {

@@ -1,5 +1,4 @@
-import type { EcoNavigationOwner } from '@ecopages/core/client';
-import { getEcoNavigationRuntime } from '@ecopages/core/client';
+import type { EcoNavigationOwner, EcoNavigationRuntime } from '@ecopages/core/client';
 
 export type NavigationReloadDecision = { kind: 'stale' } | { kind: 'reload'; href: string } | { kind: 'aborted' };
 
@@ -9,7 +8,7 @@ export type NavigationReloadDecision = { kind: 'stale' } | { kind: 'reload'; hre
 export async function resolveNavigationReloadDecision(input: {
 	shouldCleanupCurrentOwner: boolean;
 	currentDocumentOwner: EcoNavigationOwner;
-	navigationRuntime: ReturnType<typeof getEcoNavigationRuntime>;
+	navigationRuntime: EcoNavigationRuntime;
 	isStaleNavigation: () => boolean;
 	allowFullDocumentFallback: boolean;
 	urlHref: string;

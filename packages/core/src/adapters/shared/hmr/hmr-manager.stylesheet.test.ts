@@ -61,19 +61,40 @@ describe('a stylesheet a script imports as text', () => {
 		};
 
 		await save('.card {{\n');
-		expect(broadcasts).toEqual([{ type: 'update', path: outputUrl, timestamp: expect.any(Number) }]);
+		expect(broadcasts).toEqual([
+			{
+				type: 'update',
+				path: outputUrl,
+				moduleUrl: expect.stringContaining(`${outputUrl}?v=`),
+				timestamp: expect.any(Number),
+			},
+		]);
 		expect(await requestStylesheet()).toEqual({ status: 200, code: COMPILED_MODULE });
 		expect(broadcasts.at(-1)).toMatchObject({ type: 'error', message: expect.stringContaining('Unclosed block') });
 		expect(collectPendingBuildErrors(manager)).toHaveLength(1);
 
 		await save(GOOD_CSS);
-		expect(broadcasts).toEqual([{ type: 'update', path: outputUrl, timestamp: expect.any(Number) }]);
+		expect(broadcasts).toEqual([
+			{
+				type: 'update',
+				path: outputUrl,
+				moduleUrl: expect.stringContaining(`${outputUrl}?v=`),
+				timestamp: expect.any(Number),
+			},
+		]);
 		expect(await requestStylesheet()).toEqual({ status: 200, code: COMPILED_MODULE });
 		expect(broadcasts.some((event) => event.type === 'error')).toBe(false);
 		expect(collectPendingBuildErrors(manager)).toEqual([]);
 
 		await save('.card { @apply text-red; margin: 0; }\n');
-		expect(broadcasts).toEqual([{ type: 'update', path: outputUrl, timestamp: expect.any(Number) }]);
+		expect(broadcasts).toEqual([
+			{
+				type: 'update',
+				path: outputUrl,
+				moduleUrl: expect.stringContaining(`${outputUrl}?v=`),
+				timestamp: expect.any(Number),
+			},
+		]);
 		expect(await requestStylesheet()).toEqual({
 			status: 200,
 			code: 'export default ".card { color: red; margin: 0; }\\n";\n',

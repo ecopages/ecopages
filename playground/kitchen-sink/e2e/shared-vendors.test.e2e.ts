@@ -86,7 +86,7 @@ test.describe('Shared browser vendors @content', () => {
 
 		const zodUrls = [...new Set(zodVendorRequests.map((url) => new URL(url).pathname))];
 		expect(zodUrls).toHaveLength(1);
-		expect(zodUrls[0]).toBe(zodVendorUrl);
+		expect(zodUrls[0]).toBe(new URL(zodVendorUrl, 'http://localhost').pathname);
 
 		runtime.assertClean();
 	});

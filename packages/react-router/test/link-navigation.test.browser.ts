@@ -1,3 +1,5 @@
+import { setCleanupPageRoot } from '../../integrations/react/src/hydration/browser/page-runtime.ts';
+import { getPageState } from '@ecopages/react/page-runtime';
 import { describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { createElement } from 'react';
@@ -79,7 +81,7 @@ describe('EcoRouter link navigation', () => {
 		await userEvent.click(nonLink);
 		slowFetch.resolve();
 
-		await waitUntil(() => expect(window.__ECO_PAGES__?.page?.props).toEqual({ label: 'slow' }));
+		await waitUntil(() => expect(getPageState()?.props).toEqual({ label: 'slow' }));
 		const fetchUrls = fetchSpy.mock.calls.map((call) => getRequestPath(call[0]));
 		expect(fetchUrls).not.toContain('/fast');
 		expect(ctx.container.textContent).toContain('slow');
@@ -151,7 +153,7 @@ describe('EcoRouter link navigation', () => {
 		}
 
 		slowFetch.resolve();
-		await waitUntil(() => expect(window.__ECO_PAGES__?.page?.props).toEqual({ label: 'clicked' }));
+		await waitUntil(() => expect(getPageState()?.props).toEqual({ label: 'clicked' }));
 		const fetchUrls = fetchSpy.mock.calls.map((call) => getRequestPath(call[0]));
 		expect(fetchUrls).toContain('/clicked');
 		expect(fetchUrls).not.toContain('/hovered-a');
@@ -202,11 +204,11 @@ describe('EcoRouter link navigation', () => {
 		await waitUntil(() => expect(fetchSpy).toHaveBeenCalledOnce());
 		await userEvent.click(fastLink as HTMLAnchorElement);
 
-		await waitUntil(() => expect(window.__ECO_PAGES__?.page?.props).toEqual({ label: 'fast' }));
+		await waitUntil(() => expect(getPageState()?.props).toEqual({ label: 'fast' }));
 		slowFetch.resolve(htmlPageResponse(createHtml('slow'), { status: 200 }));
 		await flushTasks();
 
-		expect(window.__ECO_PAGES__?.page?.props).toEqual({ label: 'fast' });
+		expect(getPageState()?.props).toEqual({ label: 'fast' });
 		await expect.element(page.getByTestId('page-label')).toHaveTextContent(/^fast$/);
 	});
 
@@ -218,14 +220,8 @@ describe('EcoRouter link navigation', () => {
 		const moduleUrl = new URL('./fixtures/page-from-props.tsx', import.meta.url).toString();
 		const cleanupSpy = vi.fn();
 		const handoffSpy = vi.fn(async () => true);
-		window.__ECO_PAGES__ = {
-			...window.__ECO_PAGES__,
-			react: {
-				...window.__ECO_PAGES__?.react,
-				cleanupPageRoot: cleanupSpy,
-			},
-		};
-		const unregister = getEcoNavigationRuntime(window).register({
+		setCleanupPageRoot(cleanupSpy);
+		const unregister = getEcoNavigationRuntime().register({
 			owner: 'browser-router',
 			handoffNavigation: handoffSpy,
 		});
@@ -266,7 +262,7 @@ describe('EcoRouter link navigation', () => {
 		await waitUntil(() => expect(fetchSpy).toHaveBeenCalledOnce());
 		await userEvent.click(fastLink as HTMLAnchorElement);
 
-		await waitUntil(() => expect(window.__ECO_PAGES__?.page?.props).toEqual({ label: 'fast' }));
+		await waitUntil(() => expect(getPageState()?.props).toEqual({ label: 'fast' }));
 		outsideFetch.resolve(htmlPageResponse('<html><body><main>Outside React</main></body></html>', { status: 200 }));
 		await flushTasks();
 
@@ -341,7 +337,7 @@ describe('EcoRouter link navigation', () => {
 		expect(link).not.toBeNull();
 		await userEvent.click(link as HTMLAnchorElement);
 
-		await waitUntil(() => expect(window.__ECO_PAGES__?.page?.props).toEqual({ label: 'next' }));
+		await waitUntil(() => expect(getPageState()?.props).toEqual({ label: 'next' }));
 		await expect.element(page.getByTestId('is-navigating')).toHaveTextContent('no');
 	});
 
@@ -373,7 +369,7 @@ describe('EcoRouter link navigation', () => {
 		expect(link).not.toBeNull();
 		await userEvent.click(link as HTMLAnchorElement);
 
-		await waitUntil(() => expect(window.__ECO_PAGES__?.page?.props).toEqual({ label: 'relative' }));
+		await waitUntil(() => expect(getPageState()?.props).toEqual({ label: 'relative' }));
 		expect(`${window.location.pathname}${window.location.search}`).toBe(expectedPath);
 	});
 });

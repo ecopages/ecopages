@@ -1,9 +1,14 @@
 import type { EcoBuildPlugin } from './build-types.ts';
 
+/** The version that the URL of one imported project module, in one variant, was written with, if it had one. */
+export type ModuleVersionUse = { path: string; variant?: string; version: string | undefined };
+
 export type DevTransformBundleResult = {
 	code: string;
 	/** Files whose edit invalidates the module: its imports and the files its plugins inlined. */
 	dependencies?: string[];
+	/** The version each project module the code imports was given in its URL. */
+	moduleVersions?: readonly ModuleVersionUse[];
 };
 
 /** Bare specifiers a contributor's generated browser modules import, and where they resolve from. */

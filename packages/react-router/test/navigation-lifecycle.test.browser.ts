@@ -1,8 +1,10 @@
+import { clearPageState } from '../../integrations/react/src/hydration/browser/page-runtime.ts';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ECO_NAVIGATION_LIFECYCLE_EVENTS } from '@ecopages/core/client';
+import { resetEcoNavigationRuntime } from '../../core/src/router/client/navigation-coordinator.ts';
 import { EcoRouter, PageContent } from '../src/router.ts';
 import { flushTasks } from './react-router.harness.ts';
 
@@ -44,9 +46,10 @@ describe('react-router navigation lifecycle', () => {
 
 	afterEach(() => {
 		root?.unmount();
+		resetEcoNavigationRuntime();
 		container?.remove();
 		vi.restoreAllMocks();
-		delete window.__ECO_PAGES__;
+		clearPageState();
 	});
 
 	it('dispatches lifecycle events for SPA navigation', async () => {

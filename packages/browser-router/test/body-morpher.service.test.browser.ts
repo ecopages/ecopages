@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { registerRerunScript } from '@ecopages/core/client';
 import {
 	activatePreparedNavigationScripts,
 	prepareNavigationHead,
@@ -322,18 +323,7 @@ describe('morphBody service behavior', () => {
 		const rerun = vi.fn();
 		const observedSrcs: string[] = [];
 		const originalAppendChild = document.head.appendChild.bind(document.head);
-		const runtimeWindow = window as Window &
-			typeof globalThis & {
-				__ECO_PAGES__?: {
-					rerunScripts?: Record<string, () => void>;
-				};
-			};
-
-		runtimeWindow.__ECO_PAGES__ = {
-			rerunScripts: {
-				counter: rerun,
-			},
-		};
+		const unregister = registerRerunScript('counter', rerun);
 
 		document.head.appendChild = ((node: Node) => {
 			if (node instanceof HTMLScriptElement && (node.getAttribute('src') ?? '').includes('/assets/counter.js')) {
@@ -360,7 +350,7 @@ describe('morphBody service behavior', () => {
 			flushScripts(headUpdate2);
 		} finally {
 			document.head.appendChild = originalAppendChild;
-			delete runtimeWindow.__ECO_PAGES__;
+			unregister();
 		}
 
 		expect(rerun).toHaveBeenCalledTimes(2);

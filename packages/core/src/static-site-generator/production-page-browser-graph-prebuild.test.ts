@@ -194,7 +194,7 @@ test('prebuildProductionPageBrowserGraphs writes the ledger once every planned r
 	assert.ok(ledger.entries.some((entry) => entry.asset.filepath === 'dist/client/assets/page.css'));
 });
 
-test('prebuildProductionPageBrowserGraphs builds nothing when no route could be planned, and still resolves global scripts', async () => {
+test('prebuildProductionPageBrowserGraphs records the browser build when no route could be planned', async () => {
 	const appConfig = await createAppConfig();
 	const routeFile = path.join(appConfig.rootDir, 'pages/[slug].tsx');
 	const renderer = { planProductionRoutes: vi.fn(async () => undefined) };
@@ -206,8 +206,8 @@ test('prebuildProductionPageBrowserGraphs builds nothing when no route could be 
 	});
 
 	assert.equal(renderer.planProductionRoutes.mock.calls.length, 1);
-	assert.equal(buildAppBrowserClientMock.mock.calls.length, 0);
-	assert.equal(existsSync(ledgerPath(appConfig)), false);
+	assert.deepEqual(buildAppBrowserClientMock.mock.calls, [[appConfig, []]]);
+	assert.equal(existsSync(ledgerPath(appConfig)), true);
 	assert.deepEqual(events, ['resolve']);
 });
 

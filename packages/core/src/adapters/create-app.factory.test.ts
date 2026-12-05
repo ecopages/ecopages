@@ -111,6 +111,7 @@ describe('createApp initialization', () => {
 		});
 		registerPreparedServerGraphApp(graphDir, prepared);
 		const previousArgv = process.argv;
+		vi.stubEnv('NODE_ENV', process.env.NODE_ENV);
 		process.argv = ['node', 'app.mjs', '--dev'];
 
 		try {
@@ -123,6 +124,7 @@ describe('createApp initialization', () => {
 			expect(peekPreparedServerGraphApp(graphDir)).toBeUndefined();
 		} finally {
 			process.argv = previousArgv;
+			vi.unstubAllEnvs();
 			takePreparedServerGraphApp(graphDir);
 		}
 	});
@@ -134,11 +136,13 @@ describe('createApp initialization', () => {
 		const appConfig = await finalizeEcoPagesConfig({ rootDir });
 		const location = { url: path.toFileUrl(path.join(rootDir, '.eco/server-graph/unprepared')).href };
 		const previousArgv = process.argv;
+		vi.stubEnv('NODE_ENV', process.env.NODE_ENV);
 		process.argv = ['node', 'app.mjs', '--dev'];
 		try {
 			await expect(createAppFromServerGraph(location, { appConfig })).rejects.toThrow('run ecopages dev');
 		} finally {
 			process.argv = previousArgv;
+			vi.unstubAllEnvs();
 		}
 	});
 

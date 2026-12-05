@@ -12,7 +12,6 @@ import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { AssetDefinition } from './asset-processing-service/assets.types.ts';
 import { ProcessedAssetLedger } from './asset-processing-service/processed-asset-ledger.ts';
 import { prepareAssetDependencies } from './asset-processing-service/asset-processing.service.ts';
-import type { AppRuntime } from '../config/assembly/app-runtime.ts';
 
 const { bundleGroupedEntries, setPrebuiltUrls, htmlScriptPath } = vi.hoisted(() => ({
 	bundleGroupedEntries: vi.fn(),
@@ -37,7 +36,7 @@ vi.mock('../html-pages/html-page-module-scripts.ts', () => ({
 }));
 
 import { buildAppBrowserClient } from './app-browser-client-build.ts';
-import { createSourceKeysRuntime } from '../__fixtures__/runtime/source-keys-runtime.ts';
+import { createPartialAppConfig, createSourceKeysRuntime } from '../__fixtures__/runtime/source-keys-runtime.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 
 function required<T>(value: T | undefined): T {
@@ -91,9 +90,7 @@ function createGroupedIntegration(name: string, bundleId: string) {
 }
 
 function createTestAppConfig(rootDir: string): EcoPagesAppConfig {
-	return {
-		rootDir,
-		appRuntime: createSourceKeysRuntime(rootDir) as unknown as AppRuntime,
+	return createPartialAppConfig(rootDir, {
 		integrations: [
 			createGroupedIntegration('ecopages-jsx', 'jsx-page'),
 			createGroupedIntegration('lit', 'lit-page'),
@@ -105,7 +102,7 @@ function createTestAppConfig(rootDir: string): EcoPagesAppConfig {
 			distDir: path.join(rootDir, 'dist', 'client'),
 			workDir: path.join(rootDir, '.eco'),
 		},
-	} as unknown as EcoPagesAppConfig;
+	});
 }
 
 type PlannedRoute = {

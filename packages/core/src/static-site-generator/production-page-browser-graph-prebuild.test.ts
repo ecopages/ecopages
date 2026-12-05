@@ -284,6 +284,27 @@ test('restoreProductionBrowserBuild refuses a ledger in an earlier format and as
 	);
 });
 
+test('restoreProductionBrowserBuild hands start the declared keys the build could not join, which it then reads', async () => {
+	const appConfig = await createAppConfig();
+	const root = path.fromNative(realpathSync(appConfig.rootDir));
+	writeFile(path.join(root, 'node_modules/kit/package.json'), JSON.stringify({ name: 'kit', version: '1.0.0' }));
+	writeFile(path.join(root, 'node_modules/kit/card.css'));
+	const declared = requireAppRuntime(appConfig).sourceKeys.declared(
+		'src/components',
+		'../../node_modules/kit/card.css',
+	);
+	writeProductionAssetLedger(appConfig, new Map());
+	rmSync(path.join(root, 'node_modules'), { recursive: true, force: true });
+	const runtimeAppConfig = await createAppConfig(appConfig.rootDir);
+
+	assert.equal(await restoreProductionBrowserBuild(runtimeAppConfig, { seal: true }), true);
+	assert.equal(declared, 'package:kit@1.0.0/card.css');
+	assert.equal(
+		requireAppRuntime(runtimeAppConfig).sourceKeys.declared('src/components', '../../node_modules/kit/card.css'),
+		declared,
+	);
+});
+
 test('restoreProductionBrowserBuild leaves the ledger open for the Lit static-render worker', async () => {
 	const appConfig = await createAppConfig();
 	writeProductionAssetLedger(appConfig, new Map());

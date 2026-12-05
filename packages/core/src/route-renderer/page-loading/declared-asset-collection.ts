@@ -3,7 +3,7 @@ import type { AssetDefinition } from '../../assets/asset-processing-service/inde
 import { AssetFactory } from '../../assets/asset-processing-service/index.ts';
 import { path } from '@ecopages/file-system/path';
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
-import { joinSourceKey, type SourceKeys } from '../../utils/source-key.ts';
+import type { SourceKeys } from '../../utils/source-key.ts';
 
 /** One declared stylesheet or eager script, with the key that dedupes it within a collection pass. */
 export type DeclaredAsset = { kind: 'stylesheet' | 'script'; key: string; asset: AssetDefinition };
@@ -23,13 +23,11 @@ type DeclareAssetEntriesOptions = {
  * The source key of a path a component declares, relative to the component's folder `componentDir` (a key).
  *
  * @remarks
- * A path inside the app root or the component's package is joined to the key and touches no file, so a start that
- * does not hold the package keys it as the build did. A path that climbs out of both, or an absolute one, is keyed
- * from its file, which only a process that holds it can do.
+ * A relative path is keyed by {@link SourceKeys.declared}, which a sealed start answers from the build's record
+ * without touching a file. An absolute path is keyed from its file.
  */
 export function resolveDeclaredKey(keys: SourceKeys, componentDir: string, pathUrl: string): string {
-	if (path.isAbsolute(pathUrl)) return keys.key(pathUrl);
-	return joinSourceKey(componentDir, pathUrl) ?? keys.key(path.join(keys.resolve(componentDir), pathUrl));
+	return path.isAbsolute(pathUrl) ? keys.key(pathUrl) : keys.declared(componentDir, pathUrl);
 }
 
 /** Script attributes a declared module script gets unless it overrides them. */

@@ -19,11 +19,10 @@ import { packagePageDependencies } from './page-dependency-bundling.ts';
 import { deduplicateAssetDependencies } from '../../assets/asset-processing-service/asset-dependency-keys.ts';
 import { bindComponentIdentity } from '../../eco/component-identity.ts';
 import { SourceKeys } from '../../utils/source-key.ts';
-import { createSourceKeysRuntime } from '../../__fixtures__/runtime/source-keys-runtime.ts';
+import { createPartialAppConfig } from '../../__fixtures__/runtime/source-keys-runtime.ts';
 
 describe('DependencyResolverService', () => {
-	const configAt = (rootDir: string) =>
-		({ rootDir, srcDir: rootDir, appRuntime: createSourceKeysRuntime(rootDir) }) as unknown as EcoPagesAppConfig;
+	const configAt = (rootDir: string) => createPartialAppConfig(rootDir, { srcDir: rootDir });
 	const appConfig = configAt(path.resolve('/app'));
 
 	it('should resolve dependency and lazy script paths', () => {

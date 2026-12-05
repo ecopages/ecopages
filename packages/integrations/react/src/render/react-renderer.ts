@@ -543,7 +543,9 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 
 			const isMdx = this.pageModuleService.isMdxFile(pagePath);
 
-			const dependencies = await this.hydrationAssetService.createPageBrowserGraphDependencies(pagePath);
+			const dependencies = await this.hydrationAssetService.createPageBrowserGraphDependencies(
+				getComponentIdentity(pageModule.default)?.file ?? pagePath,
+			);
 			if (!isMdx) return { dependencies };
 			return {
 				dependencies,

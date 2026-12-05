@@ -14,6 +14,7 @@ import { Processor } from './processor.ts';
 import { getPluginTransform } from '../__fixtures__/build/transform-plugin.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { SourceKeys } from '../utils/source-key.ts';
+import { createPartialAppConfig } from '../__fixtures__/runtime/source-keys-runtime.ts';
 
 const roots: string[] = [];
 const DISCOVERED_COMPONENT = /components: \(\) => \[\w/;
@@ -734,12 +735,10 @@ export const Button = eco.component({ render: () => '' });`,
 			const run = getPluginTransform(
 				createEcoComponentMetaPlugin({
 					environment: 'server',
-					config: {
-						rootDir: root,
-						appRuntime: { sourceKeys: new SourceKeys(root) },
+					config: createPartialAppConfig(root, {
 						integrations: [{ name: 'lit', extensions: ['.ts'] }],
 						processors: new Map([['scoping', scoping]]),
-					} as unknown as EcoPagesAppConfig,
+					}),
 				}),
 			);
 			const kept = run.transform(
@@ -753,11 +752,7 @@ export const Button = eco.component({ render: () => '' });`,
 			const { root, file } = plainFixture();
 			const plugin = createEcoComponentMetaPlugin({
 				environment: 'server',
-				config: {
-					rootDir: root,
-					appRuntime: { sourceKeys: new SourceKeys(root) },
-					integrations: [{ name: 'lit', extensions: ['.ts'] }],
-				} as unknown as EcoPagesAppConfig,
+				config: createPartialAppConfig(root, { integrations: [{ name: 'lit', extensions: ['.ts'] }] }),
 			});
 			const read = (name: string) => fileSystem.readFileSync(path.join(root, name));
 			const build = () => {
@@ -898,11 +893,7 @@ export const Button = eco.component({ render: () => '' });`,
 				'card.ts',
 				`import './card.css';\nimport { Icon } from './icon';\nexport function Card() { return Icon({}); }`,
 			);
-			const config = {
-				rootDir: root,
-				appRuntime: { sourceKeys: new SourceKeys(root) },
-				integrations: [{ name: 'lit', extensions: ['.ts'] }],
-			} as unknown as EcoPagesAppConfig;
+			const config = createPartialAppConfig(root, { integrations: [{ name: 'lit', extensions: ['.ts'] }] });
 			const badge = (environment: 'server' | 'browser') => {
 				const result = getPluginTransform(createEcoComponentMetaPlugin({ config, environment })).transform(
 					fileSystem.readFileSync(path.join(root, 'badge.ts')),

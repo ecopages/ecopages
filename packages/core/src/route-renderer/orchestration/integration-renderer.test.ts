@@ -1064,6 +1064,18 @@ describe('IntegrationRenderer', () => {
 			const viewFile = path.resolve('/app/views/fragment.tsx');
 			expect(staticFilesOf(renders, viewFile)).toEqual([viewFile]);
 		});
+
+		it('records a partial explicit view of a package this process never compiled under its key, with no file', async () => {
+			const { renderer, renders } = createRecordingRenderer(true);
+			const View = (() => '<div>fragment</div>') as EcoComponent<Record<string, never>>;
+			const viewKey = 'package:ui@1.0.0/src/fragment.tsx';
+			View.config = { identity: { id: 'view', file: viewKey, integration: 'test-renderer' } };
+
+			await renderer.renderExplicitView(View, {}, { partial: true });
+
+			expect(renders.rendered(viewKey)).toBe(true);
+			expect(staticFilesOf(renders, viewKey)).toEqual([undefined]);
+		});
 	});
 
 	it('keeps a separate client plan for each finished route render and an explicit view', async () => {

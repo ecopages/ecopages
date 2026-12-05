@@ -151,7 +151,7 @@ function collectIntegrationScriptPlans(appConfig: EcoPagesAppConfig): GroupedGra
  * @remarks
  * Rendering then resolves every script that build bundled through the ledger. With `seal`, as `ecopages start` from
  * a complete `dist/` restores it, a missing ledger is an error. Every dependency then resolves through the ledger,
- * one it does not record is an error, and start compiles and writes nothing. The Lit static-render worker restores without sealing: it renders
+ * one it does not record is an error, declared paths are keyed from the build's record (`SourceKeys.sealDeclaredKeys`), and start compiles and writes nothing. The Lit static-render worker restores without sealing: it renders
  * during the build, which still processes what the ledger does not yet record. It resolves no Integration global
  * scripts: the caller resolves them after it, whether or not a ledger was restored.
  */
@@ -167,6 +167,10 @@ export async function restoreProductionBrowserBuild(
 		return false;
 	}
 	restorePrebuiltHtmlPageModuleScriptUrls(appConfig, restored.htmlPageModuleScriptUrls);
-	if (options.seal) requireAppRuntime(appConfig).processedAssets.seal();
+	if (options.seal) {
+		const runtime = requireAppRuntime(appConfig);
+		runtime.processedAssets.seal();
+		runtime.sourceKeys.sealDeclaredKeys(restored.declaredKeys);
+	}
 	return true;
 }

@@ -26,6 +26,8 @@ export type ProductionAssetLedgerFile = SerializedProcessedAssetLedger & {
 	version: 7;
 	buildId: string;
 	htmlPageModuleScriptUrls: Record<string, string>;
+	/** The declared keys key arithmetic would not give (`SourceKeys.declaredKeys`), so a sealed start reads no file. */
+	declaredKeys: Record<string, Record<string, string>>;
 };
 
 function getLedgerPath(appConfig: EcoPagesAppConfig): string {
@@ -54,6 +56,7 @@ export function writeProductionAssetLedger(
 				.map(([filePath, url]) => [runtime.sourceKeys.key(filePath), url] as const)
 				.sort(([left], [right]) => left.localeCompare(right)),
 		),
+		declaredKeys: sortRecord(runtime.sourceKeys.declaredKeys(), sortRecord),
 	};
 	const ledgerPath = getLedgerPath(appConfig);
 	fileSystem.ensureDir(path.dirname(ledgerPath));
@@ -63,6 +66,14 @@ export function writeProductionAssetLedger(
 /** Removes the file a previous build wrote, so a failed build cannot leave it for `ecopages start`. */
 export function clearProductionAssetLedger(appConfig: EcoPagesAppConfig): void {
 	fileSystem.remove(getLedgerPath(appConfig));
+}
+
+function sortRecord<T>(record: Record<string, T>, sortValue: (value: T) => T = (value) => value): Record<string, T> {
+	return Object.fromEntries(
+		Object.entries(record)
+			.sort(([left], [right]) => left.localeCompare(right))
+			.map(([key, value]) => [key, sortValue(value)]),
+	);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -84,7 +95,11 @@ function isLedgerFile(value: unknown): value is ProductionAssetLedgerFile {
 		(value.shells === undefined ||
 			(isRecord(value.shells) && Object.values(value.shells).every((assets) => Array.isArray(assets)))) &&
 		isRecord(value.htmlPageModuleScriptUrls) &&
-		Object.values(value.htmlPageModuleScriptUrls).every((url) => typeof url === 'string')
+		Object.values(value.htmlPageModuleScriptUrls).every((url) => typeof url === 'string') &&
+		isRecord(value.declaredKeys) &&
+		Object.values(value.declaredKeys).every(
+			(declared) => isRecord(declared) && Object.values(declared).every((key) => typeof key === 'string'),
+		)
 	);
 }
 
@@ -131,14 +146,17 @@ function assertOutputsExist(appConfig: EcoPagesAppConfig, ledger: ProductionAsse
  *
  * @remarks
  * Once restored, asset processing serves every script the app-wide browser build bundled from its emitted
- * output. Returns the HTML module-script URLs, by source key.
+ * output. Returns the HTML module-script URLs, by source key, and the declared keys the build recorded.
  */
 export function restoreProductionAssetLedger(
 	appConfig: EcoPagesAppConfig,
-): { htmlPageModuleScriptUrls: Map<string, string> } | undefined {
+): (Pick<ProductionAssetLedgerFile, 'declaredKeys'> & { htmlPageModuleScriptUrls: Map<string, string> }) | undefined {
 	const ledger = readProductionAssetLedger(appConfig);
 	if (!ledger) return undefined;
 	assertOutputsExist(appConfig, ledger);
 	requireAppRuntime(appConfig).processedAssets.restore(ledger);
-	return { htmlPageModuleScriptUrls: new Map(Object.entries(ledger.htmlPageModuleScriptUrls)) };
+	return {
+		htmlPageModuleScriptUrls: new Map(Object.entries(ledger.htmlPageModuleScriptUrls)),
+		declaredKeys: ledger.declaredKeys,
+	};
 }

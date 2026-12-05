@@ -1268,9 +1268,12 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	}
 
 	/**
-	 * Records the Components a render of the route or view at `file` showed as static HTML, with their files resolved
-	 * against `rootDir`, or `null` when it rendered in another thread, where planning reads them
+	 * Records the Components a render of the route or view at `file` showed as static HTML, with their files located
+	 * ({@link SourceKeys.locate}), or `null` when it rendered in another thread, where planning reads them
 	 * (`StaticComponentRenders`).
+	 *
+	 * @remarks
+	 * A Component of a package this process never compiled has no file here, and no edit reaches it.
 	 */
 	private recordStaticComponentRenders(
 		file: string,
@@ -1282,7 +1285,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			renders &&
 				[...renders.values()].map((render) => ({
 					integrationName: render.integrationName,
-					componentFile: render.componentFile && sourceKeys.resolve(render.componentFile),
+					componentFile: render.componentFile && sourceKeys.locate(render.componentFile),
 				})),
 		);
 	}
@@ -1333,20 +1336,19 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		return this.createHtmlResponse(result.body as BodyInit, ctx);
 	}
 
-	/** The file an explicit view renders as: the one the caller names, its identity file, or a synthetic key. */
 	/**
+	 * The file an explicit view renders as: the one the caller names, its identity file, or a synthetic key for a view
+	 * without one.
+	 *
 	 * @remarks
-	 * A view of a package `ecopages start` does not hold, which it never compiled, has no file there
-	 * ({@link SourceKeys.locate}), so it takes the synthetic key of a view without one.
+	 * A view of a package this process never compiled, as in `ecopages start`, has no file here
+	 * ({@link SourceKeys.locate}), so it renders as its source key, the name the build gave it.
 	 */
 	private resolveExplicitViewFile<P>(view: EcoComponent<P>, ctx: { file?: string }): string {
 		const identity = getComponentIdentity(view);
-		const sourceKeys = requireAppRuntime(this.appConfig).sourceKeys;
-		return (
-			ctx.file ??
-			(identity?.file ? sourceKeys.locate(identity.file) : undefined) ??
-			getSyntheticExplicitViewKey(this.name, view)
-		);
+		if (ctx.file) return ctx.file;
+		if (!identity?.file) return getSyntheticExplicitViewKey(this.name, view);
+		return requireAppRuntime(this.appConfig).sourceKeys.locate(identity.file) ?? identity.file;
 	}
 
 	/**

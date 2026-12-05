@@ -58,13 +58,18 @@ export function sourceKeyDir(key: string): string {
 
 /**
  * The key of `relativePath` from the folder `dirKey` names, or `undefined` when the path climbs out of the app root
- * or out of the package, where no key names the file without reading the disk.
+ * or out of the package, or reaches a `node_modules` folder, where no key names the file without reading the disk.
+ *
+ * @remarks
+ * A file under `node_modules` is keyed by its package, never by a path through that folder, so a join there would
+ * give the file a second key.
  */
 export function joinSourceKey(dirKey: string, relativePath: string): string | undefined {
 	const { prefix, segments } = splitKey(dirKey);
 	const joined = [...segments];
 	for (const segment of relativePath.split(/[\\/]/)) {
 		if (segment === '' || segment === '.') continue;
+		if (segment === 'node_modules') return undefined;
 		if (segment !== '..') {
 			joined.push(segment);
 			continue;
@@ -89,6 +94,8 @@ export class SourceKeys {
 	readonly rootDir: string;
 	private realRootDir: string | undefined;
 	private readonly packages = new Map<string, string>();
+	private readonly declaredByDir = new Map<string, Map<string, string>>();
+	private sealedDeclared: Readonly<Record<string, Readonly<Record<string, string>>>> | undefined;
 
 	constructor(rootDir: string) {
 		this.rootDir = rootDir;
@@ -116,9 +123,16 @@ export class SourceKeys {
 		return path.isAbsolute(fileOrKey) ? this.key(fileOrKey) : fileOrKey;
 	}
 
-	/** The key of `filePath` for a lookup, or `undefined` for a file no build could have recorded. */
+	/**
+	 * The key of `filePath` for a lookup, or `undefined` for a file no build could have recorded; it records the
+	 * file's package folder as {@link key} does, so the key resolves in this process.
+	 *
+	 * @throws When the file's `<name>@<version>` was already keyed from another folder.
+	 */
 	find(filePath: string): string | undefined {
-		return describeSourceFile(this.realRoot(), path.resolve(this.rootDir, filePath))?.key;
+		const file = describeSourceFile(this.realRoot(), path.resolve(this.rootDir, filePath));
+		if (file?.packageId && file.packageDir) this.recordPackage(file.packageId, file.packageDir);
+		return file?.key;
 	}
 
 	/**
@@ -152,6 +166,53 @@ export class SourceKeys {
 		return packageDir === undefined ? undefined : path.join(packageDir, ...segments);
 	}
 
+	/**
+	 * The key of a path a Component in the folder `dirKey` names declares, relative to that folder.
+	 *
+	 * @remarks
+	 * A process that compiles keys the file itself, so a path that climbs out of the root or the package, or reaches a
+	 * `node_modules` folder or a symlink, gets the file's one key, and it records each key that key arithmetic
+	 * ({@link joinSourceKey}) would not give. A sealed start reads those from the build ({@link sealDeclaredKeys})
+	 * and touches no file; any other path it joins.
+	 *
+	 * @throws In a sealed start, for a path that needs the build's record and has none.
+	 */
+	declared(dirKey: string, relativePath: string): string {
+		const joined = joinSourceKey(dirKey, relativePath);
+		if (this.sealedDeclared) {
+			const key = this.sealedDeclared[dirKey]?.[relativePath] ?? joined;
+			if (key === undefined) {
+				throw new Error(
+					`The production build did not record ${relativePath}, declared from ${dirKey}. Run \`ecopages build\` again.`,
+				);
+			}
+			return key;
+		}
+		const dir = this.locate(dirKey);
+		if (dir === undefined) return joined ?? this.resolve(dirKey);
+		const key = this.key(path.join(dir, relativePath));
+		if (key !== joined) {
+			const declared = this.declaredByDir.get(dirKey) ?? new Map<string, string>();
+			this.declaredByDir.set(dirKey, declared.set(relativePath, key));
+		}
+		return key;
+	}
+
+	/** The declared keys that key arithmetic would not give, by declaring folder and path, for {@link sealDeclaredKeys}. */
+	declaredKeys(): Record<string, Record<string, string>> {
+		return Object.fromEntries(
+			[...this.declaredByDir].map(([dirKey, declared]) => [dirKey, Object.fromEntries(declared)]),
+		);
+	}
+
+	/**
+	 * Makes {@link declared} read the keys the build recorded and touch no file, as `ecopages start` does once it
+	 * seals its ledger.
+	 */
+	sealDeclaredKeys(declared: Readonly<Record<string, Readonly<Record<string, string>>>>): void {
+		this.sealedDeclared = declared;
+	}
+
 	/** The folder of each package this process keyed a file of, by `<name>@<version>`, for {@link adoptPackageFolders}. */
 	packageFolders(): Record<string, string> {
 		return Object.fromEntries(this.packages);
@@ -178,7 +239,7 @@ export class SourceKeys {
 		}
 		if (recorded !== packageDir) {
 			throw new Error(
-				`Two installed copies of "${packageId}" were found at ${recorded} and ${packageDir}, so one key would name two files. Make the app use one copy of ${packageId}.`,
+				`Two installed copies of "${packageId}" were found at ${recorded} and ${packageDir}, so one key would name two files. Make the app use one copy of ${packageId}: align the versions of its peer dependencies too, since a package manager installs one copy per set of peers.`,
 			);
 		}
 	}

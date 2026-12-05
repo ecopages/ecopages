@@ -178,6 +178,25 @@ describe('SourceKeys', () => {
 		expect(() => keys.resolve(built)).toThrow(`No file for ${built}`);
 	});
 
+	it('resolves the key of a file it only found, for a lookup', () => {
+		const { base, rootDir } = workspace();
+		const card = writePackage(path.join(base, 'store/kit@1/node_modules/kit'), 'kit', '1.0.0');
+		const keys = new SourceKeys(rootDir);
+
+		expect(keys.resolve(keys.find(card)!)).toBe(card);
+	});
+
+	it('fails when one name and version is found in two folders, naming both', () => {
+		const { base, rootDir } = workspace();
+		const one = writePackage(path.join(base, 'store/a/node_modules/kit'), 'kit', '1.0.0');
+		const two = writePackage(path.join(base, 'store/b/node_modules/kit'), 'kit', '1.0.0');
+		const keys = new SourceKeys(rootDir);
+		keys.find(one);
+
+		expect(() => keys.find(two)).toThrow('Two installed copies of "kit@1.0.0"');
+		expect(() => keys.find(two)).toThrow('align the versions of its peer dependencies too');
+	});
+
 	it('fails when one name and version is keyed from two folders, naming both', () => {
 		const { base, rootDir } = workspace();
 		const one = writePackage(path.join(base, 'store/a/node_modules/kit'), 'kit', '1.0.0');
@@ -213,6 +232,59 @@ describe('SourceKeys', () => {
 		);
 	});
 
+	it('keys a declared path that climbs out of the root as the build did, in a sealed start of a moved app', () => {
+		const { base, rootDir } = workspace();
+		write(path.join(base, 'package.json'), JSON.stringify({ name: 'mono', private: true }));
+		write(path.join(base, 'shared/x.ts'));
+		const built = new SourceKeys(rootDir);
+		const declared = built.declared('src/components', '../../../../shared/x.ts');
+		const started = new SourceKeys(path.join(base, 'deploy', 'site'));
+
+		started.sealDeclaredKeys(structuredClone(built.declaredKeys()));
+
+		expect(declared).toBe('package:mono/shared/x.ts');
+		expect(started.declared('src/components', '../../../../shared/x.ts')).toBe(declared);
+	});
+
+	it('keys a declared path that climbs out of its package as the build did, in a start that never compiled it', () => {
+		const { base, rootDir, packageDir } = workspace();
+		writePackage(path.join(base, 'packages/lib2'), 'lib2', '2.0.0');
+		const built = new SourceKeys(rootDir);
+		built.key(write(path.join(packageDir, 'src/view.tsx')));
+		const started = new SourceKeys(rootDir);
+
+		expect(built.declared('package:@acme/ui@1.2.0/src', '../../lib2/src/card.tsx')).toBe(
+			'package:lib2@2.0.0/src/card.tsx',
+		);
+		started.sealDeclaredKeys(built.declaredKeys());
+		expect(started.declared('package:@acme/ui@1.2.0/src', '../../lib2/src/card.tsx')).toBe(
+			'package:lib2@2.0.0/src/card.tsx',
+		);
+	});
+
+	it('keys a declared path into node_modules by its package, the one key of that file', () => {
+		const { rootDir } = workspace();
+		const keys = new SourceKeys(rootDir);
+
+		expect(keys.declared('src', '../node_modules/@acme/ui/src/card.tsx')).toBe(
+			'package:@acme/ui@1.2.0/src/card.tsx',
+		);
+		expect(keys.declared('src', '../node_modules/@acme/ui/src/card.tsx')).toBe(
+			keys.key(path.join(rootDir, 'node_modules/@acme/ui/src/card.tsx')),
+		);
+	});
+
+	it('fails a declared path a sealed start cannot key without the build, naming it', () => {
+		const { rootDir } = workspace();
+		const started = new SourceKeys(rootDir);
+		started.sealDeclaredKeys({});
+
+		expect(started.declared('src/components', 'card.css')).toBe('src/components/card.css');
+		expect(() => started.declared('src/components', '../../../shared/x.ts')).toThrow(
+			'The production build did not record ../../../shared/x.ts, declared from src/components. Run `ecopages build` again.',
+		);
+	});
+
 	it('keys a shared folder of a monorepo by the root package and resolves it to that folder', () => {
 		const { base, rootDir } = workspace();
 		write(path.join(base, 'package.json'), JSON.stringify({ name: 'mono', private: true }));
@@ -241,5 +313,7 @@ describe('source key arithmetic', () => {
 	it('has no key for a path that climbs out of the root or out of the package', () => {
 		expect(joinSourceKey('src', '../../shared/x.css')).toBeUndefined();
 		expect(joinSourceKey('package:ui@1.0.0/src', '../../other/x.css')).toBeUndefined();
+		expect(joinSourceKey('src', '../node_modules/ui/src/view.tsx')).toBeUndefined();
+		expect(joinSourceKey('package:ui@1.0.0', 'node_modules/dep/x.css')).toBeUndefined();
 	});
 });

@@ -2,17 +2,16 @@ import { describe, expect, test, beforeEach, afterEach, vi } from 'vitest';
 import { fileSystem } from '@ecopages/file-system';
 import { ContentStylesheetProcessor } from './content-stylesheet.processor';
 import type { EcoPagesAppConfig } from '../../../../config/internal-types';
-import type { AppRuntime } from '../../../../config/assembly/app-runtime.ts';
 import type { ContentStylesheetAsset } from '../../assets.types';
 import { Processor, type ProcessorConfig } from '../../../../plugins/processor.ts';
-import { createSourceKeysRuntime } from '../../../../__fixtures__/runtime/source-keys-runtime.ts';
+import { createPartialAppRuntime } from '../../../../__fixtures__/runtime/source-keys-runtime.ts';
 
 function createMockConfig(processors = new Map<string, Processor>()): EcoPagesAppConfig {
 	return {
 		baseUrl: 'http://localhost:3000',
 		maxRequestBodySize: 1024,
 		rootDir: '/test/project',
-		appRuntime: createSourceKeysRuntime('/test/project') as unknown as AppRuntime,
+		appRuntime: createPartialAppRuntime('/test/project'),
 		srcDir: 'src',
 		publicDir: 'public',
 		pagesDir: 'pages',

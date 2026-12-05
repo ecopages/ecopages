@@ -12,6 +12,7 @@ import {
 import { getPluginTransform } from '../__fixtures__/build/transform-plugin';
 import type { EcoPagesAppConfig } from '../config/internal-types';
 import { SourceKeys } from '../utils/source-key.ts';
+import { createPartialAppConfig, createPartialAppRuntime } from '../__fixtures__/runtime/source-keys-runtime.ts';
 
 /**
  * Creates a regex pattern to match identity attribution with any id hash.
@@ -101,11 +102,7 @@ describe('eco-component-meta-plugin', () => {
 		const { filter } = getPluginTransform(
 			createEcoComponentMetaPlugin({
 				environment: 'server',
-				config: {
-					rootDir: '/src',
-					appRuntime: { sourceKeys: new SourceKeys('/src') },
-					integrations: [{ name: 'mdx', extensions: ['.mdx'] }],
-				} as unknown as EcoPagesAppConfig,
+				config: createPartialAppConfig('/src', { integrations: [{ name: 'mdx', extensions: ['.mdx'] }] }),
 			}),
 		);
 
@@ -131,7 +128,7 @@ describe('eco-component-meta-plugin', () => {
 		const sourceKeys = new SourceKeys(rootDir);
 		const { transform: transformIn } = getPluginTransform(
 			createEcoComponentMetaPlugin({
-				config: { ...Config, rootDir, appRuntime: { sourceKeys } } as unknown as EcoPagesAppConfig,
+				config: { ...Config, rootDir, appRuntime: createPartialAppRuntime(rootDir, { sourceKeys }) },
 				environment: 'server',
 			}),
 		);

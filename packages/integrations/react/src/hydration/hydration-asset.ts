@@ -88,18 +88,27 @@ export class HydrationAssetService {
 		this.config = config;
 	}
 
-	private getPageBundleName(pagePath: string): string {
-		return `ecopages-react-${BigInt(`0x${contentHash(this.config.sourceKeys.key(pagePath), 16)}`).toString()}`;
+	private getPageBundleName(pageKey: string): string {
+		return `ecopages-react-${BigInt(`0x${contentHash(pageKey, 16)}`).toString()}`;
 	}
 
 	private getIslandBundleName(sourceKey: string): string {
 		return `ecopages-react-island-${BigInt(`0x${contentHash(sourceKey, 16)}`).toString()}`;
 	}
 
-	private getPageGroupedEntryName(pagePath: string): string {
-		const relativePath = path.relative(this.config.srcDir, pagePath);
-		return relativePath
+	/**
+	 * The grouped entry name of a Page, from its key, so a start that cannot locate the Page names it as the build did.
+	 *
+	 * @remarks
+	 * A Page under the source folder is named by its path there; any other, such as a view of a linked package, by its
+	 * whole key, with the characters a file name cannot hold replaced.
+	 */
+	private getPageGroupedEntryName(pageKey: string): string {
+		const srcKey = path.relative(this.config.sourceKeys.rootDir, this.config.srcDir);
+		const name = pageKey.startsWith(`${srcKey}/`) ? pageKey.slice(srcKey.length + 1) : pageKey;
+		return name
 			.replace(/\.(tsx?|jsx?|mdx?)$/, '')
+			.replace(/[:@]/g, '_')
 			.replace(/\/+/g, '__')
 			.replace(/\[([^\]]+)\]/g, '_$1_');
 	}
@@ -209,21 +218,25 @@ export class HydrationAssetService {
 	/**
 	 * Creates the page browser graph dependency declarations for a React page: the Page bootstrap and the Page module.
 	 *
-	 * @param pagePath - Absolute file path of the page
+	 * @param page - The Page's source key, or its file for a runtime identity ({@link SourceKeys.toKey})
+	 *
+	 * @remarks
+	 * Every name and option comes from the key, so `ecopages start`, which does not locate a view of a package it
+	 * never compiled, declares the Page module the build recorded.
 	 */
-	async createPageBrowserGraphDependencies(pagePath: string): Promise<AssetDefinition[]> {
-		const componentName = this.getPageBundleName(pagePath);
+	async createPageBrowserGraphDependencies(page: string): Promise<AssetDefinition[]> {
+		const { sourceKeys } = this.config;
+		const pageKey = sourceKeys.toKey(page);
+		const source = locateFileAssetSource(sourceKeys, pageKey);
+		const componentName = this.getPageBundleName(pageKey);
 		const hmrManager = this.getHmrManager();
-		if (hmrManager) {
-			await hmrManager.registerEntrypoint(pagePath);
-			this.config.hmrPageMetadataCache?.markOwnedEntrypoint(pagePath);
+		if (hmrManager && source.filepath) {
+			await hmrManager.registerEntrypoint(source.filepath);
+			this.config.hmrPageMetadataCache?.markOwnedEntrypoint(source.filepath);
 		}
 
 		const bundleOptions = {
-			...(await this.config.bundleService.createBundleOptions(componentName, {
-				sourceKey: this.config.sourceKeys.key(pagePath),
-				filepath: pagePath,
-			})),
+			...(await this.config.bundleService.createBundleOptions(componentName, source)),
 			splitting: true,
 		};
 		const { routerAdapter } = this.config;
@@ -234,8 +247,8 @@ export class HydrationAssetService {
 				'data-eco-page-bootstrap': routerAdapter?.name ?? 'react',
 			}),
 			this.createModuleScript({
-				source: { filepath: pagePath },
-				entryName: this.getPageGroupedEntryName(pagePath),
+				source,
+				entryName: this.getPageGroupedEntryName(pageKey),
 				packageRole: 'page-module',
 				bundleOptions,
 			}),

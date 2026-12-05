@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import { contentHash } from '@ecopages/core/build';
 import { APP_BROWSER_CLIENT_BUNDLE_ID, DEV_TRANSFORM_URL_PREFIX } from '@ecopages/core/integration';
@@ -73,6 +74,48 @@ describe('HydrationAssetService page assets', () => {
 		expect(index[1]).toMatchObject({ source: 'file', filepath: '/app/src/pages/index.tsx' });
 		expect(about[1]).toMatchObject({ source: 'file', filepath: '/app/src/pages/about.tsx' });
 		expect(index[1]).not.toEqual(about[1]);
+	});
+
+	it('names a view of a package by its key alike in the build and in a start that never compiled the package', async () => {
+		const workspace = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-react-view-key-'))));
+		onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
+		const rootDir = path.join(workspace, 'apps', 'site');
+		const view = path.join(workspace, 'packages', 'ui', 'src', 'view.tsx');
+		mkdirSync(path.dirname(view), { recursive: true });
+		mkdirSync(rootDir, { recursive: true });
+		writeFileSync(
+			path.join(workspace, 'packages', 'ui', 'package.json'),
+			JSON.stringify({ name: 'ui', version: '1.0.0' }),
+		);
+		writeFileSync(view, '');
+		const withoutFile = (dependency: object) => ({ ...dependency, filepath: undefined });
+		const builder = createService({ rootDir });
+		const starter = createService({ rootDir });
+
+		const built = await builder.createPageBrowserGraphDependencies(view);
+		const started = await starter.createPageBrowserGraphDependencies('package:ui@1.0.0/src/view.tsx');
+
+		expect(started[1]).toMatchObject({ source: 'file', sourceKey: 'package:ui@1.0.0/src/view.tsx' });
+		expect(started.map(withoutFile)).toEqual(built.map(withoutFile));
+		expect(vi.mocked(starter['config'].bundleService.createBundleOptions).mock.calls[0]).toEqual([
+			vi.mocked(builder['config'].bundleService.createBundleOptions).mock.calls[0]![0],
+			{ sourceKey: 'package:ui@1.0.0/src/view.tsx' },
+		]);
+	});
+
+	it('reads no file to declare the browser graph of a Page named by its key, on every render', async () => {
+		const service = createService();
+		const realpath = vi.spyOn(fileSystem, 'realpath');
+		const exists = vi.spyOn(fileSystem, 'exists');
+		onTestFinished(() => {
+			vi.restoreAllMocks();
+		});
+
+		await service.createPageBrowserGraphDependencies('src/pages/index.tsx');
+		await service.createPageBrowserGraphDependencies('src/pages/index.tsx');
+
+		expect(realpath).not.toHaveBeenCalled();
+		expect(exists).not.toHaveBeenCalled();
 	});
 
 	it('generates no script text for a Page', async () => {

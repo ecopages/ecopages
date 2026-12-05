@@ -4,27 +4,28 @@ import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { describe, it, onTestFinished } from 'vitest';
 import { eco } from '../../eco/eco.ts';
-import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { createViewReference } from './view-reference.ts';
 import { resolveStaticView } from './resolve-static-view.ts';
 import { SourceKeys } from '../../utils/source-key.ts';
+import { createPartialAppConfig } from '../../__fixtures__/runtime/source-keys-runtime.ts';
+import type { AppRuntime } from '../../config/assembly/app-runtime.ts';
 
 describe('resolveStaticView', () => {
 	const importedKeys: string[] = [];
 	const rootDir = path.resolve('/app');
 	const configAt = (root: string) =>
-		({
-			rootDir: root,
-			appRuntime: {
-				sourceKeys: new SourceKeys(root),
+		createPartialAppConfig(
+			root,
+			{},
+			{
 				moduleLoader: {
-					importSourceModule: async (sourceKey: string) => {
+					importSourceModule: async <T>(sourceKey: string) => {
 						importedKeys.push(sourceKey);
-						return { default: { name: 'loaded' } };
+						return { default: { name: 'loaded' } } as T;
 					},
-				},
+				} as AppRuntime['moduleLoader'],
 			},
-		}) as unknown as EcoPagesAppConfig;
+		);
 	const appConfig = configAt(rootDir);
 
 	it('loads an imported view, named relative to the app root, through the app module loader', async () => {

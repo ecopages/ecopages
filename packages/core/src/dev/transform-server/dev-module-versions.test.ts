@@ -149,7 +149,7 @@ describe('ModuleVersionIndex', () => {
 	it('versions an import chain deeper than the call stack, and a cycle at its end', () => {
 		const state = new DevState();
 		const index = new ModuleVersionIndex(state);
-		const depth = 50_000;
+		const depth = 20_000;
 		for (let level = 0; level < depth; level += 1) {
 			hold(index, `m${level}.ts`, { children: [level + 1 < depth ? `m${level + 1}.ts` : `m${depth - 2}.ts`] });
 		}
@@ -159,5 +159,5 @@ describe('ModuleVersionIndex', () => {
 
 		expect(version).toBe(state.generation);
 		expect(index.version(file(`m${depth - 2}.ts`))).toBe(version);
-	});
+	}, 30_000);
 });

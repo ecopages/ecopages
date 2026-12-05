@@ -213,22 +213,32 @@ test.describe('React Router Persist Layouts - Dev HMR', () => {
 
 	/**
 	 * @remarks
-	 * The edited layout is not on the index page, so the server answers the edit with a `layout-update`, which the
-	 * router applies as a soft reload of the index page with its cache cleared. The back traversal waits for that
-	 * update: earlier, it lands before the update and renders the cached `/docs`.
+	 * The edited layout is not on the index page, so the server answers the edit with an `update` of the layout whose
+	 * fallback is the update of the Pages that use it, which the router applies with its cache cleared. The back
+	 * traversal waits for that update: earlier, it lands before the update and renders the cached `/docs`. The wait is
+	 * for an update newer than the batch the page last heard before the edit, since the restore of the fixture files
+	 * that opens the test sends its own update of the same layout.
 	 */
 	test('navigating back after a layout edit renders the edited layout', async ({ page }) => {
-		const hmrMessages: string[] = [];
+		const layoutUpdates: { batch: number }[] = [];
+		let latestBatch = 0;
 		page.on('websocket', (socket) =>
-			socket.on('framereceived', (frame) => hmrMessages.push(String(frame.payload))),
+			socket.on('framereceived', (frame) => {
+				const event = JSON.parse(String(frame.payload)) as { type?: string; path?: string; batch?: number };
+				latestBatch = Math.max(latestBatch, event.batch ?? 0);
+				if (event.type === 'update' && event.path?.endsWith('/layouts/docs-layout.js')) {
+					layoutUpdates.push({ batch: event.batch ?? 0 });
+				}
+			}),
 		);
 		await gotoWithCleanDocsLayout(page, '/docs');
 		await page.getByRole('link', { name: '← Back to Home' }).click();
 		await page.waitForURL('**/');
 		await expect(page.getByTestId('index-page')).toBeVisible();
 
+		const batchBeforeEdit = latestBatch;
 		fs.writeFileSync(docsLayoutFile, patchLayoutMdxLabel(originalDocsLayout, '(edited away)'), 'utf-8');
-		await expect.poll(() => hmrMessages.some((message) => message.includes('layout-update'))).toBe(true);
+		await expect.poll(() => layoutUpdates.some((update) => update.batch > batchBeforeEdit)).toBe(true);
 		await expect(page.getByTestId('index-page')).toBeVisible();
 		await waitForNavigationOwner(page, 'react-router');
 

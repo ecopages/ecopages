@@ -2,6 +2,11 @@ import { exportsEcoPageAsDefault } from '../../plugins/eco-component-meta-plugin
 
 const SCRIPT_MODULE_EXTENSION = /\.[cm]?[jt]sx?$/;
 
+/** Whether `filePath` is a JavaScript or TypeScript module, which declares its view with `eco.page`. */
+export function isScriptModule(filePath: string): boolean {
+	return SCRIPT_MODULE_EXTENSION.test(filePath);
+}
+
 /**
  * True when an Integration-owned file imported from the server entry is a view, so its import becomes a view
  * reference.
@@ -14,7 +19,7 @@ const SCRIPT_MODULE_EXTENSION = /\.[cm]?[jt]sx?$/;
  * script modules (`.html`, `.mdx`) are views: each is one Page, declared by the file itself.
  */
 export function isViewModule(filePath: string, source: string): boolean {
-	if (!SCRIPT_MODULE_EXTENSION.test(filePath)) {
+	if (!isScriptModule(filePath)) {
 		return true;
 	}
 

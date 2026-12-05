@@ -11,7 +11,7 @@ const SCRIPT_MODULE_EXTENSION = /\.[cm]?[jt]sx?$/;
  *
  * @remarks
  * For a script module the identity must also be the one of the call the file default-exports
- * (`ComponentIdentity.defaultExport`), the same reading that makes a file a view; a file that is not a script
+ * (`ComponentIdentity.defaultPage`), the same reading that makes a file a view; a file that is not a script
  * module, such as an HTML Page or an MDX Page, is one Page the file declares itself.
  * The identity transform stamps the file that holds the literal `eco.page(...)` call, so a Page made by a
  * wrapper in another file, or re-exported from one, names that other file. The identity's file is compared first,
@@ -21,7 +21,7 @@ const SCRIPT_MODULE_EXTENSION = /\.[cm]?[jt]sx?$/;
 export function isPageDeclaredIn(file: string, page: unknown, keys: SourceKeys): boolean {
 	const identity = isEcoDeclaredComponent(page) ? getComponentIdentity(page) : undefined;
 	if (identity === undefined) return false;
-	if (SCRIPT_MODULE_EXTENSION.test(file) && identity.defaultExport !== true) return false;
+	if (SCRIPT_MODULE_EXTENSION.test(file) && identity.defaultPage !== true) return false;
 	const identityKey = keys.toKey(identity.file);
 	if (identityKey === file) return true;
 	return keys.locate(identityKey) === path.resolve(keys.rootDir, file) || identityKey === keys.find(file);

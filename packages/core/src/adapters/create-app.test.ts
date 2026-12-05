@@ -148,7 +148,7 @@ describe('createApp', () => {
 				'export default Object.assign(',
 				'	({ origin }: { origin: string }) => `<p id="first-origin">${origin}</p>`,',
 				'	{',
-				'		config: { integration: "first-renderer", identity: { id: "first", file: "src/pages/index.first.ts", integration: "first-renderer", defaultExport: true } },',
+				'		config: { integration: "first-renderer", identity: { id: "first", file: "src/pages/index.first.ts", integration: "first-renderer", defaultPage: true } },',
 				'		props: async ({ runtimeOrigin }: { runtimeOrigin: string }) => ({',
 				'			origin: runtimeOrigin,',
 				'		}),',

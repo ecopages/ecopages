@@ -185,8 +185,8 @@ function createIdentity(identitySource: string, sourceKey: string, integration: 
 	return { id: BigInt(`0x${contentHash(identitySource, 16)}`).toString(36), file: sourceKey, integration };
 }
 
-function createIdentityLiteral({ id, file, integration, defaultExport }: ComponentIdentity): string {
-	const marker = defaultExport ? ', defaultExport: true' : '';
+function createIdentityLiteral({ id, file, integration, defaultPage }: ComponentIdentity): string {
+	const marker = defaultPage ? ', defaultPage: true' : '';
 	return `{ id: ${JSON.stringify(id)}, file: ${JSON.stringify(file)}, integration: ${JSON.stringify(integration)}${marker} }`;
 }
 
@@ -629,11 +629,23 @@ export function exportsEcoPageAsDefault(contents: string, filePath: string): boo
 	} catch {
 		return false;
 	}
+	return findDefaultPageCall(program) !== undefined;
+}
+
+/**
+ * The literal `eco.page(...)` call `program` default-exports, directly or through a top-level `const`.
+ *
+ * @remarks
+ * The one reading of a module's Page: {@link exportsEcoPageAsDefault} classifies a view by it, and
+ * {@link collectCallIdentities} marks that call's identity `defaultPage`, which the route and View Reference checks
+ * read, so a file is a view exactly when its Page passes them.
+ */
+function findDefaultPageCall(program: AstNode): AstNode | undefined {
 	const pageCallOf = (value: unknown) => {
 		const expression = unwrapExpression(value);
 		return expression && isEcoFactoryCall(expression, 'page') ? expression : undefined;
 	};
-	return collectExportValues(nodes(program.body), pageCallOf).has('default');
+	return collectExportValues(nodes(program.body), pageCallOf).get('default');
 }
 
 /**
@@ -655,12 +667,9 @@ function collectCallIdentities(
 		bindingOccurrences.set(binding, occurrence + 1);
 		identities.set(call, createIdentity(`${sourceKey}:${binding}:${occurrence}`, sourceKey, integration));
 	});
-	const defaultCall = collectExportValues(nodes(program.body), (value) => {
-		const expression = unwrapExpression(value);
-		return expression && identities.has(expression) ? expression : undefined;
-	}).get('default');
-	const defaultIdentity = defaultCall && identities.get(defaultCall);
-	if (defaultIdentity) defaultIdentity.defaultExport = true;
+	const defaultPageCall = findDefaultPageCall(program);
+	const defaultPageIdentity = defaultPageCall && identities.get(defaultPageCall);
+	if (defaultPageIdentity) defaultPageIdentity.defaultPage = true;
 	return identities;
 }
 

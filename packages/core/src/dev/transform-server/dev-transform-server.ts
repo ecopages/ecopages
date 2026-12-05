@@ -16,6 +16,7 @@ import { RESOLVED_ASSETS_DIR } from '../../constants.ts';
 import { compileStylesheetModule } from '../../assets/asset-processing-service/processors/stylesheet/stylesheet-module.ts';
 import { resolveWorkspacePackageWatchRoots } from '../../watchers/workspace-package-watch-roots.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { isPathInside } from '../../utils/path-containment.ts';
 import { resolveDevTransformModuleSourcePath, resolveDevTransformModuleUrl } from './dev-transform-url.ts';
 import {
 	BrowserModuleGraph,
@@ -84,6 +85,11 @@ export class DevTransformServer {
 	 */
 	private readonly lastCompiled = new Map<string, string>();
 	private readonly workspacePackageRoots: readonly string[];
+	/**
+	 * The modules of installed packages the server serves, by real path: each registered entrypoint of a package this
+	 * process compiled, and each module one of them imports, added as it is compiled.
+	 */
+	private readonly allowedPackageFiles = new Set<string>();
 	private readonly stylesheetKinds: StylesheetKinds;
 	private readonly installStamp: DevTransformInstallStamp;
 	private readonly graph: BrowserModuleGraph;
@@ -110,7 +116,8 @@ export class DevTransformServer {
 			appConfig: options.appConfig,
 			contributors: this.contributors,
 			vendorRegistry: this.vendorRegistry,
-			extraModuleRoots: () => this.extraModuleRoots(),
+			extraModuleRoots: this.workspacePackageRoots,
+			allowedFiles: this.allowedPackageFiles,
 		});
 		this.graph = new BrowserModuleGraph({
 			projectRoot: this.appConfig.rootDir,
@@ -122,18 +129,14 @@ export class DevTransformServer {
 	}
 
 	/**
-	 * The folders outside `srcDir` the server serves modules from: the app's workspace packages, and the folder of
-	 * each package this process compiled a file of, which `SourceKeys` recorded.
+	 * Registers a browser entrypoint a render names, and returns its URL.
 	 *
 	 * @remarks
-	 * A view of a package installed in `node_modules` hydrates from its source, as one of a linked package does, so
-	 * its folder is served once the server graph compiled it; a package the process never compiled is not.
+	 * A file of an installed package is allowed only once registered, when it belongs to a package this process
+	 * compiled (one whose folder `SourceKeys` recorded), as the view of an installed package does; the
+	 * modules it imports are allowed as they are compiled ({@link allowedPackageFiles}). No other file of the package is
+	 * served.
 	 */
-	private extraModuleRoots(): readonly string[] {
-		const packageFolders = Object.values(requireAppRuntime(this.appConfig).sourceKeys.packageFolders());
-		return [...this.workspacePackageRoots, ...packageFolders];
-	}
-
 	registerModule(sourcePath: string): string {
 		const normalized = path.resolve(sourcePath);
 		const existing = this.sourceToUrl.get(normalized);
@@ -141,10 +144,17 @@ export class DevTransformServer {
 			return existing;
 		}
 
+		if (fileSystem.exists(normalized)) {
+			const realFile = path.fromNative(fileSystem.realpath(normalized));
+			const compiledPackages = Object.values(requireAppRuntime(this.appConfig).sourceKeys.packageFolders());
+			if (compiledPackages.some((folder) => isPathInside(realFile, folder)))
+				this.allowedPackageFiles.add(realFile);
+		}
 		const url = resolveDevTransformModuleUrl(
 			this.appConfig.absolutePaths.srcDir,
 			normalized,
-			this.extraModuleRoots(),
+			this.workspacePackageRoots,
+			this.allowedPackageFiles,
 		);
 		this.sourceToUrl.set(normalized, url);
 		this.urlToSource.set(url, normalized);
@@ -392,8 +402,9 @@ export class DevTransformServer {
 		const discoveredSourcePath = resolveDevTransformModuleSourcePath(
 			this.appConfig.absolutePaths.srcDir,
 			moduleUrl,
-			this.extraModuleRoots(),
+			this.workspacePackageRoots,
 			this.stylesheetKinds,
+			this.allowedPackageFiles,
 		);
 		if (!discoveredSourcePath) {
 			return undefined;

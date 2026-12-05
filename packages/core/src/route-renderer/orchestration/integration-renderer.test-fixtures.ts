@@ -26,7 +26,7 @@ import type {
 export function declaredPage<TModule extends EcoPageFile>(module: TModule, file: string, integration: string): TModule {
 	const page = module.default as EcoComponent | undefined;
 	if (typeof page !== 'function' || page.config?.identity) return module;
-	page.config = { ...page.config, identity: { id: file, file, integration, defaultExport: true } };
+	page.config = { ...page.config, identity: { id: file, file, integration, defaultPage: true } };
 	return module;
 }
 

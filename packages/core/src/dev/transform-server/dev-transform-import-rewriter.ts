@@ -7,7 +7,7 @@ import {
 	projectModuleCandidates,
 	resolveProjectModulePath,
 } from '../../plugins/tsconfig-import-resolver.ts';
-import { resolveDevTransformModuleUrl } from './dev-transform-url.ts';
+import { resolveDevTransformModuleUrl, type AllowedModuleFiles } from './dev-transform-url.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import {
 	type WorkerUrl,
@@ -33,13 +33,22 @@ function resolveVersionedDevTransformModuleUrl(
 	resolvedPath: string,
 	extraRoots: readonly string[] = [],
 	moduleVersion?: ModuleVersion,
+	allowedFiles?: AllowedModuleFiles,
 ): string {
-	const baseUrl = resolveDevTransformModuleUrl(srcDir, resolvedPath, extraRoots);
+	const baseUrl = resolveDevTransformModuleUrl(srcDir, resolvedPath, extraRoots, allowedFiles);
 	if (!fileSystem.exists(resolvedPath)) {
 		return baseUrl;
 	}
 
 	return `${baseUrl}?v=${moduleVersion?.(resolvedPath) ?? fileSystem.hash(resolvedPath)}`;
+}
+
+function realpathOf(filePath: string): string | undefined {
+	try {
+		return path.fromNative(fileSystem.realpath(filePath));
+	} catch {
+		return undefined;
+	}
 }
 
 /** The version of the module at an absolute path, or `undefined` to version it by its source hash. */
@@ -138,6 +147,11 @@ type RewriteModuleImportsOptions = {
 	srcDir: string;
 	projectRoot: string;
 	extraModuleRoots?: readonly string[];
+	/**
+	 * The modules of installed packages the server may serve, by real path. When the module being rewritten is one,
+	 * the modules it imports join it, so a registered entrypoint authorizes what its browser graph reaches.
+	 */
+	allowedFiles?: Set<string>;
 	resolveVendorImport: (specifier: string) => Promise<VendorImport>;
 	moduleVersion?: ModuleVersion;
 };
@@ -276,13 +290,21 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 	);
 	for (const url of unbundledWorkers) appLogger.warn(formatUnbundledWorkerWarning(url, normalizedSource));
 
-	const moduleUrl = (resolvedPath: string) =>
-		resolveVersionedDevTransformModuleUrl(
+	const allowedFiles = options.allowedFiles;
+	const sourceRealpath =
+		allowedFiles !== undefined && allowedFiles.size > 0 ? realpathOf(normalizedSource) : undefined;
+	const reachesAllowedFiles = sourceRealpath !== undefined && allowedFiles!.has(sourceRealpath);
+	const moduleUrl = (resolvedPath: string) => {
+		const targetRealpath = reachesAllowedFiles ? realpathOf(resolvedPath) : undefined;
+		if (targetRealpath !== undefined) allowedFiles!.add(targetRealpath);
+		return resolveVersionedDevTransformModuleUrl(
 			options.srcDir,
 			resolvedPath,
 			options.extraModuleRoots,
 			options.moduleVersion,
+			allowedFiles,
 		);
+	};
 	const edits: ImportEdit[] = workers.map(({ url, path: workerPath }) => {
 		dependencies.add(workerPath);
 		return { start: url.start, end: url.end, replacement: JSON.stringify(moduleUrl(workerPath)) };

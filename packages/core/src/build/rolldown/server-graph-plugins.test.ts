@@ -434,6 +434,39 @@ describe('createServerGraphPlugins', () => {
 		);
 	});
 
+	it.each([
+		['an HTML', 'page.html', 'html-pages', true],
+		['an MDX', 'page.mdx', 'mdx', false],
+	])(
+		'fails the build for %s view of a package the server entry imports, naming the fixes',
+		async (_label, name, integration, compiles) => {
+			const root = createRoot();
+			write(
+				root,
+				'node_modules/@acme/shop/package.json',
+				JSON.stringify({ name: '@acme/shop', version: '2.0.0' }),
+			);
+			write(root, `node_modules/@acme/shop/${name}`, '<h1>shop</h1>\n');
+			write(root, 'app.ts', `import Page from '@acme/shop/${name}';\nexport default Page;\n`);
+			const extension = path.extname(name);
+
+			await expect(
+				buildGraph(
+					root,
+					{ app: path.join(root, 'app.ts') },
+					graphOptions(root, {
+						integrations: [{ name: integration, extensions: [extension], compilesPageModules: compiles }],
+					}),
+				),
+			).rejects.toThrow(
+				new RegExp(
+					`app\\.ts imports node_modules/@acme/shop/${name.replace('.', '\\.')}, a ${extension} view of a package.*Move the view into the app, or declare it with eco\\.page in a script module`,
+					'su',
+				),
+			);
+		},
+	);
+
 	it('turns a view of a package installed in node_modules into a View Reference named by its package', async () => {
 		const root = createRoot();
 		write(root, 'node_modules/@acme/shop/package.json', JSON.stringify({ name: '@acme/shop', version: '2.0.0' }));

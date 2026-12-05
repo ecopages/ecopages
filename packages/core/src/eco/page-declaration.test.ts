@@ -14,14 +14,14 @@ const rootDir = path.resolve('/app');
 const viewFile = path.join(rootDir, 'views/about.tsx');
 const keys = new SourceKeys(rootDir);
 
-function viewIdentifiedBy(file: string, defaultExport: boolean = true): EcoComponent {
+function viewIdentifiedBy(file: string, defaultPage: boolean = true): EcoComponent {
 	const view = (() => 'view') as EcoComponent;
 	view.config = {
 		identity: {
 			id: 'about',
 			file: path.relative(rootDir, file),
 			integration: 'shape',
-			defaultExport,
+			defaultPage,
 		},
 	};
 	return view;
@@ -62,6 +62,23 @@ describe('explicit views', () => {
 		const loader = resolveStaticView(appConfig, createViewReference(viewFile) as never);
 
 		await expect(loader()).rejects.toThrow('literal `eco.page(...)` call');
+	});
+
+	it("fails app.static for a loader that names its file when the Page it loads is not that file's", async () => {
+		const appConfig = createMockAppConfig({ rootDir });
+		const loader = Object.assign(async () => ({ default: viewIdentifiedBy(viewFile, false) }), {
+			filePath: viewFile,
+		});
+
+		await expect(resolveStaticView(appConfig, loader as never)()).rejects.toThrow('literal `eco.page(...)` call');
+	});
+
+	it('serves a loader that names no file, whatever Page it loads', async () => {
+		const appConfig = createMockAppConfig({ rootDir });
+		const page = viewIdentifiedBy(viewFile, false);
+		const loader = async () => ({ default: page });
+
+		await expect(resolveStaticView(appConfig, loader as never)()).resolves.toEqual({ default: page });
 	});
 
 	it('serves an inline Page app.static receives, whichever export of its file holds it', async () => {

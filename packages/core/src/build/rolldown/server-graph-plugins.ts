@@ -11,9 +11,10 @@ import {
 	isViewModule,
 	viewReferenceModuleSource,
 } from '../server/view-reference.ts';
+import { isScriptModule } from '../server/view-module.ts';
 import { WORKER_CONSTRUCTOR_PATTERN, findWorkerUrls, isUnbundledWorkerUrl } from '../worker-urls.ts';
 import { fromRolldownModuleId } from './rolldown-module-id.ts';
-import { toSourceKey } from '../../utils/source-key.ts';
+import { isPackageSourceKey, toSourceKey } from '../../utils/source-key.ts';
 import { publishedEcopagesPackageOf } from './ecopages-packages.ts';
 
 /** How one build emits the server graph that `ecopages start` runs. */
@@ -284,6 +285,22 @@ function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPl
 		importsView.add(importerPath);
 		if (!scanning) options.onEntryGraphViewImporter?.(importerPath);
 	};
+	/**
+	 * Records that a module of the entry's graph imports a view, and fails the build for a view of a package that is
+	 * not a script module.
+	 *
+	 * @remarks
+	 * Only `eco.page` makes a view of a package: the Integrations that compile HTML and MDX Pages compile them from the
+	 * app, and a start would revive the emitted module from a source it cannot locate.
+	 */
+	const recordEntryGraphView = (context: PluginContext, importerPath: string, file: string) => {
+		if (!isScriptModule(file) && isPackageSourceKey(toSourceKey(options.appRoot, file))) {
+			context.error(
+				`${relative(importerPath)} imports ${relative(file)}, a ${path.extname(file)} view of a package. Only eco.page makes a view of a package: its Integration compiles an HTML or MDX view from the app. Move the view into the app, or declare it with eco.page in a script module of the package.`,
+			);
+		}
+		recordViewImporter(importerPath);
+	};
 	const viewOwnerOf = (file: string) => {
 		if (isExemptFromViewReference(file, { entryPath })) return undefined;
 		const owner = findViewOwner(integrations, file);
@@ -303,7 +320,7 @@ function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPl
 				const file = path.resolve(fromRolldownModuleId(resolved.id).split('?')[0]!);
 				const owner = viewOwnerOf(file);
 				if (!owner) return null;
-				if (inEntryGraph) recordViewImporter(importerPath);
+				if (inEntryGraph) recordEntryGraphView(this, importerPath, file);
 				const route = shared.get(importerPath);
 				if (inEntryGraph && !route) return referenceId(file);
 				if (inEntryGraph) options.onEntryGraphView?.(file);

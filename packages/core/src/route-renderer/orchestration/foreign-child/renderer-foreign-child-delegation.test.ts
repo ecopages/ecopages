@@ -303,7 +303,7 @@ describe('renderer foreign-child delegation', () => {
 		const Home = (() => '<p>Home</p>') as EcoComponent<Record<string, unknown>>;
 		Home.config = {
 			integration: 'test-renderer',
-			identity: { id: 'home', file: '/app/pages/home.ts', integration: 'test-renderer', defaultExport: true },
+			identity: { id: 'home', file: '/app/pages/home.ts', integration: 'test-renderer', defaultPage: true },
 		};
 		const HtmlTemplate = (() => '<html><body></body></html>') as EcoComponent<HtmlTemplateProps>;
 		HtmlTemplate.config = {

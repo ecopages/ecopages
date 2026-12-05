@@ -85,7 +85,7 @@ describe('Kita static export', () => {
 					id,
 					file: id === 'first' ? firstRouteFile : secondRouteFile,
 					integration: 'kitajs',
-					defaultExport: true,
+					defaultPage: true,
 				},
 			};
 			return Page;

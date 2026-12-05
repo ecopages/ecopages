@@ -13,12 +13,14 @@ export type ComponentIdentity = {
 	file: string;
 	integration: string;
 	/**
-	 * Set on the identity of the call its module default-exports, directly or through a top-level `const`.
+	 * Set on the identity of the `eco.page(...)` call its module default-exports, directly or through a top-level
+	 * `const`.
 	 *
 	 * @remarks
 	 * A script route file or a View Reference must default-export a Page its file declares this way, so a Page that a
-	 * wrapper function returns, or that only shares the file, is not the file's Page. Only `eco.page` makes a view
-	 * (`isViewModule`), and this carries the same reading of the source to the checks that run on the built module.
+	 * wrapper function returns, a Component, or a Page that only shares the file is not the file's Page. Only
+	 * `eco.page` makes a view (`isViewModule`), and this carries the same reading of the source to the checks that
+	 * run on the built module.
 	 */
-	defaultExport?: boolean;
+	defaultPage?: boolean;
 };

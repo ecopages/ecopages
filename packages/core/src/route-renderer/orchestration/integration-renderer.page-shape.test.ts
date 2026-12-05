@@ -30,7 +30,7 @@ const routeFile = path.resolve('/app/pages/about.tsx');
 
 const declaredPage = () => {
 	const page = (() => 'page') as EcoComponent;
-	page.config = { identity: { id: 'about', file: routeFile, integration: 'shape-renderer', defaultExport: true } };
+	page.config = { identity: { id: 'about', file: routeFile, integration: 'shape-renderer', defaultPage: true } };
 	return page;
 };
 
@@ -76,6 +76,32 @@ describe('a route module that is not a Page', () => {
 		expect(error.message).not.toContain('prefix its name');
 	});
 
+	it('fails for a route that default-exports a Component, with the identity the transform gives it', async () => {
+		const { code } = attributeComponentIdentity(
+			`import { eco } from '@ecopages/core';\nexport default eco.component({ render: () => 'card' });\n`,
+			routeFile,
+			{ integration: 'shape-renderer', projectRoot: path.resolve('/app') },
+		);
+		const [, id, file, marker] =
+			code.match(
+				/bindComponentIdentity\(\{ id: "([^"]+)", file: "([^"]+)", integration: "[^"]+"(, defaultPage: true)? \}/,
+			) ?? [];
+		const component = eco.component({
+			...bindComponentIdentity(
+				{ id: id!, file: file!, integration: 'shape-renderer', ...(marker ? { defaultPage: true } : {}) },
+				{},
+			),
+			render: () => 'card',
+		});
+		expect(getComponentIdentity(component)?.file).toBe('pages/about.tsx');
+
+		const error = await new ShapeRenderer({ default: component } as unknown as EcoPageFile)
+			.loadPageModule(routeFile)
+			.catch((e) => e);
+
+		expect(error.message).toContain('literal `eco.page(...)` call');
+	});
+
 	it('fails for a Page made by a wrapper in another file, naming the literal-call rule', async () => {
 		const wrapperFile = path.resolve('/app/pages/_create-page.tsx');
 		const { code } = attributeComponentIdentity(
@@ -115,7 +141,7 @@ describe('a route module that is not a Page', () => {
 	it('accepts an identity given as a path relative to the app root', async () => {
 		const page = (() => 'page') as EcoComponent;
 		page.config = {
-			identity: { id: 'about', file: 'pages/about.tsx', integration: 'shape-renderer', defaultExport: true },
+			identity: { id: 'about', file: 'pages/about.tsx', integration: 'shape-renderer', defaultPage: true },
 		};
 		const module = { default: page } as EcoPageFile;
 

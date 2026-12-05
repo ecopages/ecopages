@@ -22,7 +22,7 @@ import { createPartialAppConfig, createPartialAppRuntime } from '../__fixtures__
 function ecoMetaPattern(file: string, integration: string): RegExp {
 	const escapedFile = path.relative('/path/to', file).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 	return new RegExp(
-		`bindComponentIdentity\\(\\{ id: "[a-z0-9]+", file: "${escapedFile}", integration: "${integration}"(?:, defaultExport: true)? \\},`,
+		`bindComponentIdentity\\(\\{ id: "[a-z0-9]+", file: "${escapedFile}", integration: "${integration}"(?:, defaultPage: true)? \\},`,
 	);
 }
 
@@ -107,9 +107,19 @@ describe('eco-component-meta-plugin', () => {
 			'/path/to/pages/wrapped.tsx',
 		) as { code: string };
 
-		expect(direct.code).toContain('integration: "react", defaultExport: true }');
-		expect(throughConst.code).toContain('integration: "react", defaultExport: true }');
-		expect(wrapped.code).not.toContain('defaultExport');
+		expect(direct.code).toContain('integration: "react", defaultPage: true }');
+		expect(throughConst.code).toContain('integration: "react", defaultPage: true }');
+		expect(wrapped.code).not.toContain('defaultPage');
+	});
+
+	it('marks no identity when the module default-exports a Component rather than a Page', () => {
+		const component = transform.transform(
+			"import { eco } from '@ecopages/core';\nexport default eco.component({ render: () => '<main />' });",
+			'/path/to/pages/component.tsx',
+		) as { code: string };
+
+		expect(component.code).toContain('bindComponentIdentity(');
+		expect(component.code).not.toContain('defaultPage');
 	});
 
 	it('filters on every dot of an extension', () => {

@@ -5,5 +5,5 @@ import type { JSX } from 'react';
 export const Page: EcoComponent<StaticPageContext, JSX.Element> = () => <div>Hello World</div>;
 
 Page.config = {
-	identity: { id: 'test-page', file: path.fromFileUrl(import.meta.url), integration: 'react', defaultExport: true },
+	identity: { id: 'test-page', file: path.fromFileUrl(import.meta.url), integration: 'react', defaultPage: true },
 };

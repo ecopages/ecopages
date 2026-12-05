@@ -33,8 +33,9 @@ export type DevTransformBundlerOptions = {
 	appConfig: EcoPagesAppConfig;
 	contributors?: readonly DevTransformBundleContributor[];
 	vendorRegistry: DevTransformVendorRegistry;
-	/** The folders outside `srcDir` whose modules are served, read at each rewrite since the set grows. */
-	extraModuleRoots?: () => readonly string[];
+	extraModuleRoots?: readonly string[];
+	/** The modules of installed packages the server serves, which a rewrite of one of them extends. */
+	allowedFiles?: Set<string>;
 };
 
 /**
@@ -45,13 +46,15 @@ export class DevTransformBundler {
 	private readonly browserBundleService: BrowserBundleService;
 	private readonly vendorRegistry: DevTransformVendorRegistry;
 	private readonly contributors: DevTransformBundleContributor[] = [];
-	private readonly extraModuleRoots: () => readonly string[];
+	private readonly extraModuleRoots: readonly string[];
+	private readonly allowedFiles: Set<string>;
 
 	constructor(options: DevTransformBundlerOptions) {
 		this.appConfig = options.appConfig;
 		this.browserBundleService = new BrowserBundleService(options.appConfig);
 		this.vendorRegistry = options.vendorRegistry;
-		this.extraModuleRoots = options.extraModuleRoots ?? (() => []);
+		this.extraModuleRoots = options.extraModuleRoots ?? [];
+		this.allowedFiles = options.allowedFiles ?? new Set();
 		this.contributors.push(...(options.contributors ?? []));
 	}
 
@@ -84,7 +87,8 @@ export class DevTransformBundler {
 			sourcePath,
 			srcDir: this.appConfig.absolutePaths.srcDir,
 			projectRoot: this.appConfig.rootDir,
-			extraModuleRoots: this.extraModuleRoots(),
+			extraModuleRoots: this.extraModuleRoots,
+			allowedFiles: this.allowedFiles,
 			resolveVendorImport: (specifier) => this.vendorRegistry.resolveVendorImport(specifier, sourcePath),
 			moduleVersion: (resolvedPath) => stylesheets.version(resolvedPath),
 		});

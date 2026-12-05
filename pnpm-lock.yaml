@@ -1363,11 +1363,8 @@ importers:
         specifier: ^3.1.1
         version: 3.1.1(supports-color@7.2.0)
       installed-views-fixture:
-        specifier: workspace:*
+        specifier: file:../../packages/__internals/installed-views
         version: file:packages/__internals/installed-views
-    dependenciesMeta:
-      installed-views-fixture:
-        injected: true
     devDependencies:
       '@ecopages/browser-router':
         specifier: workspace:*

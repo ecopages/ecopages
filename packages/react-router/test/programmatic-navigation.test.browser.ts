@@ -1,3 +1,4 @@
+import { getPageState } from '@ecopages/react/page-runtime';
 import { describe, expect, it, vi } from 'vitest';
 import { createElement, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -51,7 +52,7 @@ describe('EcoRouter programmatic navigation', () => {
 
 		await router().navigate('/about?tab=team#section');
 
-		await waitUntil(() => expect(window.__ECO_PAGES__?.page?.props).toEqual({ label: '/about' }));
+		await waitUntil(() => expect(getPageState()?.props).toEqual({ label: '/about' }));
 		await waitUntil(() => expect(pushState).toHaveBeenCalledOnce());
 		expect(`${window.location.pathname}${window.location.search}${window.location.hash}`).toBe(
 			'/about?tab=team#section',
@@ -66,7 +67,7 @@ describe('EcoRouter programmatic navigation', () => {
 
 		await router().navigate('/about', { replace: true });
 
-		await waitUntil(() => expect(window.__ECO_PAGES__?.page?.props).toEqual({ label: '/about' }));
+		await waitUntil(() => expect(getPageState()?.props).toEqual({ label: '/about' }));
 		await waitUntil(() => expect(replaceState).toHaveBeenCalled());
 		expect(window.location.pathname).toBe('/about');
 		expect(pushState).not.toHaveBeenCalled();
@@ -82,7 +83,7 @@ describe('EcoRouter programmatic navigation', () => {
 		window.history.back();
 
 		await waitUntil(() => expect(window.location.pathname).toBe('/'));
-		await waitUntil(() => expect(window.__ECO_PAGES__?.page?.props).toEqual({ label: '/' }));
+		await waitUntil(() => expect(getPageState()?.props).toEqual({ label: '/' }));
 		expect(pushState).toHaveBeenCalledOnce();
 	});
 });

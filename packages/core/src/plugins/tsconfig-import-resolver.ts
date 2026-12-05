@@ -300,7 +300,17 @@ export function resolveBarePackageBrowserEntry(
 	}
 }
 
-function resolveAliasedBarrelTarget(resolvedPath: string): string {
+/**
+ * Follows a barrel that only re-exports one module to that module.
+ *
+ * @returns The target, and the barrel when it was read to find it: a change to the barrel changes the answer.
+ */
+function resolveAliasedBarrelTarget(resolvedPath: string): { path: string; barrel?: string } {
+	const collapsed = collapseBarrel(resolvedPath);
+	return collapsed === resolvedPath ? { path: resolvedPath } : { path: collapsed, barrel: resolvedPath };
+}
+
+function collapseBarrel(resolvedPath: string): string {
 	if (!path.basename(resolvedPath).startsWith('index.')) {
 		return resolvedPath;
 	}
@@ -443,36 +453,65 @@ export function resolveProjectModulePath(
 	moduleSpecifier: string,
 	options?: { preserveBarrel?: boolean; followBarrel?: boolean },
 ): string | undefined {
+	return resolveProjectModule(projectRoot, fromFile, moduleSpecifier, options).path;
+}
+
+/**
+ * The result of {@link resolveProjectModule}: the file, and every file the resolution read.
+ *
+ * @remarks
+ * A caller that must know when the answer changes watches `read` as well as `path`, together with the candidates
+ * from {@link projectModuleCandidates} that were absent.
+ */
+export type ProjectModuleResolution = { path: string | undefined; read: readonly string[] };
+
+/** The resolution of a file the resolver found: an aliased barrel is collapsed to its target unless `options` keep it. */
+function collapseAliasedBarrel(
+	resolved: string,
+	options?: { preserveBarrel?: boolean; followBarrel?: boolean },
+): ProjectModuleResolution {
+	if (options?.preserveBarrel || options?.followBarrel === false) return { path: resolved, read: [] };
+	const target = resolveAliasedBarrelTarget(resolved);
+	return { path: target.path, read: target.barrel === undefined ? [] : [target.barrel] };
+}
+
+/** {@link resolveProjectModulePath}, with the barrel file it read to collapse an aliased barrel to its target. */
+export function resolveProjectModule(
+	projectRoot: string,
+	fromFile: string,
+	moduleSpecifier: string,
+	options?: { preserveBarrel?: boolean; followBarrel?: boolean },
+): ProjectModuleResolution {
 	const specifier = stripSpecifierQuery(moduleSpecifier);
 	if (specifier.startsWith('#')) {
 		const result = subpathImportResolver.sync(path.dirname(fromFile), specifier);
-		return result.path ? path.fromNative(result.path) : undefined;
+		return { path: result.path ? path.fromNative(result.path) : undefined, read: [] };
 	}
 	const prefixes = loadTsconfigPathPrefixes(projectRoot);
 	const isRelative = specifier.startsWith('.');
 	const isPathAlias = matchesTsconfigPathPrefix(specifier, prefixes);
 
 	if (!isRelative && !isPathAlias) {
-		return undefined;
+		return { path: undefined, read: [] };
 	}
 
 	const resolver = getResolverFactory(projectRoot);
 	if (resolver) {
 		const result = resolver.sync(path.dirname(fromFile), specifier);
 		if (result.path) {
-			const resolved = path.fromNative(result.path);
-			return options?.preserveBarrel || options?.followBarrel === false
-				? resolved
-				: resolveAliasedBarrelTarget(resolved);
+			return collapseAliasedBarrel(path.fromNative(result.path), options);
 		}
 	}
 
 	if (isRelative) {
 		const relativePath = resolveRelativeModulePath(fromFile, specifier);
-		return relativePath && options?.preserveBarrel ? fileSystem.realpath(relativePath) : relativePath;
+		return {
+			path: relativePath && options?.preserveBarrel ? fileSystem.realpath(relativePath) : relativePath,
+			read: [],
+		};
 	}
 
-	return undefined;
+	return { path: undefined, read: [] };
 }
 
 /**

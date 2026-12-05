@@ -16,17 +16,17 @@ sources:
 
 # Dev toolbar client
 
-`@ecopages/dev-toolbar` is the reference client of the toolbar that core delivers during `ecopages dev`. What core owns (enablement, the per-page manifest, bundling and injecting `/_dev_toolbar.js`) is in [Dev toolbar](/dev/dev-toolbar); this page covers what runs in the browser once that script loads. Configuration and the built-in apps from a user's side are in the public [Dev toolbar](/docs/core/dev-toolbar) docs.
+`@ecopages/dev-toolbar` is the reference client of the toolbar that core delivers during `ecopages dev`. What core owns (enablement, the per-page manifest, loading the toolbar from the vendor graph) is in [Dev toolbar](/dev/dev-toolbar); this page covers what runs in the browser once that script loads. Configuration and the built-in apps from a user's side are in the public [Dev toolbar](/docs/core/dev-toolbar) docs.
 
 ## Client and core
 
-The package never talks to the dev server. Everything it knows arrives through three channels that core or the browser runtime already provides.
+The toolbar reads the Page's manifest, subscribes to build errors with a function from core and listens for navigation messages.
 
 ```mermaid
 flowchart LR
   subgraph Core["Core (server and HMR client)"]
     HTML["Route HTML finalization"]
-    BUNDLE["HmrManager: bundles /_dev_toolbar.js"]
+    BUNDLE["Module-first vendor graph"]
     HMRC["HMR client: reportBuildError, resetBuildErrors"]
     ROUTER["Browser router: navigation lifecycle events"]
   end
@@ -36,11 +36,10 @@ flowchart LR
     APPS["Apps: build errors, navigation, deps, islands, a11y, settings"]
   end
   HTML -- "script#__ECO_DEV_MANIFEST__ in body" --> APPS
-  BUNDLE -- "script src=/_dev_toolbar.js in head" --> BOOT
+  BUNDLE -- "module script from /assets/vendors/" --> BOOT
   BOOT --> TB
   TB --> APPS
-  HMRC -- "window: ecopages:build-error, ecopages:build-error-clear" --> TB
-  TB -- "window: ecopages:build-error-request" --> HMRC
+  HMRC -- "subscribeToBuildErrors(listener)" --> TB
   ROUTER -- "document: eco:before-swap, eco:after-swap, eco:page-load" --> TB
   ROUTER -- "document: eco:before-swap, eco:after-swap, eco:page-load" --> APPS
 ```
@@ -48,13 +47,10 @@ flowchart LR
 | Message | Direction | Carries |
 | --- | --- | --- |
 | `#__ECO_DEV_MANIFEST__` | core to client | The route, Integration name, Page Browser Graph assets, vendor and dev-transform URLs of the rendered page. Read from the document when a panel needs it (`readDevManifestFromDocument`); a missing element or invalid JSON reads as `undefined`. |
-| `ecopages:build-error` | core to client | A cancelable `CustomEvent<BuildErrorDetail>` on `window`. The toolbar calls `preventDefault()` so core does not show its in-page fallback. |
-| `ecopages:build-error-clear` | core to client | Dispatched when the next non-error HMR message arrives. The toolbar drops its messages and badge. |
-| `ecopages:build-error-request` | client to core | Dispatched when the toolbar mounts. Core replays every active message, so a toolbar that mounts after an error still receives it. |
+| `subscribeToBuildErrors(listener)` | core to client | A function of `@ecopages/core/client`. The listener receives a `BuildErrorSnapshot` (`messages`, `claim()`) on every report and every clear, and at once when it subscribes while errors are active. The toolbar calls `claim()` so core does not show its in-page fallback. A clear arrives as an empty `messages` list: the toolbar drops its messages and badge. |
 | Navigation lifecycle events | router to client | `ECO_NAVIGATION_LIFECYCLE_EVENTS` from `@ecopages/core/client`: `eco:before-swap`, `eco:after-swap` and `eco:page-load`, listened for on `document`. |
-| `window.__ECO_HMR_CONNECTED__` | core to client | A flag the Navigation app reads for its HMR status. |
 
-The event names and `BuildErrorDetail` come from core's build error contract. The manifest contract is mirrored in `src/api/manifest-contract.ts` rather than imported, because the toolbar is bundled for the browser separately and Rolldown cannot resolve core's export subpaths from the client entry; `manifest-contract.test.ts` keeps the mirror in step with `dev-toolbar-manifest-contract.ts` in core. `src/api/build-error-contract.ts` re-exports the type from `@ecopages/core/client` and repeats the three event names, which `build-error-contract.test.ts` guards the same way.
+The build error registry is a Browser Runtime module in core (`hmr/client/build-error-registry.ts`), so the HMR client that reports errors and the toolbar that subscribes share one copy. The Dev Toolbar declares `@ecopages/core` as a peer dependency. The vendor graph resolves its `@ecopages/core/client` imports to the same entry URL as other scripts, so they share the Browser Runtimes in core. `manifest-contract.test.ts` checks the manifest mirror in `src/api/manifest-contract.ts` against core's contract.
 
 ## Package layout
 
@@ -62,10 +58,10 @@ The event names and `BuildErrorDetail` come from core's build error contract. Th
 | --- | --- |
 | `src/bootstrap.ts` | The entry core bundles: it injects styles, starts navigation telemetry and mounts the toolbar element. |
 | `src/config.ts` | `devToolbar()`, the `devToolbar` block for `defineConfig` (exported as `@ecopages/dev-toolbar/config`). It sets `package` to the package name and `enabled` only when given. |
-| `src/shell/` | The dock: the `eco-dev-toolbar` custom element, its styles, icons, the stealth controller, the navigation spinner and the legacy app host. |
+| `src/shell/` | The dock: the `eco-dev-toolbar` custom element, its styles, icons, the stealth controller, and the navigation spinner. |
 | `src/apps/` | One custom element per built-in app, plus the helpers the Deps and A11y apps use (`deps/`, `a11y/`). |
 | `src/runtime/` | Preferences, constants, the shared navigation event dispatcher, navigation telemetry and element highlighting. |
-| `src/api/` | Types and contracts: `DevToolbarApp`, `DevToolbarBadge`, `DevToolbarPanelContext`, the manifest mirror and the manifest reader and writer. Exported as `@ecopages/dev-toolbar/api`. |
+| `src/api/` | Types and contracts: `DevToolbarBadge`, the manifest mirror and the manifest reader and writer. Exported as `@ecopages/dev-toolbar/api`. |
 | `src/islands/` | Island discovery and record building for the Islands app. |
 
 ## Startup and the shell
@@ -84,7 +80,7 @@ The event names and `BuildErrorDetail` come from core's build error contract. Th
 
 | App id | Element | What it does |
 | --- | --- | --- |
-| `build-errors` | rendered by the shell | Lists the distinct messages from `ecopages:build-error`, sets an error badge with the count and opens itself. The clear event empties the list and closes the panel. |
+| `build-errors` | rendered by the shell | Lists the distinct messages the `subscribeToBuildErrors` listener receives, sets an error badge with the count and opens itself. An empty list empties the panel and closes it. |
 | `navigation` | `eco-dev-toolbar-navigation` | Shows the route, the Integration from the manifest, HMR status and the telemetry history, with a button to clear it. |
 | `deps` | `eco-dev-toolbar-deps` | Lists entry, chunk, vendor and dev-transform URLs from the manifest. It sends a `HEAD` request per URL for the size, flags large vendor files, and refreshes (debounced by 250 ms) after navigations. |
 | `islands` | `eco-dev-toolbar-islands` | Lists the island hosts on the page and highlights the one you pick. |
@@ -93,11 +89,13 @@ The event names and `BuildErrorDetail` come from core's build error contract. Th
 
 ### Navigation telemetry
 
-`initNavigationTelemetry()` subscribes to the lifecycle events and records one entry per initial load or client navigation: route, previous route, duration, swap and hydration time, the navigation owner and the browser's navigation timing. The history keeps 50 entries and is stored in `localStorage` (`ecopages:dev-toolbar:nav-telemetry`). The current snapshot is also written as JSON to `<script id="__ECO_DEV_NAV_TELEMETRY__">` in `document.head`, with the persist attribute, and exposed as `window.__ECO_DEV_NAV_TELEMETRY__` (`getSnapshot`, `clearHistory`) so a script or an agent can read timings without the UI.
+The Dev Toolbar uses `@ecopages/core/client` to read the current owner with `getEcoNavigationRuntime()` and the connection status with `isHmrConnected()`. Navigation telemetry reports `full-document` when the coordinator's owner is `none`. It reads the latest React hydration duration with the internal `readHydrationDuration()` function. The toolbar's vendor entry shares these Browser Runtime modules with their writers.
+
+`initNavigationTelemetry()` subscribes to the lifecycle events and records one entry per initial load or client navigation: route, previous route, duration, swap and hydration time, the navigation owner and the browser's navigation timing. The history keeps 50 entries and is stored in `localStorage` (`ecopages:dev-toolbar:nav-telemetry`). The current snapshot is also written as JSON to `<script id="__ECO_DEV_NAV_TELEMETRY__">` in `document.head`, with the persist attribute, so a script or an agent can read timings without the UI. The runtime that owns the listeners is module state of `navigation-telemetry.ts`, which the toolbar's vendor entry evaluates once per document; nothing is written to `window`.
 
 ### Island discovery
 
-`readIslandRecords()` finds hosts from several signals at once, because a navigation can leave only one of them: `<eco-island>` elements, `data-eco-island`, `data-eco-component-key`, `data-eco-component-id`, and the `window.__ECO_PAGES__.islandRoots` registry. Records are deduplicated by component id, ordered by document position and given a status. `data-eco-hydrated` means `hydrated`. An unmarked React host is `ssr-only`. A registered custom element is `hydrated` once it has no `defer-hydration` attribute and reports `hasUpdated`, otherwise `registered`. Any other host is `hydrated` when its component id is in the island roots, else `ssr-only`. `resolveIslandElement` finds the live node again by component id first, then by component key, then by the stored selector. See [Islands hydration](/dev/islands-hydration) for what stamps those attributes.
+`readIslandRecords()` discovers Island Hosts from `<eco-island>` elements, `data-eco-island`, `data-eco-component-key` and elements with both an SSR instance ID (`data-eco-component-id`) and `data-eco-hydrated`. The Dev Toolbar excludes the Page root (`body`). It deduplicates hosts by instance ID and orders records by document position. The hydration marker means `hydrated`, and an unmarked React host is `ssr-only`. A defined custom element is `hydrated` when `defer-hydration` clears and it reports `hasUpdated`, and `registered` while it waits. Other hosts are `ssr-only`. `resolveIslandElement()` looks up a host by instance ID, component key or the stored selector. [Islands and hydration](/dev/islands-hydration)
 
 ## Registering an app
 
@@ -111,7 +109,7 @@ Built-in apps are compiled into the shell, so adding one touches four places in 
 
 An app that needs the current page reads the manifest with `readDevManifestFromDocument()` and subscribes to navigation with `subscribeToNavigationEvents`.
 
-Apps from outside the shell go through `DevToolbarLegacyAppHost`. At connect time the shell calls each factory in `window.__ECO_DEV_TOOLBAR_APPS__`; a factory returns a `DevToolbarApp` (`id`, `label`, `icon`, `mount`). The dock then shows a button for it, and opening it calls `mount` with a `DevToolbarPanelContext`: the document, the parsed manifest, the empty `mountTarget` element, `onBadgeChange` and `onRouteChange`. `mount` may return a cleanup function, which runs when the panel closes. The registry is internal to the package and carries no stability promise. A project that wants its own toolbar replaces `devToolbar.package` with its own client, as [Dev toolbar](/dev/dev-toolbar) describes, and uses the same event contract above.
+The shell has no registry for apps from outside the package. A project that wants its own toolbar replaces `devToolbar.package` with its own client, as [Dev toolbar](/dev/dev-toolbar) describes, and uses the same `subscribeToBuildErrors` contract above.
 
 ## Tests
 

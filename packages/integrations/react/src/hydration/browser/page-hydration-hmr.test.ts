@@ -1,4 +1,13 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { getEcoNavigationRuntime } from '@ecopages/core/client';
+import {
+	cleanupPageRoot,
+	clearPageState,
+	getMountGeneration,
+	getPageState,
+	setPageRoot,
+	setPageState,
+} from './page-runtime.ts';
 import { handlePageHmr } from './page-hydration-hmr.ts';
 import type { PageHydrationOptions } from './page-hydration.ts';
 import { refetchServerRender, type ServerRenderRefetch } from './server-document.ts';
@@ -13,11 +22,6 @@ function serve(serverDocument: unknown): void {
 	});
 }
 
-type TestGlobal = {
-	window?: unknown;
-};
-
-const testGlobal = globalThis as unknown as TestGlobal;
 let moduleVersion = 0;
 
 /** A document that holds `data` in its page data script, or no script when `data` is left out. */
@@ -45,13 +49,11 @@ function pageModuleUrl(source = 'export default () => null;'): string {
  */
 async function applyUpdate(nextLayouts: string) {
 	const { SharedLayout } = (await import(/* @vite-ignore */ layoutModuleUrl)) as { SharedLayout: () => null };
-	const reloadCurrentPage = vi.fn();
-	testGlobal.window = {
-		__ECO_PAGES__: {
-			navigation: { getOwnerState: () => ({ owner: 'react-router' }), reloadCurrentPage },
-			react: { mountGeneration: 0 },
-		},
-	};
+	const reloadCurrentPage = vi.fn(async () => true);
+	vi.stubGlobal('window', new EventTarget());
+	const navigation = getEcoNavigationRuntime();
+	onTestFinished(navigation.register({ owner: 'react-router', reloadCurrentPage }));
+	navigation.claimOwnership('react-router');
 	const currentPage = Object.assign(() => null, { config: { layouts: [SharedLayout] } });
 	const options = {
 		Page: currentPage,
@@ -67,13 +69,13 @@ async function applyUpdate(nextLayouts: string) {
 		`import { SharedLayout } from ${JSON.stringify(layoutModuleUrl)};`,
 		`export default Object.assign(() => null, { config: { layouts: ${nextLayouts} } });`,
 	].join('\n');
-	await handlePageHmr(options, pageModuleUrl(nextPage), 0, vi.fn());
+	await handlePageHmr(options, pageModuleUrl(nextPage), getMountGeneration(), vi.fn());
 	return reloadCurrentPage;
 }
 
 describe('handlePageHmr with the router', () => {
 	afterEach(() => {
-		delete testGlobal.window;
+		vi.unstubAllGlobals();
 	});
 
 	it('keeps the navigation cache when the updated page passes the same plain layout function', async () => {
@@ -93,7 +95,8 @@ describe('handlePageHmr without the router', () => {
 	const fetchedDocument = { marker: 'fetched', ...documentWithPageData() };
 
 	afterEach(() => {
-		delete testGlobal.window;
+		setPageRoot(null);
+		clearPageState();
 		vi.unstubAllGlobals();
 		vi.mocked(refetchServerRender).mockReset();
 	});
@@ -101,20 +104,14 @@ describe('handlePageHmr without the router', () => {
 	async function applyDirectUpdate(refetch: ServerRenderRefetch | undefined, onRender?: () => void) {
 		const render = vi.fn();
 		const reload = vi.fn();
-		const runtime = {
-			react: { mountGeneration: 0, pageRoot: { render } },
-			page: undefined as { document?: unknown } | undefined,
-		};
-		testGlobal.window = {
-			__ECO_PAGES__: runtime,
-			location: { href: 'http://localhost/page', pathname: '/page', reload },
-		};
+		setPageRoot({ render, unmount: vi.fn() });
+		vi.stubGlobal('window', { location: { href: 'http://localhost/page', pathname: '/page', reload } });
 		vi.mocked(refetchServerRender).mockResolvedValueOnce(
 			refetch ?? { status: 'applied', document: fetchedDocument as unknown as Document },
 		);
 		const documentSeenByRender: unknown[] = [];
 		render.mockImplementation(() => {
-			documentSeenByRender.push(runtime.page?.document);
+			documentSeenByRender.push(getPageState()?.document);
 			onRender?.();
 		});
 		const options = {
@@ -124,11 +121,11 @@ describe('handlePageHmr without the router', () => {
 			hmr: { importPath: '/page.js' },
 			createTree: () => 'tree',
 		} as unknown as PageHydrationOptions;
-		const setPageState = vi.fn((_options: unknown, _pageData: unknown, serverDocument?: Document) => {
-			runtime.page = serverDocument ? { document: serverDocument } : {};
+		const publishPageState = vi.fn((_options: unknown, _pageData: unknown, serverDocument?: Document) => {
+			setPageState({ module: '/page.js', props: {}, document: serverDocument });
 		});
 
-		await handlePageHmr(options, pageModuleUrl(), 0, setPageState);
+		await handlePageHmr(options, pageModuleUrl(), getMountGeneration(), publishPageState);
 		return { render, reload, documentSeenByRender };
 	}
 
@@ -143,10 +140,8 @@ describe('handlePageHmr without the router', () => {
 	}
 
 	function openPage(render: () => void): void {
-		testGlobal.window = {
-			__ECO_PAGES__: { react: { mountGeneration: 0, pageRoot: { render } } },
-			location: { href: 'http://localhost/page', pathname: '/page' },
-		};
+		setPageRoot({ render, unmount: vi.fn() });
+		vi.stubGlobal('window', { location: { href: 'http://localhost/page', pathname: '/page' } });
 	}
 
 	it('publishes the refetched document as the server HTML source before it renders the new tree', async () => {
@@ -169,7 +164,7 @@ describe('handlePageHmr without the router', () => {
 		await handlePageHmr(
 			directOptions(() => 'tree'),
 			pageModuleUrl(),
-			0,
+			getMountGeneration(),
 			vi.fn(),
 		);
 
@@ -200,7 +195,7 @@ describe('handlePageHmr without the router', () => {
 		const setPageState = vi.fn();
 		const options = directOptions((_page, data: { props: unknown }) => data.props);
 
-		await handlePageHmr(options, pageModuleUrl(), 0, setPageState);
+		await handlePageHmr(options, pageModuleUrl(), getMountGeneration(), setPageState);
 
 		expect(setPageState).toHaveBeenCalledWith(
 			options,
@@ -223,7 +218,7 @@ describe('handlePageHmr without the router', () => {
 		);
 		const createTree = vi.fn((_page: unknown, data: { tiers?: unknown }) => data.tiers);
 
-		await handlePageHmr(directOptions(createTree), pageModuleUrl(), 0, vi.fn());
+		await handlePageHmr(directOptions(createTree), pageModuleUrl(), getMountGeneration(), vi.fn());
 
 		expect(createTree).toHaveBeenCalledWith(expect.anything(), {
 			moduleUrl: '/assets/page.js',
@@ -242,7 +237,7 @@ describe('handlePageHmr without the router', () => {
 		await handlePageHmr(
 			directOptions(() => 'tree'),
 			pageModuleUrl(),
-			0,
+			getMountGeneration(),
 			vi.fn(),
 		);
 
@@ -271,7 +266,7 @@ describe('handlePageHmr without the router', () => {
 			handlePageHmr(
 				options,
 				`data:text/javascript,${encodeURIComponent(`export default Object.assign(() => null, { tag: '${tag}' });`)}`,
-				0,
+				getMountGeneration(),
 				vi.fn(),
 			);
 
@@ -286,4 +281,30 @@ describe('handlePageHmr without the router', () => {
 		expect(render).toHaveBeenCalledTimes(1);
 		expect(render).toHaveBeenCalledWith('second');
 	});
+});
+
+it('hydrates and cleans up a Page without adding a window channel', async () => {
+	const { startPageHydration } = await import('./page-hydration.ts');
+	const root = { render: vi.fn(), unmount: vi.fn() };
+	const pageWindow = Object.assign(new EventTarget(), { location: { pathname: '/', search: '' } });
+	vi.stubGlobal('window', pageWindow);
+	vi.stubGlobal('document', {
+		...documentWithPageData(),
+		body: { childNodes: [], removeAttribute: vi.fn() },
+	});
+
+	startPageHydration({
+		pageModuleUrl: '/page.js',
+		Page: () => null,
+		runtime: { hydrateRoot: () => root },
+		createTree: () => null,
+		hasRouter: false,
+		isMdx: false,
+		hmr: { importPath: '/page.js' },
+	});
+
+	expect(Object.getOwnPropertyNames(window)).not.toContain('__ECO_PAGES__');
+	cleanupPageRoot();
+	expect(root.unmount).toHaveBeenCalledOnce();
+	expect(Object.getOwnPropertyNames(window)).not.toContain('__ECO_PAGES__');
 });

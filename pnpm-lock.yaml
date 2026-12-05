@@ -189,6 +189,9 @@ importers:
       '@ecopages/core':
         specifier: workspace:*
         version: link:../../../packages/core
+      '@ecopages/dev-toolbar':
+        specifier: workspace:*
+        version: link:../../../packages/dev-toolbar
       '@ecopages/kitajs':
         specifier: workspace:*
         version: link:../../../packages/integrations/kitajs
@@ -760,6 +763,9 @@ importers:
 
   packages/dev-toolbar:
     dependencies:
+      '@ecopages/core':
+        specifier: workspace:*
+        version: link:../core
       '@ecopages/jsx':
         specifier: ^0.15.0
         version: 0.15.0(@ecopages/signals@0.15.0)
@@ -769,10 +775,6 @@ importers:
       axe-core:
         specifier: ^4.10.3
         version: 4.13.0
-    devDependencies:
-      '@ecopages/core':
-        specifier: workspace:*
-        version: link:../core
 
   packages/ecopages:
     dependencies:

@@ -1,4 +1,4 @@
-import { discoverIslandElements, readIslandRoots } from './island-discovery.ts';
+import { discoverIslandElements } from './island-discovery.ts';
 import { buildIslandRecord, type IslandRecord, type IslandRecordView } from './island-record-builder.ts';
 
 export type { IslandRecord, IslandRecordView, IslandStatus } from './island-record-builder.ts';
@@ -53,12 +53,11 @@ export function resolveIslandElement(record: IslandRecordView, doc: Document = d
 }
 
 /**
- * Discovers current hosts and builds records against the live root registry.
+ * Builds records from current Island Hosts and their hydration markers.
  *
  * @param doc - Document to inspect.
  * @returns Current toolbar records in document order.
  */
 export function readIslandRecords(doc: Document = document): IslandRecord[] {
-	const islandRoots = readIslandRoots();
-	return discoverIslandElements(doc).map((element) => buildIslandRecord(element, islandRoots));
+	return discoverIslandElements(doc).map(buildIslandRecord);
 }

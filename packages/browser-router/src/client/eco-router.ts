@@ -13,6 +13,7 @@ import {
 } from '@ecopages/core/client';
 import { getNavigableHrefFromClick, getNavigableHrefFromSubmit } from '@ecopages/core/client';
 import { decideQueuedNavigationReplay } from '@ecopages/core/client';
+import { clearActiveRouter, getActiveRouter, setActiveRouter } from './active-router.ts';
 import { DEFAULT_DOCUMENT_ELEMENT_ATTRIBUTES_TO_SYNC, DEFAULT_OPTIONS, type EcoRouterOptions } from './types.ts';
 import { PrefetchManager } from './services/prefetch-manager.ts';
 import { NavigationCommit } from './navigation-commit.ts';
@@ -73,7 +74,7 @@ export class EcoRouter {
 	}
 
 	private isAnotherNavigationRuntimeActive(): boolean {
-		const ownerState = getEcoNavigationRuntime(window).getOwnerState();
+		const ownerState = getEcoNavigationRuntime().getOwnerState();
 		return (
 			ownerState.owner !== 'none' && ownerState.owner !== 'browser-router' && ownerState.canHandleSpaNavigation
 		);
@@ -92,7 +93,7 @@ export class EcoRouter {
 		}
 
 		recordServerHead();
-		const navigationRuntime = getEcoNavigationRuntime(window);
+		const navigationRuntime = getEcoNavigationRuntime();
 		navigationRuntime.cancelCurrentNavigationTransaction();
 		this.pendingNavigations = 0;
 		this.queuedNavigationHref = null;
@@ -151,7 +152,7 @@ export class EcoRouter {
 			},
 			enableReloadStatePreservation: () => this.navigationCommit.trackServerMarkup(),
 		});
-		getEcoNavigationRuntime(window).adoptDocumentOwner(document, 'browser-router');
+		getEcoNavigationRuntime().adoptDocumentOwner(document, 'browser-router');
 
 		this.started = true;
 		schedulePageLoad(
@@ -182,10 +183,7 @@ export class EcoRouter {
 		this.pendingPointerNavigation = null;
 		this.queuedNavigationHref = null;
 
-		const win = window as RouterWindow;
-		if (win[ACTIVE_ROUTER_KEY] === this) {
-			delete win[ACTIVE_ROUTER_KEY];
-		}
+		clearActiveRouter(this);
 	}
 
 	/**
@@ -291,7 +289,7 @@ export class EcoRouter {
 
 		if (this.isAnotherNavigationRuntimeActive()) {
 			if (stopPropagation) event.stopImmediatePropagation();
-			void getEcoNavigationRuntime(window).requestNavigation({
+			void getEcoNavigationRuntime().requestNavigation({
 				href,
 				direction: 'forward',
 				source: 'browser-router',
@@ -319,7 +317,7 @@ export class EcoRouter {
 	}
 
 	private cancelNavigationTransaction(): void {
-		getEcoNavigationRuntime(window).cancelCurrentNavigationTransaction();
+		getEcoNavigationRuntime().cancelCurrentNavigationTransaction();
 	}
 
 	private beginNavigationTransaction(): {
@@ -328,7 +326,7 @@ export class EcoRouter {
 		signal: AbortSignal;
 		complete: () => void;
 	} {
-		const transaction = getEcoNavigationRuntime(window).beginNavigationTransaction();
+		const transaction = getEcoNavigationRuntime().beginNavigationTransaction();
 		return {
 			isStaleNavigation: () => !transaction.isCurrent(),
 			isSupersededNavigation: () => transaction.isSuperseded(),
@@ -393,7 +391,7 @@ export class EcoRouter {
 			complete();
 			this.pendingNavigations--;
 
-			const navigationRuntime = getEcoNavigationRuntime(window);
+			const navigationRuntime = getEcoNavigationRuntime();
 			if (!navigationRuntime.hasPendingNavigationTransaction()) {
 				queuedNavigationHref = this.queuedNavigationHref;
 				this.queuedNavigationHref = null;
@@ -422,22 +420,15 @@ export class EcoRouter {
 	}
 }
 
-const ACTIVE_ROUTER_KEY = '__ecopages_browser_router__';
-
-type RouterWindow = Window &
-	typeof globalThis & {
-		[ACTIVE_ROUTER_KEY]?: EcoRouter;
-	};
-
 /**
  * Creates and starts a router instance.
  *
- * Returns the router already active on the window when there is one, so options passed
+ * Returns the router already active in the document when there is one, so options passed
  * on later calls are ignored. Call `stop()` on the active router first to replace it with
  * one that has different options.
  *
  * @remarks
- * Re-running the layout script (for example via `data-eco-rerun` after a browser-router
+ * Re-running a Layout's Browser Script (for example via `data-eco-rerun` after a browser-router
  * page commit) therefore reuses the live router instead of registering a second set of
  * click listeners and coordinator registrations.
  *
@@ -445,13 +436,12 @@ type RouterWindow = Window &
  * @returns The active EcoRouter instance, started
  */
 export function createRouter(options?: EcoRouterOptions): EcoRouter {
-	const win = window as RouterWindow;
-	const existingRouter = win[ACTIVE_ROUTER_KEY];
+	const existingRouter = getActiveRouter();
 	if (existingRouter) {
 		return existingRouter;
 	}
 	const router = new EcoRouter(options);
-	win[ACTIVE_ROUTER_KEY] = router;
+	setActiveRouter(router);
 	router.start();
 	return router;
 }

@@ -63,7 +63,7 @@ The graph has a guard. In development, `assertComponentInPreparedGraph` fails a 
 
 The guard sees only renders that pass through the renderer's component entrypoint. The Html shell, Layouts and Page are graph roots, so it catches Foreign Children, but only under a parent whose render installed a foreign-child runtime, which takes at least one declared Foreign Child descendant. Same-Integration children rendered inline, and the Page and Layouts of an Integration that composes one tree (React), never pass through it. Production renders and partial explicit views prepare no graph and are not checked, so a Component missing from the graph renders in production without its assets.
 
-Production builds run the same preparation in two steps: planning collects bundleable scripts without processing them, and processing runs after the app-wide browser build. See [Ledger and start](/dev/ledger-and-start). Development invalidation of prepared graphs and cached HTML is covered in [Watcher and invalidation](/dev/hmr-watcher-invalidation).
+Production builds run the same preparation in two steps: planning collects bundleable scripts without processing them, and processing runs after the app-wide browser build. The build records the browser identity alongside the assets that route rendering reads. See [Ledger and start](/dev/ledger-and-start). Development invalidation of prepared graphs and cached HTML is covered in [Watcher and invalidation](/dev/hmr-watcher-invalidation).
 
 ## The Page Package
 

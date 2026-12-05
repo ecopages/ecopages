@@ -186,8 +186,7 @@ export type EcoPagesAppConfig = {
 		 */
 		enabled?: boolean;
 		/**
-		 * Client package resolved from the application project and bundled to
-		 * `/_dev_toolbar.js` during watch mode.
+		 * Client package resolved from the application project and served from the development vendor graph.
 		 *
 		 * @example '@ecopages/dev-toolbar'
 		 */

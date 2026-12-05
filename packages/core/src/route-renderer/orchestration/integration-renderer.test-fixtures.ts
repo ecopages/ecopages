@@ -164,7 +164,6 @@ export function createEnabledHmrManager(): IHmrManager {
 		getWatchedFiles: () => new Map(),
 		getRegisteredEntrypoints: () => new Map(),
 		tryHandleDevClientRequest: async () => null,
-		tryHandleAssetRequest: () => null,
 		injectDevClientRuntimes: async (response: Response) => response,
 		getDefaultContext: vi.fn(),
 		handleFileChanges: vi.fn(),

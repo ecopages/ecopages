@@ -5,8 +5,8 @@ import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { createDevTransformExternalizeImportsPlugin } from './dev-transform-externalize-plugin.ts';
 import type { AuthorizedFile, DevModuleAccess } from './dev-module-access.ts';
-import { rewriteModuleImports } from './dev-transform-import-rewriter.ts';
-import { getDevelopmentStylesheetService } from '../stylesheets/development-stylesheet.service.ts';
+import { rewriteModuleImports, type ModuleVersion } from './dev-transform-import-rewriter.ts';
+import type { ModuleVersionUse } from '../../types/dev-transform-types.ts';
 import type { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
 import type { DevTransformBundleContributor, DevTransformBundleResult } from './types.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
@@ -75,18 +75,22 @@ export class DevTransformBundler {
 	 * Rewrites the imports of browser ESM `code` whose source is `sourcePath`; see {@link rewriteModuleImports}.
 	 *
 	 * @remarks
-	 * A stylesheet import is versioned by the output the development stylesheet service last produced for it, so an
-	 * edit to one of its `@import` partials gives the importer a new URL.
+	 * `moduleVersion` names the version of each project module the code imports, which its URL carries.
 	 */
-	rewriteImports(code: string, sourcePath: string): Promise<{ code: string; dependencies: string[] }> {
-		const stylesheets = getDevelopmentStylesheetService(this.appConfig);
+	rewriteImports(
+		code: string,
+		sourcePath: string,
+		graphVersion: string,
+		moduleVersion?: ModuleVersion,
+	): Promise<{ code: string; dependencies: string[]; moduleVersions: readonly ModuleVersionUse[] }> {
 		return rewriteModuleImports({
 			code,
 			sourcePath,
 			projectRoot: this.appConfig.rootDir,
 			access: this.access,
 			resolveVendorImport: (specifier) => this.vendorRegistry.resolveVendorImport(specifier, sourcePath),
-			moduleVersion: (resolvedPath) => stylesheets.version(resolvedPath),
+			moduleVersion,
+			graphVersion,
 		});
 	}
 
@@ -144,12 +148,18 @@ export class DevTransformBundler {
 	}
 
 	/** Rewrites the imports of a {@link compileModule} result to URLs, which is what the server serves. */
-	async rewriteCompiledModule(sourcePath: string, compiled: CompiledDevModule): Promise<DevTransformBundleResult> {
+	async rewriteCompiledModule(
+		sourcePath: string,
+		compiled: CompiledDevModule,
+		graphVersion: string,
+		moduleVersion?: ModuleVersion,
+	): Promise<DevTransformBundleResult> {
 		const normalized = path.resolve(sourcePath);
-		const rewritten = await this.rewriteImports(compiled.code, normalized);
+		const rewritten = await this.rewriteImports(compiled.code, normalized, graphVersion, moduleVersion);
 		return {
 			code: rewritten.code,
 			dependencies: [...new Set([...rewritten.dependencies, ...compiled.inputs.slice(1)])],
+			moduleVersions: rewritten.moduleVersions,
 		};
 	}
 }

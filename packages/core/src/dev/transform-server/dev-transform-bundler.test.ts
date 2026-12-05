@@ -25,8 +25,18 @@ function authorized(appConfig: EcoPagesAppConfig, sourcePath: string): Authorize
 }
 
 /** Compiles a module and rewrites its imports, which is what the dev server serves. */
-async function transpile(bundler: DevTransformBundler, appConfig: EcoPagesAppConfig, sourcePath: string) {
-	return bundler.rewriteCompiledModule(sourcePath, await bundler.compileModule(authorized(appConfig, sourcePath)));
+async function transpile(
+	bundler: DevTransformBundler,
+	appConfig: EcoPagesAppConfig,
+	sourcePath: string,
+	moduleVersion: (modulePath: string) => string | undefined = () => '7',
+) {
+	return bundler.rewriteCompiledModule(
+		sourcePath,
+		await bundler.compileModule(authorized(appConfig, sourcePath)),
+		'graph.1',
+		moduleVersion,
+	);
 }
 
 function createTempRoot(prefix: string): string {
@@ -77,7 +87,7 @@ describe('DevTransformBundler', () => {
 		);
 	});
 
-	it('rewrites local imports with a new content-hash query when the dependency changes', async () => {
+	it('names each imported project module by the version it is given', async () => {
 		const rootDir = createTempRoot('dev-transform-bundler-import-version');
 		const layoutsDir = path.join(rootDir, 'src', 'layouts');
 		const pagesDir = path.join(rootDir, 'src', 'pages');
@@ -107,19 +117,17 @@ describe('DevTransformBundler', () => {
 			}),
 		});
 
-		const before = await transpile(bundler, config, pagePath);
-		const beforeMatch = before.code.match(
-			new RegExp(`${DEV_TRANSFORM_URL_PREFIX}/layouts/docs-layout\\.js\\?v=([0-9a-f]+)`),
-		);
-		expect(beforeMatch?.[1]).toBeTruthy();
+		const layoutUrl = `${DEV_TRANSFORM_URL_PREFIX}/layouts/docs-layout.js`;
+		const versions = new Map<string, string>([[layoutPath, '4']]);
+		const lookup = (modulePath: string) => versions.get(modulePath);
 
-		fs.writeFileSync(layoutPath, "export const label = 'after';\n", 'utf8');
-		const after = await transpile(bundler, config, pagePath);
-		const afterMatch = after.code.match(
-			new RegExp(`${DEV_TRANSFORM_URL_PREFIX}/layouts/docs-layout\\.js\\?v=([0-9a-f]+)`),
-		);
-		expect(afterMatch?.[1]).toBeTruthy();
-		expect(afterMatch?.[1]).not.toBe(beforeMatch?.[1]);
+		expect((await transpile(bundler, config, pagePath, lookup)).code).toContain(`${layoutUrl}?v=4&g=graph.1`);
+
+		versions.set(layoutPath, '9');
+		const after = await transpile(bundler, config, pagePath, lookup);
+
+		expect(after.code).toContain(`${layoutUrl}?v=9&g=graph.1`);
+		expect(after.moduleVersions).toEqual([{ path: layoutPath, variant: undefined, version: '9' }]);
 	});
 
 	it('transpiles same-basename modules concurrently without mixing output', async () => {
@@ -222,7 +230,7 @@ describe('DevTransformBundler', () => {
 
 				expect(result.code).toMatch(
 					new RegExp(
-						`new URL\\(["']${DEV_TRANSFORM_URL_PREFIX}/components/workers/echo\\.worker\\.js\\?v=[0-9a-f]+["'], import\\.meta\\.url\\)`,
+						`new URL\\(["']${DEV_TRANSFORM_URL_PREFIX}/components/workers/echo\\.worker\\.js\\?v=7&g=graph\\.1["'], import\\.meta\\.url\\)`,
 					),
 				);
 				expect(result.code).not.toContain('echo.worker.ts');
@@ -231,33 +239,6 @@ describe('DevTransformBundler', () => {
 				);
 			},
 		);
-
-		it('gets a new version query when the worker changes', async () => {
-			const rootDir = createTempRoot('dev-transform-bundler-worker-version');
-			const source =
-				"export const worker = new Worker(new URL('./workers/echo.worker.ts', import.meta.url), { type: 'module' });\n";
-			const workerVersion = (code: string) => code.match(/echo\.worker\.js\?v=([0-9a-f]+)/)?.[1];
-			const before = workerVersion((await transpileScript(rootDir, source)).code);
-
-			fs.writeFileSync(
-				path.join(rootDir, 'src', 'components', 'workers', 'echo.worker.ts'),
-				"self.postMessage('changed');\n",
-			);
-			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
-			const after = await transpile(
-				new DevTransformBundler({
-					appConfig: config,
-					access: accessFor(config),
-					vendorRegistry: new DevTransformVendorRegistry({ appConfig: config }),
-				}),
-				config,
-				path.join(rootDir, 'src', 'components', 'demo.script.ts'),
-			);
-
-			expect(before).toBeTruthy();
-			expect(workerVersion(after.code)).toBeTruthy();
-			expect(workerVersion(after.code)).not.toBe(before);
-		});
 
 		it('that does not resolve fails, naming the URL', async () => {
 			const rootDir = createTempRoot('dev-transform-bundler-missing-worker');

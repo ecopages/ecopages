@@ -15,7 +15,7 @@ import {
 	commitNavigationPage,
 	ECO_PERSIST_ATTRIBUTE,
 	fetchNavigationPage,
-	isSameVendorGraph,
+	isSameBrowserBuild,
 	loadNavigationGlobalScripts,
 } from '@ecopages/core/client';
 import { type FetchedPageDocument, type LoadedPageModule, loadPageModuleFromDocument } from './navigation.ts';
@@ -49,7 +49,6 @@ export type ResolveReactNavigationInput = {
 	isStale: () => boolean;
 	isPopState: boolean;
 	pushHistory: boolean;
-	moduleUrlOverride?: string;
 };
 
 export type SpaCommitEffects = {
@@ -105,7 +104,7 @@ function resolveDirection(isPopState: boolean, pushHistory: boolean): Navigation
 
 /**
  * Fetches the next page, or returns the outcome when it cannot be swapped in: `stale`, or a full navigation for a
- * failed fetch or a page of another vendor graph version.
+ * failed fetch or a page of another browser build.
  */
 async function fetchSoftNavigationPage(
 	input: ResolveReactNavigationInput,
@@ -125,7 +124,7 @@ async function fetchSoftNavigationPage(
 	if (input.isStale()) {
 		return { kind: 'stale' };
 	}
-	if (!page || !isSameVendorGraph(page.document)) {
+	if (!page || !isSameBrowserBuild(page.document)) {
 		return { kind: 'hard-navigation', href: input.url, mode: 'location' };
 	}
 	return { page };
@@ -137,7 +136,7 @@ async function fetchSoftNavigationPage(
  * @remarks
  * A failed fetch, or a page module that fails to load or import, resolves to a
  * full document navigation unless the attempt was superseded, so the link never goes dead. So does a page rendered
- * at another vendor graph version, before any of its scripts or modules load; see `isSameVendorGraph`.
+ * from another browser build, before any of its scripts or modules load. See `isSameBrowserBuild`.
  */
 export async function resolveReactNavigation(input: ResolveReactNavigationInput): Promise<ReactNavigationOutcome> {
 	if (isStaticAssetHref(input.url)) {
@@ -170,9 +169,7 @@ export async function resolveReactNavigation(input: ResolveReactNavigationInput)
 
 	let page: LoadedPageModule | null;
 	try {
-		page = await loadPageModuleFromDocument(sharedPage.document, finalPath, {
-			moduleUrlOverride: input.moduleUrlOverride,
-		});
+		page = await loadPageModuleFromDocument(sharedPage.document, finalPath);
 	} catch (error) {
 		console.error('[EcoRouter] Failed to load the page module:', error);
 		return input.isStale() ? { kind: 'stale' } : { kind: 'hard-navigation', href: input.url, mode: 'location' };

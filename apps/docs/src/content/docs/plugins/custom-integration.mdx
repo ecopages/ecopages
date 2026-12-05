@@ -93,6 +93,18 @@ Every member of a contributor is optional: it declares only what the Integration
 
 A module the Integration serves but never registers is crawled when the browser first requests it, before it is sent.
 
+### Sharing Browser Runtimes
+
+Declare `@ecopages/core` as a peer dependency. Ship ESM that imports browser functions from the bare specifier `@ecopages/core/client`, so the app's Browser Scripts share one copy of core's Browser Runtimes.
+
+Link browser code as file or package scripts that Ecopages builds. Include your package-script specifiers in the contributor's `getVendorEntries()` so development serves them from the vendor graph.
+
+Browser Runtime state, the page-wide state a module holds once per document, is guaranteed to survive a navigation only for `@ecopages/*` packages: the production build gives each of them a dedicated `vendor-ecopages-*` chunk and keeps those chunks free of top-level side effects. A third-party package gets no such chunk. Its scripts and the modules they import can be evaluated again at a new URL when the router runs a script a second time, and whether they share a chunk is up to the bundler, so module state in your package can start over. Do not rely on a rerun to keep it:
+
+- Call `registerRerunScript(id, callback)` from `@ecopages/core/client` for work a page must repeat after navigation. The callback runs for each matching `data-eco-rerun` script and survives, because core holds the registry. The React Integration does this.
+- Read and write state that must outlive a script through core's Browser Runtimes, such as `setActivePageModule` and `subscribeToBuildErrors`, or through the DOM.
+- Keep package scripts, build entries and direct package export targets free of state, so evaluating one again is harmless.
+
 ## Pages That Are Not JavaScript Modules
 
 Core bundles an Integration's Page files and imports the result. An Integration whose files are not JavaScript, such as core's own HTML Pages, can compile them itself instead:

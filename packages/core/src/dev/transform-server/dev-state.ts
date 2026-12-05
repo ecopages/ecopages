@@ -42,6 +42,7 @@ export class DevState {
 	private current = 0;
 	private lastReset = 0;
 	private readonly changedAt = new Map<string, number>();
+	private readonly listeners = new Set<(input: string | undefined) => void>();
 
 	get generation(): number {
 		return this.current;
@@ -52,9 +53,38 @@ export class DevState {
 		return this.lastReset;
 	}
 
+	/**
+	 * Calls `listener` after each change with the input that changed, or `undefined` after a reset.
+	 *
+	 * @remarks
+	 * The module graph keeps what it derives from the state, such as a module's version, and drops it for exactly the
+	 * modules the change reaches, so the cost of a change follows what it touches and not the size of the graph.
+	 */
+	onChange(listener: (input: string | undefined) => void): void {
+		this.listeners.add(listener);
+	}
+
 	fileChanged(filePath: string): void {
+		this.record(canonicalPath(filePath));
+	}
+
+	private record(input: string): void {
 		this.current += 1;
-		this.changedAt.set(canonicalPath(filePath), this.current);
+		this.changedAt.set(input, this.current);
+		for (const listener of this.listeners) listener(input);
+	}
+
+	/**
+	 * The generation in which something `inputs` names last changed, or of the last reset when nothing did.
+	 *
+	 * @remarks
+	 * This is a module's version when `inputs` are the files its compile read: it is the same number until one of
+	 * them changes, and a later number after, so a module URL that names it is one URL per state of the module.
+	 */
+	lastChange(inputs: readonly string[]): number {
+		let latest = this.lastReset;
+		for (const input of inputs) latest = Math.max(latest, this.changedAt.get(input) ?? 0);
+		return latest;
 	}
 
 	/**
@@ -62,8 +92,7 @@ export class DevState {
 	 * change, so work that read one of them is redone.
 	 */
 	pluginChanged(plugin: string): void {
-		this.current += 1;
-		this.changedAt.set(pluginInput(plugin), this.current);
+		this.record(pluginInput(plugin));
 	}
 
 	/** Moves past every earlier piece of work, as an install change or an Integration setup does. */
@@ -71,6 +100,7 @@ export class DevState {
 		this.current += 1;
 		this.lastReset = this.current;
 		this.changedAt.clear();
+		for (const listener of this.listeners) listener(undefined);
 	}
 
 	/**

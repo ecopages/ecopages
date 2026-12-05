@@ -82,6 +82,13 @@ function isStringArray(value: unknown): value is string[] {
 	return Array.isArray(value) && value.every((item) => typeof item === 'string');
 }
 
+function hasBrowserBuildFields(value: Record<string, unknown>): boolean {
+	return (
+		(value.browserOutputs === undefined || isStringArray(value.browserOutputs)) &&
+		(value.browserBuildId === undefined || typeof value.browserBuildId === 'string')
+	);
+}
+
 function isLedgerFile(value: unknown): value is ProductionAssetLedgerFile {
 	return (
 		isRecord(value) &&
@@ -89,7 +96,7 @@ function isLedgerFile(value: unknown): value is ProductionAssetLedgerFile {
 		typeof value.buildId === 'string' &&
 		Array.isArray(value.entries) &&
 		value.entries.every((entry) => isRecord(entry) && typeof entry.key === 'string' && isRecord(entry.asset)) &&
-		(value.browserOutputs === undefined || isStringArray(value.browserOutputs)) &&
+		hasBrowserBuildFields(value) &&
 		(value.shells === undefined ||
 			(isRecord(value.shells) && Object.values(value.shells).every((assets) => Array.isArray(assets)))) &&
 		isRecord(value.htmlPageModuleScriptUrls) &&

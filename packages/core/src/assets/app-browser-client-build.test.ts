@@ -9,9 +9,10 @@ import type { EcoBuildPlugin } from '../build/contracts/build-types.ts';
 import type { BuildSuccess } from '../build/build-adapter.ts';
 import type { GroupedGraphBuildPlan } from '../route-renderer/orchestration/page-browser-graph/grouped-graph-build-plan.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
-import type { AssetDefinition } from './asset-processing-service/assets.types.ts';
+import type { AssetDefinition, ScriptAsset } from './asset-processing-service/assets.types.ts';
 import { ProcessedAssetLedger } from './asset-processing-service/processed-asset-ledger.ts';
 import { prepareAssetDependencies } from './asset-processing-service/asset-processing.service.ts';
+import { contentHash } from '../utils/content-hash.ts';
 
 const { bundleGroupedEntries, setPrebuiltUrls, htmlScriptPath } = vi.hoisted(() => ({
 	bundleGroupedEntries: vi.fn(),
@@ -239,6 +240,42 @@ test('buildAppBrowserClient builds a script two Integrations declare once and re
 	assertHtmlModuleScriptUrls();
 });
 
+for (const form of ['node-module', 'file'] as const) {
+	test(`buildAppBrowserClient fails when two Integrations declare one package version from two installed folders, as a ${form} script`, async () => {
+		const installs = [path.join(rootDir, 'node_modules'), path.join(rootDir, 'other', 'node_modules')].map(
+			(modules) => {
+				const packageDir = path.join(modules, 'dup-lib');
+				mkdirSync(path.join(packageDir, 'dist'), { recursive: true });
+				writeFileSync(
+					path.join(packageDir, 'package.json'),
+					JSON.stringify({ name: 'dup-lib', version: '1.0.0' }),
+				);
+				const entry = path.join(packageDir, 'dist', 'widget.js');
+				writeFileSync(entry, 'export const widget = true;');
+				const declared = { kind: 'script' as const, bundle: true, position: 'head' as const };
+				return form === 'node-module'
+					? {
+							...declared,
+							source: 'node-module' as const,
+							importPath: path.fromNative(fileSystem.realpath(entry)),
+						}
+					: { ...declared, source: 'file' as const, filepath: path.fromNative(fileSystem.realpath(entry)) };
+			},
+		);
+		const appConfig = createTestAppConfig(rootDir);
+		const plans = [
+			createPlan(appConfig, 'ecopages-jsx', [], [required(installs[0])]),
+			createPlan(appConfig, 'lit', [], [required(installs[1])]),
+		];
+
+		await assert.rejects(
+			() => buildAppBrowserClient(appConfig, plans),
+			/Two installed copies of "dup-lib@1\.0\.0" were found at .*node_modules.*other.*node_modules/su,
+		);
+		assert.equal(bundleGroupedEntries.mock.calls.length, 0);
+	});
+}
+
 test('buildAppBrowserClient passes the stylesheets every planned Page delivers to the build', async () => {
 	const appConfig = createTestAppConfig(rootDir);
 	const card = path.join(rootDir, 'src', 'card.module.css');
@@ -347,53 +384,62 @@ test('buildAppBrowserClient records outputs that a build moved to another folder
 	assert.ok(!JSON.stringify(ledgerOf(appConfig).serialize()).includes(rootDir));
 });
 
-test('buildAppBrowserClient builds entries apart only when build-wide options differ', async () => {
-	const appConfig = createTestAppConfig(rootDir);
-	const specialRouteScript: AssetDefinition = {
-		kind: 'script',
-		source: 'file',
-		filepath: path.join(rootDir, 'src', 'special-route.ts'),
-		bundle: true,
-		position: 'head',
-		bundleOptions: {
-			external: ['special-dependency'],
-			excludeAppBuildPlugins: ['special-plugin'],
-			splitting: false,
-			minify: false,
-		},
+test('identifies the app-wide browser build by all of its output names, independent of order', async () => {
+	const files = ['entry-hash.js', 'shared-a.js', 'shared-a.css', 'image-a.png'];
+	const build = async (names: string[]) => {
+		const appConfig = createTestAppConfig(rootDir);
+		bundleGroupedEntries.mockImplementationOnce(async (entries, { outdir }) => {
+			const outputs = names.map((name) => ({ path: path.join(outdir, name) }));
+			return {
+				success: true,
+				outputs,
+				warnings: [],
+				dependencyGraph: { entrypoints: {} },
+				entryOutputs: { [entries[0].entryName]: path.join(outdir, files[0]!) },
+				outputGraph: {},
+			} satisfies BuildSuccess;
+		});
+		await buildAppBrowserClient(appConfig, []);
+		return ledgerOf(appConfig).serialize().browserBuildId;
 	};
-	const defaultRouteScript: AssetDefinition = {
-		kind: 'script',
-		source: 'file',
-		filepath: path.join(rootDir, 'src', 'default-route.ts'),
-		bundle: true,
-		position: 'head',
-	};
-	const plan = createPlan(appConfig, 'ecopages-jsx', [
-		{ script: specialRouteScript, pageClientEntries: [] },
-		{ script: defaultRouteScript, pageClientEntries: [] },
-	]);
 
-	await buildAppBrowserClient(appConfig, [plan]);
-
-	assert.equal(bundleGroupedEntries.mock.calls.length, 2);
-	const specialBuild = required(
-		bundleGroupedEntries.mock.calls.find(([, options]) => options.external?.includes('special-dependency')),
-	);
-	assert.equal(specialBuild[0].length, 1);
-	assert.equal(specialBuild[1].excludeAppBuildPlugins?.includes('special-plugin'), true);
-	assert.equal(specialBuild[1].splitting, true);
-	assert.equal(specialBuild[1].minify, false);
-	const defaultBuild = required(
-		bundleGroupedEntries.mock.calls.find(([, options]) => options.external === undefined),
-	);
-	assert.equal(defaultBuild[1].excludeAppBuildPlugins, undefined);
-	assert.equal(defaultBuild[1].splitting, true);
-	assert.equal(defaultBuild[1].minify, true);
+	const identity = await build(files);
 	assert.equal(
-		defaultBuild[0].some((entry: { entryName: string }) => entry.entryName.startsWith('html-')),
-		true,
+		identity,
+		contentHash(
+			files
+				.map((file) => `dist/client/assets/${file}`)
+				.sort()
+				.join('\0'),
+		),
 	);
+	assert.equal(await build([...files].reverse()), identity);
+	for (const file of files) {
+		assert.notEqual(await build(files.map((name) => (name === file ? `next-${name}` : name))), identity);
+	}
+});
+
+test.each<[string, NonNullable<ScriptAsset['bundleOptions']>]>([
+	['minify', { minify: false }],
+	['treeshaking', { treeshaking: false }],
+	['define', { define: { APP_MODE: '"special"' } }],
+	['excludeAppBuildPlugins', { excludeAppBuildPlugins: ['special-plugin'] }],
+])('buildAppBrowserClient rejects a script that overrides %s', async (option, bundleOptions) => {
+	const appConfig = createTestAppConfig(rootDir);
+	const entry = createIslandEntry(rootDir, 'special-island');
+	entry.dependency.bundleOptions = bundleOptions;
+	const plan = createPlan(appConfig, 'ecopages-jsx', [{ pageClientEntries: [entry] }]);
+
+	await assert.rejects(
+		() => buildAppBrowserClient(appConfig, [plan]),
+		(error: Error) => {
+			assert.match(error.message, /special-island\.tsx/u);
+			assert.ok(error.message.includes(option));
+			assert.match(error.message, /Integration.*react/u);
+			return true;
+		},
+	);
+	assert.equal(bundleGroupedEntries.mock.calls.length, 0);
 });
 
 test('buildAppBrowserClient builds entries with different plugin lists together and passes each plugin once', async () => {
@@ -411,7 +457,14 @@ test('buildAppBrowserClient builds entries with different plugin lists together 
 	const firstIsland = createIslandEntry(rootDir, 'island-first');
 	const secondIsland = createIslandEntry(rootDir, 'island-second');
 	firstIsland.dependency.bundleOptions = { plugins: [firstBoundary, sharedPlugin], external: ['first-runtime'] };
-	secondIsland.dependency.bundleOptions = { plugins: [sharedPlugin, secondBoundary], external: ['second-runtime'] };
+	secondIsland.dependency.bundleOptions = {
+		plugins: [sharedPlugin, secondBoundary],
+		external: ['second-runtime'],
+		minify: true,
+		treeshaking: true,
+		define: {},
+		excludeAppBuildPlugins: [],
+	};
 	const appConfig = createTestAppConfig(rootDir);
 	const plan = createPlan(appConfig, 'react', [
 		{
@@ -434,4 +487,6 @@ test('buildAppBrowserClient builds entries with different plugin lists together 
 	assert.ok(entries.length > 2);
 	assert.deepEqual(options.plugins, [firstBoundary, sharedPlugin, secondBoundary]);
 	assert.deepEqual(options.external, ['first-runtime', 'second-runtime']);
+	assert.equal(options.minify, true);
+	assert.equal(options.splitting, true);
 });

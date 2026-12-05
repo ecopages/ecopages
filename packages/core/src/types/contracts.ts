@@ -454,6 +454,12 @@ export interface IHmrManager {
 	/** Records that files changed, so every browser module compile that read one is redone. */
 	markFilesChanged(filePaths: readonly string[]): void;
 
+	/**
+	 * Records that the data behind the modules `plugins` provide changed, so every browser module compile that
+	 * inlined one is redone.
+	 */
+	markPluginModulesStale(plugins: readonly string[]): void;
+
 	/** Serves a requested module from the active development transform server, when the path is managed by HMR. */
 	tryHandleDevClientRequest(request: Request): Promise<Response | null>;
 

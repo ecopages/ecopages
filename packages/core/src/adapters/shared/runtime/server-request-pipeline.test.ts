@@ -14,6 +14,7 @@ import type { ApiHandler, ErrorHandler, IHmrManager, StaticRoute } from '../../.
 import { eco } from '../../../eco/eco.ts';
 import { defineIntegration } from '../../../plugins/define-integration.ts';
 import { StringMarkupRenderer } from '../../../route-renderer/orchestration/string-markup-renderer.ts';
+import { RouteRegistry } from '../../../router/server/route-registry.ts';
 import { ServerRequestPipeline } from './server-request-pipeline.ts';
 import { appLogger } from '../../../global/app-logger.ts';
 import {
@@ -45,6 +46,7 @@ function createHmrAssetManager(enabled = true): IHmrManager {
 		registerScriptEntrypoint: vi.fn(),
 		invalidateCompiledModules: vi.fn(),
 		markFilesChanged: vi.fn(),
+		markPluginModulesStale: vi.fn(),
 		registerEntrypoints: vi.fn(),
 		resolveModuleUrl: vi.fn(),
 		registerStrategy: vi.fn(),
@@ -416,6 +418,78 @@ describe('ServerRequestPipeline endpoint files', () => {
 
 		assert.equal(response.status, 200);
 		assert.deepEqual(await response.json(), { hello: 'js' });
+	});
+
+	test('keeps answering an existing route when the response handlers are rebuilt while a route refresh scans', async () => {
+		const app = await createEndpointApp({
+			'health.api.ts': `import { defineGet } from ${helpersPath};
+				export const GET = defineGet({ handler: ({ response }) => response.json({ ok: true }) });`,
+		});
+		let releaseScan!: () => void;
+		const scanHeld = new Promise<void>((resolve) => {
+			releaseScan = resolve;
+		});
+		const scan = RouteRegistry.prototype.init;
+		vi.spyOn(RouteRegistry.prototype, 'init').mockImplementationOnce(async function (this: RouteRegistry) {
+			await scanHeld;
+			return await scan.call(this);
+		});
+
+		const refresh = app.pipeline.createWatchRefreshCallback({ staticRoutes: [], apiHandlers: [] })();
+		app.pipeline.configureResponseHandlers({ staticRoutes: [] });
+		const response = await app.fetch('/health');
+		releaseScan();
+		await refresh;
+
+		assert.equal(response.status, 200);
+		assert.deepEqual(await response.json(), { ok: true });
+	});
+
+	test('keeps the newer registry when an older route refresh finishes last', async () => {
+		const endpoint = (body: string) => `import { defineGet } from ${helpersPath};
+			export const GET = defineGet({ handler: ({ response }) => response.json(${body}) });`;
+		const app = await createEndpointApp({ 'health.api.ts': endpoint('{ ok: true }') });
+		let releaseOlder!: () => void;
+		const olderHeld = new Promise<void>((resolve) => {
+			releaseOlder = resolve;
+		});
+		let olderScanned!: () => void;
+		const olderScan = new Promise<void>((resolve) => {
+			olderScanned = resolve;
+		});
+		const scan = RouteRegistry.prototype.init;
+		vi.spyOn(RouteRegistry.prototype, 'init').mockImplementationOnce(async function (this: RouteRegistry) {
+			await scan.call(this);
+			olderScanned();
+			await olderHeld;
+		});
+		const refresh = app.pipeline.createWatchRefreshCallback({ staticRoutes: [], apiHandlers: [] });
+
+		const older = refresh();
+		await olderScan;
+		fs.writeFileSync(path.join(app.rootDir, 'src', 'pages', 'added.api.ts'), endpoint('{ added: true }'));
+		await refresh();
+		releaseOlder();
+		await older;
+
+		const response = await app.fetch('/added');
+		assert.equal(response.status, 200);
+		assert.deepEqual(await response.json(), { added: true });
+	});
+
+	test('keeps the previous registry when a route refresh fails its scan', async () => {
+		const app = await createEndpointApp({
+			'health.api.ts': `import { defineGet } from ${helpersPath};
+				export const GET = defineGet({ handler: ({ response }) => response.json({ ok: true }) });`,
+		});
+		vi.spyOn(RouteRegistry.prototype, 'init').mockRejectedValueOnce(new Error('scan failed'));
+		const onError = vi.fn();
+
+		await app.pipeline.createWatchRefreshCallback({ staticRoutes: [], apiHandlers: [], onError })();
+
+		assert.equal(onError.mock.calls.length, 1);
+		const response = await app.fetch('/health');
+		assert.equal(response.status, 200);
 	});
 
 	test('passes the Template Route params, with a catch-all as an array', async () => {

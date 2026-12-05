@@ -66,6 +66,7 @@ export class ServerRequestPipeline {
 	private readonly watchMode: boolean;
 	private readonly runInRequestBuildScope: RequestBuildScope;
 	protected router!: RouteRegistry;
+	private routerScans = 0;
 	protected fileSystemResponseMatcher!: FileSystemResponseMatcher;
 	protected routeRendererFactory!: RouteRendererFactory;
 	protected routeHandler!: ServerRouteHandler;
@@ -184,11 +185,19 @@ export class ServerRequestPipeline {
 	 * directory, building a map of all available UI routes and API endpoints.
 	 * The resulting `RouteRegistry` instance becomes the central nervous system for mapping WinterCG incoming
 	 * Web Requests (`Request`) to their corresponding internal execution paths.
+	 *
+	 * @remarks
+	 * The registry replaces the current one only once its scan is done. A dev route refresh runs while the pipeline
+	 * serves, and {@link configureResponseHandlers} can run during the scan, as the development session's startup does
+	 * when a watcher batch refreshes the routes; publishing the registry before its scan would bind the route handler
+	 * to an empty registry, and an existing route would answer 404 until the refresh finished. When refreshes overlap,
+	 * only the most recently started one publishes, so an older scan that finishes last cannot replace a newer registry.
 	 */
 	protected async initSharedRouter(): Promise<void> {
 		startupTrace.markPhaseStart('route-registry');
+		const scan = ++this.routerScans;
 
-		this.router = new RouteRegistry({
+		const router = new RouteRegistry({
 			pagesDir: path.join(this.appConfig.rootDir, this.appConfig.srcDir, this.appConfig.pagesDir),
 			appConfig: this.appConfig,
 			origin: this.runtime.origin,
@@ -197,8 +206,11 @@ export class ServerRequestPipeline {
 			pageModuleAdapter: this.createRouteRegistryPageModuleAdapter(),
 		});
 
-		await this.router.init();
-		this.runtime.router = this.router;
+		await router.init();
+		if (scan === this.routerScans) {
+			this.router = router;
+			this.runtime.router = router;
+		}
 		startupTrace.markPhaseEnd('route-registry');
 	}
 

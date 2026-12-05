@@ -5,6 +5,7 @@ import { appLogger } from '../../global/app-logger.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
 import { findSourceKey, resolveSourceKey, toSourceKey } from '../../utils/source-key.ts';
+import { DevServerRestartError } from '../../errors/dev-server-restart-error.ts';
 import { HttpError } from '../../errors/http-error.ts';
 import type { BuildSuccess } from '../contracts/build-contracts.ts';
 import {
@@ -187,7 +188,7 @@ export class DevServerGraph {
 	 * Imports the module the graph emitted for `filePath`, building it first on its first import or when it is stale.
 	 */
 	async importModule<T>(filePath: string): Promise<T> {
-		if (this.restarting !== undefined) throw this.restartError(this.restarting);
+		if (this.restarting !== undefined) throw new DevServerRestartError(this.restarting);
 		const entry = path.resolve(filePath);
 		const key = this.sourceKey(entry);
 		this.markOwnSourceEdit(key);
@@ -263,7 +264,7 @@ export class DevServerGraph {
 		if (!this.stale.has(this.appKey)) return;
 		const reason = `a module ${this.relative(this.appKey)} imports changed`;
 		this.requestRestart(reason);
-		throw this.restartError(reason);
+		throw new DevServerRestartError(reason);
 	}
 
 	/**
@@ -291,11 +292,7 @@ export class DevServerGraph {
 	/** The answer to a request once a restart was asked for, or `undefined` while the graph serves. */
 	restartResponse(): Response | undefined {
 		if (this.restarting === undefined) return undefined;
-		return this.restartError(this.restarting).toResponse();
-	}
-
-	private restartError(reason: string): HttpError {
-		return new HttpError(503, `The dev server is restarting (${reason}); reload the page.`);
+		return new DevServerRestartError(this.restarting).toResponse();
 	}
 
 	/**
@@ -307,7 +304,7 @@ export class DevServerGraph {
 		if (build) return build;
 		build = this.enqueue(async () => {
 			this.queued.delete(entry);
-			if (this.restarting !== undefined) throw this.restartError(this.restarting);
+			if (this.restarting !== undefined) throw new DevServerRestartError(this.restarting);
 			if (this.fileOf(entry) && !this.stale.has(this.sourceKey(entry))) return;
 			this.restartIfAppIsStale();
 			await this.build(entry);
@@ -507,7 +504,7 @@ export class DevServerGraph {
 		const names = [...modules].map((module) => this.relative(module)).join(', ');
 		const reason = `${route} reaches ${names}, which app.ts imports too, so ${names} now imports the real view`;
 		this.requestRestart(reason);
-		throw this.restartError(reason);
+		throw new DevServerRestartError(reason);
 	}
 
 	/**

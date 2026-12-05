@@ -89,27 +89,58 @@ describe('createApp initialization', () => {
 		}
 	});
 
-	it('fails clearly for createApp({ appConfig }) with a config other than the one ecopages dev prepared', async () => {
-		vi.doMock('./node/create-app.ts', () => ({ createNodeApp: vi.fn(), EcopagesApp: class EcopagesApp {} }));
+	it('keeps the dev config available for a valid retry after rejecting a different config twice', async () => {
+		const createNodeApp = vi.fn();
+		vi.doMock('./node/create-app.ts', () => ({ createNodeApp, EcopagesApp: class EcopagesApp {} }));
 		vi.resetModules();
-		const { registerPreparedServerGraphApp, takePreparedServerGraphApp } =
+		const { peekPreparedServerGraphApp, registerPreparedServerGraphApp, takePreparedServerGraphApp } =
 			await import('../deployment/server-graph.ts');
+		const { finalizeEcoPagesConfig } = await import('../config/assembly/finalize-config.ts');
+		const { DevServerGraph } = await import('../build/server/dev-server-graph.ts');
+		const { requireAppRuntime } = await import('../utils/app-runtime.ts');
 		const { createAppFromServerGraph } = await import('./create-app.ts');
 		const rootDir = path.resolve('/app');
 		const graphDir = path.join(rootDir, '.eco/server-graph/1-dev');
 		const graph = { url: path.toFileUrl(graphDir).href, sourceConfig: '../../../eco.config.ts' };
-		const directories = { rootDir, distDir: 'dist', workDir: '.eco' };
-		registerPreparedServerGraphApp(graphDir, {
-			...directories,
-			appRuntime: { devServerGraph: {} },
-		} as never);
+		const prepared = await finalizeEcoPagesConfig({ rootDir });
+		const candidate = await finalizeEcoPagesConfig({ rootDir });
+		requireAppRuntime(prepared).devServerGraph = new DevServerGraph(prepared, {
+			outdir: graphDir,
+			serverEntryPath: path.join(rootDir, 'app.ts'),
+			sourceConfig: path.join(rootDir, 'eco.config.ts'),
+		});
+		registerPreparedServerGraphApp(graphDir, prepared);
+		const previousArgv = process.argv;
+		vi.stubEnv('NODE_ENV', 'test');
+		process.argv = ['node', 'app.mjs', '--dev'];
 
 		try {
-			await expect(
-				createAppFromServerGraph(graph, { appConfig: { ...directories, appRuntime: {} } as never }),
-			).rejects.toThrow(/createApp\(\{ appConfig \}\) under ecopages dev must not pass a config of its own/u);
+			const rejection = /createApp\(\{ appConfig \}\) under ecopages dev must not pass a config of its own/u;
+			await expect(createAppFromServerGraph(graph, { appConfig: candidate })).rejects.toThrow(rejection);
+			await expect(createAppFromServerGraph(graph, { appConfig: candidate })).rejects.toThrow(rejection);
+
+			await createAppFromServerGraph(graph);
+			expect(createNodeApp).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ appConfig: prepared }));
+			expect(peekPreparedServerGraphApp(graphDir)).toBeUndefined();
 		} finally {
+			process.argv = previousArgv;
 			takePreparedServerGraphApp(graphDir);
+		}
+	});
+
+	it('rejects dev creation from a bound graph entry when its config has no dev server graph', async () => {
+		const { finalizeEcoPagesConfig } = await import('../config/assembly/finalize-config.ts');
+		const { createAppFromServerGraph } = await import('./create-app.ts');
+		const rootDir = path.resolve('/app');
+		const appConfig = await finalizeEcoPagesConfig({ rootDir });
+		const location = { url: path.toFileUrl(path.join(rootDir, '.eco/server-graph/unprepared')).href };
+		const previousArgv = process.argv;
+		vi.stubEnv('NODE_ENV', 'test');
+		process.argv = ['node', 'app.mjs', '--dev'];
+		try {
+			await expect(createAppFromServerGraph(location, { appConfig })).rejects.toThrow('run ecopages dev');
+		} finally {
+			process.argv = previousArgv;
 		}
 	});
 

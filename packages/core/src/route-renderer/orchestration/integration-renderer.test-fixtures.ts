@@ -154,6 +154,7 @@ export function createEnabledHmrManager(): IHmrManager {
 		registerScriptEntrypoint: vi.fn(),
 		invalidateCompiledModules: vi.fn(),
 		markFilesChanged: vi.fn(),
+		markPluginModulesStale: vi.fn(),
 		registerEntrypoints: vi.fn(),
 		resolveModuleUrl: vi.fn(),
 		setEnabled: vi.fn(),

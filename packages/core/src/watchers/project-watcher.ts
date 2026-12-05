@@ -475,7 +475,8 @@ export class ProjectWatcher {
 
 	/**
 	 * Notifies each Processor of the batch's files its watch `extensions` select, and once one handled them, marks
-	 * stale the dev server graph modules that import a module its plugins provide, when a file is one of its inputs.
+	 * stale the dev server graph modules that import a module its plugins provide, and the browser modules whose
+	 * compile inlined one, when a file is one of its inputs.
 	 *
 	 * @remarks
 	 * A Processor's watch `paths` say where its inputs live, as the content Processor's collection folders do; a file
@@ -515,7 +516,10 @@ export class ProjectWatcher {
 				if (handled.some((filePath) => isProcessorInput(filePath, watchConfig.paths))) {
 					const runtime = requireAppRuntime(this.appConfig);
 					const plugins = runtime.buildManifest.processorPlugins.get(processor.name);
-					if (plugins) runtime.devServerGraph?.markPluginModulesStale(plugins);
+					if (plugins) {
+						runtime.devServerGraph?.markPluginModulesStale(plugins);
+						this.hmrManager.markPluginModulesStale(plugins);
+					}
 				}
 			}
 		}

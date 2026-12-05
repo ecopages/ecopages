@@ -1,6 +1,9 @@
 import { path } from '@ecopages/file-system/path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { bindComponentIdentity, eco, type EcoComponent } from '@ecopages/core';
+import { DevServerGraph } from '../../../build/server/dev-server-graph.ts';
+import { finalizeEcoPagesConfig } from '../../../config/assembly/finalize-config.ts';
+import { HttpError } from '../../../errors/http-error.ts';
 import {
 	CustomElementScriptPreloader,
 	assignSsrPreloadScripts,
@@ -410,8 +413,26 @@ describe('CustomElementScriptPreloader', () => {
 describe('a script that fails to preload', () => {
 	const scriptPath = '/app/broken.script.ts';
 
+	it('propagates the graph restart on each preload without reporting a script failure', async () => {
+		const rootDir = path.resolve('/app');
+		const appConfig = await finalizeEcoPagesConfig({ rootDir });
+		const graph = new DevServerGraph(appConfig, {
+			outdir: path.join(rootDir, '.eco/server-graph/test'),
+			serverEntryPath: path.join(rootDir, 'app.ts'),
+			sourceConfig: path.join(rootDir, 'eco.config.ts'),
+		});
+		graph.requestRestart('app.ts changed');
+		const onPreloadFailure = vi.fn();
+		const preloader = createPreloader({ importServerModule: (file) => graph.importModule(file), onPreloadFailure });
+		const expected = { status: 503, message: expect.stringContaining('app.ts changed') };
+
+		await expect(preloader.preloadScripts([scriptPath])).rejects.toMatchObject(expected);
+		await expect(preloader.preloadScripts([scriptPath])).rejects.toMatchObject(expected);
+		expect(onPreloadFailure).not.toHaveBeenCalled();
+	});
+
 	it('reports the failure once and evaluates the script again after it is invalidated', async () => {
-		const failure = new Error('Unexpected token');
+		const failure = new HttpError(503, 'Script dependency is unavailable');
 		const importServerModule = vi.fn(async (): Promise<unknown> => {
 			throw failure;
 		});

@@ -17,6 +17,11 @@ export type CompiledDevModule = {
 	code: string;
 	/** The module and every file its plugins inlined or watched, which decide the output. */
 	inputs: readonly string[];
+	/**
+	 * The names of the plugins that provided a module the compile inlined, such as the content Processor's resolver
+	 * of a collection's generated module.
+	 */
+	plugins: readonly string[];
 };
 
 /** A plugin that does nothing but carry a compile's identity into the build request identity. */
@@ -149,7 +154,8 @@ export class DevTransformBundler {
 		const inlinedInputs = collectBuildEntryInputPaths(result, normalized, this.appConfig.rootDir).filter(
 			(filePath) => filePath !== normalized,
 		);
-		return { code, inputs: [normalized, ...new Set(inlinedInputs)] };
+		const plugins = new Set(Object.values(result.dependencyGraph.pluginModules ?? {}));
+		return { code, inputs: [normalized, ...new Set(inlinedInputs)], plugins: [...plugins] };
 	}
 
 	/** Rewrites the imports of a {@link compileModule} result to URLs, which is what the server serves. */

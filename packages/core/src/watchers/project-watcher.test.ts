@@ -784,6 +784,28 @@ describe('ProjectWatcher', () => {
 			expect(sent).toEqual(['stale', 'update /assets/__eco_dev__/posts.js', 'reload']);
 		});
 
+		test('discards the update a Processor sent before it failed, and reports the failure', async () => {
+			vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
+			Config.processors.set('posts', {
+				name: 'posts',
+				getWatchConfig: () => ({
+					paths: [],
+					extensions: ['.md'],
+					onChanges: async ({ bridge }: { bridge: IClientBridge }) => {
+						bridge.update('/assets/__eco_dev__/posts.js');
+						throw new Error('rebuild failed');
+					},
+				}),
+			} as never);
+			const { emit } = await subscribe();
+
+			await emit('change', path.join(Config.absolutePaths.srcDir, 'post.md'));
+
+			expect(Bridge.update).not.toHaveBeenCalled();
+			expect(HmrManager.markPluginModulesStale).not.toHaveBeenCalled();
+			expect(HmrManager.broadcast).toHaveBeenCalledWith({ type: 'error', message: 'rebuild failed' });
+		});
+
 		test('should send every HMR-eligible edit in one batch to HMR strategies', async () => {
 			const onChanges = vi.fn(async () => {});
 			Config.processors.set('css', stylesheetProcessor(onChanges));

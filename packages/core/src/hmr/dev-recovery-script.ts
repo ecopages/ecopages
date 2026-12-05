@@ -1,26 +1,23 @@
 import { BROWSER_BUILD_META } from '../client/navigation-attributes.ts';
+import { DEV_BUILD_VERSION_URL, DEV_CONFIRM_EVENT, DEV_RECOVER_EVENT } from './dev-recovery-events.ts';
 import { DEV_TRANSFORM_URL_PREFIX, GRAPH_VERSION_PARAM } from './hmr-asset-paths.ts';
+
+export { DEV_BUILD_VERSION_URL, DEV_CONFIRM_EVENT, DEV_RECOVER_EVENT };
 
 /** The URL of the classic script that recovers a document whose Browser Runtime was refused; see {@link DEV_RECOVERY_SCRIPT}. */
 export const DEV_RECOVERY_SCRIPT_URL = `${DEV_TRANSFORM_URL_PREFIX}/@recover.js`;
 
-/** The URL that answers with the vendor graph version a document rendered now is stamped with. */
-export const DEV_BUILD_VERSION_URL = `${DEV_TRANSFORM_URL_PREFIX}/@build`;
-
 /** The attribute that marks what the dev server added to a document, so adding it again is a no-op. */
 export const DEV_INJECTED_ATTRIBUTE = 'data-eco-dev';
-
-/**
- * The event the HMR client dispatches on `window` to reload a document the server says holds an outdated build, so
- * that reload counts against the same budget as the ones the recovery script starts.
- */
-export const DEV_RECOVER_EVENT = 'eco:dev-recover';
 
 /**
  * The `sessionStorage` key of the times this tab reloaded to recover, which the HMR client clears once the server
  * confirms the version of the document.
  */
 export const DEV_RECOVERY_STORAGE_KEY = 'eco-dev-recovery-reloads';
+
+/** The `<meta>` of an error document the server sent because the vendor graph moved while the page was made. */
+export const DEV_STALE_DOCUMENT_META = 'eco-dev-stale';
 
 /** How long reloads count against {@link DEV_RECOVERY_RELOAD_LIMIT}, in milliseconds. */
 export const DEV_RECOVERY_WINDOW_MS = 30_000;
@@ -41,7 +38,7 @@ export const DEV_RECOVERY_BASE_DELAY_MS = 150;
 export type DevRecoveryEnvironment = {
 	window: Pick<Window, 'addEventListener'>;
 	document: Pick<Document, 'querySelector'>;
-	storage: Pick<Storage, 'getItem' | 'setItem'> | null;
+	storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
 	fetch: (
 		url: string,
 		init: { cache: 'no-store' },
@@ -68,7 +65,10 @@ export type DevRecoveryEnvironment = {
  * build, so every reload for an outdated build shares one budget. Reloads are counted in `sessionStorage`: a tab
  * reloads at most {@link DEV_RECOVERY_RELOAD_LIMIT} times in {@link DEV_RECOVERY_WINDOW_MS}, with a doubling delay,
  * so a graph that keeps moving ends in a message instead of a loop. A tab whose count cannot be written does not
- * reload on its own, since it could not tell a recovery from a loop.
+ * reload on its own, since it could not tell a recovery from a loop. The HMR client ends the count with
+ * {@link DEV_CONFIRM_EVENT} once the server names the version of the document, and the script keeps it while a reload
+ * it scheduled is pending. An error document the server sent because the graph moved while the page was made carries
+ * {@link DEV_STALE_DOCUMENT_META}, and the script reloads it at once, within the same budget.
  *
  * It is a classic script with no imports, so a Content Security Policy that allows `'self'` scripts allows it.
  */
@@ -89,7 +89,7 @@ export const DEV_RECOVERY_SOURCE = `function (env) {
 		var now = env.now();
 		var times = recentReloads(now);
 		if (times.length >= ${DEV_RECOVERY_RELOAD_LIMIT}) {
-			env.log.error('[ecopages] This page loaded an outdated build ${DEV_RECOVERY_RELOAD_LIMIT} times in a row, so it stopped reloading. Reload it once the dev server is quiet.');
+			env.log.error('[ecopages] This page reloaded ${DEV_RECOVERY_RELOAD_LIMIT} times in a row to recover, so it stopped reloading. Reload it once the dev server is quiet.');
 			return;
 		}
 		times.push(now);
@@ -121,6 +121,11 @@ export const DEV_RECOVERY_SOURCE = `function (env) {
 		if (target && target.tagName === 'SCRIPT' && typeof target.src === 'string' && /[?&]${GRAPH_VERSION_PARAM}=/.test(target.src)) check(target.src);
 	}, true);
 	env.window.addEventListener(${JSON.stringify(DEV_RECOVER_EVENT)}, reloadOnce);
+	env.window.addEventListener(${JSON.stringify(DEV_CONFIRM_EVENT)}, function () {
+		if (scheduled || env.storage === null) return;
+		try { env.storage.removeItem(${JSON.stringify(DEV_RECOVERY_STORAGE_KEY)}); } catch (error) {}
+	});
+	if (env.document.querySelector('meta[name="${DEV_STALE_DOCUMENT_META}"]')) reloadOnce();
 }`;
 
 /** The script the server answers {@link DEV_RECOVERY_SCRIPT_URL} with: {@link DEV_RECOVERY_SOURCE} applied to the page. */

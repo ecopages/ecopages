@@ -759,6 +759,28 @@ describe('DevTransformServer', () => {
 			expect(importOf(await current.text(), 'barrel')).toBe(barrelV3);
 		});
 
+		it('answers the build error, and not the last compiled bytes of another version, to a request that names the failed revision', async () => {
+			const { server, get, at } = await createGraph('dev-transform-failed-revision', {
+				'page.ts': "import { barrel } from './barrel.ts';\nexport const page = () => barrel;\n",
+				'barrel.ts': "import { page } from './page.ts';\nexport const barrel = () => page;\n",
+			});
+			const entry = server.registerModule(at('page.ts'));
+			expect((await get(entry)).status).toBe(200);
+			const loaded = server.getModuleUrl(entry)!;
+			expect((await get(loaded)).status).toBe(200);
+
+			fileSystem.write(at('page.ts'), 'export const page = ;\n');
+			server.invalidateSource(at('page.ts'));
+			const failed = (await server.getCurrentModuleUrl(entry))!;
+			const unversioned = await get(entry);
+			const named = await get(failed);
+
+			expect(failed).not.toBe(loaded);
+			expect(named.status).toBe(500);
+			expect(await named.text()).toContain('page.ts');
+			expect(unversioned.status).toBe(200);
+		});
+
 		describe('an import whose resolution changes', () => {
 			async function createAliased() {
 				const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-alias-fallback')));
@@ -813,6 +835,64 @@ describe('DevTransformServer', () => {
 				expect(fallback).toContain('theme.default.js');
 				expect(recreated).toContain('theme.local.js');
 				expect(version(recreated)).toBeGreaterThan(version(local));
+			});
+		});
+
+		describe('a resolution that reads a barrel, or probes candidates of a Worker URL', () => {
+			async function createApp(prefix: string, files: Record<string, string>, paths?: Record<string, string[]>) {
+				const rootDir = path.fromNative(fs.realpathSync(createTempRoot(prefix)));
+				const at = (name: string) => path.join(rootDir, 'src', name);
+				if (paths) {
+					fileSystem.write(
+						path.join(rootDir, 'tsconfig.json'),
+						JSON.stringify({ compilerOptions: { baseUrl: '.', paths } }),
+					);
+				}
+				for (const [name, content] of Object.entries(files)) fileSystem.write(at(name), content);
+				const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+				const server = new DevTransformServer({ appConfig: config });
+				const pageCode = async () =>
+					await (await server.tryHandleRequest(
+						new Request(new URL(server.registerModule(at('page.ts')), 'http://localhost')),
+					))!.text();
+				return { server, at, pageCode };
+			}
+
+			it('compiles an importer again when the barrel the resolver collapsed is edited to export another file', async () => {
+				const { server, at, pageCode } = await createApp(
+					'dev-transform-collapsed-barrel',
+					{
+						'page.ts': "import { value } from '@lib/barrel';\nexport const page = value;\n",
+						'lib/barrel/index.ts': "export * from './a';\n",
+						'lib/barrel/a.ts': "export const value = 'a';\n",
+						'lib/barrel/b.ts': "export const value = 'b';\n",
+					},
+					{ '@lib/*': ['src/lib/*'] },
+				);
+				expect(await pageCode()).toContain('/barrel/a.js?v=');
+
+				fileSystem.write(at('lib/barrel/index.ts'), "export * from './b';\n");
+				server.invalidateSource(at('lib/barrel/index.ts'));
+
+				expect(await pageCode()).toContain('/barrel/b.js?v=');
+			});
+
+			it('compiles an importer again when a file that wins over the one its Worker URL resolved to is created', async () => {
+				const { server, at, pageCode } = await createApp('dev-transform-worker-candidates', {
+					'page.ts':
+						"export const worker = new Worker(new URL('./w', import.meta.url), { type: 'module' });\n",
+					'w.js': 'postMessage(1);\n',
+				});
+				const compile = vi.spyOn(DevTransformBundler.prototype, 'compileModule');
+				await pageCode();
+				const compiledBefore = compile.mock.calls.length;
+
+				fileSystem.write(at('w.ts'), 'postMessage(2);\n');
+				server.invalidateSource(at('w.ts'));
+				await pageCode();
+
+				expect(compiledBefore).toBeGreaterThan(0);
+				expect(compile.mock.calls.length).toBeGreaterThan(compiledBefore);
 			});
 		});
 

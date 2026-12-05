@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
-import { injectDevClientRuntimes, RetiredVendorUrlError } from './dev-client-runtime.ts';
+import { injectDevClientRuntimes, StaleDocumentError } from './dev-client-runtime.ts';
 
 const isVendorOutput = (pathname: string) => pathname.startsWith('/assets/vendors/');
 const isRetiredVendorOutput = () => false;
-const runtimes = { version: 'new.1', urls: ['/assets/vendors/hmr.js?g=old.0', '/assets/vendors/toolbar.js'] };
+const runtimes = {
+	snapshot: { version: 'new.1', reset: 0 },
+	urls: ['/assets/vendors/hmr.js?g=old.0', '/assets/vendors/toolbar.js'],
+};
 const resolveRuntimes = async () => runtimes;
-const currentVersion = () => runtimes.version;
+const isCurrentSnapshot = () => true;
 
 describe('injectDevClientRuntimes', () => {
 	it('names the version, the recovery script and each runtime at the start of the head, and the version on every URL', async () => {
@@ -15,7 +18,7 @@ describe('injectDevClientRuntimes', () => {
 		const document = await (
 			await injectDevClientRuntimes(new Response(html), {
 				resolveRuntimes,
-				currentVersion,
+				isCurrentSnapshot,
 				isVendorOutput,
 				isRetiredVendorOutput,
 			})
@@ -34,7 +37,7 @@ describe('injectDevClientRuntimes', () => {
 		const once = await (
 			await injectDevClientRuntimes(new Response(html), {
 				resolveRuntimes: resolve,
-				currentVersion,
+				isCurrentSnapshot,
 				isVendorOutput,
 				isRetiredVendorOutput,
 			})
@@ -43,7 +46,7 @@ describe('injectDevClientRuntimes', () => {
 		const twice = await (
 			await injectDevClientRuntimes(new Response(once), {
 				resolveRuntimes: resolve,
-				currentVersion,
+				isCurrentSnapshot,
 				isVendorOutput,
 				isRetiredVendorOutput,
 			})
@@ -61,7 +64,7 @@ describe('injectDevClientRuntimes', () => {
 		const document = await (
 			await injectDevClientRuntimes(new Response(html), {
 				resolveRuntimes,
-				currentVersion,
+				isCurrentSnapshot,
 				isVendorOutput,
 				isRetiredVendorOutput,
 			})
@@ -77,7 +80,7 @@ describe('injectDevClientRuntimes', () => {
 		const document = await (
 			await injectDevClientRuntimes(new Response(html), {
 				resolveRuntimes,
-				currentVersion,
+				isCurrentSnapshot,
 				isVendorOutput,
 				isRetiredVendorOutput,
 			})
@@ -86,7 +89,7 @@ describe('injectDevClientRuntimes', () => {
 		expect(document).toBe(html);
 	});
 
-	it('resolves the runtimes and the version once the body is read, so a graph that moved meanwhile names one version', async () => {
+	it('resolves the runtimes once the body is read, and names the version of that snapshot', async () => {
 		let version = 'first.0';
 		const body = new ReadableStream<string>({
 			start(controller) {
@@ -100,8 +103,8 @@ describe('injectDevClientRuntimes', () => {
 		}).pipeThrough(new TextEncoderStream());
 
 		const response = await injectDevClientRuntimes(new Response(body), {
-			resolveRuntimes: async () => ({ version, urls: [] }),
-			currentVersion: () => version,
+			resolveRuntimes: async () => ({ snapshot: { version, reset: 0 }, urls: [] }),
+			isCurrentSnapshot,
 			isVendorOutput,
 			isRetiredVendorOutput,
 		});
@@ -116,7 +119,7 @@ describe('injectDevClientRuntimes', () => {
 
 		const response = await injectDevClientRuntimes(new Response(html), {
 			resolveRuntimes: async () => undefined,
-			currentVersion,
+			isCurrentSnapshot,
 			isVendorOutput,
 			isRetiredVendorOutput,
 		});
@@ -130,7 +133,7 @@ describe('injectDevClientRuntimes', () => {
 		expect(
 			await injectDevClientRuntimes(response, {
 				resolveRuntimes,
-				currentVersion,
+				isCurrentSnapshot,
 				isVendorOutput,
 				isRetiredVendorOutput,
 			}),
@@ -144,7 +147,7 @@ describe('injectDevClientRuntimes', () => {
 		const document = await (
 			await injectDevClientRuntimes(new Response(html), {
 				resolveRuntimes,
-				currentVersion,
+				isCurrentSnapshot,
 				isVendorOutput,
 				isRetiredVendorOutput,
 			})
@@ -153,25 +156,18 @@ describe('injectDevClientRuntimes', () => {
 		expect(document).toContain('<head><meta name="eco-browser-build" content="new.1" data-eco-dev>');
 	});
 
-	it('resolves the runtimes again while the vendor graph moved after they were resolved', async () => {
-		let version = 'first.0';
-		const resolve = vi.fn(async () => {
-			const resolved = { version, urls: [] };
-			version = 'second.1';
-			return resolved;
-		});
+	it('refuses a document, and resolves nothing again, when the graph moved after its runtimes were resolved', async () => {
+		const resolve = vi.fn(async () => runtimes);
 
-		const document = await (
-			await injectDevClientRuntimes(new Response('<html><head></head></html>'), {
+		await expect(
+			injectDevClientRuntimes(new Response('<html><head></head></html>'), {
 				resolveRuntimes: resolve,
-				currentVersion: () => version,
+				isCurrentSnapshot: () => false,
 				isVendorOutput,
 				isRetiredVendorOutput,
-			})
-		).text();
-
-		expect(resolve).toHaveBeenCalledTimes(2);
-		expect(document).toContain('content="second.1"');
+			}),
+		).rejects.toBeInstanceOf(StaleDocumentError);
+		expect(resolve).toHaveBeenCalledTimes(1);
 	});
 
 	it('refuses a document that loads a vendor file the graph no longer holds, instead of stamping the current version beside it', async () => {
@@ -181,10 +177,24 @@ describe('injectDevClientRuntimes', () => {
 		await expect(
 			injectDevClientRuntimes(new Response(html), {
 				resolveRuntimes,
-				currentVersion,
+				isCurrentSnapshot,
 				isVendorOutput: (pathname) => pathname === '/assets/vendors/hmr.js',
 				isRetiredVendorOutput: (pathname) => pathname === '/assets/vendors/moved.00000000.js',
 			}),
-		).rejects.toBeInstanceOf(RetiredVendorUrlError);
+		).rejects.toBeInstanceOf(StaleDocumentError);
+	});
+
+	it('refuses a document whose inline script imports a vendor file the graph no longer holds', async () => {
+		const html =
+			'<html><head><script type="module">import "/assets/vendors/moved.00000000.js";</script></head></html>';
+
+		await expect(
+			injectDevClientRuntimes(new Response(html), {
+				resolveRuntimes,
+				isCurrentSnapshot,
+				isVendorOutput,
+				isRetiredVendorOutput: (pathname) => pathname === '/assets/vendors/moved.00000000.js',
+			}),
+		).rejects.toBeInstanceOf(StaleDocumentError);
 	});
 });

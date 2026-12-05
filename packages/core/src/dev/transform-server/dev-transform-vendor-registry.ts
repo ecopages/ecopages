@@ -30,7 +30,7 @@ import { GRAPH_VERSION_TOKEN, stampVendorOutput } from './dev-transform-vendor-s
 import { createOutdatedGraphResponse, createVendorResponse } from './dev-transform-vendor-response.ts';
 import { DevState } from './dev-state.ts';
 import type { VendorImport } from './dev-transform-import-rewriter.ts';
-import type { DevTransformVendorEntries } from '../../types/dev-transform-types.ts';
+import type { DevTransformVendorEntries, VendorSnapshot } from '../../types/dev-transform-types.ts';
 import { isDevToolbarEnabled } from '../../dev-toolbar/dev-toolbar-config.ts';
 import { resolveConfiguredDevToolbarClient } from '../../dev-toolbar/dev-toolbar-package.ts';
 
@@ -38,6 +38,8 @@ const BROWSER_FIRST_VENDOR_CONDITIONS = ['browser', 'module', 'import', 'default
 const MODULE_FIRST_VENDOR_CONDITIONS = ['module', 'import', 'default'] as const;
 const BROWSER_NODE_BUILTIN_GUARD_MARKER = '[browser-build] Node builtin';
 const VENDOR_GRAPH_QUIET_PERIOD_MS = 50;
+/** The longest a scheduled build waits for its quiet period, so a steady stream of requests cannot postpone it for ever. */
+const VENDOR_GRAPH_MAX_BATCH_WAIT_MS = 500;
 const VENDOR_GRAPH_RETRY_BACKOFF_MS = 2_000;
 /** How many times a specifier resolves again after an install moved it while its build ran. */
 const VENDOR_RESOLVE_ROUNDS = 3;
@@ -98,6 +100,8 @@ type ScheduledVendorGraphBuild = {
 	promise: Promise<VendorGraphBuild>;
 	resolve: (build: VendorGraphBuild | PromiseLike<VendorGraphBuild>) => void;
 	timer: ReturnType<typeof setTimeout>;
+	/** When the build was first scheduled, by the registry's clock. */
+	scheduledAt: number;
 };
 
 type RunningVendorGraphBuild = {
@@ -234,6 +238,22 @@ export class DevTransformVendorRegistry {
 	 */
 	get graphVersion(): string {
 		return `${this.instanceId}.${this.graphChanges}`;
+	}
+
+	/**
+	 * The state of the vendor graph a URL is taken at: its version and the reset generation of its builds.
+	 *
+	 * @remarks
+	 * A reset, an install or an Integration's setup, discards the entries and builds a URL was resolved from before the
+	 * version moves, so the version alone cannot tell that a URL is still held.
+	 */
+	get snapshot(): VendorSnapshot {
+		return { version: this.graphVersion, reset: this.generation };
+	}
+
+	/** Whether the graph is in the state `snapshot` was taken at. */
+	isCurrentSnapshot(snapshot: VendorSnapshot): boolean {
+		return snapshot.version === this.graphVersion && snapshot.reset === this.generation;
 	}
 
 	constructor(options: DevTransformVendorRegistryOptions) {
@@ -661,7 +681,8 @@ export class DevTransformVendorRegistry {
 	}
 
 	/**
-	 * Schedules a build of every known entry of `graph` after a quiet period, restarting the period on each call.
+	 * Schedules a build of every known entry of `graph` after a quiet period, restarting the period on each call, up to
+	 * a maximum wait from the first call.
 	 *
 	 * @remarks
 	 * Builds of one graph run one at a time through its queue, and the entry list is read when a build starts, so
@@ -670,7 +691,11 @@ export class DevTransformVendorRegistry {
 	private scheduleBuild(graph: VendorGraph): Promise<VendorGraphBuild> {
 		if (graph.scheduled) {
 			clearTimeout(graph.scheduled.timer);
-			graph.scheduled.timer = setTimeout(() => this.startBuild(graph), VENDOR_GRAPH_QUIET_PERIOD_MS);
+			const remaining = Math.max(0, graph.scheduled.scheduledAt + VENDOR_GRAPH_MAX_BATCH_WAIT_MS - this.now());
+			graph.scheduled.timer = setTimeout(
+				() => this.startBuild(graph),
+				Math.min(VENDOR_GRAPH_QUIET_PERIOD_MS, remaining),
+			);
 			return graph.scheduled.promise;
 		}
 
@@ -682,6 +707,7 @@ export class DevTransformVendorRegistry {
 			promise,
 			resolve,
 			timer: setTimeout(() => this.startBuild(graph), VENDOR_GRAPH_QUIET_PERIOD_MS),
+			scheduledAt: this.now(),
 		};
 		return promise;
 	}

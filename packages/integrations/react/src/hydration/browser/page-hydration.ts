@@ -34,6 +34,7 @@ import { createElement, useEffect, type ReactNode } from 'react';
 import {
 	getEcoNavigationRuntime,
 	registerHmrHandler,
+	recoverRefusedImport,
 	registerRerunScript,
 	setActivePageModule,
 } from '@ecopages/core/client';
@@ -376,17 +377,21 @@ async function loadPage<TRouter>(options: PageBootstrapOptions<TRouter>): Promis
 		);
 	}
 
-	const module = (await import(/* @vite-ignore */ data.moduleUrl)) as Record<string, unknown>;
+	const { moduleUrl } = data;
+	const module = (await import(/* @vite-ignore */ moduleUrl).catch(async (error: unknown) => {
+		await recoverRefusedImport(moduleUrl);
+		throw error;
+	})) as Record<string, unknown>;
 	const Page = resolvePageComponent(module, options.normalizePageConfig);
 	return {
-		pageModuleUrl: data.moduleUrl,
+		pageModuleUrl: moduleUrl,
 		Page,
 		runtime: options.runtime,
 		createTree: options.createTree,
 		hasRouter: options.hasRouter ?? false,
 		isMdx: Boolean(module.config),
 		normalizePageConfig: options.normalizePageConfig,
-		hmr: { importPath: data.moduleUrl, getLayouts: options.getLayouts },
+		hmr: { importPath: moduleUrl, getLayouts: options.getLayouts },
 	};
 }
 

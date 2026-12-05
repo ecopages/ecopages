@@ -5,6 +5,7 @@ import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, onTestFinished, test, vi } from 'vitest';
 import { injectDevClientRuntimes } from '../../../hmr/dev-client-runtime.ts';
+import { DEV_RECOVERY_SCRIPT_URL, DEV_STALE_DOCUMENT_META } from '../../../hmr/dev-recovery-script.ts';
 import type { AppRuntime } from '../../../config/assembly/app-runtime.ts';
 import { createAppRuntime } from '../../../config/assembly/app-runtime.ts';
 import { finalizeEcoPagesConfig } from '../../../config/assembly/finalize-config.ts';
@@ -60,8 +61,8 @@ function createHmrAssetManager(enabled = true): IHmrManager {
 		tryHandleDevClientRequest: vi.fn(async () => null),
 		injectDevClientRuntimes: (response: Response) =>
 			injectDevClientRuntimes(response, {
-				resolveRuntimes: async () => ({ version: 'test.1', urls: [HMR_CLIENT_URL] }),
-				currentVersion: () => 'test.1',
+				resolveRuntimes: async () => ({ snapshot: { version: 'test.1', reset: 0 }, urls: [HMR_CLIENT_URL] }),
+				isCurrentSnapshot: () => true,
 				isVendorOutput: (pathname) => pathname === HMR_CLIENT_URL,
 				isRetiredVendorOutput: () => false,
 			}),
@@ -254,69 +255,40 @@ test('ServerRequestPipeline keeps an HTML error response out of the browser cach
 	assert.equal(inWatch.headers.get('Cache-Control'), 'no-store, must-revalidate');
 });
 
-test('ServerRequestPipeline renders a route again when an install moved a vendor script its document names', async () => {
+test('ServerRequestPipeline refuses a page whose vendor script an install moved, with the error document that recovers, and renders it once', async () => {
 	vi.stubEnv('NODE_ENV', 'development');
 	onTestFinished(() => {
 		vi.unstubAllEnvs();
 	});
 	const adapter = new TestServerRequestPipeline(createTempRoot('ecopages-shared-server-retired-vendor'));
 	adapter.setWatchModeForTest(true);
-	let moved = false;
 	const hmrManager = {
 		...createHmrAssetManager(),
 		injectDevClientRuntimes: (response: Response) =>
 			injectDevClientRuntimes(response, {
-				resolveRuntimes: async () => ({ version: 'test.1', urls: [] }),
-				currentVersion: () => 'test.1',
-				isVendorOutput: (pathname) => pathname === '/assets/vendors/lib.22222222.js',
+				resolveRuntimes: async () => ({ snapshot: { version: 'test.1', reset: 0 }, urls: [] }),
+				isCurrentSnapshot: () => true,
+				isVendorOutput: () => false,
 				isRetiredVendorOutput: (pathname) => pathname === '/assets/vendors/lib.11111111.js',
 			}),
 	};
 	let renders = 0;
 	adapter.setRouteHandlerForTest(async () => {
 		renders += 1;
-		const url = moved && renders > 1 ? '/assets/vendors/lib.22222222.js' : '/assets/vendors/lib.11111111.js';
-		return new Response(`<html><head><script type="module" src="${url}"></script></head></html>`, {
+		return new Response('<html><head><script src="/assets/vendors/lib.11111111.js"></script></head></html>', {
 			headers: { 'Content-Type': 'text/html' },
 		});
 	});
-	moved = true;
 
 	const response = await adapter.handleSharedRequestForTest(new Request('http://localhost/test'), [], hmrManager);
+	const html = await response.text();
 
-	assert.equal(renders, 2);
-	assert.equal(response.status, 200);
-	assert.ok((await response.text()).includes('src="/assets/vendors/lib.22222222.js?g=test.1"'));
-});
-
-test('ServerRequestPipeline answers with the error document when a retired vendor script stays in the render', async () => {
-	vi.stubEnv('NODE_ENV', 'development');
-	onTestFinished(() => {
-		vi.unstubAllEnvs();
-	});
-	const adapter = new TestServerRequestPipeline(createTempRoot('ecopages-shared-server-retired-vendor-stuck'));
-	adapter.setWatchModeForTest(true);
-	const hmrManager = {
-		...createHmrAssetManager(),
-		injectDevClientRuntimes: (response: Response) =>
-			injectDevClientRuntimes(response, {
-				resolveRuntimes: async () => ({ version: 'test.1', urls: [] }),
-				currentVersion: () => 'test.1',
-				isVendorOutput: () => false,
-				isRetiredVendorOutput: (pathname) => pathname === '/assets/vendors/lib.11111111.js',
-			}),
-	};
-	adapter.setRouteHandlerForTest(
-		async () =>
-			new Response('<html><head><script src="/assets/vendors/lib.11111111.js"></script></head></html>', {
-				headers: { 'Content-Type': 'text/html' },
-			}),
-	);
-
-	const response = await adapter.handleSharedRequestForTest(new Request('http://localhost/test'), [], hmrManager);
-
+	assert.equal(renders, 1);
 	assert.equal(response.status, 500);
-	assert.ok((await response.text()).includes('lib.11111111.js'));
+	assert.ok(response.headers.get('Cache-Control')?.includes('no-store'));
+	assert.ok(html.includes('lib.11111111.js'));
+	assert.ok(html.includes(`<meta name="${DEV_STALE_DOCUMENT_META}"`));
+	assert.ok(html.includes(DEV_RECOVERY_SCRIPT_URL));
 });
 
 test('ServerRequestPipeline answers an HTML request with an uncached error document that names a failed HMR client build', async () => {
@@ -655,6 +627,42 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.equal(head.headers.get('ETag'), get.headers.get('ETag'));
 	});
 
+	test('runs a filesystem POST Endpoint once when an install moved a vendor script its HTML names', async () => {
+		vi.stubEnv('NODE_ENV', 'development');
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+			delete (globalThis as { __ecoPostRuns?: number }).__ecoPostRuns;
+		});
+		const app = await createEndpointApp({
+			'save.api.ts': `import { definePost } from ${helpersPath};
+				export const POST = definePost({ handler: () => {
+					globalThis.__ecoPostRuns = (globalThis.__ecoPostRuns ?? 0) + 1;
+					return new Response('<html><head><script src="/assets/vendors/lib.11111111.js"></script></head></html>', { headers: { 'Content-Type': 'text/html' } });
+				} });`,
+		});
+		app.appConfig.appRuntime!.hmr = {
+			isEnabled: () => true,
+			tryHandleDevClientRequest: async () => null,
+			injectDevClientRuntimes: (response: Response) =>
+				injectDevClientRuntimes(response, {
+					resolveRuntimes: async () => ({ snapshot: { version: 'test.1', reset: 0 }, urls: [] }),
+					isCurrentSnapshot: () => true,
+					isVendorOutput: () => false,
+					isRetiredVendorOutput: (pathname) => pathname === '/assets/vendors/lib.11111111.js',
+				}),
+		} as unknown as NonNullable<typeof app.appConfig.appRuntime>['hmr'];
+
+		const response = await app.fetch('/save', {
+			method: 'POST',
+			headers: { 'Sec-Fetch-Site': 'same-origin' },
+			body: 'record',
+		});
+
+		assert.equal((globalThis as { __ecoPostRuns?: number }).__ecoPostRuns, 1);
+		assert.equal(response.status, 500);
+		assert.ok((await response.text()).includes(`<meta name="${DEV_STALE_DOCUMENT_META}"`));
+	});
+
 	test('answers a listed .html path with the exported bytes and their ETag, and its conditional GET with 304', async () => {
 		const page = '<html><head><title>Intro</title></head><body>intro</body></html>';
 		const app = await createEndpointApp({
@@ -667,8 +675,8 @@ describe('ServerRequestPipeline endpoint files', () => {
 			tryHandleDevClientRequest: async () => null,
 			injectDevClientRuntimes: (response: Response) =>
 				injectDevClientRuntimes(response, {
-					resolveRuntimes: async () => ({ version: 'test.1', urls: [] }),
-					currentVersion: () => 'test.1',
+					resolveRuntimes: async () => ({ snapshot: { version: 'test.1', reset: 0 }, urls: [] }),
+					isCurrentSnapshot: () => true,
 					isVendorOutput: () => false,
 					isRetiredVendorOutput: () => false,
 				}),

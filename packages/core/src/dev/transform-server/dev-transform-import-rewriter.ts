@@ -5,6 +5,7 @@ import { parseModuleSource } from '../../cache/module-parse-cache.ts';
 import {
 	isBarePackageImportSpecifier,
 	projectModuleCandidates,
+	resolveProjectModule,
 	resolveProjectModulePath,
 } from '../../plugins/tsconfig-import-resolver.ts';
 import { withGraphVersion } from '../../hmr/hmr-asset-paths.ts';
@@ -178,12 +179,12 @@ export type BrowserImports = {
 	/** Worker URLs that are not relative literals, which stay as written. */
 	unbundledWorkers: readonly WorkerUrl[];
 	/**
-	 * The files that do not exist and that, once they do, change what a project import resolves to: every candidate
-	 * of an import that resolves to no file, and the candidates ahead of the file an import resolves to, such as a
-	 * `local` file a `paths` alias tries before its `default`. Creating one makes the importer compile again; see
-	 * `projectModuleCandidates`.
+	 * The files whose creation or change changes what a project import or Worker URL resolves to, each of which makes
+	 * the importer compile again: the barrel the resolver read to collapse an alias to its target, and the candidates
+	 * that do not exist ahead of the file it resolved to, such as a `local` file a `paths` alias tries before its
+	 * `default`, or all of them for a specifier that resolves to no file; see `projectModuleCandidates`.
 	 */
-	shadowing: readonly string[];
+	resolutionInputs: readonly string[];
 };
 
 /**
@@ -204,6 +205,7 @@ export function readBrowserImports(code: string, sourcePath: string, projectRoot
 	});
 	const workers: BrowserWorker[] = [];
 	const unbundledWorkers: WorkerUrl[] = [];
+	const resolutionInputs: string[] = [];
 	if (WORKER_CONSTRUCTOR_PATTERN.test(code)) {
 		for (const url of findWorkerUrls(parseResult.program, code)) {
 			if (url.kind === 'classic') throw new Error(formatClassicWorkerError(url, normalizedSource));
@@ -212,7 +214,11 @@ export function readBrowserImports(code: string, sourcePath: string, projectRoot
 				unbundledWorkers.push(url);
 				continue;
 			}
-			const workerPath = resolveProjectModulePath(projectRoot, normalizedSource, url.specifier);
+			const resolution = resolveProjectModule(projectRoot, normalizedSource, url.specifier);
+			const workerPath = resolution.path;
+			resolutionInputs.push(
+				...resolutionInputsOf(projectRoot, normalizedSource, url.specifier, workerPath, resolution.read),
+			);
 			if (!workerPath) {
 				throw new Error(
 					`[dev-transform] Could not resolve the ${url.constructorName} URL ${JSON.stringify(url.specifier)} in ${normalizedSource}.`,
@@ -221,41 +227,48 @@ export function readBrowserImports(code: string, sourcePath: string, projectRoot
 			workers.push({ url, path: workerPath });
 		}
 	}
-	const imports = collectImportSites(parseResult.program)
-		.filter((site) => !site.isTypeOnly)
-		.map((site) => ({ site, target: resolveImportTarget(site.specifier, normalizedSource, projectRoot) }));
-	const shadowing = imports.flatMap(({ site, target }) =>
-		shadowingCandidates(projectRoot, normalizedSource, site.specifier, target),
-	);
-	return { imports, workers, unbundledWorkers, shadowing };
+	const imports: BrowserImport[] = [];
+	for (const site of collectImportSites(parseResult.program)) {
+		if (site.isTypeOnly) continue;
+		const { target, read } = resolveImportTarget(site.specifier, normalizedSource, projectRoot);
+		imports.push({ site, target });
+		if (target?.kind !== 'vendor') {
+			resolutionInputs.push(
+				...resolutionInputsOf(projectRoot, normalizedSource, site.specifier, target?.path, read),
+			);
+		}
+	}
+	return { imports, workers, unbundledWorkers, resolutionInputs };
 }
 
 /**
- * The candidates of an import that win over the file it resolves to, or all of them when it resolves to none.
+ * What `specifier` resolving to `resolvedPath` depends on besides that file: the files the resolver `read`, and the
+ * candidates that do not exist ahead of it, or all of them when it resolves to no file.
  *
  * @remarks
- * An import that resolved to a file at a later candidate is tracked through the absent ones before it. When the
- * resolved file is not one of the candidates, as for a barrel the resolver collapsed, every absent candidate is
- * tracked, since which one wins is not known.
+ * The resolver reports what it read, such as a barrel it collapsed to its target, and the candidates are the ones it
+ * probed, in its order. When the resolved file is not one of the candidates, as for a collapsed barrel, which
+ * candidate wins is not known, so every absent candidate is an input.
  */
-function shadowingCandidates(
+function resolutionInputsOf(
 	projectRoot: string,
 	sourcePath: string,
 	specifier: string,
-	target: BrowserImportTarget | undefined,
+	resolvedPath: string | undefined,
+	read: readonly string[],
 ): string[] {
-	if (target?.kind === 'vendor') return [];
 	const candidates = projectModuleCandidates(projectRoot, sourcePath, specifier);
-	if (target === undefined) return candidates;
-	const resolvedPath = path.resolve(target.path);
-	let index = candidates.findIndex((candidate) => path.resolve(candidate) === resolvedPath);
-	if (index === -1) {
-		const canonical = canonicalPath(resolvedPath);
-		index = candidates.findIndex((candidate) => canonicalPath(candidate) === canonical);
+	let index = candidates.length;
+	if (resolvedPath !== undefined) {
+		const resolved = path.resolve(resolvedPath);
+		index = candidates.findIndex((candidate) => path.resolve(candidate) === resolved);
+		if (index === -1) {
+			const canonical = canonicalPath(resolved);
+			index = candidates.findIndex((candidate) => canonicalPath(candidate) === canonical);
+		}
+		if (index === -1) index = candidates.length;
 	}
-	return (index === -1 ? candidates : candidates.slice(0, index)).filter(
-		(candidate) => !fileSystem.exists(candidate),
-	);
+	return [...read, ...candidates.slice(0, index).filter((candidate) => !fileSystem.exists(candidate))];
 }
 
 /** Where one specifier of `sourcePath` leads; see {@link readBrowserImports}. */
@@ -263,7 +276,7 @@ function resolveImportTarget(
 	specifier: string,
 	sourcePath: string,
 	projectRoot: string,
-): BrowserImportTarget | undefined {
+): { target: BrowserImportTarget | undefined; read: readonly string[] } {
 	if (specifier.startsWith('node:')) {
 		throw new Error(
 			`[dev-transform] Node builtin "${specifier}" imported from client module ${sourcePath}. ` +
@@ -271,13 +284,15 @@ function resolveImportTarget(
 		);
 	}
 	if (!specifier.startsWith('.') && isBarePackageImportSpecifier(specifier, projectRoot)) {
-		return { kind: 'vendor', specifier };
+		return { target: { kind: 'vendor', specifier }, read: [] };
 	}
 	const variant = /[?&]eco-variant=([\w-]+)/u.exec(specifier)?.[1];
 	const withoutQuery = variant ? specifier.replace(/\?.*$/u, '') : specifier;
-	const resolvedPath =
-		resolveAbsoluteModulePath(withoutQuery) ?? resolveProjectModulePath(projectRoot, sourcePath, withoutQuery);
-	return resolvedPath ? { kind: 'module', path: resolvedPath, variant } : undefined;
+	const absolute = resolveAbsoluteModulePath(withoutQuery);
+	const { path: resolvedPath, read } = absolute
+		? { path: absolute, read: [] }
+		: resolveProjectModule(projectRoot, sourcePath, withoutQuery);
+	return { target: resolvedPath ? { kind: 'module', path: resolvedPath, variant } : undefined, read };
 }
 
 /**

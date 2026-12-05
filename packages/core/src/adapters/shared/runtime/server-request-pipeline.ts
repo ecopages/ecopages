@@ -22,8 +22,13 @@ import {
 } from '../http/endpoint-route-handler.ts';
 import { appLogger } from '../../../global/app-logger.ts';
 import { parseSegmentPath, type ParsedSegmentPath } from '../../../router/server/segment-path-matcher.ts';
-import { RetiredVendorUrlError } from '../../../hmr/dev-client-runtime.ts';
-import { createDevClientFailureResponse, isHtmlResponse, withUncachedDevHtml } from '../hmr/hmr-html-response.ts';
+import { StaleDocumentError } from '../../../hmr/dev-client-runtime.ts';
+import {
+	createDevClientFailureResponse,
+	createStaleDocumentResponse,
+	isHtmlResponse,
+	withUncachedDevHtml,
+} from '../hmr/hmr-html-response.ts';
 import { isFileResponse } from '../http/dist-file-handler.ts';
 import type { EcoPageComponent, EcoPageFile } from '../../../types/contracts.ts';
 import { ensureIntegrationRuntimeReady } from '../../../build/app-build-manifest-runtime.ts';
@@ -59,9 +64,6 @@ export type ServerRequestPipelineOptions = {
 	/** When omitted, there is no build-queue scope and no build-input recording. */
 	runInRequestBuildScope?: RequestBuildScope;
 };
-
-/** How many times a route renders again while its document names a vendor file that was retired meanwhile. */
-const RENDER_ROUNDS = 3;
 
 export class ServerRequestPipeline {
 	protected readonly appConfig: EcoPagesAppConfig;
@@ -356,14 +358,15 @@ export class ServerRequestPipeline {
 	}
 
 	/**
-	 * Makes an HTML response a dev document, or answers it with the error document of a failed dev client build.
+	 * Makes an HTML response a dev document, or answers it with an error document.
 	 *
 	 * @remarks
-	 * A document that names a vendor file the graph no longer holds, because an install moved the entry after the
-	 * render resolved it, is not changed. With `canRender`, the {@link RetiredVendorUrlError} is thrown to the caller, which
-	 * renders again; otherwise it is answered with the error document.
+	 * A response that crosses a rebuild of the vendor graph is refused, not made again: the request ran once, with its
+	 * middleware and its handler, and running it again to reach a consistent document could repeat their effects. A
+	 * {@link StaleDocumentError} is answered with the document that reloads the page once the graph has settled; a
+	 * failed build of the dev client runtimes with the document that names its cause.
 	 */
-	private async injectSharedHmrHtmlResponse(response: Response, canRender = false): Promise<Response> {
+	private async injectSharedHmrHtmlResponse(response: Response): Promise<Response> {
 		const hmrManager = this.runtime.hmr;
 		if (!isHtmlResponse(response) || isFileResponse(response) || !hmrManager?.isEnabled()) {
 			return response;
@@ -372,23 +375,9 @@ export class ServerRequestPipeline {
 		try {
 			return await hmrManager.injectDevClientRuntimes(withUncachedDevHtml(response));
 		} catch (error) {
-			if (canRender && error instanceof RetiredVendorUrlError) throw error;
-			return createDevClientFailureResponse(error);
-		}
-	}
-
-	/**
-	 * Renders a route and makes the response a dev document, rendering again while the document names a vendor file an
-	 * install retired after the render resolved it.
-	 */
-	private async renderDevDocument(request: Request, context: ServerRequestContext, parsed: ParsedSegmentPath) {
-		for (let round = 1; ; round += 1) {
-			const routeResponse = await this.routeHandler.handleResponse(request, context, parsed);
-			try {
-				return await this.injectSharedHmrHtmlResponse(routeResponse, round < RENDER_ROUNDS);
-			} catch (error) {
-				if (!(error instanceof RetiredVendorUrlError)) throw error;
-			}
+			return error instanceof StaleDocumentError
+				? createStaleDocumentResponse(error)
+				: createDevClientFailureResponse(error);
 		}
 	}
 
@@ -487,7 +476,9 @@ export class ServerRequestPipeline {
 					return await this.injectSharedHmrHtmlResponse(apiResponse);
 				}
 
-				return await this.renderDevDocument(request, context, parsedPathSegments);
+				return await this.injectSharedHmrHtmlResponse(
+					await this.routeHandler.handleResponse(request, context, parsedPathSegments),
+				);
 			}),
 		);
 	}

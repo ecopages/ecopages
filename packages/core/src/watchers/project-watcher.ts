@@ -510,7 +510,7 @@ export class ProjectWatcher {
 				try {
 					await watchConfig.onChanges(changes);
 				} catch (error) {
-					deferred.flush();
+					deferred.discardUpdates();
 					this.reportError(`Processor ${processor.name} failed to handle file changes`, error);
 					continue;
 				}
@@ -871,29 +871,39 @@ function isProcessorInput(filePath: string, paths: readonly string[]): boolean {
 }
 
 /**
- * A bridge that holds what a Processor sends until {@link flush}, and forwards it in the order it was sent.
+ * A bridge that holds what a Processor sends until {@link flush} or {@link discardUpdates}, and forwards it in the order
+ * it was sent.
  *
  * @remarks
  * A Processor sends an `update` of a module its plugins provide from `onChanges`, before the watcher has marked the
  * inputs of those plugins changed. The URL the browser imports is the one the modules that import it name, and it
  * moves only with that mark; an event sent first would name the version the browser already holds and import its
- * cached module. The watcher flushes once the marks are applied.
+ * cached module. The watcher flushes once the marks are applied. A Processor that fails never gets its marks, so
+ * the updates it sent are discarded and the rest of what it sent still leaves: the watcher reports the failure.
  */
-function deferBridge(bridge: IClientBridge): { bridge: IClientBridge; flush: () => void } {
-	const held: Array<() => void> = [];
+function deferBridge(bridge: IClientBridge): {
+	bridge: IClientBridge;
+	flush: () => void;
+	discardUpdates: () => void;
+} {
+	const held: Array<{ isUpdate: boolean; send: () => void }> = [];
+	const hold = (isUpdate: boolean, send: () => void): void => void held.push({ isUpdate, send });
 	return {
 		bridge: {
-			broadcast: (event) => void held.push(() => bridge.broadcast(event)),
-			reload: () => void held.push(() => bridge.reload()),
-			cssUpdate: (sourceFile) => void held.push(() => bridge.cssUpdate(sourceFile)),
-			update: (modulePath) => void held.push(() => bridge.update(modulePath)),
-			error: (message) => void held.push(() => bridge.error(message)),
+			broadcast: (event) => hold(event.type === 'update', () => bridge.broadcast(event)),
+			reload: () => hold(false, () => bridge.reload()),
+			cssUpdate: (sourceFile) => hold(false, () => bridge.cssUpdate(sourceFile)),
+			update: (modulePath) => hold(true, () => bridge.update(modulePath)),
+			error: (message) => hold(false, () => bridge.error(message)),
 			get subscriberCount() {
 				return bridge.subscriberCount;
 			},
 		},
 		flush: () => {
-			for (const send of held.splice(0)) send();
+			for (const { send } of held.splice(0)) send();
+		},
+		discardUpdates: () => {
+			for (const { isUpdate, send } of held.splice(0)) if (!isUpdate) send();
 		},
 	};
 }

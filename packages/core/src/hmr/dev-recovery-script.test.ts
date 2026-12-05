@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 import {
 	createDevRecoveryScript,
 	DEV_BUILD_VERSION_URL,
+	DEV_CONFIRM_EVENT,
 	DEV_RECOVER_EVENT,
+	DEV_STALE_DOCUMENT_META,
 	DEV_RECOVERY_RELOAD_LIMIT,
 	DEV_RECOVERY_SOURCE,
 	DEV_RECOVERY_STORAGE_KEY,
@@ -20,13 +22,25 @@ function createBrowser(
 		storage?: boolean;
 		writable?: boolean;
 		moduleStatus?: number;
+		stale?: boolean;
+		seed?: string;
 	} = {},
 ) {
-	const { held = 'p.1', current = 'p.2', storage = true, writable = true, moduleStatus = 200 } = options;
+	const {
+		held = 'p.1',
+		current = 'p.2',
+		storage = true,
+		writable = true,
+		moduleStatus = 200,
+		stale = false,
+		seed,
+	} = options;
 	let listener: ErrorListener | undefined;
 	let recover: (() => void) | undefined;
+	let confirm: (() => void) | undefined;
 	let capture: boolean | undefined;
 	const values = new Map<string, string>();
+	if (seed !== undefined) values.set(DEV_RECOVERY_STORAGE_KEY, seed);
 	const timers: { callback: () => void; delay: number }[] = [];
 	let time = 1_000;
 	const env: DevRecoveryEnvironment = {
@@ -37,10 +51,14 @@ function createBrowser(
 					capture = useCapture;
 				}
 				if (type === DEV_RECOVER_EVENT) recover = handler as unknown as () => void;
+				if (type === DEV_CONFIRM_EVENT) confirm = handler as unknown as () => void;
 			}) as Window['addEventListener'],
 		},
 		document: {
-			querySelector: () => (held === null ? null : ({ getAttribute: () => held } as unknown as Element)),
+			querySelector: (selector: string) => {
+				if (selector.includes(DEV_STALE_DOCUMENT_META)) return stale ? ({} as Element) : null;
+				return held === null ? null : ({ getAttribute: () => held } as unknown as Element);
+			},
 		},
 		storage: storage
 			? {
@@ -49,6 +67,7 @@ function createBrowser(
 						if (!writable) throw new Error('quota');
 						values.set(key, value);
 					},
+					removeItem: (key) => void values.delete(key),
 				}
 			: null,
 		fetch: vi.fn(async (url: string) => {
@@ -71,6 +90,7 @@ function createBrowser(
 		timers,
 		capture: () => capture,
 		recover: () => recover?.(),
+		confirm: () => confirm?.(),
 		fail: async (target: unknown) => {
 			listener!({ target });
 			await new Promise((resolve) => setImmediate(resolve));
@@ -147,6 +167,40 @@ describe('the recovery script of a dev document', () => {
 
 		expect(browser.timers).toHaveLength(0);
 		expect(browser.env.log.warn).toHaveBeenCalledWith(expect.stringContaining('cannot be counted'));
+	});
+
+	it('reloads at once, within its budget, a document the server marked as made while the graph moved', () => {
+		const browser = createBrowser({ stale: true });
+
+		expect(browser.timers).toHaveLength(1);
+		expect(browser.timers[0]!.delay).toBe(150);
+		expect(browser.values.get(DEV_RECOVERY_STORAGE_KEY)).toBeDefined();
+	});
+
+	it('stops reloading a marked document once the budget is spent, and says so', () => {
+		const spent = createBrowser({ stale: true, seed: JSON.stringify([1_000, 1_000, 1_000]) });
+
+		expect(spent.timers).toHaveLength(0);
+		expect(spent.env.log.error).toHaveBeenCalledWith(expect.stringContaining('stopped reloading'));
+	});
+
+	it('forgets the reloads it counted when the HMR client confirms the version of the document', () => {
+		const browser = createBrowser();
+		browser.values.set(DEV_RECOVERY_STORAGE_KEY, JSON.stringify([100, 200]));
+
+		browser.confirm();
+
+		expect(browser.values.has(DEV_RECOVERY_STORAGE_KEY)).toBe(false);
+	});
+
+	it('keeps the count of a reload it has scheduled when a confirmation of the version arrives late', async () => {
+		const browser = createBrowser();
+		await browser.fail(browser.script('/assets/vendors/a.js?g=p.1'));
+		expect(browser.timers).toHaveLength(1);
+
+		browser.confirm();
+
+		expect(browser.values.has(DEV_RECOVERY_STORAGE_KEY)).toBe(true);
 	});
 
 	it('leaves the tab alone when the version cannot be read', async () => {

@@ -245,13 +245,13 @@ export class BrowserModuleGraph {
 				return { ...empty, sourceHash, compiled: { code, inputs: [resolved], plugins: [] } };
 			}
 			const compiled = await this.options.compileModule(resolved, variant, `${startedAt}:${sourceHash}`);
-			const { entrySources, children, stylesheets, shadowing } = this.readImports(resolved, compiled.code);
+			const { entrySources, children, stylesheets, resolutionInputs } = this.readImports(resolved, compiled.code);
 			return {
 				startedAt,
 				sourceHash,
 				inputs: [
 					own,
-					...[...compiled.inputs.slice(1), ...shadowing].map(canonicalPath),
+					...[...compiled.inputs.slice(1), ...resolutionInputs].map(canonicalPath),
 					...compiled.plugins.map(pluginInput),
 				],
 				compiled,
@@ -271,7 +271,7 @@ export class BrowserModuleGraph {
 		entrySources: BrowserGraphEntrySource[];
 		children: BrowserModuleRef[];
 		stylesheets: string[];
-		shadowing: readonly string[];
+		resolutionInputs: readonly string[];
 	} {
 		const imports = readBrowserImports(code, modulePath, this.options.projectRoot);
 		const resolveDir = resolveImporterDir(modulePath);
@@ -285,7 +285,7 @@ export class BrowserModuleGraph {
 			else children.push({ path: target.path, variant: target.variant });
 		}
 		for (const worker of imports.workers) children.push({ path: worker.path });
-		return { entrySources, children, stylesheets, shadowing: imports.shadowing };
+		return { entrySources, children, stylesheets, resolutionInputs: imports.resolutionInputs };
 	}
 }
 

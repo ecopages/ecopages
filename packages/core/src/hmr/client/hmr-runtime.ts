@@ -11,7 +11,7 @@
 import { getEcoNavigationRuntime } from '../../router/client/navigation-coordinator.ts';
 import { recordServerHead } from '../../router/client/navigation-head.ts';
 import { applyModuleUpdate } from './module-update.ts';
-import { DEV_BUILD_VERSION_URL, DEV_RECOVER_EVENT, DEV_RECOVERY_STORAGE_KEY } from '../dev-recovery-script.ts';
+import { DEV_BUILD_VERSION_URL, DEV_CONFIRM_EVENT, DEV_RECOVER_EVENT } from '../dev-recovery-events.ts';
 import { getHmrHandlers } from './hmr-handler-registry.ts';
 import { getActivePageModule, setHmrConnected } from './hmr-session.ts';
 import { recordHmrUpdateBatch } from './hmr-update-batch.ts';
@@ -47,20 +47,22 @@ interface HMRPayload {
 	}
 
 	/**
-	 * Clears the reloads the recovery script counted once the server confirms the version of the document.
+	 * Tells the recovery script that the server names the version the document holds, which ends its count of reloads.
 	 *
 	 * @remarks
 	 * A connected socket only means the runtimes loaded: the graph can commit between the load and the connection, and
-	 * the document is then outdated and the next reload counts as one more of the same recovery. The count ends when the
-	 * server names the version the document holds.
+	 * the document is then outdated and the next reload counts as one more of the same recovery. The recovery script
+	 * owns the count and keeps it while a reload it scheduled is pending, so a confirmation that was in flight when a
+	 * newer message asked for a reload does not forget it.
 	 */
 	async function confirmBuild() {
 		const held = readBrowserBuild(document);
 		if (held === null) return;
 		try {
 			const response = await fetch(DEV_BUILD_VERSION_URL, { cache: 'no-store' });
-			if (response.ok && (await response.text()).trim() === held)
-				sessionStorage.removeItem(DEV_RECOVERY_STORAGE_KEY);
+			if (response.ok && (await response.text()).trim() === held) {
+				window.dispatchEvent(new Event(DEV_CONFIRM_EVENT));
+			}
 		} catch {
 			return;
 		}
@@ -170,12 +172,14 @@ interface HMRPayload {
 	/**
 	 * @remarks
 	 * Prefers a soft reload by the navigation owner and falls back to a full document reload when none handles it. The
+	 * fallback goes through the recovery script, which counts it in the budget every recovery reload shares, so a page
+	 * whose updates keep failing stops reloading, and says so, instead of looping. The
 	 * soft reload takes the Page module from the document it fetches, whose URL the importers of the Page name too.
 	 */
 	async function reloadPage() {
 		const handled = await getEcoNavigationRuntime().reloadCurrentPage({ clearCache: true });
 		if (!handled) {
-			location.reload();
+			window.dispatchEvent(new Event(DEV_RECOVER_EVENT));
 		}
 	}
 

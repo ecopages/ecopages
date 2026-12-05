@@ -1,7 +1,6 @@
 import { stripModuleUrlQuery } from '../../../hmr/hmr-asset-paths.ts';
-import { FRESHNESS_ROUNDS } from '../../../dev/transform-server/dev-state.ts';
 import { path } from '@ecopages/file-system/path';
-import { injectDevClientRuntimes, type DevRuntimes } from '../../../hmr/dev-client-runtime.ts';
+import { injectDevClientRuntimes, StaleDocumentError, type DevRuntimes } from '../../../hmr/dev-client-runtime.ts';
 import { isDevToolbarEnabled } from '../../../dev-toolbar/dev-toolbar-config.ts';
 import { resolveConfiguredDevToolbarClient } from '../../../dev-toolbar/dev-toolbar-package.ts';
 import { isRegisteredDevTransformEntrypoint } from '../../../hmr/hmr-entrypoint-output.ts';
@@ -89,8 +88,8 @@ export class HmrManager implements IHmrManager {
 	 * The URLs of the HMR client and the Dev Toolbar entries with the vendor graph version they were written for.
 	 * A URL names the version, so it is written again when the graph moves.
 	 */
-	private hmrClientUrl: { version: string; url: string } | undefined;
-	private devToolbarUrl: { version: string; url: string } | undefined;
+	private hmrClientUrl: string | undefined;
+	private devToolbarUrl: string | undefined;
 	private loggedDevToolbarFailure: string | undefined;
 	/**
 	 * The message of the last failed build of the HMR client, until a build succeeds.
@@ -110,11 +109,11 @@ export class HmrManager implements IHmrManager {
 		this.bridge = bridge;
 		this.clientBridge = {
 			broadcast: (event) => this.broadcast(event),
-			reload: () => bridge.reload(),
-			cssUpdate: (sourceFile) => bridge.cssUpdate(sourceFile),
+			reload: () => this.deliver(() => bridge.reload(), false),
+			cssUpdate: (sourceFile) => this.deliver(() => bridge.cssUpdate(sourceFile), false),
 			update: (modulePath) =>
 				this.broadcast({ type: 'update', path: modulePath, timestamp: Date.now(), batch: nextHmrBatch() }),
-			error: (message) => bridge.error(message),
+			error: (message) => this.deliver(() => bridge.error(message), false),
 			get subscriberCount() {
 				return bridge.subscriberCount;
 			},
@@ -238,16 +237,15 @@ export class HmrManager implements IHmrManager {
 	 * needs a restart.
 	 */
 	private async ensureHmrClientUrl(): Promise<boolean> {
-		if (this.hmrClientUrl?.version === this.getBrowserBuildId()) {
+		if (this.hmrClientUrl !== undefined && this.isHeldVendorUrl(this.hmrClientUrl)) {
 			return true;
 		}
 
 		try {
-			const url = await this.devTransformServer.resolveImportUrl(
+			this.hmrClientUrl = await this.devTransformServer.resolveImportUrl(
 				HMR_CLIENT_SPECIFIER,
 				path.fromFileUrl(import.meta.url),
 			);
-			this.hmrClientUrl = { version: this.getBrowserBuildId(), url };
 			if (this.hmrClientFailure !== undefined) {
 				this.hmrClientFailure = undefined;
 				this.bridge.reload();
@@ -277,11 +275,10 @@ export class HmrManager implements IHmrManager {
 		const client = resolveConfiguredDevToolbarClient(this.appConfig);
 		if (!client) return true;
 		try {
-			const url = await this.devTransformServer.resolveImportUrl(
+			this.devToolbarUrl = await this.devTransformServer.resolveImportUrl(
 				client.specifier,
 				path.join(client.resolveFrom, 'package.json'),
 			);
-			this.devToolbarUrl = { version: this.getBrowserBuildId(), url };
 			this.loggedDevToolbarFailure = undefined;
 			return true;
 		} catch (error) {
@@ -295,12 +292,16 @@ export class HmrManager implements IHmrManager {
 		}
 	}
 
-	/** Whether the toolbar URL was written for the current graph version and still names the toolbar's entry. */
+	/** Whether `url` is the URL of a vendor entry the registry holds now. */
+	private isHeldVendorUrl(url: string): boolean {
+		return this.devTransformServer.isVendorOutputUrl(stripModuleUrlQuery(url));
+	}
+
+	/** Whether the toolbar URL still names the toolbar's entry. */
 	private isDevToolbarUrlCurrent(): boolean {
 		return (
 			this.devToolbarUrl !== undefined &&
-			this.devToolbarUrl.version === this.getBrowserBuildId() &&
-			stripModuleUrlQuery(this.devToolbarUrl.url) === this.devTransformServer.getToolbarVendorUrl()
+			stripModuleUrlQuery(this.devToolbarUrl) === this.devTransformServer.getToolbarVendorUrl()
 		);
 	}
 
@@ -316,10 +317,10 @@ export class HmrManager implements IHmrManager {
 	 */
 	private getInjectableDevToolbarUrl(): string | undefined {
 		if (this.devToolbarUrl === undefined || !this.isDevToolbarUrlCurrent()) return undefined;
-		const failure = this.devTransformServer.getVendorFailure(stripModuleUrlQuery(this.devToolbarUrl.url));
+		const failure = this.devTransformServer.getVendorFailure(stripModuleUrlQuery(this.devToolbarUrl));
 		if (!failure) {
 			this.loggedDevToolbarFailure = undefined;
-			return this.devToolbarUrl.url;
+			return this.devToolbarUrl;
 		}
 		if (this.loggedDevToolbarFailure !== failure.message) {
 			this.loggedDevToolbarFailure = failure.message;
@@ -339,7 +340,7 @@ export class HmrManager implements IHmrManager {
 
 		return injectDevClientRuntimes(response, {
 			resolveRuntimes: () => this.resolveRuntimes(),
-			currentVersion: () => this.getBrowserBuildId(),
+			isCurrentSnapshot: (snapshot) => this.devTransformServer.isCurrentVendorSnapshot(snapshot),
 			isVendorOutput: (pathname) => this.devTransformServer.isVendorOutputUrl(pathname),
 			isRetiredVendorOutput: (pathname) => this.devTransformServer.isRetiredVendorEntryUrl(pathname),
 			moduleUrl: (url) => this.devTransformServer.getModuleUrl(url),
@@ -347,47 +348,70 @@ export class HmrManager implements IHmrManager {
 	}
 
 	/**
-	 * The runtimes of a document and the version they are served at, as one snapshot.
+	 * The runtimes of a document and the state of the vendor graph they are held at, as one snapshot.
 	 *
 	 * @remarks
-	 * Resolving a runtime can wait for a vendor build, which can move the version, so it is resolved again until the
-	 * version is the one it started at. After a bounded number of rounds the latest version is used: the document is
-	 * then outdated at once and its recovery script reloads it.
+	 * Resolving a runtime can wait for a vendor build, and a build, an install or a setup can move the graph while it
+	 * does. The snapshot is therefore taken after the runtimes are resolved, in the same step as the check that each
+	 * URL is an entry the registry holds, so it names a state of the graph that holds them. A document made from it is
+	 * refused by the injector if the graph moves again before the document is stamped; and a runtime an install
+	 * retired before the snapshot is refused here with a {@link StaleDocumentError}. Nothing is resolved again to catch
+	 * up: the page recovers once the graph has settled.
 	 */
 	private async resolveRuntimes(): Promise<DevRuntimes | undefined> {
-		for (let round = 1; ; round += 1) {
-			const version = this.getBrowserBuildId();
-			if (!(await this.ensureHmrClientUrl())) return undefined;
-			if (!this.isDevToolbarUrlCurrent()) await this.ensureDevToolbarUrl();
-			if (this.getBrowserBuildId() !== version && round < FRESHNESS_ROUNDS) continue;
-			const urls = [this.hmrClientUrl?.url, this.getInjectableDevToolbarUrl()].filter((url) => url !== undefined);
-			return { version: this.getBrowserBuildId(), urls };
+		if (!(await this.ensureHmrClientUrl())) return undefined;
+		if (!this.isDevToolbarUrlCurrent()) await this.ensureDevToolbarUrl();
+		const snapshot = this.devTransformServer.getVendorSnapshot();
+		if (this.hmrClientUrl === undefined || !this.isHeldVendorUrl(this.hmrClientUrl)) {
+			throw new StaleDocumentError('The HMR client moved while its runtimes were resolved.');
 		}
+		const urls = [this.hmrClientUrl, this.getInjectableDevToolbarUrl()].filter((url) => url !== undefined);
+		return { snapshot, urls };
 	}
 
 	/**
 	 * @remarks
 	 * An `update` of a dev-transform module, and each update in its `fallback`, leaves with the URL the importers of
 	 * the module import it at, so the browser evaluates the new module once. That URL is read after the module's
-	 * closure is crawled again, so it names the version the module has now and not the one its old edges gave. An
-	 * event that waits for the crawl keeps its place: later events leave after it, in the order they were sent, and
-	 * an event with no module to name leaves at once while nothing waits.
+	 * closure is crawled again, so it names the version the module has now and not the one its old edges gave. Every
+	 * event of the client bridge, a `reload` and an `error` as well, leaves through the same queue, so an event that
+	 * waits for the crawl keeps its place: later events leave after it, in the order they were sent, and an event
+	 * with nothing to wait for leaves at once while nothing waits.
 	 */
 	public broadcast(event: ClientBridgeEvent) {
 		appLogger.debug(
 			`[HMR] Broadcasting ${event.type} event, path=${event.path || 'all'}, subscribers=${this.bridge.subscriberCount}`,
 		);
-		if (this.pendingBroadcasts === 0 && !namesModule(event)) {
-			this.bridge.broadcast(event);
+		if (!namesModule(event)) {
+			this.deliver(() => this.bridge.broadcast(event), false);
 			return;
 		}
-		this.pendingBroadcasts += 1;
-		this.broadcastTail = this.broadcastTail.then(async () => {
+		this.deliver(async () => {
 			try {
 				this.bridge.broadcast(await this.withModuleUrls(event));
 			} catch (error) {
 				appLogger.error(error instanceof Error ? error : new Error(String(error)));
 				this.bridge.broadcast(event);
+			}
+		}, true);
+	}
+
+	/**
+	 * Runs `send` after every event sent before it has left.
+	 *
+	 * @param waits - Whether `send` is asynchronous, and so must leave through the queue even when it is empty.
+	 */
+	private deliver(send: () => void | Promise<void>, waits: boolean): void {
+		if (this.pendingBroadcasts === 0 && !waits) {
+			send();
+			return;
+		}
+		this.pendingBroadcasts += 1;
+		this.broadcastTail = this.broadcastTail.then(async () => {
+			try {
+				await send();
+			} catch (error) {
+				appLogger.error(error instanceof Error ? error : new Error(String(error)));
 			} finally {
 				this.pendingBroadcasts -= 1;
 			}

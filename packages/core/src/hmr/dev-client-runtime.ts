@@ -1,37 +1,32 @@
 import { BROWSER_BUILD_META } from '../client/navigation-attributes.ts';
 import { DEV_INJECTED_ATTRIBUTE, DEV_RECOVERY_SCRIPT_URL } from './dev-recovery-script.ts';
 import { findElements, parseHtml, type HtmlNode } from '../html/html-source-parser.ts';
-import { stampGraphVersionUrls, type StampOptions } from './graph-version-urls.ts';
+import { stampGraphVersionUrls, withCurrentGraphVersion, type StampOptions } from './graph-version-urls.ts';
+import type { VendorSnapshot } from '../types/dev-transform-types.ts';
 
-/** How many times the runtimes are resolved again while the vendor graph moves under them. */
-const SNAPSHOT_ROUNDS = 4;
-
-/** The Browser Runtimes a document loads and the vendor graph version they are served at, taken together. */
+/** The Browser Runtimes a document loads and the state of the vendor graph they were resolved at, taken together. */
 export type DevRuntimes = {
-	/** The vendor graph version the document is rendered at. */
-	version: string;
+	/** The state of the vendor graph the runtime URLs were resolved at; its version is the one the document names. */
+	snapshot: VendorSnapshot;
 	/** The URLs of the HMR client and of the other dev runtimes, in the order the document loads them. */
 	urls: readonly string[];
 };
 
 /**
- * The error of a document that names a vendor file no vendor build holds, which the render that wrote the document
- * has to be run again to replace.
+ * The error of a document the server cannot send consistent: the vendor graph moved while it was made, or it names a
+ * vendor file no build holds.
  *
  * @remarks
- * A render resolves the vendor URLs of its scripts, and an install between that and the injection can move an entry
- * to a URL the document does not name. The injector stamps the version the runtimes were resolved at, so a document
- * that kept the old URL would carry the current version beside a script the server refuses.
+ * The server never renders or resolves again to reach consistency. A request that crosses a rebuild is refused, with
+ * the uncached error document, and the page recovers within the budget of its recovery script once the graph has
+ * settled. Rendering again would run the middleware and the Endpoint handler of a request a second time.
  */
-export class RetiredVendorUrlError extends Error {
-	readonly urls: readonly string[];
-
-	constructor(urls: readonly string[]) {
+export class StaleDocumentError extends Error {
+	constructor(reason: string) {
 		super(
-			`The document loads ${[...new Set(urls)].join(', ')} from the vendor graph, which no longer holds ${urls.length === 1 ? 'it' : 'them'}.`,
+			`The vendor graph changed while this page was made, so it was not sent: ${reason} The page reloads on its own once the graph has settled.`,
 		);
-		this.name = 'RetiredVendorUrlError';
-		this.urls = urls;
+		this.name = 'StaleDocumentError';
 	}
 }
 
@@ -47,11 +42,11 @@ function isDevDocument(nodes: readonly HtmlNode[]): boolean {
 	);
 }
 
-function insertDevClientScripts(html: string, nodes: readonly HtmlNode[], scripts: string): string {
+/** The offset of the start of `<head>`'s content, or of `</html>` for a document without a head. */
+function findDevScriptInsertion(nodes: readonly HtmlNode[]): number | undefined {
 	const [head] = findElements(nodes, (element) => element.tagName === 'head');
 	const [root] = findElements(nodes, (element) => element.tagName === 'html');
-	const at = head?.startTagEnd ?? (root && root.contentEnd < root.end ? root.contentEnd : undefined);
-	return at === undefined ? html : `${html.slice(0, at)}${scripts}${html.slice(at)}`;
+	return head?.startTagEnd ?? (root && root.contentEnd < root.end ? root.contentEnd : undefined);
 }
 
 /**
@@ -59,14 +54,18 @@ function insertDevClientScripts(html: string, nodes: readonly HtmlNode[], script
  * runtime with a script at the start of `<head>`, or before `</html>` when the document has no head.
  *
  * @remarks
- * The injector owns the dev document: it buffers the body, asks `resolveRuntimes` for the runtimes and the version
- * once, as one snapshot, and writes both, so a document never holds a version and URLs of two moments. The version is
- * the `<meta>` the HMR client and the routers read, and it is stamped on every dev module and vendor URL of the
- * document, each dev module named by the version its importers name now; see {@link stampGraphVersionUrls}. What the injector adds carries {@link DEV_INJECTED_ATTRIBUTE}, and a `<meta>` element that carries it marks a
- * document as done, not text that names it, so a
- * response that passes through more than one development layer is changed once, and the renderer writes no meta in
- * dev. A response without a body, such as a `304` or the answer to HEAD, is returned as it is, and so is a document
- * when `resolveRuntimes` has no runtimes to give.
+ * The injector owns the dev document: it buffers the body, asks `resolveRuntimes` for the runtimes once, as one
+ * snapshot of the vendor graph, and writes them with the version of that snapshot. The version is the `<meta>` the
+ * HMR client and the routers read, and it is stamped on the dev module and vendor URLs that load code; see
+ * {@link stampGraphVersionUrls}. What the injector adds carries {@link DEV_INJECTED_ATTRIBUTE}, and a `<meta>` element
+ * that carries it marks a document as done, not text that names it, so a response that passes through more than one
+ * development layer is changed once, and the renderer writes no meta in dev. A response without a body, such as a
+ * `304` or the answer to HEAD, is returned as it is, and so is a document when `resolveRuntimes` has no runtimes to
+ * give.
+ *
+ * It never resolves again to catch up with a graph that moved. Once the document is stamped, the snapshot is checked
+ * against the graph in the same step, and a document is refused with a {@link StaleDocumentError} when the graph moved
+ * since the snapshot, or when it loads a vendor file the graph no longer holds.
  *
  * Each script names its runtime in `src`, so a Content Security Policy that allows `'self'` scripts allows it,
  * whatever URL the vendor graph gives the runtime. The recovery script is a classic script and comes first, and the
@@ -79,8 +78,8 @@ export async function injectDevClientRuntimes(
 	response: Response,
 	options: {
 		resolveRuntimes: () => Promise<DevRuntimes | undefined>;
-		/** The vendor graph version now, read synchronously; the runtimes are resolved again while it moved since. */
-		currentVersion: () => string;
+		/** Whether the vendor graph is still in the state of `snapshot`; read synchronously. */
+		isCurrentSnapshot: (snapshot: VendorSnapshot) => boolean;
 	} & StampOptions,
 ): Promise<Response> {
 	if (response.body === null) return response;
@@ -92,23 +91,30 @@ export async function injectDevClientRuntimes(
 	const nodes = parseHtml(body);
 	if (isDevDocument(nodes)) return new Response(body, init);
 
-	let runtimes = await options.resolveRuntimes();
-	for (let round = 1; runtimes !== undefined && options.currentVersion() !== runtimes.version; round += 1) {
-		if (round >= SNAPSHOT_ROUNDS) break;
-		runtimes = await options.resolveRuntimes();
-	}
+	const runtimes = await options.resolveRuntimes();
 	if (runtimes === undefined) return new Response(body, init);
 
+	const { version } = runtimes.snapshot;
+	const at = findDevScriptInsertion(nodes);
 	const scripts = [
-		`<meta name="${BROWSER_BUILD_META}" content="${runtimes.version}" ${DEV_INJECTED_ATTRIBUTE}>`,
-		`<script src="${DEV_RECOVERY_SCRIPT_URL}" ${DEV_INJECTED_ATTRIBUTE}></script>`,
-		...runtimes.urls.map((url) => `<script type="module" src="${url}" ${DEV_INJECTED_ATTRIBUTE}></script>`),
+		`<meta name="${BROWSER_BUILD_META}" content="${version}" ${DEV_INJECTED_ATTRIBUTE}>`,
+		`<script src="${withCurrentGraphVersion(DEV_RECOVERY_SCRIPT_URL, version)}" ${DEV_INJECTED_ATTRIBUTE}></script>`,
+		...runtimes.urls.map(
+			(url) =>
+				`<script type="module" src="${withCurrentGraphVersion(url, version)}" ${DEV_INJECTED_ATTRIBUTE}></script>`,
+		),
 	].join('');
-	const { html, retiredVendorUrls } = stampGraphVersionUrls(
-		insertDevClientScripts(body, nodes, scripts),
-		runtimes.version,
-		options,
-	);
-	if (retiredVendorUrls.length > 0) throw new RetiredVendorUrlError(retiredVendorUrls);
+	const { html, retiredVendorUrls } = stampGraphVersionUrls(body, version, options, {
+		nodes,
+		insertion: at === undefined ? undefined : { at, html: scripts },
+	});
+	if (retiredVendorUrls.length > 0) {
+		throw new StaleDocumentError(
+			`It loads ${[...new Set(retiredVendorUrls)].join(', ')}, which no build holds now.`,
+		);
+	}
+	if (!options.isCurrentSnapshot(runtimes.snapshot)) {
+		throw new StaleDocumentError('A rebuild finished before it was stamped.');
+	}
 	return new Response(html, init);
 }

@@ -15,16 +15,20 @@ const stampWith = (
 const stampGraphVersionUrls = (...args: Parameters<typeof stampWith>) => stampWith(...args).html;
 
 describe('stampGraphVersionUrls', () => {
-	it('names the version on every dev module and vendor entry URL of a document', () => {
+	it('names the version on the dev module and vendor entry URLs a script or link loads, and on no other URL', () => {
 		const html =
 			'<script src="/assets/__eco_dev__/pages/index.js?v=abc" type="module"></script>' +
 			'<script src="/assets/vendors/react.1a2b3c4d.js"></script>' +
+			'<link rel="modulepreload" href="/assets/__eco_dev__/lazy.js">' +
+			'<a href="/assets/__eco_dev__/docs.js" data-src="/assets/__eco_dev__/x.js" title="/assets/__eco_dev__/y.js">a</a>' +
 			`<script type="application/json">{"module":"/assets/__eco_dev__/components/card.js"}</script>`;
 
 		expect(stampGraphVersionUrls(html, 'p.2', isVendorEntry)).toBe(
 			'<script src="/assets/__eco_dev__/pages/index.js?v=abc&g=p.2" type="module"></script>' +
 				'<script src="/assets/vendors/react.1a2b3c4d.js?g=p.2"></script>' +
-				`<script type="application/json">{"module":"/assets/__eco_dev__/components/card.js?g=p.2"}</script>`,
+				'<link rel="modulepreload" href="/assets/__eco_dev__/lazy.js?g=p.2">' +
+				'<a href="/assets/__eco_dev__/docs.js" data-src="/assets/__eco_dev__/x.js" title="/assets/__eco_dev__/y.js">a</a>' +
+				`<script type="application/json">{"module":"/assets/__eco_dev__/components/card.js"}</script>`,
 		);
 	});
 
@@ -108,21 +112,40 @@ describe('stampGraphVersionUrls', () => {
 			'<p>Import "/assets/__eco_dev__/pages/index.js?v=2" in a script.</p>' +
 				'<!-- <script src="/assets/__eco_dev__/pages/index.js?v=2"></script> -->' +
 				'<script src="/assets/__eco_dev__/pages/index.js?v=9&g=p.2"></script>' +
-				'<script id="__ECO_PAGE_DATA__" type="application/json">{"schemaVersion":2,"moduleUrl":"/assets/__eco_dev__/pages/index.js?v=9&g=p.2","props":{"moduleUrl":"/assets/__eco_dev__/pages/index.js?v=2&g=p.2"}}</script>',
+				'<script id="__ECO_PAGE_DATA__" type="application/json">{"schemaVersion":2,"moduleUrl":"/assets/__eco_dev__/pages/index.js?v=9&g=p.2","props":{"moduleUrl":"/assets/__eco_dev__/pages/index.js?v=2"}}</script>',
 		);
 	});
 
-	it('stamps the quoted URLs of a script, and leaves the text of a style, a title and a comment alone', () => {
+	it('stamps the import sites of an inline script, and no other string of it, nor the text of a style, a title or a comment', () => {
 		const html =
-			'<script type="module">import("/assets/__eco_dev__/lazy.js?v=1");</script>' +
+			'<script type="module">import "/assets/__eco_dev__/first.js?v=1"; const note = "/assets/__eco_dev__/note.js"; await import("/assets/__eco_dev__/lazy.js?v=1");</script>' +
 			'<style>.a { background: url("/assets/__eco_dev__/a.png"); } /* "/assets/__eco_dev__/b.js" */</style>' +
 			'<title>"/assets/__eco_dev__/c.js"</title>';
 
 		expect(stampGraphVersionUrls(html, 'p.2', isVendorEntry)).toBe(
-			'<script type="module">import("/assets/__eco_dev__/lazy.js?v=1&g=p.2");</script>' +
+			'<script type="module">import "/assets/__eco_dev__/first.js?v=1&g=p.2"; const note = "/assets/__eco_dev__/note.js"; await import("/assets/__eco_dev__/lazy.js?v=1&g=p.2");</script>' +
 				'<style>.a { background: url("/assets/__eco_dev__/a.png"); } /* "/assets/__eco_dev__/b.js" */</style>' +
 				'<title>"/assets/__eco_dev__/c.js"</title>',
 		);
+	});
+
+	it('stamps the entries of an import map and not its keys, and leaves a script that does not parse alone', () => {
+		const current = () => '/assets/__eco_dev__/page.js?v=9';
+		const html =
+			'<script type="importmap">{"imports":{"/assets/__eco_dev__/page.js":"/assets/__eco_dev__/page.js?v=2","react":"/assets/vendors/react.1a2b3c4d.js"}}</script>' +
+			'<script type="module">import "/assets/__eco_dev__/x.js" +;</script>';
+
+		expect(stampGraphVersionUrls(html, 'p.2', isVendorEntry, current)).toBe(
+			'<script type="importmap">{"imports":{"/assets/__eco_dev__/page.js":"/assets/__eco_dev__/page.js?v=9&g=p.2","react":"/assets/vendors/react.1a2b3c4d.js?g=p.2"}}</script>' +
+				'<script type="module">import "/assets/__eco_dev__/x.js" +;</script>',
+		);
+	});
+
+	it('does not read a script of data, such as JSON or a template, for module URLs', () => {
+		const html =
+			'<script type="application/json">{"a":"/assets/__eco_dev__/a.js"}</script><script type="text/template">import "/assets/__eco_dev__/b.js";</script>';
+
+		expect(stampGraphVersionUrls(html, 'p.2', isVendorEntry)).toBe(html);
 	});
 
 	it('does not take a key of the Page data that sits in a string or a nested object for the envelope key', () => {
@@ -132,7 +155,7 @@ describe('stampGraphVersionUrls', () => {
 
 		const stamped = stampGraphVersionUrls(html, 'p.2', isVendorEntry, current);
 
-		expect(stamped).toContain('"nested":{"moduleUrl":"/assets/__eco_dev__/y.js?g=p.2"}');
+		expect(stamped).toContain('"nested":{"moduleUrl":"/assets/__eco_dev__/y.js"}');
 		expect(stamped).toContain('"moduleUrl":"/assets/__eco_dev__/pages/index.js?v=9&g=p.2"}');
 	});
 

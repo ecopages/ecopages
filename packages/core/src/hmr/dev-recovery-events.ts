@@ -1,0 +1,24 @@
+import { DEV_TRANSFORM_URL_PREFIX } from './hmr-asset-paths.ts';
+
+/**
+ * The names the recovery script and the browser code that talks to it share.
+ *
+ * @remarks
+ * They live apart from the script's source so that code every production build carries, such as
+ * `recoverRefusedImport()`, can name an event without keeping the source of the script in the build.
+ */
+
+/** The URL that answers with the vendor graph version a document rendered now is stamped with. */
+export const DEV_BUILD_VERSION_URL = `${DEV_TRANSFORM_URL_PREFIX}/@build`;
+
+/**
+ * The event the HMR client dispatches on `window` to reload a document the server says holds an outdated build, so
+ * that reload counts against the same budget as the ones the recovery script starts.
+ */
+export const DEV_RECOVER_EVENT = 'eco:dev-recover';
+
+/**
+ * The event the HMR client dispatches on `window` once the server names the version the document holds, so the
+ * count of recovery reloads ends.
+ */
+export const DEV_CONFIRM_EVENT = 'eco:dev-confirm';

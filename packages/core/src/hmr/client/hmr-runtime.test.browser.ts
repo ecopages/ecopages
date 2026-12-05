@@ -4,7 +4,8 @@ import { BUILD_ERROR_OVERLAY_ID } from './build-error-overlay.ts';
 import { registerHmrHandler } from './hmr-handler-registry.ts';
 import { getHmrUpdateBatch } from './hmr-update-batch.ts';
 import { ECO_HMR_HREF_ATTRIBUTE } from '../../client/navigation-attributes.ts';
-import { DEV_RECOVER_EVENT, DEV_RECOVERY_STORAGE_KEY } from '../dev-recovery-script.ts';
+import { recoverRefusedImport } from './refused-import.ts';
+import { DEV_CONFIRM_EVENT, DEV_RECOVER_EVENT } from '../dev-recovery-script.ts';
 
 class FakeSocket {
 	static readonly instances: FakeSocket[] = [];
@@ -114,44 +115,49 @@ it('imports the module URL the server issued with the vendor graph version of th
 	unregister();
 });
 
-it('forgets the reloads the recovery script counted once the server confirms the version of the document', async () => {
+async function connectWithBuild(held: string, served: string) {
 	vi.spyOn(console, 'log').mockImplementation(() => undefined);
 	vi.stubGlobal('WebSocket', FakeSocket);
 	const meta = document.createElement('meta');
 	meta.name = 'eco-browser-build';
-	meta.content = 'a1b2.3';
+	meta.content = held;
 	document.head.append(meta);
-	vi.stubGlobal(
-		'fetch',
-		vi.fn(async () => new Response('a1b2.3\n')),
-	);
-	await import('./hmr-runtime.ts');
-	const socket = FakeSocket.instances[0]!;
-	sessionStorage.setItem(DEV_RECOVERY_STORAGE_KEY, JSON.stringify([1, 2]));
-
-	socket.emit('open');
-
-	await vi.waitFor(() => expect(sessionStorage.getItem(DEV_RECOVERY_STORAGE_KEY)).toBeNull());
-});
-
-it('keeps the count of recovery reloads while the server holds another version than the document', async () => {
-	vi.spyOn(console, 'log').mockImplementation(() => undefined);
-	vi.stubGlobal('WebSocket', FakeSocket);
-	const meta = document.createElement('meta');
-	meta.name = 'eco-browser-build';
-	meta.content = 'a1b2.3';
-	document.head.append(meta);
-	const fetchBuild = vi.fn(async () => new Response('a1b2.4\n'));
+	const fetchBuild = vi.fn(async () => new Response(`${served}\n`));
 	vi.stubGlobal('fetch', fetchBuild);
+	const confirmed = vi.fn();
+	window.addEventListener(DEV_CONFIRM_EVENT, confirmed);
 	await import('./hmr-runtime.ts');
-	const socket = FakeSocket.instances[0]!;
-	sessionStorage.setItem(DEV_RECOVERY_STORAGE_KEY, JSON.stringify([1, 2]));
-
-	socket.emit('open');
-
+	FakeSocket.instances[0]!.emit('open');
 	await vi.waitFor(() => expect(fetchBuild).toHaveBeenCalled());
 	await new Promise((resolve) => setTimeout(resolve, 20));
-	expect(sessionStorage.getItem(DEV_RECOVERY_STORAGE_KEY)).toBe(JSON.stringify([1, 2]));
+	window.removeEventListener(DEV_CONFIRM_EVENT, confirmed);
+	return confirmed;
+}
+
+it('tells the recovery script the version of the document is confirmed once the server names it', async () => {
+	const confirmed = await connectWithBuild('a1b2.3', 'a1b2.3');
+
+	expect(confirmed).toHaveBeenCalledTimes(1);
+});
+
+it('does not confirm the version of the document while the server holds another one', async () => {
+	const confirmed = await connectWithBuild('a1b2.3', 'a1b2.4');
+
+	expect(confirmed).not.toHaveBeenCalled();
+});
+
+it('asks the recovery script, which counts the reload, when a hot update cannot be applied and no navigation owner reloads the page', async () => {
+	vi.spyOn(console, 'log').mockImplementation(() => undefined);
+	vi.spyOn(console, 'error').mockImplementation(() => undefined);
+	vi.stubGlobal('WebSocket', FakeSocket);
+	const recover = vi.fn();
+	window.addEventListener(DEV_RECOVER_EVENT, recover);
+	await import('./hmr-runtime.ts');
+
+	FakeSocket.instances[0]!.receive({ type: 'layout-update', path: '/src/layouts/base.tsx' });
+
+	await vi.waitFor(() => expect(recover).toHaveBeenCalledTimes(1));
+	window.removeEventListener(DEV_RECOVER_EVENT, recover);
 });
 
 it('asks the recovery script, which counts the reload, when the server says the page holds an outdated build', async () => {
@@ -292,4 +298,32 @@ it('records the batch of an update before it runs the update', async () => {
 	} finally {
 		unregister();
 	}
+});
+
+it('asks the page to reload through the recovery script when the server refuses a versioned import it asked for again', async () => {
+	const recover = vi.fn();
+	window.addEventListener(DEV_RECOVER_EVENT, recover);
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async () => new Response('Outdated Module Version', { status: 409 })),
+	);
+
+	expect(await recoverRefusedImport('/assets/__eco_dev__/page.js?v=3&g=a1b2.3')).toBe(true);
+
+	expect(recover).toHaveBeenCalledTimes(1);
+	window.removeEventListener(DEV_RECOVER_EVENT, recover);
+});
+
+it('leaves a failed import alone when the server serves the module the second time, or the URL names no graph version', async () => {
+	const recover = vi.fn();
+	window.addEventListener(DEV_RECOVER_EVENT, recover);
+	const fetchModule = vi.fn(async () => new Response('export {}', { status: 200 }));
+	vi.stubGlobal('fetch', fetchModule);
+
+	expect(await recoverRefusedImport('/assets/__eco_dev__/page.js?v=3&g=a1b2.3')).toBe(false);
+	expect(await recoverRefusedImport('/assets/page.js')).toBe(false);
+
+	expect(fetchModule).toHaveBeenCalledTimes(1);
+	expect(recover).not.toHaveBeenCalled();
+	window.removeEventListener(DEV_RECOVER_EVENT, recover);
 });

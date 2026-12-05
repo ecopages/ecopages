@@ -1,4 +1,5 @@
 import { buildDefaultErrorHtml } from '../../../route-renderer/error-pages/default-error-pages.ts';
+import { DEV_RECOVERY_SCRIPT_URL, DEV_STALE_DOCUMENT_META } from '../../../hmr/dev-recovery-script.ts';
 import { formatErrorChain } from '../../../utils/format-error-chain.ts';
 
 /**
@@ -43,6 +44,28 @@ export function createDevClientFailureResponse(error: unknown): Response {
 			: { message: String(error) };
 	return withUncachedDevHtml(
 		new Response(buildDefaultErrorHtml(500, details), {
+			status: 500,
+			headers: { 'Content-Type': 'text/html; charset=utf-8' },
+		}),
+	);
+}
+
+/**
+ * The `500` error document that refuses a response made while the vendor graph moved, and reloads the page once the graph
+ * has settled.
+ *
+ * @remarks
+ * Like {@link createDevClientFailureResponse} it is the framework document and is never cached, and it loads no Browser
+ * Runtime, since the runtimes it could name are the ones that moved. It carries the recovery script and the
+ * {@link DEV_STALE_DOCUMENT_META} marker, which makes that script reload the page within its shared budget: a
+ * request that crosses a rebuild is refused and the client recovers, and the server never renders again to reach
+ * consistency.
+ */
+export function createStaleDocumentResponse(error: Error): Response {
+	const html = buildDefaultErrorHtml(500, { message: error.message, stack: formatErrorChain(error) });
+	const tags = `<meta name="${DEV_STALE_DOCUMENT_META}" content=""><script src="${DEV_RECOVERY_SCRIPT_URL}"></script>`;
+	return withUncachedDevHtml(
+		new Response(html.replace('<head>', `<head>${tags}`), {
 			status: 500,
 			headers: { 'Content-Type': 'text/html; charset=utf-8' },
 		}),

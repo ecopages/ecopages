@@ -36,6 +36,7 @@ import {
 import { DevState, FRESHNESS_ROUNDS, hashIfExists, yieldToEventLoop } from './dev-state.ts';
 import type { DevTransformBundleContributor, DevTransformBundleResult } from './types.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
+import type { VendorSnapshot } from '../../types/dev-transform-types.ts';
 
 export type DevTransformServerOptions = {
 	appConfig: EcoPagesAppConfig;
@@ -98,7 +99,18 @@ export class DevTransformServer {
 	 * page, and the next save that compiles replaces it. A module that never compiled answers `500`. The server only
 	 * exists in `ecopages dev`, so it applies the rule of `keepsLastGoodOutput` without asking it.
 	 */
-	private readonly lastCompiled = new Map<string, { version: string; code: string }>();
+	/**
+	 * The last bytes each module compiled to, with the vendor graph version and the module version they were written
+	 * for.
+	 *
+	 * @remarks
+	 * They answer a request of the same two versions while the source fails to compile. A request that names another
+	 * module version is not answered with them: their imports name the versions they were written at.
+	 */
+	private readonly lastCompiled = new Map<
+		string,
+		{ version: string; moduleVersion: string | undefined; code: string }
+	>();
 	private readonly extraModuleRoots: readonly string[];
 	private readonly stylesheetKinds: StylesheetKinds;
 	private readonly installStamp: DevTransformInstallStamp;
@@ -328,6 +340,16 @@ export class DevTransformServer {
 		return this.vendorRegistry.graphVersion;
 	}
 
+	/** The state of the vendor graph now; see {@link DevTransformVendorRegistry.snapshot}. */
+	getVendorSnapshot(): VendorSnapshot {
+		return this.vendorRegistry.snapshot;
+	}
+
+	/** Whether the vendor graph is still in the state of `snapshot`. */
+	isCurrentVendorSnapshot(snapshot: VendorSnapshot): boolean {
+		return this.vendorRegistry.isCurrentSnapshot(snapshot);
+	}
+
 	/** Whether `pathname` was the URL of a vendor entry that an install moved; see {@link DevTransformVendorRegistry.isRetiredEntryUrl}. */
 	isRetiredVendorEntryUrl(pathname: string): boolean {
 		return this.vendorRegistry.isRetiredEntryUrl(pathname);
@@ -505,7 +527,14 @@ export class DevTransformServer {
 			const outcome = await this.materialize(sourcePath, variant, version);
 			if (this.vendorRegistry.graphVersion !== version) return createOutdatedGraphResponse();
 			if (this.namesOutdatedModuleVersion(url, sourcePath, variant)) return createOutdatedModuleResponse();
-			return this.publish(outcome, { sourcePath, variant, version, pathname: url.pathname, startedAt });
+			return this.publish(outcome, {
+				sourcePath,
+				variant,
+				version,
+				requestedModuleVersion: url.searchParams.get(MODULE_VERSION_PARAM),
+				pathname: url.pathname,
+				startedAt,
+			});
 		} finally {
 			startupTrace.endDevClientTransform();
 		}
@@ -535,11 +564,12 @@ export class DevTransformServer {
 			sourcePath: string;
 			variant: string | undefined;
 			version: string;
+			requestedModuleVersion: string | null;
 			pathname: string;
 			startedAt: number;
 		},
 	): Response {
-		const { sourcePath, variant, version } = request;
+		const { sourcePath, variant, version, requestedModuleVersion } = request;
 		const key = browserModuleKey(sourcePath, variant);
 		if (outcome.kind === 'missing') {
 			return new Response(outcome.message, {
@@ -550,7 +580,11 @@ export class DevTransformServer {
 		if (outcome.kind === 'served') {
 			this.failedSources.delete(path.resolve(sourcePath));
 			if (outcome.dependencies) this.onModuleDependencies?.(path.resolve(sourcePath), outcome.dependencies);
-			this.lastCompiled.set(key, { version, code: outcome.code });
+			this.lastCompiled.set(key, {
+				version,
+				moduleVersion: this.moduleVersion(sourcePath, variant),
+				code: outcome.code,
+			});
 			if (isEcopagesEnvEnabled('ECOPAGES_STARTUP_TRACE')) {
 				appLogger.debug(
 					`[dev-transform] materialize path=${request.pathname} bytes=${outcome.code.length} durationMs=${Math.round(performance.now() - request.startedAt)}`,
@@ -560,7 +594,12 @@ export class DevTransformServer {
 		}
 		this.recordFailure(path.resolve(sourcePath), outcome.message);
 		const lastCompiled = fileSystem.exists(sourcePath) ? this.lastCompiled.get(key) : undefined;
-		if (lastCompiled?.version === version) return this.createJavaScriptResponse(lastCompiled.code);
+		if (
+			lastCompiled?.version === version &&
+			(requestedModuleVersion === null || requestedModuleVersion === lastCompiled.moduleVersion)
+		) {
+			return this.createJavaScriptResponse(lastCompiled.code);
+		}
 		return new Response(outcome.message, {
 			status: 500,
 			headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store, must-revalidate' },

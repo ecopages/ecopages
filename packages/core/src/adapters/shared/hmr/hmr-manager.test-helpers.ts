@@ -50,10 +50,10 @@ export function startHmrManager(
 			broadcasts.push(event);
 			batches.push(batch);
 		},
-		reload: () => {},
+		reload: () => bridge.broadcast({ type: 'reload' }),
 		cssUpdate: () => {},
 		update: () => {},
-		error: () => {},
+		error: (message) => bridge.broadcast({ type: 'error', message }),
 	};
 	const manager = new HmrManager({ appConfig: config, bridge, now });
 	onTestFinished(() => manager.stop());

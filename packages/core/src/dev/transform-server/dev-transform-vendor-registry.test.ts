@@ -938,6 +938,51 @@ describe('DevTransformVendorRegistry', () => {
 		expect([...(await readVendorGraph(registry, [url])).values()].join('\n')).toContain('fixture-lib-v2');
 	});
 
+	it('starts a build within a bounded wait however steadily requests for its entries arrive', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+		try {
+			const { rootDir, modules } = createAppRoot('dev-transform-vendor-max-wait');
+			const packageDir = path.join(modules, 'fixture-lib');
+			fs.mkdirSync(packageDir, { recursive: true });
+			writePackage(
+				packageDir,
+				'fixture-lib',
+				{ type: 'module', module: 'index.js' },
+				{ 'index.js': "export const marker = 'fixture-lib';\n" },
+			);
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const registry = new DevTransformVendorRegistry({ appConfig: config });
+			const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
+
+			const waiting: Promise<string>[] = [];
+			for (let elapsed = 0; elapsed < 2_000 && bundle.mock.calls.length === 0; elapsed += 40) {
+				waiting.push(registry.resolveVendorUrl('fixture-lib'));
+				await vi.advanceTimersByTimeAsync(40);
+			}
+
+			expect(bundle).toHaveBeenCalled();
+			vi.useRealTimers();
+			await Promise.all(waiting);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('names its state as a snapshot that an invalidation ends before any build commits', async () => {
+		const { rootDir } = createAppRoot('dev-transform-vendor-snapshot');
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const snapshot = registry.snapshot;
+
+		expect(registry.isCurrentSnapshot(snapshot)).toBe(true);
+		expect(snapshot.version).toBe(registry.graphVersion);
+
+		registry.invalidateAll();
+
+		expect(registry.graphVersion).toBe(snapshot.version);
+		expect(registry.isCurrentSnapshot(snapshot)).toBe(false);
+	});
+
 	it('knows the URL of an entry an install moved as retired, and no other vendor URL', async () => {
 		const { rootDir, modules } = createAppRoot('dev-transform-vendor-retired-entry');
 		const packageDir = path.join(modules, 'fixture-lib');

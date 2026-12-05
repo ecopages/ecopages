@@ -380,6 +380,26 @@ describe('handleFileChanges dispatch', () => {
 		assert.match(broadcasts[0]?.moduleUrl ?? '', /\/widget\.script\.js\?v=\d+$/u);
 	});
 
+	test('a reload and an error a Processor sends after an update leave after it, in the order sent', async () => {
+		const rootDir = createTempRoot('ecopages-dispatch-bridge-order');
+		const srcDir = path.join(rootDir, 'src');
+		fs.mkdirSync(srcDir, { recursive: true });
+		const { manager, broadcasts } = await startHmrManagerAt(rootDir, 1);
+		const scriptPath = path.join(srcDir, 'widget.script.ts');
+		fs.writeFileSync(scriptPath, 'export const widget = true;\n', 'utf8');
+		const { outputUrl } = await manager.registerScriptEntrypoint(scriptPath);
+
+		manager.clientBridge.update(outputUrl);
+		manager.clientBridge.reload();
+		manager.clientBridge.error('processor failed');
+		await manager.flushBroadcasts();
+
+		assert.deepEqual(
+			broadcasts.map((event) => event.type),
+			['update', 'reload', 'error'],
+		);
+	});
+
 	test('registered script entrypoints still route through integration strategies', async () => {
 		const rootDir = createTempRoot('ecopages-dispatch-script-strategy');
 		const srcDir = path.join(rootDir, 'src');

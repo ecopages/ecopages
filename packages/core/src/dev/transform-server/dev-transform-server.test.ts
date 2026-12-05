@@ -145,6 +145,40 @@ describe('DevTransformServer', () => {
 		expect(await request()).toContain('"after"');
 	});
 
+	it("serves a module with a Processor's new data once the plugin that resolved a module it inlined is marked stale", async () => {
+		const rootDir = createTempRoot('dev-transform-plugin-data');
+		const sourcePath = path.join(rootDir, 'src', 'posts.ts');
+		const generatedPath = path.join(rootDir, '.eco', 'cache', 'posts.ts');
+		fileSystem.write(sourcePath, "export { entries } from 'virtual:posts';");
+		fileSystem.write(generatedPath, 'export const entries = ["first-post"];');
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const server = new DevTransformServer({
+			appConfig: config,
+			contributors: [
+				{
+					ownsModule: () => true,
+					getModulePlugins: async () => [
+						{
+							name: 'app-posts',
+							setup(build) {
+								build.onResolve({ filter: /^virtual:posts$/ }, () => ({ path: generatedPath }));
+							},
+						},
+					],
+				},
+			],
+		});
+		const outputUrl = server.registerModule(sourcePath);
+		const request = async () =>
+			(await server.tryHandleRequest(new Request(`http://localhost${outputUrl}`)))?.text();
+
+		expect(await request()).not.toContain('created-post');
+		fileSystem.write(generatedPath, 'export const entries = ["first-post", "created-post"];');
+		server.markPluginModulesStale(['app-posts']);
+
+		expect(await request()).toContain('created-post');
+	});
+
 	it.each([true, false])(
 		'retries an edited source during compilation (watcher notified: %s)',
 		async (notifyWatcher) => {
@@ -163,7 +197,7 @@ describe('DevTransformServer', () => {
 					const code = fs.readFileSync(sourcePath, 'utf8');
 					started.resolve();
 					await release.promise;
-					return { code, contributor: undefined, inputs: [sourcePath], version };
+					return { code, contributor: undefined, inputs: [sourcePath], plugins: [], version };
 				});
 
 			const response = server.tryHandleRequest(new Request(`http://localhost${outputUrl}`));
@@ -201,7 +235,7 @@ describe('DevTransformServer', () => {
 					await release.promise;
 					throw new Error('broken build');
 				}
-				return { code, inputs: [sourcePath] };
+				return { code, inputs: [sourcePath], plugins: [] };
 			});
 
 			const response = server.tryHandleRequest(new Request(`http://localhost${outputUrl}`));
@@ -241,7 +275,7 @@ describe('DevTransformServer', () => {
 				try {
 					started.resolve();
 					await release.promise;
-					return { code: `export const attempt = ${attempt};`, inputs: [sourcePath] };
+					return { code: `export const attempt = ${attempt};`, inputs: [sourcePath], plugins: [] };
 				} finally {
 					active--;
 				}

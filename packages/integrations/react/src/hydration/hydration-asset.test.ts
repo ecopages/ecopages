@@ -138,7 +138,10 @@ describe('HydrationAssetService page assets', () => {
 
 		expect(createBundleOptions).toHaveBeenCalledWith(
 			`ecopages-react-${BigInt(`0x${contentHash('src/pages/dashboard/[project].tsx', 16)}`).toString()}`,
-			{ sourceKey: 'src/pages/dashboard/[project].tsx', filepath: path.resolve('/app/src/pages/dashboard/[project].tsx') },
+			{
+				sourceKey: 'src/pages/dashboard/[project].tsx',
+				filepath: path.resolve('/app/src/pages/dashboard/[project].tsx'),
+			},
 		);
 		expect(pageModule).toMatchObject({
 			kind: 'script',
@@ -204,8 +207,9 @@ describe('HydrationAssetService page assets', () => {
 			hmrPageMetadataCache: fake<HydrationAssetServiceOptions['hmrPageMetadataCache']>({ markOwnedEntrypoint }),
 		});
 
-		const [refreshSetup, pageHmrSetup, bootstrap, pageModule] =
-			await service.createPageBrowserGraphDependencies(path.resolve('/app/src/pages/index.tsx'));
+		const [refreshSetup, pageHmrSetup, bootstrap, pageModule] = await service.createPageBrowserGraphDependencies(
+			path.resolve('/app/src/pages/index.tsx'),
+		);
 
 		expect(registerEntrypoint).toHaveBeenCalledWith(path.resolve('/app/src/pages/index.tsx'));
 		expect(markOwnedEntrypoint).toHaveBeenCalledWith(path.resolve('/app/src/pages/index.tsx'));

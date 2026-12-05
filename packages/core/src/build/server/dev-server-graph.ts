@@ -59,12 +59,12 @@ export type DevServerGraphOptions = {
  * route's last good file and reports the error to the browser under the route, and the next import of the route
  * builds again. A request imports from the map current at the time of the import.
  *
- * `app.mjs` is never swapped: the runtime ran it as the main module. The Project Watcher restarts the child for an
- * edit to a file of `app.ts`'s graph ({@link restartsOn}), and so does a route that reaches a module of that graph
+ * `app.mjs` is never swapped: the runtime ran it as the main module. The Project Watcher asks the graph to restart the
+ * child ({@link requestRestart}) for an edit to a file of `app.ts`'s graph ({@link restartsOn}), and so does a route that reaches a module of that graph
  * that imports a view as a View Reference (X1): one module cannot import both the reference and the view, so it must
  * import the real view, which `app.ts` would only see after a restart. Such modules are recorded in
  * `<workDir>/server-graph-shared-modules.json` ({@link DEV_SHARED_MODULES_FILE}), which the next start reads. Once a
- * restart is asked for, every import answers 503 until the child exits.
+ * restart is asked for, every import and every request ({@link restartResponse}) answers 503 until the child exits.
  */
 export class DevServerGraph {
 	private readonly appConfig: EcoPagesAppConfig;
@@ -252,20 +252,23 @@ export class DevServerGraph {
 	 *
 	 * @remarks
 	 * `app.mjs` ran as the main module, so its graph cannot be swapped, and a build that rebuilt one of its modules
-	 * would give routes a second instance of it. The Project Watcher restarts the child for such an edit
+	 * would give routes a second instance of it. The Project Watcher asks for the restart for such an edit
 	 * ({@link restartsOn}); this covers the edits it does not see, a module a Processor provides and a save it has not
 	 * reported yet. It runs when a request arrives and again when its build starts, since the module can go stale
 	 * while the request waits for the build before it.
 	 */
 	private restartIfAppIsStale(): void {
 		if (!this.stale.has(this.appKey)) return;
-		const reason = `A module ${this.relative(this.appKey)} imports changed.`;
+		const reason = `a module ${this.relative(this.appKey)} imports changed`;
 		this.requestRestart(reason);
 		throw this.restartError(reason);
 	}
 
-	/** Asks for one restart; later reasons are dropped, since the child exits once. */
-	private requestRestart(reason: string): void {
+	/**
+	 * Asks for one restart; later reasons are dropped, since the child exits once. Every import, and every request
+	 * ({@link restartResponse}), answers 503 meanwhile.
+	 */
+	requestRestart(reason: string): void {
 		if (this.restarting !== undefined) return;
 		this.restarting = reason;
 		this.onRestart?.(reason);
@@ -283,8 +286,14 @@ export class DevServerGraph {
 		if (this.restarting !== undefined) handler(this.restarting);
 	}
 
+	/** The answer to a request once a restart was asked for, or `undefined` while the graph serves. */
+	restartResponse(): Response | undefined {
+		if (this.restarting === undefined) return undefined;
+		return this.restartError(this.restarting).toResponse();
+	}
+
 	private restartError(reason: string): HttpError {
-		return new HttpError(503, `${reason} The dev server is restarting; reload the page.`);
+		return new HttpError(503, `The dev server is restarting (${reason}); reload the page.`);
 	}
 
 	/**
@@ -494,7 +503,7 @@ export class DevServerGraph {
 		]);
 		this.writeSharedModules();
 		const names = [...modules].map((module) => this.relative(module)).join(', ');
-		const reason = `${route} reaches ${names}, which app.ts imports too, so ${names} now imports the real view.`;
+		const reason = `${route} reaches ${names}, which app.ts imports too, so ${names} now imports the real view`;
 		this.requestRestart(reason);
 		throw this.restartError(reason);
 	}

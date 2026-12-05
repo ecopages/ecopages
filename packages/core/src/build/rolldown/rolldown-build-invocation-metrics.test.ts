@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, vi } from 'vitest';
 import {
-	getPageModuleRolldownBuildInvocations,
 	getTotalRolldownBuildInvocations,
 	isRolldownBuildMetricsEnabled,
-	recordPageModuleBuildInvocation,
 	recordRolldownBuildInvocation,
 	resetRolldownBuildInvocationCounts,
 } from './rolldown-build-invocation-metrics.ts';
@@ -22,15 +20,6 @@ describe('rolldown-build-invocation-metrics', () => {
 		recordRolldownBuildInvocation();
 
 		assert.equal(getTotalRolldownBuildInvocations(), 2);
-	});
-
-	it('tracks per-page route-module build invocations separately', () => {
-		vi.stubEnv('ECOPAGES_ROLLDOWN_BUILD_METRICS', '1');
-
-		recordPageModuleBuildInvocation();
-		recordPageModuleBuildInvocation();
-
-		assert.equal(getPageModuleRolldownBuildInvocations(), 2);
 	});
 
 	it('does not record invocations when metrics are disabled', () => {

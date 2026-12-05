@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { describe, expect, it, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
+import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { Processor } from '../../plugins/processor.js';
 import {
@@ -11,13 +12,15 @@ import {
 	type DevelopmentInvalidationPlan,
 	type DevelopmentInvalidationPlanningContext,
 } from './development-invalidation.service.ts';
-import {
-	getServerModuleBuildCacheOutdir,
-	getSharedRouteModuleBuildCache,
-} from '../../build/server/route-module-build-cache-registry.ts';
-import { RouteModuleBuildCache } from '../../build/server/route-module-build-cache.store.ts';
 import { PageCacheService } from '../../page-cache/page-cache-service.ts';
 import { createMockIntegrationPlugin } from '../../route-renderer/orchestration/integration-renderer.test-fixtures.ts';
+
+/** Puts a dev server graph whose edit marks the test can read on `config`'s runtime. */
+function stubDevServerGraph(config: EcoPagesAppConfig) {
+	const graph = { restartsOn: () => false, markDirty: vi.fn<(files: readonly string[]) => void>() };
+	requireAppRuntime(config).devServerGraph = graph as never;
+	return graph;
+}
 
 class StylesheetProcessor extends Processor {
 	constructor() {
@@ -553,15 +556,14 @@ describe('DevelopmentInvalidationService', () => {
 		expect(service.matchesAdditionalWatchPaths(path.resolve('/test/project/.github/workflows/ci.yml'))).toBe(true);
 	});
 
-	it('advances the app module loader development generation once per invalidation', async () => {
+	it('marks the invalidated files stale in the dev server graph', async () => {
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
-		const moduleLoader = requireAppRuntime(appConfig).moduleLoader;
+		const graph = stubDevServerGraph(appConfig);
 		const service = new DevelopmentInvalidationService(appConfig);
+		const page = path.resolve('/test/project/src/pages/index.tsx');
 
-		expect(moduleLoader.getDevelopmentGeneration()).toBe(0);
-
-		service.invalidateServerModules([]);
-		expect(moduleLoader.getDevelopmentGeneration()).toBe(1);
+		service.invalidateServerModules([page]);
+		expect(graph.markDirty).toHaveBeenCalledExactlyOnceWith([page]);
 	});
 
 	it('hands a processor-owned stylesheet a browser module imports to HMR as well as to its Processor', async () => {
@@ -611,80 +613,12 @@ describe('DevelopmentInvalidationService', () => {
 		});
 		expect(service.planFileChange(unreadStylesheet).invalidateServerModules).toBe(false);
 
-		const moduleLoader = requireAppRuntime(appConfig).moduleLoader;
+		const graph = stubDevServerGraph(appConfig);
 		await service.applyDevFileChanges({ changed: [stylesheet], created: [], deleted: [] });
-		expect(moduleLoader.getDevelopmentGeneration()).toBe(1);
+		expect(graph.markDirty).toHaveBeenCalledExactlyOnceWith([stylesheet]);
 
 		await service.applyDevFileChanges({ changed: [unreadStylesheet], created: [], deleted: [] });
-		expect(moduleLoader.getDevelopmentGeneration()).toBe(1);
-	});
-
-	it('clears in-process route-module entries before a route imports them', async () => {
-		vi.stubEnv('NODE_ENV', 'development');
-		const rootDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'ecopages-development-invalidation-')));
-
-		try {
-			const appConfig = await finalizeEcoPagesConfig({ rootDir });
-			const service = new DevelopmentInvalidationService(appConfig);
-			const outdir = getServerModuleBuildCacheOutdir(appConfig);
-			const cache = getSharedRouteModuleBuildCache(outdir, appConfig);
-			const filePath = path.join(rootDir, 'src/pages/index.tsx');
-			const outputPath = path.join(outdir, 'index.mjs');
-			mkdirSync(path.dirname(filePath), { recursive: true });
-			mkdirSync(outdir, { recursive: true });
-			writeFileSync(filePath, 'export default {};\n');
-			writeFileSync(outputPath, 'export default {};\n');
-
-			cache.recordBuild({
-				filePath,
-				rootDir,
-				outdir,
-				buildOptions: {
-					environment: 'server',
-					entrypoints: [filePath],
-					root: rootDir,
-					outdir,
-					target: 'node',
-				},
-				fileHash: 'abc123',
-				outputPath,
-				dependencyModulePaths: [filePath],
-			});
-			expect(
-				cache.lookup({
-					filePath,
-					rootDir,
-					outdir,
-					buildOptions: {
-						environment: 'server',
-						entrypoints: [filePath],
-						root: rootDir,
-						outdir,
-						target: 'node',
-					},
-					fileHash: 'abc123',
-				}),
-			).toMatchObject({ outputPath });
-
-			service.invalidateServerModules([]);
-			expect(
-				cache.lookup({
-					filePath,
-					rootDir,
-					outdir,
-					buildOptions: {
-						environment: 'server',
-						entrypoints: [filePath],
-						root: rootDir,
-						outdir,
-						target: 'node',
-					},
-					fileHash: 'abc123',
-				}),
-			).toBeUndefined();
-		} finally {
-			rmSync(rootDir, { recursive: true, force: true });
-		}
+		expect(graph.markDirty).toHaveBeenCalledOnce();
 	});
 
 	it('does not treat watch-only processors as asset owners', async () => {
@@ -746,7 +680,7 @@ describe('DevelopmentInvalidationService', () => {
 		}
 	});
 
-	it('marks a 50-file batch dirty with one server invalidation and one route-module cache clear', async () => {
+	it('marks a 50-file batch dirty with one server invalidation and one page cache invalidation', async () => {
 		vi.stubEnv('NODE_ENV', 'development');
 		const rootDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'ecopages-dev-file-batch-')));
 		let appConfig: Awaited<ReturnType<typeof finalizeEcoPagesConfig>> | undefined;
@@ -754,32 +688,7 @@ describe('DevelopmentInvalidationService', () => {
 		try {
 			appConfig = await finalizeEcoPagesConfig({ rootDir });
 			const runtime = requireAppRuntime(appConfig);
-			const moduleLoader = runtime.moduleLoader;
-			const outdir = getServerModuleBuildCacheOutdir(appConfig);
-			mkdirSync(outdir, { recursive: true });
-			const cache = new RouteModuleBuildCache();
-			const clearEntries = vi.spyOn(cache, 'clearDevelopmentEntries');
-			const filePath = path.join(rootDir, 'src/pages/index.tsx');
-			const outputPath = path.join(outdir, 'index.mjs');
-			mkdirSync(path.dirname(filePath), { recursive: true });
-			writeFileSync(filePath, 'export default {};\n');
-			writeFileSync(outputPath, 'export default {};\n');
-			cache.recordBuild({
-				filePath,
-				rootDir,
-				outdir,
-				buildOptions: {
-					environment: 'server',
-					entrypoints: [filePath],
-					root: rootDir,
-					outdir,
-					target: 'node',
-				},
-				fileHash: 'abc123',
-				outputPath,
-				dependencyModulePaths: [filePath],
-			});
-			runtime.routeModuleBuildCaches.set(outdir, cache);
+			const graph = stubDevServerGraph(appConfig);
 			const pageCache = new PageCacheService();
 			runtime.pageCache = pageCache;
 			const invalidateHtml = vi.spyOn(pageCache, 'invalidateBySourceDependencyPaths');
@@ -790,8 +699,8 @@ describe('DevelopmentInvalidationService', () => {
 
 			await service.applyDevFileChanges({ changed, created: [], deleted: [] });
 
-			expect(moduleLoader.getDevelopmentGeneration()).toBe(1);
-			expect(clearEntries).toHaveBeenCalledTimes(1);
+			expect(graph.markDirty).toHaveBeenCalledOnce();
+			expect(graph.markDirty.mock.calls[0]?.[0]).toHaveLength(50);
 			expect(invalidateHtml).toHaveBeenCalledTimes(1);
 			expect(invalidateHtml.mock.calls[0]?.[0]).toHaveLength(50);
 		} finally {
@@ -805,6 +714,7 @@ describe('DevelopmentInvalidationService', () => {
 	it('plans created and deleted pages in one batch without rebuilding them', async () => {
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
 		const moduleLoader = requireAppRuntime(appConfig).moduleLoader;
+		const graph = stubDevServerGraph(appConfig);
 		let imported = false;
 		vi.spyOn(moduleLoader, 'importModule').mockImplementation(async <T = unknown>() => {
 			imported = true;
@@ -822,7 +732,7 @@ describe('DevelopmentInvalidationService', () => {
 
 		expect(applied.refreshRoutes).toBe(true);
 		expect(applied.files).toHaveLength(2);
-		expect(moduleLoader.getDevelopmentGeneration()).toBe(1);
+		expect(graph.markDirty).toHaveBeenCalledOnce();
 		expect(imported).toBe(false);
 	});
 

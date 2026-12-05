@@ -41,6 +41,50 @@ test('renders an edited content entry without a reload or restarting the dev ser
 	}
 });
 
+test('serves a content entry created while the dev server runs, and lists it on the collection Page @hmr', async ({
+	page,
+	app,
+}) => {
+	const createdFile = path.join(app.dir, 'src/content/posts/created-post.mdx');
+	try {
+		await gotoPathSimple(page, '/posts/first-post');
+		await expect(page.getByTestId('post-link-second-post')).toBeVisible();
+		await expect(page.getByTestId('post-link-created-post')).toHaveCount(0);
+
+		fs.writeFileSync(
+			createdFile,
+			[
+				'---',
+				'title: "Created Post"',
+				'description: "An entry created while the dev server runs"',
+				'order: 3',
+				'---',
+				'',
+				'<div data-testid="post-content-created-post">',
+				'',
+				'A post written after the dev server started.',
+				'',
+				'</div>',
+				'',
+			].join('\n'),
+		);
+
+		await expect
+			.poll(async () => (await page.request.get('/posts/created-post')).text(), {
+				timeout: HMR_MUTATION_ASSERT_TIMEOUT_MS,
+			})
+			.toContain('data-testid="post-title">Created Post</h1>');
+		await gotoPathSimple(page, '/posts/created-post');
+		await expect(page.getByTestId('post-content-created-post')).toContainText(
+			'A post written after the dev server started.',
+		);
+		await gotoPathSimple(page, '/posts/first-post');
+		await expect(page.getByTestId('post-link-created-post')).toBeVisible();
+	} finally {
+		fs.rmSync(createdFile, { force: true });
+	}
+});
+
 /**
  * Waits until React has hydrated the element.
  *

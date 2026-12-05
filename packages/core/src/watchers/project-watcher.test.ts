@@ -42,6 +42,13 @@ function stylesheetProcessor(onChanges: Mock<() => Promise<void>>): never {
 	} as never;
 }
 
+/** Puts a dev server graph whose edit marks the test can read on `config`'s runtime. */
+function stubDevServerGraph(config: EcoPagesAppConfig) {
+	const graph = { restartsOn: () => false, markDirty: vi.fn(), markPluginModulesStale: vi.fn() };
+	requireAppRuntime(config).devServerGraph = graph as never;
+	return graph;
+}
+
 describe('ProjectWatcher', () => {
 	let Config: EcoPagesAppConfig;
 	let HmrManager: IHmrManager;
@@ -531,17 +538,15 @@ describe('ProjectWatcher', () => {
 		test('should only invalidate server modules for route and server source changes', async () => {
 			const pageFilePath = path.join(Config.absolutePaths.pagesDir, 'about.tsx');
 			const cssFilePath = path.join(Config.absolutePaths.srcDir, 'styles', 'main.css');
-			const moduleLoader = requireAppRuntime(Config).moduleLoader;
+			const graph = stubDevServerGraph(Config);
 			Config.processors.set('css', stylesheetProcessor(vi.fn(async () => {})));
 			const { emit } = await subscribe();
 
-			expect(moduleLoader.getDevelopmentGeneration()).toBe(0);
-
 			await emit('change', pageFilePath);
-			expect(moduleLoader.getDevelopmentGeneration()).toBe(1);
+			expect(graph.markDirty).toHaveBeenCalledExactlyOnceWith([path.resolve(pageFilePath)]);
 
 			await emit('change', cssFilePath);
-			expect(moduleLoader.getDevelopmentGeneration()).toBe(1);
+			expect(graph.markDirty).toHaveBeenCalledOnce();
 		});
 
 		test('delegates dotenv changes to the runtime restart owner', async () => {
@@ -651,8 +656,6 @@ describe('ProjectWatcher', () => {
 					imported = true;
 					return {} as T;
 				},
-				invalidateDevelopmentGraph: vi.fn(() => {}),
-				getDevelopmentGeneration: () => 0,
 			} satisfies AppModuleLoaderContract;
 			const { emit } = await subscribe();
 
@@ -786,14 +789,14 @@ describe('ProjectWatcher', () => {
 		test('applies fifty page edits in one debounce window with one invalidation and one browser update', async () => {
 			vi.useFakeTimers();
 			const { emit } = await subscribe({ changeDebounceMs: 150 });
-			const moduleLoader = requireAppRuntime(Config).moduleLoader;
+			const graph = stubDevServerGraph(Config);
 
 			for (let index = 0; index < 50; index += 1) {
 				void emit('change', path.join(Config.absolutePaths.pagesDir, `page-${index}.tsx`));
 			}
 			await vi.runAllTimersAsync();
 
-			expect(moduleLoader.getDevelopmentGeneration()).toBe(1);
+			expect(graph.markDirty).toHaveBeenCalledOnce();
 			expect(HmrManager.handleFileChanges).toHaveBeenCalledOnce();
 			expect(HmrManager.handleFileChanges).toHaveBeenCalledWith(
 				Array.from({ length: 50 }, (_, index) =>
@@ -953,6 +956,7 @@ describe('ProjectWatcher', () => {
 				try {
 					mkdirSync(path.join(root, 'src/components'), { recursive: true });
 					Config = await finalizeEcoPagesConfig({ rootDir: root, integrations: [] });
+					const graph = stubDevServerGraph(Config);
 					const { emit } = await subscribe();
 					const componentFile = path.join(root, 'src/components/new-widget.tsx');
 					writeFileSync(componentFile, 'export default function Widget() { return null; }\n');
@@ -963,7 +967,7 @@ describe('ProjectWatcher', () => {
 
 					await emit('add', componentFile);
 
-					expect(requireAppRuntime(Config).moduleLoader.getDevelopmentGeneration()).toBe(1);
+					expect(graph.markDirty).toHaveBeenCalledExactlyOnceWith([path.resolve(componentFile)]);
 					expect(HmrManager.handleFileChanges).toHaveBeenCalledWith([path.resolve(componentFile)], {
 						broadcast: true,
 					});

@@ -86,7 +86,7 @@ async function resolveNodeContext<TContext, TParams extends Record<string, strin
 }
 
 function refuseUpgrade(socket: Duplex, error: unknown): void {
-	const status = HttpError.isHttpError(error) && error.status >= 400 && error.status < 600 ? error.status : 403;
+	const status = error instanceof HttpError && error.status >= 400 && error.status < 600 ? error.status : 403;
 	socket.end(
 		`HTTP/1.1 ${status} ${STATUS_CODES[status] ?? 'Error'}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
 	);
@@ -184,7 +184,7 @@ export function attachNodeHttpWebSocketUpgrades(
 		try {
 			wsMatch = findWebSocketRoute(websocketRoutes, url.pathname);
 		} catch (error) {
-			if (!HttpError.isHttpError(error) || error.status !== 400) {
+			if (!(error instanceof HttpError) || error.status !== 400) {
 				throw error;
 			}
 

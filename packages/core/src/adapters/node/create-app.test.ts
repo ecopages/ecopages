@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import type { Server as NodeHttpServer } from 'node:http';
 import { createMiddleware } from '../../middleware/create-middleware.ts';
-import { describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { z } from 'zod';
+import { DevServerGraph } from '../../build/server/dev-server-graph.ts';
 import { ECOPAGES_DEV_RESTART_EXIT_CODE } from '../../dev/development-restart.ts';
+import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import type {
 	ApiMiddlewareContext,
@@ -547,32 +549,92 @@ describe('EcopagesApp startup', () => {
 	});
 });
 
+/**
+ * An app in development that runs from a dev server graph. `restart` records each exit for a restart, which does not
+ * end the test process.
+ */
+function createDevelopmentTestApp(stop: () => Promise<void>) {
+	const restart = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+	const graph = new DevServerGraph({} as EcoPagesAppConfig, {
+		outdir: '/app/.eco/server-graph/test',
+		serverEntryPath: '/app/app.ts',
+		sourceConfig: '/app/eco.config.ts',
+	});
+	let reportChange: ((changedFile: string) => Promise<void>) | undefined;
+	const createdAdapters = vi.fn();
+	const { runtimeHost } = createRuntimeHost(stop);
+	const app = new EcopagesApp(
+		{
+			appConfig: {
+				baseUrl: 'http://localhost:3000',
+				appRuntime: { origin: 'http://localhost:3000', hmr: null, devServerGraph: graph },
+			} as never,
+			cliArgs: { ...cliArgs, start: false, dev: true },
+		},
+		{
+			runtimeHost,
+			createServerAdapter: async (params) => {
+				createdAdapters();
+				reportChange = params.onDevelopmentRestart;
+				return createServerAdapter();
+			},
+		},
+	);
+	return {
+		app,
+		restart,
+		createdAdapters,
+		reportChange: (changedFile: string) => {
+			assert.ok(reportChange);
+			return reportChange(changedFile);
+		},
+	};
+}
+
 describe('EcopagesApp development restart', () => {
-	it('logs nested shutdown failures and still exits for a restart', async () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it('restarts the dev server once for a change the watcher reports twice', async () => {
+		const { app, restart, reportChange } = createDevelopmentTestApp(async () => {});
+		await app.start();
+
+		await reportChange('/app/app.ts');
+		await reportChange('/app/app.ts');
+
+		await vi.waitFor(() => expect(restart).toHaveBeenCalledWith(ECOPAGES_DEV_RESTART_EXIT_CODE));
+		expect(restart).toHaveBeenCalledOnce();
+	});
+
+	it('answers 503 without starting a new session once it stopped for the restart', async () => {
+		const { app, restart, createdAdapters, reportChange } = createDevelopmentTestApp(async () => {});
+		await app.start();
+		await reportChange('/app/app.ts');
+		await vi.waitFor(() => expect(restart).toHaveBeenCalledOnce());
+
+		const response = await app.fetch(new Request('http://localhost:3000/'));
+
+		expect(response.status).toBe(503);
+		expect(await response.text()).toContain('/app/app.ts changed');
+		expect(createdAdapters).toHaveBeenCalledOnce();
+	});
+
+	it('logs nested shutdown failures and still restarts', async () => {
 		const nestedError = new Error('nested cleanup failed');
 		const stopError = new AggregateError([nestedError, { code: 'E_RESOURCE_CLEANUP' }], 'stop failed');
-		const stop = vi.fn().mockRejectedValue(stopError);
-		let restart: ((changedFile: string) => Promise<void>) | undefined;
-		const { app } = createTestApp(async (params) => {
-			restart = params.onDevelopmentRestart;
-			return createServerAdapter();
-		}, stop);
+		const { app, restart, reportChange } = createDevelopmentTestApp(vi.fn().mockRejectedValue(stopError));
 		const logged: unknown[] = [];
 		const errorLog = vi.spyOn(appLogger, 'error').mockImplementation((...args) => {
 			logged.push(...args);
 			return appLogger;
 		});
-		const processExit = vi.spyOn(process, 'exit').mockImplementation((code?: string | number | null) => {
-			throw new Error(`process.exit:${code}`);
-		});
 
 		try {
 			await app.start();
-			assert.ok(restart);
-			await assert.rejects(
-				restart('/src/lib/posts.ts'),
-				new RegExp(`process\\.exit:${ECOPAGES_DEV_RESTART_EXIT_CODE}`),
-			);
+			await reportChange('/src/lib/posts.ts');
+
+			await vi.waitFor(() => expect(restart).toHaveBeenCalledWith(ECOPAGES_DEV_RESTART_EXIT_CODE));
 			expect(
 				logged.some(
 					(argument) =>
@@ -582,41 +644,30 @@ describe('EcopagesApp development restart', () => {
 						argument.includes('{"code":"E_RESOURCE_CLEANUP"}'),
 				),
 			).toBe(true);
-			expect(processExit).toHaveBeenCalledWith(ECOPAGES_DEV_RESTART_EXIT_CODE);
 		} finally {
 			errorLog.mockRestore();
-			processExit.mockRestore();
 		}
 	});
 
 	it('logs the cause chain of a wrapped shutdown error', async () => {
 		const rootCause = new Error('worker pool did not exit');
-		const stop = vi.fn().mockRejectedValue(new Error('integration teardown failed', { cause: rootCause }));
-		let restart: ((changedFile: string) => Promise<void>) | undefined;
-		const { app } = createTestApp(async (params) => {
-			restart = params.onDevelopmentRestart;
-			return createServerAdapter();
-		}, stop);
+		const { app, restart, reportChange } = createDevelopmentTestApp(
+			vi.fn().mockRejectedValue(new Error('integration teardown failed', { cause: rootCause })),
+		);
 		const logged: string[] = [];
 		const errorLog = vi.spyOn(appLogger, 'error').mockImplementation((...args) => {
 			logged.push(...args.filter((argument): argument is string => typeof argument === 'string'));
 			return appLogger;
 		});
-		const processExit = vi.spyOn(process, 'exit').mockImplementation((code?: string | number | null) => {
-			throw new Error(`process.exit:${code}`);
-		});
 
 		try {
 			await app.start();
-			assert.ok(restart);
-			await assert.rejects(
-				restart('/src/lib/posts.ts'),
-				new RegExp(`process\\.exit:${ECOPAGES_DEV_RESTART_EXIT_CODE}`),
-			);
+			await reportChange('/src/lib/posts.ts');
+
+			await vi.waitFor(() => expect(restart).toHaveBeenCalledOnce());
 			expect(logged.some((message) => message.includes(`Caused by: ${rootCause.stack}`))).toBe(true);
 		} finally {
 			errorLog.mockRestore();
-			processExit.mockRestore();
 		}
 	});
 });

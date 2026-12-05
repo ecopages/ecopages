@@ -1,5 +1,4 @@
 import { path } from '@ecopages/file-system/path';
-import { getServerModuleBuildCacheOutdir } from '../../../build/server/route-module-build-cache-registry.ts';
 import type { AppRuntime } from '../../../config/assembly/app-runtime.ts';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import { RouteRendererFactory } from '../../../route-renderer/route-renderer.ts';
@@ -330,11 +329,7 @@ export class ServerRequestPipeline {
 	}
 
 	private async importServerModule<T = unknown>(filePath: string): Promise<T> {
-		return await requireAppRuntime(this.appConfig).moduleLoader.importModule<T>({
-			filePath,
-			outdir: getServerModuleBuildCacheOutdir(this.appConfig),
-			externalPackages: true,
-		});
+		return await requireAppRuntime(this.appConfig).moduleLoader.importModule<T>(filePath);
 	}
 
 	private async tryHandleSharedDevClientRequest(request: Request): Promise<Response | null> {

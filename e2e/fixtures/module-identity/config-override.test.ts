@@ -449,7 +449,7 @@ describe('a programmatic host outside the ecopages CLI', () => {
 	});
 
 	it.each(runtimes)(
-		'serves an app built from createApp({ userConfig }), on %s',
+		'answers the inline handler of an app built from createApp({ userConfig }) with no build, on %s',
 		{ timeout: 90_000 },
 		async (runtime) => {
 			const appDir = copyFixtureApp(import.meta.dirname);
@@ -471,16 +471,14 @@ describe('a programmatic host outside the ecopages CLI', () => {
 				].join('\n'),
 			);
 			const command =
-				runtime === 'bun'
-					? ['bun', ['host.ts', '--dev']]
-					: [process.execPath, ['--import', tsxLoaderUrl, 'host.ts', '--dev']];
+				runtime === 'bun' ? ['bun', ['host.ts']] : [process.execPath, ['--import', tsxLoaderUrl, 'host.ts']];
 			const server = spawn(command[0] as string, command[1] as string[], {
 				cwd: appDir,
 				env: {
 					...process.env,
 					VITEST: '',
 					ECOPAGES_CLI: '',
-					NODE_ENV: 'development',
+					NODE_ENV: 'production',
 					ECOPAGES_HOSTNAME: '127.0.0.1',
 					ECOPAGES_PORT: String(port),
 				},

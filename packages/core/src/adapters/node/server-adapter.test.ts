@@ -8,6 +8,7 @@ import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import type { AppRuntime } from '../../config/assembly/app-runtime.ts';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import { AppModuleLoader } from '../../build/server/app-module-loader.service.ts';
+import { DevServerGraph } from '../../build/server/dev-server-graph.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { ProjectWatcher } from '../../watchers/project-watcher.ts';
 import type { NodeServerAdapterParams } from './server-adapter.ts';
@@ -723,6 +724,49 @@ describe('NodeServerAdapter', () => {
 				await expect(response).resolves.toBe(expectedResponse);
 				expect(setupEvents).toEqual(['started', 'finished']);
 				expect(handleSharedRequest).toHaveBeenCalledTimes(1);
+			} finally {
+				finishSetup();
+				await Promise.allSettled([initialization, response]);
+				await adapter.dispose();
+			}
+		});
+
+		it('answers 503 to a network request that waited for readiness while the dev server began restarting', async () => {
+			const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-watch-restart-')));
+			onTestFinished(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+			fs.mkdirSync(path.join(rootDir, 'src'), { recursive: true });
+			let finishSetup!: () => void;
+			const setupGate = new Promise<void>((resolve) => {
+				finishSetup = resolve;
+			});
+			class PendingSetupIntegration extends HtmlPagesPlugin {
+				override async setup(): Promise<void> {
+					await setupGate;
+				}
+			}
+			const appConfig = await finalizeEcoPagesConfig({ rootDir, integrations: [new PendingSetupIntegration()] });
+			const graph = new DevServerGraph(appConfig, {
+				outdir: path.join(rootDir, '.eco/server-graph/test'),
+				serverEntryPath: path.join(rootDir, 'app.ts'),
+				sourceConfig: path.join(rootDir, 'eco.config.ts'),
+			});
+			requireAppRuntime(appConfig).devServerGraph = graph;
+			const adapter = makeNodeServerAdapter({ appConfig, options: { watch: true } });
+			adapter.setReadyForTest();
+			vi.spyOn(ServerRequestPipeline.prototype, 'configureResponseHandlers').mockImplementation(() => {});
+			const handleSharedRequest = vi.spyOn(ServerRequestPipeline.prototype, 'handleSharedRequest');
+			const initialization = adapter.completeInitialization(server);
+			const response = adapter.handleServerRequest(new Request('http://localhost:3000/page'));
+
+			try {
+				graph.requestRestart('app.ts changed');
+				finishSetup();
+				await initialization;
+
+				const answered = await response;
+				expect(answered.status).toBe(503);
+				expect(await answered.text()).toContain('app.ts changed');
+				expect(handleSharedRequest).not.toHaveBeenCalled();
 			} finally {
 				finishSetup();
 				await Promise.allSettled([initialization, response]);

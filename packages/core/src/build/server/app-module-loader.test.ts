@@ -1,64 +1,46 @@
-import assert from 'node:assert/strict';
-import { describe, it } from 'vitest';
-import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
-import { AppModuleLoader } from './app-module-loader.service.ts';
-import type { PageModuleBuildImportOptions } from './page-module-import.service.ts';
+import fs from 'node:fs';
+import { path } from '@ecopages/file-system/path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createTempRoot } from '../../adapters/shared/hmr/hmr-manager.test-helpers.ts';
+import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
+import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { attachDevServerGraph } from './dev-server-graph.test-helpers.ts';
 
-function createFakeImportService(): {
-	dependency: {
-		importModule<T = unknown>(options: PageModuleBuildImportOptions): Promise<T>;
-		invalidateDevelopmentGraph(): void;
-		getDevelopmentGeneration(): number;
-	};
-	calls: PageModuleBuildImportOptions[];
-} {
-	const calls: PageModuleBuildImportOptions[] = [];
-	const dependency = {
-		async importModule<T = unknown>(options: PageModuleBuildImportOptions): Promise<T> {
-			calls.push(options);
-			return undefined as T;
-		},
-		invalidateDevelopmentGraph(): void {},
-		getDevelopmentGeneration(): number {
-			return 0;
-		},
-	};
-
-	return { dependency, calls };
+async function createApp() {
+	const rootDir = createTempRoot('ecopages-app-module-loader');
+	const page = path.join(rootDir, 'src/pages/index.api.ts');
+	fs.mkdirSync(path.dirname(page), { recursive: true });
+	fs.writeFileSync(page, `export const answer = 42;\n`);
+	const appConfig = await finalizeEcoPagesConfig({ rootDir });
+	return { appConfig, page, loader: requireAppRuntime(appConfig).moduleLoader };
 }
 
 describe('AppModuleLoader', () => {
-	it('uses its app root for each server-module import', async () => {
-		const appConfig = { rootDir: '/app' } as EcoPagesAppConfig;
-		const fakeImportService = createFakeImportService();
-		const loader = new AppModuleLoader(appConfig, fakeImportService.dependency);
-
-		await loader.importModule({
-			filePath: '/app/src/pages/index.tsx',
-			outdir: '/app/.eco/.server-modules',
-		});
-
-		assert.deepEqual(fakeImportService.calls, [
-			{
-				filePath: '/app/src/pages/index.tsx',
-				outdir: '/app/.eco/.server-modules',
-				rootDir: '/app',
-			},
-		]);
+	afterEach(() => {
+		vi.unstubAllEnvs();
 	});
 
-	it('uses one app config for development generation changes', () => {
-		let generation = 0;
-		const appConfig = { rootDir: '/app' } as EcoPagesAppConfig;
-		const fakeImportService = createFakeImportService();
-		fakeImportService.dependency.getDevelopmentGeneration = () => generation;
-		fakeImportService.dependency.invalidateDevelopmentGraph = () => {
-			generation += 1;
-		};
-		const loader = new AppModuleLoader(appConfig, fakeImportService.dependency);
+	it('imports a server module from the dev server graph', async () => {
+		const { appConfig, page, loader } = await createApp();
+		await attachDevServerGraph(appConfig);
 
-		assert.equal(loader.getDevelopmentGeneration(), 0);
-		loader.invalidateDevelopmentGraph();
-		assert.equal(loader.getDevelopmentGeneration(), 1);
+		await expect(loader.importModule<{ answer: number }>(page)).resolves.toMatchObject({ answer: 42 });
+	});
+
+	it('fails a server module in development outside the dev server graph, naming ecopages dev', async () => {
+		const { page, loader } = await createApp();
+
+		await expect(loader.importModule(page)).rejects.toThrow(
+			'src/pages/index.api.ts can only load from a server graph: run the app with ecopages dev, or with ecopages build, then ecopages start.',
+		);
+	});
+
+	it('fails a server module in production that no ecopages build emitted, naming ecopages build', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const { page, loader } = await createApp();
+
+		await expect(loader.importModule(page)).rejects.toThrow(
+			'No compiled server module for src/pages/index.api.ts. Run `ecopages build`.',
+		);
 	});
 });

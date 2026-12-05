@@ -17,6 +17,7 @@ import { appLogger } from '../../../global/app-logger.ts';
 import { FileSystemServerResponseFactory } from './fs-server-response-factory.ts';
 import { FileSystemResponseMatcher } from './fs-server-response-matcher.ts';
 import { DEV_PAGE_REFETCH_HEADER } from '../../../hmr/dev-page-refetch.ts';
+import { attachDevServerGraph } from '../../../build/server/dev-server-graph.test-helpers.ts';
 
 const appDir = copyFixtureApp();
 afterAll(() => {
@@ -24,6 +25,7 @@ afterAll(() => {
 });
 
 const appConfig = await createFixtureAppConfig({ rootDir: appDir });
+await attachDevServerGraph(appConfig);
 const INDEX_TEMPLATE_FILE = path.join(appDir, 'src/pages/index.ts');
 
 for (const integration of appConfig.integrations) {

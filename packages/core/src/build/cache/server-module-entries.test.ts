@@ -4,7 +4,9 @@ import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, it } from 'vitest';
 import { Processor } from '../../plugins/processor.ts';
-import { collectServerModuleEntries } from './server-module-entries.ts';
+import { copyFixtureApp } from '../../../__fixtures__/app/copy-fixture-app.ts';
+import { createFixtureAppConfig } from '../../../__fixtures__/app/test-app-config.ts';
+import { collectServerModuleEntries, isRolldownServerModuleEntry } from './server-module-entries.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 
 class ExtraEntryProcessor extends Processor {
@@ -70,5 +72,32 @@ describe('collectServerModuleEntries', () => {
 		});
 
 		assert.deepEqual(entries, [path.resolve(page)]);
+	});
+});
+
+describe('isRolldownServerModuleEntry', () => {
+	let appDir: string | undefined;
+
+	afterEach(() => {
+		if (appDir) rmSync(appDir, { recursive: true, force: true });
+		appDir = undefined;
+	});
+
+	it('leaves out Pages of any Integration that compiles its own modules', async () => {
+		appDir = copyFixtureApp();
+		const appConfig = await createFixtureAppConfig({ rootDir: appDir });
+		const pagesDir = appConfig.absolutePaths.pagesDir;
+		const withTemplates = {
+			...appConfig,
+			integrations: [
+				...appConfig.integrations,
+				{ name: 'templates', extensions: ['.tpl'], compilePageModule: () => ({ default: () => '' }) },
+			],
+		} as unknown as typeof appConfig;
+
+		assert.equal(appConfig.templatesExt.includes('.html'), true);
+		assert.equal(isRolldownServerModuleEntry(path.join(pagesDir, 'about.html'), appConfig), false);
+		assert.equal(isRolldownServerModuleEntry(path.join(pagesDir, 'about.tpl'), withTemplates), false);
+		assert.equal(isRolldownServerModuleEntry(path.join(pagesDir, 'index.ts'), withTemplates), true);
 	});
 });

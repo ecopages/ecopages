@@ -24,7 +24,6 @@ export { isServerOnlyModuleSpecifier } from './utils/file-roles.ts';
 export { isNodeBuiltinSpecifier } from './utils/node-builtin.ts';
 export { shouldBuildPagesUnifiedGraph } from './build/cache/pages-unified-graph-build.ts';
 export { BuildQueue } from './build/runtime/build-queue.ts';
-export { buildServerModule } from './build/server-module.ts';
 export {
 	loadProductionServerModules,
 	missingProductionServerModuleError,
@@ -40,7 +39,6 @@ export {
 } from './dev/development-restart.ts';
 export {
 	createRequestPipelineMetricsState,
-	recordCollectionBuild,
 	recordMdxTransform,
 	type RequestPipelineMetricsState,
 } from './diagnostics/request-pipeline-metrics.ts';

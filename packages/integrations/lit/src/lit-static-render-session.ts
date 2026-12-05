@@ -12,7 +12,6 @@ type LitStaticRenderWorkerIdentity = {
 };
 
 type LitStaticRenderSessionOptions = {
-	getInvalidationVersion?: () => number;
 	createWorkerClient?: (input: LitStaticRenderWorkerIdentity) => LitStaticRenderWorkerClientContract;
 };
 
@@ -34,12 +33,9 @@ export class LitStaticRenderSession {
 	private readonly createWorkerClient: NonNullable<LitStaticRenderSessionOptions['createWorkerClient']>;
 	private workerClient: LitStaticRenderWorkerClientContract | null = null;
 	private workerIdentity: LitStaticRenderWorkerIdentity | null = null;
-	private readonly getInvalidationVersion: () => number;
-	private workerInvalidationVersion = 0;
 	private renderChain: Promise<void> = Promise.resolve();
 
 	constructor(options: LitStaticRenderSessionOptions = {}) {
-		this.getInvalidationVersion = options.getInvalidationVersion ?? (() => 0);
 		this.createWorkerClient = options.createWorkerClient ?? ((input) => new LitStaticRenderWorkerClient(input));
 	}
 
@@ -70,7 +66,6 @@ export class LitStaticRenderSession {
 		this.workerIdentity = { ...input };
 		this.workerClient = this.createWorkerClient(this.workerIdentity);
 		await this.workerClient.start();
-		this.workerInvalidationVersion = this.getInvalidationVersion();
 	}
 
 	async renderPageInWorker(input: {
@@ -83,12 +78,6 @@ export class LitStaticRenderSession {
 		}
 
 		const render = this.renderChain.then(async () => {
-			const version = this.getInvalidationVersion();
-			if (version !== this.workerInvalidationVersion && this.workerIdentity) {
-				const identity = this.workerIdentity;
-				await this.dispose();
-				await this.ensureWorker(identity);
-			}
 			if (!this.workerClient) throw new Error('Lit static render worker is not active');
 			return this.workerClient.renderPage(input);
 		});

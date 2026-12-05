@@ -15,6 +15,7 @@ import { collectPageClientPlan } from './ownership-graph/page-client-plan.ts';
 import type { PreparedComponentGraphNode } from './ownership-graph/component-graph.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import type { AppModuleLoaderContract } from '../../build/server/app-module-loader.service.ts';
 import type { StaticComponentRenders } from './static-component-renders.ts';
 import type {
 	AssetDefinition,
@@ -2145,8 +2146,16 @@ describe('IntegrationRenderer', () => {
 				render: () => '',
 			}) as EcoComponent;
 
+		const script = path.resolve('/app/components/counter.script.ts');
+
+		/** The Integrations whose preloader evaluated the script. */
+		const preloadedBy = (appConfig: EcoPagesAppConfig) =>
+			[...requireAppRuntime(appConfig).customElementSsrPreloadScopes]
+				.filter(([, state]) => state.preloadedScripts.has(script) || state.preloadFailedScripts.has(script))
+				.map(([scope]) => scope);
+
 		function createPreloadingApp(pageOwner: string) {
-			const imports = { lit: vi.fn(async () => undefined), 'ecopages-jsx': vi.fn(async () => undefined) };
+			const importModule = vi.fn(async () => undefined);
 			const declarations = {
 				kitajs: undefined,
 				lit: 'own-and-foreign',
@@ -2161,12 +2170,12 @@ describe('IntegrationRenderer', () => {
 				}),
 			);
 			const appConfig = createMockAppConfig({ integrations });
+			requireAppRuntime(appConfig).moduleLoader = { importModule } as AppModuleLoaderContract;
 			const createPreloadingRenderer = (name: 'lit' | 'ecopages-jsx') =>
 				new (class extends createIntegrationRenderer(name, ({ createSsrScriptPreloader }) => {
 					createSsrScriptPreloader({
 						cacheScope: name,
 						integrationName: name,
-						importServerModule: imports[name],
 					});
 					return { renderCustomElements: (html: string) => `${html}[${name}]` };
 				}) {
@@ -2184,7 +2193,7 @@ describe('IntegrationRenderer', () => {
 				},
 			}) as unknown as EcoComponent;
 
-			return { imports, renderer: renderers.get(pageOwner)!, Page, appConfig };
+			return { importModule, renderer: renderers.get(pageOwner)!, Page, appConfig };
 		}
 
 		const render = (renderer: IntegrationRenderer<EcoPagesElement>, Page: EcoComponent) =>
@@ -2200,37 +2209,33 @@ describe('IntegrationRenderer', () => {
 			} as IntegrationRendererRenderOptions);
 
 		it('evaluates a script declared on a Kita and an Ecopages JSX Component once, by the Ecopages JSX preloader', async () => {
-			const { imports, renderer, Page } = createPreloadingApp('lit');
+			const { importModule, renderer, Page, appConfig } = createPreloadingApp('lit');
 
 			await render(renderer, Page);
 
-			expect(imports['ecopages-jsx']).toHaveBeenCalledTimes(1);
-			expect(imports['ecopages-jsx']).toHaveBeenCalledWith(
-				path.resolve('/app/components/counter.script.ts'),
-				expect.any(String),
-			);
-			expect(imports.lit).not.toHaveBeenCalled();
+			expect(importModule).toHaveBeenCalledExactlyOnceWith(script);
+			expect(preloadedBy(appConfig)).toEqual(['ecopages-jsx']);
 		});
 
 		it('evaluates it once when the Ecopages JSX renderer owns the Page', async () => {
-			const { imports, renderer, Page } = createPreloadingApp('ecopages-jsx');
+			const { importModule, renderer, Page, appConfig } = createPreloadingApp('ecopages-jsx');
 
 			await render(renderer, Page);
 
-			expect(imports['ecopages-jsx']).toHaveBeenCalledTimes(1);
-			expect(imports.lit).not.toHaveBeenCalled();
+			expect(importModule).toHaveBeenCalledOnce();
+			expect(preloadedBy(appConfig)).toEqual(['ecopages-jsx']);
 		});
 
 		it("hands a Kita Component's script to the own-and-foreign preloader when no Component of a preloading Integration declares it", async () => {
-			const { imports, renderer } = createPreloadingApp('lit');
+			const { importModule, renderer, appConfig } = createPreloadingApp('lit');
 			const Page = Object.assign(() => '', {
 				config: { dependencies: { components: [scriptHost('kita-counter', 'kitajs')] } },
 			}) as unknown as EcoComponent;
 
 			await render(renderer, Page);
 
-			expect(imports.lit).toHaveBeenCalledTimes(1);
-			expect(imports['ecopages-jsx']).not.toHaveBeenCalled();
+			expect(importModule).toHaveBeenCalledOnce();
+			expect(preloadedBy(appConfig)).toEqual(['lit']);
 		});
 
 		it('passes the finished document through the renderer a script was assigned to, whoever owns the Page', async () => {
@@ -2267,13 +2272,13 @@ describe('IntegrationRenderer', () => {
 			) {
 				vi.stubEnv('NODE_ENV', nodeEnv);
 				vi.spyOn(console, 'warn').mockImplementation(() => {});
-				const { imports, renderer, Page, appConfig } = createPreloadingApp('lit');
+				const { importModule, renderer, Page, appConfig } = createPreloadingApp('lit');
 				const reportBuildError = vi.fn();
 				const hmr: Partial<IHmrManager> = { reportBuildError, invalidateCompiledModules: vi.fn() };
 				const runtime = requireAppRuntime(appConfig);
 				runtime.hmr = hmr as IHmrManager;
 				runtime.staticGenerationActive = staticGenerationActive;
-				imports['ecopages-jsx'].mockRejectedValue(failure);
+				importModule.mockRejectedValue(failure);
 				const html = await render(renderer, Page);
 				return { html, reportBuildError };
 			}
@@ -2327,7 +2332,6 @@ describe('IntegrationRenderer', () => {
 				createSsrScriptPreloader({
 					cacheScope: 'other',
 					integrationName: 'other',
-					importServerModule: async () => undefined,
 				});
 				return {};
 			});

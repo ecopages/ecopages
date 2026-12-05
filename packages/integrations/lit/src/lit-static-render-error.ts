@@ -9,7 +9,7 @@ import type { LitStaticRenderWorkerErrorMessage } from './lit-static-render-prot
  * Without it a page that throws `HttpError.NotFound()` would reach the main thread as a plain error and render as a 500.
  */
 export function toLitStaticRenderErrorMessage(error: unknown, id?: string): LitStaticRenderWorkerErrorMessage {
-	if (!(error instanceof Error) && !HttpError.isHttpError(error)) {
+	if (!(error instanceof Error)) {
 		return { type: 'error', id, message: String(error) };
 	}
 
@@ -20,7 +20,7 @@ export function toLitStaticRenderErrorMessage(error: unknown, id?: string): LitS
 		message,
 		name,
 		stack,
-		status: HttpError.isHttpError(error) ? error.status : undefined,
+		status: error instanceof HttpError ? error.status : undefined,
 	};
 }
 

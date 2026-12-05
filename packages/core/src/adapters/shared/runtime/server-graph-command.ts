@@ -308,7 +308,9 @@ function onProcessEnd(cleanup: () => void): void {
  * 2. The Processors are set up, once, so virtual modules such as `ecopages:images` have their data.
  * 3. `app.ts`'s graph is built into `<workDir>/server-graph/<pid>-<uuid>/` (`DevServerGraph`), a folder of this
  *    process's own, so two dev servers on one project never share files; it goes when the process exits, and the
- *    folders of dead processes go at the next start. Routes join the graph on their first request.
+ *    folders of dead processes go at the next start. Routes join the graph on their first request. Nothing removes
+ *    the folder while the process lives, a restart included, which exits the child, so no graph build can still be
+ *    writing into it and the build queue needs no draining first.
  * 4. The app is handed to the graph and `entryPath` becomes the graph's `app.mjs`, as for a build.
  *
  * Node applies the linked source maps the graph is emitted with, so a stack names the source files, as it did when

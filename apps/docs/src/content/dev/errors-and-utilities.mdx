@@ -23,7 +23,7 @@ sources:
 | `LocalsAccessError` | A Page has file route middleware but is not `cache: 'dynamic'` (`FileRouteMiddlewarePipeline.assertValidConfiguration`). No code reads `locals` on a non-dynamic Page any more: `render` never receives them, and a static Page's `props` and layout factories have none in their types. | The message names the Page and says to set `cache: 'dynamic'`; the request fails like any render error. |
 | `UndeclaredComponentDependencyError` | A `dependencies.components` entry is not an `eco.component()`, `eco.layout()` or `eco.html()` result, so it has no component identity. | The message says the entry must be one of those, names the declaring file when known, and fails that Page. |
 
-`HttpError.isHttpError` matches by `name` and a numeric `status` as well as `instanceof`, because a Page bundle can carry its own copy of the class. Code that catches errors from pages uses it and `HttpError.responseFor`, which rebuilds the response from the error's fields, instead of relying on identity.
+Code that catches errors from Pages tests `instanceof HttpError` and answers with `error.toResponse()`. Identity holds because every server module loads from one server graph, which keeps core external, so a Page and the code that catches its error share one `HttpError` class.
 
 ### From a throw to a response
 
@@ -45,7 +45,7 @@ flowchart TD
   X -- "yes" --> BI["Built-in document at the same status"]
 ```
 
-A 5xx Page failure is logged with `formatErrorChain`; a 4xx is not. For an endpoint, `api-request-pipeline` and `server-route-handler` turn an `HttpError` into `HttpError.responseFor(error)` and let anything else fall to a custom error handler or a plain 500 `Internal Server Error`.
+A 5xx Page failure is logged with `formatErrorChain`; a 4xx is not. For an endpoint, `api-request-pipeline` and `server-route-handler` turn an `HttpError` into `error.toResponse()` and let anything else fall to a custom error handler or a plain 500 `Internal Server Error`.
 
 ## Utilities
 
@@ -60,7 +60,7 @@ Most modules in `utils/` are small and named for what they do. These carry behav
 | `package-path` | Names a file inside an installed package as `<name>@<version>/<path>` (`toPackagePath`), finds the package root from the nearest named `package.json`, and resolves that name back to a real path by looking in `node_modules` upward from a directory (`resolvePackagePath`). Dependency keys for node-module scripts use it. |
 | `file-roles` | Role suffixes `.api`, `.server` and `.script` before a script extension; `matchRoleSuffix` reads a file's role and `findMisplacedRole` reports a role segment in the wrong place, which the build rejects. See [Routing](/dev/routing). |
 | `static-file-extensions`, `server-utils.module` | The list of static asset extensions, content types, and `resolveStaticFilePath`, which tries the path, then `<path>.html`, then `<path>/index.html`. |
-| `resolve-work-dir` | `resolveInternalWorkDir` picks the work directory from the resolved absolute path, else the root plus `workDir`, else the default; `resolveInternalExecutionDir` falls back to the root's default work directory when that directory is inside `node_modules`. |
+| `resolve-work-dir` | `resolveInternalWorkDir` picks the work directory from the resolved absolute path, else the root plus `workDir`, else the default. |
 
 ### Entry and runtime
 

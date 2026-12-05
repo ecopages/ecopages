@@ -123,6 +123,6 @@ A Processor subclasses `Processor` ([`processor.ts`](https://github.com/ecopages
 
 Watch extensions only select which changes `onChanges` receives; ownership comes from `capabilities` alone, and it decides whether development invalidation skips server modules and HMR for an asset.
 
-Server artifacts have no invalidation hook (`invalidateStylesheets` covers stylesheets only). A Processor that keeps compiled server artifacts outside the route-module graph compares `moduleLoader.getDevelopmentGeneration()` on the app runtime, which development invalidation advances when it invalidates server modules, with the generation it built at, and rebuilds on a mismatch. The content Processor's collection bundles do this.
+Server modules need no invalidation hook (`invalidateStylesheets` covers stylesheets only). A Processor's generated modules are files or plugin modules of the server graph, so an edit marks the modules that read them stale and the dev server graph rebuilds them on the next import ([Module loading](/dev/module-loading#development-the-dev-server-graph)).
 
 For the content Processor and its `ecopages:content` virtual modules, see [Content processor](/dev/content-processor).

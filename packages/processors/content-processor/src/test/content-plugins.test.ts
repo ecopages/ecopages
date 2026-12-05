@@ -44,30 +44,19 @@ describe('content-plugins', () => {
 
 		expect(resolveCollectionPath('ecopages:content/docs', modules, serverModules)).toBe(modules.docs);
 		expect(resolveCollectionPath('ecopages:content/docs/server', modules, serverModules)).toBe(serverModules.docs);
+		expect(resolveCollectionPath('ecopages:content/docs/component', modules, serverModules, browserModules)).toBe(
+			serverModules.docs,
+		);
 		expect(
-			resolveCollectionPath('ecopages:content/docs/component', modules, serverModules, undefined, browserModules),
-		).toBe(serverModules.docs);
-		expect(
-			resolveCollectionPath(
-				'ecopages:content/docs/component',
-				modules,
-				serverModules,
-				undefined,
-				browserModules,
-				'browser',
-			),
+			resolveCollectionPath('ecopages:content/docs/component', modules, serverModules, browserModules, 'browser'),
 		).toBe(browserModules.docs);
 		expect(resolveCollectionPath('content/docs', modules, serverModules)).toBeNull();
 		expect(resolveCollectionPath('ecopages:content/missing', modules, serverModules)).toBeNull();
 	});
 
-	test('server resolver backs /component with the externalized compiled server module', async () => {
+	test('server resolver backs /component with the generated server module, which the server graph builds', async () => {
 		const serverModules = { docs: '/tmp/cache/docs.server.ts' };
-		const compiledModules = { docs: '/tmp/server-collections/docs.mjs' };
-		const ensured: string[] = [];
-		const plugin = createContentPlugin({}, serverModules, compiledModules, async (name) => {
-			ensured.push(name);
-		});
+		const plugin = createContentPlugin({}, serverModules);
 		const resolved: Array<{ path?: string; external?: boolean }> = [];
 		const pending: Array<Promise<void>> = [];
 
@@ -93,8 +82,7 @@ describe('content-plugins', () => {
 		} as EcoBuildPluginBuilder);
 		await Promise.all(pending);
 
-		expect(resolved).toEqual([{ path: compiledModules.docs, external: true }]);
-		expect(ensured).toEqual(['docs']);
+		expect(resolved).toEqual([{ path: serverModules.docs }]);
 	});
 
 	test('browser resolver does not resolve /server', async () => {
@@ -122,7 +110,7 @@ describe('content-plugins', () => {
 		const browserModules = {
 			docs: '/tmp/.eco/cache/ecopages-content-processor/docs.browser.ts',
 		};
-		const plugin = createContentPluginBundler({}, {}, undefined, browserModules);
+		const plugin = createContentPluginBundler({}, {}, browserModules);
 		const resolved: Array<{ path?: string }> = [];
 		const pending: Array<Promise<void>> = [];
 

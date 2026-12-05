@@ -17,7 +17,6 @@ import type { BuildAdapter } from '../../build/build-adapter.ts';
 import type { AppBuildManifest } from '../../build/contracts/build-manifest.ts';
 import type { AppModuleLoaderContract } from '../../build/server/app-module-loader.service.ts';
 import type { ProductionServerModulesManifest } from '../../build/server/server-modules-manifest.ts';
-import type { RouteModuleBuildCache } from '../../build/server/route-module-build-cache.store.ts';
 import type { RequestPipelineMetricsState } from '../../diagnostics/request-pipeline-metrics.ts';
 import type { HtmlPageWarningState } from '../../html-pages/html-page-warning-state.ts';
 import type { HtmlPageModuleScriptState } from '../../html-pages/html-page-module-scripts.ts';
@@ -35,25 +34,6 @@ import type { DevServerGraph } from '../../build/server/dev-server-graph.ts';
 export { requireAppRuntime } from '../../utils/app-runtime.ts';
 
 export type { RegisteredScriptEntrypointChangeHandler } from '../../types/contracts.ts';
-
-/**
- * The counter bumped when server modules are marked stale.
- *
- * @remarks
- * The app module loader reports this counter. Dev caches that outlive one import compare it instead of
- * keeping a counter of their own.
- */
-export class ServerInvalidationState {
-	private generation = 0;
-
-	currentGeneration(): number {
-		return this.generation;
-	}
-
-	advance(): void {
-		this.generation += 1;
-	}
-}
 
 /**
  * When an activation resolves each Integration's global scripts (`integrationDependencies`).
@@ -92,11 +72,9 @@ export interface AppRuntime {
 	buildInputIndex: BuildInputDependencyIndex;
 	productionServerModules: ProductionServerModulesManifest | null;
 	pageBrowserGraphSession: SessionPageBrowserGraphCache;
-	serverInvalidation: ServerInvalidationState;
 	developmentInvalidation: DevelopmentInvalidationService | null;
 	developmentStylesheets: DevelopmentStylesheetService | null;
 	moduleLoader: AppModuleLoaderContract;
-	routeModuleBuildCaches: Map<string, RouteModuleBuildCache>;
 	pageCache: PageCacheService | null;
 	integrationActivations: Map<string, Promise<void>>;
 	/**
@@ -207,11 +185,9 @@ export function createAppRuntime(appConfig: EcoPagesAppConfig, options: AppRunti
 		buildInputIndex,
 		productionServerModules: null,
 		pageBrowserGraphSession: new SessionPageBrowserGraphCache(buildInputIndex),
-		serverInvalidation: new ServerInvalidationState(),
 		developmentInvalidation: null,
 		developmentStylesheets: null,
 		moduleLoader: new AppModuleLoader(appConfig),
-		routeModuleBuildCaches: new Map(),
 		pageCache: null,
 		integrationActivations: new Map(),
 		globalScriptResolution:

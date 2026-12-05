@@ -49,7 +49,7 @@ Components declare element registration once in `dependencies.scripts`. A `Custo
 ```mermaid
 flowchart TD
   S["Components declare dependencies.scripts with ssr: true"] --> AS["Core assigns each script once per Page render"]
-  AS -- "Ecopages JSX declares 'own' with Radiant" --> PL["CustomElementScriptPreloader via createSharedServerModuleImporter"]
+  AS -- "Ecopages JSX declares 'own' with Radiant" --> PL["CustomElementScriptPreloader through the app module loader"]
   PL --> RN["renderToString: Radiant renderHostToString serializes registered elements"]
   RN --> HY["Browser: install-hydrator head script, then hosts hydrate in place"]
 ```

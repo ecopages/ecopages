@@ -2,8 +2,8 @@
  * Page module loading and configuration resolution service for React integration.
  *
  * Handles component identity resolution and module hydration analysis.
- * MDX page modules load through the core {@link PageModuleImportService} path
- * using the React plugin's server build contributions.
+ * MDX page modules load through the core app module loader, from the server graph
+ * the React plugin's server build contributions apply to.
  *
  * @module
  */

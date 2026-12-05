@@ -5,13 +5,11 @@ import { expect, type Page } from '@playwright/test';
  */
 
 export const PORTS = {
-	CORE: 3002,
 	BROWSER_ROUTER: 4002,
 	REACT_ROUTER: 4003,
 } as const;
 
 export const URLS = {
-	CORE: `http://localhost:${PORTS.CORE}`,
 	BROWSER_ROUTER: `http://localhost:${PORTS.BROWSER_ROUTER}`,
 	REACT_ROUTER: `http://localhost:${PORTS.REACT_ROUTER}`,
 } as const;

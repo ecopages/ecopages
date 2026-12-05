@@ -103,8 +103,8 @@ export class ServerRouteHandler {
 			if (!fsMatch) return await this.handleNoMatch(request);
 			return await this.handleFilesystemMatch(fsMatch, request, requestContext);
 		} catch (error) {
-			if (HttpError.isHttpError(error)) {
-				return HttpError.responseFor(error);
+			if (error instanceof HttpError) {
+				return error.toResponse();
 			}
 			throw error;
 		}
@@ -135,7 +135,7 @@ export class ServerRouteHandler {
 					: await this.fileSystemResponseMatcher.handleMatch(twin.match, twinRequest);
 			return withVaryAccept(response);
 		} catch (error) {
-			if (HttpError.isHttpError(error)) return withVaryAccept(HttpError.responseFor(error));
+			if (error instanceof HttpError) return withVaryAccept(error.toResponse());
 			throw error;
 		}
 	}
@@ -174,8 +174,8 @@ export class ServerRouteHandler {
 		try {
 			return await this.fileSystemResponseMatcher.handleNoMatch(pathname, request);
 		} catch (error) {
-			if (HttpError.isHttpError(error)) {
-				return HttpError.responseFor(error);
+			if (error instanceof HttpError) {
+				return error.toResponse();
 			}
 			if (error instanceof Error) {
 				this.router.appConfig?.appRuntime?.hmr?.broadcast({ type: 'error', message: error.message });

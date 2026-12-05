@@ -8,7 +8,6 @@ sources:
   - packages/processors/content-processor/src/content-scanner.ts
   - packages/processors/content-processor/src/content-plugins.ts
   - packages/processors/content-processor/src/content-server-boundary-plugin.ts
-  - packages/processors/content-processor/src/collection-server-module-build.service.ts
   - packages/processors/content-processor/src/codegen.ts
   - packages/processors/content-processor/src/ownership.ts
   - packages/processors/content-processor/src/types.ts
@@ -46,12 +45,10 @@ Per collection, `regenerateCollectionModule` writes three files under the Proces
 
 `plugins()` returns one `server` plugin and the browser plugins (`environments: ['browser']`), declared separately so registration order cannot pick the wrong implementation.
 
-- Server: resolves all three specifiers. When the process's server modules come from a server graph, under `ecopages dev` (the dev server graph, which sets `AppRuntime.serverGraph`) and in a production build (`shouldBuildPagesUnifiedGraph()`), `/server` and `/component` resolve to the generated file, which the graph inlines with every entry's MDX, so the collection shares the graph's instance of each module it imports; production emits them to `dist/server/`. A dev app the CLI did not launch has no server graph: for `/server` and `/component` it first builds a compiled collection artifact, then externalizes it so Node loads one instance.
+- Server: resolves all three specifiers. `/server` and `/component` resolve to the generated file, which the server graph inlines with every entry's MDX, in dev and in a production build alike, so the collection shares the graph's instance of each module it imports; production emits them to `dist/server/`.
 - Browser: resolves entries and `/component` to generated files on disk (not a virtual namespace, so relative MDX imports resolve), and omits `/server`. `createContentServerBoundaryPlugin` throws if `/server` is still reached, with a message to move the import into a server-only Page option.
 
 Every resolve awaits `ensureCollectionsGenerated()`, which `setup()` also calls. `setup()` and every resolve share one generation promise, so a build that starts before `setup()` waits for the generated modules instead of finding none. A failed generation is dropped so the next caller retries.
-
-That compiled artifact (`ensureCollectionServerArtifact`) is built lazily, single-flight per collection, because it bundles every entry's MDX. It is named from a hash of the generated file plus entry sources and the app module loader's development generation, and discarded when a source changes during the build.
 
 ## Ownership at render time
 
@@ -64,5 +61,5 @@ Each entry component is wrapped by `invokeContentEntry`, which compares the entr
 ## Setup, watch and production
 
 - `setup()` generates every collection and types, then adds `routePrefix/<slug>` pathnames to `devPrewarmPaths` for collections with `devPrewarm` and `routePrefix`. They are read from the manifest at startup.
-- Watch paths are the collections' content roots. A body-only edit leaves the manifest unchanged (`no-op`), so generated files are not rewritten, but the compiled artifact is invalidated. A created or deleted entry, or a changed slug, regenerates the collection; a frontmatter change rewrites only the entries module. A collection whose regeneration failed stays stale and regenerates on the next change.
+- Watch paths are the collections' content roots. A body-only edit leaves the manifest unchanged (`no-op`), so generated files are not rewritten; the edited entry is a file of the Page's closure in the dev server graph, which rebuilds it ([Module loading](/dev/module-loading#development-the-dev-server-graph)). A created or deleted entry, or a changed slug, regenerates the collection; a frontmatter change rewrites only the entries module. Any other file under a content root, such as a co-located helper, is left to the graph the same way. A collection whose regeneration failed stays stale and regenerates on the next change.
 - `ecopages build` emits the entries and server modules; `listProductionServerModuleEntries()` names them for `server-modules.json`. `restoreProductionRuntime()` points the module maps at the emitted files and throws if one is missing. Production `start` calls it instead of `setup()`.

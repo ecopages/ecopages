@@ -450,7 +450,8 @@ export class NodeServerAdapter {
 	 * Handles an HTTP request after watch-mode startup has completed.
 	 *
 	 * @remarks
-	 * The Node transport uses this entry point so the first network request waits for Integration warmup.
+	 * The Node transport uses this entry point so the first network request waits for Integration warmup. A request
+	 * answered once the dev server graph is restarting gets its 503, however long it waited.
 	 */
 	public async handleServerRequest(request: Request): Promise<Response> {
 		return await this.handleRequestInternal(request, true);
@@ -469,6 +470,8 @@ export class NodeServerAdapter {
 			if (waitForReadiness) {
 				await this.requestReadiness;
 			}
+			const restarting = this.runtime.devServerGraph?.restartResponse();
+			if (restarting) return applyResponseHeaders(restarting, request, this.appConfig.headers);
 			return applyResponseHeaders(
 				await this.requestPipeline.handleSharedRequest(request, context),
 				request,

@@ -1181,28 +1181,6 @@ describe('ApiRequestPipeline', () => {
 		loggerSpy.mockRestore();
 	});
 
-	it('answers an HttpError thrown from another copy of the class with its status', async () => {
-		class BundledHttpError extends Error {
-			override readonly name = 'HttpError';
-			readonly status: number;
-			readonly details?: Record<string, unknown>;
-			constructor(status: number, message: string, details?: Record<string, unknown>) {
-				super(message);
-				this.status = status;
-				this.details = details;
-			}
-		}
-
-		const response = await createPipeline().tryHandle(
-			new Request('http://localhost/api/fail', { method: 'POST' }),
-			compileApiRoutes(throwingHandler(new BundledHttpError(400, 'Invalid post', { field: 'slug' }))),
-			undefined,
-		);
-
-		expect(response?.status).toBe(400);
-		expect(await response?.json()).toEqual({ error: 'Invalid post', status: 400, details: { field: 'slug' } });
-	});
-
 	it('logs unhandled errors with the Error object so the stack is kept', async () => {
 		const error = new Error('boom');
 		const loggerSpy = vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);

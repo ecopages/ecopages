@@ -204,6 +204,8 @@ const data = await response.json();
 console.log(data); // { message: 'Hello World' }
 ```
 
+Inline handlers answer with no build. Routes that load Pages or handler modules need `ecopages build` first: production never compiles a server module, and such a route fails with a message naming `ecopages build`.
+
 ## Configuration
 
 Server configuration can be customized in your `eco.config.ts`:

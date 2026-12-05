@@ -137,13 +137,6 @@ import {
 	type LayoutChildrenNotRenderedHandler,
 } from './document-shell/layout-children-not-rendered-error.ts';
 
-/**
- * Controls how one route module is loaded outside the normal render path.
- */
-export type RouteModuleLoadOptions = {
-	bypassCache?: boolean;
-};
-
 const syntheticExplicitViewKeys = new WeakMap<object, string>();
 let nextSyntheticExplicitViewKey = 0;
 
@@ -597,8 +590,8 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * with raw transpiler access. A module that still exports `getStaticProps`,
 	 * `getStaticPaths` or `getMetadata` fails here with an error that points to the codemod.
 	 */
-	public async loadPageModule(file: string, options?: RouteModuleLoadOptions): Promise<EcoPageFile> {
-		return this.importRouteModule(file, options);
+	public async loadPageModule(file: string): Promise<EcoPageFile> {
+		return this.importRouteModule(file);
 	}
 
 	/**
@@ -607,8 +600,8 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * @remarks
 	 * The legacy-export check runs first, so a module that still exports `getStaticProps` gets the codemod message.
 	 */
-	protected async importRouteModule(file: string, options?: RouteModuleLoadOptions): Promise<EcoPageFile> {
-		const pageModule = await this.importPageFile(file, options);
+	protected async importRouteModule(file: string): Promise<EcoPageFile> {
+		const pageModule = await this.importPageFile(file);
 		this.pageModuleLoaderService.assertNoLegacyPageExports(file, pageModule);
 		this.assertPageModule(file, pageModule);
 		return pageModule;
@@ -683,7 +676,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * status so the request matcher can serve a 404 instead of a 500.
 	 */
 	protected createRenderError(message: string, cause?: unknown): HttpError {
-		if (HttpError.isHttpError(cause)) {
+		if (cause instanceof HttpError) {
 			return cause;
 		}
 		const errorMessage = cause instanceof Error ? `${message}: ${cause.message}` : message;
@@ -886,6 +879,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			...init,
 			integrations: this.appConfig.integrations,
 			preloadScopes: requireAppRuntime(this.appConfig).customElementSsrPreloadScopes,
+			importServerModule: (scriptPath) => requireAppRuntime(this.appConfig).moduleLoader.importModule(scriptPath),
 			resolveDependencyPath: (componentDir, pathUrl) => this.resolveDependencyPath(componentDir, pathUrl),
 			onPreloadFailure: (scriptPath, error) => this.handleSsrPreloadFailure(scriptPath, error),
 		});
@@ -1037,11 +1031,9 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * @param file - The file path to import.
 	 * @returns The imported module.
 	 */
-	protected async importPageFile(file: string, options?: RouteModuleLoadOptions): Promise<EcoPageFile> {
+	protected async importPageFile(file: string): Promise<EcoPageFile> {
 		await this.integrationHooks.beforeImportPageModule?.(file);
-		const pageModule = await this.pageModuleLoaderService.importPageFile(file, {
-			bypassCache: options?.bypassCache,
-		});
+		const pageModule = await this.pageModuleLoaderService.importPageFile(file);
 
 		return this.normalizeImportedPageFile(file, pageModule);
 	}

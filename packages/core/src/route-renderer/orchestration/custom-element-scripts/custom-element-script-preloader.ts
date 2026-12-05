@@ -1,7 +1,6 @@
 import { getComponentIdentity, getComponentOwner } from '../../../eco/component-identity.ts';
 import type { EcoComponent, EcoComponentConfig } from '../../../types/contracts.ts';
 import { path } from '@ecopages/file-system/path';
-import { randomUUID } from 'node:crypto';
 import { isEcopagesEnvEnabled } from '../../../env.ts';
 import {
 	getCustomElementScriptPreloadScopeState,
@@ -12,23 +11,12 @@ import {
 export { invalidateCustomElementScriptPreload };
 export type { CustomElementScriptPreloadScopeState } from './custom-element-script-preload-invalidation.ts';
 
-const registryKeys = new WeakMap<CustomElementRegistry, string>();
-
 export type CustomElementSsrPreloadComponent = EcoComponent | Partial<EcoComponent>;
 
 export const CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES = {
 	lit: 'lit',
 	ecopagesJsx: 'ecopages-jsx',
 } as const;
-
-function getRegistryKey(registry: CustomElementRegistry): string {
-	let key = registryKeys.get(registry);
-	if (!key) {
-		key = randomUUID();
-		registryKeys.set(registry, key);
-	}
-	return key;
-}
 
 /**
  * Detects preload failures that are expected for browser-only modules.
@@ -167,14 +155,8 @@ export interface CustomElementScriptPreloaderOptions {
 	cacheScope: string;
 	preloadScopes: Map<string, CustomElementScriptPreloadScopeState>;
 	resolveDependencyPath: (componentDir: string, sourcePath: string) => string;
-	/**
-	 * Evaluates one script for the custom-element registry named by `registryKey`.
-	 *
-	 * @remarks
-	 * Every runtime goes through this importer, so the script's CSS, MDX and
-	 * asset imports are loaded by the same server loaders as page modules.
-	 */
-	importServerModule: (scriptPath: string, registryKey: string) => Promise<unknown>;
+	/** Evaluates one script; core imports it through the app module loader, as it imports Pages. */
+	importServerModule: (scriptPath: string) => Promise<unknown>;
 	/** The Integration this preloader evaluates scripts for. */
 	integrationName: string;
 	/**
@@ -203,7 +185,7 @@ export interface CustomElementScriptPreloaderOptions {
 /** What a renderer supplies to build its preloader; core adds the rest from the Integration's declaration. */
 export type SsrScriptPreloaderInit = Pick<
 	CustomElementScriptPreloaderOptions,
-	'cacheScope' | 'importServerModule' | 'integrationName' | 'logLabel'
+	'cacheScope' | 'integrationName' | 'logLabel'
 >;
 
 /**
@@ -217,7 +199,7 @@ export type SsrScriptPreloaderInit = Pick<
  * A Page render hands each preloader the scripts of one assignment over the whole Page tree
  * ({@link CustomElementScriptPreloader.preloadScripts}). A render with no Page, such as a partial view, assigns over
  * the Component it receives ({@link CustomElementScriptPreloader.preloadSsrScripts}). Both skip a script that another
- * Integration's preloader already evaluated for the same registry, so the two paths never load a second copy.
+ * Integration's preloader already evaluated, so the two paths never load a second copy.
  */
 export class CustomElementScriptPreloader {
 	private readonly cacheScope: string;
@@ -285,32 +267,19 @@ export class CustomElementScriptPreloader {
 	 */
 	async preloadScripts(scripts: readonly string[]): Promise<void> {
 		const scopeState = getCustomElementScriptPreloadScopeState(this.preloadScopes, this.cacheScope);
-		const registry = globalThis.customElements;
-		if (scopeState.activeRegistry !== registry) {
-			scopeState.preloadedScripts.clear();
-			scopeState.preloadFailedScripts.clear();
-			scopeState.inFlightImports.clear();
-			scopeState.activeRegistry = registry;
-		}
-
-		if (scripts.length === 0) {
-			return;
-		}
-
-		await Promise.all(scripts.map((scriptPath) => this.preloadOneScript(scriptPath, scopeState, registry)));
+		await Promise.all(scripts.map((scriptPath) => this.preloadOneScript(scriptPath, scopeState)));
 	}
 
 	/**
-	 * Whether another preloader's scope has the script for this registry, loaded, failed or in flight.
+	 * Whether another preloader's scope has the script, loaded, failed or in flight.
 	 *
 	 * @remarks
 	 * A second evaluation would define the same elements twice, so the first preloader to reach a script keeps it.
 	 */
-	private isClaimedByOtherScope(scriptPath: string, registry: CustomElementRegistry | undefined): boolean {
+	private isClaimedByOtherScope(scriptPath: string): boolean {
 		for (const [scope, state] of this.preloadScopes) {
 			if (
 				scope !== this.cacheScope &&
-				state.activeRegistry === registry &&
 				(state.preloadedScripts.has(scriptPath) ||
 					state.preloadFailedScripts.has(scriptPath) ||
 					state.inFlightImports.has(scriptPath))
@@ -329,13 +298,12 @@ export class CustomElementScriptPreloader {
 	private async preloadOneScript(
 		scriptPath: string,
 		scopeState: CustomElementScriptPreloadScopeState,
-		registry: CustomElementRegistry | undefined,
 	): Promise<void> {
 		if (scopeState.preloadedScripts.has(scriptPath) || scopeState.preloadFailedScripts.has(scriptPath)) {
 			return;
 		}
 
-		if (!scopeState.inFlightImports.has(scriptPath) && this.isClaimedByOtherScope(scriptPath, registry)) {
+		if (!scopeState.inFlightImports.has(scriptPath) && this.isClaimedByOtherScope(scriptPath)) {
 			return;
 		}
 
@@ -347,7 +315,7 @@ export class CustomElementScriptPreloader {
 
 		inFlight = (async () => {
 			try {
-				await this.importServerModule(scriptPath, registry ? getRegistryKey(registry) : 'default');
+				await this.importServerModule(scriptPath);
 				scopeState.preloadedScripts.add(scriptPath);
 			} catch (error) {
 				scopeState.preloadFailedScripts.add(scriptPath);

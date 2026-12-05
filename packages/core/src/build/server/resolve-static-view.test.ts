@@ -13,8 +13,8 @@ describe('resolveStaticView', () => {
 		rootDir,
 		appRuntime: {
 			moduleLoader: {
-				importModule: async (options: { filePath: string }) => {
-					importedPaths.push(options.filePath);
+				importModule: async (filePath: string) => {
+					importedPaths.push(filePath);
 					return { default: { name: 'loaded' } };
 				},
 			},

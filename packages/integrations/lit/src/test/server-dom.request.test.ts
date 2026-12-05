@@ -4,6 +4,7 @@ import { path } from '@ecopages/file-system/path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadEcoPagesConfig } from '../../../../core/src/config/load-eco-config.ts';
 import { createNodeApp } from '../../../../core/src/adapters/node/create-app.ts';
+import { attachDevServerGraph } from '../../../../core/src/build/server/dev-server-graph.test-helpers.ts';
 import type { EcopagesApp } from '@ecopages/core/create-app';
 import {
 	clearSsrScriptEvaluations,
@@ -34,8 +35,10 @@ beforeEach(() => {
 beforeAll(async () => {
 	vi.stubEnv('ECOPAGES_EVALUATION_LOG_DIR', appDir);
 	clearSsrScriptEvaluations();
+	const appConfig = await loadEcoPagesConfig({ configFile: path.join(appDir, 'eco.config.ts') });
+	await attachDevServerGraph(appConfig);
 	app = await createNodeApp({
-		appConfig: await loadEcoPagesConfig({ configFile: path.join(appDir, 'eco.config.ts') }),
+		appConfig,
 		serverOptions: { hostname: '127.0.0.1', port: 0 },
 		cliArgs: { preview: false, build: false, start: false, dev: false, serveOnly: false, keepGoing: false },
 	});

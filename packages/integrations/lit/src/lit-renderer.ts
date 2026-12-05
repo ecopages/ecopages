@@ -6,7 +6,6 @@ import type { EcoComponent, EcoFunctionComponent, EcoPagesElement, PageParams } 
 import type { RouteRenderResult, RouteRendererOptions } from '@ecopages/core/integration';
 import { createIntegrationRenderer, type IntegrationRendererHookFactoryOptions } from '@ecopages/core/integration';
 import { CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES } from '@ecopages/core/integration';
-import { createCustomElementServerModuleImporter } from '@ecopages/core/integration';
 import type { LitStaticRenderSession } from './lit-static-render-session.ts';
 import { LIT_PLUGIN_NAME } from './lit.constants.ts';
 import {
@@ -33,12 +32,11 @@ export function createLitRenderer(
 ): ReturnType<typeof createIntegrationRenderer<EcoPagesElement>> {
 	return createIntegrationRenderer<EcoPagesElement>(
 		LIT_PLUGIN_NAME,
-		({ appConfig, createSsrScriptPreloader }: IntegrationRendererHookFactoryOptions) => {
+		({ createSsrScriptPreloader }: IntegrationRendererHookFactoryOptions) => {
 			const ssrScriptPreloader = createSsrScriptPreloader({
 				cacheScope: CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES.lit,
 				integrationName: LIT_PLUGIN_NAME,
 				logLabel: 'lit',
-				importServerModule: createCustomElementServerModuleImporter(appConfig, '.lit-ssr'),
 			});
 
 			return {

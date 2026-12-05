@@ -6,12 +6,8 @@ import { fileSystem } from '@ecopages/file-system';
 import { copyFixtureApp } from '../../../__fixtures__/app/copy-fixture-app.ts';
 import { createFixtureAppConfig } from '../../../__fixtures__/app/test-app-config.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
-import {
-	emitProductionServerModules,
-	importPagesUnifiedGraphModule,
-	isPagesUnifiedGraphPage,
-	shouldBuildPagesUnifiedGraph,
-} from './pages-unified-graph-build.ts';
+import { MissingProductionServerModuleError } from '../server/server-modules-manifest.ts';
+import { emitProductionServerModules, shouldBuildPagesUnifiedGraph } from './pages-unified-graph-build.ts';
 
 describe('production server-module graph', () => {
 	let appDir: string;
@@ -23,30 +19,6 @@ describe('production server-module graph', () => {
 	afterEach(() => {
 		vi.unstubAllEnvs();
 		if (appDir) rmSync(appDir, { recursive: true, force: true });
-	});
-
-	it('identifies configured template extensions as unified-graph eligible', async () => {
-		const appConfig = await createFixtureAppConfig({ rootDir: appDir });
-
-		assert.equal(isPagesUnifiedGraphPage(path.join(appDir, 'src/pages/index.ts'), appConfig), true);
-		assert.equal(isPagesUnifiedGraphPage(path.join(appDir, 'src/pages/index.kita.tsx'), appConfig), false);
-	});
-
-	it('leaves out Pages of any Integration that compiles its own modules', async () => {
-		const appConfig = await createFixtureAppConfig({ rootDir: appDir });
-		const pagesDir = appConfig.absolutePaths.pagesDir;
-		const withTemplates = {
-			...appConfig,
-			integrations: [
-				...appConfig.integrations,
-				{ name: 'templates', extensions: ['.tpl'], compilePageModule: () => ({ default: () => '' }) },
-			],
-		} as unknown as typeof appConfig;
-
-		assert.equal(appConfig.templatesExt.includes('.html'), true);
-		assert.equal(isPagesUnifiedGraphPage(path.join(pagesDir, 'about.html'), appConfig), false);
-		assert.equal(isPagesUnifiedGraphPage(path.join(pagesDir, 'about.tpl'), withTemplates), false);
-		assert.equal(isPagesUnifiedGraphPage(path.join(pagesDir, 'index.ts'), withTemplates), true);
 	});
 
 	it('emits server modules in every production build, whatever the removed ECOPAGES_UNIFIED_PAGES_GRAPH says', () => {
@@ -70,10 +42,10 @@ describe('production server-module graph', () => {
 		});
 
 		assert.ok(manifest.modules['src/pages/index.ts']);
-		assert.ok(await importPagesUnifiedGraphModule(appConfig, entryPath));
+		assert.ok(await requireAppRuntime(appConfig).moduleLoader.importModule(entryPath));
 
 		const laterRuntime = await createFixtureAppConfig({ rootDir: appDir });
-		assert.ok(await importPagesUnifiedGraphModule(laterRuntime, entryPath));
+		assert.ok(await requireAppRuntime(laterRuntime).moduleLoader.importModule(entryPath));
 	});
 
 	it('does not import an emitted entry whose output has been removed', async () => {
@@ -88,7 +60,10 @@ describe('production server-module graph', () => {
 		assert.ok(emitted);
 
 		fileSystem.remove(path.join(manifest.outdir, emitted));
-		assert.equal(await importPagesUnifiedGraphModule(appConfig, entryPath), undefined);
+		await assert.rejects(
+			requireAppRuntime(appConfig).moduleLoader.importModule(entryPath),
+			MissingProductionServerModuleError,
+		);
 	});
 
 	it('emits each ssr script a declaration lists as an entry of the same build', async () => {

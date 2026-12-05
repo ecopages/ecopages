@@ -145,4 +145,19 @@ describe('ModuleVersionIndex', () => {
 		index.version(file('m0.ts'));
 		expect(lastChange.mock.calls.length).toBe(1);
 	});
+
+	it('versions an import chain deeper than the call stack, and a cycle at its end', () => {
+		const state = new DevState();
+		const index = new ModuleVersionIndex(state);
+		const depth = 50_000;
+		for (let level = 0; level < depth; level += 1) {
+			hold(index, `m${level}.ts`, { children: [level + 1 < depth ? `m${level + 1}.ts` : `m${depth - 2}.ts`] });
+		}
+
+		state.fileChanged(`/virtual/m${depth - 1}.ts`);
+		const version = index.version(file('m0.ts'));
+
+		expect(version).toBe(state.generation);
+		expect(index.version(file(`m${depth - 2}.ts`))).toBe(version);
+	});
 });

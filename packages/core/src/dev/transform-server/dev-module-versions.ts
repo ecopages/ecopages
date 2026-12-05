@@ -93,28 +93,44 @@ export class ModuleVersionIndex {
 		this.versions.clear();
 	}
 
-	/** Versions `root` and every module of its closure that has no version yet, one strongly connected component at a time. */
+	/**
+	 * Versions `root` and every module of its closure that has no version yet, one strongly connected component at a
+	 * time.
+	 *
+	 * @remarks
+	 * Tarjan's algorithm with an explicit frame stack: an import chain is as deep as the app's longest one, which can
+	 * pass the call stack.
+	 */
 	private compute(root: string): void {
 		const order = new Map<string, number>();
 		const lowLink = new Map<string, number>();
 		const stack: string[] = [];
 		const onStack = new Set<string>();
+		const frames: { key: string; children: readonly string[]; next: number }[] = [];
 
-		const visit = (key: string): void => {
+		const enter = (key: string): void => {
 			order.set(key, order.size);
 			lowLink.set(key, order.get(key)!);
 			stack.push(key);
 			onStack.add(key);
-			for (const child of this.modules.get(key)!.children) {
+			frames.push({ key, children: this.modules.get(key)!.children, next: 0 });
+		};
+
+		enter(root);
+		while (frames.length > 0) {
+			const frame = frames[frames.length - 1]!;
+			const { key } = frame;
+			if (frame.next < frame.children.length) {
+				const child = frame.children[frame.next++]!;
 				if (!this.modules.has(child) || this.versions.has(child)) continue;
-				if (!order.has(child)) {
-					visit(child);
-					lowLink.set(key, Math.min(lowLink.get(key)!, lowLink.get(child)!));
-				} else if (onStack.has(child)) {
-					lowLink.set(key, Math.min(lowLink.get(key)!, order.get(child)!));
-				}
+				if (!order.has(child)) enter(child);
+				else if (onStack.has(child)) lowLink.set(key, Math.min(lowLink.get(key)!, order.get(child)!));
+				continue;
 			}
-			if (lowLink.get(key) !== order.get(key)) return;
+			frames.pop();
+			const parent = frames[frames.length - 1];
+			if (parent) lowLink.set(parent.key, Math.min(lowLink.get(parent.key)!, lowLink.get(key)!));
+			if (lowLink.get(key) !== order.get(key)) continue;
 			const members: string[] = [];
 			for (let member = stack.pop()!; ; member = stack.pop()!) {
 				onStack.delete(member);
@@ -122,9 +138,7 @@ export class ModuleVersionIndex {
 				if (member === key) break;
 			}
 			this.assign(members);
-		};
-
-		visit(root);
+		}
 	}
 
 	private assign(members: readonly string[]): void {

@@ -97,8 +97,13 @@ export class SourceKeys {
 	private readonly declaredByDir = new Map<string, Map<string, string>>();
 	private sealedDeclared: Readonly<Record<string, Readonly<Record<string, string>>>> | undefined;
 
+	/**
+	 * @remarks
+	 * The root is resolved once here, so every path this returns starts with the one form of it, with its drive on
+	 * Windows, whatever form the caller named it in.
+	 */
 	constructor(rootDir: string) {
-		this.rootDir = rootDir;
+		this.rootDir = path.resolve(rootDir);
 	}
 
 	/**
@@ -250,7 +255,7 @@ export class SourceKeys {
 	}
 
 	private realRoot(): string {
-		this.realRootDir ??= toRealPath(path.resolve(this.rootDir));
+		this.realRootDir ??= toRealPath(this.rootDir);
 		return this.realRootDir;
 	}
 }

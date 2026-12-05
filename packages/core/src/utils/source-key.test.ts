@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { joinSourceKey, SourceKeys, sourceKeyDir, toSourceKey } from './source-key.ts';
 
 const roots: string[] = [];
@@ -330,5 +330,32 @@ describe('source key arithmetic', () => {
 		expect(joinSourceKey('package:ui@1.0.0/src', '../../other/x.css')).toBeUndefined();
 		expect(joinSourceKey('src', '../node_modules/ui/src/view.tsx')).toBeUndefined();
 		expect(joinSourceKey('package:ui@1.0.0', 'node_modules/dep/x.css')).toBeUndefined();
+	});
+});
+
+/**
+ * @remarks
+ * Loads `SourceKeys` with the Windows flavor of `@ecopages/file-system/path`, resolving against a folder on drive `D:`,
+ * so a root named without a drive resolves onto it as it does on Windows, on any OS.
+ */
+describe('SourceKeys on Windows', () => {
+	it('locates an app key under the root it resolves, with its drive', async () => {
+		vi.resetModules();
+		vi.doMock('@ecopages/file-system/path', async (importOriginal) => {
+			const actual = await importOriginal<typeof import('@ecopages/file-system/path')>();
+			const windows = actual.createPath('win32');
+			return {
+				...actual,
+				path: { ...windows, resolve: (...segments: string[]) => windows.resolve('D:/work', ...segments) },
+			};
+		});
+		try {
+			const { SourceKeys: WindowsSourceKeys } = await import('./source-key.ts');
+
+			expect(new WindowsSourceKeys('/app').locate('src/x.ts')).toBe('D:/app/src/x.ts');
+		} finally {
+			vi.doUnmock('@ecopages/file-system/path');
+			vi.resetModules();
+		}
 	});
 });

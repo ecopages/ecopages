@@ -627,8 +627,8 @@ describe('ProjectWatcher', () => {
 		test("leaves the dev server graph alone when a Processor's extension matches a file outside its watch paths", async () => {
 			const onChanges = vi.fn(async () => undefined);
 			const markPluginModulesStale = vi.fn();
-			Config.processors.set('content', {
-				name: 'content',
+			Config.processors.set('ecopages-content-processor', {
+				name: 'ecopages-content-processor',
 				getWatchConfig: vi.fn(() => ({
 					paths: [path.join(Config.rootDir, 'src/content')],
 					extensions: ['.tsx'],
@@ -640,7 +640,7 @@ describe('ProjectWatcher', () => {
 			const runtime = requireAppRuntime(Config);
 			runtime.buildManifest = {
 				...runtime.buildManifest,
-				processorPlugins: new Map([['content', ['app-content']]]),
+				processorPlugins: new Map([['ecopages-content-processor', ['app-content']]]),
 			};
 			runtime.devServerGraph = { restartsOn: () => false, markDirty: vi.fn(), markPluginModulesStale } as never;
 			const { emit } = await subscribe();

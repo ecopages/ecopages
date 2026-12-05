@@ -242,7 +242,7 @@ function getPluginInstances(userConfig: EcoPagesUserConfig): object[] {
  * @remarks
  * With `recorded`, the templates the build of a server graph emitted (`readProductionServerTemplates`), the template
  * is the one the build chose, and no file is read: a production start renders the templates the build rendered
- * whatever `src/` holds. Otherwise the one file that exists is the template. With neither, the first extension gives
+ * whatever the source tree holds. Otherwise the one file that exists is the template. With neither, the first extension gives
  * a stable path where no file is.
  *
  * @throws When more than one extension matches, such as `html.tsx` next to `html.html`.

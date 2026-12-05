@@ -24,7 +24,7 @@ export type ProductionServerModulesManifest = {
 
 /**
  * The format of `server-modules.json`. Version 3 records the templates the build emitted (`templates`), which a start
- * takes instead of reading `src/`. Version 2 keyed sources by `toSourceKey`, a source outside the root by its
+ * takes instead of reading the source tree. Version 2 keyed sources by `toSourceKey`, a source outside the root by its
  * package; the earlier unversioned file keyed it by a path climbing out of the root.
  */
 const SERVER_MODULES_MANIFEST_VERSION = 3;
@@ -36,7 +36,7 @@ type ServerModulesManifestFile = {
 	views?: string[];
 	/**
 	 * The Html template (`html`) and error-page templates (`404`, ...) the build emitted, by name, each the path
-	 * relative to the root the build's config chose, so a production start takes the same ones without reading `src/`.
+	 * relative to the root the build's config chose, so a production start takes the same ones without reading the source tree.
 	 */
 	templates: Record<string, string>;
 };

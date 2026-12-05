@@ -309,16 +309,21 @@ describe('SourceKeys', () => {
 		expect(reads.flatMap((spy) => spy.mock.calls)).toEqual([]);
 	});
 
-	it('keeps the package key of a file in a package at a sealed start', () => {
+	it('keeps the package key of a file in a package at a sealed start, reading only the package', () => {
 		const { rootDir, packageDir } = workspace();
 		const file = write(path.join(packageDir, 'src/hydrate.ts'));
 		const started = new SourceKeys(rootDir);
 		started.seal({ declared: {}, paths: {} });
+		const reads = (['exists', 'realpath', 'readFileSync'] as const).map((method) => vi.spyOn(fileSystem, method));
 
 		expect(started.key(file)).toBe('package:@acme/ui@1.2.0/src/hydrate.ts');
 		expect(started.key(path.join(rootDir, 'node_modules/@acme/ui/src/hydrate.ts'))).toBe(
 			'package:@acme/ui@1.2.0/src/hydrate.ts',
 		);
+		const outsidePackage = reads
+			.flatMap((spy) => spy.mock.calls.map(([read]) => path.resolve(String(read))))
+			.filter((read) => !read.startsWith(`${packageDir}/`) && !read.includes('/node_modules/'));
+		expect(outsidePackage).toEqual([]);
 	});
 
 	it('fails a declared path a sealed start cannot key without the build, naming it', () => {

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRecordingFileSystem, fileSystem, installFileSystem, nodeFs } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -26,10 +26,11 @@ const pages = {
 const dynamicPages = ['/dynamic', '/dynamic-reordered'];
 
 /**
- * The fixture app, with:
+ * The fixture app, its source folder written as `src/` and placed at the layout's `srcDir` ({@link inSourceFolder}),
+ * with:
  * - `index.tsx`, whose `dependencies()` result the build packages into one Page stylesheet, while `alpha.tsx` and
  *   `beta.tsx` make the build record each of those stylesheets on its own as well;
- * - a Html template and a Page route that are symlinks to files elsewhere under `src/`, a Page reached through a
+ * - a Html template and a Page route that are symlinks to files elsewhere in the source folder, a Page reached through a
  *   chain of two symlinks, a folder of Pages that is a symlink to a folder there, and a component, with a stylesheet,
  *   in a folder that is a symlink to a folder there;
  * - a Lit Page, so rendering activates an Integration whose global script lives in an installed package;
@@ -38,12 +39,6 @@ const dynamicPages = ['/dynamic', '/dynamic-reordered'];
  *   plans each and records the Page stylesheet it bundles for it, so start replays one link for each.
  */
 const sources: Record<string, string> = {
-	'eco.config.ts': [
-		"import { defineConfig } from '@ecopages/core/config';",
-		"import { ecopagesJsxPlugin } from '@ecopages/ecopages-jsx';",
-		"import { litPlugin } from '@ecopages/lit';",
-		'export default defineConfig(() => ({ rootDir: import.meta.dirname, integrations: [ecopagesJsxPlugin(), litPlugin()] }));',
-	].join('\n'),
 	'app.ts': [
 		"import { createApp } from '@ecopages/core/create-app';",
 		'const app = await createApp();',
@@ -143,21 +138,38 @@ const symlinks: Record<string, string> = {
 /** The install the fixture links as its `node_modules`: pnpm's flat folder of every workspace dependency. */
 const installedModules = path.join(repoRoot, 'node_modules/.pnpm/node_modules');
 
-let appDir: string;
+/** The fixture's config, with `srcDir` set when the source folder is not the default `src`. */
+function ecoConfig(srcDir: string): string {
+	const options = srcDir === 'src' ? '' : ` srcDir: '${srcDir}',`;
+	return [
+		"import { defineConfig } from '@ecopages/core/config';",
+		"import { ecopagesJsxPlugin } from '@ecopages/ecopages-jsx';",
+		"import { litPlugin } from '@ecopages/lit';",
+		`export default defineConfig(() => ({ rootDir: import.meta.dirname,${options} integrations: [ecopagesJsxPlugin(), litPlugin()] }));`,
+	].join('\n');
+}
 
-beforeAll(() => {
+/** The fixture path of `file`, a path of {@link sources} or {@link symlinks}, with its `src/` folder at `srcDir`. */
+function inSourceFolder(file: string, srcDir: string): string {
+	return file.startsWith('src/') ? path.join(srcDir, file.slice('src/'.length)) : file;
+}
+
+/** Writes the fixture with its source folder at `srcDir`, builds it, and returns its root. */
+function buildFixture(srcDir: string): string {
 	if (!fileSystem.exists(installedModules)) {
 		throw new Error(`The sealed-start fixture links ${installedModules}, which is missing. Run \`pnpm install\`.`);
 	}
-	appDir = path.fromNative(mkdtempSync(path.join(repoRoot, '.sealed-start-')));
+	const appDir = path.fromNative(mkdtempSync(path.join(repoRoot, '.sealed-start-')));
 	symlinkSync(installedModules, path.join(appDir, 'node_modules'), 'dir');
-	for (const [file, content] of Object.entries(sources)) {
-		mkdirSync(path.dirname(path.join(appDir, file)), { recursive: true });
-		writeFileSync(path.join(appDir, file), content);
+	for (const [file, content] of Object.entries({ ...sources, 'eco.config.ts': ecoConfig(srcDir) })) {
+		const target = path.join(appDir, inSourceFolder(file, srcDir));
+		mkdirSync(path.dirname(target), { recursive: true });
+		writeFileSync(target, content);
 	}
 	for (const [link, target] of Object.entries(symlinks)) {
-		mkdirSync(path.dirname(path.join(appDir, link)), { recursive: true });
-		symlinkSync(target, path.join(appDir, link));
+		const linkPath = path.join(appDir, inSourceFolder(link, srcDir));
+		mkdirSync(path.dirname(linkPath), { recursive: true });
+		symlinkSync(target, linkPath);
 	}
 	const built = spawnSync(process.execPath, [cliPath, 'build', '--runtime', 'node'], {
 		cwd: appDir,
@@ -166,33 +178,62 @@ beforeAll(() => {
 		timeout: 180_000,
 	});
 	expect(built.status, `${built.stdout}\n${built.stderr}`).toBe(0);
-}, 200_000);
+	return appDir;
+}
 
-afterAll(() => {
-	if (appDir) rmSync(appDir, { recursive: true, force: true });
-	rmSync(`${appDir}-copy`, { recursive: true, force: true });
-});
+/** Removes everything from `appDir` but the build and the install, as a deploy that ships only those does. */
+function removeSourceTree(appDir: string): void {
+	for (const entry of readdirSync(appDir)) {
+		if (entry !== 'dist' && entry !== 'node_modules')
+			rmSync(path.join(appDir, entry), { recursive: true, force: true });
+	}
+}
 
 /**
- * Serves every path the process reads or probes from Node's file system and records the ones in `sourceTree`.
+ * Whether `file` is in a package folder that `nodeModules` links to: a workspace package the install links, which a
+ * published install would hold under `node_modules` itself.
  *
  * @remarks
- * It records every path argument of every method, the patterns of a glob included.
+ * It reads through `nodeFs`, not the installed file system, so its own probes are not recorded.
  */
-function guardSourceTree(sourceTree: readonly string[]): { touched: () => string[]; restore: () => void } {
+function isInLinkedPackage(file: string, nodeModules: string): boolean {
+	for (let dir = path.dirname(file); dir !== path.dirname(dir); dir = path.dirname(dir)) {
+		const manifest = path.join(dir, 'package.json');
+		if (!nodeFs.exists(manifest)) continue;
+		const { name } = JSON.parse(nodeFs.readFileSync(manifest)) as { name?: string };
+		const installed = name ? path.join(nodeModules, name) : undefined;
+		return installed !== undefined && nodeFs.exists(installed) && nodeFs.realpath(installed) === dir;
+	}
+	return false;
+}
+
+/**
+ * Serves every path the process reads or probes from Node's file system and records the ones outside `distDir` and
+ * outside the installed packages: a `node_modules` folder, or a package folder the app's `node_modules` links to.
+ *
+ * @remarks
+ * It records every path argument of every method, the patterns of a glob included, resolved against the glob's `cwd`.
+ * Module loads through Node's loader or `createRequire` do not go through `@ecopages/file-system`, so it cannot see
+ * them.
+ */
+function guardOutsideDist(distDir: string): { touched: () => string[]; restore: () => void } {
+	const nodeModules = path.join(path.dirname(distDir), 'node_modules');
 	const recording = createRecordingFileSystem(nodeFs);
 	const globPatterns: string[] = [];
 	const restore = installFileSystem({
 		...recording,
 		glob: (patterns, options) => {
-			globPatterns.push(...patterns);
+			globPatterns.push(...patterns.map((pattern) => path.resolve(options?.cwd ?? path.cwd(), pattern)));
 			return recording.glob(patterns, options);
 		},
 	});
 	return {
 		touched: () =>
-			[...recording.recordedPaths, ...globPatterns].filter((file) =>
-				sourceTree.some((source) => isPathInside(path.resolve(file), source)),
+			[...new Set([...recording.recordedPaths, ...globPatterns].map((file) => path.resolve(file)))].filter(
+				(file) =>
+					!isPathInside(file, distDir) &&
+					!file.split('/').includes('node_modules') &&
+					!isInLinkedPackage(file, nodeModules),
 			),
 		restore,
 	};
@@ -200,14 +241,12 @@ function guardSourceTree(sourceTree: readonly string[]): { touched: () => string
 
 /**
  * Starts the build in `distDir` in this process, as `ecopages start` runs the graph's `app.mjs`, renders every fixture
- * Page, and fails on any read of the build machine's source tree.
+ * Page, and fails on any read outside `distDir` but in a `node_modules` folder.
  */
 async function renderSealedStart(distDir: string): Promise<Record<string, string>> {
 	vi.stubEnv('NODE_ENV', 'production');
 	vi.stubEnv('ECOPAGES_CONFIG_FILE', path.join(distDir, 'server/eco.config.mjs'));
-	const guard = guardSourceTree(
-		[appDir, `${appDir}-copy`].flatMap((root) => [path.join(root, 'src'), path.join(root, 'eco.config.ts')]),
-	);
+	const guard = guardOutsideDist(distDir);
 	try {
 		await using app = await createAppFromServerGraph({
 			url: path.toFileUrl(path.join(distDir, 'server')).href,
@@ -242,29 +281,37 @@ function readBuildRenders(distDir: string): Record<string, string> {
 	);
 }
 
-describe('a sealed start of a real build', () => {
-	it('renders the one Page stylesheet the build packaged', () => {
-		const html = fileSystem.readFileSync(path.join(appDir, 'dist/client/index.html'));
+describe.each([{ srcDir: 'src' }, { srcDir: '.' }])(
+	'a sealed start of a real build with srcDir $srcDir',
+	({ srcDir }) => {
+		let appDir: string;
 
-		expect(stylesheetLinks(html)).toHaveLength(1);
-	});
+		beforeAll(() => {
+			appDir = buildFixture(srcDir);
+		}, 200_000);
 
-	it('renders exactly what the build rendered, with src present, with src absent, and from a copied dist', async () => {
-		const distDir = path.join(appDir, 'dist');
-		const srcDir = path.join(appDir, 'src');
-		const built = readBuildRenders(distDir);
+		afterAll(() => {
+			if (!appDir) return;
+			rmSync(appDir, { recursive: true, force: true });
+			rmSync(`${appDir}-copy`, { recursive: true, force: true });
+		});
 
-		const withSource = await renderSealedStart(distDir);
-		renameSync(srcDir, `${srcDir}-away`);
-		try {
+		it('renders the one Page stylesheet the build packaged', () => {
+			const html = fileSystem.readFileSync(path.join(appDir, 'dist/client/index.html'));
+
+			expect(stylesheetLinks(html)).toHaveLength(1);
+		});
+
+		it('renders exactly what the build rendered, with the source tree present, with it removed, and from a copied dist', async () => {
+			const distDir = path.join(appDir, 'dist');
+			const built = readBuildRenders(distDir);
+
+			const withSource = await renderSealedStart(distDir);
+			removeSourceTree(appDir);
 			const withoutSource = await renderSealedStart(distDir);
 			const copyDir = `${appDir}-copy`;
 			cpSync(distDir, path.join(copyDir, 'dist'), { recursive: true });
-			symlinkSync(
-				path.join(repoRoot, 'node_modules/.pnpm/node_modules'),
-				path.join(copyDir, 'node_modules'),
-				'dir',
-			);
+			symlinkSync(installedModules, path.join(copyDir, 'node_modules'), 'dir');
 			const fromCopy = await renderSealedStart(path.join(copyDir, 'dist'));
 
 			const exported = (rendered: Record<string, string>) =>
@@ -282,8 +329,6 @@ describe('a sealed start of a real build', () => {
 			const reordered = stylesheetLinks(withSource['/dynamic-reordered']);
 			expect(reordered).toHaveLength(1);
 			expect(reordered).not.toEqual(stylesheetLinks(built['/']));
-		} finally {
-			renameSync(`${srcDir}-away`, srcDir);
-		}
-	});
-});
+		});
+	},
+);

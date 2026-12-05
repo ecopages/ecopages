@@ -231,7 +231,7 @@ export class DependencyResolverService {
 	 * Packaging reads the stylesheet sources to decide and build each Page stylesheet bundle, which a deploy may not
 	 * hold. So `ecopages build` records the processed result of every list it packages under the list's key
 	 * ({@link packagedDependenciesKey}), and a sealed start replays that record instead of packaging: it renders the
-	 * stylesheets the build rendered whether or not `src/` is beside `dist/`. A shell, resolved in declaration order,
+	 * stylesheets the build rendered whether or not the source tree is deployed beside `dist/`. A shell, resolved in declaration order,
 	 * has a record of its own and is not recorded here.
 	 *
 	 * A list the build never rendered, such as one a Dynamic Page's `dependencies()` returns for one request, has no

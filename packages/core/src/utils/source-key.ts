@@ -284,10 +284,17 @@ export class SourceKeys {
 		}
 	}
 
+	/**
+	 * @remarks
+	 * A sealed start compares a file's real path with the root as named, not with the root's real path: reading that
+	 * would read outside the build, and a path outside the root there names a package file, which keeps its package key.
+	 */
 	private keyAbsolute(absolute: string): string | undefined {
 		const projectPath = toProjectPath(this.rootDir, absolute);
 		if (this.sealed && projectPath !== undefined) return this.sealed.paths[projectPath] ?? projectPath;
-		const file = describeSourceFile(this.realRoot(), absolute);
+		const file = this.sealed
+			? describeSourceFile(this.rootDir, absolute, true)
+			: describeSourceFile(this.realRoot(), absolute);
 		if (file?.packageId && file.packageDir) this.recordPackage(file.packageId, file.packageDir);
 		if (file && projectPath !== undefined && file.key !== projectPath) this.keysByPath.set(projectPath, file.key);
 		return file?.key;
@@ -306,9 +313,15 @@ function toProjectPath(rootDir: string, absolute: string): string | undefined {
 	return relative !== '' && !relative.split('/').includes('node_modules') ? relative : undefined;
 }
 
-function describeSourceFile(realRoot: string, absolute: string): SourceFile | undefined {
+/**
+ * @param root - The root's real path, or the root as named, which a sealed start compares against.
+ * @param asNamed - Whether `root` is the root as named: a file is then in it by its real path or by `absolute`, so a
+ * file under `node_modules` there keeps the key it has when `root` is real.
+ */
+function describeSourceFile(root: string, absolute: string, asNamed = false): SourceFile | undefined {
 	const realFile = toRealPath(absolute);
-	const relative = isPathInside(realFile, realRoot) ? path.relative(realRoot, realFile) : undefined;
+	const inRoot = (asNamed ? [realFile, absolute] : [realFile]).find((file) => isPathInside(file, root));
+	const relative = inRoot === undefined ? undefined : path.relative(root, inRoot);
 	if (relative !== undefined && !relative.split('/').includes('node_modules')) return { key: relative };
 	const packageDir = findPackageRoot(realFile);
 	if (packageDir === undefined) return relative === undefined ? undefined : { key: relative };

@@ -355,15 +355,14 @@ describe('ServerRequestPipeline endpoint files', () => {
 	])('uses the restored browser build for $name', async ({ url, status, text }) => {
 		vi.stubEnv('NODE_ENV', 'production');
 		vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
-		const ecoPath = JSON.stringify(path.fromFileUrl(new URL('../../../eco/eco.ts', import.meta.url)));
 		const explicitPage = eco.page({ integration: 'string', render: () => '<p>Explicit Route</p>' });
 		const app = await createEndpointApp(
 			{
-				'dynamic.string.ts': `import { eco } from ${ecoPath};
+				'dynamic.string.ts': `import { eco } from '@ecopages/core';
 					export default eco.page({ cache: 'dynamic', render: () => '<p>Dynamic Page</p>' });`,
-				'404.string.ts': `import { eco } from ${ecoPath};
+				'404.string.ts': `import { eco } from '@ecopages/core';
 					export default eco.page({ render: () => '<p>Custom not found</p>' });`,
-				'broken.string.ts': `import { eco } from ${ecoPath};
+				'broken.string.ts': `import { eco } from '@ecopages/core';
 					export default eco.page({ render: () => { throw new Error('test failure'); } });`,
 			},
 			{
@@ -383,10 +382,11 @@ describe('ServerRequestPipeline endpoint files', () => {
 		ledger.clearBuildOutputs();
 		await restoreProductionBrowserBuild(app.appConfig, { seal: true });
 
+		vi.unstubAllEnvs();
 		const response = await app.fetch(url);
 		const html = await response.text();
 
-		assert.equal(response.status, status);
+		assert.equal(response.status, status, html);
 		assert.ok(html.includes(text), html);
 		assert.deepEqual(html.match(/<meta name="eco-browser-build"[^>]*>/g), [
 			`<meta name="eco-browser-build" content="${contentHash('')}">`,

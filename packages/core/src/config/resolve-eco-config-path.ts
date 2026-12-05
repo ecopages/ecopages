@@ -103,7 +103,7 @@ export function namesConfigFile(configFile: string, cwd: string, config: string 
 
 /**
  * Whether `named`, resolved against `cwd`, names a config of `graph`: its own `eco.config.mjs`, which the CLI and
- * in-graph loaders pass, the source config it was built from, or a path of that config the build recorded.
+ * in-graph loaders pass, also as `ecopages start` named it ({@link ServerGraph.deployment}), the source config it was built from, or a path of that config the build recorded.
  *
  * @remarks
  * The paths are compared as written, never by reading a file: a production start passes the graph's own config, and
@@ -114,8 +114,11 @@ export function namesConfigFile(configFile: string, cwd: string, config: string 
 export function namesGraphConfig(named: string, cwd: string, graph: ServerGraph): boolean {
 	if (!graph.sourceConfig) return true;
 	const resolved = path.resolve(cwd, named);
+	const launched =
+		graph.deployment && path.join(graph.deployment.distDir, SERVER_BUNDLE_DIR, EMITTED_ECO_CONFIG_FILENAME);
 	return [
 		path.join(graph.dir, EMITTED_ECO_CONFIG_FILENAME),
+		launched,
 		graph.sourceConfig,
 		...(graph.sourceConfigAliases ?? []),
 	].includes(resolved);

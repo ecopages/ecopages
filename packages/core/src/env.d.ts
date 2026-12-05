@@ -4,6 +4,10 @@ interface EcopagesEnv {
 	ECOPAGES_BENCH_VERBOSE?: string;
 	ECOPAGES_CONFIG_FILE?: string;
 	ECOPAGES_DEBUG?: string;
+	/** Set by `ecopages start`: the absolute build output directory it runs, as it named it. */
+	ECOPAGES_DEPLOY_DIST_DIR?: string;
+	/** Set by `ecopages start`: the absolute folder it runs the build from, the app root of the deploy. */
+	ECOPAGES_DEPLOY_ROOT?: string;
 	ECOPAGES_DEV_PREWARM_STATIC_ROUTES_PARALLELISM?: string;
 	ECOPAGES_DEV_RESTART_REASON?: string;
 	ECOPAGES_DEV_TOOLBAR?: string;

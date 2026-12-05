@@ -1,5 +1,6 @@
-import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:net';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRecordingFileSystem, fileSystem, installFileSystem, nodeFs } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -343,6 +344,53 @@ function readBuildRenders(distDir: string): Record<string, string> {
 	);
 }
 
+/** A port no server listens on now. */
+async function freePort(): Promise<number> {
+	const server = createServer();
+	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+	const address = server.address();
+	await new Promise<void>((resolve) => server.close(() => resolve()));
+	if (typeof address !== 'object' || address === null) throw new Error('No port to listen on.');
+	return address.port;
+}
+
+/**
+ * Runs `ecopages start` with `args` in `appDir`, answers `requests` with it, and stops it.
+ *
+ * @throws With the server's output when it does not answer within the deadline.
+ */
+async function fetchCliStart(appDir: string, args: readonly string[], requests: readonly string[]) {
+	const port = await freePort();
+	const server = spawn(process.execPath, [cliPath, 'start', '--port', String(port), ...args], {
+		cwd: appDir,
+		env: { ...process.env, VITEST: '', NODE_ENV: 'production' },
+	});
+	let output = '';
+	server.stdout.on('data', (chunk) => (output += chunk));
+	server.stderr.on('data', (chunk) => (output += chunk));
+	try {
+		await vi
+			.waitFor(
+				async () => {
+					if (server.exitCode !== null) throw new Error('ecopages start exited');
+					await fetch(`http://localhost:${port}/`);
+				},
+				{ timeout: 30_000, interval: 200 },
+			)
+			.catch((error: unknown) => {
+				throw new Error(`ecopages start did not answer:\n${output}`, { cause: error });
+			});
+		const answered: Record<string, string> = {};
+		for (const request of requests) {
+			const response = await fetch(`http://localhost:${port}${request}`);
+			answered[request] = `${response.status} ${await response.text()}`;
+		}
+		return answered;
+	} finally {
+		server.kill();
+	}
+}
+
 describe.each<Layout>([
 	{ srcDir: 'src', configFile: 'eco.config.ts' },
 	{ srcDir: '.', configFile: 'eco.config.ts' },
@@ -425,4 +473,18 @@ describe.each<Layout>([
 		expect(reordered).toHaveLength(1);
 		expect(reordered).not.toEqual(stylesheetLinks(built['/']));
 	});
+
+	it.runIf(layout.srcDir === 'src' && layout.configFile === 'eco.config.ts')(
+		'starts through the CLI from a dist that links to a folder of another name',
+		async () => {
+			const built = readBuildRenders(path.join(appDir, 'dist'));
+			renameSync(path.join(appDir, 'dist'), path.join(appDir, 'release'));
+			symlinkSync('release', path.join(appDir, 'dist'), 'dir');
+
+			const served = await fetchCliStart(appDir, ['--dist-dir', 'dist'], Object.keys(pages));
+
+			expect(served).toEqual(built);
+		},
+		60_000,
+	);
 });

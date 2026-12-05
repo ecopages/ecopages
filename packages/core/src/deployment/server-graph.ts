@@ -1,6 +1,8 @@
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
+import { getEcopagesEnv } from '../env.ts';
+import { SERVER_BUNDLE_DIR } from '../utils/resolve-entry-file.ts';
 
 /**
  * The emitted server graph an app runs from, as the graph records it about itself.
@@ -30,7 +32,20 @@ export type ServerGraph = {
 	 * A config is checked against these paths as written, so a start never reads the source config to compare.
 	 */
 	sourceConfigAliases?: readonly string[];
+	/**
+	 * The app root and build output directory `ecopages start` ran the graph from, as it named them, when it ran this
+	 * graph ({@link launchedDeployment}).
+	 *
+	 * @remarks
+	 * Node names a module by its real path, so through a `dist` that links to a folder of another name the graph's
+	 * own directory names neither: the deploy is found from what the launcher resolved, not inferred from the
+	 * configured `distDir`.
+	 */
+	deployment?: ServerGraphDeployment;
 };
+
+/** Absolute paths of the app root and build output directory of a deploy, as `ecopages start` named them. */
+export type ServerGraphDeployment = { rootDir: string; distDir: string };
 
 /**
  * Where a graph-local module finds its graph, as the module computes it from its own URL.
@@ -55,7 +70,27 @@ export function serverGraphAt(location: ServerGraphLocation): ServerGraph {
 		dir,
 		sourceConfig: location.sourceConfig === undefined ? undefined : path.resolve(dir, location.sourceConfig),
 		sourceConfigAliases: (location.sourceConfigAliases ?? []).map((alias) => path.resolve(dir, alias)),
+		deployment: launchedDeployment(dir),
 	};
+}
+
+/**
+ * The deploy `ecopages start` announced (`ECOPAGES_DEPLOY_ROOT`, `ECOPAGES_DEPLOY_DIST_DIR`), when its server folder
+ * is the graph in `dir`.
+ *
+ * @remarks
+ * The variables reach every process the start spawns, so a graph takes them only when the server folder of the
+ * announced output directory is the graph's own folder, compared by real path. That reads only inside the build.
+ */
+function launchedDeployment(dir: string): ServerGraphDeployment | undefined {
+	const rootDir = getEcopagesEnv('ECOPAGES_DEPLOY_ROOT');
+	const distDir = getEcopagesEnv('ECOPAGES_DEPLOY_DIST_DIR');
+	if (!rootDir || !distDir) return undefined;
+	const serverDir = path.join(distDir, SERVER_BUNDLE_DIR);
+	if (!fileSystem.exists(serverDir) || !fileSystem.exists(dir)) return undefined;
+	return fileSystem.realpath(serverDir) === fileSystem.realpath(dir)
+		? { rootDir: path.resolve(rootDir), distDir: path.resolve(distDir) }
+		: undefined;
 }
 
 /**

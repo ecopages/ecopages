@@ -124,7 +124,9 @@ const LAUNCH_PLAN_MODES = new Set(['preview', 'start', 'types']);
  *
  * An explicit `--config` or `ECOPAGES_CONFIG_FILE` reaches a `start` app unchanged and need not exist: the graph
  * accepts the source config it was built from, or its own `eco.config.mjs`, and fails naming both on any other.
- * Without one, `ECOPAGES_CONFIG_FILE` is pinned to the emitted config.
+ * Without one, `ECOPAGES_CONFIG_FILE` is pinned to the emitted config. `ECOPAGES_DEPLOY_ROOT` and
+ * `ECOPAGES_DEPLOY_DIST_DIR` name the working directory and the output directory as resolved here, so the app finds
+ * its deploy even through a `dist` that links to a folder of another name, where Node names the graph by that folder.
  *
  * In `start` mode, the server bundle of one build output directory is used
  * directly: `options.distDir` names it, otherwise the only directory below the
@@ -178,6 +180,12 @@ export async function createLaunchPlan(args, options, entryFile, launchMode = 's
 			envOverrides.ECOPAGES_CONFIG_FILE = runtimeConfigFile;
 			env.ECOPAGES_CONFIG_FILE = runtimeConfigFile;
 		}
+		const deployment = {
+			ECOPAGES_DEPLOY_ROOT: path.cwd(),
+			ECOPAGES_DEPLOY_DIST_DIR: path.resolve(path.cwd(), distDir),
+		};
+		Object.assign(envOverrides, deployment);
+		Object.assign(env, deployment);
 		if (runtime === 'node') {
 			return {
 				runtime,

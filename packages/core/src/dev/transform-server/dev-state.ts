@@ -17,6 +17,18 @@ export function canonicalPath(filePath: string): string {
 }
 
 /**
+ * The input a compile records for a plugin that provided one of its modules.
+ *
+ * @remarks
+ * Such a module reads the plugin's data, not only a file the compile records: `ecopages:images` exports a snapshot
+ * of the image map, and a content collection resolves to a file the content Processor generates outside the watched
+ * folders. The `\0` prefix keeps the key apart from every canonical file path.
+ */
+export function pluginInput(plugin: string): string {
+	return `\0plugin:${plugin}`;
+}
+
+/**
  * The one generation of the dev server's browser state: it moves on every file change, Integration setup, install
  * change and full invalidation.
  *
@@ -45,6 +57,15 @@ export class DevState {
 		this.changedAt.set(canonicalPath(filePath), this.current);
 	}
 
+	/**
+	 * Records that the data behind the modules a plugin provides changed, as a Processor's does when it handles a
+	 * change, so work that read one of them is redone.
+	 */
+	pluginChanged(plugin: string): void {
+		this.current += 1;
+		this.changedAt.set(pluginInput(plugin), this.current);
+	}
+
 	/** Moves past every earlier piece of work, as an install change or an Integration setup does. */
 	reset(): void {
 		this.current += 1;
@@ -52,7 +73,10 @@ export class DevState {
 		this.changedAt.clear();
 	}
 
-	/** Whether work started in `startedAt` that read `inputs`, as canonical paths, is still current. */
+	/**
+	 * Whether work started in `startedAt` that read `inputs`, as canonical paths and {@link pluginInput} keys, is
+	 * still current.
+	 */
 	isCurrent(startedAt: number, inputs: readonly string[]): boolean {
 		return startedAt >= this.lastReset && inputs.every((input) => (this.changedAt.get(input) ?? 0) <= startedAt);
 	}

@@ -368,7 +368,11 @@ describe('BrowserModuleGraph under a file deleted while it is read', () => {
 		const graph = new BrowserModuleGraph({
 			projectRoot: rootDir,
 			state,
-			compileModule: async (modulePath) => ({ code: 'export const count = 1;\n', inputs: [modulePath] }),
+			compileModule: async (modulePath) => ({
+				code: 'export const count = 1;\n',
+				inputs: [modulePath],
+				plugins: [],
+			}),
 			compileStylesheet: async () => ({ code: '' }),
 			isStylesheet: () => false,
 		});
@@ -396,7 +400,7 @@ describe('BrowserModuleGraph.evict', () => {
 			state: new DevState(),
 			compileModule: async (modulePath) => {
 				compiles.push(modulePath);
-				return { code: 'export const count = 1;\n', inputs: [modulePath] };
+				return { code: 'export const count = 1;\n', inputs: [modulePath], plugins: [] };
 			},
 			compileStylesheet: async () => ({ code: '' }),
 			isStylesheet: () => false,

@@ -5,7 +5,14 @@ import { matchRoleSuffix } from '../../utils/file-roles.ts';
 import { readBrowserImports } from './dev-transform-import-rewriter.ts';
 import type { CompiledDevModule } from './dev-transform-bundler.ts';
 import { resolveImporterDir } from './dev-transform-vendor-registry.ts';
-import { canonicalPath, FRESHNESS_ROUNDS, hashIfExists, yieldToEventLoop, type DevState } from './dev-state.ts';
+import {
+	canonicalPath,
+	FRESHNESS_ROUNDS,
+	hashIfExists,
+	pluginInput,
+	yieldToEventLoop,
+	type DevState,
+} from './dev-state.ts';
 
 /** A bare specifier and the directory an importer resolved it from, as the vendor registry stores them. */
 export type BrowserGraphEntrySource = {
@@ -25,7 +32,10 @@ export type BrowserModule = {
 	startedAt: number;
 	/** The source's hash when the compile started, or `undefined` when the file did not exist. */
 	sourceHash: string | undefined;
-	/** The canonical paths of the module, of every file its compile read, and of every file an unresolved import would. */
+	/**
+	 * The canonical paths of the module, of every file its compile read, and of every file an unresolved import would,
+	 * and a {@link pluginInput} key for each plugin that provided a module the compile inlined.
+	 */
 	inputs: readonly string[];
 	/** The compile, absent for a missing module and for one that failed. */
 	compiled?: CompiledDevModule;
@@ -193,14 +203,18 @@ export class BrowserModuleGraph {
 		try {
 			if (this.options.isStylesheet(resolved)) {
 				const { code } = await this.options.compileStylesheet(resolved);
-				return { ...empty, sourceHash, compiled: { code, inputs: [resolved] } };
+				return { ...empty, sourceHash, compiled: { code, inputs: [resolved], plugins: [] } };
 			}
 			const compiled = await this.options.compileModule(resolved, variant, `${startedAt}:${sourceHash}`);
 			const { entrySources, children, unresolved } = this.readImports(resolved, compiled.code);
 			return {
 				startedAt,
 				sourceHash,
-				inputs: [own, ...[...compiled.inputs.slice(1), ...unresolved].map(canonicalPath)],
+				inputs: [
+					own,
+					...[...compiled.inputs.slice(1), ...unresolved].map(canonicalPath),
+					...compiled.plugins.map(pluginInput),
+				],
 				compiled,
 				entrySources,
 				children,

@@ -79,6 +79,7 @@ test('serves a content entry created while the dev server runs, and lists it on 
 			'A post written after the dev server started.',
 		);
 		await gotoPathSimple(page, '/posts/first-post');
+		await expectHydrated(page.getByTestId('post-content-first-post'));
 		await expect(page.getByTestId('post-link-created-post')).toBeVisible();
 	} finally {
 		fs.rmSync(createdFile, { force: true });

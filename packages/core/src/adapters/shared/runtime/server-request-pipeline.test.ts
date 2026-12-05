@@ -408,6 +408,21 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.deepEqual(await response.json(), { added: true });
 	});
 
+	test('keeps the previous registry when a route refresh fails its scan', async () => {
+		const app = await createEndpointApp({
+			'health.api.ts': `import { defineGet } from ${helpersPath};
+				export const GET = defineGet({ handler: ({ response }) => response.json({ ok: true }) });`,
+		});
+		vi.spyOn(RouteRegistry.prototype, 'init').mockRejectedValueOnce(new Error('scan failed'));
+		const onError = vi.fn();
+
+		await app.pipeline.createWatchRefreshCallback({ staticRoutes: [], apiHandlers: [], onError })();
+
+		assert.equal(onError.mock.calls.length, 1);
+		const response = await app.fetch('/health');
+		assert.equal(response.status, 200);
+	});
+
 	test('passes the Template Route params, with a catch-all as an array', async () => {
 		const echoParams = `import { defineGet } from ${helpersPath};
 			export const GET = defineGet({ handler: ({ params, response }) => response.json(params) });`;

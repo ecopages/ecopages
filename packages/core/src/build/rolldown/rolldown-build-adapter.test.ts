@@ -556,8 +556,9 @@ describe('RolldownBuildAdapter', () => {
 			],
 			{ encoding: 'utf8' },
 		);
-		expect(stack).toContain('package:@acme/ui@1.0.0/src/card.ts:2');
-		expect(stack).toContain(`${local}:3`);
+		const frames = stack.replaceAll('\\', '/');
+		expect(frames).toContain('package:@acme/ui@1.0.0/src/card.ts:2');
+		expect(frames).toContain(`${local}:3`);
 	});
 
 	test('preserveModules writes every module flat in outdir, so nested modules resolve externals and serverFiles', async () => {

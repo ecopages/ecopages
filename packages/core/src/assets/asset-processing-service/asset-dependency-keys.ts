@@ -82,7 +82,9 @@ function getSourceSignature(dep: AssetDefinition, keys: SourceKeys): string[] {
  * `bundleOptions` field, with each plugin as its name and `cacheKey`. `NODE_ENV` and plugin objects are left
  * out, so a plugin factory that captures an option which changes its output must set `cacheKey`.
  * `attributes` (hashed) and `inline` join the key so dedupe and cache reuse do not collapse declarations that
- * would emit different tags or files. `name` only names output files and is left out.
+ * would emit different tags or files. `fromPackage` joins it too: a stylesheet a package import named is never
+ * bundled into a Page stylesheet, so a list holding it packages differently from one that declares the same file.
+ * `name` only names output files and is left out.
  *
  * A file is keyed by its `sourceKey`, or else by the key `keys` makes for its path; bundled sources are keyed the
  * same way. A node-module script keys by its package path, so, like a source key, the key survives moving the
@@ -107,6 +109,10 @@ export function getAssetDependencyKey(dep: AssetDefinition, keys: SourceKeys): s
 
 	if ('packageRole' in dep && dep.packageRole) {
 		parts.push(`package:${dep.packageRole}`);
+	}
+
+	if ('fromPackage' in dep && dep.fromPackage) {
+		parts.push(`from:${dep.fromPackage}`);
 	}
 
 	if ((dep.kind === 'script' || dep.kind === 'stylesheet') && dep.attributes) {

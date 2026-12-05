@@ -20,6 +20,8 @@ const pages = {
 	'/card': 'card.html',
 	'/guide/intro': 'guide/intro.html',
 	'/chain': 'chain.html',
+	'/package-declared': 'package-declared.html',
+	'/package-imported': 'package-imported.html',
 };
 
 /** The Dynamic Pages of the fixture, which the build does not export, so start renders what no file holds. */
@@ -112,6 +114,20 @@ const sources: Record<string, string> = {
 		'export const Card = eco.component({ dependencies: { stylesheets: [\'./card.css\'] }, render: () => <p class="card">card</p> });',
 	].join('\n'),
 	'src/shared/components/card.css': '.card { color: purple; }\n',
+	'src/pages/package-declared.tsx': [
+		"import { eco } from '@ecopages/core';",
+		"export default eco.page({ dependencies: () => ({ stylesheets: ['../styles/alpha.css', '../../node_modules/prosemirror-gapcursor/style/gapcursor.css'] }), render: () => <main>declared</main> });",
+	].join('\n'),
+	'src/pages/package-imported.tsx': [
+		"import { eco } from '@ecopages/core';",
+		"import { GapNote } from '../shared/gap-note.tsx';",
+		"export default eco.page({ dependencies: () => ({ stylesheets: ['../styles/alpha.css'], components: [GapNote] }), render: () => <main>{GapNote({})}</main> });",
+	].join('\n'),
+	'src/shared/gap-note.tsx': [
+		"import 'prosemirror-gapcursor/style/gapcursor.css';",
+		"import { eco } from '@ecopages/core';",
+		'export const GapNote = eco.component({ render: () => <p class="gap">gap</p> });',
+	].join('\n'),
 	'src/shared/guide/intro.tsx': [
 		"import { eco } from '@ecopages/core';",
 		"export default eco.page({ dependencies: { stylesheets: ['../../styles/alpha.css'] }, render: () => <main>guide</main> });",
@@ -300,6 +316,14 @@ describe.each([{ srcDir: 'src' }, { srcDir: '.' }])(
 			const html = fileSystem.readFileSync(path.join(appDir, 'dist/client/index.html'));
 
 			expect(stylesheetLinks(html)).toHaveLength(1);
+		});
+
+		it('bundles a package stylesheet a Page declares, and not the same one a Component imports', () => {
+			const links = (file: string) =>
+				stylesheetLinks(fileSystem.readFileSync(path.join(appDir, 'dist/client', file)));
+
+			expect(links('package-declared.html')).toHaveLength(1);
+			expect(links('package-imported.html')).toHaveLength(2);
 		});
 
 		it('renders exactly what the build rendered, with the source tree present, with it removed, and from a copied dist', async () => {

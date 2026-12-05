@@ -98,14 +98,17 @@ test('the core modules are in their own Ecopages package chunk', () => {
 	]);
 });
 
-test('a runtime module that one entry imports is outside the entry chunk', () => {
-	const routerChunks = Object.values(result.outputGraph).filter((chunk) =>
-		chunk.modules.some((file) => isPathInside(file, workspaceRouter)),
-	);
+test('the Layout-only browser-router package stays in a non-entry vendor chunk', () => {
+	const chunks = Object.values(result.outputGraph);
+	const routerChunks = chunks.filter((chunk) => chunk.modules.some((file) => isPathInside(file, workspaceRouter)));
 	expect(routerChunks.map((chunk) => path.basename(chunk.fileName))).toEqual([
 		expect.stringMatching(/^vendor-ecopages-browser-router-.+\.js$/u),
 	]);
 	expect(routerChunks.map((chunk) => chunk.isEntry)).toEqual([false]);
+	const importingEntries = chunks.filter(
+		(chunk) => chunk.isEntry && routerChunks.some((routerChunk) => chunk.imports.includes(routerChunk.fileName)),
+	);
+	expect(importingEntries.map((chunk) => chunk.facadeModuleId)).toEqual([path.join(root, 'base-layout.script.ts')]);
 });
 
 test('a production build drops React hydration timing', async () => {

@@ -1,4 +1,5 @@
 ---
+'@ecopages/browser-router': minor
 '@ecopages/core': minor
 '@ecopages/dev-toolbar': minor
 '@ecopages/react-router': minor
@@ -13,3 +14,5 @@ The HMR client and the Dev Toolbar load from `/assets/vendors/` and share core's
 `getEcoNavigationRuntime()` from `@ecopages/core/client` now takes no arguments and returns the shared navigation coordinator for the document. Use `registerRerunScript(id, callback)` from the same subpath to register a callback for a matching `data-eco-rerun` script. It returns an unregister function. These APIs replace `window.__ECO_PAGES__.navigation` and `window.__ECO_PAGES__.rerunScripts`.
 
 Use `isHmrConnected()` from `@ecopages/core/client` to check the HMR connection. Integrations and custom navigation runtimes can publish the active Page module for HMR with `setActivePageModule(url)` and clear it with `setActivePageModule(undefined)`.
+
+Call `createRouter()` from `@ecopages/browser-router/client` to get the document's active router. This replaces `window.__ecopages_browser_router__`.

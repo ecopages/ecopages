@@ -53,7 +53,6 @@ export type NavigationTelemetrySnapshot = {
 };
 
 type NavigationTelemetryWindow = Window & {
-	__ecopages_browser_router__?: unknown;
 	__ECO_DEV_NAV_TELEMETRY__?: NavigationTelemetryApi;
 	__ECO_DEV_NAV_TELEMETRY_RUNTIME__?: NavigationTelemetryRuntime;
 };
@@ -82,15 +81,9 @@ function createEntryId(): string {
 	return `nav-${nextEntryId}`;
 }
 
-function getNavigationOwner(): string | undefined {
+function getNavigationOwner(): string {
 	const owner = getEcoNavigationRuntime().getOwnerState().owner;
-	if (owner !== 'none') {
-		return owner;
-	}
-	if ((window as NavigationTelemetryWindow).__ecopages_browser_router__) {
-		return 'browser-router';
-	}
-	return 'full-document';
+	return owner === 'none' ? 'full-document' : owner;
 }
 
 function readHydrationMs(): number | undefined {

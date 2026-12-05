@@ -3,7 +3,14 @@ import routerDocs from '../../../apps/docs/src/content/docs/ecosystem/browser-ro
 import { describe, expect, it, vi } from 'vitest';
 import { getEcoNavigationRuntime } from '@ecopages/core/client';
 import { createRouter, EcoRouter } from '../src/client/eco-router';
-import { htmlFetchResponse, installEcoRouterTestHooks, type EcoRouterTestFixtures } from './eco-router.harness';
+import {
+	clickWithNavigation,
+	createLink,
+	htmlFetchResponse,
+	installEcoRouterTestHooks,
+	nextFrame,
+	type EcoRouterTestFixtures,
+} from './eco-router.harness';
 
 describe('EcoRouter', () => {
 	const fixtures: EcoRouterTestFixtures = {
@@ -14,12 +21,79 @@ describe('EcoRouter', () => {
 	installEcoRouterTestHooks(fixtures);
 
 	describe('Initialization', () => {
-		it('should reuse the active router instance across repeated createRouter calls', () => {
-			const firstRouter = createRouter();
-			const secondRouter = createRouter();
+		it('reuses the active router and ignores options from later calls', async () => {
+			const firstReload = vi.fn();
+			const secondReload = vi.fn();
+			fixtures.router = createRouter({ reloadDocument: firstReload });
+			const secondRouter = createRouter({ reloadDocument: secondReload });
 
+			expect(secondRouter).toBe(fixtures.router);
+			await secondRouter.navigate('https://example.test/');
+			expect(firstReload).toHaveBeenCalledWith('https://example.test/');
+			expect(secondReload).not.toHaveBeenCalled();
+		});
+
+		it('creates a new active router after stopping the previous one', () => {
+			const firstRouter = createRouter();
+			firstRouter.stop();
+
+			fixtures.router = createRouter();
+
+			expect(fixtures.router).not.toBe(firstRouter);
+			expect(createRouter()).toBe(fixtures.router);
+		});
+
+		it('keeps the active router off window', () => {
+			const ownPropertiesBefore = Object.getOwnPropertyNames(window);
+
+			fixtures.router = createRouter();
+
+			const ownPropertiesAfter = Object.getOwnPropertyNames(window);
+			expect(ownPropertiesBefore).not.toContain('__ecopages_browser_router__');
+			expect(ownPropertiesAfter.filter((name) => !ownPropertiesBefore.includes(name))).not.toContain(
+				'__ecopages_browser_router__',
+			);
+		});
+
+		it('shares one router between two Layout scripts and navigates once per click', async () => {
+			const { router: firstRouter } = await import('./fixtures/base-layout.script.ts');
 			fixtures.router = firstRouter;
-			expect(secondRouter).toBe(firstRouter);
+			const { router: secondRouter } = await import('./fixtures/nested-layout.script.ts');
+			await nextFrame();
+			const pageLoad = vi.fn();
+			document.addEventListener('eco:page-load', pageLoad);
+			try {
+				expect(secondRouter).toBe(firstRouter);
+				await clickWithNavigation(createLink({ href: '/shared-layout-navigation' }));
+				await nextFrame();
+
+				expect(window.location.pathname).toBe('/shared-layout-navigation');
+				expect(fixtures.fetchSpy).toHaveBeenCalledTimes(1);
+				expect(pageLoad).toHaveBeenCalledTimes(1);
+			} finally {
+				document.removeEventListener('eco:page-load', pageLoad);
+				if (secondRouter !== firstRouter) secondRouter.stop();
+			}
+		});
+
+		it('keeps one router when a Layout script runs again', async () => {
+			const url = new URL('./fixtures/base-layout.script.ts', import.meta.url);
+			url.searchParams.set('__eco_rerun', '1');
+			const layout: typeof import('./fixtures/base-layout.script.ts') = await import(/* @vite-ignore */ url.href);
+			fixtures.router = layout.router;
+			await nextFrame();
+			const dispatch = vi.spyOn(document, 'dispatchEvent');
+
+			url.searchParams.set('__eco_rerun', '2');
+			const rerun: typeof layout = await import(/* @vite-ignore */ url.href);
+			try {
+				await nextFrame();
+				expect(rerun).not.toBe(layout);
+				expect(rerun.router).toBe(layout.router);
+				expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'eco:page-load' }));
+			} finally {
+				if (rerun.router !== layout.router) rerun.router.stop();
+			}
 		});
 
 		it('should register and clean up browser-router navigation through the coordinator', () => {

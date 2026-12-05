@@ -138,6 +138,15 @@ describe('navigation telemetry', () => {
 		expect(readNavigationTelemetrySnapshot(doc)?.history[0]?.navigationOwner).toBe('react-router');
 	});
 
+	it('records a full document load when the coordinator has no owner, even with a window router', () => {
+		Object.assign(window, { __ecopages_browser_router__: {} });
+		const { doc } = createDocumentHarness();
+
+		const api = initNavigationTelemetry(doc);
+
+		expect(api.getSnapshot().history[0]?.navigationOwner).toBe('full-document');
+	});
+
 	it('records the hydration duration reported by the core Browser Runtime', async () => {
 		const { reportHydrationDuration } = await import('@ecopages/core/client');
 		reportHydrationDuration(12.6);

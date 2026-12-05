@@ -15,6 +15,7 @@ sources:
   - packages/core/src/build/rolldown/ecopages-packages.ts
   - packages/core/src/build/rolldown/one-ecopages-package-plugin.ts
   - packages/core/src/assets/browser-runtime-chunks.build.test.ts
+  - packages/core/src/build/browser-runtime-modules.test-support.ts
   - packages/core/src/build/rolldown/ssr-script-entries-plugin.ts
   - packages/core/src/build/rolldown/file-role-grammar-plugin.ts
   - packages/core/src/utils/file-roles.ts
@@ -220,6 +221,8 @@ Every entry uses the app-wide defaults for `minify` and `treeshaking` (both on),
 `BuildOptions.packageChunks` puts each published Ecopages package's non-entry modules with native JavaScript and TypeScript extensions into its own `vendor-ecopages-<name>-[hash].js` chunk, even when only one entry imports them. Package ownership comes from the nearest named manifest, including for workspace links. The build fails if it reaches two roots of the same published Ecopages package and reports both roots and their importers. A workspace link and its real path count as one root.
 
 Each Page that loads one of these modules evaluates every captured module in that package's chunk. Keep top-level work in those modules to defining functions, classes and state. The browser build test checks the generated chunks for top-level statements other than imports, exports and declarations. Keep each Browser Runtime module internal. Its package's public subpath can re-export functions from it. Keep the module itself out of build entries, package scripts and direct targets of package exports, so a navigation re-run can re-evaluate the script while sharing the same Browser Runtime module.
+
+The browser build fixture imports `@ecopages/browser-router/client` from one Layout's Browser Script. The test checks that `active-router.ts` still lands in the shared `vendor-ecopages-browser-router` chunk.
 
 The build test checks that core's HMR session appears in one non-entry chunk and that a production build of React Page hydration drops the hydration clock read and report call.
 

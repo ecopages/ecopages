@@ -13,7 +13,9 @@ sources:
 
 `@ecopages/browser-router` is the client navigation runtime for MPA-style pages (server-rendered HTML, Lit, vanilla JS, React islands). It intercepts same-origin links and GET form submissions, fetches the next document and morphs its body into the live one. It does not own the pipeline: fetching, head reconciliation, script activation, view transitions and lifecycle events live in `packages/core/src/router/client/` and are shared with [React router](/dev/react-router). Browser-router supplies the page swap (`morphBody`), the prefetch cache policy and the document-level options. Ownership, handoff and transactions are covered in [Navigation](/dev/navigation); this page covers what the router does with them.
 
-`createRouter()` stores one `EcoRouter` on `window.__ecopages_browser_router__` and returns it on every later call, so a layout script re-run through `data-eco-rerun` does not register a second set of listeners. `start()` records the server head (`recordServerHead`), so a navigation removes only head elements a server render put there and keeps what scripts insert at runtime ([Navigation](/dev/navigation)), then registers the router with the navigation coordinator as owner `browser-router`, with `navigate`, `handoffNavigation`, `reloadCurrentPage`, `cleanupBeforeHandoff`, `enableReloadStatePreservation` and its `persistAttribute`.
+`createRouter()` starts one `EcoRouter` per document. The internal Browser Runtime module `client/active-router.ts` holds the instance, so each Layout's Browser Script shares it, including when navigation re-runs a script with `?__eco_rerun=N`. Later calls ignore new options. `stop()` on the active router clears the instance so the next call can start a new one.
+
+`start()` records the server head (`recordServerHead`) so navigation keeps the elements that scripts insert at runtime. It then registers the router with the navigation coordinator as owner `browser-router`, with `navigate`, `handoffNavigation`, `reloadCurrentPage`, `cleanupBeforeHandoff`, `enableReloadStatePreservation` and its `persistAttribute`. See [Navigation](/dev/navigation).
 
 ```mermaid
 flowchart TD

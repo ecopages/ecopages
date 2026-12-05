@@ -30,7 +30,7 @@ function resolveReadFileCandidate(relPath: string, sourcePath: string, absWorkin
  *
  * @throws When `access` denies an existing file, with `purpose` saying what wanted it.
  */
-export function authorizeRead(file: string, access: DevTransformFileAccess | undefined, purpose: string): () => string {
+function authorizeRead(file: string, access: DevTransformFileAccess | undefined, purpose: string): () => string {
 	const authorized = access?.authorize(file);
 	if (!access || (authorized === undefined && !fileSystem.exists(file))) return () => fileSystem.readFileSync(file);
 	if (authorized === undefined) {

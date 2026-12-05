@@ -17,7 +17,7 @@ import type {
 import { parseModuleSource } from '@ecopages/core/build';
 import { classifyClientGraphModule } from './module-classification.ts';
 import { transformClientGraphModule } from './boundary-plugin-transform.ts';
-import { authorizeRead, inlineReadFileSyncCalls } from './boundary-plugin-read-file-inline.ts';
+import { inlineReadFileSyncCalls } from './boundary-plugin-read-file-inline.ts';
 import { resolveLocalModulePath, scanForeignJsxReach, toRealPath, type ForeignJsxReach } from './foreign-jsx-reach.ts';
 import {
 	isReactBoundaryVariant,
@@ -81,7 +81,14 @@ type ClientGraphBoundaryOptions = {
 	absWorkingDir?: string;
 	entrypoint?: ClientGraphBoundaryEntry;
 	groupedEntrypoints?: readonly ClientGraphBoundaryEntry[];
-	/** The dev server's access policy, in a dev compile, through which every module and inlined file is read. */
+	/**
+	 * The dev server's access policy, in a dev compile, through which every file an `fs.readFileSync` call inlines is
+	 * read.
+	 *
+	 * @remarks
+	 * Only inlined files: their bytes reach the browser module. The modules the boundary reads are the ones the build
+	 * compiles, a Processor's generated module in the work folder included, which the policy does not serve.
+	 */
 	access?: DevTransformFileAccess;
 };
 
@@ -146,10 +153,9 @@ function readBoundaryModule(
 	filePath: string,
 	{ absWorkingDir, access }: Pick<NormalizedClientGraphBoundaryOptions, 'absWorkingDir' | 'access'>,
 ): PlannedModule | undefined {
-	const read = authorizeRead(filePath, access, 'The React client graph reads');
 	let source: string;
 	try {
-		source = read();
+		source = fileSystem.readFileSync(filePath);
 	} catch {
 		return undefined;
 	}

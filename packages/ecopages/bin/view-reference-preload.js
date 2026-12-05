@@ -1,8 +1,6 @@
 import { path } from '@ecopages/file-system/path';
 import { loadEcoPagesUserConfig } from '@ecopages/core/config';
 import { fileSystem } from '@ecopages/file-system';
-import { spawnSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
 import {
 	collectViewIntegrations,
 	findViewOwner,
@@ -10,7 +8,8 @@ import {
 	isViewModule,
 	viewReferenceModuleSource,
 } from '@ecopages/core/view-reference';
-import { registerBunViewReferences, SCAN_RESULT_MARKER_ENV } from './bun-view-references.js';
+import { registerBunViewReferences } from './bun-view-references.js';
+import { scanEntryViews } from './entry-view-scan.js';
 
 async function loadViewIntegrations() {
 	try {
@@ -51,40 +50,6 @@ function viewModuleLoadResult(filePath, integrationName) {
 		source: viewReferenceModuleSource(filePath, integrationName),
 		shortCircuit: true,
 	};
-}
-
-/** How long the scan of the entry's graph may take before the launch fails. */
-const SCAN_TIMEOUT_MS = 120_000;
-
-/**
- * The views of the entry's import graph, with their Integration, from `scan-entry-views.js` run in a process of its
- * own, since the scan finalizes the config the entry's `createApp` finalizes.
- *
- * @remarks
- * The result is the one stdout line that starts with a marker drawn for this run, followed by a space.
- *
- * @throws When the scan fails or does not finish within {@link SCAN_TIMEOUT_MS}, with its output.
- */
-function scanEntryViews(entryPath) {
-	const script = path.toNative(path.fromFileUrl(import.meta.resolve('./scan-entry-views.js')));
-	const marker = `ecopages-entry-views-${randomUUID()}`;
-	const result = spawnSync(process.execPath, [script, entryPath], {
-		cwd: path.cwd(),
-		encoding: 'utf8',
-		env: { ...process.env, [SCAN_RESULT_MARKER_ENV]: marker },
-		timeout: SCAN_TIMEOUT_MS,
-	});
-	const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
-	if (result.error?.code === 'ETIMEDOUT') {
-		throw new Error(
-			`ecopages: the scan of ${entryPath} for views did not finish within ${SCAN_TIMEOUT_MS / 1000} s.\n${output}`,
-		);
-	}
-	const lines = (result.stdout ?? '').split('\n').filter((line) => line.startsWith(`${marker} `));
-	if (result.status !== 0 || lines.length !== 1) {
-		throw new Error(`ecopages: the scan of ${entryPath} for views failed.\n${output}`);
-	}
-	return new Map(JSON.parse(lines[0].slice(marker.length + 1)));
 }
 
 const entryPath = resolvePreloadEntryPath();

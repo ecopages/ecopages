@@ -521,6 +521,7 @@ describe('RolldownBuildAdapter', () => {
 		name: string,
 		entryExport: unknown,
 		files: Record<string, string>,
+		options: { conditions?: string[]; entry?: [file: string, source: string] } = {},
 	): Promise<string> {
 		const packageDir = path.join(workDir, 'node_modules', name);
 		writeAppPackageJson({ dependencies: { [name]: '1.0.0' } });
@@ -530,7 +531,11 @@ describe('RolldownBuildAdapter', () => {
 			JSON.stringify({ name, version: '1.0.0', type: 'module', exports: { './entry': entryExport } }),
 		);
 		for (const [file, source] of Object.entries(files)) writeFileSync(path.join(packageDir, file), source);
-		const entrypoint = writeFixture('entry.ts', `import * as entry from '${name}/entry';\nexport { entry };\n`);
+		const [entryFile, entrySource] = options.entry ?? [
+			'entry.ts',
+			`import * as entry from '${name}/entry';\nexport { entry };\n`,
+		];
+		const entrypoint = writeFixture(entryFile, entrySource);
 		const result = await new RolldownBuildAdapter().build({
 			environment: 'server' as const,
 			entrypoints: [entrypoint],
@@ -539,6 +544,7 @@ describe('RolldownBuildAdapter', () => {
 			format: 'esm',
 			externalPackages: true,
 			root: workDir,
+			conditions: options.conditions,
 		});
 		assertBuildSucceeded(result, 'Build failed');
 		return readFileSync(result.outputs[0]!.path, 'utf-8');
@@ -555,6 +561,52 @@ describe('RolldownBuildAdapter', () => {
 			expect(code).toMatch(/from ['"]native-pkg\/entry['"]/);
 		},
 	);
+
+	test('externalPackages bundles the source the build request conditions select, not the runtime default', async () => {
+		const code = await buildDeclaredPackageImport(
+			'explicit-condition-pkg',
+			{ source: './source.ts', default: './compiled.js' },
+			{
+				'compiled.js': 'export const entry = "compiled";\n',
+				'source.ts': 'export const entry: string = "source";\n',
+			},
+			{ conditions: ['source'] },
+		);
+
+		expect(code).toContain('"source"');
+		expect(code).not.toMatch(/explicit-condition-pkg\/entry/);
+	});
+
+	test('externalPackages bundles the source a require() selects where the import export is compiled', async () => {
+		const code = await buildDeclaredPackageImport(
+			'require-source-pkg',
+			{ require: './source.ts', import: './compiled.js' },
+			{
+				'compiled.js': 'export const entry = "compiled";\n',
+				'source.ts': 'export const entry: string = "source";\n',
+			},
+			{ entry: ['entry.cjs', "module.exports = require('require-source-pkg/entry');\n"] },
+		);
+
+		expect(code).toContain('"source"');
+		expect(code).not.toMatch(/require-source-pkg\/entry/);
+	});
+
+	test('externalPackages keeps a require() external where it selects a compiled file and the import export is source', async () => {
+		const code = await buildDeclaredPackageImport(
+			'require-compiled-pkg',
+			{ require: './compiled.cjs', import: './source.ts' },
+			{
+				'compiled.cjs': 'exports.entry = "compiled";\n',
+				'source.ts': 'export const entry: string = "source";\n',
+			},
+			{ entry: ['entry.cjs', "module.exports = require('require-compiled-pkg/entry');\n"] },
+		);
+
+		expect(code).toMatch(/require-compiled-pkg\/entry/);
+		expect(code).not.toContain('"source"');
+		expect(code).not.toContain('"compiled"');
+	});
 
 	test('externalPackages selects the export Node selects, with its default conditions', async () => {
 		const code = await buildDeclaredPackageImport(

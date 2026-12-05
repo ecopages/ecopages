@@ -12,7 +12,6 @@
 
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { ResolverFactory } from 'oxc-resolver';
 import { path, type PathApi } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { stripVTControlCharacters } from 'node:util';
@@ -153,80 +152,84 @@ function readUserConditions(flags: readonly string[]): string[] {
 	return conditions;
 }
 
+/** The runtime that runs the build, and the built graph at `ecopages start`, whose default conditions it resolves with. */
+export type ResolveRuntime = 'bun' | 'node';
+
 /**
- * The conditions the runtime that runs the build resolves a package import with, besides the import kind's own
- * (`import` or `require`) and `default`: Bun's own first under Bun, then the user's, then Node 24's defaults.
+ * The conditions `runtime`, run with `flags`, resolves a package import with, besides the import kind's own (`import`
+ * or `require`) and `default`.
  *
  * @remarks
- * The one resolution policy of a server build: Rolldown resolves with it (`resolve.conditionNames`, to which it adds
- * the import kind and `default`), and so does the external matcher ({@link isAppPackageExternal}), so the file the
- * matcher judges is the file the graph bundles. Node 24 adds `node-addons` unless `--no-addons`, and `module-sync`
- * unless `--no-experimental-require-module` (`lib/internal/modules/esm/utils.js`). `ecopages start` runs the built
- * graph with the same flags, so a condition the app resolves with at build is the one it resolves with at run time.
+ * Node 24 adds `node`, `node-addons` unless `--no-addons`, and `module-sync` unless `--no-experimental-require-module`
+ * (`lib/internal/modules/esm/utils.js`). Bun adds `bun`, `node`, and `node-addons` unless `--no-addons`, and no
+ * `module-sync`, which Bun 1.3 and 1.4 do not enable. Both add each `--conditions` the user gives.
+ */
+export function defaultResolveConditions(runtime: ResolveRuntime, flags: readonly string[]): string[] {
+	const user = readUserConditions(flags);
+	const addons = flags.includes('--no-addons') ? [] : ['node-addons'];
+	if (runtime === 'bun') return ['bun', ...user, 'node', ...addons];
+	const requireModule = flags.includes('--no-experimental-require-module') ? [] : ['module-sync'];
+	return [...user, 'node', ...addons, ...requireModule];
+}
+
+/**
+ * The conditions a server build resolves with unless the request names its own (`BuildOptions.conditions`): those
+ * of the runtime that runs the build ({@link defaultResolveConditions}).
+ *
+ * @remarks
+ * `ecopages start` runs the built graph with the same runtime and flags, so a condition the app resolves with at build
+ * is the one it resolves with at run time.
  */
 export function runtimeResolveConditions(): string[] {
-	const flags = runtimeFlags();
-	return [
-		...(process.versions.bun ? ['bun'] : []),
-		...readUserConditions(flags),
-		'node',
-		...(flags.includes('--no-addons') ? [] : ['node-addons']),
-		...(flags.includes('--no-experimental-require-module') ? [] : ['module-sync']),
+	return defaultResolveConditions(process.versions.bun ? 'bun' : 'node', runtimeFlags());
+}
+
+/**
+ * Keeps an import of a package the app declares a bare specifier when the file the build resolves it to loads in the
+ * runtime, and lets the build compile it otherwise.
+ *
+ * @remarks
+ * Only packages the app declares and ships compiled stay external: the app's own `node_modules` resolves them at
+ * runtime, so Integration renderers and server bundles share one instance (for example one React). The decision is
+ * made from Rolldown's own resolution of the import (`this.resolve`, with its import kind and the build's
+ * conditions), so the file judged is the file the graph would bundle, for a `require()` as for an `import`, and with
+ * the conditions of the request or of the runtime alike. The import is bundled when that file is one the build
+ * compiles: TypeScript or JSX ({@link COMPILED_SOURCE_FILE}), a stylesheet, which becomes its module (a CSS Module's
+ * class map), or a file of an extension a server graph's Integration owns, such as `.html` or `.mdx`, which the View
+ * Reference plugin then rejects with the fixes. Any other file, `.js`, `.json`, `.node`, `.wasm` or one without an
+ * extension, loads in the runtime, and so does an import that does not resolve. Workspace packages are bundled too,
+ * except the Ecopages packages ({@link isEcopagesPackageExternal}). Undeclared compiled packages are handled by
+ * {@link createInstalledPackageExternalPlugin}, because isolated installs (pnpm, Bun's isolated linker) do not
+ * expose them as bare specifiers to output directories like `.eco/` or `dist/server/`.
+ */
+function createDeclaredPackageExternalPlugin(options: BuildOptions, contextRoot: string): RolldownPlugin {
+	const compiledExtensions = [
+		...(options.serverGraph?.integrations ?? []).flatMap((integration) => integration.extensions),
+		...(options.stylesheets?.extensions ?? ['.css']),
 	];
-}
-
-type ResolvePackageImport = (id: string, fromDir: string) => string | undefined;
-
-/**
- * Resolves the file an `import` of `id` from the directory `fromDir` loads, or `undefined` when it finds nothing.
- *
- * @remarks
- * Resolved with {@link runtimeResolveConditions}, as Rolldown resolves the import in the graph. One serves one build,
- * as Rolldown's own resolver does: oxc caches every lookup, a failed one too, so a resolver kept across builds would
- * leave a package installed since external.
- */
-function createPackageImportResolver(): ResolvePackageImport {
-	let resolver: ResolverFactory | undefined;
-	return (id, fromDir) => {
-		resolver ??= new ResolverFactory({ conditionNames: [...runtimeResolveConditions(), 'import', 'default'] });
-		const resolved = resolver.sync(fromDir, id).path;
-		return resolved === undefined ? undefined : path.fromNative(resolved);
+	const isCompiled = (file: string) =>
+		COMPILED_SOURCE_FILE.test(file) || compiledExtensions.some((extension) => file.endsWith(extension));
+	const bindsGraph = options.serverGraph !== undefined && options.serverGraph.scanEntryGraph === undefined;
+	return {
+		name: 'ecopages-declared-package-external',
+		resolveId: {
+			filter: { id: /^[^./\\\0]/u },
+			async handler(id, importer, extraOptions) {
+				if (
+					!isPackageImport(id, contextRoot) ||
+					isWorkspacePackageImport(id, contextRoot) ||
+					!isDeclaredAppPackageImport(id, contextRoot) ||
+					(bindsGraph && serverGraphBoundSpecifiers(options.serverGraph?.appRoot ?? contextRoot).has(id))
+				) {
+					return null;
+				}
+				const resolved = await this.resolve(id, importer, { kind: extraOptions.kind, skipSelf: true });
+				if (resolved === null) return { id, external: true };
+				if (resolved.external || resolved.id.startsWith('\0')) return resolved;
+				return isCompiled(fromRolldownModuleId(resolved.id)) ? resolved : { id, external: true };
+			},
+		},
 	};
-}
-
-/**
- * Determines whether a package import stays an external bare specifier.
- *
- * @remarks
- * Only packages the app declares and ships compiled qualify: the app's own
- * `node_modules` resolves them at runtime, so Integration renderers and
- * server bundles share one instance (for example one React). The import is
- * resolved from its importer as Rolldown resolves it ({@link runtimeResolveConditions}),
- * and is bundled only when that file is one the build compiles: TypeScript or JSX
- * ({@link COMPILED_SOURCE_FILE}), a stylesheet, which becomes its module (a CSS Module's class map), or a file of
- * an extension a server graph's Integration owns, such as `.html` or `.mdx`, which the View Reference plugin then
- * rejects with the fixes. Any other file, `.js`, `.json`, `.node`, `.wasm` or one without an extension,
- * loads in the runtime, and so does an import that does not resolve.
- * Workspace packages are bundled too, except the Ecopages packages
- * ({@link isEcopagesPackageExternal}). Undeclared compiled packages are
- * handled by {@link createInstalledPackageExternalPlugin}, because isolated
- * installs (pnpm, Bun's isolated linker) do not expose them as bare
- * specifiers to output directories like `.eco/` or `dist/server/`.
- */
-function isAppPackageExternal(
-	id: string,
-	contextRoot: string,
-	fromDir: string,
-	compiledExtensions: readonly string[],
-	resolveImport: ResolvePackageImport,
-): boolean {
-	if (isWorkspacePackageImport(id, contextRoot) || !isDeclaredAppPackageImport(id, contextRoot)) {
-		return false;
-	}
-
-	const resolvedPath = resolveImport(id, fromDir);
-	if (resolvedPath === undefined) return true;
-	return !COMPILED_SOURCE_FILE.test(resolvedPath) && !compiledExtensions.some((ext) => resolvedPath.endsWith(ext));
 }
 
 /**
@@ -269,7 +272,7 @@ function isPublishedInstalledPackage(name: string, contextRoot: string): boolean
 function createExternalMatcher(
 	options: BuildOptions,
 	appRootRequireCache: Map<string, NodeJS.Require>,
-): (id: string, importer?: string) => boolean {
+): (id: string) => boolean {
 	const explicitExternals = new Set(options.external ?? []);
 	const externalPackages = options.externalPackages === true;
 	const contextRoot = options.root ? path.resolve(options.root) : path.cwd();
@@ -290,12 +293,7 @@ function createExternalMatcher(
 		return answer;
 	};
 	const bindsGraph = options.serverGraph !== undefined && options.serverGraph.scanEntryGraph === undefined;
-	const compiledExtensions = [
-		...(options.serverGraph?.integrations ?? []).flatMap((integration) => integration.extensions),
-		...(options.stylesheets?.extensions ?? ['.css']),
-	];
-	const resolveImport = createPackageImportResolver();
-	return (id: string, importer?: string): boolean => {
+	return (id: string): boolean => {
 		if (explicitExternals.has(id)) {
 			return true;
 		}
@@ -303,10 +301,7 @@ function createExternalMatcher(
 			return false;
 		}
 		if (bindsGraph && serverGraphBoundSpecifiers(options.serverGraph?.appRoot ?? contextRoot).has(id)) return false;
-		if (isDeclaredEcopagesExternal(id)) return true;
-		const fromDir =
-			importer && !importer.startsWith('\0') ? path.dirname(fromRolldownModuleId(importer)) : contextRoot;
-		return isAppPackageExternal(id, contextRoot, fromDir, compiledExtensions, resolveImport);
+		return isDeclaredEcopagesExternal(id);
 	};
 }
 
@@ -724,6 +719,7 @@ async function buildRolldownInputPlugins(
 	return [
 		...(options.externalPackages === true
 			? [
+					createDeclaredPackageExternalPlugin(options, contextRoot),
 					createInstalledPackageExternalPlugin(
 						contextRoot,
 						outdir,
@@ -760,7 +756,7 @@ async function buildRolldownInputOptions(
 	options: BuildOptions,
 	contextRoot: string,
 	outdir: string,
-	external: (id: string, importer?: string) => boolean,
+	external: (id: string) => boolean,
 	rolldownPlatform: 'browser' | 'node',
 	records: BuildModuleRecords,
 ): Promise<InputOptions> {

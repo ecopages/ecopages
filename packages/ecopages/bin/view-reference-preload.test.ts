@@ -4,6 +4,7 @@ import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createLaunchPlan } from './launch-plan.js';
+import { scanEntryViews } from './entry-view-scan.js';
 
 const tsxLoader = import.meta.resolve('tsx/esm');
 const viewReferencePreload = import.meta.resolve('./view-reference-preload.js');
@@ -323,6 +324,67 @@ describe('view-reference preload', () => {
 			expect(output).toEqual({ isRef: true, workDirWritten: false });
 		},
 	);
+
+	it('runs the entry view scan with the resolution flags and entry arguments of the launch, and the Processor context', () => {
+		const rootDir = path.fromNative(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-view-scan-'))));
+		roots.push(rootDir);
+		const repoRoot = path.fromFileUrl(new URL('../../..', import.meta.url));
+		fs.mkdirSync(path.join(rootDir, 'node_modules/@ecopages'), { recursive: true });
+		fs.symlinkSync(path.join(repoRoot, 'packages/core'), path.join(rootDir, 'node_modules/@ecopages/core'), 'dir');
+		const files: Record<string, string> = {
+			'package.json': JSON.stringify({ type: 'module', dependencies: { 'cond-views': '1.0.0' } }),
+			'node_modules/cond-views/package.json': JSON.stringify({
+				name: 'cond-views',
+				version: '1.0.0',
+				type: 'module',
+				exports: { './card': { 'edge-light': './card.tsx', default: './card.js' } },
+			}),
+			'node_modules/cond-views/card.tsx': 'export default eco.page({});\n',
+			'node_modules/cond-views/card.js': 'export default {};\n',
+			'eco.config.ts': [
+				"import { defineIntegration } from '@ecopages/core/integration';",
+				"import { Processor } from '@ecopages/core/processor';",
+				"import fs from 'node:fs';",
+				"import path from 'node:path';",
+				'class DataProcessor extends Processor {',
+				'\tasync setup() {}',
+				'\tplugins() {',
+				'\t\tconst processor = this;',
+				"\t\treturn [{ name: 'fixture-data', setup(build) {",
+				'\t\t\tbuild.onResolve({ filter: /^ecopages:fixture-data$/ }, () => {',
+				"\t\t\t\tif (!processor.context) throw new Error('Fixture processor requires context to be set');",
+				"\t\t\t\tconst file = path.join(processor.context.cache, 'data.ts');",
+				'\t\t\t\tfs.mkdirSync(path.dirname(file), { recursive: true });',
+				"\t\t\t\tfs.writeFileSync(file, 'export const data = 1;\\n');",
+				'\t\t\t\treturn { path: file };',
+				'\t\t\t});',
+				'\t\t} }];',
+				'\t}',
+				'}',
+				"const owner = defineIntegration({ name: 'jsx', extensions: ['.tsx'], renderer: class {} });",
+				"const integrations = process.argv.includes('--with-views') ? [owner()] : [];",
+				"export default { integrations, processors: [new DataProcessor({ name: 'fixture-data' })] };",
+			].join('\n'),
+			'entry.ts': [
+				"import card from 'cond-views/card';",
+				"export const loadData = () => import('ecopages:fixture-data');",
+				'export { card };',
+			].join('\n'),
+		};
+		for (const [relativePath, source] of Object.entries(files)) {
+			fs.mkdirSync(path.dirname(path.join(rootDir, relativePath)), { recursive: true });
+			fs.writeFileSync(path.join(rootDir, relativePath), source, 'utf8');
+		}
+
+		const views = scanEntryViews(path.join(rootDir, 'entry.ts'), {
+			command: 'bun',
+			execArgv: ['--conditions=edge-light', '--preload', path.join(rootDir, 'missing-preload.js')],
+			args: ['--with-views'],
+			cwd: rootDir,
+		});
+
+		expect([...views]).toEqual([[path.join(rootDir, 'node_modules/cond-views/card.tsx'), 'jsx']]);
+	});
 
 	it.each(['node', 'bun'] as const)(
 		'turns a view a package exports without its extension into a reference to the file (%s)',

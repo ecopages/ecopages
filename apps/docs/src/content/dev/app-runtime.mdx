@@ -105,7 +105,7 @@ The adapter layer only carries transport. Config finalization, build manifest as
 
 ## Request order
 
-`ServerRequestPipeline` tries, in order, Explicit Routes (`apiHandlers`), `app.static` routes, then the Route Registry match, a Page or an endpoint file. Endpoint files never join `apiHandlers`; their loading and checks are in [Routing](/dev/routing). Configured `headers` rules apply where responses leave the adapter, on the app server and on preview: a matching rule replaces a same-named header and leaves the rest.
+`ServerRequestPipeline` tries, in order, Explicit Routes (`apiHandlers`), `app.static` routes, then the Route Registry match, a Page or an endpoint file. Endpoint files never join `apiHandlers`; their loading and checks are in [Routing](/dev/routing). A development route refresh replaces the Route Registry only once the new one has scanned the pages directory, so a request, or a route handler rebuilt during the scan, as `DevSession` startup rebuilds it, keeps matching the previous routes until then. Configured `headers` rules apply where responses leave the adapter, on the app server and on preview: a matching rule replaces a same-named header and leaves the rest.
 
 `ApiRequestPipeline.handleError` resolves API handler errors and any error that escapes the request pipeline: a thrown `Response`, then a client abort (499), then `app.onError`, then `HttpError`, then a logged 500. `app.fetch()` therefore always resolves with a `Response`. A Page render failure renders the error page instead and never reaches `app.onError`.
 

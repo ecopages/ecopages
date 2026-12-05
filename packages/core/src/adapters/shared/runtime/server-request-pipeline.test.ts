@@ -14,6 +14,7 @@ import type { ApiHandler, ErrorHandler, IHmrManager, StaticRoute } from '../../.
 import { eco } from '../../../eco/eco.ts';
 import { defineIntegration } from '../../../plugins/define-integration.ts';
 import { StringMarkupRenderer } from '../../../route-renderer/orchestration/string-markup-renderer.ts';
+import { RouteRegistry } from '../../../router/server/route-registry.ts';
 import { ServerRequestPipeline } from './server-request-pipeline.ts';
 import { appLogger } from '../../../global/app-logger.ts';
 
@@ -348,6 +349,31 @@ describe('ServerRequestPipeline endpoint files', () => {
 
 		assert.equal(response.status, 200);
 		assert.deepEqual(await response.json(), { hello: 'js' });
+	});
+
+	test('keeps answering an existing route when the response handlers are rebuilt while a route refresh scans', async () => {
+		const app = await createEndpointApp({
+			'health.api.ts': `import { defineGet } from ${helpersPath};
+				export const GET = defineGet({ handler: ({ response }) => response.json({ ok: true }) });`,
+		});
+		let releaseScan!: () => void;
+		const scanHeld = new Promise<void>((resolve) => {
+			releaseScan = resolve;
+		});
+		const scan = RouteRegistry.prototype.init;
+		vi.spyOn(RouteRegistry.prototype, 'init').mockImplementationOnce(async function (this: RouteRegistry) {
+			await scanHeld;
+			return await scan.call(this);
+		});
+
+		const refresh = app.pipeline.createWatchRefreshCallback({ staticRoutes: [], apiHandlers: [] })();
+		app.pipeline.configureResponseHandlers({ staticRoutes: [] });
+		const response = await app.fetch('/health');
+		releaseScan();
+		await refresh;
+
+		assert.equal(response.status, 200);
+		assert.deepEqual(await response.json(), { ok: true });
 	});
 
 	test('passes the Template Route params, with a catch-all as an array', async () => {

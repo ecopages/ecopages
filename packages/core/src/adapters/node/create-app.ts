@@ -34,7 +34,7 @@ import { getEcopagesEnv } from '../../env.ts';
 import { resolveRuntimeBinding } from '../shared/runtime/runtime-app-bootstrap.ts';
 import { bindRuntimeServer } from '../shared/runtime/bind-runtime-server.ts';
 import { NodeHttpRequestBridge } from './http-request-bridge.ts';
-import { NodeRuntimeHost, type RuntimeHost } from './runtime-host.ts';
+import { NodeRuntimeHost, type NodeRuntimeStopOptions, type RuntimeHost } from './runtime-host.ts';
 import { NodeServerAdapter, type NodeServerAdapterParams, type NodeServerInstance } from './server-adapter.ts';
 import { resolveAppStartRoutes } from '../../utils/ecopages-route-info.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
@@ -89,6 +89,8 @@ type AppLifecycle =
 	| { phase: 'starting'; ready: Promise<AppSession>; session?: AppSession }
 	| { phase: 'ready'; session: AppSession }
 	| { phase: 'stopping'; stopped: Promise<void> };
+
+const DEV_RESTART_RESPONSE_DRAIN_MS = 1000;
 
 function formatRestartStopFailure(error: unknown): string {
 	if (error instanceof Error) {
@@ -707,20 +709,24 @@ export class EcopagesApp implements AsyncDisposable {
 	 * releases whatever that step created.
 	 */
 	public stop(force = true): Promise<void> {
+		return this.stopSession({ force });
+	}
+
+	private stopSession(options: NodeRuntimeStopOptions): Promise<void> {
 		this.stopCount += 1;
 		const current = this.lifecycle;
 		if (current.phase === 'idle' || current.phase === 'stopped') return Promise.resolve();
 		if (current.phase === 'stopping') return current.stopped;
 		if (current.phase !== 'ready' && current.phase !== 'starting') return Promise.resolve();
 
-		const stopped = Promise.resolve().then(() => this.disposeSession(current, force));
+		const stopped = Promise.resolve().then(() => this.disposeSession(current, options));
 		this.lifecycle = { phase: 'stopping', stopped };
 		return stopped;
 	}
 
 	private async disposeSession(
 		current: Extract<AppLifecycle, { phase: 'ready' | 'starting' }>,
-		force: boolean,
+		options: NodeRuntimeStopOptions,
 	): Promise<void> {
 		const session =
 			current.phase === 'starting' ? await current.ready.catch(() => current.session) : current.session;
@@ -730,7 +736,7 @@ export class EcopagesApp implements AsyncDisposable {
 			const activeServer = session.server;
 			session.server = undefined;
 			try {
-				await this.runtimeHost.stop(activeServer, { force });
+				await this.runtimeHost.stop(activeServer, options);
 			} catch (error) {
 				errors.push(error);
 			}
@@ -762,9 +768,12 @@ export class EcopagesApp implements AsyncDisposable {
 	 * for the restart, and the CLI supervisor relaunches the dev child.
 	 */
 	public async fetch(request: Request): Promise<Response> {
-		const restarting = requireAppRuntime(this.appConfig).devServerGraph?.restartResponse();
+		const graph = requireAppRuntime(this.appConfig).devServerGraph;
+		const restarting = graph?.restartResponse();
 		if (restarting) return restarting;
 		const session = await this.getReadySession();
+		const restartedWhileWaiting = graph?.restartResponse();
+		if (restartedWhileWaiting) return restartedWhileWaiting;
 		invariant(session !== undefined, 'The app was stopped before it could handle the request.');
 		return session.adapter.handleRequest(request);
 	}
@@ -779,7 +788,7 @@ export class EcopagesApp implements AsyncDisposable {
 	private async restartDevelopmentServer(reason: string): Promise<void> {
 		appLogger.info(`Restarting the development server (${reason})...`);
 		try {
-			await this.stop();
+			await this.stopSession({ drainResponsesForMs: DEV_RESTART_RESPONSE_DRAIN_MS });
 		} catch (error) {
 			appLogger.error(`Failed to stop the development server before restart: ${formatRestartStopFailure(error)}`);
 		}

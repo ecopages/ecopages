@@ -24,8 +24,13 @@ describe('createApp', () => {
 		expect(typeof app.fetch).toBe('function');
 	});
 
-	it('answers an inline handler through app.fetch() on a checkout no ecopages build ran in', async () => {
+	it.each([
+		['without host arguments', []],
+		['with --profile local', ['--profile', 'local']],
+	] as const)('answers an inline handler through app.fetch() on an unbuilt checkout %s', async (_case, hostArgs) => {
 		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-unbuilt-')));
+		const previousArgv = process.argv;
+		process.argv = [process.execPath, path.join(rootDir, 'host.ts'), ...hostArgs];
 		try {
 			await using app = await createApp({ userConfig: { rootDir } });
 			app.get('/api/health', () => Response.json({ ok: true }));
@@ -35,6 +40,7 @@ describe('createApp', () => {
 			expect(response.status).toBe(200);
 			expect(await response.json()).toEqual({ ok: true });
 		} finally {
+			process.argv = previousArgv;
 			fs.rmSync(rootDir, { recursive: true, force: true });
 		}
 	});

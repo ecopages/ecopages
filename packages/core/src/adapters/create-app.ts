@@ -5,6 +5,7 @@ import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { parseCliArgs } from '../utils/parse-cli-args.ts';
 import {
 	assertServerGraphDirectories,
+	peekPreparedServerGraphApp,
 	serverGraphAt,
 	takePreparedServerGraphApp,
 	type ServerGraph,
@@ -95,15 +96,15 @@ async function resolveAppConfig(
  * Creates and initializes an EcoPages application instance.
  *
  * @remarks
- * Command-line options are read once while creating the app and stay fixed for its lifetime.
+ * Ecopages reads its command-line options once while creating the app and ignores unknown options.
  * In standard applications, `createApp()` resolves `eco.config.ts` from the project root (or
  * through `ECOPAGES_CONFIG_FILE` or the explicit `configFile` option).
  *
- * Under every `ecopages` command `app.ts` runs from its server graph, whose build binds this call to
- * {@link createAppFromServerGraph}, so this function itself runs only from source. There it fails in development,
- * which runs from the dev server graph `ecopages dev` builds. In production its inline handlers answer at once, and a
- * route that loads a Page or a handler module needs the server modules `ecopages build` emits into `dist/server`:
- * production never compiles a module on request.
+ * `ecopages dev`, `build`, `start` and a preview that builds run `app.ts` from a server graph, which binds this call
+ * to {@link createAppFromServerGraph}. `ecopages preview --serve-only` runs `app.ts` from source, and `ecopages types`
+ * runs the source entry that writes types. Development requires the dev server graph built by `ecopages dev`.
+ * In production, inline handlers answer at once. A route that loads a Page or a handler module uses the server
+ * modules `ecopages build` emits into `dist/server`.
  *
  * @example Default usage in `app.ts`
  * ```typescript
@@ -133,11 +134,7 @@ async function resolveAppConfig(
 export async function createApp(options: EcopagesAppOptions = {}): Promise<EcopagesApp> {
 	const cliArgs = parseCliArgs();
 	const appConfig = await resolveAppConfig(options, undefined);
-	if (cliArgs.dev && !requireAppRuntime(appConfig).devServerGraph) {
-		throw new Error(
-			'Development runs from the dev server graph, which builds the server modules: run ecopages dev.',
-		);
-	}
+	assertDevelopmentRuntime(appConfig, cliArgs.dev);
 	return createNodeApp({ appConfig, serverOptions: options.serverOptions, cliArgs });
 }
 
@@ -158,20 +155,32 @@ export async function createAppFromServerGraph(
 	options: EcopagesAppOptions = {},
 ): Promise<EcopagesApp> {
 	const ownGraph = serverGraphAt(location);
-	const prepared = takePreparedServerGraphApp(ownGraph.dir);
+	const prepared = peekPreparedServerGraphApp(ownGraph.dir);
 	if (prepared && !options.appConfig) assertCliConfigChoice(options, ownGraph);
 	if (prepared && options.appConfig && options.appConfig !== prepared) {
 		assertServerGraphDirectories('createApp({ appConfig })', prepared, options.appConfig, ownGraph.sourceConfig);
 		assertDevServerGraphKept(prepared);
 	}
 	const appConfig = options.appConfig ?? prepared ?? (await resolveAppConfig(options, ownGraph));
+	const cliArgs = parseCliArgs();
+	assertDevelopmentRuntime(appConfig, cliArgs.dev);
 	requireAppRuntime(appConfig).serverGraph ??= ownGraph;
-	return createNodeApp({
+	const app = createNodeApp({
 		appConfig,
 		serverOptions: options.serverOptions,
-		cliArgs: parseCliArgs(),
+		cliArgs,
 		serverBundleDir: ownGraph.dir,
 	});
+	if (prepared) takePreparedServerGraphApp(ownGraph.dir);
+	return app;
+}
+
+function assertDevelopmentRuntime(appConfig: EcoPagesAppConfig, dev: boolean): void {
+	if (dev && !requireAppRuntime(appConfig).devServerGraph) {
+		throw new Error(
+			'Development runs from the dev server graph, which builds the server modules: run ecopages dev.',
+		);
+	}
 }
 
 /**

@@ -9,6 +9,13 @@ const PACKAGE_KEY_PREFIX = 'package:';
 /** What {@link describeSourceFile} finds for a file: its key, and for a package file the package it is in. */
 type SourceFile = { key: string; packageId?: string; packageDir?: string };
 
+/**
+ * The start of a recorded declaration that was an absolute path in the root ({@link SourceKeys.declared}), before its
+ * path relative to the root. It is no path, so it never names a declaration relative to its folder or one outside the
+ * root.
+ */
+const ROOT_SPELLING = '<root>/';
+
 /** What a build records for {@link SourceKeys.seal}: the keys a sealed start cannot get by key arithmetic. */
 export type RecordedSourceKeys = {
 	/** See {@link SourceKeys.declaredKeys}. */
@@ -203,28 +210,53 @@ export class SourceKeys {
 	 * ({@link joinSourceKey}) would not give, every absolute path's included. A sealed start reads those from the
 	 * build ({@link seal}) and touches no file; any other path it joins.
 	 *
+	 * An absolute path in the root is spelled from the root, so the record holds in a start at another root: a project
+	 * path keys as {@link key} keys it, through {@link pathKeys} for a symlink, and any other is recorded under
+	 * {@link ROOT_SPELLING} and its path relative to the root.
+	 *
 	 * @throws In a sealed start, for a path that needs the build's record and has none.
 	 */
 	declared(dirKey: string, declaredPath: string): string {
 		const absolute = path.isAbsolute(declaredPath);
+		if (absolute && this.isProjectPath(declaredPath)) return this.key(declaredPath);
+		const spelling = absolute ? this.rootSpelling(declaredPath) : declaredPath;
 		const joined = absolute ? undefined : joinSourceKey(dirKey, declaredPath);
-		if (this.sealed) {
-			const key = this.sealed.declared[dirKey]?.[declaredPath] ?? joined;
-			if (key === undefined) {
-				throw new Error(
-					`The production build did not record ${declaredPath}, declared from ${dirKey}. Run \`ecopages build\` again.`,
-				);
-			}
-			return key;
-		}
+		if (this.sealed) return this.recordedDeclaration(this.sealed, dirKey, declaredPath, spelling, joined);
 		const dir = absolute ? undefined : this.locate(dirKey);
 		if (!absolute && dir === undefined) return joined ?? this.resolve(dirKey);
 		const key = this.key(dir === undefined ? declaredPath : path.join(dir, declaredPath));
 		if (key !== joined) {
 			const declared = this.declaredByDir.get(dirKey) ?? new Map<string, string>();
-			this.declaredByDir.set(dirKey, declared.set(declaredPath, key));
+			this.declaredByDir.set(dirKey, declared.set(spelling, key));
 		}
 		return key;
+	}
+
+	/**
+	 * The key the build recorded for a declaration, or else the key `joined` by key arithmetic.
+	 *
+	 * @throws For a declaration that needs the build's record and has none.
+	 */
+	private recordedDeclaration(
+		recorded: RecordedSourceKeys,
+		dirKey: string,
+		declaredPath: string,
+		spelling: string,
+		joined: string | undefined,
+	): string {
+		const key = recorded.declared[dirKey]?.[spelling] ?? joined;
+		if (key !== undefined) return key;
+		throw new Error(
+			`The production build did not record ${declaredPath}, declared from ${dirKey}. Run \`ecopages build\` again.`,
+		);
+	}
+
+	/** How {@link declared} records the absolute path `declaredPath`: from the root when it is in the root. */
+	private rootSpelling(declaredPath: string): string {
+		const resolved = path.resolve(declaredPath);
+		return isPathInside(resolved, this.rootDir)
+			? `${ROOT_SPELLING}${path.relative(this.rootDir, resolved)}`
+			: resolved;
 	}
 
 	/** The declared keys that key arithmetic would not give, by declaring folder and path, for {@link seal}. */

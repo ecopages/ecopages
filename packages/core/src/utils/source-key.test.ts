@@ -290,6 +290,29 @@ describe('SourceKeys', () => {
 		expect(started.declared('src/components', linked)).toBe(declared);
 	});
 
+	it('keys absolute declared paths in the root as the build did, in a sealed start at another root', () => {
+		const built = workspace();
+		write(path.join(built.rootDir, 'src/styles/a.css'));
+		symlinkSync('styles/a.css', path.join(built.rootDir, 'src/alias.css'));
+		write(path.join(built.packageDir, 'src/card.css'));
+		const keys = new SourceKeys(built.rootDir);
+		const declare = (rootDir: string, keys: SourceKeys) =>
+			['src/styles/a.css', 'src/alias.css', 'node_modules/@acme/ui/src/card.css'].map((file) =>
+				keys.declared('src/pages', path.join(rootDir, file)),
+			);
+		const declared = declare(built.rootDir, keys);
+		const moved = workspace();
+		rmSync(moved.packageDir, { recursive: true });
+		const started = new SourceKeys(moved.rootDir);
+		started.seal(structuredClone({ declared: keys.declaredKeys(), paths: keys.pathKeys() }));
+		const reads = (['exists', 'realpath', 'readFileSync'] as const).map((method) => vi.spyOn(fileSystem, method));
+
+		expect(declared).toEqual(['src/styles/a.css', 'src/styles/a.css', 'package:@acme/ui@1.2.0/src/card.css']);
+		expect(declare(moved.rootDir, started)).toEqual(declared);
+		expect(JSON.stringify(keys.declaredKeys())).not.toContain(built.base);
+		expect(reads.flatMap((spy) => spy.mock.calls)).toEqual([]);
+	});
+
 	it('keys a project path the build reached through a symlink by its record, reading no file at a sealed start', () => {
 		const { rootDir } = workspace();
 		write(path.join(rootDir, 'src/shared/page.tsx'));

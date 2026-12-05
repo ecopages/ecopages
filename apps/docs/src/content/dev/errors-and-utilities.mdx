@@ -20,6 +20,7 @@ sources:
 | Class | Thrown when | What the user sees |
 | --- | --- | --- |
 | `HttpError` | A Page, endpoint handler or middleware throws one, usually through a factory: `BadRequest` (400), `Unauthorized` (401), `Forbidden` (403), `NotFound` (404), `Conflict` (409), `InternalServerError` (500). | An endpoint answers `{ error, status, details? }` as JSON with that status. A Page renders the semantic error page for the status (see below). |
+| `DevServerRestartError` (internal) | The dev server graph interrupts a module import for a restart. | The request answers 503 with the restart reason. |
 | `LocalsAccessError` | A Page has file route middleware but is not `cache: 'dynamic'` (`FileRouteMiddlewarePipeline.assertValidConfiguration`). No code reads `locals` on a non-dynamic Page any more: `render` never receives them, and a static Page's `props` and layout factories have none in their types. | The message names the Page and says to set `cache: 'dynamic'`; the request fails like any render error. |
 | `UndeclaredComponentDependencyError` | A `dependencies.components` entry is not an `eco.component()`, `eco.layout()` or `eco.html()` result, so it has no component identity. | The message says the entry must be one of those, names the declaring file when known, and fails that Page. |
 
@@ -68,7 +69,7 @@ Most modules in `utils/` are small and named for what they do. These carry behav
 | Module | Behavior |
 | --- | --- |
 | `entry-command-flags` | `ENTRY_COMMAND_FLAGS` (`keep-going` for `build`, `serve-only` for `preview`) is the one list read both by the `ecopages` wrapper, to decide which flags a command accepts, and by the entry's parser. See [CLI](/dev/cli). |
-| `parse-cli-args` | `resolveEntryCommand` reads the command flags and options with no side effects; `parseCliArgs` calls it and sets the runtime mode: `NODE_ENV` becomes `development` for `--dev` and `production` otherwise, whatever the environment held. It recognizes the `ecopages` binary's own entry, not another tool's `cli.js`. |
+| `parse-cli-args` | `resolveEntryCommand` reads Ecopages flags and options without side effects. `parseCliArgs` ignores unknown options from the host and sets `NODE_ENV` to `development` for `--dev` and `production` otherwise. The Ecopages CLI validates its own arguments before launching the app. |
 | `resolve-entry-file` | The one precedence chain for the entry file: explicit argument, then `ECOPAGES_ENTRY_FILE`, then `--entry-file` or `-e`, then `app.ts`. |
 | `runtime`, `app-runtime` | `getProcessRuntime` names Bun or Node by `process.versions.bun`; `requireAppRuntime` throws when a config skipped finalization. See [App runtime](/dev/app-runtime). |
 | `deployment/server-graph` | The `ServerGraph` record, which `serverGraphAt()` makes from the location a graph-local module passes to `createAppFromServerGraph()`, and the apps `ecopages build` prepared for their graph (`registerPreparedServerGraphApp()`, `takePreparedServerGraphApp()`). It detects no second copy of core: the graph build refuses to bundle one (`createOneCorePlugin`). See [Build pipeline](/dev/build-pipeline#one-server-graph). |

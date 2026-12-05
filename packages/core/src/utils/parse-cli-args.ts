@@ -104,11 +104,14 @@ export function isProductionExport(command: Pick<ReturnParseCliArgs, 'build' | '
 }
 
 /**
- * Parses command line arguments for the server and sets the runtime mode.
- * It returns {@link ReturnParseCliArgs}
+ * Reads Ecopages' entry options and sets the runtime mode.
+ *
+ * @remarks
+ * The server can run inside another host process, so it ignores unknown options. The Ecopages CLI validates its own
+ * arguments before launching the server.
  */
 export function parseCliArgs(): ReturnParseCliArgs {
-	const parsed = resolveEntryCommand(getRuntimeArgv(), { strict: true });
+	const parsed = resolveEntryCommand(getRuntimeArgv());
 	setRuntimeModeForCliCommand(parsed.dev);
 	return parsed;
 }

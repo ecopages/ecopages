@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { Agent, createServer, request as httpRequest, type Server } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
 import { path } from '@ecopages/file-system/path';
@@ -25,7 +25,11 @@ describe('NodeRuntimeHost', () => {
 
 	it('does not log or report client aborts raised while sending the response', async () => {
 		let requestHandler:
-			((req: unknown, res: { statusCode: number; end: ReturnType<typeof vi.fn> }) => Promise<void>) | undefined;
+			| ((
+					req: unknown,
+					res: EventEmitter & { statusCode: number; end: ReturnType<typeof vi.fn> },
+			  ) => Promise<void>)
+			| undefined;
 
 		const requestBridge = {
 			createWebRequest: vi.fn().mockReturnValue(new Request('http://localhost:3000')),
@@ -53,11 +57,54 @@ describe('NodeRuntimeHost', () => {
 			handleRequest: async () => new Response('ok'),
 		});
 
-		const res = { statusCode: 200, end: vi.fn() };
+		const res = Object.assign(new EventEmitter(), { statusCode: 200, end: vi.fn() });
 		await requestHandler?.({ url: '/', method: 'GET', headers: { host: 'localhost:3000' } }, res);
 
 		expect(loggerSpy).not.toHaveBeenCalled();
 		expect(res.end).not.toHaveBeenCalled();
+	});
+
+	it('force-closes an unfinished HTTP response when the restart drain expires', async () => {
+		let dispatch: ((req: unknown, res: EventEmitter) => void) | undefined;
+		const response = new EventEmitter();
+		const closed = Promise.withResolvers<void>();
+		const closeAllConnections = vi.fn(() => {
+			response.emit('close');
+			closed.resolve();
+		});
+		const serverFactory = vi.fn().mockImplementation((handler) => {
+			dispatch = handler;
+			return {
+				on: vi.fn(),
+				once: vi.fn(),
+				off: vi.fn(),
+				listen: (_port: number, _hostname: string, callback: () => void) => callback(),
+				close: (callback: () => void) => void closed.promise.then(callback),
+				closeAllConnections,
+				address: () => ({ address: '127.0.0.1', port: 3000, family: 'IPv4' }),
+			};
+		});
+		const host = new NodeRuntimeHost(new NodeHttpRequestBridge(), serverFactory as never);
+		const server = await host.start({
+			hostPolicy: anyHostPolicy,
+			hostname: '127.0.0.1',
+			port: 3000,
+			handleRequest: () => new Promise<Response>(() => {}),
+		});
+		dispatch?.({ url: '/', method: 'GET', headers: { host: '127.0.0.1:3000' } }, response);
+
+		vi.useFakeTimers();
+		try {
+			const options = { force: true, drainResponsesForMs: 1000 };
+			const stopping = host.stop(server, options);
+			await vi.advanceTimersByTimeAsync(999);
+			expect(closeAllConnections).not.toHaveBeenCalled();
+
+			await vi.advanceTimersByTimeAsync(1);
+			await stopping;
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('preserves the configured hostname in the reported runtime origin', () => {

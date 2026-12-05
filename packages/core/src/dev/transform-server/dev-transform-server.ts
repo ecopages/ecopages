@@ -278,6 +278,18 @@ export class DevTransformServer {
 	}
 
 	/**
+	 * Records that the data behind the modules `plugins` provide changed, so every compile that inlined one of them is
+	 * compiled again, including one still running.
+	 *
+	 * @remarks
+	 * A Processor's plugins resolve modules from its data, such as a content collection's generated entries module,
+	 * whose file no watcher reports.
+	 */
+	markPluginModulesStale(plugins: readonly string[]): void {
+		for (const plugin of plugins) this.state.pluginChanged(plugin);
+	}
+
+	/**
 	 * Drops every compiled module and vendor build, keeping the known vendor entries.
 	 *
 	 * @remarks

@@ -589,7 +589,7 @@ describe('ProjectWatcher', () => {
 			expect(HmrManager.handleFileChanges).not.toHaveBeenCalled();
 		});
 
-		test("marks stale the dev server graph modules that import a Processor's modules once the Processor handled a change", async () => {
+		test("marks stale the dev server graph and browser modules that read a Processor's modules once the Processor handled a change", async () => {
 			const calls: string[] = [];
 			const imagePath = path.join(Config.rootDir, 'src/images/new.png');
 			Config.processors.set('images', {
@@ -614,11 +614,14 @@ describe('ProjectWatcher', () => {
 				markDirty: vi.fn(),
 				markPluginModulesStale: vi.fn((plugins: readonly string[]) => calls.push(`graph ${plugins.join()}`)),
 			} as never;
+			vi.mocked(HmrManager.markPluginModulesStale).mockImplementation((plugins) =>
+				calls.push(`browser ${plugins.join()}`),
+			);
 			const { emit } = await subscribe();
 
 			await emit('add', imagePath);
 
-			await vi.waitFor(() => expect(calls).toEqual(['processor', 'graph app-images']));
+			await vi.waitFor(() => expect(calls).toEqual(['processor', 'graph app-images', 'browser app-images']));
 		});
 
 		test("leaves the dev server graph alone when a Processor's extension matches a file outside its watch paths", async () => {
@@ -646,6 +649,7 @@ describe('ProjectWatcher', () => {
 
 			await vi.waitFor(() => expect(onChanges).toHaveBeenCalledOnce());
 			expect(markPluginModulesStale).not.toHaveBeenCalled();
+			expect(HmrManager.markPluginModulesStale).not.toHaveBeenCalled();
 		});
 
 		test('marks an unopened page dirty without rebuilding it', async () => {

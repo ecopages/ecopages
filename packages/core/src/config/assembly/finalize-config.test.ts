@@ -446,6 +446,7 @@ describe('finalizeEcoPagesConfig', () => {
 			fs.writeFileSync(
 				path.join(serverOutdir, 'server-modules.json'),
 				`${JSON.stringify({
+					version: 2,
 					modules: {
 						'src/includes/html.kita.tsx': 'html.mjs',
 						'src/pages/404.html': '404-html.json',
@@ -461,6 +462,27 @@ describe('finalizeEcoPagesConfig', () => {
 			expect(config.absolutePaths.htmlTemplatePath).toBe(path.join(rootDir, 'src/includes/html.kita.tsx'));
 			expect(config.absolutePaths.error404TemplatePath).toBe(path.join(rootDir, 'src/pages/404.html'));
 			expect(config.absolutePaths.error500TemplatePath).toBe(path.join(rootDir, 'src/pages/500.kita.tsx'));
+		} finally {
+			fs.rmSync(rootDir, { recursive: true, force: true });
+		}
+	});
+
+	test('finalizes over a production map an earlier version wrote, resolving templates from sources', async () => {
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'eco-semantic-stale-map-')));
+		try {
+			const serverOutdir = path.join(rootDir, 'dist/server');
+			fs.mkdirSync(serverOutdir, { recursive: true });
+			fs.writeFileSync(
+				path.join(serverOutdir, 'server-modules.json'),
+				`${JSON.stringify({ modules: { 'src/pages/404.html': '404-html.json' } })}\n`,
+			);
+
+			const config = await finalizeEcoPagesConfig({
+				rootDir,
+				integrations: [createMockIntegration('kitajs', ['.kita.tsx'])],
+			});
+
+			expect(config.absolutePaths.error404TemplatePath).toBe(path.join(rootDir, 'src/pages/404.kita.tsx'));
 		} finally {
 			fs.rmSync(rootDir, { recursive: true, force: true });
 		}

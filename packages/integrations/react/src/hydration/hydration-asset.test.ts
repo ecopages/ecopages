@@ -1,7 +1,9 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { contentHash } from '@ecopages/core/build';
 import { APP_BROWSER_CLIENT_BUNDLE_ID, DEV_TRANSFORM_URL_PREFIX } from '@ecopages/core/integration';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import { getIslandComponentKey, HydrationAssetService } from './hydration-asset.ts';
 
@@ -295,6 +297,30 @@ describe('HydrationAssetService island assets', () => {
 		} finally {
 			requireRuntime.mockRestore();
 		}
+	});
+
+	it('names an island of a linked package outside the root the same from a root at any depth', async () => {
+		const workspace = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-react-island-'))));
+		onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
+		const packageDir = path.join(workspace, 'packages', 'ui');
+		mkdirSync(path.join(packageDir, 'src'), { recursive: true });
+		writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+		const island = path.join(packageDir, 'src', 'counter.tsx');
+		writeFileSync(island, '');
+		const entryNameFrom = async (rootDir: string) => {
+			const entries = await createService({
+				rootDir,
+				srcDir: path.join(rootDir, 'src'),
+			}).collectAppBrowserClientBuildEntries([{ file: island, config: config('Counter', island) }]);
+			const module = entries
+				.map(({ dependency }) => dependency)
+				.find((dependency) => dependency.source === 'file');
+			return module && 'groupedBundle' in module ? module.groupedBundle?.entryName : undefined;
+		};
+
+		expect(await entryNameFrom(path.join(workspace, 'apps', 'site'))).toBe(
+			await entryNameFrom(path.join(workspace, 'deploy', 'a', 'b', 'site')),
+		);
 	});
 
 	it('keeps the component key stable per file and identity', () => {

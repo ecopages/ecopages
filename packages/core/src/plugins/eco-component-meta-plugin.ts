@@ -13,7 +13,7 @@ import { contentHash } from '../utils/content-hash.ts';
 import { escapeRegExp } from '../utils/regex-escaping.ts';
 import { toPackagePath } from '../utils/package-path.ts';
 import { formatPackageStylesheetEntry } from '../eco/discovered-dependency-paths.ts';
-import { toRootRelativePath } from '../utils/root-relative-path.ts';
+import { toSourceKey } from '../utils/source-key.ts';
 import {
 	collectStaticImports,
 	createDiscoveryCache,
@@ -149,8 +149,8 @@ function walkEcoFactoryCalls(node: unknown, binding: string, visit: (call: AstNo
 }
 
 /**
- * Returns the function that names a file the way server modules and the ledger store it: relative to the app
- * root, with forward slashes.
+ * Returns the function that names a file the way server modules and the ledger store it: its source key
+ * (`toSourceKey`), relative to the app root inside it and by package outside it.
  *
  * @remarks
  * Both sides are real paths, so a root reached through a symlink, such as macOS `/tmp`, relativizes the
@@ -168,14 +168,14 @@ function createSourceKeyResolver(
 	};
 	const realRoot = canonicalProjectRoot ?? toRealPath(projectRoot);
 	return {
-		toSourceKey: (file) => toRootRelativePath(realRoot, toRealPath(file)),
-		toCanonicalSourceKey: (file) => toRootRelativePath(realRoot, file),
+		toSourceKey: (file) => toSourceKey(realRoot, toRealPath(file)),
+		toCanonicalSourceKey: (file) => toSourceKey(realRoot, file),
 	};
 }
 
 /**
  * @remarks
- * `file` is the root-relative source key and `id` hashes it, so an emitted module names its source the same
+ * `file` is the source key (`toSourceKey`) and `id` hashes it, so an emitted module names its source the same
  * wherever the app was built and keeps working after the app folder moves.
  */
 function createIdentity(identitySource: string, sourceKey: string, integration: string): ComponentIdentity {
@@ -297,7 +297,7 @@ function serializeDiscoveryArgument(
 	for (const { file, importer } of discovered.packageStylesheets) {
 		const packagePath = toPackagePath(file);
 		if (packagePath) {
-			packagePaths.set(file, formatPackageStylesheetEntry(toSourceKey(path.dirname(importer)), packagePath));
+			packagePaths.set(file, formatPackageStylesheetEntry(toSourceKey(importer), packagePath));
 		}
 	}
 	const toStylesheetKey = (file: string) => packagePaths.get(file) ?? toSourceKey(file);

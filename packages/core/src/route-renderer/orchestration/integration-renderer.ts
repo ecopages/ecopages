@@ -45,6 +45,7 @@ import {
 } from '../../build/server/server-modules-manifest.ts';
 import { invariant } from '../../utils/invariant.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
+import { resolveSourceKey } from '../../utils/source-key.ts';
 import { HttpError } from '../../errors/http-error.ts';
 import { DependencyResolverService } from '../page-loading/dependency-resolver.ts';
 import { PageModuleLoaderService } from '../page-loading/page-module-loader.ts';
@@ -1279,7 +1280,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			renders &&
 				[...renders.values()].map((render) => ({
 					integrationName: render.integrationName,
-					componentFile: render.componentFile && path.resolve(rootDir, render.componentFile),
+					componentFile: render.componentFile && resolveSourceKey(rootDir, render.componentFile),
 				})),
 		);
 	}
@@ -1335,7 +1336,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		const identity = getComponentIdentity(view);
 		return (
 			ctx.file ??
-			(identity?.file ? path.resolve(this.appConfig.rootDir, identity.file) : undefined) ??
+			(identity?.file ? resolveSourceKey(this.appConfig.rootDir, identity.file) : undefined) ??
 			getSyntheticExplicitViewKey(this.name, view)
 		);
 	}

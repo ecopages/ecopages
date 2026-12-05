@@ -1,7 +1,7 @@
 import { path } from '@ecopages/file-system/path';
 import { findIntegrationForFile } from '../../plugins/find-integration-for-file.ts';
 import { escapeRegExp } from '../../utils/regex-escaping.ts';
-import { toRootRelativePath } from '../../utils/root-relative-path.ts';
+import { toSourceKey } from '../../utils/source-key.ts';
 import { isViewReference, VIEW_REFERENCE, type ViewReference } from '../../types/view-reference.ts';
 
 export { isViewReference, VIEW_REFERENCE, type ViewReference } from '../../types/view-reference.ts';
@@ -108,13 +108,13 @@ export function viewExtensionFilter(extensions: readonly string[]): RegExp {
 }
 
 /**
- * Returns the one view reference for `filePath`, the view's source path relative to the app root.
+ * Returns the one view reference for `filePath`, the view's source key (`toSourceKey`).
  *
  * @remarks
  * Two imports that name the file with the same string share this object. The
- * server-entry bundle names it relative to the app root, so the bundle holds no path
+ * server-entry bundle names it by source key, so the bundle holds no path
  * of the machine that built it; the development preload names it by absolute path.
- * One process loads only one of them. Core resolves `filePath` against the app root
+ * One process loads only one of them. Core resolves `filePath` with `resolveSourceKey`
  * when it renders the view.
  */
 export function createViewReference<P = Record<string, unknown>>(
@@ -158,12 +158,12 @@ export function isViewReferencePath(filePath: string): boolean {
  * Synthetic ESM source the CLI hook and server-entry plugin evaluate instead of the view.
  *
  * @remarks
- * The server-entry plugin passes `appRoot`, so the bundle names the view relative to it with forward slashes
- * (see {@link createViewReference}). The development preload passes none and keeps the absolute path, which
+ * The server-entry plugin passes `appRoot`, so the bundle names the view by its source key (see
+ * {@link createViewReference}). The development preload passes none and keeps the absolute path, which
  * only lives in that process.
  */
 export function viewReferenceModuleSource(filePath: string, integrationName?: string, appRoot?: string): string {
-	const pathLiteral = JSON.stringify(appRoot ? toRootRelativePath(appRoot, filePath) : path.resolve(filePath));
+	const pathLiteral = JSON.stringify(appRoot ? toSourceKey(appRoot, filePath) : path.resolve(filePath));
 	const integrationLiteral = JSON.stringify(integrationName);
 	return `import { createViewReference } from '@ecopages/core/view-reference';
 export default createViewReference(${pathLiteral}, ${integrationLiteral});

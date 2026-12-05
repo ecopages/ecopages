@@ -43,4 +43,17 @@ describe('AppModuleLoader', () => {
 			'No compiled server module for src/pages/index.api.ts. Run `ecopages build`.',
 		);
 	});
+
+	it('names a missing server module of a linked package by its package in production', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const { loader } = await createApp();
+		const packageDir = createTempRoot('ecopages-app-module-loader-package');
+		fs.writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+		fs.mkdirSync(path.join(packageDir, 'src'));
+		fs.writeFileSync(path.join(packageDir, 'src/view.ts'), 'export default 1;\n');
+
+		await expect(loader.importModule(path.join(packageDir, 'src/view.ts'))).rejects.toThrow(
+			'No compiled server module for package:@acme/ui@1.0.0/src/view.ts. Run `ecopages build`.',
+		);
+	});
 });

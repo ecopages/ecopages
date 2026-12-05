@@ -1,19 +1,23 @@
 import { path } from '@ecopages/file-system/path';
 import type { EcoComponentConfig } from '../types/contracts.ts';
 import { resolvePackagePath } from '../utils/package-path.ts';
+import { resolveSourceKey } from '../utils/source-key.ts';
 import { getDiscoveredStylesheets, getDiscoveredWatchFiles } from './discovered-dependencies.ts';
 
 const PACKAGE_ENTRY_SEPARATOR = '|';
 
 /**
- * Writes a package stylesheet as discovery stores it: the folder of the importing module, relative to the app
- * root, then the package path (`src/components|some-lib@1.2.0/css/style.css`).
+ * Writes a package stylesheet as discovery stores it: the folder of the importing module, then the package path
+ * (`src/components|some-lib@1.2.0/css/style.css`).
  *
  * @remarks
- * The folder is where the package resolves from, as Node resolves it, and `|` never appears in either part.
+ * The folder is where the package resolves from, as Node resolves it. It is the folder of the module's source key
+ * (`toSourceKey`): relative to the app root, empty for the root itself, and `package:<name>@<version>/<folder>` in a
+ * linked package outside it. `|` never appears in either part.
  */
-export function formatPackageStylesheetEntry(importerDir: string, packagePath: string): string {
-	return `${importerDir}${PACKAGE_ENTRY_SEPARATOR}${packagePath}`;
+export function formatPackageStylesheetEntry(importerKey: string, packagePath: string): string {
+	const importerDir = path.dirname(importerKey);
+	return `${importerDir === '.' ? '' : importerDir}${PACKAGE_ENTRY_SEPARATOR}${packagePath}`;
 }
 
 function parsePackageStylesheetEntry(entry: string): { importerDir: string; packagePath: string } {
@@ -35,8 +39,8 @@ export type ResolvedDiscoveredStylesheets = {
  * Resolves the stylesheets discovery recorded for a declaration against `rootDir`.
  *
  * @remarks
- * A local stylesheet is stored relative to the app root and a package one by the folder of its importing module
- * and its package path ({@link formatPackageStylesheetEntry}). {@link resolvePackagePath} finds it from that folder
+ * A local stylesheet is stored by its source key and a package one by the folder of its importing module and its
+ * package path ({@link formatPackageStylesheetEntry}). {@link resolvePackagePath} finds it from that folder
  * in the package installed now, so a moved build, another store layout or a linked workspace package's own
  * dependency resolves the file where it is, not where the build saw it.
  */
@@ -48,9 +52,9 @@ export function resolveDiscoveredStylesheets(
 	const packageEntries = new Set(packages);
 	const packagePaths = new Map<string, string>();
 	const resolve = (entry: string): string => {
-		if (!packageEntries.has(entry)) return path.resolve(rootDir, entry);
+		if (!packageEntries.has(entry)) return resolveSourceKey(rootDir, entry);
 		const { importerDir, packagePath } = parsePackageStylesheetEntry(entry);
-		const file = resolvePackagePath(path.resolve(rootDir, importerDir), packagePath);
+		const file = resolvePackagePath(resolveSourceKey(rootDir, importerDir), packagePath);
 		packagePaths.set(file, packagePath);
 		return file;
 	};
@@ -71,5 +75,5 @@ export function resolveInferredStylesheets(config: EcoComponentConfig | undefine
 
 /** The watch files discovery recorded for a declaration, as paths of this app. */
 export function resolveDiscoveredWatchFiles(config: EcoComponentConfig | undefined, rootDir: string): string[] {
-	return getDiscoveredWatchFiles(config).map((file) => path.resolve(rootDir, file));
+	return getDiscoveredWatchFiles(config).map((file) => resolveSourceKey(rootDir, file));
 }

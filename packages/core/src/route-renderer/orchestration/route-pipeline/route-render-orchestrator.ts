@@ -23,7 +23,7 @@ import { isProductionRuntime } from '../../../utils/runtime.ts';
 import { collectHtmlCacheSourceDependencyPaths } from '../../../page-cache/html-page-cache-dependency-index.ts';
 import { requireAppRuntime } from '../../../utils/app-runtime.ts';
 import { getComponentIdentity, type ComponentIdentity } from '../../../eco/component-identity.ts';
-import { toRootRelativePath } from '../../../utils/root-relative-path.ts';
+import { resolveSourceKey, toSourceKey } from '../../../utils/source-key.ts';
 import type { HtmlDocumentContribution } from '../../../html/html-transformer.service.ts';
 import {
 	createPreparedComponentGraphBuilder,
@@ -259,7 +259,7 @@ export class RouteRenderOrchestrator {
 		const layoutFiles = requireAppRuntime(this.appConfig).layoutFiles;
 		for (const node of shellGraph.nodes) {
 			if (node.source === 'layout' && node.componentFile) {
-				layoutFiles.add(path.resolve(this.appConfig.rootDir, node.componentFile));
+				layoutFiles.add(resolveSourceKey(this.appConfig.rootDir, node.componentFile));
 			}
 		}
 	}
@@ -508,7 +508,7 @@ export class RouteRenderOrchestrator {
 	}
 
 	/**
-	 * Names a declaration the same wherever the app runs: its root-relative file and its id.
+	 * Names a declaration the same wherever the app runs: the source key of its file (`toSourceKey`) and its id.
 	 *
 	 * @remarks
 	 * A runtime identity, such as an HTML Page's, holds an absolute file, and the built-in Html shell has none.
@@ -516,7 +516,7 @@ export class RouteRenderOrchestrator {
 	private describeIdentity(identity: ComponentIdentity | undefined): string {
 		if (!identity) return 'built-in';
 		const { rootDir } = this.appConfig;
-		return `${toRootRelativePath(rootDir, path.resolve(rootDir, identity.file))}#${identity.id}`;
+		return `${toSourceKey(rootDir, resolveSourceKey(rootDir, identity.file))}#${identity.id}`;
 	}
 
 	/**

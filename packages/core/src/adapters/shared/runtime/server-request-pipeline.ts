@@ -6,6 +6,7 @@ import { RouteRegistry } from '../../../router/server/route-registry.ts';
 import type { StaticGenerationRoute } from '../../../router/server/route-registry.ts';
 import { startupTrace } from '../../../diagnostics/startup-trace.ts';
 import { requireAppRuntime } from '../../../utils/app-runtime.ts';
+import { resolveSourceKey } from '../../../utils/source-key.ts';
 import { MemoryCacheStore } from '../../../page-cache/memory-cache-store.ts';
 import { PageCacheService } from '../../../page-cache/page-cache-service.ts';
 import { ExplicitStaticRouteMatcher } from '../http/explicit-static-route-matcher.ts';
@@ -324,7 +325,8 @@ export class ServerRequestPipeline {
 			rootDir: this.appConfig.rootDir,
 			ensureIntegrationReady: (integrationName) =>
 				ensureIntegrationRuntimeReady({ appConfig: this.appConfig, integrationName }),
-			importServerModule: (filePath) => this.importServerModule(path.resolve(this.appConfig.rootDir, filePath)),
+			importServerModule: (filePath) =>
+				this.importServerModule(resolveSourceKey(this.appConfig.rootDir, filePath)),
 		});
 	}
 

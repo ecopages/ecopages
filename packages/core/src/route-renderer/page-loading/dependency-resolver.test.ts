@@ -342,7 +342,10 @@ describe('DependencyResolverService', () => {
 			}),
 		} as unknown as AssetProcessingService;
 
-		const service = new DependencyResolverService(appConfig, assetProcessingService);
+		const service = new DependencyResolverService(
+			{ ...appConfig, rootDir: tempDir, srcDir: tempDir } as EcoPagesAppConfig,
+			assetProcessingService,
+		);
 		const component = ((_) => '<div></div>') as EcoComponent<Record<string, unknown>>;
 		component.config = {
 			identity: {
@@ -418,7 +421,12 @@ describe('DependencyResolverService', () => {
 		} as unknown as AssetProcessingService;
 		const assetProcessingIntegration = { name: 'ecopages-jsx' };
 		const service = new DependencyResolverService(
-			{ ...appConfig, integrations: [assetProcessingIntegration] } as EcoPagesAppConfig,
+			{
+				...appConfig,
+				rootDir: tempDir,
+				srcDir: tempDir,
+				integrations: [assetProcessingIntegration],
+			} as EcoPagesAppConfig,
 			assetProcessingService,
 		);
 		const component = ((_) => '<div></div>') as EcoComponent<Record<string, unknown>>;
@@ -702,10 +710,7 @@ describe('DependencyResolverService', () => {
 					...(index === 2 ? { fromPackage: 'some-lib/package.css' } : {}),
 				}),
 			);
-			const packaged = deduplicateAssetDependencies(
-				packagePageDependencies(dependencies, true),
-				appConfig.rootDir,
-			);
+			const packaged = deduplicateAssetDependencies(packagePageDependencies(dependencies, true), tempDir);
 
 			expect(packaged.map((dependency) => dependency.source)).toEqual(['content', 'file', 'content']);
 			expect(packaged[1]).toMatchObject({ filepath: paths[2], fromPackage: 'some-lib/package.css' });
@@ -786,7 +791,7 @@ describe('DependencyResolverService', () => {
 				AssetFactory.createFileStylesheet({ filepath: paths[4]!, attributes: { rel: 'stylesheet' } }),
 			];
 			const packaged = packagePageDependencies(dependencies, true);
-			const deduplicated = deduplicateAssetDependencies(packaged, appConfig.rootDir);
+			const deduplicated = deduplicateAssetDependencies(packaged, tempDir);
 
 			expect(deduplicated).toHaveLength(3);
 			expect(deduplicated[0]?.bundledSourceFilepaths).toEqual([paths[0], paths[1]]);

@@ -1,4 +1,4 @@
-import { path } from '@ecopages/file-system/path';
+import { resolveSourceKey } from '../../utils/source-key.ts';
 import { getComponentIdentity } from '../../eco/component-identity.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type { EcoPageComponent, ViewLoader } from '../../types/contracts.ts';
@@ -20,14 +20,14 @@ export function resolveStaticView<P>(appConfig: EcoPagesAppConfig, view: StaticV
 	}
 
 	if (isViewReference(view)) {
-		return createViewLoaderFromFilePath(appConfig, path.resolve(appConfig.rootDir, view.filePath));
+		return createViewLoaderFromFilePath(appConfig, resolveSourceKey(appConfig.rootDir, view.filePath));
 	}
 
 	if (typeof view === 'function' && 'config' in view && view.config) {
 		const loader: ViewLoader<P> = async () => ({ default: view as EcoPageComponent<P> });
 		const filePath = getComponentIdentity(view)?.file;
 		if (filePath) {
-			loader.filePath = path.resolve(appConfig.rootDir, filePath);
+			loader.filePath = resolveSourceKey(appConfig.rootDir, filePath);
 		}
 		return loader;
 	}

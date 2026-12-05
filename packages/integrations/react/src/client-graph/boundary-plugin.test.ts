@@ -280,8 +280,16 @@ describe('createClientGraphBoundaryPlugin', () => {
 
 		try {
 			for (const plugin of [
-				createClientGraphBoundaryPlugin({ entrypointFile: islandA, groupedEntrypointFiles }),
-				createClientGraphBoundaryPlugin({ entrypointFile: islandB, groupedEntrypointFiles }),
+				createClientGraphBoundaryPlugin({
+					absWorkingDir: tempDir,
+					entrypointFile: islandA,
+					groupedEntrypointFiles,
+				}),
+				createClientGraphBoundaryPlugin({
+					absWorkingDir: tempDir,
+					entrypointFile: islandB,
+					groupedEntrypointFiles,
+				}),
 			]) {
 				await plugin.setup(builder);
 			}
@@ -1180,4 +1188,26 @@ describe('client graph boundary: one plan per build', () => {
 			expect(String(result.outputs[0]!.content)).toContain('hello');
 			expect(result.dependencyGraph.entrypoints[entrypoint]).toContain(greeting);
 		}));
+
+	it('keys an entry of a linked package outside the root the same from a root at any depth', () => {
+		const workspace = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-boundary-key-'))));
+		try {
+			const packageDir = path.join(workspace, 'packages', 'ui');
+			mkdirSync(path.join(packageDir, 'src'), { recursive: true });
+			writeFileSync(
+				path.join(packageDir, 'package.json'),
+				JSON.stringify({ name: '@acme/ui', version: '1.0.0' }),
+			);
+			const entrypointFile = path.join(packageDir, 'src', 'shell.tsx');
+			writeFileSync(entrypointFile, '');
+			const cacheKeyFrom = (projectRoot: string) =>
+				createClientGraphBoundaryPlugin({ projectRoot, absWorkingDir: projectRoot, entrypointFile }).cacheKey;
+
+			expect(cacheKeyFrom(path.join(workspace, 'apps', 'site'))).toBe(
+				cacheKeyFrom(path.join(workspace, 'deploy', 'a', 'b', 'site')),
+			);
+		} finally {
+			rmSync(workspace, { recursive: true, force: true });
+		}
+	});
 });

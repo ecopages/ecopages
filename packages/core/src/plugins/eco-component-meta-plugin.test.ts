@@ -1,5 +1,7 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { originalPositionFor, TraceMap, type SourceMapInput } from '@jridgewell/trace-mapping';
 import {
 	attributeComponentIdentity,
@@ -108,6 +110,28 @@ describe('eco-component-meta-plugin', () => {
 	it('leaves an unreached module outside the app root that no Integration owns untouched', () => {
 		const code = `import './style.css';\nexport const Card = () => '';`;
 		expect(transform.transform(code, '/elsewhere/kit/card.js')).toEqual({ code });
+	});
+
+	it('names a component of a linked package outside the app root by its package', () => {
+		const workspace = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-meta-package-'))));
+		onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
+		const rootDir = path.join(workspace, 'apps', 'site');
+		const packageDir = path.join(workspace, 'packages', 'ui');
+		mkdirSync(rootDir, { recursive: true });
+		mkdirSync(path.join(packageDir, 'src'), { recursive: true });
+		writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+		const file = path.join(packageDir, 'src', 'card.tsx');
+		writeFileSync(file, '');
+		const { transform: transformIn } = getPluginTransform(
+			createEcoComponentMetaPlugin({ config: { ...Config, rootDir }, environment: 'server' }),
+		);
+
+		const result = transformIn(
+			"import { eco } from '@ecopages/core';\nexport const Card = eco.component({ render: () => '<div />' });",
+			file,
+		);
+
+		expect((result as { code: string }).code).toContain('file: "package:@acme/ui@1.0.0/src/card.tsx"');
 	});
 
 	it('leaves node_modules untouched', () => {

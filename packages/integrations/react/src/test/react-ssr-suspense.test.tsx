@@ -528,7 +528,7 @@ describe('React server rendering waits for Suspense', () => {
 		const NeverContent = lazyNever();
 		const Island = eco.component<Record<string, never>, JSX.Element>({
 			integration: 'react',
-			identity: { id: 'timed-out-island', file: '/app/components/timed-out-island.tsx', integration: 'react' },
+			identity: { id: 'timed-out-island', file: 'components/timed-out-island.tsx', integration: 'react' },
 			render: () => (
 				<section>
 					<Suspended>

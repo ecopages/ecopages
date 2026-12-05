@@ -27,6 +27,7 @@ import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type { ErrorPageLoaders, StaticRoute } from '../../types/contracts.ts';
 import { contentHash } from '../../utils/content-hash.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
+import { toSourceKey } from '../../utils/source-key.ts';
 import {
 	type ProductionServerModulesManifest,
 	writeProductionServerModulesManifest,
@@ -55,7 +56,7 @@ export function shouldBuildPagesUnifiedGraph(): boolean {
  * the same stem and overwrite one emitted module with the other.
  */
 export function createSafeGraphEntryKey(entryPath: string, rootDir: string): string {
-	const sourceKey = toRootRelativePath(rootDir, entryPath);
+	const sourceKey = toSourceKey(rootDir, entryPath);
 	const relativePath = sourceKey.replace(/\.[^.]+$/u, '');
 	const readable = relativePath.replace(/[^a-zA-Z0-9]+/gu, '-').replace(/^-+|-+$/gu, '');
 	return `${readable.length > 0 ? readable : 'page'}-${contentHash(sourceKey, 8)}`;
@@ -81,7 +82,7 @@ async function emitCompiledPageModule(
 	const compiled = await owner.compilePageModule(filePath, appConfig);
 	const { contents } = owner.serializeCompiledPageModule(compiled, { rootDir: appConfig.rootDir, filePath });
 
-	const sourceKey = toRootRelativePath(appConfig.rootDir, filePath);
+	const sourceKey = toSourceKey(appConfig.rootDir, filePath);
 	const relativePath = `${createSafeGraphEntryKey(filePath, appConfig.rootDir)}-html.json`;
 	const outputPath = path.join(outdir, relativePath);
 	fileSystem.ensureDir(outdir);
@@ -351,13 +352,13 @@ function collectEmittedServerModules(
 		if (!compiledOutput) {
 			throw new Error(`Pages unified graph build produced no output for ${entryPath}`);
 		}
-		modules[toRootRelativePath(appConfig.rootDir, entryPath)] = toRootRelativePath(outdir, compiledOutput);
+		modules[toSourceKey(appConfig.rootDir, entryPath)] = toRootRelativePath(outdir, compiledOutput);
 	}
 	const reported = options.reportedEntries ? new Set(options.reportedEntries.map(realpathOf)) : undefined;
 	for (const [outputPath, chunk] of Object.entries(buildResult.outputGraph)) {
 		if (!chunk.isEntry || !chunk.facadeModuleId) continue;
 		if (reported && !reported.has(path.resolve(fromRolldownModuleId(chunk.facadeModuleId)))) continue;
-		modules[toRootRelativePath(appConfig.rootDir, chunk.facadeModuleId)] ??= toRootRelativePath(outdir, outputPath);
+		modules[toSourceKey(appConfig.rootDir, chunk.facadeModuleId)] ??= toRootRelativePath(outdir, outputPath);
 	}
 	return modules;
 }
@@ -454,7 +455,7 @@ export async function emitMissingServerModules(
 	const chunks = runtime.serverGraphChunks;
 	if (!manifest || !chunks) return;
 	const missing = uniqueEntryPaths(entryPaths).filter(
-		(entryPath) => !(toRootRelativePath(appConfig.rootDir, entryPath) in manifest.modules),
+		(entryPath) => !(toSourceKey(appConfig.rootDir, entryPath) in manifest.modules),
 	);
 	if (missing.length === 0) return;
 	const rolldownEntries = missing.filter((entryPath) => isRolldownServerModuleEntry(entryPath, appConfig));
@@ -537,7 +538,7 @@ export async function emitProductionServerModules(options: {
 		outdir,
 		buildId: ensureProductionBuildId(appConfig),
 		modules,
-		views: [...views].map((view) => toRootRelativePath(appConfig.rootDir, view)).sort(),
+		views: [...views].map((view) => toSourceKey(appConfig.rootDir, view)).sort(),
 	};
 	assignProductionServerModules(appConfig, manifest);
 	writeProductionServerModulesManifest(manifest);

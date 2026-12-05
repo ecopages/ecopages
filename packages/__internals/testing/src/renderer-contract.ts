@@ -115,7 +115,7 @@ export function describeRendererContract(harness: RendererContractHarness): void
 			config: {
 				identity: {
 					id: 'contract-island',
-					file: '/project/src/components/contract-island.tsx',
+					file: 'src/components/contract-island.tsx',
 					integration: name,
 				},
 				dependencies: { scripts: ['./contract-island.script.ts'] },

@@ -86,6 +86,69 @@ describe('resolveDiscoveredStylesheets', () => {
 	});
 });
 
+describe('a component of a linked package outside the app root', () => {
+	it('resolves its stylesheets and watch files in the package, and a package stylesheet from its own dependencies', () => {
+		const workspace = tempRoot();
+		const root = path.join(workspace, 'apps', 'site');
+		const uiDir = path.join(workspace, 'packages', 'ui');
+		mkdirSync(path.join(root, 'node_modules', '@acme'), { recursive: true });
+		mkdirSync(path.join(uiDir, 'node_modules'), { recursive: true });
+		writeFileSync(path.join(uiDir, 'package.json'), JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+		symlinkSync(uiDir, path.join(root, 'node_modules', '@acme', 'ui'), 'junction');
+		const someLib = installSomeLib(uiDir, '1.0.0');
+		const entry = 'package:@acme/ui@1.0.0/src|some-lib@1.0.0/css/style.css';
+		const config = eco.component(
+			bindComponentIdentity(
+				{ id: 'card', file: 'package:@acme/ui@1.0.0/src/card.ts', integration: 'lit' },
+				{ render: () => '' },
+				{
+					components: () => [],
+					stylesheets: ['package:@acme/ui@1.0.0/src/card.css', entry],
+					packageStylesheets: [entry],
+					watchFiles: ['package:@acme/ui@1.0.0/src/util.ts'],
+				},
+			),
+		).config;
+
+		const { imported } = resolveDiscoveredStylesheets(config, root);
+
+		expect(imported).toEqual([path.join(uiDir, 'src', 'card.css'), path.join(someLib, 'css', 'style.css')]);
+		expect(resolveDiscoveredWatchFiles(config, root)).toEqual([path.join(uiDir, 'src', 'util.ts')]);
+	});
+});
+
+describe('a component the build keyed by its package', () => {
+	it('resolves the stylesheet it declares next to its file in the linked package', () => {
+		const workspace = tempRoot();
+		const root = path.join(workspace, 'apps', 'site');
+		const uiDir = path.join(workspace, 'packages', 'ui');
+		mkdirSync(path.join(root, 'node_modules', '@acme'), { recursive: true });
+		mkdirSync(path.join(uiDir, 'src'), { recursive: true });
+		writeFileSync(path.join(uiDir, 'package.json'), JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+		symlinkSync(uiDir, path.join(root, 'node_modules', '@acme', 'ui'), 'junction');
+		const card = eco.component(
+			bindComponentIdentity(
+				{ id: 'card', file: 'package:@acme/ui@1.0.0/src/card.ts', integration: 'lit' },
+				{ render: () => '', dependencies: { stylesheets: ['./card.css'] } },
+			),
+		);
+
+		const { dependencies } = collectComponentDependencies({
+			components: [card],
+			integrationName: 'lit',
+			declarations: new ComponentDeclarationStore({
+				rootDir: root,
+				resolveLazyScripts: (_dir, scripts) => scripts.join(','),
+				errors: { invalidStylesheetEntry: 'style', invalidScriptEntry: 'script', lazyScriptMissingSrc: 'lazy' },
+			}),
+		});
+
+		expect(dependencies).toEqual([
+			expect.objectContaining({ kind: 'stylesheet', filepath: path.join(uiDir, 'src', 'card.css') }),
+		]);
+	});
+});
+
 describe('a package stylesheet after a dependency version bump', () => {
 	it('resolves to the new store folder and keeps its dependency key', () => {
 		const root = tempRoot();

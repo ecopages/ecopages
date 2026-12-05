@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, beforeEach, describe, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, onTestFinished, vi } from 'vitest';
 import { fileSystem } from '@ecopages/file-system';
 import { copyFixtureApp } from '../../../__fixtures__/app/copy-fixture-app.ts';
 import { createFixtureAppConfig } from '../../../__fixtures__/app/test-app-config.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
-import { MissingProductionServerModuleError } from '../server/server-modules-manifest.ts';
+import { MissingProductionServerModuleError, matchProductionModuleKey } from '../server/server-modules-manifest.ts';
 import { emitProductionServerModules, shouldBuildPagesUnifiedGraph } from './pages-unified-graph-build.ts';
 
 describe('production server-module graph', () => {
@@ -46,6 +47,33 @@ describe('production server-module graph', () => {
 
 		const laterRuntime = await createFixtureAppConfig({ rootDir: appDir });
 		assert.ok(await requireAppRuntime(laterRuntime).moduleLoader.importModule(entryPath));
+	});
+
+	it('keys a server module of a linked package by its package, which a root at another depth matches', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const workspace = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-graph-package-'))));
+		onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
+		const packageDir = path.join(workspace, 'packages', 'ui');
+		mkdirSync(path.join(packageDir, 'src'), { recursive: true });
+		writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+		const entryPath = path.join(packageDir, 'src', 'endpoint.ts');
+		writeFileSync(entryPath, 'export const answer = 42;\n');
+		const appConfig = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });
+
+		const manifest = await emitProductionServerModules({
+			appConfig,
+			router: { templateRoutes: [{ filePath: entryPath }] },
+		});
+
+		assert.ok(manifest.modules['package:@acme/ui@1.0.0/src/endpoint.ts']);
+		assert.equal(
+			(await requireAppRuntime(appConfig).moduleLoader.importModule<{ answer: number }>(entryPath)).answer,
+			42,
+		);
+		assert.equal(
+			matchProductionModuleKey(path.join(workspace, 'deploy', 'a', 'b', 'site'), entryPath, manifest.modules),
+			'package:@acme/ui@1.0.0/src/endpoint.ts',
+		);
 	});
 
 	it('does not import an emitted entry whose output has been removed', async () => {

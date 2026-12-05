@@ -222,6 +222,32 @@ describe('getAssetDependencyKey', () => {
 			);
 		});
 
+		it('keys a file script of a linked package by its package, when the app moves to another depth and the package stays', () => {
+			const base = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-workspace-key-')));
+			temporaryRoots.push(base);
+			const packageDir = path.join(base, 'packages', 'ui');
+			mkdirSync(path.join(packageDir, 'src'), { recursive: true });
+			writeFileSync(
+				path.join(packageDir, 'package.json'),
+				JSON.stringify({ name: '@acme/ui', version: '1.0.0' }),
+			);
+			const keysAt = (rootDir: string) => {
+				mkdirSync(rootDir, { recursive: true });
+				return [
+					AssetFactory.createFileScript({ filepath: path.join(packageDir, 'src/island.script.ts') }),
+					createContentStylesheet({ processingOrigin: path.join(packageDir, 'src/card.css') }),
+					AssetFactory.createFileScript({
+						filepath: path.join(rootDir, 'src/app.script.ts'),
+						bundledSourceFilepaths: [path.join(packageDir, 'src/island.script.ts')],
+					}),
+				].map((dependency) => keyOf(dependency, rootDir));
+			};
+
+			expect(keysAt(path.join(base, 'deploy', 'a', 'b', 'site'))).toEqual(
+				keysAt(path.join(base, 'apps', 'site')),
+			);
+		});
+
 		it('still tells two files of the same project apart', () => {
 			expect(keyOf(AssetFactory.createFileScript({ filepath: '/app/src/a.ts' }))).not.toBe(
 				keyOf(AssetFactory.createFileScript({ filepath: '/app/src/b.ts' })),

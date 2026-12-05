@@ -1,8 +1,12 @@
 import { path } from '@ecopages/file-system/path';
+import { findSourceKey, resolveSourceKey, toSourceKey } from '../../utils/source-key.ts';
 import { getAssetDependencyKey } from './asset-dependency-keys.ts';
 import type { AssetDefinition, ProcessedAsset } from './assets.types.ts';
 
-/** A processed asset whose file paths are relative to the app root, so the record survives a move. */
+/**
+ * A processed asset whose output path is relative to the app root and whose source paths are source keys
+ * (`toSourceKey`), so the record survives a move.
+ */
 export type LedgerProcessedAsset = Omit<ProcessedAsset, 'filepath' | 'sourceFilepath' | 'bundledSourceFilepaths'> & {
 	filepath?: string;
 	sourceFilepath?: string;
@@ -27,8 +31,8 @@ export type SerializedProcessedAssetLedger = {
  * `ecopages build` records here every dependency it processes, and each script the app-wide browser build
  * bundled, under the key of every dependency that declared it. It writes the record beside the server bundle;
  * `ecopages start` restores and seals it, so rendering resolves each dependency to its file in `dist/` and never
- * compiles, writes or reads the build machine's source tree. Keys and paths are relative to the app root, which
- * lets the deployed folder sit at any location.
+ * compiles, writes or reads the build machine's source tree. Outputs are relative to the app root, and keys and
+ * source paths are source keys (`toSourceKey`), which lets the deployed folder sit at any location and depth.
  */
 export class ProcessedAssetLedger {
 	private readonly entries = new Map<string, LedgerProcessedAsset>();
@@ -116,7 +120,8 @@ export class ProcessedAssetLedger {
 	 * entry has a source file.
 	 */
 	lookupEntrySource(filepath: string): ProcessedAsset | undefined {
-		const source = this.relative(filepath);
+		const source = findSourceKey(this.rootDir, filepath);
+		if (source === undefined) return undefined;
 		for (const asset of this.entries.values()) {
 			if (asset.sourceFilepath === source && asset.kind === 'script' && !asset.inline)
 				return this.toAbsolute(asset);
@@ -168,8 +173,10 @@ export class ProcessedAssetLedger {
 		return {
 			...asset,
 			filepath: asset.filepath ? this.relative(asset.filepath) : undefined,
-			sourceFilepath: asset.sourceFilepath ? this.relative(asset.sourceFilepath) : undefined,
-			bundledSourceFilepaths: asset.bundledSourceFilepaths?.map((filepath) => this.relative(filepath)),
+			sourceFilepath: asset.sourceFilepath ? toSourceKey(this.rootDir, asset.sourceFilepath) : undefined,
+			bundledSourceFilepaths: asset.bundledSourceFilepaths?.map((filepath) =>
+				toSourceKey(this.rootDir, filepath),
+			),
 		};
 	}
 
@@ -178,8 +185,8 @@ export class ProcessedAssetLedger {
 		return {
 			...asset,
 			filepath: asset.filepath ? resolve(asset.filepath) : undefined,
-			sourceFilepath: asset.sourceFilepath ? resolve(asset.sourceFilepath) : undefined,
-			bundledSourceFilepaths: asset.bundledSourceFilepaths?.map(resolve),
+			sourceFilepath: asset.sourceFilepath ? resolveSourceKey(this.rootDir, asset.sourceFilepath) : undefined,
+			bundledSourceFilepaths: asset.bundledSourceFilepaths?.map((key) => resolveSourceKey(this.rootDir, key)),
 		};
 	}
 }

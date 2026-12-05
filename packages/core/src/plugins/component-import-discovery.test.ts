@@ -305,7 +305,7 @@ export const Button = eco.component({ render: () => '' });`,
 
 				const result = page(`import { Button } from 'ui-kit/button';\nconsole.log(Button);`);
 
-				const entry = 'node_modules/ui-kit/dist|ui-kit/dist/button.module.css';
+				const entry = 'package:ui-kit/dist|ui-kit/dist/button.module.css';
 				expect(result).toContain(`import { Button } from 'ui-kit/button'`);
 				expect(result).toContain(`plainModuleStylesheets: ${JSON.stringify([entry])}`);
 				expect(result).toContain(`packageStylesheets: ${JSON.stringify([entry])}`);
@@ -357,9 +357,7 @@ export const Button = eco.component({ render: () => '' });`,
 
 				expect(isReachedByDiscovery(root, path.join(workspace, 'util.js'))).toBe(true);
 				expect(card).toContain('bindComponentIdentity({');
-				expect(card).toContain(
-					`file: "${path.relative(realpathSync(root), path.join(workspace, 'card.tsx'))}"`,
-				);
+				expect(card).toContain('file: "package:linked-ui/card.tsx"');
 			});
 			it('follows the package module through the modules of its own package', () => {
 				const { root, page } = moduleFixture();

@@ -5,6 +5,7 @@ import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { isPathStrictlyInside } from '../utils/path-containment.ts';
 import { toRootRelativePath } from '../utils/root-relative-path.ts';
+import { resolveSourceKey, toSourceKey } from '../utils/source-key.ts';
 import { getServerBundleOutputPaths } from './server-bundle-deploy-manifest.ts';
 import { ensureProductionBuildId } from './production-build-id.ts';
 
@@ -17,11 +18,12 @@ const LEGACY_BROWSER_CLIENT_MANIFEST_FILENAME = 'browser-client-manifest.json';
  * Everything a production build emitted for the browser, as `ecopages start` restores it.
  *
  * @remarks
- * Paths are relative to the app root with POSIX separators, and HTML module-script URLs are keyed by their
- * root-relative source, so the file serves a build moved to another folder or platform.
+ * Paths are relative to the app root with POSIX separators, and sources, the keys of the HTML module-script URLs
+ * included, are source keys (`toSourceKey`), so the file serves a build moved to another folder, at any depth, or
+ * to another platform. Version 6 keys a source outside the root by its package; version 5 climbed out of the root.
  */
 export type ProductionAssetLedgerFile = SerializedProcessedAssetLedger & {
-	version: 5;
+	version: 6;
 	buildId: string;
 	htmlPageModuleScriptUrls: Record<string, string>;
 };
@@ -44,12 +46,12 @@ export function writeProductionAssetLedger(
 ): void {
 	const runtime = requireAppRuntime(appConfig);
 	const payload: ProductionAssetLedgerFile = {
-		version: 5,
+		version: 6,
 		buildId: ensureProductionBuildId(appConfig),
 		...runtime.processedAssets.serialize(),
 		htmlPageModuleScriptUrls: Object.fromEntries(
 			[...htmlPageModuleScriptUrls]
-				.map(([filePath, url]) => [toRootRelativePath(appConfig.rootDir, filePath), url] as const)
+				.map(([filePath, url]) => [toSourceKey(appConfig.rootDir, filePath), url] as const)
 				.sort(([left], [right]) => left.localeCompare(right)),
 		),
 	};
@@ -74,7 +76,7 @@ function isStringArray(value: unknown): value is string[] {
 function isLedgerFile(value: unknown): value is ProductionAssetLedgerFile {
 	return (
 		isRecord(value) &&
-		value.version === 5 &&
+		value.version === 6 &&
 		typeof value.buildId === 'string' &&
 		Array.isArray(value.entries) &&
 		value.entries.every((entry) => isRecord(entry) && typeof entry.key === 'string' && isRecord(entry.asset)) &&
@@ -140,8 +142,8 @@ export function restoreProductionAssetLedger(
 	requireAppRuntime(appConfig).processedAssets.restore(ledger);
 	return {
 		htmlPageModuleScriptUrls: new Map(
-			Object.entries(ledger.htmlPageModuleScriptUrls).map(([filePath, url]) => [
-				path.resolve(appConfig.rootDir, filePath),
+			Object.entries(ledger.htmlPageModuleScriptUrls).map(([sourceKey, url]) => [
+				resolveSourceKey(appConfig.rootDir, sourceKey),
 				url,
 			]),
 		),

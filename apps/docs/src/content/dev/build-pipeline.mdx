@@ -15,6 +15,7 @@ sources:
   - packages/core/src/build/rolldown/ssr-script-entries-plugin.ts
   - packages/core/src/build/rolldown/file-role-grammar-plugin.ts
   - packages/core/src/utils/file-roles.ts
+  - packages/core/src/utils/source-key.ts
   - packages/core/src/assets/asset-processing-service/processors/stylesheet/stylesheet-module.ts
   - packages/core/src/build/server-bundle-deploy-manifest.ts
   - packages/core/src/build/server/app-module-loader.service.ts
@@ -107,13 +108,23 @@ The build process transforms only browser code, not the declarations. The app-wi
 
 ### Portable paths
 
-No file a build writes holds a path of the machine that built it. The deploy manifest names the server entry and emitted config relative to `dist/server/`. The server-modules map keys each module by its root-relative source path, and the ledger stores root-relative paths. Inside the emitted modules:
+No file a build writes holds a path of the machine that built it. The deploy manifest names the server entry and emitted config relative to `dist/server/`. Every source file a build records is named by its source key (`toSourceKey`, `utils/source-key.ts`):
 
-- the component meta transform writes `identity.file`, discovered stylesheets and watch files relative to the app root, and a package stylesheet as the folder of its importing module and its package path (`src/components|some-lib@1.2.0/css/style.css`);
-- each View Reference names its view relative to the root;
-- content collections name their entries relative to the root.
+- a file inside the app root, and not under a `node_modules` folder there, by its path relative to the root (`src/pages/index.tsx`);
+- any other file, such as a workspace package the app links or a package a deploy copied into `node_modules`, by its package: `package:<name>@<version>/<path inside the package>` (`package:@acme/ui@1.2.0/src/card.tsx`);
+- a file outside the root and outside any package whose `package.json` has a name has no key, and recording it fails `ecopages build` and `ecopages dev`, naming the file.
 
-Core resolves them against the app root at load; a package path resolves from its importing module's folder, as Node resolves it. Why: the deployed folder can move to another machine or directory; only `dist/client/`, `dist/server/` and `node_modules/` must keep their relative positions. A dependency upgrade that moves a package to another store folder, as a pnpm version bump does, resolves the same way.
+A file is keyed by its real path, so a package reached through its `node_modules` link and by its own folder has one key.
+
+The server-modules map, the processed-asset ledger, the HTML module-script URLs, the dev server graph's module map and the React island and lazy-script entry names all key sources this way. Inside the emitted modules:
+
+- the component meta transform writes `identity.file`, discovered stylesheets and watch files as source keys, and a package stylesheet as the folder of its importing module's source key and its package path (`src/components|some-lib@1.2.0/css/style.css`);
+- each View Reference names its view by its source key;
+- content collections name their entries relative to the root, in error messages only.
+
+The server graph build, in development and production alike, names a module outside the root by its package in what Rolldown writes too: its file is named after the source key (`package@acme-ui@1.2.0-src-card-<hash>.mjs`), its sourcemap source is the source key, so a stack trace reads `package:@acme/ui@1.2.0/src/card.tsx:12`, and no `// <module id>` comments are emitted (`attachDebugInfo: 'none'`), since Rolldown writes those relative to the build folder. A module inside the root keeps its root-relative name and a sourcemap source relative to the map, so a stack names its file.
+
+Core resolves a key at load with `resolveSourceKey`: a root-relative key against the app root, a package key in the package the app installs, found in `node_modules` upward from the root ([`resolvePackagePath`](/dev/errors-and-utilities)); a package path resolves from its importing module's folder, as Node resolves it. Why: the deployed folder can move to another machine or directory, at any depth; only `dist/client/`, `dist/server/` and `node_modules/` must keep their relative positions. A path relative to the root that climbed out of it to reach a linked package would name another file once the app moved to another depth while the package stayed. A dependency upgrade that moves a package to another store folder, as a pnpm version bump does, resolves the same way.
 
 Server builds pass `externalPackages`. Source code is bundled: the app, workspace packages and TypeScript or JSX packages other than the Ecopages packages. A compiled package the app declares stays a bare import, so Integration renderers and the server graph share one instance (one React). Every other compiled package under a `node_modules` folder stays external as a `./` or `../` path from the output directory to the installed file, written by a `resolveId` hook that resolves it with the `node` and `import` conditions. Why: isolated installs do not expose undeclared packages as bare specifiers, and a compiled package may load files relative to itself (a native binding, a sibling file through `createRequire`), which breaks once bundled into another folder. A chunk written below the output directory that imports such a path fails the build. Exceptions:
 
@@ -151,7 +162,7 @@ The `ssr: true` scripts a declaration lists are entries of that same build: `cre
 
 The graph build itself is `buildServerGraph()`, which `ecopages dev` shares: the entries, the scan of the server entry's graph, the plugins, the View Reference views and the X1 rebuild with the modules a route reaches shared. Production wraps it with the build id, `server-modules.json`, the outside-root report and the `'browser-build'` requirement; dev builds `app.ts`'s graph with no config entry, keeps the map in memory, and adds routes later with `buildServerGraphEntries()`, as `emitMissingServerModules()` adds views ([Module loading](/dev/module-loading#development-the-dev-server-graph)). The graph records the source config whether or not it has a config entry, so `createApp({ configFile })` naming another file fails in dev as in build.
 
-In production, `AppModuleLoader.importModule()` imports from this map whenever it exists. A missing key or file throws ``No compiled server module for <source>. Run `ecopages build`.`` Every key is the source path relative to the app root, the form `identity.file` already has.
+In production, `AppModuleLoader.importModule()` imports from this map whenever it exists. A missing key or file throws ``No compiled server module for <source>. Run `ecopages build`.`` Every key is the source key, the form `identity.file` already has. `server-modules.json` is version 2. A file of another format is no record: config loading, `ecopages dev` and the build go on without it, and the build replaces it. Only `ecopages start` from a complete `dist/` names the format, with ``dist/server/server-modules.json was written by another version of Ecopages (format <n>; this version reads format 2). Run `ecopages build` again.``; any other start reads the file as no record and fails at the first module with the message above.
 
 ## Stylesheet imports
 

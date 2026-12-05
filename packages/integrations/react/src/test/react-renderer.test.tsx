@@ -406,7 +406,7 @@ describe('ReactRenderer', () => {
 			const lazyPagePath = '/app/src/pages/lazy-client.tsx';
 			const Component = (() => <div>Page</div>) as unknown as EcoComponent<object>;
 			Component.config = {
-				identity: { id: 'lazy-page', file: lazyPagePath, integration: 'react' },
+				identity: { id: 'lazy-page', file: 'src/pages/lazy-client.tsx', integration: 'react' },
 				dependencies: {
 					scripts: [{ src: './lazy-client.ts', lazy: { 'on:interaction': 'click' } }],
 				},

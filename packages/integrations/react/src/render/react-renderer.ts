@@ -35,7 +35,7 @@ import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/client';
 import { ensurePageConfigLayouts, moveMdxMetadataOntoPage, resolveRenderLayouts } from '@ecopages/core/integration';
 import type { ReactNode } from 'react';
 import { hasSingleRootElement } from './html-boundary.ts';
-import { toRootRelativePath } from '@ecopages/core/build';
+import { toSourceKey } from '@ecopages/core/build';
 import { getIslandComponentKey } from '../hydration/hydration-asset.ts';
 import { REACT_PLUGIN_NAME, REACT_SSR_RENDER_TIMEOUT_MS } from '../plugin/react.constants.ts';
 import type { ReactRendererConfig } from '../plugin/react.types.ts';
@@ -465,10 +465,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		const attributes = buildIslandHostAttributes({
 			integrationName: this.name,
 			componentInstanceId,
-			componentKey: getIslandComponentKey(
-				toRootRelativePath(this.appConfig.rootDir, componentFile),
-				componentConfig,
-			),
+			componentKey: getIslandComponentKey(toSourceKey(this.appConfig.rootDir, componentFile), componentConfig),
 			props,
 		});
 		const moduleUrl = await this.hydrationAssetService.resolveIslandModuleUrl(componentFile);

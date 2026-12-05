@@ -22,9 +22,8 @@ import { assertResponseHeaderRules } from '../../adapters/shared/http/response-h
 import { collectConfigModuleFiles, toProjectPath } from '../config-module-files.ts';
 import { DEFAULT_ECO_CONFIG_FILENAME, resolveUserConfigRootDir } from '../resolve-eco-config-path.ts';
 import type { ConfigModuleSource, EcoPagesUserConfig, FinalizeEcoPagesConfigOptions } from '../user-config-types.ts';
-import { listProductionServerModuleKeysFromDist } from '../../build/server/server-modules-manifest.ts';
+import { readProductionServerTemplates } from '../../build/server/server-modules-manifest.ts';
 import { findStylesheetProcessor } from '../../plugins/stylesheet-kinds.ts';
-import { toRootRelativePath } from '../../utils/root-relative-path.ts';
 import { CLIENT_OUTPUT_DIR, SERVER_BUNDLE_DIR } from '../../utils/resolve-entry-file.ts';
 import { DEFAULT_PAGES_DIR } from '../../router/server/pages-dir.ts';
 
@@ -241,11 +240,10 @@ function getPluginInstances(userConfig: EcoPagesUserConfig): object[] {
  * Resolves `dirPath/basename` against the registered template extensions.
  *
  * @remarks
- * A file on disk wins. When none exists, a unique recorded source key in
- * `dist/server/server-modules.json` is the production template, so
- * `ecopages start` from a copied `dist/` still finds `404.html` instead of the
- * first Integration extension. Otherwise the path uses the first extension so
- * callers still get a stable, non-existent candidate.
+ * With `recorded`, the templates the build of a server graph emitted (`readProductionServerTemplates`), the template
+ * is the one the build chose, and no file is read: a production start renders the templates the build rendered
+ * whatever `src/` holds. Otherwise the one file that exists is the template. With neither, the first extension gives
+ * a stable path where no file is.
  *
  * @throws When more than one extension matches, such as `html.tsx` next to `html.html`.
  */
@@ -254,34 +252,34 @@ function resolveSemanticTemplatePath(
 	basename: string,
 	extensions: string[],
 	rootDir: string,
-	distDir: string,
+	recorded: Readonly<Record<string, string>> | undefined,
 ): string {
 	const candidates = extensions.map((extension) => path.join(dirPath, `${basename}${extension}`));
+	if (recorded) {
+		const recordedPath = recorded[basename];
+		return recordedPath === undefined ? candidates[0]! : path.resolve(rootDir, recordedPath);
+	}
 	const matches = candidates.filter((candidate) => fileSystem.exists(candidate));
-
 	invariant(matches.length <= 1, `Multiple ${basename} templates found: ${matches.join(', ')}`);
-	if (matches[0]) {
-		return matches[0];
-	}
+	return matches[0] ?? candidates[0]!;
+}
 
-	const recordedKeys = listProductionServerModuleKeysFromDist(rootDir, distDir) ?? [];
-	const recorded = candidates
-		.map((candidate) => toRootRelativePath(rootDir, candidate))
-		.filter((key) => recordedKeys.includes(key));
-	invariant(
-		recorded.length <= 1,
-		`Multiple ${basename} templates found in the production map: ${recorded.join(', ')}`,
-	);
-	if (recorded[0]) {
-		return path.resolve(rootDir, recorded[0]);
-	}
-
-	return path.join(dirPath, `${basename}${extensions[0]}`);
+/**
+ * Whether `configFilePath` names a config module `ecopages build` emitted rather than a source module: the config of
+ * the server graph a production start runs, or a file under `distDir`.
+ */
+function isEmittedConfigModule(
+	configFilePath: string,
+	rootDir: string,
+	distDir: string,
+	serverGraphDir: string | undefined,
+): boolean {
+	return serverGraphDir !== undefined || isPathInside(path.resolve(configFilePath), path.resolve(rootDir, distDir));
 }
 
 /**
  * @remarks
- * Scans only a config module loaded from source. The emitted production config under `distDir` is a bundle
+ * Scans only a config module loaded from source. An emitted config ({@link isEmittedConfigModule}) is a bundle
  * that no build cache reads, and an in-memory config has no file to scan.
  */
 async function resolveConfigModuleFiles(
@@ -290,6 +288,7 @@ async function resolveConfigModuleFiles(
 	rootDir: string,
 	distDir: string,
 	source: ConfigModuleSource | undefined,
+	serverGraphDir: string | undefined,
 ): Promise<string[]> {
 	if (source) {
 		const root = path.resolve(rootDir);
@@ -297,8 +296,11 @@ async function resolveConfigModuleFiles(
 		const projectFiles = source.moduleFiles.flatMap((file) => toProjectPath(file, realRoot, root) ?? []);
 		return [...new Set([path.resolve(source.configFile), ...projectFiles])];
 	}
-	const isEmittedConfig = isPathInside(path.resolve(configFilePath), path.resolve(rootDir, distDir));
-	if (!loadedFromFile || isEmittedConfig || !fileSystem.exists(configFilePath)) {
+	if (
+		!loadedFromFile ||
+		isEmittedConfigModule(configFilePath, rootDir, distDir, serverGraphDir) ||
+		!fileSystem.exists(configFilePath)
+	) {
 		return [configFilePath];
 	}
 	return await collectConfigModuleFiles(configFilePath, rootDir);
@@ -309,12 +311,15 @@ function createAbsolutePaths(
 	configFilePath: string,
 	configModuleFiles: string[],
 	source: ConfigModuleSource | undefined,
+	serverGraphDir: string | undefined,
 ): EcoPagesAppConfig['absolutePaths'] {
 	const srcDir = path.resolve(config.rootDir, config.srcDir);
 	const includesDir = path.join(srcDir, config.includesDir);
 	const pagesDir = path.join(srcDir, config.pagesDir);
-	const errorPage = (status: number) =>
-		resolveSemanticTemplatePath(pagesDir, String(status), config.templatesExt, config.rootDir, config.distDir);
+	const recorded = serverGraphDir === undefined ? undefined : (readProductionServerTemplates(serverGraphDir) ?? {});
+	const resolveTemplate = (dir: string, basename: string) =>
+		resolveSemanticTemplatePath(dir, basename, config.templatesExt, config.rootDir, recorded);
+	const errorPage = (status: number) => resolveTemplate(pagesDir, String(status));
 	const errorPageTemplatePaths = {
 		400: errorPage(400),
 		401: errorPage(401),
@@ -335,13 +340,7 @@ function createAbsolutePaths(
 		includesDir,
 		pagesDir,
 		publicDir: path.join(srcDir, config.publicDir),
-		htmlTemplatePath: resolveSemanticTemplatePath(
-			includesDir,
-			'html',
-			config.templatesExt,
-			config.rootDir,
-			config.distDir,
-		),
+		htmlTemplatePath: resolveTemplate(includesDir, 'html'),
 		errorPageTemplatePaths,
 		error404TemplatePath: errorPageTemplatePaths[404],
 		error500TemplatePath: errorPageTemplatePaths[500],
@@ -446,8 +445,10 @@ export async function finalizeEcoPagesConfig(
 					rootDir,
 					partialConfig.distDir,
 					options.source,
+					options.serverGraphDir,
 				),
 				options.source,
+				options.serverGraphDir,
 			),
 		};
 

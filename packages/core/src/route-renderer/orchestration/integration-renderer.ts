@@ -38,11 +38,7 @@ import {
 } from '../../assets/asset-processing-service/asset-dependency-keys.ts';
 import { HtmlTransformerService } from '../../html/html-transformer.service.ts';
 import type { HtmlDocumentContribution } from '../../html/html-transformer.service.ts';
-import { fileSystem } from '@ecopages/file-system';
-import {
-	hasProductionServerModule,
-	MissingProductionServerModuleError,
-} from '../../build/server/server-modules-manifest.ts';
+import { hasServerTemplate, MissingProductionServerModuleError } from '../../build/server/server-modules-manifest.ts';
 import { invariant } from '../../utils/invariant.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
 import { sourceKeyDir, type SourceKeys } from '../../utils/source-key.ts';
@@ -1020,7 +1016,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		const htmlTemplatePath = this.appConfig.absolutePaths.htmlTemplatePath;
 		const htmlTemplateKey = toRootRelativePath(this.appConfig.rootDir, htmlTemplatePath);
 		invariant(
-			fileSystem.exists(htmlTemplatePath) || hasProductionServerModule(this.appConfig, htmlTemplatePath),
+			hasServerTemplate(this.appConfig, htmlTemplatePath),
 			`Missing Html template: expected ${htmlTemplateKey.replace(/\.[^./]+$/, '.<ext>')} but no such file exists. Add that file (for example ${htmlTemplateKey}) with the app's Html template as its default export.`,
 		);
 		try {

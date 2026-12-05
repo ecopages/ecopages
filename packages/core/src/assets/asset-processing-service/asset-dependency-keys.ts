@@ -51,7 +51,8 @@ function getScriptDependencyBuildSignature(dep: AssetDefinition): string | undef
 /**
  * @remarks
  * A content asset is identified by its text, and a node-module script by its package path, not by where the
- * package is installed.
+ * package is installed. A node-module script declared by a project path, inside the root and not under
+ * `node_modules`, is keyed as a source file is, so a sealed start keys it without reading the source tree.
  */
 function getSourceSignature(dep: AssetDefinition, keys: SourceKeys): string[] {
 	if (dep.source === 'file') {
@@ -59,6 +60,7 @@ function getSourceSignature(dep: AssetDefinition, keys: SourceKeys): string[] {
 	}
 	if (dep.source === 'node-module') {
 		if (!path.isAbsolute(dep.importPath)) return [dep.importPath];
+		if (keys.isProjectPath(dep.importPath)) return [keys.key(dep.importPath)];
 		const packagePath = toPackagePath(dep.importPath);
 		return [packagePath ? `package:${packagePath}` : keys.key(dep.importPath)];
 	}

@@ -9,6 +9,9 @@ import type {
 } from '../../assets/asset-processing-service/index.ts';
 import { resolveAssetProcessingIntegration } from '../../assets/asset-processing-service/asset-processing-integration.ts';
 import { prepareAssetDependencies } from '../../assets/asset-processing-service/asset-processing.service.ts';
+import { getAssetDependencyKey } from '../../assets/asset-processing-service/asset-dependency-keys.ts';
+import { contentHash } from '../../utils/content-hash.ts';
+import { isProductionRuntime } from '../../utils/runtime.ts';
 import { fileAssetPath } from '../../assets/asset-processing-service/file-asset-source.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { isBundleableScript } from '../../assets/asset-processing-service/bundleable-script.ts';
@@ -217,6 +220,17 @@ export class DependencyResolverService {
 		return lazyDependencies;
 	}
 
+	/**
+	 * Processes the dependencies `components` declare, packaging them first when the Integration bundles Page
+	 * dependencies in production.
+	 *
+	 * @remarks
+	 * Packaging reads the stylesheet sources to decide and build each Page stylesheet bundle, which a deploy may not
+	 * hold. So the build records the processed result of every list it packages under the list's key
+	 * ({@link packagedDependenciesKey}), and `ecopages start` replays that record instead of packaging: a sealed start
+	 * renders the stylesheets the build rendered whether or not `src/` is beside `dist/`. A list the build never
+	 * packaged resolves each dependency to its recorded output.
+	 */
 	private async processPreparedDependencies(
 		components: Array<EcoComponent | Partial<EcoComponent> | undefined | null>,
 		integrationName: string,
@@ -228,17 +242,30 @@ export class DependencyResolverService {
 			integrationName,
 			skipNestedComponents,
 		);
-
-		const packagedDependencies = this.packageDependencies(dependencies, integrationName);
-		const lazyDeps = packagedDependencies.filter(isLazyClientScript);
-		const eagerDeps = packagedDependencies.filter((dep) => !isLazyClientScript(dep));
-
-		this.storePendingLazyClientDependencies(lazyScriptsByConfig, lazyDeps);
-
 		const integration = this.getAssetProcessingIntegration(integrationName);
-		return declarationOrder
-			? this.assetProcessingService.processDependenciesInDeclarationOrder(eagerDeps, integration)
-			: this.assetProcessingService.processDependencies(eagerDeps, integration);
+		const ledger = requireAppRuntime(this.appConfig).processedAssets;
+		const packaged = isProductionRuntime() && this.bundlesPageDependencies(integrationName);
+		const key = packaged ? this.packagedDependenciesKey(dependencies, integrationName) : undefined;
+		const recorded = key !== undefined && ledger.isSealed ? ledger.lookupPackaged(key) : undefined;
+		const packagedDependencies =
+			packaged && !ledger.isSealed ? this.packageDependencies(dependencies, integrationName) : dependencies;
+		const lazyDeps = packagedDependencies.filter(isLazyClientScript);
+		this.storePendingLazyClientDependencies(lazyScriptsByConfig, lazyDeps);
+		if (recorded) return recorded;
+
+		const eagerDeps = packagedDependencies.filter((dep) => !isLazyClientScript(dep));
+		const assets = declarationOrder
+			? await this.assetProcessingService.processDependenciesInDeclarationOrder(eagerDeps, integration)
+			: await this.assetProcessingService.processDependencies(eagerDeps, integration);
+		if (key !== undefined && !ledger.isSealed) ledger.recordPackaged(key, assets);
+		return assets;
+	}
+
+	/** Names one ordered dependency list of `integrationName` for `ProcessedAssetLedger.recordPackaged`. */
+	private packagedDependenciesKey(dependencies: AssetDefinition[], integrationName: string): string {
+		const { sourceKeys } = requireAppRuntime(this.appConfig);
+		const keys = dependencies.map((dependency) => getAssetDependencyKey(dependency, sourceKeys));
+		return `${integrationName}:${contentHash(keys.join('\n'), 16)}`;
 	}
 
 	private storePendingLazyClientDependencies(

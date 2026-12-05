@@ -189,7 +189,7 @@ test('prebuildProductionPageBrowserGraphs writes the ledger once every planned r
 
 	const ledger = readLedgerFile(appConfig);
 	assert.deepEqual(ledgerExistedWhenPrepared, [false]);
-	assert.equal(ledger.version, 7);
+	assert.equal(ledger.version, 8);
 	assert.equal('plannedRoutes' in ledger, false);
 	assert.ok(ledger.entries.some((entry) => entry.asset.filepath === 'dist/client/assets/page.css'));
 });

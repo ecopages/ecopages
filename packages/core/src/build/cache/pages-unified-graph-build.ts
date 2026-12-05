@@ -29,6 +29,7 @@ import { contentHash } from '../../utils/content-hash.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
 import { toSourceKey, type SourceKeys } from '../../utils/source-key.ts';
 import {
+	collectEmittedTemplates,
 	type ProductionServerModulesManifest,
 	writeProductionServerModulesManifest,
 } from '../server/server-modules-manifest.ts';
@@ -564,6 +565,7 @@ export async function emitProductionServerModules(options: {
 		buildId: ensureProductionBuildId(appConfig),
 		modules,
 		views: [...views].map((view) => requireAppRuntime(appConfig).sourceKeys.key(view)).sort(),
+		templates: collectEmittedTemplates(appConfig, modules),
 	};
 	assignProductionServerModules(appConfig, manifest);
 	writeProductionServerModulesManifest(manifest);

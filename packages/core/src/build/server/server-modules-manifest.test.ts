@@ -4,8 +4,8 @@ import { path } from '@ecopages/file-system/path';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import {
-	listProductionServerModuleKeysFromDist,
 	productionModuleKey,
+	readProductionServerTemplates,
 	requireProductionServerModules,
 	writeProductionServerModulesManifest,
 } from './server-modules-manifest.ts';
@@ -38,15 +38,19 @@ describe('server-modules.json', () => {
 		return rootDir;
 	}
 
-	it('records its format version, so a start can tell how its keys were made', () => {
+	it('records its format version and the templates the build emitted, which a start reads', () => {
 		const rootDir = createRoot();
 		const outdir = path.join(rootDir, 'dist/server');
-		writeProductionServerModulesManifest({ outdir, modules: { 'src/pages/index.tsx': 'index.mjs' } });
+		writeProductionServerModulesManifest({
+			outdir,
+			modules: { 'src/pages/index.tsx': 'index.mjs', 'src/shell/frame.tsx': 'frame.mjs' },
+			templates: { html: 'src/includes/html.tsx' },
+		});
 
 		expect(JSON.parse(readFileSync(path.join(outdir, 'server-modules.json'), 'utf8'))).toMatchObject({
 			version: 2,
 		});
-		expect(listProductionServerModuleKeysFromDist(rootDir, 'dist')).toEqual(['src/pages/index.tsx']);
+		expect(readProductionServerTemplates(outdir)).toEqual({ html: 'src/includes/html.tsx' });
 	});
 
 	it.each([
@@ -57,7 +61,7 @@ describe('server-modules.json', () => {
 		mkdirSync(path.join(rootDir, 'dist/server'), { recursive: true });
 		writeFileSync(path.join(rootDir, 'dist/server/server-modules.json'), JSON.stringify(payload));
 
-		expect(listProductionServerModuleKeysFromDist(rootDir, 'dist')).toBeUndefined();
+		expect(readProductionServerTemplates(path.join(rootDir, 'dist/server'))).toBeUndefined();
 	});
 
 	it.each([

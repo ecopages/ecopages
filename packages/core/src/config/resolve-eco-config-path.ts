@@ -104,9 +104,16 @@ export function namesConfigFile(configFile: string, cwd: string, config: string 
 /**
  * Whether `named` names the config the running graph was built from, or the graph's own `eco.config.mjs`, which the
  * CLI and in-graph loaders pass.
+ *
+ * @remarks
+ * The paths are compared as written before the source config is read: a production start passes the graph's own
+ * config, and the source config is a file of the build machine, which a start must not read.
  */
 function namesGraphConfig(named: string, cwd: string, graphConfig: string, sourceConfig: string | undefined): boolean {
-	return !sourceConfig || namesConfigFile(named, cwd, sourceConfig) || namesConfigFile(named, cwd, graphConfig);
+	if (!sourceConfig) return true;
+	const resolved = path.resolve(cwd, named);
+	if (resolved === graphConfig || resolved === sourceConfig) return true;
+	return namesConfigFile(named, cwd, graphConfig) || namesConfigFile(named, cwd, sourceConfig);
 }
 
 /**

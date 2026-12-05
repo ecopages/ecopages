@@ -15,6 +15,8 @@ sources:
   - packages/core/src/build/production-dist-complete.ts
   - packages/core/src/build/server/app-module-loader.service.ts
   - packages/core/src/build/server/server-modules-manifest.ts
+  - packages/core/src/config/assembly/finalize-config.ts
+  - packages/core/src/route-renderer/page-loading/dependency-resolver.ts
   - packages/core/src/eco/discovered-dependency-paths.ts
   - packages/core/src/utils/package-path.ts
   - packages/ecopages/bin/launch-plan.js
@@ -62,6 +64,14 @@ After the app-wide build, each planned route runs its preparation, so asset proc
 
 A route's shell is its Html template, Layouts and Page, and its Dependencies are fixed by the Page and the Html template. `RouteRenderOrchestrator` records them with `ProcessedAssetLedger.recordShell()` the first time the build prepares a route of each Page, keyed by the root-relative file and id of the Page and of the Html template (`src/pages/index.tsx#3qjod37nyk6na|src/includes/html.tsx#rt56n6iljz2q`), and writes them under `shells`. It records them through `processDependenciesInDeclarationOrder()`, which returns the recorded outputs in the order a sealed start returns them, so the build and start render one shell the same. Every later preparation, in the build or in `ecopages start`, reads the record. Start therefore never packages or processes a shell, and collects from it only the lazy entries of its components, which the page client build reads: packaging reads stylesheet sources to bundle a Page stylesheet, which a deploy without `src/` does not hold. A Page with no identity is processed on each request through the ledger, like any other Dependency. A shell's outputs are not checked against `dist/` on each request, so the missing-output error below covers the other Dependencies of a Page.
 
+## Recorded Page Dependencies
+
+The Dependencies a Page's `dependencies` function returns are collected on each render. An Integration that bundles Page Dependencies (`bundlesPageDependencies`, React and ecopages-jsx) packages them in production, and packaging reads the stylesheet sources to bundle consecutive plain stylesheets into one Page stylesheet. `DependencyResolver` therefore records the processed result in the build with `ProcessedAssetLedger.recordPackaged()`, keyed by the Integration and a hash of the collected Dependency keys, and writes it under `packagedDependencies`. A sealed start looks the list up (`lookupPackaged()`) and returns the recorded outputs: it packages nothing and reads no stylesheet, so it renders the one Page stylesheet the build rendered whether or not `src/` is deployed. A list the build never packaged, such as one that varies by request, resolves each Dependency through the ledger on its own.
+
+## Templates at start
+
+The build records the Html template and error-page templates it emitted in `server-modules.json` (`templates`), by name and root-relative path. A start from a server graph passes the graph's folder into config finalization (`serverGraphDir`), which takes those templates and reads no file in `src/`, so a template that is a symlink, or a second template file added to `src/` after the build, changes nothing. Any other load, of a source config or of an emitted config without its graph (`loadEcoPagesConfig({ configFile })`), finds its templates on disk. At a sealed start a template exists only when the graph emitted a module for it (`hasServerTemplate`).
+
 The two commands share records, not code paths. The build reads the sources and writes them down; start reads only `dist/`:
 
 ```mermaid
@@ -75,7 +85,7 @@ flowchart LR
     RS --> W["writeProductionAssetLedger"]
     RD --> W
   end
-  W --> PA[("dist/server/processed-assets.json: outputs, browserOutputs, shells (version 7)")]
+  W --> PA[("dist/server/processed-assets.json: outputs, browserOutputs, shells, packagedDependencies (version 8)")]
   T --> SM[("dist/server/server-modules.json and the emitted modules")]
   subgraph Start["ecopages start (reads dist/ only)"]
     RE["restoreProductionBrowserBuild and seal"]
@@ -120,7 +130,7 @@ It does not copy the public directory or touch `dist/`, because the build alread
 
 ## What start refuses
 
-Once sealed, `AssetProcessingService.processDependencies()` is a pure lookup. It returns the recorded output of every dependency and runs no processor, writes no file and gzips nothing. Island and lazy entries resolve through the same ledger. Rendering never compiles, writes or reads the build machine's source tree.
+Once sealed, `AssetProcessingService.processDependencies()` is a pure lookup. It returns the recorded output of every dependency and runs no processor, writes no file and gzips nothing. Island and lazy entries resolve through the same ledger. Neither config loading nor rendering compiles, writes or reads the build machine's source tree.
 
 | Missing at start | Result |
 | --- | --- |
@@ -134,7 +144,7 @@ Once sealed, `AssetProcessingService.processDependencies()` is a pure lookup. It
 
 ## A moved build
 
-A build copied or moved to another folder starts like one that stayed. Every dependency key is free of the build machine's location: source files, package stylesheets included, are named by source key, relative to the app root inside it and by package outside it, a node-module script is keyed by package name, version and subpath rather than store folder, and no plugin `cacheKey` holds an absolute path. The emitted modules name their sources by source key too, so the dependencies rendering collects resolve against the new root, at any depth, and match the keys the build recorded. Each recorded asset names its source by key (`sourceKey`, `bundledSourceKeys`), and the HTML module-script URLs are keyed the same way, so `ecopages start` finds an output by the key rendering carries and reads no package folder. `processed-assets.json` is version 7; a file from an earlier format fails startup and asks for a new build.
+A build copied or moved to another folder starts like one that stayed. Every dependency key is free of the build machine's location: source files, package stylesheets included, are named by source key, relative to the app root inside it and by package outside it, a node-module script is keyed by package name, version and subpath rather than store folder, and no plugin `cacheKey` holds an absolute path. The emitted modules name their sources by source key too, so the dependencies rendering collects resolve against the new root, at any depth, and match the keys the build recorded. Each recorded asset names its source by key (`sourceKey`, `bundledSourceKeys`), and the HTML module-script URLs are keyed the same way, so `ecopages start` finds an output by the key rendering carries and reads no package folder. The keys of project paths the build reached through a symlink travel in the same file (`pathKeys`), so a sealed start keys every path without reading `src/`. `processed-assets.json` is version 8; a file from an earlier format fails startup and asks for a new build.
 
 Only a start from a complete `dist/` restores and seals the ledger. Any other start restores no ledger, so a source edited after the build is never served from stale outputs. For how content collections join this map, see [Content processor](/dev/content-processor).
 

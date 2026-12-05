@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { getEcoNavigationRuntime, getRegisteredRerunScript } from '@ecopages/core/client';
+import { getEcoNavigationRuntime, getRegisteredRerunScript, readHydrationDuration } from '@ecopages/core/client';
+import { getActivePageModule } from '../../../../core/src/hmr/client/hmr-session.ts';
 import { resetEcoNavigationRuntime } from '../../../../core/src/router/client/navigation-coordinator.ts';
 import { getHmrUpdateBatch, recordHmrUpdateBatch } from '../../../../core/src/hmr/client/hmr-update-batch.ts';
 import {
@@ -170,14 +171,20 @@ describe('React page lifecycle', () => {
 		};
 		testWindow.__ECO_REACT_HYDRATION_TEST__ = testState;
 		document.body.innerHTML = '<script data-eco-script-id="ecopages-react-page"></script>';
+		const now = vi.spyOn(performance, 'now').mockReturnValueOnce(10).mockReturnValueOnce(22.6);
 
 		startPageHydration(createPageOptions(testWindow, true));
+		now.mockRestore();
 		await vi.waitFor(() => expect(testState.hydrateCalls).toHaveLength(1), { interval: 1 });
 
 		expect(testState.hydrateCalls).toHaveLength(1);
 		expect(testState.hydrateCalls[0].containerTag).toBe('BODY');
 		expect(testState.hydrateCalls[0].hasRecoverableErrorHandler).toBe(true);
 		expect(testState.hydrateCalls[0].hasUncaughtErrorHandler).toBe(true);
+		expect(getActivePageModule()).toBe('/assets/page.js');
+		expect(readHydrationDuration()).toBe(13);
+		expect(window).not.toHaveProperty('__ECO_DEV_HYDRATION_STARTED__');
+		expect(window).not.toHaveProperty('__ECO_DEV_HYDRATION_MS__');
 		const navigation = getEcoNavigationRuntime();
 		expect(navigation.getOwnerState().owner).toBe('react-router');
 		expect(typeof testWindow.__ECO_PAGES__?.react?.cleanupPageRoot).toBe('function');
@@ -187,6 +194,7 @@ describe('React page lifecycle', () => {
 		expect(testState.unmountCount).toBe(1);
 		expect(navigation.getOwnerState().owner).toBe('none');
 		expect(testWindow.__ECO_PAGES__?.page).toBeUndefined();
+		expect(getActivePageModule()).toBeUndefined();
 		expect(testWindow.__ECO_PAGES__?.react?.pageRoot).toBeNull();
 	});
 
@@ -404,7 +412,7 @@ describe('React Page bootstrap', () => {
 			expect.objectContaining({ name: 'IntroPage' }),
 			expect.objectContaining({ moduleUrl: url, props: { slug: 'intro' }, router: { debug: true } }),
 		);
-		expect(testWindow.__ECO_PAGES__?.page?.module).toBe(url);
+		expect(getActivePageModule()).toBe(url);
 		expect(hmrHandler(url)).toBeTypeOf('function');
 	});
 

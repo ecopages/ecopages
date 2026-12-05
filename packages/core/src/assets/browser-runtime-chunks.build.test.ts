@@ -49,8 +49,8 @@ beforeAll(async () => {
 	const navigation = writeScript(
 		'navigation.script.ts',
 		`
-		import { getEcoNavigationRuntime, getRegisteredRerunScript } from '@ecopages/core/client';
-		console.log(getEcoNavigationRuntime(), getRegisteredRerunScript('fixture'));
+		import { getEcoNavigationRuntime, getRegisteredRerunScript, isHmrConnected } from '@ecopages/core/client';
+		console.log(getEcoNavigationRuntime(), getRegisteredRerunScript('fixture'), isHmrConnected());
 	`,
 	);
 	const lazy = writeScript(
@@ -106,6 +106,28 @@ test('a runtime module that one entry imports is outside the entry chunk', () =>
 		expect.stringMatching(/^vendor-ecopages-browser-router-.+\.js$/u),
 	]);
 	expect(routerChunks.map((chunk) => chunk.isEntry)).toEqual([false]);
+});
+
+test('a production build drops React hydration timing', async () => {
+	const hydration = path.join(REPO_ROOT, 'packages/integrations/react/src/hydration/browser/page-hydration.ts');
+	const entry = writeScript(
+		'hydration.script.ts',
+		`export { startPageHydration } from ${JSON.stringify(hydration)};`,
+	);
+	const build = await new RolldownBuildAdapter().build({
+		environment: 'browser',
+		root,
+		entrypoints: { hydration: entry },
+		outdir: path.join(root, 'dist'),
+		format: 'esm',
+		define: { 'process.env.NODE_ENV': '"production"' },
+		writeToDisk: false,
+	});
+	assertBuildSucceeded(build, 'The React hydration fixture failed to build');
+	const output = build.outputs.find(({ path: file }) => file.endsWith('.js'));
+	expect(output?.content).toContain('startPageHydration');
+	expect(output?.content).not.toContain('performance.now()');
+	expect(output?.content).not.toContain('reportHydrationDuration');
 });
 
 test('Ecopages runtime chunks use only imports, exports and declarations at the top level', () => {

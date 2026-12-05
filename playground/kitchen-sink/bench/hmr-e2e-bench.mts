@@ -4,6 +4,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
+import { waitForHmrConnected } from '../../../e2e/utils/hmr.ts';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { attachProcessOutput, stopChildProcess, waitForHttpReady } from './lib/startup-bench-process.mjs';
 import { summarize } from './startup/startup-bench-stats.mjs';
@@ -34,15 +35,6 @@ async function pickFreePort(): Promise<number> {
 		probe.close((error) => (error ? reject(error) : resolve()));
 	});
 	return address.port;
-}
-
-async function waitForHmr(page: Page): Promise<void> {
-	const connection = page.waitForEvent('websocket', {
-		predicate: (socket) => socket.url().endsWith('/_hmr'),
-		timeout: 60_000,
-	});
-	await connection;
-	await page.waitForFunction(() => (window as Window & { __ECO_HMR_CONNECTED__?: boolean }).__ECO_HMR_CONNECTED__);
 }
 
 async function waitForCssWidth(page: Page, width: string): Promise<void> {
@@ -154,14 +146,16 @@ async function main(): Promise<void> {
 			}
 		});
 
-		const pageHmrConnection = waitForHmr(page);
-		await page.goto(`${baseUrl}/ecopages-jsx-hmr`, { waitUntil: 'domcontentloaded' });
-		await pageHmrConnection;
+		await Promise.all([
+			waitForHmrConnected(page, 60_000),
+			page.goto(`${baseUrl}/ecopages-jsx-hmr`, { waitUntil: 'domcontentloaded' }),
+		]);
 		const pageSamples = await measurePageEdits(page, appPageFile, originalPage);
 
-		const cssHmrConnection = waitForHmr(page);
-		await page.goto(`${baseUrl}/discovery`, { waitUntil: 'domcontentloaded' });
-		await cssHmrConnection;
+		await Promise.all([
+			waitForHmrConnected(page, 60_000),
+			page.goto(`${baseUrl}/discovery`, { waitUntil: 'domcontentloaded' }),
+		]);
 		await waitForCssWidth(page, '7px');
 		const cssSamples = await measureCssDiscoveryEdits(page, appCssComponentFile, originalCssComponent);
 

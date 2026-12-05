@@ -138,6 +138,17 @@ describe('navigation telemetry', () => {
 		expect(readNavigationTelemetrySnapshot(doc)?.history[0]?.navigationOwner).toBe('react-router');
 	});
 
+	it('records the hydration duration reported by the core Browser Runtime', async () => {
+		const { reportHydrationDuration } = await import('@ecopages/core/client');
+		reportHydrationDuration(12.6);
+		const { doc, listeners } = createDocumentHarness();
+		const api = initNavigationTelemetry(doc);
+
+		recordInitialLoadViaPageLoad(listeners);
+
+		expect(api.getSnapshot().history[0]?.hydrationMs).toBe(13);
+	});
+
 	it('reuses the browser runtime when HMR re-evaluates the telemetry module', async () => {
 		const { addEventListener, doc } = createDocumentHarness();
 		const api = initNavigationTelemetry(doc);

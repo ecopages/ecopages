@@ -1,4 +1,5 @@
 import { afterAll, expect, it, vi } from 'vitest';
+import { getEcoNavigationRuntime, isHmrConnected, setActivePageModule } from '../../client.ts';
 import { BUILD_ERROR_OVERLAY_ID } from './build-error-overlay.ts';
 import { registerHmrHandler } from './hmr-handler-registry.ts';
 import { getHmrUpdateBatch } from './hmr-update-batch.ts';
@@ -22,6 +23,10 @@ class FakeSocket {
 	receive(payload: object): void {
 		this.listeners.get('message')?.({ data: JSON.stringify(payload) });
 	}
+
+	emit(type: 'open' | 'close'): void {
+		this.listeners.get(type)?.({});
+	}
 }
 
 afterAll(() => {
@@ -41,6 +46,55 @@ it('connects with the vendor graph version the page was rendered at', async () =
 	const url = new URL(FakeSocket.instances[0]!.url);
 	expect(url.pathname).toBe('/_hmr');
 	expect(url.searchParams.get('browserBuild')).toBe('a1b2.3');
+});
+
+it('publishes the socket connection state without a window flag', async () => {
+	vi.spyOn(console, 'log').mockImplementation(() => undefined);
+	vi.stubGlobal('WebSocket', FakeSocket);
+	await import('./hmr-runtime.ts');
+	const socket = FakeSocket.instances[0]!;
+	vi.useFakeTimers();
+	try {
+		expect(isHmrConnected()).toBe(false);
+		socket.emit('open');
+		expect(isHmrConnected()).toBe(true);
+		expect(window).not.toHaveProperty('__ECO_HMR_CONNECTED__');
+		socket.emit('close');
+		expect(isHmrConnected()).toBe(false);
+		expect(window).not.toHaveProperty('__ECO_HMR_CONNECTED__');
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
+it('uses the active Page module published to the Browser Runtime for HMR reloads', async () => {
+	vi.stubGlobal('WebSocket', FakeSocket);
+	await import('./hmr-runtime.ts');
+	const navigation = getEcoNavigationRuntime();
+	const reloadCurrentPage = vi.fn(async () => true);
+	const unregister = navigation.register({ owner: 'react-router', reloadCurrentPage });
+	navigation.claimOwnership('react-router');
+	setActivePageModule('/assets/__eco_dev__/page.js?v=3');
+	const socket = FakeSocket.instances[0]!;
+	try {
+		socket.receive({ type: 'layout-update' });
+		await vi.waitFor(() =>
+			expect(reloadCurrentPage).toHaveBeenNthCalledWith(1, {
+				clearCache: true,
+				moduleUrl: '/assets/__eco_dev__/page.js',
+			}),
+		);
+		socket.receive({ type: 'update', path: '/assets/__eco_dev__/page.js', timestamp: 5 });
+		await vi.waitFor(() =>
+			expect(reloadCurrentPage).toHaveBeenNthCalledWith(2, {
+				clearCache: false,
+				moduleUrl: '/assets/__eco_dev__/page.js?t=5',
+			}),
+		);
+	} finally {
+		setActivePageModule(undefined);
+		unregister();
+	}
 });
 
 it('shows an HMR error in the page and removes it on the next update', async () => {
@@ -88,17 +142,17 @@ it('applies the fallback events of an update the module declines', async () => {
 	const socket = FakeSocket.instances[0]!;
 	const pageHandler = vi.fn(async () => undefined);
 	const unregisterComponent = registerHmrHandler('/@eco/dev/clicker.js', () => false);
-	const unregisterPage = registerHmrHandler('/@eco/dev/page.js', pageHandler);
+	const unregisterPage = registerHmrHandler('/assets/__eco_dev__/page.js', pageHandler);
 
 	try {
 		socket.receive({
 			type: 'update',
 			path: '/@eco/dev/clicker.js',
 			timestamp: 2,
-			fallback: [{ type: 'update', path: '/@eco/dev/page.js', timestamp: 2 }],
+			fallback: [{ type: 'update', path: '/assets/__eco_dev__/page.js', timestamp: 2 }],
 		});
 
-		await vi.waitFor(() => expect(pageHandler).toHaveBeenCalledWith('/@eco/dev/page.js?t=2'));
+		await vi.waitFor(() => expect(pageHandler).toHaveBeenCalledWith('/assets/__eco_dev__/page.js?t=2'));
 	} finally {
 		unregisterComponent();
 		unregisterPage();

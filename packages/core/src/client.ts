@@ -1,4 +1,11 @@
 export { type HmrHandler, registerHmrHandler } from './hmr/client/hmr-handler-registry.ts';
+export {
+	isHmrConnected,
+	readHydrationDuration,
+	reportHydrationDuration,
+	setActivePageModule,
+} from './hmr/client/hmr-session.ts';
+export { IS_PRODUCTION_BUILD } from './browser-env.ts';
 export { reportBuildError } from './hmr/client/build-error-presentation.ts';
 export { getHmrUpdateBatch } from './hmr/client/hmr-update-batch.ts';
 export { DEV_PAGE_REFETCH_HEADER } from './hmr/dev-page-refetch.ts';

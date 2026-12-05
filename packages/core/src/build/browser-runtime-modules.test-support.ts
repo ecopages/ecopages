@@ -6,4 +6,5 @@ export const REPO_ROOT = fileSystem.realpath(path.fromFileUrl(new URL('../../../
 export const BROWSER_RUNTIME_MODULES = [
 	'packages/core/src/router/client/navigation-coordinator.ts',
 	'packages/core/src/client/navigation-scripts/registry.ts',
+	'packages/core/src/hmr/client/hmr-session.ts',
 ].map((file) => path.join(REPO_ROOT, file));

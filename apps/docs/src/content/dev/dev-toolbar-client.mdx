@@ -52,7 +52,6 @@ flowchart LR
 | `ecopages:build-error-clear` | core to client | Dispatched when the next non-error HMR message arrives. The toolbar drops its messages and badge. |
 | `ecopages:build-error-request` | client to core | Dispatched when the toolbar mounts. Core replays every active message, so a toolbar that mounts after an error still receives it. |
 | Navigation lifecycle events | router to client | `ECO_NAVIGATION_LIFECYCLE_EVENTS` from `@ecopages/core/client`: `eco:before-swap`, `eco:after-swap` and `eco:page-load`, listened for on `document`. |
-| `window.__ECO_HMR_CONNECTED__` | core to client | A flag the Navigation app reads for its HMR status. |
 
 The event names and `BuildErrorDetail` come from core's build error contract. The Dev Toolbar declares `@ecopages/core` as a peer dependency. The vendor graph resolves its `@ecopages/core/client` imports to the same entry URL as other scripts, so they share the Browser Runtimes in core. `manifest-contract.test.ts` checks the manifest mirror in `src/api/manifest-contract.ts` against core's contract. `src/api/build-error-contract.ts` re-exports the type from `@ecopages/core/client` and repeats the three event names, which `build-error-contract.test.ts` guards the same way.
 
@@ -93,7 +92,7 @@ The event names and `BuildErrorDetail` come from core's build error contract. Th
 
 ### Navigation telemetry
 
-The Dev Toolbar reads the current owner from `getEcoNavigationRuntime()` in `@ecopages/core/client`. Its vendor entry shares the coordinator module with both routers and the HMR client.
+The Dev Toolbar uses `@ecopages/core/client` to read the current owner with `getEcoNavigationRuntime()` and the connection status with `isHmrConnected()`. Navigation telemetry reads the latest React hydration duration with the internal `readHydrationDuration()` function. The toolbar's vendor entry shares these Browser Runtime modules with their writers.
 
 `initNavigationTelemetry()` subscribes to the lifecycle events and records one entry per initial load or client navigation: route, previous route, duration, swap and hydration time, the navigation owner and the browser's navigation timing. The history keeps 50 entries and is stored in `localStorage` (`ecopages:dev-toolbar:nav-telemetry`). The current snapshot is also written as JSON to `<script id="__ECO_DEV_NAV_TELEMETRY__">` in `document.head`, with the persist attribute, and exposed as `window.__ECO_DEV_NAV_TELEMETRY__` (`getSnapshot`, `clearHistory`) so a script or an agent can read timings without the UI.
 

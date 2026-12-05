@@ -1,6 +1,9 @@
-import { getEcoNavigationRuntime } from '@ecopages/core/client';
-import type { EcoNavigationTransaction } from '@ecopages/core/client';
-import { decideQueuedNavigationReplay } from '@ecopages/core/client';
+import {
+	decideQueuedNavigationReplay,
+	type EcoNavigationTransaction,
+	getEcoNavigationRuntime,
+	setActivePageModule,
+} from '@ecopages/core/client';
 import type { Dispatch, MutableRefObject, SetStateAction, TransitionStartFunction } from 'react';
 import type { PageState } from './navigation.ts';
 import {
@@ -107,6 +110,7 @@ async function applyRouterNavigationOutcome(
 					}
 				},
 				commitPageData: (moduleUrl, props, document, tierProps) => {
+					setActivePageModule(moduleUrl);
 					window.__ECO_PAGES__ = window.__ECO_PAGES__ || {};
 					window.__ECO_PAGES__.page = {
 						module: moduleUrl,

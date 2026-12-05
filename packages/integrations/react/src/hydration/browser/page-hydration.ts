@@ -31,7 +31,14 @@ export type PageReactRuntime = {
 export type { PageData };
 
 import type { ReactNode } from 'react';
-import { getEcoNavigationRuntime, registerHmrHandler, registerRerunScript } from '@ecopages/core/client';
+import {
+	getEcoNavigationRuntime,
+	IS_PRODUCTION_BUILD,
+	registerHmrHandler,
+	registerRerunScript,
+	reportHydrationDuration,
+	setActivePageModule,
+} from '@ecopages/core/client';
 import { PAGE_BOOTSTRAP_SCRIPT_ID } from '../../bundling/bootstrap-package-paths.ts';
 import { readPageDataDocument, type PageData } from '../page-data-reader.ts';
 import { resolvePageComponent } from './page-hydration-module.ts';
@@ -86,9 +93,9 @@ type PageWindowRuntime = {
 
 type PageWindow = Window & {
 	__ECO_PAGES__?: PageWindowRuntime;
-	__ECO_DEV_HYDRATION_STARTED__?: number;
-	__ECO_DEV_HYDRATION_MS__?: number;
 };
+
+let hydrationStartedAt: number | undefined;
 
 /** Returns and lazily initializes the shared page runtime on `window`. */
 function getRuntime(): PageWindowRuntime {
@@ -98,11 +105,9 @@ function getRuntime(): PageWindowRuntime {
 	return runtime;
 }
 
-/** Records the development hydration duration when the dev marker is present. */
 function recordHydrationTiming(): void {
-	const pageWindow = window as PageWindow;
-	if (pageWindow.__ECO_DEV_HYDRATION_STARTED__ == null) return;
-	pageWindow.__ECO_DEV_HYDRATION_MS__ = Math.round(performance.now() - pageWindow.__ECO_DEV_HYDRATION_STARTED__);
+	if (hydrationStartedAt === undefined) return;
+	reportHydrationDuration(Math.round(performance.now() - hydrationStartedAt));
 }
 
 /**
@@ -115,8 +120,10 @@ function setPageState(
 	serverDocument?: Document,
 ): void {
 	const runtime = getRuntime();
+	const moduleUrl = pageData.moduleUrl || options.pageModuleUrl;
+	setActivePageModule(moduleUrl);
 	runtime.page = {
-		module: pageData.moduleUrl || options.pageModuleUrl,
+		module: moduleUrl,
 		props: pageData.props,
 		...(pageData.tiers && { tiers: pageData.tiers }),
 		...(serverDocument && { document: serverDocument }),
@@ -152,6 +159,7 @@ function cleanupPageRoot(root: PageRoot | null): void {
 	pageHmr?.clearRootFailure();
 	getEcoNavigationRuntime().releaseOwnership('react-router');
 	delete runtime.page;
+	setActivePageModule(undefined);
 	unmountPageRoot(activeRoot);
 }
 
@@ -316,7 +324,7 @@ function mount<TRouter>(options: PageHydrationOptions<TRouter>): void {
 		return;
 	}
 
-	(window as PageWindow).__ECO_DEV_HYDRATION_STARTED__ = performance.now();
+	if (!IS_PRODUCTION_BUILD) hydrationStartedAt = performance.now();
 	const target = document.body;
 	const serverNodes = Array.from(target.childNodes);
 	const serverClones = serverNodes.map((node) => node.cloneNode(true));
@@ -356,7 +364,7 @@ function mount<TRouter>(options: PageHydrationOptions<TRouter>): void {
 			unmountPageRoot(root);
 		},
 	};
-	recordHydrationTiming();
+	if (!IS_PRODUCTION_BUILD) recordHydrationTiming();
 }
 
 /**

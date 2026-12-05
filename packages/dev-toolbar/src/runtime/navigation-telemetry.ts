@@ -1,4 +1,9 @@
-import { ECO_NAVIGATION_LIFECYCLE_EVENTS, ECO_PERSIST_ATTRIBUTE, getEcoNavigationRuntime } from '@ecopages/core/client';
+import {
+	ECO_NAVIGATION_LIFECYCLE_EVENTS,
+	ECO_PERSIST_ATTRIBUTE,
+	getEcoNavigationRuntime,
+	readHydrationDuration,
+} from '@ecopages/core/client';
 import { DEV_TOOLBAR_NAV_TELEMETRY_PERSIST_KEY } from './constants.ts';
 import { subscribeToNavigationEvents } from './navigation-events.ts';
 
@@ -49,7 +54,6 @@ export type NavigationTelemetrySnapshot = {
 
 type NavigationTelemetryWindow = Window & {
 	__ecopages_browser_router__?: unknown;
-	__ECO_DEV_HYDRATION_MS__?: number;
 	__ECO_DEV_NAV_TELEMETRY__?: NavigationTelemetryApi;
 	__ECO_DEV_NAV_TELEMETRY_RUNTIME__?: NavigationTelemetryRuntime;
 };
@@ -90,8 +94,8 @@ function getNavigationOwner(): string | undefined {
 }
 
 function readHydrationMs(): number | undefined {
-	const value = (window as NavigationTelemetryWindow).__ECO_DEV_HYDRATION_MS__;
-	return typeof value === 'number' ? Math.round(value) : undefined;
+	const value = readHydrationDuration();
+	return value === undefined ? undefined : Math.round(value);
 }
 
 function readNavigationTimingMetrics(): NavigationTimingMetrics | undefined {

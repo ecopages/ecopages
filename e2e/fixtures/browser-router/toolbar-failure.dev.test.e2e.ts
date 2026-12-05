@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { Response } from '@playwright/test';
 import { ECO_NAVIGATION_COORDINATOR_ID } from '../../../packages/core/src/router/client/navigation-coordinator.ts';
 import { test, expect } from '../../app-fixture';
+import { waitForHmrConnected } from '../../utils/hmr';
 
 test.use({
 	appOptions: {
@@ -13,10 +14,7 @@ test.use({
 
 test('A toolbar package that fails to build leaves HMR on', async ({ page, app }) => {
 	const heading = page.getByRole('heading', { name: 'Home', exact: true });
-	await Promise.all([
-		page.waitForEvent('console', (message) => message.text().includes('[ecopages] HMR Connected')),
-		page.goto('/'),
-	]);
+	await Promise.all([waitForHmrConnected(page), page.goto('/')]);
 	await expect(heading).toBeVisible();
 	const output = app.getServerOutput();
 	expect(output).toContain('Could not bundle the Dev Toolbar');

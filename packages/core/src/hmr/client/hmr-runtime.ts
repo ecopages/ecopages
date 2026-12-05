@@ -12,6 +12,7 @@ import { getEcoNavigationRuntime } from '../../router/client/navigation-coordina
 import { recordServerHead } from '../../router/client/navigation-head.ts';
 import { applyModuleUpdate, resolveActiveModuleUrl } from './module-update.ts';
 import { getHmrHandlerPaths, getHmrHandlers } from './hmr-handler-registry.ts';
+import { getActivePageModule, setHmrConnected } from './hmr-session.ts';
 import { recordHmrUpdateBatch } from './hmr-update-batch.ts';
 import { resetBuildErrors, reportBuildError } from './build-error-presentation.ts';
 import { readBrowserBuild, BROWSER_BUILD_PARAM } from '../../router/client/browser-build.ts';
@@ -47,7 +48,7 @@ interface HMRPayload {
 
 		socket.addEventListener('open', () => {
 			console.log('[ecopages] HMR Connected');
-			(window as Window & { __ECO_HMR_CONNECTED__?: boolean }).__ECO_HMR_CONNECTED__ = true;
+			setHmrConnected(true);
 			reconnectAttempts = 0;
 		});
 
@@ -61,7 +62,7 @@ interface HMRPayload {
 		});
 
 		socket.addEventListener('close', () => {
-			(window as Window & { __ECO_HMR_CONNECTED__?: boolean }).__ECO_HMR_CONNECTED__ = false;
+			setHmrConnected(false);
 			if (reconnectAttempts < 10) {
 				setTimeout(connect, 1000 * 2 ** reconnectAttempts);
 				reconnectAttempts++;
@@ -118,7 +119,7 @@ interface HMRPayload {
 			path,
 			{
 				getHandlers: getHmrHandlers,
-				getActivePageModule: () => window.__ECO_PAGES__?.page?.module,
+				getActivePageModule,
 				reloadCurrentPage: async (request) => Boolean(await navigationRuntime.reloadCurrentPage(request)),
 				importModule: (url) => import(/* @vite-ignore */ url),
 				waitForSettled: async () => waitForNavigationToSettle(navigationRuntime),
@@ -148,7 +149,7 @@ interface HMRPayload {
 	}
 
 	function getActiveHmrModuleUrl(): string | undefined {
-		return resolveActiveModuleUrl(getHmrHandlerPaths(), window.__ECO_PAGES__?.page?.module);
+		return resolveActiveModuleUrl(getHmrHandlerPaths(), getActivePageModule());
 	}
 
 	async function waitForNavigationToSettle(navigationRuntime: ReturnType<typeof getEcoNavigationRuntime>) {

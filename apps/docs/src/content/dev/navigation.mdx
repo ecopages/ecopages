@@ -35,6 +35,8 @@ The coordinator arbitrates three things:
 
 A handoff carries the already fetched `Document`, so the receiving runtime commits it without another request.
 
+React Router publishes the next Page's module URL with `setActivePageModule(url)` from `@ecopages/core/client` when it commits a navigation. The [HMR client](/dev/hmr-client) uses that URL for updates after the swap.
+
 ## Shared helpers
 
 | Module | Role |

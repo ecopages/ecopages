@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { path } from '@ecopages/file-system/path';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import type { EcoComponentScriptEntry } from '../../types/contracts.ts';
 import { declareAssetEntries } from './declared-asset-collection.ts';
 import { declareLazyScriptEntries } from './lazy-entry-collection.ts';
@@ -98,5 +101,26 @@ describe('declareLazyScriptEntries', () => {
 				lazyScriptMissingSrcMessage: 'a lazy script needs src',
 			}),
 		).toThrow('a lazy script needs src');
+	});
+
+	it('hashes the entry of a lazy script in a linked package the same from a root at any depth', () => {
+		const workspace = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-lazy-package-'))));
+		onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
+		const componentDir = path.join(workspace, 'packages', 'ui', 'src');
+		mkdirSync(componentDir, { recursive: true });
+		writeFileSync(path.join(workspace, 'packages', 'ui', 'package.json'), JSON.stringify({ name: '@acme/ui' }));
+		const entryHashFrom = (rootDir: string) =>
+			declareLazyScriptEntries({
+				scriptEntries: [{ src: './menu.script.ts', lazy: { 'on:idle': true } }],
+				rootDir,
+				componentFile: 'package:@acme/ui/src/menu.ts',
+				componentDir,
+				resolveLazyScripts: () => '',
+				lazyScriptMissingSrcMessage: 'a lazy script needs src',
+			})[0]?.entryHash;
+
+		expect(entryHashFrom(path.join(workspace, 'apps', 'site'))).toBe(
+			entryHashFrom(path.join(workspace, 'a', 'b', 'site')),
+		);
 	});
 });

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { describe, it } from 'vitest';
+import { describe, it, onTestFinished } from 'vitest';
 import {
 	collectViewIntegrations,
 	createViewReference,
@@ -98,5 +100,18 @@ describe('view references', () => {
 		assert.match(source, /@ecopages\/core\/view-reference/);
 		assert.equal(viewExtensionFilter(['.kita.tsx', '.html']).test('/app/src/views/post.kita.tsx'), true);
 		assert.equal(viewExtensionFilter(['.kita.tsx']).test('/app/src/views/post.tsx'), false);
+	});
+
+	it('names a view of a linked package outside the app root by its package', () => {
+		const workspace = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-view-package-'))));
+		onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
+		const packageDir = path.join(workspace, 'packages', 'ui');
+		mkdirSync(path.join(packageDir, 'src'), { recursive: true });
+		writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+		const view = path.join(packageDir, 'src', 'post.kita.tsx');
+
+		const source = viewReferenceModuleSource(view, 'kitajs', path.join(workspace, 'apps', 'site'));
+
+		assert.match(source, /createViewReference\("package:@acme\/ui@1\.0\.0\/src\/post\.kita\.tsx", "kitajs"\)/);
 	});
 });

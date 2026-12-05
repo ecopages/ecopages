@@ -1,4 +1,4 @@
-import { path } from '@ecopages/file-system/path';
+import { resolveSourceKey } from '../utils/source-key.ts';
 import { getComponentIdentity } from '../eco/component-identity.ts';
 import { isEcoDeclaredComponent } from '../eco/eco-declared-component.ts';
 import type { EcoComponent } from '../types/contracts.ts';
@@ -12,7 +12,7 @@ import type { EcoComponent } from '../types/contracts.ts';
  */
 export function isPageDeclaredIn(file: string, page: unknown, rootDir: string): boolean {
 	const identityFile = isEcoDeclaredComponent(page) ? getComponentIdentity(page)?.file : undefined;
-	return identityFile !== undefined && path.resolve(rootDir, identityFile) === path.resolve(rootDir, file);
+	return identityFile !== undefined && resolveSourceKey(rootDir, identityFile) === resolveSourceKey(rootDir, file);
 }
 
 /**

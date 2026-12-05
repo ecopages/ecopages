@@ -9,7 +9,7 @@
 
 import { path } from '@ecopages/file-system/path';
 import type { EcoComponentConfig } from '@ecopages/core';
-import { contentHash, toRootRelativePath } from '@ecopages/core/build';
+import { contentHash, resolveSourceKey, toSourceKey } from '@ecopages/core/build';
 import type { PageClientBuildEntry } from '@ecopages/core/integration';
 import {
 	APP_BROWSER_CLIENT_BUNDLE_ID,
@@ -59,7 +59,7 @@ export interface HydrationAssetServiceConfig {
  * separate component ID, so repeated uses share browser assets without sharing
  * a React root.
  *
- * @param sourceKey - Source path of the React component relative to the app root (`toRootRelativePath`).
+ * @param sourceKey - Source key of the React component file (`toSourceKey`), the same from any folder the app moves to.
  * @param config - Optional component identity used to distinguish entries.
  * @returns Stable key used in selectors and asset names.
  */
@@ -86,7 +86,7 @@ export class HydrationAssetService {
 	}
 
 	private toSourceKey(filePath: string): string {
-		return toRootRelativePath(this.config.rootDir, filePath);
+		return toSourceKey(this.config.rootDir, filePath);
 	}
 
 	private getPageBundleName(pagePath: string): string {
@@ -325,25 +325,26 @@ export class HydrationAssetService {
 	 */
 	async resolveIslandModuleUrl(file: string): Promise<string | undefined> {
 		const hmrManager = this.getHmrManager();
-		if (hmrManager) return hmrManager.registerEntrypoint(path.resolve(this.config.rootDir, file));
+		if (hmrManager) return hmrManager.registerEntrypoint(resolveSourceKey(this.config.rootDir, file));
 		const { appConfig } = this.config;
 		if (!appConfig) return undefined;
-		return requireAppRuntime(appConfig).processedAssets.lookupEntrySource(path.resolve(this.config.rootDir, file))
-			?.srcUrl;
+		return requireAppRuntime(appConfig).processedAssets.lookupEntrySource(
+			resolveSourceKey(this.config.rootDir, file),
+		)?.srcUrl;
 	}
 
 	/**
 	 * Keeps one entry per component; a file that declares several island components keeps each of them.
 	 *
 	 * @remarks
-	 * An island's `file` is its identity file, relative to the app root; it is resolved here so every later step
+	 * An island's `file` is its identity file, a source key (`toSourceKey`); it is resolved here so every later step
 	 * bundles and watches the real file.
 	 */
 	private uniqueIslands(islands: IslandInput[]): IslandInput[] {
 		const uniqueIslands: IslandInput[] = [];
 		const seenKeys = new Set<string>();
 		for (const input of islands) {
-			const island = { ...input, file: path.resolve(this.config.rootDir, input.file) };
+			const island = { ...input, file: resolveSourceKey(this.config.rootDir, input.file) };
 			const key = this.getIslandComponentKey(island);
 			if (seenKeys.has(key)) {
 				continue;

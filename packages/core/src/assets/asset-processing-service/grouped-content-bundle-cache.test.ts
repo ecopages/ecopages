@@ -22,17 +22,20 @@ const createConfig = (): EcoPagesAppConfig =>
 
 const originalEnsureDir = fileSystem.ensureDir;
 const originalExists = fileSystem.exists;
+const originalRealpath = fileSystem.realpath;
 const originalHash = fileSystem.hash;
 
 beforeEach(() => {
 	fileSystem.ensureDir = vi.fn(() => {});
 	fileSystem.exists = vi.fn(() => true);
+	fileSystem.realpath = vi.fn((filePath: string) => filePath);
 	fileSystem.hash = vi.fn(() => 'test-hash');
 	vi.stubEnv('NODE_ENV', 'development');
 });
 
 afterEach(() => {
 	fileSystem.ensureDir = originalEnsureDir;
+	fileSystem.realpath = originalRealpath;
 	fileSystem.exists = originalExists;
 	fileSystem.hash = originalHash;
 	vi.unstubAllEnvs();

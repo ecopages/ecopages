@@ -2,7 +2,7 @@ import type { DependencyLazyTrigger, EcoComponentScriptEntry } from '../../types
 import type { AssetDefinition } from '../../assets/asset-processing-service/index.ts';
 import { APP_BROWSER_CLIENT_BUNDLE_ID, AssetFactory } from '../../assets/asset-processing-service/index.ts';
 import { contentHash } from '../../utils/content-hash.ts';
-import { toRootRelativePath } from '../../utils/root-relative-path.ts';
+import { toSourceKey } from '../../utils/source-key.ts';
 import { getLazyTriggerKey } from './lazy-trigger-planning.ts';
 import { createModuleScriptAttributes, resolveDeclaredPath } from './declared-asset-collection.ts';
 
@@ -49,7 +49,7 @@ function declareFileLazyScript(
 	if (!entry.src || entry.content !== undefined) throw new Error(options.lazyScriptMissingSrcMessage);
 
 	const importPath = resolveDeclaredPath(options.componentDir, entry.src);
-	const sourceKey = toRootRelativePath(options.rootDir, importPath);
+	const sourceKey = toSourceKey(options.rootDir, importPath);
 	const triggerKey = getLazyTriggerKey(lazy);
 	const lazyKey = `lazy:${contentHash(`${sourceKey}:${triggerKey}`, 16)}`;
 	return {

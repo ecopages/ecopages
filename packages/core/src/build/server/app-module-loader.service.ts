@@ -5,6 +5,7 @@ import { recordPageModuleLoad } from '../../diagnostics/request-pipeline-metrics
 import { findIntegrationForFile } from '../../plugins/find-integration-for-file.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
+import { findSourceKey, resolveSourceKey } from '../../utils/source-key.ts';
 import { isProductionRuntime } from '../../utils/runtime.ts';
 import { importEmittedServerModule } from '../cache/pages-unified-graph-build.ts';
 import {
@@ -63,6 +64,7 @@ export class AppModuleLoader implements AppModuleLoaderContract {
 		const manifest = loadProductionServerModules(this.appConfig);
 		const sourceKey =
 			(manifest && matchProductionModuleKey(this.appConfig.rootDir, filePath, manifest.modules)) ??
+			findSourceKey(this.appConfig.rootDir, filePath) ??
 			this.relative(filePath);
 		const relativePath = manifest?.modules[sourceKey];
 		const outputPath = manifest && relativePath ? path.join(manifest.outdir, relativePath) : undefined;
@@ -70,7 +72,7 @@ export class AppModuleLoader implements AppModuleLoaderContract {
 		recordPageModuleLoad(requireAppRuntime(this.appConfig).requestPipelineMetrics, 'unified-graph');
 		return await importEmittedServerModule<T>(
 			this.appConfig,
-			path.resolve(this.appConfig.rootDir, sourceKey),
+			resolveSourceKey(this.appConfig.rootDir, sourceKey),
 			outputPath,
 		);
 	}

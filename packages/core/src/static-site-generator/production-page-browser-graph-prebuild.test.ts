@@ -1,5 +1,15 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	renameSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -179,7 +189,7 @@ test('prebuildProductionPageBrowserGraphs writes the ledger once every planned r
 
 	const ledger = readLedgerFile(appConfig);
 	assert.deepEqual(ledgerExistedWhenPrepared, [false]);
-	assert.equal(ledger.version, 5);
+	assert.equal(ledger.version, 6);
 	assert.equal('plannedRoutes' in ledger, false);
 	assert.ok(ledger.entries.some((entry) => entry.asset.filepath === 'dist/client/assets/page.css'));
 });
@@ -334,6 +344,45 @@ test('restoreProductionBrowserBuild restores a non-React build moved to another 
 	assert.deepEqual(
 		await getPrebuiltHtmlPageModuleScriptUrls(startConfig),
 		new Map([[path.join(startRoot, 'src/document.ts'), '/assets/document.js']]),
+	);
+});
+
+test('restoreProductionBrowserBuild refuses a ledger that keys sources outside the root by a relative path', async () => {
+	const appConfig = await createAppConfig();
+	writeProductionAssetLedger(appConfig, new Map());
+	writeFileSync(ledgerPath(appConfig), JSON.stringify({ ...readLedgerFile(appConfig), version: 5 }));
+
+	await assert.rejects(
+		restoreProductionBrowserBuild(await createAppConfig(appConfig.rootDir), { seal: true }),
+		/unsupported ledger shape\)\. Run `ecopages build` again\./,
+	);
+});
+
+test('restoreProductionBrowserBuild finds the HTML module script of a linked package after a move to another depth', async () => {
+	const parentDir = path.fromNative(realpathSync(mkdtempSync(path.join(os.tmpdir(), 'eco-moved-depth-'))));
+	temporaryRoots.push(parentDir);
+	const packageDir = path.join(parentDir, 'packages', 'ui');
+	writeFile(path.join(packageDir, 'package.json'), JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+	writeFile(path.join(packageDir, 'src/document.ts'));
+	const buildRoot = path.join(parentDir, 'apps', 'site');
+	const startRoot = path.join(parentDir, 'deploy', 'a', 'b', 'site');
+	mkdirSync(path.join(buildRoot, 'node_modules', '@acme'), { recursive: true });
+	symlinkSync(packageDir, path.join(buildRoot, 'node_modules', '@acme', 'ui'));
+	const buildConfig = await createAppConfig(buildRoot);
+	writeFile(path.join(buildConfig.absolutePaths.distDir, 'assets/document.js'));
+	writeProductionAssetLedger(
+		buildConfig,
+		new Map([[path.join(packageDir, 'src/document.ts'), '/assets/document.js']]),
+	);
+	mkdirSync(path.dirname(startRoot), { recursive: true });
+	renameSync(buildRoot, startRoot);
+	const startConfig = await createAppConfig(startRoot);
+
+	assert.equal(await restoreProductionBrowserBuild(startConfig, { seal: true }), true);
+
+	assert.deepEqual(
+		await getPrebuiltHtmlPageModuleScriptUrls(startConfig),
+		new Map([[path.join(packageDir, 'src/document.ts'), '/assets/document.js']]),
 	);
 });
 

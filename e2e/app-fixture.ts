@@ -23,15 +23,9 @@ export type AppOptions = {
 	 * What the worker serves. Defaults to `dev`, which runs `ecopages dev` in the copy.
 	 *
 	 * @remarks
-	 * `moved-start` runs `ecopages build` in the copy, moves the whole folder to another directory, and runs
-	 * `ecopages start` there, so a test sees whether a build still works once it no longer sits where it was built.
-	 *
-	 * A `dev` copy sits in the OS temp directory, in `eco-e2e-<checkout hash>/<project>-w<workerIndex>`. A
-	 * `moved-start` copy sits in the repository, in `.e2e-tmp/<project>-w<workerIndex>`: a build keys each source outside the app root, such as a workspace package
-	 * the app links, by a path relative to the root that climbs out of it, so a build outside the repository writes
-	 * the repository path into its output, and a build started at another folder depth computes other keys. Inside the
-	 * repository a move beside the copy keeps those paths. The next change keys such sources by package and moves
-	 * these copies out too.
+	 * `moved-start` runs `ecopages build` in the copy, moves the whole folder to a directory at another depth, and
+	 * runs `ecopages start` there, so a test sees whether a build still works once it no longer sits where it was
+	 * built, while the workspace packages it links stay where they were.
 	 */
 	serve?: 'dev' | 'moved-start';
 	/** Runtime passed to the CLI. Defaults to `node`. */
@@ -118,20 +112,20 @@ async function stopServer(child: ChildProcess): Promise<void> {
 }
 
 /**
- * The folder of this checkout's `dev` copies in the OS temp directory, named by a hash of the repository path, so
- * two checkouts never share one.
+ * The folder of this checkout's copies in the OS temp directory, named by a hash of the repository path, so two
+ * checkouts never share one.
  */
-const devCopiesDir = path.join(tmpdir(), `eco-e2e-${createHash('sha256').update(repoRoot).digest('hex').slice(0, 12)}`);
+const copiesDir = path.join(tmpdir(), `eco-e2e-${createHash('sha256').update(repoRoot).digest('hex').slice(0, 12)}`);
 
 /**
- * Creates the empty folder a worker copies its app into ({@link AppOptions.serve} says where).
+ * Creates the empty folder a worker copies its app into.
  *
  * @remarks
  * Each worker has one folder per checkout, so a run replaces what an interrupted run left in it, and no copy outlives
  * the next run of its project.
  */
-function createWorkerDir(serve: NonNullable<AppOptions['serve']>, workerName: string): string {
-	const workerDir = path.join(serve === 'dev' ? devCopiesDir : path.join(repoRoot, '.e2e-tmp'), workerName);
+function createWorkerDir(workerName: string): string {
+	const workerDir = path.join(copiesDir, workerName);
 	rmSync(workerDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 	mkdirSync(workerDir, { recursive: true });
 	return realpathSync(workerDir);
@@ -142,7 +136,8 @@ function createWorkerDir(serve: NonNullable<AppOptions['serve']>, workerName: st
  *
  * @remarks
  * The rename leaves nothing at `builtDir`, so the started server cannot read a file through a path the build
- * recorded. Both folders sit side by side, so the relative links a workspace build writes still resolve.
+ * recorded. `builtDir` sits one folder deeper than `dir`, so a path the build recorded relative to the app root that
+ * climbs out of it, to a workspace package that stays put, would name another file after the move.
  */
 function buildAndMove(builtDir: string, dir: string, runtime: string, env: NodeJS.ProcessEnv): void {
 	const build = spawnSync(process.execPath, [ecopagesCli, 'build', '--runtime', runtime], {
@@ -166,20 +161,18 @@ function buildAndMove(builtDir: string, dir: string, runtime: string, env: NodeJ
  * @remarks
  * `app` is a worker-scoped fixture: the first test of a worker that needs it copies the project's
  * `appOptions.source` to `app` in a fixed folder under the OS temp directory (`eco-e2e-<checkout hash>/<project>-w<workerIndex>`, emptied at the start of each run),
- * or, for `moved-start` ({@link AppOptions.serve}), in `.e2e-tmp/<project>-w<workerIndex>` in the repository, starts
- * `ecopages dev` there on a free port, and waits for the ready line; a `dev` copy that carries a `.eco` cache
+ * starts `ecopages dev` there on a free port, and waits for the ready line; a `dev` copy that carries a `.eco` cache
  * fails the start, so every dev server, and every `*.fresh-dev` spec, starts without one. With
- * `serve: 'moved-start'` it builds the copy in `app-built` beside it, moves that to `app` and runs `ecopages start`
- * instead. `baseURL` points at that server, so `page` and `request` reach it, and a worker whose tests never ask for a
+ * `serve: 'moved-start'` ({@link AppOptions.serve}) it builds the copy in `build/app`, one folder deeper, moves that
+ * to `app` and runs `ecopages start` instead. `baseURL` points at that server, so `page` and `request` reach it, and a worker whose tests never ask for a
  * page or for `app` starts nothing. Every worker has its own folder, so specs edit files under `app.dir` and parallel
  * workers never see each other's edits. The server stops and the folder is removed when the worker ends, unless
  * `ECOPAGES_KEEP_E2E_TMP=true`. The server runs in its own process group so the stop reaches the runtime processes the
  * CLI starts.
  *
- * A dev copy sits outside the repository on purpose. Inside it the copy would sit in a gitignored folder, and a tool
+ * A copy sits outside the repository on purpose. Inside it the copy would sit in a gitignored folder, and a tool
  * that skips gitignored files treats a scan root inside one as wholly included: Tailwind's scanner then follows the
- * copy's `node_modules` link and reads every installed file on each rescan. `moved-start` copies stay in `.e2e-tmp`
- * until source keys stop climbing out of the app root.
+ * copy's `node_modules` link and reads every installed file on each rescan.
  *
  * The server does not inherit `NODE_PATH`. pnpm's bin shims, which start Playwright, set it to the store's hoisted
  * `node_modules`, where every installed package resolves; without it, a package resolves only where the app's
@@ -196,7 +189,7 @@ export const test = base.extend<{}, { appOptions: AppOptions | undefined; app: A
 
 			const runtime = appOptions.runtime ?? 'node';
 			const serve = appOptions.serve ?? 'dev';
-			const workerDir = createWorkerDir(serve, `${workerInfo.project.name}-w${workerInfo.workerIndex}`);
+			const workerDir = createWorkerDir(`${workerInfo.project.name}-w${workerInfo.workerIndex}`);
 			const dir = path.join(workerDir, 'app');
 			const { NODE_PATH: _inheritedNodePath, ...inheritedEnv } = process.env;
 			const envFor = (appDir: string): NodeJS.ProcessEnv => ({
@@ -207,7 +200,7 @@ export const test = base.extend<{}, { appOptions: AppOptions | undefined; app: A
 					: {}),
 				...appOptions.env,
 			});
-			const builtDir = serve === 'moved-start' ? path.join(workerDir, 'app-built') : undefined;
+			const builtDir = serve === 'moved-start' ? path.join(workerDir, 'build', 'app') : undefined;
 			let child: ChildProcess | undefined;
 			try {
 				copyFixtureApp(path.join(repoRoot, appOptions.source), builtDir ?? dir);

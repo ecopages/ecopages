@@ -1,7 +1,7 @@
 import { path } from '@ecopages/file-system/path';
 import { contentHash } from '../../utils/content-hash.ts';
 import { toPackagePath } from '../../utils/package-path.ts';
-import { toRootRelativePath } from '../../utils/root-relative-path.ts';
+import { toSourceKey } from '../../utils/source-key.ts';
 import type { AssetDefinition } from './assets.types.ts';
 
 function generateHash(content: string): string {
@@ -12,7 +12,7 @@ function getBundledSourceSignature(dep: AssetDefinition, rootDir: string): strin
 	const bundledSourceFilepaths = dep.bundledSourceFilepaths;
 	return bundledSourceFilepaths?.length
 		? [
-				`bundled-sources:${generateHash(JSON.stringify(bundledSourceFilepaths.map((filePath) => toRootRelativePath(rootDir, filePath))))}`,
+				`bundled-sources:${generateHash(JSON.stringify(bundledSourceFilepaths.map((filePath) => toSourceKey(rootDir, filePath))))}`,
 			]
 		: [];
 }
@@ -57,16 +57,16 @@ function getSourceSignature(dep: AssetDefinition, rootDir: string): string[] {
 		return [`package:${dep.fromPackage}`];
 	}
 	if ('filepath' in dep) {
-		return [toRootRelativePath(rootDir, dep.filepath)];
+		return [toSourceKey(rootDir, dep.filepath)];
 	}
 	if ('importPath' in dep) {
 		if (!path.isAbsolute(dep.importPath)) return [dep.importPath];
 		const packagePath = toPackagePath(dep.importPath);
-		return [packagePath ? `package:${packagePath}` : toRootRelativePath(rootDir, dep.importPath)];
+		return [packagePath ? `package:${packagePath}` : toSourceKey(rootDir, dep.importPath)];
 	}
 	const parts = [`content:${generateHash(dep.content)}`];
 	if ('processingOrigin' in dep && dep.processingOrigin) {
-		parts.push(`origin:${toRootRelativePath(rootDir, dep.processingOrigin)}`);
+		parts.push(`origin:${toSourceKey(rootDir, dep.processingOrigin)}`);
 	}
 	return parts;
 }
@@ -84,9 +84,9 @@ function getSourceSignature(dep: AssetDefinition, rootDir: string): string[] {
  * `attributes` (hashed) and `inline` join the key so dedupe and cache reuse do not collapse declarations that
  * would emit different tags or files. `name` only names output files and is left out.
  *
- * File paths and bundled sources are relative to `rootDir`, and a package
- * stylesheet, like a node-module script, keys by its package path, so the key survives moving the project or
- * reinstalling its packages in another store layout.
+ * File paths and bundled sources are source keys (`toSourceKey`): relative to `rootDir` inside it, and by package
+ * outside it. A package stylesheet, like a node-module script, keys by its package path, so the key survives moving
+ * the project, to any folder depth, or reinstalling its packages in another store layout.
  * A content asset is hashed as written. A plugin `cacheKey` must not capture an absolute path for the same reason.
  *
  * Runtime minify in the file script processor still follows `NODE_ENV` via

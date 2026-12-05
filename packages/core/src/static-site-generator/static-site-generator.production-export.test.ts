@@ -105,7 +105,7 @@ describe('StaticSiteGenerator production export', () => {
 		fileSystem.write = (filePath, contents) => writes.push({ filePath, contents });
 
 		const appConfig = createMockConfig();
-		const routeFile = '/src/pages/blog/[slug].tsx';
+		const routeFile = '/test/project/src/pages/blog/[slug].tsx';
 		type PageProps = { slug: string | string[] | undefined };
 		const propsMock = vi.fn(async ({ params }: Parameters<GetProps<PageProps>>[0]) => ({
 			slug: params.slug,
@@ -168,7 +168,7 @@ describe('StaticSiteGenerator production export', () => {
 							pathname: '/api/users/[id]',
 							kind: 'dynamic',
 							role: 'endpoint',
-							filePath: '/src/pages/api/users/[id].api.ts',
+							filePath: '/test/project/src/pages/api/users/[id].api.ts',
 							paramNames: ['id'],
 						},
 					],
@@ -213,7 +213,7 @@ describe('StaticSiteGenerator production export', () => {
 		writes.length = 0;
 		fileSystem.ensureDir = () => {};
 		fileSystem.write = (filePath, contents) => writes.push({ filePath, contents });
-		const routeFile = '/src/pages/blog/[slug].tsx';
+		const routeFile = '/test/project/src/pages/blog/[slug].tsx';
 		type PageProps = { slug: string | string[] | undefined };
 		const Page = (({ slug }: PageProps) => `<p>${slug}</p>`) as StaticEcoPageComponent<PageProps>;
 		Page.props = async ({ params }) => {
@@ -278,7 +278,7 @@ describe('StaticSiteGenerator production export', () => {
 	test('warns about a route template that cannot be planned without request props and keeps building', async () => {
 		fileSystem.ensureDir = () => {};
 		fileSystem.write = () => {};
-		const routeFile = '/src/pages/products/[slug].tsx';
+		const routeFile = '/test/project/src/pages/products/[slug].tsx';
 		const Page = (() => '<p>product</p>') as StaticEcoPageComponent<Record<string, unknown>>;
 		Page.resolveDependencies = async ({ props }) => {
 			if (!props.slug) throw new Error('a product needs its slug');
@@ -320,7 +320,7 @@ describe('StaticSiteGenerator production export', () => {
 			});
 
 			expect(warn).toHaveBeenCalledWith(
-				expect.stringContaining('Could not plan /src/pages/products/[slug].tsx without request props'),
+				expect.stringContaining('Could not plan src/pages/products/[slug].tsx without request props'),
 				'a product needs its slug',
 			);
 		} finally {
@@ -331,7 +331,7 @@ describe('StaticSiteGenerator production export', () => {
 	test('plans a dynamic Page once per paths entry without a parameter-free template plan', async () => {
 		fileSystem.ensureDir = () => {};
 		fileSystem.write = () => {};
-		const routeFile = '/src/pages/products/[slug].tsx';
+		const routeFile = '/test/project/src/pages/products/[slug].tsx';
 		const props = vi.fn(async ({ params }: { params: Record<string, unknown> }) => ({ slug: params.slug }));
 		const resolveDependencies = vi.fn(async ({ params }: GetDynamicPageDependenciesContext) => {
 			if (!params?.slug) throw new Error('a product needs its slug');
@@ -392,7 +392,7 @@ describe('StaticSiteGenerator production export', () => {
 	test('builds a Dynamic Page with paths whose metadata reads props, without running either', async () => {
 		fileSystem.ensureDir = () => {};
 		fileSystem.write = () => {};
-		const routeFile = '/src/pages/posts/[slug].tsx';
+		const routeFile = '/test/project/src/pages/posts/[slug].tsx';
 		const props = vi.fn(async ({ params }: { params: Record<string, unknown> }) => ({
 			post: { title: String(params.slug) },
 		}));
@@ -454,7 +454,7 @@ describe('StaticSiteGenerator production export', () => {
 		writes.length = 0;
 		fileSystem.ensureDir = () => {};
 		fileSystem.write = (filePath, contents) => writes.push({ filePath, contents });
-		const routeFile = '/src/pages/dashboard.tsx';
+		const routeFile = '/test/project/src/pages/dashboard.tsx';
 		const props = vi.fn(async ({ locals }: { locals: { session?: { userId: string } | null } }) => {
 			if (!locals.session) throw new Error('dashboard props needs a session');
 			return { userId: locals.session.userId };
@@ -514,7 +514,7 @@ describe('StaticSiteGenerator production export', () => {
 	test('fails the build for a Dynamic collection Page entry that cannot be planned, naming its file and Params', async () => {
 		fileSystem.ensureDir = () => {};
 		fileSystem.write = () => {};
-		const routeFile = '/src/pages/posts/[slug].tsx';
+		const routeFile = '/test/project/src/pages/posts/[slug].tsx';
 		const props = vi.fn(async () => ({}));
 		const Page = eco.page({
 			identity: { id: 'post-entry', file: routeFile, integration: 'test-renderer' },
@@ -567,7 +567,7 @@ describe('StaticSiteGenerator production export', () => {
 
 			expect(failure).toBeInstanceOf(AggregateError);
 			expect((failure as AggregateError).errors.map(String)).toEqual([
-				'Error: Failed to generate route plan for /src/pages/posts/[slug].tsx {"slug":"chart"}',
+				'Error: Failed to generate route plan for src/pages/posts/[slug].tsx {"slug":"chart"}',
 			]);
 			expect(String(((failure as AggregateError).errors[0] as Error).cause)).toContain(
 				'chart dependencies are unavailable',
@@ -584,7 +584,7 @@ describe('StaticSiteGenerator production export', () => {
 		fileSystem.write = (filePath, contents) => writes.push({ filePath, contents });
 
 		const appConfig = createMockConfig();
-		const routeFile = '/src/pages/posts/[slug].tsx';
+		const routeFile = '/test/project/src/pages/posts/[slug].tsx';
 		type PageProps = { slug: string | string[] | undefined };
 		const props = vi.fn(async ({ params }: { params: Record<string, string | string[]> }) => ({
 			slug: params.slug,
@@ -681,7 +681,7 @@ describe('StaticSiteGenerator production export', () => {
 		fileSystem.write = (filePath, contents) => writes.push({ filePath, contents });
 
 		const appConfig = createMockConfig();
-		const routeFile = '/src/views/archive/[slug].tsx';
+		const routeFile = '/test/project/src/views/archive/[slug].tsx';
 		type ViewProps = { slug: string | string[] | undefined };
 		const paths = vi.fn(async () => [{ params: { slug: 'spring' } }]);
 		const props = vi.fn(async ({ params }: Parameters<GetProps<ViewProps>>[0]) => ({

@@ -1,4 +1,5 @@
 import { path } from '@ecopages/file-system/path';
+import { resolveSourceKey } from '../../utils/source-key.ts';
 import type { EcoComponentConfig } from '../../types/contracts.ts';
 import { getComponentIdentity } from '../../eco/component-identity.ts';
 import { resolveDiscoveredStylesheets } from '../../eco/discovered-dependency-paths.ts';
@@ -84,7 +85,7 @@ export class ComponentDeclarationStore {
 		if (!identityFile) return null;
 
 		const { rootDir, errors } = this.options;
-		const file = path.resolve(rootDir, identityFile);
+		const file = resolveSourceKey(rootDir, identityFile);
 		assertNoRemovedModules(identityFile, config.dependencies);
 		const dir = path.dirname(file);
 		const stylesheetEntries = config.dependencies?.stylesheets ?? [];

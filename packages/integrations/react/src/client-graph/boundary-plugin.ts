@@ -13,7 +13,7 @@ import type {
 	EcoBuildPlugin,
 	EcoBuildPluginBuilder,
 } from '@ecopages/core/integration';
-import { parseModuleSource } from '@ecopages/core/build';
+import { parseModuleSource, toSourceKey } from '@ecopages/core/build';
 import { classifyClientGraphModule } from './module-classification.ts';
 import { transformClientGraphModule } from './boundary-plugin-transform.ts';
 import { inlineReadFileSyncCalls } from './boundary-plugin-read-file-inline.ts';
@@ -92,16 +92,17 @@ type NormalizedClientGraphBoundaryOptions = {
 
 /**
  * @remarks
- * Every path is named relative to the project root, as no plugin key may hold an absolute path: the key joins
- * the dependency key of each React entry, which a moved build must still find in its ledger.
+ * No plugin key may hold an absolute path: the key joins the dependency key of each React entry, which a moved
+ * build must still find in its ledger. The working folder is named relative to the project root and each entry by
+ * its source key (`toSourceKey`), so an entry of a linked package outside the root keeps its key at any depth.
  */
 function createBoundaryCacheKey(options: Omit<NormalizedClientGraphBoundaryOptions, 'cacheKey'>): string {
 	const keyRoot = options.projectRoot ?? options.absWorkingDir;
-	const toKeyPath = (filePath: string) => path.relative(keyRoot, filePath);
+	const toKey = (filePath: string) => toSourceKey(keyRoot, filePath);
 	return JSON.stringify({
-		workingDir: toKeyPath(options.absWorkingDir),
-		entrypointFile: options.entrypointFile ? toKeyPath(options.entrypointFile) : undefined,
-		groupedEntrypointFiles: [...options.groupedEntrypointFiles].map(toKeyPath).sort(),
+		workingDir: path.relative(keyRoot, options.absWorkingDir),
+		entrypointFile: options.entrypointFile ? toKey(options.entrypointFile) : undefined,
+		groupedEntrypointFiles: [...options.groupedEntrypointFiles].map(toKey).sort(),
 	});
 }
 

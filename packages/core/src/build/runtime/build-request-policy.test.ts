@@ -362,8 +362,8 @@ test.each([
 );
 
 test('server and browser builds of one file give each declaration the same component id', async () => {
-	const appConfig = createOrderedAppConfig();
 	const dir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'ecopages-identity-parity-')));
+	const appConfig = { ...createOrderedAppConfig(), rootDir: dir } as EcoPagesAppConfig;
 	try {
 		const entry = path.join(dir, 'widgets.tsx');
 		writeFileSync(

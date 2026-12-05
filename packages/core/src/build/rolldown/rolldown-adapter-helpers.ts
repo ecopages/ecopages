@@ -30,6 +30,7 @@ import type {
 import { id as idFilter, include } from 'rolldown/filter';
 import { escapeRegExp } from '../../utils/regex-escaping.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
+import { findSourceKey, isPackageSourceKey } from '../../utils/source-key.ts';
 import { isEcopagesEnvEnabled } from '../../env.ts';
 import { isBarePackageImportSpecifier } from '../../plugins/tsconfig-import-resolver.ts';
 import { toPackageRootSpecifier } from '../../plugins/package-specifier.ts';
@@ -707,6 +708,7 @@ async function buildRolldownInputOptions(
 		experimental: {
 			nativeMagicString: true,
 			importAttributes: options.importAttributes,
+			...(getServerOutputRoot(options) ? { attachDebugInfo: 'none' as const } : {}),
 		},
 		plugins: await buildRolldownInputPlugins(options, contextRoot, outdir, rolldownPlatform, records),
 	};
@@ -757,21 +759,62 @@ function flattenPreservedModuleName(sourceName: string): string {
 }
 
 /**
+ * The app root a server build names its modules against, which sets how it names modules outside that root, or
+ * `undefined` for any other build.
+ *
+ * @remarks
+ * A server build that preserves modules under a root is a server graph build, in development and production alike.
+ * Its output names a module outside the root by the module's package (`toSourceKey`) in its file name and its
+ * sourcemap, and carries no `// <module id>` comments, which Rolldown writes relative to the build folder: from
+ * outside the folder that holds the package, that path climbs to the package's absolute path.
+ */
+function getServerOutputRoot(options: BuildOptions): string | undefined {
+	return options.environment === 'server' && options.preserveModules ? options.preserveModulesRoot : undefined;
+}
+
+/** The package source key of `file` without its extension, or `undefined` for a file inside `root`. */
+function findPackageModuleName(root: string, file: string): string | undefined {
+	const key = findSourceKey(root, file);
+	return key !== undefined && isPackageSourceKey(key) ? key.replace(/\.[^./]+$/u, '') : undefined;
+}
+
+/**
  * Names preserved modules after their source paths while keeping each flat filename below the filesystem component limit.
  *
  * @remarks
  * `preserveModules` otherwise mirrors the source tree below the output directory. Flat names keep every emitted module
  * next to the others, so a module's `import.meta` points at the folder that holds its `serverFiles`, and installed-package
  * externals relative to the output directory resolve from every module. Deep package-manager store paths are shortened
- * with a stable digest to stay within common filesystem filename limits without colliding on a shared prefix.
+ * with a stable digest to stay within common filesystem filename limits without colliding on a shared prefix. With a
+ * `serverOutputRoot` ({@link getServerOutputRoot}), a module outside it is named after its package source key.
  */
 function flattenPreservedModuleFileNames(
 	pattern: string,
 	fixedEntryFiles: Readonly<Record<string, string>> = {},
+	serverOutputRoot?: string,
 ): (chunk: PreRenderedChunk) => string {
+	const sourceName = (chunk: PreRenderedChunk): string =>
+		(serverOutputRoot && chunk.facadeModuleId
+			? findPackageModuleName(serverOutputRoot, fromRolldownModuleId(chunk.facadeModuleId))
+			: undefined) ?? chunk.name;
 	return (chunk) =>
 		(chunk.isEntry ? fixedEntryFiles[chunk.name] : undefined) ??
-		pattern.replaceAll('[name]', () => flattenPreservedModuleName(chunk.name));
+		pattern.replaceAll('[name]', () => flattenPreservedModuleName(sourceName(chunk)));
+}
+
+/**
+ * Names a sourcemap source outside `serverOutputRoot` by its package source key, so a stack trace reads
+ * `package:<name>@<version>/<path>` and the map holds no path of the build machine. Sources inside the root keep
+ * their path relative to the map.
+ */
+function createServerSourcemapPathTransform(
+	serverOutputRoot: string,
+): NonNullable<OutputOptions['sourcemapPathTransform']> {
+	return (source, sourcemapPath) => {
+		const file = path.resolve(path.dirname(path.fromNative(sourcemapPath)), source);
+		const key = findSourceKey(serverOutputRoot, file);
+		return key !== undefined && isPackageSourceKey(key) ? key : source;
+	};
 }
 
 /**
@@ -818,6 +861,7 @@ export function getEcopagesPackageChunkName(moduleId: string): string | null {
  */
 function buildRolldownOutputOptions(options: BuildOptions, outdir: string): OutputOptions {
 	const entryFileNames = resolveRolldownEntryFileNames(options);
+	const serverOutputRoot = getServerOutputRoot(options);
 	return {
 		dir: outdir,
 		format: mapRolldownFormat(options.format),
@@ -826,6 +870,7 @@ function buildRolldownOutputOptions(options: BuildOptions, outdir: string): Outp
 			? flattenPreservedModuleFileNames(
 					entryFileNames,
 					options.serverGraph ? FIXED_SERVER_GRAPH_ENTRY_FILES : undefined,
+					serverOutputRoot,
 				)
 			: entryFileNames,
 		chunkFileNames: '[name]-[hash].js',
@@ -840,6 +885,7 @@ function buildRolldownOutputOptions(options: BuildOptions, outdir: string): Outp
 				}
 			: {}),
 		sourcemap: mapRolldownSourcemap(options.sourcemap),
+		...(serverOutputRoot ? { sourcemapPathTransform: createServerSourcemapPathTransform(serverOutputRoot) } : {}),
 		...(shouldDisableRolldownCodeSplitting(options) ? { codeSplitting: false } : {}),
 		...(options.packageChunks && options.splitting !== false
 			? {

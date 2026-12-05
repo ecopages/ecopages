@@ -44,7 +44,7 @@ Concurrent `start()` and `fetch()` calls share app initialization. `app.fetch()`
 
 ### Running the dev server in your own process
 
-`ecopages dev` builds the server modules in development, so `app.ts` does not run in development on its own: `bun run app.ts --dev`, or `createApp()` with `--dev`, fails and names the two ways in. A host that embeds the dev server, such as a desktop shell or a test harness, starts it with `startDevServer()`:
+`ecopages dev` builds the server modules in development, and `ecopages build` builds them for production, so `app.ts` does not run on its own. `bun run app.ts --dev`, or `createApp()` with `--dev`, fails and names the two ways into development; `bun run app.ts` without a build fails and names `ecopages build`. A host that embeds the dev server, such as a desktop shell or a test harness, starts it with `startDevServer()`:
 
 ```typescript
 import { startDevServer } from '@ecopages/core/dev-server';
@@ -201,22 +201,22 @@ See [WebSockets](/docs/server/websockets) for the full guide.
 
 ## Testing API Endpoints
 
-Use `app.fetch()` to exercise handlers without a bound network server.
+Use `app.fetch()` to exercise handlers without going through the network. `createApp()` does not run on its own outside the CLI, so start the app your `app.ts` creates with `startDevServer()`:
 
 ```typescript
-import { createApp } from '@ecopages/core/create-app';
+import { startDevServer } from '@ecopages/core/dev-server';
 
-const app = await createApp();
+const server = await startDevServer();
 
-app.get('/api/hello', async ({ response }) => {
-	return response.json({ message: 'Hello World' });
-});
-
-const response = await app.fetch(new Request('http://localhost/api/hello'));
+const response = await server.app.fetch(new Request('http://localhost/api/hello'));
 const data = await response.json();
 
 console.log(data); // { message: 'Hello World' }
+
+await server.close();
 ```
+
+To test the production build, run `ecopages build` first and start the app with `ecopages start`.
 
 ## Configuration
 

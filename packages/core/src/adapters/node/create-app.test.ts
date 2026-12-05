@@ -559,6 +559,7 @@ function createDevelopmentTestApp(stop: () => Promise<void>) {
 		startedAt: 0,
 	});
 	let reportChange: ((changedFile: string) => Promise<void>) | undefined;
+	const createdAdapters = vi.fn();
 	const { runtimeHost } = createRuntimeHost(stop);
 	const app = new EcopagesApp(
 		{
@@ -571,6 +572,7 @@ function createDevelopmentTestApp(stop: () => Promise<void>) {
 		{
 			runtimeHost,
 			createServerAdapter: async (params) => {
+				createdAdapters();
 				reportChange = params.onDevelopmentRestart;
 				return createServerAdapter();
 			},
@@ -579,6 +581,7 @@ function createDevelopmentTestApp(stop: () => Promise<void>) {
 	return {
 		app,
 		restart,
+		createdAdapters,
 		reportChange: (changedFile: string) => {
 			assert.ok(reportChange);
 			return reportChange(changedFile);
@@ -596,6 +599,19 @@ describe('EcopagesApp development restart', () => {
 
 		await vi.waitFor(() => expect(restart).toHaveBeenCalledWith('/app/app.ts changed'));
 		expect(restart).toHaveBeenCalledOnce();
+	});
+
+	it('answers 503 without starting a new session once it stopped for the restart', async () => {
+		const { app, restart, createdAdapters, reportChange } = createDevelopmentTestApp(async () => {});
+		await app.start();
+		await reportChange('/app/app.ts');
+		await vi.waitFor(() => expect(restart).toHaveBeenCalledOnce());
+
+		const response = await app.fetch(new Request('http://localhost:3000/'));
+
+		expect(response.status).toBe(503);
+		expect(await response.text()).toContain('/app/app.ts changed');
+		expect(createdAdapters).toHaveBeenCalledOnce();
 	});
 
 	it('logs nested shutdown failures and still restarts', async () => {

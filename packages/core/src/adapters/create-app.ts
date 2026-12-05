@@ -12,6 +12,8 @@ import {
 	type ServerGraphLocation,
 } from '../deployment/server-graph.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
+import { getServerBundleOutputPaths } from '../build/server-bundle-deploy-manifest.ts';
+import { loadProductionServerModules } from '../build/server/server-modules-manifest.ts';
 import {
 	createConfigFileMismatchError,
 	createInlineConfigUnderCliError,
@@ -100,6 +102,11 @@ async function resolveAppConfig(
  * In standard applications, `createApp()` resolves `eco.config.ts` from the project root (or
  * through `ECOPAGES_CONFIG_FILE` or the explicit `configFile` option).
  *
+ * Under every `ecopages` command `app.ts` runs from its server graph, whose build binds this call to
+ * {@link createAppFromServerGraph}, so this function itself runs only from source. There it fails in development,
+ * which runs from the dev server graph (`ecopages dev`, or `startDevServer()`), and in production unless
+ * the server modules `ecopages build` emits are in `dist/server`: production never compiles a module on request.
+ *
  * @example Default usage in `app.ts`
  * ```typescript
  * import { createApp } from '@ecopages/core/create-app';
@@ -114,8 +121,8 @@ async function resolveAppConfig(
  * const app = await createApp({ configFile: 'eco.custom.config.ts' });
  * ```
  *
- * @example In tests or a host outside the ecopages CLI, with inline user config (the CLI builds from the config
- * file, so `userConfig` fails under every `ecopages` command)
+ * @example In a test whose app's server modules were emitted, with inline user config (the CLI builds from the
+ * config file, so `userConfig` fails under every `ecopages` command)
  * ```typescript
  * const app = await createApp({
  *   userConfig: {
@@ -131,6 +138,12 @@ export async function createApp(options: EcopagesAppOptions = {}): Promise<Ecopa
 	if (cliArgs.dev && !requireAppRuntime(appConfig).devServerGraph) {
 		throw new Error(
 			'Development runs from the dev server graph, which builds the server modules: run ecopages dev, or start the dev server in your own process with startDevServer() from @ecopages/core/dev-server.',
+		);
+	}
+	if (!cliArgs.dev && !loadProductionServerModules(appConfig)) {
+		const serverOutdir = path.relative(appConfig.rootDir, getServerBundleOutputPaths(appConfig).serverOutdir);
+		throw new Error(
+			`Production runs from the server graph ecopages build emits, and ${serverOutdir} holds none: run ecopages build, then ecopages start or ecopages preview.`,
 		);
 	}
 	return createNodeApp({ appConfig, serverOptions: options.serverOptions, cliArgs });

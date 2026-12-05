@@ -16,8 +16,10 @@ import { parseCliArgs } from '../utils/parse-cli-args.ts';
 import { attachDevServerGraph } from '../build/server/dev-server-graph.test-helpers.ts';
 
 describe('createApp', () => {
-	it('creates the Node host', async () => {
-		await using app = await createApp({ appConfig: {} as never });
+	it('creates the Node host for an app ecopages build emitted', async () => {
+		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
+		requireAppRuntime(appConfig).productionServerModules = { outdir: '/test/project/dist/server', modules: {} };
+		await using app = await createApp({ appConfig });
 		expect(app).toBeInstanceOf(EcopagesApp);
 		expect(typeof app.fetch).toBe('function');
 	});
@@ -31,6 +33,17 @@ describe('createApp', () => {
 			);
 		} finally {
 			process.argv = previousArgv;
+		}
+	});
+
+	it('fails a production app that no ecopages build emitted, naming ecopages build', async () => {
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-unbuilt-')));
+		try {
+			await expect(createApp({ userConfig: { rootDir } })).rejects.toThrow(
+				'Production runs from the server graph ecopages build emits, and dist/server holds none: run ecopages build, then ecopages start or ecopages preview.',
+			);
+		} finally {
+			fs.rmSync(rootDir, { recursive: true, force: true });
 		}
 	});
 

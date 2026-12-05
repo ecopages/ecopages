@@ -293,8 +293,8 @@ export class DevServerGraph {
 	 *
 	 * @remarks
 	 * A restart asked for before the first handler was set runs `handler` at once, so a request that was answered 503
-	 * is followed by the restart. A restart a handler already ran is not run again: an app stopped for it starts a new
-	 * session, which sets its handler again, when it is fetched before the dev server restarted.
+	 * is followed by the restart. A restart a handler already ran is not run again: an app stopped for it and started
+	 * again sets its handler again.
 	 */
 	setRestartHandler(handler: (reason: string) => void): void {
 		const pending = this.onRestart === undefined ? this.restarting : undefined;
@@ -305,6 +305,12 @@ export class DevServerGraph {
 	/** Restarts the dev server after its app stopped for `reason` ({@link DevServerGraphOptions.restart}). */
 	restartStopped(reason: string): void {
 		this.options.restart(reason);
+	}
+
+	/** The answer to a request once a restart was asked for, or `undefined` while the graph serves. */
+	restartResponse(): Response | undefined {
+		if (this.restarting === undefined) return undefined;
+		return new Response(this.restartError(this.restarting).message, { status: 503 });
 	}
 
 	private restartError(reason: string): HttpError {

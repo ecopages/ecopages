@@ -757,8 +757,14 @@ export class EcopagesApp implements AsyncDisposable {
 	 * Handles a standard Web request without requiring a bound network server.
 	 * This is the primary interoperability surface for embedding Ecopages inside
 	 * other runtimes and frameworks.
+	 *
+	 * @remarks
+	 * Once its dev server graph is restarting, the app answers 503 and starts no session: it stopped, or is stopping,
+	 * for the restart, and the dev server starts a new app from a new graph.
 	 */
 	public async fetch(request: Request): Promise<Response> {
+		const restarting = requireAppRuntime(this.appConfig).devServerGraph?.restartResponse();
+		if (restarting) return restarting;
 		const session = await this.getReadySession();
 		invariant(session !== undefined, 'The app was stopped before it could handle the request.');
 		return session.adapter.handleRequest(request);

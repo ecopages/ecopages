@@ -1,6 +1,7 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { existsSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test as base } from '@playwright/test';
 import { copyFixtureApp } from '../packages/core/__fixtures__/app/copy-fixture-app.ts';
@@ -136,16 +137,19 @@ function buildAndMove(builtDir: string, dir: string, runtime: string, env: NodeJ
  *
  * @remarks
  * `app` is a worker-scoped fixture: the first test of a worker that needs it copies the project's
- * `appOptions.source` to `.e2e-tmp/<project>-w<workerIndex>`, starts `ecopages dev` there on a free port,
- * and waits for the ready line; a `dev` copy that carries a `.eco` cache fails the start, so every dev server, and
- * every `*.fresh-dev` spec, starts without one. With `serve: 'moved-start'` it builds the copy in `<that folder>-built`, moves it to
- * that folder and runs `ecopages start` instead. `baseURL` points at that server, so `page` and `request` reach it, and a worker
- * whose tests never ask for a page or for `app` starts nothing. Every worker has its own copy, so specs edit
- * files under `app.dir` and parallel workers never see each other's edits. The server stops and the copy is
- * removed when the worker ends, unless `ECOPAGES_KEEP_E2E_TMP=true`; a copy that a killed run left behind is
- * replaced when the same worker index starts again. The folder is keyed by the worker index, which is unique per worker process, not by the parallel index:
- * a worker restarted after a failure reuses the parallel index while the old one may still be removing its copy. The server runs in its own process group so the stop reaches the
- * runtime processes the CLI starts.
+ * `appOptions.source` to `app` in a new folder under the OS temp directory (`eco-e2e-<project>-w<workerIndex>-*`),
+ * starts `ecopages dev` there on a free port, and waits for the ready line; a `dev` copy that carries a `.eco` cache
+ * fails the start, so every dev server, and every `*.fresh-dev` spec, starts without one. With
+ * `serve: 'moved-start'` it builds the copy in `app-built` beside it, moves that to `app` and runs `ecopages start`
+ * instead. `baseURL` points at that server, so `page` and `request` reach it, and a worker whose tests never ask for a
+ * page or for `app` starts nothing. Every worker has its own folder, so specs edit files under `app.dir` and parallel
+ * workers never see each other's edits. The server stops and the folder is removed when the worker ends, unless
+ * `ECOPAGES_KEEP_E2E_TMP=true`. The server runs in its own process group so the stop reaches the runtime processes the
+ * CLI starts.
+ *
+ * The copy sits outside the repository on purpose. Inside it the copy would sit in a gitignored folder, and a tool
+ * that skips gitignored files treats a scan root inside one as wholly included: Tailwind's scanner then follows the
+ * copy's `node_modules` link and reads every installed file on each rescan.
  *
  * The server does not inherit `NODE_PATH`. pnpm's bin shims, which start Playwright, set it to the store's hoisted
  * `node_modules`, where every installed package resolves; without it, a package resolves only where the app's
@@ -160,7 +164,10 @@ export const test = base.extend<{}, { appOptions: AppOptions | undefined; app: A
 				throw new Error(`Project "${workerInfo.project.name}" does not set use.appOptions, so it has no app.`);
 			}
 
-			const dir = path.join(repoRoot, '.e2e-tmp', `${workerInfo.project.name}-w${workerInfo.workerIndex}`);
+			const workerDir = realpathSync(
+				mkdtempSync(path.join(tmpdir(), `eco-e2e-${workerInfo.project.name}-w${workerInfo.workerIndex}-`)),
+			);
+			const dir = path.join(workerDir, 'app');
 			const runtime = appOptions.runtime ?? 'node';
 			const serve = appOptions.serve ?? 'dev';
 			const { NODE_PATH: _inheritedNodePath, ...inheritedEnv } = process.env;
@@ -172,39 +179,38 @@ export const test = base.extend<{}, { appOptions: AppOptions | undefined; app: A
 					: {}),
 				...appOptions.env,
 			});
-			const builtDir = serve === 'moved-start' ? `${dir}-built` : undefined;
-			copyFixtureApp(path.join(repoRoot, appOptions.source), builtDir ?? dir);
-			if (serve === 'dev' && existsSync(path.join(dir, '.eco'))) {
-				throw new Error(`The copy at ${dir} carries a .eco cache, so its dev server would not start fresh.`);
-			}
-			if (builtDir) buildAndMove(builtDir, dir, runtime, envFor(builtDir));
-			const port = await pickFreePort();
-			const command = serve === 'dev' ? 'dev' : 'start';
-			const child = spawn(
-				process.execPath,
-				[ecopagesCli, command, '--runtime', runtime, '--port', String(port)],
-				{
+			const builtDir = serve === 'moved-start' ? path.join(workerDir, 'app-built') : undefined;
+			let child: ChildProcess | undefined;
+			try {
+				copyFixtureApp(path.join(repoRoot, appOptions.source), builtDir ?? dir);
+				if (serve === 'dev' && existsSync(path.join(dir, '.eco'))) {
+					throw new Error(
+						`The copy at ${dir} carries a .eco cache, so its dev server would not start fresh.`,
+					);
+				}
+				if (builtDir) buildAndMove(builtDir, dir, runtime, envFor(builtDir));
+				const port = await pickFreePort();
+				const command = serve === 'dev' ? 'dev' : 'start';
+				child = spawn(process.execPath, [ecopagesCli, command, '--runtime', runtime, '--port', String(port)], {
 					cwd: dir,
 					detached: true,
 					env: envFor(dir),
 					stdio: ['ignore', 'pipe', 'pipe'],
-				},
-			);
+				});
 
-			let tail = '';
-			const collect = (chunk: Buffer) => {
-				tail = `${tail}${chunk}`.slice(-OUTPUT_TAIL_CHARS);
-			};
-			child.stdout?.on('data', collect);
-			child.stderr?.on('data', collect);
+				let tail = '';
+				const collect = (chunk: Buffer) => {
+					tail = `${tail}${chunk}`.slice(-OUTPUT_TAIL_CHARS);
+				};
+				child.stdout?.on('data', collect);
+				child.stderr?.on('data', collect);
 
-			try {
 				await waitForReadyLine(child, () => tail, appOptions.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS);
 				await use({ dir, builtDir, url: `http://localhost:${port}`, getServerOutput: () => tail });
 			} finally {
-				await stopServer(child);
+				if (child) await stopServer(child);
 				if (process.env.ECOPAGES_KEEP_E2E_TMP !== 'true') {
-					rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+					rmSync(workerDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 				}
 			}
 		},

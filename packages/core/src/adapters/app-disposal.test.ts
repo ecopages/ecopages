@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import type { Server as NodeHttpServer } from 'node:http';
+import { path } from '@ecopages/file-system/path';
 import { describe, expect, it, vi } from 'vitest';
+import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
+import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { createApp } from './create-app.ts';
 import { EcopagesApp } from './node/create-app.ts';
 import type { NodeServerAdapter } from './node/server-adapter.ts';
@@ -44,7 +47,9 @@ function createTestApp(runtimeHost: RuntimeHost, createServerAdapter: () => Prom
 
 describe('createApp async disposal', () => {
 	it('cleans up with await using at scope exit', async () => {
-		const app = await createApp({ appConfig: {} as never });
+		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
+		requireAppRuntime(appConfig).productionServerModules = { outdir: '/test/project/dist/server', modules: {} };
+		const app = await createApp({ appConfig });
 		const stopSpy = vi.spyOn(app, 'stop').mockResolvedValue(undefined);
 
 		await (async () => {

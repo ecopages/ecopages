@@ -4,7 +4,15 @@ import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReturnParseCliArgs } from '../utils/parse-cli-args.ts';
 
+/** Makes the app count as one `ecopages build` emitted, as `createApp()` from source requires outside `--dev`. */
+function mockEmittedServerModules(): void {
+	vi.doMock('../build/server/server-modules-manifest.ts', () => ({
+		loadProductionServerModules: vi.fn(() => ({ outdir: '/app/dist/server', modules: {} })),
+	}));
+}
+
 afterEach(() => {
+	vi.doUnmock('../build/server/server-modules-manifest.ts');
 	vi.doUnmock('../utils/parse-cli-args.ts');
 	vi.doUnmock('./node/create-app.ts');
 	vi.doUnmock('../config/assembly/finalize-config.ts');
@@ -38,6 +46,7 @@ describe('createApp initialization', () => {
 			createNodeApp,
 			EcopagesApp: class EcopagesApp {},
 		}));
+		mockEmittedServerModules();
 		vi.resetModules();
 
 		const { createApp } = await import('./create-app.ts');
@@ -89,12 +98,13 @@ describe('createApp initialization', () => {
 		}
 	});
 
-	it('keeps createApp({ userConfig }) for a programmatic host outside a server graph', async () => {
+	it('keeps createApp({ userConfig }) outside a server graph, for an app ecopages build emitted', async () => {
 		const createNodeApp = vi.fn().mockReturnValue({ created: true });
 		vi.doMock('../config/assembly/finalize-config.ts', () => ({
 			finalizeEcoPagesConfig: vi.fn(async () => ({ finalized: true })),
 		}));
 		vi.doMock('./node/create-app.ts', () => ({ createNodeApp, EcopagesApp: class EcopagesApp {} }));
+		mockEmittedServerModules();
 		vi.resetModules();
 
 		const { createApp } = await import('./create-app.ts');
@@ -111,6 +121,7 @@ describe('createApp initialization', () => {
 				loadEcoPagesConfigFromServerBundle: vi.fn(),
 			}));
 			vi.doMock('./node/create-app.ts', () => ({ createNodeApp: vi.fn(() => ({})), EcopagesApp: class {} }));
+			mockEmittedServerModules();
 			vi.resetModules();
 			return loadEcoPagesConfig;
 		}

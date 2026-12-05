@@ -7,9 +7,12 @@ import { gotoPath, trackRuntimeErrors } from './helpers';
  *
  * @remarks
  * Everything else a visit adds is a global channel: the browser, Playwright, the React DevTools hook, React DOM's
- * listener marker on its root container, Lit's registries and the two symbols that `@ecopages/jsx` and
- * `@ecopages/radiant` register from their own repositories are the only expected sources. Named element access (an element id or name that the browser exposes as a
- * property) is filtered out before the comparison.
+ * listener marker on its root container and Lit's registries are the only expected sources. Named element access
+ * (an element id or name that the browser exposes as a property) is filtered out before the comparison.
+ *
+ * `Symbol(@ecopages/jsx.dom-renderer)` and `Symbol(@ecopages/radiant.hydrator-installed)` are `Symbol.for`
+ * channels that `@ecopages/jsx` and `@ecopages/radiant` register from their own repositories. They stay here
+ * until those packages drop them; the removal is tracked in the Radiant repository.
  */
 export const ALLOWED_ADDED_SURFACE: ReadonlyArray<string | RegExp> = [
 	/^__playwright/u,
@@ -87,7 +90,8 @@ async function followLink(page: Page, href: string): Promise<void> {
  * returns the names `window` and `document` gained since before the first page script.
  *
  * @remarks
- * `edit` runs while the React Island is on screen and is where the dev test saves the Island's module.
+ * The page surface is read after every step, so a name that a step adds and a later step removes still counts.
+ *  * `edit` runs while the React Island is on screen and is where the dev test saves the Island's module.
  */
 export async function visitPageSurface(page: Page, edit?: () => Promise<void>): Promise<SurfaceNames> {
 	const runtime = trackRuntimeErrors(page);
@@ -95,19 +99,31 @@ export async function visitPageSurface(page: Page, edit?: () => Promise<void>): 
 		await page.request.get(route, { timeout: 60_000 });
 	}
 	await recordBaseline(page);
+	const seen: SurfaceNames = { window: [], document: [] };
+	const snapshot = async () => {
+		const added = await readAddedNames(page);
+		for (const target of ['window', 'document'] as const) {
+			seen[target] = [...new Set([...seen[target], ...added[target]])];
+		}
+	};
 	await gotoPath(page, '/');
+	await snapshot();
 	await followLink(page, ROUTES[0]);
 	await page.locator('body[data-eco-hydrated]').waitFor({ state: 'attached', timeout: 10_000 });
+	await snapshot();
 	await followLink(page, ROUTES[1]);
 	await expect(page.locator('[data-react-counter]').first()).toBeVisible();
+	await snapshot();
 	await edit?.();
+	await snapshot();
 	await followLink(page, ROUTES[2]);
 	await page.locator('discovery-counter').scrollIntoViewIfNeeded();
 	await expect
 		.poll(() => page.evaluate(() => Boolean(customElements.get('discovery-counter'))), { timeout: 10_000 })
 		.toBe(true);
 	runtime.assertClean();
-	return readAddedNames(page);
+	await snapshot();
+	return seen;
 }
 
 /** Fails when `window` or `document` gained a name outside {@link ALLOWED_ADDED_SURFACE}. */

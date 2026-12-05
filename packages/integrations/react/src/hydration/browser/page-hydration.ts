@@ -33,13 +33,12 @@ export type { PageData };
 import { createElement, useEffect, type ReactNode } from 'react';
 import {
 	getEcoNavigationRuntime,
-	IS_PRODUCTION_BUILD,
 	registerHmrHandler,
 	registerRerunScript,
-	reportHydrationDuration,
 	setActivePageModule,
 } from '@ecopages/core/client';
 import { ECO_HYDRATED_ATTRIBUTE, PAGE_BOOTSTRAP_SCRIPT_ID } from '../../bundling/bootstrap-package-paths.ts';
+import { recordHydrationTiming, startHydrationClock } from './hydration-clock.ts';
 import { readPageDataDocument, type PageData } from '../page-data-reader.ts';
 import { resolvePageComponent } from './page-hydration-module.ts';
 import {
@@ -89,13 +88,6 @@ export type PageHydrationOptions<TRouter = unknown> = {
 		getLayouts?: (Page: unknown) => readonly unknown[];
 	};
 };
-
-let hydrationStartedAt: number | undefined;
-
-function recordHydrationTiming(): void {
-	if (hydrationStartedAt === undefined) return;
-	reportHydrationDuration(Math.round(performance.now() - hydrationStartedAt));
-}
 
 /**
  * Publishes the current module URL and props for router/navigation consumers, and the server document `pageData`
@@ -315,7 +307,7 @@ function mount<TRouter>(options: PageHydrationOptions<TRouter>): void {
 		return;
 	}
 
-	if (!IS_PRODUCTION_BUILD) hydrationStartedAt = performance.now();
+	startHydrationClock();
 	const target = document.body;
 	const serverNodes = Array.from(target.childNodes);
 	const serverClones = serverNodes.map((node) => node.cloneNode(true));
@@ -357,7 +349,7 @@ function mount<TRouter>(options: PageHydrationOptions<TRouter>): void {
 			unmountPageRoot(root);
 		},
 	});
-	if (!IS_PRODUCTION_BUILD) recordHydrationTiming();
+	recordHydrationTiming();
 }
 
 /**

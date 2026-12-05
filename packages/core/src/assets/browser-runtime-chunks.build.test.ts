@@ -11,10 +11,15 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { parseSync } from 'oxc-parser';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { BuildSuccess } from '../build/build-adapter.ts';
-import { BROWSER_RUNTIME_MODULES, REPO_ROOT } from '../build/browser-runtime-modules.test-support.ts';
+import {
+	BROWSER_RUNTIME_MODULES,
+	findTopLevelSideEffects,
+	hasTopLevelState,
+	PRODUCTION_BROWSER_RUNTIME_MODULES,
+	REPO_ROOT,
+} from '../build/browser-runtime-modules.test-support.ts';
 import { assertBuildSucceeded } from '../build/build-log.ts';
 import { RolldownBuildAdapter } from '../build/rolldown/rolldown-build-adapter.ts';
 import { isPathInside } from '../utils/path-containment.ts';
@@ -52,7 +57,9 @@ beforeAll(async () => {
 		import {
 			getEcoNavigationRuntime,
 			getRegisteredRerunScript,
+			getHmrUpdateBatch,
 			isHmrConnected,
+			registerHmrHandler,
 			subscribeToBuildErrors,
 		} from '@ecopages/core/client';
 		console.log(
@@ -60,6 +67,8 @@ beforeAll(async () => {
 			getRegisteredRerunScript('fixture'),
 			isHmrConnected(),
 			subscribeToBuildErrors(() => undefined),
+			registerHmrHandler('/fixture.js', () => undefined),
+			getHmrUpdateBatch,
 		);
 	`,
 	);
@@ -99,6 +108,11 @@ beforeAll(async () => {
 			'global-injector-bootstrap': path.join(workspaceCore, 'src/client/global-injector-bootstrap.ts'),
 			page,
 			island,
+			'react-boundaries': writeScript(
+				'react-boundaries.script.ts',
+				`export { createLazyCollectionComponents } from '@ecopages/react/lazy-collection-components';
+				export { foreignBoundaryReference } from '@ecopages/react/foreign-boundary';`,
+			),
 			'react-page-bootstrap': path.join(react, 'src/hydration/browser/page-bootstrap.ts'),
 			'react-island-bootstrap': path.join(react, 'src/hydration/browser/island-bootstrap.ts'),
 			'react-router-bootstrap': path.join(reactRouter, 'src/page-bootstrap.ts'),
@@ -120,12 +134,15 @@ afterAll(() => {
 	rmSync(root, { recursive: true, force: true });
 });
 
-test.each(BROWSER_RUNTIME_MODULES)('a Browser Runtime module is in one non-entry chunk (%s)', (runtimeModule) => {
-	const chunks = Object.values(result.outputGraph);
-	expect(chunks.filter((chunk) => chunk.facadeModuleId === runtimeModule && chunk.isEntry)).toEqual([]);
-	const containingChunks = chunks.filter((chunk) => chunk.modules.includes(runtimeModule));
-	expect(containingChunks).toEqual([expect.objectContaining({ isEntry: false })]);
-});
+test.each(PRODUCTION_BROWSER_RUNTIME_MODULES)(
+	'a Browser Runtime module is in one non-entry chunk (%s)',
+	(runtimeModule) => {
+		const chunks = Object.values(result.outputGraph);
+		expect(chunks.filter((chunk) => chunk.facadeModuleId === runtimeModule && chunk.isEntry)).toEqual([]);
+		const containingChunks = chunks.filter((chunk) => chunk.modules.includes(runtimeModule));
+		expect(containingChunks).toEqual([expect.objectContaining({ isEntry: false })]);
+	},
+);
 
 test('the core modules are in their own Ecopages package chunk', () => {
 	const coreChunks = Object.values(result.outputGraph).filter(
@@ -171,22 +188,77 @@ test('a production build drops React hydration timing', async () => {
 	expect(output?.content).not.toContain('reportHydrationDuration');
 });
 
-test('Ecopages runtime chunks use only imports, exports and declarations at the top level', () => {
+test('Ecopages runtime chunks hold only imports, exports and declarations with pure initializers at the top level', () => {
 	const vendorOutputs = result.outputs.filter(
 		({ path: file }) => file.endsWith('.js') && path.basename(file).startsWith('vendor-ecopages-'),
 	);
 	expect(vendorOutputs.length).toBeGreaterThan(0);
 	for (const output of vendorOutputs) {
 		expect(typeof output.content).toBe('string');
-		const { errors, program } = parseSync(output.path, String(output.content), { sourceType: 'module' });
-		expect(errors.map((error) => error.message)).toEqual([]);
-		expect(
-			program.body
-				.filter((statement) => !statement.type.endsWith('Declaration'))
-				.map(({ start, end }) => String(output.content).slice(start, end)),
-			output.path,
-		).toEqual([]);
+		expect(findTopLevelSideEffects(output.path, String(output.content)), output.path).toEqual([]);
 	}
+});
+
+test.each([
+	['a call in a declaration', "import { initGlobalInjector } from 'x';\nconst injector = initGlobalInjector();"],
+	['a top-level listener', "document.addEventListener('eco:after-swap', () => {});"],
+	['a listener in a declaration', "const registered = window.addEventListener('x', () => {});"],
+	['a member read in a declaration', 'const hook = window.hook;'],
+	['a static block', 'class Registry { static { globalThis.x = 1; } }'],
+	['a class with a static call', 'class Registry { static value = register(); }'],
+	['a new of another class', 'const element = new Element();'],
+])('the side-effect check rejects %s', (_name, source) => {
+	expect(findTopLevelSideEffects('fixture.js', source)).not.toEqual([]);
+});
+
+test.each([
+	'const state = new Map();\nlet active;\nlet count = 0;',
+	'const registry = new WeakMap();\nexport function register() { return registry; }',
+	'export class Runtime { static kind = "runtime"; value = 1; }',
+	'const handlers = { a: () => 1, b: [] };',
+])('the side-effect check accepts a runtime module top level (%s)', (source) => {
+	expect(findTopLevelSideEffects('fixture.js', source)).toEqual([]);
+});
+
+test('the scan of browser sources finds the modules that hold state', () => {
+	const found = BROWSER_RUNTIME_MODULES.map((file) => path.relative(REPO_ROOT, file));
+	expect(found).toEqual(
+		expect.arrayContaining([
+			'packages/browser-router/src/client/active-router.ts',
+			'packages/core/src/client/global-injector-runtime.ts',
+			'packages/core/src/client/navigation-scripts/registry.ts',
+			'packages/core/src/hmr/client/build-error-registry.ts',
+			'packages/core/src/hmr/client/hmr-handler-registry.ts',
+			'packages/core/src/hmr/client/hmr-session.ts',
+			'packages/core/src/hmr/client/hmr-update-batch.ts',
+			'packages/core/src/router/client/navigation-coordinator.ts',
+			'packages/integrations/react/src/content/lazy-collection-runtime.ts',
+			'packages/integrations/react/src/hmr/refresh/refresh-session.ts',
+			'packages/integrations/react/src/hydration/browser/foreign-boundary-runtime.ts',
+			'packages/integrations/react/src/hydration/browser/hydration-clock.ts',
+			'packages/integrations/react/src/hydration/browser/island-runtime.ts',
+			'packages/integrations/react/src/hydration/browser/page-runtime.ts',
+		]),
+	);
+});
+
+test.each([
+	'let count = 0;',
+	'export let active;',
+	'const handlers = new Map();',
+	'export const listeners = new Set();',
+	'const queue = [];',
+	'const cache = {};',
+])('the state scan flags %s', (source) => {
+	expect(hasTopLevelState('fixture.ts', source)).toBe(true);
+});
+
+test.each([
+	'const VOID = new Set(["br", "hr"]);',
+	'const limit = 3;',
+	'export function run() { let local = 0; return local; }',
+])('the state scan ignores %s', (source) => {
+	expect(hasTopLevelState('fixture.ts', source)).toBe(false);
 });
 
 function exportTargets(exports: unknown): string[] {

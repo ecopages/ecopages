@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import type { FileRouteMiddleware } from '../types/contracts.ts';
 import { eco } from './eco.browser.ts';
 
@@ -45,18 +45,8 @@ describe('browser eco facade', () => {
 			render: ({ count }) => `unowned ${count}`,
 		});
 
-		vi.stubGlobal('window', {
-			__ECO_PAGES__: {
-				foreignChildHost: {
-					integration: 'react',
-					renderForeignChild: (component: unknown, props: Record<string, unknown>) => ({ component, props }),
-				},
-			},
-		});
-
 		expect(LitCounter({ count: 1 })).toBe('lit 1');
 		expect(ReactCounter({ count: 2 })).toBe('react 2');
 		expect(UnownedCounter({ count: 3 })).toBe('unowned 3');
-		vi.unstubAllGlobals();
 	});
 });

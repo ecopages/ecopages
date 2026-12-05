@@ -5,6 +5,7 @@ export {
 	reportHydrationDuration,
 	setActivePageModule,
 } from './hmr/client/hmr-session.ts';
+/** @internal Lets Integration packages and core drop development-only work from a production build. */
 export { IS_PRODUCTION_BUILD } from './browser-env.ts';
 export { reportBuildError } from './hmr/client/build-error-presentation.ts';
 export {

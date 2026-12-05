@@ -8,6 +8,7 @@
 	"devDependencies": {
 		"@ecopages/browser-router": "workspace:*",
 		"@ecopages/core": "workspace:*",
+		"@ecopages/dev-toolbar": "workspace:*",
 		"@ecopages/kitajs": "workspace:*",
 		"@ecopages/mdx": "workspace:*",
 		"@kitajs/html": "^4.2.13",

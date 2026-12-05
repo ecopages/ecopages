@@ -23,6 +23,7 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		testIgnore: [
 			'e2e/fixtures/browser-router/hmr-soft-reload.dev.test.e2e.ts',
 			'e2e/fixtures/browser-router/toolbar-failure.dev.test.e2e.ts',
+			'e2e/fixtures/browser-router/navigation-coordinator.dev.test.e2e.ts',
 			'e2e/fixtures/browser-router/cache-control.start.test.e2e.ts',
 		],
 		use: { ...chrome, baseURL: 'http://localhost:4002' },
@@ -38,6 +39,7 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		testMatch: [
 			'e2e/fixtures/browser-router/hmr-soft-reload.dev.test.e2e.ts',
 			'e2e/fixtures/browser-router/toolbar-failure.dev.test.e2e.ts',
+			'e2e/fixtures/browser-router/navigation-coordinator.dev.test.e2e.ts',
 		],
 		timeout: 60_000,
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/browser-router' } },

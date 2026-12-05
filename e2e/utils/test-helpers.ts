@@ -76,18 +76,34 @@ function readDevCoreClientUrl(): string {
 	);
 }
 
-export function findDevCoreClientUrl(page: Page): Promise<string> {
-	return page.evaluate(readDevCoreClientUrl);
+/** @throws When the document has not loaded the dev core client, so a test never skips its runtime check. */
+export async function findDevCoreClientUrl(page: Page): Promise<string> {
+	const url = await page.evaluate(readDevCoreClientUrl);
+	if (!url) throw new Error(`The page at ${page.url()} has not loaded the dev core client from /assets/vendors/.`);
+	return url;
 }
 
 /**
- * @remarks React attaches its navigation listeners in the Page tree's commit effects.
+ * Waits until `owner` is the navigation coordinator's active owner and can handle SPA navigation.
+ *
+ * @remarks
+ * The document attribute only names the owner the server rendered. The coordinator's own state shows that the
+ * runtime registered, and React attaches its navigation listeners in the Page tree's commit effects, so
+ * `react-router` also waits for `body[data-eco-hydrated]`.
  */
 export async function waitForNavigationOwner(page: Page, owner: string) {
+	const coreClientUrl = await findDevCoreClientUrl(page);
 	await page.waitForFunction(
-		(expectedOwner) =>
-			document.documentElement.getAttribute('data-eco-document-owner') === expectedOwner &&
-			(expectedOwner !== 'react-router' || document.body.hasAttribute('data-eco-hydrated')),
-		owner,
+		async ({ expectedOwner, url }) => {
+			const { getEcoNavigationRuntime }: DevCoreClient = await import(url);
+			const state = getEcoNavigationRuntime().getOwnerState();
+			return (
+				document.documentElement.getAttribute('data-eco-document-owner') === expectedOwner &&
+				state.owner === expectedOwner &&
+				state.canHandleSpaNavigation &&
+				(expectedOwner !== 'react-router' || document.body.hasAttribute('data-eco-hydrated'))
+			);
+		},
+		{ expectedOwner: owner, url: coreClientUrl },
 	);
 }

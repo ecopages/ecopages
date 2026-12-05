@@ -14,7 +14,6 @@ export const HMR_FULL_RELOAD_ASSERT_TIMEOUT_MS = 45_000;
 export async function cancelPendingNavigation(page: Page) {
 	try {
 		const coreClientUrl = await findDevCoreClientUrl(page);
-		if (!coreClientUrl) return;
 		await page.evaluate(async (url) => {
 			const { getEcoNavigationRuntime }: DevCoreClient = await import(url);
 			getEcoNavigationRuntime().cancelCurrentNavigationTransaction();
@@ -27,7 +26,6 @@ export async function cancelPendingNavigation(page: Page) {
 /** Wait until browser-router / react-router morph transactions finish. */
 export async function waitForNavigationIdle(page: Page, timeout = 5_000) {
 	const coreClientUrl = await findDevCoreClientUrl(page);
-	if (!coreClientUrl) return;
 	const settled = await page
 		.waitForFunction(
 			async (url) => {

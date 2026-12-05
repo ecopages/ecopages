@@ -189,6 +189,9 @@ importers:
       '@ecopages/core':
         specifier: workspace:*
         version: link:../../../packages/core
+      '@ecopages/dev-toolbar':
+        specifier: workspace:*
+        version: link:../../../packages/dev-toolbar
       '@ecopages/kitajs':
         specifier: workspace:*
         version: link:../../../packages/integrations/kitajs

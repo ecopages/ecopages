@@ -97,7 +97,13 @@ A module the Integration serves but never registers is crawled when the browser 
 
 Declare `@ecopages/core` as a peer dependency. Ship ESM that imports browser functions from the bare specifier `@ecopages/core/client`, so the app's Browser Scripts share one copy of core's Browser Runtimes.
 
-Link browser code as file or package scripts that Ecopages builds. Include your package-script specifiers in the contributor's `getVendorEntries()` so development serves them from the vendor graph. Keep shared browser state in internal modules those scripts import. Package scripts, build entries and direct package export targets must stay free of Browser Runtime state because navigation can evaluate a script again at a new URL.
+Link browser code as file or package scripts that Ecopages builds. Include your package-script specifiers in the contributor's `getVendorEntries()` so development serves them from the vendor graph.
+
+Browser Runtime state, the page-wide state a module holds once per document, survives a navigation only in `@ecopages/*` packages: the production build groups their modules into shared `vendor-ecopages-*` chunks, and the group keeps those chunks free of top-level side effects. A third-party package gets no such group. Its scripts and the modules they import can be evaluated again at a new URL when the router runs a script a second time, so module state in your package starts over. Do not rely on a rerun to keep it:
+
+- Call `registerRerunScript(id, callback)` from `@ecopages/core/client` for work a page must repeat after navigation. The callback runs for each matching `data-eco-rerun` script and survives, because core holds the registry. The React Integration does this.
+- Read and write state that must outlive a script through core's Browser Runtimes, such as `setActivePageModule` and `subscribeToBuildErrors`, or through the DOM.
+- Keep package scripts, build entries and direct package export targets free of state, so evaluating one again is harmless.
 
 ## Pages That Are Not JavaScript Modules
 

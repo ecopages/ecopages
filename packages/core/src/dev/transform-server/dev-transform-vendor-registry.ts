@@ -192,6 +192,7 @@ export class DevTransformVendorRegistry {
 	private readonly state: DevState;
 	private readonly warnedPackageCopies = new Set<string>();
 	private packageRoots = new Map<string, string>();
+	private toolbarEntryPath: string | undefined;
 	private persistedContents?: string;
 	/** Identifies this registry's process, so a version from another dev process never equals one of this. */
 	private readonly instanceId = contentHash(`${process.pid}:${Date.now()}:${Math.random()}`, 8);
@@ -226,7 +227,12 @@ export class DevTransformVendorRegistry {
 		});
 		if (isDevToolbarEnabled(this.appConfig, { watch: true })) {
 			const client = resolveConfiguredDevToolbarClient(this.appConfig);
-			if (client) this.addKnownEntries({ resolveFrom: client.resolveFrom, specifiers: [client.specifier] });
+			if (client) {
+				const resolveDir = resolveDirectory(client.resolveFrom);
+				const resolved = resolveBarePackageBrowserEntry(this.appConfig.rootDir, client.specifier, resolveDir);
+				if (resolved)
+					this.toolbarEntryPath = this.addEntry(client.specifier, resolveDir, resolved.path).entry.entryPath;
+			}
 		}
 	}
 
@@ -700,6 +706,9 @@ export class DevTransformVendorRegistry {
 	 * imports rewritten to URLs in the other graph. The registry's own core is already in use by the HMR
 	 * client, so an import that resolves to another core root always fails. For other Ecopages packages,
 	 * a successful entry establishes the root shared by subsequent entries in either graph.
+	 *
+	 * The Dev Toolbar entry is checked last, so a copy of a package the app or an Integration already uses wins
+	 * over the toolbar's own copy: the toolbar fails and stays off, and the app's entries keep working (DEV-112).
 	 */
 	private checkPackageCopies(
 		entries: readonly VendorEntry[],
@@ -709,7 +718,10 @@ export class DevTransformVendorRegistry {
 		if (CORE_PACKAGE) roots.set(CORE_PACKAGE.name, CORE_PACKAGE.root);
 		const duplicates = new Map<string, Error>();
 		const owners = new Map<string, ReturnType<typeof publishedEcopagesPackageIdentityOf>>();
-		for (const { entryPath, specifier } of entries) {
+		const ordered = [...entries].sort(
+			(a, b) => Number(a.entryPath === this.toolbarEntryPath) - Number(b.entryPath === this.toolbarEntryPath),
+		);
+		for (const { entryPath, specifier } of ordered) {
 			const entryRoots = new Map<string, string>();
 			for (const moduleId of dependencyGraph.entrypoints[entryPath] ?? [entryPath]) {
 				if (!owners.has(moduleId)) owners.set(moduleId, this.findModulePackage(moduleId));

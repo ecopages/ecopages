@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
@@ -16,6 +16,74 @@ function appConfigSource(name: string, extension: string): string {
 		`const owner = defineIntegration({ name: '${name}', extensions: ['${extension}'], renderer: class {} });`,
 		'export default { integrations: [owner()] };',
 	].join('\n');
+}
+
+/** An app folder with `@ecopages/core` linked and `files` written, relative to it. */
+function writeLinkedApp(prefix: string, files: Record<string, string>): string {
+	const rootDir = path.fromNative(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix))));
+	const repoRoot = path.fromFileUrl(new URL('../../..', import.meta.url));
+	fs.mkdirSync(path.join(rootDir, 'node_modules/@ecopages'), { recursive: true });
+	fs.symlinkSync(path.join(repoRoot, 'packages/core'), path.join(rootDir, 'node_modules/@ecopages/core'), 'dir');
+	for (const [relativePath, source] of Object.entries(files)) {
+		fs.mkdirSync(path.dirname(path.join(rootDir, relativePath)), { recursive: true });
+		fs.writeFileSync(path.join(rootDir, relativePath), source, 'utf8');
+	}
+	return rootDir;
+}
+
+/**
+ * Launches `entry.ts` of `rootDir` as `ecopages preview` launches it on Bun, with `flags` after `bun run`, and answers
+ * its output once a line holds `expected`, or once it exits or `timeoutMs` passes.
+ *
+ * @remarks
+ * The launch may keep running, under `--watch` for one, so it runs in a process group of its own, which is ended once
+ * the answer is known.
+ */
+async function launchOnBun(
+	rootDir: string,
+	options: { flags?: string[]; env?: Record<string, string>; expected: string; timeoutMs: number },
+): Promise<string> {
+	const previousCwd = path.cwd();
+	process.chdir(rootDir);
+	let plan: Awaited<ReturnType<typeof createLaunchPlan>>;
+	try {
+		plan = await createLaunchPlan([], { runtime: 'bun' }, 'entry.ts', 'preview');
+	} finally {
+		process.chdir(previousCwd);
+	}
+	const [run, ...rest] = plan.commandArgs;
+	const child = spawn(plan.command, [run!, ...(options.flags ?? []), ...rest], {
+		cwd: rootDir,
+		env: { ...plan.env, ...options.env },
+		detached: true,
+	});
+	let output = '';
+	try {
+		return await new Promise<string>((resolve) => {
+			const timer = setTimeout(() => resolve(`${output}\n[timed out]`), options.timeoutMs);
+			const read = (chunk: Buffer) => {
+				output += chunk.toString();
+				if (output.includes(options.expected)) {
+					clearTimeout(timer);
+					resolve(output);
+				}
+			};
+			child.stdout.on('data', read);
+			child.stderr.on('data', read);
+			child.on('exit', () => {
+				clearTimeout(timer);
+				resolve(output);
+			});
+		});
+	} finally {
+		if (child.exitCode === null && child.pid !== undefined) {
+			try {
+				process.kill(-child.pid, 'SIGKILL');
+			} catch {
+				/* the group already ended */
+			}
+		}
+	}
 }
 
 describe('view-reference preload', () => {
@@ -394,6 +462,63 @@ describe('view-reference preload', () => {
 			process.chdir(previousCwd);
 		}
 	});
+
+	it('scans the entry graph of a Bun launch with its --tsconfig-override, so the config loads through its aliases', async () => {
+		const rootDir = writeLinkedApp('entry-view-scan-tsconfig-', {
+			'package.json': JSON.stringify({ type: 'module' }),
+			'tsconfig.app.json': JSON.stringify({
+				compilerOptions: {
+					allowImportingTsExtensions: true,
+					baseUrl: '.',
+					paths: { '@cfg/*': ['./config/*'] },
+				},
+			}),
+			'config/owner.ts': [
+				"import { defineIntegration } from '@ecopages/core/integration';",
+				"export const owner = defineIntegration({ name: 'jsx', extensions: ['.tsx'], renderer: class {} });",
+			].join('\n'),
+			'eco.config.ts': "import { owner } from '@cfg/owner.ts';\nexport default { integrations: [owner()] };\n",
+			'views/card.tsx': 'throw new Error("the view source must not run");\nexport default eco.page({});\n',
+			'entry.ts': [
+				"import card from './views/card.tsx';",
+				"console.log(JSON.stringify({ isRef: card?.[Symbol.for('ecopages.view-reference')] === true }));",
+			].join('\n'),
+		});
+		roots.push(rootDir);
+
+		const output = await launchOnBun(rootDir, {
+			flags: ['--tsconfig-override=tsconfig.app.json'],
+			expected: '{"isRef":true}',
+			timeoutMs: 60_000,
+		});
+
+		expect(output).toContain('{"isRef":true}');
+	});
+
+	it('scans the entry graph of a Bun launch without the lifecycle flags BUN_OPTIONS gives', async () => {
+		const rootDir = writeLinkedApp('entry-view-scan-bun-options-', {
+			'package.json': JSON.stringify({ type: 'module' }),
+			'eco.config.ts': [
+				"import { defineIntegration } from '@ecopages/core/integration';",
+				"const owner = defineIntegration({ name: 'jsx', extensions: ['.tsx'], renderer: class {} });",
+				'export default { integrations: [owner()] };',
+			].join('\n'),
+			'card.tsx': 'throw new Error("the view source must not run");\nexport default eco.page({});\n',
+			'entry.ts': [
+				"import card from './card.tsx';",
+				"console.log(JSON.stringify({ isRef: card?.[Symbol.for('ecopages.view-reference')] === true }));",
+			].join('\n'),
+		});
+		roots.push(rootDir);
+
+		const output = await launchOnBun(rootDir, {
+			env: { BUN_OPTIONS: '--watch' },
+			expected: '{"isRef":true}',
+			timeoutMs: 30_000,
+		});
+
+		expect(output).toContain('{"isRef":true}');
+	}, 60_000);
 
 	it.each(['node', 'bun'] as const)(
 		'turns a view a package exports without its extension into a reference to the file (%s)',

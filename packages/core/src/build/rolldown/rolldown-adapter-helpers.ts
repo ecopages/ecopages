@@ -62,6 +62,8 @@ import {
 	serverGraphBoundSpecifiers,
 } from './server-graph-plugins.ts';
 import { runtimeResolveConditions } from './resolve-conditions.ts';
+import { exportsEcoPageAsDefault } from '../server/view-module.ts';
+import { isScriptModule } from '../../plugins/eco-factory-calls.ts';
 
 const coreSourceFile = path.fromFileUrl(import.meta.url);
 const MAX_FLATTENED_PRESERVED_MODULE_NAME_BYTES = 120;
@@ -141,20 +143,25 @@ const COMPILED_SOURCE_FILE = /\.(?:[cm]?ts|tsx|jsx)$/u;
  * conditions), so the file judged is the file the graph would bundle, for a `require()` as for an `import`, and with
  * the conditions of the request or of the runtime alike. The import is bundled when that file is one the build
  * compiles: TypeScript or JSX ({@link COMPILED_SOURCE_FILE}), a stylesheet, which becomes its module (a CSS Module's
- * class map), or a file of an extension a server graph's Integration owns, such as `.html` or `.mdx`, which the View
- * Reference plugin then rejects with the fixes. Any other file, `.js`, `.json`, `.node`, `.wasm` or one without an
- * extension, loads in the runtime, and so does an import that does not resolve. Workspace packages are bundled too,
+ * class map), or a view of an extension a server graph's Integration owns: an `.html` or `.mdx` file, which the View
+ * Reference plugin then rejects with the fixes, or a native script module (`.js`, `.mjs`, `.cjs`) whose default export
+ * is a literal `eco.page(...)` call, which becomes a View Reference. A native script module that declares no view
+ * stays external although an Integration owns its extension, so with `.js` registered the app's `react` is still the
+ * one React its renderer loads. Any other file, `.js`, `.json`, `.node`, `.wasm` or one without an extension, loads in
+ * the runtime, and so does an import that does not resolve. Workspace packages are bundled too,
  * except the Ecopages packages ({@link isEcopagesPackageExternal}). Undeclared compiled packages are handled by
  * {@link createInstalledPackageExternalPlugin}, because isolated installs (pnpm, Bun's isolated linker) do not
  * expose them as bare specifiers to output directories like `.eco/` or `dist/server/`.
  */
 function createDeclaredPackageExternalPlugin(options: BuildOptions, contextRoot: string): RolldownPlugin {
-	const compiledExtensions = [
-		...(options.serverGraph?.integrations ?? []).flatMap((integration) => integration.extensions),
-		...(options.stylesheets?.extensions ?? ['.css']),
-	];
+	const viewExtensions = (options.serverGraph?.integrations ?? []).flatMap((integration) => integration.extensions);
+	const stylesheetExtensions = options.stylesheets?.extensions ?? ['.css'];
+	const declaresView = (file: string) =>
+		!isScriptModule(file) || exportsEcoPageAsDefault(fileSystem.readFileSync(file), file);
 	const isCompiled = (file: string) =>
-		COMPILED_SOURCE_FILE.test(file) || compiledExtensions.some((extension) => file.endsWith(extension));
+		COMPILED_SOURCE_FILE.test(file) ||
+		stylesheetExtensions.some((extension) => file.endsWith(extension)) ||
+		(viewExtensions.some((extension) => file.endsWith(extension)) && declaresView(file));
 	const bindsGraph = options.serverGraph !== undefined && options.serverGraph.scanEntryGraph === undefined;
 	return {
 		name: 'ecopages-declared-package-external',

@@ -661,23 +661,23 @@ describe('RolldownBuildAdapter', () => {
 		expect(code).toContain('"source"');
 	});
 
-	test.each([
-		['--no-addons', 'node-addons'],
-		['--no-experimental-require-module', 'module-sync'],
-	])('externalPackages honours %s, which drops the %s condition', async (flag, condition) => {
-		vi.stubEnv('NODE_OPTIONS', flag);
-		const code = await buildDeclaredPackageImport(
-			`no-${condition}-pkg`,
-			{ [condition]: './compiled.js', default: './source.ts' },
-			{
-				'compiled.js': 'export const entry = "compiled";\n',
-				'source.ts': 'export const entry: string = "source";\n',
-			},
-		);
-		vi.unstubAllEnvs();
+	test.each([['--no-addons', 'node-addons']])(
+		'externalPackages honours %s, which drops the %s condition',
+		async (flag, condition) => {
+			vi.stubEnv('NODE_OPTIONS', flag);
+			const code = await buildDeclaredPackageImport(
+				`no-${condition}-pkg`,
+				{ [condition]: './compiled.js', default: './source.ts' },
+				{
+					'compiled.js': 'export const entry = "compiled";\n',
+					'source.ts': 'export const entry: string = "source";\n',
+				},
+			);
+			vi.unstubAllEnvs();
 
-		expect(code).toContain('"source"');
-	});
+			expect(code).toContain('"source"');
+		},
+	);
 
 	test('a server graph makes a View Reference of the eco.page a user condition selects from a package', async () => {
 		vi.stubEnv('NODE_OPTIONS', '--conditions=edge-light');
@@ -721,6 +721,98 @@ describe('RolldownBuildAdapter', () => {
 		const code = result.outputs.map((output) => String(output.content)).join('\n');
 		expect(code).toContain('createViewReference("package:condition-views@1.0.0/post.tsx"');
 		expect(code).not.toContain('compiled: true');
+	});
+
+	test('a server graph with a .js Integration keeps the app React external, so a hooks Page renders on the runtime React', async () => {
+		writeAppPackageJson({ type: 'module', dependencies: { react: '19.0.0', 'react-dom': '19.0.0' } });
+		const reactIntegration = path.fromFileUrl(new URL('../../../../integrations/react/', import.meta.url));
+		mkdirSync(path.join(workDir, 'node_modules'), { recursive: true });
+		for (const name of ['react', 'react-dom']) {
+			symlinkSync(
+				realpathSync(path.join(reactIntegration, 'node_modules', name)),
+				path.join(workDir, 'node_modules', name),
+				'dir',
+			);
+		}
+		const entrypoint = writeFixture(
+			'app.ts',
+			[
+				"import { createElement, useState } from 'react';",
+				'export function Page() {',
+				'\tconst [count] = useState(1);',
+				"\treturn createElement('p', null, count);",
+				'}',
+			].join('\n'),
+		);
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: { app: entrypoint },
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			root: workDir,
+			serverGraph: {
+				entryPath: entrypoint,
+				appRoot: workDir,
+				integrations: [{ name: 'js-views', extensions: ['.js'], compilesPageModules: false }],
+			},
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		const output = result.outputs.find((entry) => entry.path.endsWith('.js') || entry.path.endsWith('.mjs'))!;
+		const run = spawnSync(
+			process.execPath,
+			[
+				'--input-type=module',
+				'-e',
+				[
+					"import { createElement } from 'react';",
+					"import { renderToString } from 'react-dom/server';",
+					`const { Page } = await import(${JSON.stringify(path.toFileUrl(output.path).href)});`,
+					'console.log(renderToString(createElement(Page)));',
+				].join('\n'),
+			],
+			{ cwd: workDir, encoding: 'utf8' },
+		);
+		expect(run.stderr).toBe('');
+		expect(run.stdout.trim()).toBe('<p>1</p>');
+	});
+
+	test('a server graph with a .js Integration still makes a View Reference of an eco.page a package .js file declares', async () => {
+		writeAppPackageJson({ type: 'module', dependencies: { 'js-views': '1.0.0' } });
+		const packageDir = path.join(workDir, 'node_modules/js-views');
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({ name: 'js-views', version: '1.0.0', type: 'module', exports: { './post': './post.js' } }),
+		);
+		writeFileSync(path.join(packageDir, 'post.js'), 'export default eco.page({ render: () => "post" });\n');
+		const entrypoint = writeFixture('app.ts', "import post from 'js-views/post';\nexport default post;\n");
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: { app: entrypoint },
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			preserveModules: true,
+			preserveModulesRoot: workDir,
+			naming: '[name]-[hash].[ext]',
+			root: workDir,
+			writeToDisk: false,
+			serverGraph: {
+				entryPath: entrypoint,
+				appRoot: workDir,
+				integrations: [{ name: 'js-views', extensions: ['.js'], compilesPageModules: false }],
+			},
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		const code = result.outputs.map((output) => String(output.content)).join('\n');
+		expect(code).toContain('createViewReference("package:js-views@1.0.0/post.js"');
 	});
 
 	test('a server graph resolves each import of the entry graph once', async () => {

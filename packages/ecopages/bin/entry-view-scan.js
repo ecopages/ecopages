@@ -12,11 +12,27 @@ export const SCAN_RESULT_MARKER_ENV = 'ECOPAGES_ENTRY_VIEWS_MARKER';
 const SCAN_TIMEOUT_MS = 120_000;
 
 /**
- * The flags among `execArgv` that decide which file an import resolves to: each `--conditions` and `--no-addons`.
+ * The options of Bun's runtime that decide which file an import resolves to, with whether each takes a value: the
+ * only options the scan is launched with.
  *
  * @remarks
- * Only these are passed on, so the scan resolves the entry's graph as the entry does, without the preload that
- * launched it or a flag such as `--watch` that would keep it running.
+ * Every other option is left out, a lifecycle option above all: `--watch` or `--hot` would keep the scan running, and
+ * `--preload` would run the preload that launched it again.
+ */
+const RESOLUTION_OPTIONS = new Map([
+	['--conditions', true],
+	['--tsconfig-override', true],
+	['--no-addons', false],
+	['--preserve-symlinks', false],
+]);
+
+/**
+ * The options among `execArgv` that decide which file an import resolves to ({@link RESOLUTION_OPTIONS}), in order,
+ * each with its value.
+ *
+ * @remarks
+ * Bun puts the options of `BUN_OPTIONS` in `process.execArgv` too, so these are the resolution options of the launch
+ * wherever they were given.
  *
  * @param {readonly string[]} execArgv
  * @returns {string[]}
@@ -25,8 +41,11 @@ export function resolutionFlags(execArgv) {
 	const flags = [];
 	for (let index = 0; index < execArgv.length; index++) {
 		const flag = execArgv[index];
-		if (flag.startsWith('--conditions=') || flag === '--no-addons') flags.push(flag);
-		else if (flag === '--conditions' && execArgv[index + 1] !== undefined) flags.push(flag, execArgv[++index]);
+		const [name] = flag.split('=', 1);
+		const takesValue = RESOLUTION_OPTIONS.get(name);
+		if (takesValue === undefined) continue;
+		if (!takesValue || flag.includes('=')) flags.push(flag);
+		else if (execArgv[index + 1] !== undefined) flags.push(flag, execArgv[++index]);
 	}
 	return flags;
 }
@@ -37,11 +56,12 @@ export function resolutionFlags(execArgv) {
  *
  * @remarks
  * The scan runs in the launch context of the entry: the same runtime, working directory and environment, the
- * resolution flags of this process ({@link resolutionFlags}), and the entry, which `scan-entry-views.js` takes as its
+ * resolution options of this process ({@link resolutionFlags}), and the entry, which `scan-entry-views.js` takes as its
  * first argument and makes the main module, followed by the entry's own arguments. So it resolves the views the entry
- * imports, and the config reads the arguments and main module the entry's does. Other flags, such as `--preload`,
- * `--watch` or `--hot`, are not passed on. The result is the one stdout line that starts with a marker drawn for this
- * run, followed by a space.
+ * imports, and the config reads the arguments and main module the entry's does. No other option reaches it: its
+ * environment has no `BUN_OPTIONS`, whose resolution options are already among those it is launched with, so a
+ * `--watch` given there does not keep the scan running. The result is the one stdout line that starts with a marker
+ * drawn for this run, followed by a space.
  *
  * @param {string} entryPath
  * @param {{ command?: string, execArgv?: readonly string[], args?: readonly string[], cwd?: string }} [options] -
@@ -61,7 +81,7 @@ export function scanEntryViews(entryPath, options = {}) {
 	const result = spawnSync(command, [...resolutionFlags(execArgv), script, entryPath, ...args], {
 		cwd,
 		encoding: 'utf8',
-		env: { ...process.env, [SCAN_RESULT_MARKER_ENV]: marker },
+		env: scanEnvironment(marker),
 		timeout: SCAN_TIMEOUT_MS,
 	});
 	const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
@@ -75,4 +95,16 @@ export function scanEntryViews(entryPath, options = {}) {
 		throw new Error(`ecopages: the scan of ${entryPath} for views failed.\n${output}`);
 	}
 	return new Map(JSON.parse(lines[0].slice(marker.length + 1)));
+}
+
+/**
+ * The environment of the scan: this process's, with the marker of its result line and without `BUN_OPTIONS`.
+ *
+ * @param {string} marker
+ * @returns {NodeJS.ProcessEnv}
+ */
+function scanEnvironment(marker) {
+	const env = { ...process.env, [SCAN_RESULT_MARKER_ENV]: marker };
+	delete env.BUN_OPTIONS;
+	return env;
 }

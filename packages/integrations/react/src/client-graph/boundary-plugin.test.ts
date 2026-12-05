@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { path } from '@ecopages/file-system/path';
 import { tmpdir } from 'node:os';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { fileSystem } from '@ecopages/file-system';
 import type {
 	EcoBuildOnLoadArgs,
 	EcoBuildOnLoadResult,
@@ -14,6 +15,7 @@ import { createClientGraphBoundaryPlugin } from './boundary-plugin.ts';
 import { RolldownBuildAdapter } from '../../../../core/src/build/rolldown/rolldown-build-adapter.ts';
 import { getBuildEntryOutput } from '../../../../core/src/build/build-graph.ts';
 import { assertBuildSucceeded } from '../../../../core/src/build/build-log.ts';
+import { DevModuleAccess } from '../../../../core/src/dev/transform-server/dev-module-access.ts';
 import type { ClientGraphBoundaryEntry } from './boundary-plugin.ts';
 
 const keyed = (filepath: string): ClientGraphBoundaryEntry => ({ sourceKey: filepath, filepath });
@@ -72,6 +74,42 @@ async function withTempDir(run: (tempDir: string) => Promise<void>): Promise<voi
 }
 
 describe('createClientGraphBoundaryPlugin', () => {
+	it('fails a dev compile that inlines a file the dev server may not read, without opening it', async () => {
+		await withTempDir(async (tempDir) => {
+			writeFileSync(path.join(tempDir, '.env'), 'SECRET=1\n', 'utf-8');
+			mkdirSync(path.join(tempDir, 'src'), { recursive: true });
+			const component = path.join(tempDir, 'src/secret.tsx');
+			writeFileSync(
+				component,
+				[
+					"import fs from 'node:fs';",
+					"import path from 'node:path';",
+					"export const secret = fs.readFileSync(path.resolve('.env'), 'utf8');",
+				].join('\n'),
+				'utf-8',
+			);
+			const opened: string[] = [];
+			for (const method of ['hash', 'readFileSync', 'readFile', 'readFileAsBuffer'] as const) {
+				const original = fileSystem[method].bind(fileSystem) as (file: string) => unknown;
+				vi.spyOn(fileSystem, method).mockImplementation(((file: string) => {
+					if (file.endsWith('/.env')) opened.push(file);
+					return original(file);
+				}) as never);
+			}
+			const access = new DevModuleAccess({ srcDir: path.join(tempDir, 'src'), workspaceRoot: tempDir });
+			const harness = createPluginTestHarness({ projectRoot: tempDir, absWorkingDir: tempDir, access });
+
+			try {
+				await expect(harness.transformFile(component)).rejects.toThrow(
+					`${component} inlines ${path.join(tempDir, '.env')}, a file the dev server may not read`,
+				);
+				expect(opened).toEqual([]);
+			} finally {
+				vi.restoreAllMocks();
+			}
+		});
+	});
+
 	it('keeps the standalone boundary for builds with an entrypoint map', async () => {
 		const tempDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-client-graph-')));
 		const entrypoint = path.join(tempDir, 'entry.tsx');

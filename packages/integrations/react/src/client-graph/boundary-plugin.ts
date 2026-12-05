@@ -7,6 +7,7 @@
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import type {
+	DevTransformFileAccess,
 	EcoBuildFilter,
 	EcoBuildOnLoadArgs,
 	EcoBuildOnLoadResult,
@@ -16,7 +17,7 @@ import type {
 import { parseModuleSource } from '@ecopages/core/build';
 import { classifyClientGraphModule } from './module-classification.ts';
 import { transformClientGraphModule } from './boundary-plugin-transform.ts';
-import { inlineReadFileSyncCalls } from './boundary-plugin-read-file-inline.ts';
+import { authorizeRead, inlineReadFileSyncCalls } from './boundary-plugin-read-file-inline.ts';
 import { resolveLocalModulePath, scanForeignJsxReach, toRealPath, type ForeignJsxReach } from './foreign-jsx-reach.ts';
 import {
 	isReactBoundaryVariant,
@@ -80,6 +81,8 @@ type ClientGraphBoundaryOptions = {
 	absWorkingDir?: string;
 	entrypoint?: ClientGraphBoundaryEntry;
 	groupedEntrypoints?: readonly ClientGraphBoundaryEntry[];
+	/** The dev server's access policy, in a dev compile, through which every module and inlined file is read. */
+	access?: DevTransformFileAccess;
 };
 
 /**
@@ -94,6 +97,7 @@ export type ClientGraphBoundaryEntry = { sourceKey: string; filepath?: string };
 
 type NormalizedClientGraphBoundaryOptions = {
 	absWorkingDir: string;
+	access?: DevTransformFileAccess;
 	projectRoot?: string;
 	entrypointFile?: string;
 	groupedEntrypointFiles: Set<string>;
@@ -130,6 +134,7 @@ function normalizeClientGraphBoundaryOptions(
 	);
 	return {
 		absWorkingDir,
+		access: options?.access,
 		projectRoot,
 		entrypointFile,
 		groupedEntrypointFiles,
@@ -137,14 +142,18 @@ function normalizeClientGraphBoundaryOptions(
 	};
 }
 
-function readBoundaryModule(filePath: string, absWorkingDir: string): PlannedModule | undefined {
+function readBoundaryModule(
+	filePath: string,
+	{ absWorkingDir, access }: Pick<NormalizedClientGraphBoundaryOptions, 'absWorkingDir' | 'access'>,
+): PlannedModule | undefined {
+	const read = authorizeRead(filePath, access, 'The React client graph reads');
 	let source: string;
 	try {
-		source = fileSystem.readFileSync(filePath);
+		source = read();
 	} catch {
 		return undefined;
 	}
-	const inlining = inlineReadFileSyncCalls(source, filePath, absWorkingDir);
+	const inlining = inlineReadFileSyncCalls(source, filePath, absWorkingDir, access);
 	let program: PlannedModule['program'];
 	try {
 		program = parseModuleSource(filePath, inlining.transformed).program;
@@ -215,13 +224,13 @@ async function takeModule(
 			readModule: (filePath) =>
 				state.loadedEntries.has(filePath)
 					? state.loadedEntries.get(filePath)
-					: readBoundaryModule(filePath, options.absWorkingDir),
+					: readBoundaryModule(filePath, options),
 			transforms: transforms(),
 		});
 		void state.plan.then(() => state.loadedEntries.clear());
 	}
 	const plan = await state.plan;
-	const module = plan?.takeModule(realPath) ?? readBoundaryModule(sourcePath, options.absWorkingDir);
+	const module = plan?.takeModule(realPath) ?? readBoundaryModule(sourcePath, options);
 	if (!plan) state.loadedEntries.set(realPath, module);
 	return { module, plan };
 }

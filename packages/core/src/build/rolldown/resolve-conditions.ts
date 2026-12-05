@@ -40,20 +40,24 @@ function runtimeFlags(runtime: ResolveRuntime): string[] {
 }
 
 /**
- * Whether the boolean flag `name` is on: the last of `--name` and `--no-name` wins, and with neither it is on.
+ * Whether the boolean flag spelled by any of `names` is on: the last of `--<name>` and `--no-<name>` wins, and with
+ * neither it is on.
  *
  * @remarks
  * Node reads `_` in a flag name as `-`.
  */
-function isFlagOn(flags: readonly string[], name: string): boolean {
+function isFlagOn(flags: readonly string[], names: readonly string[]): boolean {
 	let on = true;
 	for (const flag of flags) {
 		const flagName = flag.split('=', 1)[0]!.replaceAll('_', '-');
-		if (flagName === `--${name}`) on = true;
-		else if (flagName === `--no-${name}`) on = false;
+		if (names.some((name) => flagName === `--${name}`)) on = true;
+		else if (names.some((name) => flagName === `--no-${name}`)) on = false;
 	}
 	return on;
 }
+
+/** The spellings of Node's `require(esm)` flag: `--require-module`, and the earlier `--experimental-require-module`. */
+const REQUIRE_MODULE_FLAGS = ['require-module', 'experimental-require-module'];
 
 /**
  * The conditions given with `--conditions` or `-C`.
@@ -81,18 +85,22 @@ export type ResolveRuntime = 'bun' | 'node';
  * or `require`) and `default`.
  *
  * @remarks
- * Node 24 adds `node`, `node-addons` unless `--no-addons`, and `module-sync` unless `--no-experimental-require-module`
- * (`lib/internal/modules/esm/utils.js`). Bun adds `bun`, `node`, and `node-addons` unless `--no-addons`, and no
+ * Node 24 adds `node`, `node-addons` unless `--no-addons`, and `module-sync` while `require(esm)` is on
+ * (`lib/internal/modules/esm/utils.js`): `requireModule`, which defaults to what `flags` say, `--no-require-module` or
+ * its earlier spelling `--no-experimental-require-module` turning it off. Bun adds `bun`, `node`, and `node-addons` unless `--no-addons`, and no
  * `module-sync`, which Bun 1.3 and 1.4 enable neither for an `import` nor for a `require()`. Both add each
  * `--conditions` the user gives. `flags` are in the order the runtime applies them, so of `--no-addons` and `--addons`
  * the last one counts.
  */
-export function defaultResolveConditions(runtime: ResolveRuntime, flags: readonly string[]): string[] {
+export function defaultResolveConditions(
+	runtime: ResolveRuntime,
+	flags: readonly string[],
+	requireModule = isFlagOn(flags, REQUIRE_MODULE_FLAGS),
+): string[] {
 	const user = readUserConditions(flags);
-	const addons = isFlagOn(flags, 'addons') ? ['node-addons'] : [];
+	const addons = isFlagOn(flags, ['addons']) ? ['node-addons'] : [];
 	if (runtime === 'bun') return ['bun', ...user, 'node', ...addons];
-	const requireModule = isFlagOn(flags, 'experimental-require-module') ? ['module-sync'] : [];
-	return [...user, 'node', ...addons, ...requireModule];
+	return [...user, 'node', ...addons, ...(requireModule ? ['module-sync'] : [])];
 }
 
 /**
@@ -101,9 +109,10 @@ export function defaultResolveConditions(runtime: ResolveRuntime, flags: readonl
  *
  * @remarks
  * `ecopages start` runs the built graph with the same runtime and flags, so a condition the app resolves with at build
- * is the one it resolves with at run time.
+ * is the one it resolves with at run time. On Node, whether `require(esm)` is on is the process's own answer
+ * (`process.features.require_module`), whichever flag or spelling set it.
  */
 export function runtimeResolveConditions(): string[] {
-	const runtime: ResolveRuntime = process.versions.bun ? 'bun' : 'node';
-	return defaultResolveConditions(runtime, runtimeFlags(runtime));
+	if (process.versions.bun) return defaultResolveConditions('bun', runtimeFlags('bun'));
+	return defaultResolveConditions('node', runtimeFlags('node'), process.features.require_module);
 }

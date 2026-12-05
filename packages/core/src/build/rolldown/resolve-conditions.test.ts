@@ -72,6 +72,8 @@ describe('defaultResolveConditions', () => {
 		['node', ['--no-addons', '--no-experimental-require-module']],
 		['node', ['--conditions=edge-light']],
 		['node', ['--no-addons', '--addons']],
+		['node', ['--no-require-module']],
+		['node', ['--no-require-module', '--experimental-require-module']],
 		['bun', []],
 		['bun', ['--no-addons']],
 		['bun', ['--conditions=edge-light']],
@@ -92,6 +94,9 @@ describe('runtimeResolveConditions', () => {
 			['--conditions', 'worker'],
 			{ NODE_OPTIONS: '"--conditions=edge-light" --no-experimental-require-module' },
 		],
+		['node', ['--no-require-module'], {}],
+		['node', ['--require-module'], { NODE_OPTIONS: '--no-experimental-require-module' }],
+		['node', [], { NODE_OPTIONS: '--no_require_module' }],
 		['bun', ['--no-addons'], { NODE_OPTIONS: '--conditions=worker' }],
 		['bun', [], { BUN_OPTIONS: '--conditions=edge-light --no-addons' }],
 	] as const)('names the conditions %s enables when launched with %j and %j', (runtime, flags, env) => {

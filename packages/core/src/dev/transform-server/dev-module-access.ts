@@ -19,12 +19,37 @@ export function realpathOrUndefined(filePath: string): string | undefined {
 	}
 }
 
+const DENIED_FILE_NAMES = new Set(['.env', '.npmrc', '.yarnrc.yml']);
+const DENIED_EXTENSIONS = new Set(['.crt', '.pem', '.key', '.p12', '.pfx', '.cer', '.der']);
+
+/**
+ * Whether `realFile` is a file the dev server never serves, whatever folder holds it.
+ *
+ * @remarks
+ * Vite 8's default `server.fs.deny`, matched as Vite matches it, without case and at any depth: `.env`, `.env.*`,
+ * `*.{crt,pem,key,p12,pfx,cer,der}`, `.npmrc`, `.yarnrc.yml`, and any file inside a `.git` folder. A file named `.git`,
+ * such as a worktree's pointer, is not inside one.
+ */
+function isDeniedFile(realFile: string): boolean {
+	const segments = realFile.toLowerCase().split('/');
+	const name = segments.at(-1) ?? '';
+	return (
+		DENIED_FILE_NAMES.has(name) ||
+		name.startsWith('.env.') ||
+		DENIED_EXTENSIONS.has(path.extname(name)) ||
+		segments.slice(0, -1).includes('.git')
+	);
+}
+
 /**
  * Which files the dev transform server may read, map to a URL, and compile.
  *
  * @remarks
  * A file is judged by its real path, read again on every check, so a link retargeted after a request is judged by its
- * new target. A file whose real path cannot be read is denied.
+ * new target. A file whose real path cannot be read is denied, and so is one whose real path Vite's default
+ * `server.fs.deny` names ({@link isDeniedFile}), before any other rule: a key, a `.env` file or a file of a `.git` folder
+ * is never served, whatever its extension, wherever it lies and whichever browser graph reached it. JSON and the other
+ * files of the allowed roots are served, as Vite serves them.
  *
  * - A file whose real path lies in a `node_modules` folder is a file of an installed package, whatever path reached
  *   it: it is served only once its browser graph allowed it ({@link allowPackageFile}), so a symlink in `src/` does not
@@ -64,7 +89,7 @@ export class DevModuleAccess {
 	/** The real path of `filePath` when the server may read it, else `undefined`. */
 	authorize(filePath: string): string | undefined {
 		const realFile = realpathOrUndefined(filePath);
-		if (realFile === undefined) return undefined;
+		if (realFile === undefined || isDeniedFile(realFile)) return undefined;
 		if (this.allowedPackageFiles.has(realFile)) return realFile;
 		const workspaceRoot = this.workspaceRootPath();
 		if (workspaceRoot === undefined || !isPathInside(realFile, workspaceRoot)) return undefined;

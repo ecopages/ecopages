@@ -465,14 +465,33 @@ describe('DevTransformServer', () => {
 			expect((await get(`${DEV_TRANSFORM_URL_PREFIX}/pages/index.js`))?.status).toBe(200);
 		});
 
-		it('serves a JSON file at the root as any srcDir JSON file, and never a .env file', async () => {
+		it('serves a JSON file at the root, package.json included, as Vite serves the files of its root', async () => {
 			const { get } = await rootSourceApp();
 
 			const json = await get(`${DEV_TRANSFORM_URL_PREFIX}/secret.json`);
 			expect(json?.status).toBe(200);
 			expect(await json!.text()).toContain('root-secret');
-			expect(await get(`${DEV_TRANSFORM_URL_PREFIX}/.env.local`)).toBeNull();
-			expect(await get(`${DEV_TRANSFORM_URL_PREFIX}/.env.js`)).toBeNull();
+			expect((await get(`${DEV_TRANSFORM_URL_PREFIX}/package.json`))?.status).toBe(200);
+		});
+
+		it('refuses the files Vite denies by default, whatever their extension', async () => {
+			const { config, get } = await rootSourceApp();
+			const { rootDir } = config;
+			fileSystem.write(path.join(rootDir, 'server.pem'), '-----BEGIN PRIVATE KEY-----\n');
+			fileSystem.write(path.join(rootDir, '.git/config'), '[core]\n');
+			fileSystem.write(path.join(rootDir, '.git/hooks/pre-commit.js'), "export const hook = 'git';\n");
+			fileSystem.write(path.join(rootDir, '.env.production.json'), '{"token":"env-secret"}');
+
+			for (const file of [
+				'.env.local',
+				'server.pem',
+				'.git/config',
+				'.git/hooks/pre-commit.js',
+				'.env.production.json',
+			]) {
+				const response = await get(`${DEV_TRANSFORM_URL_PREFIX}/${file}`);
+				expect(response, file).toBeNull();
+			}
 		});
 	});
 

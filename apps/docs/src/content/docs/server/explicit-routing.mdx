@@ -43,7 +43,7 @@ await app.start();
 
 ## Rendering Views
 
-Route handlers render `eco.page` views with `ctx.render(View, props)`. Import the view: the default export of an Integration-owned file becomes a view reference, so development reloads on save and production reads the built module. A file without a default export, such as a file of named plain components, imports as itself. Any default export of an Integration-owned file counts as a view, so import only the default from a view file. No folder makes a file a view: the examples use `src/views/`, but a view is any file with a default export that the server entry imports, directly or through the modules it imports, such as a handler file. A view can come from a package too, linked in a workspace or installed in `node_modules`, when the package ships it as source with its Integration's extension (`.react.tsx`, `.kita.tsx`): import it by its package specifier and it is built and served like a view of the app.
+Route handlers render `eco.page` views with `ctx.render(View, props)`. Import the view: only `eco.page` makes a view, so an Integration-owned file whose default export is a literal `eco.page(...)` call in that file, directly or through a `const` it exports as default, becomes a view reference, and development reloads it on save and production reads the built module. Any other file imports as itself: a file of named plain components, a default-exported plain component such as a UI library's `Button`, and a barrel that re-exports a default (`export { default as Button } from './button'`). A view file's default import is the reference, so import only the default from it. No folder makes a file a view: the examples use `src/views/`, but a view is any file that declares its `eco.page` as its default export and that the server entry imports, directly or through the modules it imports, such as a handler file. A view can come from a package too, linked in a workspace or installed in `node_modules`, when the package ships it as source with its Integration's extension (`.react.tsx`, `.kita.tsx`): import it by its package specifier and it is built and served like a view of the app.
 
 A view whose Integration compiles it itself, such as an `.html` view, can only be a view reference: import it from the server entry or from a module only the server entry reaches. Any other module that imports one, such as a Page, or a barrel both the server entry and a Page import, fails `ecopages build`, naming the importing module, the view and, for a module both reach, the route that reaches it.
 
@@ -446,7 +446,7 @@ app.static('/posts', PostListView);
 app.static('/posts/:slug', PostView);
 ```
 
-Import the view and pass it to `app.static()`. Development reloads it through the app module loader; production reads the built module. A full explicit view uses the same route pipeline as a filesystem Page: every layout, default metadata, robots meta, and that view's own page client plan. The props passed to the render are available to the view's `metadata`, and the render does not run the view's `props`. Handler renders (`ctx.render`) also pass the route params and query to the view. The view receives the props the handler passed and never `ctx.locals`; the locals reach only its layout entries' `props` factories. Planning a dynamic explicit route resolves the renderer without calling `props`; `props` runs once with the slug's params before the view renders. Views must be the default export and define `paths` and `props`:
+Import the view and pass it to `app.static()`. Development reloads it through the app module loader; production reads the built module. A full explicit view uses the same route pipeline as a filesystem Page: every layout, default metadata, robots meta, and that view's own page client plan. The props passed to the render are available to the view's `metadata`, and the render does not run the view's `props`. Handler renders (`ctx.render`) also pass the route params and query to the view. The view receives the props the handler passed and never `ctx.locals`; the locals reach only its layout entries' `props` factories. Planning a dynamic explicit route resolves the renderer without calling `props`; `props` runs once with the slug's params before the view renders. Views must be an `eco.page` declared in the view file and exported as default, and define `paths` and `props`:
 
 ```typescript
 // src/views/post-view.tsx
@@ -478,7 +478,7 @@ export default PostView;
 
 ## Views Outside pages/
 
-Define `eco.page` views anywhere in your codebase. Views used with `app.static()` or `ctx.render()` must be the default export. A view takes its layout from its own `eco.page({ layout })`:
+Define `eco.page` views anywhere in your codebase. Views used with `app.static()` or `ctx.render()` must be the default export, declared with a literal `eco.page(...)` call in the view file. A view takes its layout from its own `eco.page({ layout })`:
 
 ```typescript
 // src/views/post-view.tsx

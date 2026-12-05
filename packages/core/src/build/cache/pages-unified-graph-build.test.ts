@@ -209,7 +209,10 @@ describe('production server-module graph', () => {
 		const appConfig = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });
 		mkdirSync(path.join(appDir, 'src/views'), { recursive: true });
 		mkdirSync(path.join(appDir, 'src/components'), { recursive: true });
-		writeFileSync(path.join(appDir, 'src/views/card.ts'), 'export default function Card() { return "card"; }\n');
+		writeFileSync(
+			path.join(appDir, 'src/views/card.ts'),
+			'const eco = { page: (options) => options };\nexport default eco.page({ render: () => "card" });\n',
+		);
 		writeFileSync(
 			path.join(appDir, 'src/components/barrel.ts'),
 			"export { default as Card } from '../views/card.ts';\n",

@@ -47,7 +47,7 @@ describe('view-reference preload', () => {
 			);
 			fs.writeFileSync(
 				path.join(rootDir, 'view.ts'),
-				'throw new Error("the view source must not run");\nexport default {};\n',
+				'throw new Error("the view source must not run");\nexport default eco.page({});\n',
 				'utf8',
 			);
 
@@ -93,7 +93,7 @@ describe('view-reference preload', () => {
 			);
 			fs.writeFileSync(
 				viewPath,
-				'throw new Error("the view source must not run");\nexport default {};\n',
+				'throw new Error("the view source must not run");\nexport default eco.page({});\n',
 				'utf8',
 			);
 			fs.writeFileSync(
@@ -187,6 +187,24 @@ describe('view-reference preload', () => {
 	});
 
 	it.each(['node', 'bun'] as const)(
+		'loads a default-exported plain component as itself, by its file and through a barrel (%s)',
+		async (runtime) => {
+			const output = await runTsxEntry(runtime, {
+				'ui/button.tsx':
+					'export default function Button({ label }: { label: string }) { return `button:${label}`; }\n',
+				'ui/index.ts': "export { default as Button } from './button.tsx';\n",
+				'entry.ts': [
+					"import ButtonFile from './ui/button.tsx';",
+					"import { Button } from './ui/index.ts';",
+					"console.log(JSON.stringify({ file: ButtonFile({ label: 'a' }), barrel: Button({ label: 'b' }) }));",
+				].join('\n'),
+			});
+
+			expect(output).toEqual({ file: 'button:a', barrel: 'button:b' });
+		},
+	);
+
+	it.each(['node', 'bun'] as const)(
 		'turns a view imported through a tsconfig alias into a reference to the file (%s)',
 		async (runtime) => {
 			const output = (await runTsxEntry(runtime, {
@@ -197,7 +215,8 @@ describe('view-reference preload', () => {
 						paths: { '@/*': ['./src/*'] },
 					},
 				}),
-				'src/views/post.tsx': 'throw new Error("the view source must not run");\nexport default {};\n',
+				'src/views/post.tsx':
+					'throw new Error("the view source must not run");\nexport default eco.page({});\n',
 				'entry.ts': [
 					"import view from '@/views/post.tsx';",
 					"const isRef = view?.[Symbol.for('ecopages.view-reference')] === true;",

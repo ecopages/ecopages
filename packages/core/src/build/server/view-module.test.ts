@@ -26,11 +26,47 @@ describe('isViewModule', () => {
 		);
 	});
 
-	it('treats a default export as a view', () => {
+	it('treats a default export that is a literal eco.page call as a view, directly or through a top-level const', () => {
 		const source = ['export type Props = { title: string };', 'export default eco.page({ render: () => <h1 /> });'];
 		assert.equal(isViewModule('/app/src/views/post.tsx', source.join('\n')), true);
-		assert.equal(isViewModule('/app/src/views/post.tsx', 'const View = 1;\nexport { View as default };'), true);
-		assert.equal(isViewModule('/app/src/views/post.tsx', "export { default } from './post-view';"), true);
+		assert.equal(
+			isViewModule(
+				'/app/src/views/post.tsx',
+				'const View = eco.page({ render: () => <h1 /> });\nexport default View;',
+			),
+			true,
+		);
+		assert.equal(
+			isViewModule(
+				'/app/src/views/post.tsx',
+				'const View = eco.page({ render: () => <h1 /> });\nexport { View as default };',
+			),
+			true,
+		);
+	});
+
+	it('does not treat a default-exported plain component, or another eco declaration, as a view', () => {
+		assert.equal(
+			isViewModule('/app/src/ui/button.tsx', 'export default function Button() { return <button />; }'),
+			false,
+		);
+		assert.equal(isViewModule('/app/src/ui/button.tsx', 'const View = 1;\nexport { View as default };'), false);
+		assert.equal(
+			isViewModule('/app/src/ui/card.tsx', 'export default eco.component({ render: () => <div /> });'),
+			false,
+		);
+		assert.equal(
+			isViewModule(
+				'/app/src/ui/page.tsx',
+				'const page = eco.page;\nexport default page({ render: () => <h1 /> });',
+			),
+			false,
+		);
+	});
+
+	it('does not follow a re-exported default: the view file holds the literal eco.page call, as a route file does', () => {
+		assert.equal(isViewModule('/app/src/views/post.tsx', "export { default } from './post-view';"), false);
+		assert.equal(isViewModule('/app/src/ui/index.ts', "export { default as Button } from './button';"), false);
 	});
 
 	it('does not treat a script module that does not parse as a view, so its loader reports the error', () => {

@@ -25,11 +25,14 @@ const sidebarItems = [
 
 const queryClient = new QueryClient();
 
-/** Counts browser evaluations of this module, so a test can tell one shared copy from two. */
+/** Counts browser evaluations of this module in an attribute on `<html>`, so a test can tell one shared copy from two. */
 function countDocsLayoutEvaluation() {
-	if (typeof window === 'undefined') return;
-	const runtimeWindow = window as Window & { __ECO_E2E_DOCS_LAYOUT_EVALUATIONS__?: number };
-	runtimeWindow.__ECO_E2E_DOCS_LAYOUT_EVALUATIONS__ = (runtimeWindow.__ECO_E2E_DOCS_LAYOUT_EVALUATIONS__ ?? 0) + 1;
+	if (typeof document === 'undefined') return;
+	const root = document.documentElement;
+	root.setAttribute(
+		'data-e2e-docs-layout-evaluations',
+		String(Number(root.getAttribute('data-e2e-docs-layout-evaluations') ?? 0) + 1),
+	);
 }
 
 countDocsLayoutEvaluation();

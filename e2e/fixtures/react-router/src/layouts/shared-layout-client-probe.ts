@@ -5,27 +5,32 @@ type SharedLayoutClientProbeState = {
 	visitedPathnames: string[];
 };
 
+const PROBE_ATTRIBUTE = 'data-e2e-shared-layout-probe';
+
 let moduleInitialized = false;
 
+/**
+ * Counts evaluations of the shared Layout's client module in a JSON attribute on `<html>`, which the e2e test
+ * reads. The attribute survives re-evaluation of the module, so the count shows whether a navigation or an edit
+ * loaded the module again.
+ */
 export function markSharedLayoutClientProbe() {
-	if (moduleInitialized || typeof window === 'undefined') {
+	if (moduleInitialized || typeof document === 'undefined') {
 		return;
 	}
 
 	moduleInitialized = true;
 
-	const runtimeWindow = window as Window &
-		typeof globalThis & {
-			__ECO_E2E_SHARED_LAYOUT_CLIENT_PROBE__?: SharedLayoutClientProbeState;
-		};
-
-	const pathname = runtimeWindow.location.pathname;
-	const state = runtimeWindow.__ECO_E2E_SHARED_LAYOUT_CLIENT_PROBE__ ?? {
-		initializedAt: new Date().toISOString(),
-		initCount: 0,
-		lastPathname: pathname,
-		visitedPathnames: [],
-	};
+	const pathname = window.location.pathname;
+	const existing = document.documentElement.getAttribute(PROBE_ATTRIBUTE);
+	const state: SharedLayoutClientProbeState = existing
+		? (JSON.parse(existing) as SharedLayoutClientProbeState)
+		: {
+				initializedAt: new Date().toISOString(),
+				initCount: 0,
+				lastPathname: pathname,
+				visitedPathnames: [],
+			};
 
 	state.initCount += 1;
 	state.lastPathname = pathname;
@@ -33,6 +38,6 @@ export function markSharedLayoutClientProbe() {
 		state.visitedPathnames.push(pathname);
 	}
 
-	runtimeWindow.__ECO_E2E_SHARED_LAYOUT_CLIENT_PROBE__ = state;
+	document.documentElement.setAttribute(PROBE_ATTRIBUTE, JSON.stringify(state));
 	console.log(`[e2e-react-layout-chunk:init] ${state.initializedAt} count=${state.initCount} path=${pathname}`);
 }

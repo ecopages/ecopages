@@ -41,23 +41,11 @@ type SharedLayoutClientProbeState = {
 async function getSharedLayoutClientProbeState(
 	page: import('@playwright/test').Page,
 ): Promise<SharedLayoutClientProbeState> {
-	await page.waitForFunction(() => {
-		const runtimeWindow = window as Window &
-			typeof globalThis & {
-				__ECO_E2E_SHARED_LAYOUT_CLIENT_PROBE__?: SharedLayoutClientProbeState;
-			};
-
-		return Boolean(runtimeWindow.__ECO_E2E_SHARED_LAYOUT_CLIENT_PROBE__?.initializedAt);
-	});
-
-	return page.evaluate(() => {
-		const runtimeWindow = window as Window &
-			typeof globalThis & {
-				__ECO_E2E_SHARED_LAYOUT_CLIENT_PROBE__?: SharedLayoutClientProbeState;
-			};
-
-		return runtimeWindow.__ECO_E2E_SHARED_LAYOUT_CLIENT_PROBE__ as SharedLayoutClientProbeState;
-	});
+	const probe = page.locator('html[data-e2e-shared-layout-probe]');
+	await expect(probe).toHaveCount(1);
+	return JSON.parse(
+		(await probe.getAttribute('data-e2e-shared-layout-probe')) as string,
+	) as SharedLayoutClientProbeState;
 }
 
 test.describe('React Router Persist Layouts - Dev HMR', () => {

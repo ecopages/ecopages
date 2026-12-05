@@ -89,6 +89,21 @@ describe('assertProductionDistComplete', () => {
 		expect((failure as Error).cause).toBeInstanceOf(SyntaxError);
 	});
 
+	it.each([
+		['no routes array', { buildId: 'build-1' }],
+		[
+			'a route without a file',
+			{ buildId: 'build-1', routes: [{ pathname: '/', kind: 'exact', role: 'page', paramNames: [] }] },
+		],
+	])('rejects a route list with %s, so a sealed start never scans for routes', (_case, payload) => {
+		const rootDir = createCompleteDist();
+		writeJson(path.join(rootDir, 'dist', SERVER_BUNDLE_DIR, PRODUCTION_ROUTES_FILENAME), payload);
+
+		expect(() => assertProductionDistComplete(rootDir, 'dist')).toThrow(
+			/The production route list .*routes\.json is invalid or unreadable\. Run `ecopages build` again\./,
+		);
+	});
+
 	it('rejects a dist/ whose asset ledger is missing instead of starting unsealed', () => {
 		const rootDir = createCompleteDist();
 		fileSystem.remove(path.join(rootDir, 'dist', SERVER_BUNDLE_DIR, PRODUCTION_ASSET_LEDGER_FILENAME));

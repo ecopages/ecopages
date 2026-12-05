@@ -1,7 +1,7 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { SERVER_BUNDLE_DIR } from '../utils/resolve-entry-file.ts';
-import { PRODUCTION_ROUTES_FILENAME } from './production-route-list.ts';
+import { isProductionRouteList, PRODUCTION_ROUTES_FILENAME } from './production-route-list.ts';
 import { SERVER_MODULES_MANIFEST_FILENAME } from './server/server-modules-manifest.ts';
 import { PRODUCTION_ASSET_LEDGER_FILENAME } from './production-asset-ledger.ts';
 
@@ -141,6 +141,11 @@ export function assertProductionDistComplete(rootDir: string, distDir: string): 
 	const routeListPath = path.join(serverDir, PRODUCTION_ROUTES_FILENAME);
 	const routeList = requireJsonObject(resolvedRoot, routeListPath, 'route list');
 	requireMatchingBuildId(resolvedRoot, buildId, deployManifestPath, routeListPath, routeList);
+	if (!isProductionRouteList(routeList)) {
+		throw new Error(
+			`The production route list ${describe(resolvedRoot, routeListPath)} is invalid or unreadable. Run \`ecopages build\` again.`,
+		);
+	}
 	requireServerModules(resolvedRoot, serverDir, buildId, deployManifestPath);
 	requireAssetLedger(resolvedRoot, serverDir, buildId, deployManifestPath);
 }

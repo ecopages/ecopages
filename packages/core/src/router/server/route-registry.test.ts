@@ -1056,6 +1056,34 @@ describe('RouteRegistry', () => {
 		}
 	});
 
+	test('requires a valid route list once the ledger is sealed, and never scans the pages directory', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'eco-route-list-sealed-'));
+		try {
+			const pagesDir = path.join(rootDir, 'src/pages');
+			const distDir = path.join(rootDir, 'dist');
+			await fs.mkdir(path.join(distDir, 'server'), { recursive: true });
+			await fs.writeFile(path.join(distDir, 'server/routes.json'), JSON.stringify({ buildId: 'build-1' }));
+			const productionConfig = {
+				rootDir,
+				distDir: 'dist',
+				absolutePaths: { distDir },
+				appRuntime: { processedAssets: { isSealed: true } },
+			} as unknown as EcoPagesAppConfig;
+			const glob = vi.spyOn(fileSystem, 'glob');
+
+			const registry = createRegistry({ pagesDir, appConfig: productionConfig });
+
+			await expect(registry.init()).rejects.toThrow(
+				/The production route list .*routes\.json is invalid or unreadable\. Run `ecopages build` again\./,
+			);
+			expect(glob).not.toHaveBeenCalled();
+		} finally {
+			vi.unstubAllEnvs();
+			await fs.rm(rootDir, { recursive: true, force: true });
+		}
+	});
+
 	test('scans the pages directory in development even when dist/server/routes.json exists', async () => {
 		const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'eco-route-scan-'));
 		try {

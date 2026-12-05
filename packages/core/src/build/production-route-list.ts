@@ -49,20 +49,35 @@ export function writeProductionRouteList(appConfig: EcoPagesAppConfig, routes: r
 	fileSystem.write(listPath, `${JSON.stringify(payload, null, '\t')}\n`);
 }
 
+const ROUTE_KINDS: readonly unknown[] = ['exact', 'catch-all', 'dynamic'] satisfies RouteKind[];
+const ROUTE_ROLES: readonly unknown[] = ['page', 'endpoint'] satisfies RouteRole[];
+
+function isSerializedTemplateRoute(value: unknown): value is SerializedTemplateRoute {
+	if (typeof value !== 'object' || value === null) return false;
+	const route = value as Record<string, unknown>;
+	return (
+		typeof route.pathname === 'string' &&
+		ROUTE_KINDS.includes(route.kind) &&
+		ROUTE_ROLES.includes(route.role) &&
+		typeof route.filePath === 'string' &&
+		Array.isArray(route.paramNames) &&
+		route.paramNames.every((name) => typeof name === 'string')
+	);
+}
+
+/** Whether `value` is a route list `ecopages build` writes: a build id and well-formed routes. */
+export function isProductionRouteList(value: unknown): value is ProductionRouteList {
+	if (typeof value !== 'object' || value === null) return false;
+	const list = value as Record<string, unknown>;
+	return (
+		typeof list.buildId === 'string' && Array.isArray(list.routes) && list.routes.every(isSerializedTemplateRoute)
+	);
+}
+
 function parseProductionRouteList(raw: string): ProductionRouteList | undefined {
 	try {
 		const parsed: unknown = JSON.parse(raw);
-		if (
-			typeof parsed !== 'object' ||
-			parsed === null ||
-			!('buildId' in parsed) ||
-			!('routes' in parsed) ||
-			typeof parsed.buildId !== 'string' ||
-			!Array.isArray(parsed.routes)
-		) {
-			return undefined;
-		}
-		return parsed as ProductionRouteList;
+		return isProductionRouteList(parsed) ? parsed : undefined;
 	} catch {
 		return undefined;
 	}
@@ -86,11 +101,20 @@ export function readProductionRouteListFromDist(rootDir: string, distDir: string
 
 /**
  * Restores template routes from `dist/server/routes.json`, resolving file paths against `rootDir`.
+ *
+ * @param options.required - Set at a sealed start, which serves only what the build recorded: a missing or invalid
+ * list then fails with the rebuild notice instead of returning `undefined`, so the caller never scans for routes.
  */
-export function loadProductionTemplateRoutes(appConfig: EcoPagesAppConfig): TemplateRoute[] | undefined {
+export function loadProductionTemplateRoutes(
+	appConfig: EcoPagesAppConfig,
+	options: { required?: boolean } = {},
+): TemplateRoute[] | undefined {
 	const list = readProductionRouteList(appConfig);
 	if (!list) {
-		return undefined;
+		if (!options.required) return undefined;
+		throw new Error(
+			`The production route list ${toRootRelativePath(appConfig.rootDir, getProductionRouteListPath(appConfig))} is invalid or unreadable. Run \`ecopages build\` again.`,
+		);
 	}
 	return list.routes.map((route) => ({
 		pathname: route.pathname,

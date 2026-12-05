@@ -237,8 +237,17 @@ export class RouteRegistry {
 		return this.templateRouteList.filter((route) => route.role === 'page');
 	}
 
+	/**
+	 * @remarks
+	 * Once the ledger is sealed, the app serves only what the build recorded, so the route list is required and the
+	 * pages directory is never scanned.
+	 */
 	async init(): Promise<void> {
-		const productionRoutes = isProductionRuntime() ? loadProductionTemplateRoutes(this.appConfig) : undefined;
+		const sealed = this.appConfig.appRuntime?.processedAssets.isSealed === true;
+		const productionRoutes =
+			sealed || isProductionRuntime()
+				? loadProductionTemplateRoutes(this.appConfig, { required: sealed })
+				: undefined;
 		const routes = productionRoutes ?? (await this.scanTemplateRoutes());
 		const matchers = createRouteMatchers(routes);
 		const fileMatchers = selectFileMatchers(matchers);

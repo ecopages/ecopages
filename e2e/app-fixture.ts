@@ -1,5 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdtempSync, realpathSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -24,6 +24,13 @@ export type AppOptions = {
 	 * @remarks
 	 * `moved-start` runs `ecopages build` in the copy, moves the whole folder to another directory, and runs
 	 * `ecopages start` there, so a test sees whether a build still works once it no longer sits where it was built.
+	 *
+	 * A `moved-start` copy sits in the repository, in `.e2e-tmp/<project>-w<workerIndex>`, not in the OS temp
+	 * directory where a `dev` copy goes: a build keys each source outside the app root, such as a workspace package
+	 * the app links, by a path relative to the root that climbs out of it, so a build outside the repository writes
+	 * the repository path into its output, and a build started at another folder depth computes other keys. Inside the
+	 * repository a move beside the copy keeps those paths. The next change keys such sources by package and moves
+	 * these copies out too.
 	 */
 	serve?: 'dev' | 'moved-start';
 	/** Runtime passed to the CLI. Defaults to `node`. */
@@ -110,6 +117,18 @@ async function stopServer(child: ChildProcess): Promise<void> {
 }
 
 /**
+ * Creates the empty folder a worker copies its app into ({@link AppOptions.serve} says where), replacing a
+ * `moved-start` folder an interrupted run left behind.
+ */
+function createWorkerDir(serve: NonNullable<AppOptions['serve']>, workerName: string): string {
+	if (serve === 'dev') return realpathSync(mkdtempSync(path.join(tmpdir(), `eco-e2e-${workerName}-`)));
+	const workerDir = path.join(repoRoot, '.e2e-tmp', workerName);
+	rmSync(workerDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+	mkdirSync(workerDir, { recursive: true });
+	return workerDir;
+}
+
+/**
  * Runs `ecopages build` in `builtDir`, then moves that folder to `dir`, replacing any earlier copy.
  *
  * @remarks
@@ -138,7 +157,8 @@ function buildAndMove(builtDir: string, dir: string, runtime: string, env: NodeJ
  * @remarks
  * `app` is a worker-scoped fixture: the first test of a worker that needs it copies the project's
  * `appOptions.source` to `app` in a new folder under the OS temp directory (`eco-e2e-<project>-w<workerIndex>-*`),
- * starts `ecopages dev` there on a free port, and waits for the ready line; a `dev` copy that carries a `.eco` cache
+ * or, for `moved-start` ({@link AppOptions.serve}), in `.e2e-tmp/<project>-w<workerIndex>` in the repository, starts
+ * `ecopages dev` there on a free port, and waits for the ready line; a `dev` copy that carries a `.eco` cache
  * fails the start, so every dev server, and every `*.fresh-dev` spec, starts without one. With
  * `serve: 'moved-start'` it builds the copy in `app-built` beside it, moves that to `app` and runs `ecopages start`
  * instead. `baseURL` points at that server, so `page` and `request` reach it, and a worker whose tests never ask for a
@@ -164,12 +184,10 @@ export const test = base.extend<{}, { appOptions: AppOptions | undefined; app: A
 				throw new Error(`Project "${workerInfo.project.name}" does not set use.appOptions, so it has no app.`);
 			}
 
-			const workerDir = realpathSync(
-				mkdtempSync(path.join(tmpdir(), `eco-e2e-${workerInfo.project.name}-w${workerInfo.workerIndex}-`)),
-			);
-			const dir = path.join(workerDir, 'app');
 			const runtime = appOptions.runtime ?? 'node';
 			const serve = appOptions.serve ?? 'dev';
+			const workerDir = createWorkerDir(serve, `${workerInfo.project.name}-w${workerInfo.workerIndex}`);
+			const dir = path.join(workerDir, 'app');
 			const { NODE_PATH: _inheritedNodePath, ...inheritedEnv } = process.env;
 			const envFor = (appDir: string): NodeJS.ProcessEnv => ({
 				...inheritedEnv,

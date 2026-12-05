@@ -48,3 +48,5 @@ playground/kitchen-sink/bench/results/hmr-e2e-bench.json
 # Generated docs fonts, copied from the Fontsource packages by apps/docs/scripts/copy-font-assets.mjs
 apps/docs/src/public/assets/fonts/
 playground/kitchen-sink/bench/results/ssr-bench.json
+# moved-start e2e copies (e2e/app-fixture.ts)
+.e2e-tmp/

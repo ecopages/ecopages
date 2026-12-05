@@ -1171,10 +1171,16 @@ test('AssetProcessingService - processDependencies - reads a backslash Windows s
 		vi.spyOn(windowsFileSystem, 'realpath').mockImplementation((filePath: string) => filePath);
 		vi.spyOn(windowsFileSystem, 'hash').mockReturnValue('hash');
 		const { AssetProcessingService: WindowsAssetProcessingService } = await import('./asset-processing.service');
+		const { createSourceKeysRuntime: createWindowsSourceKeysRuntime } =
+			await import('../../__fixtures__/runtime/source-keys-runtime.ts');
 		const service = new WindowsAssetProcessingService(
 			createTestConfig({
 				rootDir: 'D:/app',
 				absolutePaths: { ...Config.absolutePaths, distDir: 'D:/app/dist/client', srcDir: 'D:/app/src' },
+				appRuntime: {
+					buildInputIndex: new BuildInputDependencyIndex(),
+					...createWindowsSourceKeysRuntime('D:/app'),
+				} as AppRuntime,
 			}),
 		);
 		service.registerProcessor('script', 'file', {

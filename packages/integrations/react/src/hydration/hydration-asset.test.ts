@@ -52,8 +52,8 @@ describe('HydrationAssetService page assets', () => {
 	it('links the Page bootstrap package and the Page module, whichever Page it is', async () => {
 		const service = createService();
 
-		const index = await service.createPageBrowserGraphDependencies('/app/src/pages/index.tsx');
-		const about = await service.createPageBrowserGraphDependencies('/app/src/pages/about.tsx');
+		const index = await service.createPageBrowserGraphDependencies(path.resolve('/app/src/pages/index.tsx'));
+		const about = await service.createPageBrowserGraphDependencies(path.resolve('/app/src/pages/about.tsx'));
 
 		expect(index[0]).toEqual(about[0]);
 		expect(index[0]).toMatchObject({
@@ -71,8 +71,8 @@ describe('HydrationAssetService page assets', () => {
 				'data-eco-page-bootstrap': 'react',
 			},
 		});
-		expect(index[1]).toMatchObject({ source: 'file', filepath: '/app/src/pages/index.tsx' });
-		expect(about[1]).toMatchObject({ source: 'file', filepath: '/app/src/pages/about.tsx' });
+		expect(index[1]).toMatchObject({ source: 'file', filepath: path.resolve('/app/src/pages/index.tsx') });
+		expect(about[1]).toMatchObject({ source: 'file', filepath: path.resolve('/app/src/pages/about.tsx') });
 		expect(index[1]).not.toEqual(about[1]);
 	});
 
@@ -120,7 +120,7 @@ describe('HydrationAssetService page assets', () => {
 
 	it('generates no script text for a Page', async () => {
 		const dependencies = await createService({ routerAdapter }).createPageBrowserGraphDependencies(
-			'/app/src/pages/index.tsx',
+			path.resolve('/app/src/pages/index.tsx'),
 		);
 
 		expect(dependencies.some((dependency) => dependency.source === 'content')).toBe(false);
@@ -133,12 +133,15 @@ describe('HydrationAssetService page assets', () => {
 		});
 
 		const [, pageModule] = await service.createPageBrowserGraphDependencies(
-			'/app/src/pages/dashboard/[project].tsx',
+			path.resolve('/app/src/pages/dashboard/[project].tsx'),
 		);
 
 		expect(createBundleOptions).toHaveBeenCalledWith(
 			`ecopages-react-${BigInt(`0x${contentHash('src/pages/dashboard/[project].tsx', 16)}`).toString()}`,
-			{ sourceKey: 'src/pages/dashboard/[project].tsx', filepath: '/app/src/pages/dashboard/[project].tsx' },
+			{
+				sourceKey: 'src/pages/dashboard/[project].tsx',
+				filepath: path.resolve('/app/src/pages/dashboard/[project].tsx'),
+			},
 		);
 		expect(pageModule).toMatchObject({
 			kind: 'script',
@@ -186,7 +189,7 @@ describe('HydrationAssetService page assets', () => {
 
 	it('replaces the default bootstrap with the one the router adapter names', async () => {
 		const [bootstrap] = await createService({ routerAdapter }).createPageBrowserGraphDependencies(
-			'/app/src/pages/index.tsx',
+			path.resolve('/app/src/pages/index.tsx'),
 		);
 
 		expect(bootstrap).toMatchObject({
@@ -204,11 +207,12 @@ describe('HydrationAssetService page assets', () => {
 			hmrPageMetadataCache: fake<HydrationAssetServiceOptions['hmrPageMetadataCache']>({ markOwnedEntrypoint }),
 		});
 
-		const [refreshSetup, pageHmrSetup, bootstrap, pageModule] =
-			await service.createPageBrowserGraphDependencies('/app/src/pages/index.tsx');
+		const [refreshSetup, pageHmrSetup, bootstrap, pageModule] = await service.createPageBrowserGraphDependencies(
+			path.resolve('/app/src/pages/index.tsx'),
+		);
 
-		expect(registerEntrypoint).toHaveBeenCalledWith('/app/src/pages/index.tsx');
-		expect(markOwnedEntrypoint).toHaveBeenCalledWith('/app/src/pages/index.tsx');
+		expect(registerEntrypoint).toHaveBeenCalledWith(path.resolve('/app/src/pages/index.tsx'));
+		expect(markOwnedEntrypoint).toHaveBeenCalledWith(path.resolve('/app/src/pages/index.tsx'));
 		expect(refreshSetup).toMatchObject({ source: 'node-module', importPath: '@ecopages/react/refresh-setup' });
 		expect(pageHmrSetup).toMatchObject({ source: 'node-module', importPath: '@ecopages/react/page-hmr-setup' });
 		expect(bootstrap).toMatchObject({ source: 'node-module', importPath: '@ecopages/react/page-bootstrap' });
@@ -229,7 +233,7 @@ describe('HydrationAssetService page assets', () => {
 				}),
 			});
 
-			const assets = await service.createPageBrowserGraphDependencies('/app/src/pages/index.tsx');
+			const assets = await service.createPageBrowserGraphDependencies(path.resolve('/app/src/pages/index.tsx'));
 
 			expect(assets).not.toContainEqual(expect.objectContaining({ importPath: '@ecopages/react/refresh-setup' }));
 		} finally {

@@ -33,7 +33,7 @@ The coordinator arbitrates three things:
 - **Transactions.** `beginNavigationTransaction` starts a new navigation and invalidates the previous one. A transaction exposes an `AbortSignal`, `isCurrent()` and `isSuperseded()`. A cancellation reports an `AbortError` that identifies the navigation coordinator. Superseded differs from not current: a navigation that completed normally is no longer current, yet still owes work such as `eco:page-load`, which is skipped only when a newer navigation replaced it or it was cancelled.
 - **Handoff and reload.** `requestNavigation` and `requestHandoff` send a request or a pre-fetched document to another registered runtime; `reloadCurrentPage` asks the active owner; `enableReloadStatePreservation` asks every runtime now and any that registers later.
 
-A handoff carries the already fetched `Document`, so the receiving runtime commits it without another request.
+A handoff carries the already fetched `Document`, so the receiving runtime commits it without another request. When browser-router accepts a Page from react-router, it asks React to release the Page root before it morphs the body. React clears its Browser Runtime state and removes `data-eco-hydrated` from the body.
 
 React Router publishes the next Page's module URL with `setActivePageModule(url)` from `@ecopages/core/client` when it commits a navigation. The [HMR client](/dev/hmr-client) uses that URL for updates after the swap.
 

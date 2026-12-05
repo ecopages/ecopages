@@ -10,7 +10,7 @@ export function registerVariantSharedTests() {
 
 			const runtime = trackRuntimeErrors(page);
 			await gotoPath(page, '/variant-react');
-			await page.waitForFunction(() => !!window.__ECO_PAGES__?.react?.pageRoot, null, { timeout: 10_000 });
+			await page.locator('body[data-eco-hydrated]').waitFor({ state: 'attached', timeout: 10_000 });
 			const counter = page.locator('[data-testid="page-variant-react"] lit-counter');
 			expect(
 				await counter.evaluate((element) => element.shadowRoot?.innerHTML.includes('<!--lit-part') ?? false),

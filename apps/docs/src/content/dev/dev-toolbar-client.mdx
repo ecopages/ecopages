@@ -98,7 +98,7 @@ The Dev Toolbar uses `@ecopages/core/client` to read the current owner with `get
 
 ### Island discovery
 
-`readIslandRecords()` finds hosts from several signals at once, because a navigation can leave only one of them: `<eco-island>` elements, `data-eco-island`, `data-eco-component-key`, `data-eco-component-id`, and the `window.__ECO_PAGES__.islandRoots` registry. Records are deduplicated by component id, ordered by document position and given a status. `data-eco-hydrated` means `hydrated`. An unmarked React host is `ssr-only`. A registered custom element is `hydrated` once it has no `defer-hydration` attribute and reports `hasUpdated`, otherwise `registered`. Any other host is `hydrated` when its component id is in the island roots, else `ssr-only`. `resolveIslandElement` finds the live node again by component id first, then by component key, then by the stored selector. See [Islands hydration](/dev/islands-hydration) for what stamps those attributes.
+`readIslandRecords()` discovers Island Hosts from `<eco-island>` elements, `data-eco-island`, `data-eco-component-key` and elements with both an SSR instance ID (`data-eco-component-id`) and `data-eco-hydrated`. The Dev Toolbar excludes the Page root (`body`). It deduplicates hosts by instance ID and orders records by document position. The hydration marker means `hydrated`, and an unmarked React host is `ssr-only`. A defined custom element is `hydrated` when `defer-hydration` clears and it reports `hasUpdated`, and `registered` while it waits. Other hosts are `ssr-only`. `resolveIslandElement()` looks up a host by instance ID, component key or the stored selector. [Islands and hydration](/dev/islands-hydration)
 
 ## Registering an app
 

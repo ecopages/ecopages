@@ -1,3 +1,4 @@
+import { clearPageState } from '../../integrations/react/src/hydration/browser/page-runtime.ts';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { createElement } from 'react';
@@ -48,7 +49,7 @@ describe('react-router navigation lifecycle', () => {
 		resetEcoNavigationRuntime();
 		container?.remove();
 		vi.restoreAllMocks();
-		delete window.__ECO_PAGES__;
+		clearPageState();
 	});
 
 	it('dispatches lifecycle events for SPA navigation', async () => {

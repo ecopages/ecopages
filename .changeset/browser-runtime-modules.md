@@ -2,6 +2,7 @@
 '@ecopages/browser-router': minor
 '@ecopages/core': minor
 '@ecopages/dev-toolbar': minor
+'@ecopages/react': minor
 '@ecopages/react-router': minor
 ---
 
@@ -16,3 +17,5 @@ The HMR client and the Dev Toolbar load from `/assets/vendors/` and share core's
 Use `isHmrConnected()` from `@ecopages/core/client` to check the HMR connection. Integrations and custom navigation runtimes can publish the active Page module for HMR with `setActivePageModule(url)` and clear it with `setActivePageModule(undefined)`.
 
 Call `createRouter()` from `@ecopages/browser-router/client` to get the document's active router. This replaces `window.__ecopages_browser_router__`.
+
+React hydration and React Router share Page state through Browser Runtime modules. `window.__ECO_PAGES__` is removed. Read serialized Page data from `#__ECO_PAGE_DATA__` and wait for React Page hydration with `body[data-eco-hydrated]`. The Dev Toolbar reads Island Host hydration from the DOM.

@@ -5,30 +5,12 @@ import { resetEcoNavigationRuntime } from '../../core/src/router/client/navigati
 import { getActiveRouter } from '../src/client/active-router.ts';
 import type { EcoRouter } from '../src/client/eco-router';
 
-export type BrowserRouterTestWindow = Window &
-	typeof globalThis & {
-		__ECO_PAGES__?: {
-			react?: {
-				cleanupPageRoot?: () => void;
-			};
-			page?: unknown;
-		};
-	};
-
-export const runtimeWindow = window as BrowserRouterTestWindow;
 export const initialUrl = `${window.location.origin}/`;
 export const mockHtml = '<html><head></head><body><div id="content">New Content</div></body></html>';
 
 export function resetBrowserRuntimeState(): void {
-	runtimeWindow.__ECO_PAGES__?.react?.cleanupPageRoot?.();
 	getActiveRouter()?.stop();
 	resetEcoNavigationRuntime();
-	if (runtimeWindow.__ECO_PAGES__) {
-		if (runtimeWindow.__ECO_PAGES__.react) {
-			delete runtimeWindow.__ECO_PAGES__.react.cleanupPageRoot;
-		}
-		delete runtimeWindow.__ECO_PAGES__.page;
-	}
 	document.head.innerHTML = '';
 	document.body.innerHTML = '';
 	document.title = '';

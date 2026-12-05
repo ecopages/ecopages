@@ -80,30 +80,14 @@ export function findDevCoreClientUrl(page: Page): Promise<string> {
 	return page.evaluate(readDevCoreClientUrl);
 }
 
-export async function waitForDevCoreClientUrl(page: Page): Promise<string> {
-	const handle = await page.waitForFunction(readDevCoreClientUrl);
-	try {
-		return await handle.jsonValue();
-	} finally {
-		await handle.dispose();
-	}
-}
-
 /**
- * Waits until `owner` has claimed the page's navigation runtime.
- *
- * @remarks
- * A router claims ownership after it attaches its `popstate` listener, so from then on a back or forward
- * traversal is rendered by that router. A traversal before it only changes the URL over the server HTML.
+ * @remarks React attaches its navigation listeners in the Page tree's commit effects.
  */
 export async function waitForNavigationOwner(page: Page, owner: string) {
-	const url = await waitForDevCoreClientUrl(page);
 	await page.waitForFunction(
-		async ({ url, owner }) => {
-			const { getEcoNavigationRuntime }: DevCoreClient = await import(url);
-			const state = getEcoNavigationRuntime().getOwnerState();
-			return state.owner === owner && state.canHandleSpaNavigation;
-		},
-		{ url, owner },
+		(expectedOwner) =>
+			document.documentElement.getAttribute('data-eco-document-owner') === expectedOwner &&
+			(expectedOwner !== 'react-router' || document.body.hasAttribute('data-eco-hydrated')),
+		owner,
 	);
 }

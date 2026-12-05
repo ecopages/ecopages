@@ -47,11 +47,7 @@ function parsePropsPreview(encoded: string | null): string {
  * registered in the browser but lacking an update completion signal are reported
  * as 'registered' rather than 'hydrated'. Unregistered hosts are 'ssr-only'.
  */
-function resolveIslandStatus(
-	element: HTMLElement,
-	componentId: string | undefined,
-	islandRoots: Record<string, unknown>,
-): IslandStatus {
+function resolveIslandStatus(element: HTMLElement): IslandStatus {
 	if (element.hasAttribute('data-eco-hydrated')) {
 		return 'hydrated';
 	}
@@ -76,10 +72,6 @@ function resolveIslandStatus(
 
 			return 'registered';
 		}
-	}
-
-	if (componentId && islandRoots[componentId]) {
-		return 'hydrated';
 	}
 
 	return 'ssr-only';
@@ -195,16 +187,15 @@ export function toIslandRecordView(record: IslandRecord): IslandRecordView {
  * signal while SSR-only hosts remain visibly unhydrated.
  *
  * @param element - Discovered island host.
- * @param islandRoots - Instance-keyed runtime registry.
  * @returns Toolbar record containing identity, status, and live element.
  */
-export function buildIslandRecord(element: HTMLElement, islandRoots: Record<string, unknown>): IslandRecord {
+export function buildIslandRecord(element: HTMLElement): IslandRecord {
 	const componentKey = element.getAttribute('data-eco-component-key') ?? undefined;
 	const componentId = element.getAttribute('data-eco-component-id') ?? undefined;
 	const integration = element.getAttribute('data-eco-island-integration') ?? undefined;
 	const label = buildLabel(element, componentKey, componentId, integration);
 	const id = componentId ?? componentKey ?? label;
-	const status = resolveIslandStatus(element, componentId, islandRoots);
+	const status = resolveIslandStatus(element);
 
 	return {
 		id,

@@ -1,3 +1,4 @@
+import { setPageState } from '@ecopages/react/page-runtime';
 import {
 	decideQueuedNavigationReplay,
 	type EcoNavigationTransaction,
@@ -111,13 +112,12 @@ async function applyRouterNavigationOutcome(
 				},
 				commitPageData: (moduleUrl, props, document, tierProps) => {
 					setActivePageModule(moduleUrl);
-					window.__ECO_PAGES__ = window.__ECO_PAGES__ || {};
-					window.__ECO_PAGES__.page = {
+					setPageState({
 						module: moduleUrl,
 						props,
 						...(tierProps && { tiers: tierProps }),
 						document,
-					};
+					});
 				},
 				setCurrentPage: input.deps.setCurrentPage,
 				waitForRender,

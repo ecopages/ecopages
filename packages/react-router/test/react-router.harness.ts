@@ -1,3 +1,5 @@
+import { clearPageState } from '../../integrations/react/src/hydration/browser/page-runtime.ts';
+import { cleanupPageRoot } from '@ecopages/react/page-runtime';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
 import { act, createElement, type ReactNode } from 'react';
 import type { Root } from 'react-dom/client';
@@ -204,7 +206,8 @@ export function useRouterTestEnvironment(): RouterTestEnvironment {
 		ctx.container?.remove();
 		vi.restoreAllMocks();
 		clearNavigationHtmlCache();
-		delete window.__ECO_PAGES__;
+		clearPageState();
+		cleanupPageRoot();
 	});
 
 	return ctx;

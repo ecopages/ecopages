@@ -32,6 +32,7 @@ import {
 	prepareNavigationHead,
 	reportBuildError,
 } from '@ecopages/core/client';
+import { getPageState, setPageState } from './page-runtime.ts';
 
 /**
  * How a refetch ended: its head `applied`, with the server document, which is also published as the page's server
@@ -125,8 +126,6 @@ function hasLeftPage(href: string): boolean {
 	return window.location.href !== href || getEcoNavigationRuntime().hasPendingNavigationTransaction();
 }
 
-type PageWindow = Window & { __ECO_PAGES__?: { page?: { document?: Document } } };
-
 /**
  * Publishes `serverDocument` as the page's server document, where a Foreign Subtree reads its server HTML.
  *
@@ -134,8 +133,8 @@ type PageWindow = Window & { __ECO_PAGES__?: { page?: { document?: Document } } 
  * An edit can change a foreign child's props, which gives its subtree a new key whose HTML only the new render has.
  */
 function publishServerDocument(serverDocument: Document): void {
-	const page = (window as PageWindow).__ECO_PAGES__?.page;
-	if (page) page.document = serverDocument;
+	const page = getPageState();
+	if (page) setPageState({ ...page, document: serverDocument });
 }
 
 async function fetchServerDocument(href: string, signal: AbortSignal): Promise<Document> {

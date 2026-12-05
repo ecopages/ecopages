@@ -1,3 +1,4 @@
+import { setCleanupPageRoot } from '../../integrations/react/src/hydration/browser/page-runtime.ts';
 import { describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { createElement } from 'react';
@@ -114,13 +115,7 @@ describe('EcoRouter navigation runtime ownership', () => {
 		const Page = createMultiLinkPage('LeaveReact', [{ href: '/outside-react', label: 'outside-link' }]);
 		const cleanupSpy = vi.fn();
 		const handoffSpy = vi.fn(async () => true);
-		window.__ECO_PAGES__ = {
-			...window.__ECO_PAGES__,
-			react: {
-				...window.__ECO_PAGES__?.react,
-				cleanupPageRoot: cleanupSpy,
-			},
-		};
+		setCleanupPageRoot(cleanupSpy);
 		const unregister = getEcoNavigationRuntime().register({
 			owner: 'browser-router',
 			handoffNavigation: handoffSpy,

@@ -61,10 +61,37 @@ beforeAll(async () => {
 	`,
 	);
 
+	const react = path.join(REPO_ROOT, 'packages/integrations/react');
+	const reactRouter = path.join(REPO_ROOT, 'packages/react-router');
+	symlinkSync(react, path.join(scope, 'react'), 'junction');
+	symlinkSync(reactRouter, path.join(scope, 'react-router'), 'junction');
+	symlinkSync(path.join(reactRouter, 'node_modules/react'), path.join(root, 'node_modules/react'), 'junction');
+	const page = writeScript(
+		'page.tsx',
+		`import { createElement } from 'react';
+		import { eco } from '@ecopages/core';
+		export default eco.page({ render: () => createElement('main', null, 'React Page') });`,
+	);
+	const island = writeScript(
+		'island.tsx',
+		`import { createElement } from 'react';
+		import { eco } from '@ecopages/core';
+		export const Island = eco.component({ render: () => createElement('button', null, 'React Island') });`,
+	);
+
 	const build = await new RolldownBuildAdapter().build({
 		environment: 'browser',
 		root,
-		entrypoints: { 'base-layout': layout, navigation, lazy },
+		entrypoints: {
+			'base-layout': layout,
+			navigation,
+			lazy,
+			page,
+			island,
+			'react-page-bootstrap': path.join(react, 'src/hydration/browser/page-bootstrap.ts'),
+			'react-island-bootstrap': path.join(react, 'src/hydration/browser/island-bootstrap.ts'),
+			'react-router-bootstrap': path.join(reactRouter, 'src/page-bootstrap.ts'),
+		},
 		outdir: path.join(root, 'dist'),
 		format: 'esm',
 		naming: '[name]-[hash].[ext]',
@@ -142,9 +169,10 @@ test('Ecopages runtime chunks use only imports, exports and declarations at the 
 		expect(typeof output.content).toBe('string');
 		const { errors, program } = parseSync(output.path, String(output.content), { sourceType: 'module' });
 		expect(errors.map((error) => error.message)).toEqual([]);
-		const statements = program.body.map((statement) => statement.type);
 		expect(
-			statements.filter((statement) => !statement.endsWith('Declaration')),
+			program.body
+				.filter((statement) => !statement.type.endsWith('Declaration'))
+				.map(({ start, end }) => String(output.content).slice(start, end)),
 			output.path,
 		).toEqual([]);
 	}

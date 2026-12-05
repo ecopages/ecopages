@@ -1,3 +1,4 @@
+import { clearPageState, getPageState, setPageState } from './page-runtime.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	cacheNavigationHtml,
@@ -138,17 +139,16 @@ describe('refetchServerRender', () => {
 	});
 
 	it('publishes the refetched document as the server HTML of the page, for its Foreign Subtrees', async () => {
-		const pageWindow = window as Window & { __ECO_PAGES__?: { page?: { document?: Document } } };
-		pageWindow.__ECO_PAGES__ = { page: {} };
+		setPageState({ module: '/page.js', props: {} });
 		vi.spyOn(window, 'fetch').mockResolvedValue(htmlResponse(page('<title>Published</title>')));
 
 		try {
 			const outcome = await refetchServerRender();
 
 			expect(outcome).toMatchObject({ status: 'applied' });
-			expect(pageWindow.__ECO_PAGES__.page?.document?.title).toBe('Published');
+			expect(getPageState()?.document?.title).toBe('Published');
 		} finally {
-			delete pageWindow.__ECO_PAGES__;
+			clearPageState();
 		}
 	});
 

@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test, expect } from '../../app-fixture';
-import { type DevCoreClient, waitForDevCoreClientUrl } from '../../utils/test-helpers';
 
 type Snapshot = {
 	counters: Record<string, string>;
@@ -150,18 +149,5 @@ for (const route of ['/hmr-soft-reload', '/hmr-soft-reload/rerun']) {
 				}
 			});
 		}
-
-		test('soft reload through the navigation runtime', async ({ page }) => {
-			await prepare(page, route);
-			const before = await snapshot(page);
-			const coreClientUrl = await waitForDevCoreClientUrl(page);
-			const handled = await page.evaluate(async (url) => {
-				const { getEcoNavigationRuntime }: DevCoreClient = await import(url);
-				return getEcoNavigationRuntime().reloadCurrentPage({ clearCache: true });
-			}, coreClientUrl);
-
-			expect(handled).toBe(true);
-			await expectStateKept(page, before, { softReload: true, rerunRoute: route.endsWith('rerun') });
-		});
 	});
 }

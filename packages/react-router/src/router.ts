@@ -9,6 +9,7 @@
 
 /* oxlint-disable react/refs, react-hooks/exhaustive-deps */
 
+import { cleanupPageRoot } from '@ecopages/react/page-runtime';
 import { isProductionRuntime } from '@ecopages/core';
 import {
 	useEffect,
@@ -184,7 +185,7 @@ function useNavigationCoordinator(
 
 	const handleCleanupBeforeHandoff = useEffectEvent(async () => {
 		runtimeActiveRef.current = false;
-		window.__ECO_PAGES__?.react?.cleanupPageRoot?.();
+		cleanupPageRoot();
 	});
 
 	useEffect(() => {

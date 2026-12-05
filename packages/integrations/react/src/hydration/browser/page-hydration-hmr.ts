@@ -1,14 +1,10 @@
 import { getEcoNavigationRuntime } from '@ecopages/core/client';
-import type { PageHydrationOptions, PageRoot, PageStateSetter } from './page-hydration.ts';
+import type { PageHydrationOptions, PageStateSetter } from './page-hydration.ts';
 import { readPageDataDocument } from '../page-data-reader.ts';
 import { resolvePageComponent } from './page-hydration-module.ts';
 import { refetchServerRender } from './server-document.ts';
 
-type PageWindowRuntime = {
-	react?: { pageRoot?: PageRoot | null; mountGeneration?: number };
-};
-
-type PageWindow = Window & { __ECO_PAGES__?: PageWindowRuntime };
+import { getMountGeneration, getPageRoot } from './page-runtime.ts';
 
 /**
  * Numbers the updates so the newest one wins.
@@ -19,12 +15,8 @@ type PageWindow = Window & { __ECO_PAGES__?: PageWindowRuntime };
  */
 let latestUpdate = 0;
 
-function getRuntime(): PageWindowRuntime {
-	return ((window as PageWindow).__ECO_PAGES__ ??= {});
-}
-
 function isCurrentMountGeneration(generation: number): boolean {
-	return (getRuntime().react?.mountGeneration ?? 0) === generation;
+	return getMountGeneration() === generation;
 }
 
 /**
@@ -80,14 +72,14 @@ async function applyDirectHmrRender<TRouter>(
 	generation: number,
 	isSuperseded: () => boolean,
 ): Promise<void> {
-	const isStale = () => !getRuntime().react?.pageRoot || !isCurrentMountGeneration(generation) || isSuperseded();
+	const isStale = () => !getPageRoot() || !isCurrentMountGeneration(generation) || isSuperseded();
 	if (isStale()) return;
 	const refetch = await refetchServerRender();
 	if (refetch.status === 'reload') {
 		window.location.reload();
 		return;
 	}
-	const activeRoot = getRuntime().react?.pageRoot;
+	const activeRoot = getPageRoot();
 	if (refetch.status !== 'applied' || !activeRoot || isStale()) return;
 	const pageData = readPageDataDocument<TRouter>(refetch.document);
 	setPageState(options, pageData, refetch.document);

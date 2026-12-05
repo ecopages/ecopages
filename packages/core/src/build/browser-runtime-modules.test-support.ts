@@ -8,4 +8,6 @@ export const BROWSER_RUNTIME_MODULES = [
 	'packages/core/src/router/client/navigation-coordinator.ts',
 	'packages/core/src/client/navigation-scripts/registry.ts',
 	'packages/core/src/hmr/client/hmr-session.ts',
+	'packages/integrations/react/src/hydration/browser/page-runtime.ts',
+	'packages/integrations/react/src/hydration/browser/island-runtime.ts',
 ].map((file) => path.join(REPO_ROOT, file));

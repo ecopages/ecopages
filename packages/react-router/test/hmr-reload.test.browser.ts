@@ -1,3 +1,4 @@
+import { getPageState } from '@ecopages/react/page-runtime';
 import { describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { createElement, type ReactNode } from 'react';
@@ -197,7 +198,7 @@ describe('EcoRouter HMR Integration', () => {
 				{ status: 200 },
 			),
 		);
-		await waitUntil(() => expect(window.__ECO_PAGES__?.page?.props).toEqual({ label: 'done' }));
+		await waitUntil(() => expect(getPageState()?.props).toEqual({ label: 'done' }));
 	});
 
 	it('refreshes cached persisted layouts when HMR provides a new layout implementation', async () => {

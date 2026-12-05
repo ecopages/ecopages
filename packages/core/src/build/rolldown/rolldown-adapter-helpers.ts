@@ -807,7 +807,8 @@ export function getEcopagesPackageChunkName(moduleId: string): string | null {
 /**
  * @remarks
  * Ecopages groups capture only their own modules. Rolldown's recursive grouping could put core in the chunk of
- * a package that imports it before core gets a chunk of its own.
+ * a package that imports it before core gets a chunk of its own. Excluding entry modules keeps package scripts'
+ * top-level work in the entry that the Page loads and navigation reruns.
  */
 function buildRolldownOutputOptions(options: BuildOptions, outdir: string): OutputOptions {
 	const entryFileNames = resolveRolldownEntryFileNames(options);
@@ -839,12 +840,14 @@ function buildRolldownOutputOptions(options: BuildOptions, outdir: string): Outp
 					codeSplitting: {
 						groups: [
 							{
-								name: getEcopagesPackageChunkName,
+								name: (id, context) =>
+									context.getModuleInfo(id)?.isEntry ? null : getEcopagesPackageChunkName(id),
 								minSize: 0,
 								includeDependenciesRecursively: false,
 							},
 							{
-								name: getInstalledPackageChunkName,
+								name: (id, context) =>
+									context.getModuleInfo(id)?.isEntry ? null : getInstalledPackageChunkName(id),
 								minSize: options.packageChunks.minSize,
 							},
 						],

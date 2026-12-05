@@ -76,7 +76,8 @@ type ListedFile = { file: string; label: string; listedBy: string };
  * reported without touching what it links to. A link target is followed one segment at a time, from the real folder
  * holding the link or, for an absolute target, from the root of the file system, as the system resolves it: a `..`
  * after a linked folder climbs from where that link leads. The walk enters only the bundle's real folder and the
- * folders on the way to it or to the bundle as named, so it never touches a file outside the bundle.
+ * folders on the way to it or to the bundle as named, so it never touches a file outside the bundle; reaching the
+ * bundle as named continues from its real folder, however the system spells that path.
  */
 class Bundle {
 	readonly rootDir: string;
@@ -115,6 +116,10 @@ class Bundle {
 				continue;
 			}
 			const next = path.join(resolved, segment);
+			if (next === this.dir) {
+				resolved = realDir;
+				continue;
+			}
 			if (!onTheWay(next)) throw outside;
 			const stats = lstatOrUndefined(next);
 			if (!stats) return undefined;
@@ -124,8 +129,14 @@ class Bundle {
 			}
 			if (++links > MAX_LINKS) throw outside;
 			const target = fileSystem.readlink(next);
-			if (path.isAbsolute(target)) resolved = path.parse(target).root;
-			pending.unshift(...target.split('/').filter((part) => part !== '' && part !== '.'));
+			const root = path.isAbsolute(target) ? path.parse(target).root : '';
+			if (root !== '') resolved = root;
+			pending.unshift(
+				...target
+					.slice(root.length)
+					.split('/')
+					.filter((part) => part !== '' && part !== '.'),
+			);
 		}
 		if (!isPathInside(resolved, realDir)) throw outside;
 		return resolved;

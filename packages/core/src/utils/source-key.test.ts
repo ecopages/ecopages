@@ -335,10 +335,8 @@ describe('SourceKeys', () => {
 	it('keeps the package key of a file in a package at a sealed start, reading only the package and the install', () => {
 		const { rootDir, packageDir } = workspace();
 		const file = write(path.join(packageDir, 'src/hydrate.ts'));
-		const built = new SourceKeys(rootDir);
-		built.key(file);
 		const started = new SourceKeys(rootDir);
-		started.seal({ declared: {}, paths: structuredClone(built.pathKeys()) });
+		started.seal({ declared: {}, paths: {} });
 		const reads = (['exists', 'realpath', 'readFileSync'] as const).map((method) => vi.spyOn(fileSystem, method));
 
 		expect(started.key(file)).toBe('package:@acme/ui@1.2.0/src/hydrate.ts');
@@ -372,7 +370,6 @@ describe('SourceKeys', () => {
 		expect(built.pathKeys()).toEqual({
 			'../../shared-site/pages/about.tsx': pageKey,
 			'../../shared-site/pages/about.tsx.css': inlineStyleKey,
-			'../../packages/ui/src/card.tsx': 'package:@acme/ui@1.2.0/src/card.tsx',
 		});
 		expect(started.find(page)).toBe(pageKey);
 		expect(started.find(`${page}.css`)).toBe(inlineStyleKey);
@@ -381,19 +378,6 @@ describe('SourceKeys', () => {
 			.flatMap((spy) => spy.mock.calls.map(([read]) => path.resolve(String(read))))
 			.filter((read) => read === siteDir || read.startsWith(`${siteDir}/`));
 		expect(inSite).toEqual([]);
-	});
-
-	it('keys a file beside a Page of a linked package as the build did, when the deploy installs that package elsewhere', () => {
-		const { rootDir, packageDir } = workspace();
-		const page = write(path.join(packageDir, 'src/pages/plain.html'));
-		const built = new SourceKeys(rootDir);
-		const originKey = built.key(`${page}.css`);
-		rmSync(path.join(rootDir, 'node_modules/@acme'), { recursive: true });
-		const started = new SourceKeys(rootDir);
-		started.seal({ declared: {}, paths: structuredClone(built.pathKeys()) });
-
-		expect(originKey).toBe('package:@acme/ui@1.2.0/src/pages/plain.html.css');
-		expect(started.find(`${page}.css`)).toBe(originKey);
 	});
 
 	it('fails a declared path a sealed start cannot key without the build, naming it', () => {

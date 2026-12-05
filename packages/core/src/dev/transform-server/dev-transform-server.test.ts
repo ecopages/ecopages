@@ -60,7 +60,7 @@ describe('DevTransformServer', () => {
 		expect(json?.headers.get('Content-Type')).toBe('application/javascript');
 	});
 
-	it('answers a module whose compile moves the vendor graph with a reload, and serves it once the graph is stable', async () => {
+	it('refuses a module whose compile moves the vendor graph, and serves it once the graph is stable', async () => {
 		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-graph-move')));
 		fs.writeFileSync(path.join(rootDir, 'package.json'), JSON.stringify({ name: 'app', type: 'module' }));
 		const lib = path.join(rootDir, 'node_modules', 'chunked-lib');
@@ -90,18 +90,16 @@ describe('DevTransformServer', () => {
 		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
 		const server = new DevTransformServer({ appConfig: config });
 		const get = async (file: string) =>
-			await (await server.tryHandleRequest(
-				new Request(`http://localhost${server.registerModule(file)}`),
-			))!.text();
+			(await server.tryHandleRequest(new Request(`http://localhost${server.registerModule(file)}`)))!;
 
-		expect(await get(first)).toContain('/assets/vendors/');
+		expect(await (await get(first)).text()).toContain('/assets/vendors/');
 		const moved = await get(second);
 
-		expect(moved).toContain('location.reload()');
-		expect(moved).not.toContain('/assets/vendors/');
+		expect(moved.status).toBe(409);
+		expect(await moved.text()).not.toContain('/assets/vendors/');
 		const stable = await get(second);
-		expect(stable).toContain('/assets/vendors/');
-		expect(stable).not.toContain('location.reload()');
+		expect(stable.status).toBe(200);
+		expect(await stable.text()).toContain('/assets/vendors/');
 	});
 
 	it('serves versioned JSON imports with the browser build’s default and named exports', async () => {

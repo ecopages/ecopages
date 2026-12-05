@@ -203,7 +203,8 @@ export class HmrManager implements IHmrManager {
 	}
 
 	private async ensureDevToolbarUrl(): Promise<boolean> {
-		if (this.devToolbarUrl !== undefined || !isDevToolbarEnabled(this.appConfig, { watch: this.enabled })) {
+		if (!isDevToolbarEnabled(this.appConfig, { watch: this.enabled })) return true;
+		if (this.devToolbarUrl !== undefined && this.devToolbarUrl === this.devTransformServer.getToolbarVendorUrl()) {
 			return true;
 		}
 		const client = resolveConfiguredDevToolbarClient(this.appConfig);
@@ -227,10 +228,13 @@ export class HmrManager implements IHmrManager {
 	 * A toolbar that built at startup can fail in a later build, for example when an app entry reaches another copy
 	 * of a package the toolbar holds. The check reads the registry each time, so no page loads a script that
 	 * answers `500`, and the failure is logged once. The toolbar's failure never reaches the page as a build error,
-	 * because the app itself builds.
+	 * because the app itself builds. An install that moves the toolbar's entry changes its URL, so a URL that no
+	 * longer names the toolbar entry is not injected until {@link ensureRuntimeReady} resolves the new one.
 	 */
 	private getInjectableDevToolbarUrl(): string | undefined {
-		if (this.devToolbarUrl === undefined) return undefined;
+		if (this.devToolbarUrl === undefined || this.devToolbarUrl !== this.devTransformServer.getToolbarVendorUrl()) {
+			return undefined;
+		}
 		const failure = this.devTransformServer.getVendorFailure(this.devToolbarUrl);
 		if (!failure) {
 			this.loggedDevToolbarFailure = undefined;
@@ -252,6 +256,7 @@ export class HmrManager implements IHmrManager {
 			return response;
 		}
 
+		if (this.devToolbarUrl !== this.devTransformServer.getToolbarVendorUrl()) await this.ensureDevToolbarUrl();
 		const runtimeUrls = [this.hmrClientUrl, this.getInjectableDevToolbarUrl()].filter((url) => url !== undefined);
 		return injectDevClientRuntimes(response, runtimeUrls, { browserBuildId: this.getBrowserBuildId() });
 	}

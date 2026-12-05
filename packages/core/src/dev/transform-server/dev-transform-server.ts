@@ -47,17 +47,6 @@ export type DevTransformServerOptions = {
 };
 
 /**
- * What a module request gets when compiling the module moved the vendor graph to a new version.
- *
- * @remarks
- * The document that asked holds files of the earlier graph, and the compiled module would import files of the new
- * one. A Browser Runtime module such as the router can have moved into a new chunk, so evaluating the module there
- * would run a second copy of it. The commit also broadcasts `reload`, which waits for a pending navigation, so the
- * module reloads the document itself. The compiled module stays cached for the documents of the new graph.
- */
-const STALE_VENDOR_GRAPH_MODULE = "if (typeof location !== 'undefined') location.reload();\nexport {};\n";
-
-/**
  * Serves per-module browser ESM during `ecopages dev`.
  *
  * @remarks
@@ -252,6 +241,11 @@ export class DevTransformServer {
 		return this.vendorRegistry.graphVersion;
 	}
 
+	/** The vendor URL of the Dev Toolbar entry now; see {@link DevTransformVendorRegistry.getToolbarUrl}. */
+	getToolbarVendorUrl(): string | undefined {
+		return this.vendorRegistry.getToolbarUrl();
+	}
+
 	/** The latest build error of the vendor entry served at `url`; see {@link DevTransformVendorRegistry.getEntryFailure}. */
 	getVendorFailure(url: string): Error | undefined {
 		return this.vendorRegistry.getEntryFailure(url);
@@ -347,7 +341,7 @@ export class DevTransformServer {
 			const entry = await this.materialize(sourcePath, variant);
 			this.failedSources.delete(path.resolve(sourcePath));
 			if (this.vendorRegistry.graphVersion !== vendorGraphVersion) {
-				return this.createJavaScriptResponse(STALE_VENDOR_GRAPH_MODULE);
+				return this.createStaleVendorGraphResponse();
 			}
 			if (isEcopagesEnvEnabled('ECOPAGES_STARTUP_TRACE')) {
 				appLogger.debug(
@@ -414,6 +408,24 @@ export class DevTransformServer {
 
 		this.registerModule(discoveredSourcePath);
 		return path.resolve(discoveredSourcePath);
+	}
+
+	/**
+	 * What a module request gets when compiling the module moved the vendor graph to a new version.
+	 *
+	 * @remarks
+	 * The document that asked holds files of the earlier graph, and the compiled module would import files of the
+	 * new one. A Browser Runtime module such as the router can have moved into a new chunk, so evaluating the module
+	 * there would run a second copy of it. The answer is an error status, not a module: a module body cannot run
+	 * before its static imports link, so a stub that exports nothing would fail a named import first. The failed
+	 * import evaluates nothing, and the `reload` that the commit broadcast reloads the document. The compiled module
+	 * stays cached for the documents of the new graph.
+	 */
+	private createStaleVendorGraphResponse(): Response {
+		return new Response('The vendor graph moved while this module compiled; the document reloads.', {
+			status: 409,
+			headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store, must-revalidate' },
+		});
 	}
 
 	private createJavaScriptResponse(code: string): Response {

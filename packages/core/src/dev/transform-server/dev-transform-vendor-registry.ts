@@ -194,6 +194,8 @@ export class DevTransformVendorRegistry {
 	private packageRoots = new Map<string, string>();
 	private toolbarEntryPath: string | undefined;
 	private toolbarGraph: VendorGraph | undefined;
+	/** Why the toolbar is unavailable from the moment conflicting roots commit until its rebuild decides. */
+	private toolbarSuspension: Error | undefined;
 	/** The package roots the last passing toolbar build reached; they are never merged into {@link packageRoots}. */
 	private toolbarRoots = new Map<string, string>();
 	private persistedContents?: string;
@@ -228,18 +230,22 @@ export class DevTransformVendorRegistry {
 			resolveFrom: path.fromFileUrl(new URL('.', import.meta.url)),
 			specifiers: CORE_BROWSER_SPECIFIERS,
 		});
-		if (isDevToolbarEnabled(this.appConfig, { watch: true })) {
-			const client = resolveConfiguredDevToolbarClient(this.appConfig);
-			if (client) {
-				const resolveDir = resolveDirectory(client.resolveFrom);
-				const resolved = resolveBarePackageBrowserEntry(this.appConfig.rootDir, client.specifier, resolveDir);
-				if (resolved) {
-					const { graph, entry } = this.addEntry(client.specifier, resolveDir, resolved.path);
-					this.toolbarEntryPath = entry.entryPath;
-					this.toolbarGraph = graph;
-				}
-			}
-		}
+		this.registerToolbar();
+	}
+
+	/**
+	 * Registers the configured Dev Toolbar entry and gives it the toolbar role, which it keeps when an install moves it.
+	 */
+	private registerToolbar(): void {
+		if (!isDevToolbarEnabled(this.appConfig, { watch: true })) return;
+		const client = resolveConfiguredDevToolbarClient(this.appConfig);
+		if (!client) return;
+		const resolveDir = resolveDirectory(client.resolveFrom);
+		const resolved = resolveBarePackageBrowserEntry(this.appConfig.rootDir, client.specifier, resolveDir);
+		if (!resolved) return;
+		const { graph, entry } = this.addEntry(client.specifier, resolveDir, resolved.path);
+		this.toolbarEntryPath = entry.entryPath;
+		this.toolbarGraph = graph;
 	}
 
 	/**
@@ -311,6 +317,13 @@ export class DevTransformVendorRegistry {
 			return null;
 		}
 
+		if (this.toolbarSuspension && this.isToolbarEntryUrl(pathname)) {
+			return new Response(this.toolbarSuspension.message, {
+				status: 500,
+				headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' },
+			});
+		}
+
 		const found = await this.findOutput(pathname);
 		if (!found) {
 			return null;
@@ -336,7 +349,17 @@ export class DevTransformVendorRegistry {
 	 */
 	getEntryFailure(url: string): Error | undefined {
 		const known = this.entriesByUrl.get(url);
+		if (known && known.entry.entryPath === this.toolbarEntryPath && this.toolbarSuspension) {
+			return this.toolbarSuspension;
+		}
 		return known && this.currentBuild(known.graph)?.errors.get(known.entry.entryPath);
+	}
+
+	/** The vendor URL of the Dev Toolbar entry now, which follows the entry when an install moves it. */
+	getToolbarUrl(): string | undefined {
+		const graph = this.toolbarGraph;
+		const entry = graph && this.toolbarEntryPath ? graph.entries.get(this.toolbarEntryPath) : undefined;
+		return entry?.url;
 	}
 
 	/** Whether `url` is the Dev Toolbar entry, whose failure leaves the app working. */
@@ -435,9 +458,14 @@ export class DevTransformVendorRegistry {
 		clearBarePackageResolverCaches();
 		this.packageRoots.clear();
 		this.toolbarRoots = new Map();
+		this.toolbarSuspension = undefined;
+		const toolbarEntryPath = this.toolbarEntryPath;
 		for (const graph of this.graphs.values()) {
 			graph.failed.clear();
-			const previous = [...graph.entries.values()];
+			const previous = [...graph.entries.values()].filter((entry) => entry.entryPath !== toolbarEntryPath);
+			for (const entry of graph.entries.values()) {
+				if (entry.entryPath === toolbarEntryPath) this.entriesByUrl.delete(entry.url);
+			}
 			graph.entries.clear();
 			for (const entry of previous) this.entriesByUrl.delete(entry.url);
 			for (const entry of previous) {
@@ -461,6 +489,9 @@ export class DevTransformVendorRegistry {
 				}
 			}
 		}
+		this.toolbarEntryPath = undefined;
+		this.toolbarGraph = undefined;
+		this.registerToolbar();
 	}
 
 	/**
@@ -648,16 +679,33 @@ export class DevTransformVendorRegistry {
 	 * @remarks
 	 * The two graphs build in parallel, so the toolbar can pass before the other graph accepts core's copy of a
 	 * package the toolbar holds its own copy of. The toolbar never establishes a root, so the rebuild checks it
-	 * against every accepted root again and turns it off.
+	 * against every accepted root again and turns it off. Until that build commits the toolbar is unavailable
+	 * at once, in HTML injection and in direct requests, so no page loads the copy that just lost.
 	 */
 	private revalidateToolbar(committed: VendorGraph): void {
 		const toolbarGraph = this.toolbarGraph;
-		if (!toolbarGraph || toolbarGraph === committed || toolbarGraph.running) return;
-		const conflicts = [...this.toolbarRoots].some(([name, root]) => {
+		if (!toolbarGraph) return;
+		if (toolbarGraph === committed) {
+			if (this.toolbarSuspension && !this.findToolbarConflict()) this.toolbarSuspension = undefined;
+			return;
+		}
+		const conflict = this.findToolbarConflict();
+		if (!conflict) return;
+		this.toolbarSuspension = new Error(
+			formatVendorPrebundleError(
+				'the Dev Toolbar',
+				`Two installed copies of "${conflict.name}" were found at "${conflict.accepted}" and "${conflict.root}". Align the installed versions so dev uses one package root.`,
+			),
+		);
+		void this.scheduleBuild(toolbarGraph);
+	}
+
+	private findToolbarConflict(): { name: string; root: string; accepted: string } | undefined {
+		for (const [name, root] of this.toolbarRoots) {
 			const accepted = this.packageRoots.get(name);
-			return accepted !== undefined && accepted !== root;
-		});
-		if (conflicts) void this.scheduleBuild(toolbarGraph);
+			if (accepted !== undefined && accepted !== root) return { name, root, accepted };
+		}
+		return undefined;
 	}
 
 	/**

@@ -295,6 +295,8 @@ describe('DevTransformVendorRegistry', () => {
 
 		await registry.resolveVendorUrl('@ecopages/core/client');
 
+		expect(registry.getEntryFailure(toolbarUrl)).toBeInstanceOf(Error);
+		expect((await registry.tryHandleVendorRequest(toolbarUrl))?.status).toBe(500);
 		await vi.waitFor(() => expect(registry.getEntryFailure(toolbarUrl)).toBeInstanceOf(Error), { timeout: 20_000 });
 		expect(String(registry.getEntryFailure(toolbarUrl))).toContain(
 			'Two installed copies of "@ecopages/scripts-injector"',
@@ -336,6 +338,36 @@ describe('DevTransformVendorRegistry', () => {
 		const appUrl = await second.resolveVendorUrl('app-entry');
 
 		expect((await second.tryHandleVendorRequest(appUrl))?.status).toBe(200);
+	});
+
+	it('keeps the toolbar role when an install moves its entry, and offers the URL of the new entry', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-toolbar-moved');
+		const toolbar = path.join(modules, 'toolbar-fixture');
+		writePackage(
+			toolbar,
+			'toolbar-fixture',
+			{ type: 'module', exports: './index.js' },
+			{ 'index.js': 'export const toolbar = 1;', 'moved.js': 'export const toolbar = 2;' },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, devToolbar: { package: 'toolbar-fixture' } });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const before = registry.getToolbarUrl();
+		expect(before).toBeDefined();
+		await registry.resolveVendorUrl('toolbar-fixture');
+
+		fs.writeFileSync(
+			path.join(toolbar, 'package.json'),
+			JSON.stringify({ name: 'toolbar-fixture', version: '1.0.1', type: 'module', exports: './moved.js' }),
+		);
+		registry.invalidateAll();
+
+		const after = registry.getToolbarUrl();
+		expect(after).toBeDefined();
+		expect(after).not.toBe(before);
+		expect(registry.isToolbarEntryUrl(after!)).toBe(true);
+		await registry.resolveVendorUrl('toolbar-fixture');
+		const entriesFile = path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json');
+		expect(fs.readFileSync(entriesFile, 'utf8')).not.toContain('toolbar-fixture');
 	});
 
 	it('prebuilds the real Dev Toolbar as a module-first entry that imports the shared core client', async () => {

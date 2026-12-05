@@ -80,7 +80,12 @@ export async function readAddedNames(page: Page): Promise<SurfaceNames> {
 				if (byId !== null && value === byId) return true;
 				const byName = document.getElementsByName(name);
 				if (byName.length === 0) return false;
-				return value === byName[0] || (value instanceof HTMLCollection && value.length === byName.length);
+				return (
+					value === byName[0] ||
+					(value instanceof HTMLCollection &&
+						value.length === byName.length &&
+						Array.from(value).every((element, index) => element === byName[index]))
+				);
 			};
 			const added = (target: object, before: string[]) => {
 				const known = new Set(before);

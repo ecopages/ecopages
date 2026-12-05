@@ -463,6 +463,36 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 			assert.equal(body.match(/<script type="module" /gu)?.length, 1);
 		});
 
+		test('injects the toolbar at its new URL after an install moves its entry', async () => {
+			const rootDir = createTempRoot('ecopages-hmr-contract-toolbar-moved');
+			fs.writeFileSync(path.join(rootDir, 'package.json'), '{"name":"app","type":"module"}');
+			const toolbar = path.join(rootDir, 'node_modules', 'toolbar-fixture');
+			fs.mkdirSync(toolbar, { recursive: true });
+			const writeToolbar = (entry: string) => {
+				fs.writeFileSync(
+					path.join(toolbar, 'package.json'),
+					JSON.stringify({ name: 'toolbar-fixture', version: '1.0.0', type: 'module', exports: entry }),
+				);
+				fs.writeFileSync(path.join(toolbar, entry), 'export const toolbar = true;');
+			};
+			writeToolbar('./index.js');
+			const config = await finalizeEcoPagesConfig({ rootDir, devToolbar: { package: 'toolbar-fixture' } });
+			const { manager } = await create(config);
+			manager.setEnabled(true);
+			assert.equal(await manager.ensureRuntimeReady(), true);
+			const page = async () =>
+				await (await manager.injectDevClientRuntimes(new Response('<html><head></head></html>'))).text();
+			const before = /src="([^"]*toolbar-fixture[^"]*)"/.exec(await page())?.[1];
+			assert.ok(before);
+
+			writeToolbar('./moved.js');
+			manager.invalidateCompiledModules();
+
+			const after = /src="([^"]*toolbar-fixture[^"]*)"/.exec(await page())?.[1];
+			assert.ok(after);
+			assert.notEqual(after, before);
+		});
+
 		test('drops a toolbar that fails after it built, without a build error on any page', async () => {
 			const rootDir = createTempRoot('ecopages-hmr-contract-toolbar-late-failure');
 			fs.writeFileSync(path.join(rootDir, 'package.json'), '{"name":"app","type":"module"}');

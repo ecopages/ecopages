@@ -1245,6 +1245,26 @@ describe('DependencyResolverService', () => {
 			expect(String(warn.mock.calls[0]![0])).toContain('first.css, second.css');
 		});
 
+		it('warns once per run of stylesheets, however many unrendered lists hold it', async () => {
+			const { rootDir, config, assetProcessingService, page, ledger } = setup();
+			writeFileSync(path.join(rootDir, 'note.css'), '.note { color: green; }');
+			ledger.seal();
+			const warn = vi.spyOn(appLogger, 'warn').mockReturnValue(appLogger);
+			const service = new DependencyResolverService(config, assetProcessingService);
+			const withNote = (() => '') as EcoComponent;
+			withNote.config = {
+				...page.config,
+				dependencies: {
+					stylesheets: ['./first.css', './second.css', { src: './note.css', attributes: { media: 'print' } }],
+				},
+			};
+
+			await service.processComponentDependencies([page], 'react');
+			await service.processComponentDependencies([withNote], 'react');
+
+			expect(warn).toHaveBeenCalledTimes(1);
+		});
+
 		it('replays the list the build recorded at a sealed start', async () => {
 			const { config, assetProcessingService, page, ledger } = setup();
 			const service = new DependencyResolverService(config, assetProcessingService);

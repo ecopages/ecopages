@@ -279,25 +279,27 @@ export class DependencyResolverService {
 	/** The outputs the build recorded for the packaged list `key`, warning when it recorded none. */
 	private replayPackaged(key: string, dependencies: AssetDefinition[]): ProcessedAsset[] | undefined {
 		const recorded = requireAppRuntime(this.appConfig).processedAssets.lookupPackaged(key);
-		if (!recorded) this.warnUnrecordedPackagedList(key, dependencies);
+		if (!recorded) this.warnUnrecordedPackagedList(dependencies);
 		return recorded;
 	}
 
 	/**
-	 * Warns, once per list, that a sealed start serves a list the build never rendered without the Page stylesheet
-	 * the build would have bundled from it.
+	 * Warns, once per run of stylesheets, that a sealed start serves a list the build never rendered without the Page
+	 * stylesheet the build would have bundled from it.
 	 *
 	 * @remarks
-	 * Only a list with consecutive plain stylesheets could have been bundled ({@link findConsecutivePlainStylesheets}),
-	 * so any other list is served as the build would have served it, and gives no warning.
+	 * Only a list with consecutive plain stylesheets could have been bundled ({@link findConsecutivePlainStylesheets},
+	 * the check packaging makes), so any other list is served as the build would have served it, and gives no warning.
+	 * The warnings are told apart by those stylesheets, not by the list: a Dynamic Page can return a new list for each
+	 * request, but only the stylesheets the app declares.
 	 */
-	private warnUnrecordedPackagedList(key: string, dependencies: AssetDefinition[]): void {
-		if (this.warnedPackagedLists.has(key)) return;
-		this.warnedPackagedLists.add(key);
-		const ledger = requireAppRuntime(this.appConfig).processedAssets;
+	private warnUnrecordedPackagedList(dependencies: AssetDefinition[]): void {
 		const stylesheets = findConsecutivePlainStylesheets(dependencies, getStylesheetKinds(this.appConfig));
 		if (stylesheets.length === 0) return;
+		const ledger = requireAppRuntime(this.appConfig).processedAssets;
 		const names = stylesheets.map((stylesheet) => ledger.describe(stylesheet)).join(', ');
+		if (this.warnedPackagedLists.has(names)) return;
+		this.warnedPackagedLists.add(names);
 		appLogger.warn(
 			`The production build never rendered the Page stylesheets ${names} together, so ecopages start serves each one on its own instead of one bundle. Render the Page in the build, for example as a static Page, for one bundle.`,
 		);

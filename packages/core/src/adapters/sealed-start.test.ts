@@ -67,6 +67,19 @@ const sources: Record<string, string> = {
 	].join('\n'),
 	'src/styles/alpha.css': '.alpha { color: red; }\n',
 	'src/styles/beta.css': '.beta { color: blue; }\n',
+	'src/styles/gamma.css': '.gamma { color: teal; }\n',
+	'src/pages/dynamic-query.tsx': [
+		"import { eco } from '@ecopages/core';",
+		'const lists: Record<string, string[]> = {',
+		"\tpair: ['../styles/alpha.css', '../shared/components/card.css'],",
+		"\tunbuilt: ['../styles/alpha.css', '../styles/gamma.css'],",
+		'};',
+		'export default eco.page({',
+		"\tcache: 'dynamic',",
+		"\tdependencies: ({ query }) => ({ stylesheets: lists[String(query?.list)] ?? ['../styles/alpha.css', '../styles/beta.css'] }),",
+		'\trender: () => <main>query</main>,',
+		'});',
+	].join('\n'),
 	'src/pages/index.tsx': [
 		"import { eco } from '@ecopages/core';",
 		'export default eco.page({',
@@ -256,10 +269,10 @@ function guardOutsideDist(distDir: string): { touched: () => string[]; restore: 
 }
 
 /**
- * Starts the build in `distDir` in this process, as `ecopages start` runs the graph's `app.mjs`, renders every fixture
- * Page, and fails on any read outside `distDir` but in a `node_modules` folder.
+ * Starts the build in `distDir` in this process, as `ecopages start` runs the graph's `app.mjs`, answers `requests`
+ * with it, and fails on any read outside `distDir` but in a `node_modules` folder.
  */
-async function renderSealedStart(distDir: string): Promise<Record<string, string>> {
+async function fetchSealedStart(distDir: string, requests: readonly string[]): Promise<Record<string, string>> {
 	vi.stubEnv('NODE_ENV', 'production');
 	vi.stubEnv('ECOPAGES_CONFIG_FILE', path.join(distDir, 'server/eco.config.mjs'));
 	const guard = guardOutsideDist(distDir);
@@ -269,9 +282,9 @@ async function renderSealedStart(distDir: string): Promise<Record<string, string
 			sourceConfig: '../../eco.config.ts',
 		});
 		const rendered: Record<string, string> = {};
-		for (const pathname of [...Object.keys(pages), ...dynamicPages]) {
-			const response = await app.fetch(new Request(`http://localhost:3000${pathname}`));
-			rendered[pathname] = `${response.status} ${await response.text()}`;
+		for (const request of requests) {
+			const response = await app.fetch(new Request(`http://localhost:3000${request}`));
+			rendered[request] = `${response.status} ${await response.text()}`;
 		}
 		expect(guard.touched()).toEqual([]);
 		return rendered;
@@ -279,6 +292,11 @@ async function renderSealedStart(distDir: string): Promise<Record<string, string
 		guard.restore();
 		vi.unstubAllEnvs();
 	}
+}
+
+/** Renders every fixture Page at a sealed start of the build in `distDir` ({@link fetchSealedStart}). */
+function renderSealedStart(distDir: string): Promise<Record<string, string>> {
+	return fetchSealedStart(distDir, [...Object.keys(pages), ...dynamicPages]);
 }
 
 /** The `href` of every stylesheet link of a rendered document, in order. */
@@ -324,6 +342,31 @@ describe.each([{ srcDir: 'src' }, { srcDir: '.' }])(
 
 			expect(links('package-declared.html')).toHaveLength(1);
 			expect(links('package-imported.html')).toHaveLength(2);
+		});
+
+		it('serves a list the build never planned one recorded output per stylesheet, warning once, and fails on an unbuilt one', async () => {
+			const links = (file: string) =>
+				stylesheetLinks(fileSystem.readFileSync(path.join(appDir, 'dist/client', file)));
+			const warn = vi.spyOn(console, 'warn');
+			const unplanned = (calls: unknown[][]) =>
+				calls.filter((call) =>
+					call.some((part) => String(part).includes('never rendered the Page stylesheets')),
+				);
+
+			const served = await fetchSealedStart(path.join(appDir, 'dist'), [
+				'/dynamic-query?list=pair',
+				'/dynamic-query?list=pair&visit=2',
+				'/dynamic-query?list=unbuilt',
+			]);
+
+			expect(served['/dynamic-query?list=pair']).toMatch(/^200 /);
+			expect(stylesheetLinks(served['/dynamic-query?list=pair'])).toEqual([
+				links('alpha.html')[0],
+				links('card.html')[0],
+			]);
+			expect(served['/dynamic-query?list=pair&visit=2']).toEqual(served['/dynamic-query?list=pair']);
+			expect(unplanned(warn.mock.calls).filter((call) => call.join(' ').includes('card.css'))).toHaveLength(1);
+			expect(served['/dynamic-query?list=unbuilt']).toMatch(/^500 /);
 		});
 
 		it('renders exactly what the build rendered, with the source tree present, with it removed, and from a copied dist', async () => {

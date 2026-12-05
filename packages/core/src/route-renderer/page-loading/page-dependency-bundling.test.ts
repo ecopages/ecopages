@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AssetFactory } from '../../assets/asset-processing-service/index.ts';
 import { Processor } from '../../plugins/processor.ts';
 import { createStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
-import { packagePageDependencies } from './page-dependency-bundling.ts';
+import { findConsecutivePlainStylesheets, packagePageDependencies } from './page-dependency-bundling.ts';
 import { SourceKeys } from '../../utils/source-key.ts';
 
 let tempDir: string;
@@ -100,5 +100,21 @@ describe('packagePageDependencies, for a CSS Module', () => {
 		const packaged = packagePageDependencies(dependencies, true, new SourceKeys(tempDir), scoping);
 
 		expect(packaged.map((dependency) => dependency.source)).toEqual(['content', 'file']);
+	});
+});
+
+describe('findConsecutivePlainStylesheets', () => {
+	it('finds only file stylesheets, the ones packaging bundles', () => {
+		const files = [
+			AssetFactory.createFileStylesheet({ filepath: '/app/a.css', attributes: { rel: 'stylesheet' } }),
+			AssetFactory.createFileStylesheet({ filepath: '/app/b.css', attributes: { rel: 'stylesheet' } }),
+		];
+		const contents = [
+			AssetFactory.createContentStylesheet({ content: '.a {}', attributes: { rel: 'stylesheet' } }),
+			AssetFactory.createContentStylesheet({ content: '.b {}', attributes: { rel: 'stylesheet' } }),
+		];
+
+		expect(findConsecutivePlainStylesheets(files)).toEqual(files);
+		expect(findConsecutivePlainStylesheets(contents)).toEqual([]);
 	});
 });

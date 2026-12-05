@@ -36,24 +36,22 @@ function isSafeBundledStylesheetContent(content: string): boolean {
 	return references.length === 0 && imports.every((statement) => isExternalReference(statement.specifier));
 }
 
-function isBundleableFileStylesheetAsset(dependency: AssetDefinition): dependency is FileStylesheetAsset {
-	return dependency.kind === 'stylesheet' && dependency.source === 'file';
-}
-
 /**
  * Whether `dependency` has the shape of a stylesheet packaging may bundle, judged from the declaration alone: a head
- * stylesheet, not inline, with only `rel="stylesheet"`, no packaging role, and, for a file, outside a package and not
- * a CSS Module. Packaging then reads a file's content to decide.
+ * file stylesheet, not inline, with only `rel="stylesheet"`, no packaging role, outside a package and not a CSS
+ * Module. Packaging then reads its content to decide.
  */
 function isPlainStylesheet(
 	dependency: AssetDefinition,
 	stylesheets: StylesheetKinds,
-): dependency is Extract<AssetDefinition, { kind: 'stylesheet' }> {
-	if (dependency.kind !== 'stylesheet' || dependency.inline || dependency.position === 'body') return false;
-	if (dependency.packageRole || !hasOnlyExpectedAttributes(dependency.attributes, { rel: 'stylesheet' }))
+): dependency is FileStylesheetAsset {
+	if (dependency.kind !== 'stylesheet' || dependency.source !== 'file') return false;
+	if (dependency.inline || dependency.position === 'body' || dependency.packageRole || dependency.fromPackage)
 		return false;
-	if (dependency.source !== 'file') return true;
-	return !dependency.fromPackage && !stylesheets.isCssModule(dependency.filepath ?? dependency.sourceKey);
+	return (
+		hasOnlyExpectedAttributes(dependency.attributes, { rel: 'stylesheet' }) &&
+		!stylesheets.isCssModule(dependency.filepath ?? dependency.sourceKey)
+	);
 }
 
 /**
@@ -93,29 +91,13 @@ function createPageDependencyPackagingPlan(
 	const shouldBundleDependencies = isProductionRuntime();
 	const located = new Map<AssetDefinition, string>();
 
-	const bundleableStyles = dependencies
-		.filter((dependency) => {
-			if (!shouldBundleDependencies) {
-				return false;
-			}
-
-			if (!isPlainStylesheet(dependency, stylesheets)) return false;
-
-			if (dependency.source === 'content') {
-				return isSafeBundledStylesheetContent(dependency.content);
-			}
-
-			const filepath = dependency.filepath ?? keys.locate(dependency.sourceKey);
-			if (filepath === undefined) return false;
-
-			if (!fileSystem.exists(filepath)) {
-				return false;
-			}
-
-			located.set(dependency, filepath);
-			return isSafeBundledStylesheetContent(fileSystem.readFileSync(filepath));
-		})
-		.filter(isBundleableFileStylesheetAsset);
+	const bundleableStyles = dependencies.filter((dependency): dependency is FileStylesheetAsset => {
+		if (!shouldBundleDependencies || !isPlainStylesheet(dependency, stylesheets)) return false;
+		const filepath = dependency.filepath ?? keys.locate(dependency.sourceKey);
+		if (filepath === undefined || !fileSystem.exists(filepath)) return false;
+		located.set(dependency, filepath);
+		return isSafeBundledStylesheetContent(fileSystem.readFileSync(filepath));
+	});
 
 	const eligibleStyles = new Set<AssetDefinition>(bundleableStyles);
 	const isEligibleStyle = (dependency: AssetDefinition): dependency is FileStylesheetAsset =>

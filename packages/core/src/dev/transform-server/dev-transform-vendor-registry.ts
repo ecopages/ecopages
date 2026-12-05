@@ -707,8 +707,9 @@ export class DevTransformVendorRegistry {
 	 * client, so an import that resolves to another core root always fails. For other Ecopages packages,
 	 * a successful entry establishes the root shared by subsequent entries in either graph.
 	 *
-	 * The Dev Toolbar entry is checked last, so a copy of a package the app or an Integration already uses wins
-	 * over the toolbar's own copy: the toolbar fails and stays off, and the app's entries keep working (DEV-112).
+	 * The Dev Toolbar entry is checked last and never establishes a root. A copy of a package the app or an
+	 * Integration uses, whether it was built before or after the toolbar, wins over the toolbar's own copy: the
+	 * toolbar fails and stays off, and the app's entries keep working (DEV-112).
 	 */
 	private checkPackageCopies(
 		entries: readonly VendorEntry[],
@@ -735,7 +736,7 @@ export class DevTransformVendorRegistry {
 				}
 				entryRoots.set(owner.name, owner.root);
 			}
-			if (duplicates.has(entryPath)) continue;
+			if (duplicates.has(entryPath) || entryPath === this.toolbarEntryPath) continue;
 			for (const [name, root] of entryRoots) roots.set(name, root);
 		}
 		return { roots, duplicates };

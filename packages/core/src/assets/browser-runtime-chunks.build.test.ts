@@ -17,6 +17,7 @@ import {
 	BROWSER_RUNTIME_MODULES,
 	findTopLevelSideEffects,
 	hasTopLevelState,
+	isSourceFile,
 	PRODUCTION_BROWSER_RUNTIME_MODULES,
 	REPO_ROOT,
 } from '../build/browser-runtime-modules.test-support.ts';
@@ -207,6 +208,12 @@ test.each([
 	['a static block', 'class Registry { static { globalThis.x = 1; } }'],
 	['a class with a static call', 'class Registry { static value = register(); }'],
 	['a new of another class', 'const element = new Element();'],
+	['a class with a called superclass', 'class Runtime extends mixin(Base) {}'],
+	['a class with a computed key that calls', 'class Runtime { [register()]() {} }'],
+	['a class with a computed static key that reads', 'class Runtime { static [window.key] = 1; }'],
+	['an annotated call that is not the interop', 'const value = /* @__PURE__ */ register(document.title);'],
+	['an annotated interop with extra arguments', 'const value = /* @__PURE__ */ e(a(), 1, window);'],
+	['an annotated interop of a member call', 'const value = /* @__PURE__ */ e(a.b(), 1);'],
 ])('the side-effect check rejects %s', (_name, source) => {
 	expect(findTopLevelSideEffects('fixture.js', source)).not.toEqual([]);
 });
@@ -216,6 +223,9 @@ test.each([
 	'const registry = new WeakMap();\nexport function register() { return registry; }',
 	'export class Runtime { static kind = "runtime"; value = 1; }',
 	'const handlers = { a: () => 1, b: [] };',
+	'class Runtime extends Base { [key]() {} }',
+	'const value = /* @__PURE__ */ e(a(), 1);',
+	'const value = /* @__PURE__ */ e(a());',
 ])('the side-effect check accepts a runtime module top level (%s)', (source) => {
 	expect(findTopLevelSideEffects('fixture.js', source)).toEqual([]);
 });
@@ -242,6 +252,15 @@ test('the scan of browser sources finds the modules that hold state', () => {
 	);
 });
 
+test('every module that holds state in the built browser graph is a known Browser Runtime module', () => {
+	const stateful = Object.values(result.outputGraph)
+		.flatMap((chunk) => chunk.modules)
+		.filter((file) => isPathInside(file, REPO_ROOT) && !file.includes('/node_modules/') && isSourceFile(file))
+		.filter((file) => hasTopLevelState(file, readFileSync(file, 'utf8')));
+	const unknown = [...new Set(stateful)].filter((file) => !BROWSER_RUNTIME_MODULES.includes(file));
+	expect(unknown.map((file) => path.relative(REPO_ROOT, file))).toEqual([]);
+});
+
 test.each([
 	'let count = 0;',
 	'export let active;',
@@ -249,12 +268,15 @@ test.each([
 	'export const listeners = new Set();',
 	'const queue = [];',
 	'const cache = {};',
+	'const controller = new AbortController();',
+	'const VOID = new Set(["br", "hr"]);',
+	'const lookup = new Map([["a", 1]]);',
 ])('the state scan flags %s', (source) => {
 	expect(hasTopLevelState('fixture.ts', source)).toBe(true);
 });
 
 test.each([
-	'const VOID = new Set(["br", "hr"]);',
+	'const pattern = new RegExp("a+");',
 	'const limit = 3;',
 	'export function run() { let local = 0; return local; }',
 ])('the state scan ignores %s', (source) => {

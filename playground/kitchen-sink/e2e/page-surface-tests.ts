@@ -91,7 +91,7 @@ async function followLink(page: Page, href: string): Promise<void> {
  *
  * @remarks
  * The page surface is read after every step, so a name that a step adds and a later step removes still counts.
- *  * `edit` runs while the React Island is on screen and is where the dev test saves the Island's module.
+ * `edit` runs while the React Island is on screen and is where the dev test saves the Island's module.
  */
 export async function visitPageSurface(page: Page, edit?: () => Promise<void>): Promise<SurfaceNames> {
 	const runtime = trackRuntimeErrors(page);

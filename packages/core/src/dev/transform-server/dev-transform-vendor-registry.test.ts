@@ -229,6 +229,45 @@ describe('DevTransformVendorRegistry', () => {
 		);
 	});
 
+	it('turns the toolbar off when an app entry later reaches another copy of a package only the toolbar had used', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-toolbar-first');
+		const name = '@ecopages/nested-radiant';
+		const toolbar = path.join(modules, 'toolbar-fixture');
+		for (const [index, root] of [path.join(modules, name), path.join(toolbar, 'node_modules', name)].entries()) {
+			writePackage(
+				root,
+				name,
+				{ type: 'module', exports: './index.js' },
+				{ 'index.js': `export const copy = ${index + 1};` },
+			);
+		}
+		writePackage(
+			toolbar,
+			'toolbar-fixture',
+			{ type: 'module', exports: './index.js' },
+			{ 'index.js': `export { copy } from '${name}';` },
+		);
+		writePackage(
+			path.join(modules, 'app-entry'),
+			'app-entry',
+			{ type: 'module', exports: './index.js' },
+			{ 'index.js': `export { copy } from '${name}';` },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, devToolbar: { package: 'toolbar-fixture' } });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const toolbarUrl = await registry.resolveVendorUrl('toolbar-fixture');
+		expect((await registry.tryHandleVendorRequest(toolbarUrl))?.status).toBe(200);
+
+		const appUrl = await registry.resolveVendorUrl('app-entry');
+
+		expect((await registry.tryHandleVendorRequest(appUrl))?.status).toBe(200);
+		const toolbarError = await registry.resolveVendorUrl('toolbar-fixture').catch((error: unknown) => error);
+		expect(toolbarError).toBeInstanceOf(Error);
+		expect(String(toolbarError)).toContain(
+			path.fromNative(fs.realpathSync(path.join(toolbar, 'node_modules', name))),
+		);
+	});
+
 	it('prebuilds the real Dev Toolbar as a module-first entry that imports the shared core client', async () => {
 		const { rootDir, modules } = createAppRoot('dev-transform-vendor-toolbar');
 		const scope = path.join(modules, '@ecopages');

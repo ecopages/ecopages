@@ -129,7 +129,7 @@ Every known dependency entry, meaning each package file a browser module imports
 
 There are two graphs because a build takes one list of resolve conditions: `@ecopages/core` resolves browser-first (`browser`, `module`, `import`, `default`) so its browser entry wins, and every other package resolves module-first. Module-first packages, including the configured Dev Toolbar, import core through its browser-first entry URLs. The HMR client belongs to the browser-first graph, so both clients share the same core Browser Runtimes. Each graph builds its own copy of any other package it reaches.
 
-An entry whose closure reaches a second root of a published Ecopages package fails with both roots named, while the rest build. The Dev Toolbar entry is checked last, so a copy of a package the app or an Integration uses wins over the toolbar's own: the toolbar fails, is logged, and stays off, and the app's entries keep working.
+An entry whose closure reaches a second root of a published Ecopages package fails with both roots named, while the rest build. The Dev Toolbar entry is checked last and never establishes a package root, so a copy of a package the app or an Integration uses wins over the toolbar's own, whichever built first: the toolbar fails, is logged, and stays off, and the app's entries keep working. A toolbar built before the conflicting app entry arrives is turned off by the rebuild that adds that entry.
 
 A rebuild that changes a file of the previous build moves the graph to a new version, and open pages reload. Two rules keep files stable as packages arrive, so that is rare:
 

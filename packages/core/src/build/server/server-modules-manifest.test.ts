@@ -66,6 +66,21 @@ describe('server-modules.json', () => {
 	});
 
 	it.each([
+		['no templates', { version: 3, modules: {} }],
+		['a template that is not a path', { version: 3, modules: {}, templates: { html: 1 } }],
+	])('takes a format 3 file with %s as no record, and fails a production start on it', async (_case, payload) => {
+		const rootDir = createRoot();
+		mkdirSync(path.join(rootDir, 'dist/server'), { recursive: true });
+		writeFileSync(path.join(rootDir, 'dist/server/server-modules.json'), JSON.stringify(payload));
+		const appConfig = await finalizeEcoPagesConfig({ rootDir });
+
+		expect(readProductionServerTemplates(path.join(rootDir, 'dist/server'))).toBeUndefined();
+		expect(() => requireProductionServerModules(appConfig)).toThrow(
+			'dist/server/server-modules.json is invalid: format 3 records each emitted template by name as a path. Run `ecopages build` again.',
+		);
+	});
+
+	it.each([
 		['an earlier version', { modules: {} }, 'format 1'],
 		['a version that recorded no templates', { version: 2, modules: {} }, 'format 2'],
 		['a later version', { version: 4, modules: {} }, 'format 4'],

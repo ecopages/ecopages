@@ -28,7 +28,7 @@ sources:
 
 ## Discovery
 
-`init()` and `reload()` rebuild the route list. Development scans the pages directory for every registered template extension and every endpoint marker. Production `ecopages start` loads the list `ecopages build` wrote to `dist/server/routes.json` and scans nothing.
+`init()` and `reload()` rebuild the route list. Development scans the pages directory for every registered template extension and every endpoint marker. Production `ecopages start` loads the list `ecopages build` wrote to `dist/server/routes.json` and scans nothing. Once the ledger is sealed the list is required: a missing or malformed one fails with the rebuild notice instead of falling back to a scan.
 
 | File | Role | Kind | Route |
 | --- | --- | --- | --- |

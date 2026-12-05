@@ -146,7 +146,9 @@ Once sealed, `AssetProcessingService.processDependencies()` is a pure lookup. It
 | An output of another recorded Dependency removed from `dist/` after startup | Request fails: `The production build recorded <file> but it is missing.` A shell or packaged output removed after startup is not checked again, and its link answers 404 |
 | A ledger in another format | Startup fails: ``dist/server/processed-assets.json was written by another version of Ecopages (format <n>; this version reads format 8). Run `ecopages build` again.`` |
 | The earlier `browser-client-manifest.json` | Startup fails and asks for a new build |
-| `processed-assets.json` itself | Startup continues unsealed and processes assets on request. A build always writes the file, so only a deploy that drops it reaches this case |
+| `processed-assets.json` itself, or one that cannot be read | Startup fails: ``The production asset ledger dist/server/processed-assets.json is missing. Run `ecopages build` again.`` (or ``is invalid or unreadable``), rather than starting unsealed |
+| A `routes.json` that is missing a valid route list | Startup fails: ``The production route list dist/server/routes.json is invalid or unreadable. Run `ecopages build` again.`` A sealed `RouteRegistry` requires the list and never scans the pages directory |
+| A format 3 `server-modules.json` without a `templates` map of paths | Startup fails: ``dist/server/server-modules.json is invalid: format 3 records each emitted template by name as a path. Run `ecopages build` again.`` |
 
 ## A moved build
 

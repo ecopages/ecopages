@@ -112,7 +112,20 @@ function readServerModulesPayload(outdir: string): Partial<ServerModulesManifest
  */
 function readProductionServerModulesFile(outdir: string): ServerModulesManifestFile | undefined {
 	const payload = readServerModulesPayload(outdir);
-	return payload?.version === SERVER_MODULES_MANIFEST_VERSION ? (payload as ServerModulesManifestFile) : undefined;
+	return payload?.version === SERVER_MODULES_MANIFEST_VERSION && hasTemplates(payload)
+		? (payload as ServerModulesManifestFile)
+		: undefined;
+}
+
+/** Whether `payload` holds the template map its format requires, each template a path. */
+function hasTemplates(payload: Partial<ServerModulesManifestFile>): boolean {
+	const { templates } = payload;
+	return (
+		typeof templates === 'object' &&
+		templates !== null &&
+		!Array.isArray(templates) &&
+		Object.values(templates).every((template) => typeof template === 'string')
+	);
 }
 
 /**
@@ -162,6 +175,11 @@ export function requireProductionServerModules(appConfig: EcoPagesAppConfig): Pr
 	if (manifest) return manifest;
 	const { serverOutdir } = getServerBundleOutputPaths(appConfig);
 	const payload = readServerModulesPayload(serverOutdir);
+	if (payload?.version === SERVER_MODULES_MANIFEST_VERSION) {
+		throw new Error(
+			`${path.relative(appConfig.rootDir, getServerModulesManifestPath(serverOutdir))} is invalid: format ${SERVER_MODULES_MANIFEST_VERSION} records each emitted template by name as a path. Run \`ecopages build\` again.`,
+		);
+	}
 	if (payload) {
 		throw new Error(
 			`${path.relative(appConfig.rootDir, getServerModulesManifestPath(serverOutdir))} was written by another version of Ecopages (format ${payload.version ?? 1}; this version reads format ${SERVER_MODULES_MANIFEST_VERSION}). Run \`ecopages build\` again.`,

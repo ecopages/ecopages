@@ -37,7 +37,11 @@ export async function cancelPendingNavigation(page: Page) {
 
 /** Wait until browser-router / react-router morph transactions finish. */
 export async function waitForNavigationIdle(page: Page, timeout = 5_000) {
-	const coreClientUrl = await findDevCoreClientUrl(page);
+	const coreClientUrl = await findDevCoreClientUrl(page).catch((error: unknown) => {
+		if (isDestroyedExecutionContext(error)) return undefined;
+		throw error;
+	});
+	if (coreClientUrl === undefined) return;
 	const settled = await page
 		.waitForFunction(
 			async (url) => {

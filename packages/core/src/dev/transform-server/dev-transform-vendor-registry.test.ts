@@ -266,6 +266,11 @@ describe('DevTransformVendorRegistry', () => {
 		expect(String(toolbarError)).toContain(
 			path.fromNative(fs.realpathSync(path.join(toolbar, 'node_modules', name))),
 		);
+		expect(registry.getEntryFailure(toolbarUrl)).toBeInstanceOf(Error);
+
+		registry.invalidateAll();
+
+		expect(registry.getEntryFailure(toolbarUrl)).toBeUndefined();
 	});
 
 	it('prebuilds the real Dev Toolbar as a module-first entry that imports the shared core client', async () => {

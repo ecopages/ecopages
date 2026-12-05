@@ -322,7 +322,7 @@ export class DevTransformVendorRegistry {
 
 	/**
 	 * The error of the entry served at `url` in the latest committed build of its graph, when that build left the
-	 * entry out.
+	 * entry out and still belongs to the current generation.
 	 *
 	 * @remarks
 	 * Read live, so it follows the graph: an entry can build at startup and fail in a later build, such as the
@@ -330,7 +330,7 @@ export class DevTransformVendorRegistry {
 	 */
 	getEntryFailure(url: string): Error | undefined {
 		const known = this.entriesByUrl.get(url);
-		return known?.graph.current?.errors.get(known.entry.entryPath);
+		return known && this.currentBuild(known.graph)?.errors.get(known.entry.entryPath);
 	}
 
 	/** Whether `url` is the Dev Toolbar entry, whose failure leaves the app working. */

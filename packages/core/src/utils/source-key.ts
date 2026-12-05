@@ -118,8 +118,6 @@ export class SourceKeys {
 	private readonly declaredByDir = new Map<string, Map<string, string>>();
 	private readonly keysByPath = new Map<string, string>();
 	private sealed: RecordedSourceKeys | undefined;
-	/** The real folders of the packages the root's `node_modules` holds, listed once ({@link isInstalled}). */
-	private installedDirs: ReadonlySet<string> | undefined;
 
 	/**
 	 * @remarks
@@ -275,13 +273,14 @@ export class SourceKeys {
 
 	/**
 	 * The keys a sealed start could not compute without reading the source tree, by path relative to the root, for
-	 * {@link seal}: those of project paths that key arithmetic would not give, and those of paths outside the root in no
-	 * installed package.
+	 * {@link seal}: those of project paths that key arithmetic would not give, and those of paths outside the root and
+	 * not under a `node_modules` folder.
 	 *
 	 * @remarks
 	 * A project path is inside the root and not under a `node_modules` folder; its key differs from its relative path
-	 * when it reaches its file through a symlink. A path outside the root in no installed package lies in a source
-	 * folder beside the root, such as a `srcDir` of `../shared-site`, which a deploy need not hold.
+	 * when it reaches its file through a symlink. A path outside the root and not under a `node_modules` folder is the
+	 * real path of a workspace package or of a source folder beside the root, such as a `srcDir` of `../shared-site`,
+	 * which a deploy may install elsewhere or leave out.
 	 */
 	pathKeys(): Record<string, string> {
 		return Object.fromEntries(this.keysByPath);
@@ -336,15 +335,15 @@ export class SourceKeys {
 		const file = describeSourceFile(this.realRoot(), absolute);
 		if (!file) return undefined;
 		if (file.packageId && file.packageDir) this.recordPackage(file.packageId, file.packageDir);
-		if (projectPath !== undefined ? file.key !== projectPath : !this.isInstalled(absolute)) {
+		if (projectPath !== undefined ? file.key !== projectPath : !isUnderNodeModules(absolute)) {
 			this.keysByPath.set(path.relative(this.rootDir, absolute), file.key);
 		}
 		return file.key;
 	}
 
 	/**
-	 * The key of `absolute` at a sealed start: the one the build recorded for it, the project path itself, or, in an
-	 * installed package ({@link isInstalled}), its package key.
+	 * The key of `absolute` at a sealed start: the one the build recorded for it, the project path itself, or, under a
+	 * `node_modules` folder, the key of the one installed package that holds it.
 	 *
 	 * @remarks
 	 * It compares a package file's real path with the root as named, not with the root's real path: reading that would
@@ -360,23 +359,10 @@ export class SourceKeys {
 		const recorded = sealed.files?.[relative] ?? sealed.paths[relative];
 		if (recorded !== undefined) return recorded;
 		if (projectPath !== undefined) return projectPath;
-		if (!this.isInstalled(absolute)) return undefined;
+		if (!isUnderNodeModules(absolute)) return undefined;
 		const file = describeSourceFile(this.rootDir, absolute, true);
 		if (file?.packageId && file.packageDir) this.recordPackage(file.packageId, file.packageDir);
 		return file?.key;
-	}
-
-	/**
-	 * Whether `absolute` is in an installed package: under a `node_modules` folder, or in the real folder of a package
-	 * the root's `node_modules` holds, as a workspace links one.
-	 */
-	private isInstalled(absolute: string): boolean {
-		if (absolute.split('/').includes('node_modules')) return true;
-		this.installedDirs ??= listInstalledPackageDirs(path.join(this.rootDir, 'node_modules'));
-		for (let dir = path.dirname(absolute); dir !== path.dirname(dir); dir = path.dirname(dir)) {
-			if (this.installedDirs.has(dir)) return true;
-		}
-		return false;
 	}
 
 	private realRoot(): string {
@@ -385,27 +371,8 @@ export class SourceKeys {
 	}
 }
 
-/**
- * The real folder of each package `nodeModules` holds, `@scope/name` included.
- *
- * @remarks
- * Reads only `nodeModules`: an entry is listed by its real path, so a package a workspace links in is found without
- * reading the folder it links to.
- */
-function listInstalledPackageDirs(nodeModules: string): Set<string> {
-	const dirs = new Set<string>();
-	const entries = (dir: string) => (fileSystem.exists(dir) ? fileSystem.readdir(dir) : []);
-	for (const entry of entries(nodeModules)) {
-		if (entry.name.startsWith('.')) continue;
-		const names = entry.name.startsWith('@')
-			? entries(path.join(nodeModules, entry.name)).map((scoped) => `${entry.name}/${scoped.name}`)
-			: [entry.name];
-		for (const name of names) {
-			const packageDir = path.join(nodeModules, name);
-			if (fileSystem.exists(packageDir)) dirs.add(fileSystem.realpath(packageDir));
-		}
-	}
-	return dirs;
+function isUnderNodeModules(absolute: string): boolean {
+	return absolute.split('/').includes('node_modules');
 }
 
 /** The path of `absolute` relative to `rootDir` when it is a project path: inside the root and not under `node_modules`. */

@@ -154,6 +154,12 @@ function realPathOf(filePath: string): string {
 	}
 }
 
+/**
+ * The private paths of the pages directory (`isPrivatePath`), which the route scan prunes before it follows a link
+ * into them or checks where one leads: a private folder holds no route, wherever it links.
+ */
+const PRIVATE_PATH_GLOBS = ['**/_*', '**/_*/**'];
+
 export class RouteRegistry {
 	private readonly fallbackOrigin: string;
 	readonly appConfig: EcoPagesAppConfig;
@@ -486,6 +492,7 @@ export class RouteRegistry {
 			[...this.templatesExt, ...ENDPOINT_FILE_EXTENSIONS].map((ext) => `**/*${ext}`),
 			{
 				cwd: this.pagesDir,
+				ignore: PRIVATE_PATH_GLOBS,
 				followSymlinks: (link, realPath) => {
 					if (isPathInside(realPath, realPagesDir)) return;
 					const linkPath = path.join(this.pagesDir, link);

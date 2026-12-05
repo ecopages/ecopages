@@ -413,6 +413,21 @@ describe('RouteRegistry', () => {
 			);
 		});
 
+		test('skips a private folder that links outside the workspace, as it skips any private path', async () => {
+			const { rootDir, appPagesDir, registry } = await createApp();
+			const outside = path.fromNative(
+				await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'eco-route-outside-'))),
+			);
+			removed.push(rootDir, outside);
+			await fs.writeFile(path.join(outside, 'card.html'), '');
+			await fs.symlink(outside, path.join(appPagesDir, '_partials'));
+			const routes = registry();
+
+			await routes.init();
+
+			expect(routes.templateRoutes.map((route) => route.pathname)).not.toContain('/_partials/card');
+		});
+
 		test('rejects a link to an empty folder outside the workspace before it watches that folder', async () => {
 			const { rootDir, appPagesDir } = await createApp();
 			const outside = path.fromNative(

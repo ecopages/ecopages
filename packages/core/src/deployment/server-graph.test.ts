@@ -45,7 +45,10 @@ describe('namesGraphConfig', () => {
 				namesGraphConfig(named, cwd, graph),
 			),
 		).toEqual([true, true, true]);
-		expect(namesGraphConfig('eco.config.ts', cwd, graph)).toBe(false);
 		expect(reads.flatMap((spy) => spy.mock.calls)).toEqual([]);
+	});
+
+	it('compares a path no record names with the source config by real path', () => {
+		expect(namesGraphConfig('eco.config.ts', path.resolve('/deploy/app'), graph)).toBe(false);
 	});
 });

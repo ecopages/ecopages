@@ -73,7 +73,8 @@ type ListedFile = { file: string; label: string; listedBy: string };
  *
  * @remarks
  * A file is followed through links only while they stay in the bundle's real folder, so a link to a sibling file is
- * reported without touching what it links to.
+ * reported without touching what it links to. A link target is followed one segment at a time from the real folder
+ * holding the link, as the system resolves it: a `..` after a linked folder climbs from where that link leads.
  */
 class Bundle {
 	readonly rootDir: string;
@@ -98,24 +99,34 @@ class Bundle {
 	resolve(file: string, label: string): string | undefined {
 		const realDir = this.real();
 		if (realDir === undefined) return undefined;
+		const outside = new Error(
+			`The production ${label} ${describe(this.rootDir, file)} links outside ${describe(this.rootDir, this.dir)}. Run \`ecopages build\` again.`,
+		);
 		const pending = path.relative(this.dir, file).split('/').filter(Boolean);
 		let resolved = realDir;
 		for (let links = 0; pending.length > 0;) {
-			const next = path.join(resolved, pending.shift()!);
+			const segment = pending.shift()!;
+			if (segment === '..') {
+				if (resolved === realDir) throw outside;
+				resolved = path.dirname(resolved);
+				continue;
+			}
+			const next = path.join(resolved, segment);
 			const stats = lstatOrUndefined(next);
 			if (!stats) return undefined;
 			if (!stats.isSymbolicLink) {
 				resolved = next;
 				continue;
 			}
-			const target = path.resolve(path.dirname(next), fileSystem.readlink(next));
-			if (!isPathInside(target, realDir) || ++links > MAX_LINKS) {
-				throw new Error(
-					`The production ${label} ${describe(this.rootDir, file)} links outside ${describe(this.rootDir, this.dir)}. Run \`ecopages build\` again.`,
-				);
+			if (++links > MAX_LINKS) throw outside;
+			const target = fileSystem.readlink(next);
+			if (path.isAbsolute(target)) {
+				if (!isPathInside(target, realDir)) throw outside;
+				pending.unshift(...path.relative(realDir, target).split('/').filter(Boolean));
+				resolved = realDir;
+			} else {
+				pending.unshift(...target.split('/').filter((part) => part !== '' && part !== '.'));
 			}
-			pending.unshift(...path.relative(realDir, target).split('/').filter(Boolean));
-			resolved = realDir;
 		}
 		return resolved;
 	}

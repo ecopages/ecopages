@@ -128,6 +128,16 @@ describe('resolveEcoConfigPath', () => {
 			).toBe(emittedPath);
 		});
 
+		it('takes the emitted config when createApp names a link to the config the graph was built from', () => {
+			fs.symlinkSync('eco.config.ts', path.join(tempDir, 'alias.config.ts'));
+			expect(
+				resolveEcoConfigPathFromServerBundle(
+					{ cwd: tempDir, configFile: 'alias.config.ts' },
+					{ dir: path.dirname(emittedPath), sourceConfig: fs.realpathSync(sourcePath) },
+				),
+			).toBe(emittedPath);
+		});
+
 		it("accepts the running graph's own emitted config as configFile", () => {
 			process.argv[1] = path.join(tempDir, 'server.js');
 			expect(

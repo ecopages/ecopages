@@ -4,12 +4,14 @@ import { path } from '@ecopages/file-system/path';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import {
+	collectEmittedTemplates,
 	productionModuleKey,
 	readProductionServerTemplates,
 	requireProductionServerModules,
 	writeProductionServerModulesManifest,
 } from './server-modules-manifest.ts';
 import { SourceKeys } from '../../utils/source-key.ts';
+import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 
 describe('productionModuleKey', () => {
 	const keys = new SourceKeys('/deploy');
@@ -53,6 +55,22 @@ describe('server-modules.json', () => {
 		expect(readProductionServerTemplates(outdir)).toEqual({
 			html: { filePath: 'src/includes/html.tsx', sourceKey: 'src/shell/frame.tsx' },
 		});
+	});
+
+	it('records no template for a candidate with no file, wherever its folder is', () => {
+		const rootDir = createRoot();
+		const outside = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-no-includes-')));
+		onTestFinished(() => rmSync(outside, { recursive: true, force: true }));
+		const appConfig = {
+			rootDir,
+			absolutePaths: {
+				htmlTemplatePath: path.join(outside, 'html.tsx'),
+				errorPageTemplatePaths: { 404: path.join(rootDir, 'src/pages/404.html') },
+			},
+			appRuntime: { sourceKeys: new SourceKeys(rootDir) },
+		} as unknown as EcoPagesAppConfig;
+
+		expect(collectEmittedTemplates(appConfig, { 'src/pages/index.html': 'index-html.json' })).toEqual({});
 	});
 
 	it.each([

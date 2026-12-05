@@ -118,17 +118,19 @@ export function namesConfigFile(configFile: string, cwd: string, config: string 
  * in-graph loaders pass, the source config it was built from, or a path of that config the build recorded.
  *
  * @remarks
- * The source config is compared as written, never by reading a file: it is a file of the build machine, which a
+ * The source config is first compared as written, without reading a file: it is a file of the build machine, which a
  * start must not read. The build records the path the CLI was given beside the real file
  * ({@link ServerGraph.sourceConfigAliases}), so a config reached through a link is named either way, in the build as
  * at start. The graph's own config is compared by real path, since the graph's folder is its real path and a start
- * may name it through a link to the build output, as `ecopages start` does for a `dist` that links elsewhere.
+ * may name it through a link to the build output, as `ecopages start` does for a `dist` that links elsewhere. Any
+ * other path is last compared by real path with the source config, so a second link to it is named too, as before the
+ * paths were recorded; that reads the source config only for a path no record names.
  */
 export function namesGraphConfig(named: string, cwd: string, graph: ServerGraph): boolean {
 	if (!graph.sourceConfig) return true;
 	const resolved = path.resolve(cwd, named);
 	if ([graph.sourceConfig, ...(graph.sourceConfigAliases ?? [])].includes(resolved)) return true;
-	return namesEmittedConfig(resolved, graph);
+	return namesEmittedConfig(resolved, graph) || namesConfigFile(resolved, cwd, graph.sourceConfig);
 }
 
 /** Whether the absolute path `file` is the `eco.config.mjs` of `graph`, reached directly or through a link. */

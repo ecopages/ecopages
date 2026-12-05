@@ -63,7 +63,10 @@ function isLazyClientScript(dep: AssetDefinition): boolean {
 	return dep.kind === 'script' && Boolean(dep.attributes?.['data-eco-lazy-key']);
 }
 
-/** The runs of stylesheets a sealed start warns about at most, once each, in one process. */
+/**
+ * The runs of stylesheets a sealed start warns about at most, once each, per {@link DependencyResolverService}: one per
+ * integration renderer, so a process with several integrations can log this many for each.
+ */
 export const MAX_UNRECORDED_LIST_WARNINGS = 64;
 
 export class DependencyResolverService {
@@ -290,8 +293,8 @@ export class DependencyResolverService {
 	 * stylesheet the build never processed does, gives no warning. Only a list with consecutive plain stylesheets could
 	 * have been bundled ({@link findConsecutivePlainStylesheets}, the check packaging makes), so any other list is served
 	 * as the build would have served it, and gives no warning. The warnings are told apart by those stylesheets, not by
-	 * the list, and stop after {@link MAX_UNRECORDED_LIST_WARNINGS}: a Dynamic Page can return a new list for each
-	 * request, and the process keeps every run it warned about.
+	 * the list, and stop after {@link MAX_UNRECORDED_LIST_WARNINGS} for this resolver: a Dynamic Page can return a new
+	 * list for each request, and the resolver keeps every run it warned about.
 	 */
 	private warnUnrecordedPackagedList(dependencies: AssetDefinition[]): void {
 		if (this.warnedPackagedLists.size >= MAX_UNRECORDED_LIST_WARNINGS) return;

@@ -75,6 +75,9 @@ export function readProductionServerTemplates(serverDir: string): Record<string,
 /**
  * The templates of `appConfig` that `modules` holds a compiled module for, by name
  * ({@link ServerModulesManifestFile.templates}).
+ *
+ * @remarks
+ * A candidate with no file emitted no module, and is not keyed: an optional template may name a folder no key reaches.
  */
 export function collectEmittedTemplates(
 	appConfig: EcoPagesAppConfig,
@@ -84,7 +87,7 @@ export function collectEmittedTemplates(
 	const { htmlTemplatePath, errorPageTemplatePaths } = appConfig.absolutePaths;
 	const templates: Record<string, RecordedTemplate> = {};
 	for (const [name, templatePath] of [['html', htmlTemplatePath], ...Object.entries(errorPageTemplatePaths ?? {})]) {
-		if (!templatePath) continue;
+		if (!templatePath || !fileSystem.exists(templatePath)) continue;
 		const sourceKey = sourceKeys.key(templatePath);
 		if (!(sourceKey in modules)) continue;
 		templates[name] = { filePath: toRootRelativePath(appConfig.rootDir, templatePath), sourceKey };

@@ -2,7 +2,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { findPublishablePackageDirs, readJsonFile } from './package-utils.ts';
+import { getPackages } from '@manypkg/get-packages';
+import { readJsonFile } from './package-utils.ts';
 
 /**
  * The npm dist-tag every canary publishes under. `latest` is never used.
@@ -199,21 +200,77 @@ export function findPublishCallProblems(calls: RecordedPublish[], packages: Cana
 	return problems;
 }
 
-function readPackages(packagesRoot: string): { dir: string; package: CanaryPackage }[] {
-	return findPublishablePackageDirs(packagesRoot)
-		.sort()
-		.map((dir) => {
+/**
+ * Lists the public workspace packages the way Changesets does, through `@manypkg/get-packages`, whatever folder they are in.
+ */
+async function readPackages(repoRoot: string): Promise<{ dir: string; package: CanaryPackage }[]> {
+	const { packages } = await getPackages(repoRoot);
+
+	return packages
+		.filter(({ packageJson }) => !packageJson.private)
+		.sort((a, b) => a.dir.localeCompare(b.dir))
+		.map(({ dir, packageJson }) => {
 			const distManifestPath = path.join(dir, 'dist', 'package.json');
 			return {
 				dir,
 				package: {
-					manifest: readJsonFile<CanaryManifest>(path.join(dir, 'package.json')),
+					manifest: packageJson as unknown as CanaryManifest,
 					distManifest: existsSync(distManifestPath)
 						? readJsonFile<CanaryManifest>(distManifestPath)
 						: undefined,
 				},
 			};
 		});
+}
+
+/**
+ * Looks up the latest published version of a package, or `undefined` when npm has never seen it.
+ */
+export type PublishedVersionLookup = (name: string) => Promise<string | undefined>;
+
+/**
+ * Reads the registry through `npm view`, which needs no credentials.
+ *
+ * @remarks
+ * A 404 means the package was never published. Any other failure throws, so a network error cannot read as "published".
+ */
+export const lookupPublishedVersion: PublishedVersionLookup = async (name) => {
+	const result = spawnSync('npm', ['view', name, 'version'], { encoding: 'utf8' });
+	if (result.status === 0) {
+		return result.stdout.trim();
+	}
+
+	if (result.stderr.includes('E404')) {
+		return undefined;
+	}
+
+	throw new Error(`npm view ${name} version failed:\n${result.stderr}`);
+};
+
+/**
+ * Lists the packages whose first publish would go through the canary path.
+ *
+ * @remarks
+ * A package with no published version has no npm trusted publisher yet, and a first publish under `canary` would leave
+ * it without a `latest`. The first publish has to be a release, so the check fails closed, and also when the registry
+ * cannot be read.
+ */
+export async function findUnpublishedProblems(names: string[], lookup: PublishedVersionLookup): Promise<string[]> {
+	const problems: string[] = [];
+
+	for (const name of names) {
+		try {
+			if ((await lookup(name)) === undefined) {
+				problems.push(`${name} has no published version; its first publish must be a release, not a canary`);
+			}
+		} catch (error) {
+			problems.push(
+				`could not check whether ${name} is published: ${error instanceof Error ? error.message : error}`,
+			);
+		}
+	}
+
+	return problems;
 }
 
 /**
@@ -282,9 +339,15 @@ function readFixedGroup(repoRoot: string): string[] {
 	return (config.fixed ?? []).flat();
 }
 
-function checkCommand(repoRoot: string): void {
-	const packages = readPackages(path.join(repoRoot, 'packages')).map(({ package: pkg }) => pkg);
-	const problems = findCanaryProblems(packages, readFixedGroup(repoRoot));
+async function checkCommand(repoRoot: string): Promise<void> {
+	const packages = (await readPackages(repoRoot)).map(({ package: pkg }) => pkg);
+	const problems = [
+		...findCanaryProblems(packages, readFixedGroup(repoRoot)),
+		...(await findUnpublishedProblems(
+			packages.map(({ manifest }) => manifest.name),
+			lookupPublishedVersion,
+		)),
+	];
 	if (problems.length > 0) {
 		throw new Error(`Refusing to publish a canary:\n- ${problems.join('\n- ')}`);
 	}
@@ -301,7 +364,7 @@ function checkCommand(repoRoot: string): void {
  * publish` runs against {@link fakePnpmSource}, and the real `pnpm publish` and `npm publish` run with `--dry-run`. `changeset version` calls the GitHub API
  * for the changelog, so `GITHUB_TOKEN` must be set (`GITHUB_TOKEN=$(gh auth token)` works locally).
  */
-function dryRunCommand(repoRoot: string): void {
+async function dryRunCommand(repoRoot: string): Promise<void> {
 	if (!process.env.GITHUB_TOKEN) {
 		throw new Error('Set GITHUB_TOKEN: changeset version reads pull request links from the GitHub API.');
 	}
@@ -319,8 +382,8 @@ function dryRunCommand(repoRoot: string): void {
 		run('node', ['scripts/build-npm-packages.ts', '--stamp-publish-directory'], { cwd: repoRoot });
 
 		console.log('3. check the versions and manifests');
-		checkCommand(repoRoot);
-		const packages = readPackages(path.join(repoRoot, 'packages'));
+		await checkCommand(repoRoot);
+		const packages = await readPackages(repoRoot);
 
 		console.log('4. changeset publish --tag canary --no-git-tag, against a stand-in pnpm');
 		const binDir = path.join(scratch, 'bin');
@@ -395,9 +458,9 @@ if (import.meta.main) {
 
 	try {
 		if (command === 'check') {
-			checkCommand(repoRoot);
+			await checkCommand(repoRoot);
 		} else if (command === 'dry-run') {
-			dryRunCommand(repoRoot);
+			await dryRunCommand(repoRoot);
 		} else {
 			throw new Error('Usage: node scripts/canary.ts <check|dry-run>');
 		}

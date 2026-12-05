@@ -8,6 +8,7 @@ import {
 	CANARY_TAG,
 	findCanaryProblems,
 	findPublishCallProblems,
+	findUnpublishedProblems,
 	parseNpmDryRun,
 	parsePnpmDryRun,
 	type CanaryManifest,
@@ -108,6 +109,25 @@ test('a workspace range, a publishConfig tag or a renamed dist package is refuse
 	const renamed = [canaryPackage('@ecopages/core', {}, { name: 'other' })];
 	assert.deepEqual(findCanaryProblems(renamed, ['@ecopages/core']), [
 		'@ecopages/core: dist/package.json is named other',
+	]);
+});
+
+test('a package with no published version is refused, so its first publish is a release', async () => {
+	const lookup = async (name: string) => (name === '@ecopages/new' ? undefined : '0.10.3');
+
+	assert.deepEqual(await findUnpublishedProblems(['@ecopages/core', '@ecopages/new'], lookup), [
+		'@ecopages/new has no published version; its first publish must be a release, not a canary',
+	]);
+	assert.deepEqual(await findUnpublishedProblems(['@ecopages/core'], lookup), []);
+});
+
+test('an unreadable registry fails the check closed instead of reading as published', async () => {
+	const lookup = async () => {
+		throw new Error('network down');
+	};
+
+	assert.deepEqual(await findUnpublishedProblems(['@ecopages/core'], lookup), [
+		'could not check whether @ecopages/core is published: network down',
 	]);
 });
 
@@ -281,7 +301,7 @@ test('publish.yml publishes canaries only from a push to next, behind CI, with p
 	);
 
 	const publish = jobBlock(workflow, 'publish');
-	assert.match(publish, /if: github\.ref_name != 'next'/);
+	assert.match(publish, /if: github\.ref == 'refs\/heads\/main'/);
 
 	const gate = jobBlock(workflow, 'canary-gate');
 	assert.match(gate, /if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/next'/);

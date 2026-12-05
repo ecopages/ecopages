@@ -20,6 +20,9 @@ importers:
       '@ecopages/scripts-injector':
         specifier: ^0.1.5
         version: 0.1.5(typescript@5.9.3)
+      '@manypkg/get-packages':
+        specifier: ^3.1.0
+        version: 3.1.0
       '@playwright/test':
         specifier: ^1.60.0
         version: 1.62.1

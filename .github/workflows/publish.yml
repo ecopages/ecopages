@@ -5,9 +5,10 @@ on:
         branches:
             - main
             # Production publishes from main only. To cut a prerelease train,
-            # uncomment the next line and set .changeset/config.json baseBranch
-            # to that branch (e.g. release/v0.3.0). Comment it again when the
-            # stable version has been merged to main.
+            # uncomment the next line, set .changeset/config.json baseBranch
+            # to that branch (e.g. release/v0.3.0) and widen the `if` of the
+            # publish job below. Undo all three when the stable version has
+            # been merged to main.
             # - release/v0.3.0
             # `next` publishes canaries only: see the canary-gate and canary jobs below.
             - next
@@ -16,7 +17,8 @@ on:
 jobs:
     publish:
         name: Publish
-        if: github.ref_name != 'next'
+        # Production publishes from main only. If a release/* line is uncommented under `on.push.branches`, widen this too.
+        if: github.ref == 'refs/heads/main'
         concurrency: ${{ github.workflow }}-${{ github.ref }}
         permissions:
             contents: write

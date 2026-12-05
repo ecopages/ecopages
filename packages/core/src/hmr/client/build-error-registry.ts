@@ -9,7 +9,8 @@ export type BuildErrorSnapshot = {
 	 *
 	 * @remarks
 	 * Call it synchronously from the listener. A listener that does not call it leaves the messages to core's
-	 * overlay, so the first listener to claim wins and the others still see every change.
+	 * overlay, so the first listener to claim wins and the others still see every change. A claim counts once the
+	 * listener returns: a listener that throws is logged and leaves the messages to the overlay.
 	 */
 	claim(): void;
 };
@@ -19,16 +20,31 @@ export type BuildErrorListener = (snapshot: BuildErrorSnapshot) => void;
 const messages = new Set<string>();
 const listeners = new Set<BuildErrorListener>();
 
+/**
+ * Gives every target the active messages and reports whether one claimed them.
+ *
+ * @remarks
+ * A listener that throws is logged and does not stop the others, the fallback overlay or the HMR message that
+ * reported the error. Its claim counts only when it returns, so a toolbar that claims and then fails leaves the
+ * messages to core's overlay.
+ */
 function notify(targets: Iterable<BuildErrorListener>): boolean {
 	let claimed = false;
-	const snapshot: BuildErrorSnapshot = {
-		messages: [...messages],
-		claim: () => {
-			claimed = true;
-		},
-	};
+	const active = [...messages];
 	for (const listener of [...targets]) {
-		listener(snapshot);
+		let claimedByListener = false;
+		try {
+			listener({
+				messages: active,
+				claim: () => {
+					claimedByListener = true;
+				},
+			});
+		} catch (error) {
+			console.error('[ecopages] A build error listener threw:', error);
+			claimedByListener = false;
+		}
+		claimed ||= claimedByListener;
 	}
 	return claimed;
 }

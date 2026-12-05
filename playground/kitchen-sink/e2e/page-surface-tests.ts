@@ -47,21 +47,54 @@ async function recordBaseline(page: Page): Promise<void> {
 	}, BASELINE_KEY);
 }
 
-async function readAddedNames(page: Page): Promise<SurfaceNames> {
-	return page.evaluate((key) => {
-		const baseline = JSON.parse(sessionStorage.getItem(key) ?? 'null') as SurfaceNames | null;
-		if (!baseline) throw new Error('The baseline init script did not run');
-		const isNamedElement = (name: string) =>
-			document.getElementById(name) !== null || document.getElementsByName(name).length > 0;
-		const added = (target: object, before: string[]) => {
-			const known = new Set(before);
-			return [
-				...Object.getOwnPropertyNames(target),
-				...Object.getOwnPropertySymbols(target).map((symbol) => String(symbol)),
-			].filter((name) => !known.has(name) && !isNamedElement(name));
-		};
-		return { window: added(window, baseline.window), document: added(document, baseline.document) };
-	}, BASELINE_KEY);
+/**
+ * Keys the runtime used to publish on `window` and that must stay absent, whatever they hold.
+ *
+ * @remarks
+ * Some of them name an element too, such as the Dev Toolbar's telemetry JSON, so the named-access filter must not
+ * hide them.
+ */
+const REMOVED_WINDOW_KEYS = [
+	'__ECO_PAGES__',
+	'__ECO_DEV_NAV_TELEMETRY__',
+	'__ECO_DEV_TOOLBAR_APPS__',
+	'__ecopages_browser_router__',
+] as const;
+
+/**
+ * Returns the names `window` and `document` gained since the baseline.
+ *
+ * @remarks
+ * A name that only exposes a DOM element by its id or name is dropped, the way the browser creates it, but only
+ * when the property holds that element (or the collection of elements with that name). A script that assigns another
+ * value to such a name still counts.
+ */
+export async function readAddedNames(page: Page): Promise<SurfaceNames> {
+	return page.evaluate(
+		({ key, removed }) => {
+			const baseline = JSON.parse(sessionStorage.getItem(key) ?? 'null') as SurfaceNames | null;
+			if (!baseline) throw new Error('The baseline init script did not run');
+			const isNamedElement = (target: object, name: string) => {
+				const value: unknown = Reflect.get(target, name);
+				const byId = document.getElementById(name);
+				if (byId !== null && value === byId) return true;
+				const byName = document.getElementsByName(name);
+				if (byName.length === 0) return false;
+				return value === byName[0] || (value instanceof HTMLCollection && value.length === byName.length);
+			};
+			const added = (target: object, before: string[]) => {
+				const known = new Set(before);
+				return [
+					...Object.getOwnPropertyNames(target),
+					...Object.getOwnPropertySymbols(target).map((symbol) => String(symbol)),
+				].filter((name) => !known.has(name) && !isNamedElement(target, name));
+			};
+			const windowNames = added(window, baseline.window);
+			const present = removed.filter((name) => Object.hasOwn(window, name) && !windowNames.includes(name));
+			return { window: [...windowNames, ...present], document: added(document, baseline.document) };
+		},
+		{ key: BASELINE_KEY, removed: [...REMOVED_WINDOW_KEYS] },
+	);
 }
 
 function isAllowed(name: string): boolean {

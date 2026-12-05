@@ -1,4 +1,5 @@
 import { contentHash } from '../utils/content-hash.ts';
+import { findPackageRoot, splitPackagePath, toPackagePath } from '../utils/package-path.ts';
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { collectBuildEntryInputPaths, collectBuildOutputImports, getBuildEntryOutput } from '../build/build-graph.ts';
@@ -68,6 +69,32 @@ function resolveBundleEntryPath(
 		: resolvePackageScriptEntry(appConfig, dependency.importPath);
 }
 
+function toRealPath(file: string): string {
+	return fileSystem.exists(file) ? fileSystem.realpath(file) : file;
+}
+
+/**
+ * Fails when two declarations that share a dependency key resolve to different installed copies of a package.
+ *
+ * @remarks
+ * A package script is keyed by `<name>@<version>/<path>`, so the key survives moving the project or another store
+ * layout, and two declarations of one version from two folders get one key. Building only the first would serve
+ * one copy where the second was declared. The development vendor graph and the browser build refuse the same
+ * condition for Ecopages packages, naming both package roots.
+ */
+function assertOneInstalledCopy(existing: string, declared: string): void {
+	const first = toRealPath(existing);
+	const second = toRealPath(declared);
+	if (first === second) return;
+	const packagePath = toPackagePath(first);
+	if (!packagePath || packagePath !== toPackagePath(second)) return;
+	const { subpath } = splitPackagePath(packagePath);
+	const identity = packagePath.slice(0, packagePath.length - subpath.length - 1);
+	throw new Error(
+		`[ecopages] Two installed copies of "${identity}" were found at "${findPackageRoot(first)}" and "${findPackageRoot(second)}". Align the installed versions so Browser Scripts resolve to one package root.`,
+	);
+}
+
 /**
  * The entries of one app-wide build, one per declared dependency key.
  *
@@ -97,6 +124,9 @@ class BuildEntries {
 		if (!isBundleableScript(dependency)) return;
 		const key = getDeclaredDependencyKey(dependency, this.appConfig.rootDir);
 		let entry = this.entriesByKey.get(key);
+		if (entry && dependency.source === 'node-module') {
+			assertOneInstalledCopy(entry.entrypoint, resolveBundleEntryPath(this.appConfig, dependency));
+		}
 		if (!entry) {
 			const entrypoint = resolveBundleEntryPath(this.appConfig, dependency);
 			assertAppBuildOptions(entrypoint, integrationName, dependency.bundleOptions);

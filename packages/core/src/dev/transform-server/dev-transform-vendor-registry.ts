@@ -47,7 +47,7 @@ const VENDOR_ENTRIES_FILE = 'dev-vendor-entries.json';
  * A file of another version is ignored, so a cache an older dev server wrote, with entries it should never have
  * recorded such as a Page's server-only imports, cannot seed failing builds on every start.
  */
-const VENDOR_ENTRIES_VERSION = 2;
+const VENDOR_ENTRIES_VERSION = 3;
 
 /** The bare subpaths of `@ecopages/core` that browser code imports, which core declares so generated modules reach them. */
 const CORE_BROWSER_SPECIFIERS = [
@@ -193,6 +193,9 @@ export class DevTransformVendorRegistry {
 	private readonly warnedPackageCopies = new Set<string>();
 	private packageRoots = new Map<string, string>();
 	private toolbarEntryPath: string | undefined;
+	private toolbarGraph: VendorGraph | undefined;
+	/** The package roots the last passing toolbar build reached; they are never merged into {@link packageRoots}. */
+	private toolbarRoots = new Map<string, string>();
 	private persistedContents?: string;
 	/** Identifies this registry's process, so a version from another dev process never equals one of this. */
 	private readonly instanceId = contentHash(`${process.pid}:${Date.now()}:${Math.random()}`, 8);
@@ -230,8 +233,11 @@ export class DevTransformVendorRegistry {
 			if (client) {
 				const resolveDir = resolveDirectory(client.resolveFrom);
 				const resolved = resolveBarePackageBrowserEntry(this.appConfig.rootDir, client.specifier, resolveDir);
-				if (resolved)
-					this.toolbarEntryPath = this.addEntry(client.specifier, resolveDir, resolved.path).entry.entryPath;
+				if (resolved) {
+					const { graph, entry } = this.addEntry(client.specifier, resolveDir, resolved.path);
+					this.toolbarEntryPath = entry.entryPath;
+					this.toolbarGraph = graph;
+				}
 			}
 		}
 	}
@@ -428,6 +434,7 @@ export class DevTransformVendorRegistry {
 		this.state.reset();
 		clearBarePackageResolverCaches();
 		this.packageRoots.clear();
+		this.toolbarRoots = new Map();
 		for (const graph of this.graphs.values()) {
 			graph.failed.clear();
 			const previous = [...graph.entries.values()];
@@ -607,6 +614,7 @@ export class DevTransformVendorRegistry {
 		}
 		try {
 			this.commitBuild(graph, build);
+			this.revalidateToolbar(graph);
 		} catch (error) {
 			appLogger.error(`[dev-transform] Vendor graph update failed: ${String(error)}`);
 		} finally {
@@ -631,6 +639,25 @@ export class DevTransformVendorRegistry {
 			this.onVendorGraphChange?.();
 		}
 		this.persistEntries();
+	}
+
+	/**
+	 * Rebuilds the toolbar's graph when `committed` accepted a package root that the toolbar's own build conflicts
+	 * with.
+	 *
+	 * @remarks
+	 * The two graphs build in parallel, so the toolbar can pass before the other graph accepts core's copy of a
+	 * package the toolbar holds its own copy of. The toolbar never establishes a root, so the rebuild checks it
+	 * against every accepted root again and turns it off.
+	 */
+	private revalidateToolbar(committed: VendorGraph): void {
+		const toolbarGraph = this.toolbarGraph;
+		if (!toolbarGraph || toolbarGraph === committed || toolbarGraph.running) return;
+		const conflicts = [...this.toolbarRoots].some(([name, root]) => {
+			const accepted = this.packageRoots.get(name);
+			return accepted !== undefined && accepted !== root;
+		});
+		if (conflicts) void this.scheduleBuild(toolbarGraph);
 	}
 
 	/**
@@ -751,11 +778,16 @@ export class DevTransformVendorRegistry {
 				if (first && first !== owner.root) {
 					const detail = `Two installed copies of "${owner.name}" were found at "${first}" and "${owner.root}". Align the installed versions so dev uses one package root.`;
 					duplicates.set(entryPath, new Error(formatVendorPrebundleError(specifier, detail)));
+					if (entryPath === this.toolbarEntryPath) this.toolbarRoots = new Map();
 					break;
 				}
 				entryRoots.set(owner.name, owner.root);
 			}
-			if (duplicates.has(entryPath) || entryPath === this.toolbarEntryPath) continue;
+			if (duplicates.has(entryPath)) continue;
+			if (entryPath === this.toolbarEntryPath) {
+				this.toolbarRoots = entryRoots;
+				continue;
+			}
 			for (const [name, root] of entryRoots) roots.set(name, root);
 		}
 		return { roots, duplicates };
@@ -1004,7 +1036,7 @@ export class DevTransformVendorRegistry {
 			version: VENDOR_ENTRIES_VERSION,
 			entries: [...this.graphs.values()].flatMap((graph) =>
 				[...graph.entries.values()]
-					.filter((entry) => !graph.failed.has(entry.entryPath))
+					.filter((entry) => !graph.failed.has(entry.entryPath) && entry.entryPath !== this.toolbarEntryPath)
 					.flatMap((entry) => entry.sources.map((source) => ({ ...source, conditions: graph.key }))),
 			),
 		};

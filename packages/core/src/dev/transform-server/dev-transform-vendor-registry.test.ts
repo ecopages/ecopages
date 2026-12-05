@@ -273,6 +273,71 @@ describe('DevTransformVendorRegistry', () => {
 		expect(registry.getEntryFailure(toolbarUrl)).toBeUndefined();
 	});
 
+	it("turns the toolbar off when the other graph later accepts core's copy of a package the toolbar holds its own copy of", async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-toolbar-other-graph');
+		const toolbar = path.join(modules, 'toolbar-fixture');
+		writePackage(
+			path.join(toolbar, 'node_modules', '@ecopages', 'scripts-injector'),
+			'@ecopages/scripts-injector',
+			{ type: 'module', exports: { './global': './global.js' } },
+			{ 'global.js': 'export const initGlobalInjector = () => () => undefined;' },
+		);
+		writePackage(
+			toolbar,
+			'toolbar-fixture',
+			{ type: 'module', exports: './index.js' },
+			{ 'index.js': "export { initGlobalInjector } from '@ecopages/scripts-injector/global';" },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, devToolbar: { package: 'toolbar-fixture' } });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const toolbarUrl = await registry.resolveVendorUrl('toolbar-fixture');
+		expect(registry.getEntryFailure(toolbarUrl)).toBeUndefined();
+
+		await registry.resolveVendorUrl('@ecopages/core/client');
+
+		await vi.waitFor(() => expect(registry.getEntryFailure(toolbarUrl)).toBeInstanceOf(Error), { timeout: 20_000 });
+		expect(String(registry.getEntryFailure(toolbarUrl))).toContain(
+			'Two installed copies of "@ecopages/scripts-injector"',
+		);
+	}, 30_000);
+
+	it('does not persist the toolbar, so a disabled or replaced toolbar is not seeded again', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-toolbar-persist');
+		const name = '@ecopages/nested-radiant';
+		const toolbar = path.join(modules, 'toolbar-fixture');
+		for (const [index, root] of [path.join(modules, name), path.join(toolbar, 'node_modules', name)].entries()) {
+			writePackage(
+				root,
+				name,
+				{ type: 'module', exports: './index.js' },
+				{ 'index.js': `export const copy = ${index + 1};` },
+			);
+		}
+		writePackage(
+			toolbar,
+			'toolbar-fixture',
+			{ type: 'module', exports: './index.js' },
+			{ 'index.js': `export { copy } from '${name}';` },
+		);
+		writePackage(
+			path.join(modules, 'app-entry'),
+			'app-entry',
+			{ type: 'module', exports: './index.js' },
+			{ 'index.js': `export { copy } from '${name}';` },
+		);
+		const withToolbar = await finalizeEcoPagesConfig({ rootDir, devToolbar: { package: 'toolbar-fixture' } });
+		const first = new DevTransformVendorRegistry({ appConfig: withToolbar });
+		await first.resolveVendorUrl('toolbar-fixture');
+		const entriesFile = path.join(withToolbar.absolutePaths.workDir, 'dev-vendor-entries.json');
+		expect(fs.readFileSync(entriesFile, 'utf8')).not.toContain('toolbar-fixture');
+
+		const without = await finalizeEcoPagesConfig({ rootDir });
+		const second = new DevTransformVendorRegistry({ appConfig: without });
+		const appUrl = await second.resolveVendorUrl('app-entry');
+
+		expect((await second.tryHandleVendorRequest(appUrl))?.status).toBe(200);
+	});
+
 	it('prebuilds the real Dev Toolbar as a module-first entry that imports the shared core client', async () => {
 		const { rootDir, modules } = createAppRoot('dev-transform-vendor-toolbar');
 		const scope = path.join(modules, '@ecopages');
@@ -989,7 +1054,7 @@ describe('DevTransformVendorRegistry', () => {
 		fs.writeFileSync(
 			path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json'),
 			JSON.stringify({
-				version: 2,
+				version: 3,
 				entries: [
 					{
 						specifier: 'ancestor-lib',
@@ -1699,7 +1764,7 @@ describe('DevTransformVendorRegistry', () => {
 		fs.writeFileSync(
 			path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json'),
 			JSON.stringify({
-				version: 2,
+				version: 3,
 				entries: [
 					{ specifier: 'removed-lib', resolveDir: rootDir, conditions: 'module-first' },
 					{ specifier: 'kept-lib', resolveDir: rootDir, conditions: 'module-first' },

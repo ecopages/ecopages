@@ -1,6 +1,18 @@
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
-import { parseSync } from 'oxc-parser';
+import {
+	parseSync,
+	type Argument,
+	type ArrayExpressionElement,
+	type CallExpression,
+	type Class,
+	type Declaration,
+	type Expression,
+	type NewExpression,
+	type ObjectExpression,
+	type Program,
+	type Statement,
+} from 'oxc-parser';
 
 export const REPO_ROOT = fileSystem.realpath(path.fromFileUrl(new URL('../../../../', import.meta.url)));
 
@@ -54,71 +66,73 @@ function listSourceFiles(directory: string): string[] {
 		.map((entry) => path.join(directory, entry.name));
 }
 
-type AstNode = { type: string; [key: string]: unknown };
-
 const PURE_CONSTRUCTORS = new Set(['Map', 'Set', 'WeakMap', 'WeakSet']);
-
-/** Nodes whose evaluation only produces a value. */
-const VALUE_NODE_TYPES = new Set(['Literal', 'Identifier', 'FunctionExpression', 'ArrowFunctionExpression']);
 
 const PURE_UNARY_OPERATORS = new Set(['!', '-', '+', 'void', 'typeof']);
 
-function isNode(value: unknown): value is AstNode {
-	return typeof value === 'object' && value !== null && typeof (value as { type?: unknown }).type === 'string';
-}
-
-function nodes(value: unknown): AstNode[] {
-	return Array.isArray(value) ? value.filter(isNode) : [];
-}
+/** Constructors whose `new` makes a value that nothing changes afterward. */
+const CONSTANT_CONSTRUCTORS = new Set(['RegExp']);
 
 /** What the checker knows of the module it reads: its text, and the names its top level binds. */
 type Scan = { source: string; locals: ReadonlySet<string> };
 
-function collectLocals(body: readonly AstNode[]): Set<string> {
+/** A node whose position in the source is known, as every parsed node is. */
+type Positioned = { start: number; end: number };
+
+function parseModule(file: string, source: string): Program {
+	const { errors, program } = parseSync(file, source, { sourceType: 'module' });
+	if (errors.length > 0) {
+		throw new Error(`${file} does not parse: ${errors.map((error) => error.message).join('; ')}`);
+	}
+	return program;
+}
+
+/** The declaration an `export` statement wraps, or the statement itself. */
+function unwrapExport(statement: Statement): Statement | Declaration {
+	return statement.type === 'ExportNamedDeclaration' && statement.declaration ? statement.declaration : statement;
+}
+
+function collectLocals(body: readonly Statement[]): Set<string> {
 	const locals = new Set<string>();
-	const add = (target: unknown) => {
-		if (isNode(target) && target.type === 'Identifier') locals.add(String(target.name));
-	};
 	for (const statement of body) {
-		const declaration =
-			statement.type === 'ExportNamedDeclaration' && isNode(statement.declaration)
-				? statement.declaration
-				: statement;
+		const declaration = unwrapExport(statement);
 		if (declaration.type === 'ImportDeclaration') {
-			for (const specifier of nodes(declaration.specifiers)) add(specifier.local);
+			for (const specifier of declaration.specifiers) locals.add(specifier.local.name);
 		} else if (declaration.type === 'VariableDeclaration') {
-			for (const declarator of nodes(declaration.declarations)) add(declarator.id);
-		} else if (declaration.type === 'FunctionDeclaration' || declaration.type === 'ClassDeclaration') {
-			add(declaration.id);
+			for (const declarator of declaration.declarations) {
+				if (declarator.id.type === 'Identifier') locals.add(declarator.id.name);
+			}
+		} else if (
+			(declaration.type === 'FunctionDeclaration' || declaration.type === 'ClassDeclaration') &&
+			declaration.id
+		) {
+			locals.add(declaration.id.name);
 		}
 	}
 	return locals;
 }
 
 /** A read of a property of a binding the module itself declares or imports, such as `React.Component`. */
-function isLocalMemberRead(value: unknown, scan: Scan): boolean {
+function isLocalMemberRead(value: Expression | null | undefined, scan: Scan): boolean {
 	return (
-		isNode(value) &&
-		value.type === 'MemberExpression' &&
-		value.computed !== true &&
-		isNode(value.object) &&
+		value?.type === 'MemberExpression' &&
+		!value.computed &&
 		value.object.type === 'Identifier' &&
-		scan.locals.has(String(value.object.name))
+		scan.locals.has(value.object.name)
 	);
 }
 
-function isPureClass(node: AstNode, scan: Scan): boolean {
-	const body = node.body;
+function isPureClass(node: Class, scan: Scan): boolean {
+	const superClass = node.superClass;
 	return (
-		(isPureInitializer(node.superClass, scan) || isLocalMemberRead(node.superClass, scan)) &&
-		isNode(body) &&
-		nodes(body.body).every(
+		(isPureInitializer(superClass, scan) || isLocalMemberRead(superClass, scan)) &&
+		node.body.body.every(
 			(member) =>
 				member.type !== 'StaticBlock' &&
-				(member.computed !== true || isPureInitializer(member.key, scan)) &&
-				(member.type !== 'PropertyDefinition' ||
-					member.static !== true ||
-					isPureInitializer(member.value, scan)),
+				(member.type === 'TSIndexSignature' ||
+					!member.computed ||
+					(member.key.type !== 'PrivateIdentifier' && isPureInitializer(member.key, scan))) &&
+				(member.type !== 'PropertyDefinition' || !member.static || isPureInitializer(member.value, scan)),
 		)
 	);
 }
@@ -126,13 +140,19 @@ function isPureClass(node: AstNode, scan: Scan): boolean {
 /**
  * The name a call goes through: `f`, `x.f` and the `(0, x.f)` the bundler writes for an imported function.
  */
-function calleeName(callee: unknown): string | undefined {
-	if (!isNode(callee)) return undefined;
-	if (callee.type === 'Identifier') return String(callee.name);
-	if (callee.type === 'MemberExpression' && isNode(callee.property)) return String(callee.property.name);
-	if (callee.type === 'ParenthesizedExpression') return calleeName(callee.expression);
-	if (callee.type === 'SequenceExpression') return calleeName(nodes(callee.expressions).at(-1));
-	return undefined;
+function calleeName(callee: Expression): string | undefined {
+	switch (callee.type) {
+		case 'Identifier':
+			return callee.name;
+		case 'MemberExpression':
+			return callee.property.type === 'Identifier' ? callee.property.name : undefined;
+		case 'ParenthesizedExpression':
+			return calleeName(callee.expression);
+		case 'SequenceExpression':
+			return calleeName(callee.expressions[callee.expressions.length - 1]!);
+		default:
+			return undefined;
+	}
 }
 
 /**
@@ -143,58 +163,45 @@ function calleeName(callee: unknown): string | undefined {
  * Evaluating it runs a CommonJS package's factory, which the browser does once per document whichever chunk asks.
  * Any other call that carries the annotation is still reported.
  */
-function isBundlerInterop(call: AstNode, scan: Scan): boolean {
-	const start = typeof call.start === 'number' ? call.start : 0;
-	if (!scan.source.slice(0, start).trimEnd().endsWith('@__PURE__ */')) return false;
-	const [factory, mode, ...rest] = nodes(call.arguments);
+function isBundlerInterop(call: CallExpression, scan: Scan): boolean {
+	if (!scan.source.slice(0, call.start).trimEnd().endsWith('@__PURE__ */')) return false;
+	const [factory, mode, ...rest] = call.arguments;
 	const isFactoryCall =
-		factory?.type === 'CallExpression' &&
-		isNode(factory.callee) &&
-		factory.callee.type === 'Identifier' &&
-		nodes(factory.arguments).length === 0;
+		factory?.type === 'CallExpression' && factory.callee.type === 'Identifier' && factory.arguments.length === 0;
 	const isInteropMode = mode === undefined || (mode.type === 'Literal' && mode.value === 1);
+	return call.callee.type === 'Identifier' && isFactoryCall && isInteropMode && rest.length === 0;
+}
+
+function allPure(list: ReadonlyArray<Argument | ArrayExpressionElement | Expression>, scan: Scan): boolean {
+	return list.every((node) => isPureInitializer(node, scan));
+}
+
+function isPureObject(value: ObjectExpression, scan: Scan): boolean {
+	return value.properties.every(
+		(property) => property.type === 'Property' && !property.computed && isPureInitializer(property.value, scan),
+	);
+}
+
+function isPureNew(value: NewExpression, scan: Scan): boolean {
 	return (
-		isNode(call.callee) && call.callee.type === 'Identifier' && isFactoryCall && isInteropMode && rest.length === 0
+		value.callee.type === 'Identifier' && PURE_CONSTRUCTORS.has(value.callee.name) && allPure(value.arguments, scan)
 	);
 }
 
-function allPure(list: unknown, scan: Scan): boolean {
-	return nodes(list).every((node) => isPureInitializer(node, scan));
-}
-
-function isPureObject(value: AstNode, scan: Scan): boolean {
-	return nodes(value.properties).every(
-		(property) =>
-			property.type === 'Property' && property.computed !== true && isPureInitializer(property.value, scan),
-	);
-}
-
-function isPureNew(value: AstNode, scan: Scan): boolean {
+function isPureSplit(value: CallExpression, scan: Scan): boolean {
 	const callee = value.callee;
 	return (
-		isNode(callee) &&
-		callee.type === 'Identifier' &&
-		PURE_CONSTRUCTORS.has(String(callee.name)) &&
-		allPure(value.arguments, scan)
-	);
-}
-
-function isPureSplit(value: AstNode, scan: Scan): boolean {
-	const callee = value.callee;
-	return (
-		isNode(callee) &&
 		callee.type === 'MemberExpression' &&
-		callee.computed !== true &&
-		isNode(callee.property) &&
+		!callee.computed &&
+		callee.property.type === 'Identifier' &&
 		callee.property.name === 'split' &&
-		isNode(callee.object) &&
 		(callee.object.type === 'Literal' || callee.object.type === 'TemplateLiteral') &&
 		isPureInitializer(callee.object, scan) &&
 		allPure(value.arguments, scan)
 	);
 }
 
-function isPureCall(value: AstNode, scan: Scan): boolean {
+function isPureCall(value: CallExpression, scan: Scan): boolean {
 	if (isBundlerInterop(value, scan)) return true;
 	if (calleeName(value.callee) === 'createContext') return allPure(value.arguments, scan);
 	return isPureSplit(value, scan);
@@ -203,17 +210,23 @@ function isPureCall(value: AstNode, scan: Scan): boolean {
 /**
  * Whether evaluating `value` can only create a value: it reads no global, calls nothing and registers nothing.
  */
-function isPureInitializer(value: unknown, scan: Scan): boolean {
+function isPureInitializer(
+	value: Argument | ArrayExpressionElement | Expression | null | undefined,
+	scan: Scan,
+): boolean {
 	if (value === null || value === undefined) return true;
-	if (!isNode(value)) return false;
-	if (VALUE_NODE_TYPES.has(value.type)) return true;
 	switch (value.type) {
+		case 'Literal':
+		case 'Identifier':
+		case 'FunctionExpression':
+		case 'ArrowFunctionExpression':
+			return true;
 		case 'TemplateLiteral':
 			return allPure(value.expressions, scan);
 		case 'ClassExpression':
 			return isPureClass(value, scan);
 		case 'UnaryExpression':
-			return PURE_UNARY_OPERATORS.has(String(value.operator)) && isPureInitializer(value.argument, scan);
+			return PURE_UNARY_OPERATORS.has(value.operator) && isPureInitializer(value.argument, scan);
 		case 'ArrayExpression':
 			return allPure(value.elements, scan);
 		case 'ObjectExpression':
@@ -227,7 +240,7 @@ function isPureInitializer(value: unknown, scan: Scan): boolean {
 	}
 }
 
-function isPureStatement(statement: AstNode, scan: Scan): boolean {
+function isPureStatement(statement: Statement | Declaration, scan: Scan): boolean {
 	switch (statement.type) {
 		case 'ImportDeclaration':
 		case 'FunctionDeclaration':
@@ -236,14 +249,15 @@ function isPureStatement(statement: AstNode, scan: Scan): boolean {
 		case 'ClassDeclaration':
 			return isPureClass(statement, scan);
 		case 'VariableDeclaration':
-			return nodes(statement.declarations).every((declarator) => isPureInitializer(declarator.init, scan));
+			return statement.declarations.every((declarator) => isPureInitializer(declarator.init, scan));
 		case 'ExportNamedDeclaration':
-			return !isNode(statement.declaration) || isPureStatement(statement.declaration, scan);
-		case 'ExportDefaultDeclaration':
-			return (
-				isNode(statement.declaration) &&
-				(isPureStatement(statement.declaration, scan) || isPureInitializer(statement.declaration, scan))
-			);
+			return !statement.declaration || isPureStatement(statement.declaration, scan);
+		case 'ExportDefaultDeclaration': {
+			const declaration = statement.declaration;
+			return declaration.type === 'FunctionDeclaration' || declaration.type === 'ClassDeclaration'
+				? isPureStatement(declaration, scan)
+				: isPureInitializer(declaration as Expression, scan);
+		}
 		default:
 			return false;
 	}
@@ -259,34 +273,29 @@ function isPureStatement(statement: AstNode, scan: Scan): boolean {
  * reads a member or registers a listener is reported, as is every statement that is not a declaration.
  */
 export function findTopLevelSideEffects(file: string, source: string): string[] {
-	const { errors, program } = parseSync(file, source, { sourceType: 'module' });
-	if (errors.length > 0) {
-		throw new Error(`${file} does not parse: ${errors.map((error) => error.message).join('; ')}`);
-	}
-	const body = program.body as unknown as Array<AstNode & { start: number; end: number }>;
+	const { body } = parseModule(file, source);
 	const scan: Scan = { source, locals: collectLocals(body) };
 	return body
 		.filter((statement) => !isPureStatement(statement, scan))
-		.map(({ start, end }) => source.slice(start, end));
+		.map((statement: Statement & Positioned) => source.slice(statement.start, statement.end));
 }
 
-/** Constructors whose `new` makes a value that nothing changes afterward. */
-const CONSTANT_CONSTRUCTORS = new Set(['RegExp']);
-
-function isStateValue(value: unknown): boolean {
-	if (!isNode(value)) return false;
-	if (value.type === 'ArrayExpression') return nodes(value.elements).length === 0;
-	if (value.type === 'ObjectExpression') {
-		const properties = nodes(value.properties);
-		return properties.length === 0 || properties.some((property) => isStateValue(property.value));
+function isStateValue(value: Expression | null | undefined): boolean {
+	switch (value?.type) {
+		case 'ArrayExpression':
+			return value.elements.length === 0;
+		case 'ObjectExpression':
+			return (
+				value.properties.length === 0 ||
+				value.properties.some(
+					(property) => property.type === 'Property' && isStateValue(property.value as Expression),
+				)
+			);
+		case 'NewExpression':
+			return !(value.callee.type === 'Identifier' && CONSTANT_CONSTRUCTORS.has(value.callee.name));
+		default:
+			return false;
 	}
-	if (value.type !== 'NewExpression') return false;
-	const callee = value.callee;
-	return !(isNode(callee) && CONSTANT_CONSTRUCTORS.has(String(callee.name)));
-}
-
-function declaresState(declarator: AstNode, kind: unknown): boolean {
-	return kind === 'let' || kind === 'var' || isStateValue(declarator.init);
 }
 
 /**
@@ -299,18 +308,14 @@ function declaresState(declarator: AstNode, kind: unknown): boolean {
  * so is a Browser Runtime module, even if nothing mutates the collection today.
  */
 export function hasTopLevelState(file: string, source: string): boolean {
-	const { errors, program } = parseSync(file, source, { sourceType: 'module' });
-	if (errors.length > 0) {
-		throw new Error(`${file} does not parse: ${errors.map((error) => error.message).join('; ')}`);
-	}
-	return (program.body as unknown as AstNode[]).some((statement) => {
-		const declaration =
-			statement.type === 'ExportNamedDeclaration' && isNode(statement.declaration)
-				? statement.declaration
-				: statement;
+	return parseModule(file, source).body.some((statement) => {
+		const declaration = unwrapExport(statement);
 		return (
 			declaration.type === 'VariableDeclaration' &&
-			nodes(declaration.declarations).some((declarator) => declaresState(declarator, declaration.kind))
+			declaration.declarations.some(
+				(declarator) =>
+					declaration.kind === 'let' || declaration.kind === 'var' || isStateValue(declarator.init),
+			)
 		);
 	});
 }

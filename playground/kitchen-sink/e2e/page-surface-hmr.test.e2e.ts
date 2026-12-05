@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '../../../e2e/app-fixture';
 import { HMR_MUTATION_ASSERT_TIMEOUT_MS } from './helpers';
-import { expectNoGlobalChannels, visitPageSurface } from './page-surface-tests';
+import { expectNoGlobalChannels, readAddedNames, visitPageSurface } from './page-surface-tests';
 
 const ISLAND_FILE = 'src/components/react-counter.react.tsx';
 
@@ -36,5 +36,19 @@ test.describe('Page surface in development @hmr', () => {
 		});
 
 		expectNoGlobalChannels(added);
+	});
+
+	test('reports a removed channel that a script reintroduces, though the toolbar has an element of that id', async ({
+		page,
+	}) => {
+		expectNoGlobalChannels(await visitPageSurface(page));
+		await expect(page.locator('#__ECO_DEV_NAV_TELEMETRY__')).toBeAttached();
+
+		await page.evaluate(() => {
+			Reflect.set(window, '__ECO_DEV_NAV_TELEMETRY__', { entries: [] });
+		});
+
+		const added = await readAddedNames(page);
+		expect(() => expectNoGlobalChannels(added)).toThrow();
 	});
 });

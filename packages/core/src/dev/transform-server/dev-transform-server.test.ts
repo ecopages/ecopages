@@ -60,6 +60,50 @@ describe('DevTransformServer', () => {
 		expect(json?.headers.get('Content-Type')).toBe('application/javascript');
 	});
 
+	it('answers a module whose compile moves the vendor graph with a reload, and serves it once the graph is stable', async () => {
+		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-graph-move')));
+		fs.writeFileSync(path.join(rootDir, 'package.json'), JSON.stringify({ name: 'app', type: 'module' }));
+		const lib = path.join(rootDir, 'node_modules', 'chunked-lib');
+		fs.mkdirSync(lib, { recursive: true });
+		fs.writeFileSync(
+			path.join(lib, 'package.json'),
+			JSON.stringify({
+				name: 'chunked-lib',
+				version: '1.0.0',
+				type: 'module',
+				exports: { '.': './index.js', './hooks': './hooks.js' },
+			}),
+		);
+		fs.writeFileSync(path.join(lib, 'shared.js'), "export const context = { marker: 'chunked-shared-code' };\n");
+		fs.writeFileSync(
+			path.join(lib, 'index.js'),
+			"import { context } from './shared.js';\nexport const providerContext = context;\n",
+		);
+		fs.writeFileSync(
+			path.join(lib, 'hooks.js'),
+			"import { context } from './shared.js';\nexport const hookContext = context;\n",
+		);
+		const first = path.join(rootDir, 'src/first.script.ts');
+		const second = path.join(rootDir, 'src/second.script.ts');
+		fileSystem.write(first, "export { providerContext } from 'chunked-lib';");
+		fileSystem.write(second, "export { hookContext } from 'chunked-lib/hooks';");
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const server = new DevTransformServer({ appConfig: config });
+		const get = async (file: string) =>
+			await (await server.tryHandleRequest(
+				new Request(`http://localhost${server.registerModule(file)}`),
+			))!.text();
+
+		expect(await get(first)).toContain('/assets/vendors/');
+		const moved = await get(second);
+
+		expect(moved).toContain('location.reload()');
+		expect(moved).not.toContain('/assets/vendors/');
+		const stable = await get(second);
+		expect(stable).toContain('/assets/vendors/');
+		expect(stable).not.toContain('location.reload()');
+	});
+
 	it('serves versioned JSON imports with the browser build’s default and named exports', async () => {
 		const rootDir = createTempRoot('dev-transform-json');
 		const script = path.join(rootDir, 'src/example.script.ts');

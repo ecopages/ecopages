@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BUILD_ERROR_OVERLAY_ID } from './build-error-overlay.ts';
 import { reportBuildError, resetBuildErrors } from './build-error-presentation.ts';
 import { type BuildErrorSnapshot, subscribeToBuildErrors } from './build-error-registry.ts';
@@ -51,6 +51,29 @@ describe('subscribeToBuildErrors', () => {
 			expect(overlay()).toBeNull();
 		} finally {
 			unsubscribe();
+		}
+	});
+
+	it('keeps notifying the other listeners, and shows the overlay, when a listener throws', () => {
+		const failure = new Error('listener failed');
+		const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		const seen: Array<readonly string[]> = [];
+		const unsubscribeThrower = subscribeToBuildErrors((snapshot) => {
+			snapshot.claim();
+			throw failure;
+		});
+		const unsubscribeObserver = subscribeToBuildErrors((snapshot) => seen.push(snapshot.messages));
+		try {
+			expect(() => reportBuildError('failure after a throwing listener')).not.toThrow();
+
+			expect(seen).toEqual([['failure after a throwing listener']]);
+			expect(overlay()?.textContent).toContain('failure after a throwing listener');
+			expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('build error listener'), failure);
+			expect(() => resetBuildErrors()).not.toThrow();
+		} finally {
+			unsubscribeThrower();
+			unsubscribeObserver();
+			consoleError.mockRestore();
 		}
 	});
 

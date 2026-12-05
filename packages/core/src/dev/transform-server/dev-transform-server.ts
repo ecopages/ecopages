@@ -47,6 +47,17 @@ export type DevTransformServerOptions = {
 };
 
 /**
+ * What a module request gets when compiling the module moved the vendor graph to a new version.
+ *
+ * @remarks
+ * The document that asked holds files of the earlier graph, and the compiled module would import files of the new
+ * one. A Browser Runtime module such as the router can have moved into a new chunk, so evaluating the module there
+ * would run a second copy of it. The commit also broadcasts `reload`, which waits for a pending navigation, so the
+ * module reloads the document itself. The compiled module stays cached for the documents of the new graph.
+ */
+const STALE_VENDOR_GRAPH_MODULE = "if (typeof location !== 'undefined') location.reload();\nexport {};\n";
+
+/**
  * Serves per-module browser ESM during `ecopages dev`.
  *
  * @remarks
@@ -319,13 +330,7 @@ export class DevTransformServer {
 			request.headers.get('If-None-Match'),
 		);
 		if (vendorResponse) {
-			if (vendorResponse.status === 500) {
-				if (!this.vendorRegistry.isToolbarEntryUrl(url.pathname)) {
-					this.recordFailure(url.pathname, await vendorResponse.clone().text());
-				}
-			} else {
-				this.failedSources.delete(url.pathname);
-			}
+			await this.recordVendorOutcome(url.pathname, vendorResponse);
 			return vendorResponse;
 		}
 
@@ -337,9 +342,13 @@ export class DevTransformServer {
 		const variant = url.searchParams.get('eco-variant') ?? undefined;
 		startupTrace.beginDevClientTransform();
 		const startedAt = performance.now();
+		const vendorGraphVersion = this.vendorRegistry.graphVersion;
 		try {
 			const entry = await this.materialize(sourcePath, variant);
 			this.failedSources.delete(path.resolve(sourcePath));
+			if (this.vendorRegistry.graphVersion !== vendorGraphVersion) {
+				return this.createJavaScriptResponse(STALE_VENDOR_GRAPH_MODULE);
+			}
 			if (isEcopagesEnvEnabled('ECOPAGES_STARTUP_TRACE')) {
 				appLogger.debug(
 					`[dev-transform] materialize path=${url.pathname} bytes=${entry.code.length} durationMs=${Math.round(performance.now() - startedAt)}`,
@@ -370,6 +379,20 @@ export class DevTransformServer {
 			});
 		} finally {
 			startupTrace.endDevClientTransform();
+		}
+	}
+
+	/**
+	 * Records a failed vendor response as a build error, and clears the record of one that succeeded.
+	 *
+	 * @remarks
+	 * The Dev Toolbar's failure is not recorded: the app builds without it, so no page shows a build error for it.
+	 */
+	private async recordVendorOutcome(pathname: string, response: Response): Promise<void> {
+		if (response.status !== 500) {
+			this.failedSources.delete(pathname);
+		} else if (!this.vendorRegistry.isToolbarEntryUrl(pathname)) {
+			this.recordFailure(pathname, await response.clone().text());
 		}
 	}
 

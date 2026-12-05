@@ -239,6 +239,36 @@ test('buildAppBrowserClient builds a script two Integrations declare once and re
 	assertHtmlModuleScriptUrls();
 });
 
+test('buildAppBrowserClient fails when two Integrations declare one package version from two installed folders', async () => {
+	const installs = [path.join(rootDir, 'node_modules'), path.join(rootDir, 'other', 'node_modules')].map(
+		(modules) => {
+			const packageDir = path.join(modules, 'dup-lib');
+			mkdirSync(path.join(packageDir, 'dist'), { recursive: true });
+			writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: 'dup-lib', version: '1.0.0' }));
+			const entry = path.join(packageDir, 'dist', 'widget.js');
+			writeFileSync(entry, 'export const widget = true;');
+			return {
+				kind: 'script' as const,
+				source: 'node-module' as const,
+				importPath: path.fromNative(realpathSync(entry)),
+				bundle: true,
+				position: 'head' as const,
+			};
+		},
+	);
+	const appConfig = createTestAppConfig(rootDir);
+	const plans = [
+		createPlan(appConfig, 'ecopages-jsx', [], [required(installs[0])]),
+		createPlan(appConfig, 'lit', [], [required(installs[1])]),
+	];
+
+	await assert.rejects(
+		() => buildAppBrowserClient(appConfig, plans),
+		/Two installed copies of "dup-lib@1\.0\.0" were found at .*node_modules.*other.*node_modules/su,
+	);
+	assert.equal(bundleGroupedEntries.mock.calls.length, 0);
+});
+
 test('buildAppBrowserClient passes the stylesheets every planned Page delivers to the build', async () => {
 	const appConfig = createTestAppConfig(rootDir);
 	const card = path.join(rootDir, 'src', 'card.module.css');

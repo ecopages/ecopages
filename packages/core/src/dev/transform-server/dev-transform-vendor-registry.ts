@@ -122,6 +122,8 @@ type VendorGraph = {
 	entries: Map<string, VendorEntry>;
 	/** Entries that failed alone in this generation; they stay out of later builds until {@link DevTransformVendorRegistry.invalidateAll}. */
 	failed: Map<string, Error>;
+	/** When each entry of {@link VendorGraph.failed} was recorded, by the registry's clock. */
+	failedAt: Map<string, number>;
 	/** The last committed build; after {@link DevTransformVendorRegistry.invalidateAll} it only backs a failed rebuild. */
 	current?: VendorGraphBuild;
 	scheduled?: ScheduledVendorGraphBuild;
@@ -204,6 +206,8 @@ export class DevTransformVendorRegistry {
 	private readonly now: () => number;
 	private readonly graphs = new Map<VendorGraphKey, VendorGraph>();
 	private readonly entriesByUrl = new Map<string, { graph: VendorGraph; entry: VendorEntry }>();
+	/** The URL of every entry this registry made, held now or not; see {@link isRetiredEntryUrl}. */
+	private readonly mintedEntryUrls = new Set<string>();
 	private readonly state: DevState;
 	private readonly warnedPackageCopies = new Set<string>();
 	private packageRoots = new Map<string, string>();
@@ -307,6 +311,7 @@ export class DevTransformVendorRegistry {
 		for (let round = 0; round < VENDOR_RESOLVE_ROUNDS; round += 1) {
 			const entryPath = this.resolvePackageEntry(specifier, resolveDir);
 			const { graph, entry } = this.addEntry(specifier, resolveDir, entryPath);
+			this.releaseDueFailure(graph, entry.entryPath);
 			const build = await this.waitForBuildContaining(graph, entry.entryPath);
 			if (this.resolvePackageEntry(specifier, resolveDir) !== entryPath) continue;
 			const error = build.errors.get(entry.entryPath);
@@ -333,17 +338,20 @@ export class DevTransformVendorRegistry {
 		ifNoneMatch?: string | null,
 		requestedVersion?: string | null,
 	): Promise<Response | null> {
-		if (!pathname.startsWith(`/${RESOLVED_ASSETS_VENDORS_DIR}/`)) {
+		if (!this.isVendorRequestPath(pathname)) {
 			return null;
 		}
 
-		const version = this.graphVersion;
-		if (requestedVersion != null && requestedVersion !== version) {
+		if (requestedVersion != null && requestedVersion !== this.graphVersion) {
 			return createOutdatedGraphResponse();
 		}
 
-		const response = await this.serveVendorOutput(pathname, ifNoneMatch);
-		return response && this.graphVersion !== version ? createOutdatedGraphResponse() : response;
+		return this.serveVendorOutput(pathname, ifNoneMatch);
+	}
+
+	/** Whether `pathname` is under the vendor directory, whether or not a build holds a file at it. */
+	isVendorRequestPath(pathname: string): boolean {
+		return pathname.startsWith(`/${RESOLVED_ASSETS_VENDORS_DIR}/`);
 	}
 
 	/**
@@ -415,6 +423,18 @@ export class DevTransformVendorRegistry {
 
 	private hasBuiltOutput(url: string): boolean {
 		return [...this.graphs.values()].some((graph) => graph.current?.outputs.has(url));
+	}
+
+	/**
+	 * Whether `url` is the URL of an entry this registry made that it no longer holds, such as the entry of a package an
+	 * install moved to another file.
+	 *
+	 * @remarks
+	 * A file under the vendor directory that no entry named, such as a script an Integration bundled in the `dist`
+	 * output, is not retired: the registry never served it.
+	 */
+	isRetiredEntryUrl(url: string): boolean {
+		return this.mintedEntryUrls.has(url) && !this.entriesByUrl.has(url);
 	}
 
 	isToolbarEntryUrl(url: string): boolean {
@@ -516,6 +536,7 @@ export class DevTransformVendorRegistry {
 		const toolbarEntryPath = this.toolbarEntryPath;
 		for (const graph of this.graphs.values()) {
 			graph.failed.clear();
+			graph.failedAt.clear();
 			const previous = [...graph.entries.values()].filter((entry) => entry.entryPath !== toolbarEntryPath);
 			for (const entry of graph.entries.values()) {
 				if (entry.entryPath === toolbarEntryPath) this.entriesByUrl.delete(entry.url);
@@ -540,6 +561,7 @@ export class DevTransformVendorRegistry {
 					entry.sources = sources;
 					graph.entries.set(entry.entryPath, entry);
 					this.entriesByUrl.set(entry.url, { graph, entry });
+					this.mintedEntryUrls.add(entry.url);
 				}
 			}
 		}
@@ -577,6 +599,7 @@ export class DevTransformVendorRegistry {
 		};
 		graph.entries.set(entryPath, entry);
 		this.entriesByUrl.set(entry.url, { graph, entry });
+		this.mintedEntryUrls.add(entry.url);
 		if (!publishedEcopagesPackageIdentityOf(entryPath)) this.warnOnDuplicatePackageCopies(specifier);
 		return { graph, entry };
 	}
@@ -625,7 +648,7 @@ export class DevTransformVendorRegistry {
 
 	private waitForBuildContaining(graph: VendorGraph, entryPath: string): Promise<VendorGraphBuild> {
 		const current = this.currentBuild(graph);
-		if (current?.entryPaths.has(entryPath) && !this.isRetryDue(current, entryPath)) {
+		if (current?.entryPaths.has(entryPath) && !this.isRetryDue(graph, current, entryPath)) {
 			return Promise.resolve(current);
 		}
 		const running = graph.running;
@@ -716,6 +739,7 @@ export class DevTransformVendorRegistry {
 		const previous = graph.current;
 		graph.current = build;
 		for (const [entryPath, error] of build.failed) {
+			if (!graph.failed.has(entryPath)) graph.failedAt.set(entryPath, this.now());
 			graph.failed.set(entryPath, error);
 		}
 		const changed = [...(previous?.outputs ?? [])].some(([url, content]) => build.outputs.get(url) !== content);
@@ -1093,7 +1117,8 @@ export class DevTransformVendorRegistry {
 				return { graph, url };
 			}
 			const entryPath = known?.graph === graph ? known.entry.entryPath : undefined;
-			const error = entryPath && !this.isRetryDue(build, entryPath) ? build.errors.get(entryPath) : undefined;
+			const error =
+				entryPath && !this.isRetryDue(graph, build, entryPath) ? build.errors.get(entryPath) : undefined;
 			if (error) {
 				return { error };
 			}
@@ -1101,14 +1126,32 @@ export class DevTransformVendorRegistry {
 		return null;
 	}
 
-	/** Whether a request for an entry with no output in a build that failed as a whole should build the graph again. */
-	private isRetryDue(build: VendorGraphBuild, entryPath: string): boolean {
-		return (
-			build.failedAt !== undefined &&
-			this.now() - build.failedAt >= VENDOR_GRAPH_RETRY_BACKOFF_MS &&
-			build.errors.has(entryPath) &&
-			!build.failed.has(entryPath)
-		);
+	/**
+	 * Whether a request for an entry with no output in `build` should build the graph again.
+	 *
+	 * @remarks
+	 * An entry that failed with the whole graph is retried once the cooldown has passed. An entry that failed alone
+	 * stays out of the builds of the generation, so that one broken package does not cost every build its isolation,
+	 * until {@link releaseDueFailure} lets it back in: the retry is then due, and the next build holds the entry again.
+	 */
+	private isRetryDue(graph: VendorGraph, build: VendorGraphBuild, entryPath: string): boolean {
+		if (!build.errors.has(entryPath)) return false;
+		if (build.failed.has(entryPath)) return !graph.failed.has(entryPath);
+		return build.failedAt !== undefined && this.now() - build.failedAt >= VENDOR_GRAPH_RETRY_BACKOFF_MS;
+	}
+
+	/**
+	 * Lets an entry that failed alone into the next build of its graph once the cooldown has passed.
+	 *
+	 * @remarks
+	 * A resolution of the entry calls it, so the retry follows a request for the entry, as that of a graph that failed
+	 * as a whole does, and never runs on its own.
+	 */
+	private releaseDueFailure(graph: VendorGraph, entryPath: string): void {
+		const failedAt = graph.failedAt.get(entryPath);
+		if (failedAt === undefined || this.now() - failedAt < VENDOR_GRAPH_RETRY_BACKOFF_MS) return;
+		graph.failed.delete(entryPath);
+		graph.failedAt.delete(entryPath);
 	}
 
 	/** The generation builds of the current state belong to: that of the dev state's last reset. */
@@ -1256,7 +1299,15 @@ export function resolveImporterDir(importer: string): string {
 }
 
 function createVendorGraph(key: VendorGraphKey, conditions: readonly string[]): VendorGraph {
-	return { key, conditions, entries: new Map(), failed: new Map(), queue: Promise.resolve(), served: new Map() };
+	return {
+		key,
+		conditions,
+		entries: new Map(),
+		failed: new Map(),
+		failedAt: new Map(),
+		queue: Promise.resolve(),
+		served: new Map(),
+	};
 }
 
 function isPersistedVendorEntries(value: unknown): value is PersistedVendorEntries {

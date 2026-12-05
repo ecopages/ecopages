@@ -11,7 +11,7 @@ import { clearProjectModuleResolverCaches } from '../../plugins/tsconfig-import-
 import { collectImportSites } from './dev-transform-import-rewriter.ts';
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
 import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
-import { createOutdatedGraphResponse } from './dev-transform-vendor-response.ts';
+import { createOutdatedGraphResponse, createOutdatedModuleResponse } from './dev-transform-vendor-response.ts';
 import { DevTransformInstallStamp } from './dev-transform-install-stamp.ts';
 import { getStylesheetKinds, type StylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
 import { RESOLVED_ASSETS_DIR } from '../../constants.ts';
@@ -21,7 +21,7 @@ import {
 	DEV_BUILD_VERSION_URL,
 	DEV_RECOVERY_SCRIPT_URL,
 } from '../../hmr/dev-recovery-script.ts';
-import { GRAPH_VERSION_PARAM } from '../../hmr/hmr-asset-paths.ts';
+import { GRAPH_VERSION_PARAM, MODULE_VERSION_PARAM } from '../../hmr/hmr-asset-paths.ts';
 import { compileStylesheetModule } from '../../assets/asset-processing-service/processors/stylesheet/stylesheet-module.ts';
 import { resolveWorkspacePackageWatchRoots } from '../../watchers/workspace-package-watch-roots.ts';
 import { resolveDevTransformModuleSourcePath, resolveDevTransformModuleUrl } from './dev-transform-url.ts';
@@ -205,6 +205,7 @@ export class DevTransformServer {
 	 * of rounds the last crawl is returned; the module requests that follow crawl again.
 	 */
 	async ensureBrowserGraph(modules: readonly BrowserModuleRef[]): Promise<BrowserGraphCrawl> {
+		this.invalidateOnInstall();
 		for (let round = 1; ; round += 1) {
 			const crawl = await this.graph.crawl(modules);
 			await this.vendorRegistry.buildEntrySources(crawl.entrySources);
@@ -239,6 +240,7 @@ export class DevTransformServer {
 		code: string,
 		importerPath: string,
 	): Promise<{ code: string; dependencies: string[] }> {
+		this.invalidateOnInstall();
 		const targets = readBrowserImports(code, importerPath, this.appConfig.rootDir).imports.flatMap(({ target }) =>
 			target?.kind === 'module' ? [{ path: target.path, variant: target.variant }] : [],
 		);
@@ -300,9 +302,35 @@ export class DevTransformServer {
 		return version === undefined ? undefined : versionedDevTransformModuleUrl(pathname, version, variant);
 	}
 
+	/**
+	 * The URL of {@link getModuleUrl} after the module's closure is crawled again, so the version it names comes from
+	 * the module's edges as they are now and not from the last time something read them.
+	 *
+	 * @remarks
+	 * An edit can add an import, which can close a cycle; a URL minted from the old edges would name a version the
+	 * module no longer has, and the importers would import it at another.
+	 */
+	async getCurrentModuleUrl(url: string): Promise<string | undefined> {
+		const parsed = URL.parse(url, 'http://localhost');
+		if (parsed === null) return undefined;
+		const sourcePath =
+			this.urlToSource.get(parsed.pathname) ?? this.resolveSourcePathFromModuleUrl(parsed.pathname);
+		if (sourcePath && !this.stylesheetKinds.isStylesheet(sourcePath)) {
+			await this.ensureBrowserGraph([
+				{ path: path.resolve(sourcePath), variant: parsed.searchParams.get('eco-variant') ?? undefined },
+			]);
+		}
+		return this.getModuleUrl(url);
+	}
+
 	/** The version of the vendor files a page rendered now loads; see {@link DevTransformVendorRegistry.graphVersion}. */
 	getVendorGraphVersion(): string {
 		return this.vendorRegistry.graphVersion;
+	}
+
+	/** Whether `pathname` was the URL of a vendor entry that an install moved; see {@link DevTransformVendorRegistry.isRetiredEntryUrl}. */
+	isRetiredVendorEntryUrl(pathname: string): boolean {
+		return this.vendorRegistry.isRetiredEntryUrl(pathname);
 	}
 
 	/** Whether `pathname` is the URL of a vendor file, an entry or a chunk. */
@@ -389,9 +417,22 @@ export class DevTransformServer {
 	}
 
 	/**
+	 * Invalidates every compiled module and vendor graph when packages were installed since the last check, so an
+	 * install during the session takes effect without a restart.
+	 *
 	 * @remarks
-	 * An asset request first checks whether packages were installed since the last one, and if so invalidates
-	 * every compiled module and vendor graph, so an install during the session takes effect without a restart.
+	 * An asset request, a crawl a render starts and a resolution of an import for the HTML all check, so a document
+	 * that resolves its runtimes after a fix sees the install it needs without a request for an asset in between.
+	 */
+	private invalidateOnInstall(): void {
+		if (!this.installStamp.changed()) return;
+		appLogger.info('[dev-transform] Installed packages changed; rebuilding browser modules and vendors');
+		this.invalidateAll();
+	}
+
+	/**
+	 * @remarks
+	 * An asset request first checks whether packages were installed since the last one; see {@link invalidateOnInstall}.
 	 */
 	async tryHandleRequest(request: Request): Promise<Response | null> {
 		const url = new URL(request.url);
@@ -401,20 +442,11 @@ export class DevTransformServer {
 		if (url.pathname === DEV_BUILD_VERSION_URL) {
 			return this.createNoStoreResponse(this.vendorRegistry.graphVersion, 'text/plain');
 		}
-		if (url.pathname.startsWith(`/${RESOLVED_ASSETS_DIR}/`) && this.installStamp.changed()) {
-			appLogger.info('[dev-transform] Installed packages changed; rebuilding browser modules and vendors');
-			this.invalidateAll();
-		}
+		if (url.pathname.startsWith(`/${RESOLVED_ASSETS_DIR}/`)) this.invalidateOnInstall();
 
 		const requestedVersion = url.searchParams.get(GRAPH_VERSION_PARAM);
-		const vendorResponse = await this.vendorRegistry.tryHandleVendorRequest(
-			url.pathname,
-			request.headers.get('If-None-Match'),
-			requestedVersion,
-		);
-		if (vendorResponse) {
-			await this.recordVendorOutcome(url.pathname, vendorResponse);
-			return vendorResponse;
+		if (this.vendorRegistry.isVendorRequestPath(url.pathname)) {
+			return this.serveVendor(url.pathname, request.headers.get('If-None-Match'), requestedVersion);
 		}
 
 		if (!url.pathname.startsWith(`${DEV_TRANSFORM_URL_PREFIX}/`)) return null;
@@ -423,6 +455,37 @@ export class DevTransformServer {
 		const sourcePath = this.urlToSource.get(url.pathname) ?? this.resolveSourcePathFromModuleUrl(url.pathname);
 		if (!sourcePath) return null;
 		return this.serveModule(url, sourcePath, version);
+	}
+
+	/**
+	 * Answers a request for a vendor file, or `null` when no build holds it, as of the vendor graph version it was
+	 * taken at.
+	 *
+	 * @remarks
+	 * The version is checked once more after everything the request awaited, a build it waited for, a lookup that
+	 * found nothing, the body of an error, and immediately before the outcome is recorded and the response chosen.
+	 * A request that finds the graph moved gets the refusal of the new graph, not a miss that falls through to
+	 * routing and not an error that no longer describes a file of the graph.
+	 *
+	 * Only `200` and `304` clear a recorded failure: a `409` refuses a request of an earlier graph and says nothing of
+	 * the entry, so a stale page cannot clear an error a toolbar that connects later should still show. The Dev
+	 * Toolbar's failure is not recorded, because the app builds without it and no page shows a build error for it.
+	 */
+	private async serveVendor(
+		pathname: string,
+		ifNoneMatch: string | null,
+		requestedVersion: string | null,
+	): Promise<Response | null> {
+		const version = this.vendorRegistry.graphVersion;
+		const response = await this.vendorRegistry.tryHandleVendorRequest(pathname, ifNoneMatch, requestedVersion);
+		const failure = response?.status === 500 ? await response.clone().text() : undefined;
+		if (this.vendorRegistry.graphVersion !== version) return createOutdatedGraphResponse();
+		if (response?.status === 200 || response?.status === 304) {
+			this.failedSources.delete(pathname);
+		} else if (failure !== undefined && !this.vendorRegistry.isToolbarEntryUrl(pathname)) {
+			this.recordFailure(pathname, failure);
+		}
+		return response;
 	}
 
 	/**
@@ -441,10 +504,28 @@ export class DevTransformServer {
 		try {
 			const outcome = await this.materialize(sourcePath, variant, version);
 			if (this.vendorRegistry.graphVersion !== version) return createOutdatedGraphResponse();
+			if (this.namesOutdatedModuleVersion(url, sourcePath, variant)) return createOutdatedModuleResponse();
 			return this.publish(outcome, { sourcePath, variant, version, pathname: url.pathname, startedAt });
 		} finally {
 			startupTrace.endDevClientTransform();
 		}
+	}
+
+	/**
+	 * Whether the URL asks for a version of the module other than the one it has now.
+	 *
+	 * @remarks
+	 * A URL names one module state, and the browser keeps one instance per URL. Bytes are written for the module's
+	 * current version, so serving them at an earlier one would let a module of a cycle evaluate under two URLs:
+	 * the held request imports the current version of its importers, and they import it at the current one. The
+	 * request is refused instead, after everything it awaited and before any effect, whatever it found. A module
+	 * the index holds no version for, such as one whose compile failed, names none to compare.
+	 */
+	private namesOutdatedModuleVersion(url: URL, sourcePath: string, variant: string | undefined): boolean {
+		const requested = url.searchParams.get(MODULE_VERSION_PARAM);
+		if (requested === null) return false;
+		const current = this.moduleVersion(sourcePath, variant);
+		return current !== undefined && current !== requested;
 	}
 
 	/** Applies the effects of `outcome` and builds its response; the caller has checked the snapshot is current. */
@@ -484,23 +565,6 @@ export class DevTransformServer {
 			status: 500,
 			headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store, must-revalidate' },
 		});
-	}
-
-	/**
-	 * Records a failed vendor response as a build error, and clears the record of one that succeeded.
-	 *
-	 * @remarks
-	 * Only `200` and `304` count as success: a `409` refuses a request of an earlier graph and says nothing of the
-	 * entry, so a stale page cannot clear an error a toolbar that connects later should still show.
-	 *
-	 * The Dev Toolbar's failure is not recorded: the app builds without it, so no page shows a build error for it.
-	 */
-	private async recordVendorOutcome(pathname: string, response: Response): Promise<void> {
-		if (response.status === 200 || response.status === 304) {
-			this.failedSources.delete(pathname);
-		} else if (response.status === 500 && !this.vendorRegistry.isToolbarEntryUrl(pathname)) {
-			this.recordFailure(pathname, await response.clone().text());
-		}
 	}
 
 	private recordFailure(source: string, message: string): void {

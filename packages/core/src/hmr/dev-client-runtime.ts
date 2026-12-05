@@ -1,6 +1,10 @@
 import { BROWSER_BUILD_META } from '../client/navigation-attributes.ts';
 import { DEV_INJECTED_ATTRIBUTE, DEV_RECOVERY_SCRIPT_URL } from './dev-recovery-script.ts';
-import { stampGraphVersionUrls } from './graph-version-urls.ts';
+import { findElements, parseHtml, type HtmlNode } from '../html/html-source-parser.ts';
+import { stampGraphVersionUrls, type StampOptions } from './graph-version-urls.ts';
+
+/** How many times the runtimes are resolved again while the vendor graph moves under them. */
+const SNAPSHOT_ROUNDS = 4;
 
 /** The Browser Runtimes a document loads and the vendor graph version they are served at, taken together. */
 export type DevRuntimes = {
@@ -10,15 +14,44 @@ export type DevRuntimes = {
 	urls: readonly string[];
 };
 
-/** The meta element the injector writes, as an element: text that only names the attribute does not match. */
-const INJECTED_META = new RegExp(`<meta\\b[^>]*\\s${DEV_INJECTED_ATTRIBUTE}(?=[\\s/>=])[^>]*>`, 'iu');
+/**
+ * The error of a document that names a vendor file no vendor build holds, which the render that wrote the document
+ * has to be run again to replace.
+ *
+ * @remarks
+ * A render resolves the vendor URLs of its scripts, and an install between that and the injection can move an entry
+ * to a URL the document does not name. The injector stamps the version the runtimes were resolved at, so a document
+ * that kept the old URL would carry the current version beside a script the server refuses.
+ */
+export class RetiredVendorUrlError extends Error {
+	readonly urls: readonly string[];
 
-function insertDevClientScripts(html: string, scripts: string): string {
-	const headStart = /<head(?:\s[^>]*)?>/i;
-	if (headStart.test(html)) {
-		return html.replace(headStart, (head) => `${head}${scripts}`);
+	constructor(urls: readonly string[]) {
+		super(
+			`The document loads ${[...new Set(urls)].join(', ')} from the vendor graph, which no longer holds ${urls.length === 1 ? 'it' : 'them'}.`,
+		);
+		this.name = 'RetiredVendorUrlError';
+		this.urls = urls;
 	}
-	return html.replace(/<\/html>/i, `${scripts}</html>`);
+}
+
+/** The dev document marker: a `<meta>` element that carries the attribute, not text that names it. */
+function isDevDocument(nodes: readonly HtmlNode[]): boolean {
+	return (
+		findElements(
+			nodes,
+			(element) =>
+				element.tagName === 'meta' &&
+				element.attributes.some((attribute) => attribute.name === DEV_INJECTED_ATTRIBUTE),
+		).length > 0
+	);
+}
+
+function insertDevClientScripts(html: string, nodes: readonly HtmlNode[], scripts: string): string {
+	const [head] = findElements(nodes, (element) => element.tagName === 'head');
+	const [root] = findElements(nodes, (element) => element.tagName === 'html');
+	const at = head?.startTagEnd ?? (root && root.contentEnd < root.end ? root.contentEnd : undefined);
+	return at === undefined ? html : `${html.slice(0, at)}${scripts}${html.slice(at)}`;
 }
 
 /**
@@ -46,10 +79,9 @@ export async function injectDevClientRuntimes(
 	response: Response,
 	options: {
 		resolveRuntimes: () => Promise<DevRuntimes | undefined>;
-		isVendorOutput: (pathname: string) => boolean;
-		/** The URL a dev module is imported at now; see {@link stampGraphVersionUrls}. */
-		moduleUrl?: (url: string) => string | undefined;
-	},
+		/** The vendor graph version now, read synchronously; the runtimes are resolved again while it moved since. */
+		currentVersion: () => string;
+	} & StampOptions,
 ): Promise<Response> {
 	if (response.body === null) return response;
 
@@ -57,9 +89,14 @@ export async function injectDevClientRuntimes(
 	const headers = new Headers(response.headers);
 	headers.delete('Content-Length');
 	const init = { status: response.status, statusText: response.statusText, headers };
-	if (INJECTED_META.test(body)) return new Response(body, init);
+	const nodes = parseHtml(body);
+	if (isDevDocument(nodes)) return new Response(body, init);
 
-	const runtimes = await options.resolveRuntimes();
+	let runtimes = await options.resolveRuntimes();
+	for (let round = 1; runtimes !== undefined && options.currentVersion() !== runtimes.version; round += 1) {
+		if (round >= SNAPSHOT_ROUNDS) break;
+		runtimes = await options.resolveRuntimes();
+	}
 	if (runtimes === undefined) return new Response(body, init);
 
 	const scripts = [
@@ -67,13 +104,11 @@ export async function injectDevClientRuntimes(
 		`<script src="${DEV_RECOVERY_SCRIPT_URL}" ${DEV_INJECTED_ATTRIBUTE}></script>`,
 		...runtimes.urls.map((url) => `<script type="module" src="${url}" ${DEV_INJECTED_ATTRIBUTE}></script>`),
 	].join('');
-	return new Response(
-		stampGraphVersionUrls(
-			insertDevClientScripts(body, scripts),
-			runtimes.version,
-			options.isVendorOutput,
-			options.moduleUrl,
-		),
-		init,
+	const { html, retiredVendorUrls } = stampGraphVersionUrls(
+		insertDevClientScripts(body, nodes, scripts),
+		runtimes.version,
+		options,
 	);
+	if (retiredVendorUrls.length > 0) throw new RetiredVendorUrlError(retiredVendorUrls);
+	return new Response(html, init);
 }

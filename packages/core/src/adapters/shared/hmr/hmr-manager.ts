@@ -99,6 +99,9 @@ export class HmrManager implements IHmrManager {
 	 * A change that clears the other request build errors leaves it, because only a build of the client resolves it.
 	 */
 	private hmrClientFailure: string | undefined;
+	/** The events that wait for a module URL, in order; see {@link broadcast}. */
+	private broadcastTail: Promise<void> = Promise.resolve();
+	private pendingBroadcasts = 0;
 	protected readonly devTransformServer: DevTransformServer;
 	private stylesheetKinds?: StylesheetKinds;
 
@@ -197,7 +200,7 @@ export class HmrManager implements IHmrManager {
 		clearAppPageCache(this.appConfig).catch((error: unknown) => {
 			appLogger.debug(`[HMR] Could not clear the page cache after the vendor graph moved: ${String(error)}`);
 		});
-		this.broadcast({ type: 'reload' });
+		this.broadcast({ type: 'reload', reason: 'outdated-build' });
 		this.retryFailedRuntime();
 	}
 
@@ -336,7 +339,9 @@ export class HmrManager implements IHmrManager {
 
 		return injectDevClientRuntimes(response, {
 			resolveRuntimes: () => this.resolveRuntimes(),
+			currentVersion: () => this.getBrowserBuildId(),
 			isVendorOutput: (pathname) => this.devTransformServer.isVendorOutputUrl(pathname),
+			isRetiredVendorOutput: (pathname) => this.devTransformServer.isRetiredVendorEntryUrl(pathname),
 			moduleUrl: (url) => this.devTransformServer.getModuleUrl(url),
 		});
 	}
@@ -363,22 +368,48 @@ export class HmrManager implements IHmrManager {
 	/**
 	 * @remarks
 	 * An `update` of a dev-transform module, and each update in its `fallback`, leaves with the URL the importers of
-	 * the module import it at, so the browser evaluates the new module once.
+	 * the module import it at, so the browser evaluates the new module once. That URL is read after the module's
+	 * closure is crawled again, so it names the version the module has now and not the one its old edges gave. An
+	 * event that waits for the crawl keeps its place: later events leave after it, in the order they were sent, and
+	 * an event with no module to name leaves at once while nothing waits.
 	 */
 	public broadcast(event: ClientBridgeEvent) {
 		appLogger.debug(
 			`[HMR] Broadcasting ${event.type} event, path=${event.path || 'all'}, subscribers=${this.bridge.subscriberCount}`,
 		);
-		this.bridge.broadcast(this.withModuleUrls(event));
+		if (this.pendingBroadcasts === 0 && !namesModule(event)) {
+			this.bridge.broadcast(event);
+			return;
+		}
+		this.pendingBroadcasts += 1;
+		this.broadcastTail = this.broadcastTail.then(async () => {
+			try {
+				this.bridge.broadcast(await this.withModuleUrls(event));
+			} catch (error) {
+				appLogger.error(error instanceof Error ? error : new Error(String(error)));
+				this.bridge.broadcast(event);
+			} finally {
+				this.pendingBroadcasts -= 1;
+			}
+		});
 	}
 
-	private withModuleUrls(event: ClientBridgeEvent): ClientBridgeEvent {
+	/** Resolves once every event sent through {@link broadcast} before the call has left. */
+	public async flushBroadcasts(): Promise<void> {
+		await this.broadcastTail;
+	}
+
+	private async withModuleUrls(event: ClientBridgeEvent): Promise<ClientBridgeEvent> {
 		const moduleUrl =
-			event.type === 'update' && event.path ? this.devTransformServer.getModuleUrl(event.path) : undefined;
+			event.type === 'update' && event.path
+				? await this.devTransformServer.getCurrentModuleUrl(event.path)
+				: undefined;
 		return {
 			...event,
 			...(moduleUrl === undefined ? {} : { moduleUrl }),
-			...(event.fallback === undefined ? {} : { fallback: event.fallback.map((e) => this.withModuleUrls(e)) }),
+			...(event.fallback === undefined
+				? {}
+				: { fallback: await Promise.all(event.fallback.map((fallback) => this.withModuleUrls(fallback))) }),
 		};
 	}
 
@@ -413,6 +444,7 @@ export class HmrManager implements IHmrManager {
 		for (const message of this.stylesheetFailures()) events.push({ type: 'error', message });
 
 		this.broadcastBatchEvents(events, options, uniqueFilePaths);
+		await this.flushBroadcasts();
 		if (this.hmrClientFailure !== undefined) await this.ensureRuntimeReady();
 	}
 
@@ -557,7 +589,7 @@ export class HmrManager implements IHmrManager {
 	 */
 	public greetClient(client: { send(payload: string): void }, pageVersion: string | null): void {
 		if (pageVersion !== null && pageVersion !== this.getBrowserBuildId()) {
-			client.send(JSON.stringify({ type: 'reload' } satisfies ClientBridgeEvent));
+			client.send(JSON.stringify({ type: 'reload', reason: 'outdated-build' } satisfies ClientBridgeEvent));
 		}
 		this.sendPendingBuildErrors(client);
 	}
@@ -760,4 +792,9 @@ function deduplicateEvents(events: ClientBridgeEvent[]): ClientBridgeEvent[] {
 		uniqueEvents.set(key, event);
 	}
 	return [...uniqueEvents.values()];
+}
+
+/** Whether an event, or an event of its `fallback`, is an `update` of a module, which leaves with the module's URL. */
+function namesModule(event: ClientBridgeEvent): boolean {
+	return (event.type === 'update' && Boolean(event.path)) || (event.fallback?.some(namesModule) ?? false);
 }

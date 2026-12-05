@@ -4,7 +4,7 @@ import { BUILD_ERROR_OVERLAY_ID } from './build-error-overlay.ts';
 import { registerHmrHandler } from './hmr-handler-registry.ts';
 import { getHmrUpdateBatch } from './hmr-update-batch.ts';
 import { ECO_HMR_HREF_ATTRIBUTE } from '../../client/navigation-attributes.ts';
-import { DEV_RECOVERY_STORAGE_KEY } from '../dev-recovery-script.ts';
+import { DEV_RECOVER_EVENT, DEV_RECOVERY_STORAGE_KEY } from '../dev-recovery-script.ts';
 
 class FakeSocket {
 	static readonly instances: FakeSocket[] = [];
@@ -114,16 +114,56 @@ it('imports the module URL the server issued with the vendor graph version of th
 	unregister();
 });
 
-it('forgets the reloads the recovery script counted once the socket connects', async () => {
+it('forgets the reloads the recovery script counted once the server confirms the version of the document', async () => {
 	vi.spyOn(console, 'log').mockImplementation(() => undefined);
 	vi.stubGlobal('WebSocket', FakeSocket);
+	const meta = document.createElement('meta');
+	meta.name = 'eco-browser-build';
+	meta.content = 'a1b2.3';
+	document.head.append(meta);
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async () => new Response('a1b2.3\n')),
+	);
 	await import('./hmr-runtime.ts');
 	const socket = FakeSocket.instances[0]!;
 	sessionStorage.setItem(DEV_RECOVERY_STORAGE_KEY, JSON.stringify([1, 2]));
 
 	socket.emit('open');
 
-	expect(sessionStorage.getItem(DEV_RECOVERY_STORAGE_KEY)).toBeNull();
+	await vi.waitFor(() => expect(sessionStorage.getItem(DEV_RECOVERY_STORAGE_KEY)).toBeNull());
+});
+
+it('keeps the count of recovery reloads while the server holds another version than the document', async () => {
+	vi.spyOn(console, 'log').mockImplementation(() => undefined);
+	vi.stubGlobal('WebSocket', FakeSocket);
+	const meta = document.createElement('meta');
+	meta.name = 'eco-browser-build';
+	meta.content = 'a1b2.3';
+	document.head.append(meta);
+	const fetchBuild = vi.fn(async () => new Response('a1b2.4\n'));
+	vi.stubGlobal('fetch', fetchBuild);
+	await import('./hmr-runtime.ts');
+	const socket = FakeSocket.instances[0]!;
+	sessionStorage.setItem(DEV_RECOVERY_STORAGE_KEY, JSON.stringify([1, 2]));
+
+	socket.emit('open');
+
+	await vi.waitFor(() => expect(fetchBuild).toHaveBeenCalled());
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	expect(sessionStorage.getItem(DEV_RECOVERY_STORAGE_KEY)).toBe(JSON.stringify([1, 2]));
+});
+
+it('asks the recovery script, which counts the reload, when the server says the page holds an outdated build', async () => {
+	vi.stubGlobal('WebSocket', FakeSocket);
+	const recover = vi.fn();
+	window.addEventListener(DEV_RECOVER_EVENT, recover);
+	await import('./hmr-runtime.ts');
+
+	FakeSocket.instances[0]!.receive({ type: 'reload', reason: 'outdated-build' });
+
+	await vi.waitFor(() => expect(recover).toHaveBeenCalledTimes(1));
+	window.removeEventListener(DEV_RECOVER_EVENT, recover);
 });
 
 it('shows an HMR error in the page and removes it on the next update', async () => {

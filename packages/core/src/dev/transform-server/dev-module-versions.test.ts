@@ -17,6 +17,58 @@ function hold(
 }
 
 describe('ModuleVersionIndex', () => {
+	it('keeps the generation of a deleted module in the version of its importers until they read their imports again', () => {
+		const state = new DevState();
+		const index = new ModuleVersionIndex(state);
+		hold(index, 'page.ts', { children: ['child.ts'] });
+		hold(index, 'child.ts');
+		state.fileChanged('/virtual/child.ts');
+		const edited = index.version(file('page.ts'));
+
+		state.fileChanged('/virtual/child.ts');
+		index.delete(file('child.ts'), [file('child.ts')]);
+
+		expect(index.version(file('page.ts'))).toBe(state.generation);
+		expect(index.version(file('page.ts'))).toBeGreaterThan(edited!);
+		expect(index.held(file('child.ts'))?.deleted).toBe(true);
+
+		state.fileChanged('/virtual/page.ts');
+		hold(index, 'page.ts');
+
+		expect(index.held(file('child.ts'))).toBeUndefined();
+		expect(index.version(file('page.ts'))).toBe(state.generation);
+	});
+
+	it('takes a module that is created again as a new version for the modules that import it', () => {
+		const state = new DevState();
+		const index = new ModuleVersionIndex(state);
+		hold(index, 'page.ts', { children: ['child.ts'] });
+		hold(index, 'child.ts');
+		index.delete(file('child.ts'), [file('child.ts')]);
+		const whileDeleted = index.version(file('page.ts'));
+
+		state.fileChanged('/virtual/child.ts');
+		hold(index, 'child.ts');
+
+		expect(index.held(file('child.ts'))?.deleted).toBeUndefined();
+		expect(index.version(file('page.ts'))).toBeGreaterThan(whileDeleted!);
+		expect(index.version(file('page.ts'))).toBe(state.generation);
+	});
+
+	it('holds and versions a module that imports itself, at registration and after an edit', () => {
+		const state = new DevState();
+		const index = new ModuleVersionIndex(state);
+
+		hold(index, 'self.ts', { children: ['self.ts'] });
+		hold(index, 'page.ts', { children: ['self.ts'] });
+		const registered = index.version(file('self.ts'));
+		state.fileChanged('/virtual/self.ts');
+
+		expect(registered).toBeDefined();
+		expect(index.version(file('self.ts'))).toBe(state.generation);
+		expect(index.version(file('page.ts'))).toBe(state.generation);
+	});
+
 	it('names an unchanged module by the same version, however often it is asked', () => {
 		const state = new DevState();
 		const index = new ModuleVersionIndex(state);

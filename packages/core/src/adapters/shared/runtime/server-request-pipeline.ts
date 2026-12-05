@@ -22,6 +22,7 @@ import {
 } from '../http/endpoint-route-handler.ts';
 import { appLogger } from '../../../global/app-logger.ts';
 import { parseSegmentPath, type ParsedSegmentPath } from '../../../router/server/segment-path-matcher.ts';
+import { RetiredVendorUrlError } from '../../../hmr/dev-client-runtime.ts';
 import { createDevClientFailureResponse, isHtmlResponse, withUncachedDevHtml } from '../hmr/hmr-html-response.ts';
 import { isFileResponse } from '../http/dist-file-handler.ts';
 import type { EcoPageComponent, EcoPageFile } from '../../../types/contracts.ts';
@@ -58,6 +59,9 @@ export type ServerRequestPipelineOptions = {
 	/** When omitted, there is no build-queue scope and no build-input recording. */
 	runInRequestBuildScope?: RequestBuildScope;
 };
+
+/** How many times a route renders again while its document names a vendor file that was retired meanwhile. */
+const RENDER_ROUNDS = 3;
 
 export class ServerRequestPipeline {
 	protected readonly appConfig: EcoPagesAppConfig;
@@ -351,7 +355,15 @@ export class ServerRequestPipeline {
 		return (await this.runtime.hmr?.tryHandleDevClientRequest(request)) ?? null;
 	}
 
-	private async injectSharedHmrHtmlResponse(response: Response): Promise<Response> {
+	/**
+	 * Makes an HTML response a dev document, or answers it with the error document of a failed dev client build.
+	 *
+	 * @remarks
+	 * A document that names a vendor file the graph no longer holds, because an install moved the entry after the
+	 * render resolved it, is not changed. With `canRender`, the {@link RetiredVendorUrlError} is thrown to the caller, which
+	 * renders again; otherwise it is answered with the error document.
+	 */
+	private async injectSharedHmrHtmlResponse(response: Response, canRender = false): Promise<Response> {
 		const hmrManager = this.runtime.hmr;
 		if (!isHtmlResponse(response) || isFileResponse(response) || !hmrManager?.isEnabled()) {
 			return response;
@@ -360,7 +372,23 @@ export class ServerRequestPipeline {
 		try {
 			return await hmrManager.injectDevClientRuntimes(withUncachedDevHtml(response));
 		} catch (error) {
+			if (canRender && error instanceof RetiredVendorUrlError) throw error;
 			return createDevClientFailureResponse(error);
+		}
+	}
+
+	/**
+	 * Renders a route and makes the response a dev document, rendering again while the document names a vendor file an
+	 * install retired after the render resolved it.
+	 */
+	private async renderDevDocument(request: Request, context: ServerRequestContext, parsed: ParsedSegmentPath) {
+		for (let round = 1; ; round += 1) {
+			const routeResponse = await this.routeHandler.handleResponse(request, context, parsed);
+			try {
+				return await this.injectSharedHmrHtmlResponse(routeResponse, round < RENDER_ROUNDS);
+			} catch (error) {
+				if (!(error instanceof RetiredVendorUrlError)) throw error;
+			}
 		}
 	}
 
@@ -459,8 +487,7 @@ export class ServerRequestPipeline {
 					return await this.injectSharedHmrHtmlResponse(apiResponse);
 				}
 
-				const routeResponse = await this.routeHandler.handleResponse(request, context, parsedPathSegments);
-				return await this.injectSharedHmrHtmlResponse(routeResponse);
+				return await this.renderDevDocument(request, context, parsedPathSegments);
 			}),
 		);
 	}

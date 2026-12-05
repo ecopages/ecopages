@@ -56,3 +56,22 @@ export function createOutdatedGraphResponse(): Response {
 		headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store, must-revalidate' },
 	});
 }
+
+/**
+ * The answer to a request for a dev module at a version other than the one the module has now.
+ *
+ * @remarks
+ * A URL is one module state, so the server answers it with the bytes of that state or not at all, and it keeps only
+ * the current one; see {@link DevTransformServer}. The document or the update that named the URL is older than a
+ * change of the module's closure, and the importers it would load with are of the new state. A redirect to the
+ * current URL would not do: a browser keys its module map by the URL it asked for, so the module would evaluate
+ * under both. The refusal is a `409`, as for a vendor file of an earlier graph, and the recovery script reloads a
+ * document whose script was refused this way; an update the HMR client could not import falls back to a soft reload.
+ */
+export function createOutdatedModuleResponse(): Response {
+	return new Response('This module was imported at a version it no longer has; the page reloads.', {
+		status: 409,
+		statusText: 'Outdated Module Version',
+		headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store, must-revalidate' },
+	});
+}

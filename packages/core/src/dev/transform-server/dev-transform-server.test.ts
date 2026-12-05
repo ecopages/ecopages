@@ -105,6 +105,81 @@ describe('DevTransformServer', () => {
 		expect(await stable.text()).toContain('/assets/vendors/');
 	});
 
+	it('builds an entry that failed alone again when an install fixed it, on the next resolution for a document', async () => {
+		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-install-retry')));
+		fs.writeFileSync(path.join(rootDir, 'package.json'), JSON.stringify({ name: 'app', type: 'module' }));
+		const writePackage = (name: string, files: Record<string, string>) => {
+			const dir = path.join(rootDir, 'node_modules', name);
+			fs.mkdirSync(dir, { recursive: true });
+			fs.writeFileSync(
+				path.join(dir, 'package.json'),
+				JSON.stringify({ name, version: '1.0.0', type: 'module', module: 'index.js' }),
+			);
+			for (const [file, contents] of Object.entries(files)) fs.writeFileSync(path.join(dir, file), contents);
+		};
+		writePackage('good-lib', { 'index.js': 'export const good = 1;\n' });
+		writePackage('bad-lib', { 'index.js': "export { value } from './missing.js';\n" });
+		const importer = path.join(rootDir, 'src/importer.ts');
+		fileSystem.write(importer, 'export {};\n');
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const server = new DevTransformServer({ appConfig: config });
+		const [, bad] = await Promise.allSettled([
+			server.resolveImportUrl('good-lib', importer),
+			server.resolveImportUrl('bad-lib', importer),
+		]);
+		expect(bad.status).toBe('rejected');
+
+		fs.writeFileSync(path.join(rootDir, 'node_modules/bad-lib/missing.js'), 'export const value = 1;\n');
+		fs.writeFileSync(path.join(rootDir, 'pnpm-lock.yaml'), 'lockfileVersion: 9\n');
+		vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1_000);
+
+		expect(await server.resolveImportUrl('bad-lib', importer)).toMatch(/\/assets\/vendors\/bad-lib\./u);
+	});
+
+	describe('a vendor request that the graph moves under', () => {
+		async function createServer() {
+			const rootDir = createTempRoot('dev-transform-vendor-final-gate');
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+			const moveGraphDuring = (answer: () => Promise<Response | null>) =>
+				vi
+					.spyOn(DevTransformVendorRegistry.prototype, 'tryHandleVendorRequest')
+					.mockImplementation(async function (this: DevTransformVendorRegistry) {
+						const response = await answer();
+						(this as unknown as { graphChanges: number }).graphChanges += 1;
+						return response;
+					});
+			const request = () =>
+				server.tryHandleRequest(new Request('http://localhost/assets/vendors/lib.12345678.js'));
+			return { server, moveGraphDuring, request };
+		}
+
+		it('answers a lookup that found nothing with the refusal of the new graph, not a miss that falls through to routing', async () => {
+			const { moveGraphDuring, request } = await createServer();
+			moveGraphDuring(async () => null);
+
+			expect((await request())?.status).toBe(409);
+		});
+
+		it('refuses an error the awaited body of which belongs to the graph that moved, and records nothing', async () => {
+			const { server, moveGraphDuring, request } = await createServer();
+			moveGraphDuring(async () => new Response('Vendor prebundle failed for lib', { status: 500 }));
+
+			expect((await request())?.status).toBe(409);
+			expect(server.getFailureMessages()).toEqual([]);
+		});
+
+		it('records the error of a graph that stayed put', async () => {
+			const { server, request } = await createServer();
+			vi.spyOn(DevTransformVendorRegistry.prototype, 'tryHandleVendorRequest').mockResolvedValue(
+				new Response('Vendor prebundle failed for lib', { status: 500 }),
+			);
+
+			expect((await request())?.status).toBe(500);
+			expect(server.getFailureMessages()).toEqual(['Vendor prebundle failed for lib']);
+		});
+	});
+
 	describe('the recovery endpoints of a dev document', () => {
 		async function createServer() {
 			const rootDir = createTempRoot('dev-transform-recovery');
@@ -508,8 +583,8 @@ describe('DevTransformServer', () => {
 				(await server.tryHandleRequest(new Request(new URL(url, 'http://localhost'))))!;
 			const importOf = (code: string, name: string) =>
 				new RegExp(`["']([^"']*${name}\\.js\\?v=[^"']+)["']`, 'u').exec(code)![1]!;
-			const addPost = () => {
-				fileSystem.write(generatedPath, 'export const entries = ["first-post", "created-post"];');
+			const addPost = (name = 'created-post') => {
+				fileSystem.write(generatedPath, `export const entries = ["first-post", "${name}"];`);
 				server.markPluginModulesStale(['app-posts']);
 			};
 			return { server, get, importOf, addPost, pagePath, barrelPath };
@@ -554,12 +629,17 @@ describe('DevTransformServer', () => {
 			addPost();
 			const first = get(barrelUrl);
 			await started.promise;
+			addPost('later-post');
 			const second = get(barrelUrl);
 			release.resolve();
 
-			for (const response of await Promise.all([first, second])) {
-				expect(importOf(await response.text(), 'posts')).not.toBe(postsBefore);
+			const responses = await Promise.all([first, second]);
+			const latest = importOf(await (await get(barrelUrl)).text(), 'posts');
+			expect(latest).not.toBe(postsBefore);
+			for (const response of responses) {
+				expect(importOf(await response.text(), 'posts')).toBe(latest);
 			}
+			expect(await (await get(latest)).text()).toContain('later-post');
 		});
 
 		it('names a Page module with one version whether its hydration or a script that imports it names it', async () => {
@@ -630,6 +710,129 @@ describe('DevTransformServer', () => {
 			const current = server.getModuleUrl(server.registerModule(at('m.ts')));
 			expect(calls).toBe(2);
 			expect(code).toContain(current);
+		});
+
+		it('refuses a held request for an earlier version of a cycle after two edits, and serves the current one', async () => {
+			const { server, get, importOf, at } = await createGraph('dev-transform-held-cycle', {
+				'page.ts': "import { barrel } from './barrel.ts';\nexport const page = () => barrel;\n",
+				'barrel.ts': "import { page } from './page.ts';\nexport const barrel = () => page;\n",
+			});
+			const entry = server.registerModule(at('page.ts'));
+			const barrelV1 = importOf(await (await get(entry)).text(), 'barrel');
+			const pageV1 = importOf(await (await get(barrelV1)).text(), 'page');
+			const started = Promise.withResolvers<void>();
+			const release = Promise.withResolvers<void>();
+			const rewrite = DevTransformBundler.prototype.rewriteCompiledModule;
+			let calls = 0;
+			vi.spyOn(DevTransformBundler.prototype, 'rewriteCompiledModule').mockImplementation(function (
+				this: DevTransformBundler,
+				...args
+			) {
+				calls += 1;
+				if (calls > 1) return rewrite.apply(this, args);
+				const rewriting = rewrite.apply(this, args);
+				started.resolve();
+				return release.promise.then(() => rewriting);
+			});
+
+			fileSystem.write(
+				at('barrel.ts'),
+				"import { page } from './page.ts';\nexport const barrel = () => [page, 1];\n",
+			);
+			server.invalidateSource(at('barrel.ts'));
+			const held = get(pageV1);
+			await started.promise;
+			fileSystem.write(
+				at('barrel.ts'),
+				"import { page } from './page.ts';\nexport const barrel = () => [page, 2];\n",
+			);
+			server.invalidateSource(at('barrel.ts'));
+			release.resolve();
+
+			const refused = await held;
+			const barrelV3 = importOf(await (await get(entry)).text(), 'barrel');
+			const pageV3 = importOf(await (await get(barrelV3)).text(), 'page');
+			const current = await get(pageV3);
+			expect(refused.status).toBe(409);
+			expect(pageV3).not.toBe(pageV1);
+			expect(current.status).toBe(200);
+			expect(importOf(await current.text(), 'barrel')).toBe(barrelV3);
+		});
+
+		describe('an import whose resolution changes', () => {
+			async function createAliased() {
+				const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-alias-fallback')));
+				const at = (name: string) => path.join(rootDir, 'src', name);
+				fileSystem.write(
+					path.join(rootDir, 'tsconfig.json'),
+					JSON.stringify({
+						compilerOptions: { baseUrl: '.', paths: { '@theme/*': ['src/*.local', 'src/*.default'] } },
+					}),
+				);
+				fileSystem.write(at('page.ts'), "import { theme } from '@theme/theme';\nexport const page = theme;\n");
+				fileSystem.write(at('theme.default.ts'), "export const theme = 'default';\n");
+				const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+				const server = new DevTransformServer({ appConfig: config });
+				const get = async (url: string) =>
+					(await server.tryHandleRequest(new Request(new URL(url, 'http://localhost'))))!;
+				const themeUrl = async () => {
+					const code = await (await get(server.registerModule(at('page.ts')))).text();
+					return /["']([^"']*theme\.[a-z]+\.js\?v=[^"']+)["']/.exec(code)?.[1] ?? code;
+				};
+				return { server, get, at, themeUrl };
+			}
+
+			it('compiles an importer again when a file the alias tries first is created, and names the new file', async () => {
+				const { server, get, at, themeUrl } = await createAliased();
+				const before = await themeUrl();
+				expect(before).toContain('theme.default.js');
+
+				fileSystem.write(at('theme.local.ts'), "export const theme = 'local';\n");
+				server.invalidateSource(at('theme.local.ts'));
+
+				const after = await themeUrl();
+				expect(after).toContain('theme.local.js');
+				expect(await (await get(after)).text()).toContain('local');
+			});
+
+			it('names the file the alias falls back to when the one it tried first is deleted, and a later version when it is back', async () => {
+				const { server, at, themeUrl } = await createAliased();
+				fileSystem.write(at('theme.local.ts'), "export const theme = 'local';\n");
+				server.invalidateSource(at('theme.local.ts'));
+				const local = await themeUrl();
+				const version = (url: string) => Number(/[?&]v=(\d+)/u.exec(url)![1]);
+
+				fs.rmSync(at('theme.local.ts'));
+				server.invalidateSource(at('theme.local.ts'));
+				const fallback = await themeUrl();
+				fileSystem.write(at('theme.local.ts'), "export const theme = 'local again';\n");
+				server.invalidateSource(at('theme.local.ts'));
+				const recreated = await themeUrl();
+
+				expect(local).toContain('theme.local.js');
+				expect(fallback).toContain('theme.default.js');
+				expect(recreated).toContain('theme.local.js');
+				expect(version(recreated)).toBeGreaterThan(version(local));
+			});
+		});
+
+		it('names the version of an update URL from the closure as it is crawled now', async () => {
+			const { server, get, importOf, at } = await createGraph('dev-transform-update-url-crawl', {
+				'page.ts': "import './b.ts';\n",
+				'b.ts': 'export const b = 1;\n',
+				'c.ts': 'export const c = 1;\n',
+			});
+			const entry = server.registerModule(at('page.ts'));
+			await get(entry);
+			fileSystem.write(at('b.ts'), "import './c.ts';\nexport const b = 2;\n");
+			server.invalidateSource(at('b.ts'));
+			fileSystem.write(at('c.ts'), 'export const c = 2;\n');
+			server.invalidateSource(at('c.ts'));
+
+			const update = await server.getCurrentModuleUrl(server.registerModule(at('b.ts')));
+
+			const imported = importOf(await (await get(entry)).text(), 'b');
+			expect(update).toBe(imported.replace(/&g=.*$/u, ''));
 		});
 
 		it('answers no URL for an event path that is not a URL', async () => {

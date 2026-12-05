@@ -21,6 +21,9 @@ export function isDevTransformModuleUrl(moduleUrl: string): boolean {
 /** The query parameter that names the vendor graph version a dev module or vendor URL was written for. */
 export const GRAPH_VERSION_PARAM = 'g';
 
+/** The query parameter that names the version of a dev module; see `versionedDevTransformModuleUrl`. */
+export const MODULE_VERSION_PARAM = 'v';
+
 /**
  * Names the vendor graph version a dev URL was written for.
  *

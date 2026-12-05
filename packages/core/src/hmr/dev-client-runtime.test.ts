@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { injectDevClientRuntimes } from './dev-client-runtime.ts';
+import { injectDevClientRuntimes, RetiredVendorUrlError } from './dev-client-runtime.ts';
 
 const isVendorOutput = (pathname: string) => pathname.startsWith('/assets/vendors/');
+const isRetiredVendorOutput = () => false;
 const runtimes = { version: 'new.1', urls: ['/assets/vendors/hmr.js?g=old.0', '/assets/vendors/toolbar.js'] };
 const resolveRuntimes = async () => runtimes;
+const currentVersion = () => runtimes.version;
 
 describe('injectDevClientRuntimes', () => {
 	it('names the version, the recovery script and each runtime at the start of the head, and the version on every URL', async () => {
@@ -11,7 +13,12 @@ describe('injectDevClientRuntimes', () => {
 			'<html><head><title>x</title><script type="module" src="/assets/vendors/a.js?g=old.0"></script></head></html>';
 
 		const document = await (
-			await injectDevClientRuntimes(new Response(html), { resolveRuntimes, isVendorOutput })
+			await injectDevClientRuntimes(new Response(html), {
+				resolveRuntimes,
+				currentVersion,
+				isVendorOutput,
+				isRetiredVendorOutput,
+			})
 		).text();
 
 		expect(document).toContain(
@@ -25,11 +32,21 @@ describe('injectDevClientRuntimes', () => {
 		const resolve = vi.fn(resolveRuntimes);
 		const html = '<html><head></head></html>';
 		const once = await (
-			await injectDevClientRuntimes(new Response(html), { resolveRuntimes: resolve, isVendorOutput })
+			await injectDevClientRuntimes(new Response(html), {
+				resolveRuntimes: resolve,
+				currentVersion,
+				isVendorOutput,
+				isRetiredVendorOutput,
+			})
 		).text();
 
 		const twice = await (
-			await injectDevClientRuntimes(new Response(once), { resolveRuntimes: resolve, isVendorOutput })
+			await injectDevClientRuntimes(new Response(once), {
+				resolveRuntimes: resolve,
+				currentVersion,
+				isVendorOutput,
+				isRetiredVendorOutput,
+			})
 		).text();
 
 		expect(twice).toBe(once);
@@ -42,7 +59,12 @@ describe('injectDevClientRuntimes', () => {
 			'<html><head></head><body><p>Add <code>data-eco-dev</code> to a tag, as in &lt;meta data-eco-dev&gt;.</p></body></html>';
 
 		const document = await (
-			await injectDevClientRuntimes(new Response(html), { resolveRuntimes, isVendorOutput })
+			await injectDevClientRuntimes(new Response(html), {
+				resolveRuntimes,
+				currentVersion,
+				isVendorOutput,
+				isRetiredVendorOutput,
+			})
 		).text();
 
 		expect(document).toContain('<meta name="eco-browser-build" content="new.1" data-eco-dev>');
@@ -53,7 +75,12 @@ describe('injectDevClientRuntimes', () => {
 		const html = '<html><head><meta name="eco-browser-build" content="old.0" data-eco-dev></head></html>';
 
 		const document = await (
-			await injectDevClientRuntimes(new Response(html), { resolveRuntimes, isVendorOutput })
+			await injectDevClientRuntimes(new Response(html), {
+				resolveRuntimes,
+				currentVersion,
+				isVendorOutput,
+				isRetiredVendorOutput,
+			})
 		).text();
 
 		expect(document).toBe(html);
@@ -74,7 +101,9 @@ describe('injectDevClientRuntimes', () => {
 
 		const response = await injectDevClientRuntimes(new Response(body), {
 			resolveRuntimes: async () => ({ version, urls: [] }),
+			currentVersion: () => version,
 			isVendorOutput,
+			isRetiredVendorOutput,
 		});
 
 		const document = await response.text();
@@ -87,7 +116,9 @@ describe('injectDevClientRuntimes', () => {
 
 		const response = await injectDevClientRuntimes(new Response(html), {
 			resolveRuntimes: async () => undefined,
+			currentVersion,
 			isVendorOutput,
+			isRetiredVendorOutput,
 		});
 
 		expect(await response.text()).toBe(html);
@@ -96,6 +127,64 @@ describe('injectDevClientRuntimes', () => {
 	it('returns a response without a body as it is', async () => {
 		const response = new Response(null, { status: 304 });
 
-		expect(await injectDevClientRuntimes(response, { resolveRuntimes, isVendorOutput })).toBe(response);
+		expect(
+			await injectDevClientRuntimes(response, {
+				resolveRuntimes,
+				currentVersion,
+				isVendorOutput,
+				isRetiredVendorOutput,
+			}),
+		).toBe(response);
+	});
+
+	it('injects into a document whose comment, script text or attribute value spells out the marker meta', async () => {
+		const html =
+			'<html><head><!-- <meta data-eco-dev> --><script>const marker = "<meta data-eco-dev>";</script></head><body data-note="<meta data-eco-dev>"></body></html>';
+
+		const document = await (
+			await injectDevClientRuntimes(new Response(html), {
+				resolveRuntimes,
+				currentVersion,
+				isVendorOutput,
+				isRetiredVendorOutput,
+			})
+		).text();
+
+		expect(document).toContain('<head><meta name="eco-browser-build" content="new.1" data-eco-dev>');
+	});
+
+	it('resolves the runtimes again while the vendor graph moved after they were resolved', async () => {
+		let version = 'first.0';
+		const resolve = vi.fn(async () => {
+			const resolved = { version, urls: [] };
+			version = 'second.1';
+			return resolved;
+		});
+
+		const document = await (
+			await injectDevClientRuntimes(new Response('<html><head></head></html>'), {
+				resolveRuntimes: resolve,
+				currentVersion: () => version,
+				isVendorOutput,
+				isRetiredVendorOutput,
+			})
+		).text();
+
+		expect(resolve).toHaveBeenCalledTimes(2);
+		expect(document).toContain('content="second.1"');
+	});
+
+	it('refuses a document that loads a vendor file the graph no longer holds, instead of stamping the current version beside it', async () => {
+		const html =
+			'<html><head><script type="module" src="/assets/vendors/moved.00000000.js"></script></head></html>';
+
+		await expect(
+			injectDevClientRuntimes(new Response(html), {
+				resolveRuntimes,
+				currentVersion,
+				isVendorOutput: (pathname) => pathname === '/assets/vendors/hmr.js',
+				isRetiredVendorOutput: (pathname) => pathname === '/assets/vendors/moved.00000000.js',
+			}),
+		).rejects.toBeInstanceOf(RetiredVendorUrlError);
 	});
 });

@@ -34,7 +34,7 @@ export type BrowserModule = {
 	/** The source's hash when the compile started, or `undefined` when the file did not exist. */
 	sourceHash: string | undefined;
 	/**
-	 * The canonical paths of the module, of every file its compile read, and of every file an unresolved import would,
+	 * The canonical paths of the module, of every file its compile read, and of every file whose creation would change what an import resolves to,
 	 * and a {@link pluginInput} key for each plugin that provided a module the compile inlined.
 	 */
 	inputs: readonly string[];
@@ -124,12 +124,15 @@ export class BrowserModuleGraph {
 	 *
 	 * @remarks
 	 * Keys are compared by canonical path, so a module keyed through a symlinked directory is dropped when the
-	 * watcher reports its real path.
+	 * watcher reports its real path. The modules that import it read their imports again, since the import may now
+	 * resolve to another file, and keep its deletion as part of their version until they have; see
+	 * {@link ModuleVersionIndex.delete}.
 	 */
 	evict(modulePath: string): void {
 		for (const key of keysOfModule(this.modules.keys(), modulePath)) {
+			for (const importer of this.versions.importersOf(key)) this.modules.delete(importer);
 			this.modules.delete(key);
-			this.versions.delete(key);
+			this.versions.delete(key, [canonicalPath(modulePath)]);
 		}
 	}
 
@@ -242,13 +245,13 @@ export class BrowserModuleGraph {
 				return { ...empty, sourceHash, compiled: { code, inputs: [resolved], plugins: [] } };
 			}
 			const compiled = await this.options.compileModule(resolved, variant, `${startedAt}:${sourceHash}`);
-			const { entrySources, children, stylesheets, unresolved } = this.readImports(resolved, compiled.code);
+			const { entrySources, children, stylesheets, shadowing } = this.readImports(resolved, compiled.code);
 			return {
 				startedAt,
 				sourceHash,
 				inputs: [
 					own,
-					...[...compiled.inputs.slice(1), ...unresolved].map(canonicalPath),
+					...[...compiled.inputs.slice(1), ...shadowing].map(canonicalPath),
 					...compiled.plugins.map(pluginInput),
 				],
 				compiled,
@@ -268,7 +271,7 @@ export class BrowserModuleGraph {
 		entrySources: BrowserGraphEntrySource[];
 		children: BrowserModuleRef[];
 		stylesheets: string[];
-		unresolved: readonly string[];
+		shadowing: readonly string[];
 	} {
 		const imports = readBrowserImports(code, modulePath, this.options.projectRoot);
 		const resolveDir = resolveImporterDir(modulePath);
@@ -282,7 +285,7 @@ export class BrowserModuleGraph {
 			else children.push({ path: target.path, variant: target.variant });
 		}
 		for (const worker of imports.workers) children.push({ path: worker.path });
-		return { entrySources, children, stylesheets, unresolved: imports.unresolved };
+		return { entrySources, children, stylesheets, shadowing: imports.shadowing };
 	}
 }
 

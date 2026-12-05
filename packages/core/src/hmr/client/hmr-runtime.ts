@@ -11,7 +11,7 @@
 import { getEcoNavigationRuntime } from '../../router/client/navigation-coordinator.ts';
 import { recordServerHead } from '../../router/client/navigation-head.ts';
 import { applyModuleUpdate } from './module-update.ts';
-import { DEV_RECOVERY_STORAGE_KEY } from '../dev-recovery-script.ts';
+import { DEV_BUILD_VERSION_URL, DEV_RECOVER_EVENT, DEV_RECOVERY_STORAGE_KEY } from '../dev-recovery-script.ts';
 import { getHmrHandlers } from './hmr-handler-registry.ts';
 import { getActivePageModule, setHmrConnected } from './hmr-session.ts';
 import { recordHmrUpdateBatch } from './hmr-update-batch.ts';
@@ -25,6 +25,7 @@ interface HMRPayload {
 	message?: string;
 	timestamp?: number;
 	moduleUrl?: string;
+	reason?: 'outdated-build';
 	fallback?: HMRPayload[];
 	batch?: number;
 }
@@ -46,13 +47,20 @@ interface HMRPayload {
 	}
 
 	/**
+	 * Clears the reloads the recovery script counted once the server confirms the version of the document.
+	 *
 	 * @remarks
-	 * A connected client means the document loaded its runtimes, so the reloads the recovery script counted ended in
-	 * a working page and the next outdated document starts a new count.
+	 * A connected socket only means the runtimes loaded: the graph can commit between the load and the connection, and
+	 * the document is then outdated and the next reload counts as one more of the same recovery. The count ends when the
+	 * server names the version the document holds.
 	 */
-	function clearRecoveryReloads() {
+	async function confirmBuild() {
+		const held = readBrowserBuild(document);
+		if (held === null) return;
 		try {
-			sessionStorage.removeItem(DEV_RECOVERY_STORAGE_KEY);
+			const response = await fetch(DEV_BUILD_VERSION_URL, { cache: 'no-store' });
+			if (response.ok && (await response.text()).trim() === held)
+				sessionStorage.removeItem(DEV_RECOVERY_STORAGE_KEY);
 		} catch {
 			return;
 		}
@@ -64,7 +72,7 @@ interface HMRPayload {
 		socket.addEventListener('open', () => {
 			console.log('[ecopages] HMR Connected');
 			setHmrConnected(true);
-			clearRecoveryReloads();
+			void confirmBuild();
 			reconnectAttempts = 0;
 		});
 
@@ -104,7 +112,8 @@ interface HMRPayload {
 		switch (payload.type) {
 			case 'reload':
 				await waitForNavigationToSettle(navigationRuntime);
-				location.reload();
+				if (payload.reason === 'outdated-build') window.dispatchEvent(new Event(DEV_RECOVER_EVENT));
+				else location.reload();
 				break;
 			case 'layout-update': {
 				await waitForNavigationToSettle(navigationRuntime);

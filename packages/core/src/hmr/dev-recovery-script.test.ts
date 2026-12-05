@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
 	createDevRecoveryScript,
 	DEV_BUILD_VERSION_URL,
+	DEV_RECOVER_EVENT,
 	DEV_RECOVERY_RELOAD_LIMIT,
 	DEV_RECOVERY_SOURCE,
 	DEV_RECOVERY_STORAGE_KEY,
@@ -12,9 +13,18 @@ import {
 
 type ErrorListener = (event: { target: unknown }) => void;
 
-function createBrowser(options: { held?: string | null; current?: string | null; storage?: boolean } = {}) {
-	const { held = 'p.1', current = 'p.2', storage = true } = options;
+function createBrowser(
+	options: {
+		held?: string | null;
+		current?: string | null;
+		storage?: boolean;
+		writable?: boolean;
+		moduleStatus?: number;
+	} = {},
+) {
+	const { held = 'p.1', current = 'p.2', storage = true, writable = true, moduleStatus = 200 } = options;
 	let listener: ErrorListener | undefined;
+	let recover: (() => void) | undefined;
 	let capture: boolean | undefined;
 	const values = new Map<string, string>();
 	const timers: { callback: () => void; delay: number }[] = [];
@@ -26,6 +36,7 @@ function createBrowser(options: { held?: string | null; current?: string | null;
 					listener = handler;
 					capture = useCapture;
 				}
+				if (type === DEV_RECOVER_EVENT) recover = handler as unknown as () => void;
 			}) as Window['addEventListener'],
 		},
 		document: {
@@ -34,12 +45,18 @@ function createBrowser(options: { held?: string | null; current?: string | null;
 		storage: storage
 			? {
 					getItem: (key) => values.get(key) ?? null,
-					setItem: (key, value) => void values.set(key, value),
+					setItem: (key, value) => {
+						if (!writable) throw new Error('quota');
+						values.set(key, value);
+					},
 				}
 			: null,
-		fetch: vi.fn(async () =>
-			current === null ? Promise.reject(new Error('offline')) : { ok: true, text: async () => `${current}\n` },
-		),
+		fetch: vi.fn(async (url: string) => {
+			if (current === null) throw new Error('offline');
+			if (url !== DEV_BUILD_VERSION_URL)
+				return { ok: moduleStatus < 400, status: moduleStatus, text: async () => '' };
+			return { ok: true, status: 200, text: async () => `${current}\n` };
+		}),
 		setTimeout: (callback, delay) => void timers.push({ callback, delay }),
 		now: () => time,
 		reload: vi.fn(),
@@ -53,6 +70,7 @@ function createBrowser(options: { held?: string | null; current?: string | null;
 		values,
 		timers,
 		capture: () => capture,
+		recover: () => recover?.(),
 		fail: async (target: unknown) => {
 			listener!({ target });
 			await new Promise((resolve) => setImmediate(resolve));
@@ -86,6 +104,49 @@ describe('the recovery script of a dev document', () => {
 
 		expect(browser.timers).toHaveLength(0);
 		expect(browser.env.reload).not.toHaveBeenCalled();
+	});
+
+	it('reloads the tab when the server holds its version and still refuses the module that failed with a 409', async () => {
+		const browser = createBrowser({ current: 'p.1', moduleStatus: 409 });
+
+		await browser.fail(browser.script('/assets/__eco_dev__/page.js?v=3&g=p.1'));
+
+		expect(browser.env.fetch).toHaveBeenCalledWith('/assets/__eco_dev__/page.js?v=3&g=p.1', { cache: 'no-store' });
+		expect(browser.timers).toHaveLength(1);
+	});
+
+	it('leaves the tab alone when the module that failed is served on the second request', async () => {
+		const browser = createBrowser({ current: 'p.1', moduleStatus: 200 });
+
+		await browser.fail(browser.script('/assets/__eco_dev__/page.js?v=3&g=p.1'));
+
+		expect(browser.timers).toHaveLength(0);
+	});
+
+	it('counts a reload the HMR client asks for with the same budget as its own', async () => {
+		const delays: number[] = [];
+		const values = new Map<string, string>();
+		for (let round = 0; round <= DEV_RECOVERY_RELOAD_LIMIT; round += 1) {
+			const browser = createBrowser();
+			for (const [key, value] of values) browser.values.set(key, value);
+			if (round % 2 === 0) browser.recover();
+			else await browser.fail(browser.script('/assets/vendors/a.js?g=p.1'));
+			if (browser.timers[0]) delays.push(browser.timers[0].delay);
+			else expect(browser.env.log.error).toHaveBeenCalledWith(expect.stringContaining('stopped reloading'));
+			for (const [key, value] of browser.values) values.set(key, value);
+		}
+
+		expect(delays).toEqual([150, 300, 600]);
+	});
+
+	it('does not reload when the count of its reloads cannot be written', async () => {
+		const browser = createBrowser({ writable: false });
+
+		await browser.fail(browser.script('/assets/vendors/a.js?g=p.1'));
+		browser.recover();
+
+		expect(browser.timers).toHaveLength(0);
+		expect(browser.env.log.warn).toHaveBeenCalledWith(expect.stringContaining('cannot be counted'));
 	});
 
 	it('leaves the tab alone when the version cannot be read', async () => {

@@ -488,11 +488,12 @@ export class ProjectWatcher {
 			const watchConfig = processor.getWatchConfig();
 			if (!watchConfig?.onChanges) continue;
 
+			const deferred = deferBridge(this.bridge);
 			const changes: ProcessorWatchChanges = {
 				created: [],
 				changed: [],
 				deleted: [],
-				bridge: this.bridge,
+				bridge: deferred.bridge,
 			};
 
 			for (const file of files) {
@@ -509,6 +510,7 @@ export class ProjectWatcher {
 				try {
 					await watchConfig.onChanges(changes);
 				} catch (error) {
+					deferred.flush();
 					this.reportError(`Processor ${processor.name} failed to handle file changes`, error);
 					continue;
 				}
@@ -521,6 +523,7 @@ export class ProjectWatcher {
 						this.hmrManager.markPluginModulesStale(plugins);
 					}
 				}
+				deferred.flush();
 			}
 		}
 	}
@@ -865,4 +868,32 @@ function takePendingDirectoryPaths(pending: Set<string>): string[] {
 /** Whether `filePath` lies in one of a Processor's watch `paths`, or the Processor declares none. */
 function isProcessorInput(filePath: string, paths: readonly string[]): boolean {
 	return paths.length === 0 || paths.some((watchPath) => isPathInside(filePath, watchPath));
+}
+
+/**
+ * A bridge that holds what a Processor sends until {@link flush}, and forwards it in the order it was sent.
+ *
+ * @remarks
+ * A Processor sends an `update` of a module its plugins provide from `onChanges`, before the watcher has marked the
+ * inputs of those plugins changed. The URL the browser imports is the one the modules that import it name, and it
+ * moves only with that mark; an event sent first would name the version the browser already holds and import its
+ * cached module. The watcher flushes once the marks are applied.
+ */
+function deferBridge(bridge: IClientBridge): { bridge: IClientBridge; flush: () => void } {
+	const held: Array<() => void> = [];
+	return {
+		bridge: {
+			broadcast: (event) => void held.push(() => bridge.broadcast(event)),
+			reload: () => void held.push(() => bridge.reload()),
+			cssUpdate: (sourceFile) => void held.push(() => bridge.cssUpdate(sourceFile)),
+			update: (modulePath) => void held.push(() => bridge.update(modulePath)),
+			error: (message) => void held.push(() => bridge.error(message)),
+			get subscriberCount() {
+				return bridge.subscriberCount;
+			},
+		},
+		flush: () => {
+			for (const send of held.splice(0)) send();
+		},
+	};
 }

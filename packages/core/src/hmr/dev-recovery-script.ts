@@ -10,7 +10,16 @@ export const DEV_BUILD_VERSION_URL = `${DEV_TRANSFORM_URL_PREFIX}/@build`;
 /** The attribute that marks what the dev server added to a document, so adding it again is a no-op. */
 export const DEV_INJECTED_ATTRIBUTE = 'data-eco-dev';
 
-/** The `sessionStorage` key of the times this tab reloaded to recover, which the HMR client clears once it connects. */
+/**
+ * The event the HMR client dispatches on `window` to reload a document the server says holds an outdated build, so
+ * that reload counts against the same budget as the ones the recovery script starts.
+ */
+export const DEV_RECOVER_EVENT = 'eco:dev-recover';
+
+/**
+ * The `sessionStorage` key of the times this tab reloaded to recover, which the HMR client clears once the server
+ * confirms the version of the document.
+ */
 export const DEV_RECOVERY_STORAGE_KEY = 'eco-dev-recovery-reloads';
 
 /** How long reloads count against {@link DEV_RECOVERY_RELOAD_LIMIT}, in milliseconds. */
@@ -33,7 +42,10 @@ export type DevRecoveryEnvironment = {
 	window: Pick<Window, 'addEventListener'>;
 	document: Pick<Document, 'querySelector'>;
 	storage: Pick<Storage, 'getItem' | 'setItem'> | null;
-	fetch: (url: string, init: { cache: 'no-store' }) => Promise<{ ok: boolean; text(): Promise<string> }>;
+	fetch: (
+		url: string,
+		init: { cache: 'no-store' },
+	) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
 	setTimeout: (callback: () => void, delay: number) => unknown;
 	now: () => number;
 	reload: () => void;
@@ -50,9 +62,13 @@ export type DevRecoveryEnvironment = {
  * ahead of it. It listens in the capture phase, because `error` does not bubble from a script element, for a script
  * whose URL names a graph version, and asks the server for the version a document rendered now holds. A different
  * version means the document is outdated, and the tab reloads; the same version means the failure has another cause,
- * which the console already shows, and the tab is left alone. Reloads are counted in `sessionStorage`: a tab reloads
- * at most {@link DEV_RECOVERY_RELOAD_LIMIT} times in {@link DEV_RECOVERY_WINDOW_MS}, with a doubling delay, so a
- * graph that keeps moving ends in a message instead of a loop.
+ * which the console already shows, and the tab is left alone. A dev module script refused with `409` for a version
+ * the module no longer has is asked for again, and a `409` the second time reloads the tab as well. The HMR client
+ * asks for the same reload with {@link DEV_RECOVER_EVENT} when the server says the document holds an outdated
+ * build, so every reload for an outdated build shares one budget. Reloads are counted in `sessionStorage`: a tab
+ * reloads at most {@link DEV_RECOVERY_RELOAD_LIMIT} times in {@link DEV_RECOVERY_WINDOW_MS}, with a doubling delay,
+ * so a graph that keeps moving ends in a message instead of a loop. A tab whose count cannot be written does not
+ * reload on its own, since it could not tell a recovery from a loop.
  *
  * It is a classic script with no imports, so a Content Security Policy that allows `'self'` scripts allows it.
  */
@@ -76,25 +92,35 @@ export const DEV_RECOVERY_SOURCE = `function (env) {
 			env.log.error('[ecopages] This page loaded an outdated build ${DEV_RECOVERY_RELOAD_LIMIT} times in a row, so it stopped reloading. Reload it once the dev server is quiet.');
 			return;
 		}
-		scheduled = true;
 		times.push(now);
-		try { env.storage.setItem(${JSON.stringify(DEV_RECOVERY_STORAGE_KEY)}, JSON.stringify(times)); } catch (error) {}
+		try {
+			env.storage.setItem(${JSON.stringify(DEV_RECOVERY_STORAGE_KEY)}, JSON.stringify(times));
+		} catch (error) {
+			env.log.warn('[ecopages] This page loaded an outdated build and its reloads cannot be counted, so it will not reload on its own. Reload it.');
+			return;
+		}
+		scheduled = true;
 		env.setTimeout(env.reload, ${DEV_RECOVERY_BASE_DELAY_MS} * Math.pow(2, times.length - 1));
 	}
-	function check() {
+	function check(src) {
 		var meta = env.document.querySelector('meta[name="${BROWSER_BUILD_META}"]');
 		var held = meta ? meta.getAttribute('content') : null;
 		if (!held) return;
 		env.fetch(${JSON.stringify(DEV_BUILD_VERSION_URL)}, { cache: 'no-store' }).then(
 			function (response) { return response.ok ? response.text() : null; }
 		).then(function (current) {
-			if (current !== null && current.trim() !== held) reloadOnce();
-		}, function () {});
+			if (current === null) return;
+			if (current.trim() !== held) return reloadOnce();
+			return env.fetch(src, { cache: 'no-store' }).then(function (response) {
+				if (response.status === 409) reloadOnce();
+			});
+		}).then(undefined, function () {});
 	}
 	env.window.addEventListener('error', function (event) {
 		var target = event.target;
-		if (target && target.tagName === 'SCRIPT' && typeof target.src === 'string' && /[?&]${GRAPH_VERSION_PARAM}=/.test(target.src)) check();
+		if (target && target.tagName === 'SCRIPT' && typeof target.src === 'string' && /[?&]${GRAPH_VERSION_PARAM}=/.test(target.src)) check(target.src);
 	}, true);
+	env.window.addEventListener(${JSON.stringify(DEV_RECOVER_EVENT)}, reloadOnce);
 }`;
 
 /** The script the server answers {@link DEV_RECOVERY_SCRIPT_URL} with: {@link DEV_RECOVERY_SOURCE} applied to the page. */

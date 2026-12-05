@@ -328,13 +328,19 @@ describe('DevTransformVendorRegistry', () => {
 		expect(registry.getEntryFailure(toolbarUrl)).toBeInstanceOf(Error);
 		const whileRebuilding = await registry.tryHandleVendorRequest(toolbarUrl);
 		expect(whileRebuilding?.status, 'the toolbar stays off while its rebuild is held').toBe(500);
+		const heldVersion = registry.graphVersion;
 		rebuild.resolve();
 		await rebuilt.promise;
-		await vi.waitFor(() => expect(registry.getEntryFailure(toolbarUrl)).toBeInstanceOf(Error), { timeout: 20_000 });
+		await vi.waitFor(() => expect(registry.graphVersion, 'the rebuild committed').not.toBe(heldVersion), {
+			timeout: 20_000,
+		});
+		expect((await registry.tryHandleVendorRequest(toolbarUrl, null, heldVersion))?.status).toBe(409);
 		expect(String(registry.getEntryFailure(toolbarUrl))).toContain(
 			'Two installed copies of "@ecopages/scripts-injector"',
 		);
-		expect((await registry.tryHandleVendorRequest(toolbarUrl))?.status).toBe(500);
+		const committed = await registry.tryHandleVendorRequest(toolbarUrl, null, registry.graphVersion);
+		expect(committed?.status).toBe(500);
+		expect(await committed?.text()).toContain('Two installed copies of "@ecopages/scripts-injector"');
 	}, 30_000);
 
 	it('does not persist the toolbar, so a disabled or replaced toolbar is not seeded again', async () => {
@@ -932,6 +938,36 @@ describe('DevTransformVendorRegistry', () => {
 		expect([...(await readVendorGraph(registry, [url])).values()].join('\n')).toContain('fixture-lib-v2');
 	});
 
+	it('knows the URL of an entry an install moved as retired, and no other vendor URL', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-retired-entry');
+		const packageDir = path.join(modules, 'fixture-lib');
+		for (const version of ['v1', 'v2']) fs.mkdirSync(path.join(packageDir, version), { recursive: true });
+		writePackage(
+			packageDir,
+			'fixture-lib',
+			{ type: 'module', module: 'v1/index.js' },
+			{ 'v1/index.js': "export const marker = 'fixture-lib-v1';\n" },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const before = await registry.resolveVendorUrl('fixture-lib');
+		expect(registry.isRetiredEntryUrl(before)).toBe(false);
+
+		writePackage(
+			packageDir,
+			'fixture-lib',
+			{ type: 'module', module: 'v2/index.js' },
+			{ 'v2/index.js': "export const marker = 'fixture-lib-v2';\n" },
+		);
+		registry.invalidateAll();
+		const after = await registry.resolveVendorUrl('fixture-lib');
+
+		expect(after).not.toBe(before);
+		expect(registry.isRetiredEntryUrl(before)).toBe(true);
+		expect(registry.isRetiredEntryUrl(after)).toBe(false);
+		expect(registry.isRetiredEntryUrl('/assets/vendors/install-hydrator-D4OP_J2O.js')).toBe(false);
+	});
+
 	it('resolves a crawl waiting on a build that an invalidation discarded only with the replacement build', async () => {
 		const { rootDir, modules } = createAppRoot('dev-transform-vendor-discarded-build');
 		writePackage(
@@ -1483,6 +1519,39 @@ describe('DevTransformVendorRegistry', () => {
 		);
 		expect(badResponse?.status).toBe(500);
 		expect(await badResponse?.text()).toContain('Vendor prebundle failed for bad-lib');
+	});
+
+	it('builds an entry that failed alone again once its cause is fixed and the cooldown has passed', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-isolated-retry');
+		writePackage(
+			path.join(modules, 'good-lib'),
+			'good-lib',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export const marker = 'good-lib-code';\n" },
+		);
+		const badDir = path.join(modules, 'bad-lib');
+		writePackage(
+			badDir,
+			'bad-lib',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export { value } from './missing.js';\n" },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		let now = 1_000_000;
+		const registry = new DevTransformVendorRegistry({ appConfig: config, now: () => now });
+		const [good, bad] = await Promise.allSettled([
+			registry.resolveVendorUrl('good-lib'),
+			registry.resolveVendorUrl('bad-lib'),
+		]);
+		assert.ok(good.status === 'fulfilled' && bad.status === 'rejected');
+
+		fs.writeFileSync(path.join(badDir, 'missing.js'), "export const value = 'bad-lib-fixed';\n");
+		await expect(registry.resolveVendorUrl('bad-lib')).rejects.toThrow(/Vendor prebundle failed for bad-lib/);
+		now += 2_000;
+		const fixed = await registry.resolveVendorUrl('bad-lib');
+
+		expect([...(await readVendorGraph(registry, [fixed])).values()].join('\n')).toContain('bad-lib-fixed');
+		expect([...(await readVendorGraph(registry, [good.value])).values()].join('\n')).toContain('good-lib-code');
 	});
 
 	it.each([

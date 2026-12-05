@@ -353,6 +353,11 @@ export type ClientBridgeEvent = {
 	 */
 	moduleUrl?: string;
 	/**
+	 * For a `reload`, why: `outdated-build` says the page holds files of a vendor graph the server has replaced, which
+	 * the page reloads for through the recovery script's budget.
+	 */
+	reason?: 'outdated-build';
+	/**
 	 * For an `update`, the events the client applies instead when the module cannot take the update in place:
 	 * every handler of the module declined it, or the module has none.
 	 */

@@ -367,7 +367,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 			return messages;
 		};
 
-		assert.deepEqual(sent('stale.0'), [{ type: 'reload' }]);
+		assert.deepEqual(sent('stale.0'), [{ type: 'reload', reason: 'outdated-build' }]);
 		assert.deepEqual(sent(manager.getBrowserBuildId()), []);
 		assert.deepEqual(sent(null), []);
 	});

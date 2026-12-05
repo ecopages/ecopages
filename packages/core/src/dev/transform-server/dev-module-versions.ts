@@ -8,6 +8,11 @@ export type VersionedModule = {
 	children: readonly string[];
 	/** The inputs of the imports that are not compiled modules, such as stylesheets. */
 	leaves: readonly string[];
+	/**
+	 * Set on the record of a module that no longer exists: it holds the generation of its deletion for the modules that
+	 * still name it, and goes once none does.
+	 */
+	deleted?: boolean;
 };
 
 /**
@@ -42,21 +47,54 @@ export class ModuleVersionIndex {
 
 	/** Holds `module`, which replaces the one held under `key`, and drops what its old closure fixed. */
 	set(key: string, module: VersionedModule): void {
-		this.delete(key);
+		const previous = this.unhold(key);
 		this.modules.set(key, module);
 		for (const input of [...module.inputs, ...module.leaves]) addTo(this.readers, input, key);
 		for (const child of module.children) addTo(this.importers, child, key);
+		for (const child of previous?.children ?? []) this.collect(child);
 		this.invalidateModule(key);
 	}
 
-	/** Forgets the module held under `key`. */
-	delete(key: string): void {
+	/**
+	 * Forgets the module held under `key`.
+	 *
+	 * @remarks
+	 * The importers of the module still name it until they read their edges again, and its version, taken from the
+	 * generation of its own file, is part of theirs, so a module they name that is gone stays as a record of its
+	 * deletion, with `inputs` its file, until no module names it. An importer's version therefore never goes back
+	 * when a module it imports is deleted, and a module that is created again is a new version.
+	 */
+	delete(key: string, inputs: readonly string[] = []): void {
+		const previous = this.unhold(key);
+		if (this.importers.has(key) && inputs.length > 0) {
+			this.modules.set(key, { inputs, children: [], leaves: [], deleted: true });
+			for (const input of inputs) addTo(this.readers, input, key);
+		}
+		for (const child of previous?.children ?? []) this.collect(child);
+		this.invalidateModule(key);
+	}
+
+	/** Removes the module held under `key` and the edges it fixed, and returns it. */
+	private unhold(key: string): VersionedModule | undefined {
 		const module = this.modules.get(key);
-		if (!module) return;
+		if (!module) return undefined;
 		for (const input of [...module.inputs, ...module.leaves]) removeFrom(this.readers, input, key);
 		for (const child of module.children) removeFrom(this.importers, child, key);
 		this.modules.delete(key);
-		this.invalidateModule(key);
+		return module;
+	}
+
+	/** Drops the record of a deleted module once no module imports it. */
+	private collect(key: string): void {
+		const module = this.modules.get(key);
+		if (!module?.deleted || this.importers.has(key)) return;
+		this.unhold(key);
+		this.versions.delete(key);
+	}
+
+	/** The keys of the modules that import the module under `key`. */
+	importersOf(key: string): readonly string[] {
+		return [...(this.importers.get(key) ?? [])];
 	}
 
 	/** What the index holds under `key`, or `undefined`. */
@@ -82,14 +120,22 @@ export class ModuleVersionIndex {
 		for (const key of [...(this.readers.get(input) ?? [])]) this.invalidateModule(key);
 	}
 
-	/** Drops the version of `key` and of every module that imports it, directly or not. */
+	/**
+	 * Drops the version of `key` and of every module that imports it, directly or not.
+	 *
+	 * @remarks
+	 * Each module is visited once, so a module that imports itself, or an import cycle, ends the walk. The walk
+	 * passes through `key` whether or not it held a version, because its importers may have been versioned from
+	 * the old closure; any other module without a version has importers without one.
+	 */
 	private invalidateModule(key: string): void {
+		const visited = new Set<string>();
 		const pending = [key];
 		while (pending.length > 0) {
 			const next = pending.pop()!;
-			if (!this.versions.delete(next)) {
-				if (next !== key) continue;
-			}
+			if (visited.has(next)) continue;
+			visited.add(next);
+			if (!this.versions.delete(next) && next !== key) continue;
 			pending.push(...(this.importers.get(next) ?? []));
 		}
 	}

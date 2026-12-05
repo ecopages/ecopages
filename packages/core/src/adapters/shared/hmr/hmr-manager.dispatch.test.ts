@@ -373,6 +373,7 @@ describe('handleFileChanges dispatch', () => {
 		const { outputUrl } = await manager.registerScriptEntrypoint(scriptPath);
 
 		manager.clientBridge.update(outputUrl);
+		await manager.flushBroadcasts();
 
 		assert.equal(broadcasts.length, 1);
 		assert.equal(broadcasts[0]?.type, 'update');
@@ -465,7 +466,11 @@ describe('handleFileChanges dispatch', () => {
 		await manager.handleFileChanges([customFile]);
 
 		assert.equal(broadcasts.length, 1);
-		assert.deepEqual(broadcasts[0], integrationEvent);
+		assert.deepEqual(broadcasts[0], {
+			...integrationEvent,
+			moduleUrl: `${DEV_TRANSFORM_URL_PREFIX}/component.js?v=${broadcasts[0]?.moduleUrl?.split('?v=')[1]}`,
+		});
+		assert.match(broadcasts[0]?.moduleUrl ?? '', /\?v=\d+$/u);
 	});
 
 	test('action.type none suppresses broadcast for registered entrypoints', async () => {

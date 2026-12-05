@@ -11,6 +11,7 @@ import { withGraphVersion } from '../../hmr/hmr-asset-paths.ts';
 import type { ModuleVersionUse } from '../../types/dev-transform-types.ts';
 import { resolveDevTransformModuleUrl } from './dev-transform-url.ts';
 import { appLogger } from '../../global/app-logger.ts';
+import { canonicalPath } from './dev-state.ts';
 import {
 	type WorkerUrl,
 	WORKER_CONSTRUCTOR_PATTERN,
@@ -177,10 +178,12 @@ export type BrowserImports = {
 	/** Worker URLs that are not relative literals, which stay as written. */
 	unbundledWorkers: readonly WorkerUrl[];
 	/**
-	 * The files a project import that resolves to no file would resolve to once one exists, so creating one makes
-	 * the importer compile again; see `projectModuleCandidates`.
+	 * The files that do not exist and that, once they do, change what a project import resolves to: every candidate
+	 * of an import that resolves to no file, and the candidates ahead of the file an import resolves to, such as a
+	 * `local` file a `paths` alias tries before its `default`. Creating one makes the importer compile again; see
+	 * `projectModuleCandidates`.
 	 */
-	unresolved: readonly string[];
+	shadowing: readonly string[];
 };
 
 /**
@@ -221,10 +224,38 @@ export function readBrowserImports(code: string, sourcePath: string, projectRoot
 	const imports = collectImportSites(parseResult.program)
 		.filter((site) => !site.isTypeOnly)
 		.map((site) => ({ site, target: resolveImportTarget(site.specifier, normalizedSource, projectRoot) }));
-	const unresolved = imports.flatMap(({ site, target }) =>
-		target === undefined ? projectModuleCandidates(projectRoot, normalizedSource, site.specifier) : [],
+	const shadowing = imports.flatMap(({ site, target }) =>
+		shadowingCandidates(projectRoot, normalizedSource, site.specifier, target),
 	);
-	return { imports, workers, unbundledWorkers, unresolved };
+	return { imports, workers, unbundledWorkers, shadowing };
+}
+
+/**
+ * The candidates of an import that win over the file it resolves to, or all of them when it resolves to none.
+ *
+ * @remarks
+ * An import that resolved to a file at a later candidate is tracked through the absent ones before it. When the
+ * resolved file is not one of the candidates, as for a barrel the resolver collapsed, every absent candidate is
+ * tracked, since which one wins is not known.
+ */
+function shadowingCandidates(
+	projectRoot: string,
+	sourcePath: string,
+	specifier: string,
+	target: BrowserImportTarget | undefined,
+): string[] {
+	if (target?.kind === 'vendor') return [];
+	const candidates = projectModuleCandidates(projectRoot, sourcePath, specifier);
+	if (target === undefined) return candidates;
+	const resolvedPath = path.resolve(target.path);
+	let index = candidates.findIndex((candidate) => path.resolve(candidate) === resolvedPath);
+	if (index === -1) {
+		const canonical = canonicalPath(resolvedPath);
+		index = candidates.findIndex((candidate) => canonicalPath(candidate) === canonical);
+	}
+	return (index === -1 ? candidates : candidates.slice(0, index)).filter(
+		(candidate) => !fileSystem.exists(candidate),
+	);
 }
 
 /** Where one specifier of `sourcePath` leads; see {@link readBrowserImports}. */

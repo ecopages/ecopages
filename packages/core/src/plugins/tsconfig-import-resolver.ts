@@ -236,13 +236,6 @@ function getBrowserPackageResolver(
 }
 
 /**
- * Drops what the bare package resolvers cached about the filesystem.
- *
- * @remarks
- * The resolvers cache directory lookups and symlink targets, so after a package install a specifier would keep
- * resolving to the file it reached before.
- */
-/**
  * Clears what the project module resolvers remember about the filesystem.
  *
  * @remarks
@@ -254,6 +247,13 @@ export function clearProjectModuleResolverCaches(): void {
 	subpathImportResolver.clearCache();
 }
 
+/**
+ * Drops what the bare package resolvers cached about the filesystem.
+ *
+ * @remarks
+ * The resolvers cache directory lookups and symlink targets, so after a package install a specifier would keep
+ * resolving to the file it reached before.
+ */
 export function clearBarePackageResolverCaches(): void {
 	for (const resolver of browserPackageResolvers.values()) resolver.clearCache();
 }

@@ -92,20 +92,25 @@ export class DevTransformServer {
 	 */
 	private readonly served = new WeakMap<BrowserModule, ServedRewrite>();
 	/**
-	 * The module each source last compiled to, by cache key.
+	 * The modules whose current source failed to compile, by module key, with the version the failed revision had; see
+	 * {@link moduleVersion}.
+	 *
+	 * @remarks
+	 * A request that names that version is answered with the build error, as the first one was, and not refused as
+	 * outdated, so the HMR client that imported it can tell a build error from a stale page. A change of the source ends it, whether it is the fix or another failed edit, because the failure then belongs to
+	 * an earlier revision: the module's version moves on again, and the next compile records it if it fails.
+	 */
+	private readonly failedRevisions = new Map<string, string | undefined>();
+	/**
+	 * The module each source last compiled to, by cache key, with the vendor graph version and the module version the
+	 * bytes were written for.
 	 *
 	 * @remarks
 	 * A module whose compile fails keeps answering with it, so the importer still loads while the error shows in the
-	 * page, and the next save that compiles replaces it. A module that never compiled answers `500`. The server only
-	 * exists in `ecopages dev`, so it applies the rule of `keepsLastGoodOutput` without asking it.
-	 */
-	/**
-	 * The last bytes each module compiled to, with the vendor graph version and the module version they were written
-	 * for.
-	 *
-	 * @remarks
-	 * They answer a request of the same two versions while the source fails to compile. A request that names another
-	 * module version is not answered with them: their imports name the versions they were written at.
+	 * page, and the next save that compiles replaces it. It answers a request of the same two versions, or of none; a
+	 * request that names another module version is not answered with it, since its imports name the versions it was
+	 * written at. A module that never compiled answers `500`. The server only exists in `ecopages dev`, so it applies the
+	 * rule of `keepsLastGoodOutput` without asking it.
 	 */
 	private readonly lastCompiled = new Map<
 		string,
@@ -400,6 +405,7 @@ export class DevTransformServer {
 	 */
 	invalidateSource(sourcePath: string): void {
 		this.state.fileChanged(sourcePath);
+		for (const key of keysOfModule(this.failedRevisions.keys(), sourcePath)) this.failedRevisions.delete(key);
 		clearProjectModuleResolverCaches();
 		if (fileSystem.exists(sourcePath)) return;
 		this.graph.evict(sourcePath);
@@ -429,6 +435,7 @@ export class DevTransformServer {
 	invalidateAll(): void {
 		this.vendorRegistry.invalidateAll();
 		this.failedSources.clear();
+		this.failedRevisions.clear();
 	}
 
 	reset(): void {
@@ -553,6 +560,7 @@ export class DevTransformServer {
 	private namesOutdatedModuleVersion(url: URL, sourcePath: string, variant: string | undefined): boolean {
 		const requested = url.searchParams.get(MODULE_VERSION_PARAM);
 		if (requested === null) return false;
+		if (this.failedRevisions.get(browserModuleKey(sourcePath, variant)) === requested) return false;
 		const current = this.moduleVersion(sourcePath, variant);
 		return current !== undefined && current !== requested;
 	}
@@ -579,6 +587,7 @@ export class DevTransformServer {
 		}
 		if (outcome.kind === 'served') {
 			this.failedSources.delete(path.resolve(sourcePath));
+			this.failedRevisions.delete(key);
 			if (outcome.dependencies) this.onModuleDependencies?.(path.resolve(sourcePath), outcome.dependencies);
 			this.lastCompiled.set(key, {
 				version,
@@ -593,6 +602,7 @@ export class DevTransformServer {
 			return this.createJavaScriptResponse(outcome.code);
 		}
 		this.recordFailure(path.resolve(sourcePath), outcome.message);
+		this.failedRevisions.set(key, requestedModuleVersion ?? this.moduleVersion(sourcePath, variant));
 		const lastCompiled = fileSystem.exists(sourcePath) ? this.lastCompiled.get(key) : undefined;
 		if (
 			lastCompiled?.version === version &&
@@ -720,8 +730,18 @@ export class DevTransformServer {
 	 * @remarks
 	 * A stylesheet is a leaf: an edit to one of its `@import` partials is reported as a change of the stylesheet, so
 	 * the modules that import it get a new URL.
+	 *
+	 * A module whose compile fails keeps the version of the bytes it last compiled to, which are the ones it still
+	 * serves. A failed edit is not a new revision, so a URL never names a version its bytes do not belong to, and a
+	 * tab that loaded the module imports the same URL again instead of a second instance of the old code. The fix
+	 * compiles and moves the version on.
 	 */
 	private readonly moduleVersion = (modulePath: string, variant?: string): string | undefined => {
+		const key = browserModuleKey(modulePath, variant);
+		const lastGood = this.failedRevisions.has(key) ? this.lastCompiled.get(key) : undefined;
+		if (lastGood?.moduleVersion !== undefined && lastGood.version === this.vendorRegistry.graphVersion) {
+			return lastGood.moduleVersion;
+		}
 		const version = this.stylesheetKinds.isStylesheet(modulePath)
 			? this.graph.stylesheetVersion(modulePath)
 			: this.graph.moduleVersion({ path: modulePath, variant });

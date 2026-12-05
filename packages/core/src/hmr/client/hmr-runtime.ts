@@ -11,6 +11,7 @@
 import { getEcoNavigationRuntime } from '../../router/client/navigation-coordinator.ts';
 import { recordServerHead } from '../../router/client/navigation-head.ts';
 import { applyModuleUpdate } from './module-update.ts';
+import { isBuildErrorImport } from './refused-import.ts';
 import { DEV_BUILD_VERSION_URL, DEV_CONFIRM_EVENT, DEV_RECOVER_EVENT } from '../dev-recovery-events.ts';
 import { getHmrHandlers } from './hmr-handler-registry.ts';
 import { getActivePageModule, setHmrConnected } from './hmr-session.ts';
@@ -159,6 +160,7 @@ interface HMRPayload {
 				importModule: (url) => import(/* @vite-ignore */ url),
 				waitForSettled: async () => waitForNavigationToSettle(navigationRuntime),
 				reloadPage,
+				isBuildError: isBuildErrorImport,
 				graphVersion: readBrowserBuild(document),
 			},
 			update,

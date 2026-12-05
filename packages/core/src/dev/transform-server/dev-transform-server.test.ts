@@ -759,26 +759,73 @@ describe('DevTransformServer', () => {
 			expect(importOf(await current.text(), 'barrel')).toBe(barrelV3);
 		});
 
-		it('answers the build error, and not the last compiled bytes of another version, to a request that names the failed revision', async () => {
-			const { server, get, at } = await createGraph('dev-transform-failed-revision', {
+		it('keeps the version of the last compiled bytes for a module whose compile fails, and refuses the version of the failed edit', async () => {
+			const { server, get, importOf, at } = await createGraph('dev-transform-failed-revision', {
+				'page.ts': "import { barrel } from './barrel.ts';\nexport const page = () => barrel;\n",
+				'barrel.ts': "import { page } from './page.ts';\nexport const barrel = () => page;\n",
+			});
+			const entry = server.registerModule(at('page.ts'));
+			const barrelV1 = importOf(await (await get(entry)).text(), 'barrel');
+			const pageV1 = importOf(await (await get(barrelV1)).text(), 'page');
+			const loaded = await get(pageV1);
+			expect(loaded.status).toBe(200);
+			const goodBytes = await loaded.text();
+
+			fileSystem.write(at('page.ts'), 'export const page = ;\n');
+			server.invalidateSource(at('page.ts'));
+			const unversioned = await get(entry);
+			const failed = (await server.getCurrentModuleUrl(entry))!;
+			const barrelNow = (await server.getCurrentModuleUrl(server.registerModule(at('barrel.ts'))))!;
+			const barrelAfter = importOf(await (await get(barrelNow)).text(), 'page');
+			const sameVersion = await get(pageV1);
+
+			expect(failed).toBe(pageV1.replace(/&g=.*$/u, ''));
+			expect(barrelAfter).toBe(pageV1);
+			expect(sameVersion.status).toBe(200);
+			expect(await sameVersion.text()).toBe(goodBytes);
+			expect(unversioned.status).toBe(200);
+			expect((await get(`${entry}?v=9999`)).status).toBe(409);
+		});
+
+		it('moves the version of a module on again when its fix is saved, so the update imports a new instance', async () => {
+			const { server, get, at } = await createGraph('dev-transform-failed-then-fixed', {
+				'page.ts': 'export const page = 1;\n',
+			});
+			const entry = server.registerModule(at('page.ts'));
+			expect((await get(entry)).status).toBe(200);
+			const loaded = server.getModuleUrl(entry)!;
+			fileSystem.write(at('page.ts'), 'export const page = ;\n');
+			server.invalidateSource(at('page.ts'));
+			await get(entry);
+			expect(server.getModuleUrl(entry)).toBe(loaded);
+
+			fileSystem.write(at('page.ts'), 'export const page = 2;\n');
+			server.invalidateSource(at('page.ts'));
+			const fixed = (await server.getCurrentModuleUrl(entry))!;
+
+			expect(fixed).not.toBe(loaded);
+			const served = await get(fixed);
+			expect(served.status).toBe(200);
+			expect(await served.text()).toContain('page = 2');
+		});
+
+		it('answers the build error, and not the last compiled bytes of another version, to a request that names a failed revision before the failure was known', async () => {
+			const { server, get, at } = await createGraph('dev-transform-failed-revision-first', {
 				'page.ts': "import { barrel } from './barrel.ts';\nexport const page = () => barrel;\n",
 				'barrel.ts': "import { page } from './page.ts';\nexport const barrel = () => page;\n",
 			});
 			const entry = server.registerModule(at('page.ts'));
 			expect((await get(entry)).status).toBe(200);
-			const loaded = server.getModuleUrl(entry)!;
-			expect((await get(loaded)).status).toBe(200);
 
 			fileSystem.write(at('page.ts'), 'export const page = ;\n');
 			server.invalidateSource(at('page.ts'));
-			const failed = (await server.getCurrentModuleUrl(entry))!;
-			const unversioned = await get(entry);
-			const named = await get(failed);
+			const failedUrl = (await server.getCurrentModuleUrl(entry))!;
+			const named = await get(failedUrl);
+			const again = await get(failedUrl);
 
-			expect(failed).not.toBe(loaded);
 			expect(named.status).toBe(500);
 			expect(await named.text()).toContain('page.ts');
-			expect(unversioned.status).toBe(200);
+			expect(again.status).toBe(500);
 		});
 
 		describe('an import whose resolution changes', () => {

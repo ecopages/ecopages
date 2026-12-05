@@ -14,6 +14,11 @@ export type ApplyModuleUpdateContext = {
 	importModule: (url: string) => Promise<unknown>;
 	waitForSettled: () => Promise<void>;
 	reloadPage: () => Promise<void>;
+	/**
+	 * Whether the server answers `url` with the build error of its module, which it also reports to the page as an
+	 * error message. A hot update whose import fails that way keeps the page, which still runs the last good modules.
+	 */
+	isBuildError?: (url: string) => Promise<boolean>;
 	/** The vendor graph version of the document, which the update URL names so the server can refuse a stale one. */
 	graphVersion?: string | null;
 };
@@ -42,6 +47,9 @@ function hotImportUrl(
  * `reloadPage`: a handler, import or fallback that throws, an active page module the navigation owner does not
  * reload, a module whose handlers all decline an update without a fallback, and a module outside the dev transform
  * without a handler. Thrown errors are still logged.
+ *
+ * The exception is a module the server cannot build: the server reports the error to the page, which shows it, and
+ * the page keeps the modules it runs and the state they hold. The next save that builds is a new update.
  */
 export async function applyModuleUpdate(
 	path: string,
@@ -65,6 +73,7 @@ export async function applyModuleUpdate(
 		}
 	} catch (error) {
 		console.error(`[ecopages] HMR update failed for ${basePath}:`, error);
+		if (await context.isBuildError?.(url)) return;
 	}
 
 	await context.reloadPage();

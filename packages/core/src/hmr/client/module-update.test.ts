@@ -226,6 +226,46 @@ describe('applyModuleUpdate', () => {
 		expect(reloadCurrentPage).toHaveBeenCalledWith({ clearCache: false });
 	});
 
+	describe('an update whose import fails', () => {
+		const run = async (isBuildError: (url: string) => Promise<boolean>) => {
+			const reloadPage = vi.fn(async () => undefined);
+			const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+			await applyModuleUpdate(
+				`${DEV_TRANSFORM_URL_PREFIX}/components/clicker.js`,
+				{
+					getHandlers: () => [
+						async () => {
+							throw new TypeError('Failed to fetch dynamically imported module');
+						},
+					],
+					reloadCurrentPage: vi.fn(async () => true),
+					importModule: vi.fn(async () => ({})),
+					waitForSettled: async () => undefined,
+					reloadPage,
+					isBuildError,
+				},
+				{ moduleUrl: `${DEV_TRANSFORM_URL_PREFIX}/components/clicker.js?v=8` },
+			);
+			error.mockRestore();
+			return reloadPage;
+		};
+
+		it('keeps the page when the server answered it with a build error', async () => {
+			const isBuildError = vi.fn(async () => true);
+
+			const reloadPage = await run(isBuildError);
+
+			expect(isBuildError).toHaveBeenCalledWith(`${DEV_TRANSFORM_URL_PREFIX}/components/clicker.js?v=8`);
+			expect(reloadPage).not.toHaveBeenCalled();
+		});
+
+		it('reloads the page when the failure is not a build error', async () => {
+			const reloadPage = await run(async () => false);
+
+			expect(reloadPage).toHaveBeenCalledTimes(1);
+		});
+	});
+
 	it('warns and reloads the page when a module update has no handler and is not dev-transform', async () => {
 		const reloadCurrentPage = vi.fn(async () => true);
 		const importModule = vi.fn(async () => ({}));

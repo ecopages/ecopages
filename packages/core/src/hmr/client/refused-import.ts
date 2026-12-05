@@ -25,3 +25,18 @@ export async function recoverRefusedImport(url: string): Promise<boolean> {
 		return false;
 	}
 }
+
+/**
+ * Whether the dev server answers `url` with the build error of its module.
+ *
+ * @remarks
+ * A failed `import()` carries no status, so the URL is asked for again. The server answers a module it cannot build
+ * with `500` and reports the error to the page, so the failure is already shown and the page has nothing to recover.
+ */
+export async function isBuildErrorImport(url: string): Promise<boolean> {
+	try {
+		return (await fetch(url, { cache: 'no-store' })).status === 500;
+	} catch {
+		return false;
+	}
+}

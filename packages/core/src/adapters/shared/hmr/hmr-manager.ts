@@ -47,6 +47,8 @@ const HMR_CLIENT_SPECIFIER = '@ecopages/core/hmr/client/hmr-runtime';
 type HmrManagerParams = {
 	appConfig: EcoPagesAppConfig;
 	bridge: IClientBridge;
+	/** The clock of the vendor registry's retry cooldown; a test moves it past the cooldown. */
+	now?: () => number;
 };
 
 export class HmrManager implements IHmrManager {
@@ -90,10 +92,17 @@ export class HmrManager implements IHmrManager {
 	private hmrClientUrl: { version: string; url: string } | undefined;
 	private devToolbarUrl: { version: string; url: string } | undefined;
 	private loggedDevToolbarFailure: string | undefined;
+	/**
+	 * The message of the last failed build of the HMR client, until a build succeeds.
+	 *
+	 * @remarks
+	 * A change that clears the other request build errors leaves it, because only a build of the client resolves it.
+	 */
+	private hmrClientFailure: string | undefined;
 	protected readonly devTransformServer: DevTransformServer;
 	private stylesheetKinds?: StylesheetKinds;
 
-	constructor({ appConfig, bridge }: HmrManagerParams) {
+	constructor({ appConfig, bridge, now }: HmrManagerParams) {
 		this.appConfig = appConfig;
 		this.bridge = bridge;
 		this.clientBridge = {
@@ -123,6 +132,7 @@ export class HmrManager implements IHmrManager {
 			},
 			onTransformError: (message) => this.broadcast({ type: 'error', message }),
 			onVendorGraphChange: () => this.handleVendorGraphChange(),
+			now,
 		});
 		this.initializeStrategies();
 	}
@@ -188,6 +198,7 @@ export class HmrManager implements IHmrManager {
 			appLogger.debug(`[HMR] Could not clear the page cache after the vendor graph moved: ${String(error)}`);
 		});
 		this.broadcast({ type: 'reload' });
+		this.retryFailedRuntime();
 	}
 
 	public setEnabled(enabled: boolean): void {
@@ -199,21 +210,29 @@ export class HmrManager implements IHmrManager {
 	}
 
 	/**
+	 * Builds the HMR client and the Dev Toolbar, and resolves `false` when either is not ready.
+	 *
 	 * @remarks
 	 * The HMR client is a browser-first vendor entry. The Dev Toolbar is a module-first entry whose core imports
-	 * point at that same graph, so both clients share the Browser Runtimes of the Page.
+	 * point at that same graph, so both clients share the Browser Runtimes of the Page. A failed build is a build
+	 * error and never rejects: the dev server starts, and the build runs again; see {@link ensureHmrClientUrl}.
 	 */
 	public async ensureRuntimeReady(): Promise<boolean> {
-		const ready = await Promise.all([this.ensureHmrClientUrl(), this.ensureDevToolbarUrl()]);
+		const ready = await Promise.all([this.ensureHmrClientUrl().catch(() => false), this.ensureDevToolbarUrl()]);
 		return ready.every(Boolean);
 	}
 
 	/**
+	 * Resolves the URL of the HMR client, and throws with the cause when it does not build.
+	 *
 	 * @remarks
-	 * A build failure of the HMR client throws and leaves HMR enabled. Turning HMR off would send each script to its own
-	 * bundle, and every bundle would inline its own copy of core, splitting the navigation coordinator and the
-	 * Browser Runtime state of the page; a failed dev server start or a `500` that names the cause, which the next
-	 * request retries, is the only mode that keeps one core.
+	 * A failure leaves HMR enabled, because turning HMR off would send each script to its own bundle, and every
+	 * bundle would inline its own copy of core, splitting the navigation coordinator and the Browser Runtime state
+	 * of the page. It is a build error instead: it is logged once, replayed to every browser that connects, and
+	 * answers each HTML response with an error document that names the cause, which is not cached. The next HTML
+	 * request after the vendor registry's retry cooldown, and the next change, install or vendor commit, builds the
+	 * client again, and the first success clears the error and reloads the connected pages. The dev server never
+	 * needs a restart.
 	 */
 	private async ensureHmrClientUrl(): Promise<boolean> {
 		if (this.hmrClientUrl?.version === this.getBrowserBuildId()) {
@@ -226,15 +245,27 @@ export class HmrManager implements IHmrManager {
 				path.fromFileUrl(import.meta.url),
 			);
 			this.hmrClientUrl = { version: this.getBrowserBuildId(), url };
+			if (this.hmrClientFailure !== undefined) {
+				this.hmrClientFailure = undefined;
+				this.bridge.reload();
+			}
 			return true;
 		} catch (error) {
-			throw new Error(
-				`Failed to build the HMR client: ${error instanceof Error ? error.message : String(error)}`,
-				{
-					cause: error,
-				},
-			);
+			this.hmrClientUrl = undefined;
+			const message = `Failed to build the HMR client: ${error instanceof Error ? error.message : String(error)}`;
+			if (this.hmrClientFailure !== message) {
+				this.hmrClientFailure = message;
+				appLogger.error(`[HMR] ${message}`);
+				this.broadcast({ type: 'error', message });
+			}
+			throw new Error(message, { cause: error });
 		}
+	}
+
+	/** Builds the HMR client again after a change, an install or a vendor commit, while its last build failed. */
+	private retryFailedRuntime(): void {
+		if (this.hmrClientFailure === undefined) return;
+		void this.ensureRuntimeReady();
 	}
 
 	private async ensureDevToolbarUrl(): Promise<boolean> {
@@ -382,6 +413,7 @@ export class HmrManager implements IHmrManager {
 		for (const message of this.stylesheetFailures()) events.push({ type: 'error', message });
 
 		this.broadcastBatchEvents(events, options, uniqueFilePaths);
+		if (this.hmrClientFailure !== undefined) await this.ensureRuntimeReady();
 	}
 
 	/** The errors of the stylesheets that fail to process, which the development stylesheet service keeps. */
@@ -544,6 +576,7 @@ export class HmrManager implements IHmrManager {
 			...this.devTransformServer.getFailureMessages(),
 			...this.fileChangeErrors.values(),
 			...this.requestBuildErrors.values(),
+			...(this.hmrClientFailure === undefined ? [] : [this.hmrClientFailure]),
 			...this.stylesheetFailures(),
 		]) {
 			client.send(JSON.stringify({ type: 'error', message } satisfies ClientBridgeEvent));
@@ -577,6 +610,7 @@ export class HmrManager implements IHmrManager {
 		this.registeredScriptReloadRequired.clear();
 		this.fileChangeErrors.clear();
 		this.requestBuildErrors.clear();
+		this.hmrClientFailure = undefined;
 		this.entrypointRegistry.clearAll();
 		this.devTransformServer.reset();
 		this.buildInputIndex.clearConsumer('entrypoint');
@@ -611,6 +645,7 @@ export class HmrManager implements IHmrManager {
 
 	public invalidateCompiledModules(): void {
 		this.devTransformServer.invalidateAll();
+		this.retryFailedRuntime();
 	}
 
 	public markFilesChanged(filePaths: readonly string[]): void {

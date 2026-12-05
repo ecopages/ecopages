@@ -32,13 +32,15 @@ export function writeSourceFile(rootDir: string, relativePath: string, source: s
  * Starts a Node HMR manager over `config` with a bridge that records what it broadcasts.
  *
  * @remarks
- * `subscriberCount` is what the bridge reports as connected browsers. The manager stops when the test finishes.
+ * `subscriberCount` is what the bridge reports as connected browsers, and `now` the clock of the vendor registry's retry
+ * cooldown. The manager stops when the test finishes.
  * `broadcasts` holds each event without its batch number, and `batches` the batch number of each, in the same order,
  * so a test compares what an event says apart from the batch it came in.
  */
 export function startHmrManager(
 	config: EcoPagesAppConfig,
 	subscriberCount = 0,
+	now?: () => number,
 ): { manager: HmrManager; broadcasts: ClientBridgeEvent[]; batches: Array<number | undefined> } {
 	const broadcasts: ClientBridgeEvent[] = [];
 	const batches: Array<number | undefined> = [];
@@ -53,7 +55,7 @@ export function startHmrManager(
 		update: () => {},
 		error: () => {},
 	};
-	const manager = new HmrManager({ appConfig: config, bridge });
+	const manager = new HmrManager({ appConfig: config, bridge, now });
 	onTestFinished(() => manager.stop());
 	return { manager, broadcasts, batches };
 }
@@ -61,6 +63,6 @@ export function startHmrManager(
 /**
  * Starts a Node HMR manager over a default app config rooted at `rootDir`.
  */
-export async function startHmrManagerAt(rootDir: string, subscriberCount = 0) {
-	return startHmrManager(await finalizeEcoPagesConfig({ rootDir }), subscriberCount);
+export async function startHmrManagerAt(rootDir: string, subscriberCount = 0, now?: () => number) {
+	return startHmrManager(await finalizeEcoPagesConfig({ rootDir }), subscriberCount, now);
 }

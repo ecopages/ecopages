@@ -252,6 +252,32 @@ test('ServerRequestPipeline keeps an HTML error response out of the browser cach
 	assert.equal(inWatch.headers.get('Cache-Control'), 'no-store, must-revalidate');
 });
 
+test('ServerRequestPipeline answers an HTML request with an uncached error document that names a failed HMR client build', async () => {
+	vi.stubEnv('NODE_ENV', 'development');
+	onTestFinished(() => {
+		vi.unstubAllEnvs();
+	});
+	const rootDir = createTempRoot('ecopages-shared-server-hmr-client-failure');
+	const adapter = new TestServerRequestPipeline(rootDir);
+	adapter.setWatchModeForTest(true);
+	const cause = 'Failed to build the HMR client: Unexpected end of JSON input';
+	const hmrManager = {
+		...createHmrAssetManager(),
+		injectDevClientRuntimes: async () => {
+			throw new Error(cause);
+		},
+	};
+	adapter.setRouteHandlerForTest(
+		async () => new Response('<html><body></body></html>', { headers: { 'Content-Type': 'text/html' } }),
+	);
+	const response = await adapter.handleSharedRequestForTest(new Request('http://localhost/test'), [], hmrManager);
+
+	assert.equal(response.status, 500);
+	assert.match(response.headers.get('Content-Type') ?? '', /^text\/html/u);
+	assert.equal(response.headers.get('Cache-Control'), 'no-store, must-revalidate');
+	assert.match(await response.text(), /Failed to build the HMR client: Unexpected end of JSON input/u);
+});
+
 test('RouteRegistry page module adapter loads page modules through integration renderers', async () => {
 	const rootDir = createTempRoot('ecopages-route-registry-page-module-adapter');
 	const config = await finalizeEcoPagesConfig({ rootDir });

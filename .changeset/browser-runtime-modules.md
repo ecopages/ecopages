@@ -32,7 +32,7 @@ In `ecopages dev`, a document that holds the files of an earlier vendor graph is
 
 The `BrowserForeignChildHost` type is removed from `@ecopages/core`: nothing reads a browser host any more.
 
-In `ecopages dev`, a failed build of the HMR client no longer turns HMR off, which sent each script to its own bundle with its own copy of core: the dev server fails to start, or answers the HTML request that needs the client with `500` and the cause, and the next request builds it again.
+In `ecopages dev`, a failed build of the HMR client no longer turns HMR off, which sent each script to its own bundle with its own copy of core: the failure is a build error. The dev server still starts, logs the cause, and answers each HTML response with an uncached error document that names it. The next change or install, and the next request once the retry cooldown has passed, builds the client again, so fixing the cause recovers with no restart.
 
 `window.__ECO_HMR_CONNECTED__` is removed, which the Navigation panel of the Dev Toolbar and tests read: call `isHmrConnected()` from `@ecopages/core/client`.
 

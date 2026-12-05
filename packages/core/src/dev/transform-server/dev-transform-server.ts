@@ -45,6 +45,8 @@ export type DevTransformServerOptions = {
 	onTransformError?: (message: string) => void;
 	/** Called when a vendor graph rebuild changes or drops a file of the previous build, so connected pages can reload. */
 	onVendorGraphChange?: () => void;
+	/** The clock of the vendor registry's retry cooldown; a test moves it past the cooldown. */
+	now?: () => number;
 };
 
 /**
@@ -115,6 +117,7 @@ export class DevTransformServer {
 			state: this.state,
 			resolveVendorBundlePlugins: () => this.resolveVendorBundlePlugins(),
 			onVendorGraphChange: options.onVendorGraphChange,
+			now: options.now,
 		});
 		for (const contributor of this.contributors) {
 			const vendorEntries = contributor.getVendorEntries?.();

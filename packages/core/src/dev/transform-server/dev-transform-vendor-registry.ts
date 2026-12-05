@@ -170,6 +170,13 @@ export type DevTransformVendorRegistryOptions = {
 	 * reloads connected pages.
 	 */
 	onVendorGraphChange?: () => void;
+	/**
+	 * The clock the retry cooldown of a failed build reads, in milliseconds.
+	 *
+	 * @remarks
+	 * A test moves it past the cooldown instead of waiting for it.
+	 */
+	now?: () => number;
 };
 
 /**
@@ -194,6 +201,7 @@ export class DevTransformVendorRegistry {
 	private readonly browserBundleService: BrowserBundleService;
 	private readonly resolveVendorBundlePlugins?: () => Promise<readonly EcoBuildPlugin[]>;
 	private readonly onVendorGraphChange?: () => void;
+	private readonly now: () => number;
 	private readonly graphs = new Map<VendorGraphKey, VendorGraph>();
 	private readonly entriesByUrl = new Map<string, { graph: VendorGraph; entry: VendorEntry }>();
 	private readonly state: DevState;
@@ -229,6 +237,7 @@ export class DevTransformVendorRegistry {
 		this.browserBundleService = new BrowserBundleService(options.appConfig);
 		this.resolveVendorBundlePlugins = options.resolveVendorBundlePlugins;
 		this.onVendorGraphChange = options.onVendorGraphChange;
+		this.now = options.now ?? (() => Date.now());
 		this.state = options.state ?? new DevState();
 		this.graphs.set('browser-first', createVendorGraph('browser-first', BROWSER_FIRST_VENDOR_CONDITIONS));
 		this.graphs.set('module-first', createVendorGraph('module-first', MODULE_FIRST_VENDOR_CONDITIONS));
@@ -616,7 +625,7 @@ export class DevTransformVendorRegistry {
 
 	private waitForBuildContaining(graph: VendorGraph, entryPath: string): Promise<VendorGraphBuild> {
 		const current = this.currentBuild(graph);
-		if (current?.entryPaths.has(entryPath) && !isRetryDue(current, entryPath)) {
+		if (current?.entryPaths.has(entryPath) && !this.isRetryDue(current, entryPath)) {
 			return Promise.resolve(current);
 		}
 		const running = graph.running;
@@ -935,7 +944,7 @@ export class DevTransformVendorRegistry {
 			commonJsEntryPaths: lastGood?.commonJsEntryPaths ?? new Set(),
 			errors,
 			failed: failure.failed,
-			failedAt: Date.now(),
+			failedAt: this.now(),
 		};
 	}
 
@@ -1084,12 +1093,22 @@ export class DevTransformVendorRegistry {
 				return { graph, url };
 			}
 			const entryPath = known?.graph === graph ? known.entry.entryPath : undefined;
-			const error = entryPath && !isRetryDue(build, entryPath) ? build.errors.get(entryPath) : undefined;
+			const error = entryPath && !this.isRetryDue(build, entryPath) ? build.errors.get(entryPath) : undefined;
 			if (error) {
 				return { error };
 			}
 		}
 		return null;
+	}
+
+	/** Whether a request for an entry with no output in a build that failed as a whole should build the graph again. */
+	private isRetryDue(build: VendorGraphBuild, entryPath: string): boolean {
+		return (
+			build.failedAt !== undefined &&
+			this.now() - build.failedAt >= VENDOR_GRAPH_RETRY_BACKOFF_MS &&
+			build.errors.has(entryPath) &&
+			!build.failed.has(entryPath)
+		);
 	}
 
 	/** The generation builds of the current state belong to: that of the dev state's last reset. */
@@ -1261,16 +1280,6 @@ function isPersistedVendorEntries(value: unknown): value is PersistedVendorEntri
 			typeof entry.resolveDir === 'string' &&
 			'conditions' in entry &&
 			(entry.conditions === 'browser-first' || entry.conditions === 'module-first'),
-	);
-}
-
-/** Whether a request for an entry with no output in a build that failed as a whole should build the graph again. */
-function isRetryDue(build: VendorGraphBuild, entryPath: string): boolean {
-	return (
-		build.failedAt !== undefined &&
-		Date.now() - build.failedAt >= VENDOR_GRAPH_RETRY_BACKOFF_MS &&
-		build.errors.has(entryPath) &&
-		!build.failed.has(entryPath)
 	);
 }
 

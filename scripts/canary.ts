@@ -152,6 +152,22 @@ export function parseNpmDryRun(output: string): NpmDryRun {
 	return { name: published[1], version: published[2], tag };
 }
 
+/**
+ * Reads the package out of `pnpm publish --dry-run` output.
+ *
+ * @remarks
+ * pnpm prints `<emoji> <name>@<version> -> <registry>` and `Skip publishing <name>@<version> (dry run)` but not the tag,
+ * so the tag is checked from the arguments `changeset publish` passes and from npm's own dry run.
+ */
+export function parsePnpmDryRun(output: string): { name: string; version: string } {
+	const skipped = /^\[WARN\] Skip publishing (\S+)@([^@\s]+) \(dry run\)$/mu.exec(output);
+	if (!skipped) {
+		throw new Error(`Unrecognised pnpm publish --dry-run output:\n${output}`);
+	}
+
+	return { name: skipped[1], version: skipped[2] };
+}
+
 export type RecordedPublish = {
 	args: string[];
 	cwd: string;
@@ -282,7 +298,7 @@ function checkCommand(repoRoot: string): void {
  * @remarks
  * It rewrites manifests, deletes changesets and builds `dist`, so it needs a clean tree and puts it back with
  * `git restore` and `git clean` on `packages/` and `.changeset/` when it ends. Nothing is published: `changeset
- * publish` runs against {@link fakePnpmSource}, and the real `pnpm publish` runs with `--dry-run`. `changeset version` calls the GitHub API
+ * publish` runs against {@link fakePnpmSource}, and the real `pnpm publish` and `npm publish` run with `--dry-run`. `changeset version` calls the GitHub API
  * for the changelog, so `GITHUB_TOKEN` must be set (`GITHUB_TOKEN=$(gh auth token)` works locally).
  */
 function dryRunCommand(repoRoot: string): void {
@@ -334,15 +350,25 @@ function dryRunCommand(repoRoot: string): void {
 			throw new Error(`The publish plan is wrong:\n- ${callProblems.join('\n- ')}`);
 		}
 
-		console.log('5. pnpm publish --dry-run --tag canary from each package directory');
+		console.log('5. pnpm publish --dry-run --tag canary from each package directory, as CI publishes');
 		for (const { dir, package: pkg } of packages) {
 			const output = runCombined(
 				'pnpm',
 				['publish', '--dry-run', '--tag', CANARY_TAG, '--access', 'public', '--no-git-checks'],
-				{
-					cwd: dir,
-					env: { ...process.env, NPM_CONFIG_PROVENANCE: 'false' },
-				},
+				{ cwd: dir, env: { ...process.env, NPM_CONFIG_PROVENANCE: 'false' } },
+			);
+			const result = parsePnpmDryRun(output);
+			if (result.version !== pkg.manifest.version || result.name !== pkg.manifest.name) {
+				throw new Error(`pnpm would publish ${result.name}@${result.version}`);
+			}
+		}
+
+		console.log('6. npm publish --dry-run --tag canary from each dist, which prints the tag');
+		for (const { dir, package: pkg } of packages) {
+			const output = runCombined(
+				'npm',
+				['publish', path.join(dir, 'dist'), '--dry-run', '--tag', CANARY_TAG, '--access', 'public'],
+				{ cwd: repoRoot, env: { ...process.env, NPM_CONFIG_PROVENANCE: 'false' } },
 			);
 			const result = parseNpmDryRun(output);
 			if (
@@ -350,7 +376,7 @@ function dryRunCommand(repoRoot: string): void {
 				result.version !== pkg.manifest.version ||
 				result.name !== pkg.manifest.name
 			) {
-				throw new Error(`pnpm would publish ${result.name}@${result.version} under ${result.tag}`);
+				throw new Error(`npm would publish ${result.name}@${result.version} under ${result.tag}`);
 			}
 			console.log(`   ${result.name}@${result.version} -> dist-tag ${result.tag}`);
 		}

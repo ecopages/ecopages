@@ -9,6 +9,7 @@ import {
 	findCanaryProblems,
 	findPublishCallProblems,
 	parseNpmDryRun,
+	parsePnpmDryRun,
 	type CanaryManifest,
 	type CanaryPackage,
 } from './canary.ts';
@@ -121,6 +122,13 @@ test('parseNpmDryRun reads the tag, name and version from npm output', () => {
 
 	assert.deepEqual(parseNpmDryRun(output), { name: '@ecopages/core', version, tag: 'canary' });
 	assert.throws(() => parseNpmDryRun('+ ecopages@1.0.0'), /Unrecognised/);
+});
+
+test('parsePnpmDryRun reads the package pnpm would publish', () => {
+	const output = `📦 @ecopages/core@${version} → https://registry.npmjs.org/\n[WARN] Skip publishing @ecopages/core@${version} (dry run)\n`;
+
+	assert.deepEqual(parsePnpmDryRun(output), { name: '@ecopages/core', version });
+	assert.throws(() => parsePnpmDryRun('Published'), /Unrecognised/);
 });
 
 test('findPublishCallProblems accepts one canary-tagged publish per package and refuses a missing tag', () => {

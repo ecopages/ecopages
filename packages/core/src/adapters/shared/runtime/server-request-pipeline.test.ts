@@ -56,7 +56,6 @@ function createHmrAssetManager(enabled = true): IHmrManager {
 		getWatchedFiles: vi.fn(() => new Map()),
 		getRegisteredEntrypoints: vi.fn(() => new Map()),
 		tryHandleDevClientRequest: vi.fn(async () => null),
-		tryHandleAssetRequest: () => null,
 		injectDevClientRuntimes: (response: Response) => injectDevClientRuntimes(response, [HMR_CLIENT_URL]),
 		getDefaultContext: vi.fn(),
 		handleFileChanges: vi.fn(),
@@ -495,7 +494,6 @@ describe('ServerRequestPipeline endpoint files', () => {
 		app.appConfig.appRuntime!.hmr = {
 			isEnabled: () => true,
 			tryHandleDevClientRequest: async () => null,
-			tryHandleAssetRequest: () => null,
 			injectDevClientRuntimes: (response: Response) =>
 				injectDevClientRuntimes(response, [], { browserBuildId: 'test.1' }),
 		} as unknown as NonNullable<typeof app.appConfig.appRuntime>['hmr'];

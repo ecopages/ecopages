@@ -336,10 +336,6 @@ export class ServerRequestPipeline {
 		return (await this.runtime.hmr?.tryHandleDevClientRequest(request)) ?? null;
 	}
 
-	private tryHandleSharedHmrRequest(request: Request): Response | null {
-		return this.runtime.hmr?.tryHandleAssetRequest(request) ?? null;
-	}
-
 	private async injectSharedHmrHtmlResponse(response: Response): Promise<Response> {
 		const hmrManager = this.runtime.hmr;
 		if (!isHtmlResponse(response) || isFileResponse(response) || !hmrManager?.isEnabled()) {
@@ -437,11 +433,6 @@ export class ServerRequestPipeline {
 				const devClientResponse = await this.tryHandleSharedDevClientRequest(request);
 				if (devClientResponse) {
 					return devClientResponse;
-				}
-
-				const hmrResponse = this.tryHandleSharedHmrRequest(request);
-				if (hmrResponse) {
-					return hmrResponse;
 				}
 
 				const apiResponse = await this.tryHandleSharedApiRequest(request, context, parsedPathSegments);

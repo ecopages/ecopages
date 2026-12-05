@@ -2,6 +2,9 @@
 	"name": "@ecopages/e2e-browser-router-app",
 	"private": true,
 	"type": "module",
+	"exports": {
+		"./broken-toolbar": "./broken-toolbar.mjs"
+	},
 	"devDependencies": {
 		"@ecopages/browser-router": "workspace:*",
 		"@ecopages/core": "workspace:*",

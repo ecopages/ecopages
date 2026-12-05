@@ -1,12 +1,7 @@
 import { path } from '@ecopages/file-system/path';
-import {
-	bundleDevClientRuntime,
-	injectDevClientRuntimes,
-	readDevClientRuntime,
-	type DevClientRuntime,
-} from '../../../hmr/dev-client-runtime.ts';
+import { injectDevClientRuntimes } from '../../../hmr/dev-client-runtime.ts';
 import { isDevToolbarEnabled } from '../../../dev-toolbar/dev-toolbar-config.ts';
-import { createDevToolbarClientRuntime } from '../../../dev-toolbar/dev-toolbar-runtime.ts';
+import { resolveConfiguredDevToolbarClient } from '../../../dev-toolbar/dev-toolbar-package.ts';
 import { isRegisteredDevTransformEntrypoint } from '../../../hmr/hmr-entrypoint-output.ts';
 import type {
 	DefaultHmrContext,
@@ -35,7 +30,6 @@ import type {
 	ResolvedHmrEntrypoint,
 } from '../../../types/contracts.ts';
 import { DevTransformEntrypointRegistry } from './dev-transform-entrypoint-registry.ts';
-import { BrowserBundleService } from '../../../assets/browser-bundle.service.ts';
 import { requireAppRuntime } from '../../../utils/app-runtime.ts';
 import { DevTransformServer } from '../../../dev/transform-server/dev-transform-server.ts';
 import { getStylesheetKinds, type StylesheetKinds } from '../../../plugins/stylesheet-kinds.ts';
@@ -76,7 +70,6 @@ export class HmrManager implements IHmrManager {
 	/** Build errors found while answering a request, by the file that failed, until the next file change. */
 	private readonly requestBuildErrors = new Map<string, string>();
 	protected readonly entrypointRegistry: DevTransformEntrypointRegistry;
-	protected readonly browserBundleService: BrowserBundleService;
 	protected readonly invalidationService: DevelopmentInvalidationService;
 	private readonly buildInputIndex: BuildInputDependencyIndex;
 	private readonly entrypointDependencyGraph: EntrypointDependencyGraph = {
@@ -84,18 +77,14 @@ export class HmrManager implements IHmrManager {
 	};
 	/** The vendor URL of the HMR client, once its vendor graph built it. */
 	private hmrClientUrl: string | undefined;
-	private readonly devToolbarRuntime: DevClientRuntime;
-	private readonly runtimeBuilds = new Map<DevClientRuntime, Promise<boolean>>();
-	private readonly readyRuntimes = new Set<DevClientRuntime>();
+	private devToolbarUrl: string | undefined;
 	protected readonly devTransformServer: DevTransformServer;
 	private stylesheetKinds?: StylesheetKinds;
 
 	constructor({ appConfig, bridge }: HmrManagerParams) {
 		this.appConfig = appConfig;
 		this.bridge = bridge;
-		this.devToolbarRuntime = createDevToolbarClientRuntime(appConfig);
 		this.entrypointRegistry = new DevTransformEntrypointRegistry();
-		this.browserBundleService = new BrowserBundleService(appConfig);
 		this.invalidationService = getDevelopmentInvalidationService(appConfig);
 		const runtime = requireAppRuntime(appConfig);
 		runtime.hmr = this;
@@ -125,11 +114,6 @@ export class HmrManager implements IHmrManager {
 	protected onRuntimeBundleFailure(error: unknown): void {
 		this.enabled = false;
 		appLogger.error('[HMR] Failed to build the HMR client; continuing with HMR disabled.', error);
-	}
-
-	/** Returns the Dev Toolbar client when it is configured and HMR is enabled. */
-	private getDevClientRuntimes(): DevClientRuntime[] {
-		return isDevToolbarEnabled(this.appConfig, { watch: this.enabled }) ? [this.devToolbarRuntime] : [];
 	}
 
 	protected shouldJsStrategyProcessEntrypoint(entrypointPath: string): boolean {
@@ -191,17 +175,12 @@ export class HmrManager implements IHmrManager {
 	}
 
 	/**
-	 * Resolves the HMR client's vendor URL and builds the Dev Toolbar client, each once per manager session.
-	 *
 	 * @remarks
-	 * The HMR client is a vendor entry of the browser-first graph, so it shares `@ecopages/core/client`'s modules,
-	 * and the state they hold, with every other browser module of the page.
+	 * The HMR client is a browser-first vendor entry. The Dev Toolbar is a module-first entry whose core imports
+	 * point at that same graph, so both clients share the Browser Runtimes of the Page.
 	 */
 	public async ensureRuntimeReady(): Promise<boolean> {
-		const ready = await Promise.all([
-			this.ensureHmrClientUrl(),
-			...this.getDevClientRuntimes().map((runtime) => this.ensureRuntimeBuilt(runtime)),
-		]);
+		const ready = await Promise.all([this.ensureHmrClientUrl(), this.ensureDevToolbarUrl()]);
 		return ready.every(Boolean);
 	}
 
@@ -222,25 +201,21 @@ export class HmrManager implements IHmrManager {
 		}
 	}
 
-	private async ensureRuntimeBuilt(runtime: DevClientRuntime): Promise<boolean> {
-		if (this.readyRuntimes.has(runtime)) {
+	private async ensureDevToolbarUrl(): Promise<boolean> {
+		if (this.devToolbarUrl !== undefined || !isDevToolbarEnabled(this.appConfig, { watch: this.enabled })) {
 			return true;
 		}
-
-		let build = this.runtimeBuilds.get(runtime);
-		if (!build) {
-			build = bundleDevClientRuntime(runtime, this.browserBundleService);
-			this.runtimeBuilds.set(runtime, build);
-		}
-
+		const client = resolveConfiguredDevToolbarClient(this.appConfig);
+		if (!client) return true;
 		try {
-			const ready = await build;
-			if (ready) {
-				this.readyRuntimes.add(runtime);
-			}
-			return ready;
-		} finally {
-			this.runtimeBuilds.delete(runtime);
+			this.devToolbarUrl = await this.devTransformServer.resolveImportUrl(
+				client.specifier,
+				path.join(client.resolveFrom, 'package.json'),
+			);
+			return true;
+		} catch (error) {
+			appLogger.error('[DevToolbar] Could not bundle the Dev Toolbar:', error);
+			return false;
 		}
 	}
 
@@ -253,14 +228,8 @@ export class HmrManager implements IHmrManager {
 			return response;
 		}
 
-		const runtimeUrls = this.getDevClientRuntimes()
-			.filter((runtime) => this.readyRuntimes.has(runtime))
-			.map((runtime) => runtime.url);
-		return injectDevClientRuntimes(
-			response,
-			this.hmrClientUrl === undefined ? runtimeUrls : [this.hmrClientUrl, ...runtimeUrls],
-			{ browserBuildId: this.getBrowserBuildId() },
-		);
+		const runtimeUrls = [this.hmrClientUrl, this.devToolbarUrl].filter((url) => url !== undefined);
+		return injectDevClientRuntimes(response, runtimeUrls, { browserBuildId: this.getBrowserBuildId() });
 	}
 
 	public broadcast(event: ClientBridgeEvent) {
@@ -473,12 +442,6 @@ export class HmrManager implements IHmrManager {
 		return this.devTransformServer.tryHandleRequest(request);
 	}
 
-	public tryHandleAssetRequest(request: Request): Response | null {
-		const { pathname } = new URL(request.url);
-		const runtime = this.getDevClientRuntimes().find((candidate) => candidate.url === pathname);
-		return runtime ? readDevClientRuntime(runtime) : null;
-	}
-
 	public getDefaultContext(): DefaultHmrContext {
 		return {
 			getWatchedFiles: () => this.entrypointRegistry.getWatchedOutputUrls(),
@@ -496,7 +459,7 @@ export class HmrManager implements IHmrManager {
 	public stop() {
 		this.enabled = false;
 		this.hmrClientUrl = undefined;
-		this.readyRuntimes.clear();
+		this.devToolbarUrl = undefined;
 		this.scriptEntrypointChangeHandlers.length = 0;
 		this.registeredScriptReloadRequired.clear();
 		this.fileChangeErrors.clear();

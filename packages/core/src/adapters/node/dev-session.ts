@@ -78,7 +78,6 @@ export class DevSession {
 		const { appConfig, runtime, server, websocketHandlers } = this.options;
 		runtime.hmr = this.hmrManager;
 		this.hmrManager.setEnabled(true);
-		await this.hmrManager.ensureRuntimeReady();
 
 		attachNodeHttpWebSocketUpgrades(server, {
 			runtimeOrigin: runtime.origin,
@@ -100,6 +99,7 @@ export class DevSession {
 		});
 		await startDevWarmup({ appConfig });
 		await this.warmupBrowserGraphWhileWatching(this.watcher);
+		await this.hmrManager.ensureRuntimeReady();
 		this.options.configureResponseHandlers();
 
 		this.prewarm = startDevStaticRoutePrewarm({

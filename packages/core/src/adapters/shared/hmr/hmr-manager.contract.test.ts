@@ -12,6 +12,7 @@ import type { ClientBridgeEvent } from '../../../types/contracts.ts';
 import { createTempRoot, startHmrManager, writeSourceFile } from './hmr-manager.test-helpers.ts';
 import type { HmrManager } from './hmr-manager.ts';
 import { createBuildSuccess } from '../../../__fixtures__/build/build-result.ts';
+import { contentHash } from '../../../utils/content-hash.ts';
 
 const PAGE_SOURCE = 'export default function Page() { return null; }';
 
@@ -368,6 +369,55 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 		assert.deepEqual(sent(null), []);
 	});
 
+	test('reports an alternate core copy imported by a vendor through the dev build-error overlay', async () => {
+		const rootDir = createTempRoot('ecopages-hmr-contract-duplicate-core');
+		writeSourceFile(
+			rootDir,
+			'node_modules/alternate-core-user/package.json',
+			'{"name":"alternate-core-user","type":"module","exports":"./index.js"}',
+		);
+		const vendor = writeSourceFile(
+			rootDir,
+			'node_modules/alternate-core-user/index.js',
+			"export { copy } from '@ecopages/core/client';",
+		);
+		const alternate = 'node_modules/alternate-core-user/node_modules/@ecopages/core';
+		writeSourceFile(
+			rootDir,
+			`${alternate}/package.json`,
+			'{"name":"@ecopages/core","type":"module","exports":{"./client":"./client.js"}}',
+		);
+		const alternateClient = writeSourceFile(rootDir, `${alternate}/client.js`, 'export const copy = 2;');
+		const entrypoint = writeSourceFile(
+			rootDir,
+			'src/pages/probe.ts',
+			"export { copy } from 'alternate-core-user';",
+		);
+		const { manager, broadcasts } = await createAt(rootDir);
+		const url = await manager.registerEntrypoint(entrypoint);
+
+		const vendorName = `alternate-core-user.${contentHash(path.fromNative(fs.realpathSync(vendor)), 8)}.js`;
+		const vendorResponse = await manager.tryHandleDevClientRequest(
+			new Request(`http://localhost/assets/vendors/${vendorName}`),
+		);
+		assert.equal(vendorResponse?.status, 500);
+		const vendorMessage = await vendorResponse.text();
+		assert.ok(broadcasts.some((event) => event.type === 'error' && event.message === vendorMessage));
+
+		const response = await manager.tryHandleDevClientRequest(new Request(`http://localhost${url}`));
+
+		assert.equal(response?.status, 500);
+		const message = await response.text();
+		assert.ok(message.includes(path.dirname(path.fromNative(fs.realpathSync(alternateClient)))), message);
+		assert.ok(
+			message.includes(
+				path.resolve(path.dirname(path.fromFileUrl(import.meta.resolve('@ecopages/core/client'))), '..'),
+			),
+			message,
+		);
+		assert.ok(broadcasts.some((event) => event.type === 'error' && event.message === message));
+	});
+
 	describe('when the Dev Toolbar runtime fails', () => {
 		test('keeps HMR on and logs when the Dev Toolbar package is not installed', async () => {
 			const rootDir = createTempRoot('ecopages-hmr-contract-toolbar-missing');
@@ -394,7 +444,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 				'{"name":"broken-dev-toolbar","type":"module","exports":"./src/bootstrap.js"}',
 				'utf8',
 			);
-			fs.writeFileSync(path.join(packageDir, 'src', 'bootstrap.js'), "import './does-not-exist.js';", 'utf8');
+			fs.writeFileSync(path.join(packageDir, 'src', 'bootstrap.js'), 'export const broken = ;', 'utf8');
 			const config = await finalizeEcoPagesConfig({ rootDir, devToolbar: { package: 'broken-dev-toolbar' } });
 			const { manager } = await create(config);
 			manager.setEnabled(true);
@@ -404,7 +454,13 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 
 			assert.equal(manager.isEnabled(), true);
 			assert.match(errorSpy.mock.calls.flat().join(' '), /Could not bundle the Dev Toolbar/);
-			assert.match(inspect(errorSpy.mock.calls.flat(), { depth: 5 }), /does-not-exist/);
+			const logged = inspect(errorSpy.mock.calls.flat(), { depth: 5 });
+			assert.match(logged, /\[dev-transform\].*broken-dev-toolbar/);
+			assert.match(logged, /bootstrap\.js/);
+			const html = await manager.injectDevClientRuntimes(new Response('<html><head></head></html>'));
+			const body = await html.text();
+			assert.match(body, /<script type="module" src="\/assets\/vendors\/[^"]*hmr-runtime\./);
+			assert.equal(body.match(/<script type="module" /gu)?.length, 1);
 		});
 	});
 });

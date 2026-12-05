@@ -16,17 +16,17 @@ sources:
 
 # Dev toolbar client
 
-`@ecopages/dev-toolbar` is the reference client of the toolbar that core delivers during `ecopages dev`. What core owns (enablement, the per-page manifest, bundling and injecting `/_dev_toolbar.js`) is in [Dev toolbar](/dev/dev-toolbar); this page covers what runs in the browser once that script loads. Configuration and the built-in apps from a user's side are in the public [Dev toolbar](/docs/core/dev-toolbar) docs.
+`@ecopages/dev-toolbar` is the reference client of the toolbar that core delivers during `ecopages dev`. What core owns (enablement, the per-page manifest, loading the toolbar from the vendor graph) is in [Dev toolbar](/dev/dev-toolbar); this page covers what runs in the browser once that script loads. Configuration and the built-in apps from a user's side are in the public [Dev toolbar](/docs/core/dev-toolbar) docs.
 
 ## Client and core
 
-The package never talks to the dev server. Everything it knows arrives through three channels that core or the browser runtime already provides.
+The toolbar reads the Page's manifest and listens for build-error and navigation messages from core.
 
 ```mermaid
 flowchart LR
   subgraph Core["Core (server and HMR client)"]
     HTML["Route HTML finalization"]
-    BUNDLE["HmrManager: bundles /_dev_toolbar.js"]
+    BUNDLE["Module-first vendor graph"]
     HMRC["HMR client: reportBuildError, resetBuildErrors"]
     ROUTER["Browser router: navigation lifecycle events"]
   end
@@ -36,7 +36,7 @@ flowchart LR
     APPS["Apps: build errors, navigation, deps, islands, a11y, settings"]
   end
   HTML -- "script#__ECO_DEV_MANIFEST__ in body" --> APPS
-  BUNDLE -- "script src=/_dev_toolbar.js in head" --> BOOT
+  BUNDLE -- "module script from /assets/vendors/" --> BOOT
   BOOT --> TB
   TB --> APPS
   HMRC -- "window: ecopages:build-error, ecopages:build-error-clear" --> TB
@@ -54,7 +54,7 @@ flowchart LR
 | Navigation lifecycle events | router to client | `ECO_NAVIGATION_LIFECYCLE_EVENTS` from `@ecopages/core/client`: `eco:before-swap`, `eco:after-swap` and `eco:page-load`, listened for on `document`. |
 | `window.__ECO_HMR_CONNECTED__` | core to client | A flag the Navigation app reads for its HMR status. |
 
-The event names and `BuildErrorDetail` come from core's build error contract. The manifest contract is mirrored in `src/api/manifest-contract.ts` rather than imported, because the toolbar is bundled for the browser separately and Rolldown cannot resolve core's export subpaths from the client entry; `manifest-contract.test.ts` keeps the mirror in step with `dev-toolbar-manifest-contract.ts` in core. `src/api/build-error-contract.ts` re-exports the type from `@ecopages/core/client` and repeats the three event names, which `build-error-contract.test.ts` guards the same way.
+The event names and `BuildErrorDetail` come from core's build error contract. The Dev Toolbar declares `@ecopages/core` as a peer dependency. The vendor graph resolves its `@ecopages/core/client` imports to the same entry URL as other scripts, so they share the Browser Runtimes in core. `manifest-contract.test.ts` checks the manifest mirror in `src/api/manifest-contract.ts` against core's contract. `src/api/build-error-contract.ts` re-exports the type from `@ecopages/core/client` and repeats the three event names, which `build-error-contract.test.ts` guards the same way.
 
 ## Package layout
 

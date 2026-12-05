@@ -6,6 +6,8 @@ import { RESOLVED_ASSETS_VENDORS_DIR } from '../../constants.ts';
 import { resolveAppBuildPlugins } from '../../build/runtime/build-request-policy.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 import type { BuildFailure, BuildResult } from '../../build/contracts/build-contracts.ts';
+import { publishedEcopagesPackageIdentityOf } from '../../build/rolldown/ecopages-packages.ts';
+import { fileFromRolldownModuleId } from '../../build/rolldown/rolldown-module-id.ts';
 import {
 	clearBarePackageResolverCaches,
 	resolveBarePackageBrowserEntry,
@@ -27,6 +29,8 @@ import { createVendorResponse } from './dev-transform-vendor-response.ts';
 import { DevState } from './dev-state.ts';
 import type { VendorImport } from './dev-transform-import-rewriter.ts';
 import type { DevTransformVendorEntries } from '../../types/dev-transform-types.ts';
+import { isDevToolbarEnabled } from '../../dev-toolbar/dev-toolbar-config.ts';
+import { resolveConfiguredDevToolbarClient } from '../../dev-toolbar/dev-toolbar-package.ts';
 
 const BROWSER_FIRST_VENDOR_CONDITIONS = ['browser', 'module', 'import', 'default'] as const;
 const MODULE_FIRST_VENDOR_CONDITIONS = ['module', 'import', 'default'] as const;
@@ -133,6 +137,7 @@ type VendorOutputLookup = { build: VendorGraphBuild; url: string; content: strin
 
 const BROWSER_FIRST_PACKAGE = '@ecopages/core';
 const BROWSER_FIRST_SPECIFIER = new RegExp(`^${escapeRegExp(BROWSER_FIRST_PACKAGE)}(?:/|$)`, 'u');
+const CORE_PACKAGE = publishedEcopagesPackageIdentityOf(path.fromFileUrl(import.meta.url));
 
 function getVendorGraphKey(specifier: string): VendorGraphKey {
 	return toPackageRootSpecifier(specifier) === BROWSER_FIRST_PACKAGE ? 'browser-first' : 'module-first';
@@ -186,6 +191,7 @@ export class DevTransformVendorRegistry {
 	private readonly entriesByUrl = new Map<string, { graph: VendorGraph; entry: VendorEntry }>();
 	private readonly state: DevState;
 	private readonly warnedPackageCopies = new Set<string>();
+	private packageRoots = new Map<string, string>();
 	private persistedContents?: string;
 	/** Identifies this registry's process, so a version from another dev process never equals one of this. */
 	private readonly instanceId = contentHash(`${process.pid}:${Date.now()}:${Math.random()}`, 8);
@@ -218,6 +224,10 @@ export class DevTransformVendorRegistry {
 			resolveFrom: path.fromFileUrl(new URL('.', import.meta.url)),
 			specifiers: CORE_BROWSER_SPECIFIERS,
 		});
+		if (isDevToolbarEnabled(this.appConfig, { watch: true })) {
+			const client = resolveConfiguredDevToolbarClient(this.appConfig);
+			if (client) this.addKnownEntries({ resolveFrom: client.resolveFrom, specifiers: [client.specifier] });
+		}
 	}
 
 	/**
@@ -392,6 +402,7 @@ export class DevTransformVendorRegistry {
 	invalidateAll(): void {
 		this.state.reset();
 		clearBarePackageResolverCaches();
+		this.packageRoots.clear();
 		for (const graph of this.graphs.values()) {
 			graph.failed.clear();
 			const previous = [...graph.entries.values()];
@@ -449,7 +460,7 @@ export class DevTransformVendorRegistry {
 		};
 		graph.entries.set(entryPath, entry);
 		this.entriesByUrl.set(entry.url, { graph, entry });
-		this.warnOnDuplicatePackageCopies(specifier);
+		if (!publishedEcopagesPackageIdentityOf(entryPath)) this.warnOnDuplicatePackageCopies(specifier);
 		return { graph, entry };
 	}
 
@@ -630,43 +641,98 @@ export class DevTransformVendorRegistry {
 			this.keepLastGoodBuild(graph, { generation, entries, entryPaths, failed, error, entryErrors });
 
 		try {
-			const toBuild = entries.filter((entry) => !failed.has(entry.entryPath));
+			let toBuild = entries.filter((entry) => !failed.has(entry.entryPath));
 			if (toBuild.length === 0) {
 				return finish();
 			}
 
-			const result = await this.bundleGraph(graph, toBuild, generation);
-			if (result.success) {
-				return finish(result);
-			}
-			const graphError = createPrebundleError(describeEntries(toBuild), result);
-			if (toBuild.length === 1) {
-				return failGraph(graphError);
-			}
+			let result = await this.bundleGraph(graph, toBuild, generation);
+			if (!result.success) {
+				const graphError = createPrebundleError(describeEntries(toBuild), result);
+				if (toBuild.length === 1) return failGraph(graphError);
 
-			const isolated = await Promise.all(
-				toBuild.map(async (entry) => ({ entry, result: await this.bundleGraph(graph, [entry], generation) })),
-			);
-			const isolatedErrors = new Map<string, Error>();
-			for (const { entry, result: entryResult } of isolated) {
-				if (!entryResult.success) {
-					isolatedErrors.set(entry.entryPath, createPrebundleError(entry.specifier, entryResult));
+				const isolatedErrors = await this.findIsolatedBuildErrors(graph, toBuild, generation);
+				if (isolatedErrors.size === 0 || isolatedErrors.size === toBuild.length) {
+					return failGraph(graphError, isolatedErrors);
 				}
-			}
-			if (isolatedErrors.size === 0 || isolatedErrors.size === toBuild.length) {
-				return failGraph(graphError, isolatedErrors);
+				for (const [entryPath, error] of isolatedErrors) failed.set(entryPath, error);
+				toBuild = toBuild.filter((entry) => !failed.has(entry.entryPath));
+				result = await this.bundleGraph(graph, toBuild, generation);
 			}
 
-			for (const [entryPath, error] of isolatedErrors) failed.set(entryPath, error);
-			const remaining = toBuild.filter((entry) => !failed.has(entry.entryPath));
-			const retried = await this.bundleGraph(graph, remaining, generation);
-			if (!retried.success) {
-				return failGraph(createPrebundleError(describeEntries(remaining), retried));
+			while (result.success) {
+				const { roots, duplicates } = this.checkPackageCopies(toBuild, result);
+				if (duplicates.size === 0) {
+					const build = finish(result);
+					if (generation === this.generation) this.packageRoots = roots;
+					return build;
+				}
+				for (const [entryPath, error] of duplicates) failed.set(entryPath, error);
+				toBuild = toBuild.filter((entry) => !failed.has(entry.entryPath));
+				if (toBuild.length === 0) return finish();
+				result = await this.bundleGraph(graph, toBuild, generation);
 			}
-			return finish(retried);
+			return failGraph(createPrebundleError(describeEntries(toBuild), result));
 		} catch (error) {
 			return failGraph(error instanceof Error ? error : new Error(String(error)));
 		}
+	}
+
+	private async findIsolatedBuildErrors(
+		graph: VendorGraph,
+		entries: readonly VendorEntry[],
+		generation: number,
+	): Promise<Map<string, Error>> {
+		const failures = await Promise.all(
+			entries.map(async (entry) => {
+				const result = await this.bundleGraph(graph, [entry], generation);
+				return result.success
+					? []
+					: [[entry.entryPath, createPrebundleError(entry.specifier, result)] as const];
+			}),
+		);
+		return new Map(failures.flat());
+	}
+
+	/**
+	 * @remarks
+	 * Check each entry's resolved closure before serving it. This includes transitive imports and the core
+	 * imports rewritten to URLs in the other graph. The registry's own core is already in use by the HMR
+	 * client, so an import that resolves to another core root always fails. For other Ecopages packages,
+	 * a successful entry establishes the root shared by subsequent entries in either graph.
+	 */
+	private checkPackageCopies(
+		entries: readonly VendorEntry[],
+		{ dependencyGraph }: Extract<BuildResult, { success: true }>,
+	): { roots: Map<string, string>; duplicates: Map<string, Error> } {
+		const roots = new Map(this.packageRoots);
+		if (CORE_PACKAGE) roots.set(CORE_PACKAGE.name, CORE_PACKAGE.root);
+		const duplicates = new Map<string, Error>();
+		const owners = new Map<string, ReturnType<typeof publishedEcopagesPackageIdentityOf>>();
+		for (const { entryPath, specifier } of entries) {
+			const entryRoots = new Map<string, string>();
+			for (const moduleId of dependencyGraph.entrypoints[entryPath] ?? [entryPath]) {
+				if (!owners.has(moduleId)) owners.set(moduleId, this.findModulePackage(moduleId));
+				const owner = owners.get(moduleId);
+				if (!owner) continue;
+				const first = roots.get(owner.name) ?? entryRoots.get(owner.name);
+				if (first && first !== owner.root) {
+					const detail = `Two installed copies of "${owner.name}" were found at "${first}" and "${owner.root}". Align the installed versions so dev uses one package root.`;
+					duplicates.set(entryPath, new Error(formatVendorPrebundleError(specifier, detail)));
+					break;
+				}
+				entryRoots.set(owner.name, owner.root);
+			}
+			if (duplicates.has(entryPath)) continue;
+			for (const [name, root] of entryRoots) roots.set(name, root);
+		}
+		return { roots, duplicates };
+	}
+
+	private findModulePackage(moduleId: string): ReturnType<typeof publishedEcopagesPackageIdentityOf> {
+		const file = this.entriesByUrl.get(moduleId)?.entry.entryPath ?? fileFromRolldownModuleId(moduleId);
+		if (!file) return undefined;
+		return publishedEcopagesPackageIdentityOf(fileSystem.exists(file) ? fileSystem.realpath(file) : file);
 	}
 
 	/**
@@ -692,9 +758,10 @@ export class DevTransformVendorRegistry {
 		},
 	): VendorGraphBuild {
 		const lastGood = graph.current;
-		const outputs = lastGood?.outputs ?? new Map<string, string>();
+		const outputs = new Map(lastGood?.outputs);
 		const errors = new Map<string, Error>();
 		for (const entry of failure.entries) {
+			if (failure.failed.has(entry.entryPath)) outputs.delete(entry.url);
 			if (outputs.has(entry.url)) continue;
 			errors.set(
 				entry.entryPath,

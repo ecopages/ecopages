@@ -14,6 +14,8 @@
 
 import { ECO_PERSIST_ATTRIBUTE } from '../../client/navigation-attributes.ts';
 
+export const ECO_NAVIGATION_COORDINATOR_ID = 'eco-navigation-coordinator';
+
 /** Logical owner name for a browser navigation runtime. */
 export type EcoNavigationOwner = 'none' | 'browser-router' | 'react-router' | (string & {});
 
@@ -227,7 +229,7 @@ function createEcoNavigationRuntime(): EcoNavigationRuntime {
 
 		navigationSequence += 1;
 		navigationAbortController = null;
-		abortController.abort();
+		abortNavigation(abortController);
 	};
 
 	const completeNavigationTransaction = (navigationId: number, abortController: AbortController): void => {
@@ -253,7 +255,7 @@ function createEcoNavigationRuntime(): EcoNavigationRuntime {
 		},
 
 		beginNavigationTransaction(): EcoNavigationTransaction {
-			navigationAbortController?.abort();
+			if (navigationAbortController) abortNavigation(navigationAbortController);
 			const abortController = new AbortController();
 			const navigationId = ++navigationSequence;
 			navigationAbortController = abortController;
@@ -414,6 +416,10 @@ function createEcoNavigationRuntime(): EcoNavigationRuntime {
 	}
 
 	return runtime;
+}
+
+function abortNavigation(controller: AbortController): void {
+	controller.abort(new DOMException(`Navigation cancelled by ${ECO_NAVIGATION_COORDINATOR_ID}`, 'AbortError'));
 }
 
 /**

@@ -241,9 +241,9 @@ export class DevTransformServer {
 		return this.vendorRegistry.graphVersion;
 	}
 
-	/** Error messages of modules whose last transpile failed, since the last {@link clearFailures}. */
+	/** Module and vendor request failures since the last {@link clearFailures}. */
 	getFailureMessages(): string[] {
-		return [...this.failedSources.values()];
+		return [...new Set(this.failedSources.values())];
 	}
 
 	/**
@@ -314,6 +314,11 @@ export class DevTransformServer {
 			request.headers.get('If-None-Match'),
 		);
 		if (vendorResponse) {
+			if (vendorResponse.status === 500) {
+				this.recordFailure(url.pathname, await vendorResponse.clone().text());
+			} else {
+				this.failedSources.delete(url.pathname);
+			}
 			return vendorResponse;
 		}
 
@@ -342,8 +347,7 @@ export class DevTransformServer {
 				});
 			}
 			const message = error instanceof Error ? error.message : String(error);
-			this.failedSources.set(path.resolve(sourcePath), message);
-			this.onTransformError?.(message);
+			this.recordFailure(path.resolve(sourcePath), message);
 			const lastCompiled = fileSystem.exists(sourcePath)
 				? this.lastCompiled.get(browserModuleKey(sourcePath, variant))
 				: undefined;
@@ -360,6 +364,11 @@ export class DevTransformServer {
 		} finally {
 			startupTrace.endDevClientTransform();
 		}
+	}
+
+	private recordFailure(source: string, message: string): void {
+		this.failedSources.set(source, message);
+		this.onTransformError?.(message);
 	}
 
 	private resolveSourcePathFromModuleUrl(moduleUrl: string): string | undefined {

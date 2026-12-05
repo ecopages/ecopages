@@ -193,6 +193,38 @@ describe('DevTransformVendorRegistry', () => {
 		]);
 	});
 
+	it('prebuilds the real Dev Toolbar as a module-first entry that imports the shared core client', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-toolbar');
+		const scope = path.join(modules, '@ecopages');
+		const toolbar = path.join(repoRoot, 'packages', 'dev-toolbar');
+		fs.mkdirSync(scope, { recursive: true });
+		fs.symlinkSync(toolbar, path.join(scope, 'dev-toolbar'), 'junction');
+		const specifier = '@ecopages/dev-toolbar';
+		const config = await finalizeEcoPagesConfig({ rootDir, devToolbar: { package: specifier } });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
+
+		await registry.prebuildGraphs();
+
+		const bootstrap = path.join(toolbar, 'src', 'bootstrap.ts');
+		const toolbarBuild = bundle.mock.calls.find(([options]) =>
+			Object.values(options.entrypoints).includes(bootstrap),
+		);
+		expect(toolbarBuild?.[0].conditions).toEqual(['module', 'import', 'default']);
+		const toolbarUrl = await registry.resolveVendorUrl(specifier);
+		const clientUrl = await registry.resolveVendorUrl(
+			'@ecopages/core/client',
+			path.join(toolbar, 'src', 'bootstrap.ts'),
+		);
+		const toolbarCode = [...(await readVendorGraph(registry, [toolbarUrl])).values()].join('\n');
+
+		expect(toolbarCode).toContain(`from "${clientUrl}"`);
+		expect(toolbarCode).toContain('__ECO_DEV_MANIFEST__');
+		expect(toolbarCode).not.toContain('navigation-coordinator');
+		const coreFiles = await readVendorGraph(registry, [clientUrl]);
+		expect([...coreFiles.values()].filter((code) => code.includes('eco-navigation-coordinator'))).toHaveLength(1);
+	});
+
 	it('moves each importer of a shared entry to the file it reaches after an invalidation', async () => {
 		const { rootDir, modules } = createAppRoot('dev-transform-vendor-invalidate-sources');
 		const hostModules = path.join(rootDir, 'packages', 'host', 'node_modules');
@@ -1402,7 +1434,77 @@ describe('DevTransformVendorRegistry', () => {
 		expect(bundleCallsUnder(bundle, rootDir)).toBe(1);
 	});
 
-	it('warns once when a package resolves to two installed copies, naming each copy and its importers', async () => {
+	it.each(['@ecopages/core', '@ecopages/duplicate-lib'])(
+		'refuses a second installed copy of %s and names both roots',
+		async (name) => {
+			const { rootDir, modules } = createAppRoot('dev-transform-vendor-duplicate-ecopages');
+			const hostDir = path.join(rootDir, 'packages', 'host');
+			const first =
+				name === '@ecopages/core' ? path.join(repoRoot, 'packages', 'core') : path.join(modules, name);
+			const second = path.join(hostDir, 'node_modules', name);
+			if (name !== '@ecopages/core') {
+				writePackage(first, name, { exports: './index.js' }, { 'index.js': 'export const copy = 1;' });
+			}
+			writePackage(second, name, { exports: './index.js' }, { 'index.js': 'export const copy = 2;' });
+			const importer = path.join(hostDir, 'importer.js');
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const registry = new DevTransformVendorRegistry({ appConfig: config });
+			const firstUrl = await registry.resolveVendorUrl(name, path.join(first, 'package.json'));
+			const secondRoot = path.fromNative(fs.realpathSync(second));
+
+			await expect(registry.resolveVendorUrl(name, importer)).rejects.toThrow(
+				expect.objectContaining({
+					message: expect.stringContaining(first),
+				}),
+			);
+			const secondUrl = firstUrl.replace(
+				/\.[0-9a-f]+\.js$/u,
+				`.${contentHash(path.join(secondRoot, 'index.js'), 8)}.js`,
+			);
+			const failure = await registry.tryHandleVendorRequest(secondUrl);
+			expect(failure?.status).toBe(500);
+			expect(await failure?.text()).toContain(secondRoot);
+			expect((await registry.tryHandleVendorRequest(firstUrl))?.status).toBe(200);
+		},
+	);
+
+	it('rejects a conflicting transitive package copy and builds the other entry', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-transitive-duplicate');
+		const name = '@ecopages/transitive-lib';
+		const first = path.join(modules, name);
+		const second = path.join(modules, 'second-entry', 'node_modules', name);
+		for (const [index, root] of [first, second].entries()) {
+			writePackage(
+				root,
+				name,
+				{ type: 'module', exports: './index.js' },
+				{
+					'index.js': `export const copy = ${index + 1};`,
+				},
+			);
+		}
+		for (const entry of ['first-entry', 'second-entry']) {
+			writePackage(
+				path.join(modules, entry),
+				entry,
+				{ type: 'module', exports: './index.js' },
+				{
+					'index.js': `export { copy } from '${name}';`,
+				},
+			);
+		}
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const firstUrl = registry.resolveVendorUrl('first-entry');
+		const error = await registry.resolveVendorUrl('second-entry').catch((error: unknown) => error);
+
+		expect(error).toBeInstanceOf(Error);
+		expect(String(error)).toContain(path.fromNative(fs.realpathSync(first)));
+		expect(String(error)).toContain(path.fromNative(fs.realpathSync(second)));
+		expect((await registry.tryHandleVendorRequest(await firstUrl))?.status).toBe(200);
+	});
+
+	it('warns once when a non-Ecopages package resolves to two installed copies, naming each copy and its importers', async () => {
 		const { rootDir, modules } = createAppRoot('dev-transform-vendor-duplicate-copies');
 		const hostDir = path.join(rootDir, 'packages', 'host');
 		for (const [dir, version] of [

@@ -521,11 +521,6 @@ export interface IHmrManager {
 	getRegisteredEntrypoints(): ReadonlyMap<string, ResolvedHmrEntrypoint>;
 
 	/**
-	 * Serves a development HMR asset request when the URL matches a known HMR path.
-	 */
-	tryHandleAssetRequest(request: Request): Response | null;
-
-	/**
 	 * Loads the browser dev runtimes (the HMR client and, when configured, the Dev Toolbar client) from an
 	 * HTML response. Returns the response unchanged while HMR is disabled.
 	 */

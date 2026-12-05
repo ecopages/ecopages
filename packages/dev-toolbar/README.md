@@ -19,9 +19,9 @@ export default defineConfig({ devToolbar: devToolbar() });
 pnpm add -D @ecopages/dev-toolbar
 ```
 
-During `ecopages dev`, core bundles your configured package to `/_dev_toolbar.js` and injects the dev manifest for the Deps panel. Restart the dev server after toolbar client changes.
+During `ecopages dev`, the toolbar loads from `/assets/vendors/` and reads the dev manifest for the Deps panel. The toolbar uses the app's `@ecopages/core` peer dependency. Restart the dev server after toolbar client changes.
 
-`@ecopages/dev-toolbar` mirrors the core manifest contract locally for browser bundling (`src/api/manifest-contract.ts`); keep it in sync via `manifest-contract.test.ts`.
+`@ecopages/dev-toolbar` mirrors the core manifest contract in `src/api/manifest-contract.ts`. The manifest contract test checks the mirror against core.
 
 Disable per project with `devToolbar: { enabled: false }`, or per process with `ECOPAGES_DEV_TOOLBAR=false`.
 
@@ -36,17 +36,17 @@ Disable per project with `devToolbar: { enabled: false }`, or per process with `
 
 ## Bring your own dev toolbar
 
-Core delivers the configured client at `/_dev_toolbar.js` and injects `#__ECO_DEV_MANIFEST__` per page. Your package owns the dock UI and panels.
+Core loads the configured package from `/assets/vendors/` and injects `#__ECO_DEV_MANIFEST__` per Page. Your package owns the dock UI and panels.
 
 To replace this reference toolbar:
 
-1. Create a client package that exports a browser bootstrap module (same layout as `@ecopages/dev-toolbar`).
+1. Create a client package that exports a browser bootstrap module. Declare `@ecopages/core` as a peer dependency if the package imports it.
 2. Set `devToolbar.package` in `eco.config.ts` (use `defineDevTool` from `@ecopages/core/client` for BYO packages).
 3. Fork or copy this package if you want Radiant panels, manifest readers, and stealth dock behavior.
 
 `@ecopages/dev-toolbar` is the reference implementation.
 
-Custom clients can claim the HMR runtime's cancelable `ecopages:build-error` window event (`detail: { message: string }`) with synchronous `preventDefault()` to suppress the in-page fallback. Listen for `ecopages:build-error-clear` to reset errors. After registering listeners, dispatch `ecopages:build-error-request` to replay active messages if mounting late. Core exports the names and payload type from `@ecopages/core/client`; the reference client mirrors the event names locally for browser bundling. Unclaimed errors still use the fallback. Remove listeners when unmounting.
+Custom clients can claim the HMR runtime's cancelable `ecopages:build-error` window event (`detail: { message: string }`) with synchronous `preventDefault()` to suppress the in-page fallback. Listen for `ecopages:build-error-clear` to reset errors. After registering listeners, dispatch `ecopages:build-error-request` to replay active messages if mounting late. Core exports the names and payload type from `@ecopages/core/client`. Unclaimed errors still use the fallback. Remove listeners when unmounting.
 
 ## Reference-toolbar internals
 

@@ -243,6 +243,9 @@ function findRouteReachedModules(
  * module that imports no view behaves the same either way), and stops the build before anything is emitted; the caller
  * builds once more with those modules shared, and that second walk must find nothing new. A view whose Integration compiles Pages itself (HTML Pages) has no module: a shared module or a route that
  * imports one fails the build, naming the files.
+ *
+ * To tell a view, the hook resolves the import with every other plugin (`this.resolve`), and an import that is not a
+ * reference keeps that result, external or not, so no import it checks is resolved twice.
  */
 function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPlugin {
 	const entryPath = realpathOf(options.entryPath);
@@ -316,15 +319,15 @@ function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPl
 				if (!needsViewCheck(importerPath, source)) return null;
 				const inEntryGraph = scanning || entryGraph.has(importerPath);
 				const resolved = await this.resolve(source, importer, { ...extra, skipSelf: true });
-				if (!resolved || resolved.external) return null;
+				if (!resolved || resolved.external) return resolved;
 				const file = path.resolve(fromRolldownModuleId(resolved.id).split('?')[0]!);
 				const owner = viewOwnerOf(file);
-				if (!owner) return null;
+				if (!owner) return resolved;
 				if (inEntryGraph) recordEntryGraphView(this, importerPath, file);
 				const route = shared.get(importerPath);
 				if (inEntryGraph && !route) return referenceId(file);
 				if (inEntryGraph) options.onEntryGraphView?.(file);
-				if (!compilesPageModules.has(owner.name)) return null;
+				if (!compilesPageModules.has(owner.name)) return resolved;
 				this.error(
 					route
 						? `${relative(importerPath)} imports ${relative(file)}, a view its Integration compiles itself, but both ${relative(entryPath)} and the route ${relative(route)} reach ${relative(importerPath)}, so it cannot be a View Reference. Import the view from a module only ${relative(entryPath)} reaches.`

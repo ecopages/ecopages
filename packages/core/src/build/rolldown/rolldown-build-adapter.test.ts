@@ -723,6 +723,56 @@ describe('RolldownBuildAdapter', () => {
 		expect(code).not.toContain('compiled: true');
 	});
 
+	test('a server graph resolves each import of the entry graph once', async () => {
+		writeAppPackageJson({ type: 'module', dependencies: { 'compiled-dep': '1.0.0' } });
+		const packageDir = path.join(workDir, 'node_modules/compiled-dep');
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({ name: 'compiled-dep', version: '1.0.0', type: 'module', exports: './index.js' }),
+		);
+		writeFileSync(path.join(packageDir, 'index.js'), 'export const dep = "compiled";\n');
+		writeFixture('util.ts', 'export const util = "local";\n');
+		const entrypoint = writeFixture(
+			'app.ts',
+			"import { dep } from 'compiled-dep';\nimport { util } from './util.ts';\nexport default [dep, util];\n",
+		);
+		const resolves = new Map<string, number>();
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: { app: entrypoint },
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			preserveModules: true,
+			preserveModulesRoot: workDir,
+			naming: '[name]-[hash].[ext]',
+			root: workDir,
+			writeToDisk: false,
+			plugins: [
+				{
+					name: 'count-resolves',
+					setup(build) {
+						build.onResolve({ filter: /^(?:compiled-dep|\.\/util\.ts)$/u }, (args) => {
+							resolves.set(args.path, (resolves.get(args.path) ?? 0) + 1);
+							return undefined;
+						});
+					},
+				},
+			],
+			serverGraph: {
+				entryPath: entrypoint,
+				appRoot: workDir,
+				integrations: [{ name: 'jsx', extensions: ['.tsx'], compilesPageModules: false }],
+			},
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		expect(Object.fromEntries(resolves)).toEqual({ 'compiled-dep': 1, './util.ts': 1 });
+	});
+
 	test('externalPackages compiles a CSS Module a declared package exports, so the server output holds its class map', async () => {
 		writeAppPackageJson({ type: 'module', dependencies: { 'ui-kit': '1.0.0' } });
 		const packageDir = path.join(workDir, 'node_modules/ui-kit');
@@ -770,6 +820,95 @@ describe('RolldownBuildAdapter', () => {
 		);
 		expect(run.stderr).toBe('');
 		expect(run.stdout.trim()).toBe('ui-kit_kit');
+	});
+
+	test('externalPackages keeps the stylesheet hook result for a side-effect import of a declared package stylesheet', async () => {
+		writeAppPackageJson({ type: 'module', dependencies: { 'ui-kit': '1.0.0' } });
+		const packageDir = path.join(workDir, 'node_modules/ui-kit');
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({
+				name: 'ui-kit',
+				version: '1.0.0',
+				type: 'module',
+				exports: { './reset.css': './reset.css' },
+			}),
+		);
+		writeFileSync(path.join(packageDir, 'reset.css'), 'body { margin: 0; }\n');
+		const entrypoint = writeFixture(
+			'reset-entry.ts',
+			"import 'ui-kit/reset.css';\nexport const ready = 'styled';\n",
+		);
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: [entrypoint],
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			root: workDir,
+			stylesheets: { extensions: ['.css'], compileModule: async () => ({ code: 'export default "";' }) },
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		const output = result.outputs.find((entry) => entry.path.endsWith('.js') || entry.path.endsWith('.mjs'))!;
+		const run = spawnSync(
+			process.execPath,
+			[
+				'--input-type=module',
+				'-e',
+				`const { ready } = await import(${JSON.stringify(path.toFileUrl(output.path).href)}); console.log(ready);`,
+			],
+			{ encoding: 'utf8' },
+		);
+		expect(run.stderr).toBe('');
+		expect(run.stdout.trim()).toBe('styled');
+	});
+
+	test('externalPackages resolves a declared package import with its import attributes', async () => {
+		writeAppPackageJson({ type: 'module', dependencies: { 'ui-kit': '1.0.0' } });
+		const packageDir = path.join(workDir, 'node_modules/ui-kit');
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({ name: 'ui-kit', version: '1.0.0', type: 'module', exports: { './notes': './notes.js' } }),
+		);
+		writeFileSync(path.join(packageDir, 'notes.js'), 'export default "compiled";\n');
+		const textModule = writeFixture('notes-text.ts', 'export default "from-attribute";\n');
+		const entrypoint = writeFixture(
+			'notes-entry.ts',
+			"import notes from 'ui-kit/notes' with { type: 'text' };\nexport { notes };\n",
+		);
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: [entrypoint],
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			importAttributes: true,
+			root: workDir,
+			plugins: [
+				{
+					name: 'text-attribute',
+					setup(build) {
+						build.onResolve({ filter: /^ui-kit\/notes$/u }, (args) =>
+							args.attributes?.type === 'text' ? { path: textModule } : undefined,
+						);
+					},
+				},
+			],
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		const code = result.outputs
+			.map((output) => String(output.content ?? readFileSync(output.path, 'utf8')))
+			.join('\n');
+		expect(code).toContain('from-attribute');
+		expect(code).not.toMatch(/ui-kit\/notes/u);
 	});
 
 	test('externalPackages keeps compiled packages that a bundled workspace package imports external as relative paths', async () => {

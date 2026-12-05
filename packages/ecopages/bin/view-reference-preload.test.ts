@@ -4,7 +4,6 @@ import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createLaunchPlan } from './launch-plan.js';
-import { scanEntryViews } from './entry-view-scan.js';
 
 const tsxLoader = import.meta.resolve('tsx/esm');
 const viewReferencePreload = import.meta.resolve('./view-reference-preload.js');
@@ -325,7 +324,7 @@ describe('view-reference preload', () => {
 		},
 	);
 
-	it('runs the entry view scan with the resolution flags and entry arguments of the launch, and the Processor context', () => {
+	it('scans the entry graph of a Bun launch with its resolution flags, arguments, main module and Processor context', async () => {
 		const rootDir = path.fromNative(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-view-scan-'))));
 		roots.push(rootDir);
 		const repoRoot = path.fromFileUrl(new URL('../../..', import.meta.url));
@@ -339,7 +338,8 @@ describe('view-reference preload', () => {
 				type: 'module',
 				exports: { './card': { 'edge-light': './card.tsx', default: './card.js' } },
 			}),
-			'node_modules/cond-views/card.tsx': 'export default eco.page({});\n',
+			'node_modules/cond-views/card.tsx':
+				'throw new Error("the view source must not run");\nexport default eco.page({});\n',
 			'node_modules/cond-views/card.js': 'export default {};\n',
 			'eco.config.ts': [
 				"import { defineIntegration } from '@ecopages/core/integration';",
@@ -362,13 +362,14 @@ describe('view-reference preload', () => {
 				'\t}',
 				'}',
 				"const owner = defineIntegration({ name: 'jsx', extensions: ['.tsx'], renderer: class {} });",
-				"const integrations = process.argv.includes('--with-views') ? [owner()] : [];",
+				"const launched = process.argv.includes('--with-views') && Bun.main === path.resolve('entry.ts');",
+				'const integrations = launched ? [owner()] : [];',
 				"export default { integrations, processors: [new DataProcessor({ name: 'fixture-data' })] };",
 			].join('\n'),
 			'entry.ts': [
 				"import card from 'cond-views/card';",
 				"export const loadData = () => import('ecopages:fixture-data');",
-				'export { card };',
+				"console.log(JSON.stringify({ isRef: card?.[Symbol.for('ecopages.view-reference')] === true }));",
 			].join('\n'),
 		};
 		for (const [relativePath, source] of Object.entries(files)) {
@@ -376,14 +377,22 @@ describe('view-reference preload', () => {
 			fs.writeFileSync(path.join(rootDir, relativePath), source, 'utf8');
 		}
 
-		const views = scanEntryViews(path.join(rootDir, 'entry.ts'), {
-			command: 'bun',
-			execArgv: ['--conditions=edge-light', '--preload', path.join(rootDir, 'missing-preload.js')],
-			args: ['--with-views'],
-			cwd: rootDir,
-		});
+		const previousCwd = path.cwd();
+		process.chdir(rootDir);
+		try {
+			const plan = await createLaunchPlan(['--with-views'], { runtime: 'bun' }, 'entry.ts', 'preview');
+			const [run, ...rest] = plan.commandArgs;
+			const result = spawnSync(plan.command, [run!, '--conditions=edge-light', ...rest], {
+				cwd: rootDir,
+				encoding: 'utf8',
+				env: plan.env,
+			});
 
-		expect([...views]).toEqual([[path.join(rootDir, 'node_modules/cond-views/card.tsx'), 'jsx']]);
+			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+			expect(result.stdout).toContain('{"isRef":true}');
+		} finally {
+			process.chdir(previousCwd);
+		}
 	});
 
 	it.each(['node', 'bun'] as const)(

@@ -61,6 +61,7 @@ import {
 	FIXED_SERVER_GRAPH_ENTRY_FILES,
 	serverGraphBoundSpecifiers,
 } from './server-graph-plugins.ts';
+import { runtimeResolveConditions } from './resolve-conditions.ts';
 
 const coreSourceFile = path.fromFileUrl(import.meta.url);
 const MAX_FLATTENED_PRESERVED_MODULE_NAME_BYTES = 120;
@@ -129,61 +130,6 @@ function getAppRootRequire(cache: Map<string, NodeJS.Require>, contextRoot: stri
 /** A module Ecopages compiles: TypeScript or JSX. Any other file of a declared package loads in the runtime. */
 const COMPILED_SOURCE_FILE = /\.(?:[cm]?ts|tsx|jsx)$/u;
 
-/** The flags of the build process, on its command line and in `NODE_OPTIONS`. */
-function runtimeFlags(): string[] {
-	return [...process.execArgv, ...(process.env.NODE_OPTIONS ?? '').split(/\s+/u).filter(Boolean)];
-}
-
-/**
- * The conditions given with `--conditions` or `-C`.
- *
- * @remarks
- * Each flag names one condition, as Node 24 and Bun read it: `--conditions=a,b` is the condition `a,b`, not `a` and
- * `b`. Repeat the flag to give several.
- */
-function readUserConditions(flags: readonly string[]): string[] {
-	const conditions: string[] = [];
-	for (let index = 0; index < flags.length; index++) {
-		const flag = flags[index]!;
-		const inline = /^(?:--conditions=|-C)(.+)$/u.exec(flag);
-		if (inline) conditions.push(inline[1]!);
-		else if ((flag === '--conditions' || flag === '-C') && flags[index + 1]) conditions.push(flags[++index]!);
-	}
-	return conditions;
-}
-
-/** The runtime that runs the build, and the built graph at `ecopages start`, whose default conditions it resolves with. */
-export type ResolveRuntime = 'bun' | 'node';
-
-/**
- * The conditions `runtime`, run with `flags`, resolves a package import with, besides the import kind's own (`import`
- * or `require`) and `default`.
- *
- * @remarks
- * Node 24 adds `node`, `node-addons` unless `--no-addons`, and `module-sync` unless `--no-experimental-require-module`
- * (`lib/internal/modules/esm/utils.js`). Bun adds `bun`, `node`, and `node-addons` unless `--no-addons`, and no
- * `module-sync`, which Bun 1.3 and 1.4 do not enable. Both add each `--conditions` the user gives.
- */
-export function defaultResolveConditions(runtime: ResolveRuntime, flags: readonly string[]): string[] {
-	const user = readUserConditions(flags);
-	const addons = flags.includes('--no-addons') ? [] : ['node-addons'];
-	if (runtime === 'bun') return ['bun', ...user, 'node', ...addons];
-	const requireModule = flags.includes('--no-experimental-require-module') ? [] : ['module-sync'];
-	return [...user, 'node', ...addons, ...requireModule];
-}
-
-/**
- * The conditions a server build resolves with unless the request names its own (`BuildOptions.conditions`): those
- * of the runtime that runs the build ({@link defaultResolveConditions}).
- *
- * @remarks
- * `ecopages start` runs the built graph with the same runtime and flags, so a condition the app resolves with at build
- * is the one it resolves with at run time.
- */
-export function runtimeResolveConditions(): string[] {
-	return defaultResolveConditions(process.versions.bun ? 'bun' : 'node', runtimeFlags());
-}
-
 /**
  * Keeps an import of a package the app declares a bare specifier when the file the build resolves it to loads in the
  * runtime, and lets the build compile it otherwise.
@@ -223,10 +169,11 @@ function createDeclaredPackageExternalPlugin(options: BuildOptions, contextRoot:
 				) {
 					return null;
 				}
-				const resolved = await this.resolve(id, importer, { kind: extraOptions.kind, skipSelf: true });
+				const resolved = await this.resolve(id, importer, { ...extraOptions, skipSelf: true });
 				if (resolved === null) return { id, external: true };
 				if (resolved.external || resolved.id.startsWith('\0')) return resolved;
-				return isCompiled(fromRolldownModuleId(resolved.id)) ? resolved : { id, external: true };
+				const file = fromRolldownModuleId(resolved.id).replace(/[?#].*$/u, '');
+				return isCompiled(file) ? resolved : { id, external: true };
 			},
 		},
 	};
@@ -429,7 +376,7 @@ export function createInstalledPackageExternalPlugin(
 					return null;
 				}
 				const packageName = toPackageRootSpecifier(id);
-				const resolveOptions = { kind: extraOptions.kind, skipSelf: true };
+				const resolveOptions = { ...extraOptions, skipSelf: true };
 				const resolved =
 					(importer ? await this.resolve(id, importer, resolveOptions) : null) ??
 					(coreNames.has(packageName) ? await this.resolve(id, coreSourceFile, resolveOptions) : null);

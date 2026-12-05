@@ -213,7 +213,9 @@ export function readBrowserImports(code: string, sourcePath: string, projectRoot
 				unbundledWorkers.push(url);
 				continue;
 			}
-			const workerPath = resolveProjectModulePath(projectRoot, normalizedSource, url.specifier);
+			const workerPath = resolveProjectModulePath(projectRoot, normalizedSource, url.specifier, {
+				followBarrel: false,
+			});
 			if (!workerPath) {
 				throw new Error(
 					`[dev-transform] Could not resolve the ${url.constructorName} URL ${JSON.stringify(url.specifier)} in ${normalizedSource}.`,
@@ -231,7 +233,13 @@ export function readBrowserImports(code: string, sourcePath: string, projectRoot
 	return { imports, workers, unbundledWorkers, unresolved };
 }
 
-/** Where one specifier of `sourcePath` leads; see {@link readBrowserImports}. */
+/**
+ * Where one specifier of `sourcePath` leads; see {@link readBrowserImports}.
+ *
+ * @remarks
+ * Resolved by path only (`followBarrel: false`), never by reading the target, so a module the server may not read is not
+ * opened to follow a barrel: the server authorizes a module before it reads it.
+ */
 function resolveImportTarget(
 	specifier: string,
 	sourcePath: string,
@@ -249,7 +257,8 @@ function resolveImportTarget(
 	const variant = /[?&]eco-variant=([\w-]+)/u.exec(specifier)?.[1];
 	const withoutQuery = variant ? specifier.replace(/\?.*$/u, '') : specifier;
 	const resolvedPath =
-		resolveAbsoluteModulePath(withoutQuery) ?? resolveProjectModulePath(projectRoot, sourcePath, withoutQuery);
+		resolveAbsoluteModulePath(withoutQuery) ??
+		resolveProjectModulePath(projectRoot, sourcePath, withoutQuery, { followBarrel: false });
 	return resolvedPath ? { kind: 'module', path: resolvedPath, variant } : undefined;
 }
 

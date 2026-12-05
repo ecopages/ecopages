@@ -275,10 +275,12 @@ const moduleIndexes = new Map<string, ModuleIndex>();
  * the AST, which the bounded parse cache owns. `export *` is ignored so a barrel cannot
  * pull an entire kit into the graph.
  */
-function indexModule(file: string, cache?: DiscoveryCache): ModuleIndex {
+function indexModule(file: string, state: Pick<DiscoveryState, 'cache' | 'readSource'>): ModuleIndex {
+	const { cache } = state;
 	const built = cache?.indexes.get(file);
 	if (built) return built;
-	const source = fileSystem.readFileSync(file);
+	const source = state.readSource(file);
+	if (source === undefined) return unreadableModuleIndex();
 	const hash = contentHash(source, 16);
 	const cached = moduleIndexes.get(file);
 	if (cached?.hash === hash) {
@@ -306,6 +308,18 @@ function indexModule(file: string, cache?: DiscoveryCache): ModuleIndex {
 	moduleIndexes.set(file, indexed);
 	cache?.indexes.set(file, indexed);
 	return indexed;
+}
+
+/** The index of a module discovery may not read: it exports and imports nothing. */
+function unreadableModuleIndex(): ModuleIndex {
+	return {
+		hash: '',
+		declaresEcoFactory: false,
+		renderedNames: new Set(),
+		factories: new Set(),
+		namedReexports: new Map(),
+		imports: [],
+	};
 }
 
 /** The leading `@jsxImportSource` pragma of a module, ignoring mentions further down. */
@@ -626,6 +640,15 @@ export type DiscoveryOptions = {
 	stylesheets?: StylesheetKinds;
 	/** Results shared by every discovery of one build; see {@link createDiscoveryCache}. */
 	cache?: DiscoveryCache;
+	/**
+	 * Reads a module discovery indexes, or answers `undefined` for one it may not read, which discovery then treats as
+	 * exporting nothing; defaults to the file on disk.
+	 *
+	 * @remarks
+	 * The dev transform passes its access policy here, so compiling an allowed module never opens a denied one it
+	 * imports.
+	 */
+	readSource?: (file: string) => string | undefined;
 };
 
 /** What one plain module and the plain modules it imports contribute to a declaration. */
@@ -665,6 +688,7 @@ type DiscoveryState = {
 	ownerFile: string;
 	ownerSource?: string;
 	cache?: DiscoveryCache;
+	readSource: (file: string) => string | undefined;
 	resolved: Map<string, boolean>;
 	watchFiles: Set<string>;
 };
@@ -709,7 +733,7 @@ function isFactoryExport(
 
 	let result = false;
 	if (!file.includes(`/node_modules/`) && !isServerOnlyModuleSpecifier(file)) {
-		const { factories, namedReexports } = indexModule(file, state.cache);
+		const { factories, namedReexports } = indexModule(file, state);
 		if (factories.has(exportName)) {
 			result = true;
 			state.watchFiles.add(file);
@@ -740,7 +764,7 @@ function plainBindingModules(file: string, exportName: string, state: DiscoveryS
 		modules.push(current.file);
 		current = resolveReexport(
 			current.file,
-			indexModule(current.file, state.cache).namedReexports.get(current.imported),
+			indexModule(current.file, state).namedReexports.get(current.imported),
 			state,
 		);
 	}
@@ -786,7 +810,7 @@ function jsxRuntimeOf(file: string, state: DiscoveryState): { integration: strin
 	const pragma =
 		file === state.ownerFile && state.ownerSource !== undefined
 			? jsxPragmaOf(state.ownerSource)
-			: indexModule(file, state.cache).jsxImportSource;
+			: indexModule(file, state).jsxImportSource;
 	return { integration: integration.name, runtime: pragma ?? integration.jsxImportSource };
 }
 
@@ -927,7 +951,7 @@ function walkPlainModule(
 	const memo = state.cache?.walks.get(file);
 	if (memo) return { walk: memo, pending: new Set() };
 	if (inProgress.has(file)) return { pending: new Set([file]) };
-	const index = indexModule(file, state.cache);
+	const index = indexModule(file, state);
 	const walk: PlainModuleWalk = {
 		stylesheets: [],
 		packageStylesheets: new Set(),
@@ -1034,6 +1058,7 @@ export function discoverComponentImports(
 		ownerFile,
 		ownerSource: options.ownerSource,
 		cache: options.cache,
+		readSource: options.readSource ?? ((file) => fileSystem.readFileSync(file)),
 		resolved: new Map(),
 		watchFiles: new Set(),
 	};

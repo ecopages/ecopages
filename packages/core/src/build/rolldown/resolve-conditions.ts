@@ -1,0 +1,109 @@
+/**
+ * Splits `NODE_OPTIONS` into flags as Node does (`ParseNodeOptionsEnvVar` in `src/node_options.cc`).
+ *
+ * @remarks
+ * A space ends a flag outside double quotes; quotes group and are dropped, and inside them a backslash takes the next
+ * character as it is. Any other whitespace, and a backslash outside quotes, is part of the flag.
+ */
+export function parseNodeOptions(value: string): string[] {
+	const flags: string[] = [];
+	let quoted = false;
+	let startsFlag = true;
+	for (let index = 0; index < value.length; index++) {
+		let char = value[index]!;
+		if (char === '\\' && quoted && index + 1 < value.length) {
+			char = value[++index]!;
+		} else if (char === ' ' && !quoted) {
+			startsFlag = true;
+			continue;
+		} else if (char === '"') {
+			quoted = !quoted;
+			continue;
+		}
+		if (startsFlag) flags.push(char);
+		else flags[flags.length - 1] += char;
+		startsFlag = false;
+	}
+	return flags;
+}
+
+/**
+ * The flags of the build process, in the order its runtime applies them.
+ *
+ * @remarks
+ * Node applies `NODE_OPTIONS` before its command line (`process.execArgv`), so a command-line flag comes later and
+ * wins. Bun ignores `NODE_OPTIONS`, and puts the flags of `BUN_OPTIONS` in `process.execArgv` itself.
+ */
+function runtimeFlags(runtime: ResolveRuntime): string[] {
+	if (runtime === 'bun') return [...process.execArgv];
+	return [...parseNodeOptions(process.env.NODE_OPTIONS ?? ''), ...process.execArgv];
+}
+
+/**
+ * Whether the boolean flag `name` is on: the last of `--name` and `--no-name` wins, and with neither it is on.
+ *
+ * @remarks
+ * Node reads `_` in a flag name as `-`.
+ */
+function isFlagOn(flags: readonly string[], name: string): boolean {
+	let on = true;
+	for (const flag of flags) {
+		const flagName = flag.split('=', 1)[0]!.replaceAll('_', '-');
+		if (flagName === `--${name}`) on = true;
+		else if (flagName === `--no-${name}`) on = false;
+	}
+	return on;
+}
+
+/**
+ * The conditions given with `--conditions` or `-C`.
+ *
+ * @remarks
+ * Each flag names one condition, as Node 24 and Bun read it: `--conditions=a,b` is the condition `a,b`, not `a` and
+ * `b`. Repeat the flag to give several.
+ */
+function readUserConditions(flags: readonly string[]): string[] {
+	const conditions: string[] = [];
+	for (let index = 0; index < flags.length; index++) {
+		const flag = flags[index]!;
+		const inline = /^(?:--conditions=|-C)(.+)$/u.exec(flag);
+		if (inline) conditions.push(inline[1]!);
+		else if ((flag === '--conditions' || flag === '-C') && flags[index + 1]) conditions.push(flags[++index]!);
+	}
+	return conditions;
+}
+
+/** The runtime that runs the build, and the built graph at `ecopages start`, whose default conditions it resolves with. */
+export type ResolveRuntime = 'bun' | 'node';
+
+/**
+ * The conditions `runtime`, run with `flags`, resolves a package import with, besides the import kind's own (`import`
+ * or `require`) and `default`.
+ *
+ * @remarks
+ * Node 24 adds `node`, `node-addons` unless `--no-addons`, and `module-sync` unless `--no-experimental-require-module`
+ * (`lib/internal/modules/esm/utils.js`). Bun adds `bun`, `node`, and `node-addons` unless `--no-addons`, and no
+ * `module-sync`, which Bun 1.3 and 1.4 enable neither for an `import` nor for a `require()`. Both add each
+ * `--conditions` the user gives. `flags` are in the order the runtime applies them, so of `--no-addons` and `--addons`
+ * the last one counts.
+ */
+export function defaultResolveConditions(runtime: ResolveRuntime, flags: readonly string[]): string[] {
+	const user = readUserConditions(flags);
+	const addons = isFlagOn(flags, 'addons') ? ['node-addons'] : [];
+	if (runtime === 'bun') return ['bun', ...user, 'node', ...addons];
+	const requireModule = isFlagOn(flags, 'experimental-require-module') ? ['module-sync'] : [];
+	return [...user, 'node', ...addons, ...requireModule];
+}
+
+/**
+ * The conditions a server build resolves with unless the request names its own (`BuildOptions.conditions`): those
+ * of the runtime that runs the build ({@link defaultResolveConditions}).
+ *
+ * @remarks
+ * `ecopages start` runs the built graph with the same runtime and flags, so a condition the app resolves with at build
+ * is the one it resolves with at run time.
+ */
+export function runtimeResolveConditions(): string[] {
+	const runtime: ResolveRuntime = process.versions.bun ? 'bun' : 'node';
+	return defaultResolveConditions(runtime, runtimeFlags(runtime));
+}

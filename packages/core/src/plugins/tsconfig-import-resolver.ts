@@ -432,12 +432,16 @@ const subpathImportResolver = new ResolverFactory({
  * starts a package `imports` specifier is kept.
  * oxc-resolver returns native paths, so a result is converted to forward slashes like every other path core
  * compares; it is already real, since the resolver follows symbolic links.
+ *
+ * @param options.preserveBarrel - Returns an aliased `index.*` barrel itself, and a relative import by its real path.
+ * @param options.followBarrel - `false` returns an aliased barrel itself without reading it, and a relative import by
+ * the path it names: resolution by path only, for a caller that must authorize a file before it reads it.
  */
 export function resolveProjectModulePath(
 	projectRoot: string,
 	fromFile: string,
 	moduleSpecifier: string,
-	options?: { preserveBarrel?: boolean },
+	options?: { preserveBarrel?: boolean; followBarrel?: boolean },
 ): string | undefined {
 	const specifier = stripSpecifierQuery(moduleSpecifier);
 	if (specifier.startsWith('#')) {
@@ -457,7 +461,9 @@ export function resolveProjectModulePath(
 		const result = resolver.sync(path.dirname(fromFile), specifier);
 		if (result.path) {
 			const resolved = path.fromNative(result.path);
-			return options?.preserveBarrel ? resolved : resolveAliasedBarrelTarget(resolved);
+			return options?.preserveBarrel || options?.followBarrel === false
+				? resolved
+				: resolveAliasedBarrelTarget(resolved);
 		}
 	}
 

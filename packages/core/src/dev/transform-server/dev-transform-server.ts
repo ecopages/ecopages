@@ -84,9 +84,11 @@ export class DevTransformServer {
 	 * @remarks
 	 * A module whose compile fails keeps answering with it, so the importer still loads while the error shows in the
 	 * page, and the next save that compiles replaces it. A module that never compiled answers `500`. The server only
-	 * exists in `ecopages dev`, so it applies the rule of `keepsLastGoodOutput` without asking it.
+	 * exists in `ecopages dev`, so it applies the rule of `keepsLastGoodOutput` without asking it. Each module keeps
+	 * the real path it was compiled from, and answers only while the source still authorizes to that file, so a link
+	 * moved to another file never answers with the module of the file it named before.
 	 */
-	private readonly lastCompiled = new Map<string, string>();
+	private readonly lastCompiled = new Map<string, { code: string; realPath: string }>();
 	/**
 	 * Which files the server reads. The modules of installed packages it serves are each registered entrypoint of a
 	 * package this process compiled, and each module one of them imports, allowed as it is compiled.
@@ -381,11 +383,9 @@ export class DevTransformServer {
 			const message = error instanceof Error ? error.message : String(error);
 			this.failedSources.set(path.resolve(sourcePath), message);
 			this.onTransformError?.(message);
-			const lastCompiled = this.access.authorize(sourcePath)
-				? this.lastCompiled.get(browserModuleKey(sourcePath, variant))
-				: undefined;
-			if (lastCompiled !== undefined) {
-				return this.createJavaScriptResponse(lastCompiled);
+			const lastGood = this.lastGoodModule(sourcePath, variant);
+			if (lastGood !== undefined) {
+				return this.createJavaScriptResponse(lastGood);
 			}
 			return new Response(message, {
 				status: 500,
@@ -397,6 +397,15 @@ export class DevTransformServer {
 		} finally {
 			startupTrace.endDevClientTransform();
 		}
+	}
+
+	/** The last module `sourcePath` compiled to, while it still authorizes to the file that module was compiled from. */
+	private lastGoodModule(sourcePath: string, variant: string | undefined): string | undefined {
+		const lastCompiled = this.lastCompiled.get(browserModuleKey(sourcePath, variant));
+		if (lastCompiled === undefined || this.access.authorize(sourcePath)?.realPath !== lastCompiled.realPath) {
+			return undefined;
+		}
+		return lastCompiled.code;
 	}
 
 	private resolveSourcePathFromModuleUrl(moduleUrl: string): string | undefined {
@@ -522,7 +531,7 @@ export class DevTransformServer {
 					: await this.rewrite(normalized, module, module.compiled);
 				if (isCurrent()) {
 					if (result.dependencies) this.onModuleDependencies?.(normalized, result.dependencies);
-					this.lastCompiled.set(key, result.code);
+					this.lastCompiled.set(key, { code: result.code, realPath: file.realPath });
 					return result;
 				}
 			}

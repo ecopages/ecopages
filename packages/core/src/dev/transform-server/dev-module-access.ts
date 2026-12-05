@@ -44,12 +44,21 @@ export class AuthorizedFile {
 
 	/** The hash of the file's content, or `undefined` when it was deleted since it was authorized. */
 	hash(): string | undefined {
-		try {
-			return fileSystem.hash(this.realPath);
-		} catch (error) {
-			if ((error as { code?: unknown }).code === 'ENOENT') return undefined;
-			throw error;
-		}
+		return unlessDeleted(() => fileSystem.hash(this.realPath));
+	}
+
+	/** The file's content, or `undefined` when it was deleted since it was authorized. */
+	read(): string | undefined {
+		return unlessDeleted(() => fileSystem.readFileSync(this.realPath));
+	}
+}
+
+function unlessDeleted<T>(read: () => T): T | undefined {
+	try {
+		return read();
+	} catch (error) {
+		if ((error as { code?: unknown }).code === 'ENOENT') return undefined;
+		throw error;
 	}
 }
 

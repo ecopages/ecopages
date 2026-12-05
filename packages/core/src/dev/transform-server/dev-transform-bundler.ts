@@ -125,6 +125,7 @@ export class DevTransformBundler {
 			minify: false,
 			workerEntries: false,
 			importAttributes: true,
+			readSource: (file) => this.access.authorize(file)?.read(),
 		});
 
 		assertBuildSucceeded(result, `[dev-transform] Transpile failed for ${normalized}`);

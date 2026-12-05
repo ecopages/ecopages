@@ -6,7 +6,10 @@ import { appliesToBuildEnvironment } from '../contracts/build-manifest.ts';
 import { createAliasResolverPlugin } from '../../plugins/alias-resolver-plugin.ts';
 import { resolveBuildEnvironmentOptions } from './build-environment-options.ts';
 import { getJsxOwnershipPlugins } from '../browser/jsx-ownership-plugins.ts';
-import { createEcoComponentMetaPlugin } from '../../plugins/eco-component-meta-plugin.ts';
+import {
+	createEcoComponentMetaPlugin,
+	type EcoComponentDirPluginOptions,
+} from '../../plugins/eco-component-meta-plugin.ts';
 import { getStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
 import { isProductionRuntime } from '../../env.ts';
 import { appLogger } from '../../global/app-logger.ts';
@@ -82,13 +85,14 @@ export function resolveBuildPluginOrder(
 		callerPlugins?: EcoBuildPlugin[];
 		excludeAppBuildPlugins?: readonly string[];
 		coreTransforms?: readonly EcoBuildPlugin[];
+		readSource?: EcoComponentDirPluginOptions['readSource'];
 	},
 ): EcoBuildPlugin[] {
 	const excluded = new Set(options.excludeAppBuildPlugins);
 	const appPlugins = resolveAppBuildPlugins(appConfig, environment).filter((plugin) => !excluded.has(plugin.name));
 	const plugins = mergeCallerBuildPlugins(appPlugins, options.callerPlugins, environment);
 	const coreTransforms = [
-		createEcoComponentMetaPlugin({ config: appConfig, environment }),
+		createEcoComponentMetaPlugin({ config: appConfig, environment, readSource: options.readSource }),
 		...(options.coreTransforms ?? []),
 	];
 
@@ -164,6 +168,8 @@ export type ServerBuildRequestInput = Partial<BuildOptions> & {
 export type BrowserBuildRequestInput = Partial<BuildOptions> & {
 	entrypoints: BuildOptions['entrypoints'];
 	excludeAppBuildPlugins?: string[];
+	/** How the component identity attribution reads the modules its discovery indexes; defaults to the disk. */
+	readSource?: EcoComponentDirPluginOptions['readSource'];
 };
 
 /**
@@ -216,10 +222,11 @@ export function createServerBuildRequest(appConfig: EcoPagesAppConfig, input: Se
  * Plugins follow {@link resolveBuildPluginOrder}; `excludeAppBuildPlugins` omits app-owned names.
  */
 export function createBrowserBuildRequest(appConfig: EcoPagesAppConfig, input: BrowserBuildRequestInput): BuildOptions {
-	const { excludeAppBuildPlugins, plugins: callerPlugins, define: callerDefines, ...overrides } = input;
+	const { excludeAppBuildPlugins, plugins: callerPlugins, define: callerDefines, readSource, ...overrides } = input;
 	const plugins = resolveBuildPluginOrder(appConfig, 'browser', {
 		callerPlugins,
 		excludeAppBuildPlugins,
+		readSource,
 	});
 
 	const environmentOptions = resolveBuildEnvironmentOptions('browser', appConfig);

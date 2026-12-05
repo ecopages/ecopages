@@ -418,6 +418,51 @@ describe('DevTransformServer', () => {
 		expect(opened).toEqual([]);
 	});
 
+	it('never opens a denied barrel a tsconfig alias names, to resolve it or to discover its Components', async () => {
+		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-denied-barrel')));
+		const outside = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-denied-barrel-outside')));
+		fileSystem.write(path.join(rootDir, 'package.json'), '{"name":"app","private":true}');
+		fileSystem.write(path.join(outside, 'package.json'), '{"name":"outside-kit"}');
+		fileSystem.write(path.join(outside, 'lib/index.ts'), "export * from './real';\n");
+		fileSystem.write(path.join(outside, 'lib/real.ts'), "export const Badge = 'outside';\n");
+		fileSystem.write(
+			path.join(rootDir, 'tsconfig.json'),
+			JSON.stringify({
+				compilerOptions: { baseUrl: '.', paths: { '@leak/*': [`${path.relative(rootDir, outside)}/*`] } },
+			}),
+		);
+		const kitaLike = defineIntegration({
+			name: 'kita-like',
+			extensions: ['.kita.tsx'],
+			jsxImportSource: 'kita-lib',
+			renderer: KitaLikeRenderer,
+		});
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [kitaLike()] });
+		const card = path.join(config.absolutePaths.srcDir, 'card.kita.tsx');
+		fileSystem.write(
+			card,
+			[
+				"import { Badge } from '@leak/lib';",
+				'export const Card = eco.component({ render: () => Badge });',
+				'export default Card;',
+			].join('\n'),
+		);
+		const server = new DevTransformServer({ appConfig: config });
+		const opened: string[] = [];
+		for (const method of ['hash', 'readFileSync', 'readFile', 'readFileAsBuffer'] as const) {
+			const original = fileSystem[method].bind(fileSystem) as (file: string) => unknown;
+			vi.spyOn(fileSystem, method).mockImplementation(((file: string) => {
+				if (fs.existsSync(file) && fs.realpathSync(file).startsWith(`${outside}/lib/`)) opened.push(file);
+				return original(file);
+			}) as never);
+		}
+
+		const response = await server.tryHandleRequest(new Request(`http://localhost${server.registerModule(card)}`));
+		expect(await response?.text()).toContain(`${outside}/lib/index.ts`);
+
+		expect(opened).toEqual([]);
+	});
+
 	it('serves no file of an installed package a symlink in srcDir reaches, unless its browser graph did', async () => {
 		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-src-link-into-package')));
 		fileSystem.write(path.join(rootDir, 'package.json'), '{"name":"app","private":true}');
@@ -600,29 +645,35 @@ describe('DevTransformServer', () => {
 			expect(await (await get(labelUrl!))!.text()).toContain('const label = "cart"');
 		});
 
-		it('serves the .mjs and .mts modules a registered view of the package imports', async () => {
+		it('serves the .mjs, .mts and .cjs modules a registered view of the package imports, by distinct URLs', async () => {
 			const { server, packageDir, get } = await installedPackageApp();
 			const view = path.join(packageDir, 'totals.ts');
 			fileSystem.write(
 				view,
-				"import { currency } from './currency.mjs';\nimport { units } from './units.mts';\nexport const totals = [currency, units];\n",
+				[
+					"import { amount as currency } from './amount.mjs';",
+					"import { amount as units } from './amount.mts';",
+					"import legacy from './legacy.cjs';",
+					'export const totals = [currency, units, legacy];',
+				].join('\n'),
 			);
-			fileSystem.write(path.join(packageDir, 'currency.mjs'), "export const currency = 'eur';\n");
-			fileSystem.write(path.join(packageDir, 'units.mts'), "export const units: string = 'kg';\n");
+			fileSystem.write(path.join(packageDir, 'amount.mjs'), "export const amount = 'eur';\n");
+			fileSystem.write(path.join(packageDir, 'amount.mts'), "export const amount: string = 'kg';\n");
+			fileSystem.write(path.join(packageDir, 'legacy.cjs'), "module.exports = 'from-cjs';\n");
 
 			const code = await (await get(server.registerModule(view)))!.text();
 			const importUrls = [...code.matchAll(/from\s*["']([^"']+)["']/gu)].map((match) => match[1]!);
-			const currencyUrl = importUrls.find((url) => url.includes('currency'));
-			const unitsUrl = importUrls.find((url) => url.includes('units'));
+			const fetched = await Promise.all(
+				['amount.mjs', 'amount.mts', 'legacy.cjs'].map(async (file) => {
+					const url = importUrls.find((importUrl) => importUrl.includes(`/${file}`));
+					const response = url === undefined ? undefined : await get(url);
+					return `${file} ${response?.status} ${await response?.text()}`;
+				}),
+			);
 
-			expect(currencyUrl).toBeDefined();
-			expect(unitsUrl).toBeDefined();
-			const currency = await get(currencyUrl!);
-			expect(currency?.status).toBe(200);
-			expect(await currency!.text()).toContain('const currency = "eur"');
-			const units = await get(unitsUrl!);
-			expect(units?.status).toBe(200);
-			expect(await units!.text()).toContain('const units = "kg"');
+			expect(fetched[0]).toMatch(/^amount\.mjs 200 .*const amount = "eur"/su);
+			expect(fetched[1]).toMatch(/^amount\.mts 200 .*const amount = "kg"/su);
+			expect(fetched[2]).toMatch(/^legacy\.cjs 200 .*from-cjs/su);
 		});
 
 		it('serves no file of the package that no registered module imports', async () => {
@@ -923,8 +974,32 @@ describe('DevTransformServer', () => {
 			server.invalidateSource(link);
 			const after = await browserClass();
 
+			expect(before).toBeDefined();
+			expect(after).toBeDefined();
 			expect(after).not.toBe(before);
 			expect(after).toBe(await serverClass());
+		});
+
+		it('answers a failed compile with no last good module of the file its link named before', async () => {
+			const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-server-retargeted-failure')));
+			fileSystem.write(path.join(rootDir, 'package.json'), '{"name":"app","private":true}');
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const srcDir = config.absolutePaths.srcDir;
+			fileSystem.write(path.join(srcDir, 'good.ts'), "export const owner = 'good';\n");
+			fileSystem.write(path.join(srcDir, 'broken.ts'), 'export const owner = ;\n');
+			const link = path.join(srcDir, 'current.ts');
+			fs.symlinkSync(path.join(srcDir, 'good.ts'), link);
+			const server = new DevTransformServer({ appConfig: config });
+			const url = `http://localhost${server.registerModule(link)}`;
+			const before = await server.tryHandleRequest(new Request(url));
+
+			fs.rmSync(link);
+			fs.symlinkSync(path.join(srcDir, 'broken.ts'), link);
+			server.invalidateSource(link);
+			const after = await server.tryHandleRequest(new Request(url));
+
+			expect(await before?.text()).toContain('"good"');
+			expect(after?.status).toBe(500);
 		});
 
 		it('is served as its class map, not as CSS', async () => {

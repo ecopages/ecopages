@@ -8,9 +8,6 @@ import { randomUUID } from 'node:crypto';
  */
 export const SCAN_RESULT_MARKER_ENV = 'ECOPAGES_ENTRY_VIEWS_MARKER';
 
-/** The environment variable that hands `scan-entry-views.js` the entry whose graph it scans. */
-export const SCAN_ENTRY_ENV = 'ECOPAGES_SCAN_ENTRY';
-
 /** How long the scan of the entry's graph may take before the launch fails. */
 const SCAN_TIMEOUT_MS = 120_000;
 
@@ -39,9 +36,12 @@ export function resolutionFlags(execArgv) {
  * own, since the scan finalizes the config the entry's `createApp` finalizes.
  *
  * @remarks
- * The scan runs with the resolution flags of this process ({@link resolutionFlags}) and the entry's own arguments, so
- * it resolves the views the entry imports and its config reads the arguments the entry's does. The result is the one
- * stdout line that starts with a marker drawn for this run, followed by a space.
+ * The scan runs in the launch context of the entry: the same runtime, working directory and environment, the
+ * resolution flags of this process ({@link resolutionFlags}), and the entry, which `scan-entry-views.js` takes as its
+ * first argument and makes the main module, followed by the entry's own arguments. So it resolves the views the entry
+ * imports, and the config reads the arguments and main module the entry's does. Other flags, such as `--preload`,
+ * `--watch` or `--hot`, are not passed on. The result is the one stdout line that starts with a marker drawn for this
+ * run, followed by a space.
  *
  * @param {string} entryPath
  * @param {{ command?: string, execArgv?: readonly string[], args?: readonly string[], cwd?: string }} [options] -
@@ -58,10 +58,10 @@ export function scanEntryViews(entryPath, options = {}) {
 	} = options;
 	const script = path.toNative(path.fromFileUrl(import.meta.resolve('./scan-entry-views.js')));
 	const marker = `ecopages-entry-views-${randomUUID()}`;
-	const result = spawnSync(command, [...resolutionFlags(execArgv), script, ...args], {
+	const result = spawnSync(command, [...resolutionFlags(execArgv), script, entryPath, ...args], {
 		cwd,
 		encoding: 'utf8',
-		env: { ...process.env, [SCAN_RESULT_MARKER_ENV]: marker, [SCAN_ENTRY_ENV]: entryPath },
+		env: { ...process.env, [SCAN_RESULT_MARKER_ENV]: marker },
 		timeout: SCAN_TIMEOUT_MS,
 	});
 	const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;

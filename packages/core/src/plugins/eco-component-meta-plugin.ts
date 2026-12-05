@@ -58,6 +58,8 @@ export interface EcoComponentDirPluginOptions {
 	 * another Integration owns into a React island.
 	 */
 	environment: BuildEnvironment;
+	/** How discovery reads the modules it indexes ({@link DiscoveryOptions.readSource}); defaults to the file on disk. */
+	readSource?: DiscoveryOptions['readSource'];
 }
 
 type SourceEdit =
@@ -341,6 +343,8 @@ export type ComponentIdentityAttributionOptions = {
 	stripPlainModuleStylesheets?: boolean;
 	/** Discovery results shared by the transforms of one build. */
 	discoveryCache?: DiscoveryCache;
+	/** How discovery reads the modules it indexes ({@link DiscoveryOptions.readSource}). */
+	readSource?: DiscoveryOptions['readSource'];
 	/** The stylesheets the build delivers; defaults to plain `.css`. */
 	stylesheets?: StylesheetKinds;
 	/** The real path of `projectRoot`, when the caller already resolved it; resolved from `projectRoot` otherwise. */
@@ -466,6 +470,7 @@ export function attributeComponentIdentity(
 		ownerSource: contents,
 		cache: options.discoveryCache,
 		stylesheets: options.stylesheets,
+		readSource: options.readSource,
 	});
 	const plainModuleImports =
 		options.plainModuleComponentImports === false
@@ -769,6 +774,7 @@ export function createEcoComponentMetaPlugin(options: EcoComponentDirPluginOptio
 					integrationOf,
 					stripPlainModuleStylesheets,
 					discoveryCache,
+					readSource: options.readSource,
 					stylesheets,
 					onStrippedStylesheet: (source) => {
 						if (insideApp && !strippedStylesheets.has(id)) strippedStylesheets.set(id, source);

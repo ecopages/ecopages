@@ -13,7 +13,9 @@ export { DEV_TRANSFORM_URL_PREFIX } from '../../hmr/hmr-asset-paths.ts';
  *
  * @remarks
  * The one list URL generation and lookup read, so every module the server names in an import it can also find. A
- * `.mts` or `.mjs` module keeps `.mjs`, so it never shares a URL with a `.ts` or `.js` module beside it.
+ * `.mts`, `.mjs` or `.cjs` module keeps its own extension, so each has a URL of its own that leads back to it, and
+ * none shares one with a `.ts` or `.js` module beside it; the server serves every module as JavaScript, whatever its
+ * URL ends in.
  */
 const SOURCE_URL_EXTENSIONS: ReadonlyArray<readonly [source: string, url: string]> = [
 	['.tsx', '.js'],
@@ -22,8 +24,9 @@ const SOURCE_URL_EXTENSIONS: ReadonlyArray<readonly [source: string, url: string
 	['.js', '.js'],
 	['.mdx', '.js'],
 	['.md', '.js'],
-	['.mts', '.mjs'],
+	['.mts', '.mts'],
 	['.mjs', '.mjs'],
+	['.cjs', '.cjs'],
 ];
 const FS_URL_SEGMENT = '@fs';
 

@@ -1,1 +1,1 @@
-pnpm run lint-staged && pnpm run test:pre-commit
+pnpm run lint-staged && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE pnpm run test:pre-commit

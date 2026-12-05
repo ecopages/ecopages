@@ -5,7 +5,7 @@ import { path } from '@ecopages/file-system/path';
 import { parseArgs } from 'node:util';
 import { fileSystem } from '@ecopages/file-system';
 import { printBrandBanner, withBrandBanner } from './brand.js';
-import { normalizeGitSource } from './git-template-source.js';
+import { normalizeGitSource, officialTemplateRef } from './git-template-source.js';
 
 const pkg = JSON.parse(fileSystem.readFileSync(path.fromFileUrl(new URL('../package.json', import.meta.url))));
 const templateManifest = JSON.parse(
@@ -155,7 +155,7 @@ function detectPackageManager() {
 function getTemplateSource(templateId, source) {
 	if (source) return normalizeGitSource(source);
 	const officialTemplate = findOfficialTemplate(templateId);
-	return `github:ecopages/ecopages/templates/${officialTemplate.source}#v${pkg.version}`;
+	return `github:ecopages/ecopages/templates/${officialTemplate.source}#${officialTemplateRef(pkg.version)}`;
 }
 
 function runChildCommand(command, args, cwd) {

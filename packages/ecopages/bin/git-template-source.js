@@ -31,6 +31,20 @@ function normalizeProviderUrl(hostProvider, parts, source) {
 	throw new Error(`Unsupported template URL '${source}'. Include a repository and optional Git ref.`);
 }
 
+const CANARY_VERSION = /-canary-\d{14}-(?<commit>[0-9a-f]{7})$/u;
+
+/**
+ * Returns the Git ref an official template is downloaded from for a CLI version.
+ *
+ * @remarks
+ * A release publishes a `v<version>` tag. A canary has no tag, so it downloads the commit named by the short SHA at
+ * the end of its version; the GitHub tarball endpoint `giget` uses accepts an abbreviated SHA.
+ */
+export function officialTemplateRef(version) {
+	const commit = CANARY_VERSION.exec(version)?.groups?.commit;
+	return commit ?? `v${version}`;
+}
+
 /**
  * Normalizes a Git provider URL or giget source into a giget template source.
  */

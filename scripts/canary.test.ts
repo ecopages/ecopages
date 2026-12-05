@@ -25,6 +25,15 @@ const repoRoot = path.resolve(import.meta.dirname, '..');
  * `git` calls act on that repository instead.
  */
 const cleanGitEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+
+/**
+ * `cleanGitEnv` plus a registry that refuses connections at once, so a child process never reaches npm and never retries.
+ *
+ * @remarks
+ * `canary-cli.ts check` asks the registry whether each package is published. Pointing it at a closed port makes that
+ * read fail, which is the case the command must refuse, and keeps the tests independent of the network.
+ */
+const hermeticEnv = { ...cleanGitEnv, npm_config_registry: 'http://127.0.0.1:9', npm_config_fetch_retries: '0' };
 const version = '0.11.0-canary-20261204221742-f6ee2ce';
 
 function canaryPackage(name: string, overrides: Partial<CanaryManifest> = {}, dist: Partial<CanaryManifest> = {}) {
@@ -119,6 +128,12 @@ test('a package with no published version is refused, so its first publish is a 
 		'@ecopages/new has no published version; its first publish must be a release, not a canary',
 	]);
 	assert.deepEqual(await findUnpublishedProblems(['@ecopages/core'], lookup), []);
+});
+
+test('an empty answer from npm reads as unpublished', async () => {
+	assert.deepEqual(await findUnpublishedProblems(['@fixture/a'], async () => undefined), [
+		'@fixture/a has no published version; its first publish must be a release, not a canary',
+	]);
 });
 
 test('an unreadable registry fails the check closed instead of reading as published', async () => {
@@ -231,7 +246,7 @@ function snapshotWorkspace(changesets: Record<string, string>) {
 		execFileSync(command, args, {
 			cwd: dir,
 			encoding: 'utf8',
-			env: cleanGitEnv,
+			env: hermeticEnv,
 			stdio: ['ignore', 'pipe', 'pipe'],
 		});
 	const changeset = (...args: string[]) =>
@@ -285,7 +300,9 @@ test('canary-cli check exits non-zero and says why when the checkout was not ver
 	assert.throws(
 		() => run('node', [path.join(repoRoot, 'scripts/canary-cli.ts'), 'check']),
 		(error: { status?: number; stderr?: string }) =>
-			error.status === 1 && /Refusing to publish a canary/.test(error.stderr ?? ''),
+			error.status === 1 &&
+			/Refusing to publish a canary/.test(error.stderr ?? '') &&
+			/could not check whether @fixture\/a is published/.test(error.stderr ?? ''),
 	);
 });
 

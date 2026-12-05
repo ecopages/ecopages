@@ -232,12 +232,13 @@ export type PublishedVersionLookup = (name: string) => Promise<string | undefine
  * Reads the registry through `npm view`, which needs no credentials.
  *
  * @remarks
- * A 404 means the package was never published. Any other failure throws, so a network error cannot read as "published".
+ * A 404, or an empty answer, means the package was never published. Any other failure throws, so a network error cannot
+ * read as "published".
  */
 export const lookupPublishedVersion: PublishedVersionLookup = async (name) => {
 	const result = spawnSync('npm', ['view', name, 'version'], { encoding: 'utf8' });
 	if (result.status === 0) {
-		return result.stdout.trim();
+		return result.stdout.trim() || undefined;
 	}
 
 	if (result.stderr.includes('E404')) {
@@ -382,7 +383,7 @@ export async function dryRunCommand(repoRoot: string): Promise<void> {
 		run('pnpm', ['exec', 'changeset', 'version', '--snapshot', CANARY_TAG], { cwd: repoRoot });
 
 		console.log('2. build dist and stamp the publish directory');
-		run('node', ['scripts/build-npm-packages.ts', '--stamp-publish-directory'], { cwd: repoRoot });
+		run('node', ['scripts/build-npm-packages-cli.ts', '--stamp-publish-directory'], { cwd: repoRoot });
 
 		console.log('3. check the versions and manifests');
 		await checkCommand(repoRoot);

@@ -975,7 +975,7 @@ function stampPublishDirectory(packageDir: string): void {
  * Builds every publishable package, or a filtered subset when positional arguments are
  * provided as package names or package directory names.
  */
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
 	const { positionals, values } = parseArgs({
 		allowPositionals: true,
 		options: {
@@ -1009,11 +1009,4 @@ async function main(): Promise<void> {
 			stampPublishDirectory(packageDir);
 		}
 	}
-}
-
-if (import.meta.main) {
-	main().catch((error) => {
-		console.error(error instanceof Error ? error.message : error);
-		process.exitCode = 1;
-	});
 }

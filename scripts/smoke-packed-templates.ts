@@ -349,7 +349,7 @@ async function main(): Promise<void> {
 
 	try {
 		if (!values['skip-build']) {
-			await step('build npm packages', () => void run('node', ['scripts/build-npm-packages.ts'], repoRoot));
+			await step('build npm packages', () => void run('node', ['scripts/build-npm-packages-cli.ts'], repoRoot));
 		}
 		let tarballs = new Map<string, string>();
 		const packed = await step('pnpm pack every package from dist', () => {

@@ -75,7 +75,7 @@ flowchart LR
     RS --> W["writeProductionAssetLedger"]
     RD --> W
   end
-  W --> PA[("dist/server/processed-assets.json: outputs, browserOutputs, browserBuildId, shells (version 6)")]
+  W --> PA[("dist/server/processed-assets.json: outputs, browserOutputs, browserBuildId, shells (version 7)")]
   T --> SM[("dist/server/server-modules.json and the emitted modules")]
   subgraph Start["ecopages start (reads dist/ only)"]
     RE["restoreProductionBrowserBuild and seal"]
@@ -134,7 +134,7 @@ Once sealed, `AssetProcessingService.processDependencies()` is a pure lookup. It
 
 ## A moved build
 
-A build copied or moved to another folder starts like one that stayed. Every dependency key is free of the build machine's location: source files are named by source key, relative to the app root inside it and by package outside it, a package stylesheet (`fromPackage`) and a node-module script are keyed by package name, version and subpath rather than store folder, and no plugin `cacheKey` holds an absolute path. The emitted modules name their sources by source key too, so the dependencies rendering collects resolve against the new root, at any depth, and match the keys the build recorded. `processed-assets.json` is version 6; a file from an earlier format fails startup and asks for a new build.
+A build copied or moved to another folder starts like one that stayed. Every dependency key is free of the build machine's location: source files, package stylesheets included, are named by source key, relative to the app root inside it and by package outside it, a node-module script is keyed by package name, version and subpath rather than store folder, and no plugin `cacheKey` holds an absolute path. The emitted modules name their sources by source key too, so the dependencies rendering collects resolve against the new root, at any depth, and match the keys the build recorded. Each recorded asset names its source by key (`sourceKey`, `bundledSourceKeys`), and the HTML module-script URLs are keyed the same way, so `ecopages start` finds an output by the key rendering carries and reads no package folder. `processed-assets.json` is version 7; a file from an earlier format fails startup and asks for a new build.
 
 Only a start from a complete `dist/` restores and seals the ledger. Any other start restores no ledger, so a source edited after the build is never served from stale outputs. For how content collections join this map, see [Content processor](/dev/content-processor).
 

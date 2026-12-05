@@ -27,8 +27,9 @@ vi.mock('@ecopages/core/build', () => ({
 	}),
 	teardownAppRuntimeIntegrations: vi.fn(async () => undefined),
 }));
+const { adoptPackageFolders } = vi.hoisted(() => ({ adoptPackageFolders: vi.fn() }));
 vi.mock('@ecopages/core/integration', () => ({
-	requireAppRuntime: () => ({ origin: '' }),
+	requireAppRuntime: () => ({ origin: '', sourceKeys: { adoptPackageFolders } }),
 	RouteRendererFactory: class {
 		getPageRenderer() {
 			return {
@@ -59,8 +60,10 @@ it('resolves global scripts once, after the first render restores the ledger, no
 		configModulePath: '/app/eco.config.ts',
 		runtimeOrigin: 'http://127.0.0.1:3000',
 		directories: { distDir: '/app/dist', workDir: '/app/.eco' },
+		sourceKeyPackages: { 'kit@1.0.0': '/store/kit' },
 	});
 	expect(events).toEqual(['plugins setup', 'integrations setup']);
+	expect(adoptPackageFolders).toHaveBeenCalledWith({ 'kit@1.0.0': '/store/kit' });
 	expect(loadEcoPagesConfig).toHaveBeenCalledWith(
 		expect.objectContaining({ globalScriptResolution: 'browser-build' }),
 	);

@@ -36,6 +36,18 @@ describe('stampGraphVersionUrls', () => {
 		).toBe('<script src="/assets/__eco_dev__/a.js?v=abc&amp;g=p.2"></script>');
 	});
 
+	it('replaces the version of a URL that mixes both separators, and names a URL of any extension', () => {
+		expect(
+			stampGraphVersionUrls(
+				'<link href="/assets/__eco_dev__/a.css?v=abc&g=p.0&amp;x=1"><link href="/assets/__eco_dev__/b.mjs?g=p.0">',
+				'p.2',
+				isVendorEntry,
+			),
+		).toBe(
+			'<link href="/assets/__eco_dev__/a.css?v=abc&amp;x=1&amp;g=p.2"><link href="/assets/__eco_dev__/b.mjs?g=p.2">',
+		);
+	});
+
 	it('leaves a vendor chunk, which is named by its content, and other URLs as they are', () => {
 		const html =
 			'<link href="/assets/vendors/react-CMznjYsa.js"><link href="/assets/pages/index.css"><a href="https://x.dev/assets/__eco_dev__/a.js">';

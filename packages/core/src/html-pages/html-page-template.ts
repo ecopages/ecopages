@@ -20,6 +20,11 @@ export type HtmlFileAssetKind = 'stylesheet' | 'module-script' | 'classic-script
 
 type HtmlFileReference = {
 	filepath: string;
+	/**
+	 * The file's source key, which `loadHtmlPageModule` records so a built Page looks its output up without the
+	 * source. Unset for a file the app cannot key, which then fails as a missing file when the Page renders.
+	 */
+	key?: string;
 	/** URL as written, for error messages. */
 	reference: string;
 	tag: string;

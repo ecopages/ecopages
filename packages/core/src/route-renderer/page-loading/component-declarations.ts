@@ -1,31 +1,30 @@
-import { path } from '@ecopages/file-system/path';
-import { resolveSourceKey } from '../../utils/source-key.ts';
+import { sourceKeyDir, type SourceKeys } from '../../utils/source-key.ts';
 import type { EcoComponentConfig } from '../../types/contracts.ts';
 import { getComponentIdentity } from '../../eco/component-identity.ts';
-import { resolveDiscoveredStylesheets } from '../../eco/discovered-dependency-paths.ts';
+import { resolveDiscoveredStylesheets, type DiscoveredStylesheet } from '../../eco/discovered-dependency-paths.ts';
 import { assertNoRemovedModules } from '../../eco/page-dependency-contributions.ts';
-import { declareAssetEntries, resolveDeclaredPath, type DeclaredAsset } from './declared-asset-collection.ts';
+import { declareAssetEntries, type DeclaredAsset } from './declared-asset-collection.ts';
 import { declareLazyScriptEntries, type DeclaredLazyScript } from './lazy-entry-collection.ts';
 
 /** An inferred stylesheet and whether only a plain module imports it. */
-export type InferredStyle = { filepath: string; plainModule: boolean };
+export type InferredStyle = DiscoveredStylesheet & { plainModule: boolean };
 
 /**
- * The assets one component config declares, resolved against the app root.
+ * The assets one component config declares, by source key.
  *
  * @remarks
  * It covers the config alone, not its nested Components, so collection walks the graph and merges the
  * declarations of each config it reaches.
  */
 export type ComponentDeclarations = {
-	/** The identity file, absolute. */
+	/** The identity file's source key. */
 	file: string;
 	/** Stylesheets, then eager scripts, in declaration order. */
 	assets: ReadonlyArray<DeclaredAsset>;
 	lazyScripts: ReadonlyArray<DeclaredLazyScript>;
-	explicitStylePaths: ReadonlyArray<string>;
+	/** The source keys of the stylesheets the config declares by `src`. */
+	explicitStyleKeys: ReadonlyArray<string>;
 	inferredStyles: ReadonlyArray<InferredStyle>;
-	packageStylePaths: ReadonlyMap<string, string>;
 	/** Whether the config itself ships a browser script, eager or lazy. */
 	declaresScript: boolean;
 };
@@ -37,9 +36,9 @@ export type ComponentDeclarationErrors = {
 };
 
 export type ComponentDeclarationStoreOptions = {
-	/** The app root that root-relative identity files and discovered stylesheets resolve against. */
-	rootDir: string;
-	/** Maps lazy script sources to the public URLs used when no build output URL exists. */
+	/** Keys the declared paths, from the identity file's key. */
+	keys: SourceKeys;
+	/** Maps lazy script sources, declared in the folder `componentDir` (a key), to the public URLs used when no build output URL exists. */
 	resolveLazyScripts: (componentDir: string, scripts: string[]) => string;
 	errors: ComponentDeclarationErrors;
 };
@@ -84,24 +83,24 @@ export class ComponentDeclarationStore {
 		const identityFile = getComponentIdentity(config)?.file;
 		if (!identityFile) return null;
 
-		const { rootDir, errors } = this.options;
-		const file = resolveSourceKey(rootDir, identityFile);
+		const { keys, errors } = this.options;
+		const file = keys.toKey(identityFile);
 		assertNoRemovedModules(identityFile, config.dependencies);
-		const dir = path.dirname(file);
+		const dir = sourceKeyDir(file);
 		const stylesheetEntries = config.dependencies?.stylesheets ?? [];
 		const scriptEntries = config.dependencies?.scripts ?? [];
-		const discovered = resolveDiscoveredStylesheets(config, rootDir);
+		const discovered = resolveDiscoveredStylesheets(config);
 		const assets = declareAssetEntries({
 			stylesheetEntries,
 			scriptEntries,
 			componentDir: dir,
-			componentFile: identityFile,
+			componentFile: file,
+			keys,
 			errors,
 		});
 		const lazyScripts = declareLazyScriptEntries({
 			scriptEntries,
-			rootDir,
-			componentFile: file,
+			keys,
 			componentDir: dir,
 			resolveLazyScripts: this.options.resolveLazyScripts,
 			lazyScriptMissingSrcMessage: errors.lazyScriptMissingSrc,
@@ -110,15 +109,14 @@ export class ComponentDeclarationStore {
 			file,
 			assets,
 			lazyScripts,
-			explicitStylePaths: stylesheetEntries
+			explicitStyleKeys: stylesheetEntries
 				.map((style) => (typeof style === 'string' ? style : style.src))
 				.filter((src): src is string => Boolean(src))
-				.map((src) => resolveDeclaredPath(dir, src)),
+				.map((src) => keys.declared(dir, src)),
 			inferredStyles: [
-				...discovered.imported.map((filepath) => ({ filepath, plainModule: false })),
-				...discovered.plainModules.map((filepath) => ({ filepath, plainModule: true })),
+				...discovered.imported.map((style) => ({ ...style, plainModule: false })),
+				...discovered.plainModules.map((style) => ({ ...style, plainModule: true })),
 			],
-			packageStylePaths: discovered.packagePaths,
 			declaresScript: lazyScripts.length > 0 || assets.some((asset) => asset.kind === 'script'),
 		};
 	}

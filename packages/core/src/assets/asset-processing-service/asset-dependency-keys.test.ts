@@ -7,6 +7,7 @@ import { getAssetDependencyKey, getDeclaredDependencyKey } from './asset-depende
 import { AssetFactory } from './asset.factory.ts';
 import { APP_BROWSER_CLIENT_BUNDLE_ID } from './app-browser-client-bundle.ts';
 import type { ContentScriptAsset, ContentStylesheetAsset, ScriptAsset } from './assets.types.ts';
+import { SourceKeys } from '../../utils/source-key.ts';
 
 const temporaryRoots: string[] = [];
 
@@ -41,7 +42,7 @@ function createContentStylesheet(overrides: Partial<ContentStylesheetAsset> = {}
 const ROOT = '/app';
 
 function keyOf(dependency: Parameters<typeof getAssetDependencyKey>[0], rootDir = ROOT): string {
-	return getAssetDependencyKey(dependency, rootDir);
+	return getAssetDependencyKey(dependency, new SourceKeys(rootDir));
 }
 
 describe('getAssetDependencyKey', () => {
@@ -191,13 +192,18 @@ describe('getAssetDependencyKey', () => {
 			expect(after).toEqual(before);
 		});
 
-		it('keys a package stylesheet by its package path, wherever the package is installed', () => {
-			const stylesheet = (filepath: string) =>
-				AssetFactory.createFileStylesheet({ filepath, fromPackage: 'some-lib/css/style.css' });
+		it('keys a package stylesheet by its source key, wherever the package is installed, one key per version', () => {
+			const stylesheet = (version: string, filepath?: string) =>
+				AssetFactory.createFileStylesheet({
+					sourceKey: `package:some-lib@${version}/css/style.css`,
+					...(filepath ? { filepath } : {}),
+					fromPackage: `some-lib@${version}/css/style.css`,
+				});
 
-			expect(
-				keyOf(stylesheet('/app/node_modules/.pnpm/some-lib@1.0.0/node_modules/some-lib/css/style.css')),
-			).toBe(keyOf(stylesheet('/app/node_modules/.pnpm/some-lib@2.0.0/node_modules/some-lib/css/style.css')));
+			expect(keyOf(stylesheet('1.0.0', '/app/node_modules/some-lib/css/style.css'))).toBe(
+				keyOf(stylesheet('1.0.0')),
+			);
+			expect(keyOf(stylesheet('1.0.0'))).not.toBe(keyOf(stylesheet('2.0.0')));
 		});
 
 		it('keys a node-module script by package path, whatever the store layout of the install', () => {
@@ -262,14 +268,14 @@ describe('getAssetDependencyKey', () => {
 			expect(
 				getDeclaredDependencyKey(
 					{ ...declared, bundle: true, groupedBundle: { id: 'app-browser-client', entryName: 'client-1' } },
-					ROOT,
+					new SourceKeys(ROOT),
 				),
-			).toBe(getDeclaredDependencyKey(declared, ROOT));
+			).toBe(getDeclaredDependencyKey(declared, new SourceKeys(ROOT)));
 		});
 
 		it('keeps declarations with different build options apart', () => {
-			expect(getDeclaredDependencyKey(declared, ROOT)).not.toBe(
-				getDeclaredDependencyKey({ ...declared, bundleOptions: { minify: false } }, ROOT),
+			expect(getDeclaredDependencyKey(declared, new SourceKeys(ROOT))).not.toBe(
+				getDeclaredDependencyKey({ ...declared, bundleOptions: { minify: false } }, new SourceKeys(ROOT)),
 			);
 		});
 	});

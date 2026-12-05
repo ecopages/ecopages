@@ -27,6 +27,7 @@ import type { PageCacheService } from '../../page-cache/page-cache-service.ts';
 import type { RouteRegistry } from '../../router/server/route-registry.ts';
 import type { IHmrManager } from '../../types/contracts.ts';
 import { getRuntimeArgv } from '../../utils/runtime.ts';
+import { SourceKeys } from '../../utils/source-key.ts';
 import { MISSING_APP_RUNTIME } from '../../utils/app-runtime.ts';
 import { isProductionExport, resolveEntryCommand } from '../../utils/parse-cli-args.ts';
 import type { DevServerGraph } from '../../build/server/dev-server-graph.ts';
@@ -146,6 +147,8 @@ export interface AppRuntime {
 	processedAssets: ProcessedAssetLedger;
 	/** The stylesheets the app's Processor produced, shared by every path that processes one. */
 	processedStylesheets: ProcessedStylesheetCache;
+	/** Keys the app's source files and resolves the keys this process made back to their files. */
+	readonly sourceKeys: SourceKeys;
 	/**
 	 * True while static generation (`ecopages build`) runs. An asset that cannot be processed then
 	 * fails the build.
@@ -174,6 +177,7 @@ export function createAppRuntime(appConfig: EcoPagesAppConfig, options: AppRunti
 	}
 
 	const buildAdapter = createBuildAdapter();
+	const sourceKeys = new SourceKeys(appConfig.rootDir);
 	const buildQueue = new BuildQueue(buildAdapter);
 	const buildInputIndex = new BuildInputDependencyIndex();
 	seedProcessorWatchPaths(appConfig, buildInputIndex);
@@ -205,8 +209,9 @@ export function createAppRuntime(appConfig: EcoPagesAppConfig, options: AppRunti
 		router: null,
 		layoutFiles: new Set(),
 		staticComponentRenders: new StaticComponentRenders(),
-		processedAssets: new ProcessedAssetLedger(appConfig.rootDir),
+		processedAssets: new ProcessedAssetLedger(sourceKeys),
 		processedStylesheets: new ProcessedStylesheetCache(),
+		sourceKeys,
 		staticGenerationActive: false,
 	};
 	appConfig.appRuntime = runtime;

@@ -13,7 +13,7 @@ import type {
 	EcoBuildPlugin,
 	EcoBuildPluginBuilder,
 } from '@ecopages/core/integration';
-import { parseModuleSource, toSourceKey } from '@ecopages/core/build';
+import { parseModuleSource } from '@ecopages/core/build';
 import { classifyClientGraphModule } from './module-classification.ts';
 import { transformClientGraphModule } from './boundary-plugin-transform.ts';
 import { inlineReadFileSyncCalls } from './boundary-plugin-read-file-inline.ts';
@@ -78,9 +78,19 @@ const buildContexts = new WeakMap<Readonly<Record<string, string>>, ClientGraphB
 type ClientGraphBoundaryOptions = {
 	projectRoot?: string;
 	absWorkingDir?: string;
-	entrypointFile?: string;
-	groupedEntrypointFiles?: readonly string[];
+	entrypoint?: ClientGraphBoundaryEntry;
+	groupedEntrypoints?: readonly ClientGraphBoundaryEntry[];
 };
+
+/**
+ * A React entry: its source key names it in the cache key, and its file, once this process has located it, is
+ * built.
+ *
+ * @remarks
+ * `ecopages start` locates no file of a package it never compiled, yet it looks the entry up in the ledger by a
+ * dependency key that holds this plugin's cache key, so the key must not depend on the file.
+ */
+export type ClientGraphBoundaryEntry = { sourceKey: string; filepath?: string };
 
 type NormalizedClientGraphBoundaryOptions = {
 	absWorkingDir: string;
@@ -94,15 +104,16 @@ type NormalizedClientGraphBoundaryOptions = {
  * @remarks
  * No plugin key may hold an absolute path: the key joins the dependency key of each React entry, which a moved
  * build must still find in its ledger. The working folder is named relative to the project root and each entry by
- * its source key (`toSourceKey`), so an entry of a linked package outside the root keeps its key at any depth.
+ * its source key alone, so an entry has one key at any depth and whether or not this process located its file.
  */
-function createBoundaryCacheKey(options: Omit<NormalizedClientGraphBoundaryOptions, 'cacheKey'>): string {
-	const keyRoot = options.projectRoot ?? options.absWorkingDir;
-	const toKey = (filePath: string) => toSourceKey(keyRoot, filePath);
+function createBoundaryCacheKey(options: ClientGraphBoundaryOptions, absWorkingDir: string, keyRoot: string): string {
+	const entries = [options.entrypoint, ...(options.groupedEntrypoints ?? [])].flatMap((entry) =>
+		entry ? [entry.sourceKey] : [],
+	);
 	return JSON.stringify({
-		workingDir: path.relative(keyRoot, options.absWorkingDir),
-		entrypointFile: options.entrypointFile ? toKey(options.entrypointFile) : undefined,
-		groupedEntrypointFiles: [...options.groupedEntrypointFiles].map(toKey).sort(),
+		workingDir: path.relative(keyRoot, absWorkingDir),
+		entrypointFile: options.entrypoint?.sourceKey,
+		groupedEntrypointFiles: [...new Set(entries)].sort(),
 	});
 }
 
@@ -111,19 +122,19 @@ function normalizeClientGraphBoundaryOptions(
 ): NormalizedClientGraphBoundaryOptions {
 	const absWorkingDir = path.resolve(options?.absWorkingDir ?? path.cwd());
 	const projectRoot = options?.projectRoot ? path.resolve(absWorkingDir, options.projectRoot) : undefined;
-	const entrypointFile = options?.entrypointFile ? path.resolve(absWorkingDir, options.entrypointFile) : undefined;
+	const toFile = (entry: ClientGraphBoundaryEntry | undefined) =>
+		entry?.filepath === undefined ? undefined : path.resolve(absWorkingDir, entry.filepath);
+	const entrypointFile = toFile(options?.entrypoint);
 	const groupedEntrypointFiles = new Set(
-		[entrypointFile, ...(options?.groupedEntrypointFiles ?? [])]
-			.filter((filePath): filePath is string => filePath !== undefined)
-			.map((filePath) => path.resolve(absWorkingDir, filePath)),
+		[options?.entrypoint, ...(options?.groupedEntrypoints ?? [])].flatMap((entry) => toFile(entry) ?? []),
 	);
-	const normalized = {
+	return {
 		absWorkingDir,
 		projectRoot,
 		entrypointFile,
 		groupedEntrypointFiles,
+		cacheKey: createBoundaryCacheKey(options ?? {}, absWorkingDir, projectRoot ?? absWorkingDir),
 	};
-	return { ...normalized, cacheKey: createBoundaryCacheKey(normalized) };
 }
 
 function readBoundaryModule(filePath: string, absWorkingDir: string): PlannedModule | undefined {

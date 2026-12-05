@@ -36,7 +36,7 @@ const renderer = new MDXRenderer({
 describeRendererContract({
 	name: 'MDX',
 	errorPrefix: 'Error rendering page',
-	viewFile: '/app/pages/contract.mdx',
+	viewFile: `${Config.rootDir}/pages/contract.mdx`,
 	...createStringMarkupContractFactories('MDX'),
 	async createRenderer({ integrations, processDependencies }) {
 		const testRenderer = new TestMdxRenderer({
@@ -124,7 +124,7 @@ describe('MDXRenderer', () => {
 			} as never);
 
 			const result = await testRenderer.execute({
-				file: '/app/pages/post.mdx',
+				file: `${Config.rootDir}/pages/post.mdx`,
 				pageModule: normalized,
 				params: {},
 				query: {},
@@ -150,25 +150,29 @@ describe('MDXRenderer', () => {
 			const layoutAsset = { kind: 'script', inline: false, srcUrl: '/assets/mdx-layout.js' } as ProcessedAsset;
 			renderer.resolvedAssets = [layoutAsset];
 			Layout.config = {
-				identity: { id: 'imported-mdx-layout', file: '/app/layouts/site.mdx', integration: 'mdx' },
+				identity: { id: 'imported-mdx-layout', file: `${Config.rootDir}/layouts/site.mdx`, integration: 'mdx' },
 				dependencies: { scripts: ['./site.client.js'] },
 			};
 			const Page = (async () => '<article>content</article>') as unknown as EcoComponent;
 			const pageConfig = {
-				identity: { id: 'existing-page-identity', file: '/app/pages/original.mdx', integration: 'mdx' },
+				identity: {
+					id: 'existing-page-identity',
+					file: `${Config.rootDir}/pages/original.mdx`,
+					integration: 'mdx',
+				},
 				dependencies: { scripts: ['./page.client.js'] },
 				layouts: [Layout],
 			};
 			Page.config = pageConfig;
 
 			const contribution = await renderer.collectForTest({
-				file: '/app/pages/post.mdx',
+				file: `${Config.rootDir}/pages/post.mdx`,
 				pageModule: { default: Page, config: pageConfig } as EcoPageFile,
 			});
 
 			expect(renderer.resolvedComponents.map((component) => component.config?.identity)).toEqual([
-				{ id: 'imported-mdx-layout', file: '/app/layouts/site.mdx', integration: 'mdx' },
-				{ id: 'existing-page-identity', file: '/app/pages/post.mdx', integration: 'mdx' },
+				{ id: 'imported-mdx-layout', file: `${Config.rootDir}/layouts/site.mdx`, integration: 'mdx' },
+				{ id: 'existing-page-identity', file: `${Config.rootDir}/pages/original.mdx`, integration: 'mdx' },
 			]);
 			expect(contribution?.assets).toEqual([layoutAsset]);
 		});

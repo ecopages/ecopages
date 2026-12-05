@@ -21,6 +21,11 @@ import {
 	type FakeFileSystemWatchOptions,
 } from './project-watcher.test-helpers.ts';
 
+/** A module loader member for tests that import no view by its source key. */
+const rejectSourceImport = async (): Promise<never> => {
+	throw new Error('This test imports no view by its source key.');
+};
+
 const createMockConfig = async (rootDir = path.resolve('/test/project')): Promise<EcoPagesAppConfig> => {
 	return await finalizeEcoPagesConfig({ rootDir });
 };
@@ -660,6 +665,7 @@ describe('ProjectWatcher', () => {
 					imported = true;
 					return {} as T;
 				},
+				importSourceModule: rejectSourceImport,
 			} satisfies AppModuleLoaderContract;
 			const { emit } = await subscribe();
 

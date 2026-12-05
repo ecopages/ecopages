@@ -7,6 +7,9 @@ import { RolldownBuildAdapter } from '../../../../core/src/build/rolldown/rolldo
 import { assertBuildSucceeded } from '../../../../core/src/build/build-log.ts';
 import { createClientGraphBoundaryPlugin, createForeignBoundaryPlugin } from './boundary-plugin.ts';
 import { rewriteForeignImports } from './foreign-boundary-rewrite.ts';
+import type { ClientGraphBoundaryEntry } from './boundary-plugin.ts';
+
+const entry = (filepath: string): ClientGraphBoundaryEntry => ({ sourceKey: filepath, filepath });
 
 const isForeignFile = (filePath: string) => filePath.endsWith('.lit.tsx');
 
@@ -555,8 +558,8 @@ describe('createForeignBoundaryPlugin in a build', () => {
 					createClientGraphBoundaryPlugin({
 						absWorkingDir: root,
 						projectRoot: root,
-						entrypointFile: island,
-						groupedEntrypointFiles: [island],
+						entrypoint: entry(island),
+						groupedEntrypoints: [island].map(entry),
 					}),
 					createForeignBoundaryPlugin({ projectRoot: root, isForeignFile }),
 				],

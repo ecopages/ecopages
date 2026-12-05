@@ -4,6 +4,7 @@ import type { ComponentIdentity } from '../eco/component-identity.ts';
 import { registerDiscoveredDependencies } from '../eco/discovered-dependencies.ts';
 import { appLogger } from '../global/app-logger.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
+import type { SourceKeys } from '../utils/source-key.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { EcoComponent, EcoPageFile, GetMetadata } from '../types/contracts.ts';
 import { contentHash } from '../utils/content-hash.ts';
@@ -112,8 +113,9 @@ function assembleHtmlPageFile(template: HtmlTemplate, identity?: ComponentIdenti
  * HTML files are compiled in-process instead of through a bundler loader, so
  * Bun and Node load them identically. Rendering needs the
  * owning renderer's asset pipeline, so calling a component directly throws.
- * The identity records the template's local assets as watch files, so editing
- * one invalidates the cached HTML of every route the template renders into.
+ * The identity names the file by its source key, as the component meta transform names a Component's, and records
+ * the template's local assets as watch files, so editing one invalidates the cached HTML of every route the template
+ * renders into.
  */
 export function loadHtmlPageModule(appConfig: EcoPagesAppConfig, filePath: string): EcoPageFile {
 	const file = path.resolve(filePath);
@@ -129,13 +131,27 @@ export function loadHtmlPageModule(appConfig: EcoPagesAppConfig, filePath: strin
 	};
 	warningState.warnedSourceHashes.set(file, sourceHash);
 	const isShell = file === appConfig.absolutePaths.htmlTemplatePath;
-	const template = isShell ? compileHtmlShell(file, source, options) : compileHtmlPage(file, source, options);
+	const { sourceKeys } = requireAppRuntime(appConfig);
+	const template = keyHtmlTemplateAssets(
+		sourceKeys,
+		isShell ? compileHtmlShell(file, source, options) : compileHtmlPage(file, source, options),
+	);
+	const key = sourceKeys.key(file);
 	const identity: ComponentIdentity = {
-		id: BigInt(`0x${contentHash(file, 16)}`).toString(36),
-		file,
+		id: BigInt(`0x${contentHash(key, 16)}`).toString(36),
+		file: key,
 		integration: HTML_PAGES_INTEGRATION_NAME,
 	};
 	return assembleHtmlPageFile(template, identity);
+}
+
+function keyHtmlTemplateAssets(keys: SourceKeys, template: HtmlTemplate): HtmlTemplate {
+	const assets = template.assets.map((asset) => {
+		if (!('filepath' in asset)) return asset;
+		const key = keys.find(asset.filepath);
+		return key === undefined ? asset : { ...asset, key };
+	});
+	return { ...template, assets };
 }
 
 function relativizeHtmlFilePath(rootDir: string, filePath: string): string {
@@ -155,7 +171,7 @@ function relativizeHtmlTemplate(rootDir: string, template: HtmlTemplate): HtmlTe
  *
  * @remarks
  * File paths are stored relative to `rootDir` so the emitted module has no
- * absolute paths of the build machine.
+ * absolute paths of the build machine; the identity already names its file by source key.
  */
 export function serializeHtmlPageModule(module: EcoPageFile, rootDir: string): SerializedHtmlPageModule {
 	const component = module.default as HtmlTemplateComponent;
@@ -164,10 +180,7 @@ export function serializeHtmlPageModule(module: EcoPageFile, rootDir: string): S
 		throw new Error('[ecopages] Cannot serialize an HTML Page module that has no compiled template.');
 	}
 	const identity = component.config?.identity;
-	return {
-		template: relativizeHtmlTemplate(rootDir, template),
-		identity: identity?.file ? { ...identity, file: relativizeHtmlFilePath(rootDir, identity.file) } : identity,
-	};
+	return { template: relativizeHtmlTemplate(rootDir, template), identity };
 }
 
 function resolveHtmlFilePath(rootDir: string, filePath: string): string {
@@ -189,11 +202,7 @@ function resolveHtmlTemplate(rootDir: string, template: HtmlTemplate): HtmlTempl
  */
 export function reviveHtmlPageModule(data: SerializedHtmlPageModule, rootDir?: string): EcoPageFile {
 	const template = rootDir ? resolveHtmlTemplate(rootDir, data.template) : data.template;
-	const identity =
-		rootDir && data.identity?.file
-			? { ...data.identity, file: resolveHtmlFilePath(rootDir, data.identity.file) }
-			: data.identity;
-	return assembleHtmlPageFile(template, identity);
+	return assembleHtmlPageFile(template, data.identity);
 }
 
 /**

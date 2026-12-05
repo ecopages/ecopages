@@ -1,7 +1,7 @@
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import type { ProcessedAsset } from '../../../assets/asset-processing-service/index.ts';
 import { path } from '@ecopages/file-system/path';
-import { resolveSourceKey } from '../../../utils/source-key.ts';
+import { sourceKeyDir, type SourceKeys } from '../../../utils/source-key.ts';
 import { resolveDiscoveredWatchFiles, resolveInferredStylesheets } from '../../../eco/discovered-dependency-paths.ts';
 import type { PreparedComponentGraphNode } from './component-graph.ts';
 import { ECO_GLOBAL_SCRIPT_ATTRIBUTE } from '../../../client/navigation-attributes.ts';
@@ -38,30 +38,35 @@ export function collectPageIntegrationDependencies(
 
 /**
  * Collects file dependencies from prepared nodes without traversing component configs again.
+ *
+ * @remarks
+ * A file this process cannot locate is one it never compiled, which no edit reaches ({@link SourceKeys.locate}).
  */
 export function collectComponentGraphWatchPaths(
 	nodes: ReadonlyArray<PreparedComponentGraphNode>,
-	rootDir: string,
+	keys: SourceKeys,
 	additionalPaths: ReadonlyArray<string> = [],
 ): string[] {
-	const paths = new Set(additionalPaths.map((file) => path.resolve(rootDir, file)));
+	const paths = new Set(additionalPaths.map((file) => path.resolve(keys.rootDir, file)));
+	const addKey = (sourceKey: string) => {
+		const file = keys.locate(sourceKey);
+		if (file !== undefined) paths.add(file);
+	};
 	for (const node of nodes) {
 		if (!node.componentFile || !node.component.config) {
 			continue;
 		}
 
-		const componentFile = resolveSourceKey(rootDir, node.componentFile);
-		paths.add(componentFile);
+		const componentKey = keys.toKey(node.componentFile);
+		addKey(componentKey);
 		for (const style of node.ownAssets.stylesheets ?? []) {
 			const src = typeof style === 'string' ? style : style.src;
-			if (src) {
-				paths.add(path.resolve(path.dirname(componentFile), src));
-			}
+			if (src) addKey(keys.declared(sourceKeyDir(componentKey), src));
 		}
-		for (const file of resolveInferredStylesheets(node.component.config, rootDir)) {
+		for (const file of resolveInferredStylesheets(node.component.config, keys)) {
 			paths.add(file);
 		}
-		for (const watchFile of resolveDiscoveredWatchFiles(node.component.config, rootDir)) {
+		for (const watchFile of resolveDiscoveredWatchFiles(node.component.config, keys)) {
 			paths.add(watchFile);
 		}
 	}

@@ -63,7 +63,7 @@ const renderer = new LitRenderer({
 describeRendererContract({
 	name: 'lit',
 	errorPrefix: 'Error rendering page',
-	viewFile: '/app/pages/contract.lit.ts',
+	viewFile: `${Config.rootDir}/pages/contract.lit.ts`,
 	...createStringMarkupContractFactories('lit'),
 	async createRenderer({ integrations, processDependencies }) {
 		const testRenderer = new TestLitRenderer({
@@ -284,7 +284,7 @@ describe('LitRenderer', () => {
 			const DeferredIsland = eco.component({
 				identity: {
 					id: 'deferred-island',
-					file: '/app/components/deferred-island.deferred.ts',
+					file: `${Config.rootDir}/components/deferred-island.deferred.ts`,
 					integration: 'deferred',
 				},
 				integration: 'deferred',
@@ -297,7 +297,7 @@ describe('LitRenderer', () => {
 			const Wrapper = eco.component<object, string>({
 				identity: {
 					id: 'lit-wrapper',
-					file: '/app/components/lit-wrapper.lit.ts',
+					file: `${Config.rootDir}/components/lit-wrapper.lit.ts`,
 					integration: 'lit',
 				},
 				integration: 'lit',
@@ -348,7 +348,7 @@ describe('LitRenderer', () => {
 			}) as EcoComponent<Record<string, unknown>>;
 
 			const result = await testRenderer.execute({
-				file: '/app/pages/index.lit.tsx',
+				file: `${Config.rootDir}/pages/index.lit.tsx`,
 				params: {},
 				query: {},
 				pageModule: { default: Page },
@@ -650,9 +650,13 @@ describe('LitRenderer', () => {
 			const appConfig = await createTestAppConfig({
 				integrations: [createStringMarkupIntegration(), new LitPlugin()],
 			});
-			const importModule = vi.fn(async (_filePath: string) => ({}));
+			const importSourceModule = vi.fn(async (_sourceKey: string) => ({}));
 			appConfig.appRuntime!.moduleLoader = {
-				importModule: async <T = unknown>(filePath: string) => (await importModule(filePath)) as T,
+				importModule: async (): Promise<never> => {
+					throw new Error('Core imports an ssr script by its source key.');
+				},
+				importSourceModule: async <T = unknown>(sourceKey: string) =>
+					(await importSourceModule(sourceKey)) as T,
 			};
 			const processDependencies = vi.fn(async () => []);
 			const component = eco.component<object, string>({
@@ -672,7 +676,7 @@ describe('LitRenderer', () => {
 
 			const result = await renderer.renderComponent({ component, props: {} });
 
-			expect(importModule).toHaveBeenCalledWith(expect.stringContaining('counter.script.ts'));
+			expect(importSourceModule).toHaveBeenCalledWith('components/counter.script.ts');
 			expect(processDependencies).not.toHaveBeenCalled();
 			expect(result.html).toContain('<div>preload</div>');
 		});
@@ -682,7 +686,7 @@ describe('LitRenderer', () => {
 			const renderPageInWorker = vi.fn(async () => ({
 				html: '<html>lazy-worker</html>',
 				cacheStrategy: { revalidate: 15 },
-				sourceDependencyPaths: ['/app/pages/index.lit.tsx'],
+				sourceDependencyPaths: [`${Config.rootDir}/pages/index.lit.tsx`],
 			}));
 
 			const Renderer = createLitRenderer(() => sessionHolder.current as LitStaticRenderSession | undefined);
@@ -693,7 +697,7 @@ describe('LitRenderer', () => {
 			});
 
 			const options = {
-				file: '/app/pages/index.lit.tsx',
+				file: `${Config.rootDir}/pages/index.lit.tsx`,
 				params: { slug: ['a', 'b'] },
 				query: { tag: ['x', 'y'] },
 			};
@@ -702,14 +706,14 @@ describe('LitRenderer', () => {
 			const result = await renderer.execute(options);
 
 			expect(renderPageInWorker).toHaveBeenCalledWith({
-				filePath: '/app/pages/index.lit.tsx',
+				filePath: `${Config.rootDir}/pages/index.lit.tsx`,
 				params: { slug: ['a', 'b'] },
 				query: { tag: ['x', 'y'] },
 			});
 			expect(result).toEqual({
 				body: '<html>lazy-worker</html>',
 				cacheStrategy: { revalidate: 15 },
-				sourceDependencyPaths: ['/app/pages/index.lit.tsx'],
+				sourceDependencyPaths: [`${Config.rootDir}/pages/index.lit.tsx`],
 			});
 		});
 
@@ -736,14 +740,14 @@ describe('LitRenderer', () => {
 
 			try {
 				const result = await renderer.execute({
-					file: '/app/pages/index.lit.tsx',
+					file: `${Config.rootDir}/pages/index.lit.tsx`,
 					params: { id: '1' },
 					locals: { requestId: 'req-1' },
 				});
 
 				expect(renderPageInWorker).not.toHaveBeenCalled();
 				expect(inProcessSpy).toHaveBeenCalledWith({
-					file: '/app/pages/index.lit.tsx',
+					file: `${Config.rootDir}/pages/index.lit.tsx`,
 					params: { id: '1' },
 					locals: { requestId: 'req-1' },
 				});

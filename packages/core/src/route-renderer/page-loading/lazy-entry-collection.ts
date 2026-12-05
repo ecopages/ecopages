@@ -2,9 +2,9 @@ import type { DependencyLazyTrigger, EcoComponentScriptEntry } from '../../types
 import type { AssetDefinition } from '../../assets/asset-processing-service/index.ts';
 import { APP_BROWSER_CLIENT_BUNDLE_ID, AssetFactory } from '../../assets/asset-processing-service/index.ts';
 import { contentHash } from '../../utils/content-hash.ts';
-import { toSourceKey } from '../../utils/source-key.ts';
+import type { SourceKeys } from '../../utils/source-key.ts';
 import { getLazyTriggerKey } from './lazy-trigger-planning.ts';
-import { createModuleScriptAttributes, resolveDeclaredPath } from './declared-asset-collection.ts';
+import { createModuleScriptAttributes } from './declared-asset-collection.ts';
 
 type LazyScriptRef = {
 	lazyKey: string;
@@ -34,8 +34,8 @@ export type DeclaredLazyScript = LazyScriptRef & {
 
 type DeclareLazyScriptEntriesOptions = {
 	scriptEntries: Array<string | EcoComponentScriptEntry>;
-	rootDir: string;
-	componentFile: string;
+	keys: SourceKeys;
+	/** The key of the declaring component's folder. */
 	componentDir: string;
 	resolveLazyScripts: (componentDir: string, scripts: string[]) => string;
 	lazyScriptMissingSrcMessage: string;
@@ -48,19 +48,18 @@ function declareFileLazyScript(
 	const { lazy, attributes } = entry;
 	if (!entry.src || entry.content !== undefined) throw new Error(options.lazyScriptMissingSrcMessage);
 
-	const importPath = resolveDeclaredPath(options.componentDir, entry.src);
-	const sourceKey = toSourceKey(options.rootDir, importPath);
+	const sourceKey = options.keys.declared(options.componentDir, entry.src);
 	const triggerKey = getLazyTriggerKey(lazy);
 	const lazyKey = `lazy:${contentHash(`${sourceKey}:${triggerKey}`, 16)}`;
 	return {
 		lazy,
 		lazyKey,
 		fallbackUrl: options.resolveLazyScripts(options.componentDir, [entry.src]).split(',')[0] ?? '',
-		key: `lazy:entry:file:${triggerKey}:${importPath}:${JSON.stringify(attributes ?? {})}`,
+		key: `lazy:entry:file:${triggerKey}:${sourceKey}:${JSON.stringify(attributes ?? {})}`,
 		entryHash: contentHash(`${sourceKey}:${triggerKey}`, 16),
 		createAsset: (entryName) =>
 			AssetFactory.createFileScript({
-				filepath: importPath,
+				sourceKey,
 				name: entryName,
 				position: 'head',
 				excludeFromHtml: true,

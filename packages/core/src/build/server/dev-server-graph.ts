@@ -4,9 +4,9 @@ import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
-import { findSourceKey, resolveSourceKey, toSourceKey } from '../../utils/source-key.ts';
 import { DevServerRestartError } from '../../errors/dev-server-restart-error.ts';
 import { HttpError } from '../../errors/http-error.ts';
+import { SourceKeys } from '../../utils/source-key.ts';
 import type { BuildSuccess } from '../contracts/build-contracts.ts';
 import {
 	buildServerGraph,
@@ -20,7 +20,14 @@ import {
  */
 export const DEV_SHARED_MODULES_FILE = 'server-graph-shared-modules.json';
 
-type SharedModulesFile = { version: 2; modules: Record<string, string> };
+/**
+ * The shared-modules file, machine-local under `workDir`.
+ *
+ * @remarks
+ * `packages` holds the folder of each package its keys name (`SourceKeys.packageFolders`): the next child reads the
+ * file before its first build, when it has keyed no package, so without them it could not locate those keys.
+ */
+type SharedModulesFile = { version: 3; modules: Record<string, string>; packages: Record<string, string> };
 
 type BuiltEntries = Awaited<ReturnType<typeof buildServerGraphEntries>>;
 
@@ -199,11 +206,11 @@ export class DevServerGraph {
 		}
 		const file = this.fileOf(entry);
 		if (!file) throw new Error(`The dev server graph has no module for ${this.relative(entry)}.`);
-		return await importEmittedServerModule<T>(this.appConfig, filePath, path.join(this.outdir, file));
+		return await importEmittedServerModule<T>(this.appConfig, this.moduleKey(entry), path.join(this.outdir, file));
 	}
 
 	private fileOf(filePath: string): string | undefined {
-		const key = findSourceKey(this.appConfig.rootDir, path.resolve(filePath));
+		const key = this.sourceKeys.find(path.resolve(filePath));
 		return key === undefined ? undefined : this.modules[key];
 	}
 
@@ -434,12 +441,12 @@ export class DevServerGraph {
 		for (const [key, hash] of hashes) this.builtHashes.set(key, hash);
 		Object.assign(this.modules, built.modules);
 		for (const source of Object.keys(built.modules)) {
-			const file = resolveSourceKey(this.appConfig.rootDir, source);
+			const file = this.sourceKeys.resolve(source);
 			this.served.set(this.sourceKey(file), file);
 		}
 		this.registerClosures(built.buildResult, edited);
 		for (const source of Object.keys(built.modules)) {
-			const file = resolveSourceKey(this.appConfig.rootDir, source);
+			const file = this.sourceKeys.resolve(source);
 			this.registerServed(this.sourceKey(file), file);
 		}
 	}
@@ -514,6 +521,10 @@ export class DevServerGraph {
 	 * A cache: an entry for a module that no longer exists is dropped here, and {@link buildServerGraph} ignores one
 	 * the server entry's graph no longer holds. After the start, {@link writeSharedModules} keeps only the modules
 	 * that still import a view. A missing or unreadable file only costs the restart that finds the modules again.
+	 *
+	 * The keys are located with the package folders the file records, in a resolver of their own: a folder a later
+	 * install moved must not join the app's keys, where the build keying the package from its new folder would find
+	 * two copies.
 	 */
 	private readSharedModules(): Map<string, string> {
 		let file: SharedModulesFile;
@@ -522,12 +533,25 @@ export class DevServerGraph {
 		} catch {
 			return new Map();
 		}
-		if (file?.version !== 2 || typeof file.modules !== 'object' || file.modules === null) return new Map();
+		if (
+			file?.version !== 3 ||
+			typeof file.modules !== 'object' ||
+			file.modules === null ||
+			typeof file.packages !== 'object' ||
+			file.packages === null ||
+			!Object.values(file.packages).every((folder) => typeof folder === 'string')
+		) {
+			return new Map();
+		}
+		const recorded = new SourceKeys(this.appConfig.rootDir);
+		recorded.adoptPackageFolders(file.packages);
 		const shared = new Map<string, string>();
 		for (const [module, route] of Object.entries(file.modules)) {
-			const modulePath = resolveSourceKey(this.appConfig.rootDir, module);
-			if (typeof route !== 'string' || !fileSystem.exists(modulePath)) continue;
-			shared.set(fileSystem.realpath(modulePath), resolveSourceKey(this.appConfig.rootDir, route));
+			if (typeof route !== 'string') continue;
+			const modulePath = recorded.locate(module);
+			const routePath = recorded.locate(route);
+			if (modulePath === undefined || routePath === undefined || !fileSystem.exists(modulePath)) continue;
+			shared.set(fileSystem.realpath(modulePath), routePath);
 		}
 		return shared;
 	}
@@ -538,11 +562,11 @@ export class DevServerGraph {
 			if (fileSystem.exists(this.sharedModulesFile)) fileSystem.remove(this.sharedModulesFile);
 			return;
 		}
+		const keyed = modules.map(([module, route]) => [this.moduleKey(module), this.moduleKey(route)] as const);
 		const file: SharedModulesFile = {
-			version: 2,
-			modules: Object.fromEntries(
-				modules.map(([module, route]) => [this.moduleKey(module), this.moduleKey(route)]),
-			),
+			version: 3,
+			modules: Object.fromEntries(keyed),
+			packages: this.sourceKeys.packageFolders(),
 		};
 		fileSystem.write(this.sharedModulesFile, `${JSON.stringify(file, null, '\t')}\n`);
 	}
@@ -551,8 +575,12 @@ export class DevServerGraph {
 		return toRootRelativePath(this.appConfig.rootDir, file);
 	}
 
-	/** The key of `file` in {@link modules} and the shared-modules file, as the graph build records it (`toSourceKey`). */
+	/** The key of `file` in {@link modules} and the shared-modules file, as the graph build records it. */
 	private moduleKey(file: string): string {
-		return toSourceKey(this.appConfig.rootDir, path.resolve(file));
+		return this.sourceKeys.key(path.resolve(file));
+	}
+
+	private get sourceKeys(): SourceKeys {
+		return requireAppRuntime(this.appConfig).sourceKeys;
 	}
 }

@@ -1,9 +1,14 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { fileSystem } from '@ecopages/file-system';
+import { getAssetDependencyKey } from './asset-dependency-keys.ts';
 import type { FileStylesheetAsset, ProcessedAsset } from './assets.types.ts';
 import { ProcessedAssetLedger } from './processed-asset-ledger.ts';
+import { SourceKeys } from '../../utils/source-key.ts';
+
+const ledgerAt = (rootDir: string) => new ProcessedAssetLedger(new SourceKeys(rootDir));
 
 const buildRoot = path.resolve('/build/app');
 const deployRoot = path.resolve('/srv/deploy/app');
@@ -16,16 +21,16 @@ function createAsset(rootDir: string): ProcessedAsset {
 	return {
 		kind: 'stylesheet',
 		filepath: path.join(rootDir, 'dist/client/assets/home-abc.css'),
-		sourceFilepath: path.join(rootDir, 'src/pages/home.css'),
+		sourceKey: 'src/pages/home.css',
 	};
 }
 
 describe('ProcessedAssetLedger', () => {
 	it('finds a recorded dependency after the app root moves', () => {
-		const built = new ProcessedAssetLedger(buildRoot);
+		const built = ledgerAt(buildRoot);
 		built.record(createDependency(buildRoot), createAsset(buildRoot));
 
-		const deployed = new ProcessedAssetLedger(deployRoot);
+		const deployed = ledgerAt(deployRoot);
 		deployed.restore(JSON.parse(JSON.stringify(built.serialize())));
 
 		expect(deployed.lookup(createDependency(deployRoot))).toEqual(createAsset(deployRoot));
@@ -40,35 +45,63 @@ describe('ProcessedAssetLedger', () => {
 		const source = path.join(packageDir, 'src/island.script.ts');
 		const builtRoot = path.join(base, 'apps', 'site');
 		const movedRoot = path.join(base, 'deploy', 'a', 'b', 'site');
-		const built = new ProcessedAssetLedger(builtRoot);
+		const sourceKey = 'package:@acme/ui@1.0.0/src/island.script.ts';
+		const built = ledgerAt(builtRoot);
 		built.record(
 			{ kind: 'script', source: 'file', filepath: source },
 			{
 				kind: 'script',
 				filepath: path.join(builtRoot, 'dist/client/assets/island-abc.js'),
-				sourceFilepath: source,
+				sourceKey,
 			},
 		);
 
-		const deployed = new ProcessedAssetLedger(movedRoot);
+		const deployed = ledgerAt(movedRoot);
 		deployed.restore(JSON.parse(JSON.stringify(built.serialize())));
 
-		expect(deployed.lookupEntrySource(source)).toEqual({
+		expect(deployed.lookupEntrySource(sourceKey)).toEqual({
 			kind: 'script',
 			filepath: path.join(movedRoot, 'dist/client/assets/island-abc.js'),
-			sourceFilepath: path.join(movedRoot, 'node_modules/@acme/ui/src/island.script.ts'),
+			sourceKey,
 		});
+		expect(deployed.lookup({ kind: 'script', source: 'file', sourceKey })?.sourceKey).toBe(sourceKey);
+	});
+
+	it('looks up a declaration named by its key, and an entry by its key, without reading the disk', () => {
+		const sourceKey = 'package:@acme/ui@1.0.0/src/island.script.ts';
+		const ledger = ledgerAt(deployRoot);
+		ledger.restore({
+			entries: [
+				{
+					key: getAssetDependencyKey(
+						{ kind: 'script', source: 'file', sourceKey },
+						new SourceKeys(buildRoot),
+					),
+					asset: { kind: 'script', srcUrl: '/assets/island.js', sourceKey },
+				},
+			],
+		});
+		const realpath = vi.spyOn(fileSystem, 'realpath');
+		const exists = vi.spyOn(fileSystem, 'exists');
+		onTestFinished(() => {
+			vi.restoreAllMocks();
+		});
+
+		expect(ledger.lookup({ kind: 'script', source: 'file', sourceKey })?.srcUrl).toBe('/assets/island.js');
+		expect(ledger.lookupEntrySource(sourceKey)?.srcUrl).toBe('/assets/island.js');
+		expect(realpath).not.toHaveBeenCalled();
+		expect(exists).not.toHaveBeenCalled();
 	});
 
 	it('does not find a dependency that was not recorded', () => {
-		const ledger = new ProcessedAssetLedger(buildRoot);
+		const ledger = ledgerAt(buildRoot);
 		ledger.restore({ entries: [] });
 
 		expect(ledger.lookup(createDependency(buildRoot))).toBeUndefined();
 	});
 
 	it('stays open after a restore until it is sealed', () => {
-		const ledger = new ProcessedAssetLedger(buildRoot);
+		const ledger = ledgerAt(buildRoot);
 		ledger.restore({ entries: [] });
 		expect(ledger.isSealed).toBe(false);
 
@@ -77,7 +110,7 @@ describe('ProcessedAssetLedger', () => {
 	});
 
 	it('records an inline asset without the file it never writes', () => {
-		const ledger = new ProcessedAssetLedger(buildRoot);
+		const ledger = ledgerAt(buildRoot);
 		const inlineScript = { kind: 'script', source: 'content', content: 'go()', inline: true } as const;
 		ledger.record(inlineScript, {
 			kind: 'script',
@@ -90,14 +123,14 @@ describe('ProcessedAssetLedger', () => {
 	});
 
 	it('records no path of the build machine', () => {
-		const ledger = new ProcessedAssetLedger(buildRoot);
+		const ledger = ledgerAt(buildRoot);
 		ledger.record(createDependency(buildRoot), createAsset(buildRoot));
 
 		expect(JSON.stringify(ledger.serialize())).not.toContain(buildRoot);
 	});
 
 	it('finds the output recorded for a source file whatever declared it, after the app root moves', () => {
-		const built = new ProcessedAssetLedger(buildRoot);
+		const built = ledgerAt(buildRoot);
 		const entry = (rootDir: string, groupId: string) =>
 			({
 				kind: 'script',
@@ -108,18 +141,16 @@ describe('ProcessedAssetLedger', () => {
 		const output = (rootDir: string): ProcessedAsset => ({
 			kind: 'script',
 			filepath: path.join(rootDir, 'dist/client/assets/counter-1a2b.js'),
-			sourceFilepath: path.join(rootDir, 'src/components/counter.tsx'),
+			sourceKey: 'src/components/counter.tsx',
 			srcUrl: '/assets/counter-1a2b.js',
 		});
 		built.record(entry(buildRoot, 'a'), output(buildRoot));
 		built.record(entry(buildRoot, 'b'), output(buildRoot));
 
-		const deployed = new ProcessedAssetLedger(deployRoot);
+		const deployed = ledgerAt(deployRoot);
 		deployed.restore(JSON.parse(JSON.stringify(built.serialize())));
 
-		expect(deployed.lookupEntrySource(path.join(deployRoot, 'src/components/counter.tsx'))?.srcUrl).toBe(
-			'/assets/counter-1a2b.js',
-		);
-		expect(deployed.lookupEntrySource(path.join(deployRoot, 'src/components/other.tsx'))).toBeUndefined();
+		expect(deployed.lookupEntrySource('src/components/counter.tsx')?.srcUrl).toBe('/assets/counter-1a2b.js');
+		expect(deployed.lookupEntrySource('src/components/other.tsx')).toBeUndefined();
 	});
 });

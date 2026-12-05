@@ -46,7 +46,7 @@ import {
 } from '../../build/server/server-modules-manifest.ts';
 import { invariant } from '../../utils/invariant.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
-import { resolveSourceKey } from '../../utils/source-key.ts';
+import { sourceKeyDir, type SourceKeys } from '../../utils/source-key.ts';
 import { HttpError } from '../../errors/http-error.ts';
 import { DependencyResolverService } from '../page-loading/dependency-resolver.ts';
 import { PageModuleLoaderService } from '../page-loading/page-module-loader.ts';
@@ -362,11 +362,11 @@ function recordStaticRender(input: ComponentRenderInput, result: ComponentRender
 /** The stylesheets every route that bundles a script delivers, by the script's declared dependency key. */
 function intersectStylesheetsByScript(
 	routes: ReadonlyArray<{ scripts: readonly AssetDefinition[]; stylesheets: readonly string[] }>,
-	rootDir: string,
+	keys: SourceKeys,
 ): Map<string, string[]> {
 	const byScript = new Map<string, string[]>();
 	for (const route of routes) {
-		for (const key of new Set(route.scripts.map((script) => getDeclaredDependencyKey(script, rootDir)))) {
+		for (const key of new Set(route.scripts.map((script) => getDeclaredDependencyKey(script, keys)))) {
 			const delivered = byScript.get(key);
 			byScript.set(
 				key,
@@ -458,7 +458,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 
 		const bundledScripts = new Map<string, AssetDefinition>();
 		for (const script of plannedRoutes.flatMap((route) => route.bundledScripts)) {
-			bundledScripts.set(getAssetDependencyKey(script, this.appConfig.rootDir), script);
+			bundledScripts.set(getAssetDependencyKey(script, requireAppRuntime(this.appConfig).sourceKeys), script);
 		}
 		return {
 			plan: {
@@ -471,7 +471,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 						scripts: [...route.bundledScripts, ...route.pageClientEntries.map((entry) => entry.dependency)],
 						stylesheets: route.deliveredStylesheets,
 					})),
-					this.appConfig.rootDir,
+					requireAppRuntime(this.appConfig).sourceKeys,
 				),
 			},
 			prepare: async () => {
@@ -558,7 +558,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			...prepareAssetDependencies(
 				[...(contribution?.dependencies ?? []), ...(contribution?.bundledScripts ?? [])],
 				integration,
-				this.appConfig.rootDir,
+				requireAppRuntime(this.appConfig).sourceKeys,
 			).filter(isBundleableScript),
 		];
 		return {
@@ -622,7 +622,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 */
 	private assertPageModule(file: string, module: EcoPageFile): void {
 		const page = module.default as unknown;
-		if (isPageDeclaredIn(file, page, this.appConfig.rootDir)) return;
+		if (isPageDeclaredIn(file, page, requireAppRuntime(this.appConfig).sourceKeys)) return;
 		if (isUnattributedPage(page)) throw createLiteralPageDeclarationError(file);
 
 		const fixes = isPathInside(path.resolve(file), this.appConfig.absolutePaths.pagesDir)
@@ -881,9 +881,10 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			...init,
 			integrations: this.appConfig.integrations,
 			preloadScopes: requireAppRuntime(this.appConfig).customElementSsrPreloadScopes,
-			importServerModule: (scriptPath) => requireAppRuntime(this.appConfig).moduleLoader.importModule(scriptPath),
-			resolveDependencyPath: (componentDir, pathUrl) => this.resolveDependencyPath(componentDir, pathUrl),
-			onPreloadFailure: (scriptPath, error) => this.handleSsrPreloadFailure(scriptPath, error),
+			importServerModule: (scriptKey) =>
+				requireAppRuntime(this.appConfig).moduleLoader.importSourceModule(scriptKey),
+			resolveScriptKey: (componentFile, src) => this.resolveSsrScriptKey(componentFile, src),
+			onPreloadFailure: (scriptKey, error) => this.handleSsrPreloadFailure(scriptKey, error),
 		});
 		return this.ssrScriptPreloader;
 	}
@@ -898,20 +899,21 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 *
 	 * @throws In static generation, naming the script and the cause.
 	 */
-	private handleSsrPreloadFailure(scriptPath: string, error: unknown): void {
+	private handleSsrPreloadFailure(scriptKey: string, error: unknown): void {
 		if (keepsLastGoodOutput(this.appConfig)) {
+			const scriptPath = requireAppRuntime(this.appConfig).sourceKeys.locate(scriptKey) ?? scriptKey;
 			showAssetFailure(this.appConfig, 'script', scriptPath, error);
 			return;
 		}
 		if (requireAppRuntime(this.appConfig).staticGenerationActive) {
 			if (error instanceof MissingProductionServerModuleError) {
 				throw new Error(
-					`The ssr script ${scriptPath} is not in the server build. \`ecopages build\` finds ssr scripts from a string literal \`src\` beside \`ssr: true\` in a Component's dependencies; declare its \`src\` as a string literal.`,
+					`The ssr script ${scriptKey} is not in the server build. \`ecopages build\` finds ssr scripts from a string literal \`src\` beside \`ssr: true\` in a Component's dependencies; declare its \`src\` as a string literal.`,
 					{ cause: error },
 				);
 			}
 			const cause = error instanceof Error ? error.message : String(error);
-			throw new Error(`Failed to preload the ssr script ${scriptPath}: ${cause}`, { cause: error });
+			throw new Error(`Failed to preload the ssr script ${scriptKey}: ${cause}`, { cause: error });
 		}
 	}
 
@@ -934,9 +936,19 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 				...(options.Layouts ?? []),
 				...(options.pageDependencyComponents ?? []),
 			],
-			(componentDir, pathUrl) => this.resolveDependencyPath(componentDir, pathUrl),
+			(componentFile, src) => this.resolveSsrScriptKey(componentFile, src),
 			this.appConfig.integrations,
 		);
+	}
+
+	/**
+	 * @remarks
+	 * Keyed as {@link SourceKeys.declared} keys the script's browser asset, so a sealed start imports the module the
+	 * build emitted under the key it recorded for the declaration.
+	 */
+	private resolveSsrScriptKey(componentFile: string, src: string): string {
+		const keys = requireAppRuntime(this.appConfig).sourceKeys;
+		return keys.declared(sourceKeyDir(keys.toKey(componentFile)), src);
 	}
 
 	/**
@@ -1165,7 +1177,9 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 				input.nodes.map((node) => node.component),
 				{ preparedGraph: true },
 			),
-			watchPaths: collectComponentGraphWatchPaths(input.nodes, this.appConfig.rootDir, [input.ownerFile]),
+			watchPaths: collectComponentGraphWatchPaths(input.nodes, requireAppRuntime(this.appConfig).sourceKeys, [
+				input.ownerFile,
+			]),
 		};
 	}
 
@@ -1272,21 +1286,24 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	}
 
 	/**
-	 * Records the Components a render of the route or view at `file` showed as static HTML, with their files resolved
-	 * against `rootDir`, or `null` when it rendered in another thread, where planning reads them
+	 * Records the Components a render of the route or view at `file` showed as static HTML, with their files located
+	 * ({@link SourceKeys.locate}), or `null` when it rendered in another thread, where planning reads them
 	 * (`StaticComponentRenders`).
+	 *
+	 * @remarks
+	 * A Component of a package this process never compiled has no file here, and no edit reaches it.
 	 */
 	private recordStaticComponentRenders(
 		file: string,
 		renders: ReadonlyMap<string, StaticComponentRender> | null,
 	): void {
-		const { rootDir } = this.appConfig;
-		requireAppRuntime(this.appConfig).staticComponentRenders.record(
+		const { staticComponentRenders, sourceKeys } = requireAppRuntime(this.appConfig);
+		staticComponentRenders.record(
 			file,
 			renders &&
 				[...renders.values()].map((render) => ({
 					integrationName: render.integrationName,
-					componentFile: render.componentFile && resolveSourceKey(rootDir, render.componentFile),
+					componentFile: render.componentFile && sourceKeys.locate(render.componentFile),
 				})),
 		);
 	}
@@ -1337,14 +1354,19 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		return this.createHtmlResponse(result.body as BodyInit, ctx);
 	}
 
-	/** The file an explicit view renders as: the one the caller names, its identity file, or a synthetic key. */
+	/**
+	 * The file an explicit view renders as: the one the caller names, its identity file, or a synthetic key for a view
+	 * without one.
+	 *
+	 * @remarks
+	 * A view of a package this process never compiled, as in `ecopages start`, has no file here
+	 * ({@link SourceKeys.locate}), so it renders as its source key, the name the build gave it.
+	 */
 	private resolveExplicitViewFile<P>(view: EcoComponent<P>, ctx: { file?: string }): string {
 		const identity = getComponentIdentity(view);
-		return (
-			ctx.file ??
-			(identity?.file ? resolveSourceKey(this.appConfig.rootDir, identity.file) : undefined) ??
-			getSyntheticExplicitViewKey(this.name, view)
-		);
+		if (ctx.file) return ctx.file;
+		if (!identity?.file) return getSyntheticExplicitViewKey(this.name, view);
+		return requireAppRuntime(this.appConfig).sourceKeys.locate(identity.file) ?? identity.file;
 	}
 
 	/**

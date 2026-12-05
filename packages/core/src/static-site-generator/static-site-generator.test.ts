@@ -445,10 +445,10 @@ describe('StaticSiteGenerator', () => {
 		test('emits explicit views when there are no filesystem Pages', async () => {
 			const view = Object.assign(() => null, {
 				cache: 'static' as const,
-				config: { identity: { ...testInjectedMeta, file: '/src/views/hello.ts' } },
+				config: { identity: { ...testInjectedMeta, file: '/test/project/src/views/hello.ts' } },
 			});
 			const loader = Object.assign(async () => ({ default: view }), {
-				filePath: '/src/views/hello.ts',
+				filePath: '/test/project/src/views/hello.ts',
 			});
 			const staticRoutes = [{ path: '/hello', loader }];
 			const ssg = new StaticSiteGenerator({

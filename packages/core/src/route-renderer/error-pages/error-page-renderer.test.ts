@@ -3,6 +3,7 @@ import { fileSystem } from '@ecopages/file-system';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { HttpError } from '../../errors/http-error.ts';
 import { ErrorPageRenderer } from './error-page-renderer.ts';
+import { SourceKeys } from '../../utils/source-key.ts';
 
 const appConfig = {
 	rootDir: '/app',
@@ -91,6 +92,7 @@ describe('ErrorPageRenderer', () => {
 			appConfig: {
 				...appConfig,
 				appRuntime: {
+					sourceKeys: new SourceKeys('/app'),
 					productionServerModules: {
 						outdir: '/app/dist/server',
 						modules: { 'src/pages/404.kita.tsx': '404.mjs' },

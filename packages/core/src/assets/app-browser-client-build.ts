@@ -1,5 +1,4 @@
 import { contentHash } from '../utils/content-hash.ts';
-import { findPackageRoot, splitPackagePath, toPackagePath } from '../utils/package-path.ts';
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { collectBuildEntryInputPaths, collectBuildOutputImports, getBuildEntryOutput } from '../build/build-graph.ts';
@@ -15,6 +14,7 @@ import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { BrowserBundleService, type BrowserBundleGroupedEntry } from './browser-bundle.service.ts';
 import { getAssetDependencyKey, getDeclaredDependencyKey } from './asset-processing-service/asset-dependency-keys.ts';
+import { fileAssetPath, fileAssetSourceKey } from './asset-processing-service/file-asset-source.ts';
 import type {
 	AssetDefinition,
 	FileScriptAsset,
@@ -65,34 +65,8 @@ function resolveBundleEntryPath(
 	dependency: FileScriptAsset | NodeModuleScriptAsset,
 ): string {
 	return dependency.source === 'file'
-		? dependency.filepath
+		? fileAssetPath(requireAppRuntime(appConfig).sourceKeys, dependency)
 		: resolvePackageScriptEntry(appConfig, dependency.importPath);
-}
-
-function toRealPath(file: string): string {
-	return fileSystem.exists(file) ? fileSystem.realpath(file) : file;
-}
-
-/**
- * Fails when two declarations that share a dependency key resolve to different installed copies of a package.
- *
- * @remarks
- * A package script is keyed by `<name>@<version>/<path>`, so the key survives moving the project or another store
- * layout, and two declarations of one version from two folders get one key. Building only the first would serve
- * one copy where the second was declared. The development vendor graph and the browser build refuse the same
- * condition for Ecopages packages, naming both package roots.
- */
-function assertOneInstalledCopy(existing: string, declared: string): void {
-	const first = toRealPath(existing);
-	const second = toRealPath(declared);
-	if (first === second) return;
-	const packagePath = toPackagePath(first);
-	if (!packagePath || packagePath !== toPackagePath(second)) return;
-	const { subpath } = splitPackagePath(packagePath);
-	const identity = packagePath.slice(0, packagePath.length - subpath.length - 1);
-	throw new Error(
-		`[ecopages] Two installed copies of "${identity}" were found at "${findPackageRoot(first)}" and "${findPackageRoot(second)}". Align the installed versions so Browser Scripts resolve to one package root.`,
-	);
 }
 
 /**
@@ -119,16 +93,21 @@ class BuildEntries {
 		return this.entriesByKey;
 	}
 
-	/** Adds `dependency` to the build when it can be bundled, and records it as one of its entry's declarations. */
+	/**
+	 * Adds `dependency` to the build when it can be bundled, and records it as one of its entry's declarations.
+	 *
+	 * @throws When the dependency resolves to a second installed copy of a package, which one key would otherwise
+	 * hide. The entry file is keyed before the dependency, whatever form declared it, so the key and the check are
+	 * the ones every other keying uses.
+	 */
 	add(dependency: AssetDefinition, integrationName: string): void {
 		if (!isBundleableScript(dependency)) return;
-		const key = getDeclaredDependencyKey(dependency, this.appConfig.rootDir);
+		const keys = requireAppRuntime(this.appConfig).sourceKeys;
+		const entrypoint = resolveBundleEntryPath(this.appConfig, dependency);
+		keys.key(entrypoint);
+		const key = getDeclaredDependencyKey(dependency, keys);
 		let entry = this.entriesByKey.get(key);
-		if (entry && dependency.source === 'node-module') {
-			assertOneInstalledCopy(entry.entrypoint, resolveBundleEntryPath(this.appConfig, dependency));
-		}
 		if (!entry) {
-			const entrypoint = resolveBundleEntryPath(this.appConfig, dependency);
 			assertAppBuildOptions(entrypoint, integrationName, dependency.bundleOptions);
 			entry = {
 				entryName: `client-${hash(key)}`,
@@ -138,7 +117,7 @@ class BuildEntries {
 			};
 			this.entriesByKey.set(key, entry);
 		}
-		entry.declarations.set(getAssetDependencyKey(dependency, this.appConfig.rootDir), dependency);
+		entry.declarations.set(getAssetDependencyKey(dependency, keys), dependency);
 	}
 }
 
@@ -151,15 +130,18 @@ function createProcessedAsset(
 	inputPaths: string[],
 	preloadImports: readonly string[],
 ): ProcessedAsset {
-	const bundledSourceFilepaths = [
-		...new Set([
-			...(declaration.bundledSourceFilepaths ?? []),
-			...inputPaths.filter((inputPath) => path.resolve(inputPath) !== path.resolve(entrypoint)),
-		]),
+	const keys = requireAppRuntime(appConfig).sourceKeys;
+	const bundledSourceKeys = [
+		...new Set(
+			[
+				...(declaration.bundledSourceFilepaths ?? []),
+				...inputPaths.filter((inputPath) => path.resolve(inputPath) !== path.resolve(entrypoint)),
+			].flatMap((sourcePath) => keys.find(sourcePath) ?? []),
+		),
 	];
 	return {
 		filepath,
-		sourceFilepath: declaration.source === 'file' ? declaration.filepath : undefined,
+		sourceKey: declaration.source === 'file' ? fileAssetSourceKey(keys, declaration) : undefined,
 		srcUrl: toPublicUrl(appConfig, filepath),
 		kind: 'script',
 		position: declaration.position,
@@ -171,7 +153,7 @@ function createProcessedAsset(
 			: {}),
 		packageRole: declaration.packageRole,
 		groupedBundle: declaration.kind === 'script' ? declaration.groupedBundle : undefined,
-		...(bundledSourceFilepaths.length > 0 ? { bundledSourceFilepaths } : {}),
+		...(bundledSourceKeys.length > 0 ? { bundledSourceKeys } : {}),
 	};
 }
 
@@ -235,11 +217,12 @@ function collectHtmlScriptUrls(
 	result: BuildSuccess,
 	htmlEntryNames: ReadonlyMap<string, string>,
 ): Map<string, string> {
+	const { sourceKeys } = requireAppRuntime(appConfig);
 	const urls = new Map<string, string>();
 	for (const [script, entryName] of htmlEntryNames) {
 		const output = getBuildEntryOutput(result, entryName, appConfig.rootDir);
 		if (output) {
-			urls.set(fileSystem.realpath(script), toPublicUrl(appConfig, output));
+			urls.set(sourceKeys.key(script), toPublicUrl(appConfig, output));
 		}
 	}
 	return urls;

@@ -50,8 +50,8 @@ export function createHtmlPageModuleScriptState(): HtmlPageModuleScriptState {
 }
 
 /**
- * Returns the URL of every `<script type="module">` of every HTML Page and the Html shell, keyed
- * by the real path of the script file.
+ * Returns the URL of every `<script type="module">` of every HTML Page and the Html shell, by the source key of the
+ * script file.
  *
  * @remarks
  * All of them are built in one multi-entry build with code splitting, as Vite and Astro build the
@@ -112,16 +112,36 @@ export function collectHtmlPageModuleScriptBuildInputs(appConfig: EcoPagesAppCon
 	};
 }
 
-/** Reuses URLs emitted by the app-wide production browser build. */
+/** Reuses URLs, by source key, emitted by the app-wide production browser build. */
 export function setPrebuiltHtmlPageModuleScriptUrls(
 	appConfig: EcoPagesAppConfig,
-	urls: ReadonlyMap<string, string>,
+	urlsByKey: ReadonlyMap<string, string>,
 ): void {
 	const inputs = collectHtmlPageModuleScriptBuildInputs(appConfig);
+	installPrebuiltUrls(appConfig, { fingerprint: inputs.fingerprint, files: inputs.files }, urlsByKey);
+}
+
+/**
+ * Reuses the URLs a build recorded by source key.
+ *
+ * @remarks
+ * A built HTML Page names each of its module scripts by key, so `ecopages start` reads no HTML file and no script.
+ */
+export function restorePrebuiltHtmlPageModuleScriptUrls(
+	appConfig: EcoPagesAppConfig,
+	urlsByKey: ReadonlyMap<string, string>,
+): void {
+	installPrebuiltUrls(appConfig, { fingerprint: '', files: [] }, urlsByKey);
+}
+
+function installPrebuiltUrls(
+	appConfig: EcoPagesAppConfig,
+	inputs: Pick<ModuleScriptBuild, 'fingerprint' | 'files'>,
+	urlsByKey: ReadonlyMap<string, string>,
+): void {
 	requireAppRuntime(appConfig).htmlPageModuleScripts.build = {
-		fingerprint: inputs.fingerprint,
-		files: inputs.files,
-		urls: Promise.resolve(new Map(urls)),
+		...inputs,
+		urls: Promise.resolve(new Map(urlsByKey)),
 	};
 }
 
@@ -403,10 +423,11 @@ async function buildModuleScripts(
 		}
 	}
 
+	const { sourceKeys } = requireAppRuntime(appConfig);
 	const urls = new Map<string, string>();
 	for (const script of scripts) {
 		const output = getBuildEntryOutput(result, script, appConfig.rootDir);
-		if (output) urls.set(fileSystem.realpath(script), `/${path.relative(distDir, output)}`);
+		if (output) urls.set(sourceKeys.key(script), `/${path.relative(distDir, output)}`);
 	}
 	return urls;
 }

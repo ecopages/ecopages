@@ -1,18 +1,24 @@
-import { resolveSourceKey } from '../utils/source-key.ts';
+import { path } from '@ecopages/file-system/path';
+import type { SourceKeys } from '../utils/source-key.ts';
 import { getComponentIdentity } from '../eco/component-identity.ts';
 import { isEcoDeclaredComponent } from '../eco/eco-declared-component.ts';
 import type { EcoComponent } from '../types/contracts.ts';
 
 /**
- * Whether `page` is a declared component whose build-time identity names `file`, absolute or relative to `rootDir`.
+ * Whether `page` is a declared component whose build-time identity names `file`, absolute or relative to the root.
  *
  * @remarks
  * The identity transform stamps the file that holds the literal `eco.page(...)` call, so a Page made by a
- * wrapper in another file, or re-exported from one, names that other file.
+ * wrapper in another file, or re-exported from one, names that other file. The identity's file is compared first,
+ * which reads no disk; only a file it does not name that way, such as a view of a package `ecopages start` never
+ * compiled, is keyed.
  */
-export function isPageDeclaredIn(file: string, page: unknown, rootDir: string): boolean {
+export function isPageDeclaredIn(file: string, page: unknown, keys: SourceKeys): boolean {
 	const identityFile = isEcoDeclaredComponent(page) ? getComponentIdentity(page)?.file : undefined;
-	return identityFile !== undefined && resolveSourceKey(rootDir, identityFile) === resolveSourceKey(rootDir, file);
+	if (identityFile === undefined) return false;
+	const identityKey = keys.toKey(identityFile);
+	if (identityKey === file) return true;
+	return keys.locate(identityKey) === path.resolve(keys.rootDir, file) || identityKey === keys.find(file);
 }
 
 /**
@@ -39,8 +45,8 @@ export function createLiteralPageDeclarationError(file: string): Error {
  * renderer lookup, which reports a missing integration.
  * @throws When `view` carries a config that the build did not attribute to `file`.
  */
-export function assertViewDeclaredIn(file: string, view: unknown, rootDir: string): void {
-	if (isUnattributedPage(view) && !isPageDeclaredIn(file, view, rootDir)) {
+export function assertViewDeclaredIn(file: string, view: unknown, keys: SourceKeys): void {
+	if (isUnattributedPage(view) && !isPageDeclaredIn(file, view, keys)) {
 		throw createLiteralPageDeclarationError(file);
 	}
 }

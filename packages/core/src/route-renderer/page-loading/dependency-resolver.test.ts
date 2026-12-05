@@ -18,12 +18,12 @@ import { UndeclaredComponentDependencyError } from '../../errors/undeclared-comp
 import { packagePageDependencies } from './page-dependency-bundling.ts';
 import { deduplicateAssetDependencies } from '../../assets/asset-processing-service/asset-dependency-keys.ts';
 import { bindComponentIdentity } from '../../eco/component-identity.ts';
+import { SourceKeys } from '../../utils/source-key.ts';
+import { createPartialAppConfig } from '../../__fixtures__/runtime/source-keys-runtime.ts';
 
 describe('DependencyResolverService', () => {
-	const appConfig = {
-		rootDir: path.resolve('/app'),
-		srcDir: path.resolve('/app'),
-	} as EcoPagesAppConfig;
+	const configAt = (rootDir: string) => createPartialAppConfig(rootDir, { srcDir: rootDir });
+	const appConfig = configAt(path.resolve('/app'));
 
 	it('should resolve dependency and lazy script paths', () => {
 		const assetProcessingService = {
@@ -79,14 +79,14 @@ describe('DependencyResolverService', () => {
 		vi.stubEnv('NODE_ENV', 'production');
 		try {
 			await service.processPreparedComponentDependencies([parent], 'react');
-			expect(capturedDeps).toEqual([expect.objectContaining({ filepath: path.resolve('/app/parent.js') })]);
+			expect(capturedDeps).toEqual([expect.objectContaining({ sourceKey: 'parent.js' })]);
 
 			await service.processComponentDependencies([parent], 'react');
 
 			expect(capturedDeps).toEqual(
 				expect.arrayContaining([
-					expect.objectContaining({ filepath: path.resolve('/app/parent.js') }),
-					expect.objectContaining({ filepath: path.resolve('/app/child.js') }),
+					expect.objectContaining({ sourceKey: 'parent.js' }),
+					expect.objectContaining({ sourceKey: 'child.js' }),
 				]),
 			);
 			expect(assetProcessingService.processDependencies).toHaveBeenCalledTimes(2);
@@ -112,7 +112,7 @@ describe('DependencyResolverService', () => {
 
 		expect(entries).toHaveLength(1);
 		expect(entries[0]).toEqual(
-			expect.objectContaining({ source: 'file', filepath: path.resolve('/app/lazy.ts'), excludeFromHtml: true }),
+			expect.objectContaining({ source: 'file', sourceKey: 'lazy.ts', excludeFromHtml: true }),
 		);
 		expect(getPendingLazyClientAssets(component.config)).toEqual(entries);
 		expect(plan.lazyClientEntries).toEqual(entries);
@@ -210,7 +210,7 @@ describe('DependencyResolverService', () => {
 				return [
 					{
 						kind: 'script',
-						filepath: path.resolve('/app/components/table/table.client.ts'),
+						sourceKey: 'components/table/table.client.ts',
 						srcUrl: '/assets/components/table/table.client.js',
 					},
 				] as ProcessedAsset[];
@@ -342,10 +342,7 @@ describe('DependencyResolverService', () => {
 			}),
 		} as unknown as AssetProcessingService;
 
-		const service = new DependencyResolverService(
-			{ ...appConfig, rootDir: tempDir, srcDir: tempDir } as EcoPagesAppConfig,
-			assetProcessingService,
-		);
+		const service = new DependencyResolverService(configAt(tempDir), assetProcessingService);
 		const component = ((_) => '<div></div>') as EcoComponent<Record<string, unknown>>;
 		component.config = {
 			identity: {
@@ -376,10 +373,10 @@ describe('DependencyResolverService', () => {
 
 			expect(fileScripts).toEqual([
 				expect.objectContaining({
-					filepath: widgetScript,
+					sourceKey: path.relative(tempDir, widgetScript),
 				}),
 				expect.objectContaining({
-					filepath: siblingScript,
+					sourceKey: path.relative(tempDir, siblingScript),
 				}),
 			]);
 
@@ -390,7 +387,7 @@ describe('DependencyResolverService', () => {
 			expect(lazyEntry).toEqual(
 				expect.objectContaining({
 					source: 'file',
-					filepath: lazyScript,
+					sourceKey: path.relative(tempDir, lazyScript),
 					excludeFromHtml: true,
 					groupedBundle: expect.objectContaining({ id: APP_BROWSER_CLIENT_BUNDLE_ID }),
 				}),
@@ -422,9 +419,7 @@ describe('DependencyResolverService', () => {
 		const assetProcessingIntegration = { name: 'ecopages-jsx' };
 		const service = new DependencyResolverService(
 			{
-				...appConfig,
-				rootDir: tempDir,
-				srcDir: tempDir,
+				...configAt(tempDir),
 				integrations: [assetProcessingIntegration],
 			} as EcoPagesAppConfig,
 			assetProcessingService,
@@ -450,7 +445,7 @@ describe('DependencyResolverService', () => {
 			expect(getPendingLazyClientAssets(component.config)?.[0]).toEqual(
 				expect.objectContaining({
 					source: 'file',
-					filepath: lazyScript,
+					sourceKey: path.relative(tempDir, lazyScript),
 					excludeFromHtml: true,
 				}),
 			);
@@ -480,7 +475,7 @@ describe('DependencyResolverService', () => {
 			}),
 		} as unknown as AssetProcessingService;
 
-		const service = new DependencyResolverService(appConfig, assetProcessingService);
+		const service = new DependencyResolverService(configAt(tempDir), assetProcessingService);
 		const component = ((_) => '<div></div>') as EcoComponent<Record<string, unknown>>;
 		component.config = {
 			identity: {
@@ -502,7 +497,7 @@ describe('DependencyResolverService', () => {
 			);
 
 			expect(fileScripts).toHaveLength(1);
-			expect(fileScripts[0]?.filepath).toBe(declaredScript);
+			expect(fileScripts[0]?.sourceKey).toBe(path.relative(tempDir, declaredScript));
 		} finally {
 			rmSync(tempDir, { recursive: true, force: true });
 		}
@@ -558,7 +553,7 @@ describe('DependencyResolverService', () => {
 			capturedDeps.some((dep) => {
 				if (dep.kind !== 'script' || dep.source !== 'file') return false;
 				return (
-					dep.filepath === path.resolve('/app/components/attrs-inline/client.ts') &&
+					dep.sourceKey === 'components/attrs-inline/client.ts' &&
 					dep.attributes?.type === 'module' &&
 					dep.attributes?.defer === '' &&
 					dep.attributes?.async === '' &&
@@ -571,7 +566,7 @@ describe('DependencyResolverService', () => {
 			capturedDeps.some((dep) => {
 				if (dep.kind !== 'stylesheet' || dep.source !== 'file') return false;
 				return (
-					dep.filepath === path.resolve('/app/components/attrs-inline/styles.css') &&
+					dep.sourceKey === 'components/attrs-inline/styles.css' &&
 					dep.attributes?.rel === 'stylesheet' &&
 					dep.attributes?.media === 'print'
 				);
@@ -610,14 +605,13 @@ describe('DependencyResolverService', () => {
 		} as unknown as AssetProcessingService;
 
 		const bundleAppConfig = {
-			...appConfig,
+			...configAt(tempDir),
 			integrations: [
 				{
 					name: 'react',
 					bundlesPageDependencies: true,
 				} as unknown as EcoPagesAppConfig['integrations'][number],
 			],
-			rootDir: tempDir,
 			absolutePaths: {
 				srcDir: tempDir,
 				distDir: path.join(tempDir, '.eco/public'),
@@ -649,8 +643,8 @@ describe('DependencyResolverService', () => {
 					content: '.first { color: red; }\n.second { color: blue; }',
 					bundledSourceFilepaths: [stylesheetA, stylesheetB],
 				}),
-				expect.objectContaining({ kind: 'script', source: 'file', filepath: scriptA }),
-				expect.objectContaining({ kind: 'script', source: 'file', filepath: scriptB }),
+				expect.objectContaining({ kind: 'script', source: 'file', sourceKey: path.relative(tempDir, scriptA) }),
+				expect.objectContaining({ kind: 'script', source: 'file', sourceKey: path.relative(tempDir, scriptB) }),
 			]);
 		} finally {
 			rmSync(tempDir, { recursive: true, force: true });
@@ -675,7 +669,7 @@ describe('DependencyResolverService', () => {
 				}),
 				AssetFactory.createFileStylesheet({ filepath: paths[2]!, attributes: { rel: 'stylesheet' } }),
 			];
-			const packaged = packagePageDependencies(dependencies, true);
+			const packaged = packagePageDependencies(dependencies, true, new SourceKeys(tempDir));
 			const packagedPaths = packaged.flatMap((dependency) =>
 				dependency.bundledSourceFilepaths?.length
 					? dependency.bundledSourceFilepaths
@@ -710,7 +704,10 @@ describe('DependencyResolverService', () => {
 					...(index === 2 ? { fromPackage: 'some-lib/package.css' } : {}),
 				}),
 			);
-			const packaged = deduplicateAssetDependencies(packagePageDependencies(dependencies, true), tempDir);
+			const packaged = deduplicateAssetDependencies(
+				packagePageDependencies(dependencies, true, new SourceKeys(tempDir)),
+				new SourceKeys(tempDir),
+			);
 
 			expect(packaged.map((dependency) => dependency.source)).toEqual(['content', 'file', 'content']);
 			expect(packaged[1]).toMatchObject({ filepath: paths[2], fromPackage: 'some-lib/package.css' });
@@ -747,7 +744,7 @@ describe('DependencyResolverService', () => {
 					attributes: { type: 'module', defer: '' },
 				}),
 			];
-			const packaged = packagePageDependencies(dependencies, true);
+			const packaged = packagePageDependencies(dependencies, true, new SourceKeys(tempDir));
 			const packagedPaths = packaged.flatMap((dependency) =>
 				dependency.bundledSourceFilepaths?.length
 					? dependency.bundledSourceFilepaths
@@ -790,8 +787,8 @@ describe('DependencyResolverService', () => {
 				AssetFactory.createFileStylesheet({ filepath: paths[3]!, attributes: { rel: 'stylesheet' } }),
 				AssetFactory.createFileStylesheet({ filepath: paths[4]!, attributes: { rel: 'stylesheet' } }),
 			];
-			const packaged = packagePageDependencies(dependencies, true);
-			const deduplicated = deduplicateAssetDependencies(packaged, tempDir);
+			const packaged = packagePageDependencies(dependencies, true, new SourceKeys(tempDir));
+			const deduplicated = deduplicateAssetDependencies(packaged, new SourceKeys(tempDir));
 
 			expect(deduplicated).toHaveLength(3);
 			expect(deduplicated[0]?.bundledSourceFilepaths).toEqual([paths[0], paths[1]]);
@@ -826,14 +823,13 @@ describe('DependencyResolverService', () => {
 		} as unknown as AssetProcessingService;
 
 		const bundleAppConfig = {
-			...appConfig,
+			...configAt(tempDir),
 			integrations: [
 				{
 					name: 'react',
 					bundlesPageDependencies: true,
 				} as unknown as EcoPagesAppConfig['integrations'][number],
 			],
-			rootDir: tempDir,
 			absolutePaths: {
 				srcDir: tempDir,
 				distDir: path.join(tempDir, '.eco/public'),
@@ -861,22 +857,22 @@ describe('DependencyResolverService', () => {
 				expect.objectContaining({
 					kind: 'stylesheet',
 					source: 'file',
-					filepath: stylesheetA,
+					sourceKey: path.relative(tempDir, stylesheetA),
 				}),
 				expect.objectContaining({
 					kind: 'stylesheet',
 					source: 'file',
-					filepath: stylesheetB,
+					sourceKey: path.relative(tempDir, stylesheetB),
 				}),
 				expect.objectContaining({
 					kind: 'script',
 					source: 'file',
-					filepath: scriptA,
+					sourceKey: path.relative(tempDir, scriptA),
 				}),
 				expect.objectContaining({
 					kind: 'script',
 					source: 'file',
-					filepath: scriptB,
+					sourceKey: path.relative(tempDir, scriptB),
 				}),
 			]);
 		} finally {
@@ -1092,7 +1088,7 @@ describe('DependencyResolverService', () => {
 			expect.objectContaining({
 				kind: 'script',
 				source: 'file',
-				filepath: path.resolve('/app/components/theme-toggle.client.ts'),
+				sourceKey: 'components/theme-toggle.client.ts',
 			}),
 		]);
 	});
@@ -1172,7 +1168,7 @@ describe('DependencyResolverService', () => {
 				expect.objectContaining({
 					kind: 'script',
 					source: 'file',
-					filepath: path.resolve('/app/card.script.ts'),
+					sourceKey: 'card.script.ts',
 				}),
 			]);
 		});

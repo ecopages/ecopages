@@ -84,6 +84,7 @@ describe('invalidateRadiantRegisteredScriptSsrRegistration', () => {
 				invalidateRadiantRegisteredScriptSsrRegistration(
 					new Map<string, CustomElementScriptPreloadScopeState>(),
 					scriptPath,
+					'widget.tsx',
 				),
 			).toBe(true);
 			expect(definitions.has('widget')).toBe(false);

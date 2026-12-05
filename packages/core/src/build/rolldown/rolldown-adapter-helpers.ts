@@ -767,6 +767,11 @@ function flattenPreservedModuleName(sourceName: string): string {
  * Its output names a module outside the root by the module's package (`toSourceKey`) in its file name and its
  * sourcemap, and carries no `// <module id>` comments, which Rolldown writes relative to the build folder: from
  * outside the folder that holds the package, that path climbs to the package's absolute path.
+ *
+ * The test is the build's shape, a server build that preserves modules, and not whether a server graph exists: a
+ * Pages graph build of an app without a server entry has no server graph, yet it emits server modules that
+ * `server-modules.json` records and `ecopages start` imports, so their names and sourcemaps must survive a move as
+ * well.
  */
 function getServerOutputRoot(options: BuildOptions): string | undefined {
 	return options.environment === 'server' && options.preserveModules ? options.preserveModulesRoot : undefined;

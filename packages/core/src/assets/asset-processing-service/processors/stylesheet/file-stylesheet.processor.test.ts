@@ -8,8 +8,12 @@ import { FileStylesheetProcessor } from './file-stylesheet.processor.ts';
 import { appLogger } from '../../../../global/app-logger.ts';
 import { rebaseStylesheetReferences } from './app-stylesheet-imports.ts';
 import { Processor } from '../../../../plugins/processor.ts';
+import { createSourceKeysRuntime } from '../../../../__fixtures__/runtime/source-keys-runtime.ts';
 
 let rootDir: string;
+
+/** The source key of a file of the test app, as the asset processing service sets it before a Processor runs. */
+const keyOf = (file: string) => path.relative(rootDir, file);
 
 function createConfig(): EcoPagesAppConfig {
 	return {
@@ -22,6 +26,7 @@ function createConfig(): EcoPagesAppConfig {
 		},
 		processors: new Map(),
 		loaders: new Map(),
+		appRuntime: createSourceKeysRuntime(rootDir),
 	} as unknown as EcoPagesAppConfig;
 }
 
@@ -44,12 +49,14 @@ test('names the stylesheet from a hash of the processed bytes and keeps the name
 		kind: 'stylesheet',
 		source: 'file',
 		filepath: source,
+		sourceKey: keyOf(source),
 		inline: false,
 	});
 	const second = await new FileStylesheetProcessor({ appConfig: createConfig() }).process({
 		kind: 'stylesheet',
 		source: 'file',
 		filepath: source,
+		sourceKey: keyOf(source),
 		inline: false,
 	});
 	const hash = hashBrowserAssetBytes('body { color: red; }');
@@ -67,6 +74,7 @@ test('changes the stylesheet URL when the processed bytes change', async () => {
 		kind: 'stylesheet',
 		source: 'file',
 		filepath: source,
+		sourceKey: keyOf(source),
 		inline: false,
 	});
 	writeFileSync(source, 'body { color: blue; }');
@@ -74,6 +82,7 @@ test('changes the stylesheet URL when the processed bytes change', async () => {
 		kind: 'stylesheet',
 		source: 'file',
 		filepath: source,
+		sourceKey: keyOf(source),
 		inline: false,
 	});
 
@@ -116,6 +125,7 @@ test('emits the files a package stylesheet references and rewrites its relative 
 		kind: 'stylesheet',
 		source: 'file',
 		filepath: stylesheet,
+		sourceKey: keyOf(stylesheet),
 		fromPackage: 'some-lib/dist/style.css',
 	});
 	const assetsDir = path.join(rootDir, '.eco/public/assets');
@@ -141,6 +151,7 @@ test('inlines the relative @import of a package stylesheet with its urls rewritt
 		kind: 'stylesheet',
 		source: 'file',
 		filepath: stylesheet,
+		sourceKey: keyOf(stylesheet),
 		fromPackage: 'some-lib/dist/style.css',
 	});
 
@@ -157,6 +168,7 @@ test('fails on a package stylesheet url that names a missing file', async () => 
 			kind: 'stylesheet',
 			source: 'file',
 			filepath: stylesheet,
+			sourceKey: keyOf(stylesheet),
 			fromPackage: 'some-lib/dist/style.css',
 		}),
 	).rejects.toThrow(`${stylesheet}: url(./missing.png) names`);
@@ -167,6 +179,7 @@ function processPackageStylesheet(filepath: string) {
 		kind: 'stylesheet',
 		source: 'file',
 		filepath,
+		sourceKey: 'package:some-lib/dist/style.css',
 		fromPackage: 'some-lib/dist/style.css',
 	});
 }
@@ -342,6 +355,7 @@ test('emits the files the processed output of an app stylesheet references, reso
 		kind: 'stylesheet',
 		source: 'file',
 		filepath: stylesheet,
+		sourceKey: keyOf(stylesheet),
 	});
 	const assetsDir = path.join(rootDir, '.eco/public/assets');
 	const fontName = `${hashBrowserAssetBytes('font-x')}.woff2`;
@@ -364,11 +378,13 @@ test('names emitted files relative to a development stylesheet and root-relative
 		kind: 'stylesheet',
 		source: 'file',
 		filepath: stylesheet,
+		sourceKey: keyOf(stylesheet),
 	});
 	const inline = await new FileStylesheetProcessor({ appConfig: createConfig() }).process({
 		kind: 'stylesheet',
 		source: 'file',
 		filepath: stylesheet,
+		sourceKey: keyOf(stylesheet),
 		inline: true,
 	});
 
@@ -385,6 +401,7 @@ test('leaves an app stylesheet url to a missing file as written, with a warning'
 		kind: 'stylesheet',
 		source: 'file',
 		filepath: stylesheet,
+		sourceKey: keyOf(stylesheet),
 	});
 
 	expect(readFileSync(processed.filepath!, 'utf-8')).toBe('.a { background: url(hero.png); }');
@@ -394,7 +411,7 @@ test('leaves an app stylesheet url to a missing file as written, with a warning'
 test('warns once about a missing reference when the stylesheet is processed in two passes', async () => {
 	const warn = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
 	const stylesheet = writeAppFile('src/site.css', '.a { background: url(hero.png); }');
-	const dep = { kind: 'stylesheet', source: 'file', filepath: stylesheet } as const;
+	const dep = { kind: 'stylesheet', source: 'file', filepath: stylesheet, sourceKey: keyOf(stylesheet) } as const;
 
 	await new FileStylesheetProcessor({ appConfig: createConfig() }).process(dep);
 	await new FileStylesheetProcessor({ appConfig: createConfig() }).process({ ...dep, inline: true });
@@ -411,6 +428,7 @@ test('skips a url() holding a custom property without a warning', async () => {
 		kind: 'stylesheet',
 		source: 'file',
 		filepath: stylesheet,
+		sourceKey: keyOf(stylesheet),
 	});
 
 	expect(readFileSync(processed.filepath!, 'utf-8')).toBe(css);
@@ -427,6 +445,7 @@ test('never copies a dotfile an app stylesheet names, such as one an inlined pac
 		kind: 'stylesheet',
 		source: 'file',
 		filepath: stylesheet,
+		sourceKey: keyOf(stylesheet),
 	});
 
 	expect(readFileSync(processed.filepath!, 'utf-8')).toBe('.e { background: url("../../.env"); }');
@@ -473,6 +492,7 @@ test('rejects and writes no stylesheet when a Processor throws', async () => {
 			kind: 'stylesheet',
 			source: 'file',
 			filepath: source,
+			sourceKey: keyOf(source),
 			inline: false,
 		}),
 	).rejects.toThrow(`${source}:3:5 Unknown word`);
@@ -500,6 +520,7 @@ test('writes a development stylesheet of a declared extension under a .css name'
 		kind: 'stylesheet',
 		source: 'file',
 		filepath: stylesheet,
+		sourceKey: keyOf(stylesheet),
 	});
 
 	expect(processed.filepath).toBe(path.join(rootDir, '.eco/public/assets/styles/card.scss.css'));
@@ -525,9 +546,10 @@ test('lists the partials the Processor inlined among the sources bundled into th
 		kind: 'stylesheet',
 		source: 'file',
 		filepath: stylesheet,
+		sourceKey: keyOf(stylesheet),
 	});
 
-	expect(processed.bundledSourceFilepaths).toEqual([partial]);
+	expect(processed.bundledSourceKeys).toEqual([keyOf(partial)]);
 });
 
 test('inlines a relative @import with no Processor, emits the files its url() names and lists the partial', async () => {
@@ -539,12 +561,13 @@ test('inlines a relative @import with no Processor, emits the files its url() na
 		kind: 'stylesheet',
 		source: 'file',
 		filepath: stylesheet,
+		sourceKey: keyOf(stylesheet),
 	});
 
 	const emitted = `${hashBrowserAssetBytes('png-bytes')}.png`;
 	expect(readFileSync(processed.filepath!, 'utf-8')).toBe(`.button { background: url("${emitted}"); }\n.main {}`);
 	expect(readFileSync(path.join(rootDir, '.eco/public/assets', emitted), 'utf-8')).toBe('png-bytes');
-	expect(processed.bundledSourceFilepaths).toEqual([partial]);
+	expect(processed.bundledSourceKeys).toEqual([keyOf(partial)]);
 });
 
 test('writes the scoped CSS of a CSS Module as the stylesheet the Page links', async () => {
@@ -568,6 +591,7 @@ test('writes the scoped CSS of a CSS Module as the stylesheet the Page links', a
 		kind: 'stylesheet',
 		source: 'file',
 		filepath: stylesheet,
+		sourceKey: keyOf(stylesheet),
 		inline: false,
 	});
 
@@ -606,6 +630,7 @@ test('scopes a package CSS Module with the Processor and copies the files it ref
 		kind: 'stylesheet',
 		source: 'file',
 		filepath: stylesheet,
+		sourceKey: keyOf(stylesheet),
 		inline: false,
 		fromPackage: 'some-lib/dist/card.module.css',
 	});
@@ -624,6 +649,7 @@ test('fails on a url() of a package CSS Module that names a missing file', async
 			kind: 'stylesheet',
 			source: 'file',
 			filepath: stylesheet,
+			sourceKey: keyOf(stylesheet),
 			inline: false,
 			fromPackage: 'some-lib/dist/card.module.css',
 		}),
@@ -638,6 +664,7 @@ test('still skips the Processor for a plain package stylesheet next to a package
 		kind: 'stylesheet',
 		source: 'file',
 		filepath: stylesheet,
+		sourceKey: keyOf(stylesheet),
 		inline: false,
 		fromPackage: 'some-lib/dist/plain.css',
 	});

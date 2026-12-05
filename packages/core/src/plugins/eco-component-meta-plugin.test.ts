@@ -11,6 +11,8 @@ import {
 } from './eco-component-meta-plugin';
 import { getPluginTransform } from '../__fixtures__/build/transform-plugin';
 import type { EcoPagesAppConfig } from '../config/internal-types';
+import { SourceKeys } from '../utils/source-key.ts';
+import { createPartialAppConfig, createPartialAppRuntime } from '../__fixtures__/runtime/source-keys-runtime.ts';
 
 /**
  * Creates a regex pattern to match identity attribution with any id hash.
@@ -27,6 +29,7 @@ function ecoMetaPattern(file: string, integration: string): RegExp {
 describe('eco-component-meta-plugin', () => {
 	const Config = {
 		rootDir: '/path/to',
+		appRuntime: { sourceKeys: new SourceKeys('/path/to') },
 		integrations: [
 			{
 				name: 'kitajs',
@@ -99,7 +102,7 @@ describe('eco-component-meta-plugin', () => {
 		const { filter } = getPluginTransform(
 			createEcoComponentMetaPlugin({
 				environment: 'server',
-				config: { rootDir: '/src', integrations: [{ name: 'mdx', extensions: ['.mdx'] }] } as EcoPagesAppConfig,
+				config: createPartialAppConfig('/src', { integrations: [{ name: 'mdx', extensions: ['.mdx'] }] }),
 			}),
 		);
 
@@ -112,7 +115,7 @@ describe('eco-component-meta-plugin', () => {
 		expect(transform.transform(code, '/elsewhere/kit/card.js')).toEqual({ code });
 	});
 
-	it('names a component of a linked package outside the app root by its package', () => {
+	it('names a component of a linked package outside the app root by its package, which the process then resolves', () => {
 		const workspace = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-meta-package-'))));
 		onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
 		const rootDir = path.join(workspace, 'apps', 'site');
@@ -122,8 +125,12 @@ describe('eco-component-meta-plugin', () => {
 		writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
 		const file = path.join(packageDir, 'src', 'card.tsx');
 		writeFileSync(file, '');
+		const sourceKeys = new SourceKeys(rootDir);
 		const { transform: transformIn } = getPluginTransform(
-			createEcoComponentMetaPlugin({ config: { ...Config, rootDir }, environment: 'server' }),
+			createEcoComponentMetaPlugin({
+				config: { ...Config, rootDir, appRuntime: createPartialAppRuntime(rootDir, { sourceKeys }) },
+				environment: 'server',
+			}),
 		);
 
 		const result = transformIn(
@@ -132,6 +139,7 @@ describe('eco-component-meta-plugin', () => {
 		);
 
 		expect((result as { code: string }).code).toContain('file: "package:@acme/ui@1.0.0/src/card.tsx"');
+		expect(sourceKeys.resolve('package:@acme/ui@1.0.0/src/card.tsx')).toBe(file);
 	});
 
 	it('leaves node_modules untouched', () => {

@@ -54,7 +54,7 @@ const HtmlTemplate = ({ children }: { children: JsxRenderable }) => {
 };
 (HtmlTemplate as unknown as EcoComponent).config = {
 	integration: 'ecopages-jsx',
-	identity: { id: 'html', file: '/app/includes/html.tsx', integration: 'ecopages-jsx' },
+	identity: { id: 'html', file: `${Config.rootDir}/includes/html.tsx`, integration: 'ecopages-jsx' },
 };
 const INTRINSIC_TEST_TAG = 'ecopages-jsx-intrinsic-contract';
 const RADIANT_ARRAY_TEST_TAG = 'ecopages-jsx-radiant-array-contract';
@@ -141,7 +141,7 @@ const headedTemplate = ({ children, metadata }: HtmlTemplateProps<JsxRenderable>
 );
 (headedTemplate as unknown as EcoComponent).config = {
 	integration: 'ecopages-jsx',
-	identity: { id: 'html', file: '/app/includes/html.tsx', integration: 'ecopages-jsx' },
+	identity: { id: 'html', file: `${Config.rootDir}/includes/html.tsx`, integration: 'ecopages-jsx' },
 };
 
 describeRendererContract({
@@ -164,7 +164,7 @@ describeRendererContract({
 		const identity =
 			config?.identity ??
 			(asLayout
-				? { id: 'contract-layout', file: '/app/layouts/contract.tsx', integration: 'ecopages-jsx' }
+				? { id: 'contract-layout', file: `${Config.rootDir}/layouts/contract.tsx`, integration: 'ecopages-jsx' }
 				: undefined);
 		const dependencies = { ...config?.dependencies, ...(embed ? { components: embed } : {}) };
 		const renderMarkup = (props: Record<string, unknown>) => (
@@ -639,7 +639,7 @@ describe('EcopagesJsxRenderer', () => {
 			const EcopagesJsxLeaf = eco.component<{}, JsxRenderable>({
 				identity: {
 					id: 'generated-bounce-leaf',
-					file: '/app/components/generated-bounce-leaf.eco.tsx',
+					file: `${Config.rootDir}/components/generated-bounce-leaf.eco.tsx`,
 					integration: 'ecopages-jsx',
 				},
 				integration: 'ecopages-jsx',
@@ -649,7 +649,7 @@ describe('EcopagesJsxRenderer', () => {
 			const KitaGroup = eco.component<{}, string>({
 				identity: {
 					id: 'generated-bounce-kita-group',
-					file: '/app/components/generated-bounce-group.kita.tsx',
+					file: `${Config.rootDir}/components/generated-bounce-group.kita.tsx`,
 					integration: 'kitajs',
 				},
 				integration: 'kitajs',
@@ -662,7 +662,7 @@ describe('EcopagesJsxRenderer', () => {
 			const KitaShell = eco.component<StringChildProps, string>({
 				identity: {
 					id: 'generated-bounce-kita-shell',
-					file: '/app/components/generated-bounce-shell.kita.tsx',
+					file: `${Config.rootDir}/components/generated-bounce-shell.kita.tsx`,
 					integration: 'kitajs',
 				},
 				integration: 'kitajs',
@@ -675,7 +675,7 @@ describe('EcopagesJsxRenderer', () => {
 			const GeneratedShell = eco.component<{ children?: JsxRenderable | string }, JsxRenderable>({
 				identity: {
 					id: 'generated-bounce-shell',
-					file: '/app/components/generated-bounce-shell.eco.tsx',
+					file: `${Config.rootDir}/components/generated-bounce-shell.eco.tsx`,
 					integration: 'ecopages-jsx',
 				},
 				integration: 'ecopages-jsx',
@@ -695,7 +695,7 @@ describe('EcopagesJsxRenderer', () => {
 			const Page = eco.component<{}, JsxRenderable>({
 				identity: {
 					id: 'generated-bounce-page',
-					file: '/app/pages/generated-bounce-page.eco.tsx',
+					file: `${Config.rootDir}/pages/generated-bounce-page.eco.tsx`,
 					integration: 'ecopages-jsx',
 				},
 				integration: 'ecopages-jsx',

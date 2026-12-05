@@ -57,7 +57,7 @@ NonReactHtmlTemplate.config = {
 	integration: 'html-pages',
 	identity: {
 		id: 'non-react-html-template',
-		file: '/app/layouts/non-react.html',
+		file: `${Config.rootDir}/layouts/non-react.html`,
 		integration: 'html-pages',
 	},
 };
@@ -247,7 +247,9 @@ describeRendererContract({
 		const Tag = tag as 'section';
 		const identity =
 			config?.identity ??
-			(asLayout ? { id: 'contract-layout', file: '/app/layouts/contract.tsx', integration: 'react' } : undefined);
+			(asLayout
+				? { id: 'contract-layout', file: `${Config.rootDir}/layouts/contract.tsx`, integration: 'react' }
+				: undefined);
 		const dependencies = { ...config?.dependencies, ...(embed ? { components: embed } : {}) };
 		const renderMarkup = (props: Record<string, unknown>) => (
 			<Tag>
@@ -403,7 +405,7 @@ describe('ReactRenderer', () => {
 
 		it('resolves pending lazy scripts to the grouped browser output URL', async () => {
 			const { testRenderer } = createRendererWithAssets();
-			const lazyPagePath = '/app/src/pages/lazy-client.tsx';
+			const lazyPagePath = `${Config.rootDir}/src/pages/lazy-client.tsx`;
 			const Component = (() => <div>Page</div>) as unknown as EcoComponent<object>;
 			Component.config = {
 				identity: { id: 'lazy-page', file: 'src/pages/lazy-client.tsx', integration: 'react' },
@@ -539,7 +541,7 @@ describe('ReactRenderer', () => {
 			const DeferredShell = eco.component<{ children?: React.ReactNode }, string>({
 				identity: {
 					id: 'deferred-shell',
-					file: '/app/components/deferred-shell.deferred.tsx',
+					file: `${Config.rootDir}/components/deferred-shell.deferred.tsx`,
 					integration: 'deferred',
 				},
 				integration: 'deferred',
@@ -590,7 +592,7 @@ describe('ReactRenderer', () => {
 			const DeferredWidget = eco.component<{}, string>({
 				identity: {
 					id: 'deferred-root',
-					file: '/app/components/deferred-root.deferred.tsx',
+					file: `${Config.rootDir}/components/deferred-root.deferred.tsx`,
 					integration: 'deferred',
 				},
 				integration: 'deferred',
@@ -636,7 +638,7 @@ describe('ReactRenderer', () => {
 			const DeferredWidget = eco.component<{}, string>({
 				identity: {
 					id: 'deferred-multi-root',
-					file: '/app/components/deferred-multi-root.deferred.tsx',
+					file: `${Config.rootDir}/components/deferred-multi-root.deferred.tsx`,
 					integration: 'deferred',
 				},
 				integration: 'deferred',
@@ -682,7 +684,11 @@ describe('ReactRenderer', () => {
 				resolvedIntegrationDependencies: [],
 			});
 			const LitCounter = eco.component<{ count: number }, string>({
-				identity: { id: 'lit-counter', file: '/app/components/lit-counter.lit.tsx', integration: 'lit' },
+				identity: {
+					id: 'lit-counter',
+					file: `${Config.rootDir}/components/lit-counter.lit.tsx`,
+					integration: 'lit',
+				},
 				render: () => '',
 			});
 			const ForeignCounter = LitCounter as unknown as React.ComponentType<{ count: number }>;
@@ -725,7 +731,7 @@ describe('ReactRenderer', () => {
 				resolvedIntegrationDependencies: [],
 			});
 			const LitRow = eco.component<Record<string, never>, string>({
-				identity: { id: 'lit-row', file: '/app/components/lit-row.lit.tsx', integration: 'lit' },
+				identity: { id: 'lit-row', file: `${Config.rootDir}/components/lit-row.lit.tsx`, integration: 'lit' },
 				render: () => '',
 			});
 			const ForeignRow = LitRow as unknown as React.ComponentType;
@@ -764,7 +770,7 @@ describe('ReactRenderer', () => {
 				resolvedIntegrationDependencies: [],
 			});
 			const LitRow = eco.component<Record<string, never>, string>({
-				identity: { id: 'lit-row', file: '/app/components/lit-row.lit.tsx', integration: 'lit' },
+				identity: { id: 'lit-row', file: `${Config.rootDir}/components/lit-row.lit.tsx`, integration: 'lit' },
 				render: () => '',
 			});
 			const ForeignRow = LitRow as unknown as React.ComponentType;
@@ -803,7 +809,7 @@ describe('ReactRenderer', () => {
 				resolvedIntegrationDependencies: [],
 			});
 			const LitMeta = eco.component<Record<string, never>, string>({
-				identity: { id: 'lit-meta', file: '/app/components/lit-meta.lit.tsx', integration: 'lit' },
+				identity: { id: 'lit-meta', file: `${Config.rootDir}/components/lit-meta.lit.tsx`, integration: 'lit' },
 				render: () => '',
 			});
 			const ForeignMeta = LitMeta as unknown as React.ComponentType;
@@ -1103,14 +1109,14 @@ describe('ReactRenderer', () => {
 		const withForceSpy = vi
 			.spyOn(withForce.hydrationAssetService, 'createPageBrowserGraphDependencies')
 			.mockResolvedValue([]);
-		withoutForce.importedPageFileOverride = createPageModule('/app/src/pages/without-force.tsx');
-		withForce.importedPageFileOverride = createPageModule('/app/src/pages/with-force.tsx');
+		withoutForce.importedPageFileOverride = createPageModule(`${Config.rootDir}/src/pages/without-force.tsx`);
+		withForce.importedPageFileOverride = createPageModule(`${Config.rootDir}/src/pages/with-force.tsx`);
 
-		await withoutForce.execute({ file: '/app/src/pages/without-force.tsx', params: {}, query: {} });
-		await withForce.execute({ file: '/app/src/pages/with-force.tsx', params: {}, query: {} });
+		await withoutForce.execute({ file: `${Config.rootDir}/src/pages/without-force.tsx`, params: {}, query: {} });
+		await withForce.execute({ file: `${Config.rootDir}/src/pages/with-force.tsx`, params: {}, query: {} });
 
 		expect(withoutForceSpy).not.toHaveBeenCalled();
-		expect(withForceSpy).toHaveBeenCalledWith('/app/src/pages/with-force.tsx');
+		expect(withForceSpy).toHaveBeenCalledWith(`${Config.rootDir}/src/pages/with-force.tsx`);
 	});
 
 	it('should emit page data for a hydrating page without a router, and not for a page that never hydrates', async () => {
@@ -1270,7 +1276,7 @@ describe('ReactRenderer', () => {
 		const DeferredWidget = eco.component<{}, string>({
 			identity: {
 				id: 'deferred-widget',
-				file: '/app/components/deferred-widget.deferred.tsx',
+				file: `${Config.rootDir}/components/deferred-widget.deferred.tsx`,
 				integration: 'deferred',
 			},
 			integration: 'deferred',
@@ -1283,7 +1289,7 @@ describe('ReactRenderer', () => {
 			integration: 'html-pages',
 			identity: {
 				id: 'non-react-layout',
-				file: '/app/layouts/non-react-layout.tsx',
+				file: `${Config.rootDir}/layouts/non-react-layout.tsx`,
 				integration: 'html-pages',
 			},
 			dependencies: {
@@ -1403,7 +1409,7 @@ describe('ReactRenderer', () => {
 			const DeferredWidget = eco.component<{}, string>({
 				identity: {
 					id: 'deferred-widget-partial',
-					file: '/app/components/deferred-widget-partial.deferred.tsx',
+					file: `${Config.rootDir}/components/deferred-widget-partial.deferred.tsx`,
 					integration: 'deferred',
 				},
 				integration: 'deferred',
@@ -1447,7 +1453,7 @@ describe('ReactRenderer', () => {
 			const DeferredWidget = eco.component<{}, string>({
 				identity: {
 					id: 'deferred-widget-view',
-					file: '/app/components/deferred-widget-view.deferred.tsx',
+					file: `${Config.rootDir}/components/deferred-widget-view.deferred.tsx`,
 					integration: 'deferred',
 				},
 				integration: 'deferred',
@@ -1460,7 +1466,7 @@ describe('ReactRenderer', () => {
 				integration: 'html-pages',
 				identity: {
 					id: 'non-react-layout',
-					file: '/app/layouts/non-react-layout.tsx',
+					file: `${Config.rootDir}/layouts/non-react-layout.tsx`,
 					integration: 'html-pages',
 				},
 				dependencies: {

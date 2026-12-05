@@ -14,6 +14,7 @@ import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { BrowserBundleService, type BrowserBundleGroupedEntry } from './browser-bundle.service.ts';
 import { getAssetDependencyKey, getDeclaredDependencyKey } from './asset-processing-service/asset-dependency-keys.ts';
+import { fileAssetPath, fileAssetSourceKey } from './asset-processing-service/file-asset-source.ts';
 import type {
 	AssetDefinition,
 	FileScriptAsset,
@@ -64,7 +65,7 @@ function resolveBundleEntryPath(
 	dependency: FileScriptAsset | NodeModuleScriptAsset,
 ): string {
 	return dependency.source === 'file'
-		? dependency.filepath
+		? fileAssetPath(requireAppRuntime(appConfig).sourceKeys, dependency)
 		: resolvePackageScriptEntry(appConfig, dependency.importPath);
 }
 
@@ -95,7 +96,8 @@ class BuildEntries {
 	/** Adds `dependency` to the build when it can be bundled, and records it as one of its entry's declarations. */
 	add(dependency: AssetDefinition): void {
 		if (!isBundleableScript(dependency)) return;
-		const key = getDeclaredDependencyKey(dependency, this.appConfig.rootDir);
+		const keys = requireAppRuntime(this.appConfig).sourceKeys;
+		const key = getDeclaredDependencyKey(dependency, keys);
 		let entry = this.entriesByKey.get(key);
 		if (!entry) {
 			entry = {
@@ -106,7 +108,7 @@ class BuildEntries {
 			};
 			this.entriesByKey.set(key, entry);
 		}
-		entry.declarations.set(getAssetDependencyKey(dependency, this.appConfig.rootDir), dependency);
+		entry.declarations.set(getAssetDependencyKey(dependency, keys), dependency);
 	}
 }
 
@@ -119,15 +121,18 @@ function createProcessedAsset(
 	inputPaths: string[],
 	preloadImports: readonly string[],
 ): ProcessedAsset {
-	const bundledSourceFilepaths = [
-		...new Set([
-			...(declaration.bundledSourceFilepaths ?? []),
-			...inputPaths.filter((inputPath) => path.resolve(inputPath) !== path.resolve(entrypoint)),
-		]),
+	const keys = requireAppRuntime(appConfig).sourceKeys;
+	const bundledSourceKeys = [
+		...new Set(
+			[
+				...(declaration.bundledSourceFilepaths ?? []),
+				...inputPaths.filter((inputPath) => path.resolve(inputPath) !== path.resolve(entrypoint)),
+			].flatMap((sourcePath) => keys.find(sourcePath) ?? []),
+		),
 	];
 	return {
 		filepath,
-		sourceFilepath: declaration.source === 'file' ? declaration.filepath : undefined,
+		sourceKey: declaration.source === 'file' ? fileAssetSourceKey(keys, declaration) : undefined,
 		srcUrl: toPublicUrl(appConfig, filepath),
 		kind: 'script',
 		position: declaration.position,
@@ -139,7 +144,7 @@ function createProcessedAsset(
 			: {}),
 		packageRole: declaration.packageRole,
 		groupedBundle: declaration.kind === 'script' ? declaration.groupedBundle : undefined,
-		...(bundledSourceFilepaths.length > 0 ? { bundledSourceFilepaths } : {}),
+		...(bundledSourceKeys.length > 0 ? { bundledSourceKeys } : {}),
 	};
 }
 
@@ -250,11 +255,12 @@ function collectHtmlScriptUrls(
 	result: BuildSuccess,
 	htmlEntryNames: ReadonlyMap<string, string>,
 ): Map<string, string> {
+	const { sourceKeys } = requireAppRuntime(appConfig);
 	const urls = new Map<string, string>();
 	for (const [script, entryName] of htmlEntryNames) {
 		const output = getBuildEntryOutput(result, entryName, appConfig.rootDir);
 		if (output) {
-			urls.set(fileSystem.realpath(script), toPublicUrl(appConfig, output));
+			urls.set(sourceKeys.key(script), toPublicUrl(appConfig, output));
 		}
 	}
 	return urls;

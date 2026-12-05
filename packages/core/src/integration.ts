@@ -5,9 +5,12 @@ export {
 	type AssetProcessingIntegration,
 	AssetProcessingService,
 	type ContentScriptAsset,
+	type FileAssetSource,
 	type ProcessedAsset,
 } from './assets/asset-processing-service/index.ts';
 export type { AppRuntime } from './config/assembly/app-runtime.ts';
+export { locateFileAssetSource } from './assets/asset-processing-service/file-asset-source.ts';
+export { sourceKeyDir, type SourceKeys } from './utils/source-key.ts';
 export { requireAppRuntime } from './utils/app-runtime.ts';
 export {
 	DEV_TRANSFORM_URL_PREFIX,

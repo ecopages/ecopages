@@ -1,18 +1,19 @@
 import { path } from '@ecopages/file-system/path';
 import { contentHash } from '../../utils/content-hash.ts';
 import { toPackagePath } from '../../utils/package-path.ts';
-import { toSourceKey } from '../../utils/source-key.ts';
+import type { SourceKeys } from '../../utils/source-key.ts';
+import { fileAssetSourceKey } from './file-asset-source.ts';
 import type { AssetDefinition } from './assets.types.ts';
 
 function generateHash(content: string): string {
 	return BigInt(`0x${contentHash(content, 16)}`).toString(10);
 }
 
-function getBundledSourceSignature(dep: AssetDefinition, rootDir: string): string[] {
+function getBundledSourceSignature(dep: AssetDefinition, keys: SourceKeys): string[] {
 	const bundledSourceFilepaths = dep.bundledSourceFilepaths;
 	return bundledSourceFilepaths?.length
 		? [
-				`bundled-sources:${generateHash(JSON.stringify(bundledSourceFilepaths.map((filePath) => toSourceKey(rootDir, filePath))))}`,
+				`bundled-sources:${generateHash(JSON.stringify(bundledSourceFilepaths.map((filePath) => keys.key(filePath))))}`,
 			]
 		: [];
 }
@@ -49,24 +50,21 @@ function getScriptDependencyBuildSignature(dep: AssetDefinition): string | undef
 
 /**
  * @remarks
- * A content asset is identified by its text, and a package stylesheet by its package path (`fromPackage`), not by
- * where the package is installed.
+ * A content asset is identified by its text, and a node-module script by its package path, not by where the
+ * package is installed.
  */
-function getSourceSignature(dep: AssetDefinition, rootDir: string): string[] {
-	if (dep.kind === 'stylesheet' && dep.source === 'file' && dep.fromPackage) {
-		return [`package:${dep.fromPackage}`];
+function getSourceSignature(dep: AssetDefinition, keys: SourceKeys): string[] {
+	if (dep.source === 'file') {
+		return [fileAssetSourceKey(keys, dep)];
 	}
-	if ('filepath' in dep) {
-		return [toSourceKey(rootDir, dep.filepath)];
-	}
-	if ('importPath' in dep) {
+	if (dep.source === 'node-module') {
 		if (!path.isAbsolute(dep.importPath)) return [dep.importPath];
 		const packagePath = toPackagePath(dep.importPath);
-		return [packagePath ? `package:${packagePath}` : toSourceKey(rootDir, dep.importPath)];
+		return [packagePath ? `package:${packagePath}` : keys.key(dep.importPath)];
 	}
 	const parts = [`content:${generateHash(dep.content)}`];
 	if ('processingOrigin' in dep && dep.processingOrigin) {
-		parts.push(`origin:${toSourceKey(rootDir, dep.processingOrigin)}`);
+		parts.push(`origin:${keys.key(dep.processingOrigin)}`);
 	}
 	return parts;
 }
@@ -84,16 +82,16 @@ function getSourceSignature(dep: AssetDefinition, rootDir: string): string[] {
  * `attributes` (hashed) and `inline` join the key so dedupe and cache reuse do not collapse declarations that
  * would emit different tags or files. `name` only names output files and is left out.
  *
- * File paths and bundled sources are source keys (`toSourceKey`): relative to `rootDir` inside it, and by package
- * outside it. A package stylesheet, like a node-module script, keys by its package path, so the key survives moving
- * the project, to any folder depth, or reinstalling its packages in another store layout.
+ * A file is keyed by its `sourceKey`, or else by the key `keys` makes for its path; bundled sources are keyed the
+ * same way. A node-module script keys by its package path, so, like a source key, the key survives moving the
+ * project, to any folder depth, or reinstalling its packages in another store layout.
  * A content asset is hashed as written. A plugin `cacheKey` must not capture an absolute path for the same reason.
  *
  * Runtime minify in the file script processor still follows `NODE_ENV` via
  * `isProduction`, not `bundleOptions.minify`.
  */
-export function getAssetDependencyKey(dep: AssetDefinition, rootDir: string): string {
-	const parts: string[] = [dep.kind, dep.source, ...getSourceSignature(dep, rootDir)];
+export function getAssetDependencyKey(dep: AssetDefinition, keys: SourceKeys): string {
+	const parts: string[] = [dep.kind, dep.source, ...getSourceSignature(dep, keys)];
 
 	if ('position' in dep && dep.position) {
 		parts.push(dep.position);
@@ -103,7 +101,7 @@ export function getAssetDependencyKey(dep: AssetDefinition, rootDir: string): st
 		parts.push('inline');
 	}
 
-	parts.push(...getBundledSourceSignature(dep, rootDir));
+	parts.push(...getBundledSourceSignature(dep, keys));
 
 	if ('packageRole' in dep && dep.packageRole) {
 		parts.push(`package:${dep.packageRole}`);
@@ -131,17 +129,17 @@ export function getAssetDependencyKey(dep: AssetDefinition, rootDir: string): st
  * names no Integration: the ledger records one output per dependency key, so a script two Integrations declare
  * is one entry of the build.
  */
-export function getDeclaredDependencyKey(dependency: AssetDefinition, rootDir: string): string {
+export function getDeclaredDependencyKey(dependency: AssetDefinition, keys: SourceKeys): string {
 	const declared =
 		dependency.kind === 'script' ? { ...dependency, groupedBundle: undefined, bundle: undefined } : dependency;
-	return getAssetDependencyKey(declared, rootDir);
+	return getAssetDependencyKey(declared, keys);
 }
 
-export function deduplicateAssetDependencies(deps: AssetDefinition[], rootDir: string): AssetDefinition[] {
+export function deduplicateAssetDependencies(deps: AssetDefinition[], keys: SourceKeys): AssetDefinition[] {
 	const seen = new Map<string, AssetDefinition>();
 
 	for (const dep of deps) {
-		const key = getAssetDependencyKey(dep, rootDir);
+		const key = getAssetDependencyKey(dep, keys);
 		if (!seen.has(key)) {
 			seen.set(key, dep);
 		}

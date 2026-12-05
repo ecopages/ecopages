@@ -79,7 +79,7 @@ function createDeferredWidget(): EcoComponent {
 	return eco.component<Record<string, unknown>, string>({
 		identity: {
 			id: 'deferred-widget',
-			file: '/app/components/deferred-widget.deferred.tsx',
+			file: 'components/deferred-widget.deferred.tsx',
 			integration: 'deferred',
 		},
 		integration: 'deferred',
@@ -274,9 +274,7 @@ export function createStringMarkupContractFactories(
 		makeComponent({ tag, acceptsChildren, asLayout, config, embed }) {
 			const identity =
 				config?.identity ??
-				(asLayout
-					? { id: 'contract-layout', file: '/app/layouts/contract.tsx', integration: name }
-					: undefined);
+				(asLayout ? { id: 'contract-layout', file: 'layouts/contract.tsx', integration: name } : undefined);
 			const dependencies = { ...config?.dependencies, ...(embed ? { components: embed } : {}) };
 			const renderMarkup = (props: Record<string, unknown>) =>
 				`<${tag}>${props.text ?? ''}${acceptsChildren ? String(props.children ?? '') : ''}${(embed ?? [])

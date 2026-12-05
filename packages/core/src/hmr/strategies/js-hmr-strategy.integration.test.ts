@@ -181,6 +181,10 @@ describe('JsHmrStrategy integration', () => {
 				importCalls += 1;
 				throw new Error('browser-only registered scripts must not be server-imported');
 			},
+			importSourceModule: async () => {
+				importCalls += 1;
+				throw new Error('browser-only registered scripts must not be server-imported');
+			},
 		};
 
 		using manager = new HmrManager({

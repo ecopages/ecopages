@@ -1,10 +1,13 @@
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
-import { resolvePackagePath, toPackagePath } from './package-path.ts';
+import { findPackageRoot, readPackageIdentity } from './package-path.ts';
 import { isPathInside } from './path-containment.ts';
 
 /** The prefix of the key of a source file outside the app root, which names the file by its package. */
 const PACKAGE_KEY_PREFIX = 'package:';
+
+/** What {@link describeSourceFile} finds for a file: its key, and for a package file the package it is in. */
+type SourceFile = { key: string; packageId?: string; packageDir?: string };
 
 /**
  * The key a build records for the source file `filePath`, and the key a later process looks the file up by.
@@ -13,21 +16,20 @@ const PACKAGE_KEY_PREFIX = 'package:';
  * A file is keyed by its real path, so it has one key whichever path reaches it. A file inside the real path of
  * `rootDir`, and not under a `node_modules` folder there, is keyed by its path relative to the root. Any other file,
  * such as a workspace package the app links or a package a deploy copied into `node_modules`, is keyed
- * `package:<name>@<version>/<path inside the package>` ({@link toPackagePath}). Neither depends on where the app
- * sits, so a build moved to another folder, at another depth, still finds every file it recorded; a path relative to
- * the root would climb out of it, and a start at another depth would compute another key. A file outside the root
- * and outside any package with a name has no such identity, so keying it fails, in `ecopages build` and
- * `ecopages dev` alike.
+ * `package:<name>@<version>/<path inside the package>`, from the nearest `package.json` with a name. Neither depends
+ * on where the app sits, so a build moved to another folder, at another depth, still finds every file it recorded.
+ * A file outside the root and outside any package with a name has no such identity, so keying it fails, in
+ * `ecopages build` and `ecopages dev` alike.
+ *
+ * This only names a file. A key the app resolves back to a file later is made by its {@link SourceKeys}, which
+ * records the package folder.
  *
  * @throws When `filePath` is outside `rootDir` and outside any package whose `package.json` has a name.
  */
 export function toSourceKey(rootDir: string, filePath: string): string {
-	const key = findSourceKey(rootDir, filePath);
-	if (key !== undefined) return key;
-	const absolute = path.resolve(rootDir, filePath);
-	throw new Error(
-		`${absolute} is outside the app root ${rootDir} and outside any package with a name, so neither ecopages build nor ecopages dev can name it by a path that survives a move. Move the file under the app root, or into a package whose package.json has a name.`,
-	);
+	const file = findSourceKey(rootDir, filePath);
+	if (file !== undefined) return file;
+	throw outsideError(rootDir, path.resolve(rootDir, filePath));
 }
 
 /**
@@ -35,17 +37,267 @@ export function toSourceKey(rootDir: string, filePath: string): string {
  * form for a lookup, where such a file is simply not found.
  */
 export function findSourceKey(rootDir: string, filePath: string): string | undefined {
-	const realRoot = toRealPath(path.resolve(rootDir));
-	const realFile = toRealPath(path.resolve(rootDir, filePath));
-	const relative = isPathInside(realFile, realRoot) ? path.relative(realRoot, realFile) : undefined;
-	if (relative !== undefined && !relative.split('/').includes('node_modules')) return relative;
-	const packagePath = toPackagePath(realFile);
-	return packagePath ? `${PACKAGE_KEY_PREFIX}${packagePath}` : relative;
+	return describeSourceFile(toRealPath(path.resolve(rootDir)), path.resolve(rootDir, filePath))?.key;
+}
+
+/** The source key of the file `packagePath` names (`<name>@<version>/<path inside the package>`). */
+export function packageSourceKey(packagePath: string): string {
+	return `${PACKAGE_KEY_PREFIX}${packagePath}`;
 }
 
 /** Whether `key` names a file outside the app root by its package. */
 export function isPackageSourceKey(key: string): boolean {
 	return key.startsWith(PACKAGE_KEY_PREFIX);
+}
+
+/** The key of the folder that holds the file `key` names: `''` for the app root, `package:<id>` for a package root. */
+export function sourceKeyDir(key: string): string {
+	const { prefix, segments } = splitKey(key);
+	return joinKey(prefix, segments.slice(0, -1));
+}
+
+/**
+ * The key of `relativePath` from the folder `dirKey` names, or `undefined` when the path climbs out of the app root
+ * or out of the package, or reaches a `node_modules` folder, where no key names the file without reading the disk.
+ *
+ * @remarks
+ * A file under `node_modules` is keyed by its package, never by a path through that folder, so a join there would
+ * give the file a second key.
+ */
+export function joinSourceKey(dirKey: string, relativePath: string): string | undefined {
+	const { prefix, segments } = splitKey(dirKey);
+	const joined = [...segments];
+	for (const segment of relativePath.split(/[\\/]/)) {
+		if (segment === '' || segment === '.') continue;
+		if (segment === 'node_modules') return undefined;
+		if (segment !== '..') {
+			joined.push(segment);
+			continue;
+		}
+		if (joined.length === 0) return undefined;
+		joined.pop();
+	}
+	return joinKey(prefix, joined);
+}
+
+/**
+ * Keys the source files of one app and resolves the keys it made back to their files.
+ *
+ * @remarks
+ * The app runtime owns one. Keying a package file records the real folder of `<name>@<version>`, and only a recorded
+ * package resolves: a key is never resolved by searching for a package by name, so it cannot land on another
+ * version, on a copy a deploy left elsewhere, or on a path where no file is. A process resolves a key only to read
+ * the file, in `ecopages dev` and `ecopages build`, which key every file they compile; `ecopages start` reads no
+ * source and carries keys as they are.
+ */
+export class SourceKeys {
+	readonly rootDir: string;
+	private realRootDir: string | undefined;
+	private readonly packages = new Map<string, string>();
+	private readonly declaredByDir = new Map<string, Map<string, string>>();
+	private sealedDeclared: Readonly<Record<string, Readonly<Record<string, string>>>> | undefined;
+
+	/**
+	 * @remarks
+	 * The root is resolved once here, so every path this returns starts with the one form of it, with its drive on
+	 * Windows, whatever form the caller named it in.
+	 */
+	constructor(rootDir: string) {
+		this.rootDir = path.resolve(rootDir);
+	}
+
+	/**
+	 * The key of `filePath`, recording its package folder so the key resolves in this process.
+	 *
+	 * @throws When the file is outside the root and outside any named package, or when its `<name>@<version>` was
+	 * already keyed from another folder, where one key would name two files.
+	 */
+	key(filePath: string): string {
+		const absolute = path.resolve(this.rootDir, filePath);
+		const file = describeSourceFile(this.realRoot(), absolute);
+		if (!file) throw outsideError(this.rootDir, absolute);
+		if (file.packageId && file.packageDir) this.recordPackage(file.packageId, file.packageDir);
+		return file.key;
+	}
+
+	/**
+	 * The key an identity file names: an identity holds its key already, and one created at runtime without a key
+	 * holds an absolute file, which is keyed here.
+	 */
+	toKey(fileOrKey: string): string {
+		return path.isAbsolute(fileOrKey) ? this.key(fileOrKey) : fileOrKey;
+	}
+
+	/**
+	 * The key of `filePath` for a lookup, recording the file's package folder as {@link key} does, so the key resolves
+	 * in this process.
+	 *
+	 * @remarks
+	 * Unlike {@link key}, a file outside the root and outside every named package gives `undefined`, not an error. The
+	 * rule that one `<name>@<version>` has one folder still holds wherever a folder is recorded.
+	 *
+	 * @throws When the file's `<name>@<version>` was already recorded from another folder.
+	 */
+	find(filePath: string): string | undefined {
+		const file = describeSourceFile(this.realRoot(), path.resolve(this.rootDir, filePath));
+		if (file?.packageId && file.packageDir) this.recordPackage(file.packageId, file.packageDir);
+		return file?.key;
+	}
+
+	/**
+	 * The file `key` names.
+	 *
+	 * @throws For a package key whose package this process has not keyed a file of.
+	 */
+	resolve(key: string): string {
+		const file = this.locate(key);
+		if (file === undefined) {
+			throw new Error(
+				`No file for ${key}: this process has not compiled a file of that package, so it cannot tell which folder holds it.`,
+			);
+		}
+		return file;
+	}
+
+	/**
+	 * The file `key` names, or `undefined` for a package key whose package this process has not keyed a file of.
+	 * An absolute path, as a runtime identity holds, names itself.
+	 *
+	 * @remarks
+	 * For the files a process watches: a file it never compiled cannot change under it, so leaving it out loses no
+	 * edit, and `ecopages start`, which compiles nothing, watches nothing.
+	 */
+	locate(key: string): string | undefined {
+		if (path.isAbsolute(key)) return key;
+		const { prefix, segments } = splitKey(key);
+		if (prefix === '') return path.join(this.rootDir, ...segments);
+		const packageDir = this.packages.get(prefix.slice(PACKAGE_KEY_PREFIX.length, -1));
+		return packageDir === undefined ? undefined : path.join(packageDir, ...segments);
+	}
+
+	/**
+	 * The key of a path a Component in the folder `dirKey` declares: relative to that folder, or absolute.
+	 *
+	 * @remarks
+	 * A process that compiles keys the file itself, so a path that climbs out of the root or the package, or reaches a
+	 * `node_modules` folder or a symlink, gets the file's one key, and it records each key that key arithmetic
+	 * ({@link joinSourceKey}) would not give, every absolute path's included. A sealed start reads those from the
+	 * build ({@link sealDeclaredKeys}) and touches no file; any other path it joins.
+	 *
+	 * @throws In a sealed start, for a path that needs the build's record and has none.
+	 */
+	declared(dirKey: string, declaredPath: string): string {
+		const absolute = path.isAbsolute(declaredPath);
+		const joined = absolute ? undefined : joinSourceKey(dirKey, declaredPath);
+		if (this.sealedDeclared) {
+			const key = this.sealedDeclared[dirKey]?.[declaredPath] ?? joined;
+			if (key === undefined) {
+				throw new Error(
+					`The production build did not record ${declaredPath}, declared from ${dirKey}. Run \`ecopages build\` again.`,
+				);
+			}
+			return key;
+		}
+		const dir = absolute ? undefined : this.locate(dirKey);
+		if (!absolute && dir === undefined) return joined ?? this.resolve(dirKey);
+		const key = this.key(dir === undefined ? declaredPath : path.join(dir, declaredPath));
+		if (key !== joined) {
+			const declared = this.declaredByDir.get(dirKey) ?? new Map<string, string>();
+			this.declaredByDir.set(dirKey, declared.set(declaredPath, key));
+		}
+		return key;
+	}
+
+	/** The declared keys that key arithmetic would not give, by declaring folder and path, for {@link sealDeclaredKeys}. */
+	declaredKeys(): Record<string, Record<string, string>> {
+		return Object.fromEntries(
+			[...this.declaredByDir].map(([dirKey, declared]) => [dirKey, Object.fromEntries(declared)]),
+		);
+	}
+
+	/**
+	 * Makes {@link declared} read the keys the build recorded and touch no file, as `ecopages start` does once it
+	 * seals its ledger.
+	 */
+	sealDeclaredKeys(declared: Readonly<Record<string, Readonly<Record<string, string>>>>): void {
+		this.sealedDeclared = declared;
+	}
+
+	/** The folder of each package this process keyed a file of, by `<name>@<version>`, for {@link adoptPackageFolders}. */
+	packageFolders(): Record<string, string> {
+		return Object.fromEntries(this.packages);
+	}
+
+	/**
+	 * Records the package folders another process of the same build keyed, so their keys resolve here.
+	 *
+	 * @remarks
+	 * For a worker that renders for a build: it imports the modules the build compiled and compiles none itself, so
+	 * it has keyed no package.
+	 *
+	 * @throws When a `<name>@<version>` was already keyed from another folder.
+	 */
+	adoptPackageFolders(folders: Record<string, string>): void {
+		for (const [packageId, packageDir] of Object.entries(folders)) this.recordPackage(packageId, packageDir);
+	}
+
+	private recordPackage(packageId: string, packageDir: string): void {
+		const recorded = this.packages.get(packageId);
+		if (recorded === undefined) {
+			this.packages.set(packageId, packageDir);
+			return;
+		}
+		if (recorded !== packageDir) {
+			throw new Error(
+				`Two installed copies of "${packageId}" were found at ${recorded} and ${packageDir}, so one key would name two files. Make the app use one copy of ${packageId}: align the versions of its peer dependencies too, since a package manager installs one copy per set of peers.`,
+			);
+		}
+	}
+
+	private realRoot(): string {
+		this.realRootDir ??= toRealPath(this.rootDir);
+		return this.realRootDir;
+	}
+}
+
+function describeSourceFile(realRoot: string, absolute: string): SourceFile | undefined {
+	const realFile = toRealPath(absolute);
+	const relative = isPathInside(realFile, realRoot) ? path.relative(realRoot, realFile) : undefined;
+	if (relative !== undefined && !relative.split('/').includes('node_modules')) return { key: relative };
+	const packageDir = findPackageRoot(realFile);
+	if (packageDir === undefined) return relative === undefined ? undefined : { key: relative };
+	const identity = readPackageIdentity(path.join(packageDir, 'package.json'))!;
+	const packageId = identity.version ? `${identity.name}@${identity.version}` : identity.name;
+	return {
+		key: `${PACKAGE_KEY_PREFIX}${packageId}/${path.relative(packageDir, realFile)}`,
+		packageId,
+		packageDir,
+	};
+}
+
+function outsideError(rootDir: string, absolute: string): Error {
+	return new Error(
+		`${absolute} is outside the app root ${rootDir} and outside any package with a name, so neither ecopages build nor ecopages dev can name it by a path that survives a move. Move the file under the app root, or into a package whose package.json has a name.`,
+	);
+}
+
+/**
+ * Splits a key into its namespace, `''` for the app root or `package:<id>/` for a package, and the path segments
+ * inside it.
+ */
+function splitKey(key: string): { prefix: string; segments: string[] } {
+	if (!key.startsWith(PACKAGE_KEY_PREFIX)) return { prefix: '', segments: key.split('/').filter(Boolean) };
+	const rest = key.slice(PACKAGE_KEY_PREFIX.length).split('/');
+	const idLength = rest[0]?.startsWith('@') ? 2 : 1;
+	return {
+		prefix: `${PACKAGE_KEY_PREFIX}${rest.slice(0, idLength).join('/')}/`,
+		segments: rest.slice(idLength).filter(Boolean),
+	};
+}
+
+function joinKey(prefix: string, segments: string[]): string {
+	if (prefix === '') return segments.join('/');
+	return segments.length === 0 ? prefix.slice(0, -1) : `${prefix}${segments.join('/')}`;
 }
 
 /**
@@ -62,13 +314,4 @@ function toRealPath(file: string): string {
 		existing = parent;
 	}
 	return path.join(fileSystem.realpath(existing), ...missing);
-}
-
-/**
- * The file a {@link toSourceKey} key names for the app at `rootDir`: a root-relative key against the root, and a
- * package key in the package the app installs ({@link resolvePackagePath}).
- */
-export function resolveSourceKey(rootDir: string, key: string): string {
-	if (key.startsWith(PACKAGE_KEY_PREFIX)) return resolvePackagePath(rootDir, key.slice(PACKAGE_KEY_PREFIX.length));
-	return path.resolve(rootDir, key);
 }

@@ -5,8 +5,12 @@ import { hashBrowserAssetBytes } from '../../../hashed-browser-asset.ts';
 import { FileScriptProcessor } from './file-script.processor';
 import { BrowserBundleService } from '../../../browser-bundle.service.ts';
 import type { EcoPagesAppConfig, IHmrManager } from '../../../../config/internal-types';
-import type { FileScriptAsset } from '../../assets.types';
+import type { ResolvedFileScriptAsset } from '../../assets.types';
 import { createBuildFailure, createBuildSuccess } from '../../../../__fixtures__/build/build-result.ts';
+import { createSourceKeysRuntime } from '../../../../__fixtures__/runtime/source-keys-runtime.ts';
+
+/** The source key of a file of the test app, as the asset processing service sets it before a Processor runs. */
+const keyOf = (file: string) => path.relative('/test/project', file);
 
 const originalReadFileSync = fileSystem.readFileSync;
 const originalCopyFile = fileSystem.copyFile;
@@ -25,6 +29,7 @@ const createMockConfig = (): EcoPagesAppConfig =>
 		},
 		processors: new Map(),
 		loaders: new Map(),
+		appRuntime: createSourceKeysRuntime('/test/project'),
 	}) as unknown as EcoPagesAppConfig;
 
 describe('FileScriptProcessor', () => {
@@ -79,7 +84,13 @@ describe('FileScriptProcessor', () => {
 				isEnabled: () => true,
 				registerScriptEntrypoint,
 			} as unknown as IHmrManager;
-			const dep: FileScriptAsset = { kind: 'script', source: 'file', filepath: scriptPath, inline: false };
+			const dep: ResolvedFileScriptAsset = {
+				kind: 'script',
+				source: 'file',
+				filepath: scriptPath,
+				sourceKey: keyOf(scriptPath),
+				inline: false,
+			};
 
 			await processor.process(dep);
 			const result = await processor.process(dep);
@@ -105,6 +116,7 @@ describe('FileScriptProcessor', () => {
 					kind: 'script',
 					source: 'file',
 					filepath: '/test/project/src/lazy.ts',
+					sourceKey: keyOf('/test/project/src/lazy.ts'),
 					groupedBundle,
 					excludeFromHtml: true,
 					preload: true,
@@ -137,6 +149,7 @@ describe('FileScriptProcessor', () => {
 				kind: 'script',
 				source: 'file',
 				filepath: '/test/project/src/pages/index.tsx',
+				sourceKey: keyOf('/test/project/src/pages/index.tsx'),
 				packageRole: 'page-module',
 			});
 
@@ -158,10 +171,11 @@ describe('FileScriptProcessor', () => {
 			} as unknown as IHmrManager;
 			activeHmrManager = HmrManager;
 
-			const dep: FileScriptAsset = {
+			const dep: ResolvedFileScriptAsset = {
 				kind: 'script',
 				source: 'file',
 				filepath: scriptPath,
+				sourceKey: keyOf(scriptPath),
 				inline: false,
 			};
 
@@ -182,10 +196,11 @@ describe('FileScriptProcessor', () => {
 			} as unknown as IHmrManager;
 			activeHmrManager = HmrManager;
 
-			const dep: FileScriptAsset = {
+			const dep: ResolvedFileScriptAsset = {
 				kind: 'script',
 				source: 'file',
 				filepath: '/test/project/src/script.ts',
+				sourceKey: keyOf('/test/project/src/script.ts'),
 				inline: false,
 				excludeFromHtml: true,
 			};
@@ -211,10 +226,11 @@ describe('FileScriptProcessor', () => {
 			} as unknown as IHmrManager;
 			activeHmrManager = HmrManager;
 
-			const dep: FileScriptAsset = {
+			const dep: ResolvedFileScriptAsset = {
 				kind: 'script',
 				source: 'file',
 				filepath: '/test/project/src/script.ts',
+				sourceKey: keyOf('/test/project/src/script.ts'),
 				inline: false,
 				excludeFromHtml: false,
 			};
@@ -237,10 +253,11 @@ describe('FileScriptProcessor', () => {
 			} as unknown as IHmrManager;
 			activeHmrManager = HmrManager;
 
-			const dep: FileScriptAsset = {
+			const dep: ResolvedFileScriptAsset = {
 				kind: 'script',
 				source: 'file',
 				filepath: '/test/project/src/script.ts',
+				sourceKey: keyOf('/test/project/src/script.ts'),
 				inline: false,
 			};
 
@@ -255,10 +272,11 @@ describe('FileScriptProcessor', () => {
 			} as unknown as IHmrManager;
 			activeHmrManager = HmrManager;
 
-			const dep: FileScriptAsset = {
+			const dep: ResolvedFileScriptAsset = {
 				kind: 'script',
 				source: 'file',
 				filepath: '/test/project/src/script.ts',
+				sourceKey: keyOf('/test/project/src/script.ts'),
 				inline: true,
 				bundle: false,
 			};
@@ -282,6 +300,7 @@ describe('FileScriptProcessor', () => {
 				kind: 'script',
 				source: 'file',
 				filepath: '/test/project/src/vendor/jquery.js',
+				sourceKey: keyOf('/test/project/src/vendor/jquery.js'),
 				bundle: false,
 				inline: false,
 			});
@@ -308,6 +327,7 @@ describe('FileScriptProcessor', () => {
 				kind: 'script',
 				source: 'file',
 				filepath: '/test/project/src/pages/classic.ts',
+				sourceKey: keyOf('/test/project/src/pages/classic.ts'),
 				inline: false,
 				classic: true,
 			});
@@ -326,6 +346,7 @@ describe('FileScriptProcessor', () => {
 					kind: 'script',
 					source: 'file',
 					filepath: '/test/project/src/w.tsx',
+					sourceKey: keyOf('/test/project/src/w.tsx'),
 					classic: true,
 				}),
 			).rejects.toThrow('/test/project/src/w.tsx cannot be used as a classic script: it is JSX.');
@@ -336,7 +357,13 @@ describe('FileScriptProcessor', () => {
 			readFileSyncMock.mockReturnValue('var ready = true;');
 			existsMock.mockReturnValue(true);
 			const classic = (filepath: string) =>
-				processor.process({ kind: 'script', source: 'file', filepath, classic: true });
+				processor.process({
+					kind: 'script',
+					source: 'file',
+					filepath,
+					sourceKey: keyOf(filepath),
+					classic: true,
+				});
 
 			const first = await classic('/test/project/src/pages/a.ts');
 			expect(first.filepath).toMatch(/pages\/a\.js$/);
@@ -349,10 +376,11 @@ describe('FileScriptProcessor', () => {
 		test('should write a bundle: false script under a hash of its bytes', async () => {
 			const processor = createProcessor();
 
-			const dep: FileScriptAsset = {
+			const dep: ResolvedFileScriptAsset = {
 				kind: 'script',
 				source: 'file',
 				filepath: '/test/project/src/scripts/app.js',
+				sourceKey: keyOf('/test/project/src/scripts/app.js'),
 				bundle: false,
 				inline: false,
 			};
@@ -370,10 +398,11 @@ describe('FileScriptProcessor', () => {
 		test('should return consistent result when called multiple times with same file', async () => {
 			const processor = createProcessor();
 
-			const dep: FileScriptAsset = {
+			const dep: ResolvedFileScriptAsset = {
 				kind: 'script',
 				source: 'file',
 				filepath: '/test/project/src/scripts/cached.js',
+				sourceKey: keyOf('/test/project/src/scripts/cached.js'),
 				bundle: false,
 				inline: false,
 			};
@@ -387,10 +416,11 @@ describe('FileScriptProcessor', () => {
 		test('should include content when inline is true and bundle is false', async () => {
 			const processor = createProcessor();
 
-			const dep: FileScriptAsset = {
+			const dep: ResolvedFileScriptAsset = {
 				kind: 'script',
 				source: 'file',
 				filepath: '/test/project/src/inline.js',
+				sourceKey: keyOf('/test/project/src/inline.js'),
 				bundle: false,
 				inline: true,
 			};
@@ -405,10 +435,11 @@ describe('FileScriptProcessor', () => {
 		test('should preserve attributes from dependency', async () => {
 			const processor = createProcessor();
 
-			const dep: FileScriptAsset = {
+			const dep: ResolvedFileScriptAsset = {
 				kind: 'script',
 				source: 'file',
 				filepath: '/test/project/src/script.js',
+				sourceKey: keyOf('/test/project/src/script.js'),
 				bundle: false,
 				attributes: { defer: 'true', 'data-custom': 'value' },
 			};
@@ -421,10 +452,11 @@ describe('FileScriptProcessor', () => {
 		test('should preserve position from dependency', async () => {
 			const processor = createProcessor();
 
-			const dep: FileScriptAsset = {
+			const dep: ResolvedFileScriptAsset = {
 				kind: 'script',
 				source: 'file',
 				filepath: '/test/project/src/script.js',
+				sourceKey: keyOf('/test/project/src/script.js'),
 				bundle: false,
 				position: 'head',
 			};
@@ -444,10 +476,11 @@ describe('FileScriptProcessor', () => {
 				setup() {},
 			};
 
-			const dep: FileScriptAsset = {
+			const dep: ResolvedFileScriptAsset = {
 				kind: 'script',
 				source: 'file',
 				filepath: '/test/project/src/script.tsx',
+				sourceKey: keyOf('/test/project/src/script.tsx'),
 				bundle: true,
 				bundleOptions: {
 					plugins: [customPlugin],
@@ -467,10 +500,11 @@ describe('FileScriptProcessor', () => {
 				.spyOn(processor as never as { bundleScript: (typeof processor)['bundleScript'] }, 'bundleScript')
 				.mockResolvedValue({ filepath: '/tmp/out.js', inputPaths: [] });
 
-			const dep: FileScriptAsset = {
+			const dep: ResolvedFileScriptAsset = {
 				kind: 'script',
 				source: 'file',
 				filepath: '/test/project/src/pages/index.tsx',
+				sourceKey: keyOf('/test/project/src/pages/index.tsx'),
 				bundle: true,
 			};
 
@@ -501,10 +535,11 @@ describe('FileScriptProcessor', () => {
 				kind: 'script',
 				source: 'file',
 				filepath: entrypoint,
+				sourceKey: keyOf(entrypoint),
 				bundle: true,
 			});
 
-			expect(result.bundledSourceFilepaths).toEqual([entrypoint, helper, pluginInput]);
+			expect(result.bundledSourceKeys).toEqual([entrypoint, helper, pluginInput].map(keyOf));
 		});
 
 		test('fails an inline script whose import starts a worker, naming both files', async () => {
@@ -529,6 +564,7 @@ describe('FileScriptProcessor', () => {
 					kind: 'script',
 					source: 'file',
 					filepath: entrypoint,
+					sourceKey: keyOf(entrypoint),
 					bundle: true,
 					inline: true,
 				}),
@@ -543,7 +579,13 @@ describe('FileScriptProcessor', () => {
 			const processor = createProcessor();
 
 			await expect(
-				processor.process({ kind: 'script', source: 'file', filepath: entrypoint, bundle: true }),
+				processor.process({
+					kind: 'script',
+					source: 'file',
+					filepath: entrypoint,
+					sourceKey: keyOf(entrypoint),
+					bundle: true,
+				}),
 			).rejects.toThrow(`Could not bundle ${entrypoint}:\n[eco-loader] ${entrypoint}: no loader`);
 		});
 
@@ -561,6 +603,7 @@ describe('FileScriptProcessor', () => {
 				kind: 'script',
 				source: 'file',
 				filepath: entrypoint,
+				sourceKey: keyOf(entrypoint),
 				bundle: true,
 			});
 
@@ -573,10 +616,11 @@ describe('FileScriptProcessor', () => {
 				.spyOn(processor as never as { bundleScript: (typeof processor)['bundleScript'] }, 'bundleScript')
 				.mockResolvedValue({ filepath: '/tmp/out.js', inputPaths: [] });
 
-			const dep: FileScriptAsset = {
+			const dep: ResolvedFileScriptAsset = {
 				kind: 'script',
 				source: 'file',
 				filepath: '/test/project/src/pages/index.tsx',
+				sourceKey: keyOf('/test/project/src/pages/index.tsx'),
 				bundle: true,
 				packageRole: 'page-script',
 			};
@@ -590,19 +634,21 @@ describe('FileScriptProcessor', () => {
 		test('should return updated attributes when cached asset is retrieved with different attributes', async () => {
 			const processor = createProcessor();
 
-			const depWithDefer: FileScriptAsset = {
+			const depWithDefer: ResolvedFileScriptAsset = {
 				kind: 'script',
 				source: 'file',
 				filepath: '/test/project/src/cached-attrs.js',
+				sourceKey: keyOf('/test/project/src/cached-attrs.js'),
 				bundle: false,
 				attributes: { defer: '' },
 				position: 'head',
 			};
 
-			const depWithAsync: FileScriptAsset = {
+			const depWithAsync: ResolvedFileScriptAsset = {
 				kind: 'script',
 				source: 'file',
 				filepath: '/test/project/src/cached-attrs.js',
+				sourceKey: keyOf('/test/project/src/cached-attrs.js'),
 				bundle: false,
 				attributes: { async: '' },
 				position: 'body',
@@ -643,6 +689,7 @@ describe('FileScriptProcessor', () => {
 					kind: 'script',
 					source: 'file',
 					filepath: '/test/project/src/islands/a.tsx',
+					sourceKey: keyOf('/test/project/src/islands/a.tsx'),
 					groupedBundle: { id: 'ecopages-app-browser-client', entryName: 'island-a' },
 					bundleOptions: {
 						external: ['island-a-external'],
@@ -654,6 +701,7 @@ describe('FileScriptProcessor', () => {
 					kind: 'script',
 					source: 'file',
 					filepath: '/test/project/src/islands/b.tsx',
+					sourceKey: keyOf('/test/project/src/islands/b.tsx'),
 					groupedBundle: { id: 'ecopages-app-browser-client', entryName: 'island-b' },
 					bundleOptions: {
 						external: ['island-b-external'],
@@ -671,6 +719,23 @@ describe('FileScriptProcessor', () => {
 			expect(groupedOptions?.splitting).toBe(false);
 		});
 
+		test('rejects two grouped entries of one name before bundling, naming both files', async () => {
+			const processor = createProcessor();
+			const bundleGroupedEntriesSpy = vi.spyOn(BrowserBundleService.prototype, 'bundleGroupedEntries');
+			const entry = (file: string) => ({
+				kind: 'script' as const,
+				source: 'file' as const,
+				filepath: `/test/project/src/islands/${file}`,
+				sourceKey: keyOf(`/test/project/src/islands/${file}`),
+				groupedBundle: { id: 'ecopages-app-browser-client', entryName: 'island' },
+			});
+
+			await expect(processor.processGrouped([entry('a.tsx'), entry('b.tsx')])).rejects.toThrow(
+				'The grouped entries /test/project/src/islands/a.tsx and /test/project/src/islands/b.tsx are both named "island", so one would overwrite the output of the other.',
+			);
+			expect(bundleGroupedEntriesSpy).not.toHaveBeenCalled();
+		});
+
 		test('rejects conflicting defines in one grouped build', async () => {
 			const processor = createProcessor();
 
@@ -680,6 +745,7 @@ describe('FileScriptProcessor', () => {
 						kind: 'script',
 						source: 'file',
 						filepath: '/test/project/src/islands/a.tsx',
+						sourceKey: keyOf('/test/project/src/islands/a.tsx'),
 						groupedBundle: { id: 'ecopages-app-browser-client', entryName: 'island-a' },
 						bundleOptions: { define: { __SHARED__: 'true' } },
 					},
@@ -687,6 +753,7 @@ describe('FileScriptProcessor', () => {
 						kind: 'script',
 						source: 'file',
 						filepath: '/test/project/src/islands/b.tsx',
+						sourceKey: keyOf('/test/project/src/islands/b.tsx'),
 						groupedBundle: { id: 'ecopages-app-browser-client', entryName: 'island-b' },
 						bundleOptions: { define: { __SHARED__: 'false' } },
 					},
@@ -710,12 +777,14 @@ describe('FileScriptProcessor', () => {
 					kind: 'script',
 					source: 'file',
 					filepath: '/test/project/src/islands/a.tsx',
+					sourceKey: keyOf('/test/project/src/islands/a.tsx'),
 					groupedBundle: { id: 'ecopages-app-browser-client', entryName: 'island-a' },
 				},
 				{
 					kind: 'script',
 					source: 'file',
 					filepath: '/test/project/src/islands/b.tsx',
+					sourceKey: keyOf('/test/project/src/islands/b.tsx'),
 					groupedBundle: { id: 'ecopages-app-browser-client', entryName: 'island-b' },
 				},
 			]);
@@ -741,6 +810,7 @@ describe('FileScriptProcessor', () => {
 						kind: 'script',
 						source: 'file',
 						filepath: '/test/project/src/islands/a.tsx',
+						sourceKey: keyOf('/test/project/src/islands/a.tsx'),
 						groupedBundle: { id: 'ecopages-app-browser-client', entryName: 'island-a' },
 					},
 				]),

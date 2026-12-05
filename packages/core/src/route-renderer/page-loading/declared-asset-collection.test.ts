@@ -5,6 +5,7 @@ import { describe, expect, it, onTestFinished } from 'vitest';
 import type { EcoComponentScriptEntry } from '../../types/contracts.ts';
 import { declareAssetEntries } from './declared-asset-collection.ts';
 import { declareLazyScriptEntries } from './lazy-entry-collection.ts';
+import { SourceKeys } from '../../utils/source-key.ts';
 
 const errors = { invalidStylesheetEntry: 'invalid stylesheet', invalidScriptEntry: 'invalid script' };
 
@@ -12,8 +13,9 @@ function declare(scriptEntries: Array<string | EcoComponentScriptEntry>) {
 	return declareAssetEntries({
 		stylesheetEntries: [],
 		scriptEntries,
-		componentDir: '/app/src/includes',
+		componentDir: 'src/includes',
 		componentFile: 'src/includes/html.tsx',
+		keys: new SourceKeys('/app'),
 		errors,
 	});
 }
@@ -94,9 +96,8 @@ describe('declareLazyScriptEntries', () => {
 		expect(() =>
 			declareLazyScriptEntries({
 				scriptEntries: [entry],
-				rootDir: '/app',
-				componentFile: '/app/src/components/a.tsx',
-				componentDir: '/app/src/components',
+				keys: new SourceKeys('/app'),
+				componentDir: 'src/components',
 				resolveLazyScripts: () => '',
 				lazyScriptMissingSrcMessage: 'a lazy script needs src',
 			}),
@@ -106,15 +107,13 @@ describe('declareLazyScriptEntries', () => {
 	it('hashes the entry of a lazy script in a linked package the same from a root at any depth', () => {
 		const workspace = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-lazy-package-'))));
 		onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
-		const componentDir = path.join(workspace, 'packages', 'ui', 'src');
-		mkdirSync(componentDir, { recursive: true });
+		mkdirSync(path.join(workspace, 'packages', 'ui', 'src'), { recursive: true });
 		writeFileSync(path.join(workspace, 'packages', 'ui', 'package.json'), JSON.stringify({ name: '@acme/ui' }));
 		const entryHashFrom = (rootDir: string) =>
 			declareLazyScriptEntries({
 				scriptEntries: [{ src: './menu.script.ts', lazy: { 'on:idle': true } }],
-				rootDir,
-				componentFile: 'package:@acme/ui/src/menu.ts',
-				componentDir,
+				keys: new SourceKeys(rootDir),
+				componentDir: 'package:@acme/ui/src',
 				resolveLazyScripts: () => '',
 				lazyScriptMissingSrcMessage: 'a lazy script needs src',
 			})[0]?.entryHash;

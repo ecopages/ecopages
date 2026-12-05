@@ -1,8 +1,8 @@
 import type { EcoComponentScriptEntry, EcoComponentStylesheetEntry } from '../../types/contracts.ts';
 import type { AssetDefinition } from '../../assets/asset-processing-service/index.ts';
 import { AssetFactory } from '../../assets/asset-processing-service/index.ts';
-import { path } from '@ecopages/file-system/path';
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
+import type { SourceKeys } from '../../utils/source-key.ts';
 
 /** One declared stylesheet or eager script, with the key that dedupes it within a collection pass. */
 export type DeclaredAsset = { kind: 'stylesheet' | 'script'; key: string; asset: AssetDefinition };
@@ -10,16 +10,13 @@ export type DeclaredAsset = { kind: 'stylesheet' | 'script'; key: string; asset:
 type DeclareAssetEntriesOptions = {
 	stylesheetEntries: Array<string | EcoComponentStylesheetEntry>;
 	scriptEntries: Array<string | EcoComponentScriptEntry>;
+	/** The key of the declaring component's folder. */
 	componentDir: string;
-	/** The declaring file, as error messages name it. */
+	/** The declaring file's key, as error messages name it. */
 	componentFile: string;
+	keys: SourceKeys;
 	errors: { invalidStylesheetEntry: string; invalidScriptEntry: string };
 };
-
-/** Resolves a declared asset path against the directory of the component that declares it. */
-export function resolveDeclaredPath(componentDir: string, pathUrl: string): string {
-	return path.isAbsolute(pathUrl) ? pathUrl : path.join(componentDir, pathUrl);
-}
 
 /** Script attributes a declared module script gets unless it overrides them. */
 export function createModuleScriptAttributes(attributes?: Record<string, string>): Record<string, string> {
@@ -45,6 +42,7 @@ function readEntry(entry: string | EcoComponentScriptEntry | EcoComponentStylesh
 function declareStylesheet(
 	style: string | EcoComponentStylesheetEntry,
 	componentDir: string,
+	keys: SourceKeys,
 	invalidEntry: string,
 ): DeclaredAsset {
 	const { src, content, attributes } = readEntry(style);
@@ -57,12 +55,12 @@ function declareStylesheet(
 	}
 	if (!src) throw new Error(invalidEntry);
 
-	const filepath = resolveDeclaredPath(componentDir, src);
+	const sourceKey = keys.declared(componentDir, src);
 	return {
 		kind: 'stylesheet',
-		key: `style:file:${filepath}:${JSON.stringify(attributes ?? {})}`,
+		key: `style:file:${sourceKey}:${JSON.stringify(attributes ?? {})}`,
 		asset: AssetFactory.createFileStylesheet({
-			filepath,
+			sourceKey,
 			position: 'head',
 			attributes: { rel: 'stylesheet', ...attributes },
 		}),
@@ -102,6 +100,7 @@ function declareScript(
 	script: string | EcoComponentScriptEntry,
 	componentDir: string,
 	componentFile: string,
+	keys: SourceKeys,
 	invalidEntry: string,
 ): DeclaredAsset {
 	const { src, content, attributes } = readEntry(script);
@@ -120,12 +119,12 @@ function declareScript(
 	}
 	if (!src) throw new Error(invalidEntry);
 
-	const filepath = resolveDeclaredPath(componentDir, src);
+	const sourceKey = keys.declared(componentDir, src);
 	return {
 		kind: 'script',
-		key: `script:file:${filepath}:${JSON.stringify(attributes ?? {})}`,
+		key: `script:file:${sourceKey}:${JSON.stringify(attributes ?? {})}`,
 		asset: AssetFactory.createFileScript({
-			filepath,
+			sourceKey,
 			position: 'head',
 			attributes: createModuleScriptAttributes(attributes),
 		}),
@@ -139,13 +138,15 @@ function declareScript(
  * Each carries the key collection dedupes it by, so the same declaration from two components is emitted once.
  */
 export function declareAssetEntries(options: DeclareAssetEntriesOptions): DeclaredAsset[] {
-	const { componentDir, errors } = options;
+	const { componentDir, keys, errors } = options;
 	return [
 		...options.stylesheetEntries.map((style) =>
-			declareStylesheet(style, componentDir, errors.invalidStylesheetEntry),
+			declareStylesheet(style, componentDir, keys, errors.invalidStylesheetEntry),
 		),
 		...options.scriptEntries
 			.filter((script) => !(isDependencyEntryObject(script) && 'lazy' in script && script.lazy))
-			.map((script) => declareScript(script, componentDir, options.componentFile, errors.invalidScriptEntry)),
+			.map((script) =>
+				declareScript(script, componentDir, options.componentFile, keys, errors.invalidScriptEntry),
+			),
 	];
 }

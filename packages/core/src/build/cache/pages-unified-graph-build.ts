@@ -27,7 +27,7 @@ import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type { ErrorPageLoaders, StaticRoute } from '../../types/contracts.ts';
 import { contentHash } from '../../utils/content-hash.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
-import { toSourceKey } from '../../utils/source-key.ts';
+import { toSourceKey, type SourceKeys } from '../../utils/source-key.ts';
 import {
 	type ProductionServerModulesManifest,
 	writeProductionServerModulesManifest,
@@ -82,7 +82,7 @@ async function emitCompiledPageModule(
 	const compiled = await owner.compilePageModule(filePath, appConfig);
 	const { contents } = owner.serializeCompiledPageModule(compiled, { rootDir: appConfig.rootDir, filePath });
 
-	const sourceKey = toSourceKey(appConfig.rootDir, filePath);
+	const sourceKey = requireAppRuntime(appConfig).sourceKeys.key(filePath);
 	const relativePath = `${createSafeGraphEntryKey(filePath, appConfig.rootDir)}-html.json`;
 	const outputPath = path.join(outdir, relativePath);
 	fileSystem.ensureDir(outdir);
@@ -101,13 +101,21 @@ function reviveCompiledPageModuleFromDisk(appConfig: EcoPagesAppConfig, filePath
 	});
 }
 
+/**
+ * Imports the module emitted at `outputPath` for the source `sourceKey` names.
+ *
+ * @remarks
+ * A module an Integration revives, an HTML Page, is a file of the source directory, so its key resolves without
+ * the build's records.
+ */
 export async function importEmittedServerModule<T>(
 	appConfig: EcoPagesAppConfig,
-	filePath: string,
+	sourceKey: string,
 	outputPath: string,
 ): Promise<T> {
-	const owner = findIntegrationForFile(appConfig.integrations, path.normalize(filePath));
+	const owner = findIntegrationForFile(appConfig.integrations, sourceKey);
 	if (owner?.reviveCompiledPageModule) {
+		const filePath = requireAppRuntime(appConfig).sourceKeys.resolve(sourceKey);
 		return reviveCompiledPageModuleFromDisk(appConfig, filePath, outputPath) as T;
 	}
 	return (await import(/* @vite-ignore */ path.toFileUrl(outputPath).href)) as T;
@@ -333,6 +341,21 @@ async function emitRolldownServerModules(
 }
 
 /**
+ * Keys every module the build compiled, so each package it bundled records its folder.
+ *
+ * @remarks
+ * A plain helper of a linked package has no identity and is no entry, yet two folders that hold one
+ * `<name>@<version>` would each give it the same key, so {@link SourceKeys.find} fails the build on the second.
+ *
+ * @throws When two compiled modules come from two copies of one package version.
+ */
+function recordCompiledInputs(sourceKeys: SourceKeys, buildResult: BuildSuccess): void {
+	for (const chunk of Object.values(buildResult.outputGraph)) {
+		for (const module of chunk.modules) sourceKeys.find(module);
+	}
+}
+
+/**
  * Maps each entry's source to its output file.
  *
  * @remarks
@@ -346,19 +369,21 @@ function collectEmittedServerModules(
 	emittedEntries: readonly string[],
 	options: { reportedEntries?: readonly string[] },
 ): Record<string, string> {
+	const { sourceKeys } = requireAppRuntime(appConfig);
+	recordCompiledInputs(sourceKeys, buildResult);
 	const modules: Record<string, string> = {};
 	for (const entryPath of emittedEntries) {
 		const compiledOutput = getBuildEntryOutput(buildResult, entryPath, appConfig.rootDir);
 		if (!compiledOutput) {
 			throw new Error(`Pages unified graph build produced no output for ${entryPath}`);
 		}
-		modules[toSourceKey(appConfig.rootDir, entryPath)] = toRootRelativePath(outdir, compiledOutput);
+		modules[sourceKeys.key(entryPath)] = toRootRelativePath(outdir, compiledOutput);
 	}
 	const reported = options.reportedEntries ? new Set(options.reportedEntries.map(realpathOf)) : undefined;
 	for (const [outputPath, chunk] of Object.entries(buildResult.outputGraph)) {
 		if (!chunk.isEntry || !chunk.facadeModuleId) continue;
 		if (reported && !reported.has(path.resolve(fromRolldownModuleId(chunk.facadeModuleId)))) continue;
-		modules[toSourceKey(appConfig.rootDir, chunk.facadeModuleId)] ??= toRootRelativePath(outdir, outputPath);
+		modules[sourceKeys.key(fromRolldownModuleId(chunk.facadeModuleId))] ??= toRootRelativePath(outdir, outputPath);
 	}
 	return modules;
 }
@@ -455,7 +480,7 @@ export async function emitMissingServerModules(
 	const chunks = runtime.serverGraphChunks;
 	if (!manifest || !chunks) return;
 	const missing = uniqueEntryPaths(entryPaths).filter(
-		(entryPath) => !(toSourceKey(appConfig.rootDir, entryPath) in manifest.modules),
+		(entryPath) => !(runtime.sourceKeys.key(entryPath) in manifest.modules),
 	);
 	if (missing.length === 0) return;
 	const rolldownEntries = missing.filter((entryPath) => isRolldownServerModuleEntry(entryPath, appConfig));
@@ -538,7 +563,7 @@ export async function emitProductionServerModules(options: {
 		outdir,
 		buildId: ensureProductionBuildId(appConfig),
 		modules,
-		views: [...views].map((view) => toSourceKey(appConfig.rootDir, view)).sort(),
+		views: [...views].map((view) => requireAppRuntime(appConfig).sourceKeys.key(view)).sort(),
 	};
 	assignProductionServerModules(appConfig, manifest);
 	writeProductionServerModulesManifest(manifest);

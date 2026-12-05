@@ -1,6 +1,6 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
-import type { FileStylesheetAsset, ProcessedAsset } from '../../assets.types.ts';
+import type { ResolvedFileStylesheetAsset, ProcessedAsset } from '../../assets.types.ts';
 import { writeHashedBrowserAsset } from '../../../hashed-browser-asset.ts';
 import { BaseProcessor } from '../base/base-processor.ts';
 import { applyStylesheetProcessors } from './stylesheet-processor-pipeline.ts';
@@ -23,15 +23,15 @@ import { type SourceRelativeStylesheetDirs, writeSourceRelativeStylesheet } from
  * `dist/client/assets` under a content hash (see {@link emitStylesheetReferences}); a linked stylesheet names them
  * relative to where it is written, and an inline one root-relative, since a `<style>` resolves against the Page. In
  * development a stylesheet inside `srcDir` keeps its source-relative path (see {@link writeSourceRelativeStylesheet}).
- * The stylesheets the Processor inlined join `bundledSourceFilepaths`, so an edit to an `@import` partial evicts the
+ * The stylesheets the Processor inlined join `bundledSourceKeys`, so an edit to an `@import` partial evicts the
  * cached asset and the Pages that link it.
  */
-export class FileStylesheetProcessor extends BaseProcessor<FileStylesheetAsset> {
+export class FileStylesheetProcessor extends BaseProcessor<ResolvedFileStylesheetAsset> {
 	getStyleContent = (srcUrl: string): Buffer => {
 		return fileSystem.readFileAsBuffer(srcUrl);
 	};
 
-	async process(dep: FileStylesheetAsset): Promise<ProcessedAsset> {
+	async process(dep: ResolvedFileStylesheetAsset): Promise<ProcessedAsset> {
 		const directory = this.getAssetsDir();
 		const distDir = this.appConfig.absolutePaths.distDir;
 		const output: StylesheetReferenceOutput = {
@@ -70,7 +70,11 @@ export class FileStylesheetProcessor extends BaseProcessor<FileStylesheetAsset> 
 	}
 
 	/** Writes `content` under its content hash unless the stylesheet is inline or already written at `filepath`. */
-	private toProcessedAsset(dep: FileStylesheetAsset, content: string | undefined, filepath?: string): ProcessedAsset {
+	private toProcessedAsset(
+		dep: ResolvedFileStylesheetAsset,
+		content: string | undefined,
+		filepath?: string,
+	): ProcessedAsset {
 		const output =
 			filepath ??
 			(dep.inline || content === undefined
@@ -79,14 +83,14 @@ export class FileStylesheetProcessor extends BaseProcessor<FileStylesheetAsset> 
 
 		return {
 			filepath: output,
-			sourceFilepath: dep.filepath,
+			sourceKey: dep.sourceKey,
 			content: dep.inline ? content : undefined,
 			kind: 'stylesheet',
 			position: dep.position,
 			attributes: dep.attributes,
 			inline: dep.inline,
 			packageRole: dep.packageRole,
-			bundledSourceFilepaths: dep.bundledSourceFilepaths,
+			bundledSourceKeys: this.toSourceKeys(dep.bundledSourceFilepaths),
 		};
 	}
 }

@@ -15,7 +15,6 @@ import { BuildInputDependencyIndex } from '../../../build/cache/build-input-depe
 import { requireAppRuntime } from '../../../utils/app-runtime.ts';
 import type { AppRuntime } from '../../../config/assembly/app-runtime.ts';
 import { SessionPageBrowserGraphCache } from '../page-browser-graph/page-browser-graph-session.ts';
-import { ProcessedAssetLedger } from '../../../assets/asset-processing-service/processed-asset-ledger.ts';
 import type {
 	AssetDefinition,
 	AssetProcessingService,
@@ -28,6 +27,7 @@ import { createFlowRenderer, createRouteOptions } from './route-render-orchestra
 import { eco } from '../../../eco/eco.ts';
 import { createMiddleware } from '../../../middleware/create-middleware.ts';
 import { resolvePageDependenciesFromContext } from '../../page-loading/resolved-page-dependencies.ts';
+import { createSourceKeysRuntime } from '../../../__fixtures__/runtime/source-keys-runtime.ts';
 
 type PageConfig = EcoPageComponent<Record<string, unknown>>['config'];
 type GroupedContentScript = Extract<AssetDefinition, { kind: 'script'; source: 'content' }>;
@@ -77,7 +77,7 @@ function createOrchestrator(
 		appRuntime: {
 			buildInputIndex: new BuildInputDependencyIndex(),
 			pageBrowserGraphSession: new SessionPageBrowserGraphCache(),
-			processedAssets: new ProcessedAssetLedger(path.resolve('/app')),
+			...createSourceKeysRuntime(path.resolve('/app')),
 			layoutFiles: new Set<string>(),
 		} as AppRuntime,
 		...options.appConfig,
@@ -365,8 +365,8 @@ describe('RouteRenderOrchestrator prepareRenderOptions', () => {
 				integration: 'string',
 			};
 			const watchFiles = [
-				path.resolve('/app/src/components/dependency-discovery/counter.lit.tsx'),
-				path.resolve('/app/src/components/dependency-discovery/barrel/index.ts'),
+				'src/components/dependency-discovery/counter.lit.tsx',
+				'src/components/dependency-discovery/barrel/index.ts',
 			];
 			registerDiscoveredDependencies(identity, { components: () => [], stylesheets: [], watchFiles });
 
@@ -375,7 +375,10 @@ describe('RouteRenderOrchestrator prepareRenderOptions', () => {
 				createFlowRenderer({ Page: createPage({ identity }) }),
 			);
 
-			const expected = expect.arrayContaining([identity.file, ...watchFiles]);
+			const expected = expect.arrayContaining([
+				identity.file,
+				...watchFiles.map((file) => path.resolve('/app', file)),
+			]);
 			expect(result.sourceDependencyPaths).toEqual(expected);
 			expect(requireAppRuntime(appConfig).buildInputIndex.recordedWatchPaths()).toEqual(expected);
 		});

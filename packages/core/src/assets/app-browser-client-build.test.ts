@@ -1,6 +1,6 @@
 import { getDeclaredDependencyKey } from './asset-processing-service/asset-dependency-keys.ts';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
@@ -12,7 +12,6 @@ import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { AssetDefinition } from './asset-processing-service/assets.types.ts';
 import { ProcessedAssetLedger } from './asset-processing-service/processed-asset-ledger.ts';
 import { prepareAssetDependencies } from './asset-processing-service/asset-processing.service.ts';
-import type { AppRuntime } from '../config/assembly/app-runtime.ts';
 
 const { bundleGroupedEntries, setPrebuiltUrls, htmlScriptPath } = vi.hoisted(() => ({
 	bundleGroupedEntries: vi.fn(),
@@ -37,6 +36,8 @@ vi.mock('../html-pages/html-page-module-scripts.ts', () => ({
 }));
 
 import { buildAppBrowserClient } from './app-browser-client-build.ts';
+import { createPartialAppConfig, createSourceKeysRuntime } from '../__fixtures__/runtime/source-keys-runtime.ts';
+import { requireAppRuntime } from '../utils/app-runtime.ts';
 
 function required<T>(value: T | undefined): T {
 	assert.ok(value);
@@ -89,9 +90,7 @@ function createGroupedIntegration(name: string, bundleId: string) {
 }
 
 function createTestAppConfig(rootDir: string): EcoPagesAppConfig {
-	return {
-		rootDir,
-		appRuntime: { processedAssets: new ProcessedAssetLedger(rootDir) } as AppRuntime,
+	return createPartialAppConfig(rootDir, {
 		integrations: [
 			createGroupedIntegration('ecopages-jsx', 'jsx-page'),
 			createGroupedIntegration('lit', 'lit-page'),
@@ -103,7 +102,7 @@ function createTestAppConfig(rootDir: string): EcoPagesAppConfig {
 			distDir: path.join(rootDir, 'dist', 'client'),
 			workDir: path.join(rootDir, '.eco'),
 		},
-	} as unknown as EcoPagesAppConfig;
+	});
 }
 
 type PlannedRoute = {
@@ -144,13 +143,15 @@ function preparedRouteScript(
 	integrationName: string,
 ): AssetDefinition {
 	const integration = appConfig.integrations.find((entry) => entry.name === integrationName);
-	return required(prepareAssetDependencies([{ ...routeScript }], integration, appConfig.rootDir)[0]);
+	return required(
+		prepareAssetDependencies([{ ...routeScript }], integration, requireAppRuntime(appConfig).sourceKeys)[0],
+	);
 }
 
 function assertHtmlModuleScriptUrls(): void {
 	const buildCall = required(setPrebuiltUrls.mock.calls[0]);
 	const urls = buildCall[1] as Map<string, string> | undefined;
-	const htmlUrl = required(urls?.get(path.fromNative(realpathSync(htmlScript))));
+	const htmlUrl = required(urls?.get('src/shell.ts'));
 	assert.ok(htmlUrl.startsWith('/assets/html-'));
 	assert.ok(htmlUrl.endsWith('-hash.js'));
 }
@@ -268,7 +269,7 @@ test('buildAppBrowserClient passes each script the stylesheets that every plan b
 		},
 	]);
 	const script = required(first.bundledScripts[0]);
-	const key = getDeclaredDependencyKey(script, appConfig.rootDir);
+	const key = getDeclaredDependencyKey(script, requireAppRuntime(appConfig).sourceKeys);
 	const plans = [
 		{ ...first, deliveredStylesheets: [card], deliveredStylesheetsByScript: new Map([[key, [card]]]) },
 		{ ...first, deliveredStylesheets: [], deliveredStylesheetsByScript: new Map([[key, []]]) },
@@ -335,13 +336,13 @@ test('buildAppBrowserClient records outputs that a build moved to another folder
 	const built = required(ledgerOf(appConfig).lookup(componentScript(rootDir)));
 
 	const movedRoot = path.join(rootDir, 'moved');
-	const moved = new ProcessedAssetLedger(movedRoot);
+	const moved = createSourceKeysRuntime(movedRoot).processedAssets;
 	moved.restore(JSON.parse(JSON.stringify(ledgerOf(appConfig).serialize())));
 	const restored = required(moved.lookup(componentScript(movedRoot)));
 
 	assert.equal(restored.srcUrl, built.srcUrl);
 	assert.equal(restored.filepath, path.join(movedRoot, path.relative(rootDir, required(built.filepath))));
-	assert.equal(restored.sourceFilepath, componentScript(movedRoot).filepath);
+	assert.equal(restored.sourceKey, path.relative(movedRoot, required(componentScript(movedRoot).filepath)));
 	assert.doesNotMatch(JSON.stringify(ledgerOf(appConfig).serialize()), /\\/);
 	assert.ok(!JSON.stringify(ledgerOf(appConfig).serialize()).includes(rootDir));
 });

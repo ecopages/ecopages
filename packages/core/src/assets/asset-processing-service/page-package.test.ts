@@ -72,19 +72,19 @@ describe('createPagePackage', () => {
 			srcUrl: '/assets/page.css',
 			position: 'head',
 			packageRole: 'page-style',
-			bundledSourceFilepaths: ['/app/src/styles/tailwind.css', '/app/src/styles/fonts.css'],
+			bundledSourceKeys: ['src/styles/tailwind.css', 'src/styles/fonts.css'],
 		} as ProcessedAsset;
 		const bundledTailwind = {
 			kind: 'stylesheet',
 			srcUrl: '/assets/styles/tailwind.css',
 			position: 'head',
-			sourceFilepath: '/app/src/styles/tailwind.css',
+			sourceKey: 'src/styles/tailwind.css',
 		} as ProcessedAsset;
 		const bundledFonts = {
 			kind: 'stylesheet',
 			srcUrl: '/assets/styles/fonts.css',
 			position: 'head',
-			sourceFilepath: '/app/src/styles/fonts.css',
+			sourceKey: 'src/styles/fonts.css',
 		} as ProcessedAsset;
 		const pageScript = {
 			kind: 'script',

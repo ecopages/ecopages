@@ -15,7 +15,7 @@ import {
 } from './ecopages-jsx-mdx.ts';
 import { recordEjsxHmrOwnership, withEjsxHmrOwnershipScope } from './ecopages-jsx-hmr-ownership.ts';
 import { EcopagesJsxRadiantSsrPolicy } from './ecopages-jsx-radiant-ssr-policy.ts';
-import { CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES } from '@ecopages/core/integration';
+import { CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES, requireAppRuntime } from '@ecopages/core/integration';
 import type { EcopagesJsxRendererConfig } from './ecopages-jsx.types.ts';
 import { ECOPAGES_JSX_PLUGIN_NAME } from './ecopages-jsx.constants.ts';
 
@@ -109,7 +109,7 @@ export function createEcopagesJsxRendererHookFactory(
 					const content = await withCustomElementRenderHook(() => component(componentProps));
 					const html = await renderJsx(content);
 
-					recordEjsxHmrOwnership([input.component], appConfig.rootDir);
+					recordEjsxHmrOwnership([input.component], requireAppRuntime(appConfig).sourceKeys);
 
 					return {
 						html,
@@ -137,7 +137,7 @@ export function createEcopagesJsxRendererHookFactory(
 							options.HtmlTemplate,
 							...(options.pageDependencyComponents ?? []),
 						],
-						appConfig.rootDir,
+						requireAppRuntime(appConfig).sourceKeys,
 					);
 					return body;
 				}),

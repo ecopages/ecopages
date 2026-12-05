@@ -118,7 +118,12 @@ export class PageBrowserGraphService {
 				entryFingerprint: createPageBrowserGraphEntryFingerprint(contribution),
 				policy,
 			},
-			collectPageBrowserGraphDependencyPaths(input.routeFile, contribution, contribution.assets ?? []),
+			collectPageBrowserGraphDependencyPaths(
+				input.routeFile,
+				contribution,
+				contribution.assets ?? [],
+				requireAppRuntime(this.appConfig).sourceKeys,
+			),
 			async () => this.buildPageBrowserGraphRecord(input, contribution),
 			{ reuseCachedResult: input.cacheable !== false },
 		);
@@ -166,7 +171,12 @@ export class PageBrowserGraphService {
 			: [];
 		const resolvedAssets = [...processedDependencies, ...groupedAssets, ...(contribution.assets ?? [])];
 		const result = this.partitionPageBrowserGraphAssets(resolvedAssets);
-		const dependencyPaths = collectPageBrowserGraphDependencyPaths(input.routeFile, contribution, resolvedAssets);
+		const dependencyPaths = collectPageBrowserGraphDependencyPaths(
+			input.routeFile,
+			contribution,
+			resolvedAssets,
+			requireAppRuntime(this.appConfig).sourceKeys,
+		);
 		const ledger = requireAppRuntime(this.appConfig).processedAssets;
 
 		return {

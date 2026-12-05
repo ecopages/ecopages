@@ -200,8 +200,13 @@ export class EcopagesJsxPlugin extends IntegrationPlugin<JsxRenderable> {
 		}
 
 		if (preloadScopes) {
+			const { sourceKeys } = context.runtime;
 			manager.onScriptEntrypointChanged?.((scriptPath) =>
-				invalidateRadiantRegisteredScriptSsrRegistration(preloadScopes, scriptPath),
+				invalidateRadiantRegisteredScriptSsrRegistration(
+					preloadScopes,
+					scriptPath,
+					sourceKeys.find(scriptPath),
+				),
 			);
 		}
 	}

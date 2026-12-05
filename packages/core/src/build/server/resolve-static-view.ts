@@ -1,9 +1,9 @@
-import { resolveSourceKey } from '../../utils/source-key.ts';
 import { getComponentIdentity } from '../../eco/component-identity.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type { EcoPageComponent, ViewLoader } from '../../types/contracts.ts';
 import { isViewReference, type ViewReference } from '../../types/view-reference.ts';
-import { createViewLoaderFromFilePath } from './import-view-module.ts';
+import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { createViewLoaderFromSourceKey } from './import-view-module.ts';
 
 export type StaticViewInput<P = Record<string, unknown>> = ViewLoader<P> | ViewReference<P> | EcoPageComponent<P>;
 
@@ -20,15 +20,16 @@ export function resolveStaticView<P>(appConfig: EcoPagesAppConfig, view: StaticV
 	}
 
 	if (isViewReference(view)) {
-		return createViewLoaderFromFilePath(appConfig, resolveSourceKey(appConfig.rootDir, view.filePath));
+		const { sourceKeys } = requireAppRuntime(appConfig);
+		return createViewLoaderFromSourceKey(appConfig, sourceKeys.toKey(view.filePath));
 	}
 
 	if (typeof view === 'function' && 'config' in view && view.config) {
 		const loader: ViewLoader<P> = async () => ({ default: view as EcoPageComponent<P> });
-		const filePath = getComponentIdentity(view)?.file;
-		if (filePath) {
-			loader.filePath = resolveSourceKey(appConfig.rootDir, filePath);
-		}
+		const identityFile = getComponentIdentity(view)?.file;
+		const { sourceKeys } = requireAppRuntime(appConfig);
+		const filePath = identityFile ? sourceKeys.locate(identityFile) : undefined;
+		if (filePath !== undefined) loader.filePath = filePath;
 		return loader;
 	}
 

@@ -9,6 +9,8 @@ import type {
 } from '../../assets/asset-processing-service/index.ts';
 import { resolveAssetProcessingIntegration } from '../../assets/asset-processing-service/asset-processing-integration.ts';
 import { prepareAssetDependencies } from '../../assets/asset-processing-service/asset-processing.service.ts';
+import { fileAssetPath } from '../../assets/asset-processing-service/file-asset-source.ts';
+import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { isBundleableScript } from '../../assets/asset-processing-service/bundleable-script.ts';
 import { AssetFactory } from '../../assets/asset-processing-service/index.ts';
 import { buildResolvedLazyTriggers, type ResolvedLazyGroup } from './lazy-trigger-planning.ts';
@@ -84,7 +86,7 @@ export class DependencyResolverService {
 		this.assetProcessingService = assetProcessingService;
 		this.assetProcessingIntegration = assetProcessingIntegration;
 		this.declarations = new ComponentDeclarationStore({
-			rootDir: appConfig.rootDir,
+			keys: requireAppRuntime(appConfig).sourceKeys,
 			resolveLazyScripts: (componentDir, scripts) => this.resolveLazyScripts(componentDir, scripts),
 			errors: {
 				invalidStylesheetEntry: DEPENDENCY_ERRORS.INVALID_STYLESHEET_ENTRY,
@@ -159,7 +161,7 @@ export class DependencyResolverService {
 		return prepareAssetDependencies(
 			eagerDeps,
 			this.getAssetProcessingIntegration(integrationName),
-			this.appConfig.rootDir,
+			requireAppRuntime(this.appConfig).sourceKeys,
 		).filter(isBundleableScript);
 	}
 
@@ -170,9 +172,12 @@ export class DependencyResolverService {
 		skipNestedComponents: boolean,
 	): string[] {
 		const { dependencies } = this.collectDependencies(components, integrationName, skipNestedComponents);
+		const keys = requireAppRuntime(this.appConfig).sourceKeys;
 		const files = new Set<string>();
 		for (const dependency of dependencies) {
-			if (dependency.kind === 'stylesheet' && dependency.source === 'file') files.add(dependency.filepath);
+			if (dependency.kind === 'stylesheet' && dependency.source === 'file') {
+				files.add(fileAssetPath(keys, dependency));
+			}
 		}
 		return [...files];
 	}
@@ -188,6 +193,7 @@ export class DependencyResolverService {
 		return packagePageDependencies(
 			dependencies,
 			this.bundlesPageDependencies(integrationName),
+			requireAppRuntime(this.appConfig).sourceKeys,
 			getStylesheetKinds(this.appConfig),
 		);
 	}

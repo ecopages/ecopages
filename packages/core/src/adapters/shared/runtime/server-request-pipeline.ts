@@ -6,7 +6,6 @@ import { RouteRegistry } from '../../../router/server/route-registry.ts';
 import type { StaticGenerationRoute } from '../../../router/server/route-registry.ts';
 import { startupTrace } from '../../../diagnostics/startup-trace.ts';
 import { requireAppRuntime } from '../../../utils/app-runtime.ts';
-import { resolveSourceKey } from '../../../utils/source-key.ts';
 import { MemoryCacheStore } from '../../../page-cache/memory-cache-store.ts';
 import { PageCacheService } from '../../../page-cache/page-cache-service.ts';
 import { ExplicitStaticRouteMatcher } from '../http/explicit-static-route-matcher.ts';
@@ -334,11 +333,13 @@ export class ServerRequestPipeline {
 	protected getRenderContext(): RenderContext {
 		return createRenderContext({
 			integrations: this.appConfig.integrations,
-			rootDir: this.appConfig.rootDir,
+			sourceKeys: requireAppRuntime(this.appConfig).sourceKeys,
 			ensureIntegrationReady: (integrationName) =>
 				ensureIntegrationRuntimeReady({ appConfig: this.appConfig, integrationName }),
-			importServerModule: (filePath) =>
-				this.importServerModule(resolveSourceKey(this.appConfig.rootDir, filePath)),
+			importServerModule: (viewPath) => {
+				const runtime = requireAppRuntime(this.appConfig);
+				return runtime.moduleLoader.importSourceModule(runtime.sourceKeys.toKey(viewPath));
+			},
 		});
 	}
 

@@ -203,6 +203,10 @@ export class BrowserModuleGraph {
 	 * @remarks
 	 * A compile that failed, or a read that threw, is dropped once it settles, so the next reader reads the module
 	 * again; the readers that already wait on it get the failure.
+	 *
+	 * The version record of a module whose read failed keeps the inputs, imports and stylesheets of the read before
+	 * it, since a failure reads none of them and the module's closure has not shrunk: its version, and that of every
+	 * importer, never goes back.
 	 */
 	private track(key: string, pending: Promise<BrowserModule>): void {
 		this.modules.set(key, pending);
@@ -213,10 +217,13 @@ export class BrowserModuleGraph {
 		};
 		pending.then((module) => {
 			if (this.modules.get(key) !== pending) return;
+			const failedBefore = module.error === undefined ? undefined : this.versions.held(key);
 			this.versions.set(key, {
-				inputs: module.inputs,
-				children: module.children.map((child) => browserModuleKey(child.path, child.variant)),
-				leaves: module.stylesheets,
+				inputs: [...module.inputs, ...(failedBefore?.inputs ?? [])],
+				children:
+					failedBefore?.children ??
+					module.children.map((child) => browserModuleKey(child.path, child.variant)),
+				leaves: failedBefore?.leaves ?? module.stylesheets,
 			});
 			if (module.error !== undefined) this.modules.delete(key);
 		}, drop);

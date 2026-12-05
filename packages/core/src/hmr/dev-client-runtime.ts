@@ -10,6 +10,9 @@ export type DevRuntimes = {
 	urls: readonly string[];
 };
 
+/** The meta element the injector writes, as an element: text that only names the attribute does not match. */
+const INJECTED_META = new RegExp(`<meta\\b[^>]*\\s${DEV_INJECTED_ATTRIBUTE}(?=[\\s/>=])[^>]*>`, 'iu');
+
 function insertDevClientScripts(html: string, scripts: string): string {
 	const headStart = /<head(?:\s[^>]*)?>/i;
 	if (headStart.test(html)) {
@@ -26,7 +29,8 @@ function insertDevClientScripts(html: string, scripts: string): string {
  * The injector owns the dev document: it buffers the body, asks `resolveRuntimes` for the runtimes and the version
  * once, as one snapshot, and writes both, so a document never holds a version and URLs of two moments. The version is
  * the `<meta>` the HMR client and the routers read, and it is stamped on every dev module and vendor URL of the
- * document, each dev module named by the version its importers name now; see {@link stampGraphVersionUrls}. What the injector adds carries {@link DEV_INJECTED_ATTRIBUTE}, so a
+ * document, each dev module named by the version its importers name now; see {@link stampGraphVersionUrls}. What the injector adds carries {@link DEV_INJECTED_ATTRIBUTE}, and a `<meta>` element that carries it marks a
+ * document as done, not text that names it, so a
  * response that passes through more than one development layer is changed once, and the renderer writes no meta in
  * dev. A response without a body, such as a `304` or the answer to HEAD, is returned as it is, and so is a document
  * when `resolveRuntimes` has no runtimes to give.
@@ -53,7 +57,7 @@ export async function injectDevClientRuntimes(
 	const headers = new Headers(response.headers);
 	headers.delete('Content-Length');
 	const init = { status: response.status, statusText: response.statusText, headers };
-	if (body.includes(DEV_INJECTED_ATTRIBUTE)) return new Response(body, init);
+	if (INJECTED_META.test(body)) return new Response(body, init);
 
 	const runtimes = await options.resolveRuntimes();
 	if (runtimes === undefined) return new Response(body, init);

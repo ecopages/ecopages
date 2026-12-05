@@ -6,6 +6,8 @@ import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import { DEV_TRANSFORM_URL_PREFIX } from './dev-transform-url.ts';
+import { resolveBarePackageBrowserEntry } from '../../plugins/tsconfig-import-resolver.ts';
+import { contentHash } from '../../utils/content-hash.ts';
 import { DevTransformBundler } from './dev-transform-bundler.ts';
 import { DevTransformServer } from './dev-transform-server.ts';
 import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
@@ -628,6 +630,12 @@ describe('DevTransformServer', () => {
 			const current = server.getModuleUrl(server.registerModule(at('m.ts')));
 			expect(calls).toBe(2);
 			expect(code).toContain(current);
+		});
+
+		it('answers no URL for an event path that is not a URL', async () => {
+			const { server } = await createGraph('dev-transform-malformed-path', { 'm.ts': 'export const m = 1;\n' });
+
+			expect(server.getModuleUrl('http://[')).toBeUndefined();
 		});
 
 		it('is one URL for a module of an import cycle, whichever of its modules imports it', async () => {
@@ -2130,6 +2138,34 @@ describe('DevTransformServer', () => {
 				expect(await serve()).toContain(`${DEV_TRANSFORM_URL_PREFIX}/child.js`);
 			},
 		);
+
+		it('keeps the build error of a vendor entry through the refusal of a request of an earlier graph', async () => {
+			const rootDir = createApp('dev-transform-vendor-error-kept', ['good-lib', 'bad-lib']);
+			fs.writeFileSync(
+				path.join(rootDir, 'node_modules', 'bad-lib', 'index.js'),
+				"export { missing } from './missing.js';\n",
+			);
+			const script = writeSource(rootDir, 'src/app.script.ts', "export { marker } from 'good-lib';\n");
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const errors: string[] = [];
+			const server = new DevTransformServer({ appConfig: config, onTransformError: (m) => errors.push(m) });
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			await server.tryHandleRequest(new Request(`http://localhost${server.registerModule(script)}`));
+			await server.resolveImportUrl('bad-lib', script).catch(() => undefined);
+			const entry = resolveBarePackageBrowserEntry(rootDir, 'bad-lib');
+			assert.ok(entry);
+			const badUrl = `/assets/vendors/bad-lib.${contentHash(entry.path, 8)}.js`;
+			const request = (query: string) =>
+				server.tryHandleRequest(new Request(`http://localhost${badUrl}${query}`));
+
+			expect((await request(''))?.status).toBe(500);
+			expect(server.getFailureMessages()).toHaveLength(1);
+
+			const reported = [...errors];
+			expect((await request('?g=earlier.0'))?.status).toBe(409);
+			expect(server.getFailureMessages()).toHaveLength(1);
+			expect(errors).toEqual(reported);
+		});
 
 		it('serves a script again once a vendor failure its rewrite hit has passed', async () => {
 			const rootDir = createApp('dev-transform-rewrite-recovers', ['lib-a']);

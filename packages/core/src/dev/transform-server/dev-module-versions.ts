@@ -59,6 +59,11 @@ export class ModuleVersionIndex {
 		this.invalidateModule(key);
 	}
 
+	/** What the index holds under `key`, or `undefined`. */
+	held(key: string): VersionedModule | undefined {
+		return this.modules.get(key);
+	}
+
 	/** The version of the module held under `key`, or `undefined` when the index holds none. */
 	version(key: string): number | undefined {
 		if (!this.modules.has(key)) return undefined;

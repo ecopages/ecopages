@@ -84,4 +84,18 @@ describe('stampGraphVersionUrls', () => {
 
 		expect(asked).toEqual(['/assets/__eco_dev__/a.js?v=1&eco-variant=x']);
 	});
+
+	it('rewrites a module URL of an attribute or of the page data, and stamps one that sits in prose', () => {
+		const current = () => '/assets/__eco_dev__/pages/index.js?v=9';
+		const html =
+			'<p>Import "/assets/__eco_dev__/pages/index.js?v=2" in a script.</p>' +
+			'<script src="/assets/__eco_dev__/pages/index.js?v=2"></script>' +
+			'{"moduleUrl":"/assets/__eco_dev__/pages/index.js?v=2"}';
+
+		expect(stampGraphVersionUrls(html, 'p.2', isVendorEntry, current)).toBe(
+			'<p>Import "/assets/__eco_dev__/pages/index.js?v=2&g=p.2" in a script.</p>' +
+				'<script src="/assets/__eco_dev__/pages/index.js?v=9&g=p.2"></script>' +
+				'{"moduleUrl":"/assets/__eco_dev__/pages/index.js?v=9&g=p.2"}',
+		);
+	});
 });

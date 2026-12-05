@@ -37,6 +37,28 @@ describe('injectDevClientRuntimes', () => {
 		expect(twice.match(/eco-browser-build/gu)).toHaveLength(1);
 	});
 
+	it('injects into a page whose text mentions the marker attribute, which no element carries', async () => {
+		const html =
+			'<html><head></head><body><p>Add <code>data-eco-dev</code> to a tag, as in &lt;meta data-eco-dev&gt;.</p></body></html>';
+
+		const document = await (
+			await injectDevClientRuntimes(new Response(html), { resolveRuntimes, isVendorOutput })
+		).text();
+
+		expect(document).toContain('<meta name="eco-browser-build" content="new.1" data-eco-dev>');
+		expect(document).toContain('@recover.js?g=new.1');
+	});
+
+	it('leaves a document alone that already carries the marker on its meta element', async () => {
+		const html = '<html><head><meta name="eco-browser-build" content="old.0" data-eco-dev></head></html>';
+
+		const document = await (
+			await injectDevClientRuntimes(new Response(html), { resolveRuntimes, isVendorOutput })
+		).text();
+
+		expect(document).toBe(html);
+	});
+
 	it('resolves the runtimes and the version once the body is read, so a graph that moved meanwhile names one version', async () => {
 		let version = 'first.0';
 		const body = new ReadableStream<string>({

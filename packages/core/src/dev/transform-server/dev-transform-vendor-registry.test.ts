@@ -8,8 +8,14 @@ import { resolveBarePackageBrowserEntry } from '../../plugins/tsconfig-import-re
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import { contentHash } from '../../utils/content-hash.ts';
 import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
+import { stampVendorOutput } from './dev-transform-vendor-stamp.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { requireBuildQueue } from '../../build/runtime/build-queue.ts';
+
+vi.mock('./dev-transform-vendor-stamp.ts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('./dev-transform-vendor-stamp.ts')>();
+	return { ...actual, stampVendorOutput: vi.fn(actual.stampVendorOutput) };
+});
 
 const tempRoots: string[] = [];
 const repoRoot = path.resolve(path.dirname(path.fromFileUrl(import.meta.url)), '../../../../..');
@@ -756,6 +762,8 @@ describe('DevTransformVendorRegistry', () => {
 		const registry = new DevTransformVendorRegistry({ appConfig: config });
 		const url = await registry.resolveVendorUrl('fixture-lib');
 
+		const stamped = vi.mocked(stampVendorOutput).mock.calls.length;
+		expect(stamped).toBeGreaterThan(0);
 		const response = await registry.tryHandleVendorRequest(url);
 		assert.ok(response);
 		expect(response.headers.get('Cache-Control')).toBe('no-cache');
@@ -768,6 +776,7 @@ describe('DevTransformVendorRegistry', () => {
 			expect((await registry.tryHandleVendorRequest(url, ifNoneMatch))?.status).toBe(304);
 		}
 		expect((await registry.tryHandleVendorRequest(url, '"other"'))?.status).toBe(200);
+		expect(vi.mocked(stampVendorOutput).mock.calls.length).toBe(stamped);
 
 		fs.writeFileSync(path.join(rootDir, 'node_modules', 'fixture-lib', 'index.js'), 'export const release = 22;');
 		registry.invalidateAll();

@@ -23,7 +23,7 @@ Two routers can run in one site: [browser-router](/dev/browser-router) for serve
 | --- | --- |
 | `navigate` | Navigate to a request routed to this owner. |
 | `handoffNavigation` | Accept a document another runtime already fetched. |
-| `reloadCurrentPage` | Re-render the current URL in place; `clearCache` discards cached client state and `moduleUrl` forces a page entry. |
+| `reloadCurrentPage` | Re-render the current URL in place; `clearCache` discards cached client state. |
 | `cleanupBeforeHandoff` | Release client state before another runtime commits a document. `requestHandoff()` does not run it; the accepting runtime decides when, so the current page is not blanked before the incoming document is ready. |
 | `enableReloadStatePreservation` | Start keeping what `reloadCurrentPage` needs to preserve state. |
 

@@ -5,6 +5,9 @@ const QUOTED_MODULE_URL = new RegExp(
 	'gu',
 );
 
+/** What precedes a module URL that names a Page: an attribute value, or the `moduleUrl` of the page data envelope. */
+const MODULE_URL_POSITION = /(?:=|"moduleUrl":)\s*$/u;
+
 /** Splits a query on its separators and keeps them: an attribute escapes `&` as `&amp;`, and a URL can mix both. */
 const QUERY_SEPARATOR = /(&amp;|&)/u;
 
@@ -19,7 +22,8 @@ const QUERY_SEPARATOR = /(&amp;|&)/u;
  * answer, the URL the importers of the module name now, so a Page the document names is the one instance its modules
  * import, however old the render or the cache that wrote it. A query separator is `&` or, in an attribute,
  * `&amp;`; a URL may mix both, so each is split and the version is appended with the escaped one when the query uses it.
- * A quoted URL is stamped wherever it sits, in an attribute or in the JSON of the page data. Only the vendor files
+ * A quoted URL is stamped wherever it sits, in an attribute or in the JSON of the page data, but only a dev module
+ * URL of an attribute value or of the page data's `moduleUrl` is replaced, not one a paragraph quotes. Only the vendor files
  * `isVendorOutput` accepts, entries and chunks, are stamped, so a path that merely looks like one stays as it is. A
  * chunk's own imports of its siblings carry the version as well: the vendor registry stamps each output once, when the
  * build that holds it commits.
@@ -30,12 +34,13 @@ export function stampGraphVersionUrls(
 	isVendorOutput: (pathname: string) => boolean,
 	moduleUrl?: (url: string) => string | undefined,
 ): string {
-	return html.replace(QUOTED_MODULE_URL, (match, quote: string, pathname: string, query: string) => {
+	return html.replace(QUOTED_MODULE_URL, (match, quote: string, pathname: string, query: string, offset: number) => {
 		if (pathname.startsWith(`${VENDOR_URL_PREFIX}/`) && !isVendorOutput(pathname)) return match;
 		const separator = query.includes('&amp;') ? '&amp;' : '&';
-		const current = pathname.startsWith(`${DEV_TRANSFORM_URL_PREFIX}/`)
-			? moduleUrl?.(`${pathname}${query.replaceAll('&amp;', '&')}`)
-			: undefined;
+		const isModuleUrl =
+			pathname.startsWith(`${DEV_TRANSFORM_URL_PREFIX}/`) &&
+			MODULE_URL_POSITION.test(html.slice(Math.max(0, offset - 16), offset));
+		const current = isModuleUrl ? moduleUrl?.(`${pathname}${query.replaceAll('&amp;', '&')}`) : undefined;
 		if (current !== undefined) {
 			return `${quote}${current.replaceAll('&', separator)}${separator}${GRAPH_VERSION_PARAM}=${graphVersion}${quote}`;
 		}

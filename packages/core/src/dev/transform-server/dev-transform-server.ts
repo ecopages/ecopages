@@ -287,7 +287,9 @@ export class DevTransformServer {
 	 * with the importers, and the browser keeps one instance of each module state; see {@link ModuleVersionIndex}.
 	 */
 	getModuleUrl(url: string): string | undefined {
-		const { pathname, searchParams } = new URL(url, 'http://localhost');
+		const parsed = URL.parse(url, 'http://localhost');
+		if (parsed === null) return undefined;
+		const { pathname, searchParams } = parsed;
 		const sourcePath = this.urlToSource.get(pathname) ?? this.resolveSourcePathFromModuleUrl(pathname);
 		if (!sourcePath) return undefined;
 		const variant = searchParams.get('eco-variant') ?? undefined;
@@ -485,12 +487,15 @@ export class DevTransformServer {
 	 * Records a failed vendor response as a build error, and clears the record of one that succeeded.
 	 *
 	 * @remarks
+	 * Only `200` and `304` count as success: a `409` refuses a request of an earlier graph and says nothing of the
+	 * entry, so a stale page cannot clear an error a toolbar that connects later should still show.
+	 *
 	 * The Dev Toolbar's failure is not recorded: the app builds without it, so no page shows a build error for it.
 	 */
 	private async recordVendorOutcome(pathname: string, response: Response): Promise<void> {
-		if (response.status !== 500) {
+		if (response.status === 200 || response.status === 304) {
 			this.failedSources.delete(pathname);
-		} else if (!this.vendorRegistry.isToolbarEntryUrl(pathname)) {
+		} else if (response.status === 500 && !this.vendorRegistry.isToolbarEntryUrl(pathname)) {
 			this.recordFailure(pathname, await response.clone().text());
 		}
 	}

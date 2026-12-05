@@ -510,7 +510,7 @@ export class RouteRenderOrchestrator {
 	 * Names a declaration the same wherever the app runs: the source key of its file and its id.
 	 *
 	 * @remarks
-	 * A runtime identity, such as an HTML Page's, holds an absolute file ({@link SourceKeys.toKey}), and the built-in
+	 * An identity created at runtime without a key holds an absolute file ({@link SourceKeys.toKey}), and the built-in
 	 * Html shell has none.
 	 */
 	private describeIdentity(identity: ComponentIdentity | undefined): string {

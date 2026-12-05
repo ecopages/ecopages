@@ -5,6 +5,7 @@ import type {
 	PageBrowserGraphContributionContext,
 } from '../../types/contracts.ts';
 import type { EcoPageComponent } from '../../types/contracts.ts';
+import { getComponentIdentity } from '../../eco/component-identity.ts';
 import { listFileOwnedDependencyContributions } from '../../eco/page-dependency-contributions.ts';
 import { collectPageDependencyComponents } from './file-scoped-dependency-components.ts';
 
@@ -38,6 +39,10 @@ function callDependencyResolver(
 
 /**
  * Resolves `eco.page().dependencies()` once for one graph contribution context.
+ *
+ * @remarks
+ * Dependencies the result names no owner for belong to the Page, so they are named by the source key its identity
+ * holds, and rendering them keys no file; a Page without one is named by its route file.
  */
 export async function resolvePageDependenciesFromContext(
 	context: PageBrowserGraphContributionContext,
@@ -55,7 +60,7 @@ export async function resolvePageDependenciesFromContext(
 	const resolvedOwnerFile = contributions.length === 1 ? (contributions[0]?.ownerFile ?? context.file) : context.file;
 	const components = collectPageDependencyComponents({
 		result: dependenciesResult,
-		fallbackOwnerFile: context.file,
+		fallbackOwnerFile: getComponentIdentity(pageComponent)?.file ?? context.file,
 		integrationName,
 	});
 

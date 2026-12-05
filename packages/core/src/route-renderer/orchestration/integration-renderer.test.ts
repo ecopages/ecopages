@@ -1,5 +1,6 @@
+import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, onTestFinished, vi } from 'vitest';
 import { getComponentIdentity } from '../../eco/component-identity.ts';
 import { setResolvedLazyTriggers } from '../../eco/component-internal-state.ts';
 import { eco } from '../../eco/eco.ts';
@@ -2255,6 +2256,47 @@ describe('IntegrationRenderer', () => {
 			await render(renderer, Page);
 
 			expect(importModule).toHaveBeenCalledExactlyOnceWith('package:@acme/ui@1.0.0/counter.script.ts');
+		});
+
+		it("keys a Dynamic Page's own ssr script from its identity at a sealed start, reading no file on repeat", async () => {
+			const { importModule, renderer, appConfig } = createPreloadingApp('lit');
+			const Page = Object.assign(() => '', {
+				cache: 'dynamic',
+				config: { identity: { id: 'slug', file: 'pages/[slug].tsx', integration: 'lit' } },
+				resolveDependencies: async () => ({ scripts: [{ src: './counter.script.ts', ssr: true }] }),
+			}) as unknown as EcoComponent;
+			requireAppRuntime(appConfig).sourceKeys.sealDeclaredKeys({});
+			const resolved = await renderer.resolvePageDependenciesForRoute({
+				file: path.resolve('/app/pages/[slug].tsx'),
+				pageModule: { default: Page } as EcoPageFile,
+				params: { slug: 'a' },
+				query: {},
+			});
+			const renderPage = () =>
+				renderer.render({
+					file: path.resolve('/app/pages/[slug].tsx'),
+					params: { slug: 'a' },
+					query: {},
+					props: {},
+					metadata: { title: 'Page', description: 'Page' },
+					HtmlTemplate: (() => '') as unknown as EcoComponent<HtmlTemplateProps>,
+					Page,
+					resolvedDependencies: [],
+					pageDependencyComponents: resolved?.components,
+				} as IntegrationRendererRenderOptions);
+			await renderPage();
+			const exists = vi.spyOn(fileSystem, 'exists');
+			const realpath = vi.spyOn(fileSystem, 'realpath');
+			onTestFinished(() => {
+				exists.mockRestore();
+				realpath.mockRestore();
+			});
+
+			await renderPage();
+
+			expect(importModule).toHaveBeenCalledExactlyOnceWith('pages/counter.script.ts');
+			expect(exists).not.toHaveBeenCalled();
+			expect(realpath).not.toHaveBeenCalled();
 		});
 
 		it('evaluates it once when the Ecopages JSX renderer owns the Page', async () => {

@@ -209,12 +209,12 @@ async function readPackages(repoRoot: string): Promise<{ dir: string; package: C
 	return packages
 		.filter(({ packageJson }) => !packageJson.private)
 		.sort((a, b) => a.dir.localeCompare(b.dir))
-		.map(({ dir, packageJson }) => {
+		.map(({ dir }) => {
 			const distManifestPath = path.join(dir, 'dist', 'package.json');
 			return {
 				dir,
 				package: {
-					manifest: packageJson as unknown as CanaryManifest,
+					manifest: readJsonFile<CanaryManifest>(path.join(dir, 'package.json')),
 					distManifest: existsSync(distManifestPath)
 						? readJsonFile<CanaryManifest>(distManifestPath)
 						: undefined,

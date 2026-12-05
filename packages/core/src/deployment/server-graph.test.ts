@@ -1,5 +1,7 @@
 import { path } from '@ecopages/file-system/path';
-import { describe, expect, it } from 'vitest';
+import { fileSystem } from '@ecopages/file-system';
+import { describe, expect, it, vi } from 'vitest';
+import { namesGraphConfig } from '../config/resolve-eco-config-path.ts';
 import { serverGraphAt } from './server-graph.ts';
 
 describe('serverGraphAt', () => {
@@ -8,7 +10,7 @@ describe('serverGraphAt', () => {
 	it('names the graph directory of its URL with forward slashes and no trailing separator', () => {
 		const graph = serverGraphAt({ url: path.toFileUrl(`${graphDir}/`).href });
 
-		expect(graph).toEqual({ dir: graphDir, sourceConfig: undefined });
+		expect(graph).toEqual({ dir: graphDir, sourceConfig: undefined, sourceConfigAliases: [] });
 	});
 
 	it('resolves a source config path from the graph directory, a # in a folder name included', () => {
@@ -24,5 +26,26 @@ describe('serverGraphAt', () => {
 		const sourceConfig = path.resolve('/elsewhere/eco.config.ts');
 
 		expect(serverGraphAt({ url: path.toFileUrl(graphDir).href, sourceConfig }).sourceConfig).toBe(sourceConfig);
+	});
+});
+
+describe('namesGraphConfig', () => {
+	const graph = serverGraphAt({
+		url: path.toFileUrl(path.resolve('/deploy/app/dist/server')).href,
+		sourceConfig: '../../config/eco.ts',
+		sourceConfigAliases: ['../../src/eco.config.ts'],
+	});
+
+	it('names the graph config, its source config and every recorded path of it, reading no file', () => {
+		const reads = (['exists', 'realpath', 'readFileSync'] as const).map((method) => vi.spyOn(fileSystem, method));
+		const cwd = path.resolve('/deploy/app');
+
+		expect(
+			['dist/server/eco.config.mjs', 'config/eco.ts', 'src/eco.config.ts'].map((named) =>
+				namesGraphConfig(named, cwd, graph),
+			),
+		).toEqual([true, true, true]);
+		expect(namesGraphConfig('eco.config.ts', cwd, graph)).toBe(false);
+		expect(reads.flatMap((spy) => spy.mock.calls)).toEqual([]);
 	});
 });

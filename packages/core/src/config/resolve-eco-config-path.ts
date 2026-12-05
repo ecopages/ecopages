@@ -102,18 +102,23 @@ export function namesConfigFile(configFile: string, cwd: string, config: string 
 }
 
 /**
- * Whether `named` names the config the running graph was built from, or the graph's own `eco.config.mjs`, which the
- * CLI and in-graph loaders pass.
+ * Whether `named`, resolved against `cwd`, names a config of `graph`: its own `eco.config.mjs`, which the CLI and
+ * in-graph loaders pass, the source config it was built from, or a path of that config the build recorded.
  *
  * @remarks
- * The paths are compared as written before the source config is read: a production start passes the graph's own
- * config, and the source config is a file of the build machine, which a start must not read.
+ * The paths are compared as written, never by reading a file: a production start passes the graph's own config, and
+ * the source config is a file of the build machine, which a start must not read. The build records the path the CLI
+ * was given beside the real file ({@link ServerGraph.sourceConfigAliases}), so a config reached through a link is
+ * named either way, in the build as at start.
  */
-function namesGraphConfig(named: string, cwd: string, graphConfig: string, sourceConfig: string | undefined): boolean {
-	if (!sourceConfig) return true;
+export function namesGraphConfig(named: string, cwd: string, graph: ServerGraph): boolean {
+	if (!graph.sourceConfig) return true;
 	const resolved = path.resolve(cwd, named);
-	if (resolved === graphConfig || resolved === sourceConfig) return true;
-	return namesConfigFile(named, cwd, graphConfig) || namesConfigFile(named, cwd, sourceConfig);
+	return [
+		path.join(graph.dir, EMITTED_ECO_CONFIG_FILENAME),
+		graph.sourceConfig,
+		...(graph.sourceConfigAliases ?? []),
+	].includes(resolved);
 }
 
 /**
@@ -127,17 +132,17 @@ function namesGraphConfig(named: string, cwd: string, graphConfig: string, sourc
 function resolveExplicitConfigPath(
 	options: ResolveEcoConfigPathOptions,
 	cwd: string,
-	runningGraphConfigPath: string | undefined,
-	sourceConfig: string | undefined,
+	graph: ServerGraph | undefined,
 ): string | undefined {
 	const envPath = getEcopagesEnv(ECOPAGES_CONFIG_FILE_ENV);
-	if (!runningGraphConfigPath) return options.configFile || envPath;
-	if (options.configFile && !namesGraphConfig(options.configFile, cwd, runningGraphConfigPath, sourceConfig)) {
-		throw createConfigFileMismatchError(options.configFile, cwd, sourceConfig);
+	const runningGraphConfigPath = resolveRunningServerBundleConfigPath(graph);
+	if (!graph || !runningGraphConfigPath) return options.configFile || envPath;
+	if (options.configFile && !namesGraphConfig(options.configFile, cwd, graph)) {
+		throw createConfigFileMismatchError(options.configFile, cwd, graph.sourceConfig);
 	}
-	if (envPath && !namesGraphConfig(envPath, cwd, runningGraphConfigPath, sourceConfig)) {
+	if (envPath && !namesGraphConfig(envPath, cwd, graph)) {
 		throw new Error(
-			`${ECOPAGES_CONFIG_FILE_ENV} names ${path.resolve(cwd, envPath)}, but the server graph in ${path.dirname(runningGraphConfigPath)} was built from ${sourceConfig}. Unset it, or build again with that config.`,
+			`${ECOPAGES_CONFIG_FILE_ENV} names ${path.resolve(cwd, envPath)}, but the server graph in ${graph.dir} was built from ${graph.sourceConfig}. Unset it, or build again with that config.`,
 		);
 	}
 	return runningGraphConfigPath;
@@ -150,12 +155,7 @@ function resolveEcoConfigPathWithServerBundleDir(
 	const cwd = options.cwd ?? path.cwd();
 	const required = options.required ?? true;
 
-	const explicitPath = resolveExplicitConfigPath(
-		options,
-		cwd,
-		resolveRunningServerBundleConfigPath(graph),
-		graph?.sourceConfig,
-	);
+	const explicitPath = resolveExplicitConfigPath(options, cwd, graph);
 	if (explicitPath) {
 		const resolved = path.resolve(cwd, explicitPath);
 		if (!fileSystem.exists(resolved)) {

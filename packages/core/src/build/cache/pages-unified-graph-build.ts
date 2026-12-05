@@ -193,12 +193,23 @@ async function scanServerEntryGraph(
 	return entryGraph;
 }
 
-/** The source config a graph records, relative to its directory (`ServerGraphBuildOptions.sourceConfig`). */
-function graphRelativeSourceConfig(serverEntry: ServerGraphEntry, outdir: string): string | undefined {
+/**
+ * The source config a graph records, relative to its directory: the real file, and the path as given when that
+ * differs (`ServerGraphBuildOptions.sourceConfig`, `sourceConfigAliases`).
+ */
+function graphRelativeSourceConfig(
+	serverEntry: ServerGraphEntry,
+	outdir: string,
+): { sourceConfig?: string; sourceConfigAliases?: string[] } {
 	const sourceConfig = serverEntry.sourceConfig ?? serverEntry.configPath;
-	if (!sourceConfig) return undefined;
-	const real = fileSystem.exists(sourceConfig) ? fileSystem.realpath(sourceConfig) : path.resolve(sourceConfig);
-	return path.relative(realpathOfDirectory(outdir), real);
+	if (!sourceConfig) return {};
+	const given = path.resolve(sourceConfig);
+	const real = fileSystem.exists(given) ? fileSystem.realpath(given) : given;
+	const graphDir = realpathOfDirectory(outdir);
+	return {
+		sourceConfig: path.relative(graphDir, real),
+		sourceConfigAliases: given === real ? [] : [path.relative(graphDir, given)],
+	};
 }
 
 /** What one server graph build emitted; see {@link buildServerGraph}. */
@@ -278,7 +289,7 @@ export async function buildServerGraph(
 								routeEntries,
 								sharedModules,
 								onSharedModules: (modules: ReadonlyMap<string, string>) => (found = modules),
-								sourceConfig: graphRelativeSourceConfig(serverEntry, outdir),
+								...graphRelativeSourceConfig(serverEntry, outdir),
 								onEntryGraphView: (file: string) => views.add(file),
 								onEntryGraphViewImporter: (file: string) => viewImporters.add(file),
 								onSsrScriptEntry: (file: string) => ssrScripts.add(file),
@@ -444,7 +455,7 @@ export async function buildServerGraphEntries(
 				reuseModules: input.reuseModules,
 				onReusedModule: input.onReusedModule,
 				onSsrScriptEntry: (file: string) => ssrScripts.add(file),
-				sourceConfig: graphRelativeSourceConfig(
+				...graphRelativeSourceConfig(
 					{ entryPath: input.serverEntryPath, sourceConfig: input.sourceConfig },
 					input.outdir,
 				),

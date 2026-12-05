@@ -41,12 +41,6 @@ const dynamicPages = ['/dynamic', '/dynamic-reordered'];
  *   plans each and records the Page stylesheet it bundles for it, so start replays one link for each.
  */
 const sources: Record<string, string> = {
-	'app.ts': [
-		"import { createApp } from '@ecopages/core/create-app';",
-		'const app = await createApp();',
-		"app.get('/health', () => new Response('ok'));",
-		'await app.start();',
-	].join('\n'),
 	'tsconfig.json': JSON.stringify({
 		compilerOptions: {
 			jsx: 'react-jsx',
@@ -167,14 +161,32 @@ const symlinks: Record<string, string> = {
 /** The install the fixture links as its `node_modules`: pnpm's flat folder of every workspace dependency. */
 const installedModules = path.join(repoRoot, 'node_modules/.pnpm/node_modules');
 
+/**
+ * Where the fixture puts its source folder (`srcDir`) and its config file, relative to the root. A config outside the
+ * root's top folder is built with `--config` and named by the entry's `createApp({ configFile })`.
+ */
+type Layout = { srcDir: string; configFile: string };
+
 /** The fixture's config, with `srcDir` set when the source folder is not the default `src`. */
-function ecoConfig(srcDir: string): string {
+function ecoConfig({ srcDir, configFile }: Layout): string {
 	const options = srcDir === 'src' ? '' : ` srcDir: '${srcDir}',`;
+	const rootDir = path.dirname(configFile) === '.' ? 'import.meta.dirname' : '`${import.meta.dirname}/..`';
 	return [
 		"import { defineConfig } from '@ecopages/core/config';",
 		"import { ecopagesJsxPlugin } from '@ecopages/ecopages-jsx';",
 		"import { litPlugin } from '@ecopages/lit';",
-		`export default defineConfig(() => ({ rootDir: import.meta.dirname,${options} integrations: [ecopagesJsxPlugin(), litPlugin()] }));`,
+		`export default defineConfig(() => ({ rootDir: ${rootDir},${options} integrations: [ecopagesJsxPlugin(), litPlugin()] }));`,
+	].join('\n');
+}
+
+/** The fixture's server entry, naming the config file when the CLI is given one. */
+function appEntry({ configFile }: Layout): string {
+	const options = configFile === 'eco.config.ts' ? '' : `{ configFile: '${configFile}' }`;
+	return [
+		"import { createApp } from '@ecopages/core/create-app';",
+		`const app = await createApp(${options});`,
+		"app.get('/health', () => new Response('ok'));",
+		'await app.start();',
 	].join('\n');
 }
 
@@ -183,24 +195,28 @@ function inSourceFolder(file: string, srcDir: string): string {
 	return file.startsWith('src/') ? path.join(srcDir, file.slice('src/'.length)) : file;
 }
 
-/** Writes the fixture with its source folder at `srcDir`, builds it, and returns its root. */
-function buildFixture(srcDir: string): string {
+/** Writes the fixture in `layout`, builds it, and returns its root. */
+function buildFixture(layout: Layout): string {
+	const { srcDir, configFile } = layout;
 	if (!fileSystem.exists(installedModules)) {
 		throw new Error(`The sealed-start fixture links ${installedModules}, which is missing. Run \`pnpm install\`.`);
 	}
 	const appDir = path.fromNative(mkdtempSync(path.join(repoRoot, '.sealed-start-')));
 	symlinkSync(installedModules, path.join(appDir, 'node_modules'), 'dir');
-	for (const [file, content] of Object.entries({ ...sources, 'eco.config.ts': ecoConfig(srcDir) })) {
+	const files = { ...sources, 'app.ts': appEntry(layout) };
+	for (const [file, content] of Object.entries(files)) {
 		const target = path.join(appDir, inSourceFolder(file, srcDir));
 		mkdirSync(path.dirname(target), { recursive: true });
 		writeFileSync(target, content);
 	}
+	writeFileSync(path.join(appDir, configFile), ecoConfig(layout));
 	for (const [link, target] of Object.entries(symlinks)) {
 		const linkPath = path.join(appDir, inSourceFolder(link, srcDir));
 		mkdirSync(path.dirname(linkPath), { recursive: true });
 		symlinkSync(target, linkPath);
 	}
-	const built = spawnSync(process.execPath, [cliPath, 'build', '--runtime', 'node'], {
+	const configArgs = configFile === 'eco.config.ts' ? [] : ['--config', configFile];
+	const built = spawnSync(process.execPath, [cliPath, 'build', '--runtime', 'node', ...configArgs], {
 		cwd: appDir,
 		env: { ...process.env, VITEST: '', NODE_ENV: 'production' },
 		encoding: 'utf8',
@@ -269,18 +285,29 @@ function guardOutsideDist(distDir: string): { touched: () => string[]; restore: 
 }
 
 /**
- * Starts the build in `distDir` in this process, as `ecopages start` runs the graph's `app.mjs`, answers `requests`
- * with it, and fails on any read outside `distDir` but in a `node_modules` folder.
+ * Starts the build in `distDir` in this process, as `ecopages start` runs the graph's `app.mjs` from the folder
+ * holding `distDir`, answers `requests` with it, and fails on any read outside `distDir` but in a `node_modules`
+ * folder.
  */
-async function fetchSealedStart(distDir: string, requests: readonly string[]): Promise<Record<string, string>> {
+async function fetchSealedStart(
+	distDir: string,
+	requests: readonly string[],
+	layout: Layout,
+): Promise<Record<string, string>> {
+	const serverDir = path.join(distDir, 'server');
 	vi.stubEnv('NODE_ENV', 'production');
-	vi.stubEnv('ECOPAGES_CONFIG_FILE', path.join(distDir, 'server/eco.config.mjs'));
+	vi.stubEnv('ECOPAGES_CONFIG_FILE', path.join(serverDir, 'eco.config.mjs'));
+	const cwd = path.cwd();
+	process.chdir(path.dirname(distDir));
 	const guard = guardOutsideDist(distDir);
 	try {
-		await using app = await createAppFromServerGraph({
-			url: path.toFileUrl(path.join(distDir, 'server')).href,
-			sourceConfig: '../../eco.config.ts',
-		});
+		await using app = await createAppFromServerGraph(
+			{
+				url: path.toFileUrl(serverDir).href,
+				sourceConfig: path.relative(serverDir, path.join(path.dirname(distDir), layout.configFile)),
+			},
+			layout.configFile === 'eco.config.ts' ? {} : { configFile: layout.configFile },
+		);
 		const rendered: Record<string, string> = {};
 		for (const request of requests) {
 			const response = await app.fetch(new Request(`http://localhost:3000${request}`));
@@ -290,13 +317,14 @@ async function fetchSealedStart(distDir: string, requests: readonly string[]): P
 		return rendered;
 	} finally {
 		guard.restore();
+		process.chdir(cwd);
 		vi.unstubAllEnvs();
 	}
 }
 
 /** Renders every fixture Page at a sealed start of the build in `distDir` ({@link fetchSealedStart}). */
-function renderSealedStart(distDir: string): Promise<Record<string, string>> {
-	return fetchSealedStart(distDir, [...Object.keys(pages), ...dynamicPages]);
+function renderSealedStart(distDir: string, layout: Layout): Promise<Record<string, string>> {
+	return fetchSealedStart(distDir, [...Object.keys(pages), ...dynamicPages], layout);
 }
 
 /** The `href` of every stylesheet link of a rendered document, in order. */
@@ -315,87 +343,86 @@ function readBuildRenders(distDir: string): Record<string, string> {
 	);
 }
 
-describe.each([{ srcDir: 'src' }, { srcDir: '.' }])(
-	'a sealed start of a real build with srcDir $srcDir',
-	({ srcDir }) => {
-		let appDir: string;
+describe.each<Layout>([
+	{ srcDir: 'src', configFile: 'eco.config.ts' },
+	{ srcDir: '.', configFile: 'eco.config.ts' },
+	{ srcDir: 'src', configFile: 'src/eco.config.ts' },
+])('a sealed start of a real build with srcDir $srcDir and config $configFile', (layout) => {
+	let appDir: string;
 
-		beforeAll(() => {
-			appDir = buildFixture(srcDir);
-		}, 200_000);
+	beforeAll(() => {
+		appDir = buildFixture(layout);
+	}, 200_000);
 
-		afterAll(() => {
-			if (!appDir) return;
-			rmSync(appDir, { recursive: true, force: true });
-			rmSync(`${appDir}-copy`, { recursive: true, force: true });
-		});
+	afterAll(() => {
+		if (!appDir) return;
+		rmSync(appDir, { recursive: true, force: true });
+		rmSync(`${appDir}-copy`, { recursive: true, force: true });
+	});
 
-		it('renders the one Page stylesheet the build packaged', () => {
-			const html = fileSystem.readFileSync(path.join(appDir, 'dist/client/index.html'));
+	it('renders the one Page stylesheet the build packaged', () => {
+		const html = fileSystem.readFileSync(path.join(appDir, 'dist/client/index.html'));
 
-			expect(stylesheetLinks(html)).toHaveLength(1);
-		});
+		expect(stylesheetLinks(html)).toHaveLength(1);
+	});
 
-		it('bundles a package stylesheet a Page declares, and not the same one a Component imports', () => {
-			const links = (file: string) =>
-				stylesheetLinks(fileSystem.readFileSync(path.join(appDir, 'dist/client', file)));
+	it('bundles a package stylesheet a Page declares, and not the same one a Component imports', () => {
+		const links = (file: string) =>
+			stylesheetLinks(fileSystem.readFileSync(path.join(appDir, 'dist/client', file)));
 
-			expect(links('package-declared.html')).toHaveLength(1);
-			expect(links('package-imported.html')).toHaveLength(2);
-		});
+		expect(links('package-declared.html')).toHaveLength(1);
+		expect(links('package-imported.html')).toHaveLength(2);
+	});
 
-		it('serves a list the build never planned one recorded output per stylesheet, warning once, and fails on an unbuilt one', async () => {
-			const links = (file: string) =>
-				stylesheetLinks(fileSystem.readFileSync(path.join(appDir, 'dist/client', file)));
-			const warn = vi.spyOn(console, 'warn');
-			const unplanned = (calls: unknown[][]) =>
-				calls.filter((call) =>
-					call.some((part) => String(part).includes('never rendered the Page stylesheets')),
-				);
+	it('serves a list the build never planned one recorded output per stylesheet, warning once, and fails on an unbuilt one', async () => {
+		const links = (file: string) =>
+			stylesheetLinks(fileSystem.readFileSync(path.join(appDir, 'dist/client', file)));
+		const warn = vi.spyOn(console, 'warn');
+		const unplanned = (calls: unknown[][]) =>
+			calls.filter((call) => call.some((part) => String(part).includes('never rendered the Page stylesheets')));
 
-			const served = await fetchSealedStart(path.join(appDir, 'dist'), [
-				'/dynamic-query?list=pair',
-				'/dynamic-query?list=pair&visit=2',
-				'/dynamic-query?list=unbuilt',
-			]);
+		const served = await fetchSealedStart(
+			path.join(appDir, 'dist'),
+			['/dynamic-query?list=pair', '/dynamic-query?list=pair&visit=2', '/dynamic-query?list=unbuilt'],
+			layout,
+		);
 
-			expect(served['/dynamic-query?list=pair']).toMatch(/^200 /);
-			expect(stylesheetLinks(served['/dynamic-query?list=pair'])).toEqual([
-				links('alpha.html')[0],
-				links('card.html')[0],
-			]);
-			expect(served['/dynamic-query?list=pair&visit=2']).toEqual(served['/dynamic-query?list=pair']);
-			expect(unplanned(warn.mock.calls).filter((call) => call.join(' ').includes('card.css'))).toHaveLength(1);
-			expect(served['/dynamic-query?list=unbuilt']).toMatch(/^500 /);
-		});
+		expect(served['/dynamic-query?list=pair']).toMatch(/^200 /);
+		expect(stylesheetLinks(served['/dynamic-query?list=pair'])).toEqual([
+			links('alpha.html')[0],
+			links('card.html')[0],
+		]);
+		expect(served['/dynamic-query?list=pair&visit=2']).toEqual(served['/dynamic-query?list=pair']);
+		expect(unplanned(warn.mock.calls).filter((call) => call.join(' ').includes('card.css'))).toHaveLength(1);
+		expect(served['/dynamic-query?list=unbuilt']).toMatch(/^500 /);
+	});
 
-		it('renders exactly what the build rendered, with the source tree present, with it removed, and from a copied dist', async () => {
-			const distDir = path.join(appDir, 'dist');
-			const built = readBuildRenders(distDir);
+	it('renders exactly what the build rendered, with the source tree present, with it removed, and from a copied dist', async () => {
+		const distDir = path.join(appDir, 'dist');
+		const built = readBuildRenders(distDir);
 
-			const withSource = await renderSealedStart(distDir);
-			removeSourceTree(appDir);
-			const withoutSource = await renderSealedStart(distDir);
-			const copyDir = `${appDir}-copy`;
-			cpSync(distDir, path.join(copyDir, 'dist'), { recursive: true });
-			symlinkSync(installedModules, path.join(copyDir, 'node_modules'), 'dir');
-			const fromCopy = await renderSealedStart(path.join(copyDir, 'dist'));
+		const withSource = await renderSealedStart(distDir, layout);
+		removeSourceTree(appDir);
+		const withoutSource = await renderSealedStart(distDir, layout);
+		const copyDir = `${appDir}-copy`;
+		cpSync(distDir, path.join(copyDir, 'dist'), { recursive: true });
+		symlinkSync(installedModules, path.join(copyDir, 'node_modules'), 'dir');
+		const fromCopy = await renderSealedStart(path.join(copyDir, 'dist'), layout);
 
-			const exported = (rendered: Record<string, string>) =>
-				Object.fromEntries(Object.keys(pages).map((pathname) => [pathname, rendered[pathname]]));
-			const dynamic = (rendered: Record<string, string>) =>
-				Object.fromEntries(dynamicPages.map((pathname) => [pathname, rendered[pathname]]));
+		const exported = (rendered: Record<string, string>) =>
+			Object.fromEntries(Object.keys(pages).map((pathname) => [pathname, rendered[pathname]]));
+		const dynamic = (rendered: Record<string, string>) =>
+			Object.fromEntries(dynamicPages.map((pathname) => [pathname, rendered[pathname]]));
 
-			expect.soft(exported(withSource)).toEqual(built);
-			expect.soft(exported(withoutSource)).toEqual(built);
-			expect.soft(exported(fromCopy)).toEqual(built);
-			expect.soft(dynamic(withoutSource)).toEqual(dynamic(withSource));
-			expect.soft(dynamic(fromCopy)).toEqual(dynamic(withSource));
-			expect(withSource['/dynamic']).toMatch(/^200 /);
-			expect(stylesheetLinks(withSource['/dynamic'])).toEqual(stylesheetLinks(built['/']));
-			const reordered = stylesheetLinks(withSource['/dynamic-reordered']);
-			expect(reordered).toHaveLength(1);
-			expect(reordered).not.toEqual(stylesheetLinks(built['/']));
-		});
-	},
-);
+		expect.soft(exported(withSource)).toEqual(built);
+		expect.soft(exported(withoutSource)).toEqual(built);
+		expect.soft(exported(fromCopy)).toEqual(built);
+		expect.soft(dynamic(withoutSource)).toEqual(dynamic(withSource));
+		expect.soft(dynamic(fromCopy)).toEqual(dynamic(withSource));
+		expect(withSource['/dynamic']).toMatch(/^200 /);
+		expect(stylesheetLinks(withSource['/dynamic'])).toEqual(stylesheetLinks(built['/']));
+		const reordered = stylesheetLinks(withSource['/dynamic-reordered']);
+		expect(reordered).toHaveLength(1);
+		expect(reordered).not.toEqual(stylesheetLinks(built['/']));
+	});
+});

@@ -31,7 +31,7 @@ afterEach(() => {
 /** Relative imports of a served vendor file, resolved to the URLs the browser would request. */
 function relativeVendorImports(url: string, code: string): string[] {
 	const specifiers = [...code.matchAll(/(?:from|import)\s*\(?\s*["'](\.\.?\/[^"']+)["']/g)].map((match) => match[1]);
-	return specifiers.map((specifier) => path.join(path.dirname(url), specifier));
+	return specifiers.map((specifier) => path.join(path.dirname(url), specifier.replace(/\?[^/]*$/u, '')));
 }
 
 /** Every vendor file the browser loads for `urls`, by URL. */
@@ -66,7 +66,11 @@ async function importVendorGraph(registry: DevTransformVendorRegistry, urls: str
 	}
 	const modules: unknown[] = [];
 	for (const url of urls) {
-		modules.push(await import(/* @vite-ignore */ path.toFileUrl(path.join(directory, url.slice('/'.length))).href));
+		modules.push(
+			await import(
+				/* @vite-ignore */ `${path.toFileUrl(path.join(directory, url.slice('/'.length))).href}?g=${registry.graphVersion}`
+			),
+		);
 	}
 	return modules;
 }
@@ -292,15 +296,32 @@ describe('DevTransformVendorRegistry', () => {
 		const registry = new DevTransformVendorRegistry({ appConfig: config });
 		const toolbarUrl = await registry.resolveVendorUrl('toolbar-fixture');
 		expect(registry.getEntryFailure(toolbarUrl)).toBeUndefined();
+		const rebuild = Promise.withResolvers<void>();
+		const bundle = BrowserBundleService.prototype.bundle;
+		vi.spyOn(BrowserBundleService.prototype, 'bundle').mockImplementation(async function (
+			this: BrowserBundleService,
+			options,
+		) {
+			if (Object.values(options.entrypoints).some((entry) => entry.includes('toolbar-fixture'))) {
+				await rebuild.promise;
+			}
+			return bundle.call(this, options);
+		});
 
 		await registry.resolveVendorUrl('@ecopages/core/client');
 
+		const suspended = await registry.tryHandleVendorRequest(toolbarUrl);
+		expect(suspended?.status).toBe(500);
+		expect(await suspended?.text()).toContain('Two installed copies of "@ecopages/scripts-injector"');
 		expect(registry.getEntryFailure(toolbarUrl)).toBeInstanceOf(Error);
-		expect((await registry.tryHandleVendorRequest(toolbarUrl))?.status).toBe(500);
+		const queued = registry.tryHandleVendorRequest(toolbarUrl);
+		rebuild.resolve();
+		expect((await queued)?.status).toBe(500);
 		await vi.waitFor(() => expect(registry.getEntryFailure(toolbarUrl)).toBeInstanceOf(Error), { timeout: 20_000 });
 		expect(String(registry.getEntryFailure(toolbarUrl))).toContain(
 			'Two installed copies of "@ecopages/scripts-injector"',
 		);
+		expect((await registry.tryHandleVendorRequest(toolbarUrl))?.status).toBe(500);
 	}, 30_000);
 
 	it('does not persist the toolbar, so a disabled or replaced toolbar is not seeded again', async () => {
@@ -1291,6 +1312,63 @@ describe('DevTransformVendorRegistry', () => {
 		await registry.resolveVendorUrl('lib-c');
 
 		expect(onVendorGraphChange).toHaveBeenCalledTimes(1);
+	});
+
+	it('names the graph version on the chunks a vendor file imports, refuses a chunk of another version and serves a revalidation from the same bytes', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-chunk-version');
+		writePackage(
+			path.join(modules, 'shared-core'),
+			'shared-core',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export const registry = new Map(); export const marker = 'shared-core-code';\n" },
+		);
+		for (const name of ['plugin-a', 'plugin-b']) {
+			writePackage(
+				path.join(modules, name),
+				name,
+				{ type: 'module', module: 'index.js' },
+				{ 'index.js': "export { registry } from 'shared-core';\n" },
+			);
+		}
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const [pluginA] = await Promise.all(
+			['plugin-a', 'plugin-b'].map((specifier) => registry.resolveVendorUrl(specifier)),
+		);
+		const version = registry.graphVersion;
+
+		const entry = await registry.tryHandleVendorRequest(pluginA!, null, version);
+		const chunkImport = /from\s*["'](\.\/[^"']+\.js)\?g=([^"']+)["']/u.exec((await entry?.text()) ?? '');
+		expect(chunkImport?.[2]).toBe(version);
+		const chunkUrl = path.join(path.dirname(pluginA!), chunkImport![1]!);
+
+		expect((await registry.tryHandleVendorRequest(chunkUrl, null, version))?.status).toBe(200);
+		expect((await registry.tryHandleVendorRequest(chunkUrl, null, 'earlier.0'))?.status).toBe(409);
+		const etag = (await registry.tryHandleVendorRequest(pluginA!, null, version))?.headers.get('ETag');
+		expect((await registry.tryHandleVendorRequest(pluginA!, etag, version))?.status).toBe(304);
+	});
+
+	it('answers a request of an earlier graph version for a reload entry with a script that reloads the document', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-reload-entry');
+		for (const name of ['client-lib', 'other-lib']) {
+			writePackage(
+				path.join(modules, name),
+				name,
+				{ type: 'module', module: 'index.js' },
+				{ 'index.js': `export const name = '${name}';\n` },
+			);
+		}
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const [clientUrl, otherUrl] = await Promise.all(
+			['client-lib', 'other-lib'].map((specifier) => registry.resolveVendorUrl(specifier)),
+		);
+		registry.markReloadOnOutdated(clientUrl!);
+
+		const reload = await registry.tryHandleVendorRequest(clientUrl!, null, 'earlier.0');
+		expect(reload?.status).toBe(200);
+		expect(await reload?.text()).toBe('location.reload();\n');
+		expect((await registry.tryHandleVendorRequest(otherUrl!, null, 'earlier.0'))?.status).toBe(409);
 	});
 
 	it('loads a package that two packages import as one module', async () => {

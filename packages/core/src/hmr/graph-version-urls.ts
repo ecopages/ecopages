@@ -17,15 +17,16 @@ const QUERY_SEPARATOR = /(&amp;|&)/u;
  * all, so the version it is sent at replaces whatever each URL named. A query separator is `&` or, in an attribute,
  * `&amp;`; a URL may mix both, so each is split and the version is appended with the escaped one when the query uses it. A quoted URL is stamped wherever it sits, in an
  * attribute or in the JSON of the page data. A vendor chunk is named by its content and is imported without a
- * version, so only the entry URLs `isVendorEntry` accepts are stamped.
+ * version, so only the vendor files `isVendorOutput` accepts, entries and chunks, are stamped, and a chunk's own imports
+ * of its siblings carry the version the server names when it serves the chunk.
  */
 export function stampGraphVersionUrls(
 	html: string,
 	graphVersion: string,
-	isVendorEntry: (pathname: string) => boolean,
+	isVendorOutput: (pathname: string) => boolean,
 ): string {
 	return html.replace(QUOTED_MODULE_URL, (match, quote: string, pathname: string, query: string) => {
-		if (pathname.startsWith(`${VENDOR_URL_PREFIX}/`) && !isVendorEntry(pathname)) return match;
+		if (pathname.startsWith(`${VENDOR_URL_PREFIX}/`) && !isVendorOutput(pathname)) return match;
 		const tokens = query.slice(1).split(QUERY_SEPARATOR);
 		let kept = '';
 		for (let index = 0; index < tokens.length; index += 2) {

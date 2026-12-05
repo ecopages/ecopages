@@ -365,6 +365,107 @@ describe('DevTransformServer', () => {
 		expect(await (await get(after)).text()).toContain('created-post');
 	});
 
+	describe('a module whose imports inline a Processor’s data', () => {
+		async function createChain(prefix: string) {
+			const rootDir = createTempRoot(prefix);
+			const pagePath = path.join(rootDir, 'src', 'page.ts');
+			const barrelPath = path.join(rootDir, 'src', 'barrel.ts');
+			const postsPath = path.join(rootDir, 'src', 'posts.ts');
+			const generatedPath = path.join(rootDir, '.eco', 'cache', 'posts.ts');
+			fileSystem.write(pagePath, "import { entries } from './barrel.ts';\nexport const page = entries;\n");
+			fileSystem.write(barrelPath, "export { entries } from './posts.ts';");
+			fileSystem.write(postsPath, "export { entries } from 'virtual:posts';");
+			fileSystem.write(generatedPath, 'export const entries = ["first-post"];');
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({
+				appConfig: config,
+				contributors: [
+					{
+						ownsModule: () => true,
+						getModulePlugins: async () => [
+							{
+								name: 'app-posts',
+								setup(build) {
+									build.onResolve({ filter: /^virtual:posts$/ }, () => ({ path: generatedPath }));
+								},
+							},
+						],
+					},
+				],
+			});
+			const get = async (url: string) =>
+				(await server.tryHandleRequest(new Request(new URL(url, 'http://localhost'))))!;
+			const importOf = (code: string, name: string) =>
+				new RegExp(`["']([^"']*${name}\\.js\\?v=[^"']+)["']`, 'u').exec(code)![1]!;
+			const addPost = () => {
+				fileSystem.write(generatedPath, 'export const entries = ["first-post", "created-post"];');
+				server.markPluginModulesStale(['app-posts']);
+			};
+			return { server, get, importOf, addPost, pagePath, barrelPath };
+		}
+
+		it('gives an importer of an importer a new URL when the data changes, though neither source does', async () => {
+			const { server, get, importOf, addPost, pagePath } = await createChain('dev-transform-chain');
+			const pageUrl = server.registerModule(pagePath);
+			const barrelBefore = importOf(await (await get(pageUrl)).text(), 'barrel');
+			const postsBefore = importOf(await (await get(barrelBefore)).text(), 'posts');
+
+			addPost();
+
+			const barrelAfter = importOf(await (await get(pageUrl)).text(), 'barrel');
+			expect(barrelAfter).not.toBe(barrelBefore);
+			const postsAfter = importOf(await (await get(barrelAfter)).text(), 'posts');
+			expect(postsAfter).not.toBe(postsBefore);
+			expect(await (await get(postsAfter)).text()).toContain('created-post');
+		});
+
+		it('does not serve a request the rewrite another request started from older versions', async () => {
+			const { server, get, importOf, addPost, pagePath, barrelPath } =
+				await createChain('dev-transform-chain-race');
+			const barrelUrl = server.registerModule(barrelPath);
+			server.registerModule(pagePath);
+			const postsBefore = importOf(await (await get(barrelUrl)).text(), 'posts');
+			const started = Promise.withResolvers<void>();
+			const release = Promise.withResolvers<void>();
+			const rewrite = DevTransformBundler.prototype.rewriteCompiledModule;
+			let calls = 0;
+			vi.spyOn(DevTransformBundler.prototype, 'rewriteCompiledModule').mockImplementation(function (
+				this: DevTransformBundler,
+				...args
+			) {
+				calls += 1;
+				if (calls > 1) return rewrite.apply(this, args);
+				const rewriting = rewrite.apply(this, args);
+				started.resolve();
+				return release.promise.then(() => rewriting);
+			});
+
+			addPost();
+			const first = get(barrelUrl);
+			await started.promise;
+			const second = get(barrelUrl);
+			release.resolve();
+
+			for (const response of await Promise.all([first, second])) {
+				expect(importOf(await response.text(), 'posts')).not.toBe(postsBefore);
+			}
+		});
+
+		it('names a Page module with one version whether its hydration or a script that imports it names it', async () => {
+			const { server, get, importOf, addPost, pagePath } = await createChain('dev-transform-page-version');
+			const scriptPath = path.join(path.dirname(pagePath), 'page.script.ts');
+			fileSystem.write(scriptPath, "import './page.ts';");
+			const scriptUrl = server.registerModule(scriptPath);
+			const hydration = () => server.resolveImportUrl(pagePath, pagePath);
+
+			for (const step of ['before', 'after']) {
+				if (step === 'after') addPost();
+				const imported = importOf(await (await get(scriptUrl)).text(), 'page');
+				expect(await hydration()).toBe(imported);
+			}
+		});
+	});
+
 	it.each([true, false])(
 		'retries an edited source during compilation (watcher notified: %s)',
 		async (notifyWatcher) => {
@@ -1104,8 +1205,8 @@ describe('DevTransformServer', () => {
 			"import { release } from 'fixture-lib';\nexport { release };\n",
 		);
 		const vendorUrl = consumer.match(/['"](\/assets\/vendors\/[^'"]+)['"]/u)?.[1];
-		const readVendor = async () =>
-			(await server.tryHandleRequest(new Request(`http://localhost${vendorUrl}`)))?.text();
+		const readVendor = async (url = vendorUrl) =>
+			(await server.tryHandleRequest(new Request(`http://localhost${url}`)))?.text();
 		expect(await readVendor()).toContain('release-one');
 
 		writeFixturePackage(rootDir, 'fixture-lib', "export const release = 'release-two';\n");
@@ -1115,7 +1216,13 @@ describe('DevTransformServer', () => {
 		const later = new Date(Date.now() + 60_000);
 		fs.utimesSync(lockfile, later, later);
 		vi.spyOn(Date, 'now').mockReturnValue(later.getTime());
-		expect(await readVendor()).toContain('release-two');
+		expect(await readVendor()).toContain('earlier vendor graph');
+		const rewritten = await requestConsumer(
+			server,
+			path.join(config.absolutePaths.srcDir, 'vendor-consumer.ts'),
+			"import { release } from 'fixture-lib';\nexport { release };\n",
+		);
+		expect(await readVendor(rewritten.match(/['"](\/assets\/vendors\/[^'"]+)['"]/u)?.[1])).toContain('release-two');
 	});
 
 	describe('warmupBrowserGraph', () => {
@@ -1668,7 +1775,8 @@ describe('DevTransformServer', () => {
 			ready = true;
 			server.invalidateAll();
 
-			const served = await server.tryHandleRequest(new Request(`http://localhost${url}`));
+			const refreshed = await server.resolveImportUrl('fixture-lib', path.join(rootDir, 'package.json'));
+			const served = await server.tryHandleRequest(new Request(`http://localhost${refreshed}`));
 			expect(await served?.text()).toContain('transformed-after-setup');
 		});
 

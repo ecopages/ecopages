@@ -1,9 +1,10 @@
-import { contentHash } from '../../utils/content-hash.ts';
-
 /** The response for a served vendor file: `no-cache` with a content `ETag`, or `304` when `ifNoneMatch` still matches. */
-export function createVendorResponse(url: string, content: string, ifNoneMatch?: string | null): Response {
-	const etag = `"${contentHash(content, 16)}"`;
-
+export function createVendorResponse(
+	url: string,
+	content: string,
+	etag: string,
+	ifNoneMatch?: string | null,
+): Response {
 	const headers = { 'Cache-Control': 'no-cache', ETag: etag };
 	if (matchesIfNoneMatch(ifNoneMatch, etag)) {
 		return new Response(null, { status: 304, headers });
@@ -52,5 +53,19 @@ export function createOutdatedGraphResponse(): Response {
 		status: 409,
 		statusText: 'Outdated Vendor Graph',
 		headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store, must-revalidate' },
+	});
+}
+
+/**
+ * The answer to a request of the HMR client for an earlier graph version: a module that reloads the document.
+ *
+ * @remarks
+ * The HMR client is how a document learns its graph moved. If that script is refused, nothing connects and nothing
+ * reloads the document, so the answer to the script is the reload. It exports nothing and imports nothing, so it
+ * evaluates the same wherever it is loaded.
+ */
+export function createReloadDocumentResponse(): Response {
+	return new Response('location.reload();\n', {
+		headers: { 'Content-Type': 'application/javascript', 'Cache-Control': 'no-store, must-revalidate' },
 	});
 }

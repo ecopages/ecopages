@@ -28,3 +28,15 @@ export function stampBrowserBuildMeta(html: string, browserBuildId: string): str
 			html,
 		);
 }
+
+/** `html` without any `eco-browser-build` meta, as a document holds before a build identity is named in it. */
+export function removeBrowserBuildMeta(html: string): string {
+	const existing = findElements(
+		parseHtml(html),
+		(element) =>
+			element.tagName === 'meta' && getAttribute(element, 'name')?.value.toLowerCase() === BROWSER_BUILD_META,
+	);
+	return existing
+		.toSorted((left, right) => right.start - left.start)
+		.reduce((output, { start, end }) => `${output.slice(0, start)}${output.slice(end)}`, html);
+}

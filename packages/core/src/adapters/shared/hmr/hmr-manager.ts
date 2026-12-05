@@ -215,6 +215,7 @@ export class HmrManager implements IHmrManager {
 				path.fromFileUrl(import.meta.url),
 			);
 			this.hmrClientUrl = { version: this.getBrowserBuildId(), url };
+			this.devTransformServer.markReloadOnOutdated(stripModuleUrlQuery(url));
 			return true;
 		} catch (error) {
 			this.onRuntimeBundleFailure(error);
@@ -294,8 +295,8 @@ export class HmrManager implements IHmrManager {
 			(url) => url !== undefined,
 		);
 		return injectDevClientRuntimes(response, runtimeUrls, {
-			browserBuildId: this.getBrowserBuildId(),
-			isVendorEntry: (pathname) => this.devTransformServer.isVendorEntryUrl(pathname),
+			getBrowserBuildId: () => this.getBrowserBuildId(),
+			isVendorOutput: (pathname) => this.devTransformServer.isVendorOutputUrl(pathname),
 		});
 	}
 

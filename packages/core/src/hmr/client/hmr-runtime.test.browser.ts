@@ -81,7 +81,7 @@ it('uses the active Page module published to the Browser Runtime for HMR reloads
 		await vi.waitFor(() =>
 			expect(reloadCurrentPage).toHaveBeenNthCalledWith(1, {
 				clearCache: true,
-				moduleUrl: '/assets/__eco_dev__/page.js',
+				moduleUrl: '/assets/__eco_dev__/page.js?g=a1b2.3',
 			}),
 		);
 		socket.receive({ type: 'update', path: '/assets/__eco_dev__/page.js', timestamp: 5 });

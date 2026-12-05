@@ -11,6 +11,7 @@
 import { getEcoNavigationRuntime } from '../../router/client/navigation-coordinator.ts';
 import { recordServerHead } from '../../router/client/navigation-head.ts';
 import { applyModuleUpdate, resolveActiveModuleUrl } from './module-update.ts';
+import { withGraphVersion } from '../hmr-asset-paths.ts';
 import { getHmrHandlerPaths, getHmrHandlers } from './hmr-handler-registry.ts';
 import { getActivePageModule, setHmrConnected } from './hmr-session.ts';
 import { recordHmrUpdateBatch } from './hmr-update-batch.ts';
@@ -136,13 +137,20 @@ interface HMRPayload {
 
 	/**
 	 * @remarks
-	 * Prefers a soft reload by the navigation owner and falls back to a full document reload when none handles it.
+	 * Prefers a soft reload by the navigation owner and falls back to a full document reload when none handles it. The
+	 * Page module it names carries the document's vendor graph version, as an update does, so the server refuses it
+	 * when the graph moved instead of serving a module of the new graph to the old document.
 	 */
 	async function reloadPage() {
 		const navigationRuntime = getEcoNavigationRuntime();
+		const activeModuleUrl = getActiveHmrModuleUrl();
+		const graphVersion = readBrowserBuild(document);
 		const handled = await navigationRuntime.reloadCurrentPage({
 			clearCache: true,
-			moduleUrl: getActiveHmrModuleUrl(),
+			moduleUrl:
+				activeModuleUrl !== undefined && graphVersion
+					? withGraphVersion(activeModuleUrl, graphVersion)
+					: activeModuleUrl,
 		});
 		if (!handled) {
 			location.reload();

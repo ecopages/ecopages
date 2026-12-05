@@ -26,7 +26,11 @@ import {
 	RUNTIME_PIN_SPECIFIER,
 } from './dev-transform-vendor-pin.ts';
 import { GRAPH_VERSION_PARAM, stripModuleUrlQuery } from '../../hmr/hmr-asset-paths.ts';
-import { createOutdatedGraphResponse, createVendorResponse } from './dev-transform-vendor-response.ts';
+import {
+	createOutdatedGraphResponse,
+	createReloadDocumentResponse,
+	createVendorResponse,
+} from './dev-transform-vendor-response.ts';
 import { DevState } from './dev-state.ts';
 import type { VendorImport } from './dev-transform-import-rewriter.ts';
 import type { DevTransformVendorEntries } from '../../types/dev-transform-types.ts';
@@ -134,6 +138,8 @@ type PersistedVendorEntries = {
 	entries: { specifier: string; resolveDir: string; conditions: VendorGraphKey }[];
 };
 
+type ServedOutput = { source: string; version: string; content: string; etag: string };
+
 type VendorOutputLookup = { build: VendorGraphBuild; url: string; content: string } | { error: Error } | null;
 
 const BROWSER_FIRST_PACKAGE = '@ecopages/core';
@@ -146,6 +152,9 @@ const BROWSER_FIRST_SPECIFIER = new RegExp(`^${escapeRegExp(BROWSER_FIRST_PACKAG
  * The token keeps the output as it is and the server replaces it with the version of the request it answers.
  */
 const GRAPH_VERSION_TOKEN = '__ECO_GRAPH_VERSION__';
+
+/** A quoted relative import of a file of the vendor builds, which sit in one directory. */
+const RELATIVE_VENDOR_IMPORT = /(["'])\.\/([\w.-]+\.js)\1/gu;
 
 const CORE_PACKAGE = publishedEcopagesPackageIdentityOf(path.fromFileUrl(import.meta.url));
 
@@ -202,6 +211,9 @@ export class DevTransformVendorRegistry {
 	private readonly state: DevState;
 	private readonly warnedPackageCopies = new Set<string>();
 	private packageRoots = new Map<string, string>();
+	private readonly reloadOnOutdated = new Set<string>();
+	/** The final bytes and `ETag` of each served output at the graph version they were made for. */
+	private readonly servedOutputs = new Map<string, ServedOutput>();
 	private toolbarEntryPath: string | undefined;
 	private toolbarGraph: VendorGraph | undefined;
 	/** Why the toolbar is unavailable from the moment conflicting roots commit until its rebuild decides. */
@@ -331,21 +343,23 @@ export class DevTransformVendorRegistry {
 			return null;
 		}
 
-		if (requestedVersion != null && requestedVersion !== this.graphVersion) {
-			return createOutdatedGraphResponse();
+		if (this.isOutdated(requestedVersion)) {
+			return this.createOutdatedResponse(pathname);
 		}
 
-		if (this.toolbarSuspension && this.isToolbarEntryUrl(pathname)) {
-			return new Response(this.toolbarSuspension.message, {
-				status: 500,
-				headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' },
-			});
-		}
+		const suspended = this.createSuspendedToolbarResponse(pathname);
+		if (suspended) return suspended;
 
 		const found = await this.findOutput(pathname);
 		if (!found) {
 			return null;
 		}
+
+		if (this.isOutdated(requestedVersion)) {
+			return this.createOutdatedResponse(pathname);
+		}
+		const suspendedAfter = this.createSuspendedToolbarResponse(pathname);
+		if (suspendedAfter) return suspendedAfter;
 
 		if ('error' in found) {
 			return new Response(found.error.message, {
@@ -354,7 +368,41 @@ export class DevTransformVendorRegistry {
 			});
 		}
 
-		return createVendorResponse(found.url, this.stampGraphVersion(found.content), ifNoneMatch);
+		const output = this.resolveServedOutput(found.url, found.content, requestedVersion ?? this.graphVersion);
+		return createVendorResponse(found.url, output.content, output.etag, ifNoneMatch);
+	}
+
+	private isOutdated(requestedVersion: string | null | undefined): boolean {
+		return requestedVersion != null && requestedVersion !== this.graphVersion;
+	}
+
+	/**
+	 * The answer to a request that names an earlier graph version: `409`, except for an entry that
+	 * {@link DevTransformVendorRegistry.markReloadOnOutdated} named, whose answer reloads the document.
+	 */
+	private createOutdatedResponse(pathname: string): Response {
+		return this.reloadOnOutdated.has(pathname) ? createReloadDocumentResponse() : createOutdatedGraphResponse();
+	}
+
+	/** The `500` the Dev Toolbar entry answers from the moment conflicting roots commit until its rebuild decides. */
+	private createSuspendedToolbarResponse(pathname: string): Response | undefined {
+		if (!this.toolbarSuspension || !this.isToolbarEntryUrl(pathname)) return undefined;
+		return new Response(this.toolbarSuspension.message, {
+			status: 500,
+			headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' },
+		});
+	}
+
+	/**
+	 * Makes a request for the entry at `pathname` that names an earlier graph version answer with a script that reloads
+	 * the document, in place of the `409` other files answer.
+	 *
+	 * @remarks
+	 * The HMR client is the document's only way to learn that its graph moved. A document whose HMR client script is
+	 * requested after a commit would never connect and never be told, so the refusal of that script is the recovery.
+	 */
+	markReloadOnOutdated(pathname: string): void {
+		this.reloadOnOutdated.add(pathname);
 	}
 
 	/**
@@ -380,9 +428,13 @@ export class DevTransformVendorRegistry {
 		return entry?.url;
 	}
 
-	/** Whether `url` is the Dev Toolbar entry, whose failure leaves the app working. */
-	isEntryUrl(url: string): boolean {
-		return this.entriesByUrl.has(url);
+	/** Whether `url` is a file of the vendor builds, an entry or a chunk. */
+	isOutputUrl(url: string): boolean {
+		return this.entriesByUrl.has(url) || this.hasBuiltOutput(url);
+	}
+
+	private hasBuiltOutput(url: string): boolean {
+		return [...this.graphs.values()].some((graph) => graph.current?.outputs.has(url));
 	}
 
 	isToolbarEntryUrl(url: string): boolean {
@@ -689,6 +741,7 @@ export class DevTransformVendorRegistry {
 		const changed = [...(previous?.outputs ?? [])].some(([url, content]) => build.outputs.get(url) !== content);
 		if (changed) {
 			this.graphChanges += 1;
+			this.servedOutputs.clear();
 			this.onVendorGraphChange?.();
 		}
 		this.persistEntries();
@@ -1001,11 +1054,33 @@ export class DevTransformVendorRegistry {
 		return outputs;
 	}
 
-	/** `content` with the graph version token of its imports filled in; see {@link GRAPH_VERSION_TOKEN}. */
-	private stampGraphVersion(content: string): string {
-		return content.includes(GRAPH_VERSION_TOKEN)
-			? content.replaceAll(GRAPH_VERSION_TOKEN, this.graphVersion)
-			: content;
+	/**
+	 * The bytes a vendor file is served with at `version`, and their `ETag`, computed once per file and version.
+	 *
+	 * @remarks
+	 * The build output holds the graph version token of a browser-first import and relative imports of its own chunks.
+	 * Both are made to name `version`: the token is replaced, and a relative import of a file of the builds gets the
+	 * `g` query, so a file reached through a chunk is refused for a document of another graph as an entry is, and a
+	 * chunk never joins a document of an earlier graph with the bytes of a new one.
+	 */
+	private resolveServedOutput(url: string, source: string, version: string): ServedOutput {
+		const served = this.servedOutputs.get(url);
+		if (served && served.version === version && served.source === source) return served;
+		const content = this.nameGraphVersion(source, version);
+		const output = { source, version, content, etag: `"${contentHash(content, 16)}"` };
+		this.servedOutputs.set(url, output);
+		return output;
+	}
+
+	private nameGraphVersion(source: string, version: string): string {
+		const withToken = source.includes(GRAPH_VERSION_TOKEN)
+			? source.replaceAll(GRAPH_VERSION_TOKEN, version)
+			: source;
+		return withToken.replace(RELATIVE_VENDOR_IMPORT, (match, quote: string, file: string) =>
+			this.hasBuiltOutput(`/${RESOLVED_ASSETS_VENDORS_DIR}/${file}`)
+				? `${quote}./${file}?${GRAPH_VERSION_PARAM}=${version}${quote}`
+				: match,
+		);
 	}
 
 	private async findOutput(url: string): Promise<VendorOutputLookup> {

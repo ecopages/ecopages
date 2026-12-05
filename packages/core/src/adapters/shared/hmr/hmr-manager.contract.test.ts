@@ -509,7 +509,9 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 
 			const after = /src="([^"]*toolbar-fixture[^"]*)"/.exec(await page())?.[1];
 			assert.ok(after);
-			assert.notEqual(after, before);
+			assert.notEqual(new URL(after, 'http://localhost').pathname, new URL(before, 'http://localhost').pathname);
+			const persisted = path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json');
+			if (fs.existsSync(persisted)) assert.doesNotMatch(fs.readFileSync(persisted, 'utf8'), /toolbar-fixture/u);
 		});
 
 		test('drops a toolbar that fails after it built, without a build error on any page', async () => {

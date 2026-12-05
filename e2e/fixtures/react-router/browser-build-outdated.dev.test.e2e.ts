@@ -46,7 +46,7 @@ test('a document of an earlier vendor graph is refused every file of the new one
 			performance
 				.getEntriesByType('resource')
 				.map((entry) => entry.name)
-				.find((name) => name.includes('/assets/vendors/') && name.includes('g=')) ?? null,
+				.find((name) => /\/assets\/vendors\/(?!.*hmr-runtime)[^?]*\?.*g=/u.test(name)) ?? null,
 	);
 	expect(vendorUrl, 'the document loaded a vendor file stamped with its graph version').not.toBeNull();
 	const moduleUrl = new URL(
@@ -70,4 +70,34 @@ test('a document of an earlier vendor graph is refused every file of the new one
 	expect(refetched, 'a vendor file fetched after the commit by a response selected before it').toBe(409);
 	expect(await page.evaluate(() => '__evaluatedAfterMove' in window)).toBe(false);
 	expect(errors.filter((message) => /does not provide an export/u.test(message))).toEqual([]);
+});
+
+/**
+ * @remarks
+ * The HMR client is how a document learns that its graph moved. A document whose HMR client script is still on the
+ * wire when the graph commits would get the refusal for that script, never connect and never be told. The refusal of
+ * the HMR client's script is a script that reloads the document, so the document ends on the current graph without
+ * a manual reload.
+ */
+test('a document whose HMR client loads after a commit is reloaded onto the new graph', async ({ page, request }) => {
+	const before = /<meta name="eco-browser-build" content="([^"]+)"/u.exec(
+		await (await request.get('/identity/provider')).text(),
+	)?.[1];
+	expect(before).toBeTruthy();
+
+	const held = Promise.withResolvers<() => Promise<void>>();
+	await page.route(/\/assets\/vendors\/[^?]*hmr-runtime[^?]*\.js/u, async (route) => {
+		held.resolve(() => route.continue());
+	});
+	await page.goto('/identity/provider', { waitUntil: 'commit' });
+	const release = await held.promise;
+
+	await request.get('/identity');
+	const after = /<meta name="eco-browser-build" content="([^"]+)"/u.exec(
+		await (await request.get('/identity/provider')).text(),
+	)?.[1];
+	expect(after, 'the vendor graph moved while the HMR client script was held').not.toBe(before);
+	await release();
+
+	await expect.poll(() => readBrowserBuild(page), { timeout: 15_000 }).toBe(after);
 });

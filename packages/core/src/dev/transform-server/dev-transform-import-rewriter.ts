@@ -8,6 +8,7 @@ import {
 	resolveProjectModulePath,
 } from '../../plugins/tsconfig-import-resolver.ts';
 import { withGraphVersion } from '../../hmr/hmr-asset-paths.ts';
+import type { ModuleVersionUse } from '../../types/dev-transform-types.ts';
 import { resolveDevTransformModuleUrl } from './dev-transform-url.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import {
@@ -21,16 +22,23 @@ import {
 } from '../../build/worker-urls.ts';
 
 /**
- * The version of the module at `resolvedPath` that its URL names, or `undefined` for a module that does not exist.
+ * The version of the module at `resolvedPath`, in `variant`, that its URL names, or `undefined` for a module that does
+ * not exist.
  *
  * @remarks
- * `moduleVersion` is the module's output when the server has it, so the version reflects what its compile inlined
- * and not only its source: a Processor's data enters a module through a plugin and changes it while the source stays.
- * The source's hash is the version of a module the server has no output for.
+ * `moduleVersion` is what the server derives from the module's output and the outputs of what it imports, so the
+ * version reflects what a compile inlined and not only the source: a Processor's data enters a module through a
+ * plugin and changes it while the source stays. The source's hash is the version of a module the server has no
+ * output for.
  */
-export function resolveModuleUrlVersion(resolvedPath: string, moduleVersion?: ModuleVersion): string | undefined {
+export function resolveModuleUrlVersion(
+	resolvedPath: string,
+	variant: string | undefined,
+	moduleVersion?: ModuleVersion,
+): string | undefined {
 	return (
-		moduleVersion?.(resolvedPath) ?? (fileSystem.exists(resolvedPath) ? fileSystem.hash(resolvedPath) : undefined)
+		moduleVersion?.(resolvedPath, variant) ??
+		(fileSystem.exists(resolvedPath) ? fileSystem.hash(resolvedPath) : undefined)
 	);
 }
 
@@ -53,7 +61,7 @@ function resolveVersionedDevTransformModuleUrl(
 }
 
 /** The version of the module at an absolute path, or `undefined` to version it by its source hash. */
-export type ModuleVersion = (resolvedPath: string) => string | undefined;
+export type ModuleVersion = (resolvedPath: string, variant?: string) => string | undefined;
 
 type ImportEdit = {
 	start: number;
@@ -282,7 +290,7 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 	code: string;
 	dependencies: string[];
 	/** The version each project module the code imports was given, by path. */
-	moduleVersions: ReadonlyMap<string, string>;
+	moduleVersions: readonly ModuleVersionUse[];
 }> {
 	const normalizedSource = path.resolve(options.sourcePath);
 	const dependencies = new Set<string>();
@@ -293,10 +301,10 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 	);
 	for (const url of unbundledWorkers) appLogger.warn(formatUnbundledWorkerWarning(url, normalizedSource));
 
-	const moduleVersions = new Map<string, string>();
-	const moduleUrl = (resolvedPath: string) => {
-		const version = resolveModuleUrlVersion(resolvedPath, options.moduleVersion);
-		if (version !== undefined) moduleVersions.set(resolvedPath, version);
+	const moduleVersions: ModuleVersionUse[] = [];
+	const moduleUrl = (resolvedPath: string, variant?: string) => {
+		const version = resolveModuleUrlVersion(resolvedPath, variant, options.moduleVersion);
+		if (version !== undefined) moduleVersions.push({ path: resolvedPath, variant, version });
 		return withGraphVersion(
 			resolveVersionedDevTransformModuleUrl(options.srcDir, resolvedPath, options.extraModuleRoots, version),
 			options.graphVersion,
@@ -315,7 +323,7 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 			}
 			dependencies.add(target.path);
 			const variant = target.variant ? `&eco-variant=${target.variant}` : '';
-			return { specifier: `${moduleUrl(target.path)}${variant}`, commonJs: false };
+			return { specifier: `${moduleUrl(target.path, target.variant)}${variant}`, commonJs: false };
 		}),
 	);
 	for (const [index, { site }] of imports.entries()) {

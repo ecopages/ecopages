@@ -569,7 +569,7 @@ describe('ServerRequestPipeline endpoint files', () => {
 			isEnabled: () => true,
 			tryHandleDevClientRequest: async () => null,
 			injectDevClientRuntimes: (response: Response) =>
-				injectDevClientRuntimes(response, [], { browserBuildId: 'test.1' }),
+				injectDevClientRuntimes(response, [], { getBrowserBuildId: () => 'test.1' }),
 		} as unknown as NonNullable<typeof app.appConfig.appRuntime>['hmr'];
 
 		const get = await app.fetch('/notes/intro.html');

@@ -13,6 +13,7 @@ import {
 } from '../server/view-reference.ts';
 import { WORKER_CONSTRUCTOR_PATTERN, findWorkerUrls, isUnbundledWorkerUrl } from '../worker-urls.ts';
 import { fromRolldownModuleId } from './rolldown-module-id.ts';
+import { toSourceKey } from '../../utils/source-key.ts';
 import { publishedEcopagesPackageOf } from './ecopages-packages.ts';
 
 /** How one build emits the server graph that `ecopages start` runs. */
@@ -267,18 +268,24 @@ function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPl
 		entryGraph.has(importerPath) ||
 		compiledViewExtensions.some((extension) => source.endsWith(extension));
 	const relative = (file: string) => path.relative(options.appRoot, file);
-	const realAppRoot = realpathOf(options.appRoot);
-	const referenceFile = (id: string) =>
-		id.startsWith(VIEW_REFERENCE_PREFIX)
-			? path.resolve(realAppRoot, id.slice(VIEW_REFERENCE_PREFIX.length))
-			: undefined;
+	/**
+	 * The file of each View Reference module, by its id. The id names the view by its source key, so the module's
+	 * output file names no folder outside the app root, as a view of a linked package would by a relative path.
+	 */
+	const referenceFiles = new Map<string, string>();
+	const referenceId = (file: string) => {
+		const id = `${VIEW_REFERENCE_PREFIX}${toSourceKey(options.appRoot, file)}`;
+		referenceFiles.set(id, file);
+		return id;
+	};
+	const referenceFile = (id: string) => referenceFiles.get(id);
 	const recordViewImporter = (importerPath: string) => {
 		if (importsView.has(importerPath)) return;
 		importsView.add(importerPath);
 		if (!scanning) options.onEntryGraphViewImporter?.(importerPath);
 	};
 	const viewOwnerOf = (file: string) => {
-		if (isExemptFromViewReference(file, { entryPath, appRoot: options.appRoot })) return undefined;
+		if (isExemptFromViewReference(file, { entryPath })) return undefined;
 		const owner = findViewOwner(integrations, file);
 		return owner && isViewModule(file, fileSystem.readFileSync(file)) ? owner : undefined;
 	};
@@ -298,7 +305,7 @@ function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPl
 				if (!owner) return null;
 				if (inEntryGraph) recordViewImporter(importerPath);
 				const route = shared.get(importerPath);
-				if (inEntryGraph && !route) return `${VIEW_REFERENCE_PREFIX}${relative(file)}`;
+				if (inEntryGraph && !route) return referenceId(file);
 				if (inEntryGraph) options.onEntryGraphView?.(file);
 				if (!compilesPageModules.has(owner.name)) return null;
 				this.error(

@@ -1,4 +1,13 @@
-import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import {
+	mkdtempSync,
+	readFileSync,
+	readdirSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+	mkdirSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { rolldown, type RolldownPlugin } from 'rolldown';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -371,6 +380,62 @@ describe('createServerGraphPlugins', () => {
 		expect([...files.values()].some((source) => source.includes('createViewReference("views/latest.html"'))).toBe(
 			true,
 		);
+	});
+
+	it('turns a view of a linked package outside the app root into a View Reference named by its package', async () => {
+		const workspace = createRoot();
+		const root = path.join(workspace, 'app');
+		write(workspace, 'packages/ui/package.json', JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+		const view = write(
+			workspace,
+			'packages/ui/card.kita.tsx',
+			'export default function Card() { return "card"; }\n',
+		);
+		mkdirSync(path.join(root, 'node_modules/@acme'), { recursive: true });
+		symlinkSync(path.join(workspace, 'packages/ui'), path.join(root, 'node_modules/@acme/ui'), 'dir');
+		write(root, 'app.ts', "import Card from '@acme/ui/card.kita.tsx';\nexport default Card;\n");
+		const views: string[] = [];
+
+		const files = await buildGraph(
+			root,
+			{ app: path.join(root, 'app.ts') },
+			graphOptions(root, { onEntryGraphView: (file) => views.push(file) }),
+		);
+
+		expect(
+			[...files.values()].some((source) =>
+				source.includes('createViewReference("package:@acme/ui@1.0.0/card.kita.tsx", "kitajs")'),
+			),
+		).toBe(true);
+		expect([...files.keys()].filter((file) => file.includes('..') || file.includes(workspace.slice(1)))).toEqual(
+			[],
+		);
+		expect(views).toEqual([view]);
+	});
+
+	it('turns a view of a package installed in node_modules into a View Reference named by its package', async () => {
+		const root = createRoot();
+		write(root, 'node_modules/@acme/shop/package.json', JSON.stringify({ name: '@acme/shop', version: '2.0.0' }));
+		const view = write(
+			root,
+			'node_modules/@acme/shop/cart.kita.tsx',
+			'export default function Cart() { return "cart"; }\n',
+		);
+		write(root, 'app.ts', "import Cart from '@acme/shop/cart.kita.tsx';\nexport default Cart;\n");
+		const views: string[] = [];
+
+		const files = await buildGraph(
+			root,
+			{ app: path.join(root, 'app.ts') },
+			graphOptions(root, { onEntryGraphView: (file) => views.push(file) }),
+		);
+
+		expect(
+			[...files.values()].some((source) =>
+				source.includes('createViewReference("package:@acme/shop@2.0.0/cart.kita.tsx", "kitajs")'),
+			),
+		).toBe(true);
+		expect(views).toEqual([view]);
 	});
 
 	it('keeps an unchanged module on the same file when another module starts using more of its exports', async () => {

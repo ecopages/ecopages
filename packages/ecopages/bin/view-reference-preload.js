@@ -71,8 +71,8 @@ function resolveImportedPath(specifier, importer, appRoot) {
 }
 
 /** The Integration whose view this import is, or `undefined` when the file loads as itself. */
-function viewOwnerToRewrite(filePath, entryPath, appRoot) {
-	if (isExemptFromViewReference(filePath, { entryPath, appRoot })) {
+function viewOwnerToRewrite(filePath, entryPath) {
+	if (isExemptFromViewReference(filePath, { entryPath })) {
 		return undefined;
 	}
 	const owner = findViewOwner(integrations, filePath);
@@ -102,7 +102,7 @@ if (process.versions.bun) {
 			setup(builder) {
 				builder.onResolve({ filter: viewExtensionFilter(extensions) }, (args) => {
 					const filePath = resolveImportedPath(args.path, args.importer, appRoot);
-					const owner = filePath ? viewOwnerToRewrite(filePath, entryPath, appRoot) : undefined;
+					const owner = filePath ? viewOwnerToRewrite(filePath, entryPath) : undefined;
 					if (!owner) {
 						return undefined;
 					}
@@ -133,7 +133,7 @@ if (process.versions.bun) {
 				return nextLoad(url, context);
 			}
 
-			const owner = viewOwnerToRewrite(filePath, entryPath, appRoot);
+			const owner = viewOwnerToRewrite(filePath, entryPath);
 			if (!owner) {
 				return nextLoad(url, context);
 			}

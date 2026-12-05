@@ -36,70 +36,28 @@ export function collectViewIntegrations(
 
 const ECO_CONFIG_BASENAME = /^eco\.config(?:\.[cm]?[jt]sx?)?$/;
 
-/** True when a native import of this path must stay a real module. */
-export function isIgnoredViewPath(filePath: string): boolean {
-	return filePath.split('/').includes('node_modules');
-}
-
-function isInsideDir(filePath: string, dir: string): boolean {
-	const relative = path.relative(path.resolve(dir), path.resolve(filePath));
-	return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
-}
-
 /**
- * True when rewriting this file into a view reference would replace the server
- * entry, the app config, or a module the app module loader still needs.
+ * True when rewriting this file into a view reference would replace the server entry or the app config.
+ *
+ * @remarks
+ * Where the view lives does not matter: a view of a linked workspace package or of a package installed in
+ * `node_modules` is a View Reference named by its package key, as a view under the app root is named by its path
+ * there, so a package view renders the same way in development and from a build. A package the server graph keeps
+ * external is never compiled, so its files never reach this check.
  */
-export function isExemptFromViewReference(
-	filePath: string,
-	options: {
-		entryPath?: string;
-		importerPath?: string | null;
-		appRoot?: string;
-		requireAppImporter?: boolean;
-	} = {},
-): boolean {
-	if (isIgnoredViewPath(filePath)) {
-		return true;
-	}
-
+export function isExemptFromViewReference(filePath: string, options: { entryPath?: string } = {}): boolean {
 	const resolvedPath = path.resolve(filePath);
 	if (options.entryPath && resolvedPath === path.resolve(options.entryPath)) {
 		return true;
 	}
 
-	if (ECO_CONFIG_BASENAME.test(path.basename(resolvedPath))) {
-		return true;
-	}
-
-	if (options.appRoot && !isInsideDir(resolvedPath, options.appRoot)) {
-		return true;
-	}
-
-	if (!options.requireAppImporter) {
-		return false;
-	}
-
-	const importerPath = options.importerPath;
-	if (!importerPath) {
-		return true;
-	}
-
-	if (isIgnoredViewPath(importerPath)) {
-		return true;
-	}
-
-	const appRoot = options.appRoot;
-	return appRoot !== undefined && !isInsideDir(importerPath, appRoot);
+	return ECO_CONFIG_BASENAME.test(path.basename(resolvedPath));
 }
 
 export function findViewOwner(
 	integrations: readonly ViewIntegrationMatch[],
 	filePath: string,
 ): ViewIntegrationMatch | undefined {
-	if (isIgnoredViewPath(filePath)) {
-		return undefined;
-	}
 	return findIntegrationForFile(integrations, filePath);
 }
 

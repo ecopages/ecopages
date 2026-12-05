@@ -1,7 +1,6 @@
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
-import type { EcopagesApp } from '../adapters/node/create-app.ts';
 
 /**
  * The emitted server graph an app runs from, as the graph records it about itself.
@@ -80,21 +79,6 @@ export function takePreparedServerGraphApp(dir: string): EcoPagesAppConfig | und
 	const appConfig = peekPreparedServerGraphApp(dir);
 	preparedApps.delete(graphKey(dir));
 	return appConfig;
-}
-
-/** The app each prepared graph's `createApp` created, by real graph directory, for `startDevServer` to return. */
-const createdApps = new Map<string, EcopagesApp>();
-
-/** Records the app the graph in `dir` created from the app prepared for it. */
-export function recordServerGraphApp(dir: string, app: EcopagesApp): void {
-	createdApps.set(graphKey(dir), app);
-}
-
-/** Takes the app the graph in `dir` created, or `undefined` when it created none. */
-export function takeServerGraphApp(dir: string): EcopagesApp | undefined {
-	const app = createdApps.get(graphKey(dir));
-	createdApps.delete(graphKey(dir));
-	return app;
 }
 
 /** The output folders an app builds into, relative to its `rootDir`. */

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import path from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, it, onTestFinished, vi } from 'vitest';
 import { fileSystem } from '@ecopages/file-system';
-import { isPagesUnifiedGraphPage } from '../../../packages/core/src/build/cache/pages-unified-graph-build';
+import { isRolldownServerModuleEntry } from '../../../packages/core/src/build/cache/server-module-entries';
 import { appLogger } from '../../../packages/core/src/global/app-logger';
 import { resetRolldownBuildInvocationCounts } from '../../../packages/core/src/build/rolldown/rolldown-build-invocation-metrics';
 import { KITCHEN_SINK_REPRESENTATIVE_PAGES, loadKitchenSinkConfig } from './lib/kitchen-sink-fixture';
@@ -123,7 +123,7 @@ describe('kitchen-sink static export from the server-modules map', () => {
 		const appConfig = await loadKitchenSinkConfig();
 
 		for (const pagePath of Object.values(KITCHEN_SINK_REPRESENTATIVE_PAGES)) {
-			assert.equal(isPagesUnifiedGraphPage(pagePath, appConfig), true, pagePath);
+			assert.equal(isRolldownServerModuleEntry(pagePath, appConfig), true, pagePath);
 		}
 	});
 

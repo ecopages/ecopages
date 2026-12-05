@@ -33,8 +33,6 @@ export async function attachDevServerGraph(appConfig: EcoPagesAppConfig): Promis
 	const graph = new DevServerGraph(appConfig, {
 		outdir,
 		serverEntryPath: entry,
-		restart: () => {},
-		startedAt: Date.now(),
 		sourceConfig: path.join(appConfig.rootDir, 'eco.config.ts'),
 	});
 	await graph.start();

@@ -60,10 +60,16 @@ export class PageModuleLoaderService {
 		this.appConfig = appConfig;
 	}
 
+	/**
+	 * @remarks
+	 * An `HttpError` of the load passes unchanged, so its status answers the request: the dev server graph answers 503
+	 * while it restarts.
+	 */
 	async importPageFile(file: string): Promise<EcoPageFile> {
 		try {
 			return await requireAppRuntime(this.appConfig).moduleLoader.importModule<EcoPageFile>(file);
 		} catch (error) {
+			if (error instanceof HttpError) throw error;
 			invariant(false, `Error importing page file: ${error}`, { cause: error });
 		}
 	}

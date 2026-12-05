@@ -21,10 +21,11 @@ export interface AppModuleLoaderContract {
  * Imports the app's server modules: Pages, Layouts, Endpoints, views and `ssr: true` scripts.
  *
  * @remarks
- * Production imports the module `ecopages build` emitted (`server-modules.json`). `ecopages dev` imports the module
- * its dev server graph emitted (`AppRuntime.devServerGraph`), which `startDevServer()` prepares for a host that embeds
- * dev. A Page whose Integration compiles its own modules (`compilePageModule`) is compiled in process outside
- * production. Nothing else compiles a server module, so a process with neither fails, naming both ways to run dev.
+ * Production imports the module `ecopages build` emitted (`server-modules.json`), and fails, naming `ecopages build`,
+ * for a module no build emitted: an app run from source without a build answers its inline handlers only.
+ * `ecopages dev` imports the module its dev server graph emitted (`AppRuntime.devServerGraph`). A Page whose
+ * Integration compiles its own modules (`compilePageModule`) is compiled in process in development. Nothing else
+ * compiles a server module, so a development process without the graph fails, naming the commands that run one.
  */
 export class AppModuleLoader implements AppModuleLoaderContract {
 	private readonly appConfig: EcoPagesAppConfig;
@@ -35,9 +36,7 @@ export class AppModuleLoader implements AppModuleLoaderContract {
 
 	async importModule<T = unknown>(filePath: string): Promise<T> {
 		const runtime = requireAppRuntime(this.appConfig);
-		if (isProductionRuntime() && loadProductionServerModules(this.appConfig)) {
-			return await this.importFromProductionManifest<T>(filePath);
-		}
+		if (isProductionRuntime()) return await this.importFromProductionManifest<T>(filePath);
 		const owner = findIntegrationForFile(this.appConfig.integrations, filePath);
 		if (owner?.compilePageModule) {
 			recordPageModuleLoad(runtime.requestPipelineMetrics, 'host-loader');
@@ -45,7 +44,7 @@ export class AppModuleLoader implements AppModuleLoaderContract {
 		}
 		if (!runtime.devServerGraph) {
 			throw new Error(
-				`${this.relative(filePath)} can only load from a server graph: run the app with ecopages dev, ecopages build or ecopages start, or embed dev with startDevServer() from @ecopages/core/dev-server.`,
+				`${this.relative(filePath)} can only load from a server graph: run the app with ecopages dev, or with ecopages build, then ecopages start.`,
 			);
 		}
 		const loaded = await runtime.devServerGraph.importModule<T>(filePath);

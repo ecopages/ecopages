@@ -1,5 +1,7 @@
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import type { Server as NodeHttpServer } from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { describe, expect, it, vi } from 'vitest';
@@ -16,34 +18,116 @@ import { parseCliArgs } from '../utils/parse-cli-args.ts';
 import { attachDevServerGraph } from '../build/server/dev-server-graph.test-helpers.ts';
 
 describe('createApp', () => {
-	it('creates the Node host for an app ecopages build emitted', async () => {
-		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
-		requireAppRuntime(appConfig).productionServerModules = { outdir: '/test/project/dist/server', modules: {} };
-		await using app = await createApp({ appConfig });
+	it('creates the Node host', async () => {
+		await using app = await createApp({ appConfig: {} as never });
 		expect(app).toBeInstanceOf(EcopagesApp);
 		expect(typeof app.fetch).toBe('function');
 	});
 
-	it('fails a development app outside a dev server graph, naming ecopages dev and startDevServer', async () => {
+	it('answers an inline handler through app.fetch() on a checkout no ecopages build ran in', async () => {
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-unbuilt-')));
+		try {
+			await using app = await createApp({ userConfig: { rootDir } });
+			app.get('/api/health', () => Response.json({ ok: true }));
+
+			const response = await app.fetch(new Request('http://localhost:3000/api/health'));
+
+			expect(response.status).toBe(200);
+			expect(await response.json()).toEqual({ ok: true });
+		} finally {
+			fs.rmSync(rootDir, { recursive: true, force: true });
+		}
+	});
+
+	it('serves a static build from source in preview serve-only mode, with no dist/server', async () => {
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-serve-only-static-')));
+		fs.mkdirSync(path.join(rootDir, 'dist/client'), { recursive: true });
+		fs.writeFileSync(path.join(rootDir, 'dist/client/index.html'), '<h1>Static</h1>');
+		const port = await getAvailablePort();
+		const previousArgv = [...process.argv];
+		process.argv = [
+			...previousArgv,
+			'--preview',
+			'--serve-only',
+			'--hostname',
+			'127.0.0.1',
+			'--port',
+			String(port),
+		];
+		try {
+			await using app = await createApp({ userConfig: { rootDir } });
+			let origin: string | undefined;
+			await app.start(({ origin: listening }) => {
+				origin = listening;
+			});
+			assert.ok(origin);
+
+			const response = await fetch(`${origin}/`);
+
+			expect(response.status).toBe(200);
+			expect(await response.text()).toContain('<h1>Static</h1>');
+		} finally {
+			process.argv = previousArgv;
+			fs.rmSync(rootDir, { recursive: true, force: true });
+		}
+	});
+
+	it.each([
+		['--build', 'a clean checkout', false],
+		['--build', 'a stale dist/server', true],
+		['--preview', 'a clean checkout', false],
+		['--preview', 'a stale dist/server', true],
+	])('runs %s from source on %s from the current Pages', { timeout: 60_000 }, async (command, _case, stale) => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-source-build-')));
+		fs.mkdirSync(path.join(rootDir, 'src/pages'), { recursive: true });
+		fs.writeFileSync(path.join(rootDir, 'src/pages/index.html'), '<h1>Current</h1>');
+		if (stale) {
+			fs.mkdirSync(path.join(rootDir, 'dist/server'), { recursive: true });
+			fs.writeFileSync(path.join(rootDir, 'dist/server/stale.mjs'), "export default () => '<h1>Stale</h1>';\n");
+			fs.writeFileSync(
+				path.join(rootDir, 'dist/server/server-modules.json'),
+				JSON.stringify({ modules: { 'src/pages/index.html': 'stale.mjs' } }),
+			);
+		}
+		const previousArgv = [...process.argv];
+		process.argv = [
+			...previousArgv,
+			command,
+			'--hostname',
+			'127.0.0.1',
+			'--port',
+			String(await getAvailablePort()),
+		];
+		try {
+			await using app = await createApp({ userConfig: { rootDir } });
+			let origin: string | undefined;
+			await app.start(({ origin: listening }) => {
+				origin = listening;
+			});
+
+			expect(fs.readFileSync(path.join(rootDir, 'dist/client/index.html'), 'utf8')).toContain('<h1>Current</h1>');
+			expect(fs.existsSync(path.join(rootDir, 'dist/server'))).toBe(false);
+			if (command === '--preview') {
+				assert.ok(origin);
+				expect(await (await fetch(`${origin}/`)).text()).toContain('<h1>Current</h1>');
+			}
+		} finally {
+			process.argv = previousArgv;
+			vi.unstubAllEnvs();
+			fs.rmSync(rootDir, { recursive: true, force: true });
+		}
+	});
+
+	it('fails a development app outside a dev server graph, naming ecopages dev', async () => {
 		const previousArgv = [...process.argv];
 		process.argv = [...previousArgv, '--dev'];
 		try {
 			await expect(createApp({ userConfig: { rootDir: path.cwd() } })).rejects.toThrow(
-				'Development runs from the dev server graph, which builds the server modules: run ecopages dev, or start the dev server in your own process with startDevServer() from @ecopages/core/dev-server.',
+				'Development runs from the dev server graph, which builds the server modules: run ecopages dev.',
 			);
 		} finally {
 			process.argv = previousArgv;
-		}
-	});
-
-	it('fails a production app that no ecopages build emitted, naming ecopages build', async () => {
-		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-unbuilt-')));
-		try {
-			await expect(createApp({ userConfig: { rootDir } })).rejects.toThrow(
-				'Production runs from the server graph ecopages build emits, and dist/server holds none: run ecopages build, then ecopages start or ecopages preview.',
-			);
-		} finally {
-			fs.rmSync(rootDir, { recursive: true, force: true });
 		}
 	});
 
@@ -158,3 +242,15 @@ describe('createApp', () => {
 		}
 	});
 });
+
+async function getAvailablePort(): Promise<number> {
+	const server = net.createServer();
+	await new Promise<void>((resolve, reject) => {
+		server.once('error', reject);
+		server.listen(0, '127.0.0.1', () => resolve());
+	});
+	const address = server.address();
+	await new Promise<void>((resolve) => server.close(() => resolve()));
+	if (!address || typeof address === 'string') throw new Error('Expected an available TCP port');
+	return address.port;
+}

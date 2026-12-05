@@ -384,6 +384,23 @@ describe('PageModuleLoaderService', () => {
 		expect(((failure as Error).cause as Error).stack).toContain('Error: x');
 	});
 
+	it('keeps an HttpError of the module load, such as the 503 of a restarting dev server', async () => {
+		const restarting = new HttpError(503, 'The dev server is restarting; reload the page.');
+		const service = new PageModuleLoaderService({
+			...appConfig,
+			appRuntime: {
+				origin: 'http://localhost:3000',
+				moduleLoader: {
+					async importModule(): Promise<never> {
+						throw restarting;
+					},
+				} satisfies AppModuleLoaderContract,
+			},
+		} as unknown as EcoPagesAppConfig);
+
+		await expect(service.importPageFile('/app/src/pages/index.tsx')).rejects.toBe(restarting);
+	});
+
 	it('should reuse a preloaded page module without importing again', async () => {
 		const calls: Array<unknown> = [];
 		const expectedModule = {

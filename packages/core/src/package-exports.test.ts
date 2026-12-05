@@ -18,7 +18,6 @@ describe('@ecopages/core package exports', () => {
 				'./config/write-types',
 				'./create-app',
 				'./declarations',
-				'./dev-server',
 				'./env',
 				'./errors',
 				'./global-injector-bootstrap',
@@ -39,6 +38,10 @@ describe('@ecopages/core package exports', () => {
 		expect(integration.AssetFactory).not.toHaveProperty('createContentScript');
 		expect(integration.AssetFactory).not.toHaveProperty('createInlineContentScript');
 		expect(integration.AssetFactory).toHaveProperty('createInlineScript');
+	});
+
+	it('publishes no way to run dev outside ecopages dev', () => {
+		expect(corePackage.exports).not.toHaveProperty('./dev-server');
 	});
 
 	it('no longer exports the module loading of the per-route dev builds', async () => {

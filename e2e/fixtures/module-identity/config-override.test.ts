@@ -449,29 +449,24 @@ describe('a programmatic host outside the ecopages CLI', () => {
 	});
 
 	it.each(runtimes)(
-		'serves the app a host starts with startDevServer(), on %s',
+		'answers the inline handler of an app built from createApp({ userConfig }) with no build, on %s',
 		{ timeout: 90_000 },
 		async (runtime) => {
 			const appDir = copyFixtureApp(import.meta.dirname);
 			appDirs.push(appDir);
+			rmSync(path.join(appDir, 'eco.config.ts'));
 			const port = await reservePort();
-			writeFileSync(
-				path.join(appDir, 'host-app.ts'),
-				[
-					"import { createApp } from '@ecopages/core/create-app';",
-					'',
-					'const app = await createApp();',
-					"app.get('/host', ({ response }) => response.json({ host: true }));",
-					'await app.start();',
-					'',
-				].join('\n'),
-			);
 			writeFileSync(
 				path.join(appDir, 'host.ts'),
 				[
-					"import { startDevServer } from '@ecopages/core/dev-server';",
+					"import { createApp } from '@ecopages/core/create-app';",
+					"import { kitajsPlugin } from '@ecopages/kitajs';",
 					'',
-					"await startDevServer({ entry: 'host-app.ts' });",
+					'const app = await createApp({',
+					`\tuserConfig: { rootDir: import.meta.dirname, baseUrl: 'http://127.0.0.1:${port}', integrations: [kitajsPlugin()] },`,
+					'});',
+					"app.get('/host', ({ response }) => response.json({ host: true }));",
+					'await app.start();',
 					'',
 				].join('\n'),
 			);

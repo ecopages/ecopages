@@ -112,13 +112,3 @@ export function parseCliArgs(): ReturnParseCliArgs {
 	setRuntimeModeForCliCommand(parsed.dev);
 	return parsed;
 }
-
-/**
- * {@link parseCliArgs} for an app that runs from a dev server graph: the command is dev whatever its mode flags,
- * since the graph exists only for development, as under `startDevServer()`, whose process has no `--dev`.
- */
-export function parseDevServerCliArgs(): ReturnParseCliArgs {
-	const parsed = resolveEntryCommand(getRuntimeArgv(), { strict: true });
-	setRuntimeModeForCliCommand(true);
-	return { ...parsed, dev: true, start: false, build: false, preview: false };
-}

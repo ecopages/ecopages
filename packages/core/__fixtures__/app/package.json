@@ -4,10 +4,10 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"start": "bun run app.ts",
-		"dev": "bun run dev.ts",
-		"build": "bun run app.ts --build",
-		"preview": "bun run app.ts --preview"
+		"start": "ecopages start",
+		"dev": "ecopages dev",
+		"build": "ecopages build",
+		"preview": "ecopages preview"
 	},
 	"devDependencies": {
 		"@ecopages/core": "workspace:*",

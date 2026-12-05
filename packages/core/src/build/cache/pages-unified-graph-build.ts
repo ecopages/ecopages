@@ -29,7 +29,6 @@ import { contentHash } from '../../utils/content-hash.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
 import {
 	type ProductionServerModulesManifest,
-	loadProductionServerModules,
 	writeProductionServerModulesManifest,
 } from '../server/server-modules-manifest.ts';
 import { getServerBundleOutputPaths } from '../server-bundle-deploy-manifest.ts';
@@ -46,16 +45,6 @@ import {
  */
 export function shouldBuildPagesUnifiedGraph(): boolean {
 	return isProductionRuntime();
-}
-
-/**
- * @remarks
- * Pages of an Integration that compiles its own modules (`compilePageModule`), such as
- * HTML Pages, are not bundled, so they stay out of the Rolldown graph.
- */
-export function isPagesUnifiedGraphPage(filePath: string, appConfig: EcoPagesAppConfig): boolean {
-	const owner = findIntegrationForFile(appConfig.integrations, path.normalize(filePath));
-	return owner !== undefined && !owner.compilePageModule;
 }
 
 /**
@@ -555,32 +544,4 @@ export async function emitProductionServerModules(options: {
 
 	appLogger.debug(`Emitted ${Object.keys(modules).length} production server modules`);
 	return manifest;
-}
-
-/**
- * Imports the emitted module for `filePath` from the production server-modules map.
- *
- * @remarks
- * Resolves `undefined` when no map was emitted or it does not list the file.
- */
-export async function importPagesUnifiedGraphModule<T>(
-	appConfig: EcoPagesAppConfig,
-	filePath: string,
-): Promise<T | undefined> {
-	const manifest = loadProductionServerModules(appConfig);
-	if (!manifest) {
-		return undefined;
-	}
-
-	const sourceKey = toRootRelativePath(appConfig.rootDir, filePath);
-	const relativePath = manifest.modules[sourceKey];
-	if (!relativePath) {
-		return undefined;
-	}
-	const outputPath = path.join(manifest.outdir, relativePath);
-	if (!fileSystem.exists(outputPath)) {
-		return undefined;
-	}
-
-	return importEmittedServerModule<T>(appConfig, filePath, outputPath);
 }

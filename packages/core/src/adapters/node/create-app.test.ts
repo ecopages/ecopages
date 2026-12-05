@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import type { Server as NodeHttpServer } from 'node:http';
 import { createMiddleware } from '../../middleware/create-middleware.ts';
-import { describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { z } from 'zod';
 import { DevServerGraph } from '../../build/server/dev-server-graph.ts';
+import { ECOPAGES_DEV_RESTART_EXIT_CODE } from '../../dev/development-restart.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import type {
@@ -548,15 +549,16 @@ describe('EcopagesApp startup', () => {
 	});
 });
 
-/** An app in development that runs from a dev server graph, whose `restart` records each restart. */
+/**
+ * An app in development that runs from a dev server graph. `restart` records each exit for a restart, which does not
+ * end the test process.
+ */
 function createDevelopmentTestApp(stop: () => Promise<void>) {
-	const restart = vi.fn<(reason: string) => void>();
+	const restart = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
 	const graph = new DevServerGraph({} as EcoPagesAppConfig, {
 		outdir: '/app/.eco/server-graph/test',
 		serverEntryPath: '/app/app.ts',
 		sourceConfig: '/app/eco.config.ts',
-		restart,
-		startedAt: 0,
 	});
 	let reportChange: ((changedFile: string) => Promise<void>) | undefined;
 	const createdAdapters = vi.fn();
@@ -590,6 +592,10 @@ function createDevelopmentTestApp(stop: () => Promise<void>) {
 }
 
 describe('EcopagesApp development restart', () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
 	it('restarts the dev server once for a change the watcher reports twice', async () => {
 		const { app, restart, reportChange } = createDevelopmentTestApp(async () => {});
 		await app.start();
@@ -597,7 +603,7 @@ describe('EcopagesApp development restart', () => {
 		await reportChange('/app/app.ts');
 		await reportChange('/app/app.ts');
 
-		await vi.waitFor(() => expect(restart).toHaveBeenCalledWith('/app/app.ts changed'));
+		await vi.waitFor(() => expect(restart).toHaveBeenCalledWith(ECOPAGES_DEV_RESTART_EXIT_CODE));
 		expect(restart).toHaveBeenCalledOnce();
 	});
 
@@ -628,7 +634,7 @@ describe('EcopagesApp development restart', () => {
 			await app.start();
 			await reportChange('/src/lib/posts.ts');
 
-			await vi.waitFor(() => expect(restart).toHaveBeenCalledWith('/src/lib/posts.ts changed'));
+			await vi.waitFor(() => expect(restart).toHaveBeenCalledWith(ECOPAGES_DEV_RESTART_EXIT_CODE));
 			expect(
 				logged.some(
 					(argument) =>

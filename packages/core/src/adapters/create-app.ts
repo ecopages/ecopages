@@ -2,18 +2,15 @@ import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import { loadEcoPagesConfig, loadEcoPagesConfigFromServerBundle } from '../config/load-eco-config.ts';
 import type { EcoPagesUserConfig } from '../config/user-config-types.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
-import { parseCliArgs, parseDevServerCliArgs } from '../utils/parse-cli-args.ts';
+import { parseCliArgs } from '../utils/parse-cli-args.ts';
 import {
 	assertServerGraphDirectories,
 	serverGraphAt,
-	recordServerGraphApp,
 	takePreparedServerGraphApp,
 	type ServerGraph,
 	type ServerGraphLocation,
 } from '../deployment/server-graph.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
-import { getServerBundleOutputPaths } from '../build/server-bundle-deploy-manifest.ts';
-import { loadProductionServerModules } from '../build/server/server-modules-manifest.ts';
 import {
 	createConfigFileMismatchError,
 	createInlineConfigUnderCliError,
@@ -104,8 +101,9 @@ async function resolveAppConfig(
  *
  * Under every `ecopages` command `app.ts` runs from its server graph, whose build binds this call to
  * {@link createAppFromServerGraph}, so this function itself runs only from source. There it fails in development,
- * which runs from the dev server graph (`ecopages dev`, or `startDevServer()`), and in production unless
- * the server modules `ecopages build` emits are in `dist/server`: production never compiles a module on request.
+ * which runs from the dev server graph `ecopages dev` builds. In production its inline handlers answer at once, and a
+ * route that loads a Page or a handler module needs the server modules `ecopages build` emits into `dist/server`:
+ * production never compiles a module on request.
  *
  * @example Default usage in `app.ts`
  * ```typescript
@@ -121,8 +119,8 @@ async function resolveAppConfig(
  * const app = await createApp({ configFile: 'eco.custom.config.ts' });
  * ```
  *
- * @example In a test whose app's server modules were emitted, with inline user config (the CLI builds from the
- * config file, so `userConfig` fails under every `ecopages` command)
+ * @example In tests or a host outside the ecopages CLI, with inline user config (the CLI builds from the config
+ * file, so `userConfig` fails under every `ecopages` command)
  * ```typescript
  * const app = await createApp({
  *   userConfig: {
@@ -137,13 +135,7 @@ export async function createApp(options: EcopagesAppOptions = {}): Promise<Ecopa
 	const appConfig = await resolveAppConfig(options, undefined);
 	if (cliArgs.dev && !requireAppRuntime(appConfig).devServerGraph) {
 		throw new Error(
-			'Development runs from the dev server graph, which builds the server modules: run ecopages dev, or start the dev server in your own process with startDevServer() from @ecopages/core/dev-server.',
-		);
-	}
-	if (!cliArgs.dev && !loadProductionServerModules(appConfig)) {
-		const serverOutdir = path.relative(appConfig.rootDir, getServerBundleOutputPaths(appConfig).serverOutdir);
-		throw new Error(
-			`Production runs from the server graph ecopages build emits, and ${serverOutdir} holds none: run ecopages build, then ecopages start or ecopages preview.`,
+			'Development runs from the dev server graph, which builds the server modules: run ecopages dev.',
 		);
 	}
 	return createNodeApp({ appConfig, serverOptions: options.serverOptions, cliArgs });
@@ -158,8 +150,8 @@ export async function createApp(options: EcopagesAppOptions = {}): Promise<Ecopa
  * runtime, where the build and the server read it. When `ecopages build` prepared the app for this graph in the same
  * process (`prepareServerGraphEntry`), the app is that one: its config was loaded and its Processors set up once. An
  * `appConfig` passed then must build into the folders the config file sets ({@link assertServerGraphDirectories}).
- * The same holds for the dev server graph `ecopages dev` or `startDevServer()` prepared, and that app runs in
- * development whatever the command line says; `startDevServer()` takes the app it creates.
+ * Under `ecopages dev` the app must be the prepared one, which holds the dev server graph: an `appConfig` passed
+ * then fails unless it is that config.
  */
 export async function createAppFromServerGraph(
 	location: ServerGraphLocation,
@@ -170,16 +162,25 @@ export async function createAppFromServerGraph(
 	if (prepared && !options.appConfig) assertCliConfigChoice(options, ownGraph);
 	if (prepared && options.appConfig && options.appConfig !== prepared) {
 		assertServerGraphDirectories('createApp({ appConfig })', prepared, options.appConfig, ownGraph.sourceConfig);
+		assertDevServerGraphKept(prepared);
 	}
 	const appConfig = options.appConfig ?? prepared ?? (await resolveAppConfig(options, ownGraph));
-	const runtime = requireAppRuntime(appConfig);
-	runtime.serverGraph ??= ownGraph;
-	const app = createNodeApp({
+	requireAppRuntime(appConfig).serverGraph ??= ownGraph;
+	return createNodeApp({
 		appConfig,
 		serverOptions: options.serverOptions,
-		cliArgs: runtime.devServerGraph ? parseDevServerCliArgs() : parseCliArgs(),
+		cliArgs: parseCliArgs(),
 		serverBundleDir: ownGraph.dir,
 	});
-	if (prepared) recordServerGraphApp(ownGraph.dir, app);
-	return app;
+}
+
+/**
+ * Fails when `createApp({ appConfig })` passes a config other than the one `ecopages dev` prepared: the dev server
+ * graph that loads the app's modules is held by the prepared config's runtime, so the app would load none.
+ */
+function assertDevServerGraphKept(prepared: EcoPagesAppConfig): void {
+	if (!requireAppRuntime(prepared).devServerGraph) return;
+	throw new Error(
+		'createApp({ appConfig }) under ecopages dev must not pass a config of its own: ecopages dev loads eco.config.ts and builds the dev server graph for that config before app.ts runs. Call createApp() without appConfig, and set options in eco.config.ts.',
+	);
 }

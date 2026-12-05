@@ -96,7 +96,7 @@ export class DevSession {
 			hmrManager: this.hmrManager,
 			bridge: this.bridge,
 			onRestartRequest: this.options.onDevelopmentRestart,
-			changesSince: runtime.devServerGraph?.startedAt,
+			changesSince: performance.timeOrigin,
 		});
 		await startDevWarmup({ appConfig });
 		await this.warmupBrowserGraphWhileWatching(this.watcher);
@@ -131,9 +131,8 @@ export class DevSession {
 	 *
 	 * The subscription starts with the crawl so an edit made during it is seen: the edit drops the module's reading,
 	 * and the next crawl that reaches it reads it again. The watcher also reports every file its initial index finds
-	 * modified since its dev server graph started (`changesSince`), so an edit saved before the index reached the file
-	 * is not lost; a dev server that restarts in its process starts a new graph, so an edit already applied is not
-	 * reported again. Both settle before either error is thrown, so a failure leaves no rejection unhandled.
+	 * modified since this process started (`changesSince`), so an edit saved before the index reached the file is not
+	 * lost. Both settle before either error is thrown, so a failure leaves no rejection unhandled.
 	 */
 	private async warmupBrowserGraphWhileWatching(watcher: ProjectWatcher): Promise<void> {
 		const settled = await Promise.allSettled([

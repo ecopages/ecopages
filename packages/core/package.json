@@ -135,11 +135,6 @@
 			"types": "./src/errors/index.ts",
 			"default": "./src/errors/index.ts"
 		},
-		"./dev-server": {
-			"import": "./src/adapters/dev-server.ts",
-			"types": "./src/adapters/dev-server.ts",
-			"default": "./src/adapters/dev-server.ts"
-		},
 		"./server-graph": {
 			"import": "./src/adapters/shared/runtime/server-graph-command.ts",
 			"types": "./src/adapters/shared/runtime/server-graph-command.ts",

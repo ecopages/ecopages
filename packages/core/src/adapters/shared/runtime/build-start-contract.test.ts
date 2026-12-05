@@ -13,7 +13,6 @@ import {
 } from '../../../build/server-bundle-deploy-manifest.ts';
 import { EMITTED_ECO_CONFIG_FILENAME, resolveEcoConfigPath } from '../../../config/resolve-eco-config-path.ts';
 import { loadEcoPagesConfig } from '../../../config/load-eco-config.ts';
-import { importPagesUnifiedGraphModule } from '../../../build/cache/pages-unified-graph-build.ts';
 import { SERVER_BUNDLE_FILENAME } from '../../../utils/resolve-entry-file.ts';
 import { ServerStaticBuilder } from './server-static-builder.ts';
 import type { RouteRegistry } from '../../../router/server/route-registry.ts';
@@ -135,8 +134,7 @@ describe('build → start contract', () => {
 		);
 		const { serverOutdir, manifestPath } = getServerBundleOutputPaths(appConfig);
 		const runtime = requireAppRuntime(appConfig);
-		const loadPage = () =>
-			importPagesUnifiedGraphModule<{ default: unknown; moduleDir: string }>(appConfig, pagePath);
+		const loadPage = () => runtime.moduleLoader.importModule<{ default: unknown; moduleDir: string }>(pagePath);
 		const loadedPages: Array<NonNullable<Awaited<ReturnType<typeof loadPage>>>> = [];
 		const builder = new ServerStaticBuilder({
 			appConfig,
@@ -153,7 +151,7 @@ describe('build → start contract', () => {
 			routeRendererFactory: {
 				getPageRenderer: () => ({
 					loadPageModule: async () => {
-						assert.ok(await importPagesUnifiedGraphModule(appConfig, viewPath));
+						assert.ok(await runtime.moduleLoader.importModule(viewPath));
 						assert.equal(fileSystem.exists(manifestPath), false);
 						const loadedPage = await loadPage();
 						assert.ok(loadedPage);

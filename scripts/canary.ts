@@ -339,7 +339,10 @@ function readFixedGroup(repoRoot: string): string[] {
 	return (config.fixed ?? []).flat();
 }
 
-async function checkCommand(repoRoot: string): Promise<void> {
+/**
+ * Fails unless the versioned, built checkout in `repoRoot` is safe to publish under the canary tag.
+ */
+export async function checkCommand(repoRoot: string): Promise<void> {
 	const packages = (await readPackages(repoRoot)).map(({ package: pkg }) => pkg);
 	const problems = [
 		...findCanaryProblems(packages, readFixedGroup(repoRoot)),
@@ -364,7 +367,7 @@ async function checkCommand(repoRoot: string): Promise<void> {
  * publish` runs against {@link fakePnpmSource}, and the real `pnpm publish` and `npm publish` run with `--dry-run`. `changeset version` calls the GitHub API
  * for the changelog, so `GITHUB_TOKEN` must be set (`GITHUB_TOKEN=$(gh auth token)` works locally).
  */
-async function dryRunCommand(repoRoot: string): Promise<void> {
+export async function dryRunCommand(repoRoot: string): Promise<void> {
 	if (!process.env.GITHUB_TOKEN) {
 		throw new Error('Set GITHUB_TOKEN: changeset version reads pull request links from the GitHub API.');
 	}
@@ -449,23 +452,5 @@ async function dryRunCommand(repoRoot: string): Promise<void> {
 		rmSync(scratch, { recursive: true, force: true });
 		run('git', ['restore', '--staged', '--worktree', '--source=HEAD', '--', '.'], { cwd: repoRoot });
 		run('git', ['clean', '-fdq', '--', 'packages', '.changeset'], { cwd: repoRoot });
-	}
-}
-
-if (import.meta.main) {
-	const repoRoot = path.resolve(import.meta.dirname, '..');
-	const command = process.argv[2];
-
-	try {
-		if (command === 'check') {
-			await checkCommand(repoRoot);
-		} else if (command === 'dry-run') {
-			await dryRunCommand(repoRoot);
-		} else {
-			throw new Error('Usage: node scripts/canary.ts <check|dry-run>');
-		}
-	} catch (error) {
-		console.error(error instanceof Error ? error.message : error);
-		process.exitCode = 1;
 	}
 }

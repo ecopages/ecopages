@@ -227,6 +227,13 @@ function snapshotWorkspace(changesets: Record<string, string>) {
 	git('commit', '-q', '-m', 'fixture');
 	const commit = git('rev-parse', '--short=7', 'HEAD').trim();
 
+	const run = (command: string, args: string[]) =>
+		execFileSync(command, args, {
+			cwd: dir,
+			encoding: 'utf8',
+			env: cleanGitEnv,
+			stdio: ['ignore', 'pipe', 'pipe'],
+		});
 	const changeset = (...args: string[]) =>
 		execFileSync('node', [path.join(repoRoot, 'node_modules/@changesets/cli/bin.js'), ...args], {
 			cwd: dir,
@@ -237,7 +244,7 @@ function snapshotWorkspace(changesets: Record<string, string>) {
 	const versionOf = (pkg: string) =>
 		JSON.parse(readFileSync(path.join(dir, 'packages', pkg, 'package.json'), 'utf8')).version;
 
-	return { changeset, commit, versionOf };
+	return { changeset, commit, run, versionOf };
 }
 
 test('changeset version --snapshot canary moves the whole fixed group to one calculated canary version', () => {
@@ -272,13 +279,32 @@ test('an empty changeset versions nothing, which the workflow reports as a skip'
 	assert.equal(versionOf('b'), '0.10.2');
 });
 
+test('canary-cli check exits non-zero and says why when the checkout was not versioned as a canary', () => {
+	const { run } = snapshotWorkspace({});
+
+	assert.throws(
+		() => run('node', [path.join(repoRoot, 'scripts/canary-cli.ts'), 'check']),
+		(error: { status?: number; stderr?: string }) =>
+			error.status === 1 && /Refusing to publish a canary/.test(error.stderr ?? ''),
+	);
+});
+
+test('canary-cli refuses an unknown command', () => {
+	const { run } = snapshotWorkspace({});
+
+	assert.throws(
+		() => run('node', [path.join(repoRoot, 'scripts/canary-cli.ts'), 'publish']),
+		(error: { status?: number; stderr?: string }) => error.status === 1 && /Usage:/.test(error.stderr ?? ''),
+	);
+});
+
 test('the canary scripts always publish under the canary tag and never create git tags', () => {
 	const scripts = (
 		JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as { scripts: Record<string, string> }
 	).scripts;
 
 	assert.match(scripts['canary:publish'], /changeset publish --tag canary --no-git-tag$/);
-	assert.match(scripts['canary:publish'], /scripts\/canary\.ts check && changeset publish/);
+	assert.match(scripts['canary:publish'], /scripts\/canary-cli\.ts check && changeset publish/);
 	assert.equal(scripts['canary:version'], 'changeset version --snapshot canary');
 });
 

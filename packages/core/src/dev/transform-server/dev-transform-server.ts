@@ -15,6 +15,7 @@ import { getStylesheetKinds, type StylesheetKinds } from '../../plugins/styleshe
 import { RESOLVED_ASSETS_DIR } from '../../constants.ts';
 import { compileStylesheetModule } from '../../assets/asset-processing-service/processors/stylesheet/stylesheet-module.ts';
 import { resolveWorkspacePackageWatchRoots } from '../../watchers/workspace-package-watch-roots.ts';
+import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { resolveDevTransformModuleSourcePath, resolveDevTransformModuleUrl } from './dev-transform-url.ts';
 import {
 	BrowserModuleGraph,
@@ -82,7 +83,7 @@ export class DevTransformServer {
 	 * exists in `ecopages dev`, so it applies the rule of `keepsLastGoodOutput` without asking it.
 	 */
 	private readonly lastCompiled = new Map<string, string>();
-	private readonly extraModuleRoots: readonly string[];
+	private readonly workspacePackageRoots: readonly string[];
 	private readonly stylesheetKinds: StylesheetKinds;
 	private readonly installStamp: DevTransformInstallStamp;
 	private readonly graph: BrowserModuleGraph;
@@ -93,7 +94,7 @@ export class DevTransformServer {
 		this.onModuleDependencies = options.onModuleDependencies;
 		this.onTransformError = options.onTransformError;
 		this.contributors.push(...(options.contributors ?? []));
-		this.extraModuleRoots = resolveWorkspacePackageWatchRoots(this.appConfig.rootDir);
+		this.workspacePackageRoots = resolveWorkspacePackageWatchRoots(this.appConfig.rootDir);
 		this.installStamp = new DevTransformInstallStamp(this.appConfig.rootDir);
 		this.vendorRegistry = new DevTransformVendorRegistry({
 			appConfig: options.appConfig,
@@ -109,7 +110,7 @@ export class DevTransformServer {
 			appConfig: options.appConfig,
 			contributors: this.contributors,
 			vendorRegistry: this.vendorRegistry,
-			extraModuleRoots: this.extraModuleRoots,
+			extraModuleRoots: () => this.extraModuleRoots(),
 		});
 		this.graph = new BrowserModuleGraph({
 			projectRoot: this.appConfig.rootDir,
@@ -118,6 +119,19 @@ export class DevTransformServer {
 			compileStylesheet: (modulePath) => this.compileStylesheet(modulePath),
 			isStylesheet: (modulePath) => this.stylesheetKinds.isStylesheet(modulePath),
 		});
+	}
+
+	/**
+	 * The folders outside `srcDir` the server serves modules from: the app's workspace packages, and the folder of
+	 * each package this process compiled a file of, which `SourceKeys` recorded.
+	 *
+	 * @remarks
+	 * A view of a package installed in `node_modules` hydrates from its source, as one of a linked package does, so
+	 * its folder is served once the server graph compiled it; a package the process never compiled is not.
+	 */
+	private extraModuleRoots(): readonly string[] {
+		const packageFolders = Object.values(requireAppRuntime(this.appConfig).sourceKeys.packageFolders());
+		return [...this.workspacePackageRoots, ...packageFolders];
 	}
 
 	registerModule(sourcePath: string): string {
@@ -130,7 +144,7 @@ export class DevTransformServer {
 		const url = resolveDevTransformModuleUrl(
 			this.appConfig.absolutePaths.srcDir,
 			normalized,
-			this.extraModuleRoots,
+			this.extraModuleRoots(),
 		);
 		this.sourceToUrl.set(normalized, url);
 		this.urlToSource.set(url, normalized);
@@ -378,7 +392,7 @@ export class DevTransformServer {
 		const discoveredSourcePath = resolveDevTransformModuleSourcePath(
 			this.appConfig.absolutePaths.srcDir,
 			moduleUrl,
-			this.extraModuleRoots,
+			this.extraModuleRoots(),
 			this.stylesheetKinds,
 		);
 		if (!discoveredSourcePath) {

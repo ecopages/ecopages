@@ -341,6 +341,33 @@ describe('DevTransformServer', () => {
 		expect(revalidated?.status).toBe(304);
 	});
 
+	it('serves a module of an installed package this process compiled, and no file of one it did not', async () => {
+		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-installed-package')));
+		const packageDir = path.join(rootDir, 'node_modules/@acme/shop');
+		fileSystem.write(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({ name: '@acme/shop', version: '2.0.0' }),
+		);
+		const view = path.join(packageDir, 'cart.ts');
+		fileSystem.write(view, "import { label } from './label.ts';\nexport const cart = label;\n");
+		fileSystem.write(path.join(packageDir, 'label.ts'), "export const label = 'cart';\n");
+		const otherDir = path.join(rootDir, 'node_modules/other');
+		fileSystem.write(path.join(otherDir, 'package.json'), JSON.stringify({ name: 'other', version: '1.0.0' }));
+		fileSystem.write(path.join(otherDir, 'secret.ts'), "export const secret = 'no';\n");
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		config.appRuntime!.sourceKeys.key(view);
+		const server = new DevTransformServer({ appConfig: config });
+
+		const response = await server.tryHandleRequest(new Request(`http://localhost${server.registerModule(view)}`));
+		expect(response?.status).toBe(200);
+		const labelUrl = /["']([^"']+label\.js[^"']*)["']/.exec(await response!.text())?.[1];
+		expect(labelUrl).toBeDefined();
+		const label = await server.tryHandleRequest(new Request(`http://localhost${labelUrl}`));
+		expect(await label!.text()).toContain('const label = "cart"');
+
+		expect(() => server.registerModule(path.join(otherDir, 'secret.ts'))).toThrow('[dev-transform]');
+	});
+
 	it('registerModule returns a stable dev-transform URL', async () => {
 		const rootDir = createTempRoot('dev-transform-server-register');
 		const config = await finalizeEcoPagesConfig({ rootDir });

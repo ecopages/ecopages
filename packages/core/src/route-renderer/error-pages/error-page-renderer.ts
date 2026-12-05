@@ -1,7 +1,6 @@
-import { fileSystem } from '@ecopages/file-system';
 import { appLogger } from '../../global/app-logger.ts';
 import { ensureIntegrationRuntimeReady } from '../../build/app-build-manifest-runtime.ts';
-import { hasProductionServerModule } from '../../build/server/server-modules-manifest.ts';
+import { hasServerTemplate } from '../../build/server/server-modules-manifest.ts';
 import { findIntegrationForFile } from '../../plugins/find-integration-for-file.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type { ErrorPageLoaders, RouteRendererBody, ViewLoader } from '../../types/contracts.ts';
@@ -140,10 +139,7 @@ export class ErrorPageRenderer {
 
 	private resolveCustomSource(kind: ErrorPageKind): CustomErrorPageSource | undefined {
 		const templatePath = this.getTemplatePath(kind);
-		if (
-			templatePath &&
-			(fileSystem.exists(templatePath) || hasProductionServerModule(this.appConfig, templatePath))
-		) {
+		if (templatePath && hasServerTemplate(this.appConfig, templatePath)) {
 			return { kind: 'filesystem', templatePath };
 		}
 

@@ -1,14 +1,15 @@
-import { describe, expect, test, beforeEach, afterEach, vi, type Mock } from 'vitest';
+import { describe, expect, test, beforeEach, afterEach, onTestFinished, vi, type Mock } from 'vitest';
 import { path } from '@ecopages/file-system/path';
 import os from 'node:os';
-import { mkdirSync, mkdtempSync, writeFileSync, utimesSync, rmSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, utimesSync, rmSync, realpathSync, symlinkSync } from 'node:fs';
 import { fileSystem, type FileStats, type WatchOptions } from '@ecopages/file-system';
 import { appLogger } from '../global/app-logger.ts';
 import { ProjectWatcher, type ProjectWatcherConfig } from './project-watcher';
 import type { EcoPagesAppConfig, IHmrManager } from '../config/internal-types.ts';
+import { isPathInside } from '../utils/path-containment.ts';
 import type { IClientBridge } from '../config/internal-types.ts';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
-import type { RouteRegistry } from '../router/server/route-registry.ts';
+import { RouteRegistry } from '../router/server/route-registry.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { getDevelopmentInvalidationService } from '../dev/invalidation/development-invalidation.service.ts';
 import type { AppModuleLoaderContract } from '../build/server/app-module-loader.service.ts';
@@ -52,6 +53,11 @@ function stubDevServerGraph(config: EcoPagesAppConfig) {
 	const graph = { restartsOn: () => false, markDirty: vi.fn(), markPluginModulesStale: vi.fn() };
 	requireAppRuntime(config).devServerGraph = graph as never;
 	return graph;
+}
+
+/** A router stub's route ownership: the files of the pages directory, as a router with no linked folder owns, which has no route path to give a reported path (`routePathsOf`). */
+function routesIn(config: EcoPagesAppConfig): (filePath: string) => boolean {
+	return (filePath) => isPathInside(path.resolve(filePath), config.absolutePaths.pagesDir);
 }
 
 describe('ProjectWatcher', () => {
@@ -188,6 +194,58 @@ describe('ProjectWatcher', () => {
 	});
 
 	describe('file events', () => {
+		test('routes a Page created in a linked folder, and forgets it on delete under the path its route used, though the watcher names the real path', async () => {
+			const rootDir = path.fromNative(realpathSync(mkdtempSync(path.join(os.tmpdir(), 'eco-linked-page-'))));
+			onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }));
+			const config = await createMockConfig(rootDir);
+			const { pagesDir } = config.absolutePaths;
+			const realFile = path.join(rootDir, 'docs-elsewhere/added.html');
+			const linkFile = path.join(pagesDir, 'guide/added.html');
+			mkdirSync(pagesDir, { recursive: true });
+			mkdirSync(path.dirname(realFile));
+			writeFileSync(path.join(pagesDir, 'index.html'), '<main>home</main>');
+			symlinkSync('../../docs-elsewhere', path.join(pagesDir, 'guide'));
+			writeFileSync(path.join(rootDir, 'docs-elsewhere/intro.html'), '<main>intro</main>');
+			const runtime = requireAppRuntime(config);
+			const router = new RouteRegistry({
+				pagesDir,
+				appConfig: config,
+				origin: 'http://localhost:3000',
+				templatesExt: config.templatesExt,
+				buildMode: false,
+				pageModuleAdapter: { loadPageModule: async () => ({}) },
+			});
+			await router.init();
+			runtime.router = router;
+			const { emit } = await subscribe({ config, refreshRouterRoutesCallback: () => router.reload() });
+			writeFileSync(realFile, '<main>added</main>');
+			await emit('add', realFile);
+			expect(router.matchRequest('http://localhost:3000/guide/added')).not.toBeNull();
+			const graphKey = {
+				integrationName: 'ecopages-html',
+				routeFile: linkFile,
+				dependencyInstanceKey: '',
+				entryFingerprint: `file:${linkFile}`,
+				policy: 'development' as const,
+			};
+			await runtime.pageBrowserGraphSession.resolveGraph(graphKey, new Set([linkFile]), async () => ({
+				result: { entryAssets: [], chunkAssets: [] },
+				dependencyPaths: new Set([linkFile]),
+			}));
+			runtime.buildInputIndex.register({ consumer: 'server-route-module', key: linkFile }, [realFile]);
+
+			rmSync(realFile);
+			await emit('unlink', realFile);
+
+			expect(
+				runtime.pageBrowserGraphSession.getGraphByRoute('ecopages-html', linkFile, 'development'),
+			).toBeUndefined();
+			for (const key of [linkFile, realFile]) {
+				expect(runtime.buildInputIndex.sourcePaths({ consumer: 'server-route-module', key })).toEqual([]);
+			}
+			expect(router.matchRequest('http://localhost:3000/guide/added')).toBeNull();
+		});
+
 		/**
 		 * One row per routing decision the watcher applies to a single file event.
 		 *
@@ -455,7 +513,11 @@ describe('ProjectWatcher', () => {
 			['unlink', 0],
 		] as const)('checks a %s public file against the file routes %i times', async (event, checks) => {
 			const assertNoPublicAssetClash = vi.fn();
-			requireAppRuntime(Config).router = { assertNoPublicAssetClash } as unknown as RouteRegistry;
+			requireAppRuntime(Config).router = {
+				assertNoPublicAssetClash,
+				containsRouteSource: routesIn(Config),
+				routePathsOf: () => [],
+			} as unknown as RouteRegistry;
 			const publicFile = path.join(Config.absolutePaths.publicDir, 'feed.xml');
 			const { emit } = await subscribe();
 
@@ -468,11 +530,17 @@ describe('ProjectWatcher', () => {
 		test('refreshes routes before checking a public file of the same batch, so a route rename and the new file recover together', async () => {
 			vi.useFakeTimers();
 			const clashing = {
+				containsRouteSource: routesIn(Config),
+				routePathsOf: () => [],
 				assertNoPublicAssetClash: () => {
 					throw new Error('src/pages/feed.xml.api.ts and src/public/feed.xml both claim "/feed.xml".');
 				},
 			} as unknown as RouteRegistry;
-			const renamed = { assertNoPublicAssetClash: vi.fn() } as unknown as RouteRegistry;
+			const renamed = {
+				assertNoPublicAssetClash: vi.fn(),
+				containsRouteSource: routesIn(Config),
+				routePathsOf: () => [],
+			} as unknown as RouteRegistry;
 			requireAppRuntime(Config).router = clashing;
 			const refresh = vi.fn(async () => {
 				requireAppRuntime(Config).router = renamed;
@@ -498,6 +566,8 @@ describe('ProjectWatcher', () => {
 			vi.useFakeTimers();
 			Config.additionalWatchPaths = ['**/*.txt'];
 			requireAppRuntime(Config).router = {
+				containsRouteSource: routesIn(Config),
+				routePathsOf: () => [],
 				assertNoPublicAssetClash: () => {
 					throw new Error('src/pages/about.txt.api.ts and src/public/about.txt both claim "/about.txt".');
 				},
@@ -522,6 +592,8 @@ describe('ProjectWatcher', () => {
 			try {
 				const config = await createMockConfig(rootDir);
 				requireAppRuntime(config).router = {
+					containsRouteSource: routesIn(config),
+					routePathsOf: () => [],
 					assertNoPublicAssetClash: () => {
 						throw new Error('src/pages/feed.xml.api.ts and src/public/feed.xml both claim "/feed.xml".');
 					},

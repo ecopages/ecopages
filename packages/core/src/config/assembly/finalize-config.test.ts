@@ -438,49 +438,64 @@ describe('finalizeEcoPagesConfig', () => {
 		expect(config.absolutePaths.error500TemplatePath).toBe(path.resolve('/project', 'src', 'pages', '500.html'));
 	});
 
-	test('resolves semantic templates from the production map when sources are gone', async () => {
-		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'eco-semantic-from-map-')));
+	test('takes the templates the build recorded beside the server graph a start runs, and reads no source', async () => {
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'eco-semantic-from-graph-')));
 		try {
-			const serverOutdir = path.join(rootDir, 'dist/server');
-			fs.mkdirSync(serverOutdir, { recursive: true });
+			const serverDir = path.join(rootDir, 'release/server');
+			fs.mkdirSync(serverDir, { recursive: true });
 			fs.writeFileSync(
-				path.join(serverOutdir, 'server-modules.json'),
+				path.join(serverDir, 'server-modules.json'),
 				`${JSON.stringify({
-					version: 2,
-					modules: {
-						'src/includes/html.kita.tsx': 'html.mjs',
-						'src/pages/404.html': '404-html.json',
+					version: 3,
+					modules: { 'src/shell/frame.kita.tsx': 'frame.mjs', 'src/pages/404.html': '404-html.json' },
+					templates: {
+						html: { filePath: 'src/includes/html.kita.tsx', sourceKey: 'src/shell/frame.kita.tsx' },
+						404: { filePath: 'src/pages/404.html', sourceKey: 'src/pages/404.html' },
 					},
 				})}\n`,
 			);
+			fs.mkdirSync(path.join(rootDir, 'src/includes'), { recursive: true });
+			fs.writeFileSync(path.join(rootDir, 'src/includes/html.html'), '<html></html>');
+			const sourceReads = (['exists', 'existsAsync', 'readFileSync', 'realpath', 'stat', 'readdir'] as const).map(
+				(method) => vi.spyOn(fileSystem, method),
+			);
 
-			const config = await finalizeEcoPagesConfig({
-				rootDir,
-				integrations: [createMockIntegration('kitajs', ['.kita.tsx'])],
-			});
+			const config = await finalizeEcoPagesConfig(
+				{
+					rootDir,
+					distDir: '/build-machine/app/dist',
+					integrations: [createMockIntegration('kitajs', ['.kita.tsx'])],
+				},
+				{ configFilePath: path.join(serverDir, 'eco.config.mjs'), serverGraphDir: serverDir },
+			);
 
 			expect(config.absolutePaths.htmlTemplatePath).toBe(path.join(rootDir, 'src/includes/html.kita.tsx'));
 			expect(config.absolutePaths.error404TemplatePath).toBe(path.join(rootDir, 'src/pages/404.html'));
 			expect(config.absolutePaths.error500TemplatePath).toBe(path.join(rootDir, 'src/pages/500.kita.tsx'));
+			expect(
+				sourceReads
+					.flatMap((spy) => spy.mock.calls.map(([file]) => String(file)))
+					.filter((file) => file.startsWith(path.join(rootDir, 'src'))),
+			).toEqual([]);
 		} finally {
 			fs.rmSync(rootDir, { recursive: true, force: true });
 		}
 	});
 
-	test('finalizes over a production map an earlier version wrote, resolving templates from sources', async () => {
+	test('takes no template from a map an earlier version wrote beside the server graph', async () => {
 		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'eco-semantic-stale-map-')));
 		try {
-			const serverOutdir = path.join(rootDir, 'dist/server');
-			fs.mkdirSync(serverOutdir, { recursive: true });
+			const serverDir = path.join(rootDir, 'dist/server');
+			fs.mkdirSync(serverDir, { recursive: true });
 			fs.writeFileSync(
-				path.join(serverOutdir, 'server-modules.json'),
-				`${JSON.stringify({ modules: { 'src/pages/404.html': '404-html.json' } })}\n`,
+				path.join(serverDir, 'server-modules.json'),
+				`${JSON.stringify({ modules: { 'src/pages/404.html': '404-html.json' }, templates: { 404: { filePath: 'src/pages/404.html', sourceKey: 'src/pages/404.html' } } })}\n`,
 			);
 
-			const config = await finalizeEcoPagesConfig({
-				rootDir,
-				integrations: [createMockIntegration('kitajs', ['.kita.tsx'])],
-			});
+			const config = await finalizeEcoPagesConfig(
+				{ rootDir, integrations: [createMockIntegration('kitajs', ['.kita.tsx'])] },
+				{ configFilePath: path.join(serverDir, 'eco.config.mjs'), serverGraphDir: serverDir },
+			);
 
 			expect(config.absolutePaths.error404TemplatePath).toBe(path.join(rootDir, 'src/pages/404.kita.tsx'));
 		} finally {

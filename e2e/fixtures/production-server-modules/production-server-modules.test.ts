@@ -15,10 +15,10 @@ import {
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '@ecopages/core/create-app';
-import { loadEcoPagesConfig } from '@ecopages/core/config';
+import { loadEcoPagesConfig, loadEcoPagesConfigFromServerGraph } from '@ecopages/core/config';
 import { createViewReference } from '@ecopages/core/view-reference';
 import { BuildQueue } from '../../../packages/core/src/build/runtime/build-queue.ts';
 import type { BuildAdapter } from '../../../packages/core/src/build/build-adapter.ts';
@@ -505,10 +505,10 @@ describe('production server modules', () => {
 			const recording = createRecordingFileSystem(nodeFs);
 			const restoreFileSystem = installFileSystem(recording);
 			try {
-				const appConfig = await loadEcoPagesConfig({
-					configFile: path.join(deployDir, 'dist/server/eco.config.mjs'),
-					cwd: deployDir,
-				});
+				const appConfig = await loadEcoPagesConfigFromServerGraph(
+					{ url: pathToFileURL(path.join(deployDir, 'dist/server/')).href },
+					{ cwd: deployDir },
+				);
 				const app = await createApp({ appConfig });
 				registerStaticViews(app, deployDir);
 

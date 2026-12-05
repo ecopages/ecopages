@@ -20,6 +20,8 @@ export type SerializedProcessedAssetLedger = {
 	browserBuildId?: string;
 	/** The processed shell Dependencies of each route shell, by {@link ProcessedAssetLedger.recordShell} key. */
 	shells?: Record<string, LedgerProcessedAsset[]>;
+	/** The processed Dependencies of each packaged dependency list, by {@link ProcessedAssetLedger.recordPackaged} key. */
+	packagedDependencies?: Record<string, LedgerProcessedAsset[]>;
 };
 
 /**
@@ -35,9 +37,11 @@ export type SerializedProcessedAssetLedger = {
 export class ProcessedAssetLedger {
 	private readonly entries = new Map<string, LedgerProcessedAsset>();
 	private readonly shells = new Map<string, ProcessedAsset[]>();
+	private readonly packaged = new Map<string, ProcessedAsset[]>();
 	private browserOutputs: string[] | undefined;
 	private browserIdentity: string | undefined;
 	private sealed = false;
+	private recordingBuild = false;
 
 	private readonly keys: SourceKeys;
 
@@ -57,6 +61,28 @@ export class ProcessedAssetLedger {
 	/** Serves every dependency from this record from now on; asset processing compiles and writes nothing. */
 	seal(): void {
 		this.sealed = true;
+	}
+
+	/**
+	 * True while `ecopages build` renders in this process, whose record of the ledger reaches `processed-assets.json`.
+	 *
+	 * @remarks
+	 * What only a build records, such as packaged Dependencies ({@link recordPackaged}), is recorded only then: an
+	 * unsealed start would hold a record per distinct list for as long as it runs, and the Lit static-render worker
+	 * renders into a ledger no file receives.
+	 */
+	get isRecordingBuild(): boolean {
+		return this.recordingBuild;
+	}
+
+	/** Marks the start of the build's rendering in this process ({@link isRecordingBuild}). */
+	beginBuildRecord(): void {
+		this.recordingBuild = true;
+	}
+
+	/** Marks the end of the build's rendering in this process ({@link isRecordingBuild}). */
+	endBuildRecord(): void {
+		this.recordingBuild = false;
 	}
 
 	/** True once the app-wide browser build recorded its outputs, in this process or in the restored build. */
@@ -94,14 +120,30 @@ export class ProcessedAssetLedger {
 		this.shells.set(key, assets);
 	}
 
-	/** Returns the processed Dependencies recorded for one route shell. */
+	/** Returns a copy of the processed Dependencies recorded for one route shell. */
 	lookupShell(key: string): ProcessedAsset[] | undefined {
-		return this.shells.get(key);
+		return this.shells.get(key)?.slice();
 	}
 
 	/**
-	 * Forgets the app-wide browser build and the recorded shells, so a retried production build records only its
-	 * own outputs.
+	 * Records the processed Dependencies of one dependency list that an Integration packages into Page bundles.
+	 *
+	 * @remarks
+	 * `key` names the list, in order, so it fixes what packaging produces. Packaging reads the stylesheet sources, which
+	 * a deploy may not hold, so the build records its result and `ecopages start` replays it instead of packaging.
+	 */
+	recordPackaged(key: string, assets: ProcessedAsset[]): void {
+		this.packaged.set(key, assets);
+	}
+
+	/** Returns a copy of the processed Dependencies recorded for one packaged dependency list. */
+	lookupPackaged(key: string): ProcessedAsset[] | undefined {
+		return this.packaged.get(key)?.slice();
+	}
+
+	/**
+	 * Forgets the app-wide browser build and the recorded shells and packaged Dependencies, so a retried production
+	 * build records only its own outputs.
 	 *
 	 * @remarks
 	 * Recorded dependencies stay: the next build records the ones it bundles again under the same keys.
@@ -110,6 +152,7 @@ export class ProcessedAssetLedger {
 		this.browserOutputs = undefined;
 		this.browserIdentity = undefined;
 		this.shells.clear();
+		this.packaged.clear();
 	}
 
 	/** Returns the recorded asset with paths resolved against the current app root. */
@@ -148,16 +191,12 @@ export class ProcessedAssetLedger {
 		const entries = [...this.entries]
 			.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
 			.map(([key, asset]) => ({ key, asset }));
-		const shells = Object.fromEntries(
-			[...this.shells]
-				.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-				.map(([key, assets]) => [key, assets.map((asset) => this.toPortable(asset))]),
-		);
 		return {
 			entries,
 			...(this.browserOutputs ? { browserOutputs: [...this.browserOutputs] } : {}),
 			...(this.browserIdentity !== undefined ? { browserBuildId: this.browserIdentity } : {}),
-			...(this.shells.size > 0 ? { shells } : {}),
+			...(this.shells.size > 0 ? { shells: this.serializeGroups(this.shells) } : {}),
+			...(this.packaged.size > 0 ? { packagedDependencies: this.serializeGroups(this.packaged) } : {}),
 		};
 	}
 
@@ -166,9 +205,25 @@ export class ProcessedAssetLedger {
 		for (const { key, asset } of ledger.entries) this.entries.set(key, asset);
 		this.browserOutputs = ledger.browserOutputs && [...ledger.browserOutputs];
 		this.browserIdentity = ledger.browserBuildId;
-		this.shells.clear();
-		for (const [key, assets] of Object.entries(ledger.shells ?? {})) {
-			this.shells.set(
+		this.restoreGroups(this.shells, ledger.shells);
+		this.restoreGroups(this.packaged, ledger.packagedDependencies);
+	}
+
+	private serializeGroups(groups: Map<string, ProcessedAsset[]>): Record<string, LedgerProcessedAsset[]> {
+		return Object.fromEntries(
+			[...groups]
+				.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+				.map(([key, assets]) => [key, assets.map((asset) => this.toPortable(asset))]),
+		);
+	}
+
+	private restoreGroups(
+		groups: Map<string, ProcessedAsset[]>,
+		serialized: Record<string, LedgerProcessedAsset[]> | undefined,
+	): void {
+		groups.clear();
+		for (const [key, assets] of Object.entries(serialized ?? {})) {
+			groups.set(
 				key,
 				assets.map((asset) => this.toAbsolute(asset)),
 			);

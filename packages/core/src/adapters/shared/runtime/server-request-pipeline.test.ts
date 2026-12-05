@@ -451,7 +451,7 @@ describe('ServerRequestPipeline endpoint files', () => {
 			app.pipeline.getStaticBuildContext().routeRendererFactory,
 		);
 		ledger.clearBuildOutputs();
-		await restoreProductionBrowserBuild(app.appConfig, { seal: true });
+		await restoreProductionBrowserBuild(app.appConfig, { seal: false });
 
 		vi.unstubAllEnvs();
 		const response = await app.fetch(url);

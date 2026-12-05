@@ -189,6 +189,12 @@ export class ProjectWatcher {
 
 	/**
 	 * Collects watcher events for one debounce window, then applies them as a batch.
+	 *
+	 * @remarks
+	 * A file of a folder linked into the pages directory is reported by its real path, while its route, server module
+	 * and browser graph are named by the path through the link (`RouteRegistry.routePathsOf`). The batch holds both,
+	 * so every consumer finds the file under the name it knows it by: a module closure by the real path, a route by the
+	 * link path.
 	 */
 	private handleFileChange(rawPath: string, event: 'change' | 'add' | 'unlink' = 'change'): Promise<void> {
 		if (this.closed) {
@@ -196,7 +202,9 @@ export class ProjectWatcher {
 		}
 
 		const resolvedPath = path.resolve(rawPath);
-		this.pendingDevFileKinds.set(resolvedPath, watcherEventToDevFileChangeKind(event));
+		const kind = watcherEventToDevFileChangeKind(event);
+		const routePaths = requireAppRuntime(this.appConfig).router?.routePathsOf(resolvedPath) ?? [];
+		for (const filePath of [resolvedPath, ...routePaths]) this.pendingDevFileKinds.set(filePath, kind);
 		return this.scheduleChangeFlush();
 	}
 
@@ -555,7 +563,11 @@ export class ProjectWatcher {
 	}
 
 	private isRouteDirectoryEvent(directoryPath: string): boolean {
-		return isPathInside(path.resolve(directoryPath), this.appConfig.absolutePaths.pagesDir);
+		const resolvedPath = path.resolve(directoryPath);
+		const router = requireAppRuntime(this.appConfig).router;
+		return router
+			? router.containsRouteSource(resolvedPath)
+			: isPathInside(resolvedPath, this.appConfig.absolutePaths.pagesDir);
 	}
 
 	/**

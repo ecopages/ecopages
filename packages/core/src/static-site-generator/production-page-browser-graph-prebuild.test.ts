@@ -189,7 +189,7 @@ test('prebuildProductionPageBrowserGraphs writes the ledger once every planned r
 
 	const ledger = readLedgerFile(appConfig);
 	assert.deepEqual(ledgerExistedWhenPrepared, [false]);
-	assert.equal(ledger.version, 7);
+	assert.equal(ledger.version, 8);
 	assert.equal('plannedRoutes' in ledger, false);
 	assert.ok(ledger.entries.some((entry) => entry.asset.filepath === 'dist/client/assets/page.css'));
 });
@@ -273,14 +273,15 @@ test('restoreProductionBrowserBuild refuses to seal without a ledger, and the wo
 	assert.equal(requireAppRuntime(appConfig).processedAssets.isSealed, false);
 });
 
-test('restoreProductionBrowserBuild refuses a ledger in an earlier format and asks for a new build', async () => {
+test('restoreProductionBrowserBuild refuses a ledger in another format, naming both formats', async () => {
 	const appConfig = await createAppConfig();
 	writeProductionAssetLedger(appConfig, new Map());
-	writeFileSync(ledgerPath(appConfig), JSON.stringify({ ...readLedgerFile(appConfig), version: 3 }));
+	writeFileSync(ledgerPath(appConfig), JSON.stringify({ ...readLedgerFile(appConfig), version: 7 }));
 
-	await assert.rejects(
+	await expect(
 		restoreProductionBrowserBuild(await createAppConfig(appConfig.rootDir), { seal: true }),
-		/unsupported ledger shape\)\. Run `ecopages build` again\./,
+	).rejects.toThrow(
+		'dist/server/processed-assets.json was written by another version of Ecopages (format 7; this version reads format 8). Run `ecopages build` again.',
 	);
 });
 
@@ -377,9 +378,26 @@ test('restoreProductionBrowserBuild refuses a ledger that keys sources outside t
 
 	await assert.rejects(
 		restoreProductionBrowserBuild(await createAppConfig(appConfig.rootDir), { seal: true }),
-		/unsupported ledger shape\)\. Run `ecopages build` again\./,
+		/\(format 5; this version reads format 8\)\. Run `ecopages build` again\./,
 	);
 });
+
+test.each(['shell', 'packaged'] as const)(
+	'restoreProductionBrowserBuild rejects a missing output of a recorded %s, which a start replays unchecked',
+	async (group) => {
+		const appConfig = await createAppConfig();
+		const bundle = path.join(appConfig.absolutePaths.distDir, 'assets/page-style.css');
+		const asset: ProcessedAsset = { kind: 'stylesheet', filepath: bundle };
+		const ledger = requireAppRuntime(appConfig).processedAssets;
+		if (group === 'shell') ledger.recordShell('src/pages/index.tsx#a|built-in', [asset]);
+		else ledger.recordPackaged('react:0123456789abcdef', [asset]);
+		writeProductionAssetLedger(appConfig, await getPrebuiltHtmlPageModuleScriptUrls(appConfig));
+
+		await expect(
+			restoreProductionBrowserBuild(await createAppConfig(appConfig.rootDir), { seal: true }),
+		).rejects.toThrow(/missing output dist\/client\/assets\/page-style\.css/);
+	},
+);
 
 test('restoreProductionBrowserBuild finds the HTML module script of a linked package after a move to another depth', async () => {
 	const parentDir = path.fromNative(realpathSync(mkdtempSync(path.join(os.tmpdir(), 'eco-moved-depth-'))));

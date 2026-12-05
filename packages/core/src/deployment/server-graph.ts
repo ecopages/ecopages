@@ -22,6 +22,14 @@ export type ServerGraph = {
 	 * The file itself need not exist in a deployment: it names the config a `createApp({ configFile })` must name.
 	 */
 	sourceConfig?: string;
+	/**
+	 * Other absolute paths that name the source config, as the build recorded them: the path the CLI was given, when
+	 * it reaches the file through a link.
+	 *
+	 * @remarks
+	 * A config is checked against these paths as written, so a start never reads the source config to compare.
+	 */
+	sourceConfigAliases?: readonly string[];
 };
 
 /**
@@ -36,6 +44,8 @@ export type ServerGraphLocation = {
 	url: string;
 	/** The source config, relative to the graph's directory, or absolute when it has no relative form. */
 	sourceConfig?: string;
+	/** Other paths of the source config, in the form of {@link sourceConfig} ({@link ServerGraph.sourceConfigAliases}). */
+	sourceConfigAliases?: readonly string[];
 };
 
 /** The graph at `location`, with the paths in the form of `@ecopages/file-system/path`. */
@@ -44,6 +54,7 @@ export function serverGraphAt(location: ServerGraphLocation): ServerGraph {
 	return {
 		dir,
 		sourceConfig: location.sourceConfig === undefined ? undefined : path.resolve(dir, location.sourceConfig),
+		sourceConfigAliases: (location.sourceConfigAliases ?? []).map((alias) => path.resolve(dir, alias)),
 	};
 }
 

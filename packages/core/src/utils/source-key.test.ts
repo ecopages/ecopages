@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
+import { fileSystem } from '@ecopages/file-system';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { joinSourceKey, SourceKeys, sourceKeyDir, toSourceKey } from './source-key.ts';
 
@@ -240,7 +241,7 @@ describe('SourceKeys', () => {
 		const declared = built.declared('src/components', '../../../../shared/x.ts');
 		const started = new SourceKeys(path.join(base, 'deploy', 'site'));
 
-		started.sealDeclaredKeys(structuredClone(built.declaredKeys()));
+		started.seal({ declared: structuredClone(built.declaredKeys()), paths: {} });
 
 		expect(declared).toBe('package:mono/shared/x.ts');
 		expect(started.declared('src/components', '../../../../shared/x.ts')).toBe(declared);
@@ -256,7 +257,7 @@ describe('SourceKeys', () => {
 		expect(built.declared('package:@acme/ui@1.2.0/src', '../../lib2/src/card.tsx')).toBe(
 			'package:lib2@2.0.0/src/card.tsx',
 		);
-		started.sealDeclaredKeys(built.declaredKeys());
+		started.seal({ declared: built.declaredKeys(), paths: {} });
 		expect(started.declared('package:@acme/ui@1.2.0/src', '../../lib2/src/card.tsx')).toBe(
 			'package:lib2@2.0.0/src/card.tsx',
 		);
@@ -283,16 +284,106 @@ describe('SourceKeys', () => {
 		rmSync(packageDir, { recursive: true });
 		const started = new SourceKeys(rootDir);
 
-		started.sealDeclaredKeys(structuredClone(built.declaredKeys()));
+		started.seal({ declared: structuredClone(built.declaredKeys()), paths: {} });
 
 		expect(declared).toBe('package:@acme/ui@1.2.0/src/card.css');
 		expect(started.declared('src/components', linked)).toBe(declared);
 	});
 
+	it('keys absolute declared paths in the root as the build did, in a sealed start at another root', () => {
+		const built = workspace();
+		write(path.join(built.rootDir, 'src/styles/a.css'));
+		symlinkSync('styles/a.css', path.join(built.rootDir, 'src/alias.css'));
+		write(path.join(built.packageDir, 'src/card.css'));
+		const keys = new SourceKeys(built.rootDir);
+		const declare = (rootDir: string, keys: SourceKeys) =>
+			['src/styles/a.css', 'src/alias.css', 'node_modules/@acme/ui/src/card.css'].map((file) =>
+				keys.declared('src/pages', path.join(rootDir, file)),
+			);
+		const declared = declare(built.rootDir, keys);
+		const moved = workspace();
+		rmSync(moved.packageDir, { recursive: true });
+		const started = new SourceKeys(moved.rootDir);
+		started.seal(structuredClone({ declared: keys.declaredKeys(), paths: keys.pathKeys() }));
+		const reads = (['exists', 'realpath', 'readFileSync'] as const).map((method) => vi.spyOn(fileSystem, method));
+
+		expect(declared).toEqual(['src/styles/a.css', 'src/styles/a.css', 'package:@acme/ui@1.2.0/src/card.css']);
+		expect(declare(moved.rootDir, started)).toEqual(declared);
+		expect(JSON.stringify(keys.declaredKeys())).not.toContain(built.base);
+		expect(reads.flatMap((spy) => spy.mock.calls)).toEqual([]);
+	});
+
+	it('keys a project path the build reached through a symlink by its record, reading no file at a sealed start', () => {
+		const { rootDir } = workspace();
+		write(path.join(rootDir, 'src/shared/page.tsx'));
+		mkdirSync(path.join(rootDir, 'src/pages'), { recursive: true });
+		symlinkSync('../shared/page.tsx', path.join(rootDir, 'src/pages/linked.tsx'));
+		const built = new SourceKeys(rootDir);
+		const linkedKey = built.key(path.join(rootDir, 'src/pages/linked.tsx'));
+		built.key(path.join(rootDir, 'src/pages/index.tsx'));
+		const started = new SourceKeys(rootDir);
+		started.seal({ declared: {}, paths: structuredClone(built.pathKeys()) });
+		const reads = (['exists', 'realpath', 'readFileSync'] as const).map((method) => vi.spyOn(fileSystem, method));
+
+		expect(linkedKey).toBe('src/shared/page.tsx');
+		expect(built.pathKeys()).toEqual({ 'src/pages/linked.tsx': 'src/shared/page.tsx' });
+		expect(started.find(path.join(rootDir, 'src/pages/linked.tsx'))).toBe(linkedKey);
+		expect(started.key('src/pages/index.tsx')).toBe('src/pages/index.tsx');
+		expect(reads.flatMap((spy) => spy.mock.calls)).toEqual([]);
+	});
+
+	it('keeps the package key of a file in a package at a sealed start, reading only the package and the install', () => {
+		const { rootDir, packageDir } = workspace();
+		const file = write(path.join(packageDir, 'src/hydrate.ts'));
+		const started = new SourceKeys(rootDir);
+		started.seal({ declared: {}, paths: {} });
+		const reads = (['exists', 'realpath', 'readFileSync'] as const).map((method) => vi.spyOn(fileSystem, method));
+
+		expect(started.key(file)).toBe('package:@acme/ui@1.2.0/src/hydrate.ts');
+		expect(started.key(path.join(rootDir, 'node_modules/@acme/ui/src/hydrate.ts'))).toBe(
+			'package:@acme/ui@1.2.0/src/hydrate.ts',
+		);
+		const outsidePackage = reads
+			.flatMap((spy) => spy.mock.calls.map(([read]) => path.resolve(String(read))))
+			.filter((read) => !read.startsWith(`${packageDir}/`) && !read.split('/').includes('node_modules'));
+		expect(outsidePackage).toEqual([]);
+	});
+
+	it('keys the files of a source folder beside the root the build keyed by its record, and no other file of it, reading none of it at a sealed start', () => {
+		const { base, rootDir } = workspace();
+		const siteDir = path.join(base, 'shared-site');
+		write(path.join(siteDir, 'package.json'), JSON.stringify({ name: 'shared-site' }));
+		const page = write(path.join(siteDir, 'pages/about.tsx'));
+		const built = new SourceKeys(rootDir);
+		const pageKey = built.key(page);
+		const inlineStyleKey = built.key(`${page}.css`);
+		built.key(write(path.join(base, 'packages/ui/src/card.tsx')));
+		const started = new SourceKeys(rootDir);
+		started.seal({
+			declared: {},
+			paths: structuredClone(built.pathKeys()),
+			files: { [path.relative(rootDir, page)]: pageKey },
+		});
+		const reads = (['exists', 'realpath', 'readFileSync'] as const).map((method) => vi.spyOn(fileSystem, method));
+
+		expect(pageKey).toBe('package:shared-site/pages/about.tsx');
+		expect(built.pathKeys()).toEqual({
+			'../../shared-site/pages/about.tsx': pageKey,
+			'../../shared-site/pages/about.tsx.css': inlineStyleKey,
+		});
+		expect(started.find(page)).toBe(pageKey);
+		expect(started.find(`${page}.css`)).toBe(inlineStyleKey);
+		expect(started.find(path.join(siteDir, 'pages/500.tsx'))).toBeUndefined();
+		const inSite = reads
+			.flatMap((spy) => spy.mock.calls.map(([read]) => path.resolve(String(read))))
+			.filter((read) => read === siteDir || read.startsWith(`${siteDir}/`));
+		expect(inSite).toEqual([]);
+	});
+
 	it('fails a declared path a sealed start cannot key without the build, naming it', () => {
 		const { rootDir } = workspace();
 		const started = new SourceKeys(rootDir);
-		started.sealDeclaredKeys({});
+		started.seal({ declared: {}, paths: {} });
 
 		expect(started.declared('src/components', 'card.css')).toBe('src/components/card.css');
 		expect(() => started.declared('src/components', '../../../shared/x.ts')).toThrow(

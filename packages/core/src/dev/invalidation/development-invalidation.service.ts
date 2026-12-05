@@ -464,11 +464,16 @@ export class DevelopmentInvalidationService {
 	}
 
 	/**
-	 * Returns whether the file is a route source file.
+	 * Returns whether the file is a route source file: a source file in the pages directory, or in a folder a link
+	 * there leads to (`RouteRegistry.containsRouteSource`).
 	 */
 	isRouteSourceFile(filePath: string): boolean {
 		const resolvedPath = path.resolve(filePath);
-		return isPathInside(resolvedPath, this.appConfig.absolutePaths.pagesDir) && this.isSourceFile(resolvedPath);
+		const router = requireAppRuntime(this.appConfig).router;
+		const routed = router
+			? router.containsRouteSource(resolvedPath)
+			: isPathInside(resolvedPath, this.appConfig.absolutePaths.pagesDir);
+		return routed && this.isSourceFile(resolvedPath);
 	}
 
 	/**

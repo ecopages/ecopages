@@ -162,5 +162,6 @@ async function loadEcoPagesConfigWithBundleDir(
 		cwd,
 		globalScriptResolution: options.globalScriptResolution,
 		source: options.source,
+		serverGraphDir: graph?.dir,
 	});
 }

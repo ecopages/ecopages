@@ -93,6 +93,19 @@ describe('ProcessedAssetLedger', () => {
 		expect(exists).not.toHaveBeenCalled();
 	});
 
+	it('returns the packaged Dependencies the build recorded after the app root moves, and forgets them on a retry', () => {
+		const built = ledgerAt(buildRoot);
+		built.recordPackaged('ecopages-jsx:0123456789abcdef', [createAsset(buildRoot)]);
+
+		const deployed = ledgerAt(deployRoot);
+		deployed.restore(JSON.parse(JSON.stringify(built.serialize())));
+		built.clearBuildOutputs();
+
+		expect(deployed.lookupPackaged('ecopages-jsx:0123456789abcdef')).toEqual([createAsset(deployRoot)]);
+		expect(deployed.lookupPackaged('ecopages-jsx:fedcba9876543210')).toBeUndefined();
+		expect(built.serialize()).not.toHaveProperty('packagedDependencies');
+	});
+
 	it('does not find a dependency that was not recorded', () => {
 		const ledger = ledgerAt(buildRoot);
 		ledger.restore({ entries: [] });

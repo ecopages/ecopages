@@ -6,14 +6,15 @@ import { gotoPath, trackRuntimeErrors } from './helpers';
  * Names the page itself may add to `window` or `document` while the Ecopages runtimes run.
  *
  * @remarks
- * Everything else a visit adds is a global channel: the browser, Playwright, the React DevTools hook, Lit's
- * registries and the two symbols that `@ecopages/jsx` and `@ecopages/radiant` register from their own repositories
- * are the only expected sources. Named element access (an element id or name that the browser exposes as a
+ * Everything else a visit adds is a global channel: the browser, Playwright, the React DevTools hook, React DOM's
+ * listener marker on its root container, Lit's registries and the two symbols that `@ecopages/jsx` and
+ * `@ecopages/radiant` register from their own repositories are the only expected sources. Named element access (an element id or name that the browser exposes as a
  * property) is filtered out before the comparison.
  */
 export const ALLOWED_ADDED_SURFACE: ReadonlyArray<string | RegExp> = [
 	/^__playwright/u,
 	/^__pw/u,
+	/^_reactListening/u,
 	'__REACT_DEVTOOLS_GLOBAL_HOOK__',
 	'litElementHydrateSupport',
 	'litElementVersions',
@@ -24,6 +25,9 @@ export const ALLOWED_ADDED_SURFACE: ReadonlyArray<string | RegExp> = [
 	'Symbol(@ecopages/jsx.dom-renderer)',
 	'Symbol(@ecopages/radiant.hydrator-installed)',
 ];
+
+/** The routes the visit follows, requested once first so a cold development server compiles them before the clicks. */
+const ROUTES = ['/react-lab', '/integration-matrix/react-entry', '/discovery'] as const;
 
 const BASELINE_KEY = 'ecopages-page-surface-baseline';
 
@@ -70,10 +74,11 @@ async function followLink(page: Page, href: string): Promise<void> {
 		anchor.href = target;
 		anchor.dataset.pageSurfaceLink = 'true';
 		anchor.textContent = target;
+		anchor.style.cssText = 'position:fixed;top:0;left:0;z-index:2147483647;background:#fff;color:#000';
 		document.body.append(anchor);
 	}, href);
 	await page.locator('[data-page-surface-link]').click();
-	await expect(page).toHaveURL(new RegExp(`${href.replace(/\//gu, '\\/')}$`, 'u'));
+	await expect(page).toHaveURL(new RegExp(`${href.replace(/\//gu, '\\/')}$`, 'u'), { timeout: 30_000 });
 	await page.evaluate(() => document.querySelectorAll('[data-page-surface-link]').forEach((el) => el.remove()));
 }
 
@@ -86,14 +91,17 @@ async function followLink(page: Page, href: string): Promise<void> {
  */
 export async function visitPageSurface(page: Page, edit?: () => Promise<void>): Promise<SurfaceNames> {
 	const runtime = trackRuntimeErrors(page);
+	for (const route of ROUTES) {
+		await page.request.get(route, { timeout: 60_000 });
+	}
 	await recordBaseline(page);
 	await gotoPath(page, '/');
-	await followLink(page, '/react-lab');
+	await followLink(page, ROUTES[0]);
 	await page.locator('body[data-eco-hydrated]').waitFor({ state: 'attached', timeout: 10_000 });
-	await followLink(page, '/integration-matrix/react-entry');
+	await followLink(page, ROUTES[1]);
 	await expect(page.locator('[data-react-counter]').first()).toBeVisible();
 	await edit?.();
-	await followLink(page, '/discovery');
+	await followLink(page, ROUTES[2]);
 	await page.locator('discovery-counter').scrollIntoViewIfNeeded();
 	await expect
 		.poll(() => page.evaluate(() => Boolean(customElements.get('discovery-counter'))), { timeout: 10_000 })

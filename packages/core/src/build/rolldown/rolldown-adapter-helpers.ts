@@ -678,6 +678,11 @@ async function buildRolldownInputPlugins(
 	];
 }
 
+/**
+ * @remarks
+ * `preserveEntrySignatures` is `'allow-extension'` already, but Rolldown warns that it sets the value implicitly
+ * when a group sets `includeDependenciesRecursively: false`, so the build names it for package chunks.
+ */
 async function buildRolldownInputOptions(
 	options: BuildOptions,
 	contextRoot: string,
@@ -694,6 +699,7 @@ async function buildRolldownInputOptions(
 		transform: buildRolldownTransformOptions(options),
 		resolve: options.conditions ? { conditionNames: options.conditions } : undefined,
 		treeshake: typeof options.treeshaking === 'boolean' ? options.treeshaking : true,
+		...(options.packageChunks ? { preserveEntrySignatures: 'allow-extension' as const } : {}),
 		checks: {
 			moduleLevelDirective: false,
 			...(isEcopagesEnvEnabled('ECOPAGES_PROFILE_BUILD') ? {} : { pluginTimings: false }),

@@ -6,6 +6,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	readdirSync,
 	realpathSync,
 	rmSync,
 	symlinkSync,
@@ -462,6 +463,101 @@ describe('RolldownBuildAdapter', () => {
 			{ encoding: 'utf8' },
 		);
 		expect(JSON.parse(loaded)).toEqual({ native: true });
+	});
+
+	test('a server build names a module of a linked package outside the root by its package, in files, maps and code', async () => {
+		const workspace = path.fromNative(realpathSync(workDir));
+		const appRoot = path.join(workspace, 'apps', 'site');
+		const packageDir = path.join(workspace, 'packages', 'ui');
+		mkdirSync(path.join(appRoot, 'src'), { recursive: true });
+		mkdirSync(path.join(packageDir, 'src'), { recursive: true });
+		writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+		writeFileSync(path.join(packageDir, 'src', 'card.ts'), "export const card = 'card';\n");
+		writeFileSync(path.join(appRoot, 'src', 'local.ts'), "export const local = 'local';\n");
+		const entrypoint = path.join(appRoot, 'src', 'index.ts');
+		writeFileSync(
+			entrypoint,
+			"import { card } from '../../../packages/ui/src/card.ts';\nimport { local } from './local.ts';\nexport const both = `${card}${local}`;\n",
+		);
+		const outdir = path.join(appRoot, 'dist');
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: { 'src-index': entrypoint },
+			outdir,
+			target: 'node',
+			format: 'esm',
+			preserveModules: true,
+			preserveModulesRoot: appRoot,
+			naming: '[name]-[hash].[ext]',
+			sourcemap: 'linked',
+			root: appRoot,
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		const files = readdirSync(outdir);
+		const cardFile = files.find((file) => file.endsWith('.mjs') && file.includes('card'));
+		expect(cardFile).toMatch(/^package@acme-ui@1\.0\.0-src-card-/u);
+		for (const file of files) {
+			const content = readFileSync(path.join(outdir, file), 'utf8');
+			expect(content, file).not.toContain(workspace);
+			expect(content, file).not.toMatch(/^\/\/ /mu);
+		}
+		const sources = files
+			.filter((file) => file.endsWith('.map'))
+			.flatMap(
+				(file) => (JSON.parse(readFileSync(path.join(outdir, file), 'utf8')) as { sources: string[] }).sources,
+			);
+		expect(sources).toContain('package:@acme/ui@1.0.0/src/card.ts');
+		expect(sources).toContain('../src/local.ts');
+	});
+
+	test('a stack through a server build names a root module by its file and a linked package module by its package', async () => {
+		const workspace = path.fromNative(realpathSync(workDir));
+		const appRoot = path.join(workspace, 'apps', 'site');
+		const packageDir = path.join(workspace, 'packages', 'ui');
+		mkdirSync(path.join(appRoot, 'src'), { recursive: true });
+		mkdirSync(path.join(packageDir, 'src'), { recursive: true });
+		writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+		writeFileSync(
+			path.join(packageDir, 'src', 'card.ts'),
+			"export function card(): string {\n\tthrow new Error('card failed');\n}\n",
+		);
+		const local = path.join(appRoot, 'src', 'local.ts');
+		writeFileSync(
+			local,
+			"import { card } from '../../../packages/ui/src/card.ts';\nexport function render(): string {\n\treturn card();\n}\n",
+		);
+		const entrypoint = path.join(appRoot, 'src', 'index.ts');
+		writeFileSync(entrypoint, "export { render } from './local.ts';\n");
+		const outdir = path.join(appRoot, 'dist');
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: { 'src-index': entrypoint },
+			outdir,
+			target: 'node',
+			format: 'esm',
+			preserveModules: true,
+			preserveModulesRoot: appRoot,
+			naming: '[name]-[hash].[ext]',
+			sourcemap: 'linked',
+			root: appRoot,
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		const stack = execFileSync(
+			process.execPath,
+			[
+				'--enable-source-maps',
+				'--input-type=module',
+				'-e',
+				`const m = await import(${JSON.stringify(path.toFileUrl(result.entryOutputs[entrypoint]!).href)}); try { m.render(); } catch (error) { console.log(error.stack); }`,
+			],
+			{ encoding: 'utf8' },
+		);
+		expect(stack).toContain('package:@acme/ui@1.0.0/src/card.ts:2');
+		expect(stack).toContain(`${local}:3`);
 	});
 
 	test('preserveModules writes every module flat in outdir, so nested modules resolve externals and serverFiles', async () => {

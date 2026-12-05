@@ -44,6 +44,11 @@ export function findSourceKey(rootDir: string, filePath: string): string | undef
 	return packagePath ? `${PACKAGE_KEY_PREFIX}${packagePath}` : undefined;
 }
 
+/** Whether `key` names a file outside the app root by its package. */
+export function isPackageSourceKey(key: string): boolean {
+	return key.startsWith(PACKAGE_KEY_PREFIX);
+}
+
 /** The real path of `file`, or, for a file not on disk, the real path of its folder joined with its name. */
 function toRealPath(file: string): string {
 	if (fileSystem.exists(file)) return fileSystem.realpath(file);

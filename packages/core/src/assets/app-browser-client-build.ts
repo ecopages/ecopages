@@ -255,11 +255,12 @@ function collectHtmlScriptUrls(
 	result: BuildSuccess,
 	htmlEntryNames: ReadonlyMap<string, string>,
 ): Map<string, string> {
+	const { sourceKeys } = requireAppRuntime(appConfig);
 	const urls = new Map<string, string>();
 	for (const [script, entryName] of htmlEntryNames) {
 		const output = getBuildEntryOutput(result, entryName, appConfig.rootDir);
 		if (output) {
-			urls.set(fileSystem.realpath(script), toPublicUrl(appConfig, output));
+			urls.set(sourceKeys.key(script), toPublicUrl(appConfig, output));
 		}
 	}
 	return urls;

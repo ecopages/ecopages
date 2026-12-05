@@ -50,13 +50,10 @@ function getScriptDependencyBuildSignature(dep: AssetDefinition): string | undef
 
 /**
  * @remarks
- * A content asset is identified by its text, and a package stylesheet by its package path (`fromPackage`), not by
- * where the package is installed.
+ * A content asset is identified by its text, and a node-module script by its package path, not by where the
+ * package is installed.
  */
 function getSourceSignature(dep: AssetDefinition, keys: SourceKeys): string[] {
-	if (dep.kind === 'stylesheet' && dep.source === 'file' && dep.fromPackage) {
-		return [`package:${dep.fromPackage}`];
-	}
 	if (dep.source === 'file') {
 		return [fileAssetSourceKey(keys, dep)];
 	}
@@ -86,8 +83,8 @@ function getSourceSignature(dep: AssetDefinition, keys: SourceKeys): string[] {
  * would emit different tags or files. `name` only names output files and is left out.
  *
  * A file is keyed by its `sourceKey`, or else by the key `keys` makes for its path; bundled sources are keyed the
- * same way. A package stylesheet, like a node-module script, keys by its package path, so the key survives moving
- * the project, to any folder depth, or reinstalling its packages in another store layout.
+ * same way. A node-module script keys by its package path, so, like a source key, the key survives moving the
+ * project, to any folder depth, or reinstalling its packages in another store layout.
  * A content asset is hashed as written. A plugin `cacheKey` must not capture an absolute path for the same reason.
  *
  * Runtime minify in the file script processor still follows `NODE_ENV` via

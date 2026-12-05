@@ -5,8 +5,7 @@ import type { ComponentIdentity } from './component-identity.ts';
  * What the component meta transform discovered for one declaration.
  *
  * @remarks
- * A local file is named relative to the app root with forward slashes, and a package stylesheet by its package
- * path (`some-lib/css/style.css`), so an emitted module holds no path of the machine that built it.
+ * Every file is named by its source key, so an emitted module holds no path of the machine that built it.
  * `resolveDiscoveredStylesheets` names each stylesheet as an asset by key, and `resolveDiscoveredWatchFiles`
  * locates the watch files this process compiled.
  */
@@ -16,7 +15,7 @@ export type DiscoveredDependencies = {
 	stylesheets: string[];
 	/** Side-effect stylesheets of the plain local modules the declaring module imports. */
 	plainModuleStylesheets?: string[];
-	/** The entries of `stylesheets` and `plainModuleStylesheets` whose import named a package: package paths. */
+	/** The entries of `stylesheets` and `plainModuleStylesheets` whose import named a package. */
 	packageStylesheets?: string[];
 	watchFiles?: string[];
 };

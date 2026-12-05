@@ -215,7 +215,7 @@ test('EcopagesJsxPlugin registers Radiant SSR invalidation when Radiant is enabl
 	const preloadScopes = requireAppRuntime(appConfig).customElementSsrPreloadScopes;
 	const runtime = requireAppRuntime(appConfig);
 	const scopeState: CustomElementScriptPreloadScopeState = {
-		preloadedScripts: new Set(['/tmp/widget.js']),
+		preloadedScripts: new Set(['src/widget.js']),
 		preloadFailedScripts: new Set(),
 		inFlightImports: new Map(),
 	};
@@ -227,8 +227,8 @@ test('EcopagesJsxPlugin registers Radiant SSR invalidation when Radiant is enabl
 	assert.equal(vi.mocked(hmrManager.onScriptEntrypointChanged!).mock.calls.length, 1);
 	const onScriptChanged = vi.mocked(hmrManager.onScriptEntrypointChanged!).mock.calls[0]?.[0];
 	assert.notEqual(onScriptChanged, invalidateRadiantRegisteredScriptSsrRegistration);
-	onScriptChanged?.('/tmp/widget.js');
-	assert.equal(scopeState.preloadedScripts.has('/tmp/widget.js'), false);
+	onScriptChanged?.(path.join(appConfig.rootDir, 'src/widget.js'));
+	assert.equal(scopeState.preloadedScripts.has('src/widget.js'), false);
 });
 
 test('EcopagesJsxPlugin skips Radiant SSR invalidation registration when Radiant is disabled', async () => {

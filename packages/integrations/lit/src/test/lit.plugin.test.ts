@@ -202,7 +202,8 @@ describe('LitPlugin watch restart script-change invalidation', () => {
 			integrationName: plugin.name,
 			integrations: appConfig.integrations,
 			logLabel: 'lit',
-			resolveDependencyPath: (componentDir, sourcePath) => path.join(componentDir, sourcePath),
+			resolveScriptKey: (file, src) =>
+				requireAppRuntime(appConfig).sourceKeys.key(path.join(path.dirname(file), src)),
 			importServerModule,
 		});
 		const component = Object.assign(() => null, {
@@ -258,7 +259,7 @@ describe('LitPlugin watch restart script-change invalidation', () => {
 			expect(preloadInvalidationSpy).toHaveBeenCalledTimes(1);
 			expect(preloadInvalidationSpy).toHaveBeenCalledWith(
 				requireAppRuntime(appConfig).customElementSsrPreloadScopes,
-				scriptPath,
+				requireAppRuntime(appConfig).sourceKeys.key(scriptPath),
 				CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES.lit,
 			);
 

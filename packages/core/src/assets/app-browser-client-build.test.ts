@@ -1,6 +1,6 @@
 import { getDeclaredDependencyKey } from './asset-processing-service/asset-dependency-keys.ts';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
@@ -151,7 +151,7 @@ function preparedRouteScript(
 function assertHtmlModuleScriptUrls(): void {
 	const buildCall = required(setPrebuiltUrls.mock.calls[0]);
 	const urls = buildCall[1] as Map<string, string> | undefined;
-	const htmlUrl = required(urls?.get(path.fromNative(realpathSync(htmlScript))));
+	const htmlUrl = required(urls?.get('src/shell.ts'));
 	assert.ok(htmlUrl.startsWith('/assets/html-'));
 	assert.ok(htmlUrl.endsWith('-hash.js'));
 }

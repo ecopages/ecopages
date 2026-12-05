@@ -172,7 +172,7 @@ describe('MDXRenderer', () => {
 
 			expect(renderer.resolvedComponents.map((component) => component.config?.identity)).toEqual([
 				{ id: 'imported-mdx-layout', file: `${Config.rootDir}/layouts/site.mdx`, integration: 'mdx' },
-				{ id: 'existing-page-identity', file: `${Config.rootDir}/pages/post.mdx`, integration: 'mdx' },
+				{ id: 'existing-page-identity', file: `${Config.rootDir}/pages/original.mdx`, integration: 'mdx' },
 			]);
 			expect(contribution?.assets).toEqual([layoutAsset]);
 		});

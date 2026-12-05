@@ -1,17 +1,8 @@
-import {
-	mkdirSync,
-	mkdtempSync,
-	realpathSync,
-	renameSync,
-	rmSync,
-	symlinkSync,
-	unlinkSync,
-	writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { resolvePackagePath, toPackageScopeFile, toPackagePath } from './package-path.ts';
+import { toPackageScopeFile, toPackagePath } from './package-path.ts';
 
 const roots: string[] = [];
 
@@ -56,42 +47,6 @@ describe('toPackagePath', () => {
 		const file = write(path.join(packageDir, 'dist', 'esm', 'theme.css'), '.kit {}');
 
 		expect(toPackagePath(file)).toBe('@scope/kit/dist/esm/theme.css');
-	});
-});
-
-describe('resolvePackagePath', () => {
-	it('finds the file in the package installed now after a version bump moves its store folder', () => {
-		const { root, storeDir, install } = pnpmApp();
-		install('1.0.0');
-		const packagePath = toPackagePath(path.join(storeDir('1.0.0'), 'css', 'style.css'))!;
-		expect(resolvePackagePath(root, packagePath)).toBe(path.join(storeDir('1.0.0'), 'css', 'style.css'));
-
-		unlinkSync(path.join(root, 'node_modules', 'some-lib'));
-		renameSync(
-			path.join(root, 'node_modules', '.pnpm', 'some-lib@1.0.0'),
-			path.join(root, 'node_modules', '.pnpm', 'gone'),
-		);
-		install('2.0.0');
-
-		expect(resolvePackagePath(root, packagePath)).toBe(path.join(storeDir('2.0.0'), 'css', 'style.css'));
-	});
-
-	it('looks in the node_modules of each folder above the app root', () => {
-		const { root, storeDir, install } = pnpmApp();
-		install('1.0.0');
-		const appDir = path.join(root, 'apps', 'web');
-		mkdirSync(appDir, { recursive: true });
-
-		expect(resolvePackagePath(appDir, 'some-lib/css/style.css')).toBe(
-			path.join(storeDir('1.0.0'), 'css', 'style.css'),
-		);
-	});
-
-	it('finds no file when no folder holds the package, rather than naming a path where none is', () => {
-		const root = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-package-path-'))));
-		roots.push(root);
-
-		expect(resolvePackagePath(root, '@scope/kit/theme.css')).toBeUndefined();
 	});
 });
 

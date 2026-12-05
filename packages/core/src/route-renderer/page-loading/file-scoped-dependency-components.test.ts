@@ -85,6 +85,16 @@ describe('collectPageDependencyComponents', () => {
 });
 
 describe('attachEcoFileMetadataToConfig', () => {
+	test('keeps the source key the component meta transform gave the config', () => {
+		const config = attachEcoFileMetadataToConfig(
+			{ identity: { id: 'demo', file: 'src/pages/demo.mdx', integration: 'mdx' } },
+			path.resolve('/app/src/pages/demo.mdx'),
+			'mdx',
+		);
+
+		expect(config.identity).toEqual({ id: 'demo', file: 'src/pages/demo.mdx', integration: 'mdx' });
+	});
+
 	test('attaches owner file metadata to one config', () => {
 		const config = attachEcoFileMetadataToConfig(
 			{ dependencies: { scripts: ['./demo.ts'] } },

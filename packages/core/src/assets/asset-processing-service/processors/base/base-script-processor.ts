@@ -158,6 +158,7 @@ export abstract class BaseScriptProcessor<T extends ScriptAsset> extends BasePro
 		entries: BrowserBundleGroupedEntry[];
 		outdir: string;
 	} & ScriptAsset['bundleOptions']): Promise<Map<string, BundledScriptOutput>> {
+		assertDistinctEntryNames(entries);
 		const buildResult = await this.browserBundleService.bundleGroupedEntries(entries, {
 			lane: 'build',
 			outdir,
@@ -208,5 +209,24 @@ export abstract class BaseScriptProcessor<T extends ScriptAsset> extends BasePro
 			filepath,
 			inputPaths: collectBuildEntryInputPaths(buildResult, entrypoint, this.appConfig.rootDir),
 		};
+	}
+}
+
+/**
+ * @remarks
+ * Outputs are indexed by entry name, so two files of one name would share one output.
+ *
+ * @throws When two entries of different files share a name.
+ */
+function assertDistinctEntryNames(entries: readonly BrowserBundleGroupedEntry[]): void {
+	const files = new Map<string, string>();
+	for (const { entryName, entrypoint } of entries) {
+		const named = files.get(entryName);
+		if (named !== undefined && named !== entrypoint) {
+			throw new Error(
+				`The grouped entries ${named} and ${entrypoint} are both named "${entryName}", so one would overwrite the output of the other.`,
+			);
+		}
+		files.set(entryName, entrypoint);
 	}
 }

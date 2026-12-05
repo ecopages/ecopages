@@ -2,7 +2,6 @@ import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import type { ProcessedAsset } from '../../../assets/asset-processing-service/index.ts';
 import { path } from '@ecopages/file-system/path';
 import { sourceKeyDir, type SourceKeys } from '../../../utils/source-key.ts';
-import { resolveDeclaredKey } from '../../page-loading/declared-asset-collection.ts';
 import { resolveDiscoveredWatchFiles, resolveInferredStylesheets } from '../../../eco/discovered-dependency-paths.ts';
 import type { PreparedComponentGraphNode } from './component-graph.ts';
 import { ECO_GLOBAL_SCRIPT_ATTRIBUTE } from '../../../client/navigation-attributes.ts';
@@ -62,7 +61,7 @@ export function collectComponentGraphWatchPaths(
 		addKey(componentKey);
 		for (const style of node.ownAssets.stylesheets ?? []) {
 			const src = typeof style === 'string' ? style : style.src;
-			if (src) addKey(resolveDeclaredKey(keys, sourceKeyDir(componentKey), src));
+			if (src) addKey(keys.declared(sourceKeyDir(componentKey), src));
 		}
 		for (const file of resolveInferredStylesheets(node.component.config, keys)) {
 			paths.add(file);

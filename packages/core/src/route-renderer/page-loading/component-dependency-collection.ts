@@ -159,8 +159,8 @@ function collectNestedComponentDependencies(
  * @remarks
  * Explicit stylesheet declarations are collected first across the graph. Inferred
  * stylesheets are read from component identity afterward and skipped when the same
- * source key already has an explicit entry (see {@link orderInferredStylesheets}). One a package import named
- * carries its package path as `fromPackage`. The returned structures preserve both
+ * source key already has an explicit entry (see {@link orderInferredStylesheets}). Each is named by the source
+ * key of the file the build resolved, and one a package import named carries its package path as `fromPackage`. The returned structures preserve both
  * the flat asset list used by asset processing and the grouped lazy-trigger data used
  * later during render output.
  */
@@ -200,11 +200,10 @@ export function collectComponentDependencies(
 		collectComponentConfigDependencies(component.config, collectionContext);
 	}
 
-	for (const { sourceKey, filepath, fromPackage } of orderInferredStylesheets(inferredStyles, explicitStyleKeys)) {
+	for (const { sourceKey, fromPackage } of orderInferredStylesheets(inferredStyles, explicitStyleKeys)) {
 		dependencies.push(
 			AssetFactory.createFileStylesheet({
 				sourceKey,
-				...(filepath ? { filepath } : {}),
 				position: 'head',
 				attributes: { rel: 'stylesheet' },
 				...(fromPackage ? { fromPackage } : {}),

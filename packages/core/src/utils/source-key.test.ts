@@ -274,6 +274,21 @@ describe('SourceKeys', () => {
 		);
 	});
 
+	it('keys an absolute declared path as the build did, in a sealed start with the package gone', () => {
+		const { rootDir, packageDir } = workspace();
+		write(path.join(packageDir, 'src/card.css'));
+		const linked = path.join(rootDir, 'node_modules/@acme/ui/src/card.css');
+		const built = new SourceKeys(rootDir);
+		const declared = built.declared('src/components', linked);
+		rmSync(packageDir, { recursive: true });
+		const started = new SourceKeys(rootDir);
+
+		started.sealDeclaredKeys(structuredClone(built.declaredKeys()));
+
+		expect(declared).toBe('package:@acme/ui@1.2.0/src/card.css');
+		expect(started.declared('src/components', linked)).toBe(declared);
+	});
+
 	it('fails a declared path a sealed start cannot key without the build, naming it', () => {
 		const { rootDir } = workspace();
 		const started = new SourceKeys(rootDir);

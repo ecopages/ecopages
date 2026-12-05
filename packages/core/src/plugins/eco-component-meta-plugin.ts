@@ -11,8 +11,6 @@ import { parseModuleSource } from '../cache/module-parse-cache.ts';
 import { getStylesheetKinds, PLAIN_CSS_KINDS, type StylesheetKinds } from './stylesheet-kinds.ts';
 import { contentHash } from '../utils/content-hash.ts';
 import { escapeRegExp } from '../utils/regex-escaping.ts';
-import { toPackagePath } from '../utils/package-path.ts';
-import { formatPackageStylesheetEntry } from '../eco/discovered-dependency-paths.ts';
 import { toSourceKey, type SourceKeys } from '../utils/source-key.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import {
@@ -276,11 +274,9 @@ function createPlainModuleComponentImports(discovered: DiscoveredImports): { loc
  * Serializes discovery as the third argument of `bindComponentIdentity`.
  *
  * @remarks
- * Local stylesheets and watch files are written relative to the app root, and a package stylesheet as the folder of
- * the module that imported it and its package path (`src/components|some-lib@1.2.0/css/style.css`, see
- * {@link formatPackageStylesheetEntry}), which `packageStylesheets` lists. Core
- * resolves both at load, so no emitted module holds a path of the machine that built it. A package stylesheet
- * outside any named package is written as a local one.
+ * Every stylesheet and watch file is written as its source key, a package stylesheet as the key of the file its
+ * import resolved to, which `packageStylesheets` lists. Core reads each by its key, so no emitted module holds a
+ * path of the machine that built it, and nothing searches for a package by name.
  */
 function serializeDiscoveryArgument(
 	discovered: DiscoveredImports | undefined,
@@ -297,21 +293,16 @@ function serializeDiscoveryArgument(
 	) {
 		return '';
 	}
-	const packagePaths = new Map<string, string>();
-	for (const { file, importer } of discovered.packageStylesheets) {
-		const packagePath = toPackagePath(file);
-		if (packagePath) {
-			packagePaths.set(file, formatPackageStylesheetEntry(toSourceKey(importer), packagePath));
-		}
-	}
-	const toStylesheetKey = (file: string) => packagePaths.get(file) ?? toSourceKey(file);
 	const components = [...discovered.components, ...plainModuleComponents].join(', ');
-	const stylesheets = discovered.stylesheets.map(toStylesheetKey);
+	const stylesheets = discovered.stylesheets.map(toSourceKey);
 	const plain =
 		discovered.plainModuleStylesheets.length > 0
-			? `, plainModuleStylesheets: ${JSON.stringify(discovered.plainModuleStylesheets.map(toStylesheetKey))}`
+			? `, plainModuleStylesheets: ${JSON.stringify(discovered.plainModuleStylesheets.map(toSourceKey))}`
 			: '';
-	const packages = packagePaths.size > 0 ? `, packageStylesheets: ${JSON.stringify([...packagePaths.values()])}` : '';
+	const packages =
+		discovered.packageStylesheets.length > 0
+			? `, packageStylesheets: ${JSON.stringify(discovered.packageStylesheets.map(toSourceKey))}`
+			: '';
 	const watchFiles =
 		discovered.watchFiles.length > 0
 			? `, watchFiles: ${JSON.stringify(discovered.watchFiles.map(toSourceKey))}`

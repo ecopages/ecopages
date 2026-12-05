@@ -45,7 +45,7 @@ import {
 } from '../../build/server/server-modules-manifest.ts';
 import { invariant } from '../../utils/invariant.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
-import type { SourceKeys } from '../../utils/source-key.ts';
+import { sourceKeyDir, type SourceKeys } from '../../utils/source-key.ts';
 import { HttpError } from '../../errors/http-error.ts';
 import { DependencyResolverService } from '../page-loading/dependency-resolver.ts';
 import { PageModuleLoaderService } from '../page-loading/page-module-loader.ts';
@@ -880,9 +880,10 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			...init,
 			integrations: this.appConfig.integrations,
 			preloadScopes: requireAppRuntime(this.appConfig).customElementSsrPreloadScopes,
-			importServerModule: (scriptPath) => requireAppRuntime(this.appConfig).moduleLoader.importModule(scriptPath),
-			resolveDependencyPath: (componentDir, pathUrl) => this.resolveDependencyPath(componentDir, pathUrl),
-			onPreloadFailure: (scriptPath, error) => this.handleSsrPreloadFailure(scriptPath, error),
+			importServerModule: (scriptKey) =>
+				requireAppRuntime(this.appConfig).moduleLoader.importSourceModule(scriptKey),
+			resolveScriptKey: (componentFile, src) => this.resolveSsrScriptKey(componentFile, src),
+			onPreloadFailure: (scriptKey, error) => this.handleSsrPreloadFailure(scriptKey, error),
 		});
 		return this.ssrScriptPreloader;
 	}
@@ -897,20 +898,21 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 *
 	 * @throws In static generation, naming the script and the cause.
 	 */
-	private handleSsrPreloadFailure(scriptPath: string, error: unknown): void {
+	private handleSsrPreloadFailure(scriptKey: string, error: unknown): void {
 		if (keepsLastGoodOutput(this.appConfig)) {
+			const scriptPath = requireAppRuntime(this.appConfig).sourceKeys.locate(scriptKey) ?? scriptKey;
 			showAssetFailure(this.appConfig, 'script', scriptPath, error);
 			return;
 		}
 		if (requireAppRuntime(this.appConfig).staticGenerationActive) {
 			if (error instanceof MissingProductionServerModuleError) {
 				throw new Error(
-					`The ssr script ${scriptPath} is not in the server build. \`ecopages build\` finds ssr scripts from a string literal \`src\` beside \`ssr: true\` in a Component's dependencies; declare its \`src\` as a string literal.`,
+					`The ssr script ${scriptKey} is not in the server build. \`ecopages build\` finds ssr scripts from a string literal \`src\` beside \`ssr: true\` in a Component's dependencies; declare its \`src\` as a string literal.`,
 					{ cause: error },
 				);
 			}
 			const cause = error instanceof Error ? error.message : String(error);
-			throw new Error(`Failed to preload the ssr script ${scriptPath}: ${cause}`, { cause: error });
+			throw new Error(`Failed to preload the ssr script ${scriptKey}: ${cause}`, { cause: error });
 		}
 	}
 
@@ -933,9 +935,19 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 				...(options.Layouts ?? []),
 				...(options.pageDependencyComponents ?? []),
 			],
-			(componentDir, pathUrl) => this.resolveDependencyPath(componentDir, pathUrl),
+			(componentFile, src) => this.resolveSsrScriptKey(componentFile, src),
 			this.appConfig.integrations,
 		);
+	}
+
+	/**
+	 * @remarks
+	 * Keyed as {@link SourceKeys.declared} keys the script's browser asset, so a sealed start imports the module the
+	 * build emitted under the key it recorded for the declaration.
+	 */
+	private resolveSsrScriptKey(componentFile: string, src: string): string {
+		const keys = requireAppRuntime(this.appConfig).sourceKeys;
+		return keys.declared(sourceKeyDir(keys.toKey(componentFile)), src);
 	}
 
 	/**

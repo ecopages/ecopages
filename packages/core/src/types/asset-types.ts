@@ -128,13 +128,12 @@ export type FileStylesheetAsset = StylesheetAsset & {
 	source: 'file';
 	name?: string;
 	/**
-	 * The package path, such as `some-lib/css/style.css`, of a stylesheet a package import named.
+	 * The package path, such as `some-lib@1.2.0/css/style.css`, of a stylesheet a package import named.
 	 *
 	 * @remarks
 	 * Processors do not transform it, a Page stylesheet bundle never merges it, and each file its relative
-	 * `url()` references is emitted under a content hash with the reference rewritten to it. Its dependency key
-	 * is this path, not `filepath`, so a reinstalled package, such as a pnpm store path after a version bump,
-	 * keeps the key.
+	 * `url()` references is emitted under a content hash with the reference rewritten to it. It is keyed by its
+	 * source key like any file, so two versions of a package are two stylesheets.
 	 */
 	fromPackage?: string;
 } & FileAssetSource;

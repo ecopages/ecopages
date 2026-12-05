@@ -27,7 +27,7 @@ import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type { ErrorPageLoaders, StaticRoute } from '../../types/contracts.ts';
 import { contentHash } from '../../utils/content-hash.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
-import { toSourceKey } from '../../utils/source-key.ts';
+import { toSourceKey, type SourceKeys } from '../../utils/source-key.ts';
 import {
 	type ProductionServerModulesManifest,
 	writeProductionServerModulesManifest,
@@ -341,6 +341,21 @@ async function emitRolldownServerModules(
 }
 
 /**
+ * Keys every module the build compiled, so each package it bundled records its folder.
+ *
+ * @remarks
+ * A plain helper of a linked package has no identity and is no entry, yet two folders that hold one
+ * `<name>@<version>` would each give it the same key, so {@link SourceKeys.find} fails the build on the second.
+ *
+ * @throws When two compiled modules come from two copies of one package version.
+ */
+function recordCompiledInputs(sourceKeys: SourceKeys, buildResult: BuildSuccess): void {
+	for (const chunk of Object.values(buildResult.outputGraph)) {
+		for (const module of chunk.modules) sourceKeys.find(module);
+	}
+}
+
+/**
  * Maps each entry's source to its output file.
  *
  * @remarks
@@ -355,6 +370,7 @@ function collectEmittedServerModules(
 	options: { reportedEntries?: readonly string[] },
 ): Record<string, string> {
 	const { sourceKeys } = requireAppRuntime(appConfig);
+	recordCompiledInputs(sourceKeys, buildResult);
 	const modules: Record<string, string> = {};
 	for (const entryPath of emittedEntries) {
 		const compiledOutput = getBuildEntryOutput(buildResult, entryPath, appConfig.rootDir);

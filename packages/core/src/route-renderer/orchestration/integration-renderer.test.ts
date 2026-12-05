@@ -2163,7 +2163,7 @@ describe('IntegrationRenderer', () => {
 				render: () => '',
 			}) as EcoComponent;
 
-		const script = path.resolve('/app/components/counter.script.ts');
+		const script = 'components/counter.script.ts';
 
 		/** The Integrations whose preloader evaluated the script. */
 		const preloadedBy = (appConfig: EcoPagesAppConfig) =>
@@ -2235,6 +2235,26 @@ describe('IntegrationRenderer', () => {
 
 			expect(importModule).toHaveBeenCalledExactlyOnceWith(script);
 			expect(preloadedBy(appConfig)).toEqual(['ecopages-jsx']);
+		});
+
+		it('imports a script by the declared key a sealed start reads from the build, as its browser asset is keyed', async () => {
+			const { importModule, renderer, appConfig } = createPreloadingApp('lit');
+			const linked = eco.component({
+				integration: 'lit',
+				identity: { id: 'linked', file: 'components/linked.tsx', integration: 'lit' },
+				dependencies: { scripts: [{ src: './ui/counter.script.ts', ssr: true }] },
+				render: () => '',
+			}) as EcoComponent;
+			requireAppRuntime(appConfig).sourceKeys.sealDeclaredKeys({
+				components: { './ui/counter.script.ts': 'package:@acme/ui@1.0.0/counter.script.ts' },
+			});
+			const Page = Object.assign(() => '', {
+				config: { dependencies: { components: [linked] } },
+			}) as unknown as EcoComponent;
+
+			await render(renderer, Page);
+
+			expect(importModule).toHaveBeenCalledExactlyOnceWith('package:@acme/ui@1.0.0/counter.script.ts');
 		});
 
 		it('evaluates it once when the Ecopages JSX renderer owns the Page', async () => {
@@ -2320,7 +2340,7 @@ describe('IntegrationRenderer', () => {
 				'fails the render, naming the script and the cause, in %s with static generation %s',
 				async (nodeEnv, staticGenerationActive) => {
 					await expect(renderWithFailingScript(nodeEnv, staticGenerationActive)).rejects.toThrow(
-						`Failed to preload the ssr script ${path.resolve('/app/components/counter.script.ts')}: Unexpected token`,
+						`Failed to preload the ssr script ${script}: Unexpected token`,
 					);
 				},
 			);
@@ -2333,7 +2353,7 @@ describe('IntegrationRenderer', () => {
 						new MissingProductionServerModuleError('components/counter.script.ts'),
 					),
 				).rejects.toThrow(
-					`The ssr script ${path.resolve('/app/components/counter.script.ts')} is not in the server build. \`ecopages build\` finds ssr scripts from a string literal \`src\``,
+					`The ssr script ${script} is not in the server build. \`ecopages build\` finds ssr scripts from a string literal \`src\``,
 				);
 			});
 

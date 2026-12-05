@@ -599,14 +599,13 @@ export type DiscoveredImports = {
 	/** Side-effect stylesheets of the plain local modules the declaring module imports. */
 	plainModuleStylesheets: string[];
 	/**
-	 * The entries of `stylesheets` and `plainModuleStylesheets` whose import named a package, each with the module
-	 * whose import named it.
+	 * The entries of `stylesheets` and `plainModuleStylesheets` whose import named a package.
 	 *
 	 * @remarks
-	 * The importer is kept because a package resolves from the module that imports it: a linked workspace package
-	 * reaches its own dependencies, which the app root may not hold, or may hold at another version.
+	 * Each is the file the import resolved to from the module that names it, so a linked workspace package reaches
+	 * its own dependencies, and an alias names the package it installs.
 	 */
-	packageStylesheets: Array<{ file: string; importer: string }>;
+	packageStylesheets: string[];
 	/**
 	 * Eco Components that plain local modules import, which the declaring module has no binding for.
 	 *
@@ -643,8 +642,8 @@ export type DiscoveryOptions = {
 /** What one plain module and the plain modules it imports contribute to a declaration. */
 type PlainModuleWalk = {
 	stylesheets: string[];
-	/** The entries of `stylesheets` whose import named a package, each with the module whose import named it. */
-	packageStylesheets: Map<string, string>;
+	/** The entries of `stylesheets` whose import named a package. */
+	packageStylesheets: Set<string>;
 	components: Map<string, { file: string; imported: string }>;
 	/** Canonical paths of the walked plain modules. */
 	modules: Set<string>;
@@ -915,8 +914,7 @@ function collectWalkStylesheets(
 		const stylesheet = resolveDeliveredStylesheet(entry, file, state);
 		if (!stylesheet) continue;
 		if (!walk.stylesheets.includes(stylesheet.file)) walk.stylesheets.push(stylesheet.file);
-		if (stylesheet.fromPackage && !walk.packageStylesheets.has(stylesheet.file))
-			walk.packageStylesheets.set(stylesheet.file, file);
+		if (stylesheet.fromPackage) walk.packageStylesheets.add(stylesheet.file);
 	}
 }
 
@@ -943,7 +941,7 @@ function walkPlainModule(
 	const index = indexModule(file, state.cache);
 	const walk: PlainModuleWalk = {
 		stylesheets: [],
-		packageStylesheets: new Map(),
+		packageStylesheets: new Set(),
 		components: new Map(),
 		modules: new Set(),
 		watchFiles: new Set(),
@@ -980,8 +978,7 @@ function walkPlainModule(
 function mergePlainModuleWalk(into: PlainModuleWalk, from: PlainModuleWalk): void {
 	for (const stylesheet of from.stylesheets)
 		if (!into.stylesheets.includes(stylesheet)) into.stylesheets.push(stylesheet);
-	for (const [stylesheet, importer] of from.packageStylesheets)
-		if (!into.packageStylesheets.has(stylesheet)) into.packageStylesheets.set(stylesheet, importer);
+	for (const stylesheet of from.packageStylesheets) into.packageStylesheets.add(stylesheet);
 	for (const [key, component] of from.components) if (!into.components.has(key)) into.components.set(key, component);
 	for (const module of from.modules) into.modules.add(module);
 	for (const watchFile of from.watchFiles) into.watchFiles.add(watchFile);
@@ -998,14 +995,13 @@ function collectOwnStylesheets(
 	ownerFile: string,
 	state: DiscoveryState,
 	result: DiscoveredImports,
-): Map<string, string> {
-	const packageStylesheets = new Map<string, string>();
+): Set<string> {
+	const packageStylesheets = new Set<string>();
 	for (const entry of imports) {
 		const stylesheet = resolveDeliveredStylesheet(entry, ownerFile, state);
 		if (!stylesheet) continue;
 		if (!result.stylesheets.includes(stylesheet.file)) result.stylesheets.push(stylesheet.file);
-		if (stylesheet.fromPackage && !packageStylesheets.has(stylesheet.file))
-			packageStylesheets.set(stylesheet.file, ownerFile);
+		if (stylesheet.fromPackage) packageStylesheets.add(stylesheet.file);
 		if (entry.sideEffectOnly) result.removals.push({ start: entry.start, end: entry.end, replacement: '' });
 	}
 	return packageStylesheets;
@@ -1069,7 +1065,7 @@ export function discoverComponentImports(
 	);
 	const plain: PlainModuleWalk = {
 		stylesheets: [],
-		packageStylesheets: new Map(),
+		packageStylesheets: new Set(),
 		components: new Map(),
 		modules: new Set(),
 		watchFiles: new Set(),
@@ -1085,9 +1081,8 @@ export function discoverComponentImports(
 		if (!ownComponents.has(key)) result.plainModuleComponents.push(component);
 	}
 	result.plainModuleStylesheets.push(...plain.stylesheets.filter((file) => !result.stylesheets.includes(file)));
-	for (const [file, importer] of plain.packageStylesheets)
-		if (!packageStylesheets.has(file)) packageStylesheets.set(file, importer);
-	result.packageStylesheets.push(...[...packageStylesheets].map(([file, importer]) => ({ file, importer })));
+	for (const file of plain.packageStylesheets) packageStylesheets.add(file);
+	result.packageStylesheets.push(...packageStylesheets);
 	result.watchFiles.push(...state.watchFiles);
 	return result;
 }

@@ -4,7 +4,7 @@ import { APP_BROWSER_CLIENT_BUNDLE_ID, AssetFactory } from '../../assets/asset-p
 import { contentHash } from '../../utils/content-hash.ts';
 import type { SourceKeys } from '../../utils/source-key.ts';
 import { getLazyTriggerKey } from './lazy-trigger-planning.ts';
-import { createModuleScriptAttributes, resolveDeclaredKey } from './declared-asset-collection.ts';
+import { createModuleScriptAttributes } from './declared-asset-collection.ts';
 
 type LazyScriptRef = {
 	lazyKey: string;
@@ -48,7 +48,7 @@ function declareFileLazyScript(
 	const { lazy, attributes } = entry;
 	if (!entry.src || entry.content !== undefined) throw new Error(options.lazyScriptMissingSrcMessage);
 
-	const sourceKey = resolveDeclaredKey(options.keys, options.componentDir, entry.src);
+	const sourceKey = options.keys.declared(options.componentDir, entry.src);
 	const triggerKey = getLazyTriggerKey(lazy);
 	const lazyKey = `lazy:${contentHash(`${sourceKey}:${triggerKey}`, 16)}`;
 	return {

@@ -6,7 +6,13 @@ import { getDiscoveredWatchFiles } from '../eco/discovered-dependencies.ts';
 import { appLogger } from '../global/app-logger.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { EcoPageComponent, GetMetadataContext } from '../types/contracts.ts';
-import { HTML_PAGES_INTEGRATION_NAME, loadHtmlPageModule } from './html-page-module.ts';
+import {
+	HTML_PAGES_INTEGRATION_NAME,
+	loadHtmlPageModule,
+	reviveHtmlPageModule,
+	serializeHtmlPageModule,
+} from './html-page-module.ts';
+import { getComponentIdentity } from '../eco/component-identity.ts';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 
 describe('html-page-module', () => {
@@ -105,7 +111,21 @@ describe('html-page-module', () => {
 		const metadata = await Page.metadata?.({ appConfig, params: {}, query: {}, props: {} } as GetMetadataContext);
 
 		expect(metadata).toEqual({ title: 'About', description: 'Default description' });
-		expect(Page.config?.identity).toMatchObject({ file, integration: HTML_PAGES_INTEGRATION_NAME });
+		expect(Page.config?.identity).toMatchObject({
+			file: 'src/pages/about.html',
+			integration: HTML_PAGES_INTEGRATION_NAME,
+		});
+	});
+
+	it('names a built Page by its source key, which a start at another root reads as it is', () => {
+		const file = path.join(rootDir, 'src/pages/about.html');
+		writeFileSync(file, '<main>About</main>');
+
+		const built = serializeHtmlPageModule(loadHtmlPageModule(appConfig, file), rootDir);
+		const revived = reviveHtmlPageModule(built, path.join(rootDir, 'moved'));
+
+		expect(built.identity?.file).toBe('src/pages/about.html');
+		expect(getComponentIdentity(revived.default)?.file).toBe('src/pages/about.html');
 	});
 
 	it('registers the local assets a Page references as watch files on its identity', () => {

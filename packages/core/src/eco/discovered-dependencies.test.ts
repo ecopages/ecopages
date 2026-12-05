@@ -91,6 +91,7 @@ describe('discovered dependency graph', () => {
 	});
 	it('links a package stylesheet once, marked as from a package, where a declaration imports it itself', () => {
 		const packagePath = 'some-lib/dist/style.css';
+		const packageKey = `package:${packagePath}`;
 		const pkg = path.resolve('/app/node_modules/some-lib/dist/style.css');
 		const badge = eco.component(
 			bindComponentIdentity(
@@ -99,8 +100,8 @@ describe('discovered dependency graph', () => {
 				{
 					components: () => [],
 					stylesheets: ['badge.css'],
-					plainModuleStylesheets: [packagePath, 'card.css'],
-					packageStylesheets: [packagePath],
+					plainModuleStylesheets: [packageKey, 'card.css'],
+					packageStylesheets: [packageKey],
 				},
 			),
 		);
@@ -110,8 +111,8 @@ describe('discovered dependency graph', () => {
 				{ render: () => '' },
 				{
 					components: () => [badge],
-					stylesheets: ['page.css', packagePath],
-					packageStylesheets: [packagePath],
+					stylesheets: ['page.css', packageKey],
+					packageStylesheets: [packageKey],
 				},
 			),
 		);

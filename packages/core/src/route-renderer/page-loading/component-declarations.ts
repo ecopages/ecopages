@@ -3,7 +3,7 @@ import type { EcoComponentConfig } from '../../types/contracts.ts';
 import { getComponentIdentity } from '../../eco/component-identity.ts';
 import { resolveDiscoveredStylesheets, type DiscoveredStylesheet } from '../../eco/discovered-dependency-paths.ts';
 import { assertNoRemovedModules } from '../../eco/page-dependency-contributions.ts';
-import { declareAssetEntries, resolveDeclaredKey, type DeclaredAsset } from './declared-asset-collection.ts';
+import { declareAssetEntries, type DeclaredAsset } from './declared-asset-collection.ts';
 import { declareLazyScriptEntries, type DeclaredLazyScript } from './lazy-entry-collection.ts';
 
 /** An inferred stylesheet and whether only a plain module imports it. */
@@ -89,7 +89,7 @@ export class ComponentDeclarationStore {
 		const dir = sourceKeyDir(file);
 		const stylesheetEntries = config.dependencies?.stylesheets ?? [];
 		const scriptEntries = config.dependencies?.scripts ?? [];
-		const discovered = resolveDiscoveredStylesheets(config, keys);
+		const discovered = resolveDiscoveredStylesheets(config);
 		const assets = declareAssetEntries({
 			stylesheetEntries,
 			scriptEntries,
@@ -112,7 +112,7 @@ export class ComponentDeclarationStore {
 			explicitStyleKeys: stylesheetEntries
 				.map((style) => (typeof style === 'string' ? style : style.src))
 				.filter((src): src is string => Boolean(src))
-				.map((src) => resolveDeclaredKey(keys, dir, src)),
+				.map((src) => keys.declared(dir, src)),
 			inferredStyles: [
 				...discovered.imported.map((style) => ({ ...style, plainModule: false })),
 				...discovered.plainModules.map((style) => ({ ...style, plainModule: true })),

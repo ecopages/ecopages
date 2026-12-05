@@ -53,15 +53,14 @@ beforeEach(() => {
 
 function createPreloader(options?: {
 	preloadScopes?: Map<string, CustomElementScriptPreloadScopeState>;
-	resolveDependencyPath?: (componentDir: string, sourcePath: string) => string;
+	resolveScriptKey?: (componentFile: string, src: string) => string;
 	importServerModule?: (scriptPath: string) => Promise<unknown>;
 	onPreloadFailure?: (scriptPath: string, error: unknown) => void;
 }) {
 	return new CustomElementScriptPreloader({
 		cacheScope,
 		preloadScopes: options?.preloadScopes ?? preloadScopes,
-		resolveDependencyPath:
-			options?.resolveDependencyPath ?? ((componentDir, sourcePath) => path.join(componentDir, sourcePath)),
+		resolveScriptKey: options?.resolveScriptKey ?? resolveKey,
 		importServerModule: options?.importServerModule ?? (async () => undefined),
 		integrationName: 'lit',
 		integrations: [{ name: 'lit', ssrScriptPreload: 'own-and-foreign' }],
@@ -76,7 +75,8 @@ const integrations = [
 	{ name: 'ecopages-jsx', ssrScriptPreload: 'own' },
 ] satisfies SsrScriptPreloadDeclaration[];
 
-const resolvePath = (componentDir: string, sourcePath: string) => path.join(componentDir, sourcePath);
+/** Keys a script by its path, which these tests compare as an opaque key. */
+const resolveKey = (componentFile: string, src: string) => path.join(path.dirname(componentFile), src);
 
 function createScriptHost(
 	identity: { id: string; file: string; integration: string },
@@ -100,7 +100,7 @@ function collectFor(
 	components: EcoComponent[],
 	declarations: readonly SsrScriptPreloadDeclaration[] = integrations,
 ): string[] {
-	return [...(assignSsrPreloadScripts(components, resolvePath, declarations).get(integrationName) ?? [])];
+	return [...(assignSsrPreloadScripts(components, resolveKey, declarations).get(integrationName) ?? [])];
 }
 
 describe('assignSsrPreloadScripts', () => {
@@ -220,7 +220,7 @@ describe('assignSsrPreloadScripts', () => {
 			['./only.script.ts'],
 		);
 
-		expect(assignSsrPreloadScripts([kitaCounter, kitaOnly, ejsxCounter], resolvePath, integrations)).toEqual(
+		expect(assignSsrPreloadScripts([kitaCounter, kitaOnly, ejsxCounter], resolveKey, integrations)).toEqual(
 			new Map([
 				['lit', ['/app/components/only.script.ts']],
 				['ecopages-jsx', ['/app/components/counter.script.ts']],
@@ -470,7 +470,7 @@ describe('CustomElementScriptPreloader across Integrations', () => {
 		return new CustomElementScriptPreloader({
 			cacheScope: `${cacheScope}-${integrationName}`,
 			preloadScopes,
-			resolveDependencyPath: resolvePath,
+			resolveScriptKey: resolveKey,
 			importServerModule,
 			integrationName,
 			integrations,

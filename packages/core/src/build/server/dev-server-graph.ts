@@ -541,7 +541,8 @@ export class DevServerGraph {
 			typeof file.modules !== 'object' ||
 			file.modules === null ||
 			typeof file.packages !== 'object' ||
-			file.packages === null
+			file.packages === null ||
+			!Object.values(file.packages).every((folder) => typeof folder === 'string')
 		) {
 			return new Map();
 		}

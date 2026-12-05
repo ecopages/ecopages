@@ -52,9 +52,7 @@ export function writeProductionAssetLedger(
 		buildId: ensureProductionBuildId(appConfig),
 		...runtime.processedAssets.serialize(),
 		htmlPageModuleScriptUrls: Object.fromEntries(
-			[...htmlPageModuleScriptUrls]
-				.map(([filePath, url]) => [runtime.sourceKeys.key(filePath), url] as const)
-				.sort(([left], [right]) => left.localeCompare(right)),
+			[...htmlPageModuleScriptUrls].sort(([left], [right]) => left.localeCompare(right)),
 		),
 		declaredKeys: sortRecord(runtime.sourceKeys.declaredKeys(), sortRecord),
 	};

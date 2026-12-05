@@ -3,7 +3,6 @@ import type { PageDependenciesResult } from '../../types/contracts.ts';
 import { path } from '@ecopages/file-system/path';
 import { contentHash } from '../../utils/content-hash.ts';
 import { sourceKeyDir, type SourceKeys } from '../../utils/source-key.ts';
-import { resolveDeclaredKey } from './declared-asset-collection.ts';
 import { bindComponentIdentity, getComponentIdentity, getComponentOwner } from '../../eco/component-identity.ts';
 import { resolveDiscoveredWatchFiles, resolveInferredStylesheets } from '../../eco/discovered-dependency-paths.ts';
 import {
@@ -13,16 +12,21 @@ import {
 
 /**
  * Attaches canonical file-backed identity to one component config.
+ *
+ * @remarks
+ * A config the component meta transform attributed, as an MDX Page's `config` export, keeps the source key it holds,
+ * so rendering it keys no file; any other is named by `ownerFile`.
  */
 export function attachEcoFileMetadataToConfig(
 	config: EcoComponentConfig,
 	ownerFile: string,
 	integrationName: string,
 ): EcoComponentConfig {
+	const identity = getComponentIdentity(config);
 	return bindComponentIdentity(
 		{
-			id: getComponentIdentity(config)?.id ?? BigInt(`0x${contentHash(ownerFile, 16)}`).toString(36),
-			file: ownerFile,
+			id: identity?.id ?? BigInt(`0x${contentHash(ownerFile, 16)}`).toString(36),
+			file: identity?.file ?? ownerFile,
 			integration: getComponentOwner(config, integrationName),
 		},
 		config,
@@ -125,7 +129,7 @@ function collectStylesheetPathsForConfig(
 ): void {
 	for (const style of config.dependencies?.stylesheets ?? []) {
 		const src = typeof style === 'string' ? style : style.src;
-		const file = src ? keys.locate(resolveDeclaredKey(keys, sourceKeyDir(ownerKey), src)) : undefined;
+		const file = src ? keys.locate(keys.declared(sourceKeyDir(ownerKey), src)) : undefined;
 		if (file !== undefined) files.add(file);
 	}
 

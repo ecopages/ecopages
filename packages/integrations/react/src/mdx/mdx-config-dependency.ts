@@ -8,7 +8,6 @@ import { attachEcoFileMetadataToConfig } from '@ecopages/core/integration';
 import {
 	AssetFactory,
 	locateFileAssetSource,
-	resolveDeclaredKey,
 	sourceKeyDir,
 	type AssetDefinition,
 	type SourceKeys,
@@ -101,7 +100,7 @@ export class MdxConfigDependencyService {
 				}
 
 				const attributes = normalizeAttributes(script.attributes);
-				const sourceKey = resolveDeclaredKey(sourceKeys, componentDir, script.src);
+				const sourceKey = sourceKeys.declared(componentDir, script.src);
 				const key = `file:${sourceKey}:${JSON.stringify(attributes)}`;
 				if (seenKeys.has(key)) {
 					continue;

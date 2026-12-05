@@ -650,12 +650,13 @@ describe('LitRenderer', () => {
 			const appConfig = await createTestAppConfig({
 				integrations: [createStringMarkupIntegration(), new LitPlugin()],
 			});
-			const importModule = vi.fn(async (_filePath: string) => ({}));
+			const importSourceModule = vi.fn(async (_sourceKey: string) => ({}));
 			appConfig.appRuntime!.moduleLoader = {
-				importModule: async <T = unknown>(filePath: string) => (await importModule(filePath)) as T,
-				importSourceModule: async (): Promise<never> => {
-					throw new Error('This test imports no view by its source key.');
+				importModule: async (): Promise<never> => {
+					throw new Error('Core imports an ssr script by its source key.');
 				},
+				importSourceModule: async <T = unknown>(sourceKey: string) =>
+					(await importSourceModule(sourceKey)) as T,
 			};
 			const processDependencies = vi.fn(async () => []);
 			const component = eco.component<object, string>({
@@ -675,7 +676,7 @@ describe('LitRenderer', () => {
 
 			const result = await renderer.renderComponent({ component, props: {} });
 
-			expect(importModule).toHaveBeenCalledWith(expect.stringContaining('counter.script.ts'));
+			expect(importSourceModule).toHaveBeenCalledWith('components/counter.script.ts');
 			expect(processDependencies).not.toHaveBeenCalled();
 			expect(result.html).toContain('<div>preload</div>');
 		});

@@ -530,6 +530,11 @@ describe('DevServerGraph', () => {
 			for (const contents of [
 				'{ not json',
 				JSON.stringify({ version: 2, modules: { 'src/lib/app-lib.ts': 'src/pages/a.tsx' } }),
+				JSON.stringify({
+					version: 3,
+					modules: { 'package:kit@1.0.0/lib.ts': 'src/pages/a.tsx' },
+					packages: { 'kit@1.0.0': 7 },
+				}),
 				'null',
 			]) {
 				mkdirSync(path.dirname(sharedModulesFile()), { recursive: true });

@@ -17,6 +17,7 @@ import type { IntegrationRendererOptions } from '../route-renderer/orchestration
 import { findElements, parseHtml } from '../html/html-source-parser.ts';
 import { escapeHtmlAttribute } from '../utils/html-escaping.ts';
 import { invariant } from '../utils/invariant.ts';
+import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { listCssReferences } from '../assets/asset-processing-service/processors/stylesheet/css-scanner.ts';
 import { resolveClassicScriptOptions } from './html-page-classic-script.ts';
 import { findHtmlFilesLoading, getHtmlPageModuleScriptUrls, scanModuleScript } from './html-page-module-scripts.ts';
@@ -356,32 +357,39 @@ export class HtmlPageRenderer extends StringMarkupRenderer {
 		return url;
 	}
 
+	/**
+	 * @remarks
+	 * A sealed start reads no source: it finds every output by the key the build compiled into the Page, and trusts
+	 * the build to have checked the file.
+	 */
 	private async emitFileUrl(file: string, asset: HtmlFileAssetDeclaration): Promise<string> {
-		if (!fileSystem.exists(asset.filepath)) {
+		const sealed = requireAppRuntime(this.appConfig).processedAssets.isSealed;
+		if (!sealed && !fileSystem.exists(asset.filepath)) {
 			throw new Error(`[ecopages] ${file}: "${asset.reference}" does not exist (${asset.filepath}).`);
 		}
 
 		if (asset.kind === 'module-script') {
 			const hmr = this.assetProcessingService.getHmrManager()?.isEnabled() === true;
-			if (!hmr) {
-				const url = (await getHtmlPageModuleScriptUrls(this.appConfig)).get(
-					fileSystem.realpath(asset.filepath),
-				);
+			if (!hmr && asset.key !== undefined) {
+				const url = (await getHtmlPageModuleScriptUrls(this.appConfig)).get(asset.key);
 				if (url !== undefined) return url;
 			}
+			invariant(!sealed, `${file}: "${asset.reference}" has no output in the HTML Page module script build.`);
 			this.assertNoStylesheetImport(file, asset.reference, asset.filepath);
 			invariant(hmr, `${file}: "${asset.reference}" has no output in the HTML Page module script build.`);
 		}
 
+		const source = { filepath: asset.filepath, ...(asset.key === undefined ? {} : { sourceKey: asset.key }) };
+		const classic =
+			asset.kind !== 'classic-script'
+				? {}
+				: sealed
+					? { classic: true }
+					: resolveClassicScriptOptions(file, asset.reference, asset.filepath);
 		const processed = await this.processAsset(
 			asset.kind === 'stylesheet'
-				? AssetFactory.createFileStylesheet({ filepath: asset.filepath })
-				: AssetFactory.createFileScript({
-						filepath: asset.filepath,
-						...(asset.kind === 'classic-script'
-							? resolveClassicScriptOptions(file, asset.reference, asset.filepath)
-							: {}),
-					}),
+				? AssetFactory.createFileStylesheet(source)
+				: AssetFactory.createFileScript({ ...source, ...classic }),
 		);
 		invariant(
 			processed?.srcUrl !== undefined,

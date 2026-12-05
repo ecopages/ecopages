@@ -719,6 +719,23 @@ describe('FileScriptProcessor', () => {
 			expect(groupedOptions?.splitting).toBe(false);
 		});
 
+		test('rejects two grouped entries of one name before bundling, naming both files', async () => {
+			const processor = createProcessor();
+			const bundleGroupedEntriesSpy = vi.spyOn(BrowserBundleService.prototype, 'bundleGroupedEntries');
+			const entry = (file: string) => ({
+				kind: 'script' as const,
+				source: 'file' as const,
+				filepath: `/test/project/src/islands/${file}`,
+				sourceKey: keyOf(`/test/project/src/islands/${file}`),
+				groupedBundle: { id: 'ecopages-app-browser-client', entryName: 'island' },
+			});
+
+			await expect(processor.processGrouped([entry('a.tsx'), entry('b.tsx')])).rejects.toThrow(
+				'The grouped entries /test/project/src/islands/a.tsx and /test/project/src/islands/b.tsx are both named "island", so one would overwrite the output of the other.',
+			);
+			expect(bundleGroupedEntriesSpy).not.toHaveBeenCalled();
+		});
+
 		test('rejects conflicting defines in one grouped build', async () => {
 			const processor = createProcessor();
 

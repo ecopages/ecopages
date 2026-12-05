@@ -1,7 +1,6 @@
 import type { EcoComponentScriptEntry, EcoComponentStylesheetEntry } from '../../types/contracts.ts';
 import type { AssetDefinition } from '../../assets/asset-processing-service/index.ts';
 import { AssetFactory } from '../../assets/asset-processing-service/index.ts';
-import { path } from '@ecopages/file-system/path';
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
 import type { SourceKeys } from '../../utils/source-key.ts';
 
@@ -18,17 +17,6 @@ type DeclareAssetEntriesOptions = {
 	keys: SourceKeys;
 	errors: { invalidStylesheetEntry: string; invalidScriptEntry: string };
 };
-
-/**
- * The source key of a path a component declares, relative to the component's folder `componentDir` (a key).
- *
- * @remarks
- * A relative path is keyed by {@link SourceKeys.declared}, which a sealed start answers from the build's record
- * without touching a file. An absolute path is keyed from its file.
- */
-export function resolveDeclaredKey(keys: SourceKeys, componentDir: string, pathUrl: string): string {
-	return path.isAbsolute(pathUrl) ? keys.key(pathUrl) : keys.declared(componentDir, pathUrl);
-}
 
 /** Script attributes a declared module script gets unless it overrides them. */
 export function createModuleScriptAttributes(attributes?: Record<string, string>): Record<string, string> {
@@ -67,7 +55,7 @@ function declareStylesheet(
 	}
 	if (!src) throw new Error(invalidEntry);
 
-	const sourceKey = resolveDeclaredKey(keys, componentDir, src);
+	const sourceKey = keys.declared(componentDir, src);
 	return {
 		kind: 'stylesheet',
 		key: `style:file:${sourceKey}:${JSON.stringify(attributes ?? {})}`,
@@ -131,7 +119,7 @@ function declareScript(
 	}
 	if (!src) throw new Error(invalidEntry);
 
-	const sourceKey = resolveDeclaredKey(keys, componentDir, src);
+	const sourceKey = keys.declared(componentDir, src);
 	return {
 		kind: 'script',
 		key: `script:file:${sourceKey}:${JSON.stringify(attributes ?? {})}`,

@@ -84,6 +84,11 @@ type IslandInput = { file: string; config?: EcoComponentConfig };
 /** A path segment of a Page named readably: letters, digits, `.` and `-`, with bracketed route params. */
 const READABLE_SEGMENT = /^(?:[A-Za-z0-9.-]|\[[A-Za-z0-9.-]+\])+$/;
 
+/** Writes every character of `key` other than a letter, digit, `.` or `-` as `_<hex code>_`, a form that reads back. */
+function escapeEntryName(key: string): string {
+	return key.replace(/[^A-Za-z0-9.-]/gu, (char) => `_${char.codePointAt(0)!.toString(16)}_`);
+}
+
 export class HydrationAssetService {
 	private readonly config: HydrationAssetServiceConfig;
 
@@ -106,18 +111,17 @@ export class HydrationAssetService {
 	 * The name is one to one with the key. A `.tsx` Page under the source folder whose path holds only letters, digits,
 	 * `.`, `-` and bracketed route params is named readably, as before: `/` becomes `__` and `[x]` becomes `_x_`,
 	 * which reads back unambiguously since such a path has no `_`. Any other key, such as a view of a linked package or
-	 * a path with `_`, `@` or `:`, is named by that readable form with the characters a file name cannot hold replaced,
-	 * then `~` and a hash of the key, a character no readable name holds.
+	 * a path with `_`, `@` or `:`, is `~` and the whole key with every other character written as `_<hex code>_`
+	 * ({@link escapeEntryName}), which reads back too, and no readable name holds `~`.
 	 */
 	private getPageGroupedEntryName(pageKey: string): string {
 		const srcKey = path.relative(this.config.sourceKeys.rootDir, this.config.srcDir);
 		const inSource = pageKey.startsWith(`${srcKey}/`) ? pageKey.slice(srcKey.length + 1) : undefined;
-		const stem = (inSource ?? pageKey).replace(/\.(tsx?|jsx?|mdx?)$/, '');
-		const readable = stem.replace(/\/+/g, '__').replace(/\[([^\]/]+)\]/g, '_$1_');
-		if (inSource?.endsWith('.tsx') && stem.split('/').every((segment) => READABLE_SEGMENT.test(segment))) {
-			return readable;
+		const stem = inSource?.endsWith('.tsx') ? inSource.slice(0, -'.tsx'.length) : undefined;
+		if (stem !== undefined && stem.split('/').every((segment) => READABLE_SEGMENT.test(segment))) {
+			return stem.replace(/\//g, '__').replace(/\[([^\]/]+)\]/g, '_$1_');
 		}
-		return `${readable.replace(/[^A-Za-z0-9._-]/g, '_')}~${contentHash(pageKey, 8)}`;
+		return `~${escapeEntryName(pageKey)}`;
 	}
 
 	private getHmrManager() {

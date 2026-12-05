@@ -179,6 +179,9 @@ describe('HydrationAssetService page assets', () => {
 		expect(new Set(names).size).toBe(pages.length);
 		expect(await entryNameOf('src/pages/dashboard/[project].tsx')).toBe('pages__dashboard___project_');
 		expect(await entryNameOf('src/pages/blog/[...slug].react.tsx')).toBe('pages__blog___...slug_.react');
+		expect(await entryNameOf('package:@a/ui@1.0.0/src/view.tsx')).toBe(
+			'~package_3a__40_a_2f_ui_40_1.0.0_2f_src_2f_view.tsx',
+		);
 	});
 
 	it('replaces the default bootstrap with the one the router adapter names', async () => {
@@ -396,9 +399,10 @@ describe('HydrationAssetService island assets', () => {
 			return module && 'groupedBundle' in module ? module.groupedBundle?.entryName : undefined;
 		};
 
-		expect(await entryNameFrom(path.join(workspace, 'apps', 'site'))).toBe(
-			await entryNameFrom(path.join(workspace, 'deploy', 'a', 'b', 'site')),
-		);
+		const built = await entryNameFrom(path.join(workspace, 'apps', 'site'));
+
+		expect(built).toMatch(/^ecopages-react-island-\d+$/);
+		expect(await entryNameFrom(path.join(workspace, 'deploy', 'a', 'b', 'site'))).toBe(built);
 	});
 
 	it('keeps the component key stable per file and identity', () => {

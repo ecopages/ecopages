@@ -77,6 +77,32 @@ describe('production server-module graph', () => {
 		);
 	});
 
+	it('fails a build that compiles plain modules of two copies of one package version', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const workspace = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-graph-copies-'))));
+		onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
+		const copy = (folder: string) => {
+			const packageDir = path.join(workspace, folder);
+			mkdirSync(packageDir, { recursive: true });
+			writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: 'helpers', version: '1.0.0' }));
+			writeFileSync(path.join(packageDir, 'format.ts'), `export const format = () => '${folder}';\n`);
+			return path.join(packageDir, 'format.ts');
+		};
+		const first = copy('a');
+		const second = copy('b');
+		const entryPath = path.join(appDir, 'src/pages/copies.ts');
+		writeFileSync(
+			entryPath,
+			`import { format as a } from ${JSON.stringify(first)};\nimport { format as b } from ${JSON.stringify(second)};\nexport const both = [a(), b()];\n`,
+		);
+		const appConfig = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });
+
+		await assert.rejects(
+			emitProductionServerModules({ appConfig, router: { templateRoutes: [{ filePath: entryPath }] } }),
+			/Two installed copies of "helpers@1\.0\.0"/,
+		);
+	});
+
 	it('keys a module of a pnpm store copy inside the root by its package, and imports it once the store is gone', async () => {
 		vi.stubEnv('NODE_ENV', 'production');
 		const sharedModules = realpathSync(path.join(appDir, 'node_modules'));

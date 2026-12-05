@@ -192,13 +192,18 @@ describe('getAssetDependencyKey', () => {
 			expect(after).toEqual(before);
 		});
 
-		it('keys a package stylesheet by its package path, wherever the package is installed', () => {
-			const stylesheet = (filepath: string) =>
-				AssetFactory.createFileStylesheet({ filepath, fromPackage: 'some-lib/css/style.css' });
+		it('keys a package stylesheet by its source key, wherever the package is installed, one key per version', () => {
+			const stylesheet = (version: string, filepath?: string) =>
+				AssetFactory.createFileStylesheet({
+					sourceKey: `package:some-lib@${version}/css/style.css`,
+					...(filepath ? { filepath } : {}),
+					fromPackage: `some-lib@${version}/css/style.css`,
+				});
 
-			expect(
-				keyOf(stylesheet('/app/node_modules/.pnpm/some-lib@1.0.0/node_modules/some-lib/css/style.css')),
-			).toBe(keyOf(stylesheet('/app/node_modules/.pnpm/some-lib@2.0.0/node_modules/some-lib/css/style.css')));
+			expect(keyOf(stylesheet('1.0.0', '/app/node_modules/some-lib/css/style.css'))).toBe(
+				keyOf(stylesheet('1.0.0')),
+			);
+			expect(keyOf(stylesheet('1.0.0'))).not.toBe(keyOf(stylesheet('2.0.0')));
 		});
 
 		it('keys a node-module script by package path, whatever the store layout of the install', () => {

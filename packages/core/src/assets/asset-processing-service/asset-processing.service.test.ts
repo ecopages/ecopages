@@ -385,6 +385,27 @@ test('AssetProcessingService - invalidates a cached node module when its source 
 	expect(second?.content).toBe('module version two');
 });
 
+test('AssetProcessingService - rebuilds a cached node module whose file changed with no watcher event, as under node_modules', async () => {
+	fileSystem.exists = vi.fn(() => true);
+	let moduleContent = 'module version one';
+	vi.spyOn(fileSystem, 'readFileAsBuffer').mockImplementation(() => Buffer.from(moduleContent));
+	fileSystem.hash = vi.fn(() => moduleContent);
+	const service = AssetProcessingService.createWithDefaultProcessors(createTestConfig());
+	const dependency: AssetDefinition = {
+		kind: 'script',
+		source: 'node-module',
+		importPath: '/test/project/node_modules/edited-package/index.js',
+		inline: true,
+	};
+
+	const [first] = await service.processDependencies([dependency], undefined);
+	moduleContent = 'module version two';
+	const [second] = await service.processDependencies([dependency], undefined);
+
+	expect(first?.content).toBe('module version one');
+	expect(second?.content).toBe('module version two');
+});
+
 test('AssetProcessingService - rebuilds a cached bundle when one of its bundled inputs changes', async () => {
 	fileSystem.exists = vi.fn(() => true);
 	fileSystem.hash = vi.fn(() => 'entry-v1');

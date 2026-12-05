@@ -672,7 +672,7 @@ export class AssetProcessingService {
 		if (!currentCache) {
 			return null;
 		}
-		const sourceFilepath = this.getDependencySourceFilepath(dep);
+		const sourceFilepath = this.getSourceFilepath(dep, currentCache.asset);
 		const sourceHash = sourceFilepath ? this.getFileSourceHash(sourceFilepath) : undefined;
 		if (sourceFilepath && sourceHash === undefined) {
 			this.invalidateCachedAsset(depKey);
@@ -763,7 +763,7 @@ export class AssetProcessingService {
 
 		this.cache.set(depKey, {
 			asset,
-			sourceHash: this.getFileSourceHash(this.getDependencySourceFilepath(dep)),
+			sourceHash: this.getFileSourceHash(this.getSourceFilepath(dep, asset)),
 		});
 		if (isProductionRuntime()) {
 			requireAppRuntime(this.config).processedAssets.record(dep, asset);
@@ -791,8 +791,15 @@ export class AssetProcessingService {
 		}
 	}
 
-	private getDependencySourceFilepath(dep: ResolvedAssetDefinition): string | undefined {
-		return dep.source === 'file' ? dep.filepath : undefined;
+	/**
+	 * The file a cached asset is built from: a file asset's source, or the module a node-module script resolved to,
+	 * which its processed asset records by key.
+	 */
+	private getSourceFilepath(dep: ResolvedAssetDefinition, asset: ProcessedAsset): string | undefined {
+		if (dep.source === 'file') return dep.filepath;
+		return asset.sourceKey === undefined
+			? undefined
+			: requireAppRuntime(this.config).sourceKeys.locate(asset.sourceKey);
 	}
 
 	private getFileSourceHash(filepath: string | undefined): string | undefined {

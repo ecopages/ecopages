@@ -16,7 +16,11 @@ import type { FileStylesheetAsset } from '../assets/asset-processing-service/ass
 import { collectComponentDependencies } from '../route-renderer/page-loading/component-dependency-collection.ts';
 import { ComponentDeclarationStore } from '../route-renderer/page-loading/component-declarations.ts';
 import { bindComponentIdentity } from './component-identity.ts';
-import { resolveDiscoveredStylesheets, resolveDiscoveredWatchFiles } from './discovered-dependency-paths.ts';
+import {
+	resolveDiscoveredStylesheets,
+	resolveDiscoveredWatchFiles,
+	resolveInferredStylesheets,
+} from './discovered-dependency-paths.ts';
 import { eco } from './eco.ts';
 import { SourceKeys } from '../utils/source-key.ts';
 
@@ -42,24 +46,23 @@ function installSomeLib(root: string, version: string): string {
 	return packageDir;
 }
 
-/** A component as the meta transform emits it: root-relative files and the package path of a package stylesheet. */
-function badgeComponent() {
+/** A component as the meta transform emits it: every file by its source key, and the package stylesheets listed. */
+function badgeComponent(version = '1.0.0') {
 	return eco.component(
 		bindComponentIdentity(
 			{ id: 'badge', file: 'src/components/badge.ts', integration: 'lit' },
 			{ render: () => '' },
 			{
 				components: () => [],
-				stylesheets: ['src/components/badge.css', 'src/components|some-lib@1.0.0/css/style.css'],
-				packageStylesheets: ['src/components|some-lib@1.0.0/css/style.css'],
+				stylesheets: ['src/components/badge.css', `package:some-lib@${version}/css/style.css`],
+				packageStylesheets: [`package:some-lib@${version}/css/style.css`],
 				watchFiles: ['src/components/card.ts'],
 			},
 		),
 	);
 }
 
-function collectPackageStylesheet(root: string, component: ReturnType<typeof badgeComponent>) {
-	const keys = new SourceKeys(root);
+function collectPackageStylesheet(keys: SourceKeys, component: ReturnType<typeof badgeComponent>) {
 	const { dependencies } = collectComponentDependencies({
 		components: [component],
 		integrationName: 'lit',
@@ -76,24 +79,26 @@ function collectPackageStylesheet(root: string, component: ReturnType<typeof bad
 }
 
 describe('resolveDiscoveredStylesheets', () => {
-	it('resolves root-relative stylesheets and watch files against the app root they are loaded in', () => {
-		const root = tempRoot();
+	it('names each stylesheet by its key, with the package path of one a package import named', () => {
 		const config = badgeComponent().config;
 
-		const keys = new SourceKeys(root);
-
-		const { imported } = resolveDiscoveredStylesheets(config, keys);
-
-		expect(imported).toEqual([
+		expect(resolveDiscoveredStylesheets(config).imported).toEqual([
 			{ sourceKey: 'src/components/badge.css' },
 			{ sourceKey: 'package:some-lib@1.0.0/css/style.css', fromPackage: 'some-lib@1.0.0/css/style.css' },
 		]);
-		expect(resolveDiscoveredWatchFiles(config, keys)).toEqual([path.join(root, 'src', 'components', 'card.ts')]);
+	});
+
+	it('locates the watch files against the app root they are loaded in', () => {
+		const root = tempRoot();
+
+		expect(resolveDiscoveredWatchFiles(badgeComponent().config, new SourceKeys(root))).toEqual([
+			path.join(root, 'src', 'components', 'card.ts'),
+		]);
 	});
 });
 
 describe('a component of a linked package outside the app root', () => {
-	it('resolves its stylesheets and watch files in the package, and a package stylesheet from its own dependencies', () => {
+	it('locates its stylesheets, a package stylesheet of its own dependencies included, through the folders the build recorded', () => {
 		const workspace = tempRoot();
 		const root = path.join(workspace, 'apps', 'site');
 		const uiDir = path.join(workspace, 'packages', 'ui');
@@ -102,57 +107,49 @@ describe('a component of a linked package outside the app root', () => {
 		writeFileSync(path.join(uiDir, 'package.json'), JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
 		symlinkSync(uiDir, path.join(root, 'node_modules', '@acme', 'ui'), 'junction');
 		const someLib = installSomeLib(uiDir, '1.0.0');
-		const entry = 'package:@acme/ui@1.0.0/src|some-lib@1.0.0/css/style.css';
 		const config = eco.component(
 			bindComponentIdentity(
 				{ id: 'card', file: 'package:@acme/ui@1.0.0/src/card.ts', integration: 'lit' },
 				{ render: () => '' },
 				{
 					components: () => [],
-					stylesheets: ['package:@acme/ui@1.0.0/src/card.css', entry],
-					packageStylesheets: [entry],
+					stylesheets: ['package:@acme/ui@1.0.0/src/card.css', 'package:some-lib@1.0.0/css/style.css'],
+					packageStylesheets: ['package:some-lib@1.0.0/css/style.css'],
 					watchFiles: ['package:@acme/ui@1.0.0/src/util.ts'],
 				},
 			),
 		).config;
-
 		const keys = new SourceKeys(root);
 		keys.key(path.join(uiDir, 'src', 'card.ts'));
+		keys.key(path.join(someLib, 'css', 'style.css'));
 
-		const { imported } = resolveDiscoveredStylesheets(config, keys);
+		const { imported } = resolveDiscoveredStylesheets(config);
 
-		expect(imported.map((stylesheet) => stylesheet.filepath ?? keys.locate(stylesheet.sourceKey))).toEqual([
+		expect(imported.map((stylesheet) => keys.locate(stylesheet.sourceKey))).toEqual([
 			path.join(uiDir, 'src', 'card.css'),
 			path.join(someLib, 'css', 'style.css'),
 		]);
 		expect(resolveDiscoveredWatchFiles(config, keys)).toEqual([path.join(uiDir, 'src', 'util.ts')]);
 	});
 
-	it('names them by key alone in a process that never compiled the package', () => {
+	it('locates none of them in a process that never compiled the package', () => {
 		const workspace = tempRoot();
 		const root = path.join(workspace, 'apps', 'site');
 		mkdirSync(root, { recursive: true });
-		const entry = 'package:@acme/ui@1.0.0/src|some-lib@1.0.0/css/style.css';
 		const config = eco.component(
 			bindComponentIdentity(
 				{ id: 'card', file: 'package:@acme/ui@1.0.0/src/card.ts', integration: 'lit' },
 				{ render: () => '' },
 				{
 					components: () => [],
-					stylesheets: ['package:@acme/ui@1.0.0/src/card.css', entry],
-					packageStylesheets: [entry],
+					stylesheets: ['package:@acme/ui@1.0.0/src/card.css'],
 					watchFiles: ['package:@acme/ui@1.0.0/src/util.ts'],
 				},
 			),
 		).config;
 		const keys = new SourceKeys(root);
 
-		const { imported } = resolveDiscoveredStylesheets(config, keys);
-
-		expect(imported).toEqual([
-			{ sourceKey: 'package:@acme/ui@1.0.0/src/card.css' },
-			{ sourceKey: 'package:some-lib@1.0.0/css/style.css', fromPackage: 'some-lib@1.0.0/css/style.css' },
-		]);
+		expect(resolveInferredStylesheets(config, keys)).toEqual([]);
 		expect(resolveDiscoveredWatchFiles(config, keys)).toEqual([]);
 	});
 });
@@ -193,28 +190,32 @@ describe('a component the build keyed by its package', () => {
 });
 
 describe('a package stylesheet after a dependency version bump', () => {
-	it('resolves to the new store folder and keeps its dependency key', () => {
+	it('names the version the build compiled, never the one installed since', () => {
 		const root = tempRoot();
-		const component = badgeComponent();
 		const before = installSomeLib(root, '1.0.0');
-		const first = collectPackageStylesheet(root, component);
-		expect(first.stylesheet).toMatchObject({
-			filepath: path.join(before, 'css', 'style.css'),
-			fromPackage: 'some-lib@1.0.0/css/style.css',
-		});
-
+		const compiled = new SourceKeys(root);
+		const built = compiled.key(path.join(root, 'node_modules', 'some-lib', 'css', 'style.css'));
 		unlinkSync(path.join(root, 'node_modules', 'some-lib'));
 		renameSync(path.join(root, 'node_modules', '.pnpm', 'some-lib@1.0.0'), path.join(root, 'removed'));
 		const after = installSomeLib(root, '2.0.0');
-		const second = collectPackageStylesheet(root, component);
+		const restarted = new SourceKeys(root);
 
-		expect(second.stylesheet.filepath).toBe(path.join(after, 'css', 'style.css'));
-		expect(second.key).toBe(first.key);
+		const { stylesheet } = collectPackageStylesheet(restarted, badgeComponent());
+
+		expect(built).toBe('package:some-lib@1.0.0/css/style.css');
+		expect(stylesheet).toMatchObject({ sourceKey: built, fromPackage: 'some-lib@1.0.0/css/style.css' });
+		expect(stylesheet.filepath).toBeUndefined();
+		expect(restarted.locate(built)).toBeUndefined();
+		expect(compiled.locate(built)).toBe(path.join(before, 'css', 'style.css'));
+		expect(collectPackageStylesheet(restarted, badgeComponent('2.0.0')).key).not.toBe(
+			collectPackageStylesheet(restarted, badgeComponent()).key,
+		);
+		expect(restarted.key(path.join(after, 'css', 'style.css'))).toBe('package:some-lib@2.0.0/css/style.css');
 	});
 });
 
 describe('a dependency at two versions', () => {
-	it('resolves each from the folder of its importing module, as two files with two keys', () => {
+	it('names each by the file the build resolved for its importing module, as two keys', () => {
 		const root = tempRoot();
 		const install = (dir: string, version: string) => {
 			const packageDir = path.join(root, dir, 'node_modules', 'dep');
@@ -231,14 +232,16 @@ describe('a dependency at two versions', () => {
 				{ render: () => '' },
 				{
 					components: () => [],
-					stylesheets: ['src|dep@2.0.0/x.css'],
-					plainModuleStylesheets: ['packages/ui|dep@1.0.0/x.css'],
-					packageStylesheets: ['src|dep@2.0.0/x.css', 'packages/ui|dep@1.0.0/x.css'],
+					stylesheets: ['package:dep@2.0.0/x.css'],
+					plainModuleStylesheets: ['package:dep@1.0.0/x.css'],
+					packageStylesheets: ['package:dep@2.0.0/x.css', 'package:dep@1.0.0/x.css'],
 				},
 			),
 		);
-
 		const keys = new SourceKeys(root);
+		keys.key(path.join(appDep, 'x.css'));
+		keys.key(path.join(workspaceDep, 'x.css'));
+
 		const { dependencies } = collectComponentDependencies({
 			components: [page],
 			integrationName: 'lit',
@@ -250,7 +253,7 @@ describe('a dependency at two versions', () => {
 		});
 		const stylesheets = dependencies as FileStylesheetAsset[];
 
-		expect(stylesheets.map((asset) => [asset.filepath, asset.fromPackage])).toEqual([
+		expect(stylesheets.map((asset) => [keys.resolve(asset.sourceKey!), asset.fromPackage])).toEqual([
 			[path.join(appDep, 'x.css'), 'dep@2.0.0/x.css'],
 			[path.join(workspaceDep, 'x.css'), 'dep@1.0.0/x.css'],
 		]);

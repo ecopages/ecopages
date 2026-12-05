@@ -94,13 +94,11 @@ export class LitPlugin extends IntegrationPlugin {
 		super.hmr(context);
 		const manager = context.runtime.hmr;
 		if (!manager) return;
-		const preloadScopes = context.runtime.customElementSsrPreloadScopes;
+		const { customElementSsrPreloadScopes: preloadScopes, sourceKeys } = context.runtime;
 		manager.onScriptEntrypointChanged?.((scriptPath) => {
-			invalidateCustomElementScriptPreload(
-				preloadScopes,
-				scriptPath,
-				CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES.lit,
-			);
+			const scriptKey = sourceKeys.find(scriptPath);
+			if (scriptKey === undefined) return;
+			invalidateCustomElementScriptPreload(preloadScopes, scriptKey, CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES.lit);
 		});
 	}
 

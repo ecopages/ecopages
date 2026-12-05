@@ -116,8 +116,8 @@ export class SourceKeys {
 	}
 
 	/**
-	 * The key an identity file names: a Component's identity holds its key already, and a runtime identity, such as
-	 * an MDX or HTML Page's, holds an absolute file, which is keyed here.
+	 * The key an identity file names: an identity holds its key already, and one created at runtime without a key
+	 * holds an absolute file, which is keyed here.
 	 */
 	toKey(fileOrKey: string): string {
 		return path.isAbsolute(fileOrKey) ? this.key(fileOrKey) : fileOrKey;
@@ -171,33 +171,34 @@ export class SourceKeys {
 	}
 
 	/**
-	 * The key of a path a Component in the folder `dirKey` names declares, relative to that folder.
+	 * The key of a path a Component in the folder `dirKey` declares: relative to that folder, or absolute.
 	 *
 	 * @remarks
 	 * A process that compiles keys the file itself, so a path that climbs out of the root or the package, or reaches a
 	 * `node_modules` folder or a symlink, gets the file's one key, and it records each key that key arithmetic
-	 * ({@link joinSourceKey}) would not give. A sealed start reads those from the build ({@link sealDeclaredKeys})
-	 * and touches no file; any other path it joins.
+	 * ({@link joinSourceKey}) would not give, every absolute path's included. A sealed start reads those from the
+	 * build ({@link sealDeclaredKeys}) and touches no file; any other path it joins.
 	 *
 	 * @throws In a sealed start, for a path that needs the build's record and has none.
 	 */
-	declared(dirKey: string, relativePath: string): string {
-		const joined = joinSourceKey(dirKey, relativePath);
+	declared(dirKey: string, declaredPath: string): string {
+		const absolute = path.isAbsolute(declaredPath);
+		const joined = absolute ? undefined : joinSourceKey(dirKey, declaredPath);
 		if (this.sealedDeclared) {
-			const key = this.sealedDeclared[dirKey]?.[relativePath] ?? joined;
+			const key = this.sealedDeclared[dirKey]?.[declaredPath] ?? joined;
 			if (key === undefined) {
 				throw new Error(
-					`The production build did not record ${relativePath}, declared from ${dirKey}. Run \`ecopages build\` again.`,
+					`The production build did not record ${declaredPath}, declared from ${dirKey}. Run \`ecopages build\` again.`,
 				);
 			}
 			return key;
 		}
-		const dir = this.locate(dirKey);
-		if (dir === undefined) return joined ?? this.resolve(dirKey);
-		const key = this.key(path.join(dir, relativePath));
+		const dir = absolute ? undefined : this.locate(dirKey);
+		if (!absolute && dir === undefined) return joined ?? this.resolve(dirKey);
+		const key = this.key(dir === undefined ? declaredPath : path.join(dir, declaredPath));
 		if (key !== joined) {
 			const declared = this.declaredByDir.get(dirKey) ?? new Map<string, string>();
-			this.declaredByDir.set(dirKey, declared.set(relativePath, key));
+			this.declaredByDir.set(dirKey, declared.set(declaredPath, key));
 		}
 		return key;
 	}

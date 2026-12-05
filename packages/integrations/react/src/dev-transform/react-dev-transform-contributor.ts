@@ -1,9 +1,5 @@
 import type { EcoBuildPlugin } from '@ecopages/core/integration';
-import type {
-	DevTransformBundleContributor,
-	DevTransformFileAccess,
-	DevTransformVendorEntries,
-} from '@ecopages/core/integration';
+import type { DevTransformBundleContributor, DevTransformVendorEntries } from '@ecopages/core/integration';
 import type { ReactHmrStrategy } from '../hmr/hmr-strategy.ts';
 
 export type ReactDevTransformContributorOptions = {
@@ -24,12 +20,8 @@ export class ReactDevTransformContributor implements DevTransformBundleContribut
 		return this.strategy.ownsDevTransformEntrypoint(sourcePath, variant);
 	}
 
-	async getModulePlugins(
-		sourcePath: string,
-		variant: string | undefined,
-		access: DevTransformFileAccess,
-	): Promise<readonly EcoBuildPlugin[]> {
-		return this.strategy.createDevTransformPlugins(sourcePath, variant, access);
+	async getModulePlugins(sourcePath: string, variant?: string): Promise<readonly EcoBuildPlugin[]> {
+		return this.strategy.createDevTransformPlugins(sourcePath, variant);
 	}
 
 	getVendorEntries(): DevTransformVendorEntries {

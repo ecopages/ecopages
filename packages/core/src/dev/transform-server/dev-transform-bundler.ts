@@ -109,7 +109,7 @@ export class DevTransformBundler {
 	async compileModule(file: AuthorizedFile, variant?: string, identity?: string): Promise<CompiledDevModule> {
 		const { requestedPath: normalized, realPath: realFile } = file;
 		const contributor = this.selectContributor(normalized, variant);
-		const pagePlugins = (await contributor?.getModulePlugins?.(normalized, variant, this.access)) ?? [];
+		const pagePlugins = (await contributor?.getModulePlugins?.(normalized, variant)) ?? [];
 		const entryKey = contentHash(variant ? `${normalized}?${variant}` : normalized, 16);
 		const result = await this.browserBundleService.bundle({
 			lane: 'hmr',

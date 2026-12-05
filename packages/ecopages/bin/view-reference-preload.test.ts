@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
@@ -37,7 +38,8 @@ function writeLinkedApp(prefix: string, files: Record<string, string>): string {
  *
  * @remarks
  * The launch may keep running, under `--watch` for one, so it runs in a process group of its own, which is ended once
- * the answer is known.
+ * the answer is known, and the answer waits for it to exit. A signal to a group does not exist on Windows, where
+ * `taskkill /T` ends the tree instead.
  */
 async function launchOnBun(
 	rootDir: string,
@@ -76,12 +78,18 @@ async function launchOnBun(
 			});
 		});
 	} finally {
-		if (child.exitCode === null && child.pid !== undefined) {
-			try {
-				process.kill(-child.pid, 'SIGKILL');
-			} catch {
-				/* the group already ended */
+		if (child.exitCode === null && child.signalCode === null && child.pid !== undefined) {
+			const exited = once(child, 'exit');
+			if (process.platform === 'win32') {
+				spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F']);
+			} else {
+				try {
+					process.kill(-child.pid, 'SIGKILL');
+				} catch {
+					/* the group already ended */
+				}
 			}
+			await exited;
 		}
 	}
 }
@@ -91,7 +99,7 @@ describe('view-reference preload', () => {
 
 	afterEach(() => {
 		for (const root of roots.splice(0)) {
-			fs.rmSync(root, { recursive: true, force: true });
+			fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 		}
 	});
 

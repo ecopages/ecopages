@@ -77,35 +77,6 @@ describe('DevTransformBundler', () => {
 		);
 	});
 
-	it('gives the module plugins of a contributor its access policy', async () => {
-		const rootDir = createTempRoot('dev-transform-bundler-contributor-access');
-		const entrypointPath = path.join(rootDir, 'src', 'widget.ts');
-		fs.mkdirSync(path.dirname(entrypointPath), { recursive: true });
-		fs.writeFileSync(entrypointPath, 'export const widget = true;\n', 'utf8');
-		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
-		const access = accessFor(config);
-		const received: unknown[] = [];
-		const bundler = new DevTransformBundler({
-			appConfig: config,
-			access,
-			contributors: [
-				{
-					ownsModule: () => true,
-					getModulePlugins: async (_sourcePath, _variant, moduleAccess) => {
-						received.push(moduleAccess);
-						return [];
-					},
-				},
-			],
-			vendorRegistry: new DevTransformVendorRegistry({ appConfig: config }),
-		});
-
-		await transpile(bundler, config, entrypointPath);
-
-		expect(received).toEqual([access]);
-		expect(received[0]).toBe(access);
-	});
-
 	it('rewrites local imports with a new content-hash query when the dependency changes', async () => {
 		const rootDir = createTempRoot('dev-transform-bundler-import-version');
 		const layoutsDir = path.join(rootDir, 'src', 'layouts');

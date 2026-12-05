@@ -7,7 +7,6 @@
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import type {
-	DevTransformFileAccess,
 	EcoBuildFilter,
 	EcoBuildOnLoadArgs,
 	EcoBuildOnLoadResult,
@@ -81,15 +80,6 @@ type ClientGraphBoundaryOptions = {
 	absWorkingDir?: string;
 	entrypoint?: ClientGraphBoundaryEntry;
 	groupedEntrypoints?: readonly ClientGraphBoundaryEntry[];
-	/**
-	 * The dev server's access policy, in a dev compile, through which every file an `fs.readFileSync` call inlines is
-	 * read.
-	 *
-	 * @remarks
-	 * Only inlined files: their bytes reach the browser module. The modules the boundary reads are the ones the build
-	 * compiles, a Processor's generated module in the work folder included, which the policy does not serve.
-	 */
-	access?: DevTransformFileAccess;
 };
 
 /**
@@ -104,7 +94,6 @@ export type ClientGraphBoundaryEntry = { sourceKey: string; filepath?: string };
 
 type NormalizedClientGraphBoundaryOptions = {
 	absWorkingDir: string;
-	access?: DevTransformFileAccess;
 	projectRoot?: string;
 	entrypointFile?: string;
 	groupedEntrypointFiles: Set<string>;
@@ -141,7 +130,6 @@ function normalizeClientGraphBoundaryOptions(
 	);
 	return {
 		absWorkingDir,
-		access: options?.access,
 		projectRoot,
 		entrypointFile,
 		groupedEntrypointFiles,
@@ -149,17 +137,14 @@ function normalizeClientGraphBoundaryOptions(
 	};
 }
 
-function readBoundaryModule(
-	filePath: string,
-	{ absWorkingDir, access }: Pick<NormalizedClientGraphBoundaryOptions, 'absWorkingDir' | 'access'>,
-): PlannedModule | undefined {
+function readBoundaryModule(filePath: string, absWorkingDir: string): PlannedModule | undefined {
 	let source: string;
 	try {
 		source = fileSystem.readFileSync(filePath);
 	} catch {
 		return undefined;
 	}
-	const inlining = inlineReadFileSyncCalls(source, filePath, absWorkingDir, access);
+	const inlining = inlineReadFileSyncCalls(source, filePath, absWorkingDir);
 	let program: PlannedModule['program'];
 	try {
 		program = parseModuleSource(filePath, inlining.transformed).program;
@@ -230,13 +215,13 @@ async function takeModule(
 			readModule: (filePath) =>
 				state.loadedEntries.has(filePath)
 					? state.loadedEntries.get(filePath)
-					: readBoundaryModule(filePath, options),
+					: readBoundaryModule(filePath, options.absWorkingDir),
 			transforms: transforms(),
 		});
 		void state.plan.then(() => state.loadedEntries.clear());
 	}
 	const plan = await state.plan;
-	const module = plan?.takeModule(realPath) ?? readBoundaryModule(sourcePath, options);
+	const module = plan?.takeModule(realPath) ?? readBoundaryModule(sourcePath, options.absWorkingDir);
 	if (!plan) state.loadedEntries.set(realPath, module);
 	return { module, plan };
 }

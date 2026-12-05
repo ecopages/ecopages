@@ -1,5 +1,5 @@
 import { lookup } from 'node:dns/promises';
-import { createServer, type Server as NodeServerInstance } from 'node:http';
+import { createServer, type Server as NodeServerInstance, type ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
 import { DEFAULT_ECOPAGES_HOSTNAME, DEFAULT_ECOPAGES_PORT } from '../../constants.ts';
 import type { TrustProxy } from '../../config/user-config-types.ts';
@@ -36,6 +36,11 @@ export type NodeRuntimeServeOptions = {
  */
 export type RuntimeHost = Pick<NodeRuntimeHost, 'start' | 'stop' | 'getOrigin'>;
 
+export type NodeRuntimeStopOptions = {
+	force?: boolean;
+	drainResponsesForMs?: number;
+};
+
 /**
  * Node runtime host that binds the shared Web-request pipeline onto a concrete
  * Node HTTP server.
@@ -54,6 +59,7 @@ export class NodeRuntimeHost {
 	 * `server.close()` still waits for it, so a forced stop destroys these too.
 	 */
 	private readonly sockets = new WeakMap<NodeServerInstance, Set<Socket>>();
+	private readonly activeResponses = new WeakMap<NodeServerInstance, Set<ServerResponse>>();
 
 	/**
 	 * Creates a Node runtime host; tests inject the request bridge and server factory.
@@ -85,8 +91,11 @@ export class NodeRuntimeHost {
 		const port = Number(serveOptions.port ?? DEFAULT_ECOPAGES_PORT);
 		const { address } = await lookup(hostname);
 
+		const responses = new Set<ServerResponse>();
 		let server: NodeServerInstance;
 		server = this.serverFactory(async (req, res) => {
+			responses.add(res);
+			res.once('close', () => responses.delete(res));
 			try {
 				const runtimeOrigin = this.getOrigin(server, serveOptions);
 				const origin = resolveAllowedOrigin(
@@ -118,6 +127,7 @@ export class NodeRuntimeHost {
 
 		const sockets = new Set<Socket>();
 		this.sockets.set(server, sockets);
+		this.activeResponses.set(server, responses);
 		server.on('connection', (socket) => {
 			sockets.add(socket);
 			socket.once('close', () => sockets.delete(socket));
@@ -140,10 +150,11 @@ export class NodeRuntimeHost {
 	 *
 	 * @remarks
 	 * With `force: false` the returned promise waits until every connection ends
-	 * on its own, so an open WebSocket keeps it pending.
+	 * on its own, so an open WebSocket keeps it pending. With `drainResponsesForMs`, a forced stop gives responses
+	 * already in flight up to that long to flush before it destroys the remaining sockets.
 	 */
-	public async stop(server: NodeServerInstance, options?: { force?: boolean }): Promise<void> {
-		await new Promise<void>((resolve, reject) => {
+	public async stop(server: NodeServerInstance, options?: NodeRuntimeStopOptions): Promise<void> {
+		const closed = new Promise<void>((resolve, reject) => {
 			server.close((error) => {
 				if (error) {
 					reject(error);
@@ -152,12 +163,25 @@ export class NodeRuntimeHost {
 
 				resolve();
 			});
-
-			if (options?.force ?? true) {
-				server.closeAllConnections();
-				for (const socket of this.sockets.get(server) ?? []) socket.destroy();
-			}
 		});
+		const forceClose =
+			(options?.force ?? true) ? this.closeConnections(server, options?.drainResponsesForMs) : undefined;
+		await Promise.all([closed, forceClose]);
+	}
+
+	private async closeConnections(server: NodeServerInstance, drainResponsesForMs?: number): Promise<void> {
+		const responses = this.activeResponses.get(server);
+		if (drainResponsesForMs && responses?.size) {
+			const deadline = Promise.withResolvers<void>();
+			const timeout = setTimeout(deadline.resolve, drainResponsesForMs);
+			const drained = Promise.all(
+				Array.from(responses, (response) => new Promise<void>((resolve) => response.once('close', resolve))),
+			);
+			await Promise.race([drained, deadline.promise]);
+			clearTimeout(timeout);
+		}
+		server.closeAllConnections();
+		for (const socket of this.sockets.get(server) ?? []) socket.destroy();
 	}
 
 	/**

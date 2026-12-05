@@ -1,6 +1,7 @@
 import { getComponentIdentity, getComponentOwner } from '../../../eco/component-identity.ts';
 import type { EcoComponent, EcoComponentConfig } from '../../../types/contracts.ts';
 import { isEcopagesEnvEnabled } from '../../../env.ts';
+import { DevServerRestartError } from '../../../errors/dev-server-restart-error.ts';
 import {
 	getCustomElementScriptPreloadScopeState,
 	invalidateCustomElementScriptPreload,
@@ -321,6 +322,7 @@ export class CustomElementScriptPreloader {
 				await this.importServerModule(scriptPath);
 				scopeState.preloadedScripts.add(scriptPath);
 			} catch (error) {
+				if (error instanceof DevServerRestartError) throw error;
 				scopeState.preloadFailedScripts.add(scriptPath);
 
 				this.reportFailure(scriptPath, error);

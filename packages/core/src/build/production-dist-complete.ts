@@ -73,8 +73,10 @@ type ListedFile = { file: string; label: string; listedBy: string };
  *
  * @remarks
  * A file is followed through links only while they stay in the bundle's real folder, so a link to a sibling file is
- * reported without touching what it links to. A link target is followed one segment at a time from the real folder
- * holding the link, as the system resolves it: a `..` after a linked folder climbs from where that link leads.
+ * reported without touching what it links to. A link target is followed one segment at a time, from the real folder
+ * holding the link or, for an absolute target, from the root of the file system, as the system resolves it: a `..`
+ * after a linked folder climbs from where that link leads. The walk enters only the bundle's real folder and the
+ * folders on the way to it or to the bundle as named, so it never touches a file outside the bundle.
  */
 class Bundle {
 	readonly rootDir: string;
@@ -102,16 +104,18 @@ class Bundle {
 		const outside = new Error(
 			`The production ${label} ${describe(this.rootDir, file)} links outside ${describe(this.rootDir, this.dir)}. Run \`ecopages build\` again.`,
 		);
+		const onTheWay = (candidate: string) =>
+			isPathInside(candidate, realDir) || [realDir, this.dir].some((dir) => isPathInside(dir, candidate));
 		const pending = path.relative(this.dir, file).split('/').filter(Boolean);
 		let resolved = realDir;
 		for (let links = 0; pending.length > 0;) {
 			const segment = pending.shift()!;
 			if (segment === '..') {
-				if (resolved === realDir) throw outside;
 				resolved = path.dirname(resolved);
 				continue;
 			}
 			const next = path.join(resolved, segment);
+			if (!onTheWay(next)) throw outside;
 			const stats = lstatOrUndefined(next);
 			if (!stats) return undefined;
 			if (!stats.isSymbolicLink) {
@@ -120,14 +124,10 @@ class Bundle {
 			}
 			if (++links > MAX_LINKS) throw outside;
 			const target = fileSystem.readlink(next);
-			if (path.isAbsolute(target)) {
-				if (!isPathInside(target, realDir)) throw outside;
-				pending.unshift(...path.relative(realDir, target).split('/').filter(Boolean));
-				resolved = realDir;
-			} else {
-				pending.unshift(...target.split('/').filter((part) => part !== '' && part !== '.'));
-			}
+			if (path.isAbsolute(target)) resolved = path.parse(target).root;
+			pending.unshift(...target.split('/').filter((part) => part !== '' && part !== '.'));
 		}
+		if (!isPathInside(resolved, realDir)) throw outside;
 		return resolved;
 	}
 

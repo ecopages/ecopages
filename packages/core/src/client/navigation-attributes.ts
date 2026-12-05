@@ -19,3 +19,6 @@ export const ECO_GLOBAL_SCRIPT_ATTRIBUTE = 'data-eco-global-script';
  * so the refreshed stylesheet is neither fetched again nor swapped for a cached copy of the version before the edit.
  */
 export const ECO_HMR_HREF_ATTRIBUTE = 'data-eco-hmr-href';
+
+/** The name of the `<meta>` element that carries the identity of the browser build a document was rendered for. */
+export const BROWSER_BUILD_META = 'eco-browser-build';

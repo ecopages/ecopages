@@ -11,6 +11,7 @@ export const REACT_PACKAGE = 'react';
 export const REACT_DOM_CLIENT_PACKAGE = 'react-dom/client';
 export const PAGE_LAYOUT_NORMALIZATION_PACKAGE = '@ecopages/core/client';
 export const LAYOUT_COMPOSE_PACKAGE = '@ecopages/react/layout-compose';
+export const PAGE_RUNTIME_PACKAGE = '@ecopages/react/page-runtime';
 export const PAGE_BOOTSTRAP_PACKAGE = '@ecopages/react/page-bootstrap';
 export const ISLAND_BOOTSTRAP_PACKAGE = '@ecopages/react/island-bootstrap';
 export const FOREIGN_BOUNDARY_PACKAGE = '@ecopages/react/foreign-boundary';
@@ -26,6 +27,8 @@ export const ISLAND_BOOTSTRAP_SCRIPT_ID = 'ecopages-react-island-bootstrap';
 export const ISLAND_MODULE_ATTRIBUTE = 'data-eco-island-module';
 export const ISLAND_COMPONENT_REF_ATTRIBUTE = 'data-eco-component-ref';
 
+export const ECO_HYDRATED_ATTRIBUTE = 'data-eco-hydrated';
+
 /** React, React DOM and the JSX runtimes compiled React modules import. */
 const REACT_RUNTIME_PACKAGES = [
 	REACT_PACKAGE,
@@ -40,6 +43,7 @@ export function getReactBrowserPackages(routerAdapter?: ReactRouterAdapter): str
 	return [
 		...REACT_RUNTIME_PACKAGES,
 		PAGE_BOOTSTRAP_PACKAGE,
+		PAGE_RUNTIME_PACKAGE,
 		PAGE_HMR_SETUP_PACKAGE,
 		ISLAND_BOOTSTRAP_PACKAGE,
 		FOREIGN_BOUNDARY_PACKAGE,

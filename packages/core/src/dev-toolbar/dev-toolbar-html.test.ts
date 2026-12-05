@@ -1,44 +1,28 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HmrManager } from '../adapters/shared/hmr/hmr-manager.ts';
+import { describe, expect, it, vi } from 'vitest';
+import type { HmrManager } from '../adapters/shared/hmr/hmr-manager.ts';
+import { createTempRoot, startHmrManager } from '../adapters/shared/hmr/hmr-manager.test-helpers.ts';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 
 const toolbarPackageDir = path.resolve(path.dirname(path.fromFileUrl(import.meta.url)), '../../../dev-toolbar');
 /** The import of the HMR client, which loads from the browser-first vendor graph. */
-const HMR_CLIENT_SCRIPT = String.raw`<script type="module" src="/assets/vendors/[\w.-]*hmr-runtime\.[0-9a-f]+\.js"></script>`;
-const DEV_TOOLBAR_RUNTIME_SCRIPT = '<script type="module" src="/_dev_toolbar.js"></script>';
-const tempRoots: string[] = [];
-const managers: HmrManager[] = [];
-
-afterEach(() => {
-	for (const manager of managers.splice(0)) {
-		manager.stop();
-	}
-	for (const root of tempRoots.splice(0)) {
-		fs.rmSync(root, { recursive: true, force: true });
-	}
-	vi.restoreAllMocks();
-});
-
+const HMR_CLIENT_SCRIPT = String.raw`<script type="module" src="/assets/vendors/[\w.-]*hmr-runtime\.[0-9a-f]+\.js\?g=[\w.]+" data-eco-dev></script>`;
+const DEV_TOOLBAR_RUNTIME_SCRIPT = String.raw`<script type="module" src="/assets/vendors/ecopages-dev-toolbar\.[0-9a-f]+\.js\?g=[\w.]+" data-eco-dev></script>`;
+/** The meta and the recovery script, which come before the runtimes. */
+const DEV_DOCUMENT_PREAMBLE = (version: string) =>
+	String.raw`<meta name="eco-browser-build" content="${version}" data-eco-dev><script src="/assets/__eco_dev__/@recover\.js\?g=[\w.]+" data-eco-dev></script>`;
 /** Creates a manager for an app whose `node_modules` holds the workspace Dev Toolbar package, or none. */
 async function createManager(options: { toolbarPackage: string; installToolbar: boolean }): Promise<HmrManager> {
-	const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-dev-client-runtimes-')));
-	tempRoots.push(rootDir);
+	const rootDir = createTempRoot('ecopages-dev-client-runtimes');
 	if (options.installToolbar) {
 		const scopeDir = path.join(rootDir, 'node_modules', '@ecopages');
 		fs.mkdirSync(scopeDir, { recursive: true });
-		fs.symlinkSync(toolbarPackageDir, path.join(scopeDir, 'dev-toolbar'), 'dir');
+		fs.symlinkSync(toolbarPackageDir, path.join(scopeDir, 'dev-toolbar'), 'junction');
 	}
 
 	const appConfig = await finalizeEcoPagesConfig({ rootDir, devToolbar: { package: options.toolbarPackage } });
-	const manager = new HmrManager({
-		appConfig,
-		bridge: { subscriberCount: 0, broadcast: () => {} } as never,
-	});
-	managers.push(manager);
-	return manager;
+	return startHmrManager(appConfig).manager;
 }
 
 async function injectIntoHtml(manager: HmrManager): Promise<string> {
@@ -62,7 +46,7 @@ describe('dev client runtimes', () => {
 
 		expect(await response.text()).toMatch(
 			new RegExp(
-				`<head lang="en"><meta name="eco-vendor-graph" content="${manager.getVendorGraphVersion()}">${HMR_CLIENT_SCRIPT}${DEV_TOOLBAR_RUNTIME_SCRIPT}<script type="module" src="/page.js">`,
+				`<head lang="en">${DEV_DOCUMENT_PREAMBLE(manager.getBrowserBuildId())}${HMR_CLIENT_SCRIPT}${DEV_TOOLBAR_RUNTIME_SCRIPT}<script type="module" src="/page.js">`,
 			),
 		);
 	});
@@ -74,8 +58,14 @@ describe('dev client runtimes', () => {
 
 		const html = await injectIntoHtml(manager);
 
-		expect(html).toMatch(new RegExp(`${HMR_CLIENT_SCRIPT}${DEV_TOOLBAR_RUNTIME_SCRIPT}</html>`));
-		expect(manager.tryHandleAssetRequest(new Request('http://localhost/_dev_toolbar.js'))?.status).toBe(200);
+		expect(html).toMatch(
+			new RegExp(
+				`${DEV_DOCUMENT_PREAMBLE(manager.getBrowserBuildId())}${HMR_CLIENT_SCRIPT}${DEV_TOOLBAR_RUNTIME_SCRIPT}</html>`,
+			),
+		);
+		const toolbarUrl = html.match(/src="(\/assets\/vendors\/ecopages-dev-toolbar\.[^"]+)"/u)?.[1];
+		const response = await manager.tryHandleDevClientRequest(new Request(`http://localhost${toolbarUrl}`));
+		expect(response?.status).toBe(200);
 	});
 
 	it('does not load the same runtime twice', async () => {
@@ -85,7 +75,9 @@ describe('dev client runtimes', () => {
 
 		const once = await manager.injectDevClientRuntimes(new Response(await injectIntoHtml(manager)));
 
-		expect((await once.text()).split(DEV_TOOLBAR_RUNTIME_SCRIPT)).toHaveLength(2);
+		const document = await once.text();
+		expect(document.match(new RegExp(DEV_TOOLBAR_RUNTIME_SCRIPT, 'gu'))).toHaveLength(1);
+		expect(document.match(/eco-browser-build/gu)).toHaveLength(1);
 	});
 
 	it('keeps the HMR client and leaves the Dev Toolbar runtime out when its package is not installed', async () => {
@@ -97,8 +89,7 @@ describe('dev client runtimes', () => {
 		const html = await injectIntoHtml(manager);
 
 		expect(html).toMatch(new RegExp(HMR_CLIENT_SCRIPT));
-		expect(html).not.toContain(DEV_TOOLBAR_RUNTIME_SCRIPT);
-		expect(manager.tryHandleAssetRequest(new Request('http://localhost/_dev_toolbar.js'))).toBeNull();
+		expect(html.match(/<script type="module" /gu)).toHaveLength(1);
 	});
 
 	it('leaves a page alone while HMR is disabled', async () => {

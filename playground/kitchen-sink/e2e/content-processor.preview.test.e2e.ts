@@ -3,9 +3,7 @@ import type { Page } from 'playwright-core';
 import { gotoPath, incrementCounter, trackRuntimeErrors } from './helpers';
 
 async function waitForReactPageHydration(page: Page) {
-	await page.waitForFunction(() => !!window.__ECO_PAGES__?.react?.pageRoot, null, {
-		timeout: 10000,
-	});
+	await page.locator('body[data-eco-hydrated]').waitFor({ state: 'attached', timeout: 10000 });
 }
 
 test.describe('Content processor routes @content', () => {

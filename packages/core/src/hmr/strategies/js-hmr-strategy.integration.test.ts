@@ -115,6 +115,7 @@ describe('JsHmrStrategy integration', () => {
 			{
 				type: 'update',
 				path: `${DEV_TRANSFORM_URL_PREFIX}/components/widget.script.js`,
+				moduleUrl: expect.stringMatching(/^\/assets\/__eco_dev__\/components\/widget\.script\.js\?v=\d+$/u),
 				timestamp: expect.any(Number),
 				batch: expect.any(Number),
 			},

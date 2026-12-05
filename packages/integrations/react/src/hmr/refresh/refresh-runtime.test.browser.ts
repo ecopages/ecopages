@@ -1,3 +1,4 @@
+import { clearPageState, getPageState, setPageState } from '../../hydration/browser/page-runtime.ts';
 import RefreshRuntime from 'react-refresh/runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getHmrHandlers } from '../../../../../core/src/hmr/client/hmr-handler-registry.ts';
@@ -107,14 +108,13 @@ describe('acceptModule', () => {
 	});
 
 	it('refreshes only once the head of the server render applies and its document is published', async () => {
-		const pageWindow = window as Window & { __ECO_PAGES__?: { page?: { document?: Document } } };
-		pageWindow.__ECO_PAGES__ = { page: {} };
+		setPageState({ module: '/page.js', props: {} });
 		serveHead(`<title>Refetched</title><link rel="stylesheet" href="${FIXTURE_STYLESHEET}">`);
 		const seenAtRefresh: Array<{ title: string; published: string | undefined; stylesheets: number }> = [];
 		vi.spyOn(RefreshRuntime, 'performReactRefresh').mockImplementation(() => {
 			seenAtRefresh.push({
 				title: document.title,
-				published: pageWindow.__ECO_PAGES__?.page?.document?.title,
+				published: getPageState()?.document?.title,
 				stylesheets: document.head.querySelectorAll('link[rel="stylesheet"]').length,
 			});
 			return null;
@@ -127,7 +127,7 @@ describe('acceptModule', () => {
 			await expect(handler!(moduleUrl('export function Ordered() { return 1; }', 2))).resolves.toBe(true);
 			expect(seenAtRefresh).toEqual([{ title: 'Refetched', published: 'Refetched', stylesheets: 1 }]);
 		} finally {
-			delete pageWindow.__ECO_PAGES__;
+			clearPageState();
 		}
 	});
 

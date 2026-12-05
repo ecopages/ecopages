@@ -5,10 +5,14 @@ import { parseModuleSource } from '../../cache/module-parse-cache.ts';
 import {
 	isBarePackageImportSpecifier,
 	projectModuleCandidates,
+	resolveProjectModule,
 	resolveProjectModulePath,
 } from '../../plugins/tsconfig-import-resolver.ts';
+import { withGraphVersion } from '../../hmr/hmr-asset-paths.ts';
+import type { ModuleVersionUse } from '../../types/dev-transform-types.ts';
 import { resolveDevTransformModuleUrl } from './dev-transform-url.ts';
 import { appLogger } from '../../global/app-logger.ts';
+import { canonicalPath } from './dev-state.ts';
 import {
 	type WorkerUrl,
 	WORKER_CONSTRUCTOR_PATTERN,
@@ -20,30 +24,24 @@ import {
 } from '../../build/worker-urls.ts';
 
 /**
- * Builds a browser-importable dev-transform URL that changes when the source changes.
+ * The browser-importable dev-transform URL of a module, without the vendor graph version.
  *
  * @remarks
- * Soft HMR reloads cache-bust the active page module, but transitive layout/component
- * imports keep stable pathnames. A content hash query makes the browser ESM module map
- * treat the updated dependency as a new module without a full page reload. `moduleVersion` replaces the hash for a
- * module whose output changes without its source, such as a stylesheet whose `@import` partial changed.
+ * A transitive import keeps its pathname, so a version query makes the browser's module map treat the updated
+ * dependency as a new module without a full page reload; see {@link ModuleVersionIndex}. The browser names a module
+ * instance by its whole URL, so the parameters are always in this order: `v`, `eco-variant`, then `g`, which
+ * {@link withGraphVersion} appends. An HMR update imports the URL the server issues with the document's `g`, and the
+ * importers of the module import the same one.
  */
-function resolveVersionedDevTransformModuleUrl(
-	srcDir: string,
-	resolvedPath: string,
-	extraRoots: readonly string[] = [],
-	moduleVersion?: ModuleVersion,
-): string {
-	const baseUrl = resolveDevTransformModuleUrl(srcDir, resolvedPath, extraRoots);
-	if (!fileSystem.exists(resolvedPath)) {
-		return baseUrl;
-	}
-
-	return `${baseUrl}?v=${moduleVersion?.(resolvedPath) ?? fileSystem.hash(resolvedPath)}`;
+export function versionedDevTransformModuleUrl(baseUrl: string, version?: string, variant?: string): string {
+	const query = [version === undefined ? '' : `v=${version}`, variant ? `eco-variant=${variant}` : '']
+		.filter(Boolean)
+		.join('&');
+	return query === '' ? baseUrl : `${baseUrl}?${query}`;
 }
 
-/** The version of the module at an absolute path, or `undefined` to version it by its source hash. */
-export type ModuleVersion = (resolvedPath: string) => string | undefined;
+/** The version of the module at an absolute path that its URL names, or `undefined` for one the server has not read. */
+export type ModuleVersion = (resolvedPath: string, variant?: string) => string | undefined;
 
 type ImportEdit = {
 	start: number;
@@ -140,6 +138,8 @@ type RewriteModuleImportsOptions = {
 	extraModuleRoots?: readonly string[];
 	resolveVendorImport: (specifier: string) => Promise<VendorImport>;
 	moduleVersion?: ModuleVersion;
+	/** The vendor graph version every URL of the module is written for; see {@link withGraphVersion}. */
+	graphVersion: string;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -179,10 +179,12 @@ export type BrowserImports = {
 	/** Worker URLs that are not relative literals, which stay as written. */
 	unbundledWorkers: readonly WorkerUrl[];
 	/**
-	 * The files a project import that resolves to no file would resolve to once one exists, so creating one makes
-	 * the importer compile again; see `projectModuleCandidates`.
+	 * The files whose creation or change changes what a project import or Worker URL resolves to, each of which makes
+	 * the importer compile again: the barrel the resolver read to collapse an alias to its target, and the candidates
+	 * that do not exist ahead of the file it resolved to, such as a `local` file a `paths` alias tries before its
+	 * `default`, or all of them for a specifier that resolves to no file; see `projectModuleCandidates`.
 	 */
-	unresolved: readonly string[];
+	resolutionInputs: readonly string[];
 };
 
 /**
@@ -203,6 +205,7 @@ export function readBrowserImports(code: string, sourcePath: string, projectRoot
 	});
 	const workers: BrowserWorker[] = [];
 	const unbundledWorkers: WorkerUrl[] = [];
+	const resolutionInputs: string[] = [];
 	if (WORKER_CONSTRUCTOR_PATTERN.test(code)) {
 		for (const url of findWorkerUrls(parseResult.program, code)) {
 			if (url.kind === 'classic') throw new Error(formatClassicWorkerError(url, normalizedSource));
@@ -211,7 +214,11 @@ export function readBrowserImports(code: string, sourcePath: string, projectRoot
 				unbundledWorkers.push(url);
 				continue;
 			}
-			const workerPath = resolveProjectModulePath(projectRoot, normalizedSource, url.specifier);
+			const resolution = resolveProjectModule(projectRoot, normalizedSource, url.specifier);
+			const workerPath = resolution.path;
+			resolutionInputs.push(
+				...resolutionInputsOf(projectRoot, normalizedSource, url.specifier, workerPath, resolution.read),
+			);
 			if (!workerPath) {
 				throw new Error(
 					`[dev-transform] Could not resolve the ${url.constructorName} URL ${JSON.stringify(url.specifier)} in ${normalizedSource}.`,
@@ -220,13 +227,48 @@ export function readBrowserImports(code: string, sourcePath: string, projectRoot
 			workers.push({ url, path: workerPath });
 		}
 	}
-	const imports = collectImportSites(parseResult.program)
-		.filter((site) => !site.isTypeOnly)
-		.map((site) => ({ site, target: resolveImportTarget(site.specifier, normalizedSource, projectRoot) }));
-	const unresolved = imports.flatMap(({ site, target }) =>
-		target === undefined ? projectModuleCandidates(projectRoot, normalizedSource, site.specifier) : [],
-	);
-	return { imports, workers, unbundledWorkers, unresolved };
+	const imports: BrowserImport[] = [];
+	for (const site of collectImportSites(parseResult.program)) {
+		if (site.isTypeOnly) continue;
+		const { target, read } = resolveImportTarget(site.specifier, normalizedSource, projectRoot);
+		imports.push({ site, target });
+		if (target?.kind !== 'vendor') {
+			resolutionInputs.push(
+				...resolutionInputsOf(projectRoot, normalizedSource, site.specifier, target?.path, read),
+			);
+		}
+	}
+	return { imports, workers, unbundledWorkers, resolutionInputs };
+}
+
+/**
+ * What `specifier` resolving to `resolvedPath` depends on besides that file: the files the resolver `read`, and the
+ * candidates that do not exist ahead of it, or all of them when it resolves to no file.
+ *
+ * @remarks
+ * The resolver reports what it read, such as a barrel it collapsed to its target, and the candidates are the ones it
+ * probed, in its order. When the resolved file is not one of the candidates, as for a collapsed barrel, which
+ * candidate wins is not known, so every absent candidate is an input.
+ */
+function resolutionInputsOf(
+	projectRoot: string,
+	sourcePath: string,
+	specifier: string,
+	resolvedPath: string | undefined,
+	read: readonly string[],
+): string[] {
+	const candidates = projectModuleCandidates(projectRoot, sourcePath, specifier);
+	let index = candidates.length;
+	if (resolvedPath !== undefined) {
+		const resolved = path.resolve(resolvedPath);
+		index = candidates.findIndex((candidate) => path.resolve(candidate) === resolved);
+		if (index === -1) {
+			const canonical = canonicalPath(resolved);
+			index = candidates.findIndex((candidate) => canonicalPath(candidate) === canonical);
+		}
+		if (index === -1) index = candidates.length;
+	}
+	return [...read, ...candidates.slice(0, index).filter((candidate) => !fileSystem.exists(candidate))];
 }
 
 /** Where one specifier of `sourcePath` leads; see {@link readBrowserImports}. */
@@ -234,7 +276,7 @@ function resolveImportTarget(
 	specifier: string,
 	sourcePath: string,
 	projectRoot: string,
-): BrowserImportTarget | undefined {
+): { target: BrowserImportTarget | undefined; read: readonly string[] } {
 	if (specifier.startsWith('node:')) {
 		throw new Error(
 			`[dev-transform] Node builtin "${specifier}" imported from client module ${sourcePath}. ` +
@@ -242,19 +284,24 @@ function resolveImportTarget(
 		);
 	}
 	if (!specifier.startsWith('.') && isBarePackageImportSpecifier(specifier, projectRoot)) {
-		return { kind: 'vendor', specifier };
+		return { target: { kind: 'vendor', specifier }, read: [] };
 	}
 	const variant = /[?&]eco-variant=([\w-]+)/u.exec(specifier)?.[1];
 	const withoutQuery = variant ? specifier.replace(/\?.*$/u, '') : specifier;
-	const resolvedPath =
-		resolveAbsoluteModulePath(withoutQuery) ?? resolveProjectModulePath(projectRoot, sourcePath, withoutQuery);
-	return resolvedPath ? { kind: 'module', path: resolvedPath, variant } : undefined;
+	const absolute = resolveAbsoluteModulePath(withoutQuery);
+	const { path: resolvedPath, read } = absolute
+		? { path: absolute, read: [] }
+		: resolveProjectModule(projectRoot, sourcePath, withoutQuery);
+	return { target: resolvedPath ? { kind: 'module', path: resolvedPath, variant } : undefined, read };
 }
 
 /**
  * Rewrites static and dynamic import specifiers and module Worker URLs to dev-transform or vendor URLs.
  *
  * @remarks
+ * Every URL names the vendor graph version it is written for, so the server can refuse a request of a document
+ * that holds files of an earlier graph instead of serving it a file of the new one.
+ *
  * The sites and their targets come from {@link readBrowserImports}. A project specifier with an `eco-variant`
  * query keeps it on its URL, so the server compiles that module variant. A Worker URL stays an argument of
  * `new URL(..., import.meta.url)`; an absolute path resolves against the page origin. A Worker URL that is not a
@@ -266,6 +313,8 @@ function resolveImportTarget(
 export async function rewriteModuleImports(options: RewriteModuleImportsOptions): Promise<{
 	code: string;
 	dependencies: string[];
+	/** The version each project module the code imports was given, by path. */
+	moduleVersions: readonly ModuleVersionUse[];
 }> {
 	const normalizedSource = path.resolve(options.sourcePath);
 	const dependencies = new Set<string>();
@@ -276,13 +325,13 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 	);
 	for (const url of unbundledWorkers) appLogger.warn(formatUnbundledWorkerWarning(url, normalizedSource));
 
-	const moduleUrl = (resolvedPath: string) =>
-		resolveVersionedDevTransformModuleUrl(
-			options.srcDir,
-			resolvedPath,
-			options.extraModuleRoots,
-			options.moduleVersion,
-		);
+	const moduleVersions: ModuleVersionUse[] = [];
+	const moduleUrl = (resolvedPath: string, variant?: string) => {
+		const version = options.moduleVersion?.(resolvedPath, variant);
+		moduleVersions.push({ path: resolvedPath, variant, version });
+		const baseUrl = resolveDevTransformModuleUrl(options.srcDir, resolvedPath, options.extraModuleRoots);
+		return withGraphVersion(versionedDevTransformModuleUrl(baseUrl, version, variant), options.graphVersion);
+	};
 	const edits: ImportEdit[] = workers.map(({ url, path: workerPath }) => {
 		dependencies.add(workerPath);
 		return { start: url.start, end: url.end, replacement: JSON.stringify(moduleUrl(workerPath)) };
@@ -292,11 +341,10 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 			if (!target) return undefined;
 			if (target.kind === 'vendor') {
 				const vendor = await options.resolveVendorImport(target.specifier);
-				return { specifier: vendor.url, commonJs: vendor.commonJs };
+				return { specifier: withGraphVersion(vendor.url, options.graphVersion), commonJs: vendor.commonJs };
 			}
 			dependencies.add(target.path);
-			const variant = target.variant ? `&eco-variant=${target.variant}` : '';
-			return { specifier: `${moduleUrl(target.path)}${variant}`, commonJs: false };
+			return { specifier: moduleUrl(target.path, target.variant), commonJs: false };
 		}),
 	);
 	for (const [index, { site }] of imports.entries()) {
@@ -330,6 +378,7 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 	return {
 		code,
 		dependencies: [...dependencies],
+		moduleVersions,
 	};
 }
 

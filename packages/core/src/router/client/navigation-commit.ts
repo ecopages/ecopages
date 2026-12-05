@@ -1,5 +1,5 @@
 import type { EcoNavigationDirection } from './navigation-coordinator.ts';
-import { isSameVendorGraph } from './vendor-graph-version.ts';
+import { isSameBrowserBuild } from './browser-build.ts';
 import { completeNavigationLifecycle, dispatchBeforeSwap } from './navigation-lifecycle.ts';
 import {
 	activatePreparedNavigationScripts,
@@ -44,11 +44,11 @@ function resolveIsSuperseded(input: NavigationCommitPipelineInput): () => boolea
  * Whether the page must get a full navigation instead of a swap.
  *
  * @remarks
- * A page rendered at another vendor graph version than the current one gets one before `eco:before-swap` is
- * dispatched or anything of it runs; see {@link isSameVendorGraph}. Otherwise a before-swap listener decides.
+ * A page rendered at another browser build than the current one gets one before `eco:before-swap` is
+ * dispatched or anything of it runs; see {@link isSameBrowserBuild}. Otherwise a before-swap listener decides.
  */
 function requiresFullNavigation(input: NavigationCommitPipelineInput): boolean {
-	if (!isSameVendorGraph(input.newDocument)) return true;
+	if (!isSameBrowserBuild(input.newDocument)) return true;
 	return dispatchBeforeSwap(document, {
 		url: input.url,
 		direction: input.direction,

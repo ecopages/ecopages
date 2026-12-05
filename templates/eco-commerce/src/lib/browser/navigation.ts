@@ -13,6 +13,6 @@ export async function navigate(url: string): Promise<void> {
  * The order page uses it after a cart change made by a tool, so the lines on screen are the ones the store holds.
  */
 export async function reloadCurrentPage(): Promise<void> {
-	const handled = await getEcoNavigationRuntime(window).reloadCurrentPage({ clearCache: true });
+	const handled = await getEcoNavigationRuntime().reloadCurrentPage({ clearCache: true });
 	if (!handled) window.location.reload();
 }

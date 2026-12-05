@@ -31,9 +31,7 @@ async function requestUntilContains(request: APIRequestContext, href: string, te
 }
 
 async function waitForReactPageHydration(page: Page) {
-	await page.waitForFunction(() => !!window.__ECO_PAGES__?.react?.pageRoot, null, {
-		timeout: 10000,
-	});
+	await page.locator('body[data-eco-hydrated]').waitFor({ state: 'attached', timeout: 10000 });
 }
 
 async function gotoAndWaitForHeading(page: Page, href: string, heading: string) {

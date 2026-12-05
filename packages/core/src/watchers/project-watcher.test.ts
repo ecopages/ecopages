@@ -489,7 +489,7 @@ describe('ProjectWatcher', () => {
 					created: event === 'add' ? [path.resolve(filePath)] : [],
 					changed: event === 'change' ? [path.resolve(filePath)] : [],
 					deleted: event === 'unlink' ? [path.resolve(filePath)] : [],
-					bridge: Bridge,
+					bridge: expect.anything(),
 				});
 			} else {
 				expect(onChanges).not.toHaveBeenCalled();
@@ -828,6 +828,56 @@ describe('ProjectWatcher', () => {
 			expect(HmrManager.broadcast).toHaveBeenCalledWith({ type: 'error', message: failure.message });
 		});
 
+		test('sends what a Processor sends to the bridge once the inputs of its plugins are marked stale, in the order it sent them', async () => {
+			const sent: string[] = [];
+			vi.mocked(HmrManager.markPluginModulesStale).mockImplementation(() => void sent.push('stale'));
+			vi.mocked(Bridge.update).mockImplementation((modulePath) => void sent.push(`update ${modulePath}`));
+			vi.mocked(Bridge.reload).mockImplementation(() => void sent.push('reload'));
+			const runtime = requireAppRuntime(Config);
+			runtime.buildManifest = {
+				...runtime.buildManifest,
+				processorPlugins: new Map([['posts', ['posts-plugin']]]),
+			};
+			Config.processors.set('posts', {
+				name: 'posts',
+				getWatchConfig: () => ({
+					paths: [],
+					extensions: ['.md'],
+					onChanges: async ({ bridge }: { bridge: IClientBridge }) => {
+						bridge.update('/assets/__eco_dev__/posts.js');
+						bridge.reload();
+					},
+				}),
+			} as never);
+			const { emit } = await subscribe();
+
+			await emit('change', path.join(Config.absolutePaths.srcDir, 'post.md'));
+
+			expect(sent).toEqual(['stale', 'update /assets/__eco_dev__/posts.js', 'reload']);
+		});
+
+		test('discards the update a Processor sent before it failed, and reports the failure', async () => {
+			vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
+			Config.processors.set('posts', {
+				name: 'posts',
+				getWatchConfig: () => ({
+					paths: [],
+					extensions: ['.md'],
+					onChanges: async ({ bridge }: { bridge: IClientBridge }) => {
+						bridge.update('/assets/__eco_dev__/posts.js');
+						throw new Error('rebuild failed');
+					},
+				}),
+			} as never);
+			const { emit } = await subscribe();
+
+			await emit('change', path.join(Config.absolutePaths.srcDir, 'post.md'));
+
+			expect(Bridge.update).not.toHaveBeenCalled();
+			expect(HmrManager.markPluginModulesStale).not.toHaveBeenCalled();
+			expect(HmrManager.broadcast).toHaveBeenCalledWith({ type: 'error', message: 'rebuild failed' });
+		});
+
 		test('should send every HMR-eligible edit in one batch to HMR strategies', async () => {
 			const onChanges = vi.fn(async () => {});
 			Config.processors.set('css', stylesheetProcessor(onChanges));
@@ -841,7 +891,7 @@ describe('ProjectWatcher', () => {
 				created: [],
 				changed: [path.resolve(firstFilePath), path.resolve(secondFilePath)],
 				deleted: [],
-				bridge: Bridge,
+				bridge: expect.anything(),
 			});
 			expect(HmrManager.handleFileChanges).toHaveBeenCalledOnce();
 			expect(HmrManager.handleFileChanges).toHaveBeenCalledWith(

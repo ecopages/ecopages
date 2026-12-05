@@ -37,6 +37,7 @@ import {
 	getDeclaredDependencyKey,
 } from '../../assets/asset-processing-service/asset-dependency-keys.ts';
 import { HtmlTransformerService } from '../../html/html-transformer.service.ts';
+import { stampBrowserBuildMeta } from '../../html/browser-build-meta.ts';
 import type { HtmlDocumentContribution } from '../../html/html-transformer.service.ts';
 import { hasServerTemplate, MissingProductionServerModuleError } from '../../build/server/server-modules-manifest.ts';
 import { invariant } from '../../utils/invariant.ts';
@@ -1112,7 +1113,12 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			contributions: htmlContributions,
 			pagePackage: renderOptions.pagePackage,
 		});
-		return this.finalizeDocument(body, renderOptions);
+		const browserBuildId = requireAppRuntime(this.appConfig).processedAssets.browserBuildId;
+		if (browserBuildId === undefined) return this.finalizeDocument(body, renderOptions);
+		const documentHtml = await this.routeRenderOrchestrator.captureHtmlRender(async () =>
+			this.finalizeDocument(body, renderOptions),
+		);
+		return stampBrowserBuildMeta(documentHtml, browserBuildId);
 	}
 
 	protected finalizeDocument(

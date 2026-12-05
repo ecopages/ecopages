@@ -1,4 +1,5 @@
 import { path } from '@ecopages/file-system/path';
+import { contentHash } from '../../utils/content-hash.ts';
 import type { SourceKeys } from '../../utils/source-key.ts';
 import { getAssetDependencyKey } from './asset-dependency-keys.ts';
 import type { AssetDefinition, ProcessedAsset } from './assets.types.ts';
@@ -16,6 +17,7 @@ export type SerializedProcessedAssetLedger = {
 	entries: LedgerEntry[];
 	/** Every file the app-wide browser build emitted, chunks included; absent when no browser build ran. */
 	browserOutputs?: string[];
+	browserBuildId?: string;
 	/** The processed shell Dependencies of each route shell, by {@link ProcessedAssetLedger.recordShell} key. */
 	shells?: Record<string, LedgerProcessedAsset[]>;
 	/** The processed Dependencies of each packaged dependency list, by {@link ProcessedAssetLedger.recordPackaged} key. */
@@ -36,7 +38,8 @@ export class ProcessedAssetLedger {
 	private readonly entries = new Map<string, LedgerProcessedAsset>();
 	private readonly shells = new Map<string, ProcessedAsset[]>();
 	private readonly packaged = new Map<string, ProcessedAsset[]>();
-	private browserOutputs: Set<string> | undefined;
+	private browserOutputs: string[] | undefined;
+	private browserIdentity: string | undefined;
 	private sealed = false;
 	private recordingBuild = false;
 
@@ -87,6 +90,10 @@ export class ProcessedAssetLedger {
 		return this.browserOutputs !== undefined;
 	}
 
+	get browserBuildId(): string | undefined {
+		return this.browserIdentity;
+	}
+
 	/**
 	 * @remarks
 	 * An inline asset carries its content and no file reaches `dist/`, so its `filepath` is not recorded.
@@ -96,10 +103,10 @@ export class ProcessedAssetLedger {
 		this.entries.set(getAssetDependencyKey(dep, this.keys), this.toPortable(recorded));
 	}
 
-	/** Records the files one app-wide browser build emitted, which marks the ledger as holding that build. */
+	/** @remarks The portable output names include Rolldown's content hashes, so every changed chunk can change the identity. */
 	recordBrowserOutputs(filepaths: readonly string[]): void {
-		this.browserOutputs ??= new Set();
-		for (const filepath of filepaths) this.browserOutputs.add(this.relative(filepath));
+		this.browserOutputs = [...new Set(filepaths.map((filepath) => this.relative(filepath)))].sort();
+		this.browserIdentity = contentHash(this.browserOutputs.join('\0'));
 	}
 
 	/**
@@ -143,6 +150,7 @@ export class ProcessedAssetLedger {
 	 */
 	clearBuildOutputs(): void {
 		this.browserOutputs = undefined;
+		this.browserIdentity = undefined;
 		this.shells.clear();
 		this.packaged.clear();
 	}
@@ -185,7 +193,8 @@ export class ProcessedAssetLedger {
 			.map(([key, asset]) => ({ key, asset }));
 		return {
 			entries,
-			...(this.browserOutputs ? { browserOutputs: [...this.browserOutputs].sort() } : {}),
+			...(this.browserOutputs ? { browserOutputs: [...this.browserOutputs] } : {}),
+			...(this.browserIdentity !== undefined ? { browserBuildId: this.browserIdentity } : {}),
 			...(this.shells.size > 0 ? { shells: this.serializeGroups(this.shells) } : {}),
 			...(this.packaged.size > 0 ? { packagedDependencies: this.serializeGroups(this.packaged) } : {}),
 		};
@@ -194,7 +203,8 @@ export class ProcessedAssetLedger {
 	restore(ledger: SerializedProcessedAssetLedger): void {
 		this.entries.clear();
 		for (const { key, asset } of ledger.entries) this.entries.set(key, asset);
-		this.browserOutputs = ledger.browserOutputs ? new Set(ledger.browserOutputs) : undefined;
+		this.browserOutputs = ledger.browserOutputs && [...ledger.browserOutputs];
+		this.browserIdentity = ledger.browserBuildId;
 		this.restoreGroups(this.shells, ledger.shells);
 		this.restoreGroups(this.packaged, ledger.packagedDependencies);
 	}

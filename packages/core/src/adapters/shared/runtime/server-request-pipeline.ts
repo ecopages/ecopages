@@ -22,7 +22,13 @@ import {
 } from '../http/endpoint-route-handler.ts';
 import { appLogger } from '../../../global/app-logger.ts';
 import { parseSegmentPath, type ParsedSegmentPath } from '../../../router/server/segment-path-matcher.ts';
-import { isHtmlResponse, withUncachedDevHtml } from '../hmr/hmr-html-response.ts';
+import { StaleDocumentError } from '../../../hmr/dev-client-runtime.ts';
+import {
+	createDevClientFailureResponse,
+	createStaleDocumentResponse,
+	isHtmlResponse,
+	withUncachedDevHtml,
+} from '../hmr/hmr-html-response.ts';
 import { isFileResponse } from '../http/dist-file-handler.ts';
 import type { EcoPageComponent, EcoPageFile } from '../../../types/contracts.ts';
 import { ensureIntegrationRuntimeReady } from '../../../build/app-build-manifest-runtime.ts';
@@ -351,17 +357,30 @@ export class ServerRequestPipeline {
 		return (await this.runtime.hmr?.tryHandleDevClientRequest(request)) ?? null;
 	}
 
-	private tryHandleSharedHmrRequest(request: Request): Response | null {
-		return this.runtime.hmr?.tryHandleAssetRequest(request) ?? null;
-	}
-
-	private async injectSharedHmrHtmlResponse(response: Response): Promise<Response> {
+	/**
+	 * Makes an HTML response a dev document, or answers it with an error document.
+	 *
+	 * @remarks
+	 * A response that crosses a rebuild of the vendor graph is refused, not made again: the request ran once, with its
+	 * middleware and its handler, and running it again to reach a consistent document could repeat their effects. A
+	 * {@link StaleDocumentError} is answered with the document that reloads the page once the graph has settled, or,
+	 * for a method that is not `GET` or `HEAD`, with one that asks for the reload, since reloading can send the request
+	 * again; a
+	 * failed build of the dev client runtimes with the document that names its cause.
+	 */
+	private async injectSharedHmrHtmlResponse(request: Request, response: Response): Promise<Response> {
 		const hmrManager = this.runtime.hmr;
 		if (!isHtmlResponse(response) || isFileResponse(response) || !hmrManager?.isEnabled()) {
 			return response;
 		}
 
-		return await hmrManager.injectDevClientRuntimes(withUncachedDevHtml(response));
+		try {
+			return await hmrManager.injectDevClientRuntimes(withUncachedDevHtml(response));
+		} catch (error) {
+			return error instanceof StaleDocumentError
+				? createStaleDocumentResponse(error, { recover: request.method === 'GET' || request.method === 'HEAD' })
+				: createDevClientFailureResponse(error);
+		}
 	}
 
 	private async tryHandleSharedApiRequest(
@@ -454,18 +473,15 @@ export class ServerRequestPipeline {
 					return devClientResponse;
 				}
 
-				const hmrResponse = this.tryHandleSharedHmrRequest(request);
-				if (hmrResponse) {
-					return hmrResponse;
-				}
-
 				const apiResponse = await this.tryHandleSharedApiRequest(request, context, parsedPathSegments);
 				if (apiResponse) {
-					return await this.injectSharedHmrHtmlResponse(apiResponse);
+					return await this.injectSharedHmrHtmlResponse(request, apiResponse);
 				}
 
-				const routeResponse = await this.routeHandler.handleResponse(request, context, parsedPathSegments);
-				return await this.injectSharedHmrHtmlResponse(routeResponse);
+				return await this.injectSharedHmrHtmlResponse(
+					request,
+					await this.routeHandler.handleResponse(request, context, parsedPathSegments),
+				);
 			}),
 		);
 	}

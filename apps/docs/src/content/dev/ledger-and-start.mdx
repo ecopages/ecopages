@@ -55,7 +55,7 @@ sources:
 
 `ProcessedAssetLedger`, stored on `AppRuntime.processedAssets`, maps a dependency key (`getAssetDependencyKey`) to the emitted asset. Two writers fill it during a build:
 
-- `buildAppBrowserClient()` records each entry's output under the key of every dependency that declared it, then records every emitted file, chunks included, as `browserOutputs`.
+- `buildAppBrowserClient()` records each entry's output under the key of every dependency that declared it, then records every emitted file, chunks included, as `browserOutputs`. It stores the digest of those names as `browserBuildId` for request-time document rendering. [Build pipeline](/dev/build-pipeline#outputs-of-the-browser-build)
 - `AssetProcessingService` records every dependency it processes in production, stylesheets included, as each one lands in its cache. An inline content script is written as authored and never recorded.
 
 After the app-wide build, each planned route runs its preparation, so asset processing records every remaining dependency those routes are served with. A bundleable script the build already produced resolves to the recorded output instead of being bundled again. Inline assets keep their content and drop `filepath`, since no file reaches `dist/`.
@@ -89,7 +89,7 @@ flowchart LR
     RS --> W["writeProductionAssetLedger"]
     RD --> W
   end
-  W --> PA[("dist/server/processed-assets.json: outputs, browserOutputs, shells, packagedDependencies (version 8)")]
+  W --> PA[("dist/server/processed-assets.json: outputs, browserOutputs, browserBuildId, shells, packagedDependencies (version 8)")]
   T --> SM[("dist/server/server-modules.json and the emitted modules")]
   subgraph Start["ecopages start (reads dist/ only)"]
     RE["restoreProductionBrowserBuild and seal"]
@@ -125,7 +125,7 @@ sequenceDiagram
 
 `NodeServerAdapter.initializeResources()` then:
 
-1. Calls `assertProductionDistComplete()`: one build id across the manifests, the server entry, emitted config, route list, every listed server module and every ledger output must exist. It reads no source. Every listed path must lie in `dist/`, checked by path before any listed file is touched, and a file of `dist/` is followed through links only while they stay in it, so a listed file outside, or a link to a sibling file, fails without that file being read. The `dist` folder itself may be a link.
+1. Calls `assertProductionDistComplete()`: one build id across the manifests, the server entry, emitted config, route list, every listed server module and every ledger output must exist. It reads no source. Every listed path must lie in `dist/`, checked by path before any listed file is touched, and a file of `dist/` is followed through links only while they stay in it, so a listed file outside, or a link to a sibling file, fails without that file being read. A link target, relative or absolute, is followed one segment at a time as the system resolves it, so a `..` after a linked folder climbs from where that link leads. The `dist` folder itself may be a link.
 2. Loads the server-modules map with `requireProductionServerModules()`.
 3. Restores the ledger with `restoreProductionBrowserBuild(appConfig, { seal: true })`. Every Integration activates after this, in `completeInitialization()` or on a request, and each activation resolves the Integration's global scripts through the restored ledger right after its `setup()`.
 4. Runs `setupAppRuntimePlugins` with `skipProcessorSetup`, so each Processor calls `restoreProductionRuntime()` instead of `setup()`. Why: the deploy may hold no sources to scan, and the build already produced everything a Processor generates.

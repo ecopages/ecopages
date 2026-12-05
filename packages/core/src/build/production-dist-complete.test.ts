@@ -194,6 +194,22 @@ describe('assertProductionDistComplete', () => {
 		expect(() => assertProductionDistComplete(rootDir, 'dist')).not.toThrow();
 	});
 
+	it('accepts a listed output whose absolute link climbs through another link, as the system resolves it', () => {
+		const rootDir = createCompleteDist();
+		const client = path.join(rootDir, 'dist/client');
+		fileSystem.ensureDir(path.join(client, 'deep/inner'));
+		writeFileSync(path.join(client, 'deep/app.css'), '.app {}\n');
+		symlinkSync('deep/inner', path.join(client, 'sub'));
+		symlinkSync(path.toNative(`${client}/sub/../app.css`), path.join(client, 'app.css'));
+		writeJson(path.join(rootDir, 'dist', SERVER_BUNDLE_DIR, PRODUCTION_ASSET_LEDGER_FILENAME), {
+			buildId: 'build-1',
+			entries: [],
+			browserOutputs: ['dist/client/app.css'],
+		});
+
+		expect(() => assertProductionDistComplete(rootDir, 'dist')).not.toThrow();
+	});
+
 	it('accepts a bundle whose folder is a link to a folder of another name', () => {
 		const rootDir = createCompleteDist();
 		renameSync(path.join(rootDir, 'dist'), path.join(rootDir, 'release'));

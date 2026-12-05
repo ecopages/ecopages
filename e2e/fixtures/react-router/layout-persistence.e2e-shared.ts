@@ -13,11 +13,10 @@ import { gotoAndWait } from '../../utils/test-helpers';
  */
 export function registerLayoutPersistenceTests<T extends { page: Page }, W extends object>(test: TestType<T, W>) {
 	const readDocsLayoutEvaluations = (page: Page) =>
-		page.evaluate(
-			() =>
-				(window as Window & { __ECO_E2E_DOCS_LAYOUT_EVALUATIONS__?: number })
-					.__ECO_E2E_DOCS_LAYOUT_EVALUATIONS__,
-		);
+		page.evaluate(() => {
+			const evaluations = document.documentElement.getAttribute('data-e2e-docs-layout-evaluations');
+			return evaluations === null ? undefined : Number(evaluations);
+		});
 
 	test('a plain layout keeps its state and is evaluated once across TSX and MDX pages', async ({ page }) => {
 		const readReactModules = trackReactModules(page);

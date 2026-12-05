@@ -54,11 +54,11 @@ describe('commitNavigationPage', () => {
 		{ current: 'a1.2', next: null, swaps: false },
 		{ current: null, next: null, swaps: true },
 	])(
-		'swaps a page of vendor graph $next in for one of $current only when they match',
+		'swaps a page of browser build $next in for one of $current only when they match',
 		async ({ current, next, swaps }) => {
 			if (current !== null) {
 				const meta = document.createElement('meta');
-				meta.name = 'eco-vendor-graph';
+				meta.name = 'eco-browser-build';
 				meta.content = current;
 				document.head.append(meta);
 			}
@@ -73,7 +73,7 @@ describe('commitNavigationPage', () => {
 				newDocument: parseDocument(
 					next === null
 						? '<head></head><body></body>'
-						: `<head><meta name="eco-vendor-graph" content="${next}"></head><body></body>`,
+						: `<head><meta name="eco-browser-build" content="${next}"></head><body></body>`,
 				),
 				isStale: () => false,
 				viewTransitionsEnabled: false,
@@ -87,6 +87,32 @@ describe('commitNavigationPage', () => {
 			if (swaps) await pageLoaded;
 		},
 	);
+	it('requests a document load for a link into another browser build before dispatching before-swap', async () => {
+		document.head.innerHTML = '<meta name="eco-browser-build" content="first-build">';
+		const reload = vi.fn();
+		const beforeSwap = vi.fn();
+		const swap = vi.fn();
+		document.addEventListener(ECO_NAVIGATION_LIFECYCLE_EVENTS.BEFORE_SWAP, beforeSwap);
+
+		try {
+			const result = await commitNavigationPage({
+				url: new URL('https://example.test/next'),
+				direction: 'forward',
+				newDocument: parseDocument('<head><meta name="eco-browser-build" content="second-build"></head>'),
+				isStale: () => false,
+				viewTransitionsEnabled: false,
+				onReloadRequested: reload,
+				swap,
+			});
+
+			expect(result).toBe('reload-requested');
+			expect(reload).toHaveBeenCalledOnce();
+			expect(beforeSwap).not.toHaveBeenCalled();
+			expect(swap).not.toHaveBeenCalled();
+		} finally {
+			document.removeEventListener(ECO_NAVIGATION_LIFECYCLE_EVENTS.BEFORE_SWAP, beforeSwap);
+		}
+	});
 	it('requests a full navigation if a staged stylesheet disappears before the swap', async () => {
 		const reload = vi.fn();
 		const swap = vi.fn();

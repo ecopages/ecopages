@@ -1,3 +1,4 @@
+import { getPageState, setPageState } from '@ecopages/react/page-runtime';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { createElement, useEffect } from 'react';
@@ -62,7 +63,7 @@ describe('EcoRouter navigation with server-resolved tier props', () => {
 		await router().navigate('/with-tiers');
 
 		await expect.element(page.getByTestId('user')).toHaveTextContent('Ada');
-		expect(window.__ECO_PAGES__?.page?.tiers).toEqual([{ user: 'Ada' }]);
+		expect(getPageState()?.tiers).toEqual([{ user: 'Ada' }]);
 		expect(fixture.layoutFactoryCalls()).toBe(0);
 	});
 
@@ -77,7 +78,7 @@ describe('EcoRouter navigation with server-resolved tier props', () => {
 		await router().navigate('/without-tiers');
 
 		await expect.element(page.getByTestId('user')).toHaveTextContent('factory');
-		expect(window.__ECO_PAGES__?.page?.tiers).toBeUndefined();
+		expect(getPageState()?.tiers).toBeUndefined();
 		expect(fixture.layoutFactoryCalls()).toBeGreaterThan(0);
 	});
 
@@ -89,7 +90,7 @@ describe('EcoRouter navigation with server-resolved tier props', () => {
 			);
 			expect(extractTierProps(doc)).toEqual([{ user: 'Ada' }]);
 
-			window.__ECO_PAGES__ = { page: { module: '/p.js', props: {}, tiers: [{ user: 'Live' }] } };
+			setPageState({ module: '/p.js', props: {}, tiers: [{ user: 'Live' }] });
 			expect(extractTierProps(document)).toEqual([{ user: 'Live' }]);
 		});
 

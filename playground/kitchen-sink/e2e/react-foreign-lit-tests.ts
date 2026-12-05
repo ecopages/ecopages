@@ -3,7 +3,7 @@ import type { Page } from 'playwright-core';
 import { assertCounterInteractivity, gotoPath, trackRuntimeErrors } from './helpers';
 
 async function waitForReactPageHydration(page: Page) {
-	await page.waitForFunction(() => !!window.__ECO_PAGES__?.react?.pageRoot, null, { timeout: 10_000 });
+	await page.locator('body[data-eco-hydrated]').waitFor({ state: 'attached', timeout: 10_000 });
 }
 
 /** Whether the `lit-counter` on the page still holds the shadow root the server rendered, with Lit's SSR markers. */

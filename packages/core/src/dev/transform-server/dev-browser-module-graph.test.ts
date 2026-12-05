@@ -316,6 +316,32 @@ describe('BrowserModuleGraph', () => {
 		expect(recovered.entrySources.map((source) => source.specifier)).toEqual(['page-lib']);
 	});
 
+	it('keeps the inputs of a module that compiled before when a read of it fails, so its version does not go back', async () => {
+		const rootDir = createAppRoot('dev-crawl-version-kept');
+		const script = write(rootDir, 'src/app.script.ts', 'export const app = 1;\n');
+		const data = write(rootDir, 'data.json', '{}');
+		const state = new DevState();
+		let failing = false;
+		const graph = new BrowserModuleGraph({
+			projectRoot: rootDir,
+			state,
+			compileModule: async () => {
+				if (failing) throw new Error('data is bad');
+				return { code: 'export const app = 1;\n', inputs: [script, data], plugins: [] };
+			},
+			compileStylesheet: async () => ({ code: '' }),
+			isStylesheet: () => false,
+		});
+		await graph.crawl([{ path: script }]);
+		state.fileChanged(data);
+		failing = true;
+		const afterChange = state.generation;
+
+		expect((await graph.crawl([{ path: script }])).unreadable).toHaveLength(1);
+
+		expect(graph.moduleVersion({ path: script })).toBe(afterChange);
+	});
+
 	it('follows every module the transform server compiles, such as a Markdown file an Integration owns', async () => {
 		const rootDir = createAppRoot('dev-crawl-markdown');
 		const script = write(

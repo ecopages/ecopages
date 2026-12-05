@@ -9,6 +9,7 @@
 
 /* oxlint-disable react/refs, react-hooks/exhaustive-deps */
 
+import { cleanupPageRoot } from '@ecopages/react/page-runtime';
 import { isProductionRuntime } from '@ecopages/core';
 import {
 	useEffect,
@@ -149,7 +150,6 @@ function useNavigationCoordinator(
 			isPopState?: boolean;
 			pushHistory?: boolean;
 			skipViewTransition?: boolean;
-			moduleUrlOverride?: string;
 		},
 	) => Promise<void>,
 	activeNavigationRef: RefObject<EcoNavigationTransaction | null>,
@@ -176,7 +176,6 @@ function useNavigationCoordinator(
 		}
 
 		await navigate(currentUrl, {
-			moduleUrlOverride: request?.moduleUrl,
 			skipViewTransition: true,
 		});
 		return true;
@@ -184,11 +183,11 @@ function useNavigationCoordinator(
 
 	const handleCleanupBeforeHandoff = useEffectEvent(async () => {
 		runtimeActiveRef.current = false;
-		window.__ECO_PAGES__?.react?.cleanupPageRoot?.();
+		cleanupPageRoot();
 	});
 
 	useEffect(() => {
-		const navigationRuntime = getEcoNavigationRuntime(window);
+		const navigationRuntime = getEcoNavigationRuntime();
 		let unregisterRuntime: (() => void) | null = null;
 		const unregister = navigationRuntime.register({
 			owner: 'react-router',

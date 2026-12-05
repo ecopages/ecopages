@@ -358,6 +358,45 @@ describe('DevTransformServer', () => {
 		expect((await get(`${DEV_TRANSFORM_URL_PREFIX}/inside.js`))?.status).toBe(200);
 	});
 
+	it('stops serving a link once it points outside the workspace, though its URL was served before', async () => {
+		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-retargeted-link')));
+		const outside = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-retargeted-link-outside')));
+		fileSystem.write(path.join(rootDir, 'package.json'), '{"name":"app","private":true}');
+		fileSystem.write(path.join(rootDir, 'shared/tokens.ts'), "export const tokens = 'app';\n");
+		fileSystem.write(path.join(outside, 'secret.ts'), "export const secret = 'outside';\n");
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const link = path.join(config.absolutePaths.srcDir, 'tokens.ts');
+		fs.mkdirSync(config.absolutePaths.srcDir, { recursive: true });
+		fs.symlinkSync(path.join(rootDir, 'shared/tokens.ts'), link);
+		const server = new DevTransformServer({ appConfig: config });
+		const get = () => server.tryHandleRequest(new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/tokens.js`));
+		expect((await get())?.status).toBe(200);
+
+		fs.rmSync(link);
+		fs.symlinkSync(path.join(outside, 'secret.ts'), link);
+		server.invalidateSource(link);
+		const response = await get();
+
+		expect(response === null || response.status === 404).toBe(true);
+		expect(response ? await response.text() : '').not.toContain('outside');
+	});
+
+	it('serves no file of an installed package a symlink in srcDir reaches, unless its browser graph did', async () => {
+		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-src-link-into-package')));
+		fileSystem.write(path.join(rootDir, 'package.json'), '{"name":"app","private":true}');
+		const packageDir = path.join(rootDir, 'node_modules/.pnpm/acme@1.0.0/node_modules/acme');
+		fileSystem.write(path.join(packageDir, 'package.json'), '{"name":"acme","version":"1.0.0"}');
+		fileSystem.write(path.join(packageDir, 'unused.ts'), "export const unused = 'package';\n");
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		fs.mkdirSync(config.absolutePaths.srcDir, { recursive: true });
+		fs.symlinkSync(path.join(packageDir, 'unused.ts'), path.join(config.absolutePaths.srcDir, 'unused.ts'));
+		const server = new DevTransformServer({ appConfig: config });
+		const get = (url: string) => server.tryHandleRequest(new Request(`http://localhost${url}`));
+
+		expect(await get(`${DEV_TRANSFORM_URL_PREFIX}/unused.js`)).toBeNull();
+		expect(await get(`${DEV_TRANSFORM_URL_PREFIX}/@fs/${packageDir.replace(/^\//u, '')}/unused.js`)).toBeNull();
+	});
+
 	it('serves a module a symlink in srcDir points to in another folder of the workspace', async () => {
 		const workspace = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-workspace-symlink')));
 		fileSystem.write(path.join(workspace, 'pnpm-workspace.yaml'), "packages:\n  - 'apps/*'\n");
@@ -415,7 +454,9 @@ describe('DevTransformServer', () => {
 			await get(server.registerModule(view));
 
 			expect(
-				await get(`${DEV_TRANSFORM_URL_PREFIX}/@fs/${path.join(packageDir, 'private.json').slice(1)}`),
+				await get(
+					`${DEV_TRANSFORM_URL_PREFIX}/@fs/${path.join(packageDir, 'private.json').replace(/^\//u, '')}`,
+				),
 			).toBeNull();
 			expect(await get(fsUrl(path.join(packageDir, 'unused.ts')))).toBeNull();
 		});

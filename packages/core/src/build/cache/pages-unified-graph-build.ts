@@ -194,7 +194,7 @@ async function scanServerEntryGraph(
 				appRoot: appConfig.rootDir,
 				integrations: serverGraphIntegrations(appConfig),
 				scanEntryGraph: (file) => scan.modules.add(file),
-				onEntryGraphView: (file) => scan.views.add(realpathOf(file)),
+				onEntryGraphView: (file) => scan.views.add(path.fromNative(realpathOf(file))),
 			},
 		}),
 	).finally(() => appLogger.debugTimeEnd('serverEntryGraphScan'));

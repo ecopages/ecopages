@@ -13,6 +13,7 @@ import {
 	writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { path } from '@ecopages/file-system/path';
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -542,6 +543,133 @@ describe('RolldownBuildAdapter', () => {
 		vi.unstubAllEnvs();
 
 		expect(code).toMatch(/from ['"]condition-pkg\/entry['"]/);
+	});
+
+	test('externalPackages bundles the source a user condition of the build process selects, not the default', async () => {
+		vi.stubEnv('NODE_OPTIONS', '--conditions=edge-light');
+		const code = await buildDeclaredPackageImport(
+			'condition-source-pkg',
+			{ 'edge-light': './source.ts', default: './compiled.js' },
+			{
+				'compiled.js': 'export const entry = "compiled";\n',
+				'source.ts': 'export const entry: string = "source";\n',
+			},
+		);
+		vi.unstubAllEnvs();
+
+		expect(code).toContain('"source"');
+		expect(code).not.toContain('"compiled"');
+	});
+
+	test.each([
+		['--no-addons', 'node-addons'],
+		['--no-experimental-require-module', 'module-sync'],
+	])('externalPackages honours %s, which drops the %s condition', async (flag, condition) => {
+		vi.stubEnv('NODE_OPTIONS', flag);
+		const code = await buildDeclaredPackageImport(
+			`no-${condition}-pkg`,
+			{ [condition]: './compiled.js', default: './source.ts' },
+			{
+				'compiled.js': 'export const entry = "compiled";\n',
+				'source.ts': 'export const entry: string = "source";\n',
+			},
+		);
+		vi.unstubAllEnvs();
+
+		expect(code).toContain('"source"');
+	});
+
+	test('a server graph makes a View Reference of the eco.page a user condition selects from a package', async () => {
+		vi.stubEnv('NODE_OPTIONS', '--conditions=edge-light');
+		writeAppPackageJson({ dependencies: { 'condition-views': '1.0.0' } });
+		const packageDir = path.join(workDir, 'node_modules/condition-views');
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({
+				name: 'condition-views',
+				version: '1.0.0',
+				type: 'module',
+				exports: { './post': { 'edge-light': './post.tsx', default: './post.js' } },
+			}),
+		);
+		writeFileSync(path.join(packageDir, 'post.tsx'), 'export default eco.page({ render: () => "post" });\n');
+		writeFileSync(path.join(packageDir, 'post.js'), 'export default { compiled: true };\n');
+		const entrypoint = writeFixture('app.ts', "import post from 'condition-views/post';\nexport default post;\n");
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: { app: entrypoint },
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			preserveModules: true,
+			preserveModulesRoot: workDir,
+			naming: '[name]-[hash].[ext]',
+			root: workDir,
+			writeToDisk: false,
+			serverGraph: {
+				entryPath: entrypoint,
+				appRoot: workDir,
+				integrations: [{ name: 'jsx', extensions: ['.tsx'], compilesPageModules: false }],
+			},
+		});
+		vi.unstubAllEnvs();
+
+		assertBuildSucceeded(result, 'Build failed');
+		const code = result.outputs.map((output) => String(output.content)).join('\n');
+		expect(code).toContain('createViewReference("package:condition-views@1.0.0/post.tsx"');
+		expect(code).not.toContain('compiled: true');
+	});
+
+	test('externalPackages compiles a CSS Module a declared package exports, so the server output holds its class map', async () => {
+		writeAppPackageJson({ type: 'module', dependencies: { 'ui-kit': '1.0.0' } });
+		const packageDir = path.join(workDir, 'node_modules/ui-kit');
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({
+				name: 'ui-kit',
+				version: '1.0.0',
+				type: 'module',
+				exports: { './button.module.css': './button.module.css' },
+			}),
+		);
+		writeFileSync(path.join(packageDir, 'button.module.css'), '.kit { color: red; }\n');
+		const entrypoint = writeFixture(
+			'kit-entry.ts',
+			"import styles from 'ui-kit/button.module.css';\nexport const kit = styles.kit;\n",
+		);
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: [entrypoint],
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			root: workDir,
+			deliveredStylesheets: [path.join(packageDir, 'button.module.css')],
+			stylesheets: {
+				extensions: ['.css'],
+				compileModule: async () => ({ code: 'export default { kit: "ui-kit_kit" };' }),
+			},
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		const output = result.outputs.find((entry) => entry.path.endsWith('.js') || entry.path.endsWith('.mjs'))!;
+		const run = spawnSync(
+			process.execPath,
+			[
+				'--input-type=module',
+				'-e',
+				`const { kit } = await import(${JSON.stringify(path.toFileUrl(output.path).href)}); console.log(kit);`,
+			],
+			{ encoding: 'utf8' },
+		);
+		expect(run.stderr).toBe('');
+		expect(run.stdout.trim()).toBe('ui-kit_kit');
 	});
 
 	test('externalPackages keeps compiled packages that a bundled workspace package imports external as relative paths', async () => {

@@ -288,7 +288,7 @@ describe('production server-module graph', () => {
 
 		const views = await scanServerEntryViews(appConfig, path.join(appDir, 'graph-app.ts'));
 
-		assert.deepEqual([...views], [realpathSync(path.join(appDir, 'src/views/card.ts'))]);
+		assert.deepEqual([...views], [path.fromNative(realpathSync(path.join(appDir, 'src/views/card.ts')))]);
 		assert.equal(fileSystem.exists(appConfig.absolutePaths.distDir), false);
 	});
 

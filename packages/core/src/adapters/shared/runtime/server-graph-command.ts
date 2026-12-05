@@ -141,17 +141,28 @@ export async function loadConfigGraph(
  * build turns into View References, found by its own scan of the entry. `undefined` when there is no config.
  *
  * @remarks
- * For a runtime that loads the entry from source, the Bun preload. The config loads from a config graph of its own,
- * as a build's does, since the entry's `createApp` finalizes the config module's plugin instances, and a second
- * finalization of them in one process fails. The config graph goes once the scan is done.
+ * For a runtime that loads the entry from source: the Bun preload runs it in a process of its own
+ * (`ecopages/bin/scan-entry-views.js`). It finalizes the config, and the entry's `createApp` finalizes the config's
+ * plugin instances again, which fails in one process, for an instance a compiled dependency constructs too.
+ *
+ * The config's output and work folders are a folder of the scan's own in the config graph cache, removed when the
+ * scan is done, or by the sweep of the next scan, build or dev start when its process was killed
+ * ({@link removeStaleConfigGraphs}). Each Processor gets a context in those folders and no `setup()`: a plugin that
+ * resolves a Processor's module, such as `ecopages:content/<collection>`, generates it there, never in the folders a
+ * running dev server or build uses.
  */
 export async function scanSourceEntryViews(entryPath: string): Promise<Map<string, string> | undefined> {
 	const sourceConfig = resolveEcoConfigPath({ required: false });
 	if (!sourceConfig) return undefined;
 	const cacheDir = configGraphCacheDir(path.dirname(sourceConfig));
-	const configGraphDir = path.join(cacheDir, `${process.pid}-${randomUUID()}`);
+	removeStaleConfigGraphs(cacheDir);
+	const scanDir = path.join(cacheDir, `${process.pid}-${randomUUID()}`);
 	try {
-		const appConfig = await loadConfigGraph(sourceConfig, configGraphDir, 'activation');
+		const appConfig = await loadEcoPagesConfig({
+			configFile: sourceConfig,
+			directories: { distDir: path.join(scanDir, 'dist'), workDir: path.join(scanDir, 'work') },
+		});
+		for (const processor of appConfig.processors.values()) processor.setContext(appConfig);
 		const views = new Map<string, string>();
 		for (const file of await scanServerEntryViews(appConfig, entryPath)) {
 			const owner = findIntegrationForFile(appConfig.integrations, file);
@@ -159,7 +170,7 @@ export async function scanSourceEntryViews(entryPath: string): Promise<Map<strin
 		}
 		return views;
 	} finally {
-		fileSystem.remove(configGraphDir);
+		fileSystem.remove(scanDir);
 	}
 }
 

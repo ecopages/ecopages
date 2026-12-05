@@ -4,6 +4,7 @@ import { path } from '@ecopages/file-system/path';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { createDevTransformExternalizeImportsPlugin } from './dev-transform-externalize-plugin.ts';
+import { DevModuleAccess } from './dev-module-access.ts';
 import { rewriteModuleImports } from './dev-transform-import-rewriter.ts';
 import { getDevelopmentStylesheetService } from '../stylesheets/development-stylesheet.service.ts';
 import type { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
@@ -33,11 +34,8 @@ export type DevTransformBundlerOptions = {
 	appConfig: EcoPagesAppConfig;
 	contributors?: readonly DevTransformBundleContributor[];
 	vendorRegistry: DevTransformVendorRegistry;
-	extraModuleRoots?: readonly string[];
-	/** The modules of installed packages the server serves, which a rewrite of one of them extends. */
-	allowedFiles?: Set<string>;
-	/** The real path every served file of `srcDir` or a workspace package lies in: the workspace root. */
-	servingRoot?: string;
+	/** Which files may be compiled and imported; by default the files of `srcDir` inside the app root. */
+	access?: DevModuleAccess;
 };
 
 /**
@@ -48,17 +46,18 @@ export class DevTransformBundler {
 	private readonly browserBundleService: BrowserBundleService;
 	private readonly vendorRegistry: DevTransformVendorRegistry;
 	private readonly contributors: DevTransformBundleContributor[] = [];
-	private readonly extraModuleRoots: readonly string[];
-	private readonly allowedFiles: Set<string>;
-	private readonly servingRoot: string | undefined;
+	private readonly access: DevModuleAccess;
 
 	constructor(options: DevTransformBundlerOptions) {
 		this.appConfig = options.appConfig;
 		this.browserBundleService = new BrowserBundleService(options.appConfig);
 		this.vendorRegistry = options.vendorRegistry;
-		this.extraModuleRoots = options.extraModuleRoots ?? [];
-		this.allowedFiles = options.allowedFiles ?? new Set();
-		this.servingRoot = options.servingRoot;
+		this.access =
+			options.access ??
+			new DevModuleAccess({
+				srcDir: options.appConfig.absolutePaths.srcDir,
+				workspaceRoot: options.appConfig.rootDir,
+			});
 		this.contributors.push(...(options.contributors ?? []));
 	}
 
@@ -89,11 +88,8 @@ export class DevTransformBundler {
 		return rewriteModuleImports({
 			code,
 			sourcePath,
-			srcDir: this.appConfig.absolutePaths.srcDir,
 			projectRoot: this.appConfig.rootDir,
-			extraModuleRoots: this.extraModuleRoots,
-			allowedFiles: this.allowedFiles,
-			servingRoot: this.servingRoot,
+			access: this.access,
 			resolveVendorImport: (specifier) => this.vendorRegistry.resolveVendorImport(specifier, sourcePath),
 			moduleVersion: (resolvedPath) => stylesheets.version(resolvedPath),
 		});
@@ -112,14 +108,25 @@ export class DevTransformBundler {
 	 * the build request identity, so a compile requested after a change never shares the build or the request-scoped
 	 * result of a compile that read the state before it.
 	 */
+	/**
+	 * Compiles the module at `sourcePath` from the file its path names at this moment.
+	 *
+	 * @remarks
+	 * The file is authorized first ({@link DevModuleAccess.authorize}), and the build reads the real path that check
+	 * returned, so a link retargeted since the module's URL was minted is neither read nor compiled.
+	 *
+	 * @throws When the server may not read the file.
+	 */
 	async compileModule(sourcePath: string, variant?: string, identity?: string): Promise<CompiledDevModule> {
 		const normalized = path.resolve(sourcePath);
+		const realFile = this.access.authorize(normalized);
+		if (realFile === undefined) throw new Error(`[dev-transform] Not allowed to read ${normalized}`);
 		const contributor = this.selectContributor(normalized, variant);
 		const pagePlugins = (await contributor?.getModulePlugins?.(normalized, variant)) ?? [];
 		const entryKey = contentHash(variant ? `${normalized}?${variant}` : normalized, 16);
 		const result = await this.browserBundleService.bundle({
 			lane: 'hmr',
-			entrypoints: { [entryKey]: normalized },
+			entrypoints: { [entryKey]: realFile },
 			outdir: this.resolveOutdir(),
 			naming: '[name].js',
 			writeToDisk: false,
@@ -141,8 +148,8 @@ export class DevTransformBundler {
 			throw new Error(`[dev-transform] No transpile output for ${normalized}`);
 		}
 
-		const inlinedInputs = collectBuildEntryInputPaths(result, normalized, this.appConfig.rootDir).filter(
-			(filePath) => filePath !== normalized,
+		const inlinedInputs = collectBuildEntryInputPaths(result, realFile, this.appConfig.rootDir).filter(
+			(filePath) => filePath !== normalized && filePath !== realFile,
 		);
 		const plugins = new Set(Object.values(result.dependencyGraph.pluginModules ?? {}));
 		return { code, inputs: [normalized, ...new Set(inlinedInputs)], plugins: [...plugins] };

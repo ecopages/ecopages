@@ -28,7 +28,7 @@ describe('view-reference preload', () => {
 	});
 
 	it.each(['node', 'bun'] as const)(
-		'keeps the server entry as a real module when an Integration owns .ts (%s)',
+		'keeps the server entry, an eco.page default a module imports, as a real module when an Integration owns .ts (%s)',
 		async (runtime) => {
 			const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'imported-view-entry-preload-')));
 			roots.push(rootDir);
@@ -45,10 +45,17 @@ describe('view-reference preload', () => {
 				path.join(rootDir, 'entry.ts'),
 				[
 					"import view from './view.ts';",
+					"import './uses-entry.ts';",
+					'const eco = { page: (options) => options };',
 					'console.log("entry-ran");',
 					"console.log(JSON.stringify({ isRef: view?.[Symbol.for('ecopages.view-reference')] === true }));",
+					'export default eco.page({});',
 				].join('\n'),
 				'utf8',
+			);
+			fs.writeFileSync(
+				path.join(rootDir, 'uses-entry.ts'),
+				"import './entry.ts';\nexport const usesEntry = true;\n",
 			);
 			fs.writeFileSync(
 				path.join(rootDir, 'view.ts'),
@@ -132,7 +139,15 @@ describe('view-reference preload', () => {
 	);
 
 	/** Runs `entry.ts` through the preload in an app whose one Integration owns `.tsx`, and returns its parsed output. */
-	async function runTsxEntry(runtime: 'node' | 'bun', files: Record<string, string>): Promise<unknown> {
+	/**
+	 * @param options.nodeImportsFirst - Files Node imports before the preloads, so the load hooks they register run
+	 * after the preload's.
+	 */
+	async function runTsxEntry(
+		runtime: 'node' | 'bun',
+		files: Record<string, string>,
+		options: { config?: string; nodeImportsFirst?: string[] } = {},
+	): Promise<unknown> {
 		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'imported-view-exports-preload-')));
 		roots.push(rootDir);
 		const repoRoot = path.fromFileUrl(new URL('../../..', import.meta.url));
@@ -140,7 +155,7 @@ describe('view-reference preload', () => {
 		fs.symlinkSync(path.join(repoRoot, 'packages/core'), path.join(rootDir, 'node_modules/@ecopages/core'), 'dir');
 		const appFiles: Record<string, string> = {
 			'package.json': JSON.stringify({ type: 'module' }),
-			'eco.config.ts': appConfigSource('jsx', '.tsx'),
+			'eco.config.ts': options.config ?? appConfigSource('jsx', '.tsx'),
 			...files,
 		};
 		for (const [relativePath, source] of Object.entries(appFiles)) {
@@ -152,7 +167,12 @@ describe('view-reference preload', () => {
 		process.chdir(rootDir);
 		try {
 			const plan = await createLaunchPlan([], { runtime }, 'entry.ts', 'preview');
-			const result = spawnSync(plan.command, plan.commandArgs, { cwd: rootDir, encoding: 'utf8', env: plan.env });
+			const firstImports = (options.nodeImportsFirst ?? []).flatMap((file) => [
+				'--import',
+				path.toFileUrl(path.join(rootDir, file)).href,
+			]);
+			const commandArgs = runtime === 'node' ? [...firstImports, ...plan.commandArgs] : plan.commandArgs;
+			const result = spawnSync(plan.command, commandArgs, { cwd: rootDir, encoding: 'utf8', env: plan.env });
 			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
 			return JSON.parse(result.stdout.trim());
 		} finally {
@@ -217,37 +237,90 @@ describe('view-reference preload', () => {
 	});
 
 	it.each(['node', 'bun'] as const)(
-		'leaves a plain module of a view extension to the loader the app registers (%s)',
+		'leaves a plain module of a view extension to the loader the app registers after it (%s)',
 		async (runtime) => {
-			const registerLoader =
-				runtime === 'bun'
-					? [
-							'Bun.plugin({',
-							"\tname: 'app-loader',",
-							'\tsetup(builder) {',
-							"\t\tbuilder.onLoad({ filter: /widget\\.tsx$/ }, () => ({ contents: 'export const origin = \"app-loader\";', loader: 'js' }));",
-							'\t},',
-							'});',
-						]
-					: [
-							"import { registerHooks } from 'node:module';",
-							'registerHooks({',
-							'\tload(url, context, nextLoad) {',
-							"\t\tif (!url.endsWith('widget.tsx')) return nextLoad(url, context);",
-							"\t\treturn { format: 'module', source: 'export const origin = \"app-loader\";', shortCircuit: true };",
-							'\t},',
-							'});',
-						];
-			const output = await runTsxEntry(runtime, {
-				'ui/widget.tsx': "export const origin = 'source';\n",
-				'entry.ts': [
-					...registerLoader,
-					"const { origin } = await import('./ui/widget.tsx');",
-					'console.log(JSON.stringify({ origin }));',
-				].join('\n'),
-			});
+			const appLoader = "export const origin = \\'app-loader\\';";
+			const output = await runTsxEntry(
+				runtime,
+				{
+					'app-loader.mjs': [
+						"import { registerHooks } from 'node:module';",
+						'registerHooks({',
+						'\tload(url, context, nextLoad) {',
+						"\t\tif (!url.endsWith('widget.tsx')) return nextLoad(url, context);",
+						`\t\treturn { format: 'module', source: '${appLoader}', shortCircuit: true };`,
+						'\t},',
+						'});',
+					].join('\n'),
+					'ui/widget.tsx': "export const origin = 'source';\n",
+					'entry.ts': [
+						...(runtime === 'bun'
+							? [
+									'Bun.plugin({',
+									"\tname: 'app-loader',",
+									'\tsetup(builder) {',
+									`\t\tbuilder.onLoad({ filter: /widget\\.tsx$/ }, () => ({ contents: '${appLoader}', loader: 'js' }));`,
+									'\t},',
+									'});',
+								]
+							: []),
+						"const { origin } = await import('./ui/widget.tsx');",
+						'console.log(JSON.stringify({ origin }));',
+					].join('\n'),
+				},
+				{ nodeImportsFirst: ['app-loader.mjs'] },
+			);
 
 			expect(output).toEqual({ origin: 'app-loader' });
+		},
+	);
+
+	it.each(['node', 'bun'] as const)(
+		'scans a graph that imports a Processor module without writing to the app work folder (%s)',
+		async (runtime) => {
+			const config = [
+				"import { defineIntegration } from '@ecopages/core/integration';",
+				"import { Processor } from '@ecopages/core/processor';",
+				"import fs from 'node:fs';",
+				"import path from 'node:path';",
+				'class DataProcessor extends Processor {',
+				'\tasync setup() {}',
+				'\tplugins() {',
+				'\t\tconst processor = this;',
+				'\t\treturn [{',
+				"\t\t\tname: 'fixture-data',",
+				'\t\t\tsetup(build) {',
+				'\t\t\t\tbuild.onResolve({ filter: /^ecopages:fixture-data$/ }, () => {',
+				"\t\t\t\t\tif (!processor.context) throw new Error('Fixture processor requires context to be set');",
+				"\t\t\t\t\tconst file = path.join(processor.context.cache, 'data.ts');",
+				'\t\t\t\t\tfs.mkdirSync(path.dirname(file), { recursive: true });',
+				"\t\t\t\t\tfs.writeFileSync(file, 'export const data = 1;\\n');",
+				'\t\t\t\t\treturn { path: file };',
+				'\t\t\t\t});',
+				'\t\t\t},',
+				'\t\t}];',
+				'\t}',
+				'}',
+				"const owner = defineIntegration({ name: 'jsx', extensions: ['.tsx'], renderer: class {} });",
+				"export default { integrations: [owner()], processors: [new DataProcessor({ name: 'fixture-data' })] };",
+			].join('\n');
+			const output = (await runTsxEntry(
+				runtime,
+				{
+					'views/post.tsx':
+						'throw new Error("the view source must not run");\nexport default eco.page({});\n',
+					'entry.ts': [
+						"import fs from 'node:fs';",
+						"import view from './views/post.tsx';",
+						"export const loadData = () => import('ecopages:fixture-data');",
+						"const isRef = view?.[Symbol.for('ecopages.view-reference')] === true;",
+						"console.log(JSON.stringify({ isRef, workDirWritten: fs.existsSync('.eco') }));",
+					].join('\n'),
+				},
+				{ config },
+			)) as { isRef: boolean; workDirWritten: boolean };
+
+			expect(output).toEqual({ isRef: true, workDirWritten: false });
 		},
 	);
 

@@ -7,7 +7,8 @@ import {
 	projectModuleCandidates,
 	resolveProjectModulePath,
 } from '../../plugins/tsconfig-import-resolver.ts';
-import { resolveDevTransformModuleUrl, type AllowedModuleFiles } from './dev-transform-url.ts';
+import { resolveDevTransformModuleUrl } from './dev-transform-url.ts';
+import { realpathOrUndefined, type DevModuleAccess } from './dev-module-access.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import {
 	type WorkerUrl,
@@ -29,27 +30,16 @@ import {
  * module whose output changes without its source, such as a stylesheet whose `@import` partial changed.
  */
 function resolveVersionedDevTransformModuleUrl(
-	srcDir: string,
+	access: DevModuleAccess,
 	resolvedPath: string,
-	extraRoots: readonly string[] = [],
 	moduleVersion?: ModuleVersion,
-	allowedFiles?: AllowedModuleFiles,
-	servingRoot?: string,
 ): string {
-	const baseUrl = resolveDevTransformModuleUrl(srcDir, resolvedPath, extraRoots, allowedFiles, servingRoot);
+	const baseUrl = resolveDevTransformModuleUrl(access, resolvedPath);
 	if (!fileSystem.exists(resolvedPath)) {
 		return baseUrl;
 	}
 
 	return `${baseUrl}?v=${moduleVersion?.(resolvedPath) ?? fileSystem.hash(resolvedPath)}`;
-}
-
-function realpathOf(filePath: string): string | undefined {
-	try {
-		return path.fromNative(fileSystem.realpath(filePath));
-	} catch {
-		return undefined;
-	}
 }
 
 /** The version of the module at an absolute path, or `undefined` to version it by its source hash. */
@@ -145,16 +135,12 @@ type ResolvedSpecifier = {
 type RewriteModuleImportsOptions = {
 	code: string;
 	sourcePath: string;
-	srcDir: string;
 	projectRoot: string;
-	extraModuleRoots?: readonly string[];
 	/**
-	 * The modules of installed packages the server may serve, by real path. When the module being rewritten is one,
-	 * the modules it imports join it, so a registered entrypoint authorizes what its browser graph reaches.
+	 * Which files the server may serve. When the module being rewritten is an allowed module of an installed package,
+	 * the modules it imports are allowed too, so a registered entrypoint authorizes what its browser graph reaches.
 	 */
-	allowedFiles?: Set<string>;
-	/** The real path every served file of `srcDir` or a workspace package lies in: the workspace root. */
-	servingRoot?: string;
+	access: DevModuleAccess;
 	resolveVendorImport: (specifier: string) => Promise<VendorImport>;
 	moduleVersion?: ModuleVersion;
 };
@@ -293,21 +279,12 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 	);
 	for (const url of unbundledWorkers) appLogger.warn(formatUnbundledWorkerWarning(url, normalizedSource));
 
-	const allowedFiles = options.allowedFiles;
-	const sourceRealpath =
-		allowedFiles !== undefined && allowedFiles.size > 0 ? realpathOf(normalizedSource) : undefined;
-	const reachesAllowedFiles = sourceRealpath !== undefined && allowedFiles!.has(sourceRealpath);
+	const { access } = options;
+	const reachesAllowedFiles = access.isAllowedPackageFile(normalizedSource);
 	const moduleUrl = (resolvedPath: string) => {
-		const targetRealpath = reachesAllowedFiles ? realpathOf(resolvedPath) : undefined;
-		if (targetRealpath !== undefined) allowedFiles!.add(targetRealpath);
-		return resolveVersionedDevTransformModuleUrl(
-			options.srcDir,
-			resolvedPath,
-			options.extraModuleRoots,
-			options.moduleVersion,
-			allowedFiles,
-			options.servingRoot,
-		);
+		const targetRealpath = reachesAllowedFiles ? realpathOrUndefined(resolvedPath) : undefined;
+		if (targetRealpath !== undefined) access.allowPackageFile(targetRealpath);
+		return resolveVersionedDevTransformModuleUrl(access, resolvedPath, options.moduleVersion);
 	};
 	const edits: ImportEdit[] = workers.map(({ url, path: workerPath }) => {
 		dependencies.add(workerPath);

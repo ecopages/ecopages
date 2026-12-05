@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appLogger } from '../../global/app-logger.ts';
 import { DEV_TRANSFORM_URL_PREFIX } from './dev-transform-url.ts';
 import { rewriteModuleImports } from './dev-transform-import-rewriter.ts';
+import { DevModuleAccess } from './dev-module-access.ts';
 
 const tempRoots: string[] = [];
 
@@ -28,7 +29,7 @@ describe('rewriteModuleImports', () => {
 		const { code, dependencies } = await rewriteModuleImports({
 			code: `import { SidebarLink as __ecoPlainModuleComponent0 } from ${JSON.stringify(linkPath)};\n`,
 			sourcePath: path.join(srcDir, 'pages', 'index.tsx'),
-			srcDir,
+			access: new DevModuleAccess({ srcDir }),
 			projectRoot: rootDir,
 			resolveVendorImport: async (specifier) => ({ url: specifier, commonJs: false }),
 		});
@@ -51,7 +52,7 @@ describe('rewriteModuleImports', () => {
 		const { code, dependencies } = await rewriteModuleImports({
 			code: "import { shared } from '../shared.ts?eco-variant=react-boundary';\n",
 			sourcePath: path.join(srcDir, 'pages', 'index.tsx'),
-			srcDir,
+			access: new DevModuleAccess({ srcDir }),
 			projectRoot: rootDir,
 			resolveVendorImport: async (specifier) => ({ url: specifier, commonJs: false }),
 		});
@@ -72,7 +73,7 @@ describe('rewriteModuleImports', () => {
 			const result = await rewriteModuleImports({
 				code,
 				sourcePath: path.join(srcDir, 'pages', 'index.js'),
-				srcDir,
+				access: new DevModuleAccess({ srcDir }),
 				projectRoot: rootDir,
 				resolveVendorImport: async (specifier) => ({
 					url: `/assets/vendors/${specifier.replaceAll('/', '-')}.js`,

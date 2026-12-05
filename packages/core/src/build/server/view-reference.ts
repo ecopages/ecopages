@@ -71,6 +71,17 @@ export function exactPathFilter(paths: Iterable<string>): RegExp {
 }
 
 /**
+ * How a loader spells the paths it receives, learned from one file: `seen`, the path it received for the file whose
+ * forward-slash path is `file`. Returns the function that spells any forward-slash path that way, or `undefined` when
+ * `seen` is neither spelling, so an exact-path filter is built only from a spelling the loader was seen to use.
+ */
+export function loaderPathSpelling(seen: string, file: string): ((file: string) => string) | undefined {
+	if (seen === file) return (other) => other;
+	const backslashed = (other: string) => other.replaceAll('/', '\\');
+	return seen === backslashed(file) ? backslashed : undefined;
+}
+
+/**
  * Returns the one view reference for `filePath`, the view's source key or, in development, its absolute path.
  *
  * @remarks

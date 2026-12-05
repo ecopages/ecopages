@@ -3,11 +3,20 @@ import { path } from '@ecopages/file-system/path';
 
 const WORKSPACE_ROOT_FILES = ['pnpm-workspace.yaml', 'lerna.json'] as const;
 
+/**
+ * @remarks
+ * A `package.json` that does not parse marks no workspace, as Vite's search reads it: a broken manifest in a folder
+ * above the app is not the app's to fix.
+ */
 function declaresWorkspaces(dir: string): boolean {
 	const manifest = path.join(dir, 'package.json');
 	if (!fileSystem.exists(manifest)) return false;
-	const { workspaces } = JSON.parse(fileSystem.readFileSync(manifest)) as { workspaces?: unknown };
-	return workspaces !== undefined;
+	try {
+		const { workspaces } = JSON.parse(fileSystem.readFileSync(manifest)) as { workspaces?: unknown };
+		return workspaces !== undefined;
+	} catch {
+		return false;
+	}
 }
 
 /**

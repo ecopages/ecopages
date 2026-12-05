@@ -172,7 +172,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 
 		assert.equal(resolved.outputUrl, `${DEV_TRANSFORM_URL_PREFIX}/script.js`);
 		assert.equal(resolved.outputPath, path.resolve(entrypointPath));
-		assert.deepEqual(buildCalls, [path.resolve(entrypointPath)]);
+		assert.deepEqual(buildCalls, [path.fromNative(fs.realpathSync(entrypointPath))]);
 	});
 
 	test('registering one script entrypoint does not rebuild previously watched script entrypoints', async () => {

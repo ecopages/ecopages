@@ -130,53 +130,63 @@ function getAppRootRequire(cache: Map<string, NodeJS.Require>, contextRoot: stri
 /** A module Ecopages compiles: TypeScript or JSX. Any other file of a declared package loads in the runtime. */
 const COMPILED_SOURCE_FILE = /\.(?:[cm]?ts|tsx|jsx)$/u;
 
-/** The conditions Node 24 resolves an `import` with by default (`lib/internal/modules/esm/utils.js`). */
-const NODE_IMPORT_CONDITIONS = ['node', 'import', 'node-addons', 'module-sync', 'default'] as const;
+/** The flags of the build process, on its command line and in `NODE_OPTIONS`. */
+function runtimeFlags(): string[] {
+	return [...process.execArgv, ...(process.env.NODE_OPTIONS ?? '').split(/\s+/u).filter(Boolean)];
+}
 
-/**
- * The conditions given to the build process with `--conditions` or `-C`, on its command line or in `NODE_OPTIONS`.
- *
- * @remarks
- * `ecopages start` runs the built graph with the same flags, so a condition the app resolves with at build is the one
- * it resolves with at run time.
- */
-function readUserConditions(): string[] {
-	const args = [...process.execArgv, ...(process.env.NODE_OPTIONS ?? '').split(/\s+/u).filter(Boolean)];
+/** The conditions given with `--conditions` or `-C`. */
+function readUserConditions(flags: readonly string[]): string[] {
 	const conditions: string[] = [];
-	for (let index = 0; index < args.length; index++) {
-		const arg = args[index]!;
-		const inline = /^(?:--conditions=|-C)(.+)$/u.exec(arg);
+	for (let index = 0; index < flags.length; index++) {
+		const flag = flags[index]!;
+		const inline = /^(?:--conditions=|-C)(.+)$/u.exec(flag);
 		if (inline) conditions.push(inline[1]!);
-		else if ((arg === '--conditions' || arg === '-C') && args[index + 1]) conditions.push(args[++index]!);
+		else if ((flag === '--conditions' || flag === '-C') && flags[index + 1]) conditions.push(flags[++index]!);
 	}
 	return conditions;
 }
 
-/** The conditions the runtime that runs the build resolves an `import` with: Bun's own first under Bun. */
-function runtimeImportConditions(): string[] {
-	return [...(process.versions.bun ? ['bun'] : []), ...readUserConditions(), ...NODE_IMPORT_CONDITIONS];
+/**
+ * The conditions the runtime that runs the build resolves a package import with, besides the import kind's own
+ * (`import` or `require`) and `default`: Bun's own first under Bun, then the user's, then Node 24's defaults.
+ *
+ * @remarks
+ * The one resolution policy of a server build: Rolldown resolves with it (`resolve.conditionNames`, to which it adds
+ * the import kind and `default`), and so does the external matcher ({@link isAppPackageExternal}), so the file the
+ * matcher judges is the file the graph bundles. Node 24 adds `node-addons` unless `--no-addons`, and `module-sync`
+ * unless `--no-experimental-require-module` (`lib/internal/modules/esm/utils.js`). `ecopages start` runs the built
+ * graph with the same flags, so a condition the app resolves with at build is the one it resolves with at run time.
+ */
+export function runtimeResolveConditions(): string[] {
+	const flags = runtimeFlags();
+	return [
+		...(process.versions.bun ? ['bun'] : []),
+		...readUserConditions(flags),
+		'node',
+		...(flags.includes('--no-addons') ? [] : ['node-addons']),
+		...(flags.includes('--no-experimental-require-module') ? [] : ['module-sync']),
+	];
 }
 
 const esmPackageResolvers = new Map<string, ResolverFactory>();
 
 /**
- * Where the runtime's ESM loader finds `id` from `contextRoot`, or `undefined` when it finds nothing.
+ * The file an `import` of `id` from the directory `fromDir` loads, or `undefined` when it finds nothing.
  *
  * @remarks
- * The runtime imports an external package as ESM, so the file it would load is the one its conditions select
- * ({@link runtimeImportConditions}); `require.resolve` finds no file for an export with only an `import` condition.
- * The resolver caches lookups, so one is kept per root and condition set.
+ * Resolved with {@link runtimeResolveConditions}, as Rolldown resolves the import in the graph. The resolver caches
+ * lookups, so one is kept per condition set.
  */
-function resolveEsmPackageImport(id: string, contextRoot: string): string | undefined {
-	const root = path.resolve(contextRoot);
-	const conditionNames = runtimeImportConditions();
-	const cacheKey = `${root}\0${conditionNames.join(',')}`;
+function resolveEsmPackageImport(id: string, fromDir: string): string | undefined {
+	const conditionNames = [...runtimeResolveConditions(), 'import', 'default'];
+	const cacheKey = conditionNames.join(',');
 	let resolver = esmPackageResolvers.get(cacheKey);
 	if (!resolver) {
 		resolver = new ResolverFactory({ conditionNames });
 		esmPackageResolvers.set(cacheKey, resolver);
 	}
-	const resolved = resolver.sync(root, id).path;
+	const resolved = resolver.sync(fromDir, id).path;
 	return resolved === undefined ? undefined : path.fromNative(resolved);
 }
 
@@ -187,11 +197,11 @@ function resolveEsmPackageImport(id: string, contextRoot: string): string | unde
  * Only packages the app declares and ships compiled qualify: the app's own
  * `node_modules` resolves them at runtime, so Integration renderers and
  * server bundles share one instance (for example one React). The import is
- * resolved as the runtime's ESM loader would, and is bundled only when that
- * file is one Ecopages compiles: TypeScript or JSX ({@link COMPILED_SOURCE_FILE}),
- * or a file of an extension a server graph's Integration owns, such as `.html`
- * or `.mdx`, which the View Reference plugin then rejects with the fixes. Any
- * other file, `.js`, `.json`, `.node`, `.wasm` or one without an extension,
+ * resolved from its importer as Rolldown resolves it ({@link runtimeResolveConditions}),
+ * and is bundled only when that file is one the build compiles: TypeScript or JSX
+ * ({@link COMPILED_SOURCE_FILE}), a stylesheet, which becomes its module (a CSS Module's class map), or a file of
+ * an extension a server graph's Integration owns, such as `.html` or `.mdx`, which the View Reference plugin then
+ * rejects with the fixes. Any other file, `.js`, `.json`, `.node`, `.wasm` or one without an extension,
  * loads in the runtime, and so does an import that does not resolve.
  * Workspace packages are bundled too, except the Ecopages packages
  * ({@link isEcopagesPackageExternal}). Undeclared compiled packages are
@@ -199,14 +209,19 @@ function resolveEsmPackageImport(id: string, contextRoot: string): string | unde
  * installs (pnpm, Bun's isolated linker) do not expose them as bare
  * specifiers to output directories like `.eco/` or `dist/server/`.
  */
-function isAppPackageExternal(id: string, contextRoot: string, viewExtensions: readonly string[]): boolean {
+function isAppPackageExternal(
+	id: string,
+	contextRoot: string,
+	fromDir: string,
+	compiledExtensions: readonly string[],
+): boolean {
 	if (isWorkspacePackageImport(id, contextRoot) || !isDeclaredAppPackageImport(id, contextRoot)) {
 		return false;
 	}
 
-	const resolvedPath = resolveEsmPackageImport(id, contextRoot);
+	const resolvedPath = resolveEsmPackageImport(id, fromDir);
 	if (resolvedPath === undefined) return true;
-	return !COMPILED_SOURCE_FILE.test(resolvedPath) && !viewExtensions.some((ext) => resolvedPath.endsWith(ext));
+	return !COMPILED_SOURCE_FILE.test(resolvedPath) && !compiledExtensions.some((ext) => resolvedPath.endsWith(ext));
 }
 
 /**
@@ -249,7 +264,7 @@ function isPublishedInstalledPackage(name: string, contextRoot: string): boolean
 function createExternalMatcher(
 	options: BuildOptions,
 	appRootRequireCache: Map<string, NodeJS.Require>,
-): (id: string) => boolean {
+): (id: string, importer?: string) => boolean {
 	const explicitExternals = new Set(options.external ?? []);
 	const externalPackages = options.externalPackages === true;
 	const contextRoot = options.root ? path.resolve(options.root) : path.cwd();
@@ -270,8 +285,11 @@ function createExternalMatcher(
 		return answer;
 	};
 	const bindsGraph = options.serverGraph !== undefined && options.serverGraph.scanEntryGraph === undefined;
-	const viewExtensions = (options.serverGraph?.integrations ?? []).flatMap((integration) => integration.extensions);
-	return (id: string): boolean => {
+	const compiledExtensions = [
+		...(options.serverGraph?.integrations ?? []).flatMap((integration) => integration.extensions),
+		...(options.stylesheets?.extensions ?? ['.css']),
+	];
+	return (id: string, importer?: string): boolean => {
 		if (explicitExternals.has(id)) {
 			return true;
 		}
@@ -280,7 +298,9 @@ function createExternalMatcher(
 		}
 		if (bindsGraph && serverGraphBoundSpecifiers(options.serverGraph?.appRoot ?? contextRoot).has(id)) return false;
 		if (isDeclaredEcopagesExternal(id)) return true;
-		return isAppPackageExternal(id, contextRoot, viewExtensions);
+		const fromDir =
+			importer && !importer.startsWith('\0') ? path.dirname(fromRolldownModuleId(importer)) : contextRoot;
+		return isAppPackageExternal(id, contextRoot, fromDir, compiledExtensions);
 	};
 }
 
@@ -734,17 +754,18 @@ async function buildRolldownInputOptions(
 	options: BuildOptions,
 	contextRoot: string,
 	outdir: string,
-	external: (id: string) => boolean,
+	external: (id: string, importer?: string) => boolean,
 	rolldownPlatform: 'browser' | 'node',
 	records: BuildModuleRecords,
 ): Promise<InputOptions> {
+	const conditionNames = options.conditions ?? (rolldownPlatform === 'node' ? runtimeResolveConditions() : undefined);
 	return {
 		input: options.entrypoints,
 		cwd: contextRoot,
 		external,
 		platform: rolldownPlatform,
 		transform: buildRolldownTransformOptions(options),
-		resolve: options.conditions ? { conditionNames: options.conditions } : undefined,
+		resolve: conditionNames ? { conditionNames } : undefined,
 		treeshake: typeof options.treeshaking === 'boolean' ? options.treeshaking : true,
 		checks: {
 			moduleLevelDirective: false,

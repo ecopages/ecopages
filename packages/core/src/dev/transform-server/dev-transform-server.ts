@@ -18,6 +18,7 @@ import { resolveWorkspacePackageWatchRoots } from '../../watchers/workspace-pack
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
 import { findWorkspaceRoot } from './workspace-root.ts';
+import { DevModuleAccess, realpathOrUndefined } from './dev-module-access.ts';
 import { resolveDevTransformModuleSourcePath, resolveDevTransformModuleUrl } from './dev-transform-url.ts';
 import {
 	BrowserModuleGraph,
@@ -85,14 +86,11 @@ export class DevTransformServer {
 	 * exists in `ecopages dev`, so it applies the rule of `keepsLastGoodOutput` without asking it.
 	 */
 	private readonly lastCompiled = new Map<string, string>();
-	private readonly workspacePackageRoots: readonly string[];
 	/**
-	 * The modules of installed packages the server serves, by real path: each registered entrypoint of a package this
-	 * process compiled, and each module one of them imports, added as it is compiled.
+	 * Which files the server reads. The modules of installed packages it serves are each registered entrypoint of a
+	 * package this process compiled, and each module one of them imports, allowed as it is compiled.
 	 */
-	private readonly allowedPackageFiles = new Set<string>();
-	/** The real path of the workspace; no file of `srcDir` or a workspace package is served from outside it. */
-	private readonly servingRoot: string;
+	private readonly access: DevModuleAccess;
 	private readonly stylesheetKinds: StylesheetKinds;
 	private readonly installStamp: DevTransformInstallStamp;
 	private readonly graph: BrowserModuleGraph;
@@ -103,8 +101,11 @@ export class DevTransformServer {
 		this.onModuleDependencies = options.onModuleDependencies;
 		this.onTransformError = options.onTransformError;
 		this.contributors.push(...(options.contributors ?? []));
-		this.workspacePackageRoots = resolveWorkspacePackageWatchRoots(this.appConfig.rootDir);
-		this.servingRoot = findWorkspaceRoot(this.appConfig.rootDir);
+		this.access = new DevModuleAccess({
+			srcDir: this.appConfig.absolutePaths.srcDir,
+			workspacePackageRoots: resolveWorkspacePackageWatchRoots(this.appConfig.rootDir),
+			workspaceRoot: findWorkspaceRoot(this.appConfig.rootDir),
+		});
 		this.installStamp = new DevTransformInstallStamp(this.appConfig.rootDir);
 		this.vendorRegistry = new DevTransformVendorRegistry({
 			appConfig: options.appConfig,
@@ -120,9 +121,7 @@ export class DevTransformServer {
 			appConfig: options.appConfig,
 			contributors: this.contributors,
 			vendorRegistry: this.vendorRegistry,
-			extraModuleRoots: this.workspacePackageRoots,
-			allowedFiles: this.allowedPackageFiles,
-			servingRoot: this.servingRoot,
+			access: this.access,
 		});
 		this.graph = new BrowserModuleGraph({
 			projectRoot: this.appConfig.rootDir,
@@ -139,7 +138,7 @@ export class DevTransformServer {
 	 * @remarks
 	 * A file of an installed package is allowed only once registered, when it belongs to a package this process
 	 * compiled (one whose folder `SourceKeys` recorded), as the view of an installed package does; the
-	 * modules it imports are allowed as they are compiled ({@link allowedPackageFiles}). No other file of the package is
+	 * modules it imports are allowed as they are compiled ({@link DevModuleAccess.allowPackageFile}). No other file of the package is
 	 * served.
 	 */
 	registerModule(sourcePath: string): string {
@@ -149,19 +148,13 @@ export class DevTransformServer {
 			return existing;
 		}
 
-		if (fileSystem.exists(normalized)) {
-			const realFile = path.fromNative(fileSystem.realpath(normalized));
+		const realFile = realpathOrUndefined(normalized);
+		if (realFile !== undefined) {
 			const compiledPackages = Object.values(requireAppRuntime(this.appConfig).sourceKeys.packageFolders());
 			if (compiledPackages.some((folder) => isPathInside(realFile, folder)))
-				this.allowedPackageFiles.add(realFile);
+				this.access.allowPackageFile(realFile);
 		}
-		const url = resolveDevTransformModuleUrl(
-			this.appConfig.absolutePaths.srcDir,
-			normalized,
-			this.workspacePackageRoots,
-			this.allowedPackageFiles,
-			this.servingRoot,
-		);
+		const url = resolveDevTransformModuleUrl(this.access, normalized);
 		this.sourceToUrl.set(normalized, url);
 		this.urlToSource.set(url, normalized);
 		return url;
@@ -363,6 +356,8 @@ export class DevTransformServer {
 		if (!sourcePath) {
 			return null;
 		}
+		const denied = this.deniedResponse(sourcePath);
+		if (denied !== undefined) return denied;
 
 		const variant = url.searchParams.get('eco-variant') ?? undefined;
 		startupTrace.beginDevClientTransform();
@@ -378,10 +373,7 @@ export class DevTransformServer {
 			return this.createJavaScriptResponse(entry.code);
 		} catch (error) {
 			if (error instanceof MissingModuleError) {
-				return new Response(error.message, {
-					status: 404,
-					headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store, must-revalidate' },
-				});
+				return this.missingModuleResponse(error.message);
 			}
 			const message = error instanceof Error ? error.message : String(error);
 			this.failedSources.set(path.resolve(sourcePath), message);
@@ -405,20 +397,36 @@ export class DevTransformServer {
 	}
 
 	private resolveSourcePathFromModuleUrl(moduleUrl: string): string | undefined {
-		const discoveredSourcePath = resolveDevTransformModuleSourcePath(
-			this.appConfig.absolutePaths.srcDir,
-			moduleUrl,
-			this.workspacePackageRoots,
-			this.stylesheetKinds,
-			this.allowedPackageFiles,
-			this.servingRoot,
-		);
+		const discoveredSourcePath = resolveDevTransformModuleSourcePath(this.access, moduleUrl, this.stylesheetKinds);
 		if (!discoveredSourcePath) {
 			return undefined;
 		}
 
 		this.registerModule(discoveredSourcePath);
 		return path.resolve(discoveredSourcePath);
+	}
+
+	/**
+	 * The answer to a request for a module the server may not read now, or `undefined` when it may.
+	 *
+	 * @remarks
+	 * Checked on every request, for a registered URL too, so a link retargeted since is judged by its new target. A
+	 * module that no longer exists answers `404`; any other denied file is not the server's (`null`).
+	 */
+	private deniedResponse(sourcePath: string): Response | null | undefined {
+		if (this.access.authorize(sourcePath) !== undefined) return undefined;
+		return fileSystem.exists(sourcePath) ? null : this.missingModuleResponse(this.missingModuleMessage(sourcePath));
+	}
+
+	private missingModuleMessage(sourcePath: string): string {
+		return `[dev-transform] Missing source module: /${path.relative(this.appConfig.rootDir, path.resolve(sourcePath))}`;
+	}
+
+	private missingModuleResponse(message: string): Response {
+		return new Response(message, {
+			status: 404,
+			headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store, must-revalidate' },
+		});
 	}
 
 	private createJavaScriptResponse(code: string): Response {
@@ -438,7 +446,15 @@ export class DevTransformServer {
 	 * through the development stylesheet service, which plans the importing stylesheet as changed when its output does.
 	 * Reporting them would send the partial itself to HMR, which no served module imports.
 	 */
+	/**
+	 * @remarks
+	 * The stylesheet is authorized before it is read, as a script module is (`DevTransformBundler.compileModule`). It
+	 * compiles from its own path, which names its CSS Module classes as a server render does.
+	 */
 	private async compileStylesheet(sourcePath: string): Promise<{ code: string }> {
+		if (this.access.authorize(sourcePath) === undefined) {
+			throw new Error(`[dev-transform] Not allowed to read ${sourcePath}`);
+		}
 		try {
 			return { code: (await compileStylesheetModule(this.appConfig, sourcePath)).code };
 		} catch (error) {
@@ -469,9 +485,7 @@ export class DevTransformServer {
 				: ((await this.ensureBrowserGraph([ref])).modules.get(key) ?? (await this.graph.get(ref)));
 			const sourceHash = hashIfExists(normalized);
 			if (sourceHash === undefined) {
-				throw new MissingModuleError(
-					`[dev-transform] Missing source module: /${path.relative(this.appConfig.rootDir, normalized)}`,
-				);
+				throw new MissingModuleError(this.missingModuleMessage(normalized));
 			}
 			const isCurrent = () => this.graph.isCurrent(module) && hashIfExists(normalized) === module.sourceHash;
 			if (module.sourceHash !== sourceHash) {

@@ -170,7 +170,7 @@ describe('refetchServerRender', () => {
 
 			window.history.replaceState(null, '', initialUrl);
 			receiveBatch();
-			const navigation = getEcoNavigationRuntime(window);
+			const navigation = getEcoNavigationRuntime();
 			const leaving = refetchServerRender();
 			await vi.waitFor(() => expect(responses).toHaveLength(2));
 			const transaction = navigation.beginNavigationTransaction();
@@ -185,7 +185,7 @@ describe('refetchServerRender', () => {
 	});
 
 	it('keeps a head element the navigation owner persists under its own attribute', async () => {
-		const navigation = getEcoNavigationRuntime(window);
+		const navigation = getEcoNavigationRuntime();
 		const unregister = navigation.register({ owner: 'browser-router', persistAttribute: 'data-keep' });
 		navigation.claimOwnership('browser-router');
 		document.head.innerHTML = '<meta name="kept" content="1" data-keep>';

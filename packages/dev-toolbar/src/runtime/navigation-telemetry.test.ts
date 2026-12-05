@@ -82,12 +82,15 @@ describe('navigation telemetry', () => {
 	beforeEach(async () => {
 		vi.resetModules();
 		({ initNavigationTelemetry, readNavigationTelemetrySnapshot } = await import('./navigation-telemetry.ts'));
-		vi.stubGlobal('window', {
-			location: {
-				pathname: '/',
-				search: '',
-			},
-		});
+		vi.stubGlobal(
+			'window',
+			Object.assign(new EventTarget(), {
+				location: {
+					pathname: '/',
+					search: '',
+				},
+			}),
+		);
 		vi.stubGlobal('localStorage', createStorage());
 		vi.stubGlobal('performance', {
 			now: () => 120,
@@ -124,18 +127,9 @@ describe('navigation telemetry', () => {
 		expect(elements.get(NAV_TELEMETRY_ELEMENT_ID)?.textContent).toContain('"kind":"initial"');
 	});
 
-	it('records the owner reported by the core navigation runtime', () => {
-		vi.stubGlobal('window', {
-			location: {
-				pathname: '/',
-				search: '',
-			},
-			__ECO_PAGES__: {
-				navigation: {
-					getOwnerState: () => ({ owner: 'react-router' }),
-				},
-			},
-		});
+	it('records the owner reported by the core navigation runtime', async () => {
+		const { getEcoNavigationRuntime } = await import('@ecopages/core/client');
+		getEcoNavigationRuntime().claimOwnership('react-router');
 		const { doc, listeners } = createDocumentHarness();
 		initNavigationTelemetry(doc);
 

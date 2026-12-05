@@ -30,7 +30,7 @@ describe('EcoRouter navigation runtime ownership', () => {
 		);
 
 		await ctx.ready();
-		expect(getEcoNavigationRuntime(window).getOwnerState()).toEqual({
+		expect(getEcoNavigationRuntime().getOwnerState()).toEqual({
 			owner: 'react-router',
 			canHandleSpaNavigation: true,
 			persistAttribute: 'data-eco-persist',
@@ -38,7 +38,7 @@ describe('EcoRouter navigation runtime ownership', () => {
 
 		ctx.root.unmount();
 		await waitUntil(() =>
-			expect(getEcoNavigationRuntime(window).getOwnerState()).toEqual({
+			expect(getEcoNavigationRuntime().getOwnerState()).toEqual({
 				owner: 'none',
 				canHandleSpaNavigation: false,
 				persistAttribute: 'data-eco-persist',
@@ -48,7 +48,7 @@ describe('EcoRouter navigation runtime ownership', () => {
 
 	it('unregisters the react-router runtime during cleanup-before-handoff', async () => {
 		const Page = createMockPageComponent('PageA');
-		const runtime = getEcoNavigationRuntime(window);
+		const runtime = getEcoNavigationRuntime();
 
 		ctx.root = createRoot(ctx.container);
 		ctx.root.render(
@@ -80,7 +80,7 @@ describe('EcoRouter navigation runtime ownership', () => {
 
 	it('stops intercepting document clicks after cleanup-before-handoff releases the runtime', async () => {
 		const Page = createMultiLinkPage('ReleasedRuntime', [{ href: '/after-cleanup', label: 'after-cleanup' }]);
-		const runtime = getEcoNavigationRuntime(window);
+		const runtime = getEcoNavigationRuntime();
 		const fetchSpy = vi
 			.spyOn(globalThis, 'fetch')
 			.mockResolvedValue(htmlPageResponse('<html></html>', { status: 200 }));
@@ -121,7 +121,7 @@ describe('EcoRouter navigation runtime ownership', () => {
 				cleanupPageRoot: cleanupSpy,
 			},
 		};
-		const unregister = getEcoNavigationRuntime(window).register({
+		const unregister = getEcoNavigationRuntime().register({
 			owner: 'browser-router',
 			handoffNavigation: handoffSpy,
 		});

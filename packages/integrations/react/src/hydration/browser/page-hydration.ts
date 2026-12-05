@@ -31,7 +31,7 @@ export type PageReactRuntime = {
 export type { PageData };
 
 import type { ReactNode } from 'react';
-import { registerHmrHandler } from '@ecopages/core/client';
+import { getEcoNavigationRuntime, registerHmrHandler, registerRerunScript } from '@ecopages/core/client';
 import { PAGE_BOOTSTRAP_SCRIPT_ID } from '../../bundling/bootstrap-package-paths.ts';
 import { readPageDataDocument, type PageData } from '../page-data-reader.ts';
 import { resolvePageComponent } from './page-hydration-module.ts';
@@ -70,16 +70,7 @@ export type PageHydrationOptions<TRouter = unknown> = {
 	};
 };
 
-type PageNavigationRuntime = {
-	getOwnerState?: () => { owner: string; canHandleSpaNavigation: boolean };
-	register?: (registration: { owner: string; cleanupBeforeHandoff: () => Promise<void> }) => void;
-	claimOwnership?: (owner: string) => void;
-	releaseOwnership?: (owner: string) => void;
-	reloadCurrentPage?: (options: Record<string, unknown>) => Promise<void> | void;
-};
-
 type PageWindowRuntime = {
-	navigation?: PageNavigationRuntime;
 	react?: {
 		cleanupPageRoot?: () => void;
 		pageRoot?: PageRoot | null;
@@ -91,7 +82,6 @@ type PageWindowRuntime = {
 		tiers?: readonly Record<string, unknown>[];
 		document?: Document;
 	};
-	rerunScripts?: Record<string, () => unknown>;
 };
 
 type PageWindow = Window & {
@@ -160,7 +150,7 @@ function cleanupPageRoot(root: PageRoot | null): void {
 	const activeRoot = runtime.react?.pageRoot || root;
 	runtime.react!.pageRoot = null;
 	pageHmr?.clearRootFailure();
-	runtime.navigation?.releaseOwnership?.('react-router');
+	getEcoNavigationRuntime().releaseOwnership('react-router');
 	delete runtime.page;
 	unmountPageRoot(activeRoot);
 }
@@ -169,13 +159,14 @@ function cleanupPageRoot(root: PageRoot | null): void {
 function registerRouterOwnership(options: Pick<PageHydrationOptions, 'hasRouter'>): void {
 	if (!options.hasRouter) return;
 	const runtime = getRuntime();
-	const ownerState = runtime.navigation?.getOwnerState?.();
-	if (ownerState?.owner === 'react-router' && ownerState.canHandleSpaNavigation) return;
-	runtime.navigation?.register?.({
+	const navigation = getEcoNavigationRuntime();
+	const ownerState = navigation.getOwnerState();
+	if (ownerState.owner === 'react-router' && ownerState.canHandleSpaNavigation) return;
+	navigation.register({
 		owner: 'react-router',
 		cleanupBeforeHandoff: async () => cleanupPageRoot(runtime.react?.pageRoot ?? null),
 	});
-	runtime.navigation?.claimOwnership?.('react-router');
+	navigation.claimOwnership('react-router');
 }
 
 /** Removes the HMR handler of the last activated Page. */
@@ -429,8 +420,7 @@ export function bootPage<TRouter = unknown>(options: PageBootstrapOptions<TRoute
 		}, reportBootstrapFailure);
 	};
 
-	runtime.rerunScripts ??= {};
-	runtime.rerunScripts[PAGE_BOOTSTRAP_SCRIPT_ID] = activate;
+	registerRerunScript(PAGE_BOOTSTRAP_SCRIPT_ID, activate);
 	if (document.readyState === 'loading') {
 		document.addEventListener('DOMContentLoaded', activate, { once: true });
 	} else {

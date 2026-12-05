@@ -186,13 +186,6 @@ export function getEcoDocumentOwner(doc: Document): EcoNavigationOwner | null {
 	return owner && owner.length > 0 ? (owner as EcoNavigationOwner) : null;
 }
 
-type EcoNavigationWindow = Window &
-	typeof globalThis & {
-		__ECO_PAGES__?: {
-			navigation?: EcoNavigationRuntime;
-		};
-	};
-
 function getCandidateOwners(
 	currentOwner: EcoNavigationOwner,
 	registrations: Map<EcoNavigationOwner, EcoNavigationRuntimeRegistration>,
@@ -215,7 +208,8 @@ function getCandidateOwners(
 	return owners;
 }
 
-function createEcoNavigationRuntime(): EcoNavigationRuntime {
+/** @internal */
+export function createEcoNavigationRuntime(): EcoNavigationRuntime {
 	const registrations = new Map<EcoNavigationOwner, EcoNavigationRuntimeRegistration>();
 	let owner: EcoNavigationOwner = 'none';
 	let reloadStatePreservationEnabled = false;
@@ -403,18 +397,6 @@ function createEcoNavigationRuntime(): EcoNavigationRuntime {
 		},
 	};
 
-	if (typeof window !== 'undefined') {
-		window.addEventListener('pageshow', (event) => {
-			if (event.persisted) {
-				runtime.cancelCurrentNavigationTransaction();
-			}
-		});
-
-		window.addEventListener('pagehide', () => {
-			runtime.cancelCurrentNavigationTransaction();
-		});
-	}
-
 	return runtime;
 }
 
@@ -422,21 +404,34 @@ function abortNavigation(controller: AbortController): void {
 	controller.abort(new DOMException(`Navigation cancelled by ${ECO_NAVIGATION_COORDINATOR_ID}`, 'AbortError'));
 }
 
-/**
- * Returns the singleton browser-side navigation coordinator.
- *
- * The coordinator centralizes ownership, handoff, and current-page reload
- * requests across browser runtimes through one internal protocol.
- *
- * @param windowObject - Window-like object that stores the singleton runtime.
- * @returns The shared browser navigation coordinator.
- */
-export function getEcoNavigationRuntime(windowObject: Window & typeof globalThis = window): EcoNavigationRuntime {
-	const runtimeWindow = windowObject as EcoNavigationWindow;
-	runtimeWindow.__ECO_PAGES__ = runtimeWindow.__ECO_PAGES__ || {};
-	if (!runtimeWindow.__ECO_PAGES__.navigation) {
-		runtimeWindow.__ECO_PAGES__.navigation = createEcoNavigationRuntime();
-	}
+let navigationRuntime: EcoNavigationRuntime | undefined;
 
-	return runtimeWindow.__ECO_PAGES__.navigation;
+function cancelPendingNavigation(): void {
+	navigationRuntime?.cancelCurrentNavigationTransaction();
+}
+
+function cancelRestoredNavigation(event: PageTransitionEvent): void {
+	if (event.persisted) cancelPendingNavigation();
+}
+
+/** Returns the document's shared coordinator for navigation ownership, handoff, and reloads. */
+export function getEcoNavigationRuntime(): EcoNavigationRuntime {
+	if (!navigationRuntime) {
+		navigationRuntime = createEcoNavigationRuntime();
+		if (typeof window !== 'undefined') {
+			window.addEventListener('pageshow', cancelRestoredNavigation);
+			window.addEventListener('pagehide', cancelPendingNavigation);
+		}
+	}
+	return navigationRuntime;
+}
+
+/**
+ * @internal
+ * @remarks Browser tests share the loaded ES module between cases and need a fresh coordinator.
+ * The document listeners refer to the current singleton and are deduplicated by callback identity.
+ */
+export function resetEcoNavigationRuntime(): void {
+	cancelPendingNavigation();
+	navigationRuntime = undefined;
 }

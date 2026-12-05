@@ -1,24 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
-import { getEcoNavigationRuntime } from './navigation-coordinator.ts';
-
-function createWindowLike() {
-	return {} as Window &
-		typeof globalThis & {
-			__ECO_PAGES__?: { navigation?: ReturnType<typeof getEcoNavigationRuntime> };
-		};
-}
+import { createEcoNavigationRuntime, getEcoNavigationRuntime } from './navigation-coordinator.ts';
 
 describe('getEcoNavigationRuntime', () => {
-	it('returns the same coordinator instance for the same window', () => {
-		const windowLike = createWindowLike();
-		const first = getEcoNavigationRuntime(windowLike);
-		const second = getEcoNavigationRuntime(windowLike);
+	it('shares one coordinator across calls without adding a window property', () => {
+		const browserWindow = new EventTarget();
+		vi.stubGlobal('window', browserWindow);
+		const properties = Object.getOwnPropertyNames(browserWindow);
 
-		expect(first).toBe(second);
+		expect(getEcoNavigationRuntime()).toBe(getEcoNavigationRuntime());
+		expect(Object.getOwnPropertyNames(browserWindow)).toEqual(properties);
+		expect(getEcoNavigationRuntime.length).toBe(0);
 	});
+});
 
+describe('navigation coordinator', () => {
 	it('asks registered and later runtimes once to preserve reload state', () => {
-		const runtime = getEcoNavigationRuntime(createWindowLike());
+		const runtime = createEcoNavigationRuntime();
 		const early = vi.fn();
 		const late = vi.fn();
 		runtime.register({ owner: 'browser-router', enableReloadStatePreservation: early });
@@ -32,8 +29,7 @@ describe('getEcoNavigationRuntime', () => {
 	});
 
 	it('tracks explicit ownership claims', () => {
-		const windowLike = createWindowLike();
-		const runtime = getEcoNavigationRuntime(windowLike);
+		const runtime = createEcoNavigationRuntime();
 
 		runtime.claimOwnership('react-router');
 
@@ -45,8 +41,7 @@ describe('getEcoNavigationRuntime', () => {
 	});
 
 	it('shares one navigation transaction sequence across runtimes', () => {
-		const windowLike = createWindowLike();
-		const runtime = getEcoNavigationRuntime(windowLike);
+		const runtime = createEcoNavigationRuntime();
 
 		const first = runtime.beginNavigationTransaction();
 		expect(runtime.hasPendingNavigationTransaction()).toBe(true);
@@ -64,8 +59,7 @@ describe('getEcoNavigationRuntime', () => {
 	});
 
 	it('cancels only the current navigation transaction', () => {
-		const windowLike = createWindowLike();
-		const runtime = getEcoNavigationRuntime(windowLike);
+		const runtime = createEcoNavigationRuntime();
 
 		const first = runtime.beginNavigationTransaction();
 		const second = runtime.beginNavigationTransaction();
@@ -81,8 +75,7 @@ describe('getEcoNavigationRuntime', () => {
 	});
 
 	it('adopts ownership from the rendered document marker', () => {
-		const windowLike = createWindowLike();
-		const runtime = getEcoNavigationRuntime(windowLike);
+		const runtime = createEcoNavigationRuntime();
 		const documentLike = {
 			documentElement: {
 				getAttribute: vi.fn(() => 'custom-router'),
@@ -94,8 +87,7 @@ describe('getEcoNavigationRuntime', () => {
 	});
 
 	it('delegates navigation to another registered runtime when the source cannot handle it', async () => {
-		const windowLike = createWindowLike();
-		const runtime = getEcoNavigationRuntime(windowLike);
+		const runtime = createEcoNavigationRuntime();
 		const navigateSpy = vi.fn(async () => true);
 
 		runtime.register({ owner: 'browser-router', navigate: navigateSpy });
@@ -117,8 +109,7 @@ describe('getEcoNavigationRuntime', () => {
 	});
 
 	it('delegates a fetched document handoff to the targeted runtime without forcing source cleanup first', async () => {
-		const windowLike = createWindowLike();
-		const runtime = getEcoNavigationRuntime(windowLike);
+		const runtime = createEcoNavigationRuntime();
 		const cleanupSpy = vi.fn(async () => undefined);
 		const handoffSpy = vi.fn(async () => true);
 		const documentLike = {
@@ -153,8 +144,7 @@ describe('getEcoNavigationRuntime', () => {
 	});
 
 	it('ignores stale handoff requests before cleaning up the active owner', async () => {
-		const windowLike = createWindowLike();
-		const runtime = getEcoNavigationRuntime(windowLike);
+		const runtime = createEcoNavigationRuntime();
 		const cleanupSpy = vi.fn(async () => undefined);
 		const handoffSpy = vi.fn(async () => true);
 		const documentLike = {
@@ -184,8 +174,7 @@ describe('getEcoNavigationRuntime', () => {
 	});
 
 	it('reloads the current owner through its registration', async () => {
-		const windowLike = createWindowLike();
-		const runtime = getEcoNavigationRuntime(windowLike);
+		const runtime = createEcoNavigationRuntime();
 		const reloadSpy = vi.fn(async () => undefined);
 
 		runtime.register({ owner: 'react-router', reloadCurrentPage: reloadSpy });
@@ -198,8 +187,7 @@ describe('getEcoNavigationRuntime', () => {
 	});
 
 	it('reloads the current owner even when the request source matches that owner', async () => {
-		const windowLike = createWindowLike();
-		const runtime = getEcoNavigationRuntime(windowLike);
+		const runtime = createEcoNavigationRuntime();
 		const reloadSpy = vi.fn(async () => undefined);
 
 		runtime.register({ owner: 'react-router', reloadCurrentPage: reloadSpy });
@@ -212,8 +200,7 @@ describe('getEcoNavigationRuntime', () => {
 	});
 
 	it('returns false when the active owner declines the reload', async () => {
-		const windowLike = createWindowLike();
-		const runtime = getEcoNavigationRuntime(windowLike);
+		const runtime = createEcoNavigationRuntime();
 		const reloadSpy = vi.fn(async () => false);
 
 		runtime.register({ owner: 'browser-router', reloadCurrentPage: reloadSpy });
@@ -226,8 +213,7 @@ describe('getEcoNavigationRuntime', () => {
 	});
 
 	it('cleans up an explicit owner via its registration', async () => {
-		const windowLike = createWindowLike();
-		const runtime = getEcoNavigationRuntime(windowLike);
+		const runtime = createEcoNavigationRuntime();
 		const cleanupSpy = vi.fn();
 
 		runtime.register({ owner: 'react-router', cleanupBeforeHandoff: cleanupSpy });

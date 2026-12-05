@@ -63,6 +63,32 @@ export async function gotoAndWait(page: Page, href: string) {
 	await waitForPageReady(page, href);
 }
 
+export type DevCoreClient = typeof import('../../packages/core/src/client.ts');
+
+/** @remarks Importing the URL the document loaded keeps test code on the same Browser Runtime instance. */
+function readDevCoreClientUrl(): string {
+	return (
+		performance
+			.getEntriesByType('resource')
+			.find(({ name }) =>
+				/^\/assets\/vendors\/ecopages-core-client\.[a-f0-9]+\.js$/u.test(new URL(name).pathname),
+			)?.name ?? ''
+	);
+}
+
+export function findDevCoreClientUrl(page: Page): Promise<string> {
+	return page.evaluate(readDevCoreClientUrl);
+}
+
+export async function waitForDevCoreClientUrl(page: Page): Promise<string> {
+	const handle = await page.waitForFunction(readDevCoreClientUrl);
+	try {
+		return await handle.jsonValue();
+	} finally {
+		await handle.dispose();
+	}
+}
+
 /**
  * Waits until `owner` has claimed the page's navigation runtime.
  *
@@ -71,8 +97,13 @@ export async function gotoAndWait(page: Page, href: string) {
  * traversal is rendered by that router. A traversal before it only changes the URL over the server HTML.
  */
 export async function waitForNavigationOwner(page: Page, owner: string) {
-	await page.waitForFunction((expected) => {
-		const state = window.__ECO_PAGES__?.navigation?.getOwnerState();
-		return state?.owner === expected && state.canHandleSpaNavigation;
-	}, owner);
+	const url = await waitForDevCoreClientUrl(page);
+	await page.waitForFunction(
+		async ({ url, owner }) => {
+			const { getEcoNavigationRuntime }: DevCoreClient = await import(url);
+			const state = getEcoNavigationRuntime().getOwnerState();
+			return state.owner === owner && state.canHandleSpaNavigation;
+		},
+		{ url, owner },
+	);
 }

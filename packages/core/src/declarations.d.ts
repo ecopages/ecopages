@@ -1,7 +1,6 @@
 import './css-imports.d.ts';
 
 import type { EcoPagesAppConfig } from './config/internal-types';
-import type { EcoNavigationRuntime } from './router/client/navigation-coordinator';
 
 type CleanupPageRootFunction = () => void;
 type EcoPageRoot = { render: (node: unknown) => void; unmount: () => void };
@@ -20,7 +19,6 @@ type EcoPageData = {
 	document?: Document;
 };
 type EcoPagesWindowRuntime = {
-	navigation?: EcoNavigationRuntime;
 	react?: {
 		cleanupPageRoot?: CleanupPageRootFunction;
 		pageRoot?: EcoPageRoot | null;

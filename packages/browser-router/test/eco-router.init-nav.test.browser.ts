@@ -26,7 +26,7 @@ describe('EcoRouter', () => {
 			fixtures.router = new EcoRouter();
 			fixtures.router.start();
 
-			expect(getEcoNavigationRuntime(window).getOwnerState()).toEqual({
+			expect(getEcoNavigationRuntime().getOwnerState()).toEqual({
 				owner: 'browser-router',
 				canHandleSpaNavigation: true,
 				persistAttribute: 'data-eco-persist',
@@ -34,7 +34,7 @@ describe('EcoRouter', () => {
 
 			fixtures.router.stop();
 
-			expect(getEcoNavigationRuntime(window).getOwnerState()).toEqual({
+			expect(getEcoNavigationRuntime().getOwnerState()).toEqual({
 				owner: 'none',
 				canHandleSpaNavigation: false,
 				persistAttribute: 'data-eco-persist',

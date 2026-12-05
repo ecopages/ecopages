@@ -28,7 +28,7 @@ The React plugin takes `router: ecoRouter()`, an adapter that names the package 
 
 ## How it plugs into Page hydration
 
-Two registrations happen, in order, and the second replaces the first because the coordinator keys registrations by owner.
+Page hydration and `EcoRouter` call `getEcoNavigationRuntime()` from `@ecopages/core/client` to share one coordinator. Two registrations happen in order on first hydration, and the second replaces the first because the coordinator keys registrations by owner.
 
 1. `bootPage()` runs from the Page bootstrap script, reads the page data, imports the Page module it names and calls `startPageHydration()`. With `hasRouter` it calls `registerRouterOwnership()`: unless a `react-router` runtime that can navigate is already registered, it registers a minimal one whose only capability is `cleanupBeforeHandoff` (unmount the Page root) and claims ownership. This makes the document owner correct before React has run any effect.
 2. `EcoRouter`'s effect registers the full runtime (`navigate`, `reloadCurrentPage`, `cleanupBeforeHandoff`), claims ownership and schedules the first `eco:page-load`.

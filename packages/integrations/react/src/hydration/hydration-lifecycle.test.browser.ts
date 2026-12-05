@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { getEcoNavigationRuntime, getRegisteredRerunScript } from '@ecopages/core/client';
+import { resetEcoNavigationRuntime } from '../../../../core/src/router/client/navigation-coordinator.ts';
 import { getHmrUpdateBatch, recordHmrUpdateBatch } from '../../../../core/src/hmr/client/hmr-update-batch.ts';
 import {
 	Component,
@@ -48,11 +50,6 @@ function hmrHandler(moduleUrl: string) {
 	return getHmrHandlers(moduleUrl).at(-1);
 }
 
-type TestHydrationRegistration = {
-	owner: string;
-	cleanupBeforeHandoff: () => Promise<void>;
-};
-
 type TestHydrationRuntime = {
 	hydrateCalls: Array<{
 		containerTag: string;
@@ -61,9 +58,6 @@ type TestHydrationRuntime = {
 		tree: unknown;
 	}>;
 	renderCalls: unknown[];
-	claimedOwners: string[];
-	releasedOwners: string[];
-	registrations: TestHydrationRegistration[];
 	unmountCount: number;
 };
 
@@ -71,18 +65,11 @@ type TestWindow = Window &
 	typeof globalThis & {
 		__ECO_REACT_HYDRATION_TEST__?: TestHydrationRuntime;
 		__ECO_PAGES__?: {
-			navigation?: {
-				getOwnerState?: () => { owner: string; canHandleSpaNavigation: boolean };
-				register?: (registration: TestHydrationRegistration) => void;
-				claimOwnership?: (owner: string) => void;
-				releaseOwnership?: (owner: string) => void;
-			};
 			react?: {
 				pageRoot?: { render: (tree: unknown) => void; unmount: () => void } | null;
 				cleanupPageRoot?: () => void;
 			};
 			page?: { module: string; props: unknown };
-			rerunScripts?: Record<string, () => unknown>;
 		};
 	};
 
@@ -169,29 +156,19 @@ describe('React page lifecycle', () => {
 		document.body.innerHTML = '';
 		document.getElementById('__ECO_PAGE_DATA__')?.remove();
 		vi.restoreAllMocks();
+		resetEcoNavigationRuntime();
 		delete (window as TestWindow).__ECO_PAGES__;
 		delete (window as TestWindow).__ECO_REACT_HYDRATION_TEST__;
 	});
 
-	it('registers router ownership and cleanup', async () => {
+	it('registers router ownership and cleanup without a previously initialized coordinator', async () => {
 		const testWindow = window as TestWindow;
 		const testState: TestHydrationRuntime = {
 			hydrateCalls: [],
 			renderCalls: [],
-			claimedOwners: [],
-			releasedOwners: [],
-			registrations: [],
 			unmountCount: 0,
 		};
 		testWindow.__ECO_REACT_HYDRATION_TEST__ = testState;
-		testWindow.__ECO_PAGES__ = {
-			navigation: {
-				getOwnerState: () => ({ owner: 'html', canHandleSpaNavigation: false }),
-				register: (registration) => testState.registrations.push(registration),
-				claimOwnership: (owner) => testState.claimedOwners.push(owner),
-				releaseOwnership: (owner) => testState.releasedOwners.push(owner),
-			},
-		};
 		document.body.innerHTML = '<script data-eco-script-id="ecopages-react-page"></script>';
 
 		startPageHydration(createPageOptions(testWindow, true));
@@ -201,14 +178,14 @@ describe('React page lifecycle', () => {
 		expect(testState.hydrateCalls[0].containerTag).toBe('BODY');
 		expect(testState.hydrateCalls[0].hasRecoverableErrorHandler).toBe(true);
 		expect(testState.hydrateCalls[0].hasUncaughtErrorHandler).toBe(true);
-		expect(testState.claimedOwners).toEqual(['react-router']);
-		expect(testState.registrations).toHaveLength(1);
+		const navigation = getEcoNavigationRuntime();
+		expect(navigation.getOwnerState().owner).toBe('react-router');
 		expect(typeof testWindow.__ECO_PAGES__?.react?.cleanupPageRoot).toBe('function');
 
-		await testWindow.__ECO_PAGES__?.react?.cleanupPageRoot?.();
+		await navigation.cleanupOwner('react-router');
 
 		expect(testState.unmountCount).toBe(1);
-		expect(testState.releasedOwners).toEqual(['react-router']);
+		expect(navigation.getOwnerState().owner).toBe('none');
 		expect(testWindow.__ECO_PAGES__?.page).toBeUndefined();
 		expect(testWindow.__ECO_PAGES__?.react?.pageRoot).toBeNull();
 	});
@@ -218,9 +195,6 @@ describe('React page lifecycle', () => {
 		testWindow.__ECO_REACT_HYDRATION_TEST__ = {
 			hydrateCalls: [],
 			renderCalls: [],
-			claimedOwners: [],
-			releasedOwners: [],
-			registrations: [],
 			unmountCount: 0,
 		};
 		const existingRoot = {
@@ -229,10 +203,10 @@ describe('React page lifecycle', () => {
 				testWindow.__ECO_REACT_HYDRATION_TEST__!.unmountCount += 1;
 			},
 		};
+		const navigation = getEcoNavigationRuntime();
+		navigation.register({ owner: 'react-router', navigate: async () => true });
+		navigation.claimOwnership('react-router');
 		testWindow.__ECO_PAGES__ = {
-			navigation: {
-				getOwnerState: () => ({ owner: 'react-router', canHandleSpaNavigation: true }),
-			},
 			react: { pageRoot: existingRoot },
 		};
 		document.body.innerHTML = '<script data-eco-script-id="ecopages-react-page"></script>';
@@ -243,6 +217,7 @@ describe('React page lifecycle', () => {
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(0);
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.renderCalls).toHaveLength(0);
 		expect(testWindow.__ECO_PAGES__?.react?.pageRoot).toBe(existingRoot);
+		expect(navigation.getOwnerState().canHandleSpaNavigation).toBe(true);
 	});
 
 	it('re-renders instead of hydrating again when the page script reruns', () => {
@@ -250,9 +225,6 @@ describe('React page lifecycle', () => {
 		testWindow.__ECO_REACT_HYDRATION_TEST__ = {
 			hydrateCalls: [],
 			renderCalls: [],
-			claimedOwners: [],
-			releasedOwners: [],
-			registrations: [],
 			unmountCount: 0,
 		};
 		document.body.innerHTML = '<script data-eco-script-id="ecopages-react-page"></script>';
@@ -271,9 +243,6 @@ describe('React page lifecycle', () => {
 		testWindow.__ECO_REACT_HYDRATION_TEST__ = {
 			hydrateCalls: [],
 			renderCalls: [],
-			claimedOwners: [],
-			releasedOwners: [],
-			registrations: [],
 			unmountCount: 0,
 		};
 		document.body.innerHTML = '<script data-eco-script-id="ecopages-react-page"></script>';
@@ -314,9 +283,6 @@ describe('React page lifecycle', () => {
 		testWindow.__ECO_REACT_HYDRATION_TEST__ = {
 			hydrateCalls: [],
 			renderCalls: [],
-			claimedOwners: [],
-			releasedOwners: [],
-			registrations: [],
 			unmountCount: 0,
 		};
 		document.body.innerHTML = '<script data-eco-script-id="ecopages-react-page"></script>';
@@ -350,9 +316,6 @@ describe('React page lifecycle', () => {
 		testWindow.__ECO_REACT_HYDRATION_TEST__ = {
 			hydrateCalls: [],
 			renderCalls: [],
-			claimedOwners: [],
-			releasedOwners: [],
-			registrations: [],
 			unmountCount: 0,
 		};
 		document.body.innerHTML = '<script data-eco-script-id="ecopages-react-page"></script>';
@@ -419,9 +382,6 @@ describe('React Page bootstrap', () => {
 		testWindow.__ECO_REACT_HYDRATION_TEST__ = {
 			hydrateCalls: [],
 			renderCalls: [],
-			claimedOwners: [],
-			releasedOwners: [],
-			registrations: [],
 			unmountCount: 0,
 		};
 		document.body.innerHTML = '<script data-eco-script-id="ecopages-react-page"></script>';
@@ -458,7 +418,7 @@ describe('React Page bootstrap', () => {
 		});
 
 		writePageData(pageModule('SecondPage'), { slug: 'second' });
-		testWindow.__ECO_PAGES__?.rerunScripts?.['ecopages-react-page']?.();
+		getRegisteredRerunScript('ecopages-react-page')?.();
 		await vi.waitFor(() => expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.renderCalls).toHaveLength(1), {
 			interval: 1,
 		});

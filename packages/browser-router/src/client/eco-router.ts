@@ -73,7 +73,7 @@ export class EcoRouter {
 	}
 
 	private isAnotherNavigationRuntimeActive(): boolean {
-		const ownerState = getEcoNavigationRuntime(window).getOwnerState();
+		const ownerState = getEcoNavigationRuntime().getOwnerState();
 		return (
 			ownerState.owner !== 'none' && ownerState.owner !== 'browser-router' && ownerState.canHandleSpaNavigation
 		);
@@ -92,7 +92,7 @@ export class EcoRouter {
 		}
 
 		recordServerHead();
-		const navigationRuntime = getEcoNavigationRuntime(window);
+		const navigationRuntime = getEcoNavigationRuntime();
 		navigationRuntime.cancelCurrentNavigationTransaction();
 		this.pendingNavigations = 0;
 		this.queuedNavigationHref = null;
@@ -151,7 +151,7 @@ export class EcoRouter {
 			},
 			enableReloadStatePreservation: () => this.navigationCommit.trackServerMarkup(),
 		});
-		getEcoNavigationRuntime(window).adoptDocumentOwner(document, 'browser-router');
+		getEcoNavigationRuntime().adoptDocumentOwner(document, 'browser-router');
 
 		this.started = true;
 		schedulePageLoad(
@@ -291,7 +291,7 @@ export class EcoRouter {
 
 		if (this.isAnotherNavigationRuntimeActive()) {
 			if (stopPropagation) event.stopImmediatePropagation();
-			void getEcoNavigationRuntime(window).requestNavigation({
+			void getEcoNavigationRuntime().requestNavigation({
 				href,
 				direction: 'forward',
 				source: 'browser-router',
@@ -319,7 +319,7 @@ export class EcoRouter {
 	}
 
 	private cancelNavigationTransaction(): void {
-		getEcoNavigationRuntime(window).cancelCurrentNavigationTransaction();
+		getEcoNavigationRuntime().cancelCurrentNavigationTransaction();
 	}
 
 	private beginNavigationTransaction(): {
@@ -328,7 +328,7 @@ export class EcoRouter {
 		signal: AbortSignal;
 		complete: () => void;
 	} {
-		const transaction = getEcoNavigationRuntime(window).beginNavigationTransaction();
+		const transaction = getEcoNavigationRuntime().beginNavigationTransaction();
 		return {
 			isStaleNavigation: () => !transaction.isCurrent(),
 			isSupersededNavigation: () => transaction.isSuperseded(),
@@ -393,7 +393,7 @@ export class EcoRouter {
 			complete();
 			this.pendingNavigations--;
 
-			const navigationRuntime = getEcoNavigationRuntime(window);
+			const navigationRuntime = getEcoNavigationRuntime();
 			if (!navigationRuntime.hasPendingNavigationTransaction()) {
 				queuedNavigationHref = this.queuedNavigationHref;
 				this.queuedNavigationHref = null;

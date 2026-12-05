@@ -31,6 +31,7 @@ export {
 } from './client/navigation-scripts/identity.ts';
 export {
 	getRegisteredRerunScript,
+	registerRerunScript,
 	RERUN_SRC_ATTR,
 	type RerunScriptCallback,
 } from './client/navigation-scripts/registry.ts';

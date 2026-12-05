@@ -93,6 +93,8 @@ The event names and `BuildErrorDetail` come from core's build error contract. Th
 
 ### Navigation telemetry
 
+The Dev Toolbar reads the current owner from `getEcoNavigationRuntime()` in `@ecopages/core/client`. Its vendor entry shares the coordinator module with both routers and the HMR client.
+
 `initNavigationTelemetry()` subscribes to the lifecycle events and records one entry per initial load or client navigation: route, previous route, duration, swap and hydration time, the navigation owner and the browser's navigation timing. The history keeps 50 entries and is stored in `localStorage` (`ecopages:dev-toolbar:nav-telemetry`). The current snapshot is also written as JSON to `<script id="__ECO_DEV_NAV_TELEMETRY__">` in `document.head`, with the persist attribute, and exposed as `window.__ECO_DEV_NAV_TELEMETRY__` (`getSnapshot`, `clearHistory`) so a script or an agent can read timings without the UI.
 
 ### Island discovery

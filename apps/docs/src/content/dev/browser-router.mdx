@@ -79,7 +79,7 @@ When the incoming page has a `data-eco-rerun` script (and this is not a reload),
 
 ## Soft reload
 
-A soft reload refetches the current URL and commits it into the live document instead of reloading it. The HMR client (see [HMR client](/dev/hmr-client)) calls `reloadCurrentPage()` on the navigation coordinator, which forwards it to the registered runtime of the active owner (browser-router or react-router).
+A soft reload refetches the current URL and commits it into the live document instead of reloading it. Browser-router and the HMR client use `getEcoNavigationRuntime()` to reach the same coordinator. The HMR client calls `reloadCurrentPage()`, which forwards it to the registered runtime of the active owner (browser-router or react-router). See [HMR client](/dev/hmr-client).
 
 ```mermaid
 sequenceDiagram

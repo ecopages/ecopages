@@ -7,7 +7,7 @@
  * imports the modules the hosts name and hydrates each host in place. This module itself has no React import.
  */
 
-import { registerHmrHandler } from '@ecopages/core/client';
+import { registerHmrHandler, registerRerunScript } from '@ecopages/core/client';
 import {
 	ISLAND_BOOTSTRAP_SCRIPT_ID,
 	ISLAND_COMPONENT_REF_ATTRIBUTE,
@@ -54,7 +54,6 @@ type IslandWindowRuntime = {
 	islandRoots?: Record<string, IslandRoot>;
 	islandComponents?: Record<string, IslandComponent>;
 	__ecoIslandRuntime?: IslandHydrationRuntime;
-	rerunScripts?: Record<string, () => void>;
 };
 
 type IslandWindow = Window & { __ECO_PAGES__?: IslandWindowRuntime };
@@ -366,12 +365,10 @@ export function bootIslands(options: IslandBootstrapOptions): void {
 		importModule: options.importModule ?? ((url) => import(/* @vite-ignore */ url)),
 		runtimeState: getIslandHydrationRuntime(),
 	};
-	const pageRuntime = ((window as IslandWindow).__ECO_PAGES__ ??= {});
 	const hydrate = () => {
 		hydrateIslandHosts(hydration).catch((error) => console.error('[ecopages] Island hydration failed:', error));
 	};
-	pageRuntime.rerunScripts ??= {};
-	pageRuntime.rerunScripts[ISLAND_BOOTSTRAP_SCRIPT_ID] = hydrate;
+	registerRerunScript(ISLAND_BOOTSTRAP_SCRIPT_ID, hydrate);
 	if (document.readyState === 'loading') {
 		document.addEventListener('DOMContentLoaded', hydrate, { once: true });
 	} else {

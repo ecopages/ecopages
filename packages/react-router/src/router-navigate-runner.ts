@@ -205,7 +205,7 @@ export async function runRouterNavigate(
 		skipViewTransition = false,
 		moduleUrlOverride,
 	} = navigationOptions;
-	const navigationRuntime = getEcoNavigationRuntime(window);
+	const navigationRuntime = getEcoNavigationRuntime();
 	const navigation = navigationRuntime.beginNavigationTransaction();
 	deps.activeNavigationRef.current = navigation;
 	const navigationId = navigation.id;

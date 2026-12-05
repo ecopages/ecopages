@@ -1,13 +1,10 @@
+import { getEcoNavigationRuntime } from '@ecopages/core/client';
 import type { PageHydrationOptions, PageRoot, PageStateSetter } from './page-hydration.ts';
 import { readPageDataDocument } from '../page-data-reader.ts';
 import { resolvePageComponent } from './page-hydration-module.ts';
 import { refetchServerRender } from './server-document.ts';
 
 type PageWindowRuntime = {
-	navigation?: {
-		getOwnerState?: () => { owner: string };
-		reloadCurrentPage?: (options: Record<string, unknown>) => Promise<void> | void;
-	};
 	react?: { pageRoot?: PageRoot | null; mountGeneration?: number };
 };
 
@@ -44,13 +41,13 @@ async function applyRouterHmrUpdate<TRouter>(
 	currentPage: unknown,
 	nextPage: unknown,
 ): Promise<boolean> {
-	if (!options.hasRouter || getRuntime().navigation?.getOwnerState?.().owner !== 'react-router') {
-		return false;
-	}
+	if (!options.hasRouter) return false;
+	const navigation = getEcoNavigationRuntime();
+	if (navigation.getOwnerState().owner !== 'react-router') return false;
 
 	const currentLayouts = options.hmr.getLayouts?.(currentPage) ?? [];
 	const nextLayouts = options.hmr.getLayouts?.(nextPage) ?? [];
-	await getRuntime().navigation?.reloadCurrentPage?.({
+	await navigation.reloadCurrentPage({
 		clearCache: !haveSameLayouts(currentLayouts, nextLayouts),
 		moduleUrl: newUrl,
 		source: 'react-router',

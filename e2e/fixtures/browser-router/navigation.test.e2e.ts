@@ -1,39 +1,11 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { SELECTORS, PAGE_COLORS, gotoAndWait } from '../../utils/test-helpers';
 
-type SharedChunkProbeState = {
-	initializedAt: string;
-	initCount: number;
-	logCount: number;
-	rerunCount: number;
-	lastPathname: string;
-};
-
-async function getSharedChunkProbeState(page: import('@playwright/test').Page): Promise<SharedChunkProbeState> {
-	await page.waitForFunction(() => {
-		const runtimeWindow = window as Window &
-			typeof globalThis & {
-				__ECO_E2E_SHARED_CHUNK__?: SharedChunkProbeState;
-			};
-
-		return Boolean(runtimeWindow.__ECO_E2E_SHARED_CHUNK__?.initializedAt);
-	});
-
-	return page.evaluate(() => {
-		const runtimeWindow = window as Window &
-			typeof globalThis & {
-				__ECO_E2E_SHARED_CHUNK__?: SharedChunkProbeState;
-			};
-
-		return runtimeWindow.__ECO_E2E_SHARED_CHUNK__ as SharedChunkProbeState;
-	});
-}
-
-async function getSharedChunkProbeResourceCount(page: import('@playwright/test').Page): Promise<number> {
-	return page.evaluate(() => {
-		return performance.getEntriesByType('resource').filter((entry) => entry.name.includes('/shared-chunk-probe.js'))
+async function getSharedChunkProbeResourceCount(page: Page, scriptPath: string): Promise<number> {
+	return page.evaluate((pathname) => {
+		return performance.getEntriesByType('resource').filter((entry) => new URL(entry.name).pathname === pathname)
 			.length;
-	});
+	}, scriptPath);
 }
 
 /**
@@ -77,29 +49,22 @@ test.describe('Browser Router Navigation', () => {
 		});
 
 		await gotoAndWait(observedPage, '/');
-
-		const initialState = await getSharedChunkProbeState(observedPage);
-
-		expect(initialState.initCount).toBe(1);
-		expect(initialState.logCount).toBe(1);
-		expect(initialState.rerunCount).toBe(0);
+		const html = observedPage.locator('html');
+		const script = observedPage.locator('script[data-eco-script-id="shared-chunk-probe"]');
+		const scriptPath = await script.evaluate((element: HTMLScriptElement) => new URL(element.src).pathname);
+		await expect(html).toHaveAttribute('data-shared-chunk-init', '1');
+		await expect(html).toHaveAttribute('data-shared-chunk-rerun', '0');
 		expect(initLogs).toHaveLength(1);
-		expect(await getSharedChunkProbeResourceCount(observedPage)).toBe(1);
+		expect(await getSharedChunkProbeResourceCount(observedPage, scriptPath)).toBe(1);
 
 		await observedPage.click(SELECTORS.LINK_ABOUT);
 		await observedPage.waitForURL('**/about');
 		await expect(observedPage.locator(SELECTORS.ABOUT_PAGE)).toBeVisible();
-		await expect(observedPage.locator('html')).toHaveAttribute('data-shared-chunk-rerun', '1');
-
-		const nextState = await getSharedChunkProbeState(observedPage);
-
-		expect(nextState.initializedAt).toBe(initialState.initializedAt);
-		expect(nextState.initCount).toBe(1);
-		expect(nextState.logCount).toBe(1);
-		expect(nextState.rerunCount).toBe(1);
-		expect(nextState.lastPathname).toBe('/about');
+		await expect(html).toHaveAttribute('data-shared-chunk-rerun', '1');
+		await expect(html).toHaveAttribute('data-shared-chunk-init', '1');
+		await expect(html).toHaveAttribute('data-shared-chunk-pathname', '/about');
 		expect(initLogs).toHaveLength(1);
-		expect(await getSharedChunkProbeResourceCount(observedPage)).toBe(1);
+		expect(await getSharedChunkProbeResourceCount(observedPage, scriptPath)).toBe(1);
 
 		await observedPage.close();
 	});

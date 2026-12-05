@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, expect, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/client';
+import { resetEcoNavigationRuntime } from '../../core/src/router/client/navigation-coordinator.ts';
 import type { EcoRouter } from '../src/client/eco-router';
 
 export type BrowserRouterTestWindow = Window &
 	typeof globalThis & {
 		__ECO_PAGES__?: {
-			navigation?: unknown;
 			react?: {
 				cleanupPageRoot?: () => void;
 			};
@@ -22,9 +22,9 @@ export const mockHtml = '<html><head></head><body><div id="content">New Content<
 export function resetBrowserRuntimeState(): void {
 	runtimeWindow.__ECO_PAGES__?.react?.cleanupPageRoot?.();
 	runtimeWindow.__ecopages_browser_router__?.stop();
+	resetEcoNavigationRuntime();
 	delete runtimeWindow.__ecopages_browser_router__;
 	if (runtimeWindow.__ECO_PAGES__) {
-		delete runtimeWindow.__ECO_PAGES__.navigation;
 		if (runtimeWindow.__ECO_PAGES__.react) {
 			delete runtimeWindow.__ECO_PAGES__.react.cleanupPageRoot;
 		}

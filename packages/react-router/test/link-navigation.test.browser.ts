@@ -225,7 +225,7 @@ describe('EcoRouter link navigation', () => {
 				cleanupPageRoot: cleanupSpy,
 			},
 		};
-		const unregister = getEcoNavigationRuntime(window).register({
+		const unregister = getEcoNavigationRuntime().register({
 			owner: 'browser-router',
 			handoffNavigation: handoffSpy,
 		});

@@ -3,6 +3,7 @@ import { userEvent } from 'vitest/browser';
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ECO_DOCUMENT_OWNER_ATTRIBUTE, getEcoDocumentOwner, getEcoNavigationRuntime } from '@ecopages/core/client';
+import { resetEcoNavigationRuntime } from '../../core/src/router/client/navigation-coordinator.ts';
 import { EcoRouter, PageContent } from '../src/router.ts';
 
 /**
@@ -48,6 +49,7 @@ describe('React ↔ browser-router cross-runtime handoff', () => {
 
 	afterEach(() => {
 		root?.unmount();
+		resetEcoNavigationRuntime();
 		container.parentNode?.removeChild(container);
 		vi.restoreAllMocks();
 		delete window.__ECO_PAGES__;
@@ -57,7 +59,7 @@ describe('React ↔ browser-router cross-runtime handoff', () => {
 		it('delegates fetched non-React documents through the shared coordinator', async () => {
 			const outsideHtml = '<html><body><main>Outside React</main></body></html>';
 			const handoffSpy = vi.fn(async () => true);
-			const unregisterBrowserRouter = getEcoNavigationRuntime(window).register({
+			const unregisterBrowserRouter = getEcoNavigationRuntime().register({
 				owner: 'browser-router',
 				handoffNavigation: handoffSpy,
 			});
@@ -77,7 +79,7 @@ describe('React ↔ browser-router cross-runtime handoff', () => {
 			);
 
 			await vi.waitFor(() => {
-				expect(getEcoNavigationRuntime(window).getOwnerState().owner).toBe('react-router');
+				expect(getEcoNavigationRuntime().getOwnerState().owner).toBe('react-router');
 			});
 
 			const link = container.querySelector('[data-testid="LeaveReact-link"]') as HTMLAnchorElement | null;

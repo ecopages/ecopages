@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { getEcoNavigationRuntime } from '@ecopages/core/client';
 import { handlePageHmr } from './page-hydration-hmr.ts';
 import type { PageHydrationOptions } from './page-hydration.ts';
 import { refetchServerRender, type ServerRenderRefetch } from './server-document.ts';
@@ -45,13 +46,18 @@ function pageModuleUrl(source = 'export default () => null;'): string {
  */
 async function applyUpdate(nextLayouts: string) {
 	const { SharedLayout } = (await import(/* @vite-ignore */ layoutModuleUrl)) as { SharedLayout: () => null };
-	const reloadCurrentPage = vi.fn();
-	testGlobal.window = {
-		__ECO_PAGES__: {
-			navigation: { getOwnerState: () => ({ owner: 'react-router' }), reloadCurrentPage },
-			react: { mountGeneration: 0 },
-		},
-	};
+	const reloadCurrentPage = vi.fn(async () => true);
+	vi.stubGlobal(
+		'window',
+		Object.assign(new EventTarget(), {
+			__ECO_PAGES__: {
+				react: { mountGeneration: 0 },
+			},
+		}),
+	);
+	const navigation = getEcoNavigationRuntime();
+	onTestFinished(navigation.register({ owner: 'react-router', reloadCurrentPage }));
+	navigation.claimOwnership('react-router');
 	const currentPage = Object.assign(() => null, { config: { layouts: [SharedLayout] } });
 	const options = {
 		Page: currentPage,
@@ -73,7 +79,7 @@ async function applyUpdate(nextLayouts: string) {
 
 describe('handlePageHmr with the router', () => {
 	afterEach(() => {
-		delete testGlobal.window;
+		vi.unstubAllGlobals();
 	});
 
 	it('keeps the navigation cache when the updated page passes the same plain layout function', async () => {

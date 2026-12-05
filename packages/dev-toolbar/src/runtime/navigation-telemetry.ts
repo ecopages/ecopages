@@ -1,6 +1,4 @@
-import type { EcoNavigationRuntime } from '@ecopages/core/client';
-import { ECO_NAVIGATION_LIFECYCLE_EVENTS } from '@ecopages/core/client';
-import { ECO_PERSIST_ATTRIBUTE } from '@ecopages/core/client';
+import { ECO_NAVIGATION_LIFECYCLE_EVENTS, ECO_PERSIST_ATTRIBUTE, getEcoNavigationRuntime } from '@ecopages/core/client';
 import { DEV_TOOLBAR_NAV_TELEMETRY_PERSIST_KEY } from './constants.ts';
 import { subscribeToNavigationEvents } from './navigation-events.ts';
 
@@ -49,10 +47,7 @@ export type NavigationTelemetrySnapshot = {
 	summary: NavigationTelemetrySummary;
 };
 
-type EcoNavigationWindow = Window & {
-	__ECO_PAGES__?: {
-		navigation?: EcoNavigationRuntime;
-	};
+type NavigationTelemetryWindow = Window & {
 	__ecopages_browser_router__?: unknown;
 	__ECO_DEV_HYDRATION_MS__?: number;
 	__ECO_DEV_NAV_TELEMETRY__?: NavigationTelemetryApi;
@@ -84,19 +79,18 @@ function createEntryId(): string {
 }
 
 function getNavigationOwner(): string | undefined {
-	const runtime = (window as EcoNavigationWindow).__ECO_PAGES__?.navigation;
-	const owner = runtime?.getOwnerState().owner;
-	if (owner && owner !== 'none') {
+	const owner = getEcoNavigationRuntime().getOwnerState().owner;
+	if (owner !== 'none') {
 		return owner;
 	}
-	if ((window as EcoNavigationWindow).__ecopages_browser_router__) {
+	if ((window as NavigationTelemetryWindow).__ecopages_browser_router__) {
 		return 'browser-router';
 	}
 	return 'full-document';
 }
 
 function readHydrationMs(): number | undefined {
-	const value = (window as EcoNavigationWindow).__ECO_DEV_HYDRATION_MS__;
+	const value = (window as NavigationTelemetryWindow).__ECO_DEV_HYDRATION_MS__;
 	return typeof value === 'number' ? Math.round(value) : undefined;
 }
 
@@ -192,7 +186,7 @@ function syncTelemetryElement(doc: Document = getTelemetryDocument()): Navigatio
 	}
 
 	element.textContent = escapeTelemetryJson(snapshot);
-	(window as EcoNavigationWindow).__ECO_DEV_NAV_TELEMETRY__ = createNavigationTelemetryApi();
+	(window as NavigationTelemetryWindow).__ECO_DEV_NAV_TELEMETRY__ = createNavigationTelemetryApi();
 	return snapshot;
 }
 
@@ -311,7 +305,7 @@ function createNavigationTelemetryApi(): NavigationTelemetryApi {
  * Boots route timing collection, DOM JSON trace export, and `window.__ECO_DEV_NAV_TELEMETRY__`.
  */
 export function initNavigationTelemetry(doc: Document = document): NavigationTelemetryApi {
-	const telemetryWindow = window as EcoNavigationWindow;
+	const telemetryWindow = window as NavigationTelemetryWindow;
 	const existingRuntime = telemetryWindow.__ECO_DEV_NAV_TELEMETRY_RUNTIME__;
 	if (existingRuntime?.document === doc) {
 		return existingRuntime.api;
@@ -397,12 +391,12 @@ export function readNavigationTelemetrySnapshot(doc: Document = document): Navig
 		}
 	}
 
-	const api = (window as EcoNavigationWindow).__ECO_DEV_NAV_TELEMETRY__;
+	const api = (window as NavigationTelemetryWindow).__ECO_DEV_NAV_TELEMETRY__;
 	return api?.getSnapshot();
 }
 
 /** Clears persisted navigation history and the DOM telemetry trace. */
 export function clearNavigationTelemetryHistory(): NavigationTelemetrySnapshot | undefined {
-	const api = (window as EcoNavigationWindow).__ECO_DEV_NAV_TELEMETRY__;
+	const api = (window as NavigationTelemetryWindow).__ECO_DEV_NAV_TELEMETRY__;
 	return api?.clearHistory();
 }

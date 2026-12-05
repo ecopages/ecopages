@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test, expect } from '../../app-fixture';
+import { type DevCoreClient, waitForDevCoreClientUrl } from '../../utils/test-helpers';
 
 type Snapshot = {
 	counters: Record<string, string>;
@@ -20,7 +21,6 @@ async function snapshot(page: Page): Promise<Snapshot> {
 		const w = window as unknown as {
 			__marker?: string;
 			__probe?: { connect: Record<string, number>; disconnect: Record<string, number>; lib: string };
-			__ECO_E2E_SHARED_CHUNK__?: { initCount: number; rerunCount: number };
 		};
 		const text = (id: string) => {
 			const el = document.getElementById(id);
@@ -34,7 +34,7 @@ async function snapshot(page: Page): Promise<Snapshot> {
 			marker: w.__marker,
 			lib: w.__probe?.lib,
 			note: document.getElementById('page-note')?.textContent ?? null,
-			rerunRuns: (w.__ECO_E2E_SHARED_CHUNK__?.initCount ?? 0) + (w.__ECO_E2E_SHARED_CHUNK__?.rerunCount ?? 0),
+			rerunRuns: Number(document.documentElement.getAttribute('data-shared-chunk-rerun')),
 		};
 	});
 }
@@ -154,14 +154,11 @@ for (const route of ['/hmr-soft-reload', '/hmr-soft-reload/rerun']) {
 		test('soft reload through the navigation runtime', async ({ page }) => {
 			await prepare(page, route);
 			const before = await snapshot(page);
-			const handled = await page.evaluate(async () => {
-				const nav = (
-					window as unknown as {
-						__ECO_PAGES__: { navigation: { reloadCurrentPage(r: unknown): Promise<boolean> } };
-					}
-				).__ECO_PAGES__.navigation;
-				return nav.reloadCurrentPage({ clearCache: true });
-			});
+			const coreClientUrl = await waitForDevCoreClientUrl(page);
+			const handled = await page.evaluate(async (url) => {
+				const { getEcoNavigationRuntime }: DevCoreClient = await import(url);
+				return getEcoNavigationRuntime().reloadCurrentPage({ clearCache: true });
+			}, coreClientUrl);
 
 			expect(handled).toBe(true);
 			await expectStateKept(page, before, { softReload: true, rerunRoute: route.endsWith('rerun') });

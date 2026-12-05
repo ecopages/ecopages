@@ -49,7 +49,7 @@ describe('EcoRouter HMR Integration', () => {
 		);
 
 		await ctx.ready();
-		await expect(getEcoNavigationRuntime(window).reloadCurrentPage({ clearCache: false })).resolves.toBe(true);
+		await expect(getEcoNavigationRuntime().reloadCurrentPage({ clearCache: false })).resolves.toBe(true);
 		await expect.element(ctx.container).toHaveTextContent('Reloaded page');
 	});
 
@@ -75,7 +75,7 @@ describe('EcoRouter HMR Integration', () => {
 		);
 
 		await ctx.ready();
-		await expect(getEcoNavigationRuntime(window).reloadCurrentPage({ clearCache: false })).resolves.toBe(true);
+		await expect(getEcoNavigationRuntime().reloadCurrentPage({ clearCache: false })).resolves.toBe(true);
 
 		await expect.element(page.getByTestId('page-label')).toHaveTextContent(/^fresh$/);
 		expect(fetchSpy).toHaveBeenCalledOnce();
@@ -104,7 +104,7 @@ describe('EcoRouter HMR Integration', () => {
 		);
 
 		await ctx.ready();
-		await expect(getEcoNavigationRuntime(window).reloadCurrentPage({ clearCache: true })).resolves.toBe(true);
+		await expect(getEcoNavigationRuntime().reloadCurrentPage({ clearCache: true })).resolves.toBe(true);
 
 		await expect.element(page.getByTestId('page-label')).toHaveTextContent(/^fresh$/);
 		expect(fetchSpy).toHaveBeenCalledOnce();
@@ -137,7 +137,7 @@ describe('EcoRouter HMR Integration', () => {
 
 		await ctx.ready();
 		const pushStateSpy = vi.spyOn(window.history, 'pushState');
-		const reloadPromise = getEcoNavigationRuntime(window).reloadCurrentPage({ clearCache: false });
+		const reloadPromise = getEcoNavigationRuntime().reloadCurrentPage({ clearCache: false });
 		await waitUntil(() => expect(fetchSpy).toHaveBeenCalledOnce());
 		const link = ctx.container.querySelector('[data-testid="FragmentReload-clear-fragment"]');
 		expect(link).not.toBeNull();
@@ -180,7 +180,7 @@ describe('EcoRouter HMR Integration', () => {
 		await userEvent.click(link as HTMLAnchorElement);
 
 		await waitUntil(() => expect(fetchSpy).toHaveBeenCalledOnce());
-		const reloadResult = await getEcoNavigationRuntime(window).reloadCurrentPage({ clearCache: false });
+		const reloadResult = await getEcoNavigationRuntime().reloadCurrentPage({ clearCache: false });
 
 		expect(reloadResult).toBe(false);
 		expect(fetchSpy).toHaveBeenCalledTimes(1);

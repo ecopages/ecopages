@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import type { APIRequestContext, ConsoleMessage, Page } from 'playwright-core';
+import { type DevCoreClient, findDevCoreClientUrl } from '../../../e2e/utils/test-helpers.ts';
 export { assertNoForbiddenHmrDiagnostics, trackRuntimeErrors } from '../../../e2e/utils/runtime-error-tracker.ts';
 
 const NAVIGATION_TIMEOUT = 45_000;
@@ -9,22 +10,15 @@ export const HMR_MUTATION_ASSERT_TIMEOUT_MS = 25_000;
 /** Post-mutation window for fallback updates that need a full document reload. */
 export const HMR_FULL_RELOAD_ASSERT_TIMEOUT_MS = 45_000;
 
-type EcoNavigationWindow = Window & {
-	__ECO_PAGES__?: {
-		navigation?: {
-			hasPendingNavigationTransaction?: () => boolean;
-			cancelCurrentNavigationTransaction?: () => void;
-		};
-	};
-};
-
 /** Cancel an in-flight browser-router / react-router morph so Playwright can navigate again. */
 export async function cancelPendingNavigation(page: Page) {
 	try {
-		await page.evaluate(() => {
-			const navigation = (window as EcoNavigationWindow).__ECO_PAGES__?.navigation;
-			navigation?.cancelCurrentNavigationTransaction?.();
-		});
+		const coreClientUrl = await findDevCoreClientUrl(page);
+		if (!coreClientUrl) return;
+		await page.evaluate(async (url) => {
+			const { getEcoNavigationRuntime }: DevCoreClient = await import(url);
+			getEcoNavigationRuntime().cancelCurrentNavigationTransaction();
+		}, coreClientUrl);
 	} catch {
 		// Ignore teardown races.
 	}
@@ -32,13 +26,15 @@ export async function cancelPendingNavigation(page: Page) {
 
 /** Wait until browser-router / react-router morph transactions finish. */
 export async function waitForNavigationIdle(page: Page, timeout = 5_000) {
+	const coreClientUrl = await findDevCoreClientUrl(page);
+	if (!coreClientUrl) return;
 	const settled = await page
 		.waitForFunction(
-			() => {
-				const navigation = (window as EcoNavigationWindow).__ECO_PAGES__?.navigation;
-				return navigation?.hasPendingNavigationTransaction?.() !== true;
+			async (url) => {
+				const { getEcoNavigationRuntime }: DevCoreClient = await import(url);
+				return !getEcoNavigationRuntime().hasPendingNavigationTransaction();
 			},
-			null,
+			coreClientUrl,
 			{ timeout },
 		)
 		.then(() => true)
@@ -177,7 +173,7 @@ export function createHmrPhaseTimer(testName: string) {
 export async function installFullDocumentReloadWatcher(page: Page) {
 	await page.addInitScript(() => {
 		const state = { detected: false, done: false };
-		(window as EcoNavigationWindow & { __ecopagesReloadWatch?: typeof state }).__ecopagesReloadWatch = state;
+		(window as Window & { __ecopagesReloadWatch?: typeof state }).__ecopagesReloadWatch = state;
 		const initialNavigationCount = performance.getEntriesByType('navigation').length;
 
 		const poll = () => {
@@ -207,7 +203,7 @@ export async function installFullDocumentReloadWatcher(page: Page) {
 export async function finalizeMainFrameNavigationWatch(page: Page): Promise<boolean> {
 	return page.evaluate(() => {
 		const state = (
-			window as EcoNavigationWindow & {
+			window as Window & {
 				__ecopagesReloadWatch?: { detected?: boolean; done?: boolean };
 			}
 		).__ecopagesReloadWatch;
@@ -232,7 +228,7 @@ export async function assertNoMainFrameNavigationAfterHmr(page: Page, settleMs =
 			async () =>
 				page.evaluate(() => {
 					const state = (
-						window as EcoNavigationWindow & {
+						window as Window & {
 							__ecopagesReloadWatch?: { detected?: boolean };
 						}
 					).__ecopagesReloadWatch;
@@ -254,8 +250,7 @@ export function watchForMainFrameNavigation(page: Page, timeout = 10_000) {
 	return page
 		.waitForFunction(
 			() => {
-				const state = (window as EcoNavigationWindow & { __ecopagesReloadWatch?: { done?: boolean } })
-					.__ecopagesReloadWatch;
+				const state = (window as Window & { __ecopagesReloadWatch?: { done?: boolean } }).__ecopagesReloadWatch;
 				return state?.done === true;
 			},
 			null,
@@ -264,7 +259,7 @@ export function watchForMainFrameNavigation(page: Page, timeout = 10_000) {
 		.then(async () => {
 			return page.evaluate(() => {
 				const state = (
-					window as EcoNavigationWindow & {
+					window as Window & {
 						__ecopagesReloadWatch?: { detected?: boolean };
 					}
 				).__ecopagesReloadWatch;

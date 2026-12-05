@@ -93,6 +93,12 @@ Every member of a contributor is optional: it declares only what the Integration
 
 A module the Integration serves but never registers is crawled when the browser first requests it, before it is sent.
 
+### Sharing Browser Runtimes
+
+Declare `@ecopages/core` as a peer dependency. Ship ESM that imports browser functions from the bare specifier `@ecopages/core/client`, so the app's Browser Scripts share one copy of core's Browser Runtimes.
+
+Link browser code as file or package scripts that Ecopages builds. Include your package-script specifiers in the contributor's `getVendorEntries()` so development serves them from the vendor graph. Keep shared browser state in internal modules those scripts import. Package scripts, build entries and direct package export targets must stay free of Browser Runtime state because navigation can evaluate a script again at a new URL.
+
 ## Pages That Are Not JavaScript Modules
 
 Core bundles an Integration's Page files and imports the result. An Integration whose files are not JavaScript, such as core's own HTML Pages, can compile them itself instead:

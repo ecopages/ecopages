@@ -85,7 +85,7 @@ async function runRefetch(refetch: Refetch): Promise<ServerRenderRefetch | 'supe
 		if (hasLeftPage(href)) return { status: 'skipped' };
 		const update = await prepareNavigationHead(
 			serverDocument,
-			getEcoNavigationRuntime(window).getOwnerState().persistAttribute,
+			getEcoNavigationRuntime().getOwnerState().persistAttribute,
 		);
 		if (refetch !== latest) {
 			update.cancel();
@@ -122,7 +122,7 @@ async function runRefetch(refetch: Refetch): Promise<ServerRenderRefetch | 'supe
  * the next page's head.
  */
 function hasLeftPage(href: string): boolean {
-	return window.location.href !== href || getEcoNavigationRuntime(window).hasPendingNavigationTransaction();
+	return window.location.href !== href || getEcoNavigationRuntime().hasPendingNavigationTransaction();
 }
 
 type PageWindow = Window & { __ECO_PAGES__?: { page?: { document?: Document } } };

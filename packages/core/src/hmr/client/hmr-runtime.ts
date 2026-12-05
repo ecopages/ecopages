@@ -75,7 +75,7 @@ interface HMRPayload {
 	 * server broadcasts the error while it serves the update's module request.
 	 */
 	async function handleMessage(payload: HMRPayload) {
-		const navigationRuntime = getEcoNavigationRuntime(window);
+		const navigationRuntime = getEcoNavigationRuntime();
 
 		if (payload.type !== 'error') {
 			resetBuildErrors();
@@ -112,7 +112,7 @@ interface HMRPayload {
 	}
 
 	async function applyUpdate(path: string, timestamp?: number, fallback?: HMRPayload[]) {
-		const navigationRuntime = getEcoNavigationRuntime(window);
+		const navigationRuntime = getEcoNavigationRuntime();
 
 		await applyModuleUpdate(
 			path,
@@ -137,7 +137,7 @@ interface HMRPayload {
 	 * Prefers a soft reload by the navigation owner and falls back to a full document reload when none handles it.
 	 */
 	async function reloadPage() {
-		const navigationRuntime = getEcoNavigationRuntime(window);
+		const navigationRuntime = getEcoNavigationRuntime();
 		const handled = await navigationRuntime.reloadCurrentPage({
 			clearCache: true,
 			moduleUrl: getActiveHmrModuleUrl(),
@@ -201,6 +201,6 @@ interface HMRPayload {
 	}
 
 	recordServerHead();
-	getEcoNavigationRuntime(window).enableReloadStatePreservation();
+	getEcoNavigationRuntime().enableReloadStatePreservation();
 	connect();
 })();

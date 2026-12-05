@@ -188,7 +188,7 @@ function useNavigationCoordinator(
 	});
 
 	useEffect(() => {
-		const navigationRuntime = getEcoNavigationRuntime(window);
+		const navigationRuntime = getEcoNavigationRuntime();
 		let unregisterRuntime: (() => void) | null = null;
 		const unregister = navigationRuntime.register({
 			owner: 'react-router',

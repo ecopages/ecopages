@@ -25,6 +25,15 @@ const repoRoot = path.resolve(import.meta.dirname, '..');
  * `git` calls act on that repository instead.
  */
 const cleanGitEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+
+/**
+ * `cleanGitEnv` plus a registry that refuses connections at once, so a child process never reaches npm and never retries.
+ *
+ * @remarks
+ * `canary-cli.ts check` asks the registry whether each package is published. Pointing it at a closed port makes that
+ * read fail, which is the case the command must refuse, and keeps the tests independent of the network.
+ */
+const hermeticEnv = { ...cleanGitEnv, npm_config_registry: 'http://127.0.0.1:9', npm_config_fetch_retries: '0' };
 const version = '0.11.0-canary-20261204221742-f6ee2ce';
 
 function canaryPackage(name: string, overrides: Partial<CanaryManifest> = {}, dist: Partial<CanaryManifest> = {}) {
@@ -119,6 +128,12 @@ test('a package with no published version is refused, so its first publish is a 
 		'@ecopages/new has no published version; its first publish must be a release, not a canary',
 	]);
 	assert.deepEqual(await findUnpublishedProblems(['@ecopages/core'], lookup), []);
+});
+
+test('an empty answer from npm reads as unpublished', async () => {
+	assert.deepEqual(await findUnpublishedProblems(['@fixture/a'], async () => undefined), [
+		'@fixture/a has no published version; its first publish must be a release, not a canary',
+	]);
 });
 
 test('an unreadable registry fails the check closed instead of reading as published', async () => {
@@ -227,6 +242,13 @@ function snapshotWorkspace(changesets: Record<string, string>) {
 	git('commit', '-q', '-m', 'fixture');
 	const commit = git('rev-parse', '--short=7', 'HEAD').trim();
 
+	const run = (command: string, args: string[]) =>
+		execFileSync(command, args, {
+			cwd: dir,
+			encoding: 'utf8',
+			env: hermeticEnv,
+			stdio: ['ignore', 'pipe', 'pipe'],
+		});
 	const changeset = (...args: string[]) =>
 		execFileSync('node', [path.join(repoRoot, 'node_modules/@changesets/cli/bin.js'), ...args], {
 			cwd: dir,
@@ -237,7 +259,7 @@ function snapshotWorkspace(changesets: Record<string, string>) {
 	const versionOf = (pkg: string) =>
 		JSON.parse(readFileSync(path.join(dir, 'packages', pkg, 'package.json'), 'utf8')).version;
 
-	return { changeset, commit, versionOf };
+	return { changeset, commit, run, versionOf };
 }
 
 test('changeset version --snapshot canary moves the whole fixed group to one calculated canary version', () => {
@@ -272,13 +294,34 @@ test('an empty changeset versions nothing, which the workflow reports as a skip'
 	assert.equal(versionOf('b'), '0.10.2');
 });
 
+test('canary-cli check exits non-zero and says why when the checkout was not versioned as a canary', () => {
+	const { run } = snapshotWorkspace({});
+
+	assert.throws(
+		() => run('node', [path.join(repoRoot, 'scripts/canary-cli.ts'), 'check']),
+		(error: { status?: number; stderr?: string }) =>
+			error.status === 1 &&
+			/Refusing to publish a canary/.test(error.stderr ?? '') &&
+			/could not check whether @fixture\/a is published/.test(error.stderr ?? ''),
+	);
+});
+
+test('canary-cli refuses an unknown command', () => {
+	const { run } = snapshotWorkspace({});
+
+	assert.throws(
+		() => run('node', [path.join(repoRoot, 'scripts/canary-cli.ts'), 'publish']),
+		(error: { status?: number; stderr?: string }) => error.status === 1 && /Usage:/.test(error.stderr ?? ''),
+	);
+});
+
 test('the canary scripts always publish under the canary tag and never create git tags', () => {
 	const scripts = (
 		JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as { scripts: Record<string, string> }
 	).scripts;
 
 	assert.match(scripts['canary:publish'], /changeset publish --tag canary --no-git-tag$/);
-	assert.match(scripts['canary:publish'], /scripts\/canary\.ts check && changeset publish/);
+	assert.match(scripts['canary:publish'], /scripts\/canary-cli\.ts check && changeset publish/);
 	assert.equal(scripts['canary:version'], 'changeset version --snapshot canary');
 });
 

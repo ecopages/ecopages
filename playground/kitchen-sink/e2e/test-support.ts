@@ -10,21 +10,29 @@ export const HMR_MUTATION_ASSERT_TIMEOUT_MS = 25_000;
 /** Post-mutation window for fallback updates that need a full document reload. */
 export const HMR_FULL_RELOAD_ASSERT_TIMEOUT_MS = 45_000;
 
+/** Whether `error` is Playwright's report that the document it ran in was replaced by a navigation. */
+function isDestroyedExecutionContext(error: unknown): boolean {
+	return error instanceof Error && /Execution context was destroyed/u.test(error.message);
+}
+
 /**
  * Cancel an in-flight browser-router / react-router morph so Playwright can navigate again.
  *
  * @remarks
- * A page that never loaded the dev core client throws. Only the cancel itself is tolerant, because the document it
- * runs in can be replaced by the navigation it cancels.
+ * A page that never loaded the dev core client throws. Only the race with a document swap is tolerated, in the
+ * lookup and in the cancel alike: the document the call runs in can be replaced by the navigation it cancels, and
+ * then nothing is left to cancel.
  */
 export async function cancelPendingNavigation(page: Page) {
-	const coreClientUrl = await findDevCoreClientUrl(page);
-	await page
-		.evaluate(async (url) => {
+	try {
+		const coreClientUrl = await findDevCoreClientUrl(page);
+		await page.evaluate(async (url) => {
 			const { getEcoNavigationRuntime }: DevCoreClient = await import(url);
 			getEcoNavigationRuntime().cancelCurrentNavigationTransaction();
-		}, coreClientUrl)
-		.catch(() => undefined);
+		}, coreClientUrl);
+	} catch (error) {
+		if (!isDestroyedExecutionContext(error)) throw error;
+	}
 }
 
 /** Wait until browser-router / react-router morph transactions finish. */

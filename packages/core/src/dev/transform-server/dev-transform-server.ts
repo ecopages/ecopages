@@ -241,6 +241,11 @@ export class DevTransformServer {
 		return this.vendorRegistry.graphVersion;
 	}
 
+	/** The latest build error of the vendor entry served at `url`; see {@link DevTransformVendorRegistry.getEntryFailure}. */
+	getVendorFailure(url: string): Error | undefined {
+		return this.vendorRegistry.getEntryFailure(url);
+	}
+
 	/** Module and vendor request failures since the last {@link clearFailures}. */
 	getFailureMessages(): string[] {
 		return [...new Set(this.failedSources.values())];
@@ -315,7 +320,9 @@ export class DevTransformServer {
 		);
 		if (vendorResponse) {
 			if (vendorResponse.status === 500) {
-				this.recordFailure(url.pathname, await vendorResponse.clone().text());
+				if (!this.vendorRegistry.isToolbarEntryUrl(url.pathname)) {
+					this.recordFailure(url.pathname, await vendorResponse.clone().text());
+				}
 			} else {
 				this.failedSources.delete(url.pathname);
 			}

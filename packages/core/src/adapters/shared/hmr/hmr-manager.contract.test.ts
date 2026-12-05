@@ -462,5 +462,54 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 			assert.match(body, /<script type="module" src="\/assets\/vendors\/[^"]*hmr-runtime\./);
 			assert.equal(body.match(/<script type="module" /gu)?.length, 1);
 		});
+
+		test('drops a toolbar that fails after it built, without a build error on any page', async () => {
+			const rootDir = createTempRoot('ecopages-hmr-contract-toolbar-late-failure');
+			fs.writeFileSync(path.join(rootDir, 'package.json'), '{"name":"app","type":"module"}');
+			const name = '@ecopages/nested-radiant';
+			const modules = path.join(rootDir, 'node_modules');
+			const packages: Array<[string, string, string]> = [
+				[path.join(modules, name), name, 'export const copy = 1;'],
+				[path.join(modules, 'toolbar-fixture', 'node_modules', name), name, 'export const copy = 2;'],
+				[path.join(modules, 'toolbar-fixture'), 'toolbar-fixture', `export { copy } from '${name}';`],
+				[path.join(modules, 'app-entry'), 'app-entry', `export { copy } from '${name}';`],
+			];
+			for (const [dir, packageName, source] of packages) {
+				fs.mkdirSync(dir, { recursive: true });
+				fs.writeFileSync(
+					path.join(dir, 'package.json'),
+					JSON.stringify({ name: packageName, version: '1.0.0', type: 'module', exports: './index.js' }),
+				);
+				fs.writeFileSync(path.join(dir, 'index.js'), source);
+			}
+			const importer = writeSourceFile(rootDir, 'src/components/app.ts', "export { copy } from 'app-entry';");
+			const config = await finalizeEcoPagesConfig({ rootDir, devToolbar: { package: 'toolbar-fixture' } });
+			const { manager, broadcasts } = await create(config);
+			manager.setEnabled(true);
+			assert.equal(await manager.ensureRuntimeReady(), true);
+			const page = () => manager.injectDevClientRuntimes(new Response('<html><head></head></html>'));
+			const toolbarUrl = /src="([^"]*toolbar-fixture[^"]*)"/.exec(await (await page()).text())?.[1];
+			assert.ok(toolbarUrl);
+
+			const appUrl = await manager.resolveModuleUrl('app-entry', importer);
+
+			const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+			const body = await (await page()).text();
+			assert.doesNotMatch(body, /toolbar-fixture/);
+			assert.match(body, /hmr-runtime\./);
+			await page();
+			assert.equal(errorSpy.mock.calls.filter((call) => /Dev Toolbar is off/.test(call.join(' '))).length, 1);
+			const served = await manager.tryHandleDevClientRequest(new Request(`http://localhost${appUrl}`));
+			assert.equal(served?.status, 200);
+			const stale = await manager.tryHandleDevClientRequest(new Request(`http://localhost${toolbarUrl}`));
+			assert.equal(stale?.status, 500);
+			const sent: string[] = [];
+			manager.greetClient({ send: (payload) => sent.push(payload) }, null);
+			assert.deepEqual(sent, []);
+			assert.deepEqual(
+				broadcasts.filter((event) => event.type === 'error'),
+				[],
+			);
+		});
 	});
 });

@@ -78,6 +78,7 @@ export class HmrManager implements IHmrManager {
 	/** The vendor URL of the HMR client, once its vendor graph built it. */
 	private hmrClientUrl: string | undefined;
 	private devToolbarUrl: string | undefined;
+	private loggedDevToolbarFailure: string | undefined;
 	protected readonly devTransformServer: DevTransformServer;
 	private stylesheetKinds?: StylesheetKinds;
 
@@ -220,6 +221,29 @@ export class HmrManager implements IHmrManager {
 	}
 
 	/**
+	 * The Dev Toolbar URL while its entry is in the latest vendor build.
+	 *
+	 * @remarks
+	 * A toolbar that built at startup can fail in a later build, for example when an app entry reaches another copy
+	 * of a package the toolbar holds. The check reads the registry each time, so no page loads a script that
+	 * answers `500`, and the failure is logged once. The toolbar's failure never reaches the page as a build error,
+	 * because the app itself builds.
+	 */
+	private getInjectableDevToolbarUrl(): string | undefined {
+		if (this.devToolbarUrl === undefined) return undefined;
+		const failure = this.devTransformServer.getVendorFailure(this.devToolbarUrl);
+		if (!failure) {
+			this.loggedDevToolbarFailure = undefined;
+			return this.devToolbarUrl;
+		}
+		if (this.loggedDevToolbarFailure !== failure.message) {
+			this.loggedDevToolbarFailure = failure.message;
+			appLogger.error('[DevToolbar] The Dev Toolbar is off:', failure);
+		}
+		return undefined;
+	}
+
+	/**
 	 * Loads the HMR client and the runtimes that built successfully from an HTML response, and leaves it alone while
 	 * HMR is off.
 	 */
@@ -228,7 +252,7 @@ export class HmrManager implements IHmrManager {
 			return response;
 		}
 
-		const runtimeUrls = [this.hmrClientUrl, this.devToolbarUrl].filter((url) => url !== undefined);
+		const runtimeUrls = [this.hmrClientUrl, this.getInjectableDevToolbarUrl()].filter((url) => url !== undefined);
 		return injectDevClientRuntimes(response, runtimeUrls, { browserBuildId: this.getBrowserBuildId() });
 	}
 
@@ -460,6 +484,7 @@ export class HmrManager implements IHmrManager {
 		this.enabled = false;
 		this.hmrClientUrl = undefined;
 		this.devToolbarUrl = undefined;
+		this.loggedDevToolbarFailure = undefined;
 		this.scriptEntrypointChangeHandlers.length = 0;
 		this.registeredScriptReloadRequired.clear();
 		this.fileChangeErrors.clear();

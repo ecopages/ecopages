@@ -321,6 +321,25 @@ export class DevTransformVendorRegistry {
 	}
 
 	/**
+	 * The error of the entry served at `url` in the latest committed build of its graph, when that build left the
+	 * entry out.
+	 *
+	 * @remarks
+	 * Read live, so it follows the graph: an entry can build at startup and fail in a later build, such as the
+	 * Dev Toolbar when an app entry reaches another copy of a package.
+	 */
+	getEntryFailure(url: string): Error | undefined {
+		const known = this.entriesByUrl.get(url);
+		return known?.graph.current?.errors.get(known.entry.entryPath);
+	}
+
+	/** Whether `url` is the Dev Toolbar entry, whose failure leaves the app working. */
+	isToolbarEntryUrl(url: string): boolean {
+		const known = this.entriesByUrl.get(url);
+		return known !== undefined && known.entry.entryPath === this.toolbarEntryPath;
+	}
+
+	/**
 	 * Adds the entries of bare specifiers that modules are known to import, without building.
 	 *
 	 * @param resolveFrom - A directory inside the package that declares them, which they resolve from.

@@ -10,13 +10,14 @@ const PACKAGE_KEY_PREFIX = 'package:';
  * The key a build records for the source file `filePath`, and the key a later process looks the file up by.
  *
  * @remarks
- * A file inside `rootDir`, or whose path or real path is inside the real path of the root, is keyed by its path
- * relative to the root. A file outside it,
- * such as a workspace package the app links, is keyed `package:<name>@<version>/<path inside the package>`
- * ({@link toPackagePath}). Neither depends on where the app sits, so a build moved to another folder, at another
- * depth, still finds every file it recorded; a path relative to the root would climb out of it, and a start at
- * another depth would compute another key. A file outside the root and outside any package with a name has no
- * such identity, so keying it fails, and with it the build.
+ * A file is keyed by its real path, so it has one key whichever path reaches it. A file inside the real path of
+ * `rootDir`, and not under a `node_modules` folder there, is keyed by its path relative to the root. Any other file,
+ * such as a workspace package the app links or a package a deploy copied into `node_modules`, is keyed
+ * `package:<name>@<version>/<path inside the package>` ({@link toPackagePath}). Neither depends on where the app
+ * sits, so a build moved to another folder, at another depth, still finds every file it recorded; a path relative to
+ * the root would climb out of it, and a start at another depth would compute another key. A file outside the root
+ * and outside any package with a name has no such identity, so keying it fails, in `ecopages build` and
+ * `ecopages dev` alike.
  *
  * @throws When `filePath` is outside `rootDir` and outside any package whose `package.json` has a name.
  */
@@ -25,7 +26,7 @@ export function toSourceKey(rootDir: string, filePath: string): string {
 	if (key !== undefined) return key;
 	const absolute = path.resolve(rootDir, filePath);
 	throw new Error(
-		`${absolute} is outside the app root ${rootDir} and outside any package with a name, so the build cannot record it by a path that survives a move. Move the file under the app root, or into a package whose package.json has a name.`,
+		`${absolute} is outside the app root ${rootDir} and outside any package with a name, so neither ecopages build nor ecopages dev can name it by a path that survives a move. Move the file under the app root, or into a package whose package.json has a name.`,
 	);
 }
 
@@ -34,14 +35,12 @@ export function toSourceKey(rootDir: string, filePath: string): string {
  * form for a lookup, where such a file is simply not found.
  */
 export function findSourceKey(rootDir: string, filePath: string): string | undefined {
-	const absolute = path.resolve(rootDir, filePath);
-	if (isPathInside(absolute, rootDir)) return path.relative(rootDir, absolute);
-	const realRoot = fileSystem.exists(rootDir) ? fileSystem.realpath(rootDir) : rootDir;
-	if (isPathInside(absolute, realRoot)) return path.relative(realRoot, absolute);
-	const realFile = toRealPath(absolute);
-	if (isPathInside(realFile, realRoot)) return path.relative(realRoot, realFile);
-	const packagePath = toPackagePath(absolute);
-	return packagePath ? `${PACKAGE_KEY_PREFIX}${packagePath}` : undefined;
+	const realRoot = toRealPath(path.resolve(rootDir));
+	const realFile = toRealPath(path.resolve(rootDir, filePath));
+	const relative = isPathInside(realFile, realRoot) ? path.relative(realRoot, realFile) : undefined;
+	if (relative !== undefined && !relative.split('/').includes('node_modules')) return relative;
+	const packagePath = toPackagePath(realFile);
+	return packagePath ? `${PACKAGE_KEY_PREFIX}${packagePath}` : relative;
 }
 
 /** Whether `key` names a file outside the app root by its package. */
@@ -49,11 +48,20 @@ export function isPackageSourceKey(key: string): boolean {
 	return key.startsWith(PACKAGE_KEY_PREFIX);
 }
 
-/** The real path of `file`, or, for a file not on disk, the real path of its folder joined with its name. */
+/**
+ * The real path of `file`: for a file not on disk, the real path of its nearest folder that is, joined with the rest
+ * of the path.
+ */
 function toRealPath(file: string): string {
-	if (fileSystem.exists(file)) return fileSystem.realpath(file);
-	const dir = path.dirname(file);
-	return fileSystem.exists(dir) ? path.join(fileSystem.realpath(dir), path.basename(file)) : file;
+	const missing: string[] = [];
+	let existing = file;
+	while (!fileSystem.exists(existing)) {
+		const parent = path.dirname(existing);
+		if (parent === existing) return file;
+		missing.unshift(path.basename(existing));
+		existing = parent;
+	}
+	return path.join(fileSystem.realpath(existing), ...missing);
 }
 
 /**

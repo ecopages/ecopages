@@ -110,9 +110,11 @@ The build process transforms only browser code, not the declarations. The app-wi
 
 No file a build writes holds a path of the machine that built it. The deploy manifest names the server entry and emitted config relative to `dist/server/`. Every source file a build records is named by its source key (`toSourceKey`, `utils/source-key.ts`):
 
-- a file inside the app root by its path relative to the root (`src/pages/index.tsx`);
-- a file outside it, such as a workspace package the app links, by its package: `package:<name>@<version>/<path inside the package>` (`package:@acme/ui@1.2.0/src/card.tsx`);
-- a file outside the root and outside any package whose `package.json` has a name has no key, and recording it fails the build, naming the file.
+- a file inside the app root, and not under a `node_modules` folder there, by its path relative to the root (`src/pages/index.tsx`);
+- any other file, such as a workspace package the app links or a package a deploy copied into `node_modules`, by its package: `package:<name>@<version>/<path inside the package>` (`package:@acme/ui@1.2.0/src/card.tsx`);
+- a file outside the root and outside any package whose `package.json` has a name has no key, and recording it fails `ecopages build` and `ecopages dev`, naming the file.
+
+A file is keyed by its real path, so a package reached through its `node_modules` link and by its own folder has one key.
 
 The server-modules map, the processed-asset ledger, the HTML module-script URLs, the dev server graph's module map and the React island and lazy-script entry names all key sources this way. Inside the emitted modules:
 
@@ -160,7 +162,7 @@ The `ssr: true` scripts a declaration lists are entries of that same build: `cre
 
 The graph build itself is `buildServerGraph()`, which `ecopages dev` shares: the entries, the scan of the server entry's graph, the plugins, the View Reference views and the X1 rebuild with the modules a route reaches shared. Production wraps it with the build id, `server-modules.json`, the outside-root report and the `'browser-build'` requirement; dev builds `app.ts`'s graph with no config entry, keeps the map in memory, and adds routes later with `buildServerGraphEntries()`, as `emitMissingServerModules()` adds views ([Module loading](/dev/module-loading#development-the-dev-server-graph)). The graph records the source config whether or not it has a config entry, so `createApp({ configFile })` naming another file fails in dev as in build.
 
-In production, `AppModuleLoader.importModule()` imports from this map whenever it exists. A missing key or file throws ``No compiled server module for <source>. Run `ecopages build`.`` Every key is the source key, the form `identity.file` already has. `server-modules.json` is version 2; a file from an earlier format fails startup with ``dist/server/server-modules.json was written by an earlier version of Ecopages. Run `ecopages build` again.``
+In production, `AppModuleLoader.importModule()` imports from this map whenever it exists. A missing key or file throws ``No compiled server module for <source>. Run `ecopages build`.`` Every key is the source key, the form `identity.file` already has. `server-modules.json` is version 2. A file of another format is no record: config loading, `ecopages dev` and the build go on without it, and the build replaces it. Only `ecopages start` fails on it, with ``dist/server/server-modules.json was written by another version of Ecopages (format <n>; this version reads format 2). Run `ecopages build` again.``
 
 ## Stylesheet imports
 

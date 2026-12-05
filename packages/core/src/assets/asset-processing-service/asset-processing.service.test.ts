@@ -41,6 +41,7 @@ const originalWrite = fileSystem.write;
 const originalReadFileSync = fileSystem.readFileSync;
 const originalRemove = fileSystem.remove;
 const originalExists = fileSystem.exists;
+const originalRealpath = fileSystem.realpath;
 const originalHash = fileSystem.hash;
 
 beforeEach(() => {
@@ -51,6 +52,7 @@ beforeEach(() => {
 	fileSystem.readFileSync = vi.fn(() => Buffer.from('') as any);
 	fileSystem.remove = vi.fn(() => {});
 	fileSystem.exists = vi.fn(() => false);
+	fileSystem.realpath = vi.fn((filePath: string) => filePath);
 	fileSystem.hash = vi.fn(() => 'test-hash');
 	Config.appRuntime = {
 		buildInputIndex: new BuildInputDependencyIndex(),
@@ -65,6 +67,7 @@ afterEach(() => {
 	fileSystem.write = originalWrite;
 	fileSystem.readFileSync = originalReadFileSync;
 	fileSystem.remove = originalRemove;
+	fileSystem.realpath = originalRealpath;
 	fileSystem.exists = originalExists;
 	fileSystem.hash = originalHash;
 	vi.restoreAllMocks();
@@ -1144,6 +1147,7 @@ test('AssetProcessingService - processDependencies - reads a backslash Windows s
 		const { fileSystem: windowsFileSystem } = await import('@ecopages/file-system');
 		vi.spyOn(windowsFileSystem, 'ensureDir').mockImplementation(() => {});
 		vi.spyOn(windowsFileSystem, 'exists').mockReturnValue(true);
+		vi.spyOn(windowsFileSystem, 'realpath').mockImplementation((filePath: string) => filePath);
 		vi.spyOn(windowsFileSystem, 'hash').mockReturnValue('hash');
 		const { AssetProcessingService: WindowsAssetProcessingService } = await import('./asset-processing.service');
 		const service = new WindowsAssetProcessingService(

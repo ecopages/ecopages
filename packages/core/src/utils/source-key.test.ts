@@ -45,6 +45,24 @@ describe('toSourceKey', () => {
 		expect(toSourceKey(rootDir, file)).toBe('package:@acme/ui@1.2.0/src/button.ts');
 	});
 
+	it('keys a file the same through the node_modules link of a linked package as by its real path', () => {
+		const { rootDir, packageDir } = workspace();
+		write(path.join(packageDir, 'src/button.ts'));
+
+		expect(toSourceKey(rootDir, path.join(rootDir, 'node_modules/@acme/ui/src/button.ts'))).toBe(
+			'package:@acme/ui@1.2.0/src/button.ts',
+		);
+	});
+
+	it('keys a package copied into a node_modules store inside the app root by its package', () => {
+		const { rootDir } = workspace();
+		const storeDir = path.join(rootDir, 'node_modules/.pnpm/@acme+kit@2.0.0/node_modules/@acme/kit');
+		write(path.join(storeDir, 'package.json'), JSON.stringify({ name: '@acme/kit', version: '2.0.0' }));
+		const file = write(path.join(storeDir, 'src/card.ts'));
+
+		expect(toSourceKey(rootDir, file)).toBe('package:@acme/kit@2.0.0/src/card.ts');
+	});
+
 	it('keys a file inside the real path of a symlinked app root by its path relative to the root', () => {
 		const { base, rootDir } = workspace();
 		const linkedRoot = path.join(base, 'linked-site');

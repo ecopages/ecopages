@@ -22,16 +22,13 @@ test('A toolbar package that fails to build leaves HMR on', async ({ page, app }
 	expect(output).toContain('PARSE_ERROR');
 	await expect(page.locator('script[src*="broken-toolbar"]')).toHaveCount(0);
 
-	const documentLoads: string[] = [];
-	page.on('framenavigated', (frame) => {
-		if (frame === page.mainFrame()) documentLoads.push(frame.url());
-	});
+	await page.evaluate(() => document.documentElement.setAttribute('data-e2e-document', 'kept'));
 	const file = path.join(app.dir, 'src/pages/index.kita.tsx');
 	const original = await readFile(file, 'utf8');
 	try {
 		await writeFile(file, original.replace('<h1>Home</h1>', '<h1>Home after save</h1>'), { flush: true });
 		await expect(page.getByRole('heading', { name: 'Home after save', exact: true })).toBeVisible();
-		expect(documentLoads).toEqual([]);
+		await expect(page.locator('html')).toHaveAttribute('data-e2e-document', 'kept');
 	} finally {
 		await writeFile(file, original, { flush: true });
 	}

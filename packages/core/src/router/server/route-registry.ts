@@ -167,8 +167,14 @@ export class RouteRegistry {
 	private readonly reloadListeners = new Set<() => void>();
 	/** The real workspace root, found on the first scan ({@link assertRoutedOnce}). */
 	private workspaceRoot: string | undefined;
-	/** The real paths of the folders outside the pages directory that links in it lead to ({@link containsRouteSource}). */
-	private linkedFolders: string[] = [];
+	/**
+	 * The folders outside the pages directory that links in it lead to: the link's path by the folder's real path
+	 * ({@link containsRouteSource}, {@link routePathsOf}).
+	 *
+	 * @remarks
+	 * One real folder has one link: a second would route its files twice, which the scan refuses ({@link assertRoutedOnce}).
+	 */
+	private linkedFolders = new Map<string, string>();
 
 	constructor(options: RouteRegistryOptions) {
 		this.fallbackOrigin = options.origin;
@@ -207,8 +213,24 @@ export class RouteRegistry {
 	containsRouteSource(filePath: string): boolean {
 		const resolved = path.resolve(filePath);
 		return (
-			isPathInside(resolved, this.pagesDir) || this.linkedFolders.some((folder) => isPathInside(resolved, folder))
+			isPathInside(resolved, this.pagesDir) ||
+			[...this.linkedFolders.keys()].some((folder) => isPathInside(resolved, folder))
 		);
+	}
+
+	/**
+	 * The paths under the pages directory that name `filePath`, a path a file watcher reported by its real path, through
+	 * the links the scan followed: `[]` for a file in no linked folder.
+	 *
+	 * @remarks
+	 * A route, its server module and its browser graph are named by the link path, so a change reported by the real path
+	 * reaches them under this one.
+	 */
+	routePathsOf(filePath: string): string[] {
+		const resolved = path.resolve(filePath);
+		return [...this.linkedFolders]
+			.filter(([folder]) => isPathInside(resolved, folder))
+			.map(([folder, link]) => path.join(link, path.relative(folder, resolved)));
 	}
 
 	private get pageRoutes(): TemplateRoute[] {
@@ -461,7 +483,7 @@ export class RouteRegistry {
 		const routesByKey = new Map<string, { pathname: string; filePath: string }>();
 		const routesByRealFile = new Map<string, { pathname: string; filePath: string }>();
 		const realPagesDir = realPathOf(this.pagesDir);
-		const linkedFolders = new Set<string>();
+		const linkedFolders = new Map<string, string>();
 
 		for await (const file of scannedFiles) {
 			const classified = this.classifyRouteFile(file);
@@ -507,7 +529,7 @@ export class RouteRegistry {
 			});
 		}
 
-		this.useLinkedFolders([...linkedFolders]);
+		this.useLinkedFolders(linkedFolders);
 		return templateRoutes.sort((left, right) => {
 			const priorityDifference = ROUTE_PRIORITY[left.kind] - ROUTE_PRIORITY[right.kind];
 			if (priorityDifference !== 0) {
@@ -563,15 +585,15 @@ export class RouteRegistry {
 	}
 
 	/**
-	 * Adds the real path of every link on the way from the pages directory to `file`, relative to it, when the file
+	 * Adds every link on the way from the pages directory to `file`, relative to it, by its real path, when the file
 	 * lies outside the pages directory.
 	 */
-	private collectLinkedFolders(linkedFolders: Set<string>, realPagesDir: string, file: string): void {
+	private collectLinkedFolders(linkedFolders: Map<string, string>, realPagesDir: string, file: string): void {
 		if (isPathInside(realPathOf(path.join(this.pagesDir, file)), realPagesDir)) return;
 		const segments = file.split('/').slice(0, -1);
 		for (let depth = 1; depth <= segments.length; depth += 1) {
 			const folder = path.join(this.pagesDir, ...segments.slice(0, depth));
-			if (fileSystem.lstat(folder).isSymbolicLink) linkedFolders.add(realPathOf(folder));
+			if (fileSystem.lstat(folder).isSymbolicLink) linkedFolders.set(realPathOf(folder), folder);
 		}
 	}
 
@@ -580,11 +602,11 @@ export class RouteRegistry {
 	 * The watcher watches the source directory, and a linked folder outside it only once recorded, so each is recorded
 	 * as a watch path: a file added there then refreshes the routes in `ecopages dev` without a restart.
 	 */
-	private useLinkedFolders(linkedFolders: string[]): void {
+	private useLinkedFolders(linkedFolders: Map<string, string>): void {
 		this.linkedFolders = linkedFolders;
-		if (linkedFolders.length === 0) return;
+		if (linkedFolders.size === 0) return;
 		const { buildInputIndex } = requireAppRuntime(this.appConfig);
-		for (const folder of linkedFolders) buildInputIndex.recordWatchPath(folder);
+		for (const folder of linkedFolders.keys()) buildInputIndex.recordWatchPath(folder);
 	}
 
 	/**

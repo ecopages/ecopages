@@ -344,6 +344,10 @@ describe('RouteRegistry', () => {
 			expect(routes.containsRouteSource(path.join(target, 'added.html'))).toBe(true);
 			expect(routes.containsRouteSource(path.join(appPagesDir, 'index.html'))).toBe(true);
 			expect(routes.containsRouteSource(path.join(rootDir, 'src/shared/docs/intro.html'))).toBe(false);
+			expect(routes.routePathsOf(path.join(target, 'added.html'))).toEqual([
+				path.join(appPagesDir, 'guide/added.html'),
+			]);
+			expect(routes.routePathsOf(path.join(appPagesDir, 'index.html'))).toEqual([]);
 			expect(config.appRuntime?.buildInputIndex.recordedWatchPaths()).toContain(target);
 		});
 

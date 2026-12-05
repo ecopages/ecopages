@@ -45,6 +45,8 @@ flowchart TD
 
 Events go into a trailing debounce (150 ms by default, `changeDebounceMs` or `ECOPAGES_WATCH_CHANGE_DEBOUNCE_MS` to override, `0` to disable), and a maximum-wait timer flushes a sustained stream within one second. Batches are processed one at a time behind a promise queue.
 
+A file of a folder linked into the pages directory is reported by its real path, while its route, server module and browser graph are named by the path through the link. The watcher adds that path to the batch beside the real one where events enter (`RouteRegistry.routePathsOf()`), so a module closure finds the file by its real path and a route by its link path, and deleting a linked Page drops its browser graph and server route module like any other.
+
 A batch is handled once: one invalidation pass, one `onChanges` call per Processor and one browser update.
 
 For each batch the watcher:

@@ -15,6 +15,9 @@ import { getStylesheetKinds, type StylesheetKinds } from '../../plugins/styleshe
 import { RESOLVED_ASSETS_DIR } from '../../constants.ts';
 import { compileStylesheetModule } from '../../assets/asset-processing-service/processors/stylesheet/stylesheet-module.ts';
 import { resolveWorkspacePackageWatchRoots } from '../../watchers/workspace-package-watch-roots.ts';
+import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { isPathInside } from '../../utils/path-containment.ts';
+import { findWorkspaceRoot } from './workspace-root.ts';
 import { resolveDevTransformModuleSourcePath, resolveDevTransformModuleUrl } from './dev-transform-url.ts';
 import {
 	BrowserModuleGraph,
@@ -82,7 +85,14 @@ export class DevTransformServer {
 	 * exists in `ecopages dev`, so it applies the rule of `keepsLastGoodOutput` without asking it.
 	 */
 	private readonly lastCompiled = new Map<string, string>();
-	private readonly extraModuleRoots: readonly string[];
+	private readonly workspacePackageRoots: readonly string[];
+	/**
+	 * The modules of installed packages the server serves, by real path: each registered entrypoint of a package this
+	 * process compiled, and each module one of them imports, added as it is compiled.
+	 */
+	private readonly allowedPackageFiles = new Set<string>();
+	/** The real path of the workspace; no file of `srcDir` or a workspace package is served from outside it. */
+	private readonly servingRoot: string;
 	private readonly stylesheetKinds: StylesheetKinds;
 	private readonly installStamp: DevTransformInstallStamp;
 	private readonly graph: BrowserModuleGraph;
@@ -93,7 +103,8 @@ export class DevTransformServer {
 		this.onModuleDependencies = options.onModuleDependencies;
 		this.onTransformError = options.onTransformError;
 		this.contributors.push(...(options.contributors ?? []));
-		this.extraModuleRoots = resolveWorkspacePackageWatchRoots(this.appConfig.rootDir);
+		this.workspacePackageRoots = resolveWorkspacePackageWatchRoots(this.appConfig.rootDir);
+		this.servingRoot = findWorkspaceRoot(this.appConfig.rootDir);
 		this.installStamp = new DevTransformInstallStamp(this.appConfig.rootDir);
 		this.vendorRegistry = new DevTransformVendorRegistry({
 			appConfig: options.appConfig,
@@ -109,7 +120,9 @@ export class DevTransformServer {
 			appConfig: options.appConfig,
 			contributors: this.contributors,
 			vendorRegistry: this.vendorRegistry,
-			extraModuleRoots: this.extraModuleRoots,
+			extraModuleRoots: this.workspacePackageRoots,
+			allowedFiles: this.allowedPackageFiles,
+			servingRoot: this.servingRoot,
 		});
 		this.graph = new BrowserModuleGraph({
 			projectRoot: this.appConfig.rootDir,
@@ -120,6 +133,15 @@ export class DevTransformServer {
 		});
 	}
 
+	/**
+	 * Registers a browser entrypoint a render names, and returns its URL.
+	 *
+	 * @remarks
+	 * A file of an installed package is allowed only once registered, when it belongs to a package this process
+	 * compiled (one whose folder `SourceKeys` recorded), as the view of an installed package does; the
+	 * modules it imports are allowed as they are compiled ({@link allowedPackageFiles}). No other file of the package is
+	 * served.
+	 */
 	registerModule(sourcePath: string): string {
 		const normalized = path.resolve(sourcePath);
 		const existing = this.sourceToUrl.get(normalized);
@@ -127,10 +149,18 @@ export class DevTransformServer {
 			return existing;
 		}
 
+		if (fileSystem.exists(normalized)) {
+			const realFile = path.fromNative(fileSystem.realpath(normalized));
+			const compiledPackages = Object.values(requireAppRuntime(this.appConfig).sourceKeys.packageFolders());
+			if (compiledPackages.some((folder) => isPathInside(realFile, folder)))
+				this.allowedPackageFiles.add(realFile);
+		}
 		const url = resolveDevTransformModuleUrl(
 			this.appConfig.absolutePaths.srcDir,
 			normalized,
-			this.extraModuleRoots,
+			this.workspacePackageRoots,
+			this.allowedPackageFiles,
+			this.servingRoot,
 		);
 		this.sourceToUrl.set(normalized, url);
 		this.urlToSource.set(url, normalized);
@@ -378,8 +408,10 @@ export class DevTransformServer {
 		const discoveredSourcePath = resolveDevTransformModuleSourcePath(
 			this.appConfig.absolutePaths.srcDir,
 			moduleUrl,
-			this.extraModuleRoots,
+			this.workspacePackageRoots,
 			this.stylesheetKinds,
+			this.allowedPackageFiles,
+			this.servingRoot,
 		);
 		if (!discoveredSourcePath) {
 			return undefined;

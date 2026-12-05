@@ -162,8 +162,16 @@ function serverGraphIntegrations(appConfig: EcoPagesAppConfig) {
 	}));
 }
 
+/** What a scan of the server entry's import graph found; see {@link scanServerEntryGraph}. */
+type ServerEntryGraphScan = {
+	/** The modules of the graph, which import views as View References. */
+	modules: Set<string>;
+	/** The views those modules import, by real path. */
+	views: Set<string>;
+};
+
 /**
- * The modules of the server entry's import graph, which import views as View References.
+ * Scans the server entry's import graph.
  *
  * @remarks
  * A scan of the entry alone with the same resolution as the graph build, stopping at every view. It runs before the
@@ -172,24 +180,38 @@ function serverGraphIntegrations(appConfig: EcoPagesAppConfig) {
  */
 async function scanServerEntryGraph(
 	appConfig: EcoPagesAppConfig,
-	serverEntry: ServerGraphEntry,
+	entryPath: string,
 	outdir: string,
-): Promise<Set<string>> {
-	const entryGraph = new Set<string>();
+): Promise<ServerEntryGraphScan> {
+	const scan: ServerEntryGraphScan = { modules: new Set(), views: new Set() };
 	appLogger.debugTime('serverEntryGraphScan');
 	await scanRolldownBuild(
 		createServerBuildRequest(appConfig, {
-			entrypoints: { app: path.resolve(serverEntry.entryPath) },
+			entrypoints: { app: path.resolve(entryPath) },
 			outdir,
 			serverGraph: {
-				entryPath: path.resolve(serverEntry.entryPath),
+				entryPath: path.resolve(entryPath),
 				appRoot: appConfig.rootDir,
 				integrations: serverGraphIntegrations(appConfig),
-				scanEntryGraph: (file) => entryGraph.add(file),
+				scanEntryGraph: (file) => scan.modules.add(file),
+				onEntryGraphView: (file) => scan.views.add(realpathOf(file)),
 			},
 		}),
 	).finally(() => appLogger.debugTimeEnd('serverEntryGraphScan'));
-	return entryGraph;
+	return scan;
+}
+
+/**
+ * The views the server entry's import graph imports, by real path: the files the server graph build turns into View
+ * References.
+ *
+ * @remarks
+ * The scan the graph build runs first, so a runtime that loads the entry from source, the Bun preload, intercepts
+ * exactly the views the build would. It emits nothing.
+ */
+export async function scanServerEntryViews(appConfig: EcoPagesAppConfig, entryPath: string): Promise<Set<string>> {
+	const { views } = await scanServerEntryGraph(appConfig, entryPath, appConfig.absolutePaths.distDir);
+	return views;
 }
 
 /** The source config a graph records, relative to its directory (`ServerGraphBuildOptions.sourceConfig`). */
@@ -243,7 +265,9 @@ export async function buildServerGraph(
 	const views = new Set<string>();
 	const ssrScripts = new Set<string>();
 	const viewImporters = new Set<string>();
-	const entryGraph = serverEntry ? await scanServerEntryGraph(appConfig, serverEntry, outdir) : undefined;
+	const entryGraph = serverEntry
+		? (await scanServerEntryGraph(appConfig, serverEntry.entryPath, outdir)).modules
+		: undefined;
 	const entryPath = serverEntry ? path.resolve(serverEntry.entryPath) : undefined;
 	const routeEntries = () => [
 		...Object.values(entryRecord).filter((file) => path.resolve(file) !== entryPath),

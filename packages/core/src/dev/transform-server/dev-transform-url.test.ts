@@ -23,7 +23,7 @@ describe('dev transform urls', () => {
 
 	it('rejects entrypoints outside srcDir and extra roots', () => {
 		expect(() => resolveDevTransformModuleUrl(srcDir, '/etc/passwd.tsx')).toThrow(
-			'[dev-transform] Entrypoint must be under srcDir or a workspace package',
+			'[dev-transform] Entrypoint must be under srcDir, a workspace package',
 		);
 	});
 

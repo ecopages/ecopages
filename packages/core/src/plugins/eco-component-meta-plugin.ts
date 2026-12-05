@@ -18,7 +18,10 @@ import {
 	createDiscoveryCache,
 	createUndeliverableStylesheetError,
 	declaresEcoFactory,
+	ECO_FACTORY_KINDS,
 	forgetCanonicalDiscoveryOwner,
+	isEcoFactoryCallee,
+	mayCallEcoFactory,
 	discoverComponentImports,
 	isDeliveredStylesheetImport,
 	isReachedByDiscovery,
@@ -111,13 +114,11 @@ function nodes(value: unknown): AstNode[] {
 	return Array.isArray(value) ? value.map(node).filter((value): value is AstNode => value !== undefined) : [];
 }
 
-function isEcoFactoryCall(node: AstNode): boolean {
-	if (node.type !== 'CallExpression' || !isAstNode(node.callee)) return false;
-	const callee = node.callee;
-	if (callee.type !== 'MemberExpression' && callee.type !== 'StaticMemberExpression') return false;
-	if (!isAstNode(callee.object) || callee.object.type !== 'Identifier' || callee.object.name !== 'eco') return false;
-	if (!isAstNode(callee.property) || callee.property.type !== 'Identifier') return false;
-	return ['page', 'component', 'layout', 'html'].includes(String(callee.property.name));
+function isEcoFactoryCall(node: AstNode, kind?: (typeof ECO_FACTORY_KINDS)[number]): boolean {
+	return (
+		node.type === 'CallExpression' &&
+		isEcoFactoryCallee(node.callee, kind === undefined ? ECO_FACTORY_KINDS : [kind])
+	);
 }
 
 function isIdentityBinding(node: unknown): boolean {
@@ -184,8 +185,9 @@ function createIdentity(identitySource: string, sourceKey: string, integration: 
 	return { id: BigInt(`0x${contentHash(identitySource, 16)}`).toString(36), file: sourceKey, integration };
 }
 
-function createIdentityLiteral({ id, file, integration }: ComponentIdentity): string {
-	return `{ id: ${JSON.stringify(id)}, file: ${JSON.stringify(file)}, integration: ${JSON.stringify(integration)} }`;
+function createIdentityLiteral({ id, file, integration, defaultPage }: ComponentIdentity): string {
+	const marker = defaultPage ? ', defaultPage: true' : '';
+	return `{ id: ${JSON.stringify(id)}, file: ${JSON.stringify(file)}, integration: ${JSON.stringify(integration)}${marker} }`;
 }
 
 function createNamedImportEdit(
@@ -439,7 +441,7 @@ export function attributeComponentIdentity(
 		integration && jsxImportSource && !contents.includes('@jsxImportSource')
 			? createJsxImportSourcePragma(jsxImportSource)
 			: undefined;
-	const mayDeclare = integration !== undefined && contents.includes('eco.');
+	const mayDeclare = integration !== undefined && mayCallEcoFactory(contents);
 	if (!mayDeclare && !contents.includes('import')) {
 		return applySourceEdits(contents, [], filePath, { prepend: pragma });
 	}
@@ -591,7 +593,7 @@ export function readExportedComponentIdentities(
 	filePath: string,
 	options: { integration: string; projectRoot: string },
 ): Map<string, ComponentIdentity> {
-	if (!contents.includes('eco.')) return new Map();
+	if (!mayCallEcoFactory(contents)) return new Map();
 	let program: AstNode;
 	try {
 		program = parseModuleSource(filePath, contents, { sourceType: 'module' }).program as unknown as AstNode;
@@ -605,8 +607,45 @@ export function readExportedComponentIdentities(
 		const expression = unwrapExpression(value);
 		return expression && ownedByFile(expression) ? callIdentities.get(expression) : undefined;
 	};
-	const statements = nodes(program.body);
-	return collectExportIdentities(statements, identityOf, collectConstIdentities(statements, identityOf));
+	return collectExportValues(nodes(program.body), identityOf);
+}
+
+/**
+ * Whether the default export of `contents` is a literal `eco.page(...)` call, directly or through a top-level
+ * `const`: what makes a module a view.
+ *
+ * @remarks
+ * The same literal call the identity transform finds, so a module is a view exactly when the build attributes a Page
+ * to it. A default it re-exports from another module is not one, as a route file must hold its Page's call, and
+ * neither is a module that does not parse.
+ */
+export function exportsEcoPageAsDefault(contents: string, filePath: string): boolean {
+	if (!mayCallEcoFactory(contents)) return false;
+	let program: AstNode;
+	try {
+		const parsed = parseModuleSource(filePath, contents, { sourceType: 'module' });
+		if (parsed.errors.length > 0) return false;
+		program = parsed.program as unknown as AstNode;
+	} catch {
+		return false;
+	}
+	return findDefaultPageCall(program) !== undefined;
+}
+
+/**
+ * The literal `eco.page(...)` call `program` default-exports, directly or through a top-level `const`.
+ *
+ * @remarks
+ * The one reading of a module's Page: {@link exportsEcoPageAsDefault} classifies a view by it, and
+ * {@link collectCallIdentities} marks that call's identity `defaultPage`, which the route and View Reference checks
+ * read, so a file is a view exactly when its Page passes them.
+ */
+function findDefaultPageCall(program: AstNode): AstNode | undefined {
+	const pageCallOf = (value: unknown) => {
+		const expression = unwrapExpression(value);
+		return expression && isEcoFactoryCall(expression, 'page') ? expression : undefined;
+	};
+	return collectExportValues(nodes(program.body), pageCallOf).get('default');
 }
 
 /**
@@ -628,6 +667,9 @@ function collectCallIdentities(
 		bindingOccurrences.set(binding, occurrence + 1);
 		identities.set(call, createIdentity(`${sourceKey}:${binding}:${occurrence}`, sourceKey, integration));
 	});
+	const defaultPageCall = findDefaultPageCall(program);
+	const defaultPageIdentity = defaultPageCall && identities.get(defaultPageCall);
+	if (defaultPageIdentity) defaultPageIdentity.defaultPage = true;
 	return identities;
 }
 
@@ -645,18 +687,15 @@ function ownedByFile(call: AstNode): boolean {
 	});
 }
 
-/** The identity of each top-level `const`, exported or not, whose initializer is an `eco.*()` call. */
-function collectConstIdentities(
-	statements: AstNode[],
-	identityOf: (value: unknown) => ComponentIdentity | undefined,
-): Map<string, ComponentIdentity> {
-	const identities = new Map<string, ComponentIdentity>();
+/** What `valueOf` gives each top-level `const`, exported or not, whose initializer it answers for. */
+function collectConstValues<T>(statements: AstNode[], valueOf: (value: unknown) => T | undefined): Map<string, T> {
+	const identities = new Map<string, T>();
 	for (const statement of statements) {
 		const declaration = statement.type === 'ExportNamedDeclaration' ? node(statement.declaration) : statement;
 		if (declaration?.type !== 'VariableDeclaration' || declaration.kind !== 'const') continue;
 		for (const declarator of nodes(declaration.declarations)) {
 			const id = node(declarator.id);
-			const identity = identityOf(declarator.init);
+			const identity = valueOf(declarator.init);
 			if (id?.type === 'Identifier' && identity) identities.set(String(id.name), identity);
 		}
 	}
@@ -689,19 +728,22 @@ function localExportNames(statement: AstNode): Array<[exported: string, local: s
 	return names;
 }
 
-/** The identity of each export whose value is an `eco.*()` call, directly or through a top-level `const`. */
-function collectExportIdentities(
-	statements: AstNode[],
-	identityOf: (value: unknown) => ComponentIdentity | undefined,
-	constIdentities: Map<string, ComponentIdentity>,
-): Map<string, ComponentIdentity> {
-	const identities = new Map<string, ComponentIdentity>();
+/**
+ * What `valueOf` gives each local export, from its value directly or through a top-level `const`.
+ *
+ * @remarks
+ * An export from another module (`export { default } from './x'`) has no entry: the module that holds the call is
+ * the one it belongs to.
+ */
+function collectExportValues<T>(statements: AstNode[], valueOf: (value: unknown) => T | undefined): Map<string, T> {
+	const constIdentities = collectConstValues(statements, valueOf);
+	const identities = new Map<string, T>();
 	for (const statement of statements) {
 		if (statement.type === 'ExportDefaultDeclaration') {
 			const declaration = node(statement.declaration);
 			const local =
 				declaration?.type === 'Identifier' ? constIdentities.get(String(declaration.name)) : undefined;
-			const identity = identityOf(declaration) ?? local;
+			const identity = valueOf(declaration) ?? local;
 			if (identity) identities.set('default', identity);
 			continue;
 		}
@@ -822,7 +864,9 @@ function createStylesheetMentionTest(kinds: StylesheetKinds): (code: string) => 
  * @remarks
  * Core adds it to every build request after the app's plugins and before its `import.meta` transform, so no
  * contributed plugin sees the attribution of another. A module no Integration owns can still be a plain
- * module discovery walks, so the filter takes every script outside `node_modules`. A module outside the app
+ * module discovery walks, so the filter takes every script, and leaves such a module alone only under
+ * `node_modules`. An Integration-owned module is attributed wherever it lives, an installed package's included, as
+ * a View Reference names a view of an installed package like one of the app. A module outside the app
  * root, such as a linked workspace package, is a package: its stylesheet imports are only removed once
  * discovery has reached it, and it never fails the reach check. A build can transform a
  * plain module before the declaration that imports it, so the check that a declaration reached each
@@ -846,11 +890,8 @@ export function createEcoComponentMetaPlugin(options: EcoComponentDirPluginOptio
 			const appRoot = `${canonicalRoot}/`;
 			build.transform({ filter: /\.[cm]?[jt]sx?(\?.*)?$/ }, (code, rawId) => {
 				const id = rawId.replace(/[?#].*$/, '');
-				if (id.includes('/node_modules/')) {
-					return { code };
-				}
 				const integration = findIntegrationForFile(integrations, id);
-				if (!integration && !mentionsStylesheet(code)) return { code };
+				if (!integration && (id.includes('/node_modules/') || !mentionsStylesheet(code))) return { code };
 				const insideApp = id.startsWith(appRoot);
 				const stripPlainModuleStylesheets = insideApp || isReachedByDiscovery(rootDir, id);
 				if (!integration && !stripPlainModuleStylesheets) {

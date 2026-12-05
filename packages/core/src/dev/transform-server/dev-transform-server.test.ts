@@ -341,6 +341,107 @@ describe('DevTransformServer', () => {
 		expect(revalidated?.status).toBe(304);
 	});
 
+	it('serves no module a symlink in srcDir points to outside the workspace, and one inside it', async () => {
+		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-src-symlink')));
+		const outside = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-src-symlink-outside')));
+		fileSystem.write(path.join(rootDir, 'package.json'), '{"name":"app","private":true}');
+		fileSystem.write(path.join(outside, 'secret.ts'), "export const secret = 'outside';\n");
+		fileSystem.write(path.join(rootDir, 'shared/inside.ts'), "export const inside = 'app';\n");
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		fs.mkdirSync(config.absolutePaths.srcDir, { recursive: true });
+		fs.symlinkSync(path.join(outside, 'secret.ts'), path.join(config.absolutePaths.srcDir, 'leak.ts'));
+		fs.symlinkSync(path.join(rootDir, 'shared/inside.ts'), path.join(config.absolutePaths.srcDir, 'inside.ts'));
+		const server = new DevTransformServer({ appConfig: config });
+		const get = (url: string) => server.tryHandleRequest(new Request(`http://localhost${url}`));
+
+		expect(await get(`${DEV_TRANSFORM_URL_PREFIX}/leak.js`)).toBeNull();
+		expect((await get(`${DEV_TRANSFORM_URL_PREFIX}/inside.js`))?.status).toBe(200);
+	});
+
+	it('serves a module a symlink in srcDir points to in another folder of the workspace', async () => {
+		const workspace = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-workspace-symlink')));
+		fileSystem.write(path.join(workspace, 'pnpm-workspace.yaml'), "packages:\n  - 'apps/*'\n");
+		fileSystem.write(path.join(workspace, 'shared/tokens.ts'), "export const tokens = 'shared';\n");
+		const rootDir = path.join(workspace, 'apps/site');
+		fileSystem.write(path.join(rootDir, 'package.json'), '{"name":"site","private":true}');
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		fs.mkdirSync(config.absolutePaths.srcDir, { recursive: true });
+		fs.symlinkSync(path.join(workspace, 'shared/tokens.ts'), path.join(config.absolutePaths.srcDir, 'tokens.ts'));
+		const server = new DevTransformServer({ appConfig: config });
+
+		const response = await server.tryHandleRequest(
+			new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/tokens.js`),
+		);
+
+		expect(response?.status).toBe(200);
+	});
+
+	describe('a module of an installed package', () => {
+		async function installedPackageApp() {
+			const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-installed-package')));
+			const packageDir = path.join(rootDir, 'node_modules/@acme/shop');
+			fileSystem.write(
+				path.join(packageDir, 'package.json'),
+				JSON.stringify({ name: '@acme/shop', version: '2.0.0' }),
+			);
+			const view = path.join(packageDir, 'cart.ts');
+			fileSystem.write(view, "import { label } from './label.ts';\nexport const cart = label;\n");
+			fileSystem.write(path.join(packageDir, 'label.ts'), "export const label = 'cart';\n");
+			fileSystem.write(path.join(packageDir, 'private.json'), '{"token":"secret"}');
+			fileSystem.write(path.join(packageDir, 'unused.ts'), "export const unused = 'private';\n");
+			const outside = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-outside')));
+			fileSystem.write(path.join(outside, 'secret.ts'), "export const secret = 'outside';\n");
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			config.appRuntime!.sourceKeys.key(view);
+			const server = new DevTransformServer({ appConfig: config });
+			const get = (url: string) => server.tryHandleRequest(new Request(`http://localhost${url}`));
+			const fsUrl = (file: string) =>
+				`${DEV_TRANSFORM_URL_PREFIX}/@fs/${file.replace(/^\//, '').replace(/\.ts$/, '.js')}`;
+			return { rootDir, packageDir, view, outside, config, server, get, fsUrl };
+		}
+
+		it('serves a registered view of a package the process compiled, and the modules it imports', async () => {
+			const { server, view, get } = await installedPackageApp();
+
+			const response = await get(server.registerModule(view));
+			expect(response?.status).toBe(200);
+			const labelUrl = /["']([^"']+label\.js[^"']*)["']/.exec(await response!.text())?.[1];
+			expect(labelUrl).toBeDefined();
+			expect(await (await get(labelUrl!))!.text()).toContain('const label = "cart"');
+		});
+
+		it('serves no file of the package that no registered module imports', async () => {
+			const { server, view, packageDir, get, fsUrl } = await installedPackageApp();
+			await get(server.registerModule(view));
+
+			expect(
+				await get(`${DEV_TRANSFORM_URL_PREFIX}/@fs/${path.join(packageDir, 'private.json').slice(1)}`),
+			).toBeNull();
+			expect(await get(fsUrl(path.join(packageDir, 'unused.ts')))).toBeNull();
+		});
+
+		it('serves no file a symlink in the package points to outside it', async () => {
+			const { server, view, packageDir, outside, get, fsUrl } = await installedPackageApp();
+			await get(server.registerModule(view));
+			fs.symlinkSync(path.join(outside, 'secret.ts'), path.join(packageDir, 'label-link.ts'));
+
+			expect(await get(fsUrl(path.join(packageDir, 'label-link.ts')))).toBeNull();
+			expect(await get(fsUrl(path.join(outside, 'secret.ts')))).toBeNull();
+		});
+
+		it('refuses to register a file of a package the process never compiled', async () => {
+			const { server, rootDir } = await installedPackageApp();
+			const other = path.join(rootDir, 'node_modules/other/index.ts');
+			fileSystem.write(
+				path.join(rootDir, 'node_modules/other/package.json'),
+				'{"name":"other","version":"1.0.0"}',
+			);
+			fileSystem.write(other, 'export const other = 1;\n');
+
+			expect(() => server.registerModule(other)).toThrow('[dev-transform]');
+		});
+	});
+
 	it('registerModule returns a stable dev-transform URL', async () => {
 		const rootDir = createTempRoot('dev-transform-server-register');
 		const config = await finalizeEcoPagesConfig({ rootDir });

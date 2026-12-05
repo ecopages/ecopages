@@ -12,6 +12,7 @@
 
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { ResolverFactory } from 'oxc-resolver';
 import { path, type PathApi } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { stripVTControlCharacters } from 'node:util';
@@ -126,30 +127,86 @@ function getAppRootRequire(cache: Map<string, NodeJS.Require>, contextRoot: stri
 	return req;
 }
 
+/** A module Ecopages compiles: TypeScript or JSX. Any other file of a declared package loads in the runtime. */
+const COMPILED_SOURCE_FILE = /\.(?:[cm]?ts|tsx|jsx)$/u;
+
+/** The conditions Node 24 resolves an `import` with by default (`lib/internal/modules/esm/utils.js`). */
+const NODE_IMPORT_CONDITIONS = ['node', 'import', 'node-addons', 'module-sync', 'default'] as const;
+
+/**
+ * The conditions given to the build process with `--conditions` or `-C`, on its command line or in `NODE_OPTIONS`.
+ *
+ * @remarks
+ * `ecopages start` runs the built graph with the same flags, so a condition the app resolves with at build is the one
+ * it resolves with at run time.
+ */
+function readUserConditions(): string[] {
+	const args = [...process.execArgv, ...(process.env.NODE_OPTIONS ?? '').split(/\s+/u).filter(Boolean)];
+	const conditions: string[] = [];
+	for (let index = 0; index < args.length; index++) {
+		const arg = args[index]!;
+		const inline = /^(?:--conditions=|-C)(.+)$/u.exec(arg);
+		if (inline) conditions.push(inline[1]!);
+		else if ((arg === '--conditions' || arg === '-C') && args[index + 1]) conditions.push(args[++index]!);
+	}
+	return conditions;
+}
+
+/** The conditions the runtime that runs the build resolves an `import` with: Bun's own first under Bun. */
+function runtimeImportConditions(): string[] {
+	return [...(process.versions.bun ? ['bun'] : []), ...readUserConditions(), ...NODE_IMPORT_CONDITIONS];
+}
+
+const esmPackageResolvers = new Map<string, ResolverFactory>();
+
+/**
+ * Where the runtime's ESM loader finds `id` from `contextRoot`, or `undefined` when it finds nothing.
+ *
+ * @remarks
+ * The runtime imports an external package as ESM, so the file it would load is the one its conditions select
+ * ({@link runtimeImportConditions}); `require.resolve` finds no file for an export with only an `import` condition.
+ * The resolver caches lookups, so one is kept per root and condition set.
+ */
+function resolveEsmPackageImport(id: string, contextRoot: string): string | undefined {
+	const root = path.resolve(contextRoot);
+	const conditionNames = runtimeImportConditions();
+	const cacheKey = `${root}\0${conditionNames.join(',')}`;
+	let resolver = esmPackageResolvers.get(cacheKey);
+	if (!resolver) {
+		resolver = new ResolverFactory({ conditionNames });
+		esmPackageResolvers.set(cacheKey, resolver);
+	}
+	const resolved = resolver.sync(root, id).path;
+	return resolved === undefined ? undefined : path.fromNative(resolved);
+}
+
 /**
  * Determines whether a package import stays an external bare specifier.
  *
  * @remarks
  * Only packages the app declares and ships compiled qualify: the app's own
  * `node_modules` resolves them at runtime, so Integration renderers and
- * server bundles share one instance (for example one React). Workspace
- * packages and source (TypeScript or JSX) packages are bundled, except the
- * Ecopages packages ({@link isEcopagesPackageExternal}). Undeclared
- * compiled packages are handled by {@link createInstalledPackageExternalPlugin},
- * because isolated installs (pnpm, Bun's isolated linker) do not expose them
- * as bare specifiers to output directories like `.eco/` or `dist/server/`.
+ * server bundles share one instance (for example one React). The import is
+ * resolved as the runtime's ESM loader would, and is bundled only when that
+ * file is one Ecopages compiles: TypeScript or JSX ({@link COMPILED_SOURCE_FILE}),
+ * or a file of an extension a server graph's Integration owns, such as `.html`
+ * or `.mdx`, which the View Reference plugin then rejects with the fixes. Any
+ * other file, `.js`, `.json`, `.node`, `.wasm` or one without an extension,
+ * loads in the runtime, and so does an import that does not resolve.
+ * Workspace packages are bundled too, except the Ecopages packages
+ * ({@link isEcopagesPackageExternal}). Undeclared compiled packages are
+ * handled by {@link createInstalledPackageExternalPlugin}, because isolated
+ * installs (pnpm, Bun's isolated linker) do not expose them as bare
+ * specifiers to output directories like `.eco/` or `dist/server/`.
  */
-function isAppPackageExternal(
-	id: string,
-	contextRoot: string,
-	appRootRequireCache: Map<string, NodeJS.Require>,
-): boolean {
+function isAppPackageExternal(id: string, contextRoot: string, viewExtensions: readonly string[]): boolean {
 	if (isWorkspacePackageImport(id, contextRoot) || !isDeclaredAppPackageImport(id, contextRoot)) {
 		return false;
 	}
 
-	const appResolvedPath = tryResolveModule(id, getAppRootRequire(appRootRequireCache, contextRoot));
-	return !appResolvedPath || !/\.(?:[cm]?ts|tsx|jsx)$/u.test(appResolvedPath);
+	const resolvedPath = resolveEsmPackageImport(id, contextRoot);
+	if (resolvedPath === undefined) return true;
+	return !COMPILED_SOURCE_FILE.test(resolvedPath) && !viewExtensions.some((ext) => resolvedPath.endsWith(ext));
 }
 
 /**
@@ -213,6 +270,7 @@ function createExternalMatcher(
 		return answer;
 	};
 	const bindsGraph = options.serverGraph !== undefined && options.serverGraph.scanEntryGraph === undefined;
+	const viewExtensions = (options.serverGraph?.integrations ?? []).flatMap((integration) => integration.extensions);
 	return (id: string): boolean => {
 		if (explicitExternals.has(id)) {
 			return true;
@@ -222,7 +280,7 @@ function createExternalMatcher(
 		}
 		if (bindsGraph && serverGraphBoundSpecifiers(options.serverGraph?.appRoot ?? contextRoot).has(id)) return false;
 		if (isDeclaredEcopagesExternal(id)) return true;
-		return isAppPackageExternal(id, contextRoot, appRootRequireCache);
+		return isAppPackageExternal(id, contextRoot, viewExtensions);
 	};
 }
 

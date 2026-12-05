@@ -7,6 +7,7 @@ import { toRootRelativePath } from '../../utils/root-relative-path.ts';
 import { DevServerRestartError } from '../../errors/dev-server-restart-error.ts';
 import { HttpError } from '../../errors/http-error.ts';
 import { SourceKeys } from '../../utils/source-key.ts';
+import { isViewModule } from './view-module.ts';
 import type { BuildSuccess } from '../contracts/build-contracts.ts';
 import {
 	buildServerGraph,
@@ -91,6 +92,11 @@ export class DevServerGraph {
 	/** The source keys of `app.ts` and its closure. */
 	private entryClosure: ReadonlySet<string> = new Set();
 	/**
+	 * The source keys of the views a module of `app.ts`'s graph imports, most as View References, which leave the
+	 * view's file out of {@link entryClosure}.
+	 */
+	private entryViews: ReadonlySet<string> = new Set();
+	/**
 	 * The source closure of each emitted module, by source key: the files it reads, and a {@link pluginKey} for each
 	 * plugin that provides a module it imports.
 	 *
@@ -143,15 +149,28 @@ export class DevServerGraph {
 		for (const [source, file] of graph.chunks) this.addChunk(source, file);
 		this.record(graph, new Map(), new Set());
 		this.entryClosure = new Set([this.appKey, ...(this.closures.get(this.appKey) ?? [])]);
+		this.entryViews = new Set([...graph.views].map((view) => this.sourceKey(view)));
 		this.writeSharedModules();
 	}
 
 	/**
 	 * Whether an edit to `filePath` restarts the dev child: it is a module of `app.ts`'s static graph, so the edit
-	 * changes `app.mjs`, which the runtime ran as the main module.
+	 * changes `app.mjs`, which the runtime ran as the main module, or it is a view `app.ts`'s graph imports that the
+	 * edit made a plain module.
+	 *
+	 * @remarks
+	 * `app.mjs` holds a View Reference in place of the view, which the edit leaves standing: only a new build of
+	 * `app.ts` imports the module as itself. An edit that keeps the file a view, or deletes it, changes no import of
+	 * `app.mjs`.
 	 */
 	restartsOn(filePath: string): boolean {
-		return this.entryClosure.has(this.sourceKey(filePath));
+		const key = this.sourceKey(filePath);
+		if (this.entryClosure.has(key)) return true;
+		return (
+			this.entryViews.has(key) &&
+			fileSystem.exists(filePath) &&
+			!isViewModule(filePath, fileSystem.readFileSync(filePath))
+		);
 	}
 
 	/**

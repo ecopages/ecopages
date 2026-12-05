@@ -1,31 +1,27 @@
-import { parseModuleSource } from '../../cache/module-parse-cache.ts';
+import { exportsEcoPageAsDefault } from '../../plugins/eco-component-meta-plugin.ts';
 
 const SCRIPT_MODULE_EXTENSION = /\.[cm]?[jt]sx?$/;
 
+/** Whether `filePath` is a JavaScript or TypeScript module, which declares its view with `eco.page`. */
+export function isScriptModule(filePath: string): boolean {
+	return SCRIPT_MODULE_EXTENSION.test(filePath);
+}
+
 /**
- * True when an Integration-owned file imported from the server entry is a view,
- * so its import becomes a view reference.
+ * True when an Integration-owned file imported from the server entry is a view, so its import becomes a view
+ * reference.
  *
  * @remarks
- * A view is the default export, so a script module without one, such as a file of
- * plain components or a barrel, is not a view and loads as itself. Type-only
- * exports do not count. Files that are not script modules (`.html`, `.mdx`) are
- * views. A script module that does not parse is not, so the runtime or bundler
- * loading it reports the syntax error.
+ * Only `eco.page` makes a view: a script module is one when its default export is a literal `eco.page(...)` call in
+ * that file ({@link exportsEcoPageAsDefault}), wherever the file lives. Any other module, such as a default-exported
+ * plain component, a file of components or a barrel that re-exports a default, loads as itself. A script module that
+ * does not parse is not a view, so the runtime or bundler loading it reports the syntax error. Files that are not
+ * script modules (`.html`, `.mdx`) are views: each is one Page, declared by the file itself.
  */
 export function isViewModule(filePath: string, source: string): boolean {
-	if (!SCRIPT_MODULE_EXTENSION.test(filePath)) {
+	if (!isScriptModule(filePath)) {
 		return true;
 	}
 
-	const result = parseModuleSource(filePath, source);
-	if (result.errors.length > 0) {
-		return false;
-	}
-
-	return result.module.staticExports.some((staticExport) =>
-		staticExport.entries.some(
-			(entry) => !entry.isType && (entry.exportName.kind === 'Default' || entry.exportName.name === 'default'),
-		),
-	);
+	return exportsEcoPageAsDefault(source, filePath);
 }

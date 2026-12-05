@@ -8,7 +8,13 @@ import { integrationMatrixHostPages } from '../src/data/integration-matrix';
 const repoRoot = path.resolve(import.meta.dirname, '../../..');
 
 /** Routes `app.ts` registers, which render imported views, so `routes.json` does not list them. */
-const explicitRoutes = ['/explicit/team', '/explicit/react-island', '/latest'];
+const explicitRoutes = [
+	'/explicit/team',
+	'/explicit/react-island',
+	'/explicit/package-react-view',
+	'/explicit/installed-react-view',
+	'/latest',
+];
 
 test.describe.configure({ mode: 'serial' });
 
@@ -46,6 +52,24 @@ test.describe('A kitchen-sink build moved to another folder under `ecopages star
 		await assertAllCountersInteractivity(page.getByTestId(hostPage.flatCountersTestId), {
 			radiant: hostPage.radiantInitialValue,
 		});
+	});
+
+	test('hydrates a React view of a linked package that app.ts renders', async ({ page }) => {
+		await page.goto('/explicit/package-react-view');
+		await page.waitForFunction(() => !!window.__ECO_PAGES__?.react?.pageRoot);
+
+		const root = page.getByTestId('page-package-react-view');
+		await root.locator('[data-package-react-inc]').click();
+		await expect(root.locator('[data-package-react-value]')).toHaveText('1');
+	});
+
+	test('hydrates a React view of a package installed in node_modules that app.ts renders', async ({ page }) => {
+		await page.goto('/explicit/installed-react-view');
+		await page.waitForFunction(() => !!window.__ECO_PAGES__?.react?.pageRoot);
+
+		const root = page.getByTestId('page-installed-react-view');
+		await root.locator('[data-installed-react-inc]').click();
+		await expect(root.locator('[data-installed-react-value]')).toHaveText('1');
 	});
 
 	test('writes no absolute path of the build machine into its output', ({ app }) => {

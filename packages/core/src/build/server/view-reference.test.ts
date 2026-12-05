@@ -8,7 +8,6 @@ import {
 	createViewReference,
 	findViewOwner,
 	isExemptFromViewReference,
-	isIgnoredViewPath,
 	isViewReference,
 	viewExtensionFilter,
 	viewReferenceModuleSource,
@@ -44,53 +43,21 @@ describe('view references', () => {
 		assert.equal(findViewOwner(integrations, '/app/src/pages/404.html')?.name, 'html-pages');
 	});
 
-	it('ignores node_modules and unmatched files', () => {
+	it('owns a view wherever it lives, in node_modules too, and no unmatched file', () => {
 		const integrations = collectViewIntegrations([{ name: 'kitajs', extensions: ['.kita.tsx'] }]);
-		assert.equal(isIgnoredViewPath('/app/node_modules/@acme/ui/button.kita.tsx'), true);
-		assert.equal(findViewOwner(integrations, '/app/node_modules/@acme/ui/button.kita.tsx'), undefined);
+		assert.equal(findViewOwner(integrations, '/app/node_modules/@acme/ui/button.kita.tsx')?.name, 'kitajs');
+		assert.equal(findViewOwner(integrations, '/packages/ui/src/post.kita.tsx')?.name, 'kitajs');
 		assert.equal(findViewOwner(integrations, '/app/src/handlers/api.ts'), undefined);
 	});
 
-	it('does not rewrite the server entry, config, or imports from outside the app', () => {
+	it('does not rewrite the server entry or the config, and rewrites a view outside the app root', () => {
 		const entryPath = '/app/app.ts';
-		const viewPath = '/app/src/views/post.kita.tsx';
 
 		assert.equal(isExemptFromViewReference(entryPath, { entryPath }), true);
 		assert.equal(isExemptFromViewReference('/app/eco.config.ts'), true);
-		assert.equal(
-			isExemptFromViewReference(viewPath, {
-				entryPath,
-				importerPath: null,
-				appRoot: '/app',
-				requireAppImporter: true,
-			}),
-			true,
-		);
-		assert.equal(
-			isExemptFromViewReference(viewPath, {
-				entryPath,
-				importerPath: '/packages/core/src/build/server/page-module-import.service.ts',
-				appRoot: '/app',
-				requireAppImporter: true,
-			}),
-			true,
-		);
-		assert.equal(
-			isExemptFromViewReference(viewPath, {
-				entryPath,
-				importerPath: '/app/app.ts',
-				appRoot: '/app',
-				requireAppImporter: true,
-			}),
-			false,
-		);
-		assert.equal(
-			isExemptFromViewReference('/packages/core/src/adapters/create-app.ts', {
-				entryPath,
-				appRoot: '/app',
-			}),
-			true,
-		);
+		assert.equal(isExemptFromViewReference('/app/src/views/post.kita.tsx', { entryPath }), false);
+		assert.equal(isExemptFromViewReference('/packages/ui/src/post.kita.tsx', { entryPath }), false);
+		assert.equal(isExemptFromViewReference('/app/node_modules/@acme/ui/post.kita.tsx', { entryPath }), false);
 	});
 
 	it('writes a module that constructs the reference for the file relative to the app root', () => {

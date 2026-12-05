@@ -9,7 +9,11 @@ import { createFixtureAppConfig } from '../../../__fixtures__/app/test-app-confi
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { MissingProductionServerModuleError, productionModuleKey } from '../server/server-modules-manifest.ts';
 import { SourceKeys } from '../../utils/source-key.ts';
-import { emitProductionServerModules, shouldBuildPagesUnifiedGraph } from './pages-unified-graph-build.ts';
+import {
+	emitProductionServerModules,
+	scanServerEntryViews,
+	shouldBuildPagesUnifiedGraph,
+} from './pages-unified-graph-build.ts';
 
 describe('production server-module graph', () => {
 	let appDir: string;
@@ -209,7 +213,10 @@ describe('production server-module graph', () => {
 		const appConfig = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });
 		mkdirSync(path.join(appDir, 'src/views'), { recursive: true });
 		mkdirSync(path.join(appDir, 'src/components'), { recursive: true });
-		writeFileSync(path.join(appDir, 'src/views/card.ts'), 'export default function Card() { return "card"; }\n');
+		writeFileSync(
+			path.join(appDir, 'src/views/card.ts'),
+			'const eco = { page: (options) => options };\nexport default eco.page({ render: () => "card" });\n',
+		);
 		writeFileSync(
 			path.join(appDir, 'src/components/barrel.ts'),
 			"export { default as Card } from '../views/card.ts';\n",
@@ -264,6 +271,25 @@ describe('production server-module graph', () => {
 			/createViewReference\("src\/views\/card\.ts"/u,
 		);
 		assert.deepEqual(manifest.views, ['src/views/card.ts']);
+	});
+
+	it('lists the views the server entry graph imports, and none of its plain modules, without emitting', async () => {
+		const appConfig = await createFixtureAppConfig({ rootDir: appDir });
+		mkdirSync(path.join(appDir, 'src/views'), { recursive: true });
+		writeFileSync(
+			path.join(appDir, 'src/views/card.ts'),
+			'const eco = { page: (options) => options };\nexport default eco.page({ render: () => "card" });\n',
+		);
+		writeFileSync(path.join(appDir, 'src/plain.ts'), 'export default function plain() { return "plain"; }\n');
+		writeFileSync(
+			path.join(appDir, 'graph-app.ts'),
+			"import card from './src/views/card.ts';\nimport plain from './src/plain.ts';\nexport { card, plain };\n",
+		);
+
+		const views = await scanServerEntryViews(appConfig, path.join(appDir, 'graph-app.ts'));
+
+		assert.deepEqual([...views], [realpathSync(path.join(appDir, 'src/views/card.ts'))]);
+		assert.equal(fileSystem.exists(appConfig.absolutePaths.distDir), false);
 	});
 
 	it('emits distinct modules for HTML Pages whose sanitized names would collide', async () => {

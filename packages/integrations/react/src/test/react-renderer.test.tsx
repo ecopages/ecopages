@@ -335,7 +335,9 @@ describe('ReactRenderer', () => {
 			const Component = ((props: { title: string }) => <h3>{props.title}</h3>) as unknown as EcoComponent<{
 				title: string;
 			}>;
-			Component.config = { identity: { id: 'component-id', file: pageFilePath, integration: 'react' } };
+			Component.config = {
+				identity: { id: 'component-id', file: pageFilePath, integration: 'react', defaultPage: true },
+			};
 
 			const islandAssets = await testRenderer.buildPageClientBrowserAssets(
 				createPageClientPlan('kitajs', Component),
@@ -364,6 +366,7 @@ describe('ReactRenderer', () => {
 					id: 'component-id',
 					file: pageFilePath,
 					integration: 'react',
+					defaultPage: true,
 				},
 			};
 
@@ -395,6 +398,7 @@ describe('ReactRenderer', () => {
 					id: 'page',
 					file: pageFilePath,
 					integration: 'react',
+					defaultPage: true,
 				},
 			};
 
@@ -408,7 +412,12 @@ describe('ReactRenderer', () => {
 			const lazyPagePath = `${Config.rootDir}/src/pages/lazy-client.tsx`;
 			const Component = (() => <div>Page</div>) as unknown as EcoComponent<object>;
 			Component.config = {
-				identity: { id: 'lazy-page', file: 'src/pages/lazy-client.tsx', integration: 'react' },
+				identity: {
+					id: 'lazy-page',
+					file: 'src/pages/lazy-client.tsx',
+					integration: 'react',
+					defaultPage: true,
+				},
 				dependencies: {
 					scripts: [{ src: './lazy-client.ts', lazy: { 'on:interaction': 'click' } }],
 				},
@@ -441,6 +450,7 @@ describe('ReactRenderer', () => {
 					id: 'component-id',
 					file: pageFilePath,
 					integration: 'react',
+					defaultPage: true,
 				},
 			};
 
@@ -470,6 +480,7 @@ describe('ReactRenderer', () => {
 					id: 'component-id',
 					file: pageFilePath,
 					integration: 'react',
+					defaultPage: true,
 				},
 			};
 
@@ -496,6 +507,7 @@ describe('ReactRenderer', () => {
 					id: 'component-id',
 					file: pageFilePath,
 					integration: 'react',
+					defaultPage: true,
 				},
 			};
 
@@ -600,7 +612,7 @@ describe('ReactRenderer', () => {
 			});
 			const ForeignWidget = DeferredWidget as unknown as React.ComponentType;
 			const Island = eco.component<Record<string, never>, JSX.Element>({
-				identity: { id: 'react-island', file: pageFilePath, integration: 'react' },
+				identity: { id: 'react-island', file: pageFilePath, integration: 'react', defaultPage: true },
 				integration: 'react',
 				dependencies: { components: [DeferredWidget] },
 				render: () => <ForeignWidget />,
@@ -646,7 +658,12 @@ describe('ReactRenderer', () => {
 			});
 			const ForeignWidget = DeferredWidget as unknown as React.ComponentType;
 			const Island = eco.component<Record<string, never>, JSX.Element>({
-				identity: { id: 'react-multi-root-island', file: pageFilePath, integration: 'react' },
+				identity: {
+					id: 'react-multi-root-island',
+					file: pageFilePath,
+					integration: 'react',
+					defaultPage: true,
+				},
 				integration: 'react',
 				dependencies: { components: [DeferredWidget] },
 				render: () => (
@@ -693,7 +710,7 @@ describe('ReactRenderer', () => {
 			});
 			const ForeignCounter = LitCounter as unknown as React.ComponentType<{ count: number }>;
 			const Page = eco.component<Record<string, never>, JSX.Element>({
-				identity: { id: 'react-page', file: pageFilePath, integration: 'react' },
+				identity: { id: 'react-page', file: pageFilePath, integration: 'react', defaultPage: true },
 				dependencies: { components: [LitCounter] },
 				render: () => (
 					<main>
@@ -736,7 +753,7 @@ describe('ReactRenderer', () => {
 			});
 			const ForeignRow = LitRow as unknown as React.ComponentType;
 			const Page = eco.component<Record<string, never>, JSX.Element>({
-				identity: { id: 'react-table-page', file: pageFilePath, integration: 'react' },
+				identity: { id: 'react-table-page', file: pageFilePath, integration: 'react', defaultPage: true },
 				dependencies: { components: [LitRow] },
 				render: () => (
 					<table>
@@ -775,7 +792,7 @@ describe('ReactRenderer', () => {
 			});
 			const ForeignRow = LitRow as unknown as React.ComponentType;
 			const Page = eco.component<Record<string, never>, JSX.Element>({
-				identity: { id: 'react-table-page', file: pageFilePath, integration: 'react' },
+				identity: { id: 'react-table-page', file: pageFilePath, integration: 'react', defaultPage: true },
 				dependencies: { components: [LitRow] },
 				render: () => (
 					<main>
@@ -814,7 +831,7 @@ describe('ReactRenderer', () => {
 			});
 			const ForeignMeta = LitMeta as unknown as React.ComponentType;
 			const Shell = eco.component<Record<string, never>, JSX.Element>({
-				identity: { id: 'react-shell', file: pageFilePath, integration: 'react' },
+				identity: { id: 'react-shell', file: pageFilePath, integration: 'react', defaultPage: true },
 				dependencies: { components: [LitMeta] },
 				render: () => (
 					<html>
@@ -843,6 +860,7 @@ describe('ReactRenderer', () => {
 					id: 'component-id',
 					file: pageFilePath,
 					integration: 'react',
+					defaultPage: true,
 				},
 			};
 
@@ -1101,7 +1119,7 @@ describe('ReactRenderer', () => {
 		const withForce = createRenderer({ forceBrowserGraph: true });
 		const createPageModule = (file: string) => {
 			const declared: typeof Page = () => <div>Hello World</div>;
-			declared.config = { identity: { id: file, file, integration: 'react' } };
+			declared.config = { identity: { id: file, file, integration: 'react', defaultPage: true } };
 			return { default: declared, config: {} } as EcoPageFile;
 		};
 
@@ -1164,12 +1182,12 @@ describe('ReactRenderer', () => {
 		);
 		const Shell = eco.layout<JSX.Element, LayoutProps<JSX.Element> & { name?: string }>({
 			integration: 'react',
-			identity: { id: 'dashboard-shell', file: pageFilePath, integration: 'react' },
+			identity: { id: 'dashboard-shell', file: pageFilePath, integration: 'react', defaultPage: true },
 			render: ({ children, name }) => <main data-name={name}>{children}</main>,
 		});
 		const Dashboard = eco.page({
 			integration: 'react',
-			identity: { id: 'dashboard', file: pageFilePath, integration: 'react' },
+			identity: { id: 'dashboard', file: pageFilePath, integration: 'react', defaultPage: true },
 			cache: 'dynamic',
 			middleware: [session],
 			layout: { component: Shell, props: ({ locals }) => ({ name: locals.session.user.name }) },
@@ -1358,6 +1376,7 @@ describe('ReactRenderer', () => {
 					id: 'mock-view',
 					file: pageFilePath,
 					integration: 'react',
+					defaultPage: true,
 				},
 			};
 

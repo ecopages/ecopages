@@ -96,7 +96,7 @@ describe('StaticSiteGenerator production export', () => {
 		Page.metadata = metadata;
 		Page.config = {
 			integration: 'test-renderer',
-			identity: { id: 'static-props-page', file: routeFile, integration: 'test-renderer' },
+			identity: { id: 'static-props-page', file: routeFile, integration: 'test-renderer', defaultPage: true },
 		};
 
 		class StaticExportRenderer extends TestIntegrationRenderer {
@@ -190,7 +190,7 @@ describe('StaticSiteGenerator production export', () => {
 		};
 		Page.config = {
 			integration: 'test-renderer',
-			identity: { id: 'unplannable-page', file: routeFile, integration: 'test-renderer' },
+			identity: { id: 'unplannable-page', file: routeFile, integration: 'test-renderer', defaultPage: true },
 		};
 		class StaticExportRenderer extends TestIntegrationRenderer {
 			protected override async ensureIntegrationRuntimeActivated(): Promise<void> {}
@@ -254,7 +254,7 @@ describe('StaticSiteGenerator production export', () => {
 		};
 		Page.config = {
 			integration: 'test-renderer',
-			identity: { id: 'product-template', file: routeFile, integration: 'test-renderer' },
+			identity: { id: 'product-template', file: routeFile, integration: 'test-renderer', defaultPage: true },
 		};
 		class StaticExportRenderer extends TestIntegrationRenderer {
 			protected override async ensureIntegrationRuntimeActivated(): Promise<void> {}
@@ -306,7 +306,7 @@ describe('StaticSiteGenerator production export', () => {
 			return { components: [] };
 		});
 		const Page = eco.page({
-			identity: { id: 'product-entries', file: routeFile, integration: 'test-renderer' },
+			identity: { id: 'product-entries', file: routeFile, integration: 'test-renderer', defaultPage: true },
 			integration: 'test-renderer',
 			cache: 'dynamic',
 			paths: async () => [{ params: { slug: 'one' } }],
@@ -369,7 +369,7 @@ describe('StaticSiteGenerator production export', () => {
 			description: 'Post',
 		}));
 		const Page = eco.page({
-			identity: { id: 'post-entries', file: routeFile, integration: 'test-renderer' },
+			identity: { id: 'post-entries', file: routeFile, integration: 'test-renderer', defaultPage: true },
 			integration: 'test-renderer',
 			cache: 'dynamic',
 			paths: async () => [{ params: { slug: 'one' } }],
@@ -428,7 +428,7 @@ describe('StaticSiteGenerator production export', () => {
 			return { userId: locals.session.userId };
 		});
 		const Page = eco.page({
-			identity: { id: 'dashboard', file: routeFile, integration: 'test-renderer' },
+			identity: { id: 'dashboard', file: routeFile, integration: 'test-renderer', defaultPage: true },
 			integration: 'test-renderer',
 			cache: 'dynamic',
 			props,
@@ -485,7 +485,7 @@ describe('StaticSiteGenerator production export', () => {
 		const routeFile = '/test/project/src/pages/posts/[slug].tsx';
 		const props = vi.fn(async () => ({}));
 		const Page = eco.page({
-			identity: { id: 'post-entry', file: routeFile, integration: 'test-renderer' },
+			identity: { id: 'post-entry', file: routeFile, integration: 'test-renderer', defaultPage: true },
 			integration: 'test-renderer',
 			cache: 'dynamic',
 			props,
@@ -559,7 +559,12 @@ describe('StaticSiteGenerator production export', () => {
 		}));
 		const resolveDependencies = vi.fn(async (_context: GetDynamicPageDependenciesContext) => ({ components: [] }));
 		const Page = eco.page<PageProps>({
-			identity: { id: 'dynamic-collection-page', file: routeFile, integration: 'test-renderer' },
+			identity: {
+				id: 'dynamic-collection-page',
+				file: routeFile,
+				integration: 'test-renderer',
+				defaultPage: true,
+			},
 			integration: 'test-renderer',
 			cache: 'dynamic',
 			paths: async () => [{ params: { slug: 'plain' } }, { params: { slug: 'chart' } }],
@@ -660,7 +665,7 @@ describe('StaticSiteGenerator production export', () => {
 		view.props = props;
 		view.config = {
 			integration: 'test-renderer',
-			identity: { id: 'explicit-view', file: routeFile, integration: 'test-renderer' },
+			identity: { id: 'explicit-view', file: routeFile, integration: 'test-renderer', defaultPage: true },
 		};
 
 		class StaticExportRenderer extends TestIntegrationRenderer {

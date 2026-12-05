@@ -36,6 +36,7 @@ describe('DevServerGraph', () => {
 	let collection: string;
 	let imports: Record<string, string[]>;
 	let viewImporters: Set<string>;
+	let referencedViews: Set<string>;
 	let builds = 0;
 	let emittedByBuild: string[][];
 
@@ -93,6 +94,7 @@ describe('DevServerGraph', () => {
 			chunks: new Map(emitted.map((module) => [module, fileOf(module)])),
 			sharedModules: new Map(input.sharedModules ?? []),
 			viewImporters,
+			views: referencedViews,
 		} as never;
 	};
 
@@ -120,6 +122,7 @@ describe('DevServerGraph', () => {
 			[files.layout]: [files.widget],
 		};
 		viewImporters = new Set();
+		referencedViews = new Set();
 		for (const file of Object.values(files)) writeFileSync(file, '');
 		appConfig = await finalizeEcoPagesConfig({ rootDir: root });
 		builds = 0;
@@ -331,6 +334,19 @@ describe('DevServerGraph', () => {
 
 		expect(rebuilds().map((input) => input.entryPaths)).toEqual([[files.b]]);
 		await expect(graph.importModule(files.a)).rejects.toThrow('src/pages/a.tsx');
+	});
+
+	it('restarts on an edit that turns a view app.ts imports as a View Reference into a plain component', async () => {
+		const view = path.join(root, 'src/pages/about.tsx');
+		writeFileSync(view, 'export default eco.page({ render: () => "about" });\n');
+		referencedViews.add(view);
+		const graph = await startGraph();
+
+		writeFileSync(view, 'export default eco.page({ render: () => "about us" });\n');
+		expect(graph.restartsOn(view)).toBe(false);
+
+		writeFileSync(view, 'export default eco.component({ render: () => "about" });\n');
+		expect(graph.restartsOn(view)).toBe(true);
 	});
 
 	it('reaches the readers of a file named through a symlinked root, deleted or not', async () => {

@@ -68,13 +68,15 @@ test.describe('a view a barrel re-exports to a handler and a Page', () => {
 	 * @remarks
 	 * Under `ecopages dev` the Page joins the graph on its first request. The barrel, which `app.ts`'s graph imports
 	 * the view through as a View Reference, must then import the real view, so the dev child restarts once and
-	 * answers 503 meanwhile; the next start builds the barrel shared from the outset.
+	 * answers 503 meanwhile; the next start builds the barrel shared from the outset. A production start built the
+	 * barrel shared, so it answers 200 at once.
 	 */
-	test('renders through both, from one module', async ({ request }) => {
+	test('renders through both, from one module', async ({ request, appOptions }) => {
 		expect((await request.get('/barrel-handler')).status()).toBe(200);
-		expect((await request.get('/barrel')).status(), 'the request that triggers the restart receives its 503').toBe(
-			503,
-		);
+		if (appOptions?.serve !== 'moved-start') {
+			const triggering = await request.get('/barrel');
+			expect(triggering.status(), 'the request that triggers the restart receives its 503').toBe(503);
+		}
 		await expect
 			.poll(async () => (await request.get('/barrel').catch(() => undefined))?.status(), { timeout: 60_000 })
 			.toBe(200);

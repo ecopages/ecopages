@@ -13,12 +13,25 @@ import { createApp } from './create-app.ts';
 import { EcopagesApp } from './node/create-app.ts';
 import type { RuntimeHost } from './node/runtime-host.ts';
 import { parseCliArgs } from '../utils/parse-cli-args.ts';
+import { attachDevServerGraph } from '../build/server/dev-server-graph.test-helpers.ts';
 
 describe('createApp', () => {
 	it('creates the Node host', async () => {
 		await using app = await createApp({ appConfig: {} as never });
 		expect(app).toBeInstanceOf(EcopagesApp);
 		expect(typeof app.fetch).toBe('function');
+	});
+
+	it('fails a development app outside a dev server graph, naming ecopages dev and startDevServer', async () => {
+		const previousArgv = [...process.argv];
+		process.argv = [...previousArgv, '--dev'];
+		try {
+			await expect(createApp({ userConfig: { rootDir: path.cwd() } })).rejects.toThrow(
+				'Development runs from the dev server graph, which builds the server modules: run ecopages dev, or start the dev server in your own process with startDevServer() from @ecopages/core/dev-server.',
+			);
+		} finally {
+			process.argv = previousArgv;
+		}
 	});
 
 	it('reaches every renderer with http://localhost:3001 when port 3000 is busy and dev falls back to port 3001', async () => {
@@ -74,6 +87,7 @@ describe('createApp', () => {
 			rootDir,
 			integrations: [firstIntegration, secondIntegration],
 		});
+		await attachDevServerGraph(appConfig);
 		const collision = Object.assign(new Error('listen EADDRINUSE: address already in use :::3000'), {
 			code: 'EADDRINUSE',
 		});

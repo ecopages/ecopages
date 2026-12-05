@@ -15,7 +15,6 @@ import type {
 } from '../../types/contracts.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
-import { resolveInternalExecutionDir } from '../../utils/resolve-work-dir.ts';
 import { DATA_HOOKS_MIGRATION_URL } from '../../eco/migration-docs.ts';
 import { assertNoRouteProps } from '../../eco/page-data-hooks.ts';
 import { HttpError } from '../../errors/http-error.ts';
@@ -61,21 +60,9 @@ export class PageModuleLoaderService {
 		this.appConfig = appConfig;
 	}
 
-	/**
-	 * Imports one page module through the shared server-side module loading path.
-	 *
-	 * @remarks
-	 * The app-owned module loader keeps every request on the same build and cache path.
-	 */
-	async importPageFile(file: string, options?: { bypassCache?: boolean }): Promise<EcoPageFile> {
+	async importPageFile(file: string): Promise<EcoPageFile> {
 		try {
-			return await requireAppRuntime(this.appConfig).moduleLoader.importModule<EcoPageFile>({
-				filePath: file,
-				outdir: `${resolveInternalExecutionDir(this.appConfig)}/.server-modules`,
-				bypassCache: options?.bypassCache,
-				transpileErrorMessage: (details) => `Error transpiling page file: ${details}`,
-				noOutputMessage: (targetFilePath) => `No transpiled output generated for page: ${targetFilePath}`,
-			});
+			return await requireAppRuntime(this.appConfig).moduleLoader.importModule<EcoPageFile>(file);
 		} catch (error) {
 			invariant(false, `Error importing page file: ${error}`, { cause: error });
 		}
@@ -110,7 +97,7 @@ export class PageModuleLoaderService {
 		try {
 			props = await callHook();
 		} catch (err) {
-			if (HttpError.isHttpError(err) || err instanceof Response) {
+			if (err instanceof HttpError || err instanceof Response) {
 				throw err;
 			}
 			const message = err instanceof Error ? err.message : String(err);

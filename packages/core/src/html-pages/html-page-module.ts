@@ -18,10 +18,7 @@ import {
 
 export const HTML_PAGES_INTEGRATION_NAME = 'html-pages';
 
-/**
- * Interned so a separately bundled copy of core still finds the template.
- */
-const HTML_TEMPLATE = Symbol.for('ecopages.html-pages.template');
+const HTML_TEMPLATE = Symbol('ecopages.html-pages.template');
 
 type HtmlTemplateComponent = EcoComponent & { [HTML_TEMPLATE]?: HtmlTemplate; metadata?: GetMetadata };
 

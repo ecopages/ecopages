@@ -2,45 +2,19 @@ import path from 'node:path';
 import { bench, group } from 'mitata';
 import { requireBuildQueue } from '../../../packages/core/src/build/runtime/build-queue';
 import { getServerBundleOutputPaths } from '../../../packages/core/src/build/server-bundle-deploy-manifest';
-import { requireAppRuntime } from '../../../packages/core/src/config/assembly/app-runtime';
-import { resolveInternalExecutionDir } from '../../../packages/core/src/utils/resolve-work-dir';
 import { SERVER_BUNDLE_FILENAME } from '../../../packages/core/src/utils/resolve-entry-file';
-import { KITCHEN_SINK_PATHS, KITCHEN_SINK_REPRESENTATIVE_PAGES } from './lib/kitchen-sink-fixture';
+import { KITCHEN_SINK_PATHS } from './lib/kitchen-sink-fixture';
 import {
 	resetBenchBuildState,
-	importRouteModuleDiskCold,
 	loadKitchenSinkProductionConfig,
-	loadRouteModuleBenchConfig,
 	loadStaticBuildBenchConfig,
 	runBuildStatic,
 	runStaticSiteGeneration,
 } from './lib/static-build-fixture';
-import {
-	getPageModuleRolldownBuildInvocations,
-	resetRolldownBuildInvocationCounts,
-} from '../../../packages/core/src/build/rolldown/rolldown-build-invocation-metrics';
+import { resetRolldownBuildInvocationCounts } from '../../../packages/core/src/build/rolldown/rolldown-build-invocation-metrics';
 import { withBenchEnv } from './lib/bench-env';
 
 const SERVER_ENTRY = path.join(KITCHEN_SINK_PATHS.root, 'app.ts');
-const REPRESENTATIVE_PAGES = Object.values(KITCHEN_SINK_REPRESENTATIVE_PAGES);
-
-let benchConfigPromise: Promise<Awaited<ReturnType<typeof loadStaticBuildBenchConfig>>> | undefined;
-
-function resetBenchSessionState(): void {
-	benchConfigPromise = undefined;
-}
-
-async function getBenchConfig(): Promise<Awaited<ReturnType<typeof loadStaticBuildBenchConfig>>> {
-	benchConfigPromise ??= (async () => {
-		const config = await loadRouteModuleBenchConfig();
-		for (const page of REPRESENTATIVE_PAGES) {
-			await importStaticPageWarm(config, page);
-		}
-		return config;
-	})();
-
-	return benchConfigPromise;
-}
 
 async function bundleServerEntryCold(appConfig: Awaited<ReturnType<typeof loadStaticBuildBenchConfig>>): Promise<void> {
 	const { serverOutdir } = getServerBundleOutputPaths(appConfig);
@@ -58,73 +32,33 @@ async function bundleServerEntryCold(appConfig: Awaited<ReturnType<typeof loadSt
 	});
 }
 
-async function importStaticPageWarm(
-	appConfig: Awaited<ReturnType<typeof loadStaticBuildBenchConfig>>,
-	filePath: string,
-): Promise<void> {
-	const loader = requireAppRuntime(appConfig).moduleLoader;
-	const outdir = path.join(resolveInternalExecutionDir(appConfig), '.server-modules');
-
-	await loader.importModule({
-		filePath,
-		outdir,
-	});
-}
-
 export function registerStaticBuildBench(): void {
 	group('static-build-bench', () => {
 		bench('kitchen-sink server entry bundle cold (app.ts)', async () => {
-			await bundleServerEntryCold(await getBenchConfig());
-		});
-
-		bench('kitchen-sink route-module rolldown cold (index.kita.tsx)', async () => {
-			const config = await getBenchConfig();
-			await importRouteModuleDiskCold(config, KITCHEN_SINK_REPRESENTATIVE_PAGES.index);
-		});
-
-		bench('kitchen-sink route-module warm import (index.kita.tsx)', async () => {
-			await importStaticPageWarm(await getBenchConfig(), KITCHEN_SINK_REPRESENTATIVE_PAGES.index);
-		});
-
-		bench('kitchen-sink route-module warm import (all integrations sample)', async () => {
-			const config = await getBenchConfig();
-			await Promise.all(REPRESENTATIVE_PAGES.map((page) => importStaticPageWarm(config, page)));
+			await bundleServerEntryCold(await loadStaticBuildBenchConfig());
 		});
 
 		bench('kitchen-sink buildStatic cold unified graph (default on, metrics)', async () => {
 			await withBenchEnv({ rolldownBuildMetrics: true }, async () => {
-				resetBenchSessionState();
 				const config = await loadStaticBuildBenchConfig({ fresh: true });
-				resetBenchBuildState(config);
+				resetBenchBuildState();
 				resetRolldownBuildInvocationCounts();
 				await runBuildStatic(config, { force: true });
-				if (getPageModuleRolldownBuildInvocations() > 0) {
-					throw new Error(
-						`Expected zero per-page route-module Rolldown invocations, got ${getPageModuleRolldownBuildInvocations()}`,
-					);
-				}
 			});
 		});
 
 		bench('kitchen-sink StaticSiteGenerator.run cold unified graph (default on)', async () => {
 			await withBenchEnv({ rolldownBuildMetrics: true }, async () => {
-				resetBenchSessionState();
 				const config = await loadStaticBuildBenchConfig({ fresh: true });
-				resetBenchBuildState(config);
+				resetBenchBuildState();
 				resetRolldownBuildInvocationCounts();
 				await runStaticSiteGeneration(config, { force: true });
-				if (getPageModuleRolldownBuildInvocations() > 0) {
-					throw new Error(
-						`Expected zero per-page route-module Rolldown invocations during SSG, got ${getPageModuleRolldownBuildInvocations()}`,
-					);
-				}
 			});
 		});
 
 		bench('kitchen-sink buildStatic cold (full app, isolated dist)', async () => {
-			resetBenchSessionState();
 			const config = await loadStaticBuildBenchConfig({ fresh: true });
-			resetBenchBuildState(config);
+			resetBenchBuildState();
 			await runBuildStatic(config, { force: true });
 		});
 	});
@@ -133,7 +67,7 @@ export function registerStaticBuildBench(): void {
 		group('static-build-bench production dist', () => {
 			bench('kitchen-sink buildStatic cold (full app, production dist/)', async () => {
 				const config = await loadKitchenSinkProductionConfig({ fresh: true });
-				resetBenchBuildState(config);
+				resetBenchBuildState();
 				await runBuildStatic(config, { force: true });
 			});
 		});

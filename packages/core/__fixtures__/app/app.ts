@@ -1,4 +1,4 @@
-import { createApp } from '../../src/adapters/create-app.ts';
+import { createApp } from '@ecopages/core/create-app';
 
 const app = await createApp();
 

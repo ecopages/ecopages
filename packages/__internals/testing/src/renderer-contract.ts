@@ -251,7 +251,7 @@ export function describeRendererContract(harness: RendererContractHarness): void
 					(rejection: unknown) => rejection,
 				);
 
-			expect(HttpError.isHttpError(error)).toBe(true);
+			expect(error instanceof HttpError).toBe(true);
 			expect((error as HttpError).status).toBe(500);
 			expect((error as Error).message).toBe(`${errorPrefix}: page failed`);
 			expect((error as Error).cause).toBeInstanceOf(Error);

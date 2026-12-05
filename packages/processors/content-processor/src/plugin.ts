@@ -6,12 +6,7 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { isEcopagesEnvEnabled } from '@ecopages/core/processor';
-import {
-	loadProductionServerModules,
-	missingProductionServerModuleError,
-	shouldBuildPagesUnifiedGraph,
-} from '@ecopages/core/build';
-import { requireAppRuntime } from '@ecopages/core/integration';
+import { loadProductionServerModules, missingProductionServerModuleError } from '@ecopages/core/build';
 import {
 	mergeProcessorOptions,
 	Processor,
@@ -42,15 +37,10 @@ import { createContentServerBoundaryPlugin } from './content-server-boundary-plu
 import { COLLECTION_NAME_PATTERN, CONTENT_PROCESSOR_NAME } from './constants.ts';
 import type { ContentProcessorConfig } from './collection-types.ts';
 import { buildContentDevPrewarmPathnames } from './dev-prewarm-paths.ts';
-import {
-	buildCollectionServerModule,
-	type CollectionServerBuildArtifact,
-} from './collection-server-module-build.service.ts';
 
 type ContentCollectionWatchChanges = {
 	regenerate: boolean;
 	changedEntries: string[];
-	invalidateServerArtifact: boolean;
 };
 
 const logger = new Logger('[@ecopages/content-processor]', {
@@ -72,9 +62,6 @@ function assertValidCollectionName(collectionName: string): void {
 export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 	private collectionsGeneration?: Promise<void>;
 	private readonly scanners = new Map<string, ContentScanner>();
-	private readonly collectionBuildPromises = new Map<string, Promise<void>>();
-	private readonly collectionGenerations = new Map<string, number>();
-	private readonly collectionServerArtifacts = new Map<string, CollectionServerBuildArtifact>();
 
 	/**
 	 * Collections whose generated modules may not match the files on disk.
@@ -101,11 +88,6 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 	/** Absolute paths to generated browser-safe component loader modules. */
 	public readonly collectionBrowserModules: Record<string, string> = {};
 
-	/**
-	 * Absolute paths to pre-built collection server artifacts for route-module externalization.
-	 */
-	public readonly collectionServerCompiledModules: Record<string, string> = {};
-
 	constructor(config: Omit<ProcessorConfig<ContentProcessorConfig>, 'name'>) {
 		const defaultWatchConfig: ProcessorWatchConfig = {
 			paths: [],
@@ -126,7 +108,6 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 			createContentPluginBundler(
 				this.collectionModules,
 				this.collectionServerModules,
-				this.collectionServerCompiledModules,
 				this.collectionBrowserModules,
 				() => this.ensureCollectionsGenerated(),
 			),
@@ -136,13 +117,8 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 	override plugins(): EcoBuildPlugin[] {
 		return [
 			{
-				...createContentPlugin(
-					this.collectionModules,
-					this.collectionServerModules,
-					this.collectionServerCompiledModules,
-					(collectionName) => this.ensureCollectionServerArtifact(collectionName),
-					() => this.ensureCollectionsGenerated(),
-					() => this.inlinesServerModules(),
+				...createContentPlugin(this.collectionModules, this.collectionServerModules, () =>
+					this.ensureCollectionsGenerated(),
 				),
 				environments: ['server'],
 			},
@@ -185,7 +161,6 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 
 			this.collectionModules[collectionName] = entriesOutput;
 			this.collectionServerModules[collectionName] = serverOutput;
-			this.collectionServerCompiledModules[collectionName] = serverOutput;
 		}
 
 		this.collectionsGeneration = Promise.resolve();
@@ -292,7 +267,6 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 		this.collectionModules[collectionName] = outputFile;
 		this.collectionServerModules[collectionName] = serverOutputFile;
 		this.collectionBrowserModules[collectionName] = browserOutputFile;
-		this.invalidateCollectionServerArtifact(collectionName);
 		this.staleCollections.delete(collectionName);
 
 		logger.debug('Generated content collection module', {
@@ -302,19 +276,6 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 			browserOutputFile,
 			entryCount: manifest.length,
 		});
-	}
-
-	/**
-	 * Discards the compiled collection bundle after one of its MDX sources changes.
-	 *
-	 * @remarks
-	 * A body-only edit leaves the generated manifest unchanged, but the compiled
-	 * server collection embeds every entry's MDX module. Bumping the generation
-	 * also prevents an already-running compilation from publishing stale output.
-	 */
-	private invalidateCollectionServerArtifact(collectionName: string): void {
-		delete this.collectionServerCompiledModules[collectionName];
-		this.collectionGenerations.set(collectionName, (this.collectionGenerations.get(collectionName) ?? 0) + 1);
 	}
 
 	private async regenerateCollectionEntriesModule(collectionName: string): Promise<void> {
@@ -395,7 +356,6 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 						const changes = collectionChanges.get(collectionName) ?? {
 							regenerate: false,
 							changedEntries: [],
-							invalidateServerArtifact: false,
 						};
 						collectionChanges.set(collectionName, changes);
 						this.recordCollectionWatchChange(changes, normalizedPath, event, definition.extensions);
@@ -414,8 +374,9 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 		configuredExtensions: readonly string[] | undefined,
 	): void {
 		if (!this.isCollectionEntryPath(filePath, configuredExtensions)) {
-			changes.invalidateServerArtifact = true;
-		} else if (event === 'change') {
+			return;
+		}
+		if (event === 'change') {
 			changes.changedEntries.push(filePath);
 		} else {
 			changes.regenerate = true;
@@ -438,10 +399,6 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 			await this.regenerateCollectionEntriesModule(collectionName);
 		}
 
-		if (changes.invalidateServerArtifact && updateResult !== 'collection') {
-			this.invalidateCollectionServerArtifact(collectionName);
-		}
-
 		return updateResult !== 'none';
 	}
 
@@ -451,7 +408,6 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 	): Promise<'none' | 'entries' | 'collection'> {
 		let result: 'none' | 'entries' | 'collection' = 'none';
 		for (const filePath of changes.changedEntries) {
-			changes.invalidateServerArtifact = true;
 			const updateResult = await this.getOrCreateScanner(collectionName).updateEntryForPath(filePath, 'change');
 			if (updateResult === 'structure') {
 				result = 'collection';
@@ -510,106 +466,6 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 			packageName: '@types/ecopages-content-processor',
 			writeFile: (filePath, content) => this.writeGeneratedFile(filePath, content),
 		});
-	}
-
-	private async buildCollectionServerArtifact(
-		collectionName: string,
-		serverOutputFile: string,
-		ownedSourcePaths: string[],
-	): Promise<void> {
-		if (!this.context) {
-			return;
-		}
-
-		const artifact = await buildCollectionServerModule({
-			appConfig: this.context.config,
-			artifacts: this.collectionServerArtifacts,
-			collectionName,
-			sourceFilePath: serverOutputFile,
-			ownedSourcePaths,
-		});
-		this.collectionServerCompiledModules[collectionName] = artifact.outputPath;
-	}
-
-	/**
-	 * Builds one collection artifact on demand when a server build first resolves it.
-	 *
-	 * @remarks
-	 * Startup only generates the small virtual modules. The expensive MDX bundle is
-	 * single-flight and starts after the server is listening, while concurrent Page
-	 * builds share the same promise.
-	 */
-	async ensureCollectionServerArtifact(collectionName: string): Promise<void> {
-		if (!this.context) {
-			return;
-		}
-
-		const artifact = this.collectionServerArtifacts.get(collectionName);
-		if (artifact && artifact.invalidationVersion !== this.getServerSourceGeneration()) {
-			delete this.collectionServerCompiledModules[collectionName];
-		}
-
-		if (this.collectionServerCompiledModules[collectionName]) {
-			return;
-		}
-
-		const inFlight = this.collectionBuildPromises.get(collectionName);
-		if (inFlight) {
-			await inFlight;
-			if (!this.collectionServerCompiledModules[collectionName]) {
-				await this.ensureCollectionServerArtifact(collectionName);
-			}
-			return;
-		}
-
-		const generation = this.collectionGenerations.get(collectionName) ?? 0;
-		const serverSourceGeneration = this.getServerSourceGeneration();
-		const serverOutputFile = this.collectionServerModules[collectionName];
-		if (!serverOutputFile) {
-			throw new Error(`Unknown content collection: ${collectionName}`);
-		}
-
-		const scanner = this.scanners.get(collectionName);
-		const ownedSourcePaths = scanner ? (await scanner.getEntrySources()).map(({ filePath }) => filePath) : [];
-		const buildPromise = this.buildCollectionServerArtifact(collectionName, serverOutputFile, ownedSourcePaths)
-			.then(() => {
-				const changedDuringBuild =
-					generation !== (this.collectionGenerations.get(collectionName) ?? 0) ||
-					serverSourceGeneration !== this.getServerSourceGeneration();
-				if (changedDuringBuild) {
-					delete this.collectionServerCompiledModules[collectionName];
-				}
-			})
-			.finally(() => this.collectionBuildPromises.delete(collectionName));
-		this.collectionBuildPromises.set(collectionName, buildPromise);
-		await buildPromise;
-		if (!this.collectionServerCompiledModules[collectionName]) {
-			await this.ensureCollectionServerArtifact(collectionName);
-		}
-	}
-
-	/**
-	 * Whether the server modules of this process come from a server graph, so a collection's `/server` module is
-	 * inlined in the graph rather than compiled on its own.
-	 *
-	 * @remarks
-	 * The dev server graph sets `AppRuntime.serverGraph`, as `ecopages build` does; a production build that does not
-	 * run from one still inlines ({@link shouldBuildPagesUnifiedGraph}).
-	 */
-	private inlinesServerModules(): boolean {
-		if (shouldBuildPagesUnifiedGraph()) return true;
-		return this.context !== undefined && requireAppRuntime(this.context.config).serverGraph !== undefined;
-	}
-
-	/**
-	 * The app module loader's development generation, which advances whenever server source changes.
-	 *
-	 * @remarks
-	 * A compiled collection embeds the modules its entries import, such as a component, so it is stale once the
-	 * generation differs from the one it was built at. Core announces no invalidation to Processors.
-	 */
-	private getServerSourceGeneration(): number {
-		return this.context ? requireAppRuntime(this.context.config).moduleLoader.getDevelopmentGeneration() : 0;
 	}
 
 	/**

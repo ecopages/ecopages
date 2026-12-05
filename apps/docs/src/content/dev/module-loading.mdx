@@ -1,33 +1,31 @@
 ---
 title: "Module loading"
-description: "How core imports Pages, Layouts, views and other server modules: the app module loader, View References from the server entry, the development caches and how a save invalidates them."
+description: "How core imports Pages, Layouts, views and other server modules: the app module loader, View References from the server entry, the dev server graph and how a save marks it stale."
 section: build
 order: 7
 sources:
   - packages/core/src/build/server/
-  - packages/core/src/build/cache/app-config-hash.ts
-  - packages/core/src/build/server-module.ts
+  - packages/core/src/adapters/dev-server.ts
   - packages/core/src/dev/invalidation/development-invalidation.service.ts
   - packages/ecopages/bin/view-reference-preload.js
 ---
 
 # Module loading
 
-Every server-side import of an app module, whether a Page, a Layout, the Html shell, an error page or a view passed to `ctx.render`, goes through one loader. In production it imports the module `ecopages build` emitted; under `ecopages dev` it imports the module the dev server graph emitted; a dev app the CLI did not launch compiles the source with Rolldown and imports the result. [Build pipeline](/dev/build-pipeline#server-modules) covers how the production map is emitted.
+Every server-side import of an app module, whether a Page, a Layout, the Html shell, an error page, a view passed to `ctx.render` or an `ssr: true` script, goes through one loader. In production it imports the module `ecopages build` emitted; in development it imports the module the dev server graph emitted. Nothing else compiles a server module, except an Integration that compiles its own Pages. [Build pipeline](/dev/build-pipeline#server-modules) covers how the production map is emitted.
 
 ```mermaid
 flowchart TD
   C["Route scan, renderer, static export, API, ctx.render"] --> L["AppModuleLoader.importModule()"]
   C -.->|"import from the server entry"| V["View Reference"]
   V -.->|"at render time"| L
-  L --> P["PageModuleImportService.importModule()"]
-  P -->|production| M["dist/server/server-modules.json, import the emitted module"]
-  P -->|"development, owner has compilePageModule"| H["compile in process (HTML Pages)"]
-  P -->|"ecopages dev"| G["DevServerGraph: add the route on first import, rebuild when stale"]
-  P -->|"development without the CLI"| D["import cache, then route-module cache, then Rolldown build"]
+  L -->|production| M["dist/server/server-modules.json, import the emitted module"]
+  L -->|"owner has compilePageModule"| H["compile in process (HTML Pages)"]
+  L -->|"ecopages dev or startDevServer()"| G["DevServerGraph: add the route on first import, rebuild when stale"]
+  L -->|"no server graph"| E["error naming ecopages dev, build, start and startDevServer()"]
 ```
 
-Config finalization creates one `AppModuleLoader` per `AppRuntime`, bound to that app's root and build queue; call sites reach it through `requireAppRuntime(appConfig).moduleLoader` and pass only the module path and request-specific options.
+Config finalization creates one `AppModuleLoader` per `AppRuntime`; call sites reach it through `requireAppRuntime(appConfig).moduleLoader` and pass only the module path. It tries, in order, the production map (in production, once `server-modules.json` exists), the owning Integration's `compilePageModule`, and `AppRuntime.devServerGraph`. A process with none of them fails with ``<file> can only load from a server graph: run the app with ecopages dev, ecopages build or ecopages start, or embed dev with startDevServer() from @ecopages/core/dev-server.``
 
 ## View References
 
@@ -39,13 +37,13 @@ A file becomes a View Reference only when it is a view: a script module with a d
 
 ## Production
 
-`PageModuleImportService` imports from `dist/server/server-modules.json`, stored on `AppRuntime.productionServerModules`, whenever the map exists. An imported module's `import.meta` names its emitted file in `dist/server/`, where the build copies `serverFiles`; only the config module itself names its source ([App runtime](/dev/app-runtime#loading-the-config)). The map, the server entry and every route are one graph, so `app.ts`, the Pages and the Endpoints share one instance of each module and of core. A missing entry is an error naming the source and asking for `ecopages build`; nothing is compiled. Keys and the paths inside emitted modules (`identity.file`, View References) are relative to the app root, so lookups resolve against the deploy's root wherever it was built. The Lit static-render worker uses the same map; [Lit](/dev/lit) covers the worker.
+The loader imports from `dist/server/server-modules.json`, stored on `AppRuntime.productionServerModules`, whenever the map exists. An imported module's `import.meta` names its emitted file in `dist/server/`, where the build copies `serverFiles`; only the config module itself names its source ([App runtime](/dev/app-runtime#loading-the-config)). The map, the server entry and every route are one graph, so `app.ts`, the Pages and the Endpoints share one instance of each module and of core. A missing entry is an error naming the source and asking for `ecopages build`; nothing is compiled. Keys and the paths inside emitted modules (`identity.file`, View References) are relative to the app root, so lookups resolve against the deploy's root wherever it was built. The Lit static-render worker uses the same map; [Lit](/dev/lit) covers the worker.
 
 During `ecopages build` and `ecopages preview` the app is the one the config graph loaded (`prepareServerGraphEntry`; see [Build pipeline](/dev/build-pipeline#what-build-produces)): the config and the files it imports come from that build, with their source `import.meta`, and app code from the server graph, with the `import.meta` of its emitted files, as under `ecopages start`. A module both import is two modules in that process, as in Vite, Astro, SvelteKit and Next.js, which load the config apart from the app. State the config writes into such a module is not what a Page reads at build time. `ecopages start` loads the config from the server graph, so it has one copy. `e2e/fixtures/module-identity/core-instance.test.ts` pins both cases.
 
 ## Development: the dev server graph
 
-Under `ecopages dev` the CLI's preload builds `app.ts`'s graph into `<workDir>/server-graph/<pid>-<uuid>/` before `app.ts` runs (`prepareDevServerGraphEntry`; see [CLI](/dev/cli#from-command-to-process)), and `AppRuntime.devServerGraph` holds it. The build is production's (`buildServerGraph`, shared with `ecopages build`): one Rolldown build with `preserveModules` and content-hashed names, the View Reference plugins, and `sourcemap: 'linked'`, written to disk but never as `server-modules.json`. `PageModuleImportService` imports every module whose owner has no `compilePageModule` from it (`DevServerGraph.importModule`):
+Under `ecopages dev` the CLI's preload builds `app.ts`'s graph into `<workDir>/server-graph/<pid>-<uuid>/` before `app.ts` runs (`prepareDevServerGraphEntry`; see [CLI](/dev/cli#from-command-to-process)), and `AppRuntime.devServerGraph` holds it. The build is production's (`buildServerGraph`, shared with `ecopages build`): one Rolldown build with `preserveModules` and content-hashed names, the View Reference plugins, and `sourcemap: 'linked'`, written to disk but never as `server-modules.json`. The app module loader imports every module whose owner has no `compilePageModule` from it (`DevServerGraph.importModule`):
 
 - **Lazy routes.** At start the graph holds `app.ts`'s graph, with the `ssr: true` scripts its modules declare. A route joins on its first import, built as below with every module the graph holds imported from its emitted file, so the process keeps one instance of each module and writes only new files. A module the graph holds but has not served, such as a Layout a Page imported or an `ssr: true` script, is served from that file when it is imported directly, not built again.
 - **Stale modules.** An edit the Project Watcher reports marks **stale** every module whose recorded closure holds the file (`DevServerGraph.markDirty`, from `invalidateServerModules`, before the batch reaches the browser); so does an import of a module whose own source no longer matches the content it was built from, and the watcher's later report of that save marks nothing again. Marking walks every closure, which costs well under a millisecond at 1000 Pages. Files are compared by real path, a deleted one through its folder's, so a symlinked root matches. An import of a module that is not stale is served at once, so an edit only the browser reads rebuilds nothing.
@@ -56,27 +54,18 @@ Under `ecopages dev` the CLI's preload builds `app.ts`'s graph into `<workDir>/s
 - **A failed rebuild** keeps the last good map, logs the error and sends it to the browser overlay (`hmr.reportBuildError`), and the modules stay stale, so the next import builds again. The error is reported under the route that failed, and a route requested with it builds on its own. A route that has never built answers with the error.
 - **Compared with ISR.** The shape is the one of ISR's revalidation by tag ([Caching](/docs/server/caching#on-demand-invalidation)): mark, then regenerate on request. Dev waits for the rebuild and serves a stale module only when that rebuild fails, as its last good version, while an ISR page past its revalidate time is served stale and regenerated in the background. The two share no code.
 - **Modules a Processor provides.** The build records which plugin provides each module it holds, a `\0` virtual module declared with `module()` or an id an `onResolve` callback resolved, external ones included (`BuildDependencyGraph.pluginModules`), and the build manifest which plugins each Processor contributed (`processorPlugins`). When a Processor's `onChanges` has handled a batch that holds a file under its watch `paths`, or any file when it declares none, the modules whose closure holds a module of its plugins are marked stale (`markPluginModulesStale`); a component that only shares an extension with the Processor's inputs marks nothing. So a Page that imports `ecopages:images`, a virtual module that exports a snapshot of the Processor's data and declares no file it reads, sees a new image without a restart. A content collection's `/server` module resolves to the generated module the graph inlines with its entries' MDX, so an edited entry is a file of the Page's closure, and an entry created or deleted reaches the Page through the content plugin's module.
-- **Closures.** Each served module's source closure, the files plugins declared with `addWatchFile` included, is registered in the build-input index under `server-route-module`, as the per-route builds registered them; the closure of a route ends at the modules it reused, which the graph completes with their own closures.
+- **Closures.** Each served module's source closure, the files plugins declared with `addWatchFile` included, is registered in the build-input index under `server-route-module`; the closure of a route ends at the modules it reused, which the graph completes with their own closures. HTML cache entries include the route's closure.
 
 **A route that reaches a View Reference's importer (X1).** A module of `app.ts`'s graph that imports a view as a reference, such as a barrel, must import the real view once a route reaches it too, and `app.ts` only sees that after a restart. A lazy build that would reuse such a module restarts the child, answering the request with 503, and records the module in `<workDir>/server-graph-shared-modules.json`, which the next start reads so the module is shared from the start. It is a cache: an entry is dropped when the module no longer exists or the server entry's graph no longer holds it, and kept only while the module still imports a view; deleting the file costs one more restart, and a stale entry only makes a module import the real view, which is always correct.
 
-## Development without the CLI
-
-A dev app the CLI did not launch, such as a host script that calls `createApp()` and `start()` itself, has no dev server graph, and two caches sit in front of a Rolldown build per route:
-
-1. **Import promise cache** (`PageModuleImportService.importCache`). A bundled import is keyed by file path, the canonical identity of its `BuildOptions` (`createRouteModuleReuseIdentity`) and the file's source hash; a `compilePageModule` import by file path, Integration name and source hash. A hit does not re-hash dependencies. `bypassCache` skips only this cache.
-2. **Route-module build cache** (`RouteModuleBuildCache`, one per app and output directory on `AppRuntime.routeModuleBuildCaches`). It reuses compiled output while the dependency hashes match, keyed by the same `BuildOptions` identity plus `hashAppConfigFile()`, a hash of the config module and the project files it imports. An entry is reused only while every local file its output imports still exists. It lives in memory for the current process; output goes to `.eco/.server-modules`.
-
-Each compiled server module registers its entry closure, the files plugins declared with `addWatchFile` included, in the build-input index, also when it loads from cache. HTML cache entries include the route's closure, and compiled-artifact checks follow the emitted chunk graph without reparsing JavaScript.
-
 ## Invalidation
 
-Because neither cache re-hashes on a hit, invalidation is explicit. When a watcher batch touches a recorded server module closure, `DevelopmentInvalidationService.invalidateServerModules()`:
+When a watcher batch touches a recorded server module closure, `DevelopmentInvalidationService.invalidateServerModules()` marks stale the modules of the dev server graph that read one of the batch's files; the graph rebuilds them on the next import, as above. Nothing else holds a compiled server module, so there is no cache to clear and no generation to advance. [Watcher and invalidation](/dev/hmr-watcher-invalidation) covers when a batch counts as a server change.
 
-- marks stale the modules of the dev server graph that read the batch's server files, when there is one;
-- calls `AppModuleLoader.invalidateDevelopmentGraph()`, which clears the import cache and advances the app's development generation;
-- clears the app's route-module build caches, because an externalized generated module can change without appearing in a route bundle's dependency graph.
+## Dev without the CLI
 
-The generation is the one "server source changed" counter. Compiled output filenames include it, because a URL query alone does not make Bun load a new module for the same path, and caches that outlive one import compare it instead of keeping a counter of their own: compiled content collections (named `<collection>-<buildIdentity>-<generation>.mjs`, see [Content processor](/dev/content-processor)) and the Lit render worker. [Watcher and invalidation](/dev/hmr-watcher-invalidation) covers when a batch counts as a server change.
+`startDevServer()` from `@ecopages/core/dev-server` runs `ecopages dev` in the calling process, for a host that embeds the dev server. It sets `NODE_ENV` to `development`, prepares the dev server graph as the dev child of `ecopages dev` does (`prepareDevServerGraph`, which `prepareDevServerGraphEntry` shares), from the config the CLI would resolve and the entry it names (`entry`, by default `ECOPAGES_ENTRY_FILE` or `app.ts`), imports the graph's `app.mjs`, and returns `{ app, close() }`. The entry runs as under the CLI: its `createApp()` is bound to the graph (`createAppFromServerGraph`), runs the dev command whatever the command line says (`parseDevServerCliArgs`), and is recorded so `startDevServer()` can take it (`recordServerGraphApp`). An entry that creates no app fails with ``<entry> created no app: call createApp() when it runs.``
 
-`buildServerModule()` (`build/server-module.ts`) builds an independent server entry through the same request policy and returns its emitted path; the content processor uses it for collection modules and owns their build identity and caching.
+A change the running server cannot apply stops the app and starts again in place from a new graph (the graph's `restart` option, run by `restartStopped`), where the CLI's dev child exits with `ECOPAGES_DEV_RESTART_EXIT_CODE` for its supervisor to relaunch; `app` then names the new app, and the modules of each restart stay in memory. The Project Watcher asks the graph for the restart (`requestRestart`), as an import of a stale module of `app.ts`'s graph does, so a change both report, or one save reported twice, restarts once; and a graph runs a pending restart for the first restart handler only, since the stopped app starts a new session, which sets its handler again, when it is fetched before the restart finished. `close()` stops the app and removes the graphs. A process killed without `close()` leaves its graphs, which the next start removes as stale.
+
+Running `app.ts` in development any other way, such as `bun run app.ts --dev` or `createApp().start()` with `--dev`, fails in `createApp()`: ``Development runs from the dev server graph, which builds the server modules: run ecopages dev, or start the dev server in your own process with startDevServer() from @ecopages/core/dev-server.``

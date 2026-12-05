@@ -69,10 +69,9 @@ export function composeMiddleware(...stages: readonly (AnyEcoMiddleware | Runtim
  *
  * @remarks
  * The stages are a non-enumerable property, so a copy such as `{ ...auth }` carries the brand but no stages and is
- * rejected when listed, instead of proving locals it never provides. The key is registered with `Symbol.for`, so a
- * Page module that loads its own copy of the package still lists middleware the server's copy can run.
+ * rejected when listed, instead of proving locals it never provides.
  */
-const stagesKey = Symbol.for('ecopages.middlewareStages');
+const stagesKey = Symbol('ecopages.middlewareStages');
 
 function brand<TLocals extends object>(stages: readonly RuntimeMiddlewareStage[]): EcoMiddleware<TLocals> {
 	const made: EcoMiddleware<TLocals> = { [localsBrand]: (locals: TLocals) => locals };

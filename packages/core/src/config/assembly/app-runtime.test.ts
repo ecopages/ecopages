@@ -14,10 +14,6 @@ import { getHtmlPageModuleScriptUrls, scanModuleScript } from '../../html-pages/
 import { AssetProcessingService } from '../../assets/asset-processing-service/asset-processing.service.ts';
 import { clearAppPageCache, invalidateAppPageCacheBySourcePaths } from '../../page-cache/page-cache-service.ts';
 import { AppModuleLoader } from '../../build/server/app-module-loader.service.ts';
-import {
-	clearAppDevelopmentRouteModuleBuildCaches,
-	getSharedRouteModuleBuildCache,
-} from '../../build/server/route-module-build-cache-registry.ts';
 import { createAppRuntime, requireAppRuntime } from './app-runtime.ts';
 import { finalizeEcoPagesConfig } from './finalize-config.ts';
 
@@ -45,12 +41,10 @@ describe('AppRuntime', () => {
 		expect(() => requireBuildQueue(unfinalized)).toThrow(missingRuntime);
 		expect(() => resolveAppBuildPlugins(unfinalized, 'server')).toThrow(missingRuntime);
 		expect(() => createBrowserBuildRequest(unfinalized, { entrypoints: ['/in.ts'] })).toThrow(missingRuntime);
-		expect(() => getSharedRouteModuleBuildCache('/out', unfinalized)).toThrow(missingRuntime);
-		expect(() => clearAppDevelopmentRouteModuleBuildCaches(unfinalized)).toThrow(missingRuntime);
 		expect(() => new AssetProcessingService(unfinalized)).toThrow(missingRuntime);
 		await expect(clearAppPageCache(unfinalized)).rejects.toThrow(missingRuntime);
 		await expect(invalidateAppPageCacheBySourcePaths(unfinalized, ['/in.ts'])).rejects.toThrow(missingRuntime);
-		expect(() => new AppModuleLoader(unfinalized).getDevelopmentGeneration()).toThrow(missingRuntime);
+		await expect(new AppModuleLoader(unfinalized).importModule('/in.ts')).rejects.toThrow(missingRuntime);
 		expect(() => attachHmrToIntegrations(unfinalized)).toThrow(missingRuntime);
 		await expect(
 			disposeDevResources({
@@ -90,13 +84,7 @@ describe('AppRuntime', () => {
 		expect(firstRuntime.hmr).toBeNull();
 		expect(firstRuntime.pageCache).toBeNull();
 		expect(firstRuntime.buildAdapter).not.toBe(secondRuntime.buildAdapter);
-		expect(firstRuntime.moduleLoader.getDevelopmentGeneration()).toBe(0);
-
-		firstRuntime.moduleLoader.invalidateDevelopmentGraph();
-
-		expect(firstRuntime.serverInvalidation.currentGeneration()).toBe(1);
-		expect(firstRuntime.moduleLoader.getDevelopmentGeneration()).toBe(1);
-		expect(secondRuntime.moduleLoader.getDevelopmentGeneration()).toBe(0);
+		expect(firstRuntime.moduleLoader).not.toBe(secondRuntime.moduleLoader);
 	});
 
 	it('rolls back appConfig.appRuntime when manifest sealing throws', async () => {

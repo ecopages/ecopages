@@ -181,9 +181,7 @@ describe('JsHmrStrategy integration', () => {
 				importCalls += 1;
 				throw new Error('browser-only registered scripts must not be server-imported');
 			},
-			invalidateDevelopmentGraph: () => undefined,
-			getDevelopmentGeneration: () => 0,
-		} as never;
+		};
 
 		using manager = new HmrManager({
 			appConfig: config,

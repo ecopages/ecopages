@@ -122,8 +122,7 @@ describe('LitStaticRenderSession', () => {
 		await session.dispose();
 	});
 
-	it('restarts once after source invalidation and serializes concurrent renders', async () => {
-		let version = 0;
+	it('serializes concurrent renders through one worker', async () => {
 		const dispose = vi.fn(async () => {});
 		const renderPage = vi.fn(async () => ({
 			html: '<main />',
@@ -132,7 +131,6 @@ describe('LitStaticRenderSession', () => {
 		const createClient = vi.fn(() => ({ start: async () => {}, dispose, renderPage }));
 		const session = new LitStaticRenderSession({
 			createWorkerClient: createClient,
-			getInvalidationVersion: () => version,
 		});
 		await session.ensureWorker({
 			configModulePath: '/app/eco.config.ts',
@@ -140,13 +138,12 @@ describe('LitStaticRenderSession', () => {
 			directories: { distDir: '/app/dist', workDir: '/app/.eco' },
 		});
 		await session.renderPageInWorker({ filePath: '/app/page.lit.tsx', params: {} });
-		version += 1;
 		await Promise.all([
 			session.renderPageInWorker({ filePath: '/app/page.lit.tsx', params: {} }),
 			session.renderPageInWorker({ filePath: '/app/other.lit.tsx', params: {} }),
 		]);
-		expect(dispose).toHaveBeenCalledTimes(1);
-		expect(createClient).toHaveBeenCalledTimes(2);
+		expect(dispose).not.toHaveBeenCalled();
+		expect(createClient).toHaveBeenCalledTimes(1);
 		expect(renderPage).toHaveBeenCalledTimes(3);
 		await session.dispose();
 	});

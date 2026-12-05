@@ -54,7 +54,7 @@ beforeEach(() => {
 function createPreloader(options?: {
 	preloadScopes?: Map<string, CustomElementScriptPreloadScopeState>;
 	resolveDependencyPath?: (componentDir: string, sourcePath: string) => string;
-	importServerModule?: (scriptPath: string, registryKey: string) => Promise<unknown>;
+	importServerModule?: (scriptPath: string) => Promise<unknown>;
 	onPreloadFailure?: (scriptPath: string, error: unknown) => void;
 }) {
 	return new CustomElementScriptPreloader({
@@ -375,34 +375,6 @@ describe('CustomElementScriptPreloader', () => {
 		expect(secondImport).toHaveBeenCalledTimes(1);
 	});
 
-	it('imports a cached script again for a replacement registry', async () => {
-		const restoreRegistry = installTestCustomElementsRegistry();
-		const importServerModule = vi.fn(async (_scriptPath: string, _registryKey: string) => undefined);
-		const preloader = createPreloader({ importServerModule });
-		const child = eco.component(
-			bindComponentIdentity(
-				{ id: 'registry', file: '/app/component.ts', integration: 'lit' },
-				{
-					render: () => '',
-					dependencies: { scripts: [{ src: './counter.ts', ssr: true, lazy: { 'on:visible': true } }] },
-				},
-			),
-		);
-		try {
-			Object.assign(globalThis, { customElements: {} });
-			await preloader.preloadSsrScripts([child]);
-			await preloader.preloadSsrScripts([child]);
-			Object.assign(globalThis, { customElements: {} });
-			await preloader.preloadSsrScripts([child]);
-			expect(importServerModule).toHaveBeenCalledTimes(2);
-			const [first, second] = importServerModule.mock.calls;
-			expect(second[0]).toBe(first[0]);
-			expect(second[1]).not.toBe(first[1]);
-		} finally {
-			restoreRegistry();
-		}
-	});
-
 	it('does not treat ERR_UNKNOWN_FILE_EXTENSION as an expected browser-only failure', () => {
 		expect(
 			isExpectedCustomElementSsrPreloadError({
@@ -555,8 +527,8 @@ describe('CustomElementScriptPreloader across Integrations', () => {
 		await createFor('ecopages-jsx', jsxImport).preloadAssigned(assignment);
 		await createFor('lit', litImport).preloadAssigned(assignment);
 
-		expect(jsxImport).toHaveBeenCalledWith('/app/a.script.ts', expect.any(String));
-		expect(litImport).toHaveBeenCalledWith('/app/b.script.ts', expect.any(String));
+		expect(jsxImport).toHaveBeenCalledWith('/app/a.script.ts');
+		expect(litImport).toHaveBeenCalledWith('/app/b.script.ts');
 		expect(jsxImport).toHaveBeenCalledTimes(1);
 		expect(litImport).toHaveBeenCalledTimes(1);
 	});

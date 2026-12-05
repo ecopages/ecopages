@@ -4,7 +4,6 @@ import { path } from '@ecopages/file-system/path';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '@ecopages/core/create-app';
 import { requireAppRuntime } from '@ecopages/core/integration';
-import type { AppRuntime } from '@ecopages/core/integration';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import type { StaticExportContext } from '@ecopages/core/integration';
 import {
@@ -103,32 +102,6 @@ describe('LitPlugin', () => {
 	});
 });
 
-describe('LitPlugin render session invalidation', () => {
-	it('reads the invalidation version from the app module loader generation', async () => {
-		let generation = 0;
-		const appConfig = await finalizeEcoPagesConfig({ rootDir: '/app', srcDir: 'src' });
-		appConfig.appRuntime!.moduleLoader = {
-			importModule: async <T = unknown>() => ({}) as T,
-			invalidateDevelopmentGraph: () => {
-				generation += 1;
-			},
-			getDevelopmentGeneration: () => generation,
-		} satisfies AppRuntime['moduleLoader'];
-
-		const plugin = new LitPlugin();
-		vi.spyOn(AssetProcessingService.prototype, 'processDependencies').mockResolvedValue([]);
-		vi.spyOn(LitStaticRenderSession.prototype, 'ensureWorker').mockResolvedValue();
-		await plugin.setup({ appConfig, runtime: requireAppRuntime(appConfig) });
-		const session = plugin['createRenderSession']();
-
-		expect(session['getInvalidationVersion']()).toBe(0);
-
-		appConfig.appRuntime!.moduleLoader.invalidateDevelopmentGraph();
-
-		expect(session['getInvalidationVersion']()).toBe(1);
-	});
-});
-
 describe('LitPlugin staticExport', () => {
 	async function createStaticExportFixture() {
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: '/app', srcDir: 'src' });
@@ -203,6 +176,11 @@ describe('LitPlugin watch restart script-change invalidation', () => {
 			integrations: [plugin],
 		});
 		appConfig.absolutePaths.config = path.join(rootDir, 'eco.config.ts');
+		requireAppRuntime(appConfig).devServerGraph = {
+			restartsOn: () => false,
+			markDirty: () => {},
+			setRestartHandler: () => {},
+		} as never;
 
 		const importServerModule = vi.fn(async () => ({}));
 		const preloader = new CustomElementScriptPreloader({

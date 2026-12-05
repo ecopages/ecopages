@@ -24,38 +24,6 @@ export class HttpError extends Error {
 	}
 
 	/**
-	 * Detects HttpError across bundle boundaries where `instanceof` can fail.
-	 *
-	 * @remarks
-	 * Page modules may load a different class identity than core runtime code.
-	 * Prefer this over `instanceof` when catching errors from app page bundles.
-	 */
-	static isHttpError(error: unknown): error is HttpError {
-		if (error instanceof HttpError) {
-			return true;
-		}
-
-		return (
-			typeof error === 'object' &&
-			error !== null &&
-			(error as { name?: unknown }).name === 'HttpError' &&
-			typeof (error as { status?: unknown }).status === 'number'
-		);
-	}
-
-	/**
-	 * Answers with an error's status and JSON body, whichever `HttpError` class threw it.
-	 *
-	 * @remarks
-	 * An error that passed {@link HttpError.isHttpError} may come from an app bundle's own copy of
-	 * this class, or be a duck-typed object without `toResponse()`, so the response is rebuilt from
-	 * its fields.
-	 */
-	static responseFor(error: HttpError): Response {
-		return new HttpError(error.status, error.message, error.details).toResponse();
-	}
-
-	/**
 	 * Serialize error to JSON for API responses.
 	 */
 	toJSON(): HttpErrorJson {

@@ -2,10 +2,11 @@ import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import { loadEcoPagesConfig, loadEcoPagesConfigFromServerBundle } from '../config/load-eco-config.ts';
 import type { EcoPagesUserConfig } from '../config/user-config-types.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
-import { parseCliArgs } from '../utils/parse-cli-args.ts';
+import { parseCliArgs, parseDevServerCliArgs } from '../utils/parse-cli-args.ts';
 import {
 	assertServerGraphDirectories,
 	serverGraphAt,
+	recordServerGraphApp,
 	takePreparedServerGraphApp,
 	type ServerGraph,
 	type ServerGraphLocation,
@@ -125,8 +126,14 @@ async function resolveAppConfig(
  * ```
  */
 export async function createApp(options: EcopagesAppOptions = {}): Promise<EcopagesApp> {
+	const cliArgs = parseCliArgs();
 	const appConfig = await resolveAppConfig(options, undefined);
-	return createNodeApp({ appConfig, serverOptions: options.serverOptions, cliArgs: parseCliArgs() });
+	if (cliArgs.dev && !requireAppRuntime(appConfig).devServerGraph) {
+		throw new Error(
+			'Development runs from the dev server graph, which builds the server modules: run ecopages dev, or start the dev server in your own process with startDevServer() from @ecopages/core/dev-server.',
+		);
+	}
+	return createNodeApp({ appConfig, serverOptions: options.serverOptions, cliArgs });
 }
 
 /**
@@ -138,6 +145,8 @@ export async function createApp(options: EcopagesAppOptions = {}): Promise<Ecopa
  * runtime, where the build and the server read it. When `ecopages build` prepared the app for this graph in the same
  * process (`prepareServerGraphEntry`), the app is that one: its config was loaded and its Processors set up once. An
  * `appConfig` passed then must build into the folders the config file sets ({@link assertServerGraphDirectories}).
+ * The same holds for the dev server graph `ecopages dev` or `startDevServer()` prepared, and that app runs in
+ * development whatever the command line says; `startDevServer()` takes the app it creates.
  */
 export async function createAppFromServerGraph(
 	location: ServerGraphLocation,
@@ -150,11 +159,14 @@ export async function createAppFromServerGraph(
 		assertServerGraphDirectories('createApp({ appConfig })', prepared, options.appConfig, ownGraph.sourceConfig);
 	}
 	const appConfig = options.appConfig ?? prepared ?? (await resolveAppConfig(options, ownGraph));
-	requireAppRuntime(appConfig).serverGraph ??= ownGraph;
-	return createNodeApp({
+	const runtime = requireAppRuntime(appConfig);
+	runtime.serverGraph ??= ownGraph;
+	const app = createNodeApp({
 		appConfig,
 		serverOptions: options.serverOptions,
-		cliArgs: parseCliArgs(),
+		cliArgs: runtime.devServerGraph ? parseDevServerCliArgs() : parseCliArgs(),
 		serverBundleDir: ownGraph.dir,
 	});
+	if (prepared) recordServerGraphApp(ownGraph.dir, app);
+	return app;
 }

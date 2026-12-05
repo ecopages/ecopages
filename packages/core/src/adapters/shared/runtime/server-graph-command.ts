@@ -25,8 +25,8 @@ import { resolveTranspileOptions } from '../../../build/runtime/build-environmen
 import { createPreserveImportMetaPlugin } from '../../../build/preserve-import-meta-transform.ts';
 import { createAliasResolverPlugin } from '../../../plugins/alias-resolver-plugin.ts';
 import { prepareExportDirectory } from './server-static-builder.ts';
-import { DevServerGraph } from '../../../build/server/dev-server-graph.ts';
-import { restartsOnServerChange } from '../../../dev/development-restart.ts';
+import { DevServerGraph, type DevServerGraphOptions } from '../../../build/server/dev-server-graph.ts';
+import { ECOPAGES_DEV_RESTART_EXIT_CODE, restartsOnServerChange } from '../../../dev/development-restart.ts';
 
 /** The folder under `<workDir>` that holds the graph of each dev process. */
 export const DEV_SERVER_GRAPH_DIR = 'server-graph';
@@ -298,48 +298,79 @@ function onProcessEnd(cleanup: () => void): void {
 	}
 }
 
+/** A dev server graph prepared from the app's config, before its entry runs. */
+export type PreparedDevServerGraph = {
+	appConfig: EcoPagesAppConfig;
+	graph: DevServerGraph;
+	/** Removes the config graph and the dev server graph this preparation wrote. */
+	remove(): void;
+};
+
 /**
- * Prepares `ecopages dev` before the runtime runs the dev graph's `app.mjs` as the main module of the dev child: the
- * preload of {@link prepareServerGraphEntry}, without what only an export does.
+ * Prepares `ecopages dev` from the config the CLI resolves and the source entry `entry`: what the dev child's
+ * preload does before the runtime runs the graph's `app.mjs`, and what `startDevServer` does in a host.
  *
  * @remarks
  * 1. The config graph is built and loaded ({@link loadConfigGraph}); that app is the dev app. It records the source
- *    config and the project files it imports, so an edit to either restarts the child.
+ *    config and the project files it imports, so an edit to either restarts the dev server.
  * 2. The Processors are set up, once, so virtual modules such as `ecopages:images` have their data.
- * 3. `app.ts`'s graph is built into `<workDir>/server-graph/<pid>-<uuid>/` (`DevServerGraph`), a folder of this
- *    process's own, so two dev servers on one project never share files; it goes when the process exits, and the
+ * 3. `entry`'s graph is built into `<workDir>/server-graph/<pid>-<uuid>/` (`DevServerGraph`), a folder of its own,
+ *    so two dev servers on one project never share files. `remove` deletes it, as a failed preparation does; the
  *    folders of dead processes go at the next start. Routes join the graph on their first request.
- * 4. The app is handed to the graph and `entryPath` becomes the graph's `app.mjs`, as for a build.
+ * 4. The app is handed to the graph's `createApp`.
  *
- * Node applies the linked source maps the graph is emitted with, so a stack names the source files, as it did when
- * dev ran the source through tsx.
+ * A restart (`options.restart`) by default exits with `ECOPAGES_DEV_RESTART_EXIT_CODE`, which the CLI supervisor
+ * relaunches; `startDevServer` starts again in its process instead.
+ *
+ * Node applies the linked source maps the graph is emitted with, so a stack names the source files.
  */
-export async function prepareDevServerGraphEntry(entryPath: string): Promise<void> {
+export async function prepareDevServerGraph(
+	entry: string,
+	options: Partial<Pick<DevServerGraphOptions, 'restart'>> = {},
+): Promise<PreparedDevServerGraph> {
+	const startedAt = Date.now();
 	process.setSourceMapsEnabled(true);
 	const sourceConfig = resolveCliConfig();
 	const cacheDir = configGraphCacheDir(path.dirname(sourceConfig));
 	removeStaleConfigGraphs(cacheDir);
 	const configGraphDir = path.join(cacheDir, `${process.pid}-${randomUUID()}`);
 	let graphDir: string | undefined;
-	onProcessEnd(() => {
+	const remove = () => {
 		for (const dir of [configGraphDir, graphDir]) if (dir && fileSystem.exists(dir)) fileSystem.remove(dir);
-	});
-	const appConfig = await loadConfigGraph(sourceConfig, configGraphDir, 'activation');
-	const graphRoot = path.join(appConfig.absolutePaths.workDir, DEV_SERVER_GRAPH_DIR);
-	removeStaleConfigGraphs(graphRoot);
-	graphDir = path.join(graphRoot, `${process.pid}-${randomUUID()}`);
-	fileSystem.ensureDir(graphDir);
-	const runtime = requireAppRuntime(appConfig);
-	runtime.serverGraph = { dir: graphDir, sourceConfig };
-	await setupAppRuntimePlugins({ appConfig });
-	const graph = new DevServerGraph(appConfig, {
-		outdir: graphDir,
-		serverEntryPath: path.resolve(path.cwd(), resolveEntryFile()),
-		sourceConfig,
-		restartOnChange: restartsOnServerChange(),
-	});
-	runtime.devServerGraph = graph;
-	await graph.start();
-	registerPreparedServerGraphApp(graphDir, appConfig);
-	linkServerGraphEntry(entryPath, graphDir);
+	};
+	try {
+		const appConfig = await loadConfigGraph(sourceConfig, configGraphDir, 'activation');
+		const graphRoot = path.join(appConfig.absolutePaths.workDir, DEV_SERVER_GRAPH_DIR);
+		removeStaleConfigGraphs(graphRoot);
+		graphDir = path.join(graphRoot, `${process.pid}-${randomUUID()}`);
+		fileSystem.ensureDir(graphDir);
+		const runtime = requireAppRuntime(appConfig);
+		runtime.serverGraph = { dir: graphDir, sourceConfig };
+		await setupAppRuntimePlugins({ appConfig });
+		const graph = new DevServerGraph(appConfig, {
+			outdir: graphDir,
+			serverEntryPath: entry,
+			sourceConfig,
+			restartOnChange: restartsOnServerChange(),
+			restart: options.restart ?? (() => process.exit(ECOPAGES_DEV_RESTART_EXIT_CODE)),
+			startedAt,
+		});
+		runtime.devServerGraph = graph;
+		await graph.start();
+		registerPreparedServerGraphApp(graphDir, appConfig);
+		return { appConfig, graph, remove };
+	} catch (error) {
+		remove();
+		throw error;
+	}
+}
+
+/**
+ * Prepares the dev child of `ecopages dev`: {@link prepareDevServerGraph} for the entry the CLI chose, whose graphs
+ * go when the process ends, and `entryPath` becomes the graph's `app.mjs`, as for a build.
+ */
+export async function prepareDevServerGraphEntry(entryPath: string): Promise<void> {
+	const { graph, remove } = await prepareDevServerGraph(path.resolve(path.cwd(), resolveEntryFile()));
+	onProcessEnd(remove);
+	linkServerGraphEntry(entryPath, graph.outdir);
 }

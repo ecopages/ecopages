@@ -29,7 +29,8 @@ import {
 } from '../../dev/runtime-server-started-message.ts';
 import type { ReturnParseCliArgs } from '../../utils/parse-cli-args.ts';
 import { startupTrace } from '../../diagnostics/startup-trace.ts';
-import { ECOPAGES_DEV_RESTART_EXIT_CODE, ECOPAGES_DEV_RESTART_REASON_ENV } from '../../dev/development-restart.ts';
+import type { DevServerGraph } from '../../build/server/dev-server-graph.ts';
+import { ECOPAGES_DEV_RESTART_REASON_ENV } from '../../dev/development-restart.ts';
 import { getEcopagesEnv } from '../../env.ts';
 import { resolveRuntimeBinding } from '../shared/runtime/runtime-app-bootstrap.ts';
 import { bindRuntimeServer } from '../shared/runtime/bind-runtime-server.ts';
@@ -474,9 +475,8 @@ export class EcopagesApp implements AsyncDisposable {
 		});
 		const runtime = requireAppRuntime(this.appConfig);
 		runtime.origin = binding.runtimeOrigin;
-		if (runtime.devServerGraph) {
-			runtime.devServerGraph.setRestartHandler((reason) => void this.restartDevelopmentServer(reason));
-		}
+		const graph = runtime.devServerGraph;
+		graph?.setRestartHandler((reason) => void this.restartDevelopmentServer(graph, reason));
 
 		const serverAdapter = await this.createServerAdapter({
 			runtime,
@@ -492,7 +492,7 @@ export class EcopagesApp implements AsyncDisposable {
 			runtimeAssetSetup: this.resolveRuntimeAssetSetup(),
 			requireCompleteDist: this.requireCompleteDist,
 			allowPortFallback: binding.allowPortFallback,
-			onDevelopmentRestart: this.createDevelopmentRestartHandler(),
+			onDevelopmentRestart: graph && (async (changedFile) => graph.requestRestart(`${changedFile} changed`)),
 		});
 		try {
 			await serverAdapter.initialize();
@@ -764,19 +764,21 @@ export class EcopagesApp implements AsyncDisposable {
 		return session.adapter.handleRequest(request);
 	}
 
-	private createDevelopmentRestartHandler(): (changedFile: string) => Promise<void> {
-		return async (changedFile: string) => await this.restartDevelopmentServer(`${changedFile} changed`);
-	}
-
-	/** Stops the app and exits with the code the CLI supervisor relaunches the dev child for. */
-	private async restartDevelopmentServer(reason: string): Promise<void> {
+	/**
+	 * Stops the app, then has its dev server graph restart the dev server (`DevServerGraph.restartStopped`).
+	 *
+	 * @remarks
+	 * It runs as the graph's restart handler only. The Project Watcher asks the graph for the restart, as an import of a
+	 * stale module of `app.ts`'s graph does, so a change both report, or one save reported twice, restarts once.
+	 */
+	private async restartDevelopmentServer(graph: DevServerGraph, reason: string): Promise<void> {
 		appLogger.info(`Restarting the development server (${reason})...`);
 		try {
 			await this.stop();
 		} catch (error) {
 			appLogger.error(`Failed to stop the development server before restart: ${formatRestartStopFailure(error)}`);
 		}
-		process.exit(ECOPAGES_DEV_RESTART_EXIT_CODE);
+		graph.restartStopped(reason);
 	}
 }
 

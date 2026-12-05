@@ -1,5 +1,4 @@
 export type CustomElementScriptPreloadScopeState = {
-	activeRegistry?: CustomElementRegistry;
 	preloadedScripts: Set<string>;
 	preloadFailedScripts: Set<string>;
 	inFlightImports: Map<string, Promise<void>>;

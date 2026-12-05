@@ -3,7 +3,8 @@ import type { Server as NodeHttpServer } from 'node:http';
 import { createMiddleware } from '../../middleware/create-middleware.ts';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { z } from 'zod';
-import { ECOPAGES_DEV_RESTART_EXIT_CODE } from '../../dev/development-restart.ts';
+import { DevServerGraph } from '../../build/server/dev-server-graph.ts';
+import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import type {
 	ApiMiddlewareContext,
@@ -547,32 +548,71 @@ describe('EcopagesApp startup', () => {
 	});
 });
 
+/** An app in development that runs from a dev server graph, whose `restart` records each restart. */
+function createDevelopmentTestApp(stop: () => Promise<void>) {
+	const restart = vi.fn<(reason: string) => void>();
+	const graph = new DevServerGraph({} as EcoPagesAppConfig, {
+		outdir: '/app/.eco/server-graph/test',
+		serverEntryPath: '/app/app.ts',
+		sourceConfig: '/app/eco.config.ts',
+		restart,
+		startedAt: 0,
+	});
+	let reportChange: ((changedFile: string) => Promise<void>) | undefined;
+	const { runtimeHost } = createRuntimeHost(stop);
+	const app = new EcopagesApp(
+		{
+			appConfig: {
+				baseUrl: 'http://localhost:3000',
+				appRuntime: { origin: 'http://localhost:3000', hmr: null, devServerGraph: graph },
+			} as never,
+			cliArgs: { ...cliArgs, start: false, dev: true },
+		},
+		{
+			runtimeHost,
+			createServerAdapter: async (params) => {
+				reportChange = params.onDevelopmentRestart;
+				return createServerAdapter();
+			},
+		},
+	);
+	return {
+		app,
+		restart,
+		reportChange: (changedFile: string) => {
+			assert.ok(reportChange);
+			return reportChange(changedFile);
+		},
+	};
+}
+
 describe('EcopagesApp development restart', () => {
-	it('logs nested shutdown failures and still exits for a restart', async () => {
+	it('restarts the dev server once for a change the watcher reports twice', async () => {
+		const { app, restart, reportChange } = createDevelopmentTestApp(async () => {});
+		await app.start();
+
+		await reportChange('/app/app.ts');
+		await reportChange('/app/app.ts');
+
+		await vi.waitFor(() => expect(restart).toHaveBeenCalledWith('/app/app.ts changed'));
+		expect(restart).toHaveBeenCalledOnce();
+	});
+
+	it('logs nested shutdown failures and still restarts', async () => {
 		const nestedError = new Error('nested cleanup failed');
 		const stopError = new AggregateError([nestedError, { code: 'E_RESOURCE_CLEANUP' }], 'stop failed');
-		const stop = vi.fn().mockRejectedValue(stopError);
-		let restart: ((changedFile: string) => Promise<void>) | undefined;
-		const { app } = createTestApp(async (params) => {
-			restart = params.onDevelopmentRestart;
-			return createServerAdapter();
-		}, stop);
+		const { app, restart, reportChange } = createDevelopmentTestApp(vi.fn().mockRejectedValue(stopError));
 		const logged: unknown[] = [];
 		const errorLog = vi.spyOn(appLogger, 'error').mockImplementation((...args) => {
 			logged.push(...args);
 			return appLogger;
 		});
-		const processExit = vi.spyOn(process, 'exit').mockImplementation((code?: string | number | null) => {
-			throw new Error(`process.exit:${code}`);
-		});
 
 		try {
 			await app.start();
-			assert.ok(restart);
-			await assert.rejects(
-				restart('/src/lib/posts.ts'),
-				new RegExp(`process\\.exit:${ECOPAGES_DEV_RESTART_EXIT_CODE}`),
-			);
+			await reportChange('/src/lib/posts.ts');
+
+			await vi.waitFor(() => expect(restart).toHaveBeenCalledWith('/src/lib/posts.ts changed'));
 			expect(
 				logged.some(
 					(argument) =>
@@ -582,41 +622,30 @@ describe('EcopagesApp development restart', () => {
 						argument.includes('{"code":"E_RESOURCE_CLEANUP"}'),
 				),
 			).toBe(true);
-			expect(processExit).toHaveBeenCalledWith(ECOPAGES_DEV_RESTART_EXIT_CODE);
 		} finally {
 			errorLog.mockRestore();
-			processExit.mockRestore();
 		}
 	});
 
 	it('logs the cause chain of a wrapped shutdown error', async () => {
 		const rootCause = new Error('worker pool did not exit');
-		const stop = vi.fn().mockRejectedValue(new Error('integration teardown failed', { cause: rootCause }));
-		let restart: ((changedFile: string) => Promise<void>) | undefined;
-		const { app } = createTestApp(async (params) => {
-			restart = params.onDevelopmentRestart;
-			return createServerAdapter();
-		}, stop);
+		const { app, restart, reportChange } = createDevelopmentTestApp(
+			vi.fn().mockRejectedValue(new Error('integration teardown failed', { cause: rootCause })),
+		);
 		const logged: string[] = [];
 		const errorLog = vi.spyOn(appLogger, 'error').mockImplementation((...args) => {
 			logged.push(...args.filter((argument): argument is string => typeof argument === 'string'));
 			return appLogger;
 		});
-		const processExit = vi.spyOn(process, 'exit').mockImplementation((code?: string | number | null) => {
-			throw new Error(`process.exit:${code}`);
-		});
 
 		try {
 			await app.start();
-			assert.ok(restart);
-			await assert.rejects(
-				restart('/src/lib/posts.ts'),
-				new RegExp(`process\\.exit:${ECOPAGES_DEV_RESTART_EXIT_CODE}`),
-			);
+			await reportChange('/src/lib/posts.ts');
+
+			await vi.waitFor(() => expect(restart).toHaveBeenCalledOnce());
 			expect(logged.some((message) => message.includes(`Caused by: ${rootCause.stack}`))).toBe(true);
 		} finally {
 			errorLog.mockRestore();
-			processExit.mockRestore();
 		}
 	});
 });

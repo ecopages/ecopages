@@ -16,7 +16,6 @@ import {
 import { recordEjsxHmrOwnership, withEjsxHmrOwnershipScope } from './ecopages-jsx-hmr-ownership.ts';
 import { EcopagesJsxRadiantSsrPolicy } from './ecopages-jsx-radiant-ssr-policy.ts';
 import { CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES } from '@ecopages/core/integration';
-import { createSharedServerModuleImporter } from '@ecopages/core/integration';
 import type { EcopagesJsxRendererConfig } from './ecopages-jsx.types.ts';
 import { ECOPAGES_JSX_PLUGIN_NAME } from './ecopages-jsx.constants.ts';
 
@@ -47,7 +46,6 @@ export function createEcopagesJsxRendererHookFactory(
 					cacheScope: CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES.ecopagesJsx,
 					integrationName: ECOPAGES_JSX_PLUGIN_NAME,
 					logLabel: 'ecopages-jsx',
-					importServerModule: createSharedServerModuleImporter(appConfig),
 				})
 			: undefined;
 

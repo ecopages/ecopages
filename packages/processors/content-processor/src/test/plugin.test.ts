@@ -195,7 +195,6 @@ order: 1
 
 		expect(plugin.collectionModules.docs).toBe(path.join(outdir, entriesOutput));
 		expect(plugin.collectionServerModules.docs).toBe(path.join(outdir, serverOutput));
-		expect(plugin.collectionServerCompiledModules.docs).toBe(path.join(outdir, serverOutput));
 		expect(fileSystem.exists(path.join(workDir, GENERATED_BASE_PATHS.cache, plugin.name, 'docs.ts'))).toBe(false);
 	});
 
@@ -222,7 +221,7 @@ order: 1
 		);
 	});
 
-	test('co-located helper edits invalidate the compiled collection without rewriting entry modules', async () => {
+	test('co-located helper edits do not rewrite generated collection modules', async () => {
 		const rootDir = createTempRoot('ecopages-content-processor-colocated-');
 		tempRoots.push(rootDir);
 
@@ -269,7 +268,6 @@ order: 1
 		const entriesBefore = fileSystem.readFileSync(cacheFile);
 		const serverBefore = fileSystem.readFileSync(serverCacheFile);
 		const typesBefore = fileSystem.readFileSync(typesFile);
-		plugin.collectionServerCompiledModules.docs = '/tmp/stale-docs-server-collection.mjs';
 
 		fileSystem.write(helperPath, 'export const surveyId = "updated";\n');
 
@@ -279,7 +277,6 @@ order: 1
 		expect(fileSystem.readFileSync(cacheFile)).toBe(entriesBefore);
 		expect(fileSystem.readFileSync(serverCacheFile)).toBe(serverBefore);
 		expect(fileSystem.readFileSync(typesFile)).toBe(typesBefore);
-		expect(plugin.collectionServerCompiledModules.docs).toBeUndefined();
 	});
 
 	test('body-only MDX edits do not rewrite generated collection modules', async () => {
@@ -327,7 +324,6 @@ order: 1
 		const entriesBefore = fileSystem.readFileSync(cacheFile);
 		const serverBefore = fileSystem.readFileSync(serverCacheFile);
 		const typesBefore = fileSystem.readFileSync(typesFile);
-		plugin.collectionServerCompiledModules.docs = '/tmp/stale-docs-server-collection.mjs';
 
 		fileSystem.write(
 			introPath,
@@ -346,29 +342,6 @@ order: 1
 		expect(fileSystem.readFileSync(cacheFile)).toBe(entriesBefore);
 		expect(fileSystem.readFileSync(serverCacheFile)).toBe(serverBefore);
 		expect(fileSystem.readFileSync(typesFile)).toBe(typesBefore);
-		expect(plugin.collectionServerCompiledModules.docs).toBeUndefined();
-	});
-
-	test('setup generates virtual modules without compiling the collection artifact', async () => {
-		const rootDir = createTempRoot('ecopages-content-processor-lazy-artifact-');
-		tempRoots.push(rootDir);
-		const contentDir = path.join(rootDir, 'src', 'content', 'docs');
-		fileSystem.ensureDir(contentDir);
-		fileSystem.write(
-			path.join(contentDir, 'intro.mdx'),
-			'---\ntitle: Intro\ndescription: Test\norder: 1\n---\n# Intro\n',
-		);
-
-		const plugin = createContentProcessorPlugin({ docs: { contentDir: 'content/docs' } });
-		const appConfig = await finalizeEcoPagesConfig({
-			rootDir,
-			baseUrl: 'http://localhost:3000',
-			processors: [plugin],
-		});
-
-		await setupContentProcessor(plugin, appConfig);
-
-		expect(plugin.collectionServerCompiledModules.docs).toBeUndefined();
 	});
 
 	test('frontmatter edits rewrite the entries module but not the server barrel', async () => {
@@ -544,77 +517,7 @@ order: 2
 		});
 	});
 
-	test('rebuilds the compiled collection once server source changes, without an invalidation hook', async () => {
-		const rootDir = createTempRoot('ecopages-content-server-generation-');
-		tempRoots.push(rootDir);
-
-		const contentDir = path.join(rootDir, 'src', 'content', 'docs');
-		fileSystem.ensureDir(contentDir);
-		fileSystem.write(
-			path.join(contentDir, 'intro.mdx'),
-			'---\ntitle: Intro\ndescription: Test\norder: 1\n---\n# Intro\n',
-		);
-
-		const plugin = createContentProcessorPlugin({ docs: { contentDir: 'content/docs' } });
-		const appConfig = await finalizeEcoPagesConfig({
-			rootDir,
-			baseUrl: 'http://localhost:3000',
-			processors: [plugin],
-		});
-		const compiledOutputs: string[] = [];
-		const adapter: BuildAdapter = {
-			async build(options) {
-				const entry = Object.values(options.entrypoints)[0] as string;
-				const output = path.join(rootDir, `compiled-${compiledOutputs.length}.mjs`);
-				compiledOutputs.push(output);
-				return {
-					success: true,
-					outputs: [{ path: output }],
-					warnings: [],
-					dependencyGraph: { entrypoints: {} },
-					entryOutputs: { [entry]: output },
-					outputGraph: {},
-				};
-			},
-			resolve: (specifier) => specifier,
-		};
-		appConfig.appRuntime!.buildAdapter = adapter;
-		appConfig.appRuntime!.buildQueue = new BuildQueue(adapter);
-		await setupContentProcessor(plugin, appConfig);
-		const resolvers: Array<{ filter: RegExp; callback: (args: { path: string }) => unknown }> = [];
-		await plugin
-			.plugins()
-			.find((candidate) => candidate.environments?.includes('server'))
-			?.setup({
-				onResolve(options, callback) {
-					resolvers.push({
-						filter: options.filter,
-						callback: callback as (args: { path: string }) => unknown,
-					});
-				},
-				onLoad() {},
-				module() {},
-				transform() {},
-				onEnd() {},
-				addWatchFile() {},
-				resolve: async () => undefined,
-			} as EcoBuildPluginBuilder);
-		const resolveServerModule = () =>
-			resolvers
-				.find(({ filter }) => filter.test('ecopages:content/docs/server'))
-				?.callback({ path: 'ecopages:content/docs/server' });
-
-		expect(await resolveServerModule()).toEqual({ path: compiledOutputs[0], external: true });
-		expect(await resolveServerModule()).toEqual({ path: compiledOutputs[0], external: true });
-		expect(compiledOutputs).toHaveLength(1);
-
-		appConfig.appRuntime!.moduleLoader.invalidateDevelopmentGraph();
-
-		expect(await resolveServerModule()).toEqual({ path: compiledOutputs[1], external: true });
-		expect(compiledOutputs).toHaveLength(2);
-	});
-
-	test('inlines the generated /server module in a dev process whose server modules come from a server graph', async () => {
+	test('resolves /server to the generated server module, which the server graph builds without a separate compile', async () => {
 		const rootDir = createTempRoot('ecopages-content-dev-server-graph-');
 		tempRoots.push(rootDir);
 		const contentDir = path.join(rootDir, 'src', 'content', 'docs');
@@ -639,10 +542,6 @@ order: 2
 		};
 		appConfig.appRuntime!.buildAdapter = adapter;
 		appConfig.appRuntime!.buildQueue = new BuildQueue(adapter);
-		appConfig.appRuntime!.serverGraph = {
-			dir: path.join(rootDir, '.eco/server-graph/1'),
-			sourceConfig: path.join(rootDir, 'eco.config.ts'),
-		};
 		await setupContentProcessor(plugin, appConfig);
 		const resolvers: Array<{ filter: RegExp; callback: (args: { path: string }) => unknown }> = [];
 		await plugin
@@ -671,7 +570,7 @@ order: 2
 		expect(compiled).not.toHaveBeenCalled();
 	});
 
-	test('resolves /component per graph: compiled server module on the server, browser loader in the Page Browser Graph', async () => {
+	test('resolves /component per graph: generated server module on the server, browser loader in the Page Browser Graph', async () => {
 		const rootDir = createTempRoot('ecopages-content-component-graphs-');
 		tempRoots.push(rootDir);
 
@@ -688,23 +587,6 @@ order: 2
 			baseUrl: 'http://localhost:3000',
 			processors: [plugin],
 		});
-		const compiledOutput = path.join(rootDir, 'compiled.mjs');
-		const adapter: BuildAdapter = {
-			async build(options) {
-				const entry = Object.values(options.entrypoints)[0] as string;
-				return {
-					success: true,
-					outputs: [{ path: compiledOutput }],
-					warnings: [],
-					dependencyGraph: { entrypoints: {} },
-					entryOutputs: { [entry]: compiledOutput },
-					outputGraph: {},
-				};
-			},
-			resolve: (specifier) => specifier,
-		};
-		appConfig.appRuntime!.buildAdapter = adapter;
-		appConfig.appRuntime!.buildQueue = new BuildQueue(adapter);
 		await setupContentProcessor(plugin, appConfig);
 
 		const resolveIn = async (environment: 'server' | 'browser', specifier: string) => {
@@ -730,8 +612,7 @@ order: 2
 		const cacheDir = path.join(appConfig.absolutePaths.workDir, GENERATED_BASE_PATHS.cache, plugin.name);
 
 		expect(await resolveIn('server', 'ecopages:content/docs/component')).toEqual({
-			path: compiledOutput,
-			external: true,
+			path: path.join(cacheDir, 'docs.server.ts'),
 		});
 		expect(await resolveIn('browser', 'ecopages:content/docs/component')).toEqual({
 			path: path.join(cacheDir, 'docs.browser.ts'),
@@ -867,29 +748,5 @@ order: ${index}
 		await applyWatchChanges(watchConfig, { changed: [draftPath] });
 
 		expect(fileSystem.readFileSync(cacheFile)).toContain('draft');
-	});
-
-	test('edits that change frontmatter and body invalidate the compiled collection', async () => {
-		const rootDir = createTempRoot('ecopages-content-processor-both-');
-		tempRoots.push(rootDir);
-
-		const contentDir = path.join(rootDir, 'src', 'content', 'docs');
-		const introPath = path.join(contentDir, 'intro.mdx');
-		fileSystem.ensureDir(contentDir);
-		fileSystem.write(introPath, '---\ntitle: Intro\ndescription: Welcome\norder: 1\n---\n# Intro\n');
-
-		const plugin = createContentProcessorPlugin({ docs: { contentDir: 'content/docs' } });
-		const appConfig = await finalizeEcoPagesConfig({
-			rootDir,
-			baseUrl: 'http://localhost:3000',
-			processors: [plugin],
-		});
-		await setupContentProcessor(plugin, appConfig);
-		plugin.collectionServerCompiledModules.docs = '/tmp/stale-docs-server-collection.mjs';
-
-		fileSystem.write(introPath, '---\ntitle: Intro Updated\ndescription: Welcome\norder: 1\n---\n# New body\n');
-		await applyWatchChanges(plugin.getWatchConfig(), { changed: [introPath] });
-
-		expect(plugin.collectionServerCompiledModules.docs).toBeUndefined();
 	});
 });

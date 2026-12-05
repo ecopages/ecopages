@@ -34,7 +34,7 @@ Parsing uses `html/html-source-parser.ts`, a positional parser that exposes sour
 
 An `.html` file is not a JavaScript module, so it never enters a Rolldown graph.
 
-- **Development.** `PageModuleImportService.loadModule()` asks the owning Integration (`findIntegrationForFile()`) for `compilePageModule()`. `HtmlPagesPlugin` compiles files under the pages directory and the `html.html` template and throws for any other `.html` file.
+- **Development.** `AppModuleLoader.importModule()` asks the owning Integration (`findIntegrationForFile()`) for `compilePageModule()`. `HtmlPagesPlugin` compiles files under the pages directory and the `html.html` template and throws for any other `.html` file.
 - **Build.** `ecopages build` compiles each HTML Page, writes it through `serializeCompiledPageModule()` as a `-html.json` record and maps it in `server-modules.json` ([Build pipeline](/dev/build-pipeline)). `ecopages start` restores it with `reviveCompiledPageModule()` and never compiles. The Html shell is recorded the same way, so production uses the built-in shell only when the map has no entry for one.
 - **Routes.** Route discovery rejects a `[param]` filename whose owner sets `acceptsParams` to `false`, since an HTML Page has no `paths`.
 

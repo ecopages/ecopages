@@ -1,6 +1,5 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
-import { HttpError } from '@ecopages/core/errors';
 
 const createdWorkers: Array<
 	EventEmitter & { postMessage: ReturnType<typeof vi.fn>; terminate: ReturnType<typeof vi.fn> }
@@ -202,7 +201,8 @@ describe('LitStaticRenderWorkerClient', () => {
 		});
 
 		const error = await renderPromise.catch((caught: unknown) => caught);
-		expect(HttpError.isHttpError(error)).toBe(true);
+		const { HttpError } = await import('@ecopages/core/errors');
+		expect(error instanceof HttpError).toBe(true);
 		expect(error).toMatchObject({
 			status: 404,
 			message: 'No such post',

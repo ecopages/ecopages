@@ -46,15 +46,8 @@ function createScopedModuleUrl(moduleUrl: string, token: string): string {
 
 async function createAppConfig(rootDir: string): Promise<FinalizedAppConfig> {
 	const appModuleLoader = {
-		async importModule<T = unknown>(options: { filePath: string }): Promise<T> {
-			const moduleUrl = path.toFileUrl(options.filePath).href;
-			return (await import(moduleUrl)) as T;
-		},
-		invalidateDevelopmentGraph(): void {
-			return;
-		},
-		getDevelopmentGeneration(): number {
-			return 0;
+		async importModule<T = unknown>(filePath: string): Promise<T> {
+			return (await import(path.toFileUrl(filePath).href)) as T;
 		},
 	} satisfies AppRuntime['moduleLoader'];
 

@@ -158,22 +158,12 @@ export function resolveDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string
 	return path.toFileUrl(path.resolve(path.cwd(), url.slice('file:'.length))).href;
 }
 
-const REGISTRY_KEY = Symbol.for('commerce.drizzle-database');
+/** The catalog database opened for each URL, so a process opens and seeds each one once. */
+const registry = new Map<string, Promise<CatalogDatabase>>();
 
-type RegistryHolder = { [REGISTRY_KEY]?: Map<string, Promise<CatalogDatabase>> };
-
-/**
- * Returns the app's catalog database, opened once per process.
- *
- * @remarks
- * The registry lives on `globalThis` because `ecopages dev` builds each Page and Endpoint module with its own
- * copy of the app modules it imports, so this module is evaluated once per route (measured: four evaluations
- * for four routes); `ecopages start` evaluates it once. Sharing the registry keeps one client and one seeding
- * run per database in both.
- */
+/** Returns the app's catalog database, opened once per process. */
 export function getCatalogDb(env: NodeJS.ProcessEnv = process.env): Promise<CatalogDb> {
 	const url = resolveDatabaseUrl(env);
-	const registry = ((globalThis as RegistryHolder)[REGISTRY_KEY] ??= new Map<string, Promise<CatalogDatabase>>());
 	let pending = registry.get(url);
 	if (!pending) {
 		pending = openCatalogDatabase({

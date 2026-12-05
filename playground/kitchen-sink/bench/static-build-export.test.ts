@@ -134,7 +134,7 @@ describe('kitchen-sink static export from the server-modules map', () => {
 		onTestFinished(restoreDefaultLedger);
 
 		const graphConfig = await loadStaticBuildBenchConfigWithScope(EXPORT_SCOPE);
-		resetBenchBuildState(graphConfig);
+		resetBenchBuildState();
 		fileSystem.remove(graphConfig.absolutePaths.distDir);
 		resetRolldownBuildInvocationCounts();
 		await runStaticSiteGeneration(graphConfig, { force: true });

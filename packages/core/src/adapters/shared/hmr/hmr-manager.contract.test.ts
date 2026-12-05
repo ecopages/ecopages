@@ -7,7 +7,6 @@ import { requireBuildQueue } from '../../../build/runtime/build-queue.ts';
 import { DEV_TRANSFORM_URL_PREFIX } from '../../../dev/transform-server/dev-transform-url.ts';
 import { requireAppRuntime } from '../../../utils/app-runtime.ts';
 import { finalizeEcoPagesConfig } from '../../../config/assembly/finalize-config.ts';
-import { resolveInternalExecutionDir } from '../../../utils/resolve-work-dir.ts';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import type { ClientBridgeEvent } from '../../../types/contracts.ts';
 import { createTempRoot, startHmrManager, writeSourceFile } from './hmr-manager.test-helpers.ts';
@@ -279,38 +278,18 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 		const rootDir = createTempRoot('ecopages-hmr-contract-no-second-invalidation');
 		const entrypointPath = writeSourceFile(rootDir, 'src/pages/react-content.tsx', PAGE_SOURCE);
 		const config = await finalizeEcoPagesConfig({ rootDir });
-		const appModuleLoader = {
-			importModule: vi.fn(async () => ({})),
-			invalidateDevelopmentGraph: vi.fn(),
-			getDevelopmentGeneration: () => 0,
-		};
-		requireAppRuntime(config).moduleLoader = appModuleLoader as never;
+		const importModule = vi.fn(async () => ({}));
+		const markDirty = vi.fn();
+		requireAppRuntime(config).moduleLoader = { importModule } as never;
+		requireAppRuntime(config).devServerGraph = { markDirty } as never;
 		const { manager } = await create(config, 1);
 		manager.setEnabled(true);
 
 		await manager.registerEntrypoint(entrypointPath);
 		await manager.handleFileChanges([entrypointPath]);
 
-		assert.equal(appModuleLoader.invalidateDevelopmentGraph.mock.calls.length, 0);
-		assert.equal(appModuleLoader.importModule.mock.calls.length, 0);
-	});
-
-	test('keeps internal browser and server-module outputs out of distDir', async () => {
-		const rootDir = createTempRoot('ecopages-hmr-contract-internal-paths');
-		const config = await finalizeEcoPagesConfig({ rootDir });
-		const importModule = vi
-			.spyOn(requireAppRuntime(config).moduleLoader, 'importModule')
-			.mockImplementation(async () => ({}) as never);
-		const { manager } = await create(config);
-
-		await manager
-			.getDefaultContext()
-			.importServerModule(path.join(config.absolutePaths.srcDir, 'pages', 'index.tsx'));
-
-		assert.equal(
-			importModule.mock.calls[0]?.[0]?.outdir,
-			path.join(resolveInternalExecutionDir(config), '.server-modules'),
-		);
+		assert.equal(markDirty.mock.calls.length, 0);
+		assert.equal(importModule.mock.calls.length, 0);
 	});
 
 	test('registers script-change handlers on the session and clears runtime.hmr on stop', async () => {

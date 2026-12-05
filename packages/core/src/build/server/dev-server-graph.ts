@@ -37,6 +37,16 @@ export type DevServerGraphOptions = {
 	sourceConfig: string;
 	/** Whether every change that marks a module stale restarts the dev child, as `ecopages dev:watch` does. */
 	restartOnChange?: boolean;
+	/**
+	 * Restarts the dev server once its app stopped for a change it cannot apply: the dev child of `ecopages dev`
+	 * exits for the CLI supervisor to relaunch it, and `startDevServer` starts again in its process.
+	 */
+	restart: (reason: string) => void;
+	/**
+	 * When the dev server began reading the app's sources, in epoch milliseconds: the config, `app.ts` and the files
+	 * they import may have been read before an edit saved after this time.
+	 */
+	startedAt: number;
 };
 
 /**
@@ -111,6 +121,10 @@ export class DevServerGraph {
 
 	get outdir(): string {
 		return this.options.outdir;
+	}
+
+	get startedAt(): number {
+		return this.options.startedAt;
 	}
 
 	private get sharedModulesFile(): string {
@@ -264,8 +278,11 @@ export class DevServerGraph {
 		throw this.restartError(reason);
 	}
 
-	/** Asks for one restart; later reasons are dropped, since the child exits once. */
-	private requestRestart(reason: string): void {
+	/**
+	 * Asks for one restart; later reasons are dropped, since a graph restarts the dev server once: the dev child exits,
+	 * and `startDevServer` starts again from a new graph. Every import answers 503 meanwhile.
+	 */
+	requestRestart(reason: string): void {
 		if (this.restarting !== undefined) return;
 		this.restarting = reason;
 		this.onRestart?.(reason);
@@ -275,12 +292,19 @@ export class DevServerGraph {
 	 * Sets how the dev child restarts, once the app's dev session runs.
 	 *
 	 * @remarks
-	 * A restart asked for before that runs `handler` at once, so a request that was answered 503 is followed by the
-	 * restart.
+	 * A restart asked for before the first handler was set runs `handler` at once, so a request that was answered 503
+	 * is followed by the restart. A restart a handler already ran is not run again: an app stopped for it starts a new
+	 * session, which sets its handler again, when it is fetched before the dev server restarted.
 	 */
 	setRestartHandler(handler: (reason: string) => void): void {
+		const pending = this.onRestart === undefined ? this.restarting : undefined;
 		this.onRestart = handler;
-		if (this.restarting !== undefined) handler(this.restarting);
+		if (pending !== undefined) handler(pending);
+	}
+
+	/** Restarts the dev server after its app stopped for `reason` ({@link DevServerGraphOptions.restart}). */
+	restartStopped(reason: string): void {
+		this.options.restart(reason);
 	}
 
 	private restartError(reason: string): HttpError {

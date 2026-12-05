@@ -21,10 +21,10 @@ export type DiscoveredDependencies = {
 };
 
 const discoveries = new WeakMap<ComponentIdentity, DiscoveredDependencies>();
-const INFERRED_STYLESHEETS = Symbol.for('ecopages.identity.inferredStylesheets');
-const PLAIN_MODULE_STYLESHEETS = Symbol.for('ecopages.identity.plainModuleStylesheets');
-const PACKAGE_STYLESHEETS = Symbol.for('ecopages.identity.packageStylesheets');
-const DISCOVERED_WATCH_FILES = Symbol.for('ecopages.identity.watchFiles');
+const INFERRED_STYLESHEETS = Symbol('ecopages.identity.inferredStylesheets');
+const PLAIN_MODULE_STYLESHEETS = Symbol('ecopages.identity.plainModuleStylesheets');
+const PACKAGE_STYLESHEETS = Symbol('ecopages.identity.packageStylesheets');
+const DISCOVERED_WATCH_FILES = Symbol('ecopages.identity.watchFiles');
 
 type IdentityDiscoveryRecord = {
 	[INFERRED_STYLESHEETS]?: readonly string[];

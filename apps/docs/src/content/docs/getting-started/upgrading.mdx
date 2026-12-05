@@ -46,9 +46,19 @@ order: 4
 - **A Browser Script's CSS Module must be delivered by every Page that loads the script.** The production build fails when a script imports a CSS Module that a Page loading it does not deliver, even when another Page does; on 0.10 that Page got the class names without the styles. Import the CSS Module from a Component of each such Page as well, or declare it in that Page's `dependencies.stylesheets`.
 - **The React client-graph boundary no longer reads `pkg{Name}` declarations.** A server-only import the browser render reaches fails the build, naming it; move that import out of the code the browser renders, or behind a server-only module (`*.server.ts`).
 
+## Development
+
+- **`app.ts` no longer runs in development on its own.** `bun run app.ts --dev`, or `createApp()` under `--dev`, fails and names `ecopages dev` and `startDevServer()`, since the dev server graph is what builds the server modules. Run `ecopages dev`; a host that embeds the dev server, such as a desktop shell or a test harness, calls `startDevServer()` from `@ecopages/core/dev-server` ([Server API](/docs/server/server-api#running-the-dev-server-in-your-own-process)). Replace a `bun --watch run app.ts --dev` script with `ecopages dev:watch`.
+- **`HttpError.isHttpError()` and `HttpError.responseFor()` are removed.** Every server module shares one core, so test `error instanceof HttpError` and answer with `error.toResponse()`.
+
 ## Integration and Processor APIs
 
 These affect custom Integrations, Processors and HMR managers only.
+
+- **The app module loader takes a path.** `appModuleLoader.importModule(filePath)` replaces the options object, and `getDevelopmentGeneration()` and `invalidateDevelopmentGraph()` are removed: the dev server graph rebuilds the server modules an edit made stale, a Processor's generated modules included, so a Processor that compared the generation drops the check. `RouteModuleLoadOptions` is removed, and `loadPageModule(file)` takes no options.
+- **`buildServerModule()` and `recordCollectionBuild()` are removed from `@ecopages/core/build`.** A Processor's server modules are modules of the server graph: resolve them from its build plugins, and name them in `listProductionServerModuleEntries()` for production.
+- **`createSharedServerModuleImporter` and `createCustomElementServerModuleImporter` are removed from `@ecopages/core/integration`, and `createSsrScriptPreloader()` no longer takes `importServerModule`.** Core imports every `ssr: true` script through the app module loader; drop the option.
+- **The request pipeline metrics no longer count builds.** The `x-ecopages-pipeline-metrics` snapshot drops `pageModuleBuilds`, `pageModuleCacheHits`, `routeModuleCacheHits`, `routeModuleArtifacts` and `collectionBuilds`; `pageModuleLoads`, `hostLoaderLoads`, `mdxTransforms` and the render phases stay.
 
 - **Removed:** `AssetFactory.createContentScript`, `createInlineContentScript`, the content-script processor and bundling of `InlineContentScriptAsset`. Use `AssetFactory.createInlineScript` for inline code, and a file script for code that needs bundling.
 - **`IHmrManager.rewriteModuleImports` is removed.** Resolve each import with `resolveModuleUrl(specifier, importerPath)`.

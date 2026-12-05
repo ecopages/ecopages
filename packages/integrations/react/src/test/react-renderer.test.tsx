@@ -18,7 +18,7 @@ import type {
 	IntegrationRendererRenderOptions,
 	PageBrowserGraphResult,
 } from '@ecopages/core/integration';
-import { type PageClientPlan, type RouteModuleLoadOptions } from '@ecopages/core/integration';
+import { type PageClientPlan } from '@ecopages/core/integration';
 import type { ProcessedAsset } from '@ecopages/core/integration';
 import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/client';
 import { createDeferredIntegrationPlugin, createTestAppConfig } from '@ecopages/testing';
@@ -165,7 +165,7 @@ class TestReactRenderer extends ReactRenderer {
 		return this.reactRuntimeModulesOverride ?? super.resolveReactRuntimeModules();
 	}
 
-	protected override async importPageFile(file: string, _options?: RouteModuleLoadOptions): Promise<EcoPageFile> {
+	protected override async importPageFile(file: string): Promise<EcoPageFile> {
 		if (this.importedPageFileOverride) {
 			return this.importedPageFileOverride;
 		}

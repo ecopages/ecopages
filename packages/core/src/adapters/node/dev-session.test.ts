@@ -75,9 +75,15 @@ describe('DevSession.start', () => {
 		lifecycle.events.length = 0;
 	});
 
-	it('sets up the Integrations, then subscribes to the filesystem while the vendor graph builds and processes an edit that lands during the build', async () => {
+	it("sets up the Integrations, then subscribes to the filesystem from the dev server graph's start while the vendor graph builds, and processes an edit that lands during the build", async () => {
 		const fake = installFakeFileSystemWatch();
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
+		const graphStartedAt = performance.timeOrigin + performance.now();
+		requireAppRuntime(appConfig).devServerGraph = {
+			startedAt: graphStartedAt,
+			restartsOn: () => false,
+			markDirty: vi.fn(),
+		} as never;
 		const session = await createSession(appConfig);
 		let started = false;
 		const start = session.start().then(() => {
@@ -89,7 +95,7 @@ describe('DevSession.start', () => {
 			expect(fake.watch).toHaveBeenCalledOnce();
 		});
 		expect(started).toBe(false);
-		expect(fake.watch.mock.calls[0]?.[1]).toMatchObject({ modifiedSince: performance.timeOrigin });
+		expect(fake.watch.mock.calls[0]?.[1]).toMatchObject({ modifiedSince: graphStartedAt });
 
 		const editedFile = path.join(appConfig.absolutePaths.pagesDir, 'about.tsx');
 		await fake.emit('change', editedFile);

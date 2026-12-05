@@ -650,10 +650,9 @@ describe('LitRenderer', () => {
 			const appConfig = await createTestAppConfig({
 				integrations: [createStringMarkupIntegration(), new LitPlugin()],
 			});
-			const importModule = vi.fn(async (_options: { filePath: string }) => ({}));
+			const importModule = vi.fn(async (_filePath: string) => ({}));
 			appConfig.appRuntime!.moduleLoader = {
-				...appConfig.appRuntime!.moduleLoader,
-				importModule: async <T = unknown>(options: { filePath: string }) => (await importModule(options)) as T,
+				importModule: async <T = unknown>(filePath: string) => (await importModule(filePath)) as T,
 			};
 			const processDependencies = vi.fn(async () => []);
 			const component = eco.component<object, string>({
@@ -673,9 +672,7 @@ describe('LitRenderer', () => {
 
 			const result = await renderer.renderComponent({ component, props: {} });
 
-			expect(importModule).toHaveBeenCalledWith(
-				expect.objectContaining({ filePath: expect.stringContaining('counter.script.ts') }),
-			);
+			expect(importModule).toHaveBeenCalledWith(expect.stringContaining('counter.script.ts'));
 			expect(processDependencies).not.toHaveBeenCalled();
 			expect(result.html).toContain('<div>preload</div>');
 		});

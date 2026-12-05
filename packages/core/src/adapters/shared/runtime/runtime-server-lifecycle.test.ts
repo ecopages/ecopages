@@ -18,6 +18,7 @@ import { defineIntegration } from '../../../plugins/define-integration.ts';
 import { StringMarkupRenderer } from '../../../route-renderer/orchestration/string-markup-renderer.ts';
 import type { IntegrationRendererRenderOptions } from '../../../types/contracts.ts';
 import { MemoryCacheStore } from '../../../page-cache/memory-cache-store.ts';
+import { attachDevServerGraph } from '../../../build/server/dev-server-graph.test-helpers.ts';
 
 test('a failed cleanup step still tears down Integrations and allows setup again', async () => {
 	const events: string[] = [];
@@ -329,6 +330,7 @@ test('A regeneration in progress when the app stops', async () => {
 		integrations: [new GatedIntegration()],
 		cache: { enabled: true, store },
 	});
+	await attachDevServerGraph(appConfig);
 	const runtimeHost: RuntimeHost = {
 		start: vi.fn().mockResolvedValue({} as NodeHttpServer),
 		stop: vi.fn().mockResolvedValue(undefined),

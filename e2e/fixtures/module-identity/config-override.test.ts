@@ -449,38 +449,41 @@ describe('a programmatic host outside the ecopages CLI', () => {
 	});
 
 	it.each(runtimes)(
-		'serves an app built from createApp({ userConfig }), on %s',
+		'serves the app a host starts with startDevServer(), on %s',
 		{ timeout: 90_000 },
 		async (runtime) => {
 			const appDir = copyFixtureApp(import.meta.dirname);
 			appDirs.push(appDir);
-			rmSync(path.join(appDir, 'eco.config.ts'));
 			const port = await reservePort();
 			writeFileSync(
-				path.join(appDir, 'host.ts'),
+				path.join(appDir, 'host-app.ts'),
 				[
 					"import { createApp } from '@ecopages/core/create-app';",
-					"import { kitajsPlugin } from '@ecopages/kitajs';",
 					'',
-					'const app = await createApp({',
-					`\tuserConfig: { rootDir: import.meta.dirname, baseUrl: 'http://127.0.0.1:${port}', integrations: [kitajsPlugin()] },`,
-					'});',
+					'const app = await createApp();',
 					"app.get('/host', ({ response }) => response.json({ host: true }));",
 					'await app.start();',
 					'',
 				].join('\n'),
 			);
+			writeFileSync(
+				path.join(appDir, 'host.ts'),
+				[
+					"import { startDevServer } from '@ecopages/core/dev-server';",
+					'',
+					"await startDevServer({ entry: 'host-app.ts' });",
+					'',
+				].join('\n'),
+			);
 			const command =
-				runtime === 'bun'
-					? ['bun', ['host.ts', '--dev']]
-					: [process.execPath, ['--import', tsxLoaderUrl, 'host.ts', '--dev']];
+				runtime === 'bun' ? ['bun', ['host.ts']] : [process.execPath, ['--import', tsxLoaderUrl, 'host.ts']];
 			const server = spawn(command[0] as string, command[1] as string[], {
 				cwd: appDir,
 				env: {
 					...process.env,
 					VITEST: '',
 					ECOPAGES_CLI: '',
-					NODE_ENV: 'development',
+					NODE_ENV: 'production',
 					ECOPAGES_HOSTNAME: '127.0.0.1',
 					ECOPAGES_PORT: String(port),
 				},

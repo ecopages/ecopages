@@ -82,12 +82,6 @@ export class LitPlugin extends IntegrationPlugin {
 		];
 	}
 
-	private createRenderSession(): LitStaticRenderSession {
-		return new LitStaticRenderSession({
-			getInvalidationVersion: () => this.runtime?.moduleLoader.getDevelopmentGeneration() ?? 0,
-		});
-	}
-
 	override createRenderer(base: IntegrationRendererBase): LitRenderer {
 		const Renderer =
 			this.renderer === LitRenderer ? createLitRenderer(() => this.renderSession ?? undefined) : this.renderer;
@@ -132,7 +126,7 @@ export class LitPlugin extends IntegrationPlugin {
 			throw new Error('[ecopages][lit] Lit static export requires appConfig.absolutePaths.config');
 		}
 
-		const session = this.createRenderSession();
+		const session = new LitStaticRenderSession();
 		try {
 			await session.ensureWorker({
 				configModulePath,

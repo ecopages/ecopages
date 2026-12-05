@@ -1,0 +1,18 @@
+{
+	"name": "mixed-server-dom-app",
+	"private": true,
+	"type": "module",
+	"dependencies": {
+		"@ecopages/core": "*",
+		"@ecopages/ecopages-jsx": "*",
+		"@ecopages/jsx": "*",
+		"@ecopages/kitajs": "*",
+		"@ecopages/lit": "*",
+		"@ecopages/radiant": "*",
+		"@ecopages/react": "*",
+		"@kitajs/html": "*",
+		"lit": "*",
+		"react": "*",
+		"react-dom": "*"
+	}
+}

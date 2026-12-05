@@ -120,25 +120,6 @@ describe('PageModuleLoaderService', () => {
 		).rejects.toBe(notFound);
 	});
 
-	it('should preserve duck-typed HttpError from page bundles', async () => {
-		const service = new PageModuleLoaderService(appConfig);
-		const foreignNotFound = Object.assign(new Error('Unknown docs entry'), {
-			name: 'HttpError',
-			status: 404,
-		});
-
-		await expect(
-			service.getPropsForPage({
-				getProps: {
-					context: 'build',
-					run: async () => {
-						throw foreignNotFound;
-					},
-				},
-			}),
-		).rejects.toBe(foreignNotFound);
-	});
-
 	it('should wrap unexpected props hook failures', async () => {
 		const service = new PageModuleLoaderService(appConfig);
 
@@ -368,14 +349,10 @@ describe('PageModuleLoaderService', () => {
 			appRuntime: {
 				origin: 'http://localhost:3000',
 				moduleLoader: {
-					async importModule<T = unknown>(options: unknown): Promise<T> {
-						calls.push(options);
+					async importModule<T = unknown>(filePath: string): Promise<T> {
+						calls.push(filePath);
 						return expectedModule as T;
 					},
-					invalidateDevelopmentGraph(): void {
-						return;
-					},
-					getDevelopmentGeneration: () => 0,
 				} satisfies AppModuleLoaderContract,
 			},
 		} as unknown as EcoPagesAppConfig);
@@ -383,15 +360,7 @@ describe('PageModuleLoaderService', () => {
 		const result = await service.importPageFile('/app/src/pages/index.tsx');
 
 		expect(result).toBe(expectedModule);
-		expect(calls).toEqual([
-			{
-				filePath: '/app/src/pages/index.tsx',
-				outdir: '/app/.eco/.server-modules',
-				bypassCache: undefined,
-				transpileErrorMessage: expect.any(Function),
-				noOutputMessage: expect.any(Function),
-			},
-		]);
+		expect(calls).toEqual(['/app/src/pages/index.tsx']);
 	});
 
 	it('keeps the original import failure as the cause of the import error', async () => {
@@ -404,10 +373,6 @@ describe('PageModuleLoaderService', () => {
 					async importModule(): Promise<never> {
 						throw original;
 					},
-					invalidateDevelopmentGraph(): void {
-						return;
-					},
-					getDevelopmentGeneration: () => 0,
 				} satisfies AppModuleLoaderContract,
 			},
 		} as unknown as EcoPagesAppConfig);
@@ -429,14 +394,10 @@ describe('PageModuleLoaderService', () => {
 			appRuntime: {
 				origin: 'http://localhost:3000',
 				moduleLoader: {
-					async importModule<T = unknown>(options: unknown): Promise<T> {
-						calls.push(options);
+					async importModule<T = unknown>(filePath: string): Promise<T> {
+						calls.push(filePath);
 						return expectedModule as T;
 					},
-					invalidateDevelopmentGraph(): void {
-						return;
-					},
-					getDevelopmentGeneration: () => 0,
 				} satisfies AppModuleLoaderContract,
 			},
 		} as unknown as EcoPagesAppConfig);

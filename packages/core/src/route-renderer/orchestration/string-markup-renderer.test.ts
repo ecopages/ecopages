@@ -131,7 +131,7 @@ describe('StringMarkupRenderer', () => {
 			})
 			.catch((error: unknown) => error);
 
-		expect(HttpError.isHttpError(failure)).toBe(true);
+		expect(failure instanceof HttpError).toBe(true);
 		expect((failure as HttpError).status).toBe(500);
 		expect((failure as HttpError).cause).toBe(original);
 		expect(((failure as HttpError).cause as Error).stack).toContain('Page failed to render');

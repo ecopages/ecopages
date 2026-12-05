@@ -189,7 +189,7 @@ export class ApiRequestPipeline<TRequest extends Request = Request, TServer = un
 			}
 		}
 
-		if (HttpError.isHttpError(error)) return HttpError.responseFor(error);
+		if (error instanceof HttpError) return error.toResponse();
 		appLogger.error('[ecopages] Error handling request', error);
 		return new Response('Internal Server Error', { status: 500 });
 	}

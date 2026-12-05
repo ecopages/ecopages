@@ -17,7 +17,7 @@ sources:
   - packages/core/src/utils/file-roles.ts
   - packages/core/src/assets/asset-processing-service/processors/stylesheet/stylesheet-module.ts
   - packages/core/src/build/server-bundle-deploy-manifest.ts
-  - packages/core/src/build/server/page-module-import.service.ts
+  - packages/core/src/build/server/app-module-loader.service.ts
   - packages/core/src/build/server/server-modules-manifest.ts
   - packages/core/src/assets/browser-bundle.service.ts
   - packages/core/src/assets/hashed-browser-asset.ts
@@ -151,7 +151,7 @@ The `ssr: true` scripts a declaration lists are entries of that same build: `cre
 
 The graph build itself is `buildServerGraph()`, which `ecopages dev` shares: the entries, the scan of the server entry's graph, the plugins, the View Reference views and the X1 rebuild with the modules a route reaches shared. Production wraps it with the build id, `server-modules.json`, the outside-root report and the `'browser-build'` requirement; dev builds `app.ts`'s graph with no config entry, keeps the map in memory, and adds routes later with `buildServerGraphEntries()`, as `emitMissingServerModules()` adds views ([Module loading](/dev/module-loading#development-the-dev-server-graph)). The graph records the source config whether or not it has a config entry, so `createApp({ configFile })` naming another file fails in dev as in build.
 
-In production, `PageModuleImportService.importModule()` imports from this map whenever it exists. A missing key or file throws ``No compiled server module for <source>. Run `ecopages build`.`` Every key is the source path relative to the app root, the form `identity.file` already has.
+In production, `AppModuleLoader.importModule()` imports from this map whenever it exists. A missing key or file throws ``No compiled server module for <source>. Run `ecopages build`.`` Every key is the source path relative to the app root, the form `identity.file` already has.
 
 ## Stylesheet imports
 

@@ -4,7 +4,6 @@ import { isDevEnvFilePath } from '../development-restart-watch-paths.ts';
 import { matchesAdditionalWatchPath, resolveAdditionalWatchPath } from '../../utils/additional-watch-paths.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
-import { clearAppDevelopmentRouteModuleBuildCaches } from '../../build/server/route-module-build-cache-registry.ts';
 import { clearAppPageCache, invalidateAppPageCacheBySourcePaths } from '../../page-cache/page-cache-service.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { forgetDiscoveryOwner } from '../../plugins/component-import-discovery.ts';
@@ -159,19 +158,9 @@ export class DevelopmentInvalidationService {
 		this.appConfig = appConfig;
 	}
 
-	/**
-	 * Marks the app-owned server-module graph stale and advances the development generation; in the dev server graph,
-	 * marks `files` dirty.
-	 *
-	 * @remarks
-	 * The generation lives on the app module loader. Dev caches that outlive one import, such as the compiled
-	 * collection modules and the Lit render worker, compare it instead of keeping a counter of their own.
-	 */
+	/** Marks stale the modules of the dev server graph that read one of `files`. */
 	invalidateServerModules(files: readonly string[]): void {
-		const runtime = requireAppRuntime(this.appConfig);
-		runtime.moduleLoader.invalidateDevelopmentGraph();
-		runtime.devServerGraph?.markDirty(files);
-		clearAppDevelopmentRouteModuleBuildCaches(this.appConfig);
+		requireAppRuntime(this.appConfig).devServerGraph?.markDirty(files);
 	}
 
 	/**

@@ -42,6 +42,20 @@ The `OnAppStartCallback` type is exported from `@ecopages/core/create-app`. The 
 
 Concurrent `start()` and `fetch()` calls share app initialization. `app.fetch()` does not bind a network server. `app.stop()` closes open connections, WebSocket clients included. Calling it while `start()` is still running stops the startup and leaves nothing listening; that `start()` resolves without a server, or rejects with the startup error if the step it was running fails, such as the server failing to bind. After `app.stop()`, a later `start()` or `fetch()` initializes a fresh server adapter. A `start()` or `fetch()` called while `app.stop()` is still running waits for it, and a further `app.stop()` during that wait cancels it: the `start()` resolves without a server and the `fetch()` rejects.
 
+### Running the dev server in your own process
+
+`ecopages dev` builds the server modules in development, so `app.ts` does not run in development on its own: `bun run app.ts --dev`, or `createApp()` with `--dev`, fails and names the two ways in. A host that embeds the dev server, such as a desktop shell or a test harness, starts it with `startDevServer()`:
+
+```typescript
+import { startDevServer } from '@ecopages/core/dev-server';
+
+const server = await startDevServer();
+// server.app is the app your app.ts created
+await server.close();
+```
+
+It runs what `ecopages dev` runs, in your process: it sets `NODE_ENV` to `development`, resolves `eco.config.ts` as the CLI does, runs `app.ts` (or `entry`, relative to the working directory), and returns once the entry has run, with the app it created; the entry starts it with `app.start()` as usual. An edit the running server cannot apply, such as one to the config or to a module `app.ts` imports, starts the dev server again in the same process, after which `server.app` is the new app. `close()` stops the app and removes the files the dev server wrote.
+
 ## HTTP Methods
 
 The server supports all standard HTTP methods:

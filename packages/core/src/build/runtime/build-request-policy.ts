@@ -175,7 +175,7 @@ export type BrowserBuildRequestInput = Partial<BuildOptions> & {
  * themselves. Plugins follow {@link resolveBuildPluginOrder}, so server module loading shares browser
  * attribution. Every server request
  * also gets {@link createPreserveImportMetaPlugin} for `runtimeOutdir` (or
- * `outdir`) in development, so compiled modules in `.eco/.server-modules/`
+ * `outdir`) in development, so modules of the dev server graph in `.eco/server-graph/`
  * keep reading files next to their sources. Production emit leaves app code's
  * `import.meta` on its emitted file in `dist/server/`, where `serverFiles` are
  * copied, and only `configModule` keeps naming its source.

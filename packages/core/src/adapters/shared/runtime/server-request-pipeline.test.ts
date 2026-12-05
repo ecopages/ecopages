@@ -8,6 +8,7 @@ import { injectDevClientRuntimes } from '../../../hmr/dev-client-runtime.ts';
 import type { AppRuntime } from '../../../config/assembly/app-runtime.ts';
 import { createAppRuntime } from '../../../config/assembly/app-runtime.ts';
 import { finalizeEcoPagesConfig } from '../../../config/assembly/finalize-config.ts';
+import { attachDevServerGraph } from '../../../build/server/dev-server-graph.test-helpers.ts';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import type { ApiHandler, ErrorHandler, IHmrManager, StaticRoute } from '../../../types/contracts.ts';
 import { eco } from '../../../eco/eco.ts';
@@ -271,9 +272,7 @@ test('RouteRegistry page module adapter loads page modules through integration r
 });
 
 describe('ServerRequestPipeline endpoint files', () => {
-	const helpersPath = JSON.stringify(
-		path.resolve(path.dirname(path.fromFileUrl(import.meta.url)), '../http/define-api-handler.ts'),
-	);
+	const helpersPath = JSON.stringify('@ecopages/core');
 	const textBodySchema = `{
 		'~standard': {
 			version: 1,
@@ -306,6 +305,7 @@ describe('ServerRequestPipeline endpoint files', () => {
 			fs.writeFileSync(filePath, source);
 		}
 		const appConfig = await finalizeEcoPagesConfig({ rootDir, integrations: [stringIntegration()] });
+		await attachDevServerGraph(appConfig);
 		const pipeline = new ServerRequestPipeline({ appConfig, runtime: appConfig.appRuntime!, watch: false });
 		const apiHandlers = options.apiHandlers ?? [];
 		const initialize = () =>
@@ -766,12 +766,13 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.equal((await app.fetch('/health')).status, 500);
 		assert.equal(errorHandler.mock.calls.length, 1);
 
+		const endpoint = path.join(app.rootDir, 'src', 'pages', 'health.api.ts');
 		fs.writeFileSync(
-			path.join(app.rootDir, 'src', 'pages', 'health.api.ts'),
+			endpoint,
 			`import { defineGet } from ${helpersPath};
 			export const GET = defineGet({ handler: () => new Response('fixed') });`,
 		);
-		app.appConfig.appRuntime!.moduleLoader.invalidateDevelopmentGraph();
+		app.appConfig.appRuntime!.devServerGraph!.markDirty([endpoint]);
 
 		const fixed = await app.fetch('/health');
 		assert.equal(fixed.status, 200);

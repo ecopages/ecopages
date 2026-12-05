@@ -76,10 +76,6 @@ export {
 	type SsrScriptPreloaderInit,
 } from './route-renderer/orchestration/custom-element-scripts/custom-element-script-preloader.ts';
 export {
-	createCustomElementServerModuleImporter,
-	createSharedServerModuleImporter,
-} from './route-renderer/orchestration/custom-element-scripts/custom-element-server-module-importer.ts';
-export {
 	type DocumentShellComposeChildrenContext,
 	type DocumentShellComposeChildrenResult,
 	type DocumentShellLayoutInput,
@@ -103,7 +99,6 @@ export {
 	type PageClientBrowserAssets,
 	type PageClientBuildEntry,
 	type PageClientPlan,
-	type RouteModuleLoadOptions,
 	selectHydrationIslandEntries,
 } from './route-renderer/orchestration/integration-renderer.ts';
 export { StringMarkupRenderer } from './route-renderer/orchestration/string-markup-renderer.ts';

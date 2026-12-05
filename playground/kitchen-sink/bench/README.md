@@ -23,10 +23,8 @@ fixture. All benches read from the real `src/` tree and use
 - `BrowserBundleService.bundle()` cost for the four HMR scenarios that the
   watcher actually triggers
 - Production build cost (single page and all pages, minify + treeshake)
-- **Route-module in-process cache** warm import cost (`build-speed-bench.ts`)
 - **Static production build segments** (`static-build-bench.ts`):
-  server-entry Rolldown cold, route-module Rolldown cold vs warm import,
-  `StaticSiteGenerator.run`, and full `buildStatic` cold
+  server-entry Rolldown cold, `StaticSiteGenerator.run`, and full `buildStatic` cold
 - **Node end-to-end HMR** (`hmr-e2e-bench.mts`): page edit-to-DOM and CSS-discovery edit-to-DOM latency through a real development server
 - Heavy-library scenario (page that pulls in `react-dom`, `lit`, `kitajs`,
   `mdx` and the ecopages core)
@@ -73,11 +71,11 @@ Each bench group runs under the `NODE_ENV` it measures, one process per environm
 | Environment   | Groups                                                         | Measures            |
 | ------------- | -------------------------------------------------------------- | ------------------- |
 | `development` | `hmr-bench`, `integration-bench`, `heavy-bench`, `memory-snap` | dev-server rebuilds |
-| `production`  | `build-bench`, `static-build-bench`, `build-speed-bench`       | `ecopages build`    |
+| `production`  | `build-bench`, `static-build-bench`                            | `ecopages build`    |
 
 `pnpm test:bench` runs the development process, then the production process, and merges their reports. They never share a process: `react` picks its development or production build from `NODE_ENV` on first import, so switching it mid-run would mix the two and break React renders. Scenario names must be unique across environments.
 
-The cold `buildStatic` scenarios create a fresh config, and so a fresh app runtime, for every iteration, as `ecopages build` does in a new process. The route-module compile and import scenarios use their own `dist/__bench-route-modules__` dirs, cleared once per process: under `NODE_ENV=production` the module loader imports from the server-module map a finished build leaves behind, so sharing dirs with `buildStatic` would time a cached import instead of a compile.
+The cold `buildStatic` scenarios create a fresh config, and so a fresh app runtime, for every iteration, as `ecopages build` does in a new process.
 
 Without the gate, `run.mts` exits immediately. The bench never runs in default CI, but `pnpm run typecheck` type-checks the bench sources through `bench/tsconfig.json`, so they keep up with core API changes.
 
@@ -279,11 +277,9 @@ Measured via `static-build-bench.ts` and the parity suite that compared it with 
 Scenario                                          | Notes
 --------------------------------------------------|------------------------------------------
 buildStatic cold baseline (graph off)             | Anchor for total Rolldown + wall time
-buildStatic cold unified graph (default on)       | Asserts 0 per-page route-module Rolldowns
-StaticSiteGenerator.run cold unified graph        | Asserts 0 per-page route-module Rolldowns
+buildStatic cold unified graph (default on)       | Total Rolldown invocations and wall time
+StaticSiteGenerator.run cold unified graph        | Total Rolldown invocations and wall time
 ```
-
-Primary success metric: `getPageModuleRolldownBuildInvocations() === 0` during SSG after one graph build.
 
 ### End-to-end HMR baseline (Node, kitchen-sink, 2026-10-17)
 
@@ -329,9 +325,8 @@ bench/
 - `heavy-bench.ts` — heavy-library scenario.
 - `integration-bench.ts` — one representative page per integration.
 - `memory-snap-bench.ts` — repeated rebuild stability.
-- `build-speed-bench.ts` — route-module in-process cache warm hits.
 - `static-build-bench.ts` — static production build segments (server entry,
-  route-module Rolldown, SSG, full `buildStatic`). Uses isolated
+  SSG, full `buildStatic`). Uses isolated
   `dist/__bench-static-build__` / `.eco/__bench-static-build__` dirs.
 - `static-build-export.test.ts` — the kitchen-sink export from the server-modules map, and eligibility for it.
 - `results/bench-baseline.json` — versioned baseline.

@@ -18,6 +18,7 @@ describe('@ecopages/core package exports', () => {
 				'./config/write-types',
 				'./create-app',
 				'./declarations',
+				'./dev-server',
 				'./env',
 				'./errors',
 				'./global-injector-bootstrap',
@@ -38,6 +39,19 @@ describe('@ecopages/core package exports', () => {
 		expect(integration.AssetFactory).not.toHaveProperty('createContentScript');
 		expect(integration.AssetFactory).not.toHaveProperty('createInlineContentScript');
 		expect(integration.AssetFactory).toHaveProperty('createInlineScript');
+	});
+
+	it('no longer exports the module loading of the per-route dev builds', async () => {
+		const integration = await import('./integration.ts');
+		const build = await import('./build.ts');
+		const { HttpError } = await import('./errors/http-error.ts');
+
+		expect(integration).not.toHaveProperty('createSharedServerModuleImporter');
+		expect(integration).not.toHaveProperty('createCustomElementServerModuleImporter');
+		expect(build).not.toHaveProperty('buildServerModule');
+		expect(build).not.toHaveProperty('recordCollectionBuild');
+		expect(HttpError).not.toHaveProperty('isHttpError');
+		expect(HttpError).not.toHaveProperty('responseFor');
 	});
 
 	it('exports isSameVendorGraph from the client entry for custom navigation runtimes', async () => {

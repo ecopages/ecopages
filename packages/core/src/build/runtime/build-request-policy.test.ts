@@ -103,7 +103,7 @@ test('createServerBuildRequest keeps import.meta at the source for the directory
 	const transformFor = async (input: { runtimeOutdir?: string }) => {
 		const request = createServerBuildRequest(appConfig, {
 			entrypoints: ['/app/src/pages/index.ts'],
-			outdir: '/app/.eco/.server-modules',
+			outdir: '/app/.eco/server-graph',
 			...input,
 		});
 		const plugin = request.plugins?.find(

@@ -7,7 +7,7 @@
 		"dev": "ecopages dev",
 		"build": "ecopages build",
 		"preview": "ecopages preview",
-		"watch:dev": "bun --watch run app.ts --dev"
+		"watch:dev": "ecopages dev:watch"
 	},
 	"devDependencies": {
 		"@ecopages/browser-router": "workspace:*",

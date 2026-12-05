@@ -47,7 +47,7 @@ describe('matchSegmentPath', () => {
 			matchSegmentPath('/blog/[slug]', '/blog/%E0%A4%A', 'filesystem');
 			expect.fail('expected the malformed path to be rejected');
 		} catch (error) {
-			expect(HttpError.isHttpError(error)).toBe(true);
+			expect(error instanceof HttpError).toBe(true);
 			expect(error).toMatchObject({ status: 400 });
 		}
 	});

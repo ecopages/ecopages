@@ -2,8 +2,6 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { fileSystem } from '@ecopages/file-system';
-import type { BuildOptions } from './build-adapter.ts';
 import {
 	collectBuildEntryInputPaths,
 	collectBuildOutputImports,
@@ -12,8 +10,6 @@ import {
 	resolveRequestedBuildEntries,
 } from './build-graph.ts';
 import { RolldownBuildAdapter } from './rolldown/rolldown-build-adapter.ts';
-import { RouteModuleBuildCache } from './server/route-module-build-cache.store.ts';
-import { resolveRouteModuleDependencyPaths } from './server/route-module-dependency-hasher.ts';
 import { assertBuildSucceeded } from './build-log.ts';
 
 let root: string;
@@ -43,81 +39,6 @@ test('collects only local source paths for one entry and the files its plugins d
 	);
 
 	expect(paths).toEqual([entry, helper, pluginInput]);
-});
-
-test('both cached entries miss after their shared inlined source changes', async () => {
-	const shared = path.join(root, 'shared.js');
-	writeFileSync(shared, "export const value = 'before';");
-	const entries = ['blog', 'blog-post'].map((name) => {
-		const entry = path.join(root, `${name}.js`);
-		writeFileSync(entry, "import { value } from './shared.js'; export const read = () => value;");
-		return entry;
-	});
-	const outdir = path.join(root, 'dist');
-	const buildOptions = {
-		environment: 'server' as const,
-		entrypoints: entries,
-		root,
-		outdir,
-		target: 'node',
-		splitting: true,
-	} satisfies BuildOptions;
-	const result = await new RolldownBuildAdapter().build(buildOptions);
-	assertBuildSucceeded(result, 'Build failed');
-	const cache = new RouteModuleBuildCache();
-	for (const entry of entries) {
-		const output = getBuildEntryOutput(result, entry, root);
-		if (!output) throw new Error(`Missing output for ${entry}`);
-		const options = { filePath: entry, rootDir: root, outdir, buildOptions, fileHash: fileSystem.hash(entry) };
-		cache.recordBuild({
-			...options,
-			outputPath: output,
-			dependencyModulePaths: resolveRouteModuleDependencyPaths(result, entry, root),
-			outputImports: collectBuildOutputImports(result, output),
-		});
-		expect(cache.lookup(options)?.outputPath).toBe(output);
-	}
-	writeFileSync(shared, "export const value = 'after';");
-	for (const entry of entries)
-		expect(
-			cache.lookup({ filePath: entry, rootDir: root, outdir, buildOptions, fileHash: fileSystem.hash(entry) }),
-		).toBeUndefined();
-});
-
-test('a missing local external generated module invalidates a cached build', async () => {
-	const generated = path.join(root, 'generated.mjs');
-	writeFileSync(generated, "export const value = 'generated';");
-	const entry = path.join(root, 'entry.js');
-	writeFileSync(
-		entry,
-		`import { value } from ${JSON.stringify(path.toFileUrl(generated).href)}; export const read = () => value;`,
-	);
-	const outdir = path.join(root, 'dist');
-	const buildOptions = {
-		environment: 'server' as const,
-		entrypoints: [entry],
-		root,
-		outdir,
-		target: 'node',
-		external: [path.toFileUrl(generated).href],
-	} satisfies BuildOptions;
-	const result = await new RolldownBuildAdapter().build(buildOptions);
-	assertBuildSucceeded(result, 'Build failed');
-	const output = getBuildEntryOutput(result, entry, root);
-	if (!output) throw new Error('Missing entry output');
-	const imports = collectBuildOutputImports(result, output);
-	expect(imports).toContain(generated);
-	const options = { filePath: entry, rootDir: root, outdir, buildOptions, fileHash: fileSystem.hash(entry) };
-	const cache = new RouteModuleBuildCache();
-	cache.recordBuild({
-		...options,
-		outputPath: output,
-		dependencyModulePaths: resolveRouteModuleDependencyPaths(result, entry, root),
-		outputImports: imports,
-	});
-	expect(cache.lookup(options)?.outputPath).toBe(output);
-	rmSync(generated);
-	expect(cache.lookup(options)).toBeUndefined();
 });
 
 test('walks static and dynamic chunk edges through cycles and retains missing leaves', () => {

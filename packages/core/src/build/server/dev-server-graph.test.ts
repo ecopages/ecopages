@@ -143,6 +143,8 @@ describe('DevServerGraph', () => {
 			outdir: path.join(root, '.eco/server-graph/1'),
 			serverEntryPath: files.app,
 			sourceConfig: path.join(root, 'eco.config.ts'),
+			restart: () => {},
+			startedAt: Date.now(),
 			...options,
 		});
 	}
@@ -365,6 +367,19 @@ describe('DevServerGraph', () => {
 		imports[files.a] = [files.layout, files.appLib];
 		const graph = await startGraph(files.a);
 		const onRestart = vi.fn();
+
+		graph.markDirty([files.appLib]);
+		await expect(graph.importModule(files.a)).rejects.toMatchObject({ status: 503 });
+		graph.setRestartHandler(onRestart);
+
+		expect(onRestart).toHaveBeenCalledOnce();
+	});
+
+	it('restarts once when an app stopped for the restart sets its handler again', async () => {
+		imports[files.a] = [files.layout, files.appLib];
+		const graph = await startGraph(files.a);
+		const onRestart = vi.fn();
+		graph.setRestartHandler(onRestart);
 
 		graph.markDirty([files.appLib]);
 		await expect(graph.importModule(files.a)).rejects.toMatchObject({ status: 503 });

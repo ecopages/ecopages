@@ -1,5 +1,4 @@
 import { path } from '@ecopages/file-system/path';
-import { getServerModuleBuildCacheOutdir } from '../../../build/server/route-module-build-cache-registry.ts';
 import {
 	bundleDevClientRuntime,
 	injectDevClientRuntimes,
@@ -490,11 +489,7 @@ export class HmrManager implements IHmrManager {
 			isLayoutFile: (filePath: string) => this.isLayoutFile(filePath),
 			getEntrypointDependencyGraph: () => this.entrypointDependencyGraph,
 			importServerModule: async <T>(filePath: string) =>
-				await requireAppRuntime(this.appConfig).moduleLoader.importModule<T>({
-					filePath,
-					outdir: getServerModuleBuildCacheOutdir(this.appConfig),
-					externalPackages: true,
-				}),
+				await requireAppRuntime(this.appConfig).moduleLoader.importModule<T>(filePath),
 		};
 	}
 

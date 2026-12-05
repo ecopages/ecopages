@@ -47,7 +47,6 @@ const BENCH_GROUPS: Record<BenchEnvironment, Array<() => Promise<void>>> = {
 	production: [
 		async () => (await import('./build-bench')).registerBuildBench(),
 		async () => (await import('./static-build-bench')).registerStaticBuildBench(),
-		async () => (await import('./build-speed-bench')).registerBuildSpeedBench(),
 	],
 };
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { resolveBuildEntryPath } from '../build-graph.ts';
 import { normalizeClosureModuleId } from './entry-module-closures.ts';
 
 describe('normalizeClosureModuleId', () => {
@@ -14,7 +15,7 @@ describe('normalizeClosureModuleId', () => {
 
 	it('resolves an absolute file path against the root', () => {
 		expect(normalizeClosureModuleId('/app/src/a.ts', { known: true, root: '/app', windows: false })).toBe(
-			'/app/src/a.ts',
+			resolveBuildEntryPath('/app/src/a.ts', '/app'),
 		);
 	});
 

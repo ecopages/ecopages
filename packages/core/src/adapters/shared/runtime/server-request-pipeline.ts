@@ -66,6 +66,7 @@ export class ServerRequestPipeline {
 	private readonly watchMode: boolean;
 	private readonly runInRequestBuildScope: RequestBuildScope;
 	protected router!: RouteRegistry;
+	private routerScans = 0;
 	protected fileSystemResponseMatcher!: FileSystemResponseMatcher;
 	protected routeRendererFactory!: RouteRendererFactory;
 	protected routeHandler!: ServerRouteHandler;
@@ -189,10 +190,12 @@ export class ServerRequestPipeline {
 	 * The registry replaces the current one only once its scan is done. A dev route refresh runs while the pipeline
 	 * serves, and {@link configureResponseHandlers} can run during the scan, as the development session's startup does
 	 * when a watcher batch refreshes the routes; publishing the registry before its scan would bind the route handler
-	 * to an empty registry, and an existing route would answer 404 until the refresh finished.
+	 * to an empty registry, and an existing route would answer 404 until the refresh finished. When refreshes overlap,
+	 * only the most recently started one publishes, so an older scan that finishes last cannot replace a newer registry.
 	 */
 	protected async initSharedRouter(): Promise<void> {
 		startupTrace.markPhaseStart('route-registry');
+		const scan = ++this.routerScans;
 
 		const router = new RouteRegistry({
 			pagesDir: path.join(this.appConfig.rootDir, this.appConfig.srcDir, this.appConfig.pagesDir),
@@ -204,8 +207,10 @@ export class ServerRequestPipeline {
 		});
 
 		await router.init();
-		this.router = router;
-		this.runtime.router = router;
+		if (scan === this.routerScans) {
+			this.router = router;
+			this.runtime.router = router;
+		}
 		startupTrace.markPhaseEnd('route-registry');
 	}
 

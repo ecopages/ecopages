@@ -376,6 +376,38 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.deepEqual(await response.json(), { ok: true });
 	});
 
+	test('keeps the newer registry when an older route refresh finishes last', async () => {
+		const endpoint = (body: string) => `import { defineGet } from ${helpersPath};
+			export const GET = defineGet({ handler: ({ response }) => response.json(${body}) });`;
+		const app = await createEndpointApp({ 'health.api.ts': endpoint('{ ok: true }') });
+		let releaseOlder!: () => void;
+		const olderHeld = new Promise<void>((resolve) => {
+			releaseOlder = resolve;
+		});
+		let olderScanned!: () => void;
+		const olderScan = new Promise<void>((resolve) => {
+			olderScanned = resolve;
+		});
+		const scan = RouteRegistry.prototype.init;
+		vi.spyOn(RouteRegistry.prototype, 'init').mockImplementationOnce(async function (this: RouteRegistry) {
+			await scan.call(this);
+			olderScanned();
+			await olderHeld;
+		});
+		const refresh = app.pipeline.createWatchRefreshCallback({ staticRoutes: [], apiHandlers: [] });
+
+		const older = refresh();
+		await olderScan;
+		fs.writeFileSync(path.join(app.rootDir, 'src', 'pages', 'added.api.ts'), endpoint('{ added: true }'));
+		await refresh();
+		releaseOlder();
+		await older;
+
+		const response = await app.fetch('/added');
+		assert.equal(response.status, 200);
+		assert.deepEqual(await response.json(), { added: true });
+	});
+
 	test('passes the Template Route params, with a catch-all as an array', async () => {
 		const echoParams = `import { defineGet } from ${helpersPath};
 			export const GET = defineGet({ handler: ({ params, response }) => response.json(params) });`;

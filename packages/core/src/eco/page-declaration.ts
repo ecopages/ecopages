@@ -3,8 +3,7 @@ import type { SourceKeys } from '../utils/source-key.ts';
 import { getComponentIdentity } from './component-identity.ts';
 import { isEcoDeclaredComponent } from './eco-declared-component.ts';
 import type { EcoComponent } from '../types/contracts.ts';
-
-const SCRIPT_MODULE_EXTENSION = /\.[cm]?[jt]sx?$/;
+import { isScriptModule } from '../plugins/eco-factory-calls.ts';
 
 /**
  * Whether `page` is a declared component whose build-time identity names `file`, absolute or relative to the root.
@@ -21,7 +20,7 @@ const SCRIPT_MODULE_EXTENSION = /\.[cm]?[jt]sx?$/;
 export function isPageDeclaredIn(file: string, page: unknown, keys: SourceKeys): boolean {
 	const identity = isEcoDeclaredComponent(page) ? getComponentIdentity(page) : undefined;
 	if (identity === undefined) return false;
-	if (SCRIPT_MODULE_EXTENSION.test(file) && identity.defaultPage !== true) return false;
+	if (isScriptModule(file) && identity.defaultPage !== true) return false;
 	const identityKey = keys.toKey(identity.file);
 	if (identityKey === file) return true;
 	return keys.locate(identityKey) === path.resolve(keys.rootDir, file) || identityKey === keys.find(file);

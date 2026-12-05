@@ -9,6 +9,12 @@ import { DEV_TRANSFORM_URL_PREFIX } from './dev-transform-url.ts';
 import { DevTransformBundler } from './dev-transform-bundler.ts';
 import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
+import { DevModuleAccess } from './dev-module-access.ts';
+import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
+
+function accessFor(appConfig: EcoPagesAppConfig): DevModuleAccess {
+	return new DevModuleAccess({ srcDir: appConfig.absolutePaths.srcDir, workspaceRoot: appConfig.rootDir });
+}
 
 const tempRoots: string[] = [];
 
@@ -39,6 +45,7 @@ describe('DevTransformBundler', () => {
 		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
 		const bundler = new DevTransformBundler({
 			appConfig: config,
+			access: accessFor(config),
 			contributors: [
 				{
 					ownsModule: () => true,
@@ -88,6 +95,7 @@ describe('DevTransformBundler', () => {
 		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
 		const bundler = new DevTransformBundler({
 			appConfig: config,
+			access: accessFor(config),
 			vendorRegistry: new DevTransformVendorRegistry({
 				appConfig: config,
 			}),
@@ -120,6 +128,7 @@ describe('DevTransformBundler', () => {
 		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
 		const bundler = new DevTransformBundler({
 			appConfig: config,
+			access: accessFor(config),
 			vendorRegistry: new DevTransformVendorRegistry({
 				appConfig: config,
 			}),
@@ -166,6 +175,7 @@ describe('DevTransformBundler', () => {
 
 		const bundler = new DevTransformBundler({
 			appConfig: config,
+			access: accessFor(config),
 			vendorRegistry: new DevTransformVendorRegistry({
 				appConfig: config,
 			}),
@@ -189,6 +199,7 @@ describe('DevTransformBundler', () => {
 			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
 			const bundler = new DevTransformBundler({
 				appConfig: config,
+				access: accessFor(config),
 				vendorRegistry: new DevTransformVendorRegistry({ appConfig: config }),
 			});
 			return transpile(bundler, scriptPath);
@@ -230,6 +241,7 @@ describe('DevTransformBundler', () => {
 			const after = await transpile(
 				new DevTransformBundler({
 					appConfig: config,
+					access: accessFor(config),
 					vendorRegistry: new DevTransformVendorRegistry({ appConfig: config }),
 				}),
 				path.join(rootDir, 'src', 'components', 'demo.script.ts'),
@@ -321,6 +333,7 @@ describe('DevTransformBundler', () => {
 		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
 		const bundler = new DevTransformBundler({
 			appConfig: config,
+			access: accessFor(config),
 			vendorRegistry: new DevTransformVendorRegistry({ appConfig: config }),
 		});
 		const original = BrowserBundleService.prototype.bundle;

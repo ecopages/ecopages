@@ -1,10 +1,31 @@
-import { exportsEcoPageAsDefault } from '../../plugins/eco-component-meta-plugin.ts';
+import { parseModuleSource } from '../../cache/module-parse-cache.ts';
+import {
+	findDefaultPageCall,
+	isScriptModule,
+	mayCallEcoFactory,
+	type AstNode,
+} from '../../plugins/eco-factory-calls.ts';
 
-const SCRIPT_MODULE_EXTENSION = /\.[cm]?[jt]sx?$/;
-
-/** Whether `filePath` is a JavaScript or TypeScript module, which declares its view with `eco.page`. */
-export function isScriptModule(filePath: string): boolean {
-	return SCRIPT_MODULE_EXTENSION.test(filePath);
+/**
+ * Whether the default export of `contents` is a literal `eco.page(...)` call, directly or through a top-level
+ * `const`: what makes a module a view.
+ *
+ * @remarks
+ * The same literal call the identity transform finds, so a module is a view exactly when the build attributes a Page
+ * to it. A default it re-exports from another module is not one, as a route file must hold its Page's call, and
+ * neither is a module that does not parse.
+ */
+export function exportsEcoPageAsDefault(contents: string, filePath: string): boolean {
+	if (!mayCallEcoFactory(contents)) return false;
+	let program: AstNode;
+	try {
+		const parsed = parseModuleSource(filePath, contents, { sourceType: 'module' });
+		if (parsed.errors.length > 0) return false;
+		program = parsed.program as unknown as AstNode;
+	} catch {
+		return false;
+	}
+	return findDefaultPageCall(program) !== undefined;
 }
 
 /**

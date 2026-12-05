@@ -421,6 +421,46 @@ describe('DevTransformServer', () => {
 		expect(response?.status).toBe(200);
 	});
 
+	describe('a linked package outside the app, keyed by a server compile', () => {
+		async function linkedPackageApp(options: { workspaceMarker: boolean }) {
+			const parent = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-linked-package')));
+			if (options.workspaceMarker) {
+				fileSystem.write(path.join(parent, 'pnpm-workspace.yaml'), "packages:\n  - 'app'\n  - 'ui'\n");
+			}
+			const uiDir = path.join(parent, 'ui');
+			fileSystem.write(path.join(uiDir, 'package.json'), '{"name":"ui","version":"1.0.0"}');
+			fileSystem.write(path.join(uiDir, 'island.ts'), "export const island = 'ui';\n");
+			const rootDir = path.join(parent, 'app');
+			fileSystem.write(
+				path.join(rootDir, 'package.json'),
+				JSON.stringify({ name: 'app', private: true, dependencies: { ui: 'link:../ui' } }),
+			);
+			fs.mkdirSync(path.join(rootDir, 'node_modules'), { recursive: true });
+			fs.symlinkSync(uiDir, path.join(rootDir, 'node_modules/ui'));
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const island = path.join(rootDir, 'node_modules/ui/island.ts');
+			config.appRuntime!.sourceKeys.key(island);
+			expect(Object.values(config.appRuntime!.sourceKeys.packageFolders())).toContain(uiDir);
+			return { server: new DevTransformServer({ appConfig: config }), island };
+		}
+
+		it('refuses to register its module in an app with no workspace marker', async () => {
+			const { server, island } = await linkedPackageApp({ workspaceMarker: false });
+
+			expect(() => server.registerModule(island)).toThrow('[dev-transform]');
+		});
+
+		it('registers and serves its module when a workspace marker above both holds it', async () => {
+			const { server, island } = await linkedPackageApp({ workspaceMarker: true });
+
+			const response = await server.tryHandleRequest(
+				new Request(`http://localhost${server.registerModule(island)}`),
+			);
+
+			expect(response?.status).toBe(200);
+		});
+	});
+
 	describe('a module of an installed package', () => {
 		async function installedPackageApp() {
 			const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-installed-package')));

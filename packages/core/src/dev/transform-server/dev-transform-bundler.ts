@@ -4,7 +4,7 @@ import { path } from '@ecopages/file-system/path';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { createDevTransformExternalizeImportsPlugin } from './dev-transform-externalize-plugin.ts';
-import { DevModuleAccess } from './dev-module-access.ts';
+import type { DevModuleAccess } from './dev-module-access.ts';
 import { rewriteModuleImports } from './dev-transform-import-rewriter.ts';
 import { getDevelopmentStylesheetService } from '../stylesheets/development-stylesheet.service.ts';
 import type { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
@@ -34,8 +34,8 @@ export type DevTransformBundlerOptions = {
 	appConfig: EcoPagesAppConfig;
 	contributors?: readonly DevTransformBundleContributor[];
 	vendorRegistry: DevTransformVendorRegistry;
-	/** Which files may be compiled and imported; by default the files of `srcDir` inside the app root. */
-	access?: DevModuleAccess;
+	/** Which files may be compiled and imported. */
+	access: DevModuleAccess;
 };
 
 /**
@@ -52,12 +52,7 @@ export class DevTransformBundler {
 		this.appConfig = options.appConfig;
 		this.browserBundleService = new BrowserBundleService(options.appConfig);
 		this.vendorRegistry = options.vendorRegistry;
-		this.access =
-			options.access ??
-			new DevModuleAccess({
-				srcDir: options.appConfig.absolutePaths.srcDir,
-				workspaceRoot: options.appConfig.rootDir,
-			});
+		this.access = options.access;
 		this.contributors.push(...(options.contributors ?? []));
 	}
 
@@ -104,17 +99,12 @@ export class DevTransformBundler {
 	 * reads the same compile the server rewrites and serves, so the two agree on its imports. The output stays in
 	 * memory, so each compile returns the bytes its own build emitted, whatever another build of the module does.
 	 *
-	 * @param identity - The state the compile reads, such as the dev state generation and the source hash. It enters
-	 * the build request identity, so a compile requested after a change never shares the build or the request-scoped
-	 * result of a compile that read the state before it.
-	 */
-	/**
-	 * Compiles the module at `sourcePath` from the file its path names at this moment.
-	 *
-	 * @remarks
 	 * The file is authorized first ({@link DevModuleAccess.authorize}), and the build reads the real path that check
 	 * returned, so a link retargeted since the module's URL was minted is neither read nor compiled.
 	 *
+	 * @param identity - The state the compile reads, such as the dev state generation and the source hash. It enters
+	 * the build request identity, so a compile requested after a change never shares the build or the request-scoped
+	 * result of a compile that read the state before it.
 	 * @throws When the server may not read the file.
 	 */
 	async compileModule(sourcePath: string, variant?: string, identity?: string): Promise<CompiledDevModule> {

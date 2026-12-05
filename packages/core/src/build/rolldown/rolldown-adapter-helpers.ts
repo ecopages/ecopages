@@ -175,25 +175,23 @@ export function runtimeResolveConditions(): string[] {
 	];
 }
 
-const esmPackageResolvers = new Map<string, ResolverFactory>();
+type ResolvePackageImport = (id: string, fromDir: string) => string | undefined;
 
 /**
- * The file an `import` of `id` from the directory `fromDir` loads, or `undefined` when it finds nothing.
+ * Resolves the file an `import` of `id` from the directory `fromDir` loads, or `undefined` when it finds nothing.
  *
  * @remarks
- * Resolved with {@link runtimeResolveConditions}, as Rolldown resolves the import in the graph. The resolver caches
- * lookups, so one is kept per condition set.
+ * Resolved with {@link runtimeResolveConditions}, as Rolldown resolves the import in the graph. One serves one build,
+ * as Rolldown's own resolver does: oxc caches every lookup, a failed one too, so a resolver kept across builds would
+ * leave a package installed since external.
  */
-function resolveEsmPackageImport(id: string, fromDir: string): string | undefined {
-	const conditionNames = [...runtimeResolveConditions(), 'import', 'default'];
-	const cacheKey = conditionNames.join(',');
-	let resolver = esmPackageResolvers.get(cacheKey);
-	if (!resolver) {
-		resolver = new ResolverFactory({ conditionNames });
-		esmPackageResolvers.set(cacheKey, resolver);
-	}
-	const resolved = resolver.sync(fromDir, id).path;
-	return resolved === undefined ? undefined : path.fromNative(resolved);
+function createPackageImportResolver(): ResolvePackageImport {
+	let resolver: ResolverFactory | undefined;
+	return (id, fromDir) => {
+		resolver ??= new ResolverFactory({ conditionNames: [...runtimeResolveConditions(), 'import', 'default'] });
+		const resolved = resolver.sync(fromDir, id).path;
+		return resolved === undefined ? undefined : path.fromNative(resolved);
+	};
 }
 
 /**
@@ -220,12 +218,13 @@ function isAppPackageExternal(
 	contextRoot: string,
 	fromDir: string,
 	compiledExtensions: readonly string[],
+	resolveImport: ResolvePackageImport,
 ): boolean {
 	if (isWorkspacePackageImport(id, contextRoot) || !isDeclaredAppPackageImport(id, contextRoot)) {
 		return false;
 	}
 
-	const resolvedPath = resolveEsmPackageImport(id, fromDir);
+	const resolvedPath = resolveImport(id, fromDir);
 	if (resolvedPath === undefined) return true;
 	return !COMPILED_SOURCE_FILE.test(resolvedPath) && !compiledExtensions.some((ext) => resolvedPath.endsWith(ext));
 }
@@ -295,6 +294,7 @@ function createExternalMatcher(
 		...(options.serverGraph?.integrations ?? []).flatMap((integration) => integration.extensions),
 		...(options.stylesheets?.extensions ?? ['.css']),
 	];
+	const resolveImport = createPackageImportResolver();
 	return (id: string, importer?: string): boolean => {
 		if (explicitExternals.has(id)) {
 			return true;
@@ -306,7 +306,7 @@ function createExternalMatcher(
 		if (isDeclaredEcopagesExternal(id)) return true;
 		const fromDir =
 			importer && !importer.startsWith('\0') ? path.dirname(fromRolldownModuleId(importer)) : contextRoot;
-		return isAppPackageExternal(id, contextRoot, fromDir, compiledExtensions);
+		return isAppPackageExternal(id, contextRoot, fromDir, compiledExtensions, resolveImport);
 	};
 }
 

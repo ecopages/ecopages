@@ -13,6 +13,12 @@ import { BrowserModuleGraph, collectBrowserGraphEntryFiles } from './dev-browser
 import { DevState } from './dev-state.ts';
 import { getStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
 import type { DevTransformBundleContributor } from './types.ts';
+import { DevModuleAccess } from './dev-module-access.ts';
+import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
+
+function accessFor(appConfig: EcoPagesAppConfig): DevModuleAccess {
+	return new DevModuleAccess({ srcDir: appConfig.absolutePaths.srcDir, workspaceRoot: appConfig.rootDir });
+}
 
 const tempRoots: string[] = [];
 
@@ -73,6 +79,7 @@ async function crawl(
 	const appConfig = await finalizeEcoPagesConfig({ rootDir, integrations: options.integrations ?? [] });
 	const bundler = new DevTransformBundler({
 		appConfig,
+		access: accessFor(appConfig),
 		contributors: options.contributors,
 		vendorRegistry: new DevTransformVendorRegistry({ appConfig }),
 	});
@@ -303,6 +310,7 @@ describe('BrowserModuleGraph', () => {
 		};
 		const bundler = new DevTransformBundler({
 			appConfig,
+			access: accessFor(appConfig),
 			contributors: [contributor],
 			vendorRegistry: new DevTransformVendorRegistry({ appConfig }),
 		});

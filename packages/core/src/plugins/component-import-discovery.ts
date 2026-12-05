@@ -13,6 +13,7 @@ import {
 	resolvePackageStylesheetPath,
 	resolveProjectModulePath,
 } from './tsconfig-import-resolver.ts';
+import { isEcoFactoryCallee, mayCallEcoFactory } from './eco-factory-calls.ts';
 
 type Node = { type?: string; start?: number; end?: number; [key: string]: unknown };
 
@@ -40,38 +41,6 @@ function walk(value: unknown, visit: (node: Node) => void): void {
 	if (!current) return;
 	visit(current);
 	for (const child of Object.values(current)) walk(child, visit);
-}
-
-/** The `eco.*` factories, by the property each is called through. */
-export const ECO_FACTORY_KINDS = ['page', 'component', 'layout', 'html'] as const;
-
-/**
- * Whether `callee` is `eco.<name>` for one of `names`, as a non-computed member of the identifier `eco`.
- *
- * @remarks
- * The one test for a literal factory call: discovery, identity attribution and view classification all use it, so
- * comments or spaces between the parts do not matter and `eco[name]` is never one.
- */
-export function isEcoFactoryCallee(callee: unknown, names: readonly string[] = ECO_FACTORY_KINDS): boolean {
-	const member = node(callee);
-	return (
-		(member?.type === 'MemberExpression' || member?.type === 'StaticMemberExpression') &&
-		member.computed !== true &&
-		node(member.object)?.type === 'Identifier' &&
-		node(member.object)?.name === 'eco' &&
-		node(member.property)?.type === 'Identifier' &&
-		names.includes(String(node(member.property)?.name))
-	);
-}
-
-/**
- * Whether `source` may call an `eco.*` factory: the fast check before parsing.
- *
- * @remarks
- * It looks for the identifier only, so a call spelled with comments or spaces around its `.` still parses.
- */
-export function mayCallEcoFactory(source: string): boolean {
-	return /\beco\b/.test(source);
 }
 
 function isFactory(value: unknown): boolean {

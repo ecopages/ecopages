@@ -410,6 +410,39 @@ describe('RolldownBuildAdapter', () => {
 		expect(code).toContain('bundled-source-package');
 	});
 
+	test('externalPackages bundles a source package installed after an earlier build left its import external', async () => {
+		writeAppPackageJson({ dependencies: { 'late-pkg': '1.0.0' } });
+		const entrypoint = writeFixture('entry.ts', "import { late } from 'late-pkg';\nexport { late };\n");
+		const adapter = new RolldownBuildAdapter();
+		const build = () =>
+			adapter.build({
+				environment: 'server' as const,
+				entrypoints: [entrypoint],
+				outdir: path.join(workDir, 'dist'),
+				target: 'es2022',
+				format: 'esm',
+				externalPackages: true,
+				root: workDir,
+			});
+		const before = await build();
+		assertBuildSucceeded(before, 'Build failed');
+		expect(readFileSync(before.outputs[0]!.path, 'utf-8')).toMatch(/from ['"]late-pkg['"]/);
+
+		const packageDir = path.join(workDir, 'node_modules', 'late-pkg');
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({ name: 'late-pkg', type: 'module', exports: './late.ts' }),
+		);
+		writeFileSync(path.join(packageDir, 'late.ts'), "export const late = 'bundled-late-package';\n");
+		const after = await build();
+
+		assertBuildSucceeded(after, 'Build failed');
+		const code = readFileSync(after.outputs[0]!.path, 'utf-8');
+		expect(code).not.toMatch(/from ['"]late-pkg['"]/);
+		expect(code).toContain('bundled-late-package');
+	});
+
 	test('externalPackages bundles a declared package whose import-only export resolves to source', async () => {
 		const packageDir = path.join(workDir, 'node_modules', 'import-only-pkg');
 		writeAppPackageJson({ dependencies: { 'import-only-pkg': '1.0.0' } });

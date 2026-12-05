@@ -18,10 +18,7 @@ import {
 	createDiscoveryCache,
 	createUndeliverableStylesheetError,
 	declaresEcoFactory,
-	ECO_FACTORY_KINDS,
 	forgetCanonicalDiscoveryOwner,
-	isEcoFactoryCallee,
-	mayCallEcoFactory,
 	discoverComponentImports,
 	isDeliveredStylesheetImport,
 	isReachedByDiscovery,
@@ -29,6 +26,16 @@ import {
 	type DiscoveryCache,
 	type DiscoveryOptions,
 } from './component-import-discovery.ts';
+import {
+	collectExportValues,
+	findDefaultPageCall,
+	isEcoFactoryCall,
+	mayCallEcoFactory,
+	node,
+	nodes,
+	unwrapExpression,
+	type AstNode,
+} from './eco-factory-calls.ts';
 import { loadTsconfigPathPrefixes } from './tsconfig-import-resolver.ts';
 import { findIntegrationForFile } from './find-integration-for-file.ts';
 import type { ComponentIdentity } from '../types/component-identity.ts';
@@ -52,13 +59,6 @@ export interface EcoComponentDirPluginOptions {
 	 */
 	environment: BuildEnvironment;
 }
-
-type AstNode = {
-	type?: string;
-	start?: number;
-	end?: number;
-	[key: string]: unknown;
-};
 
 type SourceEdit =
 	| { start: number; end: number; replacement: string }
@@ -104,21 +104,6 @@ function applySourceEdits(
 
 function isAstNode(value: unknown): value is AstNode {
 	return typeof value === 'object' && value !== null;
-}
-
-function node(value: unknown): AstNode | undefined {
-	return typeof value === 'object' && value !== null ? (value as AstNode) : undefined;
-}
-
-function nodes(value: unknown): AstNode[] {
-	return Array.isArray(value) ? value.map(node).filter((value): value is AstNode => value !== undefined) : [];
-}
-
-function isEcoFactoryCall(node: AstNode, kind?: (typeof ECO_FACTORY_KINDS)[number]): boolean {
-	return (
-		node.type === 'CallExpression' &&
-		isEcoFactoryCallee(node.callee, kind === undefined ? ECO_FACTORY_KINDS : [kind])
-	);
 }
 
 function isIdentityBinding(node: unknown): boolean {
@@ -560,21 +545,6 @@ function buildMdxIdentityAppend(options: {
 	return appended;
 }
 
-/** The expression under TypeScript `as`, `satisfies` and non-null wrappers, and parentheses. */
-function unwrapExpression(value: unknown): AstNode | undefined {
-	let current = node(value);
-	while (
-		current &&
-		(current.type === 'TSAsExpression' ||
-			current.type === 'TSSatisfiesExpression' ||
-			current.type === 'TSNonNullExpression' ||
-			current.type === 'ParenthesizedExpression')
-	) {
-		current = node(current.expression);
-	}
-	return current;
-}
-
 /**
  * Reads, without transforming the module, the identity of each export whose value is an `eco.*()` call.
  *
@@ -608,44 +578,6 @@ export function readExportedComponentIdentities(
 		return expression && ownedByFile(expression) ? callIdentities.get(expression) : undefined;
 	};
 	return collectExportValues(nodes(program.body), identityOf);
-}
-
-/**
- * Whether the default export of `contents` is a literal `eco.page(...)` call, directly or through a top-level
- * `const`: what makes a module a view.
- *
- * @remarks
- * The same literal call the identity transform finds, so a module is a view exactly when the build attributes a Page
- * to it. A default it re-exports from another module is not one, as a route file must hold its Page's call, and
- * neither is a module that does not parse.
- */
-export function exportsEcoPageAsDefault(contents: string, filePath: string): boolean {
-	if (!mayCallEcoFactory(contents)) return false;
-	let program: AstNode;
-	try {
-		const parsed = parseModuleSource(filePath, contents, { sourceType: 'module' });
-		if (parsed.errors.length > 0) return false;
-		program = parsed.program as unknown as AstNode;
-	} catch {
-		return false;
-	}
-	return findDefaultPageCall(program) !== undefined;
-}
-
-/**
- * The literal `eco.page(...)` call `program` default-exports, directly or through a top-level `const`.
- *
- * @remarks
- * The one reading of a module's Page: {@link exportsEcoPageAsDefault} classifies a view by it, and
- * {@link collectCallIdentities} marks that call's identity `defaultPage`, which the route and View Reference checks
- * read, so a file is a view exactly when its Page passes them.
- */
-function findDefaultPageCall(program: AstNode): AstNode | undefined {
-	const pageCallOf = (value: unknown) => {
-		const expression = unwrapExpression(value);
-		return expression && isEcoFactoryCall(expression, 'page') ? expression : undefined;
-	};
-	return collectExportValues(nodes(program.body), pageCallOf).get('default');
 }
 
 /**
@@ -685,76 +617,6 @@ function ownedByFile(call: AstNode): boolean {
 		const key = node(property.key);
 		return key !== undefined && (key.name ?? key.value) === 'integration';
 	});
-}
-
-/** What `valueOf` gives each top-level `const`, exported or not, whose initializer it answers for. */
-function collectConstValues<T>(statements: AstNode[], valueOf: (value: unknown) => T | undefined): Map<string, T> {
-	const identities = new Map<string, T>();
-	for (const statement of statements) {
-		const declaration = statement.type === 'ExportNamedDeclaration' ? node(statement.declaration) : statement;
-		if (declaration?.type !== 'VariableDeclaration' || declaration.kind !== 'const') continue;
-		for (const declarator of nodes(declaration.declarations)) {
-			const id = node(declarator.id);
-			const identity = valueOf(declarator.init);
-			if (id?.type === 'Identifier' && identity) identities.set(String(id.name), identity);
-		}
-	}
-	return identities;
-}
-
-function exportedName(value: unknown): string | undefined {
-	const exported = node(value);
-	if (!exported) return undefined;
-	return exported.type === 'Identifier' ? String(exported.name) : String(exported.value);
-}
-
-/** The names a local `export` statement gives a top-level `const`, with the const's name. */
-function localExportNames(statement: AstNode): Array<[exported: string, local: string]> {
-	const names: Array<[string, string]> = [];
-	const declaration = node(statement.declaration);
-	if (declaration?.type === 'VariableDeclaration') {
-		for (const declarator of nodes(declaration.declarations)) {
-			const id = node(declarator.id);
-			if (id?.type === 'Identifier') names.push([String(id.name), String(id.name)]);
-		}
-	}
-	for (const specifier of nodes(statement.specifiers)) {
-		const local = node(specifier.local);
-		const exported = exportedName(specifier.exported);
-		if (specifier.exportKind !== 'type' && local?.type === 'Identifier' && exported) {
-			names.push([exported, String(local.name)]);
-		}
-	}
-	return names;
-}
-
-/**
- * What `valueOf` gives each local export, from its value directly or through a top-level `const`.
- *
- * @remarks
- * An export from another module (`export { default } from './x'`) has no entry: the module that holds the call is
- * the one it belongs to.
- */
-function collectExportValues<T>(statements: AstNode[], valueOf: (value: unknown) => T | undefined): Map<string, T> {
-	const constIdentities = collectConstValues(statements, valueOf);
-	const identities = new Map<string, T>();
-	for (const statement of statements) {
-		if (statement.type === 'ExportDefaultDeclaration') {
-			const declaration = node(statement.declaration);
-			const local =
-				declaration?.type === 'Identifier' ? constIdentities.get(String(declaration.name)) : undefined;
-			const identity = valueOf(declaration) ?? local;
-			if (identity) identities.set('default', identity);
-			continue;
-		}
-		if (statement.type !== 'ExportNamedDeclaration' || statement.source || statement.exportKind === 'type')
-			continue;
-		for (const [exported, local] of localExportNames(statement)) {
-			const identity = constIdentities.get(local);
-			if (identity) identities.set(exported, identity);
-		}
-	}
-	return identities;
 }
 
 /**

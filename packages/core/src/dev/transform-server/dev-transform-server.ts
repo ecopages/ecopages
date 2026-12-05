@@ -17,7 +17,7 @@ import { compileStylesheetModule } from '../../assets/asset-processing-service/p
 import { resolveWorkspacePackageWatchRoots } from '../../watchers/workspace-package-watch-roots.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
-import { findWorkspaceRoot } from './workspace-root.ts';
+import { findWorkspaceRoot } from '../../utils/workspace-root.ts';
 import { DevModuleAccess, realpathOrUndefined } from './dev-module-access.ts';
 import { resolveDevTransformModuleSourcePath, resolveDevTransformModuleUrl } from './dev-transform-url.ts';
 import {
@@ -136,10 +136,11 @@ export class DevTransformServer {
 	 * Registers a browser entrypoint a render names, and returns its URL.
 	 *
 	 * @remarks
-	 * A file of an installed package is allowed only once registered, when it belongs to a package this process
-	 * compiled (one whose folder `SourceKeys` recorded), as the view of an installed package does; the
-	 * modules it imports are allowed as they are compiled ({@link DevModuleAccess.allowPackageFile}). No other file of the package is
-	 * served.
+	 * A file of an installed package, one whose real path lies in a `node_modules` folder, is allowed only once
+	 * registered, when it belongs to a package this process compiled (one whose folder `SourceKeys` recorded), as the
+	 * view of an installed package does; the modules it imports are allowed as they are compiled
+	 * ({@link DevModuleAccess.allowPackageFile}). No other file of the package is served. A linked package's file is
+	 * judged as the app's own: served only when its real path lies in the workspace root.
 	 */
 	registerModule(sourcePath: string): string {
 		const normalized = path.resolve(sourcePath);
@@ -455,9 +456,7 @@ export class DevTransformServer {
 	 * The stylesheets its CSS inlined are not reported as module dependencies: an edit to one reaches this module
 	 * through the development stylesheet service, which plans the importing stylesheet as changed when its output does.
 	 * Reporting them would send the partial itself to HMR, which no served module imports.
-	 */
-	/**
-	 * @remarks
+	 *
 	 * The stylesheet is authorized before it is read, as a script module is (`DevTransformBundler.compileModule`), and
 	 * compiled from the real path that check returned: its content, and the name its CSS Module classes are scoped by,
 	 * which is the path the server build compiles it from, since Rolldown follows symlinks. A server render and the

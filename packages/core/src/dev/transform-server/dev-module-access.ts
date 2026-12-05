@@ -26,11 +26,12 @@ export function realpathOrUndefined(filePath: string): string | undefined {
  * A file is judged by its real path, read again on every check, so a link retargeted after a request is judged by its
  * new target. A file whose real path cannot be read is denied.
  *
- * - A file inside a `node_modules` folder of the workspace is a file of an installed package, whatever path reached
+ * - A file whose real path lies in a `node_modules` folder is a file of an installed package, whatever path reached
  *   it: it is served only once its browser graph allowed it ({@link allowPackageFile}), so a symlink in `src/` does not
- *   open the rest of the package.
+ *   open the rest of the package. It is the only kind of file served from outside the workspace root.
  * - Any other file is the app's own: it is served when it lies in `srcDir` or a workspace package, by the path asked
- *   for or by its real path, and its real path lies in the workspace root, as Vite checks `server.fs.allow`.
+ *   for or by its real path, and its real path lies in the workspace root, as Vite checks `server.fs.allow`. A linked
+ *   package whose real folder lies outside the workspace root is not served, though a server compile keyed it.
  *
  * `srcDir` is matched both as configured and by its real path, so a path a resolver returned in either form maps to
  * the same URL.
@@ -76,9 +77,15 @@ export class DevModuleAccess {
 			: undefined;
 	}
 
-	/** Allows the file of an installed package at real path `realFile`, a module its browser graph reached. */
+	/**
+	 * Allows the file of an installed package at real path `realFile`, a module its browser graph reached.
+	 *
+	 * @remarks
+	 * A real path outside every `node_modules` folder is not an installed package's file and is left to the rules for
+	 * the app's own files, so a browser graph cannot open a linked folder outside the workspace root.
+	 */
 	allowPackageFile(realFile: string): void {
-		this.allowedPackageFiles.add(realFile);
+		if (realFile.split('/').includes('node_modules')) this.allowedPackageFiles.add(realFile);
 	}
 
 	/** Whether the file at `filePath` is an installed package's module its browser graph reached. */

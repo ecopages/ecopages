@@ -172,7 +172,7 @@ export class RouteRegistry {
 	 * ({@link containsRouteSource}, {@link routePathsOf}).
 	 *
 	 * @remarks
-	 * One real folder has one link: a second would route its files twice, which the scan refuses ({@link assertRoutedOnce}).
+	 * One real folder has one link: a second would route its files twice, which the scan refuses once the folder holds a route ({@link assertRoutedOnce}).
 	 */
 	private linkedFolders = new Map<string, string>();
 
@@ -480,19 +480,22 @@ export class RouteRegistry {
 			return [];
 		}
 
+		const realPagesDir = realPathOf(this.pagesDir);
+		const linkedFolders = new Map<string, string>();
 		const scannedFiles = await fileSystem.glob(
 			[...this.templatesExt, ...ENDPOINT_FILE_EXTENSIONS].map((ext) => `**/*${ext}`),
 			{
 				cwd: this.pagesDir,
-				followSymlinks: true,
+				followSymlinks: (link, realPath) => {
+					if (!isPathInside(realPath, realPagesDir))
+						linkedFolders.set(realPath, path.join(this.pagesDir, link));
+				},
 			},
 		);
 
 		const templateRoutes: TemplateRoute[] = [];
 		const routesByKey = new Map<string, { pathname: string; filePath: string }>();
 		const routesByRealFile = new Map<string, { pathname: string; filePath: string }>();
-		const realPagesDir = realPathOf(this.pagesDir);
-		const linkedFolders = new Map<string, string>();
 
 		for await (const file of scannedFiles) {
 			const classified = this.classifyRouteFile(file);
@@ -519,7 +522,6 @@ export class RouteRegistry {
 			}
 			routesByKey.set(routeKey, { pathname: routePathname, filePath });
 			this.assertRoutedOnce(routesByRealFile, realPagesDir, { pathname: routePathname, filePath });
-			this.collectLinkedFolders(linkedFolders, realPagesDir, file);
 			const owner =
 				role === 'page' && kind !== 'exact'
 					? findIntegrationForFile(this.appConfig.integrations, filePath)
@@ -591,19 +593,6 @@ export class RouteRegistry {
 			`${other?.filePath} and ${route.filePath} are one file, ${realFile}, reached through links, so it would serve both "${other?.pathname}" and "${route.pathname}". Keep one link.`,
 		);
 		routesByRealFile.set(realFile, route);
-	}
-
-	/**
-	 * Adds every link on the way from the pages directory to `file`, relative to it, by its real path, when the file
-	 * lies outside the pages directory.
-	 */
-	private collectLinkedFolders(linkedFolders: Map<string, string>, realPagesDir: string, file: string): void {
-		if (isPathInside(realPathOf(path.join(this.pagesDir, file)), realPagesDir)) return;
-		const segments = file.split('/').slice(0, -1);
-		for (let depth = 1; depth <= segments.length; depth += 1) {
-			const folder = path.join(this.pagesDir, ...segments.slice(0, depth));
-			if (fileSystem.lstat(folder).isSymbolicLink) linkedFolders.set(realPathOf(folder), folder);
-		}
 	}
 
 	/**

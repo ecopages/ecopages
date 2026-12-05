@@ -60,6 +60,9 @@ function collectFollowedMatches(patterns: string[], options: GlobOptions): strin
 					`${absolute} leads back to ${real}, a folder the glob is already inside, so following links there would never end. Remove the link that closes the loop.`,
 				);
 			}
+			if (entry.isSymbolicLink() && typeof options.followSymlinks === 'function') {
+				options.followSymlinks(relative, real);
+			}
 			walk(absolute, relative, [...ancestors, real]);
 		}
 	};

@@ -351,6 +351,32 @@ describe('RouteRegistry', () => {
 			expect(config.appRuntime?.buildInputIndex.recordedWatchPaths()).toContain(target);
 		});
 
+		test('owns an empty linked folder, so the first Page added to it becomes a route', async () => {
+			const { rootDir, appPagesDir } = await createApp();
+			removed.push(rootDir);
+			const target = path.join(rootDir, 'docs-elsewhere');
+			await fs.mkdir(path.join(target, 'empty-section'), { recursive: true });
+			await fs.symlink('../../docs-elsewhere', path.join(appPagesDir, 'guide'));
+			const config = await createFixtureAppConfig();
+			const routes = createRegistry({
+				pagesDir: appPagesDir,
+				templatesExt: ['.html'],
+				appConfig: { ...config, rootDir } as EcoPagesAppConfig,
+			});
+			await routes.init();
+
+			expect(routes.containsRouteSource(path.join(target, 'intro.html'))).toBe(true);
+			expect(routes.routePathsOf(path.join(target, 'intro.html'))).toEqual([
+				path.join(appPagesDir, 'guide/intro.html'),
+			]);
+			expect(config.appRuntime?.buildInputIndex.recordedWatchPaths()).toContain(target);
+
+			await fs.writeFile(path.join(target, 'intro.html'), '');
+			await routes.reload();
+
+			expect(routes.templateRoutes.map((route) => route.pathname)).toContain('/guide/intro');
+		});
+
 		test('rejects two links to one folder, naming both routes of each file', async () => {
 			const { rootDir, appPagesDir, registry } = await createApp();
 			removed.push(rootDir);

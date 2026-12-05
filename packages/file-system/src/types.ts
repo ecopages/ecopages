@@ -15,11 +15,14 @@ export interface GlobOptions {
 	 * Follow links to folders, matching the files inside under the path through the link, as Node and Vite name a
 	 * file reached through a link.
 	 *
+	 * A function also follows them, and is called with each link to a folder the glob follows, an empty folder
+	 * included, as its path relative to `cwd` and its real path.
+	 *
 	 * @remarks
 	 * A link back to a folder the walk is inside, directly or through other links, fails the glob, naming the link,
 	 * since following it would never end. Without it, a glob does not enter a linked folder.
 	 */
-	followSymlinks?: boolean;
+	followSymlinks?: boolean | ((link: string, realPath: string) => void);
 }
 
 /** A watched file or directory changed, or a native notification requires a root rescan. */

@@ -69,6 +69,32 @@ test('NodeFileSystem.glob follows directory links when asked, naming files by th
 	}
 });
 
+test('NodeFileSystem.glob reports each folder link it follows, an empty one included', async () => {
+	const rootDir = path.fromNative(fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), 'eco-node-fs-glob-followed-'))));
+	const fileSystem = new NodeFileSystem();
+	fs.mkdirSync(path.join(rootDir, 'pages'), { recursive: true });
+	fs.mkdirSync(path.join(rootDir, 'empty'), { recursive: true });
+	fs.mkdirSync(path.join(rootDir, 'shared/inner'), { recursive: true });
+	fs.symlinkSync('../empty', path.join(rootDir, 'pages/blank'));
+	fs.symlinkSync('../shared', path.join(rootDir, 'pages/linked'));
+	fs.symlinkSync('../../empty', path.join(rootDir, 'shared/inner/again'));
+	const followed: Array<[string, string]> = [];
+	try {
+		await fileSystem.glob(['**/*.ts'], {
+			cwd: path.join(rootDir, 'pages'),
+			followSymlinks: (link, real) => followed.push([link, real]),
+		});
+
+		expect(followed.sort()).toEqual([
+			['blank', path.join(rootDir, 'empty')],
+			['linked', path.join(rootDir, 'shared')],
+			['linked/inner/again', path.join(rootDir, 'empty')],
+		]);
+	} finally {
+		fs.rmSync(rootDir, { recursive: true, force: true });
+	}
+});
+
 test.each([
 	['a link to a folder it is inside', (rootDir: string) => fs.symlinkSync('..', path.join(rootDir, 'pages/up'))],
 	[

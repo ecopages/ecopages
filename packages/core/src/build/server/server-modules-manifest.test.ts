@@ -2,9 +2,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { describe, expect, it, onTestFinished } from 'vitest';
+import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import {
 	listProductionServerModuleKeysFromDist,
 	matchProductionModuleKey,
+	requireProductionServerModules,
 	writeProductionServerModulesManifest,
 } from './server-modules-manifest.ts';
 
@@ -56,13 +58,28 @@ describe('server-modules.json', () => {
 		expect(listProductionServerModuleKeysFromDist(rootDir, 'dist')).toEqual(['src/pages/index.tsx']);
 	});
 
-	it('refuses a file an earlier version wrote, which keyed sources outside the root by a relative path', () => {
+	it.each([
+		['an earlier version', { modules: { 'src/pages/index.tsx': 'index.mjs' } }],
+		['a later version', { version: 3, modules: { 'src/pages/index.tsx': 'index.mjs' } }],
+	])('reads a file %s wrote as no record, so config loading and dev go on', (_writer, payload) => {
 		const rootDir = createRoot();
 		mkdirSync(path.join(rootDir, 'dist/server'), { recursive: true });
-		writeFileSync(path.join(rootDir, 'dist/server/server-modules.json'), JSON.stringify({ modules: {} }));
+		writeFileSync(path.join(rootDir, 'dist/server/server-modules.json'), JSON.stringify(payload));
 
-		expect(() => listProductionServerModuleKeysFromDist(rootDir, 'dist')).toThrow(
-			'dist/server/server-modules.json was written by an earlier version of Ecopages. Run `ecopages build` again.',
+		expect(listProductionServerModuleKeysFromDist(rootDir, 'dist')).toBeUndefined();
+	});
+
+	it.each([
+		['an earlier version', { modules: {} }, 'format 1'],
+		['a later version', { version: 3, modules: {} }, 'format 3'],
+	])('fails a production start on a file %s wrote, asking for a new build', async (_writer, payload, format) => {
+		const rootDir = createRoot();
+		mkdirSync(path.join(rootDir, 'dist/server'), { recursive: true });
+		writeFileSync(path.join(rootDir, 'dist/server/server-modules.json'), JSON.stringify(payload));
+		const appConfig = await finalizeEcoPagesConfig({ rootDir });
+
+		expect(() => requireProductionServerModules(appConfig)).toThrow(
+			`dist/server/server-modules.json was written by another version of Ecopages (${format}; this version reads format 2). Run \`ecopages build\` again.`,
 		);
 	});
 });

@@ -55,39 +55,37 @@ export function writeProductionServerModulesManifest(manifest: ProductionServerM
  * Source keys from `dist/server/server-modules.json`, before the app runtime exists.
  */
 export function listProductionServerModuleKeysFromDist(rootDir: string, distDir: string): string[] | undefined {
-	const payload = readProductionServerModulesFile(
-		path.join(path.resolve(rootDir, distDir), SERVER_BUNDLE_DIR),
-		rootDir,
-	);
+	const payload = readProductionServerModulesFile(path.join(path.resolve(rootDir, distDir), SERVER_BUNDLE_DIR));
 	return payload ? Object.keys(payload.modules) : undefined;
 }
 
-/**
- * @throws When an earlier version of Ecopages wrote the file, whose keys this version would not find.
- */
-function readProductionServerModulesFile(outdir: string, rootDir: string): ServerModulesManifestFile | undefined {
+/** The parsed `server-modules.json` in `outdir`, of any format version, or `undefined` when there is no readable map. */
+function readServerModulesPayload(outdir: string): Partial<ServerModulesManifestFile> | undefined {
 	const manifestPath = getServerModulesManifestPath(outdir);
 	if (!fileSystem.exists(manifestPath)) {
 		return undefined;
 	}
-
-	let payload: Partial<ServerModulesManifestFile> | null;
 	try {
-		payload = JSON.parse(
+		const payload = JSON.parse(
 			fileSystem.readFileSync(manifestPath).toString(),
 		) as Partial<ServerModulesManifestFile> | null;
+		return payload?.modules && typeof payload.modules === 'object' ? payload : undefined;
 	} catch {
 		return undefined;
 	}
-	if (!payload?.modules || typeof payload.modules !== 'object') {
-		return undefined;
-	}
-	if (payload.version !== SERVER_MODULES_MANIFEST_VERSION) {
-		throw new Error(
-			`${path.relative(rootDir, manifestPath)} was written by an earlier version of Ecopages. Run \`ecopages build\` again.`,
-		);
-	}
-	return payload as ServerModulesManifestFile;
+}
+
+/**
+ * The map in `outdir`, when this version of Ecopages wrote it.
+ *
+ * @remarks
+ * A map another version wrote is no record: config loading, development and the build go on without it, and the
+ * build replaces it. Only a production start, which has no other source of modules, fails on it
+ * ({@link requireProductionServerModules}).
+ */
+function readProductionServerModulesFile(outdir: string): ServerModulesManifestFile | undefined {
+	const payload = readServerModulesPayload(outdir);
+	return payload?.version === SERVER_MODULES_MANIFEST_VERSION ? (payload as ServerModulesManifestFile) : undefined;
 }
 
 /**
@@ -101,7 +99,7 @@ export function loadProductionServerModules(appConfig: EcoPagesAppConfig): Produ
 	}
 
 	const { serverOutdir } = getServerBundleOutputPaths(appConfig);
-	const payload = readProductionServerModulesFile(serverOutdir, appConfig.rootDir);
+	const payload = readProductionServerModulesFile(serverOutdir);
 	if (!payload) {
 		return undefined;
 	}
@@ -124,14 +122,20 @@ export function getServerGraphViewPaths(appConfig: EcoPagesAppConfig): string[] 
 }
 
 /**
- * Loads the production server-modules map or throws if `ecopages build` has not written it.
+ * Loads the production server-modules map or throws if `ecopages build` has not written it, or another version of
+ * Ecopages did.
  */
 export function requireProductionServerModules(appConfig: EcoPagesAppConfig): ProductionServerModulesManifest {
 	const manifest = loadProductionServerModules(appConfig);
-	if (!manifest) {
-		throw new Error('No production server-modules map. Run `ecopages build`.');
+	if (manifest) return manifest;
+	const { serverOutdir } = getServerBundleOutputPaths(appConfig);
+	const payload = readServerModulesPayload(serverOutdir);
+	if (payload) {
+		throw new Error(
+			`${path.relative(appConfig.rootDir, getServerModulesManifestPath(serverOutdir))} was written by another version of Ecopages (format ${payload.version ?? 1}; this version reads format ${SERVER_MODULES_MANIFEST_VERSION}). Run \`ecopages build\` again.`,
+		);
 	}
-	return manifest;
+	throw new Error('No production server-modules map. Run `ecopages build`.');
 }
 
 /**

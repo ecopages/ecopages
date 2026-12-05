@@ -467,6 +467,27 @@ describe('finalizeEcoPagesConfig', () => {
 		}
 	});
 
+	test('finalizes over a production map an earlier version wrote, resolving templates from sources', async () => {
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'eco-semantic-stale-map-')));
+		try {
+			const serverOutdir = path.join(rootDir, 'dist/server');
+			fs.mkdirSync(serverOutdir, { recursive: true });
+			fs.writeFileSync(
+				path.join(serverOutdir, 'server-modules.json'),
+				`${JSON.stringify({ modules: { 'src/pages/404.html': '404-html.json' } })}\n`,
+			);
+
+			const config = await finalizeEcoPagesConfig({
+				rootDir,
+				integrations: [createMockIntegration('kitajs', ['.kita.tsx'])],
+			});
+
+			expect(config.absolutePaths.error404TemplatePath).toBe(path.join(rootDir, 'src/pages/404.kita.tsx'));
+		} finally {
+			fs.rmSync(rootDir, { recursive: true, force: true });
+		}
+	});
+
 	test('leaves .html to a user Integration that owns it', async () => {
 		const htmlIntegration = createMockIntegration('custom-html', ['.html']);
 		const config = await finalize({ integrations: [htmlIntegration] });

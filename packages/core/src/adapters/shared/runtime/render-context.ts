@@ -1,4 +1,4 @@
-import { assertViewDeclaredIn } from '../../../route-renderer/page-declaration.ts';
+import { assertViewDeclaredIn } from '../../../eco/page-declaration.ts';
 import type { EcoComponent, RenderContext, RenderOptions } from '../../../types/contracts.ts';
 import { isViewReference, type ViewReference } from '../../../types/view-reference.ts';
 import { getComponentOwner } from '../../../eco/component-identity.ts';

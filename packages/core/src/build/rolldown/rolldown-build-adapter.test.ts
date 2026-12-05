@@ -409,6 +409,77 @@ describe('RolldownBuildAdapter', () => {
 		expect(code).toContain('bundled-source-package');
 	});
 
+	test('externalPackages bundles a declared package whose import-only export resolves to source', async () => {
+		const packageDir = path.join(workDir, 'node_modules', 'import-only-pkg');
+		writeAppPackageJson({ dependencies: { 'import-only-pkg': '1.0.0' } });
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({
+				name: 'import-only-pkg',
+				type: 'module',
+				exports: { './view': { import: './view.tsx' } },
+			}),
+		);
+		writeFileSync(path.join(packageDir, 'view.tsx'), "export const view = 'bundled-import-only-view';\n");
+		const entrypoint = writeFixture('entry.ts', "import { view } from 'import-only-pkg/view';\nexport { view };\n");
+		const outdir = path.join(workDir, 'dist');
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: [entrypoint],
+			outdir,
+			target: 'es2022',
+			format: 'esm',
+			externalPackages: true,
+			root: workDir,
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		const code = readFileSync(result.outputs[0]!.path, 'utf-8');
+		expect(code).not.toMatch(/from ['"]import-only-pkg\/view['"]/);
+		expect(code).toContain('bundled-import-only-view');
+	});
+
+	test('externalPackages keeps a declared package import that resolves to a file the runtime cannot load in the graph', async () => {
+		const packageDir = path.join(workDir, 'node_modules', 'html-pkg');
+		writeAppPackageJson({ dependencies: { 'html-pkg': '1.0.0' } });
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({ name: 'html-pkg', type: 'module', exports: { './page': './page.html' } }),
+		);
+		writeFileSync(path.join(packageDir, 'page.html'), '<h1>page</h1>\n');
+		const entrypoint = writeFixture('entry.ts', "import page from 'html-pkg/page';\nexport { page };\n");
+		const outdir = path.join(workDir, 'dist');
+		const plugins: EcoBuildPlugin[] = [
+			{
+				name: 'html-as-text',
+				setup: (build) =>
+					build.onLoad({ filter: /\.html$/ }, (args) => ({
+						contents: `export default ${JSON.stringify(readFileSync(args.path, 'utf-8'))};`,
+						loader: 'js',
+					})),
+			},
+		];
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: [entrypoint],
+			outdir,
+			target: 'es2022',
+			format: 'esm',
+			externalPackages: true,
+			root: workDir,
+			plugins,
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		const code = readFileSync(result.outputs[0]!.path, 'utf-8');
+		expect(code).not.toMatch(/from ['"]html-pkg\/page['"]/);
+		expect(code).toContain('<h1>page</h1>');
+	});
+
 	test('externalPackages keeps compiled packages that a bundled workspace package imports external as relative paths', async () => {
 		writeAppPackageJson({ type: 'module', dependencies: { 'source-lib': 'workspace:*' } });
 		const writePackage = (dir: string, files: Record<string, string>): void => {
@@ -728,6 +799,59 @@ describe('RolldownBuildAdapter', () => {
 		const emitted = result.outputs.map((output) => path.basename(output.path));
 		expect(emitted.some((file) => file.includes('ecopages-fixtures-shell'))).toBe(true);
 		expect(emitted.some((file) => file.includes('ecopages-core'))).toBe(false);
+	});
+
+	test('a server graph build emits the View Reference of a linked package view outside the root under the output folder', async () => {
+		const workspace = path.fromNative(
+			realpathSync(mkdtempSync(path.join(tmpdir(), 'rolldown-adapter-workspace-'))),
+		);
+		try {
+			writeFileSync(path.join(workspace, 'package.json'), JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+			writeFileSync(
+				path.join(workspace, 'card.kita.tsx'),
+				'export default eco.page({ render: () => "card" });\n',
+			);
+			mkdirSync(path.join(workDir, 'node_modules/@acme'), { recursive: true });
+			symlinkSync(workspace, path.join(workDir, 'node_modules/@acme/ui'), 'dir');
+			writeAppPackageJson({ dependencies: { '@acme/ui': '*' } });
+			const entrypoint = writeFixture(
+				'app.ts',
+				"import Card from '@acme/ui/card.kita.tsx';\nexport default Card;\n",
+			);
+			const outdir = path.join(workDir, 'dist');
+
+			const result = await new RolldownBuildAdapter().build({
+				environment: 'server' as const,
+				entrypoints: { app: entrypoint },
+				outdir,
+				target: 'node',
+				format: 'esm',
+				externalPackages: true,
+				preserveModules: true,
+				preserveModulesRoot: workDir,
+				naming: '[name]-[hash].[ext]',
+				root: workDir,
+				writeToDisk: false,
+				serverGraph: {
+					entryPath: entrypoint,
+					appRoot: workDir,
+					integrations: [{ name: 'kitajs', extensions: ['.kita.tsx'], compilesPageModules: false }],
+				},
+			});
+
+			assertBuildSucceeded(result, 'Build failed');
+			const reference = result.outputs.find((output) =>
+				String(output.content).includes(
+					'createViewReference("package:@acme/ui@1.0.0/card.kita.tsx", "kitajs")',
+				),
+			);
+			expect(reference).toBeDefined();
+			expect(path.relative(outdir, path.fromNative(reference!.path))).toMatch(
+				/^_virtual-_ecopages_view-ref_package_@acme-ui@1\.0\.0-card\.kita-[\w-]+\.mjs$/u,
+			);
+		} finally {
+			rmSync(workspace, { recursive: true, force: true });
+		}
 	});
 
 	test('a server graph build fails on a source-path import of a linked Ecopages package, naming the import', async () => {

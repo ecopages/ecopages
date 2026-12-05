@@ -10,20 +10,12 @@ import {
 	viewReferenceModuleSource,
 } from '@ecopages/core/view-reference';
 
-const IMPORTED_VIEW_NAMESPACE = 'ecopages-imported-view';
-
-async function loadViewRewriteContext() {
+async function loadViewIntegrations() {
 	try {
 		const { config } = await loadEcoPagesUserConfig();
-		return {
-			integrations: collectViewIntegrations(config.integrations ?? []),
-			appRoot: config.rootDir ?? path.cwd(),
-		};
+		return collectViewIntegrations(config.integrations ?? []);
 	} catch {
-		return {
-			integrations: collectViewIntegrations([]),
-			appRoot: path.cwd(),
-		};
+		return collectViewIntegrations([]);
 	}
 }
 
@@ -39,37 +31,6 @@ function resolvePreloadEntryPath() {
 	return path.resolve('app.ts');
 }
 
-function importerFilePath(importer) {
-	if (!importer || typeof importer !== 'string') {
-		return null;
-	}
-	if (importer.startsWith('file:')) {
-		try {
-			return path.fromFileUrl(importer);
-		} catch {
-			return null;
-		}
-	}
-	return importer;
-}
-
-/**
- * Resolves an import the way Bun does, so tsconfig aliases reach the file.
- *
- * @remarks
- * `Bun.resolveSync` does not run plugins. A specifier Bun cannot resolve is left to
- * the import itself to report.
- */
-function resolveImportedPath(specifier, importer, appRoot) {
-	const importerPath = importerFilePath(importer);
-	const fromDir = importerPath ? path.dirname(importerPath) : appRoot;
-	try {
-		return globalThis.Bun.resolveSync(specifier, fromDir);
-	} catch {
-		return undefined;
-	}
-}
-
 /** The Integration whose view this import is, or `undefined` when the file loads as itself. */
 function viewOwnerToRewrite(filePath, entryPath) {
 	if (isExemptFromViewReference(filePath, { entryPath })) {
@@ -82,6 +43,19 @@ function viewOwnerToRewrite(filePath, entryPath) {
 	return owner;
 }
 
+/**
+ * The loader Bun compiles a file with by its extension.
+ *
+ * @remarks
+ * Bun's `onLoad` must return the module, so a file the hook leaves as it is goes back with its own source.
+ */
+function bunLoaderFor(filePath) {
+	const extension = path.extname(filePath).slice(1);
+	if (extension === 'tsx' || extension === 'jsx') return extension;
+	if (/^[cm]?ts$/.test(extension)) return 'ts';
+	return 'js';
+}
+
 function viewModuleLoadResult(filePath, integrationName) {
 	return {
 		format: 'module',
@@ -90,7 +64,7 @@ function viewModuleLoadResult(filePath, integrationName) {
 	};
 }
 
-const { integrations, appRoot } = await loadViewRewriteContext();
+const integrations = await loadViewIntegrations();
 const entryPath = resolvePreloadEntryPath();
 
 if (process.versions.bun) {
@@ -100,20 +74,12 @@ if (process.versions.bun) {
 		bun.plugin({
 			name: 'ecopages-imported-views',
 			setup(builder) {
-				builder.onResolve({ filter: viewExtensionFilter(extensions) }, (args) => {
-					const filePath = resolveImportedPath(args.path, args.importer, appRoot);
-					const owner = filePath ? viewOwnerToRewrite(filePath, entryPath) : undefined;
-					if (!owner) {
-						return undefined;
+				builder.onLoad({ filter: viewExtensionFilter(extensions) }, (args) => {
+					const owner = viewOwnerToRewrite(args.path, entryPath);
+					if (owner) {
+						return { contents: viewReferenceModuleSource(args.path, owner.name), loader: 'js' };
 					}
-					return { path: filePath, namespace: IMPORTED_VIEW_NAMESPACE };
-				});
-				builder.onLoad({ filter: /.*/, namespace: IMPORTED_VIEW_NAMESPACE }, (args) => {
-					const owner = findViewOwner(integrations, args.path);
-					return {
-						contents: viewReferenceModuleSource(args.path, owner?.name),
-						loader: 'js',
-					};
+					return { contents: fileSystem.readFileSync(args.path), loader: bunLoaderFor(args.path) };
 				});
 			},
 		});

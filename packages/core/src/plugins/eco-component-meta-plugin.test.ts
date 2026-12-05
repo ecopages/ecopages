@@ -22,7 +22,7 @@ import { createPartialAppConfig, createPartialAppRuntime } from '../__fixtures__
 function ecoMetaPattern(file: string, integration: string): RegExp {
 	const escapedFile = path.relative('/path/to', file).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 	return new RegExp(
-		`bindComponentIdentity\\(\\{ id: "[a-z0-9]+", file: "${escapedFile}", integration: "${integration}" \\},`,
+		`bindComponentIdentity\\(\\{ id: "[a-z0-9]+", file: "${escapedFile}", integration: "${integration}"(?:, defaultExport: true)? \\},`,
 	);
 }
 
@@ -93,6 +93,25 @@ describe('eco-component-meta-plugin', () => {
 		expect((result as { code: string }).code).toMatch(ecoMetaPattern('/path/to/pages/index.tsx', 'react'));
 	});
 
+	it('marks the identity of the call the module default-exports, directly or through a const, and no other', () => {
+		const direct = transform.transform(
+			"import { eco } from '@ecopages/core';\nexport default eco.page({ render: () => '<main />' });",
+			'/path/to/pages/direct.tsx',
+		) as { code: string };
+		const throughConst = transform.transform(
+			"import { eco } from '@ecopages/core';\nconst View = eco.page({ render: () => '<main />' });\nexport default View;",
+			'/path/to/pages/const.tsx',
+		) as { code: string };
+		const wrapped = transform.transform(
+			"import { eco } from '@ecopages/core';\nconst make = () => eco.page({ render: () => '<main />' });\nexport default make();",
+			'/path/to/pages/wrapped.tsx',
+		) as { code: string };
+
+		expect(direct.code).toContain('integration: "react", defaultExport: true }');
+		expect(throughConst.code).toContain('integration: "react", defaultExport: true }');
+		expect(wrapped.code).not.toContain('defaultExport');
+	});
+
 	it('filters on every dot of an extension', () => {
 		expect(transform.filter.test('/src/a.kita.tsx')).toBe(true);
 		expect(transform.filter.test('/src/a.kitaXtsx')).toBe(false);
@@ -142,9 +161,34 @@ describe('eco-component-meta-plugin', () => {
 		expect(sourceKeys.resolve('package:@acme/ui@1.0.0/src/card.tsx')).toBe(file);
 	});
 
-	it('leaves node_modules untouched', () => {
+	it('leaves a module under node_modules that no Integration owns untouched', () => {
 		const code = `import './style.css';\nexport const Card = () => '';`;
-		expect(transform.transform(code, '/path/to/node_modules/kit/card.tsx')).toEqual({ code });
+		expect(transform.transform(code, '/path/to/node_modules/kit/card.js')).toEqual({ code });
+	});
+
+	it('attributes a Page of a package installed in node_modules by its package, as one of a linked package', () => {
+		const rootDir = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-meta-installed-'))));
+		onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }));
+		const packageDir = path.join(rootDir, 'node_modules', '@acme', 'shop');
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: '@acme/shop', version: '2.0.0' }));
+		const file = path.join(packageDir, 'cart.kita.tsx');
+		writeFileSync(file, '');
+		const { transform: transformIn } = getPluginTransform(
+			createEcoComponentMetaPlugin({
+				config: { ...Config, rootDir, appRuntime: createPartialAppRuntime(rootDir) },
+				environment: 'server',
+			}),
+		);
+
+		const result = transformIn(
+			"import { eco } from '@ecopages/core';\nexport default eco.page({ render: () => '<main />' });",
+			file,
+		);
+
+		const code = (result as { code: string }).code;
+		expect(code).toContain('file: "package:@acme/shop@2.0.0/cart.kita.tsx", integration: "kitajs"');
+		expect(code).toContain('@jsxImportSource @kitajs/html');
 	});
 
 	it('attributes the file an id with a query suffix names', () => {

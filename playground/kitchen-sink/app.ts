@@ -8,6 +8,7 @@ import ExplicitTeamView from './src/views/explicit-team-view.kita.tsx';
 import ExplicitReactIslandView from './src/views/explicit-react-island.kita.tsx';
 import LatestReleaseView from './src/views/latest-release-view.kita.tsx';
 import PackageReactView from '@ecopages/testing/kitchen-sink/react-view';
+import InstalledReactView from 'installed-views-fixture/react-view';
 
 const isE2ERun = process.env.ECOPAGES_CROSS_INTEGRATION_E2E === 'true';
 
@@ -37,6 +38,9 @@ app.get('/explicit/team', async (ctx) => {
 	})
 	.get('/explicit/package-react-view', async (ctx) => {
 		return await ctx.render(PackageReactView);
+	})
+	.get('/explicit/installed-react-view', async (ctx) => {
+		return await ctx.render(InstalledReactView);
 	})
 	.get('/latest', async (ctx) => {
 		const latestRelease = releaseNotes[releaseNotes.length - 1]!;

@@ -30,7 +30,7 @@ const routeFile = path.resolve('/app/pages/about.tsx');
 
 const declaredPage = () => {
 	const page = (() => 'page') as EcoComponent;
-	page.config = { identity: { id: 'about', file: routeFile, integration: 'shape-renderer' } };
+	page.config = { identity: { id: 'about', file: routeFile, integration: 'shape-renderer', defaultExport: true } };
 	return page;
 };
 
@@ -39,6 +39,17 @@ describe('a route module that is not a Page', () => {
 		const module = { default: declaredPage() } as EcoPageFile;
 
 		await expect(new ShapeRenderer(module).loadPageModule(routeFile)).resolves.toBe(module);
+	});
+
+	it('fails for a Page its file declares but does not default-export, such as one a wrapper returns', async () => {
+		const page = declaredPage();
+		page.config = { identity: { id: 'about', file: routeFile, integration: 'shape-renderer' } };
+
+		const error = await new ShapeRenderer({ default: page } as EcoPageFile)
+			.loadPageModule(routeFile)
+			.catch((e) => e);
+
+		expect(error.message).toContain('literal `eco.page(...)` call');
 	});
 
 	it.each([
@@ -103,7 +114,9 @@ describe('a route module that is not a Page', () => {
 
 	it('accepts an identity given as a path relative to the app root', async () => {
 		const page = (() => 'page') as EcoComponent;
-		page.config = { identity: { id: 'about', file: 'pages/about.tsx', integration: 'shape-renderer' } };
+		page.config = {
+			identity: { id: 'about', file: 'pages/about.tsx', integration: 'shape-renderer', defaultExport: true },
+		};
 		const module = { default: page } as EcoPageFile;
 
 		await expect(new ShapeRenderer(module).loadPageModule(routeFile)).resolves.toBe(module);

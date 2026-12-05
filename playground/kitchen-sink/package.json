@@ -58,6 +58,12 @@
 	},
 	"dependencies": {
 		"@ecopages/dev-toolbar": "workspace:*",
-		"@mdx-js/mdx": "^3.1.1"
+		"@mdx-js/mdx": "^3.1.1",
+		"installed-views-fixture": "workspace:*"
+	},
+	"dependenciesMeta": {
+		"installed-views-fixture": {
+			"injected": true
+		}
 	}
 }

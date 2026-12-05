@@ -12,6 +12,7 @@
 
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { ResolverFactory } from 'oxc-resolver';
 import { path, type PathApi } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { stripVTControlCharacters } from 'node:util';
@@ -126,30 +127,55 @@ function getAppRootRequire(cache: Map<string, NodeJS.Require>, contextRoot: stri
 	return req;
 }
 
+/** A file the runtime imports as it is: compiled JavaScript, JSON or a native addon. */
+const COMPILED_PACKAGE_FILE = /\.(?:[cm]?js|json|node)$/u;
+
+const esmPackageResolvers = new Map<string, ResolverFactory>();
+
+/**
+ * Where the runtime's ESM loader finds `id` from `contextRoot`, with the `import` condition, or `undefined` when
+ * it finds nothing.
+ *
+ * @remarks
+ * The runtime imports an external package as ESM, so the file it would load is the one these conditions select;
+ * `require.resolve` finds no file for an export with only an `import` condition. The resolver caches lookups, so
+ * one is kept per root.
+ */
+function resolveEsmPackageImport(id: string, contextRoot: string): string | undefined {
+	const root = path.resolve(contextRoot);
+	let resolver = esmPackageResolvers.get(root);
+	if (!resolver) {
+		resolver = new ResolverFactory({ conditionNames: ['node', 'import', 'default'] });
+		esmPackageResolvers.set(root, resolver);
+	}
+	const resolved = resolver.sync(root, id).path;
+	return resolved === undefined ? undefined : path.fromNative(resolved);
+}
+
 /**
  * Determines whether a package import stays an external bare specifier.
  *
  * @remarks
  * Only packages the app declares and ships compiled qualify: the app's own
  * `node_modules` resolves them at runtime, so Integration renderers and
- * server bundles share one instance (for example one React). Workspace
- * packages and source (TypeScript or JSX) packages are bundled, except the
- * Ecopages packages ({@link isEcopagesPackageExternal}). Undeclared
- * compiled packages are handled by {@link createInstalledPackageExternalPlugin},
- * because isolated installs (pnpm, Bun's isolated linker) do not expose them
- * as bare specifiers to output directories like `.eco/` or `dist/server/`.
+ * server bundles share one instance (for example one React). The import is
+ * resolved as the runtime's ESM loader would, and stays external only when
+ * that file is compiled JavaScript ({@link COMPILED_PACKAGE_FILE}), so source a
+ * package ships, such as TypeScript, JSX or an Integration's `.html` or `.mdx`
+ * view, stays in the graph and can be compiled and classified as a view.
+ * Workspace packages are bundled too, except the Ecopages packages
+ * ({@link isEcopagesPackageExternal}). Undeclared compiled packages are
+ * handled by {@link createInstalledPackageExternalPlugin}, because isolated
+ * installs (pnpm, Bun's isolated linker) do not expose them as bare
+ * specifiers to output directories like `.eco/` or `dist/server/`.
  */
-function isAppPackageExternal(
-	id: string,
-	contextRoot: string,
-	appRootRequireCache: Map<string, NodeJS.Require>,
-): boolean {
+function isAppPackageExternal(id: string, contextRoot: string): boolean {
 	if (isWorkspacePackageImport(id, contextRoot) || !isDeclaredAppPackageImport(id, contextRoot)) {
 		return false;
 	}
 
-	const appResolvedPath = tryResolveModule(id, getAppRootRequire(appRootRequireCache, contextRoot));
-	return !appResolvedPath || !/\.(?:[cm]?ts|tsx|jsx)$/u.test(appResolvedPath);
+	const resolvedPath = resolveEsmPackageImport(id, contextRoot);
+	return resolvedPath === undefined || COMPILED_PACKAGE_FILE.test(resolvedPath);
 }
 
 /**
@@ -222,7 +248,7 @@ function createExternalMatcher(
 		}
 		if (bindsGraph && serverGraphBoundSpecifiers(options.serverGraph?.appRoot ?? contextRoot).has(id)) return false;
 		if (isDeclaredEcopagesExternal(id)) return true;
-		return isAppPackageExternal(id, contextRoot, appRootRequireCache);
+		return isAppPackageExternal(id, contextRoot);
 	};
 }
 

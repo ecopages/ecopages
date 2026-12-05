@@ -407,10 +407,31 @@ describe('createServerGraphPlugins', () => {
 				source.includes('createViewReference("package:@acme/ui@1.0.0/card.kita.tsx", "kitajs")'),
 			),
 		).toBe(true);
-		expect([...files.keys()].filter((file) => file.includes('..') || file.includes(workspace.slice(1)))).toEqual(
-			[],
-		);
 		expect(views).toEqual([view]);
+	});
+
+	it('names the View Reference module of a linked package view by its source key, not its path', async () => {
+		const workspace = createRoot();
+		const root = path.join(workspace, 'app');
+		write(workspace, 'packages/ui/package.json', JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+		write(workspace, 'packages/ui/card.kita.tsx', 'export default eco.page({ render: () => "card" });\n');
+		mkdirSync(path.join(root, 'node_modules/@acme'), { recursive: true });
+		symlinkSync(path.join(workspace, 'packages/ui'), path.join(root, 'node_modules/@acme/ui'), 'dir');
+		write(root, 'app.ts', "import Card from '@acme/ui/card.kita.tsx';\nexport default Card;\n");
+
+		const bundle = await rolldown({
+			input: { app: path.join(root, 'app.ts') },
+			cwd: root,
+			platform: 'node',
+			external: (id) => id === '@ecopages/core/view-reference',
+			plugins: createServerGraphPlugins(graphOptions(root)),
+		});
+		const { output } = await bundle.generate({ format: 'esm', preserveModules: true, preserveModulesRoot: root });
+		await bundle.close();
+
+		expect(output.map((chunk) => (chunk.type === 'chunk' ? chunk.facadeModuleId : undefined))).toContain(
+			'\0ecopages:view-ref:package:@acme/ui@1.0.0/card.kita.tsx',
+		);
 	});
 
 	it('turns a view of a package installed in node_modules into a View Reference named by its package', async () => {

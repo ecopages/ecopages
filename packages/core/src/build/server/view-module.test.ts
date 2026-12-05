@@ -70,7 +70,18 @@ describe('isViewModule', () => {
 	});
 
 	it('does not treat a script module that does not parse as a view, so its loader reports the error', () => {
-		assert.equal(isViewModule('/app/src/views/post.tsx', 'export default <h1>;'), false);
+		assert.equal(
+			isViewModule('/app/src/views/post.tsx', 'export default eco.page({ render: () => <h1> });'),
+			false,
+		);
+	});
+
+	it('reads the call whatever trivia separates its parts, and not a computed member', () => {
+		assert.equal(isViewModule('/app/src/views/post.tsx', 'export default eco /* page */ .page({});'), true);
+		assert.equal(
+			isViewModule('/app/src/views/post.tsx', "// eco.page\nconst page = 'page';\nexport default eco[page]({});"),
+			false,
+		);
 	});
 
 	it('treats files that are not script modules as views', () => {

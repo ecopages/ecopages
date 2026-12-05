@@ -803,9 +803,6 @@ export class StaticSiteGenerator {
 				const { renderer } = resolveExplicitViewRenderer({
 					routePath: route.path,
 					view,
-					declaredIn: route.loader.filePath
-						? { file: route.loader.filePath, keys: requireAppRuntime(this.appConfig).sourceKeys }
-						: undefined,
 					routeRendererFactory: input.routeRendererFactory,
 					errors: STATIC_SITE_GENERATOR_ERRORS,
 				});

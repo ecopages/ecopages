@@ -18,7 +18,10 @@ import {
 	createDiscoveryCache,
 	createUndeliverableStylesheetError,
 	declaresEcoFactory,
+	ECO_FACTORY_KINDS,
 	forgetCanonicalDiscoveryOwner,
+	isEcoFactoryCallee,
+	mayCallEcoFactory,
 	discoverComponentImports,
 	isDeliveredStylesheetImport,
 	isReachedByDiscovery,
@@ -99,8 +102,6 @@ function applySourceEdits(
 	return createMappedSourceTransformResult(contents, filePath, editSource);
 }
 
-const ECO_FACTORY_KINDS = ['page', 'component', 'layout', 'html'] as const;
-
 function isAstNode(value: unknown): value is AstNode {
 	return typeof value === 'object' && value !== null;
 }
@@ -114,13 +115,10 @@ function nodes(value: unknown): AstNode[] {
 }
 
 function isEcoFactoryCall(node: AstNode, kind?: (typeof ECO_FACTORY_KINDS)[number]): boolean {
-	if (node.type !== 'CallExpression' || !isAstNode(node.callee)) return false;
-	const callee = node.callee;
-	if (callee.type !== 'MemberExpression' && callee.type !== 'StaticMemberExpression') return false;
-	if (!isAstNode(callee.object) || callee.object.type !== 'Identifier' || callee.object.name !== 'eco') return false;
-	if (!isAstNode(callee.property) || callee.property.type !== 'Identifier') return false;
-	const name = String(callee.property.name);
-	return kind === undefined ? (ECO_FACTORY_KINDS as readonly string[]).includes(name) : name === kind;
+	return (
+		node.type === 'CallExpression' &&
+		isEcoFactoryCallee(node.callee, kind === undefined ? ECO_FACTORY_KINDS : [kind])
+	);
 }
 
 function isIdentityBinding(node: unknown): boolean {
@@ -187,8 +185,9 @@ function createIdentity(identitySource: string, sourceKey: string, integration: 
 	return { id: BigInt(`0x${contentHash(identitySource, 16)}`).toString(36), file: sourceKey, integration };
 }
 
-function createIdentityLiteral({ id, file, integration }: ComponentIdentity): string {
-	return `{ id: ${JSON.stringify(id)}, file: ${JSON.stringify(file)}, integration: ${JSON.stringify(integration)} }`;
+function createIdentityLiteral({ id, file, integration, defaultExport }: ComponentIdentity): string {
+	const marker = defaultExport ? ', defaultExport: true' : '';
+	return `{ id: ${JSON.stringify(id)}, file: ${JSON.stringify(file)}, integration: ${JSON.stringify(integration)}${marker} }`;
 }
 
 function createNamedImportEdit(
@@ -442,7 +441,7 @@ export function attributeComponentIdentity(
 		integration && jsxImportSource && !contents.includes('@jsxImportSource')
 			? createJsxImportSourcePragma(jsxImportSource)
 			: undefined;
-	const mayDeclare = integration !== undefined && contents.includes('eco.');
+	const mayDeclare = integration !== undefined && mayCallEcoFactory(contents);
 	if (!mayDeclare && !contents.includes('import')) {
 		return applySourceEdits(contents, [], filePath, { prepend: pragma });
 	}
@@ -594,7 +593,7 @@ export function readExportedComponentIdentities(
 	filePath: string,
 	options: { integration: string; projectRoot: string },
 ): Map<string, ComponentIdentity> {
-	if (!contents.includes('eco.')) return new Map();
+	if (!mayCallEcoFactory(contents)) return new Map();
 	let program: AstNode;
 	try {
 		program = parseModuleSource(filePath, contents, { sourceType: 'module' }).program as unknown as AstNode;
@@ -621,7 +620,7 @@ export function readExportedComponentIdentities(
  * neither is a module that does not parse.
  */
 export function exportsEcoPageAsDefault(contents: string, filePath: string): boolean {
-	if (!contents.includes('eco.page')) return false;
+	if (!mayCallEcoFactory(contents)) return false;
 	let program: AstNode;
 	try {
 		const parsed = parseModuleSource(filePath, contents, { sourceType: 'module' });
@@ -656,6 +655,12 @@ function collectCallIdentities(
 		bindingOccurrences.set(binding, occurrence + 1);
 		identities.set(call, createIdentity(`${sourceKey}:${binding}:${occurrence}`, sourceKey, integration));
 	});
+	const defaultCall = collectExportValues(nodes(program.body), (value) => {
+		const expression = unwrapExpression(value);
+		return expression && identities.has(expression) ? expression : undefined;
+	}).get('default');
+	const defaultIdentity = defaultCall && identities.get(defaultCall);
+	if (defaultIdentity) defaultIdentity.defaultExport = true;
 	return identities;
 }
 
@@ -850,7 +855,9 @@ function createStylesheetMentionTest(kinds: StylesheetKinds): (code: string) => 
  * @remarks
  * Core adds it to every build request after the app's plugins and before its `import.meta` transform, so no
  * contributed plugin sees the attribution of another. A module no Integration owns can still be a plain
- * module discovery walks, so the filter takes every script outside `node_modules`. A module outside the app
+ * module discovery walks, so the filter takes every script, and leaves such a module alone only under
+ * `node_modules`. An Integration-owned module is attributed wherever it lives, an installed package's included, as
+ * a View Reference names a view of an installed package like one of the app. A module outside the app
  * root, such as a linked workspace package, is a package: its stylesheet imports are only removed once
  * discovery has reached it, and it never fails the reach check. A build can transform a
  * plain module before the declaration that imports it, so the check that a declaration reached each
@@ -874,11 +881,8 @@ export function createEcoComponentMetaPlugin(options: EcoComponentDirPluginOptio
 			const appRoot = `${canonicalRoot}/`;
 			build.transform({ filter: /\.[cm]?[jt]sx?(\?.*)?$/ }, (code, rawId) => {
 				const id = rawId.replace(/[?#].*$/, '');
-				if (id.includes('/node_modules/')) {
-					return { code };
-				}
 				const integration = findIntegrationForFile(integrations, id);
-				if (!integration && !mentionsStylesheet(code)) return { code };
+				if (!integration && (id.includes('/node_modules/') || !mentionsStylesheet(code))) return { code };
 				const insideApp = id.startsWith(appRoot);
 				const stripPlainModuleStylesheets = insideApp || isReachedByDiscovery(rootDir, id);
 				if (!integration && !stripPlainModuleStylesheets) {

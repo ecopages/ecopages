@@ -205,6 +205,30 @@ describe('view-reference preload', () => {
 	);
 
 	it.each(['node', 'bun'] as const)(
+		'turns a view a package exports without its extension into a reference to the file (%s)',
+		async (runtime) => {
+			const output = (await runTsxEntry(runtime, {
+				'node_modules/acme-ui/package.json': JSON.stringify({
+					name: 'acme-ui',
+					version: '1.0.0',
+					type: 'module',
+					exports: { './post': './post.tsx' },
+				}),
+				'node_modules/acme-ui/post.tsx':
+					'throw new Error("the view source must not run");\nexport default eco.page({});\n',
+				'entry.ts': [
+					"import view from 'acme-ui/post';",
+					"const isRef = view?.[Symbol.for('ecopages.view-reference')] === true;",
+					'console.log(JSON.stringify({ isRef, filePath: view.filePath }));',
+				].join('\n'),
+			})) as { isRef: boolean; filePath: string };
+
+			expect(output.isRef).toBe(true);
+			expect(path.basename(output.filePath)).toBe('post.tsx');
+		},
+	);
+
+	it.each(['node', 'bun'] as const)(
 		'turns a view imported through a tsconfig alias into a reference to the file (%s)',
 		async (runtime) => {
 			const output = (await runTsxEntry(runtime, {

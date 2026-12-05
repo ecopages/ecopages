@@ -391,7 +391,7 @@ describe('IntegrationRenderer', () => {
 		const pendingProps: Array<() => void> = [];
 		const Page = (() => 'page') as EcoPageComponent<Record<string, unknown>>;
 		Page.config = {
-			identity: { id: 'index', file: routeFile, integration: 'test-renderer' },
+			identity: { id: 'index', file: routeFile, integration: 'test-renderer', defaultExport: true },
 			dependencies: { components: [Card] },
 		};
 		const propsStarted = new Promise<void>((resolveStarted) => {
@@ -479,7 +479,7 @@ describe('IntegrationRenderer', () => {
 			),
 		);
 		const mdxConfig = {
-			identity: { id: 'post', file: routeFile, integration: 'test-renderer' },
+			identity: { id: 'post', file: routeFile, integration: 'test-renderer', defaultExport: true },
 			dependencies: { scripts: ['./post.script.ts'] },
 		};
 		const ssrLazyScript: AssetDefinition = {
@@ -659,7 +659,7 @@ describe('IntegrationRenderer', () => {
 		function plannerFor(Page: EcoPageComponent<Record<string, unknown>>) {
 			Page.config = {
 				integration: 'lit',
-				identity: { id: 'route-plan-metadata', file: routeFile, integration: 'lit' },
+				identity: { id: 'route-plan-metadata', file: routeFile, integration: 'lit', defaultExport: true },
 			};
 			const renderer = new TestIntegrationRenderer({
 				appConfig: {
@@ -964,7 +964,12 @@ describe('IntegrationRenderer', () => {
 	it('keeps each render plan when a nested foreign-child context opens', async () => {
 		const Page = (() => 'page') as EcoComponent;
 		Page.config = {
-			identity: { id: 'page', file: path.resolve('/app/pages/a.tsx'), integration: 'test-renderer' },
+			identity: {
+				id: 'page',
+				file: path.resolve('/app/pages/a.tsx'),
+				integration: 'test-renderer',
+				defaultExport: true,
+			},
 		};
 		const HtmlTemplate = (() => 'html') as EcoComponent<HtmlTemplateProps>;
 		let nestedHasPage = false;
@@ -998,7 +1003,7 @@ describe('IntegrationRenderer', () => {
 			const appConfig = createMockAppConfig();
 			if (hmr) requireAppRuntime(appConfig).hmr = createEnabledHmrManager();
 			const Page = (() => 'page') as EcoComponent;
-			Page.config = { identity: { id: 'page', file, integration: 'test-renderer' } };
+			Page.config = { identity: { id: 'page', file, integration: 'test-renderer', defaultExport: true } };
 			const Static = (() => '<p>static</p>') as EcoComponent;
 			Static.config = { identity: { id: 'static', file: staticFile, integration: 'islands' } };
 			const renderer = new TestIntegrationRenderer({
@@ -1058,7 +1063,9 @@ describe('IntegrationRenderer', () => {
 		it('records a partial explicit view under its file', async () => {
 			const { renderer, renders } = createRecordingRenderer(true);
 			const View = (() => '<div>fragment</div>') as EcoComponent<Record<string, never>>;
-			View.config = { identity: { id: 'view', file: 'views/fragment.tsx', integration: 'test-renderer' } };
+			View.config = {
+				identity: { id: 'view', file: 'views/fragment.tsx', integration: 'test-renderer', defaultExport: true },
+			};
 
 			await renderer.renderExplicitView(View, {}, { partial: true });
 
@@ -1085,7 +1092,7 @@ describe('IntegrationRenderer', () => {
 			const component = (() => 'page') as EcoComponent<object>;
 			component.config = {
 				integration: 'test-renderer',
-				identity: { id: file, file, integration: 'test-renderer' },
+				identity: { id: file, file, integration: 'test-renderer', defaultExport: true },
 			};
 			return component;
 		};
@@ -1416,7 +1423,7 @@ describe('IntegrationRenderer', () => {
 		});
 		const Page = eco.page({
 			integration,
-			identity: { id: 'page', file: path.resolve('/app/pages/index.ts'), integration },
+			identity: { id: 'page', file: path.resolve('/app/pages/index.ts'), integration, defaultExport: true },
 			layout: Layout,
 			dependencies: { stylesheets: ['./index.css'], components: [Card, Widget] },
 			render: () => `<main>${String(Card({}))}${String(Widget({}))}${String(UndeclaredBadge({}))}</main>`,
@@ -1884,6 +1891,7 @@ describe('IntegrationRenderer', () => {
 					id: 'root-component',
 					file: path.resolve('/app/pages/index.tsx'),
 					integration: 'test-renderer',
+					defaultExport: true,
 				},
 				dependencies: { components: [Child] },
 			};
@@ -1923,6 +1931,7 @@ describe('IntegrationRenderer', () => {
 					id: 'root-component',
 					file: path.resolve('/app/pages/index.tsx'),
 					integration: 'test-renderer',
+					defaultExport: true,
 				},
 				dependencies: { components: [ForeignChild] },
 			};
@@ -1950,7 +1959,12 @@ describe('IntegrationRenderer', () => {
 			const Page = (() => '<main>Page</main>') as EcoComponent<Record<string, unknown>>;
 			Page.config = {
 				integration: 'page-owner',
-				identity: { id: 'page', file: path.resolve('/app/pages/index.tsx'), integration: 'page-owner' },
+				identity: {
+					id: 'page',
+					file: path.resolve('/app/pages/index.tsx'),
+					integration: 'page-owner',
+					defaultExport: true,
+				},
 				dependencies: { components: [Leaf] },
 			};
 			const ownerPlan = collectPageClientPlan([{ component: Page }], 'page-owner');
@@ -2056,7 +2070,7 @@ describe('IntegrationRenderer', () => {
 			const component = (() => `<p>${file}</p>`) as EcoComponent<object>;
 			component.config = {
 				integration: 'test-renderer',
-				identity: { id: file, file, integration: 'test-renderer' },
+				identity: { id: file, file, integration: 'test-renderer', defaultExport: true },
 				dependencies,
 			};
 			return component;

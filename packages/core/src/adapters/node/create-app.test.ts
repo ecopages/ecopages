@@ -20,7 +20,9 @@ import type { ReturnParseCliArgs } from '../../utils/parse-cli-args.ts';
 import { defineGet } from '../shared/http/define-api-handler.ts';
 import { defineWebSocket } from '../shared/ws/define-websocket.ts';
 import { EcopagesApp } from './create-app.ts';
-import type { RuntimeHost } from './runtime-host.ts';
+import { anyHostPolicy } from './host-policy.fixture.ts';
+import { NodeHttpRequestBridge } from './http-request-bridge.ts';
+import { NodeRuntimeHost, type RuntimeHost } from './runtime-host.ts';
 import type { NodeServerAdapter, NodeServerAdapterParams } from './server-adapter.ts';
 
 const cliArgs: ReturnParseCliArgs = {
@@ -553,7 +555,13 @@ describe('EcopagesApp startup', () => {
  * An app in development that runs from a dev server graph. `restart` records each exit for a restart, which does not
  * end the test process.
  */
-function createDevelopmentTestApp(stop: () => Promise<void>) {
+function createDevelopmentTestApp({
+	runtimeHost = createRuntimeHost().runtimeHost,
+	createAdapter = () => createServerAdapter(),
+}: {
+	runtimeHost?: RuntimeHost;
+	createAdapter?: (graph: DevServerGraph) => NodeServerAdapter;
+} = {}) {
 	const restart = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
 	const graph = new DevServerGraph({} as EcoPagesAppConfig, {
 		outdir: '/app/.eco/server-graph/test',
@@ -562,7 +570,6 @@ function createDevelopmentTestApp(stop: () => Promise<void>) {
 	});
 	let reportChange: ((changedFile: string) => Promise<void>) | undefined;
 	const createdAdapters = vi.fn();
-	const { runtimeHost } = createRuntimeHost(stop);
 	const app = new EcopagesApp(
 		{
 			appConfig: {
@@ -576,7 +583,7 @@ function createDevelopmentTestApp(stop: () => Promise<void>) {
 			createServerAdapter: async (params) => {
 				createdAdapters();
 				reportChange = params.onDevelopmentRestart;
-				return createServerAdapter();
+				return createAdapter(graph);
 			},
 		},
 	);
@@ -597,7 +604,7 @@ describe('EcopagesApp development restart', () => {
 	});
 
 	it('restarts the dev server once for a change the watcher reports twice', async () => {
-		const { app, restart, reportChange } = createDevelopmentTestApp(async () => {});
+		const { app, restart, reportChange } = createDevelopmentTestApp();
 		await app.start();
 
 		await reportChange('/app/app.ts');
@@ -607,8 +614,36 @@ describe('EcopagesApp development restart', () => {
 		expect(restart).toHaveBeenCalledOnce();
 	});
 
+	it('flushes the 503 to the HTTP request that triggers a restart', async () => {
+		const runtimeHost = new NodeRuntimeHost(new NodeHttpRequestBridge());
+		const { app, restart } = createDevelopmentTestApp({
+			runtimeHost,
+			createAdapter: (graph) =>
+				createServerAdapter({
+					getServerOptions: () => ({ port: 0, hostname: '127.0.0.1', hostPolicy: anyHostPolicy }),
+					handleServerRequest: async () => {
+						graph.requestRestart('a shared module changed');
+						return graph.restartResponse();
+					},
+				}),
+		});
+
+		try {
+			const server = await app.start();
+			assert.ok(server);
+			const origin = runtimeHost.getOrigin(server, { hostname: '127.0.0.1' });
+			const response = await fetch(origin);
+
+			expect(response.status).toBe(503);
+			expect(await response.text()).toContain('a shared module changed');
+			await vi.waitFor(() => expect(restart).toHaveBeenCalledWith(ECOPAGES_DEV_RESTART_EXIT_CODE));
+		} finally {
+			await app.stop();
+		}
+	});
+
 	it('answers 503 without starting a new session once it stopped for the restart', async () => {
-		const { app, restart, createdAdapters, reportChange } = createDevelopmentTestApp(async () => {});
+		const { app, restart, createdAdapters, reportChange } = createDevelopmentTestApp();
 		await app.start();
 		await reportChange('/app/app.ts');
 		await vi.waitFor(() => expect(restart).toHaveBeenCalledOnce());
@@ -620,10 +655,43 @@ describe('EcopagesApp development restart', () => {
 		expect(createdAdapters).toHaveBeenCalledOnce();
 	});
 
+	it('answers 503 when app.fetch waits for startup and the graph begins restarting', async () => {
+		const initializing = Promise.withResolvers<void>();
+		const finishInitialization = Promise.withResolvers<void>();
+		const { app, restart, reportChange } = createDevelopmentTestApp({
+			createAdapter: () =>
+				createServerAdapter({
+					initialize: async () => {
+						initializing.resolve();
+						await finishInitialization.promise;
+					},
+				}),
+		});
+
+		const startup = app.start();
+		await initializing.promise;
+		const response = app.fetch(new Request('http://localhost:3000/'));
+		try {
+			await reportChange('/app/app.ts');
+			finishInitialization.resolve();
+
+			const answered = await response;
+			expect(answered.status).toBe(503);
+			expect(await answered.text()).toContain('/app/app.ts changed');
+			await vi.waitFor(() => expect(restart).toHaveBeenCalledWith(ECOPAGES_DEV_RESTART_EXIT_CODE));
+		} finally {
+			finishInitialization.resolve();
+			await Promise.allSettled([startup, response]);
+			await app.stop();
+		}
+	});
+
 	it('logs nested shutdown failures and still restarts', async () => {
 		const nestedError = new Error('nested cleanup failed');
 		const stopError = new AggregateError([nestedError, { code: 'E_RESOURCE_CLEANUP' }], 'stop failed');
-		const { app, restart, reportChange } = createDevelopmentTestApp(vi.fn().mockRejectedValue(stopError));
+		const { app, restart, reportChange } = createDevelopmentTestApp({
+			runtimeHost: createRuntimeHost(vi.fn().mockRejectedValue(stopError)).runtimeHost,
+		});
 		const logged: unknown[] = [];
 		const errorLog = vi.spyOn(appLogger, 'error').mockImplementation((...args) => {
 			logged.push(...args);
@@ -651,9 +719,11 @@ describe('EcopagesApp development restart', () => {
 
 	it('logs the cause chain of a wrapped shutdown error', async () => {
 		const rootCause = new Error('worker pool did not exit');
-		const { app, restart, reportChange } = createDevelopmentTestApp(
-			vi.fn().mockRejectedValue(new Error('integration teardown failed', { cause: rootCause })),
-		);
+		const { app, restart, reportChange } = createDevelopmentTestApp({
+			runtimeHost: createRuntimeHost(
+				vi.fn().mockRejectedValue(new Error('integration teardown failed', { cause: rootCause })),
+			).runtimeHost,
+		});
 		const logged: string[] = [];
 		const errorLog = vi.spyOn(appLogger, 'error').mockImplementation((...args) => {
 			logged.push(...args.filter((argument): argument is string => typeof argument === 'string'));

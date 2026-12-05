@@ -72,6 +72,9 @@ test.describe('a view a barrel re-exports to a handler and a Page', () => {
 	 */
 	test('renders through both, from one module', async ({ request }) => {
 		expect((await request.get('/barrel-handler')).status()).toBe(200);
+		expect((await request.get('/barrel')).status(), 'the request that triggers the restart receives its 503').toBe(
+			503,
+		);
 		await expect
 			.poll(async () => (await request.get('/barrel').catch(() => undefined))?.status(), { timeout: 60_000 })
 			.toBe(200);

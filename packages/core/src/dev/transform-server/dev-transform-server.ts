@@ -18,7 +18,7 @@ import { resolveWorkspacePackageWatchRoots } from '../../watchers/workspace-pack
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
 import { findWorkspaceRoot } from '../../utils/workspace-root.ts';
-import { DevModuleAccess, realpathOrUndefined } from './dev-module-access.ts';
+import { DevModuleAccess, realpathOrUndefined, type AuthorizedFile } from './dev-module-access.ts';
 import { resolveDevTransformModuleSourcePath, resolveDevTransformModuleUrl } from './dev-transform-url.ts';
 import {
 	BrowserModuleGraph,
@@ -28,17 +28,18 @@ import {
 	type BrowserModule,
 	type BrowserModuleRef,
 } from './dev-browser-module-graph.ts';
-import { DevState, FRESHNESS_ROUNDS, hashIfExists, yieldToEventLoop } from './dev-state.ts';
+import { DevState, FRESHNESS_ROUNDS, yieldToEventLoop } from './dev-state.ts';
 import type { DevTransformBundleContributor, DevTransformBundleResult } from './types.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 
 /**
- * A request for a module whose source no longer exists, which answers `404`.
+ * A request for a module the server cannot serve now, one that no longer exists or that it may not read, which answers
+ * `404`.
  *
  * @remarks
  * Its message names the module by its path from the app root, since the response body reaches the browser.
  */
-class MissingModuleError extends Error {}
+class UnservedModuleError extends Error {}
 
 export type DevTransformServerOptions = {
 	appConfig: EcoPagesAppConfig;
@@ -126,8 +127,9 @@ export class DevTransformServer {
 		this.graph = new BrowserModuleGraph({
 			projectRoot: this.appConfig.rootDir,
 			state: this.state,
-			compileModule: (modulePath, variant, identity) => this.bundler.compileModule(modulePath, variant, identity),
-			compileStylesheet: (modulePath) => this.compileStylesheet(modulePath),
+			access: this.access,
+			compileModule: (file, variant, identity) => this.bundler.compileModule(file, variant, identity),
+			compileStylesheet: (file) => this.compileStylesheet(file),
 			isStylesheet: (modulePath) => this.stylesheetKinds.isStylesheet(modulePath),
 		});
 	}
@@ -373,13 +375,13 @@ export class DevTransformServer {
 			}
 			return this.createJavaScriptResponse(entry.code);
 		} catch (error) {
-			if (error instanceof MissingModuleError) {
+			if (error instanceof UnservedModuleError) {
 				return this.missingModuleResponse(error.message);
 			}
 			const message = error instanceof Error ? error.message : String(error);
 			this.failedSources.set(path.resolve(sourcePath), message);
 			this.onTransformError?.(message);
-			const lastCompiled = fileSystem.exists(sourcePath)
+			const lastCompiled = this.access.authorize(sourcePath)
 				? this.lastCompiled.get(browserModuleKey(sourcePath, variant))
 				: undefined;
 			if (lastCompiled !== undefined) {
@@ -417,11 +419,13 @@ export class DevTransformServer {
 	 */
 	private deniedResponse(sourcePath: string): Response | undefined {
 		if (this.access.authorize(sourcePath) !== undefined) return undefined;
-		return this.missingModuleResponse(
-			fileSystem.exists(sourcePath)
-				? `[dev-transform] Not served: ${this.rootRelative(sourcePath)} lies outside the files the dev server may read`
-				: this.missingModuleMessage(sourcePath),
-		);
+		return this.missingModuleResponse(this.unservedMessage(sourcePath));
+	}
+
+	private unservedMessage(sourcePath: string): string {
+		return fileSystem.exists(sourcePath)
+			? `[dev-transform] Not served: ${this.rootRelative(sourcePath)} lies outside the files the dev server may read`
+			: this.missingModuleMessage(sourcePath);
 	}
 
 	private missingModuleMessage(sourcePath: string): string {
@@ -462,16 +466,14 @@ export class DevTransformServer {
 	 * which is the path the server build compiles it from, since Rolldown follows symlinks. A server render and the
 	 * browser module therefore name the classes of a stylesheet a symlink reaches alike.
 	 */
-	private async compileStylesheet(sourcePath: string): Promise<{ code: string }> {
-		const realFile = this.access.authorize(sourcePath);
-		if (realFile === undefined) {
-			throw new Error(`[dev-transform] Not allowed to read ${this.rootRelative(sourcePath)}`);
-		}
+	private async compileStylesheet(file: AuthorizedFile): Promise<{ code: string }> {
 		try {
-			return { code: (await compileStylesheetModule(this.appConfig, realFile)).code };
+			return { code: (await compileStylesheetModule(this.appConfig, file.realPath)).code };
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
-			throw new Error(`[dev-transform] Failed to compile stylesheet ${sourcePath}: ${message}`, { cause: error });
+			throw new Error(`[dev-transform] Failed to compile stylesheet ${file.requestedPath}: ${message}`, {
+				cause: error,
+			});
 		}
 	}
 
@@ -481,8 +483,8 @@ export class DevTransformServer {
 	 * @remarks
 	 * The response is the rewrite of the module's compile in the {@link BrowserModuleGraph}, the one its crawl read,
 	 * so a first visit compiles each module once. It is sent only if that compile is still current when the rewrite
-	 * is done, and only if the source still has the hash it compiled then, so a save the watcher has not reported yet is
-	 * compiled first too. A compile error is reported on the same terms, so a failure of a source fixed meanwhile is
+	 * is done, and only if the source is still allowed, at the real path and with the hash it compiled then, so a save
+	 * the watcher has not reported yet, or a link retargeted to a file of the same content, is compiled first too. A compile error is reported on the same terms, so a failure of a source fixed meanwhile is
 	 * not. Otherwise the module is served again, a bounded number of times with the event loop running
 	 * in between. A module whose source no longer exists answers `404`.
 	 */
@@ -495,12 +497,22 @@ export class DevTransformServer {
 			const module = isStylesheet
 				? await this.graph.get(ref)
 				: ((await this.ensureBrowserGraph([ref])).modules.get(key) ?? (await this.graph.get(ref)));
-			const sourceHash = hashIfExists(normalized);
+			const file = this.access.authorize(normalized);
+			if (file === undefined) throw new UnservedModuleError(this.unservedMessage(normalized));
+			const sourceHash = file.hash();
 			if (sourceHash === undefined) {
-				throw new MissingModuleError(this.missingModuleMessage(normalized));
+				throw new UnservedModuleError(this.missingModuleMessage(normalized));
 			}
-			const isCurrent = () => this.graph.isCurrent(module) && hashIfExists(normalized) === module.sourceHash;
-			if (module.sourceHash !== sourceHash) {
+			const isCurrent = () => {
+				const current = this.access.authorize(normalized);
+				return (
+					current !== undefined &&
+					this.graph.isCurrent(module) &&
+					current.realPath === module.realPath &&
+					current.hash() === module.sourceHash
+				);
+			};
+			if (module.sourceHash !== sourceHash || module.realPath !== file.realPath) {
 				this.state.fileChanged(normalized);
 			} else if (module.error !== undefined) {
 				if (isCurrent()) throw new Error(module.error);

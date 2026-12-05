@@ -387,6 +387,37 @@ describe('DevTransformServer', () => {
 		expect(body).not.toContain('secret');
 	});
 
+	it('never opens a denied file that a served module imports, to compile, hash or version it', async () => {
+		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-denied-import')));
+		const outside = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-denied-import-outside')));
+		fileSystem.write(path.join(rootDir, 'package.json'), '{"name":"app","private":true}');
+		const secret = path.join(outside, 'secret.ts');
+		fileSystem.write(secret, "export const secret = 'outside';\n");
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const page = path.join(config.absolutePaths.srcDir, 'page.script.ts');
+		fileSystem.write(page, "import { secret } from './leak.ts';\nexport const page = secret;\n");
+		fs.symlinkSync(secret, path.join(config.absolutePaths.srcDir, 'leak.ts'));
+		const server = new DevTransformServer({ appConfig: config });
+		const opened: string[] = [];
+		const record = (file: string) => {
+			if (fs.existsSync(file) && fs.realpathSync(file) === secret) opened.push(file);
+		};
+		for (const method of ['hash', 'readFileSync', 'readFile', 'readFileAsBuffer'] as const) {
+			const original = fileSystem[method].bind(fileSystem) as (file: string) => unknown;
+			vi.spyOn(fileSystem, method).mockImplementation(((file: string) => {
+				record(file);
+				return original(file);
+			}) as never);
+		}
+
+		const response = await server.tryHandleRequest(new Request(`http://localhost${server.registerModule(page)}`));
+		const leak = await server.tryHandleRequest(new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/leak.js`));
+
+		expect(response?.status).toBe(200);
+		expect(leak?.status ?? 404).toBe(404);
+		expect(opened).toEqual([]);
+	});
+
 	it('serves no file of an installed package a symlink in srcDir reaches, unless its browser graph did', async () => {
 		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-src-link-into-package')));
 		fileSystem.write(path.join(rootDir, 'package.json'), '{"name":"app","private":true}');
@@ -567,6 +598,31 @@ describe('DevTransformServer', () => {
 			const labelUrl = /["']([^"']+label\.js[^"']*)["']/.exec(await response!.text())?.[1];
 			expect(labelUrl).toBeDefined();
 			expect(await (await get(labelUrl!))!.text()).toContain('const label = "cart"');
+		});
+
+		it('serves the .mjs and .mts modules a registered view of the package imports', async () => {
+			const { server, packageDir, get } = await installedPackageApp();
+			const view = path.join(packageDir, 'totals.ts');
+			fileSystem.write(
+				view,
+				"import { currency } from './currency.mjs';\nimport { units } from './units.mts';\nexport const totals = [currency, units];\n",
+			);
+			fileSystem.write(path.join(packageDir, 'currency.mjs'), "export const currency = 'eur';\n");
+			fileSystem.write(path.join(packageDir, 'units.mts'), "export const units: string = 'kg';\n");
+
+			const code = await (await get(server.registerModule(view)))!.text();
+			const importUrls = [...code.matchAll(/from\s*["']([^"']+)["']/gu)].map((match) => match[1]!);
+			const currencyUrl = importUrls.find((url) => url.includes('currency'));
+			const unitsUrl = importUrls.find((url) => url.includes('units'));
+
+			expect(currencyUrl).toBeDefined();
+			expect(unitsUrl).toBeDefined();
+			const currency = await get(currencyUrl!);
+			expect(currency?.status).toBe(200);
+			expect(await currency!.text()).toContain('const currency = "eur"');
+			const units = await get(unitsUrl!);
+			expect(units?.status).toBe(200);
+			expect(await units!.text()).toContain('const units = "kg"');
 		});
 
 		it('serves no file of the package that no registered module imports', async () => {
@@ -824,6 +880,51 @@ describe('DevTransformServer', () => {
 
 			expect(serverClass).toBeDefined();
 			expect(browserClass).toBe(serverClass);
+		});
+
+		it('names its classes by the new target once its link moves to a stylesheet of the same content', async () => {
+			const rootDir = path.fromNative(
+				fs.realpathSync(createTempRoot('dev-transform-server-retargeted-css-module')),
+			);
+			fileSystem.write(path.join(rootDir, 'package.json'), '{"name":"app","private":true}');
+			fileSystem.write(path.join(rootDir, 'shared/card.module.css'), '.card { color: red; }\n');
+			fileSystem.write(path.join(rootDir, 'shared/other.module.css'), '.card { color: red; }\n');
+			const processor = new ScopingProcessor();
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [], processors: [processor] });
+			processor.setContext(config);
+			const link = path.join(config.absolutePaths.srcDir, 'card.module.css');
+			fs.mkdirSync(config.absolutePaths.srcDir, { recursive: true });
+			fs.symlinkSync(path.join(rootDir, 'shared/card.module.css'), link);
+			const entry = path.join(config.absolutePaths.srcDir, 'card.ts');
+			fileSystem.write(entry, "import styles from './card.module.css';\nexport const card = styles.card;\n");
+			const serverClass = async () => {
+				const built = await new RolldownBuildAdapter().build(
+					createServerBuildRequest(config, {
+						entrypoints: [entry],
+						outdir: path.join(rootDir, 'dist'),
+						writeToDisk: false,
+						deliveredStylesheets: [link, fs.realpathSync(link)],
+					}),
+				);
+				assertBuildSucceeded(built, 'Build failed');
+				return /c[0-9a-f]+_card/u.exec(built.outputs.map((output) => String(output.content)).join('\n'))?.[0];
+			};
+			const server = new DevTransformServer({ appConfig: config });
+			const browserClass = async () => {
+				const response = await server.tryHandleRequest(
+					new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/card.module.css`),
+				);
+				return /c[0-9a-f]+_card/u.exec((await response?.text()) ?? '')?.[0];
+			};
+			const before = await browserClass();
+
+			fs.rmSync(link);
+			fs.symlinkSync(path.join(rootDir, 'shared/other.module.css'), link);
+			server.invalidateSource(link);
+			const after = await browserClass();
+
+			expect(after).not.toBe(before);
+			expect(after).toBe(await serverClass());
 		});
 
 		it('is served as its class map, not as CSS', async () => {

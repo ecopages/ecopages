@@ -9,7 +9,7 @@ import { DEV_TRANSFORM_URL_PREFIX } from './dev-transform-url.ts';
 import { DevTransformBundler } from './dev-transform-bundler.ts';
 import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
-import { DevModuleAccess } from './dev-module-access.ts';
+import { DevModuleAccess, type AuthorizedFile } from './dev-module-access.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 
 function accessFor(appConfig: EcoPagesAppConfig): DevModuleAccess {
@@ -18,9 +18,15 @@ function accessFor(appConfig: EcoPagesAppConfig): DevModuleAccess {
 
 const tempRoots: string[] = [];
 
+function authorized(appConfig: EcoPagesAppConfig, sourcePath: string): AuthorizedFile {
+	const file = accessFor(appConfig).authorize(sourcePath);
+	if (file === undefined) throw new Error(`Not allowed: ${sourcePath}`);
+	return file;
+}
+
 /** Compiles a module and rewrites its imports, which is what the dev server serves. */
-async function transpile(bundler: DevTransformBundler, sourcePath: string) {
-	return bundler.rewriteCompiledModule(sourcePath, await bundler.compileModule(sourcePath));
+async function transpile(bundler: DevTransformBundler, appConfig: EcoPagesAppConfig, sourcePath: string) {
+	return bundler.rewriteCompiledModule(sourcePath, await bundler.compileModule(authorized(appConfig, sourcePath)));
 }
 
 function createTempRoot(prefix: string): string {
@@ -66,7 +72,7 @@ describe('DevTransformBundler', () => {
 			}),
 		});
 
-		await expect(transpile(bundler, entrypointPath)).rejects.toThrow(
+		await expect(transpile(bundler, config, entrypointPath)).rejects.toThrow(
 			`[widget-loader] ${path.fromNative(fs.realpathSync(entrypointPath))}: loader boom`,
 		);
 	});
@@ -101,14 +107,14 @@ describe('DevTransformBundler', () => {
 			}),
 		});
 
-		const before = await transpile(bundler, pagePath);
+		const before = await transpile(bundler, config, pagePath);
 		const beforeMatch = before.code.match(
 			new RegExp(`${DEV_TRANSFORM_URL_PREFIX}/layouts/docs-layout\\.js\\?v=([0-9a-f]+)`),
 		);
 		expect(beforeMatch?.[1]).toBeTruthy();
 
 		fs.writeFileSync(layoutPath, "export const label = 'after';\n", 'utf8');
-		const after = await transpile(bundler, pagePath);
+		const after = await transpile(bundler, config, pagePath);
 		const afterMatch = after.code.match(
 			new RegExp(`${DEV_TRANSFORM_URL_PREFIX}/layouts/docs-layout\\.js\\?v=([0-9a-f]+)`),
 		);
@@ -135,8 +141,8 @@ describe('DevTransformBundler', () => {
 		});
 
 		const [pageResult, componentResult] = await Promise.all([
-			transpile(bundler, firstPath),
-			transpile(bundler, secondPath),
+			transpile(bundler, config, firstPath),
+			transpile(bundler, config, secondPath),
 		]);
 
 		expect(pageResult.code).toContain('page');
@@ -181,7 +187,7 @@ describe('DevTransformBundler', () => {
 			}),
 		});
 
-		const result = await transpile(bundler, entrypointPath);
+		const result = await transpile(bundler, config, entrypointPath);
 
 		expect(result.code).toContain('/hero.jpg');
 		expect(result.code).not.toMatch(/from ["']images["']/);
@@ -202,7 +208,7 @@ describe('DevTransformBundler', () => {
 				access: accessFor(config),
 				vendorRegistry: new DevTransformVendorRegistry({ appConfig: config }),
 			});
-			return transpile(bundler, scriptPath);
+			return transpile(bundler, config, scriptPath);
 		}
 
 		it.each(['Worker', 'SharedWorker'])(
@@ -244,6 +250,7 @@ describe('DevTransformBundler', () => {
 					access: accessFor(config),
 					vendorRegistry: new DevTransformVendorRegistry({ appConfig: config }),
 				}),
+				config,
 				path.join(rootDir, 'src', 'components', 'demo.script.ts'),
 			);
 
@@ -364,8 +371,8 @@ describe('DevTransformBundler', () => {
 			return result;
 		});
 
-		const older = bundler.compileModule(modulePath, undefined, 'older');
-		const newer = await bundler.compileModule(modulePath, undefined, 'newer');
+		const older = bundler.compileModule(authorized(config, modulePath), undefined, 'older');
+		const newer = await bundler.compileModule(authorized(config, modulePath), undefined, 'newer');
 		await older;
 
 		expect(newer.code).toContain('"after"');

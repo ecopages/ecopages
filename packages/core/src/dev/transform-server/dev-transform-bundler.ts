@@ -4,7 +4,7 @@ import { path } from '@ecopages/file-system/path';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { createDevTransformExternalizeImportsPlugin } from './dev-transform-externalize-plugin.ts';
-import type { DevModuleAccess } from './dev-module-access.ts';
+import type { AuthorizedFile, DevModuleAccess } from './dev-module-access.ts';
 import { rewriteModuleImports } from './dev-transform-import-rewriter.ts';
 import { getDevelopmentStylesheetService } from '../stylesheets/development-stylesheet.service.ts';
 import type { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
@@ -99,22 +99,15 @@ export class DevTransformBundler {
 	 * reads the same compile the server rewrites and serves, so the two agree on its imports. The output stays in
 	 * memory, so each compile returns the bytes its own build emitted, whatever another build of the module does.
 	 *
-	 * The file is authorized first ({@link DevModuleAccess.authorize}), and the build reads the real path that check
-	 * returned, so a link retargeted since the module's URL was minted is neither read nor compiled.
+	 * It takes an {@link AuthorizedFile}, so only a file the access policy allowed is compiled, and the build reads the
+	 * real path that check judged, so a link retargeted since is neither read nor compiled.
 	 *
 	 * @param identity - The state the compile reads, such as the dev state generation and the source hash. It enters
 	 * the build request identity, so a compile requested after a change never shares the build or the request-scoped
 	 * result of a compile that read the state before it.
-	 * @throws When the server may not read the file.
 	 */
-	async compileModule(sourcePath: string, variant?: string, identity?: string): Promise<CompiledDevModule> {
-		const normalized = path.resolve(sourcePath);
-		const realFile = this.access.authorize(normalized);
-		if (realFile === undefined) {
-			throw new Error(
-				`[dev-transform] Not allowed to read /${path.relative(this.appConfig.rootDir, normalized)}`,
-			);
-		}
+	async compileModule(file: AuthorizedFile, variant?: string, identity?: string): Promise<CompiledDevModule> {
+		const { requestedPath: normalized, realPath: realFile } = file;
 		const contributor = this.selectContributor(normalized, variant);
 		const pagePlugins = (await contributor?.getModulePlugins?.(normalized, variant)) ?? [];
 		const entryKey = contentHash(variant ? `${normalized}?${variant}` : normalized, 16);

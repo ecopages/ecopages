@@ -60,11 +60,16 @@ function write(rootDir: string, file: string, source: string): string {
 }
 
 /** A module graph over the compile the dev transform serves. */
-function createGraph(rootDir: string, bundler: DevTransformBundler, isStylesheet: (modulePath: string) => boolean) {
+function createGraph(
+	appConfig: EcoPagesAppConfig,
+	bundler: DevTransformBundler,
+	isStylesheet: (modulePath: string) => boolean,
+) {
 	return new BrowserModuleGraph({
-		projectRoot: rootDir,
+		projectRoot: appConfig.rootDir,
 		state: new DevState(),
-		compileModule: (modulePath, variant, identity) => bundler.compileModule(modulePath, variant, identity),
+		access: accessFor(appConfig),
+		compileModule: (file, variant, identity) => bundler.compileModule(file, variant, identity),
 		compileStylesheet: async () => ({ code: '' }),
 		isStylesheet,
 	});
@@ -84,7 +89,7 @@ async function crawl(
 		vendorRegistry: new DevTransformVendorRegistry({ appConfig }),
 	});
 	const stylesheets = getStylesheetKinds(appConfig);
-	return createGraph(rootDir, bundler, (modulePath) => stylesheets.isStylesheet(modulePath)).crawl(
+	return createGraph(appConfig, bundler, (modulePath) => stylesheets.isStylesheet(modulePath)).crawl(
 		entryFiles.map((file) => ({ path: file })),
 	);
 }
@@ -314,7 +319,7 @@ describe('BrowserModuleGraph', () => {
 			contributors: [contributor],
 			vendorRegistry: new DevTransformVendorRegistry({ appConfig }),
 		});
-		const crawler = createGraph(rootDir, bundler, () => false);
+		const crawler = createGraph(appConfig, bundler, () => false);
 
 		expect((await crawler.crawl([{ path: script }])).unreadable).toHaveLength(1);
 		fs.writeFileSync(flag, 'good');
@@ -376,9 +381,10 @@ describe('BrowserModuleGraph under a file deleted while it is read', () => {
 		const graph = new BrowserModuleGraph({
 			projectRoot: rootDir,
 			state,
-			compileModule: async (modulePath) => ({
+			access: new DevModuleAccess({ srcDir: path.join(rootDir, 'src'), workspaceRoot: rootDir }),
+			compileModule: async (file) => ({
 				code: 'export const count = 1;\n',
-				inputs: [modulePath],
+				inputs: [file.requestedPath],
 				plugins: [],
 			}),
 			compileStylesheet: async () => ({ code: '' }),
@@ -406,9 +412,10 @@ describe('BrowserModuleGraph.evict', () => {
 		const graph = new BrowserModuleGraph({
 			projectRoot: rootDir,
 			state: new DevState(),
-			compileModule: async (modulePath) => {
-				compiles.push(modulePath);
-				return { code: 'export const count = 1;\n', inputs: [modulePath], plugins: [] };
+			access: new DevModuleAccess({ srcDir: path.join(rootDir, 'src'), workspaceRoot: rootDir }),
+			compileModule: async (file) => {
+				compiles.push(file.requestedPath);
+				return { code: 'export const count = 1;\n', inputs: [file.requestedPath], plugins: [] };
 			},
 			compileStylesheet: async () => ({ code: '' }),
 			isStylesheet: () => false,

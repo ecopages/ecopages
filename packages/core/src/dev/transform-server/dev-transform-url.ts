@@ -8,12 +8,29 @@ import type { DevModuleAccess } from './dev-module-access.ts';
 
 export { DEV_TRANSFORM_URL_PREFIX } from '../../hmr/hmr-asset-paths.ts';
 
-const PAGE_SOURCE_EXTENSIONS = ['.tsx', '.ts', '.jsx', '.js', '.mdx', '.md'] as const;
+/**
+ * The URL extension of each compiled source extension, in the order a URL's lookup tries them.
+ *
+ * @remarks
+ * The one list URL generation and lookup read, so every module the server names in an import it can also find. A
+ * `.mts` or `.mjs` module keeps `.mjs`, so it never shares a URL with a `.ts` or `.js` module beside it.
+ */
+const SOURCE_URL_EXTENSIONS: ReadonlyArray<readonly [source: string, url: string]> = [
+	['.tsx', '.js'],
+	['.ts', '.js'],
+	['.jsx', '.js'],
+	['.js', '.js'],
+	['.mdx', '.js'],
+	['.md', '.js'],
+	['.mts', '.mjs'],
+	['.mjs', '.mjs'],
+];
 const FS_URL_SEGMENT = '@fs';
 
 function toDevTransformUrlPath(relativeOrAbsolutePath: string): string {
-	const relativePathJs = relativeOrAbsolutePath.replace(/\.(tsx?|jsx?|mdx?)$/, '.js');
-	return encodeHmrDynamicSegments(relativePathJs).split('/').map(encodeURIComponent).join('/');
+	const entry = SOURCE_URL_EXTENSIONS.find(([source]) => relativeOrAbsolutePath.endsWith(source));
+	const urlPath = entry ? `${relativeOrAbsolutePath.slice(0, -entry[0].length)}${entry[1]}` : relativeOrAbsolutePath;
+	return encodeHmrDynamicSegments(urlPath).split('/').map(encodeURIComponent).join('/');
 }
 
 /**
@@ -31,13 +48,13 @@ export function resolveDevTransformModuleUrl(access: DevModuleAccess, entrypoint
 	if (srcRelative !== undefined) {
 		return `${DEV_TRANSFORM_URL_PREFIX}/${toDevTransformUrlPath(srcRelative)}`;
 	}
-	const realFile = access.authorize(entrypointPath);
-	if (realFile === undefined) {
+	const file = access.authorize(entrypointPath);
+	if (file === undefined) {
 		throw new Error(
 			`[dev-transform] Entrypoint must be under srcDir, a workspace package, or a module of an installed package a registered entrypoint reached: ${entrypointPath}`,
 		);
 	}
-	const fsPath = toDevTransformUrlPath(realFile).replace(/^\//, '');
+	const fsPath = toDevTransformUrlPath(file.realPath).replace(/^\//, '');
 	return `${DEV_TRANSFORM_URL_PREFIX}/${FS_URL_SEGMENT}/${fsPath}`;
 }
 
@@ -50,9 +67,9 @@ function resolveExistingModuleFile(
 		return access.authorize(jsPath) === undefined ? undefined : jsPath;
 	}
 
-	const basePath = jsPath.replace(/\.js$/u, '');
-	for (const extension of PAGE_SOURCE_EXTENSIONS) {
-		const candidate = `${basePath}${extension}`;
+	for (const [source, url] of SOURCE_URL_EXTENSIONS) {
+		if (!jsPath.endsWith(url)) continue;
+		const candidate = `${jsPath.slice(0, -url.length)}${source}`;
 		if (fileSystem.exists(candidate) && access.authorize(candidate) !== undefined) {
 			return candidate;
 		}

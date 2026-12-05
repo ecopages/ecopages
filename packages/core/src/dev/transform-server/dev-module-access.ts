@@ -19,6 +19,40 @@ export function realpathOrUndefined(filePath: string): string | undefined {
 	}
 }
 
+const AUTHORIZED = Symbol('authorized');
+
+/**
+ * A file the dev transform server may read, judged at the moment {@link DevModuleAccess.authorize} returned it: the
+ * one way to the content of a file it serves.
+ *
+ * @remarks
+ * Only `authorize` makes one, so code that holds a path and no `AuthorizedFile` cannot hash, compile or read the
+ * file. Its content is read from {@link realPath}, the path the check judged, never from the path asked for, which a
+ * link can lead elsewhere.
+ */
+export class AuthorizedFile {
+	/** The path asked for, resolved: the module's identity in URLs and cache keys. */
+	readonly requestedPath: string;
+	/** The real path the check judged, which every read of the content uses. */
+	readonly realPath: string;
+
+	constructor(token: typeof AUTHORIZED, requestedPath: string, realPath: string) {
+		if (token !== AUTHORIZED) throw new Error('An AuthorizedFile comes only from DevModuleAccess.authorize');
+		this.requestedPath = requestedPath;
+		this.realPath = realPath;
+	}
+
+	/** The hash of the file's content, or `undefined` when it was deleted since it was authorized. */
+	hash(): string | undefined {
+		try {
+			return fileSystem.hash(this.realPath);
+		} catch (error) {
+			if ((error as { code?: unknown }).code === 'ENOENT') return undefined;
+			throw error;
+		}
+	}
+}
+
 const DENIED_FILE_NAMES = new Set(['.env', '.npmrc', '.yarnrc.yml']);
 const DENIED_EXTENSIONS = new Set(['.crt', '.pem', '.key', '.p12', '.pfx', '.cer', '.der']);
 
@@ -86,21 +120,11 @@ export class DevModuleAccess {
 			: undefined;
 	}
 
-	/** The real path of `filePath` when the server may read it, else `undefined`. */
-	authorize(filePath: string): string | undefined {
-		const realFile = realpathOrUndefined(filePath);
-		if (realFile === undefined || isDeniedFile(realFile)) return undefined;
-		if (this.allowedPackageFiles.has(realFile)) return realFile;
-		const workspaceRoot = this.workspaceRootPath();
-		if (workspaceRoot === undefined || !isPathInside(realFile, workspaceRoot)) return undefined;
-		if (path.relative(workspaceRoot, realFile).split('/').includes('node_modules')) return undefined;
+	/** The file at `filePath`, to read from its real path, when the server may read it now, else `undefined`. */
+	authorize(filePath: string): AuthorizedFile | undefined {
 		const normalized = path.resolve(filePath);
-		const inRoot = (root: string) => isPathInside(normalized, root) || isPathInside(realFile, root);
-		return this.srcRelativePath(realFile) !== undefined ||
-			this.srcRelativePath(normalized) !== undefined ||
-			this.workspacePackageRoots.some(inRoot)
-			? realFile
-			: undefined;
+		const realFile = this.authorizedRealPath(normalized);
+		return realFile === undefined ? undefined : new AuthorizedFile(AUTHORIZED, normalized, realFile);
 	}
 
 	/**
@@ -118,6 +142,21 @@ export class DevModuleAccess {
 	isAllowedPackageFile(filePath: string): boolean {
 		const realFile = realpathOrUndefined(filePath);
 		return realFile !== undefined && this.allowedPackageFiles.has(realFile);
+	}
+
+	private authorizedRealPath(normalized: string): string | undefined {
+		const realFile = realpathOrUndefined(normalized);
+		if (realFile === undefined || isDeniedFile(realFile)) return undefined;
+		if (this.allowedPackageFiles.has(realFile)) return realFile;
+		const workspaceRoot = this.workspaceRootPath();
+		if (workspaceRoot === undefined || !isPathInside(realFile, workspaceRoot)) return undefined;
+		if (path.relative(workspaceRoot, realFile).split('/').includes('node_modules')) return undefined;
+		const inRoot = (root: string) => isPathInside(normalized, root) || isPathInside(realFile, root);
+		return this.srcRelativePath(realFile) !== undefined ||
+			this.srcRelativePath(normalized) !== undefined ||
+			this.workspacePackageRoots.some(inRoot)
+			? realFile
+			: undefined;
 	}
 
 	/**

@@ -27,7 +27,8 @@ import {
  * Soft HMR reloads cache-bust the active page module, but transitive layout/component
  * imports keep stable pathnames. A content hash query makes the browser ESM module map
  * treat the updated dependency as a new module without a full page reload. `moduleVersion` replaces the hash for a
- * module whose output changes without its source, such as a stylesheet whose `@import` partial changed.
+ * module whose output changes without its source, such as a stylesheet whose `@import` partial changed. A module the
+ * server may not read keeps an unversioned URL, so its content is never read to version it.
  */
 function resolveVersionedDevTransformModuleUrl(
 	access: DevModuleAccess,
@@ -35,11 +36,9 @@ function resolveVersionedDevTransformModuleUrl(
 	moduleVersion?: ModuleVersion,
 ): string {
 	const baseUrl = resolveDevTransformModuleUrl(access, resolvedPath);
-	if (!fileSystem.exists(resolvedPath)) {
-		return baseUrl;
-	}
-
-	return `${baseUrl}?v=${moduleVersion?.(resolvedPath) ?? fileSystem.hash(resolvedPath)}`;
+	const file = access.authorize(resolvedPath);
+	const version = file === undefined ? undefined : (moduleVersion?.(resolvedPath) ?? file.hash());
+	return version === undefined ? baseUrl : `${baseUrl}?v=${version}`;
 }
 
 /** The version of the module at an absolute path, or `undefined` to version it by its source hash. */

@@ -23,7 +23,7 @@ describe('DevModuleAccess', () => {
 		fs.writeFileSync(realFile, 'export const page = 1;\n');
 
 		expect(access.srcRelativePath(realFile)).toBe('page.ts');
-		expect(access.authorize(realFile)).toBe(realFile);
+		expect(access.authorize(realFile)?.realPath).toBe(realFile);
 	});
 
 	describe('a file of a name Vite denies by default, inside srcDir', () => {
@@ -81,7 +81,7 @@ describe('DevModuleAccess', () => {
 			(file) => {
 				const { root, access } = rootAccess([file]);
 
-				expect(access.authorize(path.join(root, file))).toBe(path.join(root, file));
+				expect(access.authorize(path.join(root, file))?.realPath).toBe(path.join(root, file));
 			},
 		);
 	});

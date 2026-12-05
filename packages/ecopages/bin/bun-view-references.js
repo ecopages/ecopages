@@ -8,8 +8,11 @@ import {
 
 const PROBE_FILE_NAME = 'bun-onload-fallthrough-probe.js';
 
-/** The prefix of the stdout line `scan-entry-views.js` writes its result on, so a log line is not read as it. */
-export const SCAN_RESULT_PREFIX = 'ecopages-entry-views:';
+/**
+ * The environment variable that hands `scan-entry-views.js` the marker of its result line: a value the parent draws
+ * for each run, so no line the config logs can be read as the result.
+ */
+export const SCAN_RESULT_MARKER_ENV = 'ECOPAGES_ENTRY_VIEWS_MARKER';
 
 /**
  * How Bun's runtime `onLoad` behaves: whether a callback that returns `undefined` hands the file to the next loader,

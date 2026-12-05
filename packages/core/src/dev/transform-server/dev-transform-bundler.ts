@@ -120,7 +120,11 @@ export class DevTransformBundler {
 	async compileModule(sourcePath: string, variant?: string, identity?: string): Promise<CompiledDevModule> {
 		const normalized = path.resolve(sourcePath);
 		const realFile = this.access.authorize(normalized);
-		if (realFile === undefined) throw new Error(`[dev-transform] Not allowed to read ${normalized}`);
+		if (realFile === undefined) {
+			throw new Error(
+				`[dev-transform] Not allowed to read /${path.relative(this.appConfig.rootDir, normalized)}`,
+			);
+		}
 		const contributor = this.selectContributor(normalized, variant);
 		const pagePlugins = (await contributor?.getModulePlugins?.(normalized, variant)) ?? [];
 		const entryKey = contentHash(variant ? `${normalized}?${variant}` : normalized, 16);

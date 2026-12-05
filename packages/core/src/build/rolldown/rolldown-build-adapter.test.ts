@@ -561,6 +561,21 @@ describe('RolldownBuildAdapter', () => {
 		expect(code).not.toContain('"compiled"');
 	});
 
+	test('externalPackages reads --conditions=a,b as the one condition Node and Bun read it as', async () => {
+		vi.stubEnv('NODE_OPTIONS', '--conditions=edge-light,worker');
+		const code = await buildDeclaredPackageImport(
+			'comma-condition-pkg',
+			{ worker: './compiled.js', default: './source.ts' },
+			{
+				'compiled.js': 'export const entry = "compiled";\n',
+				'source.ts': 'export const entry: string = "source";\n',
+			},
+		);
+		vi.unstubAllEnvs();
+
+		expect(code).toContain('"source"');
+	});
+
 	test.each([
 		['--no-addons', 'node-addons'],
 		['--no-experimental-require-module', 'module-sync'],

@@ -17,6 +17,9 @@ import { defineIntegration } from '../../plugins/define-integration.ts';
 import type { IntegrationPlugin } from '../../plugins/integration-plugin.ts';
 import { StringMarkupRenderer } from '../../route-renderer/orchestration/string-markup-renderer.ts';
 import type { DevTransformBundleContributor } from './types.ts';
+import { RolldownBuildAdapter } from '../../build/rolldown/rolldown-build-adapter.ts';
+import { createServerBuildRequest } from '../../build/runtime/build-request-policy.ts';
+import { assertBuildSucceeded } from '../../build/build-log.ts';
 
 class KitaLikeRenderer extends StringMarkupRenderer {
 	name = 'kita-like';
@@ -377,8 +380,11 @@ describe('DevTransformServer', () => {
 		server.invalidateSource(link);
 		const response = await get();
 
-		expect(response === null || response.status === 404).toBe(true);
-		expect(response ? await response.text() : '').not.toContain('outside');
+		expect(response?.status).toBe(404);
+		const body = (await response?.text()) ?? '';
+		expect(body).toContain('/src/tokens.ts');
+		expect(body).not.toContain(outside);
+		expect(body).not.toContain('secret');
 	});
 
 	it('serves no file of an installed package a symlink in srcDir reaches, unless its browser graph did', async () => {
@@ -670,6 +676,41 @@ describe('DevTransformServer', () => {
 			};
 			return { errors, request, save };
 		}
+
+		it('names its classes as the server build does when srcDir reaches it through a symlink', async () => {
+			const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-server-linked-css-module')));
+			fileSystem.write(path.join(rootDir, 'package.json'), '{"name":"app","private":true}');
+			fileSystem.write(path.join(rootDir, 'shared/card.module.css'), '.card { color: red; }\n');
+			const processor = new ScopingProcessor();
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [], processors: [processor] });
+			processor.setContext(config);
+			const link = path.join(config.absolutePaths.srcDir, 'card.module.css');
+			fs.mkdirSync(config.absolutePaths.srcDir, { recursive: true });
+			fs.symlinkSync(path.join(rootDir, 'shared/card.module.css'), link);
+			const entry = path.join(config.absolutePaths.srcDir, 'card.ts');
+			fileSystem.write(entry, "import styles from './card.module.css';\nexport const card = styles.card;\n");
+
+			const built = await new RolldownBuildAdapter().build(
+				createServerBuildRequest(config, {
+					entrypoints: [entry],
+					outdir: path.join(rootDir, 'dist'),
+					writeToDisk: false,
+					deliveredStylesheets: [link, path.join(rootDir, 'shared/card.module.css')],
+				}),
+			);
+			assertBuildSucceeded(built, 'Build failed');
+			const serverClass = /c[0-9a-f]+_card/u.exec(
+				built.outputs.map((output) => String(output.content)).join('\n'),
+			)?.[0];
+			const server = new DevTransformServer({ appConfig: config });
+			const response = await server.tryHandleRequest(
+				new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/card.module.css`),
+			);
+			const browserClass = /c[0-9a-f]+_card/u.exec((await response?.text()) ?? '')?.[0];
+
+			expect(serverClass).toBeDefined();
+			expect(browserClass).toBe(serverClass);
+		});
 
 		it('is served as its class map, not as CSS', async () => {
 			const { request } = await createModuleServer('.card { color: red; }\n');

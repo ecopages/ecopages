@@ -135,7 +135,13 @@ function runtimeFlags(): string[] {
 	return [...process.execArgv, ...(process.env.NODE_OPTIONS ?? '').split(/\s+/u).filter(Boolean)];
 }
 
-/** The conditions given with `--conditions` or `-C`. */
+/**
+ * The conditions given with `--conditions` or `-C`.
+ *
+ * @remarks
+ * Each flag names one condition, as Node 24 and Bun read it: `--conditions=a,b` is the condition `a,b`, not `a` and
+ * `b`. Repeat the flag to give several.
+ */
 function readUserConditions(flags: readonly string[]): string[] {
 	const conditions: string[] = [];
 	for (let index = 0; index < flags.length; index++) {

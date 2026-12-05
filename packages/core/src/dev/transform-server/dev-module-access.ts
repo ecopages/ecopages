@@ -87,11 +87,17 @@ export class DevModuleAccess {
 		return realFile !== undefined && this.allowedPackageFiles.has(realFile);
 	}
 
+	/**
+	 * @remarks
+	 * Only a real path is kept: `??=` assigns again while the value is `undefined`, so a folder that does not exist yet
+	 * is read again on the next check.
+	 */
 	private realSourceDir(): string | undefined {
 		this.realSrcDir ??= realpathOrUndefined(this.srcDir);
 		return this.realSrcDir;
 	}
 
+	/** @remarks Kept once read, as {@link realSourceDir} is. */
 	private workspaceRootPath(): string | undefined {
 		this.realWorkspaceRoot ??= realpathOrUndefined(this.workspaceRoot);
 		return this.realWorkspaceRoot;

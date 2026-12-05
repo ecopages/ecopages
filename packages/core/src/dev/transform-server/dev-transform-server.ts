@@ -410,16 +410,26 @@ export class DevTransformServer {
 	 * The answer to a request for a module the server may not read now, or `undefined` when it may.
 	 *
 	 * @remarks
-	 * Checked on every request, for a registered URL too, so a link retargeted since is judged by its new target. A
-	 * module that no longer exists answers `404`; any other denied file is not the server's (`null`).
+	 * Checked on every request, for a registered URL too, so a link retargeted since is judged by its new target. The
+	 * URL is the dev transform's, so it answers a plain `404` rather than reaching the routes: one for a module that no
+	 * longer exists, or one that names the file by its path from the app root and no more.
 	 */
-	private deniedResponse(sourcePath: string): Response | null | undefined {
+	private deniedResponse(sourcePath: string): Response | undefined {
 		if (this.access.authorize(sourcePath) !== undefined) return undefined;
-		return fileSystem.exists(sourcePath) ? null : this.missingModuleResponse(this.missingModuleMessage(sourcePath));
+		return this.missingModuleResponse(
+			fileSystem.exists(sourcePath)
+				? `[dev-transform] Not served: ${this.rootRelative(sourcePath)} lies outside the files the dev server may read`
+				: this.missingModuleMessage(sourcePath),
+		);
 	}
 
 	private missingModuleMessage(sourcePath: string): string {
-		return `[dev-transform] Missing source module: /${path.relative(this.appConfig.rootDir, path.resolve(sourcePath))}`;
+		return `[dev-transform] Missing source module: ${this.rootRelative(sourcePath)}`;
+	}
+
+	/** `sourcePath` as a browser may see it: relative to the app root, so no folder of the machine reaches it. */
+	private rootRelative(sourcePath: string): string {
+		return `/${path.relative(this.appConfig.rootDir, path.resolve(sourcePath))}`;
 	}
 
 	private missingModuleResponse(message: string): Response {
@@ -448,15 +458,18 @@ export class DevTransformServer {
 	 */
 	/**
 	 * @remarks
-	 * The stylesheet is authorized before it is read, as a script module is (`DevTransformBundler.compileModule`). It
-	 * compiles from its own path, which names its CSS Module classes as a server render does.
+	 * The stylesheet is authorized before it is read, as a script module is (`DevTransformBundler.compileModule`), and
+	 * compiled from the real path that check returned: its content, and the name its CSS Module classes are scoped by,
+	 * which is the path the server build compiles it from, since Rolldown follows symlinks. A server render and the
+	 * browser module therefore name the classes of a stylesheet a symlink reaches alike.
 	 */
 	private async compileStylesheet(sourcePath: string): Promise<{ code: string }> {
-		if (this.access.authorize(sourcePath) === undefined) {
-			throw new Error(`[dev-transform] Not allowed to read ${sourcePath}`);
+		const realFile = this.access.authorize(sourcePath);
+		if (realFile === undefined) {
+			throw new Error(`[dev-transform] Not allowed to read ${this.rootRelative(sourcePath)}`);
 		}
 		try {
-			return { code: (await compileStylesheetModule(this.appConfig, sourcePath)).code };
+			return { code: (await compileStylesheetModule(this.appConfig, realFile)).code };
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			throw new Error(`[dev-transform] Failed to compile stylesheet ${sourcePath}: ${message}`, { cause: error });

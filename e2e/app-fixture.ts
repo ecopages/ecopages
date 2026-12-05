@@ -165,7 +165,7 @@ function buildAndMove(builtDir: string, dir: string, runtime: string, env: NodeJ
  *
  * @remarks
  * `app` is a worker-scoped fixture: the first test of a worker that needs it copies the project's
- * `appOptions.source` to `app` in a new folder under the OS temp directory (`eco-e2e-<project>-w<workerIndex>-*`),
+ * `appOptions.source` to `app` in a fixed folder under the OS temp directory (`eco-e2e-<checkout hash>/<project>-w<workerIndex>`, emptied at the start of each run),
  * or, for `moved-start` ({@link AppOptions.serve}), in `.e2e-tmp/<project>-w<workerIndex>` in the repository, starts
  * `ecopages dev` there on a free port, and waits for the ready line; a `dev` copy that carries a `.eco` cache
  * fails the start, so every dev server, and every `*.fresh-dev` spec, starts without one. With
@@ -176,9 +176,10 @@ function buildAndMove(builtDir: string, dir: string, runtime: string, env: NodeJ
  * `ECOPAGES_KEEP_E2E_TMP=true`. The server runs in its own process group so the stop reaches the runtime processes the
  * CLI starts.
  *
- * The copy sits outside the repository on purpose. Inside it the copy would sit in a gitignored folder, and a tool
+ * A dev copy sits outside the repository on purpose. Inside it the copy would sit in a gitignored folder, and a tool
  * that skips gitignored files treats a scan root inside one as wholly included: Tailwind's scanner then follows the
- * copy's `node_modules` link and reads every installed file on each rescan.
+ * copy's `node_modules` link and reads every installed file on each rescan. `moved-start` copies stay in `.e2e-tmp`
+ * until source keys stop climbing out of the app root.
  *
  * The server does not inherit `NODE_PATH`. pnpm's bin shims, which start Playwright, set it to the store's hoisted
  * `node_modules`, where every installed package resolves; without it, a package resolves only where the app's

@@ -1,6 +1,7 @@
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import type { ProcessedAsset } from '../../../assets/asset-processing-service/index.ts';
 import { path } from '@ecopages/file-system/path';
+import { resolveSourceKey } from '../../../utils/source-key.ts';
 import { resolveDiscoveredWatchFiles, resolveInferredStylesheets } from '../../../eco/discovered-dependency-paths.ts';
 import type { PreparedComponentGraphNode } from './component-graph.ts';
 import { ECO_GLOBAL_SCRIPT_ATTRIBUTE } from '../../../client/navigation-attributes.ts';
@@ -49,7 +50,7 @@ export function collectComponentGraphWatchPaths(
 			continue;
 		}
 
-		const componentFile = path.resolve(rootDir, node.componentFile);
+		const componentFile = resolveSourceKey(rootDir, node.componentFile);
 		paths.add(componentFile);
 		for (const style of node.ownAssets.stylesheets ?? []) {
 			const src = typeof style === 'string' ? style : style.src;

@@ -143,7 +143,7 @@ test('AssetProcessingService - processDependencies - success', async () => {
 
 test('AssetProcessingService - processDependencies - returns the app-wide build output the ledger records for a script', async () => {
 	fileSystem.exists = vi.fn(() => true);
-	const prebuiltScript: AssetDefinition = { kind: 'script', source: 'file', filepath: '/app/src/counter.script.ts' };
+	const prebuiltScript: AssetDefinition = { kind: 'script', source: 'file', filepath: '/test/src/counter.script.ts' };
 	const prebuiltAsset: ProcessedAsset = {
 		kind: 'script',
 		filepath: path.resolve('/test/dist/client/assets/client-shared.js'),
@@ -159,7 +159,7 @@ test('AssetProcessingService - processDependencies - returns the app-wide build 
 	service.registerProcessor('script', 'file', scriptProcessor);
 
 	const results = await service.processDependencies(
-		[prebuiltScript, { kind: 'script', source: 'file', filepath: '/app/src/other.script.ts' }],
+		[prebuiltScript, { kind: 'script', source: 'file', filepath: '/test/src/other.script.ts' }],
 		undefined,
 	);
 
@@ -227,7 +227,7 @@ test('AssetProcessingService - processDependencies - rejects when a grouped bund
 	const dependencies = ['a', 'b'].map((name) => ({
 		kind: 'script' as const,
 		source: 'file' as const,
-		filepath: `/app/src/${name}.script.ts`,
+		filepath: `/test/src/${name}.script.ts`,
 		groupedBundle: { id: 'page', entryName: name },
 	})) as AssetDefinition[];
 
@@ -631,7 +631,7 @@ test('AssetProcessingService - integration prepareAssetDependencies runs before 
 			{
 				kind: 'script' as const,
 				source: 'file',
-				filepath: '/theme-toggle.script.ts',
+				filepath: '/test/src/theme-toggle.script.ts',
 				packageRole: 'dynamic-chunk' as const,
 			},
 		],

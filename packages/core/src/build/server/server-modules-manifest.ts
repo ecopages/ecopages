@@ -2,25 +2,32 @@ import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
-import { toRootRelativePath } from '../../utils/root-relative-path.ts';
+import { findSourceKey, resolveSourceKey } from '../../utils/source-key.ts';
 import { getServerBundleOutputPaths } from '../server-bundle-deploy-manifest.ts';
 import { SERVER_BUNDLE_DIR } from '../../utils/resolve-entry-file.ts';
 
 export const SERVER_MODULES_MANIFEST_FILENAME = 'server-modules.json';
 
 /**
- * Maps each server entry's root-relative source path to its emitted module,
- * relative to {@link ProductionServerModulesManifest.outdir}.
+ * Maps each server entry's source key (`toSourceKey`) to its emitted module, relative to
+ * {@link ProductionServerModulesManifest.outdir}.
  */
 export type ProductionServerModulesManifest = {
 	outdir: string;
 	buildId?: string;
 	modules: Record<string, string>;
-	/** Root-relative views the server entry imported, which `ctx.render` may prepare (see `createServerGraphPlugins`). */
+	/** Source keys of the views the server entry imported, which `ctx.render` may prepare (see `createServerGraphPlugins`). */
 	views?: string[];
 };
 
+/**
+ * The format of `server-modules.json`. Version 2 keys sources by `toSourceKey`, a source outside the root by its
+ * package; the earlier unversioned file keyed it by a path climbing out of the root.
+ */
+const SERVER_MODULES_MANIFEST_VERSION = 2;
+
 type ServerModulesManifestFile = {
+	version: typeof SERVER_MODULES_MANIFEST_VERSION;
 	buildId?: string;
 	modules: Record<string, string>;
 	views?: string[];
@@ -36,6 +43,7 @@ export function getServerModulesManifestPath(outdir: string): string {
 export function writeProductionServerModulesManifest(manifest: ProductionServerModulesManifest): void {
 	fileSystem.ensureDir(manifest.outdir);
 	const payload: ServerModulesManifestFile = {
+		version: SERVER_MODULES_MANIFEST_VERSION,
 		...(manifest.buildId ? { buildId: manifest.buildId } : {}),
 		modules: manifest.modules,
 		...(manifest.views?.length ? { views: manifest.views } : {}),
@@ -47,25 +55,39 @@ export function writeProductionServerModulesManifest(manifest: ProductionServerM
  * Source keys from `dist/server/server-modules.json`, before the app runtime exists.
  */
 export function listProductionServerModuleKeysFromDist(rootDir: string, distDir: string): string[] | undefined {
-	const payload = readProductionServerModulesFile(path.join(path.resolve(rootDir, distDir), SERVER_BUNDLE_DIR));
+	const payload = readProductionServerModulesFile(
+		path.join(path.resolve(rootDir, distDir), SERVER_BUNDLE_DIR),
+		rootDir,
+	);
 	return payload ? Object.keys(payload.modules) : undefined;
 }
 
-function readProductionServerModulesFile(outdir: string): ServerModulesManifestFile | undefined {
+/**
+ * @throws When an earlier version of Ecopages wrote the file, whose keys this version would not find.
+ */
+function readProductionServerModulesFile(outdir: string, rootDir: string): ServerModulesManifestFile | undefined {
 	const manifestPath = getServerModulesManifestPath(outdir);
 	if (!fileSystem.exists(manifestPath)) {
 		return undefined;
 	}
 
+	let payload: Partial<ServerModulesManifestFile> | null;
 	try {
-		const payload = JSON.parse(fileSystem.readFileSync(manifestPath).toString()) as ServerModulesManifestFile;
-		if (!payload?.modules || typeof payload.modules !== 'object') {
-			return undefined;
-		}
-		return payload;
+		payload = JSON.parse(
+			fileSystem.readFileSync(manifestPath).toString(),
+		) as Partial<ServerModulesManifestFile> | null;
 	} catch {
 		return undefined;
 	}
+	if (!payload?.modules || typeof payload.modules !== 'object') {
+		return undefined;
+	}
+	if (payload.version !== SERVER_MODULES_MANIFEST_VERSION) {
+		throw new Error(
+			`${path.relative(rootDir, manifestPath)} was written by an earlier version of Ecopages. Run \`ecopages build\` again.`,
+		);
+	}
+	return payload as ServerModulesManifestFile;
 }
 
 /**
@@ -79,7 +101,7 @@ export function loadProductionServerModules(appConfig: EcoPagesAppConfig): Produ
 	}
 
 	const { serverOutdir } = getServerBundleOutputPaths(appConfig);
-	const payload = readProductionServerModulesFile(serverOutdir);
+	const payload = readProductionServerModulesFile(serverOutdir, appConfig.rootDir);
 	if (!payload) {
 		return undefined;
 	}
@@ -96,7 +118,9 @@ export function loadProductionServerModules(appConfig: EcoPagesAppConfig): Produ
 
 /** Absolute paths of the views the server entry imported, from the emitted server graph. */
 export function getServerGraphViewPaths(appConfig: EcoPagesAppConfig): string[] {
-	return (loadProductionServerModules(appConfig)?.views ?? []).map((view) => path.resolve(appConfig.rootDir, view));
+	return (loadProductionServerModules(appConfig)?.views ?? []).map((view) =>
+		resolveSourceKey(appConfig.rootDir, view),
+	);
 }
 
 /**
@@ -138,19 +162,19 @@ function modulePathWithoutQuery(filePath: string): string {
 }
 
 /**
- * Finds the production map key for `filePath`: its path relative to `rootDir`, when the map records it.
+ * Finds the production map key for `filePath`: its source key (`toSourceKey`), when the map records it.
  *
  * @remarks
- * Emitted modules name their sources relative to the app root, so a moved or copied deploy resolves every
- * key against its own root.
+ * Emitted modules name their sources by source key, relative to the app root inside it and by package outside it,
+ * so a deploy moved or copied to any folder depth computes the same keys.
  */
 export function matchProductionModuleKey(
 	rootDir: string,
 	filePath: string,
 	modules: Record<string, string>,
 ): string | undefined {
-	const sourceKey = toRootRelativePath(rootDir, modulePathWithoutQuery(filePath));
-	return sourceKey in modules ? sourceKey : undefined;
+	const sourceKey = findSourceKey(rootDir, modulePathWithoutQuery(filePath));
+	return sourceKey !== undefined && sourceKey in modules ? sourceKey : undefined;
 }
 
 /**

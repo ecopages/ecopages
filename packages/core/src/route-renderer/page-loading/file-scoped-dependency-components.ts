@@ -2,6 +2,7 @@ import type { EcoComponent, EcoComponentConfig, EcoComponentDependencies } from 
 import type { PageDependenciesResult } from '../../types/contracts.ts';
 import { path } from '@ecopages/file-system/path';
 import { contentHash } from '../../utils/content-hash.ts';
+import { resolveSourceKey } from '../../utils/source-key.ts';
 import { bindComponentIdentity, getComponentIdentity, getComponentOwner } from '../../eco/component-identity.ts';
 import { resolveDiscoveredWatchFiles, resolveInferredStylesheets } from '../../eco/discovered-dependency-paths.ts';
 import {
@@ -159,7 +160,7 @@ function visitComponentConfigFilePaths(
 	}
 
 	visited.add(config);
-	const file = path.resolve(options.rootDir, identityFile);
+	const file = resolveSourceKey(options.rootDir, identityFile);
 	files.add(file);
 
 	if (options.includeStylesheets) {

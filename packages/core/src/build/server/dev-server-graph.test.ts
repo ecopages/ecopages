@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { toSourceKey } from '../../utils/source-key.ts';
 import {
 	buildServerGraph,
 	buildServerGraphEntries,
@@ -87,7 +88,7 @@ describe('DevServerGraph', () => {
 					),
 				},
 			},
-			modules: Object.fromEntries(entryPaths.map((entry) => [path.relative(root, entry), fileOf(entry)])),
+			modules: Object.fromEntries(entryPaths.map((entry) => [toSourceKey(root, entry), fileOf(entry)])),
 			chunks: new Map(emitted.map((module) => [module, fileOf(module)])),
 			sharedModules: new Map(input.sharedModules ?? []),
 			viewImporters,
@@ -228,6 +229,26 @@ describe('DevServerGraph', () => {
 
 		expect(rebuilds()).toEqual([]);
 		expect(imported).toMatch(/layout\.ts-1\.mjs$/u);
+	});
+
+	it('serves a route of a linked package outside the root from its file once it is built', async () => {
+		const packageDir = realpathSync(mkdtempSync(path.join(tmpdir(), 'dev-server-graph-package-')));
+		try {
+			writeFileSync(
+				path.join(packageDir, 'package.json'),
+				JSON.stringify({ name: '@acme/ui', version: '1.0.0' }),
+			);
+			const route = path.join(packageDir, 'route.ts');
+			writeFileSync(route, '');
+			const graph = await startGraph(route);
+
+			const imported = await fileOf(graph, route);
+
+			expect(rebuilds()).toEqual([]);
+			expect(imported).toMatch(/route\.ts-1\.mjs$/u);
+		} finally {
+			rmSync(packageDir, { recursive: true, force: true });
+		}
 	});
 
 	it('marks a held module stale when its save is reported after its first direct import', async () => {
@@ -458,7 +479,7 @@ describe('DevServerGraph', () => {
 			expect(onRestart).toHaveBeenCalledOnce();
 			expect(rebuilds()).toHaveLength(1);
 			expect(JSON.parse(readFileSync(sharedModulesFile(), 'utf8'))).toEqual({
-				version: 1,
+				version: 2,
 				modules: { 'src/lib/app-lib.ts': 'src/pages/a.tsx' },
 			});
 		});
@@ -479,7 +500,11 @@ describe('DevServerGraph', () => {
 		});
 
 		it('reads a corrupt or other-version file as empty', async () => {
-			for (const contents of ['{ not json', JSON.stringify({ version: 2, modules: {} }), 'null']) {
+			for (const contents of [
+				'{ not json',
+				JSON.stringify({ version: 1, modules: { 'src/lib/app-lib.ts': 'src/pages/a.tsx' } }),
+				'null',
+			]) {
 				mkdirSync(path.dirname(sharedModulesFile()), { recursive: true });
 				writeFileSync(sharedModulesFile(), contents);
 

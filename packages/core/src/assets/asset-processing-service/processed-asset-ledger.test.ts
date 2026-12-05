@@ -1,5 +1,7 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import type { FileStylesheetAsset, ProcessedAsset } from './assets.types.ts';
 import { ProcessedAssetLedger } from './processed-asset-ledger.ts';
 
@@ -27,6 +29,35 @@ describe('ProcessedAssetLedger', () => {
 		deployed.restore(JSON.parse(JSON.stringify(built.serialize())));
 
 		expect(deployed.lookup(createDependency(deployRoot))).toEqual(createAsset(deployRoot));
+	});
+
+	it('finds the output of a script from a linked package after the app moves to another depth', () => {
+		const base = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-ledger-package-')));
+		onTestFinished(() => rmSync(base, { recursive: true, force: true }));
+		const packageDir = path.join(base, 'packages', 'ui');
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+		const source = path.join(packageDir, 'src/island.script.ts');
+		const builtRoot = path.join(base, 'apps', 'site');
+		const movedRoot = path.join(base, 'deploy', 'a', 'b', 'site');
+		const built = new ProcessedAssetLedger(builtRoot);
+		built.record(
+			{ kind: 'script', source: 'file', filepath: source },
+			{
+				kind: 'script',
+				filepath: path.join(builtRoot, 'dist/client/assets/island-abc.js'),
+				sourceFilepath: source,
+			},
+		);
+
+		const deployed = new ProcessedAssetLedger(movedRoot);
+		deployed.restore(JSON.parse(JSON.stringify(built.serialize())));
+
+		expect(deployed.lookupEntrySource(source)).toEqual({
+			kind: 'script',
+			filepath: path.join(movedRoot, 'dist/client/assets/island-abc.js'),
+			sourceFilepath: path.join(movedRoot, 'node_modules/@acme/ui/src/island.script.ts'),
+		});
 	});
 
 	it('does not find a dependency that was not recorded', () => {

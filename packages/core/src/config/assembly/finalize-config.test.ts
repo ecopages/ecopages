@@ -446,6 +446,7 @@ describe('finalizeEcoPagesConfig', () => {
 			fs.writeFileSync(
 				path.join(serverOutdir, 'server-modules.json'),
 				`${JSON.stringify({
+					version: 2,
 					modules: {
 						'src/includes/html.kita.tsx': 'html.mjs',
 						'src/pages/404.html': '404-html.json',

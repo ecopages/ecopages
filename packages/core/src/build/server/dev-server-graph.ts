@@ -4,6 +4,7 @@ import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
+import { findSourceKey, resolveSourceKey, toSourceKey } from '../../utils/source-key.ts';
 import { HttpError } from '../../errors/http-error.ts';
 import type { BuildSuccess } from '../contracts/build-contracts.ts';
 import {
@@ -18,7 +19,7 @@ import {
  */
 export const DEV_SHARED_MODULES_FILE = 'server-graph-shared-modules.json';
 
-type SharedModulesFile = { version: 1; modules: Record<string, string> };
+type SharedModulesFile = { version: 2; modules: Record<string, string> };
 
 type BuiltEntries = Awaited<ReturnType<typeof buildServerGraphEntries>>;
 
@@ -201,7 +202,8 @@ export class DevServerGraph {
 	}
 
 	private fileOf(filePath: string): string | undefined {
-		return this.modules[toRootRelativePath(this.appConfig.rootDir, path.resolve(filePath))];
+		const key = findSourceKey(this.appConfig.rootDir, path.resolve(filePath));
+		return key === undefined ? undefined : this.modules[key];
 	}
 
 	/**
@@ -211,7 +213,7 @@ export class DevServerGraph {
 	private serveHeldModule(entry: string, key: string): void {
 		const file = this.chunks.get(key);
 		if (!file) return;
-		this.modules[this.relative(entry)] = file;
+		this.modules[this.moduleKey(entry)] = file;
 		this.served.set(key, entry);
 		this.registerServed(key, entry);
 	}
@@ -350,7 +352,7 @@ export class DevServerGraph {
 		for (const [source, file] of built.chunks) {
 			this.addChunk(source, file);
 			const served = this.served.get(source);
-			if (served) this.modules[this.relative(served)] = file;
+			if (served) this.modules[this.moduleKey(served)] = file;
 		}
 		this.record(built, hashes, edited);
 	}
@@ -365,7 +367,7 @@ export class DevServerGraph {
 	/** Drops a module whose source is gone from the map. */
 	private forget(key: string): void {
 		const served = this.served.get(key);
-		if (served) delete this.modules[this.relative(served)];
+		if (served) delete this.modules[this.moduleKey(served)];
 		this.served.delete(key);
 		this.stale.delete(key);
 		this.builtHashes.delete(key);
@@ -435,12 +437,12 @@ export class DevServerGraph {
 		for (const [key, hash] of hashes) this.builtHashes.set(key, hash);
 		Object.assign(this.modules, built.modules);
 		for (const source of Object.keys(built.modules)) {
-			const file = path.resolve(this.appConfig.rootDir, source);
+			const file = resolveSourceKey(this.appConfig.rootDir, source);
 			this.served.set(this.sourceKey(file), file);
 		}
 		this.registerClosures(built.buildResult, edited);
 		for (const source of Object.keys(built.modules)) {
-			const file = path.resolve(this.appConfig.rootDir, source);
+			const file = resolveSourceKey(this.appConfig.rootDir, source);
 			this.registerServed(this.sourceKey(file), file);
 		}
 	}
@@ -523,12 +525,12 @@ export class DevServerGraph {
 		} catch {
 			return new Map();
 		}
-		if (file?.version !== 1 || typeof file.modules !== 'object' || file.modules === null) return new Map();
+		if (file?.version !== 2 || typeof file.modules !== 'object' || file.modules === null) return new Map();
 		const shared = new Map<string, string>();
 		for (const [module, route] of Object.entries(file.modules)) {
-			const modulePath = path.resolve(this.appConfig.rootDir, module);
+			const modulePath = resolveSourceKey(this.appConfig.rootDir, module);
 			if (typeof route !== 'string' || !fileSystem.exists(modulePath)) continue;
-			shared.set(fileSystem.realpath(modulePath), path.resolve(this.appConfig.rootDir, route));
+			shared.set(fileSystem.realpath(modulePath), resolveSourceKey(this.appConfig.rootDir, route));
 		}
 		return shared;
 	}
@@ -540,9 +542,9 @@ export class DevServerGraph {
 			return;
 		}
 		const file: SharedModulesFile = {
-			version: 1,
+			version: 2,
 			modules: Object.fromEntries(
-				modules.map(([module, route]) => [this.relative(module), this.relative(route)]),
+				modules.map(([module, route]) => [this.moduleKey(module), this.moduleKey(route)]),
 			),
 		};
 		fileSystem.write(this.sharedModulesFile, `${JSON.stringify(file, null, '\t')}\n`);
@@ -550,5 +552,10 @@ export class DevServerGraph {
 
 	private relative(file: string): string {
 		return toRootRelativePath(this.appConfig.rootDir, file);
+	}
+
+	/** The key of `file` in {@link modules} and the shared-modules file, as the graph build records it (`toSourceKey`). */
+	private moduleKey(file: string): string {
+		return toSourceKey(this.appConfig.rootDir, path.resolve(file));
 	}
 }

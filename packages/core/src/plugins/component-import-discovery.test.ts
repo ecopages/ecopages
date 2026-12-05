@@ -357,9 +357,7 @@ export const Button = eco.component({ render: () => '' });`,
 
 				expect(isReachedByDiscovery(root, path.join(workspace, 'util.js'))).toBe(true);
 				expect(card).toContain('bindComponentIdentity({');
-				expect(card).toContain(
-					`file: "${path.relative(realpathSync(root), path.join(workspace, 'card.tsx'))}"`,
-				);
+				expect(card).toContain('file: "package:linked-ui/card.tsx"');
 			});
 			it('follows the package module through the modules of its own package', () => {
 				const { root, page } = moduleFixture();

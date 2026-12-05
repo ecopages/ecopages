@@ -657,7 +657,7 @@ describe('LitRenderer', () => {
 			const processDependencies = vi.fn(async () => []);
 			const component = eco.component<object, string>({
 				integration: 'lit',
-				identity: { id: 'session-preload', file: '/app/components/counter.lit.tsx', integration: 'lit' },
+				identity: { id: 'session-preload', file: 'components/counter.lit.tsx', integration: 'lit' },
 				dependencies: {
 					scripts: [{ src: './counter.script.ts', ssr: true, lazy: { 'on:interaction': 'click' } }],
 				},

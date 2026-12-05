@@ -1,4 +1,5 @@
 import { path } from '@ecopages/file-system/path';
+import { resolveSourceKey } from '@ecopages/core/build';
 import {
 	getComponentIdentity,
 	type DependencyAttributes,
@@ -83,7 +84,7 @@ export class MdxConfigDependencyService {
 				return [];
 			}
 
-			const componentDir = path.dirname(path.resolve(this.config.rootDir, componentFile));
+			const componentDir = path.dirname(resolveSourceKey(this.config.rootDir, componentFile));
 			for (const script of config.dependencies?.scripts ?? []) {
 				if (typeof script === 'string' || !script.lazy || script.ssr !== true) {
 					continue;

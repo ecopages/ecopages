@@ -334,7 +334,10 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 			)
 		).text();
 
-		assert.ok(html.includes(`<meta name="eco-browser-build" content="${manager.getBrowserBuildId()}">`), html);
+		assert.ok(
+			html.includes(`<meta name="eco-browser-build" content="${manager.getBrowserBuildId()}" data-eco-dev>`),
+			html,
+		);
 	});
 
 	test("keeps a page's own import map the only one, so the page's bare imports still resolve", async () => {

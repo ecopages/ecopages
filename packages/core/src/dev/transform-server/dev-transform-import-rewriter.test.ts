@@ -31,10 +31,11 @@ describe('rewriteModuleImports', () => {
 			srcDir,
 			projectRoot: rootDir,
 			resolveVendorImport: async (specifier) => ({ url: specifier, commonJs: false }),
+			moduleVersion: () => '3',
 			graphVersion: 'graph.1',
 		});
 
-		expect(code).toContain(`"${DEV_TRANSFORM_URL_PREFIX}/layouts/sidebar-link.js?v=`);
+		expect(code).toContain(`"${DEV_TRANSFORM_URL_PREFIX}/layouts/sidebar-link.js?v=3&g=graph.1"`);
 		expect(code).not.toContain(linkPath);
 		expect(dependencies).toEqual([linkPath]);
 	});
@@ -55,13 +56,12 @@ describe('rewriteModuleImports', () => {
 			srcDir,
 			projectRoot: rootDir,
 			resolveVendorImport: async (specifier) => ({ url: specifier, commonJs: false }),
+			moduleVersion: () => '3',
 			graphVersion: 'graph.1',
 		});
 
 		expect(code).toMatch(
-			new RegExp(
-				`['"]${DEV_TRANSFORM_URL_PREFIX}/shared\\.js\\?v=[^"&]+&g=graph\\.1&eco-variant=react-boundary['"]`,
-			),
+			new RegExp(`['"]${DEV_TRANSFORM_URL_PREFIX}/shared\\.js\\?v=3&eco-variant=react-boundary&g=graph\\.1['"]`),
 		);
 		expect(dependencies).toEqual([sharedPath]);
 	});

@@ -348,6 +348,11 @@ export type ClientBridgeEvent = {
 	 */
 	timestamp?: number;
 	/**
+	 * For an `update` of a dev-transform module, the URL the browser imports the changed module at, without the vendor
+	 * graph version, which only the document knows. The server sets it, as the URL the importers of the module name.
+	 */
+	moduleUrl?: string;
+	/**
 	 * For an `update`, the events the client applies instead when the module cannot take the update in place:
 	 * every handler of the module declined it, or the module has none.
 	 */

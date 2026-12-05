@@ -1,27 +1,43 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { injectDevClientRuntimes } from './dev-client-runtime.ts';
 
 const isVendorOutput = (pathname: string) => pathname.startsWith('/assets/vendors/');
+const runtimes = { version: 'new.1', urls: ['/assets/vendors/hmr.js?g=old.0', '/assets/vendors/toolbar.js'] };
+const resolveRuntimes = async () => runtimes;
 
 describe('injectDevClientRuntimes', () => {
-	it('replaces the build meta of a document with the version it ends at, and names it on every URL', async () => {
+	it('names the version, the recovery script and each runtime at the start of the head, and the version on every URL', async () => {
 		const html =
-			'<html><head><meta name="eco-browser-build" content="old.0"><script type="module" src="/assets/vendors/a.js?g=old.0"></script></head></html>';
+			'<html><head><title>x</title><script type="module" src="/assets/vendors/a.js?g=old.0"></script></head></html>';
 
-		const response = await injectDevClientRuntimes(new Response(html), ['/assets/vendors/hmr.js'], {
-			getBrowserBuildId: () => 'new.1',
-			isVendorOutput,
-		});
+		const document = await (
+			await injectDevClientRuntimes(new Response(html), { resolveRuntimes, isVendorOutput })
+		).text();
 
-		const document = await response.text();
-		expect(document.match(/eco-browser-build/gu)).toHaveLength(1);
-		expect(document).toContain('<meta name="eco-browser-build" content="new.1">');
-		expect(document).not.toContain('old.0');
+		expect(document).toContain(
+			'<head><meta name="eco-browser-build" content="new.1" data-eco-dev><script src="/assets/__eco_dev__/@recover.js?g=new.1" data-eco-dev></script><script type="module" src="/assets/vendors/hmr.js?g=new.1" data-eco-dev></script><script type="module" src="/assets/vendors/toolbar.js?g=new.1" data-eco-dev></script><title>',
+		);
 		expect(document).toContain('src="/assets/vendors/a.js?g=new.1"');
-		expect(document).toContain('src="/assets/vendors/hmr.js?g=new.1"');
+		expect(document).not.toContain('old.0');
 	});
 
-	it('reads the version after the body is read, so a graph that moved meanwhile names one version in the document', async () => {
+	it('changes a document once, however many development layers it passes through', async () => {
+		const resolve = vi.fn(resolveRuntimes);
+		const html = '<html><head></head></html>';
+		const once = await (
+			await injectDevClientRuntimes(new Response(html), { resolveRuntimes: resolve, isVendorOutput })
+		).text();
+
+		const twice = await (
+			await injectDevClientRuntimes(new Response(once), { resolveRuntimes: resolve, isVendorOutput })
+		).text();
+
+		expect(twice).toBe(once);
+		expect(resolve).toHaveBeenCalledTimes(1);
+		expect(twice.match(/eco-browser-build/gu)).toHaveLength(1);
+	});
+
+	it('resolves the runtimes and the version once the body is read, so a graph that moved meanwhile names one version', async () => {
 		let version = 'first.0';
 		const body = new ReadableStream<string>({
 			start(controller) {
@@ -34,13 +50,30 @@ describe('injectDevClientRuntimes', () => {
 			},
 		}).pipeThrough(new TextEncoderStream());
 
-		const response = await injectDevClientRuntimes(new Response(body), [], {
-			getBrowserBuildId: () => version,
+		const response = await injectDevClientRuntimes(new Response(body), {
+			resolveRuntimes: async () => ({ version, urls: [] }),
 			isVendorOutput,
 		});
 
 		const document = await response.text();
 		expect(document).toContain('content="second.1"');
 		expect(document).toContain('/assets/__eco_dev__/page.js?g=second.1');
+	});
+
+	it('returns a document unchanged when there are no runtimes to load', async () => {
+		const html = '<html><head></head></html>';
+
+		const response = await injectDevClientRuntimes(new Response(html), {
+			resolveRuntimes: async () => undefined,
+			isVendorOutput,
+		});
+
+		expect(await response.text()).toBe(html);
+	});
+
+	it('returns a response without a body as it is', async () => {
+		const response = new Response(null, { status: 304 });
+
+		expect(await injectDevClientRuntimes(response, { resolveRuntimes, isVendorOutput })).toBe(response);
 	});
 });

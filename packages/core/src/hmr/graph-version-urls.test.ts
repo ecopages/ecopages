@@ -54,4 +54,34 @@ describe('stampGraphVersionUrls', () => {
 
 		expect(stampGraphVersionUrls(html, 'p.2', isVendorEntry)).toBe(html);
 	});
+
+	it('replaces the version of a dev module with the one its importers name now, keeping the escaping of an attribute', () => {
+		const current = (url: string) =>
+			url.startsWith('/assets/__eco_dev__/pages/index.js')
+				? '/assets/__eco_dev__/pages/index.js?v=9&eco-variant=x'
+				: undefined;
+		const html =
+			'<script src="/assets/__eco_dev__/pages/index.js?v=2&amp;g=p.0"></script>' +
+			'{"moduleUrl":"/assets/__eco_dev__/pages/index.js?v=2"}' +
+			'<script src="/assets/__eco_dev__/other.js?v=2"></script>';
+
+		expect(stampGraphVersionUrls(html, 'p.2', isVendorEntry, current)).toBe(
+			'<script src="/assets/__eco_dev__/pages/index.js?v=9&amp;eco-variant=x&amp;g=p.2"></script>' +
+				'{"moduleUrl":"/assets/__eco_dev__/pages/index.js?v=9&eco-variant=x&g=p.2"}' +
+				'<script src="/assets/__eco_dev__/other.js?v=2&g=p.2"></script>',
+		);
+	});
+
+	it('asks for the URL of a module with the unescaped query of the attribute', () => {
+		const asked: string[] = [];
+
+		stampGraphVersionUrls(
+			'<script src="/assets/__eco_dev__/a.js?v=1&amp;eco-variant=x"></script>',
+			'p.2',
+			isVendorEntry,
+			(url) => void asked.push(url),
+		);
+
+		expect(asked).toEqual(['/assets/__eco_dev__/a.js?v=1&eco-variant=x']);
+	});
 });

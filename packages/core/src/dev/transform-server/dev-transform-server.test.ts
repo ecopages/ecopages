@@ -8,6 +8,7 @@ import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts
 import { DEV_TRANSFORM_URL_PREFIX } from './dev-transform-url.ts';
 import { DevTransformBundler } from './dev-transform-bundler.ts';
 import { DevTransformServer } from './dev-transform-server.ts';
+import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
 import { requireBuildQueue } from '../../build/runtime/build-queue.ts';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import { BuildInputDependencyIndex } from '../../build/cache/build-input-dependency-index.ts';
@@ -100,6 +101,114 @@ describe('DevTransformServer', () => {
 		const stable = await get(second);
 		expect(stable.status).toBe(200);
 		expect(await stable.text()).toContain('/assets/vendors/');
+	});
+
+	describe('the recovery endpoints of a dev document', () => {
+		async function createServer() {
+			const rootDir = createTempRoot('dev-transform-recovery');
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+			const get = (url: string) => server.tryHandleRequest(new Request(`http://localhost${url}`));
+			return { server, get };
+		}
+
+		it('answers the version a document rendered now holds, whatever version the request names, uncached', async () => {
+			const { server, get } = await createServer();
+
+			const response = await get(`${DEV_TRANSFORM_URL_PREFIX}/@build?g=earlier.0`);
+
+			expect(response?.status).toBe(200);
+			expect(await response?.text()).toBe(server.getVendorGraphVersion());
+			expect(response?.headers.get('Cache-Control')).toContain('no-store');
+		});
+
+		it('serves the recovery script to a document of any version, as a classic script, uncached', async () => {
+			const { get } = await createServer();
+
+			const response = await get(`${DEV_TRANSFORM_URL_PREFIX}/@recover.js?g=earlier.0`);
+
+			expect(response?.status).toBe(200);
+			expect(response?.headers.get('Content-Type')).toBe('application/javascript');
+			expect(response?.headers.get('Cache-Control')).toContain('no-store');
+			expect(await response?.text()).toContain("addEventListener('error'");
+		});
+	});
+
+	describe('a request whose vendor graph moves while it is answered', () => {
+		async function createRequest(source: string) {
+			const rootDir = createTempRoot('dev-transform-gate');
+			const sourcePath = path.join(rootDir, 'src', 'index.ts');
+			fileSystem.write(sourcePath, source);
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const onTransformError = vi.fn();
+			const onModuleDependencies = vi.fn();
+			const server = new DevTransformServer({ appConfig: config, onTransformError, onModuleDependencies });
+			let version = 'p.1';
+			vi.spyOn(DevTransformVendorRegistry.prototype, 'graphVersion', 'get').mockImplementation(() => version);
+			const moveGraph = () => {
+				version = 'p.2';
+			};
+			const requestAtFirstVersion = () =>
+				server.tryHandleRequest(new Request(`http://localhost${server.registerModule(sourcePath)}?g=p.1`));
+			return { server, sourcePath, onTransformError, onModuleDependencies, moveGraph, requestAtFirstVersion };
+		}
+
+		it('refuses a compile error and records no failure', async () => {
+			const { server, onTransformError, moveGraph, requestAtFirstVersion } =
+				await createRequest('export const a = ;');
+			vi.spyOn(DevTransformBundler.prototype, 'compileModule').mockImplementation(async () => {
+				moveGraph();
+				throw new Error('broken build');
+			});
+
+			const response = await requestAtFirstVersion();
+
+			expect(response?.status).toBe(409);
+			expect(onTransformError).not.toHaveBeenCalled();
+			expect(server.getFailureMessages()).toEqual([]);
+		});
+
+		it('refuses a source deleted meanwhile with 409, not 404', async () => {
+			const { sourcePath, moveGraph, requestAtFirstVersion } = await createRequest('export const a = 1;');
+			vi.spyOn(DevTransformBundler.prototype, 'compileModule').mockImplementation(async () => {
+				fs.rmSync(sourcePath);
+				moveGraph();
+				return { code: 'export const a = 1;', inputs: [sourcePath], plugins: [] };
+			});
+
+			const response = await requestAtFirstVersion();
+
+			expect(response?.status).toBe(409);
+		});
+
+		it('reports no dependencies of a module it refuses', async () => {
+			const { onModuleDependencies, moveGraph, requestAtFirstVersion } =
+				await createRequest('export const a = 1;');
+			const compile = DevTransformBundler.prototype.compileModule;
+			vi.spyOn(DevTransformBundler.prototype, 'compileModule').mockImplementation(async function (
+				this: DevTransformBundler,
+				...args
+			) {
+				const compiled = await compile.apply(this, args);
+				moveGraph();
+				return compiled;
+			});
+
+			const response = await requestAtFirstVersion();
+
+			expect(response?.status).toBe(409);
+			expect(onModuleDependencies).not.toHaveBeenCalled();
+		});
+
+		it('refuses a request for a module of an earlier graph before looking the module up', async () => {
+			const { server } = await createRequest('export const a = 1;');
+
+			const response = await server.tryHandleRequest(
+				new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/removed.js?v=3&g=p.0`),
+			);
+
+			expect(response?.status).toBe(409);
+		});
 	});
 
 	describe('a document of an earlier vendor graph', () => {
@@ -462,6 +571,82 @@ describe('DevTransformServer', () => {
 				if (step === 'after') addPost();
 				const imported = importOf(await (await get(scriptUrl)).text(), 'page');
 				expect(await hydration()).toBe(imported);
+			}
+		});
+	});
+
+	describe('the version a module URL names', () => {
+		async function createGraph(prefix: string, files: Record<string, string>) {
+			const rootDir = createTempRoot(prefix);
+			for (const [name, content] of Object.entries(files))
+				fileSystem.write(path.join(rootDir, 'src', name), content);
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config });
+			const at = (name: string) => path.join(rootDir, 'src', name);
+			const get = async (url: string) =>
+				(await server.tryHandleRequest(new Request(new URL(url, 'http://localhost'))))!;
+			const importOf = (code: string, name: string) =>
+				new RegExp(`["']([^"']*${name}\\.[a-z]+\\?v=[^"']+)["']`, 'u').exec(code)![1]!;
+			return { server, get, importOf, at };
+		}
+
+		it('changes for a module whose stylesheet is reported changed, as an edit to its @import partial reports it', async () => {
+			const { server, get, importOf, at } = await createGraph('dev-transform-stylesheet-leaf', {
+				'page.ts': "import { styles } from './barrel.ts';\nexport const page = styles;\n",
+				'barrel.ts': "import css from './styles.css';\nexport const styles = css;\n",
+				'styles.css': '.card { color: red; }\n',
+			});
+			const pageUrl = server.registerModule(at('page.ts'));
+			const barrelBefore = importOf(await (await get(pageUrl)).text(), 'barrel');
+			const unrelatedBefore = importOf(await (await get(barrelBefore)).text(), 'styles');
+
+			server.invalidateSource(at('styles.css'));
+
+			const barrelAfter = importOf(await (await get(pageUrl)).text(), 'barrel');
+			expect(barrelAfter).not.toBe(barrelBefore);
+			expect(importOf(await (await get(barrelAfter)).text(), 'styles')).not.toBe(unrelatedBefore);
+		});
+
+		it('rewrites again when a module it imports changed after the crawl that versioned it', async () => {
+			const { server, at } = await createGraph('dev-transform-rewrite-stale-crawl', {
+				'm.ts': 'export const m = 1;\n',
+			});
+			const original = DevTransformBundler.prototype.rewriteImports;
+			let calls = 0;
+			vi.spyOn(DevTransformBundler.prototype, 'rewriteImports').mockImplementation(async function (
+				this: DevTransformBundler,
+				...args
+			) {
+				calls += 1;
+				const result = await original.apply(this, args);
+				if (calls === 1) server.invalidateSource(at('m.ts'));
+				return result;
+			});
+
+			const code = await server.rewriteImports("import './m.ts';\n", at('importer.ts'));
+
+			const current = server.getModuleUrl(server.registerModule(at('m.ts')));
+			expect(calls).toBe(2);
+			expect(code).toContain(current);
+		});
+
+		it('is one URL for a module of an import cycle, whichever of its modules imports it', async () => {
+			const { server, get, importOf, at } = await createGraph('dev-transform-cycle', {
+				'page.ts': "import { barrel } from './barrel.ts';\nexport const page = () => barrel;\n",
+				'barrel.ts': "import { page } from './page.ts';\nexport const barrel = () => page;\n",
+				'script.ts': "import './page.ts';\n",
+			});
+			const pageUrl = server.registerModule(at('page.ts'));
+			const barrelUrl = server.registerModule(at('barrel.ts'));
+			const scriptUrl = server.registerModule(at('script.ts'));
+
+			for (const step of ['before', 'after']) {
+				if (step === 'after') server.invalidateSource(at('barrel.ts'));
+				const fromBarrel = importOf(await (await get(barrelUrl)).text(), 'page');
+				const fromScript = importOf(await (await get(scriptUrl)).text(), 'page');
+				expect(fromBarrel).toBe(fromScript);
+				expect(await server.resolveImportUrl(at('page.ts'), at('page.ts'))).toBe(fromBarrel);
+				expect(importOf(await (await get(pageUrl)).text(), 'barrel')).toContain('barrel.js?v=');
 			}
 		});
 	});

@@ -73,8 +73,7 @@ export class DevTransformBundler {
 	 * Rewrites the imports of browser ESM `code` whose source is `sourcePath`; see {@link rewriteModuleImports}.
 	 *
 	 * @remarks
-	 * `moduleVersion` names the version of each project module the code imports, which its URL carries; a module it
-	 * has no version for is versioned by its source.
+	 * `moduleVersion` names the version of each project module the code imports, which its URL carries.
 	 */
 	rewriteImports(
 		code: string,

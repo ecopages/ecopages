@@ -26,11 +26,8 @@ import {
 	RUNTIME_PIN_SPECIFIER,
 } from './dev-transform-vendor-pin.ts';
 import { GRAPH_VERSION_PARAM, stripModuleUrlQuery } from '../../hmr/hmr-asset-paths.ts';
-import {
-	createOutdatedGraphResponse,
-	createReloadDocumentResponse,
-	createVendorResponse,
-} from './dev-transform-vendor-response.ts';
+import { GRAPH_VERSION_TOKEN, stampVendorOutput } from './dev-transform-vendor-stamp.ts';
+import { createOutdatedGraphResponse, createVendorResponse } from './dev-transform-vendor-response.ts';
 import { DevState } from './dev-state.ts';
 import type { VendorImport } from './dev-transform-import-rewriter.ts';
 import type { DevTransformVendorEntries } from '../../types/dev-transform-types.ts';
@@ -131,6 +128,8 @@ type VendorGraph = {
 	running?: RunningVendorGraphBuild;
 	/** Serializes the builds of the graph. */
 	queue: Promise<void>;
+	/** The files of {@link VendorGraph.current}, ready to serve at the current graph version; see {@link DevTransformVendorRegistry.stampServed}. */
+	served: Map<string, ServedOutput>;
 };
 
 type PersistedVendorEntries = {
@@ -138,24 +137,13 @@ type PersistedVendorEntries = {
 	entries: { specifier: string; resolveDir: string; conditions: VendorGraphKey }[];
 };
 
+/** A vendor output as served: its bytes after {@link stampVendorOutput} named the graph version, and their `ETag`. */
 type ServedOutput = { source: string; version: string; content: string; etag: string };
 
-type VendorOutputLookup = { build: VendorGraphBuild; url: string; content: string } | { error: Error } | null;
+type VendorOutputLookup = { graph: VendorGraph; url: string } | { error: Error } | null;
 
 const BROWSER_FIRST_PACKAGE = '@ecopages/core';
 const BROWSER_FIRST_SPECIFIER = new RegExp(`^${escapeRegExp(BROWSER_FIRST_PACKAGE)}(?:/|$)`, 'u');
-/**
- * Stands for the vendor graph version in the URL of a browser-first entry that a module-first output imports.
- *
- * @remarks
- * The version changes whenever a build moves a file, so a version written into an output would change the output.
- * The token keeps the output as it is and the server replaces it with the version of the request it answers.
- */
-const GRAPH_VERSION_TOKEN = '__ECO_GRAPH_VERSION__';
-
-/** A quoted relative import of a file of the vendor builds, which sit in one directory. */
-const RELATIVE_VENDOR_IMPORT = /(["'])\.\/([\w.-]+\.js)\1/gu;
-
 const CORE_PACKAGE = publishedEcopagesPackageIdentityOf(path.fromFileUrl(import.meta.url));
 
 function getVendorGraphKey(specifier: string): VendorGraphKey {
@@ -211,9 +199,6 @@ export class DevTransformVendorRegistry {
 	private readonly state: DevState;
 	private readonly warnedPackageCopies = new Set<string>();
 	private packageRoots = new Map<string, string>();
-	private readonly reloadOnOutdated = new Set<string>();
-	/** The final bytes and `ETag` of each served output at the graph version they were made for. */
-	private readonly servedOutputs = new Map<string, ServedOutput>();
 	private toolbarEntryPath: string | undefined;
 	private toolbarGraph: VendorGraph | undefined;
 	/** Why the toolbar is unavailable from the moment conflicting roots commit until its rebuild decides. */
@@ -343,10 +328,22 @@ export class DevTransformVendorRegistry {
 			return null;
 		}
 
-		if (this.isOutdated(requestedVersion)) {
-			return this.createOutdatedResponse(pathname);
+		const version = this.graphVersion;
+		if (requestedVersion != null && requestedVersion !== version) {
+			return createOutdatedGraphResponse();
 		}
 
+		const response = await this.serveVendorOutput(pathname, ifNoneMatch);
+		return response && this.graphVersion !== version ? createOutdatedGraphResponse() : response;
+	}
+
+	/**
+	 * @remarks
+	 * The bytes come from the graph's {@link VendorGraph.served}, stamped once when the build committed, so a response
+	 * is a lookup and its `ETag` is the one the bytes had when they were stamped. The caller refuses the response
+	 * when the graph version moved while it waited.
+	 */
+	private async serveVendorOutput(pathname: string, ifNoneMatch?: string | null): Promise<Response | null> {
 		const suspended = this.createSuspendedToolbarResponse(pathname);
 		if (suspended) return suspended;
 
@@ -355,9 +352,6 @@ export class DevTransformVendorRegistry {
 			return null;
 		}
 
-		if (this.isOutdated(requestedVersion)) {
-			return this.createOutdatedResponse(pathname);
-		}
 		const suspendedAfter = this.createSuspendedToolbarResponse(pathname);
 		if (suspendedAfter) return suspendedAfter;
 
@@ -368,20 +362,9 @@ export class DevTransformVendorRegistry {
 			});
 		}
 
-		const output = this.resolveServedOutput(found.url, found.content, requestedVersion ?? this.graphVersion);
+		const output = found.graph.served.get(found.url);
+		if (!output) return null;
 		return createVendorResponse(found.url, output.content, output.etag, ifNoneMatch);
-	}
-
-	private isOutdated(requestedVersion: string | null | undefined): boolean {
-		return requestedVersion != null && requestedVersion !== this.graphVersion;
-	}
-
-	/**
-	 * The answer to a request that names an earlier graph version: `409`, except for an entry that
-	 * {@link DevTransformVendorRegistry.markReloadOnOutdated} named, whose answer reloads the document.
-	 */
-	private createOutdatedResponse(pathname: string): Response {
-		return this.reloadOnOutdated.has(pathname) ? createReloadDocumentResponse() : createOutdatedGraphResponse();
 	}
 
 	/** The `500` the Dev Toolbar entry answers from the moment conflicting roots commit until its rebuild decides. */
@@ -391,18 +374,6 @@ export class DevTransformVendorRegistry {
 			status: 500,
 			headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' },
 		});
-	}
-
-	/**
-	 * Makes a request for the entry at `pathname` that names an earlier graph version answer with a script that reloads
-	 * the document, in place of the `409` other files answer.
-	 *
-	 * @remarks
-	 * The HMR client is the document's only way to learn that its graph moved. A document whose HMR client script is
-	 * requested after a commit would never connect and never be told, so the refusal of that script is the recovery.
-	 */
-	markReloadOnOutdated(pathname: string): void {
-		this.reloadOnOutdated.add(pathname);
 	}
 
 	/**
@@ -739,11 +710,9 @@ export class DevTransformVendorRegistry {
 			graph.failed.set(entryPath, error);
 		}
 		const changed = [...(previous?.outputs ?? [])].some(([url, content]) => build.outputs.get(url) !== content);
-		if (changed) {
-			this.graphChanges += 1;
-			this.servedOutputs.clear();
-			this.onVendorGraphChange?.();
-		}
+		if (changed) this.graphChanges += 1;
+		for (const each of this.graphs.values()) this.stampServed(each);
+		if (changed) this.onVendorGraphChange?.();
 		this.persistEntries();
 	}
 
@@ -1055,32 +1024,30 @@ export class DevTransformVendorRegistry {
 	}
 
 	/**
-	 * The bytes a vendor file is served with at `version`, and their `ETag`, computed once per file and version.
+	 * Stamps the files of `graph`'s build with the current graph version, so each is made once per version and per
+	 * content.
 	 *
 	 * @remarks
-	 * The build output holds the graph version token of a browser-first import and relative imports of its own chunks.
-	 * Both are made to name `version`: the token is replaced, and a relative import of a file of the builds gets the
-	 * `g` query, so a file reached through a chunk is refused for a document of another graph as an entry is, and a
-	 * chunk never joins a document of an earlier graph with the bytes of a new one.
+	 * The build output holds the graph version token of a browser-first import and relative imports of its own chunks;
+	 * see {@link stampVendorOutput}. The version is shared by every graph, so a commit that moves it stamps them all.
+	 * A file whose content and version did not change keeps its stamped bytes and `ETag`.
 	 */
-	private resolveServedOutput(url: string, source: string, version: string): ServedOutput {
-		const served = this.servedOutputs.get(url);
-		if (served && served.version === version && served.source === source) return served;
-		const content = this.nameGraphVersion(source, version);
-		const output = { source, version, content, etag: `"${contentHash(content, 16)}"` };
-		this.servedOutputs.set(url, output);
-		return output;
-	}
-
-	private nameGraphVersion(source: string, version: string): string {
-		const withToken = source.includes(GRAPH_VERSION_TOKEN)
-			? source.replaceAll(GRAPH_VERSION_TOKEN, version)
-			: source;
-		return withToken.replace(RELATIVE_VENDOR_IMPORT, (match, quote: string, file: string) =>
-			this.hasBuiltOutput(`/${RESOLVED_ASSETS_VENDORS_DIR}/${file}`)
-				? `${quote}./${file}?${GRAPH_VERSION_PARAM}=${version}${quote}`
-				: match,
-		);
+	private stampServed(graph: VendorGraph): void {
+		const version = this.graphVersion;
+		const outputs = graph.current?.outputs ?? new Map<string, string>();
+		const prefix = `/${RESOLVED_ASSETS_VENDORS_DIR}/`;
+		const files = new Set([...outputs.keys()].map((url) => url.slice(prefix.length)));
+		const served = new Map<string, ServedOutput>();
+		for (const [url, source] of outputs) {
+			const previous = graph.served.get(url);
+			if (previous && previous.version === version && previous.source === source) {
+				served.set(url, previous);
+				continue;
+			}
+			const content = stampVendorOutput(source, version, files);
+			served.set(url, { source, version, content, etag: `"${contentHash(content, 16)}"` });
+		}
+		graph.served = served;
 	}
 
 	private async findOutput(url: string): Promise<VendorOutputLookup> {
@@ -1096,8 +1063,7 @@ export class DevTransformVendorRegistry {
 			if (error) {
 				return { error };
 			}
-			const content = build.outputs.get(url);
-			return content === undefined ? null : { build, url, content };
+			return build.outputs.has(url) ? { graph: known.graph, url } : null;
 		}
 
 		return null;
@@ -1114,9 +1080,8 @@ export class DevTransformVendorRegistry {
 		for (const graph of this.graphs.values()) {
 			const build = graph.current;
 			if (!build || (known && build.generation !== this.generation)) continue;
-			const content = build.outputs.get(url);
-			if (content !== undefined) {
-				return { build, url, content };
+			if (build.outputs.has(url)) {
+				return { graph, url };
 			}
 			const entryPath = known?.graph === graph ? known.entry.entryPath : undefined;
 			const error = entryPath && !isRetryDue(build, entryPath) ? build.errors.get(entryPath) : undefined;
@@ -1272,7 +1237,7 @@ export function resolveImporterDir(importer: string): string {
 }
 
 function createVendorGraph(key: VendorGraphKey, conditions: readonly string[]): VendorGraph {
-	return { key, conditions, entries: new Map(), failed: new Map(), queue: Promise.resolve() };
+	return { key, conditions, entries: new Map(), failed: new Map(), queue: Promise.resolve(), served: new Map() };
 }
 
 function isPersistedVendorEntries(value: unknown): value is PersistedVendorEntries {

@@ -57,14 +57,6 @@ export type EcoReloadRequest = {
 	 * cached layouts or route-local module instances.
 	 */
 	clearCache?: boolean;
-	/**
-	 * Explicit page module URL to load for the reload.
-	 *
-	 * This is primarily used by HMR-aware runtimes so a current-page reload can
-	 * reuse the active hot module entry instead of rediscovering the static page
-	 * bootstrap asset from the fetched HTML document.
-	 */
-	moduleUrl?: string;
 	source?: EcoNavigationOwner;
 };
 
@@ -105,8 +97,7 @@ export type EcoNavigationRuntimeRegistration = {
 	/**
 	 * Reloads the current page through the runtime's local navigation mechanism.
 	 *
-	 * Implementations may honor `request.moduleUrl` to force a specific page entry
-	 * and `request.clearCache` to discard persisted runtime state before reloading.
+	 * Implementations may honor `request.clearCache` to discard persisted runtime state before reloading.
 	 */
 	reloadCurrentPage?: (request?: EcoReloadRequest) => Promise<boolean | void>;
 	/**

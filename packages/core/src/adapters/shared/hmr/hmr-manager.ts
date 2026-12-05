@@ -1,6 +1,7 @@
 import { stripModuleUrlQuery } from '../../../hmr/hmr-asset-paths.ts';
+import { FRESHNESS_ROUNDS } from '../../../dev/transform-server/dev-state.ts';
 import { path } from '@ecopages/file-system/path';
-import { injectDevClientRuntimes } from '../../../hmr/dev-client-runtime.ts';
+import { injectDevClientRuntimes, type DevRuntimes } from '../../../hmr/dev-client-runtime.ts';
 import { isDevToolbarEnabled } from '../../../dev-toolbar/dev-toolbar-config.ts';
 import { resolveConfiguredDevToolbarClient } from '../../../dev-toolbar/dev-toolbar-package.ts';
 import { isRegisteredDevTransformEntrypoint } from '../../../hmr/hmr-entrypoint-output.ts';
@@ -215,7 +216,6 @@ export class HmrManager implements IHmrManager {
 				path.fromFileUrl(import.meta.url),
 			);
 			this.hmrClientUrl = { version: this.getBrowserBuildId(), url };
-			this.devTransformServer.markReloadOnOutdated(stripModuleUrlQuery(url));
 			return true;
 		} catch (error) {
 			this.onRuntimeBundleFailure(error);
@@ -289,22 +289,52 @@ export class HmrManager implements IHmrManager {
 			return response;
 		}
 
-		if (!(await this.ensureHmrClientUrl())) return response;
-		if (!this.isDevToolbarUrlCurrent()) await this.ensureDevToolbarUrl();
-		const runtimeUrls = [this.hmrClientUrl?.url, this.getInjectableDevToolbarUrl()].filter(
-			(url) => url !== undefined,
-		);
-		return injectDevClientRuntimes(response, runtimeUrls, {
-			getBrowserBuildId: () => this.getBrowserBuildId(),
+		return injectDevClientRuntimes(response, {
+			resolveRuntimes: () => this.resolveRuntimes(),
 			isVendorOutput: (pathname) => this.devTransformServer.isVendorOutputUrl(pathname),
+			moduleUrl: (url) => this.devTransformServer.getModuleUrl(url),
 		});
 	}
 
+	/**
+	 * The runtimes of a document and the version they are served at, as one snapshot.
+	 *
+	 * @remarks
+	 * Resolving a runtime can wait for a vendor build, which can move the version, so it is resolved again until the
+	 * version is the one it started at. After a bounded number of rounds the latest version is used: the document is
+	 * then outdated at once and its recovery script reloads it.
+	 */
+	private async resolveRuntimes(): Promise<DevRuntimes | undefined> {
+		for (let round = 1; ; round += 1) {
+			const version = this.getBrowserBuildId();
+			if (!(await this.ensureHmrClientUrl())) return undefined;
+			if (!this.isDevToolbarUrlCurrent()) await this.ensureDevToolbarUrl();
+			if (this.getBrowserBuildId() !== version && round < FRESHNESS_ROUNDS) continue;
+			const urls = [this.hmrClientUrl?.url, this.getInjectableDevToolbarUrl()].filter((url) => url !== undefined);
+			return { version: this.getBrowserBuildId(), urls };
+		}
+	}
+
+	/**
+	 * @remarks
+	 * An `update` of a dev-transform module, and each update in its `fallback`, leaves with the URL the importers of
+	 * the module import it at, so the browser evaluates the new module once.
+	 */
 	public broadcast(event: ClientBridgeEvent) {
 		appLogger.debug(
 			`[HMR] Broadcasting ${event.type} event, path=${event.path || 'all'}, subscribers=${this.bridge.subscriberCount}`,
 		);
-		this.bridge.broadcast(event);
+		this.bridge.broadcast(this.withModuleUrls(event));
+	}
+
+	private withModuleUrls(event: ClientBridgeEvent): ClientBridgeEvent {
+		const moduleUrl =
+			event.type === 'update' && event.path ? this.devTransformServer.getModuleUrl(event.path) : undefined;
+		return {
+			...event,
+			...(moduleUrl === undefined ? {} : { moduleUrl }),
+			...(event.fallback === undefined ? {} : { fallback: event.fallback.map((e) => this.withModuleUrls(e)) }),
+		};
 	}
 
 	public reportBuildError(source: string, message: string): void {

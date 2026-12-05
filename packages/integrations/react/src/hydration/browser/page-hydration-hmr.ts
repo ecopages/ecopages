@@ -29,7 +29,6 @@ function haveSameLayouts(current: readonly unknown[], next: readonly unknown[]):
 
 async function applyRouterHmrUpdate<TRouter>(
 	options: PageHydrationOptions<TRouter>,
-	newUrl: string,
 	currentPage: unknown,
 	nextPage: unknown,
 ): Promise<boolean> {
@@ -41,7 +40,6 @@ async function applyRouterHmrUpdate<TRouter>(
 	const nextLayouts = options.hmr.getLayouts?.(nextPage) ?? [];
 	await navigation.reloadCurrentPage({
 		clearCache: !haveSameLayouts(currentLayouts, nextLayouts),
-		moduleUrl: newUrl,
 		source: 'react-router',
 	});
 	console.log(`[ecopages] ${options.isMdx ? 'MDX' : 'React'} component updated via router`);
@@ -106,7 +104,7 @@ export async function handlePageHmr<TRouter>(
 		const currentPage = options.Page;
 		options.Page = nextPage;
 
-		if (await applyRouterHmrUpdate(options, newUrl, currentPage, nextPage)) {
+		if (await applyRouterHmrUpdate(options, currentPage, nextPage)) {
 			return;
 		}
 

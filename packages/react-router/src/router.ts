@@ -150,7 +150,6 @@ function useNavigationCoordinator(
 			isPopState?: boolean;
 			pushHistory?: boolean;
 			skipViewTransition?: boolean;
-			moduleUrlOverride?: string;
 		},
 	) => Promise<void>,
 	activeNavigationRef: RefObject<EcoNavigationTransaction | null>,
@@ -177,7 +176,6 @@ function useNavigationCoordinator(
 		}
 
 		await navigate(currentUrl, {
-			moduleUrlOverride: request?.moduleUrl,
 			skipViewTransition: true,
 		});
 		return true;

@@ -1,94 +1,112 @@
-import { contentHash } from '../../utils/content-hash.ts';
-import { browserModuleKey, type BrowserGraphCrawl, type BrowserModuleRef } from './dev-browser-module-graph.ts';
-import type { CompiledDevModule } from './dev-transform-bundler.ts';
-import type { ModuleVersion } from './dev-transform-import-rewriter.ts';
+import type { DevState } from './dev-state.ts';
 
-export type ModuleVersionsOptions = {
-	/** The crawl the versions are derived from, or none: every module then takes its leaf version. */
-	crawl?: BrowserGraphCrawl;
-	/** A hash of one module's compiled output. */
-	hashCompiled: (compiled: CompiledDevModule) => string;
-	/** The version of a module that is not compiled in the crawl, such as a data file or a stylesheet, or `undefined` for its source hash. */
-	leafVersion: (modulePath: string) => string | undefined;
-	/** The version of a leaf with no `leafVersion`: the hash of its source. */
-	sourceVersion: (modulePath: string) => string | undefined;
-	isStylesheet: (modulePath: string) => boolean;
+/** What the index needs of a module the graph holds: the files its compile read, the modules and files it imports. */
+export type VersionedModule = {
+	/** The inputs of the module's compile, as {@link DevState} keys. */
+	inputs: readonly string[];
+	/** The keys of the compiled modules it imports. */
+	children: readonly string[];
+	/** The inputs of the imports that are not compiled modules, such as stylesheets. */
+	leaves: readonly string[];
 };
 
 /**
- * The version each project module's URL names, derived from what the browser loads when it imports the module.
+ * The version of each module the browser loads, one number per state of the module.
  *
  * @remarks
- * A module's version is a hash of its own compiled output and of the versions of the modules it imports, so a change
- * anywhere below it, such as the data a plugin inlined into a module three imports away, gives every importer on the
- * way a new URL, and a browser that holds the module imports it again. Modules that import each other have no order
- * to hash in, so a cycle is one unit: its members share the hash of all their outputs and of what they import from
- * outside. A module that is not compiled in the crawl, such as a data file or a stylesheet, is a leaf, versioned by the
- * output the stylesheet service last produced for it or else by its source. A module is keyed by its path and its
- * variant, since a variant is another compile.
+ * A module's version is the {@link DevState} generation in which anything in its import closure last changed: the
+ * files its compile read, the data a plugin provides, a stylesheet it imports, or a module it imports, at any depth.
+ * It is the model Vite uses for `?t=<lastHMRTimestamp>`, where an edit stamps the changed module and its importers
+ * with one timestamp, and an import of a module names the stamp it holds. Every module of an import cycle holds the
+ * same version, so the URL an HMR update imports and the URL the rest of the cycle imports are one, and the cycle
+ * evaluates once.
+ *
+ * Versions are derived from the state and kept: a change drops the version of the modules whose closure it reaches,
+ * found through the inputs and the importers the index holds, and a module's version is computed once until then.
+ * A request therefore reads a number, and the cost of a change follows the modules it reaches and not the size of
+ * the graph. A reset drops them all.
  */
-export class ModuleVersions {
-	private readonly options: ModuleVersionsOptions;
-	private readonly versions = new Map<string, string>();
-	private readonly leaves = new Map<string, string | undefined>();
-	private computed = false;
+export class ModuleVersionIndex {
+	private readonly state: DevState;
+	private readonly modules = new Map<string, VersionedModule>();
+	private readonly versions = new Map<string, number>();
+	/** The modules whose compile read, or whose imports include, an input. */
+	private readonly readers = new Map<string, Set<string>>();
+	/** The modules that import a module. */
+	private readonly importers = new Map<string, Set<string>>();
 
-	constructor(options: ModuleVersionsOptions) {
-		this.options = options;
+	constructor(state: DevState) {
+		this.state = state;
+		state.onChange((input) => (input === undefined ? this.clearVersions() : this.invalidateInput(input)));
 	}
 
-	/** The lookup the import rewriter takes. */
-	readonly lookup: ModuleVersion = (modulePath, variant) => this.version(modulePath, variant);
+	/** Holds `module`, which replaces the one held under `key`, and drops what its old closure fixed. */
+	set(key: string, module: VersionedModule): void {
+		this.delete(key);
+		this.modules.set(key, module);
+		for (const input of [...module.inputs, ...module.leaves]) addTo(this.readers, input, key);
+		for (const child of module.children) addTo(this.importers, child, key);
+		this.invalidateModule(key);
+	}
 
-	/** The version of the module at `modulePath` in `variant`, or `undefined` when it is versioned by its source alone. */
-	version(modulePath: string, variant?: string): string | undefined {
-		const key = browserModuleKey(modulePath, variant);
-		if (!this.isCompiled(key, modulePath)) return this.options.leafVersion(modulePath);
-		this.compute();
+	/** Forgets the module held under `key`. */
+	delete(key: string): void {
+		const module = this.modules.get(key);
+		if (!module) return;
+		for (const input of [...module.inputs, ...module.leaves]) removeFrom(this.readers, input, key);
+		for (const child of module.children) removeFrom(this.importers, child, key);
+		this.modules.delete(key);
+		this.invalidateModule(key);
+	}
+
+	/** The version of the module held under `key`, or `undefined` when the index holds none. */
+	version(key: string): number | undefined {
+		if (!this.modules.has(key)) return undefined;
+		const memo = this.versions.get(key);
+		if (memo !== undefined) return memo;
+		this.compute(key);
 		return this.versions.get(key);
 	}
 
-	private isCompiled(key: string, modulePath: string): boolean {
-		return this.options.crawl?.modules.get(key)?.compiled !== undefined && !this.options.isStylesheet(modulePath);
+	/** The version of a file the browser imports that no compile produces, such as a stylesheet. */
+	leafVersion(input: string): number {
+		return this.state.lastChange([input]);
 	}
 
-	/** The leaf version a hash of a parent holds for a module outside the compiled closure. */
-	private leafValue(modulePath: string): string {
-		let value = this.leaves.get(modulePath);
-		if (value === undefined) {
-			value = this.options.leafVersion(modulePath) ?? this.options.sourceVersion(modulePath) ?? 'missing';
-			this.leaves.set(modulePath, value);
+	private invalidateInput(input: string): void {
+		for (const key of [...(this.readers.get(input) ?? [])]) this.invalidateModule(key);
+	}
+
+	/** Drops the version of `key` and of every module that imports it, directly or not. */
+	private invalidateModule(key: string): void {
+		const pending = [key];
+		while (pending.length > 0) {
+			const next = pending.pop()!;
+			if (!this.versions.delete(next)) {
+				if (next !== key) continue;
+			}
+			pending.push(...(this.importers.get(next) ?? []));
 		}
-		return value;
 	}
 
-	/** Versions every compiled module of the crawl, one strongly connected component at a time. */
-	private compute(): void {
-		if (this.computed) return;
-		this.computed = true;
-		const modules = this.options.crawl?.modules;
-		if (!modules) return;
+	private clearVersions(): void {
+		this.versions.clear();
+	}
 
+	/** Versions `root` and every module of its closure that has no version yet, one strongly connected component at a time. */
+	private compute(root: string): void {
 		const order = new Map<string, number>();
 		const lowLink = new Map<string, number>();
 		const stack: string[] = [];
 		const onStack = new Set<string>();
-		const childrenOf = (key: string): string[] =>
-			(modules.get(key)?.children ?? []).map((child: BrowserModuleRef) =>
-				browserModuleKey(child.path, child.variant),
-			);
-		const isCompiledKey = (key: string): boolean => {
-			const module = modules.get(key);
-			return module?.compiled !== undefined && !this.options.isStylesheet(key.replace(/\?[^/]*$/u, ''));
-		};
 
 		const visit = (key: string): void => {
 			order.set(key, order.size);
 			lowLink.set(key, order.get(key)!);
 			stack.push(key);
 			onStack.add(key);
-			for (const child of childrenOf(key)) {
-				if (!isCompiledKey(child)) continue;
+			for (const child of this.modules.get(key)!.children) {
+				if (!this.modules.has(child) || this.versions.has(child)) continue;
 				if (!order.has(child)) {
 					visit(child);
 					lowLink.set(key, Math.min(lowLink.get(key)!, lowLink.get(child)!));
@@ -103,32 +121,36 @@ export class ModuleVersions {
 				members.push(member);
 				if (member === key) break;
 			}
-			this.hashComponent(members, childrenOf, isCompiledKey);
+			this.assign(members);
 		};
 
-		for (const key of modules.keys()) {
-			if (isCompiledKey(key) && !order.has(key)) visit(key);
-		}
+		visit(root);
 	}
 
-	private hashComponent(
-		members: readonly string[],
-		childrenOf: (key: string) => string[],
-		isCompiledKey: (key: string) => boolean,
-	): void {
-		const modules = this.options.crawl!.modules;
+	private assign(members: readonly string[]): void {
 		const memberSet = new Set(members);
-		const own = members.toSorted().map((key) => `${key}:${this.options.hashCompiled(modules.get(key)!.compiled!)}`);
-		const outside = new Set<string>();
-		for (const member of members) {
-			for (const child of childrenOf(member)) {
+		let version = 0;
+		for (const key of members) {
+			const module = this.modules.get(key)!;
+			version = Math.max(version, this.state.lastChange([...module.inputs, ...module.leaves]));
+			for (const child of module.children) {
 				if (memberSet.has(child)) continue;
-				outside.add(
-					`${child}:${isCompiledKey(child) ? this.versions.get(child)! : this.leafValue(child.replace(/\?[^/]*$/u, ''))}`,
-				);
+				version = Math.max(version, this.versions.get(child) ?? this.state.lastChange([]));
 			}
 		}
-		const version = contentHash([...own, ...[...outside].toSorted()].join('\n'), 16);
-		for (const member of members) this.versions.set(member, version);
+		for (const key of members) this.versions.set(key, version);
 	}
+}
+
+function addTo(map: Map<string, Set<string>>, key: string, value: string): void {
+	const set = map.get(key);
+	if (set) set.add(value);
+	else map.set(key, new Set([value]));
+}
+
+function removeFrom(map: Map<string, Set<string>>, key: string, value: string): void {
+	const set = map.get(key);
+	if (!set) return;
+	set.delete(value);
+	if (set.size === 0) map.delete(key);
 }

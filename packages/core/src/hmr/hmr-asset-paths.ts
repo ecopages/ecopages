@@ -33,11 +33,8 @@ export function withGraphVersion(url: string, graphVersion: string): string {
 }
 
 /**
- * Appends a cache-busting query parameter for hot module imports, and the vendor graph version of the document that
- * imports the module when it has one.
+ * Appends a cache-busting query parameter for the hot import of a module the dev transform server does not version.
  */
-export function withModuleCacheBust(moduleUrl: string, timestamp?: number, graphVersion?: string | null): string {
-	const basePath = stripModuleUrlQuery(moduleUrl);
-	const busted = `${basePath}?t=${timestamp ?? Date.now()}`;
-	return graphVersion ? withGraphVersion(busted, graphVersion) : busted;
+export function withModuleCacheBust(moduleUrl: string, timestamp?: number): string {
+	return `${stripModuleUrlQuery(moduleUrl)}?t=${timestamp ?? Date.now()}`;
 }

@@ -309,6 +309,12 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-router' } },
 	},
 	{
+		name: 'react-router-cycle-hmr-dev-e2e',
+		testMatch: 'e2e/fixtures/react-router/cycle-hmr.dev.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-router' } },
+	},
+	{
 		name: 'browser-build-navigation-dev-e2e',
 		testMatch: 'e2e/fixtures/react-router/browser-build.dev.test.e2e.ts',
 		grep: /full navigation/,

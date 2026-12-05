@@ -58,7 +58,11 @@ function createHmrAssetManager(enabled = true): IHmrManager {
 		getWatchedFiles: vi.fn(() => new Map()),
 		getRegisteredEntrypoints: vi.fn(() => new Map()),
 		tryHandleDevClientRequest: vi.fn(async () => null),
-		injectDevClientRuntimes: (response: Response) => injectDevClientRuntimes(response, [HMR_CLIENT_URL]),
+		injectDevClientRuntimes: (response: Response) =>
+			injectDevClientRuntimes(response, {
+				resolveRuntimes: async () => ({ version: 'test.1', urls: [HMR_CLIENT_URL] }),
+				isVendorOutput: (pathname) => pathname === HMR_CLIENT_URL,
+			}),
 		getDefaultContext: vi.fn(),
 		handleFileChanges: vi.fn(),
 		reportBuildError: vi.fn(),
@@ -201,7 +205,7 @@ test('ServerRequestPipeline injects HMR script into HTML responses in watch mode
 	const response = await adapter.handleSharedRequestForTest(new Request('http://localhost/test'), [], hmrManager);
 	const text = await response.text();
 
-	assert.ok(text.includes(`<script type="module" src="${HMR_CLIENT_URL}"></script>`));
+	assert.ok(text.includes(`<script type="module" src="${HMR_CLIENT_URL}?g=test.1" data-eco-dev></script>`));
 	assert.equal(response.headers.get('Cache-Control'), 'no-store, must-revalidate');
 });
 
@@ -569,7 +573,10 @@ describe('ServerRequestPipeline endpoint files', () => {
 			isEnabled: () => true,
 			tryHandleDevClientRequest: async () => null,
 			injectDevClientRuntimes: (response: Response) =>
-				injectDevClientRuntimes(response, [], { getBrowserBuildId: () => 'test.1' }),
+				injectDevClientRuntimes(response, {
+					resolveRuntimes: async () => ({ version: 'test.1', urls: [] }),
+					isVendorOutput: () => false,
+				}),
 		} as unknown as NonNullable<typeof app.appConfig.appRuntime>['hmr'];
 
 		const get = await app.fetch('/notes/intro.html');

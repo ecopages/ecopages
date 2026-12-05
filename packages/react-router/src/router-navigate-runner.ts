@@ -20,7 +20,6 @@ export type RouterNavigateOptions = {
 	isPopState?: boolean;
 	pushHistory?: boolean;
 	skipViewTransition?: boolean;
-	moduleUrlOverride?: string;
 };
 
 type PendingRender = {
@@ -203,12 +202,7 @@ export async function runRouterNavigate(
 	navigationOptions: RouterNavigateOptions,
 	deps: RouterNavigateRunnerDeps,
 ): Promise<void> {
-	const {
-		isPopState = false,
-		pushHistory = false,
-		skipViewTransition = false,
-		moduleUrlOverride,
-	} = navigationOptions;
+	const { isPopState = false, pushHistory = false, skipViewTransition = false } = navigationOptions;
 	const navigationRuntime = getEcoNavigationRuntime();
 	const navigation = navigationRuntime.beginNavigationTransaction();
 	deps.activeNavigationRef.current = navigation;
@@ -226,7 +220,6 @@ export async function runRouterNavigate(
 			isStale,
 			isPopState,
 			pushHistory,
-			moduleUrlOverride,
 		});
 
 		await applyRouterNavigationOutcome(outcome, {

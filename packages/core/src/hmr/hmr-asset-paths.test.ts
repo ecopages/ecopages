@@ -31,8 +31,8 @@ describe('hmr asset paths', () => {
 			'/assets/vendors/react.1a2b3c4d.js?g=p.2',
 		);
 		expect(withGraphVersion('/assets/__eco_dev__/a.js?v=abc', 'p.2')).toBe('/assets/__eco_dev__/a.js?v=abc&g=p.2');
-		expect(withModuleCacheBust('/assets/__eco_dev__/pages/index.js?g=old', 42, 'p.2')).toBe(
-			'/assets/__eco_dev__/pages/index.js?t=42&g=p.2',
+		expect(withGraphVersion('/assets/__eco_dev__/a.js?v=3&eco-variant=x', 'p.2')).toBe(
+			'/assets/__eco_dev__/a.js?v=3&eco-variant=x&g=p.2',
 		);
 	});
 });

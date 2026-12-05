@@ -59,8 +59,3 @@ export function registerHmrHandler(moduleUrl: string, handler: HmrHandler): () =
 export function getHmrHandlers(moduleUrl: string): HmrHandler[] {
 	return [...(handlersByPath.get(toHmrModulePath(moduleUrl)) ?? [])];
 }
-
-/** Returns the paths of the modules that have a handler, in the order their first handler was registered. */
-export function getHmrHandlerPaths(): string[] {
-	return [...handlersByPath.keys()];
-}

@@ -49,7 +49,6 @@ export type ResolveReactNavigationInput = {
 	isStale: () => boolean;
 	isPopState: boolean;
 	pushHistory: boolean;
-	moduleUrlOverride?: string;
 };
 
 export type SpaCommitEffects = {
@@ -170,9 +169,7 @@ export async function resolveReactNavigation(input: ResolveReactNavigationInput)
 
 	let page: LoadedPageModule | null;
 	try {
-		page = await loadPageModuleFromDocument(sharedPage.document, finalPath, {
-			moduleUrlOverride: input.moduleUrlOverride,
-		});
+		page = await loadPageModuleFromDocument(sharedPage.document, finalPath);
 	} catch (error) {
 		console.error('[EcoRouter] Failed to load the page module:', error);
 		return input.isStale() ? { kind: 'stale' } : { kind: 'hard-navigation', href: input.url, mode: 'location' };

@@ -47,17 +47,6 @@ export type FetchedPageDocument = {
 	html: string;
 };
 
-type LoadPageModuleFromDocumentOptions = {
-	/**
-	 * Explicit page module URL to import instead of extracting one from the
-	 * document page-data payload.
-	 *
-	 * React Router uses this during HMR-driven reloads so the active hot module
-	 * entry wins over any static bootstrap asset references embedded in the HTML.
-	 */
-	moduleUrlOverride?: string;
-};
-
 function parsePageDataPayload(doc: Document): unknown {
 	const propsScript = doc.getElementById(ROUTER_PROPS_SCRIPT_ID);
 	if (!propsScript?.textContent) {
@@ -124,38 +113,18 @@ export function extractComponentUrl(doc: Document): string | null {
 }
 
 /**
- * The URL of the Page module the page is running when `moduleUrl` names that module, otherwise `moduleUrl`.
- *
- * @remarks
- * A document names its Page module at the version its source had when it rendered, while the page may run a newer
- * instance that a hot update imported. Importing the document's URL would create a second instance of the one
- * module, and the router would remount the tree instead of keeping it.
- */
-function keepRunningModuleUrl(moduleUrl: string | null): string | null {
-	const running = getPageState()?.module;
-	if (moduleUrl && running && running.split('?')[0] === moduleUrl.split('?')[0]) {
-		return running;
-	}
-	return moduleUrl;
-}
-
-/**
  * Loads the page module for a fetched or current document.
  *
  * @remarks
  * The router extracts the page module URL from the document page-data payload or the
- * runtime page marker. Callers can provide `options.moduleUrlOverride` when the
- * document is stale with respect to the active runtime module identity, such as
- * during HMR-driven current-page reloads.
+ * runtime page marker. The dev server names the Page by the URL the modules that import it name, so the document of
+ * a reload after an edit and the running page share one instance of an unchanged module and one new instance of a
+ * changed one.
  */
-export async function loadPageModuleFromDocument(
-	doc: Document,
-	finalPath: string,
-	options: LoadPageModuleFromDocumentOptions = {},
-): Promise<LoadedPageModule | null> {
+export async function loadPageModuleFromDocument(doc: Document, finalPath: string): Promise<LoadedPageModule | null> {
 	const props = extractProps(doc);
 	const tierProps = extractTierProps(doc);
-	const componentUrl = options.moduleUrlOverride ?? keepRunningModuleUrl(extractComponentUrl(doc));
+	const componentUrl = extractComponentUrl(doc);
 
 	if (!componentUrl) {
 		if (isReactRouteDocument(doc)) {

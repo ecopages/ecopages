@@ -1,0 +1,162 @@
+import vm from 'node:vm';
+import { describe, expect, it, vi } from 'vitest';
+import {
+	createDevRecoveryScript,
+	DEV_BUILD_VERSION_URL,
+	DEV_RECOVERY_RELOAD_LIMIT,
+	DEV_RECOVERY_SOURCE,
+	DEV_RECOVERY_STORAGE_KEY,
+	DEV_RECOVERY_WINDOW_MS,
+	type DevRecoveryEnvironment,
+} from './dev-recovery-script.ts';
+
+type ErrorListener = (event: { target: unknown }) => void;
+
+function createBrowser(options: { held?: string | null; current?: string | null; storage?: boolean } = {}) {
+	const { held = 'p.1', current = 'p.2', storage = true } = options;
+	let listener: ErrorListener | undefined;
+	let capture: boolean | undefined;
+	const values = new Map<string, string>();
+	const timers: { callback: () => void; delay: number }[] = [];
+	let time = 1_000;
+	const env: DevRecoveryEnvironment = {
+		window: {
+			addEventListener: ((type: string, handler: ErrorListener, useCapture?: boolean) => {
+				if (type === 'error') {
+					listener = handler;
+					capture = useCapture;
+				}
+			}) as Window['addEventListener'],
+		},
+		document: {
+			querySelector: () => (held === null ? null : ({ getAttribute: () => held } as unknown as Element)),
+		},
+		storage: storage
+			? {
+					getItem: (key) => values.get(key) ?? null,
+					setItem: (key, value) => void values.set(key, value),
+				}
+			: null,
+		fetch: vi.fn(async () =>
+			current === null ? Promise.reject(new Error('offline')) : { ok: true, text: async () => `${current}\n` },
+		),
+		setTimeout: (callback, delay) => void timers.push({ callback, delay }),
+		now: () => time,
+		reload: vi.fn(),
+		log: { error: vi.fn(), warn: vi.fn() },
+	};
+	const start = vm.runInNewContext(`(${DEV_RECOVERY_SOURCE})`) as (env: DevRecoveryEnvironment) => void;
+	start(env);
+	const script = (src: string) => ({ tagName: 'SCRIPT', src });
+	return {
+		env,
+		values,
+		timers,
+		capture: () => capture,
+		fail: async (target: unknown) => {
+			listener!({ target });
+			await new Promise((resolve) => setImmediate(resolve));
+		},
+		script,
+		advance: (ms: number) => void (time += ms),
+		runTimers: () => timers.splice(0).forEach(({ callback }) => callback()),
+	};
+}
+
+describe('the recovery script of a dev document', () => {
+	it('listens in the capture phase, since a refused script reports error on its element and not on the document', () => {
+		expect(createBrowser().capture()).toBe(true);
+	});
+
+	it('reloads the tab when a script naming a graph version is refused and the server holds another version', async () => {
+		const browser = createBrowser();
+
+		await browser.fail(browser.script('/assets/vendors/hmr-client.abc.js?g=p.1'));
+
+		expect(browser.env.fetch).toHaveBeenCalledWith(DEV_BUILD_VERSION_URL, { cache: 'no-store' });
+		expect(browser.timers).toHaveLength(1);
+		browser.runTimers();
+		expect(browser.env.reload).toHaveBeenCalledTimes(1);
+	});
+
+	it('leaves the tab alone when the server holds the version the document holds', async () => {
+		const browser = createBrowser({ current: 'p.1' });
+
+		await browser.fail(browser.script('/assets/vendors/hmr-client.abc.js?g=p.1'));
+
+		expect(browser.timers).toHaveLength(0);
+		expect(browser.env.reload).not.toHaveBeenCalled();
+	});
+
+	it('leaves the tab alone when the version cannot be read', async () => {
+		const offline = createBrowser({ current: null });
+		await offline.fail(offline.script('/assets/__eco_dev__/a.js?v=1&g=p.1'));
+		const unversioned = createBrowser({ held: null });
+		await unversioned.fail(unversioned.script('/assets/__eco_dev__/a.js?v=1&g=p.1'));
+
+		expect(offline.timers).toHaveLength(0);
+		expect(unversioned.timers).toHaveLength(0);
+	});
+
+	it('ignores a failure that is not a script of a versioned URL', async () => {
+		const browser = createBrowser();
+
+		await browser.fail(browser.script('/assets/other.js'));
+		await browser.fail({ tagName: 'IMG', src: '/a.png?g=p.1' });
+		await browser.fail(undefined);
+
+		expect(browser.env.fetch).not.toHaveBeenCalled();
+	});
+
+	it('asks once for the many scripts of one document that are refused together', async () => {
+		const browser = createBrowser();
+
+		await browser.fail(browser.script('/assets/vendors/a.js?g=p.1'));
+		await browser.fail(browser.script('/assets/vendors/b.js?g=p.1'));
+
+		expect(browser.timers).toHaveLength(1);
+	});
+
+	it('doubles the delay of each reload and stops after the limit, saying so', async () => {
+		const delays: number[] = [];
+		const values = new Map<string, string>();
+		for (let round = 0; round <= DEV_RECOVERY_RELOAD_LIMIT; round += 1) {
+			const browser = createBrowser();
+			for (const [key, value] of values) browser.values.set(key, value);
+			await browser.fail(browser.script('/assets/vendors/a.js?g=p.1'));
+			if (browser.timers[0]) delays.push(browser.timers[0].delay);
+			else expect(browser.env.log.error).toHaveBeenCalledWith(expect.stringContaining('stopped reloading'));
+			for (const [key, value] of browser.values) values.set(key, value);
+		}
+
+		expect(delays).toEqual([150, 300, 600]);
+	});
+
+	it('counts only the reloads of the last window', async () => {
+		const first = createBrowser();
+		first.values.set(DEV_RECOVERY_STORAGE_KEY, JSON.stringify([100, 200, 300]));
+		first.advance(DEV_RECOVERY_WINDOW_MS);
+
+		await first.fail(first.script('/assets/vendors/a.js?g=p.1'));
+
+		expect(first.timers).toHaveLength(1);
+		expect(first.timers[0]!.delay).toBe(150);
+	});
+
+	it('never reloads on its own where sessionStorage is denied', async () => {
+		const browser = createBrowser({ storage: false });
+
+		await browser.fail(browser.script('/assets/vendors/a.js?g=p.1'));
+
+		expect(browser.timers).toHaveLength(0);
+		expect(browser.env.log.warn).toHaveBeenCalledWith(expect.stringContaining('sessionStorage is unavailable'));
+	});
+
+	it('is served as a classic script that applies the function to the page', () => {
+		const script = createDevRecoveryScript();
+
+		expect(script).toContain(DEV_RECOVERY_SOURCE);
+		expect(script).not.toMatch(/^\s*(import|export)\b/mu);
+		expect(() => new vm.Script(script)).not.toThrow();
+	});
+});

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { getHmrHandlerPaths, getHmrHandlers, registerHmrHandler, toHmrModulePath } from './hmr-handler-registry.ts';
+import { getHmrHandlers, registerHmrHandler, toHmrModulePath } from './hmr-handler-registry.ts';
 
 const unregisters: Array<() => void> = [];
 
@@ -38,11 +38,11 @@ describe('registerHmrHandler', () => {
 
 	it('forgets a module path once its last handler is removed', () => {
 		const remove = register('/assets/__eco_dev__/islands/counter.js', () => {});
-		expect(getHmrHandlerPaths()).toContain('/assets/__eco_dev__/islands/counter.js');
+		expect(getHmrHandlers('/assets/__eco_dev__/islands/counter.js')).toHaveLength(1);
 
 		remove();
 		remove();
 
-		expect(getHmrHandlerPaths()).not.toContain('/assets/__eco_dev__/islands/counter.js');
+		expect(getHmrHandlers('/assets/__eco_dev__/islands/counter.js')).toEqual([]);
 	});
 });

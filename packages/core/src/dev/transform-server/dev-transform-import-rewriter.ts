@@ -22,45 +22,23 @@ import {
 } from '../../build/worker-urls.ts';
 
 /**
- * The version of the module at `resolvedPath`, in `variant`, that its URL names, or `undefined` for a module that does
- * not exist.
+ * The browser-importable dev-transform URL of a module, without the vendor graph version.
  *
  * @remarks
- * `moduleVersion` is what the server derives from the module's output and the outputs of what it imports, so the
- * version reflects what a compile inlined and not only the source: a Processor's data enters a module through a
- * plugin and changes it while the source stays. The source's hash is the version of a module the server has no
- * output for.
+ * A transitive import keeps its pathname, so a version query makes the browser's module map treat the updated
+ * dependency as a new module without a full page reload; see {@link ModuleVersionIndex}. The browser names a module
+ * instance by its whole URL, so the parameters are always in this order: `v`, `eco-variant`, then `g`, which
+ * {@link withGraphVersion} appends. An HMR update imports the URL the server issues with the document's `g`, and the
+ * importers of the module import the same one.
  */
-export function resolveModuleUrlVersion(
-	resolvedPath: string,
-	variant: string | undefined,
-	moduleVersion?: ModuleVersion,
-): string | undefined {
-	return (
-		moduleVersion?.(resolvedPath, variant) ??
-		(fileSystem.exists(resolvedPath) ? fileSystem.hash(resolvedPath) : undefined)
-	);
+export function versionedDevTransformModuleUrl(baseUrl: string, version?: string, variant?: string): string {
+	const query = [version === undefined ? '' : `v=${version}`, variant ? `eco-variant=${variant}` : '']
+		.filter(Boolean)
+		.join('&');
+	return query === '' ? baseUrl : `${baseUrl}?${query}`;
 }
 
-/**
- * Builds a browser-importable dev-transform URL that changes when the module's output changes.
- *
- * @remarks
- * Soft HMR reloads cache-bust the active page module, but transitive layout/component
- * imports keep stable pathnames. A version query makes the browser ESM module map treat the updated dependency as a
- * new module without a full page reload; see {@link resolveModuleUrlVersion}.
- */
-function resolveVersionedDevTransformModuleUrl(
-	srcDir: string,
-	resolvedPath: string,
-	extraRoots: readonly string[] = [],
-	version?: string,
-): string {
-	const baseUrl = resolveDevTransformModuleUrl(srcDir, resolvedPath, extraRoots);
-	return version === undefined ? baseUrl : `${baseUrl}?v=${version}`;
-}
-
-/** The version of the module at an absolute path, or `undefined` to version it by its source hash. */
+/** The version of the module at an absolute path that its URL names, or `undefined` for one the server has not read. */
 export type ModuleVersion = (resolvedPath: string, variant?: string) => string | undefined;
 
 type ImportEdit = {
@@ -303,12 +281,10 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 
 	const moduleVersions: ModuleVersionUse[] = [];
 	const moduleUrl = (resolvedPath: string, variant?: string) => {
-		const version = resolveModuleUrlVersion(resolvedPath, variant, options.moduleVersion);
-		if (version !== undefined) moduleVersions.push({ path: resolvedPath, variant, version });
-		return withGraphVersion(
-			resolveVersionedDevTransformModuleUrl(options.srcDir, resolvedPath, options.extraModuleRoots, version),
-			options.graphVersion,
-		);
+		const version = options.moduleVersion?.(resolvedPath, variant);
+		moduleVersions.push({ path: resolvedPath, variant, version });
+		const baseUrl = resolveDevTransformModuleUrl(options.srcDir, resolvedPath, options.extraModuleRoots);
+		return withGraphVersion(versionedDevTransformModuleUrl(baseUrl, version, variant), options.graphVersion);
 	};
 	const edits: ImportEdit[] = workers.map(({ url, path: workerPath }) => {
 		dependencies.add(workerPath);
@@ -322,8 +298,7 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 				return { specifier: withGraphVersion(vendor.url, options.graphVersion), commonJs: vendor.commonJs };
 			}
 			dependencies.add(target.path);
-			const variant = target.variant ? `&eco-variant=${target.variant}` : '';
-			return { specifier: `${moduleUrl(target.path, target.variant)}${variant}`, commonJs: false };
+			return { specifier: moduleUrl(target.path, target.variant), commonJs: false };
 		}),
 	);
 	for (const [index, { site }] of imports.entries()) {

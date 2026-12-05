@@ -297,15 +297,21 @@ describe('DevTransformVendorRegistry', () => {
 		const toolbarUrl = await registry.resolveVendorUrl('toolbar-fixture');
 		expect(registry.getEntryFailure(toolbarUrl)).toBeUndefined();
 		const rebuild = Promise.withResolvers<void>();
+		const rebuilt = Promise.withResolvers<void>();
 		const bundle = BrowserBundleService.prototype.bundle;
 		vi.spyOn(BrowserBundleService.prototype, 'bundle').mockImplementation(async function (
 			this: BrowserBundleService,
 			options,
 		) {
-			if (Object.values(options.entrypoints).some((entry) => entry.includes('toolbar-fixture'))) {
-				await rebuild.promise;
+			if (!Object.values(options.entrypoints).some((entry) => entry.includes('toolbar-fixture'))) {
+				return bundle.call(this, options);
 			}
-			return bundle.call(this, options);
+			await rebuild.promise;
+			try {
+				return await bundle.call(this, options);
+			} finally {
+				rebuilt.resolve();
+			}
 		});
 
 		await registry.resolveVendorUrl('@ecopages/core/client');
@@ -314,9 +320,10 @@ describe('DevTransformVendorRegistry', () => {
 		expect(suspended?.status).toBe(500);
 		expect(await suspended?.text()).toContain('Two installed copies of "@ecopages/scripts-injector"');
 		expect(registry.getEntryFailure(toolbarUrl)).toBeInstanceOf(Error);
-		const queued = registry.tryHandleVendorRequest(toolbarUrl);
+		const whileRebuilding = await registry.tryHandleVendorRequest(toolbarUrl);
+		expect(whileRebuilding?.status, 'the toolbar stays off while its rebuild is held').toBe(500);
 		rebuild.resolve();
-		expect((await queued)?.status).toBe(500);
+		await rebuilt.promise;
 		await vi.waitFor(() => expect(registry.getEntryFailure(toolbarUrl)).toBeInstanceOf(Error), { timeout: 20_000 });
 		expect(String(registry.getEntryFailure(toolbarUrl))).toContain(
 			'Two installed copies of "@ecopages/scripts-injector"',
@@ -352,6 +359,8 @@ describe('DevTransformVendorRegistry', () => {
 		const first = new DevTransformVendorRegistry({ appConfig: withToolbar });
 		await first.resolveVendorUrl('toolbar-fixture');
 		const entriesFile = path.join(withToolbar.absolutePaths.workDir, 'dev-vendor-entries.json');
+		expect(fs.existsSync(entriesFile), 'the entries of the build were persisted').toBe(true);
+		expect(fs.readFileSync(entriesFile, 'utf8')).toContain('"entries"');
 		expect(fs.readFileSync(entriesFile, 'utf8')).not.toContain('toolbar-fixture');
 
 		const without = await finalizeEcoPagesConfig({ rootDir });
@@ -388,6 +397,8 @@ describe('DevTransformVendorRegistry', () => {
 		expect(registry.isToolbarEntryUrl(after!)).toBe(true);
 		await registry.resolveVendorUrl('toolbar-fixture');
 		const entriesFile = path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json');
+		expect(fs.existsSync(entriesFile), 'the entries of the build were persisted').toBe(true);
+		expect(fs.readFileSync(entriesFile, 'utf8')).toContain('"entries"');
 		expect(fs.readFileSync(entriesFile, 'utf8')).not.toContain('toolbar-fixture');
 	});
 
@@ -1346,29 +1357,6 @@ describe('DevTransformVendorRegistry', () => {
 		expect((await registry.tryHandleVendorRequest(chunkUrl, null, 'earlier.0'))?.status).toBe(409);
 		const etag = (await registry.tryHandleVendorRequest(pluginA!, null, version))?.headers.get('ETag');
 		expect((await registry.tryHandleVendorRequest(pluginA!, etag, version))?.status).toBe(304);
-	});
-
-	it('answers a request of an earlier graph version for a reload entry with a script that reloads the document', async () => {
-		const { rootDir, modules } = createAppRoot('dev-transform-vendor-reload-entry');
-		for (const name of ['client-lib', 'other-lib']) {
-			writePackage(
-				path.join(modules, name),
-				name,
-				{ type: 'module', module: 'index.js' },
-				{ 'index.js': `export const name = '${name}';\n` },
-			);
-		}
-		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
-		const registry = new DevTransformVendorRegistry({ appConfig: config });
-		const [clientUrl, otherUrl] = await Promise.all(
-			['client-lib', 'other-lib'].map((specifier) => registry.resolveVendorUrl(specifier)),
-		);
-		registry.markReloadOnOutdated(clientUrl!);
-
-		const reload = await registry.tryHandleVendorRequest(clientUrl!, null, 'earlier.0');
-		expect(reload?.status).toBe(200);
-		expect(await reload?.text()).toBe('location.reload();\n');
-		expect((await registry.tryHandleVendorRequest(otherUrl!, null, 'earlier.0'))?.status).toBe(409);
 	});
 
 	it('loads a package that two packages import as one module', async () => {

@@ -10,9 +10,9 @@
 
 import { getEcoNavigationRuntime } from '../../router/client/navigation-coordinator.ts';
 import { recordServerHead } from '../../router/client/navigation-head.ts';
-import { applyModuleUpdate, resolveActiveModuleUrl } from './module-update.ts';
-import { withGraphVersion } from '../hmr-asset-paths.ts';
-import { getHmrHandlerPaths, getHmrHandlers } from './hmr-handler-registry.ts';
+import { applyModuleUpdate } from './module-update.ts';
+import { DEV_RECOVERY_STORAGE_KEY } from '../dev-recovery-script.ts';
+import { getHmrHandlers } from './hmr-handler-registry.ts';
 import { getActivePageModule, setHmrConnected } from './hmr-session.ts';
 import { recordHmrUpdateBatch } from './hmr-update-batch.ts';
 import { resetBuildErrors, reportBuildError } from './build-error-presentation.ts';
@@ -24,6 +24,7 @@ interface HMRPayload {
 	path?: string;
 	message?: string;
 	timestamp?: number;
+	moduleUrl?: string;
 	fallback?: HMRPayload[];
 	batch?: number;
 }
@@ -44,12 +45,26 @@ interface HMRPayload {
 		return url.href;
 	}
 
+	/**
+	 * @remarks
+	 * A connected client means the document loaded its runtimes, so the reloads the recovery script counted ended in
+	 * a working page and the next outdated document starts a new count.
+	 */
+	function clearRecoveryReloads() {
+		try {
+			sessionStorage.removeItem(DEV_RECOVERY_STORAGE_KEY);
+		} catch {
+			return;
+		}
+	}
+
 	function connect() {
 		socket = new WebSocket(socketUrl());
 
 		socket.addEventListener('open', () => {
 			console.log('[ecopages] HMR Connected');
 			setHmrConnected(true);
+			clearRecoveryReloads();
 			reconnectAttempts = 0;
 		});
 
@@ -102,7 +117,11 @@ interface HMRPayload {
 				break;
 			case 'update':
 				if (payload.path) {
-					await applyUpdate(payload.path, payload.timestamp, payload.fallback);
+					await applyUpdate(
+						payload.path,
+						{ moduleUrl: payload.moduleUrl, timestamp: payload.timestamp },
+						payload.fallback,
+					);
 				}
 				break;
 			case 'css-update':
@@ -113,7 +132,11 @@ interface HMRPayload {
 		}
 	}
 
-	async function applyUpdate(path: string, timestamp?: number, fallback?: HMRPayload[]) {
+	async function applyUpdate(
+		path: string,
+		update: { moduleUrl?: string; timestamp?: number },
+		fallback?: HMRPayload[],
+	) {
 		const navigationRuntime = getEcoNavigationRuntime();
 
 		await applyModuleUpdate(
@@ -127,7 +150,7 @@ interface HMRPayload {
 				reloadPage,
 				graphVersion: readBrowserBuild(document),
 			},
-			timestamp,
+			update,
 			fallback &&
 				(async () => {
 					for (const event of fallback) await handleMessage(event);
@@ -138,27 +161,13 @@ interface HMRPayload {
 	/**
 	 * @remarks
 	 * Prefers a soft reload by the navigation owner and falls back to a full document reload when none handles it. The
-	 * Page module it names carries the document's vendor graph version, as an update does, so the server refuses it
-	 * when the graph moved instead of serving a module of the new graph to the old document.
+	 * soft reload takes the Page module from the document it fetches, whose URL the importers of the Page name too.
 	 */
 	async function reloadPage() {
-		const navigationRuntime = getEcoNavigationRuntime();
-		const activeModuleUrl = getActiveHmrModuleUrl();
-		const graphVersion = readBrowserBuild(document);
-		const handled = await navigationRuntime.reloadCurrentPage({
-			clearCache: true,
-			moduleUrl:
-				activeModuleUrl !== undefined && graphVersion
-					? withGraphVersion(activeModuleUrl, graphVersion)
-					: activeModuleUrl,
-		});
+		const handled = await getEcoNavigationRuntime().reloadCurrentPage({ clearCache: true });
 		if (!handled) {
 			location.reload();
 		}
-	}
-
-	function getActiveHmrModuleUrl(): string | undefined {
-		return resolveActiveModuleUrl(getHmrHandlerPaths(), getActivePageModule());
 	}
 
 	async function waitForNavigationToSettle(navigationRuntime: ReturnType<typeof getEcoNavigationRuntime>) {

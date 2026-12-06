@@ -493,6 +493,18 @@ describe('serve closure of the repository', () => {
 		).toEqual([]);
 	});
 
+	test('the React renderer and its hydration assets reach no bundle profile plugin and no React Refresh compiler', async () => {
+		const crossings = await findServeClosureCrossings([
+			'packages/integrations/react/src/render/react-renderer.ts',
+			'packages/integrations/react/src/hydration/hydration-asset.ts',
+		]);
+		expect(
+			crossings.filter((chain) =>
+				/react\/src\/(?:client-graph\/|bundling\/bundle\.ts|hmr\/react-refresh\.ts)/u.test(chain),
+			),
+		).toEqual([]);
+	});
+
 	test('serve finalization reaches neither the build adapter nor the config module scan', async () => {
 		const crossings = await findServeClosureCrossings([
 			'packages/core/src/config/assembly/finalize-serve-config.ts',

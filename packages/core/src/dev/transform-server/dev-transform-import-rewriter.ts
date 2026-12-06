@@ -360,7 +360,7 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 				return { specifier: withGraphVersion(vendor.url, options.graphVersion), commonJs: vendor.commonJs };
 			}
 			dependencies.add(target.path);
-			return { specifier: moduleUrl(target.path, target.variant), commonJs: false };
+			return { specifier: moduleUrl(target.path, target.variant), commonJs: target.path.endsWith('.cjs') };
 		}),
 	);
 	for (const [index, { site }] of imports.entries()) {
@@ -421,7 +421,8 @@ function readName(node: unknown): string | undefined {
 }
 
 /**
- * Rewrites an import, re-export or `import()` of a CommonJS vendor so it reads the vendor's default export.
+ * Rewrites an import, re-export or `import()` of a CommonJS module, a vendor or a project `.cjs` file, so it reads the
+ * module's default export.
  *
  * @remarks
  * Rolldown emits a CommonJS entry as `export default module.exports` and no named exports, so a named import of it
@@ -452,7 +453,7 @@ function rewriteCommonJsSite(
 	if (!declaration || typeof declaration.start !== 'number' || typeof declaration.end !== 'number') return undefined;
 	if (declaration.type === 'ExportAllDeclaration' && !declaration.exported) {
 		appLogger.warn(
-			`[dev-transform] ${sourcePath} re-exports ${quotedSpecifier} with \`export *\`, but that vendor is CommonJS and has no named exports, so nothing is re-exported. Re-export the names you need.`,
+			`[dev-transform] ${sourcePath} re-exports ${quotedSpecifier} with \`export *\`, but that module is CommonJS and has no named exports, so nothing is re-exported. Re-export the names you need.`,
 		);
 		return undefined;
 	}

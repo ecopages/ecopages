@@ -1,5 +1,4 @@
 import type { AssetDefinition } from '@ecopages/core/integration';
-import type { EcoBuildPlugin } from '@ecopages/core/integration';
 import type { MdxCompilerOptionsInput } from '@ecopages/mdx/core/utils';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import type { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
@@ -72,15 +71,6 @@ export type ReactPluginOptions = {
 
 export type ReactRendererConfig = {
 	routerAdapter?: ReactRouterAdapter;
-	/**
-	 * Returns the plugin-owned MDX loader, creating it on first call. Set only
-	 * when MDX is enabled.
-	 *
-	 * @remarks
-	 * Server builds, browser bundles and HMR rebuilds all use this one loader, so
-	 * they share its compile cache.
-	 */
-	getMdxLoaderPlugin?: () => EcoBuildPlugin;
 	mdxExtensions?: string[];
 	hmrPageMetadataCache?: HmrPageMetadataCache;
 	/**

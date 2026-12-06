@@ -7,6 +7,7 @@
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import type {
+	DevTransformFileAccess,
 	EcoBuildFilter,
 	EcoBuildOnLoadArgs,
 	EcoBuildOnLoadResult,
@@ -16,7 +17,7 @@ import type {
 import { parseModuleSource } from '@ecopages/core/build';
 import { classifyClientGraphModule } from './module-classification.ts';
 import { transformClientGraphModule } from './boundary-plugin-transform.ts';
-import { inlineReadFileSyncCalls } from './boundary-plugin-read-file-inline.ts';
+import { inlineReadFileSyncCalls, resolveInlinedReads } from './boundary-plugin-read-file-inline.ts';
 import { resolveLocalModulePath, scanForeignJsxReach, toRealPath, type ForeignJsxReach } from './foreign-jsx-reach.ts';
 import {
 	isReactBoundaryVariant,
@@ -80,20 +81,27 @@ type ClientGraphBoundaryOptions = {
 	absWorkingDir?: string;
 	entrypoint?: ClientGraphBoundaryEntry;
 	groupedEntrypoints?: readonly ClientGraphBoundaryEntry[];
+	/**
+	 * The dev server's access policy, in a dev compile, through which every file an `fs.readFileSync` call inlines is
+	 * read.
+	 *
+	 * @remarks
+	 * Only inlined files the browser module keeps after the server-only transform: their bytes reach the browser. The
+	 * modules the boundary reads are the ones the build compiles, a Processor's generated module in the work folder
+	 * included, which the policy does not serve.
+	 */
+	access?: DevTransformFileAccess;
 };
 
 /**
  * A React entry: its source key names it in the cache key, and its file, once this process has located it, is
  * built.
- *
- * @remarks
- * `ecopages start` locates no file of a package it never compiled, yet it looks the entry up in the ledger by a
- * dependency key that holds this plugin's cache key, so the key must not depend on the file.
  */
 export type ClientGraphBoundaryEntry = { sourceKey: string; filepath?: string };
 
 type NormalizedClientGraphBoundaryOptions = {
 	absWorkingDir: string;
+	access?: DevTransformFileAccess;
 	projectRoot?: string;
 	entrypointFile?: string;
 	groupedEntrypointFiles: Set<string>;
@@ -102,9 +110,8 @@ type NormalizedClientGraphBoundaryOptions = {
 
 /**
  * @remarks
- * No plugin key may hold an absolute path: the key joins the dependency key of each React entry, which a moved
- * build must still find in its ledger. The working folder is named relative to the project root and each entry by
- * its source key alone, so an entry has one key at any depth and whether or not this process located its file.
+ * The working folder is named relative to the project root and each entry by its source key alone, so an entry has
+ * one key at any depth and whether or not this process located its file.
  */
 function createBoundaryCacheKey(options: ClientGraphBoundaryOptions, absWorkingDir: string, keyRoot: string): string {
 	const entries = [options.entrypoint, ...(options.groupedEntrypoints ?? [])].flatMap((entry) =>
@@ -130,6 +137,7 @@ function normalizeClientGraphBoundaryOptions(
 	);
 	return {
 		absWorkingDir,
+		access: options?.access,
 		projectRoot,
 		entrypointFile,
 		groupedEntrypointFiles,
@@ -249,14 +257,17 @@ async function loadClientGraphBoundaryModule(
 
 	const { module, plan } = await takeModule(build, state, sourcePath, options, transforms);
 	if (!module) return undefined;
-	for (const inlinedFile of module.inlinedFiles) build.addWatchFile(inlinedFile);
 
-	return transformClientGraphModule({
+	const result = transformClientGraphModule({
 		filePath: args.path,
 		module,
 		category,
 		requestedExports: plan?.requestedExports(sourcePath),
 	});
+	if (!result || module.inlinedFiles.length === 0 || typeof result.contents !== 'string') return result;
+	const inlined = resolveInlinedReads(result.contents, module.inlinedFiles, sourcePath, options.access);
+	for (const inlinedFile of inlined.files) build.addWatchFile(inlinedFile);
+	return { ...result, contents: inlined.code };
 }
 
 function resolveEntryImports(entrypointFiles: Set<string>, entrypoint: string): void {

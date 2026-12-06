@@ -24,7 +24,7 @@ describe('dev transform urls', () => {
 	it('maps page source paths to stable browser URLs', () => {
 		const pagePath = path.join(srcDir, 'pages', 'login.tsx');
 		expect(resolveDevTransformModuleUrl(accessFor(srcDir), pagePath)).toBe(
-			`${DEV_TRANSFORM_URL_PREFIX}/pages/login.js`,
+			`${DEV_TRANSFORM_URL_PREFIX}/pages/login.tsx`,
 		);
 	});
 
@@ -51,7 +51,6 @@ describe('dev transform urls', () => {
 			expect(resolveDevTransformModuleUrl(access, islandPath)).toBe(
 				`${DEV_TRANSFORM_URL_PREFIX}/@fs/${islandPath
 					.replace(/^\//, '')
-					.replace(/\.tsx$/, '.js')
 					.split('/')
 					.map(encodeURIComponent)
 					.join('/')}`,

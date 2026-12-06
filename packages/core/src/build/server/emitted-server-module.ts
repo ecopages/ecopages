@@ -5,11 +5,12 @@ import { findIntegrationForFile } from '../../plugins/find-integration-for-file.
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 
 function reviveCompiledPageModuleFromDisk(appConfig: EcoPagesAppConfig, filePath: string, outputPath: string): unknown {
-	const owner = findIntegrationForFile(appConfig.integrations, path.normalize(filePath));
-	if (!owner?.reviveCompiledPageModule) {
+	const revive = findIntegrationForFile(appConfig.integrations, path.normalize(filePath))?.serveIntegration
+		.reviveCompiledPageModule;
+	if (!revive) {
 		throw new Error(`No reviveCompiledPageModule implementation for ${filePath}`);
 	}
-	return owner.reviveCompiledPageModule(fileSystem.readFileSync(outputPath).toString(), {
+	return revive(fileSystem.readFileSync(outputPath).toString(), {
 		rootDir: appConfig.rootDir,
 		filePath,
 	});
@@ -30,7 +31,7 @@ export async function importEmittedServerModule<T>(
 	filePath?: string,
 ): Promise<T> {
 	const owner = findIntegrationForFile(appConfig.integrations, sourceKey);
-	if (owner?.reviveCompiledPageModule) {
+	if (owner?.serveIntegration.reviveCompiledPageModule) {
 		const sourceFile = filePath ?? requireAppRuntime(appConfig).sourceKeys.resolve(sourceKey);
 		return reviveCompiledPageModuleFromDisk(appConfig, sourceFile, outputPath) as T;
 	}

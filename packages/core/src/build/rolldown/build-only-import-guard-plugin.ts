@@ -63,18 +63,28 @@ function resolveFrom(specifier: string, importer: string): string | undefined {
 	}
 }
 
+/** What each installed module a walk started from reaches: the packages after it, or `undefined` for none. */
+type ReachCache = Map<string, string[] | undefined>;
+
 /**
  * The Ecopages packages, then the build-only package, that `specifier` reaches when `importer` imports it, or
  * `undefined` when it reaches none.
  *
  * @remarks
  * The graph keeps Ecopages packages external, so the build sees only the import of one: this walks the installed
- * package's modules, through the Ecopages packages they import, and stops at any other package.
+ * package's modules, through the Ecopages packages they import, and stops at any other package. `cache` keeps one
+ * walk per installed module for the build.
  */
-function findBuildOnlyReach(specifier: string, importer: string): string[] | undefined {
+function findBuildOnlyReach(specifier: string, importer: string, cache: ReachCache): string[] | undefined {
 	const entry = resolveFrom(specifier, importer);
 	if (!entry) return undefined;
-	const hops = new Map<string, string[]>([[entry, [specifier]]]);
+	if (!cache.has(entry)) cache.set(entry, walkBuildOnlyReach(entry));
+	const reach = cache.get(entry);
+	return reach && [specifier, ...reach];
+}
+
+function walkBuildOnlyReach(entry: string): string[] | undefined {
+	const hops = new Map<string, string[]>([[entry, []]]);
 	const queue = [entry];
 	for (let index = 0; index < queue.length; index += 1) {
 		const file = queue[index]!;
@@ -95,20 +105,33 @@ function findBuildOnlyReach(specifier: string, importer: string): string[] | und
 }
 
 /**
- * Fails the server graph build when app code imports the config module and, through it, a build-only package,
- * naming the chain.
+ * Fails the server graph build when app code reaches a build-only package through the config module or through an
+ * Ecopages build entry, naming the chain.
  *
  * @remarks
  * The config is build input: it imports the Integrations' and Processors' build entries and whatever the build
  * needs, such as Markdown plugins. A start loads every module app code reaches, so an app module that imports the
- * config would load that tooling at start. The chain runs from an entry of the graph other than the config, through
- * the config, to the first build-only package it reaches: an import of one, or one an imported Ecopages package
- * reaches. A build-only package app code imports itself is its own choice and passes. Imports are read from the
- * modules' sources: the graph may keep a package external before any plugin sees the import.
+ * config would load that tooling at start. The chain runs from an entry of the graph, through the config, to the first
+ * build-only package it reaches: an import of one, or one an imported Ecopages package reaches. An app module that
+ * imports an Ecopages export reaching a build-only package, such as a Processor's main entry, fails the same way,
+ * since a start would load that tooling too; an Ecopages runtime export reaches none. A build-only package app code
+ * imports itself is its own choice and passes, and so do the core exports the graph binds (`boundSpecifiers`). Imports
+ * are read from the modules' sources: the graph may keep a package external before any plugin sees the import.
  */
-export function createBuildOnlyImportGuardPlugin(options: { appRoot: string; configModule: string }): RolldownPlugin {
-	const configFile = fileSystem.realpath(options.configModule);
+export function createBuildOnlyImportGuardPlugin(options: {
+	appRoot: string;
+	configModule?: string;
+	boundSpecifiers?: ReadonlyMap<string, unknown>;
+}): RolldownPlugin {
+	const configFile =
+		options.configModule && fileSystem.exists(options.configModule)
+			? fileSystem.realpath(options.configModule)
+			: undefined;
 	const display = (file: string) => path.relative(options.appRoot, file);
+	const describe = (modules: string[], packages: string[]) => {
+		const [first, ...rest] = [...modules.map((id) => display(fromRolldownModuleId(id))), ...packages];
+		return `${first} imports ${rest.join(', which imports ')}`;
+	};
 	return {
 		name: 'ecopages-server-graph-build-only-guard',
 		buildEnd(error) {
@@ -122,34 +145,67 @@ export function createBuildOnlyImportGuardPlugin(options: { appRoot: string; con
 			const entries = [...this.getModuleIds()].filter(
 				(id) => this.getModuleInfo(id)?.isEntry && fromRolldownModuleId(id) !== configFile,
 			);
-			const appChain = findChainToConfig(entries, configFile, importsOf);
-			if (!appChain) return;
-			const reach = findConfigBuildOnlyReach(appChain.at(-1)!, importsOf);
-			if (!reach) return;
-			const [first, ...rest] = [
-				...appChain.map((id) => display(fromRolldownModuleId(id))),
-				...reach.modules.map((id) => display(fromRolldownModuleId(id))),
-				...reach.packages,
-			];
+			const appChain = configFile
+				? findChainTo(entries, (id) => fromRolldownModuleId(id) === configFile, importsOf)
+				: undefined;
+			const reachCache: ReachCache = new Map();
+			const reach = appChain && findConfigBuildOnlyReach(appChain.at(-1)!, importsOf, reachCache);
+			if (appChain && reach) {
+				this.error(
+					`${describe([...appChain, ...reach.modules], reach.packages)}. A production start loads every module app code imports, so it would load this build-only package. Move the values app code shares with ${display(configFile!)} into a module of their own, and import that module from both.`,
+				);
+			}
+			const direct = findEcopagesBuildEntryImport(
+				this.getModuleIds(),
+				configFile,
+				options.boundSpecifiers,
+				reachCache,
+			);
+			if (!direct) return;
+			const chain = findChainTo(entries, (id) => id === direct.importer, importsOf) ?? [direct.importer];
 			this.error(
-				`${first} imports ${rest.join(', which imports ')}. A production start loads every module app code imports, so it would load this build-only package. Move the values app code shares with ${display(configFile)} into a module of their own, and import that module from both.`,
+				`${describe(chain, direct.packages)}. A production start loads every module app code imports, so it would load this build-only package. ${direct.packages[0]} is a build entry: import the value from a runtime export of the package, or move it into a module of the app.`,
 			);
 		},
 	};
 }
 
+/**
+ * The first module of the graph, outside the config, that imports an Ecopages export reaching a build-only package,
+ * with the packages from that export to the build-only one.
+ */
+function findEcopagesBuildEntryImport(
+	moduleIds: Iterable<string>,
+	configFile: string | undefined,
+	boundSpecifiers: ReadonlyMap<string, unknown> | undefined,
+	reachCache: ReachCache,
+): { importer: string; packages: string[] } | undefined {
+	for (const id of moduleIds) {
+		const file = fromRolldownModuleId(id);
+		if (file === configFile || !path.isAbsolute(file) || !SCRIPT_MODULE_PATTERN.test(file)) continue;
+		for (const specifier of valueImportsOf(file)) {
+			if (!specifier.startsWith(ECOPAGES_PACKAGE_SCOPE) || boundSpecifiers?.has(specifier)) continue;
+			const packages = findBuildOnlyReach(specifier, file, reachCache);
+			if (packages) return { importer: id, packages };
+		}
+	}
+	return undefined;
+}
+
 /** The modules the graph builds that a module imports; an external one has a bare or relative id. */
 type ImportsOf = (id: string) => string[];
 
-/** The module ids from an app entry to the config module, config last, or `undefined` when no app module imports it. */
-function findChainToConfig(entries: string[], configFile: string, importsOf: ImportsOf): string[] | undefined {
+/** The module ids from an app entry to the first module `isTarget` accepts, that one last, or `undefined` for none. */
+function findChainTo(entries: string[], isTarget: (id: string) => boolean, importsOf: ImportsOf): string[] | undefined {
+	const atEntry = entries.find(isTarget);
+	if (atEntry) return [atEntry];
 	const parents = new Map<string, string | undefined>(entries.map((id) => [id, undefined]));
 	const queue = [...entries];
 	for (let index = 0; index < queue.length; index += 1) {
 		for (const imported of importsOf(queue[index]!)) {
 			if (parents.has(imported)) continue;
 			parents.set(imported, queue[index]);
-			if (fromRolldownModuleId(imported) !== configFile) {
+			if (!isTarget(imported)) {
 				queue.push(imported);
 				continue;
 			}
@@ -168,6 +224,7 @@ function findChainToConfig(entries: string[], configFile: string, importsOf: Imp
 function findConfigBuildOnlyReach(
 	configId: string,
 	importsOf: ImportsOf,
+	reachCache: ReachCache,
 ): { modules: string[]; packages: string[] } | undefined {
 	const chains = new Map<string, string[]>([[configId, []]]);
 	const queue = [configId];
@@ -179,7 +236,7 @@ function findConfigBuildOnlyReach(
 			const packages = isBuildOnlyPackage(specifier)
 				? [specifier]
 				: specifier.startsWith(ECOPAGES_PACKAGE_SCOPE)
-					? findBuildOnlyReach(specifier, file)
+					? findBuildOnlyReach(specifier, file, reachCache)
 					: undefined;
 			if (packages) return { modules: chains.get(id)!, packages };
 		}

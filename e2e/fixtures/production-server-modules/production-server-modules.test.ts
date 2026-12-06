@@ -18,7 +18,8 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '@ecopages/core/create-app';
-import { loadEcoPagesConfig, loadEcoPagesConfigFromServerGraph } from '@ecopages/core/config';
+import { loadEcoPagesConfig } from '@ecopages/core/config';
+import { createAppFromServerGraph, loadServeConfigFromServerGraph } from '@ecopages/core/serve';
 import { createViewReference } from '@ecopages/core/view-reference';
 import { BuildQueue } from '../../../packages/core/src/build/runtime/build-queue.ts';
 import type { BuildAdapter } from '../../../packages/core/src/build/build-adapter.ts';
@@ -54,7 +55,6 @@ const PAGE_ROUTES = [
 
 const EXPECTED_SERVER_MODULE_KEYS = [
 	'app.ts',
-	'eco.config.ts',
 	'src/pages/index.kita.tsx',
 	'src/pages/kita-dynamic/[slug].kita.tsx',
 	'src/pages/react.react.tsx',
@@ -505,17 +505,12 @@ describe('production server modules', () => {
 			const recording = createRecordingFileSystem(nodeFs);
 			const restoreFileSystem = installFileSystem(recording);
 			try {
-				const appConfig = await loadEcoPagesConfigFromServerGraph(
-					{ url: pathToFileURL(path.join(deployDir, 'dist/server/')).href, cwd: '../..' },
-					{ cwd: deployDir },
-				);
-				const app = await createApp({ appConfig });
+				const location = { url: pathToFileURL(path.join(deployDir, 'dist/server/')).href, cwd: '../..' };
+				const appConfig = await loadServeConfigFromServerGraph(location, { cwd: deployDir });
+				expect(requireAppRuntime(appConfig).build).toBeNull();
+				expect(appConfig.processors.size).toBe(0);
+				const app = await createAppFromServerGraph(location, { appConfig });
 				registerStaticViews(app, deployDir);
-
-				const throwing = throwingServerBuildAdapter(requireBuildRuntime(appConfig).buildAdapter);
-				const runtime = requireBuildRuntime(appConfig);
-				runtime.buildAdapter = throwing;
-				runtime.buildQueue = new BuildQueue(throwing);
 
 				await expectEveryRouteServes((url) => app.fetch(new Request(url)));
 				await app.stop();

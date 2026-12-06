@@ -53,13 +53,12 @@ describe('namesGraphConfig', () => {
 		sourceConfigAliases: ['../../src/eco.config.ts'],
 	});
 
-	it('names the graph config, its source config and every recorded path of it, reading no file', () => {
+	it('names the source config and every recorded path of it, reading no file', () => {
 		const reads = (['exists', 'realpath', 'readFileSync'] as const).map((method) => vi.spyOn(fileSystem, method));
-		expect(
-			['dist/server/eco.config.mjs', 'config/eco.ts', 'src/eco.config.ts'].map((named) =>
-				namesGraphConfig(named, graph),
-			),
-		).toEqual([true, true, true]);
+		expect(['config/eco.ts', 'src/eco.config.ts'].map((named) => namesGraphConfig(named, graph))).toEqual([
+			true,
+			true,
+		]);
 		expect(reads.flatMap((spy) => spy.mock.calls)).toEqual([]);
 	});
 

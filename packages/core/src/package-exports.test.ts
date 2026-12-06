@@ -75,7 +75,13 @@ describe('@ecopages/core package exports', () => {
 		];
 
 		expect(Object.keys(serve).sort()).toEqual(
-			[...moved, 'createAppFromServerGraph', 'defineServeIntegration', 'EcopagesApp'].sort(),
+			[
+				...moved,
+				'createAppFromServerGraph',
+				'defineServeIntegration',
+				'EcopagesApp',
+				'loadServeConfigFromServerGraph',
+			].sort(),
 		);
 		for (const name of moved) expect(build).not.toHaveProperty(name);
 		expect(root).not.toHaveProperty('attributeMdxComponentIdentity');

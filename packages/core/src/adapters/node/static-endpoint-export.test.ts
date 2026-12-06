@@ -25,7 +25,10 @@ it('emits listed Markdown Endpoint paths and negotiates them from production out
 			};`,
 		);
 		vi.stubEnv('ECO_EXPORT_FIXTURE', 'during build');
-		const appConfig = await finalizeEcoPagesConfig({ rootDir }, { globalScriptResolution: 'browser-build' });
+		const appConfig = await finalizeEcoPagesConfig(
+			{ rootDir, build: { standalone: false } },
+			{ globalScriptResolution: 'browser-build' },
+		);
 		const adapter = new NodeServerAdapter({
 			appConfig,
 			runtime: requireAppRuntime(appConfig),

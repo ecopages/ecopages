@@ -875,7 +875,8 @@ describe('ServerStaticBuilder', () => {
 				});
 
 				assert.equal(buildCalls.length, 1);
-				assert.equal(buildCalls[0]?.configPath, appConfig.absolutePaths.config);
+				assert.equal(buildCalls[0]?.sourceConfig, appConfig.absolutePaths.config);
+				assert.equal(buildCalls[0]?.serveConfig, true);
 				assert.ok(fs.existsSync(path.join(distDir, 'server', 'manifest.json')));
 			});
 		});

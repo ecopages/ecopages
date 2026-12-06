@@ -547,7 +547,7 @@ const SERVER_COMMANDS = {
 	start: {
 		description: 'Start the production server.',
 		rejectedOptions: {
-			config: '`ecopages start` runs the config the build used (dist/server/eco.config.mjs). Pass --config to `ecopages build` instead.',
+			config: '`ecopages start` runs the serve config the build recorded (dist/server/eco.serve.mjs). Pass --config to `ecopages build` instead.',
 		},
 		optionOverrides: { nodeEnv: 'production', mode: 'start' },
 		valueOptions: {

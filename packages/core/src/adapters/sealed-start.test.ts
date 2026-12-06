@@ -348,7 +348,6 @@ async function fetchSealedStart(
 ): Promise<Record<string, string>> {
 	const serverDir = path.join(distDir, 'server');
 	vi.stubEnv('NODE_ENV', 'production');
-	vi.stubEnv('ECOPAGES_CONFIG_FILE', path.join(serverDir, 'eco.config.mjs'));
 	const cwd = path.cwd();
 	process.chdir(path.dirname(distDir));
 	const guard = guardOutsideDist(distDir);
@@ -565,7 +564,7 @@ describe.each<Layout>([
 	/**
 	 * @remarks
 	 * Node names the graph's modules by their real path, so the graph's folder is `release/server` while the CLI names
-	 * `dist/server/eco.config.mjs`.
+	 * `dist/server/app.mjs`.
 	 */
 	it.runIf(layout.srcDir === 'src')(
 		'starts, through the CLI and directly, from a dist that links to a folder of another name',

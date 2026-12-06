@@ -1,4 +1,4 @@
-import { loadEcoPagesConfigFromServerBundle } from '../config/load-eco-config.ts';
+import { loadServeConfig } from '../config/load-serve-config.ts';
 import type { EcoPagesUserConfig } from '../config/user-config-types.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { parseCliArgs } from '../utils/parse-cli-args.ts';
@@ -59,9 +59,9 @@ export type EcopagesAppOptions = EcopagesAppConfigSource & {
  * Applies the rules of a process the ecopages CLI launched: the config is the file the CLI resolves.
  *
  * @remarks
- * A running server graph checks the same rules against the config it was built from, which its own `eco.config.mjs`
- * also names, comparing paths as written ({@link namesGraphConfig}), so `ecopages dev` fails where `ecopages build` would: an inline `userConfig`, or a `configFile` naming
- * another file, would be ignored there.
+ * A running server graph checks the same rules against the config it was built from, comparing paths as written
+ * ({@link namesGraphConfig}), so `ecopages dev` fails where `ecopages build` would: an inline `userConfig`, or a
+ * `configFile` naming another file, would be ignored there.
  * Programmatic hosts that call `createApp()` outside the CLI keep both options.
  */
 export function assertCliConfigChoice(options: EcopagesAppOptions, graph: ServerGraph | undefined): void {
@@ -80,11 +80,12 @@ export function assertCliConfigChoice(options: EcopagesAppOptions, graph: Server
  *
  * @remarks
  * Not for app code: the graph build binds every `createApp` its modules import to this function and their own graph
- * (`createServerGraphBindingPlugin`), so the app loads the graph's `eco.config.mjs` and records the graph on its
- * runtime, where the build and the server read it. When the `ecopages` CLI prepared the app for this graph in the
+ * (`createServerGraphBindingPlugin`), so the app loads the serve config the graph's `eco.serve.mjs` recorded
+ * ({@link loadServeConfig}), never the config the app was built from, and records the graph on its runtime, where the
+ * build and the server read it. When the `ecopages` CLI prepared the app for this graph in the
  * same process (`prepareServerGraphEntry`), the app is that one, with the host the CLI registered: its config was
  * loaded and its Processors set up once, and the host brings the build or dev. Without a prepared app, as at a
- * production start, the app has no host and only serves. An `appConfig` passed under `ecopages build` must build into
+ * production start, the app has no host, no Processor and no loader, and only serves. An `appConfig` passed under `ecopages build` must build into
  * the folders the config file sets ({@link assertServerGraphDirectories}). Under `ecopages dev` the app must be the
  * prepared one, which holds the dev server graph: an `appConfig` passed then fails unless it is that config.
  */
@@ -104,10 +105,7 @@ export async function createAppFromServerGraph(
 		);
 		assertDevServerGraphKept(prepared.appConfig);
 	}
-	const appConfig =
-		options.appConfig ??
-		prepared?.appConfig ??
-		(await loadEcoPagesConfigFromServerBundle({ configFile: options.configFile }, ownGraph));
+	const appConfig = options.appConfig ?? prepared?.appConfig ?? (await loadServeConfig(ownGraph));
 	const cliArgs = parseCliArgs();
 	assertDevelopmentRuntime(appConfig, cliArgs.dev);
 	requireAppRuntime(appConfig).serverGraph ??= ownGraph;

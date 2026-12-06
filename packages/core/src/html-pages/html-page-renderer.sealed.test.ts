@@ -39,7 +39,10 @@ describe('HtmlPageRenderer at a sealed start', () => {
 	beforeEach(async () => {
 		rootDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-html-sealed-')));
 		vi.stubEnv('NODE_ENV', 'production');
-		appConfig = await finalizeServeConfig({ rootDir });
+		appConfig = finalizeServeConfig(
+			{ data: { rootFromGraph: '../..', integrations: [] }, integrations: [] },
+			{ serverGraph: { dir: at('dist/server'), cwd: rootDir } },
+		);
 	});
 
 	afterEach(() => {

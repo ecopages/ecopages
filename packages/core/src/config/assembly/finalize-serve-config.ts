@@ -1,12 +1,10 @@
 import { path } from '@ecopages/file-system/path';
 import { getEcopagesEnv } from '../../env.ts';
-import { isPathInside } from '../../utils/path-containment.ts';
 import { fileSystem } from '@ecopages/file-system';
 import { createAppRuntime } from './app-runtime.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { HTML_PAGES_INTEGRATION_NAME } from '../../html-pages/html-page-module.ts';
-import { HtmlPagesPlugin } from '../../html-pages/html-pages.plugin.ts';
-import type { AnyIntegrationPlugin } from '../../plugins/integration-plugin.ts';
+import { IntegrationPlugin, type AnyIntegrationPlugin } from '../../plugins/integration-plugin.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { invariant } from '../../utils/invariant.ts';
 import { FILE_ROLE_SUFFIXES, matchRoleSuffix } from '../../utils/file-roles.ts';
@@ -22,9 +20,11 @@ import { assertResponseHeaderRules } from '../../adapters/shared/http/response-h
 import { DEFAULT_ECO_CONFIG_FILENAME, resolveUserConfigRootDir } from '../resolve-eco-config-path.ts';
 import type { ConfigModuleSource, EcoPagesUserConfig, FinalizeEcoPagesConfigOptions } from '../user-config-types.ts';
 import { readProductionServerTemplates, type RecordedTemplate } from '../../build/server/server-modules-manifest.ts';
-import { CLIENT_OUTPUT_DIR, SERVER_BUNDLE_DIR } from '../../utils/resolve-entry-file.ts';
+import { CLIENT_OUTPUT_DIR } from '../../utils/resolve-entry-file.ts';
 import { DEFAULT_PAGES_DIR } from '../../router/server/pages-dir.ts';
-import { serverGraphBundleDir } from '../../deployment/server-graph.ts';
+import { serverGraphBundleDir, type ServerGraph } from '../../deployment/server-graph.ts';
+import { SERVE_CONFIG_FILENAME, type ServeConfig } from '../../deployment/serve-config.ts';
+import type { GlobalScriptResolution } from './app-runtime.ts';
 
 const finalizedPluginInstances = new WeakSet<object>();
 
@@ -83,46 +83,6 @@ function assertUserConfig(userConfig: EcoPagesUserConfig, configFilePath: string
 	}
 }
 
-/**
- * Treats an emitted `dist/server/eco.config.mjs` as living under the deploy root.
- *
- * @remarks
- * Production no longer rewrites `import.meta` to the source config, so the
- * emitted file's directory is `dist/server/`. The app root is the directory
- * that contains `dist/`, taken from the config path so a worker that reloads
- * the emitted file does not need `process.cwd()` to be the deploy root.
- */
-function resolveEmittedConfigRootDir(
-	rootDir: string,
-	configFilePath: string,
-	distDirName: string,
-	cwd: string,
-): string {
-	const resolvedConfig = path.resolve(configFilePath);
-	const serverDir = path.dirname(resolvedConfig);
-	if (path.basename(serverDir) === SERVER_BUNDLE_DIR) {
-		const emittedDistDir = path.dirname(serverDir);
-		if (path.isAbsolute(distDirName)) {
-			return path.resolve(distDirName) === emittedDistDir ? cwd : rootDir;
-		}
-		const normalizedDistDir = path.normalize(distDirName);
-		const distSegments = normalizedDistDir.split('/').filter((segment) => segment !== '' && segment !== '.');
-		const deployRoot = path.resolve(emittedDistDir, ...distSegments.map(() => '..'));
-		if (path.resolve(deployRoot, distDirName) === emittedDistDir) {
-			return deployRoot;
-		}
-	}
-	const distCandidates = [path.resolve(cwd, distDirName), path.resolve(rootDir, distDirName)];
-	const isEmitted = distCandidates.some((candidate) => isPathInside(resolvedConfig, candidate));
-	if (!isEmitted) {
-		return rootDir;
-	}
-	if (distCandidates.some((candidate) => isPathInside(rootDir, candidate) || rootDir === candidate)) {
-		return cwd;
-	}
-	return rootDir;
-}
-
 /** An empty string keeps the default, as an omitted field does. */
 function resolveDirectories(userConfig: EcoPagesUserConfig) {
 	return {
@@ -155,21 +115,6 @@ function resolveSitemap(sitemap: EcoPagesUserConfig['sitemap']): EcoPagesAppConf
 		extraUrls: sitemap?.extraUrls ?? [],
 		exclude: sitemap?.exclude ?? [],
 	};
-}
-
-/**
- * Appends the core HTML Pages Integration unless a user Integration owns `.html`.
- *
- * @remarks
- * It goes last so the first-extension fallback for missing semantic templates,
- * and the shell resolution order of existing apps, stay unchanged.
- */
-function withHtmlPagesIntegration(integrations: AnyIntegrationPlugin[]): AnyIntegrationPlugin[] {
-	if (integrations.some((integration) => integration.extensions.includes('.html'))) {
-		return integrations;
-	}
-
-	return [...integrations, new HtmlPagesPlugin()];
 }
 
 function findDuplicate(values: string[]): string | undefined {
@@ -333,6 +278,20 @@ function resolveStandalone(
 	return { include: [...include] };
 }
 
+/** The options of {@link resolveServeConfig}. */
+type ResolveServeConfigOptions = FinalizeEcoPagesConfigOptions & {
+	/**
+	 * The emitted server graph a production start runs, whose serve projection `configFilePath` names.
+	 *
+	 * @remarks
+	 * Only {@link finalizeServeConfig} passes it. The app then runs only what that graph's build emitted, so its Html and
+	 * error-page templates are the ones the build recorded there, and finalization reads no source file to choose them.
+	 * The graph's bundle owns the layout: the output directory is the folder that holds the graph, whatever links lead
+	 * to it.
+	 */
+	serverGraph?: ServerGraph;
+};
+
 /**
  * @remarks
  * A config a server graph runs takes its layout from the graph's bundle: relative paths resolve against the build's
@@ -341,7 +300,7 @@ function resolveStandalone(
  */
 function resolveAppLayout(
 	userConfig: EcoPagesUserConfig,
-	options: FinalizeEcoPagesConfigOptions,
+	options: ResolveServeConfigOptions,
 ): { rootDir: string; directories: ReturnType<typeof resolveDirectories>; configFilePath: string } {
 	const { serverGraph } = options;
 	const cwd = serverGraph?.cwd ?? options.cwd ?? path.cwd();
@@ -350,15 +309,8 @@ function resolveAppLayout(
 	const configFilePath = options.configFilePath
 		? path.resolve(cwd, options.configFilePath)
 		: path.join(rootDir, DEFAULT_ECO_CONFIG_FILENAME);
-	if (serverGraph) {
-		directories.distDir = path.relative(rootDir, serverGraphBundleDir(serverGraph)) || '.';
-		return { rootDir, directories, configFilePath };
-	}
-	return {
-		rootDir: resolveEmittedConfigRootDir(rootDir, configFilePath, directories.distDir, cwd),
-		directories,
-		configFilePath,
-	};
+	if (serverGraph) directories.distDir = path.relative(rootDir, serverGraphBundleDir(serverGraph)) || '.';
+	return { rootDir, directories, configFilePath };
 }
 
 /**
@@ -374,12 +326,12 @@ function resolveAppLayout(
  */
 export function resolveServeConfig(
 	userConfig: EcoPagesUserConfig,
-	options: FinalizeEcoPagesConfigOptions = {},
+	options: ResolveServeConfigOptions = {},
 ): EcoPagesAppConfig {
 	const { serverGraph } = options;
 	const { rootDir, directories, configFilePath } = resolveAppLayout(userConfig, options);
 	assertRequestOptions(userConfig);
-	const integrations = withHtmlPagesIntegration(userConfig.integrations ?? []);
+	const integrations = userConfig.integrations ?? [];
 	const partialConfig: Omit<EcoPagesAppConfig, 'absolutePaths'> = {
 		baseUrl: resolveBaseUrl(userConfig.baseUrl, serverGraph !== undefined),
 		rootDir,
@@ -451,20 +403,37 @@ export async function claimPluginInstances<T>(
 	}
 }
 
+/** An Integration as a production start runs it: the serve half `eco.serve.mjs` built, with no build half. */
+class ServeOnlyIntegration extends IntegrationPlugin<unknown> {}
+
 /**
- * Finalizes a config for serving: the serve data of {@link resolveServeConfig} and an app runtime with no build state.
+ * Finalizes the serve config `eco.serve.mjs` recorded for the server graph `serverGraph`: the serve data of
+ * {@link resolveServeConfig} and an app runtime with no build state.
  *
  * @remarks
- * It creates no build adapter, seals no build manifest and reads no source module: Processors and loaders are left
- * out, and no build runtime is attached, so build code that needs one fails (`requireBuildRuntime`).
+ * It reads no config module and creates no build adapter, Processor or loader, so build code that needs a build runtime
+ * fails (`requireBuildRuntime`). Each Integration is its serve half alone. The app root resolves from the graph's
+ * folder, so the app is laid out from the bundle wherever it runs, and `ECOPAGES_BASE_URL` overrides the recorded
+ * `baseUrl`.
+ *
+ * @throws When a request option is malformed, or Integration names or extensions repeat.
  */
-export async function finalizeServeConfig(
-	userConfig: EcoPagesUserConfig,
-	options: FinalizeEcoPagesConfigOptions = {},
-): Promise<EcoPagesAppConfig> {
-	return await claimPluginInstances(userConfig, options.configFilePath, () => {
-		const config = resolveServeConfig(userConfig, options);
-		createAppRuntime(config, { globalScriptResolution: options.globalScriptResolution });
-		return config;
-	});
+export function finalizeServeConfig(
+	serveConfig: ServeConfig,
+	options: { serverGraph: ServerGraph; globalScriptResolution?: GlobalScriptResolution },
+): EcoPagesAppConfig {
+	const { serverGraph } = options;
+	const { rootFromGraph, integrations: descriptors, ...fields } = serveConfig.data;
+	const config = resolveServeConfig(
+		{
+			...fields,
+			rootDir: path.resolve(serverGraph.dir, rootFromGraph),
+			integrations: serveConfig.integrations.map(
+				(serveIntegration, index) => new ServeOnlyIntegration({ serve: descriptors[index]!, serveIntegration }),
+			),
+		},
+		{ serverGraph, configFilePath: path.join(serverGraph.dir, SERVE_CONFIG_FILENAME) },
+	);
+	createAppRuntime(config, { globalScriptResolution: options.globalScriptResolution });
+	return config;
 }

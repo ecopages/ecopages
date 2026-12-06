@@ -174,14 +174,8 @@ export function assertProductionDistComplete(rootDir: string, distDir: string): 
 	}
 	const files: ListedFile[] = [
 		{ file: path.join(serverDir, deployManifest.serverEntry), label: 'server entry', listedBy: deployManifestPath },
+		bundle.listedServeConfig(),
 	];
-	if (typeof deployManifest.emittedConfigModule === 'string' && deployManifest.emittedConfigModule.length > 0) {
-		files.push({
-			file: path.join(serverDir, deployManifest.emittedConfigModule),
-			label: 'emitted config',
-			listedBy: deployManifestPath,
-		});
-	}
 
 	const routeListPath = path.join(serverDir, PRODUCTION_ROUTES_FILENAME);
 	const routeList = requireJsonObject(bundle, routeListPath, 'route list');

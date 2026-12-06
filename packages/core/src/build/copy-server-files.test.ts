@@ -48,7 +48,7 @@ describe('copyDeclaredServerFiles', () => {
 		await expect(copyDeclaredServerFiles(appConfig)).rejects.toThrow(/would overwrite index-B1x2y3\.mjs/);
 	});
 
-	it.each(['manifest.json', 'package.json', 'processed-assets.json', 'eco.config.mjs', 'PROCESSED-ASSETS.JSON'])(
+	it.each(['manifest.json', 'package.json', 'processed-assets.json', 'eco.serve.mjs', 'PROCESSED-ASSETS.JSON'])(
 		'rejects a declared file named %s, which the build writes after copying serverFiles',
 		async (name) => {
 			const appConfig = createApp(['data/*']);

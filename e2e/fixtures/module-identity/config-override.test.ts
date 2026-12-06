@@ -57,7 +57,10 @@ describe('ecopages build with a config other than eco.config.ts', () => {
 
 		expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
 		expect(existsSync(path.join(appDir, 'dist/server/manifest.json'))).toBe(true);
-		expect(readFileSync(path.join(appDir, 'dist/server/eco.config.mjs'), 'utf8')).toMatch(/site-origin-[^"]+\.mjs/);
+		expect(existsSync(path.join(appDir, 'dist/server/eco.config.mjs'))).toBe(false);
+		expect(readFileSync(path.join(appDir, 'dist/server/eco.serve.mjs'), 'utf8')).toContain(
+			'"baseUrl": "http://localhost:4623"',
+		);
 	});
 
 	function useConfigFileOption(appDir: string, configFile: string): void {
@@ -131,10 +134,10 @@ describe('ecopages build with a config other than eco.config.ts', () => {
 		const appEntry = path.join(appDir, 'app.ts');
 		writeFileSync(
 			appEntry,
-			`import { kitajsPlugin } from '@ecopages/kitajs';\n${readFileSync(appEntry, 'utf8').replace(
+			readFileSync(appEntry, 'utf8').replace(
 				'await createApp()',
-				'await createApp({ userConfig: { rootDir: import.meta.dirname, integrations: [kitajsPlugin()] } })',
-			)}`,
+				'await createApp({ userConfig: { rootDir: import.meta.dirname } })',
+			),
 		);
 	}
 

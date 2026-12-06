@@ -170,7 +170,6 @@ describe('createApp initialization', () => {
 			const loadEcoPagesConfig = vi.fn(async () => ({ loaded: true }));
 			vi.doMock('../config/load-eco-config.ts', () => ({
 				loadEcoPagesConfig,
-				loadEcoPagesConfigFromServerBundle: vi.fn(),
 			}));
 			vi.doMock('./node/create-app.ts', () => ({ createNodeApp: vi.fn(() => ({})), EcopagesApp: class {} }));
 			vi.resetModules();

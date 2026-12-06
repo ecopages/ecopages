@@ -38,8 +38,7 @@
 		"@ecopages/logger": "^0.2.3",
 		"remark-frontmatter": "^5.0.0",
 		"unified": "^11.0.5",
-		"vfile": "^6.0.3",
-		"vfile-matter": "^5.0.1"
+		"yaml": "^2.9.0"
 	},
 	"devDependencies": {
 		"@ecopages/core": "workspace:*",

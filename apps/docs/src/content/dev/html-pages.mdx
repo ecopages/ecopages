@@ -21,8 +21,8 @@ HTML Pages are an ordinary Integration that core registers itself. `finalizeEcoP
 
 | File | Role |
 | --- | --- |
-| `serve.ts` | The serve half, exported as `@ecopages/core/html-pages/serve`: owns `.html`, renders with `HtmlPageRenderer`, sets `acceptsParams: false` |
-| `html-pages.plugin.ts` | The build half: names `@ecopages/core/html-pages/serve`, and implements `compilePageModule` through the build runtime with serialize and revive |
+| `serve.ts` | The serve half, exported as `@ecopages/core/html-pages/serve`: owns `.html`, renders with `HtmlPageRenderer`, sets `acceptsParams: false`, and revives the compiled records a start loads (`reviveCompiledPageModule`) |
+| `html-pages.plugin.ts` | The build half: names `@ecopages/core/html-pages/serve`, and implements `compilePageModule` through the build runtime with serialize |
 | `html-page-template.ts` | Compiles a Page or Html shell into template parts, asset declarations, head nodes, metadata and derived social tags |
 | `html-page-module.ts` | Assembles the Page or shell module, serializes it for production and owns the built-in shell |
 | `html-page-build.ts` | Build side: compiles a Page or shell from its file with the checks that parse source, and gives the build runtime its HTML Page work (`BuildRuntime.htmlPages`) |
@@ -42,7 +42,7 @@ An `.html` file is not a JavaScript module, so it never enters a Rolldown graph.
 
 - **Development.** `AppModuleLoader.importModule()` asks the owning Integration (`findIntegrationForFile()`) for `compilePageModule()`. `HtmlPagesPlugin` compiles files under the pages directory and the `html.html` template, through `BuildRuntime.htmlPages.loadModule()`, and throws for any other `.html` file.
 - **Checks.** Compiling is the build's preparation of the file, so its checks fail there, naming the HTML file: an inline module script with a relative import, and a classic `<script src>` that cannot be a classic script (`assertClassicScriptFile()`, which compiles it on its own). A classic script that does not exist is left to the render, which names it as missing.
-- **Build.** `ecopages build` compiles each HTML Page, writes it through `serializeCompiledPageModule()` as a `-html.json` record and maps it in `server-modules.json` ([Build pipeline](/dev/build-pipeline)). `ecopages start` restores it with `reviveCompiledPageModule()` and never compiles. The Html shell is recorded the same way, so production uses the built-in shell only when the map has no entry for one.
+- **Build.** `ecopages build` compiles each HTML Page, writes it through `serializeCompiledPageModule()` as a `-html.json` record and maps it in `server-modules.json` ([Build pipeline](/dev/build-pipeline)). `ecopages start` restores it with the serve half's `reviveCompiledPageModule()` and never compiles. `finalizeEcoPagesConfig()` adds the Integration when the config lists none for `.html` (`withHtmlPagesIntegration`), so the build records its serve module in `eco.serve.mjs` like any other. The Html shell is recorded the same way, so production uses the built-in shell only when the map has no entry for one.
 - **Routes.** Route discovery rejects a `[param]` filename whose owner sets `acceptsParams` to `false`, since an HTML Page has no `paths`.
 
 A compiled component carries its template on an interned symbol (`getCompiledHtmlTemplate()`). Calling the component directly throws, because rendering needs the owning renderer's asset pipeline. A Page component also exposes `metadata`, built from its head tags, so static export and the Sitemap read it like an `eco.page()` Page.

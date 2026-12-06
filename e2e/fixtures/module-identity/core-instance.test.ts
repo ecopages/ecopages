@@ -17,8 +17,9 @@ const runtimes = (hasBun ? ['node', 'bun'] : ['node']) as Array<'node' | 'bun'>;
  *
  * @remarks
  * Every report goes to `core.log`, so nothing outside the modules is shared:
- * - the config sets up a Processor that logs each `setup()`; `app.ts` checks it is an instance of the `Processor`
- *   class of its own core import, which holds only when the config and the app share one core;
+ * - the config sets up a Processor that logs each `setup()`; `app.ts` logs how many Processors the config it loads
+ *   has. Under `build` and `preview` that is the app the CLI prepared, which its own core finds only when it is the
+ *   CLI's; a start loads the serve config, which has none;
  * - `shared.ts`, which the config and `app.ts` import, and `app-only.ts`, which `app.ts` imports directly and through
  *   `app-reexport.ts`, log each evaluation;
  * - `app.ts` hands its `eco` to `app-core.ts`, and the Endpoint `/api/core` compares its own `eco` import with it.
@@ -80,7 +81,6 @@ function createReportingApp(): { appDir: string; log: () => string[] } {
 				"import { appendFileSync } from 'node:fs';",
 				"import { loadEcoPagesConfig } from '@ecopages/core/config';",
 				"import { createApp } from '@ecopages/core/create-app';",
-				"import { Processor } from '@ecopages/core/processor';",
 				"import { setAppCore } from './src/lib/app-core';",
 				"import { appOnly } from './src/lib/app-only';",
 				"import { appOnly as reexported } from './src/lib/app-reexport';",
@@ -93,8 +93,9 @@ function createReportingApp(): { appDir: string; log: () => string[] } {
 				'setAppCore(eco);',
 				'const appConfig = await loadEcoPagesConfig();',
 				'export const app = await createApp({ appConfig });',
-				'const configCore = [...appConfig.processors.values()].every((processor) => processor instanceof Processor);',
-				append('`app configCore=${configCore} registry=${registry.length} reexport=${appOnly === reexported}`'),
+				append(
+					'`app processors=${appConfig.processors.size} registry=${registry.length} reexport=${appOnly === reexported}`',
+				),
 			].join('\n'),
 		);
 	writeFileSync(path.join(appDir, 'app.ts'), app);
@@ -192,7 +193,7 @@ describe('one core instance per process', () => {
 				setup: 1,
 				'eval shared': 2,
 				'eval app-only': 1,
-				'app configCore=true registry=0 reexport=true': 1,
+				'app processors=1 registry=0 reexport=true': 1,
 			});
 			const graphFiles = readdirSync(path.join(appDir, 'dist/server'));
 			expect(graphFiles.filter((file) => /ecopages-core|packages-core-/u.test(file))).toEqual([]);
@@ -202,7 +203,7 @@ describe('one core instance per process', () => {
 			expect(tally(log().slice(built.length))).toEqual({
 				'eval shared': 1,
 				'eval app-only': 1,
-				'app configCore=true registry=1 reexport=true': 1,
+				'app processors=0 registry=0 reexport=true': 1,
 			});
 			await expectEndpointOnAppCore(startPort);
 		},
@@ -222,7 +223,7 @@ describe('one core instance per process', () => {
 				setup: 1,
 				'eval shared': 2,
 				'eval app-only': 1,
-				'app configCore=true registry=0 reexport=true': 1,
+				'app processors=1 registry=0 reexport=true': 1,
 			});
 		},
 	);

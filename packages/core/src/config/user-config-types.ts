@@ -1,4 +1,3 @@
-import type { ServerGraph } from '../deployment/server-graph.ts';
 import type { EcoBuildPlugin } from '../build/contracts/build-types.ts';
 import type { AnyIntegrationPlugin } from '../plugins/integration-plugin.ts';
 import type { AnyProcessor } from '../plugins/processor.ts';
@@ -306,16 +305,6 @@ export type FinalizeEcoPagesConfigOptions = {
 	 * `configFilePath` becomes `absolutePaths.configModule`, the file a Worker can load.
 	 */
 	source?: ConfigModuleSource;
-	/**
-	 * The emitted server graph a production start runs, whose config `configFilePath` names.
-	 *
-	 * @remarks
-	 * The app then runs only what that graph's build emitted, so its Html and error-page templates are the ones the
-	 * build recorded there, and finalization reads no source file to choose them. The graph's bundle owns the layout:
-	 * `rootDir` resolves against the build's working directory in the graph's frame (`ServerGraph.cwd`), and the output
-	 * directory is the folder that holds the graph, whatever `distDir` the config names and whatever links lead to it.
-	 */
-	serverGraph?: ServerGraph;
 };
 
 /** The source config a config module was built from, and the files that build read. */

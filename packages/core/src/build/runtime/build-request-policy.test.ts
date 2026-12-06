@@ -63,17 +63,18 @@ test('mergeCallerBuildPlugins keeps app plugins on collision and prepends unique
 	assert.equal(merged[1]?.setup, appPlugin.setup);
 });
 
-test('createServerBuildRequest rewrites import.meta only for the config module in production', () => {
+test('createServerBuildRequest rewrites no import.meta in production', () => {
 	vi.stubEnv('NODE_ENV', 'production');
 	try {
 		const request = createServerBuildRequest(createAppConfig(), {
 			entrypoints: ['/app/app.ts'],
 			outdir: '/out',
-			configModule: '/app/eco.config.ts',
 		});
 
-		const plugin = request.plugins?.find((entry) => entry.name === 'preserve-import-meta-for-server-output');
-		assert.match(plugin?.cacheKey ?? '', /:eco\.config\.ts$/);
+		assert.equal(
+			request.plugins?.some((entry) => entry.name === 'preserve-import-meta-for-server-output'),
+			false,
+		);
 	} finally {
 		vi.unstubAllEnvs();
 	}

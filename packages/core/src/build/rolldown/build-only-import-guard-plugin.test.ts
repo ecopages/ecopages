@@ -13,8 +13,9 @@ function createApp(files: Record<string, string>): string {
 	const packages: Record<string, string> = {
 		'node_modules/@ecopages/image-processor/package.json': JSON.stringify({
 			name: '@ecopages/image-processor',
-			exports: { '.': { default: './src/index.ts' } },
+			exports: { '.': { default: './src/index.ts' }, './runtime': { default: './src/runtime.ts' } },
 		}),
+		'node_modules/@ecopages/image-processor/src/runtime.ts': 'export const encode = (width: number) => width;\n',
 		'node_modules/@ecopages/image-processor/src/index.ts': "export * from './image-processor.ts';\n",
 		'node_modules/@ecopages/image-processor/src/image-processor.ts':
 			"import type { Sharp } from 'sharp-types';\nimport sharp from 'sharp';\nexport const process = (image: Sharp) => sharp(image);\n",
@@ -74,11 +75,12 @@ describe('createBuildOnlyImportGuardPlugin', () => {
 		);
 	});
 
-	it('passes a build-only package app code imports itself, and a config no app module imports', async () => {
+	it('passes a build-only package app code imports itself, a runtime Ecopages export, and a config no app module imports', async () => {
 		const root = createApp({
 			'eco.config.ts': "import { process } from '@ecopages/image-processor';\nexport default { process };\n",
 			'src/pages/dynamic.ts': "import { unified } from 'unified';\nexport default unified;\n",
-			'src/api/upload.ts': "import { process } from '@ecopages/image-processor';\nexport default process;\n",
+			'src/api/upload.ts':
+				"import type { ImageMap } from '@ecopages/image-processor';\nimport { encode } from '@ecopages/image-processor/runtime';\nimport sharp from 'sharp';\nexport default (map: ImageMap) => [encode, sharp, map];\n",
 		});
 
 		await expect(
@@ -88,5 +90,16 @@ describe('createBuildOnlyImportGuardPlugin', () => {
 				upload: 'src/api/upload.ts',
 			}),
 		).resolves.toBeUndefined();
+	});
+
+	it('fails naming the build entry when app code imports an Ecopages export that reaches a build-only package', async () => {
+		const root = createApp({
+			'src/lib/images.ts': "export { process } from '@ecopages/image-processor';\n",
+			'src/api/upload.ts': "import { process } from '../lib/images.ts';\nexport default process;\n",
+		});
+
+		await expect(buildServerGraph(root, { upload: 'src/api/upload.ts' })).rejects.toThrow(
+			'src/api/upload.ts imports src/lib/images.ts, which imports @ecopages/image-processor, which imports sharp. A production start loads every module app code imports, so it would load this build-only package. @ecopages/image-processor is a build entry: import the value from a runtime export of the package, or move it into a module of the app.',
+		);
 	});
 });

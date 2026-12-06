@@ -3,10 +3,8 @@ import { parseEnv } from 'node:util';
 import { fileSystem } from '@ecopages/file-system';
 import {
 	resolveEcoConfigPath,
-	resolveProductionEmittedConfig,
 	resolveProductionServerEntry,
 	resolveProductionDistDir,
-	assertProductionConfigIdentity,
 	assertProductionPlatform,
 	ECOPAGES_DEV_WATCH_ENV,
 	ECOPAGES_MODE_ENV,
@@ -165,7 +163,6 @@ export async function createLaunchPlan(args, options, entryFile, launchMode = 's
 				`Production server entry not found in ${path.relative(path.cwd(), distDir) || '.'}. Run \`ecopages build\` again.`,
 			);
 		}
-		assertProductionConfigIdentity(path.cwd(), resolveProductionEmittedConfig(path.cwd(), distDir), { distDir });
 		assertProductionPlatform(path.cwd(), distDir);
 		if (runtime === 'node') {
 			return {

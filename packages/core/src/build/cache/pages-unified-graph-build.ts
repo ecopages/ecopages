@@ -24,7 +24,8 @@ import type { BuildSuccess } from '../contracts/build-contracts.ts';
 import { getBuildEntryOutput } from '../build-graph.ts';
 import { fromRolldownModuleId } from '../rolldown/rolldown-module-id.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
-import type { ServerGraphPackageImport } from '../rolldown/server-graph-plugins.ts';
+import { SERVE_CONFIG_MODULE_ID, type ServerGraphPackageImport } from '../rolldown/server-graph-plugins.ts';
+import { createServeConfigData, createServeConfigSource } from '../serve-config-projection.ts';
 import type { ErrorPageLoaders, StaticRoute } from '../../types/contracts.ts';
 import { contentHash } from '../../utils/content-hash.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
@@ -95,13 +96,16 @@ async function emitCompiledPageModule(
 /** The server entry and config of a server graph build; see {@link buildServerGraph}. */
 export type ServerGraphEntry = {
 	entryPath: string;
-	/** The config module, emitted as the graph's `eco.config.mjs` when the file exists. */
-	configPath?: string;
 	/**
-	 * The source config the graph records for `createApp({ configFile })` to be checked against, with or without a
-	 * config entry; `configPath` when unset.
+	 * The source config the graph records for `createApp({ configFile })` to be checked against. App code of a graph
+	 * with `serveConfig` must not reach a build-only package through it.
 	 */
 	sourceConfig?: string;
+	/**
+	 * Whether the graph is one `ecopages start` runs: it emits the serve config `eco.serve.mjs`, generated from the app
+	 * config, and fails when app code reaches a build-only package through the config or an Ecopages build entry.
+	 */
+	serveConfig?: boolean;
 };
 
 /** Maps the real path of each module the build emitted as its own chunk to its file, relative to `outdir`. */
@@ -115,13 +119,11 @@ function emittedChunksBySource(buildResult: BuildSuccess, outdir: string): Map<s
 }
 
 function resolveNamedServerGraphEntries(serverEntry: ServerGraphEntry | undefined): Record<string, string> {
-	const namedEntries: Record<string, string> = {};
-	if (!serverEntry) return namedEntries;
-	namedEntries.app = path.resolve(serverEntry.entryPath);
-	if (serverEntry.configPath && fileSystem.exists(serverEntry.configPath)) {
-		namedEntries['eco.config'] = path.resolve(serverEntry.configPath);
-	}
-	return namedEntries;
+	if (!serverEntry) return {};
+	return {
+		app: path.resolve(serverEntry.entryPath),
+		...(serverEntry.serveConfig ? { 'eco.serve': SERVE_CONFIG_MODULE_ID } : {}),
+	};
 }
 
 /** The build options that make the unified graph the server graph, and the entries its plugins report. */
@@ -213,7 +215,7 @@ function graphRelativeLocation(
 ): { cwd: string; sourceConfig?: string; sourceConfigAliases?: string[] } {
 	const graphDir = realpathOfDirectory(outdir);
 	const cwd = path.relative(graphDir, realpathOfDirectory(path.cwd()));
-	const sourceConfig = serverEntry.sourceConfig ?? serverEntry.configPath;
+	const { sourceConfig } = serverEntry;
 	if (!sourceConfig) return { cwd };
 	const given = path.resolve(sourceConfig);
 	const real = fileSystem.exists(given) ? fileSystem.realpath(given) : given;
@@ -293,12 +295,18 @@ export async function buildServerGraph(
 				...(serverEntry && entryGraph
 					? {
 							sourcemap: 'linked' as const,
-							configModule: namedEntries['eco.config'],
 							reportPackagesOutsideRoot: true,
 							serverGraph: {
 								entryPath: path.resolve(serverEntry.entryPath),
 								appRoot: appConfig.rootDir,
-								configModule: namedEntries['eco.config'],
+								...(serverEntry.serveConfig
+									? {
+											serveConfigSource: createServeConfigSource(
+												createServeConfigData(appConfig, outdir),
+											),
+											configModule: serverEntry.sourceConfig,
+										}
+									: {}),
 								integrations: serverGraphIntegrations(appConfig),
 								entryGraph,
 								routeEntries,
@@ -340,7 +348,7 @@ export async function buildServerGraph(
 			appConfig,
 			buildResult,
 			outdir,
-			[...input.entryPaths, ...Object.values(namedEntries)],
+			[...input.entryPaths, ...(namedEntries.app ? [namedEntries.app] : [])],
 			{ reportedEntries: serverEntry ? [...views, ...ssrScripts] : undefined },
 		),
 		views,
@@ -550,8 +558,8 @@ export async function emitProductionServerModules(options: {
 	errorPageLoaders?: ErrorPageLoaders;
 	outdir?: string;
 	/**
-	 * The server entry and config module. With it the build is the server graph `ecopages start` runs: both are
-	 * entries with fixed names (`app.mjs`, `eco.config.mjs`), and the entry's views become View References.
+	 * The server entry and config. With it the build is the server graph `ecopages start` runs: the entry and the serve
+	 * config are entries with fixed names (`app.mjs`, `eco.serve.mjs`), and the entry's views become View References.
 	 */
 	serverEntry?: ServerGraphEntry;
 }): Promise<ProductionServerModulesManifest> {

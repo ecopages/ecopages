@@ -111,6 +111,11 @@ export interface ServeIntegration<C = EcoPagesElement> {
 	setup?(context: IntegrationRuntimeContext): Promise<void> | void;
 	/** Releases what {@link setup} started, when the app stops or restarts. */
 	teardown?(): Promise<void> | void;
+	/**
+	 * Restores a Page module the build half compiled and recorded (`IntegrationPlugin.serializeCompiledPageModule`), so
+	 * a production start imports it without compiling.
+	 */
+	reviveCompiledPageModule?(contents: string, context: { rootDir: string; filePath: string }): EcoPageFile;
 }
 
 /**
@@ -254,17 +259,13 @@ export abstract class IntegrationPlugin<C = EcoPagesElement> {
 	compilePageModule?(filePath: string, appConfig: EcoPagesAppConfig): EcoPageFile | Promise<EcoPageFile>;
 
 	/**
-	 * Records a {@link compilePageModule} result so production can import it without compiling.
+	 * Records a {@link compilePageModule} result so production can import it without compiling: the serve half
+	 * restores it ({@link ServeIntegration.reviveCompiledPageModule}).
 	 */
 	serializeCompiledPageModule?(
 		module: EcoPageFile,
 		context: { rootDir: string; filePath: string },
 	): { contents: string };
-
-	/**
-	 * Restores a {@link serializeCompiledPageModule} record for production import.
-	 */
-	reviveCompiledPageModule?(contents: string, context: { rootDir: string; filePath: string }): EcoPageFile;
 
 	/**
 	 * Returns this Integration's processed global assets.

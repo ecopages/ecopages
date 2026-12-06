@@ -15,7 +15,6 @@ import {
 	getServerBundleOutputPaths,
 	writeServerBundleDeployManifest,
 } from '../../../build/server-bundle-deploy-manifest.ts';
-import { EMITTED_ECO_CONFIG_FILENAME } from '../../../config/resolve-eco-config-path.ts';
 import { CLIENT_OUTPUT_DIR, resolveEntryFile, SERVER_BUNDLE_FILENAME } from '../../../utils/resolve-entry-file.ts';
 import type { AppRuntime } from '../../../config/assembly/app-runtime.ts';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
@@ -224,7 +223,8 @@ export class ServerStaticBuilder {
 	}
 
 	/**
-	 * Emits the server graph `ecopages start` runs, with the server entry and the config as entries.
+	 * Emits the server graph `ecopages start` runs, with the server entry and the serve config `eco.serve.mjs` as
+	 * entries.
 	 *
 	 * @remarks
 	 * A build launched by the CLI runs from a graph prepared before it (`AppRuntime.serverGraph`), so it emits
@@ -238,7 +238,11 @@ export class ServerStaticBuilder {
 			staticRoutes: dependencies.staticRoutes,
 			errorPageLoaders: dependencies.errorPageLoaders,
 			serverEntry: fileSystem.exists(this.serverEntryPath)
-				? { entryPath: this.serverEntryPath, configPath: this.appConfig.absolutePaths?.config }
+				? {
+						entryPath: this.serverEntryPath,
+						sourceConfig: this.appConfig.absolutePaths?.config,
+						serveConfig: true,
+					}
 				: undefined,
 		});
 		this.serverGraphEmitted = true;
@@ -270,10 +274,8 @@ export class ServerStaticBuilder {
 				`Cannot build the server: entry file "${this.entryFile}" not found in "${this.appConfig.rootDir}".`,
 			);
 		}
-		const emittedConfig = path.join(serverOutdir, EMITTED_ECO_CONFIG_FILENAME);
 		const standalone = preview ? undefined : await writeStandaloneServer(this.appConfig, serverOutdir);
 		writeServerBundleDeployManifest(this.appConfig, path.join(serverOutdir, SERVER_BUNDLE_FILENAME), {
-			emittedConfigModule: fileSystem.exists(emittedConfig) ? EMITTED_ECO_CONFIG_FILENAME : undefined,
 			outputDir: serverOutdir,
 			standalone,
 		});

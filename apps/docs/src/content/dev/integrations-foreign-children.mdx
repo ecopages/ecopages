@@ -41,7 +41,7 @@ An Integration has two halves, in two package entries. The serve half, a `ServeI
 | `staticExport()` | Export-wide work before the first page renders, returning a release. |
 | `serverDom`, `acceptsParams`, `bundlesPageDependencies` | Server DOM installer, whether Pages take Params, and whether core may bundle Page assets. |
 | `ssrScriptPreload` | Which `ssr: true` scripts its custom-element preloader evaluates: `'own'` or `'own-and-foreign'`. The preloader comes from this declaration: a renderer that builds one without it throws. See [Route rendering](/dev/route-rendering#custom-element-ssr-scripts). |
-| `compilePageModule()` with `serializeCompiledPageModule()` / `reviveCompiledPageModule()` | For files that are not JavaScript modules: compile in process, and record the result for production. [HTML Pages](/dev/html-pages) use it. |
+| `compilePageModule()` with `serializeCompiledPageModule()`, and the serve half's `reviveCompiledPageModule()` | For files that are not JavaScript modules: compile in process, record the result for production, and restore it at start from the serve half alone. [HTML Pages](/dev/html-pages) use it. |
 
 Core owns the order of these hooks; the public sequence is in [Plugin lifecycle](/docs/core/plugin-lifecycle). Two rules are not visible there:
 

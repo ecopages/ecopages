@@ -10,11 +10,21 @@ const tsxLoader = import.meta.resolve('tsx/esm');
 const viewReferencePreload = import.meta.resolve('./view-reference-preload.js');
 const viewReferencePreloadPath = path.fromFileUrl(viewReferencePreload);
 
+/** The source of a defined Integration, `name`, that owns `extension` and renders nothing. */
+function integrationSource(name: string, extension: string): string {
+	return [
+		`defineIntegration({ module: 'test:${name}', createServeIntegration: () => defineServeIntegration({`,
+		`name: '${name}', extensions: ['${extension}'], renderer: () => ({}),`,
+		'acceptsParams: true, bundlesPageDependencies: false, integrationDependencies: [] }) })',
+	].join(' ');
+}
+
 /** An app config whose one Integration, `name`, owns `extension`. */
 function appConfigSource(name: string, extension: string): string {
 	return [
-		"import { defineIntegration } from '@ecopages/core/integration';",
-		`const owner = defineIntegration({ name: '${name}', extensions: ['${extension}'], renderer: class {} });`,
+		"import { defineServeIntegration } from '@ecopages/core/integration';",
+		"import { defineIntegration } from '@ecopages/core/integration/build';",
+		`const owner = ${integrationSource(name, extension)};`,
 		'export default { integrations: [owner()] };',
 	].join('\n');
 }
@@ -355,7 +365,8 @@ describe('view-reference preload', () => {
 		'scans a graph that imports a Processor module without writing to the app work folder (%s)',
 		async (runtime) => {
 			const config = [
-				"import { defineIntegration } from '@ecopages/core/integration';",
+				"import { defineServeIntegration } from '@ecopages/core/integration';",
+				"import { defineIntegration } from '@ecopages/core/integration/build';",
 				"import { Processor } from '@ecopages/core/processor';",
 				"import fs from 'node:fs';",
 				"import path from 'node:path';",
@@ -377,7 +388,7 @@ describe('view-reference preload', () => {
 				'\t\t}];',
 				'\t}',
 				'}',
-				"const owner = defineIntegration({ name: 'jsx', extensions: ['.tsx'], renderer: class {} });",
+				`const owner = ${integrationSource('jsx', '.tsx')};`,
 				"export default { integrations: [owner()], processors: [new DataProcessor({ name: 'fixture-data' })] };",
 			].join('\n');
 			const output = (await runTsxEntry(
@@ -418,7 +429,8 @@ describe('view-reference preload', () => {
 				'throw new Error("the view source must not run");\nexport default eco.page({});\n',
 			'node_modules/cond-views/card.js': 'export default {};\n',
 			'eco.config.ts': [
-				"import { defineIntegration } from '@ecopages/core/integration';",
+				"import { defineServeIntegration } from '@ecopages/core/integration';",
+				"import { defineIntegration } from '@ecopages/core/integration/build';",
 				"import { Processor } from '@ecopages/core/processor';",
 				"import fs from 'node:fs';",
 				"import path from 'node:path';",
@@ -437,7 +449,7 @@ describe('view-reference preload', () => {
 				'\t\t} }];',
 				'\t}',
 				'}',
-				"const owner = defineIntegration({ name: 'jsx', extensions: ['.tsx'], renderer: class {} });",
+				`const owner = ${integrationSource('jsx', '.tsx')};`,
 				"const launched = process.argv.includes('--with-views') && Bun.main === path.resolve('entry.ts');",
 				'const integrations = launched ? [owner()] : [];',
 				"export default { integrations, processors: [new DataProcessor({ name: 'fixture-data' })] };",
@@ -482,8 +494,9 @@ describe('view-reference preload', () => {
 				},
 			}),
 			'config/owner.ts': [
-				"import { defineIntegration } from '@ecopages/core/integration';",
-				"export const owner = defineIntegration({ name: 'jsx', extensions: ['.tsx'], renderer: class {} });",
+				"import { defineServeIntegration } from '@ecopages/core/integration';",
+				"import { defineIntegration } from '@ecopages/core/integration/build';",
+				`export const owner = ${integrationSource('jsx', '.tsx')};`,
 			].join('\n'),
 			'eco.config.ts': "import { owner } from '@cfg/owner.ts';\nexport default { integrations: [owner()] };\n",
 			'views/card.tsx': 'throw new Error("the view source must not run");\nexport default eco.page({});\n',
@@ -532,8 +545,9 @@ describe('view-reference preload', () => {
 		const rootDir = writeLinkedApp('entry-view-scan-bun-options-', {
 			'package.json': JSON.stringify({ type: 'module' }),
 			'eco.config.ts': [
-				"import { defineIntegration } from '@ecopages/core/integration';",
-				"const owner = defineIntegration({ name: 'jsx', extensions: ['.tsx'], renderer: class {} });",
+				"import { defineServeIntegration } from '@ecopages/core/integration';",
+				"import { defineIntegration } from '@ecopages/core/integration/build';",
+				`const owner = ${integrationSource('jsx', '.tsx')};`,
 				'export default { integrations: [owner()] };',
 			].join('\n'),
 			'card.tsx': 'throw new Error("the view source must not run");\nexport default eco.page({});\n',

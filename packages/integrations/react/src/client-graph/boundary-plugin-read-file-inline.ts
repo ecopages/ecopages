@@ -1,6 +1,6 @@
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
-import type { DevTransformFileAccess } from '@ecopages/core/integration';
+import type { DevTransformFileAccess } from '@ecopages/core/integration/build';
 
 const READ_FILE_SYNC_PATTERN =
 	/\bfs\.readFileSync\s*\(\s*path\.resolve\s*\(\s*(['"`])([^'"`\n]+)\1\s*\)\s*,\s*['"`]utf-?8['"`]\s*\)/g;

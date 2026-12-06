@@ -13,7 +13,7 @@ import type {
 	EcoBuildOnLoadResult,
 	EcoBuildPlugin,
 	EcoBuildPluginBuilder,
-} from '@ecopages/core/integration';
+} from '@ecopages/core/integration/build';
 import { parseModuleSource } from '@ecopages/core/build';
 import { classifyClientGraphModule } from './module-classification.ts';
 import { transformClientGraphModule } from './boundary-plugin-transform.ts';

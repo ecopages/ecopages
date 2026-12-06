@@ -1,7 +1,8 @@
 import { path } from '@ecopages/file-system/path';
-import { HmrStrategy, HmrStrategyType, type HmrAction } from '@ecopages/core/integration';
-import { isRegisteredDevTransformEntrypoint, isRegisteredScriptEntrypoint } from '@ecopages/core/integration';
-import type { HmrRegisteredEntrypointsContext } from '@ecopages/core/integration';
+import { type HmrAction } from '@ecopages/core/integration';
+import { HmrStrategy, HmrStrategyType } from '@ecopages/core/integration/build';
+import { isRegisteredDevTransformEntrypoint, isRegisteredScriptEntrypoint } from '@ecopages/core/integration/build';
+import type { HmrRegisteredEntrypointsContext } from '@ecopages/core/integration/build';
 import { getEjsxHmrOwnership } from './ecopages-jsx-hmr-ownership.ts';
 
 export type EcopagesJsxHmrStrategyContext = HmrRegisteredEntrypointsContext & {

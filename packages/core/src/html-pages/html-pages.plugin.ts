@@ -3,28 +3,22 @@ import { IntegrationPlugin } from '../plugins/integration-plugin.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { EcoPageFile } from '../types/contracts.ts';
 import { requireBuildRuntime } from '../utils/app-runtime.ts';
-import {
-	HTML_PAGES_INTEGRATION_NAME,
-	reviveHtmlPageModule,
-	serializeHtmlPageModule,
-	type SerializedHtmlPageModule,
-} from './html-page-module.ts';
-import { HtmlPageRenderer } from './html-page-renderer.ts';
+import { reviveHtmlPageModule, serializeHtmlPageModule, type SerializedHtmlPageModule } from './html-page-module.ts';
+import { createServeIntegration } from './serve.ts';
 
 /**
- * Core-owned Integration for `.html` Filesystem Routes.
+ * Core-owned Integration for `.html` Filesystem Routes: the build half of `@ecopages/core/html-pages/serve`.
  *
  * @remarks
  * `finalizeEcoPagesConfig()` appends it after user Integrations unless one of them
- * already owns `.html`, so apps never register it themselves. HTML Pages have no
- * `paths`, so they receive no Params.
+ * already owns `.html`, so apps never register it themselves.
  */
 export class HtmlPagesPlugin extends IntegrationPlugin {
-	renderer = HtmlPageRenderer;
-	override readonly acceptsParams = false;
-
 	constructor() {
-		super({ name: HTML_PAGES_INTEGRATION_NAME, extensions: ['.html'] });
+		super({
+			serve: { module: '@ecopages/core/html-pages/serve', options: {} },
+			serveIntegration: createServeIntegration(),
+		});
 	}
 
 	/**

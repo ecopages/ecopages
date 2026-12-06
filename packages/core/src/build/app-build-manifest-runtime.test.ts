@@ -90,7 +90,7 @@ test('an activation after the browser build resolves global scripts again, as an
 });
 
 test('the global script of an Integration is back in its resolved list when it activates after the build', async () => {
-	const { IntegrationPlugin } = await import('../plugins/integration-plugin.ts');
+	const { testIntegration } = await import('../__fixtures__/test-integration.ts');
 	const { IntegrationRenderer } = await import('../route-renderer/orchestration/integration-renderer.ts');
 	const { AssetProcessingService } = await import('../assets/asset-processing-service/asset-processing.service.ts');
 	class Renderer extends IntegrationRenderer {
@@ -99,12 +99,9 @@ test('the global script of an Integration is back in its resolved list when it a
 			return '';
 		}
 	}
-	class GlobalScriptPlugin extends IntegrationPlugin {
-		renderer = Renderer;
-	}
 	const script = { kind: 'script' as const, content: 'globalThis.x = 1;', inline: true };
 	vi.spyOn(AssetProcessingService.prototype, 'processDependencies').mockResolvedValue([script]);
-	const plugin = new GlobalScriptPlugin({ name: 'global-script', extensions: ['.gs'] });
+	const plugin = testIntegration({ name: 'global-script', extensions: ['.gs'], renderer: Renderer });
 	const appConfig = await finalizeEcoPagesConfig(
 		{ rootDir: '/project', integrations: [plugin] },
 		{ globalScriptResolution: 'browser-build' },

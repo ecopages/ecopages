@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { HtmlTemplateProps } from '@ecopages/core';
 import type { IntegrationRendererRenderOptions } from '@ecopages/core/integration';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
-import type { AssetProcessingService } from '@ecopages/core/integration';
+import type { AssetProcessingService } from '@ecopages/core/integration/build';
 import type { ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { composeLayoutPageTree, assertComposablePage } from '../render/layout-compose.ts';

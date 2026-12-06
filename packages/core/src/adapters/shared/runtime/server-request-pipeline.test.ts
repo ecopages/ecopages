@@ -14,7 +14,7 @@ import { attachDevServerGraph } from '../../../build/server/dev-server-graph.tes
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import type { ApiHandler, ErrorHandler, IHmrManager, StaticRoute } from '../../../types/contracts.ts';
 import { eco } from '../../../eco/eco.ts';
-import { defineIntegration } from '../../../plugins/define-integration.ts';
+import { testIntegration } from '../../../__fixtures__/test-integration.ts';
 import { StringMarkupRenderer } from '../../../route-renderer/orchestration/string-markup-renderer.ts';
 import { RouteRegistry } from '../../../router/server/route-registry.ts';
 import { ServerRequestPipeline } from './server-request-pipeline.ts';
@@ -375,11 +375,12 @@ describe('ServerRequestPipeline endpoint files', () => {
 			return ({ children }: { children?: unknown }) => `<html><body>${String(children ?? '')}</body></html>`;
 		}
 	}
-	const stringIntegration = defineIntegration({
-		name: 'string',
-		extensions: ['.string.ts'],
-		renderer: StringRenderer,
-	});
+	const stringIntegration = () =>
+		testIntegration({
+			name: 'string',
+			extensions: ['.string.ts'],
+			renderer: StringRenderer,
+		});
 
 	async function createEndpointApp(
 		files: Record<string, string>,

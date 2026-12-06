@@ -1,9 +1,9 @@
-import type { EcoBuildPlugin } from '@ecopages/core/integration';
+import type { EcoBuildPlugin } from '@ecopages/core/integration/build';
 import type {
 	DevTransformBundleContributor,
 	DevTransformFileAccess,
 	DevTransformVendorEntries,
-} from '@ecopages/core/integration';
+} from '@ecopages/core/integration/build';
 import type { ReactHmrStrategy } from '../hmr/hmr-strategy.ts';
 
 export type ReactDevTransformContributorOptions = {

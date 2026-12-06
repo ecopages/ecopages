@@ -520,6 +520,19 @@ describe('serve closure of the repository', () => {
 		).toEqual([]);
 	});
 
+	test.each(['react', 'ecopages-jsx', 'mdx', 'lit', 'kitajs'])(
+		'the serve entry of @ecopages/%s loads no build or dev code',
+		async (integration) => {
+			expect(await findServeClosureCrossings([`@ecopages/${integration}/serve`])).toEqual([]);
+		},
+	);
+
+	test('the serve entry of the HTML Pages Integration and the renderer contract load no build or dev code', async () => {
+		expect(
+			await findServeClosureCrossings(['@ecopages/core/html-pages/serve', '@ecopages/core/integration']),
+		).toEqual([]);
+	});
+
 	test('serve finalization reaches neither the build adapter nor the config module scan', async () => {
 		const crossings = await findServeClosureCrossings([
 			'packages/core/src/config/assembly/finalize-serve-config.ts',

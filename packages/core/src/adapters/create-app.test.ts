@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import { eco } from '../eco/eco.ts';
-import { defineIntegration } from '../plugins/define-integration.ts';
+import { testIntegration } from '../__fixtures__/test-integration.ts';
 import { StringMarkupRenderer } from '../route-renderer/orchestration/string-markup-renderer.ts';
 import { ProjectWatcher } from '../watchers/project-watcher.ts';
 import { createApp } from './create-app.ts';
@@ -159,16 +159,16 @@ describe('createApp', () => {
 					`<!DOCTYPE html><html><body>${String(children ?? '')}</body></html>`;
 			}
 		}
-		const firstIntegration = defineIntegration({
+		const firstIntegration = testIntegration({
 			name: 'first-renderer',
 			extensions: ['.first.ts'],
 			renderer: FirstRenderer,
-		})();
-		const secondIntegration = defineIntegration({
+		});
+		const secondIntegration = testIntegration({
 			name: 'second-renderer',
 			extensions: ['.second.ts'],
 			renderer: SecondRenderer,
-		})();
+		});
 		const appConfig = await finalizeEcoPagesConfig({
 			rootDir,
 			integrations: [firstIntegration, secondIntegration],

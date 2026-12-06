@@ -3,7 +3,7 @@ import { buildIslandHostAttributes, eco, type EcoComponent, type HtmlTemplatePro
 import type { ComponentRenderInput, ComponentRenderResult } from '@ecopages/core/integration';
 import { createDeferredIntegrationPlugin, createStringMarkupIntegration, createTestAppConfig } from '@ecopages/testing';
 import { createStringMarkupContractFactories, describeRendererContract } from '@ecopages/testing/renderer-contract';
-import { AssetProcessingService } from '@ecopages/core/integration';
+import { AssetProcessingService } from '@ecopages/core/integration/build';
 import { IntegrationRenderer } from '@ecopages/core/integration';
 import { LitElement, html as litHtml } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';

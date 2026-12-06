@@ -11,6 +11,11 @@ export type CopyStandalonePackagesOptions = {
 	 * the build did.
 	 */
 	pinnedConditions: readonly string[];
+	/**
+	 * The names of the packages `build.standalone.include` lists, copied whole, type declarations and source maps
+	 * included: a package named there may read them at runtime, as `typescript` reads its `lib.*.d.ts`.
+	 */
+	whole?: ReadonlySet<string>;
 };
 
 export type CopiedStandalonePackages = {
@@ -29,7 +34,7 @@ const EDITOR_ONLY_FILE = /\.d\.[cm]?ts$|\.map$/u;
  * @remarks
  * An installed package is copied whole, through {@link fileSystem.cloneFile}, which clones where the file system can,
  * but for its own `node_modules`, since the plan places every dependency, and its type declarations and source maps,
- * which are often as large as its code and which no start loads. A workspace package's own folder ships
+ * which are often as large as its code and which no start loads, unless `build.standalone.include` names it. A workspace package's own folder ships
  * TypeScript, which Node refuses to strip under `node_modules`, so its TypeScript and JSX modules are compiled to
  * JavaScript, as the published packages are: `.ts`, `.tsx` and `.jsx` become `.js`, `.mts` `.mjs` and `.cts` `.cjs`,
  * and every relative specifier and export map target is renamed with them. Its tests and fixtures stay behind. A
@@ -48,7 +53,8 @@ export async function copyStandalonePackages(
 	for (const placement of placements) {
 		const destination = path.join(nodeModules, placement.path);
 		let native = false;
-		for (const relative of listPackageFiles(placement.dir, placement.workspace)) {
+		const keepEditorFiles = options.whole?.has(placement.name) === true;
+		for (const relative of listPackageFiles(placement.dir, placement.workspace, keepEditorFiles)) {
 			const source = path.join(placement.dir, relative);
 			native ||= relative.endsWith('.node');
 			if (placement.workspace && TYPESCRIPT_SOURCE.test(relative)) {
@@ -91,7 +97,7 @@ export async function copyStandalonePackages(
  * is a source folder, not a published package, so its dotfiles and dot-folders stay behind: `.env*` and `.git` would
  * otherwise put secrets and history into `dist/`. An installed package is copied as it was published.
  */
-function listPackageFiles(dir: string, workspace: boolean): string[] {
+function listPackageFiles(dir: string, workspace: boolean, keepEditorFiles: boolean): string[] {
 	const files: string[] = [];
 	const sourceFolder = !dir.split('/').includes('node_modules');
 	const walk = (relativeDir: string) => {
@@ -100,7 +106,7 @@ function listPackageFiles(dir: string, workspace: boolean): string[] {
 			if (entry.name === 'node_modules' || (workspace && isWorkspaceOnly(relative, entry.name))) continue;
 			if (sourceFolder && entry.name.startsWith('.')) continue;
 			if (fileSystem.isDirectory(path.join(dir, relative))) walk(relative);
-			else if (!EDITOR_ONLY_FILE.test(entry.name)) files.push(relative);
+			else if (keepEditorFiles || !EDITOR_ONLY_FILE.test(entry.name)) files.push(relative);
 		}
 	};
 	walk('');

@@ -426,6 +426,28 @@ describe('copyStandalonePackages', () => {
 		]);
 	});
 
+	it('copies a package that build.standalone.include names whole, its type declarations and source maps too', async () => {
+		const installed = write(tempDir(), {
+			'node_modules/typescript/package.json': { name: 'typescript', version: '5.0.0' },
+			'node_modules/typescript/lib/typescript.js': 'export {};',
+			'node_modules/typescript/lib/lib.es5.d.ts': 'interface Array<T> {}',
+			'node_modules/typescript/lib/typescript.js.map': '{}',
+		});
+		const serverDir = tempDir();
+
+		await copyStandalonePackages(
+			[placement(path.join(installed, 'node_modules/typescript'), 'typescript', '5.0.0', 'typescript')],
+			serverDir,
+			{ pinnedConditions: [], whole: new Set(['typescript']) },
+		);
+
+		expect(readdirSync(path.join(serverDir, 'node_modules/typescript/lib')).sort()).toEqual([
+			'lib.es5.d.ts',
+			'typescript.js',
+			'typescript.js.map',
+		]);
+	});
+
 	it('compiles a workspace package to JavaScript that Node loads, renaming its specifiers and export map', async () => {
 		const workspace = write(tempDir(), {
 			'package.json': {

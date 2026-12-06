@@ -38,7 +38,10 @@ export async function writeStandaloneServer(
 		rootDir: appConfig.rootDir,
 		conditionSets: [defaultResolveConditions('node', flags), defaultResolveConditions('bun', flags)],
 	});
-	const copied = await copyStandalonePackages(plan.placements, serverDir, { pinnedConditions });
+	const copied = await copyStandalonePackages(plan.placements, serverDir, {
+		pinnedConditions,
+		whole: new Set(standalone.include),
+	});
 	const renames = new Map<string, string>();
 	for (const { specifier, emittedAs } of imports) if (emittedAs !== specifier) renames.set(emittedAs, specifier);
 	if (renames.size > 0) renameEmittedImports(serverDir, renames);

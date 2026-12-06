@@ -16,7 +16,7 @@ CI runs the full Playwright suite on every pull request and on pushes to `next` 
 
 Each E2E shard uploads its `test-results/` directory as a GitHub Actions artifact named `playwright-traces-shard-<shard>` for seven days. Download the artifact for the failed shard from the workflow run to inspect its Playwright traces and other test results.
 
-For a smaller local run, `pnpm test:e2e:pr` selects the fixture, preview and HMR projects and filters the canonical kitchen-sink and Bun parity projects to `@content`, `@stress`, and `@parity` tests.
+For a smaller local run, `pnpm test:e2e:pr` selects the fixture, preview, HMR and serve-closure projects and filters the canonical kitchen-sink and Bun parity projects to `@content`, `@stress`, and `@parity` tests.
 
 Docs e2e runs separately:
 

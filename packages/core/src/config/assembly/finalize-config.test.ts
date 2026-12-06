@@ -106,8 +106,10 @@ describe('finalizeEcoPagesConfig maxRequestBodySize', () => {
 		expect((await finalize({})).maxRequestBodySize).toBe(10 * 1024 * 1024);
 	});
 
-	test.each([0, -1, Number.NaN])('rejects %s', async (size) => {
-		await expect(finalize({ maxRequestBodySize: size })).rejects.toThrow('Invalid "maxRequestBodySize" option');
+	test.each([0, -1, Number.NaN, '1024', true])('rejects %s', async (size) => {
+		await expect(finalize({ maxRequestBodySize: size as number })).rejects.toThrow(
+			'Invalid "maxRequestBodySize" option',
+		);
 	});
 });
 

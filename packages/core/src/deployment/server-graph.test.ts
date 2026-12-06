@@ -2,7 +2,7 @@ import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { describe, expect, it, vi } from 'vitest';
 import { namesGraphConfig } from '../config/resolve-eco-config-path.ts';
-import { serverGraphAt } from './server-graph.ts';
+import { serverGraphAt, type ServerGraphLocation } from './server-graph.ts';
 
 describe('serverGraphAt', () => {
 	const graphDir = path.resolve('/deploy/app#1/dist/server');
@@ -16,6 +16,14 @@ describe('serverGraphAt', () => {
 			sourceConfig: undefined,
 			sourceConfigAliases: [],
 		});
+	});
+
+	it('asks for a new build when the graph records no working directory, as one from an older core', () => {
+		const location = { url: path.toFileUrl(`${graphDir}/`).href } as ServerGraphLocation;
+
+		expect(() => serverGraphAt(location)).toThrow(
+			`The server graph in ${graphDir} records no build working directory, so an older @ecopages/core built it. Run ecopages build again.`,
+		);
 	});
 
 	it('resolves a source config path from the graph directory, a # in a folder name included', () => {

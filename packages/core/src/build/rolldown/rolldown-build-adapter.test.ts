@@ -22,6 +22,7 @@ import type { BuildOptions } from '../contracts/build-contracts.ts';
 import { resolveRolldownOptions } from './rolldown-adapter-helpers.ts';
 import { createBuildModuleRecords } from './rolldown-plugin-bridge.ts';
 import { RolldownBuildAdapter } from './rolldown-build-adapter.ts';
+import type { ServerGraphPackageImport } from './server-graph-plugins.ts';
 import { attributeComponentIdentity } from '../../plugins/eco-component-meta-plugin.ts';
 import { Processor } from '../../plugins/processor.ts';
 import { createStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
@@ -1327,6 +1328,41 @@ describe('RolldownBuildAdapter', () => {
 		const emitted = result.outputs.map((output) => path.basename(output.path));
 		expect(emitted.some((file) => file.includes('ecopages-fixtures-shell'))).toBe(true);
 		expect(emitted.some((file) => file.includes('ecopages-core'))).toBe(false);
+	});
+
+	test('a server graph build reports a package an app module names in a literal import.meta.resolve', async () => {
+		writeAppPackageJson({ dependencies: { 'browser-script': '1.0.0' } });
+		writeCompiledPackage('browser-script', {});
+		const entrypoint = writeFixture(
+			'app.ts',
+			"export const script: string = import.meta.resolve('browser-script/index.js');\n",
+		);
+		const imports: ServerGraphPackageImport[] = [];
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: { app: entrypoint },
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			root: workDir,
+			writeToDisk: false,
+			serverGraph: {
+				entryPath: entrypoint,
+				appRoot: workDir,
+				cwd: '.',
+				integrations: [],
+				onPackageImport: (packageImport) => imports.push(packageImport),
+			},
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		expect(imports).toContainEqual({
+			specifier: 'browser-script/index.js',
+			importer: path.fromNative(realpathSync(entrypoint)),
+			emittedAs: 'browser-script/index.js',
+		});
 	});
 
 	test('a server graph build emits the View Reference of a linked package view outside the root under the output folder', async () => {

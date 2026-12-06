@@ -121,7 +121,7 @@ function toRuntimePath(relative: string): string {
 /** Renames each relative specifier that names a TypeScript or JSX module to the module the copy compiles it to. */
 function renameRelativeSpecifiers(code: string): string {
 	return code.replace(
-		/(["'`])(\.{1,2}\/[^"'`\n\r]+?)\.(mts|cts|tsx|ts|jsx)\1/gu,
+		/(["'`])(\.{1,2}\/[^"'`\n\r]+?)(?<!\.d)\.(mts|cts|tsx|ts|jsx)\1/gu,
 		(_match, quote: string, specifier: string, extension: string) =>
 			`${quote}${toRuntimePath(`${specifier}.${extension}`)}${quote}`,
 	);
@@ -132,8 +132,11 @@ function renameRelativeSpecifiers(code: string): string {
  * export maps pinned to `pinnedConditions`; `manifest` itself when neither changes anything.
  *
  * @remarks
- * Pinning replaces each conditional object that lists one of `pinnedConditions` by the target of the first one it
- * lists, so the runtime's own conditions no longer choose another target there. `types` targets are left as they are.
+ * The build matched a conditional object's keys in order, `pinnedConditions` among them, so the first of those it
+ * lists matched whatever the earlier keys did not. Pinning turns it into `default`, which a plain run matches the same
+ * way, and drops the keys after it, which the build never reached: `{ "import": "./esm.js", "edge-light":
+ * "./edge.cjs" }` becomes `{ "import": "./esm.js", "default": "./edge.cjs" }`, and an object that lists it first
+ * becomes its target. `types` targets are left as they are.
  */
 function rewriteManifest(
 	manifest: Record<string, unknown>,
@@ -145,9 +148,13 @@ function rewriteManifest(
 		if (typeof value === 'string') return workspace && key !== 'types' ? toRuntimeTarget(value) : value;
 		if (Array.isArray(value)) return value.map((item) => rewrite(item, key));
 		if (value === null || typeof value !== 'object') return value;
-		const entries = Object.entries(value);
-		const pinned = entries.find(([condition]) => pinnedConditions.includes(condition));
-		if (pinned) return rewrite(pinned[1], pinned[0]);
+		let entries = Object.entries(value);
+		const at = entries.findIndex(([condition]) => condition === 'default' || pinnedConditions.includes(condition));
+		if (at >= 0 && entries[at]![0] !== 'default') {
+			const [condition, target] = entries[at]!;
+			if (at === 0) return rewrite(target, condition);
+			entries = [...entries.slice(0, at), ['default', target]];
+		}
 		return Object.fromEntries(entries.map(([condition, target]) => [condition, rewrite(target, condition)]));
 	};
 	const rewritten: Record<string, unknown> = { ...manifest };

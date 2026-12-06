@@ -59,7 +59,11 @@ describe('createApp initialization', () => {
 
 		await expect(
 			createAppFromServerGraph(
-				{ url: path.toFileUrl(path.resolve('/app/dist/server/')).href, sourceConfig: '../../eco.config.ts' },
+				{
+					url: path.toFileUrl(path.resolve('/app/dist/server/')).href,
+					cwd: '../..',
+					sourceConfig: '../../eco.config.ts',
+				},
 				{ userConfig: { rootDir: '/app' } },
 			),
 		).rejects.toThrow(/createApp\(\{ userConfig \}\).*eco\.config\.ts/su);
@@ -73,7 +77,7 @@ describe('createApp initialization', () => {
 		const { createAppFromServerGraph } = await import('./create-app.ts');
 		const rootDir = path.resolve('/app');
 		const graphDir = path.join(rootDir, 'dist/server');
-		const graph = { url: path.toFileUrl(graphDir).href, sourceConfig: '../../eco.config.ts' };
+		const graph = { url: path.toFileUrl(graphDir).href, cwd: '../..', sourceConfig: '../../eco.config.ts' };
 		registerPreparedServerGraphApp(graphDir, { rootDir, distDir: 'dist', workDir: '.eco' } as never);
 
 		try {
@@ -101,7 +105,7 @@ describe('createApp initialization', () => {
 		const { createAppFromServerGraph } = await import('./create-app.ts');
 		const rootDir = path.resolve('/app');
 		const graphDir = path.join(rootDir, '.eco/server-graph/1-dev');
-		const graph = { url: path.toFileUrl(graphDir).href, sourceConfig: '../../../eco.config.ts' };
+		const graph = { url: path.toFileUrl(graphDir).href, cwd: '../../..', sourceConfig: '../../../eco.config.ts' };
 		const prepared = await finalizeEcoPagesConfig({ rootDir });
 		const candidate = await finalizeEcoPagesConfig({ rootDir });
 		requireAppRuntime(prepared).devServerGraph = new DevServerGraph(prepared, {
@@ -133,7 +137,10 @@ describe('createApp initialization', () => {
 		const { createAppFromServerGraph } = await import('./create-app.ts');
 		const rootDir = path.resolve('/app');
 		const appConfig = await finalizeEcoPagesConfig({ rootDir });
-		const location = { url: path.toFileUrl(path.join(rootDir, '.eco/server-graph/unprepared')).href };
+		const location = {
+			url: path.toFileUrl(path.join(rootDir, '.eco/server-graph/unprepared')).href,
+			cwd: '../../..',
+		};
 		const previousArgv = process.argv;
 		vi.stubEnv('NODE_ENV', 'test');
 		process.argv = ['node', 'app.mjs', '--dev'];

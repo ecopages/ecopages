@@ -506,7 +506,7 @@ describe('production server modules', () => {
 			const restoreFileSystem = installFileSystem(recording);
 			try {
 				const appConfig = await loadEcoPagesConfigFromServerGraph(
-					{ url: pathToFileURL(path.join(deployDir, 'dist/server/')).href },
+					{ url: pathToFileURL(path.join(deployDir, 'dist/server/')).href, cwd: '../..' },
 					{ cwd: deployDir },
 				);
 				const app = await createApp({ appConfig });

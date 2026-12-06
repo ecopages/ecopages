@@ -3,10 +3,11 @@ import { parseEnv } from 'node:util';
 import { fileSystem } from '@ecopages/file-system';
 import {
 	resolveEcoConfigPath,
-	resolveEmittedEcoConfigPath,
+	resolveProductionEmittedConfig,
 	resolveProductionServerEntry,
 	resolveProductionDistDir,
 	assertProductionConfigIdentity,
+	assertProductionPlatform,
 	ECOPAGES_DEV_WATCH_ENV,
 	getDevEnvFileNames,
 	getEcopagesEnv,
@@ -129,7 +130,13 @@ const LAUNCH_PLAN_MODES = new Set(['preview', 'start', 'types']);
  * In `start` mode, the server bundle of one build output directory is used
  * directly: `options.distDir` names it, otherwise the only directory below the
  * working directory that holds `server/manifest.json`. A missing or ambiguous
- * bundle throws an error that says how to fix it.
+ * bundle throws an error that says how to fix it. The entry it spawns and the
+ * emitted config it pins are the ones the bundle's manifest names, each checked
+ * to lie in the bundle before anything runs (`ProductionBundle`, which the
+ * graph's config loader and the completeness check share). A standalone build whose
+ * native packages target another platform fails here, before the runtime loads one.
+ * Bun runs the entry with `--no-install`, so a package missing from the build fails
+ * instead of being installed from the registry at another version.
  *
  * `preview --serve-only` and `types` run the source entry file through tsx on Node, or as `bun run`, with the same
  * forwarded arguments. `build`, `dev` and `preview` launch from the server graph ({@link createServerGraphLaunchPlan});
@@ -164,7 +171,7 @@ export async function createLaunchPlan(args, options, entryFile, launchMode = 's
 				`Production server entry not found in ${path.relative(path.cwd(), distDir) || '.'}. Run \`ecopages build\` again.`,
 			);
 		}
-		const emittedConfig = resolveEmittedEcoConfigPath(path.cwd(), distDir);
+		const emittedConfig = resolveProductionEmittedConfig(path.cwd(), distDir);
 		const explicitConfig = resolvedOptions.configFile || getEcopagesEnv('ECOPAGES_CONFIG_FILE');
 		const runtimeConfigFile =
 			emittedConfig ??
@@ -174,6 +181,7 @@ export async function createLaunchPlan(args, options, entryFile, launchMode = 's
 		assertProductionConfigIdentity(path.cwd(), runtimeConfigFile, {
 			distDir,
 		});
+		assertProductionPlatform(path.cwd(), distDir);
 		if (!explicitConfig && runtimeConfigFile) {
 			envOverrides.ECOPAGES_CONFIG_FILE = runtimeConfigFile;
 			env.ECOPAGES_CONFIG_FILE = runtimeConfigFile;
@@ -191,7 +199,7 @@ export async function createLaunchPlan(args, options, entryFile, launchMode = 's
 		return {
 			runtime,
 			command: 'bun',
-			commandArgs: ['run', distServerApp, ...args],
+			commandArgs: ['run', '--no-install', distServerApp, ...args],
 			envOverrides,
 			env,
 		};

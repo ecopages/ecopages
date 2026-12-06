@@ -1,3 +1,4 @@
+import type { ServerGraph } from '../deployment/server-graph.ts';
 import type { EcoBuildPlugin } from '../build/contracts/build-types.ts';
 import type { AnyIntegrationPlugin } from '../plugins/integration-plugin.ts';
 import type { AnyProcessor } from '../plugins/processor.ts';
@@ -241,6 +242,20 @@ export type EcoPagesUserConfig = {
 	 * Development toolbar configuration and toggle options.
 	 */
 	devToolbar?: EcoPagesAppConfig['devToolbar'];
+
+	/** How `ecopages build` packages the server. */
+	build?: {
+		/**
+		 * Whether a build that writes `<distDir>/server/` copies every package the server imports into
+		 * `<distDir>/server/node_modules/`, so `<distDir>` alone runs with `node` or `bun`, with no install beside it.
+		 * `false` keeps the server importing packages from the `node_modules` the app installs, which must then be
+		 * deployed with `<distDir>`. `include` names packages to copy, with their dependencies, that no import names
+		 * literally, such as one another package loads by a computed name.
+		 *
+		 * @default {}
+		 */
+		standalone?: false | { include?: readonly string[] };
+	};
 };
 
 /** Produces fresh plugin instances when one config module creates multiple apps in a process. */
@@ -285,13 +300,15 @@ export type FinalizeEcoPagesConfigOptions = {
 	 */
 	source?: ConfigModuleSource;
 	/**
-	 * The directory of the emitted server graph a production start runs, whose config `configFilePath` names.
+	 * The emitted server graph a production start runs, whose config `configFilePath` names.
 	 *
 	 * @remarks
 	 * The app then runs only what that graph's build emitted, so its Html and error-page templates are the ones the
-	 * build recorded there, and finalization reads no source file to choose them.
+	 * build recorded there, and finalization reads no source file to choose them. The graph's bundle owns the layout:
+	 * `rootDir` resolves against the build's working directory in the graph's frame (`ServerGraph.cwd`), and the output
+	 * directory is the folder that holds the graph, whatever `distDir` the config names and whatever links lead to it.
 	 */
-	serverGraphDir?: string;
+	serverGraph?: ServerGraph;
 };
 
 /** The source config a config module was built from, and the files that build read. */

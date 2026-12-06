@@ -298,7 +298,7 @@ describe('launch-plan', () => {
 			}
 		});
 
-		it('uses the bundled server entry in production for Bun', async () => {
+		it('runs the bundled server entry in production on Bun, never installing a missing package', async () => {
 			const tempDir = setupBundleFixture();
 			const realTempDir = path.fromNative(fs.realpathSync(tempDir));
 			try {
@@ -316,6 +316,7 @@ describe('launch-plan', () => {
 				expect(plan.command).toBe('bun');
 				expect(plan.commandArgs).toEqual([
 					'run',
+					'--no-install',
 					path.join(realTempDir, 'dist', SERVER_BUNDLE_DIR, SERVER_BUNDLE_FILENAME),
 				]);
 			} finally {
@@ -338,6 +339,83 @@ describe('launch-plan', () => {
 		function startPlan(options: Record<string, unknown> = {}) {
 			return createLaunchPlan([], { runtime: 'node', nodeEnv: 'production', ...options }, 'app.ts', 'start');
 		}
+
+		it('refuses an entry the manifest names outside the bundle, before it plans a spawn', async () => {
+			const tempDir = setupBundleFixture();
+			try {
+				writeBundle(tempDir, 'dist', { serverEntry: '../../outside.mjs' });
+				fs.writeFileSync(path.join(tempDir, 'outside.mjs'), 'export {};');
+
+				await expect(startPlan()).rejects.toThrow(
+					/dist\/server\/manifest\.json lists outside\.mjs, which is outside dist\./,
+				);
+			} finally {
+				process.chdir(originalCwd);
+				fs.rmSync(tempDir, { recursive: true, force: true });
+			}
+		});
+
+		it('refuses an entry that links out of the bundle, before it plans a spawn', async () => {
+			const tempDir = setupBundleFixture();
+			try {
+				writeBundle(tempDir, 'dist');
+				const entry = path.join(tempDir, 'dist', SERVER_BUNDLE_DIR, SERVER_BUNDLE_FILENAME);
+				fs.rmSync(entry);
+				fs.writeFileSync(path.join(tempDir, 'outside.mjs'), 'export {};');
+				fs.symlinkSync('../../outside.mjs', entry);
+
+				await expect(startPlan()).rejects.toThrow(/server entry dist\/server\/app\.mjs links outside dist\./);
+			} finally {
+				process.chdir(originalCwd);
+				fs.rmSync(tempDir, { recursive: true, force: true });
+			}
+		});
+
+		it('refuses an emitted config that links out of the bundle, before it pins it', async () => {
+			const tempDir = setupBundleFixture();
+			try {
+				writeBundle(tempDir, 'dist', { emittedConfigModule: 'eco.config.mjs' });
+				fs.writeFileSync(path.join(tempDir, 'outside.mjs'), 'export default {};');
+				fs.symlinkSync('../../outside.mjs', path.join(tempDir, 'dist', SERVER_BUNDLE_DIR, 'eco.config.mjs'));
+
+				await expect(startPlan()).rejects.toThrow(
+					/emitted config dist\/server\/eco\.config\.mjs links outside dist\./,
+				);
+			} finally {
+				process.chdir(originalCwd);
+				fs.rmSync(tempDir, { recursive: true, force: true });
+			}
+		});
+
+		it('refuses, before it plans a spawn, a standalone build whose native package targets another platform', async () => {
+			const tempDir = setupBundleFixture();
+			try {
+				const other = process.platform === 'linux' ? 'darwin' : 'linux';
+				writeBundle(tempDir, 'dist', {
+					standalone: {
+						packages: [
+							{
+								name: 'native-pkg',
+								version: '1.0.0',
+								path: 'native-pkg',
+								native: { platform: other, arch: 'x64' },
+							},
+						],
+						keys: {},
+					},
+				});
+
+				await expect(startPlan()).rejects.toThrow(
+					new RegExp(
+						`dist was built on ${other}-x64 and cannot run on ${process.platform}-${process.arch}.*: native-pkg@1\\.0\\.0 holds a native addon for ${other}-x64`,
+						'u',
+					),
+				);
+			} finally {
+				process.chdir(originalCwd);
+				fs.rmSync(tempDir, { recursive: true, force: true });
+			}
+		});
 
 		it('starts the bundle built into a custom distDir when no dist directory exists', async () => {
 			const tempDir = setupBundleFixture();

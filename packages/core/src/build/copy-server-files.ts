@@ -4,11 +4,8 @@ import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { PRODUCTION_ASSET_LEDGER_FILENAME } from './production-asset-ledger.ts';
 import { PRODUCTION_ROUTES_FILENAME } from './production-route-list.ts';
 import { FIXED_SERVER_GRAPH_ENTRY_FILES } from './rolldown/server-graph-plugins.ts';
-import {
-	getServerBundleOutputPaths,
-	SERVER_BUNDLE_MANIFEST_FILENAME,
-	SERVER_BUNDLE_PACKAGE_FILENAME,
-} from './server-bundle-deploy-manifest.ts';
+import { getServerBundleOutputPaths, SERVER_BUNDLE_PACKAGE_FILENAME } from './server-bundle-deploy-manifest.ts';
+import { SERVER_BUNDLE_MANIFEST_FILENAME } from '../deployment/production-bundle.ts';
 import { SERVER_MODULES_MANIFEST_FILENAME } from './server/server-modules-manifest.ts';
 
 /**

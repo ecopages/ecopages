@@ -40,6 +40,24 @@ test('NodeFileSystem.glob uses native Node glob semantics with ignore support', 
 	}
 });
 
+test('NodeFileSystem.cloneFile writes the content a link leads to as a regular file, never a link', () => {
+	const rootDir = path.fromNative(fs.mkdtempSync(path.join(tmpdir(), 'eco-node-fs-clone-')));
+	const fileSystem = new NodeFileSystem();
+	try {
+		fs.writeFileSync(path.join(rootDir, 'target.js'), 'export const target = 1;\n');
+		fs.symlinkSync('target.js', path.join(rootDir, 'link.js'));
+
+		fileSystem.cloneFile(path.join(rootDir, 'link.js'), path.join(rootDir, 'copy.js'));
+
+		expect(fs.lstatSync(path.join(rootDir, 'copy.js')).isSymbolicLink()).toBe(false);
+		expect(fs.readFileSync(path.join(rootDir, 'copy.js'), 'utf8')).toBe('export const target = 1;\n');
+		fs.writeFileSync(path.join(rootDir, 'copy.js'), 'changed');
+		expect(fs.readFileSync(path.join(rootDir, 'target.js'), 'utf8')).toBe('export const target = 1;\n');
+	} finally {
+		fs.rmSync(rootDir, { recursive: true, force: true });
+	}
+});
+
 test('NodeFileSystem.glob follows directory links when asked, naming files by the path through the link', async () => {
 	const rootDir = path.fromNative(fs.mkdtempSync(path.join(tmpdir(), 'eco-node-fs-glob-links-')));
 	const fileSystem = new NodeFileSystem();

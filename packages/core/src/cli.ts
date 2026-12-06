@@ -16,14 +16,12 @@ export {
 } from './dev/development-restart.ts';
 export { ENTRY_COMMAND_FLAGS, getEntryCommandFlagNames } from './utils/entry-command-flags.ts';
 export { getEcopagesEnv, isEcopagesEnvEnabled } from './env.ts';
-export {
-	EMITTED_ECO_CONFIG_FILENAME,
-	resolveEcoConfigPath,
-	resolveEmittedEcoConfigPath,
-} from './config/resolve-eco-config-path.ts';
+export { EMITTED_ECO_CONFIG_FILENAME, resolveEcoConfigPath } from './config/resolve-eco-config-path.ts';
 export {
 	assertProductionConfigIdentity,
+	assertProductionPlatform,
 	resolveProductionDistDir,
+	resolveProductionEmittedConfig,
 	resolveProductionServerEntry,
 } from './build/server-bundle-deploy-manifest.ts';
 export { SERVER_BUNDLE_FILENAME } from './utils/resolve-entry-file.ts';

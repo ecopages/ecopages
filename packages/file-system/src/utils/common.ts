@@ -4,6 +4,8 @@
  */
 
 import {
+	constants,
+	copyFileSync,
 	cpSync,
 	type Dirent,
 	existsSync,
@@ -149,6 +151,10 @@ export abstract class BaseFileSystem {
 	 */
 	copyFile(source: string, destination: string): void {
 		cpSync(source, destination);
+	}
+
+	cloneFile(source: string, destination: string): void {
+		copyFileSync(source, destination, constants.COPYFILE_FICLONE);
 	}
 
 	/**

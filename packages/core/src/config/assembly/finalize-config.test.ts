@@ -466,7 +466,10 @@ describe('finalizeEcoPagesConfig', () => {
 					distDir: '/build-machine/app/dist',
 					integrations: [createMockIntegration('kitajs', ['.kita.tsx'])],
 				},
-				{ configFilePath: path.join(serverDir, 'eco.config.mjs'), serverGraphDir: serverDir },
+				{
+					configFilePath: path.join(serverDir, 'eco.config.mjs'),
+					serverGraph: { dir: serverDir, cwd: rootDir },
+				},
 			);
 
 			expect(config.absolutePaths.htmlTemplatePath).toBe(path.join(rootDir, 'src/includes/html.kita.tsx'));
@@ -494,7 +497,10 @@ describe('finalizeEcoPagesConfig', () => {
 
 			const config = await finalizeEcoPagesConfig(
 				{ rootDir, integrations: [createMockIntegration('kitajs', ['.kita.tsx'])] },
-				{ configFilePath: path.join(serverDir, 'eco.config.mjs'), serverGraphDir: serverDir },
+				{
+					configFilePath: path.join(serverDir, 'eco.config.mjs'),
+					serverGraph: { dir: serverDir, cwd: rootDir },
+				},
 			);
 
 			expect(config.absolutePaths.error404TemplatePath).toBe(path.join(rootDir, 'src/pages/404.kita.tsx'));

@@ -46,6 +46,11 @@ export type ServerGraphBuildOptions = {
 	scanEntryGraph?: (file: string) => void;
 	appRoot: string;
 	/**
+	 * The build's working directory, relative to the graph's directory (`ServerGraph.cwd`), which the graph records so
+	 * a start resolves a relative `configFile` and `rootDir` as the build did, wherever the graph runs.
+	 */
+	cwd: string;
+	/**
 	 * The source config the graph is built from, relative to the graph's directory, which the graph records so a
 	 * `createApp({ configFile })` naming another file fails instead of being ignored.
 	 */
@@ -72,6 +77,24 @@ export type ServerGraphBuildOptions = {
 	 * build cannot tell these from the build output.
 	 */
 	onSsrScriptEntry?: (file: string) => void;
+	/**
+	 * Called with each import of an installed package the graph leaves for the runtime to load, so a standalone build
+	 * can copy the package into the graph's `node_modules` and point the import there ({@link ServerGraphPackageImport}).
+	 */
+	onPackageImport?: (packageImport: ServerGraphPackageImport) => void;
+};
+
+/** An import of an installed package that a server graph module leaves for the runtime to load. */
+export type ServerGraphPackageImport = {
+	/** The specifier the source module wrote, such as `react/jsx-runtime`. */
+	specifier: string;
+	/** The module the import is in; `undefined` for an import the build resolves from the app root. */
+	importer: string | undefined;
+	/**
+	 * The id the emitted module imports: `specifier` itself, or, for a package the app does not declare, a path to the
+	 * installed file, relative to the graph's folder, that resolves where the app's `node_modules` does not reach.
+	 */
+	emittedAs: string;
 };
 
 const VIEW_REFERENCE_PREFIX = '\0ecopages:view-ref:';
@@ -390,6 +413,7 @@ function createEntryGraphCollectorPlugin(collect: (file: string) => void): Rolld
  * process, each read their own graph from the module that created them, with no launcher or process state.
  */
 function createServerGraphBindingPlugin(options: ServerGraphBuildOptions): RolldownPlugin {
+	const cwd = `, cwd: ${JSON.stringify(options.cwd)}`;
 	const sourceConfig =
 		options.sourceConfig === undefined ? '' : `, sourceConfig: ${JSON.stringify(options.sourceConfig)}`;
 	const aliases = options.sourceConfigAliases?.length
@@ -402,7 +426,7 @@ function createServerGraphBindingPlugin(options: ServerGraphBuildOptions): Rolld
 		return [
 			`import { ${bound} } from ${JSON.stringify(specifier)};`,
 			`export * from ${JSON.stringify(specifier)};`,
-			`const graph = { url: ${GRAPH_ROOT_URL_PLACEHOLDER}${sourceConfig}${aliases} };`,
+			`const graph = { url: ${GRAPH_ROOT_URL_PLACEHOLDER}${cwd}${sourceConfig}${aliases} };`,
 			`export function ${exported}(options) {`,
 			`\treturn ${bound}(graph, options);`,
 			'}',
@@ -582,6 +606,40 @@ function createReuseModulesPlugin(
 	};
 }
 
+const PRODUCTION_MODE_MODULE = '\0ecopages:server-graph-production-mode';
+
+/**
+ * Makes the server entry's first import set `NODE_ENV` to `production` when the environment leaves it unset.
+ *
+ * @remarks
+ * The graph runs only in production: `ecopages build`, `preview` and `start` run it, and so does a plain
+ * `node dist/server/app.mjs`. `createApp()` sets `NODE_ENV` when it is called, after the modules the entry imports
+ * have run, and a package such as React picks its build from `NODE_ENV` as it is imported. ES modules run their
+ * imports in order before their own code, so a first import is the one place that runs before every other module of
+ * the graph. A value the environment sets is kept.
+ */
+function createProductionModePlugin(options: ServerGraphBuildOptions): RolldownPlugin {
+	const entryPath = realpathOf(options.entryPath);
+	return {
+		name: 'ecopages-server-graph-production-mode',
+		resolveId: {
+			filter: { id: /^\0ecopages:server-graph-production-mode$/u },
+			handler: (source) => source,
+		},
+		load: {
+			filter: { id: /^\0ecopages:server-graph-production-mode$/u },
+			handler: () => ({ code: "process.env.NODE_ENV ??= 'production';\n", moduleSideEffects: true }),
+		},
+		transform(code, id) {
+			if (id.startsWith('\0') || /[?#]/u.test(id)) return null;
+			const file = fromRolldownModuleId(id);
+			if (path.basename(file) !== path.basename(entryPath) || realpathOf(file) !== entryPath) return null;
+			const source = new MagicString(code).prepend(`import ${JSON.stringify(PRODUCTION_MODE_MODULE)};\n`);
+			return { code: source.toString(), map: source.generateMap({ hires: true }) };
+		},
+	};
+}
+
 /** The plugins that make one build the server graph. */
 export function createServerGraphPlugins(options: ServerGraphBuildOptions): RolldownPlugin[] {
 	if (options.scanEntryGraph) {
@@ -589,6 +647,7 @@ export function createServerGraphPlugins(options: ServerGraphBuildOptions): Roll
 	}
 	return [
 		...(options.reuseModules ? [createReuseModulesPlugin(options.reuseModules, options.onReusedModule)] : []),
+		createProductionModePlugin(options),
 		createOneCorePlugin(options),
 		createViewReferencePlugin(options),
 		createServerGraphBindingPlugin(options),

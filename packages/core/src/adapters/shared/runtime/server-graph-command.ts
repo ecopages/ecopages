@@ -14,10 +14,8 @@ import { createBuildAdapter, setupAppRuntimePlugins } from '../../../build/build
 import { emitProductionServerModules, scanServerEntryViews } from '../../../build/cache/pages-unified-graph-build.ts';
 import { writeProductionRouteList } from '../../../build/production-route-list.ts';
 import { copyDeclaredServerFiles } from '../../../build/copy-server-files.ts';
-import {
-	getServerBundleOutputPaths,
-	SERVER_BUNDLE_MANIFEST_FILENAME,
-} from '../../../build/server-bundle-deploy-manifest.ts';
+import { getServerBundleOutputPaths } from '../../../build/server-bundle-deploy-manifest.ts';
+import { SERVER_BUNDLE_MANIFEST_FILENAME } from '../../../deployment/production-bundle.ts';
 import { SERVER_MODULES_MANIFEST_FILENAME } from '../../../build/server/server-modules-manifest.ts';
 import { assertBuildSucceeded } from '../../../build/build-log.ts';
 import { collectBuildEntryInputPaths, getBuildEntryOutput } from '../../../build/build-graph.ts';
@@ -277,7 +275,7 @@ export async function prepareServerGraphEntry(entryPath: string): Promise<void> 
 	prepareExportDirectory(appConfig);
 	lease.serverDir = serverDir;
 	const runtime = requireAppRuntime(appConfig);
-	runtime.serverGraph = { dir: serverDir, buildId: lease.buildId, sourceConfig };
+	runtime.serverGraph = { dir: serverDir, cwd: path.cwd(), buildId: lease.buildId, sourceConfig };
 	await setupAppRuntimePlugins({ appConfig });
 	runtime.exportPrepared = true;
 	const router = new RouteRegistry({
@@ -371,7 +369,7 @@ export async function prepareDevServerGraphEntry(entryPath: string): Promise<voi
 	graphDir = path.join(graphRoot, `${process.pid}-${randomUUID()}`);
 	fileSystem.ensureDir(graphDir);
 	const runtime = requireAppRuntime(appConfig);
-	runtime.serverGraph = { dir: graphDir, sourceConfig };
+	runtime.serverGraph = { dir: graphDir, cwd: path.cwd(), sourceConfig };
 	await setupAppRuntimePlugins({ appConfig });
 	const graph = new DevServerGraph(appConfig, {
 		outdir: graphDir,

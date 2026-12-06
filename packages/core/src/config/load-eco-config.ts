@@ -6,6 +6,7 @@ import {
 	assertServerGraphDirectories,
 	peekPreparedServerGraphApp,
 	serverGraphAt,
+	serverGraphBundleDir,
 	type ServerGraph,
 	type ServerGraphLocation,
 } from '../deployment/server-graph.ts';
@@ -157,11 +158,29 @@ async function loadEcoPagesConfigWithBundleDir(
 		: resolveEcoConfigPath({ ...options, cwd });
 	const exported = await loadConfigModule(configFilePath);
 	const userConfig = materializeUserConfig(exported, configFilePath);
-	return await finalizeEcoPagesConfig(options.directories ? { ...userConfig, ...options.directories } : userConfig, {
-		configFilePath,
-		cwd,
-		globalScriptResolution: options.globalScriptResolution,
-		source: options.source,
-		serverGraphDir: graph?.dir,
-	});
+	const appConfig = await finalizeEcoPagesConfig(
+		options.directories ? { ...userConfig, ...options.directories } : userConfig,
+		{
+			configFilePath,
+			cwd,
+			globalScriptResolution: options.globalScriptResolution,
+			source: options.source,
+			serverGraph: graph,
+		},
+	);
+	if (graph && options.directories) assertBundleDistDir(appConfig, options.directories.distDir, graph);
+	return appConfig;
+}
+
+/**
+ * Fails when `loadEcoPagesConfig({ directories })` names another output directory than the bundle of the graph a start
+ * runs: the bundle owns its layout, so the app serves the output it was built into.
+ */
+function assertBundleDistDir(appConfig: EcoPagesAppConfig, distDir: string, graph: ServerGraph): void {
+	const bundle = serverGraphBundleDir(graph);
+	const requested = path.resolve(appConfig.rootDir, distDir);
+	if (requested === bundle) return;
+	throw new Error(
+		`loadEcoPagesConfig({ directories }) sets distDir to ${requested}, but the server graph in ${graph.dir} runs from its own build output ${bundle}. A start serves the output the graph was built into: pass that folder, or no distDir.`,
+	);
 }

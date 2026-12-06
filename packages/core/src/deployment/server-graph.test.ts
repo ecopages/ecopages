@@ -8,14 +8,20 @@ describe('serverGraphAt', () => {
 	const graphDir = path.resolve('/deploy/app#1/dist/server');
 
 	it('names the graph directory of its URL with forward slashes and no trailing separator', () => {
-		const graph = serverGraphAt({ url: path.toFileUrl(`${graphDir}/`).href });
+		const graph = serverGraphAt({ url: path.toFileUrl(`${graphDir}/`).href, cwd: '../..' });
 
-		expect(graph).toEqual({ dir: graphDir, sourceConfig: undefined, sourceConfigAliases: [] });
+		expect(graph).toEqual({
+			dir: graphDir,
+			cwd: path.resolve('/deploy/app#1'),
+			sourceConfig: undefined,
+			sourceConfigAliases: [],
+		});
 	});
 
 	it('resolves a source config path from the graph directory, a # in a folder name included', () => {
 		const graph = serverGraphAt({
 			url: path.toFileUrl(`${graphDir}/`).href,
+			cwd: '../..',
 			sourceConfig: '../../config#staging/site.config.ts',
 		});
 
@@ -25,30 +31,31 @@ describe('serverGraphAt', () => {
 	it('keeps a source config that has no relative form, such as one on another Windows drive', () => {
 		const sourceConfig = path.resolve('/elsewhere/eco.config.ts');
 
-		expect(serverGraphAt({ url: path.toFileUrl(graphDir).href, sourceConfig }).sourceConfig).toBe(sourceConfig);
+		expect(serverGraphAt({ url: path.toFileUrl(graphDir).href, cwd: '../..', sourceConfig }).sourceConfig).toBe(
+			sourceConfig,
+		);
 	});
 });
 
 describe('namesGraphConfig', () => {
 	const graph = serverGraphAt({
 		url: path.toFileUrl(path.resolve('/deploy/app/dist/server')).href,
+		cwd: '../..',
 		sourceConfig: '../../config/eco.ts',
 		sourceConfigAliases: ['../../src/eco.config.ts'],
 	});
 
 	it('names the graph config, its source config and every recorded path of it, reading no file', () => {
 		const reads = (['exists', 'realpath', 'readFileSync'] as const).map((method) => vi.spyOn(fileSystem, method));
-		const cwd = path.resolve('/deploy/app');
-
 		expect(
 			['dist/server/eco.config.mjs', 'config/eco.ts', 'src/eco.config.ts'].map((named) =>
-				namesGraphConfig(named, cwd, graph),
+				namesGraphConfig(named, graph),
 			),
 		).toEqual([true, true, true]);
 		expect(reads.flatMap((spy) => spy.mock.calls)).toEqual([]);
 	});
 
 	it('compares a path no record names with the source config by real path', () => {
-		expect(namesGraphConfig('eco.config.ts', path.resolve('/deploy/app'), graph)).toBe(false);
+		expect(namesGraphConfig('eco.config.ts', graph)).toBe(false);
 	});
 });

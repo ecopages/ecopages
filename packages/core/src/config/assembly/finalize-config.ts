@@ -26,6 +26,7 @@ import { readProductionServerTemplates, type RecordedTemplate } from '../../buil
 import { findStylesheetProcessor } from '../../plugins/stylesheet-kinds.ts';
 import { CLIENT_OUTPUT_DIR, SERVER_BUNDLE_DIR } from '../../utils/resolve-entry-file.ts';
 import { DEFAULT_PAGES_DIR } from '../../router/server/pages-dir.ts';
+import { serverGraphBundleDir } from '../../deployment/server-graph.ts';
 
 const finalizedPluginInstances = new WeakSet<object>();
 
@@ -357,6 +358,58 @@ function assertMaxRequestBodySize(size: number | undefined): void {
 	);
 }
 
+/** @throws When the config's header rules, body size limit, allowed hosts or CSRF options are malformed. */
+function assertRequestOptions(userConfig: EcoPagesUserConfig): void {
+	if (userConfig.headers !== undefined) assertResponseHeaderRules(userConfig.headers);
+	assertMaxRequestBodySize(userConfig.maxRequestBodySize);
+	assertAllowedHosts(userConfig.allowedHosts);
+	assertCsrfConfig(userConfig.csrf);
+}
+
+/** @throws When `standalone` is neither `false` nor an object whose `include` lists package names. */
+function resolveStandalone(
+	standalone: NonNullable<EcoPagesUserConfig['build']>['standalone'],
+): EcoPagesAppConfig['build']['standalone'] {
+	if (standalone === false) return false;
+	const include = standalone?.include ?? [];
+	if (
+		(standalone !== undefined && (typeof standalone !== 'object' || standalone === null)) ||
+		!Array.isArray(include) ||
+		include.some((name) => typeof name !== 'string' || name === '')
+	) {
+		throw new Error('build.standalone must be false or { include?: string[] } naming packages.');
+	}
+	return { include: [...include] };
+}
+
+/**
+ * @remarks
+ * A config a server graph runs takes its layout from the graph's bundle: relative paths resolve against the build's
+ * working directory in the graph's frame, and the output directory is the folder that holds the graph. Any other
+ * config resolves against the given working directory.
+ */
+function resolveAppLayout(
+	userConfig: EcoPagesUserConfig,
+	options: FinalizeEcoPagesConfigOptions,
+): { rootDir: string; directories: ReturnType<typeof resolveDirectories>; configFilePath: string } {
+	const { serverGraph } = options;
+	const cwd = serverGraph?.cwd ?? options.cwd ?? path.cwd();
+	const directories = resolveDirectories(userConfig);
+	const rootDir = resolveUserConfigRootDir(userConfig.rootDir, cwd);
+	const configFilePath = options.configFilePath
+		? path.resolve(cwd, options.configFilePath)
+		: path.join(rootDir, DEFAULT_ECO_CONFIG_FILENAME);
+	if (serverGraph) {
+		directories.distDir = path.relative(rootDir, serverGraphBundleDir(serverGraph)) || '.';
+		return { rootDir, directories, configFilePath };
+	}
+	return {
+		rootDir: resolveEmittedConfigRootDir(rootDir, configFilePath, directories.distDir, cwd),
+		directories,
+		configFilePath,
+	};
+}
+
 /**
  * Turns an `eco.config.ts` user config into the app config that every runtime path consumes.
  *
@@ -395,17 +448,9 @@ export async function finalizeEcoPagesConfig(
 	for (const plugin of pluginInstances) finalizedPluginInstances.add(plugin);
 
 	try {
-		const cwd = options.cwd ?? path.cwd();
-		const directories = resolveDirectories(userConfig);
-		let rootDir = resolveUserConfigRootDir(userConfig.rootDir, cwd);
-		const configFilePath = options.configFilePath
-			? path.resolve(cwd, options.configFilePath)
-			: path.join(rootDir, DEFAULT_ECO_CONFIG_FILENAME);
-		rootDir = resolveEmittedConfigRootDir(rootDir, configFilePath, directories.distDir, cwd);
-		if (userConfig.headers !== undefined) assertResponseHeaderRules(userConfig.headers);
-		assertMaxRequestBodySize(userConfig.maxRequestBodySize);
-		assertAllowedHosts(userConfig.allowedHosts);
-		assertCsrfConfig(userConfig.csrf);
+		const { serverGraph } = options;
+		const { rootDir, directories, configFilePath } = resolveAppLayout(userConfig, options);
+		assertRequestOptions(userConfig);
 		const integrations = withHtmlPagesIntegration(userConfig.integrations ?? []);
 		const partialConfig: Omit<EcoPagesAppConfig, 'absolutePaths'> = {
 			baseUrl: resolveBaseUrl(userConfig.baseUrl),
@@ -432,6 +477,7 @@ export async function finalizeEcoPagesConfig(
 			maxRequestBodySize: userConfig.maxRequestBodySize ?? DEFAULT_MAX_REQUEST_BODY_SIZE,
 			cache: userConfig.cache,
 			devToolbar: userConfig.devToolbar,
+			build: { standalone: resolveStandalone(userConfig.build?.standalone) },
 		};
 		findStylesheetProcessor(partialConfig.processors.values());
 		const config: EcoPagesAppConfig = {
@@ -445,10 +491,10 @@ export async function finalizeEcoPagesConfig(
 					rootDir,
 					partialConfig.distDir,
 					options.source,
-					options.serverGraphDir,
+					serverGraph?.dir,
 				),
 				options.source,
-				options.serverGraphDir,
+				serverGraph?.dir,
 			),
 		};
 

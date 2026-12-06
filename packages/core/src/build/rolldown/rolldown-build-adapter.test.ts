@@ -506,6 +506,7 @@ describe('RolldownBuildAdapter', () => {
 			serverGraph: {
 				entryPath: entrypoint,
 				appRoot: workDir,
+				cwd: '.',
 				integrations: [{ name: 'html-pages', extensions: ['.html'], compilesPageModules: true }],
 			},
 		});
@@ -712,6 +713,7 @@ describe('RolldownBuildAdapter', () => {
 			serverGraph: {
 				entryPath: entrypoint,
 				appRoot: workDir,
+				cwd: '.',
 				integrations: [{ name: 'jsx', extensions: ['.tsx'], compilesPageModules: false }],
 			},
 		});
@@ -756,6 +758,7 @@ describe('RolldownBuildAdapter', () => {
 			serverGraph: {
 				entryPath: entrypoint,
 				appRoot: workDir,
+				cwd: '.',
 				integrations: [{ name: 'js-views', extensions: ['.js'], compilesPageModules: false }],
 			},
 		});
@@ -806,6 +809,7 @@ describe('RolldownBuildAdapter', () => {
 			serverGraph: {
 				entryPath: entrypoint,
 				appRoot: workDir,
+				cwd: '.',
 				integrations: [{ name: 'js-views', extensions: ['.js'], compilesPageModules: false }],
 			},
 		});
@@ -857,6 +861,7 @@ describe('RolldownBuildAdapter', () => {
 			serverGraph: {
 				entryPath: entrypoint,
 				appRoot: workDir,
+				cwd: '.',
 				integrations: [{ name: 'jsx', extensions: ['.tsx'], compilesPageModules: false }],
 			},
 		});
@@ -1307,7 +1312,7 @@ describe('RolldownBuildAdapter', () => {
 			naming: '[name]-[hash].[ext]',
 			root: workDir,
 			writeToDisk: false,
-			serverGraph: { entryPath: entrypoint, appRoot: workDir, integrations: [] },
+			serverGraph: { entryPath: entrypoint, appRoot: workDir, cwd: '.', integrations: [] },
 		});
 
 		assertBuildSucceeded(result, 'Build failed');
@@ -1358,6 +1363,7 @@ describe('RolldownBuildAdapter', () => {
 				serverGraph: {
 					entryPath: entrypoint,
 					appRoot: workDir,
+					cwd: '.',
 					integrations: [{ name: 'kitajs', extensions: ['.kita.tsx'], compilesPageModules: false }],
 				},
 			});
@@ -1402,7 +1408,7 @@ describe('RolldownBuildAdapter', () => {
 			naming: '[name]-[hash].[ext]',
 			root: workDir,
 			writeToDisk: false,
-			serverGraph: { entryPath: entrypoint, appRoot: workDir, integrations: [] },
+			serverGraph: { entryPath: entrypoint, appRoot: workDir, cwd: '.', integrations: [] },
 		});
 
 		assertBuildFailed(result);

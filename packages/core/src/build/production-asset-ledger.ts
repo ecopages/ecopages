@@ -17,9 +17,10 @@ const LEGACY_BROWSER_CLIENT_MANIFEST_FILENAME = 'browser-client-manifest.json';
  * Everything a production build emitted for the browser, as `ecopages start` restores it.
  *
  * @remarks
- * Paths are relative to the app root with POSIX separators, and sources, the keys of the HTML module-script URLs
- * included, are source keys (`SourceKeys`), so the file serves a build moved to another folder, at any depth, or
- * to another platform. Version 8 records the packaged Dependencies of each dependency list and the keys of project
+ * Outputs are relative to the build output directory with POSIX separators, and sources, the keys of the HTML
+ * module-script URLs included, are source keys (`SourceKeys`), so the file serves a build moved to another folder, at
+ * any depth, through a link to a folder of another name or depth, or to another platform. Version 9 names outputs
+ * from the build output directory instead of the app root; version 8 records the packaged Dependencies of each dependency list and the keys of project
  * paths reached through a symlink and of paths outside the root in no installed package (`pathKeys`); version 7 named each output's sources by key (`sourceKey`,
  * `bundledSourceKeys`), version 6 named them by path, and version 5 climbed out of the root.
  */
@@ -33,7 +34,7 @@ export type ProductionAssetLedgerFile = SerializedProcessedAssetLedger & {
 	pathKeys: Record<string, string>;
 };
 
-const PRODUCTION_ASSET_LEDGER_VERSION = 8;
+const PRODUCTION_ASSET_LEDGER_VERSION = 9;
 
 function getLedgerPath(appConfig: EcoPagesAppConfig): string {
 	return path.join(getServerBundleOutputPaths(appConfig).serverOutdir, PRODUCTION_ASSET_LEDGER_FILENAME);
@@ -168,9 +169,8 @@ function assertOutputsExist(appConfig: EcoPagesAppConfig, ledger: ProductionAsse
 		...Object.values(ledger.shells ?? {}),
 		...Object.values(ledger.packagedDependencies ?? {}),
 	].flatMap((assets) => assets.flatMap((asset) => (asset.filepath && !asset.inline ? [asset.filepath] : [])));
-	const outputs = [...(ledger.browserOutputs ?? []), ...replayed].map((output) =>
-		path.resolve(appConfig.rootDir, output),
-	);
+	const outputDir = path.resolve(appConfig.rootDir, appConfig.distDir);
+	const outputs = [...(ledger.browserOutputs ?? []), ...replayed].map((output) => path.resolve(outputDir, output));
 	for (const outputPath of [...outputs, ...htmlOutputs]) {
 		if (!isPathStrictlyInside(outputPath, appConfig.absolutePaths.distDir) || !fileSystem.exists(outputPath)) {
 			throw new Error(

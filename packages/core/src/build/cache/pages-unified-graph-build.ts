@@ -24,6 +24,7 @@ import type { BuildSuccess } from '../contracts/build-contracts.ts';
 import { getBuildEntryOutput } from '../build-graph.ts';
 import { fromRolldownModuleId } from '../rolldown/rolldown-module-id.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
+import type { ServerGraphPackageImport } from '../rolldown/server-graph-plugins.ts';
 import type { ErrorPageLoaders, StaticRoute } from '../../types/contracts.ts';
 import { contentHash } from '../../utils/content-hash.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
@@ -195,6 +196,7 @@ async function scanServerEntryGraph(
 			serverGraph: {
 				entryPath: path.resolve(entryPath),
 				appRoot: appConfig.rootDir,
+				cwd: graphRelativeLocation({ entryPath }, outdir).cwd,
 				integrations: serverGraphIntegrations(appConfig),
 				scanEntryGraph: (file) => scan.modules.add(file),
 				onEntryGraphView: (file) => scan.views.add(path.fromNative(realpathOf(file))),
@@ -218,19 +220,38 @@ export async function scanServerEntryViews(appConfig: EcoPagesAppConfig, entryPa
 }
 
 /**
- * The source config a graph records, relative to its directory: the real file, and the path as given when that
- * differs (`ServerGraphBuildOptions.sourceConfig`, `sourceConfigAliases`).
+ * Records each package import the graph leaves for the runtime on the app runtime, once per importing folder. An
+ * import from a module with no file, such as a View Reference, resolves from the app root.
  */
-function graphRelativeSourceConfig(
+function recordPackageImport(appConfig: EcoPagesAppConfig): (packageImport: ServerGraphPackageImport) => void {
+	const imports = requireAppRuntime(appConfig).serverGraphPackageImports;
+	return (packageImport) => {
+		const importer =
+			packageImport.importer !== undefined && path.isAbsolute(packageImport.importer)
+				? packageImport.importer
+				: undefined;
+		const from = importer === undefined ? '' : path.dirname(importer);
+		imports.set(`${packageImport.specifier}\0${packageImport.emittedAs}\0${from}`, { ...packageImport, importer });
+	};
+}
+
+/**
+ * What a graph records about the build that emitted it, relative to its directory: the build's working directory
+ * (`ServerGraphBuildOptions.cwd`), and the source config as the real file and as given when that differs
+ * (`sourceConfig`, `sourceConfigAliases`).
+ */
+function graphRelativeLocation(
 	serverEntry: ServerGraphEntry,
 	outdir: string,
-): { sourceConfig?: string; sourceConfigAliases?: string[] } {
+): { cwd: string; sourceConfig?: string; sourceConfigAliases?: string[] } {
+	const graphDir = realpathOfDirectory(outdir);
+	const cwd = path.relative(graphDir, realpathOfDirectory(path.cwd()));
 	const sourceConfig = serverEntry.sourceConfig ?? serverEntry.configPath;
-	if (!sourceConfig) return {};
+	if (!sourceConfig) return { cwd };
 	const given = path.resolve(sourceConfig);
 	const real = fileSystem.exists(given) ? fileSystem.realpath(given) : given;
-	const graphDir = realpathOfDirectory(outdir);
 	return {
+		cwd,
 		sourceConfig: path.relative(graphDir, real),
 		sourceConfigAliases: given === real ? [] : [path.relative(graphDir, given)],
 	};
@@ -315,10 +336,11 @@ export async function buildServerGraph(
 								routeEntries,
 								sharedModules,
 								onSharedModules: (modules: ReadonlyMap<string, string>) => (found = modules),
-								...graphRelativeSourceConfig(serverEntry, outdir),
+								...graphRelativeLocation(serverEntry, outdir),
 								onEntryGraphView: (file: string) => views.add(file),
 								onEntryGraphViewImporter: (file: string) => viewImporters.add(file),
 								onSsrScriptEntry: (file: string) => ssrScripts.add(file),
+								onPackageImport: recordPackageImport(appConfig),
 							},
 						}
 					: {}),
@@ -481,7 +503,8 @@ export async function buildServerGraphEntries(
 				reuseModules: input.reuseModules,
 				onReusedModule: input.onReusedModule,
 				onSsrScriptEntry: (file: string) => ssrScripts.add(file),
-				...graphRelativeSourceConfig(
+				onPackageImport: recordPackageImport(appConfig),
+				...graphRelativeLocation(
 					{ entryPath: input.serverEntryPath, sourceConfig: input.sourceConfig },
 					input.outdir,
 				),

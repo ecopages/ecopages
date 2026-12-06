@@ -1,32 +1,19 @@
 import { contentHash } from '../utils/content-hash.ts';
+import { assertStandalonePlatform, type StandaloneManifest } from '../deployment/standalone-manifest.ts';
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { CLIENT_OUTPUT_DIR, SERVER_BUNDLE_DIR, SERVER_BUNDLE_FILENAME } from '../utils/resolve-entry-file.ts';
 import { ensureProductionBuildId } from './production-build-id.ts';
+import {
+	ProductionBundle,
+	SERVER_BUNDLE_MANIFEST_FILENAME,
+	type ServerBundleDeployManifest,
+} from '../deployment/production-bundle.ts';
 
-export const SERVER_BUNDLE_MANIFEST_FILENAME = 'manifest.json';
 /** The `package.json` beside the deploy manifest, which makes `.js` chunks load as ES modules. */
 export const SERVER_BUNDLE_PACKAGE_FILENAME = 'package.json';
 const DEFAULT_DIST_DIR = 'dist';
-
-/**
- * Describes the server bundle in `<distDir>/server/manifest.json`.
- *
- * @remarks
- * Every path is relative, so the bundle runs from any directory that holds
- * `dist/` and `node_modules/`. `serverEntry` and `emittedConfigModule` are
- * relative to the manifest directory. `buildId` is shared with the other
- * production manifests so `ecopages start` can refuse a mixed `dist/`.
- */
-export interface ServerBundleDeployManifest {
-	serverEntry: string;
-	emittedConfigModule?: string;
-	/** Content hash of the emitted production config artifact. */
-	emittedConfigHash?: string;
-	/** Id shared with `routes.json`, `server-modules.json`, and `processed-assets.json`. */
-	buildId?: string;
-}
 
 /**
  * The output directories of one app's production build.
@@ -75,7 +62,7 @@ function hashExistingFile(filePath: string | undefined): string | undefined {
 export function writeServerBundleDeployManifest(
 	appConfig: EcoPagesAppConfig,
 	serverEntryPath: string,
-	options?: { emittedConfigModule?: string; outputDir?: string },
+	options?: { emittedConfigModule?: string; outputDir?: string; standalone?: StandaloneManifest },
 ): void {
 	const manifestDir = options?.outputDir ?? getServerBundleOutputPaths(appConfig).serverOutdir;
 	const emittedConfigPath = options?.emittedConfigModule
@@ -87,6 +74,7 @@ export function writeServerBundleDeployManifest(
 		emittedConfigModule: options?.emittedConfigModule,
 		emittedConfigHash: hashExistingFile(emittedConfigPath),
 		buildId: ensureProductionBuildId(appConfig),
+		standalone: options?.standalone,
 	};
 	fileSystem.ensureDir(manifestDir);
 	fileSystem.write(
@@ -96,32 +84,6 @@ export function writeServerBundleDeployManifest(
 	fileSystem.write(
 		path.join(manifestDir, SERVER_BUNDLE_MANIFEST_FILENAME),
 		`${JSON.stringify(payload, null, '\t')}\n`,
-	);
-}
-
-function resolveServerBundleDir(rootDir: string, distDir: string): string {
-	return path.resolve(rootDir, distDir, SERVER_BUNDLE_DIR);
-}
-
-function readServerBundleDeployManifest(serverDir: string): ServerBundleDeployManifest | undefined {
-	const manifestPath = path.join(serverDir, SERVER_BUNDLE_MANIFEST_FILENAME);
-	if (!fileSystem.exists(manifestPath)) {
-		return undefined;
-	}
-
-	try {
-		const manifest: unknown = JSON.parse(fileSystem.readFileSync(manifestPath).toString());
-		return isServerBundleDeployManifest(manifest) ? manifest : undefined;
-	} catch {
-		return undefined;
-	}
-}
-
-function isServerBundleDeployManifest(value: unknown): value is ServerBundleDeployManifest {
-	return (
-		typeof value === 'object' &&
-		value !== null &&
-		typeof (value as { serverEntry?: unknown }).serverEntry === 'string'
 	);
 }
 
@@ -156,7 +118,7 @@ export async function resolveProductionDistDir(options: { cwd?: string; distDir?
 
 	if (options.distDir !== undefined) {
 		const distDir = path.resolve(cwd, options.distDir);
-		if (!fileSystem.exists(path.join(resolveServerBundleDir(cwd, distDir), SERVER_BUNDLE_MANIFEST_FILENAME))) {
+		if (!fileSystem.exists(new ProductionBundle(distDir, cwd).manifestPath)) {
 			throw holdsBuiltHtml(distDir)
 				? staticOnlyError(distDir)
 				: new Error(
@@ -195,14 +157,21 @@ export async function resolveProductionDistDir(options: { cwd?: string; distDir?
  *
  * @param rootDir - Project root; `distDir` is relative to it.
  * @param distDir - The build output directory.
+ * @throws When the entry the manifest names lies outside the build output or links out of it ({@link ProductionBundle}).
  */
 export function resolveProductionServerEntry(rootDir: string, distDir: string): string | undefined {
-	const serverDir = resolveServerBundleDir(rootDir, distDir);
-	const manifest = readServerBundleDeployManifest(serverDir);
-	if (!manifest) return undefined;
+	return new ProductionBundle(distDir, rootDir).serverEntry();
+}
 
-	const serverEntryPath = path.join(serverDir, manifest.serverEntry);
-	return fileSystem.exists(serverEntryPath) ? serverEntryPath : undefined;
+/**
+ * Returns the emitted config the deploy manifest of one build output names, or `undefined` when it names none.
+ *
+ * @param rootDir - Project root; `distDir` is relative to it.
+ * @param distDir - The build output directory.
+ * @throws When the build output has no readable manifest, or the config is missing, outside it or links out of it.
+ */
+export function resolveProductionEmittedConfig(rootDir: string, distDir: string): string | undefined {
+	return new ProductionBundle(distDir, rootDir).emittedConfig();
 }
 
 function isEmittedConfigArtifact(
@@ -226,6 +195,17 @@ function hasConfigIdentity(manifest: ServerBundleDeployManifest): boolean {
 }
 
 /**
+ * Checks, before a start spawns anything, that the native packages a standalone build copied were built for this
+ * platform; `ecopages start` checks here, before the runtime loads a package that loads its addon as it is imported.
+ *
+ * @throws When the bundle in `distDir` has no readable manifest, or a native package targets another platform.
+ */
+export function assertProductionPlatform(rootDir: string, distDir: string): void {
+	const bundle = new ProductionBundle(distDir, rootDir);
+	assertStandalonePlatform(bundle.requireManifest().standalone, bundle.describe(bundle.dir));
+}
+
+/**
  * @remarks
  * Production `start` must not load a different config than the one compiled into the bundle.
  * It compares only the emitted config artifact; it does not read source files.
@@ -243,16 +223,11 @@ export function assertProductionConfigIdentity(
 		return;
 	}
 
-	const manifestDir = resolveServerBundleDir(rootDir, options.distDir);
-	const manifest = readServerBundleDeployManifest(manifestDir);
-	if (!manifest) {
-		throw new Error(
-			`No readable production bundle manifest in ${path.join(manifestDir, SERVER_BUNDLE_MANIFEST_FILENAME)}. Run \`ecopages build\` again.`,
-		);
-	}
+	const bundle = new ProductionBundle(options.distDir, rootDir);
+	const manifest = bundle.requireManifest();
 	if (!hasConfigIdentity(manifest)) return;
 
-	if (isEmittedConfigArtifact(manifest, manifestDir, requestedConfigPath)) {
+	if (isEmittedConfigArtifact(manifest, bundle.serverDir, requestedConfigPath)) {
 		return;
 	}
 

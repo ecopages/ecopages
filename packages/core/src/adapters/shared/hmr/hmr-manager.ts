@@ -4,6 +4,7 @@ import { injectDevClientRuntimes, StaleDocumentError, type DevRuntimes } from '.
 import { isDevToolbarEnabled } from '../../../dev-toolbar/dev-toolbar-config.ts';
 import { resolveConfiguredDevToolbarClient } from '../../../dev-toolbar/dev-toolbar-package.ts';
 import { isRegisteredDevTransformEntrypoint } from '../../../hmr/hmr-entrypoint-output.ts';
+import { VendorGraphUnsettledError } from '../../../dev/transform-server/dev-transform-vendor-registry.ts';
 import type {
 	DefaultHmrContext,
 	EcoPagesAppConfig,
@@ -220,7 +221,10 @@ export class HmrManager implements IHmrManager {
 	 * error and never rejects: the dev server starts, and the build runs again; see {@link ensureHmrClientUrl}.
 	 */
 	public async ensureRuntimeReady(): Promise<boolean> {
-		const ready = await Promise.all([this.ensureHmrClientUrl().catch(() => false), this.ensureDevToolbarUrl()]);
+		const ready = await Promise.all([
+			this.ensureHmrClientUrl().catch(() => false),
+			this.ensureDevToolbarUrl().catch(() => false),
+		]);
 		return ready.every(Boolean);
 	}
 
@@ -234,7 +238,8 @@ export class HmrManager implements IHmrManager {
 	 * answers each HTML response with an error document that names the cause, which is not cached. The next HTML
 	 * request after the vendor registry's retry cooldown, and the next change, install or vendor commit, builds the
 	 * client again, and the first success clears the error and reloads the connected pages. The dev server never
-	 * needs a restart.
+	 * needs a restart. A resolution that resets kept from settling is no failure of the client: the document is stale,
+	 * and it throws a {@link StaleDocumentError}.
 	 */
 	private async ensureHmrClientUrl(): Promise<boolean> {
 		if (this.hmrClientUrl !== undefined && this.isHeldVendorUrl(this.hmrClientUrl)) {
@@ -253,6 +258,7 @@ export class HmrManager implements IHmrManager {
 			return true;
 		} catch (error) {
 			this.hmrClientUrl = undefined;
+			if (error instanceof VendorGraphUnsettledError) throw new StaleDocumentError(error.message);
 			const message = `Failed to build the HMR client: ${error instanceof Error ? error.message : String(error)}`;
 			if (this.hmrClientFailure !== message) {
 				this.hmrClientFailure = message;
@@ -269,6 +275,11 @@ export class HmrManager implements IHmrManager {
 		void this.ensureRuntimeReady();
 	}
 
+	/**
+	 * @remarks
+	 * As for the HMR client, a resolution that resets kept from settling throws a {@link StaleDocumentError} and is not
+	 * logged as a failure of the toolbar.
+	 */
 	private async ensureDevToolbarUrl(): Promise<boolean> {
 		if (!isDevToolbarEnabled(this.appConfig, { watch: this.enabled })) return true;
 		if (this.isDevToolbarUrlCurrent()) return true;
@@ -283,6 +294,7 @@ export class HmrManager implements IHmrManager {
 			return true;
 		} catch (error) {
 			this.devToolbarUrl = undefined;
+			if (error instanceof VendorGraphUnsettledError) throw new StaleDocumentError(error.message);
 			const message = error instanceof Error ? error.message : String(error);
 			if (this.loggedDevToolbarFailure !== message) {
 				this.loggedDevToolbarFailure = message;

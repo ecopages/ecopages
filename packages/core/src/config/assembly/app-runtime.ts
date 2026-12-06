@@ -2,6 +2,7 @@ import { path } from '@ecopages/file-system/path';
 import { ProcessedAssetLedger } from '../../assets/asset-processing-service/processed-asset-ledger.ts';
 import { createRequestPipelineMetricsState } from '../../diagnostics/request-pipeline-metrics.ts';
 import { createHtmlPageWarningState } from '../../html-pages/html-page-warning-state.ts';
+import { SessionPageBrowserGraphCache } from '../../route-renderer/orchestration/page-browser-graph/page-browser-graph-session.ts';
 import { createHtmlPageModuleScriptState } from '../../html-pages/html-page-module-script-state.ts';
 import { AppModuleLoader } from '../../build/server/app-module-loader.service.ts';
 import type { EcoPagesAppConfig } from '../internal-types.ts';
@@ -57,6 +58,8 @@ export interface AppRuntime {
 	/** The build and dev state, `null` for an app finalized from a serve config. */
 	build: BuildRuntime | null;
 	productionServerModules: ProductionServerModulesManifest | null;
+	/** Rebound to the build-input index when a build runtime is attached (`attachBuildRuntime`). */
+	pageBrowserGraphSession: SessionPageBrowserGraphCache;
 	moduleLoader: AppModuleLoaderContract;
 	pageCache: PageCacheService | null;
 	integrationActivations: Map<string, Promise<void>>;
@@ -162,6 +165,7 @@ export function createAppRuntime(appConfig: EcoPagesAppConfig, options: AppRunti
 	const runtime: AppRuntime = {
 		build: null,
 		productionServerModules: null,
+		pageBrowserGraphSession: new SessionPageBrowserGraphCache(),
 		moduleLoader: new AppModuleLoader(appConfig),
 		pageCache: null,
 		integrationActivations: new Map(),

@@ -214,7 +214,7 @@ test('clearProductionPageBrowserGraphSession clears production session records a
 	const runtime = requireAppRuntime(appConfig);
 	runtime.processedAssets.recordBrowserOutputs([path.join(appConfig.absolutePaths.distDir, 'assets/old.js')]);
 	writeProductionAssetLedger(appConfig, await getPrebuiltHtmlPageModuleScriptUrls(appConfig));
-	const clearSpy = vi.spyOn(runtime.build!.pageBrowserGraphSession, 'clearPolicyRecords');
+	const clearSpy = vi.spyOn(runtime.pageBrowserGraphSession, 'clearPolicyRecords');
 
 	clearProductionPageBrowserGraphSession(appConfig);
 

@@ -260,7 +260,7 @@ export class DevelopmentInvalidationService {
 
 	private invalidatePageBrowserGraphs(files: AppliedDevFileChange[]): void {
 		const runtime = requireBuildRuntime(this.appConfig);
-		const session = runtime.pageBrowserGraphSession;
+		const session = requireAppRuntime(this.appConfig).pageBrowserGraphSession;
 		for (const file of files) {
 			session.invalidateByFilePath(file.filePath);
 			if (file.plan.category === 'route-source' && file.kind !== 'changed') {

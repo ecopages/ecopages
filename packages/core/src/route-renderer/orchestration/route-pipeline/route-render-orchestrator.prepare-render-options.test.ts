@@ -76,10 +76,8 @@ function createOrchestrator(
 		cache: { defaultStrategy: 'static' },
 		integrations: options.integrations ?? [],
 		appRuntime: {
-			build: {
-				buildInputIndex: new BuildInputDependencyIndex(),
-				pageBrowserGraphSession: new SessionPageBrowserGraphCache(),
-			} as BuildRuntime,
+			build: { buildInputIndex: new BuildInputDependencyIndex() } as BuildRuntime,
+			pageBrowserGraphSession: new SessionPageBrowserGraphCache(),
 			...createSourceKeysRuntime(path.resolve('/app')),
 			layoutFiles: new Set<string>(),
 		} as AppRuntime,
@@ -296,10 +294,10 @@ describe('RouteRenderOrchestrator prepareRenderOptions', () => {
 			const { flow, appConfig } = createOrchestrator();
 			const routeFile = path.resolve('/app/pages/about.html');
 			const routeHelper = path.resolve('/app/components/shared-title.ts');
-			requireBuildRuntime(appConfig).buildInputIndex.register({ consumer: 'server-route-module', key: routeFile }, [
-				routeFile,
-				routeHelper,
-			]);
+			requireBuildRuntime(appConfig).buildInputIndex.register(
+				{ consumer: 'server-route-module', key: routeFile },
+				[routeFile, routeHelper],
+			);
 
 			const result = await flow.prepareRenderOptions(
 				createRouteOptions(routeFile),

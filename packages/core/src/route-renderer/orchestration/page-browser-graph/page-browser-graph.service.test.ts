@@ -608,7 +608,7 @@ test('does not commit an in-flight graph after one of its watch paths changes', 
 
 	const staleBuild = service.resolvePageBrowserGraph(input);
 	await firstBuildStarted;
-	requireBuildRuntime(appConfig).pageBrowserGraphSession.invalidateByFilePath(contentFile);
+	requireAppRuntime(appConfig).pageBrowserGraphSession.invalidateByFilePath(contentFile);
 	releaseFirstBuild?.();
 	await staleBuild;
 

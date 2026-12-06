@@ -30,10 +30,8 @@ describe('RouteRenderOrchestrator', () => {
 		defaultMetadata: { title: 'Default title', description: 'Default description' },
 		integrations: [],
 		appRuntime: {
-			build: {
-				buildInputIndex: new BuildInputDependencyIndex(),
-				pageBrowserGraphSession: new SessionPageBrowserGraphCache(),
-			} as BuildRuntime,
+			build: { buildInputIndex: new BuildInputDependencyIndex() } as BuildRuntime,
+			pageBrowserGraphSession: new SessionPageBrowserGraphCache(),
 		} as AppRuntime,
 	} as unknown as EcoPagesAppConfig;
 	const assetProcessingService = {

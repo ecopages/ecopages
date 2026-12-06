@@ -228,7 +228,7 @@ describe('ProjectWatcher', () => {
 				entryFingerprint: `file:${linkFile}`,
 				policy: 'development' as const,
 			};
-			await runtime.build!.pageBrowserGraphSession.resolveGraph(graphKey, new Set([linkFile]), async () => ({
+			await runtime.pageBrowserGraphSession.resolveGraph(graphKey, new Set([linkFile]), async () => ({
 				result: { entryAssets: [], chunkAssets: [] },
 				dependencyPaths: new Set([linkFile]),
 			}));
@@ -238,10 +238,12 @@ describe('ProjectWatcher', () => {
 			await emit('unlink', realFile);
 
 			expect(
-				runtime.build!.pageBrowserGraphSession.getGraphByRoute('ecopages-html', linkFile, 'development'),
+				runtime.pageBrowserGraphSession.getGraphByRoute('ecopages-html', linkFile, 'development'),
 			).toBeUndefined();
 			for (const key of [linkFile, realFile]) {
-				expect(runtime.build!.buildInputIndex.sourcePaths({ consumer: 'server-route-module', key })).toEqual([]);
+				expect(runtime.build!.buildInputIndex.sourcePaths({ consumer: 'server-route-module', key })).toEqual(
+					[],
+				);
 			}
 			expect(router.matchRequest('http://localhost:3000/guide/added')).toBeNull();
 		});

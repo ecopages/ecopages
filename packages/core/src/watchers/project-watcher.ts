@@ -525,7 +525,9 @@ export class ProjectWatcher {
 				const handled = [...changes.created, ...changes.changed, ...changes.deleted];
 				if (handled.some((filePath) => isProcessorInput(filePath, watchConfig.paths))) {
 					const runtime = requireAppRuntime(this.appConfig);
-					const plugins = requireBuildRuntime(this.appConfig).buildManifest.processorPlugins.get(processor.name);
+					const plugins = requireBuildRuntime(this.appConfig).buildManifest.processorPlugins.get(
+						processor.name,
+					);
 					if (plugins) {
 						runtime.devServerGraph?.markPluginModulesStale(plugins);
 						this.hmrManager.markPluginModulesStale(plugins);

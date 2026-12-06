@@ -49,7 +49,7 @@ export function shouldPrebuildProductionPageBrowserGraphs(): boolean {
  */
 export function clearProductionPageBrowserGraphSession(appConfig: EcoPagesAppConfig): void {
 	const runtime = requireAppRuntime(appConfig);
-	requireBuildRuntime(appConfig).pageBrowserGraphSession.clearPolicyRecords('production');
+	requireAppRuntime(appConfig).pageBrowserGraphSession.clearPolicyRecords('production');
 	runtime.processedAssets.clearBuildOutputs();
 	clearProductionAssetLedger(appConfig);
 }

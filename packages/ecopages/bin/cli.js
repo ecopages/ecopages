@@ -542,6 +542,7 @@ const SERVER_COMMANDS = {
 	},
 	start: {
 		description: 'Start the production server.',
+		ignoredOptions: ['config'],
 		optionOverrides: { nodeEnv: 'production', mode: 'start' },
 		valueOptions: {
 			'dist-dir':

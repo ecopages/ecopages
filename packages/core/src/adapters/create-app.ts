@@ -81,5 +81,6 @@ export async function createApp(options: EcopagesAppOptions = {}): Promise<Ecopa
 		serverOptions: options.serverOptions,
 		cliArgs,
 		host: { ...createBuildHost(), ...devHost },
+		cacheStore: options.cache?.store,
 	});
 }

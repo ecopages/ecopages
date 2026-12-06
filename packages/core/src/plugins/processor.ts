@@ -288,21 +288,22 @@ export abstract class Processor<TOptions = unknown> {
 	 * Source files this Processor needs in the production server-modules map.
 	 *
 	 * @remarks
-	 * Core includes them in the unified graph after `setup()`. Production `ecopages start`
-	 * imports the emitted modules and does not call `setup()`. Development never reads this list.
+	 * Core includes them in the unified graph after `setup()`, so Pages import the emitted modules at a production
+	 * start, where no Processor exists. Development never reads this list.
 	 */
 	listProductionServerModuleEntries(): string[] {
 		return [];
 	}
 
 	/**
-	 * Restores in-memory state from the production server-modules map.
+	 * Restores in-memory state from the outputs the build already wrote, in a build worker.
 	 *
 	 * @remarks
-	 * Called instead of `setup()` on production `ecopages start`, and in the Lit static-render
-	 * worker. Must not scan sources or write under the work directory.
+	 * Called instead of `setup()` in a worker of `ecopages build`, the Lit static-render worker, after the main thread
+	 * set the Processor up. Must not scan sources or write under the work directory. A production start sets no
+	 * Processor up: what a Page needs at runtime reaches it as a server graph module or through the asset ledger.
 	 */
-	restoreProductionRuntime(): Promise<void> {
+	restoreBuildOutputs(): Promise<void> {
 		return Promise.resolve();
 	}
 

@@ -62,6 +62,20 @@ vi.mock('../shared/runtime/restore-production-browser-build.ts', () => ({
 	restoreProductionBrowserBuild: assetLedgerRestore.run,
 }));
 
+const completeDist = vi.hoisted(() => ({ assert: vi.fn(), requireModules: vi.fn() }));
+
+vi.mock('../../build/production-dist-complete.ts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../../build/production-dist-complete.ts')>();
+	completeDist.assert.mockImplementation(actual.assertProductionDistComplete);
+	return { ...actual, assertProductionDistComplete: completeDist.assert };
+});
+
+vi.mock('../../build/server/server-modules-manifest.ts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../../build/server/server-modules-manifest.ts')>();
+	completeDist.requireModules.mockImplementation(actual.requireProductionServerModules);
+	return { ...actual, requireProductionServerModules: completeDist.requireModules };
+});
+
 const devRuntime = vi.hoisted(() => ({
 	websocketServer: {
 		clients: new Set(),
@@ -658,6 +672,34 @@ describe('NodeServerAdapter', () => {
 			await adapter.completeInitialization({} as import('node:http').Server);
 
 			expect(assetLedgerRestore.run).not.toHaveBeenCalled();
+		});
+
+		it('sets no Processor up at a production start from a complete dist/', async () => {
+			vi.stubEnv('NODE_ENV', 'production');
+			completeDist.assert.mockImplementationOnce(() => {});
+			completeDist.requireModules.mockImplementationOnce(() => ({}));
+			assetLedgerRestore.run.mockReset();
+			const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-complete-dist-start-')));
+			onTestFinished(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+			const events: string[] = [];
+			const processor = new (class extends Processor {
+				override async setup(): Promise<void> {
+					events.push('processor setup');
+				}
+				override async restoreBuildOutputs(): Promise<void> {
+					events.push('processor restore');
+				}
+			})({ name: 'absent-processor' });
+			const appConfig = await finalizeEcoPagesConfig({ rootDir, processors: [processor] });
+			const adapter = makeNodeServerAdapter({ appConfig, options: { watch: false }, requireCompleteDist: true });
+			vi.spyOn(ServerRequestPipeline.prototype, 'initializeRouteHandling').mockImplementation(async () => {
+				events.push('routes read');
+			});
+
+			await adapter.initialize();
+
+			expect(events).toEqual(['routes read']);
+			expect(assetLedgerRestore.run).toHaveBeenCalledOnce();
 		});
 
 		it('empties dist before an export sets Processors up and keeps what they generate', async () => {

@@ -329,7 +329,7 @@ test('A regeneration in progress when the app stops', async () => {
 	const appConfig = await finalizeEcoPagesConfig({
 		rootDir,
 		integrations: [new GatedIntegration()],
-		cache: { enabled: true, store },
+		cache: { enabled: true },
 	});
 	await attachDevServerGraph(appConfig);
 	const runtimeHost: RuntimeHost = {
@@ -349,6 +349,7 @@ test('A regeneration in progress when the app stops', async () => {
 				keepGoing: false,
 			},
 			host: createDevHost(),
+			cacheStore: store,
 		},
 		{ runtimeHost },
 	);

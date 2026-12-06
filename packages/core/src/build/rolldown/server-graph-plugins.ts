@@ -16,6 +16,7 @@ import { WORKER_CONSTRUCTOR_PATTERN, findWorkerUrls, isUnbundledWorkerUrl } from
 import { fromRolldownModuleId } from './rolldown-module-id.ts';
 import { isPackageSourceKey, toSourceKey } from '../../utils/source-key.ts';
 import { publishedEcopagesPackageOf } from './ecopages-packages.ts';
+import { createBuildOnlyImportGuardPlugin } from './build-only-import-guard-plugin.ts';
 
 /** How one build emits the server graph that `ecopages start` runs. */
 export type ServerGraphBuildOptions = {
@@ -57,6 +58,11 @@ export type ServerGraphBuildOptions = {
 	sourceConfig?: string;
 	/** Other paths of the source config, relative to the graph's directory (`ServerGraph.sourceConfigAliases`). */
 	sourceConfigAliases?: readonly string[];
+	/**
+	 * The config module the graph emits as `eco.config.mjs`, an absolute path; app code that reaches a build-only
+	 * package through it fails the build ({@link createBuildOnlyImportGuardPlugin}).
+	 */
+	configModule?: string;
 	integrations: readonly { name: string; extensions: readonly string[]; compilesPageModules: boolean }[];
 	/**
 	 * Called with each view a module of the entry's graph imports, as a reference or not, so the build records every
@@ -662,6 +668,9 @@ export function createServerGraphPlugins(options: ServerGraphBuildOptions): Roll
 		...(options.reuseModules ? [createReuseModulesPlugin(options.reuseModules, options.onReusedModule)] : []),
 		createProductionModePlugin(options),
 		createOneCorePlugin(options),
+		...(options.configModule
+			? [createBuildOnlyImportGuardPlugin({ appRoot: options.appRoot, configModule: options.configModule })]
+			: []),
 		createViewReferencePlugin(options),
 		createServerGraphBindingPlugin(options),
 		createServerWorkerEntriesPlugin(),

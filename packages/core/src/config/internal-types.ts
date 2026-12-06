@@ -164,7 +164,7 @@ export type EcoPagesAppConfig = {
 	loaders: Map<string, EcoBuildPlugin>;
 	/**
 	 * Cache configuration for ISR and page caching.
-	 * @default { store: 'memory', defaultStrategy: 'static', enabled: true }
+	 * @default { defaultStrategy: 'static', enabled: true }
 	 */
 	cache?: CacheConfig;
 	/**

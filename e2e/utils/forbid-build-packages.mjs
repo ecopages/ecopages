@@ -2,7 +2,7 @@
  * Preload for `node --import`: throws when the process resolves a package a production start must not load.
  *
  * @remarks
- * The list is `scripts/serve-forbidden-packages.json`, the one the serve-closure check reads. `registerHooks` runs
+ * The list is `packages/core/src/build/build-only-packages.json`, the one the serve-closure check reads. `registerHooks` runs
  * the resolve hook synchronously, so it sees `import`, `import()` and `require()` alike. The hook checks the bare
  * specifier and the resolved URL, whose last `node_modules` segment names the package behind a pnpm store path. A
  * workspace link resolves to its real path under `packages/`, so a forbidden workspace package is caught by its
@@ -13,7 +13,7 @@ import { registerHooks } from 'node:module';
 import path from 'node:path';
 
 const forbiddenPatterns = JSON.parse(
-	readFileSync(new URL('../../scripts/serve-forbidden-packages.json', import.meta.url), 'utf8'),
+	readFileSync(new URL('../../packages/core/src/build/build-only-packages.json', import.meta.url), 'utf8'),
 );
 
 /** @param {string} name */

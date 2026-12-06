@@ -131,12 +131,12 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 	}
 
 	/**
-	 * Points collection virtual modules at the files `ecopages build` emitted.
+	 * Points collection virtual modules at the files `ecopages build` emitted, in a build worker.
 	 *
 	 * @remarks
-	 * Production `ecopages start` skips `setup()`, so this must not scan sources or write under `.eco/`.
+	 * The worker skips `setup()`, which the main thread ran, so this must not scan sources or write under `.eco/`.
 	 */
-	override async restoreProductionRuntime(): Promise<void> {
+	override async restoreBuildOutputs(): Promise<void> {
 		if (!this.context?.cache) {
 			return;
 		}

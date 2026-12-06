@@ -184,31 +184,6 @@ describe('resolveEcoConfigPath', () => {
 			expect(resolveEcoConfigPath({ cwd: tempDir, configFile: 'site.config.ts' })).toBe(otherPath);
 		});
 
-		it('takes the emitted config when ECOPAGES_CONFIG_FILE names the source config the graph was built from', () => {
-			vi.stubEnv(ECOPAGES_CONFIG_FILE_ENV, sourcePath);
-			expect(
-				resolveEcoConfigPathFromServerBundle(
-					{ cwd: tempDir },
-					{ dir: path.dirname(emittedPath), cwd: tempDir, sourceConfig: sourcePath },
-				),
-			).toBe(emittedPath);
-		});
-
-		it('takes the emitted config when ECOPAGES_CONFIG_FILE names it through a link to the folder of the graph', () => {
-			const releaseDir = path.join(tempDir, 'release');
-			fs.renameSync(path.join(tempDir, 'dist'), releaseDir);
-			fs.symlinkSync(releaseDir, path.join(tempDir, 'dist'), 'dir');
-			const graphDir = path.join(fs.realpathSync(releaseDir), 'server');
-			vi.stubEnv(ECOPAGES_CONFIG_FILE_ENV, emittedPath);
-
-			expect(
-				resolveEcoConfigPathFromServerBundle(
-					{ cwd: tempDir },
-					{ dir: graphDir, cwd: tempDir, sourceConfig: sourcePath },
-				),
-			).toBe(path.join(graphDir, 'eco.config.mjs'));
-		});
-
 		it('asks for a rebuild, before it looks for the source config, when the graph lacks its emitted config', () => {
 			fs.rmSync(emittedPath);
 			const recording = createRecordingFileSystem(nodeFs);
@@ -226,17 +201,17 @@ describe('resolveEcoConfigPath', () => {
 			expect(recording.recordedPaths).not.toContain(sourcePath);
 		});
 
-		it('fails when ECOPAGES_CONFIG_FILE names another config than the graph was built from', () => {
+		it('takes the emitted config whatever ECOPAGES_CONFIG_FILE names, since the variable does not apply to a graph', () => {
 			const otherPath = path.join(tempDir, 'site.config.ts');
 			fs.writeFileSync(otherPath, 'export default {}');
 			vi.stubEnv(ECOPAGES_CONFIG_FILE_ENV, otherPath);
 
-			expect(() =>
+			expect(
 				resolveEcoConfigPathFromServerBundle(
 					{ cwd: tempDir },
 					{ dir: path.dirname(emittedPath), cwd: tempDir, sourceConfig: sourcePath },
 				),
-			).toThrow(/ECOPAGES_CONFIG_FILE names .*site\.config\.ts.*eco\.config\.ts/su);
+			).toBe(emittedPath);
 		});
 	});
 });

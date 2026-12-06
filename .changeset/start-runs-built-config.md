@@ -1,0 +1,20 @@
+---
+'@ecopages/core': minor
+'ecopages': minor
+---
+
+`ecopages start` runs the config the build used and ignores `--config` and `ECOPAGES_CONFIG_FILE`. The app finds the emitted config next to its server graph, so a variable left in a deploy environment can no longer point a start at another file, and a start no longer fails because the variable names a source config the deploy does not ship. `dev`, `build` and `preview` still take `--config` and `ECOPAGES_CONFIG_FILE`.
+
+Before:
+
+```sh
+ECOPAGES_CONFIG_FILE=site.config.ts ecopages build
+ECOPAGES_CONFIG_FILE=site.config.ts ecopages start
+```
+
+After:
+
+```sh
+ECOPAGES_CONFIG_FILE=site.config.ts ecopages build
+ecopages start
+```

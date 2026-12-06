@@ -39,6 +39,7 @@ import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { resolveStaticView, type StaticViewInput } from '../../build/server/resolve-static-view.ts';
 import { invariant } from '../../utils/invariant.ts';
 import type { AppHost, DevHost } from '../app-host.ts';
+import type { CacheStore } from '../../types/cache-types.ts';
 
 export interface AppStartInfo {
 	origin: string;
@@ -62,6 +63,8 @@ export type EcopagesAppRuntimeOptions = {
 	serverBundleDir?: string;
 	/** The build and dev capabilities the CLI hands the app ({@link AppHost}); a production start has none. */
 	host?: AppHost;
+	/** The page cache's store; without one the app keeps pages in memory. */
+	cacheStore?: CacheStore;
 };
 
 /**
@@ -121,6 +124,7 @@ export class EcopagesApp implements AsyncDisposable {
 	private readonly cliArgs: ReturnParseCliArgs;
 	private readonly requireCompleteDist: boolean;
 	private readonly host: AppHost | undefined;
+	private readonly cacheStore: CacheStore | undefined;
 	private readonly apiHandlers: ApiHandler<string, Request, unknown>[] = [];
 	private readonly staticRoutes: StaticRoute[] = [];
 	private errorPageLoaders: ErrorPageLoaders = {};
@@ -153,6 +157,7 @@ export class EcopagesApp implements AsyncDisposable {
 		this.serverOptions = options.serverOptions || {};
 		this.cliArgs = options.cliArgs;
 		this.host = options.host;
+		this.cacheStore = options.cacheStore;
 		this.requireCompleteDist = this.cliArgs.start && options.serverBundleDir !== undefined;
 		this.runtimeHost = dependencies.runtimeHost;
 		this.createServerAdapter =
@@ -504,6 +509,7 @@ export class EcopagesApp implements AsyncDisposable {
 			requireCompleteDist: this.requireCompleteDist,
 			allowPortFallback: binding.allowPortFallback,
 			host: this.host,
+			cacheStore: this.cacheStore,
 			onDevelopmentRestart: graph && (async (changedFile) => graph.requestRestart(`${changedFile} changed`)),
 		});
 		try {

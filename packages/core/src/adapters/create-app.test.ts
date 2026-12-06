@@ -17,6 +17,7 @@ import type { RuntimeHost } from './node/runtime-host.ts';
 import { parseCliArgs } from '../utils/parse-cli-args.ts';
 import { attachDevServerGraph } from '../build/server/dev-server-graph.test-helpers.ts';
 import { createDevHost } from '../dev.ts';
+import { MemoryCacheStore } from '../page-cache/memory-cache-store.ts';
 
 describe('createApp', () => {
 	it('creates the Node host', async () => {
@@ -108,6 +109,52 @@ describe('createApp', () => {
 				assert.ok(origin);
 				expect(await (await fetch(`${origin}/`)).text()).toContain('<h1>Current</h1>');
 			}
+		} finally {
+			fs.rmSync(rootDir, { recursive: true, force: true });
+		}
+	});
+
+	it('serves a revalidating Page from the cache store passed to createApp', async () => {
+		vi.stubEnv('NODE_ENV', 'development');
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-cache-store-')));
+		fs.mkdirSync(path.join(rootDir, 'src/pages'), { recursive: true });
+		fs.writeFileSync(
+			path.join(rootDir, 'src/pages/index.stored.ts'),
+			[
+				'export default Object.assign(() => `<p>rendered</p>`, {',
+				'	config: { integration: "stored", identity: { id: "stored", file: "src/pages/index.stored.ts", integration: "stored", defaultPage: true } },',
+				'	cache: { revalidate: 60 },',
+				'});',
+			].join('\n'),
+		);
+		class StoredRenderer extends StringMarkupRenderer {
+			name = 'stored';
+			override async getHtmlTemplate() {
+				return ({ children }: { children?: unknown }) => `<html><body>${String(children ?? '')}</body></html>`;
+			}
+		}
+		const stored = defineIntegration({ name: 'stored', extensions: ['.stored.ts'], renderer: StoredRenderer });
+		const store = new MemoryCacheStore();
+		await store.set('/', {
+			html: '<html>from the store</html>',
+			createdAt: Date.now(),
+			revalidateAfter: Date.now() + 60_000,
+			tags: [],
+			strategy: { revalidate: 60 },
+		});
+		const appConfig = await finalizeEcoPagesConfig({
+			rootDir,
+			integrations: [new stored.Plugin()],
+			cache: { enabled: true },
+		});
+		await attachDevServerGraph(appConfig);
+		try {
+			await using app = await createApp({ appConfig, cache: { store } });
+
+			const response = await app.fetch(new Request('http://localhost:3000/'));
+
+			expect(response.headers.get('x-cache')).toBe('HIT');
+			expect(await response.text()).toBe('<html>from the store</html>');
 		} finally {
 			fs.rmSync(rootDir, { recursive: true, force: true });
 		}

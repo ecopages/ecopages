@@ -98,12 +98,6 @@ export interface CacheStore {
  */
 export interface CacheConfig {
 	/**
-	 * Cache store implementation.
-	 * @default 'memory'
-	 */
-	store?: 'memory' | CacheStore;
-
-	/**
 	 * Default cache strategy for pages that don't specify one.
 	 * @default 'static'
 	 */
@@ -118,7 +112,7 @@ export interface CacheConfig {
 
 	/**
 	 * Maximum number of entries in the memory cache before LRU eviction.
-	 * Only applies when using the built-in memory store.
+	 * Only applies to the built-in memory store, used when `createApp()` is given no `cache.store`.
 	 * @default 1000
 	 */
 	maxEntries?: number;

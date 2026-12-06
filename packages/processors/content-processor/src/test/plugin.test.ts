@@ -144,7 +144,7 @@ order: 1
 		await expect(setupContentProcessor(plugin, appConfig)).rejects.toThrow();
 	});
 
-	test('restoreProductionRuntime maps collections to emitted modules without writing cache', async () => {
+	test('restoreBuildOutputs maps collections to emitted modules without writing cache', async () => {
 		const rootDir = createTempRoot('ecopages-content-processor-restore-');
 		tempRoots.push(rootDir);
 
@@ -191,14 +191,14 @@ order: 1
 			},
 		};
 
-		await plugin.restoreProductionRuntime();
+		await plugin.restoreBuildOutputs();
 
 		expect(plugin.collectionModules.docs).toBe(path.join(outdir, entriesOutput));
 		expect(plugin.collectionServerModules.docs).toBe(path.join(outdir, serverOutput));
 		expect(fileSystem.exists(path.join(workDir, GENERATED_BASE_PATHS.cache, plugin.name, 'docs.ts'))).toBe(false);
 	});
 
-	test('restoreProductionRuntime names a collection missing from the production map', async () => {
+	test('restoreBuildOutputs names a collection missing from the production map', async () => {
 		const rootDir = createTempRoot('ecopages-content-processor-restore-missing-');
 		tempRoots.push(rootDir);
 
@@ -216,7 +216,7 @@ order: 1
 			modules: {},
 		};
 
-		await expect(plugin.restoreProductionRuntime()).rejects.toThrow(
+		await expect(plugin.restoreBuildOutputs()).rejects.toThrow(
 			/No compiled server module for .+\. Run `ecopages build`/,
 		);
 	});

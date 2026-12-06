@@ -1,4 +1,8 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import { path } from '@ecopages/file-system/path';
 import { describe, expect, test, vi } from 'vitest';
+import { createHostPolicy } from '../../adapters/shared/http/host-policy.ts';
 import { IntegrationPlugin } from '../../plugins/integration-plugin.ts';
 import { MISSING_BUILD_RUNTIME, requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
 import { finalizeServeConfig } from './finalize-serve-config.ts';
@@ -38,5 +42,46 @@ describe('finalizeServeConfig', () => {
 		const config = await finalize();
 
 		expect(() => requireBuildRuntime(config)).toThrow(MISSING_BUILD_RUNTIME);
+	});
+
+	describe('ECOPAGES_BASE_URL', () => {
+		const config = (rootDir = '/project') => ({
+			rootDir,
+			baseUrl: 'https://built.example',
+			integrations: [new ServeIntegration()],
+		});
+
+		test('only fills in a baseUrl the config leaves unset outside a server graph', async () => {
+			vi.stubEnv('ECOPAGES_BASE_URL', 'https://shop.example');
+
+			expect((await finalizeServeConfig(config())).baseUrl).toBe('https://built.example');
+			expect(
+				(await finalizeServeConfig({ rootDir: '/project', integrations: [new ServeIntegration()] })).baseUrl,
+			).toBe('https://shop.example');
+		});
+
+		test('overrides the recorded baseUrl at a start from a server graph, for the hosts it answers too', async () => {
+			const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'eco-serve-base-url-')));
+			try {
+				const serverDir = path.join(rootDir, 'dist/server');
+				fs.mkdirSync(serverDir, { recursive: true });
+				vi.stubEnv('ECOPAGES_BASE_URL', 'https://shop.example');
+
+				const started = await finalizeServeConfig(config(rootDir), {
+					serverGraph: { dir: serverDir, cwd: rootDir },
+				});
+
+				expect(started.baseUrl).toBe('https://shop.example');
+				const hosts = createHostPolicy({
+					allowedHosts: started.allowedHosts,
+					baseUrl: started.baseUrl,
+					development: false,
+				});
+				expect(hosts.allows('shop.example')).toBe(true);
+				expect(hosts.allows('built.example')).toBe(false);
+			} finally {
+				fs.rmSync(rootDir, { recursive: true, force: true });
+			}
+		});
 	});
 });

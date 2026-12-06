@@ -616,7 +616,6 @@ describe('finalizeEcoPagesConfig', () => {
 	test('carries watch, prewarm, robots and cache fields through unchanged', async () => {
 		const robotsTxt = { preferences: { '*': ['/private'], Googlebot: ['/public'] } };
 		const cache: EcoPagesUserConfig['cache'] = {
-			store: 'memory',
 			defaultStrategy: { revalidate: 3600, tags: ['default'] },
 			enabled: true,
 		};

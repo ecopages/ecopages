@@ -87,6 +87,35 @@ describe('DevTransformBundler', () => {
 		);
 	});
 
+	it('gives the module plugins of a contributor its access policy', async () => {
+		const rootDir = createTempRoot('dev-transform-bundler-contributor-access');
+		const entrypointPath = path.join(rootDir, 'src', 'widget.ts');
+		fs.mkdirSync(path.dirname(entrypointPath), { recursive: true });
+		fs.writeFileSync(entrypointPath, 'export const widget = true;\n', 'utf8');
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const access = accessFor(config);
+		const received: unknown[] = [];
+		const bundler = new DevTransformBundler({
+			appConfig: config,
+			access,
+			contributors: [
+				{
+					ownsModule: () => true,
+					getModulePlugins: async (_sourcePath, _variant, moduleAccess) => {
+						received.push(moduleAccess);
+						return [];
+					},
+				},
+			],
+			vendorRegistry: new DevTransformVendorRegistry({ appConfig: config }),
+		});
+
+		await transpile(bundler, config, entrypointPath);
+
+		expect(received).toEqual([access]);
+		expect(received[0]).toBe(access);
+	});
+
 	it('names each imported project module by the version it is given', async () => {
 		const rootDir = createTempRoot('dev-transform-bundler-import-version');
 		const layoutsDir = path.join(rootDir, 'src', 'layouts');
@@ -117,7 +146,7 @@ describe('DevTransformBundler', () => {
 			}),
 		});
 
-		const layoutUrl = `${DEV_TRANSFORM_URL_PREFIX}/layouts/docs-layout.js`;
+		const layoutUrl = `${DEV_TRANSFORM_URL_PREFIX}/layouts/docs-layout.tsx`;
 		const versions = new Map<string, string>([[layoutPath, '4']]);
 		const lookup = (modulePath: string) => versions.get(modulePath);
 
@@ -230,10 +259,10 @@ describe('DevTransformBundler', () => {
 
 				expect(result.code).toMatch(
 					new RegExp(
-						`new URL\\(["']${DEV_TRANSFORM_URL_PREFIX}/components/workers/echo\\.worker\\.js\\?v=7&g=graph\\.1["'], import\\.meta\\.url\\)`,
+						`new URL\\(["']${DEV_TRANSFORM_URL_PREFIX}/components/workers/echo\\.worker\\.ts\\?v=7&g=graph\\.1["'], import\\.meta\\.url\\)`,
 					),
 				);
-				expect(result.code).not.toContain('echo.worker.ts');
+				expect(result.code).not.toContain('./workers/echo.worker.ts');
 				expect(result.dependencies).toContain(
 					path.join(rootDir, 'src', 'components', 'workers', 'echo.worker.ts'),
 				);

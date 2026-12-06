@@ -1,4 +1,4 @@
-import type { EcoBuildPlugin } from '@ecopages/core/integration';
+import type { DevTransformFileAccess, EcoBuildPlugin } from '@ecopages/core/integration';
 import { createReactRefreshPlugin } from './react-refresh.ts';
 
 export type ReactHmrBuildTarget = {
@@ -8,7 +8,7 @@ export type ReactHmrBuildTarget = {
 
 export type ReactHmrDevTransformPluginOptions = {
 	getMdxLoaderPlugin?: () => EcoBuildPlugin;
-	getBuildPlugins: () => EcoBuildPlugin[];
+	getBuildPlugins: (access?: DevTransformFileAccess) => EcoBuildPlugin[];
 };
 
 /**
@@ -20,9 +20,9 @@ export type ReactHmrDevTransformPluginOptions = {
  */
 export function buildReactDevTransformPlugins(
 	options: ReactHmrDevTransformPluginOptions,
-	module: { sourcePath: string; refresh: boolean },
+	module: { sourcePath: string; refresh: boolean; access?: DevTransformFileAccess },
 ): EcoBuildPlugin[] {
-	const plugins = options.getBuildPlugins();
+	const plugins = options.getBuildPlugins(module.access);
 
 	if (module.sourcePath.endsWith('.mdx')) {
 		return options.getMdxLoaderPlugin ? [options.getMdxLoaderPlugin(), ...plugins] : plugins;

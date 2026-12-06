@@ -16,6 +16,7 @@ export { requireAppRuntime, requireBuildRuntime } from './utils/app-runtime.ts';
 export {
 	DEV_TRANSFORM_URL_PREFIX,
 	type DevTransformBundleContributor,
+	type DevTransformFileAccess,
 	type DevTransformVendorEntries,
 } from './dev/transform-server/index.ts';
 export {

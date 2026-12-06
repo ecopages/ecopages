@@ -393,9 +393,12 @@ export function createInstalledPackageExternalPlugin(
 				}
 				const packageName = toPackageRootSpecifier(id);
 				const resolveOptions = { ...extraOptions, skipSelf: true };
-				const resolved =
-					(importer ? await this.resolve(id, importer, resolveOptions) : null) ??
-					(coreNames.has(packageName) ? await this.resolve(id, coreSourceFile, resolveOptions) : null);
+				let resolvedFrom = importer;
+				let resolved = importer ? await this.resolve(id, importer, resolveOptions) : null;
+				if (!resolved && coreNames.has(packageName)) {
+					resolvedFrom = coreSourceFile;
+					resolved = await this.resolve(id, coreSourceFile, resolveOptions);
+				}
 				const resolvedPath = resolved && !resolved.external ? fromRolldownModuleId(resolved.id) : undefined;
 				if (!resolvedPath || !staysExternal(id, resolvedPath)) {
 					return null;
@@ -406,7 +409,7 @@ export function createInstalledPackageExternalPlugin(
 					outsideRootPackages.add(packageName);
 				}
 				const externalId = toInstalledPackageExternalId(resolvedPath, realOutdir);
-				onPackageImport?.({ specifier: id, importer: importerFile(importer), emittedAs: externalId });
+				onPackageImport?.({ specifier: id, importer: importerFile(resolvedFrom), emittedAs: externalId });
 				if (!externalId.startsWith('file:')) externalIds.add(externalId);
 				return { id: externalId, external: true };
 			},

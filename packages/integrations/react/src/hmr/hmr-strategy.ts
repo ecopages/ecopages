@@ -265,8 +265,8 @@ export class ReactHmrStrategy extends HmrStrategy {
 		};
 	}
 
-	async getVendorBundlePlugins(): Promise<readonly EcoBuildPlugin[]> {
-		return this.getBuildPlugins();
+	async getVendorBundlePlugins(access: DevTransformFileAccess): Promise<readonly EcoBuildPlugin[]> {
+		return this.getBuildPlugins(access);
 	}
 
 	/**

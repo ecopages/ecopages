@@ -36,7 +36,7 @@ export class ReactDevTransformContributor implements DevTransformBundleContribut
 		return this.strategy.getVendorEntries();
 	}
 
-	async getVendorBundlePlugins(): Promise<readonly EcoBuildPlugin[]> {
-		return this.strategy.getVendorBundlePlugins();
+	async getVendorBundlePlugins(access: DevTransformFileAccess): Promise<readonly EcoBuildPlugin[]> {
+		return this.strategy.getVendorBundlePlugins(access);
 	}
 }

@@ -19,7 +19,7 @@ import { ScopingProcessor } from '../../__fixtures__/stylesheets/scoping-process
 import { testIntegration } from '../../__fixtures__/test-integration.ts';
 import type { IntegrationPlugin } from '../../plugins/integration-plugin.ts';
 import { StringMarkupRenderer } from '../../route-renderer/orchestration/string-markup-renderer.ts';
-import type { DevTransformBundleContributor } from './types.ts';
+import type { DevTransformBundleContributor, DevTransformFileAccess } from './types.ts';
 import { RolldownBuildAdapter } from '../../build/rolldown/rolldown-build-adapter.ts';
 import { createServerBuildRequest } from '../../build/runtime/build-request-policy.ts';
 import { assertBuildSucceeded } from '../../build/build-log.ts';
@@ -2883,6 +2883,30 @@ describe('DevTransformServer', () => {
 			const refreshed = await server.resolveImportUrl('fixture-lib', path.join(rootDir, 'package.json'));
 			const served = await server.tryHandleRequest(new Request(`http://localhost${refreshed}`));
 			expect(await served?.text()).toContain('transformed-after-setup');
+		});
+
+		it('gives the vendor bundle plugins the access policy it gives module plugins', async () => {
+			const rootDir = createWarmupApp('dev-transform-vendor-plugin-access', ['fixture-lib']);
+			fs.writeFileSync(path.join(rootDir, '.env'), 'SECRET=1\n');
+			const component = writeSource(rootDir, 'src/component.ts', 'export const value = 1;\n');
+			const received: DevTransformFileAccess[] = [];
+			const contributor: DevTransformBundleContributor = {
+				getVendorEntries: () => ({ resolveFrom: rootDir, specifiers: ['fixture-lib'] }),
+				getVendorBundlePlugins: async (access) => {
+					received.push(access);
+					return [];
+				},
+			};
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const server = new DevTransformServer({ appConfig: config, contributors: [contributor] });
+
+			await server.warmupBrowserGraph({ entryFiles: [] });
+			await server.resolveImportUrl('fixture-lib', path.join(rootDir, 'package.json'));
+
+			const access = received.at(-1);
+			assert.ok(access);
+			expect(access.authorize(path.join(rootDir, '.env'))).toBeUndefined();
+			expect(access.authorize(component)?.read()).toBe('export const value = 1;\n');
 		});
 
 		it('shares one vendor build between concurrent crawls of different pages', async () => {

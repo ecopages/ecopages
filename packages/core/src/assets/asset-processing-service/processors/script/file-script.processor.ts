@@ -173,14 +173,11 @@ export class FileScriptProcessor extends BaseScriptProcessor<ResolvedFileScriptA
 		if (relativeFilepath) {
 			assertBrowserOutputInsideDist(this.appConfig.absolutePaths.distDir, outdir);
 		}
-		const bundlerOptions = this.getBundlerOptions(dep);
-
 		const bundledOutput = await this.bundleScript({
 			entrypoint: dep.filepath,
 			outdir,
 			minify: this.isProduction,
-			...bundlerOptions,
-			plugins: bundlerOptions.plugins,
+			...this.getBundlerOptions(dep),
 		});
 
 		if (dep.inline) assertInlineScriptStartsNoWorker(dep.filepath, bundledOutput.inputPaths);

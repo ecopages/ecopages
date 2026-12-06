@@ -96,10 +96,6 @@ type ClientGraphBoundaryOptions = {
 /**
  * A React entry: its source key names it in the cache key, and its file, once this process has located it, is
  * built.
- *
- * @remarks
- * `ecopages start` locates no file of a package it never compiled, yet it looks the entry up in the ledger by a
- * dependency key that holds this plugin's cache key, so the key must not depend on the file.
  */
 export type ClientGraphBoundaryEntry = { sourceKey: string; filepath?: string };
 
@@ -114,9 +110,8 @@ type NormalizedClientGraphBoundaryOptions = {
 
 /**
  * @remarks
- * No plugin key may hold an absolute path: the key joins the dependency key of each React entry, which a moved
- * build must still find in its ledger. The working folder is named relative to the project root and each entry by
- * its source key alone, so an entry has one key at any depth and whether or not this process located its file.
+ * The working folder is named relative to the project root and each entry by its source key alone, so an entry has
+ * one key at any depth and whether or not this process located its file.
  */
 function createBoundaryCacheKey(options: ClientGraphBoundaryOptions, absWorkingDir: string, keyRoot: string): string {
 	const entries = [options.entrypoint, ...(options.groupedEntrypoints ?? [])].flatMap((entry) =>

@@ -16,7 +16,7 @@ function buildPathPrefixFilter(prefix: string): RegExp {
  * A query on the specifier, such as a module variant, follows the resolved path.
  *
  * The `cacheKey` holds the tsconfig path prefixes only: a key that named `projectRoot` would change the
- * dependency key of every script that declares the plugin when the project moves.
+ * identity of every build that runs the plugin when the project moves.
  */
 export function createAliasResolverPlugin(projectRoot: string): EcoBuildPlugin {
 	const cache = new AliasResolverCache();

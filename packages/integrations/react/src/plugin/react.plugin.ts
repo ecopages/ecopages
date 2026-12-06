@@ -6,6 +6,7 @@ import { getStylesheetKinds, requireAppRuntime } from '@ecopages/core/integratio
 import type { AssetDefinition } from '@ecopages/core/integration';
 import {
 	IntegrationPlugin,
+	type BundleProfile,
 	type IntegrationRendererBase,
 	type IntegrationRuntimeContext,
 	type EcoBuildPlugin,
@@ -23,6 +24,7 @@ import { ReactDevTransformContributor } from '../dev-transform/react-dev-transfo
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
 import { createReactMdxLoaderPlugin } from '../mdx/mdx-loader-plugin.ts';
+import { BundleService } from '../bundling/bundle.ts';
 import { appendMdxExtensions, resolveMdxCompilerOptions } from '@ecopages/mdx/core/utils';
 
 export type { ReactMdxOptions, ReactPluginOptions, ReactRendererConfig } from './react.types.ts';
@@ -138,6 +140,7 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 	 */
 	private readonly forceBrowserGraph: boolean;
 	private readonly rendererConfig: ReactRendererConfig;
+	private bundleService?: BundleService;
 
 	constructor(options?: ReactPluginOptions) {
 		const config = resolveReactPluginOptions(options);
@@ -172,7 +175,6 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 		this.forceBrowserGraph = rendererConfig.forceBrowserGraph ?? false;
 		this.rendererConfig = {
 			...rendererConfig,
-			getMdxLoaderPlugin: this.getMdxLoaderPlugin,
 			mdxExtensions: this.mdxExtensions,
 			hmrPageMetadataCache: this.hmrPageMetadataCache,
 			forceBrowserGraph: this.forceBrowserGraph,
@@ -197,6 +199,32 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 		});
 		renderer.name ||= this.name;
 		return renderer;
+	}
+
+	override async setup(context: IntegrationRuntimeContext): Promise<void> {
+		this.bundleService = undefined;
+		await super.setup(context);
+	}
+
+	/**
+	 * Maps `react-page` and `react-island` to the plugins a React Page or island module is bundled with.
+	 *
+	 * @remarks
+	 * The plugins are created on the first call for an app runtime, so serving, which never bundles, creates none.
+	 */
+	override bundleProfiles(profile: BundleProfile): EcoBuildPlugin[] {
+		const appConfig = this.appConfig;
+		if (!appConfig) {
+			throw new Error('[ReactPlugin] Bundle profiles need the app runtime: call setup() first.');
+		}
+		this.bundleService ??= new BundleService({
+			rootDir: appConfig.rootDir,
+			appConfig,
+			sourceKeys: requireAppRuntime(appConfig).sourceKeys,
+			hostIntegrationName: this.name,
+			getMdxLoaderPlugin: this.getMdxLoaderPlugin,
+		});
+		return this.bundleService.createProfilePlugins(profile);
 	}
 
 	/**

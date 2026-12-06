@@ -10,6 +10,26 @@ const PACKAGE_KEY_PREFIX = 'package:';
 type SourceFile = { key: string; packageId?: string; packageDir?: string };
 
 /**
+ * The start of a recorded declaration that was an absolute path in the root ({@link SourceKeys.declared}), before its
+ * path relative to the root. It is no path, so it never names a declaration relative to its folder or one outside the
+ * root.
+ */
+const ROOT_SPELLING = '<root>/';
+
+/** What a build records for {@link SourceKeys.seal}: the keys a sealed start cannot get by key arithmetic. */
+export type RecordedSourceKeys = {
+	/** See {@link SourceKeys.declaredKeys}. */
+	declared: Readonly<Record<string, Readonly<Record<string, string>>>>;
+	/** See {@link SourceKeys.pathKeys}. */
+	paths: Readonly<Record<string, string>>;
+	/**
+	 * The keys the build recorded on its route and template records, by path relative to the root, which may climb out
+	 * of it, as for a source folder beside the root.
+	 */
+	files?: Readonly<Record<string, string>>;
+};
+
+/**
  * The key a build records for the source file `filePath`, and the key a later process looks the file up by.
  *
  * @remarks
@@ -88,14 +108,18 @@ export function joinSourceKey(dirKey: string, relativePath: string): string | un
  * package resolves: a key is never resolved by searching for a package by name, so it cannot land on another
  * version, on a copy a deploy left elsewhere, or on a path where no file is. A process resolves a key only to read
  * the file, in `ecopages dev` and `ecopages build`, which key every file they compile; `ecopages start` reads no
- * source and carries keys as they are.
+ * source and carries keys as they are. Once sealed ({@link SourceKeys.seal}), a project path keys from the build's
+ * record and reads no file, while a package path keeps its package key.
  */
 export class SourceKeys {
 	readonly rootDir: string;
 	private realRootDir: string | undefined;
 	private readonly packages = new Map<string, string>();
 	private readonly declaredByDir = new Map<string, Map<string, string>>();
-	private sealedDeclared: Readonly<Record<string, Readonly<Record<string, string>>>> | undefined;
+	private readonly keysByPath = new Map<string, string>();
+	private sealed: RecordedSourceKeys | undefined;
+	/** The real folders of the packages the root's `node_modules` holds, listed once ({@link isInstalled}). */
+	private installedDirs: ReadonlySet<string> | undefined;
 
 	/**
 	 * @remarks
@@ -109,15 +133,25 @@ export class SourceKeys {
 	/**
 	 * The key of `filePath`, recording its package folder so the key resolves in this process.
 	 *
+	 * @remarks
+	 * A file is keyed by its real path. A process that compiles records the key of each project path that key
+	 * arithmetic would not give, such as a route or template reached through a symlink ({@link pathKeys}). A sealed
+	 * start keys a project path by that record, or else by its path relative to the root, and reads no file, so it
+	 * never touches the build machine's source tree; a path in a package keeps its package key.
+	 *
 	 * @throws When the file is outside the root and outside any named package, or when its `<name>@<version>` was
 	 * already keyed from another folder, where one key would name two files.
 	 */
 	key(filePath: string): string {
 		const absolute = path.resolve(this.rootDir, filePath);
-		const file = describeSourceFile(this.realRoot(), absolute);
-		if (!file) throw outsideError(this.rootDir, absolute);
-		if (file.packageId && file.packageDir) this.recordPackage(file.packageId, file.packageDir);
-		return file.key;
+		const key = this.keyAbsolute(absolute);
+		if (key === undefined) throw outsideError(this.rootDir, absolute);
+		return key;
+	}
+
+	/** Whether `filePath` is a project path: inside the root and not under a `node_modules` folder. */
+	isProjectPath(filePath: string): boolean {
+		return toProjectPath(this.rootDir, path.resolve(this.rootDir, filePath)) !== undefined;
 	}
 
 	/**
@@ -134,14 +168,13 @@ export class SourceKeys {
 	 *
 	 * @remarks
 	 * Unlike {@link key}, a file outside the root and outside every named package gives `undefined`, not an error. The
-	 * rule that one `<name>@<version>` has one folder still holds wherever a folder is recorded.
+	 * rule that one `<name>@<version>` has one folder still holds wherever a folder is recorded. A sealed start keys a
+	 * project path as {@link key} does there.
 	 *
 	 * @throws When the file's `<name>@<version>` was already recorded from another folder.
 	 */
 	find(filePath: string): string | undefined {
-		const file = describeSourceFile(this.realRoot(), path.resolve(this.rootDir, filePath));
-		if (file?.packageId && file.packageDir) this.recordPackage(file.packageId, file.packageDir);
-		return file?.key;
+		return this.keyAbsolute(path.resolve(this.rootDir, filePath));
 	}
 
 	/**
@@ -182,33 +215,58 @@ export class SourceKeys {
 	 * A process that compiles keys the file itself, so a path that climbs out of the root or the package, or reaches a
 	 * `node_modules` folder or a symlink, gets the file's one key, and it records each key that key arithmetic
 	 * ({@link joinSourceKey}) would not give, every absolute path's included. A sealed start reads those from the
-	 * build ({@link sealDeclaredKeys}) and touches no file; any other path it joins.
+	 * build ({@link seal}) and touches no file; any other path it joins.
+	 *
+	 * An absolute path in the root is spelled from the root, so the record holds in a start at another root: a project
+	 * path keys as {@link key} keys it, through {@link pathKeys} for a symlink, and any other is recorded under
+	 * {@link ROOT_SPELLING} and its path relative to the root.
 	 *
 	 * @throws In a sealed start, for a path that needs the build's record and has none.
 	 */
 	declared(dirKey: string, declaredPath: string): string {
 		const absolute = path.isAbsolute(declaredPath);
+		if (absolute && this.isProjectPath(declaredPath)) return this.key(declaredPath);
+		const spelling = absolute ? this.rootSpelling(declaredPath) : declaredPath;
 		const joined = absolute ? undefined : joinSourceKey(dirKey, declaredPath);
-		if (this.sealedDeclared) {
-			const key = this.sealedDeclared[dirKey]?.[declaredPath] ?? joined;
-			if (key === undefined) {
-				throw new Error(
-					`The production build did not record ${declaredPath}, declared from ${dirKey}. Run \`ecopages build\` again.`,
-				);
-			}
-			return key;
-		}
+		if (this.sealed) return this.recordedDeclaration(this.sealed, dirKey, declaredPath, spelling, joined);
 		const dir = absolute ? undefined : this.locate(dirKey);
 		if (!absolute && dir === undefined) return joined ?? this.resolve(dirKey);
 		const key = this.key(dir === undefined ? declaredPath : path.join(dir, declaredPath));
 		if (key !== joined) {
 			const declared = this.declaredByDir.get(dirKey) ?? new Map<string, string>();
-			this.declaredByDir.set(dirKey, declared.set(declaredPath, key));
+			this.declaredByDir.set(dirKey, declared.set(spelling, key));
 		}
 		return key;
 	}
 
-	/** The declared keys that key arithmetic would not give, by declaring folder and path, for {@link sealDeclaredKeys}. */
+	/**
+	 * The key the build recorded for a declaration, or else the key `joined` by key arithmetic.
+	 *
+	 * @throws For a declaration that needs the build's record and has none.
+	 */
+	private recordedDeclaration(
+		recorded: RecordedSourceKeys,
+		dirKey: string,
+		declaredPath: string,
+		spelling: string,
+		joined: string | undefined,
+	): string {
+		const key = recorded.declared[dirKey]?.[spelling] ?? joined;
+		if (key !== undefined) return key;
+		throw new Error(
+			`The production build did not record ${declaredPath}, declared from ${dirKey}. Run \`ecopages build\` again.`,
+		);
+	}
+
+	/** How {@link declared} records the absolute path `declaredPath`: from the root when it is in the root. */
+	private rootSpelling(declaredPath: string): string {
+		const resolved = path.resolve(declaredPath);
+		return isPathInside(resolved, this.rootDir)
+			? `${ROOT_SPELLING}${path.relative(this.rootDir, resolved)}`
+			: resolved;
+	}
+
+	/** The declared keys that key arithmetic would not give, by declaring folder and path, for {@link seal}. */
 	declaredKeys(): Record<string, Record<string, string>> {
 		return Object.fromEntries(
 			[...this.declaredByDir].map(([dirKey, declared]) => [dirKey, Object.fromEntries(declared)]),
@@ -216,11 +274,25 @@ export class SourceKeys {
 	}
 
 	/**
-	 * Makes {@link declared} read the keys the build recorded and touch no file, as `ecopages start` does once it
-	 * seals its ledger.
+	 * The keys a sealed start could not compute without reading the source tree, by path relative to the root, for
+	 * {@link seal}: those of project paths that key arithmetic would not give, and those of paths outside the root in no
+	 * installed package.
+	 *
+	 * @remarks
+	 * A project path is inside the root and not under a `node_modules` folder; its key differs from its relative path
+	 * when it reaches its file through a symlink. A path outside the root in no installed package lies in a source
+	 * folder beside the root, such as a `srcDir` of `../shared-site`, which a deploy need not hold.
 	 */
-	sealDeclaredKeys(declared: Readonly<Record<string, Readonly<Record<string, string>>>>): void {
-		this.sealedDeclared = declared;
+	pathKeys(): Record<string, string> {
+		return Object.fromEntries(this.keysByPath);
+	}
+
+	/**
+	 * Makes {@link key}, {@link find} and {@link declared} read the keys the build recorded and touch no file under
+	 * the root, as `ecopages start` does once it seals its ledger.
+	 */
+	seal(recorded: RecordedSourceKeys): void {
+		this.sealed = recorded;
 	}
 
 	/** The folder of each package this process keyed a file of, by `<name>@<version>`, for {@link adoptPackageFolders}. */
@@ -254,15 +326,104 @@ export class SourceKeys {
 		}
 	}
 
+	/**
+	 * @remarks
+	 * The build records the key of a path {@link pathKeys} holds as it keys the path.
+	 */
+	private keyAbsolute(absolute: string): string | undefined {
+		const projectPath = toProjectPath(this.rootDir, absolute);
+		if (this.sealed) return this.sealedKey(this.sealed, absolute, projectPath);
+		const file = describeSourceFile(this.realRoot(), absolute);
+		if (!file) return undefined;
+		if (file.packageId && file.packageDir) this.recordPackage(file.packageId, file.packageDir);
+		if (projectPath !== undefined ? file.key !== projectPath : !this.isInstalled(absolute)) {
+			this.keysByPath.set(path.relative(this.rootDir, absolute), file.key);
+		}
+		return file.key;
+	}
+
+	/**
+	 * The key of `absolute` at a sealed start: the one the build recorded for it, the project path itself, or, in an
+	 * installed package ({@link isInstalled}), its package key.
+	 *
+	 * @remarks
+	 * It compares a package file's real path with the root as named, not with the root's real path: reading that would
+	 * read outside the build. A path outside the root that is in no installed package and that the build did not record
+	 * has no key, and nothing of it is read: it may lie in a source folder the deploy left out.
+	 */
+	private sealedKey(
+		sealed: RecordedSourceKeys,
+		absolute: string,
+		projectPath: string | undefined,
+	): string | undefined {
+		const relative = path.relative(this.rootDir, absolute);
+		const recorded = sealed.files?.[relative] ?? sealed.paths[relative];
+		if (recorded !== undefined) return recorded;
+		if (projectPath !== undefined) return projectPath;
+		if (!this.isInstalled(absolute)) return undefined;
+		const file = describeSourceFile(this.rootDir, absolute, true);
+		if (file?.packageId && file.packageDir) this.recordPackage(file.packageId, file.packageDir);
+		return file?.key;
+	}
+
+	/**
+	 * Whether `absolute` is in an installed package: under a `node_modules` folder, or in the real folder of a package
+	 * the root's `node_modules` holds, as a workspace links one.
+	 */
+	private isInstalled(absolute: string): boolean {
+		if (absolute.split('/').includes('node_modules')) return true;
+		this.installedDirs ??= listInstalledPackageDirs(path.join(this.rootDir, 'node_modules'));
+		for (let dir = path.dirname(absolute); dir !== path.dirname(dir); dir = path.dirname(dir)) {
+			if (this.installedDirs.has(dir)) return true;
+		}
+		return false;
+	}
+
 	private realRoot(): string {
 		this.realRootDir ??= toRealPath(this.rootDir);
 		return this.realRootDir;
 	}
 }
 
-function describeSourceFile(realRoot: string, absolute: string): SourceFile | undefined {
+/**
+ * The real folder of each package `nodeModules` holds, `@scope/name` included.
+ *
+ * @remarks
+ * Reads only `nodeModules`: an entry is listed by its real path, so a package a workspace links in is found without
+ * reading the folder it links to.
+ */
+function listInstalledPackageDirs(nodeModules: string): Set<string> {
+	const dirs = new Set<string>();
+	const entries = (dir: string) => (fileSystem.exists(dir) ? fileSystem.readdir(dir) : []);
+	for (const entry of entries(nodeModules)) {
+		if (entry.name.startsWith('.')) continue;
+		const names = entry.name.startsWith('@')
+			? entries(path.join(nodeModules, entry.name)).map((scoped) => `${entry.name}/${scoped.name}`)
+			: [entry.name];
+		for (const name of names) {
+			const packageDir = path.join(nodeModules, name);
+			if (fileSystem.exists(packageDir)) dirs.add(fileSystem.realpath(packageDir));
+		}
+	}
+	return dirs;
+}
+
+/** The path of `absolute` relative to `rootDir` when it is a project path: inside the root and not under `node_modules`. */
+function toProjectPath(rootDir: string, absolute: string): string | undefined {
+	if (!isPathInside(absolute, rootDir)) return undefined;
+	const relative = path.relative(rootDir, absolute);
+	return relative !== '' && !relative.split('/').includes('node_modules') ? relative : undefined;
+}
+
+/**
+ * @param root - The root's real path, or the root as named, which a sealed start compares against.
+ * @param asNamed - Whether `root` is the root as named: a file is then in it by its real path or by `absolute`, so a
+ * file under `node_modules` there keeps the key it has when `root` is real.
+ */
+function describeSourceFile(root: string, absolute: string, asNamed = false): SourceFile | undefined {
 	const realFile = toRealPath(absolute);
-	const relative = isPathInside(realFile, realRoot) ? path.relative(realRoot, realFile) : undefined;
+	const inRoot = (asNamed ? [realFile, absolute] : [realFile]).find((file) => isPathInside(file, root));
+	const relative = inRoot === undefined ? undefined : path.relative(root, inRoot);
 	if (relative !== undefined && !relative.split('/').includes('node_modules')) return { key: relative };
 	const packageDir = findPackageRoot(realFile);
 	if (packageDir === undefined) return relative === undefined ? undefined : { key: relative };

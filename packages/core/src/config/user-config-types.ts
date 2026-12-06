@@ -284,6 +284,14 @@ export type FinalizeEcoPagesConfigOptions = {
 	 * `configFilePath` becomes `absolutePaths.configModule`, the file a Worker can load.
 	 */
 	source?: ConfigModuleSource;
+	/**
+	 * The directory of the emitted server graph a production start runs, whose config `configFilePath` names.
+	 *
+	 * @remarks
+	 * The app then runs only what that graph's build emitted, so its Html and error-page templates are the ones the
+	 * build recorded there, and finalization reads no source file to choose them.
+	 */
+	serverGraphDir?: string;
 };
 
 /** The source config a config module was built from, and the files that build read. */

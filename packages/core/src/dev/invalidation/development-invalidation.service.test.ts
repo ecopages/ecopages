@@ -186,6 +186,20 @@ describe('DevelopmentInvalidationService', () => {
 		});
 	});
 
+	it('classifies a change in a folder linked into the pages directory as a route source', async () => {
+		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
+		const linkedFolder = path.resolve('/test/project/docs-elsewhere');
+		requireAppRuntime(appConfig).router = {
+			containsRouteSource: (filePath: string) => filePath.startsWith(`${linkedFolder}/`),
+		} as never;
+		const service = new DevelopmentInvalidationService(appConfig);
+
+		expect(service.planFileChange(path.join(linkedFolder, 'added.tsx'))).toMatchObject({
+			category: 'route-source',
+			refreshRoutes: true,
+		});
+	});
+
 	it('classifies route, include, processor-owned, and additional-watch changes explicitly', async () => {
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
 		appConfig.additionalWatchPaths = ['**/*.config.ts'];

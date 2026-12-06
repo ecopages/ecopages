@@ -2260,8 +2260,11 @@ describe('IntegrationRenderer', () => {
 				dependencies: { scripts: [{ src: './ui/counter.script.ts', ssr: true }] },
 				render: () => '',
 			}) as EcoComponent;
-			requireAppRuntime(appConfig).sourceKeys.sealDeclaredKeys({
-				components: { './ui/counter.script.ts': 'package:@acme/ui@1.0.0/counter.script.ts' },
+			requireAppRuntime(appConfig).sourceKeys.seal({
+				declared: {
+					components: { './ui/counter.script.ts': 'package:@acme/ui@1.0.0/counter.script.ts' },
+				},
+				paths: {},
 			});
 			const Page = Object.assign(() => '', {
 				config: { dependencies: { components: [linked] } },
@@ -2279,7 +2282,7 @@ describe('IntegrationRenderer', () => {
 				config: { identity: { id: 'slug', file: 'pages/[slug].tsx', integration: 'lit' } },
 				resolveDependencies: async () => ({ scripts: [{ src: './counter.script.ts', ssr: true }] }),
 			}) as unknown as EcoComponent;
-			requireAppRuntime(appConfig).sourceKeys.sealDeclaredKeys({});
+			requireAppRuntime(appConfig).sourceKeys.seal({ declared: {}, paths: {} });
 			const resolved = await renderer.resolvePageDependenciesForRoute({
 				file: path.resolve('/app/pages/[slug].tsx'),
 				pageModule: { default: Page } as EcoPageFile,

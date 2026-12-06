@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, describe, expect, it, test } from 'vitest';
+import { afterEach, describe, expect, it, test, vi } from 'vitest';
+import { fileSystem } from '@ecopages/file-system';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 import { getAssetDependencyKey, getDeclaredDependencyKey } from './asset-dependency-keys.ts';
 import { AssetFactory } from './asset.factory.ts';
@@ -226,6 +227,28 @@ describe('getAssetDependencyKey', () => {
 			expect(installed(['node_modules', '.pnpm', 'radiant@0.6.0_x', 'node_modules', 'radiant'])).toBe(
 				installed(['node_modules', 'radiant']),
 			);
+		});
+
+		it('keys a node-module script declared by a path under the root as the build does, reading no file at a sealed start', () => {
+			const root = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-node-module-project-key-')));
+			temporaryRoots.push(root);
+			writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'app', version: '1.0.0' }));
+			mkdirSync(path.join(root, 'src/vendor'), { recursive: true });
+			writeFileSync(path.join(root, 'src/vendor/widget.js'), 'export {};');
+			const script = AssetFactory.createNodeModuleScript({ importPath: path.join(root, 'src/vendor/widget.js') });
+			const started = new SourceKeys(root);
+			started.seal({ declared: {}, paths: {} });
+			const reads = (['exists', 'readFileSync', 'realpath'] as const).map((method) =>
+				vi.spyOn(fileSystem, method),
+			);
+
+			const startedKey = getAssetDependencyKey(script, started);
+			const sourceReads = reads
+				.flatMap((spy) => spy.mock.calls.map(([file]) => file))
+				.filter((file) => file.startsWith(`${root}/src`));
+
+			expect(sourceReads).toEqual([]);
+			expect(startedKey).toBe(keyOf(script, root));
 		});
 
 		it('keys a file script of a linked package by its package, when the app moves to another depth and the package stays', () => {

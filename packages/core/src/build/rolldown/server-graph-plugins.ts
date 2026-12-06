@@ -50,6 +50,8 @@ export type ServerGraphBuildOptions = {
 	 * `createApp({ configFile })` naming another file fails instead of being ignored.
 	 */
 	sourceConfig?: string;
+	/** Other paths of the source config, relative to the graph's directory (`ServerGraph.sourceConfigAliases`). */
+	sourceConfigAliases?: readonly string[];
 	integrations: readonly { name: string; extensions: readonly string[]; compilesPageModules: boolean }[];
 	/**
 	 * Called with each view a module of the entry's graph imports, as a reference or not, so the build records every
@@ -390,6 +392,9 @@ function createEntryGraphCollectorPlugin(collect: (file: string) => void): Rolld
 function createServerGraphBindingPlugin(options: ServerGraphBuildOptions): RolldownPlugin {
 	const sourceConfig =
 		options.sourceConfig === undefined ? '' : `, sourceConfig: ${JSON.stringify(options.sourceConfig)}`;
+	const aliases = options.sourceConfigAliases?.length
+		? `, sourceConfigAliases: ${JSON.stringify(options.sourceConfigAliases)}`
+		: '';
 	const boundSpecifiers = serverGraphBoundSpecifiers(options.appRoot);
 	const moduleSource = (name: BindingName) => {
 		const { exported, bound } = SERVER_GRAPH_BINDINGS[name];
@@ -397,7 +402,7 @@ function createServerGraphBindingPlugin(options: ServerGraphBuildOptions): Rolld
 		return [
 			`import { ${bound} } from ${JSON.stringify(specifier)};`,
 			`export * from ${JSON.stringify(specifier)};`,
-			`const graph = { url: ${GRAPH_ROOT_URL_PLACEHOLDER}${sourceConfig} };`,
+			`const graph = { url: ${GRAPH_ROOT_URL_PLACEHOLDER}${sourceConfig}${aliases} };`,
 			`export function ${exported}(options) {`,
 			`\treturn ${bound}(graph, options);`,
 			'}',

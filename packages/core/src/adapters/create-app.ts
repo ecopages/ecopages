@@ -15,8 +15,8 @@ import { requireAppRuntime } from '../utils/app-runtime.ts';
 import {
 	createConfigFileMismatchError,
 	createInlineConfigUnderCliError,
-	EMITTED_ECO_CONFIG_FILENAME,
 	namesConfigFile,
+	namesGraphConfig,
 	resolveEcoConfigPath,
 } from '../config/resolve-eco-config-path.ts';
 import { isEcopagesEnvEnabled } from '../env.ts';
@@ -56,7 +56,7 @@ export type EcopagesAppOptions = EcopagesAppConfigSource & {
  *
  * @remarks
  * A running server graph checks the same rules against the config it was built from, which its own `eco.config.mjs`
- * also names, so `ecopages dev` fails where `ecopages build` would: an inline `userConfig`, or a `configFile` naming
+ * also names, comparing paths as written ({@link namesGraphConfig}), so `ecopages dev` fails where `ecopages build` would: an inline `userConfig`, or a `configFile` naming
  * another file, would be ignored there.
  * Programmatic hosts that call `createApp()` outside the CLI keep both options.
  */
@@ -66,11 +66,11 @@ function assertCliConfigChoice(options: EcopagesAppOptions, graph: ServerGraph |
 	const cliConfig = graph ? graph.sourceConfig : resolveEcoConfigPath({ required: false });
 	if (options.userConfig) throw createInlineConfigUnderCliError(cliConfig);
 	const { configFile } = options;
-	if (!configFile || (graph && !graph.sourceConfig)) return;
-	const accepted = [cliConfig, graph && path.join(graph.dir, EMITTED_ECO_CONFIG_FILENAME)];
-	if (!accepted.some((config) => namesConfigFile(configFile, path.cwd(), config))) {
-		throw createConfigFileMismatchError(configFile, path.cwd(), cliConfig);
-	}
+	if (!configFile) return;
+	const named = graph
+		? namesGraphConfig(configFile, path.cwd(), graph)
+		: namesConfigFile(configFile, path.cwd(), cliConfig);
+	if (!named) throw createConfigFileMismatchError(configFile, path.cwd(), cliConfig);
 }
 
 async function resolveAppConfig(

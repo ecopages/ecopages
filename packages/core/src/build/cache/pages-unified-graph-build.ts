@@ -29,6 +29,7 @@ import { contentHash } from '../../utils/content-hash.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
 import { toSourceKey, type SourceKeys } from '../../utils/source-key.ts';
 import {
+	collectEmittedTemplates,
 	type ProductionServerModulesManifest,
 	writeProductionServerModulesManifest,
 } from '../server/server-modules-manifest.ts';
@@ -105,18 +106,20 @@ function reviveCompiledPageModuleFromDisk(appConfig: EcoPagesAppConfig, filePath
  * Imports the module emitted at `outputPath` for the source `sourceKey` names.
  *
  * @remarks
- * A module an Integration revives, an HTML Page, is a file of the source directory, so its key resolves without
- * the build's records.
+ * A module an Integration revives, an HTML Page, names its source file: `filePath` when the caller imports a file,
+ * otherwise the file `sourceKey` resolves to. A production start passes the file, since a key the build recorded for a
+ * source folder outside the root resolves to no folder there.
  */
 export async function importEmittedServerModule<T>(
 	appConfig: EcoPagesAppConfig,
 	sourceKey: string,
 	outputPath: string,
+	filePath?: string,
 ): Promise<T> {
 	const owner = findIntegrationForFile(appConfig.integrations, sourceKey);
 	if (owner?.reviveCompiledPageModule) {
-		const filePath = requireAppRuntime(appConfig).sourceKeys.resolve(sourceKey);
-		return reviveCompiledPageModuleFromDisk(appConfig, filePath, outputPath) as T;
+		const sourceFile = filePath ?? requireAppRuntime(appConfig).sourceKeys.resolve(sourceKey);
+		return reviveCompiledPageModuleFromDisk(appConfig, sourceFile, outputPath) as T;
 	}
 	return (await import(/* @vite-ignore */ path.toFileUrl(outputPath).href)) as T;
 }
@@ -214,12 +217,23 @@ export async function scanServerEntryViews(appConfig: EcoPagesAppConfig, entryPa
 	return views;
 }
 
-/** The source config a graph records, relative to its directory (`ServerGraphBuildOptions.sourceConfig`). */
-function graphRelativeSourceConfig(serverEntry: ServerGraphEntry, outdir: string): string | undefined {
+/**
+ * The source config a graph records, relative to its directory: the real file, and the path as given when that
+ * differs (`ServerGraphBuildOptions.sourceConfig`, `sourceConfigAliases`).
+ */
+function graphRelativeSourceConfig(
+	serverEntry: ServerGraphEntry,
+	outdir: string,
+): { sourceConfig?: string; sourceConfigAliases?: string[] } {
 	const sourceConfig = serverEntry.sourceConfig ?? serverEntry.configPath;
-	if (!sourceConfig) return undefined;
-	const real = fileSystem.exists(sourceConfig) ? fileSystem.realpath(sourceConfig) : path.resolve(sourceConfig);
-	return path.relative(realpathOfDirectory(outdir), real);
+	if (!sourceConfig) return {};
+	const given = path.resolve(sourceConfig);
+	const real = fileSystem.exists(given) ? fileSystem.realpath(given) : given;
+	const graphDir = realpathOfDirectory(outdir);
+	return {
+		sourceConfig: path.relative(graphDir, real),
+		sourceConfigAliases: given === real ? [] : [path.relative(graphDir, given)],
+	};
 }
 
 /** What one server graph build emitted; see {@link buildServerGraph}. */
@@ -301,7 +315,7 @@ export async function buildServerGraph(
 								routeEntries,
 								sharedModules,
 								onSharedModules: (modules: ReadonlyMap<string, string>) => (found = modules),
-								sourceConfig: graphRelativeSourceConfig(serverEntry, outdir),
+								...graphRelativeSourceConfig(serverEntry, outdir),
 								onEntryGraphView: (file: string) => views.add(file),
 								onEntryGraphViewImporter: (file: string) => viewImporters.add(file),
 								onSsrScriptEntry: (file: string) => ssrScripts.add(file),
@@ -467,7 +481,7 @@ export async function buildServerGraphEntries(
 				reuseModules: input.reuseModules,
 				onReusedModule: input.onReusedModule,
 				onSsrScriptEntry: (file: string) => ssrScripts.add(file),
-				sourceConfig: graphRelativeSourceConfig(
+				...graphRelativeSourceConfig(
 					{ entryPath: input.serverEntryPath, sourceConfig: input.sourceConfig },
 					input.outdir,
 				),
@@ -588,6 +602,7 @@ export async function emitProductionServerModules(options: {
 		buildId: ensureProductionBuildId(appConfig),
 		modules,
 		views: [...views].map((view) => requireAppRuntime(appConfig).sourceKeys.key(view)).sort(),
+		templates: collectEmittedTemplates(appConfig, modules),
 	};
 	assignProductionServerModules(appConfig, manifest);
 	writeProductionServerModulesManifest(manifest);

@@ -4,7 +4,7 @@ import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import type { SourceKeys } from '../../utils/source-key.ts';
 import { getServerBundleOutputPaths } from '../server-bundle-deploy-manifest.ts';
-import { SERVER_BUNDLE_DIR } from '../../utils/resolve-entry-file.ts';
+import { toRootRelativePath } from '../../utils/root-relative-path.ts';
 
 export const SERVER_MODULES_MANIFEST_FILENAME = 'server-modules.json';
 
@@ -18,19 +18,31 @@ export type ProductionServerModulesManifest = {
 	modules: Record<string, string>;
 	/** Source keys of the views the server entry imported, which `ctx.render` may prepare (see `createServerGraphPlugins`). */
 	views?: string[];
+	/** See {@link ServerModulesManifestFile.templates}. */
+	templates?: Record<string, RecordedTemplate>;
 };
 
+/** A template the build emitted: its path relative to the root, and the source key its module is mapped by. */
+export type RecordedTemplate = { filePath: string; sourceKey: string };
+
 /**
- * The format of `server-modules.json`. Version 2 keys sources by `toSourceKey`, a source outside the root by its
+ * The format of `server-modules.json`. Version 3 records the templates the build emitted (`templates`), which a start
+ * takes instead of reading the source tree. Version 2 keyed sources by `toSourceKey`, a source outside the root by its
  * package; the earlier unversioned file keyed it by a path climbing out of the root.
  */
-const SERVER_MODULES_MANIFEST_VERSION = 2;
+const SERVER_MODULES_MANIFEST_VERSION = 3;
 
 type ServerModulesManifestFile = {
 	version: typeof SERVER_MODULES_MANIFEST_VERSION;
 	buildId?: string;
 	modules: Record<string, string>;
 	views?: string[];
+	/**
+	 * The Html template (`html`) and error-page templates (`404`, ...) the build emitted, by name, each with the path
+	 * relative to the root the build's config chose and its source key, so a production start takes the same ones and
+	 * keys their modules without reading the source tree.
+	 */
+	templates: Record<string, RecordedTemplate>;
 };
 
 export function getServerModulesManifestPath(outdir: string): string {
@@ -47,16 +59,40 @@ export function writeProductionServerModulesManifest(manifest: ProductionServerM
 		...(manifest.buildId ? { buildId: manifest.buildId } : {}),
 		modules: manifest.modules,
 		...(manifest.views?.length ? { views: manifest.views } : {}),
+		templates: manifest.templates ?? {},
 	};
 	fileSystem.write(getServerModulesManifestPath(manifest.outdir), `${JSON.stringify(payload, null, '\t')}\n`);
 }
 
 /**
- * Source keys from `dist/server/server-modules.json`, before the app runtime exists.
+ * The templates the build of the server graph in `serverDir` emitted ({@link ServerModulesManifestFile.templates}),
+ * before the app runtime exists, or `undefined` when this version of Ecopages wrote no map there.
  */
-export function listProductionServerModuleKeysFromDist(rootDir: string, distDir: string): string[] | undefined {
-	const payload = readProductionServerModulesFile(path.join(path.resolve(rootDir, distDir), SERVER_BUNDLE_DIR));
-	return payload ? Object.keys(payload.modules) : undefined;
+export function readProductionServerTemplates(serverDir: string): Record<string, RecordedTemplate> | undefined {
+	return readProductionServerModulesFile(serverDir)?.templates;
+}
+
+/**
+ * The templates of `appConfig` that `modules` holds a compiled module for, by name
+ * ({@link ServerModulesManifestFile.templates}).
+ *
+ * @remarks
+ * A candidate with no file emitted no module, and is not keyed: an optional template may name a folder no key reaches.
+ */
+export function collectEmittedTemplates(
+	appConfig: EcoPagesAppConfig,
+	modules: Readonly<Record<string, string>>,
+): Record<string, RecordedTemplate> {
+	const { sourceKeys } = requireAppRuntime(appConfig);
+	const { htmlTemplatePath, errorPageTemplatePaths } = appConfig.absolutePaths;
+	const templates: Record<string, RecordedTemplate> = {};
+	for (const [name, templatePath] of [['html', htmlTemplatePath], ...Object.entries(errorPageTemplatePaths ?? {})]) {
+		if (!templatePath || !fileSystem.exists(templatePath)) continue;
+		const sourceKey = sourceKeys.key(templatePath);
+		if (!(sourceKey in modules)) continue;
+		templates[name] = { filePath: toRootRelativePath(appConfig.rootDir, templatePath), sourceKey };
+	}
+	return templates;
 }
 
 /** The parsed `server-modules.json` in `outdir`, of any format version, or `undefined` when there is no readable map. */
@@ -85,7 +121,23 @@ function readServerModulesPayload(outdir: string): Partial<ServerModulesManifest
  */
 function readProductionServerModulesFile(outdir: string): ServerModulesManifestFile | undefined {
 	const payload = readServerModulesPayload(outdir);
-	return payload?.version === SERVER_MODULES_MANIFEST_VERSION ? (payload as ServerModulesManifestFile) : undefined;
+	return payload?.version === SERVER_MODULES_MANIFEST_VERSION && hasTemplates(payload)
+		? (payload as ServerModulesManifestFile)
+		: undefined;
+}
+
+/** Whether `payload` holds the template map its format requires, each template a path and a source key. */
+function hasTemplates(payload: Partial<ServerModulesManifestFile>): boolean {
+	const { templates } = payload;
+	return isPlainRecord(templates) && Object.values(templates).every(isRecordedTemplate);
+}
+
+function isRecordedTemplate(value: unknown): value is RecordedTemplate {
+	return isPlainRecord(value) && typeof value.filePath === 'string' && typeof value.sourceKey === 'string';
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -109,6 +161,7 @@ export function loadProductionServerModules(appConfig: EcoPagesAppConfig): Produ
 		buildId: payload.buildId,
 		modules: payload.modules,
 		views: payload.views,
+		templates: payload.templates,
 	};
 	runtime.productionServerModules = manifest;
 	return manifest;
@@ -134,6 +187,11 @@ export function requireProductionServerModules(appConfig: EcoPagesAppConfig): Pr
 	if (manifest) return manifest;
 	const { serverOutdir } = getServerBundleOutputPaths(appConfig);
 	const payload = readServerModulesPayload(serverOutdir);
+	if (payload?.version === SERVER_MODULES_MANIFEST_VERSION) {
+		throw new Error(
+			`${path.relative(appConfig.rootDir, getServerModulesManifestPath(serverOutdir))} is invalid: format ${SERVER_MODULES_MANIFEST_VERSION} records each emitted template by name, with its path and source key. Run \`ecopages build\` again.`,
+		);
+	}
 	if (payload) {
 		throw new Error(
 			`${path.relative(appConfig.rootDir, getServerModulesManifestPath(serverOutdir))} was written by another version of Ecopages (format ${payload.version ?? 1}; this version reads format ${SERVER_MODULES_MANIFEST_VERSION}). Run \`ecopages build\` again.`,
@@ -193,4 +251,18 @@ export function hasProductionServerModule(appConfig: EcoPagesAppConfig, filePath
 	}
 	const sourceKey = productionModuleKey(requireAppRuntime(appConfig).sourceKeys, filePath);
 	return sourceKey !== undefined && sourceKey in manifest.modules;
+}
+
+/**
+ * Whether the template at `filePath` exists for rendering.
+ *
+ * @remarks
+ * At a sealed start only the server graph decides, with no read of the source tree: the template exists when the
+ * build emitted a module for it. Elsewhere the source file counts too.
+ */
+export function hasServerTemplate(appConfig: EcoPagesAppConfig, filePath: string): boolean {
+	return (
+		(!appConfig.appRuntime?.processedAssets.isSealed && fileSystem.exists(filePath)) ||
+		hasProductionServerModule(appConfig, filePath)
+	);
 }

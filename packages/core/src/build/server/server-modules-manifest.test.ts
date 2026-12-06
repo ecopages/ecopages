@@ -4,12 +4,14 @@ import { path } from '@ecopages/file-system/path';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import {
-	listProductionServerModuleKeysFromDist,
+	collectEmittedTemplates,
 	productionModuleKey,
+	readProductionServerTemplates,
 	requireProductionServerModules,
 	writeProductionServerModulesManifest,
 } from './server-modules-manifest.ts';
 import { SourceKeys } from '../../utils/source-key.ts';
+import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 
 describe('productionModuleKey', () => {
 	const keys = new SourceKeys('/deploy');
@@ -38,31 +40,74 @@ describe('server-modules.json', () => {
 		return rootDir;
 	}
 
-	it('records its format version, so a start can tell how its keys were made', () => {
+	it('records its format version and the templates the build emitted, which a start reads', () => {
 		const rootDir = createRoot();
 		const outdir = path.join(rootDir, 'dist/server');
-		writeProductionServerModulesManifest({ outdir, modules: { 'src/pages/index.tsx': 'index.mjs' } });
+		writeProductionServerModulesManifest({
+			outdir,
+			modules: { 'src/pages/index.tsx': 'index.mjs', 'src/shell/frame.tsx': 'frame.mjs' },
+			templates: { html: { filePath: 'src/includes/html.tsx', sourceKey: 'src/shell/frame.tsx' } },
+		});
 
 		expect(JSON.parse(readFileSync(path.join(outdir, 'server-modules.json'), 'utf8'))).toMatchObject({
-			version: 2,
+			version: 3,
 		});
-		expect(listProductionServerModuleKeysFromDist(rootDir, 'dist')).toEqual(['src/pages/index.tsx']);
+		expect(readProductionServerTemplates(outdir)).toEqual({
+			html: { filePath: 'src/includes/html.tsx', sourceKey: 'src/shell/frame.tsx' },
+		});
+	});
+
+	it('records no template for a candidate with no file, wherever its folder is', () => {
+		const rootDir = createRoot();
+		const outside = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-no-includes-')));
+		onTestFinished(() => rmSync(outside, { recursive: true, force: true }));
+		const appConfig = {
+			rootDir,
+			absolutePaths: {
+				htmlTemplatePath: path.join(outside, 'html.tsx'),
+				errorPageTemplatePaths: { 404: path.join(rootDir, 'src/pages/404.html') },
+			},
+			appRuntime: { sourceKeys: new SourceKeys(rootDir) },
+		} as unknown as EcoPagesAppConfig;
+
+		expect(collectEmittedTemplates(appConfig, { 'src/pages/index.html': 'index-html.json' })).toEqual({});
 	});
 
 	it.each([
 		['an earlier version', { modules: { 'src/pages/index.tsx': 'index.mjs' } }],
-		['a later version', { version: 3, modules: { 'src/pages/index.tsx': 'index.mjs' } }],
+		['a version that recorded no templates', { version: 2, modules: { 'src/pages/index.tsx': 'index.mjs' } }],
+		['a later version', { version: 4, modules: { 'src/pages/index.tsx': 'index.mjs' } }],
 	])('reads a file %s wrote as no record, so config loading and dev go on', (_writer, payload) => {
 		const rootDir = createRoot();
 		mkdirSync(path.join(rootDir, 'dist/server'), { recursive: true });
 		writeFileSync(path.join(rootDir, 'dist/server/server-modules.json'), JSON.stringify(payload));
 
-		expect(listProductionServerModuleKeysFromDist(rootDir, 'dist')).toBeUndefined();
+		expect(readProductionServerTemplates(path.join(rootDir, 'dist/server'))).toBeUndefined();
+	});
+
+	it.each([
+		['no templates', { version: 3, modules: {} }],
+		['a template that is a path alone', { version: 3, modules: {}, templates: { html: 'src/includes/html.tsx' } }],
+		[
+			'a template with no source key',
+			{ version: 3, modules: {}, templates: { html: { filePath: 'src/includes/html.tsx' } } },
+		],
+	])('takes a format 3 file with %s as no record, and fails a production start on it', async (_case, payload) => {
+		const rootDir = createRoot();
+		mkdirSync(path.join(rootDir, 'dist/server'), { recursive: true });
+		writeFileSync(path.join(rootDir, 'dist/server/server-modules.json'), JSON.stringify(payload));
+		const appConfig = await finalizeEcoPagesConfig({ rootDir });
+
+		expect(readProductionServerTemplates(path.join(rootDir, 'dist/server'))).toBeUndefined();
+		expect(() => requireProductionServerModules(appConfig)).toThrow(
+			'dist/server/server-modules.json is invalid: format 3 records each emitted template by name, with its path and source key. Run `ecopages build` again.',
+		);
 	});
 
 	it.each([
 		['an earlier version', { modules: {} }, 'format 1'],
-		['a later version', { version: 3, modules: {} }, 'format 3'],
+		['a version that recorded no templates', { version: 2, modules: {} }, 'format 2'],
+		['a later version', { version: 4, modules: {} }, 'format 4'],
 	])('fails a production start on a file %s wrote, asking for a new build', async (_writer, payload, format) => {
 		const rootDir = createRoot();
 		mkdirSync(path.join(rootDir, 'dist/server'), { recursive: true });
@@ -70,7 +115,7 @@ describe('server-modules.json', () => {
 		const appConfig = await finalizeEcoPagesConfig({ rootDir });
 
 		expect(() => requireProductionServerModules(appConfig)).toThrow(
-			`dist/server/server-modules.json was written by another version of Ecopages (${format}; this version reads format 2). Run \`ecopages build\` again.`,
+			`dist/server/server-modules.json was written by another version of Ecopages (${format}; this version reads format 3). Run \`ecopages build\` again.`,
 		);
 	});
 });

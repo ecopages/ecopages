@@ -24,6 +24,8 @@ import {
 } from '../html-pages/html-page-module-scripts.ts';
 import { isBundleableScript } from '../assets/asset-processing-service/bundleable-script.ts';
 import { resolveIntegrationDependencies } from '../build/app-build-manifest-runtime.ts';
+import { readProductionRouteList, recordedRouteSourceKeys } from '../build/production-route-list.ts';
+import { loadProductionServerModules } from '../build/server/server-modules-manifest.ts';
 
 /**
  * Returns whether production should reuse prebuilt Page Browser Graphs.
@@ -143,13 +145,27 @@ function collectIntegrationScriptPlans(appConfig: EcoPagesAppConfig): GroupedGra
 }
 
 /**
+ * The source keys the build recorded on its route and template records, by path relative to the root, so a sealed
+ * start keys those modules without reading the source folder, which may be gone or lie beside the root.
+ */
+function recordedModuleKeys(appConfig: EcoPagesAppConfig): Record<string, string> {
+	const list = readProductionRouteList(appConfig);
+	const templates = Object.values(loadProductionServerModules(appConfig)?.templates ?? {});
+	return {
+		...(list ? recordedRouteSourceKeys(list) : {}),
+		...Object.fromEntries(templates.map((template) => [template.filePath, template.sourceKey])),
+	};
+}
+
+/**
  * Restores the app-wide browser build `ecopages build` recorded in the asset ledger.
  *
  * @remarks
  * Rendering then resolves every script that build bundled through the ledger. With `seal`, as `ecopages start` from
  * a complete `dist/` restores it, a missing ledger is an error. Every dependency then resolves through the ledger,
- * one it does not record is an error, declared paths are keyed from the build's record (`SourceKeys.sealDeclaredKeys`), and start compiles and writes nothing. The Lit static-render worker restores without sealing: it renders
- * during the build, which still processes what the ledger does not yet record. It resolves no Integration global
+ * one it does not record is an error, declared paths and project paths are keyed from the build's record
+ * (`SourceKeys.seal`), and start compiles and writes nothing. The Lit static-render worker restores without sealing:
+ * it renders during the build, which still processes what the ledger does not yet record. It resolves no Integration global
  * scripts: the caller resolves them after it, whether or not a ledger was restored.
  */
 export async function restoreProductionBrowserBuild(
@@ -167,7 +183,11 @@ export async function restoreProductionBrowserBuild(
 	if (options.seal) {
 		const runtime = requireAppRuntime(appConfig);
 		runtime.processedAssets.seal();
-		runtime.sourceKeys.sealDeclaredKeys(restored.declaredKeys);
+		runtime.sourceKeys.seal({
+			declared: restored.declaredKeys,
+			paths: restored.pathKeys,
+			files: recordedModuleKeys(appConfig),
+		});
 	}
 	return true;
 }

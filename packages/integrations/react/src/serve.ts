@@ -1,0 +1,60 @@
+import { defineServeIntegration, type AssetDefinition, type ServeIntegration } from '@ecopages/core/integration';
+import type React from 'react';
+import type { ReactRouterAdapter } from './contracts/router-adapter.ts';
+import type { HmrPageMetadataCache } from './hmr/page-metadata-cache.ts';
+import { REACT_PLUGIN_NAME } from './plugin/react.constants.ts';
+import { ReactRenderer } from './render/react-renderer.ts';
+
+export { ReactRenderer } from './render/react-renderer.ts';
+
+/**
+ * Options of the React serve half, resolved by the build half. They must be JSON-serializable.
+ *
+ * @remarks
+ * Hydration and islands name the `react-page` and `react-island` bundle profiles as data; the build half maps them
+ * to bundler plugins.
+ */
+export type ReactServeOptions = {
+	/** Every extension the Integration renders, MDX extensions included. @default ['.tsx'] */
+	extensions?: string[];
+	/** The extensions whose Pages are MDX. @default ['.mdx'] */
+	mdxExtensions?: string[];
+	/** The router adapter, as data: its name, bootstrap specifier and JSON options. */
+	router?: ReactRouterAdapter;
+	/** Always emit the Page browser graph and hydration assets. @default false */
+	explicitGraph?: boolean;
+	/** How long server rendering waits for Suspense, in milliseconds. */
+	renderTimeoutMs?: number;
+	dependencies?: AssetDefinition[];
+};
+
+/** What the build half hands the serve half. A production start passes none. */
+export type ReactBuildHooks = {
+	/** Records the Page and island entrypoints React renders, for the React HMR strategy. */
+	hmrPageMetadataCache: HmrPageMetadataCache;
+};
+
+/**
+ * The serve half of the React Integration: `ReactRenderer`, server rendering through `react-dom`, hydration and
+ * island assets named by bundle profile, the router adapter as data, and the Page payload.
+ */
+export function createServeIntegration(
+	options: ReactServeOptions = {},
+	build?: ReactBuildHooks,
+): ServeIntegration<React.ReactNode> {
+	const reactConfig = {
+		routerAdapter: options.router,
+		mdxExtensions: options.mdxExtensions ?? ['.mdx'],
+		hmrPageMetadataCache: build?.hmrPageMetadataCache,
+		forceBrowserGraph: options.explicitGraph ?? false,
+		renderTimeoutMs: options.renderTimeoutMs,
+	};
+	return defineServeIntegration<React.ReactNode>({
+		name: REACT_PLUGIN_NAME,
+		extensions: options.extensions ?? ['.tsx'],
+		renderer: (base) => new ReactRenderer({ ...base, reactConfig }),
+		bundlesPageDependencies: true,
+		acceptsParams: true,
+		integrationDependencies: options.dependencies ?? [],
+	});
+}

@@ -24,7 +24,7 @@ import {
 	PLAIN_CSS_KINDS,
 	type StylesheetKinds,
 } from '../../plugins/stylesheet-kinds.ts';
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { requireBuildRuntime } from '../../utils/app-runtime.ts';
 import { contentHash } from '../../utils/content-hash.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
 
@@ -162,7 +162,7 @@ export class DevelopmentStylesheetService {
 			for (const file of deleted) this.forget(file);
 
 			this.classMapKept.clear();
-			const cache = requireAppRuntime(this.appConfig).processedStylesheets;
+			const cache = requireBuildRuntime(this.appConfig).processedStylesheets;
 			cache.evict();
 			const affected = this.collectAffected(scope, created, changed, deleted);
 			for (const file of await this.invalidatedByContent(scope, [...created, ...changed, ...deleted], bridge)) {
@@ -407,7 +407,7 @@ export class DevelopmentStylesheetService {
 
 /** Returns the one lazily created development stylesheet service of a finalized app. */
 export function getDevelopmentStylesheetService(appConfig: EcoPagesAppConfig): DevelopmentStylesheetService {
-	const runtime = requireAppRuntime(appConfig);
+	const runtime = requireBuildRuntime(appConfig);
 	runtime.developmentStylesheets ??= new DevelopmentStylesheetService(appConfig);
 	return runtime.developmentStylesheets;
 }

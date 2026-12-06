@@ -1,6 +1,6 @@
 import { getDeclaredDependencyKey } from './asset-processing-service/asset-dependency-keys.ts';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
@@ -9,10 +9,10 @@ import type { EcoBuildPlugin } from '../build/contracts/build-types.ts';
 import type { BuildSuccess } from '../build/build-adapter.ts';
 import type { GroupedGraphBuildPlan } from '../route-renderer/orchestration/page-browser-graph/grouped-graph-build-plan.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
-import type { AssetDefinition } from './asset-processing-service/assets.types.ts';
+import type { AssetDefinition, BundleProfile, ScriptAsset } from './asset-processing-service/assets.types.ts';
 import { ProcessedAssetLedger } from './asset-processing-service/processed-asset-ledger.ts';
-import { prepareAssetDependencies } from './asset-processing-service/asset-processing.service.ts';
-import type { AppRuntime } from '../config/assembly/app-runtime.ts';
+import { prepareAssetDependencies } from './asset-processing-service/asset-resolver.ts';
+import { contentHash } from '../utils/content-hash.ts';
 
 const { bundleGroupedEntries, setPrebuiltUrls, htmlScriptPath } = vi.hoisted(() => ({
 	bundleGroupedEntries: vi.fn(),
@@ -37,6 +37,8 @@ vi.mock('../html-pages/html-page-module-scripts.ts', () => ({
 }));
 
 import { buildAppBrowserClient } from './app-browser-client-build.ts';
+import { createPartialAppConfig, createSourceKeysRuntime } from '../__fixtures__/runtime/source-keys-runtime.ts';
+import { requireAppRuntime } from '../utils/app-runtime.ts';
 
 function required<T>(value: T | undefined): T {
 	assert.ok(value);
@@ -89,9 +91,7 @@ function createGroupedIntegration(name: string, bundleId: string) {
 }
 
 function createTestAppConfig(rootDir: string): EcoPagesAppConfig {
-	return {
-		rootDir,
-		appRuntime: { processedAssets: new ProcessedAssetLedger(rootDir) } as AppRuntime,
+	return createPartialAppConfig(rootDir, {
 		integrations: [
 			createGroupedIntegration('ecopages-jsx', 'jsx-page'),
 			createGroupedIntegration('lit', 'lit-page'),
@@ -103,7 +103,7 @@ function createTestAppConfig(rootDir: string): EcoPagesAppConfig {
 			distDir: path.join(rootDir, 'dist', 'client'),
 			workDir: path.join(rootDir, '.eco'),
 		},
-	} as unknown as EcoPagesAppConfig;
+	});
 }
 
 type PlannedRoute = {
@@ -144,13 +144,15 @@ function preparedRouteScript(
 	integrationName: string,
 ): AssetDefinition {
 	const integration = appConfig.integrations.find((entry) => entry.name === integrationName);
-	return required(prepareAssetDependencies([{ ...routeScript }], integration, appConfig.rootDir)[0]);
+	return required(
+		prepareAssetDependencies([{ ...routeScript }], integration, requireAppRuntime(appConfig).sourceKeys)[0],
+	);
 }
 
 function assertHtmlModuleScriptUrls(): void {
 	const buildCall = required(setPrebuiltUrls.mock.calls[0]);
 	const urls = buildCall[1] as Map<string, string> | undefined;
-	const htmlUrl = required(urls?.get(path.fromNative(realpathSync(htmlScript))));
+	const htmlUrl = required(urls?.get('src/shell.ts'));
 	assert.ok(htmlUrl.startsWith('/assets/html-'));
 	assert.ok(htmlUrl.endsWith('-hash.js'));
 }
@@ -234,9 +236,45 @@ test('buildAppBrowserClient builds a script two Integrations declare once and re
 	assert.match(required(ledger.lookup(islandA.dependency)).srcUrl ?? '', /^\/assets\/client-[a-f0-9]+-hash\.js$/);
 	assert.equal(required(ledger.lookup(lazyEntry.dependency)).attributes?.['data-eco-lazy-key'], 'lazy-route-a');
 	assert.equal(ledger.hasBrowserBuild, true);
-	assert.ok(ledger.serialize().browserOutputs?.includes('dist/client/assets/shared-chunk.js'));
+	assert.ok(ledger.serialize().browserOutputs?.includes('client/assets/shared-chunk.js'));
 	assertHtmlModuleScriptUrls();
 });
+
+for (const form of ['node-module', 'file'] as const) {
+	test(`buildAppBrowserClient fails when two Integrations declare one package version from two installed folders, as a ${form} script`, async () => {
+		const installs = [path.join(rootDir, 'node_modules'), path.join(rootDir, 'other', 'node_modules')].map(
+			(modules) => {
+				const packageDir = path.join(modules, 'dup-lib');
+				mkdirSync(path.join(packageDir, 'dist'), { recursive: true });
+				writeFileSync(
+					path.join(packageDir, 'package.json'),
+					JSON.stringify({ name: 'dup-lib', version: '1.0.0' }),
+				);
+				const entry = path.join(packageDir, 'dist', 'widget.js');
+				writeFileSync(entry, 'export const widget = true;');
+				const declared = { kind: 'script' as const, bundle: true, position: 'head' as const };
+				return form === 'node-module'
+					? {
+							...declared,
+							source: 'node-module' as const,
+							importPath: path.fromNative(fileSystem.realpath(entry)),
+						}
+					: { ...declared, source: 'file' as const, filepath: path.fromNative(fileSystem.realpath(entry)) };
+			},
+		);
+		const appConfig = createTestAppConfig(rootDir);
+		const plans = [
+			createPlan(appConfig, 'ecopages-jsx', [], [required(installs[0])]),
+			createPlan(appConfig, 'lit', [], [required(installs[1])]),
+		];
+
+		await assert.rejects(
+			() => buildAppBrowserClient(appConfig, plans),
+			/Two installed copies of "dup-lib@1\.0\.0" were found at .*node_modules.*other.*node_modules/su,
+		);
+		assert.equal(bundleGroupedEntries.mock.calls.length, 0);
+	});
+}
 
 test('buildAppBrowserClient passes the stylesheets every planned Page delivers to the build', async () => {
 	const appConfig = createTestAppConfig(rootDir);
@@ -268,7 +306,7 @@ test('buildAppBrowserClient passes each script the stylesheets that every plan b
 		},
 	]);
 	const script = required(first.bundledScripts[0]);
-	const key = getDeclaredDependencyKey(script, appConfig.rootDir);
+	const key = getDeclaredDependencyKey(script, requireAppRuntime(appConfig).sourceKeys);
 	const plans = [
 		{ ...first, deliveredStylesheets: [card], deliveredStylesheetsByScript: new Map([[key, [card]]]) },
 		{ ...first, deliveredStylesheets: [], deliveredStylesheetsByScript: new Map([[key, []]]) },
@@ -335,83 +373,99 @@ test('buildAppBrowserClient records outputs that a build moved to another folder
 	const built = required(ledgerOf(appConfig).lookup(componentScript(rootDir)));
 
 	const movedRoot = path.join(rootDir, 'moved');
-	const moved = new ProcessedAssetLedger(movedRoot);
+	const moved = createSourceKeysRuntime(movedRoot).processedAssets;
 	moved.restore(JSON.parse(JSON.stringify(ledgerOf(appConfig).serialize())));
 	const restored = required(moved.lookup(componentScript(movedRoot)));
 
 	assert.equal(restored.srcUrl, built.srcUrl);
 	assert.equal(restored.filepath, path.join(movedRoot, path.relative(rootDir, required(built.filepath))));
-	assert.equal(restored.sourceFilepath, componentScript(movedRoot).filepath);
+	assert.equal(restored.sourceKey, path.relative(movedRoot, required(componentScript(movedRoot).filepath)));
 	assert.doesNotMatch(JSON.stringify(ledgerOf(appConfig).serialize()), /\\/);
 	assert.ok(!JSON.stringify(ledgerOf(appConfig).serialize()).includes(rootDir));
 });
 
-test('buildAppBrowserClient builds entries apart only when build-wide options differ', async () => {
-	const appConfig = createTestAppConfig(rootDir);
-	const specialRouteScript: AssetDefinition = {
-		kind: 'script',
-		source: 'file',
-		filepath: path.join(rootDir, 'src', 'special-route.ts'),
-		bundle: true,
-		position: 'head',
-		bundleOptions: {
-			external: ['special-dependency'],
-			excludeAppBuildPlugins: ['special-plugin'],
-			splitting: false,
-			minify: false,
-		},
+test('identifies the app-wide browser build by all of its output names, independent of order', async () => {
+	const files = ['entry-hash.js', 'shared-a.js', 'shared-a.css', 'image-a.png'];
+	const build = async (names: string[]) => {
+		const appConfig = createTestAppConfig(rootDir);
+		bundleGroupedEntries.mockImplementationOnce(async (entries, { outdir }) => {
+			const outputs = names.map((name) => ({ path: path.join(outdir, name) }));
+			return {
+				success: true,
+				outputs,
+				warnings: [],
+				dependencyGraph: { entrypoints: {} },
+				entryOutputs: { [entries[0].entryName]: path.join(outdir, files[0]!) },
+				outputGraph: {},
+			} satisfies BuildSuccess;
+		});
+		await buildAppBrowserClient(appConfig, []);
+		return ledgerOf(appConfig).serialize().browserBuildId;
 	};
-	const defaultRouteScript: AssetDefinition = {
-		kind: 'script',
-		source: 'file',
-		filepath: path.join(rootDir, 'src', 'default-route.ts'),
-		bundle: true,
-		position: 'head',
-	};
-	const plan = createPlan(appConfig, 'ecopages-jsx', [
-		{ script: specialRouteScript, pageClientEntries: [] },
-		{ script: defaultRouteScript, pageClientEntries: [] },
-	]);
 
-	await buildAppBrowserClient(appConfig, [plan]);
-
-	assert.equal(bundleGroupedEntries.mock.calls.length, 2);
-	const specialBuild = required(
-		bundleGroupedEntries.mock.calls.find(([, options]) => options.external?.includes('special-dependency')),
-	);
-	assert.equal(specialBuild[0].length, 1);
-	assert.equal(specialBuild[1].excludeAppBuildPlugins?.includes('special-plugin'), true);
-	assert.equal(specialBuild[1].splitting, true);
-	assert.equal(specialBuild[1].minify, false);
-	const defaultBuild = required(
-		bundleGroupedEntries.mock.calls.find(([, options]) => options.external === undefined),
-	);
-	assert.equal(defaultBuild[1].excludeAppBuildPlugins, undefined);
-	assert.equal(defaultBuild[1].splitting, true);
-	assert.equal(defaultBuild[1].minify, true);
+	const identity = await build(files);
 	assert.equal(
-		defaultBuild[0].some((entry: { entryName: string }) => entry.entryName.startsWith('html-')),
-		true,
+		identity,
+		contentHash(
+			files
+				.map((file) => `client/assets/${file}`)
+				.sort()
+				.join('\0'),
+		),
 	);
+	assert.equal(await build([...files].reverse()), identity);
+	for (const file of files) {
+		assert.notEqual(await build(files.map((name) => (name === file ? `next-${name}` : name))), identity);
+	}
 });
 
-test('buildAppBrowserClient builds entries with different plugin lists together and passes each plugin once', async () => {
-	const firstBoundary: EcoBuildPlugin = {
-		name: 'ecopages-client-graph-boundary',
-		cacheKey: 'first-island',
-		setup() {},
-	};
-	const secondBoundary: EcoBuildPlugin = {
-		name: 'ecopages-client-graph-boundary',
-		cacheKey: 'second-island',
-		setup() {},
-	};
+test.each<[string, NonNullable<ScriptAsset['bundleOptions']>]>([
+	['minify', { minify: false }],
+	['treeshaking', { treeshaking: false }],
+	['define', { define: { APP_MODE: '"special"' } }],
+	['excludeAppBuildPlugins', { excludeAppBuildPlugins: ['special-plugin'] }],
+])('buildAppBrowserClient rejects a script that overrides %s', async (option, bundleOptions) => {
+	const appConfig = createTestAppConfig(rootDir);
+	const entry = createIslandEntry(rootDir, 'special-island');
+	entry.dependency.bundleOptions = bundleOptions;
+	const plan = createPlan(appConfig, 'ecopages-jsx', [{ pageClientEntries: [entry] }]);
+
+	await assert.rejects(
+		() => buildAppBrowserClient(appConfig, [plan]),
+		(error: Error) => {
+			assert.match(error.message, /special-island\.tsx/u);
+			assert.ok(error.message.includes(option));
+			assert.match(error.message, /Integration.*react/u);
+			return true;
+		},
+	);
+	assert.equal(bundleGroupedEntries.mock.calls.length, 0);
+});
+
+test('buildAppBrowserClient builds entries with different bundle profiles together and passes each plugin once', async () => {
+	const firstBoundary: EcoBuildPlugin = { name: 'ecopages-client-graph-boundary', setup() {} };
+	const secondBoundary: EcoBuildPlugin = { name: 'ecopages-client-graph-boundary', setup() {} };
 	const sharedPlugin: EcoBuildPlugin = { name: 'shared-plugin', setup() {} };
+	const bundleProfiles = vi.fn((profile: BundleProfile) =>
+		profile.input === 'first' ? [firstBoundary, sharedPlugin] : [sharedPlugin, secondBoundary],
+	);
+	const profile = (input: string): BundleProfile => ({ integration: 'react', id: 'react-island', input });
 	const firstIsland = createIslandEntry(rootDir, 'island-first');
 	const secondIsland = createIslandEntry(rootDir, 'island-second');
-	firstIsland.dependency.bundleOptions = { plugins: [firstBoundary, sharedPlugin], external: ['first-runtime'] };
-	secondIsland.dependency.bundleOptions = { plugins: [sharedPlugin, secondBoundary], external: ['second-runtime'] };
+	firstIsland.dependency.bundleOptions = { profile: profile('first'), external: ['first-runtime'] };
+	secondIsland.dependency.bundleOptions = {
+		profile: profile('second'),
+		external: ['second-runtime'],
+		minify: true,
+		treeshaking: true,
+		define: {},
+		excludeAppBuildPlugins: [],
+	};
 	const appConfig = createTestAppConfig(rootDir);
+	appConfig.integrations.push({
+		name: 'react',
+		bundleProfiles,
+	} as unknown as EcoPagesAppConfig['integrations'][number]);
 	const plan = createPlan(appConfig, 'react', [
 		{
 			script: {
@@ -432,5 +486,8 @@ test('buildAppBrowserClient builds entries with different plugin lists together 
 	const [entries, options] = required(bundleGroupedEntries.mock.calls[0]);
 	assert.ok(entries.length > 2);
 	assert.deepEqual(options.plugins, [firstBoundary, sharedPlugin, secondBoundary]);
+	assert.deepEqual(bundleProfiles.mock.calls, [[profile('first')], [profile('second')]]);
 	assert.deepEqual(options.external, ['first-runtime', 'second-runtime']);
+	assert.equal(options.minify, true);
+	assert.equal(options.splitting, true);
 });

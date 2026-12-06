@@ -116,4 +116,22 @@ describe('bindRuntimeServer', () => {
 
 		expect(isPortAvailable).toHaveBeenCalledWith(3001, probedHostname);
 	});
+
+	it('fails naming the port when it is taken and no prompt is given', async () => {
+		const collision = Object.assign(new Error('listen EADDRINUSE'), { code: 'EADDRINUSE' });
+		const runtimeHost: RuntimeHost = {
+			start: vi.fn().mockRejectedValue(collision),
+			stop: vi.fn(async () => {}),
+			getOrigin: vi.fn(() => 'http://127.0.0.1:3000'),
+		};
+
+		const binding = bindRuntimeServer(runtimeHost, {
+			serveOptions: { hostname: '127.0.0.1', port: 3000, hostPolicy: anyHostPolicy, handleRequest },
+			allowPortFallback: false,
+			usePortManager: false,
+		});
+
+		await expect(binding).rejects.toThrow('Port 3000 on 127.0.0.1 is already in use');
+		await expect(binding).rejects.toMatchObject({ cause: collision });
+	});
 });

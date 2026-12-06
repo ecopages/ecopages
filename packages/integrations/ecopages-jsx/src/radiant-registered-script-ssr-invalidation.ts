@@ -55,16 +55,22 @@ export function clearRadiantCustomElementDefinition(tagName: string): void {
 
 /**
  * Clears the SSR custom-element registry entry for one registered Radiant script module.
+ *
+ * @param scriptKey - The script's source key, which the preloader records it by; `undefined` for a file the app
+ * cannot key, which no preloader evaluated.
  */
 export function invalidateRadiantRegisteredScriptSsrRegistration(
 	preloadScopes: Map<string, CustomElementScriptPreloadScopeState>,
 	scriptPath: string,
+	scriptKey: string | undefined,
 ): boolean {
-	invalidateCustomElementScriptPreload(
-		preloadScopes,
-		scriptPath,
-		CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES.ecopagesJsx,
-	);
+	if (scriptKey !== undefined) {
+		invalidateCustomElementScriptPreload(
+			preloadScopes,
+			scriptKey,
+			CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES.ecopagesJsx,
+		);
+	}
 
 	const tagName = resolveRadiantCustomElementTag(scriptPath);
 	if (!tagName) {

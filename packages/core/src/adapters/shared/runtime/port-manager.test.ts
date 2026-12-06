@@ -4,6 +4,12 @@ import { createServer as createNetServer } from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
 import { isPortInUseError, isPortAvailable, PortManager } from './port-manager.ts';
 
+const clackPrompt = vi.hoisted(() => ({ prompt: vi.fn(async () => true) }));
+
+vi.mock('./port-manager-default-prompt.ts', () => ({
+	createClackDefaultPrompt: () => clackPrompt.prompt,
+}));
+
 function eaddrInUse(port: number): Error {
 	const error = new Error(`listen EADDRINUSE: address already in use 127.0.0.1:${port}`);
 	Object.assign(error, { code: 'EADDRINUSE', syscall: 'listen', errno: -48 });
@@ -204,6 +210,17 @@ describe('PortManager', () => {
 		await expect(manager.bind({ preferredPort: 3000, allowPortFallback: true })).rejects.toMatchObject({
 			code: 'EADDRINUSE',
 		});
+	});
+
+	it('asks nothing on a terminal without a prompt, so a pinned port that is taken fails', async () => {
+		const startOnPort = vi.fn<(port: number) => Promise<number | null>>().mockRejectedValue(eaddrInUse(3000));
+
+		const manager = new PortManager({ startOnPort, interactive: true, releaseRaceDelayMs: 0 });
+
+		await expect(manager.bind({ preferredPort: 3000, allowPortFallback: false })).rejects.toMatchObject({
+			code: 'EADDRINUSE',
+		});
+		expect(clackPrompt.prompt).not.toHaveBeenCalled();
 	});
 
 	it('silently falls back when non-interactive and fallback is allowed (default port, CI)', async () => {

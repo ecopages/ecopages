@@ -3,12 +3,12 @@ import { vi } from 'vitest';
 import { jsx as kitajsx, jsxs as kitajsxs } from '@kitajs/html/jsx-runtime';
 import { eco, type EcoComponent, type EcoPagesElement, type HtmlTemplateProps } from '@ecopages/core';
 import type { ComponentRenderInput, ComponentRenderResult } from '@ecopages/core/integration';
-import { IntegrationPlugin } from '@ecopages/core/integration';
-import { AssetProcessingService } from '@ecopages/core/integration';
+import { AssetProcessingService } from '@ecopages/core/integration/build';
 import { IntegrationRenderer } from '@ecopages/core/integration';
-import { createTestAppConfig } from '@ecopages/testing';
+import { createTestAppConfig, createTestIntegration } from '@ecopages/testing';
 import { createStringMarkupContractFactories, describeRendererContract } from '@ecopages/testing/renderer-contract';
 import { KitaRenderer } from '../kitajs-renderer.ts';
+import { kitajsPlugin } from '../kitajs.plugin.ts';
 
 type MarkupNodeLike = {
 	nodeType: number;
@@ -28,7 +28,7 @@ const HtmlTemplate: EcoComponent<HtmlTemplateProps> = async ({ children }) => {
 };
 HtmlTemplate.config = {
 	integration: 'kitajs',
-	identity: { id: 'html', file: '/app/includes/html.kita.tsx', integration: 'kitajs' },
+	identity: { id: 'html', file: `${Config.rootDir}/includes/html.kita.tsx`, integration: 'kitajs' },
 };
 
 class EcopagesJsxForeignRenderer extends IntegrationRenderer<MarkupNodeLike> {
@@ -47,17 +47,6 @@ class EcopagesJsxForeignRenderer extends IntegrationRenderer<MarkupNodeLike> {
 			canAttachAttributes: true,
 			integrationName: this.name,
 		};
-	}
-}
-
-class EcopagesJsxForeignPlugin extends IntegrationPlugin<MarkupNodeLike> {
-	renderer = EcopagesJsxForeignRenderer;
-
-	constructor() {
-		super({
-			name: 'ecopages-jsx',
-			extensions: ['.eco.tsx'],
-		});
 	}
 }
 
@@ -84,7 +73,7 @@ function createTestComponent<P>(fn: (props: P) => Promise<string> | string): Eco
 
 const renderer = new TestKitaRenderer({
 	appConfig: Config,
-	assetProcessingService: createTestAssetProcessingService(Config),
+	assetResolver: createTestAssetProcessingService(Config),
 	resolvedIntegrationDependencies: [],
 });
 
@@ -92,7 +81,7 @@ const headedTemplate = (async ({ children, metadata }) =>
 	`<html><head><title>${metadata.title}</title></head><body>${children}</body></html>`) as EcoComponent<HtmlTemplateProps>;
 headedTemplate.config = {
 	integration: 'kitajs',
-	identity: { id: 'html', file: '/app/includes/html.kita.tsx', integration: 'kitajs' },
+	identity: { id: 'html', file: `${Config.rootDir}/includes/html.kita.tsx`, integration: 'kitajs' },
 };
 
 describeRendererContract({
@@ -102,7 +91,7 @@ describeRendererContract({
 	async createRenderer({ integrations, processDependencies }) {
 		const testRenderer = new TestKitaRenderer({
 			appConfig: await createTestAppConfig({ integrations }),
-			assetProcessingService: { processDependencies } as never,
+			assetResolver: { processDependencies } as never,
 			resolvedIntegrationDependencies: [],
 		});
 		testRenderer.htmlTemplate = headedTemplate;
@@ -130,18 +119,12 @@ describe('KitaRenderer', () => {
 	});
 
 	it('renders an Ecopages JSX child through the real Kita JSX runtime', async () => {
-		const jsxPlugin = new EcopagesJsxForeignPlugin();
-		const kitaPlugin = new (class extends IntegrationPlugin<EcoPagesElement> {
-			renderer = KitaRenderer;
-
-			constructor() {
-				super({
-					name: 'kitajs',
-					extensions: ['.kita.tsx'],
-					jsxImportSource: '@kitajs/html',
-				});
-			}
-		})();
+		const jsxPlugin = createTestIntegration({
+			name: 'ecopages-jsx',
+			extensions: ['.eco.tsx'],
+			renderer: EcopagesJsxForeignRenderer,
+		});
+		const kitaPlugin = kitajsPlugin();
 
 		const config = await createTestAppConfig({
 			integrations: [jsxPlugin, kitaPlugin],
@@ -149,7 +132,7 @@ describe('KitaRenderer', () => {
 
 		const testRenderer = new TestKitaRenderer({
 			appConfig: config,
-			assetProcessingService: {
+			assetResolver: {
 				processDependencies: vi.fn(async () => []),
 			} as never,
 			resolvedIntegrationDependencies: [],
@@ -158,7 +141,7 @@ describe('KitaRenderer', () => {
 		const EcopagesJsxLeaf = eco.component<{}, MarkupNodeLike>({
 			identity: {
 				id: 'kitajs-foreign-ecopages-jsx-leaf',
-				file: '/app/components/kitajs-foreign-ecopages-jsx-leaf.eco.tsx',
+				file: `${Config.rootDir}/components/kitajs-foreign-ecopages-jsx-leaf.eco.tsx`,
 				integration: 'ecopages-jsx',
 			},
 			integration: 'ecopages-jsx',
@@ -171,7 +154,7 @@ describe('KitaRenderer', () => {
 		const KitaHost = eco.component<{}, EcoPagesElement>({
 			identity: {
 				id: 'kitajs-foreign-ecopages-jsx-host',
-				file: '/app/components/kitajs-foreign-ecopages-jsx-host.kita.tsx',
+				file: `${Config.rootDir}/components/kitajs-foreign-ecopages-jsx-host.kita.tsx`,
 				integration: 'kitajs',
 			},
 			integration: 'kitajs',

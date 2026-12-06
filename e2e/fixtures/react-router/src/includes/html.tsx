@@ -7,18 +7,18 @@ import { EcoPropsScript } from '@ecopages/react-router';
 const HtmlTemplate = eco.component<HtmlTemplateProps, ReactNode>({
 	dependencies: {
 		components: [Head],
+		scripts: [
+			{
+				src: '../lib/shared-chunk-probe.script.ts',
+				attributes: { 'data-eco-rerun': 'true', 'data-eco-script-id': 'shared-chunk-probe' },
+			},
+		],
 	},
 
 	render: ({ children, metadata, headContent, language = 'en', pageProps, pageModuleUrl }) => (
 		<html lang={language}>
 			<Head metadata={metadata}>
 				{headContent}
-				<script
-					type="module"
-					src="/shared-chunk-probe.js"
-					data-eco-rerun="true"
-					data-eco-script-id="shared-chunk-probe"
-				></script>
 				<EcoPropsScript data={pageProps} moduleUrl={pageModuleUrl} />
 			</Head>
 			<body>{children}</body>

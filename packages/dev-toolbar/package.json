@@ -36,7 +36,7 @@
 		"@ecopages/radiant": "^0.15.0",
 		"axe-core": "^4.10.3"
 	},
-	"devDependencies": {
+	"peerDependencies": {
 		"@ecopages/core": "workspace:*"
 	}
 }

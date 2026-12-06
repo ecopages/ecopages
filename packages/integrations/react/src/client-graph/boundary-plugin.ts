@@ -7,16 +7,17 @@
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import type {
+	DevTransformFileAccess,
 	EcoBuildFilter,
 	EcoBuildOnLoadArgs,
 	EcoBuildOnLoadResult,
 	EcoBuildPlugin,
 	EcoBuildPluginBuilder,
-} from '@ecopages/core/integration';
+} from '@ecopages/core/integration/build';
 import { parseModuleSource } from '@ecopages/core/build';
 import { classifyClientGraphModule } from './module-classification.ts';
 import { transformClientGraphModule } from './boundary-plugin-transform.ts';
-import { inlineReadFileSyncCalls } from './boundary-plugin-read-file-inline.ts';
+import { inlineReadFileSyncCalls, resolveInlinedReads } from './boundary-plugin-read-file-inline.ts';
 import { resolveLocalModulePath, scanForeignJsxReach, toRealPath, type ForeignJsxReach } from './foreign-jsx-reach.ts';
 import {
 	isReactBoundaryVariant,
@@ -78,12 +79,29 @@ const buildContexts = new WeakMap<Readonly<Record<string, string>>, ClientGraphB
 type ClientGraphBoundaryOptions = {
 	projectRoot?: string;
 	absWorkingDir?: string;
-	entrypointFile?: string;
-	groupedEntrypointFiles?: readonly string[];
+	entrypoint?: ClientGraphBoundaryEntry;
+	groupedEntrypoints?: readonly ClientGraphBoundaryEntry[];
+	/**
+	 * The dev server's access policy, in a dev compile, through which every file an `fs.readFileSync` call inlines is
+	 * read.
+	 *
+	 * @remarks
+	 * Only inlined files the browser module keeps after the server-only transform: their bytes reach the browser. The
+	 * modules the boundary reads are the ones the build compiles, a Processor's generated module in the work folder
+	 * included, which the policy does not serve.
+	 */
+	access?: DevTransformFileAccess;
 };
+
+/**
+ * A React entry: its source key names it in the cache key, and its file, once this process has located it, is
+ * built.
+ */
+export type ClientGraphBoundaryEntry = { sourceKey: string; filepath?: string };
 
 type NormalizedClientGraphBoundaryOptions = {
 	absWorkingDir: string;
+	access?: DevTransformFileAccess;
 	projectRoot?: string;
 	entrypointFile?: string;
 	groupedEntrypointFiles: Set<string>;
@@ -92,16 +110,17 @@ type NormalizedClientGraphBoundaryOptions = {
 
 /**
  * @remarks
- * Every path is named relative to the project root, as no plugin key may hold an absolute path: the key joins
- * the dependency key of each React entry, which a moved build must still find in its ledger.
+ * The working folder is named relative to the project root and each entry by its source key alone, so an entry has
+ * one key at any depth and whether or not this process located its file.
  */
-function createBoundaryCacheKey(options: Omit<NormalizedClientGraphBoundaryOptions, 'cacheKey'>): string {
-	const keyRoot = options.projectRoot ?? options.absWorkingDir;
-	const toKeyPath = (filePath: string) => path.relative(keyRoot, filePath);
+function createBoundaryCacheKey(options: ClientGraphBoundaryOptions, absWorkingDir: string, keyRoot: string): string {
+	const entries = [options.entrypoint, ...(options.groupedEntrypoints ?? [])].flatMap((entry) =>
+		entry ? [entry.sourceKey] : [],
+	);
 	return JSON.stringify({
-		workingDir: toKeyPath(options.absWorkingDir),
-		entrypointFile: options.entrypointFile ? toKeyPath(options.entrypointFile) : undefined,
-		groupedEntrypointFiles: [...options.groupedEntrypointFiles].map(toKeyPath).sort(),
+		workingDir: path.relative(keyRoot, absWorkingDir),
+		entrypointFile: options.entrypoint?.sourceKey,
+		groupedEntrypointFiles: [...new Set(entries)].sort(),
 	});
 }
 
@@ -110,19 +129,20 @@ function normalizeClientGraphBoundaryOptions(
 ): NormalizedClientGraphBoundaryOptions {
 	const absWorkingDir = path.resolve(options?.absWorkingDir ?? path.cwd());
 	const projectRoot = options?.projectRoot ? path.resolve(absWorkingDir, options.projectRoot) : undefined;
-	const entrypointFile = options?.entrypointFile ? path.resolve(absWorkingDir, options.entrypointFile) : undefined;
+	const toFile = (entry: ClientGraphBoundaryEntry | undefined) =>
+		entry?.filepath === undefined ? undefined : path.resolve(absWorkingDir, entry.filepath);
+	const entrypointFile = toFile(options?.entrypoint);
 	const groupedEntrypointFiles = new Set(
-		[entrypointFile, ...(options?.groupedEntrypointFiles ?? [])]
-			.filter((filePath): filePath is string => filePath !== undefined)
-			.map((filePath) => path.resolve(absWorkingDir, filePath)),
+		[options?.entrypoint, ...(options?.groupedEntrypoints ?? [])].flatMap((entry) => toFile(entry) ?? []),
 	);
-	const normalized = {
+	return {
 		absWorkingDir,
+		access: options?.access,
 		projectRoot,
 		entrypointFile,
 		groupedEntrypointFiles,
+		cacheKey: createBoundaryCacheKey(options ?? {}, absWorkingDir, projectRoot ?? absWorkingDir),
 	};
-	return { ...normalized, cacheKey: createBoundaryCacheKey(normalized) };
 }
 
 function readBoundaryModule(filePath: string, absWorkingDir: string): PlannedModule | undefined {
@@ -237,14 +257,17 @@ async function loadClientGraphBoundaryModule(
 
 	const { module, plan } = await takeModule(build, state, sourcePath, options, transforms);
 	if (!module) return undefined;
-	for (const inlinedFile of module.inlinedFiles) build.addWatchFile(inlinedFile);
 
-	return transformClientGraphModule({
+	const result = transformClientGraphModule({
 		filePath: args.path,
 		module,
 		category,
 		requestedExports: plan?.requestedExports(sourcePath),
 	});
+	if (!result || module.inlinedFiles.length === 0 || typeof result.contents !== 'string') return result;
+	const inlined = resolveInlinedReads(result.contents, module.inlinedFiles, sourcePath, options.access);
+	for (const inlinedFile of inlined.files) build.addWatchFile(inlinedFile);
+	return { ...result, contents: inlined.code };
 }
 
 function resolveEntryImports(entrypointFiles: Set<string>, entrypoint: string): void {

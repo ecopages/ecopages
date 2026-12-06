@@ -1,7 +1,7 @@
 import { eco, type ErrorPageTemplateProps } from '@ecopages/core';
 import { BaseLayout } from '../layouts/base-layout';
 
-const Error404 = eco.component<ErrorPageTemplateProps>({
+const Error404 = eco.page<ErrorPageTemplateProps>({
 	dependencies: {
 		stylesheets: ['./404.css'],
 		components: [BaseLayout],

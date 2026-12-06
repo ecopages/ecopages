@@ -9,6 +9,7 @@ type LitStaticRenderWorkerIdentity = {
 	runtimeOrigin: string;
 	directories: { distDir: string; workDir: string };
 	serverGraph?: LitStaticRenderWorkerInitMessage['serverGraph'];
+	sourceKeyPackages: LitStaticRenderWorkerInitMessage['sourceKeyPackages'];
 };
 
 type LitStaticRenderSessionOptions = {

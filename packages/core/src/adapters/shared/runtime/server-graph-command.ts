@@ -11,22 +11,25 @@ import { resolveEntryFile, SERVER_BUNDLE_FILENAME } from '../../../utils/resolve
 import { RouteRegistry } from '../../../router/server/route-registry.ts';
 import { requireAppRuntime } from '../../../utils/app-runtime.ts';
 import { createBuildAdapter, setupAppRuntimePlugins } from '../../../build/build-adapter.ts';
-import { emitProductionServerModules } from '../../../build/cache/pages-unified-graph-build.ts';
+import { emitProductionServerModules, scanServerEntryViews } from '../../../build/cache/pages-unified-graph-build.ts';
 import { writeProductionRouteList } from '../../../build/production-route-list.ts';
 import { copyDeclaredServerFiles } from '../../../build/copy-server-files.ts';
-import {
-	getServerBundleOutputPaths,
-	SERVER_BUNDLE_MANIFEST_FILENAME,
-} from '../../../build/server-bundle-deploy-manifest.ts';
+import { getServerBundleOutputPaths } from '../../../build/server-bundle-deploy-manifest.ts';
+import { SERVER_BUNDLE_MANIFEST_FILENAME } from '../../../deployment/production-bundle.ts';
 import { SERVER_MODULES_MANIFEST_FILENAME } from '../../../build/server/server-modules-manifest.ts';
 import { assertBuildSucceeded } from '../../../build/build-log.ts';
 import { collectBuildEntryInputPaths, getBuildEntryOutput } from '../../../build/build-graph.ts';
 import { resolveTranspileOptions } from '../../../build/runtime/build-environment-options.ts';
 import { createPreserveImportMetaPlugin } from '../../../build/preserve-import-meta-transform.ts';
 import { createAliasResolverPlugin } from '../../../plugins/alias-resolver-plugin.ts';
-import { prepareExportDirectory } from './server-static-builder.ts';
+import { findIntegrationForFile } from '../../../plugins/find-integration-for-file.ts';
+import { createBuildHost, prepareExportDirectory } from './server-static-builder.ts';
+import { createDevHost } from '../../../dev.ts';
 import { DevServerGraph } from '../../../build/server/dev-server-graph.ts';
 import { restartsOnServerChange } from '../../../dev/development-restart.ts';
+import { readEntryMode } from '../../../utils/parse-cli-args.ts';
+
+export { isViewModule } from '../../../build/server/view-module.ts';
 
 /** The folder under `<workDir>` that holds the graph of each dev process. */
 export const DEV_SERVER_GRAPH_DIR = 'server-graph';
@@ -122,7 +125,7 @@ export async function loadConfigGraph(
 		outdir,
 		plugins: [
 			createAliasResolverPlugin(configDir),
-			createPreserveImportMetaPlugin(outdir, configDir, { configModule: sourceConfig, everyModule: true }),
+			createPreserveImportMetaPlugin(outdir, configDir, { everyModule: true }),
 		],
 	});
 	assertBuildSucceeded(result, `Could not build ${path.relative(path.cwd(), sourceConfig)}`);
@@ -133,6 +136,44 @@ export async function loadConfigGraph(
 		globalScriptResolution,
 		source: { configFile: sourceConfig, moduleFiles: collectBuildEntryInputPaths(result, sourceConfig, configDir) },
 	});
+}
+
+/**
+ * The views `entryPath`'s import graph imports, each with the name of its Integration: the files the server graph
+ * build turns into View References, found by its own scan of the entry. `undefined` when there is no config.
+ *
+ * @remarks
+ * For a runtime that loads the entry from source: the Bun preload runs it in a process of its own
+ * (`ecopages/bin/scan-entry-views.js`). It finalizes the config, and the entry's `createApp` finalizes the config's
+ * plugin instances again, which fails in one process, for an instance a compiled dependency constructs too.
+ *
+ * The config's output and work folders are a folder of the scan's own in the config graph cache, removed when the
+ * scan is done, or by the sweep of the next scan, build or dev start when its process was killed
+ * ({@link removeStaleConfigGraphs}). Each Processor gets a context in those folders and no `setup()`: a plugin that
+ * resolves a Processor's module, such as `ecopages:content/<collection>`, generates it there, never in the folders a
+ * running dev server or build uses.
+ */
+export async function scanSourceEntryViews(entryPath: string): Promise<Map<string, string> | undefined> {
+	const sourceConfig = resolveEcoConfigPath({ required: false });
+	if (!sourceConfig) return undefined;
+	const cacheDir = configGraphCacheDir(path.dirname(sourceConfig));
+	removeStaleConfigGraphs(cacheDir);
+	const scanDir = path.join(cacheDir, `${process.pid}-${randomUUID()}`);
+	try {
+		const appConfig = await loadEcoPagesConfig({
+			configFile: sourceConfig,
+			directories: { distDir: path.join(scanDir, 'dist'), workDir: path.join(scanDir, 'work') },
+		});
+		for (const processor of appConfig.processors.values()) processor.setContext(appConfig);
+		const views = new Map<string, string>();
+		for (const file of await scanServerEntryViews(appConfig, entryPath)) {
+			const owner = findIntegrationForFile(appConfig.integrations, file);
+			if (owner) views.set(file, owner.name);
+		}
+		return views;
+	} finally {
+		fileSystem.remove(scanDir);
+	}
 }
 
 /** What a build leaves behind when its process exits. */
@@ -193,7 +234,7 @@ function linkServerGraphEntry(entryPath: string, serverDir: string): void {
 function assertServerGraphStarted(serverDir: string): void {
 	if (process.exitCode !== undefined && process.exitCode !== 0) return;
 	if (wasServerGraphStarted(serverDir)) return;
-	const command = process.argv.includes('--preview') ? 'preview' : 'build';
+	const command = readEntryMode() === 'preview' ? 'preview' : 'build';
 	appLogger.error(
 		`ecopages ${command}: app.mjs finished, but app.start() never ran, so nothing was built. Call app.start() when the entry runs: check that the condition around it, such as a main-module check or an environment variable, holds under ecopages ${command}.`,
 	);
@@ -210,8 +251,9 @@ function assertServerGraphStarted(serverDir: string): void {
  *
  * 1. The config graph is built and loaded ({@link loadConfigGraph}); that app is the one the build runs.
  * 2. `<distDir>` is emptied, the Processors are set up, once, and the server graph is emitted into `<distDir>/server`,
- *    with its own `eco.config.mjs` for `ecopages start`. The declared `serverFiles` are copied beside it.
- * 3. The app is handed to the graph (`registerPreparedServerGraphApp`) and `entryPath` becomes the graph's `app.mjs`
+ *    with the serve config `eco.serve.mjs` that `ecopages start` loads instead of the config. The declared `serverFiles` are copied beside it.
+ * 3. The app is handed to the graph with the build host (`registerPreparedServerGraphApp`, `createBuildHost`) and
+ *    `entryPath` becomes the graph's `app.mjs`
  *    ({@link linkServerGraphEntry}). The runtime then runs it with the command's arguments; its `createApp` and
  *    `loadEcoPagesConfig` take the prepared app, so the build loads no config and sets no Processor up again.
  *
@@ -238,7 +280,7 @@ export async function prepareServerGraphEntry(entryPath: string): Promise<void> 
 	prepareExportDirectory(appConfig);
 	lease.serverDir = serverDir;
 	const runtime = requireAppRuntime(appConfig);
-	runtime.serverGraph = { dir: serverDir, buildId: lease.buildId, sourceConfig };
+	runtime.serverGraph = { dir: serverDir, cwd: path.cwd(), buildId: lease.buildId, sourceConfig };
 	await setupAppRuntimePlugins({ appConfig });
 	runtime.exportPrepared = true;
 	const router = new RouteRegistry({
@@ -258,11 +300,11 @@ export async function prepareServerGraphEntry(entryPath: string): Promise<void> 
 		appConfig,
 		router,
 		outdir: serverDir,
-		serverEntry: { entryPath: entry, configPath: sourceConfig },
+		serverEntry: { entryPath: entry, sourceConfig, serveConfig: true },
 	});
 	writeProductionRouteList(appConfig, router.templateRoutes);
 	await copyDeclaredServerFiles(appConfig);
-	registerPreparedServerGraphApp(serverDir, appConfig);
+	registerPreparedServerGraphApp(serverDir, appConfig, createBuildHost());
 	linkServerGraphEntry(entryPath, serverDir);
 }
 
@@ -311,7 +353,8 @@ function onProcessEnd(cleanup: () => void): void {
  *    folders of dead processes go at the next start. Routes join the graph on their first request. Nothing removes
  *    the folder while the process lives, a restart included, which exits the child, so no graph build can still be
  *    writing into it and the build queue needs no draining first.
- * 4. The app is handed to the graph and `entryPath` becomes the graph's `app.mjs`, as for a build.
+ * 4. The app is handed to the graph with the dev host (`createDevHost`), and `entryPath` becomes the graph's
+ *    `app.mjs`, as for a build.
  *
  * Node applies the linked source maps the graph is emitted with, so a stack names the source files, as it did when
  * dev ran the source through tsx.
@@ -332,7 +375,7 @@ export async function prepareDevServerGraphEntry(entryPath: string): Promise<voi
 	graphDir = path.join(graphRoot, `${process.pid}-${randomUUID()}`);
 	fileSystem.ensureDir(graphDir);
 	const runtime = requireAppRuntime(appConfig);
-	runtime.serverGraph = { dir: graphDir, sourceConfig };
+	runtime.serverGraph = { dir: graphDir, cwd: path.cwd(), sourceConfig };
 	await setupAppRuntimePlugins({ appConfig });
 	const graph = new DevServerGraph(appConfig, {
 		outdir: graphDir,
@@ -342,6 +385,6 @@ export async function prepareDevServerGraphEntry(entryPath: string): Promise<voi
 	});
 	runtime.devServerGraph = graph;
 	await graph.start();
-	registerPreparedServerGraphApp(graphDir, appConfig);
+	registerPreparedServerGraphApp(graphDir, appConfig, createDevHost());
 	linkServerGraphEntry(entryPath, graphDir);
 }

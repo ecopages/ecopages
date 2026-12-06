@@ -4,8 +4,9 @@ import { path } from '@ecopages/file-system/path';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { createDevTransformExternalizeImportsPlugin } from './dev-transform-externalize-plugin.ts';
-import { rewriteModuleImports } from './dev-transform-import-rewriter.ts';
-import { getDevelopmentStylesheetService } from '../stylesheets/development-stylesheet.service.ts';
+import type { AuthorizedFile, DevModuleAccess } from './dev-module-access.ts';
+import { rewriteModuleImports, type ModuleVersion } from './dev-transform-import-rewriter.ts';
+import type { ModuleVersionUse } from '../../types/dev-transform-types.ts';
 import type { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
 import type { DevTransformBundleContributor, DevTransformBundleResult } from './types.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
@@ -17,6 +18,11 @@ export type CompiledDevModule = {
 	code: string;
 	/** The module and every file its plugins inlined or watched, which decide the output. */
 	inputs: readonly string[];
+	/**
+	 * The names of the plugins that provided a module the compile inlined, such as the content Processor's resolver
+	 * of a collection's generated module.
+	 */
+	plugins: readonly string[];
 };
 
 /** A plugin that does nothing but carry a compile's identity into the build request identity. */
@@ -28,7 +34,8 @@ export type DevTransformBundlerOptions = {
 	appConfig: EcoPagesAppConfig;
 	contributors?: readonly DevTransformBundleContributor[];
 	vendorRegistry: DevTransformVendorRegistry;
-	extraModuleRoots?: readonly string[];
+	/** Which files may be compiled and imported. */
+	access: DevModuleAccess;
 };
 
 /**
@@ -39,13 +46,13 @@ export class DevTransformBundler {
 	private readonly browserBundleService: BrowserBundleService;
 	private readonly vendorRegistry: DevTransformVendorRegistry;
 	private readonly contributors: DevTransformBundleContributor[] = [];
-	private readonly extraModuleRoots: readonly string[];
+	private readonly access: DevModuleAccess;
 
 	constructor(options: DevTransformBundlerOptions) {
 		this.appConfig = options.appConfig;
 		this.browserBundleService = new BrowserBundleService(options.appConfig);
 		this.vendorRegistry = options.vendorRegistry;
-		this.extraModuleRoots = options.extraModuleRoots ?? [];
+		this.access = options.access;
 		this.contributors.push(...(options.contributors ?? []));
 	}
 
@@ -68,19 +75,22 @@ export class DevTransformBundler {
 	 * Rewrites the imports of browser ESM `code` whose source is `sourcePath`; see {@link rewriteModuleImports}.
 	 *
 	 * @remarks
-	 * A stylesheet import is versioned by the output the development stylesheet service last produced for it, so an
-	 * edit to one of its `@import` partials gives the importer a new URL.
+	 * `moduleVersion` names the version of each project module the code imports, which its URL carries.
 	 */
-	rewriteImports(code: string, sourcePath: string): Promise<{ code: string; dependencies: string[] }> {
-		const stylesheets = getDevelopmentStylesheetService(this.appConfig);
+	rewriteImports(
+		code: string,
+		sourcePath: string,
+		graphVersion: string,
+		moduleVersion?: ModuleVersion,
+	): Promise<{ code: string; dependencies: string[]; moduleVersions: readonly ModuleVersionUse[] }> {
 		return rewriteModuleImports({
 			code,
 			sourcePath,
-			srcDir: this.appConfig.absolutePaths.srcDir,
 			projectRoot: this.appConfig.rootDir,
-			extraModuleRoots: this.extraModuleRoots,
+			access: this.access,
 			resolveVendorImport: (specifier) => this.vendorRegistry.resolveVendorImport(specifier, sourcePath),
-			moduleVersion: (resolvedPath) => stylesheets.version(resolvedPath),
+			moduleVersion,
+			graphVersion,
 		});
 	}
 
@@ -93,18 +103,21 @@ export class DevTransformBundler {
 	 * reads the same compile the server rewrites and serves, so the two agree on its imports. The output stays in
 	 * memory, so each compile returns the bytes its own build emitted, whatever another build of the module does.
 	 *
+	 * It takes an {@link AuthorizedFile}, so only a file the access policy allowed is compiled, and the build reads the
+	 * real path that check judged, so a link retargeted since is neither read nor compiled.
+	 *
 	 * @param identity - The state the compile reads, such as the dev state generation and the source hash. It enters
 	 * the build request identity, so a compile requested after a change never shares the build or the request-scoped
 	 * result of a compile that read the state before it.
 	 */
-	async compileModule(sourcePath: string, variant?: string, identity?: string): Promise<CompiledDevModule> {
-		const normalized = path.resolve(sourcePath);
+	async compileModule(file: AuthorizedFile, variant?: string, identity?: string): Promise<CompiledDevModule> {
+		const { requestedPath: normalized, realPath: realFile } = file;
 		const contributor = this.selectContributor(normalized, variant);
-		const pagePlugins = (await contributor?.getModulePlugins?.(normalized, variant)) ?? [];
+		const pagePlugins = (await contributor?.getModulePlugins?.(normalized, variant, this.access)) ?? [];
 		const entryKey = contentHash(variant ? `${normalized}?${variant}` : normalized, 16);
 		const result = await this.browserBundleService.bundle({
 			lane: 'hmr',
-			entrypoints: { [entryKey]: normalized },
+			entrypoints: { [entryKey]: realFile },
 			outdir: this.resolveOutdir(),
 			naming: '[name].js',
 			writeToDisk: false,
@@ -116,6 +129,7 @@ export class DevTransformBundler {
 			minify: false,
 			workerEntries: false,
 			importAttributes: true,
+			readSource: (file) => this.access.authorize(file)?.read(),
 		});
 
 		assertBuildSucceeded(result, `[dev-transform] Transpile failed for ${normalized}`);
@@ -126,19 +140,26 @@ export class DevTransformBundler {
 			throw new Error(`[dev-transform] No transpile output for ${normalized}`);
 		}
 
-		const inlinedInputs = collectBuildEntryInputPaths(result, normalized, this.appConfig.rootDir).filter(
-			(filePath) => filePath !== normalized,
+		const inlinedInputs = collectBuildEntryInputPaths(result, realFile, this.appConfig.rootDir).filter(
+			(filePath) => filePath !== normalized && filePath !== realFile,
 		);
-		return { code, inputs: [normalized, ...new Set(inlinedInputs)] };
+		const plugins = new Set(Object.values(result.dependencyGraph.pluginModules ?? {}));
+		return { code, inputs: [normalized, ...new Set(inlinedInputs)], plugins: [...plugins] };
 	}
 
 	/** Rewrites the imports of a {@link compileModule} result to URLs, which is what the server serves. */
-	async rewriteCompiledModule(sourcePath: string, compiled: CompiledDevModule): Promise<DevTransformBundleResult> {
+	async rewriteCompiledModule(
+		sourcePath: string,
+		compiled: CompiledDevModule,
+		graphVersion: string,
+		moduleVersion?: ModuleVersion,
+	): Promise<DevTransformBundleResult> {
 		const normalized = path.resolve(sourcePath);
-		const rewritten = await this.rewriteImports(compiled.code, normalized);
+		const rewritten = await this.rewriteImports(compiled.code, normalized, graphVersion, moduleVersion);
 		return {
 			code: rewritten.code,
 			dependencies: [...new Set([...rewritten.dependencies, ...compiled.inputs.slice(1)])],
+			moduleVersions: rewritten.moduleVersions,
 		};
 	}
 }

@@ -25,12 +25,14 @@ export function ensureGroupedScriptsBundle(dependencies: AssetDefinition[]): Ass
  * Splits grouped script dependencies from ordinary dependencies so callers can
  * route them through `processGrouped` without changing ordering for the remaining assets.
  */
-export function partitionGroupedScriptDependencies(typeDeps: AssetDefinition[]): {
-	groupedBundleDeps: Map<string, AssetDefinition[]>;
-	ungroupedDeps: AssetDefinition[];
+export function partitionGroupedScriptDependencies<T extends AssetDefinition>(
+	typeDeps: T[],
+): {
+	groupedBundleDeps: Map<string, T[]>;
+	ungroupedDeps: T[];
 } {
-	const groupedBundleDeps = new Map<string, AssetDefinition[]>();
-	const ungroupedDeps: AssetDefinition[] = [];
+	const groupedBundleDeps = new Map<string, T[]>();
+	const ungroupedDeps: T[] = [];
 
 	for (const dep of typeDeps) {
 		if (isGroupedScriptDependency(dep)) {

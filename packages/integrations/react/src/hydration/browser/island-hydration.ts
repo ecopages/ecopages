@@ -7,12 +7,17 @@
  * imports the modules the hosts name and hydrates each host in place. This module itself has no React import.
  */
 
-import { registerHmrHandler } from '@ecopages/core/client';
+import { registerRerunScript } from '@ecopages/core/client';
+import { registerHmrHandler } from '@ecopages/core/dev-client';
 import {
+	ECO_HYDRATED_ATTRIBUTE,
 	ISLAND_BOOTSTRAP_SCRIPT_ID,
 	ISLAND_COMPONENT_REF_ATTRIBUTE,
 	ISLAND_MODULE_ATTRIBUTE,
 } from '../../bundling/bootstrap-package-paths.ts';
+import { getIslandHydrationRuntime, releaseIslandRoot, type IslandHydrationRuntime } from './island-runtime.ts';
+
+export type { IslandHydrationRuntime } from './island-runtime.ts';
 
 export type IslandComponent = (props: Record<string, unknown>) => unknown;
 
@@ -31,34 +36,6 @@ export type IslandRoot = {
 	unmount: () => void;
 };
 
-type IslandRecord = {
-	root: IslandRoot;
-	hydrated: boolean;
-	component: IslandComponent;
-	pendingComponent?: IslandComponent;
-};
-
-type IslandHost = HTMLElement & { __eco_island?: IslandRecord };
-
-/** Shared browser state for every Island Host on one document. */
-export type IslandHydrationRuntime = {
-	islandRoots: Record<string, IslandRoot>;
-	/** The latest component of each `<module url>#<component ref>`, so a host that arrives later gets a hot update. */
-	islandComponents: Record<string, IslandComponent>;
-	observer?: MutationObserver;
-	/** The module URLs that have an HMR handler. */
-	hmrModules?: Set<string>;
-};
-
-type IslandWindowRuntime = {
-	islandRoots?: Record<string, IslandRoot>;
-	islandComponents?: Record<string, IslandComponent>;
-	__ecoIslandRuntime?: IslandHydrationRuntime;
-	rerunScripts?: Record<string, () => void>;
-};
-
-type IslandWindow = Window & { __ECO_PAGES__?: IslandWindowRuntime };
-
 /** What the bootstrap supplies: React, and how it loads a component module. */
 export type IslandBootstrapOptions = {
 	runtime: IslandReactRuntime;
@@ -66,25 +43,6 @@ export type IslandBootstrapOptions = {
 };
 
 export type IslandHydrationOptions = Required<IslandBootstrapOptions> & { runtimeState: IslandHydrationRuntime };
-
-/**
- * Returns the shared page runtime used by every React Island Host.
- *
- * @returns The shared mutable state used by all islands on this page.
- */
-export function getIslandHydrationRuntime(): IslandHydrationRuntime {
-	const pageWindow = window as IslandWindow;
-	const pageRuntime = (pageWindow.__ECO_PAGES__ ??= {});
-	pageRuntime.islandRoots ??= {};
-	pageRuntime.islandComponents ??= {};
-	pageRuntime.__ecoIslandRuntime ??= {
-		islandRoots: pageRuntime.islandRoots,
-		islandComponents: pageRuntime.islandComponents,
-	};
-	pageRuntime.__ecoIslandRuntime.islandRoots = pageRuntime.islandRoots;
-	pageRuntime.__ecoIslandRuntime.islandComponents = pageRuntime.islandComponents;
-	return pageRuntime.__ecoIslandRuntime;
-}
 
 function findComponentById(module: Record<string, unknown>, componentRef: string): IslandComponent | undefined {
 	return Object.values(module).find(
@@ -131,7 +89,8 @@ function getComponentKey(target: HTMLElement): string {
 }
 
 type IslandLifecycleProps = {
-	target: IslandHost;
+	target: HTMLElement;
+	runtimeState: IslandHydrationRuntime;
 	runtime: IslandReactRuntime;
 	Component: IslandComponent;
 	props: Record<string, unknown>;
@@ -142,11 +101,11 @@ type IslandLifecycleProps = {
  * around the application component. A stable type lets HMR update props without
  * remounting this lifecycle boundary on every render.
  */
-function IslandLifecycle({ target, runtime, Component, props }: IslandLifecycleProps): unknown {
+function IslandLifecycle({ target, runtimeState, runtime, Component, props }: IslandLifecycleProps): unknown {
 	runtime.useEffect(() => {
-		target.setAttribute('data-eco-hydrated', 'true');
-		const record = target.__eco_island;
+		const record = runtimeState.hosts.get(target);
 		if (!record) return;
+		target.setAttribute(ECO_HYDRATED_ATTRIBUTE, 'true');
 		record.hydrated = true;
 		if (record.pendingComponent) {
 			const pendingComponent = record.pendingComponent;
@@ -154,13 +113,14 @@ function IslandLifecycle({ target, runtime, Component, props }: IslandLifecycleP
 			record.root.render(
 				runtime.createElement(IslandLifecycle, {
 					target,
+					runtimeState,
 					runtime,
 					Component: pendingComponent,
 					props: readProps(target),
 				}),
 			);
 		}
-	}, [target, runtime]);
+	}, [target, runtimeState, runtime]);
 	return runtime.createElement(Component, props);
 }
 
@@ -194,16 +154,13 @@ function readProps(target: HTMLElement): Record<string, unknown> {
  * Connectivity is checked by the observer callback, after the mutation batch,
  * so moving a host within the document does not release its React root.
  */
-function releaseIsland(target: IslandHost, runtimeState: IslandHydrationRuntime): void {
+function releaseIsland(target: HTMLElement, runtimeState: IslandHydrationRuntime): void {
 	if (target.isConnected) return;
-	const record = target.__eco_island;
+	const record = runtimeState.hosts.get(target);
 	if (!record) return;
-	record.root.unmount();
-	const componentId = getComponentId(target);
-	if (componentId && runtimeState.islandRoots[componentId] === record.root) {
-		delete runtimeState.islandRoots[componentId];
-	}
-	delete target.__eco_island;
+	runtimeState.hosts.delete(target);
+	target.removeAttribute(ECO_HYDRATED_ATTRIBUTE);
+	releaseIslandRoot(runtimeState, getComponentId(target), record.root);
 }
 
 /**
@@ -216,9 +173,9 @@ function ensureObserver(runtimeState: IslandHydrationRuntime): void {
 		for (const mutation of mutations) {
 			for (const node of mutation.removedNodes) {
 				if (!(node instanceof HTMLElement)) continue;
-				releaseIsland(node as IslandHost, runtimeState);
+				releaseIsland(node, runtimeState);
 				for (const target of node.querySelectorAll<HTMLElement>('[data-eco-island]'))
-					releaseIsland(target as IslandHost, runtimeState);
+					releaseIsland(target, runtimeState);
 			}
 		}
 	});
@@ -233,31 +190,35 @@ function ensureObserver(runtimeState: IslandHydrationRuntime): void {
  * duplicate startup and HMR can see the host before React's initial effect runs.
  */
 function hydrateTarget(
-	target: IslandHost,
+	target: HTMLElement,
 	component: IslandComponent,
 	runtime: IslandReactRuntime,
 	runtimeState: IslandHydrationRuntime,
 ): void {
 	const root = runtime.hydrateRoot(
 		target,
-		runtime.createElement(IslandLifecycle, { target, runtime, Component: component, props: readProps(target) }),
+		runtime.createElement(IslandLifecycle, {
+			target,
+			runtimeState,
+			runtime,
+			Component: component,
+			props: readProps(target),
+		}),
 		{
 			onRecoverableError: (error) =>
 				console.warn('[ecopages] Island hydration error', getIslandIdentity(target), error),
 		},
 	);
-	const record: IslandRecord = { root, hydrated: false, component };
-	target.__eco_island = record;
+	runtimeState.hosts.set(target, { root, hydrated: false });
 	const componentId = getComponentId(target);
-	if (componentId) runtimeState.islandRoots[componentId] = record.root;
+	if (componentId) runtimeState.islandRoots[componentId] = root;
 }
 
 /** The React Island Hosts of the document that name a module and are not hydrated yet, grouped by module URL. */
-function collectPendingHosts(): Map<string, IslandHost[]> {
-	const byModule = new Map<string, IslandHost[]>();
-	for (const element of document.querySelectorAll<HTMLElement>(`[data-eco-island][${ISLAND_MODULE_ATTRIBUTE}]`)) {
-		const host = element as IslandHost;
-		if (host.__eco_island?.root) continue;
+function collectPendingHosts(runtimeState: IslandHydrationRuntime): Map<string, HTMLElement[]> {
+	const byModule = new Map<string, HTMLElement[]>();
+	for (const host of document.querySelectorAll<HTMLElement>(`[data-eco-island][${ISLAND_MODULE_ATTRIBUTE}]`)) {
+		if (runtimeState.hosts.has(host)) continue;
 		const url = getModuleUrl(host);
 		byModule.set(url, [...(byModule.get(url) ?? []), host]);
 	}
@@ -291,11 +252,11 @@ function registerIslandHmr(options: IslandHydrationOptions, moduleUrl: string): 
 export async function hydrateIslandHosts(options: IslandHydrationOptions): Promise<void> {
 	ensureObserver(options.runtimeState);
 	await Promise.all(
-		[...collectPendingHosts()].map(async ([moduleUrl, hosts]) => {
+		[...collectPendingHosts(options.runtimeState)].map(async ([moduleUrl, hosts]) => {
 			const module = await options.importModule(moduleUrl);
 			registerIslandHmr(options, moduleUrl);
 			for (const host of hosts) {
-				if (!host.isConnected || host.__eco_island?.root) continue;
+				if (!host.isConnected || options.runtimeState.hosts.has(host)) continue;
 				const key = getComponentKey(host);
 				const component =
 					options.runtimeState.islandComponents[key] ?? resolveComponent(module, getComponentRef(host));
@@ -324,8 +285,7 @@ export function updateIslandHosts(
 	moduleUrl: string,
 	newModule: Record<string, unknown>,
 ): void {
-	for (const element of document.querySelectorAll<HTMLElement>(`[data-eco-island][${ISLAND_MODULE_ATTRIBUTE}]`)) {
-		const target = element as IslandHost;
+	for (const target of document.querySelectorAll<HTMLElement>(`[data-eco-island][${ISLAND_MODULE_ATTRIBUTE}]`)) {
 		if (getModuleUrl(target) !== moduleUrl) continue;
 		const componentRef = getComponentRef(target);
 		const component = componentRef ? findComponentById(newModule, componentRef) : resolveComponent(newModule, '');
@@ -334,12 +294,11 @@ export function updateIslandHosts(
 			throw new Error(`[ecopages] The updated module no longer exports island component "${componentRef}".`);
 		}
 		options.runtimeState.islandComponents[getComponentKey(target)] = component;
-		const record = target.__eco_island;
+		const record = options.runtimeState.hosts.get(target);
 		if (!record) {
 			hydrateTarget(target, component, options.runtime, options.runtimeState);
 			continue;
 		}
-		record.component = component;
 		if (!record.hydrated) {
 			record.pendingComponent = component;
 			continue;
@@ -347,6 +306,7 @@ export function updateIslandHosts(
 		record.root.render(
 			options.runtime.createElement(IslandLifecycle, {
 				target,
+				runtimeState: options.runtimeState,
 				runtime: options.runtime,
 				Component: component,
 				props: readProps(target),
@@ -366,12 +326,10 @@ export function bootIslands(options: IslandBootstrapOptions): void {
 		importModule: options.importModule ?? ((url) => import(/* @vite-ignore */ url)),
 		runtimeState: getIslandHydrationRuntime(),
 	};
-	const pageRuntime = ((window as IslandWindow).__ECO_PAGES__ ??= {});
 	const hydrate = () => {
 		hydrateIslandHosts(hydration).catch((error) => console.error('[ecopages] Island hydration failed:', error));
 	};
-	pageRuntime.rerunScripts ??= {};
-	pageRuntime.rerunScripts[ISLAND_BOOTSTRAP_SCRIPT_ID] = hydrate;
+	registerRerunScript(ISLAND_BOOTSTRAP_SCRIPT_ID, hydrate);
 	if (document.readyState === 'loading') {
 		document.addEventListener('DOMContentLoaded', hydrate, { once: true });
 	} else {

@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { testIntegration } from '../../../__fixtures__/test-integration.ts';
 import { createTestAppConfig } from '@ecopages/testing';
-import { IntegrationPlugin } from '../../../plugins/integration-plugin.ts';
 import { requireAppRuntime } from '../../../utils/app-runtime.ts';
 import { StringMarkupRenderer } from '../../../route-renderer/orchestration/string-markup-renderer.ts';
 import { FileScriptProcessor } from '../../../assets/asset-processing-service/processors/script/file-script.processor.ts';
@@ -19,12 +19,6 @@ class HandlerViewRenderer extends StringMarkupRenderer {
 	protected override async getHtmlTemplate(): Promise<EcoComponent<HtmlTemplateProps>> {
 		return HtmlTemplate;
 	}
-}
-
-class HandlerViewPlugin extends IntegrationPlugin {
-	override renderer = HandlerViewRenderer as IntegrationPlugin['renderer'];
-
-	override async teardown(): Promise<void> {}
 }
 
 describe('handler-rendered view asset cache', () => {
@@ -50,7 +44,7 @@ describe('handler-rendered view asset cache', () => {
 		writeFileSync(path.join(viewDir, 'site.js'), 'console.log(1);\n');
 
 		const appConfig = await createTestAppConfig({ rootDir, integrations: [] });
-		const plugin = new HandlerViewPlugin({ name: 'kitajs', extensions: ['.kita.tsx'] });
+		const plugin = testIntegration({ name: 'kitajs', extensions: ['.kita.tsx'], renderer: HandlerViewRenderer });
 		await plugin.setup({ appConfig, runtime: requireAppRuntime(appConfig) });
 
 		const view = (() => '<main>Latest</main>') as EcoFunctionComponent<Record<string, unknown>, string>;
@@ -79,7 +73,7 @@ describe('handler-rendered view asset cache', () => {
 		writeFileSync(path.join(viewDir, 'site.js'), 'console.log(1);\n');
 
 		const appConfig = await createTestAppConfig({ rootDir, integrations: [] });
-		const plugin = new HandlerViewPlugin({ name: 'kitajs', extensions: ['.kita.tsx'] });
+		const plugin = testIntegration({ name: 'kitajs', extensions: ['.kita.tsx'], renderer: HandlerViewRenderer });
 		await plugin.setup({ appConfig, runtime: requireAppRuntime(appConfig) });
 
 		const view = (() => '<main>Latest</main>') as EcoFunctionComponent<Record<string, unknown>, string>;

@@ -45,13 +45,10 @@ export function sealAppBuildManifest(appConfig: EcoPagesAppConfig): AppBuildMani
  * Gives each Processor its app config and calls `setup()`.
  *
  * @remarks
- * When `skipProcessorSetup` is set, or this is the Lit static-render worker, each Processor
- * restores from the production server-modules map instead of scanning sources.
+ * In the Lit static-render worker, a build worker, each Processor restores what the main thread's `setup()` wrote
+ * (`restoreBuildOutputs()`) instead of scanning sources.
  */
-export async function setupAppRuntimePlugins(options: {
-	appConfig: EcoPagesAppConfig;
-	skipProcessorSetup?: boolean;
-}): Promise<void> {
+export async function setupAppRuntimePlugins(options: { appConfig: EcoPagesAppConfig }): Promise<void> {
 	startupTrace.markPhaseStart('setupAppRuntimePlugins');
 
 	const runtime = requireAppRuntime(options.appConfig);
@@ -61,25 +58,24 @@ export async function setupAppRuntimePlugins(options: {
 		return;
 	}
 
-	if (isLitStaticRenderWorkerThread()) {
-		appLogger.debug('Lit static-render worker: skipping processor setup (main thread already prepared artifacts)');
+	const restoresBuildOutputs = isLitStaticRenderWorkerThread();
+	if (restoresBuildOutputs) {
+		appLogger.debug('Lit static-render worker: restoring processor outputs the main thread wrote');
 	}
 
 	appLogger.debugTime('setupAppRuntimePlugins');
 
 	try {
-		const skipProcessorSetup = options.skipProcessorSetup === true || isLitStaticRenderWorkerThread();
-
 		for (const processor of options.appConfig.processors.values()) {
 			processor.setContext(options.appConfig);
-			if (skipProcessorSetup) {
-				await processor.restoreProductionRuntime?.();
+			if (restoresBuildOutputs) {
+				await processor.restoreBuildOutputs();
 			} else {
 				await processor.setup();
 			}
 		}
 
-		seedProcessorWatchPaths(options.appConfig, runtime.buildInputIndex);
+		if (runtime.build) seedProcessorWatchPaths(options.appConfig, runtime.build.buildInputIndex);
 		runtime.runtimeAssetsPrepared = true;
 	} finally {
 		appLogger.debugTimeEnd('setupAppRuntimePlugins');
@@ -129,7 +125,7 @@ export async function ensureIntegrationRuntimeReady(options: {
 	const activation = (async () => {
 		await installConfiguredServerDom(options.appConfig.integrations);
 		await integration.setup({ appConfig: options.appConfig, runtime });
-		runtime.hmr?.invalidateCompiledModules();
+		runtime.build?.hmr?.invalidateCompiledModules();
 		if (runtime.globalScriptResolution === 'activation' || browserBuildResolved.has(runtime)) {
 			await integration.refreshResolvedIntegrationDependencies();
 		}

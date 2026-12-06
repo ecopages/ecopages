@@ -1,9 +1,7 @@
 /**
- * Browser-local mirror of `@ecopages/core/client`.
+ * Browser-local mirror of `@ecopages/core/dev-client`.
  *
- * @remarks Dev-toolbar is browser-bundled separately; Rolldown cannot resolve core
- * package export subpaths from the client entry. Keep in sync with core via
- * `manifest-contract.test.ts`.
+ * @remarks `manifest-contract.test.ts` checks the mirror against core's contract.
  */
 export const DEV_MANIFEST_ELEMENT_ID = '__ECO_DEV_MANIFEST__';
 

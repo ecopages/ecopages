@@ -20,18 +20,61 @@ import { Processor } from '../../plugins/processor.ts';
 import { HtmlPagesPlugin } from '../../html-pages/html-pages.plugin.ts';
 import { ServerRouteHandler } from '../shared/runtime/server-route-handler.ts';
 import { ServerRequestPipeline } from '../shared/runtime/server-request-pipeline.ts';
+import { createBuildHost, type ServerStaticBuilder } from '../shared/runtime/server-static-builder.ts';
+import { createDevHost } from '../../dev.ts';
 
 const upgrades = vi.hoisted(() => ({ attach: vi.fn() }));
 const devBridge = vi.hoisted(() => ({ reload: vi.fn() }));
 const assetLedgerRestore = vi.hoisted(() => ({ run: vi.fn() }));
+const constructed = vi.hoisted(() => ({ names: [] as string[] }));
+
+vi.mock('../../static-site-generator/static-site-generator.ts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../../static-site-generator/static-site-generator.ts')>();
+	return {
+		...actual,
+		StaticSiteGenerator: class extends actual.StaticSiteGenerator {
+			constructor(...args: ConstructorParameters<typeof actual.StaticSiteGenerator>) {
+				super(...args);
+				constructed.names.push('StaticSiteGenerator');
+			}
+		},
+	};
+});
+
+vi.mock('../shared/runtime/server-static-builder.ts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../shared/runtime/server-static-builder.ts')>();
+	return {
+		...actual,
+		ServerStaticBuilder: class extends actual.ServerStaticBuilder {
+			constructor(...args: ConstructorParameters<typeof actual.ServerStaticBuilder>) {
+				super(...args);
+				constructed.names.push('ServerStaticBuilder');
+			}
+		},
+	};
+});
 
 vi.mock('../shared/ws/node-http-websocket-upgrades.ts', () => ({
 	attachNodeHttpWebSocketUpgrades: upgrades.attach,
 }));
 
-vi.mock('../../static-site-generator/production-page-browser-graph-prebuild.ts', () => ({
+vi.mock('../shared/runtime/restore-production-browser-build.ts', () => ({
 	restoreProductionBrowserBuild: assetLedgerRestore.run,
 }));
+
+const completeDist = vi.hoisted(() => ({ assert: vi.fn(), requireModules: vi.fn() }));
+
+vi.mock('../../build/production-dist-complete.ts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../../build/production-dist-complete.ts')>();
+	completeDist.assert.mockImplementation(actual.assertProductionDistComplete);
+	return { ...actual, assertProductionDistComplete: completeDist.assert };
+});
+
+vi.mock('../../build/server/server-modules-manifest.ts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../../build/server/server-modules-manifest.ts')>();
+	completeDist.requireModules.mockImplementation(actual.requireProductionServerModules);
+	return { ...actual, requireProductionServerModules: completeDist.requireModules };
+});
 
 const devRuntime = vi.hoisted(() => ({
 	websocketServer: {
@@ -56,6 +99,9 @@ const devRuntime = vi.hoisted(() => ({
 		invalidateCompiledModules: () => undefined,
 		markFilesChanged: () => undefined,
 		broadcast: () => undefined,
+		get clientBridge() {
+			return { reload: devBridge.reload };
+		},
 	},
 }));
 
@@ -111,7 +157,7 @@ function makeNodeServerAdapter(
 		appConfig.appRuntime ??
 		({
 			origin: 'http://localhost:3000',
-			hmr: null,
+			build: { hmr: null },
 			moduleLoader: new AppModuleLoader(appConfig),
 		} as unknown as AppRuntime);
 	appConfig.appRuntime ??= runtime;
@@ -121,6 +167,7 @@ function makeNodeServerAdapter(
 		serveOptions: {},
 		options: { watch: true },
 		runtimeHost,
+		host: { ...createBuildHost(), ...createDevHost() },
 		...options,
 		runtime,
 	});
@@ -132,7 +179,7 @@ async function requestApiAndPageWithBuildScopeCapture(watch: boolean) {
 	fs.mkdirSync(path.join(rootDir, 'src', 'pages'), { recursive: true });
 	const appConfig = await finalizeEcoPagesConfig({ rootDir });
 	const runtime = requireAppRuntime(appConfig);
-	const withRequestScope = vi.spyOn(runtime.buildQueue, 'withRequestScope');
+	const withRequestScope = vi.spyOn(runtime.build!.buildQueue, 'withRequestScope');
 	const handleResponse = vi
 		.spyOn(ServerRouteHandler.prototype, 'handleResponse')
 		.mockImplementation(async () => new Response('page'));
@@ -627,6 +674,34 @@ describe('NodeServerAdapter', () => {
 			expect(assetLedgerRestore.run).not.toHaveBeenCalled();
 		});
 
+		it('sets no Processor up at a production start from a complete dist/', async () => {
+			vi.stubEnv('NODE_ENV', 'production');
+			completeDist.assert.mockImplementationOnce(() => {});
+			completeDist.requireModules.mockImplementationOnce(() => ({}));
+			assetLedgerRestore.run.mockReset();
+			const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-complete-dist-start-')));
+			onTestFinished(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+			const events: string[] = [];
+			const processor = new (class extends Processor {
+				override async setup(): Promise<void> {
+					events.push('processor setup');
+				}
+				override async restoreBuildOutputs(): Promise<void> {
+					events.push('processor restore');
+				}
+			})({ name: 'absent-processor' });
+			const appConfig = await finalizeEcoPagesConfig({ rootDir, processors: [processor] });
+			const adapter = makeNodeServerAdapter({ appConfig, options: { watch: false }, requireCompleteDist: true });
+			vi.spyOn(ServerRequestPipeline.prototype, 'initializeRouteHandling').mockImplementation(async () => {
+				events.push('routes read');
+			});
+
+			await adapter.initialize();
+
+			expect(events).toEqual(['routes read']);
+			expect(assetLedgerRestore.run).toHaveBeenCalledOnce();
+		});
+
 		it('empties dist before an export sets Processors up and keeps what they generate', async () => {
 			const { rootDir } = await initializeWith('export');
 
@@ -641,6 +716,60 @@ describe('NodeServerAdapter', () => {
 			expect(fs.existsSync(path.join(rootDir, 'dist', 'client', 'stale.txt'))).toBe(true);
 			expect(fs.existsSync(path.join(rootDir, 'dist', 'client', 'logo.svg'))).toBe(false);
 			expect(fs.existsSync(path.join(rootDir, 'dist', 'client', 'assets'))).toBe(false);
+		});
+	});
+
+	describe('app host', () => {
+		async function sourceApp(prefix: string) {
+			const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+			onTestFinished(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+			const appConfig = await finalizeEcoPagesConfig({ rootDir });
+			vi.spyOn(ServerRequestPipeline.prototype, 'initializeRouteHandling').mockResolvedValue(undefined);
+			return appConfig;
+		}
+
+		it('constructs no static site generator, static builder or dev session without a host', async () => {
+			constructed.names.length = 0;
+			const appConfig = await sourceApp('ecopages-hostless-start-');
+			const adapter = makeNodeServerAdapter({ appConfig, options: { watch: false }, host: undefined });
+
+			await adapter.initialize();
+			await adapter.completeInitialization({} as import('node:http').Server);
+			await adapter.dispose();
+
+			expect(constructed.names).toEqual([]);
+		});
+
+		it('exports through the build host', async () => {
+			const appConfig = await sourceApp('ecopages-host-export-');
+			const staticBuilder = { prepareExport: vi.fn(async () => {}), build: vi.fn(async () => {}) };
+			const createStaticBuilder = vi.fn(() => staticBuilder as unknown as ServerStaticBuilder);
+			const adapter = makeNodeServerAdapter({
+				appConfig,
+				options: { watch: false },
+				runtimeAssetSetup: 'export',
+				host: { build: { createStaticBuilder } },
+			});
+
+			await adapter.buildStatic();
+
+			expect(createStaticBuilder).toHaveBeenCalledWith(expect.objectContaining({ appConfig }));
+			expect(staticBuilder.prepareExport).toHaveBeenCalledOnce();
+			expect(staticBuilder.build).toHaveBeenCalledOnce();
+		});
+
+		it('refuses an export without a build host', async () => {
+			const appConfig = await sourceApp('ecopages-hostless-export-');
+			const adapter = makeNodeServerAdapter({
+				appConfig,
+				options: { watch: false },
+				runtimeAssetSetup: 'export',
+				host: undefined,
+			});
+
+			await expect(adapter.initialize()).rejects.toThrow(
+				'Building or previewing an app runs through ecopages build or ecopages preview',
+			);
 		});
 	});
 
@@ -900,7 +1029,7 @@ describe('NodeServerAdapter', () => {
 				preflight: (req: { url: string }, socket: unknown, head: unknown) => boolean;
 			};
 
-			expect(preflight({ url: '/_hmr?vendorGraph=abc.2' }, {}, Buffer.alloc(0))).toBe(true);
+			expect(preflight({ url: '/_hmr?browserBuild=abc.2' }, {}, Buffer.alloc(0))).toBe(true);
 
 			expect(calls).toEqual(['subscribe', 'greetClient']);
 			expect(greetClient).toHaveBeenCalledWith(devRuntime.socket, 'abc.2');

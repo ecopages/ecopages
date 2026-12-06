@@ -1,13 +1,19 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, symlinkSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, beforeEach, describe, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, onTestFinished, vi } from 'vitest';
 import { fileSystem } from '@ecopages/file-system';
 import { copyFixtureApp } from '../../../__fixtures__/app/copy-fixture-app.ts';
 import { createFixtureAppConfig } from '../../../__fixtures__/app/test-app-config.ts';
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
-import { MissingProductionServerModuleError } from '../server/server-modules-manifest.ts';
-import { emitProductionServerModules, shouldBuildPagesUnifiedGraph } from './pages-unified-graph-build.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
+import { MissingProductionServerModuleError, productionModuleKey } from '../server/server-modules-manifest.ts';
+import { SourceKeys } from '../../utils/source-key.ts';
+import {
+	emitProductionServerModules,
+	scanServerEntryViews,
+	shouldBuildPagesUnifiedGraph,
+} from './pages-unified-graph-build.ts';
 
 describe('production server-module graph', () => {
 	let appDir: string;
@@ -46,6 +52,119 @@ describe('production server-module graph', () => {
 
 		const laterRuntime = await createFixtureAppConfig({ rootDir: appDir });
 		assert.ok(await requireAppRuntime(laterRuntime).moduleLoader.importModule(entryPath));
+	});
+
+	it('keys a server module of a linked package by its package, which a root at another depth matches', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const workspace = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-graph-package-'))));
+		onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
+		const packageDir = path.join(workspace, 'packages', 'ui');
+		mkdirSync(path.join(packageDir, 'src'), { recursive: true });
+		writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+		const entryPath = path.join(packageDir, 'src', 'endpoint.ts');
+		writeFileSync(entryPath, 'export const answer = 42;\n');
+		const appConfig = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });
+
+		const manifest = await emitProductionServerModules({
+			appConfig,
+			router: { templateRoutes: [{ filePath: entryPath }] },
+		});
+
+		assert.ok(manifest.modules['package:@acme/ui@1.0.0/src/endpoint.ts']);
+		assert.equal(
+			(await requireAppRuntime(appConfig).moduleLoader.importModule<{ answer: number }>(entryPath)).answer,
+			42,
+		);
+		assert.equal(
+			productionModuleKey(new SourceKeys(path.join(workspace, 'deploy', 'a', 'b', 'site')), entryPath),
+			'package:@acme/ui@1.0.0/src/endpoint.ts',
+		);
+	});
+
+	it('fails a build that compiles plain modules of two copies of one package version', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const workspace = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-graph-copies-'))));
+		onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
+		const copy = (folder: string) => {
+			const packageDir = path.join(workspace, folder);
+			mkdirSync(packageDir, { recursive: true });
+			writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: 'helpers', version: '1.0.0' }));
+			writeFileSync(path.join(packageDir, 'format.ts'), `export const format = () => '${folder}';\n`);
+			return path.join(packageDir, 'format.ts');
+		};
+		const first = copy('a');
+		const second = copy('b');
+		const entryPath = path.join(appDir, 'src/pages/copies.ts');
+		writeFileSync(
+			entryPath,
+			`import { format as a } from ${JSON.stringify(first)};\nimport { format as b } from ${JSON.stringify(second)};\nexport const both = [a(), b()];\n`,
+		);
+		const appConfig = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });
+
+		await assert.rejects(
+			emitProductionServerModules({ appConfig, router: { templateRoutes: [{ filePath: entryPath }] } }),
+			/Two installed copies of "helpers@1\.0\.0"/,
+		);
+	});
+
+	it('keys a module of a pnpm store copy inside the root by its package, and imports it once the store is gone', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const sharedModules = realpathSync(path.join(appDir, 'node_modules'));
+		rmSync(path.join(appDir, 'node_modules'));
+		mkdirSync(path.join(appDir, 'node_modules'));
+		for (const name of readdirSync(sharedModules).filter((entry) => entry !== '.pnpm')) {
+			symlinkSync(path.join(sharedModules, name), path.join(appDir, 'node_modules', name), 'junction');
+		}
+		const storeDir = path.join(appDir, 'node_modules', '.pnpm', 'kit@1.0.0', 'node_modules', 'kit');
+		mkdirSync(storeDir, { recursive: true });
+		writeFileSync(path.join(storeDir, 'package.json'), JSON.stringify({ name: 'kit', version: '1.0.0' }));
+		writeFileSync(path.join(storeDir, 'view.ts'), 'export const answer = 7;\n');
+		symlinkSync(storeDir, path.join(appDir, 'node_modules', 'kit'), 'junction');
+		const manifest = await emitProductionServerModules({
+			appConfig: await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' }),
+			router: { templateRoutes: [{ filePath: path.join(appDir, 'node_modules', 'kit', 'view.ts') }] },
+		});
+		rmSync(path.join(appDir, 'node_modules', '.pnpm'), { recursive: true, force: true });
+
+		const started = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });
+
+		assert.deepEqual(
+			Object.keys(manifest.modules).filter((key) => key.includes('kit')),
+			['package:kit@1.0.0/view.ts'],
+		);
+		assert.equal(
+			(
+				await requireAppRuntime(started).moduleLoader.importSourceModule<{ answer: number }>(
+					'package:kit@1.0.0/view.ts',
+				)
+			).answer,
+			7,
+		);
+	});
+
+	it('imports a module of a linked package by its key in a start where the package is gone', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const workspace = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-graph-package-'))));
+		onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
+		const packageDir = path.join(workspace, 'packages', 'ui');
+		mkdirSync(path.join(packageDir, 'src'), { recursive: true });
+		writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+		const entryPath = path.join(packageDir, 'src', 'view.ts');
+		writeFileSync(entryPath, 'export const answer = 42;\n');
+		await emitProductionServerModules({
+			appConfig: await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' }),
+			router: { templateRoutes: [{ filePath: entryPath }] },
+		});
+		rmSync(packageDir, { recursive: true, force: true });
+
+		const started = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });
+		const sourceKey = 'package:@acme/ui@1.0.0/src/view.ts';
+
+		assert.equal(
+			(await requireAppRuntime(started).moduleLoader.importSourceModule<{ answer: number }>(sourceKey)).answer,
+			42,
+		);
+		assert.equal(requireAppRuntime(started).sourceKeys.locate(sourceKey), undefined);
 	});
 
 	it('does not import an emitted entry whose output has been removed', async () => {
@@ -94,7 +213,10 @@ describe('production server-module graph', () => {
 		const appConfig = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });
 		mkdirSync(path.join(appDir, 'src/views'), { recursive: true });
 		mkdirSync(path.join(appDir, 'src/components'), { recursive: true });
-		writeFileSync(path.join(appDir, 'src/views/card.ts'), 'export default function Card() { return "card"; }\n');
+		writeFileSync(
+			path.join(appDir, 'src/views/card.ts'),
+			'const eco = { page: (options) => options };\nexport default eco.page({ render: () => "card" });\n',
+		);
 		writeFileSync(
 			path.join(appDir, 'src/components/barrel.ts'),
 			"export { default as Card } from '../views/card.ts';\n",
@@ -113,7 +235,7 @@ describe('production server-module graph', () => {
 				? "import { Card } from '../components/barrel.ts';\nexport default Card;\n"
 				: 'export default function CardPage() { return "page"; }\n',
 		);
-		const queue = requireAppRuntime(appConfig).buildQueue;
+		const queue = requireBuildRuntime(appConfig).buildQueue;
 		const build = vi.spyOn(queue, 'build');
 
 		const manifest = await emitProductionServerModules({
@@ -149,6 +271,25 @@ describe('production server-module graph', () => {
 			/createViewReference\("src\/views\/card\.ts"/u,
 		);
 		assert.deepEqual(manifest.views, ['src/views/card.ts']);
+	});
+
+	it('lists the views the server entry graph imports, and none of its plain modules, without emitting', async () => {
+		const appConfig = await createFixtureAppConfig({ rootDir: appDir });
+		mkdirSync(path.join(appDir, 'src/views'), { recursive: true });
+		writeFileSync(
+			path.join(appDir, 'src/views/card.ts'),
+			'const eco = { page: (options) => options };\nexport default eco.page({ render: () => "card" });\n',
+		);
+		writeFileSync(path.join(appDir, 'src/plain.ts'), 'export default function plain() { return "plain"; }\n');
+		writeFileSync(
+			path.join(appDir, 'graph-app.ts'),
+			"import card from './src/views/card.ts';\nimport plain from './src/plain.ts';\nexport { card, plain };\n",
+		);
+
+		const views = await scanServerEntryViews(appConfig, path.join(appDir, 'graph-app.ts'));
+
+		assert.deepEqual([...views], [path.fromNative(realpathSync(path.join(appDir, 'src/views/card.ts')))]);
+		assert.equal(fileSystem.exists(appConfig.absolutePaths.distDir), false);
 	});
 
 	it('emits distinct modules for HTML Pages whose sanitized names would collide', async () => {

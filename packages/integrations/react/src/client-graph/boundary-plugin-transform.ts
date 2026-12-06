@@ -1,5 +1,5 @@
 import { path } from '@ecopages/file-system/path';
-import type { EcoBuildOnLoadResult } from '@ecopages/core/integration';
+import type { EcoBuildOnLoadResult } from '@ecopages/core/integration/build';
 import { recordModuleTransformProfile } from '@ecopages/core/build';
 import { transformModuleImports } from './ast-transform.ts';
 import type { ClientGraphModuleKind } from './module-classification.ts';

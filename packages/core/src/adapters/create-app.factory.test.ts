@@ -20,8 +20,6 @@ describe('createApp initialization', () => {
 			dev: false,
 			serveOnly: true,
 			keepGoing: false,
-			port: 4200,
-			hostname: '127.0.0.1',
 		};
 		const laterCliArgs: ReturnParseCliArgs = {
 			...cliArgs,
@@ -47,7 +45,12 @@ describe('createApp initialization', () => {
 
 		expect(parseCliArgs).toHaveBeenCalledOnce();
 		expect(createNodeApp).toHaveBeenCalledOnce();
-		expect(createNodeApp).toHaveBeenCalledWith({ appConfig, serverOptions, cliArgs });
+		expect(createNodeApp).toHaveBeenCalledWith({
+			appConfig,
+			serverOptions,
+			cliArgs,
+			host: expect.objectContaining({ build: expect.any(Object) }),
+		});
 		expect(app).toBe(createdApp);
 	});
 
@@ -55,11 +58,15 @@ describe('createApp initialization', () => {
 		vi.doMock('./node/create-app.ts', () => ({ createNodeApp: vi.fn(), EcopagesApp: class EcopagesApp {} }));
 		vi.resetModules();
 
-		const { createAppFromServerGraph } = await import('./create-app.ts');
+		const { createAppFromServerGraph } = await import('./create-app-from-server-graph.ts');
 
 		await expect(
 			createAppFromServerGraph(
-				{ url: path.toFileUrl(path.resolve('/app/dist/server/')).href, sourceConfig: '../../eco.config.ts' },
+				{
+					url: path.toFileUrl(path.resolve('/app/dist/server/')).href,
+					cwd: '../..',
+					sourceConfig: '../../eco.config.ts',
+				},
 				{ userConfig: { rootDir: '/app' } },
 			),
 		).rejects.toThrow(/createApp\(\{ userConfig \}\).*eco\.config\.ts/su);
@@ -70,11 +77,11 @@ describe('createApp initialization', () => {
 		vi.resetModules();
 		const { registerPreparedServerGraphApp, takePreparedServerGraphApp } =
 			await import('../deployment/server-graph.ts');
-		const { createAppFromServerGraph } = await import('./create-app.ts');
+		const { createAppFromServerGraph } = await import('./create-app-from-server-graph.ts');
 		const rootDir = path.resolve('/app');
 		const graphDir = path.join(rootDir, 'dist/server');
-		const graph = { url: path.toFileUrl(graphDir).href, sourceConfig: '../../eco.config.ts' };
-		registerPreparedServerGraphApp(graphDir, { rootDir, distDir: 'dist', workDir: '.eco' } as never);
+		const graph = { url: path.toFileUrl(graphDir).href, cwd: '../..', sourceConfig: '../../eco.config.ts' };
+		registerPreparedServerGraphApp(graphDir, { rootDir, distDir: 'dist', workDir: '.eco' } as never, {});
 
 		try {
 			const created = createAppFromServerGraph(graph, {
@@ -89,28 +96,59 @@ describe('createApp initialization', () => {
 		}
 	});
 
-	it('fails clearly for createApp({ appConfig }) with a config other than the one ecopages dev prepared', async () => {
-		vi.doMock('./node/create-app.ts', () => ({ createNodeApp: vi.fn(), EcopagesApp: class EcopagesApp {} }));
+	it('keeps the dev config available for a valid retry after rejecting a different config twice', async () => {
+		const createNodeApp = vi.fn();
+		vi.doMock('./node/create-app.ts', () => ({ createNodeApp, EcopagesApp: class EcopagesApp {} }));
 		vi.resetModules();
-		const { registerPreparedServerGraphApp, takePreparedServerGraphApp } =
+		const { peekPreparedServerGraphApp, registerPreparedServerGraphApp, takePreparedServerGraphApp } =
 			await import('../deployment/server-graph.ts');
-		const { createAppFromServerGraph } = await import('./create-app.ts');
+		const { finalizeEcoPagesConfig } = await import('../config/assembly/finalize-config.ts');
+		const { DevServerGraph } = await import('../build/server/dev-server-graph.ts');
+		const { requireAppRuntime } = await import('../utils/app-runtime.ts');
+		const { createAppFromServerGraph } = await import('./create-app-from-server-graph.ts');
 		const rootDir = path.resolve('/app');
 		const graphDir = path.join(rootDir, '.eco/server-graph/1-dev');
-		const graph = { url: path.toFileUrl(graphDir).href, sourceConfig: '../../../eco.config.ts' };
-		const directories = { rootDir, distDir: 'dist', workDir: '.eco' };
-		registerPreparedServerGraphApp(graphDir, {
-			...directories,
-			appRuntime: { devServerGraph: {} },
-		} as never);
+		const graph = { url: path.toFileUrl(graphDir).href, cwd: '../../..', sourceConfig: '../../../eco.config.ts' };
+		const prepared = await finalizeEcoPagesConfig({ rootDir });
+		const candidate = await finalizeEcoPagesConfig({ rootDir });
+		requireAppRuntime(prepared).devServerGraph = new DevServerGraph(prepared, {
+			outdir: graphDir,
+			serverEntryPath: path.join(rootDir, 'app.ts'),
+			sourceConfig: path.join(rootDir, 'eco.config.ts'),
+		});
+		const host = { dev: {} as never };
+		registerPreparedServerGraphApp(graphDir, prepared, host);
+		vi.stubEnv('NODE_ENV', 'test');
+		vi.stubEnv('ECOPAGES_MODE', 'dev');
 
 		try {
-			await expect(
-				createAppFromServerGraph(graph, { appConfig: { ...directories, appRuntime: {} } as never }),
-			).rejects.toThrow(/createApp\(\{ appConfig \}\) under ecopages dev must not pass a config of its own/u);
+			const rejection = /createApp\(\{ appConfig \}\) under ecopages dev must not pass a config of its own/u;
+			await expect(createAppFromServerGraph(graph, { appConfig: candidate })).rejects.toThrow(rejection);
+			await expect(createAppFromServerGraph(graph, { appConfig: candidate })).rejects.toThrow(rejection);
+
+			await createAppFromServerGraph(graph);
+			expect(createNodeApp).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ appConfig: prepared, host }),
+			);
+			expect(peekPreparedServerGraphApp(graphDir)).toBeUndefined();
 		} finally {
 			takePreparedServerGraphApp(graphDir);
 		}
+	});
+
+	it('rejects dev creation from a bound graph entry when its config has no dev server graph', async () => {
+		const { finalizeEcoPagesConfig } = await import('../config/assembly/finalize-config.ts');
+		const { createAppFromServerGraph } = await import('./create-app-from-server-graph.ts');
+		const rootDir = path.resolve('/app');
+		const appConfig = await finalizeEcoPagesConfig({ rootDir });
+		const location = {
+			url: path.toFileUrl(path.join(rootDir, '.eco/server-graph/unprepared')).href,
+			cwd: '../../..',
+		};
+		vi.stubEnv('NODE_ENV', 'test');
+		vi.stubEnv('ECOPAGES_MODE', 'dev');
+
+		await expect(createAppFromServerGraph(location, { appConfig })).rejects.toThrow('run ecopages dev');
 	});
 
 	it('keeps createApp({ userConfig }) for a programmatic host outside a server graph', async () => {
@@ -132,7 +170,6 @@ describe('createApp initialization', () => {
 			const loadEcoPagesConfig = vi.fn(async () => ({ loaded: true }));
 			vi.doMock('../config/load-eco-config.ts', () => ({
 				loadEcoPagesConfig,
-				loadEcoPagesConfigFromServerBundle: vi.fn(),
 			}));
 			vi.doMock('./node/create-app.ts', () => ({ createNodeApp: vi.fn(() => ({})), EcopagesApp: class {} }));
 			vi.resetModules();

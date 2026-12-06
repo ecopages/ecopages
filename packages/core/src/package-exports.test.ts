@@ -18,13 +18,17 @@ describe('@ecopages/core package exports', () => {
 				'./config/write-types',
 				'./create-app',
 				'./declarations',
+				'./dev-client',
 				'./env',
 				'./errors',
 				'./global-injector-bootstrap',
 				'./hmr/client/hmr-runtime',
+				'./html-pages/serve',
 				'./integration',
+				'./integration/build',
 				'./processor',
 				'./processor/contract',
+				'./serve',
 				'./server-graph',
 				'./view-reference',
 			].sort(),
@@ -57,9 +61,44 @@ describe('@ecopages/core package exports', () => {
 		expect(HttpError).not.toHaveProperty('responseFor');
 	});
 
-	it('exports isSameVendorGraph from the client entry for custom navigation runtimes', async () => {
+	it('exports the serve helpers from the serve entry only, and the MDX identity helper from the build entry', async () => {
+		const root = await import('./index.ts');
+		const build = await import('./build.ts');
+		const serve = await import('./serve.ts');
+		const moved = [
+			'contentHash',
+			'findIntegrationForFile',
+			'isProductionRuntime',
+			'loadProductionServerModules',
+			'missingProductionServerModuleError',
+			'SourceKeys',
+			'toSourceKey',
+		];
+
+		expect(Object.keys(serve).sort()).toEqual(
+			[
+				...moved,
+				'createAppFromServerGraph',
+				'defineServeIntegration',
+				'EcopagesApp',
+				'loadServeConfigFromServerGraph',
+			].sort(),
+		);
+		for (const name of moved) expect(build).not.toHaveProperty(name);
+		expect(root).not.toHaveProperty('attributeMdxComponentIdentity');
+		expect(typeof build.attributeMdxComponentIdentity).toBe('function');
+	});
+
+	it('keeps the app a server graph creates out of the source-mode entry', async () => {
+		const createApp = await import('./adapters/create-app.ts');
+
+		expect(createApp).not.toHaveProperty('createAppFromServerGraph');
+		expect(typeof createApp.createApp).toBe('function');
+	});
+
+	it('exports isSameBrowserBuild from the client entry for custom navigation runtimes', async () => {
 		const client = await import('./client.ts');
 
-		expect(typeof client.isSameVendorGraph).toBe('function');
+		expect(typeof client.isSameBrowserBuild).toBe('function');
 	});
 });

@@ -9,6 +9,7 @@ import type { FileSystemResponseMatcher } from '../../adapters/shared/http/fs-se
 import type { EndpointRouteHandler } from '../../adapters/shared/http/endpoint-route-handler.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.js';
 import { writeProductionRouteList } from '../../build/production-route-list.ts';
+import { SourceKeys } from '../../utils/source-key.ts';
 import { RouteRegistry, type RouteRegistryPageModuleAdapter, type TemplateRoute } from './route-registry.ts';
 
 const {
@@ -288,6 +289,164 @@ describe('RouteRegistry', () => {
 		} finally {
 			await fs.rm(pagesDir, { recursive: true, force: true });
 		}
+	});
+
+	describe('a folder link under the pages directory', () => {
+		const createApp = async () => {
+			const rootDir = path.fromNative(
+				await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'eco-route-links-'))),
+			);
+			const appPagesDir = path.join(rootDir, 'src/pages');
+			await fs.mkdir(appPagesDir, { recursive: true });
+			await fs.mkdir(path.join(rootDir, 'src/shared/docs'), { recursive: true });
+			await fs.writeFile(path.join(appPagesDir, 'index.html'), '');
+			await fs.writeFile(path.join(rootDir, 'src/shared/docs/intro.html'), '');
+			const registry = () =>
+				createRegistry({
+					pagesDir: appPagesDir,
+					templatesExt: ['.html'],
+					appConfig: { ...appConfig, rootDir } as EcoPagesAppConfig,
+				});
+			return { rootDir, appPagesDir, registry };
+		};
+		const removed: string[] = [];
+		afterEach(async () => {
+			for (const dir of removed.splice(0)) await fs.rm(dir, { recursive: true, force: true });
+		});
+
+		test('routes the files of a linked folder inside the workspace under the link path', async () => {
+			const { rootDir, appPagesDir, registry } = await createApp();
+			removed.push(rootDir);
+			await fs.symlink('../shared/docs', path.join(appPagesDir, 'guide'));
+			const routes = registry();
+			await routes.init();
+
+			expect(routes.templateRoutes.map((route) => [route.pathname, route.filePath])).toEqual([
+				['/', path.join(appPagesDir, 'index.html')],
+				['/guide/intro', path.join(appPagesDir, 'guide/intro.html')],
+			]);
+		});
+
+		test('owns the files of a linked folder by their real path, and asks the watcher to watch that folder', async () => {
+			const { rootDir, appPagesDir } = await createApp();
+			removed.push(rootDir);
+			const target = path.join(rootDir, 'docs-elsewhere');
+			await fs.mkdir(target);
+			await fs.writeFile(path.join(target, 'setup.html'), '');
+			await fs.symlink('../../docs-elsewhere', path.join(appPagesDir, 'guide'));
+			const config = await createFixtureAppConfig();
+			const routes = createRegistry({
+				pagesDir: appPagesDir,
+				templatesExt: ['.html'],
+				appConfig: { ...config, rootDir } as EcoPagesAppConfig,
+			});
+			await routes.init();
+
+			expect(routes.containsRouteSource(path.join(target, 'added.html'))).toBe(true);
+			expect(routes.containsRouteSource(path.join(appPagesDir, 'index.html'))).toBe(true);
+			expect(routes.containsRouteSource(path.join(rootDir, 'src/shared/docs/intro.html'))).toBe(false);
+			expect(routes.routePathsOf(path.join(target, 'added.html'))).toEqual([
+				path.join(appPagesDir, 'guide/added.html'),
+			]);
+			expect(routes.routePathsOf(path.join(appPagesDir, 'index.html'))).toEqual([]);
+			expect(config.appRuntime?.build?.buildInputIndex.recordedWatchPaths()).toContain(target);
+		});
+
+		test('owns an empty linked folder, so the first Page added to it becomes a route', async () => {
+			const { rootDir, appPagesDir } = await createApp();
+			removed.push(rootDir);
+			const target = path.join(rootDir, 'docs-elsewhere');
+			await fs.mkdir(path.join(target, 'empty-section'), { recursive: true });
+			await fs.symlink('../../docs-elsewhere', path.join(appPagesDir, 'guide'));
+			const config = await createFixtureAppConfig();
+			const routes = createRegistry({
+				pagesDir: appPagesDir,
+				templatesExt: ['.html'],
+				appConfig: { ...config, rootDir } as EcoPagesAppConfig,
+			});
+			await routes.init();
+
+			expect(routes.containsRouteSource(path.join(target, 'intro.html'))).toBe(true);
+			expect(routes.routePathsOf(path.join(target, 'intro.html'))).toEqual([
+				path.join(appPagesDir, 'guide/intro.html'),
+			]);
+			expect(config.appRuntime?.build?.buildInputIndex.recordedWatchPaths()).toContain(target);
+
+			await fs.writeFile(path.join(target, 'intro.html'), '');
+			await routes.reload();
+
+			expect(routes.templateRoutes.map((route) => route.pathname)).toContain('/guide/intro');
+		});
+
+		test('rejects two links to one folder, naming both routes of each file', async () => {
+			const { rootDir, appPagesDir, registry } = await createApp();
+			removed.push(rootDir);
+			await fs.symlink('../shared/docs', path.join(appPagesDir, 'guide'));
+			await fs.symlink('../shared/docs', path.join(appPagesDir, 'manual'));
+
+			await expect(registry().init()).rejects.toThrow(
+				`${path.join(appPagesDir, 'guide/intro.html')} and ${path.join(appPagesDir, 'manual/intro.html')} are one file, ${path.join(rootDir, 'src/shared/docs/intro.html')}, reached through links, so it would serve both "/guide/intro" and "/manual/intro". Keep one link.`,
+			);
+		});
+
+		test('rejects a link back to a folder it is inside', async () => {
+			const { rootDir, appPagesDir, registry } = await createApp();
+			removed.push(rootDir);
+			await fs.symlink('..', path.join(appPagesDir, 'loop'));
+
+			await expect(registry().init()).rejects.toThrow(
+				`${path.join(appPagesDir, 'loop/pages')} leads back to ${appPagesDir}, a folder the glob is already inside`,
+			);
+		});
+
+		test('rejects a link to a folder outside the workspace, naming the workspace root', async () => {
+			const { rootDir, appPagesDir, registry } = await createApp();
+			const outside = path.fromNative(
+				await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'eco-route-outside-'))),
+			);
+			removed.push(rootDir, outside);
+			await fs.writeFile(path.join(outside, 'external.html'), '');
+			await fs.symlink(outside, path.join(appPagesDir, 'external'));
+
+			await expect(registry().init()).rejects.toThrow(
+				`${path.join(appPagesDir, 'external')} leads to ${outside}, outside the workspace root ${rootDir}`,
+			);
+		});
+
+		test('skips a private folder that links outside the workspace, as it skips any private path', async () => {
+			const { rootDir, appPagesDir, registry } = await createApp();
+			const outside = path.fromNative(
+				await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'eco-route-outside-'))),
+			);
+			removed.push(rootDir, outside);
+			await fs.writeFile(path.join(outside, 'card.html'), '');
+			await fs.symlink(outside, path.join(appPagesDir, '_partials'));
+			const routes = registry();
+
+			await routes.init();
+
+			expect(routes.templateRoutes.map((route) => route.pathname)).not.toContain('/_partials/card');
+		});
+
+		test('rejects a link to an empty folder outside the workspace before it watches that folder', async () => {
+			const { rootDir, appPagesDir } = await createApp();
+			const outside = path.fromNative(
+				await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'eco-route-outside-'))),
+			);
+			removed.push(rootDir, outside);
+			await fs.symlink(outside, path.join(appPagesDir, 'external'));
+			const config = await createFixtureAppConfig();
+			const routes = createRegistry({
+				pagesDir: appPagesDir,
+				templatesExt: ['.html'],
+				appConfig: { ...config, rootDir } as EcoPagesAppConfig,
+			});
+
+			await expect(routes.init()).rejects.toThrow(
+				`${path.join(appPagesDir, 'external')} leads to ${outside}, outside the workspace root ${rootDir}`,
+			);
+			expect(config.appRuntime?.build?.buildInputIndex.recordedWatchPaths()).not.toContain(outside);
+		});
 	});
 
 	test('rejects two Page files that define the same route', async () => {
@@ -938,6 +1097,7 @@ describe('RouteRegistry', () => {
 				rootDir,
 				distDir: 'dist',
 				absolutePaths: { distDir },
+				appRuntime: { sourceKeys: new SourceKeys(rootDir), processedAssets: { isSealed: false } },
 			} as unknown as EcoPagesAppConfig;
 			writeProductionRouteList(productionConfig, [
 				{
@@ -959,6 +1119,34 @@ describe('RouteRegistry', () => {
 		}
 	});
 
+	test('requires a valid route list once the ledger is sealed, and never scans the pages directory', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'eco-route-list-sealed-'));
+		try {
+			const pagesDir = path.join(rootDir, 'src/pages');
+			const distDir = path.join(rootDir, 'dist');
+			await fs.mkdir(path.join(distDir, 'server'), { recursive: true });
+			await fs.writeFile(path.join(distDir, 'server/routes.json'), JSON.stringify({ buildId: 'build-1' }));
+			const productionConfig = {
+				rootDir,
+				distDir: 'dist',
+				absolutePaths: { distDir },
+				appRuntime: { processedAssets: { isSealed: true } },
+			} as unknown as EcoPagesAppConfig;
+			const glob = vi.spyOn(fileSystem, 'glob');
+
+			const registry = createRegistry({ pagesDir, appConfig: productionConfig });
+
+			await expect(registry.init()).rejects.toThrow(
+				/The production route list .*routes\.json is invalid or unreadable\. Run `ecopages build` again\./,
+			);
+			expect(glob).not.toHaveBeenCalled();
+		} finally {
+			vi.unstubAllEnvs();
+			await fs.rm(rootDir, { recursive: true, force: true });
+		}
+	});
+
 	test('scans the pages directory in development even when dist/server/routes.json exists', async () => {
 		const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'eco-route-scan-'));
 		try {
@@ -970,6 +1158,7 @@ describe('RouteRegistry', () => {
 				rootDir,
 				distDir: 'dist',
 				absolutePaths: { distDir },
+				appRuntime: { sourceKeys: new SourceKeys(rootDir), processedAssets: { isSealed: false } },
 			} as unknown as EcoPagesAppConfig;
 			writeProductionRouteList(developmentConfig, [
 				{

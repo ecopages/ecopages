@@ -2,15 +2,15 @@ import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { appLogger } from '../../global/app-logger.ts';
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
+import { DevServerRestartError } from '../../errors/dev-server-restart-error.ts';
 import { HttpError } from '../../errors/http-error.ts';
+import { SourceKeys } from '../../utils/source-key.ts';
+import { isViewModule } from './view-module.ts';
 import type { BuildSuccess } from '../contracts/build-contracts.ts';
-import {
-	buildServerGraph,
-	buildServerGraphEntries,
-	importEmittedServerModule,
-} from '../cache/pages-unified-graph-build.ts';
+import { buildServerGraph, buildServerGraphEntries } from '../cache/pages-unified-graph-build.ts';
+import { importEmittedServerModule } from './emitted-server-module.ts';
 
 /**
  * The file a dev server keeps the modules of the server entry's graph a route reaches, which import real views (X1),
@@ -18,7 +18,14 @@ import {
  */
 export const DEV_SHARED_MODULES_FILE = 'server-graph-shared-modules.json';
 
-type SharedModulesFile = { version: 1; modules: Record<string, string> };
+/**
+ * The shared-modules file, machine-local under `workDir`.
+ *
+ * @remarks
+ * `packages` holds the folder of each package its keys name (`SourceKeys.packageFolders`): the next child reads the
+ * file before its first build, when it has keyed no package, so without them it could not locate those keys.
+ */
+type SharedModulesFile = { version: 3; modules: Record<string, string>; packages: Record<string, string> };
 
 type BuiltEntries = Awaited<ReturnType<typeof buildServerGraphEntries>>;
 
@@ -82,6 +89,11 @@ export class DevServerGraph {
 	/** The source keys of `app.ts` and its closure. */
 	private entryClosure: ReadonlySet<string> = new Set();
 	/**
+	 * The source keys of the views a module of `app.ts`'s graph imports, most as View References, which leave the
+	 * view's file out of {@link entryClosure}.
+	 */
+	private entryViews: ReadonlySet<string> = new Set();
+	/**
 	 * The source closure of each emitted module, by source key: the files it reads, and a {@link pluginKey} for each
 	 * plugin that provides a module it imports.
 	 *
@@ -134,15 +146,28 @@ export class DevServerGraph {
 		for (const [source, file] of graph.chunks) this.addChunk(source, file);
 		this.record(graph, new Map(), new Set());
 		this.entryClosure = new Set([this.appKey, ...(this.closures.get(this.appKey) ?? [])]);
+		this.entryViews = new Set([...graph.views].map((view) => this.sourceKey(view)));
 		this.writeSharedModules();
 	}
 
 	/**
 	 * Whether an edit to `filePath` restarts the dev child: it is a module of `app.ts`'s static graph, so the edit
-	 * changes `app.mjs`, which the runtime ran as the main module.
+	 * changes `app.mjs`, which the runtime ran as the main module, or it is a view `app.ts`'s graph imports that the
+	 * edit made a plain module.
+	 *
+	 * @remarks
+	 * `app.mjs` holds a View Reference in place of the view, which the edit leaves standing: only a new build of
+	 * `app.ts` imports the module as itself. An edit that keeps the file a view, or deletes it, changes no import of
+	 * `app.mjs`.
 	 */
 	restartsOn(filePath: string): boolean {
-		return this.entryClosure.has(this.sourceKey(filePath));
+		const key = this.sourceKey(filePath);
+		if (this.entryClosure.has(key)) return true;
+		return (
+			this.entryViews.has(key) &&
+			fileSystem.exists(filePath) &&
+			!isViewModule(filePath, fileSystem.readFileSync(filePath))
+		);
 	}
 
 	/**
@@ -186,7 +211,7 @@ export class DevServerGraph {
 	 * Imports the module the graph emitted for `filePath`, building it first on its first import or when it is stale.
 	 */
 	async importModule<T>(filePath: string): Promise<T> {
-		if (this.restarting !== undefined) throw this.restartError(this.restarting);
+		if (this.restarting !== undefined) throw new DevServerRestartError(this.restarting);
 		const entry = path.resolve(filePath);
 		const key = this.sourceKey(entry);
 		this.markOwnSourceEdit(key);
@@ -197,11 +222,12 @@ export class DevServerGraph {
 		}
 		const file = this.fileOf(entry);
 		if (!file) throw new Error(`The dev server graph has no module for ${this.relative(entry)}.`);
-		return await importEmittedServerModule<T>(this.appConfig, filePath, path.join(this.outdir, file));
+		return await importEmittedServerModule<T>(this.appConfig, this.moduleKey(entry), path.join(this.outdir, file));
 	}
 
 	private fileOf(filePath: string): string | undefined {
-		return this.modules[toRootRelativePath(this.appConfig.rootDir, path.resolve(filePath))];
+		const key = this.sourceKeys.find(path.resolve(filePath));
+		return key === undefined ? undefined : this.modules[key];
 	}
 
 	/**
@@ -211,7 +237,7 @@ export class DevServerGraph {
 	private serveHeldModule(entry: string, key: string): void {
 		const file = this.chunks.get(key);
 		if (!file) return;
-		this.modules[this.relative(entry)] = file;
+		this.modules[this.moduleKey(entry)] = file;
 		this.served.set(key, entry);
 		this.registerServed(key, entry);
 	}
@@ -261,7 +287,7 @@ export class DevServerGraph {
 		if (!this.stale.has(this.appKey)) return;
 		const reason = `a module ${this.relative(this.appKey)} imports changed`;
 		this.requestRestart(reason);
-		throw this.restartError(reason);
+		throw new DevServerRestartError(reason);
 	}
 
 	/**
@@ -289,11 +315,7 @@ export class DevServerGraph {
 	/** The answer to a request once a restart was asked for, or `undefined` while the graph serves. */
 	restartResponse(): Response | undefined {
 		if (this.restarting === undefined) return undefined;
-		return this.restartError(this.restarting).toResponse();
-	}
-
-	private restartError(reason: string): HttpError {
-		return new HttpError(503, `The dev server is restarting (${reason}); reload the page.`);
+		return new DevServerRestartError(this.restarting).toResponse();
 	}
 
 	/**
@@ -305,7 +327,7 @@ export class DevServerGraph {
 		if (build) return build;
 		build = this.enqueue(async () => {
 			this.queued.delete(entry);
-			if (this.restarting !== undefined) throw this.restartError(this.restarting);
+			if (this.restarting !== undefined) throw new DevServerRestartError(this.restarting);
 			if (this.fileOf(entry) && !this.stale.has(this.sourceKey(entry))) return;
 			this.restartIfAppIsStale();
 			await this.build(entry);
@@ -342,7 +364,7 @@ export class DevServerGraph {
 			if (error instanceof HttpError || !this.fileOf(entry)) throw error;
 			const message = error instanceof Error ? error.message : String(error);
 			appLogger.error(message);
-			requireAppRuntime(this.appConfig).hmr?.reportBuildError(entry, message);
+			requireBuildRuntime(this.appConfig).hmr?.reportBuildError(entry, message);
 			return;
 		} finally {
 			this.editedDuringBuild = undefined;
@@ -350,7 +372,7 @@ export class DevServerGraph {
 		for (const [source, file] of built.chunks) {
 			this.addChunk(source, file);
 			const served = this.served.get(source);
-			if (served) this.modules[this.relative(served)] = file;
+			if (served) this.modules[this.moduleKey(served)] = file;
 		}
 		this.record(built, hashes, edited);
 	}
@@ -365,7 +387,7 @@ export class DevServerGraph {
 	/** Drops a module whose source is gone from the map. */
 	private forget(key: string): void {
 		const served = this.served.get(key);
-		if (served) delete this.modules[this.relative(served)];
+		if (served) delete this.modules[this.moduleKey(served)];
 		this.served.delete(key);
 		this.stale.delete(key);
 		this.builtHashes.delete(key);
@@ -435,12 +457,12 @@ export class DevServerGraph {
 		for (const [key, hash] of hashes) this.builtHashes.set(key, hash);
 		Object.assign(this.modules, built.modules);
 		for (const source of Object.keys(built.modules)) {
-			const file = path.resolve(this.appConfig.rootDir, source);
+			const file = this.sourceKeys.resolve(source);
 			this.served.set(this.sourceKey(file), file);
 		}
 		this.registerClosures(built.buildResult, edited);
 		for (const source of Object.keys(built.modules)) {
-			const file = path.resolve(this.appConfig.rootDir, source);
+			const file = this.sourceKeys.resolve(source);
 			this.registerServed(this.sourceKey(file), file);
 		}
 	}
@@ -485,7 +507,7 @@ export class DevServerGraph {
 	private registerServed(key: string, file: string): void {
 		const closure = this.closures.get(key);
 		if (!closure) return;
-		requireAppRuntime(this.appConfig).buildInputIndex.register(
+		requireBuildRuntime(this.appConfig).buildInputIndex.register(
 			{ consumer: 'server-route-module', key: file },
 			closure.filter((source) => !source.startsWith('\0')),
 		);
@@ -505,7 +527,7 @@ export class DevServerGraph {
 		const names = [...modules].map((module) => this.relative(module)).join(', ');
 		const reason = `${route} reaches ${names}, which app.ts imports too, so ${names} now imports the real view`;
 		this.requestRestart(reason);
-		throw this.restartError(reason);
+		throw new DevServerRestartError(reason);
 	}
 
 	/**
@@ -515,6 +537,10 @@ export class DevServerGraph {
 	 * A cache: an entry for a module that no longer exists is dropped here, and {@link buildServerGraph} ignores one
 	 * the server entry's graph no longer holds. After the start, {@link writeSharedModules} keeps only the modules
 	 * that still import a view. A missing or unreadable file only costs the restart that finds the modules again.
+	 *
+	 * The keys are located with the package folders the file records, in a resolver of their own: a folder a later
+	 * install moved must not join the app's keys, where the build keying the package from its new folder would find
+	 * two copies.
 	 */
 	private readSharedModules(): Map<string, string> {
 		let file: SharedModulesFile;
@@ -523,12 +549,25 @@ export class DevServerGraph {
 		} catch {
 			return new Map();
 		}
-		if (file?.version !== 1 || typeof file.modules !== 'object' || file.modules === null) return new Map();
+		if (
+			file?.version !== 3 ||
+			typeof file.modules !== 'object' ||
+			file.modules === null ||
+			typeof file.packages !== 'object' ||
+			file.packages === null ||
+			!Object.values(file.packages).every((folder) => typeof folder === 'string')
+		) {
+			return new Map();
+		}
+		const recorded = new SourceKeys(this.appConfig.rootDir);
+		recorded.adoptPackageFolders(file.packages);
 		const shared = new Map<string, string>();
 		for (const [module, route] of Object.entries(file.modules)) {
-			const modulePath = path.resolve(this.appConfig.rootDir, module);
-			if (typeof route !== 'string' || !fileSystem.exists(modulePath)) continue;
-			shared.set(fileSystem.realpath(modulePath), path.resolve(this.appConfig.rootDir, route));
+			if (typeof route !== 'string') continue;
+			const modulePath = recorded.locate(module);
+			const routePath = recorded.locate(route);
+			if (modulePath === undefined || routePath === undefined || !fileSystem.exists(modulePath)) continue;
+			shared.set(fileSystem.realpath(modulePath), routePath);
 		}
 		return shared;
 	}
@@ -539,16 +578,25 @@ export class DevServerGraph {
 			if (fileSystem.exists(this.sharedModulesFile)) fileSystem.remove(this.sharedModulesFile);
 			return;
 		}
+		const keyed = modules.map(([module, route]) => [this.moduleKey(module), this.moduleKey(route)] as const);
 		const file: SharedModulesFile = {
-			version: 1,
-			modules: Object.fromEntries(
-				modules.map(([module, route]) => [this.relative(module), this.relative(route)]),
-			),
+			version: 3,
+			modules: Object.fromEntries(keyed),
+			packages: this.sourceKeys.packageFolders(),
 		};
 		fileSystem.write(this.sharedModulesFile, `${JSON.stringify(file, null, '\t')}\n`);
 	}
 
 	private relative(file: string): string {
 		return toRootRelativePath(this.appConfig.rootDir, file);
+	}
+
+	/** The key of `file` in {@link modules} and the shared-modules file, as the graph build records it. */
+	private moduleKey(file: string): string {
+		return this.sourceKeys.key(path.resolve(file));
+	}
+
+	private get sourceKeys(): SourceKeys {
+		return requireAppRuntime(this.appConfig).sourceKeys;
 	}
 }

@@ -195,8 +195,9 @@ Important:
 - Hydration imports the Page module at envelope `moduleUrl` and renders it with envelope `props`; navigation reads the same `moduleUrl` to discover the module of the next document.
 - Pass `HtmlTemplateProps.pageModuleUrl` into `<EcoPropsScript moduleUrl={...} />`.
 - `pageModuleUrl` is transport-only; it is not page component state.
-- When `#__ECO_PAGE_DATA__` yields no valid envelope `moduleUrl`, discovery falls back to `window.__ECO_PAGES__.page.module`.
-- HMR reloads can pass an explicit `moduleUrlOverride` and bypass document discovery.
+- For the live document, if `#__ECO_PAGE_DATA__` yields no valid envelope `moduleUrl`, discovery uses the active Page module URL that hydration published.
+- An HMR reload discovers the Page module from the fetched document like a navigation: the dev server names the Page by the URL its importers name, so the reload does not create a second instance.
+- To wait for hydration in a browser test, use `body[data-eco-hydrated]`. The Page root gains the attribute after React's first commit and loses it on cleanup.
 
 ## How It Works
 

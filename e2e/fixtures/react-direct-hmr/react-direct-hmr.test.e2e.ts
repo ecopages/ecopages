@@ -52,7 +52,7 @@ test.describe('A React Page without a router and a foreign Lit Component, in dev
 
 	async function openHydratedPage(page: Page) {
 		await gotoAndWait(page, '/');
-		await page.waitForFunction(() => !!window.__ECO_PAGES__?.react?.pageRoot, null, { timeout: 10_000 });
+		await page.locator('body[data-eco-hydrated]').waitFor({ state: 'attached', timeout: 10_000 });
 		await markDocument(page);
 	}
 
@@ -97,7 +97,10 @@ test.describe('A React Page without a router and a foreign Lit Component, in dev
 		expect(await litCounter.evaluate((element) => element.shadowRoot?.textContent?.trim())).toBe('5');
 		await expect
 			.poll(() =>
-				page.evaluate(() => (window.__ECO_PAGES__?.page?.props as { count?: number } | undefined)?.count),
+				page.locator('#__ECO_PAGE_DATA__').evaluate((element) => {
+					const data: { props?: { count?: number } } = JSON.parse(element.textContent ?? '{}');
+					return data.props?.count;
+				}),
 			)
 			.toBe(5);
 		await expectSameDocument(page);
@@ -134,7 +137,7 @@ test.describe('React Fast Refresh in a React Page without a router @hmr', () => 
 
 	async function openWithClicks(page: Page, testId: string, label: string, url = '/'): Promise<Locator> {
 		await gotoAndWait(page, url);
-		await page.waitForFunction(() => !!window.__ECO_PAGES__?.react?.pageRoot, null, { timeout: 10_000 });
+		await page.locator('body[data-eco-hydrated]').waitFor({ state: 'attached', timeout: 10_000 });
 		const button = page.getByTestId(testId);
 		await button.click();
 		await button.click();
@@ -269,7 +272,7 @@ test.describe('React Fast Refresh in a React Page without a router @hmr', () => 
 	test('does not reload a tab when a Page it does not show is edited', async ({ page, app }) => {
 		await gotoAndWait(page, '/');
 		await gotoAndWait(page, '/other');
-		await page.waitForFunction(() => !!window.__ECO_PAGES__?.react?.pageRoot, null, { timeout: 10_000 });
+		await page.locator('body[data-eco-hydrated]').waitFor({ state: 'attached', timeout: 10_000 });
 		await markDocument(page);
 		const documentRequests: string[] = [];
 		page.on('request', (request) => {

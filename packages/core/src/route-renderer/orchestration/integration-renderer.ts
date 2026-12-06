@@ -27,7 +27,7 @@ import type {
 } from '../../types/contracts.ts';
 import {
 	type AssetDefinition,
-	type AssetProcessingService,
+	type AssetResolver,
 	type ProcessedAsset,
 } from '../../assets/asset-processing-service/index.ts';
 import type { AssetProcessingIntegration } from '../../assets/asset-processing-service/asset-processing-integration.ts';
@@ -37,14 +37,12 @@ import {
 	getDeclaredDependencyKey,
 } from '../../assets/asset-processing-service/asset-dependency-keys.ts';
 import { HtmlTransformerService } from '../../html/html-transformer.service.ts';
+import { stampBrowserBuildMeta } from '../../html/browser-build-meta.ts';
 import type { HtmlDocumentContribution } from '../../html/html-transformer.service.ts';
-import { fileSystem } from '@ecopages/file-system';
-import {
-	hasProductionServerModule,
-	MissingProductionServerModuleError,
-} from '../../build/server/server-modules-manifest.ts';
+import { hasServerTemplate, MissingProductionServerModuleError } from '../../build/server/server-modules-manifest.ts';
 import { invariant } from '../../utils/invariant.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
+import { sourceKeyDir, type SourceKeys } from '../../utils/source-key.ts';
 import { HttpError } from '../../errors/http-error.ts';
 import { DependencyResolverService } from '../page-loading/dependency-resolver.ts';
 import { PageModuleLoaderService } from '../page-loading/page-module-loader.ts';
@@ -52,7 +50,7 @@ import { getComponentIdentity } from '../../eco/component-identity.ts';
 import type { StaticComponentRender } from './static-component-renders.ts';
 import { isDynamicPage } from '../../eco/page-data-hooks.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
-import { createLiteralPageDeclarationError, isPageDeclaredIn, isUnattributedPage } from '../page-declaration.ts';
+import { createLiteralPageDeclarationError, isPageDeclaredIn, isUnattributedPage } from '../../eco/page-declaration.ts';
 import { OwnershipValidationService } from './ownership-graph/ownership-validation.service.ts';
 import { type PreparedComponentGraph, type PreparedComponentGraphNode } from './ownership-graph/component-graph.ts';
 import { collectComponentGraphWatchPaths } from './ownership-graph/component-graph-collectors.ts';
@@ -128,8 +126,8 @@ import {
 	resolveRenderLayouts,
 } from './document-shell/layout-shell-props.service.ts';
 import { ECO_ISLAND_HOST_ATTRIBUTE, stampIslandHost } from '../../islands/island-host.ts';
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
-import { prepareAssetDependencies } from '../../assets/asset-processing-service/asset-processing.service.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
+import { prepareAssetDependencies } from '../../assets/asset-processing-service/asset-resolver.ts';
 import { isBundleableScript } from '../../assets/asset-processing-service/bundleable-script.ts';
 import { isProductionRuntime } from '../../utils/runtime.ts';
 import {
@@ -253,7 +251,7 @@ export type IntegrationRendererHooks = {
 
 export type IntegrationRendererOptions = {
 	appConfig: EcoPagesAppConfig;
-	assetProcessingService: AssetProcessingService;
+	assetResolver: AssetResolver;
 	assetProcessingIntegration?: AssetProcessingIntegration;
 	resolvedIntegrationDependencies?: ProcessedAsset[];
 	/** Supplies Integration hooks that override or compose with renderer class defaults. */
@@ -360,11 +358,11 @@ function recordStaticRender(input: ComponentRenderInput, result: ComponentRender
 /** The stylesheets every route that bundles a script delivers, by the script's declared dependency key. */
 function intersectStylesheetsByScript(
 	routes: ReadonlyArray<{ scripts: readonly AssetDefinition[]; stylesheets: readonly string[] }>,
-	rootDir: string,
+	keys: SourceKeys,
 ): Map<string, string[]> {
 	const byScript = new Map<string, string[]>();
 	for (const route of routes) {
-		for (const key of new Set(route.scripts.map((script) => getDeclaredDependencyKey(script, rootDir)))) {
+		for (const key of new Set(route.scripts.map((script) => getDeclaredDependencyKey(script, keys)))) {
 			const delivered = byScript.get(key);
 			byScript.set(
 				key,
@@ -383,7 +381,7 @@ function intersectStylesheetsByScript(
 export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	abstract name: string;
 	protected appConfig: EcoPagesAppConfig;
-	protected assetProcessingService: AssetProcessingService;
+	protected assetResolver: AssetResolver;
 	protected assetProcessingIntegration?: AssetProcessingIntegration;
 	protected htmlTransformer: HtmlTransformerService;
 	/** Reports a layout that rendered without its children by the current render mode. */
@@ -392,7 +390,6 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			staticGeneration: this.appConfig.appRuntime?.staticGenerationActive === true,
 			production: isProductionRuntime(),
 		})(error);
-	protected hmrManager?: IHmrManager;
 	protected resolvedIntegrationDependencies: ProcessedAsset[] = [];
 	declare protected options: Required<InternalIntegrationRendererRenderOptions>;
 	protected dependencyResolverService: DependencyResolverService;
@@ -404,7 +401,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	protected DOC_TYPE = '<!DOCTYPE html>';
 
 	protected getActiveHmrManager(): IHmrManager | undefined {
-		return this.appConfig.appRuntime?.hmr ?? this.hmrManager;
+		return this.appConfig.appRuntime?.build?.hmr ?? undefined;
 	}
 
 	protected getAssetProcessingIntegration(name: string = this.name): AssetProcessingIntegration | undefined {
@@ -456,7 +453,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 
 		const bundledScripts = new Map<string, AssetDefinition>();
 		for (const script of plannedRoutes.flatMap((route) => route.bundledScripts)) {
-			bundledScripts.set(getAssetDependencyKey(script, this.appConfig.rootDir), script);
+			bundledScripts.set(getAssetDependencyKey(script, requireAppRuntime(this.appConfig).sourceKeys), script);
 		}
 		return {
 			plan: {
@@ -469,7 +466,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 						scripts: [...route.bundledScripts, ...route.pageClientEntries.map((entry) => entry.dependency)],
 						stylesheets: route.deliveredStylesheets,
 					})),
-					this.appConfig.rootDir,
+					requireAppRuntime(this.appConfig).sourceKeys,
 				),
 			},
 			prepare: async () => {
@@ -556,7 +553,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			...prepareAssetDependencies(
 				[...(contribution?.dependencies ?? []), ...(contribution?.bundledScripts ?? [])],
 				integration,
-				this.appConfig.rootDir,
+				requireAppRuntime(this.appConfig).sourceKeys,
 			).filter(isBundleableScript),
 		];
 		return {
@@ -620,7 +617,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 */
 	private assertPageModule(file: string, module: EcoPageFile): void {
 		const page = module.default as unknown;
-		if (isPageDeclaredIn(file, page, this.appConfig.rootDir)) return;
+		if (isPageDeclaredIn(file, page, requireAppRuntime(this.appConfig).sourceKeys)) return;
 		if (isUnattributedPage(page)) throw createLiteralPageDeclarationError(file);
 
 		const fixes = isPathInside(path.resolve(file), this.appConfig.absolutePaths.pagesDir)
@@ -629,13 +626,6 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		throw new Error(
 			`[ecopages] ${file} does not default-export a Page the ${this.name} Integration renders (an eco.page() result).${fixes}`,
 		);
-	}
-
-	public setHmrManager(hmrManager: IHmrManager) {
-		this.hmrManager = hmrManager;
-		if (this.assetProcessingService) {
-			this.assetProcessingService.setHmrManager(hmrManager);
-		}
 	}
 
 	/**
@@ -828,23 +818,23 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 
 	constructor({
 		appConfig,
-		assetProcessingService,
+		assetResolver,
 		assetProcessingIntegration,
 		resolvedIntegrationDependencies,
 		hooks,
 	}: IntegrationRendererConstructionOptions) {
 		this.appConfig = appConfig;
-		this.assetProcessingService = assetProcessingService;
+		this.assetResolver = assetResolver;
 		this.assetProcessingIntegration = assetProcessingIntegration;
 		this.htmlTransformer = new HtmlTransformerService();
 		this.resolvedIntegrationDependencies = resolvedIntegrationDependencies || [];
 		this.dependencyResolverService = new DependencyResolverService(
 			appConfig,
-			assetProcessingService,
+			assetResolver,
 			assetProcessingIntegration,
 		);
 		this.pageModuleLoaderService = new PageModuleLoaderService(appConfig);
-		this.routeRenderOrchestrator = new RouteRenderOrchestrator(appConfig, assetProcessingService, {
+		this.routeRenderOrchestrator = new RouteRenderOrchestrator(appConfig, assetResolver, {
 			ownershipValidationService: new OwnershipValidationService(appConfig),
 			assetProcessingIntegration,
 			recordsShellDependencies: () => isProductionRuntime() && this.getActiveHmrManager()?.isEnabled() !== true,
@@ -853,7 +843,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			typeof hooks === 'function'
 				? hooks({
 						appConfig,
-						assetProcessingService,
+						assetResolver,
 						assetProcessingIntegration,
 						resolvedIntegrationDependencies,
 						hooks: {},
@@ -879,9 +869,10 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			...init,
 			integrations: this.appConfig.integrations,
 			preloadScopes: requireAppRuntime(this.appConfig).customElementSsrPreloadScopes,
-			importServerModule: (scriptPath) => requireAppRuntime(this.appConfig).moduleLoader.importModule(scriptPath),
-			resolveDependencyPath: (componentDir, pathUrl) => this.resolveDependencyPath(componentDir, pathUrl),
-			onPreloadFailure: (scriptPath, error) => this.handleSsrPreloadFailure(scriptPath, error),
+			importServerModule: (scriptKey) =>
+				requireAppRuntime(this.appConfig).moduleLoader.importSourceModule(scriptKey),
+			resolveScriptKey: (componentFile, src) => this.resolveSsrScriptKey(componentFile, src),
+			onPreloadFailure: (scriptKey, error) => this.handleSsrPreloadFailure(scriptKey, error),
 		});
 		return this.ssrScriptPreloader;
 	}
@@ -896,20 +887,21 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 *
 	 * @throws In static generation, naming the script and the cause.
 	 */
-	private handleSsrPreloadFailure(scriptPath: string, error: unknown): void {
+	private handleSsrPreloadFailure(scriptKey: string, error: unknown): void {
 		if (keepsLastGoodOutput(this.appConfig)) {
+			const scriptPath = requireAppRuntime(this.appConfig).sourceKeys.locate(scriptKey) ?? scriptKey;
 			showAssetFailure(this.appConfig, 'script', scriptPath, error);
 			return;
 		}
 		if (requireAppRuntime(this.appConfig).staticGenerationActive) {
 			if (error instanceof MissingProductionServerModuleError) {
 				throw new Error(
-					`The ssr script ${scriptPath} is not in the server build. \`ecopages build\` finds ssr scripts from a string literal \`src\` beside \`ssr: true\` in a Component's dependencies; declare its \`src\` as a string literal.`,
+					`The ssr script ${scriptKey} is not in the server build. \`ecopages build\` finds ssr scripts from a string literal \`src\` beside \`ssr: true\` in a Component's dependencies; declare its \`src\` as a string literal.`,
 					{ cause: error },
 				);
 			}
 			const cause = error instanceof Error ? error.message : String(error);
-			throw new Error(`Failed to preload the ssr script ${scriptPath}: ${cause}`, { cause: error });
+			throw new Error(`Failed to preload the ssr script ${scriptKey}: ${cause}`, { cause: error });
 		}
 	}
 
@@ -932,9 +924,19 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 				...(options.Layouts ?? []),
 				...(options.pageDependencyComponents ?? []),
 			],
-			(componentDir, pathUrl) => this.resolveDependencyPath(componentDir, pathUrl),
+			(componentFile, src) => this.resolveSsrScriptKey(componentFile, src),
 			this.appConfig.integrations,
 		);
+	}
+
+	/**
+	 * @remarks
+	 * Keyed as {@link SourceKeys.declared} keys the script's browser asset, so a sealed start imports the module the
+	 * build emitted under the key it recorded for the declaration.
+	 */
+	private resolveSsrScriptKey(componentFile: string, src: string): string {
+		const keys = requireAppRuntime(this.appConfig).sourceKeys;
+		return keys.declared(sourceKeyDir(keys.toKey(componentFile)), src);
 	}
 
 	/**
@@ -1007,7 +1009,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		const htmlTemplatePath = this.appConfig.absolutePaths.htmlTemplatePath;
 		const htmlTemplateKey = toRootRelativePath(this.appConfig.rootDir, htmlTemplatePath);
 		invariant(
-			fileSystem.exists(htmlTemplatePath) || hasProductionServerModule(this.appConfig, htmlTemplatePath),
+			hasServerTemplate(this.appConfig, htmlTemplatePath),
 			`Missing Html template: expected ${htmlTemplateKey.replace(/\.[^./]+$/, '.<ext>')} but no such file exists. Add that file (for example ${htmlTemplateKey}) with the app's Html template as its default export.`,
 		);
 		try {
@@ -1083,9 +1085,9 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	}
 
 	getRouteHtmlFinalization(renderOptions: InternalIntegrationRendererRenderOptions<C>): RouteHtmlFinalization {
+		const hmrManager = this.getActiveHmrManager();
 		return buildRouteHtmlFinalization({
-			appConfig: this.appConfig,
-			watch: this.getActiveHmrManager()?.isEnabled() === true,
+			devToolbarContribution: hmrManager && ((input) => hmrManager.getDevToolbarContribution(input)),
 			integrationName: this.name,
 			renderOptions,
 			getDocumentAttributes: (options) => this.getDocumentAttributes(options),
@@ -1103,7 +1105,12 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			contributions: htmlContributions,
 			pagePackage: renderOptions.pagePackage,
 		});
-		return this.finalizeDocument(body, renderOptions);
+		const browserBuildId = requireAppRuntime(this.appConfig).processedAssets.browserBuildId;
+		if (browserBuildId === undefined) return this.finalizeDocument(body, renderOptions);
+		const documentHtml = await this.routeRenderOrchestrator.captureHtmlRender(async () =>
+			this.finalizeDocument(body, renderOptions),
+		);
+		return stampBrowserBuildMeta(documentHtml, browserBuildId);
 	}
 
 	protected finalizeDocument(
@@ -1158,7 +1165,9 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 				input.nodes.map((node) => node.component),
 				{ preparedGraph: true },
 			),
-			watchPaths: collectComponentGraphWatchPaths(input.nodes, this.appConfig.rootDir, [input.ownerFile]),
+			watchPaths: collectComponentGraphWatchPaths(input.nodes, requireAppRuntime(this.appConfig).sourceKeys, [
+				input.ownerFile,
+			]),
 		};
 	}
 
@@ -1261,25 +1270,28 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 
 	/** Whether renders collect the Components they show as static HTML: only while HMR runs, which reads them. */
 	private recordsStaticRenders(): boolean {
-		return requireAppRuntime(this.appConfig).hmr?.isEnabled() === true;
+		return requireAppRuntime(this.appConfig).build?.hmr?.isEnabled() === true;
 	}
 
 	/**
-	 * Records the Components a render of the route or view at `file` showed as static HTML, with their files resolved
-	 * against `rootDir`, or `null` when it rendered in another thread, where planning reads them
+	 * Records the Components a render of the route or view at `file` showed as static HTML, with their files located
+	 * ({@link SourceKeys.locate}), or `null` when it rendered in another thread, where planning reads them
 	 * (`StaticComponentRenders`).
+	 *
+	 * @remarks
+	 * A Component of a package this process never compiled has no file here, and no edit reaches it.
 	 */
 	private recordStaticComponentRenders(
 		file: string,
 		renders: ReadonlyMap<string, StaticComponentRender> | null,
 	): void {
-		const { rootDir } = this.appConfig;
-		requireAppRuntime(this.appConfig).staticComponentRenders.record(
+		const { sourceKeys } = requireAppRuntime(this.appConfig);
+		requireBuildRuntime(this.appConfig).staticComponentRenders.record(
 			file,
 			renders &&
 				[...renders.values()].map((render) => ({
 					integrationName: render.integrationName,
-					componentFile: render.componentFile && path.resolve(rootDir, render.componentFile),
+					componentFile: render.componentFile && sourceKeys.locate(render.componentFile),
 				})),
 		);
 	}
@@ -1330,14 +1342,19 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		return this.createHtmlResponse(result.body as BodyInit, ctx);
 	}
 
-	/** The file an explicit view renders as: the one the caller names, its identity file, or a synthetic key. */
+	/**
+	 * The file an explicit view renders as: the one the caller names, its identity file, or a synthetic key for a view
+	 * without one.
+	 *
+	 * @remarks
+	 * A view of a package this process never compiled, as in `ecopages start`, has no file here
+	 * ({@link SourceKeys.locate}), so it renders as its source key, the name the build gave it.
+	 */
 	private resolveExplicitViewFile<P>(view: EcoComponent<P>, ctx: { file?: string }): string {
 		const identity = getComponentIdentity(view);
-		return (
-			ctx.file ??
-			(identity?.file ? path.resolve(this.appConfig.rootDir, identity.file) : undefined) ??
-			getSyntheticExplicitViewKey(this.name, view)
-		);
+		if (ctx.file) return ctx.file;
+		if (!identity?.file) return getSyntheticExplicitViewKey(this.name, view);
+		return requireAppRuntime(this.appConfig).sourceKeys.locate(identity.file) ?? identity.file;
 	}
 
 	/**
@@ -1649,7 +1666,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 					: undefined;
 			},
 			processLazyEntries: (entries) =>
-				this.assetProcessingService.processDependencies(entries, this.getAssetProcessingIntegration()),
+				this.assetResolver.processDependencies(entries, this.getAssetProcessingIntegration()),
 			applyPendingLazyTriggers: (assets, configs) =>
 				this.dependencyResolverService.applyPendingLazyTriggers(assets, configs),
 		});
@@ -1684,7 +1701,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		const unbundledAssets = (
 			await Promise.all(
 				[...unbundledGroups].map(([integrationName, dependencies]) =>
-					this.assetProcessingService.processDependencies(
+					this.assetResolver.processDependencies(
 						dependencies,
 						this.getAssetProcessingIntegration(integrationName),
 					),
@@ -1783,10 +1800,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		const { components, bundledScripts, dependencies, watchPaths } = declaration;
 		const componentAssets = components?.length ? await this.processComponentDependencies([...components]) : [];
 		const scriptAssets = bundledScripts?.length
-			? await this.assetProcessingService.processDependencies(
-					bundledScripts,
-					this.getAssetProcessingIntegration(),
-				)
+			? await this.assetResolver.processDependencies(bundledScripts, this.getAssetProcessingIntegration())
 			: [];
 		const assets = [...componentAssets, ...scriptAssets];
 		return { dependencies, watchPaths, ...(assets.length > 0 ? { assets } : {}) };

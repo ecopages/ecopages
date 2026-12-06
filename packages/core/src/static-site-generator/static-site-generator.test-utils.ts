@@ -1,5 +1,6 @@
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { DEFAULT_ECOPAGES_WORK_DIR } from '../constants.ts';
+import { createSourceKeysRuntime } from '../__fixtures__/runtime/source-keys-runtime.ts';
 
 export const createMockConfig = (overrides: Partial<EcoPagesAppConfig> = {}): EcoPagesAppConfig => {
 	const integrations = (overrides.integrations ?? []).map((integration) => ({
@@ -42,6 +43,7 @@ export const createMockConfig = (overrides: Partial<EcoPagesAppConfig> = {}): Ec
 			({
 				integrationActivations: new Map(),
 				globalScriptResolution: 'browser-build',
+				...createSourceKeysRuntime(overrides.rootDir ?? '/test/project'),
 			} as unknown as EcoPagesAppConfig['appRuntime']),
 	} as unknown as EcoPagesAppConfig;
 };

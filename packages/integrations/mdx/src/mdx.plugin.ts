@@ -1,21 +1,17 @@
 import type { EcoPagesElement } from '@ecopages/core';
-import {
-	IntegrationPlugin,
-	isDevelopmentRuntime,
-	mergeIntegrationOptions,
-	type EcoBuildPlugin,
-	type IntegrationRuntimeContext,
-} from '@ecopages/core/integration';
+import { isDevelopmentRuntime, type IntegrationRuntimeContext } from '@ecopages/core/integration';
+import { IntegrationPlugin, mergeIntegrationOptions, type EcoBuildPlugin } from '@ecopages/core/integration/build';
 import { Logger } from '@ecopages/logger';
 import type { CompileOptions } from '@mdx-js/mdx';
 import { createMdxLoaderPlugin } from './mdx-loader-plugin.ts';
 import { getStylesheetKinds, requireAppRuntime } from '@ecopages/core/integration';
 import { MDX_PLUGIN_NAME } from './mdx.constants.ts';
-import { MDXRenderer } from './mdx-renderer.ts';
+import { createServeIntegration } from './serve.ts';
 import type { MDXPluginConfig } from './mdx.types.ts';
 import type { JsxImportSource } from './core/jsx-import-source.ts';
 
 export type { MDXPluginConfig, StandaloneMdxCompilerOptions } from './mdx.types.ts';
+export type { MdxServeOptions } from './serve.ts';
 export type { JsxImportSource, KnownJsxImportSource, ThirdPartyJsxImportSource } from './core/jsx-import-source.ts';
 
 const appLogger = new Logger('[MDXPlugin]');
@@ -80,8 +76,8 @@ function splitMarkdownExtensions(extensions: string[]): Pick<CompileOptions, 'md
 }
 
 /**
- * The MDX plugin class
- * This plugin provides support for MDX components in Ecopages.
+ * The build half of the standalone MDX Integration: the MDX compiler, around the serve half of
+ * `@ecopages/mdx/serve`.
  *
  * Standalone `mdxPlugin()` is for third-party JSX runtimes. Set
  * `compilerOptions.jsxImportSource` explicitly (for example `@kitajs/html`).
@@ -90,14 +86,12 @@ function splitMarkdownExtensions(extensions: string[]): Pick<CompileOptions, 'md
  * Ecopages JSX MDX should use `ecopagesJsxPlugin({ mdx: {} })`.
  */
 export class MDXPlugin extends IntegrationPlugin<EcoPagesElement> {
-	renderer = MDXRenderer;
 	private readonly compilerOptions: CompileOptions;
 
 	constructor({ compilerOptions, ...options }: MDXPluginConfig) {
 		super({
-			name: PLUGIN_NAME,
-			...options,
-			extensions: options.extensions ?? ['.mdx'],
+			serve: { module: '@ecopages/mdx/serve', options },
+			serveIntegration: createServeIntegration(options),
 		});
 
 		const { mdExtensions, mdxExtensions } = splitMarkdownExtensions(this.extensions);
@@ -140,7 +134,7 @@ export class MDXPlugin extends IntegrationPlugin<EcoPagesElement> {
 	 */
 	override hmr(context: IntegrationRuntimeContext): void {
 		super.hmr(context);
-		const manager = context.runtime.hmr;
+		const manager = context.runtime.build?.hmr;
 		if (!manager) return;
 		const jsxImportSource = this.compilerOptions.jsxImportSource;
 		manager.registerDevTransformContributor({

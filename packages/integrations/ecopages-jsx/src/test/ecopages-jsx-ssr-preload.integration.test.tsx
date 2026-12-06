@@ -58,10 +58,14 @@ describe('Ecopages JSX SSR script preload integration', () => {
 		const hostFile = path.join(path.dirname(RADIANT_HOST_SCRIPT), 'host.tsx');
 		const appConfig = await createTestAppConfig({ integrations: [new EcopagesJsxPlugin()] });
 		const imported: string[] = [];
+		const { sourceKeys } = requireAppRuntime(appConfig);
 		requireAppRuntime(appConfig).moduleLoader = {
-			async importModule<T = unknown>(filePath: string): Promise<T> {
-				imported.push(filePath);
-				return (await import(path.toFileUrl(filePath).href)) as T;
+			async importModule(): Promise<never> {
+				throw new Error('Core imports an ssr script by its source key.');
+			},
+			async importSourceModule<T = unknown>(sourceKey: string): Promise<T> {
+				imported.push(sourceKey);
+				return (await import(path.toFileUrl(sourceKeys.resolve(sourceKey)).href)) as T;
 			},
 		};
 		const Host = eco.component<{}, JsxRenderable>({
@@ -75,7 +79,7 @@ describe('Ecopages JSX SSR script preload integration', () => {
 
 		const renderer = new TestEcopagesJsxRenderer({
 			appConfig,
-			assetProcessingService: {
+			assetResolver: {
 				processDependencies: vi.fn(async () => []),
 			} as never,
 			resolvedIntegrationDependencies: [],
@@ -86,7 +90,7 @@ describe('Ecopages JSX SSR script preload integration', () => {
 			props: {},
 		});
 
-		expect(imported).toEqual([RADIANT_HOST_SCRIPT]);
+		expect(imported).toEqual([sourceKeys.key(RADIANT_HOST_SCRIPT)]);
 		expect(result.html).toContain('data-ssr-preload-radiant-host="true">1</span>');
 		expect(result.html).toContain('data-hydration');
 		expect(result.html).toContain('data-hydration-key="label"');
@@ -122,8 +126,11 @@ describe('Ecopages JSX SSR script preload integration', () => {
 			});
 
 			const renderer = new TestEcopagesJsxRenderer({
-				appConfig: Config,
-				assetProcessingService: {
+				appConfig: await createTestAppConfig({
+					rootDir: tempDir,
+					integrations: [createStringMarkupIntegration(), new EcopagesJsxPlugin()],
+				}),
+				assetResolver: {
 					processDependencies: vi.fn(async () => []),
 				} as never,
 				resolvedIntegrationDependencies: [],

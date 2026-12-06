@@ -1,4 +1,3 @@
-import { path } from '@ecopages/file-system/path';
 import {
 	getComponentIdentity,
 	type DependencyAttributes,
@@ -6,14 +5,20 @@ import {
 	type EcoComponentConfig,
 } from '@ecopages/core';
 import { attachEcoFileMetadataToConfig } from '@ecopages/core/integration';
-import { AssetFactory, type AssetDefinition } from '@ecopages/core/integration';
+import {
+	AssetFactory,
+	locateFileAssetSource,
+	sourceKeyDir,
+	type AssetDefinition,
+	type SourceKeys,
+} from '@ecopages/core/integration';
 import { collectFromConfigForest, getComponentConfigs } from '../client-graph/component-config-traversal.ts';
 import type { PageModuleService } from '../page/page-module.ts';
 
 export interface MdxConfigDependencyServiceConfig {
 	integrationName: string;
-	/** The app root that root-relative identity files resolve against. */
-	rootDir: string;
+	/** The app's source keys, which name the files the configs declare. */
+	sourceKeys: SourceKeys;
 	pageModuleService: Pick<PageModuleService, 'ensureConfigFileMetadata'>;
 }
 
@@ -83,7 +88,8 @@ export class MdxConfigDependencyService {
 				return [];
 			}
 
-			const componentDir = path.dirname(path.resolve(this.config.rootDir, componentFile));
+			const { sourceKeys } = this.config;
+			const componentDir = sourceKeyDir(sourceKeys.toKey(componentFile));
 			for (const script of config.dependencies?.scripts ?? []) {
 				if (typeof script === 'string' || !script.lazy || script.ssr !== true) {
 					continue;
@@ -94,8 +100,8 @@ export class MdxConfigDependencyService {
 				}
 
 				const attributes = normalizeAttributes(script.attributes);
-				const resolvedPath = path.resolve(componentDir, script.src);
-				const key = `file:${resolvedPath}:${JSON.stringify(attributes)}`;
+				const sourceKey = sourceKeys.declared(componentDir, script.src);
+				const key = `file:${sourceKey}:${JSON.stringify(attributes)}`;
 				if (seenKeys.has(key)) {
 					continue;
 				}
@@ -103,7 +109,7 @@ export class MdxConfigDependencyService {
 				seenKeys.add(key);
 				dependencies.push(
 					AssetFactory.createFileScript({
-						filepath: resolvedPath,
+						...locateFileAssetSource(sourceKeys, sourceKey),
 						position: 'head',
 						attributes,
 					}),

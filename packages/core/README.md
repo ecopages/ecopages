@@ -57,6 +57,8 @@ const app = await createApp();
 await app.start();
 ```
 
+A programmatic host can dispatch a Web `Request` through `app.fetch()` in process. `createApp()` reads Ecopages options from `process.argv` and ignores unknown options such as `--profile local`.
+
 ### 3. Creating Pages
 
 Use the `eco.page()` factory to define a page. A file in `src/pages/` default-exports one:

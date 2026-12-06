@@ -3,12 +3,46 @@ import type { ComponentRenderInput, ComponentRenderResult } from '@ecopages/core
 import { type EcoPagesUserConfig, type GlobalScriptResolution } from '@ecopages/core/config';
 import { requireAppRuntime } from '@ecopages/core/integration';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
-import { defineIntegration } from '@ecopages/core/integration';
-import { IntegrationPlugin, type AnyIntegrationPlugin } from '@ecopages/core/integration';
-import { IntegrationRenderer } from '@ecopages/core/integration';
+import { IntegrationPlugin } from '@ecopages/core/integration/build';
+import {
+	IntegrationRenderer,
+	type AnyIntegrationPlugin,
+	type IntegrationRendererBase,
+} from '@ecopages/core/integration';
 import { StringMarkupRenderer } from '@ecopages/core/integration';
 
 export const TEST_RUNTIME_ORIGIN = 'http://localhost:3000';
+
+export type CreateTestIntegrationOptions<C = EcoPagesElement> = {
+	name: string;
+	extensions: string[];
+	renderer: new (base: IntegrationRendererBase) => IntegrationRenderer<C>;
+	jsxImportSource?: string;
+};
+
+/**
+ * Creates a test-only build Integration whose serve half renders with `renderer`.
+ *
+ * @remarks
+ * Its serve module, `test:<name>`, names no package: only the Integration object is used.
+ */
+export function createTestIntegration<C = EcoPagesElement>(
+	options: CreateTestIntegrationOptions<C>,
+): IntegrationPlugin<C> {
+	const { name, extensions, renderer: Renderer, jsxImportSource } = options;
+	return new (class TestIntegration extends IntegrationPlugin<C> {})({
+		serve: { module: `test:${name}`, options: {} },
+		serveIntegration: {
+			name,
+			extensions,
+			renderer: (base) => new Renderer(base),
+			bundlesPageDependencies: false,
+			acceptsParams: true,
+			integrationDependencies: [],
+		},
+		jsxImportSource,
+	});
+}
 
 type EcoPagesAppConfig = Awaited<ReturnType<typeof finalizeEcoPagesConfig>>;
 
@@ -61,11 +95,11 @@ export function createStringMarkupIntegration(
 		name = integrationName;
 	}
 
-	return defineIntegration({
+	return createTestIntegration({
 		name: integrationName,
 		extensions: options.extensions ?? [...TEST_STRING_MARKUP_EXTENSIONS],
 		renderer: TestStringRenderer,
-	})();
+	});
 }
 
 /**
@@ -161,16 +195,7 @@ export function createDeferredIntegrationPlugin(
 		}
 	}
 
-	return new (class DeferredPlugin extends IntegrationPlugin<EcoPagesElement> {
-		renderer = DeferredRenderer;
-
-		constructor() {
-			super({
-				name: integrationName,
-				extensions,
-			});
-		}
-	})();
+	return createTestIntegration({ name: integrationName, extensions, renderer: DeferredRenderer });
 }
 
 /**

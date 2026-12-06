@@ -2,7 +2,7 @@ import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import type { ResolvedLazyTrigger } from '../../../types/contracts.ts';
 import {
 	AssetFactory,
-	type AssetProcessingService,
+	type AssetResolver,
 	type ProcessedAsset,
 } from '../../../assets/asset-processing-service/index.ts';
 import { buildGlobalInjectorMapScript } from '../../../eco/global-injector-map.ts';
@@ -15,7 +15,7 @@ export const GLOBAL_INJECTOR_BOOTSTRAP_PACKAGE = '@ecopages/core/global-injector
  */
 export async function buildGlobalInjectorAssets(
 	appConfig: EcoPagesAppConfig,
-	assetProcessingService: AssetProcessingService,
+	assetResolver: AssetResolver,
 	triggers: ResolvedLazyTrigger[],
 	currentIntegrationName: string,
 ): Promise<ProcessedAsset[]> {
@@ -35,5 +35,5 @@ export async function buildGlobalInjectorAssets(
 	});
 
 	const integration = appConfig.integrations?.find((entry) => entry.name === currentIntegrationName);
-	return assetProcessingService.processDependencies([mapScript, bootstrapScript], integration);
+	return assetResolver.processDependencies([mapScript, bootstrapScript], integration);
 }

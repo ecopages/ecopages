@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { commitNavigationPage } from '../../router/client/navigation-pipeline.ts';
+import { registerRerunScript } from '../../client.ts';
 import { isNonExecutableHeadScript } from './classification.ts';
 import { activateScriptsInOrder } from './activation.ts';
 import { collectRerunScripts, toRerunScriptActivation } from './rerun-queue.ts';
@@ -23,11 +25,53 @@ describe('collectRerunScripts and script activations', () => {
 		document.body.replaceChildren();
 	});
 
+	it('runs a registered rerun callback on navigation instead of loading the package script again', async () => {
+		const scriptId = 'acme-boot';
+		const scriptPath = '/packages/core/src/client/navigation-scripts/classification.ts';
+		const script = document.createElement('script');
+		script.type = 'module';
+		script.src = `${scriptPath}?acme-boot`;
+		script.setAttribute('data-eco-rerun', '');
+		script.setAttribute('data-eco-script-id', scriptId);
+		const loaded = new Promise<void>((resolve, reject) => {
+			script.addEventListener('load', () => resolve(), { once: true });
+			script.addEventListener('error', () => reject(new Error(`Could not load ${script.src}`)), { once: true });
+		});
+		document.head.append(script);
+		await loaded;
+
+		const scriptRequests = () =>
+			performance.getEntriesByType('resource').filter(({ name }) => {
+				const url = new URL(name);
+				return url.pathname === scriptPath && url.searchParams.has('acme-boot');
+			});
+		const initialRequests = scriptRequests().length;
+		expect(initialRequests).toBeGreaterThan(0);
+		const callback = vi.fn();
+		const unregister = registerRerunScript(scriptId, callback);
+		try {
+			const incoming = new DOMParser().parseFromString(`<head>${script.outerHTML}</head>`, 'text/html');
+			const result = await commitNavigationPage({
+				url: new URL('/acme-next', location.href),
+				direction: 'forward',
+				newDocument: incoming,
+				isStale: () => false,
+				viewTransitionsEnabled: false,
+				swap: () => document.body.replaceChildren(...incoming.body.childNodes),
+			});
+
+			expect(result).toBe('committed');
+			expect(callback).toHaveBeenCalledOnce();
+			expect(Array.from(document.head.querySelectorAll(`[data-eco-script-id="${scriptId}"]`))).toEqual([script]);
+			expect(scriptRequests()).toHaveLength(initialRequests);
+		} finally {
+			unregister();
+		}
+	});
+
 	it('replays registered rerun callbacks without duplicating script tags', async () => {
 		const callback = vi.fn();
-		(window as Window & { __ECO_PAGES__?: { rerunScripts?: Record<string, () => void> } }).__ECO_PAGES__ = {
-			rerunScripts: { 'eco-test': callback },
-		};
+		const unregister = registerRerunScript('eco-test', callback);
 
 		try {
 			const incoming = new DOMParser().parseFromString(
@@ -39,7 +83,7 @@ describe('collectRerunScripts and script activations', () => {
 			expect(callback).toHaveBeenCalledOnce();
 			expect(document.head.querySelector('script[data-eco-script-id="eco-test"]')).toBeNull();
 		} finally {
-			delete (window as Window & { __ECO_PAGES__?: unknown }).__ECO_PAGES__;
+			unregister();
 		}
 	});
 
@@ -67,9 +111,7 @@ describe('collectRerunScripts and script activations', () => {
 
 		it('runs the registered callback each visit and keeps the first script element as it was', async () => {
 			const callback = vi.fn();
-			(window as Window & { __ECO_PAGES__?: { rerunScripts?: Record<string, () => void> } }).__ECO_PAGES__ = {
-				rerunScripts: { counter: callback },
-			};
+			const unregister = registerRerunScript('counter', callback);
 
 			try {
 				await activateVisit();
@@ -81,7 +123,7 @@ describe('collectRerunScripts and script activations', () => {
 				expect(counterScripts()[0]?.getAttribute('src')).toBe(firstSrc);
 				expect(firstSrc).toBe('/assets/counter.js');
 			} finally {
-				delete (window as Window & { __ECO_PAGES__?: unknown }).__ECO_PAGES__;
+				unregister();
 			}
 		});
 

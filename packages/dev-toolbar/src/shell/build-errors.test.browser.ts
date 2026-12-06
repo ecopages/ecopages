@@ -1,12 +1,7 @@
 import { beforeAll, afterAll, afterEach, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import type {} from '@ecopages/core/declarations';
-import {
-	BUILD_ERROR_EVENT,
-	BUILD_ERROR_CLEAR_EVENT,
-	BUILD_ERROR_REQUEST_EVENT,
-	type BuildErrorDetail,
-} from '@ecopages/core/client';
+import { subscribeToBuildErrors, type BuildErrorSnapshot } from '@ecopages/core/dev-client';
 import { EcoDevToolbar } from './eco-dev-toolbar.tsx';
 import { ensureDevToolbarStyles } from './ensure-dev-toolbar-styles.ts';
 
@@ -97,48 +92,33 @@ it('moves a pending fallback into a late toolbar and restores fallback after unm
 });
 
 it('lets a custom client claim errors synchronously and leaves fallback for unclaimed errors', () => {
-	const claim = (event: Event) => event.preventDefault();
-	window.addEventListener(BUILD_ERROR_EVENT, claim);
+	const unsubscribe = subscribeToBuildErrors((snapshot) => snapshot.claim());
 	try {
 		FakeSocket.instances[0]!.receive({ type: 'error', message: 'custom presentation' });
 		expect(document.getElementById(BUILD_ERROR_OVERLAY_ID)).toBeNull();
 	} finally {
-		window.removeEventListener(BUILD_ERROR_EVENT, claim);
+		unsubscribe();
 	}
 	FakeSocket.instances[0]!.receive({ type: 'error', message: 'unclaimed error' });
 	expect(document.getElementById(BUILD_ERROR_OVERLAY_ID)?.textContent).toContain('unclaimed error');
 });
 
-it('replays active errors with selective ownership and clears custom clients after recovery', () => {
+it('hands every active error to a custom client that subscribes late and tells it when they clear', () => {
 	const socket = FakeSocket.instances[0]!;
-	socket.receive({ type: 'error', message: 'claimed failure' });
-	socket.receive({ type: 'error', message: 'fallback failure' });
-	const received: BuildErrorDetail[] = [];
-	const claim = (event: Event) => {
-		const detail = (event as CustomEvent<BuildErrorDetail>).detail;
-		received.push(detail);
-		if (detail.message === 'claimed failure') event.preventDefault();
-	};
-	const clear = vi.fn();
-	window.addEventListener(BUILD_ERROR_EVENT, claim);
-	window.addEventListener(BUILD_ERROR_CLEAR_EVENT, clear);
+	socket.receive({ type: 'error', message: 'first failure' });
+	socket.receive({ type: 'error', message: 'second failure' });
+	expect(document.getElementById(BUILD_ERROR_OVERLAY_ID)?.querySelectorAll('pre')).toHaveLength(2);
+	const received: Array<readonly string[]> = [];
+	const unsubscribe = subscribeToBuildErrors((snapshot: BuildErrorSnapshot) => {
+		received.push(snapshot.messages);
+		snapshot.claim();
+	});
 	try {
-		window.dispatchEvent(new Event(BUILD_ERROR_REQUEST_EVENT));
-		expect(received).toEqual([{ message: 'claimed failure' }, { message: 'fallback failure' }]);
-		const fallback = document.getElementById(BUILD_ERROR_OVERLAY_ID)!;
-		expect(fallback.textContent).not.toContain('claimed failure');
-		expect(fallback.querySelectorAll('pre')).toHaveLength(1);
-		expect(fallback.querySelector('pre')?.textContent).toBe('fallback failure');
-		window.dispatchEvent(new Event(BUILD_ERROR_REQUEST_EVENT));
-		expect(document.getElementById(BUILD_ERROR_OVERLAY_ID)?.querySelectorAll('pre')).toHaveLength(1);
-		socket.receive({ type: 'css-update' });
-		expect(clear).toHaveBeenCalledTimes(1);
+		expect(received).toEqual([['first failure', 'second failure']]);
 		expect(document.getElementById(BUILD_ERROR_OVERLAY_ID)).toBeNull();
-		received.length = 0;
-		window.dispatchEvent(new Event(BUILD_ERROR_REQUEST_EVENT));
-		expect(received).toEqual([]);
+		socket.receive({ type: 'css-update' });
+		expect(received).toEqual([['first failure', 'second failure'], []]);
 	} finally {
-		window.removeEventListener(BUILD_ERROR_EVENT, claim);
-		window.removeEventListener(BUILD_ERROR_CLEAR_EVENT, clear);
+		unsubscribe();
 	}
 });

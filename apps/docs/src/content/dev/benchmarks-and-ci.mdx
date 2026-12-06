@@ -57,7 +57,7 @@ A cold `buildStatic` scenario creates a fresh config, and so a fresh app runtime
 | Command | What it does |
 | --- | --- |
 | `pnpm test:bench:ssr` | `ssr-bench.mts` builds the kitchen-sink once with `ssr-bench.eco.config.ts`, starts `ecopages start` on a free port as a child process and drives each route with autocannon: a warm-up, then a timed run at fixed connections. The config turns the page cache off, so every request renders; `--cache` keeps it on and measures the hit path. The child is stopped and the build removed even when the run fails, and a route that reports an error, timeout or non-2xx fails the run. `--runtime bun` measures Bun. |
-| `pnpm test:bench:hmr` | `hmr-e2e-bench.mts` starts a dev server on a private copy and times a page edit and a CSS-discovery edit from the source write to the change in the browser. |
+| `pnpm test:bench:hmr` | `hmr-e2e-bench.mts` starts a dev server on a private copy and waits for the HMR client's WebSocket open log before editing. It times a Page edit and a CSS-discovery edit from the source write to the change in the browser. |
 | `pnpm test:bench:startup` | `startup/run.mjs` times dev start to first interactive page in isolated artifact scopes. |
 | `pnpm test:bench:docs` | `scripts/benchmark-docs-dev.mjs` drives the docs app's development journey in a browser against a running or started server. |
 

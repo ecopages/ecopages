@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HtmlTemplateProps } from '@ecopages/core';
 import type { IntegrationRendererRenderOptions } from '@ecopages/core/integration';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
-import type { AssetProcessingService } from '@ecopages/core/integration';
+import type { AssetProcessingService } from '@ecopages/core/integration/build';
 import { ReactRenderer } from '../render/react-renderer.ts';
 
 const DataContext = createContext('missing');
@@ -35,13 +35,12 @@ const appConfig = await finalizeEcoPagesConfig({
 describe('ReactRenderer unified SSR layout composition', () => {
 	const assetService = {
 		processDependencies: vi.fn(() => Promise.resolve([])),
-		getHmrManager: vi.fn(() => undefined),
 	} as unknown as AssetProcessingService;
 
 	it('should render layout context providers as ancestors of the page on SSR', async () => {
 		const renderer = new TestReactRenderer({
 			appConfig,
-			assetProcessingService: assetService,
+			assetResolver: assetService,
 		});
 
 		const Layout = ({ children }: { children?: ReactNode }) => (
@@ -74,7 +73,7 @@ describe('ReactRenderer unified SSR layout composition', () => {
 	it('should nest multiple React layouts outer to inner during SSR', async () => {
 		const renderer = new TestReactRenderer({
 			appConfig,
-			assetProcessingService: assetService,
+			assetResolver: assetService,
 		});
 
 		const Outer = ({ children }: { children?: ReactNode }) => <div data-layout="outer">{children}</div>;
@@ -107,7 +106,7 @@ describe('ReactRenderer unified SSR layout composition', () => {
 
 	describe('a layout that does not render its children', () => {
 		function renderNested(layouts: Array<(props: { children?: ReactNode }) => ReactNode>) {
-			const renderer = new TestReactRenderer({ appConfig, assetProcessingService: assetService });
+			const renderer = new TestReactRenderer({ appConfig, assetResolver: assetService });
 			const Page = () => <p>content</p>;
 			Page.config = {
 				identity: { id: 'page', file: '/tmp/pages/nested.tsx', integration: 'react' },

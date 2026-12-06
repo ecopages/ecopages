@@ -12,26 +12,26 @@ sources:
 
 # Dev toolbar
 
-The toolbar is a client package that core bundles and loads during `ecopages dev`. Core knows nothing about its UI: it decides whether the toolbar runs, describes each page in a manifest, and delivers the package's bootstrap. Configuration, the built-in apps, the manifest fields and the build error events custom clients use are in the public [Dev toolbar](/docs/core/dev-toolbar) docs. The reference client's own structure and how it uses these messages are in [Dev toolbar client](/dev/dev-toolbar-client).
+The toolbar is a client package that core bundles and loads during `ecopages dev`. Core knows nothing about its UI: it decides whether the toolbar runs, describes each page in a manifest, and delivers the package's bootstrap. Configuration, the built-in apps, the manifest fields and `subscribeToBuildErrors`, which custom clients use for build errors, are in the public [Dev toolbar](/docs/core/dev-toolbar) docs. The reference client's own structure and how it uses these messages are in [Dev toolbar client](/dev/dev-toolbar-client).
 
 | Layer | Owns |
 | --- | --- |
-| Core (`packages/core/src/dev-toolbar/`) | Enablement, the per-page `#__ECO_DEV_MANIFEST__`, bundling and injecting `/_dev_toolbar.js`, the build error event names |
+| Core (`packages/core/src/dev-toolbar/`) | Enablement, the per-page `#__ECO_DEV_MANIFEST__`, declaring and injecting the Dev Toolbar vendor entry |
 | Client package (`devToolbar.package`) | The dock, its panels and any extra apps |
 | Integrations | Page rendering and browser assets; they register no dock apps |
 
-`@ecopages/dev-toolbar` is an optional peer, never imported by core. The manifest contract (`dev-toolbar-manifest-contract.ts`) and the build error contract (`build-error-contract.ts`) live in core and are exported from `@ecopages/core/client`, so a custom client can type them without installing the reference package.
+`@ecopages/dev-toolbar` is an optional peer, never imported by core. The manifest contract (`dev-toolbar-manifest-contract.ts`) lives in core and is exported from `@ecopages/core/dev-client`, so a custom client can type it without installing the reference package. Build errors reach a client through `subscribeToBuildErrors`, which keeps its listeners in the Browser Runtime module `hmr/client/build-error-registry.ts`; see [HMR client](/dev/hmr-client).
 
 ## Enablement
 
-`isDevToolbarEnabled()` is true only in watch mode, with `devToolbar.package` set, `devToolbar.enabled` not `false`, and `ECOPAGES_DEV_TOOLBAR` not disabled. Every caller passes the HMR manager's enabled state as watch mode, so the toolbar is off whenever HMR is.
+`isDevToolbarEnabled()` is true only in watch mode, with `devToolbar.package` set, `devToolbar.enabled` not `false`, and `ECOPAGES_DEV_TOOLBAR` not disabled. The vendor registry declares the configured entry during dev setup. The HMR manager injects the toolbar only while HMR is enabled.
 
-The package resolves from the application root, so it must be installed in the app. Core walks up from the package's resolved entry to its root and bundles `src/bootstrap.js` if it exists, then `src/bootstrap.ts`, then the package's own entry.
+The package resolves from the application root. Its module-first export must be a browser bootstrap. A custom toolbar that imports `@ecopages/core` declares it as a peer dependency.
 
 ## Injection
 
-1. Route HTML finalization appends the manifest `<script type="application/json" id="__ECO_DEV_MANIFEST__">` to `<body>` (`route-html-finalization.service.ts`, built by `dev-toolbar-manifest.ts`).
-2. `HmrManager` bundles the package as a `DevClientRuntime` into the work directory and serves it at `/_dev_toolbar.js`; the HMR client loads from the vendor graph instead ([HMR client](/dev/hmr-client)).
-3. Each HTML response gets a module script with `src="/_dev_toolbar.js"` at the start of `<head>` (before `</html>` when there is no head), only after the bundle was built.
+1. Route HTML finalization appends the manifest `<script type="application/json" id="__ECO_DEV_MANIFEST__">` to `<body>` (`route-html-finalization.service.ts`, built by `dev-toolbar-manifest.ts`). Finalization is serve code and imports no dev toolbar module: it calls the `devToolbarContribution` hook, which the integration renderer wires to the dev session's `HmrManager.getDevToolbarContribution()`, so a server outside development has no hook and no manifest.
+2. The module-first vendor graph builds the toolbar and directs its core imports to the browser-first entry URLs. `HmrManager` resolves the toolbar's URL under `/assets/vendors/` using the same import resolution as the HMR client.
+3. The dev HTML starts `<head>` with the `eco-browser-build` meta, the HMR client's module script, then the Dev Toolbar's when its entry built. Without a head, these go before `</html>`.
 
-A package that is missing or fails to bundle logs `Could not bundle the Dev Toolbar runtime` and leaves HMR on. A failed HMR client bundle disables HMR, and with it the toolbar script and the manifest; see [HMR client](/dev/hmr-client).
+A package that is missing or fails to bundle logs `Could not bundle the Dev Toolbar` and leaves HMR on. A failed HMR client bundle is a build error, not a failed start: the dev server runs, answers each HTML response with an error document that names the cause, and builds the client again on the next change or request, so the toolbar returns once the cause is fixed; see [HMR client](/dev/hmr-client).

@@ -10,6 +10,7 @@ export const createMockHmrManager = (): IHmrManager =>
 	({
 		handleFileChanges: vi.fn(async () => {}),
 		markFilesChanged: vi.fn(() => {}),
+		markPluginModulesStale: vi.fn(() => {}),
 		broadcast: vi.fn(() => {}),
 		setEnabled: vi.fn(() => {}),
 		registerEntrypoint: vi.fn(async () => ''),
@@ -24,8 +25,9 @@ export const createMockHmrManager = (): IHmrManager =>
 		isEnabled: vi.fn(() => true),
 		getWatchedFiles: vi.fn(() => new Map()),
 		getRegisteredEntrypoints: vi.fn(() => new Map()),
-		tryHandleAssetRequest: vi.fn(() => null),
 		injectDevClientRuntimes: vi.fn(async (response: Response) => response),
+		serveDevDocument: vi.fn(async (_request: Request, response: Response) => response),
+		getDevToolbarContribution: vi.fn(),
 		getDefaultContext: vi.fn(() => ({
 			getWatchedFiles: () => new Map(),
 			getRegisteredEntrypoints: () => new Map(),

@@ -664,6 +664,7 @@ export class StaticSiteGenerator {
 		requireBrowserBuildGlobalScriptResolution(this.appConfig);
 		this.resetStaticGenerationState(force);
 		requireAppRuntime(this.appConfig).staticGenerationActive = true;
+		requireAppRuntime(this.appConfig).processedAssets.beginBuildRecord();
 
 		let staticExportsStarted: Promise<StaticExportRelease[]> | undefined;
 		let generationFailed = false;
@@ -722,6 +723,7 @@ export class StaticSiteGenerator {
 			generationError = error;
 		}
 		requireAppRuntime(this.appConfig).staticGenerationActive = false;
+		requireAppRuntime(this.appConfig).processedAssets.endBuildRecord();
 		clearProductionAssetLedgerOnFailure(this.appConfig, generationFailed);
 
 		await this.cleanUpStaticGeneration({ staticExportsStarted, generationFailed, generationError });
@@ -803,9 +805,6 @@ export class StaticSiteGenerator {
 				const { renderer } = resolveExplicitViewRenderer({
 					routePath: route.path,
 					view,
-					declaredIn: route.loader.filePath
-						? { file: route.loader.filePath, rootDir: this.appConfig.rootDir }
-						: undefined,
 					routeRendererFactory: input.routeRendererFactory,
 					errors: STATIC_SITE_GENERATOR_ERRORS,
 				});

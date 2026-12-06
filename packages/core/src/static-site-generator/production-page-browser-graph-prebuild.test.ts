@@ -1,5 +1,15 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	renameSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -16,18 +26,16 @@ import {
 	writeProductionAssetLedger,
 	type ProductionAssetLedgerFile,
 } from '../build/production-asset-ledger.ts';
-import {
-	getPrebuiltHtmlPageModuleScriptUrls,
-	setPrebuiltHtmlPageModuleScriptUrls,
-} from '../html-pages/html-page-module-scripts.ts';
+import { setPrebuiltHtmlPageModuleScriptUrls } from '../html-pages/html-page-module-scripts.ts';
+import { getPrebuiltHtmlPageModuleScriptUrls } from '../html-pages/html-page-module-script-state.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { resolveIntegrationDependencies } from '../build/app-build-manifest-runtime.ts';
 import {
 	clearProductionPageBrowserGraphSession,
 	prebuildProductionPageBrowserGraphs,
-	restoreProductionBrowserBuild,
 	shouldPrebuildProductionPageBrowserGraphs,
 } from './production-page-browser-graph-prebuild.ts';
+import { restoreProductionBrowserBuild } from '../adapters/shared/runtime/restore-production-browser-build.ts';
 
 const { buildAppBrowserClientMock } = vi.hoisted(() => ({ buildAppBrowserClientMock: vi.fn() }));
 
@@ -179,12 +187,12 @@ test('prebuildProductionPageBrowserGraphs writes the ledger once every planned r
 
 	const ledger = readLedgerFile(appConfig);
 	assert.deepEqual(ledgerExistedWhenPrepared, [false]);
-	assert.equal(ledger.version, 5);
+	assert.equal(ledger.version, 11);
 	assert.equal('plannedRoutes' in ledger, false);
-	assert.ok(ledger.entries.some((entry) => entry.asset.filepath === 'dist/client/assets/page.css'));
+	assert.ok(ledger.entries.some((entry) => entry.asset.filepath === 'client/assets/page.css'));
 });
 
-test('prebuildProductionPageBrowserGraphs builds nothing when no route could be planned, and still resolves global scripts', async () => {
+test('prebuildProductionPageBrowserGraphs records the browser build when no route could be planned', async () => {
 	const appConfig = await createAppConfig();
 	const routeFile = path.join(appConfig.rootDir, 'pages/[slug].tsx');
 	const renderer = { planProductionRoutes: vi.fn(async () => undefined) };
@@ -196,8 +204,8 @@ test('prebuildProductionPageBrowserGraphs builds nothing when no route could be 
 	});
 
 	assert.equal(renderer.planProductionRoutes.mock.calls.length, 1);
-	assert.equal(buildAppBrowserClientMock.mock.calls.length, 0);
-	assert.equal(existsSync(ledgerPath(appConfig)), false);
+	assert.deepEqual(buildAppBrowserClientMock.mock.calls, [[appConfig, []]]);
+	assert.equal(existsSync(ledgerPath(appConfig)), true);
 	assert.deepEqual(events, ['resolve']);
 });
 
@@ -235,7 +243,7 @@ test('restoreProductionBrowserBuild restores and seals the asset ledger and HTML
 	writeFile(htmlScriptFile, 'export const documentScript = true;');
 	writeFile(path.join(appConfig.absolutePaths.distDir, 'assets/document.js'));
 	recordBuiltScript(appConfig, island, islandAsset);
-	setPrebuiltHtmlPageModuleScriptUrls(appConfig, new Map([[htmlScriptFile, '/assets/document.js']]));
+	setPrebuiltHtmlPageModuleScriptUrls(appConfig, new Map([['src/document.ts', '/assets/document.js']]));
 	writeProductionAssetLedger(appConfig, await getPrebuiltHtmlPageModuleScriptUrls(appConfig));
 	const runtimeAppConfig = await createAppConfig(appConfig.rootDir);
 
@@ -247,7 +255,7 @@ test('restoreProductionBrowserBuild restores and seals the asset ledger and HTML
 	assert.equal(buildAppBrowserClientMock.mock.calls.length, 0);
 	assert.deepEqual(
 		await getPrebuiltHtmlPageModuleScriptUrls(runtimeAppConfig),
-		new Map([[htmlScriptFile, '/assets/document.js']]),
+		new Map([['src/document.ts', '/assets/document.js']]),
 	);
 	assert.equal(runtime.processedAssets.lookup(island)?.filepath, islandAsset.filepath);
 });
@@ -263,14 +271,39 @@ test('restoreProductionBrowserBuild refuses to seal without a ledger, and the wo
 	assert.equal(requireAppRuntime(appConfig).processedAssets.isSealed, false);
 });
 
-test('restoreProductionBrowserBuild refuses a ledger in an earlier format and asks for a new build', async () => {
-	const appConfig = await createAppConfig();
-	writeProductionAssetLedger(appConfig, new Map());
-	writeFileSync(ledgerPath(appConfig), JSON.stringify({ ...readLedgerFile(appConfig), version: 3 }));
+test.each([7, 10])(
+	'restoreProductionBrowserBuild refuses a ledger in format %i, naming both formats',
+	async (version) => {
+		const appConfig = await createAppConfig();
+		writeProductionAssetLedger(appConfig, new Map());
+		writeFileSync(ledgerPath(appConfig), JSON.stringify({ ...readLedgerFile(appConfig), version }));
 
-	await assert.rejects(
-		restoreProductionBrowserBuild(await createAppConfig(appConfig.rootDir), { seal: true }),
-		/unsupported ledger shape\)\. Run `ecopages build` again\./,
+		await expect(
+			restoreProductionBrowserBuild(await createAppConfig(appConfig.rootDir), { seal: true }),
+		).rejects.toThrow(
+			`dist/server/processed-assets.json was written by another version of Ecopages (format ${version}; this version reads format 11). Run \`ecopages build\` again.`,
+		);
+	},
+);
+
+test('restoreProductionBrowserBuild hands start the declared keys the build could not join, which it then reads', async () => {
+	const appConfig = await createAppConfig();
+	const root = path.fromNative(realpathSync(appConfig.rootDir));
+	writeFile(path.join(root, 'node_modules/kit/package.json'), JSON.stringify({ name: 'kit', version: '1.0.0' }));
+	writeFile(path.join(root, 'node_modules/kit/card.css'));
+	const declared = requireAppRuntime(appConfig).sourceKeys.declared(
+		'src/components',
+		'../../node_modules/kit/card.css',
+	);
+	writeProductionAssetLedger(appConfig, new Map());
+	rmSync(path.join(root, 'node_modules'), { recursive: true, force: true });
+	const runtimeAppConfig = await createAppConfig(appConfig.rootDir);
+
+	assert.equal(await restoreProductionBrowserBuild(runtimeAppConfig, { seal: true }), true);
+	assert.equal(declared, 'package:kit@1.0.0/card.css');
+	assert.equal(
+		requireAppRuntime(runtimeAppConfig).sourceKeys.declared('src/components', '../../node_modules/kit/card.css'),
+		declared,
 	);
 });
 
@@ -316,10 +349,12 @@ test('restoreProductionBrowserBuild restores a non-React build moved to another 
 		kind: 'script',
 	});
 	writeFile(path.join(buildConfig.absolutePaths.distDir, 'assets/document.js'));
-	writeProductionAssetLedger(
-		buildConfig,
-		new Map([[path.join(buildRoot, 'src/document.ts'), '/assets/document.js']]),
+	writeFile(
+		path.join(buildConfig.absolutePaths.pagesDir, 'docs.html'),
+		'<script type="module" src="../document.ts"></script>',
 	);
+	writeFile(path.join(buildRoot, 'src/document.ts'), 'export const documentScript = true;');
+	writeProductionAssetLedger(buildConfig, new Map([['src/document.ts', '/assets/document.js']]));
 	assert.doesNotMatch(readFileSync(ledgerPath(buildConfig), 'utf8'), /built-here|\\\\/);
 	renameSync(buildRoot, startRoot);
 	const startConfig = await createAppConfig(startRoot);
@@ -333,7 +368,69 @@ test('restoreProductionBrowserBuild restores a non-React build moved to another 
 	assert.equal(ledger.lookup(islandUnder(startRoot))?.srcUrl, '/assets/client-island.js');
 	assert.deepEqual(
 		await getPrebuiltHtmlPageModuleScriptUrls(startConfig),
-		new Map([[path.join(startRoot, 'src/document.ts'), '/assets/document.js']]),
+		new Map([['src/document.ts', '/assets/document.js']]),
+	);
+});
+
+test('restoreProductionBrowserBuild refuses a ledger that keys sources outside the root by a relative path', async () => {
+	const appConfig = await createAppConfig();
+	writeProductionAssetLedger(appConfig, new Map());
+	writeFileSync(ledgerPath(appConfig), JSON.stringify({ ...readLedgerFile(appConfig), version: 5 }));
+
+	await assert.rejects(
+		restoreProductionBrowserBuild(await createAppConfig(appConfig.rootDir), { seal: true }),
+		/\(format 5; this version reads format 11\)\. Run `ecopages build` again\./,
+	);
+});
+
+test.each(['shell', 'packaged'] as const)(
+	'restoreProductionBrowserBuild rejects a missing output of a recorded %s, which a start replays unchecked',
+	async (group) => {
+		const appConfig = await createAppConfig();
+		const bundle = path.join(appConfig.absolutePaths.distDir, 'assets/page-style.css');
+		const asset: ProcessedAsset = { kind: 'stylesheet', filepath: bundle };
+		const ledger = requireAppRuntime(appConfig).processedAssets;
+		if (group === 'shell') ledger.recordShell('src/pages/index.tsx#a|built-in', [asset]);
+		else ledger.recordPackaged('react:0123456789abcdef', [asset]);
+		writeProductionAssetLedger(appConfig, await getPrebuiltHtmlPageModuleScriptUrls(appConfig));
+
+		await expect(
+			restoreProductionBrowserBuild(await createAppConfig(appConfig.rootDir), { seal: true }),
+		).rejects.toThrow(/missing output dist\/client\/assets\/page-style\.css/);
+	},
+);
+
+test('restoreProductionBrowserBuild finds the HTML module script of a linked package after a move to another depth', async () => {
+	const parentDir = path.fromNative(realpathSync(mkdtempSync(path.join(os.tmpdir(), 'eco-moved-depth-'))));
+	temporaryRoots.push(parentDir);
+	const packageDir = path.join(parentDir, 'packages', 'ui');
+	writeFile(path.join(packageDir, 'package.json'), JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+	writeFile(path.join(packageDir, 'src/document.ts'));
+	const buildRoot = path.join(parentDir, 'apps', 'site');
+	const startRoot = path.join(parentDir, 'deploy', 'a', 'b', 'site');
+	mkdirSync(path.join(buildRoot, 'src'), { recursive: true });
+	symlinkSync(packageDir, path.join(buildRoot, 'src', 'ui'));
+	const buildConfig = await createAppConfig(buildRoot);
+	writeFile(path.join(buildConfig.absolutePaths.distDir, 'assets/document.js'));
+	writeFile(
+		path.join(buildConfig.absolutePaths.pagesDir, 'docs.html'),
+		'<script type="module" src="../ui/src/document.ts"></script>',
+	);
+	writeProductionAssetLedger(
+		buildConfig,
+		new Map([['package:@acme/ui@1.0.0/src/document.ts', '/assets/document.js']]),
+	);
+	mkdirSync(path.dirname(startRoot), { recursive: true });
+	renameSync(buildRoot, startRoot);
+	rmSync(path.join(startRoot, 'src'), { recursive: true });
+	rmSync(packageDir, { recursive: true });
+	const startConfig = await createAppConfig(startRoot);
+
+	assert.equal(await restoreProductionBrowserBuild(startConfig, { seal: true }), true);
+
+	assert.deepEqual(
+		await getPrebuiltHtmlPageModuleScriptUrls(startConfig),
+		new Map([['package:@acme/ui@1.0.0/src/document.ts', '/assets/document.js']]),
 	);
 });
 
@@ -378,7 +475,7 @@ test('restoreProductionBrowserBuild reuses outputs after HTML sources change', a
 	writeFile(htmlPageFile, '<script type="module" src="../document.ts"></script>');
 	writeFile(htmlScriptFile, 'export const documentScript = true;');
 	writeFile(path.join(appConfig.absolutePaths.distDir, 'assets/document.js'));
-	setPrebuiltHtmlPageModuleScriptUrls(appConfig, new Map([[htmlScriptFile, '/assets/document.js']]));
+	setPrebuiltHtmlPageModuleScriptUrls(appConfig, new Map([['src/document.ts', '/assets/document.js']]));
 	writeProductionAssetLedger(appConfig, await getPrebuiltHtmlPageModuleScriptUrls(appConfig));
 	writeFile(htmlScriptFile, 'export const documentScript = false;');
 	const runtimeAppConfig = await createAppConfig(appConfig.rootDir);
@@ -388,10 +485,7 @@ test('restoreProductionBrowserBuild reuses outputs after HTML sources change', a
 
 test('restoreProductionBrowserBuild rejects a missing HTML module-script output', async () => {
 	const appConfig = await createAppConfig();
-	setPrebuiltHtmlPageModuleScriptUrls(
-		appConfig,
-		new Map([[path.join(appConfig.absolutePaths.srcDir, 'document.ts'), '/assets/missing.js']]),
-	);
+	setPrebuiltHtmlPageModuleScriptUrls(appConfig, new Map([['src/document.ts', '/assets/missing.js']]));
 	writeProductionAssetLedger(appConfig, await getPrebuiltHtmlPageModuleScriptUrls(appConfig));
 	const runtimeAppConfig = await createAppConfig(appConfig.rootDir);
 
@@ -406,7 +500,7 @@ test('restoreProductionBrowserBuild rejects a missing shared chunk of the app-wi
 	writeFile(sharedChunk);
 	requireAppRuntime(appConfig).processedAssets.recordBrowserOutputs([sharedChunk]);
 	writeProductionAssetLedger(appConfig, await getPrebuiltHtmlPageModuleScriptUrls(appConfig));
-	assert.deepEqual(readLedgerFile(appConfig).browserOutputs, ['dist/client/assets/shared-chunk.js']);
+	assert.deepEqual(readLedgerFile(appConfig).browserOutputs, ['client/assets/shared-chunk.js']);
 	rmSync(sharedChunk);
 	const runtimeAppConfig = await createAppConfig(appConfig.rootDir);
 

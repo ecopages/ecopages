@@ -1,22 +1,20 @@
 import { path } from '@ecopages/file-system/path';
 import { getEcopagesEnv } from '../env.ts';
 import { fileSystem } from '@ecopages/file-system';
-import { SERVER_BUNDLE_DIR } from '../utils/resolve-entry-file.ts';
-import type { ServerGraph } from '../deployment/server-graph.ts';
+import { ProductionBundle } from '../deployment/production-bundle.ts';
+import { peekPreparedServerGraphApp, serverGraphBundleDir, type ServerGraph } from '../deployment/server-graph.ts';
+import { requireBuildRuntime } from '../utils/app-runtime.ts';
+import type { EcoPagesAppConfig } from './internal-types.ts';
 
 export const DEFAULT_ECO_CONFIG_FILENAME = 'eco.config.ts';
 
 export const ECOPAGES_CONFIG_FILE_ENV = 'ECOPAGES_CONFIG_FILE';
 
-/** The file name of the config module `ecopages build` emits into the server bundle. */
-export const EMITTED_ECO_CONFIG_FILENAME = 'eco.config.mjs';
-
 /**
  * Resolves the project root used when `EcoPagesUserConfig.rootDir` is omitted.
  *
  * @remarks
- * Defaults to `cwd` so source configs, in-memory `createApp({ userConfig })`,
- * and production loads of `dist/server/eco.config.mjs` share one rule.
+ * Defaults to `cwd` so source configs and in-memory `createApp({ userConfig })` share one rule.
  * `path.resolve` keeps an explicit absolute `rootDir` unchanged.
  */
 export function resolveUserConfigRootDir(rootDir?: string, cwd = path.cwd()): string {
@@ -27,54 +25,31 @@ export type ResolveEcoConfigPathOptions = {
 	configFile?: string;
 	cwd?: string;
 	required?: boolean;
-	/** Prefer the emitted production config over the source config when both exist. */
-	preferEmitted?: boolean;
-	/**
-	 * The build output directory, relative to `cwd`, whose emitted config may be used.
-	 * Without it only a config beside the running server bundle counts as emitted.
-	 */
-	distDir?: string;
 };
-
-/** Resolves the emitted production config of one build output directory without consulting source overrides. */
-export function resolveEmittedEcoConfigPath(cwd: string, distDir: string): string | undefined {
-	const candidate = path.resolve(cwd, distDir, SERVER_BUNDLE_DIR, EMITTED_ECO_CONFIG_FILENAME);
-	return fileSystem.exists(candidate) ? candidate : undefined;
-}
-
-/** Returns the emitted config next to a running server graph, or `undefined` outside one. */
-function resolveRunningServerBundleConfigPath(graph: ServerGraph | undefined): string | undefined {
-	if (!graph) return undefined;
-	const candidate = path.join(graph.dir, EMITTED_ECO_CONFIG_FILENAME);
-	return fileSystem.exists(candidate) ? candidate : undefined;
-}
 
 /**
  * Resolves the canonical absolute path to the Ecopages config module.
  *
  * @remarks
- * Precedence: explicit `configFile`, then `ECOPAGES_CONFIG_FILE`, then
- * `<cwd>/eco.config.ts`, then the emitted production config. When
- * `preferEmitted` is enabled, the emitted config precedes the source config.
+ * Precedence: explicit `configFile`, then `ECOPAGES_CONFIG_FILE`, then `<cwd>/eco.config.ts`.
  */
 export function resolveEcoConfigPath(options: ResolveEcoConfigPathOptions & { required: false }): string | undefined;
 export function resolveEcoConfigPath(options?: ResolveEcoConfigPathOptions): string;
 export function resolveEcoConfigPath(options: ResolveEcoConfigPathOptions = {}): string | undefined {
-	return resolveEcoConfigPathWithServerBundleDir(options, undefined);
-}
+	const cwd = options.cwd ?? path.cwd();
+	const explicitPath = options.configFile || getEcopagesEnv(ECOPAGES_CONFIG_FILE_ENV);
+	if (explicitPath) {
+		const resolved = path.resolve(cwd, explicitPath);
+		if (!fileSystem.exists(resolved)) {
+			throw new Error(`Ecopages config file not found: ${resolved}`);
+		}
+		return resolved;
+	}
 
-/**
- * Resolves the config of an app that runs from the emitted server graph `graph`.
- *
- * @remarks
- * The graph's emitted config is the config: the source file must not load beside the graph's modules. A
- * `configFile` must name the source config the graph was built from, and anything else fails, naming both files,
- * since under the `ecopages` CLI the config is the file the CLI resolves. `ECOPAGES_CONFIG_FILE` follows the same rule.
- */
-export function resolveEcoConfigPathFromServerBundle(options: ResolveEcoConfigPathOptions, graph: ServerGraph): string {
-	const resolvedPath = resolveEcoConfigPathWithServerBundleDir(options, graph);
-	if (!resolvedPath) throw new Error('Ecopages config path was unexpectedly unresolved.');
-	return resolvedPath;
+	const defaultPath = path.resolve(cwd, DEFAULT_ECO_CONFIG_FILENAME);
+	if (fileSystem.exists(defaultPath)) return defaultPath;
+	if (options.required === false) return undefined;
+	throw new Error(`Ecopages config file not found: ${defaultPath}`);
 }
 
 function canonicalPath(file: string): string {
@@ -102,70 +77,40 @@ export function namesConfigFile(configFile: string, cwd: string, config: string 
 }
 
 /**
- * Whether `named` names the config the running graph was built from, or the graph's own `eco.config.mjs`, which the
- * CLI and in-graph loaders pass.
+ * Whether `named`, resolved against the build's working directory in the graph's frame ({@link ServerGraph.cwd}),
+ * names the source config `graph` was built from, or a path of that config the build recorded.
+ *
+ * @remarks
+ * A relative `configFile` was written for the build's working directory, so it resolves there wherever the graph runs:
+ * from another working directory, or through a link to its bundle at another depth, it names the same file as in the
+ * build. The source config is first compared as written, without reading a file: it is a file of the build machine,
+ * which a start must not read. The graph records the path the CLI was given beside the real file
+ * ({@link ServerGraph.sourceConfigAliases}), so a config reached through a link is named either way.
+ *
+ * In `ecopages build` and `ecopages dev`, which prepared the app from the source, any other path is compared by real
+ * path with the source config, so a second link to it is named too; the caller records it
+ * ({@link recordConfigSpelling}) for the deploy manifest. A start, with no prepared app, compares it with the paths
+ * the manifest records as written instead, and reads only the manifest.
  */
-function namesGraphConfig(named: string, cwd: string, graphConfig: string, sourceConfig: string | undefined): boolean {
-	return !sourceConfig || namesConfigFile(named, cwd, sourceConfig) || namesConfigFile(named, cwd, graphConfig);
+export function namesGraphConfig(named: string, graph: ServerGraph): boolean {
+	if (!graph.sourceConfig) return true;
+	const resolved = path.resolve(graph.cwd, named);
+	if ([graph.sourceConfig, ...(graph.sourceConfigAliases ?? [])].includes(resolved)) return true;
+	const prepared = peekPreparedServerGraphApp(graph.dir);
+	if (!prepared) {
+		const recorded = new ProductionBundle(serverGraphBundleDir(graph)).readManifest()?.sourceConfigAliases ?? [];
+		return recorded.some((alias) => path.resolve(graph.dir, alias) === resolved);
+	}
+	return namesConfigFile(resolved, graph.cwd, graph.sourceConfig);
 }
 
 /**
- * The explicit config path to use: the running graph's own config, or `configFile` before the variable outside a
- * graph.
- *
- * @remarks
- * In a graph, `configFile` and `ECOPAGES_CONFIG_FILE` may only name the config the graph was built from: the source
- * file must not load beside the graph's modules, and anything else would be ignored, so it fails naming both files.
+ * Records `named`, a path {@link namesGraphConfig} accepted for the app the CLI prepared, when the graph does not
+ * record it, so the deploy manifest lists it and a start accepts it as written
+ * (`BuildRuntime.acceptedConfigSpellings`).
  */
-function resolveExplicitConfigPath(
-	options: ResolveEcoConfigPathOptions,
-	cwd: string,
-	runningGraphConfigPath: string | undefined,
-	sourceConfig: string | undefined,
-): string | undefined {
-	const envPath = getEcopagesEnv(ECOPAGES_CONFIG_FILE_ENV);
-	if (!runningGraphConfigPath) return options.configFile || envPath;
-	if (options.configFile && !namesGraphConfig(options.configFile, cwd, runningGraphConfigPath, sourceConfig)) {
-		throw createConfigFileMismatchError(options.configFile, cwd, sourceConfig);
-	}
-	if (envPath && !namesGraphConfig(envPath, cwd, runningGraphConfigPath, sourceConfig)) {
-		throw new Error(
-			`${ECOPAGES_CONFIG_FILE_ENV} names ${path.resolve(cwd, envPath)}, but the server graph in ${path.dirname(runningGraphConfigPath)} was built from ${sourceConfig}. Unset it, or build again with that config.`,
-		);
-	}
-	return runningGraphConfigPath;
-}
-
-function resolveEcoConfigPathWithServerBundleDir(
-	options: ResolveEcoConfigPathOptions,
-	graph: ServerGraph | undefined,
-): string | undefined {
-	const cwd = options.cwd ?? path.cwd();
-	const required = options.required ?? true;
-
-	const explicitPath = resolveExplicitConfigPath(
-		options,
-		cwd,
-		resolveRunningServerBundleConfigPath(graph),
-		graph?.sourceConfig,
-	);
-	if (explicitPath) {
-		const resolved = path.resolve(cwd, explicitPath);
-		if (!fileSystem.exists(resolved)) {
-			throw new Error(`Ecopages config file not found: ${resolved}`);
-		}
-		return resolved;
-	}
-
-	const defaultPath = path.resolve(cwd, DEFAULT_ECO_CONFIG_FILENAME);
-	const emittedConfigPath = options.distDir ? resolveEmittedEcoConfigPath(cwd, options.distDir) : undefined;
-	if (options.preferEmitted && emittedConfigPath) return emittedConfigPath;
-	if (fileSystem.exists(defaultPath)) return defaultPath;
-	if (emittedConfigPath) return emittedConfigPath;
-
-	if (!required) {
-		return undefined;
-	}
-
-	throw new Error(`Ecopages config file not found: ${defaultPath}`);
+export function recordConfigSpelling(appConfig: EcoPagesAppConfig, named: string, graph: ServerGraph): void {
+	const resolved = path.resolve(graph.cwd, named);
+	if (!graph.sourceConfig || [graph.sourceConfig, ...(graph.sourceConfigAliases ?? [])].includes(resolved)) return;
+	requireBuildRuntime(appConfig).acceptedConfigSpellings.add(path.relative(graph.dir, resolved));
 }

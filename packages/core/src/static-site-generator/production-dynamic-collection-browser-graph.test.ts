@@ -9,6 +9,7 @@ import { appLogger } from '../global/app-logger.ts';
 import { loadEcoPagesConfig } from '../config/load-eco-config.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { copyFixtureApp } from '../../__fixtures__/app/copy-fixture-app.ts';
+import { createBuildHost } from '../adapters/shared/runtime/server-static-builder.ts';
 
 const CLI_ARGS = { preview: false, build: false, start: false, dev: false, serveOnly: false, keepGoing: false };
 const SERVER_OPTIONS = { hostname: '127.0.0.1', port: 0 };
@@ -41,8 +42,8 @@ function installThrowingBuildAdapter(appConfig: EcoPagesAppConfig): void {
 		},
 	};
 	const runtime = requireAppRuntime(appConfig);
-	runtime.buildAdapter = throwing;
-	runtime.buildQueue = new BuildQueue(throwing);
+	runtime.build!.buildAdapter = throwing;
+	runtime.build!.buildQueue = new BuildQueue(throwing);
 }
 
 describe('ecopages start from a complete production build', () => {
@@ -161,6 +162,7 @@ describe('ecopages start from a complete production build', () => {
 			appConfig,
 			serverOptions: SERVER_OPTIONS,
 			cliArgs: { ...CLI_ARGS, build: true },
+			host: createBuildHost(),
 		});
 		try {
 			await buildApp.start();
@@ -187,11 +189,11 @@ describe('ecopages start from a complete production build', () => {
 		expect(countPropsRuns(appDir)).toBe(0);
 		const ledgerPath = path.join(appDir, 'dist/server/processed-assets.json');
 		const ledger = JSON.parse(readFileSync(ledgerPath, 'utf8')) as {
-			entries: Array<{ key: string; asset: { sourceFilepath?: string; bundledSourceFilepaths?: string[] } }>;
+			entries: Array<{ key: string; asset: { sourceKey?: string; bundledSourceKeys?: string[] } }>;
 		};
 		const builtFromChartScript = (entry: (typeof ledger.entries)[number]) =>
-			[entry.asset.sourceFilepath ?? '', ...(entry.asset.bundledSourceFilepaths ?? [])].some((filePath) =>
-				filePath.endsWith('chart.script.ts'),
+			[entry.asset.sourceKey ?? '', ...(entry.asset.bundledSourceKeys ?? [])].some((sourceKey) =>
+				sourceKey.endsWith('chart.script.ts'),
 			);
 		expect(ledger.entries.some(builtFromChartScript)).toBe(true);
 		ledger.entries = ledger.entries.filter((entry) => !builtFromChartScript(entry));

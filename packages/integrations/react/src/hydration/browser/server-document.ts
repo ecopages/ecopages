@@ -26,12 +26,12 @@ import {
 	activateScriptsInOrder,
 	DEV_PAGE_REFETCH_HEADER,
 	getEcoNavigationRuntime,
-	getHmrUpdateBatch,
 	invalidateNavigationHtml,
 	parseNavigationDocument,
 	prepareNavigationHead,
-	reportBuildError,
 } from '@ecopages/core/client';
+import { getHmrUpdateBatch, reportBuildError } from '@ecopages/core/dev-client';
+import { getPageState, setPageState } from './page-runtime.ts';
 
 /**
  * How a refetch ended: its head `applied`, with the server document, which is also published as the page's server
@@ -85,7 +85,7 @@ async function runRefetch(refetch: Refetch): Promise<ServerRenderRefetch | 'supe
 		if (hasLeftPage(href)) return { status: 'skipped' };
 		const update = await prepareNavigationHead(
 			serverDocument,
-			getEcoNavigationRuntime(window).getOwnerState().persistAttribute,
+			getEcoNavigationRuntime().getOwnerState().persistAttribute,
 		);
 		if (refetch !== latest) {
 			update.cancel();
@@ -122,10 +122,8 @@ async function runRefetch(refetch: Refetch): Promise<ServerRenderRefetch | 'supe
  * the next page's head.
  */
 function hasLeftPage(href: string): boolean {
-	return window.location.href !== href || getEcoNavigationRuntime(window).hasPendingNavigationTransaction();
+	return window.location.href !== href || getEcoNavigationRuntime().hasPendingNavigationTransaction();
 }
-
-type PageWindow = Window & { __ECO_PAGES__?: { page?: { document?: Document } } };
 
 /**
  * Publishes `serverDocument` as the page's server document, where a Foreign Subtree reads its server HTML.
@@ -134,8 +132,8 @@ type PageWindow = Window & { __ECO_PAGES__?: { page?: { document?: Document } } 
  * An edit can change a foreign child's props, which gives its subtree a new key whose HTML only the new render has.
  */
 function publishServerDocument(serverDocument: Document): void {
-	const page = (window as PageWindow).__ECO_PAGES__?.page;
-	if (page) page.document = serverDocument;
+	const page = getPageState();
+	if (page) setPageState({ ...page, document: serverDocument });
 }
 
 async function fetchServerDocument(href: string, signal: AbortSignal): Promise<Document> {

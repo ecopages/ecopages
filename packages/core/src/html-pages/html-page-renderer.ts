@@ -11,15 +11,15 @@ import type {
 } from '../types/contracts.ts';
 import { AssetFactory } from '../assets/asset-processing-service/asset.factory.ts';
 import type { AssetDefinition } from '../assets/asset-processing-service/assets.types.ts';
-import { hasProductionServerModule } from '../build/server/server-modules-manifest.ts';
+import { hasServerTemplate } from '../build/server/server-modules-manifest.ts';
 import { StringMarkupRenderer } from '../route-renderer/orchestration/string-markup-renderer.ts';
 import type { IntegrationRendererOptions } from '../route-renderer/orchestration/integration-renderer.ts';
 import { findElements, parseHtml } from '../html/html-source-parser.ts';
 import { escapeHtmlAttribute } from '../utils/html-escaping.ts';
 import { invariant } from '../utils/invariant.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../utils/app-runtime.ts';
 import { listCssReferences } from '../assets/asset-processing-service/processors/stylesheet/css-scanner.ts';
-import { resolveClassicScriptOptions } from './html-page-classic-script.ts';
-import { findHtmlFilesLoading, getHtmlPageModuleScriptUrls, scanModuleScript } from './html-page-module-scripts.ts';
+import { getPrebuiltHtmlPageModuleScriptUrls } from './html-page-module-script-state.ts';
 import { reconcileHtmlPageDocument, type RenderedHtmlPageHead } from './html-page-document.ts';
 import {
 	getBuiltInHtmlShell,
@@ -89,8 +89,10 @@ function escapeStyleContent(css: string): string {
  * finalized document by {@link reconcileHtmlPageDocument}.
  *
  * Without HMR, module scripts come from one build of every HTML Page's and the
- * shell's module scripts ({@link getHtmlPageModuleScriptUrls}); with HMR they go
- * to the HMR manager, which serves each source module at one URL.
+ * shell's module scripts; with HMR they go to the HMR manager, which serves each
+ * source module at one URL. Outside a sealed start, building them and the checks that
+ * parse source go through the build runtime (`BuildRuntime.htmlPages`); a sealed start
+ * reads the URLs and outputs the build recorded.
  */
 export class HtmlPageRenderer extends StringMarkupRenderer {
 	name = HTML_PAGES_INTEGRATION_NAME;
@@ -105,15 +107,12 @@ export class HtmlPageRenderer extends StringMarkupRenderer {
 	}
 
 	/**
-	 * Loads the Html shell from disk, or from the production server-modules map
-	 * when the source file is not in the deploy.
+	 * Loads the app's Html template when it exists ({@link hasServerTemplate}), or the built-in shell when the app
+	 * has none.
 	 */
 	protected override async getHtmlTemplate(): Promise<EcoComponent<HtmlTemplateProps>> {
 		const htmlTemplatePath = this.appConfig.absolutePaths.htmlTemplatePath;
-		if (
-			htmlTemplatePath &&
-			(fileSystem.exists(htmlTemplatePath) || hasProductionServerModule(this.appConfig, htmlTemplatePath))
-		) {
+		if (htmlTemplatePath && hasServerTemplate(this.appConfig, htmlTemplatePath)) {
 			return super.getHtmlTemplate();
 		}
 		return getBuiltInHtmlShell() as EcoComponent<HtmlTemplateProps>;
@@ -270,7 +269,11 @@ export class HtmlPageRenderer extends StringMarkupRenderer {
 		const { file } = template;
 		if (asset.kind === 'inline-style') {
 			const processed = await this.processAsset(
-				AssetFactory.createInlineContentStylesheet({ content: asset.content, processingOrigin: `${file}.css` }),
+				AssetFactory.createInlineContentStylesheet({
+					content: asset.content,
+					processingOrigin: `${file}.css`,
+					...(asset.originKey === undefined ? {} : { processingOriginKey: asset.originKey }),
+				}),
 			);
 			invariant(
 				processed?.content !== undefined,
@@ -322,7 +325,7 @@ export class HtmlPageRenderer extends StringMarkupRenderer {
 	 * @remarks
 	 * Looks for other HTML files that load the file only for a preload of a stylesheet or script,
 	 * because that compiles every HTML file; {@link warnHtmlTemplateRender} calls this at most once
-	 * per revision of the file.
+	 * per revision of the file, and only in development, which has a build runtime.
 	 */
 	private describeUnmatchedPreload(
 		template: HtmlTemplate,
@@ -335,7 +338,9 @@ export class HtmlPageRenderer extends StringMarkupRenderer {
 			const { name, preload } = FILE_ASSET_LABELS[sameFile.asset.kind];
 			return `${subject} names ${name}, so it is left as written. Use ${preload} to preload ${name}.`;
 		}
-		const loaders = asset.preloads ? findHtmlFilesLoading(this.appConfig, asset.filepath, template.file) : [];
+		const loaders = asset.preloads
+			? requireBuildRuntime(this.appConfig).htmlPages.findHtmlFilesLoading(asset.filepath, template.file)
+			: [];
 		if (loaders.length > 0) {
 			const names = loaders.map((loader) => path.relative(this.appConfig.rootDir, loader)).join(', ');
 			return template.kind === 'shell'
@@ -356,31 +361,43 @@ export class HtmlPageRenderer extends StringMarkupRenderer {
 		return url;
 	}
 
+	/**
+	 * @remarks
+	 * A sealed start reads no source: it finds every output by the key the build compiled into the Page, and trusts
+	 * the build to have checked the file. A classic script was checked when the build compiled the HTML file
+	 * (`loadHtmlPageModule`).
+	 */
 	private async emitFileUrl(file: string, asset: HtmlFileAssetDeclaration): Promise<string> {
-		if (!fileSystem.exists(asset.filepath)) {
+		const sealed = requireAppRuntime(this.appConfig).processedAssets.isSealed;
+		if (!sealed && !fileSystem.exists(asset.filepath)) {
 			throw new Error(`[ecopages] ${file}: "${asset.reference}" does not exist (${asset.filepath}).`);
 		}
 
 		if (asset.kind === 'module-script') {
-			const hmr = this.assetProcessingService.getHmrManager()?.isEnabled() === true;
-			if (!hmr) {
-				const url = (await getHtmlPageModuleScriptUrls(this.appConfig)).get(
-					fileSystem.realpath(asset.filepath),
-				);
+			const hmr = requireAppRuntime(this.appConfig).build?.hmr?.isEnabled() === true;
+			if (!hmr && asset.key !== undefined) {
+				const urls = sealed
+					? await getPrebuiltHtmlPageModuleScriptUrls(this.appConfig)
+					: await requireBuildRuntime(this.appConfig).htmlPages.moduleScriptUrls();
+				const url = urls.get(asset.key);
 				if (url !== undefined) return url;
 			}
-			this.assertNoStylesheetImport(file, asset.reference, asset.filepath);
+			invariant(!sealed, `${file}: "${asset.reference}" has no output in the HTML Page module script build.`);
+			requireBuildRuntime(this.appConfig).htmlPages.assertNoStylesheetImport(
+				file,
+				asset.reference,
+				asset.filepath,
+			);
 			invariant(hmr, `${file}: "${asset.reference}" has no output in the HTML Page module script build.`);
 		}
 
+		const source = { filepath: asset.filepath, ...(asset.key === undefined ? {} : { sourceKey: asset.key }) };
 		const processed = await this.processAsset(
 			asset.kind === 'stylesheet'
-				? AssetFactory.createFileStylesheet({ filepath: asset.filepath })
+				? AssetFactory.createFileStylesheet(source)
 				: AssetFactory.createFileScript({
-						filepath: asset.filepath,
-						...(asset.kind === 'classic-script'
-							? resolveClassicScriptOptions(file, asset.reference, asset.filepath)
-							: {}),
+						...source,
+						...(asset.kind === 'classic-script' ? { classic: true } : {}),
 					}),
 		);
 		invariant(
@@ -390,35 +407,8 @@ export class HtmlPageRenderer extends StringMarkupRenderer {
 		return processed.srcUrl;
 	}
 
-	/**
-	 * @remarks
-	 * Without HMR, the shared build leaves such a script out, so this runs only for a script with
-	 * no output there. Paths in the error are relative to the app root. A `<link>` must point inside
-	 * the source directory, so a stylesheet outside it, as in a package, has to be copied there.
-	 */
-	private assertNoStylesheetImport(file: string, reference: string, script: string): void {
-		const found = scanModuleScript(this.appConfig, script).stylesheetImport;
-		if (!found) return;
-		const real = (target: string) => (fileSystem.exists(target) ? fileSystem.realpath(target) : target);
-		const rootDir = real(this.appConfig.rootDir);
-		const show = (target: string) => (path.isAbsolute(target) ? path.relative(rootDir, real(target)) : target);
-		const stylesheet = real(found.stylesheet);
-		const through = found.importer === path.resolve(script) ? '' : ` through ${show(found.importer)}`;
-		const srcDir = real(this.appConfig.absolutePaths.srcDir);
-		const href = path
-			.relative(path.dirname(real(file)), stylesheet)
-			.split('/')
-			.join('/');
-		const fix = stylesheet.startsWith(`${srcDir}/`)
-			? `Load it with <link rel="stylesheet" href="${href.startsWith('../') ? href : `./${href}`}"> in ${show(file)} instead.`
-			: `A <link> cannot point outside ${show(srcDir)}, so copy the stylesheet under ${show(srcDir)} and link it from ${show(file)} instead.`;
-		throw new Error(
-			`[ecopages] ${show(file)}: "${reference}" imports ${show(stylesheet)}${through}, which a module script cannot add to the Page. ${fix}`,
-		);
-	}
-
 	private async processAsset(definition: AssetDefinition) {
-		const [processed] = await this.assetProcessingService.processDependencies(
+		const [processed] = await this.assetResolver.processDependencies(
 			[definition],
 			this.getAssetProcessingIntegration(),
 		);

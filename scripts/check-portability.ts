@@ -35,7 +35,7 @@ type Violation = {
 	text: string;
 };
 
-type CoreLayeringAllowlistEntry = {
+type EdgeAllowlistEntry = {
 	from: string;
 	to: string;
 	issue: string;
@@ -95,6 +95,7 @@ const coreFolderLayers = new Map<string, string>([
 	['watchers', 'development'],
 	['adapters', 'assembly'],
 	['config', 'assembly'],
+	['integration', 'assembly'],
 ]);
 
 const coreRootFileLayers = new Map<string, string>([
@@ -108,8 +109,11 @@ const coreRootFileLayers = new Map<string, string>([
 	['processor.ts', 'assembly'],
 	['processor-contract.ts', 'assembly'],
 	['build.ts', 'assembly'],
+	['serve.ts', 'assembly'],
+	['dev.ts', 'assembly'],
 	['cli.ts', 'assembly'],
 	['client.ts', 'assembly'],
+	['dev-client.ts', 'assembly'],
 	['index.ts', 'assembly'],
 	['index.browser.ts', 'assembly'],
 ]);
@@ -275,7 +279,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isCoreLayeringAllowlistEntry(value: unknown): value is CoreLayeringAllowlistEntry {
+function isEdgeAllowlistEntry(value: unknown): value is EdgeAllowlistEntry {
 	return (
 		isRecord(value) &&
 		typeof value.from === 'string' &&
@@ -283,6 +287,68 @@ function isCoreLayeringAllowlistEntry(value: unknown): value is CoreLayeringAllo
 		typeof value.issue === 'string' &&
 		/^#\d+$/.test(value.issue)
 	);
+}
+
+type EdgeAllowlist = {
+	edges: Map<string, { entry: EdgeAllowlistEntry; line: number }>;
+	violations: Violation[];
+};
+
+/**
+ * Reads a `{ from, to, issue }` allowlist, keyed by `from -> to`.
+ *
+ * @remarks
+ * A file that is not an array, a malformed entry and a duplicate edge come back as violations of `checkId`, so a
+ * broken allowlist fails the check instead of allowing everything. Invalid JSON throws.
+ */
+async function readEdgeAllowlist(
+	repositoryRoot: string,
+	relativePath: string,
+	checkId: string,
+): Promise<EdgeAllowlist> {
+	const edges: EdgeAllowlist['edges'] = new Map();
+	const violations: Violation[] = [];
+	const parsed: unknown = JSON.parse(await readFile(path.join(repositoryRoot, relativePath), 'utf8'));
+	if (!Array.isArray(parsed)) {
+		violations.push({
+			checkId,
+			message: 'The allowlist must be an array of { from, to, issue } entries.',
+			relativePath,
+			line: 1,
+			text: '',
+		});
+		return { edges, violations };
+	}
+
+	for (const [index, value] of parsed.entries()) {
+		if (!isEdgeAllowlistEntry(value)) {
+			violations.push({
+				checkId,
+				message:
+					'Each allowlist entry needs a source path, the path or package it reaches, and the issue that removes the edge.',
+				relativePath,
+				line: index + 1,
+				text: JSON.stringify(value),
+			});
+			continue;
+		}
+
+		const edgeKey = `${value.from} -> ${value.to}`;
+		if (edges.has(edgeKey)) {
+			violations.push({
+				checkId,
+				message: `Duplicate allowlist entry for ${edgeKey}.`,
+				relativePath,
+				line: index + 1,
+				text: edgeKey,
+			});
+			continue;
+		}
+
+		edges.set(edgeKey, { entry: value, line: index + 1 });
+	}
+
+	return { edges, violations };
 }
 
 export async function checkCoreLayering(repositoryRoot = rootDir): Promise<Violation[]> {
@@ -356,48 +422,9 @@ export async function checkCoreLayering(repositoryRoot = rootDir): Promise<Viola
 		visit(sourceFile);
 	}
 
-	const allowlistContent = await readFile(path.join(repositoryRoot, coreLayeringAllowlistPath), 'utf8');
-	const parsedAllowlist: unknown = JSON.parse(allowlistContent);
-	if (!Array.isArray(parsedAllowlist)) {
-		return [
-			...violations,
-			{
-				checkId: 'core-layering',
-				message: 'The core layering allowlist must be an array of { from, to, issue } entries.',
-				relativePath: coreLayeringAllowlistPath,
-				line: 1,
-				text: '',
-			},
-		];
-	}
-
-	const allowedEdges = new Map<string, { entry: CoreLayeringAllowlistEntry; line: number }>();
-	for (const [index, value] of parsedAllowlist.entries()) {
-		if (!isCoreLayeringAllowlistEntry(value)) {
-			violations.push({
-				checkId: 'core-layering',
-				message: 'Each allowlist entry needs source and target paths plus the issue that removes the edge.',
-				relativePath: coreLayeringAllowlistPath,
-				line: index + 1,
-				text: JSON.stringify(value),
-			});
-			continue;
-		}
-
-		const edgeKey = `${value.from} -> ${value.to}`;
-		if (allowedEdges.has(edgeKey)) {
-			violations.push({
-				checkId: 'core-layering',
-				message: `Duplicate allowlist entry for ${edgeKey}.`,
-				relativePath: coreLayeringAllowlistPath,
-				line: index + 1,
-				text: edgeKey,
-			});
-			continue;
-		}
-
-		allowedEdges.set(edgeKey, { entry: value, line: index + 1 });
-	}
+	const allowlist = await readEdgeAllowlist(repositoryRoot, coreLayeringAllowlistPath, 'core-layering');
+	violations.push(...allowlist.violations);
+	const allowedEdges = allowlist.edges;
 
 	for (const [edgeKey, edge] of upwardEdges) {
 		if (allowedEdges.has(edgeKey)) {
@@ -556,6 +583,312 @@ export async function checkNativeLoadableExports(repositoryRoot = rootDir): Prom
 	return violations;
 }
 
+const serveEntriesPath = 'scripts/serve-entries.json';
+const serveForbiddenPackagesPath = 'packages/core/src/build/build-only-packages.json';
+const serveClosureAllowlistPath = 'scripts/serve-closure-allowlist.json';
+
+/**
+ * Where a production start begins loading code, and the files only build or dev code may load.
+ *
+ * @remarks
+ * `roots` are workspace package specifiers, resolved through each package's `exports`. `build` and `dev` are
+ * repository-relative globs. `allowlistClosed` ends the burn-down of `scripts/serve-closure-allowlist.json`: once it
+ * is `true`, every entry there fails, so an edge is fixed instead of listed.
+ */
+type ServeEntries = {
+	roots: string[];
+	build: string[];
+	dev: string[];
+	allowlistClosed?: boolean;
+};
+
+/** How a walked file was reached: the file that imports it, the line of that import, and the serve entry. */
+type ServeReach = {
+	root: string;
+	parent?: string;
+	line: number;
+};
+
+/** An import that leaves serve code, found while walking a serve closure. */
+type ServeBoundaryEdge = {
+	from: string;
+	to: string;
+	line: number;
+	message: string;
+	chain: string;
+};
+
+const runtimeModuleExtensions = new Set([...sourceExtensions, '.mjs', '.cjs']);
+
+const serveResolutionOptions: ts.CompilerOptions = {
+	allowImportingTsExtensions: true,
+	module: ts.ModuleKind.ESNext,
+	moduleResolution: ts.ModuleResolutionKind.Bundler,
+};
+
+function isStringArray(value: unknown): value is string[] {
+	return Array.isArray(value) && value.every((entry) => typeof entry === 'string');
+}
+
+function isServeEntries(value: unknown): value is ServeEntries {
+	return (
+		isRecord(value) &&
+		isStringArray(value.roots) &&
+		isStringArray(value.build) &&
+		isStringArray(value.dev) &&
+		(value.allowlistClosed === undefined || typeof value.allowlistClosed === 'boolean')
+	);
+}
+
+/**
+ * Returns the specifier of a module a node loads when it runs.
+ *
+ * @remarks
+ * `import.meta.resolve()` and `require.resolve()` locate a file without loading it, so they are not edges here,
+ * while a literal `import()` or `require()` is: a whole-package copy follows it as it follows a static import. An
+ * `import()` of a computed specifier, such as `import(import.meta.resolve(name))`, has no literal to follow, so
+ * only the start-closure e2e sees what it loads.
+ */
+function loadedModuleSpecifier(node: ts.Node): string | undefined {
+	if (ts.isCallExpression(node) && (isImportMetaResolve(node.expression) || isRequireResolve(node.expression))) {
+		return undefined;
+	}
+	return valueImportModuleReference(node)?.specifier;
+}
+
+function isBareSpecifier(specifier: string): boolean {
+	return !/^[./#]/u.test(specifier) && !/^[a-z][a-z0-9+.-]*:/iu.test(specifier);
+}
+
+function packageNameOf(specifier: string): string {
+	const segments = specifier.split('/');
+	return specifier.startsWith('@') ? segments.slice(0, 2).join('/') : segments[0]!;
+}
+
+/** Reports each boundary edge the allowlist does not track, and each entry that names no edge any more. */
+function untrackedServeEdges(boundaryEdges: Map<string, ServeBoundaryEdge>, allowlist: EdgeAllowlist): Violation[] {
+	const violations: Violation[] = [];
+	for (const [edgeKey, edge] of boundaryEdges) {
+		if (allowlist.edges.has(edgeKey)) continue;
+		violations.push({
+			checkId: 'serve-closure',
+			message: edge.message,
+			relativePath: edge.from,
+			line: edge.line,
+			text: edge.chain,
+		});
+	}
+	for (const [edgeKey, allowed] of allowlist.edges) {
+		if (!boundaryEdges.has(edgeKey)) {
+			violations.push({
+				checkId: 'serve-closure',
+				message: `This edge no longer exists; remove the stale entry tracked by ${allowed.entry.issue}.`,
+				relativePath: serveClosureAllowlistPath,
+				line: allowed.line,
+				text: edgeKey,
+			});
+		}
+	}
+	return violations;
+}
+
+/**
+ * Walks every module a production start can load from the serve entries and reports each import that reaches a
+ * build-only package or a build or dev file.
+ *
+ * @remarks
+ * The walk follows workspace sources only, and skips an import that does not resolve to one. A third-party package ends the walk at its name, so a package that is not
+ * forbidden but loads one that is goes unseen here; the start-closure e2e catches that at run time. The walk stops
+ * at every violating target, so an allowlist entry names the import that crosses the boundary, and a reached file
+ * keeps the shortest chain from any serve entry.
+ */
+async function walkServeClosure(
+	repositoryRoot: string,
+	rootsOverride?: string[],
+): Promise<{ violations: Violation[]; boundaryEdges?: Map<string, ServeBoundaryEdge>; allowlistClosed?: boolean }> {
+	const violations: Violation[] = [];
+	const entries: unknown = JSON.parse(await readFile(path.join(repositoryRoot, serveEntriesPath), 'utf8'));
+	const forbidden: unknown = JSON.parse(
+		await readFile(path.join(repositoryRoot, serveForbiddenPackagesPath), 'utf8'),
+	);
+	if (!isServeEntries(entries) || !isStringArray(forbidden)) {
+		violations.push({
+			checkId: 'serve-closure',
+			message: `${serveEntriesPath} needs string arrays roots, build and dev and an optional boolean allowlistClosed, and ${serveForbiddenPackagesPath} a string array.`,
+			relativePath: serveEntriesPath,
+			line: 1,
+			text: '',
+		});
+		return { violations };
+	}
+
+	const workspacePackages = new Map<string, string>();
+	for (const manifestPath of await listPackageManifests(path.join(repositoryRoot, 'packages'))) {
+		const manifest: unknown = JSON.parse(await readFile(manifestPath, 'utf8'));
+		if (isRecord(manifest) && typeof manifest.name === 'string') {
+			workspacePackages.set(manifest.name, path.dirname(manifestPath));
+		}
+	}
+
+	const resolutionCache = ts.createModuleResolutionCache(
+		repositoryRoot,
+		(fileName) => fileName,
+		serveResolutionOptions,
+	);
+	const resolveFile = (specifier: string, containingFile: string): string | undefined => {
+		const resolved = ts.resolveModuleName(
+			specifier,
+			containingFile,
+			serveResolutionOptions,
+			ts.sys,
+			resolutionCache,
+		).resolvedModule?.resolvedFileName;
+		if (!resolved) return undefined;
+		const runtimeFile = resolved.replace(/\.d\.([cm]?)ts$/u, '.$1js');
+		return runtimeFile === resolved || ts.sys.fileExists(runtimeFile) ? path.resolve(runtimeFile) : undefined;
+	};
+	const resolveWorkspace = (specifier: string): string | undefined => {
+		const packageDir = workspacePackages.get(packageNameOf(specifier));
+		return packageDir ? resolveFile(specifier, path.join(packageDir, '__serve-closure__.ts')) : undefined;
+	};
+	const relative = (filePath: string) => path.relative(repositoryRoot, filePath).replaceAll(path.sep, '/');
+	const sideOf = (relativePath: string): 'build' | 'dev' | undefined => {
+		if (entries.build.some((glob) => path.posix.matchesGlob(relativePath, glob))) return 'build';
+		if (entries.dev.some((glob) => path.posix.matchesGlob(relativePath, glob))) return 'dev';
+		return undefined;
+	};
+	const reached = new Map<string, ServeReach>();
+	const chainTo = (from: string, line: number, to: string): string => {
+		const hops = [`${from}:${line}`];
+		let reach = reached.get(from)!;
+		while (reach.parent) {
+			hops.unshift(`${reach.parent}:${reach.line}`);
+			reach = reached.get(reach.parent)!;
+		}
+		return [reach.root, ...hops, to].join(' -> ');
+	};
+
+	const queue: string[] = [];
+	for (const root of rootsOverride ?? entries.roots) {
+		const rootFile = root.startsWith('packages/')
+			? ts.sys.fileExists(path.join(repositoryRoot, root))
+				? path.join(repositoryRoot, root)
+				: undefined
+			: resolveWorkspace(root);
+		if (!rootFile) {
+			violations.push({
+				checkId: 'serve-closure',
+				message: `The serve entry ${root} does not resolve to a workspace source file.`,
+				relativePath: serveEntriesPath,
+				line: 1,
+				text: root,
+			});
+			continue;
+		}
+		const rootPath = relative(rootFile);
+		const rootSide = sideOf(rootPath);
+		if (rootSide) {
+			violations.push({
+				checkId: 'serve-closure',
+				message: `The serve entry ${root} resolves to the ${rootSide} file ${rootPath}.`,
+				relativePath: serveEntriesPath,
+				line: 1,
+				text: root,
+			});
+		} else if (!reached.has(rootPath)) {
+			reached.set(rootPath, { root, line: 0 });
+			queue.push(rootPath);
+		}
+	}
+
+	const boundaryEdges = new Map<string, ServeBoundaryEdge>();
+	for (let index = 0; index < queue.length; index += 1) {
+		const from = queue[index]!;
+		const filePath = path.join(repositoryRoot, from);
+		if (!runtimeModuleExtensions.has(path.extname(filePath))) continue;
+		const sourceFile = ts.createSourceFile(
+			filePath,
+			await readFile(filePath, 'utf8'),
+			ts.ScriptTarget.Latest,
+			true,
+		);
+		const visit = (node: ts.Node): void => {
+			const specifier = loadedModuleSpecifier(node);
+			if (specifier && !specifier.startsWith('node:')) {
+				const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+				const bare = isBareSpecifier(specifier);
+				const packageName = bare ? packageNameOf(specifier) : undefined;
+				const recordEdge = (to: string, message: string) => {
+					const edgeKey = `${from} -> ${to}`;
+					if (!boundaryEdges.has(edgeKey)) {
+						boundaryEdges.set(edgeKey, { from, to, line, message, chain: chainTo(from, line, to) });
+					}
+				};
+				if (packageName && forbidden.some((pattern) => path.posix.matchesGlob(packageName, pattern))) {
+					recordEdge(
+						packageName,
+						`Serve code reaches the build-only package "${packageName}": serve imports no build or dev code, statically or dynamically.`,
+					);
+				} else if (!packageName || workspacePackages.has(packageName)) {
+					const target = packageName ? resolveWorkspace(specifier) : resolveFile(specifier, filePath);
+					if (target) {
+						const to = relative(target);
+						const side = sideOf(to);
+						if (side) {
+							recordEdge(
+								to,
+								`Serve code reaches the ${side} file ${to}: serve imports no build or dev code, statically or dynamically.`,
+							);
+						} else if (!reached.has(to)) {
+							reached.set(to, { root: reached.get(from)!.root, parent: from, line });
+							queue.push(to);
+						}
+					}
+				}
+			}
+
+			ts.forEachChild(node, visit);
+		};
+		visit(sourceFile);
+	}
+
+	return { violations, boundaryEdges, allowlistClosed: entries.allowlistClosed };
+}
+
+/**
+ * Lists every chain by which `roots` reach a build-only package or a build or dev file, ignoring the allowlist.
+ *
+ * @remarks
+ * A root is a workspace package specifier or a repository-relative file under `packages/`. Tests use it to pin a
+ * serve entry, or one module, as clean, so a root that does not resolve, or that is itself a build or dev file,
+ * throws instead of walking nothing.
+ */
+export async function findServeClosureCrossings(roots: string[], repositoryRoot = rootDir): Promise<string[]> {
+	const { violations, boundaryEdges } = await walkServeClosure(repositoryRoot, roots);
+	if (violations.length > 0) throw new Error(violations.map(({ message }) => message).join('\n'));
+	return [...(boundaryEdges?.values() ?? [])].map(({ chain }) => chain);
+}
+
+export async function checkServeClosure(repositoryRoot = rootDir): Promise<Violation[]> {
+	const { violations, boundaryEdges, allowlistClosed } = await walkServeClosure(repositoryRoot);
+	if (!boundaryEdges) return violations;
+	const allowlist = await readEdgeAllowlist(repositoryRoot, serveClosureAllowlistPath, 'serve-closure');
+	if (allowlistClosed) {
+		for (const [edgeKey, allowed] of allowlist.edges) {
+			violations.push({
+				checkId: 'serve-closure',
+				message: `The serve-closure allowlist is closed: fix the edge instead of listing it.`,
+				relativePath: serveClosureAllowlistPath,
+				line: allowed.line,
+				text: edgeKey,
+			});
+		}
+		allowlist.edges.clear();
+	}
+	violations.push(...allowlist.violations, ...untrackedServeEdges(boundaryEdges, allowlist));
+	return violations;
+}
+
 /**
  * Portability checks that enforce the current runtime-neutral authoring policy.
  */
@@ -623,6 +956,7 @@ async function main(): Promise<void> {
 	violations.push(...(await checkCoreLayering()));
 	violations.push(...(await checkCoreTypesLeaf()));
 	violations.push(...(await checkNativeLoadableExports()));
+	violations.push(...(await checkServeClosure()));
 
 	if (violations.length === 0) {
 		console.log('Portability checks passed');

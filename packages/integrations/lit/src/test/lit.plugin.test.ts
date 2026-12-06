@@ -4,14 +4,15 @@ import { path } from '@ecopages/file-system/path';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '@ecopages/core/create-app';
 import { requireAppRuntime } from '@ecopages/core/integration';
+import { requireBuildRuntime } from '@ecopages/core/integration/build';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
-import type { StaticExportContext } from '@ecopages/core/integration';
+import type { StaticExportContext } from '@ecopages/core/integration/build';
 import {
 	CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES,
 	CustomElementScriptPreloader,
 	type CustomElementScriptPreloadScopeState,
 } from '@ecopages/core/integration';
-import { AssetProcessingService } from '@ecopages/core/integration';
+import { AssetProcessingService } from '@ecopages/core/integration/build';
 import { ensureLitDomShim } from '../dom-shim.ts';
 import { LitPlugin } from '../lit.plugin.ts';
 import { LitRenderer } from '../lit-renderer.ts';
@@ -41,7 +42,7 @@ describe('LitPlugin', () => {
 
 	it('loads hydrate support as a module of the app browser graph that browser-router swaps keep', () => {
 		const plugin = new LitPlugin();
-		const [dependency] = plugin.getDependencies();
+		const [dependency] = plugin.getIntegrationDependencies();
 
 		expect(dependency).toMatchObject({
 			kind: 'script',
@@ -57,24 +58,21 @@ describe('LitPlugin', () => {
 			throw new Error('Expected Lit hydrate support to be a file script');
 		}
 		expect(dependency.filepath).toBe(path.fromFileUrl(import.meta.resolve('@ecopages/lit/hydrate-support')));
-		expect(fs.readFileSync(dependency.filepath, 'utf8')).toContain(
+		expect(fs.readFileSync(dependency.filepath!, 'utf8')).toContain(
 			"import '@lit-labs/ssr-client/lit-element-hydrate-support.js';",
 		);
 	});
 
-	it('initializes its configured renderer class', async () => {
-		class CustomLitRenderer extends LitRenderer {}
-
+	it('renders with the Lit renderer of its serve half, and starts no render worker in setup', async () => {
 		const plugin = new LitPlugin();
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: '/app', srcDir: 'src', integrations: [plugin] });
-		plugin.renderer = CustomLitRenderer;
 		vi.spyOn(AssetProcessingService.prototype, 'processDependencies').mockResolvedValue([]);
 		const ensureWorker = vi.spyOn(LitStaticRenderSession.prototype, 'ensureWorker').mockResolvedValue();
 		await plugin.setup({ appConfig, runtime: requireAppRuntime(appConfig) });
 
 		const renderer = plugin.getRenderer();
 
-		expect(renderer).toBeInstanceOf(CustomLitRenderer);
+		expect(renderer).toBeInstanceOf(LitRenderer);
 		expect(ensureWorker).not.toHaveBeenCalled();
 	});
 
@@ -128,13 +126,26 @@ describe('LitPlugin staticExport', () => {
 			configModulePath: '/app/eco.config.ts',
 			runtimeOrigin: context.baseUrl,
 			directories: { distDir: path.resolve('/app/dist'), workDir: path.resolve('/app/.eco') },
+			sourceKeyPackages: {},
 		});
 		expect(dispose).not.toHaveBeenCalled();
 
 		await release();
 
 		expect(dispose).toHaveBeenCalledTimes(1);
-		expect(plugin['renderSession']).toBeNull();
+		expect(plugin['session'].current).toBeNull();
+	});
+
+	it('hands its worker the package folders the build keyed, so the worker resolves their keys', async () => {
+		const { plugin, context, ensureWorker } = await createStaticExportFixture();
+		const runtime = requireAppRuntime(context.appConfig);
+		runtime.sourceKeys.adoptPackageFolders({ '@acme/ui@1.0.0': '/workspace/packages/ui' });
+
+		await plugin.staticExport(context);
+
+		expect(ensureWorker).toHaveBeenCalledWith(
+			expect.objectContaining({ sourceKeyPackages: { '@acme/ui@1.0.0': '/workspace/packages/ui' } }),
+		);
 	});
 
 	it('requires a config path when starting the export worker', async () => {
@@ -161,8 +172,7 @@ describe('LitPlugin watch restart script-change invalidation', () => {
 		const componentFile = path.join(srcDir, 'counter.lit.tsx');
 		fs.writeFileSync(scriptPath, "console.log('counter v1');\n", 'utf8');
 
-		const previousArgv = [...process.argv];
-		process.argv = [...previousArgv.filter((arg) => arg !== '--build' && arg !== '--preview'), '--dev'];
+		vi.stubEnv('ECOPAGES_MODE', 'dev');
 
 		const ensureWorker = vi.spyOn(LitStaticRenderSession.prototype, 'ensureWorker').mockResolvedValue();
 		vi.spyOn(LitStaticRenderSession.prototype, 'dispose').mockResolvedValue();
@@ -189,7 +199,8 @@ describe('LitPlugin watch restart script-change invalidation', () => {
 			integrationName: plugin.name,
 			integrations: appConfig.integrations,
 			logLabel: 'lit',
-			resolveDependencyPath: (componentDir, sourcePath) => path.join(componentDir, sourcePath),
+			resolveScriptKey: (file, src) =>
+				requireAppRuntime(appConfig).sourceKeys.key(path.join(path.dirname(file), src)),
 			importServerModule,
 		});
 		const component = Object.assign(() => null, {
@@ -219,16 +230,16 @@ describe('LitPlugin watch restart script-change invalidation', () => {
 		try {
 			await app.start();
 			expect(ensureWorker).not.toHaveBeenCalled();
-			const firstHmr = requireAppRuntime(appConfig).hmr;
+			const firstHmr = requireBuildRuntime(appConfig).hmr;
 			expect(firstHmr).not.toBeNull();
 			await firstHmr!.registerScriptEntrypoint(scriptPath);
 
 			await app.stop();
-			expect(requireAppRuntime(appConfig).hmr).toBeNull();
+			expect(requireBuildRuntime(appConfig).hmr).toBeNull();
 
 			await app.start();
 			expect(ensureWorker).not.toHaveBeenCalled();
-			const secondHmr = requireAppRuntime(appConfig).hmr;
+			const secondHmr = requireBuildRuntime(appConfig).hmr;
 			expect(secondHmr).not.toBeNull();
 			expect(secondHmr).not.toBe(firstHmr);
 			await secondHmr!.registerScriptEntrypoint(scriptPath);
@@ -245,7 +256,7 @@ describe('LitPlugin watch restart script-change invalidation', () => {
 			expect(preloadInvalidationSpy).toHaveBeenCalledTimes(1);
 			expect(preloadInvalidationSpy).toHaveBeenCalledWith(
 				requireAppRuntime(appConfig).customElementSsrPreloadScopes,
-				scriptPath,
+				requireAppRuntime(appConfig).sourceKeys.key(scriptPath),
 				CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES.lit,
 			);
 
@@ -253,7 +264,6 @@ describe('LitPlugin watch restart script-change invalidation', () => {
 			expect(importServerModule).toHaveBeenCalledTimes(2);
 		} finally {
 			await app.stop();
-			process.argv = previousArgv;
 			vi.restoreAllMocks();
 			fs.rmSync(rootDir, { recursive: true, force: true });
 		}

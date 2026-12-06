@@ -210,12 +210,17 @@ export interface BuildOptions {
 	 */
 	serverGraph?: import('../rolldown/server-graph-plugins.ts').ServerGraphBuildOptions;
 	/**
-	 * Gives each installed package with at least `minSize` bytes of source in the build a chunk of its own, named
-	 * `vendor-<package>-[hash]`. Browser builds with code splitting only; off when unset.
+	 * Enables package grouping for the production app-wide browser build. Also checks that each published
+	 * Ecopages package in that browser graph comes from one package root.
 	 *
 	 * @remarks
-	 * A package's chunk holds that package's modules and their own dependencies, so its name and bytes do not change when app code does. A
-	 * smaller package stays with whatever shares it, as the bundler would place it.
+	 * With code splitting, each published Ecopages package gets a `vendor-ecopages-<name>-[hash].js` chunk for
+	 * its non-entry native JavaScript and TypeScript modules, with no minimum size. A Page that imports any of
+	 * those modules evaluates all the captured modules of that package. Keep their top-level work to defining
+	 * functions, classes and state.
+	 *
+	 * Other installed package modules use the `vendor-<package>-[hash].js` grouping when the package reaches
+	 * `minSize` source bytes. Development vendor builds leave this option unset.
 	 */
 	packageChunks?: { minSize: number };
 }

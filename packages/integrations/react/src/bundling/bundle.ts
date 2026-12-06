@@ -1,8 +1,9 @@
 /**
- * Bundle configuration service for React integration.
+ * The build half of React's bundle profiles: the plugins a React Page or island module is bundled with.
  *
- * Encapsulates all build plugin creation and bundle options
- * for client-side React component builds.
+ * @remarks
+ * Only the build imports it. The renderer names a profile ({@link REACT_PAGE_PROFILE}, {@link REACT_ISLAND_PROFILE})
+ * and the React plugin maps it to these plugins when core bundles the module.
  *
  * @module
  */
@@ -14,13 +15,11 @@ import {
 	createReactModuleSource,
 } from '../client-graph/boundary-plugin.ts';
 import { createForeignModuleReader } from '../client-graph/foreign-module.ts';
-import {
-	findIntegrationForFile,
-	findJsxExtensionOwner,
-	getHostScopedJsxOwnershipPlugins,
-	isProductionRuntime,
-} from '@ecopages/core/build';
-import type { EcoBuildPlugin, IntegrationRuntimeContext } from '@ecopages/core/integration';
+import { findJsxExtensionOwner, getHostScopedJsxOwnershipPlugins } from '@ecopages/core/build';
+import { findIntegrationForFile, type SourceKeys } from '@ecopages/core/serve';
+import { locateFileAssetSource, type BundleProfile, type IntegrationRuntimeContext } from '@ecopages/core/integration';
+import { type EcoBuildPlugin } from '@ecopages/core/integration/build';
+import { REACT_ISLAND_PROFILE, REACT_PAGE_PROFILE, type ReactBundleProfileInput } from '../plugin/react.constants.ts';
 
 /**
  * Configuration for the BundleService.
@@ -28,12 +27,14 @@ import type { EcoBuildPlugin, IntegrationRuntimeContext } from '@ecopages/core/i
 export interface BundleServiceConfig {
 	rootDir: string;
 	appConfig: IntegrationRuntimeContext['appConfig'];
+	/** Locates the entries a profile names by source key. */
+	sourceKeys: SourceKeys;
 	hostIntegrationName: string;
 	getMdxLoaderPlugin?: () => EcoBuildPlugin;
 }
 
 /**
- * Manages bundle configuration and plugin creation for React page/component builds.
+ * Creates the build plugins of React's bundle profiles.
  */
 export class BundleService {
 	private readonly config: BundleServiceConfig;
@@ -79,40 +80,22 @@ export class BundleService {
 	}
 
 	/**
-	 * Creates bundle options for a page or component entry.
+	 * The plugins of a React Page or island profile: the foreign JSX override, the client-graph boundary of its
+	 * entries, the foreign boundary and, with MDX enabled, the MDX loader.
 	 *
-	 * @remarks
-	 * React, React DOM and the router are ordinary packages of the build, so the bundler resolves and shares them
-	 * like any other import.
-	 *
-	 * @param componentName - Generated unique component name for output naming
-	 * @returns Bundle options object for the build adapter
+	 * @throws When the profile is not one of React's.
 	 */
-	async createBundleOptions(
-		componentName: string,
-		entrypointFile?: string,
-		groupedEntrypointFiles?: readonly string[],
-	): Promise<Record<string, unknown>> {
-		return {
-			mainFields: ['module', 'browser', 'main'],
-			naming: `${componentName}.[ext]`,
-			...(isProductionRuntime() && {
-				minify: true,
-				treeshaking: true,
-			}),
-			plugins: this.createClientBuildPlugins({ entrypointFile, groupedEntrypointFiles }),
-		};
-	}
-
-	private createClientBuildPlugins(options: {
-		entrypointFile?: string;
-		groupedEntrypointFiles?: readonly string[];
-	}): EcoBuildPlugin[] {
+	createProfilePlugins(profile: BundleProfile): EcoBuildPlugin[] {
+		if (profile.id !== REACT_PAGE_PROFILE && profile.id !== REACT_ISLAND_PROFILE) {
+			throw new Error(`[ReactPlugin] Unknown bundle profile "${profile.id}".`);
+		}
+		const { entrypoint, groupedEntrypoints } = profile.input as ReactBundleProfileInput;
+		const locate = (sourceKey: string) => locateFileAssetSource(this.config.sourceKeys, sourceKey);
 		const graphBoundaryPlugin = createClientGraphBoundaryPlugin({
 			projectRoot: this.config.appConfig?.absolutePaths?.projectDir ?? this.config.rootDir,
 			absWorkingDir: this.config.rootDir,
-			entrypointFile: options.entrypointFile,
-			groupedEntrypointFiles: options.groupedEntrypointFiles,
+			entrypoint: locate(entrypoint),
+			groupedEntrypoints: groupedEntrypoints?.map(locate),
 		});
 
 		const mdxPlugin = this.getMdxLoaderPlugin();

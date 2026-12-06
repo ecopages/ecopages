@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict';
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
-import { ServerStaticBuilder, type ServeOptions, type ServerStaticBuilderLogger } from './server-static-builder';
+import {
+	prepareExportDirectory,
+	ServerStaticBuilder,
+	type ServeOptions,
+	type ServerStaticBuilderLogger,
+} from './server-static-builder';
+import { fileSystem } from '@ecopages/file-system';
 import { resolveEntryFile, DEFAULT_ENTRY_FILE, ENTRY_FILE_ENV } from '../../../utils/resolve-entry-file';
 import type { BuildAdapter, BuildResult } from '../../../build/build-adapter';
 import { createAppBuildManifest } from '../../../build/contracts/build-manifest.ts';
 import { BuildQueue } from '../../../build/runtime/build-queue.ts';
 import { requireAppRuntime } from '../../../utils/app-runtime.ts';
-import { ProcessedAssetLedger } from '../../../assets/asset-processing-service/processed-asset-ledger.ts';
-import { createHtmlPageModuleScriptState } from '../../../html-pages/html-page-module-scripts.ts';
+import { createHtmlPageModuleScriptState } from '../../../html-pages/html-page-module-script-state.ts';
 import type { AppRuntime } from '../../../config/assembly/app-runtime.ts';
 import type { EcoPagesAppConfig } from '../../../config/internal-types';
 import type { StaticSiteGenerator } from '../../../static-site-generator/static-site-generator';
@@ -21,6 +26,7 @@ import { createBuildSuccess } from '../../../__fixtures__/build/build-result.ts'
 import { defineGet } from '../http/define-api-handler.ts';
 import { emitProductionServerModules, type ServerGraphEntry } from '../../../build/cache/pages-unified-graph-build.ts';
 import { getServerBundleOutputPaths } from '../../../build/server-bundle-deploy-manifest.ts';
+import { createSourceKeysRuntime } from '../../../__fixtures__/runtime/source-keys-runtime.ts';
 
 vi.mock('../../../build/cache/pages-unified-graph-build.ts', async (importOriginal) => ({
 	...(await importOriginal<typeof import('../../../build/cache/pages-unified-graph-build.ts')>()),
@@ -71,6 +77,7 @@ function createMockDependencies() {
 		srcDir: 'src',
 		publicDir: 'public',
 		distDir: 'dist',
+		build: { standalone: false },
 		integrations: [mockIntegration],
 		processors: new Map([['image-processor', mockProcessor]]),
 		loaders: new Map(),
@@ -96,7 +103,7 @@ function createMockDependencies() {
 		hmr: null,
 		runtimeAssetsPrepared: false,
 		integrationActivations: new Map(),
-		processedAssets: new ProcessedAssetLedger('/test'),
+		...createSourceKeysRuntime('/test'),
 		htmlPageModuleScripts: createHtmlPageModuleScriptState(),
 	} as unknown as AppRuntime;
 
@@ -245,29 +252,6 @@ describe('ServerStaticBuilder', () => {
 			},
 		};
 	}
-
-	describe('constructor', () => {
-		it('uses the rebound listening port for later builds', async () => {
-			const { AppConfig, StaticSiteGenerator, ServeOptions, Router, RouteRendererFactory, logger, calls } =
-				createMockDependencies();
-			const builder = new ServerStaticBuilder({
-				appConfig: AppConfig,
-				runtime: AppConfig.appRuntime!,
-				staticSiteGenerator: StaticSiteGenerator,
-				serveOptions: ServeOptions,
-				logger,
-			});
-
-			builder.setRuntimeBinding({ port: 3001, runtimeOrigin: 'http://localhost:3001' });
-			await builder.build(undefined, {
-				router: Router,
-				routeRendererFactory: RouteRendererFactory,
-				importServerModule,
-			});
-
-			expect(calls.staticSiteGeneratorRun[0]).toMatchObject({ baseUrl: 'http://localhost:3001' });
-		});
-	});
 
 	describe('build', () => {
 		it('re-runs refreshRuntimeAssets even if adapter init already prepared runtime assets', async () => {
@@ -891,9 +875,38 @@ describe('ServerStaticBuilder', () => {
 				});
 
 				assert.equal(buildCalls.length, 1);
-				assert.equal(buildCalls[0]?.configPath, appConfig.absolutePaths.config);
+				assert.equal(buildCalls[0]?.sourceConfig, appConfig.absolutePaths.config);
+				assert.equal(buildCalls[0]?.serveConfig, true);
 				assert.ok(fs.existsSync(path.join(distDir, 'server', 'manifest.json')));
 			});
 		});
+	});
+});
+
+describe('prepareExportDirectory', () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it('names the file a running server locks, and the fix, when it cannot empty the output folder', () => {
+		const rootDir = path.resolve('/app');
+		const locked = path.join(rootDir, 'dist/server/node_modules/@img/sharp-win32-x64/lib/sharp.node');
+		const busy = Object.assign(new Error(`EBUSY: resource busy or locked, unlink '${locked}'`), {
+			code: 'EBUSY',
+			path: locked,
+		});
+		vi.spyOn(fileSystem, 'ensureDir').mockImplementation(() => {
+			throw busy;
+		});
+
+		expect(() =>
+			prepareExportDirectory({
+				rootDir,
+				distDir: 'dist',
+				absolutePaths: { distDir: path.join(rootDir, 'dist/client') },
+			} as EcoPagesAppConfig),
+		).toThrow(
+			`Cannot empty ${path.join(rootDir, 'dist')}: ${locked} is in use or read-only. On Windows, a running ecopages start of this build holds its native addons open: stop the server, then build again.`,
+		);
 	});
 });

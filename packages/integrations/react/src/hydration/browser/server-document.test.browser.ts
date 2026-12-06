@@ -1,3 +1,4 @@
+import { clearPageState, getPageState, setPageState } from './page-runtime.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	cacheNavigationHtml,
@@ -138,17 +139,16 @@ describe('refetchServerRender', () => {
 	});
 
 	it('publishes the refetched document as the server HTML of the page, for its Foreign Subtrees', async () => {
-		const pageWindow = window as Window & { __ECO_PAGES__?: { page?: { document?: Document } } };
-		pageWindow.__ECO_PAGES__ = { page: {} };
+		setPageState({ module: '/page.js', props: {} });
 		vi.spyOn(window, 'fetch').mockResolvedValue(htmlResponse(page('<title>Published</title>')));
 
 		try {
 			const outcome = await refetchServerRender();
 
 			expect(outcome).toMatchObject({ status: 'applied' });
-			expect(pageWindow.__ECO_PAGES__.page?.document?.title).toBe('Published');
+			expect(getPageState()?.document?.title).toBe('Published');
 		} finally {
-			delete pageWindow.__ECO_PAGES__;
+			clearPageState();
 		}
 	});
 
@@ -170,7 +170,7 @@ describe('refetchServerRender', () => {
 
 			window.history.replaceState(null, '', initialUrl);
 			receiveBatch();
-			const navigation = getEcoNavigationRuntime(window);
+			const navigation = getEcoNavigationRuntime();
 			const leaving = refetchServerRender();
 			await vi.waitFor(() => expect(responses).toHaveLength(2));
 			const transaction = navigation.beginNavigationTransaction();
@@ -185,7 +185,7 @@ describe('refetchServerRender', () => {
 	});
 
 	it('keeps a head element the navigation owner persists under its own attribute', async () => {
-		const navigation = getEcoNavigationRuntime(window);
+		const navigation = getEcoNavigationRuntime();
 		const unregister = navigation.register({ owner: 'browser-router', persistAttribute: 'data-keep' });
 		navigation.claimOwnership('browser-router');
 		document.head.innerHTML = '<meta name="kept" content="1" data-keep>';

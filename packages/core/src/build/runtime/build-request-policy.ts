@@ -1,4 +1,4 @@
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { requireBuildRuntime } from '../../utils/app-runtime.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type { EcoBuildPlugin } from '../contracts/build-types.ts';
 import type { BuildEnvironment, BuildOptions, BuildStylesheets } from '../contracts/build-contracts.ts';
@@ -6,7 +6,10 @@ import { appliesToBuildEnvironment } from '../contracts/build-manifest.ts';
 import { createAliasResolverPlugin } from '../../plugins/alias-resolver-plugin.ts';
 import { resolveBuildEnvironmentOptions } from './build-environment-options.ts';
 import { getJsxOwnershipPlugins } from '../browser/jsx-ownership-plugins.ts';
-import { createEcoComponentMetaPlugin } from '../../plugins/eco-component-meta-plugin.ts';
+import {
+	createEcoComponentMetaPlugin,
+	type EcoComponentDirPluginOptions,
+} from '../../plugins/eco-component-meta-plugin.ts';
 import { getStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
 import { isProductionRuntime } from '../../env.ts';
 import { appLogger } from '../../global/app-logger.ts';
@@ -29,7 +32,7 @@ export function resolveAppBuildPlugins(appConfig: EcoPagesAppConfig, environment
 	const projectDir = appConfig.absolutePaths?.projectDir;
 	return [
 		...(projectDir ? [createAliasResolverPlugin(projectDir)] : []),
-		...requireAppRuntime(appConfig).buildManifest[environment],
+		...requireBuildRuntime(appConfig).buildManifest[environment],
 		...getJsxOwnershipPlugins(appConfig),
 	];
 }
@@ -82,13 +85,14 @@ export function resolveBuildPluginOrder(
 		callerPlugins?: EcoBuildPlugin[];
 		excludeAppBuildPlugins?: readonly string[];
 		coreTransforms?: readonly EcoBuildPlugin[];
+		readSource?: EcoComponentDirPluginOptions['readSource'];
 	},
 ): EcoBuildPlugin[] {
 	const excluded = new Set(options.excludeAppBuildPlugins);
 	const appPlugins = resolveAppBuildPlugins(appConfig, environment).filter((plugin) => !excluded.has(plugin.name));
 	const plugins = mergeCallerBuildPlugins(appPlugins, options.callerPlugins, environment);
 	const coreTransforms = [
-		createEcoComponentMetaPlugin({ config: appConfig, environment }),
+		createEcoComponentMetaPlugin({ config: appConfig, environment, readSource: options.readSource }),
 		...(options.coreTransforms ?? []),
 	];
 
@@ -126,7 +130,7 @@ function resolveBuildStylesheets(appConfig: EcoPagesAppConfig): BuildStylesheets
 				if (!keepsLastGoodOutput(appConfig)) throw error;
 				reportAssetFailure(appConfig, 'stylesheet', file, error);
 				return (
-					requireAppRuntime(appConfig).developmentStylesheets?.lastGoodModule(file) ?? {
+					requireBuildRuntime(appConfig).developmentStylesheets?.lastGoodModule(file) ?? {
 						code: emptyStylesheetModule(kinds.isCssModule(file)),
 						dependencies: [],
 					}
@@ -149,21 +153,13 @@ function resolveBuildStylesheets(appConfig: EcoPagesAppConfig): BuildStylesheets
 
 export type ServerBuildRequestInput = Partial<BuildOptions> & {
 	entrypoints: BuildOptions['entrypoints'];
-	/**
-	 * The config module, whose `import.meta` names its source file in production too.
-	 *
-	 * @remarks
-	 * The one exception to the production rule that app code's `import.meta` names its emitted file: the config
-	 * describes the project at its source, so `rootDir: import.meta.dirname` or a stylesheet path built from it must
-	 * name the source folder wherever the emitted config runs, and the server graph runs it to build. The files it
-	 * imports follow the rule, so a file they read at runtime is declared in `serverFiles`.
-	 */
-	configModule?: string;
 };
 
 export type BrowserBuildRequestInput = Partial<BuildOptions> & {
 	entrypoints: BuildOptions['entrypoints'];
 	excludeAppBuildPlugins?: string[];
+	/** How the component identity attribution reads the modules its discovery indexes; defaults to the disk. */
+	readSource?: EcoComponentDirPluginOptions['readSource'];
 };
 
 /**
@@ -171,30 +167,24 @@ export type BrowserBuildRequestInput = Partial<BuildOptions> & {
  *
  * @remarks
  * Environment defaults come from {@link resolveBuildEnvironmentOptions}; the
- * server entry and the emitted config add `reportPackagesOutsideRoot`
- * themselves. Plugins follow {@link resolveBuildPluginOrder}, so server module loading shares browser
+ * server entry adds `reportPackagesOutsideRoot` itself. Plugins follow {@link resolveBuildPluginOrder}, so server module loading shares browser
  * attribution. Every server request
  * also gets {@link createPreserveImportMetaPlugin} for `runtimeOutdir` (or
  * `outdir`) in development, so modules of the dev server graph in `.eco/server-graph/`
  * keep reading files next to their sources. Production emit leaves app code's
  * `import.meta` on its emitted file in `dist/server/`, where `serverFiles` are
- * copied, and only `configModule` keeps naming its source.
+ * copied.
  */
 export function createServerBuildRequest(appConfig: EcoPagesAppConfig, input: ServerBuildRequestInput): BuildOptions {
 	const importMetaDir = input.runtimeOutdir ?? input.outdir;
 	const plugins = resolveBuildPluginOrder(appConfig, 'server', {
 		callerPlugins: input.plugins,
-		coreTransforms: !importMetaDir
-			? []
-			: [
-					createPreserveImportMetaPlugin(
-						importMetaDir,
-						appConfig.rootDir,
-						isProductionRuntime() ? { configModule: input.configModule } : undefined,
-					),
-				],
+		coreTransforms:
+			!importMetaDir || isProductionRuntime()
+				? []
+				: [createPreserveImportMetaPlugin(importMetaDir, appConfig.rootDir)],
 	});
-	const { plugins: _callerPlugins, configModule: _configModule, ...overrides } = input;
+	const { plugins: _callerPlugins, ...overrides } = input;
 
 	return {
 		...resolveBuildEnvironmentOptions('server', appConfig),
@@ -216,10 +206,11 @@ export function createServerBuildRequest(appConfig: EcoPagesAppConfig, input: Se
  * Plugins follow {@link resolveBuildPluginOrder}; `excludeAppBuildPlugins` omits app-owned names.
  */
 export function createBrowserBuildRequest(appConfig: EcoPagesAppConfig, input: BrowserBuildRequestInput): BuildOptions {
-	const { excludeAppBuildPlugins, plugins: callerPlugins, define: callerDefines, ...overrides } = input;
+	const { excludeAppBuildPlugins, plugins: callerPlugins, define: callerDefines, readSource, ...overrides } = input;
 	const plugins = resolveBuildPluginOrder(appConfig, 'browser', {
 		callerPlugins,
 		excludeAppBuildPlugins,
+		readSource,
 	});
 
 	const environmentOptions = resolveBuildEnvironmentOptions('browser', appConfig);

@@ -1,17 +1,9 @@
 /** @jsxImportSource @ecopages/jsx */
 import '@ecopages/radiant/client/install-hydrator';
-import { ECO_NAVIGATION_LIFECYCLE_EVENTS } from '@ecopages/core/client';
-import { ECO_PERSIST_ATTRIBUTE } from '@ecopages/core/client';
+import { ECO_NAVIGATION_LIFECYCLE_EVENTS, ECO_PERSIST_ATTRIBUTE } from '@ecopages/core/client';
+import { subscribeToBuildErrors } from '@ecopages/core/dev-client';
 import { RadiantElement } from '@ecopages/radiant';
-import {
-	BUILD_ERROR_EVENT,
-	BUILD_ERROR_CLEAR_EVENT,
-	BUILD_ERROR_REQUEST_EVENT,
-	type BuildErrorDetail,
-} from '../api/build-error-contract.ts';
 import { customElement } from '@ecopages/radiant/decorators/custom-element';
-import { onUpdated } from '@ecopages/radiant/decorators/on-updated';
-import { ref } from '@ecopages/radiant/decorators/ref';
 import { state } from '@ecopages/radiant/decorators/state';
 import '../apps/a11y-panel.tsx';
 import '../apps/deps-panel.tsx';
@@ -20,6 +12,7 @@ import '../apps/navigation-panel.tsx';
 import '../apps/settings-panel.tsx';
 import type { EcoDevManifest } from '../api/manifest-contract.ts';
 import { updateDevManifestInDocument } from '../api/dev-manifest.ts';
+import type { BuildErrorSnapshot } from '@ecopages/core/dev-client';
 import type { DevToolbarBadge } from '../api/types.ts';
 import { DEV_TOOLBAR_ELEMENT_NAME, DEV_TOOLBAR_PERSIST_KEY } from '../runtime/constants.ts';
 import {
@@ -29,7 +22,6 @@ import {
 } from '../runtime/preferences.ts';
 import { A11yIcon, DepsIcon, IslandsIcon, NavigationIcon, SettingsIcon } from './icons.tsx';
 import { badgesEqual } from './badges.ts';
-import { DevToolbarLegacyAppHost } from './legacy-app-host.ts';
 import { DevToolbarNavigationLoading } from './navigation-loading.ts';
 import { DevToolbarStealthController, type StealthPhase } from './stealth-controller.ts';
 import type { EcoDevToolbarNavigation } from '../apps/navigation-panel.tsx';
@@ -44,8 +36,6 @@ const BUILT_IN_APPS = [
 	{ id: 'settings', label: 'Settings' },
 ] as const;
 
-const RADIANT_APP_IDS = new Set<string>(BUILT_IN_APPS.map((app) => app.id));
-
 @customElement(DEV_TOOLBAR_ELEMENT_NAME)
 export class EcoDevToolbar extends RadiantElement {
 	@state placement: DevToolbarPlacement = readDevToolbarPreferences().placement;
@@ -58,16 +48,9 @@ export class EcoDevToolbar extends RadiantElement {
 	@state loadingApps: Record<string, boolean> = {};
 	@state mountedAppIds: string[] = [];
 	@state buildErrors: string[] = [];
-	/** Optional dock apps from the reference-toolbar internal registry (`window.__ECO_DEV_TOOLBAR_APPS__`). */
-	@state extensionApps: Array<{ id: string; label: string }> = [];
-
-	@ref('legacyPanel') legacyPanel?: HTMLElement;
-
-	private cleanupActiveApp: (() => void) | undefined;
 	private documentListenersWired = false;
 	private unsubscribeNavigationEvents: (() => void) | undefined;
-	private readonly routeListeners = new Set<() => void>();
-	private readonly legacyAppHost = new DevToolbarLegacyAppHost();
+	private unsubscribeBuildErrors: (() => void) | undefined;
 	private readonly stealthController: DevToolbarStealthController;
 	private readonly navigationLoading: DevToolbarNavigationLoading;
 
@@ -120,27 +103,22 @@ export class EcoDevToolbar extends RadiantElement {
 			panelShell.removeAttribute('style');
 		}
 
-		this.legacyAppHost.registerFromWindow();
-		this.extensionApps = this.legacyAppHost.listApps().map((app) => ({ id: app.id, label: app.label }));
 		this.wireDocumentListeners();
 
 		if (this.stealthEnabled) {
 			this.stealthController.setPhase('hidden');
 		}
-		this.handleBuildErrorClear();
-		window.addEventListener(BUILD_ERROR_EVENT, this.handleBuildError);
-		window.addEventListener(BUILD_ERROR_CLEAR_EVENT, this.handleBuildErrorClear);
-		window.dispatchEvent(new Event(BUILD_ERROR_REQUEST_EVENT));
+		this.showBuildErrors([]);
+		this.unsubscribeBuildErrors?.();
+		this.unsubscribeBuildErrors = subscribeToBuildErrors(this.handleBuildErrors);
 	}
 
 	override disconnectedCallback(): void {
-		window.removeEventListener(BUILD_ERROR_EVENT, this.handleBuildError);
-		window.removeEventListener(BUILD_ERROR_CLEAR_EVENT, this.handleBuildErrorClear);
+		this.unsubscribeBuildErrors?.();
+		this.unsubscribeBuildErrors = undefined;
 		this.unwireDocumentListeners();
 		this.stealthController.clearTimers();
 		this.navigationLoading.clear();
-		this.cleanupActiveApp?.();
-		this.cleanupActiveApp = undefined;
 		super.disconnectedCallback();
 	}
 
@@ -167,10 +145,6 @@ export class EcoDevToolbar extends RadiantElement {
 
 		this.navigationLoading.end();
 		this.closePanel();
-
-		for (const listener of this.routeListeners) {
-			listener();
-		}
 
 		this.querySelector<EcoDevToolbarNavigation>('eco-dev-toolbar-navigation')?.refreshSnapshot();
 	}
@@ -221,28 +195,6 @@ export class EcoDevToolbar extends RadiantElement {
 		}
 	}
 
-	@onUpdated('activeAppId')
-	private mountLegacyPanelWhenNeeded(): void {
-		this.cleanupActiveApp?.();
-		this.cleanupActiveApp = undefined;
-
-		if (!this.activeAppId || RADIANT_APP_IDS.has(this.activeAppId) || !this.legacyPanel) {
-			return;
-		}
-
-		const cleanup = this.legacyAppHost.mount(this.activeAppId, this.legacyPanel, {
-			onBadgeChange: (appId, badge) => this.setAppBadge(appId, badge),
-			onRouteListener: (listener) => {
-				this.routeListeners.add(listener);
-				return () => this.routeListeners.delete(listener);
-			},
-		});
-
-		if (cleanup) {
-			this.cleanupActiveApp = cleanup;
-		}
-	}
-
 	private wireDocumentListeners(): void {
 		if (this.documentListenersWired) {
 			return;
@@ -284,20 +236,21 @@ export class EcoDevToolbar extends RadiantElement {
 		this.documentListenersWired = false;
 	}
 
-	private readonly handleBuildError = (event: Event) => {
-		const { message } = (event as CustomEvent<BuildErrorDetail>).detail;
-		if (typeof message !== 'string') return;
-		event.preventDefault();
-		if (!this.buildErrors.includes(message)) this.buildErrors = [...this.buildErrors, message];
-		this.setAppBadge('build-errors', { count: this.buildErrors.length, severity: 'error' });
-		this.openApp('build-errors');
+	private readonly handleBuildErrors = (snapshot: BuildErrorSnapshot) => {
+		snapshot.claim();
+		this.showBuildErrors(snapshot.messages);
 	};
 
-	private readonly handleBuildErrorClear = () => {
-		this.buildErrors = [];
-		this.setAppBadge('build-errors', undefined);
-		if (this.activeAppId === 'build-errors') this.closePanel();
-	};
+	private showBuildErrors(messages: readonly string[]): void {
+		this.buildErrors = [...messages];
+		if (messages.length === 0) {
+			this.setAppBadge('build-errors', undefined);
+			if (this.activeAppId === 'build-errors') this.closePanel();
+			return;
+		}
+		this.setAppBadge('build-errors', { count: messages.length, severity: 'error' });
+		this.openApp('build-errors');
+	}
 
 	private readonly handleOutsideClick = (event: MouseEvent) => {
 		if (!this.panelOpen || event.composedPath().includes(this)) {
@@ -329,9 +282,7 @@ export class EcoDevToolbar extends RadiantElement {
 	}
 
 	private openApp(appId: string): void {
-		this.cleanupActiveApp?.();
-		this.cleanupActiveApp = undefined;
-		if (RADIANT_APP_IDS.has(appId) && !this.mountedAppIds.includes(appId)) {
+		if (!this.mountedAppIds.includes(appId)) {
 			this.mountedAppIds = [...this.mountedAppIds, appId];
 		}
 		this.activeAppId = appId;
@@ -344,8 +295,6 @@ export class EcoDevToolbar extends RadiantElement {
 			return;
 		}
 
-		this.cleanupActiveApp?.();
-		this.cleanupActiveApp = undefined;
 		this.activeAppId = null;
 		this.panelOpen = false;
 		this.stealthController.schedule();
@@ -459,28 +408,12 @@ export class EcoDevToolbar extends RadiantElement {
 		}
 	}
 
-	private renderLegacyPanel() {
-		if (!this.panelOpen || !this.activeAppId || RADIANT_APP_IDS.has(this.activeAppId)) {
-			return null;
-		}
-
-		return <div data-ref="legacyPanel" class="eco-dev-toolbar__panel-slot" />;
-	}
-
 	private renderActivePanel() {
-		const radiantSlots = this.mountedAppIds.map((appId) => this.renderRadiantPanelSlot(appId));
-		const legacyPanel = this.renderLegacyPanel();
-
-		if (radiantSlots.length === 0 && !legacyPanel) {
+		if (this.mountedAppIds.length === 0) {
 			return null;
 		}
 
-		return (
-			<>
-				{radiantSlots}
-				{legacyPanel}
-			</>
-		);
+		return <>{this.mountedAppIds.map((appId) => this.renderRadiantPanelSlot(appId))}</>;
 	}
 
 	override render() {
@@ -523,7 +456,6 @@ export class EcoDevToolbar extends RadiantElement {
 				>
 					<div class="eco-dev-toolbar__dock" role="toolbar" aria-label="Ecopages dev toolbar">
 						{BUILT_IN_APPS.map((app) => this.renderDockButton(app))}
-						{this.extensionApps.map((app) => this.renderDockButton(app))}
 					</div>
 				</div>
 			</>

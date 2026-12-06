@@ -348,6 +348,16 @@ export type ClientBridgeEvent = {
 	 */
 	timestamp?: number;
 	/**
+	 * For an `update` of a dev-transform module, the URL the browser imports the changed module at, without the vendor
+	 * graph version, which only the document knows. The server sets it, as the URL the importers of the module name.
+	 */
+	moduleUrl?: string;
+	/**
+	 * For a `reload`, why: `outdated-build` says the page holds files of a vendor graph the server has replaced, which
+	 * the page reloads for through the recovery script's budget.
+	 */
+	reason?: 'outdated-build';
+	/**
 	 * For an `update`, the events the client applies instead when the module cannot take the update in place:
 	 * every handler of the module declined it, or the module has none.
 	 */
@@ -375,6 +385,15 @@ export interface HmrAction {
  */
 export type HmrFileChangeOptions = {
 	broadcast?: boolean;
+	/**
+	 * Whether the batch created an input of a Processor whose plugin modules it marked stale, so every open page
+	 * refetches its server output with one `layout-update`.
+	 *
+	 * @remarks
+	 * No strategy describes a Processor's data: the event a created entry gave depended on which strategy its extension
+	 * matched, a full reload for a `.md` or `.json` entry and nothing for a page no strategy reached.
+	 */
+	refreshPages?: boolean;
 };
 
 /**
@@ -409,6 +428,16 @@ export interface ResolvedHmrEntrypoint {
 	outputUrl: string;
 	role: 'page' | 'script';
 }
+
+/** The route a dev toolbar manifest describes. */
+export type DevToolbarRouteInput = {
+	routeFile: string;
+	integrationName: string;
+	pagePackage?: PagePackageResult;
+};
+
+/** The dev toolbar manifest script a route's HTML carries at the end of its body. */
+export type DevToolbarContribution = { placement: 'body-append'; html: string };
 
 /**
  * Interface for the HMR Manager.
@@ -453,6 +482,12 @@ export interface IHmrManager {
 
 	/** Records that files changed, so every browser module compile that read one is redone. */
 	markFilesChanged(filePaths: readonly string[]): void;
+
+	/**
+	 * Records that the data behind the modules `plugins` provide changed, so every browser module compile that
+	 * inlined one is redone.
+	 */
+	markPluginModulesStale(plugins: readonly string[]): void;
 
 	/** Serves a requested module from the active development transform server, when the path is managed by HMR. */
 	tryHandleDevClientRequest(request: Request): Promise<Response | null>;
@@ -521,15 +556,19 @@ export interface IHmrManager {
 	getRegisteredEntrypoints(): ReadonlyMap<string, ResolvedHmrEntrypoint>;
 
 	/**
-	 * Serves a development HMR asset request when the URL matches a known HMR path.
-	 */
-	tryHandleAssetRequest(request: Request): Response | null;
-
-	/**
 	 * Loads the browser dev runtimes (the HMR client and, when configured, the Dev Toolbar client) from an
 	 * HTML response. Returns the response unchanged while HMR is disabled.
 	 */
 	injectDevClientRuntimes(response: Response): Promise<Response>;
+
+	/**
+	 * Answers an HTML response as an uncached dev document with the dev runtimes, or, when they cannot load, with the
+	 * error document that names why.
+	 */
+	serveDevDocument(request: Request, response: Response): Promise<Response>;
+
+	/** The dev toolbar manifest a route's HTML carries, or `undefined` while the toolbar is off. */
+	getDevToolbarContribution(input: DevToolbarRouteInput): DevToolbarContribution | undefined;
 
 	/**
 	 * Gets the default HMR context.
@@ -725,19 +764,6 @@ export interface ForeignChildRuntime {
 	interceptForeignChildSync?(
 		input: ForeignChildInterceptionInput,
 	): Exclude<ForeignChildInterceptionResult, undefined>;
-}
-
-/**
- * The Integration that renders Eco Components in the browser, and what it renders in place of a Foreign Child.
- *
- * @remarks
- * Kept for compatibility: the browser `eco` factories no longer read a host from `window.__ECO_PAGES__`. They
- * render inline for every caller, and the React integration swaps a foreign-owned Component for its boundary
- * when it builds React modules.
- */
-export interface BrowserForeignChildHost {
-	integration: string;
-	renderForeignChild(component: EcoComponent, props: Record<string, unknown>): unknown;
 }
 
 /**

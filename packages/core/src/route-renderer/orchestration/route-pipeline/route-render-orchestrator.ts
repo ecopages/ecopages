@@ -15,15 +15,14 @@ import type {
 	EcoPageLayoutEntry,
 } from '../../../types/contracts.ts';
 import type {
-	AssetProcessingService,
+	AssetResolver,
 	AssetProcessingIntegration,
 	ProcessedAsset,
 } from '../../../assets/asset-processing-service/index.ts';
 import { isProductionRuntime } from '../../../utils/runtime.ts';
 import { collectHtmlCacheSourceDependencyPaths } from '../../../page-cache/html-page-cache-dependency-index.ts';
-import { requireAppRuntime } from '../../../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../../utils/app-runtime.ts';
 import { getComponentIdentity, type ComponentIdentity } from '../../../eco/component-identity.ts';
-import { toRootRelativePath } from '../../../utils/root-relative-path.ts';
 import type { HtmlDocumentContribution } from '../../../html/html-transformer.service.ts';
 import {
 	createPreparedComponentGraphBuilder,
@@ -150,7 +149,7 @@ type PreparedRouteShellGraph = {
  */
 export class RouteRenderOrchestrator {
 	private readonly appConfig: EcoPagesAppConfig;
-	private readonly assetProcessingService: AssetProcessingService;
+	private readonly assetResolver: AssetResolver;
 	private readonly ownershipValidationService: OwnershipValidationService;
 	private readonly pageBrowserGraphService: PageBrowserGraphService;
 	private readonly requestPipelineMetrics: RequestPipelineMetricsState;
@@ -158,18 +157,18 @@ export class RouteRenderOrchestrator {
 
 	constructor(
 		appConfig: EcoPagesAppConfig,
-		assetProcessingService: AssetProcessingService,
+		assetResolver: AssetResolver,
 		dependencies: RouteRenderOrchestratorDependencies = {},
 	) {
 		this.appConfig = appConfig;
 		this.requestPipelineMetrics = requireAppRuntime(appConfig).requestPipelineMetrics;
-		this.assetProcessingService = assetProcessingService;
+		this.assetResolver = assetResolver;
 		this.recordsShellDependencies = dependencies.recordsShellDependencies ?? (() => false);
 		this.ownershipValidationService =
 			dependencies.ownershipValidationService ?? new OwnershipValidationService(appConfig);
 		this.pageBrowserGraphService = new PageBrowserGraphService(
 			appConfig,
-			assetProcessingService,
+			assetResolver,
 			dependencies.assetProcessingIntegration,
 		);
 	}
@@ -256,10 +255,10 @@ export class RouteRenderOrchestrator {
 
 	private recordLayoutFiles(shellGraph: PreparedComponentGraph): void {
 		if (isProductionRuntime()) return;
-		const layoutFiles = requireAppRuntime(this.appConfig).layoutFiles;
+		const { layoutFiles, sourceKeys } = requireAppRuntime(this.appConfig);
 		for (const node of shellGraph.nodes) {
 			if (node.source === 'layout' && node.componentFile) {
-				layoutFiles.add(path.resolve(this.appConfig.rootDir, node.componentFile));
+				layoutFiles.add(sourceKeys.resolve(node.componentFile));
 			}
 		}
 	}
@@ -437,7 +436,7 @@ export class RouteRenderOrchestrator {
 		const triggers = clientPlan.lazyTriggers;
 		const globalAssets =
 			triggers.length > 0
-				? await buildGlobalInjectorAssets(this.appConfig, this.assetProcessingService, triggers, renderer.name)
+				? await buildGlobalInjectorAssets(this.appConfig, this.assetResolver, triggers, renderer.name)
 				: [];
 		allDependencies.push(...globalAssets);
 
@@ -508,15 +507,15 @@ export class RouteRenderOrchestrator {
 	}
 
 	/**
-	 * Names a declaration the same wherever the app runs: its root-relative file and its id.
+	 * Names a declaration the same wherever the app runs: the source key of its file and its id.
 	 *
 	 * @remarks
-	 * A runtime identity, such as an HTML Page's, holds an absolute file, and the built-in Html shell has none.
+	 * An identity created at runtime without a key holds an absolute file ({@link SourceKeys.toKey}), and the built-in
+	 * Html shell has none.
 	 */
 	private describeIdentity(identity: ComponentIdentity | undefined): string {
 		if (!identity) return 'built-in';
-		const { rootDir } = this.appConfig;
-		return `${toRootRelativePath(rootDir, path.resolve(rootDir, identity.file))}#${identity.id}`;
+		return `${requireAppRuntime(this.appConfig).sourceKeys.toKey(identity.file)}#${identity.id}`;
 	}
 
 	/**
@@ -577,10 +576,11 @@ export class RouteRenderOrchestrator {
 		processedAssets: Parameters<typeof collectHtmlCacheSourceDependencyPaths>[0]['processedAssets'];
 		graphDependencyPaths: ReadonlySet<string> | undefined;
 	}): string[] {
-		const buildInputIndex = requireAppRuntime(this.appConfig).buildInputIndex;
+		const buildInputIndex = requireBuildRuntime(this.appConfig).buildInputIndex;
 		const sourceDependencyPaths = collectHtmlCacheSourceDependencyPaths({
 			routeFile: input.routeFile,
 			processedAssets: input.processedAssets,
+			keys: requireAppRuntime(this.appConfig).sourceKeys,
 			graphDependencyPaths: input.graphDependencyPaths,
 			additionalSourcePaths: collectRenderShellSourcePaths(this.appConfig, input.graph),
 			routeModulePaths: buildInputIndex.sourcePaths({
@@ -605,7 +605,7 @@ export class RouteRenderOrchestrator {
 			return sourcePaths;
 		}
 
-		const templateClosure = requireAppRuntime(this.appConfig).buildInputIndex.sourcePaths({
+		const templateClosure = requireBuildRuntime(this.appConfig).buildInputIndex.sourcePaths({
 			consumer: 'server-route-module',
 			key: path.resolve(htmlTemplatePath),
 		});
@@ -622,5 +622,5 @@ export class RouteRenderOrchestrator {
  */
 function collectRenderShellSourcePaths(appConfig: EcoPagesAppConfig, graph: PreparedComponentGraph): string[] {
 	const additionalPaths = appConfig.absolutePaths?.htmlTemplatePath ? [appConfig.absolutePaths.htmlTemplatePath] : [];
-	return collectComponentGraphWatchPaths(graph.nodes, appConfig.rootDir, additionalPaths);
+	return collectComponentGraphWatchPaths(graph.nodes, requireAppRuntime(appConfig).sourceKeys, additionalPaths);
 }

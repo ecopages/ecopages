@@ -23,7 +23,7 @@ vi.mock('../../../build/copy-server-files.ts', () => ({
 	}),
 }));
 vi.mock('../../../build/production-asset-ledger.ts', () => ({ writeProductionAssetLedger: vi.fn() }));
-vi.mock('../../../html-pages/html-page-module-scripts.ts', () => ({
+vi.mock('../../../html-pages/html-page-module-script-state.ts', () => ({
 	getPrebuiltHtmlPageModuleScriptUrls: vi.fn(async () => []),
 }));
 

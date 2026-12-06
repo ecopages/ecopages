@@ -1,6 +1,6 @@
 export { findJsxExtensionOwner, getHostScopedJsxOwnershipPlugins } from './build/browser/jsx-ownership-plugins.ts';
 export { isLitStaticRenderWorkerThread } from './build/browser/lit-static-render-worker-context.ts';
-export { restoreProductionBrowserBuild } from './static-site-generator/production-page-browser-graph-prebuild.ts';
+export { restoreProductionBrowserBuild } from './adapters/shared/runtime/restore-production-browser-build.ts';
 export {
 	type BuildAdapter,
 	type BuildExecutor,
@@ -24,10 +24,6 @@ export { isServerOnlyModuleSpecifier } from './utils/file-roles.ts';
 export { isNodeBuiltinSpecifier } from './utils/node-builtin.ts';
 export { shouldBuildPagesUnifiedGraph } from './build/cache/pages-unified-graph-build.ts';
 export { BuildQueue } from './build/runtime/build-queue.ts';
-export {
-	loadProductionServerModules,
-	missingProductionServerModuleError,
-} from './build/server/server-modules-manifest.ts';
 export { parseModuleSource, recordModuleTransformProfile } from './cache/index.ts';
 export { GENERATED_BASE_PATHS, RESOLVED_ASSETS_DIR } from './constants.ts';
 export {
@@ -42,8 +38,7 @@ export {
 	recordMdxTransform,
 	type RequestPipelineMetricsState,
 } from './diagnostics/request-pipeline-metrics.ts';
-export { readExportedComponentIdentities } from './plugins/eco-component-meta-plugin.ts';
-export { findIntegrationForFile } from './plugins/find-integration-for-file.ts';
+export { attributeMdxComponentIdentity, readExportedComponentIdentities } from './plugins/eco-component-meta-plugin.ts';
 export { toPackageRootSpecifier } from './plugins/package-specifier.ts';
 export {
 	loadTsconfigPathPrefixes,
@@ -55,7 +50,6 @@ export {
 	getEntryCommandFlagNames,
 	type EntryCommandFlagName,
 } from './utils/entry-command-flags.ts';
-export { contentHash } from './utils/content-hash.ts';
 export { toRootRelativePath } from './utils/root-relative-path.ts';
 export { isPathInside } from './utils/path-containment.ts';
 export { CLIENT_OUTPUT_DIR, SERVER_BUNDLE_DIR, SERVER_BUNDLE_FILENAME } from './utils/resolve-entry-file.ts';
@@ -64,7 +58,6 @@ export {
 	isDevelopmentRuntime,
 	isEcopagesEnvDisabled,
 	isEcopagesEnvEnabled,
-	isProductionRuntime,
 	type EcopagesBooleanEnvironmentVariable,
 	type EcopagesEnvironmentVariable,
 } from './env.ts';

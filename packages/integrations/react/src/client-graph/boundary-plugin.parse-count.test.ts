@@ -5,6 +5,9 @@ import { expect, it, vi } from 'vitest';
 import { createClientGraphBoundaryPlugin } from './boundary-plugin.ts';
 import { RolldownBuildAdapter } from '../../../../core/src/build/rolldown/rolldown-build-adapter.ts';
 import { assertBuildSucceeded } from '../../../../core/src/build/build-log.ts';
+import type { ClientGraphBoundaryEntry } from './boundary-plugin.ts';
+
+const entry = (filepath: string): ClientGraphBoundaryEntry => ({ sourceKey: filepath, filepath });
 
 const parses = vi.hoisted(() => new Map<string, number>());
 
@@ -45,8 +48,8 @@ it('parses each module once in a build with one boundary instance per React entr
 				createClientGraphBoundaryPlugin({
 					absWorkingDir: tempDir,
 					projectRoot: tempDir,
-					entrypointFile,
-					groupedEntrypointFiles: islands,
+					entrypoint: entry(entrypointFile),
+					groupedEntrypoints: islands.map(entry),
 				}),
 			),
 		});

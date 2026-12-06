@@ -79,7 +79,46 @@ test('serves a content entry created while the dev server runs, and lists it on 
 			'A post written after the dev server started.',
 		);
 		await gotoPathSimple(page, '/posts/first-post');
+		await expectHydrated(page.getByTestId('post-content-first-post'));
 		await expect(page.getByTestId('post-link-created-post')).toBeVisible();
+	} finally {
+		fs.rmSync(createdFile, { force: true });
+	}
+});
+
+test('lists a content entry created while the dev server runs on the open collection Page, without a reload @hmr', async ({
+	page,
+	app,
+}) => {
+	const createdFile = path.join(app.dir, 'src/content/posts/live-created-post.mdx');
+	try {
+		const hmrReady = startEcopagesHmrConnectionWatch(page);
+		await gotoPathSimple(page, '/posts/first-post');
+		await hmrReady;
+		await expectHydrated(page.getByTestId('post-content-first-post'));
+		await expect(page.getByTestId('post-link-live-created-post')).toHaveCount(0);
+		await page.evaluate(() => {
+			(window as Window & { __keptDocument?: boolean }).__keptDocument = true;
+		});
+
+		fs.writeFileSync(
+			createdFile,
+			[
+				'---',
+				'title: "Live Created Post"',
+				'description: "An entry created while the page is open"',
+				'order: 4',
+				'---',
+				'',
+				'A post written while the page is open.',
+				'',
+			].join('\n'),
+		);
+
+		await expect(page.getByTestId('post-link-live-created-post')).toBeVisible({
+			timeout: HMR_MUTATION_ASSERT_TIMEOUT_MS,
+		});
+		expect(await page.evaluate(() => (window as Window & { __keptDocument?: boolean }).__keptDocument)).toBe(true);
 	} finally {
 		fs.rmSync(createdFile, { force: true });
 	}

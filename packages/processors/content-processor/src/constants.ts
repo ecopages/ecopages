@@ -8,7 +8,7 @@ export {
 	CONTENT_VIRTUAL_MODULE_PREFIX,
 	parseCollectionSpecifier,
 	type ParsedCollectionSpecifier,
-} from '@ecopages/core/build';
+} from '@ecopages/core/build/contracts';
 
 /** Validates collection keys used in processor options and virtual module paths. */
 export const COLLECTION_NAME_PATTERN = /^[a-z][a-z0-9-]*$/;

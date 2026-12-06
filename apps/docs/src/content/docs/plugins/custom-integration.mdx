@@ -15,50 +15,75 @@ Integrations in Ecopages add support for new templating engines or frameworks. A
 
 Core owns lifecycle ordering, route rendering, document-shell composition, and final HTML transformation. Integration plugins declare contributions; config finalization and app startup decide when those hooks run. A custom Integration can use `createIntegrationRenderer()` and supply only the optional behavior it needs. Its hook factory runs once for each renderer and can capture that renderer's app-owned services. Keep a renderer subclass only while a needed capability has no hook.
 
+## Two Entries
+
+An Integration package has two entries, so a production server renders without loading bundlers, compilers or development code:
+
+- **`./serve`** exports `createServeIntegration(options)`, the serve half: the name, the extensions, the renderer and the global assets. It imports only from `@ecopages/core/integration`.
+- **The main entry** exports the Integration that `eco.config.ts` registers, the build half. It names the `./serve` module and the options it passes to it, and adds build plugins, HMR and static export. Its build APIs come from `@ecopages/core/integration/build`.
+
+The options must be JSON-serializable, since the main entry records them for the server. Name, extensions, renderer and assets come from the serve half alone, so `ecopages dev`, `build` and `start` render through the same code.
+
 ## Minimal Integrations
 
-For string-markup integrations that only need declarative config, use `defineIntegration()` with the renderer class produced by `createIntegrationRenderer()`:
+The serve entry, `src/serve.ts`, exported as `./serve` in `package.json`:
 
 ```typescript
-import { defineIntegration } from '@ecopages/core/integration';
-import { createIntegrationRenderer } from '@ecopages/core/integration';
+import { createIntegrationRenderer, defineServeIntegration } from '@ecopages/core/integration';
 
 const CustomRenderer = createIntegrationRenderer('custom-integration');
 
-export const customPlugin = defineIntegration({
-	name: 'custom-integration',
-	extensions: ['.custom'],
-	renderer: CustomRenderer,
+export type CustomOptions = { extensions?: string[] };
+
+export function createServeIntegration(options: CustomOptions = {}) {
+	return defineServeIntegration({
+		name: 'custom-integration',
+		extensions: options.extensions ?? ['.custom'],
+		renderer: (base) => new CustomRenderer(base),
+		bundlesPageDependencies: false,
+		acceptsParams: true,
+		integrationDependencies: [],
+	});
+}
+```
+
+The main entry, for Integrations that need no build behavior:
+
+```typescript
+import { defineIntegration } from '@ecopages/core/integration/build';
+import { createServeIntegration, type CustomOptions } from './serve.ts';
+
+export const customPlugin = defineIntegration<CustomOptions>({
+	module: 'custom-integration/serve',
+	createServeIntegration,
 });
 ```
 
-An extension ending in `.api.ts`, `.api.tsx`, `.api.js` or `.api.jsx` is reserved for [endpoint files](/docs/server/endpoint-files) and cannot be registered; config finalization fails and names the Integration.
+`module` is the specifier the app resolves the serve entry by: the package name followed by `/serve`. An extension ending in `.api.ts`, `.api.tsx`, `.api.js` or `.api.jsx` is reserved for [endpoint files](/docs/server/endpoint-files) and cannot be registered; config finalization fails and names the Integration.
 
-`customPlugin()` returns a configured integration instance. `customPlugin.Plugin` exposes the generated class when you need an explicit constructor.
+`customPlugin(options)` returns a configured integration instance. `customPlugin.Plugin` exposes the generated class when you need an explicit constructor.
 
-For integrations with runtime services, HMR strategies, or build loaders, keep the plugin class below and use the same renderer factory unless custom renderer state requires a subclass.
+For integrations with runtime services, HMR strategies, or build loaders, keep the plugin class below with the same serve entry.
 
 ## Basic Structure
 
-An integration extends `IntegrationPlugin` and provides a renderer class. Keep the constructor declarative: use it to describe ownership, not to perform runtime side effects.
+An integration extends `IntegrationPlugin` and passes it the serve module, its options, and the serve half those options create. Keep the constructor declarative: use it to describe ownership, not to perform runtime side effects.
 
 ```typescript
-import type { EcoPagesElement } from '@ecopages/core';
-import { IntegrationPlugin, type IntegrationPluginConfig } from '@ecopages/core/integration';
-import { CustomRenderer } from './custom-renderer.ts';
+import { IntegrationPlugin } from '@ecopages/core/integration/build';
+import { createServeIntegration, type CustomOptions } from './serve.ts';
 
-export class CustomIntegration extends IntegrationPlugin<EcoPagesElement> {
-	renderer = CustomRenderer;
-
-	constructor(options?: Omit<IntegrationPluginConfig, 'name' | 'extensions'>) {
+export class CustomIntegration extends IntegrationPlugin {
+	constructor(options: CustomOptions = {}) {
 		super({
-			name: 'custom-integration',
-			extensions: ['.custom'],
-			...options,
+			serve: { module: 'custom-integration/serve', options },
+			serveIntegration: createServeIntegration(options),
 		});
 	}
 }
 ```
+
+Options that only the build reads, such as compiler options, stay out of `serve.options`.
 
 Static pages are generated by executing each route's integration renderer directly during `ecopages build`.
 
@@ -67,9 +92,9 @@ Static pages are generated by executing each route's integration renderer direct
 The base contract keeps configuration reads separate from runtime work:
 
 - `plugins(app)` returns build plugins and is read once during config finalization. Keep it free of I/O and state changes.
-- `setup(ctx)` receives `{ appConfig, runtime }` after finalization. Call `super.setup(ctx)` before resolving Integration-specific runtime state.
-- `createRenderer(base)` receives the core renderer options and processed Integration dependencies. Override it to add framework-specific renderer options.
-- `hmr(ctx)` registers Integration-owned development behavior against `ctx.runtime.hmr`.
+- `setup(ctx)` receives `{ appConfig, runtime }` after finalization. Call `super.setup(ctx)` before resolving Integration-specific runtime state. It ends by running the serve half's own `setup`, when it has one; `teardown()` runs the serve half's `teardown`.
+- The serve half's `renderer(base)` receives the core renderer options and processed Integration dependencies, and returns the renderer. Add framework-specific renderer options there, from the serve options.
+- `hmr(ctx)` registers Integration-owned development behavior against `ctx.runtime.build?.hmr`, which is set only while `ecopages dev` runs.
 - `staticExport(ctx)` may start export-wide work and return an async release function.
 - `teardown()` releases runtime resources when the app stops, restarts, or finishes a static export.
 
@@ -93,6 +118,18 @@ Every member of a contributor is optional: it declares only what the Integration
 
 A module the Integration serves but never registers is crawled when the browser first requests it, before it is sent.
 
+### Sharing Browser Runtimes
+
+Declare `@ecopages/core` as a peer dependency. Ship ESM that imports browser functions from the bare specifier `@ecopages/core/client`, so the app's Browser Scripts share one copy of core's Browser Runtimes.
+
+Link browser code as file or package scripts that Ecopages builds. Include your package-script specifiers in the contributor's `getVendorEntries()` so development serves them from the vendor graph.
+
+Browser Runtime state, the page-wide state a module holds once per document, is guaranteed to survive a navigation only for `@ecopages/*` packages: the production build gives each of them a dedicated `vendor-ecopages-*` chunk and keeps those chunks free of top-level side effects. A third-party package gets no such chunk. Its scripts and the modules they import can be evaluated again at a new URL when the router runs a script a second time, and whether they share a chunk is up to the bundler, so module state in your package can start over. Do not rely on a rerun to keep it:
+
+- Call `registerRerunScript(id, callback)` from `@ecopages/core/client` for work a page must repeat after navigation. The callback runs for each matching `data-eco-rerun` script and survives, because core holds the registry. The React Integration does this.
+- Read and write state that must outlive a script through core's Browser Runtimes, such as `setActivePageModule` and `subscribeToBuildErrors`, or through the DOM.
+- Keep package scripts, build entries and direct package export targets free of state, so evaluating one again is harmless.
+
 ## Pages That Are Not JavaScript Modules
 
 Core bundles an Integration's Page files and imports the result. An Integration whose files are not JavaScript, such as core's own HTML Pages, can compile them itself instead:
@@ -100,22 +137,32 @@ Core bundles an Integration's Page files and imports the result. An Integration 
 - **`compilePageModule(filePath, appConfig)`** returns the module for a Page or `html.*` template file, or a promise of it: a `default` component, plus an optional `cache`. Put page metadata on the component as `metadata`: a module that exports `getMetadata`, `getStaticProps` or `getStaticPaths` fails. Core calls it for every file of the Integration that it loads and never bundles those files itself, so throw for a file the Integration cannot compile.
   - Every Page of an Integration that implements it stays out of the production pages graph, so a static export compiles each one on its own.
   - Core caches the result by the file's content hash, so editing another file it reads does not invalidate it.
-- **`acceptsParams = false`** as a class field says its Pages cannot receive Params. Route discovery then rejects `[param]` and `[...param]` filenames the Integration owns, instead of failing at render time. It is not a constructor option, because it describes the Integration rather than the app.
+- **`acceptsParams: false`** in the serve half says its Pages cannot receive Params. Route discovery then rejects `[param]` and `[...param]` filenames the Integration owns, instead of failing at render time.
 
 `TemplateRenderer` and `compileTemplate` below are your own modules:
 
 ```typescript
 import type { EcoPageFile, EcoPagesAppConfig } from '@ecopages/core';
-import { IntegrationPlugin } from '@ecopages/core/integration';
+import { defineServeIntegration } from '@ecopages/core/integration';
+import { IntegrationPlugin } from '@ecopages/core/integration/build';
 import { compileTemplate } from './compile-template.ts';
 import { TemplateRenderer } from './template-renderer.ts';
 
-export class TemplateIntegration extends IntegrationPlugin {
-	renderer = TemplateRenderer;
-	override readonly acceptsParams = false;
+/** The serve entry's factory, shown here beside the main entry. */
+export function createServeIntegration() {
+	return defineServeIntegration({
+		name: 'templates',
+		extensions: ['.tpl'],
+		renderer: (base) => new TemplateRenderer(base),
+		bundlesPageDependencies: false,
+		acceptsParams: false,
+		integrationDependencies: [],
+	});
+}
 
+export class TemplateIntegration extends IntegrationPlugin {
 	constructor() {
-		super({ name: 'templates', extensions: ['.tpl'] });
+		super({ serve: { module: 'templates/serve', options: {} }, serveIntegration: createServeIntegration() });
 	}
 
 	override async compilePageModule(filePath: string, appConfig: EcoPagesAppConfig): Promise<EcoPageFile> {
@@ -126,7 +173,7 @@ export class TemplateIntegration extends IntegrationPlugin {
 
 ## Creating a Custom Renderer
 
-`createIntegrationRenderer(name, hooks)` returns an `IntegrationRenderer` class without requiring a renderer subclass. Pass a hook object when its callbacks need no renderer-specific setup, or pass a factory that receives the renderer's app config, asset service, and dependency helpers. Core calls that factory once for each renderer instance, then supplies the route `render()` implementation, shared document shell, per-render session, dependency handling, and final document transform. A renderer instance can provide a second hook factory through its `hooks` option; that factory receives the generated hooks and its returned hooks override matching entries. Use `beforeImportPageModule` to prepare a runtime before a Page module loads, `normalizePageModule` to adapt the loaded module, and `renderRoute` to scope work around core's full route render. `normalizeForeignChildProps` transforms props before core queues a foreign child. `resolveDependencies()` processes a component list with this renderer's dependency rules and returns its Component assets; core places every Integration's global assets on the Page, in config order, before them. Use `applyPendingLazyTriggers(assets, configs)` to resolve this render session's lazy triggers from processed assets and component configs. `resolveDependencyPath()` applies core's path rules to a declared relative asset. Core resolves queued children and finalizes island host attributes after the hook returns. Use `finalizeDocument` only when an Integration must reconcile its document markup after core transforms the response.
+`createIntegrationRenderer(name, hooks)` returns an `IntegrationRenderer` class without requiring a renderer subclass. Pass a hook object when its callbacks need no renderer-specific setup, or pass a factory that receives the renderer's app config, asset resolver (`assetResolver`, an `AssetResolver`), and dependency helpers. Core calls that factory once for each renderer instance, then supplies the route `render()` implementation, shared document shell, per-render session, dependency handling, and final document transform. A renderer instance can provide a second hook factory through its `hooks` option; that factory receives the generated hooks and its returned hooks override matching entries. Use `beforeImportPageModule` to prepare a runtime before a Page module loads, `normalizePageModule` to adapt the loaded module, and `renderRoute` to scope work around core's full route render. `normalizeForeignChildProps` transforms props before core queues a foreign child. `resolveDependencies()` processes a component list with this renderer's dependency rules and returns its Component assets; core places every Integration's global assets on the Page, in config order, before them. Use `applyPendingLazyTriggers(assets, configs)` to resolve this render session's lazy triggers from processed assets and component configs. `resolveDependencyPath()` applies core's path rules to a declared relative asset. Core resolves queued children and finalizes island host attributes after the hook returns. Use `finalizeDocument` only when an Integration must reconcile its document markup after core transforms the response.
 
 ```typescript
 import { createIntegrationRenderer } from '@ecopages/core/integration';
@@ -150,30 +197,28 @@ The shared string renderer serializes string and markup children itself. A frame
 
 ## Handling Dependencies
 
-Use `integrationDependencies` for global framework assets that should apply everywhere the integration is active.
+Use the serve half's `integrationDependencies` for global framework assets that should apply everywhere the integration is active.
 
 ```typescript
-import { AssetFactory } from '@ecopages/core/integration';
+import { AssetFactory, defineServeIntegration } from '@ecopages/core/integration';
 
-class CustomIntegration extends IntegrationPlugin {
-	renderer = CustomRenderer;
-	private worker?: { stop(): Promise<void> };
-
-	constructor() {
-		super({
-			name: 'custom-integration',
-			extensions: ['.custom'],
-			integrationDependencies: [
-				AssetFactory.createFileScript({
-					filepath: './runtime.js',
-					position: 'head',
-				}),
-				AssetFactory.createFileStylesheet({
-					filepath: './styles.css',
-				}),
-			],
-		});
-	}
+export function createServeIntegration() {
+	return defineServeIntegration({
+		name: 'custom-integration',
+		extensions: ['.custom'],
+		renderer: (base) => new CustomRenderer(base),
+		bundlesPageDependencies: false,
+		acceptsParams: true,
+		integrationDependencies: [
+			AssetFactory.createFileScript({
+				filepath: './runtime.js',
+				position: 'head',
+			}),
+			AssetFactory.createFileStylesheet({
+				filepath: './styles.css',
+			}),
+		],
+	});
 }
 ```
 
@@ -181,10 +226,8 @@ Use `plugins(app)` for build-facing declarations, such as loaders or browser-onl
 
 ```typescript
 import type { EcoPagesAppConfig } from '@ecopages/core';
-import type {
-	EcoBuildPlugin,
-	IntegrationRuntimeContext,
-} from '@ecopages/core/integration';
+import type { IntegrationRuntimeContext } from '@ecopages/core/integration';
+import type { EcoBuildPlugin } from '@ecopages/core/integration/build';
 
 override plugins(app: EcoPagesAppConfig): EcoBuildPlugin[] {
 	return [
@@ -237,12 +280,8 @@ To support HMR in a custom integration, implement an `HmrStrategy` and register 
 The strategy determines how file changes are handled. It should identify matches and process the updates:
 
 ```typescript
-import {
-	HmrStrategy,
-	HmrStrategyType,
-	type HmrAction,
-} from '@ecopages/core/integration';
-import type { DefaultHmrContext } from '@ecopages/core/integration';
+import type { DefaultHmrContext, HmrAction } from '@ecopages/core/integration';
+import { HmrStrategy, HmrStrategyType } from '@ecopages/core/integration/build';
 
 class CustomHmrStrategy extends HmrStrategy {
 	readonly type = HmrStrategyType.INTEGRATION;
@@ -281,11 +320,9 @@ Register your strategy from `hmr(ctx)` after core puts the HMR manager on the ap
 import type { IntegrationRuntimeContext } from '@ecopages/core/integration';
 
 class CustomIntegration extends IntegrationPlugin {
-	renderer = CustomRenderer;
-
 	override hmr(context: IntegrationRuntimeContext): void {
 		super.hmr(context);
-		const manager = context.runtime.hmr;
+		const manager = context.runtime.build?.hmr;
 		if (!manager) return;
 		manager.registerStrategy(new CustomHmrStrategy(manager.getDefaultContext()));
 	}
@@ -302,7 +339,6 @@ Use `setup()` and `teardown()` to initialize and clean up integration resources:
 import type { IntegrationRuntimeContext } from '@ecopages/core/integration';
 
 class CustomIntegration extends IntegrationPlugin {
-	renderer = CustomRenderer;
 	private worker?: { stop(): Promise<void> };
 
 	override async setup(context: IntegrationRuntimeContext): Promise<void> {
@@ -330,8 +366,6 @@ Override `staticExport(context)` when `ecopages build` needs work that spans eve
 
 ```typescript
 class CustomIntegration extends IntegrationPlugin {
-	renderer = CustomRenderer;
-
 	override async staticExport(context: StaticExportContext): Promise<StaticExportRelease> {
 		const worker = await startRenderWorker(context.baseUrl);
 		return async () => {
@@ -373,15 +407,32 @@ Config finalization, when `createApp()` loads `eco.config.ts`, is the app-owned 
 
 Here's a complete example including the plugin, renderer, and HMR strategy:
 
+The serve entry, `src/serve.ts`:
+
 ```typescript
-import { defineConfig } from '@ecopages/core/config';
-import { IntegrationPlugin } from '@ecopages/core/integration';
-import { createIntegrationRenderer } from '@ecopages/core/integration';
-import { HmrStrategy, HmrStrategyType, type HmrAction } from '@ecopages/core/integration';
-import type { IntegrationRuntimeContext } from '@ecopages/core/integration';
-import type { DefaultHmrContext } from '@ecopages/core/integration';
+import { createIntegrationRenderer, defineServeIntegration } from '@ecopages/core/integration';
 
 const CustomRenderer = createIntegrationRenderer('custom-integration');
+
+export function createServeIntegration() {
+	return defineServeIntegration({
+		name: 'custom-integration',
+		extensions: ['.custom'],
+		renderer: (base) => new CustomRenderer(base),
+		bundlesPageDependencies: false,
+		acceptsParams: true,
+		integrationDependencies: [],
+	});
+}
+```
+
+The main entry, and the config that registers it:
+
+```typescript
+import { defineConfig } from '@ecopages/core/config';
+import type { DefaultHmrContext, HmrAction, IntegrationRuntimeContext } from '@ecopages/core/integration';
+import { HmrStrategy, HmrStrategyType, IntegrationPlugin } from '@ecopages/core/integration/build';
+import { createServeIntegration } from './serve.ts';
 
 class CustomHmrStrategy extends HmrStrategy {
 	readonly type = HmrStrategyType.INTEGRATION;
@@ -404,18 +455,16 @@ class CustomHmrStrategy extends HmrStrategy {
 }
 
 export class CustomIntegration extends IntegrationPlugin {
-	renderer = CustomRenderer;
-
 	constructor() {
 		super({
-			name: 'custom-integration',
-			extensions: ['.custom'],
+			serve: { module: 'custom-integration/serve', options: {} },
+			serveIntegration: createServeIntegration(),
 		});
 	}
 
 	override hmr(context: IntegrationRuntimeContext): void {
 		super.hmr(context);
-		const manager = context.runtime.hmr;
+		const manager = context.runtime.build?.hmr;
 		if (!manager) return;
 		manager.registerStrategy(new CustomHmrStrategy(manager.getDefaultContext()));
 	}

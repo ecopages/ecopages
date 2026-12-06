@@ -7,6 +7,7 @@ import {
 	listCssReferences,
 } from '../../assets/asset-processing-service/processors/stylesheet/css-scanner.ts';
 import { isProductionRuntime } from '../../utils/runtime.ts';
+import type { SourceKeys } from '../../utils/source-key.ts';
 
 /**
  * Returns `true` when the asset attributes match the exact shape required for
@@ -35,8 +36,34 @@ function isSafeBundledStylesheetContent(content: string): boolean {
 	return references.length === 0 && imports.every((statement) => isExternalReference(statement.specifier));
 }
 
-function isBundleableFileStylesheetAsset(dependency: AssetDefinition): dependency is FileStylesheetAsset {
-	return dependency.kind === 'stylesheet' && dependency.source === 'file';
+/**
+ * Whether `dependency` has the shape of a stylesheet packaging may bundle, judged from the declaration alone: a head
+ * file stylesheet, not inline, with only `rel="stylesheet"`, no packaging role, outside a package and not a CSS
+ * Module. Packaging then reads its content to decide.
+ */
+function isPlainStylesheet(
+	dependency: AssetDefinition,
+	stylesheets: StylesheetKinds,
+): dependency is FileStylesheetAsset {
+	if (dependency.kind !== 'stylesheet' || dependency.source !== 'file') return false;
+	if (dependency.inline || dependency.position === 'body' || dependency.packageRole || dependency.fromPackage)
+		return false;
+	return (
+		hasOnlyExpectedAttributes(dependency.attributes, { rel: 'stylesheet' }) &&
+		!stylesheets.isCssModule(dependency.filepath ?? dependency.sourceKey)
+	);
+}
+
+/**
+ * The stylesheets of `dependencies` in runs of two or more consecutive plain stylesheets, the runs packaging could
+ * bundle into a Page stylesheet, found without reading any file.
+ */
+export function findConsecutivePlainStylesheets(
+	dependencies: AssetDefinition[],
+	stylesheets: StylesheetKinds = PLAIN_CSS_KINDS,
+): AssetDefinition[] {
+	const isPlain = (dependency: AssetDefinition) => isPlainStylesheet(dependency, stylesheets);
+	return collectContiguousEligibleRuns(dependencies, isPlain).flatMap((run) => run.assets);
 }
 
 type PageDependencyPackagingPlan = {
@@ -51,41 +78,26 @@ export function shouldBundlePageDependencies(bundlesPageDependencies: boolean): 
 	return bundlesPageDependencies;
 }
 
+/**
+ * @remarks
+ * A file stylesheet is read from its file, which this process locates by its source key; one it cannot locate, of
+ * a package `ecopages start` never compiled, is left unbundled, as a missing file is.
+ */
 function createPageDependencyPackagingPlan(
 	dependencies: AssetDefinition[],
+	keys: SourceKeys,
 	stylesheets: StylesheetKinds,
 ): PageDependencyPackagingPlan | undefined {
 	const shouldBundleDependencies = isProductionRuntime();
+	const located = new Map<AssetDefinition, string>();
 
-	const bundleableStyles = dependencies
-		.filter((dependency) => {
-			if (!shouldBundleDependencies) {
-				return false;
-			}
-
-			if (dependency.kind !== 'stylesheet' || dependency.inline || dependency.position === 'body') {
-				return false;
-			}
-
-			if (dependency.packageRole || !hasOnlyExpectedAttributes(dependency.attributes, { rel: 'stylesheet' })) {
-				return false;
-			}
-
-			if (dependency.source === 'content') {
-				return isSafeBundledStylesheetContent(dependency.content);
-			}
-
-			if (dependency.fromPackage || stylesheets.isCssModule(dependency.filepath)) {
-				return false;
-			}
-
-			if (!fileSystem.exists(dependency.filepath)) {
-				return false;
-			}
-
-			return isSafeBundledStylesheetContent(fileSystem.readFileSync(dependency.filepath));
-		})
-		.filter(isBundleableFileStylesheetAsset);
+	const bundleableStyles = dependencies.filter((dependency): dependency is FileStylesheetAsset => {
+		if (!shouldBundleDependencies || !isPlainStylesheet(dependency, stylesheets)) return false;
+		const filepath = dependency.filepath ?? keys.locate(dependency.sourceKey);
+		if (filepath === undefined || !fileSystem.exists(filepath)) return false;
+		located.set(dependency, filepath);
+		return isSafeBundledStylesheetContent(fileSystem.readFileSync(filepath));
+	});
 
 	const eligibleStyles = new Set<AssetDefinition>(bundleableStyles);
 	const isEligibleStyle = (dependency: AssetDefinition): dependency is FileStylesheetAsset =>
@@ -95,11 +107,11 @@ function createPageDependencyPackagingPlan(
 
 	for (const run of collectContiguousEligibleRuns(dependencies, isEligibleStyle)) {
 		const bundledStylesheet = AssetFactory.createContentStylesheet({
-			content: run.assets.map((dependency) => fileSystem.readFileSync(dependency.filepath)).join('\n'),
+			content: run.assets.map((dependency) => fileSystem.readFileSync(located.get(dependency)!)).join('\n'),
 			position: 'head',
 			attributes: { rel: 'stylesheet' },
 			packageRole: 'page-style',
-			bundledSourceFilepaths: run.assets.map((dependency) => dependency.filepath),
+			bundledSourceFilepaths: run.assets.map((dependency) => located.get(dependency)!),
 		});
 		stylesheetBundles.set(run.startIndex, bundledStylesheet);
 		for (let index = run.startIndex; index < run.startIndex + run.assets.length; index += 1) {
@@ -173,13 +185,14 @@ function applyPageDependencyPackagingPlan(
 export function packagePageDependencies(
 	dependencies: AssetDefinition[],
 	bundlesPageDependencies: boolean,
+	keys: SourceKeys,
 	stylesheets: StylesheetKinds = PLAIN_CSS_KINDS,
 ): AssetDefinition[] {
 	if (!shouldBundlePageDependencies(bundlesPageDependencies)) {
 		return dependencies;
 	}
 
-	const plan = createPageDependencyPackagingPlan(dependencies, stylesheets);
+	const plan = createPageDependencyPackagingPlan(dependencies, keys, stylesheets);
 	if (!plan) {
 		return dependencies;
 	}

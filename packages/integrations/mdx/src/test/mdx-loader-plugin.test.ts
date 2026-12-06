@@ -7,7 +7,7 @@ import sourceMap from 'source-map';
 import { createRequestPipelineMetricsState } from '@ecopages/core/build';
 import { getStylesheetKinds, type StylesheetKinds } from '@ecopages/core/integration';
 import { Processor } from '@ecopages/core/processor';
-import type { EcoBuildOnLoadArgs, EcoBuildOnLoadResult, EcoBuildPluginBuilder } from '@ecopages/core/integration';
+import type { EcoBuildOnLoadArgs, EcoBuildOnLoadResult, EcoBuildPluginBuilder } from '@ecopages/core/integration/build';
 import {
 	createMdxLoaderPlugin as createMdxLoaderPluginWithMetrics,
 	type MdxLoaderPluginOptions,

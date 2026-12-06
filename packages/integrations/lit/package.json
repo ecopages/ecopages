@@ -25,6 +25,10 @@
 			"default": "./src/lit.plugin.ts",
 			"types": "./src/lit.plugin.ts"
 		},
+		"./serve": {
+			"default": "./src/serve.ts",
+			"types": "./src/serve.ts"
+		},
 		"./styled-mixin": {
 			"default": "./src/styled-mixin.ts",
 			"types": "./src/styled-mixin.ts"

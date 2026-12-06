@@ -12,8 +12,36 @@ function stripJsonComments(source: string): string {
 	return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 }
 
+/**
+ * The tsconfig Bun resolves every module of this process with when it was launched with `--tsconfig-override`, relative
+ * to the working directory as Bun reads it, or `undefined`.
+ *
+ * @remarks
+ * Bun puts the flags of `BUN_OPTIONS` in `process.execArgv` too. Of several, the last is read.
+ */
+function bunTsconfigOverride(): string | undefined {
+	if (!process.versions.bun) return undefined;
+	const { execArgv } = process;
+	let override: string | undefined;
+	for (let index = 0; index < execArgv.length; index++) {
+		const flag = execArgv[index]!;
+		if (flag.startsWith('--tsconfig-override=')) override = flag.slice('--tsconfig-override='.length);
+		else if (flag === '--tsconfig-override' && execArgv[index + 1] !== undefined) override = execArgv[++index];
+	}
+	return override === undefined ? undefined : path.resolve(path.cwd(), path.fromNative(override));
+}
+
+/**
+ * The tsconfig of `projectRoot`: the one the runtime resolves its modules with ({@link bunTsconfigOverride}), else its
+ * `tsconfig.json`.
+ *
+ * @remarks
+ * Bun applies `--tsconfig-override` to every module it loads, whatever folder holds it, so the build resolves an alias
+ * as the running app does, and the Bun entry view scan finds a view imported through an alias only the override
+ * defines.
+ */
 function findTsconfigPath(projectRoot: string): string | undefined {
-	const candidate = path.join(projectRoot, 'tsconfig.json');
+	const candidate = bunTsconfigOverride() ?? path.join(projectRoot, 'tsconfig.json');
 	return fileSystem.exists(candidate) ? candidate : undefined;
 }
 
@@ -236,13 +264,6 @@ function getBrowserPackageResolver(
 }
 
 /**
- * Drops what the bare package resolvers cached about the filesystem.
- *
- * @remarks
- * The resolvers cache directory lookups and symlink targets, so after a package install a specifier would keep
- * resolving to the file it reached before.
- */
-/**
  * Clears what the project module resolvers remember about the filesystem.
  *
  * @remarks
@@ -254,6 +275,13 @@ export function clearProjectModuleResolverCaches(): void {
 	subpathImportResolver.clearCache();
 }
 
+/**
+ * Drops what the bare package resolvers cached about the filesystem.
+ *
+ * @remarks
+ * The resolvers cache directory lookups and symlink targets, so after a package install a specifier would keep
+ * resolving to the file it reached before.
+ */
 export function clearBarePackageResolverCaches(): void {
 	for (const resolver of browserPackageResolvers.values()) resolver.clearCache();
 }
@@ -300,7 +328,17 @@ export function resolveBarePackageBrowserEntry(
 	}
 }
 
-function resolveAliasedBarrelTarget(resolvedPath: string): string {
+/**
+ * Follows a barrel that only re-exports one module to that module.
+ *
+ * @returns The target, and the barrel when it was read to find it: a change to the barrel changes the answer.
+ */
+function resolveAliasedBarrelTarget(resolvedPath: string): { path: string; barrel?: string } {
+	const collapsed = collapseBarrel(resolvedPath);
+	return collapsed === resolvedPath ? { path: resolvedPath } : { path: collapsed, barrel: resolvedPath };
+}
+
+function collapseBarrel(resolvedPath: string): string {
 	if (!path.basename(resolvedPath).startsWith('index.')) {
 		return resolvedPath;
 	}
@@ -432,41 +470,76 @@ const subpathImportResolver = new ResolverFactory({
  * starts a package `imports` specifier is kept.
  * oxc-resolver returns native paths, so a result is converted to forward slashes like every other path core
  * compares; it is already real, since the resolver follows symbolic links.
+ *
+ * @param options.preserveBarrel - Returns an aliased `index.*` barrel itself, and a relative import by its real path.
+ * @param options.followBarrel - `false` returns an aliased barrel itself without reading it, and a relative import by
+ * the path it names: resolution by path only, for a caller that must authorize a file before it reads it.
  */
 export function resolveProjectModulePath(
 	projectRoot: string,
 	fromFile: string,
 	moduleSpecifier: string,
-	options?: { preserveBarrel?: boolean },
+	options?: { preserveBarrel?: boolean; followBarrel?: boolean },
 ): string | undefined {
+	return resolveProjectModule(projectRoot, fromFile, moduleSpecifier, options).path;
+}
+
+/**
+ * The result of {@link resolveProjectModule}: the file, and every file the resolution read.
+ *
+ * @remarks
+ * A caller that must know when the answer changes watches `read` as well as `path`, together with the candidates
+ * from {@link projectModuleCandidates} that were absent.
+ */
+export type ProjectModuleResolution = { path: string | undefined; read: readonly string[] };
+
+/** The resolution of a file the resolver found: an aliased barrel is collapsed to its target unless `options` keep it. */
+function collapseAliasedBarrel(
+	resolved: string,
+	options?: { preserveBarrel?: boolean; followBarrel?: boolean },
+): ProjectModuleResolution {
+	if (options?.preserveBarrel || options?.followBarrel === false) return { path: resolved, read: [] };
+	const target = resolveAliasedBarrelTarget(resolved);
+	return { path: target.path, read: target.barrel === undefined ? [] : [target.barrel] };
+}
+
+/** {@link resolveProjectModulePath}, with the barrel file it read to collapse an aliased barrel to its target. */
+export function resolveProjectModule(
+	projectRoot: string,
+	fromFile: string,
+	moduleSpecifier: string,
+	options?: { preserveBarrel?: boolean; followBarrel?: boolean },
+): ProjectModuleResolution {
 	const specifier = stripSpecifierQuery(moduleSpecifier);
 	if (specifier.startsWith('#')) {
 		const result = subpathImportResolver.sync(path.dirname(fromFile), specifier);
-		return result.path ? path.fromNative(result.path) : undefined;
+		return { path: result.path ? path.fromNative(result.path) : undefined, read: [] };
 	}
 	const prefixes = loadTsconfigPathPrefixes(projectRoot);
 	const isRelative = specifier.startsWith('.');
 	const isPathAlias = matchesTsconfigPathPrefix(specifier, prefixes);
 
 	if (!isRelative && !isPathAlias) {
-		return undefined;
+		return { path: undefined, read: [] };
 	}
 
 	const resolver = getResolverFactory(projectRoot);
 	if (resolver) {
 		const result = resolver.sync(path.dirname(fromFile), specifier);
 		if (result.path) {
-			const resolved = path.fromNative(result.path);
-			return options?.preserveBarrel ? resolved : resolveAliasedBarrelTarget(resolved);
+			return collapseAliasedBarrel(path.fromNative(result.path), options);
 		}
 	}
 
 	if (isRelative) {
 		const relativePath = resolveRelativeModulePath(fromFile, specifier);
-		return relativePath && options?.preserveBarrel ? fileSystem.realpath(relativePath) : relativePath;
+		return {
+			path: relativePath && options?.preserveBarrel ? fileSystem.realpath(relativePath) : relativePath,
+			read: [],
+		};
 	}
 
-	return undefined;
+	return { path: undefined, read: [] };
 }
 
 /**

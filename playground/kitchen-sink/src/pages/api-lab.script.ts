@@ -11,11 +11,6 @@ type CommandConfig = {
 	path: string;
 };
 
-type ApiLabWindow = Window &
-	typeof globalThis & {
-		__ecopages_api_lab_cleanup__?: () => void;
-	};
-
 function parseCommand(button: HTMLButtonElement): CommandConfig {
 	return {
 		body: button.dataset.body || null,
@@ -27,7 +22,11 @@ function parseCommand(button: HTMLButtonElement): CommandConfig {
 	};
 }
 
-function mountApiLab(): () => void {
+/**
+ * Binds the API lab of the current document and unbinds it on `eco:before-swap`, so the evaluation that follows a
+ * navigation binds the new document without a registry that outlives the module.
+ */
+function mountApiLab(): void {
 	const responseViewer = document.querySelector<HTMLElement>('[data-api-response-viewer]');
 	const responseLabel = document.querySelector<HTMLElement>('[data-response-label]');
 	const responseStatus = document.querySelector<HTMLElement>('[data-response-status]');
@@ -38,10 +37,18 @@ function mountApiLab(): () => void {
 	const commandButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(commandSelector));
 
 	if (commandButtons.length === 0 || !responseBody) {
-		return () => undefined;
+		return;
 	}
 
 	const abortController = new AbortController();
+	document.addEventListener(
+		'eco:before-swap',
+		() => {
+			responseViewer?.setAttribute('data-api-lab-runtime', 'cleaned');
+			abortController.abort();
+		},
+		{ once: true, signal: abortController.signal },
+	);
 	responseViewer?.setAttribute('data-api-lab-runtime', 'mounted');
 
 	function setSelected(button: HTMLButtonElement) {
@@ -161,13 +168,6 @@ function mountApiLab(): () => void {
 		body: 'Click Run to execute the selected command.',
 		headers: JSON.stringify(JSON.parse(initiallySelected.dataset.headers || '{}'), null, 2),
 	});
-
-	return () => {
-		responseViewer?.setAttribute('data-api-lab-runtime', 'cleaned');
-		abortController.abort();
-	};
 }
 
-const runtimeWindow = window as ApiLabWindow;
-runtimeWindow.__ecopages_api_lab_cleanup__?.();
-runtimeWindow.__ecopages_api_lab_cleanup__ = mountApiLab();
+mountApiLab();

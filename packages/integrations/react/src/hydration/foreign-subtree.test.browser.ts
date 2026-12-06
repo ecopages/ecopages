@@ -4,12 +4,12 @@ import { flushSync } from 'react-dom';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import { eco } from '@ecopages/core';
 import { startPageHydration, type PageHydrationOptions } from './browser/page-hydration.ts';
-import { getIslandHydrationRuntime, hydrateIslandHosts } from './browser/island-hydration.ts';
+import { hydrateIslandHosts } from './browser/island-hydration.ts';
 import { foreignBoundary } from './browser/foreign-boundary.ts';
 import { getForeignSubtreeKey, renderForeignSubtreeBoundary } from './foreign-subtree.ts';
 
-type TestWindow = Window &
-	typeof globalThis & { __ECO_PAGES__?: { page?: { module: string; props: object; document?: Document } } };
+import type { IslandHydrationRuntime } from './browser/island-runtime.ts';
+import { cleanupPageRoot, clearPageState, setPageState } from './browser/page-runtime.ts';
 
 /** A Lit Component as the browser sees it: its render returns a Lit `TemplateResult`, which React cannot render. */
 const LitCounter = eco.component<{ count: number }, unknown>({
@@ -25,7 +25,7 @@ const SERVER_LIT_COUNTER = renderForeignSubtreeBoundary(
 	'<!--lit-part--><lit-counter count="1"><template shadowrootmode="open"><span data-lit-value>1</span></template></lit-counter><!--/lit-part-->',
 );
 
-let islandRuntimeState: ReturnType<typeof getIslandHydrationRuntime> | undefined;
+let islandRuntimeState: IslandHydrationRuntime | undefined;
 
 /**
  * The React runtime a generated entry passes to the bootstraps.
@@ -85,10 +85,11 @@ function trackErrors() {
 afterEach(() => {
 	islandRuntimeState?.observer?.disconnect();
 	islandRuntimeState = undefined;
+	cleanupPageRoot();
+	clearPageState();
 	document.body.innerHTML = '';
 	delete document.body.dataset.hydrated;
 	document.querySelectorAll('script[data-eco-script-id]').forEach((node) => node.remove());
-	delete (window as TestWindow).__ECO_PAGES__;
 });
 
 describe('Foreign Subtree in a hydrated React tree', () => {
@@ -129,7 +130,7 @@ describe('Foreign Subtree in a hydrated React tree', () => {
 				createElement(LitCounterBoundary as ElementType, { count: 1 }),
 			);
 		};
-		islandRuntimeState = getIslandHydrationRuntime();
+		islandRuntimeState = { hosts: new WeakMap(), islandRoots: {}, islandComponents: {} };
 
 		await hydrateIslandHosts({
 			runtime: createReactRuntime(errors),
@@ -152,11 +153,11 @@ describe('Foreign Subtree in a hydrated React tree', () => {
 			`<main>${renderForeignSubtreeBoundary(key, '<lit-counter count="1"><template shadowrootmode="open"><span>1</span></template></lit-counter>')}</main>`,
 			'text/html',
 		);
-		((window as TestWindow).__ECO_PAGES__ ??= {}).page = {
+		setPageState({
 			module: '/assets/next.js',
 			props: {},
 			document: fetched,
-		};
+		});
 		document.body.innerHTML = renderForeignSubtreeBoundary(key, '<lit-counter count="stale"></lit-counter>');
 		const container = document.createElement('div');
 		document.body.append(container);

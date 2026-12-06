@@ -6,24 +6,40 @@ import { createAppRuntime } from '../../../../config/assembly/app-runtime';
 import type { EcoPagesAppConfig } from '../../../../config/internal-types';
 import type { NodeModuleScriptAsset } from '../../assets.types';
 import type { IHmrManager } from '../../../../config/internal-types';
+import { attachBuildRuntime } from '../../../../config/assembly/build-runtime.ts';
 
 const originalExists = fileSystem.exists;
 const originalReadFileAsBuffer = fileSystem.readFileAsBuffer;
+const originalReadFileSync = fileSystem.readFileSync;
+const originalRealpath = fileSystem.realpath;
+
+/** Serves `package.json` files with these identities, by folder, so the processor keys a module by its package. */
+function stubPackageManifests(identities: Record<string, { name: string; version?: string }>): void {
+	fileSystem.readFileSync = ((file: string) => {
+		const identity = identities[path.dirname(file)];
+		if (path.basename(file) === 'package.json' && identity) return JSON.stringify(identity);
+		throw new Error(`ENOENT: ${file}`);
+	}) as typeof fileSystem.readFileSync;
+}
+
+/** The fixture's root, resolved, so on Windows it carries the drive every path the code resolves carries. */
+const testDir = path.resolve('/test');
 
 const createMockConfig = (): EcoPagesAppConfig => {
 	const config = {
-		rootDir: '/test/project',
+		rootDir: `${testDir}/project`,
 		srcDir: 'src',
 		distDir: '.eco/public',
 		absolutePaths: {
-			distDir: '/test/project/.eco/public',
-			srcDir: '/test/project/src',
+			distDir: `${testDir}/project/.eco/public`,
+			srcDir: `${testDir}/project/src`,
 		},
 		processors: new Map(),
 		loaders: new Map(),
 		integrations: [],
 	} as unknown as EcoPagesAppConfig;
 	createAppRuntime(config);
+	attachBuildRuntime(config);
 	return config;
 };
 
@@ -36,11 +52,15 @@ describe('NodeModuleScriptProcessor', () => {
 		readFileAsBufferMock = vi.fn(() => Buffer.from('// module content'));
 		fileSystem.exists = existsMock;
 		fileSystem.readFileAsBuffer = readFileAsBufferMock;
+		fileSystem.realpath = ((file: string) => file) as typeof fileSystem.realpath;
+		stubPackageManifests({});
 	});
 
 	afterEach(() => {
 		fileSystem.exists = originalExists;
 		fileSystem.readFileAsBuffer = originalReadFileAsBuffer;
+		fileSystem.readFileSync = originalReadFileSync;
+		fileSystem.realpath = originalRealpath;
 		vi.restoreAllMocks();
 	});
 
@@ -114,7 +134,7 @@ describe('NodeModuleScriptProcessor', () => {
 
 			const result = await processor.process(dep);
 
-			expect(resolveModuleUrl).toHaveBeenCalledWith('@scope/pkg/bootstrap', '/test/project/package.json');
+			expect(resolveModuleUrl).toHaveBeenCalledWith('@scope/pkg/bootstrap', `${testDir}/project/package.json`);
 			expect(result).toMatchObject({
 				kind: 'script',
 				srcUrl: '/assets/vendors/scope-pkg-bootstrap.js',
@@ -127,7 +147,7 @@ describe('NodeModuleScriptProcessor', () => {
 		});
 
 		test.each([
-			['an absolute path', { ...dep, importPath: '/test/project/node_modules/pkg/index.js' }],
+			['an absolute path', { ...dep, importPath: `${testDir}/project/node_modules/pkg/index.js` }],
 			['an inline script', { ...dep, inline: true }],
 			['a script that is not bundled', { ...dep, bundle: false }],
 		])('does not resolve %s through the manager', async (_label, other) => {
@@ -163,9 +183,12 @@ describe('NodeModuleScriptProcessor', () => {
 		});
 
 		test('should find module in parent directories', async () => {
-			const parentModulePath = '/test/node_modules/parent-package/index.js';
+			const parentModulePath = `${testDir}/node_modules/parent-package/index.js`;
 			existsMock = vi.fn((candidatePath: string) => candidatePath === parentModulePath);
 			fileSystem.exists = existsMock;
+			stubPackageManifests({
+				[`${testDir}/node_modules/parent-package`]: { name: 'parent-package', version: '2.0.0' },
+			});
 
 			const processor = new NodeModuleScriptProcessor({ appConfig: createMockConfig() });
 
@@ -178,13 +201,16 @@ describe('NodeModuleScriptProcessor', () => {
 
 			const result = await processor.process(dep);
 
-			expect(result.sourceFilepath).toBe(parentModulePath);
+			expect(result.sourceKey).toBe('package:parent-package@2.0.0/index.js');
 		});
 
 		test('should probe file extensions for installed package subpaths', async () => {
-			const modulePath = '/test/project/node_modules/@ecopages/radiant/client/install-hydrator.js';
+			const modulePath = `${testDir}/project/node_modules/@ecopages/radiant/client/install-hydrator.js`;
 			existsMock = vi.fn((candidatePath: string) => candidatePath === modulePath);
 			fileSystem.exists = existsMock;
+			stubPackageManifests({
+				[`${testDir}/project/node_modules/@ecopages/radiant`]: { name: '@ecopages/radiant', version: '1.0.0' },
+			});
 
 			const processor = new NodeModuleScriptProcessor({ appConfig: createMockConfig() });
 
@@ -197,7 +223,7 @@ describe('NodeModuleScriptProcessor', () => {
 
 			const result = await processor.process(dep);
 
-			expect(result.sourceFilepath).toBe(modulePath);
+			expect(result.sourceKey).toBe('package:@ecopages/radiant@1.0.0/client/install-hydrator.js');
 		});
 	});
 
@@ -217,7 +243,7 @@ describe('NodeModuleScriptProcessor', () => {
 
 			const result = await processor.process(dep);
 
-			expect(result.filepath).toBe('/test/project/.eco/public/assets/vendors/custom-vendor');
+			expect(result.filepath).toBe(`${testDir}/project/.eco/public/assets/vendors/custom-vendor`);
 		});
 
 		test('should preserve explicit bundle naming when provided', async () => {
@@ -232,7 +258,7 @@ describe('NodeModuleScriptProcessor', () => {
 					'bundleScript',
 				)
 				.mockResolvedValue({
-					filepath: '/test/project/.eco/public/assets/vendors/react.development.js',
+					filepath: `${testDir}/project/.eco/public/assets/vendors/react.development.js`,
 					inputPaths: [],
 				});
 
@@ -254,7 +280,7 @@ describe('NodeModuleScriptProcessor', () => {
 					naming: 'react.development.js',
 				}),
 			);
-			expect(result.filepath).toBe('/test/project/.eco/public/assets/vendors/react.development.js');
+			expect(result.filepath).toBe(`${testDir}/project/.eco/public/assets/vendors/react.development.js`);
 		});
 
 		test('should copy node module scripts when bundling is disabled', async () => {
@@ -267,7 +293,7 @@ describe('NodeModuleScriptProcessor', () => {
 			const copyFileSpy = vi.spyOn(fileSystem, 'copyFile').mockImplementation(() => undefined);
 			fileSystem.exists = vi.fn(
 				(candidatePath: string) =>
-					candidatePath !== '/test/project/.eco/public/assets/vendors/nm-install-hydrator',
+					candidatePath !== `${testDir}/project/.eco/public/assets/vendors/nm-install-hydrator`,
 			);
 
 			const dep: NodeModuleScriptAsset = {
@@ -281,13 +307,13 @@ describe('NodeModuleScriptProcessor', () => {
 			const result = await processor.process(dep);
 
 			expect(bundleScriptSpy).not.toHaveBeenCalled();
-			expect(ensureDirSpy).toHaveBeenCalledWith('/test/project/.eco/public/assets/vendors');
+			expect(ensureDirSpy).toHaveBeenCalledWith(`${testDir}/project/.eco/public/assets/vendors`);
 			expect(copyFileSpy).toHaveBeenCalledWith(
-				'/test/project/node_modules/@ecopages/radiant/client/install-hydrator',
-				'/test/project/.eco/public/assets/vendors/nm-install-hydrator',
+				`${testDir}/project/node_modules/@ecopages/radiant/client/install-hydrator`,
+				`${testDir}/project/.eco/public/assets/vendors/nm-install-hydrator`,
 			);
 			expect(result.inline).toBe(false);
-			expect(result.filepath).toBe('/test/project/.eco/public/assets/vendors/nm-install-hydrator');
+			expect(result.filepath).toBe(`${testDir}/project/.eco/public/assets/vendors/nm-install-hydrator`);
 		});
 	});
 

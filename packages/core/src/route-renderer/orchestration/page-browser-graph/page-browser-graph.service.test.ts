@@ -1,27 +1,27 @@
 import { path } from '@ecopages/file-system/path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { fileSystem } from '@ecopages/file-system';
-import { createAppRuntime, requireAppRuntime } from '../../../config/assembly/app-runtime.ts';
+import { createAppRuntime, requireAppRuntime, requireBuildRuntime } from '../../../config/assembly/app-runtime.ts';
 import { appLogger } from '../../../global/app-logger.ts';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
-import type {
-	AssetDefinition,
-	AssetProcessingService,
-	ProcessedAsset,
-} from '../../../assets/asset-processing-service/index.ts';
+import type { AssetDefinition, AssetResolver, ProcessedAsset } from '../../../assets/asset-processing-service/index.ts';
 import {
 	collectPageBrowserGraphDependencyPaths,
 	createPageBrowserGraphEntryFingerprint,
 	SessionPageBrowserGraphCache,
 } from './page-browser-graph-session.ts';
 import { PageBrowserGraphService } from './page-browser-graph.service.ts';
+import type { IHmrManager } from '../../../types/contracts.ts';
 import { createPageDependencyInstanceKey } from './route-instance-key.ts';
+import { SourceKeys } from '../../../utils/source-key.ts';
+import { attachBuildRuntime } from '../../../config/assembly/build-runtime.ts';
 
 let appConfig: EcoPagesAppConfig;
 
 beforeEach(() => {
 	appConfig = {
 		rootDir: path.resolve('/app'),
+		distDir: 'dist',
 		loaders: new Map(),
 		processors: new Map(),
 		integrations: [
@@ -36,6 +36,7 @@ beforeEach(() => {
 		},
 	} as unknown as EcoPagesAppConfig;
 	createAppRuntime(appConfig);
+	attachBuildRuntime(appConfig);
 });
 
 function createGroupedDependency(): AssetDefinition {
@@ -350,12 +351,11 @@ test('PageBrowserGraphService warns when grouped assets lose groupedBundle metad
 			inline: false,
 		},
 	]);
-	const assetProcessingService = {
+	const assetResolver = {
 		processDependencies,
-		getHmrManager: vi.fn(() => ({ isEnabled: () => false })),
-	} as unknown as AssetProcessingService;
+	} as unknown as AssetResolver;
 
-	const service = new PageBrowserGraphService(appConfig, assetProcessingService);
+	const service = new PageBrowserGraphService(appConfig, assetResolver);
 	const result = await service.resolvePageBrowserGraph({
 		routeFile: path.resolve('/app/pages/index.tsx'),
 		integrationName: 'react',
@@ -376,14 +376,14 @@ test('PageBrowserGraphService reuses HMR graph records for unchanged requests', 
 			filepath: '/assets/index.js',
 			kind: 'script',
 			inline: false,
-			sourceFilepath: path.resolve('/app/pages/index.tsx'),
+			sourceKey: 'pages/index.tsx',
 		},
 	]);
-	const assetProcessingService = {
+	const assetResolver = {
 		processDependencies,
-		getHmrManager: vi.fn(() => ({ isEnabled: () => true })),
-	} as unknown as AssetProcessingService;
-	const service = new PageBrowserGraphService(appConfig, assetProcessingService);
+	} as unknown as AssetResolver;
+	requireBuildRuntime(appConfig).hmr = { isEnabled: () => true } as unknown as IHmrManager;
+	const service = new PageBrowserGraphService(appConfig, assetResolver);
 
 	const input = {
 		routeFile: path.resolve('/app/pages/index.tsx'),
@@ -414,11 +414,10 @@ test('rebuilds an existing graph when one render disables graph caching', async 
 		.mockResolvedValueOnce([
 			{ filepath: '/assets/fresh.js', kind: 'script', inline: false } satisfies ProcessedAsset,
 		]);
-	const assetProcessingService = {
+	const assetResolver = {
 		processDependencies,
-		getHmrManager: vi.fn(() => ({ isEnabled: () => false })),
-	} as unknown as AssetProcessingService;
-	const service = new PageBrowserGraphService(appConfig, assetProcessingService);
+	} as unknown as AssetResolver;
+	const service = new PageBrowserGraphService(appConfig, assetResolver);
 	const input = {
 		routeFile: path.resolve('/app/pages/index.tsx'),
 		integrationName: 'react',
@@ -472,6 +471,7 @@ test('collectPageBrowserGraphDependencyPaths includes watch paths', () => {
 			watchPaths: [path.resolve('/app/content/docs/intro.mdx'), path.resolve('/app/components/demo.tsx')],
 		},
 		[],
+		new SourceKeys(path.resolve('/app')),
 	);
 
 	expect(dependencyPaths.has(path.resolve('/app/pages/docs/[...slug]/index.tsx'))).toBe(true);
@@ -489,10 +489,11 @@ test('collectPageBrowserGraphDependencyPaths includes bundled source paths', () 
 			{
 				kind: 'script',
 				inline: false,
-				sourceFilepath: path.resolve('/app/pages/index.tsx'),
-				bundledSourceFilepaths: [path.resolve('/app/src/components/Button.tsx')],
+				sourceKey: 'pages/index.tsx',
+				bundledSourceKeys: ['src/components/Button.tsx'],
 			},
 		],
+		new SourceKeys(path.resolve('/app')),
 	);
 
 	expect(dependencyPaths.has(path.resolve('/app/pages/index.tsx'))).toBe(true);
@@ -507,11 +508,10 @@ test('PageBrowserGraphService isolates graphs for sibling catch-all route instan
 			inline: false,
 		},
 	]);
-	const assetProcessingService = {
+	const assetResolver = {
 		processDependencies,
-		getHmrManager: vi.fn(() => ({ isEnabled: () => false })),
-	} as unknown as AssetProcessingService;
-	const service = new PageBrowserGraphService(appConfig, assetProcessingService);
+	} as unknown as AssetResolver;
+	const service = new PageBrowserGraphService(appConfig, assetResolver);
 
 	const weatherResult = await service.resolvePageBrowserGraph({
 		routeFile: path.resolve('/app/pages/docs/[...slug]/index.tsx'),
@@ -535,11 +535,10 @@ test('PageBrowserGraphService isolates graphs for sibling catch-all route instan
 });
 
 test('PageBrowserGraphService isolates query-dependent graph contributions', async () => {
-	const assetProcessingService = {
+	const assetResolver = {
 		processDependencies: vi.fn(async (): Promise<ProcessedAsset[]> => []),
-		getHmrManager: vi.fn(() => ({ isEnabled: () => false })),
-	} as unknown as AssetProcessingService;
-	const service = new PageBrowserGraphService(appConfig, assetProcessingService);
+	} as unknown as AssetResolver;
+	const service = new PageBrowserGraphService(appConfig, assetResolver);
 	const resolve = async (mode: string) =>
 		await service.resolvePageBrowserGraph({
 			routeFile: path.resolve('/app/pages/docs/[...slug]/index.tsx'),
@@ -570,7 +569,7 @@ test('does not commit an in-flight graph after one of its watch paths changes', 
 		markFirstBuildStarted = resolve;
 	});
 	let builds = 0;
-	const assetProcessingService = {
+	const assetResolver = {
 		processDependencies: vi.fn(async (): Promise<ProcessedAsset[]> => {
 			builds += 1;
 			if (builds === 1) {
@@ -581,9 +580,9 @@ test('does not commit an in-flight graph after one of its watch paths changes', 
 
 			return [{ kind: 'script', inline: false, filepath: '/assets/fresh.js' }];
 		}),
-		getHmrManager: vi.fn(() => ({ isEnabled: () => true })),
-	} as unknown as AssetProcessingService;
-	const service = new PageBrowserGraphService(appConfig, assetProcessingService);
+	} as unknown as AssetResolver;
+	requireBuildRuntime(appConfig).hmr = { isEnabled: () => true } as unknown as IHmrManager;
+	const service = new PageBrowserGraphService(appConfig, assetResolver);
 	const input = {
 		routeFile: path.resolve('/app/pages/docs/[...slug]/index.tsx'),
 		dependencyInstanceKey: createPageDependencyInstanceKey({ params: { slug: ['docs', 'intro'] } }),
@@ -630,7 +629,7 @@ test('preserves processed grouped-asset order for a route', async () => {
 		groupedBundle: { id: 'docs', entryName: 'second' },
 	};
 	const contribution = { dependencies: [firstDependency, secondDependency] };
-	const assetProcessingService = {
+	const assetResolver = {
 		processDependencies: vi.fn(async (): Promise<ProcessedAsset[]> => [
 			{
 				kind: 'script',
@@ -645,9 +644,8 @@ test('preserves processed grouped-asset order for a route', async () => {
 				groupedBundle: firstDependency.groupedBundle,
 			},
 		]),
-		getHmrManager: vi.fn(() => ({ isEnabled: () => false })),
-	} as unknown as AssetProcessingService;
-	const service = new PageBrowserGraphService(appConfig, assetProcessingService);
+	} as unknown as AssetResolver;
+	const service = new PageBrowserGraphService(appConfig, assetResolver);
 
 	const result = await service.resolvePageBrowserGraph({
 		routeFile,
@@ -673,8 +671,7 @@ test('builds a route render override from its current grouped dependencies', asy
 	const processDependencies = vi.fn(async (): Promise<ProcessedAsset[]> => [overrideAsset]);
 	const service = new PageBrowserGraphService(appConfig, {
 		processDependencies,
-		getHmrManager: vi.fn(() => ({ isEnabled: () => false })),
-	} as unknown as AssetProcessingService);
+	} as unknown as AssetResolver);
 	const result = await service.resolvePageBrowserGraph({
 		routeFile,
 		dependencyInstanceKey,
@@ -698,11 +695,10 @@ test('PageBrowserGraphService does not commit route graphs whose grouped scripts
 			groupedBundle: { id: 'docs', entryName: 'intro' },
 		},
 	]);
-	const assetProcessingService = {
+	const assetResolver = {
 		processDependencies,
-		getHmrManager: vi.fn(() => ({ isEnabled: () => false })),
-	} as unknown as AssetProcessingService;
-	const service = new PageBrowserGraphService(appConfig, assetProcessingService);
+	} as unknown as AssetResolver;
+	const service = new PageBrowserGraphService(appConfig, assetResolver);
 	const input = {
 		routeFile,
 		dependencyInstanceKey,
@@ -795,11 +791,10 @@ describe('PageBrowserGraphService with an app-wide browser build', () => {
 		groupedBundle: { id: 'react-router-pages', entryName: 'index' },
 	};
 
-	function createService(processDependencies: AssetProcessingService['processDependencies']) {
+	function createService(processDependencies: AssetResolver['processDependencies']) {
 		return new PageBrowserGraphService(appConfig, {
 			processDependencies,
-			getHmrManager: vi.fn(() => ({ isEnabled: () => false })),
-		} as unknown as AssetProcessingService);
+		} as unknown as AssetResolver);
 	}
 
 	test('caches a graph whose grouped scripts the build recorded', async () => {

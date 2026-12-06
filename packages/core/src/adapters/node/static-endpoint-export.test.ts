@@ -6,6 +6,7 @@ import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { NodeHttpRequestBridge } from './http-request-bridge.ts';
 import { NodeRuntimeHost } from './runtime-host.ts';
 import { NodeServerAdapter } from './server-adapter.ts';
+import { createBuildHost } from '../shared/runtime/server-static-builder.ts';
 
 it('emits listed Markdown Endpoint paths and negotiates them from production output', async () => {
 	vi.stubEnv('NODE_ENV', 'production');
@@ -24,13 +25,17 @@ it('emits listed Markdown Endpoint paths and negotiates them from production out
 			};`,
 		);
 		vi.stubEnv('ECO_EXPORT_FIXTURE', 'during build');
-		const appConfig = await finalizeEcoPagesConfig({ rootDir }, { globalScriptResolution: 'browser-build' });
+		const appConfig = await finalizeEcoPagesConfig(
+			{ rootDir, build: { standalone: false } },
+			{ globalScriptResolution: 'browser-build' },
+		);
 		const adapter = new NodeServerAdapter({
 			appConfig,
 			runtime: requireAppRuntime(appConfig),
 			runtimeHost: new NodeRuntimeHost(new NodeHttpRequestBridge()),
 			runtimeAssetSetup: 'export',
 			serveOptions: {},
+			host: createBuildHost(),
 		});
 		try {
 			await adapter.buildStatic();

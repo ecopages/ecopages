@@ -1,17 +1,18 @@
-import { defineIntegration, type DefinedIntegration } from '@ecopages/core/integration';
-import { KitaRenderer } from './kitajs-renderer.ts';
+import { defineIntegration, type DefinedIntegration } from '@ecopages/core/integration/build';
 import { KITAJS_PLUGIN_NAME } from './kitajs.constants.ts';
+import { createServeIntegration, type KitajsOptions } from './serve.ts';
+
+export type { KitajsOptions } from './serve.ts';
 
 /**
  * The name of the Kita.js plugin
  */
 export const PLUGIN_NAME = KITAJS_PLUGIN_NAME;
 
-export const kitajsPlugin: DefinedIntegration = defineIntegration({
-	name: PLUGIN_NAME,
-	extensions: ['.kita.tsx'],
+export const kitajsPlugin: DefinedIntegration<KitajsOptions> = defineIntegration({
+	module: '@ecopages/kitajs/serve',
+	createServeIntegration,
 	jsxImportSource: '@kitajs/html',
-	renderer: KitaRenderer,
 });
 
 /** @deprecated Use {@link kitajsPlugin.Plugin} or {@link kitajsPlugin} instead. */

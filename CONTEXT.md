@@ -83,6 +83,10 @@ _Avoid_: Hidden file, ignored file
 A module a Page or Component attaches through `dependencies.scripts`, conventionally named `<name>.script.<ext>`. The suffix keeps it out of routing and says it is a browser module; the declaration still attaches it.
 _Avoid_: Client script, client file
 
+**Browser Runtime**:
+A package module that holds page-wide browser state that every script of a page shares, such as the navigation coordinator, a router or an Integration's hydration state. One instance per document.
+_Avoid_: global runtime, window runtime.
+
 **Explicit Route**:
 A route registered programmatically via the app API (e.g., `app.static(path, view)` for page routes or `app.get(path, handler)` for handlers), bypassing filesystem discovery.
 _Avoid_: Programmatic route, registered route

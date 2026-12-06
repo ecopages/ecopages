@@ -4,6 +4,7 @@ import { path } from '@ecopages/file-system/path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadEcoPagesConfig } from '../../../../core/src/config/load-eco-config.ts';
 import { createNodeApp } from '../../../../core/src/adapters/node/create-app.ts';
+import { createDevHost } from '../../../../core/src/dev.ts';
 import { attachDevServerGraph } from '../../../../core/src/build/server/dev-server-graph.test-helpers.ts';
 import type { EcopagesApp } from '@ecopages/core/create-app';
 import {
@@ -41,6 +42,7 @@ beforeAll(async () => {
 		appConfig,
 		serverOptions: { hostname: '127.0.0.1', port: 0 },
 		cliArgs: { preview: false, build: false, start: false, dev: false, serveOnly: false, keepGoing: false },
+		host: createDevHost(),
 	});
 }, 60_000);
 

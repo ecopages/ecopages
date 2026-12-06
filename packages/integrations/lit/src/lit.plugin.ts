@@ -1,6 +1,8 @@
 import {
 	CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES,
 	invalidateCustomElementScriptPreload,
+	requireAppRuntime,
+	type IntegrationRuntimeContext,
 } from '@ecopages/core/integration';
 /**
  * This module contains the Lit plugin
@@ -9,104 +11,57 @@ import {
 
 import {
 	IntegrationPlugin,
-	type IntegrationRendererBase,
-	type IntegrationRuntimeContext,
-	type IntegrationPluginConfig,
 	type StaticExportContext,
 	type StaticExportRelease,
-} from '@ecopages/core/integration';
+} from '@ecopages/core/integration/build';
 import { path } from '@ecopages/file-system/path';
-import { type AssetDefinition, AssetFactory, requireAppRuntime } from '@ecopages/core/integration';
 import { LIT_PLUGIN_NAME } from './lit.constants.ts';
-import { ensureLitDomShim } from './dom-shim.ts';
-import { createLitRenderer, LitRenderer } from './lit-renderer.ts';
 import { LitStaticRenderSession } from './lit-static-render-session.ts';
+import { createServeIntegration, type LitOptions } from './serve.ts';
+
+export type { LitOptions } from './serve.ts';
 
 /**
  * The name of the Lit plugin
  */
 export const PLUGIN_NAME = LIT_PLUGIN_NAME;
 
-const litHydrateSupportPath = path.fromFileUrl(import.meta.resolve('@ecopages/lit/hydrate-support'));
-
 /**
+ * The build half of the Lit Integration, around the serve half of `@ecopages/lit/serve`.
+ *
  * @remarks
  * Owns the {@link LitStaticRenderSession} for static-export worker SSR. Serving
- * leaves the session unset so every Lit Page renders in-process. Renderers
- * receive a lazy `getRenderSession` accessor so construction before
+ * leaves the session unset so every Lit Page renders in-process. The serve half's renderer
+ * reads the session when a Page renders, so a renderer built before
  * {@link staticExport} still observes the session once export assigns it.
  */
 export class LitPlugin extends IntegrationPlugin {
-	renderer = LitRenderer;
-	override readonly serverDom = {
-		kind: 'repair' as const,
-		install(): void {
-			ensureLitDomShim();
-		},
-	};
-	/**
-	 * @remarks
-	 * Lit is the custom-element server renderer, so it also evaluates the `ssr: true` scripts of Components whose
-	 * Integration has no preloader, such as a Lit element declared on a Kita Component.
-	 */
-	override readonly ssrScriptPreload = 'own-and-foreign' as const;
-	private renderSession: LitStaticRenderSession | null = null;
+	private readonly session: { current: LitStaticRenderSession | null };
 
-	constructor(options?: Omit<IntegrationPluginConfig, 'name'>) {
+	constructor(options: LitOptions = {}) {
+		const session: { current: LitStaticRenderSession | null } = { current: null };
 		super({
-			name: PLUGIN_NAME,
-			extensions: ['.lit.tsx'],
-			...options,
+			serve: { module: '@ecopages/lit/serve', options },
+			serveIntegration: createServeIntegration(options, { getRenderSession: () => session.current ?? undefined }),
 		});
-
-		this.integrationDependencies.unshift(...this.getDependencies());
-	}
-
-	/**
-	 * Returns the global integration dependencies required in the browser.
-	 *
-	 * @remarks
-	 * Lit's SSR hydration support is a module script of the app's browser graph, so it shares the `lit` module the
-	 * app's elements load instead of carrying its own copy. It is placed first in the head, before any custom element is defined.
-	 */
-	getDependencies(): AssetDefinition[] {
-		return [
-			AssetFactory.createFileScript({
-				position: 'head',
-				filepath: litHydrateSupportPath,
-				attributes: {
-					type: 'module',
-					'data-eco-script-id': 'lit-hydrate-support',
-				},
-			}),
-		];
-	}
-
-	override createRenderer(base: IntegrationRendererBase): LitRenderer {
-		const Renderer =
-			this.renderer === LitRenderer ? createLitRenderer(() => this.renderSession ?? undefined) : this.renderer;
-		const renderer = new Renderer(base);
-		renderer.name ||= this.name;
-		return renderer;
+		this.session = session;
 	}
 
 	override hmr(context: IntegrationRuntimeContext): void {
 		super.hmr(context);
-		const manager = context.runtime.hmr;
+		const manager = context.runtime.build?.hmr;
 		if (!manager) return;
-		const preloadScopes = context.runtime.customElementSsrPreloadScopes;
+		const { customElementSsrPreloadScopes: preloadScopes, sourceKeys } = context.runtime;
 		manager.onScriptEntrypointChanged?.((scriptPath) => {
-			invalidateCustomElementScriptPreload(
-				preloadScopes,
-				scriptPath,
-				CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES.lit,
-			);
+			const scriptKey = sourceKeys.find(scriptPath);
+			if (scriptKey === undefined) return;
+			invalidateCustomElementScriptPreload(preloadScopes, scriptKey, CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES.lit);
 		});
 	}
 
 	override async teardown(): Promise<void> {
-		await this.renderSession?.dispose();
-		this.renderSession = null;
+		await this.session.current?.dispose();
+		this.session.current = null;
 		await super.teardown();
 	}
 
@@ -136,17 +91,18 @@ export class LitPlugin extends IntegrationPlugin {
 					workDir: context.appConfig.absolutePaths.workDir,
 				},
 				serverGraph: requireAppRuntime(context.appConfig).serverGraph,
+				sourceKeyPackages: requireAppRuntime(context.appConfig).sourceKeys.packageFolders(),
 			});
 		} catch (error) {
 			await session.dispose();
 			throw error;
 		}
-		this.renderSession = session;
+		this.session.current = session;
 
 		return async () => {
 			await session.dispose();
-			if (this.renderSession === session) {
-				this.renderSession = null;
+			if (this.session.current === session) {
+				this.session.current = null;
 			}
 		};
 	}
@@ -157,6 +113,6 @@ export class LitPlugin extends IntegrationPlugin {
  * @param options Configuration options for the Lit plugin
  * @returns A new LitPlugin instance
  */
-export function litPlugin(options?: Omit<IntegrationPluginConfig, 'name'>): LitPlugin {
+export function litPlugin(options?: LitOptions): LitPlugin {
 	return new LitPlugin(options);
 }

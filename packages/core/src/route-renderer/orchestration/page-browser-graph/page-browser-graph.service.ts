@@ -2,13 +2,13 @@ import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import type { PageBrowserGraphContribution, PageBrowserGraphResult } from '../../../types/contracts.ts';
 import {
 	type AssetDefinition,
-	type AssetProcessingService,
+	type AssetResolver,
 	type ProcessedAsset,
 } from '../../../assets/asset-processing-service/index.ts';
 import type { AssetProcessingIntegration } from '../../../assets/asset-processing-service/asset-processing-integration.ts';
 import { resolveAssetProcessingIntegration } from '../../../assets/asset-processing-service/asset-processing-integration.ts';
 import { appLogger } from '../../../global/app-logger.ts';
-import { requireAppRuntime, requireBuildRuntime } from '../../../utils/app-runtime.ts';
+import { requireAppRuntime } from '../../../utils/app-runtime.ts';
 import { startupTrace } from '../../../diagnostics/startup-trace.ts';
 import {
 	collectPageBrowserGraphDependencyPaths,
@@ -46,16 +46,16 @@ export type PageBrowserGraphResolveInput = {
  */
 export class PageBrowserGraphService {
 	private readonly appConfig: EcoPagesAppConfig;
-	private readonly assetProcessingService: AssetProcessingService;
+	private readonly assetResolver: AssetResolver;
 	private readonly assetProcessingIntegration?: AssetProcessingIntegration;
 
 	constructor(
 		appConfig: EcoPagesAppConfig,
-		assetProcessingService: AssetProcessingService,
+		assetResolver: AssetResolver,
 		assetProcessingIntegration?: AssetProcessingIntegration,
 	) {
 		this.appConfig = appConfig;
-		this.assetProcessingService = assetProcessingService;
+		this.assetResolver = assetResolver;
 		this.assetProcessingIntegration = assetProcessingIntegration;
 	}
 
@@ -134,10 +134,7 @@ export class PageBrowserGraphService {
 	}
 
 	private isHmrEnabled(): boolean {
-		return (
-			typeof this.assetProcessingService.getHmrManager === 'function' &&
-			this.assetProcessingService.getHmrManager()?.isEnabled() === true
-		);
+		return requireAppRuntime(this.appConfig).build?.hmr?.isEnabled() === true;
 	}
 
 	private async buildPageBrowserGraphRecord(
@@ -167,7 +164,7 @@ export class PageBrowserGraphService {
 			? await this.processGroupedDependencies(input, groupedDependencies, integration)
 			: [];
 		const processedDependencies = ungroupedDependencies.length
-			? await this.assetProcessingService.processDependencies(ungroupedDependencies, integration)
+			? await this.assetResolver.processDependencies(ungroupedDependencies, integration)
 			: [];
 		const resolvedAssets = [...processedDependencies, ...groupedAssets, ...(contribution.assets ?? [])];
 		const result = this.partitionPageBrowserGraphAssets(resolvedAssets);
@@ -199,9 +196,9 @@ export class PageBrowserGraphService {
 		integration: AssetProcessingIntegration | undefined,
 	): Promise<ProcessedAsset[]> {
 		const bundleKeys = new Set(groupedDependencies.map((dep) => getGroupedBundleAssetKey(dep.groupedBundle)));
-		const groupedAssets = (
-			await this.assetProcessingService.processDependencies(groupedDependencies, integration)
-		).filter((asset) => asset.groupedBundle && bundleKeys.has(getGroupedBundleAssetKey(asset.groupedBundle)));
+		const groupedAssets = (await this.assetResolver.processDependencies(groupedDependencies, integration)).filter(
+			(asset) => asset.groupedBundle && bundleKeys.has(getGroupedBundleAssetKey(asset.groupedBundle)),
+		);
 		if (groupedAssets.length === 0) {
 			appLogger.warn(
 				`Grouped page-browser assets for ${input.routeFile} are missing groupedBundle metadata after processing. Hydration scripts may be omitted from HTML.`,

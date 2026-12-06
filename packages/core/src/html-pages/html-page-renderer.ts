@@ -366,7 +366,7 @@ export class HtmlPageRenderer extends StringMarkupRenderer {
 		}
 
 		if (asset.kind === 'module-script') {
-			const hmr = this.assetProcessingService.getHmrManager()?.isEnabled() === true;
+			const hmr = requireAppRuntime(this.appConfig).build?.hmr?.isEnabled() === true;
 			if (!hmr && asset.key !== undefined) {
 				const url = (await getHtmlPageModuleScriptUrls(this.appConfig)).get(asset.key);
 				if (url !== undefined) return url;
@@ -423,7 +423,7 @@ export class HtmlPageRenderer extends StringMarkupRenderer {
 	}
 
 	private async processAsset(definition: AssetDefinition) {
-		const [processed] = await this.assetProcessingService.processDependencies(
+		const [processed] = await this.assetResolver.processDependencies(
 			[definition],
 			this.getAssetProcessingIntegration(),
 		);

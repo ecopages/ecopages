@@ -5,6 +5,7 @@
  * A renderer or a running app imports these from here, not from `@ecopages/core/build`: that barrel loads the
  * bundler and the parsers. `scripts/check-portability.ts` walks this entry and fails when it reaches build or dev code.
  */
+export type { AssetResolver } from './assets/asset-processing-service/asset-resolver.ts';
 export {
 	loadProductionServerModules,
 	missingProductionServerModuleError,

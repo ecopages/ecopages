@@ -690,7 +690,7 @@ function createReactRendererHookFactory(
 	return ({
 		appConfig,
 		assetProcessingIntegration,
-		assetProcessingService,
+		assetResolver,
 		applyPendingLazyTriggers,
 	}: Parameters<IntegrationRendererHookFactory>[0]) => {
 		const routerAdapter = reactConfig?.routerAdapter;
@@ -713,7 +713,7 @@ function createReactRendererHookFactory(
 			sourceKeys: requireAppRuntime(appConfig).sourceKeys,
 			srcDir: appConfig.srcDir,
 			routerAdapter,
-			assetProcessingService,
+			assetResolver,
 			assetProcessingIntegration,
 			bundleService,
 			hmrPageMetadataCache,

@@ -28,7 +28,7 @@ import { serveDistFile } from '../shared/http/dist-file-handler.ts';
 import { applyResponseHeaders } from '../shared/http/response-headers.ts';
 import type { AppRuntime } from '../../config/assembly/app-runtime.ts';
 import { DevSession } from './dev-session.ts';
-import { restoreProductionBrowserBuild } from '../../static-site-generator/production-page-browser-graph-prebuild.ts';
+import { restoreProductionBrowserBuild } from '../shared/runtime/restore-production-browser-build.ts';
 import { assertProductionDistComplete } from '../../build/production-dist-complete.ts';
 import { requireProductionServerModules } from '../../build/server/server-modules-manifest.ts';
 import { isProductionRuntime } from '../../env.ts';

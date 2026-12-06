@@ -3,7 +3,7 @@ import { createAppRuntime } from '../../config/assembly/app-runtime.ts';
 import { IntegrationRenderer, type HtmlDocumentContribution } from './integration-renderer.ts';
 import { getComponentRenderContext, type ForeignChildRuntime } from '../../eco/component-render-context.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
-import type { AssetProcessingService, ProcessedAsset } from '../../assets/asset-processing-service/index.ts';
+import type { AssetResolver, ProcessedAsset } from '../../assets/asset-processing-service/index.ts';
 import type {
 	ComponentRenderInput,
 	ComponentRenderResult,
@@ -75,7 +75,7 @@ export const testAppConfig = createMockAppConfig();
 export const testAssetService = {
 	processDependencies: vi.fn(() => Promise.resolve([])),
 	processDependenciesInDeclarationOrder: vi.fn(() => Promise.resolve([])),
-} as unknown as AssetProcessingService;
+} as unknown as AssetResolver;
 
 /**
  * Concrete implementation with ed file loading for testing purposes.

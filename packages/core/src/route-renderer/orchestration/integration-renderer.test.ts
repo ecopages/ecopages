@@ -18,11 +18,7 @@ import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
 import type { AppModuleLoaderContract } from '../../build/server/app-module-loader.service.ts';
 import type { StaticComponentRenders } from './static-component-renders.ts';
-import type {
-	AssetDefinition,
-	AssetProcessingService,
-	ProcessedAsset,
-} from '../../assets/asset-processing-service/index.ts';
+import type { AssetDefinition, AssetResolver, ProcessedAsset } from '../../assets/asset-processing-service/index.ts';
 import type {
 	ComponentRenderInput,
 	EcoPagesElement,
@@ -60,7 +56,7 @@ describe('IntegrationRenderer', () => {
 	it('keeps route params and query authoritative over extra page props', async () => {
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const Page = ((props: Record<string, unknown>) => {
 			const params = props.params as Record<string, string>;
@@ -87,7 +83,7 @@ describe('IntegrationRenderer', () => {
 	it('fails loadPageModule for a page module that still exports getStaticProps', async () => {
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		renderer.PageModule = {
 			default: (() => 'ok') as EcoComponent,
@@ -108,7 +104,7 @@ describe('IntegrationRenderer', () => {
 		const HookRenderer = createIntegrationRenderer('hooked', { renderComponent });
 		const renderer = new HookRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const component = (() => '') as EcoComponent;
 
@@ -135,7 +131,7 @@ describe('IntegrationRenderer', () => {
 		});
 		const renderer = new HookRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const component = (() => '') as EcoComponent;
 		component.config = {
@@ -175,7 +171,7 @@ describe('IntegrationRenderer', () => {
 		const createRenderer = (rootDir: string) =>
 			new HookRenderer({
 				appConfig: { ...testAppConfig, rootDir } as EcoPagesAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 				assetProcessingIntegration,
 			});
 		const firstRenderer = createRenderer(path.resolve('/app/first'));
@@ -222,7 +218,7 @@ describe('IntegrationRenderer', () => {
 		const HookRenderer = createIntegrationRenderer('hooked', { renderComponent: defaultRenderComponent });
 		const renderer = new HookRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 			hooks: optionsFactory,
 		});
 		const component = (() => '') as EcoComponent;
@@ -267,7 +263,7 @@ describe('IntegrationRenderer', () => {
 					}),
 				],
 			}),
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const Foreign = eco.component({
 			integration: 'foreign',
@@ -324,7 +320,7 @@ describe('IntegrationRenderer', () => {
 			}
 		})({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const routeFile = path.resolve('/app/pages/[slug].tsx');
 		const params = { slug: 'captured' };
@@ -354,7 +350,7 @@ describe('IntegrationRenderer', () => {
 		Page.props = props;
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		renderer.PageModule = { default: Page };
 		renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
@@ -407,7 +403,7 @@ describe('IntegrationRenderer', () => {
 			}
 		})({
 			appConfig,
-			assetProcessingService: { processDependencies } as unknown as AssetProcessingService,
+			assetResolver: { processDependencies } as unknown as AssetResolver,
 		});
 		renderer.PageModule = { default: Page };
 		renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
@@ -440,10 +436,9 @@ describe('IntegrationRenderer', () => {
 		Page.resolveDependencies = async () => ({ components: [Card] });
 		const renderer = new TestIntegrationRenderer({
 			appConfig,
-			assetProcessingService: {
+			assetResolver: {
 				processDependencies,
-				getHmrManager: () => undefined,
-			} as unknown as AssetProcessingService,
+			} as unknown as AssetResolver,
 		});
 		renderer.PageModule = { default: Page };
 		renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
@@ -491,10 +486,9 @@ describe('IntegrationRenderer', () => {
 		const Page = (() => 'page') as EcoPageComponent<Record<string, unknown>>;
 		const renderer = new TestIntegrationRenderer({
 			appConfig,
-			assetProcessingService: {
+			assetResolver: {
 				processDependencies,
-				getHmrManager: () => undefined,
-			} as unknown as AssetProcessingService,
+			} as unknown as AssetResolver,
 			hooks: {
 				collectPageBrowserGraphContribution: async () => ({
 					components: [{ config: mdxConfig }],
@@ -574,7 +568,7 @@ describe('IntegrationRenderer', () => {
 				}
 			})({
 				appConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 				hooks: {
 					buildIslandClientAssets: async () => ({
 						processedAssets: [integrationBuiltAsset],
@@ -629,7 +623,7 @@ describe('IntegrationRenderer', () => {
 				rootDir: path.resolve('/app'),
 				integrations: [createMockIntegrationPlugin({ name: 'lit', getRenderer: () => ({}) })],
 			});
-			const renderer = new TestIntegrationRenderer({ appConfig, assetProcessingService: testAssetService });
+			const renderer = new TestIntegrationRenderer({ appConfig, assetResolver: testAssetService });
 			renderer.PageModule = { default: Page };
 			renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
 			const routesPlan = await renderer.planProductionRoutes([{ routeFile: lazyRouteFile }]);
@@ -666,7 +660,7 @@ describe('IntegrationRenderer', () => {
 					...testAppConfig,
 					integrations: [createMockIntegrationPlugin({ name: 'lit', getRenderer: () => ({}) })],
 				} as EcoPagesAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 			renderer.PageModule = { default: Page };
 			renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
@@ -772,7 +766,7 @@ describe('IntegrationRenderer', () => {
 			}
 		})({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const routeFile = path.resolve('/app/pages/override-dependencies.tsx');
 		renderer.PageModule = { default: Page };
@@ -820,7 +814,7 @@ describe('IntegrationRenderer', () => {
 			}
 		})({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		renderer.HtmlTemplate = HtmlTemplate;
 
@@ -869,7 +863,7 @@ describe('IntegrationRenderer', () => {
 		});
 		const renderer = new TestIntegrationRenderer({
 			appConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const ForeignView = (() => '<button />') as EcoComponent<Record<string, unknown>>;
 		ForeignView.config = {
@@ -894,14 +888,11 @@ describe('IntegrationRenderer', () => {
 
 	it('bypasses processed dependency reuse for production renders with HMR enabled', async () => {
 		const processDependencies = vi.fn(async () => [] as ProcessedAsset[]);
-		const assetProcessingService = {
-			processDependencies,
-			setHmrManager: vi.fn(),
-		} as unknown as AssetProcessingService;
+		const assetResolver = { processDependencies } as unknown as AssetResolver;
 		const Renderer = createIntegrationRenderer<EcoPagesElement>('hmr-cache-test');
 		const renderer = new Renderer({
 			appConfig: testAppConfig,
-			assetProcessingService,
+			assetResolver,
 		});
 		const component = (() => '<div />') as EcoComponent;
 		component.config = {
@@ -912,7 +903,8 @@ describe('IntegrationRenderer', () => {
 			},
 			dependencies: { scripts: ['./client.ts'] },
 		};
-		renderer.setHmrManager({ isEnabled: () => true } as IHmrManager);
+		const build = requireBuildRuntime(testAppConfig);
+		build.hmr = { isEnabled: () => true } as IHmrManager;
 		vi.stubEnv('NODE_ENV', 'production');
 
 		try {
@@ -921,6 +913,7 @@ describe('IntegrationRenderer', () => {
 
 			expect(processDependencies).toHaveBeenCalledTimes(2);
 		} finally {
+			build.hmr = null;
 			vi.unstubAllEnvs();
 		}
 	});
@@ -946,7 +939,7 @@ describe('IntegrationRenderer', () => {
 			}
 		})({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		renderer.PageModule = { default: Page };
 		renderer.HtmlTemplate = HtmlTemplate;
@@ -976,7 +969,7 @@ describe('IntegrationRenderer', () => {
 
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		renderer.PageModule = { default: Page };
 		renderer.HtmlTemplate = HtmlTemplate;
@@ -1008,7 +1001,7 @@ describe('IntegrationRenderer', () => {
 			Static.config = { identity: { id: 'static', file: staticFile, integration: 'islands' } };
 			const renderer = new TestIntegrationRenderer({
 				appConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 				hooks: {
 					renderComponent: async (input) => ({
 						html: '<b>island</b>',
@@ -1107,7 +1100,7 @@ describe('IntegrationRenderer', () => {
 
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		renderer.HtmlTemplate = HtmlTemplate;
 		renderer.RenderBodyFactory = async () => {
@@ -1184,7 +1177,7 @@ describe('IntegrationRenderer', () => {
 			}
 		})({
 			appConfig: testAppConfig,
-			assetProcessingService: { processDependencies } as unknown as AssetProcessingService,
+			assetResolver: { processDependencies } as unknown as AssetResolver,
 			assetProcessingIntegration,
 		});
 
@@ -1241,7 +1234,7 @@ describe('IntegrationRenderer', () => {
 			}
 		})({
 			appConfig: testAppConfig,
-			assetProcessingService: { processDependencies } as unknown as AssetProcessingService,
+			assetResolver: { processDependencies } as unknown as AssetResolver,
 			assetProcessingIntegration,
 		});
 
@@ -1291,7 +1284,7 @@ describe('IntegrationRenderer', () => {
 			}
 		})({
 			appConfig: testAppConfig,
-			assetProcessingService: { processDependencies } as unknown as AssetProcessingService,
+			assetResolver: { processDependencies } as unknown as AssetResolver,
 			assetProcessingIntegration,
 		});
 
@@ -1351,7 +1344,7 @@ describe('IntegrationRenderer', () => {
 			}
 		})({
 			appConfig,
-			assetProcessingService: { processDependencies } as unknown as AssetProcessingService,
+			assetResolver: { processDependencies } as unknown as AssetResolver,
 			assetProcessingIntegration,
 		});
 
@@ -1433,16 +1426,16 @@ describe('IntegrationRenderer', () => {
 			identity: { id: 'html', file: path.resolve('/app/html.ts'), integration },
 			render: ({ children }) => `<html><head></head><body>${String(children ?? '')}</body></html>`,
 		});
-		const assetProcessingService = {
+		const assetResolver = {
 			processDependencies,
 			processDependenciesInDeclarationOrder: processDependencies,
-		} as unknown as AssetProcessingService;
+		} as unknown as AssetResolver;
 		const ForeignRenderer = createIntegrationRenderer(foreignIntegration, {});
 		const appConfig = createMockAppConfig({
 			integrations: [
 				createMockIntegrationPlugin({
 					name: foreignIntegration,
-					getRenderer: () => new ForeignRenderer({ appConfig, assetProcessingService }),
+					getRenderer: () => new ForeignRenderer({ appConfig, assetResolver }),
 				}),
 			],
 		});
@@ -1462,7 +1455,7 @@ describe('IntegrationRenderer', () => {
 			protected override async getHtmlTemplate(): Promise<EcoComponent<HtmlTemplateProps>> {
 				return HtmlTemplate as EcoComponent<HtmlTemplateProps>;
 			}
-		})({ appConfig, assetProcessingService });
+		})({ appConfig, assetResolver });
 
 		const result = await renderer.execute({ file: path.resolve('/app/pages/index.ts'), params: {}, query: {} });
 		const html = await new Response(result.body as BodyInit).text();
@@ -1486,7 +1479,7 @@ describe('IntegrationRenderer', () => {
 	it('should extract cache strategy from page component (static property)', async () => {
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 
 		const PageIdx = (() => 'Page Content') as EcoPageComponent<any>;
@@ -1509,7 +1502,7 @@ describe('IntegrationRenderer', () => {
 	it('should return undefined cache strategy if not present', async () => {
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 
 		const PageIdx = (() => 'Page Content') as EcoPageComponent<any>;
@@ -1531,7 +1524,7 @@ describe('IntegrationRenderer', () => {
 	it('should resolve props and metadata correctly', async () => {
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 
 		const PageIdx = (({ title }: { title: string }) => `<main>${title}</main>`) as EcoPageComponent<any>;
@@ -1562,7 +1555,7 @@ describe('IntegrationRenderer', () => {
 	it('keeps request locals off a static page and its layouts', async () => {
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		renderer.UseDocumentShellRender = true;
 
@@ -1595,7 +1588,7 @@ describe('IntegrationRenderer', () => {
 	it('gives a dynamic page its locals only through what props returned, and a layout only through its factory', async () => {
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		renderer.UseDocumentShellRender = true;
 
@@ -1645,7 +1638,7 @@ describe('IntegrationRenderer', () => {
 		it('should render a view with default status 200', async () => {
 			const renderer = new TestIntegrationRenderer({
 				appConfig: testAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 			renderer.HtmlTemplate = (() => 'html') as EcoComponent<HtmlTemplateProps>;
 			renderer.HtmlTemplate.config = {
@@ -1665,7 +1658,7 @@ describe('IntegrationRenderer', () => {
 		it('should render a partial view without layout', async () => {
 			const renderer = new TestIntegrationRenderer({
 				appConfig: testAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 
 			const View = ((props: { content: string }) => `<div>${props.content}</div>`) as EcoComponent<{
@@ -1682,7 +1675,7 @@ describe('IntegrationRenderer', () => {
 		it('should apply custom status code', async () => {
 			const renderer = new TestIntegrationRenderer({
 				appConfig: testAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 
 			renderer.HtmlTemplate = (() => 'html') as EcoComponent<HtmlTemplateProps>;
@@ -1699,7 +1692,7 @@ describe('IntegrationRenderer', () => {
 		it('should apply custom headers', async () => {
 			const renderer = new TestIntegrationRenderer({
 				appConfig: testAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 
 			renderer.HtmlTemplate = (() => 'html') as EcoComponent<HtmlTemplateProps>;
@@ -1728,7 +1721,7 @@ describe('IntegrationRenderer', () => {
 		it('should render a component with structured output', async () => {
 			const renderer = new TestIntegrationRenderer({
 				appConfig: testAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 
 			const View = ((props: { title: string }) => `<h1>${props.title}</h1>`) as EcoComponent<{ title: string }>;
@@ -1748,7 +1741,7 @@ describe('IntegrationRenderer', () => {
 		it('should handle stream-like render bodies without re-consuming disturbed responses', async () => {
 			const renderer = new TestIntegrationRenderer({
 				appConfig: testAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 
 			renderer.RenderedBody = new Response('<html><body><main>Stream Body</main></body></html>').body as BodyInit;
@@ -1777,7 +1770,7 @@ describe('IntegrationRenderer', () => {
 
 			const renderer = new DocumentAttributeRenderer({
 				appConfig: testAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 
 			renderer.RenderedBody = '<html><body><main>Test Page</main></body></html>';
@@ -1821,7 +1814,7 @@ describe('IntegrationRenderer', () => {
 
 			const renderer = new TestIntegrationRenderer({
 				appConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 
 			renderer.RenderedBody = '<html><body><main>Test Page</main></body></html>';
@@ -1871,7 +1864,7 @@ describe('IntegrationRenderer', () => {
 		it('skips foreign-child wrapping for pure same-integration component trees', async () => {
 			const renderer = new TestIntegrationRenderer({
 				appConfig: testAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 
 			const Child = (() => '<span>Child</span>') as EcoComponent<Record<string, unknown>>;
@@ -1911,7 +1904,7 @@ describe('IntegrationRenderer', () => {
 			});
 			const renderer = new TestIntegrationRenderer({
 				appConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 
 			const ForeignChild = (() => '<span>Child</span>') as EcoComponent<Record<string, unknown>>;
@@ -1948,7 +1941,7 @@ describe('IntegrationRenderer', () => {
 		it('should not reuse the page owner plan for a leaf of the renderer asking', async () => {
 			const renderer = new TestIntegrationRenderer({
 				appConfig: testAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 
 			const Leaf = (() => '<span>Leaf</span>') as EcoComponent<Record<string, unknown>>;
@@ -1982,7 +1975,7 @@ describe('IntegrationRenderer', () => {
 	it('stamps lazy trigger attributes onto serialized island HTML', async () => {
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const component = (() =>
 			'<!--lit-part SJL2YkzXbQY=--><div class="discovery-counter-host">x</div>') as EcoComponent;
@@ -2021,7 +2014,7 @@ describe('IntegrationRenderer', () => {
 			}
 		})({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const host = new (class extends TestIntegrationRenderer {
 			override name = 'kitajs';
@@ -2035,7 +2028,7 @@ describe('IntegrationRenderer', () => {
 					}),
 				],
 			}),
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const island = eco.component({
 			integration: 'react',
@@ -2086,7 +2079,7 @@ describe('IntegrationRenderer', () => {
 			});
 			const renderer = new TestIntegrationRenderer({
 				appConfig: testAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 			renderer.HtmlTemplate = createComponent(
 				path.resolve('/app/includes/html.ts'),
@@ -2137,7 +2130,7 @@ describe('IntegrationRenderer', () => {
 			const View = createComponent(undeclaredFile, { stylesheets: ['./card.css'] });
 			const renderer = new TestIntegrationRenderer({
 				appConfig: testAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 
 			const response = await renderer.renderExplicitView(View, {}, { partial: true });
@@ -2155,7 +2148,7 @@ describe('IntegrationRenderer', () => {
 				htmlTemplatePath: '/missing-html-app/src/includes/html.tsx',
 			},
 		} as Partial<EcoPagesAppConfig>);
-		const renderer = new TestIntegrationRenderer({ appConfig, assetProcessingService: testAssetService });
+		const renderer = new TestIntegrationRenderer({ appConfig, assetResolver: testAssetService });
 		const getHtmlTemplate = (IntegrationRenderer.prototype as unknown as { getHtmlTemplate(): Promise<unknown> })
 			.getHtmlTemplate;
 
@@ -2217,7 +2210,7 @@ describe('IntegrationRenderer', () => {
 					protected override async renderRouteDocument() {
 						return '<doc>';
 					}
-				})({ appConfig, assetProcessingService: testAssetService });
+				})({ appConfig, assetResolver: testAssetService });
 			renderers.set('lit', createPreloadingRenderer('lit'));
 			renderers.set('ecopages-jsx', createPreloadingRenderer('ecopages-jsx'));
 			const Page = Object.assign(() => '', {
@@ -2435,7 +2428,7 @@ describe('IntegrationRenderer', () => {
 				return {};
 			});
 
-			expect(() => new Undeclared({ appConfig, assetProcessingService: testAssetService })).toThrow(
+			expect(() => new Undeclared({ appConfig, assetResolver: testAssetService })).toThrow(
 				'Integration "other" builds a custom-element preloader but declares no ssrScriptPreload',
 			);
 		});

@@ -15,7 +15,7 @@ import type {
 	EcoPageLayoutEntry,
 } from '../../../types/contracts.ts';
 import type {
-	AssetProcessingService,
+	AssetResolver,
 	AssetProcessingIntegration,
 	ProcessedAsset,
 } from '../../../assets/asset-processing-service/index.ts';
@@ -149,7 +149,7 @@ type PreparedRouteShellGraph = {
  */
 export class RouteRenderOrchestrator {
 	private readonly appConfig: EcoPagesAppConfig;
-	private readonly assetProcessingService: AssetProcessingService;
+	private readonly assetResolver: AssetResolver;
 	private readonly ownershipValidationService: OwnershipValidationService;
 	private readonly pageBrowserGraphService: PageBrowserGraphService;
 	private readonly requestPipelineMetrics: RequestPipelineMetricsState;
@@ -157,18 +157,18 @@ export class RouteRenderOrchestrator {
 
 	constructor(
 		appConfig: EcoPagesAppConfig,
-		assetProcessingService: AssetProcessingService,
+		assetResolver: AssetResolver,
 		dependencies: RouteRenderOrchestratorDependencies = {},
 	) {
 		this.appConfig = appConfig;
 		this.requestPipelineMetrics = requireAppRuntime(appConfig).requestPipelineMetrics;
-		this.assetProcessingService = assetProcessingService;
+		this.assetResolver = assetResolver;
 		this.recordsShellDependencies = dependencies.recordsShellDependencies ?? (() => false);
 		this.ownershipValidationService =
 			dependencies.ownershipValidationService ?? new OwnershipValidationService(appConfig);
 		this.pageBrowserGraphService = new PageBrowserGraphService(
 			appConfig,
-			assetProcessingService,
+			assetResolver,
 			dependencies.assetProcessingIntegration,
 		);
 	}
@@ -436,7 +436,7 @@ export class RouteRenderOrchestrator {
 		const triggers = clientPlan.lazyTriggers;
 		const globalAssets =
 			triggers.length > 0
-				? await buildGlobalInjectorAssets(this.appConfig, this.assetProcessingService, triggers, renderer.name)
+				? await buildGlobalInjectorAssets(this.appConfig, this.assetResolver, triggers, renderer.name)
 				: [];
 		allDependencies.push(...globalAssets);
 

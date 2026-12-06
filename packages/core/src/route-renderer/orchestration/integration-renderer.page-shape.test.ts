@@ -13,7 +13,7 @@ class ShapeRenderer extends IntegrationRenderer<EcoPagesElement> {
 	private readonly routeModule: EcoPageFile;
 
 	constructor(routeModule: EcoPageFile) {
-		super({ appConfig: createMockAppConfig(), assetProcessingService: testAssetService });
+		super({ appConfig: createMockAppConfig(), assetResolver: testAssetService });
 		this.routeModule = routeModule;
 	}
 

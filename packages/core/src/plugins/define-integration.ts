@@ -1,5 +1,5 @@
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
-import type { AssetProcessingService } from '../assets/asset-processing-service/asset-processing.service.ts';
+import type { AssetResolver } from '../assets/asset-processing-service/asset-resolver.ts';
 import type { ProcessedAsset } from '../assets/asset-processing-service/assets.types.ts';
 import type { EcoPagesElement } from '../types/contracts.ts';
 import type { IntegrationRenderer } from '../route-renderer/orchestration/integration-renderer.ts';
@@ -7,7 +7,7 @@ import { IntegrationPlugin, type IntegrationPluginConfig } from './integration-p
 
 type RendererClass<C> = new (options: {
 	appConfig: EcoPagesAppConfig;
-	assetProcessingService: AssetProcessingService;
+	assetResolver: AssetResolver;
 	resolvedIntegrationDependencies: ProcessedAsset[];
 }) => IntegrationRenderer<C>;
 

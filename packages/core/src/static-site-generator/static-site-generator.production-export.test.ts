@@ -133,7 +133,7 @@ describe('StaticSiteGenerator production export', () => {
 
 		const renderer = new StaticExportRenderer({
 			appConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const planProductionRoutes = vi.spyOn(renderer, 'planProductionRoutes');
 		renderer.PageModule = { default: Page };
@@ -244,7 +244,7 @@ describe('StaticSiteGenerator production export', () => {
 		})) satisfies StaticGenerationRoute[];
 		const run = (keepGoing: boolean) => {
 			const appConfig = createMockConfig();
-			const renderer = new StaticExportRenderer({ appConfig, assetProcessingService: testAssetService });
+			const renderer = new StaticExportRenderer({ appConfig, assetResolver: testAssetService });
 			renderer.PageModule = { default: Page };
 			renderer.HtmlTemplate = (({ children }: HtmlTemplateProps) =>
 				`<html><body>${String(children ?? '')}</body></html>`) as EcoComponent<HtmlTemplateProps>;
@@ -294,7 +294,7 @@ describe('StaticSiteGenerator production export', () => {
 			protected override async ensureIntegrationRuntimeActivated(): Promise<void> {}
 		}
 		const appConfig = createMockConfig();
-		const renderer = new StaticExportRenderer({ appConfig, assetProcessingService: testAssetService });
+		const renderer = new StaticExportRenderer({ appConfig, assetResolver: testAssetService });
 		renderer.PageModule = { default: Page };
 		renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
 		vi.stubEnv('NODE_ENV', 'production');
@@ -352,7 +352,7 @@ describe('StaticSiteGenerator production export', () => {
 			protected override async ensureIntegrationRuntimeActivated(): Promise<void> {}
 		}
 		const appConfig = createMockConfig();
-		const renderer = new StaticExportRenderer({ appConfig, assetProcessingService: testAssetService });
+		const renderer = new StaticExportRenderer({ appConfig, assetResolver: testAssetService });
 		renderer.PageModule = { default: Page };
 		renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
 		const templateRoute = {
@@ -415,7 +415,7 @@ describe('StaticSiteGenerator production export', () => {
 			protected override async ensureIntegrationRuntimeActivated(): Promise<void> {}
 		}
 		const appConfig = createMockConfig();
-		const renderer = new StaticExportRenderer({ appConfig, assetProcessingService: testAssetService });
+		const renderer = new StaticExportRenderer({ appConfig, assetResolver: testAssetService });
 		renderer.PageModule = { default: Page };
 		renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
 		const templateRoute = {
@@ -472,7 +472,7 @@ describe('StaticSiteGenerator production export', () => {
 			protected override async ensureIntegrationRuntimeActivated(): Promise<void> {}
 		}
 		const appConfig = createMockConfig();
-		const renderer = new StaticExportRenderer({ appConfig, assetProcessingService: testAssetService });
+		const renderer = new StaticExportRenderer({ appConfig, assetResolver: testAssetService });
 		renderer.PageModule = { default: Page };
 		renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
 		const templateRoute = {
@@ -533,7 +533,7 @@ describe('StaticSiteGenerator production export', () => {
 			protected override async ensureIntegrationRuntimeActivated(): Promise<void> {}
 		}
 		const appConfig = createMockConfig();
-		const renderer = new StaticExportRenderer({ appConfig, assetProcessingService: testAssetService });
+		const renderer = new StaticExportRenderer({ appConfig, assetResolver: testAssetService });
 		renderer.PageModule = { default: Page };
 		renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
 		const templateRoute = {
@@ -613,7 +613,7 @@ describe('StaticSiteGenerator production export', () => {
 
 		const renderer = new StaticExportRenderer({
 			appConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const planProductionRoutes = vi.spyOn(renderer, 'planProductionRoutes');
 		renderer.PageModule = { default: Page };
@@ -708,7 +708,7 @@ describe('StaticSiteGenerator production export', () => {
 
 		const renderer = new StaticExportRenderer({
 			appConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const planProductionRoutes = vi.spyOn(renderer, 'planProductionRoutes');
 		renderer.PageModule = { default: view };

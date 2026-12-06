@@ -29,7 +29,7 @@ class TestMdxRenderer extends MDXRenderer {
 
 const renderer = new MDXRenderer({
 	appConfig: Config,
-	assetProcessingService: createTestAssetProcessingService(Config),
+	assetResolver: createTestAssetProcessingService(Config),
 	resolvedIntegrationDependencies: [],
 });
 
@@ -41,7 +41,7 @@ describeRendererContract({
 	async createRenderer({ integrations, processDependencies }) {
 		const testRenderer = new TestMdxRenderer({
 			appConfig: await createTestAppConfig({ integrations }),
-			assetProcessingService: { processDependencies } as never,
+			assetResolver: { processDependencies } as never,
 			resolvedIntegrationDependencies: [],
 		});
 		testRenderer.htmlTemplate = (async ({ children, metadata }) =>
@@ -77,7 +77,7 @@ describe('MDXRenderer', () => {
 		it('normalizes imported MDX modules without overriding the base import path', () => {
 			const testRenderer = new ImportTestMdxRenderer({
 				appConfig: Config,
-				assetProcessingService: createTestAssetProcessingService(Config),
+				assetResolver: createTestAssetProcessingService(Config),
 				resolvedIntegrationDependencies: [],
 			});
 			const Layout = (async ({ children }: { children: EcoPagesElement }) => children) as EcoComponent<{
@@ -105,7 +105,7 @@ describe('MDXRenderer', () => {
 		it('renders every layout of a config.layout array, outer around inner', async () => {
 			const testRenderer = new TestMdxRenderer({
 				appConfig: Config,
-				assetProcessingService: createTestAssetProcessingService(Config),
+				assetResolver: createTestAssetProcessingService(Config),
 				resolvedIntegrationDependencies: [],
 			});
 			const Outer = (async ({ children }: { children: EcoPagesElement }) =>
@@ -115,7 +115,7 @@ describe('MDXRenderer', () => {
 			const Page = (async () => '<article>content</article>') as unknown as EcoComponent;
 			const normalized = new ImportTestMdxRenderer({
 				appConfig: Config,
-				assetProcessingService: createTestAssetProcessingService(Config),
+				assetResolver: createTestAssetProcessingService(Config),
 				resolvedIntegrationDependencies: [],
 			}).normalizeForTest({
 				default: Page,
@@ -141,7 +141,7 @@ describe('MDXRenderer', () => {
 		it('preserves page and imported MDX layout identities in dependency collection', async () => {
 			const renderer = new BrowserGraphTestMdxRenderer({
 				appConfig: Config,
-				assetProcessingService: createTestAssetProcessingService(Config),
+				assetResolver: createTestAssetProcessingService(Config),
 				resolvedIntegrationDependencies: [],
 			});
 			const Layout = (async ({ children }: { children: EcoPagesElement }) => children) as EcoComponent<{

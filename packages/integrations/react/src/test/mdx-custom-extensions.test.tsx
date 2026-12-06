@@ -76,8 +76,7 @@ describe('ReactPlugin & ReactRenderer Extensions', () => {
 
 		const renderer = new ReactRenderer({
 			appConfig: Config,
-			assetProcessingService: {
-				getHmrManager: () => null,
+			assetResolver: {
 				processDependencies: async (deps: any) => deps,
 			} as any,
 			resolvedIntegrationDependencies: [],

@@ -80,7 +80,7 @@ describe('EcopagesJsxRenderer hydration scope', () => {
 
 		const renderer = new TestEcopagesJsxRenderer({
 			appConfig: TestConfig,
-			assetProcessingService: {
+			assetResolver: {
 				processDependencies: vi.fn(async () => []),
 			} as never,
 			resolvedIntegrationDependencies: [],

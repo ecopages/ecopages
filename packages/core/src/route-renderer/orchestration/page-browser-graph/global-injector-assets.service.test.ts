@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
-import type { AssetDefinition, AssetProcessingService } from '../../../assets/asset-processing-service/index.ts';
+import type { AssetDefinition, AssetResolver } from '../../../assets/asset-processing-service/index.ts';
 import type { ResolvedLazyTrigger } from '../../../types/contracts.ts';
 import { buildGlobalInjectorAssets, GLOBAL_INJECTOR_BOOTSTRAP_PACKAGE } from './global-injector-assets.service.ts';
 
@@ -13,7 +13,7 @@ describe('buildGlobalInjectorAssets', () => {
 
 		await buildGlobalInjectorAssets(
 			{ integrations: [] } as unknown as EcoPagesAppConfig,
-			{ processDependencies } as unknown as AssetProcessingService,
+			{ processDependencies } as unknown as AssetResolver,
 			triggers,
 			'kitajs',
 		);

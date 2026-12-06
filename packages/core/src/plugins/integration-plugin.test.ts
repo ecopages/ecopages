@@ -6,6 +6,7 @@ import {
 } from './integration-plugin.ts';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import { AssetProcessingService } from '../assets/asset-processing-service/asset-processing.service.ts';
+import { LedgerAssetResolver } from '../assets/asset-processing-service/asset-resolver.ts';
 import type { IHmrManager } from '../types/contracts.ts';
 import type { AssetDefinition } from '../assets/asset-processing-service';
 import type { IntegrationRendererRenderOptions, RouteRendererBody } from '../types/contracts.ts';
@@ -13,7 +14,7 @@ import {
 	createIntegrationRenderer,
 	IntegrationRenderer,
 } from '../route-renderer/orchestration/integration-renderer.ts';
-import { requireAppRuntime } from '../utils/app-runtime.ts';
+import { MISSING_BUILD_RUNTIME, requireAppRuntime } from '../utils/app-runtime.ts';
 
 class NamelessRenderer extends IntegrationRenderer {
 	declare name: string;
@@ -176,7 +177,7 @@ describe('IntegrationPlugin', () => {
 		expect(renderer.name).toBe('test-plugin');
 	});
 
-	it('shares one app renderer across repeated lookups and forwards HMR attachment', async () => {
+	it('shares one app renderer across repeated lookups, and keeps it when HMR attaches', async () => {
 		const pluginWithRenderer = new (class extends TestIntegrationPlugin {
 			override renderer = NamelessRenderer;
 		})(config);
@@ -192,7 +193,6 @@ describe('IntegrationPlugin', () => {
 		expect(createRenderer).toHaveBeenCalledTimes(1);
 		await pluginWithRenderer.setup({ appConfig, runtime: requireAppRuntime(appConfig) });
 		const rendererAfterSetup = pluginWithRenderer.getRenderer();
-		const setRendererHmrManager = vi.spyOn(rendererAfterSetup, 'setHmrManager');
 		expect(rendererAfterSetup).not.toBe(first);
 		expect(createRenderer).toHaveBeenCalledTimes(2);
 
@@ -202,7 +202,26 @@ describe('IntegrationPlugin', () => {
 		pluginWithRenderer.hmr({ appConfig, runtime });
 
 		expect(pluginWithRenderer.getRenderer()).toBe(rendererAfterSetup);
-		expect(setRendererHmrManager).toHaveBeenCalledWith(hmrManager);
+	});
+
+	it('resolves assets from the sealed ledger, and through the Processors otherwise', async () => {
+		const appConfig = await finalizeEcoPagesConfig({ rootDir: '/app', integrations: [plugin] });
+		const runtime = requireAppRuntime(appConfig);
+
+		await plugin.setup({ appConfig, runtime });
+		expect(plugin['assetResolver']).toBeInstanceOf(AssetProcessingService);
+
+		runtime.processedAssets.seal();
+		await plugin.setup({ appConfig, runtime });
+		expect(plugin['assetResolver']).toBeInstanceOf(LedgerAssetResolver);
+	});
+
+	it('fails setup of an unsealed app that has no build runtime, which could not process an asset', async () => {
+		const appConfig = await finalizeEcoPagesConfig({ rootDir: '/app', integrations: [plugin] });
+		const runtime = requireAppRuntime(appConfig);
+		runtime.build = null;
+
+		await expect(plugin.setup({ appConfig, runtime })).rejects.toThrow(MISSING_BUILD_RUNTIME);
 	});
 
 	it('allows integrations to add renderer options through createRenderer', async () => {

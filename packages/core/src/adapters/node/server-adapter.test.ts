@@ -29,7 +29,7 @@ vi.mock('../shared/ws/node-http-websocket-upgrades.ts', () => ({
 	attachNodeHttpWebSocketUpgrades: upgrades.attach,
 }));
 
-vi.mock('../../static-site-generator/production-page-browser-graph-prebuild.ts', () => ({
+vi.mock('../shared/runtime/restore-production-browser-build.ts', () => ({
 	restoreProductionBrowserBuild: assetLedgerRestore.run,
 }));
 

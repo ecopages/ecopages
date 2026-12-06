@@ -5,6 +5,8 @@ section: build
 order: 8
 sources:
   - packages/core/src/assets/asset-processing-service/asset-processing.service.ts
+  - packages/core/src/assets/asset-processing-service/asset-resolver.ts
+  - packages/core/src/config/assembly/build-runtime.ts
   - packages/core/src/assets/asset-processing-service/last-good-output.ts
   - packages/core/src/assets/asset-processing-service/asset-dependency-keys.ts
   - packages/core/src/assets/asset-processing-service/grouped-script-bundles.ts
@@ -18,9 +20,11 @@ sources:
 
 `AssetProcessingService` turns a declared asset, a script or stylesheet from a file, inline content or a package, into the file or inline content a Page links. Route preparation calls it for every Dependency it collects; [From graph to HTML](/dev/graph-to-html) covers how its results become the Page Package, and [Ledger and start](/dev/ledger-and-start) how production records and later replays them.
 
-## One service per Integration
+## One asset resolver per Integration
 
-Each Integration creates its own service in `setup()`, and calls it with itself as the owner, so its optional `prepareAssetDependencies()` hook runs on the list before dispatch; a call without an owning Integration passes `undefined`. All services of an app share the processed-asset ledger on `AppRuntime`.
+Renderers depend on the `AssetResolver` contract (`asset-resolver.ts`): `processDependencies()` and `processDependenciesInDeclarationOrder()`. Each Integration creates its own resolver in `setup()`, and calls it with itself as the owner, so its optional `prepareAssetDependencies()` hook runs on the list before dispatch; a call without an owning Integration passes `undefined`. All resolvers of an app share the processed-asset ledger on `AppRuntime`.
+
+`setup()` picks the resolver by the ledger. Once `ecopages start` sealed it, the resolver is a `LedgerAssetResolver`, which answers from the ledger and loads no Processor or bundler ([Ledger and start](/dev/ledger-and-start)). Otherwise the build runtime supplies an `AssetProcessingService` (`BuildRuntime.createAssetProcessingService()`), so only build and dev code loads the Processors. An unsealed app finalized from a serve config has no build runtime, and its `setup()` fails with `Missing build runtime`. The service and the processors read the HMR manager from `runtime.build?.hmr`; nothing hands it to them.
 
 The service dispatches each asset to one of four processors by kind and source: file and node-module scripts, content and file stylesheets. It holds the only processed-asset cache, keyed by `getAssetDependencyKey`, the dependency identity that deduplication and the ledger use too. File outputs keep their source path, so development can check freshness.
 

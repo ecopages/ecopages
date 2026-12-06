@@ -456,6 +456,29 @@ describe('serve closure of the repository', () => {
 		).toEqual([]);
 	});
 
+	test('the asset resolver, the Integration plugin and the renderers it serves reach no Processor or bundler', async () => {
+		expect(
+			await findServeClosureCrossings([
+				'packages/core/src/assets/asset-processing-service/asset-resolver.ts',
+				'packages/core/src/plugins/integration-plugin.ts',
+				'packages/core/src/route-renderer/orchestration/page-browser-graph/page-browser-graph.service.ts',
+				'packages/core/src/route-renderer/orchestration/route-pipeline/route-render-orchestrator.ts',
+				'packages/core/src/adapters/shared/runtime/restore-production-browser-build.ts',
+			]),
+		).toEqual([]);
+		const crossings = await findServeClosureCrossings([
+			'packages/core/src/route-renderer/orchestration/integration-renderer.ts',
+			'packages/core/src/route-renderer/page-loading/dependency-resolver.ts',
+		]);
+		expect(
+			crossings.filter((chain) =>
+				/build\/rolldown\/|asset-processing-service\/processors\/|asset-processing\.service\.ts|browser-bundle\.service\.ts| -> rolldown$/u.test(
+					chain,
+				),
+			),
+		).toEqual([]);
+	});
+
 	test('serve finalization reaches neither the build adapter nor the config module scan', async () => {
 		const crossings = await findServeClosureCrossings([
 			'packages/core/src/config/assembly/finalize-serve-config.ts',

@@ -38,9 +38,8 @@ function createService(overrides: Partial<HydrationAssetServiceOptions> & { hmr?
 	return new HydrationAssetService({
 		sourceKeys: new SourceKeys(rootDir),
 		srcDir: '/app/src',
-		assetProcessingService: fake<HydrationAssetServiceOptions['assetProcessingService']>({
-			getHmrManager: () => hmr,
-		}),
+		assetResolver: fake<HydrationAssetServiceOptions['assetResolver']>({}),
+		appConfig: fake<HydrationAssetServiceOptions['appConfig']>({ appRuntime: { build: { hmr } } }),
 		bundleService: fake<HydrationAssetServiceOptions['bundleService']>({
 			createBundleOptions: vi.fn(async () => ({ plugins: [] })),
 		}),
@@ -297,8 +296,7 @@ describe('HydrationAssetService island assets', () => {
 		const processDependencies = vi.fn(async () => []);
 		const service = createService({
 			assetProcessingIntegration,
-			assetProcessingService: fake<HydrationAssetServiceOptions['assetProcessingService']>({
-				getHmrManager: () => undefined,
+			assetResolver: fake<HydrationAssetServiceOptions['assetResolver']>({
 				processDependencies,
 			}),
 		});
@@ -323,8 +321,7 @@ describe('HydrationAssetService island assets', () => {
 	it('processes nothing for a page without islands or lazy entries', async () => {
 		const processDependencies = vi.fn();
 		const service = createService({
-			assetProcessingService: fake<HydrationAssetServiceOptions['assetProcessingService']>({
-				getHmrManager: () => undefined,
+			assetResolver: fake<HydrationAssetServiceOptions['assetResolver']>({
 				processDependencies,
 			}),
 		});

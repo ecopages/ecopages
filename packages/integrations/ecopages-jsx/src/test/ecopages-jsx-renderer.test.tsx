@@ -153,7 +153,7 @@ describeRendererContract({
 				...outputDirs,
 				integrations: [new EcopagesJsxPlugin(), ...integrations],
 			}),
-			assetProcessingService: { processDependencies } as never,
+			assetResolver: { processDependencies } as never,
 			resolvedIntegrationDependencies: [],
 		});
 		testRenderer.htmlTemplate = headedTemplate as unknown as EcoComponent<HtmlTemplateProps>;
@@ -232,7 +232,7 @@ describe('EcopagesJsxRenderer', () => {
 
 			const renderer = new TestEcopagesJsxRenderer({
 				appConfig: config,
-				assetProcessingService: {
+				assetResolver: {
 					processDependencies: vi.fn(async () => []),
 				} as never,
 				resolvedIntegrationDependencies: [],
@@ -301,7 +301,7 @@ describe('EcopagesJsxRenderer', () => {
 
 			const renderer = new TestEcopagesJsxRenderer({
 				appConfig: config,
-				assetProcessingService: {
+				assetResolver: {
 					processDependencies: vi.fn(async () => []),
 				} as never,
 				resolvedIntegrationDependencies: [],
@@ -349,7 +349,7 @@ describe('EcopagesJsxRenderer', () => {
 		it('rejects opaque foreign children instead of coercing them to object text', () => {
 			const renderer = new TestEcopagesJsxRenderer({
 				appConfig: Config,
-				assetProcessingService: {
+				assetResolver: {
 					processDependencies: vi.fn(async () => []),
 				} as never,
 				resolvedIntegrationDependencies: [],
@@ -394,7 +394,7 @@ describe('EcopagesJsxRenderer', () => {
 
 			const renderer = new TestEcopagesJsxRenderer({
 				appConfig: config,
-				assetProcessingService: {
+				assetResolver: {
 					processDependencies: vi.fn(async () => []),
 				} as never,
 				resolvedIntegrationDependencies: [],
@@ -454,7 +454,7 @@ describe('EcopagesJsxRenderer', () => {
 
 			const renderer = new TestEcopagesJsxRenderer({
 				appConfig: config,
-				assetProcessingService: {
+				assetResolver: {
 					processDependencies: vi.fn(async () => []),
 				} as never,
 				resolvedIntegrationDependencies: [],
@@ -534,7 +534,7 @@ describe('EcopagesJsxRenderer', () => {
 
 			const renderer = new TestEcopagesJsxRenderer({
 				appConfig: config,
-				assetProcessingService: {
+				assetResolver: {
 					processDependencies: vi.fn(async () => []),
 				} as never,
 				resolvedIntegrationDependencies: [],
@@ -630,7 +630,7 @@ describe('EcopagesJsxRenderer', () => {
 
 			const renderer = new TestEcopagesJsxRenderer({
 				appConfig: config,
-				assetProcessingService: {
+				assetResolver: {
 					processDependencies: vi.fn(async () => []),
 				} as never,
 				resolvedIntegrationDependencies: [],
@@ -778,7 +778,7 @@ describe('EcopagesJsxRenderer', () => {
 
 			const renderer = new RadiantTestEcopagesJsxRenderer({
 				appConfig: Config,
-				assetProcessingService: {
+				assetResolver: {
 					processDependencies: vi.fn(async () => []),
 				} as never,
 				resolvedIntegrationDependencies: [],
@@ -832,7 +832,7 @@ describe('EcopagesJsxRenderer', () => {
 
 			const renderer = new RadiantTestEcopagesJsxRenderer({
 				appConfig: Config,
-				assetProcessingService: {
+				assetResolver: {
 					processDependencies: vi.fn(async () => []),
 				} as never,
 				resolvedIntegrationDependencies: [],

@@ -15,11 +15,7 @@ import { BuildInputDependencyIndex } from '../../../build/cache/build-input-depe
 import { requireAppRuntime, requireBuildRuntime } from '../../../utils/app-runtime.ts';
 import type { AppRuntime } from '../../../config/assembly/app-runtime.ts';
 import { SessionPageBrowserGraphCache } from '../page-browser-graph/page-browser-graph-session.ts';
-import type {
-	AssetDefinition,
-	AssetProcessingService,
-	ProcessedAsset,
-} from '../../../assets/asset-processing-service/index.ts';
+import type { AssetDefinition, AssetResolver, ProcessedAsset } from '../../../assets/asset-processing-service/index.ts';
 import type { GroupedScriptBundle } from '../../../assets/asset-processing-service/assets.types.ts';
 import type { OwnershipValidationService } from '../ownership-graph/ownership-validation.service.ts';
 import { RouteRenderOrchestrator } from './route-render-orchestrator.ts';
@@ -56,19 +52,19 @@ function asGlobalScript(asset: ProcessedAsset): ProcessedAsset {
  * Builds a {@link RouteRenderOrchestrator} over a recording `processDependencies` double.
  *
  * @remarks
- * `hmrEnabled` adds `getHmrManager`; leave it undefined for tests that never reach the page browser
- * graph cache. The default app config is a static-cache app with no integrations.
+ * `hmrEnabled` attaches an HMR manager to the build runtime; leave it undefined for tests that never reach the
+ * page browser graph cache. The default app config is a static-cache app with no integrations.
  */
 function createOrchestrator(
 	options: {
 		integrations?: unknown[];
 		appConfig?: Record<string, unknown>;
-		processDependencies?: AssetProcessingService['processDependencies'];
+		processDependencies?: AssetResolver['processDependencies'];
 		hmrEnabled?: boolean;
 		orchestratorOptions?: ConstructorParameters<typeof RouteRenderOrchestrator>[2];
 	} = {},
 ) {
-	const processDependencies = vi.fn<AssetProcessingService['processDependencies']>(
+	const processDependencies = vi.fn<AssetResolver['processDependencies']>(
 		options.processDependencies ?? (async () => []),
 	);
 	const appConfig = {
@@ -76,24 +72,22 @@ function createOrchestrator(
 		cache: { defaultStrategy: 'static' },
 		integrations: options.integrations ?? [],
 		appRuntime: {
-			build: { buildInputIndex: new BuildInputDependencyIndex() } as BuildRuntime,
+			build: {
+				buildInputIndex: new BuildInputDependencyIndex(),
+				hmr: options.hmrEnabled === undefined ? null : { isEnabled: () => options.hmrEnabled },
+			} as BuildRuntime,
 			pageBrowserGraphSession: new SessionPageBrowserGraphCache(),
 			...createSourceKeysRuntime(path.resolve('/app')),
 			layoutFiles: new Set<string>(),
 		} as AppRuntime,
 		...options.appConfig,
 	} as unknown as EcoPagesAppConfig;
-	const assetProcessingService = {
-		processDependencies,
-		...(options.hmrEnabled === undefined
-			? {}
-			: { getHmrManager: vi.fn(() => ({ isEnabled: () => options.hmrEnabled })) }),
-	} as unknown as AssetProcessingService;
+	const assetResolver = { processDependencies } as unknown as AssetResolver;
 
 	return {
 		appConfig,
 		processDependencies,
-		flow: new RouteRenderOrchestrator(appConfig, assetProcessingService, options.orchestratorOptions),
+		flow: new RouteRenderOrchestrator(appConfig, assetResolver, options.orchestratorOptions),
 	};
 }
 

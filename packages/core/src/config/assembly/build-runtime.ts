@@ -1,3 +1,4 @@
+import { AssetProcessingService } from '../../assets/asset-processing-service/asset-processing.service.ts';
 import { ProcessedStylesheetCache } from '../../assets/asset-processing-service/processors/stylesheet/processed-stylesheet-cache.ts';
 import { SessionPageBrowserGraphCache } from '../../route-renderer/orchestration/page-browser-graph/page-browser-graph-session.ts';
 import { StaticComponentRenders } from '../../route-renderer/orchestration/static-component-renders.ts';
@@ -35,6 +36,14 @@ export interface BuildRuntime {
 	hmr: IHmrManager | null;
 	/** The Integrations each route rendered a Component of as static HTML, outside an Island Host, in development. */
 	staticComponentRenders: StaticComponentRenders;
+	/**
+	 * Creates an asset-processing service with the default Processors, the asset resolver of each Integration's
+	 * `setup()` outside a sealed start.
+	 *
+	 * @remarks
+	 * It lives here so only build and dev code loads the Processors and the bundler.
+	 */
+	createAssetProcessingService(): AssetProcessingService;
 }
 
 /**
@@ -66,6 +75,7 @@ export function attachBuildRuntime(appConfig: EcoPagesAppConfig): BuildRuntime {
 		developmentStylesheets: null,
 		hmr: null,
 		staticComponentRenders: new StaticComponentRenders(),
+		createAssetProcessingService: () => AssetProcessingService.createWithDefaultProcessors(appConfig),
 	};
 	runtime.build = build;
 	runtime.pageBrowserGraphSession = new SessionPageBrowserGraphCache(buildInputIndex);

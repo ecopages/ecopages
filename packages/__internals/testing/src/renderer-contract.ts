@@ -3,7 +3,7 @@ import { eco, type EcoComponent, type EcoFunctionComponent } from '@ecopages/cor
 import { HttpError } from '@ecopages/core/errors';
 import type { ComponentRenderInput, ComponentRenderResult } from '@ecopages/core/integration';
 import type { IntegrationRenderer } from '@ecopages/core/integration';
-import type { AssetProcessingService } from '@ecopages/core/integration';
+import type { AssetResolver } from '@ecopages/core/integration';
 import {
 	createDeferredIntegrationPlugin,
 	htmlDocumentHead,
@@ -47,7 +47,7 @@ export type RendererContractViewSpec = {
 
 export type RendererContractRendererOptions = {
 	integrations: AnyIntegrationPlugin[];
-	processDependencies: AssetProcessingService['processDependencies'];
+	processDependencies: AssetResolver['processDependencies'];
 };
 
 /**

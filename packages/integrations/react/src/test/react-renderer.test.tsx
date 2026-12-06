@@ -65,7 +65,6 @@ NonReactHtmlTemplate.config = {
 const pageFilePath = path.resolve(__dirname, 'fixture/test-page.tsx');
 
 const createAssetProcessingServiceMock = () => ({
-	getHmrManager: vi.fn(() => ({ isEnabled: () => false })),
 	processDependencies: vi.fn(
 		async (
 			deps: Array<{
@@ -89,11 +88,11 @@ const createAssetProcessingServiceMock = () => ({
  * Narrows the recording asset service double to the constructor option type in one place.
  */
 const asAssetProcessingService = (mock: object) =>
-	mock as unknown as ConstructorParameters<typeof ReactRenderer>[0]['assetProcessingService'];
+	mock as unknown as ConstructorParameters<typeof ReactRenderer>[0]['assetResolver'];
 
 const renderer = new ReactRenderer({
 	appConfig: Config,
-	assetProcessingService: asAssetProcessingService(createAssetProcessingServiceMock()),
+	assetResolver: asAssetProcessingService(createAssetProcessingServiceMock()),
 	resolvedIntegrationDependencies: [],
 });
 
@@ -136,20 +135,18 @@ class TestReactRenderer extends ReactRenderer {
 
 		const originalShouldHydratePage = this.pageModuleService.shouldHydratePage.bind(this.pageModuleService);
 		const originalIsMdxFile = this.pageModuleService.isMdxFile.bind(this.pageModuleService);
-		const originalProcessDependencies = this.assetProcessingService.processDependencies.bind(
-			this.assetProcessingService,
-		);
+		const originalProcessDependencies = this.assetResolver.processDependencies.bind(this.assetResolver);
 
 		this.pageModuleService.shouldHydratePage = (() =>
 			this.shouldHydratePageOverride ??
 			originalShouldHydratePage()) as typeof this.pageModuleService.shouldHydratePage;
 		this.pageModuleService.isMdxFile = ((filePath) =>
 			this.isMdxFileOverride ?? originalIsMdxFile(filePath)) as typeof this.pageModuleService.isMdxFile;
-		this.assetProcessingService.processDependencies = vi.fn(
+		this.assetResolver.processDependencies = vi.fn(
 			async (...args) =>
 				(this.pageBrowserGraphOverride ? [...this.pageBrowserGraphOverride.entryAssets] : undefined) ??
 				originalProcessDependencies(...(args as Parameters<typeof originalProcessDependencies>)),
-		) as typeof this.assetProcessingService.processDependencies;
+		) as typeof this.assetResolver.processDependencies;
 	}
 
 	protected override async getHtmlTemplate(): Promise<EcoComponent<HtmlTemplateProps, JSX.Element>> {
@@ -186,7 +183,7 @@ class TestReactRenderer extends ReactRenderer {
 const createRenderer = (reactConfig?: ReactRendererConfig) => {
 	return new TestReactRenderer({
 		appConfig: Config,
-		assetProcessingService: asAssetProcessingService(createAssetProcessingServiceMock()),
+		assetResolver: asAssetProcessingService(createAssetProcessingServiceMock()),
 		resolvedIntegrationDependencies: [],
 		reactConfig,
 	});
@@ -207,15 +204,15 @@ class ImportTestReactRenderer extends ReactRenderer {
 }
 
 const createRendererWithAssets = (reactConfig?: ReactRendererConfig) => {
-	const assetProcessingService = createAssetProcessingServiceMock();
+	const assetResolver = createAssetProcessingServiceMock();
 
 	const testRenderer = new TestReactRenderer({
 		appConfig: Config,
-		assetProcessingService: asAssetProcessingService(assetProcessingService),
+		assetResolver: asAssetProcessingService(assetResolver),
 		resolvedIntegrationDependencies: [],
 		reactConfig,
 	});
-	return { testRenderer, assetProcessingService };
+	return { testRenderer, assetResolver };
 };
 
 const HeadedHtmlTemplate: EcoComponent<HtmlTemplateProps, JSX.Element> = ({ headContent, children, metadata }) => (
@@ -234,8 +231,7 @@ describeRendererContract({
 	async createRenderer({ integrations, processDependencies }) {
 		const testRenderer = new TestReactRenderer({
 			appConfig: await createTestAppConfig({ distDir: testDir, integrations }),
-			assetProcessingService: {
-				getHmrManager: vi.fn(() => ({ isEnabled: () => false })),
+			assetResolver: {
 				processDependencies: vi.fn(async (deps: Array<{ groupedBundle?: unknown }>, ...rest: unknown[]) =>
 					deps.some((dep) => dep.groupedBundle)
 						? createAssetProcessingServiceMock().processDependencies(deps as never)
@@ -393,7 +389,7 @@ describe('ReactRenderer', () => {
 		});
 
 		it('does not emit island hydration for the page owner React tree', async () => {
-			const { testRenderer, assetProcessingService } = createRendererWithAssets();
+			const { testRenderer, assetResolver } = createRendererWithAssets();
 			const Component = ((props: { title: string }) => <h3>{props.title}</h3>) as unknown as EcoComponent<{
 				title: string;
 			}>;
@@ -408,7 +404,7 @@ describe('ReactRenderer', () => {
 
 			await testRenderer.buildPageClientBrowserAssets(createPageClientPlan('react', Component));
 
-			expect(assetProcessingService.processDependencies).not.toHaveBeenCalled();
+			expect(assetResolver.processDependencies).not.toHaveBeenCalled();
 		});
 
 		it('resolves pending lazy scripts to the grouped browser output URL', async () => {
@@ -443,7 +439,7 @@ describe('ReactRenderer', () => {
 		});
 
 		it('does not stamp an island host when no componentInstanceId is provided', async () => {
-			const { testRenderer, assetProcessingService } = createRendererWithAssets({
+			const { testRenderer, assetResolver } = createRendererWithAssets({
 				routerAdapter: mockRouterAdapter,
 			});
 			const Component = ((props: { title: string }) => <h3>{props.title}</h3>) as unknown as EcoComponent<{
@@ -465,11 +461,11 @@ describe('ReactRenderer', () => {
 
 			expect(result.canAttachAttributes).toBe(true);
 			expect(result.rootAttributes).toBeUndefined();
-			expect(assetProcessingService.processDependencies).not.toHaveBeenCalled();
+			expect(assetResolver.processDependencies).not.toHaveBeenCalled();
 		});
 
 		it('should preserve resolved child html without escaping and skip the parent island host', async () => {
-			const { testRenderer, assetProcessingService } = createRendererWithAssets();
+			const { testRenderer, assetResolver } = createRendererWithAssets();
 			const Component = (({ title, children }: { title: string; children?: React.ReactNode }) => (
 				<section>
 					<h3>{title}</h3>
@@ -498,7 +494,7 @@ describe('ReactRenderer', () => {
 			expect(result.html).toContain('<div data-slot="true"><span data-child="true">Nested child</span></div>');
 			expect(result.html).not.toContain('&lt;span');
 			expect(result.rootAttributes).toBeUndefined();
-			expect(assetProcessingService.processDependencies).not.toHaveBeenCalled();
+			expect(assetResolver.processDependencies).not.toHaveBeenCalled();
 		});
 
 		it('serializes exactly the props an island was given', async () => {
@@ -548,7 +544,7 @@ describe('ReactRenderer', () => {
 
 			const testRenderer = new TestReactRenderer({
 				appConfig: config,
-				assetProcessingService: {
+				assetResolver: {
 					processDependencies: vi.fn(async () => []),
 				} as any,
 				resolvedIntegrationDependencies: [],
@@ -602,7 +598,7 @@ describe('ReactRenderer', () => {
 			const config = await createTestAppConfig({ distDir: testDir, integrations: [deferredPlugin] });
 			const testRenderer = new TestReactRenderer({
 				appConfig: config,
-				assetProcessingService: { processDependencies: vi.fn(async () => []) } as any,
+				assetResolver: { processDependencies: vi.fn(async () => []) } as any,
 				resolvedIntegrationDependencies: [],
 			});
 			const DeferredWidget = eco.component<{}, string>({
@@ -648,7 +644,7 @@ describe('ReactRenderer', () => {
 			const config = await createTestAppConfig({ distDir: testDir, integrations: [deferredPlugin] });
 			const testRenderer = new TestReactRenderer({
 				appConfig: config,
-				assetProcessingService: { processDependencies: vi.fn(async () => []) } as any,
+				assetResolver: { processDependencies: vi.fn(async () => []) } as any,
 				resolvedIntegrationDependencies: [],
 			});
 			const DeferredWidget = eco.component<{}, string>({
@@ -701,7 +697,7 @@ describe('ReactRenderer', () => {
 			const config = await createTestAppConfig({ distDir: testDir, integrations: [litPlugin] });
 			const testRenderer = new TestReactRenderer({
 				appConfig: config,
-				assetProcessingService: { processDependencies: vi.fn(async () => []) } as any,
+				assetResolver: { processDependencies: vi.fn(async () => []) } as any,
 				resolvedIntegrationDependencies: [],
 			});
 			const LitCounter = eco.component<{ count: number }, string>({
@@ -748,7 +744,7 @@ describe('ReactRenderer', () => {
 			const config = await createTestAppConfig({ distDir: testDir, integrations: [litPlugin] });
 			const testRenderer = new TestReactRenderer({
 				appConfig: config,
-				assetProcessingService: { processDependencies: vi.fn(async () => []) } as any,
+				assetResolver: { processDependencies: vi.fn(async () => []) } as any,
 				resolvedIntegrationDependencies: [],
 			});
 			const LitRow = eco.component<Record<string, never>, string>({
@@ -787,7 +783,7 @@ describe('ReactRenderer', () => {
 			const config = await createTestAppConfig({ distDir: testDir, integrations: [litPlugin] });
 			const testRenderer = new TestReactRenderer({
 				appConfig: config,
-				assetProcessingService: { processDependencies: vi.fn(async () => []) } as any,
+				assetResolver: { processDependencies: vi.fn(async () => []) } as any,
 				resolvedIntegrationDependencies: [],
 			});
 			const LitRow = eco.component<Record<string, never>, string>({
@@ -826,7 +822,7 @@ describe('ReactRenderer', () => {
 			const config = await createTestAppConfig({ distDir: testDir, integrations: [litPlugin] });
 			const testRenderer = new TestReactRenderer({
 				appConfig: config,
-				assetProcessingService: { processDependencies: vi.fn(async () => []) } as any,
+				assetResolver: { processDependencies: vi.fn(async () => []) } as any,
 				resolvedIntegrationDependencies: [],
 			});
 			const LitMeta = eco.component<Record<string, never>, string>({
@@ -936,7 +932,7 @@ describe('ReactRenderer', () => {
 		requireAppRuntime(appConfig).serverGraph = { dir: graphDir, cwd: appDir };
 		const renderer = new ImportTestReactRenderer({
 			appConfig,
-			assetProcessingService: asAssetProcessingService(createAssetProcessingServiceMock()),
+			assetResolver: asAssetProcessingService(createAssetProcessingServiceMock()),
 			resolvedIntegrationDependencies: [],
 		});
 
@@ -1326,7 +1322,7 @@ describe('ReactRenderer', () => {
 
 		const testRenderer = new TestReactRenderer({
 			appConfig: config,
-			assetProcessingService: createAssetProcessingServiceMock() as any,
+			assetResolver: createAssetProcessingServiceMock() as any,
 			resolvedIntegrationDependencies: [],
 		});
 		testRenderer.htmlTemplate = NonReactHtmlTemplate as unknown as EcoComponent<HtmlTemplateProps>;
@@ -1461,7 +1457,7 @@ describe('ReactRenderer', () => {
 
 			const testRenderer = new ReactRenderer({
 				appConfig: config,
-				assetProcessingService: createAssetProcessingServiceMock() as any,
+				assetResolver: createAssetProcessingServiceMock() as any,
 				resolvedIntegrationDependencies: [],
 			});
 
@@ -1504,7 +1500,7 @@ describe('ReactRenderer', () => {
 
 			const testRenderer = new TestReactRenderer({
 				appConfig: config,
-				assetProcessingService: createAssetProcessingServiceMock() as any,
+				assetResolver: createAssetProcessingServiceMock() as any,
 				resolvedIntegrationDependencies: [],
 			});
 			testRenderer.htmlTemplate = NonReactHtmlTemplate as unknown as EcoComponent<HtmlTemplateProps>;
@@ -1550,7 +1546,7 @@ describe('ReactRenderer', () => {
 		it('routes MDX and TSX page imports through the core page module loader and normalizes config onto the page component', async () => {
 			const testRenderer = new ImportTestReactRenderer({
 				appConfig: Config,
-				assetProcessingService: asAssetProcessingService(createAssetProcessingServiceMock()),
+				assetResolver: asAssetProcessingService(createAssetProcessingServiceMock()),
 				resolvedIntegrationDependencies: [],
 			});
 			const pageComponent = (() => null) as unknown as typeof Page;

@@ -3,11 +3,12 @@ export {
 	type AssetDefinition,
 	AssetFactory,
 	type AssetProcessingIntegration,
-	AssetProcessingService,
+	type AssetResolver,
 	type ContentScriptAsset,
 	type FileAssetSource,
 	type ProcessedAsset,
 } from './assets/asset-processing-service/index.ts';
+export { AssetProcessingService } from './assets/asset-processing-service/asset-processing.service.ts';
 export type { AppRuntime } from './config/assembly/app-runtime.ts';
 export { locateFileAssetSource } from './assets/asset-processing-service/file-asset-source.ts';
 export { sourceKeyDir, type SourceKeys } from './utils/source-key.ts';

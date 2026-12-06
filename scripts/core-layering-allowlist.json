@@ -36,7 +36,7 @@
 	},
 	{
 		"from": "packages/core/src/plugins/integration-plugin.ts",
-		"to": "packages/core/src/assets/asset-processing-service/asset-processing.service.ts",
+		"to": "packages/core/src/assets/asset-processing-service/asset-resolver.ts",
 		"issue": "#556"
 	},
 	{

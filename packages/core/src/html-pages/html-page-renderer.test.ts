@@ -422,7 +422,7 @@ describe('HtmlPageRenderer', () => {
 		const file = write('src/pages/about.html', '<style>main { color: red; }</style><main>About</main>');
 		const renderer = new HtmlPageRenderer({
 			appConfig,
-			assetProcessingService: AssetProcessingService.createWithDefaultProcessors(appConfig),
+			assetResolver: AssetProcessingService.createWithDefaultProcessors(appConfig),
 			resolvedIntegrationDependencies: [],
 		});
 		const Page = loadHtmlPageModule(appConfig, file).default as IntegrationRendererRenderOptions['Page'];

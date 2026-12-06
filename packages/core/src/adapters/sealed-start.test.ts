@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRecordingFileSystem, fileSystem, installFileSystem, nodeFs } from '@ecopages/file-system';
@@ -428,8 +428,23 @@ async function fetchStarted(appDir: string, args: readonly string[], requests: r
 		}
 		return answered;
 	} finally {
-		server.kill();
+		await stopServer(server);
 	}
+}
+
+/**
+ * Stops `server` with the processes it started, and waits until it exited.
+ *
+ * @remarks
+ * On Windows `kill()` ends only the process itself, so the server `ecopages start` launched would keep running in the
+ * fixture's folder, and keep it from being removed: `taskkill /T` ends the tree.
+ */
+async function stopServer(server: ChildProcess): Promise<void> {
+	if (server.exitCode !== null || server.signalCode !== null) return;
+	const exited = new Promise((resolve) => server.once('exit', resolve));
+	if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(server.pid), '/T', '/F']);
+	else server.kill();
+	await exited;
 }
 
 describe.each<Layout>([

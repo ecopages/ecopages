@@ -5,7 +5,8 @@ import { hashBrowserAssetBytes } from '../../../hashed-browser-asset.ts';
 import { FileScriptProcessor } from './file-script.processor';
 import { BrowserBundleService } from '../../../browser-bundle.service.ts';
 import type { EcoPagesAppConfig, IHmrManager } from '../../../../config/internal-types';
-import type { ResolvedFileScriptAsset } from '../../assets.types';
+import type { BundleProfile, ResolvedFileScriptAsset } from '../../assets.types';
+import type { EcoBuildPlugin } from '../../../../build/contracts/build-types.ts';
 import { createBuildFailure, createBuildSuccess } from '../../../../__fixtures__/build/build-result.ts';
 import { createSourceKeysRuntime } from '../../../../__fixtures__/runtime/source-keys-runtime.ts';
 
@@ -18,6 +19,13 @@ const originalExists = fileSystem.exists;
 const originalWrite = fileSystem.write;
 const originalEnsureDir = fileSystem.ensureDir;
 
+/** The plugin of each bundle profile of the `test` Integration, by profile id. */
+const profilePlugins: Record<string, EcoBuildPlugin> = {
+	custom: { name: 'custom-plugin', setup() {} },
+	'island-a': { name: 'island-a-plugin', setup: () => {} },
+	'island-b': { name: 'island-b-plugin', setup: () => {} },
+};
+
 const createMockConfig = (): EcoPagesAppConfig =>
 	({
 		rootDir: '/test/project',
@@ -29,6 +37,7 @@ const createMockConfig = (): EcoPagesAppConfig =>
 		},
 		processors: new Map(),
 		loaders: new Map(),
+		integrations: [{ name: 'test', bundleProfiles: (profile: BundleProfile) => [profilePlugins[profile.id]] }],
 		appRuntime: createSourceKeysRuntime('/test/project'),
 	}) as unknown as EcoPagesAppConfig;
 
@@ -466,15 +475,14 @@ describe('FileScriptProcessor', () => {
 			expect(result.position).toBe('head');
 		});
 
-		test('should pass bundle plugins through when bundling', async () => {
+		test("bundles with the plugins of the script's bundle profile", async () => {
 			const processor = createProcessor();
-			const bundleScriptSpy = vi
-				.spyOn(processor as never as { bundleScript: (typeof processor)['bundleScript'] }, 'bundleScript')
-				.mockResolvedValue({ filepath: '/tmp/out.js', inputPaths: [] });
-			const customPlugin = {
-				name: 'custom-plugin',
-				setup() {},
-			};
+			const bundleSpy = vi.spyOn(BrowserBundleService.prototype, 'bundle').mockResolvedValue(
+				createBuildSuccess({
+					outputs: [{ path: '/test/project/.eco/public/assets/script.js' }],
+					entryOutputs: { '/test/project/src/script.tsx': '/test/project/.eco/public/assets/script.js' },
+				}),
+			);
 
 			const dep: ResolvedFileScriptAsset = {
 				kind: 'script',
@@ -482,16 +490,12 @@ describe('FileScriptProcessor', () => {
 				filepath: '/test/project/src/script.tsx',
 				sourceKey: keyOf('/test/project/src/script.tsx'),
 				bundle: true,
-				bundleOptions: {
-					plugins: [customPlugin],
-				},
+				bundleOptions: { profile: { integration: 'test', id: 'custom' } },
 			};
 
 			await processor.process(dep);
 
-			expect(bundleScriptSpy).toHaveBeenCalled();
-			const buildArgs = bundleScriptSpy.mock.calls[0]?.[0] as { plugins?: Array<{ name?: string }> };
-			expect(buildArgs.plugins?.some((plugin) => plugin.name === 'custom-plugin')).toBe(true);
+			expect(bundleSpy.mock.calls[0]?.[0].plugins).toEqual([profilePlugins.custom]);
 		});
 
 		test('should bundle nested source files into dist assets subdirectories', async () => {
@@ -667,8 +671,6 @@ describe('FileScriptProcessor', () => {
 	describe('processGrouped', () => {
 		test('combines bundle options from every grouped entry', async () => {
 			const processor = createProcessor();
-			const firstPlugin = { name: 'island-a-plugin', setup: () => {} };
-			const secondPlugin = { name: 'island-b-plugin', setup: () => {} };
 			const bundleGroupedEntriesSpy = vi
 				.spyOn(BrowserBundleService.prototype, 'bundleGroupedEntries')
 				.mockImplementation(async (entries) => {
@@ -694,7 +696,7 @@ describe('FileScriptProcessor', () => {
 					bundleOptions: {
 						external: ['island-a-external'],
 						define: { __ISLAND_A__: 'true' },
-						plugins: [firstPlugin],
+						profile: { integration: 'test', id: 'island-a' },
 					},
 				},
 				{
@@ -706,7 +708,7 @@ describe('FileScriptProcessor', () => {
 					bundleOptions: {
 						external: ['island-b-external'],
 						define: { __ISLAND_B__: 'true' },
-						plugins: [secondPlugin],
+						profile: { integration: 'test', id: 'island-b' },
 						splitting: false,
 					},
 				},
@@ -715,7 +717,7 @@ describe('FileScriptProcessor', () => {
 			const groupedOptions = bundleGroupedEntriesSpy.mock.calls[0]?.[1];
 			expect(groupedOptions?.external).toEqual(['island-a-external', 'island-b-external']);
 			expect(groupedOptions?.define).toEqual({ __ISLAND_A__: 'true', __ISLAND_B__: 'true' });
-			expect(groupedOptions?.plugins).toEqual([firstPlugin, secondPlugin]);
+			expect(groupedOptions?.plugins).toEqual([profilePlugins['island-a'], profilePlugins['island-b']]);
 			expect(groupedOptions?.splitting).toBe(false);
 		});
 

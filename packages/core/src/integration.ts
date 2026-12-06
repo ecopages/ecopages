@@ -4,9 +4,11 @@ export {
 	AssetFactory,
 	type AssetProcessingIntegration,
 	AssetProcessingService,
+	type BundleProfile,
 	type ContentScriptAsset,
 	type FileAssetSource,
 	type ProcessedAsset,
+	type ScriptAsset,
 } from './assets/asset-processing-service/index.ts';
 export type { AppRuntime } from './config/assembly/app-runtime.ts';
 export { locateFileAssetSource } from './assets/asset-processing-service/file-asset-source.ts';

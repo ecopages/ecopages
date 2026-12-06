@@ -6,13 +6,18 @@ import { BrowserBundleService, type BrowserBundleGroupedEntry } from '../../../b
 import { collectBuildEntryInputPaths, getBuildEntryOutput } from '../../../../build/build-graph.ts';
 import type { BuildSuccess } from '../../../../build/build-adapter.ts';
 import { assertBuildSucceeded } from '../../../../build/build-log.ts';
-import type { EcoBuildPlugin } from '../../../../build/contracts/build-types.ts';
-import type { ProcessedAsset } from '../../assets.types.ts';
+import type { BundleProfile, ProcessedAsset } from '../../assets.types.ts';
+import { getBundleProfilePlugins } from '../../../bundle-profile-plugins.ts';
 
 export type BundledScriptOutput = {
 	filepath: string;
 	inputPaths: string[];
 };
+
+type ScriptBundleOptions = NonNullable<ScriptAsset['bundleOptions']>;
+
+/** The options of one build of several scripts: theirs merged, with the profile of each. */
+type GroupedBundleOptions = Omit<ScriptBundleOptions, 'profile'> & { profiles?: BundleProfile[] };
 
 type PreparedGroupedScript<T extends ScriptAsset> = {
 	dep: T;
@@ -33,7 +38,7 @@ export abstract class BaseScriptProcessor<T extends ScriptAsset> extends BasePro
 		return dep.bundle !== false && dep.classic !== true;
 	}
 
-	protected getBundlerOptions(dep: T): NonNullable<ScriptAsset['bundleOptions']> {
+	protected getBundlerOptions(dep: T): ScriptBundleOptions {
 		if (dep.packageRole === 'page-script' && dep.bundleOptions?.splitting === undefined) {
 			return {
 				...dep.bundleOptions,
@@ -89,12 +94,12 @@ export abstract class BaseScriptProcessor<T extends ScriptAsset> extends BasePro
 		}
 	}
 
-	private getGroupedBundlerOptions(deps: T[]): NonNullable<ScriptAsset['bundleOptions']> {
+	private getGroupedBundlerOptions(deps: T[]): GroupedBundleOptions {
 		const options = deps.map((dep) => this.getBundlerOptions(dep));
-		const primary = options[0] ?? {};
+		const { profile: _primaryProfile, ...primary } = options[0] ?? {};
 		const external = new Set(options.flatMap((option) => option.external ?? []));
 		const excludedPlugins = new Set(options.flatMap((option) => option.excludeAppBuildPlugins ?? []));
-		const plugins = new Set<EcoBuildPlugin>(options.flatMap((option) => option.plugins ?? []));
+		const profiles = options.flatMap((option) => option.profile ?? []);
 		const define: Record<string, string> = {};
 
 		for (const option of options) {
@@ -111,7 +116,7 @@ export abstract class BaseScriptProcessor<T extends ScriptAsset> extends BasePro
 			...primary,
 			...(external.size > 0 ? { external: [...external] } : {}),
 			...(excludedPlugins.size > 0 ? { excludeAppBuildPlugins: [...excludedPlugins] } : {}),
-			...(plugins.size > 0 ? { plugins: [...plugins] } : {}),
+			...(profiles.length > 0 ? { profiles } : {}),
 			...(Object.keys(define).length > 0 ? { define } : {}),
 			...(options.some((option) => option.splitting === false) ? { splitting: false } : {}),
 			...(options.some((option) => option.treeshaking === false) ? { treeshaking: false } : {}),
@@ -122,7 +127,7 @@ export abstract class BaseScriptProcessor<T extends ScriptAsset> extends BasePro
 		entrypoint,
 		outdir,
 		excludeAppBuildPlugins,
-		plugins: additionalPlugins,
+		profile,
 		...rest
 	}: {
 		entrypoint: string;
@@ -136,7 +141,7 @@ export abstract class BaseScriptProcessor<T extends ScriptAsset> extends BasePro
 			excludeAppBuildPlugins,
 			splitting: true,
 			naming: '[name]-[hash].[ext]',
-			plugins: additionalPlugins,
+			plugins: getBundleProfilePlugins(this.appConfig, [profile]),
 			...rest,
 		});
 
@@ -152,12 +157,12 @@ export abstract class BaseScriptProcessor<T extends ScriptAsset> extends BasePro
 		entries,
 		outdir,
 		excludeAppBuildPlugins,
-		plugins: additionalPlugins,
+		profiles = [],
 		...rest
 	}: {
 		entries: BrowserBundleGroupedEntry[];
 		outdir: string;
-	} & ScriptAsset['bundleOptions']): Promise<Map<string, BundledScriptOutput>> {
+	} & GroupedBundleOptions): Promise<Map<string, BundledScriptOutput>> {
 		assertDistinctEntryNames(entries);
 		const buildResult = await this.browserBundleService.bundleGroupedEntries(entries, {
 			lane: 'build',
@@ -167,7 +172,7 @@ export abstract class BaseScriptProcessor<T extends ScriptAsset> extends BasePro
 			splitting: true,
 			...rest,
 			naming: '[name]-[hash].[ext]',
-			plugins: additionalPlugins,
+			plugins: getBundleProfilePlugins(this.appConfig, profiles),
 		});
 
 		assertBuildSucceeded(buildResult, 'Could not bundle the grouped entries');

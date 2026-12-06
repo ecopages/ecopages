@@ -44,7 +44,6 @@ import { getIslandComponentKey } from '../hydration/hydration-asset.ts';
 import { REACT_PLUGIN_NAME, REACT_SSR_RENDER_TIMEOUT_MS } from '../plugin/react.constants.ts';
 import type { ReactRendererConfig } from '../plugin/react.types.ts';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
-import { BundleService } from '../bundling/bundle.ts';
 import { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
 import { MdxConfigDependencyService } from '../mdx/mdx-config-dependency.ts';
 import { PageModuleService } from '../page/page-module.ts';
@@ -92,7 +91,6 @@ type ReactRendererRuntimeState = {
 	hmrPageMetadataCache?: HmrPageMetadataCache;
 	forceBrowserGraph: boolean;
 	renderTimeoutMs: number;
-	bundleService: BundleService;
 	pageModuleService: PageModuleService;
 	hydrationAssetService: HydrationAssetService;
 	pagePayloadService: PagePayloadService;
@@ -181,10 +179,6 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 
 	get forceBrowserGraph(): boolean {
 		return this.getRuntimeState().forceBrowserGraph;
-	}
-
-	get bundleService(): BundleService {
-		return this.getRuntimeState().bundleService;
 	}
 
 	get pageModuleService(): PageModuleService {
@@ -698,12 +692,6 @@ function createReactRendererHookFactory(
 		const hmrPageMetadataCache = reactConfig?.hmrPageMetadataCache;
 		const forceBrowserGraph = reactConfig?.forceBrowserGraph ?? false;
 		const renderTimeoutMs = reactConfig?.renderTimeoutMs ?? REACT_SSR_RENDER_TIMEOUT_MS;
-		const bundleService = new BundleService({
-			rootDir: appConfig.rootDir,
-			appConfig,
-			hostIntegrationName: REACT_PLUGIN_NAME,
-			getMdxLoaderPlugin: reactConfig?.getMdxLoaderPlugin,
-		});
 		const pageModuleService = new PageModuleService({
 			mdxExtensions,
 			integrationName: REACT_PLUGIN_NAME,
@@ -715,7 +703,6 @@ function createReactRendererHookFactory(
 			routerAdapter,
 			assetProcessingService,
 			assetProcessingIntegration,
-			bundleService,
 			hmrPageMetadataCache,
 			appConfig,
 		});
@@ -726,7 +713,6 @@ function createReactRendererHookFactory(
 			hmrPageMetadataCache,
 			forceBrowserGraph,
 			renderTimeoutMs,
-			bundleService,
 			pageModuleService,
 			hydrationAssetService,
 			pagePayloadService: new PagePayloadService(),

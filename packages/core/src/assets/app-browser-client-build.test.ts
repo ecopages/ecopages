@@ -9,7 +9,7 @@ import type { EcoBuildPlugin } from '../build/contracts/build-types.ts';
 import type { BuildSuccess } from '../build/build-adapter.ts';
 import type { GroupedGraphBuildPlan } from '../route-renderer/orchestration/page-browser-graph/grouped-graph-build-plan.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
-import type { AssetDefinition, ScriptAsset } from './asset-processing-service/assets.types.ts';
+import type { AssetDefinition, BundleProfile, ScriptAsset } from './asset-processing-service/assets.types.ts';
 import { ProcessedAssetLedger } from './asset-processing-service/processed-asset-ledger.ts';
 import { prepareAssetDependencies } from './asset-processing-service/asset-processing.service.ts';
 import { contentHash } from '../utils/content-hash.ts';
@@ -442,23 +442,19 @@ test.each<[string, NonNullable<ScriptAsset['bundleOptions']>]>([
 	assert.equal(bundleGroupedEntries.mock.calls.length, 0);
 });
 
-test('buildAppBrowserClient builds entries with different plugin lists together and passes each plugin once', async () => {
-	const firstBoundary: EcoBuildPlugin = {
-		name: 'ecopages-client-graph-boundary',
-		cacheKey: 'first-island',
-		setup() {},
-	};
-	const secondBoundary: EcoBuildPlugin = {
-		name: 'ecopages-client-graph-boundary',
-		cacheKey: 'second-island',
-		setup() {},
-	};
+test('buildAppBrowserClient builds entries with different bundle profiles together and passes each plugin once', async () => {
+	const firstBoundary: EcoBuildPlugin = { name: 'ecopages-client-graph-boundary', setup() {} };
+	const secondBoundary: EcoBuildPlugin = { name: 'ecopages-client-graph-boundary', setup() {} };
 	const sharedPlugin: EcoBuildPlugin = { name: 'shared-plugin', setup() {} };
+	const bundleProfiles = vi.fn((profile: BundleProfile) =>
+		profile.input === 'first' ? [firstBoundary, sharedPlugin] : [sharedPlugin, secondBoundary],
+	);
+	const profile = (input: string): BundleProfile => ({ integration: 'react', id: 'react-island', input });
 	const firstIsland = createIslandEntry(rootDir, 'island-first');
 	const secondIsland = createIslandEntry(rootDir, 'island-second');
-	firstIsland.dependency.bundleOptions = { plugins: [firstBoundary, sharedPlugin], external: ['first-runtime'] };
+	firstIsland.dependency.bundleOptions = { profile: profile('first'), external: ['first-runtime'] };
 	secondIsland.dependency.bundleOptions = {
-		plugins: [sharedPlugin, secondBoundary],
+		profile: profile('second'),
 		external: ['second-runtime'],
 		minify: true,
 		treeshaking: true,
@@ -466,6 +462,10 @@ test('buildAppBrowserClient builds entries with different plugin lists together 
 		excludeAppBuildPlugins: [],
 	};
 	const appConfig = createTestAppConfig(rootDir);
+	appConfig.integrations.push({
+		name: 'react',
+		bundleProfiles,
+	} as unknown as EcoPagesAppConfig['integrations'][number]);
 	const plan = createPlan(appConfig, 'react', [
 		{
 			script: {
@@ -486,6 +486,7 @@ test('buildAppBrowserClient builds entries with different plugin lists together 
 	const [entries, options] = required(bundleGroupedEntries.mock.calls[0]);
 	assert.ok(entries.length > 2);
 	assert.deepEqual(options.plugins, [firstBoundary, sharedPlugin, secondBoundary]);
+	assert.deepEqual(bundleProfiles.mock.calls, [[profile('first')], [profile('second')]]);
 	assert.deepEqual(options.external, ['first-runtime', 'second-runtime']);
 	assert.equal(options.minify, true);
 	assert.equal(options.splitting, true);

@@ -9,7 +9,7 @@
 
 import { path } from '@ecopages/file-system/path';
 import type { EcoComponentConfig } from '@ecopages/core';
-import { contentHash } from '@ecopages/core/serve';
+import { contentHash, isProductionRuntime } from '@ecopages/core/serve';
 import type { PageClientBuildEntry } from '@ecopages/core/integration';
 import {
 	APP_BROWSER_CLIENT_BUNDLE_ID,
@@ -24,9 +24,9 @@ import type {
 	AssetProcessingService,
 	FileAssetSource,
 	IntegrationRuntimeContext,
+	ScriptAsset,
 	SourceKeys,
 } from '@ecopages/core/integration';
-import type { BundleService } from '../bundling/bundle.ts';
 import {
 	ISLAND_BOOTSTRAP_PACKAGE,
 	ISLAND_BOOTSTRAP_SCRIPT_ID,
@@ -35,8 +35,14 @@ import {
 	PAGE_HMR_SETUP_PACKAGE,
 } from '../bundling/bootstrap-package-paths.ts';
 import type { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
-import { REACT_REFRESH_SETUP_PACKAGE, usesReactRefresh } from '../hmr/react-refresh.ts';
+import { REACT_REFRESH_SETUP_PACKAGE, usesReactRefresh } from '../hmr/react-refresh-packages.ts';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
+import {
+	REACT_ISLAND_PROFILE,
+	REACT_PAGE_PROFILE,
+	REACT_PLUGIN_NAME,
+	type ReactBundleProfileInput,
+} from '../plugin/react.constants.ts';
 
 /**
  * Configuration for the HydrationAssetService.
@@ -48,7 +54,6 @@ export interface HydrationAssetServiceConfig {
 	routerAdapter?: ReactRouterAdapter;
 	assetProcessingService: AssetProcessingService;
 	assetProcessingIntegration?: AssetProcessingIntegration;
-	bundleService: BundleService;
 	hmrPageMetadataCache?: HmrPageMetadataCache;
 	/** The app config, whose asset ledger records the outputs of the island modules. */
 	appConfig?: IntegrationRuntimeContext['appConfig'];
@@ -198,6 +203,25 @@ export class HydrationAssetService {
 	}
 
 	/**
+	 * The bundle options of a Page or island module, which name the React profile its plugins come from.
+	 *
+	 * @remarks
+	 * React, React DOM and the router are ordinary packages of the build, so the bundler resolves and shares them
+	 * like any other import.
+	 */
+	private createBundleOptions(
+		componentName: string,
+		profile: typeof REACT_PAGE_PROFILE | typeof REACT_ISLAND_PROFILE,
+		input: ReactBundleProfileInput,
+	): NonNullable<ScriptAsset['bundleOptions']> {
+		return {
+			naming: `${componentName}.[ext]`,
+			...(isProductionRuntime() && { minify: true, treeshaking: true }),
+			profile: { integration: REACT_PLUGIN_NAME, id: profile, input },
+		};
+	}
+
+	/**
 	 * Creates the entry of a Page or island module: the file itself, excluded from the HTML and preloaded.
 	 *
 	 * @remarks
@@ -209,7 +233,7 @@ export class HydrationAssetService {
 		source: FileAssetSource;
 		entryName: string;
 		packageRole: 'page-module' | 'keep-separate';
-		bundleOptions: Record<string, unknown>;
+		bundleOptions: NonNullable<ScriptAsset['bundleOptions']>;
 	}): AssetDefinition {
 		const { source, entryName, packageRole, bundleOptions } = options;
 		return AssetFactory.createFileScript({
@@ -247,7 +271,7 @@ export class HydrationAssetService {
 		}
 
 		const bundleOptions = {
-			...(await this.config.bundleService.createBundleOptions(componentName, source)),
+			...this.createBundleOptions(componentName, REACT_PAGE_PROFILE, { entrypoint: pageKey }),
 			splitting: true,
 		};
 		const { routerAdapter } = this.config;
@@ -322,18 +346,19 @@ export class HydrationAssetService {
 			await hmrManager.registerEntrypoints(files);
 			for (const file of files) this.config.hmrPageMetadataCache?.markOwnedEntrypoint(file);
 		}
-		const modules: AssetDefinition[] = [];
-		for (const source of sources) {
+		const groupedEntrypoints = sources.map(({ sourceKey }) => sourceKey).sort();
+		const modules = sources.map((source) => {
 			const bundleName = this.getIslandBundleName(source.sourceKey);
-			modules.push(
-				this.createModuleScript({
-					source,
-					entryName: bundleName,
-					packageRole: 'keep-separate',
-					bundleOptions: await this.config.bundleService.createBundleOptions(bundleName, source, sources),
+			return this.createModuleScript({
+				source,
+				entryName: bundleName,
+				packageRole: 'keep-separate',
+				bundleOptions: this.createBundleOptions(bundleName, REACT_ISLAND_PROFILE, {
+					entrypoint: source.sourceKey,
+					groupedEntrypoints,
 				}),
-			);
-		}
+			});
+		});
 		return [
 			...(hmrManager && usesReactRefresh() ? [this.createRefreshSetupScript()] : []),
 			this.createBootstrapScript(ISLAND_BOOTSTRAP_PACKAGE, ISLAND_BOOTSTRAP_SCRIPT_ID),

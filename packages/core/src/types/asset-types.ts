@@ -1,5 +1,3 @@
-import type { EcoBuildPlugin } from './build-types.ts';
-
 export type AssetSource = 'content' | 'file' | 'node-module';
 export type AssetKind = 'script' | 'stylesheet';
 export type AssetPosition = 'head' | 'body';
@@ -8,6 +6,20 @@ export type AssetPackageRole = 'page-script' | 'page-style' | 'page-module' | 'k
 export type GroupedScriptBundle = {
 	id: string;
 	entryName: string;
+};
+
+/**
+ * Names the build plugins a script is bundled with, by the Integration that owns them.
+ *
+ * @remarks
+ * The dependency key hashes the profile, so a sealed start keys a script without constructing any plugin. The build
+ * asks the Integration named `integration` for the plugins of the profile (`IntegrationPlugin.bundleProfiles`). `input`
+ * must be JSON and hold no absolute path, or the key of a moved build misses the ledger.
+ */
+export type BundleProfile = {
+	integration: string;
+	id: string;
+	input?: unknown;
 };
 
 export interface BaseAsset {
@@ -51,7 +63,7 @@ export interface ScriptAsset extends BaseAsset {
 		splitting?: boolean;
 		excludeAppBuildPlugins?: string[];
 		naming?: string;
-		plugins?: EcoBuildPlugin[];
+		profile?: BundleProfile;
 	};
 	/**
 	 * Whether to exclude this asset from the HTML output.

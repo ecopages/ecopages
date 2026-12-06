@@ -125,10 +125,13 @@ export class SourceKeys {
 	private readonly declaredByDir = new Map<string, Map<string, string>>();
 	private readonly keysByPath = new Map<string, string>();
 	private sealed: RecordedSourceKeys | undefined;
-	/** Whether the root's `node_modules` links each package folder a file was keyed in, by folder ({@link isInstalled}). */
-	private readonly linkedByDir = new Map<string, boolean>();
-	/** The names of the packages {@link linkedPackages} gives. */
-	private readonly linkedNames = new Set<string>();
+	/**
+	 * The `node_modules` entry that links each package folder a file was keyed in, or `null` when none does
+	 * ({@link isInstalled}).
+	 */
+	private readonly linkedByDir = new Map<string, string | null>();
+	/** The entry of the root's `node_modules` that holds each package folder, listed at most once, in the build. */
+	private installedEntries: ReadonlyMap<string, string> | undefined;
 	/** At a sealed start, the real folders of the packages the build recorded as linked, read once ({@link isLinked}). */
 	private linkedDirs: readonly string[] | undefined;
 
@@ -299,15 +302,16 @@ export class SourceKeys {
 	}
 
 	/**
-	 * The names of the packages the root's `node_modules` links from a folder outside every `node_modules`, as a
-	 * workspace links one, that this process keyed a file of, for {@link seal}.
+	 * The entries of the root's `node_modules` that link a package from a folder outside every `node_modules`, as a
+	 * workspace links one, that this process keyed a file of, for {@link seal}: named as installed, so an alias is
+	 * recorded as the alias.
 	 *
 	 * @remarks
 	 * A sealed start keys a file of such a package by its real path, outside the root, only when the build recorded
 	 * the package here: it then reads the one `node_modules` entry of each, never a listing of `node_modules`.
 	 */
 	linkedPackages(): string[] {
-		return [...this.linkedNames].sort();
+		return [...new Set([...this.linkedByDir.values()].filter((entry) => entry !== null))].sort();
 	}
 
 	/**
@@ -391,25 +395,34 @@ export class SourceKeys {
 
 	/**
 	 * Whether `absolute`, the path of `file`, is in an installed package: under a `node_modules` folder, or in the real
-	 * folder of a package the root's `node_modules` links, as a workspace links one, which is recorded
-	 * ({@link linkedPackages}).
+	 * folder of a package the root's `node_modules` links, as a workspace links one, which is recorded by its entry
+	 * there ({@link linkedPackages}).
 	 *
 	 * @remarks
-	 * It reads the one `node_modules` entry of the file's package, once per package folder.
+	 * It reads the entry named as the package's `package.json` names it, once per package folder. Only when that entry
+	 * leads elsewhere, as for a package installed under an alias (`"ui": "npm:@acme/ui@..."`), does it list
+	 * `node_modules`, once per process: the build may, a sealed start never does.
 	 */
 	private isInstalled(absolute: string, file: SourceFile): boolean {
 		const { packageName, packageDir } = file;
 		if (packageName === undefined || packageDir === undefined || packageDir.split('/').includes('node_modules')) {
 			return absolute.split('/').includes('node_modules');
 		}
-		let linked = this.linkedByDir.get(packageDir);
-		if (linked === undefined) {
+		let entry = this.linkedByDir.get(packageDir);
+		if (entry === undefined) {
 			const installed = path.join(this.rootDir, 'node_modules', packageName);
-			linked = fileSystem.exists(installed) && fileSystem.realpath(installed) === packageDir;
-			this.linkedByDir.set(packageDir, linked);
-			if (linked) this.linkedNames.add(packageName);
+			entry =
+				fileSystem.exists(installed) && fileSystem.realpath(installed) === packageDir
+					? packageName
+					: this.listInstalledEntries().get(packageDir) ?? null;
+			this.linkedByDir.set(packageDir, entry);
 		}
-		return linked || absolute.split('/').includes('node_modules');
+		return entry !== null || absolute.split('/').includes('node_modules');
+	}
+
+	private listInstalledEntries(): ReadonlyMap<string, string> {
+		this.installedEntries ??= listInstalledPackageEntries(path.join(this.rootDir, 'node_modules'));
+		return this.installedEntries;
 	}
 
 	/** Whether `absolute` is in the real folder of a linked package the build recorded ({@link linkedPackages}). */
@@ -425,6 +438,29 @@ export class SourceKeys {
 		this.realRootDir ??= toRealPath(this.rootDir);
 		return this.realRootDir;
 	}
+}
+
+/**
+ * The entry name, `@scope/name` included, of each package `nodeModules` holds, by the package's real folder.
+ *
+ * @remarks
+ * Reads only `nodeModules`: an entry is listed by its real path, so a package a workspace links in is found without
+ * reading the folder it links to.
+ */
+function listInstalledPackageEntries(nodeModules: string): Map<string, string> {
+	const entries = new Map<string, string>();
+	const list = (dir: string) => (fileSystem.exists(dir) ? fileSystem.readdir(dir) : []);
+	for (const entry of list(nodeModules)) {
+		if (entry.name.startsWith('.')) continue;
+		const names = entry.name.startsWith('@')
+			? list(path.join(nodeModules, entry.name)).map((scoped) => `${entry.name}/${scoped.name}`)
+			: [entry.name];
+		for (const name of names) {
+			const packageDir = path.join(nodeModules, name);
+			if (fileSystem.exists(packageDir)) entries.set(fileSystem.realpath(packageDir), name);
+		}
+	}
+	return entries;
 }
 
 /** The path of `absolute` relative to `rootDir` when it is a project path: inside the root and not under `node_modules`. */

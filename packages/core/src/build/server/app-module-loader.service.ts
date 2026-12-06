@@ -41,6 +41,7 @@ export class AppModuleLoader implements AppModuleLoaderContract {
 	private readonly productionKeys = new Map<string, string>();
 	/** The file each emitted module resolved to in the bundle, by source key, once per module. */
 	private readonly productionOutputs = new Map<string, string>();
+	private bundle: ProductionBundle | undefined;
 
 	constructor(appConfig: EcoPagesAppConfig) {
 		this.appConfig = appConfig;
@@ -90,13 +91,10 @@ export class AppModuleLoader implements AppModuleLoaderContract {
 		if (outputPath !== undefined) return outputPath;
 		const manifest = loadProductionServerModules(this.appConfig);
 		const relativePath = manifest?.modules[sourceKey];
-		outputPath =
-			manifest && relativePath
-				? new ProductionBundle(this.appConfig.distDir, this.appConfig.rootDir).resolve(
-						path.join(manifest.outdir, relativePath),
-						'server module',
-					)
-				: undefined;
+		if (manifest && relativePath) {
+			this.bundle ??= new ProductionBundle(path.dirname(manifest.outdir), this.appConfig.rootDir);
+			outputPath = this.bundle.resolve(path.join(manifest.outdir, relativePath), 'server module');
+		}
 		if (outputPath === undefined) throw missingProductionServerModuleError(sourceKey);
 		this.productionOutputs.set(sourceKey, outputPath);
 		return outputPath;

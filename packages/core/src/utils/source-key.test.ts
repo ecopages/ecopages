@@ -368,6 +368,28 @@ describe('SourceKeys', () => {
 		expect(listings).not.toHaveBeenCalled();
 	});
 
+	it('keys a file of a package linked under an alias at a moved sealed start, listing node_modules only in the build', () => {
+		const aliased = () => {
+			const { base, rootDir, packageDir } = workspace();
+			rmSync(path.join(rootDir, 'node_modules/@acme'), { recursive: true });
+			symlinkSync(path.relative(path.join(rootDir, 'node_modules'), packageDir), path.join(rootDir, 'node_modules/ui'));
+			return { base, rootDir, file: write(path.join(packageDir, 'src/hydrate.ts')) };
+		};
+		const built = aliased();
+		const keys = new SourceKeys(built.rootDir);
+		const key = keys.key(built.file);
+		const moved = aliased();
+		const started = new SourceKeys(moved.rootDir);
+		started.seal(structuredClone({ declared: {}, paths: keys.pathKeys(), linkedPackages: keys.linkedPackages() }));
+		const listings = vi.spyOn(fileSystem, 'readdir');
+
+		expect(key).toBe('package:@acme/ui@1.2.0/src/hydrate.ts');
+		expect(keys.linkedPackages()).toEqual(['ui']);
+		expect(keys.pathKeys()).toEqual({});
+		expect(started.key(moved.file)).toBe(key);
+		expect(listings).not.toHaveBeenCalled();
+	});
+
 	it('has no key at a sealed start for a file of a linked package the build never keyed a file of', () => {
 		const { rootDir, packageDir } = workspace();
 		const started = new SourceKeys(rootDir);

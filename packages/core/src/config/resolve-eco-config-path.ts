@@ -4,6 +4,7 @@ import { fileSystem } from '@ecopages/file-system';
 import { ProductionBundle } from '../deployment/production-bundle.ts';
 import { peekPreparedServerGraphApp, serverGraphBundleDir, type ServerGraph } from '../deployment/server-graph.ts';
 import { requireBuildRuntime } from '../utils/app-runtime.ts';
+import type { EcoPagesAppConfig } from './internal-types.ts';
 
 export const DEFAULT_ECO_CONFIG_FILENAME = 'eco.config.ts';
 
@@ -87,9 +88,9 @@ export function namesConfigFile(configFile: string, cwd: string, config: string 
  * ({@link ServerGraph.sourceConfigAliases}), so a config reached through a link is named either way.
  *
  * In `ecopages build` and `ecopages dev`, which prepared the app from the source, any other path is compared by real
- * path with the source config, so a second link to it is named too, and the build records it
- * (`BuildRuntime.acceptedConfigSpellings`) in the deploy manifest. A start, with no prepared app, compares it with
- * those paths as written instead, and reads only the manifest.
+ * path with the source config, so a second link to it is named too; the caller records it
+ * ({@link recordConfigSpelling}) for the deploy manifest. A start, with no prepared app, compares it with the paths
+ * the manifest records as written instead, and reads only the manifest.
  */
 export function namesGraphConfig(named: string, graph: ServerGraph): boolean {
 	if (!graph.sourceConfig) return true;
@@ -100,7 +101,16 @@ export function namesGraphConfig(named: string, graph: ServerGraph): boolean {
 		const recorded = new ProductionBundle(serverGraphBundleDir(graph)).readManifest()?.sourceConfigAliases ?? [];
 		return recorded.some((alias) => path.resolve(graph.dir, alias) === resolved);
 	}
-	if (!namesConfigFile(resolved, graph.cwd, graph.sourceConfig)) return false;
-	requireBuildRuntime(prepared.appConfig).acceptedConfigSpellings.add(path.relative(graph.dir, resolved));
-	return true;
+	return namesConfigFile(resolved, graph.cwd, graph.sourceConfig);
+}
+
+/**
+ * Records `named`, a path {@link namesGraphConfig} accepted for the app the CLI prepared, when the graph does not
+ * record it, so the deploy manifest lists it and a start accepts it as written
+ * (`BuildRuntime.acceptedConfigSpellings`).
+ */
+export function recordConfigSpelling(appConfig: EcoPagesAppConfig, named: string, graph: ServerGraph): void {
+	const resolved = path.resolve(graph.cwd, named);
+	if (!graph.sourceConfig || [graph.sourceConfig, ...(graph.sourceConfigAliases ?? [])].includes(resolved)) return;
+	requireBuildRuntime(appConfig).acceptedConfigSpellings.add(path.relative(graph.dir, resolved));
 }

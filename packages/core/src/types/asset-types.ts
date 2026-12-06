@@ -100,6 +100,14 @@ export interface ContentStylesheetAsset extends StylesheetAsset {
 	 * virtual `styles/page-bundle.css` in the dist directory.
 	 */
 	processingOrigin?: string;
+	/**
+	 * The source key of `processingOrigin`, which the cache identity takes in its place.
+	 *
+	 * @remarks
+	 * Keying a path reads the disk for its real path, so a caller that emits the same origin on every render records
+	 * the key once, as an HTML Page does when it loads.
+	 */
+	processingOriginKey?: string;
 }
 
 export interface InlineContentStylesheetAsset extends ContentStylesheetAsset {

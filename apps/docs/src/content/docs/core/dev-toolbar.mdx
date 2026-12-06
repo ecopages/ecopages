@@ -95,15 +95,15 @@ Integrations do not register dock apps. Fork [`@ecopages/dev-toolbar`](https://g
 
 ```typescript
 import { defineConfig } from '@ecopages/core/config';
-import { defineDevTool } from '@ecopages/core/client';
+import { defineDevTool } from '@ecopages/core/dev-client';
 
 export default defineConfig({ devToolbar: defineDevTool('@acme/my-dev-toolbar') });
 ```
 
-Custom clients can take build errors with `subscribeToBuildErrors` from `@ecopages/core/client`. The listener receives `{ messages, claim }` on every report, on every clear (an empty `messages` list) and at once when it subscribes while errors are active. Call `claim()` synchronously only when your client presents the messages, so unclaimed messages keep the fallback overlay. Dismissing the fallback does not discard pending errors.
+Custom clients can take build errors with `subscribeToBuildErrors` from `@ecopages/core/dev-client`. The listener receives `{ messages, claim }` on every report, on every clear (an empty `messages` list) and at once when it subscribes while errors are active. Call `claim()` synchronously only when your client presents the messages, so unclaimed messages keep the fallback overlay. Dismissing the fallback does not discard pending errors.
 
 ```typescript
-import { subscribeToBuildErrors } from '@ecopages/core/client';
+import { subscribeToBuildErrors } from '@ecopages/core/dev-client';
 
 export function mountBuildErrors(container: HTMLElement): () => void {
   const unsubscribe = subscribeToBuildErrors(({ messages, claim }) => {

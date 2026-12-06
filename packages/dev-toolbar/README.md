@@ -41,12 +41,12 @@ Core loads the configured package from `/assets/vendors/` and injects `#__ECO_DE
 To replace this reference toolbar:
 
 1. Create a client package that exports a browser bootstrap module. Declare `@ecopages/core` as a peer dependency if the package imports it.
-2. Set `devToolbar.package` in `eco.config.ts` (use `defineDevTool` from `@ecopages/core/client` for BYO packages).
+2. Set `devToolbar.package` in `eco.config.ts` (use `defineDevTool` from `@ecopages/core/dev-client` for BYO packages).
 3. Fork or copy this package if you want Radiant panels, manifest readers, and stealth dock behavior.
 
 `@ecopages/dev-toolbar` is the reference implementation.
 
-Custom clients take build errors with `subscribeToBuildErrors(listener)` from `@ecopages/core/client`. The listener receives `{ messages, claim }` on every report, every clear (an empty list) and at once when it subscribes while errors are active; calling `claim()` synchronously suppresses the in-page fallback. Unsubscribe when unmounting.
+Custom clients take build errors with `subscribeToBuildErrors(listener)` from `@ecopages/core/dev-client`. The listener receives `{ messages, claim }` on every report, every clear (an empty list) and at once when it subscribes while errors are active; calling `claim()` synchronously suppresses the in-page fallback. Unsubscribe when unmounting.
 
 ## Package layout
 

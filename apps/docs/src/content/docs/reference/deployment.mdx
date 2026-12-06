@@ -81,7 +81,7 @@ Packages with native addons, such as `sharp`, are copied as installed, for the o
 
 On Windows, a running server holds open the native addons it loaded from `dist/server/node_modules/`, so `ecopages build` cannot empty `dist/` while an `ecopages start` of the previous build runs. The build then fails before it builds anything, naming the locked file: stop the server, then build again.
 
-The build finds a package through every literal `import`, `import()` and `require()` of the server, and through every literal `import.meta.resolve()` and `require.resolve()`. A package that another loads by a name no import writes literally, or one that generates files into `node_modules` at install, such as `.prisma/client`, is not found by the build. Name it in `build.standalone.include` in `eco.config.ts`, and the build copies it with its dependencies:
+The copy leaves out the type declarations and source maps of each package, which no server loads, so a `dist/` with no native addon is plain JavaScript that runs on any platform. The build finds a package through every literal `import`, `import()` and `require()` of the server, and through every literal `import.meta.resolve()` and `require.resolve()`. A package that another loads by a name no import writes literally, or one that generates files into `node_modules` at install, such as `.prisma/client`, is not found by the build. Name it in `build.standalone.include` in `eco.config.ts`, and the build copies it with its dependencies:
 
 ```ts
 export default defineConfig({
@@ -151,6 +151,32 @@ The production server answers only the host of `ECOPAGES_BASE_URL`, or of `baseU
 - Behind a reverse proxy, the check reads the `Host` the proxy forwards. Pass the original `Host` on (`proxy_set_header Host $http_host;` in nginx, which keeps the port that `$host` drops). A proxy that rewrites `Host` to an internal name (`app:3000`) would need that name in `allowedHosts`, and `request.url` would then carry it, so absolute links and the default `Origin` comparison would use the internal name; avoid it. With [`trustProxy`](/docs/getting-started/configuration#request-url-and-proxies) set to `true` or `{ host: true }`, the `X-Forwarded-Host` the proxy sets is checked instead, so the proxy must overwrite it; with `{ proto: true }` the check still reads `Host`. To keep `Secure` cookies, `https` origins and WebSocket handshakes right behind a proxy that terminates TLS, set `trustProxy: { proto: true }`: a WebSocket upgrade whose `Origin` is not the origin of the request is refused with HTTP 403.
 
 `allowedHosts: true` turns the check off. Use it only when the proxy already refuses unknown hosts. See [`allowedHosts`](/docs/getting-started/configuration#allowed-hosts).
+
+---
+
+## Build time and runtime
+
+`eco.config.ts` runs at build time only. `ecopages build` records what the server reads from it in `dist/server/eco.serve.mjs`, and `ecopages start` or `node dist/server/app.mjs` reads that file and never runs the config. So a value the config reads from the environment is fixed when you build:
+
+```ts
+// eco.config.ts
+export default defineConfig({
+	baseUrl: process.env.SITE_URL, // read by `ecopages build`, not by the server
+});
+```
+
+One value changes at start: `ECOPAGES_BASE_URL` overrides the recorded `baseUrl`, so one build can serve another origin. It sets the canonical links of Pages rendered at request time, the request origin and the host the server answers. Pages rendered at build, `sitemap.xml` and `robots.txt` keep the build's `baseUrl`.
+
+Read every other per-deploy value from the environment in `app.ts`, or in a module it imports, which runs when the server starts. A runtime object, such as a page cache store, is created there too and passed to `createApp()`:
+
+```ts
+// app.ts
+import { createApp } from '@ecopages/core/create-app';
+
+const app = await createApp({ cache: { store: new RedisCacheStore(process.env.REDIS_URL) } });
+```
+
+App code that needs a value the config also uses, such as the site title, imports it from a plain module that both import. Importing `eco.config.ts` from app code fails the build when the config reaches build tooling, such as an image or CSS Processor, since the server would load that tooling.
 
 ---
 

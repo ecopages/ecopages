@@ -20,7 +20,7 @@ The toolbar is a client package that core bundles and loads during `ecopages dev
 | Client package (`devToolbar.package`) | The dock, its panels and any extra apps |
 | Integrations | Page rendering and browser assets; they register no dock apps |
 
-`@ecopages/dev-toolbar` is an optional peer, never imported by core. The manifest contract (`dev-toolbar-manifest-contract.ts`) lives in core and is exported from `@ecopages/core/client`, so a custom client can type it without installing the reference package. Build errors reach a client through `subscribeToBuildErrors`, which keeps its listeners in the Browser Runtime module `hmr/client/build-error-registry.ts`; see [HMR client](/dev/hmr-client).
+`@ecopages/dev-toolbar` is an optional peer, never imported by core. The manifest contract (`dev-toolbar-manifest-contract.ts`) lives in core and is exported from `@ecopages/core/dev-client`, so a custom client can type it without installing the reference package. Build errors reach a client through `subscribeToBuildErrors`, which keeps its listeners in the Browser Runtime module `hmr/client/build-error-registry.ts`; see [HMR client](/dev/hmr-client).
 
 ## Enablement
 

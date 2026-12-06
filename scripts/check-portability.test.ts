@@ -311,10 +311,10 @@ describe('serve closure check', () => {
 		]);
 	});
 
-	test('ignores type-only imports and exports', async () => {
+	test('ignores type-only imports and exports, and resolver calls that load nothing', async () => {
 		await writeRepoFile(
 			'packages/core/src/index.ts',
-			"import type { RolldownOutput } from 'rolldown';\nexport type { InputOptions } from 'rolldown';\nexport type Output = RolldownOutput;\n",
+			"import type { RolldownOutput } from 'rolldown';\nexport type { InputOptions } from 'rolldown';\nexport type Output = RolldownOutput;\nexport const url = import.meta.resolve('rolldown');\nexport const file = require.resolve('rolldown');\n",
 		);
 
 		expect(await checkServeClosure(repositoryRoot)).toEqual([]);
@@ -347,6 +347,44 @@ describe('serve closure check', () => {
 		expect(violations).toHaveLength(1);
 		expect(violations[0]?.message).toContain('remove the stale entry');
 		expect(violations[0]?.text).toBe('packages/core/src/index.ts -> rolldown');
+	});
+
+	test('keeps the shorter chain when two serve entries reach the same file', async () => {
+		await writeRepoFile(
+			'packages/core/package.json',
+			JSON.stringify({
+				name: '@ecopages/core',
+				exports: { '.': { import: './src/index.ts' }, './direct': { import: './src/direct.ts' } },
+			}),
+		);
+		await writeRepoFile(
+			'scripts/serve-entries.json',
+			JSON.stringify({ roots: ['@ecopages/core', '@ecopages/core/direct'], build: [], dev: [] }),
+		);
+		await writeRepoFile('packages/core/src/index.ts', "export * from './middle.ts';\n");
+		await writeRepoFile('packages/core/src/middle.ts', "export * from './direct.ts';\n");
+		await writeRepoFile('packages/core/src/direct.ts', "export { rolldown } from 'rolldown';\n");
+
+		const violations = await checkServeClosure(repositoryRoot);
+		expect(violations.map(({ text }) => text)).toEqual([
+			'@ecopages/core/direct -> packages/core/src/direct.ts:1 -> rolldown',
+		]);
+	});
+
+	test('fails when a serve entry is a build file', async () => {
+		await writeRepoFile(
+			'packages/core/package.json',
+			JSON.stringify({ name: '@ecopages/core', exports: { './bundle': { import: './src/build/bundle.ts' } } }),
+		);
+		await writeRepoFile('packages/core/src/build/bundle.ts', 'export const bundle = 1;\n');
+		await writeRepoFile(
+			'scripts/serve-entries.json',
+			JSON.stringify({ roots: ['@ecopages/core/bundle'], build: ['packages/core/src/build/**'], dev: [] }),
+		);
+
+		expect((await checkServeClosure(repositoryRoot)).map(({ message }) => message)).toEqual([
+			'The serve entry @ecopages/core/bundle resolves to the build file packages/core/src/build/bundle.ts.',
+		]);
 	});
 
 	test('fails when a serve entry does not resolve', async () => {

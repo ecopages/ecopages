@@ -225,6 +225,11 @@
 		"issue": "#1352"
 	},
 	{
+		"from": "packages/processors/content-processor/src/mdx.ts",
+		"to": "remark-frontmatter",
+		"issue": "#1352"
+	},
+	{
 		"from": "packages/processors/image-processor/src/image-processor.ts",
 		"to": "sharp",
 		"issue": "#1352"

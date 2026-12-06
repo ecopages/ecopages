@@ -2,7 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test, type APIRequestContext } from '@playwright/test';
 import { pickFreePort } from '../../../e2e/app-fixture.ts';
 import { listServedPagePathnames } from '../../../e2e/utils/moved-build.ts';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
@@ -40,6 +40,43 @@ async function waitForServer(origin: string, child: ChildProcess, readTail: () =
 	throw new Error(`The start did not answer within ${READY_TIMEOUT_MS} ms.\n${readTail()}`);
 }
 
+/** Starts `dist/server/app.mjs` with `nodeArgs` and expects every page route and explicit view to answer 200. */
+async function expectEveryRouteServed(request: APIRequestContext, appDir: string, nodeArgs: string[]): Promise<void> {
+	const port = await pickFreePort();
+	const origin = `http://127.0.0.1:${port}`;
+	const child = spawn(process.execPath, [...nodeArgs, 'dist/server/app.mjs'], {
+		cwd: appDir,
+		env: productionEnv({
+			ECOPAGES_HOSTNAME: '127.0.0.1',
+			ECOPAGES_PORT: String(port),
+			ECOPAGES_BASE_URL: origin,
+		}),
+		stdio: ['ignore', 'pipe', 'pipe'],
+	});
+	let tail = '';
+	const collect = (chunk: Buffer) => {
+		tail = `${tail}${chunk}`.slice(-OUTPUT_TAIL_CHARS);
+	};
+	child.stdout.on('data', collect);
+	child.stderr.on('data', collect);
+
+	try {
+		await waitForServer(origin, child, () => tail);
+		const failures: string[] = [];
+		for (const pathname of [...listServedPagePathnames(appDir), ...kitchenSinkExplicitRoutes]) {
+			const response = await request.get(`${origin}${pathname}`);
+			if (response.status() !== 200) failures.push(`${pathname} ${response.status()}`);
+		}
+		expect(failures, tail).toEqual([]);
+	} finally {
+		if (child.exitCode === null && child.signalCode === null) {
+			const exited = new Promise((resolve) => child.once('exit', resolve));
+			child.kill('SIGTERM');
+			await exited;
+		}
+	}
+}
+
 test.describe.configure({ mode: 'serial' });
 
 /**
@@ -47,8 +84,9 @@ test.describe.configure({ mode: 'serial' });
  * throws as soon as one is resolved.
  *
  * @remarks
- * The start is expected to fail until #1349 empties the serve-closure allowlist; the build runs in its own test, so
- * a broken build fails the project instead of passing as the expected failure.
+ * The start is expected to fail until #1349 empties the serve-closure allowlist. The build and a start without the
+ * preload run as ordinary tests first, so a broken build, a port race or a failing route fails the project instead
+ * of passing as the expected failure; serial mode skips the expected failure once either fails.
  */
 test.describe('A kitchen-sink production start', () => {
 	let appDir = '';
@@ -70,41 +108,13 @@ test.describe('A kitchen-sink production start', () => {
 		expect(build.status, `${build.stdout}${build.stderr}`.slice(-OUTPUT_TAIL_CHARS)).toBe(0);
 	});
 
+	test('serves every route without the preload', async ({ request }) => {
+		await expectEveryRouteServed(request, appDir, []);
+	});
+
 	test.fail('starts dist/server/app.mjs without loading a build-only package and serves every route', async ({
 		request,
 	}) => {
-		const port = await pickFreePort();
-		const origin = `http://127.0.0.1:${port}`;
-		const child = spawn(process.execPath, ['--import', forbidBuildPackages, 'dist/server/app.mjs'], {
-			cwd: appDir,
-			env: productionEnv({
-				ECOPAGES_HOSTNAME: '127.0.0.1',
-				ECOPAGES_PORT: String(port),
-				ECOPAGES_BASE_URL: origin,
-			}),
-			stdio: ['ignore', 'pipe', 'pipe'],
-		});
-		let tail = '';
-		const collect = (chunk: Buffer) => {
-			tail = `${tail}${chunk}`.slice(-OUTPUT_TAIL_CHARS);
-		};
-		child.stdout.on('data', collect);
-		child.stderr.on('data', collect);
-
-		try {
-			await waitForServer(origin, child, () => tail);
-			const failures: string[] = [];
-			for (const pathname of [...listServedPagePathnames(appDir), ...kitchenSinkExplicitRoutes]) {
-				const response = await request.get(`${origin}${pathname}`);
-				if (response.status() !== 200) failures.push(`${pathname} ${response.status()}`);
-			}
-			expect(failures, tail).toEqual([]);
-		} finally {
-			if (child.exitCode === null && child.signalCode === null) {
-				const exited = new Promise((resolve) => child.once('exit', resolve));
-				child.kill('SIGTERM');
-				await exited;
-			}
-		}
+		await expectEveryRouteServed(request, appDir, ['--import', forbidBuildPackages]);
 	});
 });

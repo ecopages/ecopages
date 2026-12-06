@@ -22,7 +22,14 @@
 		"@ecopages/lightningcss-processor/presets/tailwind-v4",
 		"@ecopages/lightningcss-processor/plugins/suffix-nesting",
 		"@ecopages/postcss-processor/presets/tailwind-v3",
-		"@ecopages/postcss-processor/presets/tailwind-v4"
+		"@ecopages/postcss-processor/presets/tailwind-v4",
+		"@ecopages/core/view-reference",
+		"@ecopages/file-system",
+		"@ecopages/kitajs/eco-embed",
+		"@ecopages/ecopages-jsx/eco-embed",
+		"@ecopages/react/lazy-collection-components",
+		"@ecopages/content-processor/mdx",
+		"@ecopages/content-processor/ownership"
 	],
 	"build": [
 		"packages/core/src/build/rolldown/**",

@@ -3,9 +3,10 @@
  *
  * @remarks
  * The list is `scripts/serve-forbidden-packages.json`, the one the serve-closure check reads. `registerHooks` runs
- * the resolve hook synchronously, so it sees `import`, `import()` and `require()` alike. The hook checks the
- * specifier and the resolved URL, whose last `node_modules` segment names the package even when a workspace or a
- * pnpm store path stands in front of it.
+ * the resolve hook synchronously, so it sees `import`, `import()` and `require()` alike. The hook checks the bare
+ * specifier and the resolved URL, whose last `node_modules` segment names the package behind a pnpm store path. A
+ * workspace link resolves to its real path under `packages/`, so a forbidden workspace package is caught by its
+ * specifier only.
  */
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';

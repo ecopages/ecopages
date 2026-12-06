@@ -294,8 +294,8 @@ type EdgeAllowlist = {
  * Reads a `{ from, to, issue }` allowlist, keyed by `from -> to`.
  *
  * @remarks
- * A malformed file or entry, and a duplicate edge, come back as violations of `checkId`, so a broken allowlist
- * fails the check instead of allowing everything.
+ * A file that is not an array, a malformed entry and a duplicate edge come back as violations of `checkId`, so a
+ * broken allowlist fails the check instead of allowing everything. Invalid JSON throws.
  */
 async function readEdgeAllowlist(repositoryRoot: string, relativePath: string, checkId: string): Promise<EdgeAllowlist> {
 	const edges: EdgeAllowlist['edges'] = new Map();
@@ -316,7 +316,7 @@ async function readEdgeAllowlist(repositoryRoot: string, relativePath: string, c
 		if (!isEdgeAllowlistEntry(value)) {
 			violations.push({
 				checkId,
-				message: 'Each allowlist entry needs source and target paths plus the issue that removes the edge.',
+				message: 'Each allowlist entry needs a source path, the path or package it reaches, and the issue that removes the edge.',
 				relativePath,
 				line: index + 1,
 				text: JSON.stringify(value),
@@ -628,7 +628,9 @@ function isServeEntries(value: unknown): value is ServeEntries {
  *
  * @remarks
  * `import.meta.resolve()` and `require.resolve()` locate a file without loading it, so they are not edges here,
- * while a literal `import()` or `require()` is: a whole-package copy follows it as it follows a static import.
+ * while a literal `import()` or `require()` is: a whole-package copy follows it as it follows a static import. An
+ * `import()` of a computed specifier, such as `import(import.meta.resolve(name))`, has no literal to follow, so
+ * only the start-closure e2e sees what it loads.
  */
 function loadedModuleSpecifier(node: ts.Node): string | undefined {
 	if (ts.isCallExpression(node) && (isImportMetaResolve(node.expression) || isRequireResolve(node.expression))) {
@@ -678,7 +680,7 @@ function untrackedServeEdges(boundaryEdges: Map<string, ServeBoundaryEdge>, allo
  * build-only package or a build or dev file.
  *
  * @remarks
- * The walk follows workspace sources only. A third-party package ends the walk at its name, so a package that is not
+ * The walk follows workspace sources only, and skips an import that does not resolve to one. A third-party package ends the walk at its name, so a package that is not
  * forbidden but loads one that is goes unseen here; the start-closure e2e catches that at run time. The walk stops
  * at every violating target, so an allowlist entry names the import that crosses the boundary, and a reached file
  * keeps the shortest chain from any serve entry.
@@ -750,7 +752,16 @@ export async function checkServeClosure(repositoryRoot = rootDir): Promise<Viola
 			continue;
 		}
 		const rootPath = relative(rootFile);
-		if (!reached.has(rootPath)) {
+		const rootSide = sideOf(rootPath);
+		if (rootSide) {
+			violations.push({
+				checkId: 'serve-closure',
+				message: `The serve entry ${root} resolves to the ${rootSide} file ${rootPath}.`,
+				relativePath: serveEntriesPath,
+				line: 1,
+				text: root,
+			});
+		} else if (!reached.has(rootPath)) {
 			reached.set(rootPath, { root, line: 0 });
 			queue.push(rootPath);
 		}

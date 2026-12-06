@@ -21,7 +21,8 @@ HTML Pages are an ordinary Integration that core registers itself. `finalizeEcoP
 
 | File | Role |
 | --- | --- |
-| `html-pages.plugin.ts` | Owns `.html`, implements `compilePageModule` through the build runtime with serialize and revive, sets `acceptsParams = false` |
+| `serve.ts` | The serve half, exported as `@ecopages/core/html-pages/serve`: owns `.html`, renders with `HtmlPageRenderer`, sets `acceptsParams: false` |
+| `html-pages.plugin.ts` | The build half: names `@ecopages/core/html-pages/serve`, and implements `compilePageModule` through the build runtime with serialize and revive |
 | `html-page-template.ts` | Compiles a Page or Html shell into template parts, asset declarations, head nodes, metadata and derived social tags |
 | `html-page-module.ts` | Assembles the Page or shell module, serializes it for production and owns the built-in shell |
 | `html-page-build.ts` | Build side: compiles a Page or shell from its file with the checks that parse source, and gives the build runtime its HTML Page work (`BuildRuntime.htmlPages`) |

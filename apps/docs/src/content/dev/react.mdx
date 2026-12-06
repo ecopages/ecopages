@@ -6,6 +6,7 @@ order: 22
 sources:
   - packages/integrations/react/package.json
   - packages/integrations/react/src/plugin/
+  - packages/integrations/react/src/serve.ts
   - packages/integrations/react/src/render/
   - packages/integrations/react/src/page/
   - packages/integrations/react/src/hydration/
@@ -30,7 +31,7 @@ sources:
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | Plugin name / extensions  | `react` / `['.tsx']` by default; `extensions` replaces it and `mdx.extensions` (default `['.mdx']`) is appended   |
 | `jsxImportSource`         | `react`                                                                                                           |
-| Renderer                  | `ReactRenderer` on `createIntegrationRenderer`; the plugin overrides `createRenderer` to pass `reactConfig`       |
+| Renderer                  | `ReactRenderer` on `createIntegrationRenderer`, created by the `./serve` entry's `createServeIntegration()` with `reactConfig` from the serve options (`extensions`, `mdxExtensions`, `router`, `explicitGraph`, `renderTimeoutMs`, `dependencies`); the build half passes its `HmrPageMetadataCache` as the second argument |
 | `bundlesPageDependencies` | `true`                                                                                                            |
 | Build plugins             | `react-mdx-loader` when `mdx` is set; none otherwise                                                              |
 | Bundle profiles           | `react-page` and `react-island` (`bundleProfiles`), for Page and island modules                                   |

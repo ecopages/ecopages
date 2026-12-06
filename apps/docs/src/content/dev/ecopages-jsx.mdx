@@ -5,6 +5,7 @@ section: packages
 order: 25
 sources:
   - packages/integrations/ecopages-jsx/src/ecopages-jsx.plugin.ts
+  - packages/integrations/ecopages-jsx/src/serve.ts
   - packages/integrations/ecopages-jsx/src/ecopages-jsx-renderer.ts
   - packages/integrations/ecopages-jsx/src/ecopages-jsx-radiant-ssr-policy.ts
   - packages/integrations/ecopages-jsx/src/ecopages-jsx-radiant-light-dom.ts
@@ -28,7 +29,7 @@ sources:
 | ------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | Plugin name / extensions  | `ecopages-jsx` / `['.tsx']` by default; `extensions` replaces it, and `mdx.extensions` (default `['.mdx']`) is appended when `mdx` is set |
 | `jsxImportSource`         | `@ecopages/jsx`                                                                                               |
-| Renderer                  | `createEcopagesJsxRenderer(jsxConfig)` on `createIntegrationRenderer`; `jsxConfig` carries `mdxExtensions` and `radiantSsrEnabled` |
+| Renderer                  | `createEcopagesJsxRenderer(jsxConfig)` on `createIntegrationRenderer`, created by the `./serve` entry's `createServeIntegration()`; `jsxConfig` carries `mdxExtensions`, `radiantSsrEnabled` and, from the build half, the HMR ownership recorder |
 | `bundlesPageDependencies` | `true`                                                                                                        |
 | `serverDom`               | `{ kind: 'complete' }` installing Radiant's light DOM when `radiant` is on (default); otherwise none          |
 | Global dependency         | with Radiant, `@ecopages/radiant/client/install-hydrator` as a bundled head module script (`bundle: true`, `type="module"`), id `ecopages-jsx-radiant-hydrator` |
@@ -72,7 +73,7 @@ There is no island entry generator here. The two pieces are:
 
 The strategy matches a changed file under the source directory (excluding the includes directory) when it is a Page or Layout file with a JSX template extension (see [HMR strategies](/dev/hmr-strategies) for how those are known), or a file the latest render used. It returns a `layout-update` broadcast, so the navigation runtime refreshes the current Page ([HMR strategies](/dev/hmr-strategies), [Navigation](/dev/navigation)). Registered script entrypoints are skipped; script HMR handles them.
 
-"Used by the latest render" comes from a module-scoped ownership set recorded by `withEjsxHmrOwnershipScope` / `recordEjsxHmrOwnership`, so the watcher need not walk the component tree. Only the latest top-level render is kept, so a file used only by an earlier-rendered Page does not match until that Page renders again.
+"Used by the latest render" comes from a module-scoped ownership set recorded by `withEjsxHmrOwnershipScope` / `recordEjsxHmrOwnership`, so the watcher need not walk the component tree. The build half passes them to the serve half as `ejsxHmrOwnershipRecorder`; a production start passes none, so its renders record nothing. Only the latest top-level render is kept, so a file used only by an earlier-rendered Page does not match until that Page renders again.
 
 The dev-transform contributor claims Page and Layout entrypoints and supplies the MDX loader for `.mdx` modules.
 

@@ -68,7 +68,42 @@ order: 4
 
 These affect custom Integrations, Processors, HMR managers and development setup.
 
-- **Build and development state moves to `runtime.build`.** An Integration's `setup()` and `hmr()` read the HMR manager as `context.runtime.build?.hmr` instead of `context.runtime.hmr`. The build adapter, build manifest and build queue live there too, and `requireBuildRuntime(appConfig)` from `@ecopages/core/integration` returns them. Code that also runs when the app serves checks `runtime.build` rather than assuming it.
+- **An Integration has two entries.** A `./serve` entry exports `createServeIntegration(options)`, which returns `defineServeIntegration({ name, extensions, renderer, bundlesPageDependencies, acceptsParams, integrationDependencies })`, all from `@ecopages/core/integration`. The main entry names that module and its options, which must be JSON-serializable. The Kita.js Integration is the smallest pair:
+
+  ```diff
+  // src/serve.ts, exported as "./serve"
+  + import { defineServeIntegration } from '@ecopages/core/integration';
+  + export function createServeIntegration(options: KitajsOptions = {}) {
+  + 	return defineServeIntegration({
+  + 		name: 'kitajs',
+  + 		extensions: options.extensions ?? ['.kita.tsx'],
+  + 		renderer: (base) => new KitaRenderer(base),
+  + 		bundlesPageDependencies: false,
+  + 		acceptsParams: true,
+  + 		integrationDependencies: options.integrationDependencies ?? [],
+  + 	});
+  + }
+
+  // src/kitajs.plugin.ts
+  - import { defineIntegration } from '@ecopages/core/integration';
+  - export const kitajsPlugin = defineIntegration({
+  - 	name: 'kitajs',
+  - 	extensions: ['.kita.tsx'],
+  - 	renderer: KitaRenderer,
+  - 	jsxImportSource: '@kitajs/html',
+  - });
+  + import { defineIntegration } from '@ecopages/core/integration/build';
+  + export const kitajsPlugin = defineIntegration({
+  + 	module: '@ecopages/kitajs/serve',
+  + 	createServeIntegration,
+  + 	jsxImportSource: '@kitajs/html',
+  + });
+  ```
+
+  A class Integration passes `super({ serve: { module, options }, serveIntegration: createServeIntegration(options) })` instead of `name`, `extensions` and `integrationDependencies`, and drops its `renderer` field and any `createRenderer()` override: the serve half's `renderer(base)` builds the renderer, and `acceptsParams` moves there too. See [Custom Integration](/docs/plugins/custom-integration#two-entries).
+- **`@ecopages/core/integration` holds only what a renderer needs.** `IntegrationPlugin`, `defineIntegration`, `mergeIntegrationOptions`, `requireBuildRuntime`, `AssetProcessingService`, `HmrStrategy`, `HmrStrategyType`, the dev transform contributor types and the `EcoBuild*` and static export types move to `@ecopages/core/integration/build`. Change those imports.
+- **The Kita.js, Lit, MDX and Ecopages JSX Integrations no longer take `jsxImportSource`.** Each Integration owns its JSX import source; remove the option.
+- **Build and development state moves to `runtime.build`.** An Integration's `setup()` and `hmr()` read the HMR manager as `context.runtime.build?.hmr` instead of `context.runtime.hmr`. The build adapter, build manifest and build queue live there too, and `requireBuildRuntime(appConfig)` from `@ecopages/core/integration/build` returns them. Code that also runs when the app serves checks `runtime.build` rather than assuming it.
 - **Renderers resolve assets through an `AssetResolver`.** The renderer option and hook-factory field `assetProcessingService` is now `assetResolver`, typed `AssetResolver` (`@ecopages/core/integration` or `@ecopages/core/serve`), which has `processDependencies()` and `processDependenciesInDeclarationOrder()`. `ecopages start` answers it from the asset ledger, so a renderer that needs the Processors directly runs only in `ecopages build` or `ecopages dev`. `IntegrationRenderer.setHmrManager()`, `AssetProcessingService.setHmrManager()` and `getHmrManager()` are removed: read the HMR manager from `appConfig.appRuntime.build?.hmr`.
 - **The app module loader takes a path.** `appModuleLoader.importModule(filePath)` replaces the options object, and `getDevelopmentGeneration()` and `invalidateDevelopmentGraph()` are removed: the dev server graph rebuilds the server modules an edit made stale, a Processor's generated modules included, so a Processor that compared the generation drops the check. `RouteModuleLoadOptions` is removed, and `loadPageModule(file)` takes no options.
 - **`buildServerModule()` and `recordCollectionBuild()` are removed from `@ecopages/core/build`.** A Processor's server modules are modules of the server graph: resolve them from its build plugins, and name them in `listProductionServerModuleEntries()` for production.

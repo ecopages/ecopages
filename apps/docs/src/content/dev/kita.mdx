@@ -17,7 +17,7 @@ sources:
 | Contract                     | Kita                                                                                              |
 | ---------------------------- | ------------------------------------------------------------------------------------------------- |
 | Plugin name / extensions     | `kitajs` / `['.kita.tsx']`                                                                        |
-| Declaration                  | `defineIntegration({ name, extensions, jsxImportSource, renderer })`, not a hand-written subclass |
+| Declaration                  | `./serve`: `createServeIntegration()` through `defineServeIntegration()`; main entry: `defineIntegration({ module: '@ecopages/kitajs/serve', createServeIntegration, jsxImportSource })` |
 | `jsxImportSource`            | `@kitajs/html`                                                                                    |
 | Renderer                     | `createIntegrationRenderer('kitajs')` with no hooks                                               |
 | Build plugins (`plugins()`)  | none                                                                                              |
@@ -26,7 +26,7 @@ sources:
 | HMR strategy                 | none; no `hmr()` override                                                                         |
 | Hydration                    | none                                                                                              |
 
-`defineIntegration` builds an `IntegrationPlugin` subclass from the declarative fields and the renderer class. `kitajsPlugin` is both the factory and, through `.Plugin`, the class; `KitaHtmlPlugin` is a deprecated alias of `.Plugin`.
+`defineIntegration` builds an `IntegrationPlugin` subclass whose `serve` names `@ecopages/kitajs/serve` with the factory's options (`extensions`, `integrationDependencies`), and whose serve half is `createServeIntegration(options)`. `kitajsPlugin` is both the factory and, through `.Plugin`, the class; `KitaHtmlPlugin` is a deprecated alias of `.Plugin`. Kita is the model for a third-party Integration's two entries ([Integrations and Foreign Children](/dev/integrations-foreign-children)).
 
 ## Renderer
 

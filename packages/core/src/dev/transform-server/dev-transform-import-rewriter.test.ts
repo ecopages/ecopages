@@ -36,7 +36,7 @@ describe('rewriteModuleImports', () => {
 			graphVersion: 'graph.1',
 		});
 
-		expect(code).toContain(`"${DEV_TRANSFORM_URL_PREFIX}/layouts/sidebar-link.js?v=3&g=graph.1"`);
+		expect(code).toContain(`"${DEV_TRANSFORM_URL_PREFIX}/layouts/sidebar-link.tsx?v=3&g=graph.1"`);
 		expect(code).not.toContain(linkPath);
 		expect(dependencies).toEqual([linkPath]);
 	});
@@ -62,7 +62,7 @@ describe('rewriteModuleImports', () => {
 		});
 
 		expect(code).toMatch(
-			new RegExp(`['"]${DEV_TRANSFORM_URL_PREFIX}/shared\\.js\\?v=3&eco-variant=react-boundary&g=graph\\.1['"]`),
+			new RegExp(`['"]${DEV_TRANSFORM_URL_PREFIX}/shared\\.ts\\?v=3&eco-variant=react-boundary&g=graph\\.1['"]`),
 		);
 		expect(dependencies).toEqual([sharedPath]);
 	});

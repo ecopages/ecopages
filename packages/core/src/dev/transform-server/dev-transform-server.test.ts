@@ -299,7 +299,7 @@ describe('DevTransformServer', () => {
 			const { server } = await createRequest('export const a = 1;');
 
 			const response = await server.tryHandleRequest(
-				new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/removed.js?v=3&g=p.0`),
+				new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/removed.ts?v=3&g=p.0`),
 			);
 
 			expect(response?.status).toBe(409);
@@ -407,6 +407,56 @@ describe('DevTransformServer', () => {
 			expect(vendorUrl).toContain(`g=${version}`);
 			expect((await request(vendorUrl!))!.status).toBe(200);
 		});
+	});
+
+	/** Serves `script` and evaluates it, with each module it imports served and evaluated in turn. */
+	async function evaluateServed(server: DevTransformServer, script: string): Promise<Record<string, unknown>> {
+		const get = async (url: string) => {
+			const response = await server.tryHandleRequest(new Request(new URL(url, 'http://localhost')));
+			expect(response?.status).toBe(200);
+			return response!.text();
+		};
+		const load = async (url: string): Promise<string> => {
+			let code = await get(url);
+			for (const [, imported] of code.matchAll(/["'](\/assets\/__eco_dev__\/[^"']+)["']/g)) {
+				code = code.replaceAll(imported!, await load(imported!));
+			}
+			return `data:text/javascript,${encodeURIComponent(code)}`;
+		};
+		return import(/* @vite-ignore */ await load(server.registerModule(script)));
+	}
+
+	it('serves a named import of a project .cjs module from its module.exports', async () => {
+		const rootDir = createTempRoot('dev-transform-project-cjs');
+		const script = path.join(rootDir, 'src/example.script.ts');
+		fileSystem.write(
+			script,
+			"import legacy, { greeting } from './legacy.cjs';\nexport const read = { greeting, same: legacy.greeting === greeting };",
+		);
+		fileSystem.write(path.join(rootDir, 'src/legacy.cjs'), "module.exports = { greeting: 'hello' };");
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+
+		const module = await evaluateServed(new DevTransformServer({ appConfig: config }), script);
+
+		expect(module.read).toEqual({ greeting: 'hello', same: true });
+	});
+
+	it('serves two modules that differ only in their extension at URLs of their own', async () => {
+		const rootDir = createTempRoot('dev-transform-same-basename');
+		const script = path.join(rootDir, 'src/example.script.ts');
+		fileSystem.write(
+			script,
+			"import { from as ts } from './twin.ts';\nimport { from as tsx } from './twin.tsx';\nexport const read = [ts, tsx];",
+		);
+		fileSystem.write(path.join(rootDir, 'src/twin.ts'), "export const from = 'ts';");
+		fileSystem.write(path.join(rootDir, 'src/twin.tsx'), "export const from = 'tsx';");
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const server = new DevTransformServer({ appConfig: config });
+
+		expect(server.registerModule(path.join(rootDir, 'src/twin.ts'))).not.toBe(
+			server.registerModule(path.join(rootDir, 'src/twin.tsx')),
+		);
+		expect((await evaluateServed(server, script)).read).toEqual(['ts', 'tsx']);
 	});
 
 	it('serves versioned JSON imports with the browser build’s default and named exports', async () => {
@@ -557,7 +607,7 @@ describe('DevTransformServer', () => {
 			(await server.tryHandleRequest(new Request(new URL(url, 'http://localhost'))))!;
 		const pageUrl = server.registerModule(pagePath);
 		const readPostsUrl = async () =>
-			/["']([^"']*posts\.js\?v=[^"']+)["']/.exec(await (await get(pageUrl)).text())![1]!;
+			/["']([^"']*posts\.ts\?v=[^"']+)["']/.exec(await (await get(pageUrl)).text())![1]!;
 
 		const before = await readPostsUrl();
 		expect(await (await get(before)).text()).not.toContain('created-post');
@@ -600,7 +650,7 @@ describe('DevTransformServer', () => {
 			const get = async (url: string) =>
 				(await server.tryHandleRequest(new Request(new URL(url, 'http://localhost'))))!;
 			const importOf = (code: string, name: string) =>
-				new RegExp(`["']([^"']*${name}\\.js\\?v=[^"']+)["']`, 'u').exec(code)![1]!;
+				new RegExp(`["']([^"']*${name}\\.ts\\?v=[^"']+)["']`, 'u').exec(code)![1]!;
 			const addPost = (name = 'created-post') => {
 				fileSystem.write(generatedPath, `export const entries = ["first-post", "${name}"];`);
 				server.markPluginModulesStale(['app-posts']);
@@ -886,7 +936,7 @@ describe('DevTransformServer', () => {
 					(await server.tryHandleRequest(new Request(new URL(url, 'http://localhost'))))!;
 				const themeUrl = async () => {
 					const code = await (await get(server.registerModule(at('page.ts')))).text();
-					return /["']([^"']*theme\.[a-z]+\.js\?v=[^"']+)["']/.exec(code)?.[1] ?? code;
+					return /["']([^"']*theme\.[a-z]+\.ts\?v=[^"']+)["']/.exec(code)?.[1] ?? code;
 				};
 				return { server, get, at, themeUrl };
 			}
@@ -894,13 +944,13 @@ describe('DevTransformServer', () => {
 			it('compiles an importer again when a file the alias tries first is created, and names the new file', async () => {
 				const { server, get, at, themeUrl } = await createAliased();
 				const before = await themeUrl();
-				expect(before).toContain('theme.default.js');
+				expect(before).toContain('theme.default.ts');
 
 				fileSystem.write(at('theme.local.ts'), "export const theme = 'local';\n");
 				server.invalidateSource(at('theme.local.ts'));
 
 				const after = await themeUrl();
-				expect(after).toContain('theme.local.js');
+				expect(after).toContain('theme.local.ts');
 				expect(await (await get(after)).text()).toContain('local');
 			});
 
@@ -918,9 +968,9 @@ describe('DevTransformServer', () => {
 				server.invalidateSource(at('theme.local.ts'));
 				const recreated = await themeUrl();
 
-				expect(local).toContain('theme.local.js');
-				expect(fallback).toContain('theme.default.js');
-				expect(recreated).toContain('theme.local.js');
+				expect(local).toContain('theme.local.ts');
+				expect(fallback).toContain('theme.default.ts');
+				expect(recreated).toContain('theme.local.ts');
 				expect(version(recreated)).toBeGreaterThan(version(local));
 			});
 		});
@@ -956,18 +1006,18 @@ describe('DevTransformServer', () => {
 					},
 					{ '@lib/*': ['src/lib/*'] },
 				);
-				const barrelUrl = async () => /"([^"]*\/barrel\/index\.js[^"]*)"/u.exec(await pageCode())?.[1];
+				const barrelUrl = async () => /"([^"]*\/barrel\/index\.ts[^"]*)"/u.exec(await pageCode())?.[1];
 				const barrelCode = async (url: string | undefined) =>
 					await (await server.tryHandleRequest(new Request(new URL(url!, 'http://localhost'))))!.text();
 				const before = await barrelUrl();
-				expect(await barrelCode(before)).toContain('/barrel/a.js?v=');
+				expect(await barrelCode(before)).toContain('/barrel/a.ts?v=');
 
 				fileSystem.write(at('lib/barrel/index.ts'), "export * from './b';\n");
 				server.invalidateSource(at('lib/barrel/index.ts'));
 				const after = await barrelUrl();
 
 				expect(after).not.toBe(before);
-				expect(await barrelCode(after)).toContain('/barrel/b.js?v=');
+				expect(await barrelCode(after)).toContain('/barrel/b.ts?v=');
 			});
 
 			it('compiles an importer again when a file that wins over the one its Worker URL resolved to is created', async () => {
@@ -1030,7 +1080,7 @@ describe('DevTransformServer', () => {
 				const fromScript = importOf(await (await get(scriptUrl)).text(), 'page');
 				expect(fromBarrel).toBe(fromScript);
 				expect(await server.resolveImportUrl(at('page.ts'), at('page.ts'))).toBe(fromBarrel);
-				expect(importOf(await (await get(pageUrl)).text(), 'barrel')).toContain('barrel.js?v=');
+				expect(importOf(await (await get(pageUrl)).text(), 'barrel')).toContain('barrel.ts?v=');
 			}
 		});
 	});
@@ -1210,8 +1260,8 @@ describe('DevTransformServer', () => {
 		const server = new DevTransformServer({ appConfig: config });
 		const get = (url: string) => server.tryHandleRequest(new Request(`http://localhost${url}`));
 
-		expect(await get(`${DEV_TRANSFORM_URL_PREFIX}/leak.js`)).toBeNull();
-		expect((await get(`${DEV_TRANSFORM_URL_PREFIX}/inside.js`))?.status).toBe(200);
+		expect(await get(`${DEV_TRANSFORM_URL_PREFIX}/leak.ts`)).toBeNull();
+		expect((await get(`${DEV_TRANSFORM_URL_PREFIX}/inside.ts`))?.status).toBe(200);
 	});
 
 	it('stops serving a link once it points outside the workspace, though its URL was served before', async () => {
@@ -1225,7 +1275,7 @@ describe('DevTransformServer', () => {
 		fs.mkdirSync(config.absolutePaths.srcDir, { recursive: true });
 		fs.symlinkSync(path.join(rootDir, 'shared/tokens.ts'), link);
 		const server = new DevTransformServer({ appConfig: config });
-		const get = () => server.tryHandleRequest(new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/tokens.js`));
+		const get = () => server.tryHandleRequest(new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/tokens.ts`));
 		expect((await get())?.status).toBe(200);
 
 		fs.rmSync(link);
@@ -1264,7 +1314,7 @@ describe('DevTransformServer', () => {
 		}
 
 		const response = await server.tryHandleRequest(new Request(`http://localhost${server.registerModule(page)}`));
-		const leak = await server.tryHandleRequest(new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/leak.js`));
+		const leak = await server.tryHandleRequest(new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/leak.ts`));
 
 		expect(response?.status).toBe(200);
 		expect(leak?.status ?? 404).toBe(404);
@@ -1325,8 +1375,8 @@ describe('DevTransformServer', () => {
 		const server = new DevTransformServer({ appConfig: config });
 		const get = (url: string) => server.tryHandleRequest(new Request(`http://localhost${url}`));
 
-		expect(await get(`${DEV_TRANSFORM_URL_PREFIX}/unused.js`)).toBeNull();
-		expect(await get(`${DEV_TRANSFORM_URL_PREFIX}/@fs/${packageDir.replace(/^\//u, '')}/unused.js`)).toBeNull();
+		expect(await get(`${DEV_TRANSFORM_URL_PREFIX}/unused.ts`)).toBeNull();
+		expect(await get(`${DEV_TRANSFORM_URL_PREFIX}/@fs/${packageDir.replace(/^\//u, '')}/unused.ts`)).toBeNull();
 	});
 
 	it('serves a module a symlink in srcDir points to in another folder of the workspace', async () => {
@@ -1341,7 +1391,7 @@ describe('DevTransformServer', () => {
 		const server = new DevTransformServer({ appConfig: config });
 
 		const response = await server.tryHandleRequest(
-			new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/tokens.js`),
+			new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/tokens.ts`),
 		);
 
 		expect(response?.status).toBe(200);
@@ -1367,12 +1417,8 @@ describe('DevTransformServer', () => {
 		it('denies a file of an installed package that no browser graph reached', async () => {
 			const { get, packageFile } = await rootSourceApp();
 
-			expect(await get(`${DEV_TRANSFORM_URL_PREFIX}/node_modules/acme/widget.js`)).toBeNull();
-			expect(
-				await get(
-					`${DEV_TRANSFORM_URL_PREFIX}/@fs/${packageFile.replace(/^\//u, '').replace(/\.ts$/u, '.js')}`,
-				),
-			).toBeNull();
+			expect(await get(`${DEV_TRANSFORM_URL_PREFIX}/node_modules/acme/widget.ts`)).toBeNull();
+			expect(await get(`${DEV_TRANSFORM_URL_PREFIX}/@fs/${packageFile.replace(/^\//u, '')}`)).toBeNull();
 		});
 
 		it('serves that file once registered as the entrypoint of a package this process compiled', async () => {
@@ -1388,7 +1434,7 @@ describe('DevTransformServer', () => {
 		it('serves an app module under the root', async () => {
 			const { get } = await rootSourceApp();
 
-			expect((await get(`${DEV_TRANSFORM_URL_PREFIX}/pages/index.js`))?.status).toBe(200);
+			expect((await get(`${DEV_TRANSFORM_URL_PREFIX}/pages/index.ts`))?.status).toBe(200);
 		});
 
 		it('serves a JSON file at the root, package.json included, as Vite serves the files of its root', async () => {
@@ -1457,10 +1503,10 @@ describe('DevTransformServer', () => {
 			expect((await get(server.registerModule(hydrateSupport)))?.status).toBe(200);
 			const shellResponse = await get(server.registerModule(shell));
 			expect(shellResponse?.status).toBe(200);
-			const labelUrl = /["']([^"']+label\.js[^"']*)["']/u.exec(await shellResponse!.text())?.[1];
+			const labelUrl = /["']([^"']+label\.ts[^"']*)["']/u.exec(await shellResponse!.text())?.[1];
 			expect(await (await get(labelUrl!))!.text()).toContain('const label = "shell"');
 			expect(
-				await get(`${DEV_TRANSFORM_URL_PREFIX}/@fs/${path.join(uiDir, 'private.js').replace(/^\//u, '')}`),
+				await get(`${DEV_TRANSFORM_URL_PREFIX}/@fs/${path.join(uiDir, 'private.ts').replace(/^\//u, '')}`),
 			).toBeNull();
 		});
 
@@ -1494,8 +1540,7 @@ describe('DevTransformServer', () => {
 			config.appRuntime!.sourceKeys.key(view);
 			const server = new DevTransformServer({ appConfig: config });
 			const get = (url: string) => server.tryHandleRequest(new Request(`http://localhost${url}`));
-			const fsUrl = (file: string) =>
-				`${DEV_TRANSFORM_URL_PREFIX}/@fs/${file.replace(/^\//, '').replace(/\.ts$/, '.js')}`;
+			const fsUrl = (file: string) => `${DEV_TRANSFORM_URL_PREFIX}/@fs/${file.replace(/^\//, '')}`;
 			return { rootDir, packageDir, view, outside, config, server, get, fsUrl };
 		}
 
@@ -1504,7 +1549,7 @@ describe('DevTransformServer', () => {
 
 			const response = await get(server.registerModule(view));
 			expect(response?.status).toBe(200);
-			const labelUrl = /["']([^"']+label\.js[^"']*)["']/.exec(await response!.text())?.[1];
+			const labelUrl = /["']([^"']+label\.ts[^"']*)["']/.exec(await response!.text())?.[1];
 			expect(labelUrl).toBeDefined();
 			expect(await (await get(labelUrl!))!.text()).toContain('const label = "cart"');
 		});
@@ -1591,7 +1636,7 @@ describe('DevTransformServer', () => {
 		const firstUrl = server.registerModule(sourcePath);
 		const secondUrl = server.registerModule(sourcePath);
 
-		expect(firstUrl).toBe(`${DEV_TRANSFORM_URL_PREFIX}/pages/index.js`);
+		expect(firstUrl).toBe(`${DEV_TRANSFORM_URL_PREFIX}/pages/index.tsx`);
 		expect(secondUrl).toBe(firstUrl);
 		expect(server.getRegisteredSourcePath(firstUrl)).toBe(path.resolve(sourcePath));
 	});
@@ -1615,7 +1660,7 @@ describe('DevTransformServer', () => {
 		const server = new DevTransformServer({ appConfig: config });
 
 		const response = await server.tryHandleRequest(
-			new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/missing.js`),
+			new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/missing.ts`),
 		);
 
 		expect(response).toBeNull();
@@ -1649,13 +1694,13 @@ describe('DevTransformServer', () => {
 		const server = new DevTransformServer({ appConfig: config });
 
 		const response = await server.tryHandleRequest(
-			new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/pages/index.js`),
+			new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/pages/index.tsx`),
 		);
 
 		expect(response?.status).toBe(200);
 		expect(response?.headers.get('Content-Type')).toContain('javascript');
 		expect(await response!.text()).toContain('home');
-		expect(server.getRegisteredSourcePath(`${DEV_TRANSFORM_URL_PREFIX}/pages/index.js`)).toBe(
+		expect(server.getRegisteredSourcePath(`${DEV_TRANSFORM_URL_PREFIX}/pages/index.tsx`)).toBe(
 			path.resolve(entrypointPath),
 		);
 	});
@@ -1679,10 +1724,10 @@ describe('DevTransformServer', () => {
 
 		expect(entryResponse?.ok).toBe(true);
 		const entryCode = await entryResponse!.text();
-		expect(entryCode).toMatch(new RegExp(`${DEV_TRANSFORM_URL_PREFIX}/pages/lazy-part\\.js\\?v=[0-9a-f]+`));
+		expect(entryCode).toMatch(new RegExp(`${DEV_TRANSFORM_URL_PREFIX}/pages/lazy-part\\.ts\\?v=[0-9a-f]+`));
 
 		const chunkResponse = await server.tryHandleRequest(
-			new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/pages/lazy-part.js`),
+			new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/pages/lazy-part.ts`),
 		);
 		expect(chunkResponse?.status).toBe(200);
 		expect(await chunkResponse!.text()).toContain('chunked');
@@ -3000,7 +3045,7 @@ describe('DevTransformServer', () => {
 				const child = writeSource(rootDir, 'src/child.ts', 'export const child = 1;\n');
 				server.invalidateSource(child);
 
-				expect(await serve()).toContain(`${DEV_TRANSFORM_URL_PREFIX}/child.js`);
+				expect(await serve()).toContain(`${DEV_TRANSFORM_URL_PREFIX}/child.ts`);
 			},
 		);
 

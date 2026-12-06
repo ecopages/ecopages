@@ -1,6 +1,16 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, realpathSync, renameSync, rmSync } from 'node:fs';
+import {
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	readdirSync,
+	realpathSync,
+	renameSync,
+	rmSync,
+	symlinkSync,
+	unlinkSync,
+} from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -36,6 +46,11 @@ export type AppOptions = {
 	configFile?: string;
 	/** Longest the server may take to print its ready line. Defaults to 120 s. */
 	readyTimeoutMs?: number;
+	/**
+	 * Packages the app links, by name, that each worker copies to a folder outside both the repository and the copy
+	 * and links into the copy in their place, so a spec can edit a package that sits outside the workspace.
+	 */
+	linkOutside?: readonly string[];
 };
 
 /** A running server and the private copy of the app it serves. */
@@ -48,6 +63,8 @@ export type App = {
 	url: string;
 	/** Captured tail of the worker's dev-server output, useful when a browser assertion fails. */
 	getServerOutput(): string;
+	/** The folder of each package of {@link AppOptions.linkOutside}, by name. */
+	linkedPackages: Readonly<Record<string, string>>;
 };
 
 /**
@@ -155,6 +172,49 @@ function buildAndMove(builtDir: string, dir: string, runtime: string, env: NodeJ
 	renameSync(builtDir, dir);
 }
 
+/** Fills `to`, a new folder, with a link to each entry of the folder `from`. */
+function linkEntries(from: string, to: string): void {
+	mkdirSync(to);
+	for (const entry of readdirSync(from)) symlinkSync(path.join(from, entry), path.join(to, entry));
+}
+
+/**
+ * Copies each package `names` lists to `<workerDir>/linked/<name>` and links the copy into the app at `appDir`.
+ *
+ * @remarks
+ * The app's `node_modules` is a link to the source app's, which every worker shares, so it becomes a folder of links
+ * to the same entries, with the package's scope folder made the same way, and only the package's own link is
+ * replaced. The package copy links its own `node_modules` as the app copy does, so its imports resolve to the same
+ * installed files as before.
+ */
+function linkPackagesOutside(appDir: string, names: readonly string[], workerDir: string): Record<string, string> {
+	if (names.length === 0) return {};
+	const modules = path.join(appDir, 'node_modules');
+	const sourceModules = realpathSync(modules);
+	unlinkSync(modules);
+	linkEntries(sourceModules, modules);
+	const linked: Record<string, string> = {};
+	for (const name of names) {
+		const outsideDir = path.join(workerDir, 'linked', name);
+		copyFixtureApp(realpathSync(path.join(sourceModules, name)), outsideDir);
+		const scope = path.dirname(name);
+		if (scope !== '.' && lstatSync(path.join(modules, scope)).isSymbolicLink()) {
+			unlinkSync(path.join(modules, scope));
+			linkEntries(path.join(sourceModules, scope), path.join(modules, scope));
+		}
+		unlinkSync(path.join(modules, name));
+		symlinkSync(outsideDir, path.join(modules, name), 'dir');
+		linked[name] = realpathSync(outsideDir);
+	}
+	return linked;
+}
+
+/** Copies the app of `options` to `appDir` and links the packages of {@link AppOptions.linkOutside} into it. */
+function copyApp(options: AppOptions, appDir: string, workerDir: string): Record<string, string> {
+	copyFixtureApp(path.join(repoRoot, options.source), appDir);
+	return linkPackagesOutside(appDir, options.linkOutside ?? [], workerDir);
+}
+
 /**
  * `test` for specs that run against a server of their own.
  *
@@ -203,7 +263,7 @@ export const test = base.extend<{}, { appOptions: AppOptions | undefined; app: A
 			const builtDir = serve === 'moved-start' ? path.join(workerDir, 'build', 'app') : undefined;
 			let child: ChildProcess | undefined;
 			try {
-				copyFixtureApp(path.join(repoRoot, appOptions.source), builtDir ?? dir);
+				const linkedPackages = copyApp(appOptions, builtDir ?? dir, workerDir);
 				if (serve === 'dev' && existsSync(path.join(dir, '.eco'))) {
 					throw new Error(
 						`The copy at ${dir} carries a .eco cache, so its dev server would not start fresh.`,
@@ -227,7 +287,13 @@ export const test = base.extend<{}, { appOptions: AppOptions | undefined; app: A
 				child.stderr?.on('data', collect);
 
 				await waitForReadyLine(child, () => tail, appOptions.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS);
-				await use({ dir, builtDir, url: `http://localhost:${port}`, getServerOutput: () => tail });
+				await use({
+					dir,
+					builtDir,
+					url: `http://localhost:${port}`,
+					getServerOutput: () => tail,
+					linkedPackages,
+				});
 			} finally {
 				if (child) await stopServer(child);
 				if (process.env.ECOPAGES_KEEP_E2E_TMP !== 'true') {

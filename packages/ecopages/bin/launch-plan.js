@@ -9,6 +9,7 @@ import {
 	assertProductionConfigIdentity,
 	assertProductionPlatform,
 	ECOPAGES_DEV_WATCH_ENV,
+	ECOPAGES_MODE_ENV,
 	getDevEnvFileNames,
 	getEcopagesEnv,
 	isEcopagesEnvEnabled,
@@ -29,6 +30,7 @@ function getEnvFilePaths(nodeEnv) {
 
 export function buildEnvOverrides(options) {
 	const env = options.nodeEnv ? { NODE_ENV: options.nodeEnv } : {};
+	if (options.mode) env[ECOPAGES_MODE_ENV] = options.mode;
 	if (options.port) env.ECOPAGES_PORT = String(options.port);
 	if (options.hostname) env.ECOPAGES_HOSTNAME = options.hostname;
 	if (options.baseUrl) env.ECOPAGES_BASE_URL = options.baseUrl;
@@ -249,7 +251,7 @@ function createSourceLaunchPlan(runtime, entryFile, args, envOverrides, env) {
  * runs: core is a package the graph shares, so the build and the app run on one core, and `app.ts` is evaluated
  * once, from the graph.
  *
- * @param {string[]} args - Arguments for the app entry, such as `--build` or `--preview`.
+ * @param {string[]} args - Entry flags for the app, such as `--keep-going`; the mode goes in `ECOPAGES_MODE`.
  * @param {object} options - CLI options (nodeEnv, runtime, port, etc.).
  * @param {string} entryFile - Path to the entry file (default: `app.ts`).
  * @returns {{ runtime: string, command: string, commandArgs: string[], envOverrides: object, env: object, entryDir: string }}

@@ -32,8 +32,6 @@ const cliArgs: ReturnParseCliArgs = {
 	dev: false,
 	serveOnly: false,
 	keepGoing: false,
-	port: undefined,
-	hostname: undefined,
 };
 
 function createRuntimeHost(stop: () => Promise<void> = async () => {}) {

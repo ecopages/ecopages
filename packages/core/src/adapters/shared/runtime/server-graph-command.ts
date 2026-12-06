@@ -26,6 +26,7 @@ import { findIntegrationForFile } from '../../../plugins/find-integration-for-fi
 import { prepareExportDirectory } from './server-static-builder.ts';
 import { DevServerGraph } from '../../../build/server/dev-server-graph.ts';
 import { restartsOnServerChange } from '../../../dev/development-restart.ts';
+import { readEntryMode } from '../../../utils/parse-cli-args.ts';
 
 export { isViewModule } from '../../../build/server/view-module.ts';
 
@@ -232,7 +233,7 @@ function linkServerGraphEntry(entryPath: string, serverDir: string): void {
 function assertServerGraphStarted(serverDir: string): void {
 	if (process.exitCode !== undefined && process.exitCode !== 0) return;
 	if (wasServerGraphStarted(serverDir)) return;
-	const command = process.argv.includes('--preview') ? 'preview' : 'build';
+	const command = readEntryMode() === 'preview' ? 'preview' : 'build';
 	appLogger.error(
 		`ecopages ${command}: app.mjs finished, but app.start() never ran, so nothing was built. Call app.start() when the entry runs: check that the condition around it, such as a main-module check or an environment variable, holds under ecopages ${command}.`,
 	);

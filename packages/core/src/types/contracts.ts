@@ -385,6 +385,15 @@ export interface HmrAction {
  */
 export type HmrFileChangeOptions = {
 	broadcast?: boolean;
+	/**
+	 * Whether the batch created an input of a Processor whose plugin modules it marked stale, so every open page
+	 * refetches its server output with one `layout-update`.
+	 *
+	 * @remarks
+	 * No strategy describes a Processor's data: the event a created entry gave depended on which strategy its extension
+	 * matched, a full reload for a `.md` or `.json` entry and nothing for a page no strategy reached.
+	 */
+	refreshPages?: boolean;
 };
 
 /**

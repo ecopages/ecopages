@@ -81,11 +81,10 @@ describe('EcoRouter link navigation', () => {
 		await userEvent.click(nonLink);
 		slowFetch.resolve();
 
-		await waitUntil(() => expect(getPageState()?.props).toEqual({ label: 'slow' }));
+		await expect.element(page.getByTestId('page-label')).toHaveTextContent(/^slow$/);
+		expect(getPageState()?.props).toEqual({ label: 'slow' });
 		const fetchUrls = fetchSpy.mock.calls.map((call) => getRequestPath(call[0]));
 		expect(fetchUrls).not.toContain('/fast');
-		expect(ctx.container.textContent).toContain('slow');
-		expect(ctx.container.textContent).not.toContain('fast');
 	});
 
 	it('does not swap the queued navigation href when the user merely hovers unrelated links during a slow navigation', async () => {
@@ -153,16 +152,13 @@ describe('EcoRouter link navigation', () => {
 		}
 
 		slowFetch.resolve();
-		await waitUntil(() => expect(getPageState()?.props).toEqual({ label: 'clicked' }));
+		await expect.element(page.getByTestId('page-label')).toHaveTextContent(/^clicked$/);
+		expect(getPageState()?.props).toEqual({ label: 'clicked' });
 		const fetchUrls = fetchSpy.mock.calls.map((call) => getRequestPath(call[0]));
 		expect(fetchUrls).toContain('/clicked');
 		expect(fetchUrls).not.toContain('/hovered-a');
 		expect(fetchUrls).not.toContain('/hovered-b');
 		expect(fetchUrls).not.toContain('/hovered-c');
-		expect(ctx.container.textContent).toContain('clicked');
-		expect(ctx.container.textContent).not.toContain('hovered-a');
-		expect(ctx.container.textContent).not.toContain('hovered-b');
-		expect(ctx.container.textContent).not.toContain('hovered-c');
 	});
 
 	it('ignores stale navigation results when a newer route finishes first', async () => {

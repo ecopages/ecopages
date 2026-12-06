@@ -66,7 +66,7 @@ function getSourceSignature(dep: AssetDefinition, keys: SourceKeys): string[] {
 	}
 	const parts = [`content:${generateHash(dep.content)}`];
 	if ('processingOrigin' in dep && dep.processingOrigin) {
-		parts.push(`origin:${keys.key(dep.processingOrigin)}`);
+		parts.push(`origin:${dep.processingOriginKey ?? keys.key(dep.processingOrigin)}`);
 	}
 	return parts;
 }

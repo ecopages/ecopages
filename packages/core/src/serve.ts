@@ -22,3 +22,5 @@ export { isProductionRuntime } from './env.ts';
 export { findIntegrationForFile } from './plugins/find-integration-for-file.ts';
 export { contentHash } from './utils/content-hash.ts';
 export { SourceKeys, toSourceKey } from './utils/source-key.ts';
+export { defineServeIntegration } from './plugins/define-integration.ts';
+export type { IntegrationRendererFactory, ServeIntegration } from './plugins/integration-plugin.ts';

@@ -21,7 +21,8 @@ import type {
 } from 'oxc-parser';
 import { transform } from 'rolldown/utils';
 import { parseModuleSource } from '@ecopages/core/build';
-import type { ClientBridgeEvent, EcoBuildPlugin, HmrAction } from '@ecopages/core/integration';
+import type { ClientBridgeEvent, HmrAction } from '@ecopages/core/integration';
+import type { EcoBuildPlugin } from '@ecopages/core/integration/build';
 import { REACT_PACKAGE } from '../bundling/bootstrap-package-paths.ts';
 import { toRealPath } from '../client-graph/foreign-jsx-reach.ts';
 import { REACT_REFRESH_PACKAGE } from './react-refresh-packages.ts';

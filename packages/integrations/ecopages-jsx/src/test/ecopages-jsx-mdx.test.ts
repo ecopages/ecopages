@@ -3,7 +3,7 @@ import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createRequestPipelineMetricsState } from '@ecopages/core/build';
-import type { EcoBuildOnLoadArgs, EcoBuildOnLoadResult, EcoBuildPluginBuilder } from '@ecopages/core/integration';
+import type { EcoBuildOnLoadArgs, EcoBuildOnLoadResult, EcoBuildPluginBuilder } from '@ecopages/core/integration/build';
 import { normalizeMdxPageModule } from '../ecopages-jsx-mdx.ts';
 import { createMdxLoaderPlugin, resolveMdxCompilerOptions } from '../ecopages-jsx-mdx-loader.ts';
 

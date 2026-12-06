@@ -98,7 +98,7 @@ Two contracts keep third-party-shaped extension points honest.
 
 ## The testing package
 
-`packages/__internals/testing` is `@ecopages/testing`, private and workspace-only. It holds `createTestAppConfig()` (the app-config baseline most renderer and plugin tests start from), `createStringMarkupIntegration()` and `createDeferredIntegrationPlugin()` for fixtures, the renderer contract, and the portable kitchen-sink shell Components that the playground and tests share. Use `finalizeEcoPagesConfig()` from `@ecopages/core/config` directly when the test is about config finalization itself. A helper moves into this package only after it proved stable across packages.
+`packages/__internals/testing` is `@ecopages/testing`, private and workspace-only. It holds `createTestAppConfig()` (the app-config baseline most renderer and plugin tests start from), `createTestIntegration()` (an Integration from a name, extensions and a renderer class, with its serve half built in), `createStringMarkupIntegration()` and `createDeferredIntegrationPlugin()` for fixtures, the renderer contract, and the portable kitchen-sink shell Components that the playground and tests share. Use `finalizeEcoPagesConfig()` from `@ecopages/core/config` directly when the test is about config finalization itself. A helper moves into this package only after it proved stable across packages.
 
 ## Playwright
 

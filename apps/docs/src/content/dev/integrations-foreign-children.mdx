@@ -5,6 +5,9 @@ section: rendering
 order: 13
 sources:
   - packages/core/src/plugins/integration-plugin.ts
+  - packages/core/src/plugins/define-integration.ts
+  - packages/core/src/integration.ts
+  - packages/core/src/integration/build.ts
   - packages/core/src/plugins/find-integration-for-file.ts
   - packages/core/src/plugins/processor.ts
   - packages/core/src/plugins/server-dom.ts
@@ -24,12 +27,12 @@ sources:
 
 Integrations turn Page files into HTML. One Page can mix Components owned by different Integrations, so the contract also decides who renders a Component whose owner differs from its parent. Such a boundary is also where an [Island](/dev/islands-hydration) starts. [Plugin pipeline](/dev/plugin-pipeline) covers the build plugins an Integration contributes; [Processors](#processors) covers the other plugin contract.
 
-An Integration subclasses `IntegrationPlugin` ([`integration-plugin.ts`](https://github.com/ecopages/ecopages/blob/next/packages/core/src/plugins/integration-plugin.ts)). It declares data, and core decides when each hook runs.
+An Integration has two halves, in two package entries. The serve half, a `ServeIntegration` that the `./serve` entry's `createServeIntegration(options)` returns through `defineServeIntegration()`, holds what rendering needs: name, extensions, the renderer factory, global assets, `serverDom`, `ssrScriptPreload`, `acceptsParams`, `bundlesPageDependencies`, and optional `setup()` / `teardown()`. It imports only `@ecopages/core/integration`, the renderer contract. The build half subclasses `IntegrationPlugin` ([`integration-plugin.ts`](https://github.com/ecopages/ecopages/blob/next/packages/core/src/plugins/integration-plugin.ts)) from `@ecopages/core/integration/build`. Its config is `serve: { module, options }`, the serve module and its JSON options, plus the `serveIntegration` those options create; it copies the serve half's fields, builds the renderer through it, and calls the serve half's `setup()` last in its own and its `teardown()` in its own. `defineIntegration({ module, createServeIntegration, jsxImportSource })` builds that subclass for an Integration with no build behavior. Build-side state a serve renderer needs in dev and build, such as Lit's render session, React's HMR page metadata cache, or Ecopages JSX's HMR ownership recorder, goes in through an optional second argument to `createServeIntegration`, which a production start leaves out. The `./serve` entries are serve-closure roots ([Overview](/dev#core-source-layers)). Core's [HTML Pages](/dev/html-pages) Integration has the same split. It declares data, and core decides when each hook runs.
 
 | Member | Role |
 | --- | --- |
-| `name`, `extensions` | The file types it owns. `findIntegrationForFile` picks the Integration with the longest matching extension, so `.kita.tsx` beats `.tsx`. |
-| `renderer` | The `IntegrationRenderer` class; `getRenderer()` caches one instance per runtime, shared by route renders, explicit views and Foreign Child handoffs. |
+| `name`, `extensions` | The file types it owns, from the serve half. `findIntegrationForFile` picks the Integration with the longest matching extension, so `.kita.tsx` beats `.tsx`. |
+| `createRenderer(base)` | Calls the serve half's `renderer(base)`; `getRenderer()` caches one instance per runtime, shared by route renders, explicit views and Foreign Child handoffs. |
 | `jsxImportSource` | The JSX runtime its files compile with; the identity transform prepends it as a pragma. |
 | `integrationDependencies` | Global assets added to every Page the Integration takes part in, before Component assets and in config order whichever Integration owns the Page. |
 | `plugins(app)` | Build plugins, read once during config finalization. See [Plugin pipeline](/dev/plugin-pipeline#contributing-plugins). |

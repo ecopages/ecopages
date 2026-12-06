@@ -10,7 +10,7 @@ import type {
 	EcoBuildOnResolveResult,
 	EcoBuildPlugin,
 	EcoBuildPluginBuilder,
-} from '@ecopages/core/integration';
+} from '@ecopages/core/integration/build';
 import { createClientGraphBoundaryPlugin } from './boundary-plugin.ts';
 import { RolldownBuildAdapter } from '../../../../core/src/build/rolldown/rolldown-build-adapter.ts';
 import { getBuildEntryOutput } from '../../../../core/src/build/build-graph.ts';

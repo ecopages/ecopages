@@ -26,16 +26,37 @@ export class AcmeStringRenderer extends StringMarkupRenderer {
 
 Use a distinct suffix so this Integration has unambiguous ownership. This example claims `.acme.ts` route and include files.
 
+An Integration has two entries. The serve entry, `./serve`, is all a production server loads: it creates the renderer and must not import build code.
+
 ```ts
-import { defineIntegration } from '@ecopages/core/integration';
+import { defineServeIntegration } from '@ecopages/core/integration';
 import { AcmeStringRenderer } from './acme-string-renderer';
 
+export function createServeIntegration() {
+	return defineServeIntegration({
+		name: 'acme-string',
+		extensions: ['.acme.ts'],
+		renderer: (base) => new AcmeStringRenderer(base),
+		bundlesPageDependencies: false,
+		acceptsParams: true,
+		integrationDependencies: [],
+	});
+}
+```
+
+The main entry is what the config registers. It names the serve entry by the specifier the app imports it with:
+
+```ts
+import { defineIntegration } from '@ecopages/core/integration/build';
+import { createServeIntegration } from './serve';
+
 export const acmeStringPlugin = defineIntegration({
-	name: 'acme-string',
-	extensions: ['.acme.ts'],
-	renderer: AcmeStringRenderer,
+	module: 'acme-string/serve',
+	createServeIntegration,
 });
 ```
+
+[Custom Integration](/docs/plugins/custom-integration#two-entries) describes what belongs in each entry.
 
 ## Register it
 

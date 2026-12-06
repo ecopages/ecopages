@@ -14,7 +14,7 @@ import { finalizeEcoPagesConfig } from '../../../config/assembly/finalize-config
 import { HtmlPagesPlugin } from '../../../html-pages/html-pages.plugin.ts';
 import { EcopagesApp } from '../../node/create-app.ts';
 import type { RuntimeHost } from '../../node/runtime-host.ts';
-import { defineIntegration } from '../../../plugins/define-integration.ts';
+import { TestIntegrationPlugin, testIntegrationConfig } from '../../../__fixtures__/test-integration.ts';
 import { StringMarkupRenderer } from '../../../route-renderer/orchestration/string-markup-renderer.ts';
 import type { IntegrationRendererRenderOptions } from '../../../types/contracts.ts';
 import { MemoryCacheStore } from '../../../page-cache/memory-cache-store.ts';
@@ -286,14 +286,11 @@ test('A regeneration in progress when the app stops', async () => {
 		}
 	}
 
-	const gated = defineIntegration({
-		name: 'gated',
-		extensions: ['.gated.ts'],
-		renderer: GatedRenderer,
-	});
+	class GatedIntegration extends TestIntegrationPlugin {
+		constructor() {
+			super(testIntegrationConfig({ name: 'gated', extensions: ['.gated.ts'], renderer: GatedRenderer }));
+		}
 
-	class GatedIntegration extends gated.Plugin {
-		renderer = GatedRenderer;
 		override async teardown(): Promise<void> {
 			tornDown = true;
 			shutdownEvents.push('teardown');

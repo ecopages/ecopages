@@ -3,7 +3,7 @@ import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { describe, expect, test, vi } from 'vitest';
 import { createHostPolicy } from '../../adapters/shared/http/host-policy.ts';
-import { IntegrationPlugin } from '../../plugins/integration-plugin.ts';
+import { testIntegration, TestStringRenderer } from '../../__fixtures__/test-integration.ts';
 import { MISSING_BUILD_RUNTIME, requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
 import { finalizeServeConfig } from './finalize-serve-config.ts';
 
@@ -17,15 +17,13 @@ vi.mock('../config-module-files.ts', () => {
 	throw new Error('Serve finalization imported the config module scan.');
 });
 
-class ServeIntegration extends IntegrationPlugin {
-	renderer = vi.fn() as never;
-
-	constructor() {
-		super({ name: 'serve-test', extensions: ['.serve.ts'] });
-	}
-}
-
-const finalize = () => finalizeServeConfig({ rootDir: '/project', integrations: [new ServeIntegration()] });
+const finalize = () =>
+	finalizeServeConfig({
+		rootDir: '/project',
+		integrations: [
+			testIntegration({ name: 'serve-test', extensions: ['.serve.ts'], renderer: TestStringRenderer }),
+		],
+	});
 
 describe('finalizeServeConfig', () => {
 	test('finalizes a serve config into a runtime with no build state', async () => {
@@ -48,7 +46,9 @@ describe('finalizeServeConfig', () => {
 		const config = (rootDir = '/project') => ({
 			rootDir,
 			baseUrl: 'https://built.example',
-			integrations: [new ServeIntegration()],
+			integrations: [
+				testIntegration({ name: 'serve-test', extensions: ['.serve.ts'], renderer: TestStringRenderer }),
+			],
 		});
 
 		test('only fills in a baseUrl the config leaves unset outside a server graph', async () => {
@@ -56,7 +56,18 @@ describe('finalizeServeConfig', () => {
 
 			expect((await finalizeServeConfig(config())).baseUrl).toBe('https://built.example');
 			expect(
-				(await finalizeServeConfig({ rootDir: '/project', integrations: [new ServeIntegration()] })).baseUrl,
+				(
+					await finalizeServeConfig({
+						rootDir: '/project',
+						integrations: [
+							testIntegration({
+								name: 'serve-test',
+								extensions: ['.serve.ts'],
+								renderer: TestStringRenderer,
+							}),
+						],
+					})
+				).baseUrl,
 			).toBe('https://shop.example');
 		});
 

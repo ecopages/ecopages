@@ -21,6 +21,13 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { contentHash } from '@ecopages/core/serve';
 import { collectComponentConfigFilePaths, type SourceKeys } from '@ecopages/core/integration';
 import type { EcoComponent } from '@ecopages/core';
+import type { EjsxHmrOwnershipRecorder } from './ecopages-jsx.types.ts';
+
+/** Records render ownership into this module's state, which `EcopagesJsxHmrStrategy` reads. */
+export const ejsxHmrOwnershipRecorder: EjsxHmrOwnershipRecorder = {
+	withScope: (render) => withEjsxHmrOwnershipScope(render),
+	record: (components, keys) => recordEjsxHmrOwnership(components, keys),
+};
 
 export type EjsxHmrOwnershipState = {
 	fileOwners: ReadonlySet<string>;

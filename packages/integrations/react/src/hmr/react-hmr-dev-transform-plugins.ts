@@ -1,4 +1,4 @@
-import type { DevTransformFileAccess, EcoBuildPlugin } from '@ecopages/core/integration';
+import type { DevTransformFileAccess, EcoBuildPlugin } from '@ecopages/core/integration/build';
 import { createReactRefreshPlugin } from './react-refresh.ts';
 
 export type ReactHmrBuildTarget = {

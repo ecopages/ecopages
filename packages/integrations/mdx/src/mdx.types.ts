@@ -1,5 +1,5 @@
 import type { EcoComponent, EcoComponentConfig, GetMetadata } from '@ecopages/core';
-import type { IntegrationPluginConfig } from '@ecopages/core/integration';
+import type { MdxServeOptions } from './serve.ts';
 import type { CompileOptions } from '@mdx-js/mdx';
 import type { ThirdPartyJsxImportSource } from './core/jsx-import-source.ts';
 
@@ -20,7 +20,7 @@ export type StandaloneMdxCompilerOptions = Omit<CompileOptions, 'jsxImportSource
 	jsxRuntime?: CompileOptions['jsxRuntime'];
 };
 
-export type MDXPluginConfig = Partial<Omit<IntegrationPluginConfig, 'name' | 'compilerOptions'>> & {
+export type MDXPluginConfig = MdxServeOptions & {
 	compilerOptions: StandaloneMdxCompilerOptions;
 };
 

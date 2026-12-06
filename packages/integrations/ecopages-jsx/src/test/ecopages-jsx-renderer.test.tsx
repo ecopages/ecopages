@@ -6,12 +6,16 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { eco, type EcoComponent, type EcoPagesElement, type HtmlTemplateProps } from '@ecopages/core';
 import type { ComponentRenderInput, ComponentRenderResult } from '@ecopages/core/integration';
-import { IntegrationPlugin } from '@ecopages/core/integration';
 import { IntegrationRenderer } from '@ecopages/core/integration';
 import { createMarkupNodeLike, type JsxCustomElementAttributes, type JsxRenderable } from '@ecopages/jsx';
 import { getActiveSsrScopeValue, renderToString, withActiveSsrScopeValue } from '@ecopages/jsx/server';
 import { installLightDomShim } from '@ecopages/radiant/server/light-dom-shim';
-import { createStringMarkupIntegration, createTestAppConfig, setupTestIntegration } from '@ecopages/testing';
+import {
+	createStringMarkupIntegration,
+	createTestAppConfig,
+	createTestIntegration,
+	setupTestIntegration,
+} from '@ecopages/testing';
 import { describeRendererContract } from '@ecopages/testing/renderer-contract';
 import type { ForeignChildInterceptionInput } from '@ecopages/core/integration';
 import { EcopagesJsxPlugin, ecopagesJsxPlugin } from '../ecopages-jsx.plugin';
@@ -112,21 +116,12 @@ class StringChildContractRenderer extends IntegrationRenderer<EcoPagesElement> {
 	}
 }
 
-class StringChildContractPlugin extends IntegrationPlugin<EcoPagesElement> {
-	renderer: typeof StringChildContractRenderer;
-
-	constructor(name: string, extension: string) {
-		class NamedStringChildContractRenderer extends StringChildContractRenderer {
-			override name = name;
-		}
-
-		super({
-			name,
-			extensions: [extension],
-		});
-
-		this.renderer = NamedStringChildContractRenderer;
+function stringChildContractPlugin(name: string, extension: string) {
+	class NamedStringChildContractRenderer extends StringChildContractRenderer {
+		override name = name;
 	}
+
+	return createTestIntegration({ name, extensions: [extension], renderer: NamedStringChildContractRenderer });
 }
 
 const headedTemplate = ({ children, metadata }: HtmlTemplateProps<JsxRenderable>) => (
@@ -210,8 +205,8 @@ describeRendererContract({
 describe('EcopagesJsxRenderer', () => {
 	describe('renderComponent', () => {
 		it('serializes nested foreign children before delegating a string-first foreign shell', async () => {
-			const kitajsPlugin = new StringChildContractPlugin('kitajs', '.kita.tsx');
-			const litPlugin = new StringChildContractPlugin('lit', '.lit.tsx');
+			const kitajsPlugin = stringChildContractPlugin('kitajs', '.kita.tsx');
+			const litPlugin = stringChildContractPlugin('lit', '.lit.tsx');
 			const config = await finalizeEcoPagesConfig({
 				...outputDirs,
 				robotsTxt: {
@@ -279,8 +274,8 @@ describe('EcopagesJsxRenderer', () => {
 		});
 
 		it('resolves nested foreign descendants inside a direct foreign component rendered by an Ecopages JSX page', async () => {
-			const kitajsPlugin = new StringChildContractPlugin('kitajs', '.kita.tsx');
-			const litPlugin = new StringChildContractPlugin('lit', '.lit.tsx');
+			const kitajsPlugin = stringChildContractPlugin('kitajs', '.kita.tsx');
+			const litPlugin = stringChildContractPlugin('lit', '.lit.tsx');
 			const config = await finalizeEcoPagesConfig({
 				...outputDirs,
 				robotsTxt: {
@@ -374,7 +369,7 @@ describe('EcopagesJsxRenderer', () => {
 		});
 
 		it('preserves normalized props when the delegated child stays inline', async () => {
-			const kitajsPlugin = new StringChildContractPlugin('kitajs', '.kita.tsx');
+			const kitajsPlugin = stringChildContractPlugin('kitajs', '.kita.tsx');
 			const config = await finalizeEcoPagesConfig({
 				...outputDirs,
 				robotsTxt: {
@@ -432,8 +427,8 @@ describe('EcopagesJsxRenderer', () => {
 		});
 
 		it('serializes queued foreign child props before storing them in the Ecopages JSX runtime context', async () => {
-			const kitajsPlugin = new StringChildContractPlugin('kitajs', '.kita.tsx');
-			const litPlugin = new StringChildContractPlugin('lit', '.lit.tsx');
+			const kitajsPlugin = stringChildContractPlugin('kitajs', '.kita.tsx');
+			const litPlugin = stringChildContractPlugin('lit', '.lit.tsx');
 			const config = await finalizeEcoPagesConfig({
 				...outputDirs,
 				robotsTxt: {
@@ -510,9 +505,9 @@ describe('EcopagesJsxRenderer', () => {
 		});
 
 		it('supports generated Ecopages JSX shells that serialize non-string children with renderToString', async () => {
-			const kitajsPlugin = new StringChildContractPlugin('kitajs', '.kita.tsx');
-			const litPlugin = new StringChildContractPlugin('lit', '.lit.tsx');
-			const reactPlugin = new StringChildContractPlugin('react', '.react.tsx');
+			const kitajsPlugin = stringChildContractPlugin('kitajs', '.kita.tsx');
+			const litPlugin = stringChildContractPlugin('lit', '.lit.tsx');
+			const reactPlugin = stringChildContractPlugin('react', '.react.tsx');
 			const config = await finalizeEcoPagesConfig({
 				...outputDirs,
 				robotsTxt: {
@@ -609,7 +604,7 @@ describe('EcopagesJsxRenderer', () => {
 
 		it('supports generated Ecopages JSX shells when a delegated Kita subtree re-enters Ecopages JSX', async () => {
 			const jsxPlugin = ecopagesJsxPlugin();
-			const kitajsPlugin = new StringChildContractPlugin('kitajs', '.kita.tsx');
+			const kitajsPlugin = stringChildContractPlugin('kitajs', '.kita.tsx');
 			const config = await finalizeEcoPagesConfig({
 				...outputDirs,
 				robotsTxt: {

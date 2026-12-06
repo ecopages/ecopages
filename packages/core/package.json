@@ -83,6 +83,11 @@
 			"types": "./src/integration.ts",
 			"default": "./src/integration.ts"
 		},
+		"./integration/build": {
+			"import": "./src/integration/build.ts",
+			"types": "./src/integration/build.ts",
+			"default": "./src/integration/build.ts"
+		},
 		"./processor": {
 			"import": "./src/processor.ts",
 			"types": "./src/processor.ts",
@@ -135,6 +140,11 @@
 		"./hmr/client/hmr-runtime": {
 			"types": "./src/hmr/client/hmr-runtime.ts",
 			"default": "./src/hmr/client/hmr-runtime.ts"
+		},
+		"./html-pages/serve": {
+			"import": "./src/html-pages/serve.ts",
+			"types": "./src/html-pages/serve.ts",
+			"default": "./src/html-pages/serve.ts"
 		},
 		"./errors": {
 			"types": "./src/errors/index.ts",

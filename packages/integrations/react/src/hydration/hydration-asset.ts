@@ -9,7 +9,7 @@
 
 import { path } from '@ecopages/file-system/path';
 import type { EcoComponentConfig } from '@ecopages/core';
-import { contentHash, isProductionRuntime } from '@ecopages/core/serve';
+import { contentHash, isProductionRuntime } from '@ecopages/core/integration';
 import type { PageClientBuildEntry } from '@ecopages/core/integration';
 import {
 	APP_BROWSER_CLIENT_BUNDLE_ID,

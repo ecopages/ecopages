@@ -6,7 +6,12 @@ import { RolldownBuildAdapter } from '../../build/rolldown/rolldown-build-adapte
 import { requireAppRuntime } from './app-runtime.ts';
 import { DEFAULT_ECOPAGES_HOSTNAME, DEFAULT_ECOPAGES_PORT } from '../../constants.ts';
 import { appLogger } from '../../global/app-logger.ts';
-import { IntegrationPlugin } from '../../plugins/integration-plugin.ts';
+import type { IntegrationPlugin } from '../../plugins/integration-plugin.ts';
+import {
+	TestIntegrationPlugin,
+	testIntegrationConfig,
+	TestStringRenderer,
+} from '../../__fixtures__/test-integration.ts';
 import { Processor } from '../../plugins/processor.ts';
 import { fileSystem } from '@ecopages/file-system';
 import { finalizeEcoPagesConfig } from './finalize-config.ts';
@@ -19,17 +24,11 @@ const createMockIntegration = (
 	extensions: string[],
 	plugins: EcoBuildPlugin[] = [],
 ): IntegrationPlugin => {
-	return new (class extends IntegrationPlugin {
-		renderer = vi.fn() as any;
+	return new (class extends TestIntegrationPlugin {
 		override plugins(): EcoBuildPlugin[] {
 			return plugins;
 		}
-		override extensions: string[];
-		constructor() {
-			super({ name, extensions });
-			this.extensions = extensions;
-		}
-	})();
+	})(testIntegrationConfig({ name, extensions, renderer: TestStringRenderer }));
 };
 
 const finalize = (userConfig: EcoPagesUserConfig = {}) =>
@@ -270,15 +269,11 @@ describe('finalizeEcoPagesConfig', () => {
 			override async setup(): Promise<void> {}
 		})({ name: 'test-processor' });
 
-		const integration = new (class extends IntegrationPlugin {
-			renderer = vi.fn() as any;
+		const integration = new (class extends TestIntegrationPlugin {
 			override plugins() {
 				return [integrationRuntimePlugin, integrationBrowserPlugin];
 			}
-		})({
-			name: 'test-integration',
-			extensions: ['.test'],
-		});
+		})(testIntegrationConfig({ name: 'test-integration', extensions: ['.test'], renderer: TestStringRenderer }));
 
 		try {
 			const config = await finalize({

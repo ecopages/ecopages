@@ -5,6 +5,7 @@ section: packages
 order: 23
 sources:
   - packages/integrations/lit/src/lit.plugin.ts
+  - packages/integrations/lit/src/serve.ts
   - packages/integrations/lit/src/lit-renderer.ts
   - packages/integrations/lit/src/lit-hydrate-support.ts
   - packages/integrations/lit/src/dom-shim.ts
@@ -26,9 +27,9 @@ sources:
 | Contract                  | Lit                                                                                                                         |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Plugin name / extensions  | `lit` / `['.lit.tsx']`; options can override `extensions`                                                                   |
-| Declaration               | `LitPlugin extends IntegrationPlugin`, created by `litPlugin()`                                                             |
+| Declaration               | serve half `createServeIntegration()` in `./serve`; build half `LitPlugin extends IntegrationPlugin`, created by `litPlugin()` |
 | `jsxImportSource`         | not declared                                                                                                                |
-| Renderer                  | `createLitRenderer(getRenderSession)`, built on `createIntegrationRenderer`; the plugin overrides `createRenderer` to pass the session accessor |
+| Renderer                  | `LitRenderer`, built on `createIntegrationRenderer`; the build half passes `{ getRenderSession }` to `createServeIntegration`, which then renders through `createLitRenderer(getRenderSession)`, a `LitRenderer` subclass with `renderRemote`. A production start passes nothing and gets `LitRenderer` |
 | `serverDom`               | `{ kind: 'repair' }` calling `ensureLitDomShim()`                                                                           |
 | Global dependency         | `@ecopages/lit/hydrate-support` as a head module script, `data-eco-script-id="lit-hydrate-support"`, unshifted so it is first |
 | Build plugins             | none                                                                                                                        |

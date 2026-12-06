@@ -3,7 +3,8 @@ import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { eco, type EcoComponent, type HtmlTemplateProps } from '@ecopages/core';
-import type { AssetProcessingService, IntegrationRendererRenderOptions } from '@ecopages/core/integration';
+import type { IntegrationRendererRenderOptions } from '@ecopages/core/integration';
+import type { AssetProcessingService } from '@ecopages/core/integration/build';
 import {
 	runWithComponentRenderContext,
 	type ComponentRenderInput,

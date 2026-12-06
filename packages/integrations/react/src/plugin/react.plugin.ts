@@ -2,23 +2,19 @@
  * This module contains the react plugin for Ecopages
  * @module
  */
-import { getStylesheetKinds, requireAppRuntime } from '@ecopages/core/integration';
-import type { AssetDefinition } from '@ecopages/core/integration';
 import {
-	IntegrationPlugin,
+	getStylesheetKinds,
+	requireAppRuntime,
 	type BundleProfile,
-	type IntegrationRendererBase,
 	type IntegrationRuntimeContext,
-	type EcoBuildPlugin,
-	type IntegrationPluginConfig,
 } from '@ecopages/core/integration';
+import { IntegrationPlugin, type EcoBuildPlugin } from '@ecopages/core/integration/build';
 import { findIntegrationForFile } from '@ecopages/core/serve';
 import { Logger } from '@ecopages/logger';
 import type { CompileOptions } from '@mdx-js/mdx';
 import type React from 'react';
 import { REACT_PLUGIN_NAME, REACT_SSR_RENDER_TIMEOUT_MAX_MS } from './react.constants.ts';
-import { ReactRenderer } from '../render/react-renderer.ts';
-import type { ReactMdxOptions, ReactPluginOptions, ReactRendererConfig } from './react.types.ts';
+import type { ReactMdxOptions, ReactPluginOptions } from './react.types.ts';
 import { ReactHmrStrategy } from '../hmr/hmr-strategy.ts';
 import { ReactDevTransformContributor } from '../dev-transform/react-dev-transform-contributor.ts';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
@@ -26,20 +22,12 @@ import { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
 import { createReactMdxLoaderPlugin } from '../mdx/mdx-loader-plugin.ts';
 import { BundleService } from '../bundling/bundle.ts';
 import { appendMdxExtensions, resolveMdxCompilerOptions } from '@ecopages/mdx/core/utils';
+import { createServeIntegration, type ReactServeOptions } from '../serve.ts';
 
 export type { ReactMdxOptions, ReactPluginOptions, ReactRendererConfig } from './react.types.ts';
+export type { ReactServeOptions } from '../serve.ts';
 
 const appLogger = new Logger('[ReactPlugin]');
-
-type ResolvedReactPluginConfig = Omit<
-	IntegrationPluginConfig,
-	'name' | 'extensions' | 'jsxImportSource' | 'integrationDependencies'
-> & {
-	extensions: string[];
-	integrationDependencies?: AssetDefinition[];
-	mdxCompilerOptions?: CompileOptions;
-	rendererConfig: ReactRendererConfig;
-};
 
 /**
  * The name of the React plugin
@@ -75,7 +63,7 @@ function assertValidRenderTimeout(renderTimeoutMs: number | undefined): void {
 }
 
 /**
- * Resolves user-facing React plugin options into the internal plugin config.
+ * Resolves user-facing React plugin options into the serve half's JSON options and the MDX compiler options.
  *
  * Defaults:
  * - `extensions`: `['.tsx']`
@@ -83,78 +71,49 @@ function assertValidRenderTimeout(renderTimeoutMs: number | undefined): void {
  * - MDX is disabled when `mdx` is omitted
  * - `mdx.extensions`: `['.mdx']`
  */
-const resolveReactPluginOptions = (options?: ReactPluginOptions): ResolvedReactPluginConfig => {
-	const {
-		extensions: userExtensions,
-		router,
-		mdx,
-		explicitGraph,
-		dependencies,
-		renderTimeoutMs,
-		...baseConfig
-	} = options ?? {};
+const resolveReactPluginOptions = (
+	options: ReactPluginOptions = {},
+): { serve: ReactServeOptions; mdxCompilerOptions?: CompileOptions } => {
+	const { extensions: userExtensions, router, mdx, explicitGraph, dependencies, renderTimeoutMs } = options;
 	assertValidRenderTimeout(renderTimeoutMs);
 	assertValidRouterAdapter(router);
 	const extensions = [...(userExtensions ?? ['.tsx'])];
-	const mdxEnabled = mdx !== undefined;
 	const mdxExtensions = mdx?.extensions ?? ['.mdx'];
 
-	if (mdxEnabled) {
+	if (mdx !== undefined) {
 		appendMdxExtensions(extensions, mdxExtensions);
 	}
 
-	const rendererConfig: ReactRendererConfig = {
-		routerAdapter: router,
-		mdxExtensions,
-		hmrPageMetadataCache: new HmrPageMetadataCache(),
-		forceBrowserGraph: explicitGraph ?? false,
-		renderTimeoutMs,
-	};
-
 	return {
-		...baseConfig,
-		extensions,
-		integrationDependencies: dependencies,
-		mdxCompilerOptions: mdxEnabled && mdx ? resolveReactMdxCompilerOptions(mdx) : undefined,
-		rendererConfig,
+		serve: { extensions, mdxExtensions, router, explicitGraph, renderTimeoutMs, dependencies },
+		mdxCompilerOptions: mdx === undefined ? undefined : resolveReactMdxCompilerOptions(mdx),
 	};
 };
 
 /**
- * The React plugin class
- * This plugin provides support for React components in Ecopages
+ * The build half of the React Integration, around the serve half of `@ecopages/react/serve`: the bundle profiles
+ * (`react-page` and `react-island`), the MDX loader, the HMR strategy with Fast Refresh and the dev transform
+ * contributor. It hands the serve half's renderer the HMR page metadata cache.
  */
 export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
-	renderer = ReactRenderer;
-	override readonly bundlesPageDependencies = true;
 	private readonly routerAdapter: ReactRouterAdapter | undefined;
-	private readonly mdxExtensions: string[];
 	private readonly mdxCompilerOptions: CompileOptions | undefined;
 	private readonly getMdxLoaderPlugin?: () => EcoBuildPlugin;
 	private readonly hmrPageMetadataCache: HmrPageMetadataCache;
-	/**
-	 * When true, always emit page browser graph / hydration assets.
-	 *
-	 * @remarks
-	 * Mapped from public `explicitGraph`. Does not skip client-graph AST stripping.
-	 */
-	private readonly forceBrowserGraph: boolean;
-	private readonly rendererConfig: ReactRendererConfig;
 	private bundleService?: BundleService;
 
 	constructor(options?: ReactPluginOptions) {
-		const config = resolveReactPluginOptions(options);
-		const { extensions, rendererConfig, integrationDependencies, mdxCompilerOptions, ...baseConfig } = config;
+		const { serve, mdxCompilerOptions } = resolveReactPluginOptions(options);
+		const hmrPageMetadataCache = new HmrPageMetadataCache();
 
 		super({
-			name: PLUGIN_NAME,
-			extensions,
+			serve: { module: '@ecopages/react/serve', options: serve },
+			serveIntegration: createServeIntegration(serve, { hmrPageMetadataCache }),
 			jsxImportSource: 'react',
-			integrationDependencies,
-			...baseConfig,
 		});
 
-		this.routerAdapter = rendererConfig.routerAdapter;
+		this.routerAdapter = serve.router;
+		this.hmrPageMetadataCache = hmrPageMetadataCache;
 		this.mdxCompilerOptions = mdxCompilerOptions;
 		this.getMdxLoaderPlugin = mdxCompilerOptions
 			? () => {
@@ -170,35 +129,10 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 					return plugin;
 				}
 			: undefined;
-		this.mdxExtensions = rendererConfig.mdxExtensions ?? ['.mdx'];
-		this.hmrPageMetadataCache = rendererConfig.hmrPageMetadataCache ?? new HmrPageMetadataCache();
-		this.forceBrowserGraph = rendererConfig.forceBrowserGraph ?? false;
-		this.rendererConfig = {
-			...rendererConfig,
-			mdxExtensions: this.mdxExtensions,
-			hmrPageMetadataCache: this.hmrPageMetadataCache,
-			forceBrowserGraph: this.forceBrowserGraph,
-		};
 
 		if (mdxCompilerOptions) {
 			appLogger.debug('MDX mode enabled with React jsx runtime');
 		}
-	}
-
-	/**
-	 * Creates a React renderer with instance-owned runtime configuration.
-	 *
-	 * React renderers depend on plugin-owned router, MDX, and HMR metadata state.
-	 * Keeping that state on the instance avoids cross-plugin static mutation while
-	 * preserving the same runtime services the base initializer wires up.
-	 */
-	override createRenderer(base: IntegrationRendererBase): ReactRenderer {
-		const renderer = new this.renderer({
-			...base,
-			reactConfig: this.rendererConfig,
-		});
-		renderer.name ||= this.name;
-		return renderer;
 	}
 
 	override async setup(context: IntegrationRuntimeContext): Promise<void> {

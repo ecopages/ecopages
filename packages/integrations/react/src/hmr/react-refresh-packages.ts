@@ -5,7 +5,7 @@
  * @module
  */
 
-import { isProductionRuntime } from '@ecopages/core/serve';
+import { isProductionRuntime } from '@ecopages/core/integration';
 
 export const REACT_REFRESH_PACKAGE = '@ecopages/react/refresh';
 export const REACT_REFRESH_SETUP_PACKAGE = '@ecopages/react/refresh-setup';

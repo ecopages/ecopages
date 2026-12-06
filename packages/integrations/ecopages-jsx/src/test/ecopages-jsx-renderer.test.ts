@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import type { EcoComponent, EcoFunctionComponent, EcoPageFile, HtmlTemplateProps, PageProps } from '@ecopages/core';
-import { AssetProcessingService } from '@ecopages/core/integration';
+import { AssetProcessingService } from '@ecopages/core/integration/build';
 import type { AppRuntime } from '@ecopages/core/integration';
 import type { IntegrationRuntimeContext } from '@ecopages/core/integration';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
@@ -11,7 +11,7 @@ import { createEcopagesJsxRenderer } from '../ecopages-jsx-renderer.ts';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { jsx } from '@ecopages/jsx/jsx-runtime';
 import { test, vi } from 'vitest';
-import { getEjsxHmrOwnership } from '../ecopages-jsx-hmr-ownership.ts';
+import { ejsxHmrOwnershipRecorder, getEjsxHmrOwnership } from '../ecopages-jsx-hmr-ownership.ts';
 import { EcopagesJsxPlugin } from '../ecopages-jsx.plugin.ts';
 
 const radiantEntryUrl = import.meta.resolve('@ecopages/radiant');
@@ -28,8 +28,6 @@ function createTestAssetProcessingService(appConfig: FinalizedAppConfig): AssetP
 	vi.spyOn(service, 'processDependencies').mockResolvedValue([]);
 	return service;
 }
-
-const TestEcopagesJsxRenderer = createEcopagesJsxRenderer();
 
 class TestRadiantEcopagesJsxRenderer extends createEcopagesJsxRenderer({ radiantSsrEnabled: true }) {
 	protected override async getHtmlTemplate(): Promise<EcoComponent<HtmlTemplateProps>> {
@@ -220,7 +218,8 @@ test('EcopagesJsxRenderer keeps MDX extension matching instance-owned', async ()
 test('EcopagesJsxRenderer records declared content dependencies for HMR ownership', async () => {
 	const rootDir = path.fromNative(tmpdir());
 	const appConfig = await createAppConfig(rootDir);
-	const renderer = new TestEcopagesJsxRenderer({
+	const OwnershipRecordingRenderer = createEcopagesJsxRenderer({ hmrOwnership: ejsxHmrOwnershipRecorder });
+	const renderer = new OwnershipRecordingRenderer({
 		appConfig,
 		assetResolver: createTestAssetProcessingService(appConfig),
 		resolvedIntegrationDependencies: [],

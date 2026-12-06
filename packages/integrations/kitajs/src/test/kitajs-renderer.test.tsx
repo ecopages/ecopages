@@ -3,12 +3,12 @@ import { vi } from 'vitest';
 import { jsx as kitajsx, jsxs as kitajsxs } from '@kitajs/html/jsx-runtime';
 import { eco, type EcoComponent, type EcoPagesElement, type HtmlTemplateProps } from '@ecopages/core';
 import type { ComponentRenderInput, ComponentRenderResult } from '@ecopages/core/integration';
-import { IntegrationPlugin } from '@ecopages/core/integration';
-import { AssetProcessingService } from '@ecopages/core/integration';
+import { AssetProcessingService } from '@ecopages/core/integration/build';
 import { IntegrationRenderer } from '@ecopages/core/integration';
-import { createTestAppConfig } from '@ecopages/testing';
+import { createTestAppConfig, createTestIntegration } from '@ecopages/testing';
 import { createStringMarkupContractFactories, describeRendererContract } from '@ecopages/testing/renderer-contract';
 import { KitaRenderer } from '../kitajs-renderer.ts';
+import { kitajsPlugin } from '../kitajs.plugin.ts';
 
 type MarkupNodeLike = {
 	nodeType: number;
@@ -47,17 +47,6 @@ class EcopagesJsxForeignRenderer extends IntegrationRenderer<MarkupNodeLike> {
 			canAttachAttributes: true,
 			integrationName: this.name,
 		};
-	}
-}
-
-class EcopagesJsxForeignPlugin extends IntegrationPlugin<MarkupNodeLike> {
-	renderer = EcopagesJsxForeignRenderer;
-
-	constructor() {
-		super({
-			name: 'ecopages-jsx',
-			extensions: ['.eco.tsx'],
-		});
 	}
 }
 
@@ -130,18 +119,12 @@ describe('KitaRenderer', () => {
 	});
 
 	it('renders an Ecopages JSX child through the real Kita JSX runtime', async () => {
-		const jsxPlugin = new EcopagesJsxForeignPlugin();
-		const kitaPlugin = new (class extends IntegrationPlugin<EcoPagesElement> {
-			renderer = KitaRenderer;
-
-			constructor() {
-				super({
-					name: 'kitajs',
-					extensions: ['.kita.tsx'],
-					jsxImportSource: '@kitajs/html',
-				});
-			}
-		})();
+		const jsxPlugin = createTestIntegration({
+			name: 'ecopages-jsx',
+			extensions: ['.eco.tsx'],
+			renderer: EcopagesJsxForeignRenderer,
+		});
+		const kitaPlugin = kitajsPlugin();
 
 		const config = await createTestAppConfig({
 			integrations: [jsxPlugin, kitaPlugin],

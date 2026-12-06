@@ -360,6 +360,32 @@ describe('serve closure check', () => {
 		expect(violations[0]?.text).toBe('packages/core/src/index.ts -> rolldown');
 	});
 
+	test('fails on every allowlist entry once the allowlist is closed, and reports the edge it named', async () => {
+		await writeRepoFile('packages/core/src/index.ts', "export { rolldown } from 'rolldown';\n");
+		await writeAllowlist([{ from: 'packages/core/src/index.ts', to: 'rolldown', issue: '#1351' }]);
+		await writeRepoFile(
+			'scripts/serve-entries.json',
+			JSON.stringify({ roots: ['@ecopages/core'], build: [], dev: [], allowlistClosed: true }),
+		);
+
+		const violations = await checkServeClosure(repositoryRoot);
+
+		expect(violations.map(({ relativePath, line, message, text }) => [relativePath, line, message, text])).toEqual([
+			[
+				'scripts/serve-closure-allowlist.json',
+				1,
+				'The serve-closure allowlist is closed: fix the edge instead of listing it.',
+				'packages/core/src/index.ts -> rolldown',
+			],
+			[
+				'packages/core/src/index.ts',
+				1,
+				expect.stringContaining('"rolldown"'),
+				'@ecopages/core -> packages/core/src/index.ts:1 -> rolldown',
+			],
+		]);
+	});
+
 	test('keeps the shorter chain when two serve entries reach the same file', async () => {
 		await writeRepoFile(
 			'packages/core/package.json',

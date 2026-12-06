@@ -372,7 +372,10 @@ describe('SourceKeys', () => {
 		const aliased = () => {
 			const { base, rootDir, packageDir } = workspace();
 			rmSync(path.join(rootDir, 'node_modules/@acme'), { recursive: true });
-			symlinkSync(path.relative(path.join(rootDir, 'node_modules'), packageDir), path.join(rootDir, 'node_modules/ui'));
+			symlinkSync(
+				path.relative(path.join(rootDir, 'node_modules'), packageDir),
+				path.join(rootDir, 'node_modules/ui'),
+			);
 			return { base, rootDir, file: write(path.join(packageDir, 'src/hydrate.ts')) };
 		};
 		const built = aliased();

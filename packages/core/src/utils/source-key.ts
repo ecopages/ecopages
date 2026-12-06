@@ -414,7 +414,7 @@ export class SourceKeys {
 			entry =
 				fileSystem.exists(installed) && fileSystem.realpath(installed) === packageDir
 					? packageName
-					: this.listInstalledEntries().get(packageDir) ?? null;
+					: (this.listInstalledEntries().get(packageDir) ?? null);
 			this.linkedByDir.set(packageDir, entry);
 		}
 		return entry !== null || absolute.split('/').includes('node_modules');

@@ -41,7 +41,9 @@ function findFreePort(): Promise<number> {
 function exportedPages(clientDir: string): string[] {
 	return readdirSync(clientDir, { recursive: true, encoding: 'utf8' })
 		.filter((file) => file.endsWith('.html') && !/^\d{3}\.html$/u.test(file))
-		.map((file) => `/${file.split(path.sep).join('/')}`.replace(/(?:^|\/)index\.html$/u, '/').replace(/\.html$/u, ''))
+		.map((file) =>
+			`/${file.split(path.sep).join('/')}`.replace(/(?:^|\/)index\.html$/u, '/').replace(/\.html$/u, ''),
+		)
 		.map((pathname) => (pathname === '' ? '/' : pathname))
 		.sort();
 }
@@ -67,15 +69,23 @@ async function serve(
 	const port = await findFreePort();
 	const origin = `http://localhost:${port}`;
 	let output = '';
-	const child = spawn(command, args, { cwd, env: env(port), stdio: ['ignore', 'pipe', 'pipe'], shell, detached: !shell });
+	const child = spawn(command, args, {
+		cwd,
+		env: env(port),
+		stdio: ['ignore', 'pipe', 'pipe'],
+		shell,
+		detached: !shell,
+	});
 	child.stdout?.on('data', (chunk) => (output += chunk));
 	child.stderr?.on('data', (chunk) => (output += chunk));
 	try {
 		const deadline = Date.now() + readyTimeoutMs;
 		for (;;) {
-			if (child.exitCode !== null) throw new Error(`${label} exited with ${child.exitCode} before serving\n${output}`);
+			if (child.exitCode !== null)
+				throw new Error(`${label} exited with ${child.exitCode} before serving\n${output}`);
 			if (await fetch(`${origin}/`).catch(() => undefined)) break;
-			if (Date.now() > deadline) throw new Error(`${label} did not serve / within ${readyTimeoutMs / 1000}s\n${output}`);
+			if (Date.now() > deadline)
+				throw new Error(`${label} did not serve / within ${readyTimeoutMs / 1000}s\n${output}`);
 			await new Promise((resolve) => setTimeout(resolve, 500));
 		}
 		const answered: Record<string, string> = {};
@@ -130,7 +140,12 @@ try {
 	if (above.length > 0) throw new Error(`The copy has node_modules above it, in ${above.join(', ')}.`);
 	const runs = [
 		{ label: 'node dist/server/app.mjs', command: process.execPath, args: ['dist/server/app.mjs'], env: {} },
-		{ label: 'bun --no-install dist/server/app.mjs', command: 'bun', args: ['--no-install', 'dist/server/app.mjs'], env: {} },
+		{
+			label: 'bun --no-install dist/server/app.mjs',
+			command: 'bun',
+			args: ['--no-install', 'dist/server/app.mjs'],
+			env: {},
+		},
 		{
 			label: 'bun dist/server/app.mjs with a dead registry',
 			command: 'bun',
@@ -140,13 +155,23 @@ try {
 	];
 	const failures: string[] = [];
 	for (const run of runs) {
-		const answered = await serve(run.label, run.command, run.args, copyRoot, [...paths, unknownPath], deployEnv(run.env));
+		const answered = await serve(
+			run.label,
+			run.command,
+			run.args,
+			copyRoot,
+			[...paths, unknownPath],
+			deployEnv(run.env),
+		);
 		for (const pathname of paths) {
 			if (answered[pathname] !== inPlace[pathname]) {
-				failures.push(`${run.label} answered ${pathname} with ${answered[pathname]?.slice(0, 3)}, unlike ecopages start`);
+				failures.push(
+					`${run.label} answered ${pathname} with ${answered[pathname]?.slice(0, 3)}, unlike ecopages start`,
+				);
 			}
 		}
-		if (!answered[unknownPath]?.startsWith('404 ')) failures.push(`${run.label} did not answer 404 for an unknown path`);
+		if (!answered[unknownPath]?.startsWith('404 '))
+			failures.push(`${run.label} did not answer 404 for an unknown path`);
 		console.log(`${failures.length === 0 ? 'PASS' : 'CHECK'} ${run.label}: ${paths.length} paths`);
 	}
 	if (failures.length > 0) throw new Error(failures.join('\n'));

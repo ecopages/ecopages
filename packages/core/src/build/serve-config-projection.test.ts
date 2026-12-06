@@ -1,8 +1,15 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { SERVE_CONFIG_FIELDS } from '../deployment/serve-config.ts';
 import { loadEcoPagesConfig } from '../config/load-eco-config.ts';
+import { finalizeServeConfig } from '../config/assembly/finalize-serve-config.ts';
+import { DeclaringProcessor } from '../__fixtures__/stylesheets/declaring-processor.ts';
+import { AssetFactory } from '../assets/asset-processing-service/asset.factory.ts';
+import { getStylesheetKinds } from '../plugins/stylesheet-kinds.ts';
+import { findConsecutivePlainStylesheets } from '../route-renderer/page-loading/page-dependency-bundling.ts';
 import { createServeConfigData, createServeConfigSource } from './serve-config-projection.ts';
 
 const kitchenSinkDir = path.resolve(
@@ -15,6 +22,7 @@ function appConfigWith(options: unknown, fields: Partial<EcoPagesAppConfig> = {}
 	return {
 		rootDir: '/app',
 		integrations: [{ name: 'probe', serve: { module: '@ecopages/probe/serve', options } }],
+		processors: new Map(),
 		...fields,
 	} as unknown as EcoPagesAppConfig;
 }
@@ -42,9 +50,9 @@ describe('createServeConfigData and createServeConfigSource', () => {
 			'@ecopages/react/serve',
 		]);
 		expect(JSON.parse(JSON.stringify(data))).toEqual(data);
-		expect(Object.keys(data).filter((key) => key !== 'rootFromGraph' && key !== 'integrations')).toEqual(
-			SERVE_CONFIG_FIELDS.filter((field) => appConfig[field] !== undefined),
-		);
+		expect(
+			Object.keys(data).filter((key) => !['rootFromGraph', 'integrations', 'stylesheets'].includes(key)),
+		).toEqual(SERVE_CONFIG_FIELDS.filter((field) => appConfig[field] !== undefined));
 		for (const buildField of [
 			'processors',
 			'loaders',
@@ -122,5 +130,25 @@ describe('createServeConfigData and createServeConfigSource', () => {
 
 		expect(data.integrations[0]!.options).toEqual({ unset: undefined, kept: 1 });
 		expect(JSON.parse(JSON.stringify(data.integrations[0]!.options))).toEqual({ kept: 1 });
+	});
+
+	it('records the stylesheet kinds of the Processors, so a start, with none, classifies stylesheets as the build did', () => {
+		const build = appConfigWith({}, { processors: new Map([['declaring', new DeclaringProcessor()]]) });
+		const data = createServeConfigData(build, '/app/dist/server');
+		const rootDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-serve-kinds-')));
+		onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }));
+		const start = finalizeServeConfig(
+			{ data: { ...JSON.parse(JSON.stringify(data)), integrations: [] }, integrations: [] },
+			{ serverGraph: { dir: path.join(rootDir, 'dist/server'), cwd: rootDir } },
+		);
+		const stylesheets = ['card.module.scss', 'panel.module.scss'].map((file) =>
+			AssetFactory.createFileStylesheet({ filepath: `/app/src/${file}`, attributes: { rel: 'stylesheet' } }),
+		);
+
+		expect(start.processors.size).toBe(0);
+		expect(findConsecutivePlainStylesheets(stylesheets, getStylesheetKinds(start))).toEqual(
+			findConsecutivePlainStylesheets(stylesheets, getStylesheetKinds(build)),
+		);
+		expect(getStylesheetKinds(start).extensions).toEqual(['.css', '.scss']);
 	});
 });

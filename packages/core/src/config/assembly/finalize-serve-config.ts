@@ -412,7 +412,8 @@ class ServeOnlyIntegration extends IntegrationPlugin<unknown> {}
  *
  * @remarks
  * It reads no config module and creates no build adapter, Processor or loader, so build code that needs a build runtime
- * fails (`requireBuildRuntime`). Each Integration is its serve half alone. The app root resolves from the graph's
+ * fails (`requireBuildRuntime`). Each Integration is its serve half alone, and the stylesheet kinds are the ones the
+ * build recorded (`recordedStylesheetKinds`). The app root resolves from the graph's
  * folder, so the app is laid out from the bundle wherever it runs, and `ECOPAGES_BASE_URL` overrides the recorded
  * `baseUrl`.
  *
@@ -423,7 +424,7 @@ export function finalizeServeConfig(
 	options: { serverGraph: ServerGraph; globalScriptResolution?: GlobalScriptResolution },
 ): EcoPagesAppConfig {
 	const { serverGraph } = options;
-	const { rootFromGraph, integrations: descriptors, ...fields } = serveConfig.data;
+	const { rootFromGraph, integrations: descriptors, stylesheets, ...fields } = serveConfig.data;
 	const config = resolveServeConfig(
 		{
 			...fields,
@@ -434,6 +435,7 @@ export function finalizeServeConfig(
 		},
 		{ serverGraph, configFilePath: path.join(serverGraph.dir, SERVE_CONFIG_FILENAME) },
 	);
+	config.recordedStylesheetKinds = stylesheets;
 	createAppRuntime(config, { globalScriptResolution: options.globalScriptResolution });
 	return config;
 }

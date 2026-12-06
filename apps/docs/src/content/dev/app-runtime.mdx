@@ -69,6 +69,7 @@ import { createServeIntegration as i1 } from "@ecopages/core/html-pages/serve";
 export const data = {
 	"rootFromGraph": "../..",
 	"integrations": [{ "module": "@ecopages/kitajs/serve", "options": {} }, { "module": "@ecopages/core/html-pages/serve", "options": {} }],
+	"stylesheets": { "extensions": [".css"], "cssModuleExtensions": [".css"], "scopesCssModules": false },
 	"baseUrl": "https://shop.example",
 	"maxRequestBodySize": 10485760,
 };
@@ -78,7 +79,7 @@ export default function createServeConfig() {
 }
 ```
 
-The imports are static package specifiers, so the graph build, the one-core rule and the standalone copy see them as any other import. `data` holds the serve fields (`SERVE_CONFIG_FIELDS`: `baseUrl`, the directories, `workDir`, `maxRequestBodySize`, `trustProxy`, `allowedHosts`, `csrf`, `headers`, `defaultMetadata`, `cache`), the app root relative to the graph and each Integration's serve descriptor; `robotsTxt`, `sitemap`, `serverFiles`, `devToolbar`, the watch and prewarm paths, Processors and loaders stay at build. Every value must be JSON, except a `maxRequestBodySize` of `Infinity`: a function, class instance, symbol, bigint, non-finite number, `undefined` array item or cycle fails the build, naming the Integration or field and the key path. The factory builds new serve halves on each call, so two apps in one process share none. Every production module's `import.meta` names its emitted file, so app code declares the files it reads at runtime in `serverFiles`; development server builds rewrite `import.meta` to sources for every module.
+The imports are static package specifiers, so the graph build, the one-core rule and the standalone copy see them as any other import. `data` holds the serve fields (`SERVE_CONFIG_FIELDS`: `baseUrl`, the directories, `workDir`, `maxRequestBodySize`, `trustProxy`, `allowedHosts`, `csrf`, `headers`, `defaultMetadata`, `cache`), the app root relative to the graph, each Integration's serve descriptor, and the stylesheet kinds the Processors declare (`stylesheets`, a `StylesheetKindsData`), which `finalizeServeConfig()` sets as `recordedStylesheetKinds` so a start, which sets up no Processor, classifies stylesheets as the build did ([Stylesheet kinds](/dev/plugin-pipeline#stylesheet-kinds)); `robotsTxt`, `sitemap`, `serverFiles`, `devToolbar`, the watch and prewarm paths, Processors and loaders stay at build. Every value must be JSON, except a `maxRequestBodySize` of `Infinity`: a function, class instance, symbol, bigint, non-finite number, `undefined` array item or cycle fails the build, naming the Integration or field and the key path. The factory builds new serve halves on each call, so two apps in one process share none. Every production module's `import.meta` names its emitted file, so app code declares the files it reads at runtime in `serverFiles`; development server builds rewrite `import.meta` to sources for every module.
 
 ## Finalization
 

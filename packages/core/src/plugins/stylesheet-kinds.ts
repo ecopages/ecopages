@@ -63,33 +63,63 @@ export function findStylesheetProcessor(processors: Iterable<Processor>): Proces
 }
 
 /**
- * Builds the {@link StylesheetKinds} for the stylesheet Processor among `processors`, or for plain CSS alone.
+ * The JSON description of {@link StylesheetKinds}, which `eco.serve.mjs` records so a production start, which loads no
+ * Processor, classifies stylesheets as the build did.
+ */
+export type StylesheetKindsData = {
+	/** The lowercase, dotted stylesheet extensions, `.css` first. */
+	extensions: string[];
+	/** The extensions whose `.module.<ext>` files are CSS Modules, `.css` first. */
+	cssModuleExtensions: string[];
+	/** Whether the stylesheet Processor declares that it scopes CSS Modules. */
+	scopesCssModules: boolean;
+};
+
+/**
+ * Describes the {@link StylesheetKinds} of the stylesheet Processor among `processors`, or of plain CSS alone.
  *
  * @throws When two Processors declare a `stylesheet` capability.
  */
-export function createStylesheetKinds(processors: Iterable<Processor> = []): StylesheetKinds {
+export function describeStylesheetKinds(processors: Iterable<Processor> = []): StylesheetKindsData {
 	const capabilities = (findStylesheetProcessor(processors)?.getAssetCapabilities() ?? []).filter(
 		(capability) => capability.kind === 'stylesheet',
 	);
-	const declared = capabilities.flatMap((capability) => (capability.extensions ?? []).flatMap(extensionsOfPattern));
-	const extensions = [...new Set([CSS_EXTENSION, ...declared])];
-	const moduleExtensions = new Set([
-		CSS_EXTENSION,
-		...capabilities
-			.filter((capability) => capability.cssModules === true)
-			.flatMap((capability) => (capability.extensions ?? []).flatMap(extensionsOfPattern)),
-	]);
-	const moduleSuffixes = [...moduleExtensions].map((extension) => `${CSS_MODULE_INFIX}${extension}`);
+	const extensionsOf = (declaring: typeof capabilities) => [
+		...new Set([
+			CSS_EXTENSION,
+			...declaring.flatMap((capability) => (capability.extensions ?? []).flatMap(extensionsOfPattern)),
+		]),
+	];
+	const scoping = capabilities.filter((capability) => capability.cssModules === true);
+	return {
+		extensions: extensionsOf(capabilities),
+		cssModuleExtensions: extensionsOf(scoping),
+		scopesCssModules: scoping.length > 0,
+	};
+}
+
+/** The {@link StylesheetKinds} that `data` describes. */
+export function stylesheetKindsFrom(data: StylesheetKindsData): StylesheetKinds {
+	const moduleSuffixes = data.cssModuleExtensions.map((extension) => `${CSS_MODULE_INFIX}${extension}`);
 	const endsWithAny = (file: string, suffixes: readonly string[]) => {
 		const lower = file.toLowerCase();
 		return suffixes.some((suffix) => lower.endsWith(suffix));
 	};
 	return {
-		extensions,
-		isStylesheet: (file) => endsWithAny(file, extensions),
+		extensions: data.extensions,
+		isStylesheet: (file) => endsWithAny(file, data.extensions),
 		isCssModule: (file) => endsWithAny(file, moduleSuffixes),
-		scopesCssModules: capabilities.some((capability) => capability.cssModules === true),
+		scopesCssModules: data.scopesCssModules,
 	};
+}
+
+/**
+ * Builds the {@link StylesheetKinds} for the stylesheet Processor among `processors`, or for plain CSS alone.
+ *
+ * @throws When two Processors declare a `stylesheet` capability.
+ */
+export function createStylesheetKinds(processors: Iterable<Processor> = []): StylesheetKinds {
+	return stylesheetKindsFrom(describeStylesheetKinds(processors));
 }
 
 /** What to do about a CSS Module when no registered stylesheet Processor scopes them. */
@@ -99,9 +129,20 @@ export const CSS_MODULE_PROCESSOR_FIX =
 /** The kinds of an app with no stylesheet Processor. */
 export const PLAIN_CSS_KINDS: StylesheetKinds = createStylesheetKinds();
 
-/** The {@link StylesheetKinds} of the Processors registered on `appConfig`. */
-export function getStylesheetKinds(appConfig: Pick<EcoPagesAppConfig, 'processors'>): StylesheetKinds {
-	return createStylesheetKinds(appConfig.processors?.values() ?? []);
+/**
+ * The {@link StylesheetKinds} of `appConfig`: the ones a production start's build recorded, or else those of its
+ * registered Processors.
+ *
+ * @remarks
+ * A production start registers no Processor, so it answers from `recordedStylesheetKinds`, which `eco.serve.mjs`
+ * carries, and agrees with the build that recorded them.
+ */
+export function getStylesheetKinds(
+	appConfig: Pick<EcoPagesAppConfig, 'processors' | 'recordedStylesheetKinds'>,
+): StylesheetKinds {
+	return stylesheetKindsFrom(
+		appConfig.recordedStylesheetKinds ?? describeStylesheetKinds(appConfig.processors?.values() ?? []),
+	);
 }
 
 /**

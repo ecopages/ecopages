@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { path } from '@ecopages/file-system/path';
@@ -275,16 +274,16 @@ describe('launch-plan', () => {
 			try {
 				const serverDir = path.join(tempDir, 'dist', SERVER_BUNDLE_DIR);
 				const sourceConfigPath = path.join(tempDir, 'eco.config.ts');
-				const emittedConfigPath = path.join(serverDir, 'eco.config.mjs');
+				const serveConfigPath = path.join(serverDir, 'eco.serve.mjs');
 				fs.mkdirSync(serverDir, { recursive: true });
 				fs.writeFileSync(path.join(serverDir, SERVER_BUNDLE_FILENAME), '// bundled', 'utf8');
 				fs.writeFileSync(sourceConfigPath, 'export default {}', 'utf8');
-				fs.writeFileSync(emittedConfigPath, 'export default {}', 'utf8');
+				fs.writeFileSync(serveConfigPath, 'export default () => ({})', 'utf8');
 				fs.writeFileSync(
 					path.join(serverDir, 'manifest.json'),
 					JSON.stringify({
 						serverEntry: SERVER_BUNDLE_FILENAME,
-						emittedConfigModule: 'eco.config.mjs',
+						serveConfig: 'eco.serve.mjs',
 					}),
 					'utf8',
 				);
@@ -375,22 +374,6 @@ describe('launch-plan', () => {
 				fs.symlinkSync('../../outside.mjs', entry);
 
 				await expect(startPlan()).rejects.toThrow(/server entry dist\/server\/app\.mjs links outside dist\./);
-			} finally {
-				process.chdir(originalCwd);
-				fs.rmSync(tempDir, { recursive: true, force: true });
-			}
-		});
-
-		it('refuses an emitted config that links out of the bundle, before it pins it', async () => {
-			const tempDir = setupBundleFixture();
-			try {
-				writeBundle(tempDir, 'dist', { emittedConfigModule: 'eco.config.mjs' });
-				fs.writeFileSync(path.join(tempDir, 'outside.mjs'), 'export default {};');
-				fs.symlinkSync('../../outside.mjs', path.join(tempDir, 'dist', SERVER_BUNDLE_DIR, 'eco.config.mjs'));
-
-				await expect(startPlan()).rejects.toThrow(
-					/emitted config dist\/server\/eco\.config\.mjs links outside dist\./,
-				);
 			} finally {
 				process.chdir(originalCwd);
 				fs.rmSync(tempDir, { recursive: true, force: true });
@@ -513,23 +496,6 @@ describe('launch-plan', () => {
 				await expect(startPlan({ distDir: 'build' })).rejects.toThrow(
 					/build\/ holds a static-only build.*ecopages preview/,
 				);
-			} finally {
-				process.chdir(originalCwd);
-				fs.rmSync(tempDir, { recursive: true, force: true });
-			}
-		});
-
-		it('rejects an emitted config of the selected output directory that changed after the build', async () => {
-			const tempDir = setupBundleFixture();
-			try {
-				const emittedPath = path.join(tempDir, 'build', SERVER_BUNDLE_DIR, 'eco.config.mjs');
-				writeBundle(tempDir, 'build', {
-					emittedConfigModule: 'eco.config.mjs',
-					emittedConfigHash: createHash('sha256').update('export default {}').digest('hex'),
-				});
-				fs.writeFileSync(emittedPath, 'export default { edited: true }');
-
-				await expect(startPlan()).rejects.toThrow(/Ecopages config mismatch/);
 			} finally {
 				process.chdir(originalCwd);
 				fs.rmSync(tempDir, { recursive: true, force: true });

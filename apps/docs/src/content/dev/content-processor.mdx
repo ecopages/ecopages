@@ -23,7 +23,7 @@ sources:
 
 One `ContentScanner` per collection globs `**/*<ext>` under `srcDir/<contentDir>` for the collection's `extensions` (default `['.mdx']`). For each file it:
 
-- Reads frontmatter with `vfile-matter` and validates it with `validateStandardSchema`, so any Standard Schema library works. An invalid file fails the generation, which fails `ecopages build` instead of the first request.
+- Reads the YAML frontmatter block itself, with the `yaml` parser and no file abstraction, so the scanner a Dynamic Page may import loads no build tooling, and validates it with `validateStandardSchema`, so any Standard Schema library works. An invalid file fails the generation, which fails `ecopages build` instead of the first request.
 - Derives `slug` by stripping the longest matching extension from the path relative to the content root, using `/` separators, and `segments` as `slug.split('/')`. Extensions are matched longest-first so `.react.mdx` strips cleanly when `.mdx` is also declared.
 - Sorts entries with `orderBy`, defaulting to slug order.
 

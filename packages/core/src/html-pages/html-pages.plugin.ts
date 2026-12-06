@@ -3,7 +3,7 @@ import { IntegrationPlugin } from '../plugins/integration-plugin.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { EcoPageFile } from '../types/contracts.ts';
 import { requireBuildRuntime } from '../utils/app-runtime.ts';
-import { reviveHtmlPageModule, serializeHtmlPageModule, type SerializedHtmlPageModule } from './html-page-module.ts';
+import { serializeHtmlPageModule } from './html-page-module.ts';
 import { createServeIntegration } from './serve.ts';
 
 /**
@@ -26,7 +26,7 @@ export class HtmlPagesPlugin extends IntegrationPlugin {
 	 *
 	 * @remarks
 	 * Compiling parses and checks source, so it runs through the build runtime (`BuildRuntime.htmlPages`); a sealed
-	 * start revives the recorded module instead ({@link reviveCompiledPageModule}).
+	 * start revives the recorded module with the serve half instead.
 	 *
 	 * @throws For any other `.html` file, which is neither a Page nor the HTML template.
 	 */
@@ -47,9 +47,5 @@ export class HtmlPagesPlugin extends IntegrationPlugin {
 		context: { rootDir: string; filePath: string },
 	): { contents: string } {
 		return { contents: `${JSON.stringify(serializeHtmlPageModule(module, context.rootDir))}\n` };
-	}
-
-	override reviveCompiledPageModule(contents: string, context: { rootDir: string; filePath: string }): EcoPageFile {
-		return reviveHtmlPageModule(JSON.parse(contents) as SerializedHtmlPageModule, context.rootDir);
 	}
 }

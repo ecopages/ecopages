@@ -125,7 +125,7 @@ export async function loadConfigGraph(
 		outdir,
 		plugins: [
 			createAliasResolverPlugin(configDir),
-			createPreserveImportMetaPlugin(outdir, configDir, { configModule: sourceConfig, everyModule: true }),
+			createPreserveImportMetaPlugin(outdir, configDir, { everyModule: true }),
 		],
 	});
 	assertBuildSucceeded(result, `Could not build ${path.relative(path.cwd(), sourceConfig)}`);
@@ -251,7 +251,7 @@ function assertServerGraphStarted(serverDir: string): void {
  *
  * 1. The config graph is built and loaded ({@link loadConfigGraph}); that app is the one the build runs.
  * 2. `<distDir>` is emptied, the Processors are set up, once, and the server graph is emitted into `<distDir>/server`,
- *    with its own `eco.config.mjs` for `ecopages start`. The declared `serverFiles` are copied beside it.
+ *    with the serve config `eco.serve.mjs` that `ecopages start` loads instead of the config. The declared `serverFiles` are copied beside it.
  * 3. The app is handed to the graph with the build host (`registerPreparedServerGraphApp`, `createBuildHost`) and
  *    `entryPath` becomes the graph's `app.mjs`
  *    ({@link linkServerGraphEntry}). The runtime then runs it with the command's arguments; its `createApp` and
@@ -300,7 +300,7 @@ export async function prepareServerGraphEntry(entryPath: string): Promise<void> 
 		appConfig,
 		router,
 		outdir: serverDir,
-		serverEntry: { entryPath: entry, configPath: sourceConfig },
+		serverEntry: { entryPath: entry, sourceConfig, serveConfig: true },
 	});
 	writeProductionRouteList(appConfig, router.templateRoutes);
 	await copyDeclaredServerFiles(appConfig);

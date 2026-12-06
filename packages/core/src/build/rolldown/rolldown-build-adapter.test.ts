@@ -2223,7 +2223,7 @@ describe('RolldownBuildAdapter', () => {
 
 		await buildWithCoreImports(['oxc-parser'], {
 			...staged,
-			naming: 'eco.config.mjs',
+			naming: 'worker.mjs',
 			reportPackagesOutsideRoot: true,
 		});
 		await buildWithCoreImports(['@ecopages/logger', 'oxc-parser'], {
@@ -2233,7 +2233,7 @@ describe('RolldownBuildAdapter', () => {
 		});
 
 		expect(warn.mock.calls.map((call) => String(call[0]).split(';')[0])).toEqual([
-			'dist/server/eco.config.mjs imports 1 package from outside the app folder (oxc-parser)',
+			'dist/server/worker.mjs imports 1 package from outside the app folder (oxc-parser)',
 			'dist/server/app.bundle.mjs imports 2 packages from outside the app folder (@ecopages/logger, oxc-parser)',
 		]);
 	});

@@ -17,6 +17,7 @@ import { fromRolldownModuleId } from './rolldown-module-id.ts';
 import { isPackageSourceKey, toSourceKey } from '../../utils/source-key.ts';
 import { publishedEcopagesPackageOf } from './ecopages-packages.ts';
 import { createBuildOnlyImportGuardPlugin } from './build-only-import-guard-plugin.ts';
+import { SERVE_CONFIG_FILENAME } from '../../deployment/serve-config.ts';
 
 /** How one build emits the server graph that `ecopages start` runs. */
 export type ServerGraphBuildOptions = {
@@ -59,9 +60,12 @@ export type ServerGraphBuildOptions = {
 	/** Other paths of the source config, relative to the graph's directory (`ServerGraph.sourceConfigAliases`). */
 	sourceConfigAliases?: readonly string[];
 	/**
-	 * The config module the graph emits as `eco.config.mjs`, an absolute path; app code that reaches a build-only
-	 * package through it fails the build ({@link createBuildOnlyImportGuardPlugin}).
+	 * The source of the serve config the graph emits as `eco.serve.mjs` ({@link SERVE_CONFIG_MODULE_ID}), for a graph
+	 * that `ecopages start` runs. Such a graph also fails when app code reaches a build-only package through the config
+	 * or an Ecopages build entry ({@link createBuildOnlyImportGuardPlugin}).
 	 */
+	serveConfigSource?: string;
+	/** The source config, an absolute path, which app code must not reach build-only packages through. */
 	configModule?: string;
 	integrations: readonly { name: string; extensions: readonly string[]; compilesPageModules: boolean }[];
 	/**
@@ -112,8 +116,11 @@ export const SHARED_ENTRY_MODULES_MESSAGE =
 /** Entry names whose output files keep a fixed name, so launchers and the deploy manifest can find them. */
 export const FIXED_SERVER_GRAPH_ENTRY_FILES: Readonly<Record<string, string>> = {
 	app: 'app.mjs',
-	'eco.config': 'eco.config.mjs',
+	'eco.serve': SERVE_CONFIG_FILENAME,
 };
+
+/** The id of the module the graph emits as `eco.serve.mjs`, whose source the build generates from the config. */
+export const SERVE_CONFIG_MODULE_ID = '\0ecopages:serve-config';
 
 /**
  * The core functions that read the graph an app runs from, by the core export that holds them: each import of that
@@ -121,8 +128,10 @@ export const FIXED_SERVER_GRAPH_ENTRY_FILES: Readonly<Record<string, string>> = 
  *
  * @remarks
  * `from` is the core export the bound function and the re-exports come from, and `reexport` what the module
- * re-exports beside the bound function, `'*'` for everything. `@ecopages/core/create-app` is the source-mode entry,
- * which loads the build, so the graph takes the app from `@ecopages/core/serve` and re-exports only `EcopagesApp`.
+ * re-exports beside the bound function. `@ecopages/core/create-app` and `@ecopages/core/config` are build entries, so
+ * the graph takes both functions from `@ecopages/core/serve` and re-exports only `EcopagesApp`: in a graph,
+ * `loadEcoPagesConfig()` returns the serve config `eco.serve.mjs` recorded, and app code imports nothing else from
+ * `@ecopages/core/config`.
  */
 const SERVER_GRAPH_BINDINGS = {
 	'create-app': {
@@ -133,9 +142,9 @@ const SERVER_GRAPH_BINDINGS = {
 	},
 	config: {
 		exported: 'loadEcoPagesConfig',
-		bound: 'loadEcoPagesConfigFromServerGraph',
-		from: '@ecopages/core/config',
-		reexport: '*',
+		bound: 'loadServeConfigFromServerGraph',
+		from: '@ecopages/core/serve',
+		reexport: [],
 	},
 } as const;
 
@@ -446,7 +455,7 @@ function createServerGraphBindingPlugin(options: ServerGraphBuildOptions): Rolld
 		const specifier = JSON.stringify(from);
 		return [
 			`import { ${bound} } from ${specifier};`,
-			reexport === '*' ? `export * from ${specifier};` : `export { ${reexport.join(', ')} } from ${specifier};`,
+			...(reexport.length > 0 ? [`export { ${reexport.join(', ')} } from ${specifier};`] : []),
 			`const graph = { url: ${GRAPH_ROOT_URL_PLACEHOLDER}${cwd}${sourceConfig}${aliases} };`,
 			`export function ${exported}(options) {`,
 			`\treturn ${bound}(graph, options);`,
@@ -659,6 +668,21 @@ function createProductionModePlugin(options: ServerGraphBuildOptions): RolldownP
 	};
 }
 
+/** Loads the serve config the graph emits as `eco.serve.mjs` from the source the build generated. */
+function createServeConfigPlugin(source: string): RolldownPlugin {
+	return {
+		name: 'ecopages-server-graph-serve-config',
+		resolveId: {
+			filter: { id: /^\0ecopages:serve-config$/u },
+			handler: (id) => id,
+		},
+		load: {
+			filter: { id: /^\0ecopages:serve-config$/u },
+			handler: () => ({ code: source, moduleSideEffects: false }),
+		},
+	};
+}
+
 /** The plugins that make one build the server graph. */
 export function createServerGraphPlugins(options: ServerGraphBuildOptions): RolldownPlugin[] {
 	if (options.scanEntryGraph) {
@@ -668,9 +692,16 @@ export function createServerGraphPlugins(options: ServerGraphBuildOptions): Roll
 		...(options.reuseModules ? [createReuseModulesPlugin(options.reuseModules, options.onReusedModule)] : []),
 		createProductionModePlugin(options),
 		createOneCorePlugin(options),
-		...(options.configModule
-			? [createBuildOnlyImportGuardPlugin({ appRoot: options.appRoot, configModule: options.configModule })]
-			: []),
+		...(options.serveConfigSource === undefined
+			? []
+			: [
+					createServeConfigPlugin(options.serveConfigSource),
+					createBuildOnlyImportGuardPlugin({
+						appRoot: options.appRoot,
+						configModule: options.configModule,
+						boundSpecifiers: serverGraphBoundSpecifiers(options.appRoot),
+					}),
+				]),
 		createViewReferencePlugin(options),
 		createServerGraphBindingPlugin(options),
 		createServerWorkerEntriesPlugin(),

@@ -15,9 +15,8 @@ export const SERVER_BUNDLE_MANIFEST_FILENAME = 'manifest.json';
  */
 export interface ServerBundleDeployManifest {
 	serverEntry: string;
-	emittedConfigModule?: string;
-	/** Content hash of the emitted production config artifact. */
-	emittedConfigHash?: string;
+	/** The serve config a start loads instead of the app's config, `eco.serve.mjs`. */
+	serveConfig?: string;
 	/** Id shared with `routes.json`, `server-modules.json`, and `processed-assets.json`. */
 	buildId?: string;
 	/** Present for a standalone build: the packages copied into `node_modules` beside the server entry. */
@@ -49,7 +48,7 @@ function isServerBundleDeployManifest(value: unknown): value is ServerBundleDepl
  *
  * @remarks
  * The `ecopages start` launcher, the graph's config loader and the completeness check all resolve through this one
- * class, so the entry the launcher spawns, the emitted config the graph imports and every listed server module and
+ * class, so the entry the launcher spawns, the serve config the graph imports and every listed server module and
  * output are checked against the selected bundle before anything runs them. `dist/` is trusted executable code: the
  * check gives a clear error for a broken layout, not a security boundary.
  *
@@ -141,19 +140,32 @@ export class ProductionBundle {
 	}
 
 	/**
-	 * The emitted config the manifest names, as named in the bundle, or `undefined` when the manifest names none.
+	 * The serve config the manifest names, as named in the bundle, before any check of the file.
 	 *
-	 * @throws When the bundle holds no readable manifest, or the config it names is missing, outside the bundle or links
-	 * out of it.
+	 * @throws When the bundle holds no readable manifest, or the manifest names no serve config, as one an older
+	 * `@ecopages/core` wrote.
 	 */
-	emittedConfig(): string | undefined {
+	listedServeConfig(): ListedFile {
 		const manifest = this.requireManifest();
-		if (!manifest.emittedConfigModule) return undefined;
-		const config: ListedFile = {
-			file: path.join(this.serverDir, manifest.emittedConfigModule),
-			label: 'emitted config',
+		if (!manifest.serveConfig) {
+			throw new Error(
+				`${this.describe(this.manifestPath)} names no serve config, so an older @ecopages/core built it. Run \`ecopages build\` again.`,
+			);
+		}
+		return {
+			file: path.join(this.serverDir, manifest.serveConfig),
+			label: 'serve config',
 			listedBy: this.manifestPath,
 		};
+	}
+
+	/**
+	 * The serve config the manifest names, as named in the bundle.
+	 *
+	 * @throws As {@link listedServeConfig} does, and when the config is missing, outside the bundle or links out of it.
+	 */
+	serveConfig(): string {
+		const config = this.listedServeConfig();
 		this.requireListed(config);
 		this.require(config.file, config.label);
 		return config.file;

@@ -112,7 +112,7 @@ These flags are supported by server commands and map to environment variables.
 | `-b, --base-url <url>`     | `ECOPAGES_BASE_URL`     | Public base URL                                           |
 | `-d, --debug`              | `ECOPAGES_LOGGER_DEBUG` | Enable debug logs                                         |
 | `-e, --entry-file <file>`  | `ECOPAGES_ENTRY_FILE`   | Entry file (default `app.ts`); `start` runs the built bundle and `types` ignores it |
-| `-c, --config <file>`      | `ECOPAGES_CONFIG_FILE`  | Ecopages config file (default `eco.config.ts`); `start` refuses it and ignores the variable, since it runs the config the build used |
+| `-c, --config <file>`      | `ECOPAGES_CONFIG_FILE`  | Ecopages config file (default `eco.config.ts`); `start` refuses it and ignores the variable, since it runs the serve config the build recorded (`dist/server/eco.serve.mjs`) |
 | `--runtime <runtime>`      | -                       | Force execution via `bun` or `node` |
 | `--dist-dir <dir>`         | -                       | `start` only: select the existing production output directory |
 

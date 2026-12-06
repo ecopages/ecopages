@@ -975,12 +975,9 @@ importers:
       unified:
         specifier: ^11.0.5
         version: 11.0.5
-      vfile:
-        specifier: ^6.0.3
-        version: 6.0.3
-      vfile-matter:
-        specifier: ^5.0.1
-        version: 5.0.1
+      yaml:
+        specifier: ^2.9.0
+        version: 2.9.0
     devDependencies:
       '@ecopages/core':
         specifier: workspace:*
@@ -1193,6 +1190,9 @@ importers:
       micromark-extension-gfm:
         specifier: ^3.0.0
         version: 3.0.0
+      sharp:
+        specifier: ^0.35.3
+        version: 0.35.4(@types/node@24.13.3)
       tiptap-markdown:
         specifier: ^0.9.0
         version: 0.9.0(@tiptap/core@3.34.0(@tiptap/pm@3.34.0))

@@ -30,8 +30,10 @@ describe('assertProductionDistComplete', () => {
 		fileSystem.ensureDir(serverDir);
 		writeFileSync(path.join(serverDir, SERVER_BUNDLE_FILENAME), 'export {};\n');
 		writeFileSync(path.join(serverDir, 'page.mjs'), 'export {};\n');
+		writeFileSync(path.join(serverDir, 'eco.serve.mjs'), 'export default () => ({});\n');
 		writeJson(path.join(serverDir, 'manifest.json'), {
 			serverEntry: SERVER_BUNDLE_FILENAME,
+			serveConfig: 'eco.serve.mjs',
 			buildId,
 		});
 		writeJson(path.join(serverDir, PRODUCTION_ROUTES_FILENAME), {
@@ -69,6 +71,14 @@ describe('assertProductionDistComplete', () => {
 		fileSystem.remove(path.join(rootDir, 'dist', SERVER_BUNDLE_DIR, 'page.mjs'));
 		expect(() => assertProductionDistComplete(rootDir, 'dist')).toThrow(
 			/The production server module .*page\.mjs is missing/,
+		);
+	});
+
+	it('rejects a dist/ whose serve config is missing, naming it', () => {
+		const rootDir = createCompleteDist();
+		fileSystem.remove(path.join(rootDir, 'dist', SERVER_BUNDLE_DIR, 'eco.serve.mjs'));
+		expect(() => assertProductionDistComplete(rootDir, 'dist')).toThrow(
+			/serve config .*eco\.serve\.mjs is missing/,
 		);
 	});
 

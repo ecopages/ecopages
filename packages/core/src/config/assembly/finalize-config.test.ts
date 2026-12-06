@@ -15,6 +15,8 @@ import {
 import { Processor } from '../../plugins/processor.ts';
 import { fileSystem } from '@ecopages/file-system';
 import { finalizeEcoPagesConfig } from './finalize-config.ts';
+import { finalizeServeConfig } from './finalize-serve-config.ts';
+import type { ServeConfig } from '../../deployment/serve-config.ts';
 import type { EcoPagesUserConfig } from '../user-config-types.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 import { requireBuildRuntime } from '../../utils/app-runtime.ts';
@@ -31,6 +33,12 @@ const createMockIntegration = (
 	})(testIntegrationConfig({ name, extensions, renderer: TestStringRenderer }));
 };
 
+/** The serve config `eco.serve.mjs` records for `integration`, for a graph two folders below the app root. */
+const serveConfigOf = ({ serve, serveIntegration }: IntegrationPlugin): ServeConfig => ({
+	data: { rootFromGraph: '../..', integrations: [serve] },
+	integrations: [serveIntegration],
+});
+
 const finalize = (userConfig: EcoPagesUserConfig = {}) =>
 	finalizeEcoPagesConfig({
 		rootDir: '/project',
@@ -39,14 +47,11 @@ const finalize = (userConfig: EcoPagesUserConfig = {}) =>
 	});
 
 describe('finalizeEcoPagesConfig configModuleFiles', () => {
-	test.each([
-		{ source: 'a config loaded from source', configFile: 'eco.config.ts', scanned: true },
-		{ source: 'the emitted production config', configFile: 'dist/server/eco.config.mjs', scanned: false },
-	])('lists the files that $source imports only when it is scanned', async ({ configFile, scanned }) => {
+	test('lists the files a config loaded from source imports', async () => {
 		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'eco-config-module-files-')));
 		try {
 			const optionsPath = path.join(rootDir, 'src/options.ts');
-			const configFilePath = path.join(rootDir, configFile);
+			const configFilePath = path.join(rootDir, 'eco.config.ts');
 			fs.mkdirSync(path.dirname(optionsPath), { recursive: true });
 			fs.mkdirSync(path.dirname(configFilePath), { recursive: true });
 			fs.writeFileSync(optionsPath, 'export const options = { a: 1 };\n');
@@ -57,9 +62,7 @@ describe('finalizeEcoPagesConfig configModuleFiles', () => {
 
 			const appConfig = await finalizeEcoPagesConfig({ rootDir }, { configFilePath });
 
-			expect(appConfig.absolutePaths.configModuleFiles.sort()).toEqual(
-				(scanned ? [configFilePath, optionsPath] : [configFilePath]).sort(),
-			);
+			expect(appConfig.absolutePaths.configModuleFiles.sort()).toEqual([configFilePath, optionsPath].sort());
 		} finally {
 			fs.rmSync(rootDir, { recursive: true, force: true });
 		}
@@ -456,17 +459,9 @@ describe('finalizeEcoPagesConfig', () => {
 				(method) => vi.spyOn(fileSystem, method),
 			);
 
-			const config = await finalizeEcoPagesConfig(
-				{
-					rootDir,
-					distDir: '/build-machine/app/dist',
-					integrations: [createMockIntegration('kitajs', ['.kita.tsx'])],
-				},
-				{
-					configFilePath: path.join(serverDir, 'eco.config.mjs'),
-					serverGraph: { dir: serverDir, cwd: rootDir },
-				},
-			);
+			const config = finalizeServeConfig(serveConfigOf(createMockIntegration('kitajs', ['.kita.tsx'])), {
+				serverGraph: { dir: serverDir, cwd: rootDir },
+			});
 
 			expect(config.absolutePaths.htmlTemplatePath).toBe(path.join(rootDir, 'src/includes/html.kita.tsx'));
 			expect(config.absolutePaths.error404TemplatePath).toBe(path.join(rootDir, 'src/pages/404.html'));
@@ -491,13 +486,9 @@ describe('finalizeEcoPagesConfig', () => {
 				`${JSON.stringify({ modules: { 'src/pages/404.html': '404-html.json' }, templates: { 404: { filePath: 'src/pages/404.html', sourceKey: 'src/pages/404.html' } } })}\n`,
 			);
 
-			const config = await finalizeEcoPagesConfig(
-				{ rootDir, integrations: [createMockIntegration('kitajs', ['.kita.tsx'])] },
-				{
-					configFilePath: path.join(serverDir, 'eco.config.mjs'),
-					serverGraph: { dir: serverDir, cwd: rootDir },
-				},
-			);
+			const config = finalizeServeConfig(serveConfigOf(createMockIntegration('kitajs', ['.kita.tsx'])), {
+				serverGraph: { dir: serverDir, cwd: rootDir },
+			});
 
 			expect(config.absolutePaths.error404TemplatePath).toBe(path.join(rootDir, 'src/pages/404.kita.tsx'));
 		} finally {

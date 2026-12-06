@@ -1016,7 +1016,7 @@ describe('CLI Commands', () => {
 
 		await expect(runCli(['start', ...flag])).rejects.toThrow('process.exit:1');
 		expect(launchPlan.createLaunchPlan).not.toHaveBeenCalled();
-		expect(String(loggedErrors.at(-1))).toContain('dist/server/eco.config.mjs');
+		expect(String(loggedErrors.at(-1))).toContain('dist/server/eco.serve.mjs');
 		expect(String(loggedErrors.at(-1))).toContain('ecopages build');
 
 		await runCli(['start', '--help']);

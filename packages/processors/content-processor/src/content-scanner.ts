@@ -1,10 +1,12 @@
 import { path } from '@ecopages/file-system/path';
 import { validateStandardSchema, type StandardSchema } from '@ecopages/core';
-import { VFile } from 'vfile';
-import { matter } from 'vfile-matter';
+import { parse as parseYaml } from 'yaml';
 import { fileSystem } from '@ecopages/file-system';
 import { compareEntriesBySlug, type EntryComparator } from './sort.ts';
 import type { ContentEntry } from './types.ts';
+
+/** A YAML frontmatter block at the start of a file, between `---` lines. */
+const FRONTMATTER_PATTERN = /^---(?:\r?\n|\r)(?:([\s\S]*?)(?:\r?\n|\r))?---(?:\r?\n|\r|$)/u;
 
 export type ContentScannerConfig<T extends Record<string, unknown> = Record<string, unknown>> = {
 	/** Absolute directory scanned for content files. */
@@ -68,9 +70,8 @@ export class ContentScanner<T extends Record<string, unknown> = Record<string, u
 	}
 
 	private async parseFrontmatter(raw: string): Promise<T> {
-		const file = new VFile({ value: raw });
-		matter(file);
-		return validateStandardSchema(this.schema, file.data.matter);
+		const block = FRONTMATTER_PATTERN.exec(raw)?.[1];
+		return validateStandardSchema(this.schema, (block && parseYaml(block)) || {});
 	}
 
 	private async loadCache(): Promise<ContentCache<T>> {

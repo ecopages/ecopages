@@ -582,12 +582,12 @@ describe('createServerGraphPlugins', () => {
 		write(
 			root,
 			'node_modules/@ecopages/core/serve.js',
-			"export const createAppFromServerGraph = (graph, options) => ({ graph, options });\nexport const EcopagesApp = 'EcopagesApp';\n",
+			"export const createAppFromServerGraph = (graph, options) => ({ graph, options });\nexport const loadServeConfigFromServerGraph = (graph, options) => ({ graph, options });\nexport const EcopagesApp = 'EcopagesApp';\n",
 		);
 		write(
 			root,
 			'node_modules/@ecopages/core/config.js',
-			'export const loadEcoPagesConfigFromServerGraph = (graph, options) => ({ graph, options });\n',
+			"export const loadEcoPagesConfig = () => { throw new Error('the source-mode loader'); };\n",
 		);
 		write(
 			root,

@@ -1,10 +1,10 @@
-import { contentHash } from '../utils/content-hash.ts';
 import { assertStandalonePlatform, type StandaloneManifest } from '../deployment/standalone-manifest.ts';
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { CLIENT_OUTPUT_DIR, SERVER_BUNDLE_DIR, SERVER_BUNDLE_FILENAME } from '../utils/resolve-entry-file.ts';
 import { ensureProductionBuildId } from './production-build-id.ts';
+import { SERVE_CONFIG_FILENAME } from '../deployment/serve-config.ts';
 import {
 	ProductionBundle,
 	SERVER_BUNDLE_MANIFEST_FILENAME,
@@ -38,41 +38,22 @@ export function getServerBundleOutputPaths(appConfig: EcoPagesAppConfig): {
 }
 
 /**
- * Hashes a config file recorded in, or checked against, the deploy manifest.
- *
- * @remarks
- * The build may run under Bun while `ecopages start` checks the manifest under Node, so the hash must not depend
- * on the runtime or on the file-system implementation. SHA-256 is computed here rather than through
- * `fileSystem.hash`. Start compares this hash of the emitted config only.
- */
-function hashDeployConfigFile(filePath: string): string {
-	return contentHash(fileSystem.readFileAsBuffer(filePath));
-}
-
-function hashExistingFile(filePath: string | undefined): string | undefined {
-	return filePath && fileSystem.exists(filePath) ? hashDeployConfigFile(filePath) : undefined;
-}
-
-/**
  * Writes the deploy manifest beside the server entry, after the `package.json` that makes its chunks ESM, so the
  * manifest is the last file a build writes.
+ *
+ * The manifest names the serve config `eco.serve.mjs` beside the entry, which every server graph build emits.
  *
  * @param options.outputDir - Directory that receives the manifest instead of `<distDir>/server`.
  */
 export function writeServerBundleDeployManifest(
 	appConfig: EcoPagesAppConfig,
 	serverEntryPath: string,
-	options?: { emittedConfigModule?: string; outputDir?: string; standalone?: StandaloneManifest },
+	options?: { outputDir?: string; standalone?: StandaloneManifest },
 ): void {
 	const manifestDir = options?.outputDir ?? getServerBundleOutputPaths(appConfig).serverOutdir;
-	const emittedConfigPath = options?.emittedConfigModule
-		? path.join(manifestDir, options.emittedConfigModule)
-		: undefined;
-
 	const payload: ServerBundleDeployManifest = {
 		serverEntry: path.relative(manifestDir, serverEntryPath),
-		emittedConfigModule: options?.emittedConfigModule,
-		emittedConfigHash: hashExistingFile(emittedConfigPath),
+		serveConfig: SERVE_CONFIG_FILENAME,
 		buildId: ensureProductionBuildId(appConfig),
 		standalone: options?.standalone,
 	};
@@ -164,37 +145,6 @@ export function resolveProductionServerEntry(rootDir: string, distDir: string): 
 }
 
 /**
- * Returns the emitted config the deploy manifest of one build output names, or `undefined` when it names none.
- *
- * @param rootDir - Project root; `distDir` is relative to it.
- * @param distDir - The build output directory.
- * @throws When the build output has no readable manifest, or the config is missing, outside it or links out of it.
- */
-export function resolveProductionEmittedConfig(rootDir: string, distDir: string): string | undefined {
-	return new ProductionBundle(distDir, rootDir).emittedConfig();
-}
-
-function isEmittedConfigArtifact(
-	manifest: ServerBundleDeployManifest,
-	manifestDir: string,
-	requestedPath: string,
-): boolean {
-	if (!manifest.emittedConfigModule) {
-		return false;
-	}
-	const emittedArtifactPath = path.resolve(manifestDir, manifest.emittedConfigModule);
-	if (path.resolve(requestedPath) !== emittedArtifactPath) return false;
-	return (
-		!manifest.emittedConfigHash ||
-		(fileSystem.exists(requestedPath) && hashDeployConfigFile(requestedPath) === manifest.emittedConfigHash)
-	);
-}
-
-function hasConfigIdentity(manifest: ServerBundleDeployManifest): boolean {
-	return Boolean(manifest.emittedConfigModule || manifest.emittedConfigHash);
-}
-
-/**
  * Checks, before a start spawns anything, that the native packages a standalone build copied were built for this
  * platform; `ecopages start` checks here, before the runtime loads a package that loads its addon as it is imported.
  *
@@ -203,35 +153,4 @@ function hasConfigIdentity(manifest: ServerBundleDeployManifest): boolean {
 export function assertProductionPlatform(rootDir: string, distDir: string): void {
 	const bundle = new ProductionBundle(distDir, rootDir);
 	assertStandalonePlatform(bundle.requireManifest().standalone, bundle.describe(bundle.dir));
-}
-
-/**
- * @remarks
- * Production `start` must not load a different config than the one compiled into the bundle.
- * It compares only the emitted config artifact; it does not read source files.
- *
- * @param rootDir - Project root; `options.distDir` is relative to it.
- * @param options.distDir - The build output directory whose manifest is checked.
- * @throws When that directory has no readable manifest, or the config differs from the one built.
- */
-export function assertProductionConfigIdentity(
-	rootDir: string,
-	requestedConfigPath: string | undefined,
-	options: { distDir: string },
-): void {
-	if (!requestedConfigPath) {
-		return;
-	}
-
-	const bundle = new ProductionBundle(options.distDir, rootDir);
-	const manifest = bundle.requireManifest();
-	if (!hasConfigIdentity(manifest)) return;
-
-	if (isEmittedConfigArtifact(manifest, bundle.serverDir, requestedConfigPath)) {
-		return;
-	}
-
-	throw new Error(
-		`Ecopages config mismatch: production bundle was built with bundled config, but start requested ${requestedConfigPath}.`,
-	);
 }

@@ -438,14 +438,13 @@ describe('serve closure of the repository', () => {
 		).toEqual([]);
 	});
 
-	test('the app a server graph creates loads no dev session, watcher, dev toolbar or static site generator', async () => {
-		const crossings = await findServeClosureCrossings(['@ecopages/core/serve']);
+	test('the app a server graph creates and the serve config it loads reach no build or dev code and no build-only package', async () => {
 		expect(
-			crossings.filter((chain) =>
-				/ -> packages\/core\/src\/(?:dev|watchers|static-site-generator|dev-toolbar|hmr)\/|dev-session\.ts$| -> @clack\/prompts$/u.test(
-					chain,
-				),
-			),
+			await findServeClosureCrossings([
+				'@ecopages/core/serve',
+				'packages/core/src/config/load-serve-config.ts',
+				'packages/core/src/config/assembly/finalize-serve-config.ts',
+			]),
 		).toEqual([]);
 	});
 

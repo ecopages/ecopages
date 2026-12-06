@@ -1,11 +1,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createHostPolicy } from '../../adapters/shared/http/host-policy.ts';
-import { testIntegration, TestStringRenderer } from '../../__fixtures__/test-integration.ts';
+import { testIntegrationConfig, TestStringRenderer } from '../../__fixtures__/test-integration.ts';
 import { MISSING_BUILD_RUNTIME, requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
-import { finalizeServeConfig } from './finalize-serve-config.ts';
+import type { ServeConfig, ServeConfigData } from '../../deployment/serve-config.ts';
+import { finalizeServeConfig, resolveServeConfig } from './finalize-serve-config.ts';
 
 vi.mock('../../build/rolldown/rolldown-build-adapter.ts', () => {
 	throw new Error('Serve finalization imported the Rolldown build adapter.');
@@ -17,82 +18,82 @@ vi.mock('../config-module-files.ts', () => {
 	throw new Error('Serve finalization imported the config module scan.');
 });
 
-const finalize = () =>
-	finalizeServeConfig({
-		rootDir: '/project',
-		integrations: [
-			testIntegration({ name: 'serve-test', extensions: ['.serve.ts'], renderer: TestStringRenderer }),
-		],
-	});
+const { serve, serveIntegration } = testIntegrationConfig({
+	name: 'serve-test',
+	extensions: ['.serve.ts'],
+	renderer: TestStringRenderer,
+});
+
+/** The serve config of an app at `rootDir` whose graph lies in `dist/server`, as `eco.serve.mjs` returns it. */
+const serveConfigOf = (fields: Partial<ServeConfigData> = {}): ServeConfig => ({
+	data: { rootFromGraph: '../..', integrations: [serve], ...fields },
+	integrations: [serveIntegration],
+});
 
 describe('finalizeServeConfig', () => {
-	test('finalizes a serve config into a runtime with no build state', async () => {
-		const config = await finalize();
+	let rootDir: string;
+	let serverGraph: { dir: string; cwd: string };
+
+	beforeEach(() => {
+		rootDir = path.fromNative(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'eco-serve-config-'))));
+		serverGraph = { dir: path.join(rootDir, 'dist/server'), cwd: '../..' };
+		fs.mkdirSync(serverGraph.dir, { recursive: true });
+	});
+
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		fs.rmSync(rootDir, { recursive: true, force: true });
+	});
+
+	test('finalizes the serve halves into a runtime with no build state, laid out from the graph', () => {
+		const config = finalizeServeConfig(serveConfigOf({ srcDir: 'app' }), { serverGraph });
 
 		expect(requireAppRuntime(config).build).toBeNull();
 		expect(requireAppRuntime(config).pageBrowserGraphSession).toBeDefined();
-		expect(config.integrations.map((integration) => integration.name)).toContain('serve-test');
+		expect(config.integrations.map(({ name, serve }) => [name, serve.module])).toEqual([
+			['serve-test', 'test:serve-test'],
+		]);
+		expect(config.integrations[0]!.serveIntegration).toBe(serveIntegration);
 		expect(config.processors.size).toBe(0);
 		expect(config.loaders.size).toBe(0);
+		expect(config.rootDir).toBe(rootDir);
+		expect(config.absolutePaths.srcDir).toBe(path.join(rootDir, 'app'));
+		expect(config.absolutePaths.distDir).toBe(path.join(rootDir, 'dist/client'));
 	});
 
-	test('build code fails on a runtime finalized from a serve config, naming the missing build runtime', async () => {
-		const config = await finalize();
+	test('build code fails on a runtime finalized from a serve config, naming the missing build runtime', () => {
+		const config = finalizeServeConfig(serveConfigOf(), { serverGraph });
 
 		expect(() => requireBuildRuntime(config)).toThrow(MISSING_BUILD_RUNTIME);
 	});
 
-	describe('ECOPAGES_BASE_URL', () => {
-		const config = (rootDir = '/project') => ({
-			rootDir,
-			baseUrl: 'https://built.example',
-			integrations: [
-				testIntegration({ name: 'serve-test', extensions: ['.serve.ts'], renderer: TestStringRenderer }),
-			],
+	test('ECOPAGES_BASE_URL overrides the recorded baseUrl at a start, for the hosts it answers too', () => {
+		vi.stubEnv('ECOPAGES_BASE_URL', 'https://shop.example');
+
+		const started = finalizeServeConfig(serveConfigOf({ baseUrl: 'https://built.example' }), { serverGraph });
+
+		expect(started.baseUrl).toBe('https://shop.example');
+		const hosts = createHostPolicy({
+			allowedHosts: started.allowedHosts,
+			baseUrl: started.baseUrl,
+			development: false,
 		});
+		expect(hosts.allows('shop.example')).toBe(true);
+		expect(hosts.allows('built.example')).toBe(false);
+	});
+});
 
-		test('only fills in a baseUrl the config leaves unset outside a server graph', async () => {
-			vi.stubEnv('ECOPAGES_BASE_URL', 'https://shop.example');
+describe('resolveServeConfig', () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
 
-			expect((await finalizeServeConfig(config())).baseUrl).toBe('https://built.example');
-			expect(
-				(
-					await finalizeServeConfig({
-						rootDir: '/project',
-						integrations: [
-							testIntegration({
-								name: 'serve-test',
-								extensions: ['.serve.ts'],
-								renderer: TestStringRenderer,
-							}),
-						],
-					})
-				).baseUrl,
-			).toBe('https://shop.example');
-		});
+	test('ECOPAGES_BASE_URL only fills in a baseUrl the config leaves unset outside a server graph', () => {
+		vi.stubEnv('ECOPAGES_BASE_URL', 'https://shop.example');
 
-		test('overrides the recorded baseUrl at a start from a server graph, for the hosts it answers too', async () => {
-			const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'eco-serve-base-url-')));
-			try {
-				const serverDir = path.join(rootDir, 'dist/server');
-				fs.mkdirSync(serverDir, { recursive: true });
-				vi.stubEnv('ECOPAGES_BASE_URL', 'https://shop.example');
-
-				const started = await finalizeServeConfig(config(rootDir), {
-					serverGraph: { dir: serverDir, cwd: rootDir },
-				});
-
-				expect(started.baseUrl).toBe('https://shop.example');
-				const hosts = createHostPolicy({
-					allowedHosts: started.allowedHosts,
-					baseUrl: started.baseUrl,
-					development: false,
-				});
-				expect(hosts.allows('shop.example')).toBe(true);
-				expect(hosts.allows('built.example')).toBe(false);
-			} finally {
-				fs.rmSync(rootDir, { recursive: true, force: true });
-			}
-		});
+		expect(resolveServeConfig({ rootDir: '/project', baseUrl: 'https://built.example' }).baseUrl).toBe(
+			'https://built.example',
+		);
+		expect(resolveServeConfig({ rootDir: '/project' }).baseUrl).toBe('https://shop.example');
 	});
 });

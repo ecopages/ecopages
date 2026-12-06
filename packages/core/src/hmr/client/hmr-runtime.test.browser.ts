@@ -6,7 +6,7 @@ import { registerHmrHandler } from './hmr-handler-registry.ts';
 import { getHmrUpdateBatch } from './hmr-update-batch.ts';
 import { ECO_HMR_HREF_ATTRIBUTE } from '../../client/navigation-attributes.ts';
 import { recoverRefusedImport } from './refused-import.ts';
-import { DEV_CONFIRM_EVENT, DEV_RECOVER_EVENT } from '../dev-recovery-script.ts';
+import { DEV_CONFIRM_EVENT, DEV_RECOVER_EVENT, DEV_RELOAD_EVENT } from '../dev-recovery-script.ts';
 
 class FakeSocket {
 	static readonly instances: FakeSocket[] = [];
@@ -170,6 +170,22 @@ it('asks the recovery script, which counts the reload, when the server says the 
 	FakeSocket.instances[0]!.receive({ type: 'reload', reason: 'outdated-build' });
 
 	await vi.waitFor(() => expect(recover).toHaveBeenCalledTimes(1));
+	window.removeEventListener(DEV_RECOVER_EVENT, recover);
+});
+
+it('asks the recovery script, which waits for the dev server to answer, for a reload the server asks for on purpose', async () => {
+	vi.stubGlobal('WebSocket', FakeSocket);
+	const reload = vi.fn();
+	const recover = vi.fn();
+	window.addEventListener(DEV_RELOAD_EVENT, reload);
+	window.addEventListener(DEV_RECOVER_EVENT, recover);
+	await import('./hmr-runtime.ts');
+
+	FakeSocket.instances[0]!.receive({ type: 'reload' });
+
+	await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+	expect(recover).not.toHaveBeenCalled();
+	window.removeEventListener(DEV_RELOAD_EVENT, reload);
 	window.removeEventListener(DEV_RECOVER_EVENT, recover);
 });
 

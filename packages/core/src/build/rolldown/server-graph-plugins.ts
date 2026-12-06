@@ -8,12 +8,16 @@ import {
 	collectViewIntegrations,
 	findViewOwner,
 	isExemptFromViewReference,
-	isViewModule,
 	viewReferenceModuleSource,
 } from '../server/view-reference.ts';
+import { isViewModule } from '../server/view-module.ts';
+import { isScriptModule } from '../../plugins/eco-factory-calls.ts';
 import { WORKER_CONSTRUCTOR_PATTERN, findWorkerUrls, isUnbundledWorkerUrl } from '../worker-urls.ts';
 import { fromRolldownModuleId } from './rolldown-module-id.ts';
+import { isPackageSourceKey, toSourceKey } from '../../utils/source-key.ts';
 import { publishedEcopagesPackageOf } from './ecopages-packages.ts';
+import { createBuildOnlyImportGuardPlugin } from './build-only-import-guard-plugin.ts';
+import { SERVE_CONFIG_FILENAME } from '../../deployment/serve-config.ts';
 
 /** How one build emits the server graph that `ecopages start` runs. */
 export type ServerGraphBuildOptions = {
@@ -44,14 +48,29 @@ export type ServerGraphBuildOptions = {
 	scanEntryGraph?: (file: string) => void;
 	appRoot: string;
 	/**
+	 * The build's working directory, relative to the graph's directory (`ServerGraph.cwd`), which the graph records so
+	 * a start resolves a relative `configFile` and `rootDir` as the build did, wherever the graph runs.
+	 */
+	cwd: string;
+	/**
 	 * The source config the graph is built from, relative to the graph's directory, which the graph records so a
 	 * `createApp({ configFile })` naming another file fails instead of being ignored.
 	 */
 	sourceConfig?: string;
+	/** Other paths of the source config, relative to the graph's directory (`ServerGraph.sourceConfigAliases`). */
+	sourceConfigAliases?: readonly string[];
+	/**
+	 * The source of the serve config the graph emits as `eco.serve.mjs` ({@link SERVE_CONFIG_MODULE_ID}), for a graph
+	 * that `ecopages start` runs. Such a graph also fails when app code reaches a build-only package through the config
+	 * or an Ecopages build entry ({@link createBuildOnlyImportGuardPlugin}).
+	 */
+	serveConfigSource?: string;
+	/** The source config, an absolute path, which app code must not reach build-only packages through. */
+	configModule?: string;
 	integrations: readonly { name: string; extensions: readonly string[]; compilesPageModules: boolean }[];
 	/**
 	 * Called with each view a module of the entry's graph imports, as a reference or not, so the build records every
-	 * view `ctx.render` or `app.static` may receive.
+	 * view `ctx.render` or `app.static` may receive. A scan reports each view the entry's graph imports.
 	 */
 	onEntryGraphView?: (file: string) => void;
 	/** Called with each module of the entry's graph that imports a view, as a View Reference or as the real view. */
@@ -68,6 +87,24 @@ export type ServerGraphBuildOptions = {
 	 * build cannot tell these from the build output.
 	 */
 	onSsrScriptEntry?: (file: string) => void;
+	/**
+	 * Called with each import of an installed package the graph leaves for the runtime to load, so a standalone build
+	 * can copy the package into the graph's `node_modules` and point the import there ({@link ServerGraphPackageImport}).
+	 */
+	onPackageImport?: (packageImport: ServerGraphPackageImport) => void;
+};
+
+/** An import of an installed package that a server graph module leaves for the runtime to load. */
+export type ServerGraphPackageImport = {
+	/** The specifier the source module wrote, such as `react/jsx-runtime`. */
+	specifier: string;
+	/** The module the import is in; `undefined` for an import the build resolves from the app root. */
+	importer: string | undefined;
+	/**
+	 * The id the emitted module imports: `specifier` itself, or, for a package the app does not declare, a path to the
+	 * installed file, relative to the graph's folder, that resolves where the app's `node_modules` does not reach.
+	 */
+	emittedAs: string;
 };
 
 const VIEW_REFERENCE_PREFIX = '\0ecopages:view-ref:';
@@ -79,16 +116,36 @@ export const SHARED_ENTRY_MODULES_MESSAGE =
 /** Entry names whose output files keep a fixed name, so launchers and the deploy manifest can find them. */
 export const FIXED_SERVER_GRAPH_ENTRY_FILES: Readonly<Record<string, string>> = {
 	app: 'app.mjs',
-	'eco.config': 'eco.config.mjs',
+	'eco.serve': SERVE_CONFIG_FILENAME,
 };
+
+/** The id of the module the graph emits as `eco.serve.mjs`, whose source the build generates from the config. */
+export const SERVE_CONFIG_MODULE_ID = '\0ecopages:serve-config';
 
 /**
  * The core functions that read the graph an app runs from, by the core export that holds them: each import of that
  * export in the graph resolves to a graph-local module that binds the function to the graph.
+ *
+ * @remarks
+ * `from` is the core export the bound function and the re-exports come from, and `reexport` what the module
+ * re-exports beside the bound function. `@ecopages/core/create-app` and `@ecopages/core/config` are build entries, so
+ * the graph takes both functions from `@ecopages/core/serve` and re-exports only `EcopagesApp`: in a graph,
+ * `loadEcoPagesConfig()` returns the serve config `eco.serve.mjs` recorded, and app code imports nothing else from
+ * `@ecopages/core/config`.
  */
 const SERVER_GRAPH_BINDINGS = {
-	'create-app': { exported: 'createApp', bound: 'createAppFromServerGraph' },
-	config: { exported: 'loadEcoPagesConfig', bound: 'loadEcoPagesConfigFromServerGraph' },
+	'create-app': {
+		exported: 'createApp',
+		bound: 'createAppFromServerGraph',
+		from: '@ecopages/core/serve',
+		reexport: ['EcopagesApp'],
+	},
+	config: {
+		exported: 'loadEcoPagesConfig',
+		bound: 'loadServeConfigFromServerGraph',
+		from: '@ecopages/core/serve',
+		reexport: [],
+	},
 } as const;
 
 type BindingName = keyof typeof SERVER_GRAPH_BINDINGS;
@@ -241,6 +298,9 @@ function findRouteReachedModules(
  * module that imports no view behaves the same either way), and stops the build before anything is emitted; the caller
  * builds once more with those modules shared, and that second walk must find nothing new. A view whose Integration compiles Pages itself (HTML Pages) has no module: a shared module or a route that
  * imports one fails the build, naming the files.
+ *
+ * To tell a view, the hook resolves the import with every other plugin (`this.resolve`), and an import that is not a
+ * reference keeps that result, external or not, so no import it checks is resolved twice.
  */
 function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPlugin {
 	const entryPath = realpathOf(options.entryPath);
@@ -267,18 +327,40 @@ function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPl
 		entryGraph.has(importerPath) ||
 		compiledViewExtensions.some((extension) => source.endsWith(extension));
 	const relative = (file: string) => path.relative(options.appRoot, file);
-	const realAppRoot = realpathOf(options.appRoot);
-	const referenceFile = (id: string) =>
-		id.startsWith(VIEW_REFERENCE_PREFIX)
-			? path.resolve(realAppRoot, id.slice(VIEW_REFERENCE_PREFIX.length))
-			: undefined;
+	/**
+	 * The file of each View Reference module, by its id. The id names the view by its source key, so the module's
+	 * output file names no folder outside the app root, as a view of a linked package would by a relative path.
+	 */
+	const referenceFiles = new Map<string, string>();
+	const referenceId = (file: string) => {
+		const id = `${VIEW_REFERENCE_PREFIX}${toSourceKey(options.appRoot, file)}`;
+		referenceFiles.set(id, file);
+		return id;
+	};
+	const referenceFile = (id: string) => referenceFiles.get(id);
 	const recordViewImporter = (importerPath: string) => {
 		if (importsView.has(importerPath)) return;
 		importsView.add(importerPath);
 		if (!scanning) options.onEntryGraphViewImporter?.(importerPath);
 	};
+	/**
+	 * Records that a module of the entry's graph imports a view, and fails the build for a view of a package that is
+	 * not a script module.
+	 *
+	 * @remarks
+	 * Only `eco.page` makes a view of a package: the Integrations that compile HTML and MDX Pages compile them from the
+	 * app, and a start would revive the emitted module from a source it cannot locate.
+	 */
+	const recordEntryGraphView = (context: PluginContext, importerPath: string, file: string) => {
+		if (!isScriptModule(file) && isPackageSourceKey(toSourceKey(options.appRoot, file))) {
+			context.error(
+				`${relative(importerPath)} imports ${relative(file)}, a ${path.extname(file)} view of a package. Only eco.page makes a view of a package: its Integration compiles an HTML or MDX view from the app. Move the view into the app, or declare it with eco.page in a script module of the package.`,
+			);
+		}
+		recordViewImporter(importerPath);
+	};
 	const viewOwnerOf = (file: string) => {
-		if (isExemptFromViewReference(file, { entryPath, appRoot: options.appRoot })) return undefined;
+		if (isExemptFromViewReference(file, { entryPath })) return undefined;
 		const owner = findViewOwner(integrations, file);
 		return owner && isViewModule(file, fileSystem.readFileSync(file)) ? owner : undefined;
 	};
@@ -292,15 +374,15 @@ function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPl
 				if (!needsViewCheck(importerPath, source)) return null;
 				const inEntryGraph = scanning || entryGraph.has(importerPath);
 				const resolved = await this.resolve(source, importer, { ...extra, skipSelf: true });
-				if (!resolved || resolved.external) return null;
+				if (!resolved || resolved.external) return resolved;
 				const file = path.resolve(fromRolldownModuleId(resolved.id).split('?')[0]!);
 				const owner = viewOwnerOf(file);
-				if (!owner) return null;
-				if (inEntryGraph) recordViewImporter(importerPath);
+				if (!owner) return resolved;
+				if (inEntryGraph) recordEntryGraphView(this, importerPath, file);
 				const route = shared.get(importerPath);
-				if (inEntryGraph && !route) return `${VIEW_REFERENCE_PREFIX}${relative(file)}`;
+				if (inEntryGraph && !route) return referenceId(file);
 				if (inEntryGraph) options.onEntryGraphView?.(file);
-				if (!compilesPageModules.has(owner.name)) return null;
+				if (!compilesPageModules.has(owner.name)) return resolved;
 				this.error(
 					route
 						? `${relative(importerPath)} imports ${relative(file)}, a view its Integration compiles itself, but both ${relative(entryPath)} and the route ${relative(route)} reach ${relative(importerPath)}, so it cannot be a View Reference. Import the view from a module only ${relative(entryPath)} reaches.`
@@ -312,9 +394,9 @@ function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPl
 			const file = referenceFile(id);
 			if (!file) return null;
 			const owner = findViewOwner(integrations, file);
-			if (!scanning) {
-				options.onEntryGraphView?.(file);
-				if (!owner || !compilesPageModules.has(owner.name)) this.emitFile({ type: 'chunk', id: file });
+			options.onEntryGraphView?.(file);
+			if (!scanning && (!owner || !compilesPageModules.has(owner.name))) {
+				this.emitFile({ type: 'chunk', id: file });
 			}
 			return { code: viewReferenceModuleSource(file, owner?.name, options.appRoot), moduleSideEffects: false };
 		},
@@ -349,7 +431,7 @@ function createEntryGraphCollectorPlugin(collect: (file: string) => void): Rolld
  *
  * @remarks
  * Each import of `@ecopages/core/create-app` or `@ecopages/core/config`, under any key core publishes for them
- * ({@link serverGraphBoundSpecifiers}), resolves to a graph-local module that re-exports it, with the function replaced by one that hands the graph to its bound form
+ * ({@link serverGraphBoundSpecifiers}), resolves to a graph-local module that re-exports it ({@link SERVER_GRAPH_BINDINGS}), with the function replaced by one that hands the graph to its bound form
  * (`createAppFromServerGraph`, `loadEcoPagesConfigFromServerGraph`): the `file:` URL of its directory, read from the
  * module's own emitted URL, so it holds wherever the graph moves, and its source config, a path from the graph's
  * directory, so a `#` in a folder name or a config on another Windows drive survives. Core turns both into paths
@@ -361,16 +443,20 @@ function createEntryGraphCollectorPlugin(collect: (file: string) => void): Rolld
  * process, each read their own graph from the module that created them, with no launcher or process state.
  */
 function createServerGraphBindingPlugin(options: ServerGraphBuildOptions): RolldownPlugin {
+	const cwd = `, cwd: ${JSON.stringify(options.cwd)}`;
 	const sourceConfig =
 		options.sourceConfig === undefined ? '' : `, sourceConfig: ${JSON.stringify(options.sourceConfig)}`;
+	const aliases = options.sourceConfigAliases?.length
+		? `, sourceConfigAliases: ${JSON.stringify(options.sourceConfigAliases)}`
+		: '';
 	const boundSpecifiers = serverGraphBoundSpecifiers(options.appRoot);
 	const moduleSource = (name: BindingName) => {
-		const { exported, bound } = SERVER_GRAPH_BINDINGS[name];
-		const specifier = canonicalSpecifier(name);
+		const { exported, bound, from, reexport } = SERVER_GRAPH_BINDINGS[name];
+		const specifier = JSON.stringify(from);
 		return [
-			`import { ${bound} } from ${JSON.stringify(specifier)};`,
-			`export * from ${JSON.stringify(specifier)};`,
-			`const graph = { url: ${GRAPH_ROOT_URL_PLACEHOLDER}${sourceConfig} };`,
+			`import { ${bound} } from ${specifier};`,
+			...(reexport.length > 0 ? [`export { ${reexport.join(', ')} } from ${specifier};`] : []),
+			`const graph = { url: ${GRAPH_ROOT_URL_PLACEHOLDER}${cwd}${sourceConfig}${aliases} };`,
 			`export function ${exported}(options) {`,
 			`\treturn ${bound}(graph, options);`,
 			'}',
@@ -382,11 +468,9 @@ function createServerGraphBindingPlugin(options: ServerGraphBuildOptions): Rolld
 		resolveId: {
 			filter: { id: /^@ecopages\/core\// },
 			handler(source, importer) {
+				if (importer?.startsWith(SERVER_GRAPH_MODULE_PREFIX)) return { id: source, external: true };
 				const name = boundSpecifiers.get(source);
-				if (!name) return null;
-				return importer?.startsWith(SERVER_GRAPH_MODULE_PREFIX)
-					? { id: source, external: true }
-					: `${SERVER_GRAPH_MODULE_PREFIX}${name}`;
+				return name ? `${SERVER_GRAPH_MODULE_PREFIX}${name}` : null;
 			},
 		},
 		load: {
@@ -550,6 +634,55 @@ function createReuseModulesPlugin(
 	};
 }
 
+const PRODUCTION_MODE_MODULE = '\0ecopages:server-graph-production-mode';
+
+/**
+ * Makes the server entry's first import set `NODE_ENV` to `production` when the environment leaves it unset.
+ *
+ * @remarks
+ * The graph runs only in production: `ecopages build`, `preview` and `start` run it, and so does a plain
+ * `node dist/server/app.mjs`. `createApp()` sets `NODE_ENV` when it is called, after the modules the entry imports
+ * have run, and a package such as React picks its build from `NODE_ENV` as it is imported. ES modules run their
+ * imports in order before their own code, so a first import is the one place that runs before every other module of
+ * the graph. A value the environment sets is kept.
+ */
+function createProductionModePlugin(options: ServerGraphBuildOptions): RolldownPlugin {
+	const entryPath = realpathOf(options.entryPath);
+	return {
+		name: 'ecopages-server-graph-production-mode',
+		resolveId: {
+			filter: { id: /^\0ecopages:server-graph-production-mode$/u },
+			handler: (source) => source,
+		},
+		load: {
+			filter: { id: /^\0ecopages:server-graph-production-mode$/u },
+			handler: () => ({ code: "process.env.NODE_ENV ??= 'production';\n", moduleSideEffects: true }),
+		},
+		transform(code, id) {
+			if (id.startsWith('\0') || /[?#]/u.test(id)) return null;
+			const file = fromRolldownModuleId(id);
+			if (path.basename(file) !== path.basename(entryPath) || realpathOf(file) !== entryPath) return null;
+			const source = new MagicString(code).prepend(`import ${JSON.stringify(PRODUCTION_MODE_MODULE)};\n`);
+			return { code: source.toString(), map: source.generateMap({ hires: true }) };
+		},
+	};
+}
+
+/** Loads the serve config the graph emits as `eco.serve.mjs` from the source the build generated. */
+function createServeConfigPlugin(source: string): RolldownPlugin {
+	return {
+		name: 'ecopages-server-graph-serve-config',
+		resolveId: {
+			filter: { id: /^\0ecopages:serve-config$/u },
+			handler: (id) => id,
+		},
+		load: {
+			filter: { id: /^\0ecopages:serve-config$/u },
+			handler: () => ({ code: source, moduleSideEffects: false }),
+		},
+	};
+}
+
 /** The plugins that make one build the server graph. */
 export function createServerGraphPlugins(options: ServerGraphBuildOptions): RolldownPlugin[] {
 	if (options.scanEntryGraph) {
@@ -557,7 +690,18 @@ export function createServerGraphPlugins(options: ServerGraphBuildOptions): Roll
 	}
 	return [
 		...(options.reuseModules ? [createReuseModulesPlugin(options.reuseModules, options.onReusedModule)] : []),
+		createProductionModePlugin(options),
 		createOneCorePlugin(options),
+		...(options.serveConfigSource === undefined
+			? []
+			: [
+					createServeConfigPlugin(options.serveConfigSource),
+					createBuildOnlyImportGuardPlugin({
+						appRoot: options.appRoot,
+						configModule: options.configModule,
+						boundSpecifiers: serverGraphBoundSpecifiers(options.appRoot),
+					}),
+				]),
 		createViewReferencePlugin(options),
 		createServerGraphBindingPlugin(options),
 		createServerWorkerEntriesPlugin(),

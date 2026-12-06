@@ -26,11 +26,11 @@ export default defineConfig({
 });
 ```
 
-`createApp()` loads and finalizes this file automatically. Override the path with `createApp({ configFile })`, `ECOPAGES_CONFIG_FILE`, or `ecopages dev --config <file>`. Under every `ecopages` command (`dev`, `build`, `preview` and `start`), the config is the file the CLI resolves: `--config <file>`, `ECOPAGES_CONFIG_FILE`, or `eco.config.ts`. A `createApp({ configFile })` that names another file fails there, naming both files; pass the same file with `--config`. An inline `createApp({ userConfig })` fails there too, whether or not `eco.config.ts` exists: move the config into `eco.config.ts`. An app that calls `createApp()` itself, outside the CLI, keeps both options.
+`createApp()` loads and finalizes this file automatically. Override the path with `createApp({ configFile })`, `ECOPAGES_CONFIG_FILE`, or `ecopages dev --config <file>`. Under `ecopages dev`, `build` and `preview`, the config is the file the CLI resolves: `--config <file>`, `ECOPAGES_CONFIG_FILE`, or `eco.config.ts`. `ecopages start` never loads the config: it runs `dist/server/eco.serve.mjs`, the serve config the build recorded, so it refuses `--config` and ignores `ECOPAGES_CONFIG_FILE`. App code must not import the config: a build that finds an app module importing it, and through it a build-only package such as `sharp`, fails, naming the chain. Move what app code shares with the config into a module of its own. A `createApp({ configFile })` that names another file fails there, naming both files; pass the same file with `--config`. An inline `createApp({ userConfig })` fails there too, whether or not `eco.config.ts` exists: move the config into `eco.config.ts`. An app that calls `createApp()` itself, outside the CLI, keeps both options.
 
-### The config runs apart from the app at build time
+### The config runs at build time
 
-During `ecopages build` and `ecopages preview`, the config and the files it imports are a copy of their own, loaded from their source, apart from the copy app code runs. Vite, Astro, SvelteKit and Next.js load their config apart from the app the same way. `ecopages start` loads the config from the server graph, so there it shares one copy of each module with the app. A module that both the config and app code import is therefore two modules at build time:
+During `ecopages build` and `ecopages preview`, the config and the files it imports are a copy of their own, loaded from their source, apart from the copy app code runs. Vite, Astro, SvelteKit and Next.js load their config apart from the app the same way. `ecopages start` does not run the config at all. The build records what a server needs in `dist/server/eco.serve.mjs`: the serve fields of the config, such as `baseUrl`, the directories, `headers`, `csrf`, `defaultMetadata` and `cache`, and each Integration's serve module with its options, which must therefore be JSON. Processors, loaders and build-only fields, such as `robotsTxt` and `serverFiles`, stay at build. At start `loadEcoPagesConfig()` returns that serve config, and `ECOPAGES_BASE_URL` overrides its `baseUrl`. A module that both the config and app code import is two modules at build time:
 
 ```typescript title="src/lib/registry.ts"
 export const registry: string[] = [];
@@ -42,7 +42,7 @@ import { registry } from './src/lib/registry';
 registry.push('from the config');
 ```
 
-A Page that reads `registry` renders an empty list in `ecopages build` and `ecopages preview`, and `['from the config']` under `ecopages start`. Pass what the app needs through the config itself, such as `defaultMetadata`, or compute it in the module the app imports, rather than through state the config writes.
+A Page that reads `registry` renders an empty list in `ecopages build`, `ecopages preview` and `ecopages start`. Compute what the app needs in the module the app imports, rather than through state the config writes.
 
 When one process needs to create more than one app from the same config module, export a factory so each app gets fresh plugin instances:
 
@@ -63,7 +63,7 @@ In development, adding, changing, or removing `eco.config.ts` or a supported pro
 </ApiField>
 
 <ApiField name="baseUrl" defaultValue="http://localhost:3000" type="string">
-	The base URL of your project, used for generating absolute URLs for your pages. `ECOPAGES_BASE_URL` overrides the default when `baseUrl` is omitted.
+	The base URL of your project, used for generating absolute URLs for your pages. `ECOPAGES_BASE_URL` overrides the default when `baseUrl` is omitted, and wins over `baseUrl` at a production start, so one build can serve another origin. Pages pre-rendered at build, `sitemap.xml` and robots keep the build's `baseUrl`; only pages rendered at request time use the variable's origin. When it names another host, the config's own host is no longer allowed: list it in `allowedHosts` to keep answering it.
 </ApiField>
 
 <ApiField
@@ -121,11 +121,18 @@ Ecopages now discovers the document shell and error pages semantically:
 <ApiField name="serverFiles" type="string[]">
 	Globs, relative to the project root, of files copied into `dist/server/` at build so production code can read
 	them next to `import.meta`, which names the emitted file in production and during `ecopages build` and `ecopages preview`. Two matches that share a basename fail
-	the build, and so does a name the build writes there itself: `app.mjs`, `eco.config.mjs`, `manifest.json`,
-	`package.json`, `server-modules.json`, `routes.json` or `processed-assets.json`. Prefer `public/` for static files the browser should fetch. This holds for the files the config imports too:
-	only the config module itself keeps its source `import.meta`, so a file it reads next to itself is read from the
-	deploy root, the folder that holds `dist/`. During `ecopages build` the config and the files it imports run from
-	their source, so a build tool the config imports finds its files there.
+	the build, and so does a name the build writes there itself: `app.mjs`, `eco.serve.mjs`, `manifest.json`,
+	`package.json`, `server-modules.json`, `routes.json` or `processed-assets.json`. Prefer `public/` for static files the browser should fetch. The config and the files it imports run from
+	their source during `ecopages build` and never at start, so a file the config reads next to itself needs no
+	`serverFiles` entry.
+</ApiField>
+
+<ApiField name="build.standalone" type="false | { include?: string[] }" defaultValue="{}">
+	Whether a build that writes `dist/server/` copies every package the server imports into `dist/server/node_modules/`,
+	so `dist/` alone runs with `node` or `bun`, with no install beside it. `include` names packages to copy, with their
+	dependencies, that no import names literally, such as a package another loads by a computed name or one generated
+	into `node_modules` at install. `false` keeps the server loading packages from the app's `node_modules`, which must
+	then be deployed with `dist/`. See [Deployment](/docs/reference/deployment#2-what-to-deploy).
 </ApiField>
 
 <ApiField
@@ -160,9 +167,9 @@ Ecopages now discovers the document shell and error pages semantically:
 </ApiField>
 
 <ApiField name="cache" type="CacheConfig">
-	Page cache settings: `store` (default `'memory'`), `defaultStrategy` for Pages that set none (default `'static'`),
+	Page cache settings: `defaultStrategy` for Pages that set none (default `'static'`),
 	`enabled` (on in production builds, off in watch mode unless set), and `maxEntries` for the memory store (default
-	`1000`). See [Caching](/docs/server/caching).
+	`1000`). A custom store is passed to `createApp({ cache: { store } })` in `app.ts`. See [Caching](/docs/server/caching).
 </ApiField>
 
 <ApiField name="devPrewarmPaths" type="string[]" defaultValue="[]">
@@ -225,7 +232,7 @@ export default defineConfig({
 
 This is the defence against DNS rebinding: an attacker's domain resolves to your server, so the browser sends the attacker's name as `Host` and `Origin`, and a check that compares the two would pass. Once a host is allowed, `request.url` is the address the visitor used, so the [default origin check](/docs/server/api-handlers#same-origin-requests) uses the address the visitor reached.
 
-- The list is the host of `baseUrl` (`ECOPAGES_BASE_URL` when `baseUrl` is unset) plus `allowedHosts`. `allowedHosts` adds to the `baseUrl` host and never replaces it.
+- The list is the host of `baseUrl` (`ECOPAGES_BASE_URL` when `baseUrl` is unset, or at a production start) plus `allowedHosts`. `allowedHosts` adds to the `baseUrl` host and never replaces it.
 - In development (`ecopages dev`), `localhost`, its subdomains and IP addresses are allowed on top of the list.
 - In production (`ecopages start`, `node dist/server/app.mjs`), only the list is allowed, so loopback and every other name are refused. Add `localhost` to `allowedHosts` when a health check calls the server by that name.
 - `ecopages preview` applies the same list and the development defaults, since a preview is a local look at an export whose `baseUrl` names the production site.

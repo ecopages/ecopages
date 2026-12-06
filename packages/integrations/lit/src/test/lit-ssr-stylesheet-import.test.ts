@@ -55,7 +55,7 @@ async function createRenderer(): Promise<TestLitRenderer> {
 
 	return new TestLitRenderer({
 		appConfig,
-		assetProcessingService: { processDependencies: vi.fn(async () => []) } as never,
+		assetResolver: { processDependencies: vi.fn(async () => []) } as never,
 		resolvedIntegrationDependencies: [],
 	});
 }

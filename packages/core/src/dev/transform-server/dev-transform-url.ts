@@ -1,92 +1,74 @@
 import { path } from '@ecopages/file-system/path';
 
-import { fileSystem } from '@ecopages/file-system';
 import { DEV_TRANSFORM_URL_PREFIX, stripModuleUrlQuery } from '../../hmr/hmr-asset-paths.ts';
 import { decodeHmrDynamicSegments, encodeHmrDynamicSegments } from '../../hmr/hmr-entrypoint-output.ts';
-import { isPathInside } from '../../utils/path-containment.ts';
 import { PLAIN_CSS_KINDS, type StylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
+import type { DevModuleAccess } from './dev-module-access.ts';
 
 export { DEV_TRANSFORM_URL_PREFIX } from '../../hmr/hmr-asset-paths.ts';
 
-const PAGE_SOURCE_EXTENSIONS = ['.tsx', '.ts', '.jsx', '.js', '.mdx', '.md'] as const;
+/**
+ * The extensions of the source modules the server compiles.
+ *
+ * @remarks
+ * A module's URL keeps its source extension, so two modules that differ only in it, such as `a.ts` and `a.tsx`, have
+ * URLs of their own that each lead back to their file. The server serves every module as JavaScript, whatever its URL
+ * ends in.
+ */
+const SOURCE_EXTENSIONS = ['.tsx', '.ts', '.jsx', '.js', '.mdx', '.md', '.mts', '.mjs', '.cjs'];
 const FS_URL_SEGMENT = '@fs';
 
 function toDevTransformUrlPath(relativeOrAbsolutePath: string): string {
-	const relativePathJs = relativeOrAbsolutePath.replace(/\.(tsx?|jsx?|mdx?)$/, '.js');
-	return encodeHmrDynamicSegments(relativePathJs).split('/').map(encodeURIComponent).join('/');
-}
-
-function isInsideAllowedRoot(filePath: string, allowedRoots: readonly string[]): boolean {
-	return allowedRoots.some((root) => isPathInside(filePath, root));
+	return encodeHmrDynamicSegments(relativeOrAbsolutePath).split('/').map(encodeURIComponent).join('/');
 }
 
 /**
  * Maps a source entrypoint to the browser URL served by the dev transform server.
  *
  * @remarks
- * Files under `srcDir` keep path-relative URLs. Files in `extraRoots` (workspace
- * packages) use `/assets/__eco_dev__/@fs/...` so an island outside the app folder
- * can still hydrate. The absolute path follows `@fs/` without its leading `/`, so a Windows path keeps its drive
+ * Files under `srcDir` keep path-relative URLs, whichever form of `srcDir` the path names. Any other file the server
+ * may serve ({@link DevModuleAccess.authorize}), a workspace package's or an allowed module of an installed package,
+ * uses `/assets/__eco_dev__/@fs/<real path>` so an island outside the app folder can still hydrate, and two paths of one
+ * file share its URL. The absolute path follows `@fs/` without its leading `/`, so a Windows path keeps its drive
  * letter as the first segment (`@fs/D%3A/repo/...`).
  */
-export function resolveDevTransformModuleUrl(
-	srcDir: string,
-	entrypointPath: string,
-	extraRoots: readonly string[] = [],
-): string {
-	const resolvedSrcDir = path.resolve(srcDir);
-	const normalizedEntrypoint = path.resolve(entrypointPath);
-	if (isPathInside(normalizedEntrypoint, resolvedSrcDir)) {
-		const relativePath = path.relative(resolvedSrcDir, normalizedEntrypoint);
-		return `${DEV_TRANSFORM_URL_PREFIX}/${toDevTransformUrlPath(relativePath)}`;
+export function resolveDevTransformModuleUrl(access: DevModuleAccess, entrypointPath: string): string {
+	const srcRelative = access.srcRelativePath(entrypointPath);
+	if (srcRelative !== undefined) {
+		return `${DEV_TRANSFORM_URL_PREFIX}/${toDevTransformUrlPath(srcRelative)}`;
 	}
-
-	const allowedRoots = [resolvedSrcDir, ...extraRoots.map((root) => path.resolve(root))];
-	if (!isInsideAllowedRoot(normalizedEntrypoint, allowedRoots)) {
-		throw new Error(`[dev-transform] Entrypoint must be under srcDir or a workspace package: ${entrypointPath}`);
+	const file = access.authorize(entrypointPath);
+	if (file === undefined) {
+		throw new Error(
+			`[dev-transform] Entrypoint must be under srcDir, a workspace package, or a module of an installed package a registered entrypoint reached: ${entrypointPath}`,
+		);
 	}
-
-	const fsPath = toDevTransformUrlPath(normalizedEntrypoint).replace(/^\//, '');
+	const fsPath = toDevTransformUrlPath(file.realPath).replace(/^\//, '');
 	return `${DEV_TRANSFORM_URL_PREFIX}/${FS_URL_SEGMENT}/${fsPath}`;
 }
 
 function resolveExistingModuleFile(
-	jsPath: string,
-	allowedRoots: readonly string[],
+	sourcePath: string,
+	access: DevModuleAccess,
 	kinds: StylesheetKinds,
 ): string | undefined {
-	if (jsPath.endsWith('.json') || kinds.isStylesheet(jsPath)) {
-		if (isInsideAllowedRoot(jsPath, allowedRoots) && fileSystem.exists(jsPath)) {
-			return jsPath;
-		}
-		return undefined;
-	}
-
-	const basePath = jsPath.replace(/\.js$/u, '');
-	for (const extension of PAGE_SOURCE_EXTENSIONS) {
-		const candidate = `${basePath}${extension}`;
-		if (!isInsideAllowedRoot(candidate, allowedRoots)) {
-			continue;
-		}
-		if (fileSystem.exists(candidate)) {
-			return candidate;
-		}
-	}
-
-	return undefined;
+	const served =
+		sourcePath.endsWith('.json') ||
+		kinds.isStylesheet(sourcePath) ||
+		SOURCE_EXTENSIONS.some((extension) => sourcePath.endsWith(extension));
+	return served && access.authorize(sourcePath) !== undefined ? sourcePath : undefined;
 }
 
 /**
- * Resolves a dev-transform browser URL back to an on-disk page entrypoint.
+ * Resolves a dev-transform browser URL back to an on-disk page entrypoint the server may serve.
  *
  * @remarks
  * Client-side navigation can request page modules that were not registered during
  * the current SSR response. Lazy resolution keeps those URLs materializable on demand.
  */
 export function resolveDevTransformModuleSourcePath(
-	srcDir: string,
+	access: DevModuleAccess,
 	moduleUrl: string,
-	extraRoots: readonly string[] = [],
 	kinds: StylesheetKinds = PLAIN_CSS_KINDS,
 ): string | undefined {
 	const pathname = stripModuleUrlQuery(moduleUrl);
@@ -95,8 +77,6 @@ export function resolveDevTransformModuleSourcePath(
 		return undefined;
 	}
 
-	const resolvedSrcDir = path.resolve(srcDir);
-	const allowedRoots = [resolvedSrcDir, ...extraRoots.map((root) => path.resolve(root))];
 	let relativeUrlPath: string;
 	try {
 		relativeUrlPath = decodeURIComponent(pathname.slice(prefix.length));
@@ -108,9 +88,12 @@ export function resolveDevTransformModuleSourcePath(
 	if (relativeUrlPath.startsWith(fsPrefix)) {
 		const fsPath = decodeHmrDynamicSegments(relativeUrlPath.slice(fsPrefix.length));
 		const absoluteJsPath = path.resolve(path.isAbsolute(fsPath) ? fsPath : `/${fsPath}`);
-		return resolveExistingModuleFile(absoluteJsPath, allowedRoots, kinds);
+		return resolveExistingModuleFile(absoluteJsPath, access, kinds);
 	}
 
-	const decodedRelativePathJs = decodeHmrDynamicSegments(relativeUrlPath);
-	return resolveExistingModuleFile(path.resolve(resolvedSrcDir, decodedRelativePathJs), allowedRoots, kinds);
+	return resolveExistingModuleFile(
+		path.resolve(access.srcDir, decodeHmrDynamicSegments(relativeUrlPath)),
+		access,
+		kinds,
+	);
 }

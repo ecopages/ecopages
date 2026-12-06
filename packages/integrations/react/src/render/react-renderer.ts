@@ -31,16 +31,19 @@ import {
 	type PageClientPlan,
 } from '@ecopages/core/integration';
 import type { ProcessedAsset } from '@ecopages/core/integration';
-import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/client';
-import { ensurePageConfigLayouts, moveMdxMetadataOntoPage, resolveRenderLayouts } from '@ecopages/core/integration';
+import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/integration';
+import {
+	ensurePageConfigLayouts,
+	moveMdxMetadataOntoPage,
+	requireAppRuntime,
+	resolveRenderLayouts,
+} from '@ecopages/core/integration';
 import type { ReactNode } from 'react';
 import { hasSingleRootElement } from './html-boundary.ts';
-import { toRootRelativePath } from '@ecopages/core/build';
 import { getIslandComponentKey } from '../hydration/hydration-asset.ts';
 import { REACT_PLUGIN_NAME, REACT_SSR_RENDER_TIMEOUT_MS } from '../plugin/react.constants.ts';
 import type { ReactRendererConfig } from '../plugin/react.types.ts';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
-import { BundleService } from '../bundling/bundle.ts';
 import { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
 import { MdxConfigDependencyService } from '../mdx/mdx-config-dependency.ts';
 import { PageModuleService } from '../page/page-module.ts';
@@ -88,7 +91,6 @@ type ReactRendererRuntimeState = {
 	hmrPageMetadataCache?: HmrPageMetadataCache;
 	forceBrowserGraph: boolean;
 	renderTimeoutMs: number;
-	bundleService: BundleService;
 	pageModuleService: PageModuleService;
 	hydrationAssetService: HydrationAssetService;
 	pagePayloadService: PagePayloadService;
@@ -179,10 +181,6 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		return this.getRuntimeState().forceBrowserGraph;
 	}
 
-	get bundleService(): BundleService {
-		return this.getRuntimeState().bundleService;
-	}
-
 	get pageModuleService(): PageModuleService {
 		return this.getRuntimeState().pageModuleService;
 	}
@@ -244,7 +242,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	}
 
 	protected resolveReactRuntimeModules(): ReactRuntimeModules {
-		return resolveReactRuntimeModules(this.appConfig.rootDir);
+		return resolveReactRuntimeModules(requireAppRuntime(this.appConfig).serverGraph?.dir ?? this.appConfig.rootDir);
 	}
 
 	private getReactRuntimeModules(): ReactRuntimeModules {
@@ -466,7 +464,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			integrationName: this.name,
 			componentInstanceId,
 			componentKey: getIslandComponentKey(
-				toRootRelativePath(this.appConfig.rootDir, componentFile),
+				requireAppRuntime(this.appConfig).sourceKeys.toKey(componentFile),
 				componentConfig,
 			),
 			props,
@@ -539,7 +537,9 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 
 			const isMdx = this.pageModuleService.isMdxFile(pagePath);
 
-			const dependencies = await this.hydrationAssetService.createPageBrowserGraphDependencies(pagePath);
+			const dependencies = await this.hydrationAssetService.createPageBrowserGraphDependencies(
+				getComponentIdentity(pageModule.default)?.file ?? pagePath,
+			);
 			if (!isMdx) return { dependencies };
 			return {
 				dependencies,
@@ -684,7 +684,7 @@ function createReactRendererHookFactory(
 	return ({
 		appConfig,
 		assetProcessingIntegration,
-		assetProcessingService,
+		assetResolver,
 		applyPendingLazyTriggers,
 	}: Parameters<IntegrationRendererHookFactory>[0]) => {
 		const routerAdapter = reactConfig?.routerAdapter;
@@ -692,24 +692,17 @@ function createReactRendererHookFactory(
 		const hmrPageMetadataCache = reactConfig?.hmrPageMetadataCache;
 		const forceBrowserGraph = reactConfig?.forceBrowserGraph ?? false;
 		const renderTimeoutMs = reactConfig?.renderTimeoutMs ?? REACT_SSR_RENDER_TIMEOUT_MS;
-		const bundleService = new BundleService({
-			rootDir: appConfig.rootDir,
-			appConfig,
-			hostIntegrationName: REACT_PLUGIN_NAME,
-			getMdxLoaderPlugin: reactConfig?.getMdxLoaderPlugin,
-		});
 		const pageModuleService = new PageModuleService({
 			mdxExtensions,
 			integrationName: REACT_PLUGIN_NAME,
 			hasRouterAdapter: Boolean(routerAdapter),
 		});
 		const hydrationAssetService = new HydrationAssetService({
-			rootDir: appConfig.rootDir,
+			sourceKeys: requireAppRuntime(appConfig).sourceKeys,
 			srcDir: appConfig.srcDir,
 			routerAdapter,
-			assetProcessingService,
+			assetResolver,
 			assetProcessingIntegration,
-			bundleService,
 			hmrPageMetadataCache,
 			appConfig,
 		});
@@ -720,13 +713,12 @@ function createReactRendererHookFactory(
 			hmrPageMetadataCache,
 			forceBrowserGraph,
 			renderTimeoutMs,
-			bundleService,
 			pageModuleService,
 			hydrationAssetService,
 			pagePayloadService: new PagePayloadService(),
 			mdxConfigDependencyService: new MdxConfigDependencyService({
 				integrationName: REACT_PLUGIN_NAME,
-				rootDir: appConfig.rootDir,
+				sourceKeys: requireAppRuntime(appConfig).sourceKeys,
 				pageModuleService,
 			}),
 			applyPendingLazyTriggers,

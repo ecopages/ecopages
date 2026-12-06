@@ -1,9 +1,14 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
-import { contentHash } from '@ecopages/core/build';
-import { APP_BROWSER_CLIENT_BUNDLE_ID, DEV_TRANSFORM_URL_PREFIX } from '@ecopages/core/integration';
-import { describe, expect, it, vi } from 'vitest';
+import { contentHash } from '@ecopages/core/serve';
+import { APP_BROWSER_CLIENT_BUNDLE_ID } from '@ecopages/core/integration';
+import { DEV_TRANSFORM_URL_PREFIX } from '@ecopages/core/integration/build';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import { getIslandComponentKey, HydrationAssetService } from './hydration-asset.ts';
+import { SourceKeys } from '@ecopages/core/serve';
 
 type HydrationAssetServiceOptions = ConstructorParameters<typeof HydrationAssetService>[0];
 
@@ -28,18 +33,15 @@ const sourceKey = (file: string) => path.relative(path.resolve('/app'), path.res
 const islandBundleName = (file: string) =>
 	`ecopages-react-island-${BigInt(`0x${contentHash(sourceKey(file), 16)}`).toString()}`;
 
-function createService(overrides: Partial<HydrationAssetServiceOptions> & { hmr?: object } = {}) {
+function createService(overrides: Partial<HydrationAssetServiceOptions> & { hmr?: object; rootDir?: string } = {}) {
 	const { hmr, ...options } = overrides;
+	const { rootDir = '/app', ...rest } = options as typeof options & { rootDir?: string };
 	return new HydrationAssetService({
-		rootDir: '/app',
+		sourceKeys: new SourceKeys(rootDir),
 		srcDir: '/app/src',
-		assetProcessingService: fake<HydrationAssetServiceOptions['assetProcessingService']>({
-			getHmrManager: () => hmr,
-		}),
-		bundleService: fake<HydrationAssetServiceOptions['bundleService']>({
-			createBundleOptions: vi.fn(async () => ({ plugins: [] })),
-		}),
-		...options,
+		assetResolver: fake<HydrationAssetServiceOptions['assetResolver']>({}),
+		appConfig: fake<HydrationAssetServiceOptions['appConfig']>({ appRuntime: { build: { hmr } } }),
+		...rest,
 	});
 }
 
@@ -47,8 +49,8 @@ describe('HydrationAssetService page assets', () => {
 	it('links the Page bootstrap package and the Page module, whichever Page it is', async () => {
 		const service = createService();
 
-		const index = await service.createPageBrowserGraphDependencies('/app/src/pages/index.tsx');
-		const about = await service.createPageBrowserGraphDependencies('/app/src/pages/about.tsx');
+		const index = await service.createPageBrowserGraphDependencies(path.resolve('/app/src/pages/index.tsx'));
+		const about = await service.createPageBrowserGraphDependencies(path.resolve('/app/src/pages/about.tsx'));
 
 		expect(index[0]).toEqual(about[0]);
 		expect(index[0]).toMatchObject({
@@ -66,33 +68,83 @@ describe('HydrationAssetService page assets', () => {
 				'data-eco-page-bootstrap': 'react',
 			},
 		});
-		expect(index[1]).toMatchObject({ source: 'file', filepath: '/app/src/pages/index.tsx' });
-		expect(about[1]).toMatchObject({ source: 'file', filepath: '/app/src/pages/about.tsx' });
+		expect(index[1]).toMatchObject({ source: 'file', filepath: path.resolve('/app/src/pages/index.tsx') });
+		expect(about[1]).toMatchObject({ source: 'file', filepath: path.resolve('/app/src/pages/about.tsx') });
 		expect(index[1]).not.toEqual(about[1]);
+	});
+
+	it('names a view of a package by its key alike in the build and in a start that never compiled the package', async () => {
+		const workspace = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-react-view-key-'))));
+		onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
+		const rootDir = path.join(workspace, 'apps', 'site');
+		const view = path.join(workspace, 'packages', 'ui', 'src', 'view.tsx');
+		mkdirSync(path.dirname(view), { recursive: true });
+		mkdirSync(rootDir, { recursive: true });
+		writeFileSync(
+			path.join(workspace, 'packages', 'ui', 'package.json'),
+			JSON.stringify({ name: 'ui', version: '1.0.0' }),
+		);
+		writeFileSync(view, '');
+		const withoutFile = (dependency: object) => ({ ...dependency, filepath: undefined });
+		const builder = createService({ rootDir });
+		const starter = createService({ rootDir });
+
+		const built = await builder.createPageBrowserGraphDependencies(view);
+		const started = await starter.createPageBrowserGraphDependencies('package:ui@1.0.0/src/view.tsx');
+
+		expect(started[1]).toMatchObject({ source: 'file', sourceKey: 'package:ui@1.0.0/src/view.tsx' });
+		expect(started.map(withoutFile)).toEqual(built.map(withoutFile));
+		expect(started[1]).toMatchObject({
+			bundleOptions: { profile: { input: { entrypoint: 'package:ui@1.0.0/src/view.tsx' } } },
+		});
+	});
+
+	it('reads no file to declare the browser graph of a Page named by its key, on every render', async () => {
+		const service = createService();
+		const realpath = vi.spyOn(fileSystem, 'realpath');
+		const exists = vi.spyOn(fileSystem, 'exists');
+		onTestFinished(() => {
+			vi.restoreAllMocks();
+		});
+
+		await service.createPageBrowserGraphDependencies('src/pages/index.tsx');
+		await service.createPageBrowserGraphDependencies('src/pages/index.tsx');
+
+		expect(realpath).not.toHaveBeenCalled();
+		expect(exists).not.toHaveBeenCalled();
+	});
+
+	it('minifies and tree-shakes the Page module only under a production NODE_ENV', async () => {
+		const pageModuleOf = async (nodeEnv: string) => {
+			vi.stubEnv('NODE_ENV', nodeEnv);
+			try {
+				return (await createService().createPageBrowserGraphDependencies('src/pages/index.tsx'))[1];
+			} finally {
+				vi.unstubAllEnvs();
+			}
+		};
+
+		const development = await pageModuleOf('development');
+		expect(development).not.toHaveProperty('bundleOptions.minify');
+		expect(development).not.toHaveProperty('bundleOptions.treeshaking');
+		expect(await pageModuleOf('production')).toMatchObject({ bundleOptions: { minify: true, treeshaking: true } });
 	});
 
 	it('generates no script text for a Page', async () => {
 		const dependencies = await createService({ routerAdapter }).createPageBrowserGraphDependencies(
-			'/app/src/pages/index.tsx',
+			path.resolve('/app/src/pages/index.tsx'),
 		);
 
 		expect(dependencies.some((dependency) => dependency.source === 'content')).toBe(false);
 	});
 
 	it('makes the Page module an entry of the app-wide browser build, excluded from the HTML and preloaded', async () => {
-		const createBundleOptions = vi.fn(async () => ({ plugins: [] }));
-		const service = createService({
-			bundleService: fake<HydrationAssetServiceOptions['bundleService']>({ createBundleOptions }),
-		});
+		const service = createService();
 
 		const [, pageModule] = await service.createPageBrowserGraphDependencies(
-			'/app/src/pages/dashboard/[project].tsx',
+			path.resolve('/app/src/pages/dashboard/[project].tsx'),
 		);
 
-		expect(createBundleOptions).toHaveBeenCalledWith(
-			`ecopages-react-${BigInt(`0x${contentHash('src/pages/dashboard/[project].tsx', 16)}`).toString()}`,
-			'/app/src/pages/dashboard/[project].tsx',
-		);
 		expect(pageModule).toMatchObject({
 			kind: 'script',
 			source: 'file',
@@ -101,13 +153,53 @@ describe('HydrationAssetService page assets', () => {
 			preload: true,
 			bundle: true,
 			groupedBundle: { id: APP_BROWSER_CLIENT_BUNDLE_ID, entryName: 'pages__dashboard___project_' },
-			bundleOptions: { plugins: [], splitting: true },
+			bundleOptions: {
+				naming: `ecopages-react-${BigInt(`0x${contentHash('src/pages/dashboard/[project].tsx', 16)}`).toString()}.[ext]`,
+				profile: {
+					integration: 'react',
+					id: 'react-page',
+					input: { entrypoint: 'src/pages/dashboard/[project].tsx' },
+				},
+				splitting: true,
+			},
 		});
+	});
+
+	it('gives every Page key its own grouped entry name, keeping the name of an ordinary Page under the source folder', async () => {
+		const service = createService();
+		const entryNameOf = async (page: string) => {
+			const module = (await service.createPageBrowserGraphDependencies(page))[1];
+			return module && 'groupedBundle' in module ? module.groupedBundle?.entryName : undefined;
+		};
+		const pages = [
+			'src/pages/a@b.tsx',
+			'src/pages/a_b.tsx',
+			'src/pages/a[b].tsx',
+			'src/pages/a/b.tsx',
+			'src/pages/a__b.tsx',
+			'src/pages/[x].tsx',
+			'src/pages/_x_.tsx',
+			'src/pages/post.tsx',
+			'src/pages/post.mdx',
+			'package:ui@1.0.0/src/view.tsx',
+			'package:ui_1.0.0/src/view.tsx',
+			'package:@a/ui@1.0.0/src/view.tsx',
+			'package:_a/ui_1.0.0/src/view.tsx',
+		];
+
+		const names = await Promise.all(pages.map(entryNameOf));
+
+		expect(new Set(names).size).toBe(pages.length);
+		expect(await entryNameOf('src/pages/dashboard/[project].tsx')).toBe('pages__dashboard___project_');
+		expect(await entryNameOf('src/pages/blog/[...slug].react.tsx')).toBe('pages__blog___...slug_.react');
+		expect(await entryNameOf('package:@a/ui@1.0.0/src/view.tsx')).toBe(
+			'~package_3a__40_a_2f_ui_40_1.0.0_2f_src_2f_view.tsx',
+		);
 	});
 
 	it('replaces the default bootstrap with the one the router adapter names', async () => {
 		const [bootstrap] = await createService({ routerAdapter }).createPageBrowserGraphDependencies(
-			'/app/src/pages/index.tsx',
+			path.resolve('/app/src/pages/index.tsx'),
 		);
 
 		expect(bootstrap).toMatchObject({
@@ -125,11 +217,12 @@ describe('HydrationAssetService page assets', () => {
 			hmrPageMetadataCache: fake<HydrationAssetServiceOptions['hmrPageMetadataCache']>({ markOwnedEntrypoint }),
 		});
 
-		const [refreshSetup, pageHmrSetup, bootstrap, pageModule] =
-			await service.createPageBrowserGraphDependencies('/app/src/pages/index.tsx');
+		const [refreshSetup, pageHmrSetup, bootstrap, pageModule] = await service.createPageBrowserGraphDependencies(
+			path.resolve('/app/src/pages/index.tsx'),
+		);
 
-		expect(registerEntrypoint).toHaveBeenCalledWith('/app/src/pages/index.tsx');
-		expect(markOwnedEntrypoint).toHaveBeenCalledWith('/app/src/pages/index.tsx');
+		expect(registerEntrypoint).toHaveBeenCalledWith(path.resolve('/app/src/pages/index.tsx'));
+		expect(markOwnedEntrypoint).toHaveBeenCalledWith(path.resolve('/app/src/pages/index.tsx'));
 		expect(refreshSetup).toMatchObject({ source: 'node-module', importPath: '@ecopages/react/refresh-setup' });
 		expect(pageHmrSetup).toMatchObject({ source: 'node-module', importPath: '@ecopages/react/page-hmr-setup' });
 		expect(bootstrap).toMatchObject({ source: 'node-module', importPath: '@ecopages/react/page-bootstrap' });
@@ -150,7 +243,7 @@ describe('HydrationAssetService page assets', () => {
 				}),
 			});
 
-			const assets = await service.createPageBrowserGraphDependencies('/app/src/pages/index.tsx');
+			const assets = await service.createPageBrowserGraphDependencies(path.resolve('/app/src/pages/index.tsx'));
 
 			expect(assets).not.toContainEqual(expect.objectContaining({ importPath: '@ecopages/react/refresh-setup' }));
 		} finally {
@@ -165,10 +258,7 @@ describe('HydrationAssetService island assets', () => {
 	const config = (id: string, file: string) => ({ identity: { id, file, integration: 'react' } });
 
 	it('collects one island bootstrap and one module entry per island file', async () => {
-		const createBundleOptions = vi.fn(async () => ({ plugins: [] }));
-		const service = createService({
-			bundleService: fake<HydrationAssetServiceOptions['bundleService']>({ createBundleOptions }),
-		});
+		const service = createService();
 
 		const entries = await service.collectAppBrowserClientBuildEntries([
 			{ file: islandA, config: config('Counter', islandA) },
@@ -198,7 +288,19 @@ describe('HydrationAssetService island assets', () => {
 			}),
 		]);
 		expect(dependencies.some((dependency) => dependency.source === 'content')).toBe(false);
-		expect(createBundleOptions).toHaveBeenNthCalledWith(1, islandBundleName(islandA), islandA, [islandA, islandB]);
+		expect(dependencies[1]).toMatchObject({
+			bundleOptions: {
+				naming: `${islandBundleName(islandA)}.[ext]`,
+				profile: {
+					integration: 'react',
+					id: 'react-island',
+					input: {
+						entrypoint: sourceKey(islandA),
+						groupedEntrypoints: [sourceKey(islandB), sourceKey(islandA)],
+					},
+				},
+			},
+		});
 	});
 
 	it('collects nothing for a page without islands', async () => {
@@ -210,8 +312,7 @@ describe('HydrationAssetService island assets', () => {
 		const processDependencies = vi.fn(async () => []);
 		const service = createService({
 			assetProcessingIntegration,
-			assetProcessingService: fake<HydrationAssetServiceOptions['assetProcessingService']>({
-				getHmrManager: () => undefined,
+			assetResolver: fake<HydrationAssetServiceOptions['assetResolver']>({
 				processDependencies,
 			}),
 		});
@@ -236,8 +337,7 @@ describe('HydrationAssetService island assets', () => {
 	it('processes nothing for a page without islands or lazy entries', async () => {
 		const processDependencies = vi.fn();
 		const service = createService({
-			assetProcessingService: fake<HydrationAssetServiceOptions['assetProcessingService']>({
-				getHmrManager: () => undefined,
+			assetResolver: fake<HydrationAssetServiceOptions['assetResolver']>({
 				processDependencies,
 			}),
 		});
@@ -280,7 +380,7 @@ describe('HydrationAssetService island assets', () => {
 
 	it('resolves the module URL of an island file from the output the production build recorded', async () => {
 		const lookupEntrySource = vi.fn((file: string) =>
-			file === islandA ? { kind: 'script' as const, srcUrl: '/assets/counter-1a2b.js' } : undefined,
+			file === sourceKey(islandA) ? { kind: 'script' as const, srcUrl: '/assets/counter-1a2b.js' } : undefined,
 		);
 		const appConfig = { rootDir: '/app' } as HydrationAssetServiceOptions['appConfig'];
 		const service = createService({ appConfig });
@@ -295,6 +395,31 @@ describe('HydrationAssetService island assets', () => {
 		} finally {
 			requireRuntime.mockRestore();
 		}
+	});
+
+	it('names an island of a linked package outside the root the same from a root at any depth', async () => {
+		const workspace = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-react-island-'))));
+		onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
+		const packageDir = path.join(workspace, 'packages', 'ui');
+		mkdirSync(path.join(packageDir, 'src'), { recursive: true });
+		writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+		const island = path.join(packageDir, 'src', 'counter.tsx');
+		writeFileSync(island, '');
+		const entryNameFrom = async (rootDir: string) => {
+			const entries = await createService({
+				rootDir,
+				srcDir: path.join(rootDir, 'src'),
+			}).collectAppBrowserClientBuildEntries([{ file: island, config: config('Counter', island) }]);
+			const module = entries
+				.map(({ dependency }) => dependency)
+				.find((dependency) => dependency.source === 'file');
+			return module && 'groupedBundle' in module ? module.groupedBundle?.entryName : undefined;
+		};
+
+		const built = await entryNameFrom(path.join(workspace, 'apps', 'site'));
+
+		expect(built).toMatch(/^ecopages-react-island-\d+$/);
+		expect(await entryNameFrom(path.join(workspace, 'deploy', 'a', 'b', 'site'))).toBe(built);
 	});
 
 	it('keeps the component key stable per file and identity', () => {

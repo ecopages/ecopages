@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { path } from '@ecopages/file-system/path';
 import { tmpdir } from 'node:os';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { fileSystem } from '@ecopages/file-system';
 import type {
 	EcoBuildOnLoadArgs,
 	EcoBuildOnLoadResult,
@@ -9,11 +10,15 @@ import type {
 	EcoBuildOnResolveResult,
 	EcoBuildPlugin,
 	EcoBuildPluginBuilder,
-} from '@ecopages/core/integration';
+} from '@ecopages/core/integration/build';
 import { createClientGraphBoundaryPlugin } from './boundary-plugin.ts';
 import { RolldownBuildAdapter } from '../../../../core/src/build/rolldown/rolldown-build-adapter.ts';
 import { getBuildEntryOutput } from '../../../../core/src/build/build-graph.ts';
 import { assertBuildSucceeded } from '../../../../core/src/build/build-log.ts';
+import { DevModuleAccess } from '../../../../core/src/dev/transform-server/dev-module-access.ts';
+import type { ClientGraphBoundaryEntry } from './boundary-plugin.ts';
+
+const keyed = (filepath: string): ClientGraphBoundaryEntry => ({ sourceKey: filepath, filepath });
 
 type OnLoadRegistration = {
 	options: { filter: RegExp; exclude?: RegExp };
@@ -69,6 +74,89 @@ async function withTempDir(run: (tempDir: string) => Promise<void>): Promise<voi
 }
 
 describe('createClientGraphBoundaryPlugin', () => {
+	it('fails a dev compile that inlines a file the dev server may not read, without opening it', async () => {
+		await withTempDir(async (tempDir) => {
+			writeFileSync(path.join(tempDir, '.env'), 'SECRET=1\n', 'utf-8');
+			mkdirSync(path.join(tempDir, 'src'), { recursive: true });
+			const component = path.join(tempDir, 'src/secret.tsx');
+			writeFileSync(
+				component,
+				[
+					"import fs from 'node:fs';",
+					"import path from 'node:path';",
+					"export const secret = fs.readFileSync(path.resolve('.env'), 'utf8');",
+				].join('\n'),
+				'utf-8',
+			);
+			const opened: string[] = [];
+			for (const method of ['hash', 'readFileSync', 'readFile', 'readFileAsBuffer'] as const) {
+				const original = fileSystem[method].bind(fileSystem) as (file: string) => unknown;
+				vi.spyOn(fileSystem, method).mockImplementation(((file: string) => {
+					if (file.endsWith('/.env')) opened.push(file);
+					return original(file);
+				}) as never);
+			}
+			const access = new DevModuleAccess({ srcDir: path.join(tempDir, 'src'), workspaceRoot: tempDir });
+			const harness = createPluginTestHarness({ projectRoot: tempDir, absWorkingDir: tempDir, access });
+
+			try {
+				await expect(harness.transformFile(component)).rejects.toThrow(
+					`${component} inlines ${path.join(tempDir, '.env')}, a file the dev server may not read`,
+				);
+				expect(opened).toEqual([]);
+			} finally {
+				vi.restoreAllMocks();
+			}
+		});
+	});
+
+	it('compiles in dev a hydrated Page whose server-only props read a file outside srcDir, and drops the read', async () => {
+		await withTempDir(async (tempDir) => {
+			const appDir = path.join(tempDir, 'app');
+			writeFileSync(path.join(tempDir, 'data.json'), '{"secret":"outside"}', 'utf-8');
+			mkdirSync(path.join(appDir, 'src/pages'), { recursive: true });
+			const page = path.join(appDir, 'src/pages/index.tsx');
+			writeFileSync(
+				page,
+				[
+					"import fs from 'node:fs';",
+					"import path from 'node:path';",
+					'export const banner = "kept";',
+					'export default eco.page({',
+					"\tprops: async () => JSON.parse(fs.readFileSync(path.resolve('../data.json'), 'utf8')),",
+					'\trender: () => banner,',
+					'});',
+				].join('\n'),
+				'utf-8',
+			);
+			const access = new DevModuleAccess({ srcDir: path.join(appDir, 'src'), workspaceRoot: appDir });
+			const harness = createPluginTestHarness({ projectRoot: appDir, absWorkingDir: appDir, access });
+
+			const output = await harness.transformFile(page);
+
+			expect(output).toContain('render: () => banner');
+			expect(output).not.toContain('props');
+			expect(output).not.toContain('outside');
+		});
+	});
+
+	it('inlines in dev a file the dev server may read, where the browser module keeps the call', async () => {
+		await withTempDir(async (tempDir) => {
+			mkdirSync(path.join(tempDir, 'src'), { recursive: true });
+			writeFileSync(path.join(tempDir, 'src/greeting.txt'), 'hello', 'utf-8');
+			const component = path.join(tempDir, 'src/greeting.tsx');
+			writeFileSync(
+				component,
+				"export const greeting = fs.readFileSync(path.resolve('src/greeting.txt'), 'utf8');",
+				'utf-8',
+			);
+			const access = new DevModuleAccess({ srcDir: path.join(tempDir, 'src'), workspaceRoot: tempDir });
+			const harness = createPluginTestHarness({ projectRoot: tempDir, absWorkingDir: tempDir, access });
+
+			expect(await harness.transformFile(component)).toContain('export const greeting = "hello";');
+		});
+	});
+
 	it('keeps the standalone boundary for builds with an entrypoint map', async () => {
 		const tempDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-client-graph-')));
 		const entrypoint = path.join(tempDir, 'entry.tsx');
@@ -143,8 +231,8 @@ describe('createClientGraphBoundaryPlugin', () => {
 				{
 					absWorkingDir: tempDir,
 					projectRoot: tempDir,
-					entrypointFile: reactEntrypoint,
-					groupedEntrypointFiles: [reactEntrypoint],
+					entrypoint: keyed(reactEntrypoint),
+					groupedEntrypoints: [reactEntrypoint].map(keyed),
 				},
 				{ html: htmlEntrypoint, react: reactEntrypoint },
 			);
@@ -178,7 +266,7 @@ describe('createClientGraphBoundaryPlugin', () => {
 			);
 
 			const harness = createPluginTestHarness(
-				{ absWorkingDir: tempDir, projectRoot: tempDir, entrypointFile: reactEntrypoint },
+				{ absWorkingDir: tempDir, projectRoot: tempDir, entrypoint: keyed(reactEntrypoint) },
 				{ react: reactEntrypoint },
 			);
 			const transformed = (await harness.transformFile(script)) ?? readFileSync(script, 'utf-8');
@@ -210,7 +298,7 @@ describe('createClientGraphBoundaryPlugin', () => {
 			);
 
 			const harness = createPluginTestHarness(
-				{ absWorkingDir: tempDir, projectRoot: tempDir, entrypointFile: page },
+				{ absWorkingDir: tempDir, projectRoot: tempDir, entrypoint: keyed(page) },
 				{ react: page },
 			);
 			const transformed = (await harness.transformFile(page)) ?? readFileSync(page, 'utf-8');
@@ -230,7 +318,7 @@ describe('createClientGraphBoundaryPlugin', () => {
 			writeFileSync(entry, "import 'some-element-package/sidebar';\nexport const ready = true;", 'utf-8');
 
 			const harness = createPluginTestHarness(
-				{ absWorkingDir: tempDir, projectRoot: tempDir, entrypointFile: entry },
+				{ absWorkingDir: tempDir, projectRoot: tempDir, entrypoint: keyed(entry) },
 				{ script: entry },
 			);
 			const transformed = (await harness.transformFile(entry)) ?? readFileSync(entry, 'utf-8');
@@ -280,8 +368,16 @@ describe('createClientGraphBoundaryPlugin', () => {
 
 		try {
 			for (const plugin of [
-				createClientGraphBoundaryPlugin({ entrypointFile: islandA, groupedEntrypointFiles }),
-				createClientGraphBoundaryPlugin({ entrypointFile: islandB, groupedEntrypointFiles }),
+				createClientGraphBoundaryPlugin({
+					absWorkingDir: tempDir,
+					entrypoint: keyed(islandA),
+					groupedEntrypoints: groupedEntrypointFiles.map(keyed),
+				}),
+				createClientGraphBoundaryPlugin({
+					absWorkingDir: tempDir,
+					entrypoint: keyed(islandB),
+					groupedEntrypoints: groupedEntrypointFiles.map(keyed),
+				}),
 			]) {
 				await plugin.setup(builder);
 			}
@@ -366,8 +462,8 @@ describe('createClientGraphBoundaryPlugin', () => {
 					createClientGraphBoundaryPlugin({
 						absWorkingDir: tempDir,
 						projectRoot: tempDir,
-						entrypointFile: island,
-						groupedEntrypointFiles: [island],
+						entrypoint: keyed(island),
+						groupedEntrypoints: [island].map(keyed),
 					}),
 				],
 			});
@@ -967,8 +1063,8 @@ describe('client graph boundary: one plan per build', () => {
 					createClientGraphBoundaryPlugin({
 						absWorkingDir: tempDir,
 						projectRoot: tempDir,
-						entrypointFile,
-						groupedEntrypointFiles,
+						entrypoint: keyed(entrypointFile),
+						groupedEntrypoints: groupedEntrypointFiles.map(keyed),
 					}),
 				),
 			],
@@ -1060,8 +1156,8 @@ describe('client graph boundary: one plan per build', () => {
 					createClientGraphBoundaryPlugin({
 						absWorkingDir: tempDir,
 						projectRoot: tempDir,
-						entrypointFile: entry,
-						groupedEntrypointFiles: [entry],
+						entrypoint: keyed(entry),
+						groupedEntrypoints: [entry].map(keyed),
 					}),
 				],
 			});
@@ -1117,8 +1213,8 @@ describe('client graph boundary: one plan per build', () => {
 						createClientGraphBoundaryPlugin({
 							absWorkingDir: app,
 							projectRoot: app,
-							entrypointFile: island,
-							groupedEntrypointFiles: [island],
+							entrypoint: keyed(island),
+							groupedEntrypoints: [island].map(keyed),
 						}),
 					],
 				})
@@ -1145,8 +1241,8 @@ describe('client graph boundary: one plan per build', () => {
 		for (const entrypointFile of ['/app/a.tsx', '/app/b.tsx']) {
 			await createClientGraphBoundaryPlugin({
 				absWorkingDir: '/app',
-				entrypointFile,
-				groupedEntrypointFiles: ['/app/a.tsx', '/app/b.tsx'],
+				entrypoint: keyed(entrypointFile),
+				groupedEntrypoints: ['/app/a.tsx', '/app/b.tsx'].map(keyed),
 			}).setup(builder);
 		}
 
@@ -1180,4 +1276,23 @@ describe('client graph boundary: one plan per build', () => {
 			expect(String(result.outputs[0]!.content)).toContain('hello');
 			expect(result.dependencyGraph.entrypoints[entrypoint]).toContain(greeting);
 		}));
+
+	it('names its entries in its cache key by source key, so a start that cannot locate an entry has the build key', () => {
+		const sourceKey = 'package:@acme/ui@1.0.0/src/shell.tsx';
+		const built = createClientGraphBoundaryPlugin({
+			projectRoot: '/workspace/apps/site',
+			absWorkingDir: '/workspace/apps/site',
+			entrypoint: { sourceKey, filepath: '/workspace/packages/ui/src/shell.tsx' },
+			groupedEntrypoints: [{ sourceKey, filepath: '/workspace/packages/ui/src/shell.tsx' }],
+		});
+		const started = createClientGraphBoundaryPlugin({
+			projectRoot: '/deploy/a/b/site',
+			absWorkingDir: '/deploy/a/b/site',
+			entrypoint: { sourceKey },
+			groupedEntrypoints: [{ sourceKey }],
+		});
+
+		expect(built.cacheKey).toContain(sourceKey);
+		expect(started.cacheKey).toBe(built.cacheKey);
+	});
 });

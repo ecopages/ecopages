@@ -7,11 +7,6 @@ type ChatMessage = {
 	ts: number;
 };
 
-type ChatLabWindow = Window &
-	typeof globalThis & {
-		__ecopages_ws_chat_cleanup__?: () => void;
-	};
-
 const DEFAULT_ROOM = 'lobby';
 
 function getRoomIdFromPage(): string {
@@ -52,7 +47,11 @@ function createMessageEl(msg: ChatMessage): HTMLElement {
 	return row;
 }
 
-function mountChatLab(): () => void {
+/**
+ * Connects the chat lab of the current document and disconnects it on `eco:before-swap`, so the evaluation that
+ * follows a navigation connects the new document without a registry that outlives the module.
+ */
+function mountChatLab(): void {
 	const statusEl = document.querySelector<HTMLElement>('[data-chat-status]');
 	const statusDot = document.querySelector<HTMLElement>('[data-chat-status-dot]');
 	const usernameInput = document.querySelector<HTMLInputElement>('[data-chat-username]');
@@ -61,7 +60,7 @@ function mountChatLab(): () => void {
 	const chatInput = document.querySelector<HTMLInputElement>('[data-chat-input]');
 	const sendBtn = document.querySelector<HTMLButtonElement>('[data-chat-send]');
 
-	if (!messagesEl || !form || !chatInput) return () => undefined;
+	if (!messagesEl || !form || !chatInput) return;
 
 	const abortController = new AbortController();
 	let ws: WebSocket | null = null;
@@ -212,12 +211,14 @@ function mountChatLab(): () => void {
 	if (sendBtn) sendBtn.disabled = true;
 	connect();
 
-	return () => {
-		abortController.abort();
-		ws?.close();
-	};
+	document.addEventListener(
+		'eco:before-swap',
+		() => {
+			abortController.abort();
+			ws?.close();
+		},
+		{ once: true, signal: abortController.signal },
+	);
 }
 
-const runtimeWindow = window as ChatLabWindow;
-runtimeWindow.__ecopages_ws_chat_cleanup__?.();
-runtimeWindow.__ecopages_ws_chat_cleanup__ = mountChatLab();
+mountChatLab();

@@ -13,6 +13,11 @@ import { HttpError } from '../../errors/http-error.ts';
 import { eco } from '../../eco/eco.ts';
 import type { AppModuleLoaderContract } from '../../build/server/app-module-loader.service.ts';
 
+/** A module loader member for tests that import no view by its source key. */
+const rejectSourceImport = async (): Promise<never> => {
+	throw new Error('This test imports no view by its source key.');
+};
+
 describe('PageModuleLoaderService', () => {
 	const appConfig = {
 		rootDir: '/app',
@@ -353,6 +358,7 @@ describe('PageModuleLoaderService', () => {
 						calls.push(filePath);
 						return expectedModule as T;
 					},
+					importSourceModule: rejectSourceImport,
 				} satisfies AppModuleLoaderContract,
 			},
 		} as unknown as EcoPagesAppConfig);
@@ -373,6 +379,7 @@ describe('PageModuleLoaderService', () => {
 					async importModule(): Promise<never> {
 						throw original;
 					},
+					importSourceModule: rejectSourceImport,
 				} satisfies AppModuleLoaderContract,
 			},
 		} as unknown as EcoPagesAppConfig);
@@ -394,6 +401,7 @@ describe('PageModuleLoaderService', () => {
 					async importModule(): Promise<never> {
 						throw restarting;
 					},
+					importSourceModule: rejectSourceImport,
 				} satisfies AppModuleLoaderContract,
 			},
 		} as unknown as EcoPagesAppConfig);
@@ -415,6 +423,7 @@ describe('PageModuleLoaderService', () => {
 						calls.push(filePath);
 						return expectedModule as T;
 					},
+					importSourceModule: rejectSourceImport,
 				} satisfies AppModuleLoaderContract,
 			},
 		} as unknown as EcoPagesAppConfig);

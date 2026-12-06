@@ -1,0 +1,22 @@
+{
+	"name": "installed-views-fixture",
+	"version": "1.0.0",
+	"type": "module",
+	"private": true,
+	"description": "A package the kitchen-sink installs as a copy under node_modules, not a workspace link, so its views are views of an installed package.",
+	"exports": {
+		"./react-view": {
+			"import": "./src/react-view.react.tsx"
+		}
+	},
+	"files": [
+		"src"
+	],
+	"dependencies": {
+		"@ecopages/core": "workspace:*",
+		"react": "^19.2.6"
+	},
+	"devDependencies": {
+		"@types/react": "^19.2.14"
+	}
+}

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { importViewModule } from '../build/server/import-view-module.ts';
+import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { StylesheetInvalidation } from '../plugins/processor.ts';
@@ -19,7 +19,7 @@ afterEach(() => {
  * its default export.
  */
 async function renderServerModule(config: EcoPagesAppConfig, entry: string): Promise<string> {
-	const module = await importViewModule<{ default: string }>(config, entry);
+	const module = await requireAppRuntime(config).moduleLoader.importModule<{ default: string }>(entry);
 	return module.default;
 }
 

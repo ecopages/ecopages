@@ -8,6 +8,7 @@ import { isPathInside } from '../../utils/path-containment.ts';
 import { HASHED_BROWSER_ASSET_INDEX_FILENAME, hashBrowserAssetBytes } from '../hashed-browser-asset.ts';
 import { AssetProcessingService } from './asset-processing.service.ts';
 import type { AssetDefinition, ProcessedAsset } from './assets.types.ts';
+import { attachBuildRuntime } from '../../config/assembly/build-runtime.ts';
 
 const workspaces: string[] = [];
 
@@ -17,6 +18,14 @@ afterEach(() => {
 		rmSync(workspace, { recursive: true, force: true });
 	}
 });
+
+/** A file of the workspace package `@acme/kit`, beside the app, whose named `package.json` it writes. */
+function kitFile(workspace: string, ...segments: string[]): string {
+	const packageDir = path.join(workspace, 'packages', 'kit');
+	mkdirSync(packageDir, { recursive: true });
+	writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: '@acme/kit' }));
+	return path.join(packageDir, ...segments);
+}
 
 function createApp(workspace: string): { config: EcoPagesAppConfig; srcDir: string; distDir: string } {
 	const rootDir = path.join(workspace, 'apps', 'web');
@@ -38,6 +47,7 @@ function createApp(workspace: string): { config: EcoPagesAppConfig; srcDir: stri
 		integrations: [],
 	} as unknown as EcoPagesAppConfig;
 	createAppRuntime(config);
+	attachBuildRuntime(config);
 	return { config, srcDir, distDir };
 }
 
@@ -73,7 +83,7 @@ function expectHashedAsset(filepath: string | undefined, distDir: string, bytes:
 test('emits a bundled script outside src inside dist', async () => {
 	const workspace = path.fromNative(mkdtempSync(path.join(tmpdir(), 'outside-src-script-')));
 	workspaces.push(workspace);
-	const scriptPath = path.join(workspace, 'packages', 'kit', 'src', 'sidebar', 'sidebar.script.ts');
+	const scriptPath = kitFile(workspace, 'src', 'sidebar', 'sidebar.script.ts');
 	mkdirSync(path.dirname(scriptPath), { recursive: true });
 	writeFileSync(scriptPath, 'console.log("sidebar");\n');
 	const sources = new Set(filesUnder(workspace));
@@ -95,7 +105,7 @@ test('emits an unbundled dev script outside src under a content hash', async () 
 	const workspace = path.fromNative(mkdtempSync(path.join(tmpdir(), 'outside-src-copy-')));
 	workspaces.push(workspace);
 	const bytes = 'console.log("sidebar");\n';
-	const scriptPath = path.join(workspace, 'packages', 'kit', 'src', 'sidebar', 'sidebar.script.js');
+	const scriptPath = kitFile(workspace, 'src', 'sidebar', 'sidebar.script.js');
 	mkdirSync(path.dirname(scriptPath), { recursive: true });
 	writeFileSync(scriptPath, bytes);
 	const sources = new Set(filesUnder(workspace));
@@ -131,7 +141,7 @@ test('copies an unbundled dev script inside src to its source-relative path', as
 test('emits a classic script outside src under a content hash', async () => {
 	const workspace = path.fromNative(mkdtempSync(path.join(tmpdir(), 'outside-src-classic-')));
 	workspaces.push(workspace);
-	const scriptPath = path.join(workspace, 'packages', 'kit', 'src', 'sidebar', 'sidebar.script.ts');
+	const scriptPath = kitFile(workspace, 'src', 'sidebar', 'sidebar.script.ts');
 	mkdirSync(path.dirname(scriptPath), { recursive: true });
 	writeFileSync(scriptPath, 'var ready = true;\n');
 	const sources = new Set(filesUnder(workspace));
@@ -150,7 +160,7 @@ test('writes a dev stylesheet outside src under a content hash', async () => {
 	const workspace = path.fromNative(mkdtempSync(path.join(tmpdir(), 'outside-src-css-')));
 	workspaces.push(workspace);
 	const bytes = 'body { color: red; }\n';
-	const stylesheetPath = path.join(workspace, 'packages', 'kit', 'src', 'sidebar', 'sidebar.css');
+	const stylesheetPath = kitFile(workspace, 'src', 'sidebar', 'sidebar.css');
 	mkdirSync(path.dirname(stylesheetPath), { recursive: true });
 	writeFileSync(stylesheetPath, bytes);
 	const sources = new Set(filesUnder(workspace));

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test } from '../../app-fixture';
+import { waitForHmrConnected } from '../../utils/hmr';
 import { gotoAndWait } from '../../utils/test-helpers';
 
 test('reloads a Page when its classic script changes while a module script is watched', async ({ page, app }) => {
@@ -10,14 +11,11 @@ test('reloads a Page when its classic script changes while a module script is wa
 	const main = page.locator('main');
 
 	try {
-		await gotoAndWait(page, '/about');
+		await Promise.all([waitForHmrConnected(page), gotoAndWait(page, '/about')]);
 		await expect(page.locator('my-counter button')).toHaveText('Count: 2');
 
-		await gotoAndWait(page, '/landing');
+		await Promise.all([waitForHmrConnected(page), gotoAndWait(page, '/landing')]);
 		await expect(main).toHaveAttribute('data-greeting', 'Bonjour Ecopages');
-		await page.waitForFunction(
-			() => (window as Window & { __ECO_HMR_CONNECTED__?: boolean }).__ECO_HMR_CONNECTED__ === true,
-		);
 
 		await writeFile(greetingFile, original.replace('Bonjour', 'Salut'), { flush: true });
 

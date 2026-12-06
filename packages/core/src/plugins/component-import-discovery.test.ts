@@ -13,6 +13,8 @@ import { createStylesheetKinds, type StylesheetKinds } from './stylesheet-kinds.
 import { Processor } from './processor.ts';
 import { getPluginTransform } from '../__fixtures__/build/transform-plugin.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
+import { SourceKeys } from '../utils/source-key.ts';
+import { createPartialAppConfig } from '../__fixtures__/runtime/source-keys-runtime.ts';
 
 const roots: string[] = [];
 const DISCOVERED_COMPONENT = /components: \(\) => \[\w/;
@@ -243,7 +245,7 @@ export const Button = eco.component({ render: () => '' });`,
 			mkdirSync(dist, { recursive: true });
 			writeFileSync(path.join(root, 'node_modules', 'some-lib', 'package.json'), '{"name":"some-lib"}');
 			writeFileSync(path.join(dist, 'x.module.css'), '.x {}');
-			const entry = '|some-lib/dist/x.module.css';
+			const entry = 'package:some-lib/dist/x.module.css';
 
 			const bound = page(`import styles from 'some-lib/dist/x.module.css';`);
 			expect(bound).toContain(`import styles from 'some-lib/dist/x.module.css'`);
@@ -276,7 +278,7 @@ export const Button = eco.component({ render: () => '' });`,
 
 			const bound = page(`import styles from 'some-lib/module.css';`);
 			expect(bound).toContain(`import styles from 'some-lib/module.css'`);
-			expect(bound).toContain(`packageStylesheets: ${JSON.stringify(['|some-lib/dist/x.module.css'])}`);
+			expect(bound).toContain(`packageStylesheets: ${JSON.stringify(['package:some-lib/dist/x.module.css'])}`);
 			const plain = attribute(`import css from 'some-lib/plain.css';\nexport const x = css;`, 'x.ts');
 			expect(plain).toContain(`import css from 'some-lib/plain.css'`);
 		});
@@ -305,7 +307,7 @@ export const Button = eco.component({ render: () => '' });`,
 
 				const result = page(`import { Button } from 'ui-kit/button';\nconsole.log(Button);`);
 
-				const entry = 'node_modules/ui-kit/dist|ui-kit/dist/button.module.css';
+				const entry = 'package:ui-kit/dist/button.module.css';
 				expect(result).toContain(`import { Button } from 'ui-kit/button'`);
 				expect(result).toContain(`plainModuleStylesheets: ${JSON.stringify([entry])}`);
 				expect(result).toContain(`packageStylesheets: ${JSON.stringify([entry])}`);
@@ -357,9 +359,7 @@ export const Button = eco.component({ render: () => '' });`,
 
 				expect(isReachedByDiscovery(root, path.join(workspace, 'util.js'))).toBe(true);
 				expect(card).toContain('bindComponentIdentity({');
-				expect(card).toContain(
-					`file: "${path.relative(realpathSync(root), path.join(workspace, 'card.tsx'))}"`,
-				);
+				expect(card).toContain('file: "package:linked-ui/card.tsx"');
 			});
 			it('follows the package module through the modules of its own package', () => {
 				const { root, page } = moduleFixture();
@@ -518,7 +518,7 @@ export const Button = eco.component({ render: () => '' });`,
 
 		it('resolves a package stylesheet through its exports with the style condition and strips the import', () => {
 			const { transform } = packageFixture();
-			const style = '|some-lib/dist/style.css';
+			const style = 'package:some-lib/dist/style.css';
 			const result = transform(`import 'some-lib/style.css';\nimport 'some-lib/dist/style.css';`);
 			expect(result).not.toContain(`import 'some-lib`);
 			expect(result).toContain(`stylesheets: ${JSON.stringify([style])}`);
@@ -527,7 +527,7 @@ export const Button = eco.component({ render: () => '' });`,
 		it('reads a package import without .css as a stylesheet only when it resolves to one', () => {
 			const { transform } = packageFixture();
 			const result = transform(`import 'some-lib/theme';\nimport 'some-lib';`);
-			expect(result).toContain(`stylesheets: ${JSON.stringify(['|some-lib/dist/theme.css'])}`);
+			expect(result).toContain(`stylesheets: ${JSON.stringify(['package:some-lib/dist/theme.css'])}`);
 			expect(result).not.toContain(`import 'some-lib/theme'`);
 			expect(result).toContain(`import 'some-lib';`);
 		});
@@ -567,7 +567,7 @@ export const Button = eco.component({ render: () => '' });`,
 					integration: 'lit',
 					projectRoot: root,
 				}).code;
-			const style = '|some-lib/dist/style.css';
+			const style = 'package:some-lib/dist/style.css';
 			const badge = attribute('badge.ts');
 			expect(badge).toContain(`stylesheets: ${JSON.stringify(['badge.css'])}`);
 			expect(badge).toContain(`plainModuleStylesheets: ${JSON.stringify([style, 'card.css'])}`);
@@ -575,7 +575,7 @@ export const Button = eco.component({ render: () => '' });`,
 			expect(attribute('card.ts')).not.toContain('some-lib');
 		});
 	});
-	it('names a package stylesheet from the folder of the module that imports it, with its version', () => {
+	it('names a package stylesheet by the file it resolves to from the module that imports it, with its version', () => {
 		const { root, transform } = fixture();
 		const install = (dir: string, version: string) => {
 			const packageDir = path.join(root, dir, 'node_modules', 'dep');
@@ -594,8 +594,19 @@ export const Button = eco.component({ render: () => '' });`,
 		const result = transform(`import 'dep/x.css';\nimport { Badge } from './packages/ui/badge';`);
 
 		expect(result).toContain(
-			`packageStylesheets: ${JSON.stringify(['|dep@2.0.0/x.css', 'packages/ui|dep@1.0.0/x.css'])}`,
+			`packageStylesheets: ${JSON.stringify(['package:dep@2.0.0/x.css', 'package:dep@1.0.0/x.css'])}`,
 		);
+	});
+	it('names a package stylesheet an npm alias installs by the package it installs', () => {
+		const { root, transform } = fixture();
+		const aliasDir = path.join(root, 'node_modules', 'ui-alias');
+		mkdirSync(aliasDir, { recursive: true });
+		writeFileSync(path.join(aliasDir, 'package.json'), JSON.stringify({ name: 'real-ui', version: '3.1.0' }));
+		writeFileSync(path.join(aliasDir, 'theme.css'), '.real-ui {}');
+
+		const result = transform(`import 'ui-alias/theme.css';`);
+
+		expect(result).toContain(`packageStylesheets: ${JSON.stringify(['package:real-ui@3.1.0/theme.css'])}`);
 	});
 	describe('a moved app', () => {
 		/** Writes one app into a new folder, with `some-lib` in a pnpm-style store folder of `version`. */
@@ -624,8 +635,10 @@ export const Button = eco.component({ render: () => '' });`,
 
 			expect(second).toBe(first);
 			expect(first).toContain('file: "page.ts"');
-			expect(first).toContain(`stylesheets: ${JSON.stringify(['style.css', '|some-lib@1.0.0/css/style.css'])}`);
-			expect(first).toContain(`packageStylesheets: ${JSON.stringify(['|some-lib@1.0.0/css/style.css'])}`);
+			expect(first).toContain(
+				`stylesheets: ${JSON.stringify(['style.css', 'package:some-lib@1.0.0/css/style.css'])}`,
+			);
+			expect(first).toContain(`packageStylesheets: ${JSON.stringify(['package:some-lib@1.0.0/css/style.css'])}`);
 			expect(first).toContain(`watchFiles: ${JSON.stringify(['child.ts'])}`);
 			for (const root of roots) expect(first).not.toContain(path.fromNative(realpathSync(root)));
 			expect(first).not.toContain('\\\\');
@@ -705,6 +718,7 @@ export const Button = eco.component({ render: () => '' });`,
 						environment: 'server',
 						config: {
 							rootDir: root,
+							appRuntime: { sourceKeys: new SourceKeys(root) },
 							integrations: [{ name: 'lit', extensions: ['.ts'] }],
 						} as EcoPagesAppConfig,
 					}),
@@ -734,11 +748,10 @@ export const Button = eco.component({ render: () => '' });`,
 			const run = getPluginTransform(
 				createEcoComponentMetaPlugin({
 					environment: 'server',
-					config: {
-						rootDir: root,
+					config: createPartialAppConfig(root, {
 						integrations: [{ name: 'lit', extensions: ['.ts'] }],
 						processors: new Map([['scoping', scoping]]),
-					} as unknown as EcoPagesAppConfig,
+					}),
 				}),
 			);
 			const kept = run.transform(
@@ -752,7 +765,7 @@ export const Button = eco.component({ render: () => '' });`,
 			const { root, file } = plainFixture();
 			const plugin = createEcoComponentMetaPlugin({
 				environment: 'server',
-				config: { rootDir: root, integrations: [{ name: 'lit', extensions: ['.ts'] }] } as EcoPagesAppConfig,
+				config: createPartialAppConfig(root, { integrations: [{ name: 'lit', extensions: ['.ts'] }] }),
 			});
 			const read = (name: string) => fileSystem.readFileSync(path.join(root, name));
 			const build = () => {
@@ -783,6 +796,7 @@ export const Button = eco.component({ render: () => '' });`,
 					environment: 'server',
 					config: {
 						rootDir: root,
+						appRuntime: { sourceKeys: new SourceKeys(root) },
 						integrations: [{ name: 'lit', extensions: ['.ts'] }],
 					} as EcoPagesAppConfig,
 				}),
@@ -892,7 +906,7 @@ export const Button = eco.component({ render: () => '' });`,
 				'card.ts',
 				`import './card.css';\nimport { Icon } from './icon';\nexport function Card() { return Icon({}); }`,
 			);
-			const config = { rootDir: root, integrations: [{ name: 'lit', extensions: ['.ts'] }] } as EcoPagesAppConfig;
+			const config = createPartialAppConfig(root, { integrations: [{ name: 'lit', extensions: ['.ts'] }] });
 			const badge = (environment: 'server' | 'browser') => {
 				const result = getPluginTransform(createEcoComponentMetaPlugin({ config, environment })).transform(
 					fileSystem.readFileSync(path.join(root, 'badge.ts')),

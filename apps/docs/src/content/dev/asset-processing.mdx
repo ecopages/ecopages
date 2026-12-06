@@ -5,12 +5,15 @@ section: build
 order: 8
 sources:
   - packages/core/src/assets/asset-processing-service/asset-processing.service.ts
+  - packages/core/src/assets/asset-processing-service/asset-resolver.ts
+  - packages/core/src/config/assembly/build-runtime.ts
   - packages/core/src/assets/asset-processing-service/last-good-output.ts
   - packages/core/src/assets/asset-processing-service/asset-dependency-keys.ts
   - packages/core/src/assets/asset-processing-service/grouped-script-bundles.ts
   - packages/core/src/assets/asset-processing-service/processors/
   - packages/core/src/assets/browser-asset-output.ts
   - packages/core/src/assets/hashed-browser-asset.ts
+  - packages/core/src/assets/bundle-profile-plugins.ts
   - packages/core/src/plugins/integration-plugin.ts
 ---
 
@@ -18,11 +21,13 @@ sources:
 
 `AssetProcessingService` turns a declared asset, a script or stylesheet from a file, inline content or a package, into the file or inline content a Page links. Route preparation calls it for every Dependency it collects; [From graph to HTML](/dev/graph-to-html) covers how its results become the Page Package, and [Ledger and start](/dev/ledger-and-start) how production records and later replays them.
 
-## One service per Integration
+## One asset resolver per Integration
 
-Each Integration creates its own service in `setup()`, and calls it with itself as the owner, so its optional `prepareAssetDependencies()` hook runs on the list before dispatch; a call without an owning Integration passes `undefined`. All services of an app share the processed-asset ledger on `AppRuntime`.
+Renderers depend on the `AssetResolver` contract (`asset-resolver.ts`): `processDependencies()` and `processDependenciesInDeclarationOrder()`. Each Integration creates its own resolver in `setup()`, and calls it with itself as the owner, so its optional `prepareAssetDependencies()` hook runs on the list before dispatch; a call without an owning Integration passes `undefined`. All resolvers of an app share the processed-asset ledger on `AppRuntime`.
 
-The service dispatches each asset to one of four processors by kind and source: file and node-module scripts, content and file stylesheets. It holds the only processed-asset cache, keyed by `getAssetDependencyKey`, the dependency identity that deduplication and the ledger use too. File outputs keep their source path, so development can check freshness.
+`setup()` picks the resolver by the ledger. Once `ecopages start` sealed it, the resolver is a `LedgerAssetResolver`, which answers from the ledger and loads no Processor or bundler ([Ledger and start](/dev/ledger-and-start)). Otherwise the build runtime supplies an `AssetProcessingService` (`BuildRuntime.createAssetProcessingService()`), so only build and dev code loads the Processors. An unsealed app finalized from a serve config has no build runtime, and its `setup()` fails with `Missing build runtime`. The service and the processors read the HMR manager from `runtime.build?.hmr`; nothing hands it to them.
+
+The service dispatches each asset to one of four processors by kind and source: file and node-module scripts, content and file stylesheets. It holds the only processed-asset cache, keyed by `getAssetDependencyKey`, the dependency identity that deduplication and the ledger use too. A script's key hashes its bundle flags, every `bundleOptions` field and its bundle profile ([Bundle profiles](#bundle-profiles)). File outputs keep their source path, so development can check freshness.
 
 Two kinds of script skip that path. A **content script**, which a `content` script entry declares, is an authored classic script: the service writes it as an inline head asset with `</script` and `<!--` escaped, whatever the cache or the ledger holds, so a sealed ledger needs no record of it, and no processor reads it. A **package script**, a node-module script whose `importPath` is a package specifier, is not bundled on its own in development: its processor asks the HMR manager for the URL an import of the package gets (`resolveModuleUrl`), so the script shares every module with the modules that import the package. An absolute path, an inline script and an unbundled script keep the bundling path.
 
@@ -56,7 +61,15 @@ A file outside `srcDir` has no source-relative path that stays inside `dist/`, w
 
 ## Grouped script bundles
 
-Scripts that carry a `groupedBundle`, such as Page Browser Graph scripts and lazy entries, are built together, one build per group, through one processing path for file entries. A grouped build carries every entry's external modules, `define` values and plugin instances; conflicting `define` values fail before bundling. Each entry's output is found by its exact facade, so Pages named `blog` and `blog-post` never pick up each other's output. A grouped result is cached only when complete and reused only while its whole dependency-key set matches, so entries from differently composed Pages never mix. In production these scripts come from the app-wide browser build instead; see [Build pipeline](/dev/build-pipeline#the-app-wide-browser-graph).
+Scripts that carry a `groupedBundle`, such as Page Browser Graph scripts and lazy entries, are built together, one build per group, through one processing path for file entries. A grouped build carries every entry's external modules, `define` values and the plugins of every entry's bundle profile; conflicting `define` values fail before bundling, and so do two files under one entry name, since outputs are indexed by name. Each entry's output is found by its exact facade, so Pages named `blog` and `blog-post` never pick up each other's output. A grouped result is cached only when complete and reused only while its whole dependency-key set matches, so entries from differently composed Pages never mix. In production these scripts come from the app-wide browser build instead; see [Build pipeline](/dev/build-pipeline#the-app-wide-browser-graph).
+
+## Bundle profiles
+
+A script that needs build plugins of its own names a bundle profile in `bundleOptions.profile`: `{ integration, id, input? }`, where `input` is JSON with no absolute path. The asset carries no plugin object. The dependency key hashes the profile as written, so two scripts of one file that differ only in the profile's Integration, id or input get different keys, and the key is the same in every process that declares the script.
+
+Only the build turns a profile into plugins. When it bundles a script, here or in the app-wide browser build, `getBundleProfilePlugins` (`assets/bundle-profile-plugins.ts`) asks the Integration the profile names for `bundleProfiles(profile)` and passes each returned plugin once, deduplicated by identity. A profile of an Integration the app does not register, or one the Integration does not know, fails the build. `IntegrationPlugin.bundleProfiles` knows no profile by default.
+
+React names `react-page` for a Page module and `react-island` for an island module, with the source keys of the entry and of the islands bundled with it as `input`. `ReactPlugin.bundleProfiles` maps both to the foreign-JSX override, the client-graph boundary of those entries, the foreign boundary and, with MDX enabled, the MDX loader ([React](/dev/react#client-graph-boundary)). The renderer and `HydrationAssetService` only name the profile, so a sealed start keys an island against the ledger without constructing any of those plugins.
 
 ## Failures
 

@@ -38,7 +38,7 @@ describe('resolveEnvServeAddress', () => {
 });
 
 describe('runtime app bootstrap', () => {
-	it('prefers CLI binding values over environment values', () => {
+	it('binds the address the launcher names in the environment, under the server options', () => {
 		const binding = resolveRuntimeBinding({
 			cliArgs: {
 				preview: false,
@@ -47,15 +47,13 @@ describe('runtime app bootstrap', () => {
 				dev: true,
 				serveOnly: false,
 				keepGoing: false,
-				port: 4321,
-				hostname: '127.0.0.1',
 			},
 			serverOptions: {
 				custom: true,
 			},
 			env: {
-				ECOPAGES_PORT: '9999',
-				ECOPAGES_HOSTNAME: 'env-host',
+				ECOPAGES_PORT: '4321',
+				ECOPAGES_HOSTNAME: '127.0.0.1',
 			} as NodeJS.ProcessEnv,
 		});
 
@@ -78,8 +76,6 @@ describe('runtime app bootstrap', () => {
 				dev: false,
 				serveOnly: false,
 				keepGoing: false,
-				port: undefined,
-				hostname: undefined,
 			},
 			env: {} as NodeJS.ProcessEnv,
 		});
@@ -97,8 +93,6 @@ describe('runtime app bootstrap', () => {
 				dev: false,
 				serveOnly: false,
 				keepGoing: false,
-				port: undefined,
-				hostname: undefined,
 			},
 			env: {
 				ECOPAGES_PORT: '3000',

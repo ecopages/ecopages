@@ -1,20 +1,20 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
-import {
-	buildServerGraph,
-	buildServerGraphEntries,
-	importEmittedServerModule,
-} from '../cache/pages-unified-graph-build.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
+import { buildServerGraph, buildServerGraphEntries } from '../cache/pages-unified-graph-build.ts';
+import { importEmittedServerModule } from './emitted-server-module.ts';
 import { DEV_SHARED_MODULES_FILE, DevServerGraph } from './dev-server-graph.ts';
 
 vi.mock('../cache/pages-unified-graph-build.ts', () => ({
 	buildServerGraph: vi.fn(),
 	buildServerGraphEntries: vi.fn(),
+}));
+
+vi.mock('./emitted-server-module.ts', () => ({
 	importEmittedServerModule: vi.fn(async () => ({})),
 }));
 
@@ -36,6 +36,7 @@ describe('DevServerGraph', () => {
 	let collection: string;
 	let imports: Record<string, string[]>;
 	let viewImporters: Set<string>;
+	let referencedViews: Set<string>;
 	let builds = 0;
 	let emittedByBuild: string[][];
 
@@ -87,10 +88,13 @@ describe('DevServerGraph', () => {
 					),
 				},
 			},
-			modules: Object.fromEntries(entryPaths.map((entry) => [path.relative(root, entry), fileOf(entry)])),
+			modules: Object.fromEntries(
+				entryPaths.map((entry) => [requireAppRuntime(appConfig).sourceKeys.key(entry), fileOf(entry)]),
+			),
 			chunks: new Map(emitted.map((module) => [module, fileOf(module)])),
 			sharedModules: new Map(input.sharedModules ?? []),
 			viewImporters,
+			views: referencedViews,
 		} as never;
 	};
 
@@ -118,6 +122,7 @@ describe('DevServerGraph', () => {
 			[files.layout]: [files.widget],
 		};
 		viewImporters = new Set();
+		referencedViews = new Set();
 		for (const file of Object.values(files)) writeFileSync(file, '');
 		appConfig = await finalizeEcoPagesConfig({ rootDir: root });
 		builds = 0;
@@ -230,6 +235,26 @@ describe('DevServerGraph', () => {
 		expect(imported).toMatch(/layout\.ts-1\.mjs$/u);
 	});
 
+	it('serves a route of a linked package outside the root from its file once it is built', async () => {
+		const packageDir = realpathSync(mkdtempSync(path.join(tmpdir(), 'dev-server-graph-package-')));
+		try {
+			writeFileSync(
+				path.join(packageDir, 'package.json'),
+				JSON.stringify({ name: '@acme/ui', version: '1.0.0' }),
+			);
+			const route = path.join(packageDir, 'route.ts');
+			writeFileSync(route, '');
+			const graph = await startGraph(route);
+
+			const imported = await fileOf(graph, route);
+
+			expect(rebuilds()).toEqual([]);
+			expect(imported).toMatch(/route\.ts-1\.mjs$/u);
+		} finally {
+			rmSync(packageDir, { recursive: true, force: true });
+		}
+	});
+
 	it('marks a held module stale when its save is reported after its first direct import', async () => {
 		const graph = await startGraph(files.a);
 
@@ -309,6 +334,19 @@ describe('DevServerGraph', () => {
 
 		expect(rebuilds().map((input) => input.entryPaths)).toEqual([[files.b]]);
 		await expect(graph.importModule(files.a)).rejects.toThrow('src/pages/a.tsx');
+	});
+
+	it('restarts on an edit that turns a view app.ts imports as a View Reference into a plain component', async () => {
+		const view = path.join(root, 'src/pages/about.tsx');
+		writeFileSync(view, 'export default eco.page({ render: () => "about" });\n');
+		referencedViews.add(view);
+		const graph = await startGraph();
+
+		writeFileSync(view, 'export default eco.page({ render: () => "about us" });\n');
+		expect(graph.restartsOn(view)).toBe(false);
+
+		writeFileSync(view, 'export default eco.component({ render: () => "about" });\n');
+		expect(graph.restartsOn(view)).toBe(true);
 	});
 
 	it('reaches the readers of a file named through a symlinked root, deleted or not', async () => {
@@ -415,7 +453,7 @@ describe('DevServerGraph', () => {
 		const aLastGood = await fileOf(graph, files.a);
 		const bLastGood = await fileOf(graph, files.b);
 		const reportBuildError = vi.fn();
-		requireAppRuntime(appConfig).hmr = { reportBuildError } as never;
+		requireBuildRuntime(appConfig).hmr = { reportBuildError } as never;
 		vi.mocked(buildServerGraphEntries).mockImplementation(async (_config, { entryPaths, reuseModules }) => {
 			if (entryPaths.includes(files.b)) throw new Error('Unexpected token in b');
 			return graphOf(entryPaths, { reuse: reuseModules });
@@ -458,8 +496,9 @@ describe('DevServerGraph', () => {
 			expect(onRestart).toHaveBeenCalledOnce();
 			expect(rebuilds()).toHaveLength(1);
 			expect(JSON.parse(readFileSync(sharedModulesFile(), 'utf8'))).toEqual({
-				version: 1,
+				version: 3,
 				modules: { 'src/lib/app-lib.ts': 'src/pages/a.tsx' },
+				packages: {},
 			});
 		});
 
@@ -478,8 +517,42 @@ describe('DevServerGraph', () => {
 			expect(onRestart).not.toHaveBeenCalled();
 		});
 
+		it('keeps a shared module of a linked package for the next child, which does not restart again', async () => {
+			const packageDir = realpathSync(mkdtempSync(path.join(tmpdir(), 'dev-server-graph-package-')));
+			onTestFinished(() => rmSync(packageDir, { recursive: true, force: true }));
+			writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: 'kit', version: '1.0.0' }));
+			const kitLib = path.join(packageDir, 'lib.ts');
+			writeFileSync(kitLib, '');
+			imports[files.app] = [kitLib];
+			imports[files.a] = [kitLib];
+			viewImporters = new Set([kitLib]);
+			await (await startGraph()).importModule(files.a).catch(() => undefined);
+			appConfig = await finalizeEcoPagesConfig({ rootDir: root });
+			const next = createGraph();
+			const onRestart = vi.fn();
+			next.setRestartHandler(onRestart);
+
+			await next.start();
+			await next.importModule(files.a);
+
+			expect(vi.mocked(buildServerGraph).mock.lastCall?.[1].sharedModules).toEqual(new Map([[kitLib, files.a]]));
+			expect(onRestart).not.toHaveBeenCalled();
+			expect(JSON.parse(readFileSync(sharedModulesFile(), 'utf8')).modules).toEqual({
+				'package:kit@1.0.0/lib.ts': 'src/pages/a.tsx',
+			});
+		});
+
 		it('reads a corrupt or other-version file as empty', async () => {
-			for (const contents of ['{ not json', JSON.stringify({ version: 2, modules: {} }), 'null']) {
+			for (const contents of [
+				'{ not json',
+				JSON.stringify({ version: 2, modules: { 'src/lib/app-lib.ts': 'src/pages/a.tsx' } }),
+				JSON.stringify({
+					version: 3,
+					modules: { 'package:kit@1.0.0/lib.ts': 'src/pages/a.tsx' },
+					packages: { 'kit@1.0.0': 7 },
+				}),
+				'null',
+			]) {
 				mkdirSync(path.dirname(sharedModulesFile()), { recursive: true });
 				writeFileSync(sharedModulesFile(), contents);
 

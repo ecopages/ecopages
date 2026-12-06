@@ -1,6 +1,5 @@
-import type { HtmlDocumentContribution } from '../html/html-transformer.service.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
-import type { PagePackageResult } from '../types/contracts.ts';
+import type { DevToolbarContribution, DevToolbarRouteInput, PagePackageResult } from '../types/contracts.ts';
 import { isDevToolbarEnabled } from './dev-toolbar-config.ts';
 import type { ProcessedAsset } from '../assets/asset-processing-service/assets.types.ts';
 import { DEV_TRANSFORM_URL_PREFIX, VENDOR_URL_PREFIX } from '../hmr/hmr-asset-paths.ts';
@@ -81,8 +80,8 @@ export function serializeDevToolbarManifestScript(payload: EcoDevManifest): stri
 export function buildDevToolbarManifestContribution(
 	appConfig: Pick<EcoPagesAppConfig, 'devToolbar'>,
 	options: { watch: boolean },
-	input: { routeFile: string; integrationName: string; pagePackage?: PagePackageResult },
-): HtmlDocumentContribution | undefined {
+	input: DevToolbarRouteInput,
+): DevToolbarContribution | undefined {
 	if (!isDevToolbarEnabled(appConfig, options)) {
 		return undefined;
 	}

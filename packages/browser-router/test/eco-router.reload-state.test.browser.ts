@@ -27,7 +27,7 @@ describe('EcoRouter reload state preservation', () => {
 	});
 
 	async function reload(): Promise<void> {
-		expect(await getEcoNavigationRuntime(window).reloadCurrentPage({ clearCache: true })).toBe(true);
+		expect(await getEcoNavigationRuntime().reloadCurrentPage({ clearCache: true })).toBe(true);
 		expect(document.querySelector('#note')?.textContent).toBe('v2');
 	}
 
@@ -40,7 +40,7 @@ describe('EcoRouter reload state preservation', () => {
 	});
 
 	it('keeps unchanged custom elements once development HMR enables reload state preservation', async () => {
-		getEcoNavigationRuntime(window).enableReloadStatePreservation();
+		getEcoNavigationRuntime().enableReloadStatePreservation();
 		fixtures.router = createRouter({ prefetch: false });
 
 		await reload();
@@ -50,7 +50,7 @@ describe('EcoRouter reload state preservation', () => {
 
 	it('starts preserving state when development enables it after the router started', async () => {
 		fixtures.router = createRouter({ prefetch: false });
-		getEcoNavigationRuntime(window).enableReloadStatePreservation();
+		getEcoNavigationRuntime().enableReloadStatePreservation();
 
 		await reload();
 

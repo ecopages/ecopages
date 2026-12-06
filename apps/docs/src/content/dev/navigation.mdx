@@ -5,6 +5,7 @@ section: development
 order: 17
 sources:
   - packages/core/src/router/client/
+  - packages/core/src/client.ts
   - packages/core/src/client/navigation-attributes.ts
   - packages/core/src/client/navigation-scripts/
   - packages/core/src/client/view-transitions.ts
@@ -16,23 +17,25 @@ Two routers can run in one site: [browser-router](/dev/browser-router) for serve
 
 ## The coordinator
 
-`navigation-coordinator.ts` keeps one `EcoNavigationRuntime` on `window.__ECO_PAGES__.navigation`. A router registers an `EcoNavigationRuntimeRegistration` with optional capabilities:
+`getEcoNavigationRuntime()` from `@ecopages/core/client` retrieves one `EcoNavigationRuntime` per document. The Browser Runtime lives in `navigation-coordinator.ts` and is created on first use. Both routers, the React Integration, the HMR client and the Dev Toolbar share that module instance. A router registers an `EcoNavigationRuntimeRegistration` with optional capabilities:
 
 | Capability | Purpose |
 | --- | --- |
 | `navigate` | Navigate to a request routed to this owner. |
 | `handoffNavigation` | Accept a document another runtime already fetched. |
-| `reloadCurrentPage` | Re-render the current URL in place; `clearCache` discards cached client state and `moduleUrl` forces a page entry. |
+| `reloadCurrentPage` | Re-render the current URL in place; `clearCache` discards cached client state. |
 | `cleanupBeforeHandoff` | Release client state before another runtime commits a document. `requestHandoff()` does not run it; the accepting runtime decides when, so the current page is not blanked before the incoming document is ready. |
 | `enableReloadStatePreservation` | Start keeping what `reloadCurrentPage` needs to preserve state. |
 
 The coordinator arbitrates three things:
 
 - **Ownership.** `claimOwnership` and `releaseOwnership` track the active owner (`browser-router`, `react-router` or `none`). A rendered document names its owner in `data-eco-document-owner`; `adoptDocumentOwner` reads it, and a document without the marker leaves the router on its local default.
-- **Transactions.** `beginNavigationTransaction` starts a new navigation and invalidates the previous one. A transaction exposes an `AbortSignal`, `isCurrent()` and `isSuperseded()`. Superseded differs from not current: a navigation that completed normally is no longer current, yet still owes work such as `eco:page-load`, which is skipped only when a newer navigation replaced it or it was cancelled.
+- **Transactions.** `beginNavigationTransaction` starts a new navigation and invalidates the previous one. A transaction exposes an `AbortSignal`, `isCurrent()` and `isSuperseded()`. A cancellation reports an `AbortError` that identifies the navigation coordinator. Superseded differs from not current: a navigation that completed normally is no longer current, yet still owes work such as `eco:page-load`, which is skipped only when a newer navigation replaced it or it was cancelled.
 - **Handoff and reload.** `requestNavigation` and `requestHandoff` send a request or a pre-fetched document to another registered runtime; `reloadCurrentPage` asks the active owner; `enableReloadStatePreservation` asks every runtime now and any that registers later.
 
-A handoff carries the already fetched `Document`, so the receiving runtime commits it without another request.
+A handoff carries the already fetched `Document`, so the receiving runtime commits it without another request. When browser-router accepts a Page from react-router, it asks React to release the Page root before it morphs the body. React clears its Browser Runtime state and removes `data-eco-hydrated` from the body.
+
+React Router publishes the next Page's module URL with `setActivePageModule(url)` from `@ecopages/core/client` when it commits a navigation. The [HMR client](/dev/hmr-client) uses that URL for updates after the swap.
 
 ## Shared helpers
 
@@ -55,8 +58,17 @@ A handoff carries the already fetched `Document`, so the receiving runtime commi
 - **Server head.** `recordServerHead()` records the keys of the head the server rendered, before any script of the page runs, and every commit then replaces them with the keys of the head it applied. Once recorded, a commit removes only an element whose key the recorded server head has, so an element a script inserted at runtime, such as a CSS-in-JS `<style>` or a resource React 19 hoisted, stays: such a library keeps a cache of what it inserted and never inserts it again. The HMR client records it in development, browser-router in `start()` and react-router in its page bootstrap; without a call, a commit removes every element the incoming head lacks. `getOwnerState()` reports the active runtime's `persistAttribute` (its registration's, `data-eco-persist` by default), so a head update another runtime applies on its page, such as the refetch after a hot update, keeps what it persists.
 - **Staged stylesheets.** New stylesheets load with `media="not all"` so they cannot affect the outgoing page, and uniquely keyed styles follow the destination's cascade order. `prepareNavigationHead()` exposes `requiresReload`, re-evaluated on every read: true when a stylesheet failed, a persisted style or stylesheet would change order, or a later update broke the prepared order. A caller checks it right before committing and navigates the document instead; `commit()` throws when it is true. A later commit that removes a staged link settles its load wait, so the superseded navigation finishes.
 - **Script identity.** A script matches across pages by `data-eco-script-id`, then `id`, then its `src` resolved against the document base, then its trimmed inline content. A `data-eco-rerun` script keeps its original `src` in `data-eco-rerun-src`, so it is replaced across pages with different `<base>` URLs while the new copy loads from the incoming page's resolved URL.
+- **Rerun callbacks.** `registerRerunScript(id, callback)` from `@ecopages/core/client` writes to the shared Browser Runtime in `client/navigation-scripts/registry.ts`. A navigation with a matching `data-eco-rerun` script calls the registered callback and reuses the loaded module. The returned function removes the callback if it is still registered for that id. Without a registered callback, an external module script reruns at a new `?__eco_rerun=N` URL.
 - **HTML cache.** Browser-router prefetches into the shared cache and reads it on click; react-router fetches with `bypassCache` and only writes to it. A response with `Cache-Control: no-store` or an unqualified `no-cache` is returned but never stored, whichever runtime fetched it, and drops any copy held for its URLs. A stored copy keeps its fetch time and expires after the positive `max-age` of its response. A prefetch (`prefetch: true` on `fetchNavigationPage()`) follows the same rule, so a prefetched page that forbids reuse is fetched again by the click. A navigation fetch that starts while a prefetch of its URL is in flight, unless the prefetch was sent with `priority: 'low'`, waits for the prefetch's response headers: when they allow reuse it waits for the body and reads the cache, so a hover and its click are one request; when they forbid reuse it requests the page at once.
 - **View transitions.** The update callback of `runNavigationViewTransition()` returns `false` when it did not commit; a void result counts as committed. A later navigation supersedes cleanup from earlier transitions, and a failed or uncommitted swap clears transition names.
+
+## Browser build identity
+
+`isSameBrowserBuild(next, current = document)` from `@ecopages/core/client` compares the documents’ `eco-browser-build` meta content. Two missing identities match. Production uses the identity from the app-wide browser build, and development uses the current vendor graph version. [Build pipeline](/dev/build-pipeline#outputs-of-the-browser-build)
+
+`commitNavigationPage()` requests a document load when the identities differ, before dispatching `eco:before-swap`. React Router checks the fetched document before it loads any of its modules or scripts. This keeps one instance of each Browser Runtime per document through a deploy.
+
+Browser Runtime modules are internal imports. Keep them out of the app-wide build's entry list, package scripts and direct package exports. `@ecopages/core/client` re-exports their functions. Rolldown keeps entry modules outside group chunks, so a `?__eco_rerun=N` URL would evaluate any state in an entry again.
 
 ## Lifecycle events
 

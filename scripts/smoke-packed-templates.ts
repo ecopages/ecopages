@@ -119,7 +119,6 @@ function createProject(templateId: string, projectRoot: string, tarballs: Map<st
 				'dist',
 				'.hutch',
 				'.cottontail-tmp',
-				'.desktop-runtime',
 				'.data',
 				'build',
 				'artifacts',

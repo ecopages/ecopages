@@ -8,6 +8,7 @@ sources:
   - packages/core/src/html/html-source-parser.ts
   - packages/core/src/html/html-tokenizer.ts
   - packages/core/src/config/assembly/finalize-config.ts
+  - packages/core/src/config/assembly/build-runtime.ts
   - packages/core/src/router/server/route-registry.ts
   - packages/core/src/route-renderer/orchestration/route-pipeline/route-render-orchestrator.ts
 ---
@@ -20,13 +21,18 @@ HTML Pages are an ordinary Integration that core registers itself. `finalizeEcoP
 
 | File | Role |
 | --- | --- |
-| `html-pages.plugin.ts` | Owns `.html`, implements `compilePageModule` with serialize and revive, sets `acceptsParams = false` |
+| `serve.ts` | The serve half, exported as `@ecopages/core/html-pages/serve`: owns `.html`, renders with `HtmlPageRenderer`, sets `acceptsParams: false`, and revives the compiled records a start loads (`reviveCompiledPageModule`) |
+| `html-pages.plugin.ts` | The build half: names `@ecopages/core/html-pages/serve`, and implements `compilePageModule` through the build runtime with serialize |
 | `html-page-template.ts` | Compiles a Page or Html shell into template parts, asset declarations, head nodes, metadata and derived social tags |
-| `html-page-module.ts` | Builds the Page or shell module in process, serializes it for production and owns the built-in shell |
+| `html-page-module.ts` | Assembles the Page or shell module, serializes it for production and owns the built-in shell |
+| `html-page-build.ts` | Build side: compiles a Page or shell from its file with the checks that parse source, and gives the build runtime its HTML Page work (`BuildRuntime.htmlPages`) |
 | `html-page-renderer.ts` | `StringMarkupRenderer` subclass: emits assets in place, uses the shared shell render, reconciles the head |
 | `html-page-document.ts` | Reconciles Page head tags and `<html>`/`<body>` attributes onto the finished document |
 | `html-page-module-scripts.ts` | Builds every HTML module script together and scans them for stylesheet imports |
+| `html-page-module-script-state.ts` | Holds the module-script URLs by source key, which a build records and `ecopages start` restores, so serving reads no HTML file and no script |
 | `html-page-classic-script.ts` | Validates a classic `<script src>` |
+
+Everything that parses JavaScript, resolves imports or bundles is build code, which serve code reaches only through `BuildRuntime.htmlPages`: compiling a Page (`loadHtmlPageModule`), the module-script build, the stylesheet-import scan and `findHtmlFilesLoading()`. `ecopages build` and `ecopages dev` attach the build runtime; a sealed start has none, revives the recorded Page and reads the recorded URLs and ledger entries, so it loads no parser, resolver or bundler.
 
 Parsing uses `html/html-source-parser.ts`, a positional parser that exposes source offsets for splicing and shares its lexical rules with `HtmlRewriter` through `html/html-tokenizer.ts`.
 
@@ -34,8 +40,9 @@ Parsing uses `html/html-source-parser.ts`, a positional parser that exposes sour
 
 An `.html` file is not a JavaScript module, so it never enters a Rolldown graph.
 
-- **Development.** `AppModuleLoader.importModule()` asks the owning Integration (`findIntegrationForFile()`) for `compilePageModule()`. `HtmlPagesPlugin` compiles files under the pages directory and the `html.html` template and throws for any other `.html` file.
-- **Build.** `ecopages build` compiles each HTML Page, writes it through `serializeCompiledPageModule()` as a `-html.json` record and maps it in `server-modules.json` ([Build pipeline](/dev/build-pipeline)). `ecopages start` restores it with `reviveCompiledPageModule()` and never compiles. The Html shell is recorded the same way, so production uses the built-in shell only when the map has no entry for one.
+- **Development.** `AppModuleLoader.importModule()` asks the owning Integration (`findIntegrationForFile()`) for `compilePageModule()`. `HtmlPagesPlugin` compiles files under the pages directory and the `html.html` template, through `BuildRuntime.htmlPages.loadModule()`, and throws for any other `.html` file.
+- **Checks.** Compiling is the build's preparation of the file, so its checks fail there, naming the HTML file: an inline module script with a relative import, and a classic `<script src>` that cannot be a classic script (`assertClassicScriptFile()`, which compiles it on its own). A classic script that does not exist is left to the render, which names it as missing.
+- **Build.** `ecopages build` compiles each HTML Page, writes it through `serializeCompiledPageModule()` as a `-html.json` record and maps it in `server-modules.json` ([Build pipeline](/dev/build-pipeline)). `ecopages start` restores it with the serve half's `reviveCompiledPageModule()` and never compiles. `finalizeEcoPagesConfig()` adds the Integration when the config lists none for `.html` (`withHtmlPagesIntegration`), so the build records its serve module in `eco.serve.mjs` like any other. The Html shell is recorded the same way, so production uses the built-in shell only when the map has no entry for one.
 - **Routes.** Route discovery rejects a `[param]` filename whose owner sets `acceptsParams` to `false`, since an HTML Page has no `paths`.
 
 A compiled component carries its template on an interned symbol (`getCompiledHtmlTemplate()`). Calling the component directly throws, because rendering needs the owning renderer's asset pipeline. A Page component also exposes `metadata`, built from its head tags, so static export and the Sitemap read it like an `eco.page()` Page.
@@ -44,17 +51,17 @@ The Page and `html.html` register their local asset files as discovered watch fi
 
 ## Assets in place
 
-Unlike every other Page, whose assets are injected from the [Page Package](/dev/graph-to-html), an HTML Page or shell writes its own asset tags. `renderHtmlPage()` processes each declaration and splices the emitted URL, or the processed CSS, into the tag as written, keeping every other attribute. A processed `<style>` gets a `processingOrigin` beside the HTML file ending in `.css`, because stylesheet Processors resolve relative imports against it and filter by extension.
+Unlike every other Page, whose assets are injected from the [Page Package](/dev/graph-to-html), an HTML Page or shell writes its own asset tags. `renderHtmlPage()` processes each declaration and splices the emitted URL, or the processed CSS, into the tag as written, keeping every other attribute. A processed `<style>` gets a `processingOrigin` beside the HTML file ending in `.css`, because stylesheet Processors resolve relative imports against it and filter by extension. `loadHtmlPageModule` keys that origin once, with the Page's file assets, so a render keys the style without reading the disk.
 
 The body then renders through the shared document-shell composition, so an `html.html`, built-in, JSX or React shell wraps it the same way. A Page owned by another Integration whose shell is `html.html` delegates the shell to this renderer through the Foreign Child path.
 
 ### Module scripts
 
-Without HMR, module scripts are not processed one by one. One multi-entry build with code splitting covers every module script of every HTML Page and the shell, so a module several scripts import is one chunk with one URL, and a script keeps its URL on every Page; the browser runs it once, also across [browser-router](/dev/browser-router) navigations, which separate builds would break. Static export places these entries in the app-wide browser build, and `ecopages start` restores their URLs from the build manifest. Elsewhere, production builds once and development reuses the build while the HTML files, scripts and scanned local modules keep their contents; an edit inside a package is not detected. An HTML file that does not compile is left out, so only its own render fails; a script that does not build fails every HTML Page with a module script until a later render builds again. With HMR, module scripts go through `FileScriptProcessor` and the HMR manager instead.
+Without HMR, module scripts are not processed one by one. One multi-entry build with code splitting covers every module script of every HTML Page and the shell, so a module several scripts import is one chunk with one URL, and a script keeps its URL on every Page; the browser runs it once, also across [browser-router](/dev/browser-router) navigations, which separate builds would break. Static export places these entries in the app-wide browser build. Every URL is kept by the script's source key, which `loadHtmlPageModule` also records on each file asset of the compiled Page (`key`), so `ecopages start` looks a script's URL up by that key in the URLs the build recorded, and a stylesheet or classic script up in the asset ledger by it, reading no HTML file and no source. Elsewhere, production builds once and development reuses the build while the HTML files, scripts and scanned local modules keep their contents; an edit inside a package is not detected. An HTML file that does not compile is left out, so only its own render fails; a script that does not build fails every HTML Page with a module script until a later render builds again. With HMR, module scripts go through `FileScriptProcessor` and the HMR manager instead.
 
 A module script cannot add a stylesheet to the Page: a build gives a side-effect stylesheet import an empty module, so the CSS would never load. `scanModuleScript()` therefore follows the script's local imports for a side-effect stylesheet import; the shared build leaves such a script out, and rendering an HTML file that loads it throws. Imports the component identity transform already moves into Component Dependencies are not reported.
 
-An inline module script that imports a relative specifier is a compile error: the script is written into the document as authored, so a relative import would resolve against the Page URL, and a module shared with the Page's module scripts would run a second time.
+An inline module script that imports a relative specifier is a compile error, from the check `loadHtmlPageModule` passes to the template compiler (`checkInlineModuleScript`): the script is written into the document as authored, so a relative import would resolve against the Page URL, and a module shared with the Page's module scripts would run a second time.
 
 ### Warnings
 

@@ -6,7 +6,7 @@ order: 10
 sources:
   - packages/core/src/route-renderer/route-renderer.ts
   - packages/core/src/route-renderer/explicit-view-render-preparation.ts
-  - packages/core/src/route-renderer/page-declaration.ts
+  - packages/core/src/eco/page-declaration.ts
   - packages/core/src/route-renderer/orchestration/integration-renderer.ts
   - packages/core/src/route-renderer/orchestration/string-markup-renderer.ts
   - packages/core/src/route-renderer/orchestration/route-pipeline/
@@ -15,6 +15,7 @@ sources:
   - packages/core/src/route-renderer/orchestration/static-component-renders.ts
   - packages/core/src/route-renderer/orchestration/custom-element-scripts/
   - packages/core/src/route-renderer/error-pages/
+  - packages/core/src/html/browser-build-meta.ts
   - packages/core/src/errors/http-error-page-contract.ts
   - packages/core/src/eco/component-render-context.ts
   - packages/core/src/page-cache/
@@ -24,7 +25,7 @@ sources:
 
 # Route rendering
 
-Once a request matches a Page or an explicit view ([Routing](/dev/routing)), one Integration renderer turns it into HTML. Every path, whether a filesystem Page, `ctx.render`, `app.static`, an error page or static export, converges on `IntegrationRenderer.execute()`. This page covers that pipeline. What preparation puts in the Page Package is in [From graph to HTML](/dev/graph-to-html); how Components of other Integrations render inside it is in [Integrations and foreign children](/dev/integrations-foreign-children).
+Once a request matches a Page or an explicit view ([Routing](/dev/routing)), one Integration renderer turns it into HTML. Every path, whether a filesystem Page, `ctx.render`, `app.static`, a custom error Page or static export, converges on `IntegrationRenderer.execute()`. This page covers that pipeline. What preparation puts in the Page Package is in [From graph to HTML](/dev/graph-to-html); how Components of other Integrations render inside it is in [Integrations and foreign children](/dev/integrations-foreign-children).
 
 ```mermaid
 flowchart TD
@@ -37,7 +38,8 @@ flowchart TD
   F --> H["Stamp document attributes"]
   H --> I["HTML transform injects the Page Package"]
   I --> J["finalizeDocument hook"]
-  J --> Z
+  J --> K["Stamp the production browser build identity"]
+  K --> Z
 ```
 
 ## From request to response
@@ -59,7 +61,7 @@ flowchart TD
   SH -- "development: process on every render" --> PK
   PK["Page Browser Graph, client plan, Page Package"] --> RB["renderRouteBody: HTML stays a string"]
   RB --> FA["Stamp document attributes"]
-  FA --> TR["transformRouteHtml: inject the Page Package, then finalizeDocument"]
+  FA --> TR["transformRouteHtml: inject the Page Package, finalizeDocument, stamp the browser build"]
   TR --> ST["Store under the cache strategy"]
   ST --> RESP["Response"]
 ```
@@ -78,15 +80,17 @@ flowchart TD
 2. The renderer renders the Page, Layouts and Html shell. Foreign Children go to their owning renderer.
 3. `executePrepared()` captures the body, stamps document attributes, runs the HTML transform with the prepared Page Package, and lets the Integration's `finalizeDocument` hook reconcile its own markup.
 
+The shared route renderer stamps the production `eco-browser-build` meta after the Integration’s finalization, so an HTML Page’s head reconciliation cannot replace the identity. Built-in error documents use the same helper. `renderPartial` returns the Component fragment directly. [Navigation](/dev/navigation#browser-build-identity)
+
 Core wraps whatever the route render throws as `Error rendering page`, with the original error as `cause`, and passes an `HttpError` through unchanged, so a Page that throws `NotFound` still answers 404. A `renderRoute` hook must not catch and re-wrap. A renderer with its own document model, such as the HTML Page renderer, overrides `renderRouteDocument()` rather than `render()`, so its errors are wrapped the same way.
 
 ### Page shape
 
-A route module is imported through `importRouteModule()`, which the `loadPageModule()` entry point and `prepareRenderOptions()` share, so a route whose default export is not a Page fails before any Page option is read. The legacy-export check runs first, then `assertPageModule()` requires a declared component (an `eco.page()` result; HTML Pages and MDX modules carry an identity too) whose `config.identity.file`, resolved against `rootDir`, is the route file. The identity transform stamps the file that holds the literal `eco.page(...)` call, so a Page made by a wrapper in another file, or re-exported from one, names that other file and fails. A rejected module fails with the file and the fixes: a `_` prefix, a role suffix, or moving it out of the pages directory (the last two are left out for a file outside it). A function that has a `config` but is not attributed to the route file gets the literal-call message instead: the build finds `eco.page`, `eco.layout`, `eco.component` and `eco.html` by their literal call, so a wrapper, an alias or a re-export hides the declaration. The check keeps no state, so in development the next request after a fix imports the corrected module. The same literal-call check (`page-declaration.ts`) runs on a view that is loaded from a file, with that file in place of the route file: `resolveExplicitViewRenderer()` checks the loader's `filePath` for `app.static()`, error-page loaders and static generation, and `ctx.render` checks a View Reference's `filePath` after importing it. Only the literal-call failure applies to views, since a view need not be a Page. A component passed directly, with no source file known, is not checked.
+A route module is imported through `importRouteModule()`, which the `loadPageModule()` entry point and `prepareRenderOptions()` share, so a route whose default export is not a Page fails before any Page option is read. The legacy-export check runs first, then `assertPageModule()` requires a declared component (an `eco.page()` result; HTML Pages and MDX modules carry an identity too) whose `config.identity.file`, resolved against `rootDir`, is the route file. The identity transform stamps the file that holds the literal `eco.page(...)` call, so a Page made by a wrapper in another file, or re-exported from one, names that other file and fails. For a script route file the identity must also be the one of the `eco.page(...)` call the file default-exports, directly or through a top-level `const` (`defaultPage`, set from `findDefaultPageCall`, the lookup `isViewModule` classifies a view by): a Page a wrapper function in the same file returns (`export default make()`), and a default-exported `eco.component(...)`, fail too. An HTML or MDX Page is the one Page its file declares, so only its file is compared. A rejected module fails with the file and the fixes: a `_` prefix, a role suffix, or moving it out of the pages directory (the last two are left out for a file outside it). A function that has a `config` but is not attributed to the route file gets the literal-call message instead: the build finds `eco.page`, `eco.layout`, `eco.component` and `eco.html` by their literal call, so a wrapper, an alias or a re-export hides the declaration. The check keeps no state, so in development the next request after a fix imports the corrected module. The same literal-call check (`eco/page-declaration.ts`) runs on a view loaded from a file it names, with that file in place of the route file, inside the loader, so static generation, the explicit static route matcher and error pages get a checked view: the loader `app.static()` and the error-page helpers build from a View Reference (`createViewLoaderFromSourceKey`), and one the app passes with a `filePath` (`resolveStaticView`). `ctx.render` checks a View Reference's module after importing it. Only the literal-call failure applies to views, since a view need not be a Page. A component passed directly and a loader without `filePath` are the inline APIs: neither names a file the view must come from, so neither is checked.
 
 ### Render sessions and context
 
-Each `execute()` opens a session that holds the render's cache of owning renderers and, while HMR runs, in `staticRenders`, the Components `renderComponent` returned as static HTML rather than as an Island Host, by Integration and file, the Html template and Foreign Children included. A finished render adds them, with their files resolved against `rootDir`, to the route's entry in `AppRuntime.staticComponentRenders`, which only grows; a partial explicit view adds them under the view's file, and a `renderRemote` render marks the route unknown, since its Components are unknown. HMR planning reads them ([Watcher and invalidation](/dev/hmr-watcher-invalidation#invalidation-classifying-a-change)). The component render context, which names the current Integration and holds the foreign-child runtime, lives in `node:async_hooks` `AsyncLocalStorage`. Nested and concurrent renders therefore never see each other's state, and static export can render several Pages of one Integration at once. Every component render runs under a context that names its Integration, even with no foreign-child runtime, so an ownership guard such as the content Processor's `getComponent()` can tell which Integration is rendering.
+Each `execute()` opens a session that holds the render's cache of owning renderers and, while HMR runs, in `staticRenders`, the Components `renderComponent` returned as static HTML rather than as an Island Host, by Integration and file, the Html template and Foreign Children included. A finished render adds them, with their files resolved against `rootDir`, to the route's entry in `BuildRuntime.staticComponentRenders`, which only grows; a partial explicit view adds them under the view's file, and a `renderRemote` render marks the route unknown, since its Components are unknown. HMR planning reads them ([Watcher and invalidation](/dev/hmr-watcher-invalidation#invalidation-classifying-a-change)). The component render context, which names the current Integration and holds the foreign-child runtime, lives in `node:async_hooks` `AsyncLocalStorage`. Nested and concurrent renders therefore never see each other's state, and static export can render several Pages of one Integration at once. Every component render runs under a context that names its Integration, even with no foreign-child runtime, so an ownership guard such as the content Processor's `getComponent()` can tell which Integration is rendering.
 
 ### Document shell
 
@@ -125,7 +129,7 @@ A failing custom page propagates its error; the request adapter then calls `rend
 
 Lit and Ecopages JSX register custom elements on the server by importing the `dependencies.scripts` entries marked `ssr: true` before they render, through a shared `CustomElementScriptPreloader`. A renderer does not construct its preloader: it asks the `createSsrScriptPreloader()` option of its hook factory for one, passing its Integration name, `cacheScope` and `logLabel`, and core builds it from the Integration's `ssrScriptPreload` declaration. Each preloader has a `cacheScope` on the app's `AppRuntime`, which deduplicates imports across concurrent renders and lets development invalidation clear only that app's state.
 
-A script is always evaluated through the app module loader (`importServerModule`, which core sets), never by a native import, because a native import skips the server loaders for its CSS, MDX and asset imports. The loader imports it from the server graph, so a script, the Page that declares it and every Integration share one instance of each module the script imports, such as Lit or Radiant ([Module loading](/dev/module-loading)).
+Each script is named by its source key, keyed as its browser asset is (`SourceKeys.declared`), so a sealed start reads the key the build recorded for the declaration and imports the module emitted under it (`importSourceModule`), with no source deployed. A development watcher reports a path, which an Integration keys (`SourceKeys.find`) before it invalidates the script's preload. A script is always evaluated through the app module loader (`importServerModule`, which core sets), never by a native import, because a native import skips the server loaders for its CSS, MDX and asset imports. The loader imports it from the server graph, so a script, the Page that declares it and every Integration share one instance of each module the script imports, such as Lit or Radiant ([Module loading](/dev/module-loading)).
 
 Every `ssr: true` entry is preloaded, eager or lazy, and assigned to one preloader, so an element's module graph does not load twice. Each Integration states which scripts its preloader takes with `ssrScriptPreload` on `IntegrationPlugin`, and `assignSsrPreloadScripts` assigns every script found in the Dependency tree once per Page render. `IntegrationRenderer.render()` makes that assignment over the Page, its Layouts, the Html template and the Page's dependency Components, then has each assigned Integration preload its share, activating one other than the owner first. No hook decides from the part of the tree it sees, and a Page owned by Kita or React still has its Lit scripts evaluated. The assignment follows these rules:
 
@@ -133,6 +137,8 @@ Every `ssr: true` entry is preloaded, eager or lazy, and assigned to one preload
 - Any other script, such as one on a Kita, React or plain Component, goes to the first `'own-and-foreign'` Integration in config order: Lit. Without one, it is not evaluated on the server.
 
 A script that throws while it is preloaded is recorded as failed, and is not evaluated again until a save of it invalidates it or any file change clears every failed preload in development (`clearFailedCustomElementScriptPreloads`), since the cause can be a module it imports. The Page still renders with a 200, and the element renders without server rendering unless an earlier evaluation of the script already registered it. In `ecopages dev` outside static generation, the preloader's `onPreloadFailure` shows the error in the overlay when the script fails, and a script that is still broken after the next change fails and is reported again on its next render; a script that only needs the browser (`window is not defined`) is not reported. Static generation, and with it `ecopages build`, fails instead: the callback throws an error naming the script and the cause, so a build cannot exit 0 with elements that lack their server output. `ecopages start` only logs the warning, since it renders at request time and a throw would turn one broken script into failing Pages.
+
+If the dev server graph interrupts the import with `DevServerRestartError`, the preloader propagates it before recording a script failure. The Page render stops and the request answers 503.
 
 Ecopages JSX declares `'own'` when Radiant is enabled, and Lit declares `'own-and-foreign'`. The declaration is the only statement of whether an Integration preloads, so the two cannot drift. A renderer that builds a preloader for an Integration with no `ssrScriptPreload` throws, and so does an Integration that declares one whose renderer builds none; `getRenderer()` reports both when it creates the renderer.
 

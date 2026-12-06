@@ -8,17 +8,17 @@ export default eco.page({
 
 	dependencies: {
 		stylesheets: ['./index.css'],
+		scripts: [
+			{
+				src: '../lib/shared-chunk-probe.script.ts',
+				attributes: { 'data-eco-rerun': 'true', 'data-eco-script-id': 'shared-chunk-probe' },
+			},
+		],
 	},
 
 	render: () => (
 		<main data-testid="index-page">
 			<h1>Home</h1>
-			<script
-				type="module"
-				src="/shared-chunk-probe.js"
-				data-eco-rerun="true"
-				data-eco-script-id="shared-chunk-probe"
-			></script>
 			<nav>
 				<ul>
 					<li>

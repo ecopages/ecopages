@@ -29,7 +29,7 @@ sources:
 
 Every server and browser build an app runs, in development and production, is a one-shot Rolldown build that goes through one queue. This page covers that path from request to result. [Plugin pipeline](/dev/plugin-pipeline) covers the plugins a request carries, and [Build pipeline](/dev/build-pipeline) what `ecopages build` asks for.
 
-Config finalization creates one `AppRuntime` per app with its build adapter, build manifest, build-input index and build queue, and the runtime keeps that queue for its lifetime, so builds started during plugin and Integration setup share in-flight results with later ones. Runtime code reaches them through `requireAppRuntime(appConfig)` and `requireBuildQueue(appConfig)`; a service given an unfinalized config fails with `Missing app runtime` instead of creating state of its own.
+Config finalization attaches one `BuildRuntime` per app to its `AppRuntime`, with its build adapter, build manifest, build-input index and build queue, and keeps that queue for its lifetime, so builds started during plugin and Integration setup share in-flight results with later ones. Build code reaches them through `requireBuildRuntime(appConfig)` and `requireBuildQueue(appConfig)`; a service given an unfinalized config fails with `Missing app runtime`, and one given a config finalized for serving fails with `Missing build runtime`, instead of creating state of its own.
 
 ## Requests
 
@@ -65,6 +65,7 @@ A request identical to a queued or running one shares that build, whichever lane
 - `workerEntries` applies to browser builds and is on unless `false`; see [Worker entries](#worker-entries).
 - `importAttributes` enables Rolldown's import-attribute hooks. The dev transform build uses them to consume JSON attributes when it serves JSON as JavaScript.
 - `writeToDisk: false` calls Rolldown `generate()` and returns outputs in memory; the dev vendor registry uses it to keep vendor bundles process-local.
+- `packageChunks` enables per-package chunks and the one-root check for published Ecopages packages in the app-wide browser build. See [Build pipeline](/dev/build-pipeline#the-app-wide-browser-graph).
 
 Around the bridge's plugins the adapter adds a few native ones:
 

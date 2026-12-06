@@ -1,18 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import type { IntegrationRendererRenderOptions } from '../../../types/contracts.ts';
 import { buildRouteHtmlFinalization } from './route-html-finalization.service.ts';
-
-const disabledDevToolbarConfig = {
-	devToolbar: { enabled: false },
-} as EcoPagesAppConfig;
 
 function createContext(
 	overrides: Partial<Parameters<typeof buildRouteHtmlFinalization>[0]> = {},
 ): Parameters<typeof buildRouteHtmlFinalization>[0] {
 	return {
-		appConfig: disabledDevToolbarConfig,
-		watch: false,
 		integrationName: 'test',
 		renderOptions: {} as IntegrationRendererRenderOptions,
 		getDocumentAttributes: () => undefined,
@@ -72,33 +65,20 @@ describe('route-html-finalization.service', () => {
 		]);
 	});
 
-	it('does not append the dev toolbar manifest when devToolbar.package is unset', () => {
+	it('appends what the injected dev toolbar hook contributes for the route', () => {
+		const devToolbarContribution = vi.fn(() => ({ placement: 'body-append' as const, html: '<script></script>' }));
 		const plan = buildRouteHtmlFinalization(
 			createContext({
-				appConfig: {} as EcoPagesAppConfig,
-				watch: true,
-				renderOptions: {
-					file: '/tmp/src/pages/index.tsx',
-				} as IntegrationRendererRenderOptions,
+				devToolbarContribution,
+				renderOptions: { file: '/tmp/src/pages/index.tsx' } as IntegrationRendererRenderOptions,
 			}),
 		);
 
-		expect(plan.htmlContributions ?? []).toEqual([]);
-	});
-
-	it('appends the dev toolbar manifest when watch mode is enabled', () => {
-		const plan = buildRouteHtmlFinalization(
-			createContext({
-				appConfig: { devToolbar: { enabled: true, package: '@ecopages/dev-toolbar' } } as EcoPagesAppConfig,
-				watch: true,
-				renderOptions: {
-					file: '/tmp/src/pages/index.tsx',
-				} as IntegrationRendererRenderOptions,
-			}),
-		);
-
-		expect(plan.htmlContributions?.[0]?.placement).toBe('body-append');
-		expect(plan.htmlContributions?.[0]?.html).toContain('__ECO_DEV_MANIFEST__');
-		expect(plan.htmlContributions?.[0]?.html).toContain('"route":"/tmp/src/pages/index.tsx"');
+		expect(plan.htmlContributions).toEqual([{ placement: 'body-append', html: '<script></script>' }]);
+		expect(devToolbarContribution).toHaveBeenCalledWith({
+			routeFile: '/tmp/src/pages/index.tsx',
+			integrationName: 'test',
+			pagePackage: undefined,
+		});
 	});
 });

@@ -6,9 +6,10 @@ import type { AssetDefinition, FileScriptAsset, ProcessedAsset } from './assets.
 import { PageCacheService } from '../../page-cache/page-cache-service.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { BuildInputDependencyIndex } from '../../build/cache/build-input-dependency-index.ts';
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
-import { ProcessedAssetLedger } from './processed-asset-ledger.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
 import type { AppRuntime } from '../../config/assembly/app-runtime.ts';
+import { createSourceKeysRuntime } from '../../__fixtures__/runtime/source-keys-runtime.ts';
+import type { BuildRuntime } from '../../config/assembly/build-runtime.ts';
 
 function createTestConfig(overrides: Record<string, unknown> = {}): EcoPagesAppConfig {
 	return {
@@ -17,8 +18,8 @@ function createTestConfig(overrides: Record<string, unknown> = {}): EcoPagesAppC
 			distDir: '/test/dist/client',
 		},
 		appRuntime: {
-			buildInputIndex: new BuildInputDependencyIndex(),
-			processedAssets: new ProcessedAssetLedger('/test'),
+			build: { buildInputIndex: new BuildInputDependencyIndex() } as BuildRuntime,
+			...createSourceKeysRuntime('/test'),
 		} as AppRuntime,
 		...overrides,
 	} as unknown as EcoPagesAppConfig;
@@ -41,6 +42,7 @@ const originalWrite = fileSystem.write;
 const originalReadFileSync = fileSystem.readFileSync;
 const originalRemove = fileSystem.remove;
 const originalExists = fileSystem.exists;
+const originalRealpath = fileSystem.realpath;
 const originalHash = fileSystem.hash;
 
 beforeEach(() => {
@@ -51,10 +53,11 @@ beforeEach(() => {
 	fileSystem.readFileSync = vi.fn(() => Buffer.from('') as any);
 	fileSystem.remove = vi.fn(() => {});
 	fileSystem.exists = vi.fn(() => false);
+	fileSystem.realpath = vi.fn((filePath: string) => filePath);
 	fileSystem.hash = vi.fn(() => 'test-hash');
 	Config.appRuntime = {
-		buildInputIndex: new BuildInputDependencyIndex(),
-		processedAssets: new ProcessedAssetLedger('/test'),
+		build: { buildInputIndex: new BuildInputDependencyIndex() } as BuildRuntime,
+		...createSourceKeysRuntime('/test'),
 	} as AppRuntime;
 });
 
@@ -65,6 +68,7 @@ afterEach(() => {
 	fileSystem.write = originalWrite;
 	fileSystem.readFileSync = originalReadFileSync;
 	fileSystem.remove = originalRemove;
+	fileSystem.realpath = originalRealpath;
 	fileSystem.exists = originalExists;
 	fileSystem.hash = originalHash;
 	vi.restoreAllMocks();
@@ -143,7 +147,7 @@ test('AssetProcessingService - processDependencies - success', async () => {
 
 test('AssetProcessingService - processDependencies - returns the app-wide build output the ledger records for a script', async () => {
 	fileSystem.exists = vi.fn(() => true);
-	const prebuiltScript: AssetDefinition = { kind: 'script', source: 'file', filepath: '/app/src/counter.script.ts' };
+	const prebuiltScript: AssetDefinition = { kind: 'script', source: 'file', filepath: '/test/src/counter.script.ts' };
 	const prebuiltAsset: ProcessedAsset = {
 		kind: 'script',
 		filepath: path.resolve('/test/dist/client/assets/client-shared.js'),
@@ -159,7 +163,7 @@ test('AssetProcessingService - processDependencies - returns the app-wide build 
 	service.registerProcessor('script', 'file', scriptProcessor);
 
 	const results = await service.processDependencies(
-		[prebuiltScript, { kind: 'script', source: 'file', filepath: '/app/src/other.script.ts' }],
+		[prebuiltScript, { kind: 'script', source: 'file', filepath: '/test/src/other.script.ts' }],
 		undefined,
 	);
 
@@ -227,7 +231,7 @@ test('AssetProcessingService - processDependencies - rejects when a grouped bund
 	const dependencies = ['a', 'b'].map((name) => ({
 		kind: 'script' as const,
 		source: 'file' as const,
-		filepath: `/app/src/${name}.script.ts`,
+		filepath: `/test/src/${name}.script.ts`,
 		groupedBundle: { id: 'page', entryName: name },
 	})) as AssetDefinition[];
 
@@ -374,10 +378,31 @@ test('AssetProcessingService - invalidates a cached node module when its source 
 
 	const [first] = await service.processDependencies([dependency], undefined);
 	moduleContent = 'module version two';
-	requireAppRuntime(appConfig).buildInputIndex.recordChanges([modulePath]);
+	requireBuildRuntime(appConfig).buildInputIndex.recordChanges([modulePath]);
 	const [second] = await service.processDependencies([dependency], undefined);
 
 	expect(readFileAsBuffer).toHaveBeenCalledTimes(2);
+	expect(first?.content).toBe('module version one');
+	expect(second?.content).toBe('module version two');
+});
+
+test('AssetProcessingService - rebuilds a cached node module whose file changed with no watcher event, as under node_modules', async () => {
+	fileSystem.exists = vi.fn(() => true);
+	let moduleContent = 'module version one';
+	vi.spyOn(fileSystem, 'readFileAsBuffer').mockImplementation(() => Buffer.from(moduleContent));
+	fileSystem.hash = vi.fn(() => moduleContent);
+	const service = AssetProcessingService.createWithDefaultProcessors(createTestConfig());
+	const dependency: AssetDefinition = {
+		kind: 'script',
+		source: 'node-module',
+		importPath: '/test/project/node_modules/edited-package/index.js',
+		inline: true,
+	};
+
+	const [first] = await service.processDependencies([dependency], undefined);
+	moduleContent = 'module version two';
+	const [second] = await service.processDependencies([dependency], undefined);
+
 	expect(first?.content).toBe('module version one');
 	expect(second?.content).toBe('module version two');
 });
@@ -391,13 +416,13 @@ test('AssetProcessingService - rebuilds a cached bundle when one of its bundled 
 		filepath: '/test/dist/client/assets/entry.js',
 		kind: 'script' as const,
 		inline: false,
-		bundledSourceFilepaths: ['/test/src/helper.ts'],
+		bundledSourceKeys: ['src/helper.ts'],
 	}));
 	service.registerProcessor('script', 'file', { process: processMock });
 	const dependency: AssetDefinition = { kind: 'script' as const, source: 'file', filepath: '/test/src/entry.ts' };
 
 	await service.processDependencies([dependency], undefined);
-	requireAppRuntime(appConfig).buildInputIndex.recordChanges(['/test/src/helper.ts']);
+	requireBuildRuntime(appConfig).buildInputIndex.recordChanges(['/test/src/helper.ts']);
 	await service.processDependencies([dependency], undefined);
 
 	expect(processMock).toHaveBeenCalledTimes(2);
@@ -412,13 +437,13 @@ test('AssetProcessingService - keeps a cached bundle without re-reading its inpu
 		filepath: '/test/dist/client/assets/entry.js',
 		kind: 'script' as const,
 		inline: false,
-		bundledSourceFilepaths: ['/test/src/helper.ts'],
+		bundledSourceKeys: ['src/helper.ts'],
 	}));
 	service.registerProcessor('script', 'file', { process: processMock });
 	const dependency: AssetDefinition = { kind: 'script' as const, source: 'file', filepath: '/test/src/entry.ts' };
 
 	await service.processDependencies([dependency], undefined);
-	requireAppRuntime(appConfig).buildInputIndex.recordChanges(['/test/src/other.ts']);
+	requireBuildRuntime(appConfig).buildInputIndex.recordChanges(['/test/src/other.ts']);
 	await service.processDependencies([dependency], undefined);
 
 	expect(processMock).toHaveBeenCalledTimes(1);
@@ -631,7 +656,7 @@ test('AssetProcessingService - integration prepareAssetDependencies runs before 
 			{
 				kind: 'script' as const,
 				source: 'file',
-				filepath: '/theme-toggle.script.ts',
+				filepath: '/test/src/theme-toggle.script.ts',
 				packageRole: 'dynamic-chunk' as const,
 			},
 		],
@@ -801,7 +826,7 @@ test('AssetProcessingService - reuses service cache for scripts across processDe
 		inline: false,
 		packageRole: 'page-script' as const,
 		attributes: { type: 'module' },
-		bundledSourceFilepaths: ['/test/src/helper.ts'],
+		bundledSourceKeys: ['src/helper.ts'],
 	}));
 	service.registerProcessor('script', 'file', { process: processMock });
 
@@ -816,7 +841,7 @@ test('AssetProcessingService - reuses service cache for scripts across processDe
 	const [secondResult] = await service.processDependencies([dependency], undefined);
 
 	expect(processMock).toHaveBeenCalledTimes(1);
-	expect(secondResult?.bundledSourceFilepaths).toEqual(['/test/src/helper.ts']);
+	expect(secondResult?.bundledSourceKeys).toEqual(['src/helper.ts']);
 });
 
 test('AssetProcessingService - a change to a produced file evicts its cached asset', async () => {
@@ -838,7 +863,7 @@ test('AssetProcessingService - a change to a produced file evicts its cached ass
 	await service.processDependencies([dependency], undefined);
 	expect(processMock).toHaveBeenCalledTimes(1);
 
-	requireAppRuntime(appConfig).buildInputIndex.recordChanges(['/test/dist/client/assets/invalidate.js']);
+	requireBuildRuntime(appConfig).buildInputIndex.recordChanges(['/test/dist/client/assets/invalidate.js']);
 
 	await service.processDependencies([dependency], undefined);
 	expect(processMock).toHaveBeenCalledTimes(2);
@@ -1001,7 +1026,7 @@ test('AssetProcessingService - starts a new processor run for a request made aft
 
 	const stale = service.processDependencies([dependency], undefined);
 	await vi.waitFor(() => expect(processMock).toHaveBeenCalledTimes(1));
-	requireAppRuntime(appConfig).buildInputIndex.recordChanges(['/test/src/fresh.ts']);
+	requireBuildRuntime(appConfig).buildInputIndex.recordChanges(['/test/src/fresh.ts']);
 	const fresh = service.processDependencies([dependency], undefined);
 	finishFirst();
 	await Promise.all([stale, fresh]);
@@ -1019,7 +1044,7 @@ test('AssetProcessingService - gzips a production asset once, not on every reque
 			filepath: '/test/dist/client/assets/gzip-once.js',
 			kind: 'script' as const,
 			inline: false,
-			sourceFilepath: '/test/src/gzip-once.ts',
+			sourceKey: 'src/gzip-once.ts',
 		})),
 	});
 	const dependency: AssetDefinition = { kind: 'script' as const, source: 'file', filepath: '/test/src/gzip-once.ts' };
@@ -1029,7 +1054,7 @@ test('AssetProcessingService - gzips a production asset once, not on every reque
 	await service.processDependencies([dependency], undefined);
 	expect(fileSystem.gzipFile).toHaveBeenCalledTimes(1);
 
-	requireAppRuntime(appConfig).buildInputIndex.recordChanges(['/test/src/gzip-once.ts']);
+	requireBuildRuntime(appConfig).buildInputIndex.recordChanges(['/test/src/gzip-once.ts']);
 	await service.processDependencies([dependency], undefined);
 	expect(fileSystem.gzipFile).toHaveBeenCalledTimes(2);
 });
@@ -1055,58 +1080,6 @@ test('AssetProcessingService - reuses a cached asset in production without re-re
 
 	expect(processMock).toHaveBeenCalledTimes(1);
 	expect(hash.mock.calls.length).toBe(hashesAfterFirstRun);
-});
-
-test('AssetProcessingService - a sealed ledger serves every recorded dependency without processing or writing', async () => {
-	vi.stubEnv('NODE_ENV', 'production');
-	fileSystem.exists = vi.fn(() => true);
-	const appConfig = createTestConfig();
-	const ledger = requireAppRuntime(appConfig).processedAssets;
-	const contentScript: AssetDefinition = {
-		kind: 'script',
-		source: 'file',
-		filepath: '/test/src/script-33f6c1.ts',
-		bundle: false,
-	};
-	const stylesheet: AssetDefinition = { kind: 'stylesheet', source: 'file', filepath: '/test/src/page.css' };
-	const scriptAsset: ProcessedAsset = { kind: 'script', filepath: '/test/dist/client/assets/go.js', inline: false };
-	const styleAsset: ProcessedAsset = { kind: 'stylesheet', filepath: '/test/dist/client/assets/page.css' };
-	ledger.record(contentScript, scriptAsset);
-	ledger.record(stylesheet, styleAsset);
-	ledger.seal();
-	const service = new AssetProcessingService(appConfig);
-	const process = vi.fn(Processor.process);
-	service.registerProcessor('script', 'file', { process });
-	service.registerProcessor('stylesheet', 'file', { process });
-
-	const results = await service.processDependencies([contentScript, stylesheet], undefined);
-
-	expect(results.map((asset) => asset.srcUrl)).toEqual(['/assets/go.js', '/assets/page.css']);
-	expect(process).not.toHaveBeenCalled();
-	expect(fileSystem.write).not.toHaveBeenCalled();
-	expect(fileSystem.ensureDir).not.toHaveBeenCalled();
-	expect(fileSystem.gzipFile).not.toHaveBeenCalled();
-});
-
-test('AssetProcessingService - a sealed ledger rejects a dependency it does not record, without processing it', async () => {
-	vi.stubEnv('NODE_ENV', 'production');
-	fileSystem.exists = vi.fn(() => true);
-	const appConfig = createTestConfig();
-	requireAppRuntime(appConfig).processedAssets.seal();
-	const service = new AssetProcessingService(appConfig);
-	const process = vi.fn(Processor.process);
-	service.registerProcessor('script', 'file', { process });
-
-	await expect(
-		service.processDependencies(
-			[{ kind: 'script', source: 'file', filepath: '/test/src/script-e14ea4.ts', name: 'late' }],
-			undefined,
-		),
-	).rejects.toThrow(
-		'The production build did not record the script src/script-e14ea4.ts. Run `ecopages build` again.',
-	);
-	expect(process).not.toHaveBeenCalled();
-	expect(fileSystem.write).not.toHaveBeenCalled();
 });
 
 test('AssetProcessingService - a production build records every dependency it processes, content included', async () => {
@@ -1144,12 +1117,19 @@ test('AssetProcessingService - processDependencies - reads a backslash Windows s
 		const { fileSystem: windowsFileSystem } = await import('@ecopages/file-system');
 		vi.spyOn(windowsFileSystem, 'ensureDir').mockImplementation(() => {});
 		vi.spyOn(windowsFileSystem, 'exists').mockReturnValue(true);
+		vi.spyOn(windowsFileSystem, 'realpath').mockImplementation((filePath: string) => filePath);
 		vi.spyOn(windowsFileSystem, 'hash').mockReturnValue('hash');
 		const { AssetProcessingService: WindowsAssetProcessingService } = await import('./asset-processing.service');
+		const { createSourceKeysRuntime: createWindowsSourceKeysRuntime } =
+			await import('../../__fixtures__/runtime/source-keys-runtime.ts');
 		const service = new WindowsAssetProcessingService(
 			createTestConfig({
 				rootDir: 'D:/app',
 				absolutePaths: { ...Config.absolutePaths, distDir: 'D:/app/dist/client', srcDir: 'D:/app/src' },
+				appRuntime: {
+					build: { buildInputIndex: new BuildInputDependencyIndex() } as BuildRuntime,
+					...createWindowsSourceKeysRuntime('D:/app'),
+				} as AppRuntime,
 			}),
 		);
 		service.registerProcessor('script', 'file', {

@@ -3,7 +3,7 @@ import { createAppRuntime } from '../../config/assembly/app-runtime.ts';
 import { IntegrationRenderer, type HtmlDocumentContribution } from './integration-renderer.ts';
 import { getComponentRenderContext, type ForeignChildRuntime } from '../../eco/component-render-context.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
-import type { AssetProcessingService, ProcessedAsset } from '../../assets/asset-processing-service/index.ts';
+import type { AssetResolver, ProcessedAsset } from '../../assets/asset-processing-service/index.ts';
 import type {
 	ComponentRenderInput,
 	ComponentRenderResult,
@@ -15,6 +15,7 @@ import type {
 	HtmlTemplateProps,
 	IHmrManager,
 } from '../../types/contracts.ts';
+import { attachBuildRuntime } from '../../config/assembly/build-runtime.ts';
 
 /**
  * Gives a hand-built Page the identity the build attributes to the route file that declares it.
@@ -26,7 +27,7 @@ import type {
 export function declaredPage<TModule extends EcoPageFile>(module: TModule, file: string, integration: string): TModule {
 	const page = module.default as EcoComponent | undefined;
 	if (typeof page !== 'function' || page.config?.identity) return module;
-	page.config = { ...page.config, identity: { id: file, file, integration } };
+	page.config = { ...page.config, identity: { id: file, file, integration, defaultPage: true } };
 	return module;
 }
 
@@ -49,6 +50,7 @@ export function createMockIntegrationPlugin(
 export function createMockAppConfig(overrides: Partial<EcoPagesAppConfig> = {}): EcoPagesAppConfig {
 	const config = {
 		rootDir: '/app',
+		distDir: 'dist',
 		absolutePaths: {
 			pagesDir: '/app/pages',
 			htmlTemplatePath: '/app/index.ts',
@@ -64,6 +66,7 @@ export function createMockAppConfig(overrides: Partial<EcoPagesAppConfig> = {}):
 		...overrides,
 	} as unknown as EcoPagesAppConfig;
 	createAppRuntime(config);
+	attachBuildRuntime(config);
 	return config;
 }
 
@@ -72,7 +75,7 @@ export const testAppConfig = createMockAppConfig();
 export const testAssetService = {
 	processDependencies: vi.fn(() => Promise.resolve([])),
 	processDependenciesInDeclarationOrder: vi.fn(() => Promise.resolve([])),
-} as unknown as AssetProcessingService;
+} as unknown as AssetResolver;
 
 /**
  * Concrete implementation with ed file loading for testing purposes.
@@ -154,6 +157,7 @@ export function createEnabledHmrManager(): IHmrManager {
 		registerScriptEntrypoint: vi.fn(),
 		invalidateCompiledModules: vi.fn(),
 		markFilesChanged: vi.fn(),
+		markPluginModulesStale: vi.fn(),
 		registerEntrypoints: vi.fn(),
 		resolveModuleUrl: vi.fn(),
 		setEnabled: vi.fn(),
@@ -163,8 +167,9 @@ export function createEnabledHmrManager(): IHmrManager {
 		getWatchedFiles: () => new Map(),
 		getRegisteredEntrypoints: () => new Map(),
 		tryHandleDevClientRequest: async () => null,
-		tryHandleAssetRequest: () => null,
 		injectDevClientRuntimes: async (response: Response) => response,
+		serveDevDocument: async (_request: Request, response: Response) => response,
+		getDevToolbarContribution: () => undefined,
 		getDefaultContext: vi.fn(),
 		handleFileChanges: vi.fn(),
 		reportBuildError: vi.fn(),

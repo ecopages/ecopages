@@ -1,6 +1,7 @@
 import { RESOLVED_ASSETS_DIR, RESOLVED_ASSETS_VENDORS_DIR } from '../../constants.ts';
 import { deepMerge } from '../../utils/deep-merge.ts';
 import type {
+	DistributiveOmit,
 	ContentScriptAsset,
 	ContentStylesheetAsset,
 	FileScriptAsset,
@@ -11,7 +12,7 @@ import type {
 	NodeModuleScriptAsset,
 } from './assets.types.ts';
 
-type CreateAssetOptions<T> = Omit<T, 'kind' | 'source' | 'inline'>;
+type CreateAssetOptions<T> = DistributiveOmit<T, 'kind' | 'source' | 'inline'>;
 
 export class AssetFactory {
 	static readonly RESOLVED_ASSETS_DIR = RESOLVED_ASSETS_DIR;

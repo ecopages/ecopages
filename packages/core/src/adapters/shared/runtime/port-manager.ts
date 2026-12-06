@@ -1,6 +1,5 @@
 import { lookup } from 'node:dns/promises';
 import { createServer as createNetServer, type Server as NetServer } from 'node:net';
-import { createClackDefaultPrompt } from './port-manager-default-prompt.ts';
 
 /**
  * Detects the error Node raises when `listen()` targets a port that is already in use.
@@ -49,8 +48,7 @@ export async function isPortAvailable(port: number, hostname = '127.0.0.1'): Pro
 }
 
 /**
- * Default interactive prompt. Asks a yes/no question on stdin/stdout and
- * auto-approves (returns `true`) after `timeoutMs` with no input.
+ * An interactive yes/no prompt that auto-approves (returns `true`) after `timeoutMs` with no input.
  *
  * @returns `true` when the user accepted (or timed out), `false` when they declined.
  */
@@ -71,7 +69,7 @@ export interface PortManagerOptions {
 	warn?: (message: string) => void;
 	/** Infers a free port to display in the prompt. Defaults to {@link isPortAvailable}. */
 	probePort?: (port: number) => Promise<boolean>;
-	/** Custom prompter. Defaults to a Clack confirm on interactive stdio. */
+	/** Asks whether to move to the next free port; the dev and build hosts pass a Clack confirm. Without it, nothing is asked. */
 	prompt?: PromptFunction;
 	/** Enables the prompt flow at all. Defaults to `process.stdin.isTTY && process.stdout.isTTY`. */
 	interactive?: boolean;
@@ -135,13 +133,7 @@ export class PortManager {
 				? options.interactive
 				: Boolean(typeof process !== 'undefined' && process.stdin?.isTTY && process.stdout?.isTTY);
 
-		if (options.prompt) {
-			this.prompt = options.prompt;
-		} else if (this.interactive) {
-			this.prompt = createClackDefaultPrompt();
-		} else {
-			this.prompt = undefined;
-		}
+		this.prompt = options.prompt;
 	}
 
 	/**

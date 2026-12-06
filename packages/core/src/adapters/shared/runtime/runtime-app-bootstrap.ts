@@ -50,11 +50,9 @@ export function resolveRuntimeBinding(options: {
 	const env = options.env ?? process.env;
 	const envAddress = resolveEnvServeAddress(env);
 	const portExplicitlyConfigured =
-		options.cliArgs.port !== undefined ||
-		Boolean(getEcopagesEnv('ECOPAGES_PORT', env)) ||
-		options.serverOptions?.port !== undefined;
-	const preferredPort = options.cliArgs.port ?? envAddress.port;
-	const preferredHostname = options.cliArgs.hostname ?? envAddress.hostname;
+		Boolean(getEcopagesEnv('ECOPAGES_PORT', env)) || options.serverOptions?.port !== undefined;
+	const preferredPort = envAddress.port;
+	const preferredHostname = envAddress.hostname;
 
 	return {
 		allowPortFallback: !portExplicitlyConfigured,

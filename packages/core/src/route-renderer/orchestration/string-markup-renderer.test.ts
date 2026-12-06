@@ -41,7 +41,7 @@ class TestStringRenderer extends StringMarkupRenderer {
 const createRenderer = (config = appConfig) =>
 	new TestStringRenderer({
 		appConfig: config,
-		assetProcessingService: testAssetService,
+		assetResolver: testAssetService,
 		resolvedIntegrationDependencies: [],
 	});
 

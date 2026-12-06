@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync
 import { path } from '@ecopages/file-system/path';
 import os from 'node:os';
 import { ProjectWatcher } from './project-watcher';
+import { requireAppRuntime } from '../utils/app-runtime.ts';
+import { startHmrManager } from '../adapters/shared/hmr/hmr-manager.test-helpers.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types';
 import type { ProcessorWatchConfig } from '../plugins/processor.ts';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
@@ -291,8 +293,76 @@ describe('ProjectWatcher - Integration Tests', () => {
 				created: [path.resolve(createdPath)],
 				changed: [path.resolve(changedPath)],
 				deleted: [path.resolve(deletedPath)],
-				bridge,
+				bridge: expect.anything(),
 			});
+		});
+
+		test('sends a Processor update at the URL its data change gives the module, and the module serves the new data', async () => {
+			const config = await createIntegrationConfig('processor-update-url');
+			const srcDir = config.absolutePaths.srcDir;
+			const generatedPath = path.join(testRoot, 'processor-update-url', '.eco', 'posts.ts');
+			const postsPath = path.join(srcDir, 'posts.ts');
+			writeTestFile(
+				path.join(srcDir, 'page.ts'),
+				"import { entries } from './posts.ts';\nexport const page = entries;\n",
+			);
+			writeTestFile(postsPath, "export { entries } from 'virtual:posts';");
+			writeTestFile(generatedPath, 'export const entries = ["first-post"];');
+			const { manager, broadcasts } = startHmrManager(config, 1);
+			manager.registerDevTransformContributor({
+				ownsModule: () => true,
+				getModulePlugins: async () => [
+					{
+						name: 'posts-plugin',
+						setup(build) {
+							build.onResolve({ filter: /^virtual:posts$/ }, () => ({ path: generatedPath }));
+						},
+					},
+				],
+			});
+			const { outputUrl } = await manager.registerScriptEntrypoint(postsPath);
+			const read = async (url: string) =>
+				(await manager.tryHandleDevClientRequest(new Request(`http://localhost${url}`)))!;
+			await read(outputUrl);
+			const runtime = requireAppRuntime(config);
+			runtime.build!.buildManifest = {
+				...runtime.build!.buildManifest,
+				processorPlugins: new Map([['posts', ['posts-plugin']]]),
+			};
+			config.processors.set('posts', {
+				name: 'posts',
+				canProcessAsset: () => false,
+				getWatchConfig: () => ({
+					paths: [],
+					extensions: ['.md'],
+					onChanges: async ({ bridge }: { bridge: { update(path: string): void } }) => {
+						writeTestFile(generatedPath, 'export const entries = ["first-post", "created-post"];');
+						bridge.update(outputUrl);
+					},
+				}),
+			} as never);
+			const { emit } = await subscribeWithFakeFileSystemWatch({
+				config,
+				refreshRouterRoutesCallback: vi.fn(async () => {}),
+				hmrManager: manager,
+				bridge: manager.clientBridge,
+				changeDebounceMs: 0,
+			});
+			const importedUrl = async () => {
+				const page = await read('/assets/__eco_dev__/page.ts');
+				const code = await page.text();
+				return /["']([^"']*posts\.ts\?v=[^"']+)["']/.exec(code)?.[1] ?? `${page.status}: ${code}`;
+			};
+			const before = await importedUrl();
+
+			await emit('change', path.join(srcDir, 'post.md'));
+			await manager.flushBroadcasts();
+
+			const update = broadcasts.find((event) => event.type === 'update');
+			expect(update?.moduleUrl).toBeDefined();
+			expect(await importedUrl()).not.toBe(before);
+			expect(await importedUrl()).toContain(update!.moduleUrl!);
+			expect(await (await read(update!.moduleUrl!)).text()).toContain('created-post');
 		});
 
 		test('flushes a sustained stream at the maximum debounce wait', async () => {
@@ -326,7 +396,7 @@ describe('ProjectWatcher - Integration Tests', () => {
 					created: [],
 					changed: changedPaths.map((changedPath) => path.resolve(changedPath)),
 					deleted: [],
-					bridge,
+					bridge: expect.anything(),
 				});
 
 				const nextChangedPath = path.join(config.absolutePaths.srcDir, 'next.tsx');
@@ -604,7 +674,7 @@ describe('ProjectWatcher - Integration Tests', () => {
 				created: [],
 				changed: [path.resolve(mdxPath)],
 				deleted: [],
-				bridge,
+				bridge: expect.anything(),
 			});
 			expect(hmrManager.handleFileChanges).toHaveBeenCalledWith([path.resolve(mdxPath)], { broadcast: true });
 		});

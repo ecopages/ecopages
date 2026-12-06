@@ -15,16 +15,17 @@ import {
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '@ecopages/core/create-app';
 import { loadEcoPagesConfig } from '@ecopages/core/config';
+import { createAppFromServerGraph, loadServeConfigFromServerGraph } from '@ecopages/core/serve';
 import { createViewReference } from '@ecopages/core/view-reference';
 import { BuildQueue } from '../../../packages/core/src/build/runtime/build-queue.ts';
 import type { BuildAdapter } from '../../../packages/core/src/build/build-adapter.ts';
 import { createRecordingFileSystem, installFileSystem, nodeFs } from '../../../packages/file-system/src/index.ts';
 import { SERVER_MODULES_MANIFEST_FILENAME } from '../../../packages/core/src/build/server/server-modules-manifest.ts';
-import { requireAppRuntime } from '../../../packages/core/src/utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../../packages/core/src/utils/app-runtime.ts';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { checkClientAssetReachability } from '../../utils/client-asset-reachability.ts';
 import { clearEvaluations } from './src/lib/evaluation-log.ts';
@@ -54,7 +55,6 @@ const PAGE_ROUTES = [
 
 const EXPECTED_SERVER_MODULE_KEYS = [
 	'app.ts',
-	'eco.config.ts',
 	'src/pages/index.kita.tsx',
 	'src/pages/kita-dynamic/[slug].kita.tsx',
 	'src/pages/react.react.tsx',
@@ -388,7 +388,7 @@ describe('production server modules', () => {
 		const app = await createApp({ appConfig });
 		registerStaticViews(app, appDir);
 
-		const runtime = requireAppRuntime(appConfig);
+		const runtime = requireBuildRuntime(appConfig);
 		const throwing = throwingServerBuildAdapter(runtime.buildAdapter);
 		runtime.buildAdapter = throwing;
 		runtime.buildQueue = new BuildQueue(throwing);
@@ -505,17 +505,12 @@ describe('production server modules', () => {
 			const recording = createRecordingFileSystem(nodeFs);
 			const restoreFileSystem = installFileSystem(recording);
 			try {
-				const appConfig = await loadEcoPagesConfig({
-					configFile: path.join(deployDir, 'dist/server/eco.config.mjs'),
-					cwd: deployDir,
-				});
-				const app = await createApp({ appConfig });
+				const location = { url: pathToFileURL(path.join(deployDir, 'dist/server/')).href, cwd: '../..' };
+				const appConfig = await loadServeConfigFromServerGraph(location, { cwd: deployDir });
+				expect(requireAppRuntime(appConfig).build).toBeNull();
+				expect(appConfig.processors.size).toBe(0);
+				const app = await createAppFromServerGraph(location, { appConfig });
 				registerStaticViews(app, deployDir);
-
-				const throwing = throwingServerBuildAdapter(requireAppRuntime(appConfig).buildAdapter);
-				const runtime = requireAppRuntime(appConfig);
-				runtime.buildAdapter = throwing;
-				runtime.buildQueue = new BuildQueue(throwing);
 
 				await expectEveryRouteServes((url) => app.fetch(new Request(url)));
 				await app.stop();
@@ -581,14 +576,14 @@ export default eco.page({
 			const app = await createApp({ appConfig });
 			registerStaticViews(app, appDir);
 
-			const throwing = throwingServerBuildAdapter(requireAppRuntime(appConfig).buildAdapter);
-			const runtime = requireAppRuntime(appConfig);
+			const throwing = throwingServerBuildAdapter(requireBuildRuntime(appConfig).buildAdapter);
+			const runtime = requireBuildRuntime(appConfig);
 			runtime.buildAdapter = throwing;
 			runtime.buildQueue = new BuildQueue(throwing);
 
-			await expect(runtime.moduleLoader.importModule(path.join(appDir, sourceKey))).rejects.toThrow(
-				`No compiled server module for ${sourceKey}. Run \`ecopages build\`.`,
-			);
+			await expect(
+				requireAppRuntime(appConfig).moduleLoader.importModule(path.join(appDir, sourceKey)),
+			).rejects.toThrow(`No compiled server module for ${sourceKey}. Run \`ecopages build\`.`);
 
 			const response = await app.fetch(new Request(`${ORIGIN}/kita-dynamic/alpha`));
 			expect(response.status).toBe(500);

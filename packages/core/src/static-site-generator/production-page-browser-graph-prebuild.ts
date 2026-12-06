@@ -12,16 +12,9 @@ import type {
 import type { GroupedGraphBuildPlan } from '../route-renderer/orchestration/page-browser-graph/grouped-graph-build-plan.ts';
 import { createPageDependencyInstanceKey } from '../route-renderer/orchestration/page-browser-graph/route-instance-key.ts';
 import { buildAppBrowserClient } from '../assets/app-browser-client-build.ts';
-import {
-	clearProductionAssetLedger,
-	restoreProductionAssetLedger,
-	writeProductionAssetLedger,
-} from '../build/production-asset-ledger.ts';
-import { prepareAssetDependencies } from '../assets/asset-processing-service/asset-processing.service.ts';
-import {
-	getPrebuiltHtmlPageModuleScriptUrls,
-	setPrebuiltHtmlPageModuleScriptUrls,
-} from '../html-pages/html-page-module-scripts.ts';
+import { clearProductionAssetLedger, writeProductionAssetLedger } from '../build/production-asset-ledger.ts';
+import { prepareAssetDependencies } from '../assets/asset-processing-service/asset-resolver.ts';
+import { getPrebuiltHtmlPageModuleScriptUrls } from '../html-pages/html-page-module-script-state.ts';
 import { isBundleableScript } from '../assets/asset-processing-service/bundleable-script.ts';
 import { resolveIntegrationDependencies } from '../build/app-build-manifest-runtime.ts';
 
@@ -46,7 +39,7 @@ export function shouldPrebuildProductionPageBrowserGraphs(): boolean {
  */
 export function clearProductionPageBrowserGraphSession(appConfig: EcoPagesAppConfig): void {
 	const runtime = requireAppRuntime(appConfig);
-	runtime.pageBrowserGraphSession.clearPolicyRecords('production');
+	requireAppRuntime(appConfig).pageBrowserGraphSession.clearPolicyRecords('production');
 	runtime.processedAssets.clearBuildOutputs();
 	clearProductionAssetLedger(appConfig);
 }
@@ -86,7 +79,8 @@ function groupRouteInstancesByRenderer(
  * each planned route processes its dependencies through it, so the ledger records everything `ecopages start`
  * serves those routes with. The ledger is then written beside the server bundle, where the Lit static-render
  * worker restores it during the export. A route that fails to plan is left out and reported to `onRouteFailure`.
- * Each Integration's global scripts are resolved once, after that build, or on their own when no route is planned.
+ * Each Integration's global scripts are resolved once, after the build. With no entries, the build records
+ * the identity of the empty output set so built-in error documents also share the app's identity.
  *
  * Returns the preparation of every planned instance that runs its `props` hook, by {@link getPlannedRouteKey}, so
  * static export renders it without running its data hooks again. The caller owns the map for the build; no
@@ -110,10 +104,6 @@ export async function prebuildProductionPageBrowserGraphs(
 		if (routePlan) routePlans.push(routePlan);
 	}
 	const preparations = new Map<string, PlannedRoutePreparation>();
-	if (routePlans.length === 0) {
-		await resolveIntegrationDependencies({ appConfig });
-		return preparations;
-	}
 	await buildAppBrowserClient(appConfig, [
 		...routePlans.map(({ plan }) => plan),
 		...collectIntegrationScriptPlans(appConfig),
@@ -137,36 +127,10 @@ function collectIntegrationScriptPlans(appConfig: EcoPagesAppConfig): GroupedGra
 		const bundledScripts = prepareAssetDependencies(
 			[...integration.getIntegrationDependencies()],
 			integration,
-			appConfig.rootDir,
+			requireAppRuntime(appConfig).sourceKeys,
 		).filter(isBundleableScript);
 		return bundledScripts.length > 0
 			? [{ integrationName: integration.name, bundledScripts, pageClientEntries: [], deliveredStylesheets: [] }]
 			: [];
 	});
-}
-
-/**
- * Restores the app-wide browser build `ecopages build` recorded in the asset ledger.
- *
- * @remarks
- * Rendering then resolves every script that build bundled through the ledger. With `seal`, as `ecopages start` from
- * a complete `dist/` restores it, a missing ledger is an error. Every dependency then resolves through the ledger,
- * one it does not record is an error, and start compiles and writes nothing. The Lit static-render worker restores without sealing: it renders
- * during the build, which still processes what the ledger does not yet record. It resolves no Integration global
- * scripts: the caller resolves them after it, whether or not a ledger was restored.
- */
-export async function restoreProductionBrowserBuild(
-	appConfig: EcoPagesAppConfig,
-	options: { seal: boolean },
-): Promise<boolean> {
-	const restored = shouldPrebuildProductionPageBrowserGraphs() ? restoreProductionAssetLedger(appConfig) : undefined;
-	if (!restored) {
-		if (options.seal && shouldPrebuildProductionPageBrowserGraphs()) {
-			throw new Error('The production asset ledger is missing. Run `ecopages build` again.');
-		}
-		return false;
-	}
-	setPrebuiltHtmlPageModuleScriptUrls(appConfig, restored.htmlPageModuleScriptUrls);
-	if (options.seal) requireAppRuntime(appConfig).processedAssets.seal();
-	return true;
 }

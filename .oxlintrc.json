@@ -18,7 +18,12 @@
 		"no-empty-interface": "off",
 		"no-inferrable-types": "off",
 		"react/jsx-key": "off",
-		"complexity": ["error", { "max": 15 }],
+		"complexity": [
+			"error",
+			{
+				"max": 15
+			}
+		],
 		"no-unused-vars": [
 			"warn",
 			{
@@ -42,10 +47,22 @@
 					"error",
 					{
 						"paths": [
-							{ "name": "node:fs", "message": "Use fileSystem from @ecopages/file-system." },
-							{ "name": "node:fs/promises", "message": "Use fileSystem from @ecopages/file-system." },
-							{ "name": "fs", "message": "Use fileSystem from @ecopages/file-system." },
-							{ "name": "fs/promises", "message": "Use fileSystem from @ecopages/file-system." },
+							{
+								"name": "node:fs",
+								"message": "Use fileSystem from @ecopages/file-system."
+							},
+							{
+								"name": "node:fs/promises",
+								"message": "Use fileSystem from @ecopages/file-system."
+							},
+							{
+								"name": "fs",
+								"message": "Use fileSystem from @ecopages/file-system."
+							},
+							{
+								"name": "fs/promises",
+								"message": "Use fileSystem from @ecopages/file-system."
+							},
 							{
 								"name": "node:path",
 								"message": "Use path from @ecopages/file-system/path, which keeps every path in forward slashes."
@@ -92,6 +109,122 @@
 				],
 				"ecopages-path/no-native-path-module": "error",
 				"ecopages-path/no-import-meta-native-path": "error"
+			}
+		},
+		{
+			"files": ["packages/**/src/serve.ts", "packages/**/src/serve/**"],
+			"rules": {
+				"no-restricted-imports": [
+					"error",
+					{
+						"paths": [
+							{
+								"name": "node:fs",
+								"message": "Use fileSystem from @ecopages/file-system."
+							},
+							{
+								"name": "node:fs/promises",
+								"message": "Use fileSystem from @ecopages/file-system."
+							},
+							{
+								"name": "fs",
+								"message": "Use fileSystem from @ecopages/file-system."
+							},
+							{
+								"name": "fs/promises",
+								"message": "Use fileSystem from @ecopages/file-system."
+							},
+							{
+								"name": "node:path",
+								"message": "Use path from @ecopages/file-system/path, which keeps every path in forward slashes."
+							},
+							{
+								"name": "path",
+								"message": "Use path from @ecopages/file-system/path, which keeps every path in forward slashes."
+							},
+							{
+								"name": "node:path/posix",
+								"message": "Use path from @ecopages/file-system/path, which keeps every path in forward slashes."
+							},
+							{
+								"name": "node:path/win32",
+								"message": "Use path from @ecopages/file-system/path, which keeps every path in forward slashes."
+							},
+							{
+								"name": "path/posix",
+								"message": "Use path from @ecopages/file-system/path, which keeps every path in forward slashes."
+							},
+							{
+								"name": "path/win32",
+								"message": "Use path from @ecopages/file-system/path, which keeps every path in forward slashes."
+							},
+							{
+								"name": "node:url",
+								"importNames": ["default", "fileURLToPath", "pathToFileURL"],
+								"message": "Use path.fromFileUrl or path.toFileUrl from @ecopages/file-system/path, which keep every path in forward slashes."
+							}
+						],
+						"patterns": [
+							{
+								"group": [
+									"rolldown",
+									"rolldown/**",
+									"@rolldown/*",
+									"@rolldown/*/**",
+									"oxc-parser",
+									"oxc-parser/**",
+									"oxc-resolver",
+									"oxc-resolver/**",
+									"oxc-transform",
+									"oxc-transform/**",
+									"magic-string",
+									"magic-string/**",
+									"@jridgewell/remapping",
+									"@jridgewell/remapping/**",
+									"sharp",
+									"sharp/**",
+									"@img/*",
+									"@img/*/**",
+									"@tailwindcss/*",
+									"@tailwindcss/*/**",
+									"tailwindcss",
+									"tailwindcss/**",
+									"lightningcss",
+									"lightningcss/**",
+									"postcss",
+									"postcss/**",
+									"postcss-*",
+									"postcss-*/**",
+									"autoprefixer",
+									"autoprefixer/**",
+									"cssnano",
+									"cssnano/**",
+									"browserslist",
+									"browserslist/**",
+									"@mdx-js/mdx",
+									"@mdx-js/mdx/**",
+									"vfile",
+									"vfile/**",
+									"source-map",
+									"source-map/**",
+									"unified",
+									"unified/**",
+									"remark-*",
+									"remark-*/**",
+									"rehype-*",
+									"rehype-*/**",
+									"@clack/prompts",
+									"@clack/prompts/**",
+									"react-refresh",
+									"react-refresh/**",
+									"@ecopages/dev-toolbar",
+									"@ecopages/dev-toolbar/**"
+								],
+								"message": "Serve code loads no build or dev package, statically or dynamically: keep it in the build half (packages/core/src/build/build-only-packages.json)."
+							}
+						]
+					}
+				]
 			}
 		},
 		{

@@ -25,6 +25,10 @@
 			"default": "./src/ecopages-jsx.plugin.ts",
 			"types": "./src/ecopages-jsx.plugin.ts"
 		},
+		"./serve": {
+			"default": "./src/serve.ts",
+			"types": "./src/serve.ts"
+		},
 		"./eco-embed": {
 			"default": "./src/eco-embed.ts",
 			"types": "./src/eco-embed.ts"

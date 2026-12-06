@@ -137,10 +137,14 @@ function parseServerCommandArgs(rawArgs, definition) {
 					...Object.values(valueOptions),
 					...entryFlagNames.map((flag) => `      --${flag.padEnd(33)}${ENTRY_COMMAND_FLAGS[flag].help}`),
 				],
-				definition.ignoredOptions,
+				[...(definition.ignoredOptions ?? []), ...Object.keys(definition.rejectedOptions ?? {})],
 			),
 		);
 		return { help: true };
+	}
+
+	for (const [option, message] of Object.entries(definition.rejectedOptions ?? {})) {
+		if (values[option] !== undefined) throw new Error(message);
 	}
 
 	if (positionals.length > 0) {
@@ -325,12 +329,11 @@ function runLaunchPlan(launchPlan, options = {}) {
  * `ecopages start` serves it.
  */
 async function runPreviewCommand(args, options, entryFile) {
-	const flags = args.filter((arg) => arg !== '--preview');
-	if (isPreviewServeOnly(flags, options)) {
-		runLaunchPlan(await createLaunchPlan(['--preview', '--serve-only'], options, entryFile, 'preview'));
+	if (isPreviewServeOnly(args, options)) {
+		runLaunchPlan(await createLaunchPlan(['--serve-only'], options, entryFile, 'preview'));
 		return;
 	}
-	runLaunchPlan(createServerGraphLaunchPlan(['--preview', ...flags], options, entryFile));
+	runLaunchPlan(createServerGraphLaunchPlan(args, options, entryFile));
 }
 
 /**
@@ -509,10 +512,8 @@ async function runServerCommand(rawArgs, definition) {
 	}
 
 	const entry = definition.resolveEntry?.() ?? parsed.entry;
-	const entryArgs = [...definition.entryArgs];
-	for (const flag of parsed.entryFlags) entryArgs.push(`--${flag}`);
 	await runEntryCommand(
-		entryArgs,
+		parsed.entryFlags.map((flag) => `--${flag}`),
 		{ ...parsed.options, ...definition.optionOverrides, entryFile: entry },
 		entry,
 		definition.launchMode ?? definition.name,
@@ -522,30 +523,33 @@ async function runServerCommand(rawArgs, definition) {
 /**
  * Commands that run an entry file, keyed by name. `launchMode` defaults to the name,
  * and `resolveEntry` replaces the app entry (`app.ts`) with another script.
+ *
+ * @remarks
+ * The `mode` option override reaches the app as `ECOPAGES_MODE`, never as an argument of its command line, which a
+ * host program owns. `types` runs no app and sets none.
  */
 const SERVER_COMMANDS = {
 	dev: {
 		description: 'Start the development server.',
-		entryArgs: ['--dev'],
 		launchMode: 'dev',
-		optionOverrides: { nodeEnv: 'development' },
+		optionOverrides: { nodeEnv: 'development', mode: 'dev' },
 	},
 	'dev:watch': {
 		description: 'Start the development server with watch mode.',
-		entryArgs: ['--dev'],
 		launchMode: 'dev',
-		optionOverrides: { watch: true, nodeEnv: 'development' },
+		optionOverrides: { watch: true, nodeEnv: 'development', mode: 'dev' },
 	},
 	build: {
 		description:
 			'Build the project for production: pre-render the Pages in src/pages, optimize assets and images, and write the result to dist.',
-		entryArgs: ['--build'],
-		optionOverrides: { nodeEnv: 'production' },
+		optionOverrides: { nodeEnv: 'production', mode: 'build' },
 	},
 	start: {
 		description: 'Start the production server.',
-		entryArgs: [],
-		optionOverrides: { nodeEnv: 'production' },
+		rejectedOptions: {
+			config: '`ecopages start` runs the serve config the build recorded (dist/server/eco.serve.mjs). Pass --config to `ecopages build` instead.',
+		},
+		optionOverrides: { nodeEnv: 'production', mode: 'start' },
 		valueOptions: {
 			'dist-dir':
 				'      --dist-dir <dir>                    Build output directory to start (default: the only one)',
@@ -554,15 +558,13 @@ const SERVER_COMMANDS = {
 	types: {
 		description:
 			'Load eco.config.ts so processors write the types for virtual modules such as ecopages:images, then exit. The app entry does not run. Run it before tsc.',
-		entryArgs: [],
 		resolveEntry: () => path.fromFileUrl(import.meta.resolve('@ecopages/core/config/write-types')),
 		ignoredOptions: ['port', 'hostname', 'base-url', 'entry-file'],
 		optionOverrides: { nodeEnv: 'production' },
 	},
 	preview: {
 		description: 'Build the project for production, then serve dist/client locally to preview it.',
-		entryArgs: ['--preview'],
-		optionOverrides: { nodeEnv: 'production' },
+		optionOverrides: { nodeEnv: 'production', mode: 'preview' },
 	},
 };
 

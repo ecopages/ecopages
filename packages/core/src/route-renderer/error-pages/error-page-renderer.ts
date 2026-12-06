@@ -1,7 +1,6 @@
-import { fileSystem } from '@ecopages/file-system';
 import { appLogger } from '../../global/app-logger.ts';
 import { ensureIntegrationRuntimeReady } from '../../build/app-build-manifest-runtime.ts';
-import { hasProductionServerModule } from '../../build/server/server-modules-manifest.ts';
+import { hasServerTemplate } from '../../build/server/server-modules-manifest.ts';
 import { findIntegrationForFile } from '../../plugins/find-integration-for-file.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type { ErrorPageLoaders, RouteRendererBody, ViewLoader } from '../../types/contracts.ts';
@@ -9,6 +8,7 @@ import { prepareExplicitStaticRender } from '../explicit-view-render-preparation
 import { isDynamicPage } from '../../eco/page-data-hooks.ts';
 import type { StaticGenerationRendererResolver } from '../route-renderer.ts';
 import { ERROR_PAGE_STATUS_BY_KIND, kindForStatus, type ErrorPageKind } from '../../errors/http-error-page-contract.ts';
+import { stampBrowserBuildMeta } from '../../html/browser-build-meta.ts';
 import {
 	buildDefaultErrorHtml,
 	getDefaultServerErrorDetails,
@@ -130,17 +130,16 @@ export class ErrorPageRenderer {
 	 */
 	renderBuiltIn(input: ErrorPageRenderInput): ErrorPageRenderResult {
 		const { status } = resolveRenderTarget(input);
+		const html = buildDefaultErrorHtml(status, this.getCustomPageProps(status, input.error));
+		const browserBuildId = this.appConfig.appRuntime?.processedAssets.browserBuildId;
 		return {
-			body: buildDefaultErrorHtml(status, this.getCustomPageProps(status, input.error)),
+			body: browserBuildId === undefined ? html : stampBrowserBuildMeta(html, browserBuildId),
 		};
 	}
 
 	private resolveCustomSource(kind: ErrorPageKind): CustomErrorPageSource | undefined {
 		const templatePath = this.getTemplatePath(kind);
-		if (
-			templatePath &&
-			(fileSystem.exists(templatePath) || hasProductionServerModule(this.appConfig, templatePath))
-		) {
+		if (templatePath && hasServerTemplate(this.appConfig, templatePath)) {
 			return { kind: 'filesystem', templatePath };
 		}
 
@@ -194,7 +193,6 @@ export class ErrorPageRenderer {
 		} = await prepareExplicitStaticRender({
 			routePath: `__error__/${status}`,
 			view,
-			viewFile: loader.filePath,
 			params: {},
 			appConfig: this.appConfig,
 			runtimeOrigin: this.appConfig.baseUrl,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
-import type { IntegrationRuntimeContext } from '@ecopages/core/integration';
-import { ReactPlugin, reactPlugin } from './react.plugin.ts';
+import { requireAppRuntime, type IntegrationRuntimeContext } from '@ecopages/core/integration';
+import { ReactPlugin, reactPlugin, type ReactServeOptions } from './react.plugin.ts';
 
 async function createConfig(rootDir: string): Promise<IntegrationRuntimeContext['appConfig']> {
 	return await finalizeEcoPagesConfig({ rootDir });
@@ -49,9 +49,7 @@ describe('ReactPlugin', () => {
 	it('passes a custom server render timeout to the renderer config', () => {
 		const plugin = reactPlugin({ renderTimeoutMs: 2_500 });
 
-		expect(
-			(plugin as unknown as { rendererConfig: { renderTimeoutMs: number } }).rendererConfig.renderTimeoutMs,
-		).toBe(2_500);
+		expect((plugin.serve.options as ReactServeOptions).renderTimeoutMs).toBe(2_500);
 	});
 
 	it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648])(
@@ -76,7 +74,22 @@ describe('ReactPlugin', () => {
 		});
 
 		expect(plugin.extensions).toEqual(['.react.tsx', '.docs.mdx']);
-		expect((plugin as any).mdxExtensions).toEqual(['.docs.mdx']);
+		expect((plugin.serve.options as ReactServeOptions).mdxExtensions).toEqual(['.docs.mdx']);
+	});
+
+	it('maps the React Page profile to its build plugins once set up for an app runtime', async () => {
+		const plugin = new ReactPlugin();
+		const profile = { integration: 'react', id: 'react-page', input: { entrypoint: 'src/pages/index.tsx' } };
+		expect(() => plugin.bundleProfiles(profile)).toThrow('call setup() first');
+
+		const appConfig = await finalizeEcoPagesConfig({ rootDir: '/tmp/react-profiles', integrations: [plugin] });
+		await plugin.setup({ appConfig, runtime: requireAppRuntime(appConfig) });
+
+		expect(plugin.bundleProfiles(profile).map(({ name }) => name)).toEqual([
+			'react-renderer-foreign-jsx-override',
+			'ecopages-client-graph-boundary',
+			'ecopages-react-foreign-boundary',
+		]);
 	});
 
 	it('gives each app runtime its own MDX loader at the same root', async () => {

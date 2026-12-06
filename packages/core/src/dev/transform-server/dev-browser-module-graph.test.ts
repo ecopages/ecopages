@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fileSystem } from '@ecopages/file-system';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import type { IntegrationPlugin } from '../../plugins/integration-plugin.ts';
-import { defineIntegration } from '../../plugins/define-integration.ts';
+import { testIntegration } from '../../__fixtures__/test-integration.ts';
 import { StringMarkupRenderer } from '../../route-renderer/orchestration/string-markup-renderer.ts';
 import { DevTransformBundler } from './dev-transform-bundler.ts';
 import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
@@ -13,6 +13,12 @@ import { BrowserModuleGraph, collectBrowserGraphEntryFiles } from './dev-browser
 import { DevState } from './dev-state.ts';
 import { getStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
 import type { DevTransformBundleContributor } from './types.ts';
+import { DevModuleAccess } from './dev-module-access.ts';
+import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
+
+function accessFor(appConfig: EcoPagesAppConfig): DevModuleAccess {
+	return new DevModuleAccess({ srcDir: appConfig.absolutePaths.srcDir, workspaceRoot: appConfig.rootDir });
+}
 
 const tempRoots: string[] = [];
 
@@ -54,11 +60,16 @@ function write(rootDir: string, file: string, source: string): string {
 }
 
 /** A module graph over the compile the dev transform serves. */
-function createGraph(rootDir: string, bundler: DevTransformBundler, isStylesheet: (modulePath: string) => boolean) {
+function createGraph(
+	appConfig: EcoPagesAppConfig,
+	bundler: DevTransformBundler,
+	isStylesheet: (modulePath: string) => boolean,
+) {
 	return new BrowserModuleGraph({
-		projectRoot: rootDir,
+		projectRoot: appConfig.rootDir,
 		state: new DevState(),
-		compileModule: (modulePath, variant, identity) => bundler.compileModule(modulePath, variant, identity),
+		access: accessFor(appConfig),
+		compileModule: (file, variant, identity) => bundler.compileModule(file, variant, identity),
 		compileStylesheet: async () => ({ code: '' }),
 		isStylesheet,
 	});
@@ -73,11 +84,12 @@ async function crawl(
 	const appConfig = await finalizeEcoPagesConfig({ rootDir, integrations: options.integrations ?? [] });
 	const bundler = new DevTransformBundler({
 		appConfig,
+		access: accessFor(appConfig),
 		contributors: options.contributors,
 		vendorRegistry: new DevTransformVendorRegistry({ appConfig }),
 	});
 	const stylesheets = getStylesheetKinds(appConfig);
-	return createGraph(rootDir, bundler, (modulePath) => stylesheets.isStylesheet(modulePath)).crawl(
+	return createGraph(appConfig, bundler, (modulePath) => stylesheets.isStylesheet(modulePath)).crawl(
 		entryFiles.map((file) => ({ path: file })),
 	);
 }
@@ -194,12 +206,13 @@ describe('BrowserModuleGraph', () => {
 			"import { badge } from './badge.kita.tsx';\nexport const widget = () => badge;\n",
 		);
 		write(rootDir, 'src/badge.kita.tsx', 'export const badge = <span />;\n');
-		const kitaLike = defineIntegration({
-			name: 'kita-like',
-			extensions: ['.kita.tsx'],
-			jsxImportSource: 'kita-lib',
-			renderer: ExampleRenderer,
-		});
+		const kitaLike = () =>
+			testIntegration({
+				name: 'kita-like',
+				extensions: ['.kita.tsx'],
+				jsxImportSource: 'kita-lib',
+				renderer: ExampleRenderer,
+			});
 
 		const result = await crawl(rootDir, [script], { integrations: [kitaLike()] });
 
@@ -303,10 +316,11 @@ describe('BrowserModuleGraph', () => {
 		};
 		const bundler = new DevTransformBundler({
 			appConfig,
+			access: accessFor(appConfig),
 			contributors: [contributor],
 			vendorRegistry: new DevTransformVendorRegistry({ appConfig }),
 		});
-		const crawler = createGraph(rootDir, bundler, () => false);
+		const crawler = createGraph(appConfig, bundler, () => false);
 
 		expect((await crawler.crawl([{ path: script }])).unreadable).toHaveLength(1);
 		fs.writeFileSync(flag, 'good');
@@ -314,6 +328,33 @@ describe('BrowserModuleGraph', () => {
 
 		expect(recovered.unreadable).toEqual([]);
 		expect(recovered.entrySources.map((source) => source.specifier)).toEqual(['page-lib']);
+	});
+
+	it('keeps the inputs of a module that compiled before when a read of it fails, so its version does not go back', async () => {
+		const rootDir = createAppRoot('dev-crawl-version-kept');
+		const script = write(rootDir, 'src/app.script.ts', 'export const app = 1;\n');
+		const data = write(rootDir, 'data.json', '{}');
+		const state = new DevState();
+		let failing = false;
+		const graph = new BrowserModuleGraph({
+			projectRoot: rootDir,
+			state,
+			access: new DevModuleAccess({ srcDir: path.join(rootDir, 'src'), workspaceRoot: rootDir }),
+			compileModule: async () => {
+				if (failing) throw new Error('data is bad');
+				return { code: 'export const app = 1;\n', inputs: [script, data], plugins: [] };
+			},
+			compileStylesheet: async () => ({ code: '' }),
+			isStylesheet: () => false,
+		});
+		await graph.crawl([{ path: script }]);
+		state.fileChanged(data);
+		failing = true;
+		const afterChange = state.generation;
+
+		expect((await graph.crawl([{ path: script }])).unreadable).toHaveLength(1);
+
+		expect(graph.moduleVersion({ path: script })).toBe(afterChange);
 	});
 
 	it('follows every module the transform server compiles, such as a Markdown file an Integration owns', async () => {
@@ -368,7 +409,12 @@ describe('BrowserModuleGraph under a file deleted while it is read', () => {
 		const graph = new BrowserModuleGraph({
 			projectRoot: rootDir,
 			state,
-			compileModule: async (modulePath) => ({ code: 'export const count = 1;\n', inputs: [modulePath] }),
+			access: new DevModuleAccess({ srcDir: path.join(rootDir, 'src'), workspaceRoot: rootDir }),
+			compileModule: async (file) => ({
+				code: 'export const count = 1;\n',
+				inputs: [file.requestedPath],
+				plugins: [],
+			}),
 			compileStylesheet: async () => ({ code: '' }),
 			isStylesheet: () => false,
 		});
@@ -394,9 +440,10 @@ describe('BrowserModuleGraph.evict', () => {
 		const graph = new BrowserModuleGraph({
 			projectRoot: rootDir,
 			state: new DevState(),
-			compileModule: async (modulePath) => {
-				compiles.push(modulePath);
-				return { code: 'export const count = 1;\n', inputs: [modulePath] };
+			access: new DevModuleAccess({ srcDir: path.join(rootDir, 'src'), workspaceRoot: rootDir }),
+			compileModule: async (file) => {
+				compiles.push(file.requestedPath);
+				return { code: 'export const count = 1;\n', inputs: [file.requestedPath], plugins: [] };
 			},
 			compileStylesheet: async () => ({ code: '' }),
 			isStylesheet: () => false,

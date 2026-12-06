@@ -22,11 +22,12 @@ import {
 } from '../http/endpoint-route-handler.ts';
 import { appLogger } from '../../../global/app-logger.ts';
 import { parseSegmentPath, type ParsedSegmentPath } from '../../../router/server/segment-path-matcher.ts';
-import { isHtmlResponse, withUncachedDevHtml } from '../hmr/hmr-html-response.ts';
+import { isHtmlResponse, withUncachedDevHtml } from '../http/dev-html.ts';
 import { isFileResponse } from '../http/dist-file-handler.ts';
 import type { EcoPageComponent, EcoPageFile } from '../../../types/contracts.ts';
 import { ensureIntegrationRuntimeReady } from '../../../build/app-build-manifest-runtime.ts';
 import type { RouteRegistryPageModuleAdapter } from '../../../router/server/route-registry.ts';
+import type { CacheStore } from '../../../types/cache-types.ts';
 import type {
 	ApiHandler,
 	CacheInvalidator,
@@ -55,6 +56,8 @@ export type ServerRequestPipelineOptions = {
 	appConfig: EcoPagesAppConfig;
 	runtime: AppRuntime;
 	watch?: boolean;
+	/** The page cache's store; without one, a memory store of `cache.maxEntries` entries. */
+	cacheStore?: CacheStore;
 	/** When omitted, there is no build-queue scope and no build-input recording. */
 	runInRequestBuildScope?: RequestBuildScope;
 };
@@ -63,8 +66,10 @@ export class ServerRequestPipeline {
 	protected readonly appConfig: EcoPagesAppConfig;
 	protected readonly runtime: AppRuntime;
 	private readonly watchMode: boolean;
+	private readonly cacheStore: CacheStore | undefined;
 	private readonly runInRequestBuildScope: RequestBuildScope;
 	protected router!: RouteRegistry;
+	private routerScans = 0;
 	protected fileSystemResponseMatcher!: FileSystemResponseMatcher;
 	protected routeRendererFactory!: RouteRendererFactory;
 	protected routeHandler!: ServerRouteHandler;
@@ -94,6 +99,7 @@ export class ServerRequestPipeline {
 			notFound: (request) => this.routeHandler.renderNotFound(request),
 		});
 		this.watchMode = options.watch ?? false;
+		this.cacheStore = options.cacheStore;
 		this.runInRequestBuildScope = options.runInRequestBuildScope ?? ((operation) => operation());
 	}
 
@@ -183,11 +189,19 @@ export class ServerRequestPipeline {
 	 * directory, building a map of all available UI routes and API endpoints.
 	 * The resulting `RouteRegistry` instance becomes the central nervous system for mapping WinterCG incoming
 	 * Web Requests (`Request`) to their corresponding internal execution paths.
+	 *
+	 * @remarks
+	 * The registry replaces the current one only once its scan is done. A dev route refresh runs while the pipeline
+	 * serves, and {@link configureResponseHandlers} can run during the scan, as the development session's startup does
+	 * when a watcher batch refreshes the routes; publishing the registry before its scan would bind the route handler
+	 * to an empty registry, and an existing route would answer 404 until the refresh finished. When refreshes overlap,
+	 * only the most recently started one publishes, so an older scan that finishes last cannot replace a newer registry.
 	 */
 	protected async initSharedRouter(): Promise<void> {
 		startupTrace.markPhaseStart('route-registry');
+		const scan = ++this.routerScans;
 
-		this.router = new RouteRegistry({
+		const router = new RouteRegistry({
 			pagesDir: path.join(this.appConfig.rootDir, this.appConfig.srcDir, this.appConfig.pagesDir),
 			appConfig: this.appConfig,
 			origin: this.runtime.origin,
@@ -196,8 +210,11 @@ export class ServerRequestPipeline {
 			pageModuleAdapter: this.createRouteRegistryPageModuleAdapter(),
 		});
 
-		await this.router.init();
-		this.runtime.router = this.router;
+		await router.init();
+		if (scan === this.routerScans) {
+			this.router = router;
+			this.runtime.router = router;
+		}
 		startupTrace.markPhaseEnd('route-registry');
 	}
 
@@ -291,15 +308,10 @@ export class ServerRequestPipeline {
 			return null;
 		}
 
-		const store =
-			cacheConfig?.store === 'memory' || !cacheConfig?.store
-				? new MemoryCacheStore({ maxEntries: cacheConfig?.maxEntries })
-				: cacheConfig.store;
-
 		return new PageCacheService({
-			store,
+			store: this.cacheStore ?? new MemoryCacheStore({ maxEntries: cacheConfig?.maxEntries }),
 			enabled: true,
-			dependencyIndex: requireAppRuntime(this.appConfig).buildInputIndex,
+			dependencyIndex: requireAppRuntime(this.appConfig).build?.buildInputIndex,
 		});
 	}
 
@@ -321,10 +333,13 @@ export class ServerRequestPipeline {
 	protected getRenderContext(): RenderContext {
 		return createRenderContext({
 			integrations: this.appConfig.integrations,
-			rootDir: this.appConfig.rootDir,
+			sourceKeys: requireAppRuntime(this.appConfig).sourceKeys,
 			ensureIntegrationReady: (integrationName) =>
 				ensureIntegrationRuntimeReady({ appConfig: this.appConfig, integrationName }),
-			importServerModule: (filePath) => this.importServerModule(path.resolve(this.appConfig.rootDir, filePath)),
+			importServerModule: (viewPath) => {
+				const runtime = requireAppRuntime(this.appConfig);
+				return runtime.moduleLoader.importSourceModule(runtime.sourceKeys.toKey(viewPath));
+			},
 		});
 	}
 
@@ -333,20 +348,16 @@ export class ServerRequestPipeline {
 	}
 
 	private async tryHandleSharedDevClientRequest(request: Request): Promise<Response | null> {
-		return (await this.runtime.hmr?.tryHandleDevClientRequest(request)) ?? null;
+		return (await this.runtime.build?.hmr?.tryHandleDevClientRequest(request)) ?? null;
 	}
 
-	private tryHandleSharedHmrRequest(request: Request): Response | null {
-		return this.runtime.hmr?.tryHandleAssetRequest(request) ?? null;
-	}
-
-	private async injectSharedHmrHtmlResponse(response: Response): Promise<Response> {
-		const hmrManager = this.runtime.hmr;
+	/** Makes an HTML response a dev document through the dev session's HMR manager, while HMR is on. */
+	private async injectSharedHmrHtmlResponse(request: Request, response: Response): Promise<Response> {
+		const hmrManager = this.runtime.build?.hmr;
 		if (!isHtmlResponse(response) || isFileResponse(response) || !hmrManager?.isEnabled()) {
 			return response;
 		}
-
-		return await hmrManager.injectDevClientRuntimes(withUncachedDevHtml(response));
+		return await hmrManager.serveDevDocument(request, response);
 	}
 
 	private async tryHandleSharedApiRequest(
@@ -439,18 +450,15 @@ export class ServerRequestPipeline {
 					return devClientResponse;
 				}
 
-				const hmrResponse = this.tryHandleSharedHmrRequest(request);
-				if (hmrResponse) {
-					return hmrResponse;
-				}
-
 				const apiResponse = await this.tryHandleSharedApiRequest(request, context, parsedPathSegments);
 				if (apiResponse) {
-					return await this.injectSharedHmrHtmlResponse(apiResponse);
+					return await this.injectSharedHmrHtmlResponse(request, apiResponse);
 				}
 
-				const routeResponse = await this.routeHandler.handleResponse(request, context, parsedPathSegments);
-				return await this.injectSharedHmrHtmlResponse(routeResponse);
+				return await this.injectSharedHmrHtmlResponse(
+					request,
+					await this.routeHandler.handleResponse(request, context, parsedPathSegments),
+				);
 			}),
 		);
 	}

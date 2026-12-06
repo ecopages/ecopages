@@ -25,6 +25,10 @@
 			"default": "./src/plugin/react.plugin.ts",
 			"types": "./src/plugin/react.plugin.ts"
 		},
+		"./serve": {
+			"default": "./src/serve.ts",
+			"types": "./src/serve.ts"
+		},
 		"./eco-embed": {
 			"default": "./src/render/eco-embed.ts",
 			"types": "./src/render/eco-embed.ts"
@@ -38,6 +42,7 @@
 		"./layout-compose": "./src/render/layout-compose.ts",
 		"./island-hydration": "./src/hydration/browser/island-hydration.ts",
 		"./island-bootstrap": "./src/hydration/browser/island-bootstrap.ts",
+		"./page-runtime": "./src/hydration/browser/page-runtime-api.ts",
 		"./page-hydration": "./src/hydration/browser/page-hydration.ts",
 		"./page-bootstrap": "./src/hydration/browser/page-bootstrap.ts",
 		"./page-hmr-setup": "./src/hydration/browser/page-hmr-setup.ts",

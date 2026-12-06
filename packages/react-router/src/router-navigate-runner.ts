@@ -1,6 +1,10 @@
-import { getEcoNavigationRuntime } from '@ecopages/core/client';
-import type { EcoNavigationTransaction } from '@ecopages/core/client';
-import { decideQueuedNavigationReplay } from '@ecopages/core/client';
+import { setPageState } from '@ecopages/react/page-runtime';
+import {
+	decideQueuedNavigationReplay,
+	type EcoNavigationTransaction,
+	getEcoNavigationRuntime,
+	setActivePageModule,
+} from '@ecopages/core/client';
 import type { Dispatch, MutableRefObject, SetStateAction, TransitionStartFunction } from 'react';
 import type { PageState } from './navigation.ts';
 import {
@@ -16,7 +20,6 @@ export type RouterNavigateOptions = {
 	isPopState?: boolean;
 	pushHistory?: boolean;
 	skipViewTransition?: boolean;
-	moduleUrlOverride?: string;
 };
 
 type PendingRender = {
@@ -107,13 +110,13 @@ async function applyRouterNavigationOutcome(
 					}
 				},
 				commitPageData: (moduleUrl, props, document, tierProps) => {
-					window.__ECO_PAGES__ = window.__ECO_PAGES__ || {};
-					window.__ECO_PAGES__.page = {
+					setActivePageModule(moduleUrl);
+					setPageState({
 						module: moduleUrl,
 						props,
 						...(tierProps && { tiers: tierProps }),
 						document,
-					};
+					});
 				},
 				setCurrentPage: input.deps.setCurrentPage,
 				waitForRender,
@@ -199,13 +202,8 @@ export async function runRouterNavigate(
 	navigationOptions: RouterNavigateOptions,
 	deps: RouterNavigateRunnerDeps,
 ): Promise<void> {
-	const {
-		isPopState = false,
-		pushHistory = false,
-		skipViewTransition = false,
-		moduleUrlOverride,
-	} = navigationOptions;
-	const navigationRuntime = getEcoNavigationRuntime(window);
+	const { isPopState = false, pushHistory = false, skipViewTransition = false } = navigationOptions;
+	const navigationRuntime = getEcoNavigationRuntime();
 	const navigation = navigationRuntime.beginNavigationTransaction();
 	deps.activeNavigationRef.current = navigation;
 	const navigationId = navigation.id;
@@ -222,7 +220,6 @@ export async function runRouterNavigate(
 			isStale,
 			isPopState,
 			pushHistory,
-			moduleUrlOverride,
 		});
 
 		await applyRouterNavigationOutcome(outcome, {

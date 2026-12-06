@@ -52,7 +52,7 @@ describe('HtmlPagesPlugin', () => {
 		const compiled = plugin.compilePageModule(filePath, appConfig);
 		const { contents } = plugin.serializeCompiledPageModule(compiled, { rootDir, filePath });
 		rmSync(filePath);
-		const revived = plugin.reviveCompiledPageModule(contents, { rootDir, filePath });
+		const revived = plugin.serveIntegration.reviveCompiledPageModule!(contents, { rootDir, filePath });
 		expect(getCompiledHtmlTemplate(revived.default)?.kind).toBe('page');
 		expect(JSON.stringify(getCompiledHtmlTemplate(revived.default))).toBe(
 			JSON.stringify(getCompiledHtmlTemplate(compiled.default)),

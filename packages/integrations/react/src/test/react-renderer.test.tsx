@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import {
@@ -18,7 +18,7 @@ import type {
 	IntegrationRendererRenderOptions,
 	PageBrowserGraphResult,
 } from '@ecopages/core/integration';
-import { type PageClientPlan } from '@ecopages/core/integration';
+import { type PageClientPlan, requireAppRuntime } from '@ecopages/core/integration';
 import type { ProcessedAsset } from '@ecopages/core/integration';
 import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/client';
 import { createDeferredIntegrationPlugin, createTestAppConfig } from '@ecopages/testing';
@@ -57,7 +57,7 @@ NonReactHtmlTemplate.config = {
 	integration: 'html-pages',
 	identity: {
 		id: 'non-react-html-template',
-		file: '/app/layouts/non-react.html',
+		file: `${Config.rootDir}/layouts/non-react.html`,
 		integration: 'html-pages',
 	},
 };
@@ -65,7 +65,6 @@ NonReactHtmlTemplate.config = {
 const pageFilePath = path.resolve(__dirname, 'fixture/test-page.tsx');
 
 const createAssetProcessingServiceMock = () => ({
-	getHmrManager: vi.fn(() => ({ isEnabled: () => false })),
 	processDependencies: vi.fn(
 		async (
 			deps: Array<{
@@ -89,11 +88,11 @@ const createAssetProcessingServiceMock = () => ({
  * Narrows the recording asset service double to the constructor option type in one place.
  */
 const asAssetProcessingService = (mock: object) =>
-	mock as unknown as ConstructorParameters<typeof ReactRenderer>[0]['assetProcessingService'];
+	mock as unknown as ConstructorParameters<typeof ReactRenderer>[0]['assetResolver'];
 
 const renderer = new ReactRenderer({
 	appConfig: Config,
-	assetProcessingService: asAssetProcessingService(createAssetProcessingServiceMock()),
+	assetResolver: asAssetProcessingService(createAssetProcessingServiceMock()),
 	resolvedIntegrationDependencies: [],
 });
 
@@ -136,20 +135,18 @@ class TestReactRenderer extends ReactRenderer {
 
 		const originalShouldHydratePage = this.pageModuleService.shouldHydratePage.bind(this.pageModuleService);
 		const originalIsMdxFile = this.pageModuleService.isMdxFile.bind(this.pageModuleService);
-		const originalProcessDependencies = this.assetProcessingService.processDependencies.bind(
-			this.assetProcessingService,
-		);
+		const originalProcessDependencies = this.assetResolver.processDependencies.bind(this.assetResolver);
 
 		this.pageModuleService.shouldHydratePage = (() =>
 			this.shouldHydratePageOverride ??
 			originalShouldHydratePage()) as typeof this.pageModuleService.shouldHydratePage;
 		this.pageModuleService.isMdxFile = ((filePath) =>
 			this.isMdxFileOverride ?? originalIsMdxFile(filePath)) as typeof this.pageModuleService.isMdxFile;
-		this.assetProcessingService.processDependencies = vi.fn(
+		this.assetResolver.processDependencies = vi.fn(
 			async (...args) =>
 				(this.pageBrowserGraphOverride ? [...this.pageBrowserGraphOverride.entryAssets] : undefined) ??
 				originalProcessDependencies(...(args as Parameters<typeof originalProcessDependencies>)),
-		) as typeof this.assetProcessingService.processDependencies;
+		) as typeof this.assetResolver.processDependencies;
 	}
 
 	protected override async getHtmlTemplate(): Promise<EcoComponent<HtmlTemplateProps, JSX.Element>> {
@@ -186,7 +183,7 @@ class TestReactRenderer extends ReactRenderer {
 const createRenderer = (reactConfig?: ReactRendererConfig) => {
 	return new TestReactRenderer({
 		appConfig: Config,
-		assetProcessingService: asAssetProcessingService(createAssetProcessingServiceMock()),
+		assetResolver: asAssetProcessingService(createAssetProcessingServiceMock()),
 		resolvedIntegrationDependencies: [],
 		reactConfig,
 	});
@@ -197,21 +194,25 @@ class ImportTestReactRenderer extends ReactRenderer {
 		return this.importPageFile(file);
 	}
 
+	public reactRuntimeModulesForTest() {
+		return this.resolveReactRuntimeModules();
+	}
+
 	public spyOnPageLoader() {
 		return vi.spyOn(this.pageModuleLoaderService, 'importPageFile');
 	}
 }
 
 const createRendererWithAssets = (reactConfig?: ReactRendererConfig) => {
-	const assetProcessingService = createAssetProcessingServiceMock();
+	const assetResolver = createAssetProcessingServiceMock();
 
 	const testRenderer = new TestReactRenderer({
 		appConfig: Config,
-		assetProcessingService: asAssetProcessingService(assetProcessingService),
+		assetResolver: asAssetProcessingService(assetResolver),
 		resolvedIntegrationDependencies: [],
 		reactConfig,
 	});
-	return { testRenderer, assetProcessingService };
+	return { testRenderer, assetResolver };
 };
 
 const HeadedHtmlTemplate: EcoComponent<HtmlTemplateProps, JSX.Element> = ({ headContent, children, metadata }) => (
@@ -230,8 +231,7 @@ describeRendererContract({
 	async createRenderer({ integrations, processDependencies }) {
 		const testRenderer = new TestReactRenderer({
 			appConfig: await createTestAppConfig({ distDir: testDir, integrations }),
-			assetProcessingService: {
-				getHmrManager: vi.fn(() => ({ isEnabled: () => false })),
+			assetResolver: {
 				processDependencies: vi.fn(async (deps: Array<{ groupedBundle?: unknown }>, ...rest: unknown[]) =>
 					deps.some((dep) => dep.groupedBundle)
 						? createAssetProcessingServiceMock().processDependencies(deps as never)
@@ -247,7 +247,9 @@ describeRendererContract({
 		const Tag = tag as 'section';
 		const identity =
 			config?.identity ??
-			(asLayout ? { id: 'contract-layout', file: '/app/layouts/contract.tsx', integration: 'react' } : undefined);
+			(asLayout
+				? { id: 'contract-layout', file: `${Config.rootDir}/layouts/contract.tsx`, integration: 'react' }
+				: undefined);
 		const dependencies = { ...config?.dependencies, ...(embed ? { components: embed } : {}) };
 		const renderMarkup = (props: Record<string, unknown>) => (
 			<Tag>
@@ -333,7 +335,9 @@ describe('ReactRenderer', () => {
 			const Component = ((props: { title: string }) => <h3>{props.title}</h3>) as unknown as EcoComponent<{
 				title: string;
 			}>;
-			Component.config = { identity: { id: 'component-id', file: pageFilePath, integration: 'react' } };
+			Component.config = {
+				identity: { id: 'component-id', file: pageFilePath, integration: 'react', defaultPage: true },
+			};
 
 			const islandAssets = await testRenderer.buildPageClientBrowserAssets(
 				createPageClientPlan('kitajs', Component),
@@ -362,6 +366,7 @@ describe('ReactRenderer', () => {
 					id: 'component-id',
 					file: pageFilePath,
 					integration: 'react',
+					defaultPage: true,
 				},
 			};
 
@@ -384,7 +389,7 @@ describe('ReactRenderer', () => {
 		});
 
 		it('does not emit island hydration for the page owner React tree', async () => {
-			const { testRenderer, assetProcessingService } = createRendererWithAssets();
+			const { testRenderer, assetResolver } = createRendererWithAssets();
 			const Component = ((props: { title: string }) => <h3>{props.title}</h3>) as unknown as EcoComponent<{
 				title: string;
 			}>;
@@ -393,20 +398,26 @@ describe('ReactRenderer', () => {
 					id: 'page',
 					file: pageFilePath,
 					integration: 'react',
+					defaultPage: true,
 				},
 			};
 
 			await testRenderer.buildPageClientBrowserAssets(createPageClientPlan('react', Component));
 
-			expect(assetProcessingService.processDependencies).not.toHaveBeenCalled();
+			expect(assetResolver.processDependencies).not.toHaveBeenCalled();
 		});
 
 		it('resolves pending lazy scripts to the grouped browser output URL', async () => {
 			const { testRenderer } = createRendererWithAssets();
-			const lazyPagePath = '/app/src/pages/lazy-client.tsx';
+			const lazyPagePath = `${Config.rootDir}/src/pages/lazy-client.tsx`;
 			const Component = (() => <div>Page</div>) as unknown as EcoComponent<object>;
 			Component.config = {
-				identity: { id: 'lazy-page', file: lazyPagePath, integration: 'react' },
+				identity: {
+					id: 'lazy-page',
+					file: 'src/pages/lazy-client.tsx',
+					integration: 'react',
+					defaultPage: true,
+				},
 				dependencies: {
 					scripts: [{ src: './lazy-client.ts', lazy: { 'on:interaction': 'click' } }],
 				},
@@ -428,7 +439,7 @@ describe('ReactRenderer', () => {
 		});
 
 		it('does not stamp an island host when no componentInstanceId is provided', async () => {
-			const { testRenderer, assetProcessingService } = createRendererWithAssets({
+			const { testRenderer, assetResolver } = createRendererWithAssets({
 				routerAdapter: mockRouterAdapter,
 			});
 			const Component = ((props: { title: string }) => <h3>{props.title}</h3>) as unknown as EcoComponent<{
@@ -439,6 +450,7 @@ describe('ReactRenderer', () => {
 					id: 'component-id',
 					file: pageFilePath,
 					integration: 'react',
+					defaultPage: true,
 				},
 			};
 
@@ -449,11 +461,11 @@ describe('ReactRenderer', () => {
 
 			expect(result.canAttachAttributes).toBe(true);
 			expect(result.rootAttributes).toBeUndefined();
-			expect(assetProcessingService.processDependencies).not.toHaveBeenCalled();
+			expect(assetResolver.processDependencies).not.toHaveBeenCalled();
 		});
 
 		it('should preserve resolved child html without escaping and skip the parent island host', async () => {
-			const { testRenderer, assetProcessingService } = createRendererWithAssets();
+			const { testRenderer, assetResolver } = createRendererWithAssets();
 			const Component = (({ title, children }: { title: string; children?: React.ReactNode }) => (
 				<section>
 					<h3>{title}</h3>
@@ -468,6 +480,7 @@ describe('ReactRenderer', () => {
 					id: 'component-id',
 					file: pageFilePath,
 					integration: 'react',
+					defaultPage: true,
 				},
 			};
 
@@ -481,7 +494,7 @@ describe('ReactRenderer', () => {
 			expect(result.html).toContain('<div data-slot="true"><span data-child="true">Nested child</span></div>');
 			expect(result.html).not.toContain('&lt;span');
 			expect(result.rootAttributes).toBeUndefined();
-			expect(assetProcessingService.processDependencies).not.toHaveBeenCalled();
+			expect(assetResolver.processDependencies).not.toHaveBeenCalled();
 		});
 
 		it('serializes exactly the props an island was given', async () => {
@@ -494,6 +507,7 @@ describe('ReactRenderer', () => {
 					id: 'component-id',
 					file: pageFilePath,
 					integration: 'react',
+					defaultPage: true,
 				},
 			};
 
@@ -530,7 +544,7 @@ describe('ReactRenderer', () => {
 
 			const testRenderer = new TestReactRenderer({
 				appConfig: config,
-				assetProcessingService: {
+				assetResolver: {
 					processDependencies: vi.fn(async () => []),
 				} as any,
 				resolvedIntegrationDependencies: [],
@@ -539,7 +553,7 @@ describe('ReactRenderer', () => {
 			const DeferredShell = eco.component<{ children?: React.ReactNode }, string>({
 				identity: {
 					id: 'deferred-shell',
-					file: '/app/components/deferred-shell.deferred.tsx',
+					file: `${Config.rootDir}/components/deferred-shell.deferred.tsx`,
 					integration: 'deferred',
 				},
 				integration: 'deferred',
@@ -584,13 +598,13 @@ describe('ReactRenderer', () => {
 			const config = await createTestAppConfig({ distDir: testDir, integrations: [deferredPlugin] });
 			const testRenderer = new TestReactRenderer({
 				appConfig: config,
-				assetProcessingService: { processDependencies: vi.fn(async () => []) } as any,
+				assetResolver: { processDependencies: vi.fn(async () => []) } as any,
 				resolvedIntegrationDependencies: [],
 			});
 			const DeferredWidget = eco.component<{}, string>({
 				identity: {
 					id: 'deferred-root',
-					file: '/app/components/deferred-root.deferred.tsx',
+					file: `${Config.rootDir}/components/deferred-root.deferred.tsx`,
 					integration: 'deferred',
 				},
 				integration: 'deferred',
@@ -598,7 +612,7 @@ describe('ReactRenderer', () => {
 			});
 			const ForeignWidget = DeferredWidget as unknown as React.ComponentType;
 			const Island = eco.component<Record<string, never>, JSX.Element>({
-				identity: { id: 'react-island', file: pageFilePath, integration: 'react' },
+				identity: { id: 'react-island', file: pageFilePath, integration: 'react', defaultPage: true },
 				integration: 'react',
 				dependencies: { components: [DeferredWidget] },
 				render: () => <ForeignWidget />,
@@ -630,13 +644,13 @@ describe('ReactRenderer', () => {
 			const config = await createTestAppConfig({ distDir: testDir, integrations: [deferredPlugin] });
 			const testRenderer = new TestReactRenderer({
 				appConfig: config,
-				assetProcessingService: { processDependencies: vi.fn(async () => []) } as any,
+				assetResolver: { processDependencies: vi.fn(async () => []) } as any,
 				resolvedIntegrationDependencies: [],
 			});
 			const DeferredWidget = eco.component<{}, string>({
 				identity: {
 					id: 'deferred-multi-root',
-					file: '/app/components/deferred-multi-root.deferred.tsx',
+					file: `${Config.rootDir}/components/deferred-multi-root.deferred.tsx`,
 					integration: 'deferred',
 				},
 				integration: 'deferred',
@@ -644,7 +658,12 @@ describe('ReactRenderer', () => {
 			});
 			const ForeignWidget = DeferredWidget as unknown as React.ComponentType;
 			const Island = eco.component<Record<string, never>, JSX.Element>({
-				identity: { id: 'react-multi-root-island', file: pageFilePath, integration: 'react' },
+				identity: {
+					id: 'react-multi-root-island',
+					file: pageFilePath,
+					integration: 'react',
+					defaultPage: true,
+				},
 				integration: 'react',
 				dependencies: { components: [DeferredWidget] },
 				render: () => (
@@ -678,16 +697,20 @@ describe('ReactRenderer', () => {
 			const config = await createTestAppConfig({ distDir: testDir, integrations: [litPlugin] });
 			const testRenderer = new TestReactRenderer({
 				appConfig: config,
-				assetProcessingService: { processDependencies: vi.fn(async () => []) } as any,
+				assetResolver: { processDependencies: vi.fn(async () => []) } as any,
 				resolvedIntegrationDependencies: [],
 			});
 			const LitCounter = eco.component<{ count: number }, string>({
-				identity: { id: 'lit-counter', file: '/app/components/lit-counter.lit.tsx', integration: 'lit' },
+				identity: {
+					id: 'lit-counter',
+					file: `${Config.rootDir}/components/lit-counter.lit.tsx`,
+					integration: 'lit',
+				},
 				render: () => '',
 			});
 			const ForeignCounter = LitCounter as unknown as React.ComponentType<{ count: number }>;
 			const Page = eco.component<Record<string, never>, JSX.Element>({
-				identity: { id: 'react-page', file: pageFilePath, integration: 'react' },
+				identity: { id: 'react-page', file: pageFilePath, integration: 'react', defaultPage: true },
 				dependencies: { components: [LitCounter] },
 				render: () => (
 					<main>
@@ -721,16 +744,16 @@ describe('ReactRenderer', () => {
 			const config = await createTestAppConfig({ distDir: testDir, integrations: [litPlugin] });
 			const testRenderer = new TestReactRenderer({
 				appConfig: config,
-				assetProcessingService: { processDependencies: vi.fn(async () => []) } as any,
+				assetResolver: { processDependencies: vi.fn(async () => []) } as any,
 				resolvedIntegrationDependencies: [],
 			});
 			const LitRow = eco.component<Record<string, never>, string>({
-				identity: { id: 'lit-row', file: '/app/components/lit-row.lit.tsx', integration: 'lit' },
+				identity: { id: 'lit-row', file: `${Config.rootDir}/components/lit-row.lit.tsx`, integration: 'lit' },
 				render: () => '',
 			});
 			const ForeignRow = LitRow as unknown as React.ComponentType;
 			const Page = eco.component<Record<string, never>, JSX.Element>({
-				identity: { id: 'react-table-page', file: pageFilePath, integration: 'react' },
+				identity: { id: 'react-table-page', file: pageFilePath, integration: 'react', defaultPage: true },
 				dependencies: { components: [LitRow] },
 				render: () => (
 					<table>
@@ -760,16 +783,16 @@ describe('ReactRenderer', () => {
 			const config = await createTestAppConfig({ distDir: testDir, integrations: [litPlugin] });
 			const testRenderer = new TestReactRenderer({
 				appConfig: config,
-				assetProcessingService: { processDependencies: vi.fn(async () => []) } as any,
+				assetResolver: { processDependencies: vi.fn(async () => []) } as any,
 				resolvedIntegrationDependencies: [],
 			});
 			const LitRow = eco.component<Record<string, never>, string>({
-				identity: { id: 'lit-row', file: '/app/components/lit-row.lit.tsx', integration: 'lit' },
+				identity: { id: 'lit-row', file: `${Config.rootDir}/components/lit-row.lit.tsx`, integration: 'lit' },
 				render: () => '',
 			});
 			const ForeignRow = LitRow as unknown as React.ComponentType;
 			const Page = eco.component<Record<string, never>, JSX.Element>({
-				identity: { id: 'react-table-page', file: pageFilePath, integration: 'react' },
+				identity: { id: 'react-table-page', file: pageFilePath, integration: 'react', defaultPage: true },
 				dependencies: { components: [LitRow] },
 				render: () => (
 					<main>
@@ -799,16 +822,16 @@ describe('ReactRenderer', () => {
 			const config = await createTestAppConfig({ distDir: testDir, integrations: [litPlugin] });
 			const testRenderer = new TestReactRenderer({
 				appConfig: config,
-				assetProcessingService: { processDependencies: vi.fn(async () => []) } as any,
+				assetResolver: { processDependencies: vi.fn(async () => []) } as any,
 				resolvedIntegrationDependencies: [],
 			});
 			const LitMeta = eco.component<Record<string, never>, string>({
-				identity: { id: 'lit-meta', file: '/app/components/lit-meta.lit.tsx', integration: 'lit' },
+				identity: { id: 'lit-meta', file: `${Config.rootDir}/components/lit-meta.lit.tsx`, integration: 'lit' },
 				render: () => '',
 			});
 			const ForeignMeta = LitMeta as unknown as React.ComponentType;
 			const Shell = eco.component<Record<string, never>, JSX.Element>({
-				identity: { id: 'react-shell', file: pageFilePath, integration: 'react' },
+				identity: { id: 'react-shell', file: pageFilePath, integration: 'react', defaultPage: true },
 				dependencies: { components: [LitMeta] },
 				render: () => (
 					<html>
@@ -837,6 +860,7 @@ describe('ReactRenderer', () => {
 					id: 'component-id',
 					file: pageFilePath,
 					integration: 'react',
+					defaultPage: true,
 				},
 			};
 
@@ -883,6 +907,42 @@ describe('ReactRenderer', () => {
 			expect(result.html).toContain('<span>One</span>');
 			expect(result.html).toContain('<span>Two</span>');
 		});
+	});
+
+	it('loads React from the server graph the app runs from, not from a React in the folder above it', async () => {
+		const appDir = path.join(testDir, 'graph-react');
+		const graphDir = path.join(appDir, 'dist/server');
+		const writePackage = (nodeModules: string, marker: string) => {
+			for (const [name, files] of Object.entries({
+				react: { 'index.js': `module.exports = { marker: '${marker}' };` },
+				'react-dom': {
+					'static.js': `module.exports = { marker: '${marker}' };`,
+					'server.js': `module.exports = { marker: '${marker}' };`,
+				},
+			})) {
+				const dir = path.join(nodeModules, name);
+				mkdirSync(dir, { recursive: true });
+				writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name, version: '19.0.0' }));
+				for (const [file, content] of Object.entries(files)) writeFileSync(path.join(dir, file), content);
+			}
+		};
+		writePackage(path.join(graphDir, 'node_modules'), 'graph');
+		writePackage(path.join(appDir, 'node_modules'), 'decoy');
+		const appConfig = await createTestAppConfig({ rootDir: appDir });
+		requireAppRuntime(appConfig).serverGraph = { dir: graphDir, cwd: appDir };
+		const renderer = new ImportTestReactRenderer({
+			appConfig,
+			assetResolver: asAssetProcessingService(createAssetProcessingServiceMock()),
+			resolvedIntegrationDependencies: [],
+		});
+
+		const modules = renderer.reactRuntimeModulesForTest() as unknown as Record<string, { marker: string }>;
+
+		expect([modules.react.marker, modules.reactDomStatic.marker, modules.reactDomServer.marker]).toEqual([
+			'graph',
+			'graph',
+			'graph',
+		]);
 	});
 
 	it('should render boundaries with the app-scoped React runtime', async () => {
@@ -1095,7 +1155,7 @@ describe('ReactRenderer', () => {
 		const withForce = createRenderer({ forceBrowserGraph: true });
 		const createPageModule = (file: string) => {
 			const declared: typeof Page = () => <div>Hello World</div>;
-			declared.config = { identity: { id: file, file, integration: 'react' } };
+			declared.config = { identity: { id: file, file, integration: 'react', defaultPage: true } };
 			return { default: declared, config: {} } as EcoPageFile;
 		};
 
@@ -1103,14 +1163,14 @@ describe('ReactRenderer', () => {
 		const withForceSpy = vi
 			.spyOn(withForce.hydrationAssetService, 'createPageBrowserGraphDependencies')
 			.mockResolvedValue([]);
-		withoutForce.importedPageFileOverride = createPageModule('/app/src/pages/without-force.tsx');
-		withForce.importedPageFileOverride = createPageModule('/app/src/pages/with-force.tsx');
+		withoutForce.importedPageFileOverride = createPageModule(`${Config.rootDir}/src/pages/without-force.tsx`);
+		withForce.importedPageFileOverride = createPageModule(`${Config.rootDir}/src/pages/with-force.tsx`);
 
-		await withoutForce.execute({ file: '/app/src/pages/without-force.tsx', params: {}, query: {} });
-		await withForce.execute({ file: '/app/src/pages/with-force.tsx', params: {}, query: {} });
+		await withoutForce.execute({ file: `${Config.rootDir}/src/pages/without-force.tsx`, params: {}, query: {} });
+		await withForce.execute({ file: `${Config.rootDir}/src/pages/with-force.tsx`, params: {}, query: {} });
 
 		expect(withoutForceSpy).not.toHaveBeenCalled();
-		expect(withForceSpy).toHaveBeenCalledWith('/app/src/pages/with-force.tsx');
+		expect(withForceSpy).toHaveBeenCalledWith(`${Config.rootDir}/src/pages/with-force.tsx`);
 	});
 
 	it('should emit page data for a hydrating page without a router, and not for a page that never hydrates', async () => {
@@ -1158,12 +1218,12 @@ describe('ReactRenderer', () => {
 		);
 		const Shell = eco.layout<JSX.Element, LayoutProps<JSX.Element> & { name?: string }>({
 			integration: 'react',
-			identity: { id: 'dashboard-shell', file: pageFilePath, integration: 'react' },
+			identity: { id: 'dashboard-shell', file: pageFilePath, integration: 'react', defaultPage: true },
 			render: ({ children, name }) => <main data-name={name}>{children}</main>,
 		});
 		const Dashboard = eco.page({
 			integration: 'react',
-			identity: { id: 'dashboard', file: pageFilePath, integration: 'react' },
+			identity: { id: 'dashboard', file: pageFilePath, integration: 'react', defaultPage: true },
 			cache: 'dynamic',
 			middleware: [session],
 			layout: { component: Shell, props: ({ locals }) => ({ name: locals.session.user.name }) },
@@ -1262,7 +1322,7 @@ describe('ReactRenderer', () => {
 
 		const testRenderer = new TestReactRenderer({
 			appConfig: config,
-			assetProcessingService: createAssetProcessingServiceMock() as any,
+			assetResolver: createAssetProcessingServiceMock() as any,
 			resolvedIntegrationDependencies: [],
 		});
 		testRenderer.htmlTemplate = NonReactHtmlTemplate as unknown as EcoComponent<HtmlTemplateProps>;
@@ -1270,7 +1330,7 @@ describe('ReactRenderer', () => {
 		const DeferredWidget = eco.component<{}, string>({
 			identity: {
 				id: 'deferred-widget',
-				file: '/app/components/deferred-widget.deferred.tsx',
+				file: `${Config.rootDir}/components/deferred-widget.deferred.tsx`,
 				integration: 'deferred',
 			},
 			integration: 'deferred',
@@ -1283,7 +1343,7 @@ describe('ReactRenderer', () => {
 			integration: 'html-pages',
 			identity: {
 				id: 'non-react-layout',
-				file: '/app/layouts/non-react-layout.tsx',
+				file: `${Config.rootDir}/layouts/non-react-layout.tsx`,
 				integration: 'html-pages',
 			},
 			dependencies: {
@@ -1352,6 +1412,7 @@ describe('ReactRenderer', () => {
 					id: 'mock-view',
 					file: pageFilePath,
 					integration: 'react',
+					defaultPage: true,
 				},
 			};
 
@@ -1396,14 +1457,14 @@ describe('ReactRenderer', () => {
 
 			const testRenderer = new ReactRenderer({
 				appConfig: config,
-				assetProcessingService: createAssetProcessingServiceMock() as any,
+				assetResolver: createAssetProcessingServiceMock() as any,
 				resolvedIntegrationDependencies: [],
 			});
 
 			const DeferredWidget = eco.component<{}, string>({
 				identity: {
 					id: 'deferred-widget-partial',
-					file: '/app/components/deferred-widget-partial.deferred.tsx',
+					file: `${Config.rootDir}/components/deferred-widget-partial.deferred.tsx`,
 					integration: 'deferred',
 				},
 				integration: 'deferred',
@@ -1439,7 +1500,7 @@ describe('ReactRenderer', () => {
 
 			const testRenderer = new TestReactRenderer({
 				appConfig: config,
-				assetProcessingService: createAssetProcessingServiceMock() as any,
+				assetResolver: createAssetProcessingServiceMock() as any,
 				resolvedIntegrationDependencies: [],
 			});
 			testRenderer.htmlTemplate = NonReactHtmlTemplate as unknown as EcoComponent<HtmlTemplateProps>;
@@ -1447,7 +1508,7 @@ describe('ReactRenderer', () => {
 			const DeferredWidget = eco.component<{}, string>({
 				identity: {
 					id: 'deferred-widget-view',
-					file: '/app/components/deferred-widget-view.deferred.tsx',
+					file: `${Config.rootDir}/components/deferred-widget-view.deferred.tsx`,
 					integration: 'deferred',
 				},
 				integration: 'deferred',
@@ -1460,7 +1521,7 @@ describe('ReactRenderer', () => {
 				integration: 'html-pages',
 				identity: {
 					id: 'non-react-layout',
-					file: '/app/layouts/non-react-layout.tsx',
+					file: `${Config.rootDir}/layouts/non-react-layout.tsx`,
 					integration: 'html-pages',
 				},
 				dependencies: {
@@ -1485,7 +1546,7 @@ describe('ReactRenderer', () => {
 		it('routes MDX and TSX page imports through the core page module loader and normalizes config onto the page component', async () => {
 			const testRenderer = new ImportTestReactRenderer({
 				appConfig: Config,
-				assetProcessingService: asAssetProcessingService(createAssetProcessingServiceMock()),
+				assetResolver: asAssetProcessingService(createAssetProcessingServiceMock()),
 				resolvedIntegrationDependencies: [],
 			});
 			const pageComponent = (() => null) as unknown as typeof Page;

@@ -21,34 +21,11 @@ import type {
 } from 'oxc-parser';
 import { transform } from 'rolldown/utils';
 import { parseModuleSource } from '@ecopages/core/build';
-import {
-	isProductionRuntime,
-	type ClientBridgeEvent,
-	type EcoBuildPlugin,
-	type HmrAction,
-} from '@ecopages/core/integration';
+import type { ClientBridgeEvent, HmrAction } from '@ecopages/core/integration';
+import type { EcoBuildPlugin } from '@ecopages/core/integration/build';
 import { REACT_PACKAGE } from '../bundling/bootstrap-package-paths.ts';
 import { toRealPath } from '../client-graph/foreign-jsx-reach.ts';
-
-export const REACT_REFRESH_PACKAGE = '@ecopages/react/refresh';
-export const REACT_REFRESH_SETUP_PACKAGE = '@ecopages/react/refresh-setup';
-
-/**
- * Whether React Refresh can run in this process: it cannot under a production `NODE_ENV`.
- *
- * @remarks
- * The browser graphs define `process.env.NODE_ENV` from the process, and React Refresh follows it at every level:
- * `react-refresh/runtime`, the only entry its package exports, loads a production file that throws, its development
- * file does nothing under a production `NODE_ENV`, and React DOM's production build has no refresh support. A host
- * that runs in watch mode under a production `NODE_ENV` therefore compiles without React Refresh and links no setup
- * script, so a component edit takes the Page update. `ecopages dev` always runs under `development`.
- */
-export function usesReactRefresh(): boolean {
-	return !isProductionRuntime();
-}
-
-/** The browser modules React Refresh loads, which the development vendor graph builds up front. */
-export const REACT_REFRESH_PACKAGES = [REACT_REFRESH_PACKAGE, REACT_REFRESH_SETUP_PACKAGE] as const;
+import { REACT_REFRESH_PACKAGE } from './react-refresh-packages.ts';
 
 /**
  * The identifiers the refresh transform calls, bound by the code {@link createReactRefreshPlugin} appends.

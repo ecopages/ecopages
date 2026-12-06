@@ -20,12 +20,12 @@ import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { isPrivatePath } from '../utils/file-roles.ts';
 import { isProductionRuntime } from '../utils/runtime.ts';
 import { compileHtmlPage, compileHtmlShell, type HtmlAssetDeclaration } from './html-page-template.ts';
-
-type ModuleScriptBuild = {
-	fingerprint: string;
-	files: string[];
-	urls: Promise<ReadonlyMap<string, string>>;
-};
+import {
+	installPrebuiltUrls,
+	type ModuleScriptBuild,
+	type ModuleScriptScan,
+	type StylesheetImport,
+} from './html-page-module-script-state.ts';
 
 export type HtmlPageModuleScriptBuildInputs = {
 	htmlFiles: string[];
@@ -35,23 +35,8 @@ export type HtmlPageModuleScriptBuildInputs = {
 };
 
 /**
- * Per-app HTML Page module-script build and scan state owned by {@link AppRuntime}.
- */
-export type HtmlPageModuleScriptState = {
-	build: ModuleScriptBuild | null;
-	scans: Map<string, ModuleScriptScan>;
-};
-
-export function createHtmlPageModuleScriptState(): HtmlPageModuleScriptState {
-	return {
-		build: null,
-		scans: new Map(),
-	};
-}
-
-/**
- * Returns the URL of every `<script type="module">` of every HTML Page and the Html shell, keyed
- * by the real path of the script file.
+ * Returns the URL of every `<script type="module">` of every HTML Page and the Html shell, by the source key of the
+ * script file.
  *
  * @remarks
  * All of them are built in one multi-entry build with code splitting, as Vite and Astro build the
@@ -112,32 +97,16 @@ export function collectHtmlPageModuleScriptBuildInputs(appConfig: EcoPagesAppCon
 	};
 }
 
-/** Reuses URLs emitted by the app-wide production browser build. */
+/** Reuses URLs, by source key, emitted by the app-wide production browser build. */
 export function setPrebuiltHtmlPageModuleScriptUrls(
 	appConfig: EcoPagesAppConfig,
-	urls: ReadonlyMap<string, string>,
+	urlsByKey: ReadonlyMap<string, string>,
 ): void {
 	const inputs = collectHtmlPageModuleScriptBuildInputs(appConfig);
-	requireAppRuntime(appConfig).htmlPageModuleScripts.build = {
-		fingerprint: inputs.fingerprint,
-		files: inputs.files,
-		urls: Promise.resolve(new Map(urls)),
-	};
-}
-
-/** Returns the URLs installed by the app-wide browser build, if it has run. */
-export async function getPrebuiltHtmlPageModuleScriptUrls(
-	appConfig: EcoPagesAppConfig,
-): Promise<ReadonlyMap<string, string>> {
-	const build = requireAppRuntime(appConfig).htmlPageModuleScripts.build;
-	return build ? await build.urls : new Map();
+	installPrebuiltUrls(appConfig, { fingerprint: inputs.fingerprint, files: inputs.files }, urlsByKey);
 }
 
 const SCRIPT_FILE = /\.[cm]?[jt]sx?$/;
-
-type StylesheetImport = { importer: string; stylesheet: string };
-
-type ModuleScriptScan = { files: string[]; stylesheetImport?: StylesheetImport; fingerprint: string };
 
 /** The fields of an import or export statement the scan reads from the parsed program. */
 type ModuleStatement = {
@@ -403,10 +372,11 @@ async function buildModuleScripts(
 		}
 	}
 
+	const { sourceKeys } = requireAppRuntime(appConfig);
 	const urls = new Map<string, string>();
 	for (const script of scripts) {
 		const output = getBuildEntryOutput(result, script, appConfig.rootDir);
-		if (output) urls.set(fileSystem.realpath(script), `/${path.relative(distDir, output)}`);
+		if (output) urls.set(sourceKeys.key(script), `/${path.relative(distDir, output)}`);
 	}
 	return urls;
 }

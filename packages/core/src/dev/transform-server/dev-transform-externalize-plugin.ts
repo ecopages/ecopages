@@ -15,7 +15,7 @@ function resolvesToJson(rootDir: string, importer: string, specifier: string): b
 	if (path.isAbsolute(specifier)) return path.extname(specifier) === '.json';
 	const filePath = isBarePackageImportSpecifier(specifier, rootDir)
 		? resolveBarePackageBrowserEntry(rootDir, specifier, path.dirname(importer))?.path
-		: resolveProjectModulePath(rootDir, importer, specifier);
+		: resolveProjectModulePath(rootDir, importer, specifier, { followBarrel: false });
 	return filePath !== undefined && path.extname(filePath) === '.json';
 }
 

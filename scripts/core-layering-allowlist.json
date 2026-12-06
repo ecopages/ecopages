@@ -36,12 +36,7 @@
 	},
 	{
 		"from": "packages/core/src/plugins/integration-plugin.ts",
-		"to": "packages/core/src/assets/asset-processing-service/asset-processing.service.ts",
-		"issue": "#556"
-	},
-	{
-		"from": "packages/core/src/route-renderer/orchestration/route-pipeline/route-html-finalization.service.ts",
-		"to": "packages/core/src/dev-toolbar/dev-toolbar-manifest.ts",
+		"to": "packages/core/src/assets/asset-processing-service/asset-resolver.ts",
 		"issue": "#556"
 	},
 	{

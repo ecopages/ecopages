@@ -3,6 +3,7 @@ import { fileSystem } from '@ecopages/file-system';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { HttpError } from '../../errors/http-error.ts';
 import { ErrorPageRenderer } from './error-page-renderer.ts';
+import { SourceKeys } from '../../utils/source-key.ts';
 
 const appConfig = {
 	rootDir: '/app',
@@ -81,8 +82,10 @@ describe('ErrorPageRenderer', () => {
 		expect(result.body).toContain('eco-error-page__title">Not Found</h1>');
 	});
 
-	it('renders a filesystem error page from the production map when the source is gone', async () => {
-		vi.spyOn(fileSystem, 'exists').mockReturnValue(false);
+	it('renders a filesystem error page from the production map at a sealed start, reading no source', async () => {
+		const exists = vi.spyOn(fileSystem, 'exists').mockReturnValue(false);
+		const sourceKeys = new SourceKeys('/app');
+		sourceKeys.seal({ declared: {}, paths: {} });
 		const execute = vi.fn(async () => ({
 			body: '<html>production-404</html>',
 			metadata: { title: 'Page', description: 'Page description' },
@@ -91,6 +94,8 @@ describe('ErrorPageRenderer', () => {
 			appConfig: {
 				...appConfig,
 				appRuntime: {
+					sourceKeys,
+					processedAssets: { isSealed: true },
 					productionServerModules: {
 						outdir: '/app/dist/server',
 						modules: { 'src/pages/404.kita.tsx': '404.mjs' },
@@ -109,6 +114,7 @@ describe('ErrorPageRenderer', () => {
 		const result = await renderer.render({ kind: 'notFound' });
 
 		expect(result).toEqual({ body: '<html>production-404</html>' });
+		expect(exists.mock.calls.filter(([file]) => file.startsWith('/app/src/'))).toEqual([]);
 	});
 
 	it('renders the built-in forbidden document for status 403', async () => {

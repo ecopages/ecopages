@@ -58,7 +58,7 @@ function resolveMetaElementKey(element: Element): string | null {
  *
  * @remarks
  * Only development has the HMR client, so a production build drops the check. Watch mode always runs under a
- * development `NODE_ENV`, since `--dev` sets it.
+ * development `NODE_ENV`, since the `dev` mode sets it.
  */
 function readHmrRefreshedHref(element: Element): string | null {
 	return IS_PRODUCTION_BUILD ? null : element.getAttribute(ECO_HMR_HREF_ATTRIBUTE);

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { EcoBuildPluginBuilder } from '@ecopages/core/integration';
+import type { EcoBuildPluginBuilder } from '@ecopages/core/integration/build';
 import { createReactRefreshPlugin, exportsOnlyComponents, withRefreshUpdate } from './react-refresh.ts';
 
 type TransformCallback = Parameters<EcoBuildPluginBuilder['transform']>[1];

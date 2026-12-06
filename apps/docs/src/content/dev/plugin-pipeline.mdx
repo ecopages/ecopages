@@ -18,12 +18,14 @@ sources:
   - packages/core/src/plugins/find-integration-for-file.ts
   - packages/core/src/plugins/foreign-jsx-override-plugin.ts
   - packages/core/src/plugins/eco-component-meta-plugin.ts
+  - packages/core/src/plugins/eco-factory-calls.ts
   - packages/core/src/build/app-build-manifest-runtime.ts
   - packages/core/src/build/contracts/build-manifest.ts
   - packages/core/src/build/runtime/build-request-policy.ts
   - packages/core/src/build/browser/jsx-ownership-plugins.ts
   - packages/core/src/build/rolldown/rolldown-plugin-bridge.ts
   - packages/core/src/build/rolldown/rolldown-adapter-helpers.ts
+  - packages/core/src/build/rolldown/one-ecopages-package-plugin.ts
   - packages/core/src/build/rolldown/stylesheet-module-plugin.ts
   - packages/core/src/build/rolldown/file-role-grammar-plugin.ts
   - packages/core/src/build/rolldown/ssr-script-entries-plugin.ts
@@ -76,7 +78,7 @@ export type EcoBuildPlugin = {
 
 Handlers must be registered before `setup` returns or its promise resolves; a later call throws. Rolldown reads hook filters when a plugin is registered, so the bridge closes registration before it hands its plugins to Rolldown. Rolldown tests `filter` and `exclude` itself, against ids with `/` separators, so `exclude: /\/node_modules\//` keeps installed packages out of a handler on every platform.
 
-`cacheKey` exists because a build request is identified by its plugins' names in order. A factory that captures an output-changing option, such as the MDX loader with its compiler options or the foreign JSX override with its import source, sets `cacheKey` so two builds that differ only in that option are not deduplicated into one. A `cacheKey` holds no absolute path: it also joins the dependency key of every script that declares the plugin, and a moved build must find those keys in its ledger, so a factory names a file relative to the app root.
+`cacheKey` exists because a build request is identified by its plugins' names in order. A factory that captures an output-changing option, such as the MDX loader with its compiler options or the foreign JSX override with its import source, sets `cacheKey` so two builds that differ only in that option are not deduplicated into one. A `cacheKey` holds no absolute path, so a moved project builds with the same identities. A dependency key never holds a plugin: a script names a bundle profile instead, and the build asks the profile's Integration for its plugins ([Asset processing](/dev/asset-processing#bundle-profiles)).
 
 The contract is the boundary between Integrations and bundler backends, so plugin authors stay free of Rolldown types (a transform `map` is `unknown`).
 
@@ -84,9 +86,9 @@ The contract is the boundary between Integrations and bundler backends, so plugi
 
 `IntegrationPlugin` and `Processor` both expose one method, `plugins(app): EcoBuildPlugin[]`, whose default returns `[]`. Config `loaders` are `EcoBuildPlugin`s passed directly in the app config.
 
-Core calls `plugins(app)` exactly once per app, from `sealAppBuildManifest()` during config finalization (`finalizeEcoPagesConfig()` creates the app runtime, which seals the manifest). It is the only plugin method finalization calls, so it must be a pure read: no I/O, no generation. State a plugin needs is created in `setup()` or lazily in the plugin's own callbacks. The content and image Processors do the latter: their plugins close over an `ensure...()` callback that prepares state on first use, because a build can run before `setup()` has.
+Core calls `plugins(app)` exactly once per app, from `sealAppBuildManifest()` during config finalization (`finalizeEcoPagesConfig()` attaches the build runtime, which seals the manifest). It is the only plugin method finalization calls, so it must be a pure read: no I/O, no generation. State a plugin needs is created in `setup()` or lazily in the plugin's own callbacks. The content and image Processors do the latter: their plugins close over an `ensure...()` callback that prepares state on first use, because a build can run before `setup()` has.
 
-The manifest is sealed before any Processor `setup()` runs, and a server started from a complete `dist/` calls `restoreProductionRuntime()` instead of `setup()`, so declaring plugins cannot depend on lifecycle state.
+The manifest is sealed before any Processor `setup()` runs, a build worker (the Lit static-render worker) calls `restoreBuildOutputs()` instead of `setup()`, and a server started from a complete `dist/` sets no Processor up, so declaring plugins cannot depend on lifecycle state.
 
 Real contributors:
 
@@ -112,7 +114,7 @@ The browser list is not plain registration order. It holds the plugins that also
 Position in the list is priority. The bridge keeps that order for the Rolldown plugins it creates, so Rolldown asks `onResolve` and `onLoad` handlers in list order and the first non-null result wins, and `transform` runs every matching handler in list order, each one on the previous output. `resolveBuildPluginOrder()` in `build/runtime/build-request-policy.ts` is the one place that decides that list for a request:
 
 1. Caller plugins that apply to the environment and whose name no app plugin has. A caller cannot replace an app plugin of the same name; it gets first refusal on resolves and loads instead.
-2. App plugins: the alias resolver, then the manifest list for the environment, then the JSX ownership plugins. Within the manifest, registration order is loaders, then Processors, then Integrations, each in config order. A browser request can drop app plugins it replaces by name with `excludeAppBuildPlugins`.
+2. App plugins: the alias resolver, which resolves the `paths` of the project's tsconfig (`tsconfig.json`, or the `--tsconfig-override` file of a Bun process, which Bun applies to every module), then the manifest list for the environment, then the JSX ownership plugins. Within the manifest, registration order is loaders, then Processors, then Integrations, each in config order. A browser request outside the app-wide build can drop app plugins it replaces by name with `excludeAppBuildPlugins`.
 3. Core transforms: component identity attribution (`eco-component-identity-attribution`), then any the request passes, such as the `import.meta` rewrite on development server requests. A contributed plugin with a core transform's name throws.
 
 Core transforms run last, so no contributed plugin runs after them. Caller plugins run first so per-request rewrites win over the general app loaders without being able to silently remove one.
@@ -165,7 +167,8 @@ Around the bridge, the adapter places native Rolldown plugins that are not part 
 flowchart LR
   X["Installed-package externalizer, with externalPackages"] --> F["File role grammar"]
   F --> G["Server-only guard, browser platform"]
-  G --> SM["Stylesheet module plugin"]
+  G --> OP["One Ecopages package root, app-wide browser build"]
+  OP --> SM["Stylesheet module plugin"]
   SM --> BR["Bridge plugins: ordered EcoBuildPlugins"]
   BR --> W["Worker entries, browser environment"]
   W --> SS["ssr script entries, server builds that ask for them"]
@@ -175,11 +178,11 @@ The file role grammar plugin fails a module whose name puts a role segment anywh
 
 ## Plugins in a merged build
 
-The app-wide browser build merges the entries of every Page, island and global script into as few builds as it can, so one plugin list serves many entries. `groupBuildEntriesByOptions()` in `assets/app-browser-client-build.ts` groups entries whose build-wide options match (`minify`, `treeshaking`, `define`, `excludeAppBuildPlugins`) and merges each group's `plugins` and `external` lists with a `Set`, which keeps one entry per plugin object, not per plugin name. An Integration that builds its plugin list per entry therefore has to hand back the same instance for plugins whose options do not depend on the entry; a fresh instance per entry registers its hooks once per entry and runs each transform that many times for every module. React keeps one foreign-JSX override, one foreign boundary and one MDX loader per `BundleService` (`bundling/bundle.ts`) for this reason ([React](/dev/react#client-graph-boundary)); its graph boundary instances share their options through the build's `entrypoints` and only the first registers a handler.
+The app-wide browser build uses one plugin list for every Page, island and global script. Its emitted file names determine the browser identity. [Build pipeline](/dev/build-pipeline#outputs-of-the-browser-build) It rejects entries that override `minify`, `treeshaking`, `define` or `excludeAppBuildPlugins`, merges all entries' `external` lists, and passes the plugins of every entry's bundle profile, which the owning Integration's `bundleProfiles` returns, deduplicating plugins by object identity. An Integration that builds its plugin list per entry therefore has to hand back the same instance for plugins whose options do not depend on the entry; a fresh instance per entry registers its hooks once per entry and runs each transform that many times for every module. React keeps one foreign-JSX override, one foreign boundary and one MDX loader per `BundleService` (`bundling/bundle.ts`), which `ReactPlugin.bundleProfiles` creates once per app runtime, for this reason ([React](/dev/react#client-graph-boundary)); its graph boundary instances share their options through the build's `entrypoints` and only the first registers a handler.
 
 ```mermaid
 flowchart TD
-  E1["Entry A: plugins [override, boundary, mdx]"] --> M["groupBuildEntriesByOptions"]
+  E1["Entry A: plugins [override, boundary, mdx]"] --> M["App-wide browser entries"]
   E2["Entry B: plugins [override, boundary, mdx]"] --> M
   M --> S["new Set over all entries' plugins: same instance once"]
   S --> B["One Rolldown build, each plugin's hooks registered once"]
@@ -201,6 +204,8 @@ Core types the default export of every CSS Module in `css-imports.d.ts` as `{ re
 
 One core module, `stylesheet-kinds.ts`, decides which files are stylesheets. A file is a stylesheet when it is `.css` or has an extension the registered stylesheet Processor declares in its `stylesheet` capability (`*.scss`, `.sass`, `*.{less,styl}`; the bare `*` names none). It is a CSS Module when it ends in `.module.css`, or in `.module.<ext>` for an extension declared by a `stylesheet` capability that sets `cssModules`; with the capabilities `{*.css, cssModules}` and `{*.scss}`, `card.module.scss` is a plain stylesheet. `serializeStylesheetModuleDeclarations` follows the same rule, so detection and the generated types agree. Core names no other extension, so an app with no stylesheet Processor handles plain `.css` only.
 
+The answer is a JSON description first (`describeStylesheetKinds()`: the extensions, the CSS Module extensions and `scopesCssModules`), and `stylesheetKindsFrom()` turns it into `StylesheetKinds`. The build records the description in `eco.serve.mjs`, and a production start, which sets up no Processor, answers from it (`recordedStylesheetKinds`), so `getStylesheetKinds()` agrees at build and at start. A sealed start replays the Page stylesheets the build packaged, and the one check it still makes, which unrecorded list of stylesheets it warns about, then classifies a `.module.scss` as the build did.
+
 These sites ask the module, so they cannot disagree:
 
 - Discovery and the component meta plugin: which side-effect imports are delivered as Page stylesheets, and which are CSS Modules, which are delivered when the Processor declares `cssModules` (`StylesheetKinds.scopesCssModules`) and fail the build otherwise. A package stylesheet is still a `.css` file that `resolvePackageStylesheetPath` resolves, and a package CSS Module is delivered by any import of it.
@@ -216,7 +221,7 @@ The stylesheet Processor is a transform with an optional invalidation hook; core
 
 - `transformStylesheet(css, file)` returns `{ css, dependencies }`. `dependencies` are the absolute paths of the other files the transform read, taken from the transform itself (PostCSS `dependency` messages, Lightning CSS `dependencies`), never from a scan of the source. `applyStylesheetProcessors` keeps the ones that are stylesheets, without the file itself: a Processor that scans content, such as Tailwind, reports every file it scanned too, and a content edit must not invalidate every Page and module that uses the stylesheet. The stylesheet module plugin declares them with `addWatchFile`, the file stylesheet processor adds them to the asset's `bundledSourceFilepaths`, and the development stylesheet service keeps the reverse map that rebuilds a stylesheet when one changes.
 - `invalidateStylesheets(files)` is called in development with the changed paths of a batch that are not stylesheets, and returns the stylesheets to rebuild or `'all'` for every entry stylesheet. It is where a Processor whose output depends on content, such as Tailwind, resets its state. Without it, a change to a file that is not a stylesheet rebuilds none.
-- One edit runs the Processor once. `applyStylesheetProcessors` reads through the app's `ProcessedStylesheetCache` (`runtime.processedStylesheets`), so the dev stylesheet service, the dev transform server, server builds, browser bundles and the asset pipeline share one output per stylesheet. The dev stylesheet service empties it at the start of each watcher batch and again after the invalidation hook, so any changed input, including content Tailwind scans and files only the Processor knows it read, is transformed again; a transform that started before an eviction stores nothing. Between batches an entry is reused only while the source and its reported dependencies hash the same. Outside development no source changes while the process runs. Concurrent misses share one transform, and a failure is not cached.
+- One edit runs the Processor once. `applyStylesheetProcessors` reads through the app's `ProcessedStylesheetCache` (`BuildRuntime.processedStylesheets`), so the dev stylesheet service, the dev transform server, server builds, browser bundles and the asset pipeline share one output per stylesheet. The dev stylesheet service empties it at the start of each watcher batch and again after the invalidation hook, so any changed input, including content Tailwind scans and files only the Processor knows it read, is transformed again; a transform that started before an eviction stores nothing. Between batches an entry is reused only while the source and its reported dependencies hash the same. Outside development no source changes while the process runs. Concurrent misses share one transform, and a failure is not cached.
 - Core persists, caches, queues and broadcasts in development (`DevelopmentStylesheetService`, see [PostCSS processor](/dev/postcss-processor#development-lifecycle)); with no stylesheet Processor, plain CSS passes through as written.
 
 ```mermaid
@@ -243,7 +248,7 @@ Ownership is by extension. `findIntegrationForFile()` returns the Integration wi
 
 - **Loaders** filter on the extensions they compile. The MDX loader's filter comes from its configured MDX extensions, so it never claims another Integration's files.
 - **JSX ownership plugins.** `getJsxOwnershipPlugins()` creates one `transform` per JSX-capable `(Integration, extension)` pair, longest extensions first. Each prepends that Integration's `@jsxImportSource` pragma to its files, unless the file already has one, and excludes longer extensions that end with its own, so the `.tsx` owner skips `.kita.tsx` files.
-- **Component identity attribution** looks up the owning Integration of each script module and attributes identity with that Integration's name and JSX runtime. It skips `node_modules` and leaves a module no Integration owns alone unless it is a plain module inside the app root or one discovery reached. [Pages, layouts and components](/dev/pages-layouts-components) covers discovery.
+- **Component identity attribution** looks up the owning Integration of each script module and attributes identity with that Integration's name and JSX runtime. A module an Integration owns is attributed wherever it lives, under `node_modules` too, so a view of an installed package gets its identity and JSX runtime as a linked one does; a module no Integration owns is left alone under `node_modules`, and elsewhere unless it is a plain module inside the app root or one discovery reached. The call it attributes is a non-computed `eco.<factory>(...)` member call on the identifier `eco` (`isEcoFactoryCallee`, shared with discovery and `isViewModule`), so comments or spaces between the parts still match and `eco[name](...)` never does; the text check before parsing looks for the identifier only (`mayCallEcoFactory`). The identity of the `eco.page(...)` call the module default-exports, directly or through a top-level `const`, gets `defaultPage: true` (`findDefaultPageCall`, the lookup `isViewModule` uses), which the route and declared-view checks read. [Pages, layouts and components](/dev/pages-layouts-components) covers discovery.
 - **Host-scoped overrides.** An Integration that bundles foreign files into its own client graph uses `getHostScopedJsxOwnershipPlugins()`, which compiles other Integrations' JSX extensions with the host's runtime. Its `scope` option narrows that per build: React's scope claims a foreign file only when a React entry reaches it, and fails the build when entries of both Integrations reach it. The override is a `transform`, not an `onLoad`, so it composes with an earlier loader such as React's client-graph boundary instead of replacing its output.
 
 A file bundled into another Integration's client graph must compile with the runtime that renders it, not the project default; deriving every filter from the owning Integration's extensions keeps it so.

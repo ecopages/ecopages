@@ -189,6 +189,9 @@ importers:
       '@ecopages/core':
         specifier: workspace:*
         version: link:../../../packages/core
+      '@ecopages/dev-toolbar':
+        specifier: workspace:*
+        version: link:../../../packages/dev-toolbar
       '@ecopages/kitajs':
         specifier: workspace:*
         version: link:../../../packages/integrations/kitajs
@@ -609,6 +612,19 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/ecopages
 
+  packages/__internals/installed-views:
+    dependencies:
+      '@ecopages/core':
+        specifier: workspace:*
+        version: link:../../core
+      react:
+        specifier: ^19.2.6
+        version: 19.2.8
+    devDependencies:
+      '@types/react':
+        specifier: ^19.2.14
+        version: 19.2.18
+
   packages/__internals/testing:
     dependencies:
       '@ecopages/core':
@@ -747,6 +763,9 @@ importers:
 
   packages/dev-toolbar:
     dependencies:
+      '@ecopages/core':
+        specifier: workspace:*
+        version: link:../core
       '@ecopages/jsx':
         specifier: ^0.15.0
         version: 0.15.0(@ecopages/signals@0.15.0)
@@ -756,10 +775,6 @@ importers:
       axe-core:
         specifier: ^4.10.3
         version: 4.13.0
-    devDependencies:
-      '@ecopages/core':
-        specifier: workspace:*
-        version: link:../core
 
   packages/ecopages:
     dependencies:
@@ -960,12 +975,9 @@ importers:
       unified:
         specifier: ^11.0.5
         version: 11.0.5
-      vfile:
-        specifier: ^6.0.3
-        version: 6.0.3
-      vfile-matter:
-        specifier: ^5.0.1
-        version: 5.0.1
+      yaml:
+        specifier: ^2.9.0
+        version: 2.9.0
     devDependencies:
       '@ecopages/core':
         specifier: workspace:*
@@ -1178,6 +1190,9 @@ importers:
       micromark-extension-gfm:
         specifier: ^3.0.0
         version: 3.0.0
+      sharp:
+        specifier: ^0.35.3
+        version: 0.35.4(@types/node@24.13.3)
       tiptap-markdown:
         specifier: ^0.9.0
         version: 0.9.0(@tiptap/core@3.34.0(@tiptap/pm@3.34.0))
@@ -1349,6 +1364,9 @@ importers:
       '@mdx-js/mdx':
         specifier: ^3.1.1
         version: 3.1.1(supports-color@7.2.0)
+      installed-views-fixture:
+        specifier: file:../../packages/__internals/installed-views
+        version: file:packages/__internals/installed-views
     devDependencies:
       '@ecopages/browser-router':
         specifier: workspace:*
@@ -6569,6 +6587,9 @@ packages:
 
   inline-style-parser@0.2.7:
     resolution: {integrity: sha512-Nb2ctOyNR8DqQoR0OwRG95uNWIC0C1lCgf5Naz5H6Ji72KZ8OcFZLz2P5sNgwlyoJ8Yif11oMuYs5pBQa86csA==}
+
+  installed-views-fixture@file:packages/__internals/installed-views:
+    resolution: {directory: packages/__internals/installed-views, type: directory}
 
   ip-address@10.7.2:
     resolution: {integrity: sha512-7H/2gFSIitxc0hG3nOI1glS8QLo/EHBFFLk8vEUjXY/xu0AdL8jZ9U1IzO2PUm0d2D/ofQcAifb0g6OBkt8U7w==}
@@ -12017,6 +12038,11 @@ snapshots:
   inherits@2.0.4: {}
 
   inline-style-parser@0.2.7: {}
+
+  installed-views-fixture@file:packages/__internals/installed-views:
+    dependencies:
+      '@ecopages/core': link:packages/core
+      react: 19.2.8
 
   ip-address@10.7.2: {}
 

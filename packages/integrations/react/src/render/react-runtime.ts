@@ -60,8 +60,15 @@ export type ReactRuntimeModules = {
 	reactDomServer: Pick<typeof import('react-dom/server'), 'renderToString'>;
 };
 
-export function resolveReactRuntimeModules(rootDir: string | undefined): ReactRuntimeModules {
-	const appPackageJsonPath = path.resolve(rootDir || path.cwd(), 'package.json');
+/**
+ * Loads React, `react-dom/static` and `react-dom/server` as a module in `resolveFrom` imports them, so the renderer
+ * shares the one React the app's modules import.
+ *
+ * @param resolveFrom - The folder of the server graph the app runs from, whose `node_modules` a standalone build
+ * fills, or the app root for an app run from source; the working directory when `undefined`.
+ */
+export function resolveReactRuntimeModules(resolveFrom: string | undefined): ReactRuntimeModules {
+	const appPackageJsonPath = path.resolve(resolveFrom || path.cwd(), 'package.json');
 
 	try {
 		const requireFromApp = createRequire(appPackageJsonPath);

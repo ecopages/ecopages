@@ -5,13 +5,14 @@ import { inspect } from 'node:util';
 import { describe, test, vi } from 'vitest';
 import { requireBuildQueue } from '../../../build/runtime/build-queue.ts';
 import { DEV_TRANSFORM_URL_PREFIX } from '../../../dev/transform-server/dev-transform-url.ts';
-import { requireAppRuntime } from '../../../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../../utils/app-runtime.ts';
 import { finalizeEcoPagesConfig } from '../../../config/assembly/finalize-config.ts';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import type { ClientBridgeEvent } from '../../../types/contracts.ts';
 import { createTempRoot, startHmrManager, writeSourceFile } from './hmr-manager.test-helpers.ts';
 import type { HmrManager } from './hmr-manager.ts';
 import { createBuildSuccess } from '../../../__fixtures__/build/build-result.ts';
+import { contentHash } from '../../../utils/content-hash.ts';
 
 const PAGE_SOURCE = 'export default function Page() { return null; }';
 
@@ -54,7 +55,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 		assert.equal('rewriteModuleImports' in manager, false);
 		assert.equal('getResolvedScriptOutput' in manager, false);
 		const url = await manager.resolveModuleUrl('boot-lib', path.join(rootDir, 'package.json'));
-		assert.match(url, /^\/assets\/vendors\/boot-lib\.[0-9a-f]+\.js$/u);
+		assert.match(url, /^\/assets\/vendors\/boot-lib\.[0-9a-f]+\.js\?g=[\w.]+$/u);
 		const importerUrl = await manager.registerEntrypoint(importer);
 		const served = await manager.tryHandleDevClientRequest(new Request(`http://localhost${importerUrl}`));
 		const code = (await served?.text()) ?? '';
@@ -100,8 +101,8 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 			manager.registerEntrypoint(entrypointPath),
 		]);
 
-		assert.equal(firstUrl, `${DEV_TRANSFORM_URL_PREFIX}/pages/react-lab.js`);
-		assert.equal(secondUrl, `${DEV_TRANSFORM_URL_PREFIX}/pages/react-lab.js`);
+		assert.equal(firstUrl, `${DEV_TRANSFORM_URL_PREFIX}/pages/react-lab.tsx`);
+		assert.equal(secondUrl, `${DEV_TRANSFORM_URL_PREFIX}/pages/react-lab.tsx`);
 	});
 
 	test('knows a Layout only from the layouts Pages referenced, wherever its file lives', async () => {
@@ -126,7 +127,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 
 		const outputUrl = await manager.registerEntrypoint(entrypointPath);
 
-		assert.equal(outputUrl, `${DEV_TRANSFORM_URL_PREFIX}/pages/react-content.js`);
+		assert.equal(outputUrl, `${DEV_TRANSFORM_URL_PREFIX}/pages/react-content.mdx`);
 		assert.equal(manager.getWatchedFiles().has(path.resolve(entrypointPath)), true);
 	});
 
@@ -139,8 +140,8 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 		const firstUrl = await manager.registerEntrypoint(firstEntrypoint);
 		const secondUrl = await manager.registerEntrypoint(secondEntrypoint);
 
-		assert.equal(firstUrl, `${DEV_TRANSFORM_URL_PREFIX}/pages/about.js`);
-		assert.equal(secondUrl, `${DEV_TRANSFORM_URL_PREFIX}/pages/index.js`);
+		assert.equal(firstUrl, `${DEV_TRANSFORM_URL_PREFIX}/pages/about.tsx`);
+		assert.equal(secondUrl, `${DEV_TRANSFORM_URL_PREFIX}/pages/index.tsx`);
 		assert.equal(manager.getWatchedFiles().size, 2);
 	});
 
@@ -152,7 +153,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 
 		const outputUrl = await manager.registerEntrypoint(entrypointPath);
 
-		assert.equal(outputUrl, `${DEV_TRANSFORM_URL_PREFIX}/pages/index.js`);
+		assert.equal(outputUrl, `${DEV_TRANSFORM_URL_PREFIX}/pages/index.tsx`);
 		assert.equal(handleFileChanges.mock.calls.length, 0);
 		assert.deepEqual(broadcasts, []);
 	});
@@ -170,9 +171,9 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 
 		const resolved = await manager.registerScriptEntrypoint(entrypointPath);
 
-		assert.equal(resolved.outputUrl, `${DEV_TRANSFORM_URL_PREFIX}/script.js`);
+		assert.equal(resolved.outputUrl, `${DEV_TRANSFORM_URL_PREFIX}/script.ts`);
 		assert.equal(resolved.outputPath, path.resolve(entrypointPath));
-		assert.deepEqual(buildCalls, [path.resolve(entrypointPath)]);
+		assert.deepEqual(buildCalls, [path.fromNative(fs.realpathSync(entrypointPath))]);
 	});
 
 	test('registering one script entrypoint does not rebuild previously watched script entrypoints', async () => {
@@ -193,11 +194,11 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 		assert.deepEqual(buildCalls, []);
 		assert.equal(
 			manager.getRegisteredEntrypoints().get(firstEntrypoint)?.outputUrl,
-			`${DEV_TRANSFORM_URL_PREFIX}/first.script.js`,
+			`${DEV_TRANSFORM_URL_PREFIX}/first.script.ts`,
 		);
 		assert.equal(
 			manager.getRegisteredEntrypoints().get(secondEntrypoint)?.outputUrl,
-			`${DEV_TRANSFORM_URL_PREFIX}/second.script.js`,
+			`${DEV_TRANSFORM_URL_PREFIX}/second.script.ts`,
 		);
 	});
 
@@ -210,7 +211,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 		const { manager } = await create(config);
 		await manager.registerEntrypoint(entrypointPath);
 		const dependencyGraph = manager.getDefaultContext().getEntrypointDependencyGraph();
-		runtime.buildInputIndex.register({ consumer: 'entrypoint', key: path.resolve(entrypointPath) }, [
+		runtime.build!.buildInputIndex.register({ consumer: 'entrypoint', key: path.resolve(entrypointPath) }, [
 			entrypointPath,
 			dependencyPath,
 		]);
@@ -231,13 +232,13 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 
 		const { manager } = await create(config);
 		const graph = manager.getDefaultContext().getEntrypointDependencyGraph();
-		runtime.buildInputIndex.register({ consumer: 'entrypoint', key: path.resolve(entrypointPath) }, [
+		runtime.build!.buildInputIndex.register({ consumer: 'entrypoint', key: path.resolve(entrypointPath) }, [
 			entrypointPath,
 			dependencyPath,
 		]);
 
 		assert.deepEqual(graph.getDependencyEntrypoints(dependencyPath), new Set([path.resolve(entrypointPath)]));
-		assert.deepEqual(runtime.buildInputIndex.resolveKeys('entrypoint', dependencyPath), [
+		assert.deepEqual(runtime.build!.buildInputIndex.resolveKeys('entrypoint', dependencyPath), [
 			path.resolve(entrypointPath),
 		]);
 	});
@@ -256,7 +257,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 
 		assert.equal(response?.status, 200);
 		assert.deepEqual(
-			requireAppRuntime(manager.appConfig).buildInputIndex.resolveKeys('entrypoint', dependencyPath),
+			requireBuildRuntime(manager.appConfig).buildInputIndex.resolveKeys('entrypoint', dependencyPath),
 			[path.resolve(entrypointPath)],
 		);
 	});
@@ -271,7 +272,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 
 		assert.equal(broadcasts.length, 1);
 		assert.equal(broadcasts[0]?.type, 'update');
-		assert.equal(broadcasts[0]?.path, `${DEV_TRANSFORM_URL_PREFIX}/pages/about.js`);
+		assert.equal(broadcasts[0]?.path, `${DEV_TRANSFORM_URL_PREFIX}/pages/about.tsx`);
 	});
 
 	test('leaves server modules of a registered entrypoint edit to the watcher batch', async () => {
@@ -292,7 +293,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 		assert.equal(importModule.mock.calls.length, 0);
 	});
 
-	test('registers script-change handlers on the session and clears runtime.hmr on stop', async () => {
+	test('registers script-change handlers on the session and clears runtime.build!.hmr on stop', async () => {
 		const rootDir = createTempRoot('ecopages-hmr-contract-script-handler-session');
 		const scriptPath = path.join(rootDir, 'src', 'counter.script.ts');
 		fs.mkdirSync(path.dirname(scriptPath), { recursive: true });
@@ -301,15 +302,15 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 		const handler = vi.fn();
 
 		const { manager: firstManager } = await create(config);
-		assert.equal(requireAppRuntime(config).hmr, firstManager);
+		assert.equal(requireBuildRuntime(config).hmr, firstManager);
 		firstManager.onScriptEntrypointChanged(handler);
 		await firstManager.registerScriptEntrypoint(scriptPath);
 
 		firstManager.stop();
-		assert.equal(requireAppRuntime(config).hmr, null);
+		assert.equal(requireBuildRuntime(config).hmr, null);
 
 		const { manager: secondManager } = await create(config);
-		assert.equal(requireAppRuntime(config).hmr, secondManager);
+		assert.equal(requireBuildRuntime(config).hmr, secondManager);
 		secondManager.onScriptEntrypointChanged(handler);
 		await secondManager.registerScriptEntrypoint(scriptPath);
 
@@ -333,7 +334,10 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 			)
 		).text();
 
-		assert.ok(html.includes(`<meta name="eco-vendor-graph" content="${manager.getVendorGraphVersion()}">`), html);
+		assert.ok(
+			html.includes(`<meta name="eco-browser-build" content="${manager.getBrowserBuildId()}" data-eco-dev>`),
+			html,
+		);
 	});
 
 	test("keeps a page's own import map the only one, so the page's bare imports still resolve", async () => {
@@ -363,9 +367,58 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 			return messages;
 		};
 
-		assert.deepEqual(sent('stale.0'), [{ type: 'reload' }]);
-		assert.deepEqual(sent(manager.getVendorGraphVersion()), []);
+		assert.deepEqual(sent('stale.0'), [{ type: 'reload', reason: 'outdated-build' }]);
+		assert.deepEqual(sent(manager.getBrowserBuildId()), []);
 		assert.deepEqual(sent(null), []);
+	});
+
+	test('reports an alternate core copy imported by a vendor through the dev build-error overlay', async () => {
+		const rootDir = createTempRoot('ecopages-hmr-contract-duplicate-core');
+		writeSourceFile(
+			rootDir,
+			'node_modules/alternate-core-user/package.json',
+			'{"name":"alternate-core-user","type":"module","exports":"./index.js"}',
+		);
+		const vendor = writeSourceFile(
+			rootDir,
+			'node_modules/alternate-core-user/index.js',
+			"export { copy } from '@ecopages/core/client';",
+		);
+		const alternate = 'node_modules/alternate-core-user/node_modules/@ecopages/core';
+		writeSourceFile(
+			rootDir,
+			`${alternate}/package.json`,
+			'{"name":"@ecopages/core","type":"module","exports":{"./client":"./client.js"}}',
+		);
+		const alternateClient = writeSourceFile(rootDir, `${alternate}/client.js`, 'export const copy = 2;');
+		const entrypoint = writeSourceFile(
+			rootDir,
+			'src/pages/probe.ts',
+			"export { copy } from 'alternate-core-user';",
+		);
+		const { manager, broadcasts } = await createAt(rootDir);
+		const url = await manager.registerEntrypoint(entrypoint);
+
+		const vendorName = `alternate-core-user.${contentHash(path.fromNative(fs.realpathSync(vendor)), 8)}.js`;
+		const vendorResponse = await manager.tryHandleDevClientRequest(
+			new Request(`http://localhost/assets/vendors/${vendorName}`),
+		);
+		assert.equal(vendorResponse?.status, 500);
+		const vendorMessage = await vendorResponse.text();
+		assert.ok(broadcasts.some((event) => event.type === 'error' && event.message === vendorMessage));
+
+		const response = await manager.tryHandleDevClientRequest(new Request(`http://localhost${url}`));
+
+		assert.equal(response?.status, 500);
+		const message = await response.text();
+		assert.ok(message.includes(path.dirname(path.fromNative(fs.realpathSync(alternateClient)))), message);
+		assert.ok(
+			message.includes(
+				path.resolve(path.dirname(path.fromFileUrl(import.meta.resolve('@ecopages/core/client'))), '..'),
+			),
+			message,
+		);
+		assert.ok(broadcasts.some((event) => event.type === 'error' && event.message === message));
 	});
 
 	describe('when the Dev Toolbar runtime fails', () => {
@@ -394,7 +447,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 				'{"name":"broken-dev-toolbar","type":"module","exports":"./src/bootstrap.js"}',
 				'utf8',
 			);
-			fs.writeFileSync(path.join(packageDir, 'src', 'bootstrap.js'), "import './does-not-exist.js';", 'utf8');
+			fs.writeFileSync(path.join(packageDir, 'src', 'bootstrap.js'), 'export const broken = ;', 'utf8');
 			const config = await finalizeEcoPagesConfig({ rootDir, devToolbar: { package: 'broken-dev-toolbar' } });
 			const { manager } = await create(config);
 			manager.setEnabled(true);
@@ -404,7 +457,117 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 
 			assert.equal(manager.isEnabled(), true);
 			assert.match(errorSpy.mock.calls.flat().join(' '), /Could not bundle the Dev Toolbar/);
-			assert.match(inspect(errorSpy.mock.calls.flat(), { depth: 5 }), /does-not-exist/);
+			const logged = inspect(errorSpy.mock.calls.flat(), { depth: 5 });
+			assert.match(logged, /\[dev-transform\].*broken-dev-toolbar/);
+			assert.match(logged, /bootstrap\.js/);
+			const html = await manager.injectDevClientRuntimes(new Response('<html><head></head></html>'));
+			const body = await html.text();
+			assert.match(body, /<script type="module" src="\/assets\/vendors\/[^"]*hmr-runtime\./);
+			assert.equal(body.match(/<script type="module" /gu)?.length, 1);
+		});
+
+		test('names the current vendor graph version on every dev module URL of a page, whatever version its render wrote', async () => {
+			const rootDir = createTempRoot('ecopages-hmr-contract-stamp-page');
+			fs.writeFileSync(path.join(rootDir, 'package.json'), '{"name":"app","type":"module"}');
+			const { manager } = await create(await finalizeEcoPagesConfig({ rootDir }));
+			manager.setEnabled(true);
+			assert.equal(await manager.ensureRuntimeReady(), true);
+
+			const html = await (
+				await manager.injectDevClientRuntimes(
+					new Response(
+						'<html><head></head><script src="/assets/__eco_dev__/a.js?v=abc&g=stale.0"></script></html>',
+					),
+				)
+			).text();
+
+			assert.ok(html.includes(`/assets/__eco_dev__/a.js?v=abc&g=${manager.getBrowserBuildId()}"`), html);
+			assert.ok(!html.includes('stale.0'), html);
+		});
+
+		test('injects the toolbar at its new URL after an install moves its entry', async () => {
+			const rootDir = createTempRoot('ecopages-hmr-contract-toolbar-moved');
+			fs.writeFileSync(path.join(rootDir, 'package.json'), '{"name":"app","type":"module"}');
+			const toolbar = path.join(rootDir, 'node_modules', 'toolbar-fixture');
+			fs.mkdirSync(toolbar, { recursive: true });
+			const writeToolbar = (entry: string) => {
+				fs.writeFileSync(
+					path.join(toolbar, 'package.json'),
+					JSON.stringify({ name: 'toolbar-fixture', version: '1.0.0', type: 'module', exports: entry }),
+				);
+				fs.writeFileSync(path.join(toolbar, entry), 'export const toolbar = true;');
+			};
+			writeToolbar('./index.js');
+			const config = await finalizeEcoPagesConfig({ rootDir, devToolbar: { package: 'toolbar-fixture' } });
+			const { manager } = await create(config);
+			manager.setEnabled(true);
+			assert.equal(await manager.ensureRuntimeReady(), true);
+			const page = async () =>
+				await (await manager.injectDevClientRuntimes(new Response('<html><head></head></html>'))).text();
+			const before = /src="([^"]*toolbar-fixture[^"]*)"/.exec(await page())?.[1];
+			assert.ok(before);
+
+			writeToolbar('./moved.js');
+			manager.invalidateCompiledModules();
+
+			const after = /src="([^"]*toolbar-fixture[^"]*)"/.exec(await page())?.[1];
+			assert.ok(after);
+			assert.notEqual(new URL(after, 'http://localhost').pathname, new URL(before, 'http://localhost').pathname);
+			const persisted = path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json');
+			if (fs.existsSync(persisted)) assert.doesNotMatch(fs.readFileSync(persisted, 'utf8'), /toolbar-fixture/u);
+		});
+
+		test('drops a toolbar that fails after it built, without a build error on any page', async () => {
+			const rootDir = createTempRoot('ecopages-hmr-contract-toolbar-late-failure');
+			fs.writeFileSync(path.join(rootDir, 'package.json'), '{"name":"app","type":"module"}');
+			const name = '@ecopages/nested-radiant';
+			const modules = path.join(rootDir, 'node_modules');
+			const packages: Array<[string, string, string]> = [
+				[path.join(modules, name), name, 'export const copy = 1;'],
+				[path.join(modules, 'toolbar-fixture', 'node_modules', name), name, 'export const copy = 2;'],
+				[path.join(modules, 'toolbar-fixture'), 'toolbar-fixture', `export { copy } from '${name}';`],
+				[path.join(modules, 'app-entry'), 'app-entry', `export { copy } from '${name}';`],
+			];
+			for (const [dir, packageName, source] of packages) {
+				fs.mkdirSync(dir, { recursive: true });
+				fs.writeFileSync(
+					path.join(dir, 'package.json'),
+					JSON.stringify({ name: packageName, version: '1.0.0', type: 'module', exports: './index.js' }),
+				);
+				fs.writeFileSync(path.join(dir, 'index.js'), source);
+			}
+			const importer = writeSourceFile(rootDir, 'src/components/app.ts', "export { copy } from 'app-entry';");
+			const config = await finalizeEcoPagesConfig({ rootDir, devToolbar: { package: 'toolbar-fixture' } });
+			const { manager, broadcasts } = await create(config);
+			manager.setEnabled(true);
+			assert.equal(await manager.ensureRuntimeReady(), true);
+			const page = () => manager.injectDevClientRuntimes(new Response('<html><head></head></html>'));
+			const toolbarUrl = /src="([^"]*toolbar-fixture[^"]*)"/.exec(await (await page()).text())?.[1];
+			assert.ok(toolbarUrl);
+
+			const appUrl = await manager.resolveModuleUrl('app-entry', importer);
+
+			const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+			const body = await (await page()).text();
+			assert.doesNotMatch(body, /toolbar-fixture/);
+			assert.match(body, /hmr-runtime\./);
+			await page();
+			assert.equal(errorSpy.mock.calls.filter((call) => /Dev Toolbar/.test(call.join(' '))).length, 1);
+			const served = await manager.tryHandleDevClientRequest(new Request(`http://localhost${appUrl}`));
+			assert.equal(served?.status, 200);
+			const stale = await manager.tryHandleDevClientRequest(
+				new Request(`http://localhost${toolbarUrl.split('?')[0]}`),
+			);
+			assert.equal(stale?.status, 500);
+			const outdated = await manager.tryHandleDevClientRequest(new Request(`http://localhost${toolbarUrl}`));
+			assert.equal(outdated?.status, 409);
+			const sent: string[] = [];
+			manager.greetClient({ send: (payload) => sent.push(payload) }, null);
+			assert.deepEqual(sent, []);
+			assert.deepEqual(
+				broadcasts.filter((event) => event.type === 'error'),
+				[],
+			);
 		});
 	});
 });

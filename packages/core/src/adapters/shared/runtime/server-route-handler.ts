@@ -178,7 +178,7 @@ export class ServerRouteHandler {
 				return error.toResponse();
 			}
 			if (error instanceof Error) {
-				this.router.appConfig?.appRuntime?.hmr?.broadcast({ type: 'error', message: error.message });
+				this.router.appConfig?.appRuntime?.build?.hmr?.broadcast({ type: 'error', message: error.message });
 				appLogger.error('Error handling no match:', error);
 			}
 			return await this.fileSystemResponseMatcher.renderServerError(pathname, error);

@@ -137,6 +137,11 @@ export function createRecordingFileSystem(inner: FileSystem): RecordingFileSyste
 			recordString(recorded, destination);
 			inner.copyFile(source, destination);
 		},
+		cloneFile: (source, destination) => {
+			recordString(recorded, source);
+			recordString(recorded, destination);
+			inner.cloneFile(source, destination);
+		},
 		copyFileAsync: (source, destination) => {
 			recordString(recorded, source);
 			recordString(recorded, destination);

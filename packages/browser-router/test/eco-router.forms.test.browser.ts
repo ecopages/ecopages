@@ -260,11 +260,11 @@ describe('EcoRouter form submission', () => {
 		it('hands the submission to the active runtime instead of dropping it', async () => {
 			const navigateSpy = vi.fn(async () => true);
 			fixtures.router = createRouter();
-			const unregister = getEcoNavigationRuntime(window).register({
+			const unregister = getEcoNavigationRuntime().register({
 				owner: 'react-router',
 				navigate: navigateSpy,
 			});
-			getEcoNavigationRuntime(window).claimOwnership('react-router');
+			getEcoNavigationRuntime().claimOwnership('react-router');
 			const pushStateSpy = spyPushState();
 			const form = createForm({ action: '/search', method: 'get' });
 

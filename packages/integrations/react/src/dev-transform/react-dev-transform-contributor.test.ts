@@ -50,6 +50,7 @@ describe('ReactDevTransformContributor', () => {
 				'react/jsx-runtime',
 				'react-dom/client',
 				'@ecopages/react/page-bootstrap',
+				'@ecopages/react/page-runtime',
 				'@ecopages/react/island-bootstrap',
 			]),
 		);

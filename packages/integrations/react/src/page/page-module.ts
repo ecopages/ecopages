@@ -14,7 +14,7 @@ import {
 	getComponentOwner,
 	type EcoComponentConfig,
 } from '@ecopages/core';
-import { contentHash } from '@ecopages/core/build';
+import { contentHash } from '@ecopages/core/integration';
 
 /**
  * Configuration for the PageModuleService.

@@ -84,9 +84,9 @@ Loading the router script is the opt-in point for browser-router-managed navigat
 
 ## Router singleton
 
-`createRouter()` returns a single active router per browser tab. The first call creates, starts, and stores the instance on `window.__ecopages_browser_router__`. Later calls return that same instance and ignore new options.
+`createRouter()` starts one active router per document. Later calls return the same instance and ignore new options.
 
-Call `router.stop()` before replacing the router script in long-lived sessions (for example after `data-eco-rerun` layout reloads) if you need a fresh instance with different options.
+Call `router.stop()` before creating a fresh instance with different options.
 
 ## Configuration
 

@@ -3,7 +3,6 @@ import { getComponentOwner } from '../eco/component-identity.ts';
 import { assertNoRouteProps, isDynamicPage } from '../eco/page-data-hooks.ts';
 import { ensureIntegrationRuntimeReady } from '../build/app-build-manifest-runtime.ts';
 import type { EcoFunctionComponent, EcoPageComponent } from '../types/contracts.ts';
-import { assertViewDeclaredIn } from './page-declaration.ts';
 import type { ExplicitViewRenderer, ExplicitViewRendererResolver } from './route-renderer.ts';
 
 type ExplicitStaticRenderPreparationResult = {
@@ -50,15 +49,12 @@ export function assertViewRendersWithoutRequest(routePath: string, view: EcoPage
 export function resolveExplicitViewRenderer(input: {
 	routePath: string;
 	view: EcoPageComponent<any>;
-	/** Source file the view was loaded from and the app root, when known; the view must declare its Page there. */
-	declaredIn?: { file: string; rootDir: string };
 	routeRendererFactory: ExplicitViewRendererResolver;
 	errors: {
 		missingIntegration(routePath: string): string;
 		noRendererForIntegration(integrationName: string): string;
 	};
 }): { renderer: ExplicitViewRenderer; view: EcoFunctionComponent<Record<string, unknown>, any> } {
-	if (input.declaredIn) assertViewDeclaredIn(input.declaredIn.file, input.view, input.declaredIn.rootDir);
 	assertViewRendersWithoutRequest(input.routePath, input.view);
 	const integrationName = getComponentOwner(input.view);
 	if (!integrationName) {
@@ -117,8 +113,6 @@ async function readViewPropsWithoutRequest(input: {
 export async function prepareExplicitStaticRender(input: {
 	routePath: string;
 	view: EcoPageComponent<any>;
-	/** Source file the view was loaded from, when known. */
-	viewFile?: string;
 	params: Record<string, string | string[]>;
 	appConfig: EcoPagesAppConfig;
 	runtimeOrigin: string;
@@ -137,7 +131,6 @@ export async function prepareExplicitStaticRender(input: {
 	}
 	const { renderer, view } = resolveExplicitViewRenderer({
 		...input,
-		declaredIn: input.viewFile ? { file: input.viewFile, rootDir: input.appConfig.rootDir } : undefined,
 	});
 
 	const props = await readViewPropsWithoutRequest(input);

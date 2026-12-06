@@ -45,21 +45,6 @@ describe('an inline script', () => {
 		expect(requireAppRuntime(config).processedAssets.serialize().entries).toEqual([]);
 	});
 
-	it('is served by a sealed ledger without a record', async () => {
-		vi.stubEnv('NODE_ENV', 'production');
-		const { config, service } = await createService();
-		requireAppRuntime(config).processedAssets.seal();
-
-		const assets = await service.processDependencies(
-			[AssetFactory.createInlineScript({ content: 'run()', attributes: { id: 'theme-init' } })],
-			undefined,
-		);
-
-		expect(assets).toEqual([
-			expect.objectContaining({ content: 'run()', inline: true, attributes: { id: 'theme-init' } }),
-		]);
-	});
-
 	it('keeps declaration order', async () => {
 		const { service } = await createService();
 		const first = AssetFactory.createInlineScript({ content: 'first()' });

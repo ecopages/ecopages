@@ -108,9 +108,16 @@ export function namesGraphConfig(named: string, graph: ServerGraph): boolean {
  * Records `named`, a path {@link namesGraphConfig} accepted for the app the CLI prepared, when the graph does not
  * record it, so the deploy manifest lists it and a start accepts it as written
  * (`BuildRuntime.acceptedConfigSpellings`).
+ *
+ * @remarks
+ * The manifest lists each path relative to the graph. A path with no relative form, on another Windows drive than the
+ * graph, is not recorded, so `dist/` holds no absolute path of the build machine and a start rejects it as it rejects
+ * any path the build did not record.
  */
 export function recordConfigSpelling(appConfig: EcoPagesAppConfig, named: string, graph: ServerGraph): void {
 	const resolved = path.resolve(graph.cwd, named);
 	if (!graph.sourceConfig || [graph.sourceConfig, ...(graph.sourceConfigAliases ?? [])].includes(resolved)) return;
-	requireBuildRuntime(appConfig).acceptedConfigSpellings.add(path.relative(graph.dir, resolved));
+	const spelling = path.relative(graph.dir, resolved);
+	if (path.isAbsolute(spelling)) return;
+	requireBuildRuntime(appConfig).acceptedConfigSpellings.add(spelling);
 }

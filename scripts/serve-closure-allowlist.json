@@ -90,26 +90,6 @@
 		"issue": "#1351"
 	},
 	{
-		"from": "packages/core/src/integration.ts",
-		"to": "packages/core/src/dev/transform-server/index.ts",
-		"issue": "#1351"
-	},
-	{
-		"from": "packages/core/src/integration.ts",
-		"to": "packages/core/src/hmr/hmr-entrypoint-output.ts",
-		"issue": "#1351"
-	},
-	{
-		"from": "packages/core/src/integration.ts",
-		"to": "packages/core/src/hmr/hmr-registered-entrypoints-context.ts",
-		"issue": "#1351"
-	},
-	{
-		"from": "packages/core/src/integration.ts",
-		"to": "packages/core/src/hmr/hmr-strategy.ts",
-		"issue": "#1351"
-	},
-	{
 		"from": "packages/core/src/plugins/eco-component-meta-plugin.ts",
 		"to": "magic-string",
 		"issue": "#1352"
@@ -123,36 +103,6 @@
 		"from": "packages/core/src/plugins/tsconfig-import-resolver.ts",
 		"to": "oxc-resolver",
 		"issue": "#1351"
-	},
-	{
-		"from": "packages/integrations/mdx/src/core/mdx-loader-plugin.ts",
-		"to": "@mdx-js/mdx",
-		"issue": "#1352"
-	},
-	{
-		"from": "packages/integrations/mdx/src/core/mdx-loader-plugin.ts",
-		"to": "source-map",
-		"issue": "#1352"
-	},
-	{
-		"from": "packages/integrations/mdx/src/core/mdx-loader-plugin.ts",
-		"to": "vfile",
-		"issue": "#1352"
-	},
-	{
-		"from": "packages/integrations/react/src/client-graph/foreign-jsx-reach.ts",
-		"to": "@mdx-js/mdx",
-		"issue": "#1352"
-	},
-	{
-		"from": "packages/integrations/react/src/hmr/react-refresh.ts",
-		"to": "magic-string",
-		"issue": "#1352"
-	},
-	{
-		"from": "packages/integrations/react/src/hmr/react-refresh.ts",
-		"to": "rolldown",
-		"issue": "#1352"
 	},
 	{
 		"from": "packages/processors/content-processor/src/content-scanner.ts",

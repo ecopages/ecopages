@@ -31,7 +31,7 @@ import {
 	type PageClientPlan,
 } from '@ecopages/core/integration';
 import type { ProcessedAsset } from '@ecopages/core/integration';
-import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/client';
+import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/integration';
 import {
 	ensurePageConfigLayouts,
 	moveMdxMetadataOntoPage,

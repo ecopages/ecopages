@@ -62,43 +62,87 @@ export function mergeIntegrationOptions<TDefaults, TOverrides>(
 	return deepMerge(defaults, overrides);
 }
 
+/** Builds an Integration's renderer from the options core gives every renderer. */
+export type IntegrationRendererFactory<C = EcoPagesElement> = (base: IntegrationRendererBase) => IntegrationRenderer<C>;
+
 /**
- * Base configuration shared by all integration plugins.
+ * The half of an Integration that renders its Pages: what a production start needs, and all of it.
  *
  * @remarks
- * Integrations declare their file ownership and
- * any global assets or build-time contributions here. Runtime-only side effects
- * belong in `setup()` rather than the constructor.
+ * An Integration's `./serve` entry builds one with `createServeIntegration(options)`, and its build Integration
+ * ({@link IntegrationPlugin}) composes the same object, so dev, build and start render through one code path. Its
+ * module reaches no bundler, compiler or dev code. Global assets are data: a script names a bundle profile, never
+ * plugin objects.
  */
-export interface IntegrationPluginConfig {
-	/**
-	 * The name of the integration plugin.
-	 */
+export interface ServeIntegration<C = EcoPagesElement> {
 	name: string;
-	/**
-	 * The extensions that this plugin supports (e.g., ['.kita.js', '.kita.tsx']).
-	 */
+	/** The file extensions whose Pages this Integration renders, such as `['.kita.tsx']`. */
 	extensions: string[];
+	renderer: IntegrationRendererFactory<C>;
 	/**
-	 * The dependencies that this plugin requires on a global level.
-	 * These dependencies will be resolved during the setup process and injected into the global scope of the application.
-	 * They are not specific to any particular page or component.
+	 * Server DOM installer this Integration contributes, if any.
+	 *
+	 * @remarks
+	 * Core runs every configured `complete` installer, then every `repair`, before Integration `setup()` continues.
+	 * Config order does not change the result.
 	 */
-	integrationDependencies?: AssetDefinition[];
+	serverDom?: ServerDomInstaller;
+	/**
+	 * Which `ssr: true` Component scripts this Integration's custom-element preloader evaluates.
+	 *
+	 * @remarks
+	 * Core assigns each `ssr: true` script to exactly one preloader: the preloading Integration that owns the
+	 * declaring Component, else the first `'own-and-foreign'` Integration in config order. Omit it when the renderer
+	 * builds no custom-element preloader.
+	 */
+	ssrScriptPreload?: SsrScriptPreload;
+	/** Whether core may collapse this Integration's eligible Page assets into page-owned bundles. */
+	bundlesPageDependencies: boolean;
+	/**
+	 * Whether this Integration's Pages can receive Params from `[param]` and `[...param]` filenames.
+	 *
+	 * @remarks
+	 * With `false`, route discovery rejects those filenames instead of failing at render.
+	 */
+	acceptsParams: boolean;
+	/** Global assets added to every Page this Integration takes part in. */
+	integrationDependencies: AssetDefinition[];
+	/** Runs after core's own Integration setup, once per app runtime activation. */
+	setup?(context: IntegrationRuntimeContext): Promise<void> | void;
+	/** Releases what {@link setup} started, when the app stops or restarts. */
+	teardown?(): Promise<void> | void;
+}
+
+/**
+ * Names the module that builds an Integration's serve half, and the options it is called with.
+ *
+ * @remarks
+ * `module` is a package specifier whose `createServeIntegration(options)` returns the {@link ServeIntegration}.
+ * `options` must be JSON-serializable, so a production start can build the same serve half without the build half.
+ */
+export interface ServeIntegrationDescriptor {
+	module: string;
+	options: unknown;
+}
+
+/**
+ * What a build Integration is made of.
+ *
+ * @remarks
+ * `serveIntegration` must be what `serve.module`'s `createServeIntegration(serve.options)` returns.
+ */
+export interface IntegrationPluginConfig<C = EcoPagesElement> {
+	serve: ServeIntegrationDescriptor;
+	serveIntegration: ServeIntegration<C>;
 	/**
 	 * JSX import source owned by this integration.
 	 *
 	 * @remarks
-	 * This is primarily used by mixed-JSX flows where host-owned browser bundles
-	 * need to preserve the correct JSX runtime for files claimed by the
-	 * integration.
+	 * Mixed-JSX flows read it so that host-owned browser bundles keep the JSX runtime of the files this Integration
+	 * claims.
 	 */
 	jsxImportSource?: string;
 }
-
-type RendererClass<C> = new (
-	options: IntegrationRendererOptions & { resolvedIntegrationDependencies: ProcessedAsset[] },
-) => IntegrationRenderer<C>;
 
 export interface IntegrationRuntimeContext {
 	appConfig: EcoPagesAppConfig;
@@ -110,57 +154,31 @@ export type IntegrationRendererBase = IntegrationRendererOptions & {
 };
 
 /**
- * Base class for framework integrations.
+ * The build half of an Integration: what dev and build add to its {@link ServeIntegration}.
  *
  * @remarks
- * An integration owns three main concerns:
- * - which file extensions it claims
- * - which renderer class turns those files into HTML
- * - which build-time or runtime contributions must be registered for that framework
+ * An Integration has two entries. Its `./serve` entry exports `createServeIntegration(options)`, and its main entry
+ * exports this build Integration, which declares that module and its JSON options in {@link serve} and composes the
+ * serve half it returns. Name, extensions, renderer and global assets all come from the serve half, so dev, build
+ * and start render through one code path. This class adds the build side: build plugins, bundle profiles, HMR, dev
+ * transform contributors and static export.
  *
- * Core owns lifecycle ordering. Integrations declare contributions through the
- * hooks on this class, while config finalization and app startup decide when
- * those hooks run. `plugins` declares environment-selected build hooks. For page-browser and
- * document shaping, integrations should prefer the contribution contracts
- * re-exported from this module:
- * `PageBrowserGraphContribution` / `PageBrowserGraphContributionContext` and
- * `HtmlDocumentContribution` / `HtmlDocumentContributionContext`.
+ * Core owns lifecycle ordering. Integrations declare contributions through the hooks on this class, while config
+ * finalization and app startup decide when those hooks run. For page-browser and document shaping, renderers use
+ * `PageBrowserGraphContribution` / `PageBrowserGraphContributionContext` and `HtmlDocumentContribution` /
+ * `HtmlDocumentContributionContext`.
  */
 export abstract class IntegrationPlugin<C = EcoPagesElement> {
 	readonly name: string;
 	readonly extensions: string[];
-	abstract renderer: RendererClass<C>;
 	readonly jsxImportSource?: string;
-
-	/**
-	 * Whether this Integration's Pages can receive Params from `[param]` and `[...param]`
-	 * filenames.
-	 *
-	 * @remarks
-	 * An Integration whose Pages cannot declare `paths` or read params overrides it with
-	 * `false`, and route discovery then rejects those filenames instead of failing at render.
-	 * It describes the Integration, so it is a class member rather than a user option.
-	 */
-	readonly acceptsParams: boolean = true;
-	/** Whether core may collapse this Integration's eligible Page assets into page-owned bundles. */
-	readonly bundlesPageDependencies: boolean = false;
-	/**
-	 * Server DOM installer this Integration contributes, if any.
-	 *
-	 * @remarks
-	 * Core runs every configured `complete` installer, then every `repair`, before
-	 * Integration `setup()` continues. Config order does not change the result.
-	 * Omit this when the Integration does not install DOM globals.
-	 */
+	/** The module and JSON options that build this Integration's serve half. */
+	readonly serve: ServeIntegrationDescriptor;
+	/** The serve half this Integration composes. */
+	readonly serveIntegration: ServeIntegration<C>;
+	readonly acceptsParams: boolean;
+	readonly bundlesPageDependencies: boolean;
 	readonly serverDom?: ServerDomInstaller;
-	/**
-	 * Which `ssr: true` Component scripts this Integration's custom-element preloader evaluates.
-	 *
-	 * @remarks
-	 * Core assigns each `ssr: true` script to exactly one preloader: the preloading Integration that owns the
-	 * declaring Component, else the first `'own-and-foreign'` Integration in config order. Omit this when the
-	 * Integration has no custom-element preloader: a preloader whose Integration omits it is assigned no script.
-	 */
 	readonly ssrScriptPreload?: SsrScriptPreload;
 
 	protected integrationDependencies: AssetDefinition[];
@@ -200,16 +218,23 @@ export abstract class IntegrationPlugin<C = EcoPagesElement> {
 	}
 
 	/**
-	 * Creates the integration with static declaration-only configuration.
+	 * Composes the serve half with the build half.
 	 *
 	 * @remarks
 	 * Constructors are expected to stay side-effect free. Build plugins belong in
 	 * `plugins(app)` and runtime setup belongs in `setup()`.
 	 */
-	constructor(config: IntegrationPluginConfig) {
-		this.name = config.name;
-		this.extensions = config.extensions;
-		this.integrationDependencies = config.integrationDependencies || [];
+	constructor(config: IntegrationPluginConfig<C>) {
+		const { serveIntegration } = config;
+		this.serve = config.serve;
+		this.serveIntegration = serveIntegration;
+		this.name = serveIntegration.name;
+		this.extensions = serveIntegration.extensions;
+		this.acceptsParams = serveIntegration.acceptsParams;
+		this.bundlesPageDependencies = serveIntegration.bundlesPageDependencies;
+		this.serverDom = serveIntegration.serverDom;
+		this.ssrScriptPreload = serveIntegration.ssrScriptPreload;
+		this.integrationDependencies = serveIntegration.integrationDependencies;
 		this.jsxImportSource = config.jsxImportSource;
 	}
 
@@ -298,13 +323,13 @@ export abstract class IntegrationPlugin<C = EcoPagesElement> {
 	}
 
 	/**
-	 * Creates a renderer with the common options from runtime setup.
+	 * Creates the serve half's renderer with the common options from runtime setup.
 	 *
 	 * @remarks
-	 * Core calls this once per Integration runtime. Override it to add framework-specific renderer options.
+	 * Core calls this once per Integration runtime.
 	 */
 	createRenderer(base: IntegrationRendererBase): IntegrationRenderer<C> {
-		const renderer = new this.renderer(base);
+		const renderer = this.serveIntegration.renderer(base);
 		renderer.name ||= this.name;
 		return renderer;
 	}
@@ -366,6 +391,7 @@ export abstract class IntegrationPlugin<C = EcoPagesElement> {
 		this.assetResolver = context.runtime.processedAssets.isSealed
 			? new LedgerAssetResolver(context.appConfig)
 			: requireBuildRuntime(context.appConfig).createAssetProcessingService();
+		await this.serveIntegration.setup?.(context);
 	}
 
 	/**
@@ -386,7 +412,9 @@ export abstract class IntegrationPlugin<C = EcoPagesElement> {
 	 * state so the next runtime activation runs `setup()` again.
 	 * Most integrations do not need custom teardown. Override this only for
 	 * explicit cleanup such as watchers, compiler handles, or runtime registries
-	 * that outlive individual requests.
+	 * that outlive individual requests. The base releases the serve half's {@link ServeIntegration.teardown}.
 	 */
-	async teardown(): Promise<void> {}
+	async teardown(): Promise<void> {
+		await this.serveIntegration.teardown?.();
+	}
 }

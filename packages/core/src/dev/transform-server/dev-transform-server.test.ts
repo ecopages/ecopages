@@ -16,7 +16,7 @@ import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import { BuildInputDependencyIndex } from '../../build/cache/build-input-dependency-index.ts';
 import { Processor } from '../../plugins/processor.ts';
 import { ScopingProcessor } from '../../__fixtures__/stylesheets/scoping-processor.ts';
-import { defineIntegration } from '../../plugins/define-integration.ts';
+import { testIntegration } from '../../__fixtures__/test-integration.ts';
 import type { IntegrationPlugin } from '../../plugins/integration-plugin.ts';
 import { StringMarkupRenderer } from '../../route-renderer/orchestration/string-markup-renderer.ts';
 import type { DevTransformBundleContributor } from './types.ts';
@@ -1331,12 +1331,13 @@ describe('DevTransformServer', () => {
 			path.join(rootDir, 'tsconfig.json'),
 			JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '@leak/*': ['.git/*'] } } }),
 		);
-		const kitaLike = defineIntegration({
-			name: 'kita-like',
-			extensions: ['.kita.tsx'],
-			jsxImportSource: 'kita-lib',
-			renderer: KitaLikeRenderer,
-		});
+		const kitaLike = () =>
+			testIntegration({
+				name: 'kita-like',
+				extensions: ['.kita.tsx'],
+				jsxImportSource: 'kita-lib',
+				renderer: KitaLikeRenderer,
+			});
 		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [kitaLike()] });
 		const card = path.join(config.absolutePaths.srcDir, 'card.kita.tsx');
 		fileSystem.write(
@@ -2484,12 +2485,13 @@ describe('DevTransformServer', () => {
 				"import { badge } from './badge.kita.tsx';\nexport const widget = () => badge;\n",
 			);
 			const badge = writeSource(rootDir, 'src/badge.kita.tsx', 'export const badge = <span />;\n');
-			const kitaLike = defineIntegration({
-				name: 'kita-like',
-				extensions: ['.kita.tsx'],
-				jsxImportSource: 'kita-lib',
-				renderer: KitaLikeRenderer,
-			});
+			const kitaLike = () =>
+				testIntegration({
+					name: 'kita-like',
+					extensions: ['.kita.tsx'],
+					jsxImportSource: 'kita-lib',
+					renderer: KitaLikeRenderer,
+				});
 
 			const served = await serveAfterWarmup(rootDir, [script], badge, { integrations: [kitaLike()] });
 

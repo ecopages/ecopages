@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { BundleProfile, EcoBuildPlugin, IntegrationRuntimeContext } from '@ecopages/core/integration';
+import type { BundleProfile, IntegrationRuntimeContext } from '@ecopages/core/integration';
+import type { EcoBuildPlugin } from '@ecopages/core/integration/build';
 import { SourceKeys } from '@ecopages/core/serve';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

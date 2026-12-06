@@ -25,6 +25,10 @@
 			"default": "./src/plugin/react.plugin.ts",
 			"types": "./src/plugin/react.plugin.ts"
 		},
+		"./serve": {
+			"default": "./src/serve.ts",
+			"types": "./src/serve.ts"
+		},
 		"./eco-embed": {
 			"default": "./src/render/eco-embed.ts",
 			"types": "./src/render/eco-embed.ts"

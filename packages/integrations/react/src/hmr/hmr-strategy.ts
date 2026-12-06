@@ -10,11 +10,16 @@
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 
-import { HmrStrategy, HmrStrategyType, type HmrAction } from '@ecopages/core/integration';
-import { isRegisteredScriptEntrypoint } from '@ecopages/core/integration';
-import { DEV_TRANSFORM_URL_PREFIX } from '@ecopages/core/integration';
+import { type HmrAction } from '@ecopages/core/integration';
+import { HmrStrategy, HmrStrategyType } from '@ecopages/core/integration/build';
+import { isRegisteredScriptEntrypoint } from '@ecopages/core/integration/build';
+import { DEV_TRANSFORM_URL_PREFIX } from '@ecopages/core/integration/build';
 import { isPathInside } from '@ecopages/core/build';
-import type { DevTransformFileAccess, DevTransformVendorEntries, EcoBuildPlugin } from '@ecopages/core/integration';
+import type {
+	DevTransformFileAccess,
+	DevTransformVendorEntries,
+	EcoBuildPlugin,
+} from '@ecopages/core/integration/build';
 import { Logger } from '@ecopages/logger';
 import type { DefaultHmrContext } from '@ecopages/core/integration';
 import { createClientGraphBoundaryPlugin, createForeignBoundaryPlugin } from '../client-graph/boundary-plugin.ts';

@@ -1,5 +1,6 @@
 import type { CompileOptions } from '@mdx-js/mdx';
-import type { EcoBuildPlugin, StylesheetKinds } from '@ecopages/core/integration';
+import type { StylesheetKinds } from '@ecopages/core/integration';
+import type { EcoBuildPlugin } from '@ecopages/core/integration/build';
 import type { RequestPipelineMetricsState } from '@ecopages/core/build';
 import { createMdxLoaderPlugin as createMdxLoaderPluginCore } from '@ecopages/mdx/core/loader';
 import {

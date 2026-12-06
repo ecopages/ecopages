@@ -2,9 +2,13 @@ import { path } from '@ecopages/file-system/path';
 import { describe, expect, it } from 'vitest';
 import type { EcoPagesElement } from '@ecopages/core';
 import { requireAppRuntime } from '@ecopages/core/integration';
-import { IntegrationPlugin } from '@ecopages/core/integration';
 import { IntegrationRenderer } from '@ecopages/core/integration';
-import { createStringMarkupIntegration, createTestAppConfig, setupTestIntegration } from './index.ts';
+import {
+	createStringMarkupIntegration,
+	createTestAppConfig,
+	createTestIntegration,
+	setupTestIntegration,
+} from './index.ts';
 
 class TestRenderer extends IntegrationRenderer<EcoPagesElement> {
 	name = 'test';
@@ -23,17 +27,6 @@ class TestRenderer extends IntegrationRenderer<EcoPagesElement> {
 			canAttachAttributes: true,
 			integrationName: this.name,
 		};
-	}
-}
-
-class TestPlugin extends IntegrationPlugin<EcoPagesElement> {
-	renderer = TestRenderer;
-
-	constructor() {
-		super({
-			name: 'test',
-			extensions: ['.test.tsx'],
-		});
 	}
 }
 
@@ -62,7 +55,7 @@ describe('createTestAppConfig', () => {
 	});
 
 	it('allows integrations to use a runtime origin different from baseUrl', async () => {
-		const plugin = new TestPlugin();
+		const plugin = createTestIntegration({ name: 'test', extensions: ['.test.tsx'], renderer: TestRenderer });
 
 		const config = await createTestAppConfig({
 			baseUrl: 'http://localhost:3100',

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import type { AssetProcessingService } from '@ecopages/core/integration';
+import type { AssetProcessingService } from '@ecopages/core/integration/build';
 import type { HtmlTemplateProps } from '@ecopages/core';
 import type { IntegrationRendererRenderOptions } from '@ecopages/core/integration';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { compile } from '@mdx-js/mdx';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { requireAppRuntime } from '@ecopages/core/integration';
-import type { EcoBuildOnLoadArgs, EcoBuildOnLoadResult, EcoBuildPluginBuilder } from '@ecopages/core/integration';
+import type { EcoBuildOnLoadArgs, EcoBuildOnLoadResult, EcoBuildPluginBuilder } from '@ecopages/core/integration/build';
 import { mdxPlugin } from '../mdx.plugin.ts';
 import type { StandaloneMdxCompilerOptions } from '../mdx.types.ts';
 

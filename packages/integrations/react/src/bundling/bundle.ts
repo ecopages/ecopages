@@ -17,12 +17,8 @@ import {
 import { createForeignModuleReader } from '../client-graph/foreign-module.ts';
 import { findJsxExtensionOwner, getHostScopedJsxOwnershipPlugins } from '@ecopages/core/build';
 import { findIntegrationForFile, type SourceKeys } from '@ecopages/core/serve';
-import {
-	locateFileAssetSource,
-	type BundleProfile,
-	type EcoBuildPlugin,
-	type IntegrationRuntimeContext,
-} from '@ecopages/core/integration';
+import { locateFileAssetSource, type BundleProfile, type IntegrationRuntimeContext } from '@ecopages/core/integration';
+import { type EcoBuildPlugin } from '@ecopages/core/integration/build';
 import { REACT_ISLAND_PROFILE, REACT_PAGE_PROFILE, type ReactBundleProfileInput } from '../plugin/react.constants.ts';
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
-import { IntegrationPlugin } from '../../plugins/integration-plugin.ts';
+import { testIntegration, TestStringRenderer } from '../../__fixtures__/test-integration.ts';
 import { MISSING_BUILD_RUNTIME, requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
 import { finalizeServeConfig } from './finalize-serve-config.ts';
 
@@ -13,15 +13,13 @@ vi.mock('../config-module-files.ts', () => {
 	throw new Error('Serve finalization imported the config module scan.');
 });
 
-class ServeIntegration extends IntegrationPlugin {
-	renderer = vi.fn() as never;
-
-	constructor() {
-		super({ name: 'serve-test', extensions: ['.serve.ts'] });
-	}
-}
-
-const finalize = () => finalizeServeConfig({ rootDir: '/project', integrations: [new ServeIntegration()] });
+const finalize = () =>
+	finalizeServeConfig({
+		rootDir: '/project',
+		integrations: [
+			testIntegration({ name: 'serve-test', extensions: ['.serve.ts'], renderer: TestStringRenderer }),
+		],
+	});
 
 describe('finalizeServeConfig', () => {
 	test('finalizes a serve config into a runtime with no build state', async () => {

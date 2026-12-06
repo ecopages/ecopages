@@ -5,6 +5,7 @@ section: packages
 order: 31
 sources:
   - packages/integrations/mdx/src/mdx.plugin.ts
+  - packages/integrations/mdx/src/serve.ts
   - packages/integrations/mdx/src/mdx-loader-plugin.ts
   - packages/integrations/mdx/src/mdx-renderer.ts
   - packages/integrations/mdx/src/mdx.types.ts
@@ -21,7 +22,7 @@ sources:
 
 ## The standalone plugin
 
-`mdxPlugin({ compilerOptions })` extends `IntegrationPlugin` with the name `MDX`, the `MDXRenderer`, and `extensions` defaulting to `['.mdx']`.
+`mdxPlugin({ compilerOptions })` extends `IntegrationPlugin` around the serve half of `@ecopages/mdx/serve`, which has the name `MDX`, the `MDXRenderer`, and `extensions` defaulting to `['.mdx']`. Only `extensions` and `integrationDependencies` are serve options; `compilerOptions` stays on the build half, so a production start loads no compiler.
 
 - `compilerOptions.jsxImportSource` is required. The constructor throws for `react` (and `react/*`) and for `@ecopages/jsx` (and `@ecopages/jsx/*`), pointing at `reactPlugin({ mdx })` and `ecopagesJsxPlugin({ mdx })`.
 - Defaults are `format: 'detect'`, `outputFormat: 'program'`, `jsxRuntime: 'automatic'`, and `development` from the runtime.

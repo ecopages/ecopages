@@ -1,6 +1,6 @@
 import { path } from '@ecopages/file-system/path';
-import type { EcoBuildPlugin } from '@ecopages/core/integration';
-import type { DevTransformBundleContributor, DevTransformVendorEntries } from '@ecopages/core/integration';
+import type { EcoBuildPlugin } from '@ecopages/core/integration/build';
+import type { DevTransformBundleContributor, DevTransformVendorEntries } from '@ecopages/core/integration/build';
 import type { EcopagesJsxHmrStrategy } from '../ecopages-jsx-hmr-strategy.ts';
 
 export type EcopagesJsxDevTransformContributorOptions = {

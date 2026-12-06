@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fileSystem } from '@ecopages/file-system';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import type { IntegrationPlugin } from '../../plugins/integration-plugin.ts';
-import { defineIntegration } from '../../plugins/define-integration.ts';
+import { testIntegration } from '../../__fixtures__/test-integration.ts';
 import { StringMarkupRenderer } from '../../route-renderer/orchestration/string-markup-renderer.ts';
 import { DevTransformBundler } from './dev-transform-bundler.ts';
 import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
@@ -206,12 +206,13 @@ describe('BrowserModuleGraph', () => {
 			"import { badge } from './badge.kita.tsx';\nexport const widget = () => badge;\n",
 		);
 		write(rootDir, 'src/badge.kita.tsx', 'export const badge = <span />;\n');
-		const kitaLike = defineIntegration({
-			name: 'kita-like',
-			extensions: ['.kita.tsx'],
-			jsxImportSource: 'kita-lib',
-			renderer: ExampleRenderer,
-		});
+		const kitaLike = () =>
+			testIntegration({
+				name: 'kita-like',
+				extensions: ['.kita.tsx'],
+				jsxImportSource: 'kita-lib',
+				renderer: ExampleRenderer,
+			});
 
 		const result = await crawl(rootDir, [script], { integrations: [kitaLike()] });
 

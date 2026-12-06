@@ -3,15 +3,16 @@ import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '@ecopages/core/create-app';
-import { requireAppRuntime, requireBuildRuntime } from '@ecopages/core/integration';
+import { requireAppRuntime } from '@ecopages/core/integration';
+import { requireBuildRuntime } from '@ecopages/core/integration/build';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
-import type { StaticExportContext } from '@ecopages/core/integration';
+import type { StaticExportContext } from '@ecopages/core/integration/build';
 import {
 	CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES,
 	CustomElementScriptPreloader,
 	type CustomElementScriptPreloadScopeState,
 } from '@ecopages/core/integration';
-import { AssetProcessingService } from '@ecopages/core/integration';
+import { AssetProcessingService } from '@ecopages/core/integration/build';
 import { ensureLitDomShim } from '../dom-shim.ts';
 import { LitPlugin } from '../lit.plugin.ts';
 import { LitRenderer } from '../lit-renderer.ts';
@@ -41,7 +42,7 @@ describe('LitPlugin', () => {
 
 	it('loads hydrate support as a module of the app browser graph that browser-router swaps keep', () => {
 		const plugin = new LitPlugin();
-		const [dependency] = plugin.getDependencies();
+		const [dependency] = plugin.getIntegrationDependencies();
 
 		expect(dependency).toMatchObject({
 			kind: 'script',
@@ -62,19 +63,16 @@ describe('LitPlugin', () => {
 		);
 	});
 
-	it('initializes its configured renderer class', async () => {
-		class CustomLitRenderer extends LitRenderer {}
-
+	it('renders with the Lit renderer of its serve half, and starts no render worker in setup', async () => {
 		const plugin = new LitPlugin();
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: '/app', srcDir: 'src', integrations: [plugin] });
-		plugin.renderer = CustomLitRenderer;
 		vi.spyOn(AssetProcessingService.prototype, 'processDependencies').mockResolvedValue([]);
 		const ensureWorker = vi.spyOn(LitStaticRenderSession.prototype, 'ensureWorker').mockResolvedValue();
 		await plugin.setup({ appConfig, runtime: requireAppRuntime(appConfig) });
 
 		const renderer = plugin.getRenderer();
 
-		expect(renderer).toBeInstanceOf(CustomLitRenderer);
+		expect(renderer).toBeInstanceOf(LitRenderer);
 		expect(ensureWorker).not.toHaveBeenCalled();
 	});
 
@@ -135,7 +133,7 @@ describe('LitPlugin staticExport', () => {
 		await release();
 
 		expect(dispose).toHaveBeenCalledTimes(1);
-		expect(plugin['renderSession']).toBeNull();
+		expect(plugin['session'].current).toBeNull();
 	});
 
 	it('hands its worker the package folders the build keyed, so the worker resolves their keys', async () => {

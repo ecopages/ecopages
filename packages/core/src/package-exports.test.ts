@@ -22,7 +22,9 @@ describe('@ecopages/core package exports', () => {
 				'./errors',
 				'./global-injector-bootstrap',
 				'./hmr/client/hmr-runtime',
+				'./html-pages/serve',
 				'./integration',
+				'./integration/build',
 				'./processor',
 				'./processor/contract',
 				'./serve',
@@ -72,7 +74,9 @@ describe('@ecopages/core package exports', () => {
 			'toSourceKey',
 		];
 
-		expect(Object.keys(serve).sort()).toEqual([...moved, 'createAppFromServerGraph', 'EcopagesApp'].sort());
+		expect(Object.keys(serve).sort()).toEqual(
+			[...moved, 'createAppFromServerGraph', 'defineServeIntegration', 'EcopagesApp'].sort(),
+		);
 		for (const name of moved) expect(build).not.toHaveProperty(name);
 		expect(root).not.toHaveProperty('attributeMdxComponentIdentity');
 		expect(typeof build.attributeMdxComponentIdentity).toBe('function');

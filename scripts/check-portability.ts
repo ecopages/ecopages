@@ -95,6 +95,7 @@ const coreFolderLayers = new Map<string, string>([
 	['watchers', 'development'],
 	['adapters', 'assembly'],
 	['config', 'assembly'],
+	['integration', 'assembly'],
 ]);
 
 const coreRootFileLayers = new Map<string, string>([

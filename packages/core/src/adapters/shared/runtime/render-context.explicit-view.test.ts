@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { testIntegration, type TestIntegrationPlugin } from '../../../__fixtures__/test-integration.ts';
 import { createTestAppConfig } from '@ecopages/testing';
-import { IntegrationPlugin } from '../../../plugins/integration-plugin.ts';
 import { requireAppRuntime } from '../../../utils/app-runtime.ts';
 import { StringMarkupRenderer } from '../../../route-renderer/orchestration/string-markup-renderer.ts';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
@@ -28,12 +28,6 @@ class ExplicitViewTestRenderer extends StringMarkupRenderer {
 	}
 }
 
-class ExplicitViewTestPlugin extends IntegrationPlugin {
-	override renderer = ExplicitViewTestRenderer as IntegrationPlugin['renderer'];
-
-	override async teardown(): Promise<void> {}
-}
-
 describe('explicit views rendered through real renderers', () => {
 	let rootDir = '';
 
@@ -43,10 +37,14 @@ describe('explicit views rendered through real renderers', () => {
 		}
 	});
 
-	async function createPlugin(): Promise<{ plugin: ExplicitViewTestPlugin; appConfig: EcoPagesAppConfig }> {
+	async function createPlugin(): Promise<{ plugin: TestIntegrationPlugin; appConfig: EcoPagesAppConfig }> {
 		rootDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'explicit-view-')));
 		const appConfig = await createTestAppConfig({ rootDir, integrations: [] });
-		const plugin = new ExplicitViewTestPlugin({ name: 'kitajs', extensions: ['.kita.tsx'] });
+		const plugin = testIntegration({
+			name: 'kitajs',
+			extensions: ['.kita.tsx'],
+			renderer: ExplicitViewTestRenderer,
+		});
 		await plugin.setup({ appConfig, runtime: requireAppRuntime(appConfig) });
 		return { plugin, appConfig };
 	}

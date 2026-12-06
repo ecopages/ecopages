@@ -3,9 +3,9 @@ import { rmSync } from 'node:fs';
 import { path } from '@ecopages/file-system/path';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { ReactRenderer } from '../render/react-renderer.ts';
-import { reactPlugin } from '../plugin/react.plugin.ts';
+import { reactPlugin, type ReactServeOptions } from '../plugin/react.plugin.ts';
 import { requireAppRuntime } from '@ecopages/core/integration';
-import { AssetProcessingService } from '@ecopages/core/integration';
+import { AssetProcessingService } from '@ecopages/core/integration/build';
 import { copyFixtureApp } from '../../../../core/__fixtures__/app/copy-fixture-app.ts';
 
 const MockPage = ({ children }: any) => <div>{children}</div>;
@@ -22,8 +22,9 @@ const Config = await finalizeEcoPagesConfig({
 });
 
 /** Helper to access private/protected properties for testing */
-const getExtensions = (plugin: ReturnType<typeof reactPlugin>) => (plugin as any).extensions;
-const getMdxExtensions = (plugin: ReturnType<typeof reactPlugin>) => (plugin as any).mdxExtensions;
+const getExtensions = (plugin: ReturnType<typeof reactPlugin>) => plugin.extensions;
+const getMdxExtensions = (plugin: ReturnType<typeof reactPlugin>) =>
+	(plugin.serve.options as ReactServeOptions).mdxExtensions;
 
 describe('ReactPlugin & ReactRenderer Extensions', () => {
 	afterAll(() => {

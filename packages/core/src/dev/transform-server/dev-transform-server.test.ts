@@ -10,7 +10,7 @@ import { resolveBarePackageBrowserEntry } from '../../plugins/tsconfig-import-re
 import { contentHash } from '../../utils/content-hash.ts';
 import { DevTransformBundler } from './dev-transform-bundler.ts';
 import { DevTransformServer } from './dev-transform-server.ts';
-import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
+import { DevTransformVendorRegistry, VendorGraphUnsettledError } from './dev-transform-vendor-registry.ts';
 import { requireBuildQueue } from '../../build/runtime/build-queue.ts';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import { BuildInputDependencyIndex } from '../../build/cache/build-input-dependency-index.ts';
@@ -278,6 +278,21 @@ describe('DevTransformServer', () => {
 
 			expect(response?.status).toBe(409);
 			expect(onModuleDependencies).not.toHaveBeenCalled();
+		});
+
+		it('refuses a module whose vendor build resets kept discarding past the bound, and records no failure', async () => {
+			const { server, onTransformError, requestAtFirstVersion } = await createRequest(
+				"import { marker } from 'busy-lib'; export { marker };",
+			);
+			vi.spyOn(DevTransformVendorRegistry.prototype, 'resolveVendorImport').mockRejectedValue(
+				new VendorGraphUnsettledError(),
+			);
+
+			const response = await requestAtFirstVersion();
+
+			expect(response?.status).toBe(409);
+			expect(onTransformError).not.toHaveBeenCalled();
+			expect(server.getFailureMessages()).toEqual([]);
 		});
 
 		it('refuses a request for a module of an earlier graph before looking the module up', async () => {

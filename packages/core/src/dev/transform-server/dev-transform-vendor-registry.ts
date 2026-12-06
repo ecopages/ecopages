@@ -41,6 +41,14 @@ const VENDOR_GRAPH_QUIET_PERIOD_MS = 50;
 /** The longest a scheduled build waits for its quiet period, so a steady stream of requests cannot postpone it for ever. */
 const VENDOR_GRAPH_MAX_BATCH_WAIT_MS = 500;
 const VENDOR_GRAPH_RETRY_BACKOFF_MS = 2_000;
+/**
+ * How long resets may keep discarding vendor builds before a request that waits for one is refused.
+ *
+ * @remarks
+ * A reset during a build hands its waiters the build scheduled in its place, so a package manager that writes in
+ * bursts could otherwise hold a request for as long as it writes; see {@link VendorGraphUnsettledError}.
+ */
+const VENDOR_GRAPH_SETTLE_BOUND_MS = 5_000;
 /** How many times a specifier resolves again after an install moved it while its build ran. */
 const VENDOR_RESOLVE_ROUNDS = 3;
 const VENDOR_ENTRIES_FILE = 'dev-vendor-entries.json';
@@ -152,6 +160,22 @@ const BROWSER_FIRST_PACKAGE = '@ecopages/core';
 const BROWSER_FIRST_SPECIFIER = new RegExp(`^${escapeRegExp(BROWSER_FIRST_PACKAGE)}(?:/|$)`, 'u');
 const CORE_PACKAGE = publishedEcopagesPackageIdentityOf(path.fromFileUrl(import.meta.url));
 
+/**
+ * The error of a wait for a vendor build that resets kept discarding for longer than the bound.
+ *
+ * @remarks
+ * The server does not wait for the graph to settle: a vendor or module request is refused with `409`, and a document
+ * with the stale document, and the page recovers within its reload budget once the graph has settled.
+ */
+export class VendorGraphUnsettledError extends Error {
+	constructor() {
+		super(
+			`[dev-transform] Resets kept discarding the vendor build for longer than ${VENDOR_GRAPH_SETTLE_BOUND_MS} ms, so the request that waited for it was refused.`,
+		);
+		this.name = 'VendorGraphUnsettledError';
+	}
+}
+
 function getVendorGraphKey(specifier: string): VendorGraphKey {
 	return toPackageRootSpecifier(specifier) === BROWSER_FIRST_PACKAGE ? 'browser-first' : 'module-first';
 }
@@ -222,6 +246,8 @@ export class DevTransformVendorRegistry {
 	/** The package roots the last passing toolbar build reached; they are never merged into {@link packageRoots}. */
 	private toolbarRoots = new Map<string, string>();
 	private persistedContents?: string;
+	/** When the first build that a reset discarded since the last commit was found discarded; see {@link outlastsSettleBound}. */
+	private unsettledSince: number | undefined;
 	/** Identifies this registry's process, so a version from another dev process never equals one of this. */
 	private readonly instanceId = contentHash(`${process.pid}:${Date.now()}:${Math.random()}`, 8);
 	private graphChanges = 0;
@@ -366,7 +392,12 @@ export class DevTransformVendorRegistry {
 			return createOutdatedGraphResponse();
 		}
 
-		return this.serveVendorOutput(pathname, ifNoneMatch);
+		try {
+			return await this.serveVendorOutput(pathname, ifNoneMatch);
+		} catch (error) {
+			if (error instanceof VendorGraphUnsettledError) return createOutdatedGraphResponse();
+			throw error;
+		}
 	}
 
 	/** Whether `pathname` is under the vendor directory, whether or not a build holds a file at it. */
@@ -436,9 +467,15 @@ export class DevTransformVendorRegistry {
 		return entry?.url;
 	}
 
-	/** Whether `url` is a file of the vendor builds, an entry or a chunk. */
+	/**
+	 * Whether `url` is a file of the vendor builds, an entry or a chunk.
+	 *
+	 * @remarks
+	 * A retired entry URL is not one, although the previous build still holds its output until the rebuild commits: a
+	 * document that names it would load an entry no build of the current state holds; see {@link isRetiredEntryUrl}.
+	 */
 	isOutputUrl(url: string): boolean {
-		return this.entriesByUrl.has(url) || this.hasBuiltOutput(url);
+		return this.entriesByUrl.has(url) || (!this.isRetiredEntryUrl(url) && this.hasBuiltOutput(url));
 	}
 
 	private hasBuiltOutput(url: string): boolean {
@@ -501,13 +538,20 @@ export class DevTransformVendorRegistry {
 	 * costs no build. New entries of concurrent crawls join the same build through the quiet period of
 	 * {@link scheduleBuild}. A specifier that does not resolve is skipped; the module answers its own error when the
 	 * browser requests it.
+	 *
+	 * The crawl only warms the graph, so it also resolves when resets kept discarding the build past the bound: a
+	 * render goes on, and a request that needs a file of the graph is refused on its own wait.
 	 */
 	async buildEntrySources(sources: readonly { specifier: string; resolveDir: string }[]): Promise<void> {
-		await Promise.all(
-			this.addResolvedSources(sources).map(({ graph, entry }) =>
-				this.waitForBuildContaining(graph, entry.entryPath),
-			),
-		);
+		try {
+			await Promise.all(
+				this.addResolvedSources(sources).map(({ graph, entry }) =>
+					this.waitForBuildContaining(graph, entry.entryPath),
+				),
+			);
+		} catch (error) {
+			if (!(error instanceof VendorGraphUnsettledError)) throw error;
+		}
 	}
 
 	private addResolvedSources(
@@ -666,18 +710,39 @@ export class DevTransformVendorRegistry {
 		return graph;
 	}
 
+	/**
+	 * @remarks
+	 * A build that a reset discarded is followed by the build scheduled in its place until the resets have kept
+	 * discarding builds for longer than the bound; the wait is then refused with a {@link VendorGraphUnsettledError}.
+	 */
 	private waitForBuildContaining(graph: VendorGraph, entryPath: string): Promise<VendorGraphBuild> {
 		const current = this.currentBuild(graph);
 		if (current?.entryPaths.has(entryPath) && !this.isRetryDue(graph, current, entryPath)) {
 			return Promise.resolve(current);
 		}
 		const running = graph.running;
-		if (running?.generation === this.generation && running.entryPaths.has(entryPath)) {
-			return running.promise.then((build) =>
-				build.generation === this.generation ? build : this.waitForBuildContaining(graph, entryPath),
-			);
-		}
-		return this.scheduleBuild(graph);
+		const pending =
+			running?.generation === this.generation && running.entryPaths.has(entryPath)
+				? running.promise
+				: this.scheduleBuild(graph);
+		return pending.then((build) => {
+			if (build.generation === this.generation) return build;
+			if (this.outlastsSettleBound()) throw new VendorGraphUnsettledError();
+			return this.waitForBuildContaining(graph, entryPath);
+		});
+	}
+
+	/**
+	 * Records that a reset discarded a build, and says whether resets have kept discarding builds, with no commit in
+	 * between, for longer than the bound.
+	 *
+	 * @remarks
+	 * A discarded build always schedules its replacement, so the graph keeps building until a build commits, and the
+	 * commit ends the run; see {@link commitBuild}.
+	 */
+	private outlastsSettleBound(): boolean {
+		this.unsettledSince ??= this.now();
+		return this.now() - this.unsettledSince >= VENDOR_GRAPH_SETTLE_BOUND_MS;
 	}
 
 	/**
@@ -724,8 +789,9 @@ export class DevTransformVendorRegistry {
 	/**
 	 * @remarks
 	 * A build of an older generation, one an invalidation or install change made obsolete while it ran, is never
-	 * committed and never handed to a waiter: the waiters get the build of the current generation scheduled in its
-	 * place, so a render never sends HTML on the strength of a discarded build.
+	 * committed. Its waiters get the build of the current generation scheduled in its place, so a render never sends
+	 * HTML on the strength of a discarded build, until the resets outlast the bound: they then get the discarded build,
+	 * which {@link waitForBuildContaining} refuses, while the replacement still builds.
 	 */
 	private async runBuild(graph: VendorGraph, scheduled: ScheduledVendorGraphBuild): Promise<void> {
 		const generation = this.generation;
@@ -743,7 +809,8 @@ export class DevTransformVendorRegistry {
 			graph.running = undefined;
 		}
 		if (generation !== this.generation) {
-			scheduled.resolve(this.scheduleBuild(graph));
+			const replacement = this.scheduleBuild(graph);
+			scheduled.resolve(this.outlastsSettleBound() ? build : replacement);
 			return;
 		}
 		try {
@@ -764,6 +831,7 @@ export class DevTransformVendorRegistry {
 	private commitBuild(graph: VendorGraph, build: VendorGraphBuild): void {
 		const previous = graph.current;
 		graph.current = build;
+		this.unsettledSince = undefined;
 		for (const [entryPath, error] of build.failed) {
 			if (!graph.failed.has(entryPath)) graph.failedAt.set(entryPath, this.now());
 			graph.failed.set(entryPath, error);

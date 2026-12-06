@@ -3,7 +3,7 @@
 'ecopages': minor
 ---
 
-`ecopages start` runs the config the build used and ignores `--config` and `ECOPAGES_CONFIG_FILE`. The app finds the emitted config next to its server graph, so a variable left in a deploy environment can no longer point a start at another file, and a start no longer fails because the variable names a source config the deploy does not ship. `dev`, `build` and `preview` still take `--config` and `ECOPAGES_CONFIG_FILE`.
+`ecopages start` runs the config the build used. It fails before launching when given `--config`, pointing at `ecopages build`, and ignores `ECOPAGES_CONFIG_FILE`. The app finds the emitted config next to its server graph, so a variable left in a deploy environment can no longer point a start at another file, and a start no longer fails because the variable names a source config the deploy does not ship. `dev`, `build` and `preview` still take `--config` and `ECOPAGES_CONFIG_FILE`.
 
 Before:
 

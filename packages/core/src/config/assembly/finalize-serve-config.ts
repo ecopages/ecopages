@@ -139,7 +139,7 @@ function resolveDirectories(userConfig: EcoPagesUserConfig) {
  * @remarks
  * The config sets `baseUrl` at build, where `ECOPAGES_BASE_URL` only fills it in. A start from a server graph serves
  * wherever it is deployed, so there the variable wins over the value the build recorded: one build can serve several
- * origins.
+ * origins. What the build already wrote, pre-rendered pages, `sitemap.xml` and robots, keeps the recorded value.
  */
 function resolveBaseUrl(baseUrl: string | undefined, startsFromServerGraph: boolean): string {
 	const fromEnv = getEcopagesEnv('ECOPAGES_BASE_URL');

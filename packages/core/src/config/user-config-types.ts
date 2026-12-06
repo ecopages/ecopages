@@ -63,7 +63,10 @@ export type EcoPagesUserConfig = {
 	 *
 	 * @remarks
 	 * `ECOPAGES_BASE_URL` sets it when it is unset. A production start (`ecopages start`, `node dist/server/app.mjs`)
-	 * takes `ECOPAGES_BASE_URL` over this value, so one build can serve another origin.
+	 * takes `ECOPAGES_BASE_URL` over this value, so one build can serve another origin. Pages pre-rendered at build,
+	 * `sitemap.xml` and robots keep the build's `baseUrl`; only pages rendered at request time use the variable's
+	 * origin. When it names another host, the config's own host drops out of the allowed hosts: list it in
+	 * `allowedHosts` to keep answering it.
 	 *
 	 * @default 'http://localhost:3000'
 	 */

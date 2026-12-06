@@ -137,10 +137,14 @@ function parseServerCommandArgs(rawArgs, definition) {
 					...Object.values(valueOptions),
 					...entryFlagNames.map((flag) => `      --${flag.padEnd(33)}${ENTRY_COMMAND_FLAGS[flag].help}`),
 				],
-				definition.ignoredOptions,
+				[...(definition.ignoredOptions ?? []), ...Object.keys(definition.rejectedOptions ?? {})],
 			),
 		);
 		return { help: true };
+	}
+
+	for (const [option, message] of Object.entries(definition.rejectedOptions ?? {})) {
+		if (values[option] !== undefined) throw new Error(message);
 	}
 
 	if (positionals.length > 0) {
@@ -542,7 +546,9 @@ const SERVER_COMMANDS = {
 	},
 	start: {
 		description: 'Start the production server.',
-		ignoredOptions: ['config'],
+		rejectedOptions: {
+			config: '`ecopages start` runs the config the build used (dist/server/eco.config.mjs). Pass --config to `ecopages build` instead.',
+		},
 		optionOverrides: { nodeEnv: 'production', mode: 'start' },
 		valueOptions: {
 			'dist-dir':

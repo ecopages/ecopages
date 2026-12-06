@@ -284,7 +284,7 @@ describe('ecopages start with an explicit config', () => {
 	}
 
 	it.each(runtimes)(
-		'runs the config the build used, whatever --config and ECOPAGES_CONFIG_FILE name, on %s',
+		'runs the config the build used, whatever ECOPAGES_CONFIG_FILE names, on %s',
 		{ timeout: 200_000 },
 		async (runtime) => {
 			const appDir = createSiteConfigApp();
@@ -293,7 +293,7 @@ describe('ecopages start with an explicit config', () => {
 			expect(build(appDir, runtime, ['--config', 'site.config.ts']).status).toBe(0);
 
 			const port = await reservePort();
-			const { server, output } = start(appDir, runtime, port, ['--config', 'other.config.ts'], {
+			const { server, output } = start(appDir, runtime, port, [], {
 				ECOPAGES_CONFIG_FILE: 'other.config.ts',
 			});
 			const response = await waitFor(`http://127.0.0.1:${port}/explicit`, server, output);

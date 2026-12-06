@@ -1,16 +1,17 @@
 import path from 'node:path';
 import type { ImageProcessorConfig } from '@ecopages/image-processor';
 
+const appRoot = path.resolve(import.meta.dirname, '../..');
+
 /**
  * The image settings the build and the upload endpoint share.
  *
  * @remarks
- * A module of its own, since app code must not import `eco.config.ts`, which loads the build tooling. The folders
- * resolve from the working directory: the build and the server both run from the app folder.
+ * A module of its own, since app code must not import `eco.config.ts`, which loads the build tooling.
  */
 export const imageProcessorConfig: ImageProcessorConfig = {
-	sourceDir: path.resolve('src/images'),
-	outputDir: path.resolve('dist/client/images'),
+	sourceDir: path.resolve(appRoot, 'src/images'),
+	outputDir: path.resolve(appRoot, 'dist/client/images'),
 	publicPath: '/images',
 	acceptedFormats: ['jpg', 'jpeg', 'png', 'webp'],
 	quality: 80,

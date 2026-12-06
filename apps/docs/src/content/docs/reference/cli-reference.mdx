@@ -112,7 +112,7 @@ These flags are supported by server commands and map to environment variables.
 | `-b, --base-url <url>`     | `ECOPAGES_BASE_URL`     | Public base URL                                           |
 | `-d, --debug`              | `ECOPAGES_LOGGER_DEBUG` | Enable debug logs                                         |
 | `-e, --entry-file <file>`  | `ECOPAGES_ENTRY_FILE`   | Entry file (default `app.ts`); `start` runs the built bundle and `types` ignores it |
-| `-c, --config <file>`      | `ECOPAGES_CONFIG_FILE`  | Ecopages config file (default `eco.config.ts`); not for `start`, which runs the config the build used |
+| `-c, --config <file>`      | `ECOPAGES_CONFIG_FILE`  | Ecopages config file (default `eco.config.ts`); `start` refuses it and ignores the variable, since it runs the config the build used |
 | `--runtime <runtime>`      | -                       | Force execution via `bun` or `node` |
 | `--dist-dir <dir>`         | -                       | `start` only: select the existing production output directory |
 
@@ -130,7 +130,7 @@ Used for generating absolute URLs in production builds (meta tags, [sitemap](/do
 2. **`--base-url <url>`**: The CLI flag exports `ECOPAGES_BASE_URL` for the process, so it applies only when the config does not set `baseUrl`.
 3. **`ECOPAGES_BASE_URL`**: Environment variable, used when the config does not set `baseUrl`.
 
-At `ecopages start`, `ECOPAGES_BASE_URL` (or `--base-url`) wins over the `baseUrl` the build recorded, so one build can serve another origin.
+At `ecopages start`, `ECOPAGES_BASE_URL` (or `--base-url`) wins over the `baseUrl` the build recorded, so one build can serve another origin. Pages pre-rendered at build, `sitemap.xml` and robots keep the build's `baseUrl`; only pages rendered at request time use the variable's origin. When it names another host, the config's own host is no longer allowed: list it in `allowedHosts` to keep answering it.
 4. **Default**: `http://localhost:3000`.
 
 ### Server Hostname & Port

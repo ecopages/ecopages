@@ -1,6 +1,6 @@
 ---
 title: 'Architecture'
-description: 'How Ecopages is structured: modular runtime hosts, app-owned services, and multiple rendering engines.'
+description: 'How Ecopages is built and served: one build that records what a server needs, a start that runs only that record, and a dev server on top.'
 order: 2
 ---
 
@@ -8,73 +8,98 @@ import { RuiAlert, RuiAlertDescription, RuiAlertTitle } from '@ecopages/radiant-
 
 # Architecture Overview
 
-Ecopages is designed to be modular, with thin runtime hosts, app-owned core services, and multiple rendering engines. This guide provides a brief overview of how things connect under the hood.
+An Ecopages app runs through three commands. `ecopages build` does all the build work and records what a server needs in `dist/`. `ecopages start` serves from that record and nothing else. `ecopages dev` builds and serves together, with the development tools added. This page explains that split and how the parts fit. The [developer pages](/dev) hold the detail.
+
+## Build, start and dev
+
+### `ecopages build`
+
+The build runs `eco.config.ts`, sets up the Processors and runs the bundler. It compiles `app.ts`, every route, every view and every `ssr` script into one server graph, `dist/server/app.mjs`, and writes the static export and browser assets into `dist/client/`. It records in `dist/` what a server needs:
+
+- **The serve config**, `dist/server/eco.serve.mjs`: the serve fields of the config, such as `baseUrl`, the directories, `headers` and `cache`, plus each Integration's serve entry and its JSON options.
+- **The processed assets**, in `dist/client/assets/`, and a record in `dist/server/` that maps each Dependency to its output.
+- **The deploy manifest**, `dist/server/manifest.json`, which names the server entry and the serve config.
+
+A static-only app needs no server, so its build keeps only `dist/client/`. See [Build pipeline](/dev/build-pipeline).
+
+### `ecopages start`
+
+`ecopages start`, `node dist/server/app.mjs` and `bun dist/server/app.mjs` run the same server. It loads the serve config the build recorded, never `eco.config.ts`: `ecopages start` rejects `--config` and ignores `ECOPAGES_CONFIG_FILE`. Each Integration runs only its serve entry, and every asset resolves to the output the build recorded. No Processor, bundler, compiler or development code loads, and once started Ecopages reads nothing outside `dist/`. A file the build did not record is an error that asks for a new build, never a compile at request time. See [Ledger and start](/dev/ledger-and-start).
+
+### `ecopages dev`
+
+`ecopages dev` loads the config, sets up the Processors and builds its own server graph, then adds the development side: HMR, the Project Watcher and the [Dev Toolbar](/docs/core/dev-toolbar). It compiles browser modules on request and rebuilds only what an edit made stale. See [HMR](/docs/core/hmr).
+
+## Why build and start are split
+
+A server that loads no build tooling starts faster and holds less in memory. It also cannot drift from what the build decided: the routes, server modules, assets and serve options it uses are the ones the build recorded, and every recorded file carries one build id, so a `dist/` mixed from two builds fails to start.
+
+The build keeps the line. It fails when server code would pull a build-only package into the server, such as `sharp`, a CSS toolchain or the MDX compiler, through `eco.config.ts` or a build entry of an Ecopages package, and the error names the import chain. App code therefore never imports `eco.config.ts`; a value both need goes in a module of its own. See [Configuration](/docs/getting-started/configuration#the-config-runs-at-build-time).
+
+## A self-contained `dist/`
+
+By default the build copies every package the server imports into `dist/server/node_modules/`, so a copy of `dist/` runs on another machine without an install. `build.standalone` controls the copy: `include` adds packages the build cannot find by their imports, and `false` turns it off, so `dist/` runs against an installed `node_modules`. See [Deployment](/docs/reference/deployment#2-what-to-deploy).
+
+## Integrations: a build half and a serve half
+
+Every Integration ships two entries. The serve half, `<package>/serve`, holds the name, the extensions, the renderer and the global assets, and is all a production server loads. The build half, the package's main entry, is what `eco.config.ts` registers: it adds build plugins, HMR and static export, and records the serve entry and its options for the server. Those options must be JSON, since the build writes them into the serve config. See [Custom Integration](/docs/plugins/custom-integration#two-entries).
 
 ## Ownership Model
 
-Ecopages is structured around four main ownership layers:
+1. **Core owns orchestration**: config finalization, build manifest assembly, server module loading, browser bundling, the record a build writes, and development invalidation.
+2. **Integrations own framework semantics**: rendering, hydration, framework-specific HMR and cross-Integration ownership.
+3. **Processors own asset semantics**: asset transformation, emitted files, asset caching and watch behavior. They run at build and dev only.
+4. **The Node HTTP host owns transport**: it receives requests, applies the host policy and hands each one to the shared request pipeline, on Node and Bun alike. Each app keeps its own runtime state, so two apps in one process share none.
 
-1. **Core owns orchestration**: config finalization, build manifest assembly, server loading, browser bundling coordination, and development invalidation policy.
-2. **Integrations own framework semantics**: rendering, hydration behavior, framework-specific HMR, and cross-integration ownership policy.
-3. **Processors own asset semantics**: asset transformation, emitted files, asset-specific caching, and processor-specific watch behavior.
-4. **Adapters own transport**: the Node HTTP host receives requests, wires server details, and delegates into the shared core pipeline. Each finalized app config has a separate `AppRuntime` for its build, render, and development state.
-
-Packages declare contributions. Core decides lifecycle ordering and assembles the app-owned runtime/build state.
+Packages declare contributions; core decides the order they run in.
 
 ## Request Lifecycle
 
-When a request hits your Ecopages application, it follows this simplified flow:
-
-1. **Runtime Host**: the Node HTTP host receives the request and passes it into the shared core request pipeline.
-2. **Router**: The router matching logic identifies if the path corresponds to a static file, an API route, or a page file in `src/pages`.
-3. **Route Resolver**: If it's a page, Ecopages determines which integration handles the file extension (e.g., KitaJS for `.kita.tsx`).
-4. **Integration Renderer**: The specific renderer (React, Lit, etc.) is invoked with the page component and props.
-5. **Template Composition**: The page content is wrapped in the specified `HtmlTemplate`, `Head`, and `Seo` includes.
-6. **Response**: The final HTML (or JSON for APIs) is sent back to the client.
+1. **Host**: the Node HTTP host receives the request and passes it to the request pipeline.
+2. **Routing**: the pipeline tries the Explicit Routes, handlers such as `app.get()` first and then `app.static()` Pages, then the Filesystem Routes, a Page or an Endpoint. A path no route matches is served as a static file from the client output, or answered with the 404 page.
+3. **Integration**: for a Page, the Integration that owns its file extension renders it, KitaJS for `.kita.tsx` for example.
+4. **Composition**: the Page renders inside its Layouts and the Html shell, with the Page Package of stylesheets and scripts injected.
+5. **Response**: the HTML, or an Endpoint's response, goes back to the client. The page cache keeps a rendered Page as its Cache Strategy allows.
 
 ## Plugin Lifecycle
 
-The integration and processor lifecycle is split into stable framework-owned phases.
+1. **Config finalization**: `ecopages build` and `ecopages dev` load the config and finalize it. This validates registrations, reads each Processor's and Integration's `plugins(app)` once and seals the build manifest. A production start finalizes only the serve config the build recorded.
+2. **Runtime preparation**: build, dev and preview call each Processor's `setup()` once, before they activate Integrations. A production start sets up no Processor, since what a Page needs from one is already in `dist/`; only a build worker calls `restoreBuildOutputs()`, after the main thread ran `setup()`. In watch mode, dev attaches HMR and starts the Project Watcher before the app reports ready.
+3. **Request-time rendering**: core selects the route and its Integration, and the Integration's renderer produces the response body.
+4. **Development invalidation and HMR**: core classifies file changes, Processors handle the paths they watch, and Integrations take part through their HMR strategies.
 
-1. **Config finalization**: `createApp()` loads the `defineConfig` object from `eco.config.ts` and finalizes it. This validates registrations, reads each processor's and integration's `plugins(app)` once, and seals the app-owned build manifest. Processor context initialization and runtime preparation happen after finalization.
-2. **Runtime preparation**: development, build, and regular preview call Processor `setup()` before activating Integrations. Production `ecopages start` restores Processor state from the emitted server-module map and skips `setup()`. In watch mode, the `DevSession` attaches the HMR manager and starts the watcher before the app reports readiness.
-3. **Request-time rendering**: core selects the route and owning integration, then the integration renderer produces the response body.
-4. **Development invalidation and HMR**: core classifies file changes, processors handle owned watch paths, and integrations participate through HMR strategies.
-
-See the dedicated [Plugin Lifecycle](/docs/core/plugin-lifecycle) guide for the exact ordering and boundaries.
+See [Plugin Lifecycle](/docs/core/plugin-lifecycle) for the exact order.
 
 ## Build and bundling
 
-Core uses [Rolldown](https://rolldown.rs) as the bundled backend. Browser and server artifacts are produced through the build adapter. See [Build and Host](/docs/core/build-and-host).
+Core uses [Rolldown](https://rolldown.rs) for both the server graph and the browser bundles. See [Build and Host](/docs/core/build-and-host).
 
 ## Core Modules
 
-For those wishing to dive deeper, we recommend exploring the source code:
+To read the source:
 
-- **[`createApp`](https://github.com/ecopages/ecopages/blob/main/packages/core/src/adapters/create-app.ts)**: Recommended runtime entrypoint. It always uses the Node HTTP host.
-- **[`EcopagesApp`](https://github.com/ecopages/ecopages/blob/main/packages/core/src/adapters/node/create-app.ts)**: Owns app-level routes and lifecycle, with one concrete Node server.
-- **[`NodeServerAdapter`](https://github.com/ecopages/ecopages/blob/main/packages/core/src/adapters/node/server-adapter.ts)**: Owns the Node HTTP host and composes the request pipeline.
-- **[`DevSession`](https://github.com/ecopages/ecopages/blob/main/packages/core/src/adapters/node/dev-session.ts)**: Owns watch-only resources, including HMR, the Project Watcher, and background Page prewarm.
-- **[`ServerRequestPipeline`](https://github.com/ecopages/ecopages/blob/main/packages/core/src/adapters/shared/runtime/server-request-pipeline.ts)**: Owns request routing, response matching, and page caching.
-- **[`IntegrationPlugin`](https://github.com/ecopages/ecopages/blob/main/packages/core/src/plugins/integration-plugin.ts)**: The base class for all templating integrations.
-- **[`Processor`](https://github.com/ecopages/ecopages/blob/main/packages/core/src/plugins/processor.ts)**: The asset-processing boundary for file capabilities, transformation, and watch behavior.
-- **[`defineConfig` / `loadEcoPagesConfig`](https://github.com/ecopages/ecopages/blob/main/packages/core/src/config/index.ts)**: Ergonomic configuration authoring and asynchronous config loading.
-
-## Server Loading Boundary
-
-Server startup and server-side module execution are owned by core through the `ServerLoader` boundary, not by individual integrations or runtime hosts. Runtime hosts stay transport-oriented: they hand off startup, while core owns config loading, app loading, and invalidation behavior behind the server loader implementation.
+- **[`createApp`](https://github.com/ecopages/ecopages/blob/main/packages/core/src/adapters/create-app.ts)**: what `app.ts` imports. Run from source outside the CLI, it loads `eco.config.ts` itself; inside a server graph the build points it at the serve version below.
+- **[`@ecopages/core/serve`](https://github.com/ecopages/ecopages/blob/main/packages/core/src/serve.ts)**: what a production server loads: the app created from the server graph, the serve config loader and `defineServeIntegration()`. It imports no build or dev code.
+- **[`EcopagesApp`](https://github.com/ecopages/ecopages/blob/main/packages/core/src/adapters/node/create-app.ts)**: owns app-level routes and the start and stop lifecycle, with one Node server.
+- **[`NodeServerAdapter`](https://github.com/ecopages/ecopages/blob/main/packages/core/src/adapters/node/server-adapter.ts)**: owns the Node HTTP host and composes the request pipeline.
+- **[`DevSession`](https://github.com/ecopages/ecopages/blob/main/packages/core/src/adapters/node/dev-session.ts)**: owns the development-only resources: HMR, the Project Watcher and background Page prewarm.
+- **[`ServerRequestPipeline`](https://github.com/ecopages/ecopages/blob/main/packages/core/src/adapters/shared/runtime/server-request-pipeline.ts)**: owns request routing, response matching and page caching.
+- **[`IntegrationPlugin`](https://github.com/ecopages/ecopages/blob/main/packages/core/src/plugins/integration-plugin.ts)**: the build half of an Integration, and the serve half's contract.
+- **[`Processor`](https://github.com/ecopages/ecopages/blob/main/packages/core/src/plugins/processor.ts)**: the asset-processing contract for file capabilities, transformation and watch behavior.
+- **[`defineConfig` / `loadEcoPagesConfig`](https://github.com/ecopages/ecopages/blob/main/packages/core/src/config/index.ts)**: config authoring, and the loader build and dev use.
 
 ## Design Philosophy
 
-- **Minimal Configuration**: Sensible defaults for structure and asset loading, with a simple config file to override them.
-- **Explicit Dependencies**: Components declare their own scripts and styles, preventing global bloat.
-- **Hybrid by Choice**: Optimization for static builds while maintaining full server capabilities.
+- **Minimal Configuration**: sensible defaults for structure and asset loading, with a config file to override them.
+- **Explicit Dependencies**: Components declare their own scripts and styles, so no Page loads what it does not use.
+- **Hybrid by Choice**: static output by default, with full server capabilities when a Page or route needs them.
+- **Build once, serve the record**: the server runs what the build recorded and loads no build tooling.
 
 <RuiAlert variant="info" layout="banner" class="unstyled">
 	<RuiAlertTitle>Extensibility</RuiAlertTitle>
 	<RuiAlertDescription>
-		Ecopages' strength lies in its **Integration System**. You can add support for any view library by extending the
-		`IntegrationPlugin` class. Check out the [Custom Integration](/docs/plugins/custom-integration) guide to learn
-		how.
+		Ecopages' strength lies in its **Integration System**. You can add support for any view library with a serve
+		entry for rendering and a build entry for its build plugins. Check out the [Custom
+		Integration](/docs/plugins/custom-integration) guide to learn how.
 	</RuiAlertDescription>
 </RuiAlert>

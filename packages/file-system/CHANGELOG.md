@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.11.0
+
+### Minor Changes
+
+- [#1362](https://github.com/ecopages/ecopages/pull/1362) [`a462589`](https://github.com/ecopages/ecopages/commit/a462589c3d860218d98124731c262b1783f087b0) Thanks [@andeeplus](https://github.com/andeeplus)! - `dist/` alone is the deploy. `ecopages build` copies every package the server imports, core and the Integrations included, into `dist/server/node_modules/`, so a copy of `dist/` runs with `node dist/server/app.mjs` or `bun --no-install dist/server/app.mjs`, with no `node_modules`, source or install beside it. Packages with native addons are copied for the platform that built them; `dist/server/manifest.json` records it, and the server and `ecopages start` fail at once on another platform, naming the package. `build.standalone: { include }` copies packages no import names literally, such as one generated into `node_modules` at install, and `build.standalone: false` keeps the server loading packages from the app's `node_modules`. A package copied from a source folder rather than an install, such as a workspace package or a `link:` dependency, leaves its dotfiles and dot-folders behind, so its `.env` or `.git` never reaches `dist/`. Type declarations and source maps of the copied packages stay behind too, and a package brings the peers it declares only when its code loads modules by a computed name, such as with `createRequire`, and does not already import them, so a `typescript` peer kept for types copies no compiler.
+
+    A plain `node dist/server/app.mjs` is a production run from its first module: the server entry sets `NODE_ENV` to `production` when the environment leaves it unset, before any module of the app runs, so a package that picks its build as it is imported, such as React, loads its production build. `ecopages start` on Bun runs `bun run --no-install`, so a package missing from `dist/` fails instead of being installed from the registry. The React Integration loads React from the server graph's folder.
+
+    `@ecopages/file-system` adds `fileSystem.cloneFile()`, which copies a file as a clone where the file system supports it.
+
+    Breaking, acceptable before 1.0: a deploy that copied `node_modules` beside `dist/` still runs, but no longer needs it; remove it, or set `build.standalone: false`. The server loads no `.env` file itself: `ecopages start` still loads them, and a direct run takes them from the runtime, as `node --env-file=.env dist/server/app.mjs`.
+
+### Patch Changes
+
+- [#1326](https://github.com/ecopages/ecopages/pull/1326) [`e154ed2`](https://github.com/ecopages/ecopages/commit/e154ed2bc543c630c1e477ceb7ffc7942f391bfc) Thanks [@andeeplus](https://github.com/andeeplus)! - Add `fileSystem.linkDirectory(target, linkPath)`, which links a directory to another: a junction on Windows, which needs no privilege, and a symbolic link elsewhere. It fails when `linkPath` exists. A custom `FileSystem` passed to `installFileSystem` must now implement it.
+
+- [#1353](https://github.com/ecopages/ecopages/pull/1353) [`80d9e0a`](https://github.com/ecopages/ecopages/commit/80d9e0a347945c1a44cc9a2e88bd2ba062886897) Thanks [@andeeplus](https://github.com/andeeplus)! - `fileSystem.glob` takes `followSymlinks`: it enters linked folders and names each file by its path through the link, and fails on a link back to a folder it is already inside, naming the link. Given a function instead of `true`, it also calls it with each link it follows and the link's real path, an empty folder included. Without it, a glob still does not enter a linked folder, as Node's `fs.glob` does not.
+
+- [#1332](https://github.com/ecopages/ecopages/pull/1332) [`777e67c`](https://github.com/ecopages/ecopages/commit/777e67cc8b13efa1541f65649fd7c5105e4ee815) Thanks [@andeeplus](https://github.com/andeeplus)! - `fileSystem.watch` takes `modifiedSince`: each existing file the watch's initial index finds modified at or after that time is reported as a `change` before `ready` resolves, so an edit made before the watch read the file is not lost. Paths a later `add()` indexes are not reported.
+
+- [#1304](https://github.com/ecopages/ecopages/pull/1304) [`59c038d`](https://github.com/ecopages/ecopages/commit/59c038dbc462210f062ed50da96692957a9df344) Thanks [@andeeplus](https://github.com/andeeplus)! - On macOS, the file watcher now reports edits that the system dropped. While other processes write many files, `fseventsd` drops native events and Node and Bun do not say so, so an edit during a large install or checkout, or one made right after `ready` before the native stream runs, was never picked up. The watcher now rescans its roots about every two seconds, less often on large trees, and reports what differs from what it saw, without repeating changes the native watcher delivered. A rescan calls `ignored` about once for every entry, so keep that predicate cheap. A rescan runs only on macOS; Linux and Windows report an overflow themselves and are unchanged.
+
 ## 0.10.3
 
 No changes in this release.

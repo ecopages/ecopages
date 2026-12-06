@@ -35,10 +35,11 @@
 		"packages/core/src/hmr/**",
 		"packages/core/src/watchers/**",
 		"packages/core/src/dev.ts",
+		"packages/core/src/dev-client.ts",
 		"packages/core/src/adapters/node/dev-session.ts",
 		"packages/core/src/adapters/shared/hmr/**",
 		"packages/core/src/adapters/shared/runtime/dev-static-route-prewarm.ts",
 		"packages/core/src/adapters/shared/runtime/port-manager-default-prompt.ts"
 	],
-	"allowlistClosed": false
+	"allowlistClosed": true
 }

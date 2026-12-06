@@ -9,7 +9,7 @@
  */
 
 import RefreshRuntime from 'react-refresh/runtime';
-import { registerHmrHandler } from '@ecopages/core/client';
+import { registerHmrHandler } from '@ecopages/core/dev-client';
 import { hasFailedPageRoot } from '../../hydration/browser/page-root-failure.ts';
 import { refetchServerRender } from '../../hydration/browser/server-document.ts';
 

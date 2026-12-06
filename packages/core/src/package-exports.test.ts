@@ -18,6 +18,7 @@ describe('@ecopages/core package exports', () => {
 				'./config/write-types',
 				'./create-app',
 				'./declarations',
+				'./dev-client',
 				'./env',
 				'./errors',
 				'./global-injector-bootstrap',

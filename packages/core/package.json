@@ -118,6 +118,11 @@
 			"types": "./src/client.ts",
 			"default": "./src/client.ts"
 		},
+		"./dev-client": {
+			"import": "./src/dev-client.ts",
+			"types": "./src/dev-client.ts",
+			"default": "./src/dev-client.ts"
+		},
 		"./declarations": {
 			"types": "./src/declarations.d.ts"
 		},

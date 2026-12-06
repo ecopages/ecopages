@@ -65,6 +65,7 @@ const VENDOR_ENTRIES_VERSION = 3;
 const CORE_BROWSER_SPECIFIERS = [
 	'@ecopages/core',
 	'@ecopages/core/client',
+	'@ecopages/core/dev-client',
 	'@ecopages/core/errors',
 	'@ecopages/core/global-injector-bootstrap',
 	'@ecopages/core/hmr/client/hmr-runtime',

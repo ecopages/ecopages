@@ -31,13 +31,8 @@ export type PageReactRuntime = {
 export type { PageData };
 
 import { createElement, useEffect, type ReactNode } from 'react';
-import {
-	getEcoNavigationRuntime,
-	registerHmrHandler,
-	recoverRefusedImport,
-	registerRerunScript,
-	setActivePageModule,
-} from '@ecopages/core/client';
+import { getEcoNavigationRuntime, registerRerunScript, setActivePageModule } from '@ecopages/core/client';
+import { registerHmrHandler, recoverRefusedImport } from '@ecopages/core/dev-client';
 import { ECO_HYDRATED_ATTRIBUTE, PAGE_BOOTSTRAP_SCRIPT_ID } from '../../bundling/bootstrap-package-paths.ts';
 import { recordHydrationTiming, startHydrationClock } from './hydration-clock.ts';
 import { readPageDataDocument, type PageData } from '../page-data-reader.ts';

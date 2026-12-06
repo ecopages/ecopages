@@ -1,21 +1,6 @@
-export { type HmrHandler, registerHmrHandler } from './hmr/client/hmr-handler-registry.ts';
-export {
-	isHmrConnected,
-	readHydrationDuration,
-	reportHydrationDuration,
-	setActivePageModule,
-} from './hmr/client/hmr-session.ts';
+export { setActivePageModule } from './client/active-page-module.ts';
 /** @internal Lets Integration packages and core drop development-only work from a production build. */
 export { IS_PRODUCTION_BUILD } from './browser-env.ts';
-export { reportBuildError } from './hmr/client/build-error-presentation.ts';
-export {
-	type BuildErrorListener,
-	type BuildErrorSnapshot,
-	subscribeToBuildErrors,
-} from './hmr/client/build-error-registry.ts';
-/** @internal Lets Integration packages recover from a dev module the server refused; see its TSDoc. */
-export { recoverRefusedImport } from './hmr/client/refused-import.ts';
-export { getHmrUpdateBatch } from './hmr/client/hmr-update-batch.ts';
 export { DEV_PAGE_REFETCH_HEADER } from './adapters/shared/http/dev-html.ts';
 export { manageWindowScroll, type ManageWindowScrollOptions, type WindowScrollBehavior } from './client/scroll.ts';
 export {
@@ -26,13 +11,6 @@ export {
 } from './client/view-transitions.ts';
 export { ensurePageConfigLayouts } from './eco/page-layout-normalization.ts';
 export { isSameBrowserBuild } from './router/client/browser-build.ts';
-export { type DefineDevToolOptions, defineDevTool } from './dev-toolbar/define-dev-tool.ts';
-export {
-	DEV_MANIFEST_ELEMENT_ID,
-	type DevManifestAsset,
-	type DevManifestPageBrowserGraph,
-	type EcoDevManifest,
-} from './dev-toolbar/dev-toolbar-manifest-contract.ts';
 export {
 	isNonExecutableHeadScript,
 	isRerunScript,

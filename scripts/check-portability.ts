@@ -113,6 +113,7 @@ const coreRootFileLayers = new Map<string, string>([
 	['dev.ts', 'assembly'],
 	['cli.ts', 'assembly'],
 	['client.ts', 'assembly'],
+	['dev-client.ts', 'assembly'],
 	['index.ts', 'assembly'],
 	['index.browser.ts', 'assembly'],
 ]);

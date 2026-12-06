@@ -1,5 +1,4 @@
 let hmrConnected = false;
-let activePageModule: string | undefined;
 let hydrationDuration: number | undefined;
 
 export function isHmrConnected(): boolean {
@@ -8,14 +7,6 @@ export function isHmrConnected(): boolean {
 
 export function setHmrConnected(connected: boolean): void {
 	hmrConnected = connected;
-}
-
-export function setActivePageModule(url: string | undefined): void {
-	activePageModule = url;
-}
-
-export function getActivePageModule(): string | undefined {
-	return activePageModule;
 }
 
 /** @internal */

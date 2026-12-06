@@ -147,7 +147,7 @@ describe('navigation telemetry', () => {
 	});
 
 	it('records the hydration duration reported by the core Browser Runtime', async () => {
-		const { reportHydrationDuration } = await import('@ecopages/core/client');
+		const { reportHydrationDuration } = await import('@ecopages/core/dev-client');
 		reportHydrationDuration(12.6);
 		const { doc, listeners } = createDocumentHarness();
 		const api = initNavigationTelemetry(doc);

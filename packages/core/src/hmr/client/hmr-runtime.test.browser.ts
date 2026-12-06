@@ -1,5 +1,6 @@
 import { afterAll, expect, it, vi } from 'vitest';
-import { getEcoNavigationRuntime, isHmrConnected, setActivePageModule } from '../../client.ts';
+import { getEcoNavigationRuntime, setActivePageModule } from '../../client.ts';
+import { isHmrConnected } from '../../dev-client.ts';
 import { BUILD_ERROR_OVERLAY_ID } from './build-error-overlay.ts';
 import { registerHmrHandler } from './hmr-handler-registry.ts';
 import { getHmrUpdateBatch } from './hmr-update-batch.ts';

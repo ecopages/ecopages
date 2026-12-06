@@ -503,6 +503,31 @@ describe('view-reference preload', () => {
 		expect(output).toContain('{"isRef":true}');
 	});
 
+	it('finds a view the entry imports through an alias only its --tsconfig-override defines', async () => {
+		const rootDir = writeLinkedApp('entry-view-scan-tsconfig-alias-', {
+			'package.json': JSON.stringify({ type: 'module' }),
+			'tsconfig.json': JSON.stringify({ compilerOptions: { allowImportingTsExtensions: true } }),
+			'tsconfig.app.json': JSON.stringify({
+				compilerOptions: { allowImportingTsExtensions: true, paths: { '@views/*': ['./views/*'] } },
+			}),
+			'eco.config.ts': appConfigSource('jsx', '.tsx'),
+			'views/card.tsx': 'throw new Error("the view source must not run");\nexport default eco.page({});\n',
+			'entry.ts': [
+				"import card from '@views/card.tsx';",
+				"console.log(JSON.stringify({ isRef: card?.[Symbol.for('ecopages.view-reference')] === true }));",
+			].join('\n'),
+		});
+		roots.push(rootDir);
+
+		const output = await launchOnBun(rootDir, {
+			flags: ['--tsconfig-override=tsconfig.app.json'],
+			expected: '{"isRef":true}',
+			timeoutMs: 60_000,
+		});
+
+		expect(output).toContain('{"isRef":true}');
+	});
+
 	it('scans the entry graph of a Bun launch without the lifecycle flags BUN_OPTIONS gives', async () => {
 		const rootDir = writeLinkedApp('entry-view-scan-bun-options-', {
 			'package.json': JSON.stringify({ type: 'module' }),

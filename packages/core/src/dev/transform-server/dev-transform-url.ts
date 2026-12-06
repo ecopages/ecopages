@@ -1,6 +1,5 @@
 import { path } from '@ecopages/file-system/path';
 
-import { fileSystem } from '@ecopages/file-system';
 import { DEV_TRANSFORM_URL_PREFIX, stripModuleUrlQuery } from '../../hmr/hmr-asset-paths.ts';
 import { decodeHmrDynamicSegments, encodeHmrDynamicSegments } from '../../hmr/hmr-entrypoint-output.ts';
 import { PLAIN_CSS_KINDS, type StylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
@@ -9,31 +8,18 @@ import type { DevModuleAccess } from './dev-module-access.ts';
 export { DEV_TRANSFORM_URL_PREFIX } from '../../hmr/hmr-asset-paths.ts';
 
 /**
- * The URL extension of each compiled source extension, in the order a URL's lookup tries them.
+ * The extensions of the source modules the server compiles.
  *
  * @remarks
- * The one list URL generation and lookup read, so every module the server names in an import it can also find. A
- * `.mts`, `.mjs` or `.cjs` module keeps its own extension, so each has a URL of its own that leads back to it, and
- * none shares one with a `.ts` or `.js` module beside it; the server serves every module as JavaScript, whatever its
- * URL ends in.
+ * A module's URL keeps its source extension, so two modules that differ only in it, such as `a.ts` and `a.tsx`, have
+ * URLs of their own that each lead back to their file. The server serves every module as JavaScript, whatever its URL
+ * ends in.
  */
-const SOURCE_URL_EXTENSIONS: ReadonlyArray<readonly [source: string, url: string]> = [
-	['.tsx', '.js'],
-	['.ts', '.js'],
-	['.jsx', '.js'],
-	['.js', '.js'],
-	['.mdx', '.js'],
-	['.md', '.js'],
-	['.mts', '.mts'],
-	['.mjs', '.mjs'],
-	['.cjs', '.cjs'],
-];
+const SOURCE_EXTENSIONS = ['.tsx', '.ts', '.jsx', '.js', '.mdx', '.md', '.mts', '.mjs', '.cjs'];
 const FS_URL_SEGMENT = '@fs';
 
 function toDevTransformUrlPath(relativeOrAbsolutePath: string): string {
-	const entry = SOURCE_URL_EXTENSIONS.find(([source]) => relativeOrAbsolutePath.endsWith(source));
-	const urlPath = entry ? `${relativeOrAbsolutePath.slice(0, -entry[0].length)}${entry[1]}` : relativeOrAbsolutePath;
-	return encodeHmrDynamicSegments(urlPath).split('/').map(encodeURIComponent).join('/');
+	return encodeHmrDynamicSegments(relativeOrAbsolutePath).split('/').map(encodeURIComponent).join('/');
 }
 
 /**
@@ -62,23 +48,15 @@ export function resolveDevTransformModuleUrl(access: DevModuleAccess, entrypoint
 }
 
 function resolveExistingModuleFile(
-	jsPath: string,
+	sourcePath: string,
 	access: DevModuleAccess,
 	kinds: StylesheetKinds,
 ): string | undefined {
-	if (jsPath.endsWith('.json') || kinds.isStylesheet(jsPath)) {
-		return access.authorize(jsPath) === undefined ? undefined : jsPath;
-	}
-
-	for (const [source, url] of SOURCE_URL_EXTENSIONS) {
-		if (!jsPath.endsWith(url)) continue;
-		const candidate = `${jsPath.slice(0, -url.length)}${source}`;
-		if (fileSystem.exists(candidate) && access.authorize(candidate) !== undefined) {
-			return candidate;
-		}
-	}
-
-	return undefined;
+	const served =
+		sourcePath.endsWith('.json') ||
+		kinds.isStylesheet(sourcePath) ||
+		SOURCE_EXTENSIONS.some((extension) => sourcePath.endsWith(extension));
+	return served && access.authorize(sourcePath) !== undefined ? sourcePath : undefined;
 }
 
 /**

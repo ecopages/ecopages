@@ -12,8 +12,36 @@ function stripJsonComments(source: string): string {
 	return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 }
 
+/**
+ * The tsconfig Bun resolves every module of this process with when it was launched with `--tsconfig-override`, relative
+ * to the working directory as Bun reads it, or `undefined`.
+ *
+ * @remarks
+ * Bun puts the flags of `BUN_OPTIONS` in `process.execArgv` too. Of several, the last is read.
+ */
+function bunTsconfigOverride(): string | undefined {
+	if (!process.versions.bun) return undefined;
+	const { execArgv } = process;
+	let override: string | undefined;
+	for (let index = 0; index < execArgv.length; index++) {
+		const flag = execArgv[index]!;
+		if (flag.startsWith('--tsconfig-override=')) override = flag.slice('--tsconfig-override='.length);
+		else if (flag === '--tsconfig-override' && execArgv[index + 1] !== undefined) override = execArgv[++index];
+	}
+	return override === undefined ? undefined : path.resolve(path.cwd(), path.fromNative(override));
+}
+
+/**
+ * The tsconfig of `projectRoot`: the one the runtime resolves its modules with ({@link bunTsconfigOverride}), else its
+ * `tsconfig.json`.
+ *
+ * @remarks
+ * Bun applies `--tsconfig-override` to every module it loads, whatever folder holds it, so the build resolves an alias
+ * as the running app does, and the Bun entry view scan finds a view imported through an alias only the override
+ * defines.
+ */
 function findTsconfigPath(projectRoot: string): string | undefined {
-	const candidate = path.join(projectRoot, 'tsconfig.json');
+	const candidate = bunTsconfigOverride() ?? path.join(projectRoot, 'tsconfig.json');
 	return fileSystem.exists(candidate) ? candidate : undefined;
 }
 

@@ -21,6 +21,7 @@ import { HmrManager } from '../shared/hmr/hmr-manager.ts';
 import { ProjectWatcher } from '../../watchers/project-watcher.ts';
 import { attachNodeHttpWebSocketUpgrades } from '../shared/ws/node-http-websocket-upgrades.ts';
 import { collectBrowserGraphEntryFiles } from '../../dev/transform-server/dev-browser-module-graph.ts';
+import { requireBuildRuntime } from '../../utils/app-runtime.ts';
 
 export type DevSessionOptions = {
 	appConfig: EcoPagesAppConfig;
@@ -76,7 +77,7 @@ export class DevSession {
 
 	public async start(): Promise<void> {
 		const { appConfig, runtime, server, websocketHandlers } = this.options;
-		runtime.hmr = this.hmrManager;
+		requireBuildRuntime(appConfig).hmr = this.hmrManager;
 		this.hmrManager.setEnabled(true);
 
 		attachNodeHttpWebSocketUpgrades(server, {

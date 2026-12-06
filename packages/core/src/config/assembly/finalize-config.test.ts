@@ -12,6 +12,7 @@ import { fileSystem } from '@ecopages/file-system';
 import { finalizeEcoPagesConfig } from './finalize-config.ts';
 import type { EcoPagesUserConfig } from '../user-config-types.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
+import { requireBuildRuntime } from '../../utils/app-runtime.ts';
 
 const createMockIntegration = (
 	name: string,
@@ -193,8 +194,8 @@ describe('finalizeEcoPagesConfig', () => {
 				createMockIntegration('second', ['.second'], [browserPlugin]),
 			],
 		});
-		expect(requireAppRuntime(config).buildManifest.server).toEqual([serverPlugin]);
-		expect(requireAppRuntime(config).buildManifest.browser).toEqual([browserPlugin]);
+		expect(requireBuildRuntime(config).buildManifest.server).toEqual([serverPlugin]);
+		expect(requireBuildRuntime(config).buildManifest.browser).toEqual([browserPlugin]);
 	});
 
 	beforeEach(() => {
@@ -249,9 +250,9 @@ describe('finalizeEcoPagesConfig', () => {
 		const config = await finalize();
 		const runtime = requireAppRuntime(config);
 
-		expect(runtime.buildAdapter).toBeInstanceOf(RolldownBuildAdapter);
-		expect(runtime.buildManifest.server).toHaveLength(0);
-		expect(runtime.buildManifest.browser).toHaveLength(0);
+		expect(runtime.build!.buildAdapter).toBeInstanceOf(RolldownBuildAdapter);
+		expect(runtime.build!.buildManifest.server).toHaveLength(0);
+		expect(runtime.build!.buildManifest.browser).toHaveLength(0);
 		expect(runtime).not.toHaveProperty('entrypointDependencyGraph');
 	});
 
@@ -293,7 +294,7 @@ describe('finalizeEcoPagesConfig', () => {
 				integrationRuntimePlugin,
 				integrationBrowserPlugin,
 			].map((plugin) => plugin.name);
-			const manifest = requireAppRuntime(config).buildManifest;
+			const manifest = requireBuildRuntime(config).buildManifest;
 			expect(manifest.server.map((plugin) => plugin.name)).toEqual(contributed);
 			expect(manifest.browser.map((plugin) => plugin.name)).toEqual(contributed);
 		} finally {

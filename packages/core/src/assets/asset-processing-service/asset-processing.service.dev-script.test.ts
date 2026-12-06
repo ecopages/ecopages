@@ -6,7 +6,7 @@ import {
 	writeSourceFile,
 } from '../../adapters/shared/hmr/hmr-manager.test-helpers.ts';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
 import type { ClientBridgeEvent } from '../../types/contracts.ts';
 import type { AssetDefinition } from './assets.types.ts';
 import { AssetProcessingService } from './asset-processing.service.ts';
@@ -29,7 +29,7 @@ async function startApp() {
 	/** What a watcher batch does before the next request: evicts what the file touched and tells the HMR manager. */
 	const save = async (source: string) => {
 		fs.writeFileSync(module, source);
-		requireAppRuntime(config).buildInputIndex.recordChanges([module]);
+		requireBuildRuntime(config).buildInputIndex.recordChanges([module]);
 		await manager.handleFileChanges([module]);
 	};
 	const request = (dependencies: AssetDefinition[]) => service.processDependencies(dependencies, undefined);

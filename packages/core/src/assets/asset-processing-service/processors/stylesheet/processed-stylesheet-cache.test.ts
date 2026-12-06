@@ -8,7 +8,7 @@ import { finalizeEcoPagesConfig } from '../../../../config/assembly/finalize-con
 import type { EcoPagesAppConfig, IClientBridge } from '../../../../config/internal-types.ts';
 import { DevelopmentStylesheetService } from '../../../../dev/stylesheets/development-stylesheet.service.ts';
 import type { StylesheetInvalidation } from '../../../../plugins/processor.ts';
-import { requireAppRuntime } from '../../../../utils/app-runtime.ts';
+import { requireBuildRuntime } from '../../../../utils/app-runtime.ts';
 import { compileStylesheetModule } from './stylesheet-module.ts';
 import { ProcessedStylesheetCache } from './processed-stylesheet-cache.ts';
 
@@ -40,7 +40,7 @@ function write(relativePath: string, contents: string): string {
 }
 
 async function buildServer(entry: string): Promise<string> {
-	const result = await requireAppRuntime(config).buildAdapter.build(
+	const result = await requireBuildRuntime(config).buildAdapter.build(
 		createServerBuildRequest(config, {
 			entrypoints: [entry],
 			outdir: path.join(rootDir, 'out'),

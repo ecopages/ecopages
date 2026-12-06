@@ -615,8 +615,8 @@ export class RouteRegistry {
 	private useLinkedFolders(linkedFolders: Map<string, string>): void {
 		this.linkedFolders = linkedFolders;
 		if (linkedFolders.size === 0) return;
-		const { buildInputIndex } = requireAppRuntime(this.appConfig);
-		for (const folder of linkedFolders.keys()) buildInputIndex.recordWatchPath(folder);
+		const buildInputIndex = requireAppRuntime(this.appConfig).build?.buildInputIndex;
+		for (const folder of linkedFolders.keys()) buildInputIndex?.recordWatchPath(folder);
 	}
 
 	/**

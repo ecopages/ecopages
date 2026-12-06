@@ -12,7 +12,7 @@ import type {
 import { registerDiscoveredDependencies } from '../../../eco/discovered-dependencies.ts';
 import { setResolvedLazyTriggers } from '../../../eco/component-internal-state.ts';
 import { BuildInputDependencyIndex } from '../../../build/cache/build-input-dependency-index.ts';
-import { requireAppRuntime } from '../../../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../../utils/app-runtime.ts';
 import type { AppRuntime } from '../../../config/assembly/app-runtime.ts';
 import { SessionPageBrowserGraphCache } from '../page-browser-graph/page-browser-graph-session.ts';
 import type {
@@ -28,6 +28,7 @@ import { eco } from '../../../eco/eco.ts';
 import { createMiddleware } from '../../../middleware/create-middleware.ts';
 import { resolvePageDependenciesFromContext } from '../../page-loading/resolved-page-dependencies.ts';
 import { createSourceKeysRuntime } from '../../../__fixtures__/runtime/source-keys-runtime.ts';
+import type { BuildRuntime } from '../../../config/assembly/build-runtime.ts';
 
 type PageConfig = EcoPageComponent<Record<string, unknown>>['config'];
 type GroupedContentScript = Extract<AssetDefinition, { kind: 'script'; source: 'content' }>;
@@ -75,8 +76,10 @@ function createOrchestrator(
 		cache: { defaultStrategy: 'static' },
 		integrations: options.integrations ?? [],
 		appRuntime: {
-			buildInputIndex: new BuildInputDependencyIndex(),
-			pageBrowserGraphSession: new SessionPageBrowserGraphCache(),
+			build: {
+				buildInputIndex: new BuildInputDependencyIndex(),
+				pageBrowserGraphSession: new SessionPageBrowserGraphCache(),
+			} as BuildRuntime,
 			...createSourceKeysRuntime(path.resolve('/app')),
 			layoutFiles: new Set<string>(),
 		} as AppRuntime,
@@ -293,7 +296,7 @@ describe('RouteRenderOrchestrator prepareRenderOptions', () => {
 			const { flow, appConfig } = createOrchestrator();
 			const routeFile = path.resolve('/app/pages/about.html');
 			const routeHelper = path.resolve('/app/components/shared-title.ts');
-			requireAppRuntime(appConfig).buildInputIndex.register({ consumer: 'server-route-module', key: routeFile }, [
+			requireBuildRuntime(appConfig).buildInputIndex.register({ consumer: 'server-route-module', key: routeFile }, [
 				routeFile,
 				routeHelper,
 			]);
@@ -306,7 +309,7 @@ describe('RouteRenderOrchestrator prepareRenderOptions', () => {
 			);
 
 			expect(result.sourceDependencyPaths).toEqual(expect.arrayContaining([routeFile, routeHelper]));
-			expect(requireAppRuntime(appConfig).buildInputIndex.recordedWatchPaths()).toContain(routeHelper);
+			expect(requireBuildRuntime(appConfig).buildInputIndex.recordedWatchPaths()).toContain(routeHelper);
 		});
 
 		it('collects none in production, where nothing watches them', async () => {
@@ -322,7 +325,7 @@ describe('RouteRenderOrchestrator prepareRenderOptions', () => {
 			);
 
 			expect(result.sourceDependencyPaths).toBeUndefined();
-			expect(requireAppRuntime(appConfig).buildInputIndex.recordedWatchPaths()).toEqual([]);
+			expect(requireBuildRuntime(appConfig).buildInputIndex.recordedWatchPaths()).toEqual([]);
 		});
 
 		it('adds nested Component identity files', async () => {
@@ -380,7 +383,7 @@ describe('RouteRenderOrchestrator prepareRenderOptions', () => {
 				...watchFiles.map((file) => path.resolve('/app', file)),
 			]);
 			expect(result.sourceDependencyPaths).toEqual(expected);
-			expect(requireAppRuntime(appConfig).buildInputIndex.recordedWatchPaths()).toEqual(expected);
+			expect(requireBuildRuntime(appConfig).buildInputIndex.recordedWatchPaths()).toEqual(expected);
 		});
 	});
 

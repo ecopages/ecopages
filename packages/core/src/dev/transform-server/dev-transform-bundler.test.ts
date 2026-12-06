@@ -170,8 +170,8 @@ describe('DevTransformBundler', () => {
 
 		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
 		const runtime = requireAppRuntime(config);
-		const existingManifest = runtime.buildManifest;
-		runtime.buildManifest = {
+		const existingManifest = runtime.build!.buildManifest;
+		runtime.build!.buildManifest = {
 			...existingManifest,
 			browser: [
 				...existingManifest.browser,

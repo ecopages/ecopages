@@ -9,7 +9,7 @@ import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts
 import { getDevelopmentStylesheetService } from '../../dev/stylesheets/development-stylesheet.service.ts';
 import { createRecordingBridge } from '../../processor-contract.ts';
 import { Processor } from '../../plugins/processor.ts';
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
 import type { ClientBridgeEvent } from '../../types/contracts.ts';
 import type { AssetDefinition } from './assets.types.ts';
 import { AssetProcessingService } from './asset-processing.service.ts';
@@ -53,7 +53,7 @@ async function startApp(options: { cssModules?: boolean } = {}) {
 	/** What a watcher batch does to the asset service before the next request: evicts what the file touched. */
 	const save = async (filePath: string, css: string) => {
 		fs.writeFileSync(filePath, css);
-		requireAppRuntime(config).buildInputIndex.recordChanges([filePath]);
+		requireBuildRuntime(config).buildInputIndex.recordChanges([filePath]);
 		await manager.handleFileChanges([filePath]);
 	};
 	const request = (filePath: string) => {

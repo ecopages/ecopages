@@ -5,7 +5,7 @@ import { inspect } from 'node:util';
 import { describe, test, vi } from 'vitest';
 import { requireBuildQueue } from '../../../build/runtime/build-queue.ts';
 import { DEV_TRANSFORM_URL_PREFIX } from '../../../dev/transform-server/dev-transform-url.ts';
-import { requireAppRuntime } from '../../../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../../utils/app-runtime.ts';
 import { finalizeEcoPagesConfig } from '../../../config/assembly/finalize-config.ts';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import type { ClientBridgeEvent } from '../../../types/contracts.ts';
@@ -211,7 +211,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 		const { manager } = await create(config);
 		await manager.registerEntrypoint(entrypointPath);
 		const dependencyGraph = manager.getDefaultContext().getEntrypointDependencyGraph();
-		runtime.buildInputIndex.register({ consumer: 'entrypoint', key: path.resolve(entrypointPath) }, [
+		runtime.build!.buildInputIndex.register({ consumer: 'entrypoint', key: path.resolve(entrypointPath) }, [
 			entrypointPath,
 			dependencyPath,
 		]);
@@ -232,13 +232,13 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 
 		const { manager } = await create(config);
 		const graph = manager.getDefaultContext().getEntrypointDependencyGraph();
-		runtime.buildInputIndex.register({ consumer: 'entrypoint', key: path.resolve(entrypointPath) }, [
+		runtime.build!.buildInputIndex.register({ consumer: 'entrypoint', key: path.resolve(entrypointPath) }, [
 			entrypointPath,
 			dependencyPath,
 		]);
 
 		assert.deepEqual(graph.getDependencyEntrypoints(dependencyPath), new Set([path.resolve(entrypointPath)]));
-		assert.deepEqual(runtime.buildInputIndex.resolveKeys('entrypoint', dependencyPath), [
+		assert.deepEqual(runtime.build!.buildInputIndex.resolveKeys('entrypoint', dependencyPath), [
 			path.resolve(entrypointPath),
 		]);
 	});
@@ -257,7 +257,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 
 		assert.equal(response?.status, 200);
 		assert.deepEqual(
-			requireAppRuntime(manager.appConfig).buildInputIndex.resolveKeys('entrypoint', dependencyPath),
+			requireBuildRuntime(manager.appConfig).buildInputIndex.resolveKeys('entrypoint', dependencyPath),
 			[path.resolve(entrypointPath)],
 		);
 	});
@@ -293,7 +293,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 		assert.equal(importModule.mock.calls.length, 0);
 	});
 
-	test('registers script-change handlers on the session and clears runtime.hmr on stop', async () => {
+	test('registers script-change handlers on the session and clears runtime.build!.hmr on stop', async () => {
 		const rootDir = createTempRoot('ecopages-hmr-contract-script-handler-session');
 		const scriptPath = path.join(rootDir, 'src', 'counter.script.ts');
 		fs.mkdirSync(path.dirname(scriptPath), { recursive: true });
@@ -302,15 +302,15 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 		const handler = vi.fn();
 
 		const { manager: firstManager } = await create(config);
-		assert.equal(requireAppRuntime(config).hmr, firstManager);
+		assert.equal(requireBuildRuntime(config).hmr, firstManager);
 		firstManager.onScriptEntrypointChanged(handler);
 		await firstManager.registerScriptEntrypoint(scriptPath);
 
 		firstManager.stop();
-		assert.equal(requireAppRuntime(config).hmr, null);
+		assert.equal(requireBuildRuntime(config).hmr, null);
 
 		const { manager: secondManager } = await create(config);
-		assert.equal(requireAppRuntime(config).hmr, secondManager);
+		assert.equal(requireBuildRuntime(config).hmr, secondManager);
 		secondManager.onScriptEntrypointChanged(handler);
 		await secondManager.registerScriptEntrypoint(scriptPath);
 

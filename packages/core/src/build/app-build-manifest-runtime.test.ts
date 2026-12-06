@@ -42,8 +42,8 @@ test('activation resolves global scripts once, after setup, however many callers
 test('an Integration that finishes setup makes the dev server compile its browser modules again', async () => {
 	const { appConfig, integration } = await createApp();
 	const invalidateCompiledModules = vi.fn();
-	appConfig.appRuntime!.hmr = { invalidateCompiledModules } as unknown as NonNullable<
-		NonNullable<typeof appConfig.appRuntime>['hmr']
+	appConfig.appRuntime!.build!.hmr = { invalidateCompiledModules } as unknown as NonNullable<
+		NonNullable<NonNullable<typeof appConfig.appRuntime>['build']>['hmr']
 	>;
 
 	await ensureIntegrationRuntimeReady({ appConfig, integrationName: integration.name });

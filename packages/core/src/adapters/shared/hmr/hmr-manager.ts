@@ -32,7 +32,7 @@ import type {
 	ResolvedHmrEntrypoint,
 } from '../../../types/contracts.ts';
 import { DevTransformEntrypointRegistry } from './dev-transform-entrypoint-registry.ts';
-import { requireAppRuntime } from '../../../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../../utils/app-runtime.ts';
 import { clearAppPageCache } from '../../../page-cache/page-cache-service.ts';
 import { DevTransformServer } from '../../../dev/transform-server/dev-transform-server.ts';
 import { getStylesheetKinds, type StylesheetKinds } from '../../../plugins/stylesheet-kinds.ts';
@@ -121,9 +121,9 @@ export class HmrManager implements IHmrManager {
 		};
 		this.entrypointRegistry = new DevTransformEntrypointRegistry();
 		this.invalidationService = getDevelopmentInvalidationService(appConfig);
-		const runtime = requireAppRuntime(appConfig);
-		runtime.hmr = this;
-		this.buildInputIndex = runtime.buildInputIndex;
+		const build = requireBuildRuntime(appConfig);
+		build.hmr = this;
+		this.buildInputIndex = build.buildInputIndex;
 		this.devTransformServer = new DevTransformServer({
 			appConfig: this.appConfig,
 			onModuleDependencies: (modulePath, dependencies) => {
@@ -682,8 +682,9 @@ export class HmrManager implements IHmrManager {
 		this.entrypointRegistry.clearAll();
 		this.devTransformServer.reset();
 		this.buildInputIndex.clearConsumer('entrypoint');
-		if (this.appConfig.appRuntime?.hmr === this) {
-			this.appConfig.appRuntime.hmr = null;
+		const build = this.appConfig.appRuntime?.build;
+		if (build?.hmr === this) {
+			build.hmr = null;
 		}
 	}
 

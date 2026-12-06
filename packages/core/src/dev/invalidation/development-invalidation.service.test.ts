@@ -4,7 +4,7 @@ import { path } from '@ecopages/file-system/path';
 import { describe, expect, it, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
 import { Processor } from '../../plugins/processor.js';
 import {
 	DevelopmentInvalidationService,
@@ -244,7 +244,7 @@ describe('DevelopmentInvalidationService', () => {
 		const service = new DevelopmentInvalidationService(appConfig);
 		const sharedModule = path.resolve('/test/project/src/components/shared.tsx');
 		const serverOnlyModule = path.resolve('/test/project/src/components/server-only.tsx');
-		const inputIndex = requireAppRuntime(appConfig).buildInputIndex;
+		const inputIndex = requireBuildRuntime(appConfig).buildInputIndex;
 		inputIndex.register(
 			{ consumer: 'server-route-module', key: path.resolve('/test/project/src/pages/index.tsx') },
 			[path.resolve('/test/project/src/pages/index.tsx'), sharedModule, serverOnlyModule],
@@ -294,18 +294,18 @@ describe('DevelopmentInvalidationService', () => {
 			appConfig.absolutePaths.htmlTemplatePath = htmlTemplate;
 			const runtime = requireAppRuntime(appConfig);
 			for (const reader of readers) {
-				runtime.buildInputIndex.register({ consumer: 'server-route-module', key: reader }, [reader, island]);
+				runtime.build!.buildInputIndex.register({ consumer: 'server-route-module', key: reader }, [reader, island]);
 			}
 			if (!readers.includes(htmlTemplate)) {
-				runtime.buildInputIndex.register({ consumer: 'server-route-module', key: htmlTemplate }, [
+				runtime.build!.buildInputIndex.register({ consumer: 'server-route-module', key: htmlTemplate }, [
 					htmlTemplate,
 				]);
 			}
-			runtime.buildInputIndex.register({ consumer: 'entrypoint', key: island }, [island]);
+			runtime.build!.buildInputIndex.register({ consumer: 'entrypoint', key: island }, [island]);
 			return {
 				service: new DevelopmentInvalidationService(appConfig),
-				renders: runtime.staticComponentRenders,
-				inputIndex: runtime.buildInputIndex,
+				renders: runtime.build!.staticComponentRenders,
+				inputIndex: runtime.build!.buildInputIndex,
 			};
 		}
 
@@ -390,7 +390,7 @@ describe('DevelopmentInvalidationService', () => {
 		const serverPage = path.resolve('/test/project/src/pages/about.kita.tsx');
 		const component = path.resolve('/test/project/src/components/clicker.tsx');
 		const sharedComponent = path.resolve('/test/project/src/components/shared.tsx');
-		const inputIndex = requireAppRuntime(appConfig).buildInputIndex;
+		const inputIndex = requireBuildRuntime(appConfig).buildInputIndex;
 		inputIndex.register({ consumer: 'server-route-module', key: pageModule }, [
 			pageModule,
 			component,
@@ -414,7 +414,7 @@ describe('DevelopmentInvalidationService', () => {
 	it('announces each applied change batch to the build-input index', async () => {
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
 		const announced: string[][] = [];
-		requireAppRuntime(appConfig).buildInputIndex.subscribeToChanges((filePaths) => announced.push([...filePaths]));
+		requireBuildRuntime(appConfig).buildInputIndex.subscribeToChanges((filePaths) => announced.push([...filePaths]));
 		const service = new DevelopmentInvalidationService(appConfig);
 
 		await service.applyDevFileChanges({
@@ -430,7 +430,7 @@ describe('DevelopmentInvalidationService', () => {
 
 	it('invalidates cached Page Browser Graphs that depend on a changed file', async () => {
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
-		const session = requireAppRuntime(appConfig).pageBrowserGraphSession;
+		const session = requireBuildRuntime(appConfig).pageBrowserGraphSession;
 		const routeFile = path.resolve('/test/project/src/pages/index.kita.tsx');
 		const helperFile = path.resolve('/test/project/src/lib/helper.ts');
 		const build = vi.fn(async () => ({
@@ -463,7 +463,7 @@ describe('DevelopmentInvalidationService', () => {
 
 	it('unregisters route-module inputs when a route is removed', async () => {
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
-		const index = requireAppRuntime(appConfig).buildInputIndex;
+		const index = requireBuildRuntime(appConfig).buildInputIndex;
 		const routeFile = path.resolve('/test/project/src/pages/about.tsx');
 		const helperFile = path.resolve('/test/project/src/lib/page-title.ts');
 		index.register({ consumer: 'server-route-module', key: routeFile }, [routeFile, helperFile]);
@@ -586,7 +586,7 @@ describe('DevelopmentInvalidationService', () => {
 		const service = new DevelopmentInvalidationService(appConfig);
 		const imported = path.join(appConfig.absolutePaths.srcDir, 'components/card.css');
 		const linked = path.join(appConfig.absolutePaths.srcDir, 'styles/main.css');
-		requireAppRuntime(appConfig).buildInputIndex.register(
+		requireBuildRuntime(appConfig).buildInputIndex.register(
 			{ consumer: 'entrypoint', key: path.join(appConfig.absolutePaths.srcDir, 'components/card.script.ts') },
 			[imported],
 		);
@@ -609,7 +609,7 @@ describe('DevelopmentInvalidationService', () => {
 		const publicFile = path.join(appConfig.absolutePaths.publicDir, 'data.json');
 		const stylesheet = path.join(appConfig.absolutePaths.srcDir, 'styles/main.css');
 		const unreadStylesheet = path.join(appConfig.absolutePaths.srcDir, 'styles/other.css');
-		requireAppRuntime(appConfig).buildInputIndex.register(
+		requireBuildRuntime(appConfig).buildInputIndex.register(
 			{ consumer: 'server-route-module', key: path.resolve('/test/project/page.tsx') },
 			[publicFile, stylesheet],
 		);
@@ -772,7 +772,7 @@ describe('DevelopmentInvalidationService', () => {
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
 		appConfig.processors.set('css', new StylesheetProcessor());
 		const runtime = requireAppRuntime(appConfig);
-		const pageCache = new PageCacheService({ dependencyIndex: runtime.buildInputIndex });
+		const pageCache = new PageCacheService({ dependencyIndex: runtime.build!.buildInputIndex });
 		runtime.pageCache = pageCache;
 		const clearHtml = vi.spyOn(pageCache, 'clear');
 		const invalidateHtml = vi.spyOn(pageCache, 'invalidateBySourceDependencyPaths');
@@ -792,7 +792,7 @@ describe('DevelopmentInvalidationService', () => {
 	it('evicts only the cached HTML documents that recorded a changed source file', async () => {
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
 		const runtime = requireAppRuntime(appConfig);
-		const pageCache = new PageCacheService({ dependencyIndex: runtime.buildInputIndex });
+		const pageCache = new PageCacheService({ dependencyIndex: runtime.build!.buildInputIndex });
 		runtime.pageCache = pageCache;
 		const clearHtml = vi.spyOn(pageCache, 'clear');
 		const service = new DevelopmentInvalidationService(appConfig);
@@ -838,7 +838,7 @@ describe('DevelopmentInvalidationService', () => {
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
 		appConfig.additionalWatchPaths = ['data'];
 		const runtime = requireAppRuntime(appConfig);
-		const pageCache = new PageCacheService({ dependencyIndex: runtime.buildInputIndex });
+		const pageCache = new PageCacheService({ dependencyIndex: runtime.build!.buildInputIndex });
 		runtime.pageCache = pageCache;
 		const clearHtml = vi.spyOn(pageCache, 'clear');
 		const service = new DevelopmentInvalidationService(appConfig);

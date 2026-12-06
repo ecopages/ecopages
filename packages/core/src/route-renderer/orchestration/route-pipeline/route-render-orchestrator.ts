@@ -21,7 +21,7 @@ import type {
 } from '../../../assets/asset-processing-service/index.ts';
 import { isProductionRuntime } from '../../../utils/runtime.ts';
 import { collectHtmlCacheSourceDependencyPaths } from '../../../page-cache/html-page-cache-dependency-index.ts';
-import { requireAppRuntime } from '../../../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../../utils/app-runtime.ts';
 import { getComponentIdentity, type ComponentIdentity } from '../../../eco/component-identity.ts';
 import type { HtmlDocumentContribution } from '../../../html/html-transformer.service.ts';
 import {
@@ -576,7 +576,7 @@ export class RouteRenderOrchestrator {
 		processedAssets: Parameters<typeof collectHtmlCacheSourceDependencyPaths>[0]['processedAssets'];
 		graphDependencyPaths: ReadonlySet<string> | undefined;
 	}): string[] {
-		const buildInputIndex = requireAppRuntime(this.appConfig).buildInputIndex;
+		const buildInputIndex = requireBuildRuntime(this.appConfig).buildInputIndex;
 		const sourceDependencyPaths = collectHtmlCacheSourceDependencyPaths({
 			routeFile: input.routeFile,
 			processedAssets: input.processedAssets,
@@ -605,7 +605,7 @@ export class RouteRenderOrchestrator {
 			return sourcePaths;
 		}
 
-		const templateClosure = requireAppRuntime(this.appConfig).buildInputIndex.sourcePaths({
+		const templateClosure = requireBuildRuntime(this.appConfig).buildInputIndex.sourcePaths({
 			consumer: 'server-route-module',
 			key: path.resolve(htmlTemplatePath),
 		});

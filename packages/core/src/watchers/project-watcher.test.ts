@@ -10,7 +10,7 @@ import { isPathInside } from '../utils/path-containment.ts';
 import type { IClientBridge } from '../config/internal-types.ts';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import { RouteRegistry } from '../router/server/route-registry.ts';
-import { requireAppRuntime } from '../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../utils/app-runtime.ts';
 import { getDevelopmentInvalidationService } from '../dev/invalidation/development-invalidation.service.ts';
 import type { AppModuleLoaderContract } from '../build/server/app-module-loader.service.ts';
 import {
@@ -228,20 +228,20 @@ describe('ProjectWatcher', () => {
 				entryFingerprint: `file:${linkFile}`,
 				policy: 'development' as const,
 			};
-			await runtime.pageBrowserGraphSession.resolveGraph(graphKey, new Set([linkFile]), async () => ({
+			await runtime.build!.pageBrowserGraphSession.resolveGraph(graphKey, new Set([linkFile]), async () => ({
 				result: { entryAssets: [], chunkAssets: [] },
 				dependencyPaths: new Set([linkFile]),
 			}));
-			runtime.buildInputIndex.register({ consumer: 'server-route-module', key: linkFile }, [realFile]);
+			runtime.build!.buildInputIndex.register({ consumer: 'server-route-module', key: linkFile }, [realFile]);
 
 			rmSync(realFile);
 			await emit('unlink', realFile);
 
 			expect(
-				runtime.pageBrowserGraphSession.getGraphByRoute('ecopages-html', linkFile, 'development'),
+				runtime.build!.pageBrowserGraphSession.getGraphByRoute('ecopages-html', linkFile, 'development'),
 			).toBeUndefined();
 			for (const key of [linkFile, realFile]) {
-				expect(runtime.buildInputIndex.sourcePaths({ consumer: 'server-route-module', key })).toEqual([]);
+				expect(runtime.build!.buildInputIndex.sourcePaths({ consumer: 'server-route-module', key })).toEqual([]);
 			}
 			expect(router.matchRequest('http://localhost:3000/guide/added')).toBeNull();
 		});
@@ -359,11 +359,11 @@ describe('ProjectWatcher', () => {
 				file: (c) => path.join(c.absolutePaths.srcDir, 'components', 'Shared.tsx'),
 				arrange: ({ config }) => {
 					const sharedFile = path.join(config.absolutePaths.srcDir, 'components', 'Shared.tsx');
-					requireAppRuntime(config).buildInputIndex.register(
+					requireBuildRuntime(config).buildInputIndex.register(
 						{ consumer: 'server-route-module', key: path.join(config.absolutePaths.pagesDir, 'index.tsx') },
 						[sharedFile],
 					);
-					requireAppRuntime(config).buildInputIndex.register(
+					requireBuildRuntime(config).buildInputIndex.register(
 						{
 							consumer: 'entrypoint',
 							key: path.join(config.absolutePaths.srcDir, 'components', 'island.tsx'),
@@ -682,8 +682,8 @@ describe('ProjectWatcher', () => {
 				canProcessAsset: vi.fn((_kind: string, filePath?: string) => filePath?.endsWith('.png')),
 			} as never);
 			const runtime = requireAppRuntime(Config);
-			runtime.buildManifest = {
-				...runtime.buildManifest,
+			runtime.build!.buildManifest = {
+				...runtime.build!.buildManifest,
 				processorPlugins: new Map([['images', ['app-images']]]),
 			};
 			runtime.devServerGraph = {
@@ -715,8 +715,8 @@ describe('ProjectWatcher', () => {
 				canProcessAsset: vi.fn(() => false),
 			} as never);
 			const runtime = requireAppRuntime(Config);
-			runtime.buildManifest = {
-				...runtime.buildManifest,
+			runtime.build!.buildManifest = {
+				...runtime.build!.buildManifest,
 				processorPlugins: new Map([['ecopages-content-processor', ['app-content']]]),
 			};
 			runtime.devServerGraph = { restartsOn: () => false, markDirty: vi.fn(), markPluginModulesStale } as never;
@@ -834,8 +834,8 @@ describe('ProjectWatcher', () => {
 			vi.mocked(Bridge.update).mockImplementation((modulePath) => void sent.push(`update ${modulePath}`));
 			vi.mocked(Bridge.reload).mockImplementation(() => void sent.push('reload'));
 			const runtime = requireAppRuntime(Config);
-			runtime.buildManifest = {
-				...runtime.buildManifest,
+			runtime.build!.buildManifest = {
+				...runtime.build!.buildManifest,
 				processorPlugins: new Map([['posts', ['posts-plugin']]]),
 			};
 			Config.processors.set('posts', {
@@ -1027,7 +1027,7 @@ describe('ProjectWatcher', () => {
 		test('watches recorded paths outside srcDir directly and leaves source inputs to the srcDir watch', async () => {
 			const sourceInput = path.join(Config.absolutePaths.srcDir, 'lib/posts.ts');
 			const externalInput = path.join(Config.rootDir, '../shared/data/posts.json');
-			const buildInputIndex = requireAppRuntime(Config).buildInputIndex;
+			const buildInputIndex = requireBuildRuntime(Config).buildInputIndex;
 			buildInputIndex.recordWatchPath(sourceInput);
 			buildInputIndex.recordWatchPath(externalInput);
 
@@ -1041,7 +1041,7 @@ describe('ProjectWatcher', () => {
 
 		test('opens a filesystem subscription for a build input recorded after startup', async () => {
 			const lateInput = path.join(Config.rootDir, '../shared/data/posts.json');
-			const buildInputIndex = requireAppRuntime(Config).buildInputIndex;
+			const buildInputIndex = requireBuildRuntime(Config).buildInputIndex;
 			const { watch, handles } = await subscribe();
 
 			buildInputIndex.recordWatchPath(lateInput);

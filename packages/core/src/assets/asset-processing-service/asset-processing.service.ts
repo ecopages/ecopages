@@ -152,7 +152,7 @@ export class AssetProcessingService {
 	 */
 	constructor(config: EcoPagesAppConfig) {
 		this.config = config;
-		requireAppRuntime(config).buildInputIndex.subscribeToChanges((filePaths) => {
+		requireAppRuntime(config).build?.buildInputIndex.subscribeToChanges((filePaths) => {
 			for (const filePath of filePaths) {
 				this.invalidateCacheForFile(filePath);
 			}
@@ -172,7 +172,7 @@ export class AssetProcessingService {
 	}
 
 	getHmrManager(): IHmrManager | undefined {
-		return this.config.appRuntime?.hmr ?? this.hmrManager;
+		return this.config.appRuntime?.build?.hmr ?? this.hmrManager;
 	}
 
 	/**

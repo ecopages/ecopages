@@ -8,7 +8,7 @@ import {
 import type { AssetProcessingIntegration } from '../../../assets/asset-processing-service/asset-processing-integration.ts';
 import { resolveAssetProcessingIntegration } from '../../../assets/asset-processing-service/asset-processing-integration.ts';
 import { appLogger } from '../../../global/app-logger.ts';
-import { requireAppRuntime } from '../../../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../../utils/app-runtime.ts';
 import { startupTrace } from '../../../diagnostics/startup-trace.ts';
 import {
 	collectPageBrowserGraphDependencyPaths,
@@ -77,7 +77,7 @@ export class PageBrowserGraphService {
 		policy?: GraphPolicy;
 	}): ReadonlySet<string> | undefined {
 		const policy = input.policy ?? this.resolveGraphPolicy();
-		return requireAppRuntime(this.appConfig).pageBrowserGraphSession.getDependencyPathsByRoute(
+		return requireBuildRuntime(this.appConfig).pageBrowserGraphSession.getDependencyPathsByRoute(
 			input.integrationName,
 			input.routeFile,
 			policy,
@@ -90,7 +90,7 @@ export class PageBrowserGraphService {
 	 */
 	async getOrBuild(input: PageBrowserGraphResolveInput): Promise<PageBrowserGraphResult | undefined> {
 		const policy = input.policy ?? this.resolveGraphPolicy();
-		const session = requireAppRuntime(this.appConfig).pageBrowserGraphSession;
+		const session = requireBuildRuntime(this.appConfig).pageBrowserGraphSession;
 		const dependencyInstanceKey = input.dependencyInstanceKey ?? '';
 
 		if (input.cacheable !== false && !this.isHmrEnabled()) {
@@ -150,7 +150,7 @@ export class PageBrowserGraphService {
 		}
 
 		startupTrace.markFirstPageBrowserGraphReady(
-			requireAppRuntime(this.appConfig).pageBrowserGraphSession.getBuildCount(),
+			requireBuildRuntime(this.appConfig).pageBrowserGraphSession.getBuildCount(),
 		);
 		return result;
 	}

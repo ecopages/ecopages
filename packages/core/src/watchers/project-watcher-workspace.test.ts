@@ -6,7 +6,7 @@ import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import { DevTransformVendorRegistry } from '../dev/transform-server/dev-transform-vendor-registry.ts';
 import { ProjectWatcher } from './project-watcher.ts';
 import { resolveWorkspacePackageWatchRoots } from './workspace-package-watch-roots.ts';
-import { requireAppRuntime } from '../utils/app-runtime.ts';
+import { requireBuildRuntime } from '../utils/app-runtime.ts';
 import { createMockBridge, createMockHmrManager, installFakeFileSystemWatch } from './project-watcher.test-helpers.ts';
 
 /**
@@ -99,7 +99,7 @@ test.each(['package', 'dependency', 'add', 'unlink'])(
 		});
 		watchers.push(watcher);
 		const changedPath = edited === 'package' ? button : edited === 'dependency' ? dependencySource : extra;
-		requireAppRuntime(config).buildInputIndex.recordWatchPath(changedPath);
+		requireBuildRuntime(config).buildInputIndex.recordWatchPath(changedPath);
 		await watcher.createWatcherSubscription();
 		expect(resolveWorkspacePackageWatchRoots(config.rootDir)).toContain(packageDir);
 		if (edited === 'unlink') rmSync(changedPath);
@@ -158,7 +158,7 @@ test('ignores installed and hidden linked-package files while app source retains
 		changeDebounceMs: 0,
 	});
 	watchers.push(watcher);
-	requireAppRuntime(config).buildInputIndex.recordWatchPath(path.join(linked, 'src', 'index.ts'));
+	requireBuildRuntime(config).buildInputIndex.recordWatchPath(path.join(linked, 'src', 'index.ts'));
 	await watcher.createWatcherSubscription();
 	const drained = path.join(linked, 'src', 'drained.ts');
 	writeFileSync(drained, 'export const value = 1;');
@@ -216,9 +216,9 @@ test('activates a linked package root when a build input is recorded after start
 		ignored?.(packageDoc, { isFile: true, isDirectory: false, isSymbolicLink: false, size: 1, mtimeMs: 0 }),
 	).toBe(false);
 	fake.handle.add.mockRejectedValueOnce(new Error('temporary watch failure'));
-	requireAppRuntime(config).buildInputIndex.recordWatchPath(packageSource);
-	requireAppRuntime(config).buildInputIndex.recordWatchPath(path.join(packageDir, 'src/second.ts'));
-	requireAppRuntime(config).buildInputIndex.recordWatchPath(path.join(packageDir, 'src/third.ts'));
+	requireBuildRuntime(config).buildInputIndex.recordWatchPath(packageSource);
+	requireBuildRuntime(config).buildInputIndex.recordWatchPath(path.join(packageDir, 'src/second.ts'));
+	requireBuildRuntime(config).buildInputIndex.recordWatchPath(path.join(packageDir, 'src/third.ts'));
 	expect(fake.handle.add).toHaveBeenCalledTimes(1);
 	expect(fake.handle.add).toHaveBeenCalledWith([packageDir]);
 	await vi.waitFor(() => expect(fake.handle.add).toHaveBeenCalledTimes(2));
@@ -226,7 +226,7 @@ test('activates a linked package root when a build input is recorded after start
 	expect(
 		ignored?.(packageSource, { isFile: true, isDirectory: false, isSymbolicLink: false, size: 1, mtimeMs: 0 }),
 	).toBe(false);
-	requireAppRuntime(config).buildInputIndex.recordWatchPath(path.join(packageDir, 'src/fourth.ts'));
+	requireBuildRuntime(config).buildInputIndex.recordWatchPath(path.join(packageDir, 'src/fourth.ts'));
 	expect(fake.handle.add).toHaveBeenCalledTimes(2);
 	await fake.emit('change', packageSource);
 	expect(restart).toHaveBeenCalledWith(packageSource);
@@ -255,7 +255,7 @@ test('watches a build input recorded after startup under an additional watch pat
 	const ignored = fake.watch.mock.calls[0]?.[1].ignored;
 	const fileStats = { isFile: true, isDirectory: false, isSymbolicLink: false, size: 2, mtimeMs: 0 };
 	expect(ignored?.(dataFile, fileStats)).toBe(true);
-	requireAppRuntime(config).buildInputIndex.recordWatchPath(dataFile);
+	requireBuildRuntime(config).buildInputIndex.recordWatchPath(dataFile);
 	expect(fake.handle.add).toHaveBeenCalledWith([dataFile]);
 	expect(ignored?.(dataFile, fileStats)).toBe(false);
 });

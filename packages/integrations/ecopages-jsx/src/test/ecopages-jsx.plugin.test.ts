@@ -220,7 +220,7 @@ test('EcopagesJsxPlugin registers Radiant SSR invalidation when Radiant is enabl
 	};
 	preloadScopes.set(CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES.ecopagesJsx, scopeState);
 
-	runtime.hmr = hmrManager;
+	runtime.build!.hmr = hmrManager;
 	plugin.hmr({ appConfig, runtime });
 
 	assert.equal(vi.mocked(hmrManager.onScriptEntrypointChanged!).mock.calls.length, 1);
@@ -237,7 +237,7 @@ test('EcopagesJsxPlugin skips Radiant SSR invalidation registration when Radiant
 	const hmrManager = createHmrManagerStub();
 
 	const runtime = requireAppRuntime(appConfig);
-	runtime.hmr = hmrManager;
+	runtime.build!.hmr = hmrManager;
 	plugin.hmr({ appConfig, runtime });
 
 	assert.equal(vi.mocked(hmrManager.onScriptEntrypointChanged!).mock.calls.length, 0);

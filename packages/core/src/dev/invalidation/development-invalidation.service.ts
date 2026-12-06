@@ -5,7 +5,7 @@ import { matchesAdditionalWatchPath, resolveAdditionalWatchPath } from '../../ut
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
 import { clearAppPageCache, invalidateAppPageCacheBySourcePaths } from '../../page-cache/page-cache-service.ts';
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
 import { forgetDiscoveryOwner } from '../../plugins/component-import-discovery.ts';
 import { findIntegrationForFile } from '../../plugins/find-integration-for-file.ts';
 
@@ -226,7 +226,7 @@ export class DevelopmentInvalidationService {
 	}
 
 	private async markAppliedFilesDirty(files: AppliedDevFileChange[], applied: AppliedDevFileChanges): Promise<void> {
-		requireAppRuntime(this.appConfig).buildInputIndex.recordChanges(files.map((file) => file.filePath));
+		requireBuildRuntime(this.appConfig).buildInputIndex.recordChanges(files.map((file) => file.filePath));
 		if (applied.invalidateServerModules) {
 			this.invalidateServerModules(
 				files.filter((file) => file.plan.invalidateServerModules).map((file) => file.filePath),
@@ -259,7 +259,7 @@ export class DevelopmentInvalidationService {
 	}
 
 	private invalidatePageBrowserGraphs(files: AppliedDevFileChange[]): void {
-		const runtime = requireAppRuntime(this.appConfig);
+		const runtime = requireBuildRuntime(this.appConfig);
 		const session = runtime.pageBrowserGraphSession;
 		for (const file of files) {
 			session.invalidateByFilePath(file.filePath);
@@ -295,7 +295,7 @@ export class DevelopmentInvalidationService {
 	): DevelopmentInvalidationPlan {
 		const category = this.classifyFileChange(filePath, context);
 		const plan = INVALIDATION_PLAN_BY_CATEGORY[category];
-		const inputIndex = requireAppRuntime(this.appConfig).buildInputIndex;
+		const inputIndex = requireBuildRuntime(this.appConfig).buildInputIndex;
 		const serverRouteModules = inputIndex.resolveKeys('server-route-module', filePath);
 		const readByServerRouteModule = serverRouteModules.length > 0;
 		const serverOnlyRouteModules = serverRouteModules.filter(
@@ -346,7 +346,7 @@ export class DevelopmentInvalidationService {
 		const { integrations, absolutePaths } = this.appConfig;
 		const owner = findIntegrationForFile(integrations, filePath)?.name;
 		if (!owner || !context.appliesInPlaceOnForeignPages?.(filePath)) return false;
-		const { staticComponentRenders, buildInputIndex } = requireAppRuntime(this.appConfig);
+		const { staticComponentRenders, buildInputIndex } = requireBuildRuntime(this.appConfig);
 		const resolvedFilePath = path.resolve(filePath);
 		const htmlTemplate = path.resolve(absolutePaths.htmlTemplatePath);
 		const reads = (componentFile: string | undefined) => {
@@ -390,7 +390,7 @@ export class DevelopmentInvalidationService {
 		}
 
 		if (
-			requireAppRuntime(this.appConfig).buildInputIndex.hasSourcePath(filePath) ||
+			requireBuildRuntime(this.appConfig).buildInputIndex.hasSourcePath(filePath) ||
 			this.isServerModuleSourceFile(filePath)
 		) {
 			return 'source';
@@ -518,7 +518,7 @@ export class DevelopmentInvalidationService {
 
 /** Returns the one lazily created development invalidation service for a finalized app. */
 export function getDevelopmentInvalidationService(appConfig: EcoPagesAppConfig): DevelopmentInvalidationService {
-	const runtime = requireAppRuntime(appConfig);
+	const runtime = requireBuildRuntime(appConfig);
 	runtime.developmentInvalidation ??= new DevelopmentInvalidationService(appConfig);
 	return runtime.developmentInvalidation;
 }

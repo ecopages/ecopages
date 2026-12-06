@@ -15,6 +15,7 @@ import type {
 	HtmlTemplateProps,
 	IHmrManager,
 } from '../../types/contracts.ts';
+import { attachBuildRuntime } from '../../config/assembly/build-runtime.ts';
 
 /**
  * Gives a hand-built Page the identity the build attributes to the route file that declares it.
@@ -65,6 +66,7 @@ export function createMockAppConfig(overrides: Partial<EcoPagesAppConfig> = {}):
 		...overrides,
 	} as unknown as EcoPagesAppConfig;
 	createAppRuntime(config);
+	attachBuildRuntime(config);
 	return config;
 }
 

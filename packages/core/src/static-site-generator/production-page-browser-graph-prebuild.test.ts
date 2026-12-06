@@ -26,10 +26,8 @@ import {
 	writeProductionAssetLedger,
 	type ProductionAssetLedgerFile,
 } from '../build/production-asset-ledger.ts';
-import {
-	getPrebuiltHtmlPageModuleScriptUrls,
-	setPrebuiltHtmlPageModuleScriptUrls,
-} from '../html-pages/html-page-module-scripts.ts';
+import { setPrebuiltHtmlPageModuleScriptUrls } from '../html-pages/html-page-module-scripts.ts';
+import { getPrebuiltHtmlPageModuleScriptUrls } from '../html-pages/html-page-module-script-state.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { resolveIntegrationDependencies } from '../build/app-build-manifest-runtime.ts';
 import {
@@ -216,7 +214,7 @@ test('clearProductionPageBrowserGraphSession clears production session records a
 	const runtime = requireAppRuntime(appConfig);
 	runtime.processedAssets.recordBrowserOutputs([path.join(appConfig.absolutePaths.distDir, 'assets/old.js')]);
 	writeProductionAssetLedger(appConfig, await getPrebuiltHtmlPageModuleScriptUrls(appConfig));
-	const clearSpy = vi.spyOn(runtime.pageBrowserGraphSession, 'clearPolicyRecords');
+	const clearSpy = vi.spyOn(runtime.build!.pageBrowserGraphSession, 'clearPolicyRecords');
 
 	clearProductionPageBrowserGraphSession(appConfig);
 

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '../../../../config/assembly/finalize-config.ts';
 import type { EcoPagesAppConfig } from '../../../../config/internal-types.ts';
 import { Processor } from '../../../../plugins/processor.ts';
-import { requireAppRuntime } from '../../../../utils/app-runtime.ts';
+import { requireBuildRuntime } from '../../../../utils/app-runtime.ts';
 import { createBrowserBuildRequest, createServerBuildRequest } from '../../../../build/runtime/build-request-policy.ts';
 import type { BuildOptions } from '../../../../build/contracts/build-contracts.ts';
 import { assertBuildSucceeded } from '../../../../build/build-log.ts';
@@ -51,7 +51,7 @@ afterEach(() => {
 });
 
 async function buildEntry(request: BuildOptions): Promise<string> {
-	const result = await requireAppRuntime(config).buildAdapter.build(request);
+	const result = await requireBuildRuntime(config).buildAdapter.build(request);
 	assertBuildSucceeded(result, 'Build failed');
 	return result.outputs.map((output) => output.content ?? '').join('\n');
 }

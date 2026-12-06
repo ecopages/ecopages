@@ -140,7 +140,7 @@ export class MDXPlugin extends IntegrationPlugin<EcoPagesElement> {
 	 */
 	override hmr(context: IntegrationRuntimeContext): void {
 		super.hmr(context);
-		const manager = context.runtime.hmr;
+		const manager = context.runtime.build?.hmr;
 		if (!manager) return;
 		const jsxImportSource = this.compilerOptions.jsxImportSource;
 		manager.registerDevTransformContributor({

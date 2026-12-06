@@ -1,7 +1,7 @@
 import { path } from '@ecopages/file-system/path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { fileSystem } from '@ecopages/file-system';
-import { createAppRuntime, requireAppRuntime } from '../../../config/assembly/app-runtime.ts';
+import { createAppRuntime, requireAppRuntime, requireBuildRuntime } from '../../../config/assembly/app-runtime.ts';
 import { appLogger } from '../../../global/app-logger.ts';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import type {
@@ -17,6 +17,7 @@ import {
 import { PageBrowserGraphService } from './page-browser-graph.service.ts';
 import { createPageDependencyInstanceKey } from './route-instance-key.ts';
 import { SourceKeys } from '../../../utils/source-key.ts';
+import { attachBuildRuntime } from '../../../config/assembly/build-runtime.ts';
 
 let appConfig: EcoPagesAppConfig;
 
@@ -38,6 +39,7 @@ beforeEach(() => {
 		},
 	} as unknown as EcoPagesAppConfig;
 	createAppRuntime(appConfig);
+	attachBuildRuntime(appConfig);
 });
 
 function createGroupedDependency(): AssetDefinition {
@@ -606,7 +608,7 @@ test('does not commit an in-flight graph after one of its watch paths changes', 
 
 	const staleBuild = service.resolvePageBrowserGraph(input);
 	await firstBuildStarted;
-	requireAppRuntime(appConfig).pageBrowserGraphSession.invalidateByFilePath(contentFile);
+	requireBuildRuntime(appConfig).pageBrowserGraphSession.invalidateByFilePath(contentFile);
 	releaseFirstBuild?.();
 	await staleBuild;
 

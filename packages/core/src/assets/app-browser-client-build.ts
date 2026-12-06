@@ -11,7 +11,7 @@ import {
 	setPrebuiltHtmlPageModuleScriptUrls,
 } from '../html-pages/html-page-module-scripts.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
-import { requireAppRuntime } from '../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../utils/app-runtime.ts';
 import { BrowserBundleService, type BrowserBundleGroupedEntry } from './browser-bundle.service.ts';
 import { getAssetDependencyKey, getDeclaredDependencyKey } from './asset-processing-service/asset-dependency-keys.ts';
 import { fileAssetPath, fileAssetSourceKey } from './asset-processing-service/file-asset-source.ts';
@@ -56,7 +56,7 @@ function toPublicUrl(appConfig: EcoPagesAppConfig, filepath: string): string {
 function resolvePackageScriptEntry(appConfig: EcoPagesAppConfig, importPath: string): string {
 	return path.isAbsolute(importPath)
 		? importPath
-		: requireAppRuntime(appConfig).buildAdapter.resolve(importPath, appConfig.rootDir);
+		: requireBuildRuntime(appConfig).buildAdapter.resolve(importPath, appConfig.rootDir);
 }
 
 /** The file a bundled script is built from: the file itself, or the file a package specifier resolves to. */

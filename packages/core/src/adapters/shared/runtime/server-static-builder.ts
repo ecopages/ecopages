@@ -41,19 +41,14 @@ import { markServerGraphStarted } from '../../../deployment/server-graph.ts';
  * Every build renders from source in a fresh process, so nothing in a previous output is reusable. The server graph
  * the app runs from (`AppRuntime.serverGraph`) stays: an app the CLI built its graph for in `<distDir>/server` runs
  * from it while it builds.
+ *
+ * @throws When a file of the output is locked: on Windows, an `ecopages start` of the previous build holds the
+ * native addons it loaded from `<distDir>/server/node_modules` open, so the error names the file and says to stop it.
  */
 export function prepareExportDirectory(appConfig: EcoPagesAppConfig): void {
 	const { distDir: outputDir } = getServerBundleOutputPaths(appConfig);
 	const exportDir = appConfig.absolutePaths?.distDir ?? path.join(outputDir, CLIENT_OUTPUT_DIR);
-	const runningGraph = appConfig.appRuntime?.serverGraph?.dir;
-	if (runningGraph && fileSystem.exists(outputDir)) {
-		for (const entry of fileSystem.readdir(outputDir)) {
-			const entryPath = path.join(outputDir, entry.name);
-			if (path.resolve(entryPath) !== path.resolve(runningGraph)) fileSystem.remove(entryPath);
-		}
-	} else {
-		fileSystem.ensureDir(outputDir, true);
-	}
+	emptyOutputDirectory(outputDir, appConfig.appRuntime?.serverGraph?.dir);
 	fileSystem.ensureDir(exportDir);
 
 	const srcPublicDir = path.join(appConfig.rootDir, appConfig.srcDir ?? 'src', appConfig.publicDir ?? 'public');
@@ -61,6 +56,27 @@ export function prepareExportDirectory(appConfig: EcoPagesAppConfig): void {
 		copyRuntimePublicDirIfChanged(srcPublicDir, exportDir);
 	}
 	fileSystem.ensureDir(path.join(exportDir, RESOLVED_ASSETS_DIR));
+}
+
+/** Empties `outputDir`, or creates it, but for the server graph the app runs from, `runningGraph`. */
+function emptyOutputDirectory(outputDir: string, runningGraph: string | undefined): void {
+	try {
+		if (runningGraph && fileSystem.exists(outputDir)) {
+			for (const entry of fileSystem.readdir(outputDir)) {
+				const entryPath = path.join(outputDir, entry.name);
+				if (path.resolve(entryPath) !== path.resolve(runningGraph)) fileSystem.remove(entryPath);
+			}
+		} else {
+			fileSystem.ensureDir(outputDir, true);
+		}
+	} catch (error) {
+		const { code, path: locked } = error as NodeJS.ErrnoException;
+		if (code !== 'EPERM' && code !== 'EBUSY') throw error;
+		throw new Error(
+			`Cannot empty ${outputDir}: ${locked ?? 'a file in it'} is in use or read-only. On Windows, a running ecopages start of this build holds its native addons open: stop the server, then build again.`,
+			{ cause: error },
+		);
+	}
 }
 
 type StaticBuildDependencies = {

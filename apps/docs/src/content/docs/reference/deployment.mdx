@@ -79,7 +79,9 @@ A direct run is a production run: it checks that `dist/` is complete and loads t
 
 Packages with native addons, such as `sharp`, are copied as installed, for the operating system, CPU architecture and libc of the machine that built them, so build on the platform that runs the server, for example in the same container image. `dist/server/manifest.json` records the platform of each one, and the server, or `ecopages start` before it spawns it, fails at once on another platform, naming the package and both platforms. A direct run checks after the server's own modules load, so a package that loads its addon as it is imported fails first with its own error.
 
-A package that another loads by a name no import writes literally, or one that generates files into `node_modules` at install, such as `.prisma/client`, is not found by the build. Name it in `build.standalone.include` in `eco.config.ts`, and the build copies it with its dependencies:
+On Windows, a running server holds open the native addons it loaded from `dist/server/node_modules/`, so `ecopages build` cannot empty `dist/` while an `ecopages start` of the previous build runs. The build then fails before it builds anything, naming the locked file: stop the server, then build again.
+
+The build finds a package through every literal `import`, `import()` and `require()` of the server, and through every literal `import.meta.resolve()` and `require.resolve()`. A package that another loads by a name no import writes literally, or one that generates files into `node_modules` at install, such as `.prisma/client`, is not found by the build. Name it in `build.standalone.include` in `eco.config.ts`, and the build copies it with its dependencies:
 
 ```ts
 export default defineConfig({

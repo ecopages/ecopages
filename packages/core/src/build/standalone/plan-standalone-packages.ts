@@ -8,7 +8,7 @@ import { fromRolldownModuleId, toRolldownModuleId } from '../rolldown/rolldown-m
 /** An import the server graph leaves for the runtime, and where it resolves from. */
 export type StandaloneRoot = {
 	specifier: string;
-	/** The file the import resolves from: the importing module, or a file in the app root. */
+	/** The file the import resolves from: the importing module, core for a dependency of core, or a file in the app root. */
 	importer: string;
 };
 

@@ -10,7 +10,7 @@ import {
 import { withGraphVersion } from '../../hmr/hmr-asset-paths.ts';
 import type { ModuleVersionUse } from '../../types/dev-transform-types.ts';
 import { resolveDevTransformModuleUrl } from './dev-transform-url.ts';
-import { realpathOrUndefined, type DevModuleAccess } from './dev-module-access.ts';
+import type { DevModuleAccess } from './dev-module-access.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { canonicalPath } from './dev-state.ts';
 import {
@@ -135,8 +135,9 @@ type RewriteModuleImportsOptions = {
 	sourcePath: string;
 	projectRoot: string;
 	/**
-	 * Which files the server may serve. When the module being rewritten is an allowed module of an installed package,
-	 * the modules it imports are allowed too, so a registered entrypoint authorizes what its browser graph reaches.
+	 * Which files the server may serve. When the module being rewritten is one the server may read, the modules it
+	 * imports are allowed too ({@link DevModuleAccess.allowServedModule}), so a served module authorizes what its
+	 * browser graph reaches.
 	 */
 	access: DevModuleAccess;
 	resolveVendorImport: (specifier: string) => Promise<VendorImport>;
@@ -338,11 +339,10 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 	for (const url of unbundledWorkers) appLogger.warn(formatUnbundledWorkerWarning(url, normalizedSource));
 
 	const { access } = options;
-	const reachesAllowedFiles = access.isAllowedPackageFile(normalizedSource);
+	const servesImports = access.authorize(normalizedSource) !== undefined;
 	const moduleVersions: ModuleVersionUse[] = [];
 	const moduleUrl = (resolvedPath: string, variant?: string) => {
-		const targetRealpath = reachesAllowedFiles ? realpathOrUndefined(resolvedPath) : undefined;
-		if (targetRealpath !== undefined) access.allowPackageFile(targetRealpath);
+		if (servesImports) access.allowServedModule(resolvedPath);
 		const version = options.moduleVersion?.(resolvedPath, variant);
 		moduleVersions.push({ path: resolvedPath, variant, version });
 		const baseUrl = resolveDevTransformModuleUrl(access, resolvedPath);

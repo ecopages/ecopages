@@ -317,11 +317,18 @@ export class BrowserModuleGraph {
 		const stylesheets: string[] = [];
 		for (const { target } of imports.imports) {
 			if (!target) continue;
-			if (target.kind === 'vendor') entrySources.push({ specifier: target.specifier, resolveDir });
-			else if (this.options.isStylesheet(target.path)) stylesheets.push(canonicalPath(target.path));
+			if (target.kind === 'vendor') {
+				entrySources.push({ specifier: target.specifier, resolveDir });
+				continue;
+			}
+			this.options.access.allowServedModule(target.path);
+			if (this.options.isStylesheet(target.path)) stylesheets.push(canonicalPath(target.path));
 			else children.push({ path: target.path, variant: target.variant });
 		}
-		for (const worker of imports.workers) children.push({ path: worker.path });
+		for (const worker of imports.workers) {
+			this.options.access.allowServedModule(worker.path);
+			children.push({ path: worker.path });
+		}
 		return { entrySources, children, stylesheets, resolutionInputs: imports.resolutionInputs };
 	}
 }

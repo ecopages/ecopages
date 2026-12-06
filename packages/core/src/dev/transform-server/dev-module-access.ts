@@ -91,16 +91,19 @@ function isDeniedFile(realFile: string): boolean {
  * A file is judged by its real path, read again on every check, so a link retargeted after a request is judged by its
  * new target. A file whose real path cannot be read is denied, and so is one whose real path Vite's default
  * `server.fs.deny` names ({@link isDeniedFile}), before any other rule: a key, a `.env` file or a file of a `.git` folder
- * is never served, whatever its extension, wherever it lies and whichever browser graph reached it. JSON and the other
- * files of the allowed roots are served, as Vite serves them.
+ * is never served, whatever its extension, wherever it lies and however it was reached. JSON and the other files of the
+ * allowed roots are served, as Vite serves them. Past the deny list, access is decided by how the file was reached, as
+ * Vite serves the modules of its graph beside the folders of `server.fs.allow`:
  *
- * - A file whose real path lies in a `node_modules` folder is a file of an installed package, whatever path reached
- *   it: it is served only once its browser graph allowed it ({@link allowPackageFile}), so a symlink in `src/` does not
- *   open the rest of the package. That holds inside `srcDir` too, which contains the app's `node_modules` when
- *   `srcDir` is the app root (`srcDir: '.'`). It is the only kind of file served from outside the workspace root.
- * - Any other file is the app's own: it is served when it lies in `srcDir` or a workspace package, by the path asked
- *   for or by its real path, and its real path lies in the workspace root, as Vite checks `server.fs.allow`. A linked
- *   package whose real folder lies outside the workspace root is not served, though a server compile keyed it.
+ * - **Server-driven.** A module the server registered itself, such as a Page, a template or an Integration's runtime
+ *   entry, and every module the browser graph of a served module reaches, is served at its real path wherever it lies
+ *   ({@link allowServedModule}): a package linked from outside the workspace, with `pnpm link` or `file:`, and a module
+ *   of an installed package alike. A file of the same package that no graph reached is not, so a symlink in a package
+ *   does not open the rest of it.
+ * - **URL-driven.** A request for any other path is served only when the file is the app's own: it lies in `srcDir` or
+ *   a workspace package, by the path asked for or by its real path, and its real path lies in the workspace root and
+ *   outside its `node_modules` folders, as Vite checks `server.fs.allow`. That holds inside `srcDir` too, which
+ *   contains the app's `node_modules` when `srcDir` is the app root (`srcDir: '.'`).
  *
  * `srcDir` is matched both as configured and by its real path, so a path a resolver returned in either form maps to
  * the same URL.
@@ -111,7 +114,7 @@ export class DevModuleAccess {
 	private readonly workspaceRoot: string;
 	private realSrcDir: string | undefined;
 	private realWorkspaceRoot: string | undefined;
-	private readonly allowedPackageFiles = new Set<string>();
+	private readonly allowedModules = new Set<string>();
 
 	constructor(options: DevModuleAccessOptions) {
 		this.srcDir = path.resolve(options.srcDir);
@@ -137,26 +140,18 @@ export class DevModuleAccess {
 	}
 
 	/**
-	 * Allows the file of an installed package at real path `realFile`, a module its browser graph reached.
-	 *
-	 * @remarks
-	 * A real path outside every `node_modules` folder is not an installed package's file and is left to the rules for
-	 * the app's own files, so a browser graph cannot open a linked folder outside the workspace root.
+	 * Allows the module at `filePath`, one the server registered or a served module's browser graph reached, by its real
+	 * path at this moment.
 	 */
-	allowPackageFile(realFile: string): void {
-		if (realFile.split('/').includes('node_modules')) this.allowedPackageFiles.add(realFile);
-	}
-
-	/** Whether the file at `filePath` is an installed package's module its browser graph reached. */
-	isAllowedPackageFile(filePath: string): boolean {
+	allowServedModule(filePath: string): void {
 		const realFile = realpathOrUndefined(filePath);
-		return realFile !== undefined && this.allowedPackageFiles.has(realFile);
+		if (realFile !== undefined) this.allowedModules.add(realFile);
 	}
 
 	private authorizedRealPath(normalized: string): string | undefined {
 		const realFile = realpathOrUndefined(normalized);
 		if (realFile === undefined || isDeniedFile(realFile)) return undefined;
-		if (this.allowedPackageFiles.has(realFile)) return realFile;
+		if (this.allowedModules.has(realFile)) return realFile;
 		const workspaceRoot = this.workspaceRootPath();
 		if (workspaceRoot === undefined || !isPathInside(realFile, workspaceRoot)) return undefined;
 		if (path.relative(workspaceRoot, realFile).split('/').includes('node_modules')) return undefined;

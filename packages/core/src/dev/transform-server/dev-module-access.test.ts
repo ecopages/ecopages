@@ -71,7 +71,7 @@ describe('DevModuleAccess', () => {
 		it('denies it though a browser graph allowed it', () => {
 			const { root, access } = rootAccess(['node_modules/acme/.env']);
 			const file = path.join(root, 'node_modules/acme/.env');
-			access.allowPackageFile(file);
+			access.allowServedModule(file);
 
 			expect(access.authorize(file)).toBeUndefined();
 		});

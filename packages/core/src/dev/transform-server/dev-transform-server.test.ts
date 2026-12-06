@@ -1225,11 +1225,11 @@ describe('DevTransformServer', () => {
 		expect(body).not.toContain('secret');
 	});
 
-	it('never opens a denied file that a served module imports, to compile, hash or version it', async () => {
+	it('never opens a file the deny list names that a served module imports, to compile, hash or version it', async () => {
 		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-denied-import')));
 		const outside = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-denied-import-outside')));
 		fileSystem.write(path.join(rootDir, 'package.json'), '{"name":"app","private":true}');
-		const secret = path.join(outside, 'secret.ts');
+		const secret = path.join(outside, '.env.local.ts');
 		fileSystem.write(secret, "export const secret = 'outside';\n");
 		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
 		const page = path.join(config.absolutePaths.srcDir, 'page.script.ts');
@@ -1256,18 +1256,15 @@ describe('DevTransformServer', () => {
 		expect(opened).toEqual([]);
 	});
 
-	it('never opens a denied barrel a tsconfig alias names, to resolve it or to discover its Components', async () => {
+	it('never opens a barrel the deny list names that a tsconfig alias names, to resolve it or to discover its Components', async () => {
 		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-denied-barrel')));
-		const outside = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-denied-barrel-outside')));
+		const outside = path.join(rootDir, '.git');
 		fileSystem.write(path.join(rootDir, 'package.json'), '{"name":"app","private":true}');
-		fileSystem.write(path.join(outside, 'package.json'), '{"name":"outside-kit"}');
 		fileSystem.write(path.join(outside, 'lib/index.ts'), "export * from './real';\n");
 		fileSystem.write(path.join(outside, 'lib/real.ts'), "export const Badge = 'outside';\n");
 		fileSystem.write(
 			path.join(rootDir, 'tsconfig.json'),
-			JSON.stringify({
-				compilerOptions: { baseUrl: '.', paths: { '@leak/*': [`${path.relative(rootDir, outside)}/*`] } },
-			}),
+			JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '@leak/*': ['.git/*'] } } }),
 		);
 		const kitaLike = defineIntegration({
 			name: 'kita-like',
@@ -1429,13 +1426,27 @@ describe('DevTransformServer', () => {
 			const island = path.join(rootDir, 'node_modules/ui/island.ts');
 			config.appRuntime!.sourceKeys.key(island);
 			expect(Object.values(config.appRuntime!.sourceKeys.packageFolders())).toContain(uiDir);
-			return { server: new DevTransformServer({ appConfig: config }), island };
+			return { server: new DevTransformServer({ appConfig: config }), island, uiDir };
 		}
 
-		it('refuses to register its module in an app with no workspace marker', async () => {
-			const { server, island } = await linkedPackageApp({ workspaceMarker: false });
+		it('serves the modules the server registers from it and what they import, and no other file, with no workspace marker', async () => {
+			const { server, uiDir } = await linkedPackageApp({ workspaceMarker: false });
+			const hydrateSupport = path.join(uiDir, 'hydrate-support.ts');
+			fileSystem.write(hydrateSupport, 'export const hydrated = true;\n');
+			const shell = path.join(uiDir, 'shell.ts');
+			fileSystem.write(shell, "import { label } from './label.ts';\nexport const shell = label;\n");
+			fileSystem.write(path.join(uiDir, 'label.ts'), "export const label = 'shell';\n");
+			fileSystem.write(path.join(uiDir, 'private.ts'), "export const secret = 'ui';\n");
+			const get = (url: string) => server.tryHandleRequest(new Request(`http://localhost${url}`));
 
-			expect(() => server.registerModule(island)).toThrow('[dev-transform]');
+			expect((await get(server.registerModule(hydrateSupport)))?.status).toBe(200);
+			const shellResponse = await get(server.registerModule(shell));
+			expect(shellResponse?.status).toBe(200);
+			const labelUrl = /["']([^"']+label\.js[^"']*)["']/u.exec(await shellResponse!.text())?.[1];
+			expect(await (await get(labelUrl!))!.text()).toContain('const label = "shell"');
+			expect(
+				await get(`${DEV_TRANSFORM_URL_PREFIX}/@fs/${path.join(uiDir, 'private.js').replace(/^\//u, '')}`),
+			).toBeNull();
 		});
 
 		it('registers and serves its module when a workspace marker above both holds it', async () => {
@@ -1535,8 +1546,8 @@ describe('DevTransformServer', () => {
 			expect(await get(fsUrl(path.join(outside, 'secret.ts')))).toBeNull();
 		});
 
-		it('refuses to register a file of a package the process never compiled', async () => {
-			const { server, rootDir } = await installedPackageApp();
+		it('serves a module the server registers from a package the process never compiled, such as an Integration runtime entry', async () => {
+			const { server, rootDir, get } = await installedPackageApp();
 			const other = path.join(rootDir, 'node_modules/other/index.ts');
 			fileSystem.write(
 				path.join(rootDir, 'node_modules/other/package.json'),
@@ -1544,7 +1555,15 @@ describe('DevTransformServer', () => {
 			);
 			fileSystem.write(other, 'export const other = 1;\n');
 
-			expect(() => server.registerModule(other)).toThrow('[dev-transform]');
+			expect((await get(server.registerModule(other)))?.status).toBe(200);
+		});
+
+		it('serves no file of a package a module request names, when no registered module reached it', async () => {
+			const { rootDir, get, fsUrl } = await installedPackageApp();
+			const other = path.join(rootDir, 'node_modules/other/index.ts');
+			fileSystem.write(other, 'export const other = 1;\n');
+
+			expect(await get(fsUrl(other))).toBeNull();
 		});
 	});
 

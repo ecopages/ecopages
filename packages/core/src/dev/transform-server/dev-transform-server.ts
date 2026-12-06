@@ -24,10 +24,8 @@ import {
 import { GRAPH_VERSION_PARAM, MODULE_VERSION_PARAM } from '../../hmr/hmr-asset-paths.ts';
 import { compileStylesheetModule } from '../../assets/asset-processing-service/processors/stylesheet/stylesheet-module.ts';
 import { resolveWorkspacePackageWatchRoots } from '../../watchers/workspace-package-watch-roots.ts';
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
-import { isPathInside } from '../../utils/path-containment.ts';
 import { findWorkspaceRoot } from '../../utils/workspace-root.ts';
-import { DevModuleAccess, realpathOrUndefined, type AuthorizedFile } from './dev-module-access.ts';
+import { DevModuleAccess, type AuthorizedFile } from './dev-module-access.ts';
 import { resolveDevTransformModuleSourcePath, resolveDevTransformModuleUrl } from './dev-transform-url.ts';
 import {
 	BrowserModuleGraph,
@@ -174,25 +172,24 @@ export class DevTransformServer {
 	 * Registers a browser entrypoint a render names, and returns its URL.
 	 *
 	 * @remarks
-	 * A file of an installed package, one whose real path lies in a `node_modules` folder, is allowed only once
-	 * registered, when it belongs to a package this process compiled (one whose folder `SourceKeys` recorded), as the
-	 * view of an installed package does; the modules it imports are allowed as they are compiled
-	 * ({@link DevModuleAccess.allowPackageFile}). No other file of the package is served. A linked package's file is
-	 * judged as the app's own: served only when its real path lies in the workspace root.
+	 * The module is one the server names itself, a Page, a template or an Integration's runtime entry, so it is allowed
+	 * at its real path wherever it lies ({@link DevModuleAccess.allowServedModule}), as are the modules its browser graph
+	 * reaches as they are crawled. A package linked from outside the workspace is served this way, and no file of it
+	 * that no graph reached.
 	 */
 	registerModule(sourcePath: string): string {
+		this.access.allowServedModule(sourcePath);
+		return this.mapModule(sourcePath);
+	}
+
+	/** The URL of the module at `sourcePath`, recorded both ways, without allowing it. */
+	private mapModule(sourcePath: string): string {
 		const normalized = path.resolve(sourcePath);
 		const existing = this.sourceToUrl.get(normalized);
 		if (existing) {
 			return existing;
 		}
 
-		const realFile = realpathOrUndefined(normalized);
-		if (realFile !== undefined) {
-			const compiledPackages = Object.values(requireAppRuntime(this.appConfig).sourceKeys.packageFolders());
-			if (compiledPackages.some((folder) => isPathInside(realFile, folder)))
-				this.access.allowPackageFile(realFile);
-		}
 		const url = resolveDevTransformModuleUrl(this.access, normalized);
 		this.sourceToUrl.set(normalized, url);
 		this.urlToSource.set(url, normalized);
@@ -674,7 +671,7 @@ export class DevTransformServer {
 			return undefined;
 		}
 
-		this.registerModule(discoveredSourcePath);
+		this.mapModule(discoveredSourcePath);
 		return path.resolve(discoveredSourcePath);
 	}
 

@@ -101,8 +101,18 @@ These affect custom Integrations, Processors, HMR managers and development setup
   ```
 
   A class Integration passes `super({ serve: { module, options }, serveIntegration: createServeIntegration(options) })` instead of `name`, `extensions` and `integrationDependencies`, and drops its `renderer` field and any `createRenderer()` override: the serve half's `renderer(base)` builds the renderer, and `acceptsParams` moves there too. See [Custom Integration](/docs/plugins/custom-integration#two-entries).
-- **`@ecopages/core/integration` holds only what a renderer needs.** `IntegrationPlugin`, `defineIntegration`, `mergeIntegrationOptions`, `requireBuildRuntime`, `AssetProcessingService`, `HmrStrategy`, `HmrStrategyType`, the dev transform contributor types and the `EcoBuild*` and static export types move to `@ecopages/core/integration/build`. Change those imports.
-- **The Kita.js, Lit, MDX and Ecopages JSX Integrations no longer take `jsxImportSource`.** Each Integration owns its JSX import source; remove the option.
+- **`@ecopages/core/integration` holds only what a renderer needs.** These move to `@ecopages/core/integration/build`; change those imports:
+  - `IntegrationPlugin`, `IntegrationPluginConfig` (which now also takes the serve half), `defineIntegration`, `DefinedIntegration`, `mergeIntegrationOptions` and `requireBuildRuntime`;
+  - `AssetProcessingService`;
+  - `HmrStrategy`, `HmrStrategyType`, `HmrRegisteredEntrypointsContext`, `isRegisteredScriptEntrypoint` and `isRegisteredDevTransformEntrypoint`;
+  - `DEV_TRANSFORM_URL_PREFIX`, `DevTransformBundleContributor`, `DevTransformFileAccess` and `DevTransformVendorEntries`;
+  - the `EcoBuild*` types (`EcoBuildPlugin`, `EcoBuildPluginBuilder`, `EcoBuildFilter`, `EcoBuildOnLoadArgs`, `EcoBuildOnLoadResult`, `EcoBuildOnResolveArgs`, `EcoBuildOnResolveResult`, `EcoBuildResolvedId`), `StaticExportContext` and `StaticExportRelease`.
+
+  ```diff
+  - import { IntegrationPlugin, type EcoBuildPlugin } from '@ecopages/core/integration';
+  + import { IntegrationPlugin, type EcoBuildPlugin } from '@ecopages/core/integration/build';
+  ```
+- **The Kita.js, Lit, MDX and Ecopages JSX Integrations no longer take `jsxImportSource`.** Kita.js and Ecopages JSX use their own JSX import source, and Lit and standalone MDX declare none. Remove the option. A file that needs another JSX runtime names it with a `/** @jsxImportSource <package> */` pragma at its top, and an MDX file's compile can still set `compilerOptions.jsxImportSource`.
 - **Build and development state moves to `runtime.build`.** An Integration's `setup()` and `hmr()` read the HMR manager as `context.runtime.build?.hmr` instead of `context.runtime.hmr`. The build adapter, build manifest and build queue live there too, and `requireBuildRuntime(appConfig)` from `@ecopages/core/integration/build` returns them. Code that also runs when the app serves checks `runtime.build` rather than assuming it.
 - **Renderers resolve assets through an `AssetResolver`.** The renderer option and hook-factory field `assetProcessingService` is now `assetResolver`, typed `AssetResolver` (`@ecopages/core/integration` or `@ecopages/core/serve`), which has `processDependencies()` and `processDependenciesInDeclarationOrder()`. `ecopages start` answers it from the asset ledger, so a renderer that needs the Processors directly runs only in `ecopages build` or `ecopages dev`. `IntegrationRenderer.setHmrManager()`, `AssetProcessingService.setHmrManager()` and `getHmrManager()` are removed: read the HMR manager from `appConfig.appRuntime.build?.hmr`.
 - **The app module loader takes a path.** `appModuleLoader.importModule(filePath)` replaces the options object, and `getDevelopmentGeneration()` and `invalidateDevelopmentGraph()` are removed: the dev server graph rebuilds the server modules an edit made stale, a Processor's generated modules included, so a Processor that compared the generation drops the check. `RouteModuleLoadOptions` is removed, and `loadPageModule(file)` takes no options.

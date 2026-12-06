@@ -42,7 +42,7 @@ function getScriptDependencyBuildSignature(dep: AssetDefinition): string | undef
 		treeshaking: bundleOptions?.treeshaking,
 		splitting: bundleOptions?.splitting,
 		excludeAppBuildPlugins: bundleOptions?.excludeAppBuildPlugins?.toSorted(),
-		plugins: bundleOptions?.plugins?.map((plugin) => [plugin.name, plugin.cacheKey ?? null]),
+		profile: bundleOptions?.profile,
 	};
 
 	return generateHash(JSON.stringify(signature));
@@ -79,8 +79,8 @@ function getSourceSignature(dep: AssetDefinition, keys: SourceKeys): string[] {
  * asset ledger (`AppRuntime.processedAssets`), where the app-wide browser build records each script it bundles.
  *
  * Script dependencies include a build signature: bundle flags, grouped-bundle metadata and every
- * `bundleOptions` field, with each plugin as its name and `cacheKey`. `NODE_ENV` and plugin objects are left
- * out, so a plugin factory that captures an option which changes its output must set `cacheKey`.
+ * `bundleOptions` field, the bundle profile as its JSON. No plugin is constructed to key a script, so the build's
+ * plugins must follow from the profile alone. `NODE_ENV` is left out.
  * `attributes` (hashed) and `inline` join the key so dedupe and cache reuse do not collapse declarations that
  * would emit different tags or files. `fromPackage` joins it too: a stylesheet a package import named is never
  * bundled into a Page stylesheet, so a list holding it packages differently from one that declares the same file.
@@ -89,7 +89,7 @@ function getSourceSignature(dep: AssetDefinition, keys: SourceKeys): string[] {
  * A file is keyed by its `sourceKey`, or else by the key `keys` makes for its path; bundled sources are keyed the
  * same way. A node-module script keys by its package path, so, like a source key, the key survives moving the
  * project, to any folder depth, or reinstalling its packages in another store layout.
- * A content asset is hashed as written. A plugin `cacheKey` must not capture an absolute path for the same reason.
+ * A content asset is hashed as written. A profile `input` must not hold an absolute path for the same reason.
  *
  * Runtime minify in the file script processor still follows `NODE_ENV` via
  * `isProduction`, not `bundleOptions.minify`.

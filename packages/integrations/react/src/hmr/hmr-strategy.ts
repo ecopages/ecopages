@@ -24,7 +24,8 @@ import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import { getReactBrowserPackages } from '../bundling/bootstrap-package-paths.ts';
 import type { HmrPageMetadataCache } from './page-metadata-cache.ts';
 import { buildReactDevTransformPlugins, type ReactHmrBuildTarget } from './react-hmr-dev-transform-plugins.ts';
-import { exportsOnlyComponents, REACT_REFRESH_PACKAGES, usesReactRefresh, withRefreshUpdate } from './react-refresh.ts';
+import { exportsOnlyComponents, withRefreshUpdate } from './react-refresh.ts';
+import { REACT_REFRESH_PACKAGES, usesReactRefresh } from './react-refresh-packages.ts';
 import {
 	buildHmrAction,
 	collectHmrUpdateUrls,

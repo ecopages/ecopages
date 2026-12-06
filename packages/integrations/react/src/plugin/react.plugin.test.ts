@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
-import type { IntegrationRuntimeContext } from '@ecopages/core/integration';
+import { requireAppRuntime, type IntegrationRuntimeContext } from '@ecopages/core/integration';
 import { ReactPlugin, reactPlugin } from './react.plugin.ts';
 
 async function createConfig(rootDir: string): Promise<IntegrationRuntimeContext['appConfig']> {
@@ -77,6 +77,21 @@ describe('ReactPlugin', () => {
 
 		expect(plugin.extensions).toEqual(['.react.tsx', '.docs.mdx']);
 		expect((plugin as any).mdxExtensions).toEqual(['.docs.mdx']);
+	});
+
+	it('maps the React Page profile to its build plugins once set up for an app runtime', async () => {
+		const plugin = new ReactPlugin();
+		const profile = { integration: 'react', id: 'react-page', input: { entrypoint: 'src/pages/index.tsx' } };
+		expect(() => plugin.bundleProfiles(profile)).toThrow('call setup() first');
+
+		const appConfig = await finalizeEcoPagesConfig({ rootDir: '/tmp/react-profiles', integrations: [plugin] });
+		await plugin.setup({ appConfig, runtime: requireAppRuntime(appConfig) });
+
+		expect(plugin.bundleProfiles(profile).map(({ name }) => name)).toEqual([
+			'react-renderer-foreign-jsx-override',
+			'ecopages-client-graph-boundary',
+			'ecopages-react-foreign-boundary',
+		]);
 	});
 
 	it('gives each app runtime its own MDX loader at the same root', async () => {

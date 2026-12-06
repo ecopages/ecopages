@@ -7,7 +7,11 @@ import type {
 	IntegrationRendererOptions,
 } from '../route-renderer/orchestration/integration-renderer.ts';
 import { AssetProcessingService } from '../assets/asset-processing-service/asset-processing.service.ts';
-import type { AssetDefinition, ProcessedAsset } from '../assets/asset-processing-service/assets.types.ts';
+import type {
+	AssetDefinition,
+	BundleProfile,
+	ProcessedAsset,
+} from '../assets/asset-processing-service/assets.types.ts';
 import { deepMerge } from '../utils/deep-merge.ts';
 import type { StaticExportContext, StaticExportRelease } from '../static-site-generator/static-export-context.ts';
 import { installConfiguredServerDom, type ServerDomInstaller } from './server-dom.ts';
@@ -178,6 +182,20 @@ export abstract class IntegrationPlugin<C = EcoPagesElement> {
 	 */
 	plugins(_app: EcoPagesAppConfig): EcoBuildPlugin[] {
 		return [];
+	}
+
+	/**
+	 * Returns the build plugins of a bundle profile that this Integration's scripts name in `bundleOptions.profile`.
+	 *
+	 * @remarks
+	 * The build calls it when it bundles a script that names the profile; serving never does, so the plugins and what
+	 * they import stay out of a sealed start. Every call for one profile must give plugins with the same output. The
+	 * default knows no profile.
+	 *
+	 * @throws When the Integration has no such profile.
+	 */
+	bundleProfiles(profile: BundleProfile): EcoBuildPlugin[] {
+		throw new Error(`[ecopages] Integration "${this.name}" has no bundle profile "${profile.id}".`);
 	}
 
 	/**

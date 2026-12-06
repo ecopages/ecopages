@@ -53,7 +53,7 @@ export type DevRecoveryEnvironment = {
 	fetch: (
 		url: string,
 		init: { cache: 'no-store' },
-	) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
+	) => Promise<{ ok: boolean; status: number; headers: Pick<Headers, 'has'>; text(): Promise<string> }>;
 	setTimeout: (callback: () => void, delay: number) => unknown;
 	now: () => number;
 	reload: () => void;
@@ -85,20 +85,22 @@ export type DevRecoveryEnvironment = {
  * {@link DEV_RELOAD_EVENT} and which is not counted. No reload leaves the document before the dev server answers
  * {@link DEV_BUILD_VERSION_URL}: a tab that navigates while the server restarts lands on the browser's connection
  * error page, which runs no script and never recovers. A request that fails is retried after
- * {@link DEV_RELOAD_RETRY_MS}, doubling up to {@link DEV_RELOAD_RETRY_MAX_MS}, for as long as the server is away. Any
- * answer counts, an error status included, since the CLI supervisor's error page reloads itself once a dev server
- * runs again.
+ * {@link DEV_RELOAD_RETRY_MS}, doubling up to {@link DEV_RELOAD_RETRY_MAX_MS}, for as long as the server is away, and
+ * so is an answer that carries `Retry-After`, which a dev server that is stopping for a restart sends with its 503. Any
+ * other answer counts, an error status included, since the CLI supervisor's error page reloads itself once a dev
+ * server runs again.
  *
  * It is a classic script with no imports, so a Content Security Policy that allows `'self'` scripts allows it.
  */
 export const DEV_RECOVERY_SOURCE = `function (env) {
 	var scheduled = false;
 	function reloadWhenAnswered(delay, retry) {
+		function again() { reloadWhenAnswered(retry, Math.min(retry * 2, ${DEV_RELOAD_RETRY_MAX_MS})); }
 		env.setTimeout(function () {
-			env.fetch(${JSON.stringify(DEV_BUILD_VERSION_URL)}, { cache: 'no-store' }).then(
-				function () { env.reload(); },
-				function () { reloadWhenAnswered(retry, Math.min(retry * 2, ${DEV_RELOAD_RETRY_MAX_MS})); }
-			);
+			env.fetch(${JSON.stringify(DEV_BUILD_VERSION_URL)}, { cache: 'no-store' }).then(function (response) {
+				if (response.headers.has('Retry-After')) again();
+				else env.reload();
+			}, again);
 		}, delay);
 	}
 	function recentReloads(now) {

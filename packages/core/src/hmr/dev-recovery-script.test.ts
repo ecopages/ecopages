@@ -78,8 +78,8 @@ function createBrowser(
 		fetch: vi.fn(async (url: string) => {
 			if (current === null) throw new Error('offline');
 			if (url !== DEV_BUILD_VERSION_URL)
-				return { ok: moduleStatus < 400, status: moduleStatus, text: async () => '' };
-			return { ok: true, status: 200, text: async () => `${current}\n` };
+				return { ok: moduleStatus < 400, status: moduleStatus, headers: new Headers(), text: async () => '' };
+			return { ok: true, status: 200, headers: new Headers(), text: async () => `${current}\n` };
 		}),
 		setTimeout: (callback, delay) => void timers.push({ callback, delay }),
 		now: () => time,
@@ -142,11 +142,26 @@ describe('the recovery script of a dev document', () => {
 		expect(delays).toEqual([0, DEV_RELOAD_RETRY_MS, 200, 400, 800, DEV_RELOAD_RETRY_MAX_MS]);
 		expect(fetch).toHaveBeenLastCalledWith(DEV_BUILD_VERSION_URL, { cache: 'no-store' });
 
-		fetch.mockResolvedValue({ ok: false, status: 503, text: async () => '' });
+		fetch.mockResolvedValue({ ok: false, status: 503, headers: new Headers(), text: async () => '' });
 		await browser.runTimers();
 
 		expect(browser.env.reload).toHaveBeenCalledTimes(1);
 		expect(browser.values.has(DEV_RECOVERY_STORAGE_KEY)).toBe(false);
+	});
+
+	it('keeps waiting while a dev server that is stopping for a restart answers, and reloads once the next one does', async () => {
+		const browser = createBrowser();
+		const fetch = vi.mocked(browser.env.fetch);
+		const draining = { ok: false, status: 503, headers: new Headers({ 'Retry-After': '1' }), text: async () => '' };
+		fetch.mockResolvedValueOnce(draining).mockResolvedValueOnce(draining);
+
+		browser.reload();
+		await browser.runTimers();
+		await browser.runTimers();
+		expect(browser.env.reload).not.toHaveBeenCalled();
+
+		await browser.runTimers();
+		expect(browser.env.reload).toHaveBeenCalledTimes(1);
 	});
 
 	it('waits for the dev server to answer before a recovery reload too', async () => {

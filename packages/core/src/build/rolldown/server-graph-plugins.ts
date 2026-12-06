@@ -98,7 +98,10 @@ export type ServerGraphBuildOptions = {
 export type ServerGraphPackageImport = {
 	/** The specifier the source module wrote, such as `react/jsx-runtime`. */
 	specifier: string;
-	/** The module the import is in; `undefined` for an import the build resolves from the app root. */
+	/**
+	 * The file the import resolved from: the module it is in, or core for a dependency of core that module does not
+	 * reach; `undefined` for an import the build resolves from the app root.
+	 */
 	importer: string | undefined;
 	/**
 	 * The id the emitted module imports: `specifier` itself, or, for a package the app does not declare, a path to the

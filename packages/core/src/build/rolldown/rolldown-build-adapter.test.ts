@@ -23,6 +23,8 @@ import { resolveRolldownOptions } from './rolldown-adapter-helpers.ts';
 import { createBuildModuleRecords } from './rolldown-plugin-bridge.ts';
 import { RolldownBuildAdapter } from './rolldown-build-adapter.ts';
 import type { ServerGraphPackageImport } from './server-graph-plugins.ts';
+import { defaultResolveConditions } from './resolve-conditions.ts';
+import { planStandalonePackages } from '../standalone/plan-standalone-packages.ts';
 import { attributeComponentIdentity } from '../../plugins/eco-component-meta-plugin.ts';
 import { Processor } from '../../plugins/processor.ts';
 import { createStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
@@ -1364,6 +1366,49 @@ describe('RolldownBuildAdapter', () => {
 			importer: path.fromNative(realpathSync(entrypoint)),
 			emittedAs: 'browser-script/index.js',
 		});
+	});
+
+	/**
+	 * @remarks
+	 * The app root is a temp folder with no `node_modules`, as under an isolated install: the module cannot resolve
+	 * `@standard-schema/utils`, so the build resolves it from core, and a standalone build must resolve it there too.
+	 */
+	test('a server graph build reports an undeclared core dependency from where it resolved', async () => {
+		const entrypoint = writeFixture(
+			'app.ts',
+			"import { SchemaError } from '@standard-schema/utils';\nexport { SchemaError };\n",
+		);
+		const imports: ServerGraphPackageImport[] = [];
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: { app: entrypoint },
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			root: workDir,
+			writeToDisk: false,
+			serverGraph: {
+				entryPath: entrypoint,
+				appRoot: workDir,
+				cwd: '.',
+				integrations: [],
+				onPackageImport: (packageImport) => imports.push(packageImport),
+			},
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		const plan = await planStandalonePackages({
+			roots: imports.map(({ specifier, importer }) => ({
+				specifier,
+				importer: importer ?? path.join(workDir, 'package.json'),
+			})),
+			include: [],
+			rootDir: workDir,
+			conditionSets: [defaultResolveConditions('node', [])],
+		});
+		expect(plan.roots.get('@standard-schema/utils')?.name).toBe('@standard-schema/utils');
 	});
 
 	test('a server graph build emits the View Reference of a linked package view outside the root under the output folder', async () => {

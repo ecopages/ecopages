@@ -5,24 +5,16 @@ import { checkClientAssetReachability } from '../../../e2e/utils/client-asset-re
 import { waitForReactHydration } from '../../../e2e/utils/react-hydration.ts';
 import { assertAllCountersInteractivity } from './counters';
 import { integrationMatrixHostPages } from '../src/data/integration-matrix';
+import { kitchenSinkExplicitRoutes } from './test-support.ts';
 
 const repoRoot = path.resolve(import.meta.dirname, '../../..');
-
-/** Routes `app.ts` registers, which render imported views, so `routes.json` does not list them. */
-const explicitRoutes = [
-	'/explicit/team',
-	'/explicit/react-island',
-	'/explicit/package-react-view',
-	'/explicit/installed-react-view',
-	'/latest',
-];
 
 test.describe.configure({ mode: 'serial' });
 
 test.describe('A kitchen-sink build moved to another folder under `ecopages start`', () => {
 	test('serves every page route and explicit view without a path of the build machine', async ({ app, request }) => {
 		const failures: string[] = [];
-		for (const pathname of [...listServedPagePathnames(app.dir), ...explicitRoutes]) {
+		for (const pathname of [...listServedPagePathnames(app.dir), ...kitchenSinkExplicitRoutes]) {
 			const response = await request.get(pathname);
 			const html = await response.text();
 			if (response.status() !== 200) failures.push(`${pathname} ${response.status()}`);
@@ -36,7 +28,7 @@ test.describe('A kitchen-sink build moved to another folder under `ecopages star
 
 	test('writes every file a served Page references, and no other browser asset', async ({ app, request }) => {
 		const servedHtml: string[] = [];
-		for (const pathname of [...listServedPagePathnames(app.dir), ...explicitRoutes]) {
+		for (const pathname of [...listServedPagePathnames(app.dir), ...kitchenSinkExplicitRoutes]) {
 			servedHtml.push(await (await request.get(pathname)).text());
 		}
 

@@ -73,6 +73,11 @@
 			"types": "./src/adapters/create-app.ts",
 			"default": "./src/adapters/create-app.ts"
 		},
+		"./serve": {
+			"import": "./src/serve.ts",
+			"types": "./src/serve.ts",
+			"default": "./src/serve.ts"
+		},
 		"./integration": {
 			"import": "./src/integration.ts",
 			"types": "./src/integration.ts",

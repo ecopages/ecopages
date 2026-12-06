@@ -197,7 +197,7 @@
 	{
 		"from": "packages/core/src/plugins/eco-component-meta-plugin.ts",
 		"to": "magic-string",
-		"issue": "#1350"
+		"issue": "#1352"
 	},
 	{
 		"from": "packages/core/src/plugins/foreign-jsx-override-plugin.ts",
@@ -217,17 +217,17 @@
 	{
 		"from": "packages/integrations/mdx/src/core/mdx-loader-plugin.ts",
 		"to": "@mdx-js/mdx",
-		"issue": "#1350"
+		"issue": "#1352"
 	},
 	{
 		"from": "packages/integrations/mdx/src/core/mdx-loader-plugin.ts",
 		"to": "source-map",
-		"issue": "#1350"
+		"issue": "#1352"
 	},
 	{
 		"from": "packages/integrations/mdx/src/core/mdx-loader-plugin.ts",
 		"to": "vfile",
-		"issue": "#1350"
+		"issue": "#1352"
 	},
 	{
 		"from": "packages/integrations/react/src/client-graph/foreign-jsx-reach.ts",

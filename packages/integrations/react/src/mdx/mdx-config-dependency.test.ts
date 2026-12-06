@@ -2,7 +2,7 @@ import { path } from '@ecopages/file-system/path';
 import { describe, expect, it } from 'vitest';
 import type { EcoComponentConfig } from '@ecopages/core';
 import { MdxConfigDependencyService } from './mdx-config-dependency.ts';
-import { SourceKeys } from '@ecopages/core/build';
+import { SourceKeys } from '@ecopages/core/serve';
 
 describe('MdxConfigDependencyService', () => {
 	it('names the owned config components and their SSR-marked lazy scripts as eager head scripts', () => {

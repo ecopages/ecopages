@@ -1,7 +1,9 @@
 import { path } from '@ecopages/file-system/path';
 import { getEcopagesEnv } from '../env.ts';
 import { fileSystem } from '@ecopages/file-system';
-import type { ServerGraph } from '../deployment/server-graph.ts';
+import { ProductionBundle } from '../deployment/production-bundle.ts';
+import { peekPreparedServerGraphApp, serverGraphBundleDir, type ServerGraph } from '../deployment/server-graph.ts';
+import { requireBuildRuntime } from '../utils/app-runtime.ts';
 
 export const DEFAULT_ECO_CONFIG_FILENAME = 'eco.config.ts';
 
@@ -81,14 +83,24 @@ export function namesConfigFile(configFile: string, cwd: string, config: string 
  * A relative `configFile` was written for the build's working directory, so it resolves there wherever the graph runs:
  * from another working directory, or through a link to its bundle at another depth, it names the same file as in the
  * build. The source config is first compared as written, without reading a file: it is a file of the build machine,
- * which a start must not read. The build records the path the CLI was given beside the real file
- * ({@link ServerGraph.sourceConfigAliases}), so a config reached through a link is named either way, in the build as
- * at start. Any other path is last compared by real path with the source config, so a second link to it is named too;
- * that reads the source config only for a path no record names.
+ * which a start must not read. The graph records the path the CLI was given beside the real file
+ * ({@link ServerGraph.sourceConfigAliases}), so a config reached through a link is named either way.
+ *
+ * In `ecopages build` and `ecopages dev`, which prepared the app from the source, any other path is compared by real
+ * path with the source config, so a second link to it is named too, and the build records it
+ * (`BuildRuntime.acceptedConfigSpellings`) in the deploy manifest. A start, with no prepared app, compares it with
+ * those paths as written instead, and reads only the manifest.
  */
 export function namesGraphConfig(named: string, graph: ServerGraph): boolean {
 	if (!graph.sourceConfig) return true;
 	const resolved = path.resolve(graph.cwd, named);
 	if ([graph.sourceConfig, ...(graph.sourceConfigAliases ?? [])].includes(resolved)) return true;
-	return namesConfigFile(resolved, graph.cwd, graph.sourceConfig);
+	const prepared = peekPreparedServerGraphApp(graph.dir);
+	if (!prepared) {
+		const recorded = new ProductionBundle(serverGraphBundleDir(graph)).readManifest()?.sourceConfigAliases ?? [];
+		return recorded.some((alias) => path.resolve(graph.dir, alias) === resolved);
+	}
+	if (!namesConfigFile(resolved, graph.cwd, graph.sourceConfig)) return false;
+	requireBuildRuntime(prepared.appConfig).acceptedConfigSpellings.add(path.relative(graph.dir, resolved));
+	return true;
 }

@@ -62,7 +62,7 @@ describe('namesGraphConfig', () => {
 		expect(reads.flatMap((spy) => spy.mock.calls)).toEqual([]);
 	});
 
-	it('compares a path no record names with the source config by real path', () => {
+	it('names no other path when no build prepared the graph and its manifest records none', () => {
 		expect(namesGraphConfig('eco.config.ts', graph)).toBe(false);
 	});
 });

@@ -350,6 +350,7 @@ describe('build → start contract', () => {
 
 	it('emits eco.serve.mjs and no eco.config.mjs, and starts from dist alone with the config and the entry removed', async () => {
 		vi.stubEnv('NODE_ENV', 'production');
+		vi.stubEnv('ECOPAGES_BASE_URL', undefined);
 		const rootDir = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-dist-only-'))));
 		tempDirs.push(rootDir);
 		process.chdir(rootDir);

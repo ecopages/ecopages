@@ -36,6 +36,7 @@ describe('loadServeConfigFromServerGraph', () => {
 	beforeEach(() => {
 		tempDir = path.fromNative(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'eco-config-graph-'))));
 		vi.stubEnv(ECOPAGES_CONFIG_FILE_ENV, undefined);
+		vi.stubEnv('ECOPAGES_BASE_URL', undefined);
 		configPath = path.join(tempDir, 'eco.config.ts');
 		fs.writeFileSync(configPath, "throw new Error('a start imported the config');");
 		graphDir = path.join(tempDir, 'dist/server');

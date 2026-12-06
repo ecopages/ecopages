@@ -293,7 +293,7 @@ describe('IntegrationPlugin', () => {
 		expect(composed.getRenderer()).toBeInstanceOf(NamelessRenderer);
 		await composed.teardown();
 
-		expect(events).toEqual(['setup /app', 'renderer', 'teardown']);
+		expect(events).toEqual([`setup ${appConfig.rootDir}`, 'renderer', 'teardown']);
 	});
 
 	describe('ssrScriptPreload', () => {

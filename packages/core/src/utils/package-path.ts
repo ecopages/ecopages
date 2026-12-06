@@ -34,8 +34,8 @@ export function toPackagePath(filePath: string): string | undefined {
 
 /**
  * @remarks
- * Dependency keys name node-module scripts by package path on every request, so each file is looked up once per
- * process; a reinstall moves a package to a new real path, which is looked up afresh.
+ * CSS Module scoping names a package stylesheet by package path each time it is processed, so each file is looked up
+ * once per process; a reinstall moves a package to a new real path, which is looked up afresh.
  */
 const packagePathCache = new Map<string, string | undefined>();
 

@@ -264,6 +264,45 @@ describe('getAssetDependencyKey', () => {
 			expect(startedKey).toBe(keyOf(script, root));
 		});
 
+		it('keys a node-module script of a workspace package at a standalone start as the build keyed its TypeScript source', () => {
+			const base = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-node-module-compiled-key-')));
+			temporaryRoots.push(base);
+			const writePackage = (packageDir: string, file: string) => {
+				mkdirSync(path.join(packageDir, 'src'), { recursive: true });
+				writeFileSync(
+					path.join(packageDir, 'package.json'),
+					JSON.stringify({ name: '@acme/radiant', version: '1.0.0' }),
+				);
+				writeFileSync(path.join(packageDir, 'src', file), 'export {};');
+			};
+			const workspaceDir = path.join(base, 'packages', 'radiant');
+			writePackage(workspaceDir, 'hydrator.ts');
+			const buildRoot = path.join(base, 'apps', 'site');
+			mkdirSync(buildRoot, { recursive: true });
+			const startRoot = path.join(base, 'deploy', 'site');
+			const copiedDir = path.join(startRoot, 'dist', 'server', 'node_modules', '@acme', 'radiant');
+			writePackage(copiedDir, 'hydrator.js');
+			const started = new SourceKeys(startRoot);
+			started.seal({
+				declared: {},
+				paths: {},
+				compiled: {
+					'package:@acme/radiant@1.0.0/src/hydrator.js': 'package:@acme/radiant@1.0.0/src/hydrator.ts',
+				},
+			});
+
+			const built = keyOf(
+				AssetFactory.createNodeModuleScript({ importPath: path.join(workspaceDir, 'src', 'hydrator.ts') }),
+				buildRoot,
+			);
+			const startedKey = getAssetDependencyKey(
+				AssetFactory.createNodeModuleScript({ importPath: path.join(copiedDir, 'src', 'hydrator.js') }),
+				started,
+			);
+
+			expect(startedKey).toBe(built);
+		});
+
 		it('keys a file script of a linked package by its package, when the app moves to another depth and the package stays', () => {
 			const base = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-workspace-key-')));
 			temporaryRoots.push(base);

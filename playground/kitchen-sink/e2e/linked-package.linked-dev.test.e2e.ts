@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { DEV_START_ERROR_HEADER } from '../../../packages/ecopages/bin/dev-start-error-server.js';
 import { expect, test } from '../../../e2e/app-fixture';
 import { waitForReactHydration } from '../../../e2e/utils/react-hydration';
 import { HMR_MUTATION_ASSERT_TIMEOUT_MS, gotoPathSimple } from './test-support';
@@ -14,8 +15,9 @@ const ROUTE = '/explicit/package-react-view';
  * spec edits this worker's copy alone.
  *
  * A linked package file is in `app.ts`'s graph, so an edit restarts the dev server and the open tab reloads when it
- * reconnects ([Watcher and invalidation](/dev/hmr-watcher-invalidation)); a syntax error stops the server, which
- * serves the error until the next change.
+ * reconnects ([Watcher and invalidation](/dev/hmr-watcher-invalidation)). A syntax error stops the dev child, and the
+ * supervisor serves its error page, marked by `DEV_START_ERROR_HEADER`, until the next change. After the fix the spec
+ * navigates again until the view is served: the open tab may itself be reloading while the server restarts.
  */
 test('serves an edit of a view of a package linked from outside the workspace, and recovers from an error in it', async ({
 	page,
@@ -30,10 +32,11 @@ test('serves an edit of a view of a package linked from outside the workspace, a
 	const write = (heading: string) =>
 		fs.writeFileSync(viewFile, original.replace('<h1>package-react-view</h1>', heading));
 	const heading = page.getByTestId('page-package-react-view').locator('h1');
-	/** What the route serves, or `''` while the dev port is closed between the error server and the relaunch. */
-	const served = async () => {
+	/** The error page's text, or `''` while the dev server answers or no server listens between restarts. */
+	const errorPage = async () => {
 		try {
-			return await (await page.request.get(ROUTE)).text();
+			const response = await page.request.get(ROUTE);
+			return response.headers()[DEV_START_ERROR_HEADER] === undefined ? '' : await response.text();
 		} catch {
 			return '';
 		}
@@ -48,12 +51,13 @@ test('serves an edit of a view of a package linked from outside the workspace, a
 		await expect(heading).toHaveText('edited outside the workspace', { timeout: HMR_MUTATION_ASSERT_TIMEOUT_MS });
 
 		write('<h1>broken outside the workspace</h1');
-		await expect.poll(served, { timeout: HMR_MUTATION_ASSERT_TIMEOUT_MS }).toContain('react-view.react.tsx');
+		await expect.poll(errorPage, { timeout: HMR_MUTATION_ASSERT_TIMEOUT_MS }).toContain('react-view.react.tsx');
 
 		write('<h1>fixed outside the workspace</h1>');
-		await expect.poll(served, { timeout: HMR_MUTATION_ASSERT_TIMEOUT_MS }).toContain('fixed outside the workspace');
-		await gotoPathSimple(page, ROUTE);
-		await expect(heading).toHaveText('fixed outside the workspace');
+		await expect(async () => {
+			await gotoPathSimple(page, ROUTE);
+			await expect(heading).toHaveText('fixed outside the workspace', { timeout: 2_000 });
+		}).toPass({ timeout: HMR_MUTATION_ASSERT_TIMEOUT_MS });
 		await waitForReactHydration(page.locator('[data-package-react-inc]'));
 		await page.locator('[data-package-react-inc]').click();
 		await expect(page.locator('[data-package-react-value]')).toHaveText('1');

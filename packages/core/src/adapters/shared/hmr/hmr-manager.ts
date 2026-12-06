@@ -443,7 +443,7 @@ export class HmrManager implements IHmrManager {
 	}
 
 	public async handleFileChanges(filePaths: string[], options: HmrFileChangeOptions = {}): Promise<void> {
-		if (filePaths.length === 0) {
+		if (filePaths.length === 0 && !options.refreshPages) {
 			return;
 		}
 
@@ -466,6 +466,7 @@ export class HmrManager implements IHmrManager {
 		}
 
 		for (const message of this.stylesheetFailures()) events.push({ type: 'error', message });
+		if (options.refreshPages) events.push({ type: 'layout-update', timestamp: Date.now() });
 
 		this.broadcastBatchEvents(events, options, uniqueFilePaths);
 		await this.flushBroadcasts();

@@ -360,8 +360,8 @@ export class ProjectWatcher {
 			if (!applied || applied.files.length === 0) {
 				return;
 			}
-			await this.notifyProcessorsForBatch(applied.files);
-			await this.notifyBatchClientUpdate(await this.restyleStylesheets(applied, planningContext));
+			const createdInputs = await this.notifyProcessorsForBatch(applied.files);
+			await this.notifyBatchClientUpdate(await this.restyleStylesheets(applied, planningContext), createdInputs);
 		} catch (error) {
 			this.handleError(error);
 		} finally {
@@ -490,8 +490,11 @@ export class ProjectWatcher {
 	 * A Processor's watch `paths` say where its inputs live, as the content Processor's collection folders do; a file
 	 * outside them that its extensions select, such as a component of the same extension, leaves its data unchanged.
 	 * A Processor with no `paths` counts every file it handled.
+	 *
+	 * @returns The created inputs of the Processors whose plugin modules the batch marked stale.
 	 */
-	private async notifyProcessorsForBatch(files: AppliedDevFileChange[]): Promise<void> {
+	private async notifyProcessorsForBatch(files: AppliedDevFileChange[]): Promise<Set<string>> {
+		const createdInputs = new Set<string>();
 		for (const processor of this.appConfig.processors.values()) {
 			const watchConfig = processor.getWatchConfig();
 			if (!watchConfig?.onChanges) continue;
@@ -522,18 +525,33 @@ export class ProjectWatcher {
 					this.reportError(`Processor ${processor.name} failed to handle file changes`, error);
 					continue;
 				}
-				const handled = [...changes.created, ...changes.changed, ...changes.deleted];
-				if (handled.some((filePath) => isProcessorInput(filePath, watchConfig.paths))) {
-					const runtime = requireAppRuntime(this.appConfig);
-					const plugins = runtime.buildManifest.processorPlugins.get(processor.name);
-					if (plugins) {
-						runtime.devServerGraph?.markPluginModulesStale(plugins);
-						this.hmrManager.markPluginModulesStale(plugins);
-					}
+				for (const filePath of this.markProcessorPluginsStale(processor.name, changes, watchConfig.paths)) {
+					createdInputs.add(filePath);
 				}
 				deferred.flush();
 			}
 		}
+		return createdInputs;
+	}
+
+	/**
+	 * Marks stale the modules that read a Processor's plugins when the files it handled include one of its inputs.
+	 *
+	 * @returns The created inputs, or none when the Processor has no plugins to mark.
+	 */
+	private markProcessorPluginsStale(
+		processorName: string,
+		changes: ProcessorWatchChanges,
+		paths: readonly string[],
+	): string[] {
+		const handled = [...changes.created, ...changes.changed, ...changes.deleted];
+		if (!handled.some((filePath) => isProcessorInput(filePath, paths))) return [];
+		const runtime = requireAppRuntime(this.appConfig);
+		const plugins = runtime.buildManifest.processorPlugins.get(processorName);
+		if (!plugins) return [];
+		runtime.devServerGraph?.markPluginModulesStale(plugins);
+		this.hmrManager.markPluginModulesStale(plugins);
+		return changes.created.filter((filePath) => isProcessorInput(filePath, paths));
 	}
 
 	/**
@@ -541,18 +559,29 @@ export class ProjectWatcher {
 	 * Every changed file is reported to the dev server first, whatever its category: a browser module's compile can
 	 * read any file, such as one a plugin watches that `additionalWatchPaths` also names, which no HMR strategy
 	 * processes.
+	 *
+	 * A Processor input the batch created, `createdInputs`, goes to no strategy: the Processor's data changed, so every
+	 * open page refetches its server output with one `layout-update`, whatever the input's extension or folder. A
+	 * strategy would have chosen the event by the extension, a full reload for a `.md` or `.json` entry.
 	 */
-	private async notifyBatchClientUpdate(applied: AppliedDevFileChanges): Promise<void> {
+	private async notifyBatchClientUpdate(
+		applied: AppliedDevFileChanges,
+		createdInputs: ReadonlySet<string>,
+	): Promise<void> {
 		this.hmrManager.markFilesChanged(applied.files.map((file) => file.filePath));
 		const hmrCandidates = applied.files.filter(
-			(file) => file.plan.delegateToHmr && !this.stylesheets.keepsClassMap(file.filePath),
+			(file) =>
+				file.plan.delegateToHmr &&
+				!this.stylesheets.keepsClassMap(file.filePath) &&
+				!createdInputs.has(file.filePath),
 		);
+		const refreshPages = applied.files.some((file) => createdInputs.has(file.filePath));
 		const shouldReloadBrowser = applied.reloadBrowser || hmrCandidates.some((file) => file.kind === 'deleted');
 		try {
-			if (hmrCandidates.length > 0) {
+			if (hmrCandidates.length > 0 || refreshPages) {
 				await this.hmrManager.handleFileChanges(
 					hmrCandidates.map((file) => file.filePath),
-					{ broadcast: !shouldReloadBrowser },
+					{ broadcast: !shouldReloadBrowser, ...(refreshPages ? { refreshPages } : {}) },
 				);
 			}
 		} finally {

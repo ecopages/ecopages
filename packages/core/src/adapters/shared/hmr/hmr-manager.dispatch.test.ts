@@ -222,6 +222,18 @@ describe('handleFileChanges dispatch', () => {
 		assert.equal(broadcasts[0].path, htmlFile);
 	});
 
+	test('refreshes every open page with one layout-update when a Processor input was created, with no file to process', async () => {
+		const rootDir = createTempRoot('ecopages-dispatch-refresh-pages');
+		fs.mkdirSync(path.join(rootDir, 'src'), { recursive: true });
+		const { manager, broadcasts } = await startHmrManagerAt(rootDir, 1);
+
+		await manager.handleFileChanges([], { refreshPages: true });
+
+		assert.equal(broadcasts.length, 1);
+		assert.equal(broadcasts[0].type, 'layout-update');
+		assert.equal(broadcasts[0].path, undefined);
+	});
+
 	test('HTML file outside the source directory falls through to DefaultHmrStrategy reload', async () => {
 		const rootDir = createTempRoot('ecopages-dispatch-html-outside-src');
 		fs.mkdirSync(path.join(rootDir, 'src'), { recursive: true });

@@ -80,6 +80,6 @@ A breaking change with a mechanical migration ships a codemod in the same pull r
 1. Add `src/transforms/<name>.ts`, with a doc comment showing the before and after, and the `export default` transformer.
 2. Add it to `TRANSFORMS` in `src/cli.ts`, a `transform:*` script and an `exports` entry in `package.json`, and a row in the package README with the version that adds it.
 3. Add `<name>.test.ts` and fixtures, covering the migrated case, the already-migrated case and each case it skips.
-4. Name the transform in the changeset and the upgrade notes, so the release notes of that version point to it.
+4. Name the transform in the changeset, so the changelog of that version points to it.
 
 A change that has no safe mechanical form (a rename that depends on runtime values, say) does not get a transform that guesses; write the manual steps in the upgrade docs instead.

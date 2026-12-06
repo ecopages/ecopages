@@ -1,6 +1,5 @@
 import { path } from '@ecopages/file-system/path';
 import { contentHash } from '../../utils/content-hash.ts';
-import { toPackagePath } from '../../utils/package-path.ts';
 import type { SourceKeys } from '../../utils/source-key.ts';
 import { fileAssetSourceKey } from './file-asset-source.ts';
 import type { AssetDefinition } from './assets.types.ts';
@@ -50,19 +49,16 @@ function getScriptDependencyBuildSignature(dep: AssetDefinition): string | undef
 
 /**
  * @remarks
- * A content asset is identified by its text, and a node-module script by its package path, not by where the
- * package is installed. A node-module script declared by a project path, inside the root and not under
- * `node_modules`, is keyed as a source file is, so a sealed start keys it without reading the source tree.
+ * A content asset is identified by its text. A node-module script declared by an absolute path is keyed as a source
+ * file is: by its project path, or else by its package path, not by where the package is installed. A sealed start
+ * so keys it from the build's record, which maps a module a standalone build compiled back to its TypeScript source.
  */
 function getSourceSignature(dep: AssetDefinition, keys: SourceKeys): string[] {
 	if (dep.source === 'file') {
 		return [fileAssetSourceKey(keys, dep)];
 	}
 	if (dep.source === 'node-module') {
-		if (!path.isAbsolute(dep.importPath)) return [dep.importPath];
-		if (keys.isProjectPath(dep.importPath)) return [keys.key(dep.importPath)];
-		const packagePath = toPackagePath(dep.importPath);
-		return [packagePath ? `package:${packagePath}` : keys.key(dep.importPath)];
+		return [path.isAbsolute(dep.importPath) ? keys.key(dep.importPath) : dep.importPath];
 	}
 	const parts = [`content:${generateHash(dep.content)}`];
 	if ('processingOrigin' in dep && dep.processingOrigin) {

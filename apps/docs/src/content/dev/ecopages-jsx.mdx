@@ -11,6 +11,7 @@ sources:
   - packages/integrations/ecopages-jsx/src/resolve-radiant-install-hydrator.ts
   - packages/integrations/ecopages-jsx/src/radiant-registered-script-ssr-invalidation.ts
   - packages/integrations/ecopages-jsx/src/ecopages-jsx-mdx.ts
+  - packages/integrations/ecopages-jsx/src/ecopages-jsx-mdx-loader.ts
   - packages/integrations/ecopages-jsx/src/ecopages-jsx-hmr-strategy.ts
   - packages/integrations/ecopages-jsx/src/ecopages-jsx-hmr-ownership.ts
   - packages/integrations/ecopages-jsx/src/dev-transform/
@@ -65,7 +66,7 @@ There is no island entry generator here. The two pieces are:
 
 ## MDX
 
-`ecopages-jsx-mdx.ts` wraps the shared `@ecopages/mdx/core` helpers with `jsxImportSource: '@ecopages/jsx'`, `format: 'detect'` and `outputFormat: 'program'`. The renderer's `normalizePageModule` hook adapts MDX Page modules (layouts via `ensurePageConfigLayouts`). See [MDX](/dev/mdx).
+`ecopages-jsx-mdx-loader.ts`, which only the plugin imports, wraps the shared `@ecopages/mdx/core/loader` and `/core/utils` helpers with `jsxImportSource: '@ecopages/jsx'`, `format: 'detect'` and `outputFormat: 'program'`. The renderer imports `ecopages-jsx-mdx.ts` instead, whose `normalizeMdxPageModule` adapts MDX Page modules (layouts via `ensurePageConfigLayouts`) and which loads no MDX compiler. See [MDX](/dev/mdx).
 
 ## HMR
 

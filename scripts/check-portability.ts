@@ -108,6 +108,7 @@ const coreRootFileLayers = new Map<string, string>([
 	['processor.ts', 'assembly'],
 	['processor-contract.ts', 'assembly'],
 	['build.ts', 'assembly'],
+	['serve.ts', 'assembly'],
 	['cli.ts', 'assembly'],
 	['client.ts', 'assembly'],
 	['index.ts', 'assembly'],
@@ -690,22 +691,24 @@ function untrackedServeEdges(boundaryEdges: Map<string, ServeBoundaryEdge>, allo
  * at every violating target, so an allowlist entry names the import that crosses the boundary, and a reached file
  * keeps the shortest chain from any serve entry.
  */
-export async function checkServeClosure(repositoryRoot = rootDir): Promise<Violation[]> {
+async function walkServeClosure(
+	repositoryRoot: string,
+	rootsOverride?: string[],
+): Promise<{ violations: Violation[]; boundaryEdges?: Map<string, ServeBoundaryEdge> }> {
 	const violations: Violation[] = [];
 	const entries: unknown = JSON.parse(await readFile(path.join(repositoryRoot, serveEntriesPath), 'utf8'));
 	const forbidden: unknown = JSON.parse(
 		await readFile(path.join(repositoryRoot, serveForbiddenPackagesPath), 'utf8'),
 	);
 	if (!isServeEntries(entries) || !isStringArray(forbidden)) {
-		return [
-			{
-				checkId: 'serve-closure',
-				message: `${serveEntriesPath} needs string arrays roots, build and dev, and ${serveForbiddenPackagesPath} a string array.`,
-				relativePath: serveEntriesPath,
-				line: 1,
-				text: '',
-			},
-		];
+		violations.push({
+			checkId: 'serve-closure',
+			message: `${serveEntriesPath} needs string arrays roots, build and dev, and ${serveForbiddenPackagesPath} a string array.`,
+			relativePath: serveEntriesPath,
+			line: 1,
+			text: '',
+		});
+		return { violations };
 	}
 
 	const workspacePackages = new Map<string, string>();
@@ -755,8 +758,12 @@ export async function checkServeClosure(repositoryRoot = rootDir): Promise<Viola
 	};
 
 	const queue: string[] = [];
-	for (const root of entries.roots) {
-		const rootFile = resolveWorkspace(root);
+	for (const root of rootsOverride ?? entries.roots) {
+		const rootFile = root.startsWith('packages/')
+			? ts.sys.fileExists(path.join(repositoryRoot, root))
+				? path.join(repositoryRoot, root)
+				: undefined
+			: resolveWorkspace(root);
 		if (!rootFile) {
 			violations.push({
 				checkId: 'serve-closure',
@@ -834,6 +841,24 @@ export async function checkServeClosure(repositoryRoot = rootDir): Promise<Viola
 		visit(sourceFile);
 	}
 
+	return { violations, boundaryEdges };
+}
+
+/**
+ * Lists every chain by which `roots` reach a build-only package or a build or dev file, ignoring the allowlist.
+ *
+ * @remarks
+ * A root is a workspace package specifier or a repository-relative file under `packages/`. Tests use it to pin a
+ * serve entry, or one module, as clean.
+ */
+export async function findServeClosureCrossings(roots: string[], repositoryRoot = rootDir): Promise<string[]> {
+	const { violations, boundaryEdges } = await walkServeClosure(repositoryRoot, roots);
+	return [...violations.map(({ message }) => message), ...[...(boundaryEdges?.values() ?? [])].map(({ chain }) => chain)];
+}
+
+export async function checkServeClosure(repositoryRoot = rootDir): Promise<Violation[]> {
+	const { violations, boundaryEdges } = await walkServeClosure(repositoryRoot);
+	if (!boundaryEdges) return violations;
 	const allowlist = await readEdgeAllowlist(repositoryRoot, serveClosureAllowlistPath, 'serve-closure');
 	violations.push(...allowlist.violations, ...untrackedServeEdges(boundaryEdges, allowlist));
 	return violations;

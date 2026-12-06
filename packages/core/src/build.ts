@@ -24,10 +24,7 @@ export { isServerOnlyModuleSpecifier } from './utils/file-roles.ts';
 export { isNodeBuiltinSpecifier } from './utils/node-builtin.ts';
 export { shouldBuildPagesUnifiedGraph } from './build/cache/pages-unified-graph-build.ts';
 export { BuildQueue } from './build/runtime/build-queue.ts';
-export {
-	loadProductionServerModules,
-	missingProductionServerModuleError,
-} from './build/server/server-modules-manifest.ts';
+export { missingProductionServerModuleError } from './build/server/server-modules-manifest.ts';
 export { parseModuleSource, recordModuleTransformProfile } from './cache/index.ts';
 export { GENERATED_BASE_PATHS, RESOLVED_ASSETS_DIR } from './constants.ts';
 export {
@@ -42,8 +39,7 @@ export {
 	recordMdxTransform,
 	type RequestPipelineMetricsState,
 } from './diagnostics/request-pipeline-metrics.ts';
-export { readExportedComponentIdentities } from './plugins/eco-component-meta-plugin.ts';
-export { findIntegrationForFile } from './plugins/find-integration-for-file.ts';
+export { attributeMdxComponentIdentity, readExportedComponentIdentities } from './plugins/eco-component-meta-plugin.ts';
 export { toPackageRootSpecifier } from './plugins/package-specifier.ts';
 export {
 	loadTsconfigPathPrefixes,
@@ -55,9 +51,7 @@ export {
 	getEntryCommandFlagNames,
 	type EntryCommandFlagName,
 } from './utils/entry-command-flags.ts';
-export { contentHash } from './utils/content-hash.ts';
 export { toRootRelativePath } from './utils/root-relative-path.ts';
-export { SourceKeys, toSourceKey } from './utils/source-key.ts';
 export { isPathInside } from './utils/path-containment.ts';
 export { CLIENT_OUTPUT_DIR, SERVER_BUNDLE_DIR, SERVER_BUNDLE_FILENAME } from './utils/resolve-entry-file.ts';
 export {
@@ -65,7 +59,6 @@ export {
 	isDevelopmentRuntime,
 	isEcopagesEnvDisabled,
 	isEcopagesEnvEnabled,
-	isProductionRuntime,
 	type EcopagesBooleanEnvironmentVariable,
 	type EcopagesEnvironmentVariable,
 } from './env.ts';

@@ -3,7 +3,12 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { checkCoreLayering, checkNativeLoadableExports, checkServeClosure } from './check-portability.ts';
+import {
+	checkCoreLayering,
+	checkNativeLoadableExports,
+	checkServeClosure,
+	findServeClosureCrossings,
+} from './check-portability.ts';
 
 describe('core layering check', () => {
 	let repositoryRoot: string;
@@ -407,5 +412,27 @@ describe('serve closure check', () => {
 
 	test('passes the repository with its baseline allowlist', async () => {
 		expect(await checkServeClosure()).toEqual([]);
+	});
+});
+
+describe('serve closure of the repository', () => {
+	const mdxCompiler = / -> (?:@mdx-js\/mdx|vfile|source-map)$/u;
+
+	test('a Page that imports @ecopages/core, the serve helpers and view references load no build or dev code', async () => {
+		expect(
+			await findServeClosureCrossings(['@ecopages/core', '@ecopages/core/serve', '@ecopages/core/view-reference']),
+		).toEqual([]);
+	});
+
+	test('the MDX helpers load no MDX compiler', async () => {
+		const crossings = await findServeClosureCrossings(['@ecopages/mdx/core/utils']);
+		expect(crossings.filter((chain) => mdxCompiler.test(chain))).toEqual([]);
+	});
+
+	test('the Ecopages JSX renderer loads no MDX compiler', async () => {
+		const crossings = await findServeClosureCrossings([
+			'packages/integrations/ecopages-jsx/src/ecopages-jsx-renderer.ts',
+		]);
+		expect(crossings.filter((chain) => mdxCompiler.test(chain))).toEqual([]);
 	});
 });

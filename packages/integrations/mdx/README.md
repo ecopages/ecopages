@@ -50,7 +50,7 @@ import type { JsxImportSource, KnownJsxImportSource, StandaloneMdxCompilerOption
 Where `remarkPlugins`, `rehypePlugins`, and `recmaPlugins` go depends on the plugin:
 
 - Standalone `mdxPlugin()` takes them inside `compilerOptions`, next to `jsxImportSource`. It has no top-level plugin lists.
-- `reactPlugin({ mdx })` and `ecopagesJsxPlugin({ mdx })` take them at the top level of `mdx`, next to `compilerOptions`, and do not accept them inside `compilerOptions`. Both use the shared `MdxCompilerOptionsInput` shape exported from `@ecopages/mdx/core`.
+- `reactPlugin({ mdx })` and `ecopagesJsxPlugin({ mdx })` take them at the top level of `mdx`, next to `compilerOptions`, and do not accept them inside `compilerOptions`. Both use the shared `MdxCompilerOptionsInput` shape exported from `@ecopages/mdx/core/utils`.
 
 ## React MDX
 

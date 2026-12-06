@@ -2,7 +2,7 @@ import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { path } from '@ecopages/file-system/path';
 import type { EcoComponent, EcoComponentConfig } from '@ecopages/core';
 import type { ResolvedHmrEntrypoint } from '@ecopages/core/integration';
-import { SourceKeys } from '@ecopages/core/build';
+import { SourceKeys } from '@ecopages/core/serve';
 
 type OwnershipModule = typeof import('./ecopages-jsx-hmr-ownership.ts');
 

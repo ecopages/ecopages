@@ -1,6 +1,6 @@
 import { fileSystem } from '@ecopages/file-system';
 import type { EcoBuildPlugin, StylesheetKinds } from '@ecopages/core/integration';
-import { attributeMdxComponentIdentity } from '@ecopages/core';
+import { attributeMdxComponentIdentity } from '@ecopages/core/build';
 import { type CompileOptions, compile } from '@mdx-js/mdx';
 import { recordMdxTransform, type RequestPipelineMetricsState } from '@ecopages/core/build';
 import sourceMap from 'source-map';

@@ -18,7 +18,7 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { contentHash } from '@ecopages/core/build';
+import { contentHash } from '@ecopages/core/serve';
 import { collectComponentConfigFilePaths, type SourceKeys } from '@ecopages/core/integration';
 import type { EcoComponent } from '@ecopages/core';
 

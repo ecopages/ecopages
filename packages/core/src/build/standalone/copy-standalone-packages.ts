@@ -20,13 +20,16 @@ export type CopiedStandalonePackages = {
 };
 
 const TYPESCRIPT_SOURCE = /(?<!\.d)\.(?:[cm]?ts|tsx)$|\.jsx$/u;
+/** Type declarations and source maps, which serve an editor and a debugger: no start loads them. */
+const EDITOR_ONLY_FILE = /\.d\.[cm]?ts$|\.map$/u;
 
 /**
  * Writes each placed package into `<serverDir>/node_modules/`, as real folders and files, never links.
  *
  * @remarks
- * An installed package is copied whole but for its own `node_modules`, since the plan places every dependency, through
- * {@link fileSystem.cloneFile}, which clones where the file system can. A workspace package's own folder ships
+ * An installed package is copied whole, through {@link fileSystem.cloneFile}, which clones where the file system can,
+ * but for its own `node_modules`, since the plan places every dependency, and its type declarations and source maps,
+ * which are often as large as its code and which no start loads. A workspace package's own folder ships
  * TypeScript, which Node refuses to strip under `node_modules`, so its TypeScript and JSX modules are compiled to
  * JavaScript, as the published packages are: `.ts`, `.tsx` and `.jsx` become `.js`, `.mts` `.mjs` and `.cts` `.cjs`,
  * and every relative specifier and export map target is renamed with them. Its tests and fixtures stay behind. A
@@ -80,7 +83,8 @@ export async function copyStandalonePackages(
 }
 
 /**
- * The files of a package folder, relative to it, but for nested `node_modules` and a workspace package's tests.
+ * The files of a package folder, relative to it, but for nested `node_modules`, type declarations, source maps and a
+ * workspace package's tests.
  *
  * @remarks
  * A package outside every `node_modules` folder (a workspace package, a `link:` or `file:` dependency, an `npm link`)
@@ -96,7 +100,7 @@ function listPackageFiles(dir: string, workspace: boolean): string[] {
 			if (entry.name === 'node_modules' || (workspace && isWorkspaceOnly(relative, entry.name))) continue;
 			if (sourceFolder && entry.name.startsWith('.')) continue;
 			if (fileSystem.isDirectory(path.join(dir, relative))) walk(relative);
-			else files.push(relative);
+			else if (!EDITOR_ONLY_FILE.test(entry.name)) files.push(relative);
 		}
 	};
 	walk('');

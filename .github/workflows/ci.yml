@@ -182,7 +182,7 @@ jobs:
             - name: Start dist/ and request /
               run: |
                   tar -xzf ecoshop-dist.tgz
-                  ECOPAGES_PORT=3000 ECOPAGES_BASE_URL=http://127.0.0.1:3000 node dist/server/app.mjs > server.log 2>&1 &
+                  ECOPAGES_HOSTNAME=127.0.0.1 ECOPAGES_PORT=3000 ECOPAGES_BASE_URL=http://127.0.0.1:3000 node dist/server/app.mjs > server.log 2>&1 &
                   node --input-type=module -e "
                   const deadline = Date.now() + 60_000;
                   while (Date.now() < deadline) {

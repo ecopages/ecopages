@@ -63,9 +63,12 @@ function paths(placements: readonly StandalonePlacement[]): Record<string, strin
 describe('planStandalonePackages', () => {
 	it('adds the installed optional dependencies a package loads its native addon from', async () => {
 		const app = write(tempDir(), {
-			...pkg('native-host', '1.0.0', {
-				optionalDependencies: { 'native-host-arm': '1.0.0', 'native-host-x64': '1.0.0' },
-			}),
+			...pkg(
+				'native-host',
+				'1.0.0',
+				{ optionalDependencies: { 'native-host-arm': '1.0.0', 'native-host-x64': '1.0.0' } },
+				{ 'index.js': 'module.exports = require(`native-host-${process.arch}`);' },
+			),
 			...pkg('native-host-arm', '1.0.0', {}, { 'binding.node': 'binary' }),
 		});
 
@@ -158,6 +161,47 @@ describe('planStandalonePackages', () => {
 		});
 
 		expect(paths(plan.placements)).toEqual({ renderer: '1.0.0', 'dom-server': '1.0.0', scheduler: '1.1.0' });
+	});
+
+	it('adds no peer of a package that loads nothing by a computed name, such as a peer it declares for its types', async () => {
+		const app = write(tempDir(), {
+			...pkg('typed-logger', '1.0.0', { peerDependencies: { compiler: '^1' } }),
+			...pkg('compiler', '1.0.0'),
+		});
+
+		const plan = await planStandalonePackages({
+			roots: [{ specifier: 'typed-logger', importer: path.join(app, 'app.js') }],
+			include: [],
+			rootDir: app,
+			conditionSets,
+		});
+
+		expect(paths(plan.placements)).toEqual({ 'typed-logger': '1.0.0' });
+	});
+
+	it('adds no manifest dependency of a peer the package imports literally, whose reached modules the scan walks', async () => {
+		const app = write(tempDir(), {
+			...pkg(
+				'renderer',
+				'1.0.0',
+				{ peerDependencies: { framework: '^1' } },
+				{
+					'index.js':
+						"require('framework/serve'); module.exports = (from) => require('node:module').createRequire(from);",
+				},
+			),
+			...pkg('framework', '1.0.0', { dependencies: { bundler: '^1' } }, { 'serve.js': 'module.exports = {};' }),
+			...pkg('bundler', '1.0.0'),
+		});
+
+		const plan = await planStandalonePackages({
+			roots: [{ specifier: 'renderer', importer: path.join(app, 'app.js') }],
+			include: [],
+			rootDir: app,
+			conditionSets,
+		});
+
+		expect(paths(plan.placements)).toEqual({ renderer: '1.0.0', framework: '1.0.0' });
 	});
 
 	it('copies a package build.standalone.include names, with its manifest dependencies', async () => {
@@ -355,6 +399,31 @@ describe('copyStandalonePackages', () => {
 		const nodeModules = path.join(serverDir, 'node_modules');
 		expect(readdirSync(path.join(nodeModules, '@acme/db')).sort()).toEqual(['index.js', 'package.json']);
 		expect(readFileSync(path.join(nodeModules, 'data/.data/table.json'), 'utf8')).toBe('{}');
+	});
+
+	it('leaves the type declarations and source maps of a package behind, which no start loads', async () => {
+		const installed = write(tempDir(), {
+			'node_modules/typed/package.json': { name: 'typed', version: '1.0.0', types: './index.d.ts' },
+			'node_modules/typed/index.js': 'export {};\n//# sourceMappingURL=index.js.map',
+			'node_modules/typed/index.js.map': '{}',
+			'node_modules/typed/index.d.ts': 'export {};',
+			'node_modules/typed/index.d.mts': 'export {};',
+			'node_modules/typed/index.d.ts.map': '{}',
+			'node_modules/typed/schema.json': '{}',
+		});
+		const serverDir = tempDir();
+
+		await copyStandalonePackages(
+			[placement(path.join(installed, 'node_modules/typed'), 'typed', '1.0.0', 'typed')],
+			serverDir,
+			{ pinnedConditions: [] },
+		);
+
+		expect(readdirSync(path.join(serverDir, 'node_modules/typed')).sort()).toEqual([
+			'index.js',
+			'package.json',
+			'schema.json',
+		]);
 	});
 
 	it('compiles a workspace package to JavaScript that Node loads, renaming its specifiers and export map', async () => {

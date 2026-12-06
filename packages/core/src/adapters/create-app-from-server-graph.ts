@@ -16,6 +16,7 @@ import {
 	createInlineConfigUnderCliError,
 	namesConfigFile,
 	namesGraphConfig,
+	recordConfigSpelling,
 	resolveEcoConfigPath,
 } from '../config/resolve-eco-config-path.ts';
 import { isEcopagesEnvEnabled } from '../env.ts';
@@ -95,7 +96,10 @@ export async function createAppFromServerGraph(
 ): Promise<EcopagesApp> {
 	const ownGraph = serverGraphAt(location);
 	const prepared = peekPreparedServerGraphApp(ownGraph.dir);
-	if (!options.appConfig) assertCliConfigChoice(options, ownGraph);
+	if (!options.appConfig) {
+		assertCliConfigChoice(options, ownGraph);
+		if (prepared && options.configFile) recordConfigSpelling(prepared.appConfig, options.configFile, ownGraph);
+	}
 	if (prepared && options.appConfig && options.appConfig !== prepared.appConfig) {
 		assertServerGraphDirectories(
 			'createApp({ appConfig })',

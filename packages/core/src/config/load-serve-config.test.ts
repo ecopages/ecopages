@@ -2,6 +2,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fileSystem } from '@ecopages/file-system';
+import { writeServerBundleDeployManifest } from '../build/server-bundle-deploy-manifest.ts';
+import { requireBuildRuntime } from '../utils/app-runtime.ts';
 import { registerPreparedServerGraphApp, takePreparedServerGraphApp } from '../deployment/server-graph.ts';
 import { loadEcoPagesConfig } from './load-eco-config.ts';
 import { loadServeConfigFromServerGraph } from './load-serve-config.ts';
@@ -71,6 +74,35 @@ describe('loadServeConfigFromServerGraph', () => {
 		await expect(
 			loadServeConfigFromServerGraph(location(), { cwd: tempDir, configFile: 'site.config.ts' }),
 		).rejects.toThrow(/site\.config\.ts.*eco\.config\.ts.*--config/su);
+	});
+
+	it('accepts at a start without the source tree a second link to the config, which the build accepted by real path', async () => {
+		const prepared = await prepareBuild();
+		const link = path.join(tempDir, 'linked.config.ts');
+		fs.symlinkSync('eco.config.ts', link);
+		await expect(
+			loadServeConfigFromServerGraph(location(), { cwd: tempDir, configFile: 'linked.config.ts' }),
+		).resolves.toBe(prepared);
+		writeServerBundleDeployManifest(prepared, path.join(graphDir, 'app.mjs'), {
+			outputDir: graphDir,
+			sourceConfigAliases: requireBuildRuntime(prepared).acceptedConfigSpellings,
+		});
+		takePreparedServerGraphApp(graphDir);
+		fs.rmSync(link);
+		fs.rmSync(configPath);
+		const reads = (['exists', 'realpath', 'readFileSync'] as const).map((method) => vi.spyOn(fileSystem, method));
+
+		const appConfig = await loadServeConfigFromServerGraph(location(), {
+			cwd: tempDir,
+			configFile: 'linked.config.ts',
+		});
+
+		expect(appConfig.baseUrl).toBe('https://recorded.example');
+		expect(
+			reads
+				.flatMap((spy) => spy.mock.calls)
+				.filter(([file]) => !String(file).startsWith(path.join(tempDir, 'dist'))),
+		).toEqual([]);
 	});
 
 	it('fails under ecopages build, asking to set it in the config file, for directories that move distDir', async () => {

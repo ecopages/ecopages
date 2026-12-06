@@ -69,6 +69,26 @@ describe('AppModuleLoader', () => {
 		expect(exists.mock.calls.filter(([file]) => file !== path.join(outdir, 'index.mjs'))).toEqual([]);
 	});
 
+	it('refuses a server module that links outside the build output, as the completeness check does', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const { appConfig, page, loader } = await createApp();
+		const outdir = path.join(appConfig.rootDir, 'dist/server');
+		fs.mkdirSync(outdir, { recursive: true });
+		const outside = path.join(appConfig.rootDir, 'outside.mjs');
+		fs.writeFileSync(outside, 'export const answer = 42;\n');
+		fs.symlinkSync(outside, path.join(outdir, 'index.mjs'));
+		requireAppRuntime(appConfig).productionServerModules = {
+			outdir,
+			buildId: 'test',
+			modules: { 'src/pages/index.api.ts': 'index.mjs' },
+			views: [],
+		};
+
+		await expect(loader.importModule(page)).rejects.toThrow(
+			'The production server module dist/server/index.mjs links outside dist. Run `ecopages build` again.',
+		);
+	});
+
 	it('names a missing server module of a linked package by its package in production', async () => {
 		vi.stubEnv('NODE_ENV', 'production');
 		const { loader } = await createApp();

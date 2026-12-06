@@ -21,6 +21,11 @@ export interface ServerBundleDeployManifest {
 	buildId?: string;
 	/** Present for a standalone build: the packages copied into `node_modules` beside the server entry. */
 	standalone?: StandaloneManifest;
+	/**
+	 * Paths, relative to the manifest directory, that named the source config only by its real path in the build, which
+	 * a start accepts as written (`namesGraphConfig`).
+	 */
+	sourceConfigAliases?: string[];
 }
 
 /** A file a manifest lists, which the bundle requires inside itself and on disk. */
@@ -39,8 +44,13 @@ function lstatOrUndefined(file: string): FileStats | undefined {
 
 function isServerBundleDeployManifest(value: unknown): value is ServerBundleDeployManifest {
 	if (typeof value !== 'object' || value === null) return false;
-	const { serverEntry, standalone } = value as Partial<ServerBundleDeployManifest>;
-	return typeof serverEntry === 'string' && (standalone === undefined || isStandaloneManifest(standalone));
+	const { serverEntry, standalone, sourceConfigAliases } = value as Partial<ServerBundleDeployManifest>;
+	return (
+		typeof serverEntry === 'string' &&
+		(standalone === undefined || isStandaloneManifest(standalone)) &&
+		(sourceConfigAliases === undefined ||
+			(Array.isArray(sourceConfigAliases) && sourceConfigAliases.every((alias) => typeof alias === 'string')))
+	);
 }
 
 /**

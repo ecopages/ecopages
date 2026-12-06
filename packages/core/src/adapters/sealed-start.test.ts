@@ -306,19 +306,29 @@ function isInLinkedPackage(file: string, nodeModules: string): boolean {
 
 /**
  * Serves every path the process reads or probes from Node's file system and records the ones outside `distDir` and
- * outside the installed packages: a `node_modules` folder, or a package folder the app's `node_modules` links to.
+ * outside the installed packages: a `node_modules` folder, or a package folder the app's `node_modules` links to. It
+ * records apart each `node_modules` folder the process lists, which a start keying a package file need not.
  *
  * @remarks
  * It records every path argument of every method, the patterns of a glob included, resolved against the glob's `cwd`.
  * Module loads through Node's loader or `createRequire` do not go through `@ecopages/file-system`, so it cannot see
  * them.
  */
-function guardOutsideDist(distDir: string): { touched: () => string[]; restore: () => void } {
+function guardOutsideDist(distDir: string): {
+	touched: () => string[];
+	listedNodeModules: () => string[];
+	restore: () => void;
+} {
 	const nodeModules = path.join(path.dirname(distDir), 'node_modules');
 	const recording = createRecordingFileSystem(nodeFs);
 	const globPatterns: string[] = [];
+	const listed: string[] = [];
 	const restore = installFileSystem({
 		...recording,
+		readdir: (dir, options) => {
+			if (path.resolve(dir).split('/').includes('node_modules')) listed.push(path.resolve(dir));
+			return recording.readdir(dir, options);
+		},
 		glob: (patterns, options) => {
 			globPatterns.push(...patterns.map((pattern) => path.resolve(options?.cwd ?? path.cwd(), pattern)));
 			return recording.glob(patterns, options);
@@ -332,6 +342,7 @@ function guardOutsideDist(distDir: string): { touched: () => string[]; restore: 
 					!file.split('/').includes('node_modules') &&
 					!isInLinkedPackage(file, nodeModules),
 			),
+		listedNodeModules: () => listed,
 		restore,
 	};
 }
@@ -366,6 +377,7 @@ async function fetchSealedStart(
 			rendered[request] = `${response.status} ${await response.text()}`;
 		}
 		expect(guard.touched()).toEqual([]);
+		expect(guard.listedNodeModules()).toEqual([]);
 		return rendered;
 	} finally {
 		guard.restore();

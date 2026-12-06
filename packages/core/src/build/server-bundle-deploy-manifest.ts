@@ -44,11 +44,13 @@ export function getServerBundleOutputPaths(appConfig: EcoPagesAppConfig): {
  * The manifest names the serve config `eco.serve.mjs` beside the entry, which every server graph build emits.
  *
  * @param options.outputDir - Directory that receives the manifest instead of `<distDir>/server`.
+ * @param options.sourceConfigAliases - The paths that named the source config only by its real path
+ * (`BuildRuntime.acceptedConfigSpellings`).
  */
 export function writeServerBundleDeployManifest(
 	appConfig: EcoPagesAppConfig,
 	serverEntryPath: string,
-	options?: { outputDir?: string; standalone?: StandaloneManifest },
+	options?: { outputDir?: string; standalone?: StandaloneManifest; sourceConfigAliases?: Iterable<string> },
 ): void {
 	const manifestDir = options?.outputDir ?? getServerBundleOutputPaths(appConfig).serverOutdir;
 	const payload: ServerBundleDeployManifest = {
@@ -57,6 +59,8 @@ export function writeServerBundleDeployManifest(
 		buildId: ensureProductionBuildId(appConfig),
 		standalone: options?.standalone,
 	};
+	const aliases = [...(options?.sourceConfigAliases ?? [])].sort();
+	if (aliases.length > 0) payload.sourceConfigAliases = aliases;
 	fileSystem.ensureDir(manifestDir);
 	fileSystem.write(
 		path.join(manifestDir, SERVER_BUNDLE_PACKAGE_FILENAME),

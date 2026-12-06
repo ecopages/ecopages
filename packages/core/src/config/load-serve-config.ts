@@ -3,7 +3,7 @@ import type { EcoPagesAppConfig } from './internal-types.ts';
 import type { LoadEcoPagesConfigOptions } from './user-config-types.ts';
 import type { ServeConfig } from '../deployment/serve-config.ts';
 import { finalizeServeConfig } from './assembly/finalize-serve-config.ts';
-import { createConfigFileMismatchError, namesGraphConfig } from './resolve-eco-config-path.ts';
+import { createConfigFileMismatchError, namesGraphConfig, recordConfigSpelling } from './resolve-eco-config-path.ts';
 import {
 	assertServerGraphDirectories,
 	peekPreparedServerGraphApp,
@@ -39,6 +39,7 @@ export async function loadServeConfigFromServerGraph(
 	}
 	const prepared = peekPreparedServerGraphApp(graph.dir)?.appConfig;
 	if (!prepared) return await loadServeConfig(graph, options);
+	if (options.configFile) recordConfigSpelling(prepared, options.configFile, graph);
 	if (options.directories) {
 		assertServerGraphDirectories(
 			'loadEcoPagesConfig({ directories })',

@@ -1,6 +1,6 @@
-import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
+import { ProductionBundle } from '../../deployment/production-bundle.ts';
 import { recordPageModuleLoad } from '../../diagnostics/request-pipeline-metrics.ts';
 import { findIntegrationForFile } from '../../plugins/find-integration-for-file.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
@@ -39,6 +39,9 @@ export class AppModuleLoader implements AppModuleLoaderContract {
 	 * its Page without reading the disk to key it again.
 	 */
 	private readonly productionKeys = new Map<string, string>();
+	/** The file each emitted module resolved to in the bundle, by source key, once per module. */
+	private readonly productionOutputs = new Map<string, string>();
+	private bundle: ProductionBundle | undefined;
 
 	constructor(appConfig: EcoPagesAppConfig) {
 		this.appConfig = appConfig;
@@ -74,15 +77,27 @@ export class AppModuleLoader implements AppModuleLoaderContract {
 	 *
 	 * @remarks
 	 * Production never compiles: a missing map entry or file is an error that names the source and says to run
-	 * `ecopages build`.
+	 * `ecopages build`. The module is imported from the file it resolves to in the build output, through links only
+	 * while they stay in it ({@link ProductionBundle}), the file `assertProductionDistComplete` checked.
 	 */
 	private async importFromProductionManifest<T>(sourceKey: string, filePath?: string): Promise<T> {
-		const manifest = loadProductionServerModules(this.appConfig);
-		const relativePath = manifest?.modules[sourceKey];
-		const outputPath = manifest && relativePath ? path.join(manifest.outdir, relativePath) : undefined;
-		if (!outputPath || !fileSystem.exists(outputPath)) throw missingProductionServerModuleError(sourceKey);
+		const outputPath = this.productionOutput(sourceKey);
 		recordPageModuleLoad(requireAppRuntime(this.appConfig).requestPipelineMetrics, 'unified-graph');
 		return await importEmittedServerModule<T>(this.appConfig, sourceKey, outputPath, filePath);
+	}
+
+	private productionOutput(sourceKey: string): string {
+		let outputPath = this.productionOutputs.get(sourceKey);
+		if (outputPath !== undefined) return outputPath;
+		const manifest = loadProductionServerModules(this.appConfig);
+		const relativePath = manifest?.modules[sourceKey];
+		if (manifest && relativePath) {
+			this.bundle ??= new ProductionBundle(path.dirname(manifest.outdir), this.appConfig.rootDir);
+			outputPath = this.bundle.resolve(path.join(manifest.outdir, relativePath), 'server module');
+		}
+		if (outputPath === undefined) throw missingProductionServerModuleError(sourceKey);
+		this.productionOutputs.set(sourceKey, outputPath);
+		return outputPath;
 	}
 
 	/** The source key of `filePath`, or its path relative to the root to name it when it has none. */

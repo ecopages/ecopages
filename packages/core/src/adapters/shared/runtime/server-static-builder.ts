@@ -278,6 +278,7 @@ export class ServerStaticBuilder {
 		writeServerBundleDeployManifest(this.appConfig, path.join(serverOutdir, SERVER_BUNDLE_FILENAME), {
 			outputDir: serverOutdir,
 			standalone,
+			sourceConfigAliases: this.appConfig.appRuntime?.build?.acceptedConfigSpellings,
 		});
 		this.logger.info('Server graph ready');
 	}

@@ -57,6 +57,11 @@ export interface BuildRuntime {
 	 * sealed start, which has no build runtime, writes the script as the build checked it.
 	 */
 	checkInlineScript(componentFile: string, content: string): void;
+	/**
+	 * Each path, relative to the server graph, that named the source config only by its real path, as a second link
+	 * to it does, which the deploy manifest records so a start accepts it as written (`namesGraphConfig`).
+	 */
+	acceptedConfigSpellings: Set<string>;
 }
 
 /**
@@ -91,6 +96,7 @@ export function attachBuildRuntime(appConfig: EcoPagesAppConfig): BuildRuntime {
 		createAssetProcessingService: () => AssetProcessingService.createWithDefaultProcessors(appConfig),
 		htmlPages: createHtmlPageBuild(appConfig),
 		checkInlineScript: assertClassicInlineScript,
+		acceptedConfigSpellings: new Set(),
 	};
 	runtime.build = build;
 	runtime.pageBrowserGraphSession = new SessionPageBrowserGraphCache(buildInputIndex);

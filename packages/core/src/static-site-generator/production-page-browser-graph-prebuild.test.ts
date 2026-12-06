@@ -187,7 +187,7 @@ test('prebuildProductionPageBrowserGraphs writes the ledger once every planned r
 
 	const ledger = readLedgerFile(appConfig);
 	assert.deepEqual(ledgerExistedWhenPrepared, [false]);
-	assert.equal(ledger.version, 10);
+	assert.equal(ledger.version, 11);
 	assert.equal('plannedRoutes' in ledger, false);
 	assert.ok(ledger.entries.some((entry) => entry.asset.filepath === 'client/assets/page.css'));
 });
@@ -271,7 +271,7 @@ test('restoreProductionBrowserBuild refuses to seal without a ledger, and the wo
 	assert.equal(requireAppRuntime(appConfig).processedAssets.isSealed, false);
 });
 
-test.each([7, 9])(
+test.each([7, 10])(
 	'restoreProductionBrowserBuild refuses a ledger in format %i, naming both formats',
 	async (version) => {
 		const appConfig = await createAppConfig();
@@ -281,7 +281,7 @@ test.each([7, 9])(
 		await expect(
 			restoreProductionBrowserBuild(await createAppConfig(appConfig.rootDir), { seal: true }),
 		).rejects.toThrow(
-			`dist/server/processed-assets.json was written by another version of Ecopages (format ${version}; this version reads format 10). Run \`ecopages build\` again.`,
+			`dist/server/processed-assets.json was written by another version of Ecopages (format ${version}; this version reads format 11). Run \`ecopages build\` again.`,
 		);
 	},
 );
@@ -379,7 +379,7 @@ test('restoreProductionBrowserBuild refuses a ledger that keys sources outside t
 
 	await assert.rejects(
 		restoreProductionBrowserBuild(await createAppConfig(appConfig.rootDir), { seal: true }),
-		/\(format 5; this version reads format 10\)\. Run `ecopages build` again\./,
+		/\(format 5; this version reads format 11\)\. Run `ecopages build` again\./,
 	);
 });
 

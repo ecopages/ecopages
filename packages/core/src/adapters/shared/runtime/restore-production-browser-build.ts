@@ -50,6 +50,7 @@ export async function restoreProductionBrowserBuild(
 		runtime.sourceKeys.seal({
 			declared: restored.declaredKeys,
 			paths: restored.pathKeys,
+			linkedPackages: restored.linkedPackages,
 			files: recordedModuleKeys(appConfig),
 			compiled: new ProductionBundle(path.resolve(appConfig.rootDir, appConfig.distDir)).readManifest()
 				?.standalone?.keys,

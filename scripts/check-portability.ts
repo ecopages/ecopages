@@ -109,6 +109,7 @@ const coreRootFileLayers = new Map<string, string>([
 	['processor-contract.ts', 'assembly'],
 	['build.ts', 'assembly'],
 	['serve.ts', 'assembly'],
+	['dev.ts', 'assembly'],
 	['cli.ts', 'assembly'],
 	['client.ts', 'assembly'],
 	['index.ts', 'assembly'],

@@ -22,13 +22,7 @@ import {
 } from '../http/endpoint-route-handler.ts';
 import { appLogger } from '../../../global/app-logger.ts';
 import { parseSegmentPath, type ParsedSegmentPath } from '../../../router/server/segment-path-matcher.ts';
-import { StaleDocumentError } from '../../../hmr/dev-client-runtime.ts';
-import {
-	createDevClientFailureResponse,
-	createStaleDocumentResponse,
-	isHtmlResponse,
-	withUncachedDevHtml,
-} from '../hmr/hmr-html-response.ts';
+import { isHtmlResponse, withUncachedDevHtml } from '../http/dev-html.ts';
 import { isFileResponse } from '../http/dist-file-handler.ts';
 import type { EcoPageComponent, EcoPageFile } from '../../../types/contracts.ts';
 import { ensureIntegrationRuntimeReady } from '../../../build/app-build-manifest-runtime.ts';
@@ -357,30 +351,13 @@ export class ServerRequestPipeline {
 		return (await this.runtime.build?.hmr?.tryHandleDevClientRequest(request)) ?? null;
 	}
 
-	/**
-	 * Makes an HTML response a dev document, or answers it with an error document.
-	 *
-	 * @remarks
-	 * A response that crosses a rebuild of the vendor graph is refused, not made again: the request ran once, with its
-	 * middleware and its handler, and running it again to reach a consistent document could repeat their effects. A
-	 * {@link StaleDocumentError} is answered with the document that reloads the page once the graph has settled, or,
-	 * for a method that is not `GET` or `HEAD`, with one that asks for the reload, since reloading can send the request
-	 * again; a
-	 * failed build of the dev client runtimes with the document that names its cause.
-	 */
+	/** Makes an HTML response a dev document through the dev session's HMR manager, while HMR is on. */
 	private async injectSharedHmrHtmlResponse(request: Request, response: Response): Promise<Response> {
 		const hmrManager = this.runtime.build?.hmr;
 		if (!isHtmlResponse(response) || isFileResponse(response) || !hmrManager?.isEnabled()) {
 			return response;
 		}
-
-		try {
-			return await hmrManager.injectDevClientRuntimes(withUncachedDevHtml(response));
-		} catch (error) {
-			return error instanceof StaleDocumentError
-				? createStaleDocumentResponse(error, { recover: request.method === 'GET' || request.method === 'HEAD' })
-				: createDevClientFailureResponse(error);
-		}
+		return await hmrManager.serveDevDocument(request, response);
 	}
 
 	private async tryHandleSharedApiRequest(

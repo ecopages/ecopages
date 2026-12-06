@@ -1324,7 +1324,8 @@ describe('RolldownBuildAdapter', () => {
 		expect(app?.content).toContain('from "@ecopages/esm-only/path"');
 		expect(app?.content).not.toContain('from "@ecopages/core/create-app"');
 		expect(app?.content).not.toContain('@ecopages/fixtures');
-		expect(binding?.content).toContain('from "@ecopages/core/create-app"');
+		expect(binding?.content).toContain('from "@ecopages/core/serve"');
+		expect(binding?.content).not.toContain('from "@ecopages/core/create-app"');
 		const emitted = result.outputs.map((output) => path.basename(output.path));
 		expect(emitted.some((file) => file.includes('ecopages-fixtures-shell'))).toBe(true);
 		expect(emitted.some((file) => file.includes('ecopages-core'))).toBe(false);

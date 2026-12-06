@@ -429,6 +429,16 @@ export interface ResolvedHmrEntrypoint {
 	role: 'page' | 'script';
 }
 
+/** The route a dev toolbar manifest describes. */
+export type DevToolbarRouteInput = {
+	routeFile: string;
+	integrationName: string;
+	pagePackage?: PagePackageResult;
+};
+
+/** The dev toolbar manifest script a route's HTML carries at the end of its body. */
+export type DevToolbarContribution = { placement: 'body-append'; html: string };
+
 /**
  * Interface for the HMR Manager.
  * Used by integration plugins to register entrypoints and strategies.
@@ -550,6 +560,15 @@ export interface IHmrManager {
 	 * HTML response. Returns the response unchanged while HMR is disabled.
 	 */
 	injectDevClientRuntimes(response: Response): Promise<Response>;
+
+	/**
+	 * Answers an HTML response as an uncached dev document with the dev runtimes, or, when they cannot load, with the
+	 * error document that names why.
+	 */
+	serveDevDocument(request: Request, response: Response): Promise<Response>;
+
+	/** The dev toolbar manifest a route's HTML carries, or `undefined` while the toolbar is off. */
+	getDevToolbarContribution(input: DevToolbarRouteInput): DevToolbarContribution | undefined;
 
 	/**
 	 * Gets the default HMR context.

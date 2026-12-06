@@ -1,12 +1,16 @@
 import type { Server as NodeHttpServer } from 'node:http';
 import type { NodeRuntimeServeOptions, RuntimeHost } from '../../node/runtime-host.ts';
 import { DEFAULT_ECOPAGES_HOSTNAME } from '../../../constants.ts';
-import { isPortAvailable, PortManager } from './port-manager.ts';
+import { isPortAvailable, isPortInUseError, PortManager, type PromptFunction } from './port-manager.ts';
 import { appLogger } from '../../../global/app-logger.ts';
 
 /**
  * Starts a runtime server, optionally negotiating a fallback port via
  * {@link PortManager}.
+ *
+ * @remarks
+ * `prompt` asks whether to move to the next free port when the requested one is taken; the dev and build hosts pass
+ * it (`AppHost.promptForPort`). Without the port manager, a taken port fails with a message naming it.
  */
 export async function bindRuntimeServer(
 	runtimeHost: RuntimeHost,
@@ -14,11 +18,12 @@ export async function bindRuntimeServer(
 		serveOptions: NodeRuntimeServeOptions;
 		allowPortFallback: boolean;
 		usePortManager: boolean;
+		prompt?: PromptFunction;
 	},
 ): Promise<{ server: NodeHttpServer; port: number; runtimeOrigin: string }> {
 	const preferredPort = Number(options.serveOptions.port);
 	if (!options.usePortManager) {
-		const server = await runtimeHost.start(options.serveOptions);
+		const server = await startOnRequestedPort(runtimeHost, options.serveOptions);
 		const runtimeOrigin = runtimeHost.getOrigin(server, options.serveOptions);
 		return {
 			server,
@@ -40,6 +45,7 @@ export async function bindRuntimeServer(
 			activeRuntimeOrigin = runtimeOrigin;
 			return boundPort;
 		},
+		prompt: options.prompt,
 		probePort: (port) => isPortAvailable(port, options.serveOptions.hostname ?? DEFAULT_ECOPAGES_HOSTNAME),
 		warn: (message) => appLogger.warn(message),
 	});
@@ -58,4 +64,20 @@ export async function bindRuntimeServer(
 		port: boundPort,
 		runtimeOrigin: activeRuntimeOrigin,
 	};
+}
+
+async function startOnRequestedPort(
+	runtimeHost: RuntimeHost,
+	serveOptions: NodeRuntimeServeOptions,
+): Promise<NodeHttpServer> {
+	try {
+		return await runtimeHost.start(serveOptions);
+	} catch (error) {
+		if (!isPortInUseError(error)) throw error;
+		const hostname = serveOptions.hostname ?? DEFAULT_ECOPAGES_HOSTNAME;
+		throw new Error(
+			`Port ${serveOptions.port} on ${hostname} is already in use. Stop the process that holds it, or choose another port with --port or ECOPAGES_PORT.`,
+			{ cause: error },
+		);
+	}
 }

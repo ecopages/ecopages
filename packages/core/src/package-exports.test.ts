@@ -18,6 +18,7 @@ describe('@ecopages/core package exports', () => {
 				'./config/write-types',
 				'./create-app',
 				'./declarations',
+				'./dev',
 				'./env',
 				'./errors',
 				'./global-injector-bootstrap',
@@ -72,10 +73,17 @@ describe('@ecopages/core package exports', () => {
 			'toSourceKey',
 		];
 
-		expect(Object.keys(serve).sort()).toEqual([...moved].sort());
+		expect(Object.keys(serve).sort()).toEqual([...moved, 'createAppFromServerGraph', 'EcopagesApp'].sort());
 		for (const name of moved) expect(build).not.toHaveProperty(name);
 		expect(root).not.toHaveProperty('attributeMdxComponentIdentity');
 		expect(typeof build.attributeMdxComponentIdentity).toBe('function');
+	});
+
+	it('keeps the app a server graph creates out of the source-mode entry', async () => {
+		const createApp = await import('./adapters/create-app.ts');
+
+		expect(createApp).not.toHaveProperty('createAppFromServerGraph');
+		expect(typeof createApp.createApp).toBe('function');
 	});
 
 	it('exports isSameBrowserBuild from the client entry for custom navigation runtimes', async () => {

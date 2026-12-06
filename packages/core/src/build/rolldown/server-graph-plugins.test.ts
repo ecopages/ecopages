@@ -569,6 +569,7 @@ describe('createServerGraphPlugins', () => {
 				exports: {
 					'./create-app': './create-app.js',
 					'./create-app.ts': './create-app.js',
+					'./serve': './serve.js',
 					'./config': './config.js',
 				},
 			}),
@@ -576,7 +577,12 @@ describe('createServerGraphPlugins', () => {
 		write(
 			root,
 			'node_modules/@ecopages/core/create-app.js',
-			"export const createAppFromServerGraph = (graph, options) => ({ graph, options });\nexport const kept = 'kept';\n",
+			"export const createApp = () => { throw new Error('the source-mode entry'); };\n",
+		);
+		write(
+			root,
+			'node_modules/@ecopages/core/serve.js',
+			"export const createAppFromServerGraph = (graph, options) => ({ graph, options });\nexport const EcopagesApp = 'EcopagesApp';\n",
 		);
 		write(
 			root,
@@ -587,9 +593,9 @@ describe('createServerGraphPlugins', () => {
 			root,
 			'app.ts',
 			[
-				"import { createApp, kept } from '@ecopages/core/create-app.ts';",
+				"import { createApp, EcopagesApp } from '@ecopages/core/create-app.ts';",
 				"import { loadEcoPagesConfig } from '@ecopages/core/config';",
-				'export default { app: await createApp({ port: 1 }), config: await loadEcoPagesConfig({ cwd: "." }), kept };',
+				'export default { app: await createApp({ port: 1 }), config: await loadEcoPagesConfig({ cwd: "." }), EcopagesApp };',
 				'',
 			].join('\n'),
 		);
@@ -609,7 +615,7 @@ describe('createServerGraphPlugins', () => {
 		expect(app.default).toEqual({
 			app: { graph, options: { port: 1 } },
 			config: { graph, options: { cwd: '.' } },
-			kept: 'kept',
+			EcopagesApp: 'EcopagesApp',
 		});
 	});
 

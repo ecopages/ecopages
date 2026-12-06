@@ -78,6 +78,11 @@
 			"types": "./src/serve.ts",
 			"default": "./src/serve.ts"
 		},
+		"./dev": {
+			"import": "./src/dev.ts",
+			"types": "./src/dev.ts",
+			"default": "./src/dev.ts"
+		},
 		"./integration": {
 			"import": "./src/integration.ts",
 			"types": "./src/integration.ts",

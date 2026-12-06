@@ -26,6 +26,8 @@ export const createMockHmrManager = (): IHmrManager =>
 		getWatchedFiles: vi.fn(() => new Map()),
 		getRegisteredEntrypoints: vi.fn(() => new Map()),
 		injectDevClientRuntimes: vi.fn(async (response: Response) => response),
+		serveDevDocument: vi.fn(async (_request: Request, response: Response) => response),
+		getDevToolbarContribution: vi.fn(),
 		getDefaultContext: vi.fn(() => ({
 			getWatchedFiles: () => new Map(),
 			getRegisteredEntrypoints: () => new Map(),

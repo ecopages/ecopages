@@ -40,11 +40,6 @@
 		"issue": "#556"
 	},
 	{
-		"from": "packages/core/src/route-renderer/orchestration/route-pipeline/route-html-finalization.service.ts",
-		"to": "packages/core/src/dev-toolbar/dev-toolbar-manifest.ts",
-		"issue": "#556"
-	},
-	{
 		"from": "packages/core/src/watchers/project-watcher.ts",
 		"to": "packages/core/src/adapters/shared/runtime/copy-runtime-public-dir.ts",
 		"issue": "#556"

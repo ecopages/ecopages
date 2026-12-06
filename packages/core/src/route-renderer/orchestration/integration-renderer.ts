@@ -1085,9 +1085,9 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	}
 
 	getRouteHtmlFinalization(renderOptions: InternalIntegrationRendererRenderOptions<C>): RouteHtmlFinalization {
+		const hmrManager = this.getActiveHmrManager();
 		return buildRouteHtmlFinalization({
-			appConfig: this.appConfig,
-			watch: this.getActiveHmrManager()?.isEnabled() === true,
+			devToolbarContribution: hmrManager && ((input) => hmrManager.getDevToolbarContribution(input)),
 			integrationName: this.name,
 			renderOptions,
 			getDocumentAttributes: (options) => this.getDocumentAttributes(options),

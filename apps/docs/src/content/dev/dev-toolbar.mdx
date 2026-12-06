@@ -30,7 +30,7 @@ The package resolves from the application root. Its module-first export must be 
 
 ## Injection
 
-1. Route HTML finalization appends the manifest `<script type="application/json" id="__ECO_DEV_MANIFEST__">` to `<body>` (`route-html-finalization.service.ts`, built by `dev-toolbar-manifest.ts`).
+1. Route HTML finalization appends the manifest `<script type="application/json" id="__ECO_DEV_MANIFEST__">` to `<body>` (`route-html-finalization.service.ts`, built by `dev-toolbar-manifest.ts`). Finalization is serve code and imports no dev toolbar module: it calls the `devToolbarContribution` hook, which the integration renderer wires to the dev session's `HmrManager.getDevToolbarContribution()`, so a server outside development has no hook and no manifest.
 2. The module-first vendor graph builds the toolbar and directs its core imports to the browser-first entry URLs. `HmrManager` resolves the toolbar's URL under `/assets/vendors/` using the same import resolution as the HMR client.
 3. The dev HTML starts `<head>` with the `eco-browser-build` meta, the HMR client's module script, then the Dev Toolbar's when its entry built. Without a head, these go before `</html>`.
 

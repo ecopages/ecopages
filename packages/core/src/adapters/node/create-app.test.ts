@@ -24,6 +24,7 @@ import { anyHostPolicy } from './host-policy.fixture.ts';
 import { NodeHttpRequestBridge } from './http-request-bridge.ts';
 import { NodeRuntimeHost, type RuntimeHost } from './runtime-host.ts';
 import type { NodeServerAdapter, NodeServerAdapterParams } from './server-adapter.ts';
+import { createDevHost } from '../../dev.ts';
 
 const cliArgs: ReturnParseCliArgs = {
 	preview: false,
@@ -575,6 +576,7 @@ function createDevelopmentTestApp({
 				appRuntime: { origin: 'http://localhost:3000', hmr: null, devServerGraph: graph },
 			} as never,
 			cliArgs: { ...cliArgs, start: false, dev: true },
+			host: createDevHost(),
 		},
 		{
 			runtimeHost,

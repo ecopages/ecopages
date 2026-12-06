@@ -20,10 +20,39 @@ import { Processor } from '../../plugins/processor.ts';
 import { HtmlPagesPlugin } from '../../html-pages/html-pages.plugin.ts';
 import { ServerRouteHandler } from '../shared/runtime/server-route-handler.ts';
 import { ServerRequestPipeline } from '../shared/runtime/server-request-pipeline.ts';
+import { createBuildHost, type ServerStaticBuilder } from '../shared/runtime/server-static-builder.ts';
+import { createDevHost } from '../../dev.ts';
 
 const upgrades = vi.hoisted(() => ({ attach: vi.fn() }));
 const devBridge = vi.hoisted(() => ({ reload: vi.fn() }));
 const assetLedgerRestore = vi.hoisted(() => ({ run: vi.fn() }));
+const constructed = vi.hoisted(() => ({ names: [] as string[] }));
+
+vi.mock('../../static-site-generator/static-site-generator.ts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../../static-site-generator/static-site-generator.ts')>();
+	return {
+		...actual,
+		StaticSiteGenerator: class extends actual.StaticSiteGenerator {
+			constructor(...args: ConstructorParameters<typeof actual.StaticSiteGenerator>) {
+				super(...args);
+				constructed.names.push('StaticSiteGenerator');
+			}
+		},
+	};
+});
+
+vi.mock('../shared/runtime/server-static-builder.ts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../shared/runtime/server-static-builder.ts')>();
+	return {
+		...actual,
+		ServerStaticBuilder: class extends actual.ServerStaticBuilder {
+			constructor(...args: ConstructorParameters<typeof actual.ServerStaticBuilder>) {
+				super(...args);
+				constructed.names.push('ServerStaticBuilder');
+			}
+		},
+	};
+});
 
 vi.mock('../shared/ws/node-http-websocket-upgrades.ts', () => ({
 	attachNodeHttpWebSocketUpgrades: upgrades.attach,
@@ -124,6 +153,7 @@ function makeNodeServerAdapter(
 		serveOptions: {},
 		options: { watch: true },
 		runtimeHost,
+		host: { ...createBuildHost(), ...createDevHost() },
 		...options,
 		runtime,
 	});
@@ -644,6 +674,60 @@ describe('NodeServerAdapter', () => {
 			expect(fs.existsSync(path.join(rootDir, 'dist', 'client', 'stale.txt'))).toBe(true);
 			expect(fs.existsSync(path.join(rootDir, 'dist', 'client', 'logo.svg'))).toBe(false);
 			expect(fs.existsSync(path.join(rootDir, 'dist', 'client', 'assets'))).toBe(false);
+		});
+	});
+
+	describe('app host', () => {
+		async function sourceApp(prefix: string) {
+			const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+			onTestFinished(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+			const appConfig = await finalizeEcoPagesConfig({ rootDir });
+			vi.spyOn(ServerRequestPipeline.prototype, 'initializeRouteHandling').mockResolvedValue(undefined);
+			return appConfig;
+		}
+
+		it('constructs no static site generator, static builder or dev session without a host', async () => {
+			constructed.names.length = 0;
+			const appConfig = await sourceApp('ecopages-hostless-start-');
+			const adapter = makeNodeServerAdapter({ appConfig, options: { watch: false }, host: undefined });
+
+			await adapter.initialize();
+			await adapter.completeInitialization({} as import('node:http').Server);
+			await adapter.dispose();
+
+			expect(constructed.names).toEqual([]);
+		});
+
+		it('exports through the build host', async () => {
+			const appConfig = await sourceApp('ecopages-host-export-');
+			const staticBuilder = { prepareExport: vi.fn(async () => {}), build: vi.fn(async () => {}) };
+			const createStaticBuilder = vi.fn(() => staticBuilder as unknown as ServerStaticBuilder);
+			const adapter = makeNodeServerAdapter({
+				appConfig,
+				options: { watch: false },
+				runtimeAssetSetup: 'export',
+				host: { build: { createStaticBuilder } },
+			});
+
+			await adapter.buildStatic();
+
+			expect(createStaticBuilder).toHaveBeenCalledWith(expect.objectContaining({ appConfig }));
+			expect(staticBuilder.prepareExport).toHaveBeenCalledOnce();
+			expect(staticBuilder.build).toHaveBeenCalledOnce();
+		});
+
+		it('refuses an export without a build host', async () => {
+			const appConfig = await sourceApp('ecopages-hostless-export-');
+			const adapter = makeNodeServerAdapter({
+				appConfig,
+				options: { watch: false },
+				runtimeAssetSetup: 'export',
+				host: undefined,
+			});
+
+			await expect(adapter.initialize()).rejects.toThrow(
+				'Building or previewing an app runs through ecopages build or ecopages preview',
+			);
 		});
 	});
 

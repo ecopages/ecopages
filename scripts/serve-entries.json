@@ -2,7 +2,6 @@
 	"roots": [
 		"@ecopages/core",
 		"@ecopages/core/errors",
-		"@ecopages/core/create-app",
 		"@ecopages/core/serve",
 		"@ecopages/react/eco-embed",
 		"@ecopages/image-processor/component/html",
@@ -32,13 +31,20 @@
 		"@ecopages/content-processor/mdx",
 		"@ecopages/content-processor/ownership"
 	],
-	"build": ["packages/core/src/build/rolldown/**", "packages/core/src/static-site-generator/**"],
+	"build": [
+		"packages/core/src/build/rolldown/**",
+		"packages/core/src/static-site-generator/**",
+		"packages/core/src/adapters/create-app.ts",
+		"packages/core/src/adapters/shared/runtime/server-static-builder.ts"
+	],
 	"dev": [
 		"packages/core/src/dev/**",
 		"packages/core/src/dev-toolbar/**",
 		"packages/core/src/hmr/**",
 		"packages/core/src/watchers/**",
+		"packages/core/src/dev.ts",
 		"packages/core/src/adapters/node/dev-session.ts",
+		"packages/core/src/adapters/shared/hmr/**",
 		"packages/core/src/adapters/shared/runtime/dev-static-route-prewarm.ts",
 		"packages/core/src/adapters/shared/runtime/port-manager-default-prompt.ts"
 	]

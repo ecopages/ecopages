@@ -145,6 +145,8 @@ describe('IntegrationPlugin', () => {
 			getRegisteredEntrypoints: vi.fn(() => new Map()),
 			tryHandleDevClientRequest: vi.fn(async () => null),
 			injectDevClientRuntimes: vi.fn(async (response: Response) => response),
+			serveDevDocument: vi.fn(async (_request: Request, response: Response) => response),
+			getDevToolbarContribution: vi.fn(),
 			getDefaultContext: vi.fn(),
 			handleFileChanges: vi.fn(),
 			reportBuildError: vi.fn(),

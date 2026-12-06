@@ -23,7 +23,8 @@ import { resolveTranspileOptions } from '../../../build/runtime/build-environmen
 import { createPreserveImportMetaPlugin } from '../../../build/preserve-import-meta-transform.ts';
 import { createAliasResolverPlugin } from '../../../plugins/alias-resolver-plugin.ts';
 import { findIntegrationForFile } from '../../../plugins/find-integration-for-file.ts';
-import { prepareExportDirectory } from './server-static-builder.ts';
+import { createBuildHost, prepareExportDirectory } from './server-static-builder.ts';
+import { createDevHost } from '../../../dev.ts';
 import { DevServerGraph } from '../../../build/server/dev-server-graph.ts';
 import { restartsOnServerChange } from '../../../dev/development-restart.ts';
 import { readEntryMode } from '../../../utils/parse-cli-args.ts';
@@ -251,7 +252,8 @@ function assertServerGraphStarted(serverDir: string): void {
  * 1. The config graph is built and loaded ({@link loadConfigGraph}); that app is the one the build runs.
  * 2. `<distDir>` is emptied, the Processors are set up, once, and the server graph is emitted into `<distDir>/server`,
  *    with its own `eco.config.mjs` for `ecopages start`. The declared `serverFiles` are copied beside it.
- * 3. The app is handed to the graph (`registerPreparedServerGraphApp`) and `entryPath` becomes the graph's `app.mjs`
+ * 3. The app is handed to the graph with the build host (`registerPreparedServerGraphApp`, `createBuildHost`) and
+ *    `entryPath` becomes the graph's `app.mjs`
  *    ({@link linkServerGraphEntry}). The runtime then runs it with the command's arguments; its `createApp` and
  *    `loadEcoPagesConfig` take the prepared app, so the build loads no config and sets no Processor up again.
  *
@@ -302,7 +304,7 @@ export async function prepareServerGraphEntry(entryPath: string): Promise<void> 
 	});
 	writeProductionRouteList(appConfig, router.templateRoutes);
 	await copyDeclaredServerFiles(appConfig);
-	registerPreparedServerGraphApp(serverDir, appConfig);
+	registerPreparedServerGraphApp(serverDir, appConfig, createBuildHost());
 	linkServerGraphEntry(entryPath, serverDir);
 }
 
@@ -351,7 +353,8 @@ function onProcessEnd(cleanup: () => void): void {
  *    folders of dead processes go at the next start. Routes join the graph on their first request. Nothing removes
  *    the folder while the process lives, a restart included, which exits the child, so no graph build can still be
  *    writing into it and the build queue needs no draining first.
- * 4. The app is handed to the graph and `entryPath` becomes the graph's `app.mjs`, as for a build.
+ * 4. The app is handed to the graph with the dev host (`createDevHost`), and `entryPath` becomes the graph's
+ *    `app.mjs`, as for a build.
  *
  * Node applies the linked source maps the graph is emitted with, so a stack names the source files, as it did when
  * dev ran the source through tsx.
@@ -382,6 +385,6 @@ export async function prepareDevServerGraphEntry(entryPath: string): Promise<voi
 	});
 	runtime.devServerGraph = graph;
 	await graph.start();
-	registerPreparedServerGraphApp(graphDir, appConfig);
+	registerPreparedServerGraphApp(graphDir, appConfig, createDevHost());
 	linkServerGraphEntry(entryPath, graphDir);
 }

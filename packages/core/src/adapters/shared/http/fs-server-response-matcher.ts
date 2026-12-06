@@ -23,7 +23,7 @@ import { requireAppRuntime } from '../../../utils/app-runtime.ts';
 import { ensureIntegrationRuntimeReady } from '../../../build/app-build-manifest-runtime.ts';
 import { findIntegrationForFile } from '../../../plugins/find-integration-for-file.ts';
 import { isDynamicPage } from '../../../eco/page-data-hooks.ts';
-import { DEV_PAGE_REFETCH_HEADER } from '../../../hmr/dev-page-refetch.ts';
+import { DEV_PAGE_REFETCH_HEADER } from './dev-html.ts';
 
 type FileRouteExecutionPlan = {
 	cacheKey: string;

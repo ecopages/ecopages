@@ -16,6 +16,7 @@ import { EcopagesApp } from './node/create-app.ts';
 import type { RuntimeHost } from './node/runtime-host.ts';
 import { parseCliArgs } from '../utils/parse-cli-args.ts';
 import { attachDevServerGraph } from '../build/server/dev-server-graph.test-helpers.ts';
+import { createDevHost } from '../dev.ts';
 
 describe('createApp', () => {
 	it('creates the Node host', async () => {
@@ -196,6 +197,7 @@ describe('createApp', () => {
 			{
 				appConfig,
 				cliArgs: parseCliArgs(),
+				host: createDevHost(),
 			},
 			{ runtimeHost },
 		);

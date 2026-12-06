@@ -16,7 +16,7 @@ export {
 /** @internal Lets Integration packages recover from a dev module the server refused; see its TSDoc. */
 export { recoverRefusedImport } from './hmr/client/refused-import.ts';
 export { getHmrUpdateBatch } from './hmr/client/hmr-update-batch.ts';
-export { DEV_PAGE_REFETCH_HEADER } from './hmr/dev-page-refetch.ts';
+export { DEV_PAGE_REFETCH_HEADER } from './adapters/shared/http/dev-html.ts';
 export { manageWindowScroll, type ManageWindowScrollOptions, type WindowScrollBehavior } from './client/scroll.ts';
 export {
 	applyViewTransitionNames,

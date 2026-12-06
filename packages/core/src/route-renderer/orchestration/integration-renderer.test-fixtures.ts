@@ -168,6 +168,8 @@ export function createEnabledHmrManager(): IHmrManager {
 		getRegisteredEntrypoints: () => new Map(),
 		tryHandleDevClientRequest: async () => null,
 		injectDevClientRuntimes: async (response: Response) => response,
+		serveDevDocument: async (_request: Request, response: Response) => response,
+		getDevToolbarContribution: () => undefined,
 		getDefaultContext: vi.fn(),
 		handleFileChanges: vi.fn(),
 		reportBuildError: vi.fn(),

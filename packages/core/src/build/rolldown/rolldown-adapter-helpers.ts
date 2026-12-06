@@ -69,6 +69,7 @@ import {
 	type ServerGraphPackageImport,
 } from './server-graph-plugins.ts';
 import { runtimeResolveConditions } from './resolve-conditions.ts';
+import { RESOLVE_CALL } from '../standalone/plan-standalone-packages.ts';
 import { exportsEcoPageAsDefault } from '../server/view-module.ts';
 import { isScriptModule } from '../../plugins/eco-factory-calls.ts';
 
@@ -439,27 +440,44 @@ function importerFile(id: string | undefined): string | undefined {
 }
 
 /**
- * Reports each import of a package by its bare name that the output leaves to the runtime, with the module it is in.
+ * Reports each import of a package by its bare name that the output leaves to the runtime, with the module it is in,
+ * and each package a literal `import.meta.resolve()` or `require.resolve()` names ({@link RESOLVE_CALL}).
  *
  * @remarks
  * Every plugin that keeps a package external, the server graph's binding of core included, leaves the bare name in
  * the importing module's resolved ids, so this one hook sees them all. A path or `file:` URL to an installed file is
- * reported by {@link createInstalledPackageExternalPlugin}, which knows the name it stands for.
+ * reported by {@link createInstalledPackageExternalPlugin}, which knows the name it stands for. A resolve call is no
+ * import, so the output keeps its specifier as written: it is reported when it resolves to a package the output
+ * leaves to the runtime, as an import of it would.
  */
 function createPackageImportReportPlugin(
 	onPackageImport: (packageImport: ServerGraphPackageImport) => void,
 ): RolldownPlugin {
 	return {
 		name: 'ecopages-package-import-report',
+		async transform(code, id) {
+			const importer = importerFile(id);
+			for (const [, , specifier] of code.matchAll(RESOLVE_CALL)) {
+				if (!isPackageSpecifier(specifier!)) continue;
+				const resolved = await this.resolve(specifier!, id, { skipSelf: true });
+				if (resolved?.external) onPackageImport({ specifier: specifier!, importer, emittedAs: specifier! });
+			}
+			return null;
+		},
 		moduleParsed(info) {
 			const importer = importerFile(info.id);
 			for (const id of [...info.importedIds, ...info.dynamicallyImportedIds]) {
-				if (/^[^./\\\0]/u.test(id) && !id.includes(':') && !isNodeBuiltinSpecifier(id)) {
+				if (isPackageSpecifier(id)) {
 					onPackageImport({ specifier: id, importer, emittedAs: id });
 				}
 			}
 		},
 	};
+}
+
+/** Whether `specifier` names a package by its bare name, not a path, a URL or a built-in. */
+function isPackageSpecifier(specifier: string): boolean {
+	return /^[^./\\\0]/u.test(specifier) && !specifier.includes(':') && !isNodeBuiltinSpecifier(specifier);
 }
 
 /**

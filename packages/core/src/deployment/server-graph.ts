@@ -60,9 +60,18 @@ export type ServerGraphLocation = {
 	sourceConfigAliases?: readonly string[];
 };
 
-/** The graph at `location`, with the paths in the form of `@ecopages/file-system/path`. */
+/**
+ * The graph at `location`, with the paths in the form of `@ecopages/file-system/path`.
+ *
+ * @throws When `location` records no `cwd`, as a graph an older core built does.
+ */
 export function serverGraphAt(location: ServerGraphLocation): ServerGraph {
 	const dir = path.resolve(path.fromFileUrl(location.url));
+	if (typeof location.cwd !== 'string') {
+		throw new Error(
+			`The server graph in ${dir} records no build working directory, so an older @ecopages/core built it. Run ecopages build again.`,
+		);
+	}
 	return {
 		dir,
 		cwd: path.resolve(dir, location.cwd),

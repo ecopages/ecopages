@@ -37,18 +37,24 @@ function describePlatform({ platform, arch, libc }: StandalonePlatform): string 
 /**
  * @throws When a native package of the standalone build was built for another platform than `running`, naming the
  * package and both platforms.
+ *
+ * @remarks
+ * `running` defaults to {@link currentPlatform}, read only once a package holds a native addon, since it reads a
+ * process report on Linux.
  */
 export function assertStandalonePlatform(
 	standalone: StandaloneManifest | undefined,
 	describeDist: string,
-	running: StandalonePlatform = currentPlatform(),
+	running?: StandalonePlatform,
 ): void {
+	let current = running;
 	for (const pkg of standalone?.packages ?? []) {
 		if (!pkg.native) continue;
+		current ??= currentPlatform();
 		const { platform, arch, libc } = pkg.native;
-		if (platform === running.platform && arch === running.arch && (libc ?? '') === (running.libc ?? '')) continue;
+		if (platform === current.platform && arch === current.arch && (libc ?? '') === (current.libc ?? '')) continue;
 		throw new Error(
-			`${describeDist} was built on ${describePlatform(pkg.native)} and cannot run on ${describePlatform(running)}: ${pkg.name}@${pkg.version} holds a native addon for ${describePlatform(pkg.native)}. Build on the platform that runs the server, such as in its container image.`,
+			`${describeDist} was built on ${describePlatform(pkg.native)} and cannot run on ${describePlatform(current)}: ${pkg.name}@${pkg.version} holds a native addon for ${describePlatform(pkg.native)}. Build on the platform that runs the server, such as in its container image.`,
 		);
 	}
 }

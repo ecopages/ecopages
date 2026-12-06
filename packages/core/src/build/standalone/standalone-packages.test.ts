@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import {
 	cpSync,
 	lstatSync,
@@ -12,6 +13,8 @@ import {
 	writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
+import MagicString from 'magic-string';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
@@ -171,6 +174,51 @@ describe('planStandalonePackages', () => {
 		});
 
 		expect(paths(plan.placements)).toEqual({ 'loaded-by-name': '1.0.0', 'its-dependency': '1.2.0' });
+	});
+
+	it('adds the manifest dependencies of an included package the graph also imports', async () => {
+		const app = write(tempDir(), {
+			...pkg('imported', '1.0.0', { dependencies: { 'loaded-by-name': '^1.0.0' } }),
+			...pkg('loaded-by-name', '1.0.0'),
+		});
+
+		const plan = await planStandalonePackages({
+			roots: [{ specifier: 'imported', importer: path.join(app, 'app.js') }],
+			include: ['imported'],
+			rootDir: app,
+			conditionSets,
+		});
+
+		expect(paths(plan.placements)).toEqual({ imported: '1.0.0', 'loaded-by-name': '1.0.0' });
+	});
+
+	it('places an npm alias at its alias, beside the package it aliases', async () => {
+		const app = write(tempDir(), {
+			...pkg('string-width', '5.0.0'),
+			...pkg('cliui', '8.0.0', {}, { 'index.js': "require('string-width-cjs');" }),
+			'node_modules/string-width-cjs/package.json': {
+				name: 'string-width',
+				version: '4.2.3',
+				main: 'index.js',
+			},
+			'node_modules/string-width-cjs/index.js': 'module.exports = {};',
+		});
+
+		const plan = await planStandalonePackages({
+			roots: [
+				{ specifier: 'string-width', importer: path.join(app, 'app.js') },
+				{ specifier: 'cliui', importer: path.join(app, 'app.js') },
+			],
+			include: [],
+			rootDir: app,
+			conditionSets,
+		});
+
+		expect(paths(plan.placements)).toEqual({
+			'string-width': '5.0.0',
+			cliui: '8.0.0',
+			'string-width-cjs': '4.2.3',
+		});
 	});
 
 	it('nests a second version below the package that imports it', async () => {
@@ -369,6 +417,47 @@ describe('copyStandalonePackages', () => {
 		).toBe('./edge.js');
 	});
 
+	it('keeps the target an earlier condition chose over an added one, as the build resolved it', async () => {
+		const source = write(tempDir(), {
+			'package.json': {
+				name: 'cond-pkg',
+				version: '1.0.0',
+				exports: { import: './esm.mjs', 'edge-light': './edge.cjs' },
+			},
+			'esm.mjs': "export const target = 'esm';",
+			'edge.cjs': "exports.target = 'edge';",
+		});
+		const serverDir = tempDir();
+
+		await copyStandalonePackages([placement(source, 'cond-pkg', '1.0.0', 'cond-pkg')], serverDir, {
+			pinnedConditions: ['edge-light'],
+		});
+
+		write(serverDir, {
+			'probe.mjs': "export { target } from 'cond-pkg';",
+			'probe.cjs': "module.exports = require('cond-pkg').target;",
+		});
+		const probe = await import(path.toFileUrl(path.join(serverDir, 'probe.mjs')).href);
+		expect(probe.target).toBe('esm');
+		expect(createRequire(import.meta.url)(path.join(serverDir, 'probe.cjs'))).toBe('edge');
+	});
+
+	it('leaves a declaration file specifier of a compiled workspace package as it is', async () => {
+		const workspace = write(tempDir(), {
+			'package.json': { name: '@acme/types', version: '0.1.0', type: 'module', exports: './index.ts' },
+			'index.ts': "export const declarations: string = './index.d.ts';",
+		});
+		const serverDir = tempDir();
+
+		await copyStandalonePackages([placement(workspace, '@acme/types', '0.1.0', '@acme/types', true)], serverDir, {
+			pinnedConditions: [],
+		});
+
+		expect(readFileSync(path.join(serverDir, 'node_modules/@acme/types/index.js'), 'utf8')).toMatch(
+			/["']\.\/index\.d\.ts["']/u,
+		);
+	});
+
 	it('records the build platform of a package that holds a native addon', async () => {
 		const source = write(tempDir(), {
 			'package.json': { name: 'native', version: '1.0.0' },
@@ -458,6 +547,38 @@ describe('writeStandaloneServer', () => {
 
 		expect(run.stderr).toBe('');
 		expect(run.stdout.trim()).toBe('edge');
+	});
+
+	it('keeps the source map of a module whose import it renames pointing at the original columns', async () => {
+		const original = "import 'undeclared'; export const marker = 1;";
+		const emitted = new MagicString(original);
+		emitted.overwrite(8, 18, '../../node_modules/undeclared/index.js');
+		const app = write(tempDir(), {
+			...pkg('undeclared', '1.0.0'),
+			'dist/server/app.mjs': `${emitted.toString()}\n//# sourceMappingURL=app.mjs.map`,
+			'dist/server/app.mjs.map': emitted.generateMap({ source: '../../src/app.ts', hires: true }).toString(),
+		});
+		const serverDir = path.join(app, 'dist/server');
+
+		await writeStandaloneServer(
+			appConfigWith(app, [
+				{
+					specifier: 'undeclared',
+					importer: path.join(app, 'src/app.ts'),
+					emittedAs: '../../node_modules/undeclared/index.js',
+				},
+			]),
+			serverDir,
+		);
+
+		const code = readFileSync(path.join(serverDir, 'app.mjs'), 'utf8');
+		const map = new TraceMap(readFileSync(path.join(serverDir, 'app.mjs.map'), 'utf8'));
+		expect(code.startsWith("import 'undeclared';")).toBe(true);
+		expect(originalPositionFor(map, { line: 1, column: code.indexOf('marker') })).toMatchObject({
+			source: '../../src/app.ts',
+			line: 1,
+			column: original.indexOf('marker'),
+		});
 	});
 
 	it('copies nothing when the config opts out', async () => {

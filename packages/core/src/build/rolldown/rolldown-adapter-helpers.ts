@@ -66,6 +66,7 @@ import {
 	createServerGraphPlugins,
 	FIXED_SERVER_GRAPH_ENTRY_FILES,
 	serverGraphBoundSpecifiers,
+	type ServerGraphPackageImport,
 } from './server-graph-plugins.ts';
 import { runtimeResolveConditions } from './resolve-conditions.ts';
 import { exportsEcoPageAsDefault } from '../server/view-module.ts';
@@ -372,6 +373,7 @@ export function createInstalledPackageExternalPlugin(
 	contextRoot: string,
 	outdir: string,
 	reportDir?: string,
+	onPackageImport?: (packageImport: ServerGraphPackageImport) => void,
 ): RolldownPlugin {
 	const coreNames = getCorePackageNames();
 	const externalIds = new Set<string>();
@@ -403,10 +405,8 @@ export function createInstalledPackageExternalPlugin(
 					outsideRootPackages.add(packageName);
 				}
 				const externalId = toInstalledPackageExternalId(resolvedPath, realOutdir);
-				if (externalId.startsWith('file:')) {
-					return { id: externalId, external: true };
-				}
-				externalIds.add(externalId);
+				onPackageImport?.({ specifier: id, importer: importerFile(importer), emittedAs: externalId });
+				if (!externalId.startsWith('file:')) externalIds.add(externalId);
 				return { id: externalId, external: true };
 			},
 		},
@@ -428,6 +428,35 @@ export function createInstalledPackageExternalPlugin(
 						? path.relative(contextRoot, path.join(reportDir, entryFileNames[0]!))
 						: `The server graph in ${path.relative(contextRoot, reportDir) || '.'}/`;
 				warnPackagesOutsideAppRoot(outputLabel, outsideRootPackages);
+			}
+		},
+	};
+}
+
+/** The file a module id names, or `undefined` for a virtual module or no importer. */
+function importerFile(id: string | undefined): string | undefined {
+	return id === undefined || id.startsWith('\0') ? undefined : fromRolldownModuleId(id);
+}
+
+/**
+ * Reports each import of a package by its bare name that the output leaves to the runtime, with the module it is in.
+ *
+ * @remarks
+ * Every plugin that keeps a package external, the server graph's binding of core included, leaves the bare name in
+ * the importing module's resolved ids, so this one hook sees them all. A path or `file:` URL to an installed file is
+ * reported by {@link createInstalledPackageExternalPlugin}, which knows the name it stands for.
+ */
+function createPackageImportReportPlugin(
+	onPackageImport: (packageImport: ServerGraphPackageImport) => void,
+): RolldownPlugin {
+	return {
+		name: 'ecopages-package-import-report',
+		moduleParsed(info) {
+			const importer = importerFile(info.id);
+			for (const id of [...info.importedIds, ...info.dynamicallyImportedIds]) {
+				if (/^[^./\\\0]/u.test(id) && !id.includes(':') && !isNodeBuiltinSpecifier(id)) {
+					onPackageImport({ specifier: id, importer, emittedAs: id });
+				}
 			}
 		},
 	};
@@ -661,6 +690,24 @@ function buildRolldownTransformOptions(options: BuildOptions): Record<string, un
 	return Object.keys(transformOptions).length > 0 ? transformOptions : undefined;
 }
 
+/** The plugins that keep package imports external and report them, as `externalPackages` and `serverGraph` ask. */
+function createPackageImportPlugins(options: BuildOptions, contextRoot: string, outdir: string): RolldownPlugin[] {
+	const onPackageImport = options.serverGraph?.onPackageImport;
+	const external =
+		options.externalPackages === true
+			? [
+					createDeclaredPackageExternalPlugin(options, contextRoot),
+					createInstalledPackageExternalPlugin(
+						contextRoot,
+						outdir,
+						options.reportPackagesOutsideRoot === true ? (options.runtimeOutdir ?? outdir) : undefined,
+						onPackageImport,
+					),
+				]
+			: [];
+	return onPackageImport ? [...external, createPackageImportReportPlugin(onPackageImport)] : external;
+}
+
 async function buildRolldownInputPlugins(
 	options: BuildOptions,
 	contextRoot: string,
@@ -677,16 +724,7 @@ async function buildRolldownInputPlugins(
 		{ entrypoints, ...records },
 	);
 	return [
-		...(options.externalPackages === true
-			? [
-					createDeclaredPackageExternalPlugin(options, contextRoot),
-					createInstalledPackageExternalPlugin(
-						contextRoot,
-						outdir,
-						options.reportPackagesOutsideRoot === true ? (options.runtimeOutdir ?? outdir) : undefined,
-					),
-				]
-			: []),
+		...createPackageImportPlugins(options, contextRoot, outdir),
 		createFileRoleGrammarPlugin(),
 		...(rolldownPlatform === 'browser' ? [createBrowserServerOnlyGuardPlugin()] : []),
 		...(options.environment === 'browser' && options.packageChunks ? [createOneEcopagesPackagePlugin()] : []),

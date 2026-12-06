@@ -1,3 +1,4 @@
+import { writeStandaloneServer } from '../../../build/standalone/write-standalone-server.ts';
 import { path } from '@ecopages/file-system/path';
 import { isEcopagesEnvEnabled } from '../../../env.ts';
 import { fileSystem } from '@ecopages/file-system';
@@ -74,6 +75,12 @@ export interface StaticBuildOptions {
 	baseUrl?: string;
 	force?: boolean;
 	keepGoing?: boolean;
+	/**
+	 * Whether this process serves the build once it is done, as `ecopages preview` does. The server graph then keeps
+	 * importing packages from where they are installed, since a copy in its `node_modules` would be a second core in
+	 * this process (`writeStandaloneServer`).
+	 */
+	preview?: boolean;
 }
 
 export interface ServeOptions {
@@ -224,11 +231,12 @@ export class ServerStaticBuilder {
 
 	/**
 	 * Makes the server graph visible to `ecopages start` by writing its deploy manifest, after every other file of the
-	 * build, so a build that failed or was killed is never taken for a finished one.
+	 * build, so a build that failed or was killed is never taken for a finished one. Before it, a build that is not
+	 * served from this process copies the packages the graph imports beside it (`writeStandaloneServer`).
 	 *
 	 * @throws When the server entry file does not exist.
 	 */
-	private writeServerGraphDeployManifest(): void {
+	private async writeServerGraphDeployManifest(preview: boolean): Promise<void> {
 		const { serverOutdir } = getServerBundleOutputPaths(this.appConfig);
 		if (!fileSystem.exists(path.join(serverOutdir, SERVER_BUNDLE_FILENAME))) {
 			throw new Error(
@@ -236,9 +244,11 @@ export class ServerStaticBuilder {
 			);
 		}
 		const emittedConfig = path.join(serverOutdir, EMITTED_ECO_CONFIG_FILENAME);
+		const standalone = preview ? undefined : await writeStandaloneServer(this.appConfig, serverOutdir);
 		writeServerBundleDeployManifest(this.appConfig, path.join(serverOutdir, SERVER_BUNDLE_FILENAME), {
 			emittedConfigModule: fileSystem.exists(emittedConfig) ? EMITTED_ECO_CONFIG_FILENAME : undefined,
 			outputDir: serverOutdir,
+			standalone,
 		});
 		this.logger.info('Server graph ready');
 	}
@@ -281,7 +291,7 @@ export class ServerStaticBuilder {
 		}
 		this.exportPrepared = false;
 
-		await this.buildPreparedExport(baseUrl, force, dependencies, options?.keepGoing);
+		await this.buildPreparedExport(baseUrl, force, dependencies, options?.keepGoing, options?.preview === true);
 	}
 
 	/**
@@ -310,6 +320,7 @@ export class ServerStaticBuilder {
 		force: boolean,
 		dependencies: StaticBuildDependencies,
 		keepGoing: boolean | undefined,
+		preview: boolean,
 	): Promise<void> {
 		const endpointRoutes = dependencies.router.templateRoutes.filter((route) => route.role === 'endpoint');
 		const runsFromServerGraph = this.runtime.serverGraph !== undefined;
@@ -353,7 +364,7 @@ export class ServerStaticBuilder {
 		});
 
 		await this.writeAssetLedger(buildsServerBundle);
-		if (buildsServerBundle) this.writeServerGraphDeployManifest();
+		if (buildsServerBundle) await this.writeServerGraphDeployManifest(preview);
 		else if (!runsFromServerGraph) this.discardServerGraph();
 
 		if (isEcopagesEnvEnabled('ECOPAGES_BENCH') && !isEcopagesEnvEnabled('ECOPAGES_BENCH_VERBOSE')) {

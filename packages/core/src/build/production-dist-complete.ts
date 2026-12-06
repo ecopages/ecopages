@@ -1,3 +1,4 @@
+import { assertStandalonePlatform } from '../deployment/standalone-manifest.ts';
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { CLIENT_OUTPUT_DIR } from '../utils/resolve-entry-file.ts';
@@ -154,6 +155,8 @@ function listAssetOutputs(
  * Every file the manifests list must lie in the bundle, checked by path before any listed file is touched, and a file
  * of the bundle is followed through links only while they stay in it ({@link ProductionBundle}); the bundle's own
  * folder may be a link, as `dist -> releases/v1` is. Ledger outputs resolve from the bundle, never from the app root.
+ * A standalone build is checked for the platform its native packages were built for first, and each package it
+ * copied must be in its `node_modules`; their files are not hashed.
  */
 export function assertProductionDistComplete(rootDir: string, distDir: string): void {
 	const bundle = new ProductionBundle(distDir, rootDir);
@@ -161,6 +164,8 @@ export function assertProductionDistComplete(rootDir: string, distDir: string): 
 	const deployManifestPath = bundle.manifestPath;
 	const deployManifest = requireJsonObject(bundle, deployManifestPath, 'bundle manifest');
 	const buildId = requireBuildId(bundle, deployManifestPath, deployManifest);
+	const standalone = bundle.requireManifest().standalone;
+	assertStandalonePlatform(standalone, bundle.describe(bundle.dir));
 
 	if (typeof deployManifest.serverEntry !== 'string' || deployManifest.serverEntry.length === 0) {
 		throw new Error(
@@ -189,6 +194,11 @@ export function assertProductionDistComplete(rootDir: string, distDir: string): 
 	files.push(
 		...listServerModules(bundle, serverDir, buildId, deployManifestPath),
 		...listAssetOutputs(bundle, serverDir, buildId, deployManifestPath),
+		...(standalone?.packages ?? []).map((pkg) => ({
+			file: path.join(serverDir, 'node_modules', pkg.path, 'package.json'),
+			label: `copied package ${pkg.name}@${pkg.version}`,
+			listedBy: deployManifestPath,
+		})),
 	);
 	for (const file of files) bundle.requireListed(file);
 	for (const { file, label } of files) bundle.require(file, label);

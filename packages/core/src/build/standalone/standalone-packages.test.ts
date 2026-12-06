@@ -1,0 +1,508 @@
+import { spawnSync } from 'node:child_process';
+import {
+	cpSync,
+	lstatSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { path } from '@ecopages/file-system/path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
+import { defaultResolveConditions } from '../rolldown/resolve-conditions.ts';
+import { copyStandalonePackages } from './copy-standalone-packages.ts';
+import { planStandalonePackages, type StandalonePlacement } from './plan-standalone-packages.ts';
+import { assertStandalonePlatform } from '../../deployment/standalone-manifest.ts';
+import { writeStandaloneServer } from './write-standalone-server.ts';
+
+const conditionSets = [defaultResolveConditions('node', []), defaultResolveConditions('bun', [])];
+const tempDirs: string[] = [];
+
+afterEach(() => {
+	for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function tempDir(): string {
+	const dir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-standalone-')));
+	tempDirs.push(dir);
+	return path.fromNative(realpathSync(dir));
+}
+
+/** Writes `files` below `dir`, each path relative to it, and returns `dir`. */
+function write(dir: string, files: Record<string, string | object>): string {
+	for (const [file, content] of Object.entries(files)) {
+		mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+		writeFileSync(path.join(dir, file), typeof content === 'string' ? content : JSON.stringify(content));
+	}
+	return dir;
+}
+
+function pkg(name: string, version: string, extra: object = {}, files: Record<string, string> = {}) {
+	return {
+		[`node_modules/${name}/package.json`]: { name, version, main: 'index.js', ...extra },
+		[`node_modules/${name}/index.js`]: 'module.exports = {};',
+		...Object.fromEntries(
+			Object.entries(files).map(([file, content]) => [`node_modules/${name}/${file}`, content]),
+		),
+	};
+}
+
+function paths(placements: readonly StandalonePlacement[]): Record<string, string> {
+	return Object.fromEntries(placements.map((placement) => [placement.path, placement.version]));
+}
+
+describe('planStandalonePackages', () => {
+	it('adds the installed optional dependencies a package loads its native addon from', async () => {
+		const app = write(tempDir(), {
+			...pkg('native-host', '1.0.0', {
+				optionalDependencies: { 'native-host-arm': '1.0.0', 'native-host-x64': '1.0.0' },
+			}),
+			...pkg('native-host-arm', '1.0.0', {}, { 'binding.node': 'binary' }),
+		});
+
+		const plan = await planStandalonePackages({
+			roots: [{ specifier: 'native-host', importer: path.join(app, 'app.js') }],
+			include: [],
+			rootDir: app,
+			conditionSets,
+		});
+
+		expect(paths(plan.placements)).toEqual({ 'native-host': '1.0.0', 'native-host-arm': '1.0.0' });
+	});
+
+	it('reaches the packages a Bun export target imports, which a Node scan never loads', async () => {
+		const app = write(tempDir(), {
+			...pkg(
+				'dual',
+				'1.0.0',
+				{ exports: { bun: './server.bun.js', default: './server.node.js' } },
+				{
+					'server.bun.js': "import 'bun-only';",
+					'server.node.js': 'export {};',
+				},
+			),
+			...pkg('bun-only', '1.0.0'),
+		});
+
+		const plan = await planStandalonePackages({
+			roots: [{ specifier: 'dual', importer: path.join(app, 'app.js') }],
+			include: [],
+			rootDir: app,
+			conditionSets,
+		});
+
+		expect(paths(plan.placements)).toEqual({ dual: '1.0.0', 'bun-only': '1.0.0' });
+	});
+
+	it('follows the module a literal import.meta.resolve names, which the package imports by its URL', async () => {
+		const app = write(tempDir(), {
+			...pkg(
+				'serves-script',
+				'1.0.0',
+				{ type: 'module' },
+				{
+					'index.js': "export const script = await import(import.meta.resolve('browser-script/client.js'));",
+				},
+			),
+			...pkg('browser-script', '2.0.0', {}, { 'client.js': "import 'its-import';" }),
+			...pkg('its-import', '1.0.0'),
+		});
+
+		const plan = await planStandalonePackages({
+			roots: [{ specifier: 'serves-script', importer: path.join(app, 'app.js') }],
+			include: [],
+			rootDir: app,
+			conditionSets,
+		});
+
+		expect(paths(plan.placements)).toEqual({
+			'serves-script': '1.0.0',
+			'browser-script': '2.0.0',
+			'its-import': '1.0.0',
+		});
+	});
+
+	it('adds the installed peer dependencies a package loads by a computed name, with their dependencies', async () => {
+		const app = write(tempDir(), {
+			...pkg(
+				'renderer',
+				'1.0.0',
+				{
+					peerDependencies: { 'dom-server': '^1', 'optional-peer': '^1', 'absent-peer': '^1' },
+					peerDependenciesMeta: { 'optional-peer': { optional: true } },
+				},
+				{
+					'index.js':
+						"module.exports = (from) => require('node:module').createRequire(from)('dom-' + 'server');",
+				},
+			),
+			...pkg('dom-server', '1.0.0', { dependencies: { scheduler: '^1' } }),
+			...pkg('scheduler', '1.1.0'),
+			...pkg('optional-peer', '1.0.0'),
+		});
+
+		const plan = await planStandalonePackages({
+			roots: [{ specifier: 'renderer', importer: path.join(app, 'app.js') }],
+			include: [],
+			rootDir: app,
+			conditionSets,
+		});
+
+		expect(paths(plan.placements)).toEqual({ renderer: '1.0.0', 'dom-server': '1.0.0', scheduler: '1.1.0' });
+	});
+
+	it('copies a package build.standalone.include names, with its manifest dependencies', async () => {
+		const app = write(tempDir(), {
+			...pkg('loaded-by-name', '1.0.0', { dependencies: { 'its-dependency': '^1.0.0' } }),
+			...pkg('its-dependency', '1.2.0'),
+		});
+
+		const plan = await planStandalonePackages({
+			roots: [],
+			include: ['loaded-by-name'],
+			rootDir: app,
+			conditionSets,
+		});
+
+		expect(paths(plan.placements)).toEqual({ 'loaded-by-name': '1.0.0', 'its-dependency': '1.2.0' });
+	});
+
+	it('nests a second version below the package that imports it', async () => {
+		const app = write(tempDir(), {
+			...pkg('shared', '1.0.0'),
+			...pkg('user', '1.0.0', {}, { 'index.js': "require('shared');" }),
+			'node_modules/user/node_modules/shared/package.json': {
+				name: 'shared',
+				version: '2.0.0',
+				main: 'index.js',
+			},
+			'node_modules/user/node_modules/shared/index.js': 'module.exports = {};',
+		});
+
+		const plan = await planStandalonePackages({
+			roots: [
+				{ specifier: 'shared', importer: path.join(app, 'app.js') },
+				{ specifier: 'user', importer: path.join(app, 'app.js') },
+			],
+			include: [],
+			rootDir: app,
+			conditionSets,
+		});
+
+		expect(paths(plan.placements)).toEqual({ shared: '1.0.0', user: '1.0.0', 'user/node_modules/shared': '2.0.0' });
+	});
+
+	it('fails when the graph itself imports two versions of one package, naming both', async () => {
+		const app = write(tempDir(), {
+			...pkg('shared', '1.0.0'),
+			'lib/node_modules/shared/package.json': { name: 'shared', version: '2.0.0', main: 'index.js' },
+			'lib/node_modules/shared/index.js': 'module.exports = {};',
+		});
+
+		await expect(
+			planStandalonePackages({
+				roots: [
+					{ specifier: 'shared', importer: path.join(app, 'app.js') },
+					{ specifier: 'shared', importer: path.join(app, 'lib/view.js') },
+				],
+				include: [],
+				rootDir: app,
+				conditionSets,
+			}),
+		).rejects.toThrow(
+			/imports shared at two versions, 1\.0\.0 from .*node_modules\/shared and 2\.0\.0 from .*lib\/node_modules\/shared/u,
+		);
+	});
+
+	it('fails for an import of a package that is not installed', async () => {
+		const app = tempDir();
+
+		await expect(
+			planStandalonePackages({
+				roots: [{ specifier: 'missing-package', importer: path.join(app, 'app.js') }],
+				include: [],
+				rootDir: app,
+				conditionSets,
+			}),
+		).rejects.toThrow(/imports missing-package from .*app\.js, which does not resolve there/u);
+	});
+});
+
+function placement(dir: string, name: string, version: string, at: string, workspace = false): StandalonePlacement {
+	return { name, version, dir, workspace, path: at };
+}
+
+/** Every link below `dir`, relative to it. */
+function links(dir: string): string[] {
+	return readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((entry) =>
+		lstatSync(path.join(dir, entry)).isSymbolicLink(),
+	);
+}
+
+describe('copyStandalonePackages', () => {
+	it('writes each placement at its folder, nesting a second version, as files and never links', async () => {
+		const source = write(tempDir(), {
+			'shared-1/package.json': { name: 'shared', version: '1.0.0' },
+			'shared-2/package.json': { name: 'shared', version: '2.0.0' },
+			'user/package.json': { name: 'user', version: '1.0.0' },
+			'user/index.js': 'export {};',
+			'user/node_modules/ignored/package.json': { name: 'ignored', version: '1.0.0' },
+		});
+		symlinkSync('index.js', path.join(source, 'user/alias.js'));
+		const serverDir = tempDir();
+
+		const copied = await copyStandalonePackages(
+			[
+				placement(path.join(source, 'shared-1'), 'shared', '1.0.0', 'shared'),
+				placement(path.join(source, 'user'), 'user', '1.0.0', 'user'),
+				placement(path.join(source, 'shared-2'), 'shared', '2.0.0', 'user/node_modules/shared'),
+			],
+			serverDir,
+			{ pinnedConditions: [] },
+		);
+
+		const nodeModules = path.join(serverDir, 'node_modules');
+		expect(
+			JSON.parse(readFileSync(path.join(nodeModules, 'user/node_modules/shared/package.json'), 'utf8')),
+		).toEqual({
+			name: 'shared',
+			version: '2.0.0',
+		});
+		expect(readFileSync(path.join(nodeModules, 'user/alias.js'), 'utf8')).toBe('export {};');
+		expect(links(serverDir)).toEqual([]);
+		expect(readdirSync(path.join(nodeModules, 'user/node_modules'))).toEqual(['shared']);
+		expect(copied.packages.map((pkg) => pkg.path)).toEqual(['shared', 'user', 'user/node_modules/shared']);
+	});
+
+	it('leaves the dotfiles of a package linked from outside node_modules behind, and copies an installed one whole', async () => {
+		const linked = write(tempDir(), {
+			'package.json': { name: '@acme/db', version: '1.0.0' },
+			'index.js': 'export {};',
+			'.env': 'DATABASE_URL=postgres://secret',
+			'.env.local': 'TOKEN=secret',
+			'.git/config': '[core]',
+			'.npmrc': '//registry.npmjs.org/:_authToken=secret',
+		});
+		const installed = write(tempDir(), {
+			'node_modules/data/package.json': { name: 'data', version: '1.0.0' },
+			'node_modules/data/.data/table.json': '{}',
+		});
+		const serverDir = tempDir();
+
+		await copyStandalonePackages(
+			[
+				placement(linked, '@acme/db', '1.0.0', '@acme/db'),
+				placement(path.join(installed, 'node_modules/data'), 'data', '1.0.0', 'data'),
+			],
+			serverDir,
+			{ pinnedConditions: [] },
+		);
+
+		const nodeModules = path.join(serverDir, 'node_modules');
+		expect(readdirSync(path.join(nodeModules, '@acme/db')).sort()).toEqual(['index.js', 'package.json']);
+		expect(readFileSync(path.join(nodeModules, 'data/.data/table.json'), 'utf8')).toBe('{}');
+	});
+
+	it('compiles a workspace package to JavaScript that Node loads, renaming its specifiers and export map', async () => {
+		const workspace = write(tempDir(), {
+			'package.json': {
+				name: '@acme/ui',
+				version: '0.1.0',
+				type: 'module',
+				exports: {
+					'.': './src/index.ts',
+					'./button': { types: './src/button.ts', import: './src/button.tsx' },
+				},
+			},
+			'src/index.ts': "import { label } from './label.ts';\nexport const greeting: string = `hello ${label}`;",
+			'src/label.ts': "export const label: string = 'ui';",
+			'src/button.tsx': 'export const button = (): string => "button";',
+			'src/index.test.ts': "throw new Error('a test was copied');",
+			'src/__fixtures__/page.ts': "throw new Error('a fixture was copied');",
+		});
+		const serverDir = tempDir();
+
+		const copied = await copyStandalonePackages(
+			[placement(workspace, '@acme/ui', '0.1.0', '@acme/ui', true)],
+			serverDir,
+			{ pinnedConditions: [] },
+		);
+
+		const dir = path.join(serverDir, 'node_modules/@acme/ui');
+		expect(readdirSync(path.join(dir, 'src')).sort()).toEqual(['button.js', 'index.js', 'label.js']);
+		expect(JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')).exports).toEqual({
+			'.': './src/index.js',
+			'./button': { types: './src/button.ts', import: './src/button.js' },
+		});
+		write(serverDir, { 'probe.mjs': "export { greeting } from '@acme/ui';" });
+		const probe = await import(path.toFileUrl(path.join(serverDir, 'probe.mjs')).href);
+		expect(probe.greeting).toBe('hello ui');
+		expect(copied.keys).toEqual({
+			'package:@acme/ui@0.1.0/src/button.js': 'package:@acme/ui@0.1.0/src/button.tsx',
+			'package:@acme/ui@0.1.0/src/index.js': 'package:@acme/ui@0.1.0/src/index.ts',
+			'package:@acme/ui@0.1.0/src/label.js': 'package:@acme/ui@0.1.0/src/label.ts',
+		});
+	});
+
+	it('pins export maps to the conditions the build added, so a plain run loads the target the build did', async () => {
+		const source = write(tempDir(), {
+			'package.json': {
+				name: 'cond-pkg',
+				version: '1.0.0',
+				exports: { 'edge-light': './edge.js', default: './node.js' },
+			},
+		});
+		const serverDir = tempDir();
+
+		await copyStandalonePackages([placement(source, 'cond-pkg', '1.0.0', 'cond-pkg')], serverDir, {
+			pinnedConditions: ['edge-light'],
+		});
+
+		expect(
+			JSON.parse(readFileSync(path.join(serverDir, 'node_modules/cond-pkg/package.json'), 'utf8')).exports,
+		).toBe('./edge.js');
+	});
+
+	it('records the build platform of a package that holds a native addon', async () => {
+		const source = write(tempDir(), {
+			'package.json': { name: 'native', version: '1.0.0' },
+			'native.node': 'binary',
+		});
+		const serverDir = tempDir();
+
+		const copied = await copyStandalonePackages([placement(source, 'native', '1.0.0', 'native')], serverDir, {
+			pinnedConditions: [],
+		});
+
+		expect(copied.packages[0]?.native).toMatchObject({ platform: process.platform, arch: process.arch });
+	});
+});
+
+describe('writeStandaloneServer', () => {
+	function appConfigWith(rootDir: string, imports: { specifier: string; importer?: string; emittedAs: string }[]) {
+		return {
+			rootDir,
+			build: { standalone: { include: [] } },
+			appRuntime: {
+				serverGraphPackageImports: new Map(
+					imports.map((entry) => [entry.emittedAs, { importer: undefined, ...entry }]),
+				),
+			},
+		} as unknown as EcoPagesAppConfig;
+	}
+
+	it('points an undeclared package the graph imports by its installed path at its bare name, and copies it', async () => {
+		const app = write(tempDir(), {
+			...pkg('undeclared', '1.0.0'),
+			'dist/server/app.mjs': "import '../../node_modules/undeclared/index.js';\nexport {};",
+		});
+		const serverDir = path.join(app, 'dist/server');
+
+		const standalone = await writeStandaloneServer(
+			appConfigWith(app, [
+				{
+					specifier: 'undeclared',
+					importer: path.join(app, 'src/app.ts'),
+					emittedAs: '../../node_modules/undeclared/index.js',
+				},
+			]),
+			serverDir,
+		);
+
+		expect(readFileSync(path.join(serverDir, 'app.mjs'), 'utf8')).toBe("import 'undeclared';\nexport {};");
+		expect(standalone?.packages).toEqual([{ name: 'undeclared', version: '1.0.0', path: 'undeclared' }]);
+		expect(readFileSync(path.join(serverDir, 'node_modules/undeclared/index.js'), 'utf8')).toBe(
+			'module.exports = {};',
+		);
+	});
+
+	/**
+	 * @remarks
+	 * The build runs with `--conditions=edge-light`, through `NODE_OPTIONS`, and the graph imports `cond-pkg` by its
+	 * bare name. A copy of the server folder alone, run by a plain `node` with no flags, loads the `edge-light` target.
+	 */
+	it('makes a plain run of a copy load the export the build chose under its own --conditions', async () => {
+		const app = write(tempDir(), {
+			'node_modules/cond-pkg/package.json': {
+				name: 'cond-pkg',
+				version: '1.0.0',
+				type: 'module',
+				exports: { 'edge-light': './edge.js', default: './node.js' },
+			},
+			'node_modules/cond-pkg/edge.js': "export const target = 'edge';",
+			'node_modules/cond-pkg/node.js': "export const target = 'node';",
+			'dist/server/app.mjs': "import { target } from 'cond-pkg';\nconsole.log(target);",
+		});
+		vi.stubEnv('NODE_OPTIONS', '--conditions=edge-light');
+		try {
+			await writeStandaloneServer(
+				appConfigWith(app, [{ specifier: 'cond-pkg', emittedAs: 'cond-pkg' }]),
+				path.join(app, 'dist/server'),
+			);
+		} finally {
+			vi.unstubAllEnvs();
+		}
+		const copy = tempDir();
+		cpSync(path.join(app, 'dist/server'), path.join(copy, 'server'), { recursive: true });
+
+		const run = spawnSync(process.execPath, [path.join(copy, 'server/app.mjs')], {
+			env: { PATH: process.env.PATH ?? '' },
+			encoding: 'utf8',
+		});
+
+		expect(run.stderr).toBe('');
+		expect(run.stdout.trim()).toBe('edge');
+	});
+
+	it('copies nothing when the config opts out', async () => {
+		const app = write(tempDir(), { ...pkg('declared', '1.0.0'), 'dist/server/app.mjs': "import 'declared';" });
+		const appConfig = appConfigWith(app, [{ specifier: 'declared', emittedAs: 'declared' }]);
+		appConfig.build = { standalone: false };
+
+		expect(await writeStandaloneServer(appConfig, path.join(app, 'dist/server'))).toBeUndefined();
+		expect(readdirSync(path.join(app, 'dist/server'))).toEqual(['app.mjs']);
+	});
+});
+
+describe('assertStandalonePlatform', () => {
+	it('names the native package and both platforms when the build targets another one', () => {
+		expect(() =>
+			assertStandalonePlatform(
+				{
+					packages: [
+						{ name: 'plain', version: '1.0.0', path: 'plain' },
+						{
+							name: '@img/sharp-linux-x64',
+							version: '0.34.0',
+							path: '@img/sharp-linux-x64',
+							native: { platform: 'linux', arch: 'x64', libc: 'glibc' },
+						},
+					],
+					keys: {},
+				},
+				'dist',
+				{ platform: 'darwin', arch: 'arm64' },
+			),
+		).toThrow(
+			'dist was built on linux-x64-glibc and cannot run on darwin-arm64: @img/sharp-linux-x64@0.34.0 holds a native addon for linux-x64-glibc. Build on the platform that runs the server, such as in its container image.',
+		);
+		expect(() =>
+			assertStandalonePlatform(
+				{
+					packages: [
+						{ name: 'n', version: '1.0.0', path: 'n', native: { platform: 'darwin', arch: 'arm64' } },
+					],
+					keys: {},
+				},
+				'dist',
+				{ platform: 'darwin', arch: 'arm64' },
+			),
+		).not.toThrow();
+	});
+});

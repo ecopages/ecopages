@@ -22,6 +22,7 @@ function createMockConfig(processors = new Map<string, Processor>()): EcoPagesAp
 		robotsTxt: { preferences: { '*': [] } },
 		sitemap: { enabled: false, fileName: 'sitemap.xml', extraUrls: [], exclude: [] },
 		additionalWatchPaths: [],
+		build: { standalone: false },
 		defaultMetadata: { title: 'Test', description: 'Test' },
 		integrations: [],
 		absolutePaths: {

@@ -25,6 +25,21 @@ const COLLECTION_PAGES = [
 	{ path: '/posts/ssr-benefits', marker: 'RSS and sitemap generation' },
 ] as const;
 
+/**
+ * Sets `build: { standalone: false }` in the copied template's config.
+ *
+ * @remarks
+ * The test loads the build in its own process, so the emitted modules must import the packages the test runs on: a
+ * standalone copy would load a second core, and native addons Windows keeps locked until the process exits.
+ */
+function optOutOfStandaloneBuild(appDir: string): void {
+	const configPath = path.join(appDir, 'eco.config.ts');
+	const config = readFileSync(configPath, 'utf8');
+	const opener = 'export default defineConfig({';
+	if (!config.includes(opener)) throw new Error(`${configPath} no longer opens with ${opener}`);
+	writeFileSync(configPath, config.replace(opener, `${opener}\n\tbuild: { standalone: false },`));
+}
+
 function throwingServerBuildAdapter(original: BuildAdapter): BuildAdapter {
 	return {
 		build: async (options) => {
@@ -90,6 +105,8 @@ describe('production processors', () => {
 				path.join(apiDir, 'health.api.ts'),
 				"import { defineGet } from '@ecopages/core';\n\nexport const GET = defineGet({ handler: async ({ response }) => response.json({ ok: true }) });\n",
 			);
+
+			optOutOfStandaloneBuild(appDir);
 
 			const built = runCliBuild(appDir);
 			expect(built.error).toBeUndefined();

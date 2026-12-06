@@ -38,6 +38,7 @@ export const fileSystem: FileSystem = {
 	existsAsync: (path) => target().existsAsync(path),
 	copyFile: (source, destination) => target().copyFile(source, destination),
 	copyFileAsync: (source, destination) => target().copyFileAsync(source, destination),
+	cloneFile: (source, destination) => target().cloneFile(source, destination),
 	remove: (path) => target().remove(path),
 	removeAsync: (path) => target().removeAsync(path),
 	hash: (path) => target().hash(path),

@@ -1,7 +1,6 @@
 /node_modules/
 /.eco/
 /.hutch/
-/.desktop-runtime/
 /.data/
 /build/
 /artifacts/

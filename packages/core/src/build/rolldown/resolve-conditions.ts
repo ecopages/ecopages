@@ -116,3 +116,11 @@ export function runtimeResolveConditions(): string[] {
 	if (process.versions.bun) return defaultResolveConditions('bun', runtimeFlags('bun'));
 	return defaultResolveConditions('node', runtimeFlags('node'), process.features.require_module);
 }
+
+/**
+ * The conditions the process's own `--conditions` flags add, which the runtime that runs the graph applies only when
+ * given the same flags.
+ */
+export function userResolveConditions(): string[] {
+	return readUserConditions(runtimeFlags(process.versions.bun ? 'bun' : 'node'));
+}

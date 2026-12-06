@@ -27,6 +27,11 @@ export type RecordedSourceKeys = {
 	 * of it, as for a source folder beside the root.
 	 */
 	files?: Readonly<Record<string, string>>;
+	/**
+	 * The source key of each file a standalone build compiled into its `node_modules`, by the key of the file it wrote,
+	 * so a sealed start keys a compiled workspace module as the build keyed its TypeScript source.
+	 */
+	compiled?: Readonly<Record<string, string>>;
 };
 
 /**
@@ -363,7 +368,7 @@ export class SourceKeys {
 		if (!this.isInstalled(absolute)) return undefined;
 		const file = describeSourceFile(this.rootDir, absolute, true);
 		if (file?.packageId && file.packageDir) this.recordPackage(file.packageId, file.packageDir);
-		return file?.key;
+		return file === undefined ? undefined : (sealed.compiled?.[file.key] ?? file.key);
 	}
 
 	/**

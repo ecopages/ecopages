@@ -2,6 +2,7 @@ import { path } from '@ecopages/file-system/path';
 import { fileSystem, type FileStats } from '@ecopages/file-system';
 import { isPathInside, isPathStrictlyInside } from '../utils/path-containment.ts';
 import { SERVER_BUNDLE_DIR } from '../utils/resolve-entry-file.ts';
+import { isStandaloneManifest, type StandaloneManifest } from './standalone-manifest.ts';
 
 export const SERVER_BUNDLE_MANIFEST_FILENAME = 'manifest.json';
 
@@ -19,6 +20,8 @@ export interface ServerBundleDeployManifest {
 	emittedConfigHash?: string;
 	/** Id shared with `routes.json`, `server-modules.json`, and `processed-assets.json`. */
 	buildId?: string;
+	/** Present for a standalone build: the packages copied into `node_modules` beside the server entry. */
+	standalone?: StandaloneManifest;
 }
 
 /** A file a manifest lists, which the bundle requires inside itself and on disk. */
@@ -36,11 +39,9 @@ function lstatOrUndefined(file: string): FileStats | undefined {
 }
 
 function isServerBundleDeployManifest(value: unknown): value is ServerBundleDeployManifest {
-	return (
-		typeof value === 'object' &&
-		value !== null &&
-		typeof (value as { serverEntry?: unknown }).serverEntry === 'string'
-	);
+	if (typeof value !== 'object' || value === null) return false;
+	const { serverEntry, standalone } = value as Partial<ServerBundleDeployManifest>;
+	return typeof serverEntry === 'string' && (standalone === undefined || isStandaloneManifest(standalone));
 }
 
 /**

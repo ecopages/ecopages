@@ -19,6 +19,7 @@ export { getEcopagesEnv, isEcopagesEnvEnabled } from './env.ts';
 export { EMITTED_ECO_CONFIG_FILENAME, resolveEcoConfigPath } from './config/resolve-eco-config-path.ts';
 export {
 	assertProductionConfigIdentity,
+	assertProductionPlatform,
 	resolveProductionDistDir,
 	resolveProductionEmittedConfig,
 	resolveProductionServerEntry,

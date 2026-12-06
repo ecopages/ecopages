@@ -1,4 +1,5 @@
 import { path } from '@ecopages/file-system/path';
+import { ProductionBundle } from '../deployment/production-bundle.ts';
 import { isProductionRuntime } from '../utils/runtime.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
@@ -187,6 +188,8 @@ export async function restoreProductionBrowserBuild(
 			declared: restored.declaredKeys,
 			paths: restored.pathKeys,
 			files: recordedModuleKeys(appConfig),
+			compiled: new ProductionBundle(path.resolve(appConfig.rootDir, appConfig.distDir)).readManifest()
+				?.standalone?.keys,
 		});
 	}
 	return true;

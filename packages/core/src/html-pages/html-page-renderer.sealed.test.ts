@@ -13,6 +13,7 @@ import { getBuiltInHtmlShell, reviveHtmlPageModule } from './html-page-module.ts
 import { restorePrebuiltHtmlPageModuleScriptUrls } from './html-page-module-script-state.ts';
 import { HtmlPageRenderer } from './html-page-renderer.ts';
 import { compileHtmlPage } from './html-page-template.ts';
+import { describeStylesheetKinds } from '../plugins/stylesheet-kinds.ts';
 
 vi.mock('rolldown/utils', () => {
 	throw new Error('A sealed start loaded the script compiler.');
@@ -40,7 +41,10 @@ describe('HtmlPageRenderer at a sealed start', () => {
 		rootDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-html-sealed-')));
 		vi.stubEnv('NODE_ENV', 'production');
 		appConfig = finalizeServeConfig(
-			{ data: { rootFromGraph: '../..', integrations: [] }, integrations: [] },
+			{
+				data: { rootFromGraph: '../..', integrations: [], stylesheets: describeStylesheetKinds() },
+				integrations: [],
+			},
 			{ serverGraph: { dir: at('dist/server'), cwd: rootDir } },
 		);
 	});

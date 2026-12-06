@@ -2,6 +2,7 @@ import { path } from '@ecopages/file-system/path';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { SERVE_CONFIG_FIELDS, type ServeConfigData } from '../deployment/serve-config.ts';
 import { realpathOfDirectory } from './preserve-import-meta-transform.ts';
+import { describeStylesheetKinds } from '../plugins/stylesheet-kinds.ts';
 
 /**
  * Throws `fail(keyPath, problem)` at the first value under `value` that is not JSON: a function, a symbol, a bigint,
@@ -67,6 +68,7 @@ export function createServeConfigData(appConfig: EcoPagesAppConfig, graphDir: st
 	const data: ServeConfigData = {
 		rootFromGraph: path.relative(realpathOfDirectory(graphDir), realpathOfDirectory(appConfig.rootDir)) || '.',
 		integrations,
+		stylesheets: describeStylesheetKinds(appConfig.processors.values()),
 	};
 	for (const field of SERVE_CONFIG_FIELDS) {
 		const value = appConfig[field];

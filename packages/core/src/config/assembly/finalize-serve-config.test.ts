@@ -7,6 +7,7 @@ import { testIntegrationConfig, TestStringRenderer } from '../../__fixtures__/te
 import { MISSING_BUILD_RUNTIME, requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
 import type { ServeConfig, ServeConfigData } from '../../deployment/serve-config.ts';
 import { finalizeServeConfig, resolveServeConfig } from './finalize-serve-config.ts';
+import { describeStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
 
 vi.mock('../../build/rolldown/rolldown-build-adapter.ts', () => {
 	throw new Error('Serve finalization imported the Rolldown build adapter.');
@@ -26,7 +27,7 @@ const { serve, serveIntegration } = testIntegrationConfig({
 
 /** The serve config of an app at `rootDir` whose graph lies in `dist/server`, as `eco.serve.mjs` returns it. */
 const serveConfigOf = (fields: Partial<ServeConfigData> = {}): ServeConfig => ({
-	data: { rootFromGraph: '../..', integrations: [serve], ...fields },
+	data: { rootFromGraph: '../..', integrations: [serve], stylesheets: describeStylesheetKinds(), ...fields },
 	integrations: [serveIntegration],
 });
 

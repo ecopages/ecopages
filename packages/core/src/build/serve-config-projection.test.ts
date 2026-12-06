@@ -86,6 +86,26 @@ describe('createServeConfigData and createServeConfigSource', () => {
 		expect(source).toContain('"maxRequestBodySize": Infinity,');
 	});
 
+	it('loads a __proto__ key in serve options and serve fields back as an own property', async () => {
+		const withProtoKey = () =>
+			JSON.parse('{"__proto__": {"polluted": true}, "kept": 1}') as Record<string, unknown>;
+		const probe = `data:text/javascript,${encodeURIComponent('export const createServeIntegration = (options) => options;')}`;
+		const appConfig = appConfigWith(withProtoKey(), { defaultMetadata: withProtoKey() } as never);
+		appConfig.integrations[0]!.serve.module = probe;
+
+		const source = createServeConfigSource(createServeConfigData(appConfig, '/app/dist/server'));
+		const serveConfig = (await import(/* @vite-ignore */ `data:text/javascript,${encodeURIComponent(source)}`)) as {
+			data: { defaultMetadata: Record<string, unknown> };
+			default: () => { integrations: Record<string, unknown>[] };
+		};
+
+		for (const loaded of [serveConfig.default().integrations[0]!, serveConfig.data.defaultMetadata]) {
+			expect(Object.getPrototypeOf(loaded)).toBe(Object.prototype);
+			expect(Object.hasOwn(loaded, '__proto__')).toBe(true);
+			expect(loaded).toEqual(withProtoKey());
+		}
+	});
+
 	it.each([
 		{
 			problem: 'a function',

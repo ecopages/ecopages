@@ -247,8 +247,8 @@ function createAbsolutePaths(
 /**
  * Fails the load of a `maxRequestBodySize` that is not a number of bytes above 0 (`Infinity` is allowed).
  */
-function assertMaxRequestBodySize(size: number | undefined): void {
-	if (size === undefined || size > 0) return;
+function assertMaxRequestBodySize(size: unknown): void {
+	if (size === undefined || (typeof size === 'number' && size > 0)) return;
 	throw new Error(
 		`Invalid "maxRequestBodySize" option ${String(size)}: use a number of bytes above 0, or Infinity for no limit.`,
 	);

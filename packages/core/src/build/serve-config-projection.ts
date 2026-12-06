@@ -92,13 +92,16 @@ export function createServeConfigData(appConfig: EcoPagesAppConfig, graphDir: st
  * @remarks
  * Each Integration's `./serve` entry is a static import of its package specifier, so the graph build, the one-core
  * rule and the standalone copy see it as any other package import. The factory builds new serve halves on each call,
- * so two apps in one process share none.
+ * so two apps in one process share none. Each JSON value is emitted as `JSON.parse()` of its JSON text, not as an
+ * object literal, where a `"__proto__"` key would set the prototype instead of creating the key the build saw.
  */
 export function createServeConfigSource(data: ServeConfigData): string {
 	const modules = [...new Set(data.integrations.map(({ module }) => module))];
 	const factoryOf = (module: string) => `i${modules.indexOf(module)}`;
 	const literal = (value: unknown) =>
-		typeof value === 'number' && !Number.isFinite(value) ? String(value) : JSON.stringify(value);
+		typeof value === 'number' && !Number.isFinite(value)
+			? String(value)
+			: `JSON.parse(${JSON.stringify(JSON.stringify(value))})`;
 	return [
 		...modules.map(
 			(module, index) => `import { createServeIntegration as i${index} } from ${JSON.stringify(module)};`,

@@ -67,6 +67,7 @@ describe('@ecopages/core package exports', () => {
 			'findIntegrationForFile',
 			'isProductionRuntime',
 			'loadProductionServerModules',
+			'missingProductionServerModuleError',
 			'SourceKeys',
 			'toSourceKey',
 		];

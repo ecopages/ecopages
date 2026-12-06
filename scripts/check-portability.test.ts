@@ -410,6 +410,12 @@ describe('serve closure check', () => {
 		]);
 	});
 
+	test('throws when a root walked on its own does not resolve, so a closure test cannot pass by walking nothing', async () => {
+		await expect(findServeClosureCrossings(['packages/core/src/missing.ts'], repositoryRoot)).rejects.toThrow(
+			'The serve entry packages/core/src/missing.ts does not resolve to a workspace source file.',
+		);
+	});
+
 	test('passes the repository with its baseline allowlist', async () => {
 		expect(await checkServeClosure()).toEqual([]);
 	});

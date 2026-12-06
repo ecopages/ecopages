@@ -849,11 +849,13 @@ async function walkServeClosure(
  *
  * @remarks
  * A root is a workspace package specifier or a repository-relative file under `packages/`. Tests use it to pin a
- * serve entry, or one module, as clean.
+ * serve entry, or one module, as clean, so a root that does not resolve, or that is itself a build or dev file,
+ * throws instead of walking nothing.
  */
 export async function findServeClosureCrossings(roots: string[], repositoryRoot = rootDir): Promise<string[]> {
 	const { violations, boundaryEdges } = await walkServeClosure(repositoryRoot, roots);
-	return [...violations.map(({ message }) => message), ...[...(boundaryEdges?.values() ?? [])].map(({ chain }) => chain)];
+	if (violations.length > 0) throw new Error(violations.map(({ message }) => message).join('\n'));
+	return [...(boundaryEdges?.values() ?? [])].map(({ chain }) => chain);
 }
 
 export async function checkServeClosure(repositoryRoot = rootDir): Promise<Violation[]> {

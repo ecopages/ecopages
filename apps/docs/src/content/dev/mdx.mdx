@@ -17,7 +17,7 @@ sources:
 
 # MDX
 
-`@ecopages/mdx` has two parts. The standalone `MDXPlugin` is an IntegrationPlugin for third-party JSX runtimes such as `@kitajs/html`. Two `core` exports hold what the React and Ecopages JSX Integrations reuse for their own MDX: `@ecopages/mdx/core/loader` (`createMdxLoaderPlugin`), which loads the MDX compiler, and `@ecopages/mdx/core/utils`, the option and extension helpers, which load no compiler. Why: a renderer reads the helpers at serve time, and a production start must not load the compiler ([Overview](/dev#core-source-layers)). For where Integrations sit, see [/dev/plugin-pipeline](/dev/plugin-pipeline).
+`@ecopages/mdx` has two parts. The standalone `MDXPlugin` is an IntegrationPlugin for third-party JSX runtimes such as `@kitajs/html`. Two `core` exports hold what the React and Ecopages JSX Integrations reuse for their own MDX: `@ecopages/mdx/core/loader` (`createMdxLoaderPlugin`), which loads the MDX compiler, and `@ecopages/mdx/core/utils`, the option and extension helpers, which load no compiler. Why: an Integration's plugin module reads the helpers and loads at start through the config, and a production start must not load the compiler ([Overview](/dev#core-source-layers)). For where Integrations sit, see [/dev/plugin-pipeline](/dev/plugin-pipeline).
 
 ## The standalone plugin
 

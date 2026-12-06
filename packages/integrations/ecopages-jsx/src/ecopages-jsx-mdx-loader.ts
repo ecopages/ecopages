@@ -4,7 +4,6 @@ import type { RequestPipelineMetricsState } from '@ecopages/core/build';
 import { createMdxLoaderPlugin as createMdxLoaderPluginCore } from '@ecopages/mdx/core/loader';
 import {
 	appendMdxExtensions,
-	createMdxExtensionFilter,
 	resolveMdxCompilerOptions as resolveMdxCompilerOptionsCore,
 } from '@ecopages/mdx/core/utils';
 import { ECOPAGES_JSX_PLUGIN_NAME } from './ecopages-jsx.constants.ts';
@@ -12,7 +11,7 @@ import type { EcopagesJsxMdxOptions } from './ecopages-jsx.types.ts';
 
 export type ResolvedMdxCompileOptions = CompileOptions & { jsxImportSource: '@ecopages/jsx' };
 
-export { appendMdxExtensions, createMdxExtensionFilter };
+export { appendMdxExtensions };
 
 export const resolveMdxCompilerOptions = (mdxOptions: EcopagesJsxMdxOptions): ResolvedMdxCompileOptions =>
 	resolveMdxCompilerOptionsCore(mdxOptions, {

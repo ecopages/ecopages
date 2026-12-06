@@ -5,7 +5,10 @@
  * A renderer or a running app imports these from here, not from `@ecopages/core/build`: that barrel loads the
  * bundler and the parsers. `scripts/check-portability.ts` walks this entry and fails when it reaches build or dev code.
  */
-export { loadProductionServerModules } from './build/server/server-modules-manifest.ts';
+export {
+	loadProductionServerModules,
+	missingProductionServerModuleError,
+} from './build/server/server-modules-manifest.ts';
 export { isProductionRuntime } from './env.ts';
 export { findIntegrationForFile } from './plugins/find-integration-for-file.ts';
 export { contentHash } from './utils/content-hash.ts';

@@ -583,7 +583,7 @@ export async function checkNativeLoadableExports(repositoryRoot = rootDir): Prom
 }
 
 const serveEntriesPath = 'scripts/serve-entries.json';
-const serveForbiddenPackagesPath = 'scripts/serve-forbidden-packages.json';
+const serveForbiddenPackagesPath = 'packages/core/src/build/build-only-packages.json';
 const serveClosureAllowlistPath = 'scripts/serve-closure-allowlist.json';
 
 /**

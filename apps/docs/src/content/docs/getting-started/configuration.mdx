@@ -26,7 +26,7 @@ export default defineConfig({
 });
 ```
 
-`createApp()` loads and finalizes this file automatically. Override the path with `createApp({ configFile })`, `ECOPAGES_CONFIG_FILE`, or `ecopages dev --config <file>`. Under every `ecopages` command (`dev`, `build`, `preview` and `start`), the config is the file the CLI resolves: `--config <file>`, `ECOPAGES_CONFIG_FILE`, or `eco.config.ts`. A `createApp({ configFile })` that names another file fails there, naming both files; pass the same file with `--config`. An inline `createApp({ userConfig })` fails there too, whether or not `eco.config.ts` exists: move the config into `eco.config.ts`. An app that calls `createApp()` itself, outside the CLI, keeps both options.
+`createApp()` loads and finalizes this file automatically. Override the path with `createApp({ configFile })`, `ECOPAGES_CONFIG_FILE`, or `ecopages dev --config <file>`. Under `ecopages dev`, `build` and `preview`, the config is the file the CLI resolves: `--config <file>`, `ECOPAGES_CONFIG_FILE`, or `eco.config.ts`. `ecopages start` runs the config the build used: it refuses `--config` and ignores `ECOPAGES_CONFIG_FILE`. App code must not import the config: a build that finds an app module importing it, and through it a build-only package such as `sharp`, fails, naming the chain. Move what app code shares with the config into a module of its own. A `createApp({ configFile })` that names another file fails there, naming both files; pass the same file with `--config`. An inline `createApp({ userConfig })` fails there too, whether or not `eco.config.ts` exists: move the config into `eco.config.ts`. An app that calls `createApp()` itself, outside the CLI, keeps both options.
 
 ### The config runs apart from the app at build time
 
@@ -63,7 +63,7 @@ In development, adding, changing, or removing `eco.config.ts` or a supported pro
 </ApiField>
 
 <ApiField name="baseUrl" defaultValue="http://localhost:3000" type="string">
-	The base URL of your project, used for generating absolute URLs for your pages. `ECOPAGES_BASE_URL` overrides the default when `baseUrl` is omitted.
+	The base URL of your project, used for generating absolute URLs for your pages. `ECOPAGES_BASE_URL` overrides the default when `baseUrl` is omitted, and wins over `baseUrl` at a production start, so one build can serve another origin. Pages pre-rendered at build, `sitemap.xml` and robots keep the build's `baseUrl`; only pages rendered at request time use the variable's origin. When it names another host, the config's own host is no longer allowed: list it in `allowedHosts` to keep answering it.
 </ApiField>
 
 <ApiField
@@ -168,9 +168,9 @@ Ecopages now discovers the document shell and error pages semantically:
 </ApiField>
 
 <ApiField name="cache" type="CacheConfig">
-	Page cache settings: `store` (default `'memory'`), `defaultStrategy` for Pages that set none (default `'static'`),
+	Page cache settings: `defaultStrategy` for Pages that set none (default `'static'`),
 	`enabled` (on in production builds, off in watch mode unless set), and `maxEntries` for the memory store (default
-	`1000`). See [Caching](/docs/server/caching).
+	`1000`). A custom store is passed to `createApp({ cache: { store } })` in `app.ts`. See [Caching](/docs/server/caching).
 </ApiField>
 
 <ApiField name="devPrewarmPaths" type="string[]" defaultValue="[]">
@@ -233,7 +233,7 @@ export default defineConfig({
 
 This is the defence against DNS rebinding: an attacker's domain resolves to your server, so the browser sends the attacker's name as `Host` and `Origin`, and a check that compares the two would pass. Once a host is allowed, `request.url` is the address the visitor used, so the [default origin check](/docs/server/api-handlers#same-origin-requests) uses the address the visitor reached.
 
-- The list is the host of `baseUrl` (`ECOPAGES_BASE_URL` when `baseUrl` is unset) plus `allowedHosts`. `allowedHosts` adds to the `baseUrl` host and never replaces it.
+- The list is the host of `baseUrl` (`ECOPAGES_BASE_URL` when `baseUrl` is unset, or at a production start) plus `allowedHosts`. `allowedHosts` adds to the `baseUrl` host and never replaces it.
 - In development (`ecopages dev`), `localhost`, its subdomains and IP addresses are allowed on top of the list.
 - In production (`ecopages start`, `node dist/server/app.mjs`), only the list is allowed, so loopback and every other name are refused. Add `localhost` to `allowedHosts` when a health check calls the server by that name.
 - `ecopages preview` applies the same list and the development defaults, since a preview is a local look at an export whose `baseUrl` names the production site.

@@ -27,6 +27,7 @@ import { isFileResponse } from '../http/dist-file-handler.ts';
 import type { EcoPageComponent, EcoPageFile } from '../../../types/contracts.ts';
 import { ensureIntegrationRuntimeReady } from '../../../build/app-build-manifest-runtime.ts';
 import type { RouteRegistryPageModuleAdapter } from '../../../router/server/route-registry.ts';
+import type { CacheStore } from '../../../types/cache-types.ts';
 import type {
 	ApiHandler,
 	CacheInvalidator,
@@ -55,6 +56,8 @@ export type ServerRequestPipelineOptions = {
 	appConfig: EcoPagesAppConfig;
 	runtime: AppRuntime;
 	watch?: boolean;
+	/** The page cache's store; without one, a memory store of `cache.maxEntries` entries. */
+	cacheStore?: CacheStore;
 	/** When omitted, there is no build-queue scope and no build-input recording. */
 	runInRequestBuildScope?: RequestBuildScope;
 };
@@ -63,6 +66,7 @@ export class ServerRequestPipeline {
 	protected readonly appConfig: EcoPagesAppConfig;
 	protected readonly runtime: AppRuntime;
 	private readonly watchMode: boolean;
+	private readonly cacheStore: CacheStore | undefined;
 	private readonly runInRequestBuildScope: RequestBuildScope;
 	protected router!: RouteRegistry;
 	private routerScans = 0;
@@ -95,6 +99,7 @@ export class ServerRequestPipeline {
 			notFound: (request) => this.routeHandler.renderNotFound(request),
 		});
 		this.watchMode = options.watch ?? false;
+		this.cacheStore = options.cacheStore;
 		this.runInRequestBuildScope = options.runInRequestBuildScope ?? ((operation) => operation());
 	}
 
@@ -303,13 +308,8 @@ export class ServerRequestPipeline {
 			return null;
 		}
 
-		const store =
-			cacheConfig?.store === 'memory' || !cacheConfig?.store
-				? new MemoryCacheStore({ maxEntries: cacheConfig?.maxEntries })
-				: cacheConfig.store;
-
 		return new PageCacheService({
-			store,
+			store: this.cacheStore ?? new MemoryCacheStore({ maxEntries: cacheConfig?.maxEntries }),
 			enabled: true,
 			dependencyIndex: requireAppRuntime(this.appConfig).build?.buildInputIndex,
 		});

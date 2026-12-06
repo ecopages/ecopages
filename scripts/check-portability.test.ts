@@ -264,7 +264,7 @@ describe('serve closure check', () => {
 			}),
 		);
 		await writeRepoFile(
-			'scripts/serve-forbidden-packages.json',
+			'packages/core/src/build/build-only-packages.json',
 			JSON.stringify(['rolldown', '@tailwindcss/*', 'postcss-*']),
 		);
 		await writeAllowlist([]);

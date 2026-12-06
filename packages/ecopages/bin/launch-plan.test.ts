@@ -269,14 +269,13 @@ describe('launch-plan', () => {
 			}
 		});
 
-		it('runs production bundles with the emitted config even when source config exists', async () => {
+		it('sets no config for a start, whatever --config or ECOPAGES_CONFIG_FILE names', async () => {
 			const tempDir = setupBundleFixture();
 			const realTempDir = path.fromNative(fs.realpathSync(tempDir));
 			try {
 				const serverDir = path.join(tempDir, 'dist', SERVER_BUNDLE_DIR);
 				const sourceConfigPath = path.join(tempDir, 'eco.config.ts');
 				const emittedConfigPath = path.join(serverDir, 'eco.config.mjs');
-				const resolvedEmittedConfigPath = path.join(realTempDir, 'dist', SERVER_BUNDLE_DIR, 'eco.config.mjs');
 				fs.mkdirSync(serverDir, { recursive: true });
 				fs.writeFileSync(path.join(serverDir, SERVER_BUNDLE_FILENAME), '// bundled', 'utf8');
 				fs.writeFileSync(sourceConfigPath, 'export default {}', 'utf8');
@@ -290,10 +289,19 @@ describe('launch-plan', () => {
 					'utf8',
 				);
 
-				const plan = await createLaunchPlan([], { runtime: 'node', nodeEnv: 'production' }, 'app.ts', 'start');
+				vi.stubEnv('ECOPAGES_CONFIG_FILE', undefined);
+				const plan = await createLaunchPlan(
+					[],
+					{ runtime: 'node', nodeEnv: 'production', configFile: 'site.config.ts' },
+					'app.ts',
+					'start',
+				);
 
-				expect(plan.env.ECOPAGES_CONFIG_FILE).toBe(resolvedEmittedConfigPath);
-				expect(plan.envOverrides.ECOPAGES_CONFIG_FILE).toBe(resolvedEmittedConfigPath);
+				expect(plan.env.ECOPAGES_CONFIG_FILE).toBeUndefined();
+				expect(plan.envOverrides.ECOPAGES_CONFIG_FILE).toBeUndefined();
+				expect(plan.commandArgs).toEqual([
+					path.join(realTempDir, 'dist', SERVER_BUNDLE_DIR, SERVER_BUNDLE_FILENAME),
+				]);
 			} finally {
 				process.chdir(originalCwd);
 				fs.rmSync(tempDir, { recursive: true, force: true });
@@ -511,24 +519,6 @@ describe('launch-plan', () => {
 			}
 		});
 
-		it('runs the emitted config of the selected output directory', async () => {
-			const tempDir = setupBundleFixture();
-			const realTempDir = path.fromNative(fs.realpathSync(tempDir));
-			try {
-				writeBundle(tempDir, 'build', { emittedConfigModule: 'eco.config.mjs' });
-				fs.writeFileSync(path.join(tempDir, 'build', SERVER_BUNDLE_DIR, 'eco.config.mjs'), 'export default {}');
-
-				const plan = await startPlan();
-
-				expect(plan.env.ECOPAGES_CONFIG_FILE).toBe(
-					path.join(realTempDir, 'build', SERVER_BUNDLE_DIR, 'eco.config.mjs'),
-				);
-			} finally {
-				process.chdir(originalCwd);
-				fs.rmSync(tempDir, { recursive: true, force: true });
-			}
-		});
-
 		it('rejects an emitted config of the selected output directory that changed after the build', async () => {
 			const tempDir = setupBundleFixture();
 			try {
@@ -540,48 +530,6 @@ describe('launch-plan', () => {
 				fs.writeFileSync(emittedPath, 'export default { edited: true }');
 
 				await expect(startPlan()).rejects.toThrow(/Ecopages config mismatch/);
-			} finally {
-				process.chdir(originalCwd);
-				fs.rmSync(tempDir, { recursive: true, force: true });
-			}
-		});
-
-		it('passes an explicit --config to the app unchanged, for the graph to check', async () => {
-			const tempDir = setupBundleFixture();
-			const realTempDir = path.fromNative(fs.realpathSync(tempDir));
-			try {
-				const configPath = path.join(tempDir, 'eco.config.ts');
-				fs.writeFileSync(configPath, 'export default {};', 'utf8');
-				writeBundle(tempDir, 'build', {
-					emittedConfigModule: 'eco.config.mjs',
-				});
-				fs.writeFileSync(path.join(tempDir, 'build', SERVER_BUNDLE_DIR, 'eco.config.mjs'), 'export default {}');
-
-				const plan = await startPlan({ configFile: 'eco.config.ts' });
-
-				expect(path.fromNative(fs.realpathSync(plan.env.ECOPAGES_CONFIG_FILE))).toBe(
-					path.join(realTempDir, 'eco.config.ts'),
-				);
-			} finally {
-				process.chdir(originalCwd);
-				fs.rmSync(tempDir, { recursive: true, force: true });
-			}
-		});
-
-		it('passes an explicit --config that names another file unchanged, and needs no source file', async () => {
-			const tempDir = setupBundleFixture();
-			const realTempDir = path.fromNative(fs.realpathSync(tempDir));
-			try {
-				writeBundle(tempDir, 'dist', { emittedConfigModule: 'eco.config.mjs' });
-				writeBundle(tempDir, 'build', { emittedConfigModule: 'eco.config.mjs' });
-				fs.writeFileSync(path.join(tempDir, 'dist', SERVER_BUNDLE_DIR, 'eco.config.mjs'), 'export default {}');
-				fs.writeFileSync(path.join(tempDir, 'build', SERVER_BUNDLE_DIR, 'eco.config.mjs'), 'export default {}');
-
-				const buildPlan = await startPlan({ distDir: 'build', configFile: 'other.config.ts' });
-				expect(buildPlan.env.ECOPAGES_CONFIG_FILE).toBe(path.resolve('other.config.ts'));
-				expect(buildPlan.commandArgs.at(-1)).toContain(path.join('build', SERVER_BUNDLE_DIR));
-				const distPlan = await startPlan({ distDir: 'dist', configFile: 'other.config.ts' });
-				expect(distPlan.commandArgs.at(-1)).toContain(path.join('dist', SERVER_BUNDLE_DIR));
 			} finally {
 				process.chdir(originalCwd);
 				fs.rmSync(tempDir, { recursive: true, force: true });

@@ -61,6 +61,13 @@ export type EcoPagesUserConfig = {
 	/**
 	 * Canonical base URL for production deployment (e.g. `https://example.com`).
 	 *
+	 * @remarks
+	 * `ECOPAGES_BASE_URL` sets it when it is unset. A production start (`ecopages start`, `node dist/server/app.mjs`)
+	 * takes `ECOPAGES_BASE_URL` over this value, so one build can serve another origin. Pages pre-rendered at build,
+	 * `sitemap.xml` and robots keep the build's `baseUrl`; only pages rendered at request time use the variable's
+	 * origin. When it names another host, the config's own host drops out of the allowed hosts: list it in
+	 * `allowedHosts` to keep answering it.
+	 *
 	 * @default 'http://localhost:3000'
 	 */
 	baseUrl?: string;
@@ -174,7 +181,7 @@ export type EcoPagesUserConfig = {
 	 * the browser sends the attacker's name as `Host` and `Origin`. Once a host is allowed, `request.url` is the address the visitor
 	 * used, so the request origin check and any handler comparing `Origin` with it are sound.
 	 *
-	 * The list is the host of `baseUrl` (`ECOPAGES_BASE_URL` when `baseUrl` is unset) plus `allowedHosts`, which adds
+	 * The list is the host of `baseUrl` (`ECOPAGES_BASE_URL` when `baseUrl` is unset, or at a production start) plus `allowedHosts`, which adds
 	 * to it and never replaces it; add `localhost` when a health check calls the server by that name. `ecopages dev`
 	 * and `ecopages preview` also allow `localhost`, its subdomains and IP addresses; `ecopages start` allows only the
 	 * list. Ports are not compared. `*.example.com` matches a subdomain

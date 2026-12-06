@@ -93,7 +93,8 @@ export function resolveEcoConfigPath(options: ResolveEcoConfigPathOptions = {}):
  * @remarks
  * The graph's emitted config is the config: the source file must not load beside the graph's modules. A
  * `configFile` must name the source config the graph was built from, and anything else fails, naming both files,
- * since under the `ecopages` CLI the config is the file the CLI resolves. `ECOPAGES_CONFIG_FILE` follows the same rule.
+ * since under the `ecopages` CLI the config is the file the CLI resolves. `ECOPAGES_CONFIG_FILE` does not apply: the
+ * CLI resolved it before it built the graph, and a start runs the graph's own config.
  */
 export function resolveEcoConfigPathFromServerBundle(options: ResolveEcoConfigPathOptions, graph: ServerGraph): string {
 	const resolvedPath = resolveEcoConfigPathWithServerBundleDir(options, graph);
@@ -161,24 +162,17 @@ function namesEmittedConfig(file: string, graph: ServerGraph): boolean {
  * graph.
  *
  * @remarks
- * In a graph, `configFile` and `ECOPAGES_CONFIG_FILE` may only name the config the graph was built from: the source
- * file must not load beside the graph's modules, and anything else would be ignored, so it fails naming both files.
+ * In a graph, `configFile` may only name the config the graph was built from: the source file must not load beside
+ * the graph's modules, and anything else would be ignored, so it fails naming both files.
  */
 function resolveExplicitConfigPath(
 	options: ResolveEcoConfigPathOptions,
-	cwd: string,
 	graph: ServerGraph | undefined,
 ): string | undefined {
-	const envPath = getEcopagesEnv(ECOPAGES_CONFIG_FILE_ENV);
 	const runningGraphConfigPath = resolveRunningServerBundleConfigPath(graph);
-	if (!graph || !runningGraphConfigPath) return options.configFile || envPath;
+	if (!graph || !runningGraphConfigPath) return options.configFile || getEcopagesEnv(ECOPAGES_CONFIG_FILE_ENV);
 	if (options.configFile && !namesGraphConfig(options.configFile, graph)) {
 		throw createConfigFileMismatchError(options.configFile, graph.cwd, graph.sourceConfig);
-	}
-	if (envPath && !namesGraphConfig(path.resolve(cwd, envPath), graph)) {
-		throw new Error(
-			`${ECOPAGES_CONFIG_FILE_ENV} names ${path.resolve(cwd, envPath)}, but the server graph in ${graph.dir} was built from ${graph.sourceConfig}. Unset it, or build again with that config.`,
-		);
 	}
 	return runningGraphConfigPath;
 }
@@ -190,7 +184,7 @@ function resolveEcoConfigPathWithServerBundleDir(
 	const cwd = options.cwd ?? path.cwd();
 	const required = options.required ?? true;
 
-	const explicitPath = resolveExplicitConfigPath(options, cwd, graph);
+	const explicitPath = resolveExplicitConfigPath(options, graph);
 	if (explicitPath) {
 		const resolved = path.resolve(cwd, explicitPath);
 		if (!fileSystem.exists(resolved)) {

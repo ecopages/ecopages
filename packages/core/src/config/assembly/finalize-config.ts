@@ -68,7 +68,7 @@ async function resolveConfigModuleFiles(
  * @remarks
  * {@link loadEcoPagesConfig} and `createApp()` end here. In order, it:
  *
- * 1. resolves the serve data (`resolveServeConfig`): defaults (`baseUrl` falls back to `ECOPAGES_BASE_URL`, then
+ * 1. resolves the serve data (`resolveServeConfig`): defaults (`baseUrl` falls back to `ECOPAGES_BASE_URL`, which wins at a start from a server graph, then
  *    `http://localhost:3000`), the HTML Pages Integration, and absolute paths, including the semantic `html.*` and
  *    error-page templates,
  * 2. adds the Processors and loaders, and lists the modules a config loaded from source imports,

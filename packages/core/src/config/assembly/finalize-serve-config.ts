@@ -135,10 +135,16 @@ function resolveDirectories(userConfig: EcoPagesUserConfig) {
 	};
 }
 
-function resolveBaseUrl(baseUrl: string | undefined): string {
-	return (
-		baseUrl || getEcopagesEnv('ECOPAGES_BASE_URL') || `http://${DEFAULT_ECOPAGES_HOSTNAME}:${DEFAULT_ECOPAGES_PORT}`
-	);
+/**
+ * @remarks
+ * The config sets `baseUrl` at build, where `ECOPAGES_BASE_URL` only fills it in. A start from a server graph serves
+ * wherever it is deployed, so there the variable wins over the value the build recorded: one build can serve several
+ * origins. What the build already wrote, pre-rendered pages, `sitemap.xml` and robots, keeps the recorded value.
+ */
+function resolveBaseUrl(baseUrl: string | undefined, startsFromServerGraph: boolean): string {
+	const fromEnv = getEcopagesEnv('ECOPAGES_BASE_URL');
+	const resolved = startsFromServerGraph ? fromEnv || baseUrl : baseUrl || fromEnv;
+	return resolved || `http://${DEFAULT_ECOPAGES_HOSTNAME}:${DEFAULT_ECOPAGES_PORT}`;
 }
 
 function resolveSitemap(sitemap: EcoPagesUserConfig['sitemap']): EcoPagesAppConfig['sitemap'] {
@@ -375,7 +381,7 @@ export function resolveServeConfig(
 	assertRequestOptions(userConfig);
 	const integrations = withHtmlPagesIntegration(userConfig.integrations ?? []);
 	const partialConfig: Omit<EcoPagesAppConfig, 'absolutePaths'> = {
-		baseUrl: resolveBaseUrl(userConfig.baseUrl),
+		baseUrl: resolveBaseUrl(userConfig.baseUrl, serverGraph !== undefined),
 		rootDir,
 		...directories,
 		robotsTxt: userConfig.robotsTxt ?? { preferences: { '*': [] } },

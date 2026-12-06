@@ -28,6 +28,7 @@ import { applyResponseHeaders } from '../shared/http/response-headers.ts';
 import type { AppRuntime } from '../../config/assembly/app-runtime.ts';
 import type { DevSession } from './dev-session.ts';
 import type { AppHost } from '../app-host.ts';
+import type { CacheStore } from '../../types/cache-types.ts';
 import { restoreProductionBrowserBuild } from '../shared/runtime/restore-production-browser-build.ts';
 import { assertProductionDistComplete } from '../../build/production-dist-complete.ts';
 import { requireProductionServerModules } from '../../build/server/server-modules-manifest.ts';
@@ -60,7 +61,7 @@ export interface NodeServerAdapterParams {
 	 *
 	 * @remarks
 	 * `start` sets Processors up before routes are read, except production `ecopages start` with the unified
-	 * graph, which restores from `dist/server/` and does not call Processor `setup()`. It activates Integrations
+	 * graph, which sets no Processor up: their outputs are in `dist/`. It activates Integrations
 	 * before a network server handles requests. Request-only `app.fetch()` activates only the Integrations used by
 	 * that request. `export` empties `dist/` first and prepares the export runtime; `none` leaves runtime assets
 	 * alone for a preview that serves an earlier export.
@@ -75,6 +76,7 @@ export interface NodeServerAdapterParams {
 	onDevelopmentRestart?: (changedFile: string) => Promise<void>;
 	/** The build and dev capabilities the CLI hands the app; a production start has none and only serves. */
 	host?: AppHost;
+	cacheStore?: CacheStore;
 }
 
 type ServerAdapterPhase = 'idle' | 'starting' | 'ready' | 'stopping' | 'stopped';
@@ -162,6 +164,7 @@ export class NodeServerAdapter {
 			appConfig: this.appConfig,
 			runtime: this.runtime,
 			watch: this.options.watch,
+			cacheStore: options.cacheStore,
 			runInRequestBuildScope: this.options.watch
 				? (operation) => requireBuildRuntime(this.appConfig).buildQueue.withRequestScope(operation)
 				: undefined,
@@ -190,7 +193,7 @@ export class NodeServerAdapter {
 	 *    preview (`none`) and production start from a complete output leave it untouched.
 	 * 3. **Processors** are set up after the public dir is in place so they can
 	 *    safely reference output-relative paths. Serve-only preview skips both; production
-	 *    start from a complete output restores them from the emitted server-modules map.
+	 *    start from a complete output sets none up: their outputs are in the server graph and the asset ledger.
 	 *    An export (`build`, `preview`) empties the configured output directory first. Integrations
 	 *    activate at the runtime boundary that uses them.
 	 * 4. **Router** is initialised last because it may depend on files written by
@@ -222,8 +225,7 @@ export class NodeServerAdapter {
 	 * True for production `ecopages start`, which serves only what `ecopages build` wrote.
 	 *
 	 * @remarks
-	 * Such a start checks that `dist/` is complete, restores Processors from the emitted
-	 * server-modules map instead of calling `setup()`, restores and seals the asset ledger before any
+	 * Such a start checks that `dist/` is complete, sets no Processor up, restores and seals the asset ledger before any
 	 * Integration processes a dependency, and leaves `dist/` untouched: the build already copied the
 	 * public directory and processed every asset, and the deploy may hold no sources. Any other start
 	 * restores no ledger, so a source edited after the build is never served from stale outputs.
@@ -244,11 +246,9 @@ export class NodeServerAdapter {
 				assertProductionDistComplete(this.appConfig.rootDir, this.appConfig.distDir);
 				requireProductionServerModules(this.appConfig);
 				await restoreProductionBrowserBuild(this.appConfig, { seal: true });
+			} else {
+				await setupAppRuntimePlugins({ appConfig: this.appConfig });
 			}
-			await setupAppRuntimePlugins({
-				appConfig: this.appConfig,
-				skipProcessorSetup: fromCompleteDist,
-			});
 		}
 		await this.requestPipeline.initializeRouteHandling({
 			staticRoutes: this.staticRoutes,

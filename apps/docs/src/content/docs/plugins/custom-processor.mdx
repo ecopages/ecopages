@@ -67,7 +67,7 @@ Shipped processors such as PostCSS and Image expose a factory function (`postcss
 Core owns the ordering. Processors participate in these phases:
 
 1. **`plugins(app)`** — read once during config finalization to seal the app build manifest. It is the only hook that runs then, so it must not do I/O.
-2. **`setup()`** — runs after the manifest is sealed when preparing a development, build, preview, or type-generation runtime. Generate files, load configuration and warm caches here. Production `ecopages start` restores emitted Processor state instead of calling `setup()`.
+2. **`setup()`** — runs after the manifest is sealed when preparing a development, build, preview, or type-generation runtime. Generate files, load configuration and warm caches here. Production `ecopages start` sets no Processor up.
 3. **`transformStylesheet(css, file)`** — optional; transforms each stylesheet the processor's `stylesheet` capability matches: a `.css` file, or a file with an extension the capability declares. It returns `{ css, dependencies, exports }`, where `dependencies` lists the absolute paths of the other files the transform read, such as the partials an `@import` inlined; core keeps the stylesheets among them. Take them from the transform itself (PostCSS `dependency` messages, Lightning CSS `dependencies`): core rebuilds the stylesheet, and every module and Page that uses it, when one changes. An app can register only one processor with a `stylesheet` capability. `exports` is for CSS Modules: a processor whose `stylesheet` capability sets `cssModules: true` returns, for every `*.module.css` file, the scoped `css` and a class map from each local class name to its scoped name followed by the names it composes, separated by spaces. Derive the scoped names from the path relative to `rootDir`, so a build gives the same names in any folder. For a CSS Module that an installed package ships, hash the path `toPackageScopeFile(file, rootDir)` from `@ecopages/core/processor` returns instead (it returns `undefined` for an app file), which names the package and the path inside it, and run no app processing on it. Without `cssModules: true`, importing a CSS Module fails the build. A processor without it takes no part in stylesheet processing. In development core prewarms, caches, writes and refreshes the stylesheets; the processor only transforms.
 4. **`invalidateStylesheets(files)`** — optional; in development, receives the changed paths of a batch that are not stylesheets and returns the stylesheets they make stale, or `'all'`. Use it when the output depends on content, as Tailwind's does on the class names it scans, and reset any cached state there.
 5. **Watch batches** — in development, `watch.onChanges({ created, changed, deleted, bridge })` receives matching absolute paths grouped once per debounce window. `extensions` select notifications; `capabilities` define asset ownership.
@@ -75,9 +75,11 @@ Core owns the ordering. Processors participate in these phases:
 
 ## Production Runtime
 
-`ecopages build` emits the server modules a Processor lists with `listProductionServerModuleEntries()`. Production `ecopages start` imports those emitted modules and calls `restoreProductionRuntime()` to restore in-memory state. It does not call `setup()` or scan the source tree. A Processor that needs generated data at runtime must emit the required modules during the build and restore its state from them.
+A Processor is build-only: production `ecopages start` neither calls `setup()` nor creates the Processor's state, and scans no source. Data a Page needs at runtime must reach the server graph as a module the Page imports, as the image map reaches Pages through the `ecopages:images` virtual module, or the asset ledger, as processed stylesheets do. Never read a Processor's in-memory state from a Page.
 
-`listProductionServerModuleEntries()` should return the generated source paths after `setup()` has created them. Core emits those entries and records their root-relative source paths in `dist/server/server-modules.json`. Inside `restoreProductionRuntime()`, map the source path to its emitted module and load that output; the source tree may not be deployed.
+`ecopages build` emits the server modules a Processor lists with `listProductionServerModuleEntries()`. It should return the generated source paths after `setup()` has created them. Core emits those entries and records their root-relative source paths in `dist/server/server-modules.json`.
+
+A build worker, the Lit static-render worker, calls `restoreBuildOutputs()` instead of `setup()`, since the main thread already ran `setup()`. Map the source path to its emitted module and load that output there; do not scan sources or write to the work directory.
 
 ```typescript
 import path from 'node:path';
@@ -112,7 +114,7 @@ class GeneratedDataProcessor extends Processor {
 		return [this.generatedModulePath()];
 	}
 
-	override async restoreProductionRuntime(): Promise<void> {
+	override async restoreBuildOutputs(): Promise<void> {
 		const context = this.context;
 		if (!context) throw new Error('Processor context is not set');
 
@@ -130,7 +132,7 @@ class GeneratedDataProcessor extends Processor {
 export const generatedDataProcessor = new GeneratedDataProcessor({ name: 'generated-data' });
 ```
 
-Keep source generation in `setup()` or in a build-plugin callback. `restoreProductionRuntime()` must restore from the emitted server modules without reading project sources or writing to the work directory. `ecopages types` runs Processor `setup()` to generate virtual-module declarations; it does not run the app entry file.
+Keep source generation in `setup()` or in a build-plugin callback. `restoreBuildOutputs()` must restore from the emitted server modules without reading project sources or writing to the work directory. `ecopages types` runs Processor `setup()` to generate virtual-module declarations; it does not run the app entry file.
 
 ## Asset Capabilities
 

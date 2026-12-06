@@ -4,7 +4,7 @@ import { HttpError } from '@ecopages/core/errors';
 import { fileSystem } from '@ecopages/file-system';
 import { ImageProcessor } from '@ecopages/image-processor';
 import { requireSession } from '@/lib/require-session.server';
-import { imageProcessorConfig } from '../../../eco.config';
+import { imageProcessorConfig } from '@/lib/image-processor-config';
 
 const imageProcessor = new ImageProcessor(imageProcessorConfig, {
 	readCache: async () => null,

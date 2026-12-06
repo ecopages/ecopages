@@ -298,6 +298,7 @@ export async function buildServerGraph(
 							serverGraph: {
 								entryPath: path.resolve(serverEntry.entryPath),
 								appRoot: appConfig.rootDir,
+								configModule: namedEntries['eco.config'],
 								integrations: serverGraphIntegrations(appConfig),
 								entryGraph,
 								routeEntries,

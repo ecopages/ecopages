@@ -88,7 +88,7 @@ The contract is the boundary between Integrations and bundler backends, so plugi
 
 Core calls `plugins(app)` exactly once per app, from `sealAppBuildManifest()` during config finalization (`finalizeEcoPagesConfig()` attaches the build runtime, which seals the manifest). It is the only plugin method finalization calls, so it must be a pure read: no I/O, no generation. State a plugin needs is created in `setup()` or lazily in the plugin's own callbacks. The content and image Processors do the latter: their plugins close over an `ensure...()` callback that prepares state on first use, because a build can run before `setup()` has.
 
-The manifest is sealed before any Processor `setup()` runs, and a server started from a complete `dist/` calls `restoreProductionRuntime()` instead of `setup()`, so declaring plugins cannot depend on lifecycle state.
+The manifest is sealed before any Processor `setup()` runs, a build worker (the Lit static-render worker) calls `restoreBuildOutputs()` instead of `setup()`, and a server started from a complete `dist/` sets no Processor up, so declaring plugins cannot depend on lifecycle state.
 
 Real contributors:
 

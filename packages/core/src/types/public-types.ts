@@ -87,7 +87,7 @@ export type {
 	WebSocketPathParams,
 } from './contracts.ts';
 export type { ViewReference } from './view-reference.ts';
-export type { CacheConfig, CacheStrategy } from './cache-types.ts';
+export type { CacheConfig, CacheEntry, CacheStats, CacheStore, CacheStrategy } from './cache-types.ts';
 export type {
 	CallableComponentOf,
 	ChildrenOf,

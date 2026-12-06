@@ -62,11 +62,13 @@ vi.mock('./dev-start-error-server.js', () => ({
 	serveDevStartError: vi.fn(async () => ({ origin: 'http://127.0.0.1:4100', close: vi.fn(async () => {}) })),
 }));
 
+const { loggedErrors } = vi.hoisted(() => ({ loggedErrors: [] as unknown[] }));
+
 vi.mock('@ecopages/logger', () => ({
 	Logger: class {
 		info = vi.fn();
 		warn = vi.fn();
-		error = vi.fn();
+		error = vi.fn((message: unknown) => loggedErrors.push(message));
 		debug = vi.fn();
 	},
 }));
@@ -1002,6 +1004,26 @@ describe('CLI Commands', () => {
 		expect(entry).toMatch(/core\/src\/config\/write-types\.ts$/);
 		expect(options).toMatchObject({ nodeEnv: 'production', entryFile: entry, configFile: 'eco.staging.ts' });
 		expect(launchMode).toBe('types');
+	});
+
+	it.each([
+		['--config', 'site.config.ts'],
+		['-c', 'site.config.ts'],
+	])('refuses %s for start before launching, naming the config the build used', async (...flag) => {
+		const exitSpy = mockProcessExit();
+		const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+		loggedErrors.length = 0;
+
+		await expect(runCli(['start', ...flag])).rejects.toThrow('process.exit:1');
+		expect(launchPlan.createLaunchPlan).not.toHaveBeenCalled();
+		expect(String(loggedErrors.at(-1))).toContain('dist/server/eco.config.mjs');
+		expect(String(loggedErrors.at(-1))).toContain('ecopages build');
+
+		await runCli(['start', '--help']);
+		expect(String(log.mock.calls.at(-1)?.[0])).not.toContain('--config');
+
+		log.mockRestore();
+		exitSpy.mockRestore();
 	});
 
 	it.each(['build', 'preview', 'start'])('rejects --force for %s as an unknown option', async (command) => {

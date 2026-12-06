@@ -1,5 +1,4 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { once } from 'node:events';
 import { createServer, type AddressInfo } from 'node:net';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -285,22 +284,22 @@ describe('ecopages start with an explicit config', () => {
 	}
 
 	it.each(runtimes)(
-		'fails, naming both files, when --config names another file than the build used, on %s',
+		'runs the config the build used, whatever ECOPAGES_CONFIG_FILE names, on %s',
 		{ timeout: 200_000 },
 		async (runtime) => {
 			const appDir = createSiteConfigApp();
 			appDirs.push(appDir);
-			writeFileSync(
-				path.join(appDir, 'other.config.ts'),
-				readFileSync(path.join(appDir, 'site.config.ts'), 'utf8'),
-			);
+			writeFileSync(path.join(appDir, 'other.config.ts'), "throw new Error('other.config.ts was loaded');\n");
 			expect(build(appDir, runtime, ['--config', 'site.config.ts']).status).toBe(0);
 
-			const { server, output } = start(appDir, runtime, await reservePort(), ['--config', 'other.config.ts']);
-			const [code] = (await once(server, 'exit')) as [number | null];
+			const port = await reservePort();
+			const { server, output } = start(appDir, runtime, port, [], {
+				ECOPAGES_CONFIG_FILE: 'other.config.ts',
+			});
+			const response = await waitFor(`http://127.0.0.1:${port}/explicit`, server, output);
 
-			expect(code, output()).not.toBe(0);
-			expect(output()).toMatch(/other\.config\.ts.*site\.config\.ts/su);
+			expect(response.status, `${output()}\n${await response.text()}`).toBe(200);
+			expect(output()).not.toContain('other.config.ts was loaded');
 		},
 	);
 

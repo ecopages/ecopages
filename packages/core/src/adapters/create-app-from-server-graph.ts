@@ -21,6 +21,7 @@ import {
 import { isEcopagesEnvEnabled } from '../env.ts';
 import { path } from '@ecopages/file-system/path';
 import { createNodeApp, type EcopagesApp } from './node/create-app.ts';
+import type { CacheStore } from '../types/cache-types.ts';
 
 type EcopagesAppConfigSource =
 	| {
@@ -44,6 +45,14 @@ export type EcopagesAppOptions = EcopagesAppConfigSource & {
 	 * Listen options for the Node HTTP host. Only `port` and `hostname` are read.
 	 */
 	serverOptions?: Record<string, unknown>;
+	/**
+	 * Runtime objects of the page cache. Its settings (`defaultStrategy`, `enabled`, `maxEntries`) stay in the config.
+	 *
+	 * @remarks
+	 * `store` replaces the built-in memory store, for example with one backed by Redis. It is an object the app
+	 * creates when it starts, so it is passed here, in `app.ts`, and not in the config, which the build reads.
+	 */
+	cache?: { store?: CacheStore };
 };
 
 /**
@@ -108,6 +117,7 @@ export async function createAppFromServerGraph(
 		cliArgs,
 		serverBundleDir: ownGraph.dir,
 		host: prepared?.host,
+		cacheStore: options.cache?.store,
 	});
 	if (prepared) takePreparedServerGraphApp(ownGraph.dir);
 	return app;

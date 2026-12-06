@@ -106,7 +106,7 @@ flowchart LR
 
 ## What start restores
 
-`ecopages start` does not load `eco.config.ts`. `createLaunchPlan()` finds the one directory with `server/manifest.json` (or the `--dist-dir` given), points the process at the emitted config the deploy manifest names, and runs the server entry the manifest names, `dist/server/app.mjs`. That loader records its directory, which marks the start as one from a complete `dist/`. The CLI process imports only `@ecopages/core/cli` to plan the launch, so it does not load the bundler before it spawns the app ([CLI](/dev/cli) covers the launch of every command).
+`ecopages start` does not load `eco.config.ts`. `createLaunchPlan()` finds the one directory with `server/manifest.json` (or the `--dist-dir` given), checks the emitted config the deploy manifest names against its recorded hash, and runs the server entry the manifest names, `dist/server/app.mjs`. It sets no config for the app: the graph finds its own beside it, and `--config` and `ECOPAGES_CONFIG_FILE` do not apply to a start. That loader records its directory, which marks the start as one from a complete `dist/`. The CLI process imports only `@ecopages/core/cli` to plan the launch, so it does not load the bundler before it spawns the app ([CLI](/dev/cli) covers the launch of every command).
 
 `createLaunchPlan()` also checks the platform of a standalone build's native packages before it spawns anything, since a package that loads its addon as it is imported would fail first with its own error, and runs Bun with `--no-install`, so a package missing from `dist/` fails instead of being installed from the registry at another version. A direct `node dist/server/app.mjs` is a production run too: the graph sets `NODE_ENV` before any of its modules runs ([Build pipeline](/dev/build-pipeline#the-graph-in-place)), and under the CLI `createApp()` sets it for any mode but `dev` (`setRuntimeModeForCliCommand`).
 
@@ -123,7 +123,6 @@ sequenceDiagram
     A->>D: load server-modules.json
     A->>D: restore processed-assets.json
     A->>A: seal ledger
-    A->>A: Processors restore from the map
     R->>A: GET /page
     A->>D: import emitted Page module
     A->>A: resolve Dependencies from ledger
@@ -135,7 +134,8 @@ sequenceDiagram
 1. Calls `assertProductionDistComplete()`: one build id across the manifests, the server entry, emitted config, route list, every listed server module and every ledger output must exist. For a standalone build it first checks that every native package it copied was built for this platform, architecture and libc (`assertStandalonePlatform()`), naming the package and both platforms, and reads the running platform only when one is native, since on Linux that reads a process report for the libc, and then that every copied package is in `dist/server/node_modules/`, by existence only. It reads no source. Every listed path must lie in `dist/`, checked by path before any listed file is touched, and a file of `dist/` is followed through links only while they stay in it, so a listed file outside, or a link to a sibling file, fails without that file being read. A link target, relative or absolute, is followed one segment at a time as the system resolves it, so a `..` after a linked folder climbs from where that link leads. The `dist` folder itself may be a link.
 2. Loads the server-modules map with `requireProductionServerModules()`.
 3. Restores the ledger with `restoreProductionBrowserBuild(appConfig, { seal: true })`. Every Integration activates after this, in `completeInitialization()` or on a request, and each activation resolves the Integration's global scripts through the restored ledger right after its `setup()`.
-4. Runs `setupAppRuntimePlugins` with `skipProcessorSetup`, so each Processor calls `restoreProductionRuntime()` instead of `setup()`. Why: the deploy may hold no sources to scan, and the build already produced everything a Processor generates.
+
+It sets no Processor up: it calls neither `setup()` nor `restoreBuildOutputs()`. Why: the deploy may hold no sources to scan, and what a Page needs from a Processor is already in `dist/`, as a module of the server graph (the `ecopages:images` map, compiled content collections) or as a ledger output (stylesheets). Only a build worker, the Lit static-render worker, calls `restoreBuildOutputs()` (`setupAppRuntimePlugins()` in that thread), after the main thread ran `setup()`.
 
 It does not copy the public directory or touch `dist/`, because the build already did. The route registry loads its routes from `routes.json` instead of scanning the pages directory.
 
@@ -177,7 +177,7 @@ Only a start from a complete `dist/` restores and seals the ledger. Any other st
 
 ## Desktop host
 
-The Electrobun starter copies `dist/` alone into the application resources, since a standalone build holds the packages its server imports. Its Bun main process changes to the web app root, points `ECOPAGES_CONFIG_FILE` at the emitted config, and awaits the same `dist/server/app.mjs` loader before opening a window on the loopback origin. The Route Registry and the processed-asset ledger keep their usual startup and request-time behavior. The window and server share the main process lifetime. The SQLite database lives under Electrobun's user-data directory so app updates can replace the resources.
+The Electrobun starter copies `dist/` alone into the application resources, since a standalone build holds the packages its server imports. Its Bun main process changes to the web app root and awaits the same `dist/server/app.mjs` loader before opening a window on the loopback origin. The Route Registry and the processed-asset ledger keep their usual startup and request-time behavior. The window and server share the main process lifetime. The SQLite database lives under Electrobun's user-data directory so app updates can replace the resources.
 
 The starter uses Electrobun's draggable-region preload. macOS uses inset native window buttons to retain AppKit's minimize behavior. On Windows and Linux the app header draws the buttons, and the desktop host handles the three window commands from that webview. The window limits navigation to its loopback origin, and the server config applies a same-origin content policy. Run in a browser with `pnpm dev`, the same app sends no content policy, draws no window buttons, and opens GitHub sign-in in a second tab.
 

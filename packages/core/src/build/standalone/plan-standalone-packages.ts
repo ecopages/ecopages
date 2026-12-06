@@ -47,6 +47,8 @@ const ROOT_PREFIX = '\0eco-standalone-root:';
 const LOADABLE_MODULE = /\.(?:[cm]?[jt]s|[jt]sx|json)$/u;
 /** A literal `import.meta.resolve()` or `require.resolve()`, which names a file the module reads without importing it. */
 export const RESOLVE_CALL = /\b(?:import\.meta|require)\.resolve\(\s*(['"])([^'"\n]+)\1/gu;
+/** A `createRequire`, or an `import()` or `require()` of anything but a string literal: a load by a computed name. */
+const COMPUTED_LOAD = /\bcreateRequire\b|\b(?:import|require)\s*\(\s*(?!(['"])[^'"\n]*\1\s*[,)])/u;
 
 /**
  * Chooses the packages a standalone build copies into the server graph's `node_modules`, and where each goes.
@@ -56,9 +58,12 @@ export const RESOLVE_CALL = /\b(?:import\.meta|require)\.resolve\(\s*(['"])([^'"
  * Rolldown scan with nothing external but built-ins, so every literal `import`, `import()` and `require()` of every
  * reached module counts, in TypeScript packages too. So does the module a literal `import.meta.resolve()` or
  * `require.resolve()` names, which a package imports by the URL it resolves, with what it imports in turn. Each reached
- * package then brings the installed packages it may load by a computed name ({@link loadedByComputedName}), with
- * their manifest dependencies, and each package of `include` brings its manifest dependencies, the graph's own imports
- * included. A package is identified by name and version, so two folders of one version, such as two pnpm peer
+ * package whose code loads by a computed name then brings the installed packages it may load that way
+ * ({@link loadedByComputedName}) and does not import literally, with their manifest dependencies, and each package of
+ * `include` brings its manifest dependencies, the graph's own imports included. A package the scan reached none of the
+ * code of, such as a manifest dependency, is assumed to load by a computed name. So a peer a package only declares,
+ * such as a `typescript` peer for its types, or one it imports literally, whose reached modules the scan already
+ * walked, adds nothing. A package is identified by name and version, so two folders of one version, such as two pnpm peer
  * variants, are one package. It is placed under the name its importer loads it by, so an npm alias such as
  * `"string-width-cjs": "npm:string-width@^4"` keeps its alias.
  *
@@ -80,9 +85,16 @@ export async function planStandalonePackages(options: PlanStandalonePackagesOpti
 	};
 	const rootPackages = new Map<string, Map<string, InstalledPackage>>();
 	const unresolved: StandaloneRoot[] = [];
+	const loadsByComputedName = new Map<string, boolean>();
 	if (options.roots.length > 0) {
 		for (const conditionNames of options.conditionSets) {
-			await scanRoots(options.roots, conditionNames, packages, { rootPackages, unresolved }, addDependency);
+			await scanRoots(
+				options.roots,
+				conditionNames,
+				packages,
+				{ rootPackages, unresolved, loadsByComputedName },
+				addDependency,
+			);
 		}
 	}
 	const roots = selectRootPackages(rootPackages, unresolved);
@@ -94,7 +106,12 @@ export async function planStandalonePackages(options: PlanStandalonePackagesOpti
 		if (walked === true || walked === manifestClosure) return;
 		reached.set(identity(pkg), manifestClosure);
 		const manifest = readManifest(pkg.dir);
-		for (const name of loadedByComputedName(manifest)) {
+		const imported = new Set([...(dependencies.get(identity(pkg))?.values() ?? [])].map(({ name }) => name));
+		const computed =
+			loadsByComputedName.get(identity(pkg)) === false
+				? []
+				: loadedByComputedName(manifest).filter((name) => !imported.has(name));
+		for (const name of computed) {
 			const installed = findInstalledPackage(name, pkg.dir, packages);
 			if (installed) {
 				addDependency(pkg, name, installed);
@@ -155,7 +172,12 @@ async function scanRoots(
 	roots: readonly StandaloneRoot[],
 	conditionNames: readonly string[],
 	packages: PackageIndex,
-	found: { rootPackages: Map<string, Map<string, InstalledPackage>>; unresolved: StandaloneRoot[] },
+	found: {
+		rootPackages: Map<string, Map<string, InstalledPackage>>;
+		unresolved: StandaloneRoot[];
+		/** Whether any module of a package the scan reached loads by a computed name, by identity. */
+		loadsByComputedName: Map<string, boolean>;
+	},
 	addDependency: (from: InstalledPackage, name: string, to: InstalledPackage) => void,
 ): Promise<void> {
 	const { scan } = await import('rolldown/experimental');
@@ -198,6 +220,13 @@ async function scanRoots(
 		},
 		async transform(code, id) {
 			const importer = fromRolldownModuleId(id);
+			if (path.isAbsolute(importer)) {
+				const owner = identity(packages.of(importer));
+				found.loadsByComputedName.set(
+					owner,
+					found.loadsByComputedName.get(owner) === true || COMPUTED_LOAD.test(code),
+				);
+			}
 			for (const [, , specifier] of code.matchAll(RESOLVE_CALL)) {
 				if (specifier!.startsWith('.') || isNodeBuiltinSpecifier(specifier!)) continue;
 				const resolved = await this.resolve(specifier!, id, { skipSelf: true });

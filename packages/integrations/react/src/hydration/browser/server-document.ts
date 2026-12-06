@@ -26,12 +26,11 @@ import {
 	activateScriptsInOrder,
 	DEV_PAGE_REFETCH_HEADER,
 	getEcoNavigationRuntime,
-	getHmrUpdateBatch,
 	invalidateNavigationHtml,
 	parseNavigationDocument,
 	prepareNavigationHead,
-	reportBuildError,
 } from '@ecopages/core/client';
+import { getHmrUpdateBatch, reportBuildError } from '@ecopages/core/dev-client';
 import { getPageState, setPageState } from './page-runtime.ts';
 
 /**

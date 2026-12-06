@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { getEcoNavigationRuntime, getRegisteredRerunScript, readHydrationDuration } from '@ecopages/core/client';
-import { getActivePageModule } from '../../../../core/src/hmr/client/hmr-session.ts';
+import { getEcoNavigationRuntime, getRegisteredRerunScript } from '@ecopages/core/client';
+import { readHydrationDuration } from '@ecopages/core/dev-client';
+import { getActivePageModule } from '../../../../core/src/client/active-page-module.ts';
 import { resetEcoNavigationRuntime } from '../../../../core/src/router/client/navigation-coordinator.ts';
 import { getHmrUpdateBatch, recordHmrUpdateBatch } from '../../../../core/src/hmr/client/hmr-update-batch.ts';
 import {

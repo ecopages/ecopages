@@ -16,4 +16,37 @@ For custom Integrations:
 - `defineIntegration()` takes `{ module, createServeIntegration, jsxImportSource }`, where `module` names the serve entry, instead of `{ name, extensions, renderer }`. An `IntegrationPlugin` subclass passes `{ serve: { module, options }, serveIntegration }` to its constructor, and drops its `renderer` field, its `acceptsParams` field and any `createRenderer()` override.
 - The Kita.js, Lit, MDX and Ecopages JSX Integrations no longer accept a `jsxImportSource` option.
 
+Before, one entry held the renderer and the build Integration:
+
+```ts
+// src/my.plugin.ts
+import { defineIntegration } from '@ecopages/core/integration';
+
+export const myPlugin = defineIntegration({ name: 'my', extensions: ['.my.tsx'], renderer: MyRenderer });
+```
+
+After, `./serve` holds the renderer, and the main entry names it:
+
+```ts
+// src/serve.ts, exported as "./serve"
+import { defineServeIntegration, type ServeIntegration } from '@ecopages/core/integration';
+
+export function createServeIntegration(options: { extensions?: string[] } = {}): ServeIntegration {
+	return defineServeIntegration({
+		name: 'my',
+		extensions: options.extensions ?? ['.my.tsx'],
+		renderer: (base) => new MyRenderer(base),
+		bundlesPageDependencies: false,
+		acceptsParams: true,
+		integrationDependencies: [],
+	});
+}
+
+// src/my.plugin.ts, the main entry
+import { defineIntegration } from '@ecopages/core/integration/build';
+import { createServeIntegration } from './serve.ts';
+
+export const myPlugin = defineIntegration({ module: '@acme/my-integration/serve', createServeIntegration });
+```
+
 See the upgrade guide for the Kita.js Integration as a worked example.

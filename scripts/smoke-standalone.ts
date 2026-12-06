@@ -1,5 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,11 +16,19 @@ import path from 'node:path';
  * listens on as `ECOPAGES_BASE_URL`, which is replaced in every body before the comparison. `--except <path>` leaves
  * out a Page that reads the source tree when it renders, which a deploy of `dist/` alone does not have.
  *
- * Usage: `node --experimental-strip-types scripts/smoke-standalone.ts <project> [--except <path>]... [path]...`.
+ * `--pure-js-under-mb <n>` also asserts that `dist/` is pure JavaScript and small: `dist/server/node_modules` holds no
+ * `.node` file and no package of `packages/core/src/build/build-only-packages.json`, and `dist/` is under `n` MB (of 1024 * 1024
+ * bytes). `--dist-only` stops after that check, for an app whose Pages differ between two renders.
+ *
+ * Usage: `node --experimental-strip-types scripts/smoke-standalone.ts <project> [--pure-js-under-mb <n>]
+ * [--dist-only] [--except <path>]... [path]...`.
  */
 const [projectArg = '.', ...pathArgs] = process.argv.slice(2);
+const valueFlags = new Set(['--except', '--pure-js-under-mb']);
 const excepted = new Set(pathArgs.filter((_arg, index) => pathArgs[index - 1] === '--except'));
-const extraPaths = pathArgs.filter((arg, index) => arg !== '--except' && pathArgs[index - 1] !== '--except');
+const pureJsUnderMb = pathArgs.find((_arg, index) => pathArgs[index - 1] === '--pure-js-under-mb');
+const distOnly = pathArgs.includes('--dist-only');
+const extraPaths = pathArgs.filter((arg, index) => !arg.startsWith('--') && !valueFlags.has(pathArgs[index - 1] ?? ''));
 const projectDir = path.resolve(projectArg);
 const readyTimeoutMs = 120_000;
 const shell = process.platform === 'win32';
@@ -99,6 +107,30 @@ async function serve(
 	}
 }
 
+/** Every `.node` file and every folder of a package of `packages/core/src/build/build-only-packages.json` under `nodeModulesDir`. */
+function buildOnlyFiles(nodeModulesDir: string): string[] {
+	const forbidden: string[] = JSON.parse(
+		readFileSync(new URL('../packages/core/src/build/build-only-packages.json', import.meta.url), 'utf8'),
+	);
+	return readdirSync(nodeModulesDir, { recursive: true, encoding: 'utf8' })
+		.map((file) => `node_modules/${file.split(path.sep).join('/')}`)
+		.filter((file) => {
+			const packageName = /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)$/u.exec(file)?.[1];
+			return (
+				file.endsWith('.node') ||
+				(packageName !== undefined && forbidden.some((pattern) => path.posix.matchesGlob(packageName, pattern)))
+			);
+		})
+		.sort();
+}
+
+/** The bytes of every file under `dir`. */
+function sizeOf(dir: string): number {
+	return readdirSync(dir, { recursive: true, encoding: 'utf8' })
+		.map((file) => statSync(path.join(dir, file)))
+		.reduce((total, stats) => total + (stats.isFile() ? stats.size : 0), 0);
+}
+
 /** The folders from `dir` up to the root of the file system that hold a `node_modules` folder. */
 function nodeModulesAbove(dir: string): string[] {
 	const found: string[] = [];
@@ -113,6 +145,21 @@ if (build.status !== 0) throw new Error(`ecopages build exited with ${build.stat
 const distDir = path.join(projectDir, 'dist');
 if (!existsSync(path.join(distDir, 'server', 'node_modules'))) {
 	throw new Error(`${distDir}/server/node_modules is missing: the build was not standalone.`);
+}
+const distFailures: string[] = [];
+if (pureJsUnderMb !== undefined) {
+	const distMb = sizeOf(distDir) / 1024 / 1024;
+	console.log(`dist/ is ${distMb.toFixed(1)} MB`);
+	if (distMb >= Number(pureJsUnderMb))
+		distFailures.push(`dist/ is ${distMb.toFixed(1)} MB, not under ${pureJsUnderMb} MB.`);
+	for (const file of buildOnlyFiles(path.join(distDir, 'server', 'node_modules'))) {
+		distFailures.push(`dist/server/${file} is build-only: a standalone dist/ is pure JavaScript.`);
+	}
+}
+if (distOnly) {
+	if (distFailures.length > 0) throw new Error(distFailures.join('\n'));
+	console.log(`PASS dist/ is pure JavaScript under ${pureJsUnderMb} MB`);
+	process.exit(0);
 }
 const unknownPath = '/__smoke-standalone-unknown__';
 const exported = exportedPages(path.join(distDir, 'client')).filter((pathname) => !excepted.has(pathname));
@@ -179,6 +226,7 @@ try {
 			failures.push(`${run.label} did not answer 404 for an unknown path`);
 		console.log(`${failures.length === 0 ? 'PASS' : 'CHECK'} ${run.label}: ${paths.length} paths`);
 	}
+	failures.push(...distFailures);
 	if (failures.length > 0) throw new Error(failures.join('\n'));
 	console.log(`PASS dist/ alone serves ${paths.length} paths as ecopages start does, on Node and Bun`);
 } catch (error) {

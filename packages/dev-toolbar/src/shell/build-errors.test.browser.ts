@@ -1,7 +1,7 @@
 import { beforeAll, afterAll, afterEach, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import type {} from '@ecopages/core/declarations';
-import { subscribeToBuildErrors, type BuildErrorSnapshot } from '@ecopages/core/client';
+import { subscribeToBuildErrors, type BuildErrorSnapshot } from '@ecopages/core/dev-client';
 import { EcoDevToolbar } from './eco-dev-toolbar.tsx';
 import { ensureDevToolbarStyles } from './ensure-dev-toolbar-styles.ts';
 

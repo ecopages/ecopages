@@ -55,14 +55,8 @@ beforeAll(async () => {
 	const navigation = writeScript(
 		'navigation.script.ts',
 		`
-		import {
-			getEcoNavigationRuntime,
-			getRegisteredRerunScript,
-			getHmrUpdateBatch,
-			isHmrConnected,
-			registerHmrHandler,
-			subscribeToBuildErrors,
-		} from '@ecopages/core/client';
+		import { getEcoNavigationRuntime, getRegisteredRerunScript } from '@ecopages/core/client';
+		import { getHmrUpdateBatch, isHmrConnected, registerHmrHandler, subscribeToBuildErrors } from '@ecopages/core/dev-client';
 		console.log(
 			getEcoNavigationRuntime(),
 			getRegisteredRerunScript('fixture'),
@@ -235,6 +229,7 @@ test('the scan of browser sources finds the modules that hold state', () => {
 	expect(found).toEqual(
 		expect.arrayContaining([
 			'packages/browser-router/src/client/active-router.ts',
+			'packages/core/src/client/active-page-module.ts',
 			'packages/core/src/client/global-injector-runtime.ts',
 			'packages/core/src/client/navigation-scripts/registry.ts',
 			'packages/core/src/hmr/client/build-error-registry.ts',

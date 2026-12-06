@@ -1,9 +1,5 @@
-import {
-	ECO_NAVIGATION_LIFECYCLE_EVENTS,
-	ECO_PERSIST_ATTRIBUTE,
-	getEcoNavigationRuntime,
-	readHydrationDuration,
-} from '@ecopages/core/client';
+import { ECO_NAVIGATION_LIFECYCLE_EVENTS, ECO_PERSIST_ATTRIBUTE, getEcoNavigationRuntime } from '@ecopages/core/client';
+import { readHydrationDuration } from '@ecopages/core/dev-client';
 import { DEV_TOOLBAR_NAV_TELEMETRY_PERSIST_KEY } from './constants.ts';
 import { subscribeToNavigationEvents } from './navigation-events.ts';
 

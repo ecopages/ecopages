@@ -1,5 +1,5 @@
 /**
- * Browser-local mirror of `@ecopages/core/client`.
+ * Browser-local mirror of `@ecopages/core/dev-client`.
  *
  * @remarks `manifest-contract.test.ts` checks the mirror against core's contract.
  */

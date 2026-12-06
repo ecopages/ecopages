@@ -23,8 +23,8 @@ const coreEntryBySubpath: Record<string, string> = {
 	'client/view-transitions': 'client',
 	'config/app-runtime': 'integration',
 	constants: 'build',
-	'dev-toolbar/define-dev-tool': 'client',
-	'dev-toolbar/dev-toolbar-manifest-contract': 'client',
+	'dev-toolbar/define-dev-tool': 'dev-client',
+	'dev-toolbar/dev-toolbar-manifest-contract': 'dev-client',
 	'dev/development-restart': 'build',
 	'dev/transform-server': 'integration',
 	'diagnostics/request-pipeline-metrics': 'build',
@@ -65,7 +65,7 @@ const coreEntryBySubpath: Record<string, string> = {
 /** Core subpaths that no longer exist, with what replaces them; an import of one is reported, never rewritten. */
 const removedCoreSubpaths: Record<string, string> = {
 	'dev-toolbar/build-error-contract':
-		'the build error window events are removed; subscribe with subscribeToBuildErrors() from @ecopages/core/client',
+		'the build error window events are removed; subscribe with subscribeToBuildErrors() from @ecopages/core/dev-client',
 };
 
 function removedSubpathAdvice(specifier: string): string | undefined {

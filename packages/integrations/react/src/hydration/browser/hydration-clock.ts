@@ -1,4 +1,5 @@
-import { IS_PRODUCTION_BUILD, reportHydrationDuration } from '@ecopages/core/client';
+import { IS_PRODUCTION_BUILD } from '@ecopages/core/client';
+import { reportHydrationDuration } from '@ecopages/core/dev-client';
 
 let hydrationStartedAt: number | undefined;
 

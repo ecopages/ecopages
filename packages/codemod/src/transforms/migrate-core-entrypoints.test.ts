@@ -60,7 +60,7 @@ describe('migrate-core-entrypoints', () => {
 
 		expect(runTransform(source)).toBe(
 			[
-				"import { defineDevTool } from '@ecopages/core/client';",
+				"import { defineDevTool } from '@ecopages/core/dev-client';",
 				"import { resolveLayoutEntryProps } from '@ecopages/core/integration';",
 			].join('\n'),
 		);
@@ -95,8 +95,8 @@ describe('migrate-core-entrypoints', () => {
 			[
 				"const scroll = await import('@ecopages/core/client/scroll');",
 				"const scripts = require('@ecopages/core/client/navigation-scripts');",
-				"const contract = import.meta.resolve('@ecopages/core/client');",
-				"const tool = require.resolve('@ecopages/core/client');",
+				"const contract = import.meta.resolve('@ecopages/core/dev-client');",
+				"const tool = require.resolve('@ecopages/core/dev-client');",
 			].join('\n'),
 		);
 		expect(warning).toHaveBeenCalledWith(expect.stringContaining('dynamic module access cannot be verified'));

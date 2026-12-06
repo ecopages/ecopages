@@ -1,6 +1,7 @@
 /** @jsxImportSource @ecopages/jsx */
 import '@ecopages/radiant/client/install-hydrator';
-import { ECO_NAVIGATION_LIFECYCLE_EVENTS, ECO_PERSIST_ATTRIBUTE, subscribeToBuildErrors } from '@ecopages/core/client';
+import { ECO_NAVIGATION_LIFECYCLE_EVENTS, ECO_PERSIST_ATTRIBUTE } from '@ecopages/core/client';
+import { subscribeToBuildErrors } from '@ecopages/core/dev-client';
 import { RadiantElement } from '@ecopages/radiant';
 import { customElement } from '@ecopages/radiant/decorators/custom-element';
 import { state } from '@ecopages/radiant/decorators/state';
@@ -11,7 +12,7 @@ import '../apps/navigation-panel.tsx';
 import '../apps/settings-panel.tsx';
 import type { EcoDevManifest } from '../api/manifest-contract.ts';
 import { updateDevManifestInDocument } from '../api/dev-manifest.ts';
-import type { BuildErrorSnapshot } from '@ecopages/core/client';
+import type { BuildErrorSnapshot } from '@ecopages/core/dev-client';
 import type { DevToolbarBadge } from '../api/types.ts';
 import { DEV_TOOLBAR_ELEMENT_NAME, DEV_TOOLBAR_PERSIST_KEY } from '../runtime/constants.ts';
 import {

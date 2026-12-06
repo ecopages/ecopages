@@ -129,6 +129,74 @@ jobs:
             - name: Unit suites
               run: node --experimental-strip-types scripts/test-vitest-windows.ts
 
+    standalone-macos:
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        runs-on: macos-latest
+        permissions:
+            contents: read
+        steps:
+            - name: Checkout Repo
+              uses: actions/checkout@v6
+
+            - name: Setup pnpm
+              uses: pnpm/action-setup@v6
+
+            - name: Setup Node
+              uses: actions/setup-node@v6
+              with:
+                  node-version: '24.22'
+                  cache: pnpm
+
+            - name: Install Dependencies
+              run: pnpm install --frozen-lockfile
+
+            - name: Build ecoshop and check dist/ is pure JavaScript under 16 MB
+              run: pnpm run smoke:standalone:ecoshop
+
+            - name: Pack dist/
+              if: ${{ !cancelled() }}
+              run: tar -czf ecoshop-dist.tgz -C templates/ecoshop dist
+
+            - name: Upload dist/
+              if: ${{ !cancelled() }}
+              uses: actions/upload-artifact@v7
+              with:
+                  name: ecoshop-dist-macos
+                  path: ecoshop-dist.tgz
+                  if-no-files-found: error
+                  retention-days: 1
+
+    standalone-linux:
+        if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') }}
+        needs: standalone-macos
+        runs-on: ubuntu-latest
+        container: node:24-slim
+        permissions:
+            contents: read
+        steps:
+            - name: Download the dist/ built on macOS
+              uses: actions/download-artifact@v8
+              with:
+                  name: ecoshop-dist-macos
+
+            - name: Start dist/ and request /
+              run: |
+                  tar -xzf ecoshop-dist.tgz
+                  ECOPAGES_HOSTNAME=127.0.0.1 ECOPAGES_PORT=3000 ECOPAGES_BASE_URL=http://127.0.0.1:3000 node dist/server/app.mjs > server.log 2>&1 &
+                  node --input-type=module -e "
+                  const deadline = Date.now() + 60_000;
+                  while (Date.now() < deadline) {
+                      const response = await fetch('http://127.0.0.1:3000/').catch(() => undefined);
+                      if (response) {
+                          console.log(\`/ answered \${response.status}\`);
+                          process.exit(response.status === 200 ? 0 : 1);
+                      }
+                      await new Promise((resolve) => setTimeout(resolve, 500));
+                  }
+                  console.log('/ did not answer within 60 s');
+                  process.exit(1);
+                  " || { cat server.log; exit 1; }
+
     e2e-shard:
         strategy:
             fail-fast: false

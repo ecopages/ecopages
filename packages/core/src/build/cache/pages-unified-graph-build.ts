@@ -195,6 +195,7 @@ async function scanServerEntryGraph(
 			serverGraph: {
 				entryPath: path.resolve(entryPath),
 				appRoot: appConfig.rootDir,
+				cwd: graphRelativeLocation({ entryPath }, outdir).cwd,
 				integrations: serverGraphIntegrations(appConfig),
 				scanEntryGraph: (file) => scan.modules.add(file),
 				onEntryGraphView: (file) => scan.views.add(path.fromNative(realpathOf(file))),
@@ -218,19 +219,22 @@ export async function scanServerEntryViews(appConfig: EcoPagesAppConfig, entryPa
 }
 
 /**
- * The source config a graph records, relative to its directory: the real file, and the path as given when that
- * differs (`ServerGraphBuildOptions.sourceConfig`, `sourceConfigAliases`).
+ * What a graph records about the build that emitted it, relative to its directory: the build's working directory
+ * (`ServerGraphBuildOptions.cwd`), and the source config as the real file and as given when that differs
+ * (`sourceConfig`, `sourceConfigAliases`).
  */
-function graphRelativeSourceConfig(
+function graphRelativeLocation(
 	serverEntry: ServerGraphEntry,
 	outdir: string,
-): { sourceConfig?: string; sourceConfigAliases?: string[] } {
+): { cwd: string; sourceConfig?: string; sourceConfigAliases?: string[] } {
+	const graphDir = realpathOfDirectory(outdir);
+	const cwd = path.relative(graphDir, realpathOfDirectory(path.cwd()));
 	const sourceConfig = serverEntry.sourceConfig ?? serverEntry.configPath;
-	if (!sourceConfig) return {};
+	if (!sourceConfig) return { cwd };
 	const given = path.resolve(sourceConfig);
 	const real = fileSystem.exists(given) ? fileSystem.realpath(given) : given;
-	const graphDir = realpathOfDirectory(outdir);
 	return {
+		cwd,
 		sourceConfig: path.relative(graphDir, real),
 		sourceConfigAliases: given === real ? [] : [path.relative(graphDir, given)],
 	};
@@ -315,7 +319,7 @@ export async function buildServerGraph(
 								routeEntries,
 								sharedModules,
 								onSharedModules: (modules: ReadonlyMap<string, string>) => (found = modules),
-								...graphRelativeSourceConfig(serverEntry, outdir),
+								...graphRelativeLocation(serverEntry, outdir),
 								onEntryGraphView: (file: string) => views.add(file),
 								onEntryGraphViewImporter: (file: string) => viewImporters.add(file),
 								onSsrScriptEntry: (file: string) => ssrScripts.add(file),
@@ -481,7 +485,7 @@ export async function buildServerGraphEntries(
 				reuseModules: input.reuseModules,
 				onReusedModule: input.onReusedModule,
 				onSsrScriptEntry: (file: string) => ssrScripts.add(file),
-				...graphRelativeSourceConfig(
+				...graphRelativeLocation(
 					{ entryPath: input.serverEntryPath, sourceConfig: input.sourceConfig },
 					input.outdir,
 				),

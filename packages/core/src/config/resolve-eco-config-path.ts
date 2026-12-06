@@ -2,7 +2,8 @@ import { path } from '@ecopages/file-system/path';
 import { getEcopagesEnv } from '../env.ts';
 import { fileSystem } from '@ecopages/file-system';
 import { SERVER_BUNDLE_DIR } from '../utils/resolve-entry-file.ts';
-import type { ServerGraph } from '../deployment/server-graph.ts';
+import { serverGraphBundleDir, type ServerGraph } from '../deployment/server-graph.ts';
+import { ProductionBundle } from '../deployment/production-bundle.ts';
 
 export const DEFAULT_ECO_CONFIG_FILENAME = 'eco.config.ts';
 
@@ -43,21 +44,32 @@ export function resolveEmittedEcoConfigPath(cwd: string, distDir: string): strin
 }
 
 /**
- * Returns the emitted config next to a running server graph, or `undefined` outside one.
+ * Returns the emitted config of a running server graph, or `undefined` outside one.
  *
  * @remarks
+ * A graph whose bundle holds a deploy manifest is a deployed build: its config is the one the manifest names,
+ * resolved through the same {@link ProductionBundle} the launcher spawned the entry from, so it is checked to lie in
+ * the bundle before it is imported, whether `ecopages start` launched the graph or `node dist/server/app.mjs` ran it.
+ * A graph without one is still being built, and its config is the `eco.config.mjs` beside it.
+ *
  * A graph built from a config file emitted that config beside it, so it is required: without it the deployment is
  * incomplete, and a start must not fall back to the source config the graph was built from.
  *
- * @throws When the graph was built from a config file and its `eco.config.mjs` is missing.
+ * @throws When the graph was built from a config file and its `eco.config.mjs` is missing, or when the config the
+ * manifest names lies outside the bundle or links out of it.
  */
 function resolveRunningServerBundleConfigPath(graph: ServerGraph | undefined): string | undefined {
 	if (!graph) return undefined;
 	const candidate = path.join(graph.dir, EMITTED_ECO_CONFIG_FILENAME);
-	if (fileSystem.exists(candidate)) return candidate;
-	if (graph.sourceConfig) {
-		throw new Error(`The server graph config ${candidate} is missing. Run \`ecopages build\` again.`);
+	const missing = () => new Error(`The server graph config ${candidate} is missing. Run \`ecopages build\` again.`);
+	const bundle = new ProductionBundle(serverGraphBundleDir(graph));
+	if (bundle.readManifest()) {
+		const emitted = bundle.emittedConfig();
+		if (emitted === undefined && graph.sourceConfig) throw missing();
+		return emitted;
 	}
+	if (fileSystem.exists(candidate)) return candidate;
+	if (graph.sourceConfig) throw missing();
 	return undefined;
 }
 
@@ -114,23 +126,26 @@ export function namesConfigFile(configFile: string, cwd: string, config: string 
 }
 
 /**
- * Whether `named`, resolved against `cwd`, names a config of `graph`: its own `eco.config.mjs`, which the CLI and
- * in-graph loaders pass, the source config it was built from, or a path of that config the build recorded.
+ * Whether `named`, resolved against the build's working directory in the graph's frame ({@link ServerGraph.cwd}),
+ * names a config of `graph`: its own `eco.config.mjs`, which the CLI and in-graph loaders pass, the source config it
+ * was built from, or a path of that config the build recorded.
  *
  * @remarks
- * The source config is first compared as written, without reading a file: it is a file of the build machine, which a
- * start must not read. The build records the path the CLI was given beside the real file
+ * A relative `configFile` was written for the build's working directory, so it resolves there wherever the graph runs:
+ * from another working directory, or through a link to its bundle at another depth, it names the same file as in the
+ * build. The source config is first compared as written, without reading a file: it is a file of the build machine,
+ * which a start must not read. The build records the path the CLI was given beside the real file
  * ({@link ServerGraph.sourceConfigAliases}), so a config reached through a link is named either way, in the build as
  * at start. The graph's own config is compared by real path, since the graph's folder is its real path and a start
  * may name it through a link to the build output, as `ecopages start` does for a `dist` that links elsewhere. Any
  * other path is last compared by real path with the source config, so a second link to it is named too, as before the
  * paths were recorded; that reads the source config only for a path no record names.
  */
-export function namesGraphConfig(named: string, cwd: string, graph: ServerGraph): boolean {
+export function namesGraphConfig(named: string, graph: ServerGraph): boolean {
 	if (!graph.sourceConfig) return true;
-	const resolved = path.resolve(cwd, named);
+	const resolved = path.resolve(graph.cwd, named);
 	if ([graph.sourceConfig, ...(graph.sourceConfigAliases ?? [])].includes(resolved)) return true;
-	return namesEmittedConfig(resolved, graph) || namesConfigFile(resolved, cwd, graph.sourceConfig);
+	return namesEmittedConfig(resolved, graph) || namesConfigFile(resolved, graph.cwd, graph.sourceConfig);
 }
 
 /** Whether the absolute path `file` is the `eco.config.mjs` of `graph`, reached directly or through a link. */
@@ -157,10 +172,10 @@ function resolveExplicitConfigPath(
 	const envPath = getEcopagesEnv(ECOPAGES_CONFIG_FILE_ENV);
 	const runningGraphConfigPath = resolveRunningServerBundleConfigPath(graph);
 	if (!graph || !runningGraphConfigPath) return options.configFile || envPath;
-	if (options.configFile && !namesGraphConfig(options.configFile, cwd, graph)) {
-		throw createConfigFileMismatchError(options.configFile, cwd, graph.sourceConfig);
+	if (options.configFile && !namesGraphConfig(options.configFile, graph)) {
+		throw createConfigFileMismatchError(options.configFile, graph.cwd, graph.sourceConfig);
 	}
-	if (envPath && !namesGraphConfig(envPath, cwd, graph)) {
+	if (envPath && !namesGraphConfig(path.resolve(cwd, envPath), graph)) {
 		throw new Error(
 			`${ECOPAGES_CONFIG_FILE_ENV} names ${path.resolve(cwd, envPath)}, but the server graph in ${graph.dir} was built from ${graph.sourceConfig}. Unset it, or build again with that config.`,
 		);

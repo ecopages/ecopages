@@ -13,6 +13,16 @@ import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 export type ServerGraph = {
 	/** Absolute directory of the emitted graph. */
 	dir: string;
+	/**
+	 * The working directory of the build that emitted the graph, in the graph's own frame: resolved from {@link dir},
+	 * so it moves with the graph.
+	 *
+	 * @remarks
+	 * A relative `createApp({ configFile })`, and a relative or omitted `rootDir`, were resolved against the build's
+	 * working directory. A start resolves them here, never against its own working directory, so the layout belongs to
+	 * the graph's bundle wherever it runs and whatever links lead to it.
+	 */
+	cwd: string;
 	/** Id the graph was emitted with, shared with the other manifests of the same build. */
 	buildId?: string;
 	/**
@@ -42,6 +52,8 @@ export type ServerGraph = {
 export type ServerGraphLocation = {
 	/** The `file:` URL of the graph's directory. */
 	url: string;
+	/** The build's working directory, relative to the graph's directory, or absolute when it has no relative form. */
+	cwd: string;
 	/** The source config, relative to the graph's directory, or absolute when it has no relative form. */
 	sourceConfig?: string;
 	/** Other paths of the source config, in the form of {@link sourceConfig} ({@link ServerGraph.sourceConfigAliases}). */
@@ -53,9 +65,21 @@ export function serverGraphAt(location: ServerGraphLocation): ServerGraph {
 	const dir = path.resolve(path.fromFileUrl(location.url));
 	return {
 		dir,
+		cwd: path.resolve(dir, location.cwd),
 		sourceConfig: location.sourceConfig === undefined ? undefined : path.resolve(dir, location.sourceConfig),
 		sourceConfigAliases: (location.sourceConfigAliases ?? []).map((alias) => path.resolve(dir, alias)),
 	};
+}
+
+/**
+ * The build output directory a graph emitted for `ecopages start` belongs to: the folder that holds its `server/`.
+ *
+ * @remarks
+ * A graph that runs without an app `ecopages build`, `preview` or `dev` prepared is the graph of a deployed bundle,
+ * and its bundle owns the layout: the client output and the deploy manifest resolve from here.
+ */
+export function serverGraphBundleDir(graph: ServerGraph): string {
+	return path.dirname(graph.dir);
 }
 
 /**

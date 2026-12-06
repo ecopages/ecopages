@@ -37,6 +37,7 @@ function graphOptions(root: string, overrides: Partial<ServerGraphBuildOptions> 
 	return {
 		entryPath: path.join(root, 'app.ts'),
 		appRoot: root,
+		cwd: path.relative(path.join(root, 'dist/server'), root),
 		integrations: [{ name: 'kitajs', extensions: ['.kita.tsx'], compilesPageModules: false }],
 		entryGraph: new Set([path.join(root, 'app.ts')]),
 		routeEntries: () => [],
@@ -602,6 +603,7 @@ describe('createServerGraphPlugins', () => {
 
 		const graph = {
 			url: path.toFileUrl(`${path.join(root, 'out')}/`).href,
+			cwd: '../..',
 			sourceConfig: '../config#staging/site.config.ts',
 		};
 		expect(app.default).toEqual({

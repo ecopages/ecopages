@@ -67,10 +67,8 @@ function assertCliConfigChoice(options: EcopagesAppOptions, graph: ServerGraph |
 	if (options.userConfig) throw createInlineConfigUnderCliError(cliConfig);
 	const { configFile } = options;
 	if (!configFile) return;
-	const named = graph
-		? namesGraphConfig(configFile, path.cwd(), graph)
-		: namesConfigFile(configFile, path.cwd(), cliConfig);
-	if (!named) throw createConfigFileMismatchError(configFile, path.cwd(), cliConfig);
+	const named = graph ? namesGraphConfig(configFile, graph) : namesConfigFile(configFile, path.cwd(), cliConfig);
+	if (!named) throw createConfigFileMismatchError(configFile, graph?.cwd ?? path.cwd(), cliConfig);
 }
 
 async function resolveAppConfig(

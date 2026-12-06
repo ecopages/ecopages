@@ -1,3 +1,4 @@
+import { path } from '@ecopages/file-system/path';
 import { ProcessedAssetLedger } from '../../assets/asset-processing-service/processed-asset-ledger.ts';
 import { ProcessedStylesheetCache } from '../../assets/asset-processing-service/processors/stylesheet/processed-stylesheet-cache.ts';
 import { createBuildAdapter } from '../../build/build-adapter.ts';
@@ -209,7 +210,7 @@ export function createAppRuntime(appConfig: EcoPagesAppConfig, options: AppRunti
 		router: null,
 		layoutFiles: new Set(),
 		staticComponentRenders: new StaticComponentRenders(),
-		processedAssets: new ProcessedAssetLedger(sourceKeys),
+		processedAssets: new ProcessedAssetLedger(sourceKeys, path.resolve(appConfig.rootDir, appConfig.distDir)),
 		processedStylesheets: new ProcessedStylesheetCache(),
 		sourceKeys,
 		staticGenerationActive: false,

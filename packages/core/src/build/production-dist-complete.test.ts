@@ -145,7 +145,7 @@ describe('assertProductionDistComplete', () => {
 				writeJson(path.join(rootDir, 'dist', SERVER_BUNDLE_DIR, PRODUCTION_ASSET_LEDGER_FILENAME), {
 					buildId: 'build-1',
 					entries: [],
-					browserOutputs: [path.relative(rootDir, outside)],
+					browserOutputs: [path.relative(path.join(rootDir, 'dist'), outside)],
 				}),
 		],
 	])('rejects %s listed outside the bundle before it touches any listed file', (_case, list) => {
@@ -170,7 +170,7 @@ describe('assertProductionDistComplete', () => {
 		writeJson(path.join(rootDir, 'dist', SERVER_BUNDLE_DIR, PRODUCTION_ASSET_LEDGER_FILENAME), {
 			buildId: 'build-1',
 			entries: [],
-			browserOutputs: ['dist/client/app.css'],
+			browserOutputs: ['client/app.css'],
 		});
 
 		const { touched, failure } = touchedByCheck(rootDir);
@@ -188,7 +188,7 @@ describe('assertProductionDistComplete', () => {
 		writeJson(path.join(rootDir, 'dist', SERVER_BUNDLE_DIR, PRODUCTION_ASSET_LEDGER_FILENAME), {
 			buildId: 'build-1',
 			entries: [],
-			browserOutputs: ['dist/client/app.css'],
+			browserOutputs: ['client/app.css'],
 		});
 
 		expect(() => assertProductionDistComplete(rootDir, 'dist')).not.toThrow();
@@ -211,7 +211,7 @@ describe('assertProductionDistComplete', () => {
 			writeJson(path.join(rootDir, 'dist', SERVER_BUNDLE_DIR, PRODUCTION_ASSET_LEDGER_FILENAME), {
 				buildId: 'build-1',
 				entries: [],
-				browserOutputs: ['dist/client/app.css'],
+				browserOutputs: ['client/app.css'],
 			});
 
 			expect(() => assertProductionDistComplete(rootDir, 'dist')).not.toThrow();
@@ -222,6 +222,22 @@ describe('assertProductionDistComplete', () => {
 		const rootDir = createCompleteDist();
 		renameSync(path.join(rootDir, 'dist'), path.join(rootDir, 'release'));
 		symlinkSync('release', path.join(rootDir, 'dist'), 'dir');
+
+		expect(touchedByCheck(rootDir).failure).toBeUndefined();
+	});
+
+	it('accepts a bundle whose folder is a link to a folder at another depth, reading its outputs from there', () => {
+		const rootDir = createCompleteDist();
+		fileSystem.ensureDir(path.join(rootDir, 'dist/client'));
+		writeFileSync(path.join(rootDir, 'dist/client/app.css'), '.app {}\n');
+		writeJson(path.join(rootDir, 'dist', SERVER_BUNDLE_DIR, PRODUCTION_ASSET_LEDGER_FILENAME), {
+			buildId: 'build-1',
+			entries: [],
+			browserOutputs: ['client/app.css'],
+		});
+		fileSystem.ensureDir(path.join(rootDir, 'releases'));
+		renameSync(path.join(rootDir, 'dist'), path.join(rootDir, 'releases/v1'));
+		symlinkSync('releases/v1', path.join(rootDir, 'dist'), 'dir');
 
 		expect(touchedByCheck(rootDir).failure).toBeUndefined();
 	});

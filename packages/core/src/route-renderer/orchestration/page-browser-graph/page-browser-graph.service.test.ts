@@ -23,6 +23,7 @@ let appConfig: EcoPagesAppConfig;
 beforeEach(() => {
 	appConfig = {
 		rootDir: path.resolve('/app'),
+		distDir: 'dist',
 		loaders: new Map(),
 		processors: new Map(),
 		integrations: [

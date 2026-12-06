@@ -49,6 +49,7 @@ export function createMockIntegrationPlugin(
 export function createMockAppConfig(overrides: Partial<EcoPagesAppConfig> = {}): EcoPagesAppConfig {
 	const config = {
 		rootDir: '/app',
+		distDir: 'dist',
 		absolutePaths: {
 			pagesDir: '/app/pages',
 			htmlTemplatePath: '/app/index.ts',

@@ -319,24 +319,17 @@ describe('compileHtmlPage', () => {
 		expect(warn).not.toHaveBeenCalled();
 	});
 
-	it('rejects an inline module script with a relative import, and leaves other inline scripts literal', () => {
-		for (const script of [
-			"import { a } from './a.ts';",
-			"export * from '../shared.js';",
-			"const { b } = await import('./b.ts');",
-			'const { c } = await import(`./c.ts`);',
-		]) {
-			expect(() => compileHtmlPage(pageFile, `<script type="module">${script}</script>`, options)).toThrow(
-				`${pageFile}: an inline <script type="module"> imports "`,
-			);
-		}
+	it('passes each inline module script, and no other inline script, to the inline module check', () => {
+		const checkInlineModuleScript = vi.fn();
 
 		const template = compileHtmlPage(
 			pageFile,
-			"<script type=\"module\">import 'lit'; import '/x.js'; import(`./${name}.js`);</script><script>import('./c.js');</script>",
-			options,
+			'<script type="module">import \'./a.ts\';</script><script>import(\'./c.js\');</script><script type="module" src="./b.ts"></script>',
+			{ ...options, checkInlineModuleScript },
 		);
-		expect(template.assets).toEqual([]);
+
+		expect(checkInlineModuleScript).toHaveBeenCalledExactlyOnceWith(pageFile, "import './a.ts';");
+		expect(template.assets.map((asset) => asset.kind)).toEqual(['module-script']);
 	});
 
 	it('rejects a second <head>, an integrity attribute, and paths outside the source directory', () => {

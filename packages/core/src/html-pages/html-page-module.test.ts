@@ -6,12 +6,8 @@ import { getDiscoveredWatchFiles } from '../eco/discovered-dependencies.ts';
 import { appLogger } from '../global/app-logger.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { EcoPageComponent, GetMetadataContext } from '../types/contracts.ts';
-import {
-	HTML_PAGES_INTEGRATION_NAME,
-	loadHtmlPageModule,
-	reviveHtmlPageModule,
-	serializeHtmlPageModule,
-} from './html-page-module.ts';
+import { HTML_PAGES_INTEGRATION_NAME, reviveHtmlPageModule, serializeHtmlPageModule } from './html-page-module.ts';
+import { loadHtmlPageModule } from './html-page-build.ts';
 import { getComponentIdentity } from '../eco/component-identity.ts';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 
@@ -92,15 +88,6 @@ describe('html-page-module', () => {
 			warn.mockRestore();
 			vi.unstubAllEnvs();
 		}
-	});
-
-	it('fails to load a Page whose inline module script imports a relative file, naming the file', () => {
-		const file = path.join(rootDir, 'src/pages/inline.html');
-		writeFileSync(file, `<main>Inline</main><script type="module">import './x.ts';</script>`);
-
-		expect(() => loadHtmlPageModule(appConfig, file)).toThrow(
-			`${file}: an inline <script type="module"> imports "./x.ts"`,
-		);
 	});
 
 	it('merges Page head metadata over defaultMetadata', async () => {

@@ -81,6 +81,12 @@ export type DevTransformBundleContributor = {
 	 * them and later builds do not move a module the page loaded into a new chunk.
 	 */
 	getVendorEntries?(): DevTransformVendorEntries;
-	/** Plugins applied to lazy vendor prebundles, such as the client-graph boundary. */
-	getVendorBundlePlugins?(): Promise<readonly EcoBuildPlugin[]>;
+	/**
+	 * Plugins applied to lazy vendor prebundles, such as the client-graph boundary.
+	 *
+	 * @param access - The dev server's access policy, the one {@link getModulePlugins} receives. A plugin that reads a
+	 * file other than the module it is given reads it through `access.authorize`, so a vendor bundle never serves a file
+	 * a module could not.
+	 */
+	getVendorBundlePlugins?(access: DevTransformFileAccess): Promise<readonly EcoBuildPlugin[]>;
 };

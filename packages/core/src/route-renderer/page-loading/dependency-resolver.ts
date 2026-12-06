@@ -88,6 +88,9 @@ export class DependencyResolverService {
 	 * The resolver stays intentionally separate from HTML rendering so component
 	 * dependency collection, lazy trigger grouping, and processed-asset generation
 	 * can evolve without changing renderer implementations.
+	 *
+	 * Authored inline scripts are checked by the build runtime's parser (`BuildRuntime.checkInlineScript`) when one is
+	 * attached at construction; a sealed start has none and serves them as the build checked them.
 	 */
 	constructor(
 		appConfig: EcoPagesAppConfig,
@@ -97,8 +100,10 @@ export class DependencyResolverService {
 		this.appConfig = appConfig;
 		this.assetResolver = assetResolver;
 		this.assetProcessingIntegration = assetProcessingIntegration;
+		const runtime = requireAppRuntime(appConfig);
 		this.declarations = new ComponentDeclarationStore({
-			keys: requireAppRuntime(appConfig).sourceKeys,
+			keys: runtime.sourceKeys,
+			checkInlineScript: runtime.build?.checkInlineScript,
 			resolveLazyScripts: (componentDir, scripts) => this.resolveLazyScripts(componentDir, scripts),
 			errors: {
 				invalidStylesheetEntry: DEPENDENCY_ERRORS.INVALID_STYLESHEET_ENTRY,

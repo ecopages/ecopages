@@ -1,21 +1,13 @@
 import { path } from '@ecopages/file-system/path';
-import { fileSystem } from '@ecopages/file-system';
 import type { ComponentIdentity } from '../eco/component-identity.ts';
 import { registerDiscoveredDependencies } from '../eco/discovered-dependencies.ts';
 import { appLogger } from '../global/app-logger.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
-import type { SourceKeys } from '../utils/source-key.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { EcoComponent, EcoPageFile, GetMetadata } from '../types/contracts.ts';
-import { contentHash } from '../utils/content-hash.ts';
 import { toRootRelativePath } from '../utils/root-relative-path.ts';
 import { isDevelopmentRuntime } from '../utils/runtime.ts';
-import {
-	compileHtmlPage,
-	compileHtmlShell,
-	getHtmlTemplateWatchFiles,
-	type HtmlTemplate,
-} from './html-page-template.ts';
+import { compileHtmlShell, getHtmlTemplateWatchFiles, type HtmlTemplate } from './html-page-template.ts';
 
 export const HTML_PAGES_INTEGRATION_NAME = 'html-pages';
 
@@ -87,7 +79,14 @@ function createTemplateComponent(template: HtmlTemplate, identity?: ComponentIde
 	});
 }
 
-function assembleHtmlPageFile(template: HtmlTemplate, identity?: ComponentIdentity): EcoPageFile {
+/**
+ * Wraps a compiled template as the module of its HTML Page or Html shell.
+ *
+ * @remarks
+ * With an identity, it records the template's local assets as watch files, so editing one invalidates the cached
+ * HTML of every route the template renders into.
+ */
+export function assembleHtmlPageFile(template: HtmlTemplate, identity?: ComponentIdentity): EcoPageFile {
 	const component = createTemplateComponent(template, identity);
 	if (identity) {
 		registerDiscoveredDependencies(identity, {
@@ -104,58 +103,6 @@ function assembleHtmlPageFile(template: HtmlTemplate, identity?: ComponentIdenti
 		component.metadata = metadata;
 	}
 	return { default: component };
-}
-
-/**
- * Builds the module for one HTML Page or the `html.html` shell.
- *
- * @remarks
- * HTML files are compiled in-process instead of through a bundler loader, so
- * Bun and Node load them identically. Rendering needs the
- * owning renderer's asset pipeline, so calling a component directly throws.
- * The identity names the file by its source key, as the component meta transform names a Component's, and records
- * the template's local assets as watch files, so editing one invalidates the cached HTML of every route the template
- * renders into.
- */
-export function loadHtmlPageModule(appConfig: EcoPagesAppConfig, filePath: string): EcoPageFile {
-	const file = path.resolve(filePath);
-	const source = fileSystem.readFileSync(file);
-	const sourceHash = BigInt(`0x${contentHash(source, 16)}`).toString(36);
-	const warningState = requireAppRuntime(appConfig).htmlPageWarnings;
-	const options = {
-		srcDir: appConfig.absolutePaths.srcDir,
-		warn:
-			isDevelopmentRuntime() && warningState.warnedSourceHashes.get(file) !== sourceHash
-				? (message: string) => appLogger.warn(message)
-				: undefined,
-	};
-	warningState.warnedSourceHashes.set(file, sourceHash);
-	const isShell = file === appConfig.absolutePaths.htmlTemplatePath;
-	const { sourceKeys } = requireAppRuntime(appConfig);
-	const template = keyHtmlTemplateAssets(
-		sourceKeys,
-		isShell ? compileHtmlShell(file, source, options) : compileHtmlPage(file, source, options),
-	);
-	const key = sourceKeys.key(file);
-	const identity: ComponentIdentity = {
-		id: BigInt(`0x${contentHash(key, 16)}`).toString(36),
-		file: key,
-		integration: HTML_PAGES_INTEGRATION_NAME,
-	};
-	return assembleHtmlPageFile(template, identity);
-}
-
-function keyHtmlTemplateAssets(keys: SourceKeys, template: HtmlTemplate): HtmlTemplate {
-	const assets = template.assets.map((asset) => {
-		if (asset.kind === 'inline-style') {
-			const originKey = keys.find(`${template.file}.css`);
-			return originKey === undefined ? asset : { ...asset, originKey };
-		}
-		if (!('filepath' in asset)) return asset;
-		const key = keys.find(asset.filepath);
-		return key === undefined ? asset : { ...asset, key };
-	});
-	return { ...template, assets };
 }
 
 function relativizeHtmlFilePath(rootDir: string, filePath: string): string {

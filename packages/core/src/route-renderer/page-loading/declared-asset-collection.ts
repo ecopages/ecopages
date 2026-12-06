@@ -1,7 +1,6 @@
 import type { EcoComponentScriptEntry, EcoComponentStylesheetEntry } from '../../types/contracts.ts';
 import type { AssetDefinition } from '../../assets/asset-processing-service/index.ts';
 import { AssetFactory } from '../../assets/asset-processing-service/index.ts';
-import { parseModuleSource } from '../../cache/module-parse-cache.ts';
 import type { SourceKeys } from '../../utils/source-key.ts';
 
 /** One declared stylesheet or eager script, with the key that dedupes it within a collection pass. */
@@ -16,7 +15,17 @@ type DeclareAssetEntriesOptions = {
 	componentFile: string;
 	keys: SourceKeys;
 	errors: { invalidStylesheetEntry: string; invalidScriptEntry: string };
+	checkInlineScript?: InlineScriptCheck;
 };
+
+/**
+ * Rejects an authored inline script that is not a classic script or that imports.
+ *
+ * @remarks
+ * It parses the script, so only the build and dev pass one (`BuildRuntime.checkInlineScript`). A sealed start passes
+ * none: it serves the declarations the build's route preparation already checked.
+ */
+export type InlineScriptCheck = (componentFile: string, content: string) => void;
 
 /** Script attributes a declared module script gets unless it overrides them. */
 export function createModuleScriptAttributes(attributes?: Record<string, string>): Record<string, string> {
@@ -67,33 +76,11 @@ function declareStylesheet(
 	};
 }
 
-/**
- * Fails an inline script that is not a classic script, or that imports.
- *
- * @remarks
- * The script is written as authored and never bundled, so an import cannot resolve, and a module could not run
- * before first paint. Oxc reports `import.meta` and a top-level `await` as syntax errors of a classic script, and
- * reports the other module syntax and a dynamic `import()` in its module record.
- */
-function assertClassicScript(
-	componentFile: string,
-	content: string,
-	attributes: Record<string, string> | undefined,
-): void {
-	const fail = (reason: string): never => {
-		throw new Error(
-			`[ecopages] ${componentFile}: an inline script declared with \`content\` ${reason}. It is written as a classic script as authored, so move code that imports or needs a module to a \`.script.ts\` file and declare it with \`src\`.`,
-		);
-	};
-	if (attributes && 'type' in attributes) fail('sets a `type` attribute, but it is always a classic script');
-	const { errors, module } = parseModuleSource(`${componentFile}.inline-script.js`, content, {
-		lang: 'js',
-		sourceType: 'script',
-	});
-	const [syntaxError] = errors;
-	if (syntaxError) fail(`is not a valid classic script (${syntaxError.message})`);
-	if (module.hasModuleSyntax) fail('uses `import` or `export`');
-	if (module.dynamicImports.length > 0) fail('calls `import()`');
+/** The error for an authored inline script, naming the file that declares it and why it cannot be one. */
+export function inlineScriptError(componentFile: string, reason: string): Error {
+	return new Error(
+		`[ecopages] ${componentFile}: an inline script declared with \`content\` ${reason}. It is written as a classic script as authored, so move code that imports or needs a module to a \`.script.ts\` file and declare it with \`src\`.`,
+	);
 }
 
 function declareScript(
@@ -102,6 +89,7 @@ function declareScript(
 	componentFile: string,
 	keys: SourceKeys,
 	invalidEntry: string,
+	checkInlineScript: InlineScriptCheck | undefined,
 ): DeclaredAsset {
 	const { src, content, attributes } = readEntry(script);
 	if (content !== undefined) {
@@ -110,7 +98,10 @@ function declareScript(
 				`[ecopages] ${componentFile}: a script entry sets both \`src\` and \`content\`. Declare a file with \`src\`, or an authored classic script with \`content\`.`,
 			);
 		}
-		assertClassicScript(componentFile, content, attributes);
+		if (attributes && 'type' in attributes) {
+			throw inlineScriptError(componentFile, 'sets a `type` attribute, but it is always a classic script');
+		}
+		checkInlineScript?.(componentFile, content);
 		return {
 			kind: 'script',
 			key: `script:content:${content}:${JSON.stringify(attributes ?? {})}`,
@@ -146,7 +137,14 @@ export function declareAssetEntries(options: DeclareAssetEntriesOptions): Declar
 		...options.scriptEntries
 			.filter((script) => !(isDependencyEntryObject(script) && 'lazy' in script && script.lazy))
 			.map((script) =>
-				declareScript(script, componentDir, options.componentFile, keys, errors.invalidScriptEntry),
+				declareScript(
+					script,
+					componentDir,
+					options.componentFile,
+					keys,
+					errors.invalidScriptEntry,
+					options.checkInlineScript,
+				),
 			),
 	];
 }

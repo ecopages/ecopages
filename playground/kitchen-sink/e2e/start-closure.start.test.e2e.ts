@@ -87,9 +87,8 @@ test.describe.configure({ mode: 'serial' });
  * throws as soon as one is resolved.
  *
  * @remarks
- * The start is expected to fail until #1349 empties the serve-closure allowlist. The build and a start without the
- * preload run as ordinary tests first, so a broken build, a port race or a failing route fails the project instead
- * of passing as the expected failure; serial mode skips the expected failure once either fails.
+ * The build and a start without the preload run first, so a broken build, a port race or a failing route is reported
+ * as itself rather than as a forbidden package.
  */
 test.describe('A kitchen-sink production start', () => {
 	let appDir = '';
@@ -121,10 +120,9 @@ test.describe('A kitchen-sink production start', () => {
 		await expectEveryRouteServed(request, appDir, ['--import', forbidDevModules]);
 	});
 
-	test.fail(
-		'starts dist/server/app.mjs without loading a build-only package and serves every route',
-		async ({ request }) => {
-			await expectEveryRouteServed(request, appDir, ['--import', forbidBuildPackages]);
-		},
-	);
+	test('starts dist/server/app.mjs without loading a build-only package and serves every route', async ({
+		request,
+	}) => {
+		await expectEveryRouteServed(request, appDir, ['--import', forbidBuildPackages]);
+	});
 });

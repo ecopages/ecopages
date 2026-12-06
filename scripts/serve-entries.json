@@ -3,6 +3,7 @@
 		"@ecopages/core",
 		"@ecopages/core/errors",
 		"@ecopages/core/create-app",
+		"@ecopages/core/serve",
 		"@ecopages/react/eco-embed",
 		"@ecopages/image-processor/component/html",
 		"@ecopages/image-processor/component/jsx",

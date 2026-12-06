@@ -2,12 +2,12 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
-import { contentHash } from '@ecopages/core/build';
+import { contentHash } from '@ecopages/core/serve';
 import { APP_BROWSER_CLIENT_BUNDLE_ID, DEV_TRANSFORM_URL_PREFIX } from '@ecopages/core/integration';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import { getIslandComponentKey, HydrationAssetService } from './hydration-asset.ts';
-import { SourceKeys } from '@ecopages/core/build';
+import { SourceKeys } from '@ecopages/core/serve';
 
 type HydrationAssetServiceOptions = ConstructorParameters<typeof HydrationAssetService>[0];
 

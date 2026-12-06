@@ -1,4 +1,3 @@
-export { createMdxLoaderPlugin, type CreateMdxLoaderPluginOptions } from './mdx-loader-plugin.ts';
 export {
 	appendMdxExtensions,
 	createMdxExtensionFilter,

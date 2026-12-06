@@ -1,7 +1,7 @@
 import type { CompileOptions } from '@mdx-js/mdx';
 import type { RequestPipelineMetricsState } from '@ecopages/core/build';
 import type { StylesheetKinds } from '@ecopages/core/integration';
-import { createMdxLoaderPlugin as createMdxLoaderPluginCore } from '@ecopages/mdx/core';
+import { createMdxLoaderPlugin as createMdxLoaderPluginCore } from '@ecopages/mdx/core/loader';
 
 export interface CreateReactMdxLoaderPluginOptions {
 	compilerOptions?: CompileOptions;

@@ -5,6 +5,9 @@ import {
 	DEV_BUILD_VERSION_URL,
 	DEV_CONFIRM_EVENT,
 	DEV_RECOVER_EVENT,
+	DEV_RELOAD_EVENT,
+	DEV_RELOAD_RETRY_MAX_MS,
+	DEV_RELOAD_RETRY_MS,
 	DEV_STALE_DOCUMENT_META,
 	DEV_RECOVERY_RELOAD_LIMIT,
 	DEV_RECOVERY_SOURCE,
@@ -38,6 +41,7 @@ function createBrowser(
 	let listener: ErrorListener | undefined;
 	let recover: (() => void) | undefined;
 	let confirm: (() => void) | undefined;
+	let reload: (() => void) | undefined;
 	let capture: boolean | undefined;
 	const values = new Map<string, string>();
 	if (seed !== undefined) values.set(DEV_RECOVERY_STORAGE_KEY, seed);
@@ -52,6 +56,7 @@ function createBrowser(
 				}
 				if (type === DEV_RECOVER_EVENT) recover = handler as unknown as () => void;
 				if (type === DEV_CONFIRM_EVENT) confirm = handler as unknown as () => void;
+				if (type === DEV_RELOAD_EVENT) reload = handler as unknown as () => void;
 			}) as Window['addEventListener'],
 		},
 		document: {
@@ -91,13 +96,17 @@ function createBrowser(
 		capture: () => capture,
 		recover: () => recover?.(),
 		confirm: () => confirm?.(),
+		reload: () => reload?.(),
 		fail: async (target: unknown) => {
 			listener!({ target });
 			await new Promise((resolve) => setImmediate(resolve));
 		},
 		script,
 		advance: (ms: number) => void (time += ms),
-		runTimers: () => timers.splice(0).forEach(({ callback }) => callback()),
+		runTimers: async () => {
+			timers.splice(0).forEach(({ callback }) => callback());
+			await new Promise((resolve) => setImmediate(resolve));
+		},
 	};
 }
 
@@ -113,7 +122,42 @@ describe('the recovery script of a dev document', () => {
 
 		expect(browser.env.fetch).toHaveBeenCalledWith(DEV_BUILD_VERSION_URL, { cache: 'no-store' });
 		expect(browser.timers).toHaveLength(1);
-		browser.runTimers();
+		await browser.runTimers();
+		expect(browser.env.reload).toHaveBeenCalledTimes(1);
+	});
+
+	it('reloads only once the dev server answers again, when the server asks for a reload while it is away', async () => {
+		const browser = createBrowser();
+		const fetch = vi.mocked(browser.env.fetch);
+		fetch.mockRejectedValue(new TypeError('Failed to fetch'));
+
+		browser.reload();
+		const delays: number[] = [];
+		for (let attempt = 0; attempt < 6; attempt += 1) {
+			delays.push(browser.timers[0]!.delay);
+			await browser.runTimers();
+		}
+
+		expect(browser.env.reload).not.toHaveBeenCalled();
+		expect(delays).toEqual([0, DEV_RELOAD_RETRY_MS, 200, 400, 800, DEV_RELOAD_RETRY_MAX_MS]);
+		expect(fetch).toHaveBeenLastCalledWith(DEV_BUILD_VERSION_URL, { cache: 'no-store' });
+
+		fetch.mockResolvedValue({ ok: false, status: 503, text: async () => '' });
+		await browser.runTimers();
+
+		expect(browser.env.reload).toHaveBeenCalledTimes(1);
+		expect(browser.values.has(DEV_RECOVERY_STORAGE_KEY)).toBe(false);
+	});
+
+	it('waits for the dev server to answer before a recovery reload too', async () => {
+		const browser = createBrowser();
+		browser.recover();
+		vi.mocked(browser.env.fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+		await browser.runTimers();
+		expect(browser.env.reload).not.toHaveBeenCalled();
+		await browser.runTimers();
+
 		expect(browser.env.reload).toHaveBeenCalledTimes(1);
 	});
 

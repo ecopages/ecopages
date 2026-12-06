@@ -1,8 +1,13 @@
 import { BROWSER_BUILD_META } from '../client/navigation-attributes.ts';
-import { DEV_BUILD_VERSION_URL, DEV_CONFIRM_EVENT, DEV_RECOVER_EVENT } from './dev-recovery-events.ts';
+import {
+	DEV_BUILD_VERSION_URL,
+	DEV_CONFIRM_EVENT,
+	DEV_RECOVER_EVENT,
+	DEV_RELOAD_EVENT,
+} from './dev-recovery-events.ts';
 import { DEV_TRANSFORM_URL_PREFIX, GRAPH_VERSION_PARAM } from './hmr-asset-paths.ts';
 
-export { DEV_BUILD_VERSION_URL, DEV_CONFIRM_EVENT, DEV_RECOVER_EVENT };
+export { DEV_BUILD_VERSION_URL, DEV_CONFIRM_EVENT, DEV_RECOVER_EVENT, DEV_RELOAD_EVENT };
 
 /** The URL of the classic script that recovers a document whose Browser Runtime was refused; see {@link DEV_RECOVERY_SCRIPT}. */
 export const DEV_RECOVERY_SCRIPT_URL = `${DEV_TRANSFORM_URL_PREFIX}/@recover.js`;
@@ -27,6 +32,12 @@ export const DEV_RECOVERY_RELOAD_LIMIT = 3;
 
 /** The delay before the first recovery reload, in milliseconds; each reload inside the window doubles it. */
 export const DEV_RECOVERY_BASE_DELAY_MS = 150;
+
+/** The delay before a reload asks the dev server again when it did not answer, in milliseconds; each retry doubles it. */
+export const DEV_RELOAD_RETRY_MS = 100;
+
+/** The longest delay between two retries of a reload that waits for the dev server, in milliseconds. */
+export const DEV_RELOAD_RETRY_MAX_MS = 1_000;
 
 /**
  * The browser an {@link DEV_RECOVERY_SOURCE} instance acts on, so a test can give it a fake.
@@ -70,10 +81,26 @@ export type DevRecoveryEnvironment = {
  * it scheduled is pending. An error document the server sent because the graph moved while the page was made carries
  * {@link DEV_STALE_DOCUMENT_META}, and the script reloads it at once, within the same budget.
  *
+ * The script also runs the reload the server asks for on purpose, which the HMR client hands it with
+ * {@link DEV_RELOAD_EVENT} and which is not counted. No reload leaves the document before the dev server answers
+ * {@link DEV_BUILD_VERSION_URL}: a tab that navigates while the server restarts lands on the browser's connection
+ * error page, which runs no script and never recovers. A request that fails is retried after
+ * {@link DEV_RELOAD_RETRY_MS}, doubling up to {@link DEV_RELOAD_RETRY_MAX_MS}, for as long as the server is away. Any
+ * answer counts, an error status included, since the CLI supervisor's error page reloads itself once a dev server
+ * runs again.
+ *
  * It is a classic script with no imports, so a Content Security Policy that allows `'self'` scripts allows it.
  */
 export const DEV_RECOVERY_SOURCE = `function (env) {
 	var scheduled = false;
+	function reloadWhenAnswered(delay, retry) {
+		env.setTimeout(function () {
+			env.fetch(${JSON.stringify(DEV_BUILD_VERSION_URL)}, { cache: 'no-store' }).then(
+				function () { env.reload(); },
+				function () { reloadWhenAnswered(retry, Math.min(retry * 2, ${DEV_RELOAD_RETRY_MAX_MS})); }
+			);
+		}, delay);
+	}
 	function recentReloads(now) {
 		var times = [];
 		try { times = JSON.parse(env.storage.getItem(${JSON.stringify(DEV_RECOVERY_STORAGE_KEY)}) || '[]'); } catch (error) { times = []; }
@@ -100,7 +127,7 @@ export const DEV_RECOVERY_SOURCE = `function (env) {
 			return;
 		}
 		scheduled = true;
-		env.setTimeout(env.reload, ${DEV_RECOVERY_BASE_DELAY_MS} * Math.pow(2, times.length - 1));
+		reloadWhenAnswered(${DEV_RECOVERY_BASE_DELAY_MS} * Math.pow(2, times.length - 1), ${DEV_RELOAD_RETRY_MS});
 	}
 	function check(src) {
 		var meta = env.document.querySelector('meta[name="${BROWSER_BUILD_META}"]');
@@ -121,6 +148,11 @@ export const DEV_RECOVERY_SOURCE = `function (env) {
 		if (target && target.tagName === 'SCRIPT' && typeof target.src === 'string' && /[?&]${GRAPH_VERSION_PARAM}=/.test(target.src)) check(target.src);
 	}, true);
 	env.window.addEventListener(${JSON.stringify(DEV_RECOVER_EVENT)}, reloadOnce);
+	env.window.addEventListener(${JSON.stringify(DEV_RELOAD_EVENT)}, function () {
+		if (scheduled) return;
+		scheduled = true;
+		reloadWhenAnswered(0, ${DEV_RELOAD_RETRY_MS});
+	});
 	env.window.addEventListener(${JSON.stringify(DEV_CONFIRM_EVENT)}, function () {
 		if (scheduled || env.storage === null) return;
 		try { env.storage.removeItem(${JSON.stringify(DEV_RECOVERY_STORAGE_KEY)}); } catch (error) {}

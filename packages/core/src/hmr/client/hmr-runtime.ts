@@ -12,7 +12,12 @@ import { getEcoNavigationRuntime } from '../../router/client/navigation-coordina
 import { recordServerHead } from '../../router/client/navigation-head.ts';
 import { applyModuleUpdate } from './module-update.ts';
 import { isBuildErrorImport } from './refused-import.ts';
-import { DEV_BUILD_VERSION_URL, DEV_CONFIRM_EVENT, DEV_RECOVER_EVENT } from '../dev-recovery-events.ts';
+import {
+	DEV_BUILD_VERSION_URL,
+	DEV_CONFIRM_EVENT,
+	DEV_RECOVER_EVENT,
+	DEV_RELOAD_EVENT,
+} from '../dev-recovery-events.ts';
 import { getHmrHandlers } from './hmr-handler-registry.ts';
 import { setHmrConnected } from './hmr-session.ts';
 import { getActivePageModule } from '../../client/active-page-module.ts';
@@ -102,6 +107,9 @@ interface HMRPayload {
 	 * @remarks
 	 * Any update clears a shown build error first. An update that fails to build re-shows it, because the
 	 * server broadcasts the error while it serves the update's module request.
+	 *
+	 * Every `reload` goes through the recovery script, which navigates only once the dev server answers, so a reload
+	 * asked for just before a restart does not land on the browser's connection error page.
 	 */
 	async function handleMessage(payload: HMRPayload) {
 		const navigationRuntime = getEcoNavigationRuntime();
@@ -116,8 +124,9 @@ interface HMRPayload {
 		switch (payload.type) {
 			case 'reload':
 				await waitForNavigationToSettle(navigationRuntime);
-				if (payload.reason === 'outdated-build') window.dispatchEvent(new Event(DEV_RECOVER_EVENT));
-				else location.reload();
+				window.dispatchEvent(
+					new Event(payload.reason === 'outdated-build' ? DEV_RECOVER_EVENT : DEV_RELOAD_EVENT),
+				);
 				break;
 			case 'layout-update': {
 				await waitForNavigationToSettle(navigationRuntime);

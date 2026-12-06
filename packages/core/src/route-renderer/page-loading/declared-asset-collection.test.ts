@@ -1,15 +1,20 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { EcoComponentScriptEntry } from '../../types/contracts.ts';
-import { declareAssetEntries } from './declared-asset-collection.ts';
+import { declareAssetEntries, type InlineScriptCheck } from './declared-asset-collection.ts';
 import { declareLazyScriptEntries } from './lazy-entry-collection.ts';
+import { assertClassicInlineScript } from './inline-script-check.ts';
 import { SourceKeys } from '../../utils/source-key.ts';
 
 const errors = { invalidStylesheetEntry: 'invalid stylesheet', invalidScriptEntry: 'invalid script' };
 
-function declare(scriptEntries: Array<string | EcoComponentScriptEntry>) {
+/** Declares as the build and dev do, with the build runtime's inline script check, or, given `null`, as a sealed start does. */
+function declare(
+	scriptEntries: Array<string | EcoComponentScriptEntry>,
+	check: InlineScriptCheck | null = assertClassicInlineScript,
+) {
 	return declareAssetEntries({
 		stylesheetEntries: [],
 		scriptEntries,
@@ -17,6 +22,7 @@ function declare(scriptEntries: Array<string | EcoComponentScriptEntry>) {
 		componentFile: 'src/includes/html.tsx',
 		keys: new SourceKeys('/app'),
 		errors,
+		checkInlineScript: check ?? undefined,
 	});
 }
 
@@ -56,6 +62,15 @@ describe('declareAssetEntries inline scripts', () => {
 		['a syntax error', 'const = ;'],
 	])('rejects %s and names the component', (_label, content) => {
 		expect(() => declare([{ content }])).toThrow(/src\/includes\/html\.tsx.*classic script.*\.script\.ts/s);
+	});
+
+	it('checks an inline script only through the check it is given, so a sealed start parses none', () => {
+		const check = vi.fn();
+
+		declare([{ content: 'run()' }], check);
+
+		expect(check).toHaveBeenCalledExactlyOnceWith('src/includes/html.tsx', 'run()');
+		expect(declare([{ content: "import x from 'y';" }], null)).toHaveLength(1);
 	});
 
 	it('accepts the words import and export in a comment, a string and an identifier', () => {

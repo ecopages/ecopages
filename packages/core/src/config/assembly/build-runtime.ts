@@ -8,6 +8,8 @@ import { createBuildAdapter, type BuildAdapter } from '../../build/build-adapter
 import { BuildInputDependencyIndex, seedProcessorWatchPaths } from '../../build/cache/build-input-dependency-index.ts';
 import { createAppBuildManifest, type AppBuildManifest } from '../../build/contracts/build-manifest.ts';
 import { BuildQueue } from '../../build/runtime/build-queue.ts';
+import { createHtmlPageBuild, type HtmlPageBuild } from '../../html-pages/html-page-build.ts';
+import { assertClassicInlineScript } from '../../route-renderer/page-loading/inline-script-check.ts';
 import type { EcoPagesAppConfig } from '../internal-types.ts';
 import type { DevelopmentInvalidationService } from '../../dev/invalidation/development-invalidation.service.ts';
 import type { DevelopmentStylesheetService } from '../../dev/stylesheets/development-stylesheet.service.ts';
@@ -44,6 +46,17 @@ export interface BuildRuntime {
 	 * It lives here so only build and dev code loads the Processors and the bundler.
 	 */
 	createAssetProcessingService(): AssetProcessingService;
+	/** The HTML Page compile, module-script build and checks, which parse or bundle source. */
+	htmlPages: HtmlPageBuild;
+	/**
+	 * Rejects an authored inline script (`dependencies.scripts` with `content`) that is not a classic script, naming
+	 * `componentFile`.
+	 *
+	 * @remarks
+	 * It parses the script, so route preparation in the build and dev runs it on each declaration it collects; a
+	 * sealed start, which has no build runtime, writes the script as the build checked it.
+	 */
+	checkInlineScript(componentFile: string, content: string): void;
 }
 
 /**
@@ -76,6 +89,8 @@ export function attachBuildRuntime(appConfig: EcoPagesAppConfig): BuildRuntime {
 		hmr: null,
 		staticComponentRenders: new StaticComponentRenders(),
 		createAssetProcessingService: () => AssetProcessingService.createWithDefaultProcessors(appConfig),
+		htmlPages: createHtmlPageBuild(appConfig),
+		checkInlineScript: assertClassicInlineScript,
 	};
 	runtime.build = build;
 	runtime.pageBrowserGraphSession = new SessionPageBrowserGraphCache(buildInputIndex);

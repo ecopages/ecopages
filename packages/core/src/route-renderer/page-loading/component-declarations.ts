@@ -3,7 +3,7 @@ import type { EcoComponentConfig } from '../../types/contracts.ts';
 import { getComponentIdentity } from '../../eco/component-identity.ts';
 import { resolveDiscoveredStylesheets, type DiscoveredStylesheet } from '../../eco/discovered-dependency-paths.ts';
 import { assertNoRemovedModules } from '../../eco/page-dependency-contributions.ts';
-import { declareAssetEntries, type DeclaredAsset } from './declared-asset-collection.ts';
+import { declareAssetEntries, type DeclaredAsset, type InlineScriptCheck } from './declared-asset-collection.ts';
 import { declareLazyScriptEntries, type DeclaredLazyScript } from './lazy-entry-collection.ts';
 
 /** An inferred stylesheet and whether only a plain module imports it. */
@@ -41,6 +41,7 @@ export type ComponentDeclarationStoreOptions = {
 	/** Maps lazy script sources, declared in the folder `componentDir` (a key), to the public URLs used when no build output URL exists. */
 	resolveLazyScripts: (componentDir: string, scripts: string[]) => string;
 	errors: ComponentDeclarationErrors;
+	checkInlineScript?: InlineScriptCheck;
 };
 
 /**
@@ -97,6 +98,7 @@ export class ComponentDeclarationStore {
 			componentFile: file,
 			keys,
 			errors,
+			checkInlineScript: this.options.checkInlineScript,
 		});
 		const lazyScripts = declareLazyScriptEntries({
 			scriptEntries,

@@ -25,6 +25,7 @@
 		"smoke:recipes": "pnpm --filter '@ecopages/recipe-*' --workspace-concurrency=1 exec sh -c 'ecopages build && test -f dist/client/index.html'",
 		"smoke:start": "node --experimental-strip-types scripts/smoke-start.ts playground/explicit-routes",
 		"smoke:standalone": "node --experimental-strip-types scripts/smoke-standalone.ts playground/kitchen-sink --except /react-server-files/ --except /react-server-metadata",
+		"smoke:standalone:ecoshop": "node --experimental-strip-types scripts/smoke-standalone.ts templates/ecoshop --pure-js-under-mb 16 --dist-only",
 		"smoke:packed": "node --experimental-strip-types scripts/smoke-packed-templates.ts",
 		"check:templates": "node --experimental-strip-types scripts/check-templates.ts",
 		"sync:template-skills": "node --experimental-strip-types scripts/sync-template-agent-skills.ts",

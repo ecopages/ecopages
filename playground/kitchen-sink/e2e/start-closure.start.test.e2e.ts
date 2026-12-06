@@ -2,16 +2,34 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { expect, test, type APIRequestContext } from '@playwright/test';
-import { pickFreePort } from '../../../e2e/app-fixture.ts';
+import { test as base, expect, type APIRequestContext } from '@playwright/test';
+import { pickFreePort, type AppOptions } from '../../../e2e/app-fixture.ts';
 import { listServedPagePathnames } from '../../../e2e/utils/moved-build.ts';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { kitchenSinkExplicitRoutes } from './test-support.ts';
 
 const repoRoot = path.resolve(import.meta.dirname, '../../..');
 const ecopagesCli = path.join(repoRoot, 'packages/ecopages/bin/cli.js');
-const forbidBuildPackages = path.join(repoRoot, 'e2e/utils/forbid-build-packages.mjs');
-const forbidDevModules = path.join(repoRoot, 'e2e/utils/forbid-dev-modules.mjs');
+/**
+ * The start command and the preloads of each runtime cell, the project's `appOptions.runtime`.
+ *
+ * @remarks
+ * Node loads a preload with `--import`, Bun with `--preload`; each runtime has its own variant of the two hooks.
+ */
+const runtimes = {
+	node: {
+		command: process.execPath,
+		preloadFlag: '--import',
+		forbidBuildPackages: path.join(repoRoot, 'e2e/utils/forbid-build-packages.mjs'),
+		forbidDevModules: path.join(repoRoot, 'e2e/utils/forbid-dev-modules.mjs'),
+	},
+	bun: {
+		command: 'bun',
+		preloadFlag: '--preload',
+		forbidBuildPackages: path.join(repoRoot, 'e2e/utils/forbid-build-packages.bun.mjs'),
+		forbidDevModules: path.join(repoRoot, 'e2e/utils/forbid-dev-modules.bun.mjs'),
+	},
+};
 const OUTPUT_TAIL_CHARS = 8_000;
 const READY_TIMEOUT_MS = 60_000;
 
@@ -43,11 +61,16 @@ async function waitForServer(origin: string, child: ChildProcess, readTail: () =
 	throw new Error(`The start did not answer within ${READY_TIMEOUT_MS} ms.\n${readTail()}`);
 }
 
-/** Starts `dist/server/app.mjs` with `nodeArgs` and expects every page route and explicit view to answer 200. */
-async function expectEveryRouteServed(request: APIRequestContext, appDir: string, nodeArgs: string[]): Promise<void> {
+/** Starts `dist/server/app.mjs` with `command` and `args` and expects every page route and explicit view to answer 200. */
+async function expectEveryRouteServed(
+	request: APIRequestContext,
+	appDir: string,
+	command: string,
+	args: string[],
+): Promise<void> {
 	const port = await pickFreePort();
 	const origin = `http://127.0.0.1:${port}`;
-	const child = spawn(process.execPath, [...nodeArgs, 'dist/server/app.mjs'], {
+	const child = spawn(command, [...args, 'dist/server/app.mjs'], {
 		cwd: appDir,
 		env: productionEnv({
 			ECOPAGES_HOSTNAME: '127.0.0.1',
@@ -80,11 +103,20 @@ async function expectEveryRouteServed(request: APIRequestContext, appDir: string
 	}
 }
 
+/**
+ * `runtime` is the project's `appOptions.runtime`, read without the app fixture, which would start an `ecopages dev`
+ * server for `request`.
+ */
+const test = base.extend<{}, { appOptions: AppOptions | undefined; runtime: 'bun' | 'node' }>({
+	appOptions: [undefined, { option: true, scope: 'worker' }],
+	runtime: [async ({ appOptions }, use) => use(appOptions?.runtime ?? 'node'), { scope: 'worker' }],
+});
+
 test.describe.configure({ mode: 'serial' });
 
 /**
- * A production start loads no build-only package: `node --import forbid-build-packages.mjs dist/server/app.mjs`
- * throws as soon as one is resolved.
+ * A production start loads no build-only package: `node --import forbid-build-packages.mjs dist/server/app.mjs`, or
+ * `bun --preload forbid-build-packages.bun.mjs dist/server/app.mjs` in the Bun cell, throws as soon as one is loaded.
  *
  * @remarks
  * The start is expected to fail until #1349 empties the serve-closure allowlist. The build and a start without the
@@ -100,10 +132,10 @@ test.describe('A kitchen-sink production start', () => {
 		}
 	});
 
-	test('builds the kitchen sink', async () => {
+	test('builds the kitchen sink', async ({ runtime }) => {
 		appDir = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-start-closure-'))), 'app');
 		copyFixtureApp(path.join(repoRoot, 'playground/kitchen-sink'), appDir);
-		const build = spawnSync(process.execPath, [ecopagesCli, 'build', '--runtime', 'node'], {
+		const build = spawnSync(process.execPath, [ecopagesCli, 'build', '--runtime', runtime], {
 			cwd: appDir,
 			env: productionEnv(),
 			encoding: 'utf8',
@@ -111,20 +143,23 @@ test.describe('A kitchen-sink production start', () => {
 		expect(build.status, `${build.stdout}${build.stderr}`.slice(-OUTPUT_TAIL_CHARS)).toBe(0);
 	});
 
-	test('serves every route without the preload', async ({ request }) => {
-		await expectEveryRouteServed(request, appDir, []);
+	test('serves every route without the preload', async ({ request, runtime }) => {
+		await expectEveryRouteServed(request, appDir, runtimes[runtime].command, []);
 	});
 
 	test('starts without the static site generator, the dev session, the Project Watcher, the HMR manager, the dev toolbar manifest or the port prompt', async ({
 		request,
+		runtime,
 	}) => {
-		await expectEveryRouteServed(request, appDir, ['--import', forbidDevModules]);
+		const { command, preloadFlag, forbidDevModules } = runtimes[runtime];
+		await expectEveryRouteServed(request, appDir, command, [preloadFlag, forbidDevModules]);
 	});
 
 	test.fail(
 		'starts dist/server/app.mjs without loading a build-only package and serves every route',
-		async ({ request }) => {
-			await expectEveryRouteServed(request, appDir, ['--import', forbidBuildPackages]);
+		async ({ request, runtime }) => {
+			const { command, preloadFlag, forbidBuildPackages } = runtimes[runtime];
+			await expectEveryRouteServed(request, appDir, command, [preloadFlag, forbidBuildPackages]);
 		},
 	);
 });

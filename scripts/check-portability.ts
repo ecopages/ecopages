@@ -590,12 +590,14 @@ const serveClosureAllowlistPath = 'scripts/serve-closure-allowlist.json';
  *
  * @remarks
  * `roots` are workspace package specifiers, resolved through each package's `exports`. `build` and `dev` are
- * repository-relative globs.
+ * repository-relative globs. `allowlistClosed` ends the burn-down of `scripts/serve-closure-allowlist.json`: once it
+ * is `true`, every entry there fails, so an edge is fixed instead of listed.
  */
 type ServeEntries = {
 	roots: string[];
 	build: string[];
 	dev: string[];
+	allowlistClosed?: boolean;
 };
 
 /** How a walked file was reached: the file that imports it, the line of that import, and the serve entry. */
@@ -627,7 +629,13 @@ function isStringArray(value: unknown): value is string[] {
 }
 
 function isServeEntries(value: unknown): value is ServeEntries {
-	return isRecord(value) && isStringArray(value.roots) && isStringArray(value.build) && isStringArray(value.dev);
+	return (
+		isRecord(value) &&
+		isStringArray(value.roots) &&
+		isStringArray(value.build) &&
+		isStringArray(value.dev) &&
+		(value.allowlistClosed === undefined || typeof value.allowlistClosed === 'boolean')
+	);
 }
 
 /**
@@ -695,7 +703,7 @@ function untrackedServeEdges(boundaryEdges: Map<string, ServeBoundaryEdge>, allo
 async function walkServeClosure(
 	repositoryRoot: string,
 	rootsOverride?: string[],
-): Promise<{ violations: Violation[]; boundaryEdges?: Map<string, ServeBoundaryEdge> }> {
+): Promise<{ violations: Violation[]; boundaryEdges?: Map<string, ServeBoundaryEdge>; allowlistClosed?: boolean }> {
 	const violations: Violation[] = [];
 	const entries: unknown = JSON.parse(await readFile(path.join(repositoryRoot, serveEntriesPath), 'utf8'));
 	const forbidden: unknown = JSON.parse(
@@ -704,7 +712,7 @@ async function walkServeClosure(
 	if (!isServeEntries(entries) || !isStringArray(forbidden)) {
 		violations.push({
 			checkId: 'serve-closure',
-			message: `${serveEntriesPath} needs string arrays roots, build and dev, and ${serveForbiddenPackagesPath} a string array.`,
+			message: `${serveEntriesPath} needs string arrays roots, build and dev and an optional boolean allowlistClosed, and ${serveForbiddenPackagesPath} a string array.`,
 			relativePath: serveEntriesPath,
 			line: 1,
 			text: '',
@@ -842,7 +850,7 @@ async function walkServeClosure(
 		visit(sourceFile);
 	}
 
-	return { violations, boundaryEdges };
+	return { violations, boundaryEdges, allowlistClosed: entries.allowlistClosed };
 }
 
 /**
@@ -860,9 +868,21 @@ export async function findServeClosureCrossings(roots: string[], repositoryRoot 
 }
 
 export async function checkServeClosure(repositoryRoot = rootDir): Promise<Violation[]> {
-	const { violations, boundaryEdges } = await walkServeClosure(repositoryRoot);
+	const { violations, boundaryEdges, allowlistClosed } = await walkServeClosure(repositoryRoot);
 	if (!boundaryEdges) return violations;
 	const allowlist = await readEdgeAllowlist(repositoryRoot, serveClosureAllowlistPath, 'serve-closure');
+	if (allowlistClosed) {
+		for (const [edgeKey, allowed] of allowlist.edges) {
+			violations.push({
+				checkId: 'serve-closure',
+				message: `The serve-closure allowlist is closed: fix the edge instead of listing it.`,
+				relativePath: serveClosureAllowlistPath,
+				line: allowed.line,
+				text: edgeKey,
+			});
+		}
+		allowlist.edges.clear();
+	}
 	violations.push(...allowlist.violations, ...untrackedServeEdges(boundaryEdges, allowlist));
 	return violations;
 }

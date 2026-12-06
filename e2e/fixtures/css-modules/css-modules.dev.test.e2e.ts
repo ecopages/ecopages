@@ -52,8 +52,10 @@ test.describe('CSS Modules under ecopages dev', () => {
 			return true;
 		};
 		if (restore(BUTTON_MODULE)) {
-			await page.goto('/');
-			await expect(page.getByTestId('react-button')).toHaveCSS('color', 'rgb(0, 0, 255)', { timeout: 30_000 });
+			await expect(async () => {
+				await page.goto('/');
+				await expect(page.getByTestId('react-button')).toHaveCSS('color', 'rgb(0, 0, 255)', { timeout: 2_000 });
+			}).toPass({ timeout: 30_000 });
 		}
 		if (restore(CARD_SCRIPT)) {
 			await expect(async () => {

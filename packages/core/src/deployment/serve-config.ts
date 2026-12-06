@@ -1,5 +1,6 @@
 import type { ServeIntegration, ServeIntegrationDescriptor } from '../plugins/integration-plugin.ts';
 import type { EcoPagesUserConfig } from '../config/user-config-types.ts';
+import type { StylesheetKindsData } from '../plugins/stylesheet-kinds.ts';
 
 /** The serve projection `ecopages build` emits beside `app.mjs`, which a production start loads instead of the config. */
 export const SERVE_CONFIG_FILENAME = 'eco.serve.mjs';
@@ -22,8 +23,8 @@ export const SERVE_CONFIG_FIELDS = [
 ] as const satisfies readonly (keyof EcoPagesUserConfig)[];
 
 /**
- * The data of `eco.serve.mjs`: the serve fields of the config the build finalized, and each Integration's serve
- * module with its options.
+ * The data of `eco.serve.mjs`: the serve fields of the config the build finalized, each Integration's serve module
+ * with its options, and the stylesheet kinds of its Processors.
  *
  * @remarks
  * Every value is JSON, except a `maxRequestBodySize` of `Infinity`. Directories are relative to the app root, as the
@@ -34,6 +35,8 @@ export type ServeConfigData = Pick<EcoPagesUserConfig, (typeof SERVE_CONFIG_FIEL
 	rootFromGraph: string;
 	/** Each Integration's serve module and JSON options, in config order. */
 	integrations: ServeIntegrationDescriptor[];
+	/** The stylesheet kinds the build's Processors declare, which a start, with no Processor, classifies by. */
+	stylesheets: StylesheetKindsData;
 };
 
 /**

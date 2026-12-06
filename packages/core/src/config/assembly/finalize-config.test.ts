@@ -20,6 +20,7 @@ import type { ServeConfig } from '../../deployment/serve-config.ts';
 import type { EcoPagesUserConfig } from '../user-config-types.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 import { requireBuildRuntime } from '../../utils/app-runtime.ts';
+import { describeStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
 
 const createMockIntegration = (
 	name: string,
@@ -35,7 +36,7 @@ const createMockIntegration = (
 
 /** The serve config `eco.serve.mjs` records for `integration`, for a graph two folders below the app root. */
 const serveConfigOf = ({ serve, serveIntegration }: IntegrationPlugin): ServeConfig => ({
-	data: { rootFromGraph: '../..', integrations: [serve] },
+	data: { rootFromGraph: '../..', integrations: [serve], stylesheets: describeStylesheetKinds() },
 	integrations: [serveIntegration],
 });
 

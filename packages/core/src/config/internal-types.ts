@@ -2,6 +2,7 @@ import type { EcoBuildPlugin } from '../build/contracts/build-types.ts';
 import type { AppRuntime } from './assembly/app-runtime.ts';
 import type { AnyIntegrationPlugin } from '../plugins/integration-plugin.ts';
 import type { Processor } from '../plugins/processor.ts';
+import type { StylesheetKindsData } from '../plugins/stylesheet-kinds.ts';
 import type { AllowedHosts, EcoPagesUserConfig, ResponseHeaderRule, TrustProxy } from './user-config-types.ts';
 import type {
 	CacheConfig,
@@ -158,6 +159,14 @@ export type EcoPagesAppConfig = {
 	 * The processors to be used in the app
 	 */
 	processors: Map<string, Processor>;
+	/**
+	 * The stylesheet kinds the build recorded in `eco.serve.mjs`.
+	 *
+	 * @remarks
+	 * Set only on the config of a production start, which registers no Processor; elsewhere the kinds come from
+	 * `processors` (`getStylesheetKinds`).
+	 */
+	recordedStylesheetKinds?: StylesheetKindsData;
 	/**
 	 * Loaders to be used in the app, these are used to process the files when importing them
 	 */

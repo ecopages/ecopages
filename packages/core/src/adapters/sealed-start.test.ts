@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRecordingFileSystem, fileSystem, installFileSystem, nodeFs } from '@ecopages/file-system';
@@ -183,11 +183,14 @@ const installedModules = path.join(repoRoot, 'node_modules/.pnpm/node_modules');
  * root's top folder is built with `--config` and named by the entry's `createApp({ configFile })`. A source folder
  * beside the root is a named package the root does not install, referenced by path.
  */
-type Layout = { srcDir: string; configFile: string };
+type Layout = { srcDir: string; configFile: string; standalone?: boolean };
 
-/** The fixture's config, with `srcDir` set when the source folder is not the default `src`. */
-function ecoConfig({ srcDir, configFile }: Layout): string {
-	const options = srcDir === 'src' ? '' : ` srcDir: '${srcDir}',`;
+/**
+ * The fixture's config, with `srcDir` set when the source folder is not the default `src`, and opting out of the
+ * standalone build unless `standalone` says otherwise.
+ */
+function ecoConfig({ srcDir, configFile, standalone }: Layout): string {
+	const options = `${srcDir === 'src' ? '' : ` srcDir: '${srcDir}',`}${standalone ? '' : ' build: { standalone: false },'}`;
 	const rootDir = path.dirname(configFile) === '.' ? 'import.meta.dirname' : '`${import.meta.dirname}/..`';
 	return [
 		"import { defineConfig } from '@ecopages/core/config';",
@@ -197,13 +200,18 @@ function ecoConfig({ srcDir, configFile }: Layout): string {
 	].join('\n');
 }
 
-/** The fixture's server entry, naming the config file when the CLI is given one. */
+/**
+ * The fixture's server entry, naming the config file when the CLI is given one. `/env` answers `NODE_ENV` as the
+ * entry's first import read it, before any module of the app ran, and as it is when the request comes.
+ */
 function appEntry({ configFile }: Layout): string {
 	const options = configFile === 'eco.config.ts' ? '' : `{ configFile: '${configFile}' }`;
 	return [
+		"import { modeAtImport } from './runtime-mode.ts';",
 		"import { createApp } from '@ecopages/core/create-app';",
 		`const app = await createApp(${options});`,
 		"app.get('/health', () => new Response('ok'));",
+		"app.get('/env', () => new Response(`${modeAtImport} ${process.env.NODE_ENV ?? 'unset'}`));",
 		'await app.start();',
 	].join('\n');
 }
@@ -238,7 +246,11 @@ function buildFixture(layout: Layout): string {
 		writeFileSync(path.join(sourceRoot, 'tsconfig.json'), sources['tsconfig.json']!);
 		symlinkSync(installedModules, path.join(sourceRoot, 'node_modules'), 'dir');
 	}
-	const files = { ...sources, 'app.ts': appEntry(layout) };
+	const files = {
+		...sources,
+		'app.ts': appEntry(layout),
+		'runtime-mode.ts': "export const modeAtImport = process.env.NODE_ENV ?? 'unset';",
+	};
 	for (const [file, content] of Object.entries(files)) {
 		const target = path.join(appDir, inSourceFolder(file, srcDir));
 		mkdirSync(path.dirname(target), { recursive: true });
@@ -395,16 +407,24 @@ async function freePort(): Promise<number> {
 }
 
 /**
- * Runs Node with `args` in `appDir` on a free port (`ECOPAGES_PORT`), answers `requests` with the server it starts,
- * and stops it.
+ * Runs `command`, Node by default, with `args` in `appDir` on a free port (`ECOPAGES_PORT`), answers `requests` with
+ * the server it starts, and stops it. `env` replaces the environment, which is otherwise this process's in production.
  *
  * @throws With the server's output when it does not answer within the deadline.
  */
-async function fetchStarted(appDir: string, args: readonly string[], requests: readonly string[]) {
+async function fetchStarted(
+	appDir: string,
+	args: readonly string[],
+	requests: readonly string[],
+	{ command = process.execPath, env }: { command?: string; env?: Record<string, string> } = {},
+) {
 	const port = await freePort();
-	const server = spawn(process.execPath, args, {
+	const server = spawn(command, args, {
 		cwd: appDir,
-		env: { ...process.env, VITEST: '', NODE_ENV: 'production', ECOPAGES_PORT: String(port) },
+		env: {
+			...(env ?? { ...process.env, VITEST: '', NODE_ENV: 'production' }),
+			ECOPAGES_PORT: String(port),
+		},
 	});
 	let output = '';
 	server.stdout.on('data', (chunk) => (output += chunk));
@@ -428,8 +448,23 @@ async function fetchStarted(appDir: string, args: readonly string[], requests: r
 		}
 		return answered;
 	} finally {
-		server.kill();
+		await stopServer(server);
 	}
+}
+
+/**
+ * Stops `server` with the processes it started, and waits until it exited.
+ *
+ * @remarks
+ * On Windows `kill()` ends only the process itself, so the server `ecopages start` launched would keep running in the
+ * fixture's folder, and keep it from being removed: `taskkill /T` ends the tree.
+ */
+async function stopServer(server: ChildProcess): Promise<void> {
+	if (server.exitCode !== null || server.signalCode !== null) return;
+	const exited = new Promise((resolve) => server.once('exit', resolve));
+	if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(server.pid), '/T', '/F']);
+	else server.kill();
+	await exited;
 }
 
 describe.each<Layout>([
@@ -446,6 +481,13 @@ describe.each<Layout>([
 
 	afterAll(() => {
 		if (appDir) rmSync(path.dirname(appDir), { recursive: true, force: true });
+	});
+
+	it('leaves the server importing the installed packages when the config opts out of a standalone build', () => {
+		expect(fileSystem.exists(path.join(appDir, 'dist/server/node_modules'))).toBe(false);
+		expect(JSON.parse(fileSystem.readFileSync(path.join(appDir, 'dist/server/manifest.json')))).not.toHaveProperty(
+			'standalone',
+		);
 	});
 
 	it('renders the one Page stylesheet the build packaged', () => {
@@ -557,4 +599,97 @@ describe.each<Layout>([
 		},
 		90_000,
 	);
+});
+
+/** The folders from `dir` up to the root of the file system that hold a `node_modules` folder. */
+function nodeModulesAbove(dir: string): string[] {
+	const found: string[] = [];
+	for (let current = dir; ; current = path.dirname(current)) {
+		if (fileSystem.exists(path.join(current, 'node_modules'))) found.push(current);
+		if (path.dirname(current) === current) return found;
+	}
+}
+
+/**
+ * The environment of a plain run on a deploy target: no `NODE_ENV`, no `NODE_PATH`, nothing from this process but
+ * where to find the runtimes and a home and temporary folder for Bun.
+ */
+function deployEnv(extra: Record<string, string> = {}): Record<string, string> {
+	return {
+		PATH: process.env.PATH ?? '',
+		HOME: process.env.HOME ?? fileSystem.tempDir(),
+		TMPDIR: fileSystem.tempDir(),
+		...extra,
+	};
+}
+
+describe.each<Layout>([
+	{ srcDir: 'src', configFile: 'eco.config.ts', standalone: true },
+	{ srcDir: 'src', configFile: 'src/eco.config.ts', standalone: true },
+])('a standalone build with config $configFile', (layout) => {
+	let appDir: string;
+	const requests = [...Object.keys(pages), ...dynamicPages];
+
+	beforeAll(() => {
+		appDir = buildFixture(layout);
+	}, 300_000);
+
+	afterAll(() => {
+		if (appDir) rmSync(path.dirname(appDir), { recursive: true, force: true });
+	});
+
+	/**
+	 * @remarks
+	 * The copy sits in the system's temporary folder, outside the repository, with no `node_modules` above it, and runs
+	 * with no `NODE_ENV`. Bun runs it with a registry that refuses every connection, so a package the copy lacks fails
+	 * instead of being installed from the registry. Every Page renders as the build rendered it, and a dynamic Page
+	 * as an in-place `ecopages start` renders it.
+	 */
+	it('runs a copy of dist/ alone with node and with bun, as a production server that renders what the build did', async () => {
+		const distDir = path.join(appDir, 'dist');
+		const built = readBuildRenders(distDir);
+		const inPlace = await fetchStarted(appDir, [cliPath, 'start'], requests);
+		const copyRoot = path.fromNative(
+			fileSystem.realpath(fileSystem.mkdtemp(path.join(fileSystem.tempDir(), 'eco-standalone-copy-'))),
+		);
+		try {
+			cpSync(distDir, path.join(copyRoot, 'dist'), { recursive: true });
+			expect(nodeModulesAbove(copyRoot)).toEqual([]);
+			const expected = { ...inPlace, ...built, '/env': '200 production production' };
+
+			const withNode = await fetchStarted(copyRoot, ['dist/server/app.mjs'], [...requests, '/env'], {
+				env: deployEnv(),
+			});
+			const withBun = await fetchStarted(copyRoot, ['dist/server/app.mjs'], [...requests, '/env'], {
+				command: 'bun',
+				env: deployEnv({ BUN_CONFIG_REGISTRY: 'http://127.0.0.1:9' }),
+			});
+
+			expect.soft(withNode).toEqual(expected);
+			expect.soft(withBun).toEqual(expected);
+			expect(withNode['/dynamic']).toMatch(/^200 /);
+		} finally {
+			rmSync(copyRoot, { recursive: true, force: true });
+		}
+	}, 120_000);
+
+	/**
+	 * @remarks
+	 * The graph's real folder is `releases/v1/server`, one level deeper than `dist/server`, so a root or a config
+	 * inferred from the graph's folder would land in `releases/`. The bundle owns its layout, and its packages are in
+	 * it, so it starts through the CLI and directly, from the app and from the folder above it.
+	 */
+	it('starts, through the CLI and directly, from a dist that links to a folder at another depth', async () => {
+		const built = readBuildRenders(path.join(appDir, 'dist'));
+		mkdirSync(path.join(appDir, 'releases'));
+		renameSync(path.join(appDir, 'dist'), path.join(appDir, 'releases/v1'));
+		symlinkSync('releases/v1', path.join(appDir, 'dist'), 'dir');
+		const pagesOnly = Object.keys(pages);
+		const parent = path.dirname(appDir);
+
+		expect(await fetchStarted(appDir, [cliPath, 'start', '--dist-dir', 'dist'], pagesOnly)).toEqual(built);
+		expect(await fetchStarted(appDir, ['dist/server/app.mjs'], pagesOnly)).toEqual(built);
+		expect(await fetchStarted(parent, [cliPath, 'start', '--dist-dir', 'app/dist'], pagesOnly)).toEqual(built);
+		expect(await fetchStarted(parent, ['app/dist/server/app.mjs'], pagesOnly)).toEqual(built);
+	}, 120_000);
 });

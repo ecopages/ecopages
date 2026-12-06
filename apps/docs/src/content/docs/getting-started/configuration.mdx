@@ -128,6 +128,14 @@ Ecopages now discovers the document shell and error pages semantically:
 	their source, so a build tool the config imports finds its files there.
 </ApiField>
 
+<ApiField name="build.standalone" type="false | { include?: string[] }" defaultValue="{}">
+	Whether a build that writes `dist/server/` copies every package the server imports into `dist/server/node_modules/`,
+	so `dist/` alone runs with `node` or `bun`, with no install beside it. `include` names packages to copy, with their
+	dependencies, that no import names literally, such as a package another loads by a computed name or one generated
+	into `node_modules` at install. `false` keeps the server loading packages from the app's `node_modules`, which must
+	then be deployed with `dist/`. See [Deployment](/docs/reference/deployment#2-what-to-deploy).
+</ApiField>
+
 <ApiField
 	name="robotsTxt"
 	type="{ preferences: RobotsPreference }"

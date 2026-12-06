@@ -298,7 +298,7 @@ describe('launch-plan', () => {
 			}
 		});
 
-		it('uses the bundled server entry in production for Bun', async () => {
+		it('runs the bundled server entry in production on Bun, never installing a missing package', async () => {
 			const tempDir = setupBundleFixture();
 			const realTempDir = path.fromNative(fs.realpathSync(tempDir));
 			try {
@@ -316,6 +316,7 @@ describe('launch-plan', () => {
 				expect(plan.command).toBe('bun');
 				expect(plan.commandArgs).toEqual([
 					'run',
+					'--no-install',
 					path.join(realTempDir, 'dist', SERVER_BUNDLE_DIR, SERVER_BUNDLE_FILENAME),
 				]);
 			} finally {
@@ -379,6 +380,36 @@ describe('launch-plan', () => {
 
 				await expect(startPlan()).rejects.toThrow(
 					/emitted config dist\/server\/eco\.config\.mjs links outside dist\./,
+				);
+			} finally {
+				process.chdir(originalCwd);
+				fs.rmSync(tempDir, { recursive: true, force: true });
+			}
+		});
+
+		it('refuses, before it plans a spawn, a standalone build whose native package targets another platform', async () => {
+			const tempDir = setupBundleFixture();
+			try {
+				const other = process.platform === 'linux' ? 'darwin' : 'linux';
+				writeBundle(tempDir, 'dist', {
+					standalone: {
+						packages: [
+							{
+								name: 'native-pkg',
+								version: '1.0.0',
+								path: 'native-pkg',
+								native: { platform: other, arch: 'x64' },
+							},
+						],
+						keys: {},
+					},
+				});
+
+				await expect(startPlan()).rejects.toThrow(
+					new RegExp(
+						`dist was built on ${other}-x64 and cannot run on ${process.platform}-${process.arch}.*: native-pkg@1\\.0\\.0 holds a native addon for ${other}-x64`,
+						'u',
+					),
 				);
 			} finally {
 				process.chdir(originalCwd);

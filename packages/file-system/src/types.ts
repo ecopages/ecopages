@@ -276,6 +276,16 @@ export interface FileSystem {
 	copyFileAsync(source: string, destination: string): Promise<void>;
 
 	/**
+	 * Copies the content of the file `source` names, through any links to it, into a new file at `destination`, whose
+	 * folder must exist.
+	 *
+	 * @remarks
+	 * A copy-on-write clone where the file system supports one (APFS, btrfs, XFS), which shares the blocks until either
+	 * file changes, and a plain copy elsewhere. A link is never written: `destination` is a regular file.
+	 */
+	cloneFile(source: string, destination: string): void;
+
+	/**
 	 * Remove a file or directory synchronously.
 	 * @param path - Path to remove
 	 */

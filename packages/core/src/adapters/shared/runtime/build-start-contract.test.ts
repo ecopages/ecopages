@@ -31,6 +31,11 @@ async function importByRealPath<T>(filePath: string): Promise<T> {
 	return (await import(path.toFileUrl(path.fromNative(realpathSync(filePath))).href)) as T;
 }
 
+/**
+ * @remarks
+ * Each build here runs in process and imports its output in process, so it opts out of the standalone build: a copy of
+ * core in the output's `node_modules` would be a second core beside this process's.
+ */
 describe('build → start contract', () => {
 	const tempDirs: string[] = [];
 	const originalCwd = path.cwd();
@@ -56,7 +61,7 @@ describe('build → start contract', () => {
 		);
 
 		const appConfig = await finalizeEcoPagesConfig(
-			{ rootDir, distDir: 'dist', workDir: '.eco' },
+			{ rootDir, build: { standalone: false }, distDir: 'dist', workDir: '.eco' },
 			{ globalScriptResolution: 'browser-build' },
 		);
 
@@ -129,7 +134,7 @@ describe('build → start contract', () => {
 			'export const createViewReference = (filePath) => ({ filePath });',
 		);
 		const appConfig = await finalizeEcoPagesConfig(
-			{ rootDir, serverFiles: ['src/data/policy.txt'] },
+			{ rootDir, build: { standalone: false }, serverFiles: ['src/data/policy.txt'] },
 			{ globalScriptResolution: 'browser-build' },
 		);
 		const { serverOutdir, manifestPath } = getServerBundleOutputPaths(appConfig);
@@ -179,7 +184,10 @@ describe('build → start contract', () => {
 		fileSystem.write(path.join(rootDir, 'app.ts'), 'export const loadView = () => import("./src/handler.ts");');
 		fileSystem.write(path.join(rootDir, 'src/handler.ts'), 'export { default } from "./pages/latest.html";');
 		fileSystem.write(path.join(rootDir, 'src/pages/latest.html'), '<h1>Latest</h1>');
-		const appConfig = await finalizeEcoPagesConfig({ rootDir }, { globalScriptResolution: 'browser-build' });
+		const appConfig = await finalizeEcoPagesConfig(
+			{ rootDir, build: { standalone: false } },
+			{ globalScriptResolution: 'browser-build' },
+		);
 		const builder = new ServerStaticBuilder({
 			appConfig,
 			runtime: requireAppRuntime(appConfig),
@@ -215,7 +223,7 @@ describe('build → start contract', () => {
 		writeFileSync(configPath, 'export default {};\n', 'utf8');
 
 		const appConfig = await finalizeEcoPagesConfig(
-			{ rootDir, distDir: 'dist', workDir: '.eco' },
+			{ rootDir, build: { standalone: false }, distDir: 'dist', workDir: '.eco' },
 			{ configFilePath: configPath, globalScriptResolution: 'browser-build' },
 		);
 
@@ -252,7 +260,7 @@ describe('build → start contract', () => {
 		writeFileSync(configPath, 'export default {};\n', 'utf8');
 
 		const appConfig = await finalizeEcoPagesConfig(
-			{ rootDir, distDir: 'build', workDir: '.eco' },
+			{ rootDir, build: { standalone: false }, distDir: 'build', workDir: '.eco' },
 			{ configFilePath: configPath, globalScriptResolution: 'browser-build' },
 		);
 		const builder = new ServerStaticBuilder({
@@ -294,7 +302,7 @@ describe('build → start contract', () => {
 		writeFileSync(path.join(rootDir, 'app.ts'), 'export const ready = true;\n', 'utf8');
 
 		const appConfig = await finalizeEcoPagesConfig(
-			{ rootDir, distDir: 'dist', workDir: '.eco' },
+			{ rootDir, build: { standalone: false }, distDir: 'dist', workDir: '.eco' },
 			{ globalScriptResolution: 'browser-build' },
 		);
 		fileSystem.ensureDir(appConfig.absolutePaths.publicDir);
@@ -349,7 +357,7 @@ describe('build → start contract', () => {
 		);
 
 		const appConfig = await finalizeEcoPagesConfig(
-			{ rootDir, distDir: 'dist', workDir: '.eco' },
+			{ rootDir, build: { standalone: false }, distDir: 'dist', workDir: '.eco' },
 			{ configFilePath: configPath, globalScriptResolution: 'browser-build' },
 		);
 
@@ -407,7 +415,7 @@ describe('build → start contract', () => {
 		writeFileSync(configPath, configSource, 'utf8');
 
 		const appConfig = await finalizeEcoPagesConfig(
-			{ rootDir, distDir: 'dist', workDir: '.eco' },
+			{ rootDir, build: { standalone: false }, distDir: 'dist', workDir: '.eco' },
 			{ configFilePath: configPath, globalScriptResolution: 'browser-build' },
 		);
 

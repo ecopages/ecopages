@@ -1,4 +1,5 @@
 import { contentHash } from '../utils/content-hash.ts';
+import { assertStandalonePlatform, type StandaloneManifest } from '../deployment/standalone-manifest.ts';
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
@@ -61,7 +62,7 @@ function hashExistingFile(filePath: string | undefined): string | undefined {
 export function writeServerBundleDeployManifest(
 	appConfig: EcoPagesAppConfig,
 	serverEntryPath: string,
-	options?: { emittedConfigModule?: string; outputDir?: string },
+	options?: { emittedConfigModule?: string; outputDir?: string; standalone?: StandaloneManifest },
 ): void {
 	const manifestDir = options?.outputDir ?? getServerBundleOutputPaths(appConfig).serverOutdir;
 	const emittedConfigPath = options?.emittedConfigModule
@@ -73,6 +74,7 @@ export function writeServerBundleDeployManifest(
 		emittedConfigModule: options?.emittedConfigModule,
 		emittedConfigHash: hashExistingFile(emittedConfigPath),
 		buildId: ensureProductionBuildId(appConfig),
+		standalone: options?.standalone,
 	};
 	fileSystem.ensureDir(manifestDir);
 	fileSystem.write(
@@ -190,6 +192,17 @@ function isEmittedConfigArtifact(
 
 function hasConfigIdentity(manifest: ServerBundleDeployManifest): boolean {
 	return Boolean(manifest.emittedConfigModule || manifest.emittedConfigHash);
+}
+
+/**
+ * Checks, before a start spawns anything, that the native packages a standalone build copied were built for this
+ * platform; `ecopages start` checks here, before the runtime loads a package that loads its addon as it is imported.
+ *
+ * @throws When the bundle in `distDir` has no readable manifest, or a native package targets another platform.
+ */
+export function assertProductionPlatform(rootDir: string, distDir: string): void {
+	const bundle = new ProductionBundle(distDir, rootDir);
+	assertStandalonePlatform(bundle.requireManifest().standalone, bundle.describe(bundle.dir));
 }
 
 /**

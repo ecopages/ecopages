@@ -1,0 +1,68 @@
+import { fileSystem } from '@ecopages/file-system';
+import { path } from '@ecopages/file-system/path';
+import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
+import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { defaultResolveConditions, userResolveConditions } from '../rolldown/resolve-conditions.ts';
+import { copyStandalonePackages } from './copy-standalone-packages.ts';
+import { planStandalonePackages } from './plan-standalone-packages.ts';
+import type { StandaloneManifest } from '../../deployment/standalone-manifest.ts';
+
+/**
+ * Makes the server graph in `serverDir` standalone: copies every package it imports into its `node_modules`
+ * ({@link planStandalonePackages}, {@link copyStandalonePackages}) and points each of its imports there. Returns what
+ * the deploy manifest records, or `undefined` when the config opts out (`build.standalone: false`).
+ *
+ * @remarks
+ * Runs last in the build, just before the deploy manifest. Until then the graph imports packages from where they are
+ * installed, which the build itself runs it from: core is a package the graph shares, so a copy in the graph's
+ * `node_modules` would be a second core in this process. An import of a package the app does not declare names the
+ * installed file by a path that leaves the graph's folder (`createInstalledPackageExternalPlugin`); here it becomes
+ * the bare specifier the module wrote, which resolves in the copied `node_modules`. The scan covers Node's and Bun's
+ * conditions, plus the `--conditions` the build ran with, which the copied export maps are pinned to.
+ */
+export async function writeStandaloneServer(
+	appConfig: EcoPagesAppConfig,
+	serverDir: string,
+): Promise<StandaloneManifest | undefined> {
+	const { standalone } = appConfig.build;
+	if (standalone === false) return undefined;
+	const imports = [...requireAppRuntime(appConfig).serverGraphPackageImports.values()];
+	const appImporter = path.join(appConfig.rootDir, 'package.json');
+	const pinnedConditions = userResolveConditions();
+	const flags = pinnedConditions.map((condition) => `--conditions=${condition}`);
+	const plan = await planStandalonePackages({
+		roots: imports.map(({ specifier, importer }) => ({ specifier, importer: importer ?? appImporter })),
+		include: standalone.include,
+		rootDir: appConfig.rootDir,
+		conditionSets: [defaultResolveConditions('node', flags), defaultResolveConditions('bun', flags)],
+	});
+	const copied = await copyStandalonePackages(plan.placements, serverDir, { pinnedConditions });
+	const renames = new Map<string, string>();
+	for (const { specifier, emittedAs } of imports) if (emittedAs !== specifier) renames.set(emittedAs, specifier);
+	if (renames.size > 0) renameEmittedImports(serverDir, renames);
+	return copied;
+}
+
+/** Replaces each emitted import of a key of `renames`, as a string literal, by its value, in the graph's modules. */
+function renameEmittedImports(serverDir: string, renames: ReadonlyMap<string, string>): void {
+	const walk = (dir: string) => {
+		for (const entry of fileSystem.readdir(dir)) {
+			const file = path.join(dir, entry.name);
+			if (entry.name === 'node_modules') continue;
+			if (fileSystem.isDirectory(file)) {
+				walk(file);
+				continue;
+			}
+			if (!/\.[cm]?js$/u.test(entry.name)) continue;
+			const code = fileSystem.readFileSync(file);
+			let renamed = code;
+			for (const [emitted, specifier] of renames) {
+				for (const quote of ['"', "'"]) {
+					renamed = renamed.replaceAll(`${quote}${emitted}${quote}`, `${quote}${specifier}${quote}`);
+				}
+			}
+			if (renamed !== code) fileSystem.write(file, renamed);
+		}
+	};
+	walk(serverDir);
+}

@@ -248,7 +248,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	}
 
 	protected resolveReactRuntimeModules(): ReactRuntimeModules {
-		return resolveReactRuntimeModules(this.appConfig.rootDir);
+		return resolveReactRuntimeModules(requireAppRuntime(this.appConfig).serverGraph?.dir ?? this.appConfig.rootDir);
 	}
 
 	private getReactRuntimeModules(): ReactRuntimeModules {

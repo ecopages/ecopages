@@ -11,12 +11,7 @@ export default {
 		mac: { icons: iconset },
 		win: { icon },
 		linux: { icon },
-		copy: process.env.WORKSPACE_DEV_ROOT
-			? {}
-			: {
-					dist: 'web/dist',
-					'.desktop-runtime/node_modules': 'web/node_modules',
-				},
+		copy: process.env.WORKSPACE_DEV_ROOT ? {} : { dist: 'web/dist' },
 	},
 	runtime: { exitOnLastWindowClosed: true },
 } satisfies ElectrobunConfig;

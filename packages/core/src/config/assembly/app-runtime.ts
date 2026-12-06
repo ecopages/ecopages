@@ -14,6 +14,7 @@ import { AppModuleLoader } from '../../build/server/app-module-loader.service.ts
 import { StaticComponentRenders } from '../../route-renderer/orchestration/static-component-renders.ts';
 import type { EcoPagesAppConfig } from '../internal-types.ts';
 import type { ServerGraph } from '../../deployment/server-graph.ts';
+import type { ServerGraphPackageImport } from '../../build/rolldown/server-graph-plugins.ts';
 import type { BuildAdapter } from '../../build/build-adapter.ts';
 import type { AppBuildManifest } from '../../build/contracts/build-manifest.ts';
 import type { AppModuleLoaderContract } from '../../build/server/app-module-loader.service.ts';
@@ -98,6 +99,11 @@ export interface AppRuntime {
 	serverGraph?: ServerGraph;
 	/** The graph `ecopages dev` runs from, which serves the server modules the app imports. */
 	devServerGraph?: DevServerGraph;
+	/**
+	 * Each import of an installed package the production server graph leaves for the runtime, once per specifier,
+	 * emitted id and importing folder, which a standalone build packages (`build/standalone`).
+	 */
+	serverGraphPackageImports: Map<string, ServerGraphPackageImport>;
 	/**
 	 * Every module the server graph build emitted as its own file, by its real source path, relative to the graph.
 	 *
@@ -214,6 +220,7 @@ export function createAppRuntime(appConfig: EcoPagesAppConfig, options: AppRunti
 		processedStylesheets: new ProcessedStylesheetCache(),
 		sourceKeys,
 		staticGenerationActive: false,
+		serverGraphPackageImports: new Map(),
 	};
 	appConfig.appRuntime = runtime;
 	try {

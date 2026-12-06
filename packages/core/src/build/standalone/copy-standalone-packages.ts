@@ -1,0 +1,158 @@
+import { fileSystem } from '@ecopages/file-system';
+import { path } from '@ecopages/file-system/path';
+import { packageSourceKey } from '../../utils/source-key.ts';
+import { currentPlatform, type StandalonePackageRecord } from '../../deployment/standalone-manifest.ts';
+import type { StandalonePlacement } from './plan-standalone-packages.ts';
+
+export type CopyStandalonePackagesOptions = {
+	/**
+	 * Conditions the build resolved with that no runtime applies by default, such as `edge-light` from
+	 * `--conditions`. Each copied export map is pinned to their targets, so a plain `node` or `bun` run loads the files
+	 * the build did.
+	 */
+	pinnedConditions: readonly string[];
+};
+
+export type CopiedStandalonePackages = {
+	packages: StandalonePackageRecord[];
+	/** The source key of each compiled file, by the key of the file the copy wrote for it. */
+	keys: Record<string, string>;
+};
+
+const TYPESCRIPT_SOURCE = /(?<!\.d)\.(?:[cm]?ts|tsx)$|\.jsx$/u;
+
+/**
+ * Writes each placed package into `<serverDir>/node_modules/`, as real folders and files, never links.
+ *
+ * @remarks
+ * An installed package is copied whole but for its own `node_modules`, since the plan places every dependency, through
+ * {@link fileSystem.cloneFile}, which clones where the file system can. A workspace package's own folder ships
+ * TypeScript, which Node refuses to strip under `node_modules`, so its TypeScript and JSX modules are compiled to
+ * JavaScript, as the published packages are: `.ts`, `.tsx` and `.jsx` become `.js`, `.mts` `.mjs` and `.cts` `.cjs`,
+ * and every relative specifier and export map target is renamed with them. Its tests and fixtures stay behind. A
+ * compiled file keeps the source key of its source, which the copy returns, so a start keys it as the build did.
+ */
+export async function copyStandalonePackages(
+	placements: readonly StandalonePlacement[],
+	serverDir: string,
+	options: CopyStandalonePackagesOptions,
+): Promise<CopiedStandalonePackages> {
+	const { transformSync } = await import('rolldown/experimental');
+	const nodeModules = path.join(serverDir, 'node_modules');
+	fileSystem.remove(nodeModules);
+	const keys: Record<string, string> = {};
+	const packages: StandalonePackageRecord[] = [];
+	for (const placement of placements) {
+		const destination = path.join(nodeModules, placement.path);
+		let native = false;
+		for (const relative of listPackageFiles(placement.dir, placement.workspace)) {
+			const source = path.join(placement.dir, relative);
+			native ||= relative.endsWith('.node');
+			if (placement.workspace && TYPESCRIPT_SOURCE.test(relative)) {
+				const compiled = toRuntimePath(relative);
+				const result = transformSync(source, fileSystem.readFileSync(source));
+				if (result.errors.length > 0) {
+					throw new Error(
+						`Cannot compile ${source} for dist/server/node_modules: ${result.errors[0]!.message}`,
+					);
+				}
+				fileSystem.write(path.join(destination, compiled), renameRelativeSpecifiers(result.code));
+				keys[packageSourceKey(`${placement.name}@${placement.version}/${compiled}`)] = packageSourceKey(
+					`${placement.name}@${placement.version}/${relative}`,
+				);
+				continue;
+			}
+			fileSystem.ensureDir(path.dirname(path.join(destination, relative)));
+			fileSystem.cloneFile(source, path.join(destination, relative));
+		}
+		const manifestPath = path.join(destination, 'package.json');
+		const manifest = JSON.parse(fileSystem.readFileSync(manifestPath)) as Record<string, unknown>;
+		const rewritten = rewriteManifest(manifest, placement.workspace, options.pinnedConditions);
+		if (rewritten !== manifest) fileSystem.write(manifestPath, `${JSON.stringify(rewritten, null, '\t')}\n`);
+		packages.push({
+			name: placement.name,
+			version: placement.version,
+			path: placement.path,
+			...(native ? { native: currentPlatform() } : {}),
+		});
+	}
+	return { packages, keys };
+}
+
+/** The files of a package folder, relative to it, but for nested `node_modules` and a workspace package's tests. */
+function listPackageFiles(dir: string, workspace: boolean): string[] {
+	const files: string[] = [];
+	const walk = (relativeDir: string) => {
+		for (const entry of fileSystem.readdir(path.join(dir, relativeDir))) {
+			const relative = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
+			if (entry.name === 'node_modules' || (workspace && isWorkspaceOnly(relative, entry.name))) continue;
+			if (fileSystem.isDirectory(path.join(dir, relative))) walk(relative);
+			else files.push(relative);
+		}
+	};
+	walk('');
+	return files;
+}
+
+/** Whether a workspace package path is a test, a fixture or a test helper, which no published package ships. */
+function isWorkspaceOnly(relative: string, name: string): boolean {
+	return (
+		['__fixtures__', '__screenshots__', '__tests__', 'test', 'tests'].includes(name) ||
+		/\.(?:test|spec)(?:-[^./]+)?\.[^/]+$/iu.test(relative) ||
+		/\.test-fixtures?\.[^/]+$/iu.test(relative)
+	);
+}
+
+function toRuntimePath(relative: string): string {
+	return relative.replace(/\.(mts|cts|tsx|ts|jsx)$/u, (_match, extension: string) =>
+		extension === 'mts' ? '.mjs' : extension === 'cts' ? '.cjs' : '.js',
+	);
+}
+
+/** Renames each relative specifier that names a TypeScript or JSX module to the module the copy compiles it to. */
+function renameRelativeSpecifiers(code: string): string {
+	return code.replace(
+		/(["'`])(\.{1,2}\/[^"'`\n\r]+?)\.(mts|cts|tsx|ts|jsx)\1/gu,
+		(_match, quote: string, specifier: string, extension: string) =>
+			`${quote}${toRuntimePath(`${specifier}.${extension}`)}${quote}`,
+	);
+}
+
+/**
+ * The copied package's manifest: its runtime targets renamed to compiled modules for a workspace package, and its
+ * export maps pinned to `pinnedConditions`; `manifest` itself when neither changes anything.
+ *
+ * @remarks
+ * Pinning replaces each conditional object that lists one of `pinnedConditions` by the target of the first one it
+ * lists, so the runtime's own conditions no longer choose another target there. `types` targets are left as they are.
+ */
+function rewriteManifest(
+	manifest: Record<string, unknown>,
+	workspace: boolean,
+	pinnedConditions: readonly string[],
+): Record<string, unknown> {
+	if (!workspace && pinnedConditions.length === 0) return manifest;
+	const rewrite = (value: unknown, key?: string): unknown => {
+		if (typeof value === 'string') return workspace && key !== 'types' ? toRuntimeTarget(value) : value;
+		if (Array.isArray(value)) return value.map((item) => rewrite(item, key));
+		if (value === null || typeof value !== 'object') return value;
+		const entries = Object.entries(value);
+		const pinned = entries.find(([condition]) => pinnedConditions.includes(condition));
+		if (pinned) return rewrite(pinned[1], pinned[0]);
+		return Object.fromEntries(entries.map(([condition, target]) => [condition, rewrite(target, condition)]));
+	};
+	const rewritten: Record<string, unknown> = { ...manifest };
+	for (const field of ['exports', 'imports']) {
+		if (field in manifest) rewritten[field] = rewrite(manifest[field]);
+	}
+	if (workspace) {
+		for (const field of ['main', 'module']) {
+			if (typeof manifest[field] === 'string') rewritten[field] = toRuntimeTarget(manifest[field]);
+		}
+	}
+	return rewritten;
+}
+
+function toRuntimeTarget(target: string): string {
+	return target.startsWith('./') && TYPESCRIPT_SOURCE.test(target) ? toRuntimePath(target) : target;
+}

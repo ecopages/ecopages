@@ -90,6 +90,6 @@ Run this from a generated project or another standalone copy with its own `pnpm-
     pnpm desktop:build
     ```
 
-Open the development bundle under `build/` for your host platform. It includes the built Ecopages app and its production dependencies. Local account data stays in the system user-data directory. For local GitHub testing, pass credentials through the launch environment because the bundle doesn't include `.env`.
+Open the development bundle under `build/` for your host platform. It includes the built Ecopages app, `dist/`, which holds the packages its server imports. Local account data stays in the system user-data directory. For local GitHub testing, pass credentials through the launch environment because the bundle doesn't include `.env`.
 
 For signing and release packaging, see the [Electrobun distribution guide](https://docs.electrobun.dev/electrobun/guides/bundling-and-distribution/).

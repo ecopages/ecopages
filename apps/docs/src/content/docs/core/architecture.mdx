@@ -24,7 +24,7 @@ A static-only app needs no server, so its build keeps only `dist/client/`. See [
 
 ### `ecopages start`
 
-`ecopages start`, `node dist/server/app.mjs` and `bun dist/server/app.mjs` run the same server. It loads the serve config the build recorded, never `eco.config.ts`: `ecopages start` rejects `--config` and ignores `ECOPAGES_CONFIG_FILE`. Each Integration runs only its serve entry, and every asset resolves to the output the build recorded. No Processor, bundler, compiler or development code loads, and once started Ecopages reads nothing outside `dist/`. A file the build did not record is an error that asks for a new build, never a compile at request time. See [Ledger and start](/dev/ledger-and-start).
+`ecopages start`, `node dist/server/app.mjs` and `bun dist/server/app.mjs` run the same server. It loads the serve config the build recorded, never `eco.config.ts`: `ecopages start` rejects `--config` and ignores `ECOPAGES_CONFIG_FILE`. Each Integration runs only its serve entry, and every asset resolves to the output the build recorded. No Processor, bundler, compiler or development code loads, and once started Ecopages reads nothing outside `dist/` but installed packages, which a standalone `dist/` holds itself. A file the build did not record is an error that asks for a new build, never a compile at request time. See [Ledger and start](/dev/ledger-and-start).
 
 ### `ecopages dev`
 

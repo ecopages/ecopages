@@ -1,22 +1,27 @@
 import { path } from '@ecopages/file-system/path';
 import type { SourceKeys } from '../utils/source-key.ts';
-import { getComponentIdentity } from '../eco/component-identity.ts';
-import { isEcoDeclaredComponent } from '../eco/eco-declared-component.ts';
+import { getComponentIdentity } from './component-identity.ts';
+import { isEcoDeclaredComponent } from './eco-declared-component.ts';
 import type { EcoComponent } from '../types/contracts.ts';
+import { isScriptModule } from '../plugins/eco-factory-calls.ts';
 
 /**
  * Whether `page` is a declared component whose build-time identity names `file`, absolute or relative to the root.
  *
  * @remarks
+ * For a script module the identity must also be the one of the call the file default-exports
+ * (`ComponentIdentity.defaultPage`), the same reading that makes a file a view; a file that is not a script
+ * module, such as an HTML Page or an MDX Page, is one Page the file declares itself.
  * The identity transform stamps the file that holds the literal `eco.page(...)` call, so a Page made by a
  * wrapper in another file, or re-exported from one, names that other file. The identity's file is compared first,
  * which reads no disk; only a file it does not name that way, such as a view of a package `ecopages start` never
  * compiled, is keyed.
  */
 export function isPageDeclaredIn(file: string, page: unknown, keys: SourceKeys): boolean {
-	const identityFile = isEcoDeclaredComponent(page) ? getComponentIdentity(page)?.file : undefined;
-	if (identityFile === undefined) return false;
-	const identityKey = keys.toKey(identityFile);
+	const identity = isEcoDeclaredComponent(page) ? getComponentIdentity(page) : undefined;
+	if (identity === undefined) return false;
+	if (isScriptModule(file) && identity.defaultPage !== true) return false;
+	const identityKey = keys.toKey(identity.file);
 	if (identityKey === file) return true;
 	return keys.locate(identityKey) === path.resolve(keys.rootDir, file) || identityKey === keys.find(file);
 }

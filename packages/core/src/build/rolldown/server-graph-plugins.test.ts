@@ -1,4 +1,13 @@
-import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import {
+	mkdtempSync,
+	readFileSync,
+	readdirSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+	mkdirSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { rolldown, type RolldownPlugin } from 'rolldown';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -84,7 +93,7 @@ afterEach(() => {
 
 describe('createServerGraphPlugins', () => {
 	function barrelApp(root: string): Record<string, string> {
-		write(root, 'views/card.kita.tsx', 'export default function Card() { return "card"; }\n');
+		write(root, 'views/card.kita.tsx', 'export default eco.page({ render: () => "card" });\n');
 		write(root, 'components/index.ts', "export { default as Card } from '../views/card.kita.tsx';\n");
 		write(root, 'handler.ts', "import { Card } from './components/index.ts';\nexport const view = Card;\n");
 		write(root, 'app.ts', "import { view } from './handler.ts';\nexport default view;\n");
@@ -94,7 +103,7 @@ describe('createServerGraphPlugins', () => {
 
 	it('keeps a View Reference for a view only modules of the server entry import, apart from the real view', async () => {
 		const root = createRoot();
-		write(root, 'views/page.kita.tsx', 'export default function Page() { return "page"; }\n');
+		write(root, 'views/page.kita.tsx', 'export default eco.page({ render: () => "page" });\n');
 		write(root, 'handler.ts', "import Page from './views/page.kita.tsx';\nexport const view = Page;\n");
 		write(root, 'app.ts', "import { view } from './handler.ts';\nexport default view;\n");
 		write(root, 'pages/index.ts', "import Page from '../views/page.kita.tsx';\nexport default Page;\n");
@@ -127,7 +136,7 @@ describe('createServerGraphPlugins', () => {
 
 	it('reports each module of the entry graph that imports a view as a View Reference', async () => {
 		const root = createRoot();
-		write(root, 'views/page.kita.tsx', 'export default function Page() { return "page"; }\n');
+		write(root, 'views/page.kita.tsx', 'export default eco.page({ render: () => "page" });\n');
 		write(root, 'handler.ts', "import Page from './views/page.kita.tsx';\nexport const view = Page;\n");
 		write(root, 'app.ts', "import { view } from './handler.ts';\nexport default view;\n");
 		const importers: string[] = [];
@@ -251,13 +260,13 @@ describe('createServerGraphPlugins', () => {
 
 	it('names, as shared, a module a route reaches only through a view a shared module will import', async () => {
 		const root = createRoot();
-		write(root, 'views/badge.kita.tsx', 'export default function Badge() { return "badge"; }\n');
+		write(root, 'views/badge.kita.tsx', 'export default eco.page({ render: () => "badge" });\n');
 		write(root, 'lib/helper.ts', "import Badge from '../views/badge.kita.tsx';\nexport const helper = Badge;\n");
 		write(root, 'lib/plain.ts', 'export const plain = 1;\n');
 		write(
 			root,
 			'views/card.kita.tsx',
-			"import '../lib/helper.ts';\nimport '../lib/plain.ts';\nexport default function Card() { return 'card'; }\n",
+			"import '../lib/helper.ts';\nimport '../lib/plain.ts';\nexport default eco.page({ render: () => 'card' });\n",
 		);
 		write(root, 'components/index.ts', "export { default as Card } from '../views/card.kita.tsx';\n");
 		write(
@@ -294,7 +303,7 @@ describe('createServerGraphPlugins', () => {
 		write(
 			root,
 			'views/page.kita.tsx',
-			"import './view-only.ts';\nexport default function Page() { return 'page'; }\n",
+			"import './view-only.ts';\nexport default eco.page({ render: () => 'page' });\n",
 		);
 		write(root, 'views/view-only.ts', 'export const viewOnly = true;\n');
 		write(root, 'handler.ts', "import Page from './views/page.kita.tsx';\nexport const view = Page;\n");
@@ -371,6 +380,165 @@ describe('createServerGraphPlugins', () => {
 		expect([...files.values()].some((source) => source.includes('createViewReference("views/latest.html"'))).toBe(
 			true,
 		);
+	});
+
+	it('turns a view of a linked package outside the app root into a View Reference named by its package', async () => {
+		const workspace = createRoot();
+		const root = path.join(workspace, 'app');
+		write(workspace, 'packages/ui/package.json', JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+		const view = write(
+			workspace,
+			'packages/ui/card.kita.tsx',
+			'export default eco.page({ render: () => "card" });\n',
+		);
+		mkdirSync(path.join(root, 'node_modules/@acme'), { recursive: true });
+		symlinkSync(path.join(workspace, 'packages/ui'), path.join(root, 'node_modules/@acme/ui'), 'dir');
+		write(root, 'app.ts', "import Card from '@acme/ui/card.kita.tsx';\nexport default Card;\n");
+		const views: string[] = [];
+
+		const files = await buildGraph(
+			root,
+			{ app: path.join(root, 'app.ts') },
+			graphOptions(root, { onEntryGraphView: (file) => views.push(file) }),
+		);
+
+		expect(
+			[...files.values()].some((source) =>
+				source.includes('createViewReference("package:@acme/ui@1.0.0/card.kita.tsx", "kitajs")'),
+			),
+		).toBe(true);
+		expect(views).toEqual([view]);
+	});
+
+	it('names the View Reference module of a linked package view by its source key, not its path', async () => {
+		const workspace = createRoot();
+		const root = path.join(workspace, 'app');
+		write(workspace, 'packages/ui/package.json', JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+		write(workspace, 'packages/ui/card.kita.tsx', 'export default eco.page({ render: () => "card" });\n');
+		mkdirSync(path.join(root, 'node_modules/@acme'), { recursive: true });
+		symlinkSync(path.join(workspace, 'packages/ui'), path.join(root, 'node_modules/@acme/ui'), 'dir');
+		write(root, 'app.ts', "import Card from '@acme/ui/card.kita.tsx';\nexport default Card;\n");
+
+		const bundle = await rolldown({
+			input: { app: path.join(root, 'app.ts') },
+			cwd: root,
+			platform: 'node',
+			external: (id) => id === '@ecopages/core/view-reference',
+			plugins: createServerGraphPlugins(graphOptions(root)),
+		});
+		const { output } = await bundle.generate({ format: 'esm', preserveModules: true, preserveModulesRoot: root });
+		await bundle.close();
+
+		expect(output.map((chunk) => (chunk.type === 'chunk' ? chunk.facadeModuleId : undefined))).toContain(
+			'\0ecopages:view-ref:package:@acme/ui@1.0.0/card.kita.tsx',
+		);
+	});
+
+	it.each([
+		['an HTML', 'page.html', 'html-pages', true],
+		['an MDX', 'page.mdx', 'mdx', false],
+	])(
+		'fails the build for %s view of a package the server entry imports, naming the fixes',
+		async (_label, name, integration, compiles) => {
+			const root = createRoot();
+			write(
+				root,
+				'node_modules/@acme/shop/package.json',
+				JSON.stringify({ name: '@acme/shop', version: '2.0.0' }),
+			);
+			write(root, `node_modules/@acme/shop/${name}`, '<h1>shop</h1>\n');
+			write(root, 'app.ts', `import Page from '@acme/shop/${name}';\nexport default Page;\n`);
+			const extension = path.extname(name);
+
+			await expect(
+				buildGraph(
+					root,
+					{ app: path.join(root, 'app.ts') },
+					graphOptions(root, {
+						integrations: [{ name: integration, extensions: [extension], compilesPageModules: compiles }],
+					}),
+				),
+			).rejects.toThrow(
+				new RegExp(
+					`app\\.ts imports node_modules/@acme/shop/${name.replace('.', '\\.')}, a ${extension} view of a package.*Move the view into the app, or declare it with eco\\.page in a script module`,
+					'su',
+				),
+			);
+		},
+	);
+
+	it('turns a view of a package installed in node_modules into a View Reference named by its package', async () => {
+		const root = createRoot();
+		write(root, 'node_modules/@acme/shop/package.json', JSON.stringify({ name: '@acme/shop', version: '2.0.0' }));
+		const view = write(
+			root,
+			'node_modules/@acme/shop/cart.kita.tsx',
+			'export default eco.page({ render: () => "cart" });\n',
+		);
+		write(root, 'app.ts', "import Cart from '@acme/shop/cart.kita.tsx';\nexport default Cart;\n");
+		const views: string[] = [];
+
+		const files = await buildGraph(
+			root,
+			{ app: path.join(root, 'app.ts') },
+			graphOptions(root, { onEntryGraphView: (file) => views.push(file) }),
+		);
+
+		expect(
+			[...files.values()].some((source) =>
+				source.includes('createViewReference("package:@acme/shop@2.0.0/cart.kita.tsx", "kitajs")'),
+			),
+		).toBe(true);
+		expect(views).toEqual([view]);
+	});
+
+	it('imports a default-exported plain component of a package as itself, by a barrel or by its file', async () => {
+		const root = createRoot();
+		write(root, 'node_modules/@acme/ui/package.json', JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+		write(
+			root,
+			'node_modules/@acme/ui/button.kita.tsx',
+			'export default function Button() { return "plain-button"; }\n',
+		);
+		write(root, 'node_modules/@acme/ui/index.ts', "export { default as Button } from './button.kita.tsx';\n");
+		write(
+			root,
+			'app.ts',
+			"import { Button } from '@acme/ui/index.ts';\nimport ButtonFile from '@acme/ui/button.kita.tsx';\nexport default [Button, ButtonFile];\n",
+		);
+		const views: string[] = [];
+
+		const files = await buildGraph(
+			root,
+			{ app: path.join(root, 'app.ts') },
+			graphOptions(root, { onEntryGraphView: (file) => views.push(file) }),
+		);
+
+		expect([...files.values()].some((source) => source.includes('createViewReference'))).toBe(false);
+		expect([...files.values()].some((source) => source.includes('plain-button'))).toBe(true);
+		expect(views).toEqual([]);
+	});
+
+	it('imports a default-exported plain component of the app as itself, by a barrel or by its file', async () => {
+		const root = createRoot();
+		write(root, 'components/button.kita.tsx', 'export default function Button() { return "plain-button"; }\n');
+		write(root, 'components/index.ts', "export { default as Button } from './button.kita.tsx';\n");
+		write(
+			root,
+			'app.ts',
+			"import { Button } from './components/index.ts';\nimport ButtonFile from './components/button.kita.tsx';\nexport default [Button, ButtonFile];\n",
+		);
+		const views: string[] = [];
+
+		const files = await buildGraph(
+			root,
+			{ app: path.join(root, 'app.ts') },
+			graphOptions(root, { onEntryGraphView: (file) => views.push(file) }),
+		);
+
+		expect([...files.values()].some((source) => source.includes('createViewReference'))).toBe(false);
+		expect([...files.values()].some((source) => source.includes('plain-button'))).toBe(true);
+		expect(views).toEqual([]);
 	});
 
 	it('keeps an unchanged module on the same file when another module starts using more of its exports', async () => {

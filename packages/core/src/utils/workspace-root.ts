@@ -24,9 +24,9 @@ function declaresWorkspaces(dir: string): boolean {
  * `lerna.json` or a `package.json` that declares `workspaces`, or `appRoot` itself.
  *
  * @remarks
- * The route scan routes no file a link leads to whose real path lies outside it, as Vite's `server.fs.allow`
- * defaults to the root its `searchForWorkspaceRoot` finds by the same files: a symlink in the app followed to a folder
- * of the monorepo is routed, one to a folder outside it is not.
+ * The route scan routes no file a link leads to whose real path lies outside it, and the dev transform serves no
+ * such file, as Vite's `server.fs.allow` defaults to the root its `searchForWorkspaceRoot` finds by the same files: a
+ * symlink in the app followed to a folder of the monorepo is routed and served, one to a folder outside it is not.
  */
 export function findWorkspaceRoot(appRoot: string): string {
 	const start = path.fromNative(fileSystem.realpath(appRoot));

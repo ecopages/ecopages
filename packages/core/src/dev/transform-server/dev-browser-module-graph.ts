@@ -4,16 +4,10 @@ import { path } from '@ecopages/file-system/path';
 import { matchRoleSuffix } from '../../utils/file-roles.ts';
 import { readBrowserImports } from './dev-transform-import-rewriter.ts';
 import type { CompiledDevModule } from './dev-transform-bundler.ts';
+import type { AuthorizedFile, DevModuleAccess } from './dev-module-access.ts';
 import { ModuleVersionIndex } from './dev-module-versions.ts';
 import { resolveImporterDir } from './dev-transform-vendor-registry.ts';
-import {
-	canonicalPath,
-	FRESHNESS_ROUNDS,
-	hashIfExists,
-	pluginInput,
-	yieldToEventLoop,
-	type DevState,
-} from './dev-state.ts';
+import { canonicalPath, FRESHNESS_ROUNDS, pluginInput, yieldToEventLoop, type DevState } from './dev-state.ts';
 
 /** A bare specifier and the directory an importer resolved it from, as the vendor registry stores them. */
 export type BrowserGraphEntrySource = {
@@ -31,8 +25,13 @@ export type BrowserModuleRef = {
 export type BrowserModule = {
 	/** The dev state generation the compile started in. */
 	startedAt: number;
-	/** The source's hash when the compile started, or `undefined` when the file did not exist. */
+	/** The source's hash when the compile started, or `undefined` when the file did not exist or was not allowed. */
 	sourceHash: string | undefined;
+	/**
+	 * The real path the compile read ({@link AuthorizedFile.realPath}), absent for a missing or denied module: a link
+	 * retargeted to a file of the same content is a different module.
+	 */
+	realPath?: string;
 	/**
 	 * The canonical paths of the module, of every file its compile read, and of every file whose creation would change what an import resolves to,
 	 * and a {@link pluginInput} key for each plugin that provided a module the compile inlined.
@@ -70,10 +69,12 @@ export function keysOfModule(keys: Iterable<string>, modulePath: string): string
 export type BrowserModuleGraphOptions = {
 	projectRoot: string;
 	state: DevState;
+	/** The policy every read of a module's content goes through. */
+	access: DevModuleAccess;
 	/** The compile the dev transform serves; `identity` enters its build request identity. */
-	compileModule: (modulePath: string, variant: string | undefined, identity: string) => Promise<CompiledDevModule>;
+	compileModule: (file: AuthorizedFile, variant: string | undefined, identity: string) => Promise<CompiledDevModule>;
 	/** The compile of a stylesheet module, which imports nothing the crawl follows. */
-	compileStylesheet: (modulePath: string) => Promise<{ code: string }>;
+	compileStylesheet: (file: AuthorizedFile) => Promise<{ code: string }>;
 	isStylesheet: (modulePath: string) => boolean;
 };
 
@@ -176,7 +177,7 @@ export class BrowserModuleGraph {
 				this.track(key, pending);
 			}
 			const module = await pending;
-			if (this.isCurrent(module)) return module;
+			if (this.isCurrent(module) && this.readsSameFile(ref, module)) return module;
 			if (this.modules.get(key) === pending) this.modules.delete(key);
 			await yieldToEventLoop();
 		}
@@ -218,6 +219,18 @@ export class BrowserModuleGraph {
 	}
 
 	/**
+	 * Whether the path of `ref` still leads to the file `module` read.
+	 *
+	 * @remarks
+	 * A link retargeted to another file is reported as a change of the link, which is not an input of the module, and
+	 * the new file may have the same content, so the real path is compared too. A module that read no file, one that
+	 * was missing, waits for the change that creates it.
+	 */
+	private readsSameFile(ref: BrowserModuleRef, module: BrowserModule): boolean {
+		return module.realPath === undefined || this.options.access.authorize(ref.path)?.realPath === module.realPath;
+	}
+
+	/**
 	 * @remarks
 	 * A compile that failed, or a read that threw, is dropped once it settles, so the next reader reads the module
 	 * again; the readers that already wait on it get the failure.
@@ -253,18 +266,26 @@ export class BrowserModuleGraph {
 		const resolved = path.resolve(modulePath);
 		const own = canonicalPath(resolved);
 		const empty = { startedAt, inputs: [own], entrySources: [], children: [], stylesheets: [] };
-		const sourceHash = hashIfExists(resolved);
+		const file = this.options.access.authorize(resolved);
+		if (file === undefined) {
+			if (!fileSystem.exists(resolved)) return { ...empty, sourceHash: undefined };
+			const shown = path.relative(this.options.projectRoot, resolved);
+			return { ...empty, sourceHash: undefined, error: `[dev-transform] Not allowed to read /${shown}` };
+		}
+		const sourceHash = file.hash();
 		if (sourceHash === undefined) return { ...empty, sourceHash };
+		const { realPath } = file;
 		try {
 			if (this.options.isStylesheet(resolved)) {
-				const { code } = await this.options.compileStylesheet(resolved);
-				return { ...empty, sourceHash, compiled: { code, inputs: [resolved], plugins: [] } };
+				const { code } = await this.options.compileStylesheet(file);
+				return { ...empty, sourceHash, realPath, compiled: { code, inputs: [resolved], plugins: [] } };
 			}
-			const compiled = await this.options.compileModule(resolved, variant, `${startedAt}:${sourceHash}`);
+			const compiled = await this.options.compileModule(file, variant, `${startedAt}:${sourceHash}`);
 			const { entrySources, children, stylesheets, resolutionInputs } = this.readImports(resolved, compiled.code);
 			return {
 				startedAt,
 				sourceHash,
+				realPath,
 				inputs: [
 					own,
 					...[...compiled.inputs.slice(1), ...resolutionInputs].map(canonicalPath),
@@ -276,7 +297,7 @@ export class BrowserModuleGraph {
 				stylesheets,
 			};
 		} catch (error) {
-			return { ...empty, sourceHash, error: describeError(error) };
+			return { ...empty, sourceHash, realPath, error: describeError(error) };
 		}
 	}
 
@@ -296,11 +317,18 @@ export class BrowserModuleGraph {
 		const stylesheets: string[] = [];
 		for (const { target } of imports.imports) {
 			if (!target) continue;
-			if (target.kind === 'vendor') entrySources.push({ specifier: target.specifier, resolveDir });
-			else if (this.options.isStylesheet(target.path)) stylesheets.push(canonicalPath(target.path));
+			if (target.kind === 'vendor') {
+				entrySources.push({ specifier: target.specifier, resolveDir });
+				continue;
+			}
+			this.options.access.allowServedModule(target.path);
+			if (this.options.isStylesheet(target.path)) stylesheets.push(canonicalPath(target.path));
 			else children.push({ path: target.path, variant: target.variant });
 		}
-		for (const worker of imports.workers) children.push({ path: worker.path });
+		for (const worker of imports.workers) {
+			this.options.access.allowServedModule(worker.path);
+			children.push({ path: worker.path });
+		}
 		return { entrySources, children, stylesheets, resolutionInputs: imports.resolutionInputs };
 	}
 }

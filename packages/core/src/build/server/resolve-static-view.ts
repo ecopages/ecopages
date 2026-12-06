@@ -4,11 +4,32 @@ import type { EcoPageComponent, ViewLoader } from '../../types/contracts.ts';
 import { isViewReference, type ViewReference } from '../../types/view-reference.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { createViewLoaderFromSourceKey } from './import-view-module.ts';
+import { assertViewDeclaredIn } from '../../eco/page-declaration.ts';
 
 export type StaticViewInput<P = Record<string, unknown>> = ViewLoader<P> | ViewReference<P> | EcoPageComponent<P>;
 
 const PATH_VIEW_REMOVED =
 	'String and URL view paths are removed. Import the view and pass it to app.static(), ctx.render(), or the error-page helpers.';
+
+/**
+ * A loader that names its source file loads the Page that file declares, as a View Reference's loader does.
+ *
+ * @remarks
+ * Its `filePath` makes the file a production server entry, so the Page it returns must be that file's
+ * (`assertViewDeclaredIn`). A loader that names no file is the inline API, and is returned as it is.
+ */
+function checkDeclaredView<P>(appConfig: EcoPagesAppConfig, loader: ViewLoader<P>): ViewLoader<P> {
+	const { filePath } = loader;
+	if (filePath === undefined) return loader;
+	const { sourceKeys } = requireAppRuntime(appConfig);
+	const checked: ViewLoader<P> = async () => {
+		const module = await loader();
+		assertViewDeclaredIn(filePath, module.default, sourceKeys);
+		return module;
+	};
+	checked.filePath = filePath;
+	return checked;
+}
 
 /**
  * Turns an imported view, an inline `eco.page` component, or a loader into the
@@ -34,7 +55,7 @@ export function resolveStaticView<P>(appConfig: EcoPagesAppConfig, view: StaticV
 	}
 
 	if (typeof view === 'function') {
-		return view as ViewLoader<P>;
+		return checkDeclaredView(appConfig, view as ViewLoader<P>);
 	}
 
 	throw new Error('app.static and error pages expect an imported view, an eco.page component, or a view loader.');

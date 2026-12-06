@@ -2,13 +2,20 @@ import path from 'node:path';
 import { expect, test } from '../../../e2e/app-fixture.ts';
 import { findAbsolutePathsInBuildOutput, listServedPagePathnames } from '../../../e2e/utils/moved-build.ts';
 import { checkClientAssetReachability } from '../../../e2e/utils/client-asset-reachability.ts';
+import { waitForReactHydration } from '../../../e2e/utils/react-hydration.ts';
 import { assertAllCountersInteractivity } from './counters';
 import { integrationMatrixHostPages } from '../src/data/integration-matrix';
 
 const repoRoot = path.resolve(import.meta.dirname, '../../..');
 
 /** Routes `app.ts` registers, which render imported views, so `routes.json` does not list them. */
-const explicitRoutes = ['/explicit/team', '/explicit/react-island', '/latest'];
+const explicitRoutes = [
+	'/explicit/team',
+	'/explicit/react-island',
+	'/explicit/package-react-view',
+	'/explicit/installed-react-view',
+	'/latest',
+];
 
 test.describe.configure({ mode: 'serial' });
 
@@ -46,6 +53,24 @@ test.describe('A kitchen-sink build moved to another folder under `ecopages star
 		await assertAllCountersInteractivity(page.getByTestId(hostPage.flatCountersTestId), {
 			radiant: hostPage.radiantInitialValue,
 		});
+	});
+
+	test('hydrates a React view of a linked package that app.ts renders', async ({ page }) => {
+		await page.goto('/explicit/package-react-view');
+		const root = page.getByTestId('page-package-react-view');
+		const increment = root.locator('[data-package-react-inc]');
+		await waitForReactHydration(increment);
+		await increment.click();
+		await expect(root.locator('[data-package-react-value]')).toHaveText('1');
+	});
+
+	test('hydrates a React view of a package installed in node_modules that app.ts renders', async ({ page }) => {
+		await page.goto('/explicit/installed-react-view');
+		const root = page.getByTestId('page-installed-react-view');
+		const increment = root.locator('[data-installed-react-inc]');
+		await waitForReactHydration(increment);
+		await increment.click();
+		await expect(root.locator('[data-installed-react-value]')).toHaveText('1');
 	});
 
 	test('writes no absolute path of the build machine into its output', ({ app }) => {

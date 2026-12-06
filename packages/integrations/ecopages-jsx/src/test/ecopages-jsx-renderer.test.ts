@@ -133,7 +133,7 @@ async function writeRadiantFixture(options: {
 			'export default function Page() {',
 			'\treturn renderCounterSetupState();',
 			'}',
-			"Page.config = { identity: { id: 'page', file: 'page.mjs', integration: 'ecopages-jsx' } };",
+			"Page.config = { identity: { id: 'page', file: 'page.mjs', integration: 'ecopages-jsx', defaultPage: true } };",
 		].join('\n'),
 	);
 }

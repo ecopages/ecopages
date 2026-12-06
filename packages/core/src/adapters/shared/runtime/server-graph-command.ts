@@ -11,7 +11,7 @@ import { resolveEntryFile, SERVER_BUNDLE_FILENAME } from '../../../utils/resolve
 import { RouteRegistry } from '../../../router/server/route-registry.ts';
 import { requireAppRuntime } from '../../../utils/app-runtime.ts';
 import { createBuildAdapter, setupAppRuntimePlugins } from '../../../build/build-adapter.ts';
-import { emitProductionServerModules } from '../../../build/cache/pages-unified-graph-build.ts';
+import { emitProductionServerModules, scanServerEntryViews } from '../../../build/cache/pages-unified-graph-build.ts';
 import { writeProductionRouteList } from '../../../build/production-route-list.ts';
 import { copyDeclaredServerFiles } from '../../../build/copy-server-files.ts';
 import {
@@ -24,6 +24,7 @@ import { collectBuildEntryInputPaths, getBuildEntryOutput } from '../../../build
 import { resolveTranspileOptions } from '../../../build/runtime/build-environment-options.ts';
 import { createPreserveImportMetaPlugin } from '../../../build/preserve-import-meta-transform.ts';
 import { createAliasResolverPlugin } from '../../../plugins/alias-resolver-plugin.ts';
+import { findIntegrationForFile } from '../../../plugins/find-integration-for-file.ts';
 import { prepareExportDirectory } from './server-static-builder.ts';
 import { DevServerGraph } from '../../../build/server/dev-server-graph.ts';
 import { restartsOnServerChange } from '../../../dev/development-restart.ts';
@@ -133,6 +134,44 @@ export async function loadConfigGraph(
 		globalScriptResolution,
 		source: { configFile: sourceConfig, moduleFiles: collectBuildEntryInputPaths(result, sourceConfig, configDir) },
 	});
+}
+
+/**
+ * The views `entryPath`'s import graph imports, each with the name of its Integration: the files the server graph
+ * build turns into View References, found by its own scan of the entry. `undefined` when there is no config.
+ *
+ * @remarks
+ * For a runtime that loads the entry from source: the Bun preload runs it in a process of its own
+ * (`ecopages/bin/scan-entry-views.js`). It finalizes the config, and the entry's `createApp` finalizes the config's
+ * plugin instances again, which fails in one process, for an instance a compiled dependency constructs too.
+ *
+ * The config's output and work folders are a folder of the scan's own in the config graph cache, removed when the
+ * scan is done, or by the sweep of the next scan, build or dev start when its process was killed
+ * ({@link removeStaleConfigGraphs}). Each Processor gets a context in those folders and no `setup()`: a plugin that
+ * resolves a Processor's module, such as `ecopages:content/<collection>`, generates it there, never in the folders a
+ * running dev server or build uses.
+ */
+export async function scanSourceEntryViews(entryPath: string): Promise<Map<string, string> | undefined> {
+	const sourceConfig = resolveEcoConfigPath({ required: false });
+	if (!sourceConfig) return undefined;
+	const cacheDir = configGraphCacheDir(path.dirname(sourceConfig));
+	removeStaleConfigGraphs(cacheDir);
+	const scanDir = path.join(cacheDir, `${process.pid}-${randomUUID()}`);
+	try {
+		const appConfig = await loadEcoPagesConfig({
+			configFile: sourceConfig,
+			directories: { distDir: path.join(scanDir, 'dist'), workDir: path.join(scanDir, 'work') },
+		});
+		for (const processor of appConfig.processors.values()) processor.setContext(appConfig);
+		const views = new Map<string, string>();
+		for (const file of await scanServerEntryViews(appConfig, entryPath)) {
+			const owner = findIntegrationForFile(appConfig.integrations, file);
+			if (owner) views.set(file, owner.name);
+		}
+		return views;
+	} finally {
+		fileSystem.remove(scanDir);
+	}
 }
 
 /** What a build leaves behind when its process exits. */

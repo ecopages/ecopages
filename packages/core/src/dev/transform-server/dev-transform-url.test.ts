@@ -7,54 +7,92 @@ import {
 	resolveDevTransformModuleSourcePath,
 	DEV_TRANSFORM_URL_PREFIX,
 } from './dev-transform-url.ts';
+import { DevModuleAccess } from './dev-module-access.ts';
+
+/** A temporary folder by its real path, so the paths a test builds are the ones the access check reads. */
+function tempDir(prefix: string): string {
+	return path.fromNative(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix))));
+}
+
+function accessFor(srcDir: string, workspacePackageRoots: string[] = [], workspaceRoot?: string): DevModuleAccess {
+	return new DevModuleAccess({ srcDir, workspacePackageRoots, workspaceRoot: workspaceRoot ?? path.dirname(srcDir) });
+}
 
 describe('dev transform urls', () => {
 	const srcDir = path.resolve('/app/src');
 
 	it('maps page source paths to stable browser URLs', () => {
 		const pagePath = path.join(srcDir, 'pages', 'login.tsx');
-		expect(resolveDevTransformModuleUrl(srcDir, pagePath)).toBe(`${DEV_TRANSFORM_URL_PREFIX}/pages/login.js`);
+		expect(resolveDevTransformModuleUrl(accessFor(srcDir), pagePath)).toBe(
+			`${DEV_TRANSFORM_URL_PREFIX}/pages/login.js`,
+		);
 	});
 
 	it('encodes dynamic route segments', () => {
 		const pagePath = path.join(srcDir, 'pages', 'users', '[id]', 'index.tsx');
-		expect(resolveDevTransformModuleUrl(srcDir, pagePath)).toContain('_id_');
+		expect(resolveDevTransformModuleUrl(accessFor(srcDir), pagePath)).toContain('_id_');
 	});
 
 	it('rejects entrypoints outside srcDir and extra roots', () => {
-		expect(() => resolveDevTransformModuleUrl(srcDir, '/etc/passwd.tsx')).toThrow(
-			'[dev-transform] Entrypoint must be under srcDir or a workspace package',
+		expect(() => resolveDevTransformModuleUrl(accessFor(srcDir), '/etc/passwd.tsx')).toThrow(
+			'[dev-transform] Entrypoint must be under srcDir, a workspace package',
 		);
 	});
 
 	it('maps workspace-package files to @fs URLs', () => {
-		const packageRoot = path.resolve('/repo/packages/testing');
-		const islandPath = path.join(packageRoot, 'src/kitchen-sink/react-shell.react.tsx');
-		expect(resolveDevTransformModuleUrl(srcDir, islandPath, [packageRoot])).toBe(
-			`${DEV_TRANSFORM_URL_PREFIX}/@fs/${islandPath
-				.replace(/^\//, '')
-				.replace(/\.tsx$/, '.js')
-				.split('/')
-				.map(encodeURIComponent)
-				.join('/')}`,
-		);
+		const tempRoot = tempDir('dev-transform-url-fs-');
+		try {
+			const packageRoot = path.join(tempRoot, 'packages/testing');
+			const islandPath = path.join(packageRoot, 'src/kitchen-sink/react-shell.react.tsx');
+			fs.mkdirSync(path.dirname(islandPath), { recursive: true });
+			fs.writeFileSync(islandPath, 'export const shell = 1;\n');
+			const access = accessFor(path.join(tempRoot, 'app/src'), [packageRoot], tempRoot);
+
+			expect(resolveDevTransformModuleUrl(access, islandPath)).toBe(
+				`${DEV_TRANSFORM_URL_PREFIX}/@fs/${islandPath
+					.replace(/^\//, '')
+					.replace(/\.tsx$/, '.js')
+					.split('/')
+					.map(encodeURIComponent)
+					.join('/')}`,
+			);
+		} finally {
+			fs.rmSync(tempRoot, { recursive: true, force: true });
+		}
+	});
+
+	it('maps a file of srcDir to one URL whether its path names srcDir as configured or by its real path', () => {
+		const tempRoot = tempDir('dev-transform-url-linked-root-');
+		try {
+			fs.mkdirSync(path.join(tempRoot, 'real/src/pages'), { recursive: true });
+			fs.writeFileSync(path.join(tempRoot, 'real/src/pages/index.tsx'), 'export default 1;\n');
+			fs.symlinkSync(path.join(tempRoot, 'real'), path.join(tempRoot, 'linked'), 'dir');
+			const access = accessFor(path.join(tempRoot, 'linked/src'), [], path.join(tempRoot, 'linked'));
+
+			expect(resolveDevTransformModuleUrl(access, path.join(tempRoot, 'real/src/pages/index.tsx'))).toBe(
+				resolveDevTransformModuleUrl(access, path.join(tempRoot, 'linked/src/pages/index.tsx')),
+			);
+		} finally {
+			fs.rmSync(tempRoot, { recursive: true, force: true });
+		}
 	});
 
 	it('resolves browser URLs back to source entrypoints', () => {
-		const tempRoot = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'dev-transform-url-roundtrip-')));
+		const tempRoot = tempDir('dev-transform-url-roundtrip-');
 		const pagesDir = path.join(tempRoot, 'src', 'pages');
 		fs.mkdirSync(pagesDir, { recursive: true });
 		const pagePath = path.join(pagesDir, 'index.tsx');
 		fs.writeFileSync(pagePath, 'export default function Page() { return null; }\n', 'utf8');
 
-		const moduleUrl = resolveDevTransformModuleUrl(path.join(tempRoot, 'src'), pagePath);
-		expect(resolveDevTransformModuleSourcePath(path.join(tempRoot, 'src'), moduleUrl)).toBe(pagePath);
+		const access = accessFor(path.join(tempRoot, 'src'));
+		const moduleUrl = resolveDevTransformModuleUrl(access, pagePath);
+		expect(resolveDevTransformModuleSourcePath(access, moduleUrl)).toBe(pagePath);
 
 		fs.rmSync(tempRoot, { recursive: true, force: true });
 	});
 
 	it('resolves stylesheet URLs back to css source files', () => {
-		const tempRoot = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'dev-transform-url-css-')));
+		const tempRoot = tempDir('dev-transform-url-css-');
 		const componentsDir = path.join(tempRoot, 'src', 'components');
 		fs.mkdirSync(componentsDir, { recursive: true });
 		const cssPath = path.join(componentsDir, 'widget.css');
@@ -62,11 +100,11 @@ describe('dev transform urls', () => {
 
 		const srcDir = path.join(tempRoot, 'src');
 		const moduleUrl = `${DEV_TRANSFORM_URL_PREFIX}/components/widget.css`;
-		expect(resolveDevTransformModuleSourcePath(srcDir, moduleUrl)).toBe(cssPath);
+		expect(resolveDevTransformModuleSourcePath(accessFor(srcDir), moduleUrl)).toBe(cssPath);
 	});
 
 	it('resolves @fs URLs back to workspace-package source files', () => {
-		const tempRoot = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'dev-transform-url-ws-')));
+		const tempRoot = tempDir('dev-transform-url-ws-');
 		const packageRoot = path.join(tempRoot, 'packages', 'testing');
 		const islandDir = path.join(packageRoot, 'src', 'kitchen-sink');
 		fs.mkdirSync(islandDir, { recursive: true });
@@ -74,8 +112,9 @@ describe('dev transform urls', () => {
 		fs.writeFileSync(islandPath, 'export const shell = 1;\n', 'utf8');
 
 		const srcDir = path.join(tempRoot, 'app', 'src');
-		const moduleUrl = resolveDevTransformModuleUrl(srcDir, islandPath, [packageRoot]);
-		expect(resolveDevTransformModuleSourcePath(srcDir, moduleUrl, [packageRoot])).toBe(islandPath);
+		const access = accessFor(srcDir, [packageRoot], tempRoot);
+		const moduleUrl = resolveDevTransformModuleUrl(access, islandPath);
+		expect(resolveDevTransformModuleSourcePath(access, moduleUrl)).toBe(islandPath);
 
 		fs.rmSync(tempRoot, { recursive: true, force: true });
 	});
@@ -86,7 +125,7 @@ describe('dev transform urls', () => {
 	const reservedFileName = process.platform === 'win32' ? 'island #1 100%.tsx' : 'island #1?100%.tsx';
 
 	it.each(['app', 'workspace'])('round-trips URL-reserved characters in %s module paths', (location) => {
-		const tempRoot = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'dev-url-encoded-')));
+		const tempRoot = tempDir('dev-url-encoded-');
 		try {
 			const srcDir = path.join(tempRoot, 'app', 'src');
 			const packageRoot = path.join(tempRoot, 'packages', 'my kit');
@@ -94,15 +133,18 @@ describe('dev transform urls', () => {
 			fs.mkdirSync(moduleDir, { recursive: true });
 			const sourcePath = path.join(moduleDir, reservedFileName);
 			fs.writeFileSync(sourcePath, 'export const island = 1;\n');
-			const moduleUrl = resolveDevTransformModuleUrl(srcDir, sourcePath, [packageRoot]);
+			const access = accessFor(srcDir, [packageRoot], tempRoot);
+			const moduleUrl = resolveDevTransformModuleUrl(access, sourcePath);
 			const requestPath = new URL(moduleUrl, 'http://localhost').pathname;
-			expect(resolveDevTransformModuleSourcePath(srcDir, requestPath, [packageRoot])).toBe(sourcePath);
+			expect(resolveDevTransformModuleSourcePath(access, requestPath)).toBe(sourcePath);
 		} finally {
 			fs.rmSync(tempRoot, { recursive: true, force: true });
 		}
 	});
 
 	it('rejects malformed URL encoding', () => {
-		expect(resolveDevTransformModuleSourcePath(srcDir, `${DEV_TRANSFORM_URL_PREFIX}/bad%zz.js`)).toBeUndefined();
+		expect(
+			resolveDevTransformModuleSourcePath(accessFor(srcDir), `${DEV_TRANSFORM_URL_PREFIX}/bad%zz.js`),
+		).toBeUndefined();
 	});
 });

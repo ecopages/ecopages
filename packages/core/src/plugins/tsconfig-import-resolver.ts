@@ -442,12 +442,16 @@ const subpathImportResolver = new ResolverFactory({
  * starts a package `imports` specifier is kept.
  * oxc-resolver returns native paths, so a result is converted to forward slashes like every other path core
  * compares; it is already real, since the resolver follows symbolic links.
+ *
+ * @param options.preserveBarrel - Returns an aliased `index.*` barrel itself, and a relative import by its real path.
+ * @param options.followBarrel - `false` returns an aliased barrel itself without reading it, and a relative import by
+ * the path it names: resolution by path only, for a caller that must authorize a file before it reads it.
  */
 export function resolveProjectModulePath(
 	projectRoot: string,
 	fromFile: string,
 	moduleSpecifier: string,
-	options?: { preserveBarrel?: boolean },
+	options?: { preserveBarrel?: boolean; followBarrel?: boolean },
 ): string | undefined {
 	return resolveProjectModule(projectRoot, fromFile, moduleSpecifier, options).path;
 }
@@ -461,12 +465,22 @@ export function resolveProjectModulePath(
  */
 export type ProjectModuleResolution = { path: string | undefined; read: readonly string[] };
 
+/** The resolution of a file the resolver found: an aliased barrel is collapsed to its target unless `options` keep it. */
+function collapseAliasedBarrel(
+	resolved: string,
+	options?: { preserveBarrel?: boolean; followBarrel?: boolean },
+): ProjectModuleResolution {
+	if (options?.preserveBarrel || options?.followBarrel === false) return { path: resolved, read: [] };
+	const target = resolveAliasedBarrelTarget(resolved);
+	return { path: target.path, read: target.barrel === undefined ? [] : [target.barrel] };
+}
+
 /** {@link resolveProjectModulePath}, with the barrel file it read to collapse an aliased barrel to its target. */
 export function resolveProjectModule(
 	projectRoot: string,
 	fromFile: string,
 	moduleSpecifier: string,
-	options?: { preserveBarrel?: boolean },
+	options?: { preserveBarrel?: boolean; followBarrel?: boolean },
 ): ProjectModuleResolution {
 	const specifier = stripSpecifierQuery(moduleSpecifier);
 	if (specifier.startsWith('#')) {
@@ -485,10 +499,7 @@ export function resolveProjectModule(
 	if (resolver) {
 		const result = resolver.sync(path.dirname(fromFile), specifier);
 		if (result.path) {
-			const resolved = path.fromNative(result.path);
-			if (options?.preserveBarrel) return { path: resolved, read: [] };
-			const target = resolveAliasedBarrelTarget(resolved);
-			return { path: target.path, read: target.barrel === undefined ? [] : [target.barrel] };
+			return collapseAliasedBarrel(path.fromNative(result.path), options);
 		}
 	}
 

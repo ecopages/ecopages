@@ -9,16 +9,34 @@ import { DEV_TRANSFORM_URL_PREFIX } from './dev-transform-url.ts';
 import { DevTransformBundler } from './dev-transform-bundler.ts';
 import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
+import { DevModuleAccess, type AuthorizedFile } from './dev-module-access.ts';
+import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
+
+function accessFor(appConfig: EcoPagesAppConfig): DevModuleAccess {
+	return new DevModuleAccess({ srcDir: appConfig.absolutePaths.srcDir, workspaceRoot: appConfig.rootDir });
+}
 
 const tempRoots: string[] = [];
+
+function authorized(appConfig: EcoPagesAppConfig, sourcePath: string): AuthorizedFile {
+	const file = accessFor(appConfig).authorize(sourcePath);
+	if (file === undefined) throw new Error(`Not allowed: ${sourcePath}`);
+	return file;
+}
 
 /** Compiles a module and rewrites its imports, which is what the dev server serves. */
 async function transpile(
 	bundler: DevTransformBundler,
+	appConfig: EcoPagesAppConfig,
 	sourcePath: string,
 	moduleVersion: (modulePath: string) => string | undefined = () => '7',
 ) {
-	return bundler.rewriteCompiledModule(sourcePath, await bundler.compileModule(sourcePath), 'graph.1', moduleVersion);
+	return bundler.rewriteCompiledModule(
+		sourcePath,
+		await bundler.compileModule(authorized(appConfig, sourcePath)),
+		'graph.1',
+		moduleVersion,
+	);
 }
 
 function createTempRoot(prefix: string): string {
@@ -43,6 +61,7 @@ describe('DevTransformBundler', () => {
 		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
 		const bundler = new DevTransformBundler({
 			appConfig: config,
+			access: accessFor(config),
 			contributors: [
 				{
 					ownsModule: () => true,
@@ -63,7 +82,7 @@ describe('DevTransformBundler', () => {
 			}),
 		});
 
-		await expect(transpile(bundler, entrypointPath)).rejects.toThrow(
+		await expect(transpile(bundler, config, entrypointPath)).rejects.toThrow(
 			`[widget-loader] ${path.fromNative(fs.realpathSync(entrypointPath))}: loader boom`,
 		);
 	});
@@ -92,6 +111,7 @@ describe('DevTransformBundler', () => {
 		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
 		const bundler = new DevTransformBundler({
 			appConfig: config,
+			access: accessFor(config),
 			vendorRegistry: new DevTransformVendorRegistry({
 				appConfig: config,
 			}),
@@ -101,10 +121,10 @@ describe('DevTransformBundler', () => {
 		const versions = new Map<string, string>([[layoutPath, '4']]);
 		const lookup = (modulePath: string) => versions.get(modulePath);
 
-		expect((await transpile(bundler, pagePath, lookup)).code).toContain(`${layoutUrl}?v=4&g=graph.1`);
+		expect((await transpile(bundler, config, pagePath, lookup)).code).toContain(`${layoutUrl}?v=4&g=graph.1`);
 
 		versions.set(layoutPath, '9');
-		const after = await transpile(bundler, pagePath, lookup);
+		const after = await transpile(bundler, config, pagePath, lookup);
 
 		expect(after.code).toContain(`${layoutUrl}?v=9&g=graph.1`);
 		expect(after.moduleVersions).toEqual([{ path: layoutPath, variant: undefined, version: '9' }]);
@@ -122,14 +142,15 @@ describe('DevTransformBundler', () => {
 		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
 		const bundler = new DevTransformBundler({
 			appConfig: config,
+			access: accessFor(config),
 			vendorRegistry: new DevTransformVendorRegistry({
 				appConfig: config,
 			}),
 		});
 
 		const [pageResult, componentResult] = await Promise.all([
-			transpile(bundler, firstPath),
-			transpile(bundler, secondPath),
+			transpile(bundler, config, firstPath),
+			transpile(bundler, config, secondPath),
 		]);
 
 		expect(pageResult.code).toContain('page');
@@ -168,12 +189,13 @@ describe('DevTransformBundler', () => {
 
 		const bundler = new DevTransformBundler({
 			appConfig: config,
+			access: accessFor(config),
 			vendorRegistry: new DevTransformVendorRegistry({
 				appConfig: config,
 			}),
 		});
 
-		const result = await transpile(bundler, entrypointPath);
+		const result = await transpile(bundler, config, entrypointPath);
 
 		expect(result.code).toContain('/hero.jpg');
 		expect(result.code).not.toMatch(/from ["']images["']/);
@@ -191,9 +213,10 @@ describe('DevTransformBundler', () => {
 			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
 			const bundler = new DevTransformBundler({
 				appConfig: config,
+				access: accessFor(config),
 				vendorRegistry: new DevTransformVendorRegistry({ appConfig: config }),
 			});
-			return transpile(bundler, scriptPath);
+			return transpile(bundler, config, scriptPath);
 		}
 
 		it.each(['Worker', 'SharedWorker'])(
@@ -298,6 +321,7 @@ describe('DevTransformBundler', () => {
 		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
 		const bundler = new DevTransformBundler({
 			appConfig: config,
+			access: accessFor(config),
 			vendorRegistry: new DevTransformVendorRegistry({ appConfig: config }),
 		});
 		const original = BrowserBundleService.prototype.bundle;
@@ -328,8 +352,8 @@ describe('DevTransformBundler', () => {
 			return result;
 		});
 
-		const older = bundler.compileModule(modulePath, undefined, 'older');
-		const newer = await bundler.compileModule(modulePath, undefined, 'newer');
+		const older = bundler.compileModule(authorized(config, modulePath), undefined, 'older');
+		const newer = await bundler.compileModule(authorized(config, modulePath), undefined, 'newer');
 		await older;
 
 		expect(newer.code).toContain('"after"');

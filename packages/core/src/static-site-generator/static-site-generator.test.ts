@@ -445,7 +445,9 @@ describe('StaticSiteGenerator', () => {
 		test('emits explicit views when there are no filesystem Pages', async () => {
 			const view = Object.assign(() => null, {
 				cache: 'static' as const,
-				config: { identity: { ...testInjectedMeta, file: '/test/project/src/views/hello.ts' } },
+				config: {
+					identity: { ...testInjectedMeta, file: '/test/project/src/views/hello.ts', defaultPage: true },
+				},
 			});
 			const loader = Object.assign(async () => ({ default: view }), {
 				filePath: '/test/project/src/views/hello.ts',
@@ -650,7 +652,7 @@ describe('StaticSiteGenerator', () => {
 			});
 			const ssg = new StaticSiteGenerator({ appConfig });
 			const explicitView = Object.assign(() => null, {
-				config: { identity: { ...testInjectedMeta, file: '/src/views/explicit.tsx' } },
+				config: { identity: { ...testInjectedMeta, file: '/src/views/explicit.tsx', defaultPage: true } },
 			});
 
 			await expect(
@@ -818,7 +820,7 @@ describe('StaticSiteGenerator', () => {
 		test('should emit registered semantic error views through the explicit renderer', async () => {
 			const ssg = new StaticSiteGenerator({ appConfig: createMockConfig() });
 			const view = Object.assign(() => null, {
-				config: { identity: { integration: 'fixture', file: '/src/views/not-found.tsx' } },
+				config: { identity: { integration: 'fixture', file: '/src/views/not-found.tsx', defaultPage: true } },
 			});
 			const renderExplicitView = vi.fn(async () => new Response('<html>Registered not found</html>'));
 
@@ -1115,7 +1117,7 @@ describe('StaticSiteGenerator', () => {
 			}));
 			const privateView = Object.assign(() => null, {
 				cache: 'static',
-				config: { identity: { ...testInjectedMeta, file: '/src/views/private.tsx' } },
+				config: { identity: { ...testInjectedMeta, file: '/src/views/private.tsx', defaultPage: true } },
 				metadata,
 			}) as any;
 

@@ -1,31 +1,48 @@
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
-
-const SCRIPT_MODULE_EXTENSION = /\.[cm]?[jt]sx?$/;
+import {
+	findDefaultPageCall,
+	isScriptModule,
+	mayCallEcoFactory,
+	type AstNode,
+} from '../../plugins/eco-factory-calls.ts';
 
 /**
- * True when an Integration-owned file imported from the server entry is a view,
- * so its import becomes a view reference.
+ * Whether the default export of `contents` is a literal `eco.page(...)` call, directly or through a top-level
+ * `const`: what makes a module a view.
  *
  * @remarks
- * A view is the default export, so a script module without one, such as a file of
- * plain components or a barrel, is not a view and loads as itself. Type-only
- * exports do not count. Files that are not script modules (`.html`, `.mdx`) are
- * views. A script module that does not parse is not, so the runtime or bundler
- * loading it reports the syntax error.
+ * The same literal call the identity transform finds, so a module is a view exactly when the build attributes a Page
+ * to it. A default it re-exports from another module is not one, as a route file must hold its Page's call, and
+ * neither is a module that does not parse.
+ */
+export function exportsEcoPageAsDefault(contents: string, filePath: string): boolean {
+	if (!mayCallEcoFactory(contents)) return false;
+	let program: AstNode;
+	try {
+		const parsed = parseModuleSource(filePath, contents, { sourceType: 'module' });
+		if (parsed.errors.length > 0) return false;
+		program = parsed.program as unknown as AstNode;
+	} catch {
+		return false;
+	}
+	return findDefaultPageCall(program) !== undefined;
+}
+
+/**
+ * True when an Integration-owned file imported from the server entry is a view, so its import becomes a view
+ * reference.
+ *
+ * @remarks
+ * Only `eco.page` makes a view: a script module is one when its default export is a literal `eco.page(...)` call in
+ * that file ({@link exportsEcoPageAsDefault}), wherever the file lives. Any other module, such as a default-exported
+ * plain component, a file of components or a barrel that re-exports a default, loads as itself. A script module that
+ * does not parse is not a view, so the runtime or bundler loading it reports the syntax error. Files that are not
+ * script modules (`.html`, `.mdx`) are views: each is one Page, declared by the file itself.
  */
 export function isViewModule(filePath: string, source: string): boolean {
-	if (!SCRIPT_MODULE_EXTENSION.test(filePath)) {
+	if (!isScriptModule(filePath)) {
 		return true;
 	}
 
-	const result = parseModuleSource(filePath, source);
-	if (result.errors.length > 0) {
-		return false;
-	}
-
-	return result.module.staticExports.some((staticExport) =>
-		staticExport.entries.some(
-			(entry) => !entry.isType && (entry.exportName.kind === 'Default' || entry.exportName.name === 'default'),
-		),
-	);
+	return exportsEcoPageAsDefault(source, filePath);
 }

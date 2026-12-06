@@ -6,11 +6,11 @@ import {
 	isBarePackageImportSpecifier,
 	projectModuleCandidates,
 	resolveProjectModule,
-	resolveProjectModulePath,
 } from '../../plugins/tsconfig-import-resolver.ts';
 import { withGraphVersion } from '../../hmr/hmr-asset-paths.ts';
 import type { ModuleVersionUse } from '../../types/dev-transform-types.ts';
 import { resolveDevTransformModuleUrl } from './dev-transform-url.ts';
+import type { DevModuleAccess } from './dev-module-access.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { canonicalPath } from './dev-state.ts';
 import {
@@ -133,9 +133,13 @@ type ResolvedSpecifier = {
 type RewriteModuleImportsOptions = {
 	code: string;
 	sourcePath: string;
-	srcDir: string;
 	projectRoot: string;
-	extraModuleRoots?: readonly string[];
+	/**
+	 * Which files the server may serve. When the module being rewritten is one the server may read, the modules it
+	 * imports are allowed too ({@link DevModuleAccess.allowServedModule}), so a served module authorizes what its
+	 * browser graph reaches.
+	 */
+	access: DevModuleAccess;
 	resolveVendorImport: (specifier: string) => Promise<VendorImport>;
 	moduleVersion?: ModuleVersion;
 	/** The vendor graph version every URL of the module is written for; see {@link withGraphVersion}. */
@@ -180,9 +184,10 @@ export type BrowserImports = {
 	unbundledWorkers: readonly WorkerUrl[];
 	/**
 	 * The files whose creation or change changes what a project import or Worker URL resolves to, each of which makes
-	 * the importer compile again: the barrel the resolver read to collapse an alias to its target, and the candidates
-	 * that do not exist ahead of the file it resolved to, such as a `local` file a `paths` alias tries before its
-	 * `default`, or all of them for a specifier that resolves to no file; see `projectModuleCandidates`.
+	 * the importer compile again: the candidates that do not exist ahead of the file it resolved to, such as a `local`
+	 * file a `paths` alias tries before its `default`, or all of them for a specifier that resolves to no file; see
+	 * `projectModuleCandidates`. Resolution is by path alone, so an aliased barrel is imported as itself and an edit to
+	 * it reaches the importer through the barrel's own version.
 	 */
 	resolutionInputs: readonly string[];
 };
@@ -214,7 +219,9 @@ export function readBrowserImports(code: string, sourcePath: string, projectRoot
 				unbundledWorkers.push(url);
 				continue;
 			}
-			const resolution = resolveProjectModule(projectRoot, normalizedSource, url.specifier);
+			const resolution = resolveProjectModule(projectRoot, normalizedSource, url.specifier, {
+				followBarrel: false,
+			});
 			const workerPath = resolution.path;
 			resolutionInputs.push(
 				...resolutionInputsOf(projectRoot, normalizedSource, url.specifier, workerPath, resolution.read),
@@ -271,7 +278,13 @@ function resolutionInputsOf(
 	return [...read, ...candidates.slice(0, index).filter((candidate) => !fileSystem.exists(candidate))];
 }
 
-/** Where one specifier of `sourcePath` leads; see {@link readBrowserImports}. */
+/**
+ * Where one specifier of `sourcePath` leads; see {@link readBrowserImports}.
+ *
+ * @remarks
+ * Resolved by path only (`followBarrel: false`), never by reading the target, so a module the server may not read is not
+ * opened to follow a barrel: the server authorizes a module before it reads it.
+ */
 function resolveImportTarget(
 	specifier: string,
 	sourcePath: string,
@@ -291,7 +304,7 @@ function resolveImportTarget(
 	const absolute = resolveAbsoluteModulePath(withoutQuery);
 	const { path: resolvedPath, read } = absolute
 		? { path: absolute, read: [] }
-		: resolveProjectModule(projectRoot, sourcePath, withoutQuery);
+		: resolveProjectModule(projectRoot, sourcePath, withoutQuery, { followBarrel: false });
 	return { target: resolvedPath ? { kind: 'module', path: resolvedPath, variant } : undefined, read };
 }
 
@@ -325,11 +338,14 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 	);
 	for (const url of unbundledWorkers) appLogger.warn(formatUnbundledWorkerWarning(url, normalizedSource));
 
+	const { access } = options;
+	const servesImports = access.authorize(normalizedSource) !== undefined;
 	const moduleVersions: ModuleVersionUse[] = [];
 	const moduleUrl = (resolvedPath: string, variant?: string) => {
+		if (servesImports) access.allowServedModule(resolvedPath);
 		const version = options.moduleVersion?.(resolvedPath, variant);
 		moduleVersions.push({ path: resolvedPath, variant, version });
-		const baseUrl = resolveDevTransformModuleUrl(options.srcDir, resolvedPath, options.extraModuleRoots);
+		const baseUrl = resolveDevTransformModuleUrl(access, resolvedPath);
 		return withGraphVersion(versionedDevTransformModuleUrl(baseUrl, version, variant), options.graphVersion);
 	};
 	const edits: ImportEdit[] = workers.map(({ url, path: workerPath }) => {

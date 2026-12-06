@@ -24,6 +24,8 @@ import {
 import { GRAPH_VERSION_PARAM, MODULE_VERSION_PARAM } from '../../hmr/hmr-asset-paths.ts';
 import { compileStylesheetModule } from '../../assets/asset-processing-service/processors/stylesheet/stylesheet-module.ts';
 import { resolveWorkspacePackageWatchRoots } from '../../watchers/workspace-package-watch-roots.ts';
+import { findWorkspaceRoot } from '../../utils/workspace-root.ts';
+import { DevModuleAccess, type AuthorizedFile } from './dev-module-access.ts';
 import { resolveDevTransformModuleSourcePath, resolveDevTransformModuleUrl } from './dev-transform-url.ts';
 import {
 	BrowserModuleGraph,
@@ -33,7 +35,7 @@ import {
 	type BrowserModule,
 	type BrowserModuleRef,
 } from './dev-browser-module-graph.ts';
-import { DevState, FRESHNESS_ROUNDS, hashIfExists, yieldToEventLoop } from './dev-state.ts';
+import { DevState, FRESHNESS_ROUNDS, yieldToEventLoop } from './dev-state.ts';
 import type { DevTransformBundleContributor, DevTransformBundleResult } from './types.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 import type { VendorSnapshot } from '../../types/dev-transform-types.ts';
@@ -55,7 +57,7 @@ export type DevTransformServerOptions = {
  * compile error, or a source that no longer exists.
  */
 type ModuleOutcome =
-	| { kind: 'served'; code: string; dependencies?: string[] }
+	| { kind: 'served'; code: string; dependencies?: string[]; realPath: string }
 	| { kind: 'failed'; message: string }
 	| { kind: 'missing'; message: string };
 
@@ -110,13 +112,19 @@ export class DevTransformServer {
 	 * page, and the next save that compiles replaces it. It answers a request of the same two versions, or of none; a
 	 * request that names another module version is not answered with it, since its imports name the versions it was
 	 * written at. A module that never compiled answers `500`. The server only exists in `ecopages dev`, so it applies the
-	 * rule of `keepsLastGoodOutput` without asking it.
+	 * rule of `keepsLastGoodOutput` without asking it. Each module keeps the real path it was compiled from, and answers
+	 * only while the source still authorizes to that file, so a link moved to another file never answers with the
+	 * module of the file it named before.
 	 */
 	private readonly lastCompiled = new Map<
 		string,
-		{ version: string; moduleVersion: string | undefined; code: string }
+		{ version: string; moduleVersion: string | undefined; code: string; realPath: string }
 	>();
-	private readonly extraModuleRoots: readonly string[];
+	/**
+	 * Which files the server reads. The modules of installed packages it serves are each registered entrypoint of a
+	 * package this process compiled, and each module one of them imports, allowed as it is compiled.
+	 */
+	private readonly access: DevModuleAccess;
 	private readonly stylesheetKinds: StylesheetKinds;
 	private readonly installStamp: DevTransformInstallStamp;
 	private readonly graph: BrowserModuleGraph;
@@ -127,7 +135,11 @@ export class DevTransformServer {
 		this.onModuleDependencies = options.onModuleDependencies;
 		this.onTransformError = options.onTransformError;
 		this.contributors.push(...(options.contributors ?? []));
-		this.extraModuleRoots = resolveWorkspacePackageWatchRoots(this.appConfig.rootDir);
+		this.access = new DevModuleAccess({
+			srcDir: this.appConfig.absolutePaths.srcDir,
+			workspacePackageRoots: resolveWorkspacePackageWatchRoots(this.appConfig.rootDir),
+			workspaceRoot: findWorkspaceRoot(this.appConfig.rootDir),
+		});
 		this.installStamp = new DevTransformInstallStamp(this.appConfig.rootDir);
 		this.vendorRegistry = new DevTransformVendorRegistry({
 			appConfig: options.appConfig,
@@ -144,29 +156,41 @@ export class DevTransformServer {
 			appConfig: options.appConfig,
 			contributors: this.contributors,
 			vendorRegistry: this.vendorRegistry,
-			extraModuleRoots: this.extraModuleRoots,
+			access: this.access,
 		});
 		this.graph = new BrowserModuleGraph({
 			projectRoot: this.appConfig.rootDir,
 			state: this.state,
-			compileModule: (modulePath, variant, identity) => this.bundler.compileModule(modulePath, variant, identity),
-			compileStylesheet: (modulePath) => this.compileStylesheet(modulePath),
+			access: this.access,
+			compileModule: (file, variant, identity) => this.bundler.compileModule(file, variant, identity),
+			compileStylesheet: (file) => this.compileStylesheet(file),
 			isStylesheet: (modulePath) => this.stylesheetKinds.isStylesheet(modulePath),
 		});
 	}
 
+	/**
+	 * Registers a browser entrypoint a render names, and returns its URL.
+	 *
+	 * @remarks
+	 * The module is one the server names itself, a Page, a template or an Integration's runtime entry, so it is allowed
+	 * at its real path wherever it lies ({@link DevModuleAccess.allowServedModule}), as are the modules its browser graph
+	 * reaches as they are crawled. A package linked from outside the workspace is served this way, and no file of it
+	 * that no graph reached.
+	 */
 	registerModule(sourcePath: string): string {
+		this.access.allowServedModule(sourcePath);
+		return this.mapModule(sourcePath);
+	}
+
+	/** The URL of the module at `sourcePath`, recorded both ways, without allowing it. */
+	private mapModule(sourcePath: string): string {
 		const normalized = path.resolve(sourcePath);
 		const existing = this.sourceToUrl.get(normalized);
 		if (existing) {
 			return existing;
 		}
 
-		const url = resolveDevTransformModuleUrl(
-			this.appConfig.absolutePaths.srcDir,
-			normalized,
-			this.extraModuleRoots,
-		);
+		const url = resolveDevTransformModuleUrl(this.access, normalized);
 		this.sourceToUrl.set(normalized, url);
 		this.urlToSource.set(url, normalized);
 		return url;
@@ -487,6 +511,8 @@ export class DevTransformServer {
 		if (requestedVersion !== null && requestedVersion !== version) return createOutdatedGraphResponse();
 		const sourcePath = this.urlToSource.get(url.pathname) ?? this.resolveSourcePathFromModuleUrl(url.pathname);
 		if (!sourcePath) return null;
+		const denied = this.deniedResponse(sourcePath);
+		if (denied !== undefined) return denied;
 		return this.serveModule(url, sourcePath, version);
 	}
 
@@ -598,6 +624,7 @@ export class DevTransformServer {
 				version,
 				moduleVersion: this.moduleVersion(sourcePath, variant),
 				code: outcome.code,
+				realPath: outcome.realPath,
 			});
 			if (isEcopagesEnvEnabled('ECOPAGES_STARTUP_TRACE')) {
 				appLogger.debug(
@@ -608,7 +635,7 @@ export class DevTransformServer {
 		}
 		this.recordFailure(path.resolve(sourcePath), outcome.message);
 		this.failedRevisions.set(key, requestedModuleVersion ?? this.moduleVersion(sourcePath, variant));
-		const lastCompiled = fileSystem.exists(sourcePath) ? this.lastCompiled.get(key) : undefined;
+		const lastCompiled = this.lastCompiledOf(sourcePath, key);
 		if (lastCompiled?.version === version && lastCompiled.moduleVersion !== undefined) {
 			this.graph.pinModuleVersion(key, Number(lastCompiled.moduleVersion));
 		}
@@ -624,24 +651,63 @@ export class DevTransformServer {
 		});
 	}
 
+	/** The last module `sourcePath` compiled to, while it still authorizes to the file that module was compiled from. */
+	private lastCompiledOf(sourcePath: string, key: string) {
+		const lastCompiled = this.lastCompiled.get(key);
+		if (lastCompiled === undefined || this.access.authorize(sourcePath)?.realPath !== lastCompiled.realPath) {
+			return undefined;
+		}
+		return lastCompiled;
+	}
+
 	private recordFailure(source: string, message: string): void {
 		this.failedSources.set(source, message);
 		this.onTransformError?.(message);
 	}
 
 	private resolveSourcePathFromModuleUrl(moduleUrl: string): string | undefined {
-		const discoveredSourcePath = resolveDevTransformModuleSourcePath(
-			this.appConfig.absolutePaths.srcDir,
-			moduleUrl,
-			this.extraModuleRoots,
-			this.stylesheetKinds,
-		);
+		const discoveredSourcePath = resolveDevTransformModuleSourcePath(this.access, moduleUrl, this.stylesheetKinds);
 		if (!discoveredSourcePath) {
 			return undefined;
 		}
 
-		this.registerModule(discoveredSourcePath);
+		this.mapModule(discoveredSourcePath);
 		return path.resolve(discoveredSourcePath);
+	}
+
+	/**
+	 * The answer to a request for a module the server may not read now, or `undefined` when it may.
+	 *
+	 * @remarks
+	 * Checked on every request, for a registered URL too, so a link retargeted since is judged by its new target. The
+	 * URL is the dev transform's, so it answers a plain `404` rather than reaching the routes: one for a module that no
+	 * longer exists, or one that names the file by its path from the app root and no more.
+	 */
+	private deniedResponse(sourcePath: string): Response | undefined {
+		if (this.access.authorize(sourcePath) !== undefined) return undefined;
+		return this.missingModuleResponse(this.unservedMessage(sourcePath));
+	}
+
+	private unservedMessage(sourcePath: string): string {
+		return fileSystem.exists(sourcePath)
+			? `[dev-transform] Not served: ${this.rootRelative(sourcePath)} lies outside the files the dev server may read`
+			: this.missingModuleMessage(sourcePath);
+	}
+
+	private missingModuleMessage(sourcePath: string): string {
+		return `[dev-transform] Missing source module: ${this.rootRelative(sourcePath)}`;
+	}
+
+	/** `sourcePath` as a browser may see it: relative to the app root, so no folder of the machine reaches it. */
+	private rootRelative(sourcePath: string): string {
+		return `/${path.relative(this.appConfig.rootDir, path.resolve(sourcePath))}`;
+	}
+
+	private missingModuleResponse(message: string): Response {
+		return new Response(message, {
+			status: 404,
+			headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store, must-revalidate' },
+		});
 	}
 
 	private createJavaScriptResponse(code: string): Response {
@@ -661,13 +727,20 @@ export class DevTransformServer {
 	 * The stylesheets its CSS inlined are not reported as module dependencies: an edit to one reaches this module
 	 * through the development stylesheet service, which plans the importing stylesheet as changed when its output does.
 	 * Reporting them would send the partial itself to HMR, which no served module imports.
+	 *
+	 * The stylesheet is authorized before it is read, as a script module is (`DevTransformBundler.compileModule`), and
+	 * compiled from the real path that check returned: its content, and the name its CSS Module classes are scoped by,
+	 * which is the path the server build compiles it from, since Rolldown follows symlinks. A server render and the
+	 * browser module therefore name the classes of a stylesheet a symlink reaches alike.
 	 */
-	private async compileStylesheet(sourcePath: string): Promise<{ code: string }> {
+	private async compileStylesheet(file: AuthorizedFile): Promise<{ code: string }> {
 		try {
-			return { code: (await compileStylesheetModule(this.appConfig, sourcePath)).code };
+			return { code: (await compileStylesheetModule(this.appConfig, file.realPath)).code };
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
-			throw new Error(`[dev-transform] Failed to compile stylesheet ${sourcePath}: ${message}`, { cause: error });
+			throw new Error(`[dev-transform] Failed to compile stylesheet ${file.requestedPath}: ${message}`, {
+				cause: error,
+			});
 		}
 	}
 
@@ -677,10 +750,12 @@ export class DevTransformServer {
 	 * @remarks
 	 * The outcome is the rewrite of the module's compile in the {@link BrowserModuleGraph}, the one its crawl read,
 	 * so a first visit compiles each module once. It is returned only if that compile is still current when the
-	 * rewrite is done, and only if the source still has the hash it compiled then, so a save the watcher has not
-	 * reported yet is compiled first too. A compile error is reported on the same terms, so a failure of a source
-	 * fixed meanwhile is not. Otherwise the module is served again, a bounded number of times with the event loop
-	 * running in between. It has no effect of its own: {@link DevTransformServer.publish} applies them.
+	 * rewrite is done, and only if the source is still allowed, at the real path and with the hash it compiled then,
+	 * so a save the watcher has not reported yet, or a link retargeted to a file of the same content, is compiled first
+	 * too. A compile error is reported on the same terms, so a failure of a source fixed meanwhile is not. Otherwise
+	 * the module is served again, a bounded number of times with the event loop running in between. A source the
+	 * server may not read, or that no longer exists, is `missing`. It has no effect of its own:
+	 * {@link DevTransformServer.publish} applies them.
 	 */
 	private async materialize(
 		sourcePath: string,
@@ -706,18 +781,21 @@ export class DevTransformServer {
 		for (let round = 0; round < FRESHNESS_ROUNDS; round += 1) {
 			const crawled = isStylesheet ? undefined : await this.ensureBrowserGraph([ref]);
 			const module = crawled?.modules.get(key) ?? (await this.graph.get(ref));
-			const sourceHash = hashIfExists(normalized);
-			if (sourceHash === undefined) {
-				return {
-					kind: 'missing',
-					message: `[dev-transform] Missing source module: /${path.relative(this.appConfig.rootDir, normalized)}`,
-				};
-			}
-			const isCurrent = () =>
-				this.graph.isCurrent(module) &&
-				hashIfExists(normalized) === module.sourceHash &&
-				(crawled === undefined || this.graph.isCurrentCrawl(crawled));
-			if (module.sourceHash !== sourceHash) {
+			const file = this.access.authorize(normalized);
+			if (file === undefined) return { kind: 'missing', message: this.unservedMessage(normalized) };
+			const sourceHash = file.hash();
+			if (sourceHash === undefined) return { kind: 'missing', message: this.missingModuleMessage(normalized) };
+			const isCurrent = () => {
+				const current = this.access.authorize(normalized);
+				return (
+					current !== undefined &&
+					this.graph.isCurrent(module) &&
+					current.realPath === module.realPath &&
+					current.hash() === module.sourceHash &&
+					(crawled === undefined || this.graph.isCurrentCrawl(crawled))
+				);
+			};
+			if (module.sourceHash !== sourceHash || module.realPath !== file.realPath) {
 				this.state.fileChanged(normalized);
 			} else if (module.error !== undefined) {
 				if (isCurrent()) return { kind: 'failed', message: module.error };
@@ -725,7 +803,7 @@ export class DevTransformServer {
 				const result = isStylesheet
 					? { code: module.compiled.code }
 					: await this.rewrite(normalized, module, module.compiled, graphVersion);
-				if (isCurrent()) return { kind: 'served', ...result };
+				if (isCurrent()) return { kind: 'served', ...result, realPath: file.realPath };
 			}
 			await yieldToEventLoop();
 		}

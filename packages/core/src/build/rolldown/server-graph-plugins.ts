@@ -11,8 +11,10 @@ import {
 	isViewModule,
 	viewReferenceModuleSource,
 } from '../server/view-reference.ts';
+import { isScriptModule } from '../../plugins/eco-factory-calls.ts';
 import { WORKER_CONSTRUCTOR_PATTERN, findWorkerUrls, isUnbundledWorkerUrl } from '../worker-urls.ts';
 import { fromRolldownModuleId } from './rolldown-module-id.ts';
+import { isPackageSourceKey, toSourceKey } from '../../utils/source-key.ts';
 import { publishedEcopagesPackageOf } from './ecopages-packages.ts';
 
 /** How one build emits the server graph that `ecopages start` runs. */
@@ -53,7 +55,7 @@ export type ServerGraphBuildOptions = {
 	integrations: readonly { name: string; extensions: readonly string[]; compilesPageModules: boolean }[];
 	/**
 	 * Called with each view a module of the entry's graph imports, as a reference or not, so the build records every
-	 * view `ctx.render` or `app.static` may receive.
+	 * view `ctx.render` or `app.static` may receive. A scan reports each view the entry's graph imports.
 	 */
 	onEntryGraphView?: (file: string) => void;
 	/** Called with each module of the entry's graph that imports a view, as a View Reference or as the real view. */
@@ -243,6 +245,9 @@ function findRouteReachedModules(
  * module that imports no view behaves the same either way), and stops the build before anything is emitted; the caller
  * builds once more with those modules shared, and that second walk must find nothing new. A view whose Integration compiles Pages itself (HTML Pages) has no module: a shared module or a route that
  * imports one fails the build, naming the files.
+ *
+ * To tell a view, the hook resolves the import with every other plugin (`this.resolve`), and an import that is not a
+ * reference keeps that result, external or not, so no import it checks is resolved twice.
  */
 function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPlugin {
 	const entryPath = realpathOf(options.entryPath);
@@ -269,18 +274,40 @@ function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPl
 		entryGraph.has(importerPath) ||
 		compiledViewExtensions.some((extension) => source.endsWith(extension));
 	const relative = (file: string) => path.relative(options.appRoot, file);
-	const realAppRoot = realpathOf(options.appRoot);
-	const referenceFile = (id: string) =>
-		id.startsWith(VIEW_REFERENCE_PREFIX)
-			? path.resolve(realAppRoot, id.slice(VIEW_REFERENCE_PREFIX.length))
-			: undefined;
+	/**
+	 * The file of each View Reference module, by its id. The id names the view by its source key, so the module's
+	 * output file names no folder outside the app root, as a view of a linked package would by a relative path.
+	 */
+	const referenceFiles = new Map<string, string>();
+	const referenceId = (file: string) => {
+		const id = `${VIEW_REFERENCE_PREFIX}${toSourceKey(options.appRoot, file)}`;
+		referenceFiles.set(id, file);
+		return id;
+	};
+	const referenceFile = (id: string) => referenceFiles.get(id);
 	const recordViewImporter = (importerPath: string) => {
 		if (importsView.has(importerPath)) return;
 		importsView.add(importerPath);
 		if (!scanning) options.onEntryGraphViewImporter?.(importerPath);
 	};
+	/**
+	 * Records that a module of the entry's graph imports a view, and fails the build for a view of a package that is
+	 * not a script module.
+	 *
+	 * @remarks
+	 * Only `eco.page` makes a view of a package: the Integrations that compile HTML and MDX Pages compile them from the
+	 * app, and a start would revive the emitted module from a source it cannot locate.
+	 */
+	const recordEntryGraphView = (context: PluginContext, importerPath: string, file: string) => {
+		if (!isScriptModule(file) && isPackageSourceKey(toSourceKey(options.appRoot, file))) {
+			context.error(
+				`${relative(importerPath)} imports ${relative(file)}, a ${path.extname(file)} view of a package. Only eco.page makes a view of a package: its Integration compiles an HTML or MDX view from the app. Move the view into the app, or declare it with eco.page in a script module of the package.`,
+			);
+		}
+		recordViewImporter(importerPath);
+	};
 	const viewOwnerOf = (file: string) => {
-		if (isExemptFromViewReference(file, { entryPath, appRoot: options.appRoot })) return undefined;
+		if (isExemptFromViewReference(file, { entryPath })) return undefined;
 		const owner = findViewOwner(integrations, file);
 		return owner && isViewModule(file, fileSystem.readFileSync(file)) ? owner : undefined;
 	};
@@ -294,15 +321,15 @@ function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPl
 				if (!needsViewCheck(importerPath, source)) return null;
 				const inEntryGraph = scanning || entryGraph.has(importerPath);
 				const resolved = await this.resolve(source, importer, { ...extra, skipSelf: true });
-				if (!resolved || resolved.external) return null;
+				if (!resolved || resolved.external) return resolved;
 				const file = path.resolve(fromRolldownModuleId(resolved.id).split('?')[0]!);
 				const owner = viewOwnerOf(file);
-				if (!owner) return null;
-				if (inEntryGraph) recordViewImporter(importerPath);
+				if (!owner) return resolved;
+				if (inEntryGraph) recordEntryGraphView(this, importerPath, file);
 				const route = shared.get(importerPath);
-				if (inEntryGraph && !route) return `${VIEW_REFERENCE_PREFIX}${relative(file)}`;
+				if (inEntryGraph && !route) return referenceId(file);
 				if (inEntryGraph) options.onEntryGraphView?.(file);
-				if (!compilesPageModules.has(owner.name)) return null;
+				if (!compilesPageModules.has(owner.name)) return resolved;
 				this.error(
 					route
 						? `${relative(importerPath)} imports ${relative(file)}, a view its Integration compiles itself, but both ${relative(entryPath)} and the route ${relative(route)} reach ${relative(importerPath)}, so it cannot be a View Reference. Import the view from a module only ${relative(entryPath)} reaches.`
@@ -314,9 +341,9 @@ function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPl
 			const file = referenceFile(id);
 			if (!file) return null;
 			const owner = findViewOwner(integrations, file);
-			if (!scanning) {
-				options.onEntryGraphView?.(file);
-				if (!owner || !compilesPageModules.has(owner.name)) this.emitFile({ type: 'chunk', id: file });
+			options.onEntryGraphView?.(file);
+			if (!scanning && (!owner || !compilesPageModules.has(owner.name))) {
+				this.emitFile({ type: 'chunk', id: file });
 			}
 			return { code: viewReferenceModuleSource(file, owner?.name, options.appRoot), moduleSideEffects: false };
 		},

@@ -15,6 +15,7 @@ export {
 	resolveDevelopmentRecoveryWatch,
 } from './dev/development-restart.ts';
 export { ENTRY_COMMAND_FLAGS, getEntryCommandFlagNames } from './utils/entry-command-flags.ts';
+export { ECOPAGES_MODE_ENV } from './utils/parse-cli-args.ts';
 export { getEcopagesEnv, isEcopagesEnvEnabled } from './env.ts';
 export { EMITTED_ECO_CONFIG_FILENAME, resolveEcoConfigPath } from './config/resolve-eco-config-path.ts';
 export {

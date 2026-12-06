@@ -108,6 +108,7 @@ describe('launch-plan', () => {
 				baseUrl: 'https://example.test',
 				debug: true,
 				nodeEnv: 'production',
+				mode: 'build',
 				entryFile: 'server.ts',
 			}),
 		).toEqual({
@@ -116,6 +117,7 @@ describe('launch-plan', () => {
 			ECOPAGES_BASE_URL: 'https://example.test',
 			ECOPAGES_LOGGER_DEBUG: 'true',
 			NODE_ENV: 'production',
+			ECOPAGES_MODE: 'build',
 			ECOPAGES_ENTRY_FILE: 'server.ts',
 		});
 	});

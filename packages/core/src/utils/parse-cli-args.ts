@@ -1,16 +1,30 @@
 import { parseArgs } from 'node:util';
-import { isEcopagesEnvEnabled, setRuntimeModeForCliCommand } from '../env.ts';
+import { getEcopagesEnv, isEcopagesEnvEnabled, setRuntimeModeForCliCommand } from '../env.ts';
 import { ENTRY_COMMAND_FLAGS, type EntryCommandFlagName } from './entry-command-flags.ts';
 import { getRuntimeArgv } from './runtime.ts';
 
 /**
- * Parsed command line arguments for the Ecopages server.
+ * The command an app process runs, as the `ecopages` launcher names it in `ECOPAGES_MODE`; see {@link ECOPAGES_MODE_ENV}.
+ */
+export type EntryMode = 'dev' | 'build' | 'preview' | 'start';
+
+/**
+ * The internal environment variable through which the `ecopages` launcher tells the app process its command.
+ *
+ * @remarks
+ * The launcher sets it on the child it spawns, as it pins `ECOPAGES_CONFIG_FILE`. A host program owns its command
+ * line, so a `--dev`, `--build` or `--port` of its own never reaches the app's mode.
+ */
+export const ECOPAGES_MODE_ENV = 'ECOPAGES_MODE';
+
+const ENTRY_MODES: ReadonlySet<string> = new Set<EntryMode>(['dev', 'build', 'preview', 'start']);
+
+/**
+ * The command of an app process: the mode the launcher set, and the entry flags it passed.
  * @property preview - Whether to run in preview mode
  * @property build - Whether to run a static build
  * @property start - Whether to start the server
  * @property dev - Whether to run in development mode
- * @property port - Optional port number
- * @property hostname - Optional hostname
  */
 export type ReturnParseCliArgs = {
 	preview: boolean;
@@ -19,80 +33,49 @@ export type ReturnParseCliArgs = {
 	dev: boolean;
 	serveOnly: boolean;
 	keepGoing: boolean;
-	port?: number;
-	hostname?: string;
 };
 
 const ENTRY_FLAG_OPTIONS = Object.fromEntries(
 	Object.keys(ENTRY_COMMAND_FLAGS).map((name) => [name, { type: 'boolean' }]),
 ) as Record<EntryCommandFlagName, { type: 'boolean' }>;
 
-const ENTRY_PARSE_OPTIONS = {
-	dev: { type: 'boolean' },
-	preview: { type: 'boolean' },
-	build: { type: 'boolean' },
-	...ENTRY_FLAG_OPTIONS,
-	port: { type: 'string' },
-	hostname: { type: 'string' },
-} as const;
-
-const ECOPAGES_BIN_FILES = ['ecopages.ts', 'ecopages.js'];
-
-const ECOPAGES_PACKAGE_BIN = /(^|\/)ecopages\/bin\/cli\.js$/;
-
-const ECOPAGES_AVAILABLE_COMMANDS = ['dev', 'build', 'start', 'preview'];
-
-function isEcopagesBin(arg: string): boolean {
-	const normalized = arg.replaceAll('\\', '/');
-	return (
-		ECOPAGES_BIN_FILES.some((filename) => normalized.endsWith(filename)) || ECOPAGES_PACKAGE_BIN.test(normalized)
-	);
-}
-
-function resolveEcopagesSubcommand(runtimeArgv: string[]): string {
-	const ecopagesIndex = runtimeArgv.findIndex(isEcopagesBin);
-	if (ecopagesIndex === -1) {
-		return '';
+/**
+ * The mode the launcher set, or `undefined` for a process no launcher started.
+ *
+ * @throws When the variable names no mode.
+ */
+export function readEntryMode(environment: NodeJS.ProcessEnv = process.env): EntryMode | undefined {
+	const mode = getEcopagesEnv(ECOPAGES_MODE_ENV, environment);
+	if (mode === undefined || mode === '') return undefined;
+	if (!ENTRY_MODES.has(mode)) {
+		throw new Error(`${ECOPAGES_MODE_ENV} is "${mode}"; expected one of ${[...ENTRY_MODES].join(', ')}.`);
 	}
-	if (
-		ecopagesIndex < runtimeArgv.length - 1 &&
-		ECOPAGES_AVAILABLE_COMMANDS.some((cmd) => runtimeArgv[ecopagesIndex + 1] === cmd)
-	) {
-		return runtimeArgv[ecopagesIndex + 1];
-	}
-	return 'start';
+	return mode as EntryMode;
 }
 
 /**
- * What the process was asked to do: the CLI mode flags and options, before any runtime mode is set.
+ * What the process was asked to do: the mode and the entry flags, before any runtime mode is set.
  *
  * @remarks
- * Pure, so {@link parseCliArgs} and the app runtime's default global-script resolution read the same flags and
- * cannot disagree on build or serve mode. It ignores arguments it does not declare unless `strict` is set, so the
- * runtime default is safe in any process, a test runner included. The ecopages bin is the `ecopages.ts`/`ecopages.js` entry or the
- * `ecopages` package's `bin/cli.js`; another tool's `cli.js` is not treated as it.
+ * Pure, so {@link parseCliArgs} and the app runtime's default global-script resolution read the same command and
+ * cannot disagree on build or serve mode. The mode comes only from {@link ECOPAGES_MODE_ENV}; a process no launcher
+ * started is a server, whatever its command line says. The entry flags are read from `argv`, ignoring arguments they
+ * do not declare unless `strict` is set; each acts only in the mode the launcher set for it.
  */
 export function resolveEntryCommand(
 	argv: string[],
-	{ environment, strict = false }: { environment?: NodeJS.ProcessEnv; strict?: boolean } = {},
+	{ environment = process.env, strict = false }: { environment?: NodeJS.ProcessEnv; strict?: boolean } = {},
 ): ReturnParseCliArgs {
-	const { values } = parseArgs({ args: argv, options: ENTRY_PARSE_OPTIONS, allowPositionals: true, strict });
-	const command = resolveEcopagesSubcommand(argv);
-	const dev = command === 'dev' || values.dev === true;
-	const build = command === 'build' || values.build === true;
-	const preview = command === 'preview' || values.preview === true;
-	const start = command === 'start' || (command === '' && !dev && !build && !preview);
-	const port = typeof values.port === 'string' && values.port !== '' ? Number(values.port) : undefined;
+	const { values } = parseArgs({ args: argv, options: ENTRY_FLAG_OPTIONS, allowPositionals: true, strict });
+	const mode = readEntryMode(environment);
 
 	return {
-		preview,
-		build,
-		start,
-		dev,
+		preview: mode === 'preview',
+		build: mode === 'build',
+		start: mode === undefined || mode === 'start',
+		dev: mode === 'dev',
 		serveOnly: values['serve-only'] === true || isEcopagesEnvEnabled('ECOPAGES_PREVIEW_SERVE_ONLY', environment),
 		keepGoing: values['keep-going'] === true,
-		port,
-		hostname: typeof values.hostname === 'string' ? values.hostname : undefined,
 	};
 }
 
@@ -104,14 +87,14 @@ export function isProductionExport(command: Pick<ReturnParseCliArgs, 'build' | '
 }
 
 /**
- * Reads Ecopages' entry options and sets the runtime mode.
+ * Reads the app's command and, under the launcher, sets the runtime mode.
  *
  * @remarks
- * The server can run inside another host process, so it ignores unknown options. The Ecopages CLI validates its own
- * arguments before launching the server.
+ * The server can run inside another host process, so a process no launcher started keeps its `NODE_ENV`, and the
+ * entry flags ignore unknown options. The Ecopages CLI validates its own arguments before launching the server.
  */
 export function parseCliArgs(): ReturnParseCliArgs {
 	const parsed = resolveEntryCommand(getRuntimeArgv());
-	setRuntimeModeForCliCommand(parsed.dev);
+	if (readEntryMode() !== undefined) setRuntimeModeForCliCommand(parsed.dev);
 	return parsed;
 }

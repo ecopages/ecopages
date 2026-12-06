@@ -63,15 +63,10 @@ test('a browser-build runtime leaves global scripts to resolveIntegrationDepende
 });
 
 test('the runtime resolves at activation unless the process runs a production export', async () => {
-	const argv = process.argv;
-	try {
-		process.argv = ['node', '/project/app.ts'];
-		expect((await createApp()).appConfig.appRuntime?.globalScriptResolution).toBe('activation');
-		process.argv = ['node', '/project/app.ts', '--build'];
-		expect((await createApp()).appConfig.appRuntime?.globalScriptResolution).toBe('browser-build');
-	} finally {
-		process.argv = argv;
-	}
+	vi.stubEnv('ECOPAGES_MODE', undefined);
+	expect((await createApp()).appConfig.appRuntime?.globalScriptResolution).toBe('activation');
+	vi.stubEnv('ECOPAGES_MODE', 'build');
+	expect((await createApp()).appConfig.appRuntime?.globalScriptResolution).toBe('browser-build');
 });
 
 test('resolveIntegrationDependencies rejects a runtime that resolves at activation', async () => {

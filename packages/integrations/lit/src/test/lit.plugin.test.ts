@@ -174,8 +174,7 @@ describe('LitPlugin watch restart script-change invalidation', () => {
 		const componentFile = path.join(srcDir, 'counter.lit.tsx');
 		fs.writeFileSync(scriptPath, "console.log('counter v1');\n", 'utf8');
 
-		const previousArgv = [...process.argv];
-		process.argv = [...previousArgv.filter((arg) => arg !== '--build' && arg !== '--preview'), '--dev'];
+		vi.stubEnv('ECOPAGES_MODE', 'dev');
 
 		const ensureWorker = vi.spyOn(LitStaticRenderSession.prototype, 'ensureWorker').mockResolvedValue();
 		vi.spyOn(LitStaticRenderSession.prototype, 'dispose').mockResolvedValue();
@@ -267,7 +266,6 @@ describe('LitPlugin watch restart script-change invalidation', () => {
 			expect(importServerModule).toHaveBeenCalledTimes(2);
 		} finally {
 			await app.stop();
-			process.argv = previousArgv;
 			vi.restoreAllMocks();
 			fs.rmSync(rootDir, { recursive: true, force: true });
 		}

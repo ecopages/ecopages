@@ -29,7 +29,7 @@ The commands above run on Node.js `^24.22.0 || >=26.0.0`; the CLI exits with an 
 | Command               | Description                                             | What it runs                                                         |
 | :-------------------- | :------------------------------------------------------ | :------------------------------------------------------------------- |
 | `ecopages init [dir]` | Scaffolds a new project (interactive without `dir`)     | N/A                                                                  |
-| `ecopages dev`        | Starts the dev server (supervises config/.env restarts) | Builds `[entry]`'s server graph, then runs its `app.mjs --dev`       |
+| `ecopages dev`        | Starts the dev server (supervises config/.env restarts) | Builds `[entry]`'s server graph, then runs its `app.mjs` in dev mode |
 | `ecopages dev:watch`  | Dev server + hard restarts on server changes            | As `dev`, restarting on every server change instead of swapping      |
 | `ecopages build`      | Creates a production build                              | Emits the server graph from `[entry]`, then builds from it           |
 | `ecopages start`      | Starts the production server from the built output      | Runs the emitted server graph in `dist/server/`                      |

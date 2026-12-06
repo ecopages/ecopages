@@ -231,22 +231,22 @@ describe('CLI Commands', () => {
 		{
 			name: 'dev defaults',
 			argv: ['dev'],
-			args: ['--dev'],
-			options: { nodeEnv: 'development' },
+			args: [],
+			options: { nodeEnv: 'development', mode: 'dev' },
 			entry: 'app.ts',
 		},
 		{
 			name: 'dev:watch',
 			argv: ['dev:watch'],
-			args: ['--dev'],
-			options: { watch: true, nodeEnv: 'development' },
+			args: [],
+			options: { watch: true, nodeEnv: 'development', mode: 'dev' },
 			entry: 'app.ts',
 		},
 		{
 			name: 'the runtime flag',
 			argv: ['dev', '--runtime', 'bun'],
-			args: ['--dev'],
-			options: { nodeEnv: 'development', runtime: 'bun' },
+			args: [],
+			options: { nodeEnv: 'development', mode: 'dev', runtime: 'bun' },
 			entry: 'app.ts',
 		},
 	])('launches dev from the server graph, as build does, with $name', async ({ argv, args, options, entry }) => {
@@ -265,7 +265,7 @@ describe('CLI Commands', () => {
 			name: 'shared server options',
 			argv: ['start', '-p', '4000', '--hostname', '0.0.0.0'],
 			args: [],
-			options: { nodeEnv: 'production', port: '4000', hostname: '0.0.0.0' },
+			options: { nodeEnv: 'production', mode: 'start', port: '4000', hostname: '0.0.0.0' },
 			entry: 'app.ts',
 			mode: 'start',
 		},
@@ -273,7 +273,7 @@ describe('CLI Commands', () => {
 			name: 'the production output directory, without forwarding it to the app',
 			argv: ['start', '--dist-dir', 'build'],
 			args: [],
-			options: { nodeEnv: 'production', distDir: 'build' },
+			options: { nodeEnv: 'production', mode: 'start', distDir: 'build' },
 			entry: 'app.ts',
 			mode: 'start',
 		},
@@ -296,29 +296,29 @@ describe('CLI Commands', () => {
 		{
 			name: 'a custom build entry file',
 			argv: ['build', '--entry-file', 'server.ts'],
-			args: ['--build'],
-			options: { nodeEnv: 'production', entryFile: 'server.ts' },
+			args: [],
+			options: { nodeEnv: 'production', mode: 'build', entryFile: 'server.ts' },
 			entry: 'server.ts',
 		},
 		{
 			name: 'shared build options',
 			argv: ['build', '--base-url', '/docs/', '--hostname', '127.0.0.1'],
-			args: ['--build'],
-			options: { nodeEnv: 'production', baseUrl: '/docs/', hostname: '127.0.0.1' },
+			args: [],
+			options: { nodeEnv: 'production', mode: 'build', baseUrl: '/docs/', hostname: '127.0.0.1' },
 			entry: 'app.ts',
 		},
 		{
 			name: 'keep going after page render failures',
 			argv: ['build', '--keep-going'],
-			args: ['--build', '--keep-going'],
-			options: { nodeEnv: 'production' },
+			args: ['--keep-going'],
+			options: { nodeEnv: 'production', mode: 'build' },
 			entry: 'app.ts',
 		},
 		{
 			name: 'base url and debug overrides',
 			argv: ['build', '--base-url', '/my-app/', '-d'],
-			args: ['--build'],
-			options: { nodeEnv: 'production', baseUrl: '/my-app/', debug: true },
+			args: [],
+			options: { nodeEnv: 'production', mode: 'build', baseUrl: '/my-app/', debug: true },
 			entry: 'app.ts',
 		},
 	])(
@@ -362,8 +362,8 @@ describe('CLI Commands', () => {
 			exitSpy.mockRestore();
 
 			expect(launchPlan.createServerGraphLaunchPlan).toHaveBeenCalledWith(
-				['--preview'],
-				expect.objectContaining({ nodeEnv: 'production', port: '4417' }),
+				[],
+				expect.objectContaining({ nodeEnv: 'production', mode: 'preview', port: '4417' }),
 				'app.ts',
 			);
 			expect(launchPlan.createLaunchPlan).not.toHaveBeenCalled();
@@ -375,8 +375,8 @@ describe('CLI Commands', () => {
 
 			expect(launchPlan.createServerGraphLaunchPlan).not.toHaveBeenCalled();
 			expect(launchPlan.createLaunchPlan).toHaveBeenCalledWith(
-				['--preview', '--serve-only'],
-				expect.objectContaining({ nodeEnv: 'production', port: '4417' }),
+				['--serve-only'],
+				expect.objectContaining({ nodeEnv: 'production', mode: 'preview', port: '4417' }),
 				'app.ts',
 				'preview',
 			);
@@ -389,8 +389,8 @@ describe('CLI Commands', () => {
 
 				expect(launchPlan.createServerGraphLaunchPlan).not.toHaveBeenCalled();
 				expect(launchPlan.createLaunchPlan).toHaveBeenCalledWith(
-					['--preview', '--serve-only'],
-					expect.objectContaining({ nodeEnv: 'production' }),
+					['--serve-only'],
+					expect.objectContaining({ nodeEnv: 'production', mode: 'preview' }),
 					'app.ts',
 					'preview',
 				);

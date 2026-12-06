@@ -96,21 +96,66 @@ export async function copyStandalonePackages(
  * A package outside every `node_modules` folder (a workspace package, a `link:` or `file:` dependency, an `npm link`)
  * is a source folder, not a published package, so its dotfiles and dot-folders stay behind: `.env*` and `.git` would
  * otherwise put secrets and history into `dist/`. An installed package is copied as it was published.
+ *
+ * A symbolic link is listed as the file or folder it leads to, when that stays inside the package's real folder and,
+ * for a source folder, no part of its path there starts with a dot. A link that leads nowhere, or back to a folder the
+ * walk is already inside, is left behind. A link out of the package fails the build for a source folder, whose author
+ * can fix or remove it, and is left behind for an installed package, which nobody downstream can change.
  */
 function listPackageFiles(dir: string, workspace: boolean, keepEditorFiles: boolean): string[] {
 	const files: string[] = [];
 	const sourceFolder = !dir.split('/').includes('node_modules');
-	const walk = (relativeDir: string) => {
+	const root = fileSystem.realpath(dir);
+	const walk = (relativeDir: string, ancestors: readonly string[]) => {
 		for (const entry of fileSystem.readdir(path.join(dir, relativeDir))) {
 			const relative = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
 			if (entry.name === 'node_modules' || (workspace && isWorkspaceOnly(relative, entry.name))) continue;
 			if (sourceFolder && entry.name.startsWith('.')) continue;
-			if (fileSystem.isDirectory(path.join(dir, relative))) walk(relative);
+			let real = path.join(ancestors.at(-1)!, entry.name);
+			let directory = entry.isDirectory;
+			if (entry.isSymbolicLink) {
+				const target = linkTarget(path.join(dir, relative), root, sourceFolder);
+				if (target === undefined || ancestors.includes(target)) continue;
+				real = target;
+				directory = fileSystem.isDirectory(target);
+			}
+			if (directory) walk(relative, [...ancestors, real]);
 			else if (keepEditorFiles || !EDITOR_ONLY_FILE.test(entry.name)) files.push(relative);
 		}
 	};
-	walk('');
+	walk('', [root]);
 	return files;
+}
+
+/**
+ * The real path inside the package folder `root` that `link` leads to, or `undefined` when the copy leaves it behind:
+ * it leads to nothing, around a loop of links, out of an installed package, or, in a source folder, into a dotfile or
+ * a dot-folder.
+ *
+ * @throws When `link` leads out of a source folder, whose target, such as the repository's `.env`, would otherwise reach
+ * `dist/`.
+ */
+function linkTarget(link: string, root: string, sourceFolder: boolean): string | undefined {
+	let target: string;
+	try {
+		target = fileSystem.realpath(link);
+	} catch (error) {
+		if (error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ELOOP')) {
+			return undefined;
+		}
+		throw error;
+	}
+	if (!path.isWithin(root, target)) {
+		if (!sourceFolder) return undefined;
+		throw new Error(
+			`${link} links to ${target}, outside the package, which the standalone build copies into dist/server/node_modules. Copy the file into the package or remove the link.`,
+		);
+	}
+	const hidden = path
+		.relative(root, target)
+		.split('/')
+		.some((part) => part.startsWith('.'));
+	return sourceFolder && hidden ? undefined : target;
 }
 
 /** Whether a workspace package path is a test, a fixture or a test helper, which no published package ships. */
@@ -173,12 +218,19 @@ function rewriteManifest(
 	}
 	if (workspace) {
 		for (const field of ['main', 'module']) {
-			if (typeof manifest[field] === 'string') rewritten[field] = toRuntimeTarget(manifest[field]);
+			const target = manifest[field];
+			if (typeof target === 'string' && TYPESCRIPT_SOURCE.test(target)) rewritten[field] = toRuntimePath(target);
 		}
 	}
 	return rewritten;
 }
 
+/**
+ * An export map target renamed to the module the copy compiles it to.
+ *
+ * @remarks
+ * Unlike `main`, an `imports` target without `./` names a package, not a file of this one, so it stays as it is.
+ */
 function toRuntimeTarget(target: string): string {
 	return target.startsWith('./') && TYPESCRIPT_SOURCE.test(target) ? toRuntimePath(target) : target;
 }

@@ -458,6 +458,73 @@ describe('copyStandalonePackages', () => {
 		expect(readFileSync(path.join(nodeModules, 'data/.data/table.json'), 'utf8')).toBe('{}');
 	});
 
+	it('copies the links of an installed package that stay inside it, and skips one that escapes, dangles or loops', async () => {
+		const installed = write(tempDir(), {
+			'secret.txt': 'TOKEN=secret',
+			'node_modules/linked/package.json': { name: 'linked', version: '1.0.0' },
+			'node_modules/linked/index.js': 'export {};',
+			'node_modules/linked/sub/part.js': 'export {};',
+		});
+		const dir = path.join(installed, 'node_modules/linked');
+		symlinkSync('index.js', path.join(dir, 'alias.js'));
+		symlinkSync('sub', path.join(dir, 'lib'));
+		symlinkSync('..', path.join(dir, 'sub/up'));
+		symlinkSync('../../secret.txt', path.join(dir, 'cfg'));
+		symlinkSync('missing.js', path.join(dir, 'gone.js'));
+		const serverDir = tempDir();
+
+		await copyStandalonePackages([placement(dir, 'linked', '1.0.0', 'linked')], serverDir, {
+			pinnedConditions: [],
+		});
+
+		const copy = path.join(serverDir, 'node_modules/linked');
+		expect(readdirSync(copy, { recursive: true, encoding: 'utf8' }).sort()).toEqual([
+			'alias.js',
+			'index.js',
+			'lib',
+			'lib/part.js',
+			'package.json',
+			'sub',
+			'sub/part.js',
+		]);
+		expect(links(serverDir)).toEqual([]);
+	});
+
+	it('skips a link of a package linked from outside node_modules that names a dotfile or dangles', async () => {
+		const linked = write(tempDir(), {
+			'package.json': { name: '@acme/db', version: '1.0.0' },
+			'index.js': 'export {};',
+			'.env': 'DATABASE_URL=postgres://secret',
+			'.secrets/key': 'secret',
+		});
+		symlinkSync('.env', path.join(linked, 'settings'));
+		symlinkSync('.secrets', path.join(linked, 'keys'));
+		symlinkSync('missing.js', path.join(linked, 'gone.js'));
+		const serverDir = tempDir();
+
+		await copyStandalonePackages([placement(linked, '@acme/db', '1.0.0', '@acme/db')], serverDir, {
+			pinnedConditions: [],
+		});
+
+		expect(readdirSync(path.join(serverDir, 'node_modules/@acme/db')).sort()).toEqual(['index.js', 'package.json']);
+	});
+
+	it('fails for a link of a package linked from outside node_modules that leads out of it, naming the link', async () => {
+		const root = write(tempDir(), {
+			'.env': 'DATABASE_URL=postgres://secret',
+			'packages/db/package.json': { name: '@acme/db', version: '1.0.0' },
+			'packages/db/index.js': 'export {};',
+		});
+		const linked = path.join(root, 'packages/db');
+		symlinkSync('../../.env', path.join(linked, 'cfg'));
+
+		await expect(
+			copyStandalonePackages([placement(linked, '@acme/db', '1.0.0', '@acme/db')], tempDir(), {
+				pinnedConditions: [],
+			}),
+		).rejects.toThrow(`${linked}/cfg links to ${root}/.env, outside the package`);
+	});
+
 	it('leaves the type declarations and source maps of a package behind, which no start loads', async () => {
 		const installed = write(tempDir(), {
 			'node_modules/typed/package.json': { name: 'typed', version: '1.0.0', types: './index.d.ts' },
@@ -544,6 +611,32 @@ describe('copyStandalonePackages', () => {
 			'package:@acme/ui@0.1.0/src/index.js': 'package:@acme/ui@0.1.0/src/index.ts',
 			'package:@acme/ui@0.1.0/src/label.js': 'package:@acme/ui@0.1.0/src/label.ts',
 		});
+	});
+
+	it('renames a workspace main and module written without ./ to the modules it compiles them to', async () => {
+		const workspace = write(tempDir(), {
+			'package.json': {
+				name: '@acme/lib',
+				version: '0.1.0',
+				type: 'module',
+				main: 'src/index.ts',
+				module: 'src/index.mts',
+			},
+			'src/index.ts': "export const name: string = 'lib';",
+			'src/index.mts': "export const name: string = 'lib';",
+		});
+		const serverDir = tempDir();
+
+		await copyStandalonePackages([placement(workspace, '@acme/lib', '0.1.0', '@acme/lib', true)], serverDir, {
+			pinnedConditions: [],
+		});
+
+		expect(
+			JSON.parse(readFileSync(path.join(serverDir, 'node_modules/@acme/lib/package.json'), 'utf8')),
+		).toMatchObject({ main: 'src/index.js', module: 'src/index.mjs' });
+		write(serverDir, { 'probe.mjs': "export { name } from '@acme/lib';" });
+		const probe = await import(path.toFileUrl(path.join(serverDir, 'probe.mjs')).href);
+		expect(probe.name).toBe('lib');
 	});
 
 	it('pins export maps to the conditions the build added, so a plain run loads the target the build did', async () => {

@@ -1,5 +1,11 @@
 # @ecopages/codemod
 
+## 0.11.0
+
+### Minor Changes
+
+- [#1342](https://github.com/ecopages/ecopages/pull/1342) [`47f2f15`](https://github.com/ecopages/ecopages/commit/47f2f150f49d87fc23dac7bdcf493b35f9c2c854) Thanks [@andeeplus](https://github.com/andeeplus)! - `migrate-core-entrypoints` drops the argument of `getEcoNavigationRuntime(window)`, which takes none now, and reports an import of the removed `@ecopages/core/dev-toolbar/build-error-contract` subpath, with `subscribeToBuildErrors()` as its replacement, instead of pointing it at `@ecopages/core/client`, which does not export its symbols.
+
 ## 0.10.3
 
 No changes in this release.

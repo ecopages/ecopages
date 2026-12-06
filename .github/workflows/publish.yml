@@ -53,7 +53,6 @@ jobs:
             - name: Test
               run: pnpm run test:all
               env:
-                  ECOPAGES_BASE_URL: http://localhost:3000
                   ECOPAGES_LOGGER_DEBUG: false
 
             - name: Configure npm for OIDC trusted publishing

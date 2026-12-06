@@ -11,7 +11,7 @@ import type { GroupedGraphBuildPlan } from '../route-renderer/orchestration/page
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { AssetDefinition, BundleProfile, ScriptAsset } from './asset-processing-service/assets.types.ts';
 import { ProcessedAssetLedger } from './asset-processing-service/processed-asset-ledger.ts';
-import { prepareAssetDependencies } from './asset-processing-service/asset-processing.service.ts';
+import { prepareAssetDependencies } from './asset-processing-service/asset-resolver.ts';
 import { contentHash } from '../utils/content-hash.ts';
 
 const { bundleGroupedEntries, setPrebuiltUrls, htmlScriptPath } = vi.hoisted(() => ({

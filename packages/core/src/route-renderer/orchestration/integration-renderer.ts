@@ -27,7 +27,7 @@ import type {
 } from '../../types/contracts.ts';
 import {
 	type AssetDefinition,
-	type AssetProcessingService,
+	type AssetResolver,
 	type ProcessedAsset,
 } from '../../assets/asset-processing-service/index.ts';
 import type { AssetProcessingIntegration } from '../../assets/asset-processing-service/asset-processing-integration.ts';
@@ -127,7 +127,7 @@ import {
 } from './document-shell/layout-shell-props.service.ts';
 import { ECO_ISLAND_HOST_ATTRIBUTE, stampIslandHost } from '../../islands/island-host.ts';
 import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
-import { prepareAssetDependencies } from '../../assets/asset-processing-service/asset-processing.service.ts';
+import { prepareAssetDependencies } from '../../assets/asset-processing-service/asset-resolver.ts';
 import { isBundleableScript } from '../../assets/asset-processing-service/bundleable-script.ts';
 import { isProductionRuntime } from '../../utils/runtime.ts';
 import {
@@ -251,7 +251,7 @@ export type IntegrationRendererHooks = {
 
 export type IntegrationRendererOptions = {
 	appConfig: EcoPagesAppConfig;
-	assetProcessingService: AssetProcessingService;
+	assetResolver: AssetResolver;
 	assetProcessingIntegration?: AssetProcessingIntegration;
 	resolvedIntegrationDependencies?: ProcessedAsset[];
 	/** Supplies Integration hooks that override or compose with renderer class defaults. */
@@ -381,7 +381,7 @@ function intersectStylesheetsByScript(
 export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	abstract name: string;
 	protected appConfig: EcoPagesAppConfig;
-	protected assetProcessingService: AssetProcessingService;
+	protected assetResolver: AssetResolver;
 	protected assetProcessingIntegration?: AssetProcessingIntegration;
 	protected htmlTransformer: HtmlTransformerService;
 	/** Reports a layout that rendered without its children by the current render mode. */
@@ -390,7 +390,6 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			staticGeneration: this.appConfig.appRuntime?.staticGenerationActive === true,
 			production: isProductionRuntime(),
 		})(error);
-	protected hmrManager?: IHmrManager;
 	protected resolvedIntegrationDependencies: ProcessedAsset[] = [];
 	declare protected options: Required<InternalIntegrationRendererRenderOptions>;
 	protected dependencyResolverService: DependencyResolverService;
@@ -402,7 +401,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	protected DOC_TYPE = '<!DOCTYPE html>';
 
 	protected getActiveHmrManager(): IHmrManager | undefined {
-		return this.appConfig.appRuntime?.build?.hmr ?? this.hmrManager;
+		return this.appConfig.appRuntime?.build?.hmr ?? undefined;
 	}
 
 	protected getAssetProcessingIntegration(name: string = this.name): AssetProcessingIntegration | undefined {
@@ -629,13 +628,6 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		);
 	}
 
-	public setHmrManager(hmrManager: IHmrManager) {
-		this.hmrManager = hmrManager;
-		if (this.assetProcessingService) {
-			this.assetProcessingService.setHmrManager(hmrManager);
-		}
-	}
-
 	/**
 	 * Build response headers with optional custom headers.
 	 * @param contentType - The Content-Type header value
@@ -826,23 +818,23 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 
 	constructor({
 		appConfig,
-		assetProcessingService,
+		assetResolver,
 		assetProcessingIntegration,
 		resolvedIntegrationDependencies,
 		hooks,
 	}: IntegrationRendererConstructionOptions) {
 		this.appConfig = appConfig;
-		this.assetProcessingService = assetProcessingService;
+		this.assetResolver = assetResolver;
 		this.assetProcessingIntegration = assetProcessingIntegration;
 		this.htmlTransformer = new HtmlTransformerService();
 		this.resolvedIntegrationDependencies = resolvedIntegrationDependencies || [];
 		this.dependencyResolverService = new DependencyResolverService(
 			appConfig,
-			assetProcessingService,
+			assetResolver,
 			assetProcessingIntegration,
 		);
 		this.pageModuleLoaderService = new PageModuleLoaderService(appConfig);
-		this.routeRenderOrchestrator = new RouteRenderOrchestrator(appConfig, assetProcessingService, {
+		this.routeRenderOrchestrator = new RouteRenderOrchestrator(appConfig, assetResolver, {
 			ownershipValidationService: new OwnershipValidationService(appConfig),
 			assetProcessingIntegration,
 			recordsShellDependencies: () => isProductionRuntime() && this.getActiveHmrManager()?.isEnabled() !== true,
@@ -851,7 +843,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			typeof hooks === 'function'
 				? hooks({
 						appConfig,
-						assetProcessingService,
+						assetResolver,
 						assetProcessingIntegration,
 						resolvedIntegrationDependencies,
 						hooks: {},
@@ -1674,7 +1666,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 					: undefined;
 			},
 			processLazyEntries: (entries) =>
-				this.assetProcessingService.processDependencies(entries, this.getAssetProcessingIntegration()),
+				this.assetResolver.processDependencies(entries, this.getAssetProcessingIntegration()),
 			applyPendingLazyTriggers: (assets, configs) =>
 				this.dependencyResolverService.applyPendingLazyTriggers(assets, configs),
 		});
@@ -1709,7 +1701,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		const unbundledAssets = (
 			await Promise.all(
 				[...unbundledGroups].map(([integrationName, dependencies]) =>
-					this.assetProcessingService.processDependencies(
+					this.assetResolver.processDependencies(
 						dependencies,
 						this.getAssetProcessingIntegration(integrationName),
 					),
@@ -1808,10 +1800,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		const { components, bundledScripts, dependencies, watchPaths } = declaration;
 		const componentAssets = components?.length ? await this.processComponentDependencies([...components]) : [];
 		const scriptAssets = bundledScripts?.length
-			? await this.assetProcessingService.processDependencies(
-					bundledScripts,
-					this.getAssetProcessingIntegration(),
-				)
+			? await this.assetResolver.processDependencies(bundledScripts, this.getAssetProcessingIntegration())
 			: [];
 		const assets = [...componentAssets, ...scriptAssets];
 		return { dependencies, watchPaths, ...(assets.length > 0 ? { assets } : {}) };

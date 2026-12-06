@@ -18,10 +18,8 @@ import { StringMarkupRenderer } from '../../../route-renderer/orchestration/stri
 import { RouteRegistry } from '../../../router/server/route-registry.ts';
 import { ServerRequestPipeline } from './server-request-pipeline.ts';
 import { appLogger } from '../../../global/app-logger.ts';
-import {
-	prebuildProductionPageBrowserGraphs,
-	restoreProductionBrowserBuild,
-} from '../../../static-site-generator/production-page-browser-graph-prebuild.ts';
+import { prebuildProductionPageBrowserGraphs } from '../../../static-site-generator/production-page-browser-graph-prebuild.ts';
+import { restoreProductionBrowserBuild } from './restore-production-browser-build.ts';
 import { contentHash } from '../../../utils/content-hash.ts';
 import { setupAppRuntimeIntegrations } from '../../../build/app-build-manifest-runtime.ts';
 import { attachBuildRuntime } from '../../../config/assembly/build-runtime.ts';

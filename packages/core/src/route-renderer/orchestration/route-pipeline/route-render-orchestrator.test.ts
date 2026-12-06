@@ -1,6 +1,6 @@
 import { path } from '@ecopages/file-system/path';
 import { describe, expect, it } from 'vitest';
-import type { AssetProcessingService, ProcessedAsset } from '../../../assets/asset-processing-service/index.ts';
+import type { AssetResolver, ProcessedAsset } from '../../../assets/asset-processing-service/index.ts';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import type { EcoComponent, IntegrationRendererRenderOptions } from '../../../types/contracts.ts';
 import { buildRouteHtmlFinalization } from './route-html-finalization.service.ts';
@@ -34,10 +34,10 @@ describe('RouteRenderOrchestrator', () => {
 			pageBrowserGraphSession: new SessionPageBrowserGraphCache(),
 		} as AppRuntime,
 	} as unknown as EcoPagesAppConfig;
-	const assetProcessingService = {
+	const assetResolver = {
 		processDependencies: async () => [],
-	} as unknown as AssetProcessingService;
-	const createFlow = () => new RouteRenderOrchestrator(appConfig, assetProcessingService);
+	} as unknown as AssetResolver;
+	const createFlow = () => new RouteRenderOrchestrator(appConfig, assetResolver);
 	const cachedPage = Object.assign(() => '<main>Page</main>', {
 		cache: { revalidate: 60 },
 	}) as unknown as EcoComponent;
@@ -96,7 +96,7 @@ describe('RouteRenderOrchestrator', () => {
 		])('processes them once per Page when recording is %s', async (records, expectedCalls) => {
 			const keyed = createSourceKeysRuntime('/app');
 			const ledger = keyed.processedAssets;
-			const flow = new RouteRenderOrchestrator(shellConfig(keyed), assetProcessingService, {
+			const flow = new RouteRenderOrchestrator(shellConfig(keyed), assetResolver, {
 				recordsShellDependencies: () => records,
 			});
 			const { counter, renderer } = countingRenderer();
@@ -112,7 +112,7 @@ describe('RouteRenderOrchestrator', () => {
 		it('reads the shell a build recorded once start sealed the ledger, holding only its lazy entries', async () => {
 			const builtRuntime = createSourceKeysRuntime('/build');
 			const built = builtRuntime.processedAssets;
-			const build = new RouteRenderOrchestrator(shellConfig(builtRuntime), assetProcessingService, {
+			const build = new RouteRenderOrchestrator(shellConfig(builtRuntime), assetResolver, {
 				recordsShellDependencies: () => true,
 			});
 			await build.prepareRenderOptions(routeOptions, countingRenderer().renderer);
@@ -120,7 +120,7 @@ describe('RouteRenderOrchestrator', () => {
 			const started = startedRuntime.processedAssets;
 			started.restore(JSON.parse(JSON.stringify(built.serialize())));
 			started.seal();
-			const start = new RouteRenderOrchestrator(shellConfig(startedRuntime), assetProcessingService, {
+			const start = new RouteRenderOrchestrator(shellConfig(startedRuntime), assetResolver, {
 				recordsShellDependencies: () => true,
 			});
 			const { counter, renderer } = countingRenderer();
@@ -138,7 +138,7 @@ describe('RouteRenderOrchestrator', () => {
 			const keyed = createSourceKeysRuntime('/srv');
 			const ledger = keyed.processedAssets;
 			ledger.seal();
-			const flow = new RouteRenderOrchestrator(shellConfig(keyed), assetProcessingService, {
+			const flow = new RouteRenderOrchestrator(shellConfig(keyed), assetResolver, {
 				recordsShellDependencies: () => true,
 			});
 
@@ -161,7 +161,7 @@ describe('RouteRenderOrchestrator', () => {
 			[path.resolve('/app/includes/html.tsx'), path.resolve('/app/includes/seo.tsx')],
 		);
 
-		const result = await new RouteRenderOrchestrator(shellConfig, assetProcessingService).executePrepared(
+		const result = await new RouteRenderOrchestrator(shellConfig, assetResolver).executePrepared(
 			{
 				sourceDependencyPaths: [path.resolve('/app/pages/index.tsx')],
 			} as unknown as IntegrationRendererRenderOptions<unknown>,

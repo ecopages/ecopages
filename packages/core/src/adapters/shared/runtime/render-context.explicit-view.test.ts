@@ -7,7 +7,7 @@ import { IntegrationPlugin } from '../../../plugins/integration-plugin.ts';
 import { requireAppRuntime } from '../../../utils/app-runtime.ts';
 import { StringMarkupRenderer } from '../../../route-renderer/orchestration/string-markup-renderer.ts';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
-import type { AssetProcessingService } from '../../../assets/asset-processing-service/index.ts';
+import type { AssetResolver } from '../../../assets/asset-processing-service/index.ts';
 import type {
 	EcoComponent,
 	EcoFunctionComponent,
@@ -158,7 +158,7 @@ describe('explicit views rendered through real renderers', () => {
 			const view = createView(() => '<p class="view">view</p>');
 			view.config = { ...view.config, dependencies: { stylesheets: ['./view.css'] } };
 			const processDependencies = vi.spyOn(
-				created.plugin['assetProcessingService'] as AssetProcessingService,
+				created.plugin['assetResolver'] as AssetResolver,
 				'processDependencies',
 			);
 			return { ...created, view, processDependencies };

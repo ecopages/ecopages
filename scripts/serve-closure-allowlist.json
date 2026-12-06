@@ -16,11 +16,6 @@
 	},
 	{
 		"from": "packages/core/src/adapters/node/server-adapter.ts",
-		"to": "packages/core/src/static-site-generator/production-page-browser-graph-prebuild.ts",
-		"issue": "#1351"
-	},
-	{
-		"from": "packages/core/src/adapters/node/server-adapter.ts",
 		"to": "packages/core/src/static-site-generator/static-site-generator.ts",
 		"issue": "#1351"
 	},
@@ -52,11 +47,6 @@
 	{
 		"from": "packages/core/src/build.ts",
 		"to": "packages/core/src/dev/development-restart.ts",
-		"issue": "#1351"
-	},
-	{
-		"from": "packages/core/src/build.ts",
-		"to": "packages/core/src/static-site-generator/production-page-browser-graph-prebuild.ts",
 		"issue": "#1351"
 	},
 	{

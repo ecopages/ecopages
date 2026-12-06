@@ -38,13 +38,12 @@ const appConfig = await finalizeEcoPagesConfig({
 describe('React SSR and hydration layout parity', () => {
 	const assetService = {
 		processDependencies: vi.fn(() => Promise.resolve([])),
-		getHmrManager: vi.fn(() => undefined),
 	} as unknown as AssetProcessingService;
 
 	it('should match nested layout tier order between SSR and composeLayoutPageTree', async () => {
 		const renderer = new TestReactRenderer({
 			appConfig,
-			assetProcessingService: assetService,
+			assetResolver: assetService,
 		});
 		const { react } = renderer.getRuntime();
 

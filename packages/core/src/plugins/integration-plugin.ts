@@ -6,7 +6,8 @@ import type {
 	IntegrationRenderer,
 	IntegrationRendererOptions,
 } from '../route-renderer/orchestration/integration-renderer.ts';
-import { AssetProcessingService } from '../assets/asset-processing-service/asset-processing.service.ts';
+import { LedgerAssetResolver, type AssetResolver } from '../assets/asset-processing-service/asset-resolver.ts';
+import { requireBuildRuntime } from '../utils/app-runtime.ts';
 import type {
 	AssetDefinition,
 	BundleProfile,
@@ -166,7 +167,7 @@ export abstract class IntegrationPlugin<C = EcoPagesElement> {
 	protected readonly resolvedIntegrationDependencies: ProcessedAsset[] = [];
 	protected appConfig?: EcoPagesAppConfig;
 	protected runtime?: AppRuntime;
-	protected assetProcessingService?: AssetProcessingService;
+	protected assetResolver?: AssetResolver;
 	private rendererInstance?: IntegrationRenderer<C>;
 
 	/**
@@ -271,8 +272,8 @@ export abstract class IntegrationPlugin<C = EcoPagesElement> {
 	 * before `setup()`.
 	 */
 	async refreshResolvedIntegrationDependencies(): Promise<void> {
-		if (!this.assetProcessingService) return;
-		const resolved = await this.assetProcessingService.processDependencies(this.integrationDependencies, this);
+		if (!this.assetResolver) return;
+		const resolved = await this.assetResolver.processDependencies(this.integrationDependencies, this);
 		this.resolvedIntegrationDependencies.splice(0, this.resolvedIntegrationDependencies.length, ...resolved);
 	}
 
@@ -281,19 +282,16 @@ export abstract class IntegrationPlugin<C = EcoPagesElement> {
 	 *
 	 * @remarks
 	 * `getRenderer()` caches one renderer for this Integration. The renderer and
-	 * this Integration share its asset-processing service. An unchanged file
-	 * asset is reused until its source hash changes, its output is missing, or a
-	 * development change batch drops the entry. The cache key is the dependency
-	 * identity; the source hash is the freshness check.
+	 * this Integration share its asset resolver (see {@link setup}).
 	 */
 	private createRendererBase(): IntegrationRendererBase {
-		if (!this.appConfig || !this.assetProcessingService) {
+		if (!this.appConfig || !this.assetResolver) {
 			throw new Error(INTEGRATION_PLUGIN_ERRORS.NOT_INITIALIZED_WITH_APP_CONFIG);
 		}
 
 		return {
 			appConfig: this.appConfig,
-			assetProcessingService: this.assetProcessingService,
+			assetResolver: this.assetResolver,
 			assetProcessingIntegration: this,
 			resolvedIntegrationDependencies: this.resolvedIntegrationDependencies,
 		};
@@ -354,6 +352,10 @@ export abstract class IntegrationPlugin<C = EcoPagesElement> {
 	 * Global scripts are not resolved yet: {@link getResolvedIntegrationDependencies} reads them only after
 	 * {@link refreshResolvedIntegrationDependencies} runs. It empties the resolved list in place, so a setup after a
 	 * teardown does not show the previous lifecycle's assets before the next resolution.
+	 *
+	 * The Integration's asset resolver answers from the asset ledger once `ecopages start` sealed it, and loads no
+	 * Processor or bundler. Otherwise the build runtime supplies an `AssetProcessingService`, which runs the
+	 * Processors; an unsealed app with no build runtime fails here (`requireBuildRuntime`).
 	 */
 	async setup(context: IntegrationRuntimeContext): Promise<void> {
 		this.resolvedIntegrationDependencies.splice(0);
@@ -361,19 +363,18 @@ export abstract class IntegrationPlugin<C = EcoPagesElement> {
 		this.appConfig = context.appConfig;
 		this.runtime = context.runtime;
 		this.rendererInstance = undefined;
-		this.assetProcessingService = AssetProcessingService.createWithDefaultProcessors(context.appConfig);
-		if (context.runtime.build?.hmr) {
-			this.assetProcessingService.setHmrManager(context.runtime.build.hmr);
-		}
+		this.assetResolver = context.runtime.processedAssets.isSealed
+			? new LedgerAssetResolver(context.appConfig)
+			: requireBuildRuntime(context.appConfig).createAssetProcessingService();
 	}
 
-	/** Registers Integration-owned development behavior against the app runtime. */
-	hmr(context: IntegrationRuntimeContext): void {
-		const manager = context.runtime.build?.hmr;
-		if (!manager) return;
-		this.assetProcessingService?.setHmrManager(manager);
-		this.rendererInstance?.setHmrManager(manager);
-	}
+	/**
+	 * Registers Integration-owned development behavior against the app runtime.
+	 *
+	 * @remarks
+	 * Renderers and asset processing read the HMR manager from `runtime.build?.hmr`, so the base hook does nothing.
+	 */
+	hmr(_context: IntegrationRuntimeContext): void {}
 
 	/**
 	 * Releases runtime resources owned by the integration.

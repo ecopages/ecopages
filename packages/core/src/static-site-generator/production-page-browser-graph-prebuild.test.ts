@@ -33,9 +33,9 @@ import { resolveIntegrationDependencies } from '../build/app-build-manifest-runt
 import {
 	clearProductionPageBrowserGraphSession,
 	prebuildProductionPageBrowserGraphs,
-	restoreProductionBrowserBuild,
 	shouldPrebuildProductionPageBrowserGraphs,
 } from './production-page-browser-graph-prebuild.ts';
+import { restoreProductionBrowserBuild } from '../adapters/shared/runtime/restore-production-browser-build.ts';
 
 const { buildAppBrowserClientMock } = vi.hoisted(() => ({ buildAppBrowserClientMock: vi.fn() }));
 

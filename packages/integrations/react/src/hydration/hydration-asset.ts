@@ -21,7 +21,7 @@ import {
 } from '@ecopages/core/integration';
 import type {
 	AssetProcessingIntegration,
-	AssetProcessingService,
+	AssetResolver,
 	FileAssetSource,
 	IntegrationRuntimeContext,
 	ScriptAsset,
@@ -52,7 +52,7 @@ export interface HydrationAssetServiceConfig {
 	sourceKeys: SourceKeys;
 	srcDir: string;
 	routerAdapter?: ReactRouterAdapter;
-	assetProcessingService: AssetProcessingService;
+	assetResolver: AssetResolver;
 	assetProcessingIntegration?: AssetProcessingIntegration;
 	hmrPageMetadataCache?: HmrPageMetadataCache;
 	/** The app config, whose asset ledger records the outputs of the island modules. */
@@ -130,7 +130,7 @@ export class HydrationAssetService {
 	}
 
 	private getHmrManager() {
-		const hmrManager = this.config.assetProcessingService?.getHmrManager?.();
+		const hmrManager = this.config.appConfig?.appRuntime?.build?.hmr;
 		return hmrManager?.isEnabled() ? hmrManager : undefined;
 	}
 
@@ -301,7 +301,7 @@ export class HydrationAssetService {
 		islands: IslandInput[];
 		lazyEntries?: AssetDefinition[];
 	}): Promise<ProcessedAsset[]> {
-		if (!this.config.assetProcessingService) {
+		if (!this.config.assetResolver) {
 			return [];
 		}
 
@@ -312,10 +312,7 @@ export class HydrationAssetService {
 		if (dependencies.length === 0) {
 			return [];
 		}
-		return this.config.assetProcessingService.processDependencies(
-			dependencies,
-			this.config.assetProcessingIntegration,
-		);
+		return this.config.assetResolver.processDependencies(dependencies, this.config.assetProcessingIntegration);
 	}
 
 	/**

@@ -5,6 +5,8 @@ section: build
 order: 4
 sources:
   - packages/core/src/adapters/node/server-adapter.ts
+  - packages/core/src/adapters/shared/runtime/restore-production-browser-build.ts
+  - packages/core/src/assets/asset-processing-service/asset-resolver.ts
   - packages/core/src/assets/asset-processing-service/asset-dependency-keys.ts
   - packages/core/src/assets/asset-processing-service/asset-processing.service.ts
   - packages/core/src/assets/asset-processing-service/processed-asset-ledger.ts
@@ -139,7 +141,7 @@ It does not copy the public directory or touch `dist/`, because the build alread
 
 ## What start refuses
 
-Once sealed, `AssetProcessingService.processDependencies()` is a pure lookup. It returns the recorded output of every dependency and runs no processor, writes no file and gzips nothing. Island and lazy entries resolve through the same ledger. Neither config loading nor rendering compiles, writes or reads the build machine's source tree.
+Once sealed, each Integration's `setup()` takes a `LedgerAssetResolver` as its asset resolver, a pure lookup. It returns the recorded output of every dependency and loads no Processor or bundler, writes no file and gzips nothing. Island and lazy entries resolve through the same ledger. Neither config loading nor rendering compiles, writes or reads the build machine's source tree.
 
 | Missing at start | Result |
 | --- | --- |

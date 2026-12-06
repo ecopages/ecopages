@@ -59,9 +59,8 @@ async function createRenderer(
 	});
 	return new TestReactRenderer({
 		appConfig,
-		assetProcessingService: {
+		assetResolver: {
 			processDependencies: vi.fn(async () => []),
-			getHmrManager: vi.fn(() => undefined),
 		} as unknown as AssetProcessingService,
 		reactConfig,
 	});

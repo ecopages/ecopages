@@ -54,7 +54,7 @@ describe('EcopagesJsxRenderer across integrations', () => {
 
 		const renderer = new EcopagesJsxRenderer({
 			appConfig: config,
-			assetProcessingService: {
+			assetResolver: {
 				processDependencies: vi.fn(async () => []),
 			} as never,
 			resolvedIntegrationDependencies: [],

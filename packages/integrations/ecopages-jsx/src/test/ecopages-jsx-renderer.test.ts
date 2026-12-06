@@ -155,7 +155,7 @@ test('EcopagesJsxRenderer installs the Radiant light-dom environment before reso
 		const appConfig = await createAppConfig(tempDir);
 		const renderer = new TestRadiantEcopagesJsxRenderer({
 			appConfig,
-			assetProcessingService: createTestAssetProcessingService(appConfig),
+			assetResolver: createTestAssetProcessingService(appConfig),
 			resolvedIntegrationDependencies: [],
 		});
 
@@ -197,12 +197,12 @@ test('EcopagesJsxRenderer keeps MDX extension matching instance-owned', async ()
 	const appConfigB = await createAppConfig(tmpdir());
 	const rendererA = new DocsRenderer({
 		appConfig: appConfigA,
-		assetProcessingService: createTestAssetProcessingService(appConfigA),
+		assetResolver: createTestAssetProcessingService(appConfigA),
 		resolvedIntegrationDependencies: [],
 	});
 	const rendererB = new GuideRenderer({
 		appConfig: appConfigB,
-		assetProcessingService: createTestAssetProcessingService(appConfigB),
+		assetResolver: createTestAssetProcessingService(appConfigB),
 		resolvedIntegrationDependencies: [],
 	});
 	const page = (() => '') as EcoComponent;
@@ -222,7 +222,7 @@ test('EcopagesJsxRenderer records declared content dependencies for HMR ownershi
 	const appConfig = await createAppConfig(rootDir);
 	const renderer = new TestEcopagesJsxRenderer({
 		appConfig,
-		assetProcessingService: createTestAssetProcessingService(appConfig),
+		assetResolver: createTestAssetProcessingService(appConfig),
 		resolvedIntegrationDependencies: [],
 	});
 	const demo = (() => '<demo></demo>') as EcoComponent;

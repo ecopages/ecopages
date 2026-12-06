@@ -79,7 +79,7 @@ describe('Ecopages JSX SSR script preload integration', () => {
 
 		const renderer = new TestEcopagesJsxRenderer({
 			appConfig,
-			assetProcessingService: {
+			assetResolver: {
 				processDependencies: vi.fn(async () => []),
 			} as never,
 			resolvedIntegrationDependencies: [],
@@ -130,7 +130,7 @@ describe('Ecopages JSX SSR script preload integration', () => {
 					rootDir: tempDir,
 					integrations: [createStringMarkupIntegration(), new EcopagesJsxPlugin()],
 				}),
-				assetProcessingService: {
+				assetResolver: {
 					processDependencies: vi.fn(async () => []),
 				} as never,
 				resolvedIntegrationDependencies: [],

@@ -84,7 +84,7 @@ function createTestComponent<P>(fn: (props: P) => Promise<string> | string): Eco
 
 const renderer = new TestKitaRenderer({
 	appConfig: Config,
-	assetProcessingService: createTestAssetProcessingService(Config),
+	assetResolver: createTestAssetProcessingService(Config),
 	resolvedIntegrationDependencies: [],
 });
 
@@ -102,7 +102,7 @@ describeRendererContract({
 	async createRenderer({ integrations, processDependencies }) {
 		const testRenderer = new TestKitaRenderer({
 			appConfig: await createTestAppConfig({ integrations }),
-			assetProcessingService: { processDependencies } as never,
+			assetResolver: { processDependencies } as never,
 			resolvedIntegrationDependencies: [],
 		});
 		testRenderer.htmlTemplate = headedTemplate;
@@ -149,7 +149,7 @@ describe('KitaRenderer', () => {
 
 		const testRenderer = new TestKitaRenderer({
 			appConfig: config,
-			assetProcessingService: {
+			assetResolver: {
 				processDependencies: vi.fn(async () => []),
 			} as never,
 			resolvedIntegrationDependencies: [],

@@ -21,7 +21,7 @@ describe('renderer foreign-child delegation', () => {
 	it('returns the owning renderer component result directly', async () => {
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 
 		renderer.MockComponentRenderResult = {
@@ -66,7 +66,7 @@ describe('renderer foreign-child delegation', () => {
 					}),
 				],
 			}),
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		renderer.name = 'kitajs';
 
@@ -119,7 +119,7 @@ describe('renderer foreign-child delegation', () => {
 					}),
 				],
 			}),
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 
 		const ForeignComponent = (() => '<aside>Foreign</aside>') as EcoComponent<Record<string, unknown>>;
@@ -160,7 +160,7 @@ describe('renderer foreign-child delegation', () => {
 					}),
 				],
 			}),
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		renderer.MockComponentRenderResult = {
 			html: '<aside>Local renderer</aside>',
@@ -191,7 +191,7 @@ describe('renderer foreign-child delegation', () => {
 	it('renders same-integration leaf components under their own integration context', async () => {
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 
 		const LeafComponent = eco.component<{}, string>({
@@ -217,7 +217,7 @@ describe('renderer foreign-child delegation', () => {
 	it('renders a partial view that has no foreign children', async () => {
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const View = (() => '<section>Inline</section>') as EcoComponent<Record<string, unknown>>;
 		View.config = {
@@ -245,7 +245,7 @@ describe('renderer foreign-child delegation', () => {
 					}),
 				],
 			}),
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const ForeignChild = (() => '<span>Foreign</span>') as EcoComponent<Record<string, unknown>>;
 		ForeignChild.config = {
@@ -298,7 +298,7 @@ describe('renderer foreign-child delegation', () => {
 					}),
 				],
 			}),
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const Home = (() => '<p>Home</p>') as EcoComponent<Record<string, unknown>>;
 		Home.config = {
@@ -385,7 +385,7 @@ describe('renderer foreign-child delegation', () => {
 			}
 		})({
 			appConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 
 		const Layout = (() => '<main />') as EcoComponent<Record<string, unknown>>;

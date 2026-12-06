@@ -49,14 +49,14 @@ class TestLitRenderer extends LitRenderer {
 const createRenderer = () => {
 	return new TestLitRenderer({
 		appConfig: Config,
-		assetProcessingService: createTestAssetProcessingService(Config),
+		assetResolver: createTestAssetProcessingService(Config),
 		resolvedIntegrationDependencies: [],
 	});
 };
 
 const renderer = new LitRenderer({
 	appConfig: Config,
-	assetProcessingService: createTestAssetProcessingService(Config),
+	assetResolver: createTestAssetProcessingService(Config),
 	resolvedIntegrationDependencies: [],
 });
 
@@ -68,7 +68,7 @@ describeRendererContract({
 	async createRenderer({ integrations, processDependencies }) {
 		const testRenderer = new TestLitRenderer({
 			appConfig: await createTestAppConfig({ integrations: [new LitPlugin(), ...integrations] }),
-			assetProcessingService: { processDependencies } as never,
+			assetResolver: { processDependencies } as never,
 			resolvedIntegrationDependencies: [],
 		});
 		testRenderer.htmlTemplate = (async ({ children, metadata }) =>
@@ -277,7 +277,7 @@ describe('LitRenderer', () => {
 
 			const testRenderer = new TestLitRenderer({
 				appConfig: config,
-				assetProcessingService: { processDependencies: vi.fn(async () => []) } as never,
+				assetResolver: { processDependencies: vi.fn(async () => []) } as never,
 				resolvedIntegrationDependencies: [],
 			});
 
@@ -670,7 +670,7 @@ describe('LitRenderer', () => {
 			const Renderer = createLitRenderer(() => ({}) as LitStaticRenderSession);
 			const renderer = new Renderer({
 				appConfig,
-				assetProcessingService: { processDependencies } as never,
+				assetResolver: { processDependencies } as never,
 				resolvedIntegrationDependencies: [],
 			});
 
@@ -692,7 +692,7 @@ describe('LitRenderer', () => {
 			const Renderer = createLitRenderer(() => sessionHolder.current as LitStaticRenderSession | undefined);
 			const renderer = new Renderer({
 				appConfig: Config,
-				assetProcessingService: createTestAssetProcessingService(Config),
+				assetResolver: createTestAssetProcessingService(Config),
 				resolvedIntegrationDependencies: [],
 			});
 
@@ -730,7 +730,7 @@ describe('LitRenderer', () => {
 			);
 			const renderer = new Renderer({
 				appConfig: Config,
-				assetProcessingService: createTestAssetProcessingService(Config),
+				assetResolver: createTestAssetProcessingService(Config),
 				resolvedIntegrationDependencies: [],
 			});
 
@@ -769,7 +769,7 @@ describe('LitRenderer', () => {
 			);
 			const renderer = new Renderer({
 				appConfig: Config,
-				assetProcessingService: {} as never,
+				assetResolver: {} as never,
 				resolvedIntegrationDependencies: [],
 			});
 			const inProcessSpy = vi.spyOn(IntegrationRenderer.prototype, 'execute').mockResolvedValue({

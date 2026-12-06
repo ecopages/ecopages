@@ -1,6 +1,6 @@
 export { findJsxExtensionOwner, getHostScopedJsxOwnershipPlugins } from './build/browser/jsx-ownership-plugins.ts';
 export { isLitStaticRenderWorkerThread } from './build/browser/lit-static-render-worker-context.ts';
-export { restoreProductionBrowserBuild } from './static-site-generator/production-page-browser-graph-prebuild.ts';
+export { restoreProductionBrowserBuild } from './adapters/shared/runtime/restore-production-browser-build.ts';
 export {
 	type BuildAdapter,
 	type BuildExecutor,

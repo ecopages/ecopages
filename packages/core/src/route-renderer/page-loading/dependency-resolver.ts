@@ -4,11 +4,11 @@ import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type {
 	AssetDefinition,
 	AssetProcessingIntegration,
-	AssetProcessingService,
+	AssetResolver,
 	ProcessedAsset,
 } from '../../assets/asset-processing-service/index.ts';
 import { resolveAssetProcessingIntegration } from '../../assets/asset-processing-service/asset-processing-integration.ts';
-import { prepareAssetDependencies } from '../../assets/asset-processing-service/asset-processing.service.ts';
+import { prepareAssetDependencies } from '../../assets/asset-processing-service/asset-resolver.ts';
 import { getAssetDependencyKey } from '../../assets/asset-processing-service/asset-dependency-keys.ts';
 import { contentHash } from '../../utils/content-hash.ts';
 import { isProductionRuntime } from '../../utils/runtime.ts';
@@ -71,7 +71,7 @@ export const MAX_UNRECORDED_LIST_WARNINGS = 64;
 
 export class DependencyResolverService {
 	private appConfig: EcoPagesAppConfig;
-	private assetProcessingService: AssetProcessingService;
+	private assetResolver: AssetResolver;
 	private readonly assetProcessingIntegration?: AssetProcessingIntegration;
 	private readonly declarations: ComponentDeclarationStore;
 	/** The runs of stylesheets a sealed start already warned about ({@link warnUnrecordedPackagedList}). */
@@ -91,11 +91,11 @@ export class DependencyResolverService {
 	 */
 	constructor(
 		appConfig: EcoPagesAppConfig,
-		assetProcessingService: AssetProcessingService,
+		assetResolver: AssetResolver,
 		assetProcessingIntegration?: AssetProcessingIntegration,
 	) {
 		this.appConfig = appConfig;
-		this.assetProcessingService = assetProcessingService;
+		this.assetResolver = assetResolver;
 		this.assetProcessingIntegration = assetProcessingIntegration;
 		this.declarations = new ComponentDeclarationStore({
 			keys: requireAppRuntime(appConfig).sourceKeys,
@@ -144,7 +144,7 @@ export class DependencyResolverService {
 	 *
 	 * @remarks
 	 * With `declarationOrder`, the result follows the order of the collected dependencies, as the asset ledger
-	 * records them (see {@link AssetProcessingService.processDependenciesInDeclarationOrder}).
+	 * records them (see {@link AssetResolver.processDependenciesInDeclarationOrder}).
 	 */
 	async processPreparedComponentDependencies(
 		components: Array<EcoComponent | Partial<EcoComponent> | undefined | null>,
@@ -270,8 +270,8 @@ export class DependencyResolverService {
 
 		const eagerDeps = packagedDependencies.filter((dep) => !isLazyClientScript(dep));
 		const assets = declarationOrder
-			? await this.assetProcessingService.processDependenciesInDeclarationOrder(eagerDeps, integration)
-			: await this.assetProcessingService.processDependencies(eagerDeps, integration);
+			? await this.assetResolver.processDependenciesInDeclarationOrder(eagerDeps, integration)
+			: await this.assetResolver.processDependencies(eagerDeps, integration);
 		if (key !== undefined && ledger.isRecordingBuild) ledger.recordPackaged(key, assets);
 		if (key !== undefined && ledger.isSealed) this.warnUnrecordedPackagedList(dependencies);
 		return assets;

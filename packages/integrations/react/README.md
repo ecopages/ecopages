@@ -74,7 +74,7 @@ Important:
 - Ecopages validates mixed-renderer ownership from declared dependencies during render preparation. It does not infer every foreign subtree from rendered HTML alone.
 - Route-level dependency resolvers can supply Components at request time; React includes those resolved roots when deciding whether a Foreign Subtree needs handoff.
 - React still keeps its own child transport and hydration rules for React-owned subtrees.
-- React renderers use the required core `AssetProcessingService` to process declared component and MDX config dependencies.
+- React renderers use the core asset resolver (`AssetResolver`) to process declared component and MDX config dependencies.
 
 React uses the shared core route and document-shell pipeline. Its renderer hooks supply the browser-safe page payload, unified React layout composition, document contributions and router ownership attributes.
 

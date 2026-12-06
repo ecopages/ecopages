@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AssetDefinition, AssetProcessingService } from '@ecopages/core/integration';
+import type { AssetDefinition } from '@ecopages/core/integration';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { path } from '@ecopages/file-system/path';
 import { ReactRenderer } from './react-renderer.ts';
@@ -22,10 +22,10 @@ describe('ReactRenderer bundle profiles', () => {
 		const processDependencies = vi.fn(async (_dependencies: AssetDefinition[]) => []);
 		const renderer = new ReactRenderer({
 			appConfig,
-			assetProcessingService: {
+			assetResolver: {
 				processDependencies,
-				getHmrManager: () => undefined,
-			} as unknown as AssetProcessingService,
+				processDependenciesInDeclarationOrder: processDependencies,
+			},
 		});
 		const counter = path.join(rootDir, 'src/components/counter.tsx');
 		const cart = path.join(rootDir, 'src/components/cart.tsx');

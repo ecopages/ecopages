@@ -29,13 +29,12 @@ const appConfig = await finalizeEcoPagesConfig({
 describe('ReactRenderer request locals', () => {
 	const assetService = {
 		processDependencies: vi.fn(() => Promise.resolve([])),
-		getHmrManager: vi.fn(() => undefined),
 	} as unknown as AssetProcessingService;
 
 	it('gives neither the Page nor its Layout the request locals', async () => {
 		const renderer = new TestReactRenderer({
 			appConfig,
-			assetProcessingService: assetService,
+			assetResolver: assetService,
 		});
 
 		const pageRenderMock = vi.fn((_props: Record<string, unknown>) => {
@@ -70,7 +69,7 @@ describe('ReactRenderer request locals', () => {
 	it('runs each layout factory once, renders the layout from its result and puts exactly that in the hydration payload', async () => {
 		const renderer = new TestReactRenderer({
 			appConfig,
-			assetProcessingService: assetService,
+			assetResolver: assetService,
 		});
 		const layoutRenderMock = vi.fn((props: { children: ReactNode; user?: string; locals?: unknown }) => {
 			return props.children as unknown as ReactNode;
@@ -119,7 +118,7 @@ describe('ReactRenderer request locals', () => {
 	it('serializes the page props, Params and Query, never the request locals', async () => {
 		const renderer = new TestReactRenderer({
 			appConfig,
-			assetProcessingService: assetService,
+			assetResolver: assetService,
 		});
 
 		const Page = vi.fn(

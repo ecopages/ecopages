@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import { AssetProcessingService } from '../assets/asset-processing-service/asset-processing.service.ts';
 import type { AssetDefinition } from '../assets/asset-processing-service/assets.types.ts';
+import type { AssetResolver } from '../assets/asset-processing-service/asset-resolver.ts';
+import type { IHmrManager } from '../types/contracts.ts';
 import { appLogger } from '../global/app-logger.ts';
 import { HttpError } from '../errors/http-error.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
@@ -19,7 +21,7 @@ import {
 import { HtmlPageRenderer } from './html-page-renderer.ts';
 import { findHtmlFilesLoading } from './html-page-module-scripts.ts';
 import { restorePrebuiltHtmlPageModuleScriptUrls } from './html-page-module-script-state.ts';
-import { requireAppRuntime } from '../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../utils/app-runtime.ts';
 
 vi.mock('./html-page-module-scripts.ts', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('./html-page-module-scripts.ts')>();
@@ -49,12 +51,16 @@ describe('HtmlPageRenderer', () => {
 				content: 'content' in definition ? definition.content : undefined,
 			}));
 		}),
-	} as unknown as AssetProcessingService;
+	} as unknown as AssetResolver;
+
+	const enableHmr = () => {
+		requireBuildRuntime(appConfig).hmr = { isEnabled: () => true } as unknown as IHmrManager;
+	};
 
 	const createRenderer = () =>
 		new HtmlPageRenderer({
 			appConfig,
-			assetProcessingService: assetService,
+			assetResolver: assetService,
 			resolvedIntegrationDependencies: [],
 		});
 
@@ -313,14 +319,8 @@ describe('HtmlPageRenderer', () => {
 				'src/pages/about.html',
 				'<head><link rel="preload" as="script" href="./counter.ts"><link rel="modulepreload" href="./about.css"><link rel="stylesheet" href="./about.css"></head><script type="module" src="./counter.ts"></script>',
 			);
-			const renderer = new HtmlPageRenderer({
-				appConfig,
-				assetProcessingService: {
-					processDependencies: assetService.processDependencies,
-					getHmrManager: () => ({ isEnabled: () => true }),
-				} as unknown as AssetProcessingService,
-				resolvedIntegrationDependencies: [],
-			});
+			enableHmr();
+			const renderer = createRenderer();
 			let html = '';
 
 			const warnings = await devWarnings(async () => {
@@ -484,7 +484,7 @@ describe('HtmlPageRenderer', () => {
 			appConfig = await finalizeEcoPagesConfig({ rootDir });
 			renderer = new HtmlPageRenderer({
 				appConfig,
-				assetProcessingService: AssetProcessingService.createWithDefaultProcessors(appConfig),
+				assetResolver: AssetProcessingService.createWithDefaultProcessors(appConfig),
 				resolvedIntegrationDependencies: [],
 			});
 		};
@@ -783,19 +783,12 @@ describe('HtmlPageRenderer', () => {
 	});
 
 	describe('module scripts with HMR', () => {
-		const renderWithHmr = (file: string) =>
-			renderPage(
-				new HtmlPageRenderer({
-					appConfig,
-					assetProcessingService: {
-						processDependencies: assetService.processDependencies,
-						getHmrManager: () => ({ isEnabled: () => true }),
-					} as unknown as AssetProcessingService,
-					resolvedIntegrationDependencies: [],
-				}),
-				file,
-				getBuiltInHtmlShell() as EcoComponent<HtmlTemplateProps>,
-			).then(String);
+		const renderWithHmr = (file: string) => {
+			enableHmr();
+			return renderPage(createRenderer(), file, getBuiltInHtmlShell() as EcoComponent<HtmlTemplateProps>).then(
+				String,
+			);
+		};
 		const page = (script: string) =>
 			write('src/pages/index.html', `<main>Home</main><script type="module" src="./${script}"></script>`);
 
@@ -924,17 +917,16 @@ describe('HtmlPageRenderer', () => {
 		restorePrebuiltHtmlPageModuleScriptUrls(appConfig, new Map([['src/pages/counter.ts', '/assets/counter.js']]));
 		requireAppRuntime(appConfig).processedAssets.seal();
 		const sealedService = {
-			getHmrManager: () => undefined,
 			processDependencies: vi.fn(async (definitions: AssetDefinition[]) =>
 				definitions.map((definition) => ({
 					kind: definition.kind,
 					srcUrl: definition.source === 'file' ? `/assets/${definition.sourceKey}` : undefined,
 				})),
 			),
-		} as unknown as AssetProcessingService;
+		} as unknown as AssetResolver;
 		const renderer = new HtmlPageRenderer({
 			appConfig,
-			assetProcessingService: sealedService,
+			assetResolver: sealedService,
 			resolvedIntegrationDependencies: [],
 		});
 

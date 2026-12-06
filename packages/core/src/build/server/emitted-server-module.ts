@@ -36,4 +36,3 @@ export async function importEmittedServerModule<T>(
 	}
 	return (await import(/* @vite-ignore */ path.toFileUrl(outputPath).href)) as T;
 }
-

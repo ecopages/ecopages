@@ -586,9 +586,9 @@ export default eco.page({
 			runtime.buildAdapter = throwing;
 			runtime.buildQueue = new BuildQueue(throwing);
 
-			await expect(requireAppRuntime(appConfig).moduleLoader.importModule(path.join(appDir, sourceKey))).rejects.toThrow(
-				`No compiled server module for ${sourceKey}. Run \`ecopages build\`.`,
-			);
+			await expect(
+				requireAppRuntime(appConfig).moduleLoader.importModule(path.join(appDir, sourceKey)),
+			).rejects.toThrow(`No compiled server module for ${sourceKey}. Run \`ecopages build\`.`);
 
 			const response = await app.fetch(new Request(`${ORIGIN}/kita-dynamic/alpha`));
 			expect(response.status).toBe(500);

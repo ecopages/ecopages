@@ -7,6 +7,7 @@
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import type {
+	DevTransformFileAccess,
 	EcoBuildFilter,
 	EcoBuildOnLoadArgs,
 	EcoBuildOnLoadResult,
@@ -16,7 +17,7 @@ import type {
 import { parseModuleSource } from '@ecopages/core/build';
 import { classifyClientGraphModule } from './module-classification.ts';
 import { transformClientGraphModule } from './boundary-plugin-transform.ts';
-import { inlineReadFileSyncCalls } from './boundary-plugin-read-file-inline.ts';
+import { inlineReadFileSyncCalls, resolveInlinedReads } from './boundary-plugin-read-file-inline.ts';
 import { resolveLocalModulePath, scanForeignJsxReach, toRealPath, type ForeignJsxReach } from './foreign-jsx-reach.ts';
 import {
 	isReactBoundaryVariant,
@@ -80,6 +81,16 @@ type ClientGraphBoundaryOptions = {
 	absWorkingDir?: string;
 	entrypoint?: ClientGraphBoundaryEntry;
 	groupedEntrypoints?: readonly ClientGraphBoundaryEntry[];
+	/**
+	 * The dev server's access policy, in a dev compile, through which every file an `fs.readFileSync` call inlines is
+	 * read.
+	 *
+	 * @remarks
+	 * Only inlined files the browser module keeps after the server-only transform: their bytes reach the browser. The
+	 * modules the boundary reads are the ones the build compiles, a Processor's generated module in the work folder
+	 * included, which the policy does not serve.
+	 */
+	access?: DevTransformFileAccess;
 };
 
 /**
@@ -90,6 +101,7 @@ export type ClientGraphBoundaryEntry = { sourceKey: string; filepath?: string };
 
 type NormalizedClientGraphBoundaryOptions = {
 	absWorkingDir: string;
+	access?: DevTransformFileAccess;
 	projectRoot?: string;
 	entrypointFile?: string;
 	groupedEntrypointFiles: Set<string>;
@@ -125,6 +137,7 @@ function normalizeClientGraphBoundaryOptions(
 	);
 	return {
 		absWorkingDir,
+		access: options?.access,
 		projectRoot,
 		entrypointFile,
 		groupedEntrypointFiles,
@@ -244,14 +257,17 @@ async function loadClientGraphBoundaryModule(
 
 	const { module, plan } = await takeModule(build, state, sourcePath, options, transforms);
 	if (!module) return undefined;
-	for (const inlinedFile of module.inlinedFiles) build.addWatchFile(inlinedFile);
 
-	return transformClientGraphModule({
+	const result = transformClientGraphModule({
 		filePath: args.path,
 		module,
 		category,
 		requestedExports: plan?.requestedExports(sourcePath),
 	});
+	if (!result || module.inlinedFiles.length === 0 || typeof result.contents !== 'string') return result;
+	const inlined = resolveInlinedReads(result.contents, module.inlinedFiles, sourcePath, options.access);
+	for (const inlinedFile of inlined.files) build.addWatchFile(inlinedFile);
+	return { ...result, contents: inlined.code };
 }
 
 function resolveEntryImports(entrypointFiles: Set<string>, entrypoint: string): void {

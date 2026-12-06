@@ -77,7 +77,7 @@ export class PageBrowserGraphService {
 		policy?: GraphPolicy;
 	}): ReadonlySet<string> | undefined {
 		const policy = input.policy ?? this.resolveGraphPolicy();
-		return requireBuildRuntime(this.appConfig).pageBrowserGraphSession.getDependencyPathsByRoute(
+		return requireAppRuntime(this.appConfig).pageBrowserGraphSession.getDependencyPathsByRoute(
 			input.integrationName,
 			input.routeFile,
 			policy,
@@ -90,7 +90,7 @@ export class PageBrowserGraphService {
 	 */
 	async getOrBuild(input: PageBrowserGraphResolveInput): Promise<PageBrowserGraphResult | undefined> {
 		const policy = input.policy ?? this.resolveGraphPolicy();
-		const session = requireBuildRuntime(this.appConfig).pageBrowserGraphSession;
+		const session = requireAppRuntime(this.appConfig).pageBrowserGraphSession;
 		const dependencyInstanceKey = input.dependencyInstanceKey ?? '';
 
 		if (input.cacheable !== false && !this.isHmrEnabled()) {
@@ -150,7 +150,7 @@ export class PageBrowserGraphService {
 		}
 
 		startupTrace.markFirstPageBrowserGraphReady(
-			requireBuildRuntime(this.appConfig).pageBrowserGraphSession.getBuildCount(),
+			requireAppRuntime(this.appConfig).pageBrowserGraphSession.getBuildCount(),
 		);
 		return result;
 	}

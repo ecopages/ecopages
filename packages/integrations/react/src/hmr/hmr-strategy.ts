@@ -14,7 +14,7 @@ import { HmrStrategy, HmrStrategyType, type HmrAction } from '@ecopages/core/int
 import { isRegisteredScriptEntrypoint } from '@ecopages/core/integration';
 import { DEV_TRANSFORM_URL_PREFIX } from '@ecopages/core/integration';
 import { isPathInside } from '@ecopages/core/build';
-import type { DevTransformVendorEntries, EcoBuildPlugin } from '@ecopages/core/integration';
+import type { DevTransformFileAccess, DevTransformVendorEntries, EcoBuildPlugin } from '@ecopages/core/integration';
 import { Logger } from '@ecopages/logger';
 import type { DefaultHmrContext } from '@ecopages/core/integration';
 import { createClientGraphBoundaryPlugin, createForeignBoundaryPlugin } from '../client-graph/boundary-plugin.ts';
@@ -66,7 +66,7 @@ export class ReactHmrStrategy extends HmrStrategy {
 	private getDevTransformPluginOptions() {
 		return {
 			getMdxLoaderPlugin: this.getMdxLoaderPlugin,
-			getBuildPlugins: () => this.getBuildPlugins(),
+			getBuildPlugins: (access?: DevTransformFileAccess) => this.getBuildPlugins(access),
 		};
 	}
 
@@ -87,11 +87,12 @@ export class ReactHmrStrategy extends HmrStrategy {
 		});
 	}
 
-	private getBuildPlugins(): EcoBuildPlugin[] {
+	private getBuildPlugins(access?: DevTransformFileAccess): EcoBuildPlugin[] {
 		return [
 			createClientGraphBoundaryPlugin({
 				projectRoot: this.projectRoot,
 				absWorkingDir: this.projectRoot,
+				access,
 			}),
 			createForeignBoundaryPlugin({
 				projectRoot: this.projectRoot,
@@ -271,10 +272,15 @@ export class ReactHmrStrategy extends HmrStrategy {
 	 * decline and its registrations would serve nothing. A module of another Integration that React compiles only in
 	 * its boundary variant keeps its own JSX.
 	 */
-	async createDevTransformPlugins(sourcePath: string, _variant?: string): Promise<EcoBuildPlugin[]> {
+	async createDevTransformPlugins(
+		sourcePath: string,
+		_variant?: string,
+		access?: DevTransformFileAccess,
+	): Promise<EcoBuildPlugin[]> {
 		return buildReactDevTransformPlugins(this.getDevTransformPluginOptions(), {
 			sourcePath,
 			refresh: usesReactRefresh() && this.isRefreshCandidate(path.resolve(sourcePath)),
+			access,
 		});
 	}
 

@@ -294,7 +294,10 @@ describe('DevelopmentInvalidationService', () => {
 			appConfig.absolutePaths.htmlTemplatePath = htmlTemplate;
 			const runtime = requireAppRuntime(appConfig);
 			for (const reader of readers) {
-				runtime.build!.buildInputIndex.register({ consumer: 'server-route-module', key: reader }, [reader, island]);
+				runtime.build!.buildInputIndex.register({ consumer: 'server-route-module', key: reader }, [
+					reader,
+					island,
+				]);
 			}
 			if (!readers.includes(htmlTemplate)) {
 				runtime.build!.buildInputIndex.register({ consumer: 'server-route-module', key: htmlTemplate }, [
@@ -414,7 +417,9 @@ describe('DevelopmentInvalidationService', () => {
 	it('announces each applied change batch to the build-input index', async () => {
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
 		const announced: string[][] = [];
-		requireBuildRuntime(appConfig).buildInputIndex.subscribeToChanges((filePaths) => announced.push([...filePaths]));
+		requireBuildRuntime(appConfig).buildInputIndex.subscribeToChanges((filePaths) =>
+			announced.push([...filePaths]),
+		);
 		const service = new DevelopmentInvalidationService(appConfig);
 
 		await service.applyDevFileChanges({
@@ -430,7 +435,7 @@ describe('DevelopmentInvalidationService', () => {
 
 	it('invalidates cached Page Browser Graphs that depend on a changed file', async () => {
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
-		const session = requireBuildRuntime(appConfig).pageBrowserGraphSession;
+		const session = requireAppRuntime(appConfig).pageBrowserGraphSession;
 		const routeFile = path.resolve('/test/project/src/pages/index.kita.tsx');
 		const helperFile = path.resolve('/test/project/src/lib/helper.ts');
 		const build = vi.fn(async () => ({

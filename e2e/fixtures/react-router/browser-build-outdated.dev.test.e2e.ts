@@ -51,7 +51,7 @@ test('a document of an earlier vendor graph is refused every file of the new one
 	);
 	expect(vendorUrl, 'the document loaded a vendor file stamped with its graph version').not.toBeNull();
 	const moduleUrl = new URL(
-		/src="([^"]*\/assets\/__eco_dev__\/(?!@)[^"?]+\.js)[^"]*"/u.exec(identityHtml)?.[1] ?? '',
+		/src="([^"]*\/assets\/__eco_dev__\/(?!@)[^"?]+\.[cm]?[jt]sx?)[^"]*"/u.exec(identityHtml)?.[1] ?? '',
 		page.url(),
 	);
 	moduleUrl.searchParams.set('g', renderedAt ?? '');

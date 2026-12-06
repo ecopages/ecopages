@@ -13,7 +13,7 @@ import type { DevelopmentStylesheetService } from '../../dev/stylesheets/develop
 import type { IHmrManager } from '../../types/contracts.ts';
 
 /**
- * The build and dev state of an app, which a served app does without.
+ * The build and dev state of an app, kept apart from its serve state so an app can serve without it.
  *
  * @remarks
  * `ecopages build` and `ecopages dev` attach it to the app runtime ({@link attachBuildRuntime}); build code reads it
@@ -28,7 +28,6 @@ export interface BuildRuntime {
 	/** Kept for the runtime's lifetime, so identical builds share one in-flight result from config setup onwards. */
 	buildQueue: BuildQueue;
 	buildInputIndex: BuildInputDependencyIndex;
-	pageBrowserGraphSession: SessionPageBrowserGraphCache;
 	/** The stylesheets the app's Processor produced, shared by every path that processes one. */
 	processedStylesheets: ProcessedStylesheetCache;
 	developmentInvalidation: DevelopmentInvalidationService | null;
@@ -42,7 +41,8 @@ export interface BuildRuntime {
  * Creates the {@link BuildRuntime} of a finalized config, seals its build manifest and attaches it to the app runtime.
  *
  * @remarks
- * A second call returns the attached one. The manifest reads each loader's, Processor's and Integration's
+ * A second call returns the attached one. It binds the app runtime's Page browser graph session to the build-input
+ * index, so the development invalidation that reads the index evicts the graphs the session records. The manifest reads each loader's, Processor's and Integration's
  * `plugins(app)` once, so the Processors must be on the config first.
  *
  * @throws When a build plugin registration is invalid; nothing is attached then.
@@ -61,7 +61,6 @@ export function attachBuildRuntime(appConfig: EcoPagesAppConfig): BuildRuntime {
 		buildManifest: createAppBuildManifest([]),
 		buildQueue: new BuildQueue(buildAdapter),
 		buildInputIndex,
-		pageBrowserGraphSession: new SessionPageBrowserGraphCache(buildInputIndex),
 		processedStylesheets: new ProcessedStylesheetCache(),
 		developmentInvalidation: null,
 		developmentStylesheets: null,
@@ -69,6 +68,7 @@ export function attachBuildRuntime(appConfig: EcoPagesAppConfig): BuildRuntime {
 		staticComponentRenders: new StaticComponentRenders(),
 	};
 	runtime.build = build;
+	runtime.pageBrowserGraphSession = new SessionPageBrowserGraphCache(buildInputIndex);
 	try {
 		build.buildManifest = sealAppBuildManifest(appConfig);
 	} catch (error) {

@@ -403,7 +403,13 @@ export function resolveServeConfig(
 	};
 	return {
 		...partialConfig,
-		absolutePaths: createAbsolutePaths(partialConfig, configFilePath, [configFilePath], options.source, serverGraph?.dir),
+		absolutePaths: createAbsolutePaths(
+			partialConfig,
+			configFilePath,
+			[configFilePath],
+			options.source,
+			serverGraph?.dir,
+		),
 	};
 }
 
@@ -443,8 +449,8 @@ export async function claimPluginInstances<T>(
  * Finalizes a config for serving: the serve data of {@link resolveServeConfig} and an app runtime with no build state.
  *
  * @remarks
- * Nothing here imports the bundler or reads a source module: Processors and loaders are left out, and no build
- * runtime is attached, so build code that needs one fails (`requireBuildRuntime`).
+ * It creates no build adapter, seals no build manifest and reads no source module: Processors and loaders are left
+ * out, and no build runtime is attached, so build code that needs one fails (`requireBuildRuntime`).
  */
 export async function finalizeServeConfig(
 	userConfig: EcoPagesUserConfig,

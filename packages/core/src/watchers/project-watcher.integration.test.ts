@@ -349,9 +349,9 @@ describe('ProjectWatcher - Integration Tests', () => {
 				changeDebounceMs: 0,
 			});
 			const importedUrl = async () => {
-				const page = await read('/assets/__eco_dev__/page.js');
+				const page = await read('/assets/__eco_dev__/page.ts');
 				const code = await page.text();
-				return /["']([^"']*posts\.js\?v=[^"']+)["']/.exec(code)?.[1] ?? `${page.status}: ${code}`;
+				return /["']([^"']*posts\.ts\?v=[^"']+)["']/.exec(code)?.[1] ?? `${page.status}: ${code}`;
 			};
 			const before = await importedUrl();
 

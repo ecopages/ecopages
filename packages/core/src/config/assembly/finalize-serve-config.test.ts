@@ -28,6 +28,7 @@ describe('finalizeServeConfig', () => {
 		const config = await finalize();
 
 		expect(requireAppRuntime(config).build).toBeNull();
+		expect(requireAppRuntime(config).pageBrowserGraphSession).toBeDefined();
 		expect(config.integrations.map((integration) => integration.name)).toContain('serve-test');
 		expect(config.processors.size).toBe(0);
 		expect(config.loaders.size).toBe(0);

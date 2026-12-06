@@ -9,7 +9,7 @@ import path from 'node:path';
  * with no `node_modules` above it, runs with `node`, with `bun --no-install`, and with `bun` against a registry that
  * refuses every connection, in an environment with no `NODE_ENV` and no `NODE_PATH`. Every exported Page but the
  * status pages, and every path passed after the project folder, must answer as an in-place `ecopages start` answers,
- * and an unknown path 404.
+ * which must answer 200 for every exported Page, and an unknown path 404.
  *
  * @remarks
  * Written in Node so the same script runs on Linux, macOS and Windows. Each server gets its own port and the origin it
@@ -115,9 +115,8 @@ if (!existsSync(path.join(distDir, 'server', 'node_modules'))) {
 	throw new Error(`${distDir}/server/node_modules is missing: the build was not standalone.`);
 }
 const unknownPath = '/__smoke-standalone-unknown__';
-const paths = [...new Set([...exportedPages(path.join(distDir, 'client')), ...extraPaths])].filter(
-	(pathname) => !excepted.has(pathname),
-);
+const exported = exportedPages(path.join(distDir, 'client')).filter((pathname) => !excepted.has(pathname));
+const paths = [...new Set([...exported, ...extraPaths])].filter((pathname) => !excepted.has(pathname));
 const deployEnv = (extra: NodeJS.ProcessEnv) => (port: number) => ({
 	PATH: process.env.PATH,
 	HOME: process.env.HOME ?? os.tmpdir(),
@@ -135,6 +134,12 @@ try {
 		ECOPAGES_PORT: String(port),
 		ECOPAGES_BASE_URL: `http://localhost:${port}`,
 	}));
+	const failed = exported.filter((pathname) => !inPlace[pathname]?.startsWith('200 '));
+	if (failed.length > 0) {
+		throw new Error(
+			`ecopages start did not answer 200 for ${failed.map((pathname) => `${pathname} (${inPlace[pathname]?.slice(0, 3)})`).join(', ')}`,
+		);
+	}
 	cpSync(distDir, path.join(copyRoot, 'dist'), { recursive: true });
 	const above = nodeModulesAbove(copyRoot);
 	if (above.length > 0) throw new Error(`The copy has node_modules above it, in ${above.join(', ')}.`);

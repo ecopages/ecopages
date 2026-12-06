@@ -377,7 +377,7 @@ describe('handleFileChanges dispatch', () => {
 
 		assert.equal(broadcasts.length, 1);
 		assert.equal(broadcasts[0]?.type, 'update');
-		assert.match(broadcasts[0]?.moduleUrl ?? '', /\/widget\.script\.js\?v=\d+$/u);
+		assert.match(broadcasts[0]?.moduleUrl ?? '', /\/widget\.script\.ts\?v=\d+$/u);
 	});
 
 	test('a reload and an error a Processor sends after an update leave after it, in the order sent', async () => {
@@ -432,7 +432,7 @@ describe('handleFileChanges dispatch', () => {
 			moduleUrl: `${outputUrl}?v=${broadcasts[0]?.moduleUrl?.split('?v=')[1]}`,
 		});
 		assert.match(broadcasts[0]?.moduleUrl ?? '', /\?v=\d+$/u);
-		assert.equal(outputUrl, `${DEV_TRANSFORM_URL_PREFIX}/widget.script.js`);
+		assert.equal(outputUrl, `${DEV_TRANSFORM_URL_PREFIX}/widget.script.ts`);
 	});
 
 	test('names the URL its importers import on an update inside a fallback, and on none outside the dev transform', async () => {
@@ -461,7 +461,7 @@ describe('handleFileChanges dispatch', () => {
 
 		const [event] = broadcasts;
 		assert.equal(event?.moduleUrl, undefined);
-		assert.match(event?.fallback?.[0]?.moduleUrl ?? '', /\/widget\.script\.js\?v=\d+$/u);
+		assert.match(event?.fallback?.[0]?.moduleUrl ?? '', /\/widget\.script\.ts\?v=\d+$/u);
 	});
 
 	test('INTEGRATION strategy wins over DefaultHmrStrategy for matched files', async () => {
@@ -473,7 +473,7 @@ describe('handleFileChanges dispatch', () => {
 		fs.writeFileSync(customFile, 'export default null;\n', 'utf8');
 		const integrationEvent: ClientBridgeEvent = {
 			type: 'update',
-			path: `${DEV_TRANSFORM_URL_PREFIX}/component.js`,
+			path: `${DEV_TRANSFORM_URL_PREFIX}/component.jsx`,
 			timestamp: 1,
 		};
 		manager.registerStrategy(
@@ -488,7 +488,7 @@ describe('handleFileChanges dispatch', () => {
 		assert.equal(broadcasts.length, 1);
 		assert.deepEqual(broadcasts[0], {
 			...integrationEvent,
-			moduleUrl: `${DEV_TRANSFORM_URL_PREFIX}/component.js?v=${broadcasts[0]?.moduleUrl?.split('?v=')[1]}`,
+			moduleUrl: `${DEV_TRANSFORM_URL_PREFIX}/component.jsx?v=${broadcasts[0]?.moduleUrl?.split('?v=')[1]}`,
 		});
 		assert.match(broadcasts[0]?.moduleUrl ?? '', /\?v=\d+$/u);
 	});

@@ -57,7 +57,7 @@ async function holdFirstPostChunk(page: Page, options?: { failOnce?: boolean }) 
 	const firstHeld = new Promise<void>((resolve) => {
 		release = resolve;
 	});
-	await page.route(/\/content\/posts\/first-post\.js/, async (route) => {
+	await page.route(/\/content\/posts\/first-post\.mdx/, async (route) => {
 		chunkRequests += 1;
 		if (chunkRequests === 1) {
 			await firstHeld;
@@ -134,7 +134,7 @@ test.describe('Collection Pages render MDX through React.lazy @content', () => {
 		const secondPostRequest = new Promise<void>((resolve) => {
 			secondPostRequested = resolve;
 		});
-		await page.route(/\/content\/posts\/second-post\.js/, async (route) => {
+		await page.route(/\/content\/posts\/second-post\.mdx/, async (route) => {
 			secondPostRequested();
 			await secondPostHeld;
 			await route.continue();
@@ -169,7 +169,7 @@ test.describe('Collection Pages render MDX through React.lazy @content', () => {
 				documentRequests += 1;
 			}
 		});
-		await page.route(/\/content\/posts\/second-post\.js/, async (route) => {
+		await page.route(/\/content\/posts\/second-post\.mdx/, async (route) => {
 			chunkRequests += 1;
 			if (chunkRequests === 1) {
 				await route.abort();
@@ -193,7 +193,7 @@ test.describe('Collection Pages render MDX through React.lazy @content', () => {
 	test('a chunk that keeps failing is not reloaded again after the full navigation', async ({ page }) => {
 		let chunkRequests = 0;
 		let documentRequests = 0;
-		await page.route(/\/content\/posts\/second-post\.js/, async (route) => {
+		await page.route(/\/content\/posts\/second-post\.mdx/, async (route) => {
 			chunkRequests += 1;
 			await route.abort();
 		});

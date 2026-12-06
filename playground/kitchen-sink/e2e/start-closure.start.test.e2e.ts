@@ -11,6 +11,7 @@ import { kitchenSinkExplicitRoutes } from './test-support.ts';
 const repoRoot = path.resolve(import.meta.dirname, '../../..');
 const ecopagesCli = path.join(repoRoot, 'packages/ecopages/bin/cli.js');
 const forbidBuildPackages = path.join(repoRoot, 'e2e/utils/forbid-build-packages.mjs');
+const forbidDevModules = path.join(repoRoot, 'e2e/utils/forbid-dev-modules.mjs');
 const OUTPUT_TAIL_CHARS = 8_000;
 const READY_TIMEOUT_MS = 60_000;
 
@@ -112,6 +113,12 @@ test.describe('A kitchen-sink production start', () => {
 
 	test('serves every route without the preload', async ({ request }) => {
 		await expectEveryRouteServed(request, appDir, []);
+	});
+
+	test('starts without the static site generator, the dev session, the Project Watcher, the HMR manager, the dev toolbar manifest or the port prompt', async ({
+		request,
+	}) => {
+		await expectEveryRouteServed(request, appDir, ['--import', forbidDevModules]);
 	});
 
 	test.fail(

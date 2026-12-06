@@ -175,6 +175,8 @@ export type EcoPagesAppConfig = {
 	 * rather than inventing a build adapter, manifest, or graph.
 	 */
 	appRuntime?: AppRuntime;
+	/** How `ecopages build` packages the server, with the defaults applied. */
+	build: { standalone: false | { include: readonly string[] } };
 	/**
 	 * Development-only in-browser toolbar configuration.
 	 */

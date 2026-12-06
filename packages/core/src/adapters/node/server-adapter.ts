@@ -289,7 +289,7 @@ export class NodeServerAdapter {
 		const baseUrl = resolveServeRuntimeOrigin(this.serveOptions);
 		const { router, routeRendererFactory, importServerModule } = this.requestPipeline.getStaticBuildContext();
 		await this.staticBuilder.build(
-			{ baseUrl, force: options?.force, keepGoing: options?.keepGoing },
+			{ baseUrl, force: options?.force, keepGoing: options?.keepGoing, preview: options?.preview },
 			{
 				router,
 				routeRendererFactory,

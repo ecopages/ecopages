@@ -10,7 +10,7 @@ import { readBrowserImports, versionedDevTransformModuleUrl } from './dev-transf
 import { clearProjectModuleResolverCaches } from '../../plugins/tsconfig-import-resolver.ts';
 import { collectImportSites } from './dev-transform-import-rewriter.ts';
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
-import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
+import { DevTransformVendorRegistry, VendorGraphUnsettledError } from './dev-transform-vendor-registry.ts';
 import { createOutdatedGraphResponse, createOutdatedModuleResponse } from './dev-transform-vendor-response.ts';
 import { DevTransformInstallStamp } from './dev-transform-install-stamp.ts';
 import { getStylesheetKinds, type StylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
@@ -554,7 +554,8 @@ export class DevTransformServer {
 	 * The request is one snapshot: what it answers, a module, a failure, a missing source, is decided from the state
 	 * of `version`, and nothing is published unless the graph is still at it afterwards. The outcome is computed
 	 * first and its effects, the recorded failure, the last compiled module and the module dependencies, happen only
-	 * once it passes the gate, so a response that is refused leaves no trace of a state that is gone.
+	 * once it passes the gate, so a response that is refused leaves no trace of a state that is gone. A request whose
+	 * vendor build resets kept discarding past their bound is refused the same way; see {@link VendorGraphUnsettledError}.
 	 */
 	private async serveModule(url: URL, sourcePath: string, version: string): Promise<Response> {
 		const variant = url.searchParams.get('eco-variant') ?? undefined;
@@ -572,6 +573,9 @@ export class DevTransformServer {
 				pathname: url.pathname,
 				startedAt,
 			});
+		} catch (error) {
+			if (error instanceof VendorGraphUnsettledError) return createOutdatedGraphResponse();
+			throw error;
 		} finally {
 			startupTrace.endDevClientTransform();
 		}
@@ -766,6 +770,7 @@ export class DevTransformServer {
 		try {
 			return await this.findOutcome(normalized, variant, graphVersion);
 		} catch (error) {
+			if (error instanceof VendorGraphUnsettledError) throw error;
 			return { kind: 'failed', message: error instanceof Error ? error.message : String(error) };
 		}
 	}

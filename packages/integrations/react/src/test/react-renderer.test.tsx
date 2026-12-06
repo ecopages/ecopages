@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import {
@@ -18,7 +18,7 @@ import type {
 	IntegrationRendererRenderOptions,
 	PageBrowserGraphResult,
 } from '@ecopages/core/integration';
-import { type PageClientPlan } from '@ecopages/core/integration';
+import { type PageClientPlan, requireAppRuntime } from '@ecopages/core/integration';
 import type { ProcessedAsset } from '@ecopages/core/integration';
 import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/client';
 import { createDeferredIntegrationPlugin, createTestAppConfig } from '@ecopages/testing';
@@ -195,6 +195,10 @@ const createRenderer = (reactConfig?: ReactRendererConfig) => {
 class ImportTestReactRenderer extends ReactRenderer {
 	public async importForTest(file: string) {
 		return this.importPageFile(file);
+	}
+
+	public reactRuntimeModulesForTest() {
+		return this.resolveReactRuntimeModules();
 	}
 
 	public spyOnPageLoader() {
@@ -907,6 +911,42 @@ describe('ReactRenderer', () => {
 			expect(result.html).toContain('<span>One</span>');
 			expect(result.html).toContain('<span>Two</span>');
 		});
+	});
+
+	it('loads React from the server graph the app runs from, not from a React in the folder above it', async () => {
+		const appDir = path.join(testDir, 'graph-react');
+		const graphDir = path.join(appDir, 'dist/server');
+		const writePackage = (nodeModules: string, marker: string) => {
+			for (const [name, files] of Object.entries({
+				react: { 'index.js': `module.exports = { marker: '${marker}' };` },
+				'react-dom': {
+					'static.js': `module.exports = { marker: '${marker}' };`,
+					'server.js': `module.exports = { marker: '${marker}' };`,
+				},
+			})) {
+				const dir = path.join(nodeModules, name);
+				mkdirSync(dir, { recursive: true });
+				writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name, version: '19.0.0' }));
+				for (const [file, content] of Object.entries(files)) writeFileSync(path.join(dir, file), content);
+			}
+		};
+		writePackage(path.join(graphDir, 'node_modules'), 'graph');
+		writePackage(path.join(appDir, 'node_modules'), 'decoy');
+		const appConfig = await createTestAppConfig({ rootDir: appDir });
+		requireAppRuntime(appConfig).serverGraph = { dir: graphDir, cwd: appDir };
+		const renderer = new ImportTestReactRenderer({
+			appConfig,
+			assetProcessingService: asAssetProcessingService(createAssetProcessingServiceMock()),
+			resolvedIntegrationDependencies: [],
+		});
+
+		const modules = renderer.reactRuntimeModulesForTest() as unknown as Record<string, { marker: string }>;
+
+		expect([modules.react.marker, modules.reactDomStatic.marker, modules.reactDomServer.marker]).toEqual([
+			'graph',
+			'graph',
+			'graph',
+		]);
 	});
 
 	it('should render boundaries with the app-scoped React runtime', async () => {

@@ -7,7 +7,7 @@
 		"build": "ecopages build --runtime bun",
 		"start": "ecopages start --runtime bun",
 		"desktop:dev": "bun desktop/dev.ts",
-		"desktop:build": "pnpm run build && bun desktop/stage.ts && electrobun build --env=dev",
+		"desktop:build": "pnpm run build && electrobun build --env=dev",
 		"test": "vitest run --project server",
 		"test:browser": "vitest run --project browser",
 		"typecheck": "ecopages types --runtime bun && tsc --noEmit",

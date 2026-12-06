@@ -202,7 +202,7 @@ function writeApp(appDir: string): void {
 	);
 	writeFileSync(
 		path.join(appDir, 'eco.config.ts'),
-		"import { defineConfig } from '@ecopages/core/config';\n\nexport default defineConfig({ rootDir: import.meta.dirname });\n",
+		"import { defineConfig } from '@ecopages/core/config';\n\nexport default defineConfig({ rootDir: import.meta.dirname, build: { standalone: false } });\n",
 	);
 	writeFileSync(
 		path.join(appDir, 'app.ts'),
@@ -291,8 +291,8 @@ async function expectDeployServes(cwd: string, command: string, args: string[]):
  * so does a compiled package that loads a file next to itself. The deploy
  * manifest holds no absolute path, and `ecopages start` finds the server
  * entry through it in the new root. The deploy is `dist/` and
- * `node_modules/` only; the server loads the emitted config from
- * `dist/server/`.
+ * `node_modules/` only, the layout `build.standalone: false` keeps; the server
+ * loads the emitted config from `dist/server/`.
  * `VITEST` is cleared for the build because the `ecopages` CLI does not run
  * its command while it is set.
  */

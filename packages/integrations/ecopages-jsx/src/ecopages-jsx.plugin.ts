@@ -17,7 +17,7 @@ import {
 	createMdxLoaderPlugin,
 	resolveMdxCompilerOptions,
 	type ResolvedMdxCompileOptions,
-} from './ecopages-jsx-mdx.ts';
+} from './ecopages-jsx-mdx-loader.ts';
 import {
 	createEcopagesJsxRenderer,
 	createEcopagesJsxRendererHookFactory,

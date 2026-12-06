@@ -6,7 +6,7 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { isEcopagesEnvEnabled } from '@ecopages/core/processor';
-import { loadProductionServerModules, missingProductionServerModuleError } from '@ecopages/core/build';
+import { loadProductionServerModules, missingProductionServerModuleError } from '@ecopages/core/serve';
 import {
 	mergeProcessorOptions,
 	Processor,

@@ -7,7 +7,7 @@ import remarkGfm from 'remark-gfm';
 import { VFile, type Compatible as VFileCompatible } from 'vfile';
 import { EcopagesJsxPlugin, ecopagesJsxPlugin } from '../ecopages-jsx.plugin.ts';
 import { EcopagesJsxRenderer } from '../ecopages-jsx-renderer.ts';
-import { resolveMdxCompilerOptions } from '../ecopages-jsx-mdx.ts';
+import { resolveMdxCompilerOptions } from '../ecopages-jsx-mdx-loader.ts';
 import { RADIANT_INSTALL_HYDRATOR_FILEPATH } from '../resolve-radiant-install-hydrator.ts';
 import { invalidateRadiantRegisteredScriptSsrRegistration } from '../radiant-registered-script-ssr-invalidation.ts';
 import type { EcoComponent, EcoPageFile } from '@ecopages/core';

@@ -242,6 +242,20 @@ export type EcoPagesUserConfig = {
 	 * Development toolbar configuration and toggle options.
 	 */
 	devToolbar?: EcoPagesAppConfig['devToolbar'];
+
+	/** How `ecopages build` packages the server. */
+	build?: {
+		/**
+		 * Whether a build that writes `<distDir>/server/` copies every package the server imports into
+		 * `<distDir>/server/node_modules/`, so `<distDir>` alone runs with `node` or `bun`, with no install beside it.
+		 * `false` keeps the server importing packages from the `node_modules` the app installs, which must then be
+		 * deployed with `<distDir>`. `include` names packages to copy, with their dependencies, that no import names
+		 * literally, such as one another package loads by a computed name.
+		 *
+		 * @default {}
+		 */
+		standalone?: false | { include?: readonly string[] };
+	};
 };
 
 /** Produces fresh plugin instances when one config module creates multiple apps in a process. */

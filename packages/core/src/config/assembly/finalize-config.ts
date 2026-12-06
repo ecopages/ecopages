@@ -358,6 +358,30 @@ function assertMaxRequestBodySize(size: number | undefined): void {
 	);
 }
 
+/** @throws When the config's header rules, body size limit, allowed hosts or CSRF options are malformed. */
+function assertRequestOptions(userConfig: EcoPagesUserConfig): void {
+	if (userConfig.headers !== undefined) assertResponseHeaderRules(userConfig.headers);
+	assertMaxRequestBodySize(userConfig.maxRequestBodySize);
+	assertAllowedHosts(userConfig.allowedHosts);
+	assertCsrfConfig(userConfig.csrf);
+}
+
+/** @throws When `standalone` is neither `false` nor an object whose `include` lists package names. */
+function resolveStandalone(
+	standalone: NonNullable<EcoPagesUserConfig['build']>['standalone'],
+): EcoPagesAppConfig['build']['standalone'] {
+	if (standalone === false) return false;
+	const include = standalone?.include ?? [];
+	if (
+		(standalone !== undefined && (typeof standalone !== 'object' || standalone === null)) ||
+		!Array.isArray(include) ||
+		include.some((name) => typeof name !== 'string' || name === '')
+	) {
+		throw new Error('build.standalone must be false or { include?: string[] } naming packages.');
+	}
+	return { include: [...include] };
+}
+
 /**
  * @remarks
  * A config a server graph runs takes its layout from the graph's bundle: relative paths resolve against the build's
@@ -426,10 +450,7 @@ export async function finalizeEcoPagesConfig(
 	try {
 		const { serverGraph } = options;
 		const { rootDir, directories, configFilePath } = resolveAppLayout(userConfig, options);
-		if (userConfig.headers !== undefined) assertResponseHeaderRules(userConfig.headers);
-		assertMaxRequestBodySize(userConfig.maxRequestBodySize);
-		assertAllowedHosts(userConfig.allowedHosts);
-		assertCsrfConfig(userConfig.csrf);
+		assertRequestOptions(userConfig);
 		const integrations = withHtmlPagesIntegration(userConfig.integrations ?? []);
 		const partialConfig: Omit<EcoPagesAppConfig, 'absolutePaths'> = {
 			baseUrl: resolveBaseUrl(userConfig.baseUrl),
@@ -456,6 +477,7 @@ export async function finalizeEcoPagesConfig(
 			maxRequestBodySize: userConfig.maxRequestBodySize ?? DEFAULT_MAX_REQUEST_BODY_SIZE,
 			cache: userConfig.cache,
 			devToolbar: userConfig.devToolbar,
+			build: { standalone: resolveStandalone(userConfig.build?.standalone) },
 		};
 		findStylesheetProcessor(partialConfig.processors.values());
 		const config: EcoPagesAppConfig = {

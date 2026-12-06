@@ -7,7 +7,7 @@ import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts
 import { resolveBarePackageBrowserEntry } from '../../plugins/tsconfig-import-resolver.ts';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import { contentHash } from '../../utils/content-hash.ts';
-import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
+import { DevTransformVendorRegistry, VendorGraphUnsettledError } from './dev-transform-vendor-registry.ts';
 import { stampVendorOutput } from './dev-transform-vendor-stamp.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { requireBuildQueue } from '../../build/runtime/build-queue.ts';
@@ -983,7 +983,7 @@ describe('DevTransformVendorRegistry', () => {
 		expect(registry.isCurrentSnapshot(snapshot)).toBe(false);
 	});
 
-	it('knows the URL of an entry an install moved as retired, and no other vendor URL', async () => {
+	it('knows the URL of an entry an install moved as retired, and no longer as an output, before and after the rebuild', async () => {
 		const { rootDir, modules } = createAppRoot('dev-transform-vendor-retired-entry');
 		const packageDir = path.join(modules, 'fixture-lib');
 		for (const version of ['v1', 'v2']) fs.mkdirSync(path.join(packageDir, version), { recursive: true });
@@ -1005,10 +1005,12 @@ describe('DevTransformVendorRegistry', () => {
 			{ 'v2/index.js': "export const marker = 'fixture-lib-v2';\n" },
 		);
 		registry.invalidateAll();
+		expect(registry.isOutputUrl(before)).toBe(false);
 		const after = await registry.resolveVendorUrl('fixture-lib');
 
 		expect(after).not.toBe(before);
 		expect(registry.isRetiredEntryUrl(before)).toBe(true);
+		expect(registry.isOutputUrl(before)).toBe(false);
 		expect(registry.isRetiredEntryUrl(after)).toBe(false);
 		expect(registry.isRetiredEntryUrl('/assets/vendors/install-hydrator-D4OP_J2O.js')).toBe(false);
 	});
@@ -1058,6 +1060,48 @@ describe('DevTransformVendorRegistry', () => {
 		const url = await registry.resolveVendorUrl('page-lib');
 		expect((await registry.tryHandleVendorRequest(url))?.status).toBe(200);
 		expect(bundleCallsUnder(bundle, rootDir)).toBe(2);
+	});
+
+	it('refuses a request whose vendor build resets keep discarding past the bound, and serves it once a build commits', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-unsettled');
+		writePackage(
+			path.join(modules, 'busy-lib'),
+			'busy-lib',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export const marker = 'busy-lib-code';\n" },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		let now = 0;
+		const registry = new DevTransformVendorRegistry({ appConfig: config, now: () => now });
+		const url = await registry.resolveVendorUrl('busy-lib');
+		const original = BrowserBundleService.prototype.bundle;
+		let resets = 0;
+		vi.spyOn(BrowserBundleService.prototype, 'bundle').mockImplementation(async function (
+			this: BrowserBundleService,
+			options,
+		) {
+			const result = await original.call(this, options);
+			if (resets < 4) {
+				resets += 1;
+				now += 2_000;
+				registry.invalidateAll();
+			}
+			return result;
+		});
+		registry.invalidateAll();
+
+		const [response, resolution] = await Promise.all([
+			registry.tryHandleVendorRequest(url),
+			registry.resolveVendorUrl('busy-lib').then(
+				() => 'resolved',
+				(error: unknown) => error,
+			),
+		]);
+
+		expect(response?.status).toBe(409);
+		expect(resolution).toBeInstanceOf(VendorGraphUnsettledError);
+		expect(await registry.resolveVendorUrl('busy-lib')).toBe(url);
+		expect((await registry.tryHandleVendorRequest(url))?.status).toBe(200);
 	});
 
 	it('moves to a new graph version when a build changes a file an earlier build held, and only then', async () => {

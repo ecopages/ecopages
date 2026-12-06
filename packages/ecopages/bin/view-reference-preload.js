@@ -5,9 +5,9 @@ import {
 	collectViewIntegrations,
 	findViewOwner,
 	isExemptFromViewReference,
-	isViewModule,
 	viewReferenceModuleSource,
 } from '@ecopages/core/view-reference';
+import { isViewModule } from '@ecopages/core/server-graph';
 import { registerBunViewReferences } from './bun-view-references.js';
 import { scanEntryViews } from './entry-view-scan.js';
 

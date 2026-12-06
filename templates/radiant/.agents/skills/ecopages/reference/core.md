@@ -63,7 +63,7 @@ export default eco.page({
 
 ## Components and dependency discovery
 
-In files declaring `eco.component()`, `eco.layout()`, `eco.html()`, or `eco.page()`, as well as MDX documents compiled through `@ecopages/mdx/core`, Ecopages automatically discovers:
+In files declaring `eco.component()`, `eco.layout()`, `eco.html()`, or `eco.page()`, as well as MDX documents compiled through the `@ecopages/mdx` loader, Ecopages automatically discovers:
 
 - **Child Components:** Direct imports of local `eco.component()` exports (relative, tsconfig aliases, and named `export { X } from` barrels) contribute dependencies transitively.
 - **CSS Stylesheets:** Direct side-effect CSS imports (`import './counter.css'` or `import '@/styles/main.css'`) are extracted into the asset pipeline and stripped from server/browser modules. An explicit `dependencies.stylesheets` entry wins over a discovered import of the same file.

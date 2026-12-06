@@ -92,7 +92,7 @@ it('builds the vendor graph from the browser graph scan before the first respons
 		const home = await adapter.handleRequest(new Request('http://localhost:3000/'));
 		expect(home.status).toBe(200);
 
-		const scriptUrl = '/assets/__eco_dev__/scripts/counter.script.js';
+		const scriptUrl = '/assets/__eco_dev__/scripts/counter.script.ts';
 		const script = await adapter.handleRequest(new Request(`http://localhost:3000${scriptUrl}`));
 		expect(script.status).toBe(200);
 		const code = await script.text();

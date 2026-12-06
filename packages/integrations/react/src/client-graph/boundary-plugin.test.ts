@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { path } from '@ecopages/file-system/path';
 import { tmpdir } from 'node:os';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { fileSystem } from '@ecopages/file-system';
 import type {
 	EcoBuildOnLoadArgs,
 	EcoBuildOnLoadResult,
@@ -14,6 +15,7 @@ import { createClientGraphBoundaryPlugin } from './boundary-plugin.ts';
 import { RolldownBuildAdapter } from '../../../../core/src/build/rolldown/rolldown-build-adapter.ts';
 import { getBuildEntryOutput } from '../../../../core/src/build/build-graph.ts';
 import { assertBuildSucceeded } from '../../../../core/src/build/build-log.ts';
+import { DevModuleAccess } from '../../../../core/src/dev/transform-server/dev-module-access.ts';
 import type { ClientGraphBoundaryEntry } from './boundary-plugin.ts';
 
 const keyed = (filepath: string): ClientGraphBoundaryEntry => ({ sourceKey: filepath, filepath });
@@ -72,6 +74,89 @@ async function withTempDir(run: (tempDir: string) => Promise<void>): Promise<voi
 }
 
 describe('createClientGraphBoundaryPlugin', () => {
+	it('fails a dev compile that inlines a file the dev server may not read, without opening it', async () => {
+		await withTempDir(async (tempDir) => {
+			writeFileSync(path.join(tempDir, '.env'), 'SECRET=1\n', 'utf-8');
+			mkdirSync(path.join(tempDir, 'src'), { recursive: true });
+			const component = path.join(tempDir, 'src/secret.tsx');
+			writeFileSync(
+				component,
+				[
+					"import fs from 'node:fs';",
+					"import path from 'node:path';",
+					"export const secret = fs.readFileSync(path.resolve('.env'), 'utf8');",
+				].join('\n'),
+				'utf-8',
+			);
+			const opened: string[] = [];
+			for (const method of ['hash', 'readFileSync', 'readFile', 'readFileAsBuffer'] as const) {
+				const original = fileSystem[method].bind(fileSystem) as (file: string) => unknown;
+				vi.spyOn(fileSystem, method).mockImplementation(((file: string) => {
+					if (file.endsWith('/.env')) opened.push(file);
+					return original(file);
+				}) as never);
+			}
+			const access = new DevModuleAccess({ srcDir: path.join(tempDir, 'src'), workspaceRoot: tempDir });
+			const harness = createPluginTestHarness({ projectRoot: tempDir, absWorkingDir: tempDir, access });
+
+			try {
+				await expect(harness.transformFile(component)).rejects.toThrow(
+					`${component} inlines ${path.join(tempDir, '.env')}, a file the dev server may not read`,
+				);
+				expect(opened).toEqual([]);
+			} finally {
+				vi.restoreAllMocks();
+			}
+		});
+	});
+
+	it('compiles in dev a hydrated Page whose server-only props read a file outside srcDir, and drops the read', async () => {
+		await withTempDir(async (tempDir) => {
+			const appDir = path.join(tempDir, 'app');
+			writeFileSync(path.join(tempDir, 'data.json'), '{"secret":"outside"}', 'utf-8');
+			mkdirSync(path.join(appDir, 'src/pages'), { recursive: true });
+			const page = path.join(appDir, 'src/pages/index.tsx');
+			writeFileSync(
+				page,
+				[
+					"import fs from 'node:fs';",
+					"import path from 'node:path';",
+					'export const banner = "kept";',
+					'export default eco.page({',
+					"\tprops: async () => JSON.parse(fs.readFileSync(path.resolve('../data.json'), 'utf8')),",
+					'\trender: () => banner,',
+					'});',
+				].join('\n'),
+				'utf-8',
+			);
+			const access = new DevModuleAccess({ srcDir: path.join(appDir, 'src'), workspaceRoot: appDir });
+			const harness = createPluginTestHarness({ projectRoot: appDir, absWorkingDir: appDir, access });
+
+			const output = await harness.transformFile(page);
+
+			expect(output).toContain('render: () => banner');
+			expect(output).not.toContain('props');
+			expect(output).not.toContain('outside');
+		});
+	});
+
+	it('inlines in dev a file the dev server may read, where the browser module keeps the call', async () => {
+		await withTempDir(async (tempDir) => {
+			mkdirSync(path.join(tempDir, 'src'), { recursive: true });
+			writeFileSync(path.join(tempDir, 'src/greeting.txt'), 'hello', 'utf-8');
+			const component = path.join(tempDir, 'src/greeting.tsx');
+			writeFileSync(
+				component,
+				"export const greeting = fs.readFileSync(path.resolve('src/greeting.txt'), 'utf8');",
+				'utf-8',
+			);
+			const access = new DevModuleAccess({ srcDir: path.join(tempDir, 'src'), workspaceRoot: tempDir });
+			const harness = createPluginTestHarness({ projectRoot: tempDir, absWorkingDir: tempDir, access });
+
+			expect(await harness.transformFile(component)).toContain('export const greeting = "hello";');
+		});
+	});
+
 	it('keeps the standalone boundary for builds with an entrypoint map', async () => {
 		const tempDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-client-graph-')));
 		const entrypoint = path.join(tempDir, 'entry.tsx');

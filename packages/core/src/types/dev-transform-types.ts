@@ -17,6 +17,17 @@ export type DevTransformBundleResult = {
 	moduleVersions?: readonly ModuleVersionUse[];
 };
 
+/**
+ * The dev server's access policy, as a dev-transform plugin reads files through it.
+ *
+ * @remarks
+ * `authorize` answers a reader of the file when the dev server may read it, and `undefined` when it may not or the
+ * file does not exist; the reader answers `undefined` for a file deleted since.
+ */
+export type DevTransformFileAccess = {
+	authorize(filePath: string): { readonly realPath: string; read(): string | undefined } | undefined;
+};
+
 /** Bare specifiers a contributor's generated browser modules import, and where they resolve from. */
 export type DevTransformVendorEntries = {
 	/**
@@ -50,8 +61,17 @@ export type DevTransformBundleContributor = {
 	 * others do not get.
 	 */
 	ownsModule?(sourcePath: string, variant?: string): boolean;
-	/** Integration-owned plugins for one dev-transform module (boundary, MDX, etc.). */
-	getModulePlugins?(sourcePath: string, variant?: string): Promise<readonly EcoBuildPlugin[]>;
+	/**
+	 * Integration-owned plugins for one dev-transform module (boundary, MDX, etc.).
+	 *
+	 * @param access - The dev server's access policy. A plugin that reads a file other than the module it is given,
+	 * such as one it inlines, reads it through `access.authorize`, so it never opens a file the server may not read.
+	 */
+	getModulePlugins?(
+		sourcePath: string,
+		variant: string | undefined,
+		access: DevTransformFileAccess,
+	): Promise<readonly EcoBuildPlugin[]>;
 	/**
 	 * Bare specifiers the contributor's generated browser modules import, such as a hydration bootstrap's
 	 * framework packages.

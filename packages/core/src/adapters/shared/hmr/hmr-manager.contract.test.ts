@@ -101,8 +101,8 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 			manager.registerEntrypoint(entrypointPath),
 		]);
 
-		assert.equal(firstUrl, `${DEV_TRANSFORM_URL_PREFIX}/pages/react-lab.js`);
-		assert.equal(secondUrl, `${DEV_TRANSFORM_URL_PREFIX}/pages/react-lab.js`);
+		assert.equal(firstUrl, `${DEV_TRANSFORM_URL_PREFIX}/pages/react-lab.tsx`);
+		assert.equal(secondUrl, `${DEV_TRANSFORM_URL_PREFIX}/pages/react-lab.tsx`);
 	});
 
 	test('knows a Layout only from the layouts Pages referenced, wherever its file lives', async () => {
@@ -127,7 +127,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 
 		const outputUrl = await manager.registerEntrypoint(entrypointPath);
 
-		assert.equal(outputUrl, `${DEV_TRANSFORM_URL_PREFIX}/pages/react-content.js`);
+		assert.equal(outputUrl, `${DEV_TRANSFORM_URL_PREFIX}/pages/react-content.mdx`);
 		assert.equal(manager.getWatchedFiles().has(path.resolve(entrypointPath)), true);
 	});
 
@@ -140,8 +140,8 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 		const firstUrl = await manager.registerEntrypoint(firstEntrypoint);
 		const secondUrl = await manager.registerEntrypoint(secondEntrypoint);
 
-		assert.equal(firstUrl, `${DEV_TRANSFORM_URL_PREFIX}/pages/about.js`);
-		assert.equal(secondUrl, `${DEV_TRANSFORM_URL_PREFIX}/pages/index.js`);
+		assert.equal(firstUrl, `${DEV_TRANSFORM_URL_PREFIX}/pages/about.tsx`);
+		assert.equal(secondUrl, `${DEV_TRANSFORM_URL_PREFIX}/pages/index.tsx`);
 		assert.equal(manager.getWatchedFiles().size, 2);
 	});
 
@@ -153,7 +153,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 
 		const outputUrl = await manager.registerEntrypoint(entrypointPath);
 
-		assert.equal(outputUrl, `${DEV_TRANSFORM_URL_PREFIX}/pages/index.js`);
+		assert.equal(outputUrl, `${DEV_TRANSFORM_URL_PREFIX}/pages/index.tsx`);
 		assert.equal(handleFileChanges.mock.calls.length, 0);
 		assert.deepEqual(broadcasts, []);
 	});
@@ -171,7 +171,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 
 		const resolved = await manager.registerScriptEntrypoint(entrypointPath);
 
-		assert.equal(resolved.outputUrl, `${DEV_TRANSFORM_URL_PREFIX}/script.js`);
+		assert.equal(resolved.outputUrl, `${DEV_TRANSFORM_URL_PREFIX}/script.ts`);
 		assert.equal(resolved.outputPath, path.resolve(entrypointPath));
 		assert.deepEqual(buildCalls, [path.fromNative(fs.realpathSync(entrypointPath))]);
 	});
@@ -194,11 +194,11 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 		assert.deepEqual(buildCalls, []);
 		assert.equal(
 			manager.getRegisteredEntrypoints().get(firstEntrypoint)?.outputUrl,
-			`${DEV_TRANSFORM_URL_PREFIX}/first.script.js`,
+			`${DEV_TRANSFORM_URL_PREFIX}/first.script.ts`,
 		);
 		assert.equal(
 			manager.getRegisteredEntrypoints().get(secondEntrypoint)?.outputUrl,
-			`${DEV_TRANSFORM_URL_PREFIX}/second.script.js`,
+			`${DEV_TRANSFORM_URL_PREFIX}/second.script.ts`,
 		);
 	});
 
@@ -272,7 +272,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 
 		assert.equal(broadcasts.length, 1);
 		assert.equal(broadcasts[0]?.type, 'update');
-		assert.equal(broadcasts[0]?.path, `${DEV_TRANSFORM_URL_PREFIX}/pages/about.js`);
+		assert.equal(broadcasts[0]?.path, `${DEV_TRANSFORM_URL_PREFIX}/pages/about.tsx`);
 	});
 
 	test('leaves server modules of a registered entrypoint edit to the watcher batch', async () => {

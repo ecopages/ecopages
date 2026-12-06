@@ -226,7 +226,7 @@ test.describe('React Router Persist Layouts - Dev HMR', () => {
 			socket.on('framereceived', (frame) => {
 				const event = JSON.parse(String(frame.payload)) as { type?: string; path?: string; batch?: number };
 				latestBatch = Math.max(latestBatch, event.batch ?? 0);
-				if (event.type === 'update' && event.path?.endsWith('/layouts/docs-layout.js')) {
+				if (event.type === 'update' && event.path?.endsWith('/layouts/docs-layout.tsx')) {
 					layoutUpdates.push({ batch: event.batch ?? 0 });
 				}
 			}),

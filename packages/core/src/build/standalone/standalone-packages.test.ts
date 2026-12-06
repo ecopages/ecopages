@@ -179,6 +179,63 @@ describe('planStandalonePackages', () => {
 		expect(paths(plan.placements)).toEqual({ 'typed-logger': '1.0.0' });
 	});
 
+	it.each([
+		[
+			'require.resolve() of a variable',
+			"module.exports = (name) => require('node:fs').readFileSync(require.resolve(name));",
+		],
+		['an alias of require', 'const load = require; module.exports = (name) => load(name);'],
+		['require passed as a value', 'module.exports = (loadWith, name) => loadWith(require, name);'],
+		['module.require()', 'module.exports = (name) => module.require(name);'],
+		['__non_webpack_require__', 'module.exports = (name) => __non_webpack_require__(name);'],
+	])('adds the peer a package loads through %s', async (_form, code) => {
+		const app = write(tempDir(), {
+			...pkg('loader', '1.0.0', { peerDependencies: { 'its-peer': '^1' } }, { 'index.js': code }),
+			...pkg('its-peer', '1.0.0'),
+		});
+
+		const plan = await planStandalonePackages({
+			roots: [{ specifier: 'loader', importer: path.join(app, 'app.js') }],
+			include: [],
+			rootDir: app,
+			conditionSets,
+		});
+
+		expect(paths(plan.placements)).toEqual({ loader: '1.0.0', 'its-peer': '1.0.0' });
+	});
+
+	it('adds no peer of a package that loads only by literal names and reads require without calling it', async () => {
+		const app = write(tempDir(), {
+			...pkg(
+				'literal-loader',
+				'1.0.0',
+				{ peerDependencies: { 'its-peer': '^1' } },
+				{
+					'index.js': [
+						"require('./sibling.js');",
+						"require.resolve('./sibling.js');",
+						"import('./sibling.js');",
+						"if (typeof require === 'function' && require.main === module) delete require.cache[__filename];",
+						"module.exports = { require: './sibling.js' };",
+						'// eslint-disable-next-line require-atomic-updates',
+						"throw new TypeError('Decorators require a method target');",
+					].join('\n'),
+					'sibling.js': 'module.exports = {};',
+				},
+			),
+			...pkg('its-peer', '1.0.0'),
+		});
+
+		const plan = await planStandalonePackages({
+			roots: [{ specifier: 'literal-loader', importer: path.join(app, 'app.js') }],
+			include: [],
+			rootDir: app,
+			conditionSets,
+		});
+
+		expect(paths(plan.placements)).toEqual({ 'literal-loader': '1.0.0' });
+	});
+
 	it('adds no manifest dependency of a peer the package imports literally, whose reached modules the scan walks', async () => {
 		const app = write(tempDir(), {
 			...pkg(

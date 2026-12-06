@@ -47,8 +47,20 @@ const ROOT_PREFIX = '\0eco-standalone-root:';
 const LOADABLE_MODULE = /\.(?:[cm]?[jt]s|[jt]sx|json)$/u;
 /** A literal `import.meta.resolve()` or `require.resolve()`, which names a file the module reads without importing it. */
 export const RESOLVE_CALL = /\b(?:import\.meta|require)\.resolve\(\s*(['"])([^'"\n]+)\1/gu;
-/** A `createRequire`, or an `import()` or `require()` of anything but a string literal: a load by a computed name. */
-const COMPUTED_LOAD = /\bcreateRequire\b|\b(?:import|require)\s*\(\s*(?!(['"])[^'"\n]*\1\s*[,)])/u;
+/**
+ * A load by a computed name: a `createRequire`, `module.require` or `__non_webpack_require__`; an `import()`,
+ * `require()`, `require.resolve()` or `import.meta.resolve()` of anything but a string literal; or `require` read as a
+ * value, as in `const load = require` or `f(require)`.
+ *
+ * @remarks
+ * A resolve counts because the path it returns is then loaded, read or spawned. `require` is a value unless it is called,
+ * a property of it is read, it follows `typeof`, a `.` or a quote, or it is an object key. Comments and strings are not
+ * skipped, so a `require` that prose follows on its line, or that a `-` follows, as in an eslint rule name, is not read
+ * as a value; any other match in them counts, which is safe, since matching too much only copies a package's optional
+ * dependencies and required peers.
+ */
+const COMPUTED_LOAD =
+	/\b(?:createRequire|__non_webpack_require__)\b|\bmodule\.require\b|(?<![\w$.'"`]|\btypeof\s+)require(?![\w$:-]|\s*[(.]|[ \t]+[\w$])|\b(?:import|require|(?:import\.meta|require)\.resolve)\s*\(\s*(?!(['"])[^'"\n]*\1\s*[,)])/u;
 
 /**
  * Chooses the packages a standalone build copies into the server graph's `node_modules`, and where each goes.
@@ -58,7 +70,8 @@ const COMPUTED_LOAD = /\bcreateRequire\b|\b(?:import|require)\s*\(\s*(?!(['"])[^
  * Rolldown scan with nothing external but built-ins, so every literal `import`, `import()` and `require()` of every
  * reached module counts, in TypeScript packages too. So does the module a literal `import.meta.resolve()` or
  * `require.resolve()` names, which a package imports by the URL it resolves, with what it imports in turn. Each reached
- * package whose code loads by a computed name then brings the installed packages it may load that way
+ * package whose code loads by a computed name ({@link COMPUTED_LOAD}: a `createRequire`, an aliased `require`, or an
+ * `import()`, `require()` or resolve of anything but a string literal) then brings the installed packages it may load that way
  * ({@link loadedByComputedName}) and does not import literally, with their manifest dependencies, and each package of
  * `include` brings its manifest dependencies, the graph's own imports included. A package the scan reached none of the
  * code of, such as a manifest dependency, is assumed to load by a computed name. So a peer a package only declares,

@@ -59,6 +59,11 @@ export type HtmlAssetDeclaration =
 			tag: string;
 			contentStart: number;
 			contentEnd: number;
+			/**
+			 * The source key of the style's processing origin, the template file plus `.css`, which
+			 * `loadHtmlPageModule` records so a render keys the style without reading the disk.
+			 */
+			originKey?: string;
 	  };
 
 export type HtmlTemplatePart = string | { asset: number } | { slot: 'children' };

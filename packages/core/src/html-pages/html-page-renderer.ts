@@ -269,7 +269,11 @@ export class HtmlPageRenderer extends StringMarkupRenderer {
 		const { file } = template;
 		if (asset.kind === 'inline-style') {
 			const processed = await this.processAsset(
-				AssetFactory.createInlineContentStylesheet({ content: asset.content, processingOrigin: `${file}.css` }),
+				AssetFactory.createInlineContentStylesheet({
+					content: asset.content,
+					processingOrigin: `${file}.css`,
+					...(asset.originKey === undefined ? {} : { processingOriginKey: asset.originKey }),
+				}),
 			);
 			invariant(
 				processed?.content !== undefined,

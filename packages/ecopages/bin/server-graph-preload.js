@@ -30,7 +30,7 @@ function resolveServerGraphModule(entryFile) {
 /**
  * Preloads `ecopages build`, `ecopages dev`, or `ecopages preview` without `--serve-only`: emits the server graph from
  * the config the CLI chose and makes the entry the runtime runs next, `ECOPAGES_SERVER_GRAPH_ENTRY`, the graph's
- * `app.mjs` (see `prepareServerGraphEntry`, and `prepareDevServerGraphEntry` for a `--dev` child).
+ * `app.mjs` (see `prepareServerGraphEntry`, and `prepareDevServerGraphEntry` for a child whose `ECOPAGES_MODE` is `dev`).
  *
  * @remarks
  * Acts only in the process the CLI launched. Every process the app starts inherits the preload: a Worker thread, such
@@ -43,6 +43,6 @@ delete process.env[SERVER_GRAPH_ENTRY_ENV];
 if (graphEntry) {
 	const entryFile = path.resolve(path.cwd(), process.env.ECOPAGES_ENTRY_FILE || 'app.ts');
 	const { prepareServerGraphEntry, prepareDevServerGraphEntry } = await import(resolveServerGraphModule(entryFile));
-	const prepare = process.argv.includes('--dev') ? prepareDevServerGraphEntry : prepareServerGraphEntry;
+	const prepare = process.env.ECOPAGES_MODE === 'dev' ? prepareDevServerGraphEntry : prepareServerGraphEntry;
 	await prepare(path.fromNative(graphEntry));
 }

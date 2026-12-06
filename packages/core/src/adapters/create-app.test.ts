@@ -27,6 +27,7 @@ describe('createApp', () => {
 	it.each([
 		['without host arguments', []],
 		['with --profile local', ['--profile', 'local']],
+		['with --dev, --build and --port of its own', ['--dev', '--build', '--port', '1']],
 	] as const)('answers an inline handler through app.fetch() on an unbuilt checkout %s', async (_case, hostArgs) => {
 		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-unbuilt-')));
 		const previousArgv = process.argv;
@@ -49,17 +50,11 @@ describe('createApp', () => {
 		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-serve-only-static-')));
 		fs.mkdirSync(path.join(rootDir, 'dist/client'), { recursive: true });
 		fs.writeFileSync(path.join(rootDir, 'dist/client/index.html'), '<h1>Static</h1>');
-		const port = await getAvailablePort();
+		vi.stubEnv('ECOPAGES_MODE', 'preview');
+		vi.stubEnv('ECOPAGES_HOSTNAME', '127.0.0.1');
+		vi.stubEnv('ECOPAGES_PORT', String(await getAvailablePort()));
 		const previousArgv = [...process.argv];
-		process.argv = [
-			...previousArgv,
-			'--preview',
-			'--serve-only',
-			'--hostname',
-			'127.0.0.1',
-			'--port',
-			String(port),
-		];
+		process.argv = [...previousArgv, '--serve-only'];
 		try {
 			await using app = await createApp({ userConfig: { rootDir } });
 			let origin: string | undefined;
@@ -79,12 +74,15 @@ describe('createApp', () => {
 	});
 
 	it.each([
-		['--build', 'a clean checkout', false],
-		['--build', 'a stale dist/server', true],
-		['--preview', 'a clean checkout', false],
-		['--preview', 'a stale dist/server', true],
-	])('runs %s from source on %s from the current Pages', { timeout: 60_000 }, async (command, _case, stale) => {
+		['build', 'a clean checkout', false],
+		['build', 'a stale dist/server', true],
+		['preview', 'a clean checkout', false],
+		['preview', 'a stale dist/server', true],
+	])('runs %s from source on %s from the current Pages', { timeout: 60_000 }, async (mode, _case, stale) => {
 		vi.stubEnv('NODE_ENV', 'production');
+		vi.stubEnv('ECOPAGES_MODE', mode);
+		vi.stubEnv('ECOPAGES_HOSTNAME', '127.0.0.1');
+		vi.stubEnv('ECOPAGES_PORT', String(await getAvailablePort()));
 		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-source-build-')));
 		fs.mkdirSync(path.join(rootDir, 'src/pages'), { recursive: true });
 		fs.writeFileSync(path.join(rootDir, 'src/pages/index.html'), '<h1>Current</h1>');
@@ -96,15 +94,6 @@ describe('createApp', () => {
 				JSON.stringify({ version: 3, modules: { 'src/pages/index.html': 'stale.mjs' }, templates: {} }),
 			);
 		}
-		const previousArgv = [...process.argv];
-		process.argv = [
-			...previousArgv,
-			command,
-			'--hostname',
-			'127.0.0.1',
-			'--port',
-			String(await getAvailablePort()),
-		];
 		try {
 			await using app = await createApp({ userConfig: { rootDir } });
 			let origin: string | undefined;
@@ -114,27 +103,21 @@ describe('createApp', () => {
 
 			expect(fs.readFileSync(path.join(rootDir, 'dist/client/index.html'), 'utf8')).toContain('<h1>Current</h1>');
 			expect(fs.existsSync(path.join(rootDir, 'dist/server'))).toBe(false);
-			if (command === '--preview') {
+			if (mode === 'preview') {
 				assert.ok(origin);
 				expect(await (await fetch(`${origin}/`)).text()).toContain('<h1>Current</h1>');
 			}
 		} finally {
-			process.argv = previousArgv;
-			vi.unstubAllEnvs();
 			fs.rmSync(rootDir, { recursive: true, force: true });
 		}
 	});
 
 	it('fails a development app outside a dev server graph, naming ecopages dev', async () => {
-		const previousArgv = [...process.argv];
-		process.argv = [...previousArgv, '--dev'];
-		try {
-			await expect(createApp({ userConfig: { rootDir: path.cwd() } })).rejects.toThrow(
-				'Development runs from the dev server graph, which builds the server modules: run ecopages dev.',
-			);
-		} finally {
-			process.argv = previousArgv;
-		}
+		vi.stubEnv('ECOPAGES_MODE', 'dev');
+
+		await expect(createApp({ userConfig: { rootDir: path.cwd() } })).rejects.toThrow(
+			'Development runs from the dev server graph, which builds the server modules: run ecopages dev.',
+		);
 	});
 
 	it('reaches every renderer with http://localhost:3001 when port 3000 is busy and dev falls back to port 3001', async () => {
@@ -158,8 +141,7 @@ describe('createApp', () => {
 			'utf8',
 		);
 
-		const previousArgv = [...process.argv];
-		process.argv = [...previousArgv.filter((arg) => arg !== '--build' && arg !== '--preview'), '--dev'];
+		vi.stubEnv('ECOPAGES_MODE', 'dev');
 		vi.spyOn(ProjectWatcher.prototype, 'createWatcherSubscription').mockResolvedValue(undefined as never);
 
 		class FirstRenderer extends StringMarkupRenderer {
@@ -241,7 +223,6 @@ describe('createApp', () => {
 			expect(await explicitResponse.text()).toContain('<p id="second-origin">http://localhost:3001</p>');
 		} finally {
 			await app.stop();
-			process.argv = previousArgv;
 			vi.unstubAllEnvs();
 			vi.restoreAllMocks();
 			fs.rmSync(rootDir, { recursive: true, force: true });

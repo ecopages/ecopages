@@ -50,7 +50,7 @@ The Page and `html.html` register their local asset files as discovered watch fi
 
 ## Assets in place
 
-Unlike every other Page, whose assets are injected from the [Page Package](/dev/graph-to-html), an HTML Page or shell writes its own asset tags. `renderHtmlPage()` processes each declaration and splices the emitted URL, or the processed CSS, into the tag as written, keeping every other attribute. A processed `<style>` gets a `processingOrigin` beside the HTML file ending in `.css`, because stylesheet Processors resolve relative imports against it and filter by extension.
+Unlike every other Page, whose assets are injected from the [Page Package](/dev/graph-to-html), an HTML Page or shell writes its own asset tags. `renderHtmlPage()` processes each declaration and splices the emitted URL, or the processed CSS, into the tag as written, keeping every other attribute. A processed `<style>` gets a `processingOrigin` beside the HTML file ending in `.css`, because stylesheet Processors resolve relative imports against it and filter by extension. `loadHtmlPageModule` keys that origin once, with the Page's file assets, so a render keys the style without reading the disk.
 
 The body then renders through the shared document-shell composition, so an `html.html`, built-in, JSX or React shell wraps it the same way. A Page owned by another Integration whose shell is `html.html` delegates the shell to this renderer through the Foreign Child path.
 

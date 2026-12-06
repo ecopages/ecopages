@@ -346,8 +346,6 @@ test('A regeneration in progress when the app stops', async () => {
 				dev: false,
 				serveOnly: false,
 				keepGoing: false,
-				port: undefined,
-				hostname: undefined,
 			},
 		},
 		{ runtimeHost },

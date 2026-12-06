@@ -75,6 +75,10 @@ function assertNoRelativeImport(file: string, content: string): void {
 
 function keyHtmlTemplateAssets(keys: SourceKeys, template: HtmlTemplate): HtmlTemplate {
 	const assets = template.assets.map((asset) => {
+		if (asset.kind === 'inline-style') {
+			const originKey = keys.find(`${template.file}.css`);
+			return originKey === undefined ? asset : { ...asset, originKey };
+		}
 		if (!('filepath' in asset)) return asset;
 		const key = keys.find(asset.filepath);
 		return key === undefined ? asset : { ...asset, key };

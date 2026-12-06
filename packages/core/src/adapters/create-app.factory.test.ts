@@ -20,8 +20,6 @@ describe('createApp initialization', () => {
 			dev: false,
 			serveOnly: true,
 			keepGoing: false,
-			port: 4200,
-			hostname: '127.0.0.1',
 		};
 		const laterCliArgs: ReturnParseCliArgs = {
 			...cliArgs,
@@ -114,9 +112,8 @@ describe('createApp initialization', () => {
 			sourceConfig: path.join(rootDir, 'eco.config.ts'),
 		});
 		registerPreparedServerGraphApp(graphDir, prepared);
-		const previousArgv = process.argv;
 		vi.stubEnv('NODE_ENV', 'test');
-		process.argv = ['node', 'app.mjs', '--dev'];
+		vi.stubEnv('ECOPAGES_MODE', 'dev');
 
 		try {
 			const rejection = /createApp\(\{ appConfig \}\) under ecopages dev must not pass a config of its own/u;
@@ -127,7 +124,6 @@ describe('createApp initialization', () => {
 			expect(createNodeApp).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ appConfig: prepared }));
 			expect(peekPreparedServerGraphApp(graphDir)).toBeUndefined();
 		} finally {
-			process.argv = previousArgv;
 			takePreparedServerGraphApp(graphDir);
 		}
 	});
@@ -141,14 +137,10 @@ describe('createApp initialization', () => {
 			url: path.toFileUrl(path.join(rootDir, '.eco/server-graph/unprepared')).href,
 			cwd: '../../..',
 		};
-		const previousArgv = process.argv;
 		vi.stubEnv('NODE_ENV', 'test');
-		process.argv = ['node', 'app.mjs', '--dev'];
-		try {
-			await expect(createAppFromServerGraph(location, { appConfig })).rejects.toThrow('run ecopages dev');
-		} finally {
-			process.argv = previousArgv;
-		}
+		vi.stubEnv('ECOPAGES_MODE', 'dev');
+
+		await expect(createAppFromServerGraph(location, { appConfig })).rejects.toThrow('run ecopages dev');
 	});
 
 	it('keeps createApp({ userConfig }) for a programmatic host outside a server graph', async () => {

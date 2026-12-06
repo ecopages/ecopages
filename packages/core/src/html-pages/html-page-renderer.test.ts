@@ -418,6 +418,37 @@ describe('HtmlPageRenderer', () => {
 		expect(warnings[1]).toBe(warnings[0]);
 	});
 
+	it('keys the origin of an inline <style> when it loads the Page, not on each render', async () => {
+		const file = write('src/pages/about.html', '<style>main { color: red; }</style><main>About</main>');
+		const renderer = new HtmlPageRenderer({
+			appConfig,
+			assetResolver: AssetProcessingService.createWithDefaultProcessors(appConfig),
+			resolvedIntegrationDependencies: [],
+		});
+		const Page = loadHtmlPageModule(appConfig, file).default as IntegrationRendererRenderOptions['Page'];
+		const keyPath = vi.spyOn(requireAppRuntime(appConfig).sourceKeys, 'key');
+		const render = async () =>
+			String(
+				await renderer.render({
+					params: {},
+					query: {},
+					props: {},
+					file,
+					metadata: { title: 'Site', description: 'Site' },
+					Page,
+					resolvedDependencies: [],
+					HtmlTemplate: builtInShell(),
+				}),
+			);
+
+		const first = await render();
+		const second = await render();
+
+		expect(keyPath.mock.calls.filter(([filePath]) => filePath === `${file}.css`)).toEqual([]);
+		expect(first).toMatch(/<style>main\s*\{\s*color:\s*red;?\s*\}\s*<\/style>/);
+		expect(second).toBe(first);
+	});
+
 	describe('module scripts, built for real', () => {
 		let renderer: HtmlPageRenderer;
 		const X_BTN_DEFINE = /customElements\.define\(["']x-btn/;

@@ -31,10 +31,7 @@
 		"@ecopages/content-processor/mdx",
 		"@ecopages/content-processor/ownership"
 	],
-	"build": [
-		"packages/core/src/build/rolldown/**",
-		"packages/core/src/static-site-generator/**"
-	],
+	"build": ["packages/core/src/build/rolldown/**", "packages/core/src/static-site-generator/**"],
 	"dev": [
 		"packages/core/src/dev/**",
 		"packages/core/src/dev-toolbar/**",

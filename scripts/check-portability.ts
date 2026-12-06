@@ -297,7 +297,11 @@ type EdgeAllowlist = {
  * A file that is not an array, a malformed entry and a duplicate edge come back as violations of `checkId`, so a
  * broken allowlist fails the check instead of allowing everything. Invalid JSON throws.
  */
-async function readEdgeAllowlist(repositoryRoot: string, relativePath: string, checkId: string): Promise<EdgeAllowlist> {
+async function readEdgeAllowlist(
+	repositoryRoot: string,
+	relativePath: string,
+	checkId: string,
+): Promise<EdgeAllowlist> {
 	const edges: EdgeAllowlist['edges'] = new Map();
 	const violations: Violation[] = [];
 	const parsed: unknown = JSON.parse(await readFile(path.join(repositoryRoot, relativePath), 'utf8'));
@@ -316,7 +320,8 @@ async function readEdgeAllowlist(repositoryRoot: string, relativePath: string, c
 		if (!isEdgeAllowlistEntry(value)) {
 			violations.push({
 				checkId,
-				message: 'Each allowlist entry needs a source path, the path or package it reaches, and the issue that removes the edge.',
+				message:
+					'Each allowlist entry needs a source path, the path or package it reaches, and the issue that removes the edge.',
 				relativePath,
 				line: index + 1,
 				text: JSON.stringify(value),
@@ -688,7 +693,9 @@ function untrackedServeEdges(boundaryEdges: Map<string, ServeBoundaryEdge>, allo
 export async function checkServeClosure(repositoryRoot = rootDir): Promise<Violation[]> {
 	const violations: Violation[] = [];
 	const entries: unknown = JSON.parse(await readFile(path.join(repositoryRoot, serveEntriesPath), 'utf8'));
-	const forbidden: unknown = JSON.parse(await readFile(path.join(repositoryRoot, serveForbiddenPackagesPath), 'utf8'));
+	const forbidden: unknown = JSON.parse(
+		await readFile(path.join(repositoryRoot, serveForbiddenPackagesPath), 'utf8'),
+	);
 	if (!isServeEntries(entries) || !isStringArray(forbidden)) {
 		return [
 			{
@@ -709,10 +716,19 @@ export async function checkServeClosure(repositoryRoot = rootDir): Promise<Viola
 		}
 	}
 
-	const resolutionCache = ts.createModuleResolutionCache(repositoryRoot, (fileName) => fileName, serveResolutionOptions);
+	const resolutionCache = ts.createModuleResolutionCache(
+		repositoryRoot,
+		(fileName) => fileName,
+		serveResolutionOptions,
+	);
 	const resolveFile = (specifier: string, containingFile: string): string | undefined => {
-		const resolved = ts.resolveModuleName(specifier, containingFile, serveResolutionOptions, ts.sys, resolutionCache)
-			.resolvedModule?.resolvedFileName;
+		const resolved = ts.resolveModuleName(
+			specifier,
+			containingFile,
+			serveResolutionOptions,
+			ts.sys,
+			resolutionCache,
+		).resolvedModule?.resolvedFileName;
 		if (!resolved) return undefined;
 		const runtimeFile = resolved.replace(/\.d\.([cm]?)ts$/u, '.$1js');
 		return runtimeFile === resolved || ts.sys.fileExists(runtimeFile) ? path.resolve(runtimeFile) : undefined;
@@ -772,7 +788,12 @@ export async function checkServeClosure(repositoryRoot = rootDir): Promise<Viola
 		const from = queue[index]!;
 		const filePath = path.join(repositoryRoot, from);
 		if (!runtimeModuleExtensions.has(path.extname(filePath))) continue;
-		const sourceFile = ts.createSourceFile(filePath, await readFile(filePath, 'utf8'), ts.ScriptTarget.Latest, true);
+		const sourceFile = ts.createSourceFile(
+			filePath,
+			await readFile(filePath, 'utf8'),
+			ts.ScriptTarget.Latest,
+			true,
+		);
 		const visit = (node: ts.Node): void => {
 			const specifier = loadedModuleSpecifier(node);
 			if (specifier && !specifier.startsWith('node:')) {

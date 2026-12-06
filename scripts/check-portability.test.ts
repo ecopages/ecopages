@@ -270,12 +270,18 @@ describe('serve closure check', () => {
 	});
 
 	test('reports a forbidden package reached through plain modules with the chain from the serve entry', async () => {
-		await writeRepoFile('packages/core/src/index.ts', "import { value } from '@ecopages/helper/value';\nvoid value;\n");
+		await writeRepoFile(
+			'packages/core/src/index.ts',
+			"import { value } from '@ecopages/helper/value';\nvoid value;\n",
+		);
 		await writeRepoFile(
 			'packages/helper/src/value.ts',
 			"export const value = 1;\nexport { format } from './format.ts';\n",
 		);
-		await writeRepoFile('packages/helper/src/format.ts', "import { rolldown } from 'rolldown';\nexport const format = rolldown;\n");
+		await writeRepoFile(
+			'packages/helper/src/format.ts',
+			"import { rolldown } from 'rolldown';\nexport const format = rolldown;\n",
+		);
 
 		const violations = await checkServeClosure(repositoryRoot);
 

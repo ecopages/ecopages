@@ -28,7 +28,9 @@ async function waitForServer(origin: string, child: ChildProcess, readTail: () =
 	const deadline = Date.now() + READY_TIMEOUT_MS;
 	while (Date.now() < deadline) {
 		if (child.exitCode !== null || child.signalCode !== null) {
-			throw new Error(`The start exited (${child.signalCode ?? child.exitCode}) before it served.\n${readTail()}`);
+			throw new Error(
+				`The start exited (${child.signalCode ?? child.exitCode}) before it served.\n${readTail()}`,
+			);
 		}
 		try {
 			await fetch(origin);
@@ -112,9 +114,10 @@ test.describe('A kitchen-sink production start', () => {
 		await expectEveryRouteServed(request, appDir, []);
 	});
 
-	test.fail('starts dist/server/app.mjs without loading a build-only package and serves every route', async ({
-		request,
-	}) => {
-		await expectEveryRouteServed(request, appDir, ['--import', forbidBuildPackages]);
-	});
+	test.fail(
+		'starts dist/server/app.mjs without loading a build-only package and serves every route',
+		async ({ request }) => {
+			await expectEveryRouteServed(request, appDir, ['--import', forbidBuildPackages]);
+		},
+	);
 });

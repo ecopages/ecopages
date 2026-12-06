@@ -172,7 +172,7 @@ test('setupAppRuntimePlugins runs runtime setup without recomposing manifest con
 			loaders: new Map([['loader-plugin', loaderPlugin]]),
 			processors: new Map([['processor', processor]]),
 			integrations: [integration],
-			appRuntime: { buildInputIndex },
+			appRuntime: { build: { buildInputIndex } },
 		} as any,
 	});
 
@@ -195,7 +195,7 @@ test('setupAppRuntimePlugins restores Processors instead of calling setup when s
 			loaders: new Map(),
 			processors: new Map([['processor', processor]]),
 			integrations: [],
-			appRuntime: { buildInputIndex: new BuildInputDependencyIndex() },
+			appRuntime: { build: { buildInputIndex: new BuildInputDependencyIndex() } },
 		} as any,
 		skipProcessorSetup: true,
 	});

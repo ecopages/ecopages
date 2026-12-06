@@ -1,6 +1,6 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
-import { requireAppRuntime } from '../../../../utils/app-runtime.ts';
+import { requireBuildRuntime } from '../../../../utils/app-runtime.ts';
 import type { EcoPagesAppConfig, IHmrManager } from '../../../../config/internal-types.ts';
 import type { NodeModuleScriptAsset, ProcessedAsset } from '../../assets.types.ts';
 import { BaseScriptProcessor } from '../base/base-script-processor.ts';
@@ -118,7 +118,7 @@ export class NodeModuleScriptProcessor extends BaseScriptProcessor<NodeModuleScr
 			return importPath;
 		}
 
-		const buildAdapter = requireAppRuntime(this.appConfig).buildAdapter;
+		const buildAdapter = requireBuildRuntime(this.appConfig).buildAdapter;
 		try {
 			return buildAdapter.resolve(importPath, rootDir);
 		} catch {

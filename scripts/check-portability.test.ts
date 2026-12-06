@@ -445,4 +445,23 @@ describe('serve closure of the repository', () => {
 		]);
 		expect(crossings.filter((chain) => mdxCompiler.test(chain))).toEqual([]);
 	});
+
+	test('the app runtime, its module loader and the recorded HTML module-script URLs load no build or dev code', async () => {
+		expect(
+			await findServeClosureCrossings([
+				'packages/core/src/config/assembly/app-runtime.ts',
+				'packages/core/src/build/server/app-module-loader.service.ts',
+				'packages/core/src/html-pages/html-page-module-script-state.ts',
+			]),
+		).toEqual([]);
+	});
+
+	test('serve finalization reaches neither the build adapter nor the config module scan', async () => {
+		const crossings = await findServeClosureCrossings([
+			'packages/core/src/config/assembly/finalize-serve-config.ts',
+		]);
+		expect(
+			crossings.filter((chain) => /build\/rolldown\/|config-module-files\.ts|build-adapter\.ts/u.test(chain)),
+		).toEqual([]);
+	});
 });

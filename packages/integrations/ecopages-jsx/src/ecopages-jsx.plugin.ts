@@ -171,8 +171,9 @@ export class EcopagesJsxPlugin extends IntegrationPlugin<JsxRenderable> {
 	/** Registers JSX HMR strategy, dev-transform plugins, and Radiant SSR invalidation hooks. */
 	override hmr(context: IntegrationRuntimeContext): void {
 		super.hmr(context);
-		const manager = context.runtime.hmr;
-		if (!manager) return;
+		const build = context.runtime.build;
+		const manager = build?.hmr;
+		if (!build || !manager) return;
 		const preloadScopes = context.runtime.customElementSsrPreloadScopes;
 
 		const hmrContext = manager.getDefaultContext();
@@ -191,7 +192,7 @@ export class EcopagesJsxPlugin extends IntegrationPlugin<JsxRenderable> {
 			new EcopagesJsxDevTransformContributor({
 				strategy,
 				getMdxLoaderPlugin: () =>
-					context.runtime.buildManifest.server.find((plugin) => plugin.name === 'ecopages-jsx-mdx-loader'),
+					build.buildManifest.server.find((plugin) => plugin.name === 'ecopages-jsx-mdx-loader'),
 			}),
 		);
 

@@ -11,7 +11,7 @@ import { BuildQueue } from '../../../packages/core/src/build/runtime/build-queue
 import type { BuildAdapter } from '../../../packages/core/src/build/build-adapter.ts';
 import { SERVER_BUNDLE_DIR, SERVER_BUNDLE_FILENAME } from '../../../packages/core/src/utils/resolve-entry-file.ts';
 import { SERVER_MODULES_MANIFEST_FILENAME } from '../../../packages/core/src/build/server/server-modules-manifest.ts';
-import { requireAppRuntime } from '../../../packages/core/src/utils/app-runtime.ts';
+import { requireBuildRuntime } from '../../../packages/core/src/utils/app-runtime.ts';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 
 const ORIGIN = 'http://localhost:3000';
@@ -114,7 +114,7 @@ describe('imported views in production', () => {
 			const app = await createProductionStartApp(appConfig);
 			registerImportedViews(app, appDir);
 
-			const runtimeState = requireAppRuntime(appConfig);
+			const runtimeState = requireBuildRuntime(appConfig);
 			const throwing = throwingServerBuildAdapter(runtimeState.buildAdapter);
 			runtimeState.buildAdapter = throwing;
 			runtimeState.buildQueue = new BuildQueue(throwing);

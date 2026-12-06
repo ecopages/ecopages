@@ -6,6 +6,7 @@ import { createAppRuntime } from '../../../../config/assembly/app-runtime';
 import type { EcoPagesAppConfig } from '../../../../config/internal-types';
 import type { NodeModuleScriptAsset } from '../../assets.types';
 import type { IHmrManager } from '../../../../config/internal-types';
+import { attachBuildRuntime } from '../../../../config/assembly/build-runtime.ts';
 
 const originalExists = fileSystem.exists;
 const originalReadFileAsBuffer = fileSystem.readFileAsBuffer;
@@ -38,6 +39,7 @@ const createMockConfig = (): EcoPagesAppConfig => {
 		integrations: [],
 	} as unknown as EcoPagesAppConfig;
 	createAppRuntime(config);
+	attachBuildRuntime(config);
 	return config;
 };
 

@@ -4,17 +4,17 @@ import { path } from '@ecopages/file-system/path';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
-import {
-	buildServerGraph,
-	buildServerGraphEntries,
-	importEmittedServerModule,
-} from '../cache/pages-unified-graph-build.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
+import { buildServerGraph, buildServerGraphEntries } from '../cache/pages-unified-graph-build.ts';
+import { importEmittedServerModule } from './emitted-server-module.ts';
 import { DEV_SHARED_MODULES_FILE, DevServerGraph } from './dev-server-graph.ts';
 
 vi.mock('../cache/pages-unified-graph-build.ts', () => ({
 	buildServerGraph: vi.fn(),
 	buildServerGraphEntries: vi.fn(),
+}));
+
+vi.mock('./emitted-server-module.ts', () => ({
 	importEmittedServerModule: vi.fn(async () => ({})),
 }));
 
@@ -453,7 +453,7 @@ describe('DevServerGraph', () => {
 		const aLastGood = await fileOf(graph, files.a);
 		const bLastGood = await fileOf(graph, files.b);
 		const reportBuildError = vi.fn();
-		requireAppRuntime(appConfig).hmr = { reportBuildError } as never;
+		requireBuildRuntime(appConfig).hmr = { reportBuildError } as never;
 		vi.mocked(buildServerGraphEntries).mockImplementation(async (_config, { entryPaths, reuseModules }) => {
 			if (entryPaths.includes(files.b)) throw new Error('Unexpected token in b');
 			return graphOf(entryPaths, { reuse: reuseModules });

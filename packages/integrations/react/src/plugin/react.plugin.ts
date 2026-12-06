@@ -158,7 +158,9 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 					if (!this.appConfig?.rootDir) {
 						throw new Error('[ReactPlugin] Cannot create MDX loader: appConfig.rootDir is required.');
 					}
-					const plugin = this.runtime?.buildManifest.server.find((item) => item.name === 'react-mdx-loader');
+					const plugin = this.runtime?.build?.buildManifest.server.find(
+						(item) => item.name === 'react-mdx-loader',
+					);
 					if (!plugin) {
 						throw new Error('[ReactPlugin] The app build manifest does not contain the React MDX loader.');
 					}
@@ -233,7 +235,7 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 	 */
 	override hmr(context: IntegrationRuntimeContext): void {
 		super.hmr(context);
-		const manager = context.runtime.hmr;
+		const manager = context.runtime.build?.hmr;
 		if (!manager) return;
 		const strategy = new ReactHmrStrategy({
 			context: manager.getDefaultContext(),

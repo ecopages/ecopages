@@ -2,18 +2,15 @@ import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { appLogger } from '../../global/app-logger.ts';
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
 import { DevServerRestartError } from '../../errors/dev-server-restart-error.ts';
 import { HttpError } from '../../errors/http-error.ts';
 import { SourceKeys } from '../../utils/source-key.ts';
 import { isViewModule } from './view-module.ts';
 import type { BuildSuccess } from '../contracts/build-contracts.ts';
-import {
-	buildServerGraph,
-	buildServerGraphEntries,
-	importEmittedServerModule,
-} from '../cache/pages-unified-graph-build.ts';
+import { buildServerGraph, buildServerGraphEntries } from '../cache/pages-unified-graph-build.ts';
+import { importEmittedServerModule } from './emitted-server-module.ts';
 
 /**
  * The file a dev server keeps the modules of the server entry's graph a route reaches, which import real views (X1),
@@ -367,7 +364,7 @@ export class DevServerGraph {
 			if (error instanceof HttpError || !this.fileOf(entry)) throw error;
 			const message = error instanceof Error ? error.message : String(error);
 			appLogger.error(message);
-			requireAppRuntime(this.appConfig).hmr?.reportBuildError(entry, message);
+			requireBuildRuntime(this.appConfig).hmr?.reportBuildError(entry, message);
 			return;
 		} finally {
 			this.editedDuringBuild = undefined;
@@ -510,7 +507,7 @@ export class DevServerGraph {
 	private registerServed(key: string, file: string): void {
 		const closure = this.closures.get(key);
 		if (!closure) return;
-		requireAppRuntime(this.appConfig).buildInputIndex.register(
+		requireBuildRuntime(this.appConfig).buildInputIndex.register(
 			{ consumer: 'server-route-module', key: file },
 			closure.filter((source) => !source.startsWith('\0')),
 		);

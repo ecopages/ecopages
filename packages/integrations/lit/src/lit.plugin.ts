@@ -92,7 +92,7 @@ export class LitPlugin extends IntegrationPlugin {
 
 	override hmr(context: IntegrationRuntimeContext): void {
 		super.hmr(context);
-		const manager = context.runtime.hmr;
+		const manager = context.runtime.build?.hmr;
 		if (!manager) return;
 		const { customElementSsrPreloadScopes: preloadScopes, sourceKeys } = context.runtime;
 		manager.onScriptEntrypointChanged?.((scriptPath) => {

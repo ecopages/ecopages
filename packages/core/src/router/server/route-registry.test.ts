@@ -349,7 +349,7 @@ describe('RouteRegistry', () => {
 				path.join(appPagesDir, 'guide/added.html'),
 			]);
 			expect(routes.routePathsOf(path.join(appPagesDir, 'index.html'))).toEqual([]);
-			expect(config.appRuntime?.buildInputIndex.recordedWatchPaths()).toContain(target);
+			expect(config.appRuntime?.build?.buildInputIndex.recordedWatchPaths()).toContain(target);
 		});
 
 		test('owns an empty linked folder, so the first Page added to it becomes a route', async () => {
@@ -370,7 +370,7 @@ describe('RouteRegistry', () => {
 			expect(routes.routePathsOf(path.join(target, 'intro.html'))).toEqual([
 				path.join(appPagesDir, 'guide/intro.html'),
 			]);
-			expect(config.appRuntime?.buildInputIndex.recordedWatchPaths()).toContain(target);
+			expect(config.appRuntime?.build?.buildInputIndex.recordedWatchPaths()).toContain(target);
 
 			await fs.writeFile(path.join(target, 'intro.html'), '');
 			await routes.reload();
@@ -445,7 +445,7 @@ describe('RouteRegistry', () => {
 			await expect(routes.init()).rejects.toThrow(
 				`${path.join(appPagesDir, 'external')} leads to ${outside}, outside the workspace root ${rootDir}`,
 			);
-			expect(config.appRuntime?.buildInputIndex.recordedWatchPaths()).not.toContain(outside);
+			expect(config.appRuntime?.build?.buildInputIndex.recordedWatchPaths()).not.toContain(outside);
 		});
 	});
 

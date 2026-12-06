@@ -540,8 +540,8 @@ order: 2
 			},
 			resolve: (specifier) => specifier,
 		};
-		appConfig.appRuntime!.buildAdapter = adapter;
-		appConfig.appRuntime!.buildQueue = new BuildQueue(adapter);
+		appConfig.appRuntime!.build!.buildAdapter = adapter;
+		appConfig.appRuntime!.build!.buildQueue = new BuildQueue(adapter);
 		await setupContentProcessor(plugin, appConfig);
 		const resolvers: Array<{ filter: RegExp; callback: (args: { path: string }) => unknown }> = [];
 		await plugin

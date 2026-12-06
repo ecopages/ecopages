@@ -18,7 +18,7 @@ function createMockDependencies() {
 		origin: 'http://localhost:3000',
 		appConfig: {
 			appRuntime: {
-				hmr: HmrManager,
+				build: { hmr: HmrManager },
 			},
 		},
 	} as unknown as RouteRegistry;

@@ -15,7 +15,7 @@ import {
 import { collectPageClientPlan } from './ownership-graph/page-client-plan.ts';
 import type { PreparedComponentGraphNode } from './ownership-graph/component-graph.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
 import type { AppModuleLoaderContract } from '../../build/server/app-module-loader.service.ts';
 import type { StaticComponentRenders } from './static-component-renders.ts';
 import type {
@@ -1001,7 +1001,7 @@ describe('IntegrationRenderer', () => {
 
 		function createRecordingRenderer(hmr: boolean) {
 			const appConfig = createMockAppConfig();
-			if (hmr) requireAppRuntime(appConfig).hmr = createEnabledHmrManager();
+			if (hmr) requireBuildRuntime(appConfig).hmr = createEnabledHmrManager();
 			const Page = (() => 'page') as EcoComponent;
 			Page.config = { identity: { id: 'page', file, integration: 'test-renderer', defaultPage: true } };
 			const Static = (() => '<p>static</p>') as EcoComponent;
@@ -1026,7 +1026,7 @@ describe('IntegrationRenderer', () => {
 					return '<html><body>ok</body></html>';
 				};
 			};
-			return { renderer, Static, renderStatic, renders: requireAppRuntime(appConfig).staticComponentRenders };
+			return { renderer, Static, renderStatic, renders: requireBuildRuntime(appConfig).staticComponentRenders };
 		}
 
 		function staticFilesOf(renders: StaticComponentRenders, routeFile: string): Array<string | undefined> {
@@ -2375,7 +2375,7 @@ describe('IntegrationRenderer', () => {
 				const reportBuildError = vi.fn();
 				const hmr: Partial<IHmrManager> = { reportBuildError, invalidateCompiledModules: vi.fn() };
 				const runtime = requireAppRuntime(appConfig);
-				runtime.hmr = hmr as IHmrManager;
+				runtime.build!.hmr = hmr as IHmrManager;
 				runtime.staticGenerationActive = staticGenerationActive;
 				importModule.mockRejectedValue(failure);
 				const html = await render(renderer, Page);

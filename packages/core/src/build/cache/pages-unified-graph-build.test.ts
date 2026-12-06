@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, it, onTestFinished, vi } from 'vitest'
 import { fileSystem } from '@ecopages/file-system';
 import { copyFixtureApp } from '../../../__fixtures__/app/copy-fixture-app.ts';
 import { createFixtureAppConfig } from '../../../__fixtures__/app/test-app-config.ts';
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
 import { MissingProductionServerModuleError, productionModuleKey } from '../server/server-modules-manifest.ts';
 import { SourceKeys } from '../../utils/source-key.ts';
 import {
@@ -235,7 +235,7 @@ describe('production server-module graph', () => {
 				? "import { Card } from '../components/barrel.ts';\nexport default Card;\n"
 				: 'export default function CardPage() { return "page"; }\n',
 		);
-		const queue = requireAppRuntime(appConfig).buildQueue;
+		const queue = requireBuildRuntime(appConfig).buildQueue;
 		const build = vi.spyOn(queue, 'build');
 
 		const manifest = await emitProductionServerModules({

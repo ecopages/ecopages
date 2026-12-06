@@ -99,7 +99,7 @@ describe('MDXPlugin', () => {
 		const registerDevTransformContributor = vi.fn();
 		plugin.hmr({
 			appConfig: Config,
-			runtime: { hmr: { registerDevTransformContributor } },
+			runtime: { build: { hmr: { registerDevTransformContributor } } },
 		} as unknown as Parameters<typeof plugin.hmr>[0]);
 
 		const [contributor] = registerDevTransformContributor.mock.calls[0] ?? [];

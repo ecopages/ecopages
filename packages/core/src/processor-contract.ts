@@ -22,7 +22,7 @@ import { getDevelopmentStylesheetService } from './dev/stylesheets/development-s
 import { DevelopmentStylesheetService } from './dev/stylesheets/development-stylesheet.service.ts';
 import type { AnyProcessor } from './plugins/processor.ts';
 import type { ClientBridgeEvent } from './types/contracts.ts';
-import { requireAppRuntime } from './utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from './utils/app-runtime.ts';
 
 /** The stylesheet Processor a contract run checks. */
 export interface StylesheetProcessorContractSubject {
@@ -84,7 +84,7 @@ async function createContractApp(processor: AnyProcessor): Promise<ContractApp> 
 
 /** Builds `entry` for the server and returns the files its module closure read. */
 async function buildServerEntry(app: ContractApp, entry: string) {
-	return requireAppRuntime(app.config).buildAdapter.build(
+	return requireBuildRuntime(app.config).buildAdapter.build(
 		createServerBuildRequest(app.config, {
 			entrypoints: [entry],
 			outdir: path.join(app.rootDir, 'out'),
@@ -268,7 +268,7 @@ async function pageRequest(subject: StylesheetProcessorContractSubject, file: st
 			),
 		save: async (css: string) => {
 			app.write(file, css);
-			requireAppRuntime(app.config).buildInputIndex.recordChanges([stylesheet]);
+			requireBuildRuntime(app.config).buildInputIndex.recordChanges([stylesheet]);
 			await manager.handleFileChanges([stylesheet]);
 		},
 		finish: () => {

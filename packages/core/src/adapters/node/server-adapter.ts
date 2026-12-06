@@ -32,6 +32,7 @@ import { restoreProductionBrowserBuild } from '../../static-site-generator/produ
 import { assertProductionDistComplete } from '../../build/production-dist-complete.ts';
 import { requireProductionServerModules } from '../../build/server/server-modules-manifest.ts';
 import { isProductionRuntime } from '../../env.ts';
+import { requireBuildRuntime } from '../../utils/app-runtime.ts';
 
 export type NodeServerInstance = NodeHttpServer;
 export type NodeServeAdapterServerOptions = {
@@ -160,7 +161,7 @@ export class NodeServerAdapter {
 			runtime: this.runtime,
 			watch: this.options.watch,
 			runInRequestBuildScope: this.options.watch
-				? (operation) => this.runtime.buildQueue.withRequestScope(operation)
+				? (operation) => requireBuildRuntime(this.appConfig).buildQueue.withRequestScope(operation)
 				: undefined,
 		});
 		this.runtimeAssetSetup = options.runtimeAssetSetup ?? 'start';
@@ -553,7 +554,7 @@ export class NodeServerAdapter {
 			apiHandlers: this.apiHandlers.length,
 			staticRoutes: this.staticRoutes.length,
 			hasErrorHandler: !!this.errorHandler,
-			hmrEnabled: this.devSession !== undefined && this.runtime.hmr?.isEnabled() === true,
+			hmrEnabled: this.devSession !== undefined && this.runtime.build?.hmr?.isEnabled() === true,
 		});
 	}
 }

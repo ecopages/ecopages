@@ -126,7 +126,7 @@ import {
 	resolveRenderLayouts,
 } from './document-shell/layout-shell-props.service.ts';
 import { ECO_ISLAND_HOST_ATTRIBUTE, stampIslandHost } from '../../islands/island-host.ts';
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
 import { prepareAssetDependencies } from '../../assets/asset-processing-service/asset-processing.service.ts';
 import { isBundleableScript } from '../../assets/asset-processing-service/bundleable-script.ts';
 import { isProductionRuntime } from '../../utils/runtime.ts';
@@ -402,7 +402,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	protected DOC_TYPE = '<!DOCTYPE html>';
 
 	protected getActiveHmrManager(): IHmrManager | undefined {
-		return this.appConfig.appRuntime?.hmr ?? this.hmrManager;
+		return this.appConfig.appRuntime?.build?.hmr ?? this.hmrManager;
 	}
 
 	protected getAssetProcessingIntegration(name: string = this.name): AssetProcessingIntegration | undefined {
@@ -1278,7 +1278,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 
 	/** Whether renders collect the Components they show as static HTML: only while HMR runs, which reads them. */
 	private recordsStaticRenders(): boolean {
-		return requireAppRuntime(this.appConfig).hmr?.isEnabled() === true;
+		return requireAppRuntime(this.appConfig).build?.hmr?.isEnabled() === true;
 	}
 
 	/**
@@ -1293,8 +1293,8 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		file: string,
 		renders: ReadonlyMap<string, StaticComponentRender> | null,
 	): void {
-		const { staticComponentRenders, sourceKeys } = requireAppRuntime(this.appConfig);
-		staticComponentRenders.record(
+		const { sourceKeys } = requireAppRuntime(this.appConfig);
+		requireBuildRuntime(this.appConfig).staticComponentRenders.record(
 			file,
 			renders &&
 				[...renders.values()].map((render) => ({

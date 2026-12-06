@@ -187,7 +187,7 @@ sequenceDiagram
     E->>E: write server-modules.json
 ```
 
-Pages of an Integration that implements `compilePageModule`, such as HTML Pages, stay out of the Rolldown graph. Each compiles in process and is stored as a `-html.json` record that the Integration's `reviveCompiledPageModule` restores at load time, with the file the loader imports (`importEmittedServerModule`), so a start never resolves the record's key back to a folder.
+Pages of an Integration that implements `compilePageModule`, such as HTML Pages, stay out of the Rolldown graph. Each compiles in process and is stored as a `-html.json` record that the Integration's `reviveCompiledPageModule` restores at load time, with the file the loader imports (`importEmittedServerModule`, a serve module in `build/server/emitted-server-module.ts`), so a start never resolves the record's key back to a folder.
 
 The `ssr: true` scripts a declaration lists are entries of that same build: `createSsrScriptEntriesPlugin` (server builds with `ssrScriptEntries`) reads each literal `scripts: [{ src, ssr: true }]` in a module it transforms and emits `src`, relative to that module, with `emitFile`. A script therefore shares chunks with the rest of the build and every module is bundled once. A `src` that is not a string literal is not found. The file role grammar plugin (`createFileRoleGrammarPlugin`) runs in every build of project modules and fails one whose name puts a role segment anywhere but directly before a script extension, such as `card.server.kita.tsx`; installed packages are not checked ([Routing](/dev/routing) covers the roles). Integrations are activated before the build so their `setup()` installs the process globals the emitted modules may need.
 

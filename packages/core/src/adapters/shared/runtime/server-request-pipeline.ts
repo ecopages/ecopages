@@ -317,7 +317,7 @@ export class ServerRequestPipeline {
 		return new PageCacheService({
 			store,
 			enabled: true,
-			dependencyIndex: requireAppRuntime(this.appConfig).buildInputIndex,
+			dependencyIndex: requireAppRuntime(this.appConfig).build?.buildInputIndex,
 		});
 	}
 
@@ -354,7 +354,7 @@ export class ServerRequestPipeline {
 	}
 
 	private async tryHandleSharedDevClientRequest(request: Request): Promise<Response | null> {
-		return (await this.runtime.hmr?.tryHandleDevClientRequest(request)) ?? null;
+		return (await this.runtime.build?.hmr?.tryHandleDevClientRequest(request)) ?? null;
 	}
 
 	/**
@@ -369,7 +369,7 @@ export class ServerRequestPipeline {
 	 * failed build of the dev client runtimes with the document that names its cause.
 	 */
 	private async injectSharedHmrHtmlResponse(request: Request, response: Response): Promise<Response> {
-		const hmrManager = this.runtime.hmr;
+		const hmrManager = this.runtime.build?.hmr;
 		if (!isHtmlResponse(response) || isFileResponse(response) || !hmrManager?.isEnabled()) {
 			return response;
 		}

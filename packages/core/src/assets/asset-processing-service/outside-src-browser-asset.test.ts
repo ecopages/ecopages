@@ -8,6 +8,7 @@ import { isPathInside } from '../../utils/path-containment.ts';
 import { HASHED_BROWSER_ASSET_INDEX_FILENAME, hashBrowserAssetBytes } from '../hashed-browser-asset.ts';
 import { AssetProcessingService } from './asset-processing.service.ts';
 import type { AssetDefinition, ProcessedAsset } from './assets.types.ts';
+import { attachBuildRuntime } from '../../config/assembly/build-runtime.ts';
 
 const workspaces: string[] = [];
 
@@ -46,6 +47,7 @@ function createApp(workspace: string): { config: EcoPagesAppConfig; srcDir: stri
 		integrations: [],
 	} as unknown as EcoPagesAppConfig;
 	createAppRuntime(config);
+	attachBuildRuntime(config);
 	return { config, srcDir, distDir };
 }
 

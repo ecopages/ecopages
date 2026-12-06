@@ -80,20 +80,20 @@ test('the next start attaches the new HMR manager after shutdown', async () => {
 	const attached: unknown[] = [];
 	class HmrIntegration extends HtmlPagesPlugin {
 		override hmr({ runtime }: IntegrationRuntimeContext): void {
-			attached.push(runtime.hmr);
+			attached.push(runtime.build!.hmr);
 		}
 	}
 	const appConfig = await finalizeEcoPagesConfig({ rootDir: '/project', integrations: [new HmrIntegration()] });
 	const runtime = requireAppRuntime(appConfig);
 	const firstManager = { stop: async () => {} } as unknown as IHmrManager;
 	const secondManager = { stop: async () => {} } as unknown as IHmrManager;
-	runtime.hmr = firstManager;
+	runtime.build!.hmr = firstManager;
 	attachHmrToIntegrations(appConfig);
 	attachHmrToIntegrations(appConfig);
 	await disposeDevResources({
 		appConfig,
 	});
-	runtime.hmr = secondManager;
+	runtime.build!.hmr = secondManager;
 	attachHmrToIntegrations(appConfig);
 	assert.equal(attached.length, 2);
 	assert.equal(attached[0], firstManager);

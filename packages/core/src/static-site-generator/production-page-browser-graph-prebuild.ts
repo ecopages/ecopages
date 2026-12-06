@@ -1,7 +1,7 @@
 import { path } from '@ecopages/file-system/path';
 import { ProductionBundle } from '../deployment/production-bundle.ts';
 import { isProductionRuntime } from '../utils/runtime.ts';
-import { requireAppRuntime } from '../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../utils/app-runtime.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { PageRendererResolver } from '../route-renderer/route-renderer.ts';
 import type { PlannedRoutePreparation } from '../route-renderer/orchestration/route-pipeline/route-render-orchestrator.ts';
@@ -22,7 +22,7 @@ import { prepareAssetDependencies } from '../assets/asset-processing-service/ass
 import {
 	getPrebuiltHtmlPageModuleScriptUrls,
 	restorePrebuiltHtmlPageModuleScriptUrls,
-} from '../html-pages/html-page-module-scripts.ts';
+} from '../html-pages/html-page-module-script-state.ts';
 import { isBundleableScript } from '../assets/asset-processing-service/bundleable-script.ts';
 import { resolveIntegrationDependencies } from '../build/app-build-manifest-runtime.ts';
 import { readProductionRouteList, recordedRouteSourceKeys } from '../build/production-route-list.ts';
@@ -49,7 +49,7 @@ export function shouldPrebuildProductionPageBrowserGraphs(): boolean {
  */
 export function clearProductionPageBrowserGraphSession(appConfig: EcoPagesAppConfig): void {
 	const runtime = requireAppRuntime(appConfig);
-	runtime.pageBrowserGraphSession.clearPolicyRecords('production');
+	requireAppRuntime(appConfig).pageBrowserGraphSession.clearPolicyRecords('production');
 	runtime.processedAssets.clearBuildOutputs();
 	clearProductionAssetLedger(appConfig);
 }

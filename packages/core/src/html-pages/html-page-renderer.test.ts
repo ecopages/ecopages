@@ -17,7 +17,8 @@ import {
 	serializeHtmlPageModule,
 } from './html-page-module.ts';
 import { HtmlPageRenderer } from './html-page-renderer.ts';
-import { findHtmlFilesLoading, restorePrebuiltHtmlPageModuleScriptUrls } from './html-page-module-scripts.ts';
+import { findHtmlFilesLoading } from './html-page-module-scripts.ts';
+import { restorePrebuiltHtmlPageModuleScriptUrls } from './html-page-module-script-state.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 
 vi.mock('./html-page-module-scripts.ts', async (importOriginal) => {

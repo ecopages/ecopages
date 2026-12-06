@@ -26,10 +26,8 @@ import {
 	writeProductionAssetLedger,
 	type ProductionAssetLedgerFile,
 } from '../build/production-asset-ledger.ts';
-import {
-	getPrebuiltHtmlPageModuleScriptUrls,
-	setPrebuiltHtmlPageModuleScriptUrls,
-} from '../html-pages/html-page-module-scripts.ts';
+import { setPrebuiltHtmlPageModuleScriptUrls } from '../html-pages/html-page-module-scripts.ts';
+import { getPrebuiltHtmlPageModuleScriptUrls } from '../html-pages/html-page-module-script-state.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { resolveIntegrationDependencies } from '../build/app-build-manifest-runtime.ts';
 import {

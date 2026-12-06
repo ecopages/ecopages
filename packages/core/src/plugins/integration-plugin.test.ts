@@ -152,12 +152,12 @@ describe('IntegrationPlugin', () => {
 		const strategy = { matches: vi.fn(() => false), process: vi.fn(), priority: 10, type: 'integration' } as any;
 		const pluginWithStrategy = new (class extends TestIntegrationPlugin {
 			override hmr({ runtime }: IntegrationRuntimeContext): void {
-				runtime.hmr?.registerStrategy(strategy);
+				runtime.build!.hmr?.registerStrategy(strategy);
 			}
 		})(config);
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: '/app', integrations: [pluginWithStrategy] });
 		const runtime = requireAppRuntime(appConfig);
-		runtime.hmr = hmrManager;
+		runtime.build!.hmr = hmrManager;
 
 		pluginWithStrategy.hmr({ appConfig, runtime });
 
@@ -198,7 +198,7 @@ describe('IntegrationPlugin', () => {
 
 		const hmrManager = {} as IHmrManager;
 		const runtime = requireAppRuntime(appConfig);
-		runtime.hmr = hmrManager;
+		runtime.build!.hmr = hmrManager;
 		pluginWithRenderer.hmr({ appConfig, runtime });
 
 		expect(pluginWithRenderer.getRenderer()).toBe(rendererAfterSetup);

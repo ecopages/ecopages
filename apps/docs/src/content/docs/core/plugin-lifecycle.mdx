@@ -10,7 +10,7 @@ Ecopages keeps lifecycle ordering in core. Integrations and processors declare c
 
 ## Phase 1: Config Finalization
 
-Users author configuration with `defineConfig()`. When `createApp()` starts, Ecopages loads that object and finalizes it into the app-owned configuration.
+Users author configuration with `defineConfig()`. `ecopages build` and `ecopages dev` load that object and finalize it into the app-owned configuration. A production start never loads it: it finalizes the serve config the build recorded.
 
 During this phase Ecopages:
 

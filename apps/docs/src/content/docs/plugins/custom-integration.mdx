@@ -393,7 +393,7 @@ export default defineConfig({
 });
 ```
 
-Config finalization, when `createApp()` loads `eco.config.ts`, is the app-owned boundary. This is where Ecopages derives paths, reads each `plugins(app)`, and prepares the shared runtime state used later by startup and rendering.
+Config finalization, when `ecopages build` or `ecopages dev` loads `eco.config.ts`, is the app-owned boundary. This is where Ecopages derives paths, reads each `plugins(app)`, and prepares the shared runtime state used later by startup and rendering. A production start never loads the config: it runs each Integration's serve entry with the options the build recorded.
 
 ## Best Practices
 

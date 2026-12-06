@@ -5,6 +5,7 @@ import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, beforeEach, describe, onTestFinished, test, vi } from 'vitest';
 import { injectDevClientRuntimes } from '../../../hmr/dev-client-runtime.ts';
+import { serveDevDocument } from '../hmr/hmr-html-response.ts';
 import { DEV_RECOVERY_SCRIPT_URL, DEV_STALE_DOCUMENT_META } from '../../../hmr/dev-recovery-script.ts';
 import type { AppRuntime } from '../../../config/assembly/app-runtime.ts';
 import { createAppRuntime } from '../../../config/assembly/app-runtime.ts';
@@ -40,6 +41,13 @@ afterEach(() => {
 
 const HMR_CLIENT_URL = '/assets/vendors/hmr-client.js';
 
+/** Serves dev documents as `HmrManager` does, through whatever `injectDevClientRuntimes` the fake defines. */
+const servesDevDocuments = {
+	serveDevDocument(this: Pick<IHmrManager, 'injectDevClientRuntimes'>, request: Request, response: Response) {
+		return serveDevDocument(request, response, (document) => this.injectDevClientRuntimes(document));
+	},
+};
+
 function createHmrAssetManager(enabled = true): IHmrManager {
 	return {
 		registerEntrypoint: vi.fn(),
@@ -65,6 +73,8 @@ function createHmrAssetManager(enabled = true): IHmrManager {
 				isVendorOutput: (pathname) => pathname === HMR_CLIENT_URL,
 				isRetiredVendorOutput: () => false,
 			}),
+		...servesDevDocuments,
+		getDevToolbarContribution: vi.fn(),
 		getDefaultContext: vi.fn(),
 		handleFileChanges: vi.fn(),
 		reportBuildError: vi.fn(),
@@ -642,6 +652,7 @@ describe('ServerRequestPipeline endpoint files', () => {
 			app.appConfig.appRuntime!.build!.hmr = {
 				isEnabled: () => true,
 				tryHandleDevClientRequest: async () => null,
+				...servesDevDocuments,
 				injectDevClientRuntimes: (response: Response) =>
 					injectDevClientRuntimes(response, {
 						resolveRuntimes: async () => ({ snapshot: { version: 'test.1', reset: 0 }, urls: [] }),
@@ -700,6 +711,7 @@ describe('ServerRequestPipeline endpoint files', () => {
 		app.appConfig.appRuntime!.build!.hmr = {
 			isEnabled: () => true,
 			tryHandleDevClientRequest: async () => null,
+			...servesDevDocuments,
 			injectDevClientRuntimes: (response: Response) =>
 				injectDevClientRuntimes(response, {
 					resolveRuntimes: async () => ({ snapshot: { version: 'test.1', reset: 0 }, urls: [] }),

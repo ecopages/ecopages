@@ -112,10 +112,25 @@ export const FIXED_SERVER_GRAPH_ENTRY_FILES: Readonly<Record<string, string>> = 
 /**
  * The core functions that read the graph an app runs from, by the core export that holds them: each import of that
  * export in the graph resolves to a graph-local module that binds the function to the graph.
+ *
+ * @remarks
+ * `from` is the core export the bound function and the re-exports come from, and `reexport` what the module
+ * re-exports beside the bound function, `'*'` for everything. `@ecopages/core/create-app` is the source-mode entry,
+ * which loads the build, so the graph takes the app from `@ecopages/core/serve` and re-exports only `EcopagesApp`.
  */
 const SERVER_GRAPH_BINDINGS = {
-	'create-app': { exported: 'createApp', bound: 'createAppFromServerGraph' },
-	config: { exported: 'loadEcoPagesConfig', bound: 'loadEcoPagesConfigFromServerGraph' },
+	'create-app': {
+		exported: 'createApp',
+		bound: 'createAppFromServerGraph',
+		from: '@ecopages/core/serve',
+		reexport: ['EcopagesApp'],
+	},
+	config: {
+		exported: 'loadEcoPagesConfig',
+		bound: 'loadEcoPagesConfigFromServerGraph',
+		from: '@ecopages/core/config',
+		reexport: '*',
+	},
 } as const;
 
 type BindingName = keyof typeof SERVER_GRAPH_BINDINGS;
@@ -401,7 +416,7 @@ function createEntryGraphCollectorPlugin(collect: (file: string) => void): Rolld
  *
  * @remarks
  * Each import of `@ecopages/core/create-app` or `@ecopages/core/config`, under any key core publishes for them
- * ({@link serverGraphBoundSpecifiers}), resolves to a graph-local module that re-exports it, with the function replaced by one that hands the graph to its bound form
+ * ({@link serverGraphBoundSpecifiers}), resolves to a graph-local module that re-exports it ({@link SERVER_GRAPH_BINDINGS}), with the function replaced by one that hands the graph to its bound form
  * (`createAppFromServerGraph`, `loadEcoPagesConfigFromServerGraph`): the `file:` URL of its directory, read from the
  * module's own emitted URL, so it holds wherever the graph moves, and its source config, a path from the graph's
  * directory, so a `#` in a folder name or a config on another Windows drive survives. Core turns both into paths
@@ -421,11 +436,11 @@ function createServerGraphBindingPlugin(options: ServerGraphBuildOptions): Rolld
 		: '';
 	const boundSpecifiers = serverGraphBoundSpecifiers(options.appRoot);
 	const moduleSource = (name: BindingName) => {
-		const { exported, bound } = SERVER_GRAPH_BINDINGS[name];
-		const specifier = canonicalSpecifier(name);
+		const { exported, bound, from, reexport } = SERVER_GRAPH_BINDINGS[name];
+		const specifier = JSON.stringify(from);
 		return [
-			`import { ${bound} } from ${JSON.stringify(specifier)};`,
-			`export * from ${JSON.stringify(specifier)};`,
+			`import { ${bound} } from ${specifier};`,
+			reexport === '*' ? `export * from ${specifier};` : `export { ${reexport.join(', ')} } from ${specifier};`,
 			`const graph = { url: ${GRAPH_ROOT_URL_PLACEHOLDER}${cwd}${sourceConfig}${aliases} };`,
 			`export function ${exported}(options) {`,
 			`\treturn ${bound}(graph, options);`,
@@ -438,11 +453,9 @@ function createServerGraphBindingPlugin(options: ServerGraphBuildOptions): Rolld
 		resolveId: {
 			filter: { id: /^@ecopages\/core\// },
 			handler(source, importer) {
+				if (importer?.startsWith(SERVER_GRAPH_MODULE_PREFIX)) return { id: source, external: true };
 				const name = boundSpecifiers.get(source);
-				if (!name) return null;
-				return importer?.startsWith(SERVER_GRAPH_MODULE_PREFIX)
-					? { id: source, external: true }
-					: `${SERVER_GRAPH_MODULE_PREFIX}${name}`;
+				return name ? `${SERVER_GRAPH_MODULE_PREFIX}${name}` : null;
 			},
 		},
 		load: {

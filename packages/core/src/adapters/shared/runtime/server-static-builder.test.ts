@@ -253,29 +253,6 @@ describe('ServerStaticBuilder', () => {
 		};
 	}
 
-	describe('constructor', () => {
-		it('uses the rebound listening port for later builds', async () => {
-			const { AppConfig, StaticSiteGenerator, ServeOptions, Router, RouteRendererFactory, logger, calls } =
-				createMockDependencies();
-			const builder = new ServerStaticBuilder({
-				appConfig: AppConfig,
-				runtime: AppConfig.appRuntime!,
-				staticSiteGenerator: StaticSiteGenerator,
-				serveOptions: ServeOptions,
-				logger,
-			});
-
-			builder.setRuntimeBinding({ port: 3001, runtimeOrigin: 'http://localhost:3001' });
-			await builder.build(undefined, {
-				router: Router,
-				routeRendererFactory: RouteRendererFactory,
-				importServerModule,
-			});
-
-			expect(calls.staticSiteGeneratorRun[0]).toMatchObject({ baseUrl: 'http://localhost:3001' });
-		});
-	});
-
 	describe('build', () => {
 		it('re-runs refreshRuntimeAssets even if adapter init already prepared runtime assets', async () => {
 			const { AppConfig, StaticSiteGenerator, ServeOptions, Router, RouteRendererFactory, logger, calls } =

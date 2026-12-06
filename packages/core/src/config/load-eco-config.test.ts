@@ -568,7 +568,7 @@ describe('loadEcoPagesConfigFromServerGraph', () => {
 
 	async function prepareBuild() {
 		const prepared = await loadEcoPagesConfig({ cwd: tempDir, configFile: configPath });
-		registerPreparedServerGraphApp(graphDir, prepared);
+		registerPreparedServerGraphApp(graphDir, prepared, {});
 		return prepared;
 	}
 

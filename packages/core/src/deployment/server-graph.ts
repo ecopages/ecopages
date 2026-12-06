@@ -1,6 +1,7 @@
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
+import type { AppHost } from '../adapters/app-host.ts';
 
 /**
  * The emitted server graph an app runs from, as the graph records it about itself.
@@ -91,38 +92,41 @@ export function serverGraphBundleDir(graph: ServerGraph): string {
 	return path.dirname(graph.dir);
 }
 
+/** An app the `ecopages` CLI prepared for its graph's `createApp`, and the host that brings its build or dev. */
+export type PreparedServerGraphApp = { appConfig: EcoPagesAppConfig; host: AppHost };
+
 /**
- * The apps `ecopages build` and `ecopages preview` prepared for their graph's `createApp`, by real graph directory.
+ * The apps `ecopages build`, `ecopages preview` and `ecopages dev` prepared for their graph's `createApp`, by real
+ * graph directory.
  *
  * @remarks
  * Module state of core, which the build and the graph share: core is one package in the process, since the graph
  * keeps it external and refuses to bundle a copy (`createOneCorePlugin`).
  */
-const preparedApps = new Map<string, EcoPagesAppConfig>();
+const preparedApps = new Map<string, PreparedServerGraphApp>();
 
 function graphKey(dir: string): string {
 	return fileSystem.exists(dir) ? fileSystem.realpath(dir) : path.resolve(dir);
 }
 
 /**
- * Hands the app `ecopages build` prepared for the graph in `dir` to the graph's own `createApp`, which then loads no
- * config and sets no Processor up a second time.
+ * Hands the app the CLI prepared for the graph in `dir` to the graph's own `createApp`, which then loads no config
+ * and sets no Processor up a second time, with the `host` that brings it the build or dev.
  */
-export function registerPreparedServerGraphApp(dir: string, appConfig: EcoPagesAppConfig): void {
-	const key = graphKey(dir);
-	preparedApps.set(key, appConfig);
+export function registerPreparedServerGraphApp(dir: string, appConfig: EcoPagesAppConfig, host: AppHost): void {
+	preparedApps.set(graphKey(dir), { appConfig, host });
 }
 
 /** The app prepared for the graph in `dir`, or `undefined` when none was. */
-export function peekPreparedServerGraphApp(dir: string): EcoPagesAppConfig | undefined {
+export function peekPreparedServerGraphApp(dir: string): PreparedServerGraphApp | undefined {
 	return preparedApps.get(graphKey(dir));
 }
 
 /** Takes the app prepared for the graph in `dir`, so a later `createApp` in the same graph loads its own. */
-export function takePreparedServerGraphApp(dir: string): EcoPagesAppConfig | undefined {
-	const appConfig = peekPreparedServerGraphApp(dir);
+export function takePreparedServerGraphApp(dir: string): PreparedServerGraphApp | undefined {
+	const prepared = peekPreparedServerGraphApp(dir);
 	preparedApps.delete(graphKey(dir));
-	return appConfig;
+	return prepared;
 }
 
 /** The output folders an app builds into, relative to its `rootDir`. */

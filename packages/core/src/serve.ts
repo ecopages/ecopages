@@ -1,10 +1,18 @@
 /**
- * Helpers a production start uses, from modules that load no build or dev code.
+ * What a production start uses: the app a server graph creates, and helpers from modules that load no build or dev
+ * code.
  *
  * @remarks
  * A renderer or a running app imports these from here, not from `@ecopages/core/build`: that barrel loads the
- * bundler and the parsers. `scripts/check-portability.ts` walks this entry and fails when it reaches build or dev code.
+ * bundler and the parsers. The server graph binds `createApp` to {@link createAppFromServerGraph} from here, so the
+ * app reaches build and dev only through the host the CLI hands it. `scripts/check-portability.ts` walks this entry
+ * and fails when it reaches build or dev code.
  */
+export { createAppFromServerGraph } from './adapters/create-app-from-server-graph.ts';
+export type { EcopagesAppOptions } from './adapters/create-app-from-server-graph.ts';
+export { EcopagesApp } from './adapters/node/create-app.ts';
+export type { AppStartInfo, OnAppStartCallback } from './adapters/node/create-app.ts';
+export type { AppHost, BuildHost, DevHost } from './adapters/app-host.ts';
 export type { AssetResolver } from './assets/asset-processing-service/asset-resolver.ts';
 export {
 	loadProductionServerModules,

@@ -5,7 +5,7 @@ import { createRecordingFileSystem, fileSystem, installFileSystem, nodeFs } from
 import { path } from '@ecopages/file-system/path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { isPathInside } from '../utils/path-containment.ts';
-import { createAppFromServerGraph } from './create-app.ts';
+import { createAppFromServerGraph } from './create-app-from-server-graph.ts';
 
 const repoRoot = path.fromFileUrl(new URL('../../../../', import.meta.url));
 const cliPath = path.join(repoRoot, 'packages/ecopages/bin/cli.js');

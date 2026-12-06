@@ -1,45 +1,5 @@
 [
 	{
-		"from": "packages/core/src/adapters/node/create-app.ts",
-		"to": "packages/core/src/dev/development-restart.ts",
-		"issue": "#1351"
-	},
-	{
-		"from": "packages/core/src/adapters/node/create-app.ts",
-		"to": "packages/core/src/dev/runtime-server-started-message.ts",
-		"issue": "#1351"
-	},
-	{
-		"from": "packages/core/src/adapters/node/server-adapter.ts",
-		"to": "packages/core/src/adapters/node/dev-session.ts",
-		"issue": "#1351"
-	},
-	{
-		"from": "packages/core/src/adapters/node/server-adapter.ts",
-		"to": "packages/core/src/static-site-generator/static-site-generator.ts",
-		"issue": "#1351"
-	},
-	{
-		"from": "packages/core/src/adapters/shared/hmr/hmr-html-response.ts",
-		"to": "packages/core/src/hmr/dev-recovery-script.ts",
-		"issue": "#1351"
-	},
-	{
-		"from": "packages/core/src/adapters/shared/http/fs-server-response-matcher.ts",
-		"to": "packages/core/src/hmr/dev-page-refetch.ts",
-		"issue": "#1351"
-	},
-	{
-		"from": "packages/core/src/adapters/shared/runtime/port-manager.ts",
-		"to": "packages/core/src/adapters/shared/runtime/port-manager-default-prompt.ts",
-		"issue": "#1351"
-	},
-	{
-		"from": "packages/core/src/adapters/shared/runtime/server-request-pipeline.ts",
-		"to": "packages/core/src/hmr/dev-client-runtime.ts",
-		"issue": "#1351"
-	},
-	{
 		"from": "packages/core/src/assets/asset-processing-service/processors/script/classic-script-compiler.ts",
 		"to": "rolldown",
 		"issue": "#1351"
@@ -65,11 +25,6 @@
 		"issue": "#1351"
 	},
 	{
-		"from": "packages/core/src/build/copy-server-files.ts",
-		"to": "packages/core/src/build/rolldown/server-graph-plugins.ts",
-		"issue": "#1351"
-	},
-	{
 		"from": "packages/core/src/build/mapped-source-transform.ts",
 		"to": "magic-string",
 		"issue": "#1351"
@@ -77,31 +32,6 @@
 	{
 		"from": "packages/core/src/build/source-maps.ts",
 		"to": "@jridgewell/remapping",
-		"issue": "#1351"
-	},
-	{
-		"from": "packages/core/src/build/standalone/copy-standalone-packages.ts",
-		"to": "rolldown",
-		"issue": "#1351"
-	},
-	{
-		"from": "packages/core/src/build/standalone/plan-standalone-packages.ts",
-		"to": "packages/core/src/build/rolldown/rolldown-module-id.ts",
-		"issue": "#1351"
-	},
-	{
-		"from": "packages/core/src/build/standalone/plan-standalone-packages.ts",
-		"to": "rolldown",
-		"issue": "#1351"
-	},
-	{
-		"from": "packages/core/src/build/standalone/write-standalone-server.ts",
-		"to": "magic-string",
-		"issue": "#1351"
-	},
-	{
-		"from": "packages/core/src/build/standalone/write-standalone-server.ts",
-		"to": "packages/core/src/build/rolldown/resolve-conditions.ts",
 		"issue": "#1351"
 	},
 	{
@@ -150,11 +80,6 @@
 		"issue": "#1351"
 	},
 	{
-		"from": "packages/core/src/client.ts",
-		"to": "packages/core/src/hmr/dev-page-refetch.ts",
-		"issue": "#1351"
-	},
-	{
 		"from": "packages/core/src/config/config-module-files.ts",
 		"to": "packages/core/src/build/rolldown/rolldown-module-id.ts",
 		"issue": "#1351"
@@ -197,11 +122,6 @@
 	{
 		"from": "packages/core/src/plugins/tsconfig-import-resolver.ts",
 		"to": "oxc-resolver",
-		"issue": "#1351"
-	},
-	{
-		"from": "packages/core/src/route-renderer/orchestration/route-pipeline/route-html-finalization.service.ts",
-		"to": "packages/core/src/dev-toolbar/dev-toolbar-manifest.ts",
 		"issue": "#1351"
 	},
 	{

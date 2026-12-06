@@ -9,6 +9,7 @@ import { appLogger } from '../global/app-logger.ts';
 import { loadEcoPagesConfig } from '../config/load-eco-config.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { copyFixtureApp } from '../../__fixtures__/app/copy-fixture-app.ts';
+import { createBuildHost } from '../adapters/shared/runtime/server-static-builder.ts';
 
 const CLI_ARGS = { preview: false, build: false, start: false, dev: false, serveOnly: false, keepGoing: false };
 const SERVER_OPTIONS = { hostname: '127.0.0.1', port: 0 };
@@ -161,6 +162,7 @@ describe('ecopages start from a complete production build', () => {
 			appConfig,
 			serverOptions: SERVER_OPTIONS,
 			cliArgs: { ...CLI_ARGS, build: true },
+			host: createBuildHost(),
 		});
 		try {
 			await buildApp.start();

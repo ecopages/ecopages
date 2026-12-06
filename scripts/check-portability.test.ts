@@ -428,9 +428,24 @@ describe('serve closure of the repository', () => {
 		expect(
 			await findServeClosureCrossings([
 				'@ecopages/core',
-				'@ecopages/core/serve',
+				'packages/core/src/build/server/server-modules-manifest.ts',
+				'packages/core/src/env.ts',
+				'packages/core/src/plugins/find-integration-for-file.ts',
+				'packages/core/src/utils/content-hash.ts',
+				'packages/core/src/utils/source-key.ts',
 				'@ecopages/core/view-reference',
 			]),
+		).toEqual([]);
+	});
+
+	test('the app a server graph creates loads no dev session, watcher, dev toolbar or static site generator', async () => {
+		const crossings = await findServeClosureCrossings(['@ecopages/core/serve']);
+		expect(
+			crossings.filter((chain) =>
+				/ -> packages\/core\/src\/(?:dev|watchers|static-site-generator|dev-toolbar|hmr)\/|dev-session\.ts$| -> @clack\/prompts$/u.test(
+					chain,
+				),
+			),
 		).toEqual([]);
 	});
 

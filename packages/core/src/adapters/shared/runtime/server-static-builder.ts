@@ -21,7 +21,9 @@ import type { AppRuntime } from '../../../config/assembly/app-runtime.ts';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import type { ErrorPageLoaders, StaticRoute } from '../../../types/contracts.ts';
 import type { RouteRegistry } from '../../../router/server/route-registry.ts';
-import type { StaticSiteGenerator } from '../../../static-site-generator/static-site-generator.ts';
+import { StaticSiteGenerator } from '../../../static-site-generator/static-site-generator.ts';
+import type { AppHost } from '../../app-host.ts';
+import { createClackDefaultPrompt } from './port-manager-default-prompt.ts';
 import type { StaticGenerationRendererResolver } from '../../../route-renderer/route-renderer.ts';
 import { pageNeedsServer } from '../../../eco/page-data-hooks.ts';
 import { copyRuntimePublicDirIfChanged } from './copy-runtime-public-dir.ts';
@@ -134,6 +136,20 @@ export interface ServerStaticBuilderLogger {
 	error(message: string): unknown;
 }
 
+/** The host of `ecopages build` and `ecopages preview`, and of a source-mode `createApp()`: the static export and the port prompt of a preview. */
+export function createBuildHost(): AppHost {
+	return {
+		build: {
+			createStaticBuilder: (params) =>
+				new ServerStaticBuilder({
+					...params,
+					staticSiteGenerator: new StaticSiteGenerator({ appConfig: params.appConfig }),
+				}),
+		},
+		promptForPort: createClackDefaultPrompt(),
+	};
+}
+
 /**
  * Handles static site generation.
  */
@@ -141,7 +157,7 @@ export class ServerStaticBuilder {
 	private readonly appConfig: EcoPagesAppConfig;
 	private readonly runtime: AppRuntime;
 	private readonly staticSiteGenerator: StaticSiteGenerator;
-	private serveOptions: ServeOptions;
+	private readonly serveOptions: ServeOptions;
 	private readonly needsServerBundle: boolean;
 	private readonly logger: ServerStaticBuilderLogger;
 	private readonly entryFile: string;
@@ -164,11 +180,6 @@ export class ServerStaticBuilder {
 		this.needsServerBundle = needsServerBundle ?? false;
 		this.logger = logger ?? appLogger;
 		this.entryFile = resolveEntryFile({ entryFile });
-	}
-
-	/** Keeps build-time URLs aligned with the server's actual listening port. */
-	setRuntimeBinding(input: { port: number; runtimeOrigin: string }): void {
-		this.serveOptions = { ...this.serveOptions, port: input.port };
 	}
 
 	/**

@@ -10,6 +10,7 @@ import { NodeHttpRequestBridge } from './http-request-bridge.ts';
 import { NodeRuntimeHost } from './runtime-host.ts';
 import { NodeServerAdapter } from './server-adapter.ts';
 import { IntegrationRenderer } from '../../route-renderer/orchestration/integration-renderer.ts';
+import { createDevHost } from '../../dev.ts';
 
 const tempRoots: string[] = [];
 
@@ -79,6 +80,7 @@ it('builds the vendor graph from the browser graph scan before the first respons
 		runtimeHost: new NodeRuntimeHost(new NodeHttpRequestBridge()),
 		serveOptions: {},
 		options: { watch: true },
+		host: createDevHost(),
 	});
 	const loadPageModule = vi.spyOn(IntegrationRenderer.prototype, 'loadPageModule');
 	try {

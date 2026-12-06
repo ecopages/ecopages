@@ -2,6 +2,8 @@ import { stripModuleUrlQuery } from '../../../hmr/hmr-asset-paths.ts';
 import { path } from '@ecopages/file-system/path';
 import { injectDevClientRuntimes, StaleDocumentError, type DevRuntimes } from '../../../hmr/dev-client-runtime.ts';
 import { isDevToolbarEnabled } from '../../../dev-toolbar/dev-toolbar-config.ts';
+import { buildDevToolbarManifestContribution } from '../../../dev-toolbar/dev-toolbar-manifest.ts';
+import { serveDevDocument } from './hmr-html-response.ts';
 import { resolveConfiguredDevToolbarClient } from '../../../dev-toolbar/dev-toolbar-package.ts';
 import { isRegisteredDevTransformEntrypoint } from '../../../hmr/hmr-entrypoint-output.ts';
 import { VendorGraphUnsettledError } from '../../../dev/transform-server/dev-transform-vendor-registry.ts';
@@ -27,6 +29,8 @@ import {
 import { appLogger } from '../../../global/app-logger.ts';
 import type {
 	ClientBridgeEvent,
+	DevToolbarContribution,
+	DevToolbarRouteInput,
 	HmrFileChangeOptions,
 	RegisteredScriptEntrypointChangeHandler,
 	ResolvedHmrEntrypoint,
@@ -339,6 +343,14 @@ export class HmrManager implements IHmrManager {
 			appLogger.error('[DevToolbar] The Dev Toolbar is off:', failure);
 		}
 		return undefined;
+	}
+
+	public getDevToolbarContribution(input: DevToolbarRouteInput): DevToolbarContribution | undefined {
+		return buildDevToolbarManifestContribution(this.appConfig, { watch: this.enabled }, input);
+	}
+
+	public serveDevDocument(request: Request, response: Response): Promise<Response> {
+		return serveDevDocument(request, response, (document) => this.injectDevClientRuntimes(document));
 	}
 
 	/**

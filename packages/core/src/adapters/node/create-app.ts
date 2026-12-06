@@ -26,11 +26,9 @@ import {
 	formatRuntimeServerStartedMessage,
 	type EcopagesRuntimeLabel,
 	resolveProcessRuntimeLabel,
-} from '../../dev/runtime-server-started-message.ts';
+} from './runtime-server-started-message.ts';
 import type { ReturnParseCliArgs } from '../../utils/parse-cli-args.ts';
 import { startupTrace } from '../../diagnostics/startup-trace.ts';
-import { ECOPAGES_DEV_RESTART_EXIT_CODE, ECOPAGES_DEV_RESTART_REASON_ENV } from '../../dev/development-restart.ts';
-import { getEcopagesEnv } from '../../env.ts';
 import { resolveRuntimeBinding } from '../shared/runtime/runtime-app-bootstrap.ts';
 import { bindRuntimeServer } from '../shared/runtime/bind-runtime-server.ts';
 import { NodeHttpRequestBridge } from './http-request-bridge.ts';
@@ -40,6 +38,7 @@ import { resolveAppStartRoutes } from '../../utils/ecopages-route-info.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { resolveStaticView, type StaticViewInput } from '../../build/server/resolve-static-view.ts';
 import { invariant } from '../../utils/invariant.ts';
+import type { AppHost, DevHost } from '../app-host.ts';
 
 export interface AppStartInfo {
 	origin: string;
@@ -61,6 +60,8 @@ export type EcopagesAppRuntimeOptions = {
 	serverOptions?: Record<string, unknown>;
 	cliArgs: ReturnParseCliArgs;
 	serverBundleDir?: string;
+	/** The build and dev capabilities the CLI hands the app ({@link AppHost}); a production start has none. */
+	host?: AppHost;
 };
 
 /**
@@ -119,6 +120,7 @@ export class EcopagesApp implements AsyncDisposable {
 	private readonly serverOptions: Record<string, unknown>;
 	private readonly cliArgs: ReturnParseCliArgs;
 	private readonly requireCompleteDist: boolean;
+	private readonly host: AppHost | undefined;
 	private readonly apiHandlers: ApiHandler<string, Request, unknown>[] = [];
 	private readonly staticRoutes: StaticRoute[] = [];
 	private errorPageLoaders: ErrorPageLoaders = {};
@@ -150,6 +152,7 @@ export class EcopagesApp implements AsyncDisposable {
 		this.appConfig = options.appConfig;
 		this.serverOptions = options.serverOptions || {};
 		this.cliArgs = options.cliArgs;
+		this.host = options.host;
 		this.requireCompleteDist = this.cliArgs.start && options.serverBundleDir !== undefined;
 		this.runtimeHost = dependencies.runtimeHost;
 		this.createServerAdapter =
@@ -477,7 +480,14 @@ export class EcopagesApp implements AsyncDisposable {
 		const runtime = requireAppRuntime(this.appConfig);
 		runtime.origin = binding.runtimeOrigin;
 		const graph = runtime.devServerGraph;
-		graph?.setRestartHandler((reason) => void this.restartDevelopmentServer(reason));
+		if (graph) {
+			const dev = this.host?.dev;
+			invariant(
+				dev !== undefined,
+				'The dev server graph runs under ecopages dev, which hands the app its dev host.',
+			);
+			graph.setRestartHandler((reason) => void this.restartDevelopmentServer(dev, reason));
+		}
 
 		const serverAdapter = await this.createServerAdapter({
 			runtime,
@@ -493,6 +503,7 @@ export class EcopagesApp implements AsyncDisposable {
 			runtimeAssetSetup: this.resolveRuntimeAssetSetup(),
 			requireCompleteDist: this.requireCompleteDist,
 			allowPortFallback: binding.allowPortFallback,
+			host: this.host,
 			onDevelopmentRestart: graph && (async (changedFile) => graph.requestRestart(`${changedFile} changed`)),
 		});
 		try {
@@ -614,6 +625,7 @@ export class EcopagesApp implements AsyncDisposable {
 			},
 			allowPortFallback: session.allowPortFallback,
 			usePortManager: this.cliArgs.dev,
+			prompt: this.host?.promptForPort,
 		});
 		session.server = bindingResult.server;
 		if (!this.isActive(session)) return;
@@ -656,11 +668,8 @@ export class EcopagesApp implements AsyncDisposable {
 
 		startupTrace.markServerListening();
 
-		const restartReason = getEcopagesEnv(ECOPAGES_DEV_RESTART_REASON_ENV);
-		if (restartReason) {
-			appLogger.info(`Development server restarted (${restartReason}).`);
-			delete process.env[ECOPAGES_DEV_RESTART_REASON_ENV];
-		}
+		const restartReason = this.host?.dev?.takeRestartReason();
+		if (restartReason) appLogger.info(`Development server restarted (${restartReason}).`);
 
 		if (!this.onAppStartCallback) {
 			this.logServerStarted(normalizedOrigin);
@@ -785,14 +794,14 @@ export class EcopagesApp implements AsyncDisposable {
 	 * It runs as the graph's restart handler only. The Project Watcher asks the graph for the restart, as an import of a
 	 * stale module of `app.ts`'s graph does, so a change both report, or one save reported twice, restarts once.
 	 */
-	private async restartDevelopmentServer(reason: string): Promise<void> {
+	private async restartDevelopmentServer(dev: DevHost, reason: string): Promise<void> {
 		appLogger.info(`Restarting the development server (${reason})...`);
 		try {
 			await this.stopSession({ drainResponsesForMs: DEV_RESTART_RESPONSE_DRAIN_MS });
 		} catch (error) {
 			appLogger.error(`Failed to stop the development server before restart: ${formatRestartStopFailure(error)}`);
 		}
-		process.exit(ECOPAGES_DEV_RESTART_EXIT_CODE);
+		dev.exitForRestart();
 	}
 }
 

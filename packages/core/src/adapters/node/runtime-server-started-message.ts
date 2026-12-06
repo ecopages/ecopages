@@ -1,4 +1,4 @@
-import { getProcessRuntime } from '../utils/runtime.ts';
+import { getProcessRuntime } from '../../utils/runtime.ts';
 
 export type EcopagesRuntimeLabel = 'Bun' | 'Node';
 

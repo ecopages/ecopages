@@ -130,7 +130,7 @@ export async function loadEcoPagesConfigFromServerGraph(
 ): Promise<EcoPagesAppConfig> {
 	const ownGraph = serverGraphAt(location);
 	const cwd = resolveLoaderCwd(options.cwd);
-	const prepared = peekPreparedServerGraphApp(ownGraph.dir);
+	const prepared = peekPreparedServerGraphApp(ownGraph.dir)?.appConfig;
 	if (prepared) {
 		if (options.directories) {
 			assertServerGraphDirectories(

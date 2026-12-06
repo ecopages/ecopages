@@ -16,7 +16,7 @@ import { HttpError } from '../../../errors/http-error.ts';
 import { appLogger } from '../../../global/app-logger.ts';
 import { FileSystemServerResponseFactory } from './fs-server-response-factory.ts';
 import { FileSystemResponseMatcher } from './fs-server-response-matcher.ts';
-import { DEV_PAGE_REFETCH_HEADER } from '../../../hmr/dev-page-refetch.ts';
+import { DEV_PAGE_REFETCH_HEADER } from './dev-html.ts';
 import { attachDevServerGraph } from '../../../build/server/dev-server-graph.test-helpers.ts';
 
 const appDir = copyFixtureApp();

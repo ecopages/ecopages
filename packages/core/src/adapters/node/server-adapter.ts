@@ -1,7 +1,7 @@
 import { type Server as NodeHttpServer } from 'node:http';
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
-import { setupAppRuntimeIntegrations, setupAppRuntimePlugins } from '../../build/build-adapter.ts';
+import { setupAppRuntimeIntegrations, setupAppRuntimePlugins } from '../../build/app-build-manifest-runtime.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type { TrustProxy } from '../../config/user-config-types.ts';
@@ -14,9 +14,8 @@ import type {
 } from '../../types/contracts.ts';
 import { attachNodeHttpWebSocketUpgrades } from '../shared/ws/node-http-websocket-upgrades.ts';
 
-import { StaticSiteGenerator } from '../../static-site-generator/static-site-generator.ts';
 import { ServerRequestPipeline, type ServerRequestContext } from '../shared/runtime/server-request-pipeline.ts';
-import { ServerStaticBuilder } from '../shared/runtime/server-static-builder.ts';
+import type { ServerStaticBuilder } from '../shared/runtime/server-static-builder.ts';
 import { DEFAULT_ECOPAGES_HOSTNAME, DEFAULT_ECOPAGES_PORT } from '../../constants.ts';
 import { disposeDevResources, prepareRuntimePublicDir } from '../shared/runtime/runtime-server-lifecycle.ts';
 import { resolveServeRuntimeOrigin } from '../shared/runtime/runtime-app-bootstrap.ts';
@@ -27,7 +26,8 @@ import { compileApiRoutes, type ApiRoutes } from '../shared/http/api-request-pip
 import { serveDistFile } from '../shared/http/dist-file-handler.ts';
 import { applyResponseHeaders } from '../shared/http/response-headers.ts';
 import type { AppRuntime } from '../../config/assembly/app-runtime.ts';
-import { DevSession } from './dev-session.ts';
+import type { DevSession } from './dev-session.ts';
+import type { AppHost } from '../app-host.ts';
 import { restoreProductionBrowserBuild } from '../shared/runtime/restore-production-browser-build.ts';
 import { assertProductionDistComplete } from '../../build/production-dist-complete.ts';
 import { requireProductionServerModules } from '../../build/server/server-modules-manifest.ts';
@@ -73,6 +73,8 @@ export interface NodeServerAdapterParams {
 	requireCompleteDist?: boolean;
 	allowPortFallback?: boolean;
 	onDevelopmentRestart?: (changedFile: string) => Promise<void>;
+	/** The build and dev capabilities the CLI hands the app; a production start has none and only serves. */
+	host?: AppHost;
 }
 
 type ServerAdapterPhase = 'idle' | 'starting' | 'ready' | 'stopping' | 'stopped';
@@ -115,8 +117,8 @@ export class NodeServerAdapter {
 	private staticRoutes: StaticRoute[];
 	private errorPageLoaders: ErrorPageLoaders;
 	private errorHandler?: ErrorHandler;
-	private staticSiteGenerator!: StaticSiteGenerator;
-	private staticBuilder!: ServerStaticBuilder;
+	private readonly host: AppHost | undefined;
+	private staticBuilder: ServerStaticBuilder | undefined;
 	private devSession: DevSession | undefined;
 	private readonly runtimeAssetSetup: 'start' | 'export' | 'none';
 	private readonly requireCompleteDist: boolean;
@@ -174,6 +176,7 @@ export class NodeServerAdapter {
 		this.errorPageLoaders = options.errorPageLoaders ?? {};
 		this.errorHandler = options.errorHandler;
 		this.runtimeHost = options.runtimeHost;
+		this.host = options.host;
 		this.websocketHandlers = options.websocketHandlers ?? new Map();
 	}
 
@@ -234,16 +237,8 @@ export class NodeServerAdapter {
 		if (this.runtimeAssetSetup === 'start' && !fromCompleteDist) {
 			prepareRuntimePublicDir(this.appConfig);
 		}
-		this.staticSiteGenerator = new StaticSiteGenerator({ appConfig: this.appConfig });
-		this.staticBuilder = new ServerStaticBuilder({
-			appConfig: this.appConfig,
-			runtime: this.runtime,
-			staticSiteGenerator: this.staticSiteGenerator,
-			serveOptions: this.serveOptions,
-			needsServerBundle: this.apiHandlers.length > 0 || this.websocketHandlers.size > 0,
-		});
 		if (this.runtimeAssetSetup === 'export') {
-			await this.staticBuilder.prepareExport();
+			await this.requireStaticBuilder().prepareExport();
 		} else if (this.runtimeAssetSetup === 'start') {
 			if (fromCompleteDist) {
 				assertProductionDistComplete(this.appConfig.rootDir, this.appConfig.distDir);
@@ -262,6 +257,28 @@ export class NodeServerAdapter {
 		});
 	}
 
+	/**
+	 * The static export of `ecopages build` and `ecopages preview`, from the build host.
+	 *
+	 * @throws When the app has no build host, as at a production start.
+	 */
+	private requireStaticBuilder(): ServerStaticBuilder {
+		if (this.staticBuilder) return this.staticBuilder;
+		const build = this.host?.build;
+		if (!build) {
+			throw new Error(
+				'Building or previewing an app runs through ecopages build or ecopages preview, which hand it the static export. A production start only serves.',
+			);
+		}
+		this.staticBuilder = build.createStaticBuilder({
+			appConfig: this.appConfig,
+			runtime: this.runtime,
+			serveOptions: this.serveOptions,
+			needsServerBundle: this.apiHandlers.length > 0 || this.websocketHandlers.size > 0,
+		});
+		return this.staticBuilder;
+	}
+
 	public getServerOptions(): NodeServeAdapterServerOptions & { hostPolicy: HostPolicy } {
 		return {
 			...this.serveOptions,
@@ -273,7 +290,6 @@ export class NodeServerAdapter {
 	public applyBoundPort(input: { port: number; runtimeOrigin: string }): void {
 		this.runtime.origin = input.runtimeOrigin;
 		this.serveOptions = { ...this.serveOptions, port: input.port };
-		this.staticBuilder?.setRuntimeBinding(input);
 	}
 
 	public async listStaticGenerationRoutes(input: { runtimeOrigin: string }) {
@@ -289,7 +305,7 @@ export class NodeServerAdapter {
 
 		const baseUrl = resolveServeRuntimeOrigin(this.serveOptions);
 		const { router, routeRendererFactory, importServerModule } = this.requestPipeline.getStaticBuildContext();
-		await this.staticBuilder.build(
+		await this.requireStaticBuilder().build(
 			{ baseUrl, force: options?.force, keepGoing: options?.keepGoing, preview: options?.preview },
 			{
 				router,
@@ -350,6 +366,7 @@ export class NodeServerAdapter {
 				},
 				allowPortFallback: this.allowPortFallback,
 				usePortManager: true,
+				prompt: this.host?.promptForPort,
 			});
 			this.previewServer = binding.server;
 			if (this.phase === 'stopping' || this.phase === 'stopped') {
@@ -508,7 +525,9 @@ export class NodeServerAdapter {
 
 		try {
 			if (this.options?.watch) {
-				this.devSession = new DevSession({
+				const dev = this.host?.dev;
+				if (!dev) throw new Error('Watch mode runs through ecopages dev, which hands the app its dev session.');
+				this.devSession = dev.createSession({
 					appConfig: this.appConfig,
 					runtime: this.runtime,
 					server,

@@ -6,6 +6,7 @@ import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { NodeHttpRequestBridge } from './http-request-bridge.ts';
 import { NodeRuntimeHost } from './runtime-host.ts';
 import { NodeServerAdapter } from './server-adapter.ts';
+import { createBuildHost } from '../shared/runtime/server-static-builder.ts';
 
 it('emits listed Markdown Endpoint paths and negotiates them from production output', async () => {
 	vi.stubEnv('NODE_ENV', 'production');
@@ -31,6 +32,7 @@ it('emits listed Markdown Endpoint paths and negotiates them from production out
 			runtimeHost: new NodeRuntimeHost(new NodeHttpRequestBridge()),
 			runtimeAssetSetup: 'export',
 			serveOptions: {},
+			host: createBuildHost(),
 		});
 		try {
 			await adapter.buildStatic();

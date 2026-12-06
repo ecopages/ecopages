@@ -1,33 +1,8 @@
 import { buildDefaultErrorHtml } from '../../../route-renderer/error-pages/default-error-pages.ts';
 import { DEV_RECOVERY_SCRIPT_URL, DEV_STALE_DOCUMENT_META } from '../../../hmr/dev-recovery-script.ts';
+import { StaleDocumentError } from '../../../hmr/dev-client-runtime.ts';
 import { formatErrorChain } from '../../../utils/format-error-chain.ts';
-
-/**
- * Returns whether a response is HTML and therefore eligible for development client
- * runtime injection.
- */
-export function isHtmlResponse(response: Response): boolean {
-	const contentType = response.headers.get('Content-Type');
-	return contentType !== null && contentType.startsWith('text/html');
-}
-
-/**
- * Stops the browser from caching a development HTML response.
- *
- * @remarks
- * The page cache revalidates static HTML with an ETag. Development HTML is
- * sent with `no-store` so the browser loads the new document after an edit,
- * such as a changed stylesheet link from a discovered dependency.
- */
-export function withUncachedDevHtml(response: Response): Response {
-	const headers = new Headers(response.headers);
-	headers.set('Cache-Control', 'no-store, must-revalidate');
-	return new Response(response.body, {
-		status: response.status,
-		statusText: response.statusText,
-		headers,
-	});
-}
+import { withUncachedDevHtml } from '../http/dev-html.ts';
 
 /**
  * The `500` error document that answers an HTML request while the dev client runtimes cannot be built.
@@ -76,4 +51,29 @@ export function createStaleDocumentResponse(error: Error, options: { recover: bo
 			headers: { 'Content-Type': 'text/html; charset=utf-8' },
 		}),
 	);
+}
+
+/**
+ * Makes an HTML response an uncached dev document with `injectDevClientRuntimes`, or answers it with an error
+ * document.
+ *
+ * @remarks
+ * A response that crosses a rebuild of the vendor graph is refused, not made again: the request ran once, with its
+ * middleware and its handler, and running it again to reach a consistent document could repeat their effects. A
+ * {@link StaleDocumentError} is answered with the document that reloads the page once the graph has settled, or,
+ * for a method that is not `GET` or `HEAD`, with one that asks for the reload, since reloading can send the request
+ * again; a failed build of the dev client runtimes with the document that names its cause.
+ */
+export async function serveDevDocument(
+	request: Request,
+	response: Response,
+	injectDevClientRuntimes: (response: Response) => Promise<Response>,
+): Promise<Response> {
+	try {
+		return await injectDevClientRuntimes(withUncachedDevHtml(response));
+	} catch (error) {
+		return error instanceof StaleDocumentError
+			? createStaleDocumentResponse(error, { recover: request.method === 'GET' || request.method === 'HEAD' })
+			: createDevClientFailureResponse(error);
+	}
 }

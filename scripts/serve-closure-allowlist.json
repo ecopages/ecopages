@@ -90,6 +90,26 @@
 		"issue": "#1351"
 	},
 	{
+		"from": "packages/core/src/build/standalone/copy-standalone-packages.ts",
+		"to": "rolldown",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/build/standalone/plan-standalone-packages.ts",
+		"to": "packages/core/src/build/rolldown/rolldown-module-id.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/build/standalone/plan-standalone-packages.ts",
+		"to": "rolldown",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/build/standalone/write-standalone-server.ts",
+		"to": "packages/core/src/build/rolldown/resolve-conditions.ts",
+		"issue": "#1351"
+	},
+	{
 		"from": "packages/core/src/cache/module-parse-cache.ts",
 		"to": "oxc-parser",
 		"issue": "#1351"

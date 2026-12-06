@@ -2,6 +2,7 @@ import path from 'node:path';
 import { expect, test } from '../../../e2e/app-fixture.ts';
 import { findAbsolutePathsInBuildOutput, listServedPagePathnames } from '../../../e2e/utils/moved-build.ts';
 import { checkClientAssetReachability } from '../../../e2e/utils/client-asset-reachability.ts';
+import { waitForReactHydration } from '../../../e2e/utils/react-hydration.ts';
 import { assertAllCountersInteractivity } from './counters';
 import { integrationMatrixHostPages } from '../src/data/integration-matrix';
 
@@ -56,19 +57,19 @@ test.describe('A kitchen-sink build moved to another folder under `ecopages star
 
 	test('hydrates a React view of a linked package that app.ts renders', async ({ page }) => {
 		await page.goto('/explicit/package-react-view');
-		await page.waitForFunction(() => !!window.__ECO_PAGES__?.react?.pageRoot);
-
 		const root = page.getByTestId('page-package-react-view');
-		await root.locator('[data-package-react-inc]').click();
+		const increment = root.locator('[data-package-react-inc]');
+		await waitForReactHydration(increment);
+		await increment.click();
 		await expect(root.locator('[data-package-react-value]')).toHaveText('1');
 	});
 
 	test('hydrates a React view of a package installed in node_modules that app.ts renders', async ({ page }) => {
 		await page.goto('/explicit/installed-react-view');
-		await page.waitForFunction(() => !!window.__ECO_PAGES__?.react?.pageRoot);
-
 		const root = page.getByTestId('page-installed-react-view');
-		await root.locator('[data-installed-react-inc]').click();
+		const increment = root.locator('[data-installed-react-inc]');
+		await waitForReactHydration(increment);
+		await increment.click();
 		await expect(root.locator('[data-installed-react-value]')).toHaveText('1');
 	});
 

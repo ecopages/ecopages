@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { waitForReactHydration } from '../../../e2e/utils/react-hydration';
 import { gotoPath, trackRuntimeErrors } from './test-support';
 
 test('renders and hydrates a React view of a linked package that app.ts renders @content', async ({ page }) => {
@@ -8,8 +9,9 @@ test('renders and hydrates a React view of a linked package that app.ts renders 
 
 	const root = page.getByTestId('page-package-react-view');
 	await expect(root).toBeVisible();
-	await page.waitForFunction(() => !!window.__ECO_PAGES__?.react?.pageRoot);
-	await root.locator('[data-package-react-inc]').click();
+	const increment = root.locator('[data-package-react-inc]');
+	await waitForReactHydration(increment);
+	await increment.click();
 	await expect(root.locator('[data-package-react-value]')).toHaveText('1');
 
 	runtime.assertClean();
@@ -24,8 +26,9 @@ test('renders and hydrates a React view of a package installed in node_modules t
 
 	const root = page.getByTestId('page-installed-react-view');
 	await expect(root).toBeVisible();
-	await page.waitForFunction(() => !!window.__ECO_PAGES__?.react?.pageRoot);
-	await root.locator('[data-installed-react-inc]').click();
+	const increment = root.locator('[data-installed-react-inc]');
+	await waitForReactHydration(increment);
+	await increment.click();
 	await expect(root.locator('[data-installed-react-value]')).toHaveText('1');
 
 	runtime.assertClean();

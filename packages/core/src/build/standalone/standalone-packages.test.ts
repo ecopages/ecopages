@@ -387,9 +387,9 @@ function placement(dir: string, name: string, version: string, at: string, works
 	return { name, version, dir, workspace, path: at };
 }
 
-/** Every entry below `dir`, relative to it with `/` separators on every platform. */
+/** Every entry below `dir`, relative to it. */
 function entries(dir: string): string[] {
-	return readdirSync(dir, { recursive: true, encoding: 'utf8' }).map((entry) => entry.replaceAll('\\', '/'));
+	return readdirSync(dir, { recursive: true, encoding: 'utf8' }).map(path.fromNative);
 }
 
 /** Every link below `dir`, relative to it. */

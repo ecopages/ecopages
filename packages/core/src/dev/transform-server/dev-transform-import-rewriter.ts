@@ -7,7 +7,13 @@ import {
 	projectModuleCandidates,
 	resolveProjectModule,
 } from '../../plugins/tsconfig-import-resolver.ts';
-import { withGraphVersion } from '../../hmr/hmr-asset-paths.ts';
+import { DEV_RECOVER_EVENT } from '../../hmr/dev-recovery-events.ts';
+import {
+	DEV_TRANSFORM_URL_PREFIX,
+	GRAPH_VERSION_PARAM,
+	VENDOR_URL_PREFIX,
+	withGraphVersion,
+} from '../../hmr/hmr-asset-paths.ts';
 import type { ModuleVersionUse } from '../../types/dev-transform-types.ts';
 import { resolveDevTransformModuleUrl } from './dev-transform-url.ts';
 import type { DevModuleAccess } from './dev-module-access.ts';
@@ -125,6 +131,84 @@ export function collectImportSites(program: unknown): readonly ImportSite[] {
 	return sites;
 }
 
+/** A dynamic `import()` whose URL is computed at run time: the call and its URL argument. */
+type ComputedImport = { start: number; end: number; source: { start: number; end: number } };
+
+function hasBounds(node: Record<string, unknown>): node is Record<string, unknown> & { start: number; end: number } {
+	return typeof node.start === 'number' && typeof node.end === 'number';
+}
+
+/** The dynamic `import()` calls of a parsed module whose URL is not a string literal, nested ones included. */
+function collectComputedImports(program: unknown): ComputedImport[] {
+	const imports: ComputedImport[] = [];
+	const walk = (node: unknown): void => {
+		if (!isRecord(node)) return;
+		const source = node.source;
+		if (node.type === 'ImportExpression' && isRecord(source) && hasBounds(node) && hasBounds(source)) {
+			if (!readStringLiteral(source)) {
+				imports.push({ start: node.start, end: node.end, source: { start: source.start, end: source.end } });
+			}
+		}
+		for (const value of Object.values(node)) {
+			if (Array.isArray(value)) value.forEach(walk);
+			else walk(value);
+		}
+	};
+	walk(program);
+	return imports;
+}
+
+const VERSIONED_IMPORT = '__eco_versioned_import';
+
+/**
+ * The function a served module loads each `import()` whose URL it computes through, appended to the module.
+ *
+ * @remarks
+ * It works as Vite's `__vite__injectQuery`: the rewriter cannot stamp a URL the code builds at run time, so the
+ * module stamps it when it imports. A relative, root-relative or absolute same-origin URL of a dev module or vendor
+ * file gets the `g` of the importing module's own URL, `import.meta.url`, in place of any it names, so it loads the
+ * graph of the document that loaded the importer. Any other URL, such as a bare specifier, is loaded as written. A
+ * module version (`v`) is not added: the module behind a computed URL is not known before it is imported.
+ *
+ * A stamped import that fails is asked for again, as `recoverRefusedImport()` does for an import of the HMR client:
+ * a `409` means the server holds another graph, so the page is asked to reload through the recovery script's budget.
+ * The failure still reaches the caller. The loader `load` is a function the importing module passes, so the
+ * `import()` stays in that module and keeps its options.
+ */
+export const VERSIONED_IMPORT_HELPER = `function ${VERSIONED_IMPORT}(base, url, load) {
+	const text = String(url);
+	const target = /^[./]/.test(text) || URL.canParse(text) ? URL.parse(text, base) : null;
+	const graph = new URL(base).searchParams.get(${JSON.stringify(GRAPH_VERSION_PARAM)});
+	const versioned = [${JSON.stringify(`${DEV_TRANSFORM_URL_PREFIX}/`)}, ${JSON.stringify(`${VENDOR_URL_PREFIX}/`)}];
+	if (target === null || graph === null || target.origin !== new URL(base).origin || !versioned.some((prefix) => target.pathname.startsWith(prefix))) return load(text);
+	target.searchParams.delete(${JSON.stringify(GRAPH_VERSION_PARAM)});
+	target.searchParams.append(${JSON.stringify(GRAPH_VERSION_PARAM)}, graph);
+	return load(target.href).catch((error) => {
+		fetch(target, { cache: 'no-store' }).then((response) => {
+			if (response.status === 409) dispatchEvent(new Event(${JSON.stringify(DEV_RECOVER_EVENT)}));
+		}, () => {});
+		throw error;
+	});
+}`;
+
+/**
+ * The edits that load each computed `import()` of `code` through {@link VERSIONED_IMPORT_HELPER}.
+ *
+ * @remarks
+ * `import(url, options)` becomes `helper(import.meta.url, url, (u) => import(u, options))`. The URL expression keeps
+ * its place, so an import site inside it is rewritten as usual and no two edits overlap.
+ */
+function versionComputedImports(code: string, program: unknown): ImportEdit[] {
+	return collectComputedImports(program).flatMap(({ start, end, source }) => [
+		{ start, end: source.start, replacement: `${VERSIONED_IMPORT}(import.meta.url, ` },
+		{
+			start: source.end,
+			end,
+			replacement: `, (__eco_url) => import(__eco_url${code.slice(source.end, end - 1)}))`,
+		},
+	]);
+}
+
 type ResolvedSpecifier = {
 	specifier: string;
 	commonJs: boolean;
@@ -190,6 +274,8 @@ export type BrowserImports = {
 	 * it reaches the importer through the barrel's own version.
 	 */
 	resolutionInputs: readonly string[];
+	/** The edits that load each `import()` whose URL the module computes through {@link VERSIONED_IMPORT_HELPER}. */
+	computedImports: readonly ImportEdit[];
 };
 
 /**
@@ -235,6 +321,7 @@ export function readBrowserImports(code: string, sourcePath: string, projectRoot
 		}
 	}
 	const imports: BrowserImport[] = [];
+	const computedImports = versionComputedImports(code, parseResult.program);
 	for (const site of collectImportSites(parseResult.program)) {
 		if (site.isTypeOnly) continue;
 		const { target, read } = resolveImportTarget(site.specifier, normalizedSource, projectRoot);
@@ -245,7 +332,7 @@ export function readBrowserImports(code: string, sourcePath: string, projectRoot
 			);
 		}
 	}
-	return { imports, workers, unbundledWorkers, resolutionInputs };
+	return { imports, workers, unbundledWorkers, resolutionInputs, computedImports };
 }
 
 /**
@@ -331,7 +418,7 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 }> {
 	const normalizedSource = path.resolve(options.sourcePath);
 	const dependencies = new Set<string>();
-	const { imports, workers, unbundledWorkers } = readBrowserImports(
+	const { imports, workers, unbundledWorkers, computedImports } = readBrowserImports(
 		options.code,
 		normalizedSource,
 		options.projectRoot,
@@ -384,6 +471,7 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 
 		edits.push({ start: site.literal.start, end: site.literal.end, replacement: quotedSpecifier });
 	}
+	edits.push(...computedImports);
 
 	edits.sort((left, right) => right.start - left.start);
 	let code = options.code;
@@ -392,7 +480,7 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 	}
 
 	return {
-		code,
+		code: computedImports.length === 0 ? code : `${code}\n${VERSIONED_IMPORT_HELPER}\n`,
 		dependencies: [...dependencies],
 		moduleVersions,
 	};

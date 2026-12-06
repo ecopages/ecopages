@@ -426,7 +426,11 @@ describe('serve closure of the repository', () => {
 
 	test('a Page that imports @ecopages/core, the serve helpers and view references load no build or dev code', async () => {
 		expect(
-			await findServeClosureCrossings(['@ecopages/core', '@ecopages/core/serve', '@ecopages/core/view-reference']),
+			await findServeClosureCrossings([
+				'@ecopages/core',
+				'@ecopages/core/serve',
+				'@ecopages/core/view-reference',
+			]),
 		).toEqual([]);
 	});
 

@@ -3,11 +3,10 @@ import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it, test, vi } from 'vitest';
 import { fileSystem } from '@ecopages/file-system';
-import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 import { getAssetDependencyKey, getDeclaredDependencyKey } from './asset-dependency-keys.ts';
 import { AssetFactory } from './asset.factory.ts';
 import { APP_BROWSER_CLIENT_BUNDLE_ID } from './app-browser-client-bundle.ts';
-import type { ContentScriptAsset, ContentStylesheetAsset, ScriptAsset } from './assets.types.ts';
+import type { BundleProfile, ContentScriptAsset, ContentStylesheetAsset, ScriptAsset } from './assets.types.ts';
 import { SourceKeys } from '../../utils/source-key.ts';
 
 const temporaryRoots: string[] = [];
@@ -41,6 +40,9 @@ function createContentStylesheet(overrides: Partial<ContentStylesheetAsset> = {}
 }
 
 const ROOT = '/app';
+
+/** The key of `src/components/counter.script.ts` with the React island profile, as every earlier run computed it. */
+const PROFILE_KEY = 'script:file:src/components/counter.script.ts:body:build:16048210260208725929';
 
 function keyOf(dependency: Parameters<typeof getAssetDependencyKey>[0], rootDir = ROOT): string {
 	return getAssetDependencyKey(dependency, new SourceKeys(rootDir));
@@ -121,33 +123,44 @@ describe('getAssetDependencyKey', () => {
 
 	describe("build-wide options are part of a script's identity", () => {
 		const filepath = '/app/src/components/counter.script.ts';
-		const jsxOverride = (cacheKey: string): EcoBuildPlugin => ({
-			name: 'ecopages-foreign-jsx-override',
-			cacheKey,
-			setup: () => {},
-		});
+		const islandProfile: BundleProfile = {
+			integration: 'react',
+			id: 'react-island',
+			input: { entrypoint: 'src/counter.tsx', groupedEntrypoints: ['src/counter.tsx'] },
+		};
 
 		test.each<[string, ScriptBundleOptions, ScriptBundleOptions]>([
 			['define', { define: { DEBUG: 'true' } }, { define: { DEBUG: 'false' } }],
 			['treeshaking', { treeshaking: true }, { treeshaking: false }],
-			['plugin cacheKey', { plugins: [jsxOverride('react')] }, { plugins: [jsxOverride('preact')] }],
 			['splitting', { splitting: true }, { splitting: false }],
 			['excludeAppBuildPlugins', {}, { excludeAppBuildPlugins: ['ecopages-alias-resolver'] }],
+			['bundle profile', {}, { profile: islandProfile }],
+			[
+				'bundle profile integration',
+				{ profile: islandProfile },
+				{ profile: { ...islandProfile, integration: 'preact' } },
+			],
+			['bundle profile id', { profile: islandProfile }, { profile: { ...islandProfile, id: 'react-page' } }],
+			[
+				'bundle profile input',
+				{ profile: islandProfile },
+				{ profile: { ...islandProfile, input: { entrypoint: 'src/other.tsx' } } },
+			],
 		])('two declarations of one file that differ only in %s get different keys', (_name, left, right) => {
 			expect(keyOf(AssetFactory.createFileScript({ filepath, bundleOptions: left }))).not.toBe(
 				keyOf(AssetFactory.createFileScript({ filepath, bundleOptions: right })),
 			);
 		});
 
-		it('changes with the order of plugins, since the first plugin to answer a hook wins', () => {
-			const alias: EcoBuildPlugin = { name: 'alias', setup: () => {} };
-			const override = jsxOverride('react');
-
+		it('keys one bundle profile the same in every run, from its JSON alone', () => {
 			expect(
-				keyOf(AssetFactory.createFileScript({ filepath, bundleOptions: { plugins: [alias, override] } })),
-			).not.toBe(
-				keyOf(AssetFactory.createFileScript({ filepath, bundleOptions: { plugins: [override, alias] } })),
-			);
+				keyOf(
+					AssetFactory.createFileScript({
+						filepath,
+						bundleOptions: { profile: JSON.parse(JSON.stringify(islandProfile)) },
+					}),
+				),
+			).toBe(PROFILE_KEY);
 		});
 
 		it('does not depend on the order of define entries', () => {

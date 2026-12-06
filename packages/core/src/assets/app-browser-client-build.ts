@@ -23,6 +23,7 @@ import type {
 	ScriptAsset,
 } from './asset-processing-service/assets.types.ts';
 import { isBundleableScript } from './asset-processing-service/bundleable-script.ts';
+import { getBundleProfilePlugins } from './bundle-profile-plugins.ts';
 
 /** Source bytes from which another installed package gets its own chunk alongside the Ecopages package chunks. */
 const PACKAGE_CHUNK_MIN_SIZE = 10 * 1024;
@@ -241,7 +242,10 @@ async function executeAppBrowserBuild(
 	}));
 	const entryOptions = buildEntries.map((entry) => entry.dependency?.bundleOptions);
 	const external = [...new Set(entryOptions.flatMap((options) => options?.external ?? []))];
-	const plugins = [...new Set(entryOptions.flatMap((options) => options?.plugins ?? []))];
+	const plugins = getBundleProfilePlugins(
+		appConfig,
+		entryOptions.map((options) => options?.profile),
+	);
 	const browserBundleService = new BrowserBundleService(appConfig);
 	const result = await browserBundleService.bundleGroupedEntries(entriesForBuild, {
 		lane: 'build',

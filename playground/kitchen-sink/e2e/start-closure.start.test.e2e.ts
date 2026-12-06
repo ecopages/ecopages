@@ -1,0 +1,110 @@
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { expect, test } from '@playwright/test';
+import { pickFreePort } from '../../../e2e/app-fixture.ts';
+import { listServedPagePathnames } from '../../../e2e/utils/moved-build.ts';
+import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
+import { kitchenSinkExplicitRoutes } from './test-support.ts';
+
+const repoRoot = path.resolve(import.meta.dirname, '../../..');
+const ecopagesCli = path.join(repoRoot, 'packages/ecopages/bin/cli.js');
+const forbidBuildPackages = path.join(repoRoot, 'e2e/utils/forbid-build-packages.mjs');
+const OUTPUT_TAIL_CHARS = 8_000;
+const READY_TIMEOUT_MS = 60_000;
+
+/**
+ * @remarks
+ * The server does not inherit `NODE_PATH`, which pnpm's bin shims point at the store's hoisted `node_modules`, so a
+ * package resolves only where the app's install puts it.
+ */
+function productionEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+	const { NODE_PATH: _inheritedNodePath, ...inherited } = process.env;
+	return { ...inherited, NODE_ENV: 'production', ...extra };
+}
+
+async function waitForServer(origin: string, child: ChildProcess, readTail: () => string): Promise<void> {
+	const deadline = Date.now() + READY_TIMEOUT_MS;
+	while (Date.now() < deadline) {
+		if (child.exitCode !== null || child.signalCode !== null) {
+			throw new Error(`The start exited (${child.signalCode ?? child.exitCode}) before it served.\n${readTail()}`);
+		}
+		try {
+			await fetch(origin);
+			return;
+		} catch {
+			await new Promise((resolve) => setTimeout(resolve, 200));
+		}
+	}
+	throw new Error(`The start did not answer within ${READY_TIMEOUT_MS} ms.\n${readTail()}`);
+}
+
+test.describe.configure({ mode: 'serial' });
+
+/**
+ * A production start loads no build-only package: `node --import forbid-build-packages.mjs dist/server/app.mjs`
+ * throws as soon as one is resolved.
+ *
+ * @remarks
+ * The start is expected to fail until #1349 empties the serve-closure allowlist; the build runs in its own test, so
+ * a broken build fails the project instead of passing as the expected failure.
+ */
+test.describe('A kitchen-sink production start', () => {
+	let appDir = '';
+
+	test.afterAll(() => {
+		if (appDir && process.env.ECOPAGES_KEEP_E2E_TMP !== 'true') {
+			rmSync(path.dirname(appDir), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+		}
+	});
+
+	test('builds the kitchen sink', async () => {
+		appDir = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-start-closure-'))), 'app');
+		copyFixtureApp(path.join(repoRoot, 'playground/kitchen-sink'), appDir);
+		const build = spawnSync(process.execPath, [ecopagesCli, 'build', '--runtime', 'node'], {
+			cwd: appDir,
+			env: productionEnv(),
+			encoding: 'utf8',
+		});
+		expect(build.status, `${build.stdout}${build.stderr}`.slice(-OUTPUT_TAIL_CHARS)).toBe(0);
+	});
+
+	test.fail('starts dist/server/app.mjs without loading a build-only package and serves every route', async ({
+		request,
+	}) => {
+		const port = await pickFreePort();
+		const origin = `http://127.0.0.1:${port}`;
+		const child = spawn(process.execPath, ['--import', forbidBuildPackages, 'dist/server/app.mjs'], {
+			cwd: appDir,
+			env: productionEnv({
+				ECOPAGES_HOSTNAME: '127.0.0.1',
+				ECOPAGES_PORT: String(port),
+				ECOPAGES_BASE_URL: origin,
+			}),
+			stdio: ['ignore', 'pipe', 'pipe'],
+		});
+		let tail = '';
+		const collect = (chunk: Buffer) => {
+			tail = `${tail}${chunk}`.slice(-OUTPUT_TAIL_CHARS);
+		};
+		child.stdout.on('data', collect);
+		child.stderr.on('data', collect);
+
+		try {
+			await waitForServer(origin, child, () => tail);
+			const failures: string[] = [];
+			for (const pathname of [...listServedPagePathnames(appDir), ...kitchenSinkExplicitRoutes]) {
+				const response = await request.get(`${origin}${pathname}`);
+				if (response.status() !== 200) failures.push(`${pathname} ${response.status()}`);
+			}
+			expect(failures, tail).toEqual([]);
+		} finally {
+			if (child.exitCode === null && child.signalCode === null) {
+				const exited = new Promise((resolve) => child.once('exit', resolve));
+				child.kill('SIGTERM');
+				await exited;
+			}
+		}
+	});
+});

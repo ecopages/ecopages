@@ -1,0 +1,40 @@
+{
+	"roots": [
+		"@ecopages/core",
+		"@ecopages/core/errors",
+		"@ecopages/core/create-app",
+		"@ecopages/react/eco-embed",
+		"@ecopages/image-processor/component/html",
+		"@ecopages/image-processor/component/jsx",
+		"@ecopages/image-processor/component/react",
+		"@ecopages/ecopages-jsx",
+		"@ecopages/kitajs",
+		"@ecopages/lit",
+		"@ecopages/mdx",
+		"@ecopages/react",
+		"@ecopages/content-processor",
+		"@ecopages/image-processor",
+		"@ecopages/lightningcss-processor",
+		"@ecopages/postcss-processor",
+		"@ecopages/core/config",
+		"@ecopages/react-router",
+		"@ecopages/content-processor/plugin",
+		"@ecopages/lightningcss-processor/presets/tailwind-v4",
+		"@ecopages/lightningcss-processor/plugins/suffix-nesting",
+		"@ecopages/postcss-processor/presets/tailwind-v3",
+		"@ecopages/postcss-processor/presets/tailwind-v4"
+	],
+	"build": [
+		"packages/core/src/build/rolldown/**",
+		"packages/core/src/static-site-generator/**"
+	],
+	"dev": [
+		"packages/core/src/dev/**",
+		"packages/core/src/dev-toolbar/**",
+		"packages/core/src/hmr/**",
+		"packages/core/src/watchers/**",
+		"packages/core/src/adapters/node/dev-session.ts",
+		"packages/core/src/adapters/shared/runtime/dev-static-route-prewarm.ts",
+		"packages/core/src/adapters/shared/runtime/port-manager-default-prompt.ts"
+	]
+}

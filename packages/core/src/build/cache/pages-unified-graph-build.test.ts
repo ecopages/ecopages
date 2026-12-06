@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, symlinkSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, beforeEach, describe, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, onTestFinished, vi } from 'vitest';
 import { fileSystem } from '@ecopages/file-system';
 import { copyFixtureApp } from '../../../__fixtures__/app/copy-fixture-app.ts';
 import { createFixtureAppConfig } from '../../../__fixtures__/app/test-app-config.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
+import { MissingProductionServerModuleError, productionModuleKey } from '../server/server-modules-manifest.ts';
+import { SourceKeys } from '../../utils/source-key.ts';
 import {
 	emitProductionServerModules,
-	importPagesUnifiedGraphModule,
-	isPagesUnifiedGraphPage,
+	scanServerEntryViews,
 	shouldBuildPagesUnifiedGraph,
 } from './pages-unified-graph-build.ts';
 
@@ -24,41 +27,13 @@ describe('production server-module graph', () => {
 		if (appDir) rmSync(appDir, { recursive: true, force: true });
 	});
 
-	it('identifies configured template extensions as unified-graph eligible', async () => {
-		const appConfig = await createFixtureAppConfig({ rootDir: appDir });
-
-		assert.equal(isPagesUnifiedGraphPage(path.join(appDir, 'src/pages/index.ts'), appConfig), true);
-		assert.equal(isPagesUnifiedGraphPage(path.join(appDir, 'src/pages/index.kita.tsx'), appConfig), false);
-	});
-
-	it('leaves out Pages of any Integration that compiles its own modules', async () => {
-		const appConfig = await createFixtureAppConfig({ rootDir: appDir });
-		const pagesDir = appConfig.absolutePaths.pagesDir;
-		const withTemplates = {
-			...appConfig,
-			integrations: [
-				...appConfig.integrations,
-				{ name: 'templates', extensions: ['.tpl'], compilePageModule: () => ({ default: () => '' }) },
-			],
-		} as unknown as typeof appConfig;
-
-		assert.equal(appConfig.templatesExt.includes('.html'), true);
-		assert.equal(isPagesUnifiedGraphPage(path.join(pagesDir, 'about.html'), appConfig), false);
-		assert.equal(isPagesUnifiedGraphPage(path.join(pagesDir, 'about.tpl'), withTemplates), false);
-		assert.equal(isPagesUnifiedGraphPage(path.join(pagesDir, 'index.ts'), withTemplates), true);
-	});
-
-	it('opts out of production server-module emit only when the build flag is disabled', () => {
+	it('emits server modules in every production build, whatever the removed ECOPAGES_UNIFIED_PAGES_GRAPH says', () => {
 		vi.stubEnv('NODE_ENV', 'production');
-		vi.stubEnv('ECOPAGES_UNIFIED_PAGES_GRAPH', undefined);
-		assert.equal(shouldBuildPagesUnifiedGraph(), true);
-
-		for (const disabledValue of ['0', 'false']) {
-			vi.stubEnv('ECOPAGES_UNIFIED_PAGES_GRAPH', disabledValue);
-			assert.equal(shouldBuildPagesUnifiedGraph(), false);
+		for (const value of [undefined, '0', 'false', '1']) {
+			vi.stubEnv('ECOPAGES_UNIFIED_PAGES_GRAPH', value);
+			assert.equal(shouldBuildPagesUnifiedGraph(), true, `ECOPAGES_UNIFIED_PAGES_GRAPH=${value}`);
 		}
 
-		vi.stubEnv('ECOPAGES_UNIFIED_PAGES_GRAPH', '1');
 		vi.stubEnv('NODE_ENV', 'development');
 		assert.equal(shouldBuildPagesUnifiedGraph(), false);
 	});
@@ -73,10 +48,123 @@ describe('production server-module graph', () => {
 		});
 
 		assert.ok(manifest.modules['src/pages/index.ts']);
-		assert.ok(await importPagesUnifiedGraphModule(appConfig, entryPath));
+		assert.ok(await requireAppRuntime(appConfig).moduleLoader.importModule(entryPath));
 
 		const laterRuntime = await createFixtureAppConfig({ rootDir: appDir });
-		assert.ok(await importPagesUnifiedGraphModule(laterRuntime, entryPath));
+		assert.ok(await requireAppRuntime(laterRuntime).moduleLoader.importModule(entryPath));
+	});
+
+	it('keys a server module of a linked package by its package, which a root at another depth matches', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const workspace = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-graph-package-'))));
+		onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
+		const packageDir = path.join(workspace, 'packages', 'ui');
+		mkdirSync(path.join(packageDir, 'src'), { recursive: true });
+		writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+		const entryPath = path.join(packageDir, 'src', 'endpoint.ts');
+		writeFileSync(entryPath, 'export const answer = 42;\n');
+		const appConfig = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });
+
+		const manifest = await emitProductionServerModules({
+			appConfig,
+			router: { templateRoutes: [{ filePath: entryPath }] },
+		});
+
+		assert.ok(manifest.modules['package:@acme/ui@1.0.0/src/endpoint.ts']);
+		assert.equal(
+			(await requireAppRuntime(appConfig).moduleLoader.importModule<{ answer: number }>(entryPath)).answer,
+			42,
+		);
+		assert.equal(
+			productionModuleKey(new SourceKeys(path.join(workspace, 'deploy', 'a', 'b', 'site')), entryPath),
+			'package:@acme/ui@1.0.0/src/endpoint.ts',
+		);
+	});
+
+	it('fails a build that compiles plain modules of two copies of one package version', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const workspace = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-graph-copies-'))));
+		onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
+		const copy = (folder: string) => {
+			const packageDir = path.join(workspace, folder);
+			mkdirSync(packageDir, { recursive: true });
+			writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: 'helpers', version: '1.0.0' }));
+			writeFileSync(path.join(packageDir, 'format.ts'), `export const format = () => '${folder}';\n`);
+			return path.join(packageDir, 'format.ts');
+		};
+		const first = copy('a');
+		const second = copy('b');
+		const entryPath = path.join(appDir, 'src/pages/copies.ts');
+		writeFileSync(
+			entryPath,
+			`import { format as a } from ${JSON.stringify(first)};\nimport { format as b } from ${JSON.stringify(second)};\nexport const both = [a(), b()];\n`,
+		);
+		const appConfig = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });
+
+		await assert.rejects(
+			emitProductionServerModules({ appConfig, router: { templateRoutes: [{ filePath: entryPath }] } }),
+			/Two installed copies of "helpers@1\.0\.0"/,
+		);
+	});
+
+	it('keys a module of a pnpm store copy inside the root by its package, and imports it once the store is gone', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const sharedModules = realpathSync(path.join(appDir, 'node_modules'));
+		rmSync(path.join(appDir, 'node_modules'));
+		mkdirSync(path.join(appDir, 'node_modules'));
+		for (const name of readdirSync(sharedModules).filter((entry) => entry !== '.pnpm')) {
+			symlinkSync(path.join(sharedModules, name), path.join(appDir, 'node_modules', name), 'junction');
+		}
+		const storeDir = path.join(appDir, 'node_modules', '.pnpm', 'kit@1.0.0', 'node_modules', 'kit');
+		mkdirSync(storeDir, { recursive: true });
+		writeFileSync(path.join(storeDir, 'package.json'), JSON.stringify({ name: 'kit', version: '1.0.0' }));
+		writeFileSync(path.join(storeDir, 'view.ts'), 'export const answer = 7;\n');
+		symlinkSync(storeDir, path.join(appDir, 'node_modules', 'kit'), 'junction');
+		const manifest = await emitProductionServerModules({
+			appConfig: await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' }),
+			router: { templateRoutes: [{ filePath: path.join(appDir, 'node_modules', 'kit', 'view.ts') }] },
+		});
+		rmSync(path.join(appDir, 'node_modules', '.pnpm'), { recursive: true, force: true });
+
+		const started = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });
+
+		assert.deepEqual(
+			Object.keys(manifest.modules).filter((key) => key.includes('kit')),
+			['package:kit@1.0.0/view.ts'],
+		);
+		assert.equal(
+			(
+				await requireAppRuntime(started).moduleLoader.importSourceModule<{ answer: number }>(
+					'package:kit@1.0.0/view.ts',
+				)
+			).answer,
+			7,
+		);
+	});
+
+	it('imports a module of a linked package by its key in a start where the package is gone', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const workspace = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-graph-package-'))));
+		onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
+		const packageDir = path.join(workspace, 'packages', 'ui');
+		mkdirSync(path.join(packageDir, 'src'), { recursive: true });
+		writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+		const entryPath = path.join(packageDir, 'src', 'view.ts');
+		writeFileSync(entryPath, 'export const answer = 42;\n');
+		await emitProductionServerModules({
+			appConfig: await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' }),
+			router: { templateRoutes: [{ filePath: entryPath }] },
+		});
+		rmSync(packageDir, { recursive: true, force: true });
+
+		const started = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });
+		const sourceKey = 'package:@acme/ui@1.0.0/src/view.ts';
+
+		assert.equal(
+			(await requireAppRuntime(started).moduleLoader.importSourceModule<{ answer: number }>(sourceKey)).answer,
+			42,
+		);
+		assert.equal(requireAppRuntime(started).sourceKeys.locate(sourceKey), undefined);
 	});
 
 	it('does not import an emitted entry whose output has been removed', async () => {
@@ -91,7 +179,10 @@ describe('production server-module graph', () => {
 		assert.ok(emitted);
 
 		fileSystem.remove(path.join(manifest.outdir, emitted));
-		assert.equal(await importPagesUnifiedGraphModule(appConfig, entryPath), undefined);
+		await assert.rejects(
+			requireAppRuntime(appConfig).moduleLoader.importModule(entryPath),
+			MissingProductionServerModuleError,
+		);
 	});
 
 	it('emits each ssr script a declaration lists as an entry of the same build', async () => {
@@ -111,6 +202,94 @@ describe('production server-module graph', () => {
 
 		assert.ok(manifest.modules['src/pages/counter.script.ts']);
 		assert.ok(fileSystem.exists(path.join(manifest.outdir, manifest.modules['src/pages/counter.script.ts'])));
+	});
+
+	/**
+	 * Builds the server graph of an app whose handler imports `src/views/card.ts`, a view of the fixture's `.ts`
+	 * Integration, and counts the graph builds. With `shared`, the handler and a Page reach it through a barrel.
+	 */
+	async function buildCardGraph(shared: boolean) {
+		vi.stubEnv('NODE_ENV', 'production');
+		const appConfig = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });
+		mkdirSync(path.join(appDir, 'src/views'), { recursive: true });
+		mkdirSync(path.join(appDir, 'src/components'), { recursive: true });
+		writeFileSync(
+			path.join(appDir, 'src/views/card.ts'),
+			'const eco = { page: (options) => options };\nexport default eco.page({ render: () => "card" });\n',
+		);
+		writeFileSync(
+			path.join(appDir, 'src/components/barrel.ts'),
+			"export { default as Card } from '../views/card.ts';\n",
+		);
+		writeFileSync(
+			path.join(appDir, 'src/handler.ts'),
+			shared
+				? "import { Card } from './components/barrel.ts';\nexport const card = Card;\n"
+				: "import Card from './views/card.ts';\nexport const card = Card;\n",
+		);
+		writeFileSync(path.join(appDir, 'graph-app.ts'), "export { card } from './src/handler.ts';\n");
+		const pagePath = path.join(appDir, 'src/pages/card-page.ts');
+		writeFileSync(
+			pagePath,
+			shared
+				? "import { Card } from '../components/barrel.ts';\nexport default Card;\n"
+				: 'export default function CardPage() { return "page"; }\n',
+		);
+		const queue = requireBuildRuntime(appConfig).buildQueue;
+		const build = vi.spyOn(queue, 'build');
+
+		const manifest = await emitProductionServerModules({
+			appConfig,
+			router: { templateRoutes: [{ filePath: pagePath }] },
+			serverEntry: { entryPath: path.join(appDir, 'graph-app.ts') },
+		});
+
+		const graphBuilds = build.mock.calls.filter(([options]) => options.serverGraph !== undefined).length;
+		const barrel = readdirSync(manifest.outdir).find((name) => name.startsWith('src-components-barrel-'));
+		return { graphBuilds, manifest, barrel };
+	}
+
+	it('runs exactly one graph build when no route reaches a module of the server entry graph', async () => {
+		const { graphBuilds, manifest } = await buildCardGraph(false);
+
+		assert.equal(graphBuilds, 1);
+		assert.deepEqual(manifest.views, ['src/views/card.ts']);
+	});
+
+	it('runs exactly two graph builds when a route reaches one, and publishes only the second', async () => {
+		const { graphBuilds, manifest, barrel } = await buildCardGraph(true);
+
+		assert.equal(graphBuilds, 2);
+		assert.ok(barrel);
+		const barrelSource = fileSystem.readFileSync(path.join(manifest.outdir, barrel)).toString();
+		assert.match(barrelSource, /from "\.\/src-views-card-[^"]+\.mjs"/u);
+		assert.doesNotMatch(
+			readdirSync(manifest.outdir)
+				.filter((name) => name.endsWith('.mjs'))
+				.map((name) => fileSystem.readFileSync(path.join(manifest.outdir, name)).toString())
+				.join('\n'),
+			/createViewReference\("src\/views\/card\.ts"/u,
+		);
+		assert.deepEqual(manifest.views, ['src/views/card.ts']);
+	});
+
+	it('lists the views the server entry graph imports, and none of its plain modules, without emitting', async () => {
+		const appConfig = await createFixtureAppConfig({ rootDir: appDir });
+		mkdirSync(path.join(appDir, 'src/views'), { recursive: true });
+		writeFileSync(
+			path.join(appDir, 'src/views/card.ts'),
+			'const eco = { page: (options) => options };\nexport default eco.page({ render: () => "card" });\n',
+		);
+		writeFileSync(path.join(appDir, 'src/plain.ts'), 'export default function plain() { return "plain"; }\n');
+		writeFileSync(
+			path.join(appDir, 'graph-app.ts'),
+			"import card from './src/views/card.ts';\nimport plain from './src/plain.ts';\nexport { card, plain };\n",
+		);
+
+		const views = await scanServerEntryViews(appConfig, path.join(appDir, 'graph-app.ts'));
+
+		assert.deepEqual([...views], [path.fromNative(realpathSync(path.join(appDir, 'src/views/card.ts')))]);
+		assert.equal(fileSystem.exists(appConfig.absolutePaths.distDir), false);
 	});
 
 	it('emits distinct modules for HTML Pages whose sanitized names would collide', async () => {

@@ -28,7 +28,7 @@ import {
 } from '../utils/additional-watch-paths.ts';
 import { resolveWorkspacePackageWatchRoots, isWorkspacePackageFile } from './workspace-package-watch-roots.ts';
 import { seedProcessorWatchPaths } from '../build/cache/build-input-dependency-index.ts';
-import { requireAppRuntime } from '../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../utils/app-runtime.ts';
 import { copyRuntimePublicFile } from '../adapters/shared/runtime/copy-runtime-public-dir.ts';
 
 /**
@@ -50,8 +50,18 @@ export interface ProjectWatcherConfig {
 	changeDebounceMs?: number;
 	/** Applies config, dotenv, or linked package changes through the owning runtime lifecycle. */
 	onRestartRequest?: (filePath: string) => Promise<void>;
-	/** Whether an entry watcher already owns changes to the config module. */
-	entryWatcherOwnsConfig?: boolean;
+	/**
+	 * Reports each file the subscription's initial index finds modified at or after this time, in milliseconds since
+	 * the epoch, as a change.
+	 *
+	 * @remarks
+	 * Indexing takes what it finds for the existing state, and on macOS the native stream may not deliver an edit
+	 * saved while the subscription starts, so without it a save made after the process read the file and before the
+	 * index reached it is never seen. The development session passes the time its process started, which comes before
+	 * its own reads of the project; the CLI reads the `.env` files before it spawns the process. Paths added later,
+	 * such as a linked package a render first reaches, are not reported.
+	 */
+	changesSince?: number;
 }
 
 /**
@@ -72,6 +82,7 @@ export class ProjectWatcher {
 	 */
 	private static readonly duplicateChangeWindowMs = 150;
 	private static readonly maximumChangeWaitMs = 1_000;
+	private readonly changesSince: number | undefined;
 	private static readonly watcherReadyTimeoutMs = 30_000;
 	private appConfig: EcoPagesAppConfig;
 	private refreshRouterRoutesCallback: () => Promise<void>;
@@ -81,7 +92,6 @@ export class ProjectWatcher {
 	private readonly stylesheets: DevelopmentStylesheetService;
 	private readonly changeDebounceMs: number;
 	private readonly onRestartRequest?: (filePath: string) => Promise<void>;
-	private readonly entryWatcherOwnsConfig: boolean;
 	private restartRequestScheduled = false;
 	private workspacePackageRoots: string[] = [];
 	private watcher: FileWatcher | null = null;
@@ -127,16 +137,16 @@ export class ProjectWatcher {
 		bridge,
 		changeDebounceMs,
 		onRestartRequest,
-		entryWatcherOwnsConfig,
+		changesSince,
 	}: ProjectWatcherConfig) {
 		this.appConfig = config;
+		this.changesSince = changesSince;
 		this.refreshRouterRoutesCallback = refreshRouterRoutesCallback;
 		this.hmrManager = hmrManager;
 		this.bridge = bridge;
 		this.changeDebounceMs =
 			changeDebounceMs ?? ProjectWatcher.resolveEnvDebounceMs() ?? ProjectWatcher.duplicateChangeWindowMs;
 		this.onRestartRequest = onRestartRequest;
-		this.entryWatcherOwnsConfig = entryWatcherOwnsConfig === true;
 		this.invalidationService = getDevelopmentInvalidationService(config);
 		this.stylesheets = getDevelopmentStylesheetService(config);
 		this.handleError = this.handleError.bind(this);
@@ -179,6 +189,12 @@ export class ProjectWatcher {
 
 	/**
 	 * Collects watcher events for one debounce window, then applies them as a batch.
+	 *
+	 * @remarks
+	 * A file of a folder linked into the pages directory is reported by its real path, while its route, server module
+	 * and browser graph are named by the path through the link (`RouteRegistry.routePathsOf`). The batch holds both,
+	 * so every consumer finds the file under the name it knows it by: a module closure by the real path, a route by the
+	 * link path.
 	 */
 	private handleFileChange(rawPath: string, event: 'change' | 'add' | 'unlink' = 'change'): Promise<void> {
 		if (this.closed) {
@@ -186,7 +202,9 @@ export class ProjectWatcher {
 		}
 
 		const resolvedPath = path.resolve(rawPath);
-		this.pendingDevFileKinds.set(resolvedPath, watcherEventToDevFileChangeKind(event));
+		const kind = watcherEventToDevFileChangeKind(event);
+		const routePaths = requireAppRuntime(this.appConfig).router?.routePathsOf(resolvedPath) ?? [];
+		for (const filePath of [resolvedPath, ...routePaths]) this.pendingDevFileKinds.set(filePath, kind);
 		return this.scheduleChangeFlush();
 	}
 
@@ -318,8 +336,13 @@ export class ProjectWatcher {
 
 	/**
 	 * Applies one collected batch: mark dirty, refresh routes once, notify once.
+	 *
+	 * @remarks
+	 * A route refresh or public-asset clash error is reported once the rest of the batch is applied, so an unrelated
+	 * file of the same batch is still invalidated and sent to HMR.
 	 */
 	private async processDevFileChanges(changes: DevFileChanges, directoryPaths: string[] = []): Promise<void> {
+		let routeError: unknown;
 		try {
 			const planningContext = this.getInvalidationPlanningContext();
 			const applied = await this.applyFileChanges(changes, planningContext);
@@ -328,17 +351,21 @@ export class ProjectWatcher {
 				return;
 			}
 
-			if (await this.refreshRouteRegistry(applied, directoryPaths)) {
-				return;
+			try {
+				await this.refreshRouteRegistry(applied, directoryPaths);
+			} catch (error) {
+				routeError = error;
 			}
 
 			if (!applied || applied.files.length === 0) {
 				return;
 			}
-			await this.notifyProcessorsForBatch(applied.files);
-			await this.notifyBatchClientUpdate(await this.restyleStylesheets(applied, planningContext));
+			const createdInputs = await this.notifyProcessorsForBatch(applied.files);
+			await this.notifyBatchClientUpdate(await this.restyleStylesheets(applied, planningContext), createdInputs);
 		} catch (error) {
 			this.handleError(error);
+		} finally {
+			if (routeError !== undefined) this.handleError(routeError);
 		}
 	}
 
@@ -390,47 +417,94 @@ export class ProjectWatcher {
 		return this.invalidationService.applyDevFileChanges(changes, context);
 	}
 
+	/**
+	 * Refreshes the routes when the batch can change them, then mirrors and checks the batch's public files.
+	 *
+	 * @remarks
+	 * The routes refresh before the batch's public files are copied and checked, so a batch that renames a route
+	 * and adds the file the old name clashed with checks the file against the new routes. The files are copied even
+	 * when the refresh fails, and its error is thrown after.
+	 */
 	private async refreshRouteRegistry(
 		applied: AppliedDevFileChanges | undefined,
 		directoryPaths: string[],
-	): Promise<boolean> {
+	): Promise<void> {
 		const refreshDirectoryRoutes = directoryPaths.some((filePath) => this.isRouteDirectoryEvent(filePath));
 		if ((!applied || applied.files.length === 0) && !refreshDirectoryRoutes) {
-			return false;
+			return;
 		}
 
-		await this.copyPublicAssets(applied?.files ?? []);
-		if (applied?.refreshRoutes || refreshDirectoryRoutes) {
-			await this.refreshRouterRoutesCallback();
+		let refreshError: unknown;
+		if (applied?.refreshRoutes || refreshDirectoryRoutes || this.addsOrRemovesPublicAsset(applied)) {
+			try {
+				await this.refreshRouterRoutesCallback();
+			} catch (error) {
+				refreshError = error;
+			}
 		}
-		return !applied || applied.files.length === 0;
+		await this.copyPublicAssets(applied?.files ?? []);
+		if (refreshError !== undefined) throw refreshError;
+	}
+
+	/**
+	 * Whether a public asset was created or deleted, which can start or end a clash with a file route.
+	 *
+	 * @remarks
+	 * A route refresh that failed on a clash keeps the previous route table, so deleting the asset the error named
+	 * has to refresh the routes for the new route to register. A created asset refreshes them too, so the clash is
+	 * reported by the same check either way. An edited asset cannot change a clash.
+	 */
+	private addsOrRemovesPublicAsset(applied: AppliedDevFileChanges | undefined): boolean {
+		return (applied?.files ?? []).some((file) => file.plan.category === 'public-asset' && file.kind !== 'changed');
 	}
 
 	private getInvalidationPlanningContext(): DevelopmentInvalidationPlanningContext {
 		return {
 			workspacePackageRoots: this.workspacePackageRoots,
-			entryWatcherOwnsConfig: this.entryWatcherOwnsConfig,
+			appliesInPlaceOnForeignPages: (filePath) => this.hmrManager.appliesInPlaceOnForeignPages(filePath),
 		};
 	}
 
+	/**
+	 * Mirrors the batch's public files into the output, then checks each created or changed one against the routes.
+	 *
+	 * @remarks
+	 * The copy comes first, so the output always mirrors the public directory. A file that clashes with a file route
+	 * is still copied and the clash is reported; renaming the route, as the error suggests, then serves the file
+	 * without another save of it, and deleting the file removes the copy.
+	 */
 	private async copyPublicAssets(files: AppliedDevFileChange[]): Promise<void> {
-		for (const file of files) {
-			if (file.plan.category === 'public-asset') {
-				await this.syncPublicDirFile(file.filePath, file.kind);
-			}
+		const publicFiles = files.filter((file) => file.plan.category === 'public-asset');
+		for (const file of publicFiles) await this.syncPublicDirFile(file.filePath, file.kind);
+		for (const file of publicFiles) {
+			if (file.kind !== 'deleted') this.appConfig.appRuntime?.router?.assertNoPublicAssetClash(file.filePath);
 		}
 	}
 
-	private async notifyProcessorsForBatch(files: AppliedDevFileChange[]): Promise<void> {
+	/**
+	 * Notifies each Processor of the batch's files its watch `extensions` select, and once one handled them, marks
+	 * stale the dev server graph modules that import a module its plugins provide, and the browser modules whose
+	 * compile inlined one, when a file is one of its inputs.
+	 *
+	 * @remarks
+	 * A Processor's watch `paths` say where its inputs live, as the content Processor's collection folders do; a file
+	 * outside them that its extensions select, such as a component of the same extension, leaves its data unchanged.
+	 * A Processor with no `paths` counts every file it handled.
+	 *
+	 * @returns The created inputs of the Processors whose plugin modules the batch marked stale.
+	 */
+	private async notifyProcessorsForBatch(files: AppliedDevFileChange[]): Promise<Set<string>> {
+		const createdInputs = new Set<string>();
 		for (const processor of this.appConfig.processors.values()) {
 			const watchConfig = processor.getWatchConfig();
 			if (!watchConfig?.onChanges) continue;
 
+			const deferred = deferBridge(this.bridge);
 			const changes: ProcessorWatchChanges = {
 				created: [],
 				changed: [],
 				deleted: [],
-				bridge: this.bridge,
+				bridge: deferred.bridge,
 			};
 
 			for (const file of files) {
@@ -447,22 +521,67 @@ export class ProjectWatcher {
 				try {
 					await watchConfig.onChanges(changes);
 				} catch (error) {
+					deferred.discardUpdates();
 					this.reportError(`Processor ${processor.name} failed to handle file changes`, error);
+					continue;
 				}
+				for (const filePath of this.markProcessorPluginsStale(processor.name, changes, watchConfig.paths)) {
+					createdInputs.add(filePath);
+				}
+				deferred.flush();
 			}
 		}
+		return createdInputs;
 	}
 
-	private async notifyBatchClientUpdate(applied: AppliedDevFileChanges): Promise<void> {
+	/**
+	 * Marks stale the modules that read a Processor's plugins when the files it handled include one of its inputs.
+	 *
+	 * @returns The created inputs, or none when the Processor has no plugins to mark.
+	 */
+	private markProcessorPluginsStale(
+		processorName: string,
+		changes: ProcessorWatchChanges,
+		paths: readonly string[],
+	): string[] {
+		const handled = [...changes.created, ...changes.changed, ...changes.deleted];
+		if (!handled.some((filePath) => isProcessorInput(filePath, paths))) return [];
+		const runtime = requireAppRuntime(this.appConfig);
+		const plugins = requireBuildRuntime(this.appConfig).buildManifest.processorPlugins.get(processorName);
+		if (!plugins) return [];
+		runtime.devServerGraph?.markPluginModulesStale(plugins);
+		this.hmrManager.markPluginModulesStale(plugins);
+		return changes.created.filter((filePath) => isProcessorInput(filePath, paths));
+	}
+
+	/**
+	 * @remarks
+	 * Every changed file is reported to the dev server first, whatever its category: a browser module's compile can
+	 * read any file, such as one a plugin watches that `additionalWatchPaths` also names, which no HMR strategy
+	 * processes.
+	 *
+	 * A Processor input the batch created, `createdInputs`, goes to no strategy: the Processor's data changed, so every
+	 * open page refetches its server output with one `layout-update`, whatever the input's extension or folder. A
+	 * strategy would have chosen the event by the extension, a full reload for a `.md` or `.json` entry.
+	 */
+	private async notifyBatchClientUpdate(
+		applied: AppliedDevFileChanges,
+		createdInputs: ReadonlySet<string>,
+	): Promise<void> {
+		this.hmrManager.markFilesChanged(applied.files.map((file) => file.filePath));
 		const hmrCandidates = applied.files.filter(
-			(file) => file.plan.delegateToHmr && !this.stylesheets.keepsClassMap(file.filePath),
+			(file) =>
+				file.plan.delegateToHmr &&
+				!this.stylesheets.keepsClassMap(file.filePath) &&
+				!createdInputs.has(file.filePath),
 		);
+		const refreshPages = applied.files.some((file) => createdInputs.has(file.filePath));
 		const shouldReloadBrowser = applied.reloadBrowser || hmrCandidates.some((file) => file.kind === 'deleted');
 		try {
-			if (hmrCandidates.length > 0) {
+			if (hmrCandidates.length > 0 || refreshPages) {
 				await this.hmrManager.handleFileChanges(
 					hmrCandidates.map((file) => file.filePath),
-					{ broadcast: !shouldReloadBrowser },
+					{ broadcast: !shouldReloadBrowser, ...(refreshPages ? { refreshPages } : {}) },
 				);
 			}
 		} finally {
@@ -473,7 +592,11 @@ export class ProjectWatcher {
 	}
 
 	private isRouteDirectoryEvent(directoryPath: string): boolean {
-		return isPathInside(path.resolve(directoryPath), this.appConfig.absolutePaths.pagesDir);
+		const resolvedPath = path.resolve(directoryPath);
+		const router = requireAppRuntime(this.appConfig).router;
+		return router
+			? router.containsRouteSource(resolvedPath)
+			: isPathInside(resolvedPath, this.appConfig.absolutePaths.pagesDir);
 	}
 
 	/**
@@ -514,7 +637,7 @@ export class ProjectWatcher {
 			return this.waitForWatcherReady();
 		}
 
-		const buildInputIndex = requireAppRuntime(this.appConfig).buildInputIndex;
+		const buildInputIndex = requireBuildRuntime(this.appConfig).buildInputIndex;
 		seedProcessorWatchPaths(this.appConfig, buildInputIndex);
 		const recordedWatchPaths = buildInputIndex.recordedWatchPaths();
 		this.workspacePackageRoots = resolveWorkspacePackageWatchRoots(this.appConfig.rootDir);
@@ -585,6 +708,7 @@ export class ProjectWatcher {
 					? !globWatchPaths.some((watchPath) => mayContainAdditionalWatchMatches(watchedPath, watchPath))
 					: !globWatchPaths.some((watchPath) => matchesAdditionalWatchPath(watchedPath, watchPath));
 			},
+			modifiedSince: this.changesSince,
 			onChange: (change) => this.handleWatchChange(change),
 			onError: (error) => {
 				this.handleError(error);
@@ -780,4 +904,47 @@ function takePendingDirectoryPaths(pending: Set<string>): string[] {
 	const directoryPaths = [...pending];
 	pending.clear();
 	return directoryPaths;
+}
+
+/** Whether `filePath` lies in one of a Processor's watch `paths`, or the Processor declares none. */
+function isProcessorInput(filePath: string, paths: readonly string[]): boolean {
+	return paths.length === 0 || paths.some((watchPath) => isPathInside(filePath, watchPath));
+}
+
+/**
+ * A bridge that holds what a Processor sends until {@link flush} or {@link discardUpdates}, and forwards it in the order
+ * it was sent.
+ *
+ * @remarks
+ * A Processor sends an `update` of a module its plugins provide from `onChanges`, before the watcher has marked the
+ * inputs of those plugins changed. The URL the browser imports is the one the modules that import it name, and it
+ * moves only with that mark; an event sent first would name the version the browser already holds and import its
+ * cached module. The watcher flushes once the marks are applied. A Processor that fails never gets its marks, so
+ * the updates it sent are discarded and the rest of what it sent still leaves: the watcher reports the failure.
+ */
+function deferBridge(bridge: IClientBridge): {
+	bridge: IClientBridge;
+	flush: () => void;
+	discardUpdates: () => void;
+} {
+	const held: Array<{ isUpdate: boolean; send: () => void }> = [];
+	const hold = (isUpdate: boolean, send: () => void): void => void held.push({ isUpdate, send });
+	return {
+		bridge: {
+			broadcast: (event) => hold(event.type === 'update', () => bridge.broadcast(event)),
+			reload: () => hold(false, () => bridge.reload()),
+			cssUpdate: (sourceFile) => hold(false, () => bridge.cssUpdate(sourceFile)),
+			update: (modulePath) => hold(true, () => bridge.update(modulePath)),
+			error: (message) => hold(false, () => bridge.error(message)),
+			get subscriberCount() {
+				return bridge.subscriberCount;
+			},
+		},
+		flush: () => {
+			for (const { send } of held.splice(0)) send();
+		},
+		discardUpdates: () => {
+			for (const { isUpdate, send } of held.splice(0)) if (!isUpdate) send();
+		},
+	};
 }

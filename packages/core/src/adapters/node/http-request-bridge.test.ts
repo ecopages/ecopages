@@ -1,8 +1,10 @@
-import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { createServer, request as httpRequest, IncomingMessage, ServerResponse } from 'node:http';
+import { Socket, type AddressInfo } from 'node:net';
 import { PassThrough, Writable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
-import { NodeClientAbortError, NodeHttpRequestBridge } from './http-request-bridge.ts';
+import type { TrustProxy } from '../../config/user-config-types.ts';
+import { ClientAbortError } from '../shared/http/client-abort-error.ts';
+import { NodeHttpRequestBridge, resolveHeaderOrigin } from './http-request-bridge.ts';
 
 class MockIncomingMessage extends PassThrough {
 	public url = '/submit?ok=1';
@@ -48,6 +50,18 @@ class MockServerResponse extends Writable {
 }
 
 describe('NodeHttpRequestBridge', () => {
+	it.each([403, 413])('sends Connection: close for HTTP %i while a framed body is unfinished', async (status) => {
+		const bridge = new NodeHttpRequestBridge();
+		const req = new IncomingMessage(new Socket());
+		req.method = 'POST';
+		req.headers['content-length'] = '20971520';
+		const res = new ServerResponse(req);
+
+		await bridge.sendNodeResponse(res, new Response(null, { status }));
+
+		expect(res.getHeader('connection')).toBe('close');
+	});
+
 	it('creates a streaming Web Request for non-GET request bodies', async () => {
 		const bridge = new NodeHttpRequestBridge();
 		const req = new MockIncomingMessage();
@@ -62,6 +76,179 @@ describe('NodeHttpRequestBridge', () => {
 		expect(request.headers.get('content-type')).toBe('application/json');
 		expect(request.headers.get('x-test')).toBe('one');
 		await expect(bodyRead).resolves.toBe('{"hello":"world"}');
+	});
+
+	describe('request origin', () => {
+		const requestUrl = (
+			headers: Record<string, string | string[] | undefined>,
+			options?: { trustProxy?: TrustProxy },
+			url = '/submit?ok=1',
+		) => {
+			const req = new MockIncomingMessage();
+			req.method = 'GET';
+			req.url = url;
+			req.headers = headers;
+			return new NodeHttpRequestBridge().createWebRequest(
+				req as unknown as IncomingMessage,
+				'http://127.0.0.1:3000',
+				options,
+			).url;
+		};
+
+		it('uses the Host the visitor sent, with its port', () => {
+			expect(requestUrl({ host: 'shop.example' })).toBe('http://shop.example/submit?ok=1');
+			expect(requestUrl({ host: 'shop.example:8080' })).toBe('http://shop.example:8080/submit?ok=1');
+			expect(requestUrl({ host: '[::1]:3000' })).toBe('http://[::1]:3000/submit?ok=1');
+		});
+
+		it('falls back to the listen origin when Host is missing or not a host', () => {
+			for (const host of [undefined, '', 'evil.example/path', 'user@evil.example', 'a b', 'evil.example#x']) {
+				expect(requestUrl({ host })).toBe('http://127.0.0.1:3000/submit?ok=1');
+			}
+		});
+
+		it('treats a Host that is a list as not a host', () => {
+			expect(requestUrl({ host: 'a.example,evil.example' })).toBe('http://127.0.0.1:3000/submit?ok=1');
+			expect(requestUrl({ host: 'shop.example:99999' })).toBe('http://127.0.0.1:3000/submit?ok=1');
+		});
+
+		it('keeps a forwarded protocol when no host is usable', () => {
+			expect(requestUrl({ 'x-forwarded-proto': 'https' }, { trustProxy: true })).toBe(
+				'https://127.0.0.1:3000/submit?ok=1',
+			);
+		});
+
+		it('ignores forwarded headers unless the app trusts its proxy', () => {
+			const headers = { host: 'internal:3000', 'x-forwarded-host': 'evil.example', 'x-forwarded-proto': 'https' };
+
+			expect(requestUrl(headers)).toBe('http://internal:3000/submit?ok=1');
+			expect(requestUrl(headers, { trustProxy: false })).toBe('http://internal:3000/submit?ok=1');
+		});
+
+		it('trusts only the forwarded protocol, or only the forwarded host, when the app asks for one', () => {
+			const headers = { host: 'app.internal', 'x-forwarded-host': 'evil.example', 'x-forwarded-proto': 'https' };
+
+			expect(requestUrl(headers, { trustProxy: { proto: true } })).toBe('https://app.internal/submit?ok=1');
+			expect(requestUrl(headers, { trustProxy: { host: true } })).toBe('http://evil.example/submit?ok=1');
+			expect(requestUrl(headers, { trustProxy: { host: true, proto: true } })).toBe(
+				'https://evil.example/submit?ok=1',
+			);
+			expect(requestUrl(headers, { trustProxy: {} })).toBe('http://app.internal/submit?ok=1');
+			expect(requestUrl(headers, { trustProxy: { host: false, proto: false } })).toBe(
+				'http://app.internal/submit?ok=1',
+			);
+		});
+
+		it('reads the first forwarded host and a known protocol when the app trusts its proxy', () => {
+			const trust = { trustProxy: true };
+
+			expect(
+				requestUrl(
+					{
+						host: 'internal:3000',
+						'x-forwarded-host': 'shop.example, proxy.local',
+						'x-forwarded-proto': 'https',
+					},
+					trust,
+				),
+			).toBe('https://shop.example/submit?ok=1');
+			expect(requestUrl({ host: 'internal:3000', 'x-forwarded-host': 'shop.example' }, trust)).toBe(
+				'http://shop.example/submit?ok=1',
+			);
+			expect(requestUrl({ host: 'internal:3000', 'x-forwarded-proto': 'ftp' }, trust)).toBe(
+				'http://internal:3000/submit?ok=1',
+			);
+			expect(requestUrl({ host: 'internal:3000', 'x-forwarded-host': 'bad host' }, trust)).toBe(
+				'http://internal:3000/submit?ok=1',
+			);
+		});
+
+		it('keeps the host that was checked when the request target names another host', () => {
+			const headers = { host: 'shop.example' };
+
+			expect(requestUrl(headers, undefined, '//evil.example/x?a=1')).toBe(
+				'http://shop.example//evil.example/x?a=1',
+			);
+			expect(requestUrl(headers, undefined, 'http://evil.example/x?a=1')).toBe('http://shop.example/x?a=1');
+			expect(requestUrl(headers, undefined, 'https://evil.example')).toBe('http://shop.example/');
+			expect(requestUrl(headers, undefined, '*')).toBe('http://shop.example/');
+			expect(requestUrl(headers, undefined, 'foo:@evil.example/x')).toBe('http://shop.example/');
+			expect(requestUrl(headers, undefined, 'x:.evil.example/')).toBe('http://shop.example/');
+		});
+	});
+
+	describe('header origin', () => {
+		const origin = (headers: Record<string, string | string[] | undefined>, trustProxy?: TrustProxy) =>
+			resolveHeaderOrigin({ headers } as unknown as IncomingMessage, 'http://127.0.0.1:3000', trustProxy);
+
+		it('is the origin of the Host the visitor sent, with its port', () => {
+			expect(origin({ host: 'Shop.Example:8080' })).toBe('http://shop.example:8080');
+			expect(origin({ host: '[::1]:3000' })).toBe('http://[::1]:3000');
+		});
+
+		it('is null when Host is missing or not a host, instead of the listen origin', () => {
+			for (const host of [
+				undefined,
+				'',
+				'evil.example/path',
+				'user@evil.example',
+				'a b',
+				'a.example,b.example',
+			]) {
+				expect(origin({ host })).toBeNull();
+			}
+		});
+
+		it('reads a forwarded host and protocol only when the app trusts its proxy', () => {
+			const headers = {
+				host: 'internal:3000',
+				'x-forwarded-host': 'shop.example',
+				'x-forwarded-proto': 'https',
+			};
+
+			expect(origin(headers)).toBe('http://internal:3000');
+			expect(origin(headers, false)).toBe('http://internal:3000');
+			expect(origin(headers, { proto: true })).toBe('https://internal:3000');
+			expect(origin(headers, true)).toBe('https://shop.example');
+			expect(origin(headers, { host: true })).toBe('http://shop.example');
+		});
+
+		it('falls through to Host when a trusted forwarded host is not a host', () => {
+			expect(origin({ host: 'internal', 'x-forwarded-host': 'bad host' }, true)).toBe('http://internal');
+		});
+	});
+
+	it('uses the origin a caller already checked for the request URL', () => {
+		const req = new MockIncomingMessage();
+		req.method = 'GET';
+		req.url = '/page?a=1';
+		req.headers = { host: 'evil.example' };
+
+		const request = new NodeHttpRequestBridge().createWebRequest(
+			req as unknown as IncomingMessage,
+			'http://127.0.0.1:3000',
+			{
+				origin: 'https://shop.example',
+			},
+		);
+
+		expect(request.url).toBe('https://shop.example/page?a=1');
+	});
+
+	it('pauses the Node request while no one reads the body, and resumes it as the body is read', async () => {
+		const bridge = new NodeHttpRequestBridge();
+		const req = new MockIncomingMessage();
+		const request = bridge.createWebRequest(req as unknown as IncomingMessage, 'http://localhost:3000');
+
+		req.write('a'.repeat(1024));
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(req.isPaused()).toBe(true);
+
+		const reader = request.body!.getReader();
+		await reader.read();
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(req.isPaused()).toBe(false);
+		await reader.cancel();
 	});
 
 	it('does not attach a body for GET requests', () => {
@@ -106,7 +293,7 @@ describe('NodeHttpRequestBridge', () => {
 		req.end('discarded');
 	});
 
-	it('normalizes aborted request bodies into NodeClientAbortError', async () => {
+	it('normalizes aborted request bodies into ClientAbortError', async () => {
 		const bridge = new NodeHttpRequestBridge();
 		const req = new MockIncomingMessage();
 
@@ -115,7 +302,7 @@ describe('NodeHttpRequestBridge', () => {
 
 		req.emitAbort();
 
-		await expect(bodyRead).rejects.toBeInstanceOf(NodeClientAbortError);
+		await expect(bodyRead).rejects.toBeInstanceOf(ClientAbortError);
 	});
 
 	it('handles ECONNRESET after an aborted request event', async () => {
@@ -127,11 +314,11 @@ describe('NodeHttpRequestBridge', () => {
 		req.emitAbort();
 		req.emitNodeError('ECONNRESET');
 
-		await expect(bodyRead).rejects.toBeInstanceOf(NodeClientAbortError);
+		await expect(bodyRead).rejects.toBeInstanceOf(ClientAbortError);
 		expect(req.listenerCount('error')).toBe(0);
 	});
 
-	it('normalizes ECONNRESET request stream errors into NodeClientAbortError', async () => {
+	it('normalizes ECONNRESET request stream errors into ClientAbortError', async () => {
 		const bridge = new NodeHttpRequestBridge();
 		const req = new MockIncomingMessage();
 
@@ -140,7 +327,7 @@ describe('NodeHttpRequestBridge', () => {
 
 		req.emitNodeError('ECONNRESET');
 
-		await expect(bodyRead).rejects.toBeInstanceOf(NodeClientAbortError);
+		await expect(bodyRead).rejects.toBeInstanceOf(ClientAbortError);
 	});
 
 	it('streams response bodies to the Node response without buffering through arrayBuffer', async () => {
@@ -172,7 +359,7 @@ describe('NodeHttpRequestBridge', () => {
 		expect(arrayBufferSpy).not.toHaveBeenCalled();
 	});
 
-	it('normalizes closed response streams into NodeClientAbortError', async () => {
+	it('normalizes closed response streams into ClientAbortError', async () => {
 		const bridge = new NodeHttpRequestBridge();
 		const response = new Response(
 			new ReadableStream({
@@ -186,7 +373,7 @@ describe('NodeHttpRequestBridge', () => {
 		res.destroy();
 
 		await expect(bridge.sendNodeResponse(res as unknown as ServerResponse, response)).rejects.toBeInstanceOf(
-			NodeClientAbortError,
+			ClientAbortError,
 		);
 	});
 

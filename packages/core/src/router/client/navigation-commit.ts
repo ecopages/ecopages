@@ -1,4 +1,5 @@
 import type { EcoNavigationDirection } from './navigation-coordinator.ts';
+import { isSameBrowserBuild } from './browser-build.ts';
 import { completeNavigationLifecycle, dispatchBeforeSwap } from './navigation-lifecycle.ts';
 import {
 	activatePreparedNavigationScripts,
@@ -39,17 +40,29 @@ function resolveIsSuperseded(input: NavigationCommitPipelineInput): () => boolea
 	return input.isSuperseded ?? input.isStale;
 }
 
+/**
+ * Whether the page must get a full navigation instead of a swap.
+ *
+ * @remarks
+ * A page rendered at another browser build than the current one gets one before `eco:before-swap` is
+ * dispatched or anything of it runs; see {@link isSameBrowserBuild}. Otherwise a before-swap listener decides.
+ */
+function requiresFullNavigation(input: NavigationCommitPipelineInput): boolean {
+	if (!isSameBrowserBuild(input.newDocument)) return true;
+	return dispatchBeforeSwap(document, {
+		url: input.url,
+		direction: input.direction,
+		newDocument: input.newDocument,
+	}).requestedReload;
+}
+
 /** Runs shared document work around the router-specific page swap. */
 export async function commitNavigationPage(
 	input: NavigationCommitPipelineInput,
 ): Promise<NavigationCommitPipelineResult> {
 	let headUpdate: NavigationHeadUpdate | null = null;
 	try {
-		const { requestedReload } = dispatchBeforeSwap(document, {
-			url: input.url,
-			direction: input.direction,
-			newDocument: input.newDocument,
-		});
+		const requestedReload = requiresFullNavigation(input);
 		if (input.isStale()) return 'stale';
 		if (requestedReload) {
 			return await requestReload(input);

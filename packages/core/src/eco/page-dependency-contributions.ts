@@ -4,13 +4,22 @@ import type {
 	PageDependenciesResult,
 } from '../types/contracts.ts';
 
+/**
+ * Fails a dependency bag that still sets `modules`, which an untyped config or a JavaScript file can.
+ *
+ * @remarks
+ * Dropping the key silently would lose a package load or a React Page hydration without a trace.
+ */
+export function assertNoRemovedModules(file: string, dependencies: object | undefined): void {
+	if (dependencies && 'modules' in dependencies) {
+		throw new Error(
+			`[ecopages] ${file}: \`dependencies.modules\` was removed. Load a package in the browser from a Browser Script (\`scripts: ['./name.script.ts']\` that imports it), and set \`explicitGraph\` or configure a router for React Page hydration.`,
+		);
+	}
+}
+
 function hasCollectableDependencyFields(dependencies: EcoComponentDependencies): boolean {
-	return Boolean(
-		dependencies.stylesheets?.length ||
-		dependencies.scripts?.length ||
-		dependencies.modules?.length ||
-		dependencies.components?.length,
-	);
+	return Boolean(dependencies.stylesheets?.length || dependencies.scripts?.length || dependencies.components?.length);
 }
 
 /**
@@ -29,6 +38,7 @@ export function listFileOwnedDependencyContributions(
 	const nested = result.contributions ?? [];
 	const { contributions: _contributions, ownerFile, ...dependencies } = result;
 	const listed: FileOwnedDependencyContribution[] = [];
+	assertNoRemovedModules(ownerFile ?? 'page dependencies', dependencies);
 
 	if (hasCollectableDependencyFields(dependencies)) {
 		listed.push(ownerFile ? { ...dependencies, ownerFile } : dependencies);
@@ -45,7 +55,7 @@ export function listFileOwnedDependencyContributions(
  * Merges base page dependencies with additional dependencies (such as those returned by a content entry).
  *
  * @remarks
- * Keeps each file-owned contribution intact, including `modules`. Relative assets
+ * Keeps each file-owned contribution intact. Relative assets
  * are not flattened under a single `ownerFile`, so a Page's `./page.css` cannot
  * resolve against a content entry directory. Object-spread of two bags copies
  * `ownerFile` onto the other side's relative paths; use this helper instead.

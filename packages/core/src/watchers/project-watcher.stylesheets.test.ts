@@ -1,12 +1,12 @@
 import fs from 'node:fs';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { importViewModule } from '../build/server/import-view-module.ts';
+import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { StylesheetInvalidation } from '../plugins/processor.ts';
 import { InliningProcessor } from '../__fixtures__/stylesheets/inlining-processor.ts';
 import { ScopingProcessor } from '../__fixtures__/stylesheets/scoping-processor.ts';
-import { requireAppRuntime } from '../utils/app-runtime.ts';
+import { attachDevServerGraph } from '../build/server/dev-server-graph.test-helpers.ts';
 import { createTempRoot, startHmrManager, writeSourceFile } from '../adapters/shared/hmr/hmr-manager.test-helpers.ts';
 import { createMockBridge, subscribeWithFakeFileSystemWatch } from './project-watcher.test-helpers.ts';
 
@@ -15,11 +15,11 @@ afterEach(() => {
 });
 
 /**
- * Imports `entry` the way a Page render does, through the app module loader, which caches the server module and
- * records its inputs, and returns its default export.
+ * Imports `entry` the way a Page render does, through the app module loader from the dev server graph, and returns
+ * its default export.
  */
 async function renderServerModule(config: EcoPagesAppConfig, entry: string): Promise<string> {
-	const module = await importViewModule<{ default: string }>(config, entry);
+	const module = await requireAppRuntime(config).moduleLoader.importModule<{ default: string }>(entry);
 	return module.default;
 }
 
@@ -43,6 +43,7 @@ describe('a stylesheet a component imports as text, when one of its partials cha
 			integrations: [],
 			processors: [new InliningProcessor()],
 		});
+		await attachDevServerGraph(config);
 		const { manager, broadcasts } = startHmrManager(config, 1);
 		const { emit } = await subscribeWithFakeFileSystemWatch({
 			config,
@@ -59,7 +60,6 @@ describe('a stylesheet a component imports as text, when one of its partials cha
 		const before = await stylesheetImport();
 		expect(await request(before!)).toContain('--accent: red');
 		expect(await renderServerModule(config, script)).toContain('--accent: red');
-		const serverGeneration = requireAppRuntime(config).serverInvalidation.currentGeneration();
 
 		fs.writeFileSync(tokens, ':root { --accent: blue; }\n');
 		await emit('change', tokens);
@@ -71,7 +71,6 @@ describe('a stylesheet a component imports as text, when one of its partials cha
 		const after = await stylesheetImport();
 		expect(after).not.toBe(before);
 		expect(await request(after!)).toContain('--accent: blue');
-		expect(requireAppRuntime(config).serverInvalidation.currentGeneration()).toBeGreaterThan(serverGeneration);
 		expect(await renderServerModule(config, script)).toContain('--accent: blue');
 	});
 });

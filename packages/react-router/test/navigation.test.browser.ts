@@ -1,3 +1,5 @@
+import { setPageState } from '@ecopages/react/page-runtime';
+import { clearPageState } from '../../integrations/react/src/hydration/browser/page-runtime.ts';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/client';
 import { extractProps, extractComponentUrl, loadPageModuleFromDocument } from '../src/navigation';
@@ -23,40 +25,28 @@ function createMockDocument(html: string): Document {
 
 describe('extractProps', () => {
 	beforeEach(() => {
-		if (typeof window !== 'undefined') {
-			delete window.__ECO_PAGES__;
-		}
+		clearPageState();
 	});
 
-	it('should extract props from window.__ECO_PAGES__.page for current document', () => {
-		if (typeof window === 'undefined') return;
-
-		window.__ECO_PAGES__ = {
-			...window.__ECO_PAGES__,
-			page: {
-				module: '/page.js',
-				props: { title: 'Test Page', count: 42 },
-			},
-		};
+	it('should extract props from the active Page state for current document', () => {
+		setPageState({
+			module: '/page.js',
+			props: { title: 'Test Page', count: 42 },
+		});
 
 		const props = extractProps(document);
 		expect(props).toEqual({ title: 'Test Page', count: 42 });
 	});
 
 	it('should handle nested props correctly', () => {
-		if (typeof window === 'undefined') return;
-
-		window.__ECO_PAGES__ = {
-			...window.__ECO_PAGES__,
-			page: {
-				module: '/page.js',
-				props: {
-					user: { name: 'John', age: 30 },
-					items: [1, 2, 3],
-					metadata: { tags: ['a', 'b'] },
-				},
+		setPageState({
+			module: '/page.js',
+			props: {
+				user: { name: 'John', age: 30 },
+				items: [1, 2, 3],
+				metadata: { tags: ['a', 'b'] },
 			},
-		};
+		});
 
 		const props = extractProps(document);
 		expect(props).toEqual({
@@ -66,26 +56,22 @@ describe('extractProps', () => {
 		});
 	});
 
-	it('should return empty object when window.__ECO_PAGES__.page is undefined', () => {
-		if (typeof window === 'undefined') return;
-
+	it('should return empty object when the active Page state is undefined', () => {
 		const props = extractProps(document);
 		expect(props).toEqual({});
 	});
 
-	it('should return empty object when window.__ECO_PAGES__.page.props is undefined', () => {
-		if (typeof window === 'undefined') return;
-
-		window.__ECO_PAGES__ = {
-			...window.__ECO_PAGES__,
-			page: {
-				module: '/page.js',
-				props: undefined as any,
-			},
-		};
-
-		const props = extractProps(document);
-		expect(props).toEqual({});
+	it('should return empty object when the Page envelope has no props', () => {
+		const script = document.createElement('script');
+		script.id = '__ECO_PAGE_DATA__';
+		script.type = 'application/json';
+		script.textContent = '{"schemaVersion":2,"moduleUrl":"/page.js"}';
+		document.head.append(script);
+		try {
+			expect(extractProps(document)).toEqual({});
+		} finally {
+			script.remove();
+		}
 	});
 
 	it('should return empty object for fetched documents without props script', () => {
@@ -99,7 +85,7 @@ describe('extractProps', () => {
 		const html = `
 			<html>
 				<body>
-					<script id="__ECO_PAGE_DATA__" type="application/json">{"params":{"slug":"test-post"},"query":{}}</script>
+					<script id="__ECO_PAGE_DATA__" type="application/json">{"schemaVersion":2,"moduleUrl":"/page.js","props":{"params":{"slug":"test-post"},"query":{}}}</script>
 				</body>
 			</html>
 		`;
@@ -108,11 +94,11 @@ describe('extractProps', () => {
 		expect(props).toEqual({ params: { slug: 'test-post' }, query: {} });
 	});
 
-	it('should extract props from a v1 page-data envelope', () => {
+	it('should extract props from a page-data envelope', () => {
 		const doc = createMockDocument(`
 			<html><body>
 				<script id="__ECO_PAGE_DATA__" type="application/json">
-					{"schemaVersion":1,"navigationOwner":"react-router","moduleUrl":"/assets/docs.js","props":{"slug":"intro"}}
+					{"schemaVersion":2,"moduleUrl":"/assets/docs.js","props":{"slug":"intro"}}
 				</script>
 			</body></html>
 		`);
@@ -137,7 +123,7 @@ describe('extractProps', () => {
 		const html = `
 			<html>
 				<body>
-					<script id="__ECO_PAGE_DATA__" type="application/json">{"user":{"name":"John","roles":["admin","user"]},"items":[1,2,3]}</script>
+					<script id="__ECO_PAGE_DATA__" type="application/json">{"schemaVersion":2,"moduleUrl":"/page.js","props":{"user":{"name":"John","roles":["admin","user"]},"items":[1,2,3]}}</script>
 				</body>
 			</html>
 		`;
@@ -165,62 +151,43 @@ describe('extractProps', () => {
 
 describe('extractComponentUrl', () => {
 	beforeEach(() => {
-		if (typeof window !== 'undefined') {
-			delete window.__ECO_PAGES__;
-		}
+		clearPageState();
 	});
 
-	it('should extract component URL from window.__ECO_PAGES__.page for current document', async () => {
-		if (typeof window === 'undefined') return;
-
+	it('should extract component URL from the active Page state for current document', async () => {
 		const pageModuleUrl = `${DEV_TRANSFORM_URL_PREFIX}/pages/about.js`;
 
-		window.__ECO_PAGES__ = {
-			...window.__ECO_PAGES__,
-			page: {
-				module: pageModuleUrl,
-				props: {},
-			},
-		};
+		setPageState({
+			module: pageModuleUrl,
+			props: {},
+		});
 
 		const url = await extractComponentUrl(document);
 		expect(url).toBe(pageModuleUrl);
 	});
 
 	it('should handle component URLs with query parameters', async () => {
-		if (typeof window === 'undefined') return;
-
 		const pageModuleUrl = `${DEV_TRANSFORM_URL_PREFIX}/pages/about.js?version=1`;
 
-		window.__ECO_PAGES__ = {
-			...window.__ECO_PAGES__,
-			page: {
-				module: pageModuleUrl,
-				props: {},
-			},
-		};
+		setPageState({
+			module: pageModuleUrl,
+			props: {},
+		});
 
 		const url = await extractComponentUrl(document);
 		expect(url).toBe(pageModuleUrl);
 	});
 
-	it('should return null when window.__ECO_PAGES__.page is missing', async () => {
-		if (typeof window === 'undefined') return;
-
+	it('should return null when the active Page state is missing', async () => {
 		const url = await extractComponentUrl(document);
 		expect(url).toBeNull();
 	});
 
-	it('should return null when window.__ECO_PAGES__.page.module is missing', async () => {
-		if (typeof window === 'undefined') return;
-
-		window.__ECO_PAGES__ = {
-			...window.__ECO_PAGES__,
-			page: {
-				module: undefined as any,
-				props: {},
-			},
-		};
+	it('should return null when the active Page module URL is missing', async () => {
+		setPageState({
+			module: '',
+			props: {},
+		});
 
 		const url = await extractComponentUrl(document);
 		expect(url).toBeNull();
@@ -233,11 +200,11 @@ describe('extractComponentUrl', () => {
 		expect(url).toBeNull();
 	});
 
-	it('should discover the page module from a v1 page-data envelope', async () => {
+	it('should discover the page module from a page-data envelope', async () => {
 		const doc = createMockDocument(`
 			<html><body>
 				<script id="__ECO_PAGE_DATA__" type="application/json">
-					{"schemaVersion":1,"navigationOwner":"react-router","moduleUrl":"/assets/pages/docs.js","props":{}}
+					{"schemaVersion":2,"moduleUrl":"/assets/pages/docs.js","props":{}}
 				</script>
 			</body></html>
 		`);
@@ -248,18 +215,17 @@ describe('extractComponentUrl', () => {
 		fetchSpy.mockRestore();
 	});
 
-	it('should use the explicit page bootstrap script src when the envelope is absent', async () => {
+	it('does not take the Page module from the bootstrap tag, which is the same on every Page', async () => {
 		const doc = createMockDocument(`
 			<html>
 				<body>
-					<script src="/assets/grouped/react-pages-dashboard.js" type="module" data-eco-page-bootstrap="react-router"></script>
+					<script src="/assets/page-bootstrap.js" type="module" data-eco-page-bootstrap="eco-router"></script>
 				</body>
 			</html>
 		`);
 		const fetchSpy = vi.spyOn(globalThis, 'fetch');
 
-		const url = await extractComponentUrl(doc);
-		expect(url).toBe(`${window.location.origin}/assets/grouped/react-pages-dashboard.js`);
+		expect(extractComponentUrl(doc)).toBeNull();
 		expect(fetchSpy).not.toHaveBeenCalled();
 		fetchSpy.mockRestore();
 	});
@@ -288,9 +254,7 @@ describe('loadPageModuleFromDocument', () => {
 
 	beforeEach(() => {
 		consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-		if (typeof window !== 'undefined') {
-			delete window.__ECO_PAGES__;
-		}
+		clearPageState();
 	});
 
 	afterEach(() => {
@@ -323,7 +287,7 @@ describe('loadPageModuleFromDocument', () => {
 			[
 				`<html ${ECO_DOCUMENT_OWNER_ATTRIBUTE}="react-router">`,
 				'<body>',
-				`<script id="__ECO_PAGE_DATA__" type="application/json">{"schemaVersion":1,"navigationOwner":"react-router","moduleUrl":"${moduleUrl}","props":{"message":"hello"}}</script>`,
+				`<script id="__ECO_PAGE_DATA__" type="application/json">{"schemaVersion":2,"moduleUrl":"${moduleUrl}","props":{"message":"hello"}}</script>`,
 				'</body>',
 				'</html>',
 			].join(''),
@@ -334,28 +298,6 @@ describe('loadPageModuleFromDocument', () => {
 		expect(result?.props).toEqual({ message: 'hello' });
 		expect(result?.doc).toBe(doc);
 		expect(result?.finalPath).toBe('/test');
-		expect(result?.moduleUrl).toBe(moduleUrl);
-		expect(typeof result?.Component).toBe('function');
-	});
-
-	it('should prefer a provided module URL override when loading a fetched document', async () => {
-		const moduleUrl = '/packages/react-router/test/fixtures/test-page-module.ts';
-		const doc = createMockDocument(
-			[
-				`<html ${ECO_DOCUMENT_OWNER_ATTRIBUTE}="react-router">`,
-				'<body>',
-				'<script id="__ECO_PAGE_DATA__" type="application/json">{"message":"override"}</script>',
-				'<script src="/assets/ecopages-react-stale.js" type="module"></script>',
-				'</body>',
-				'</html>',
-			].join(''),
-		);
-
-		const result = await loadPageModuleFromDocument(doc, '/test', {
-			moduleUrlOverride: moduleUrl,
-		});
-
-		expect(result?.props).toEqual({ message: 'override' });
 		expect(result?.moduleUrl).toBe(moduleUrl);
 		expect(typeof result?.Component).toBe('function');
 	});
@@ -383,8 +325,7 @@ describe('resolveReactNavigation', () => {
 	describe('when the page module fails', () => {
 		const createPageHtml = (moduleUrl: string) =>
 			`<html><body><script id="__ECO_PAGE_DATA__" type="application/json">${JSON.stringify({
-				schemaVersion: 1,
-				navigationOwner: 'react-router',
+				schemaVersion: 2,
 				moduleUrl,
 				props: {},
 			})}</script></body></html>`;
@@ -422,6 +363,60 @@ describe('resolveReactNavigation', () => {
 			});
 
 			expect(outcome).toEqual({ kind: 'stale' });
+		});
+	});
+
+	describe('when the next page was rendered at another browser build', () => {
+		const createVersionedPageHtml = (version: string, moduleUrl: string) =>
+			`<html><head><meta name="eco-browser-build" content="${version}"></head><body><script id="__ECO_PAGE_DATA__" type="application/json">${JSON.stringify(
+				{ schemaVersion: 2, moduleUrl, props: {} },
+			)}</script></body></html>`;
+
+		beforeEach(() => {
+			const meta = document.createElement('meta');
+			meta.name = 'eco-browser-build';
+			meta.content = 'a1.1';
+			document.head.append(meta);
+		});
+
+		afterEach(() => {
+			document.head.querySelector('meta[name="eco-browser-build"]')?.remove();
+		});
+
+		it('uses a full navigation before loading anything of the page', async () => {
+			const moduleUrl = new URL('./fixtures/throwing-page-module.ts', import.meta.url).toString();
+			vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+				htmlPageResponse(createVersionedPageHtml('a1.2', moduleUrl)),
+			);
+			const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+			const outcome = await resolveReactNavigation({
+				url: '/rebuilt',
+				signal: new AbortController().signal,
+				isStale: () => false,
+				isPopState: false,
+				pushHistory: true,
+			});
+
+			expect(outcome).toEqual({ kind: 'hard-navigation', href: '/rebuilt', mode: 'location' });
+			expect(errorSpy).not.toHaveBeenCalled();
+		});
+
+		it('swaps the page in when its version matches', async () => {
+			const moduleUrl = new URL('./fixtures/test-page-module.ts', import.meta.url).toString();
+			vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+				htmlPageResponse(createVersionedPageHtml('a1.1', moduleUrl)),
+			);
+
+			const outcome = await resolveReactNavigation({
+				url: '/same',
+				signal: new AbortController().signal,
+				isStale: () => false,
+				isPopState: false,
+				pushHistory: true,
+			});
+
+			expect(outcome.kind).toBe('spa');
 		});
 	});
 

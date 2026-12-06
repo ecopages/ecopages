@@ -8,7 +8,7 @@ const repoRoot = path.resolve(import.meta.dirname, '../../..');
 test.describe.configure({ mode: 'serial' });
 
 test.describe('A React build moved to another folder under `ecopages start`', () => {
-	registerReactAppTests(test, { rendersRequests: true });
+	registerReactAppTests(test, { rendersRequests: true, preloadsModules: true });
 
 	test('links the package stylesheet a plain component imports on a dynamic Page', async ({ page }) => {
 		await page.goto('/dynamic');

@@ -9,7 +9,7 @@ import type { ProcessedAsset } from '@ecopages/core/integration';
 import type { HtmlDocumentContribution } from '@ecopages/core/integration';
 import type { ReactNode } from 'react';
 import { isReactManagedComponent } from '../render/component-ownership.ts';
-import { ECO_PAGE_DATA_TIERS_KEY } from './page-data-manifest.ts';
+import { ECO_PAGE_DATA_ROUTER_KEY, ECO_PAGE_DATA_TIERS_KEY } from './page-data-manifest.ts';
 
 type PagePayloadOptions = {
 	pageProps?: HtmlTemplateProps['pageProps'];
@@ -17,6 +17,8 @@ type PagePayloadOptions = {
 	query: IntegrationRendererRenderOptions<ReactNode>['query'];
 	/** The props each layout tier renders with, outer to inner, as the server resolved them. */
 	layoutTiers?: readonly Record<string, unknown>[];
+	/** The JSON options of the router adapter, which its bootstrap reads from the page data. */
+	routerOptions?: unknown;
 };
 
 type PagePackage = IntegrationRendererRenderOptions<ReactNode>['pagePackage'];
@@ -30,37 +32,26 @@ type PagePackage = IntegrationRendererRenderOptions<ReactNode>['pagePackage'];
  */
 export class PagePayloadService {
 	/**
-	 * Resolves the browser-importable page module URL from processed page entry assets.
+	 * Resolves the browser-importable page module URL from the processed Page module asset.
+	 *
+	 * @remarks
+	 * The Page module is an entry of the browser build, so its URL is the output the build recorded, or the
+	 * development transform URL: it is read from the Page Package, never guessed.
 	 */
-	resolvePageModuleUrl(
-		pagePackage: PagePackage | undefined,
-		options: { routerEnabled: boolean },
-	): string | undefined {
-		if (!options.routerEnabled) {
-			return undefined;
-		}
-
-		const entryScripts =
-			pagePackage?.pageBrowserGraph?.entryAssets.filter(
-				(asset): asset is ProcessedAsset & { srcUrl: string } =>
-					asset.kind === 'script' && typeof asset.srcUrl === 'string',
-			) ?? [];
-		const bootstrapScript = entryScripts.find(
-			(asset) => asset.attributes?.['data-eco-page-bootstrap'] === 'react-router',
-		);
-
-		return bootstrapScript?.srcUrl ?? entryScripts[0]?.srcUrl;
+	resolvePageModuleUrl(pagePackage: PagePackage | undefined): string | undefined {
+		return pagePackage?.assets.find(
+			(asset): asset is ProcessedAsset & { srcUrl: string } =>
+				asset.kind === 'script' && asset.packageRole === 'page-module' && typeof asset.srcUrl === 'string',
+		)?.srcUrl;
 	}
 
 	/**
-	 * Creates the `__ECO_PAGE_DATA__` script for router hydration.
+	 * Creates the `__ECO_PAGE_DATA__` script of a hydrating Page.
 	 *
 	 * @remarks
-	 * When `moduleUrl` is present, emits the v1 envelope via
-	 * {@link serializePageDataManifestScript}. Otherwise emits legacy flat props
-	 * for non-router shells.
+	 * Without a `moduleUrl` the Page does not hydrate and the script carries flat props that no bootstrap reads.
 	 */
-	buildRouterPageDataScript(pageProps: HtmlTemplateProps['pageProps'] | undefined, moduleUrl?: string): string {
+	buildPageDataScript(pageProps: HtmlTemplateProps['pageProps'] | undefined, moduleUrl?: string): string {
 		const props = { ...((pageProps ?? {}) as EcoPageDataProps) };
 		if (moduleUrl) {
 			return serializePageDataManifestScript({ moduleUrl, props });
@@ -86,7 +77,7 @@ export class PagePayloadService {
 		return [
 			{
 				placement: 'head-append',
-				html: this.buildRouterPageDataScript(options.pageProps, options.pageModuleUrl),
+				html: this.buildPageDataScript(options.pageProps, options.pageModuleUrl),
 			},
 		];
 	}
@@ -95,7 +86,7 @@ export class PagePayloadService {
 	 * Builds the browser-safe page-props object embedded into the final HTML.
 	 *
 	 * @remarks
-	 * Carries what the Page's `props` hook returned, its Params and Query, and the layout tier props. Request
+	 * Carries what the Page's `props` hook returned, its Params and Query, the layout tier props and the router options. Request
 	 * `locals` never reach it: a Page that needs a value from them returns it from `props`. Page module identity is
 	 * threaded via `HtmlTemplateProps.pageModuleUrl`, not serialized page props.
 	 */
@@ -105,6 +96,7 @@ export class PagePayloadService {
 			params: options.params,
 			query: options.query,
 			...(options.layoutTiers && { [ECO_PAGE_DATA_TIERS_KEY]: options.layoutTiers }),
+			...(options.routerOptions !== undefined && { [ECO_PAGE_DATA_ROUTER_KEY]: options.routerOptions }),
 		};
 	}
 }

@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { path } from '@ecopages/file-system/path';
 import { tmpdir } from 'node:os';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { fileSystem } from '@ecopages/file-system';
 import type {
 	EcoBuildOnLoadArgs,
 	EcoBuildOnLoadResult,
@@ -9,11 +10,15 @@ import type {
 	EcoBuildOnResolveResult,
 	EcoBuildPlugin,
 	EcoBuildPluginBuilder,
-} from '@ecopages/core/integration';
+} from '@ecopages/core/integration/build';
 import { createClientGraphBoundaryPlugin } from './boundary-plugin.ts';
 import { RolldownBuildAdapter } from '../../../../core/src/build/rolldown/rolldown-build-adapter.ts';
 import { getBuildEntryOutput } from '../../../../core/src/build/build-graph.ts';
 import { assertBuildSucceeded } from '../../../../core/src/build/build-log.ts';
+import { DevModuleAccess } from '../../../../core/src/dev/transform-server/dev-module-access.ts';
+import type { ClientGraphBoundaryEntry } from './boundary-plugin.ts';
+
+const keyed = (filepath: string): ClientGraphBoundaryEntry => ({ sourceKey: filepath, filepath });
 
 type OnLoadRegistration = {
 	options: { filter: RegExp; exclude?: RegExp };
@@ -59,16 +64,6 @@ function createPluginTestHarness(
 	};
 }
 
-/**
- * Evaluates a transformed plain-JavaScript fixture and returns its default export's `render()` result.
- */
-async function renderTransformed(tempDir: string, name: string, transformed: string): Promise<unknown> {
-	const outputPath = path.join(tempDir, `${name}.transformed.mjs`);
-	writeFileSync(outputPath, transformed);
-	const module = (await import(path.toFileUrl(outputPath).href)) as { default: { render: () => unknown } };
-	return module.default.render();
-}
-
 async function withTempDir(run: (tempDir: string) => Promise<void>): Promise<void> {
 	const tempDir = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-client-graph-'))));
 	try {
@@ -79,6 +74,89 @@ async function withTempDir(run: (tempDir: string) => Promise<void>): Promise<voi
 }
 
 describe('createClientGraphBoundaryPlugin', () => {
+	it('fails a dev compile that inlines a file the dev server may not read, without opening it', async () => {
+		await withTempDir(async (tempDir) => {
+			writeFileSync(path.join(tempDir, '.env'), 'SECRET=1\n', 'utf-8');
+			mkdirSync(path.join(tempDir, 'src'), { recursive: true });
+			const component = path.join(tempDir, 'src/secret.tsx');
+			writeFileSync(
+				component,
+				[
+					"import fs from 'node:fs';",
+					"import path from 'node:path';",
+					"export const secret = fs.readFileSync(path.resolve('.env'), 'utf8');",
+				].join('\n'),
+				'utf-8',
+			);
+			const opened: string[] = [];
+			for (const method of ['hash', 'readFileSync', 'readFile', 'readFileAsBuffer'] as const) {
+				const original = fileSystem[method].bind(fileSystem) as (file: string) => unknown;
+				vi.spyOn(fileSystem, method).mockImplementation(((file: string) => {
+					if (file.endsWith('/.env')) opened.push(file);
+					return original(file);
+				}) as never);
+			}
+			const access = new DevModuleAccess({ srcDir: path.join(tempDir, 'src'), workspaceRoot: tempDir });
+			const harness = createPluginTestHarness({ projectRoot: tempDir, absWorkingDir: tempDir, access });
+
+			try {
+				await expect(harness.transformFile(component)).rejects.toThrow(
+					`${component} inlines ${path.join(tempDir, '.env')}, a file the dev server may not read`,
+				);
+				expect(opened).toEqual([]);
+			} finally {
+				vi.restoreAllMocks();
+			}
+		});
+	});
+
+	it('compiles in dev a hydrated Page whose server-only props read a file outside srcDir, and drops the read', async () => {
+		await withTempDir(async (tempDir) => {
+			const appDir = path.join(tempDir, 'app');
+			writeFileSync(path.join(tempDir, 'data.json'), '{"secret":"outside"}', 'utf-8');
+			mkdirSync(path.join(appDir, 'src/pages'), { recursive: true });
+			const page = path.join(appDir, 'src/pages/index.tsx');
+			writeFileSync(
+				page,
+				[
+					"import fs from 'node:fs';",
+					"import path from 'node:path';",
+					'export const banner = "kept";',
+					'export default eco.page({',
+					"\tprops: async () => JSON.parse(fs.readFileSync(path.resolve('../data.json'), 'utf8')),",
+					'\trender: () => banner,',
+					'});',
+				].join('\n'),
+				'utf-8',
+			);
+			const access = new DevModuleAccess({ srcDir: path.join(appDir, 'src'), workspaceRoot: appDir });
+			const harness = createPluginTestHarness({ projectRoot: appDir, absWorkingDir: appDir, access });
+
+			const output = await harness.transformFile(page);
+
+			expect(output).toContain('render: () => banner');
+			expect(output).not.toContain('props');
+			expect(output).not.toContain('outside');
+		});
+	});
+
+	it('inlines in dev a file the dev server may read, where the browser module keeps the call', async () => {
+		await withTempDir(async (tempDir) => {
+			mkdirSync(path.join(tempDir, 'src'), { recursive: true });
+			writeFileSync(path.join(tempDir, 'src/greeting.txt'), 'hello', 'utf-8');
+			const component = path.join(tempDir, 'src/greeting.tsx');
+			writeFileSync(
+				component,
+				"export const greeting = fs.readFileSync(path.resolve('src/greeting.txt'), 'utf8');",
+				'utf-8',
+			);
+			const access = new DevModuleAccess({ srcDir: path.join(tempDir, 'src'), workspaceRoot: tempDir });
+			const harness = createPluginTestHarness({ projectRoot: tempDir, absWorkingDir: tempDir, access });
+
+			expect(await harness.transformFile(component)).toContain('export const greeting = "hello";');
+		});
+	});
+
 	it('keeps the standalone boundary for builds with an entrypoint map', async () => {
 		const tempDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-client-graph-')));
 		const entrypoint = path.join(tempDir, 'entry.tsx');
@@ -153,8 +231,8 @@ describe('createClientGraphBoundaryPlugin', () => {
 				{
 					absWorkingDir: tempDir,
 					projectRoot: tempDir,
-					entrypointFile: reactEntrypoint,
-					groupedEntrypointFiles: [reactEntrypoint],
+					entrypoint: keyed(reactEntrypoint),
+					groupedEntrypoints: [reactEntrypoint].map(keyed),
 				},
 				{ html: htmlEntrypoint, react: reactEntrypoint },
 			);
@@ -188,7 +266,7 @@ describe('createClientGraphBoundaryPlugin', () => {
 			);
 
 			const harness = createPluginTestHarness(
-				{ absWorkingDir: tempDir, projectRoot: tempDir, entrypointFile: reactEntrypoint },
+				{ absWorkingDir: tempDir, projectRoot: tempDir, entrypoint: keyed(reactEntrypoint) },
 				{ react: reactEntrypoint },
 			);
 			const transformed = (await harness.transformFile(script)) ?? readFileSync(script, 'utf-8');
@@ -220,7 +298,7 @@ describe('createClientGraphBoundaryPlugin', () => {
 			);
 
 			const harness = createPluginTestHarness(
-				{ absWorkingDir: tempDir, projectRoot: tempDir, entrypointFile: page },
+				{ absWorkingDir: tempDir, projectRoot: tempDir, entrypoint: keyed(page) },
 				{ react: page },
 			);
 			const transformed = (await harness.transformFile(page)) ?? readFileSync(page, 'utf-8');
@@ -240,93 +318,13 @@ describe('createClientGraphBoundaryPlugin', () => {
 			writeFileSync(entry, "import 'some-element-package/sidebar';\nexport const ready = true;", 'utf-8');
 
 			const harness = createPluginTestHarness(
-				{ absWorkingDir: tempDir, projectRoot: tempDir, entrypointFile: entry },
+				{ absWorkingDir: tempDir, projectRoot: tempDir, entrypoint: keyed(entry) },
 				{ script: entry },
 			);
 			const transformed = (await harness.transformFile(entry)) ?? readFileSync(entry, 'utf-8');
 
 			expect(transformed).toContain("import 'some-element-package/sidebar'");
 		});
-	});
-
-	it('scopes declared modules to their grouped entry', async () => {
-		const tempDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-client-graph-')));
-		const islandA = path.join(tempDir, 'island-a.tsx');
-		const islandB = path.join(tempDir, 'island-b.tsx');
-		const sharedHelper = path.join(tempDir, 'shared-helper.ts');
-		const writeIsland = (filePath: string, serverOnly: string, render: string) =>
-			writeFileSync(
-				filePath,
-				[
-					"import fs from 'node:fs';",
-					"import path from 'node:path';",
-					"import crypto from 'node:crypto';",
-					'const eco = { page: (options) => options };',
-					`export default eco.page({ middleware: [${serverOnly}], render: () => ${render} });`,
-				].join('\n'),
-				'utf-8',
-			);
-		writeIsland(islandA, 'fs, crypto', "path.basename('/a/b')");
-		writeIsland(islandB, 'path, crypto', 'typeof fs.readFileSync');
-		writeIsland(sharedHelper, 'crypto', "path.basename('/a/c') + typeof fs.readFileSync");
-
-		const registrations: OnLoadRegistration[] = [];
-		const groupedEntrypointFiles = [islandA, islandB];
-		const builder: EcoBuildPluginBuilder = {
-			onResolve: () => {},
-			onLoad: (options, callback) => registrations.push({ options, callback }),
-			module: () => {},
-			transform: () => {},
-			onEnd: () => {},
-			addWatchFile: () => {},
-			resolve: async () => undefined,
-		};
-
-		try {
-			for (const plugin of [
-				createClientGraphBoundaryPlugin({
-					entrypointFile: islandA,
-					groupedEntrypointFiles,
-					groupedDeclaredModules: ['node:fs', 'node:path'],
-					declaredModules: ['node:path'],
-				}),
-				createClientGraphBoundaryPlugin({
-					entrypointFile: islandB,
-					groupedEntrypointFiles,
-					groupedDeclaredModules: ['node:fs', 'node:path'],
-					declaredModules: ['node:fs'],
-				}),
-			]) {
-				await plugin.setup(builder);
-			}
-
-			const transformEntry = async (filePath: string): Promise<string> => {
-				for (const registration of registrations) {
-					if (!registration.options.filter.test(filePath)) continue;
-					const result = await registration.callback({ path: filePath });
-					if (typeof result?.contents === 'string') return result.contents;
-				}
-				return readFileSync(filePath, 'utf-8');
-			};
-
-			const transformedIslandA = await transformEntry(islandA);
-			expect(transformedIslandA).not.toContain("from 'node:fs'");
-			expect(transformedIslandA).toContain("from 'node:path'");
-			expect(transformedIslandA).not.toContain("from 'node:crypto'");
-			expect(await renderTransformed(tempDir, 'island-a', transformedIslandA)).toBe('b');
-			const transformedIslandB = await transformEntry(islandB);
-			expect(transformedIslandB).toContain("from 'node:fs'");
-			expect(transformedIslandB).not.toContain("from 'node:path'");
-			expect(transformedIslandB).not.toContain("from 'node:crypto'");
-			expect(await renderTransformed(tempDir, 'island-b', transformedIslandB)).toBe('function');
-			const transformedHelper = await transformEntry(sharedHelper);
-			expect(transformedHelper).toContain("from 'node:fs'");
-			expect(transformedHelper).toContain("from 'node:path'");
-			expect(transformedHelper).not.toContain("from 'node:crypto'");
-			expect(await renderTransformed(tempDir, 'shared-helper', transformedHelper)).toBe('cfunction');
-		} finally {
-			rmSync(tempDir, { recursive: true, force: true });
-		}
 	});
 
 	it('shares reachability rules across grouped entry boundary plugins', async () => {
@@ -370,8 +368,16 @@ describe('createClientGraphBoundaryPlugin', () => {
 
 		try {
 			for (const plugin of [
-				createClientGraphBoundaryPlugin({ entrypointFile: islandA, groupedEntrypointFiles }),
-				createClientGraphBoundaryPlugin({ entrypointFile: islandB, groupedEntrypointFiles }),
+				createClientGraphBoundaryPlugin({
+					absWorkingDir: tempDir,
+					entrypoint: keyed(islandA),
+					groupedEntrypoints: groupedEntrypointFiles.map(keyed),
+				}),
+				createClientGraphBoundaryPlugin({
+					absWorkingDir: tempDir,
+					entrypoint: keyed(islandB),
+					groupedEntrypoints: groupedEntrypointFiles.map(keyed),
+				}),
 			]) {
 				await plugin.setup(builder);
 			}
@@ -392,95 +398,13 @@ describe('createClientGraphBoundaryPlugin', () => {
 		}
 	});
 
-	it('keeps per-entry declarations in an app-wide browser build', async () => {
-		const tempDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-client-graph-')));
-		const islandA = path.join(tempDir, 'island-a.tsx');
-		const islandB = path.join(tempDir, 'island-b.tsx');
-		const htmlEntry = path.join(tempDir, 'shell.ts');
-		const writeIsland = (filePath: string, serverOnly: string, render: string) =>
-			writeFileSync(
-				filePath,
-				[
-					"import { readFileSync, writeFileSync } from 'node:fs';",
-					'const eco = { page: (options) => options };',
-					`export default eco.page({ middleware: [${serverOnly}], render: () => typeof ${render} });`,
-				].join('\n'),
-				'utf-8',
-			);
-		writeIsland(islandA, 'writeFileSync', 'readFileSync');
-		writeIsland(islandB, 'readFileSync', 'writeFileSync');
-		writeFileSync(htmlEntry, "import fs from 'node:fs';\nexport default String(!!fs);", 'utf-8');
-
-		const registrations: OnLoadRegistration[] = [];
-		const entrypoints = { islandA, islandB, htmlEntry };
-		const builder: EcoBuildPluginBuilder = {
-			entrypoints,
-			onResolve: () => {},
-			onLoad: (options, callback) => registrations.push({ options, callback }),
-			module: () => {},
-			transform: () => {},
-			onEnd: () => {},
-			addWatchFile: () => {},
-			resolve: async () => undefined,
-		};
-
-		try {
-			for (const plugin of [
-				createClientGraphBoundaryPlugin({
-					absWorkingDir: tempDir,
-					projectRoot: tempDir,
-					entrypointFile: islandA,
-					groupedEntrypointFiles: [islandA, islandB],
-					groupedDeclaredModules: ['node:fs{readFileSync}', 'node:fs{writeFileSync}'],
-					declaredModules: ['node:fs{readFileSync}'],
-				}),
-				createClientGraphBoundaryPlugin({
-					absWorkingDir: tempDir,
-					projectRoot: tempDir,
-					entrypointFile: islandB,
-					groupedEntrypointFiles: [islandA, islandB],
-					groupedDeclaredModules: ['node:fs{readFileSync}', 'node:fs{writeFileSync}'],
-					declaredModules: ['node:fs{writeFileSync}'],
-				}),
-			]) {
-				await plugin.setup(builder);
-			}
-
-			const transformEntry = async (filePath: string): Promise<string | undefined> => {
-				for (const registration of registrations) {
-					if (!registration.options.filter.test(filePath)) continue;
-					const result = await registration.callback({ path: filePath });
-					if (typeof result?.contents === 'string') return result.contents;
-				}
-				return undefined;
-			};
-
-			const transformedIslandA = await transformEntry(islandA);
-			const transformedIslandB = await transformEntry(islandB);
-			expect(transformedIslandA).toContain("import { readFileSync } from 'node:fs';");
-			expect(transformedIslandA).not.toContain("writeFileSync } from 'node:fs';");
-			expect(transformedIslandB).toContain("import { writeFileSync } from 'node:fs';");
-			expect(transformedIslandB).not.toContain("readFileSync, writeFileSync } from 'node:fs';");
-			expect(await renderTransformed(tempDir, 'island-a', transformedIslandA!)).toBe('function');
-			expect(await renderTransformed(tempDir, 'island-b', transformedIslandB!)).toBe('function');
-			expect(await transformEntry(htmlEntry)).toBeUndefined();
-		} finally {
-			rmSync(tempDir, { recursive: true, force: true });
-		}
-	});
-
 	it('evaluates a shared island module once across app-wide hydration entries', async () => {
 		const tempDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-client-graph-')));
 		const store = path.join(tempDir, 'cart-store.js');
 		const hydrationA = path.join(tempDir, 'hydration-a.js');
 		const hydrationB = path.join(tempDir, 'hydration-b.js');
-		const globalKey = `__ecopages_cart_store_${Math.random().toString(36).slice(2)}`;
-		const globalState = globalThis as Record<string, unknown>;
 		writeFileSync(path.join(tempDir, 'package.json'), '{"type":"module"}');
-		writeFileSync(
-			store,
-			`globalThis[${JSON.stringify(globalKey)}] = (globalThis[${JSON.stringify(globalKey)}] ?? 0) + 1; export const cart = {};`,
-		);
+		writeFileSync(store, 'export const cart = {};');
 		writeFileSync(hydrationA, "import { cart } from './cart-store.js'; export { cart };");
 		writeFileSync(hydrationB, "import { cart } from './cart-store.js'; export { cart };");
 
@@ -500,12 +424,11 @@ describe('createClientGraphBoundaryPlugin', () => {
 			expect(hydrationAOutput).toBeDefined();
 			expect(hydrationBOutput).toBeDefined();
 
-			await import(path.toFileUrl(hydrationAOutput!).href);
-			await import(path.toFileUrl(hydrationBOutput!).href);
+			const a = (await import(path.toFileUrl(hydrationAOutput!).href)) as { cart: object };
+			const b = (await import(path.toFileUrl(hydrationBOutput!).href)) as { cart: object };
 
-			expect(globalState[globalKey]).toBe(1);
+			expect(a.cart).toBe(b.cart);
 		} finally {
-			delete globalState[globalKey];
 			rmSync(tempDir, { recursive: true, force: true });
 		}
 	});
@@ -539,8 +462,8 @@ describe('createClientGraphBoundaryPlugin', () => {
 					createClientGraphBoundaryPlugin({
 						absWorkingDir: tempDir,
 						projectRoot: tempDir,
-						entrypointFile: island,
-						groupedEntrypointFiles: [island],
+						entrypoint: keyed(island),
+						groupedEntrypoints: [island].map(keyed),
 					}),
 				],
 			});
@@ -605,7 +528,7 @@ describe('createClientGraphBoundaryPlugin', () => {
 		}
 	});
 
-	it('strips undeclared node and bare imports while keeping declared modules', async () => {
+	it('strips node imports and keeps the named imports of ordinary packages', async () => {
 		const tempDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-client-graph-')));
 		const filePath = path.join(tempDir, 'component.tsx');
 		writeFileSync(
@@ -618,8 +541,7 @@ describe('createClientGraphBoundaryPlugin', () => {
 				"const dynamicDeclared = import('@tanstack/react-table');",
 				"const requiredUndeclared = require('left-pad');",
 				"const dynamicFs = import('node:fs');",
-				"const Component = eco.component({ dependencies: { modules: ['@tanstack/react-table{createColumnHelper}'] } });",
-				'export default Component;',
+				'export default createColumnHelper;',
 			].join('\n'),
 			'utf-8',
 		);
@@ -652,35 +574,6 @@ describe('createClientGraphBoundaryPlugin', () => {
 			 * `leftPad` is allowed, so it is just left alone!
 			 */
 			expect(transformed).toContain("const requiredUndeclared = require('left-pad');");
-		} finally {
-			rmSync(tempDir, { recursive: true, force: true });
-		}
-	});
-
-	it('keeps imports declared via plugin options', async () => {
-		const tempDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-client-graph-')));
-		const pagesDir = path.join(tempDir, 'pages');
-		mkdirSync(pagesDir);
-		const filePath = path.join(pagesDir, 'entry.tsx');
-		writeFileSync(
-			filePath,
-			[
-				"import fs from 'node:fs';",
-				"import path from 'node:path';",
-				'const eco = { page: (options) => options };',
-				"export default eco.page({ middleware: [fs], render: () => path.basename('/a/b') });",
-			].join('\n'),
-			'utf-8',
-		);
-
-		try {
-			const harness = createPluginTestHarness({ declaredModules: ['node:path'] });
-			const transformed = await harness.transformFile(filePath);
-
-			expect(transformed).toBeDefined();
-			expect(transformed).toContain("import path from 'node:path';");
-			expect(transformed).not.toContain("import fs from 'node:fs';");
-			expect(await renderTransformed(tempDir, 'entry', transformed!)).toBe('b');
 		} finally {
 			rmSync(tempDir, { recursive: true, force: true });
 		}
@@ -719,96 +612,6 @@ describe('createClientGraphBoundaryPlugin', () => {
 			const transformed = await harness.transformFile(filePath);
 
 			expect(transformed).toBeUndefined();
-		} finally {
-			rmSync(tempDir, { recursive: true, force: true });
-		}
-	});
-
-	it('surgically removes undeclared named imports when using pkg{named} grammar for forbidden modules', async () => {
-		const tempDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-client-graph-')));
-		const filePath = path.join(tempDir, 'entry.tsx');
-		writeFileSync(
-			filePath,
-			[
-				"import { readFileSync, writeFileSync } from 'node:fs';",
-				"import { createColumnHelper, useReactTable } from '@tanstack/react-table';",
-				"const Component = eco.component({ dependencies: { modules: ['node:fs{readFileSync}'] } });",
-				'export default Component;',
-			].join('\n'),
-			'utf-8',
-		);
-
-		try {
-			const harness = createPluginTestHarness();
-			const transformed = await harness.transformFile(filePath);
-
-			expect(transformed).toBeDefined();
-
-			/**
-			 * We declared `node:fs{readFileSync}` is allowed.
-			 * So `readFileSync` stays, but `writeFileSync` MUST be surgically removed
-			 * from the import specifiers since it's a forbidden module that wasn't declared.
-			 */
-			expect(transformed).toContain("import { readFileSync } from 'node:fs';");
-			expect(transformed).not.toContain('writeFileSync');
-
-			/**
-			 * `react-table` is completely safe UI code.
-			 * Even though it wasn't explicitly declared, we don't prune safe imports.
-			 * We let ESBuild safely treeshake `createColumnHelper` and `useReactTable` natively.
-			 */
-			expect(transformed).toContain("import { createColumnHelper, useReactTable } from '@tanstack/react-table';");
-		} finally {
-			rmSync(tempDir, { recursive: true, force: true });
-		}
-	});
-
-	it('preserves local aliases and default import syntax when pruning forbidden named specifiers', async () => {
-		const tempDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-client-graph-')));
-		const filePath = path.join(tempDir, 'entry.tsx');
-		writeFileSync(
-			filePath,
-			[
-				"import fsDefault, { readFileSync as readText, writeFileSync } from 'node:fs';",
-				"const Component = eco.component({ dependencies: { modules: ['node:fs{default,readFileSync}'] } });",
-				'export default Component;',
-			].join('\n'),
-			'utf-8',
-		);
-
-		try {
-			const harness = createPluginTestHarness();
-			const transformed = await harness.transformFile(filePath);
-
-			expect(transformed).toBeDefined();
-			expect(transformed).toContain("import fsDefault, { readFileSync as readText } from 'node:fs';");
-			expect(transformed).not.toContain('writeFileSync');
-		} finally {
-			rmSync(tempDir, { recursive: true, force: true });
-		}
-	});
-
-	it('rewrites default and namespace import combinations into valid syntax after pruning', async () => {
-		const tempDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-client-graph-')));
-		const filePath = path.join(tempDir, 'entry.tsx');
-		writeFileSync(
-			filePath,
-			[
-				"import fsDefault, * as fsNs from 'node:fs';",
-				"const Component = eco.component({ dependencies: { modules: ['node:fs{*}'] } });",
-				'export default Component;',
-			].join('\n'),
-			'utf-8',
-		);
-
-		try {
-			const harness = createPluginTestHarness();
-			const transformed = await harness.transformFile(filePath);
-
-			expect(transformed).toBeDefined();
-			expect(transformed).toContain("import * as fsNs from 'node:fs';");
-			expect(transformed).not.toContain('import { * as fsNs }');
-			expect(transformed).not.toContain('fsDefault, * as fsNs');
 		} finally {
 			rmSync(tempDir, { recursive: true, force: true });
 		}
@@ -1260,8 +1063,8 @@ describe('client graph boundary: one plan per build', () => {
 					createClientGraphBoundaryPlugin({
 						absWorkingDir: tempDir,
 						projectRoot: tempDir,
-						entrypointFile,
-						groupedEntrypointFiles,
+						entrypoint: keyed(entrypointFile),
+						groupedEntrypoints: groupedEntrypointFiles.map(keyed),
 					}),
 				),
 			],
@@ -1353,8 +1156,8 @@ describe('client graph boundary: one plan per build', () => {
 					createClientGraphBoundaryPlugin({
 						absWorkingDir: tempDir,
 						projectRoot: tempDir,
-						entrypointFile: entry,
-						groupedEntrypointFiles: [entry],
+						entrypoint: keyed(entry),
+						groupedEntrypoints: [entry].map(keyed),
 					}),
 				],
 			});
@@ -1410,8 +1213,8 @@ describe('client graph boundary: one plan per build', () => {
 						createClientGraphBoundaryPlugin({
 							absWorkingDir: app,
 							projectRoot: app,
-							entrypointFile: island,
-							groupedEntrypointFiles: [island],
+							entrypoint: keyed(island),
+							groupedEntrypoints: [island].map(keyed),
 						}),
 					],
 				})
@@ -1438,8 +1241,8 @@ describe('client graph boundary: one plan per build', () => {
 		for (const entrypointFile of ['/app/a.tsx', '/app/b.tsx']) {
 			await createClientGraphBoundaryPlugin({
 				absWorkingDir: '/app',
-				entrypointFile,
-				groupedEntrypointFiles: ['/app/a.tsx', '/app/b.tsx'],
+				entrypoint: keyed(entrypointFile),
+				groupedEntrypoints: ['/app/a.tsx', '/app/b.tsx'].map(keyed),
 			}).setup(builder);
 		}
 
@@ -1473,4 +1276,23 @@ describe('client graph boundary: one plan per build', () => {
 			expect(String(result.outputs[0]!.content)).toContain('hello');
 			expect(result.dependencyGraph.entrypoints[entrypoint]).toContain(greeting);
 		}));
+
+	it('names its entries in its cache key by source key, so a start that cannot locate an entry has the build key', () => {
+		const sourceKey = 'package:@acme/ui@1.0.0/src/shell.tsx';
+		const built = createClientGraphBoundaryPlugin({
+			projectRoot: '/workspace/apps/site',
+			absWorkingDir: '/workspace/apps/site',
+			entrypoint: { sourceKey, filepath: '/workspace/packages/ui/src/shell.tsx' },
+			groupedEntrypoints: [{ sourceKey, filepath: '/workspace/packages/ui/src/shell.tsx' }],
+		});
+		const started = createClientGraphBoundaryPlugin({
+			projectRoot: '/deploy/a/b/site',
+			absWorkingDir: '/deploy/a/b/site',
+			entrypoint: { sourceKey },
+			groupedEntrypoints: [{ sourceKey }],
+		});
+
+		expect(built.cacheKey).toContain(sourceKey);
+		expect(started.cacheKey).toBe(built.cacheKey);
+	});
 });

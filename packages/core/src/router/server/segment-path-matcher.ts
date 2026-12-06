@@ -6,10 +6,12 @@ export type SegmentPathSyntax = 'filesystem' | 'api' | 'explicit' | 'websocket';
 export type SegmentPathParams = PageParams;
 export type ParsedSegmentPath = readonly string[];
 
+type ParameterSegment = { name: string; suffix: string; rawSuffix: string };
+
 type PatternSegment =
 	| { kind: 'literal'; value: string }
-	| { kind: 'parameter'; name: string }
-	| { kind: 'catch-all'; name: string }
+	| ({ kind: 'parameter' } & ParameterSegment)
+	| ({ kind: 'catch-all' } & ParameterSegment)
 	| { kind: 'wildcard' };
 
 /** Joined catch-all values make `explicit` and `websocket` params plain strings. */
@@ -61,37 +63,69 @@ const syntaxOptions: Record<SegmentPathSyntax, SegmentPathSyntaxOptions> = {
 	},
 };
 
-function extractName(segment: string, prefix: string, suffix: string): string | null {
-	if (!segment.startsWith(prefix) || !segment.endsWith(suffix)) {
-		return null;
+/**
+ * The literal text after a parameter name, which cannot hold the characters that start another parameter.
+ *
+ * @throws When the suffix holds `:`, `[` or `]`, so a pattern like `/x/:name.:ext` fails when it is compiled
+ * instead of matching nothing.
+ */
+function toParameterSuffix(segment: string, suffix: string): string {
+	if (/[:[\]]/u.test(suffix)) {
+		throw new Error(
+			`Invalid route segment "${segment}": the text after a param name is a literal suffix and cannot hold ":", "[" or "]".`,
+		);
 	}
-
-	const suffixEnd = suffix ? segment.length - suffix.length : segment.length;
-	const name = segment.slice(prefix.length, suffixEnd);
-	return name || null;
+	return decodePatternLiteral(suffix);
 }
 
-function parseCatchAllSegment(segment: string, options: SegmentPathSyntaxOptions): PatternSegment | null {
-	const bracketName = options.bracketCatchAll ? extractName(segment, '[...', ']') : null;
-	if (bracketName) return { kind: 'catch-all', name: bracketName };
+/**
+ * Reads `[name]` or `[name].suffix`: the name ends at the first `]`, and what follows must be empty or a literal
+ * suffix that starts with a dot.
+ */
+function parseBracketParameter(segment: string, options: SegmentPathSyntaxOptions): PatternSegment | null {
+	if (!segment.startsWith('[')) return null;
+	const close = segment.indexOf(']');
+	const catchAll = segment.startsWith('[...');
+	if (catchAll ? !options.bracketCatchAll : !options.bracketParams) return null;
+	const name = segment.slice(catchAll ? 4 : 1, close);
+	if (close === -1 || !name) return null;
+	const suffix = segment.slice(close + 1);
+	if (suffix && !(suffix.startsWith('.') && suffix.length > 1)) return null;
+	return {
+		kind: catchAll ? 'catch-all' : 'parameter',
+		name,
+		suffix: toParameterSuffix(segment, suffix),
+		rawSuffix: suffix,
+	};
+}
 
-	const colonName = options.colonCatchAll ? extractName(segment, ':...', '') : null;
-	return colonName ? { kind: 'catch-all', name: colonName } : null;
+/**
+ * Reads `:name` or `:name.suffix`: the name ends at the first dot, so a dot in a segment starts a literal suffix.
+ */
+function parseColonParameter(segment: string, options: SegmentPathSyntaxOptions): PatternSegment | null {
+	if (!segment.startsWith(':')) return null;
+	const catchAll = options.colonCatchAll && segment.startsWith(':...');
+	const start = catchAll ? 4 : 1;
+	const dot = segment.indexOf('.', start);
+	const name = segment.slice(start, dot === -1 ? undefined : dot);
+	if (!name || dot === segment.length - 1) return null;
+	const rawSuffix = dot === -1 ? '' : segment.slice(dot);
+	return {
+		kind: catchAll ? 'catch-all' : 'parameter',
+		name,
+		suffix: toParameterSuffix(segment, rawSuffix),
+		rawSuffix,
+	};
 }
 
 function parseParameterSegment(segment: string, options: SegmentPathSyntaxOptions): PatternSegment | null {
-	const bracketName = options.bracketParams ? extractName(segment, '[', ']') : null;
-	if (bracketName) return { kind: 'parameter', name: bracketName };
-
-	const colonName = options.colonParams ? extractName(segment, ':', '') : null;
-	return colonName ? { kind: 'parameter', name: colonName } : null;
+	return (
+		parseBracketParameter(segment, options) ?? (options.colonParams ? parseColonParameter(segment, options) : null)
+	);
 }
 
 function parsePatternSegment(segment: string, options: SegmentPathSyntaxOptions): PatternSegment {
 	if (options.wildcard && segment === '*') return { kind: 'wildcard' };
-
-	const catchAll = parseCatchAllSegment(segment, options);
-	if (catchAll) return catchAll;
 
 	const parameter = parseParameterSegment(segment, options);
 	if (parameter) return parameter;
@@ -109,10 +143,14 @@ function decodePatternLiteral(segment: string): string {
 
 function parsePattern(pattern: string, syntax: SegmentPathSyntax): PatternSegment[] {
 	const options = syntaxOptions[syntax];
-	return normalizePathname(pattern)
+	const segments = normalizePathname(pattern)
 		.split('/')
 		.filter(Boolean)
 		.map((segment) => parsePatternSegment(segment, options));
+	if (segments.slice(0, -1).some((segment) => segment.kind === 'catch-all' && segment.suffix)) {
+		throw new Error(`Invalid route "${pattern}": a suffixed catch-all must be the last segment.`);
+	}
+	return segments;
 }
 
 /**
@@ -132,19 +170,51 @@ function scorePatternSegments(segments: readonly PatternSegment[], syntax: Segme
 	if (syntax === 'websocket') {
 		const literals = segments.filter((segment) => segment.kind === 'literal').length;
 		const params = segments.length - literals;
-		return literals * 100 - params * 10 + segments.length;
+		const suffixed = segments.filter((segment) => segment.kind === 'parameter' && segment.suffix).length;
+		return literals * 100 - params * 10 + suffixed * 5 + segments.length;
 	}
 
 	return segments.reduce((score, segment) => {
 		if (segment.kind === 'literal') return score + 100;
-		if (segment.kind === 'parameter') return score + 50;
+		if (segment.kind === 'parameter') return score + (segment.suffix ? 75 : 50);
+		if (segment.kind === 'catch-all' && segment.suffix) return score + 15;
 		return score + 10;
 	}, 0);
+}
+
+/**
+ * Specificity from left to right. A suffixed catch-all constrains the match after its prefix.
+ */
+export function segmentPathLooseness(pattern: string, syntax: SegmentPathSyntax): number[] {
+	const ranks: number[] = [];
+	for (const segment of parsePattern(pattern, syntax)) {
+		if (segment.kind === 'catch-all' || segment.kind === 'wildcard') {
+			if (segment.kind === 'catch-all' && segment.suffix) ranks.push(3);
+			break;
+		}
+		ranks.push(segment.kind === 'literal' ? 0 : segment.suffix ? 1 : 2);
+	}
+	return ranks;
 }
 
 export function compileSegmentPattern<S extends SegmentPathSyntax>(pattern: string, syntax: S): SegmentPattern<S> {
 	const segments = parsePattern(pattern, syntax);
 	return { syntax, segments, score: scorePatternSegments(segments, syntax) };
+}
+
+/**
+ * Whether a route of `role` claims a file extension in its final segment, independently of any Params.
+ *
+ * @remarks
+ * A suffix on a Param or catch-all, such as `[slug].html` or `[...path].md`, claims one for every route. A dot in a
+ * literal final segment claims one only for an endpoint (`feed.xml.api.ts`): for a Page it is part of the name, so
+ * `docs/api.reference.tsx` is the Page `/docs/api.reference`, written as `docs/api.reference.html`.
+ */
+export function hasLiteralRouteExtension(pattern: SegmentPattern, role: 'page' | 'endpoint'): boolean {
+	const last = pattern.segments.at(-1);
+	if (!last || last.kind === 'wildcard') return false;
+	if (last.kind !== 'literal') return last.suffix !== '';
+	return role === 'endpoint' && /\.[a-z][\w+-]*$/iu.test(last.value);
 }
 
 /**
@@ -167,6 +237,23 @@ export function parseSegmentPath(pathname: string): ParsedSegmentPath {
 		});
 }
 
+/** The value of a catch-all param: the remaining segments, without the literal suffix a suffixed catch-all claims. */
+function matchCatchAll(
+	patternSegment: { name: string; suffix: string },
+	pathSegments: ParsedSegmentPath,
+	index: number,
+	joined: boolean,
+): SegmentPathParams | null {
+	const remainingSegments = pathSegments.slice(index);
+	const { suffix } = patternSegment;
+	if (suffix) {
+		const last = remainingSegments.at(-1);
+		if (!last || last.length <= suffix.length || !last.endsWith(suffix)) return null;
+		remainingSegments[remainingSegments.length - 1] = last.slice(0, -suffix.length);
+	}
+	return { [patternSegment.name]: joined ? remainingSegments.join('/') : remainingSegments };
+}
+
 export function matchParsedSegmentPath<S extends SegmentPathSyntax>(
 	pattern: SegmentPattern<S>,
 	pathSegments: ParsedSegmentPath,
@@ -181,9 +268,8 @@ export function matchParsedSegmentPath<S extends SegmentPathSyntax>(
 		}
 
 		if (patternSegment.kind === 'catch-all') {
-			const remainingSegments = pathSegments.slice(index);
-			params[patternSegment.name] = catchAllValue === 'joined' ? remainingSegments.join('/') : remainingSegments;
-			return params as MatchedParams<S>;
+			const caught = matchCatchAll(patternSegment, pathSegments, index, catchAllValue === 'joined');
+			return caught ? ({ ...params, ...caught } as MatchedParams<S>) : null;
 		}
 
 		const pathSegment = pathSegments[index];
@@ -192,7 +278,13 @@ export function matchParsedSegmentPath<S extends SegmentPathSyntax>(
 		}
 
 		if (patternSegment.kind === 'parameter') {
-			params[patternSegment.name] = pathSegment;
+			const { suffix } = patternSegment;
+			if (!suffix) {
+				params[patternSegment.name] = pathSegment;
+				continue;
+			}
+			if (pathSegment.length <= suffix.length || !pathSegment.endsWith(suffix)) return null;
+			params[patternSegment.name] = pathSegment.slice(0, -suffix.length);
 			continue;
 		}
 
@@ -261,7 +353,9 @@ export function buildSegmentPath(pattern: string, params: SegmentPathParams, syn
 				return [segment];
 			}
 
-			return Array.isArray(value) ? value : [value];
+			const values = Array.isArray(value) ? value : [value];
+			if (!patternSegment.suffix || values.length === 0) return values;
+			return [...values.slice(0, -1), `${values.at(-1)}${patternSegment.rawSuffix}`];
 		})
 		.filter((segment) => segment !== '');
 
@@ -273,12 +367,14 @@ export function buildSegmentPath(pattern: string, params: SegmentPathParams, syn
  *
  * @remarks
  * Parameter names and syntax are dropped, so `/blog/:slug` and `/blog/[id]` share a key, and a
- * catch-all shares one with a wildcard, since both take every remaining segment.
+ * bare catch-all shares one with a wildcard, since both take every remaining segment.
  */
 export function segmentPathPatternKey(pattern: string, syntax: SegmentPathSyntax): string {
 	const segments = parsePattern(pattern, syntax).map((segment) => {
 		if (segment.kind === 'literal') return encodeURIComponent(segment.value);
-		return segment.kind === 'parameter' ? '[]' : '[...]';
+		if (segment.kind === 'wildcard') return '[...]';
+		const slot = segment.kind === 'catch-all' ? '[...]' : '[]';
+		return `${slot}${encodeURIComponent(segment.suffix)}`;
 	});
 	return `/${segments.join('/')}`;
 }

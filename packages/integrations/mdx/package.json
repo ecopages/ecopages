@@ -19,6 +19,10 @@
 			"default": "./src/mdx.plugin.ts",
 			"types": "./src/mdx.plugin.ts"
 		},
+		"./serve": {
+			"default": "./src/serve.ts",
+			"types": "./src/serve.ts"
+		},
 		"./declarations": {
 			"types": "./src/declarations.d.ts"
 		},
@@ -26,9 +30,13 @@
 			"default": "./src/mdx-loader-plugin.ts",
 			"types": "./src/mdx-loader-plugin.ts"
 		},
-		"./core": {
-			"default": "./src/core/index.ts",
-			"types": "./src/core/index.ts"
+		"./core/utils": {
+			"default": "./src/core/utils.ts",
+			"types": "./src/core/utils.ts"
+		},
+		"./core/loader": {
+			"default": "./src/core/mdx-loader-plugin.ts",
+			"types": "./src/core/mdx-loader-plugin.ts"
 		}
 	},
 	"publishConfig": {

@@ -2,11 +2,14 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { describe, expect, it } from 'vitest';
-import type { EcoBuildPlugin } from '@ecopages/core/integration';
+import type { EcoBuildPlugin } from '@ecopages/core/integration/build';
 import { RolldownBuildAdapter } from '../../../../core/src/build/rolldown/rolldown-build-adapter.ts';
 import { assertBuildSucceeded } from '../../../../core/src/build/build-log.ts';
 import { createClientGraphBoundaryPlugin, createForeignBoundaryPlugin } from './boundary-plugin.ts';
 import { rewriteForeignImports } from './foreign-boundary-rewrite.ts';
+import type { ClientGraphBoundaryEntry } from './boundary-plugin.ts';
+
+const entry = (filepath: string): ClientGraphBoundaryEntry => ({ sourceKey: filepath, filepath });
 
 const isForeignFile = (filePath: string) => filePath.endsWith('.lit.tsx');
 
@@ -555,8 +558,8 @@ describe('createForeignBoundaryPlugin in a build', () => {
 					createClientGraphBoundaryPlugin({
 						absWorkingDir: root,
 						projectRoot: root,
-						entrypointFile: island,
-						groupedEntrypointFiles: [island],
+						entrypoint: entry(island),
+						groupedEntrypoints: [island].map(entry),
 					}),
 					createForeignBoundaryPlugin({ projectRoot: root, isForeignFile }),
 				],

@@ -78,6 +78,7 @@ describe('Lazy dependencies HTML', () => {
 
 	it('includes the global injector assets in the page dependencies', () => {
 		expect(html).toContain('ecopages/global-injector-map');
-		expect(html).toContain('__ecoGlobalInjectorCleanup');
+		expect(html).toMatch(/<script[^>]*src="[^"]*ecopages-global-injector-bootstrap[^"]*"[^>]*type="module"/);
+		expect(html).not.toMatch(/<script type="module">/);
 	});
 });

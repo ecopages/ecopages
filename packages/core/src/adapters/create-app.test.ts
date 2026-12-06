@@ -1,24 +1,171 @@
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import type { Server as NodeHttpServer } from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { describe, expect, it, vi } from 'vitest';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import { eco } from '../eco/eco.ts';
-import { defineIntegration } from '../plugins/define-integration.ts';
+import { testIntegration } from '../__fixtures__/test-integration.ts';
 import { StringMarkupRenderer } from '../route-renderer/orchestration/string-markup-renderer.ts';
 import { ProjectWatcher } from '../watchers/project-watcher.ts';
 import { createApp } from './create-app.ts';
 import { EcopagesApp } from './node/create-app.ts';
 import type { RuntimeHost } from './node/runtime-host.ts';
 import { parseCliArgs } from '../utils/parse-cli-args.ts';
+import { attachDevServerGraph } from '../build/server/dev-server-graph.test-helpers.ts';
+import { createDevHost } from '../dev.ts';
+import { MemoryCacheStore } from '../page-cache/memory-cache-store.ts';
 
 describe('createApp', () => {
 	it('creates the Node host', async () => {
 		await using app = await createApp({ appConfig: {} as never });
 		expect(app).toBeInstanceOf(EcopagesApp);
 		expect(typeof app.fetch).toBe('function');
+	});
+
+	it.each([
+		['without host arguments', []],
+		['with --profile local', ['--profile', 'local']],
+		['with --dev, --build and --port of its own', ['--dev', '--build', '--port', '1']],
+	] as const)('answers an inline handler through app.fetch() on an unbuilt checkout %s', async (_case, hostArgs) => {
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-unbuilt-')));
+		const previousArgv = process.argv;
+		process.argv = [process.execPath, path.join(rootDir, 'host.ts'), ...hostArgs];
+		try {
+			await using app = await createApp({ userConfig: { rootDir } });
+			app.get('/api/health', () => Response.json({ ok: true }));
+
+			const response = await app.fetch(new Request('http://localhost:3000/api/health'));
+
+			expect(response.status).toBe(200);
+			expect(await response.json()).toEqual({ ok: true });
+		} finally {
+			process.argv = previousArgv;
+			fs.rmSync(rootDir, { recursive: true, force: true });
+		}
+	});
+
+	it('serves a static build from source in preview serve-only mode, with no dist/server', async () => {
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-serve-only-static-')));
+		fs.mkdirSync(path.join(rootDir, 'dist/client'), { recursive: true });
+		fs.writeFileSync(path.join(rootDir, 'dist/client/index.html'), '<h1>Static</h1>');
+		vi.stubEnv('ECOPAGES_MODE', 'preview');
+		vi.stubEnv('ECOPAGES_HOSTNAME', '127.0.0.1');
+		vi.stubEnv('ECOPAGES_PORT', String(await getAvailablePort()));
+		const previousArgv = [...process.argv];
+		process.argv = [...previousArgv, '--serve-only'];
+		try {
+			await using app = await createApp({ userConfig: { rootDir } });
+			let origin: string | undefined;
+			await app.start(({ origin: listening }) => {
+				origin = listening;
+			});
+			assert.ok(origin);
+
+			const response = await fetch(`${origin}/`);
+
+			expect(response.status).toBe(200);
+			expect(await response.text()).toContain('<h1>Static</h1>');
+		} finally {
+			process.argv = previousArgv;
+			fs.rmSync(rootDir, { recursive: true, force: true });
+		}
+	});
+
+	it.each([
+		['build', 'a clean checkout', false],
+		['build', 'a stale dist/server', true],
+		['preview', 'a clean checkout', false],
+		['preview', 'a stale dist/server', true],
+	])('runs %s from source on %s from the current Pages', { timeout: 60_000 }, async (mode, _case, stale) => {
+		vi.stubEnv('NODE_ENV', 'production');
+		vi.stubEnv('ECOPAGES_MODE', mode);
+		vi.stubEnv('ECOPAGES_HOSTNAME', '127.0.0.1');
+		vi.stubEnv('ECOPAGES_PORT', String(await getAvailablePort()));
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-source-build-')));
+		fs.mkdirSync(path.join(rootDir, 'src/pages'), { recursive: true });
+		fs.writeFileSync(path.join(rootDir, 'src/pages/index.html'), '<h1>Current</h1>');
+		if (stale) {
+			fs.mkdirSync(path.join(rootDir, 'dist/server'), { recursive: true });
+			fs.writeFileSync(path.join(rootDir, 'dist/server/stale.mjs'), "export default () => '<h1>Stale</h1>';\n");
+			fs.writeFileSync(
+				path.join(rootDir, 'dist/server/server-modules.json'),
+				JSON.stringify({ version: 3, modules: { 'src/pages/index.html': 'stale.mjs' }, templates: {} }),
+			);
+		}
+		try {
+			await using app = await createApp({ userConfig: { rootDir } });
+			let origin: string | undefined;
+			await app.start(({ origin: listening }) => {
+				origin = listening;
+			});
+
+			expect(fs.readFileSync(path.join(rootDir, 'dist/client/index.html'), 'utf8')).toContain('<h1>Current</h1>');
+			expect(fs.existsSync(path.join(rootDir, 'dist/server'))).toBe(false);
+			if (mode === 'preview') {
+				assert.ok(origin);
+				expect(await (await fetch(`${origin}/`)).text()).toContain('<h1>Current</h1>');
+			}
+		} finally {
+			fs.rmSync(rootDir, { recursive: true, force: true });
+		}
+	});
+
+	it('serves a revalidating Page from the cache store passed to createApp', async () => {
+		vi.stubEnv('NODE_ENV', 'development');
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-cache-store-')));
+		fs.mkdirSync(path.join(rootDir, 'src/pages'), { recursive: true });
+		fs.writeFileSync(
+			path.join(rootDir, 'src/pages/index.stored.ts'),
+			[
+				'export default Object.assign(() => `<p>rendered</p>`, {',
+				'	config: { integration: "stored", identity: { id: "stored", file: "src/pages/index.stored.ts", integration: "stored", defaultPage: true } },',
+				'	cache: { revalidate: 60 },',
+				'});',
+			].join('\n'),
+		);
+		class StoredRenderer extends StringMarkupRenderer {
+			name = 'stored';
+			override async getHtmlTemplate() {
+				return ({ children }: { children?: unknown }) => `<html><body>${String(children ?? '')}</body></html>`;
+			}
+		}
+		const stored = testIntegration({ name: 'stored', extensions: ['.stored.ts'], renderer: StoredRenderer });
+		const store = new MemoryCacheStore();
+		await store.set('/', {
+			html: '<html>from the store</html>',
+			createdAt: Date.now(),
+			revalidateAfter: Date.now() + 60_000,
+			tags: [],
+			strategy: { revalidate: 60 },
+		});
+		const appConfig = await finalizeEcoPagesConfig({
+			rootDir,
+			integrations: [stored],
+			cache: { enabled: true },
+		});
+		await attachDevServerGraph(appConfig);
+		try {
+			await using app = await createApp({ appConfig, cache: { store } });
+
+			const response = await app.fetch(new Request('http://localhost:3000/'));
+
+			expect(response.headers.get('x-cache')).toBe('HIT');
+			expect(await response.text()).toBe('<html>from the store</html>');
+		} finally {
+			fs.rmSync(rootDir, { recursive: true, force: true });
+		}
+	});
+
+	it('fails a development app outside a dev server graph, naming ecopages dev', async () => {
+		vi.stubEnv('ECOPAGES_MODE', 'dev');
+
+		await expect(createApp({ userConfig: { rootDir: path.cwd() } })).rejects.toThrow(
+			'Development runs from the dev server graph, which builds the server modules: run ecopages dev.',
+		);
 	});
 
 	it('reaches every renderer with http://localhost:3001 when port 3000 is busy and dev falls back to port 3001', async () => {
@@ -32,7 +179,7 @@ describe('createApp', () => {
 				'export default Object.assign(',
 				'	({ origin }: { origin: string }) => `<p id="first-origin">${origin}</p>`,',
 				'	{',
-				'		config: { integration: "first-renderer", identity: { id: "first", file: "src/pages/index.first.ts", integration: "first-renderer" } },',
+				'		config: { integration: "first-renderer", identity: { id: "first", file: "src/pages/index.first.ts", integration: "first-renderer", defaultPage: true } },',
 				'		props: async ({ runtimeOrigin }: { runtimeOrigin: string }) => ({',
 				'			origin: runtimeOrigin,',
 				'		}),',
@@ -42,8 +189,7 @@ describe('createApp', () => {
 			'utf8',
 		);
 
-		const previousArgv = [...process.argv];
-		process.argv = [...previousArgv.filter((arg) => arg !== '--build' && arg !== '--preview'), '--dev'];
+		vi.stubEnv('ECOPAGES_MODE', 'dev');
 		vi.spyOn(ProjectWatcher.prototype, 'createWatcherSubscription').mockResolvedValue(undefined as never);
 
 		class FirstRenderer extends StringMarkupRenderer {
@@ -60,20 +206,21 @@ describe('createApp', () => {
 					`<!DOCTYPE html><html><body>${String(children ?? '')}</body></html>`;
 			}
 		}
-		const firstIntegration = defineIntegration({
+		const firstIntegration = testIntegration({
 			name: 'first-renderer',
 			extensions: ['.first.ts'],
 			renderer: FirstRenderer,
-		})();
-		const secondIntegration = defineIntegration({
+		});
+		const secondIntegration = testIntegration({
 			name: 'second-renderer',
 			extensions: ['.second.ts'],
 			renderer: SecondRenderer,
-		})();
+		});
 		const appConfig = await finalizeEcoPagesConfig({
 			rootDir,
 			integrations: [firstIntegration, secondIntegration],
 		});
+		await attachDevServerGraph(appConfig);
 		const collision = Object.assign(new Error('listen EADDRINUSE: address already in use :::3000'), {
 			code: 'EADDRINUSE',
 		});
@@ -97,6 +244,7 @@ describe('createApp', () => {
 			{
 				appConfig,
 				cliArgs: parseCliArgs(),
+				host: createDevHost(),
 			},
 			{ runtimeHost },
 		);
@@ -124,10 +272,21 @@ describe('createApp', () => {
 			expect(await explicitResponse.text()).toContain('<p id="second-origin">http://localhost:3001</p>');
 		} finally {
 			await app.stop();
-			process.argv = previousArgv;
 			vi.unstubAllEnvs();
 			vi.restoreAllMocks();
 			fs.rmSync(rootDir, { recursive: true, force: true });
 		}
 	});
 });
+
+async function getAvailablePort(): Promise<number> {
+	const server = net.createServer();
+	await new Promise<void>((resolve, reject) => {
+		server.once('error', reject);
+		server.listen(0, '127.0.0.1', () => resolve());
+	});
+	const address = server.address();
+	await new Promise<void>((resolve) => server.close(() => resolve()));
+	if (!address || typeof address === 'string') throw new Error('Expected an available TCP port');
+	return address.port;
+}

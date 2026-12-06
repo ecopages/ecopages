@@ -16,6 +16,10 @@ sources:
   - scripts/benchmark-docs-dev.mjs
   - .github/workflows/pr-stats.yml
   - .github/workflows/ci.yml
+  - .github/workflows/publish.yml
+  - scripts/canary.ts
+  - scripts/canary-cli.ts
+  - .changeset/config.json
 ---
 
 # Benchmarks and CI
@@ -44,16 +48,16 @@ Why one process per environment: `react` picks its development or production bui
 | Environment | Groups | Measures |
 | --- | --- | --- |
 | `development` | `hmr-bench`, `integration-bench`, `heavy-bench`, `memory-snap-bench` | dev-server rebuilds through the browser bundle service |
-| `production` | `build-bench`, `static-build-bench`, `build-speed-bench` | production bundles, server entry and route-module compiles, `StaticSiteGenerator.run`, a full `buildStatic` |
+| `production` | `build-bench`, `static-build-bench` | production bundles, the server entry bundle, `StaticSiteGenerator.run`, a full `buildStatic` |
 
-A cold `buildStatic` scenario creates a fresh config, and so a fresh app runtime, for every iteration, as `ecopages build` does in a new process. The route-module scenarios use their own `dist/__bench-route-modules__` directories, because under `NODE_ENV=production` the module loader imports from the server-modules map a finished build leaves behind and would time a cached import. `static-build-unified-graph-parity.test.ts` builds with the server-modules map on and off (`ECOPAGES_UNIFIED_PAGES_GRAPH`) and compares the HTML. `pnpm test:bench:baseline` regenerates the committed `results/bench-baseline.json`; update it only when a change moves the numbers on purpose and quote the deltas in the pull request.
+A cold `buildStatic` scenario creates a fresh config, and so a fresh app runtime, for every iteration, as `ecopages build` does in a new process. `static-build-export.test.ts` builds the kitchen-sink static export from the server-modules map and checks that every Page renders without a logged error and that lit-html is emitted once. `pnpm test:bench:baseline` regenerates the committed `results/bench-baseline.json`; update it only when a change moves the numbers on purpose and quote the deltas in the pull request.
 
 ## The other benches
 
 | Command | What it does |
 | --- | --- |
 | `pnpm test:bench:ssr` | `ssr-bench.mts` builds the kitchen-sink once with `ssr-bench.eco.config.ts`, starts `ecopages start` on a free port as a child process and drives each route with autocannon: a warm-up, then a timed run at fixed connections. The config turns the page cache off, so every request renders; `--cache` keeps it on and measures the hit path. The child is stopped and the build removed even when the run fails, and a route that reports an error, timeout or non-2xx fails the run. `--runtime bun` measures Bun. |
-| `pnpm test:bench:hmr` | `hmr-e2e-bench.mts` starts a dev server on a private copy and times a page edit and a CSS-discovery edit from the source write to the change in the browser. |
+| `pnpm test:bench:hmr` | `hmr-e2e-bench.mts` starts a dev server on a private copy and waits for the HMR client's WebSocket open log before editing. It times a Page edit and a CSS-discovery edit from the source write to the change in the browser. |
 | `pnpm test:bench:startup` | `startup/run.mjs` times dev start to first interactive page in isolated artifact scopes. |
 | `pnpm test:bench:docs` | `scripts/benchmark-docs-dev.mjs` drives the docs app's development journey in a browser against a running or started server. |
 
@@ -87,3 +91,34 @@ sequenceDiagram
 ## CI gate
 
 The suites and what each job runs are described in [Testing](/dev/testing). `ci.yml` runs on every pull request and on pushes to `next` and `main`. The `fast` job runs `pnpm run test:ci:fast` (ignore, template, lint, format, typecheck and unit checks), then builds every template and recipe fixture. The `windows` job typechecks, runs the production smoke start and the unit suites on Windows. Playwright runs in four shards behind one `e2e` job that fails if a shard failed, and docs end-to-end tests run only when docs inputs changed.
+
+## Canary publish
+
+`publish.yml` publishes from two branches. A push to `main` is the release: the `publish` job tests, then versions and publishes through Changesets. A push to `next` runs two jobs and never `publish`, and each is guarded on `github.ref`, so a pull request or a fork cannot reach them:
+
+```mermaid
+flowchart TD
+  P["push to next"] --> N{"changeset files on the commit?"}
+  N -->|"no"| S["canary-gate ends, says so in the job summary"]
+  N -->|"yes"| G["canary-gate: wait for the ci.yml run of the commit"]
+  G -->|"CI failed or cancelled"| X["no canary"]
+  G -->|"CI green"| C["canary: queued behind a running publish"]
+  C --> V["changeset version --snapshot canary"]
+  V --> E{"any package changed?"}
+  E -->|"no, only empty changesets"| S2["skip, say so in the job summary"]
+  E -->|"yes"| B["build dist, stamp publishConfig.directory"]
+  B --> K["canary-cli.ts check"]
+  K --> U["changeset publish --tag canary --no-git-tag, with provenance"]
+```
+
+The gate waits for the CI run of the same commit with `gh run watch --exit-status`, then reads the run's conclusion and fails unless it is `success`. It does not listen for the CI workflow with `workflow_run`, because `workflow_run` only fires for a workflow file on the default branch, which is `main`; the canary has to work from `next`. On a push, CI is the end-to-end shards, plus the docs end-to-end tests when docs inputs changed; the unit and lint gate ran on the pull request. If CI fails and is rerun to green, rerun the failed jobs of the Publish run for that commit: the gate then reads the new result. A newer push cancels a waiting gate (`cancel-in-progress: true`), since only the newest commit needs a canary. Work that spans several pull requests goes on an `epic/<slug>` branch and merges into `next` as one pull request (see `AGENTS.md`), so an epic publishes one canary rather than one per pull request; pushes to an epic branch publish nothing.
+
+The `canary` job uses its own queued group with `cancel-in-progress: false`. A newer push replaces a run that is still waiting and never cancels one that has started to publish, which keeps `changeset publish` from being killed after the first few packages. That is a reduction, not a guarantee: a publish that fails part way (an npm error, the 30 minute timeout) leaves `canary` on some packages of the new build and the rest of the old one. Rerun the failed jobs of the newest run for `next`; the rerun versions again with a new datetime and publishes the whole set, so `canary` ends on one build. A release and a canary can publish at the same time, since they are different jobs on different branches and publish different versions.
+
+The jobs stay in `publish.yml` because each package's npm trusted publisher names that workflow file. npm validates the workflow file name, not the job or the trigger, so another job in the same file publishes with the existing registration, while a new file would need every package registered again. Code merged into `next` runs in the `canary` job with `id-token: write`, and that credential can publish any version of the 16 packages under any tag, `latest` included: npm's trusted publisher filters on the workflow file name only, not on the job, the branch or the tag. That `latest` moves only through the release is enforced by the scripts (`--tag canary` in `canary:publish`, `canary-cli.ts check`, the guards on `publish.yml`) and by review, not by the credential, so review a pull request into `next` as you would one into `main`. A package added later has no trusted publisher until its first release: `canary-cli.ts check` fails when a public workspace package, listed the way Changesets lists them, is not in the `fixed` group or the group lists one that is not public, and when any package has no published version on npm (it asks the registry, with no credentials, and fails if it cannot read it), so a first publish can only be a release.
+
+`snapshot.useCalculatedVersion` makes the version the next one the pending changesets calculate, and `prereleaseTemplate` `{tag}-{datetime}-{commit-short}` adds the UTC date and the commit. The datetime is fixed-width and comes first, so semver orders canaries of one release by publish time. Between a release publishing from `main` and the `sync/main-into-next` pull request merging, `next` still carries the previous version, so its canaries sort below the release; they sort above it again once the sync has merged and a changeset bumps the version. The fixed group moves all 16 packages to one version. `workspace:*` ranges stay in the source manifests, and `build-npm-packages.ts` rewrites them to that exact version in each `dist/package.json`, so `ecopages@canary` and `@ecopages/core@canary` resolve to one build. The snapshot version exists only in the CI checkout. `build-npm-packages.ts` needs only Node and TypeScript, so the job sets up neither Bun nor Playwright.
+
+`changeset publish` publishes every package whose version is not on npm, so `scripts/canary-cli.ts check` runs before it and fails unless the public packages are exactly the `fixed` group, share one canary version, publish from `dist`, set no `publishConfig.tag`, keep their name in `dist/package.json`, and depend on each other at exactly that version with no `workspace:` range left. A skipped snapshot step then cannot push a stable version under `canary`. `pnpm canary:dry-run` runs the whole sequence in a clean checkout and restores it: it versions, builds, checks, runs `changeset publish --tag canary --no-git-tag` against a stand-in `pnpm` that records the calls and publishes nothing (stand-ins for `npm` and `yarn` fail the run if it reaches for them), then runs `pnpm publish --dry-run --tag canary --access public --no-git-checks` from each package directory, the command CI runs, and compares the name and version. pnpm does not print the tag, so the run ends with `npm publish --dry-run --tag canary` from each `dist`, which does, and compares tag and version again. It needs `GITHUB_TOKEN` (`GITHUB_TOKEN=$(gh auth token) pnpm canary:dry-run`), because `changeset version` reads pull request links from the GitHub API for the changelog.
+
+`ecopages init` from a canary downloads the template at the commit in the version, since a canary has no `v<version>` tag; see [Templates and init](/dev/templates-and-init).

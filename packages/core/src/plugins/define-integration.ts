@@ -1,47 +1,51 @@
-import type { EcoPagesAppConfig } from '../config/internal-types.ts';
-import type { AssetProcessingService } from '../assets/asset-processing-service/asset-processing.service.ts';
-import type { ProcessedAsset } from '../assets/asset-processing-service/assets.types.ts';
 import type { EcoPagesElement } from '../types/contracts.ts';
-import type { IntegrationRenderer } from '../route-renderer/orchestration/integration-renderer.ts';
-import { IntegrationPlugin, type IntegrationPluginConfig } from './integration-plugin.ts';
+import { IntegrationPlugin, type ServeIntegration } from './integration-plugin.ts';
 
-type RendererClass<C> = new (options: {
-	appConfig: EcoPagesAppConfig;
-	assetProcessingService: AssetProcessingService;
-	resolvedIntegrationDependencies: ProcessedAsset[];
-}) => IntegrationRenderer<C>;
-
-export interface DefineIntegrationDefinition<C = EcoPagesElement> extends IntegrationPluginConfig {
-	renderer: RendererClass<C>;
+/**
+ * Declares an Integration's serve half.
+ *
+ * @remarks
+ * Returns the definition as it is: it types the object a `./serve` entry's `createServeIntegration(options)` returns.
+ */
+export function defineServeIntegration<C = EcoPagesElement>(definition: ServeIntegration<C>): ServeIntegration<C> {
+	return definition;
 }
 
-export interface DefinedIntegration<C = EcoPagesElement> {
-	(options?: Omit<IntegrationPluginConfig, 'name'>): IntegrationPlugin<C>;
-	Plugin: new (options?: Omit<IntegrationPluginConfig, 'name'>) => IntegrationPlugin<C>;
+export interface DefineIntegrationDefinition<O = undefined, C = EcoPagesElement> {
+	/** The package specifier of the Integration's `./serve` entry, such as `'@ecopages/kitajs/serve'`. */
+	module: string;
+	/** The `createServeIntegration` that `module` exports. */
+	createServeIntegration: (options?: O) => ServeIntegration<C>;
+	jsxImportSource?: string;
+}
+
+export interface DefinedIntegration<O = undefined, C = EcoPagesElement> {
+	(options?: O): IntegrationPlugin<C>;
+	Plugin: new (options?: O) => IntegrationPlugin<C>;
 }
 
 /**
- * Creates a typed integration plugin factory for integrations that only need
- * declarative config and a renderer class.
+ * Creates the build Integration factory of an Integration that adds nothing to its serve half at build.
+ *
+ * @remarks
+ * The factory's options are the serve half's options, so they must be JSON-serializable.
  */
-export function defineIntegration<C = EcoPagesElement>(
-	definition: DefineIntegrationDefinition<C>,
-): DefinedIntegration<C> {
-	const { renderer, ...defaultConfig } = definition;
+export function defineIntegration<O = undefined, C = EcoPagesElement>(
+	definition: DefineIntegrationDefinition<O, C>,
+): DefinedIntegration<O, C> {
+	const { module, createServeIntegration, jsxImportSource } = definition;
 
 	class DefinedIntegrationPlugin extends IntegrationPlugin<C> {
-		renderer = renderer;
-
-		constructor(options?: Omit<IntegrationPluginConfig, 'name'>) {
+		constructor(options?: O) {
 			super({
-				...defaultConfig,
-				...options,
+				serve: { module, options: options ?? {} },
+				serveIntegration: createServeIntegration(options),
+				jsxImportSource,
 			});
 		}
 	}
 
-	const factory = ((options?: Omit<IntegrationPluginConfig, 'name'>) =>
-		new DefinedIntegrationPlugin(options)) as DefinedIntegration<C>;
+	const factory = ((options?: O) => new DefinedIntegrationPlugin(options)) as DefinedIntegration<O, C>;
 
 	factory.Plugin = DefinedIntegrationPlugin;
 

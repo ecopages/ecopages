@@ -19,26 +19,20 @@ describe('request-pipeline-metrics', () => {
 		const metrics = await loadFreshMetrics();
 		const state = metrics.createRequestPipelineMetricsState();
 		vi.stubEnv('ECOPAGES_REQUEST_PIPELINE_METRICS', undefined);
-		metrics.recordPageModuleLoad(state, 'cold-build', 3);
+		metrics.recordPageModuleLoad(state, 'host-loader');
 		assert.equal(metrics.isRequestPipelineMetricsEnabled(), false);
-		assert.deepEqual(metrics.getRequestPipelineMetricsSnapshot(state).pageModuleBuilds, 0);
+		assert.deepEqual(metrics.getRequestPipelineMetricsSnapshot(state).pageModuleLoads, 0);
 	});
 
-	it('records page module load outcomes and artifact counts', async () => {
+	it('records page module loads and those an Integration compiled', async () => {
 		const metrics = await loadFreshMetrics();
 		const state = metrics.createRequestPipelineMetricsState();
-		metrics.recordPageModuleLoad(state, 'cold-build', 4);
-		metrics.recordPageModuleLoad(state, 'import-cache-hit');
-		metrics.recordPageModuleLoad(state, 'route-module-cache-hit');
+		metrics.recordPageModuleLoad(state, 'unified-graph');
 		metrics.recordPageModuleLoad(state, 'host-loader');
 
 		const snapshot = metrics.getRequestPipelineMetricsSnapshot(state);
-		assert.equal(snapshot.pageModuleLoads, 4);
-		assert.equal(snapshot.pageModuleBuilds, 1);
-		assert.equal(snapshot.pageModuleCacheHits, 1);
-		assert.equal(snapshot.routeModuleCacheHits, 1);
+		assert.equal(snapshot.pageModuleLoads, 2);
 		assert.equal(snapshot.hostLoaderLoads, 1);
-		assert.equal(snapshot.routeModuleArtifacts, 4);
 	});
 
 	it('records mdx transforms and route render phases', async () => {
@@ -57,9 +51,9 @@ describe('request-pipeline-metrics', () => {
 	it('serializes metrics for response headers', async () => {
 		const metrics = await loadFreshMetrics();
 		const state = metrics.createRequestPipelineMetricsState();
-		metrics.recordPageModuleLoad(state, 'cold-build', 1);
+		metrics.recordPageModuleLoad(state, 'unified-graph');
 		const parsed = JSON.parse(metrics.serializeRequestPipelineMetricsHeader(state));
-		assert.equal(parsed.pageModuleBuilds, 1);
+		assert.equal(parsed.pageModuleLoads, 1);
 		assert.equal(parsed.runtime, 'node');
 	});
 
@@ -67,12 +61,12 @@ describe('request-pipeline-metrics', () => {
 		const metrics = await loadFreshMetrics();
 		const first = metrics.createRequestPipelineMetricsState();
 		const second = metrics.createRequestPipelineMetricsState();
-		metrics.recordPageModuleLoad(first, 'cold-build', 2);
-		metrics.recordCollectionBuild(second);
+		metrics.recordPageModuleLoad(first, 'unified-graph');
+		metrics.recordMdxTransform(second);
 
-		assert.equal(metrics.getRequestPipelineMetricsSnapshot(first).pageModuleBuilds, 1);
-		assert.equal(metrics.getRequestPipelineMetricsSnapshot(first).collectionBuilds, 0);
-		assert.equal(metrics.getRequestPipelineMetricsSnapshot(second).pageModuleBuilds, 0);
-		assert.equal(metrics.getRequestPipelineMetricsSnapshot(second).collectionBuilds, 1);
+		assert.equal(metrics.getRequestPipelineMetricsSnapshot(first).pageModuleLoads, 1);
+		assert.equal(metrics.getRequestPipelineMetricsSnapshot(first).mdxTransforms, 0);
+		assert.equal(metrics.getRequestPipelineMetricsSnapshot(second).pageModuleLoads, 0);
+		assert.equal(metrics.getRequestPipelineMetricsSnapshot(second).mdxTransforms, 1);
 	});
 });

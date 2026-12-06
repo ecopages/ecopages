@@ -5,6 +5,9 @@ import { loadProductionTemplateRoutes } from '../../build/production-route-list.
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type { PageParams, PageQuery } from '../../types/contracts.ts';
 import { invariant } from '../../utils/invariant.ts';
+import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { isPathInside } from '../../utils/path-containment.ts';
+import { findWorkspaceRoot } from '../../utils/workspace-root.ts';
 import { isProductionRuntime } from '../../env.ts';
 import { hasKnownStaticExtension } from '../../utils/static-file-extensions.ts';
 import {
@@ -20,8 +23,10 @@ import { findIntegrationForFile, findLongestExtension } from '../../plugins/find
 import {
 	buildSegmentPath,
 	compileSegmentPattern,
+	hasLiteralRouteExtension,
 	matchParsedSegmentPath,
 	parseSegmentPath,
+	segmentPathLooseness,
 	segmentPathPatternKey,
 	type ParsedSegmentPath,
 	type SegmentPattern,
@@ -103,6 +108,58 @@ const ROUTE_PRIORITY: Record<RouteKind, number> = {
 	'catch-all': 2,
 };
 
+type RouteMatcher = {
+	route: TemplateRoute;
+	pattern: SegmentPattern<'filesystem'>;
+	claimsFileExtension: boolean;
+};
+
+function createRouteMatchers(routes: readonly TemplateRoute[]): RouteMatcher[] {
+	return routes.map((route) => {
+		const pattern = compileSegmentPattern(route.pathname, 'filesystem');
+		return { route, pattern, claimsFileExtension: hasLiteralRouteExtension(pattern, route.role) };
+	});
+}
+
+function findRouteMatch(matchers: readonly RouteMatcher[], segments: ParsedSegmentPath) {
+	for (const { route, pattern } of matchers) {
+		const params = matchParsedSegmentPath(pattern, segments);
+		if (params) return { route, params };
+	}
+	return null;
+}
+
+/**
+ * The matchers of the routes that claim a literal file extension, in the order of the route list they come from.
+ *
+ * @remarks
+ * `matchers` is already in match order (`scanTemplateRoutes`: kind, then `compareSpecificity`), so a Filesystem Route
+ * that claims an extension ranks against the others by the same rule as every other Filesystem Route and keeps no order of its own.
+ */
+function selectFileMatchers(matchers: readonly RouteMatcher[]): RouteMatcher[] {
+	return matchers.filter(({ claimsFileExtension }) => claimsFileExtension);
+}
+
+/**
+ * The real path of `filePath`.
+ *
+ * @remarks
+ * A file removed since the scan listed it has no real path, and is judged by the path the scan gave.
+ */
+function realPathOf(filePath: string): string {
+	try {
+		return path.fromNative(fileSystem.realpath(filePath));
+	} catch {
+		return path.resolve(filePath);
+	}
+}
+
+/**
+ * The private paths of the pages directory (`isPrivatePath`), which the route scan prunes before it follows a link
+ * into them or checks where one leads: a private folder holds no route, wherever it links.
+ */
+const PRIVATE_PATH_GLOBS = ['**/_*', '**/_*/**'];
+
 export class RouteRegistry {
 	private readonly fallbackOrigin: string;
 	readonly appConfig: EcoPagesAppConfig;
@@ -111,8 +168,19 @@ export class RouteRegistry {
 	readonly buildMode: boolean;
 	private readonly pageModuleAdapter: RouteRegistryPageModuleAdapter;
 	private templateRouteList: TemplateRoute[] = [];
-	private routeMatchers: Array<{ route: TemplateRoute; pattern: SegmentPattern<'filesystem'> }> = [];
+	private routeMatchers: RouteMatcher[] = [];
+	private fileRouteMatchers: RouteMatcher[] = [];
 	private readonly reloadListeners = new Set<() => void>();
+	/** The real workspace root, found on the first scan ({@link assertRoutedOnce}). */
+	private workspaceRoot: string | undefined;
+	/**
+	 * The folders outside the pages directory that links in it lead to: the link's path by the folder's real path
+	 * ({@link containsRouteSource}, {@link routePathsOf}).
+	 *
+	 * @remarks
+	 * One real folder has one link: a second would route its files twice, which the scan refuses once the folder holds a route ({@link assertRoutedOnce}).
+	 */
+	private linkedFolders = new Map<string, string>();
 
 	constructor(options: RouteRegistryOptions) {
 		this.fallbackOrigin = options.origin;
@@ -141,23 +209,89 @@ export class RouteRegistry {
 		);
 	}
 
+	/**
+	 * Whether `filePath`, a path as a file watcher reports it, is in the pages directory or in a folder a link in it
+	 * leads to, so that adding, editing or removing it can change the routes.
+	 *
+	 * @remarks
+	 * A watcher reports a file of a linked folder by its real path, which lies outside the pages directory.
+	 */
+	containsRouteSource(filePath: string): boolean {
+		const resolved = path.resolve(filePath);
+		return (
+			isPathInside(resolved, this.pagesDir) ||
+			[...this.linkedFolders.keys()].some((folder) => isPathInside(resolved, folder))
+		);
+	}
+
+	/**
+	 * The paths under the pages directory that name `filePath`, a path a file watcher reported by its real path, through
+	 * the links the scan followed: `[]` for a file in no linked folder.
+	 *
+	 * @remarks
+	 * A route, its server module and its browser graph are named by the link path, so a change reported by the real path
+	 * reaches them under this one.
+	 */
+	routePathsOf(filePath: string): string[] {
+		const resolved = path.resolve(filePath);
+		return [...this.linkedFolders]
+			.filter(([folder]) => isPathInside(resolved, folder))
+			.map(([folder, link]) => path.join(link, path.relative(folder, resolved)));
+	}
+
 	private get pageRoutes(): TemplateRoute[] {
 		return this.templateRouteList.filter((route) => route.role === 'page');
 	}
 
+	/**
+	 * @remarks
+	 * Once the ledger is sealed, the app serves only what the build recorded, so the route list is required and the
+	 * pages directory is never scanned.
+	 */
 	async init(): Promise<void> {
-		const productionRoutes = isProductionRuntime() ? loadProductionTemplateRoutes(this.appConfig) : undefined;
-		this.useTemplateRoutes(productionRoutes ?? (await this.scanTemplateRoutes()));
+		const sealed = this.appConfig.appRuntime?.processedAssets.isSealed === true;
+		const productionRoutes =
+			sealed || isProductionRuntime()
+				? loadProductionTemplateRoutes(this.appConfig, { required: sealed })
+				: undefined;
+		const routes = productionRoutes ?? (await this.scanTemplateRoutes());
+		const matchers = createRouteMatchers(routes);
+		const fileMatchers = selectFileMatchers(matchers);
+		if (!productionRoutes) this.checkPublicAssets(fileMatchers);
+		this.useTemplateRoutes(routes, matchers, fileMatchers);
 		appLogger.debug('RouteRegistry initialized', this.templateRouteList);
 	}
 
 	/** Sets the routes in match order, parsing each pattern once instead of per request. */
-	private useTemplateRoutes(routes: TemplateRoute[]): void {
+	private useTemplateRoutes(
+		routes: TemplateRoute[],
+		matchers: readonly RouteMatcher[] = createRouteMatchers(routes),
+		fileMatchers: readonly RouteMatcher[] = selectFileMatchers(matchers),
+	): void {
 		this.templateRouteList = routes;
-		this.routeMatchers = routes.map((route) => ({
-			route,
-			pattern: compileSegmentPattern(route.pathname, 'filesystem'),
-		}));
+		this.routeMatchers = [...matchers];
+		this.fileRouteMatchers = [...fileMatchers];
+	}
+
+	private checkPublicAssets(fileMatchers: readonly RouteMatcher[]): void {
+		const publicDir = this.appConfig.absolutePaths?.publicDir;
+		if (fileMatchers.length === 0 || !publicDir || !fileSystem.exists(publicDir)) return;
+		for (const { name, isDirectory } of fileSystem.readdir(publicDir, { recursive: true })) {
+			if (!isDirectory) this.assertNoPublicAssetClash(path.join(publicDir, name), fileMatchers);
+		}
+	}
+
+	public assertNoPublicAssetClash(
+		assetPath: string,
+		fileMatchers: readonly RouteMatcher[] = this.fileRouteMatchers,
+	): void {
+		const file = path.relative(this.appConfig.absolutePaths.publicDir, assetPath);
+		const match = findRouteMatch(fileMatchers, file.split('/'));
+		if (match) {
+			throw new Error(
+				`${match.route.filePath} and ${assetPath} both claim "/${file}". Delete ${assetPath} if the route replaces it, or rename one of them.`,
+			);
+		}
 	}
 
 	async reload(): Promise<void> {
@@ -175,62 +309,61 @@ export class RouteRegistry {
 		};
 	}
 
+	/**
+	 * Whether a request's final path segment names a static asset file, which only a route that claims
+	 * the extension may answer.
+	 *
+	 * @remarks
+	 * A segment without a dot has no extension, so `/api/html` and `/v1.2` are not asset names even
+	 * though their only dot-free spelling matches an entry of the extension list.
+	 */
+	private isStaticAssetSegment(segment: string): boolean {
+		return segment.includes('.') && hasKnownStaticExtension(segment);
+	}
+
 	matchRequest(requestUrl: string, parsedPathSegments?: ParsedSegmentPath): RouteMatch | null {
 		const url = new URL(requestUrl);
 		const requestedPathname = normalizePathname(url.pathname);
 		const pathSegments = parsedPathSegments ?? parseSegmentPath(requestedPathname);
-		const query = this.getSearchParams(url);
-
-		for (const { route, pattern } of this.routeMatchers) {
-			const params = matchParsedSegmentPath(pattern, pathSegments);
-			if (params) {
-				return {
-					requestedPathname,
-					templateRoute: route,
-					params,
-					query,
-				};
+		const finalSegment = pathSegments.at(-1) ?? '';
+		const fileMatch = finalSegment.includes('.') ? findRouteMatch(this.fileRouteMatchers, pathSegments) : null;
+		const match =
+			fileMatch ??
+			(this.isStaticAssetSegment(finalSegment) ? null : findRouteMatch(this.routeMatchers, pathSegments));
+		return (
+			match && {
+				requestedPathname,
+				templateRoute: match.route,
+				params: match.params,
+				query: this.getSearchParams(url),
 			}
-		}
-
-		return null;
+		);
 	}
 
 	/**
 	 * Orders two dynamic or two catch-all routes by the specificity of their
-	 * pattern segments, the catch-all segment itself left out.
+	 * pattern segments, including a literal suffix on a catch-all.
 	 *
 	 * @remarks
 	 * Segments are compared from left to right because an earlier literal
-	 * segment constrains a request more strongly than a later one. A longer
+	 * segment constrains a request more strongly than a later one, and a param
+	 * with a literal suffix more strongly than a bare param. A longer
 	 * pattern wins only after the shared segments tie. The pathname tie breaker
 	 * keeps equal patterns deterministic without depending on discovery order.
 	 */
 	private compareSpecificity(left: TemplateRoute, right: TemplateRoute): number {
-		const leftSegments = this.getSpecificitySegments(left.pathname);
-		const rightSegments = this.getSpecificitySegments(right.pathname);
-		const sharedLength = Math.min(leftSegments.length, rightSegments.length);
+		const leftRanks = segmentPathLooseness(left.pathname, 'filesystem');
+		const rightRanks = segmentPathLooseness(right.pathname, 'filesystem');
+		const sharedLength = Math.min(leftRanks.length, rightRanks.length);
 
 		for (let index = 0; index < sharedLength; index += 1) {
-			const leftIsDynamic = this.isDynamicRouteSegment(leftSegments[index]);
-			const rightIsDynamic = this.isDynamicRouteSegment(rightSegments[index]);
-			if (leftIsDynamic !== rightIsDynamic) {
-				return leftIsDynamic ? 1 : -1;
+			if (leftRanks[index] !== rightRanks[index]) {
+				return leftRanks[index]! - rightRanks[index]!;
 			}
 		}
 
-		const lengthDifference = rightSegments.length - leftSegments.length;
+		const lengthDifference = rightRanks.length - leftRanks.length;
 		return lengthDifference !== 0 ? lengthDifference : left.pathname.localeCompare(right.pathname);
-	}
-
-	private getSpecificitySegments(pathname: string): string[] {
-		const segments = pathname.split('/').filter(Boolean);
-		const catchAllIndex = segments.findIndex((segment) => segment.startsWith('[...') && segment.endsWith(']'));
-		return catchAllIndex === -1 ? segments : segments.slice(0, catchAllIndex);
-	}
-
-	private isDynamicRouteSegment(segment: string): boolean {
-		return segment.startsWith('[') && segment.endsWith(']');
 	}
 
 	private async expandStaticPaths(
@@ -353,15 +486,25 @@ export class RouteRegistry {
 			return [];
 		}
 
+		const realPagesDir = realPathOf(this.pagesDir);
+		const linkedFolders = new Map<string, string>();
 		const scannedFiles = await fileSystem.glob(
 			[...this.templatesExt, ...ENDPOINT_FILE_EXTENSIONS].map((ext) => `**/*${ext}`),
 			{
 				cwd: this.pagesDir,
+				ignore: PRIVATE_PATH_GLOBS,
+				followSymlinks: (link, realPath) => {
+					if (isPathInside(realPath, realPagesDir)) return;
+					const linkPath = path.join(this.pagesDir, link);
+					this.assertInWorkspace(linkPath, realPath);
+					linkedFolders.set(realPath, linkPath);
+				},
 			},
 		);
 
 		const templateRoutes: TemplateRoute[] = [];
 		const routesByKey = new Map<string, { pathname: string; filePath: string }>();
+		const routesByRealFile = new Map<string, { pathname: string; filePath: string }>();
 
 		for await (const file of scannedFiles) {
 			const classified = this.classifyRouteFile(file);
@@ -387,10 +530,7 @@ export class RouteRegistry {
 				invariant(false, `${duplicate.filePath} and ${filePath} both define ${route}. Keep one of them.`);
 			}
 			routesByKey.set(routeKey, { pathname: routePathname, filePath });
-			invariant(
-				role === 'page' || !hasKnownStaticExtension(routePathname),
-				`${filePath}: the endpoint "${routePathname}" ends in a static file extension, so no request reaches it. Register that URL in app.ts instead.`,
-			);
+			this.assertRoutedOnce(routesByRealFile, realPagesDir, { pathname: routePathname, filePath });
 			const owner =
 				role === 'page' && kind !== 'exact'
 					? findIntegrationForFile(this.appConfig.integrations, filePath)
@@ -409,6 +549,7 @@ export class RouteRegistry {
 			});
 		}
 
+		this.useLinkedFolders(linkedFolders);
 		return templateRoutes.sort((left, right) => {
 			const priorityDifference = ROUTE_PRIORITY[left.kind] - ROUTE_PRIORITY[right.kind];
 			if (priorityDifference !== 0) {
@@ -429,6 +570,53 @@ export class RouteRegistry {
 
 			return left.pathname.localeCompare(right.pathname);
 		});
+	}
+
+	/**
+	 * Fails when the route file at `route.filePath` is a file outside the workspace, or a file another route reached
+	 * through a link.
+	 *
+	 * @remarks
+	 * A file is identified by its real path, as Node and Vite identify it, so a linked folder under the pages
+	 * directory routes its files under the link path, and the build keys their modules by the real one
+	 * (`SourceKeys.pathKeys`). A link out of the pages directory routes only files inside the workspace, the rule the dev
+	 * server serves files by (`findWorkspaceRoot`). A linked folder is checked before the scan enters it, and a linked
+	 * file here. One file reached through two links would serve two routes, which fails as two files of one route do.
+	 */
+	private assertRoutedOnce(
+		routesByRealFile: Map<string, { pathname: string; filePath: string }>,
+		realPagesDir: string,
+		route: { pathname: string; filePath: string },
+	): void {
+		const realFile = realPathOf(route.filePath);
+		if (!isPathInside(realFile, realPagesDir)) this.assertInWorkspace(route.filePath, realFile);
+		const other = routesByRealFile.get(realFile);
+		invariant(
+			other === undefined,
+			`${other?.filePath} and ${route.filePath} are one file, ${realFile}, reached through links, so it would serve both "${other?.pathname}" and "${route.pathname}". Keep one link.`,
+		);
+		routesByRealFile.set(realFile, route);
+	}
+
+	/** Fails when `linkPath`, a path under the pages directory, leads to `realPath` outside the workspace. */
+	private assertInWorkspace(linkPath: string, realPath: string): void {
+		const workspaceRoot = (this.workspaceRoot ??= findWorkspaceRoot(this.appConfig.rootDir));
+		invariant(
+			isPathInside(realPath, workspaceRoot),
+			`${linkPath} leads to ${realPath}, outside the workspace root ${workspaceRoot}: the nearest folder at or above the app with pnpm-workspace.yaml, lerna.json or a package.json that declares workspaces. Ecopages routes only files inside the workspace, as the dev server serves them. Move the folder into the workspace, or remove the link.`,
+		);
+	}
+
+	/**
+	 * @remarks
+	 * The watcher watches the source directory, and a linked folder outside it only once recorded, so each is recorded
+	 * as a watch path: a file added there then refreshes the routes in `ecopages dev` without a restart.
+	 */
+	private useLinkedFolders(linkedFolders: Map<string, string>): void {
+		this.linkedFolders = linkedFolders;
+		if (linkedFolders.size === 0) return;
+		const buildInputIndex = requireAppRuntime(this.appConfig).build?.buildInputIndex;
+		for (const folder of linkedFolders.keys()) buildInputIndex?.recordWatchPath(folder);
 	}
 
 	/**

@@ -5,7 +5,7 @@
  * Mirrored from `templates/docs-starter/src/lib/docs/site-meta.ts` on purpose:
  * the starter must stay self-contained, so this module is kept in sync rather than shared.
  */
-import { getDocsLlmUrlFromPathname } from './docs-llm-url';
+import type { PageMetadataProps } from '@ecopages/core';
 
 export const ECOPAGES_GITHUB = 'https://github.com/ecopages/ecopages';
 export const SITE_NAME = 'Ecopages';
@@ -80,18 +80,25 @@ export type DocsPageHeadLinks = {
 	markdownAlternate: string | null;
 };
 
+export type DocsPageMetadata = PageMetadataProps & { markdownTwin?: boolean };
+
 /**
  * Canonical and Markdown alternate URLs emitted in docs HTML `<head>`.
  */
-export function docsPageHeadLinks(pathname: string | undefined, origin?: string): DocsPageHeadLinks {
+export function docsPageHeadLinks(
+	pathname: string | undefined,
+	origin?: string,
+	markdownTwin = true,
+): DocsPageHeadLinks {
 	if (!pathname) {
 		return { canonical: null, markdownAlternate: null };
 	}
 
-	const llmPath = getDocsLlmUrlFromPathname(pathname);
+	const docsPath = pathname.replace(/\/+$/u, '');
+	const hasMarkdown = markdownTwin && /^\/docs\/[^/]+\/[^/]+/u.test(docsPath);
 	return {
 		canonical: absoluteUrl(pathname, origin),
-		markdownAlternate: llmPath ? absoluteUrl(llmPath, origin) : null,
+		markdownAlternate: hasMarkdown ? absoluteUrl(`${docsPath}.md`, origin) : null,
 	};
 }
 

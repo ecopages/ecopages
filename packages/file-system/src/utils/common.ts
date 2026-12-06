@@ -4,6 +4,8 @@
  */
 
 import {
+	constants,
+	copyFileSync,
 	cpSync,
 	type Dirent,
 	existsSync,
@@ -13,6 +15,7 @@ import {
 	readdirSync,
 	readFileSync,
 	readlinkSync,
+	symlinkSync,
 	realpathSync,
 	renameSync,
 	rmSync,
@@ -150,6 +153,10 @@ export abstract class BaseFileSystem {
 		cpSync(source, destination);
 	}
 
+	cloneFile(source: string, destination: string): void {
+		copyFileSync(source, destination, constants.COPYFILE_FICLONE);
+	}
+
 	/**
 	 * Remove all contents of a directory.
 	 */
@@ -219,6 +226,10 @@ export abstract class BaseFileSystem {
 
 	readlink(filePath: string): string {
 		return path.fromNative(readlinkSync(filePath));
+	}
+
+	linkDirectory(target: string, linkPath: string): void {
+		symlinkSync(path.toNative(path.resolve(target)), path.toNative(linkPath), 'junction');
 	}
 
 	mkdtemp(prefix: string): string {

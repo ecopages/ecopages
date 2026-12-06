@@ -7,8 +7,15 @@ import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts
 import { resolveBarePackageBrowserEntry } from '../../plugins/tsconfig-import-resolver.ts';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import { contentHash } from '../../utils/content-hash.ts';
-import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
+import { DevTransformVendorRegistry, VendorGraphUnsettledError } from './dev-transform-vendor-registry.ts';
+import { stampVendorOutput } from './dev-transform-vendor-stamp.ts';
 import { appLogger } from '../../global/app-logger.ts';
+import { requireBuildQueue } from '../../build/runtime/build-queue.ts';
+
+vi.mock('./dev-transform-vendor-stamp.ts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('./dev-transform-vendor-stamp.ts')>();
+	return { ...actual, stampVendorOutput: vi.fn(actual.stampVendorOutput) };
+});
 
 const tempRoots: string[] = [];
 const repoRoot = path.resolve(path.dirname(path.fromFileUrl(import.meta.url)), '../../../../..');
@@ -30,7 +37,7 @@ afterEach(() => {
 /** Relative imports of a served vendor file, resolved to the URLs the browser would request. */
 function relativeVendorImports(url: string, code: string): string[] {
 	const specifiers = [...code.matchAll(/(?:from|import)\s*\(?\s*["'](\.\.?\/[^"']+)["']/g)].map((match) => match[1]);
-	return specifiers.map((specifier) => path.join(path.dirname(url), specifier));
+	return specifiers.map((specifier) => path.join(path.dirname(url), specifier.replace(/\?[^/]*$/u, '')));
 }
 
 /** Every vendor file the browser loads for `urls`, by URL. */
@@ -65,7 +72,11 @@ async function importVendorGraph(registry: DevTransformVendorRegistry, urls: str
 	}
 	const modules: unknown[] = [];
 	for (const url of urls) {
-		modules.push(await import(/* @vite-ignore */ path.toFileUrl(path.join(directory, url.slice('/'.length))).href));
+		modules.push(
+			await import(
+				/* @vite-ignore */ `${path.toFileUrl(path.join(directory, url.slice('/'.length))).href}?g=${registry.graphVersion}`
+			),
+		);
 	}
 	return modules;
 }
@@ -159,7 +170,7 @@ describe('DevTransformVendorRegistry', () => {
 		const coreClientUrl = await registry.resolveVendorUrl('@ecopages/core/client');
 
 		const routerCode = (await readVendorGraph(registry, [routerUrl])).get(routerUrl) ?? '';
-		expect(routerCode).toContain(`from "${coreClientUrl}"`);
+		expect(routerCode).toContain(`from "${coreClientUrl}?g=${registry.graphVersion}"`);
 		expect(routerCode).not.toContain('packages/core/src');
 	});
 
@@ -190,6 +201,249 @@ describe('DevTransformVendorRegistry', () => {
 		expect(bundleEntriesUnder(bundle, rootDir)).toEqual([
 			[expect.stringContaining('known-a'), expect.stringContaining('known-b')],
 		]);
+	});
+
+	it('keeps the app working and leaves the toolbar off when the toolbar holds its own copy of a package the app uses', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-toolbar-copy');
+		const name = '@ecopages/nested-radiant';
+		const toolbar = path.join(modules, 'toolbar-fixture');
+		for (const [index, root] of [path.join(modules, name), path.join(toolbar, 'node_modules', name)].entries()) {
+			writePackage(
+				root,
+				name,
+				{ type: 'module', exports: './index.js' },
+				{ 'index.js': `export const copy = ${index + 1};` },
+			);
+		}
+		writePackage(
+			toolbar,
+			'toolbar-fixture',
+			{ type: 'module', exports: './index.js' },
+			{ 'index.js': `export { copy } from '${name}';` },
+		);
+		writePackage(
+			path.join(modules, 'app-entry'),
+			'app-entry',
+			{ type: 'module', exports: './index.js' },
+			{ 'index.js': `export { copy } from '${name}';` },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, devToolbar: { package: 'toolbar-fixture' } });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const toolbarUrl = registry.resolveVendorUrl('toolbar-fixture').catch((error: unknown) => error);
+		const appUrl = await registry.resolveVendorUrl('app-entry');
+
+		expect((await registry.tryHandleVendorRequest(appUrl))?.status).toBe(200);
+		expect(await toolbarUrl).toBeInstanceOf(Error);
+		expect(String(await toolbarUrl)).toContain(
+			path.fromNative(fs.realpathSync(path.join(toolbar, 'node_modules', name))),
+		);
+	});
+
+	it('turns the toolbar off when an app entry later reaches another copy of a package only the toolbar had used', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-toolbar-first');
+		const name = '@ecopages/nested-radiant';
+		const toolbar = path.join(modules, 'toolbar-fixture');
+		for (const [index, root] of [path.join(modules, name), path.join(toolbar, 'node_modules', name)].entries()) {
+			writePackage(
+				root,
+				name,
+				{ type: 'module', exports: './index.js' },
+				{ 'index.js': `export const copy = ${index + 1};` },
+			);
+		}
+		writePackage(
+			toolbar,
+			'toolbar-fixture',
+			{ type: 'module', exports: './index.js' },
+			{ 'index.js': `export { copy } from '${name}';` },
+		);
+		writePackage(
+			path.join(modules, 'app-entry'),
+			'app-entry',
+			{ type: 'module', exports: './index.js' },
+			{ 'index.js': `export { copy } from '${name}';` },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, devToolbar: { package: 'toolbar-fixture' } });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const toolbarUrl = await registry.resolveVendorUrl('toolbar-fixture');
+		expect((await registry.tryHandleVendorRequest(toolbarUrl))?.status).toBe(200);
+
+		const appUrl = await registry.resolveVendorUrl('app-entry');
+
+		expect((await registry.tryHandleVendorRequest(appUrl))?.status).toBe(200);
+		const toolbarError = await registry.resolveVendorUrl('toolbar-fixture').catch((error: unknown) => error);
+		expect(toolbarError).toBeInstanceOf(Error);
+		expect(String(toolbarError)).toContain(
+			path.fromNative(fs.realpathSync(path.join(toolbar, 'node_modules', name))),
+		);
+		expect(registry.getEntryFailure(toolbarUrl)).toBeInstanceOf(Error);
+
+		registry.invalidateAll();
+
+		expect(registry.getEntryFailure(toolbarUrl)).toBeUndefined();
+	});
+
+	it("turns the toolbar off when the other graph later accepts core's copy of a package the toolbar holds its own copy of", async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-toolbar-other-graph');
+		const toolbar = path.join(modules, 'toolbar-fixture');
+		writePackage(
+			path.join(toolbar, 'node_modules', '@ecopages', 'scripts-injector'),
+			'@ecopages/scripts-injector',
+			{ type: 'module', exports: { './global': './global.js' } },
+			{ 'global.js': 'export const initGlobalInjector = () => () => undefined;' },
+		);
+		writePackage(
+			toolbar,
+			'toolbar-fixture',
+			{ type: 'module', exports: './index.js' },
+			{ 'index.js': "export { initGlobalInjector } from '@ecopages/scripts-injector/global';" },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, devToolbar: { package: 'toolbar-fixture' } });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const toolbarUrl = await registry.resolveVendorUrl('toolbar-fixture');
+		expect(registry.getEntryFailure(toolbarUrl)).toBeUndefined();
+		const rebuild = Promise.withResolvers<void>();
+		const rebuilt = Promise.withResolvers<void>();
+		const bundle = BrowserBundleService.prototype.bundle;
+		vi.spyOn(BrowserBundleService.prototype, 'bundle').mockImplementation(async function (
+			this: BrowserBundleService,
+			options,
+		) {
+			if (!Object.values(options.entrypoints).some((entry) => entry.includes('toolbar-fixture'))) {
+				return bundle.call(this, options);
+			}
+			await rebuild.promise;
+			try {
+				return await bundle.call(this, options);
+			} finally {
+				rebuilt.resolve();
+			}
+		});
+
+		await registry.resolveVendorUrl('@ecopages/core/client');
+
+		const suspended = await registry.tryHandleVendorRequest(toolbarUrl);
+		expect(suspended?.status).toBe(500);
+		expect(await suspended?.text()).toContain('Two installed copies of "@ecopages/scripts-injector"');
+		expect(registry.getEntryFailure(toolbarUrl)).toBeInstanceOf(Error);
+		const whileRebuilding = await registry.tryHandleVendorRequest(toolbarUrl);
+		expect(whileRebuilding?.status, 'the toolbar stays off while its rebuild is held').toBe(500);
+		const heldVersion = registry.graphVersion;
+		rebuild.resolve();
+		await rebuilt.promise;
+		await vi.waitFor(() => expect(registry.graphVersion, 'the rebuild committed').not.toBe(heldVersion), {
+			timeout: 20_000,
+		});
+		expect((await registry.tryHandleVendorRequest(toolbarUrl, null, heldVersion))?.status).toBe(409);
+		expect(String(registry.getEntryFailure(toolbarUrl))).toContain(
+			'Two installed copies of "@ecopages/scripts-injector"',
+		);
+		const committed = await registry.tryHandleVendorRequest(toolbarUrl, null, registry.graphVersion);
+		expect(committed?.status).toBe(500);
+		expect(await committed?.text()).toContain('Two installed copies of "@ecopages/scripts-injector"');
+	}, 30_000);
+
+	it('does not persist the toolbar, so a disabled or replaced toolbar is not seeded again', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-toolbar-persist');
+		const name = '@ecopages/nested-radiant';
+		const toolbar = path.join(modules, 'toolbar-fixture');
+		for (const [index, root] of [path.join(modules, name), path.join(toolbar, 'node_modules', name)].entries()) {
+			writePackage(
+				root,
+				name,
+				{ type: 'module', exports: './index.js' },
+				{ 'index.js': `export const copy = ${index + 1};` },
+			);
+		}
+		writePackage(
+			toolbar,
+			'toolbar-fixture',
+			{ type: 'module', exports: './index.js' },
+			{ 'index.js': `export { copy } from '${name}';` },
+		);
+		writePackage(
+			path.join(modules, 'app-entry'),
+			'app-entry',
+			{ type: 'module', exports: './index.js' },
+			{ 'index.js': `export { copy } from '${name}';` },
+		);
+		const withToolbar = await finalizeEcoPagesConfig({ rootDir, devToolbar: { package: 'toolbar-fixture' } });
+		const first = new DevTransformVendorRegistry({ appConfig: withToolbar });
+		await first.resolveVendorUrl('toolbar-fixture');
+		const entriesFile = path.join(withToolbar.absolutePaths.workDir, 'dev-vendor-entries.json');
+		expect(fs.existsSync(entriesFile), 'the entries of the build were persisted').toBe(true);
+		expect(fs.readFileSync(entriesFile, 'utf8')).toContain('"entries"');
+		expect(fs.readFileSync(entriesFile, 'utf8')).not.toContain('toolbar-fixture');
+
+		const without = await finalizeEcoPagesConfig({ rootDir });
+		const second = new DevTransformVendorRegistry({ appConfig: without });
+		const appUrl = await second.resolveVendorUrl('app-entry');
+
+		expect((await second.tryHandleVendorRequest(appUrl))?.status).toBe(200);
+	});
+
+	it('keeps the toolbar role when an install moves its entry, and offers the URL of the new entry', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-toolbar-moved');
+		const toolbar = path.join(modules, 'toolbar-fixture');
+		writePackage(
+			toolbar,
+			'toolbar-fixture',
+			{ type: 'module', exports: './index.js' },
+			{ 'index.js': 'export const toolbar = 1;', 'moved.js': 'export const toolbar = 2;' },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, devToolbar: { package: 'toolbar-fixture' } });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const before = registry.getToolbarUrl();
+		expect(before).toBeDefined();
+		await registry.resolveVendorUrl('toolbar-fixture');
+
+		fs.writeFileSync(
+			path.join(toolbar, 'package.json'),
+			JSON.stringify({ name: 'toolbar-fixture', version: '1.0.1', type: 'module', exports: './moved.js' }),
+		);
+		registry.invalidateAll();
+
+		const after = registry.getToolbarUrl();
+		expect(after).toBeDefined();
+		expect(after).not.toBe(before);
+		expect(registry.isToolbarEntryUrl(after!)).toBe(true);
+		await registry.resolveVendorUrl('toolbar-fixture');
+		const entriesFile = path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json');
+		expect(fs.existsSync(entriesFile), 'the entries of the build were persisted').toBe(true);
+		expect(fs.readFileSync(entriesFile, 'utf8')).toContain('"entries"');
+		expect(fs.readFileSync(entriesFile, 'utf8')).not.toContain('toolbar-fixture');
+	});
+
+	it('prebuilds the real Dev Toolbar as a module-first entry that imports the shared core client', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-toolbar');
+		const scope = path.join(modules, '@ecopages');
+		const toolbar = path.join(repoRoot, 'packages', 'dev-toolbar');
+		fs.mkdirSync(scope, { recursive: true });
+		fs.symlinkSync(toolbar, path.join(scope, 'dev-toolbar'), 'junction');
+		const specifier = '@ecopages/dev-toolbar';
+		const config = await finalizeEcoPagesConfig({ rootDir, devToolbar: { package: specifier } });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
+
+		await registry.prebuildGraphs();
+
+		const bootstrap = path.join(toolbar, 'src', 'bootstrap.ts');
+		const toolbarBuild = bundle.mock.calls.find(([options]) =>
+			Object.values(options.entrypoints).includes(bootstrap),
+		);
+		expect(toolbarBuild?.[0].conditions).toEqual(['module', 'import', 'default']);
+		const toolbarUrl = await registry.resolveVendorUrl(specifier);
+		const clientUrl = await registry.resolveVendorUrl(
+			'@ecopages/core/client',
+			path.join(toolbar, 'src', 'bootstrap.ts'),
+		);
+		const toolbarCode = [...(await readVendorGraph(registry, [toolbarUrl])).values()].join('\n');
+
+		expect(toolbarCode).toContain(`from "${clientUrl}?g=${registry.graphVersion}"`);
+		expect(toolbarCode).toContain('__ECO_DEV_MANIFEST__');
+		expect(toolbarCode).not.toContain('navigation-coordinator');
+		const coreFiles = await readVendorGraph(registry, [clientUrl]);
+		expect([...coreFiles.values()].filter((code) => code.includes('eco-navigation-coordinator'))).toHaveLength(1);
 	});
 
 	it('moves each importer of a shared entry to the file it reaches after an invalidation', async () => {
@@ -514,6 +768,8 @@ describe('DevTransformVendorRegistry', () => {
 		const registry = new DevTransformVendorRegistry({ appConfig: config });
 		const url = await registry.resolveVendorUrl('fixture-lib');
 
+		const stamped = vi.mocked(stampVendorOutput).mock.calls.length;
+		expect(stamped).toBeGreaterThan(0);
 		const response = await registry.tryHandleVendorRequest(url);
 		assert.ok(response);
 		expect(response.headers.get('Cache-Control')).toBe('no-cache');
@@ -526,6 +782,7 @@ describe('DevTransformVendorRegistry', () => {
 			expect((await registry.tryHandleVendorRequest(url, ifNoneMatch))?.status).toBe(304);
 		}
 		expect((await registry.tryHandleVendorRequest(url, '"other"'))?.status).toBe(200);
+		expect(vi.mocked(stampVendorOutput).mock.calls.length).toBe(stamped);
 
 		fs.writeFileSync(path.join(rootDir, 'node_modules', 'fixture-lib', 'index.js'), 'export const release = 22;');
 		registry.invalidateAll();
@@ -533,6 +790,484 @@ describe('DevTransformVendorRegistry', () => {
 		const changed = await registry.tryHandleVendorRequest(changedUrl, etag);
 		expect(changed?.status).toBe(200);
 		expect(await changed?.text()).toContain('release = 22');
+	});
+
+	it('adds an import the graph does not hold, such as one whose resolution changed, and serves it', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-late');
+		for (const name of ['known-lib', 'late-lib']) {
+			writePackage(
+				path.join(modules, name),
+				name,
+				{ type: 'module', module: 'index.js' },
+				{ 'index.js': `export const marker = '${name}-code';\n` },
+			);
+		}
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const importer = path.join(config.absolutePaths.srcDir, 'page.tsx');
+		await registry.buildEntrySources([{ specifier: 'known-lib', resolveDir: path.dirname(importer) }]);
+
+		const late = await registry.resolveVendorImport('late-lib', importer);
+
+		expect(late.url).toMatch(/late-lib\./);
+		const response = await registry.tryHandleVendorRequest(late.url);
+		expect(response?.status).toBe(200);
+		expect([...(await readVendorGraph(registry, [late.url])).values()].join('\n')).toContain('late-lib-code');
+	});
+
+	it('builds the sources a crawl found once, and not again when the build already holds them', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-crawl-sources');
+		writePackage(
+			path.join(modules, 'page-lib'),
+			'page-lib',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export const marker = 'page-lib-code';\n" },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const sources = [{ specifier: 'page-lib', resolveDir: config.absolutePaths.srcDir }];
+		const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
+
+		await Promise.all([registry.buildEntrySources(sources), registry.buildEntrySources(sources)]);
+		await registry.buildEntrySources(sources);
+
+		expect(bundleCallsUnder(bundle, rootDir)).toBe(1);
+	});
+
+	it('commits the bytes the replacement build read, not those of the build an install discarded in the same request', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-discarded-bytes');
+		const libFile = path.join(modules, 'fixture-lib', 'index.js');
+		writePackage(
+			path.join(modules, 'fixture-lib'),
+			'fixture-lib',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export const marker = 'fixture-lib-v1';\n" },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		fs.mkdirSync(config.absolutePaths.srcDir, { recursive: true });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const original = BrowserBundleService.prototype.bundle;
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let built: () => void = () => {};
+		const firstBuildRead = new Promise<void>((resolve) => {
+			built = resolve;
+		});
+		let calls = 0;
+		vi.spyOn(BrowserBundleService.prototype, 'bundle').mockImplementation(async function (
+			this: BrowserBundleService,
+			options,
+		) {
+			const result = await original.call(this, options);
+			calls += 1;
+			if (calls === 1) {
+				built();
+				await gate;
+			}
+			return result;
+		});
+
+		const url = await requireBuildQueue(config).withRequestScope(async () => {
+			const waiting = registry.buildEntrySources([
+				{ specifier: 'fixture-lib', resolveDir: config.absolutePaths.srcDir },
+			]);
+			await firstBuildRead;
+			fs.writeFileSync(libFile, "export const marker = 'fixture-lib-v2';\n");
+			registry.invalidateAll();
+			release();
+			await waiting;
+			return registry.resolveVendorUrl('fixture-lib');
+		});
+
+		const served = [...(await readVendorGraph(registry, [url])).values()].join('\n');
+		expect(served).toContain('fixture-lib-v2');
+		expect(served).not.toContain('fixture-lib-v1');
+	});
+
+	it('resolves a specifier whose entry an install moved while it waited to the URL the replacement build holds', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-moved-entry');
+		const packageDir = path.join(modules, 'fixture-lib');
+		for (const version of ['v1', 'v2']) fs.mkdirSync(path.join(packageDir, version), { recursive: true });
+		writePackage(
+			packageDir,
+			'fixture-lib',
+			{ type: 'module', module: 'v1/index.js' },
+			{ 'v1/index.js': "export const marker = 'fixture-lib-v1';\n" },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const original = BrowserBundleService.prototype.bundle;
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let started: () => void = () => {};
+		const firstBuildStarted = new Promise<void>((resolve) => {
+			started = resolve;
+		});
+		let calls = 0;
+		vi.spyOn(BrowserBundleService.prototype, 'bundle').mockImplementation(async function (
+			this: BrowserBundleService,
+			options,
+		) {
+			calls += 1;
+			if (calls === 1) {
+				started();
+				await gate;
+			}
+			return original.call(this, options);
+		});
+
+		const resolving = registry.resolveVendorUrl('fixture-lib');
+		await firstBuildStarted;
+		writePackage(
+			packageDir,
+			'fixture-lib',
+			{ type: 'module', module: 'v2/index.js' },
+			{ 'v2/index.js': "export const marker = 'fixture-lib-v2';\n" },
+		);
+		registry.invalidateAll();
+		release();
+		const url = await resolving;
+
+		const moved = resolveBarePackageBrowserEntry(rootDir, 'fixture-lib');
+		assert.ok(moved);
+		expect(url).toBe(`/assets/vendors/fixture-lib.${contentHash(moved.path, 8)}.js`);
+		expect([...(await readVendorGraph(registry, [url])).values()].join('\n')).toContain('fixture-lib-v2');
+	});
+
+	it('starts a build within a bounded wait however steadily requests for its entries arrive', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+		try {
+			const { rootDir, modules } = createAppRoot('dev-transform-vendor-max-wait');
+			const packageDir = path.join(modules, 'fixture-lib');
+			fs.mkdirSync(packageDir, { recursive: true });
+			writePackage(
+				packageDir,
+				'fixture-lib',
+				{ type: 'module', module: 'index.js' },
+				{ 'index.js': "export const marker = 'fixture-lib';\n" },
+			);
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const registry = new DevTransformVendorRegistry({ appConfig: config });
+			const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
+
+			const waiting: Promise<string>[] = [];
+			for (let elapsed = 0; elapsed < 2_000 && bundle.mock.calls.length === 0; elapsed += 40) {
+				waiting.push(registry.resolveVendorUrl('fixture-lib'));
+				await vi.advanceTimersByTimeAsync(40);
+			}
+
+			expect(bundle).toHaveBeenCalled();
+			vi.useRealTimers();
+			await Promise.all(waiting);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('names its state as a snapshot that an invalidation ends before any build commits', async () => {
+		const { rootDir } = createAppRoot('dev-transform-vendor-snapshot');
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const snapshot = registry.snapshot;
+
+		expect(registry.isCurrentSnapshot(snapshot)).toBe(true);
+		expect(snapshot.version).toBe(registry.graphVersion);
+
+		registry.invalidateAll();
+
+		expect(registry.graphVersion).toBe(snapshot.version);
+		expect(registry.isCurrentSnapshot(snapshot)).toBe(false);
+	});
+
+	it('knows the URL of an entry an install moved as retired, and no longer as an output, before and after the rebuild', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-retired-entry');
+		const packageDir = path.join(modules, 'fixture-lib');
+		for (const version of ['v1', 'v2']) fs.mkdirSync(path.join(packageDir, version), { recursive: true });
+		writePackage(
+			packageDir,
+			'fixture-lib',
+			{ type: 'module', module: 'v1/index.js' },
+			{ 'v1/index.js': "export const marker = 'fixture-lib-v1';\n" },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const before = await registry.resolveVendorUrl('fixture-lib');
+		expect(registry.isRetiredEntryUrl(before)).toBe(false);
+
+		writePackage(
+			packageDir,
+			'fixture-lib',
+			{ type: 'module', module: 'v2/index.js' },
+			{ 'v2/index.js': "export const marker = 'fixture-lib-v2';\n" },
+		);
+		registry.invalidateAll();
+		expect(registry.isOutputUrl(before)).toBe(false);
+		const after = await registry.resolveVendorUrl('fixture-lib');
+
+		expect(after).not.toBe(before);
+		expect(registry.isRetiredEntryUrl(before)).toBe(true);
+		expect(registry.isOutputUrl(before)).toBe(false);
+		expect(registry.isRetiredEntryUrl(after)).toBe(false);
+		expect(registry.isRetiredEntryUrl('/assets/vendors/install-hydrator-D4OP_J2O.js')).toBe(false);
+	});
+
+	it('resolves a crawl waiting on a build that an invalidation discarded only with the replacement build', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-discarded-build');
+		writePackage(
+			path.join(modules, 'page-lib'),
+			'page-lib',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export const marker = 'page-lib-code';\n" },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		fs.mkdirSync(config.absolutePaths.srcDir, { recursive: true });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const original = BrowserBundleService.prototype.bundle;
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let started: () => void = () => {};
+		const firstBuildStarted = new Promise<void>((resolve) => {
+			started = resolve;
+		});
+		let calls = 0;
+		const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle').mockImplementation(async function (
+			this: BrowserBundleService,
+			options,
+		) {
+			calls += 1;
+			if (calls === 1) {
+				started();
+				await gate;
+			}
+			return original.call(this, options);
+		});
+
+		const waiting = registry.buildEntrySources([
+			{ specifier: 'page-lib', resolveDir: config.absolutePaths.srcDir },
+		]);
+		await firstBuildStarted;
+		registry.invalidateAll();
+		release();
+		await waiting;
+
+		expect(bundleCallsUnder(bundle, rootDir)).toBe(2);
+		const url = await registry.resolveVendorUrl('page-lib');
+		expect((await registry.tryHandleVendorRequest(url))?.status).toBe(200);
+		expect(bundleCallsUnder(bundle, rootDir)).toBe(2);
+	});
+
+	it('refuses a request whose vendor build resets keep discarding past the bound, and serves it once a build commits', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-unsettled');
+		writePackage(
+			path.join(modules, 'busy-lib'),
+			'busy-lib',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export const marker = 'busy-lib-code';\n" },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		let now = 0;
+		const registry = new DevTransformVendorRegistry({ appConfig: config, now: () => now });
+		const url = await registry.resolveVendorUrl('busy-lib');
+		const original = BrowserBundleService.prototype.bundle;
+		let resets = 0;
+		vi.spyOn(BrowserBundleService.prototype, 'bundle').mockImplementation(async function (
+			this: BrowserBundleService,
+			options,
+		) {
+			const result = await original.call(this, options);
+			if (resets < 4) {
+				resets += 1;
+				now += 2_000;
+				registry.invalidateAll();
+			}
+			return result;
+		});
+		registry.invalidateAll();
+
+		const [response, resolution] = await Promise.all([
+			registry.tryHandleVendorRequest(url),
+			registry.resolveVendorUrl('busy-lib').then(
+				() => 'resolved',
+				(error: unknown) => error,
+			),
+		]);
+
+		expect(response?.status).toBe(409);
+		expect(resolution).toBeInstanceOf(VendorGraphUnsettledError);
+		expect(await registry.resolveVendorUrl('busy-lib')).toBe(url);
+		expect((await registry.tryHandleVendorRequest(url))?.status).toBe(200);
+	});
+
+	it('moves to a new graph version when a build changes a file an earlier build held, and only then', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-graph-version');
+		writePackage(
+			path.join(modules, 'chunked-lib'),
+			'chunked-lib',
+			{ type: 'module', exports: { '.': './index.js', './hooks': './hooks.js' } },
+			{
+				'shared.js': "export const context = { marker: 'chunked-shared-code' };\n",
+				'index.js': "import { context } from './shared.js';\nexport const providerContext = context;\n",
+				'hooks.js': "import { context } from './shared.js';\nexport const hookContext = context;\n",
+			},
+		);
+		writePackage(
+			path.join(modules, 'lone-lib'),
+			'lone-lib',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export const marker = 'lone-lib-code';\n" },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const importer = path.join(config.absolutePaths.srcDir, 'page.ts');
+
+		await registry.resolveVendorImport('chunked-lib', importer);
+		const first = registry.graphVersion;
+		await registry.resolveVendorImport('lone-lib', importer);
+		const afterAddition = registry.graphVersion;
+		await registry.resolveVendorImport('chunked-lib/hooks', importer);
+
+		expect(afterAddition).toBe(first);
+		expect(registry.graphVersion).not.toBe(first);
+	});
+
+	it('ignores a persisted entries file of another format version', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-persisted-version');
+		writePackage(
+			path.join(modules, 'stale-lib'),
+			'stale-lib',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export const marker = 'stale-lib-code';\n" },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		fs.mkdirSync(config.absolutePaths.workDir, { recursive: true });
+		fs.writeFileSync(
+			path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json'),
+			JSON.stringify({ entries: [{ specifier: 'stale-lib', resolveDir: rootDir, conditions: 'module-first' }] }),
+		);
+		const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+
+		await registry.prebuildGraphs();
+
+		expect(bundleEntriesUnder(bundle, rootDir).flat()).not.toContainEqual(expect.stringContaining('stale-lib'));
+	});
+
+	it('does not persist an entry that failed on its own', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-persist-failed');
+		writePackage(
+			path.join(modules, 'good-lib'),
+			'good-lib',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export const marker = 'good-lib-code';\n" },
+		);
+		writePackage(
+			path.join(modules, 'bad-lib'),
+			'bad-lib',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export { missing } from './missing.js';\n" },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+
+		await Promise.allSettled([registry.resolveVendorUrl('good-lib'), registry.resolveVendorUrl('bad-lib')]);
+
+		const persisted = fs.readFileSync(path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json'), 'utf8');
+		expect(persisted).toContain('good-lib');
+		expect(persisted).not.toContain('bad-lib');
+	});
+
+	it.each([
+		['the only entry of its graph', ['bad-lib']],
+		['one of entries that all fail alone', ['bad-lib', 'worse-lib']],
+	])(
+		'keeps persisting an entry that fails as %s, since a failure of the whole graph can be transient',
+		async (_case, names) => {
+			const { rootDir, modules } = createAppRoot('dev-transform-vendor-persist-failed-alone');
+			for (const name of names) {
+				writePackage(
+					path.join(modules, name),
+					name,
+					{ type: 'module', module: 'index.js' },
+					{ 'index.js': "export { missing } from './missing.js';\n" },
+				);
+			}
+			vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const registry = new DevTransformVendorRegistry({ appConfig: config });
+
+			await Promise.allSettled(names.map((name) => registry.resolveVendorUrl(name)));
+
+			const persisted = fs.readFileSync(
+				path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json'),
+				'utf8',
+			);
+			for (const name of names) expect(persisted).toContain(name);
+		},
+	);
+
+	it('keeps the seeded entries persisted when the first build of the graph fails as a whole', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-persist-first-failure');
+		for (const name of ['first-lib', 'second-lib']) {
+			writePackage(
+				path.join(modules, name),
+				name,
+				{ type: 'module', module: 'index.js' },
+				{ 'index.js': `export const marker = '${name}-code';\n` },
+			);
+		}
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const previous = new DevTransformVendorRegistry({ appConfig: config });
+		await Promise.all(['first-lib', 'second-lib'].map((name) => previous.resolveVendorUrl(name)));
+		vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+
+		const restarted = new DevTransformVendorRegistry({
+			appConfig: config,
+			resolveVendorBundlePlugins: async () => {
+				throw new Error('transient install failure');
+			},
+		});
+		await restarted.prebuildGraphs();
+
+		const persisted = fs.readFileSync(path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json'), 'utf8');
+		expect(persisted).toContain('first-lib');
+		expect(persisted).toContain('second-lib');
+	});
+
+	it('does not seed an entry whose importer directory no longer exists', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-persisted-gone');
+		writePackage(
+			path.join(modules, 'ancestor-lib'),
+			'ancestor-lib',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export const marker = 'ancestor-lib-code';\n" },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		fs.mkdirSync(config.absolutePaths.workDir, { recursive: true });
+		fs.writeFileSync(
+			path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json'),
+			JSON.stringify({
+				version: 3,
+				entries: [
+					{
+						specifier: 'ancestor-lib',
+						resolveDir: path.join(rootDir, 'packages', 'deleted', 'src'),
+						conditions: 'module-first',
+					},
+				],
+			}),
+		);
+		const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+
+		await registry.prebuildGraphs();
+
+		expect(bundleEntriesUnder(bundle, rootDir).flat()).not.toContainEqual(expect.stringContaining('ancestor-lib'));
 	});
 
 	function writePackage(dir: string, name: string, manifest: Record<string, unknown>, files: Record<string, string>) {
@@ -583,8 +1318,7 @@ describe('DevTransformVendorRegistry', () => {
 			'cjs-dep',
 			{ main: 'index.js' },
 			{
-				'index.js':
-					"globalThis.__cjsDepEvaluations = (globalThis.__cjsDepEvaluations ?? 0) + 1;\nmodule.exports = { marker: 'cjs-dep-code' };\n",
+				'index.js': "module.exports = { marker: 'cjs-dep-code' };\n",
 			},
 		);
 		for (const name of ['cjs-a', 'cjs-b']) {
@@ -601,12 +1335,8 @@ describe('DevTransformVendorRegistry', () => {
 
 		const files = await readVendorGraph(registry, urls);
 		expect([...files.values()].filter((code) => code.includes('cjs-dep-code'))).toHaveLength(1);
-		const globals = globalThis as { __cjsDepEvaluations?: number };
-		globals.__cjsDepEvaluations = 0;
 		const [a, b] = (await importVendorGraph(registry, urls)) as { default: { dep: unknown } }[];
-		expect(globals.__cjsDepEvaluations).toBe(1);
 		expect(a.default.dep).toBe(b.default.dep);
-		delete globals.__cjsDepEvaluations;
 	});
 
 	it('reports whether the module of a vendor entry is CommonJS', async () => {
@@ -695,7 +1425,7 @@ describe('DevTransformVendorRegistry', () => {
 		expect(importer?.answer).toBe(42);
 	});
 
-	it('reports a change to a file an earlier build served and the build after it kept', async () => {
+	it('reports a change to a file an earlier build held, across a build that kept it', async () => {
 		const { rootDir, modules } = createAppRoot('dev-transform-vendor-served-carry');
 		writePackage(
 			path.join(modules, 'shared-dep'),
@@ -729,6 +1459,40 @@ describe('DevTransformVendorRegistry', () => {
 		expect(onVendorGraphChange).toHaveBeenCalledTimes(1);
 	});
 
+	it('names the graph version on the chunks a vendor file imports, refuses a chunk of another version and serves a revalidation from the same bytes', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-chunk-version');
+		writePackage(
+			path.join(modules, 'shared-core'),
+			'shared-core',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export const registry = new Map(); export const marker = 'shared-core-code';\n" },
+		);
+		for (const name of ['plugin-a', 'plugin-b']) {
+			writePackage(
+				path.join(modules, name),
+				name,
+				{ type: 'module', module: 'index.js' },
+				{ 'index.js': "export { registry } from 'shared-core';\n" },
+			);
+		}
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const [pluginA] = await Promise.all(
+			['plugin-a', 'plugin-b'].map((specifier) => registry.resolveVendorUrl(specifier)),
+		);
+		const version = registry.graphVersion;
+
+		const entry = await registry.tryHandleVendorRequest(pluginA!, null, version);
+		const chunkImport = /from\s*["'](\.\/[^"']+\.js)\?g=([^"']+)["']/u.exec((await entry?.text()) ?? '');
+		expect(chunkImport?.[2]).toBe(version);
+		const chunkUrl = path.join(path.dirname(pluginA!), chunkImport![1]!);
+
+		expect((await registry.tryHandleVendorRequest(chunkUrl, null, version))?.status).toBe(200);
+		expect((await registry.tryHandleVendorRequest(chunkUrl, null, 'earlier.0'))?.status).toBe(409);
+		const etag = (await registry.tryHandleVendorRequest(pluginA!, null, version))?.headers.get('ETag');
+		expect((await registry.tryHandleVendorRequest(pluginA!, etag, version))?.status).toBe(304);
+	});
+
 	it('loads a package that two packages import as one module', async () => {
 		const { rootDir, modules } = createAppRoot('dev-transform-vendor-shared');
 		writePackage(
@@ -758,7 +1522,7 @@ describe('DevTransformVendorRegistry', () => {
 		expect(pluginB.registry).toBe(sharedCore.registry);
 	});
 
-	it('reports a vendor graph change only when a browser loaded output that the rebuild changed', async () => {
+	it('reports a vendor graph change when a rebuild changes a file of the previous build, whether or not a browser loaded it', async () => {
 		const { rootDir, modules } = createAppRoot('dev-transform-vendor-graph-change');
 		writePackage(
 			path.join(modules, 'shared-core'),
@@ -784,16 +1548,15 @@ describe('DevTransformVendorRegistry', () => {
 		const onVendorGraphChange = vi.fn();
 		const registry = new DevTransformVendorRegistry({ appConfig: config, onVendorGraphChange });
 
-		const pluginA = await registry.resolveVendorUrl('plugin-a');
+		await registry.resolveVendorUrl('plugin-a');
 		await registry.resolveVendorUrl('standalone');
 		expect(onVendorGraphChange).not.toHaveBeenCalled();
 
-		await readVendorGraph(registry, [pluginA]);
 		await registry.resolveVendorUrl('plugin-b');
 		expect(onVendorGraphChange).toHaveBeenCalledTimes(1);
 	});
 
-	it('does not report a vendor graph change when the output a browser loaded stays the same', async () => {
+	it('does not report a vendor graph change when a rebuild keeps every file of the previous build', async () => {
 		const { rootDir, modules } = createAppRoot('dev-transform-vendor-graph-unchanged');
 		for (const name of ['first-lib', 'second-lib']) {
 			writePackage(
@@ -847,6 +1610,39 @@ describe('DevTransformVendorRegistry', () => {
 		expect(await badResponse?.text()).toContain('Vendor prebundle failed for bad-lib');
 	});
 
+	it('builds an entry that failed alone again once its cause is fixed and the cooldown has passed', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-isolated-retry');
+		writePackage(
+			path.join(modules, 'good-lib'),
+			'good-lib',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export const marker = 'good-lib-code';\n" },
+		);
+		const badDir = path.join(modules, 'bad-lib');
+		writePackage(
+			badDir,
+			'bad-lib',
+			{ type: 'module', module: 'index.js' },
+			{ 'index.js': "export { value } from './missing.js';\n" },
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		let now = 1_000_000;
+		const registry = new DevTransformVendorRegistry({ appConfig: config, now: () => now });
+		const [good, bad] = await Promise.allSettled([
+			registry.resolveVendorUrl('good-lib'),
+			registry.resolveVendorUrl('bad-lib'),
+		]);
+		assert.ok(good.status === 'fulfilled' && bad.status === 'rejected');
+
+		fs.writeFileSync(path.join(badDir, 'missing.js'), "export const value = 'bad-lib-fixed';\n");
+		await expect(registry.resolveVendorUrl('bad-lib')).rejects.toThrow(/Vendor prebundle failed for bad-lib/);
+		now += 2_000;
+		const fixed = await registry.resolveVendorUrl('bad-lib');
+
+		expect([...(await readVendorGraph(registry, [fixed])).values()].join('\n')).toContain('bad-lib-fixed');
+		expect([...(await readVendorGraph(registry, [good.value])).values()].join('\n')).toContain('good-lib-code');
+	});
+
 	it.each([
 		{ failure: 'every build fails', failResolver: false },
 		{ failure: 'the plugin resolver throws', failResolver: true },
@@ -882,9 +1678,10 @@ describe('DevTransformVendorRegistry', () => {
 		failing = false;
 
 		expect([...(await readVendorGraph(registry, [builtUrl])).values()].join('\n')).toContain('built-lib-code');
-		const persisted = fs.readFileSync(path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json'), 'utf8');
-		expect(persisted).toContain('built-lib');
-		expect(persisted).toContain('new-lib');
+		const entriesFile = path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json');
+		/** The graph failed as a whole, which can be transient, so the new entry stays in the next start's seed. */
+		expect(fs.readFileSync(entriesFile, 'utf8')).toContain('built-lib');
+		expect(fs.readFileSync(entriesFile, 'utf8')).toContain('new-lib');
 
 		const retries = vi.spyOn(BrowserBundleService.prototype, 'bundle');
 		await expect(registry.resolveVendorUrl('new-lib')).rejects.toThrow(/transient/);
@@ -895,6 +1692,7 @@ describe('DevTransformVendorRegistry', () => {
 		const newUrl = await registry.resolveVendorUrl('new-lib');
 		expect([...(await readVendorGraph(registry, [newUrl])).values()].join('\n')).toContain('new-lib-code');
 		expect(bundleCallsUnder(retries, rootDir)).toBe(1);
+		expect(fs.readFileSync(entriesFile, 'utf8')).toContain('new-lib');
 		vi.restoreAllMocks();
 	});
 
@@ -980,6 +1778,7 @@ describe('DevTransformVendorRegistry', () => {
 			{ type: 'module', module: 'index.js' },
 			{ 'index.js': "export const marker = 'app-lib-code';\n" },
 		);
+		fs.mkdirSync(path.join(hostDir, 'src'), { recursive: true });
 		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
 		const previous = new DevTransformVendorRegistry({ appConfig: config });
 		const hostUrl = await previous.resolveVendorUrl('host-only-lib', path.join(hostDir, 'src', 'hydrate.js'));
@@ -1045,7 +1844,77 @@ describe('DevTransformVendorRegistry', () => {
 		expect(bundleCallsUnder(bundle, rootDir)).toBe(1);
 	});
 
-	it('warns once when a package resolves to two installed copies, naming each copy and its importers', async () => {
+	it.each(['@ecopages/core', '@ecopages/duplicate-lib'])(
+		'refuses a second installed copy of %s and names both roots',
+		async (name) => {
+			const { rootDir, modules } = createAppRoot('dev-transform-vendor-duplicate-ecopages');
+			const hostDir = path.join(rootDir, 'packages', 'host');
+			const first =
+				name === '@ecopages/core' ? path.join(repoRoot, 'packages', 'core') : path.join(modules, name);
+			const second = path.join(hostDir, 'node_modules', name);
+			if (name !== '@ecopages/core') {
+				writePackage(first, name, { exports: './index.js' }, { 'index.js': 'export const copy = 1;' });
+			}
+			writePackage(second, name, { exports: './index.js' }, { 'index.js': 'export const copy = 2;' });
+			const importer = path.join(hostDir, 'importer.js');
+			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+			const registry = new DevTransformVendorRegistry({ appConfig: config });
+			const firstUrl = await registry.resolveVendorUrl(name, path.join(first, 'package.json'));
+			const secondRoot = path.fromNative(fs.realpathSync(second));
+
+			await expect(registry.resolveVendorUrl(name, importer)).rejects.toThrow(
+				expect.objectContaining({
+					message: expect.stringContaining(first),
+				}),
+			);
+			const secondUrl = firstUrl.replace(
+				/\.[0-9a-f]+\.js$/u,
+				`.${contentHash(path.join(secondRoot, 'index.js'), 8)}.js`,
+			);
+			const failure = await registry.tryHandleVendorRequest(secondUrl);
+			expect(failure?.status).toBe(500);
+			expect(await failure?.text()).toContain(secondRoot);
+			expect((await registry.tryHandleVendorRequest(firstUrl))?.status).toBe(200);
+		},
+	);
+
+	it('rejects a conflicting transitive package copy and builds the other entry', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-transitive-duplicate');
+		const name = '@ecopages/transitive-lib';
+		const first = path.join(modules, name);
+		const second = path.join(modules, 'second-entry', 'node_modules', name);
+		for (const [index, root] of [first, second].entries()) {
+			writePackage(
+				root,
+				name,
+				{ type: 'module', exports: './index.js' },
+				{
+					'index.js': `export const copy = ${index + 1};`,
+				},
+			);
+		}
+		for (const entry of ['first-entry', 'second-entry']) {
+			writePackage(
+				path.join(modules, entry),
+				entry,
+				{ type: 'module', exports: './index.js' },
+				{
+					'index.js': `export { copy } from '${name}';`,
+				},
+			);
+		}
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const firstUrl = registry.resolveVendorUrl('first-entry');
+		const error = await registry.resolveVendorUrl('second-entry').catch((error: unknown) => error);
+
+		expect(error).toBeInstanceOf(Error);
+		expect(String(error)).toContain(path.fromNative(fs.realpathSync(first)));
+		expect(String(error)).toContain(path.fromNative(fs.realpathSync(second)));
+		expect((await registry.tryHandleVendorRequest(await firstUrl))?.status).toBe(200);
+	});
+
+	it('warns once when a non-Ecopages package resolves to two installed copies, naming each copy and its importers', async () => {
 		const { rootDir, modules } = createAppRoot('dev-transform-vendor-duplicate-copies');
 		const hostDir = path.join(rootDir, 'packages', 'host');
 		for (const [dir, version] of [
@@ -1096,14 +1965,20 @@ describe('DevTransformVendorRegistry', () => {
 		const url = await registry.resolveVendorUrl('kept-lib');
 		await registry.resolveVendorUrl('kept-lib', path.join(hostDir, 'src', 'hydrate.js'));
 		const entriesFile = path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json');
-		const persistedDirs = () =>
-			(JSON.parse(fs.readFileSync(entriesFile, 'utf8')) as { entries: { resolveDir: string }[] }).entries.map(
-				(entry) => entry.resolveDir,
-			);
+
+		/**
+		 * The resolve directories the fixture seeded, without the `@ecopages/core` browser entries the
+		 * registry declares for itself.
+		 */
+		const persistedFixtureDirs = () =>
+			(JSON.parse(fs.readFileSync(entriesFile, 'utf8')) as { entries: { resolveDir: string }[] }).entries
+				.map((entry) => entry.resolveDir)
+				.filter((resolveDir) => resolveDir.startsWith(path.fromNative(fs.realpathSync(rootDir))));
+
 		fs.writeFileSync(path.join(modules, 'kept-lib', 'index.js'), "export const marker = 'kept-lib-rebuilt';\n");
 		registry.invalidateAll();
 		await registry.tryHandleVendorRequest(url);
-		expect(persistedDirs()).toContain(
+		expect(persistedFixtureDirs()).toContain(
 			path.join(path.fromNative(fs.realpathSync(rootDir)), 'packages', 'host', 'src'),
 		);
 
@@ -1112,7 +1987,7 @@ describe('DevTransformVendorRegistry', () => {
 		registry.invalidateAll();
 		await registry.tryHandleVendorRequest(url);
 
-		expect(persistedDirs()).toEqual([path.fromNative(fs.realpathSync(rootDir))]);
+		expect(persistedFixtureDirs()).toEqual([path.fromNative(fs.realpathSync(rootDir))]);
 	});
 
 	/** Guards existing behaviour: Rolldown resolves an entry's imports from its real path in the store. */
@@ -1154,6 +2029,7 @@ describe('DevTransformVendorRegistry', () => {
 		fs.writeFileSync(
 			path.join(config.absolutePaths.workDir, 'dev-vendor-entries.json'),
 			JSON.stringify({
+				version: 3,
 				entries: [
 					{ specifier: 'removed-lib', resolveDir: rootDir, conditions: 'module-first' },
 					{ specifier: 'kept-lib', resolveDir: rootDir, conditions: 'module-first' },

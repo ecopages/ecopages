@@ -14,8 +14,7 @@ export type DevToolbarConfig = {
 	 *
 	 * @remarks
 	 * Install the package in the app (for example `@ecopages/dev-toolbar`) and
-	 * point `package` at its browser bootstrap export. Core bundles that module
-	 * to `/_dev_toolbar.js` during watch mode.
+	 * point `package` at its browser bootstrap export. Core builds that entry in the development vendor graph.
 	 */
 	package?: string;
 };

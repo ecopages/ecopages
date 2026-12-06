@@ -4,9 +4,8 @@ import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { jsx as kitaJsx } from '@kitajs/html/jsx-runtime';
 import type { EcoComponent, EcoPageComponent, EcoPageFile, HtmlTemplateProps } from '@ecopages/core';
-import { IntegrationPlugin } from '@ecopages/core/integration';
 import { RouteRendererFactory } from '@ecopages/core/integration';
-import { createTestAppConfig } from '@ecopages/testing';
+import { createTestAppConfig, createTestIntegration } from '@ecopages/testing';
 import { StaticSiteGenerator } from '../../../../core/src/static-site-generator/static-site-generator.ts';
 import type { StaticGenerationRoute } from '../../../../core/src/router/server/route-registry.ts';
 import { KitaRenderer } from '../kitajs-renderer.ts';
@@ -81,7 +80,12 @@ describe('Kita static export', () => {
 			Page.cache = 'static';
 			Page.config = {
 				integration: 'kitajs',
-				identity: { id, file: id === 'first' ? firstRouteFile : secondRouteFile, integration: 'kitajs' },
+				identity: {
+					id,
+					file: id === 'first' ? firstRouteFile : secondRouteFile,
+					integration: 'kitajs',
+					defaultPage: true,
+				},
 			};
 			return Page;
 		};
@@ -117,15 +121,11 @@ describe('Kita static export', () => {
 			}
 		}
 
-		class StaticExportKitaPlugin extends IntegrationPlugin {
-			renderer = StaticExportKitaRenderer;
-
-			constructor() {
-				super({ name: 'kitajs', extensions: ['.kita.tsx'] });
-			}
-		}
-
-		const integration = new StaticExportKitaPlugin();
+		const integration = createTestIntegration({
+			name: 'kitajs',
+			extensions: ['.kita.tsx'],
+			renderer: StaticExportKitaRenderer,
+		});
 		const appConfig = await createTestAppConfig({
 			rootDir,
 			integrations: [integration],

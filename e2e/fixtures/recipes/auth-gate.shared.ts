@@ -21,7 +21,10 @@ export async function expectGatedLayout(request: APIRequestContext): Promise<voi
 	const account = await request.get('/account', { headers: { cookie: 'session=ada' } });
 	expect(await account.text()).toContain('Account of ada');
 
-	const signIn = await request.post('/api/sign-in', { maxRedirects: 0 });
+	const signIn = await request.post('/api/sign-in', {
+		headers: { 'Sec-Fetch-Site': 'same-origin' },
+		maxRedirects: 0,
+	});
 	expect(signIn.status()).toBe(303);
 	expect(signIn.headers()['set-cookie']).toContain('session=demo');
 	expect(signIn.headers()['location']).toBe('/dashboard');

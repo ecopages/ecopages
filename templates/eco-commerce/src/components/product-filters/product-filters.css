@@ -1,0 +1,120 @@
+.product-filters {
+	@apply block;
+
+	form {
+		@apply m-0 flex flex-col gap-3;
+	}
+}
+
+.product-filters__bar {
+	@apply flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3;
+}
+
+.product-filters__total {
+	@apply m-0 text-sm font-medium tabular-nums;
+}
+
+.product-filters__menus {
+	@apply flex flex-wrap items-center gap-2;
+}
+
+.filter-menu {
+	@apply relative;
+}
+
+.filter-menu__button {
+	@apply inline-flex h-9 cursor-pointer list-none items-center gap-2 rounded-full border border-border bg-background px-4 text-sm select-none;
+
+	&::-webkit-details-marker {
+		display: none;
+	}
+
+	&:hover {
+		@apply bg-surface-container-low;
+	}
+
+	&:focus-visible {
+		@apply outline-2 outline-offset-2 outline-focus-ring;
+	}
+
+	&[data-active] {
+		@apply border-primary;
+	}
+}
+
+.filter-menu[open] .filter-menu__chevron {
+	@apply rotate-180;
+}
+
+.filter-menu__count {
+	@apply inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-xs text-on-primary tabular-nums;
+}
+
+.filter-menu__panel {
+	@apply absolute left-0 top-full z-30 mt-2 max-h-96 min-w-72 overflow-y-auto rounded-lg border border-border bg-background p-3 shadow-lg;
+}
+
+.filter-menu__options {
+	@apply grid grid-cols-2 gap-x-4 gap-y-1;
+}
+
+.product-filters__price {
+	@apply grid grid-cols-2 gap-3;
+}
+
+.price-input {
+	@apply flex flex-col gap-1;
+}
+
+.price-input__label {
+	@apply text-xs text-on-surface-container;
+}
+
+.price-input__field {
+	@apply flex h-9 items-center gap-1 rounded-md border border-border bg-background px-2 text-sm;
+
+	&:focus-within {
+		@apply outline-2 outline-offset-1 outline-focus-ring;
+	}
+
+	input {
+		@apply w-full min-w-0 border-0 bg-transparent p-0 tabular-nums outline-none;
+		appearance: textfield;
+	}
+
+	input::-webkit-inner-spin-button,
+	input::-webkit-outer-spin-button {
+		appearance: none;
+		margin: 0;
+	}
+}
+
+.product-filters__sort {
+	@apply inline-flex items-center gap-2 text-sm text-on-surface-container;
+
+	select {
+		@apply h-9 cursor-pointer rounded-full border border-border bg-background py-0 pr-8 pl-4 text-sm text-on-background;
+		appearance: none;
+		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+		background-position: right 0.75rem center;
+		background-repeat: no-repeat;
+		background-size: 1rem;
+	}
+}
+
+/* With JavaScript every change applies itself, so the button that submits the form without it goes. */
+product-filters:defined .product-filters__apply {
+	@apply hidden;
+}
+
+.product-filters__active {
+	@apply m-0 flex list-none flex-wrap items-center gap-1 p-0;
+
+	a {
+		@apply no-underline;
+	}
+}
+
+.product-filters__clear {
+	@apply ml-2 text-sm text-on-surface-container underline! underline-offset-2;
+}

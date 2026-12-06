@@ -31,16 +31,19 @@ import {
 	type PageClientPlan,
 } from '@ecopages/core/integration';
 import type { ProcessedAsset } from '@ecopages/core/integration';
-import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/client';
-import { ensurePageConfigLayouts, moveMdxMetadataOntoPage, resolveRenderLayouts } from '@ecopages/core/integration';
+import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/integration';
+import {
+	ensurePageConfigLayouts,
+	moveMdxMetadataOntoPage,
+	requireAppRuntime,
+	resolveRenderLayouts,
+} from '@ecopages/core/integration';
 import type { ReactNode } from 'react';
 import { hasSingleRootElement } from './html-boundary.ts';
-import { toRootRelativePath } from '@ecopages/core/build';
 import { getIslandComponentKey } from '../hydration/hydration-asset.ts';
 import { REACT_PLUGIN_NAME, REACT_SSR_RENDER_TIMEOUT_MS } from '../plugin/react.constants.ts';
 import type { ReactRendererConfig } from '../plugin/react.types.ts';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
-import { BundleService } from '../bundling/bundle.ts';
 import { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
 import { MdxConfigDependencyService } from '../mdx/mdx-config-dependency.ts';
 import { PageModuleService } from '../page/page-module.ts';
@@ -73,6 +76,7 @@ import {
 import { composeReactLayoutPageTree, shouldUseUnifiedReactLayoutComposition } from './unified-layout-composition.ts';
 import { assertComposablePage } from './layout-compose.ts';
 import { LayoutRenderTracker } from './layout-render-tracker.ts';
+import { ISLAND_COMPONENT_REF_ATTRIBUTE, ISLAND_MODULE_ATTRIBUTE } from '../bundling/bootstrap-package-paths.ts';
 
 export type { ReactRendererConfig } from '../plugin/react.types.ts';
 export { BundleError, ReactRenderError } from './errors.ts';
@@ -87,7 +91,6 @@ type ReactRendererRuntimeState = {
 	hmrPageMetadataCache?: HmrPageMetadataCache;
 	forceBrowserGraph: boolean;
 	renderTimeoutMs: number;
-	bundleService: BundleService;
 	pageModuleService: PageModuleService;
 	hydrationAssetService: HydrationAssetService;
 	pagePayloadService: PagePayloadService;
@@ -178,10 +181,6 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		return this.getRuntimeState().forceBrowserGraph;
 	}
 
-	get bundleService(): BundleService {
-		return this.getRuntimeState().bundleService;
-	}
-
 	get pageModuleService(): PageModuleService {
 		return this.getRuntimeState().pageModuleService;
 	}
@@ -243,7 +242,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	}
 
 	protected resolveReactRuntimeModules(): ReactRuntimeModules {
-		return resolveReactRuntimeModules(this.appConfig.rootDir);
+		return resolveReactRuntimeModules(requireAppRuntime(this.appConfig).serverGraph?.dir ?? this.appConfig.rootDir);
 	}
 
 	private getReactRuntimeModules(): ReactRuntimeModules {
@@ -259,7 +258,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	 * whether the Page hydrates; only the Page's does.
 	 */
 	override render(options: IntegrationRendererRenderOptions<ReactNode>) {
-		return pageTreeHydration.run(this.hydratesPageTree(options.Page), () => super.render(options));
+		return pageTreeHydration.run(this.hydratesPageTree(), () => super.render(options));
 	}
 
 	private renderReactTree(element: ReactNode, label: string): Promise<string> {
@@ -273,10 +272,10 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	 * Whether the browser hydrates the tree of the Page `component`.
 	 *
 	 * @remarks
-	 * It reads the Page's own config, which holds the modules of its Layouts and nested Components.
+	 * A Page hydrates with a router adapter or `explicitGraph`, whatever its own config holds.
 	 */
-	private hydratesPageTree(component: EcoComponent): boolean {
-		return this.forceBrowserGraph || this.pageModuleService.shouldHydratePage({ default: component });
+	private hydratesPageTree(): boolean {
+		return this.forceBrowserGraph || this.pageModuleService.shouldHydratePage();
 	}
 
 	/**
@@ -335,14 +334,13 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			: undefined;
 
 		return {
-			pageModuleUrl: this.pagePayloadService.resolvePageModuleUrl(renderOptions.pagePackage, {
-				routerEnabled: Boolean(this.routerAdapter),
-			}),
+			pageModuleUrl: this.pagePayloadService.resolvePageModuleUrl(renderOptions.pagePackage),
 			pageProps: this.pagePayloadService.buildSerializedPageProps({
 				pageProps: renderOptions.pageProps,
 				params: renderOptions.params,
 				query: renderOptions.query,
 				layoutTiers,
+				routerOptions: this.routerAdapter?.options,
 			}),
 		};
 	}
@@ -425,21 +423,16 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		html = await this.resolveReactQueuedForeignSubtreeHtml(
 			html,
 			runtimeContext,
-			isIslandRoot ||
-				(!context.componentInstanceId &&
-					(pageTreeHydration.getStore() ?? this.hydratesPageTree(input.component))),
+			isIslandRoot || (!context.componentInstanceId && (pageTreeHydration.getStore() ?? this.hydratesPageTree())),
 		);
 		const canAttachAttributes = hasSingleRootElement(html);
 
 		let rootAttributes: Record<string, string> | undefined;
 		if (canAttachAttributes && isIslandRoot && componentFile && context.componentInstanceId) {
-			rootAttributes = buildIslandHostAttributes({
-				integrationName: this.name,
+			rootAttributes = await this.buildIslandRootAttributes({
+				componentFile,
 				componentInstanceId: context.componentInstanceId,
-				componentKey: getIslandComponentKey(
-					toRootRelativePath(this.appConfig.rootDir, componentFile),
-					componentConfig,
-				),
+				componentConfig,
 				props: input.props,
 			});
 			html = `<eco-island style="display:contents">${html}</eco-island>`;
@@ -450,6 +443,40 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			canAttachAttributes,
 			integrationName: this.name,
 			rootAttributes,
+		};
+	}
+
+	/**
+	 * The attributes of an Island Host: the ones every Integration stamps, and the module and component id the
+	 * island bootstrap hydrates the host from.
+	 *
+	 * @remarks
+	 * A host with no module URL, which a build that recorded none leaves, is not hydrated and stays server HTML.
+	 */
+	private async buildIslandRootAttributes(options: {
+		componentFile: string;
+		componentInstanceId: string;
+		componentConfig: EcoComponentConfig | undefined;
+		props: Record<string, unknown>;
+	}): Promise<Record<string, string>> {
+		const { componentFile, componentInstanceId, componentConfig, props } = options;
+		const attributes = buildIslandHostAttributes({
+			integrationName: this.name,
+			componentInstanceId,
+			componentKey: getIslandComponentKey(
+				requireAppRuntime(this.appConfig).sourceKeys.toKey(componentFile),
+				componentConfig,
+			),
+			props,
+		});
+		const moduleUrl = await this.hydrationAssetService.resolveIslandModuleUrl(componentFile);
+		if (!moduleUrl) return attributes;
+
+		const componentRef = componentConfig?.identity?.id;
+		return {
+			...attributes,
+			[ISLAND_MODULE_ATTRIBUTE]: moduleUrl,
+			...(componentRef && { [ISLAND_COMPONENT_REF_ATTRIBUTE]: componentRef }),
 		};
 	}
 
@@ -503,18 +530,15 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	): Promise<PageBrowserGraphDeclaration> {
 		try {
 			const { file: pagePath, pageModule } = context;
-			const shouldHydrate = this.forceBrowserGraph ? true : this.pageModuleService.shouldHydratePage(pageModule);
+			const shouldHydrate = this.forceBrowserGraph || this.pageModuleService.shouldHydratePage();
 			if (!shouldHydrate) {
 				return {};
 			}
 
 			const isMdx = this.pageModuleService.isMdxFile(pagePath);
-			const declaredModules = this.pageModuleService.collectPageDeclaredModules(pageModule);
 
 			const dependencies = await this.hydrationAssetService.createPageBrowserGraphDependencies(
-				pagePath,
-				isMdx,
-				declaredModules,
+				getComponentIdentity(pageModule.default)?.file ?? pagePath,
 			);
 			if (!isMdx) return { dependencies };
 			return {
@@ -563,11 +587,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		const layoutWithoutChildren = renderTracker.findLayoutWithoutChildren(page.component);
 		if (layoutWithoutChildren) this.onLayoutChildrenNotRendered(layoutWithoutChildren);
 		return {
-			children: await this.resolveReactQueuedForeignSubtreeHtml(
-				html,
-				runtimeContext,
-				this.hydratesPageTree(page.component),
-			),
+			children: await this.resolveReactQueuedForeignSubtreeHtml(html, runtimeContext, this.hydratesPageTree()),
 		};
 	}
 
@@ -639,12 +659,12 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	private buildRouterlessPageDataContributions<C>(
 		renderOptions: IntegrationRendererRenderOptions<C>,
 	): HtmlDocumentContribution[] | undefined {
-		if (!this.hydratesPageTree(renderOptions.Page)) return undefined;
+		if (!this.hydratesPageTree()) return undefined;
 		const pagePayload = this.buildPagePayload(renderOptions);
 		return [
 			{
 				placement: 'head-append',
-				html: this.pagePayloadService.buildRouterPageDataScript(pagePayload.pageProps),
+				html: this.pagePayloadService.buildPageDataScript(pagePayload.pageProps, pagePayload.pageModuleUrl),
 			},
 		];
 	}
@@ -664,7 +684,7 @@ function createReactRendererHookFactory(
 	return ({
 		appConfig,
 		assetProcessingIntegration,
-		assetProcessingService,
+		assetResolver,
 		applyPendingLazyTriggers,
 	}: Parameters<IntegrationRendererHookFactory>[0]) => {
 		const routerAdapter = reactConfig?.routerAdapter;
@@ -672,26 +692,19 @@ function createReactRendererHookFactory(
 		const hmrPageMetadataCache = reactConfig?.hmrPageMetadataCache;
 		const forceBrowserGraph = reactConfig?.forceBrowserGraph ?? false;
 		const renderTimeoutMs = reactConfig?.renderTimeoutMs ?? REACT_SSR_RENDER_TIMEOUT_MS;
-		const bundleService = new BundleService({
-			rootDir: appConfig.rootDir,
-			appConfig,
-			hostIntegrationName: REACT_PLUGIN_NAME,
-			routerAdapter,
-			getMdxLoaderPlugin: reactConfig?.getMdxLoaderPlugin,
-		});
 		const pageModuleService = new PageModuleService({
 			mdxExtensions,
 			integrationName: REACT_PLUGIN_NAME,
 			hasRouterAdapter: Boolean(routerAdapter),
 		});
 		const hydrationAssetService = new HydrationAssetService({
-			rootDir: appConfig.rootDir,
+			sourceKeys: requireAppRuntime(appConfig).sourceKeys,
 			srcDir: appConfig.srcDir,
 			routerAdapter,
-			assetProcessingService,
+			assetResolver,
 			assetProcessingIntegration,
-			bundleService,
 			hmrPageMetadataCache,
+			appConfig,
 		});
 
 		runtimeStateRef.current = {
@@ -700,13 +713,12 @@ function createReactRendererHookFactory(
 			hmrPageMetadataCache,
 			forceBrowserGraph,
 			renderTimeoutMs,
-			bundleService,
 			pageModuleService,
 			hydrationAssetService,
 			pagePayloadService: new PagePayloadService(),
 			mdxConfigDependencyService: new MdxConfigDependencyService({
 				integrationName: REACT_PLUGIN_NAME,
-				rootDir: appConfig.rootDir,
+				sourceKeys: requireAppRuntime(appConfig).sourceKeys,
 				pageModuleService,
 			}),
 			applyPendingLazyTriggers,

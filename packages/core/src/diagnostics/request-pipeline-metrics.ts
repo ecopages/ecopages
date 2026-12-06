@@ -10,8 +10,7 @@
 import { getProcessRuntime } from '../utils/runtime.ts';
 import { isEcopagesEnvEnabled } from '../env.ts';
 
-export type PageModuleLoadOutcome =
-	'import-cache-hit' | 'route-module-cache-hit' | 'cold-build' | 'host-loader' | 'unified-graph';
+export type PageModuleLoadOutcome = 'host-loader' | 'unified-graph';
 
 export type RouteRenderPhase =
 	| 'resolve-route-inputs'
@@ -30,25 +29,15 @@ export type RouteRenderPhaseRecord = {
 export type RequestPipelineMetricsSnapshot = {
 	runtime: 'node' | 'bun';
 	pageModuleLoads: number;
-	pageModuleBuilds: number;
-	pageModuleCacheHits: number;
 	hostLoaderLoads: number;
-	routeModuleCacheHits: number;
-	routeModuleArtifacts: number;
 	mdxTransforms: number;
-	collectionBuilds: number;
 	routeRenderPhases: Partial<Record<RouteRenderPhase, RouteRenderPhaseRecord>>;
 };
 
 export type RequestPipelineMetricsState = {
 	pageModuleLoads: number;
-	pageModuleBuilds: number;
-	pageModuleCacheHits: number;
 	hostLoaderLoads: number;
-	routeModuleCacheHits: number;
-	routeModuleArtifacts: number;
 	mdxTransforms: number;
-	collectionBuilds: number;
 	routeRenderPhases: Map<RouteRenderPhase, RouteRenderPhaseRecord>;
 };
 
@@ -57,13 +46,8 @@ const METRICS_HEADER = 'x-ecopages-pipeline-metrics';
 export function createRequestPipelineMetricsState(): RequestPipelineMetricsState {
 	return {
 		pageModuleLoads: 0,
-		pageModuleBuilds: 0,
-		pageModuleCacheHits: 0,
 		hostLoaderLoads: 0,
-		routeModuleCacheHits: 0,
-		routeModuleArtifacts: 0,
 		mdxTransforms: 0,
-		collectionBuilds: 0,
 		routeRenderPhases: new Map(),
 	};
 }
@@ -80,34 +64,14 @@ export function getRequestPipelineMetricsHeaderName(): string {
 	return METRICS_HEADER;
 }
 
-export function recordPageModuleLoad(
-	state: RequestPipelineMetricsState,
-	outcome: PageModuleLoadOutcome,
-	artifactCount = 0,
-): void {
+export function recordPageModuleLoad(state: RequestPipelineMetricsState, outcome: PageModuleLoadOutcome): void {
 	if (!isRequestPipelineMetricsEnabled()) {
 		return;
 	}
 
 	state.pageModuleLoads += 1;
 
-	switch (outcome) {
-		case 'import-cache-hit':
-			state.pageModuleCacheHits += 1;
-			break;
-		case 'route-module-cache-hit':
-			state.routeModuleCacheHits += 1;
-			break;
-		case 'cold-build':
-			state.pageModuleBuilds += 1;
-			state.routeModuleArtifacts += artifactCount;
-			break;
-		case 'host-loader':
-			state.hostLoaderLoads += 1;
-			break;
-		case 'unified-graph':
-			break;
-	}
+	if (outcome === 'host-loader') state.hostLoaderLoads += 1;
 }
 
 export function recordMdxTransform(state: RequestPipelineMetricsState): void {
@@ -116,14 +80,6 @@ export function recordMdxTransform(state: RequestPipelineMetricsState): void {
 	}
 
 	state.mdxTransforms += 1;
-}
-
-export function recordCollectionBuild(state: RequestPipelineMetricsState): void {
-	if (!isRequestPipelineMetricsEnabled()) {
-		return;
-	}
-
-	state.collectionBuilds += 1;
 }
 
 export function recordRouteRenderPhase(
@@ -171,13 +127,8 @@ export function getRequestPipelineMetricsSnapshot(state: RequestPipelineMetricsS
 	return {
 		runtime: getProcessRuntime().name,
 		pageModuleLoads: state.pageModuleLoads,
-		pageModuleBuilds: state.pageModuleBuilds,
-		pageModuleCacheHits: state.pageModuleCacheHits,
 		hostLoaderLoads: state.hostLoaderLoads,
-		routeModuleCacheHits: state.routeModuleCacheHits,
-		routeModuleArtifacts: state.routeModuleArtifacts,
 		mdxTransforms: state.mdxTransforms,
-		collectionBuilds: state.collectionBuilds,
 		routeRenderPhases: Object.fromEntries(state.routeRenderPhases),
 	};
 }

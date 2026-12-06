@@ -9,3 +9,16 @@ export const ECO_PERSIST_ATTRIBUTE = 'data-eco-persist';
  * its markup, so a Component the Page imports finds the global hook it relies on already in place.
  */
 export const ECO_GLOBAL_SCRIPT_ATTRIBUTE = 'data-eco-global-script';
+
+/**
+ * Holds the `href` the server rendered on a stylesheet link the HMR client refreshed.
+ *
+ * @remarks
+ * The HMR client refreshes a stylesheet after an edit by adding a cache-busting query to its `href`, so the live
+ * `href` no longer names the link of the server render. A head update keys and keeps the link by this `href` instead,
+ * so the refreshed stylesheet is neither fetched again nor swapped for a cached copy of the version before the edit.
+ */
+export const ECO_HMR_HREF_ATTRIBUTE = 'data-eco-hmr-href';
+
+/** The name of the `<meta>` element that carries the identity of the browser build a document was rendered for. */
+export const BROWSER_BUILD_META = 'eco-browser-build';

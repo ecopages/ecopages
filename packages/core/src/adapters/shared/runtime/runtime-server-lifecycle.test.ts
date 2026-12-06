@@ -14,10 +14,12 @@ import { finalizeEcoPagesConfig } from '../../../config/assembly/finalize-config
 import { HtmlPagesPlugin } from '../../../html-pages/html-pages.plugin.ts';
 import { EcopagesApp } from '../../node/create-app.ts';
 import type { RuntimeHost } from '../../node/runtime-host.ts';
-import { defineIntegration } from '../../../plugins/define-integration.ts';
+import { TestIntegrationPlugin, testIntegrationConfig } from '../../../__fixtures__/test-integration.ts';
 import { StringMarkupRenderer } from '../../../route-renderer/orchestration/string-markup-renderer.ts';
 import type { IntegrationRendererRenderOptions } from '../../../types/contracts.ts';
 import { MemoryCacheStore } from '../../../page-cache/memory-cache-store.ts';
+import { attachDevServerGraph } from '../../../build/server/dev-server-graph.test-helpers.ts';
+import { createDevHost } from '../../../dev.ts';
 
 test('a failed cleanup step still tears down Integrations and allows setup again', async () => {
 	const events: string[] = [];
@@ -79,20 +81,20 @@ test('the next start attaches the new HMR manager after shutdown', async () => {
 	const attached: unknown[] = [];
 	class HmrIntegration extends HtmlPagesPlugin {
 		override hmr({ runtime }: IntegrationRuntimeContext): void {
-			attached.push(runtime.hmr);
+			attached.push(runtime.build!.hmr);
 		}
 	}
 	const appConfig = await finalizeEcoPagesConfig({ rootDir: '/project', integrations: [new HmrIntegration()] });
 	const runtime = requireAppRuntime(appConfig);
 	const firstManager = { stop: async () => {} } as unknown as IHmrManager;
 	const secondManager = { stop: async () => {} } as unknown as IHmrManager;
-	runtime.hmr = firstManager;
+	runtime.build!.hmr = firstManager;
 	attachHmrToIntegrations(appConfig);
 	attachHmrToIntegrations(appConfig);
 	await disposeDevResources({
 		appConfig,
 	});
-	runtime.hmr = secondManager;
+	runtime.build!.hmr = secondManager;
 	attachHmrToIntegrations(appConfig);
 	assert.equal(attached.length, 2);
 	assert.equal(attached[0], firstManager);
@@ -284,14 +286,11 @@ test('A regeneration in progress when the app stops', async () => {
 		}
 	}
 
-	const gated = defineIntegration({
-		name: 'gated',
-		extensions: ['.gated.ts'],
-		renderer: GatedRenderer,
-	});
+	class GatedIntegration extends TestIntegrationPlugin {
+		constructor() {
+			super(testIntegrationConfig({ name: 'gated', extensions: ['.gated.ts'], renderer: GatedRenderer }));
+		}
 
-	class GatedIntegration extends gated.Plugin {
-		renderer = GatedRenderer;
 		override async teardown(): Promise<void> {
 			tornDown = true;
 			shutdownEvents.push('teardown');
@@ -307,7 +306,7 @@ test('A regeneration in progress when the app stops', async () => {
 			'export default Object.assign(',
 			'	() => `<p>fresh</p>`,',
 			'	{',
-			'		config: { integration: "gated", identity: { id: "gated", file: "src/pages/index.gated.ts", integration: "gated" } },',
+			'		config: { integration: "gated", identity: { id: "gated", file: "src/pages/index.gated.ts", integration: "gated", defaultPage: true } },',
 			'		cache: { revalidate: 60 },',
 			'	},',
 			');',
@@ -327,8 +326,9 @@ test('A regeneration in progress when the app stops', async () => {
 	const appConfig = await finalizeEcoPagesConfig({
 		rootDir,
 		integrations: [new GatedIntegration()],
-		cache: { enabled: true, store },
+		cache: { enabled: true },
 	});
+	await attachDevServerGraph(appConfig);
 	const runtimeHost: RuntimeHost = {
 		start: vi.fn().mockResolvedValue({} as NodeHttpServer),
 		stop: vi.fn().mockResolvedValue(undefined),
@@ -344,9 +344,9 @@ test('A regeneration in progress when the app stops', async () => {
 				dev: false,
 				serveOnly: false,
 				keepGoing: false,
-				port: undefined,
-				hostname: undefined,
 			},
+			host: createDevHost(),
+			cacheStore: store,
 		},
 		{ runtimeHost },
 	);

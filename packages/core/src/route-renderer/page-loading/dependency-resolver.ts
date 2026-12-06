@@ -4,18 +4,24 @@ import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type {
 	AssetDefinition,
 	AssetProcessingIntegration,
-	AssetProcessingService,
+	AssetResolver,
 	ProcessedAsset,
 } from '../../assets/asset-processing-service/index.ts';
 import { resolveAssetProcessingIntegration } from '../../assets/asset-processing-service/asset-processing-integration.ts';
-import { prepareAssetDependencies } from '../../assets/asset-processing-service/asset-processing.service.ts';
+import { prepareAssetDependencies } from '../../assets/asset-processing-service/asset-resolver.ts';
+import { getAssetDependencyKey } from '../../assets/asset-processing-service/asset-dependency-keys.ts';
+import { contentHash } from '../../utils/content-hash.ts';
+import { isProductionRuntime } from '../../utils/runtime.ts';
+import { fileAssetPath } from '../../assets/asset-processing-service/file-asset-source.ts';
+import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { isBundleableScript } from '../../assets/asset-processing-service/bundleable-script.ts';
 import { AssetFactory } from '../../assets/asset-processing-service/index.ts';
 import { buildResolvedLazyTriggers, type ResolvedLazyGroup } from './lazy-trigger-planning.ts';
 import { collectComponentDependencies } from './component-dependency-collection.ts';
 import { ComponentDeclarationStore } from './component-declarations.ts';
 import { getComponentOwner } from '../../eco/component-identity.ts';
-import { packagePageDependencies } from './page-dependency-bundling.ts';
+import { findConsecutivePlainStylesheets, packagePageDependencies } from './page-dependency-bundling.ts';
+import { appLogger } from '../../global/app-logger.ts';
 import { getStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
 import type { LazyGroup } from './lazy-entry-collection.ts';
 import {
@@ -26,8 +32,10 @@ import {
 
 export const DEPENDENCY_ERRORS = {
 	INVALID_STYLESHEET_ENTRY: 'Invalid stylesheet dependency entry: expected src or content',
-	INVALID_SCRIPT_ENTRY: 'Invalid script dependency entry: expected src or content',
-	LAZY_SCRIPT_MISSING_SRC: 'Lazy script dependency entry in dependencies.scripts requires a src value',
+	INVALID_SCRIPT_ENTRY:
+		'Invalid script dependency entry: expected `src`, a file in a `.script.ts`, or `content`, an authored classic script',
+	LAZY_SCRIPT_MISSING_SRC:
+		'A lazy script dependency entry in dependencies.scripts requires a `src` file and cannot carry `content`',
 } as const;
 
 function resolveLazyScripts(appConfig: EcoPagesAppConfig, componentDir: string, scripts: string[]): string {
@@ -55,11 +63,19 @@ function isLazyClientScript(dep: AssetDefinition): boolean {
 	return dep.kind === 'script' && Boolean(dep.attributes?.['data-eco-lazy-key']);
 }
 
+/**
+ * The runs of stylesheets a sealed start warns about at most, once each, per {@link DependencyResolverService}: one per
+ * integration renderer, so a process with several integrations can log this many for each.
+ */
+export const MAX_UNRECORDED_LIST_WARNINGS = 64;
+
 export class DependencyResolverService {
 	private appConfig: EcoPagesAppConfig;
-	private assetProcessingService: AssetProcessingService;
+	private assetResolver: AssetResolver;
 	private readonly assetProcessingIntegration?: AssetProcessingIntegration;
 	private readonly declarations: ComponentDeclarationStore;
+	/** The runs of stylesheets a sealed start already warned about ({@link warnUnrecordedPackagedList}). */
+	private readonly warnedPackagedLists = new Set<string>();
 
 	private getAssetProcessingIntegration(name: string): AssetProcessingIntegration | undefined {
 		return resolveAssetProcessingIntegration(name, this.assetProcessingIntegration, this.appConfig.integrations);
@@ -72,17 +88,22 @@ export class DependencyResolverService {
 	 * The resolver stays intentionally separate from HTML rendering so component
 	 * dependency collection, lazy trigger grouping, and processed-asset generation
 	 * can evolve without changing renderer implementations.
+	 *
+	 * Authored inline scripts are checked by the build runtime's parser (`BuildRuntime.checkInlineScript`) when one is
+	 * attached at construction; a sealed start has none and serves them as the build checked them.
 	 */
 	constructor(
 		appConfig: EcoPagesAppConfig,
-		assetProcessingService: AssetProcessingService,
+		assetResolver: AssetResolver,
 		assetProcessingIntegration?: AssetProcessingIntegration,
 	) {
 		this.appConfig = appConfig;
-		this.assetProcessingService = assetProcessingService;
+		this.assetResolver = assetResolver;
 		this.assetProcessingIntegration = assetProcessingIntegration;
+		const runtime = requireAppRuntime(appConfig);
 		this.declarations = new ComponentDeclarationStore({
-			rootDir: appConfig.rootDir,
+			keys: runtime.sourceKeys,
+			checkInlineScript: runtime.build?.checkInlineScript,
 			resolveLazyScripts: (componentDir, scripts) => this.resolveLazyScripts(componentDir, scripts),
 			errors: {
 				invalidStylesheetEntry: DEPENDENCY_ERRORS.INVALID_STYLESHEET_ENTRY,
@@ -128,7 +149,7 @@ export class DependencyResolverService {
 	 *
 	 * @remarks
 	 * With `declarationOrder`, the result follows the order of the collected dependencies, as the asset ledger
-	 * records them (see {@link AssetProcessingService.processDependenciesInDeclarationOrder}).
+	 * records them (see {@link AssetResolver.processDependenciesInDeclarationOrder}).
 	 */
 	async processPreparedComponentDependencies(
 		components: Array<EcoComponent | Partial<EcoComponent> | undefined | null>,
@@ -157,8 +178,25 @@ export class DependencyResolverService {
 		return prepareAssetDependencies(
 			eagerDeps,
 			this.getAssetProcessingIntegration(integrationName),
-			this.appConfig.rootDir,
+			requireAppRuntime(this.appConfig).sourceKeys,
 		).filter(isBundleableScript);
+	}
+
+	/** Returns the stylesheet files processing `components` would deliver to the Page, without processing anything. */
+	collectDeliveredStylesheets(
+		components: Array<EcoComponent | Partial<EcoComponent> | undefined | null>,
+		integrationName: string,
+		skipNestedComponents: boolean,
+	): string[] {
+		const { dependencies } = this.collectDependencies(components, integrationName, skipNestedComponents);
+		const keys = requireAppRuntime(this.appConfig).sourceKeys;
+		const files = new Set<string>();
+		for (const dependency of dependencies) {
+			if (dependency.kind === 'stylesheet' && dependency.source === 'file') {
+				files.add(fileAssetPath(keys, dependency));
+			}
+		}
+		return [...files];
 	}
 
 	private bundlesPageDependencies(integrationName: string): boolean {
@@ -171,9 +209,8 @@ export class DependencyResolverService {
 	private packageDependencies(dependencies: AssetDefinition[], integrationName: string): AssetDefinition[] {
 		return packagePageDependencies(
 			dependencies,
-			integrationName,
 			this.bundlesPageDependencies(integrationName),
-			this.appConfig.rootDir,
+			requireAppRuntime(this.appConfig).sourceKeys,
 			getStylesheetKinds(this.appConfig),
 		);
 	}
@@ -197,6 +234,22 @@ export class DependencyResolverService {
 		return lazyDependencies;
 	}
 
+	/**
+	 * Processes the dependencies `components` declare, packaging them first when the Integration bundles Page
+	 * dependencies in production.
+	 *
+	 * @remarks
+	 * Packaging reads the stylesheet sources to decide and build each Page stylesheet bundle, which a deploy may not
+	 * hold. So `ecopages build` records the processed result of every list it packages under the list's key
+	 * ({@link packagedDependenciesKey}), and a sealed start replays that record instead of packaging: it renders the
+	 * stylesheets the build rendered whether or not the source tree is deployed beside `dist/`. A shell, resolved in declaration order,
+	 * has a record of its own and is not recorded here.
+	 *
+	 * A list the build never rendered, such as one a Dynamic Page's `dependencies()` returns for one request, has no
+	 * bundle, since a bundle exists only once processed: a sealed start serves each of its dependencies from its own
+	 * recorded output, and fails as for any dependency when one is missing; once served, it warns
+	 * ({@link warnUnrecordedPackagedList}).
+	 */
 	private async processPreparedDependencies(
 		components: Array<EcoComponent | Partial<EcoComponent> | undefined | null>,
 		integrationName: string,
@@ -208,17 +261,57 @@ export class DependencyResolverService {
 			integrationName,
 			skipNestedComponents,
 		);
-
-		const packagedDependencies = this.packageDependencies(dependencies, integrationName);
-		const lazyDeps = packagedDependencies.filter(isLazyClientScript);
-		const eagerDeps = packagedDependencies.filter((dep) => !isLazyClientScript(dep));
-
-		this.storePendingLazyClientDependencies(lazyScriptsByConfig, lazyDeps);
-
 		const integration = this.getAssetProcessingIntegration(integrationName);
-		return declarationOrder
-			? this.assetProcessingService.processDependenciesInDeclarationOrder(eagerDeps, integration)
-			: this.assetProcessingService.processDependencies(eagerDeps, integration);
+		const ledger = requireAppRuntime(this.appConfig).processedAssets;
+		const bundles = isProductionRuntime() && this.bundlesPageDependencies(integrationName);
+		const key =
+			bundles && !declarationOrder ? this.packagedDependenciesKey(dependencies, integrationName) : undefined;
+		const recorded = key !== undefined && ledger.isSealed ? ledger.lookupPackaged(key) : undefined;
+		const packagedDependencies =
+			bundles && !ledger.isSealed ? this.packageDependencies(dependencies, integrationName) : dependencies;
+		const lazyDeps = packagedDependencies.filter(isLazyClientScript);
+		this.storePendingLazyClientDependencies(lazyScriptsByConfig, lazyDeps);
+		if (recorded) return recorded;
+
+		const eagerDeps = packagedDependencies.filter((dep) => !isLazyClientScript(dep));
+		const assets = declarationOrder
+			? await this.assetResolver.processDependenciesInDeclarationOrder(eagerDeps, integration)
+			: await this.assetResolver.processDependencies(eagerDeps, integration);
+		if (key !== undefined && ledger.isRecordingBuild) ledger.recordPackaged(key, assets);
+		if (key !== undefined && ledger.isSealed) this.warnUnrecordedPackagedList(dependencies);
+		return assets;
+	}
+
+	/** Names one ordered dependency list of `integrationName` for `ProcessedAssetLedger.recordPackaged`. */
+	private packagedDependenciesKey(dependencies: AssetDefinition[], integrationName: string): string {
+		const { sourceKeys } = requireAppRuntime(this.appConfig);
+		const keys = dependencies.map((dependency) => getAssetDependencyKey(dependency, sourceKeys));
+		return `${integrationName}:${contentHash(keys.join('\n'), 16)}`;
+	}
+
+	/**
+	 * Warns, once per run of stylesheets, that a sealed start served a list the build never rendered without the Page
+	 * stylesheet the build would have bundled from it.
+	 *
+	 * @remarks
+	 * It runs once each stylesheet of the list was served from its own output, so a list that fails, as one naming a
+	 * stylesheet the build never processed does, gives no warning. Only a list with consecutive plain stylesheets could
+	 * have been bundled ({@link findConsecutivePlainStylesheets}, the check packaging makes), so any other list is served
+	 * as the build would have served it, and gives no warning. The warnings are told apart by those stylesheets, not by
+	 * the list, and stop after {@link MAX_UNRECORDED_LIST_WARNINGS} for this resolver: a Dynamic Page can return a new
+	 * list for each request, and the resolver keeps every run it warned about.
+	 */
+	private warnUnrecordedPackagedList(dependencies: AssetDefinition[]): void {
+		if (this.warnedPackagedLists.size >= MAX_UNRECORDED_LIST_WARNINGS) return;
+		const stylesheets = findConsecutivePlainStylesheets(dependencies, getStylesheetKinds(this.appConfig));
+		if (stylesheets.length === 0) return;
+		const ledger = requireAppRuntime(this.appConfig).processedAssets;
+		const names = stylesheets.map((stylesheet) => ledger.describe(stylesheet)).join(', ');
+		if (this.warnedPackagedLists.has(names)) return;
+		this.warnedPackagedLists.add(names);
+		appLogger.warn(
+			`The production build never rendered the Page stylesheets ${names} together, so ecopages start serves each one on its own instead of one bundle. Render the Page in the build, for example as a static Page, for one bundle.`,
+		);
 	}
 
 	private storePendingLazyClientDependencies(

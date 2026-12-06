@@ -2,7 +2,6 @@ export type {
 	ApiHandler,
 	ApiHandlerContext,
 	ApiMiddlewareContext,
-	BrowserForeignChildHost,
 	EcoComponent,
 	EcoComponentConfig,
 	EcoComponentDependencies,
@@ -22,6 +21,7 @@ export type {
 	EcoHtmlComponent,
 	EcoLayoutComponent,
 	ErrorHandler,
+	InvalidRequestHandler,
 	ErrorPageTemplateProps,
 	EcopagesRouteInfo,
 	EcopagesSocket,
@@ -62,13 +62,17 @@ export type {
 	PageRobotsMetadata,
 	RenderContext,
 	RenderOptions,
+	RequestValidationIssue,
 	RouteGroupBuilder,
 	RouteHandlerContext,
 	RouteMethod,
 	RouteOptions,
 	RouteSchema,
 	SitemapConfig,
+	GetCacheStrategy,
+	GetCacheStrategyContext,
 	StaticCacheStrategy,
+	StaticCacheStrategyInput,
 	StaticEcoPageComponent,
 	StandardSchema,
 	StandardSchemaFailureResult,
@@ -79,9 +83,11 @@ export type {
 	StaticPageContext,
 	PagePath,
 	WebSocketCloseInfo,
+	WebSocketDefinition,
+	WebSocketPathParams,
 } from './contracts.ts';
 export type { ViewReference } from './view-reference.ts';
-export type { CacheConfig, CacheStrategy } from './cache-types.ts';
+export type { CacheConfig, CacheEntry, CacheStats, CacheStore, CacheStrategy } from './cache-types.ts';
 export type {
 	CallableComponentOf,
 	ChildrenOf,

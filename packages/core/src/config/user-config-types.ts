@@ -20,6 +20,18 @@ export type ResponseHeaderRule = {
 };
 
 /**
+ * Which forwarded headers a request URL may read: `true` for both `X-Forwarded-Host` and `X-Forwarded-Proto`, or the
+ * ones named. A proxy that sets the protocol but passes the client's `X-Forwarded-Host` through is trusted with
+ * `{ proto: true }`.
+ */
+export type TrustProxy = boolean | { host?: boolean; proto?: boolean };
+
+/**
+ * The hostnames the server answers: a list of hostnames and `*.example.com` wildcards, or `true` for every host.
+ */
+export type AllowedHosts = readonly string[] | true;
+
+/**
  * Author-owned Ecopages configuration declared in `eco.config.ts`.
  *
  * @remarks
@@ -48,6 +60,13 @@ export type EcoPagesUserConfig = {
 	/**
 	 * Canonical base URL for production deployment (e.g. `https://example.com`).
 	 *
+	 * @remarks
+	 * `ECOPAGES_BASE_URL` sets it when it is unset. A production start (`ecopages start`, `node dist/server/app.mjs`)
+	 * takes `ECOPAGES_BASE_URL` over this value, so one build can serve another origin. Pages pre-rendered at build,
+	 * `sitemap.xml` and robots keep the build's `baseUrl`; only pages rendered at request time use the variable's
+	 * origin. When it names another host, the config's own host drops out of the allowed hosts: list it in
+	 * `allowedHosts` to keep answering it.
+	 *
 	 * @default 'http://localhost:3000'
 	 */
 	baseUrl?: string;
@@ -60,7 +79,7 @@ export type EcoPagesUserConfig = {
 	srcDir?: string;
 
 	/**
-	 * Directory for static public assets copied into `<distDir>/client`, relative to `rootDir`.
+	 * Directory for static public assets copied into `<distDir>/client`, relative to `srcDir`.
 	 *
 	 * @default 'public'
 	 */
@@ -125,6 +144,65 @@ export type EcoPagesUserConfig = {
 	devPrewarmPaths?: string[];
 
 	/**
+	 * The most bytes of request body a route's `schema.body` reads before it answers HTTP 413.
+	 *
+	 * @remarks
+	 * The limit is checked against `Content-Length` first and counted while the body streams, so an oversized body
+	 * is refused without buffering more than the limit. It covers JSON, text, urlencoded and multipart bodies read for a
+	 * `schema.body`; a handler that reads `request` itself is not limited. Use `Infinity` for no limit.
+	 *
+	 * @default 10485760 (10 MiB)
+	 */
+	maxRequestBodySize?: number;
+
+	/**
+	 * Whether the request URL takes its host and protocol from `X-Forwarded-Host` and `X-Forwarded-Proto`: `true`
+	 * for both, or `{ host?: boolean; proto?: boolean }` for one of them.
+	 *
+	 * @remarks
+	 * By default the origin of `request.url` on the Ecopages server (Node or Bun) is the `Host` header the visitor sent; a request whose
+	 * `Host` is missing or not a host is refused with HTTP 400 (see `allowedHosts`). Set this to `true` only when every request comes
+	 * through a proxy you control that overwrites each forwarded header you trust: any other client can send them, and
+	 * an app that builds absolute links or compares origins would then trust a value the visitor chose. Trust only
+	 * `proto` when the proxy sets the protocol but passes `X-Forwarded-Host` through.
+	 *
+	 * @default false
+	 */
+	trustProxy?: TrustProxy;
+
+	/**
+	 * The hostnames the Ecopages server answers: hostnames and `*.example.com` wildcards, or `true` for every host.
+	 * A request whose host is not allowed gets HTTP 400 before routing, and a WebSocket upgrade is refused the same way.
+	 *
+	 * @remarks
+	 * The host checked is the one `request.url` carries: the `Host` header, or `X-Forwarded-Host` when
+	 * `trustProxy` trusts it. It defends against DNS rebinding, where an attacker's domain resolves to your server and
+	 * the browser sends the attacker's name as `Host` and `Origin`. Once a host is allowed, `request.url` is the address the visitor
+	 * used, so the request origin check and any handler comparing `Origin` with it are sound.
+	 *
+	 * The list is the host of `baseUrl` (`ECOPAGES_BASE_URL` when `baseUrl` is unset, or at a production start) plus `allowedHosts`, which adds
+	 * to it and never replaces it; add `localhost` when a health check calls the server by that name. `ecopages dev`
+	 * and `ecopages preview` also allow `localhost`, its subdomains and IP addresses; `ecopages start` allows only the
+	 * list. Ports are not compared. `*.example.com` matches a subdomain
+	 * of any depth, not `example.com`. A value that is not `true` or a list of hostnames fails the config load.
+	 *
+	 * `true` turns the host check off, so a rebinding attacker can reach the server by name; a request that names no
+	 * usable `Host` is still refused. Use it only when a proxy in front of the server already refuses unknown
+	 * hosts. `app.fetch()` is not checked: it takes the URL it is given.
+	 *
+	 * A WebSocket upgrade whose `Origin` is not the origin of the request, such as one from a page of another site,
+	 * is refused with HTTP 403; an upgrade without `Origin` passes.
+	 *
+	 * @default the host of `baseUrl`, plus `localhost` and IP addresses in development
+	 */
+	allowedHosts?: AllowedHosts;
+	/**
+	 * Origin checks for unsafe HTTP requests. Setting this to `false` is unsafe for routes that use
+	 * browser credentials. Trusted origins are exact, serialized HTTP(S) origins.
+	 */
+	csrf?: false | { trustedOrigins?: readonly string[] };
+
+	/**
 	 * Headers added to every response the server sends: rendered pages, explicit routes and endpoints, and files
 	 * from `public/` and `dist/client`, under `ecopages dev`, `start` and `preview`.
 	 *
@@ -170,6 +248,20 @@ export type EcoPagesUserConfig = {
 	 * Development toolbar configuration and toggle options.
 	 */
 	devToolbar?: EcoPagesAppConfig['devToolbar'];
+
+	/** How `ecopages build` packages the server. */
+	build?: {
+		/**
+		 * Whether a build that writes `<distDir>/server/` copies every package the server imports into
+		 * `<distDir>/server/node_modules/`, so `<distDir>` alone runs with `node` or `bun`, with no install beside it.
+		 * `false` keeps the server importing packages from the `node_modules` the app installs, which must then be
+		 * deployed with `<distDir>`. `include` names packages to copy, with their dependencies, that no import names
+		 * literally, such as one another package loads by a computed name.
+		 *
+		 * @default {}
+		 */
+		standalone?: false | { include?: readonly string[] };
+	};
 };
 
 /** Produces fresh plugin instances when one config module creates multiple apps in a process. */
@@ -204,6 +296,23 @@ export type FinalizeEcoPagesConfigOptions = {
 	 * @defaultValue `'browser-build'` for a production export command, otherwise `'activation'`.
 	 */
 	globalScriptResolution?: GlobalScriptResolution;
+	/**
+	 * The source of a config module that `configFilePath` names a build of, such as the config graph the CLI loads.
+	 *
+	 * @remarks
+	 * `absolutePaths.config` then names `configFile`, the file a watcher sees edited, and
+	 * `absolutePaths.configModuleFiles` the project files of `moduleFiles`, the closure the build of it read;
+	 * `configFilePath` becomes `absolutePaths.configModule`, the file a Worker can load.
+	 */
+	source?: ConfigModuleSource;
+};
+
+/** The source config a config module was built from, and the files that build read. */
+export type ConfigModuleSource = {
+	/** Absolute path of the source config. */
+	configFile: string;
+	/** Absolute paths of the modules the build of `configFile` read, packages included; only project files are kept. */
+	moduleFiles: readonly string[];
 };
 
 export type LoadEcoPagesConfigOptions = {
@@ -219,4 +328,6 @@ export type LoadEcoPagesConfigOptions = {
 	 * of that build, which may differ from the configured ones.
 	 */
 	directories?: { distDir: string; workDir: string };
+	/** See {@link FinalizeEcoPagesConfigOptions.source}. */
+	source?: ConfigModuleSource;
 };

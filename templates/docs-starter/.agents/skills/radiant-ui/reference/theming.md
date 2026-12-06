@@ -32,10 +32,60 @@ font, load it in the app and override those variables after the theme import.
 
 ## Dark mode
 
-Every theme, Radiant Default included, switches to dark when an ancestor has the `dark` class (usually
-`<html class="dark">`). It does not follow `prefers-color-scheme` by itself: set or remove the class from the user's
-preference in the app. A `.dark` section inside a light page restyles the components inside it. To retheme, override
-the roles (`--primary`, `--surface`), not the `--color-*` aliases.
+Every theme, Radiant Default included, writes each color that differs in dark mode as `light-dark(<light>, <dark>)`, so
+components follow the `color-scheme` of the element they sit in. The root sets `color-scheme: light dark`, so with no
+marker the page follows the system setting and needs no script. `.dark` sets `color-scheme: dark` and `.light` sets
+`color-scheme: light`, which keeps existing `<html class="dark">` markup working. Any other convention works by setting
+`color-scheme` on any ancestor; the theme tokens read it where they are used. A switch that offers a fixed light mode
+must pin it (`.light` or `color-scheme: light`), because removing `.dark` now leaves the page following the system.
+
+A class, which radiant-ui already handles:
+
+```html
+<html class="dark"></html>
+```
+
+A data attribute that sets the scheme:
+
+```css
+[data-theme='dark'] {
+	color-scheme: dark;
+}
+[data-theme='light'] {
+	color-scheme: light;
+}
+```
+
+A Tailwind `@custom-variant`, so `dark:` utilities and theme colors follow the same marker:
+
+```css
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+[data-theme='dark'] {
+	color-scheme: dark;
+}
+[data-theme='light'] {
+	color-scheme: light;
+}
+```
+
+A section with its own `color-scheme` restyles the components inside it, so a `light` region inside a dark page
+resolves light values. To retheme, override the roles (`--primary`, `--surface`), not the `--color-*` aliases; a role
+that differs in dark mode is a `light-dark()` pair too.
+
+### Save the visitor's choice
+
+`ColorSchemeController` from `@ecopages/radiant-ui/controllers` saves `system`, `light` or `dark`, sets `color-scheme`
+and the `.dark` or `.light` class on `<html>`, and follows the system while `system` is chosen. Name another marker
+with `attribute: 'data-theme'` or `apply(resolved, target)`. Put `colorSchemeBootScript` from
+`@ecopages/radiant-ui/helpers` inline in `<head>`, with the same options, so the saved scheme applies before first
+paint.
+
+```ts
+const scheme = createColorSchemeController(this, { attribute: 'data-theme' });
+scheme.set('dark'); // color-scheme: dark, class="dark", data-theme="dark", saved
+scheme.get(); // { value: 'dark', system: 'light', resolved: 'dark' }
+```
 
 ## Radiant Default tuning
 

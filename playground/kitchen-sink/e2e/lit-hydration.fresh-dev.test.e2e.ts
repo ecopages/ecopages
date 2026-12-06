@@ -4,7 +4,10 @@ import { expect, test } from '../../../e2e/app-fixture';
 import { assertAllCountersInteractivity, gotoPathSimple } from './helpers';
 
 test("A package's own dependencies resolve in the dev vendor graph", async ({ page, app }) => {
-	expect(existsSync(path.join(app.dir, '.eco', 'dev-vendor-entries.json')), 'the dev cache is not fresh').toBe(false);
+	expect(
+		existsSync(path.join(app.dir, '.eco', 'dev-vendor-entries.json')),
+		'the server built the dev vendor graph from the copy, which carries no cache, before it answered',
+	).toBe(true);
 	const failedModules: string[] = [];
 	page.on('response', (response) => {
 		if (response.request().resourceType() === 'script' && response.status() >= 400) {
@@ -13,7 +16,7 @@ test("A package's own dependencies resolve in the dev vendor graph", async ({ pa
 	});
 
 	const hydrateSupport = page.waitForResponse((response) =>
-		new URL(response.url()).pathname.endsWith('/packages/integrations/lit/src/lit-hydrate-support.js'),
+		new URL(response.url()).pathname.endsWith('/packages/integrations/lit/src/lit-hydrate-support.ts'),
 	);
 	await gotoPathSimple(page, '/integration-matrix/lit-entry');
 

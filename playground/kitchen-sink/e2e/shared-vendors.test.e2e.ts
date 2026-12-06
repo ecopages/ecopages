@@ -2,9 +2,9 @@ import { expect, test } from '@playwright/test';
 import type { APIRequestContext } from 'playwright-core';
 import { gotoPath, trackRuntimeErrors } from './helpers';
 
-const VENDOR_SHARE_A_MODULE = '/assets/__eco_dev__/pages/vendor-share/a.react.js';
-const VENDOR_SHARE_B_MODULE = '/assets/__eco_dev__/pages/vendor-share/b.react.js';
-const VENDOR_SHARE_DATA_MODULE = '/assets/__eco_dev__/data/vendor-share.js';
+const VENDOR_SHARE_A_MODULE = '/assets/__eco_dev__/pages/vendor-share/a.react.tsx';
+const VENDOR_SHARE_B_MODULE = '/assets/__eco_dev__/pages/vendor-share/b.react.tsx';
+const VENDOR_SHARE_DATA_MODULE = '/assets/__eco_dev__/data/vendor-share.ts';
 
 function extractVendorImportUrls(moduleSource: string): string[] {
 	const matches = moduleSource.matchAll(/from\s+["'](\/assets\/vendors\/[^"']+)["']/g);
@@ -86,7 +86,7 @@ test.describe('Shared browser vendors @content', () => {
 
 		const zodUrls = [...new Set(zodVendorRequests.map((url) => new URL(url).pathname))];
 		expect(zodUrls).toHaveLength(1);
-		expect(zodUrls[0]).toBe(zodVendorUrl);
+		expect(zodUrls[0]).toBe(new URL(zodVendorUrl, 'http://localhost').pathname);
 
 		runtime.assertClean();
 	});

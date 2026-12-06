@@ -23,6 +23,7 @@ const getMetadata: GetMetadata<DocsCatchAllProps> = ({ props: { entry } }) => ({
 	title: `Docs | ${entry.title}`,
 	description: entry.description ?? '',
 	url: `/docs/${entry.slug}`,
+	markdownTwin: entry.llms !== false,
 });
 
 const getProps: GetProps<DocsCatchAllProps> = async ({ params }) => {
@@ -42,7 +43,14 @@ const getProps: GetProps<DocsCatchAllProps> = async ({ params }) => {
 export default eco.page<DocsCatchAllProps, JsxRenderable>({
 	layout: {
 		component: DocsLayout,
-		props: ({ params }) => resolveFromCatchAll(params?.slug),
+		props: ({ params }) => {
+			const slug = parseDocsCatchAllSegments(params?.slug).join('/');
+			const entry = entries.find((candidate) => candidate.slug === slug);
+			return {
+				...resolveFromCatchAll(params?.slug),
+				markdownPath: entry && entry.llms !== false ? `/docs/${slug}.md` : undefined,
+			};
+		},
 	},
 	paths: async () =>
 		entries.map((entry) => ({

@@ -1,3 +1,7 @@
+export { setActivePageModule } from './client/active-page-module.ts';
+/** @internal Lets Integration packages and core drop development-only work from a production build. */
+export { IS_PRODUCTION_BUILD } from './browser-env.ts';
+export { DEV_PAGE_REFETCH_HEADER } from './adapters/shared/http/dev-html.ts';
 export { manageWindowScroll, type ManageWindowScrollOptions, type WindowScrollBehavior } from './client/scroll.ts';
 export {
 	applyViewTransitionNames,
@@ -6,14 +10,7 @@ export {
 	navigationHasNamedViewTransitions,
 } from './client/view-transitions.ts';
 export { ensurePageConfigLayouts } from './eco/page-layout-normalization.ts';
-export { type DefineDevToolOptions, defineDevTool } from './dev-toolbar/define-dev-tool.ts';
-export * from './dev-toolbar/build-error-contract.ts';
-export {
-	DEV_MANIFEST_ELEMENT_ID,
-	type DevManifestAsset,
-	type DevManifestPageBrowserGraph,
-	type EcoDevManifest,
-} from './dev-toolbar/dev-toolbar-manifest-contract.ts';
+export { isSameBrowserBuild } from './router/client/browser-build.ts';
 export {
 	isNonExecutableHeadScript,
 	isRerunScript,
@@ -26,6 +23,7 @@ export {
 } from './client/navigation-scripts/identity.ts';
 export {
 	getRegisteredRerunScript,
+	registerRerunScript,
 	RERUN_SRC_ATTR,
 	type RerunScriptCallback,
 } from './client/navigation-scripts/registry.ts';
@@ -41,8 +39,11 @@ export {
 	recoverPendingNavigationHref,
 } from './router/client/link-intent.ts';
 export {
+	type FormNavigationDecision,
+	getFormNavigationDecision,
 	getLinkNavigationDecision,
 	getNavigableHrefFromClick,
+	getNavigableHrefFromSubmit,
 	isSamePageHashNavigationHref,
 	isSamePageHref,
 	shouldPrefetchLink,
@@ -78,5 +79,6 @@ export {
 	type NavigationHeadUpdate,
 	parseNavigationDocument,
 	prepareNavigationHead,
+	recordServerHead,
 	type ScriptActivation,
 } from './router/client/navigation-pipeline.ts';

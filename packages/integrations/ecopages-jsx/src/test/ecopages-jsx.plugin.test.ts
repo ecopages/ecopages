@@ -2,12 +2,12 @@ import { path } from '@ecopages/file-system/path';
 import assert from 'node:assert/strict';
 import { compile } from '@mdx-js/mdx';
 import { test, vi } from 'vitest';
-import type { EcoBuildPlugin } from '@ecopages/core/integration';
+import type { EcoBuildPlugin } from '@ecopages/core/integration/build';
 import remarkGfm from 'remark-gfm';
 import { VFile, type Compatible as VFileCompatible } from 'vfile';
 import { EcopagesJsxPlugin, ecopagesJsxPlugin } from '../ecopages-jsx.plugin.ts';
 import { EcopagesJsxRenderer } from '../ecopages-jsx-renderer.ts';
-import { resolveMdxCompilerOptions } from '../ecopages-jsx-mdx.ts';
+import { resolveMdxCompilerOptions } from '../ecopages-jsx-mdx-loader.ts';
 import { RADIANT_INSTALL_HYDRATOR_FILEPATH } from '../resolve-radiant-install-hydrator.ts';
 import { invalidateRadiantRegisteredScriptSsrRegistration } from '../radiant-registered-script-ssr-invalidation.ts';
 import type { EcoComponent, EcoPageFile } from '@ecopages/core';
@@ -70,8 +70,9 @@ function createHmrManagerStub(): IHmrManager {
 		broadcast: vi.fn(),
 		getWatchedFiles: vi.fn(() => new Map()),
 		getRegisteredEntrypoints: vi.fn(() => new Map()),
-		tryHandleAssetRequest: vi.fn(() => null),
 		injectDevClientRuntimes: vi.fn(async (response: Response) => response),
+		serveDevDocument: vi.fn(async (_request: Request, response: Response) => response),
+		getDevToolbarContribution: vi.fn(),
 		getDefaultContext: vi.fn(() => ({
 			getWatchedFiles: () => new Map(),
 			getRegisteredEntrypoints: () => new Map(),
@@ -215,20 +216,20 @@ test('EcopagesJsxPlugin registers Radiant SSR invalidation when Radiant is enabl
 	const preloadScopes = requireAppRuntime(appConfig).customElementSsrPreloadScopes;
 	const runtime = requireAppRuntime(appConfig);
 	const scopeState: CustomElementScriptPreloadScopeState = {
-		preloadedScripts: new Set(['/tmp/widget.js']),
+		preloadedScripts: new Set(['src/widget.js']),
 		preloadFailedScripts: new Set(),
 		inFlightImports: new Map(),
 	};
 	preloadScopes.set(CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES.ecopagesJsx, scopeState);
 
-	runtime.hmr = hmrManager;
+	runtime.build!.hmr = hmrManager;
 	plugin.hmr({ appConfig, runtime });
 
 	assert.equal(vi.mocked(hmrManager.onScriptEntrypointChanged!).mock.calls.length, 1);
 	const onScriptChanged = vi.mocked(hmrManager.onScriptEntrypointChanged!).mock.calls[0]?.[0];
 	assert.notEqual(onScriptChanged, invalidateRadiantRegisteredScriptSsrRegistration);
-	onScriptChanged?.('/tmp/widget.js');
-	assert.equal(scopeState.preloadedScripts.has('/tmp/widget.js'), false);
+	onScriptChanged?.(path.join(appConfig.rootDir, 'src/widget.js'));
+	assert.equal(scopeState.preloadedScripts.has('src/widget.js'), false);
 });
 
 test('EcopagesJsxPlugin skips Radiant SSR invalidation registration when Radiant is disabled', async () => {
@@ -238,7 +239,7 @@ test('EcopagesJsxPlugin skips Radiant SSR invalidation registration when Radiant
 	const hmrManager = createHmrManagerStub();
 
 	const runtime = requireAppRuntime(appConfig);
-	runtime.hmr = hmrManager;
+	runtime.build!.hmr = hmrManager;
 	plugin.hmr({ appConfig, runtime });
 
 	assert.equal(vi.mocked(hmrManager.onScriptEntrypointChanged!).mock.calls.length, 0);
@@ -280,45 +281,35 @@ test('EcopagesJsxPlugin gives each app runtime its own MDX loader at the same ro
 	assert.notEqual(first, second);
 });
 
-test('EcopagesJsxPlugin passes resolved JSX options to custom EcopagesJsxRenderer subclasses', async () => {
-	class CustomRenderer extends EcopagesJsxRenderer {
-		public async preparePageImport(): Promise<void> {
-			await this.integrationHooks.beforeImportPageModule?.('/tmp/page.tsx');
-		}
-
-		public normalizePageModule(file: string, module: EcoPageFile): EcoPageFile {
-			return this.normalizeImportedPageFile(file, module);
-		}
-	}
-
+test('EcopagesJsxPlugin renders with an EcopagesJsxRenderer that follows the resolved JSX options', async () => {
 	await withClearedLightDomGlobals(async () => {
 		const plugin = new EcopagesJsxPlugin({
 			mdx: {
 				extensions: ['.docs.mdx'],
 			},
 		});
-		plugin.renderer = CustomRenderer;
 
 		const appConfig = await createTestAppConfig({
 			rootDir: '/tmp/ecopages-jsx-custom-renderer',
 			integrations: [plugin],
 		});
 		await setupTestIntegration(plugin, appConfig);
-		const renderer = plugin.getRenderer() as CustomRenderer;
+		const renderer = plugin.getRenderer();
+		assert.ok(renderer instanceof EcopagesJsxRenderer);
 		const page = (() => '') as EcoComponent;
 		page.config = {
 			identity: { id: 'custom-renderer-page', file: '/tmp/page.docs.mdx', integration: 'ecopages-jsx' },
 		};
 
-		await renderer.preparePageImport();
+		await renderer['integrationHooks'].beforeImportPageModule?.('/tmp/page.tsx');
 
 		assert.equal(typeof globalThis.HTMLElement, 'function');
 		assert.notEqual(
-			renderer.normalizePageModule('/tmp/page.docs.mdx', { default: page } as EcoPageFile).default,
+			renderer['normalizeImportedPageFile']('/tmp/page.docs.mdx', { default: page } as EcoPageFile).default,
 			page,
 		);
 		assert.equal(
-			renderer.normalizePageModule('/tmp/page.guide.mdx', { default: page } as EcoPageFile).default,
+			renderer['normalizeImportedPageFile']('/tmp/page.guide.mdx', { default: page } as EcoPageFile).default,
 			page,
 		);
 		assert.equal(appConfig.rootDir, path.resolve('/tmp/ecopages-jsx-custom-renderer'));

@@ -2,12 +2,13 @@ import { path } from '@ecopages/file-system/path';
 import { describe, expect, it } from 'vitest';
 import type { EcoComponentConfig } from '@ecopages/core';
 import { MdxConfigDependencyService } from './mdx-config-dependency.ts';
+import { SourceKeys } from '@ecopages/core/serve';
 
 describe('MdxConfigDependencyService', () => {
 	it('names the owned config components and their SSR-marked lazy scripts as eager head scripts', () => {
 		const service = new MdxConfigDependencyService({
 			integrationName: 'react',
-			rootDir: __dirname,
+			sourceKeys: new SourceKeys(path.resolve(__dirname, '..', '..')),
 			pageModuleService: {
 				ensureConfigFileMetadata: (config: EcoComponentConfig) => config,
 			},

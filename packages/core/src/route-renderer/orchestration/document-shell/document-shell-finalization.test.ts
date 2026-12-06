@@ -7,7 +7,7 @@ describe('document shell finalization', () => {
 	it('should inject declarative html contributions during shared route execution', async () => {
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		renderer.PageModule = {
 			default: (() => 'Hello Route') as EcoPageComponent<any>,

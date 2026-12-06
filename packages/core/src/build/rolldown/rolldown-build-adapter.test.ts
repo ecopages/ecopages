@@ -6,19 +6,25 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	readdirSync,
 	realpathSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { path } from '@ecopages/file-system/path';
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { appLogger } from '../../global/app-logger.ts';
 import type { BuildOptions } from '../contracts/build-contracts.ts';
 import { resolveRolldownOptions } from './rolldown-adapter-helpers.ts';
+import { createBuildModuleRecords } from './rolldown-plugin-bridge.ts';
 import { RolldownBuildAdapter } from './rolldown-build-adapter.ts';
+import type { ServerGraphPackageImport } from './server-graph-plugins.ts';
+import { defaultResolveConditions } from './resolve-conditions.ts';
+import { planStandalonePackages } from '../standalone/plan-standalone-packages.ts';
 import { attributeComponentIdentity } from '../../plugins/eco-component-meta-plugin.ts';
 import { Processor } from '../../plugins/processor.ts';
 import { createStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
@@ -407,6 +413,604 @@ describe('RolldownBuildAdapter', () => {
 		expect(code).toContain('bundled-source-package');
 	});
 
+	test('externalPackages bundles a source package installed after an earlier build left its import external', async () => {
+		writeAppPackageJson({ dependencies: { 'late-pkg': '1.0.0' } });
+		const entrypoint = writeFixture('entry.ts', "import { late } from 'late-pkg';\nexport { late };\n");
+		const adapter = new RolldownBuildAdapter();
+		const build = () =>
+			adapter.build({
+				environment: 'server' as const,
+				entrypoints: [entrypoint],
+				outdir: path.join(workDir, 'dist'),
+				target: 'es2022',
+				format: 'esm',
+				externalPackages: true,
+				root: workDir,
+			});
+		const before = await build();
+		assertBuildSucceeded(before, 'Build failed');
+		expect(readFileSync(before.outputs[0]!.path, 'utf-8')).toMatch(/from ['"]late-pkg['"]/);
+
+		const packageDir = path.join(workDir, 'node_modules', 'late-pkg');
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({ name: 'late-pkg', type: 'module', exports: './late.ts' }),
+		);
+		writeFileSync(path.join(packageDir, 'late.ts'), "export const late = 'bundled-late-package';\n");
+		const after = await build();
+
+		assertBuildSucceeded(after, 'Build failed');
+		const code = readFileSync(after.outputs[0]!.path, 'utf-8');
+		expect(code).not.toMatch(/from ['"]late-pkg['"]/);
+		expect(code).toContain('bundled-late-package');
+	});
+
+	test('externalPackages bundles a declared package whose import-only export resolves to source', async () => {
+		const packageDir = path.join(workDir, 'node_modules', 'import-only-pkg');
+		writeAppPackageJson({ dependencies: { 'import-only-pkg': '1.0.0' } });
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({
+				name: 'import-only-pkg',
+				type: 'module',
+				exports: { './view': { import: './view.tsx' } },
+			}),
+		);
+		writeFileSync(path.join(packageDir, 'view.tsx'), "export const view = 'bundled-import-only-view';\n");
+		const entrypoint = writeFixture('entry.ts', "import { view } from 'import-only-pkg/view';\nexport { view };\n");
+		const outdir = path.join(workDir, 'dist');
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: [entrypoint],
+			outdir,
+			target: 'es2022',
+			format: 'esm',
+			externalPackages: true,
+			root: workDir,
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		const code = readFileSync(result.outputs[0]!.path, 'utf-8');
+		expect(code).not.toMatch(/from ['"]import-only-pkg\/view['"]/);
+		expect(code).toContain('bundled-import-only-view');
+	});
+
+	test('a server graph build fails, naming the fixes, for an HTML view a declared package exports', async () => {
+		const packageDir = path.join(workDir, 'node_modules', 'html-pkg');
+		writeAppPackageJson({ dependencies: { 'html-pkg': '1.0.0' } });
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({
+				name: 'html-pkg',
+				version: '1.0.0',
+				type: 'module',
+				exports: { './page': './page.html' },
+			}),
+		);
+		writeFileSync(path.join(packageDir, 'page.html'), '<h1>page</h1>\n');
+		const entrypoint = writeFixture('app.ts', "import page from 'html-pkg/page';\nexport default page;\n");
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: { app: entrypoint },
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			preserveModules: true,
+			preserveModulesRoot: workDir,
+			naming: '[name]-[hash].[ext]',
+			root: workDir,
+			writeToDisk: false,
+			serverGraph: {
+				entryPath: entrypoint,
+				appRoot: workDir,
+				cwd: '.',
+				integrations: [{ name: 'html-pages', extensions: ['.html'], compilesPageModules: true }],
+			},
+		});
+
+		assertBuildFailed(result);
+		expect(result.logs.map((log) => log.message).join('\n')).toMatch(
+			/app\.ts imports \S*node_modules\/html-pkg\/page\.html, a \.html view of a package.*Move the view into the app/su,
+		);
+	});
+
+	/** Declares `name` at 1.0.0 and installs it with `exports['./entry']` and `files`, then builds an import of it. */
+	async function buildDeclaredPackageImport(
+		name: string,
+		entryExport: unknown,
+		files: Record<string, string>,
+		options: { conditions?: string[]; entry?: [file: string, source: string] } = {},
+	): Promise<string> {
+		const packageDir = path.join(workDir, 'node_modules', name);
+		writeAppPackageJson({ dependencies: { [name]: '1.0.0' } });
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({ name, version: '1.0.0', type: 'module', exports: { './entry': entryExport } }),
+		);
+		for (const [file, source] of Object.entries(files)) writeFileSync(path.join(packageDir, file), source);
+		const [entryFile, entrySource] = options.entry ?? [
+			'entry.ts',
+			`import * as entry from '${name}/entry';\nexport { entry };\n`,
+		];
+		const entrypoint = writeFixture(entryFile, entrySource);
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: [entrypoint],
+			outdir: path.join(workDir, 'dist'),
+			target: 'es2022',
+			format: 'esm',
+			externalPackages: true,
+			root: workDir,
+			conditions: options.conditions,
+		});
+		assertBuildSucceeded(result, 'Build failed');
+		return readFileSync(result.outputs[0]!.path, 'utf-8');
+	}
+
+	test.each([
+		['a WebAssembly module', './entry.wasm', { 'entry.wasm': 'not wasm' }],
+		['an extensionless JavaScript file', './entry', { entry: 'export const entry = 1;\n' }],
+	])(
+		'externalPackages keeps a declared package import that resolves to %s external',
+		async (_label, target, files) => {
+			const code = await buildDeclaredPackageImport('native-pkg', target, files);
+
+			expect(code).toMatch(/from ['"]native-pkg\/entry['"]/);
+		},
+	);
+
+	test('externalPackages bundles the source the build request conditions select, not the runtime default', async () => {
+		const code = await buildDeclaredPackageImport(
+			'explicit-condition-pkg',
+			{ source: './source.ts', default: './compiled.js' },
+			{
+				'compiled.js': 'export const entry = "compiled";\n',
+				'source.ts': 'export const entry: string = "source";\n',
+			},
+			{ conditions: ['source'] },
+		);
+
+		expect(code).toContain('"source"');
+		expect(code).not.toMatch(/explicit-condition-pkg\/entry/);
+	});
+
+	test('externalPackages bundles the source a require() selects where the import export is compiled', async () => {
+		const code = await buildDeclaredPackageImport(
+			'require-source-pkg',
+			{ require: './source.ts', import: './compiled.js' },
+			{
+				'compiled.js': 'export const entry = "compiled";\n',
+				'source.ts': 'export const entry: string = "source";\n',
+			},
+			{ entry: ['entry.cjs', "module.exports = require('require-source-pkg/entry');\n"] },
+		);
+
+		expect(code).toContain('"source"');
+		expect(code).not.toMatch(/require-source-pkg\/entry/);
+	});
+
+	test('externalPackages keeps a require() external where it selects a compiled file and the import export is source', async () => {
+		const code = await buildDeclaredPackageImport(
+			'require-compiled-pkg',
+			{ require: './compiled.cjs', import: './source.ts' },
+			{
+				'compiled.cjs': 'exports.entry = "compiled";\n',
+				'source.ts': 'export const entry: string = "source";\n',
+			},
+			{ entry: ['entry.cjs', "module.exports = require('require-compiled-pkg/entry');\n"] },
+		);
+
+		expect(code).toMatch(/require-compiled-pkg\/entry/);
+		expect(code).not.toContain('"source"');
+		expect(code).not.toContain('"compiled"');
+	});
+
+	test('externalPackages selects the export Node selects, with its default conditions', async () => {
+		const code = await buildDeclaredPackageImport(
+			'sync-pkg',
+			{ 'module-sync': './compiled.js', default: './source.ts' },
+			{ 'compiled.js': 'export const entry = 1;\n', 'source.ts': 'export const entry: number = 2;\n' },
+		);
+
+		expect(code).toMatch(/from ['"]sync-pkg\/entry['"]/);
+	});
+
+	test('externalPackages selects the export a user condition of the build process selects', async () => {
+		vi.stubEnv('NODE_OPTIONS', '--conditions=edge-light');
+		const code = await buildDeclaredPackageImport(
+			'condition-pkg',
+			{ 'edge-light': './compiled.js', default: './source.ts' },
+			{ 'compiled.js': 'export const entry = 1;\n', 'source.ts': 'export const entry: number = 2;\n' },
+		);
+		vi.unstubAllEnvs();
+
+		expect(code).toMatch(/from ['"]condition-pkg\/entry['"]/);
+	});
+
+	test('externalPackages bundles the source a user condition of the build process selects, not the default', async () => {
+		vi.stubEnv('NODE_OPTIONS', '--conditions=edge-light');
+		const code = await buildDeclaredPackageImport(
+			'condition-source-pkg',
+			{ 'edge-light': './source.ts', default: './compiled.js' },
+			{
+				'compiled.js': 'export const entry = "compiled";\n',
+				'source.ts': 'export const entry: string = "source";\n',
+			},
+		);
+		vi.unstubAllEnvs();
+
+		expect(code).toContain('"source"');
+		expect(code).not.toContain('"compiled"');
+	});
+
+	test('externalPackages reads --conditions=a,b as the one condition Node and Bun read it as', async () => {
+		vi.stubEnv('NODE_OPTIONS', '--conditions=edge-light,worker');
+		const code = await buildDeclaredPackageImport(
+			'comma-condition-pkg',
+			{ worker: './compiled.js', default: './source.ts' },
+			{
+				'compiled.js': 'export const entry = "compiled";\n',
+				'source.ts': 'export const entry: string = "source";\n',
+			},
+		);
+		vi.unstubAllEnvs();
+
+		expect(code).toContain('"source"');
+	});
+
+	test.each([['--no-addons', 'node-addons']])(
+		'externalPackages honours %s, which drops the %s condition',
+		async (flag, condition) => {
+			vi.stubEnv('NODE_OPTIONS', flag);
+			const code = await buildDeclaredPackageImport(
+				`no-${condition}-pkg`,
+				{ [condition]: './compiled.js', default: './source.ts' },
+				{
+					'compiled.js': 'export const entry = "compiled";\n',
+					'source.ts': 'export const entry: string = "source";\n',
+				},
+			);
+			vi.unstubAllEnvs();
+
+			expect(code).toContain('"source"');
+		},
+	);
+
+	test('a server graph makes a View Reference of the eco.page a user condition selects from a package', async () => {
+		vi.stubEnv('NODE_OPTIONS', '--conditions=edge-light');
+		writeAppPackageJson({ dependencies: { 'condition-views': '1.0.0' } });
+		const packageDir = path.join(workDir, 'node_modules/condition-views');
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({
+				name: 'condition-views',
+				version: '1.0.0',
+				type: 'module',
+				exports: { './post': { 'edge-light': './post.tsx', default: './post.js' } },
+			}),
+		);
+		writeFileSync(path.join(packageDir, 'post.tsx'), 'export default eco.page({ render: () => "post" });\n');
+		writeFileSync(path.join(packageDir, 'post.js'), 'export default { compiled: true };\n');
+		const entrypoint = writeFixture('app.ts', "import post from 'condition-views/post';\nexport default post;\n");
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: { app: entrypoint },
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			preserveModules: true,
+			preserveModulesRoot: workDir,
+			naming: '[name]-[hash].[ext]',
+			root: workDir,
+			writeToDisk: false,
+			serverGraph: {
+				entryPath: entrypoint,
+				appRoot: workDir,
+				cwd: '.',
+				integrations: [{ name: 'jsx', extensions: ['.tsx'], compilesPageModules: false }],
+			},
+		});
+		vi.unstubAllEnvs();
+
+		assertBuildSucceeded(result, 'Build failed');
+		const code = result.outputs.map((output) => String(output.content)).join('\n');
+		expect(code).toContain('createViewReference("package:condition-views@1.0.0/post.tsx"');
+		expect(code).not.toContain('compiled: true');
+	});
+
+	test('a server graph with a .js Integration keeps the app React external, so a hooks Page renders on the runtime React', async () => {
+		writeAppPackageJson({ type: 'module', dependencies: { react: '19.0.0', 'react-dom': '19.0.0' } });
+		const reactIntegration = path.fromFileUrl(new URL('../../../../integrations/react/', import.meta.url));
+		mkdirSync(path.join(workDir, 'node_modules'), { recursive: true });
+		for (const name of ['react', 'react-dom']) {
+			symlinkSync(
+				realpathSync(path.join(reactIntegration, 'node_modules', name)),
+				path.join(workDir, 'node_modules', name),
+				'dir',
+			);
+		}
+		const entrypoint = writeFixture(
+			'app.ts',
+			[
+				"import { createElement, useState } from 'react';",
+				'export function Page() {',
+				'\tconst [count] = useState(1);',
+				"\treturn createElement('p', null, count);",
+				'}',
+			].join('\n'),
+		);
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: { app: entrypoint },
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			root: workDir,
+			serverGraph: {
+				entryPath: entrypoint,
+				appRoot: workDir,
+				cwd: '.',
+				integrations: [{ name: 'js-views', extensions: ['.js'], compilesPageModules: false }],
+			},
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		const output = result.outputs.find((entry) => entry.path.endsWith('.js') || entry.path.endsWith('.mjs'))!;
+		const run = spawnSync(
+			process.execPath,
+			[
+				'--input-type=module',
+				'-e',
+				[
+					"import { createElement } from 'react';",
+					"import { renderToString } from 'react-dom/server';",
+					`const { Page } = await import(${JSON.stringify(path.toFileUrl(output.path).href)});`,
+					'console.log(renderToString(createElement(Page)));',
+				].join('\n'),
+			],
+			{ cwd: workDir, encoding: 'utf8' },
+		);
+		expect(run.stderr).toBe('');
+		expect(run.stdout.trim()).toBe('<p>1</p>');
+	});
+
+	test('a server graph with a .js Integration still makes a View Reference of an eco.page a package .js file declares', async () => {
+		writeAppPackageJson({ type: 'module', dependencies: { 'js-views': '1.0.0' } });
+		const packageDir = path.join(workDir, 'node_modules/js-views');
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({ name: 'js-views', version: '1.0.0', type: 'module', exports: { './post': './post.js' } }),
+		);
+		writeFileSync(path.join(packageDir, 'post.js'), 'export default eco.page({ render: () => "post" });\n');
+		const entrypoint = writeFixture('app.ts', "import post from 'js-views/post';\nexport default post;\n");
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: { app: entrypoint },
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			preserveModules: true,
+			preserveModulesRoot: workDir,
+			naming: '[name]-[hash].[ext]',
+			root: workDir,
+			writeToDisk: false,
+			serverGraph: {
+				entryPath: entrypoint,
+				appRoot: workDir,
+				cwd: '.',
+				integrations: [{ name: 'js-views', extensions: ['.js'], compilesPageModules: false }],
+			},
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		const code = result.outputs.map((output) => String(output.content)).join('\n');
+		expect(code).toContain('createViewReference("package:js-views@1.0.0/post.js"');
+	});
+
+	test('a server graph resolves each import of the entry graph once', async () => {
+		writeAppPackageJson({ type: 'module', dependencies: { 'compiled-dep': '1.0.0' } });
+		const packageDir = path.join(workDir, 'node_modules/compiled-dep');
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({ name: 'compiled-dep', version: '1.0.0', type: 'module', exports: './index.js' }),
+		);
+		writeFileSync(path.join(packageDir, 'index.js'), 'export const dep = "compiled";\n');
+		writeFixture('util.ts', 'export const util = "local";\n');
+		const entrypoint = writeFixture(
+			'app.ts',
+			"import { dep } from 'compiled-dep';\nimport { util } from './util.ts';\nexport default [dep, util];\n",
+		);
+		const resolves = new Map<string, number>();
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: { app: entrypoint },
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			preserveModules: true,
+			preserveModulesRoot: workDir,
+			naming: '[name]-[hash].[ext]',
+			root: workDir,
+			writeToDisk: false,
+			plugins: [
+				{
+					name: 'count-resolves',
+					setup(build) {
+						build.onResolve({ filter: /^(?:compiled-dep|\.\/util\.ts)$/u }, (args) => {
+							resolves.set(args.path, (resolves.get(args.path) ?? 0) + 1);
+							return undefined;
+						});
+					},
+				},
+			],
+			serverGraph: {
+				entryPath: entrypoint,
+				appRoot: workDir,
+				cwd: '.',
+				integrations: [{ name: 'jsx', extensions: ['.tsx'], compilesPageModules: false }],
+			},
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		expect(Object.fromEntries(resolves)).toEqual({ 'compiled-dep': 1, './util.ts': 1 });
+	});
+
+	test('externalPackages compiles a CSS Module a declared package exports, so the server output holds its class map', async () => {
+		writeAppPackageJson({ type: 'module', dependencies: { 'ui-kit': '1.0.0' } });
+		const packageDir = path.join(workDir, 'node_modules/ui-kit');
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({
+				name: 'ui-kit',
+				version: '1.0.0',
+				type: 'module',
+				exports: { './button.module.css': './button.module.css' },
+			}),
+		);
+		writeFileSync(path.join(packageDir, 'button.module.css'), '.kit { color: red; }\n');
+		const entrypoint = writeFixture(
+			'kit-entry.ts',
+			"import styles from 'ui-kit/button.module.css';\nexport const kit = styles.kit;\n",
+		);
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: [entrypoint],
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			root: workDir,
+			deliveredStylesheets: [path.join(packageDir, 'button.module.css')],
+			stylesheets: {
+				extensions: ['.css'],
+				compileModule: async () => ({ code: 'export default { kit: "ui-kit_kit" };' }),
+			},
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		const output = result.outputs.find((entry) => entry.path.endsWith('.js') || entry.path.endsWith('.mjs'))!;
+		const run = spawnSync(
+			process.execPath,
+			[
+				'--input-type=module',
+				'-e',
+				`const { kit } = await import(${JSON.stringify(path.toFileUrl(output.path).href)}); console.log(kit);`,
+			],
+			{ encoding: 'utf8' },
+		);
+		expect(run.stderr).toBe('');
+		expect(run.stdout.trim()).toBe('ui-kit_kit');
+	});
+
+	test('externalPackages keeps the stylesheet hook result for a side-effect import of a declared package stylesheet', async () => {
+		writeAppPackageJson({ type: 'module', dependencies: { 'ui-kit': '1.0.0' } });
+		const packageDir = path.join(workDir, 'node_modules/ui-kit');
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({
+				name: 'ui-kit',
+				version: '1.0.0',
+				type: 'module',
+				exports: { './reset.css': './reset.css' },
+			}),
+		);
+		writeFileSync(path.join(packageDir, 'reset.css'), 'body { margin: 0; }\n');
+		const entrypoint = writeFixture(
+			'reset-entry.ts',
+			"import 'ui-kit/reset.css';\nexport const ready = 'styled';\n",
+		);
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: [entrypoint],
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			root: workDir,
+			stylesheets: { extensions: ['.css'], compileModule: async () => ({ code: 'export default "";' }) },
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		const output = result.outputs.find((entry) => entry.path.endsWith('.js') || entry.path.endsWith('.mjs'))!;
+		const run = spawnSync(
+			process.execPath,
+			[
+				'--input-type=module',
+				'-e',
+				`const { ready } = await import(${JSON.stringify(path.toFileUrl(output.path).href)}); console.log(ready);`,
+			],
+			{ encoding: 'utf8' },
+		);
+		expect(run.stderr).toBe('');
+		expect(run.stdout.trim()).toBe('styled');
+	});
+
+	test('externalPackages resolves a declared package import with its import attributes', async () => {
+		writeAppPackageJson({ type: 'module', dependencies: { 'ui-kit': '1.0.0' } });
+		const packageDir = path.join(workDir, 'node_modules/ui-kit');
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({ name: 'ui-kit', version: '1.0.0', type: 'module', exports: { './notes': './notes.js' } }),
+		);
+		writeFileSync(path.join(packageDir, 'notes.js'), 'export default "compiled";\n');
+		const textModule = writeFixture('notes-text.ts', 'export default "from-attribute";\n');
+		const entrypoint = writeFixture(
+			'notes-entry.ts',
+			"import notes from 'ui-kit/notes' with { type: 'text' };\nexport { notes };\n",
+		);
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: [entrypoint],
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			importAttributes: true,
+			root: workDir,
+			plugins: [
+				{
+					name: 'text-attribute',
+					setup(build) {
+						build.onResolve({ filter: /^ui-kit\/notes$/u }, (args) =>
+							args.attributes?.type === 'text' ? { path: textModule } : undefined,
+						);
+					},
+				},
+			],
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		const code = result.outputs
+			.map((output) => String(output.content ?? readFileSync(output.path, 'utf8')))
+			.join('\n');
+		expect(code).toContain('from-attribute');
+		expect(code).not.toMatch(/ui-kit\/notes/u);
+	});
+
 	test('externalPackages keeps compiled packages that a bundled workspace package imports external as relative paths', async () => {
 		writeAppPackageJson({ type: 'module', dependencies: { 'source-lib': 'workspace:*' } });
 		const writePackage = (dir: string, files: Record<string, string>): void => {
@@ -463,6 +1067,102 @@ describe('RolldownBuildAdapter', () => {
 		expect(JSON.parse(loaded)).toEqual({ native: true });
 	});
 
+	test('a server build names a module of a linked package outside the root by its package, in files, maps and code', async () => {
+		const workspace = path.fromNative(realpathSync(workDir));
+		const appRoot = path.join(workspace, 'apps', 'site');
+		const packageDir = path.join(workspace, 'packages', 'ui');
+		mkdirSync(path.join(appRoot, 'src'), { recursive: true });
+		mkdirSync(path.join(packageDir, 'src'), { recursive: true });
+		writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+		writeFileSync(path.join(packageDir, 'src', 'card.ts'), "export const card = 'card';\n");
+		writeFileSync(path.join(appRoot, 'src', 'local.ts'), "export const local = 'local';\n");
+		const entrypoint = path.join(appRoot, 'src', 'index.ts');
+		writeFileSync(
+			entrypoint,
+			"import { card } from '../../../packages/ui/src/card.ts';\nimport { local } from './local.ts';\nexport const both = `${card}${local}`;\n",
+		);
+		const outdir = path.join(appRoot, 'dist');
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: { 'src-index': entrypoint },
+			outdir,
+			target: 'node',
+			format: 'esm',
+			preserveModules: true,
+			preserveModulesRoot: appRoot,
+			naming: '[name]-[hash].[ext]',
+			sourcemap: 'linked',
+			root: appRoot,
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		const files = readdirSync(outdir);
+		const cardFile = files.find((file) => file.endsWith('.mjs') && file.includes('card'));
+		expect(cardFile).toMatch(/^package@acme-ui@1\.0\.0-src-card-/u);
+		for (const file of files) {
+			const content = readFileSync(path.join(outdir, file), 'utf8');
+			expect(content, file).not.toContain(workspace);
+			expect(content, file).not.toMatch(/^\/\/ /mu);
+		}
+		const sources = files
+			.filter((file) => file.endsWith('.map'))
+			.flatMap(
+				(file) => (JSON.parse(readFileSync(path.join(outdir, file), 'utf8')) as { sources: string[] }).sources,
+			);
+		expect(sources).toContain('package:@acme/ui@1.0.0/src/card.ts');
+		expect(sources).toContain('../src/local.ts');
+	});
+
+	test('a stack through a server build names a root module by its file and a linked package module by its package', async () => {
+		const workspace = path.fromNative(realpathSync(workDir));
+		const appRoot = path.join(workspace, 'apps', 'site');
+		const packageDir = path.join(workspace, 'packages', 'ui');
+		mkdirSync(path.join(appRoot, 'src'), { recursive: true });
+		mkdirSync(path.join(packageDir, 'src'), { recursive: true });
+		writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+		writeFileSync(
+			path.join(packageDir, 'src', 'card.ts'),
+			"export function card(): string {\n\tthrow new Error('card failed');\n}\n",
+		);
+		const local = path.join(appRoot, 'src', 'local.ts');
+		writeFileSync(
+			local,
+			"import { card } from '../../../packages/ui/src/card.ts';\nexport function render(): string {\n\treturn card();\n}\n",
+		);
+		const entrypoint = path.join(appRoot, 'src', 'index.ts');
+		writeFileSync(entrypoint, "export { render } from './local.ts';\n");
+		const outdir = path.join(appRoot, 'dist');
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: { 'src-index': entrypoint },
+			outdir,
+			target: 'node',
+			format: 'esm',
+			preserveModules: true,
+			preserveModulesRoot: appRoot,
+			naming: '[name]-[hash].[ext]',
+			sourcemap: 'linked',
+			root: appRoot,
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		const stack = execFileSync(
+			process.execPath,
+			[
+				'--enable-source-maps',
+				'--input-type=module',
+				'-e',
+				`const m = await import(${JSON.stringify(path.toFileUrl(result.entryOutputs[entrypoint]!).href)}); try { m.render(); } catch (error) { console.log(error.stack); }`,
+			],
+			{ encoding: 'utf8' },
+		);
+		const frames = stack.replaceAll('\\', '/');
+		expect(frames).toContain('package:@acme/ui@1.0.0/src/card.ts:2');
+		expect(frames).toContain(`${local}:3`);
+	});
+
 	test('preserveModules writes every module flat in outdir, so nested modules resolve externals and serverFiles', async () => {
 		mkdirSync(path.join(workDir, 'src/pages'), { recursive: true });
 		mkdirSync(path.join(workDir, 'src/layouts'), { recursive: true });
@@ -508,6 +1208,297 @@ describe('RolldownBuildAdapter', () => {
 		expect(JSON.parse(loaded)).toEqual({ dir: realpathSync(outdir), parse: 'function' });
 	});
 
+	test('an emitted server module can call require, as a source module can through the global require', async () => {
+		const entrypoint = writeFixture('req.ts', "export const sep = require('node:path').sep;\n");
+		const outdir = path.join(workDir, 'dist');
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: { req: entrypoint },
+			outdir,
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			preserveModules: true,
+			preserveModulesRoot: workDir,
+			naming: '[name]-[hash].[ext]',
+			root: workDir,
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		const loaded = execFileSync(
+			process.execPath,
+			[
+				'--input-type=module',
+				'-e',
+				`const m = await import(${JSON.stringify(path.toFileUrl(result.entryOutputs[entrypoint]!).href)}); console.log(m.sep);`,
+			],
+			{ encoding: 'utf8' },
+		);
+		expect(loaded.trim()).toBe(process.platform === 'win32' ? '\\' : '/');
+	});
+
+	function writeCompiledPackage(name: string, packageJson: Record<string, unknown>): void {
+		const packageDir = path.join(workDir, 'node_modules', name);
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({ name, version: '1.0.0', type: 'module', main: './index.js', ...packageJson }),
+		);
+		writeFileSync(path.join(packageDir, 'index.js'), `export const name = ${JSON.stringify(name)};\n`);
+	}
+
+	function writeLinkedPackage(
+		name: string,
+		files: Record<string, string>,
+		exportsField: Record<string, string>,
+	): void {
+		const packageDir = path.join(workDir, 'packages', name.replace('/', '-'));
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({ name, type: 'module', exports: exportsField }),
+		);
+		for (const [file, source] of Object.entries(files)) writeFileSync(path.join(packageDir, file), source);
+		mkdirSync(path.join(workDir, 'node_modules/@ecopages'), { recursive: true });
+		symlinkSync(packageDir, path.join(workDir, 'node_modules', name), 'dir');
+	}
+
+	test('a server graph build keeps core and the Ecopages packages external, linked or not, and binds createApp to the graph', async () => {
+		writeAppPackageJson({
+			dependencies: {
+				'@ecopages/core': '*',
+				'@ecopages/fixtures': '*',
+				'@ecopages/esm-only': '*',
+				'core-plugin': '1.0.0',
+			},
+		});
+		writeLinkedPackage('@ecopages/esm-only', { 'path.ts': 'export const sep: string = "/";\n' }, {
+			'./path': { import: './path.ts' },
+		} as unknown as Record<string, string>);
+		writeLinkedPackage(
+			'@ecopages/core',
+			{
+				'index.ts': 'export const core: string = "core";\n',
+				'create-app.ts': 'export const createAppFromServerGraph = (graph: unknown) => graph;\n',
+			},
+			{ '.': './index.ts', './create-app': './create-app.ts' },
+		);
+		writeLinkedPackage(
+			'@ecopages/fixtures',
+			{ 'shell.tsx': 'export const shell = <div />;\n' },
+			{ './shell': './shell.tsx' },
+		);
+		writeCompiledPackage('core-plugin', { peerDependencies: { '@ecopages/core': '*' } });
+		const entrypoint = writeFixture(
+			'app.ts',
+			[
+				"import { core } from '@ecopages/core';",
+				"import { createApp } from '@ecopages/core/create-app';",
+				"import { shell } from '@ecopages/fixtures/shell';",
+				"import { name as plugin } from 'core-plugin';",
+				"import { sep } from '@ecopages/esm-only/path';",
+				'export default [core, createApp, shell, plugin, sep];',
+				'',
+			].join('\n'),
+		);
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: { app: entrypoint },
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			preserveModules: true,
+			preserveModulesRoot: workDir,
+			naming: '[name]-[hash].[ext]',
+			root: workDir,
+			writeToDisk: false,
+			serverGraph: { entryPath: entrypoint, appRoot: workDir, cwd: '.', integrations: [] },
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		const app = result.outputs.find((output) => path.basename(output.path) === 'app.mjs');
+		const binding = result.outputs.find((output) => String(output.content).includes('createAppFromServerGraph'));
+		expect(app?.content).toContain('from "@ecopages/core"');
+		expect(app?.content).toContain('from "core-plugin"');
+		expect(app?.content).toContain('from "@ecopages/esm-only/path"');
+		expect(app?.content).not.toContain('from "@ecopages/core/create-app"');
+		expect(app?.content).not.toContain('@ecopages/fixtures');
+		expect(binding?.content).toContain('from "@ecopages/core/serve"');
+		expect(binding?.content).not.toContain('from "@ecopages/core/create-app"');
+		const emitted = result.outputs.map((output) => path.basename(output.path));
+		expect(emitted.some((file) => file.includes('ecopages-fixtures-shell'))).toBe(true);
+		expect(emitted.some((file) => file.includes('ecopages-core'))).toBe(false);
+	});
+
+	test('a server graph build reports a package an app module names in a literal import.meta.resolve', async () => {
+		writeAppPackageJson({ dependencies: { 'browser-script': '1.0.0' } });
+		writeCompiledPackage('browser-script', {});
+		const entrypoint = writeFixture(
+			'app.ts',
+			"export const script: string = import.meta.resolve('browser-script/index.js');\n",
+		);
+		const imports: ServerGraphPackageImport[] = [];
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: { app: entrypoint },
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			root: workDir,
+			writeToDisk: false,
+			serverGraph: {
+				entryPath: entrypoint,
+				appRoot: workDir,
+				cwd: '.',
+				integrations: [],
+				onPackageImport: (packageImport) => imports.push(packageImport),
+			},
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		expect(imports).toContainEqual({
+			specifier: 'browser-script/index.js',
+			importer: path.fromNative(realpathSync(entrypoint)),
+			emittedAs: 'browser-script/index.js',
+		});
+	});
+
+	/**
+	 * @remarks
+	 * The app root is a temp folder with no `node_modules`, as under an isolated install: the module cannot resolve
+	 * `@standard-schema/utils`, so the build resolves it from core, and a standalone build must resolve it there too.
+	 */
+	test('a server graph build reports an undeclared core dependency from where it resolved', async () => {
+		const entrypoint = writeFixture(
+			'app.ts',
+			"import { SchemaError } from '@standard-schema/utils';\nexport { SchemaError };\n",
+		);
+		const imports: ServerGraphPackageImport[] = [];
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: { app: entrypoint },
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			root: workDir,
+			writeToDisk: false,
+			serverGraph: {
+				entryPath: entrypoint,
+				appRoot: workDir,
+				cwd: '.',
+				integrations: [],
+				onPackageImport: (packageImport) => imports.push(packageImport),
+			},
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		const plan = await planStandalonePackages({
+			roots: imports.map(({ specifier, importer }) => ({
+				specifier,
+				importer: importer ?? path.join(workDir, 'package.json'),
+			})),
+			include: [],
+			rootDir: workDir,
+			conditionSets: [defaultResolveConditions('node', [])],
+		});
+		expect(plan.roots.get('@standard-schema/utils')?.name).toBe('@standard-schema/utils');
+	});
+
+	test('a server graph build emits the View Reference of a linked package view outside the root under the output folder', async () => {
+		const workspace = path.fromNative(
+			realpathSync(mkdtempSync(path.join(tmpdir(), 'rolldown-adapter-workspace-'))),
+		);
+		try {
+			writeFileSync(path.join(workspace, 'package.json'), JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+			writeFileSync(
+				path.join(workspace, 'card.kita.tsx'),
+				'export default eco.page({ render: () => "card" });\n',
+			);
+			mkdirSync(path.join(workDir, 'node_modules/@acme'), { recursive: true });
+			symlinkSync(workspace, path.join(workDir, 'node_modules/@acme/ui'), 'dir');
+			writeAppPackageJson({ dependencies: { '@acme/ui': '*' } });
+			const entrypoint = writeFixture(
+				'app.ts',
+				"import Card from '@acme/ui/card.kita.tsx';\nexport default Card;\n",
+			);
+			const outdir = path.join(workDir, 'dist');
+
+			const result = await new RolldownBuildAdapter().build({
+				environment: 'server' as const,
+				entrypoints: { app: entrypoint },
+				outdir,
+				target: 'node',
+				format: 'esm',
+				externalPackages: true,
+				preserveModules: true,
+				preserveModulesRoot: workDir,
+				naming: '[name]-[hash].[ext]',
+				root: workDir,
+				writeToDisk: false,
+				serverGraph: {
+					entryPath: entrypoint,
+					appRoot: workDir,
+					cwd: '.',
+					integrations: [{ name: 'kitajs', extensions: ['.kita.tsx'], compilesPageModules: false }],
+				},
+			});
+
+			assertBuildSucceeded(result, 'Build failed');
+			const reference = result.outputs.find((output) =>
+				String(output.content).includes(
+					'createViewReference("package:@acme/ui@1.0.0/card.kita.tsx", "kitajs")',
+				),
+			);
+			expect(reference).toBeDefined();
+			expect(path.relative(outdir, path.fromNative(reference!.path))).toMatch(
+				/^_virtual-_ecopages_view-ref_package_@acme-ui@1\.0\.0-card\.kita-[\w-]+\.mjs$/u,
+			);
+		} finally {
+			rmSync(workspace, { recursive: true, force: true });
+		}
+	});
+
+	test('a server graph build fails on a source-path import of a linked Ecopages package, naming the import', async () => {
+		writeAppPackageJson({ dependencies: { '@ecopages/core': '*' } });
+		writeLinkedPackage(
+			'@ecopages/core',
+			{ 'index.ts': 'export const core: string = "core";\n' },
+			{ '.': './index.ts' },
+		);
+		const entrypoint = writeFixture('app.ts', "import { core } from '@ecopages/core';\nexport default core;\n");
+		const route = writeFixture(
+			'route.ts',
+			"import { core } from './packages/@ecopages-core/index.ts';\nexport default core;\n",
+		);
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: { app: entrypoint, route },
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			preserveModules: true,
+			preserveModulesRoot: workDir,
+			naming: '[name]-[hash].[ext]',
+			root: workDir,
+			writeToDisk: false,
+			serverGraph: { entryPath: entrypoint, appRoot: workDir, cwd: '.', integrations: [] },
+		});
+
+		assertBuildFailed(result);
+		expect(result.logs.map((log) => log.message).join('\n')).toMatch(
+			/route\.ts imports .*index\.ts, a module of @ecopages\/core, by its path/u,
+		);
+	});
+
 	test('shortens flattened preserved module names from deep pnpm store paths', async () => {
 		const entrypoint = writeFixture('entry.ts', 'export {};\n');
 		const outdir = path.join(workDir, 'dist');
@@ -522,7 +1513,7 @@ describe('RolldownBuildAdapter', () => {
 			naming: '[name]-[hash].[ext]',
 			root: workDir,
 		};
-		const resolved = await resolveRolldownOptions(options, workDir, outdir, new Map(), new Map());
+		const resolved = await resolveRolldownOptions(options, workDir, outdir, new Map(), createBuildModuleRecords());
 		const entryFileNames = resolved.outputOptions.entryFileNames;
 		if (typeof entryFileNames !== 'function') {
 			throw new Error('Expected preserved module naming to use a function.');
@@ -901,6 +1892,94 @@ describe('RolldownBuildAdapter', () => {
 		},
 	);
 
+	function buildCardScript(
+		deliveredStylesheets: readonly string[],
+		deliveredStylesheetsByEntry?: (entrypoint: string) => Record<string, readonly string[]>,
+	) {
+		writeAppPackageJson();
+		writeFixture('card.module.css', '.card { color: red; }\n');
+		const entrypoint = writeFixture(
+			'card.script.ts',
+			"import styles from './card.module.css';\nconsole.log(styles.card);\n",
+		);
+		return new RolldownBuildAdapter().build({
+			environment: 'browser' as const,
+			entrypoints: [entrypoint],
+			outdir: path.join(workDir, 'dist'),
+			target: 'browser',
+			format: 'esm',
+			root: workDir,
+			writeToDisk: false,
+			deliveredStylesheets,
+			deliveredStylesheetsByEntry: deliveredStylesheetsByEntry?.(entrypoint),
+			stylesheets: {
+				extensions: ['.css'],
+				compileModule: async () => ({ code: 'export default { card: "x_card" };' }),
+			},
+		});
+	}
+
+	test("a browser build fails on a script's CSS Module that only another Page delivers", async () => {
+		const card = path.join(workDir, 'card.module.css');
+		const result = await buildCardScript([card], (entrypoint) => ({ [entrypoint]: [] }));
+
+		assertBuildFailed(result);
+		expect(result.logs.map((log) => log.message).join('\n')).toContain('"./card.module.css"');
+	});
+
+	test("a browser build takes a script's CSS Module as delivered when every Page that loads the script delivers it", async () => {
+		const card = path.join(workDir, 'card.module.css');
+		const result = await buildCardScript([card], (entrypoint) => ({ [entrypoint]: [card] }));
+
+		assertBuildSucceeded(result, 'Build failed');
+	});
+
+	test("a browser build takes a script's CSS Module as delivered when the Pages it builds for deliver it", async () => {
+		const result = await buildCardScript([path.join(workDir, 'card.module.css')]);
+
+		assertBuildSucceeded(result, 'Build failed');
+	});
+
+	test('a browser build fails on a CSS Module that none of the Pages it builds for deliver, naming both files', async () => {
+		const result = await buildCardScript([path.join(workDir, 'other.module.css')]);
+
+		assertBuildFailed(result);
+		const message = result.logs.map((log) => log.message).join('\n');
+		expect(message).toContain('card.script.ts');
+		expect(message).toContain('"./card.module.css"');
+		expect(message).toContain('never reaches a Page');
+	});
+
+	test.each([true, false])(
+		"a browser build with the delivered list takes a package module's CSS Module as delivered only when listed (listed: %s)",
+		async (listed) => {
+			const entrypoint = writeKitPackage();
+			const cssFile = path.join(workDir, 'node_modules', 'ui-kit', 'button.module.css');
+
+			const result = await new RolldownBuildAdapter().build({
+				environment: 'browser' as const,
+				entrypoints: [entrypoint],
+				outdir: path.join(workDir, 'dist'),
+				target: 'browser',
+				format: 'esm',
+				root: workDir,
+				writeToDisk: false,
+				deliveredStylesheets: listed ? [cssFile] : [],
+				stylesheets: {
+					extensions: ['.css'],
+					compileModule: async () => ({ code: 'export default { kit: "x_kit" };' }),
+				},
+			});
+
+			if (listed) {
+				assertBuildSucceeded(result, 'Build failed');
+				return;
+			}
+			assertBuildFailed(result);
+			expect(result.logs.map((log) => log.message).join('\n')).toContain('ui-kit/index.js');
+		},
+	);
+
 	test("a build hands a package module's unreached CSS Module to the reporter and builds", async () => {
 		const entrypoint = writeKitPackage();
 		const reported: string[] = [];
@@ -1189,7 +2268,7 @@ describe('RolldownBuildAdapter', () => {
 
 		await buildWithCoreImports(['oxc-parser'], {
 			...staged,
-			naming: 'eco.config.mjs',
+			naming: 'worker.mjs',
 			reportPackagesOutsideRoot: true,
 		});
 		await buildWithCoreImports(['@ecopages/logger', 'oxc-parser'], {
@@ -1199,8 +2278,30 @@ describe('RolldownBuildAdapter', () => {
 		});
 
 		expect(warn.mock.calls.map((call) => String(call[0]).split(';')[0])).toEqual([
-			'dist/server/eco.config.mjs imports 1 package from outside the app folder (oxc-parser)',
+			'dist/server/worker.mjs imports 1 package from outside the app folder (oxc-parser)',
 			'dist/server/app.bundle.mjs imports 2 packages from outside the app folder (@ecopages/logger, oxc-parser)',
+		]);
+	});
+
+	test('a server build with several entries reports the whole graph in one line', async () => {
+		const warn = vi.spyOn(appLogger, 'warn').mockReturnValue(appLogger);
+		const first = writeFixture('first.ts', "export * as parser from 'oxc-parser';\n");
+		const second = writeFixture('second.ts', "export * as logger from '@ecopages/logger';\n");
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: [first, second],
+			outdir: path.join(workDir, 'dist/server'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			reportPackagesOutsideRoot: true,
+			root: workDir,
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		expect(warn.mock.calls.map((call) => String(call[0]).split(';')[0])).toEqual([
+			'The server graph in dist/server/ imports 2 packages from outside the app folder (@ecopages/logger, oxc-parser)',
 		]);
 	});
 
@@ -1495,6 +2596,63 @@ describe('RolldownBuildAdapter', () => {
 		const code = readFileSync(entryOutputPath, 'utf-8');
 		expect(code).toContain('lazy-value');
 		expect(code).not.toMatch(/import\(['"]\.\/lazy-dep/);
+	});
+
+	test('records the plugin that declared each virtual module the build holds', async () => {
+		const entry = writeFixture('entry.ts', "import { size } from 'app:images';\nexport const read = () => size;\n");
+		const images: EcoBuildPlugin = {
+			name: 'app-images',
+			setup(build) {
+				build.module('app:images', () => ({ contents: 'export const size = 1;', loader: 'ts' }));
+				build.module('app:unused', () => ({ contents: 'export {};', loader: 'ts' }));
+			},
+		};
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: [entry],
+			root: workDir,
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			plugins: [images],
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		expect(result.dependencyGraph.pluginModules).toEqual({ '\0app:images': 'app-images' });
+	});
+
+	test('records the plugin that resolved each module the build holds, an external one too', async () => {
+		const generated = path.fromNative(
+			realpathSync(writeFixture('posts.generated.ts', 'export const posts = 1;\n')),
+		);
+		const compiled = path.join(path.dirname(generated), 'posts-1.mjs');
+		const entry = writeFixture(
+			'entry.ts',
+			"import { posts } from 'app:posts';\nimport { server } from 'app:posts/server';\nimport './plain.ts';\nexport const read = () => [posts, server];\n",
+		);
+		writeFixture('plain.ts', 'export {};\n');
+		const content: EcoBuildPlugin = {
+			name: 'app-content',
+			setup(build) {
+				build.onResolve({ filter: /^app:posts$/ }, () => ({ path: generated }));
+				build.onResolve({ filter: /^app:posts\/server$/ }, () => ({ path: compiled, external: true }));
+				build.onResolve({ filter: /^app:unused$/ }, () => ({ path: generated }));
+			},
+		};
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: [entry],
+			root: workDir,
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			plugins: [content],
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		expect(result.dependencyGraph.pluginModules).toEqual({ [generated]: 'app-content', [compiled]: 'app-content' });
 	});
 
 	test('retains inlined and unused imports in the source dependency closure', async () => {

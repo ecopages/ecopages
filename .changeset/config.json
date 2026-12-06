@@ -27,5 +27,9 @@
 	"baseBranch": "next",
 	"updateInternalDependencies": "patch",
 	"ignore": [],
-	"privatePackages": false
+	"privatePackages": false,
+	"snapshot": {
+		"useCalculatedVersion": true,
+		"prereleaseTemplate": "{tag}-{datetime}-{commit-short}"
+	}
 }

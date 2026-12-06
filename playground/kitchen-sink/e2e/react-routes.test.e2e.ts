@@ -14,16 +14,11 @@ import { fireRapidLinkClicks, settleAfterRapidHops } from './rapid-navigation-se
 import { trackReactModules } from '../../../e2e/utils/react-modules';
 
 async function waitForReactPageHydration(page: Page) {
-	await page.waitForFunction(() => !!window.__ECO_PAGES__?.react?.pageRoot, null, {
-		timeout: 10000,
-	});
+	await page.locator('body[data-eco-hydrated]').waitFor({ state: 'attached', timeout: 10000 });
 }
 
 async function assertReactPageBootstrapHasNoBareCoreImports(page: Page) {
-	const bootstrapSrc = await page
-		.locator('script[data-eco-page-bootstrap="react-router"]')
-		.first()
-		.getAttribute('src');
+	const bootstrapSrc = await page.locator('script[data-eco-page-bootstrap]').first().getAttribute('src');
 	expect(bootstrapSrc).toBeTruthy();
 
 	const response = await page.request.get(bootstrapSrc!);

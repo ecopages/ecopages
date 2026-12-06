@@ -1,5 +1,5 @@
 import type { PageParams, PageQuery } from '@ecopages/core';
-import type { RouteRenderResult } from '@ecopages/core/integration';
+import type { AppRuntime, RouteRenderResult } from '@ecopages/core/integration';
 
 /** A rendered page, its resolved metadata, and what the main thread needs to cache it. */
 export type LitStaticRenderResult = Pick<RouteRenderResult, 'cacheStrategy' | 'sourceDependencyPaths' | 'metadata'> & {
@@ -12,6 +12,16 @@ export type LitStaticRenderWorkerInitMessage = {
 	runtimeOrigin: string;
 	/** Output and work directories of the build being exported; the output holds the ledger the worker restores. */
 	directories: { distDir: string; workDir: string };
+	/** The server graph the exporting app runs from, which the worker's app runs from too. */
+	serverGraph?: AppRuntime['serverGraph'];
+	/**
+	 * The package folders the build keyed (`SourceKeys.packageFolders`).
+	 *
+	 * @remarks
+	 * The worker imports the modules the build compiled and compiles none, so without them it could not resolve the
+	 * package keys those modules name.
+	 */
+	sourceKeyPackages: Record<string, string>;
 };
 
 export type LitStaticRenderWorkerRenderMessage = {

@@ -1,34 +1,37 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadNavigationGlobalScripts } from './global-scripts.ts';
 
-type Probe = { ranGlobals?: string[] };
-
-const probe = globalThis as Probe;
-
 function parse(head: string): Document {
 	return new DOMParser().parseFromString(`<html><head>${head}</head><body></body></html>`, 'text/html');
 }
 
-function moduleScript(attributes: string, body: string): string {
+/** A module script that marks the body with `name` when it runs. */
+function moduleScript(attributes: string, name: string): string {
+	const body = `document.body.insertAdjacentHTML('beforeend', '<i data-ran="${name}"></i>')`;
 	return `<script type="module" ${attributes} src="data:text/javascript,${encodeURIComponent(body)}"></script>`;
+}
+
+/** The names of the module scripts that ran, in order. */
+function ranScripts(): string[] {
+	return Array.from(document.body.querySelectorAll<HTMLElement>('[data-ran]'), (marker) => marker.dataset.ran ?? '');
 }
 
 describe('loadNavigationGlobalScripts', () => {
 	afterEach(() => {
-		delete probe.ranGlobals;
 		document.head.replaceChildren();
+		document.body.querySelectorAll('[data-ran]').forEach((marker) => marker.remove());
 	});
 
 	it('runs the global scripts of the incoming document and leaves its Component scripts for the head commit', async () => {
 		const incoming = parse(
-			`${moduleScript('data-eco-global-script data-eco-script-id="first"', '(globalThis.ranGlobals ??= []).push("first")')}
-			${moduleScript('data-eco-global-script data-eco-script-id="second"', '(globalThis.ranGlobals ??= []).push("second")')}
-			${moduleScript('data-eco-script-id="component"', '(globalThis.ranGlobals ??= []).push("component")')}`,
+			`${moduleScript('data-eco-global-script data-eco-script-id="first"', 'first')}
+			${moduleScript('data-eco-global-script data-eco-script-id="second"', 'second')}
+			${moduleScript('data-eco-script-id="component"', 'component')}`,
 		);
 
 		await expect(loadNavigationGlobalScripts(incoming)).resolves.toBe(true);
 
-		expect(probe.ranGlobals).toEqual(['first', 'second']);
+		expect(ranScripts()).toEqual(['first', 'second']);
 		expect(document.head.querySelector('script[data-eco-script-id="component"]')).toBeNull();
 	});
 
@@ -36,31 +39,21 @@ describe('loadNavigationGlobalScripts', () => {
 		const live = document.createElement('script');
 		live.setAttribute('data-eco-script-id', 'first');
 		document.head.appendChild(live);
-		const incoming = parse(
-			moduleScript(
-				'data-eco-global-script data-eco-script-id="first"',
-				'(globalThis.ranGlobals ??= []).push("again")',
-			),
-		);
+		const incoming = parse(moduleScript('data-eco-global-script data-eco-script-id="first"', 'again'));
 
 		await expect(loadNavigationGlobalScripts(incoming)).resolves.toBe(true);
 
-		expect(probe.ranGlobals).toBeUndefined();
+		expect(ranScripts()).toEqual([]);
 		expect(document.head.querySelectorAll('script[data-eco-script-id="first"]')).toHaveLength(1);
 	});
 
 	it('makes a second navigation wait for a global script that is still loading', async () => {
-		const incoming = parse(
-			moduleScript(
-				'data-eco-global-script data-eco-script-id="first"',
-				'(globalThis.ranGlobals ??= []).push("waited")',
-			),
-		);
+		const incoming = parse(moduleScript('data-eco-global-script data-eco-script-id="first"', 'waited'));
 
 		const first = loadNavigationGlobalScripts(incoming);
 		await expect(loadNavigationGlobalScripts(incoming)).resolves.toBe(true);
 
-		expect(probe.ranGlobals).toEqual(['waited']);
+		expect(ranScripts()).toEqual(['waited']);
 		await first;
 		expect(document.head.querySelectorAll('script[data-eco-script-id="first"]')).toHaveLength(1);
 	});

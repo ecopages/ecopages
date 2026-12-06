@@ -8,8 +8,8 @@
  */
 
 import path from 'node:path';
-import { fileSystem } from '@ecopages/file-system';
 import { setupAppRuntimePlugins } from '../../../../packages/core/src/build/build-adapter';
+import { emitProductionServerModules } from '../../../../packages/core/src/build/cache/pages-unified-graph-build';
 import { NodeServerAdapter } from '../../../../packages/core/src/adapters/node/server-adapter';
 import { NodeRuntimeHost } from '../../../../packages/core/src/adapters/node/runtime-host';
 import { NodeHttpRequestBridge } from '../../../../packages/core/src/adapters/node/http-request-bridge';
@@ -17,10 +17,9 @@ import { RouteRegistry } from '../../../../packages/core/src/router/server/route
 import { requireAppRuntime } from '../../../../packages/core/src/config/assembly/app-runtime';
 import { RouteRendererFactory } from '../../../../packages/core/src/route-renderer/route-renderer';
 import { StaticSiteGenerator } from '../../../../packages/core/src/static-site-generator/static-site-generator';
-import { resolveInternalExecutionDir } from '../../../../packages/core/src/utils/resolve-work-dir';
 import type { EcoPagesAppConfig } from '../../../../packages/core/src/config/internal-types';
 import type { EcoPageComponent, EcoPageFile } from '../../../../packages/core/src/types/public-types';
-import { KITCHEN_SINK_PATHS, loadKitchenSinkConfig } from './kitchen-sink-fixture';
+import { loadKitchenSinkConfig } from './kitchen-sink-fixture';
 
 /** Isolated artifact dirs under kitchen-sink; sources remain the full app tree. */
 export const STATIC_BUILD_BENCH_SCOPE = '__bench-static-build__';
@@ -44,7 +43,6 @@ let cachedGenerationStack:
 			};
 	  }
 	| undefined;
-let diskColdCounter = 0;
 
 function getBenchConfigKey(appConfig: EcoPagesAppConfig): string {
 	return `${appConfig.absolutePaths.distDir}::${appConfig.absolutePaths.workDir}`;
@@ -59,54 +57,15 @@ export async function loadStaticBuildBenchConfig(options: { fresh?: boolean } = 
 	});
 }
 
-const ROUTE_MODULE_BENCH_SCOPE = '__bench-route-modules__';
-let routeModuleBenchDirsCleared = false;
-
-/**
- * Kitchen-sink config for the route-module compile and import scenarios, in dirs no `buildStatic` writes to.
- *
- * @remarks
- * Under `NODE_ENV=production` the module loader imports from the server-module map a finished build leaves in
- * the dist dir, and compiles from source only while no map exists, as during `ecopages build`. These scenarios
- * time that compile, so their dirs are cleared once per process and never shared with a full build.
- */
-export async function loadRouteModuleBenchConfig(): Promise<EcoPagesAppConfig> {
-	const distDir = path.join('dist', ROUTE_MODULE_BENCH_SCOPE);
-	const workDir = path.join('.eco', ROUTE_MODULE_BENCH_SCOPE);
-	if (!routeModuleBenchDirsCleared) {
-		fileSystem.remove(path.join(KITCHEN_SINK_PATHS.root, distDir));
-		fileSystem.remove(path.join(KITCHEN_SINK_PATHS.root, workDir));
-		routeModuleBenchDirsCleared = true;
-	}
-	return loadKitchenSinkConfig({ distDir, workDir });
-}
-
 /** Kitchen-sink config with production `dist/` and `.eco/` paths. */
 export async function loadKitchenSinkProductionConfig(options: { fresh?: boolean } = {}): Promise<EcoPagesAppConfig> {
 	return loadKitchenSinkConfig({ fresh: options.fresh });
 }
 
-/** Drops the in-process route-module caches and the cached bench stacks so the next run compiles from source. */
-export function resetBenchBuildState(appConfig: EcoPagesAppConfig): void {
-	requireAppRuntime(appConfig).routeModuleBuildCaches.clear();
+/** Drops the cached bench stacks so the next run starts from a new adapter and generation stack. */
+export function resetBenchBuildState(): void {
 	cachedBenchAdapter = undefined;
 	cachedGenerationStack = undefined;
-	diskColdCounter = 0;
-}
-
-export function nextDiskColdOutdir(appConfig: EcoPagesAppConfig): string {
-	diskColdCounter += 1;
-	return path.join(resolveInternalExecutionDir(appConfig), `__bench-cold-${diskColdCounter}`);
-}
-
-export async function importRouteModuleDiskCold(appConfig: EcoPagesAppConfig, filePath: string): Promise<void> {
-	const loader = requireAppRuntime(appConfig).moduleLoader;
-
-	await loader.importModule({
-		filePath,
-		outdir: nextDiskColdOutdir(appConfig),
-		externalPackages: true,
-	});
 }
 
 export async function bootstrapStaticGenerationStack(appConfig: EcoPagesAppConfig): Promise<{
@@ -134,14 +93,7 @@ export async function bootstrapStaticGenerationStack(appConfig: EcoPagesAppConfi
 		buildMode: true,
 		pageModuleAdapter: {
 			loadPageModule: async (filePath) => {
-				const module = (await moduleLoader.importModule({
-					filePath,
-					outdir: path.join(resolveInternalExecutionDir(appConfig), '.server-route-modules'),
-					externalPackages: true,
-					transpileErrorMessage: (details) => `Error transpiling route module: ${details}`,
-					noOutputMessage: (targetFilePath) =>
-						`No transpiled output generated for route module: ${targetFilePath}`,
-				})) as EcoPageFile;
+				const module = await moduleLoader.importModule<EcoPageFile>(filePath);
 
 				const page = module.default as EcoPageComponent<unknown> | undefined;
 
@@ -169,6 +121,10 @@ export async function bootstrapStaticGenerationStack(appConfig: EcoPagesAppConfi
 	return stack;
 }
 
+/**
+ * Runs static generation as `ecopages build` does: the server modules are emitted first, so every Page, the dynamic
+ * Pages that list their paths included, loads from the server-modules map.
+ */
 export async function runStaticSiteGeneration(
 	appConfig: EcoPagesAppConfig,
 	options?: {
@@ -176,6 +132,7 @@ export async function runStaticSiteGeneration(
 	},
 ): Promise<void> {
 	const stack = await bootstrapStaticGenerationStack(appConfig);
+	await emitProductionServerModules({ appConfig, router: stack.router });
 
 	await stack.staticSiteGenerator.run({
 		router: stack.router,

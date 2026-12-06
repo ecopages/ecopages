@@ -131,27 +131,36 @@ function collectImportMetaEdits(
  * @remarks
  * A bundled module would otherwise see the location of its output chunk, so a
  * lookup such as Core reading `../../../package.json` or a page globbing
- * `import.meta.dirname` would search `dist/server/` or `.eco/.server-modules/`.
+ * `import.meta.dirname` would search `dist/server/` or `.eco/server-graph/`.
  * The rewrite is a path relative to the output chunk's own `import.meta`, so
  * the output keeps working after it moves together with the sources. It
  * assumes flat output file names in `runtimeDir`, which the external package
  * plugin already requires. `import.meta.resolve()` is not rewritten and
  * resolves from the output chunk.
  *
- * The filter matches the extensions this transform accepts
- * (`.ts`, `.tsx`, `.js`, `.jsx`), so bundled `.mjs`, `.cjs`, `.mts` and
- * `.cts` modules keep the `import.meta` of their output chunk.
+ * With `everyModule`, every bundled module is rewritten, whatever its script extension, as the config graph needs:
+ * the config and the files it imports run as they do from source, a local `.mjs` Markdown plugin reading files next
+ * to itself included.
+ *
+ * Without `scope`, as development needs, modules are rewritten only with the extensions `.ts`, `.tsx`, `.js` and
+ * `.jsx`, so bundled `.mjs`, `.cjs`, `.mts` and `.cts` modules keep the `import.meta` of their output chunk.
  *
  * The `cacheKey` names `runtimeDir` relative to `rootDir`, as no plugin key may hold an absolute path.
  */
-export function createPreserveImportMetaPlugin(runtimeDir: string, rootDir: string): EcoBuildPlugin {
+export function createPreserveImportMetaPlugin(
+	runtimeDir: string,
+	rootDir: string,
+	scope?: { everyModule: true },
+): EcoBuildPlugin {
 	let realRuntimeDir: string | undefined;
+	const selects = (id: string): boolean => scope?.everyModule === true || /\.[jt]sx?$/u.test(id);
+	const scopeKey = scope ? ':every;' : '';
 	return createCoreTransformPlugin({
 		name: 'preserve-import-meta-for-server-output',
-		cacheKey: toRootRelativePath(rootDir, runtimeDir),
-		filter: /\.[jt]sx?$/,
+		cacheKey: `${toRootRelativePath(rootDir, runtimeDir)}${scopeKey}`,
+		filter: /\.(?:[cm]?[jt]s|[jt]sx)$/,
 		transform(code, id) {
-			if (!code.includes('import.meta')) {
+			if (!code.includes('import.meta') || !selects(id)) {
 				return undefined;
 			}
 

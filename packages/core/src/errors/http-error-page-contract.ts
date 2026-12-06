@@ -108,7 +108,7 @@ export function classifyPageFailure(error: unknown): PageFailureClassification {
 			logAsServerError: error.status >= 500,
 		};
 	}
-	if (HttpError.isHttpError(error)) {
+	if (error instanceof HttpError) {
 		const status = isHttpErrorStatus(error.status) ? error.status : 500;
 		return {
 			status,

@@ -1,9 +1,10 @@
 import { type Server as NodeHttpServer } from 'node:http';
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
-import { setupAppRuntimeIntegrations, setupAppRuntimePlugins } from '../../build/build-adapter.ts';
+import { setupAppRuntimeIntegrations, setupAppRuntimePlugins } from '../../build/app-build-manifest-runtime.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
+import type { TrustProxy } from '../../config/user-config-types.ts';
 import type {
 	ApiHandler,
 	ErrorHandler,
@@ -13,28 +14,33 @@ import type {
 } from '../../types/contracts.ts';
 import { attachNodeHttpWebSocketUpgrades } from '../shared/ws/node-http-websocket-upgrades.ts';
 
-import { StaticSiteGenerator } from '../../static-site-generator/static-site-generator.ts';
 import { ServerRequestPipeline, type ServerRequestContext } from '../shared/runtime/server-request-pipeline.ts';
-import { ServerStaticBuilder } from '../shared/runtime/server-static-builder.ts';
+import type { ServerStaticBuilder } from '../shared/runtime/server-static-builder.ts';
 import { DEFAULT_ECOPAGES_HOSTNAME, DEFAULT_ECOPAGES_PORT } from '../../constants.ts';
 import { disposeDevResources, prepareRuntimePublicDir } from '../shared/runtime/runtime-server-lifecycle.ts';
 import { resolveServeRuntimeOrigin } from '../shared/runtime/runtime-app-bootstrap.ts';
 import { bindRuntimeServer } from '../shared/runtime/bind-runtime-server.ts';
+import { createHostPolicy, type HostPolicy } from '../shared/http/host-policy.ts';
 import type { RuntimeHost } from './runtime-host.ts';
 import { compileApiRoutes, type ApiRoutes } from '../shared/http/api-request-pipeline.ts';
 import { serveDistFile } from '../shared/http/dist-file-handler.ts';
 import { applyResponseHeaders } from '../shared/http/response-headers.ts';
 import type { AppRuntime } from '../../config/assembly/app-runtime.ts';
-import { DevSession } from './dev-session.ts';
-import { restoreProductionBrowserBuild } from '../../static-site-generator/production-page-browser-graph-prebuild.ts';
+import type { DevSession } from './dev-session.ts';
+import type { AppHost } from '../app-host.ts';
+import type { CacheStore } from '../../types/cache-types.ts';
+import { restoreProductionBrowserBuild } from '../shared/runtime/restore-production-browser-build.ts';
 import { assertProductionDistComplete } from '../../build/production-dist-complete.ts';
 import { requireProductionServerModules } from '../../build/server/server-modules-manifest.ts';
 import { isProductionRuntime } from '../../env.ts';
+import { requireBuildRuntime } from '../../utils/app-runtime.ts';
 
 export type NodeServerInstance = NodeHttpServer;
 export type NodeServeAdapterServerOptions = {
 	port?: number;
 	hostname?: string;
+	trustProxy?: TrustProxy;
+	hostPolicy?: HostPolicy;
 };
 
 export interface NodeServerAdapterParams {
@@ -55,7 +61,7 @@ export interface NodeServerAdapterParams {
 	 *
 	 * @remarks
 	 * `start` sets Processors up before routes are read, except production `ecopages start` with the unified
-	 * graph, which restores from `dist/server/` and does not call Processor `setup()`. It activates Integrations
+	 * graph, which sets no Processor up: their outputs are in `dist/`. It activates Integrations
 	 * before a network server handles requests. Request-only `app.fetch()` activates only the Integrations used by
 	 * that request. `export` empties `dist/` first and prepares the export runtime; `none` leaves runtime assets
 	 * alone for a preview that serves an earlier export.
@@ -68,6 +74,9 @@ export interface NodeServerAdapterParams {
 	requireCompleteDist?: boolean;
 	allowPortFallback?: boolean;
 	onDevelopmentRestart?: (changedFile: string) => Promise<void>;
+	/** The build and dev capabilities the CLI hands the app; a production start has none and only serves. */
+	host?: AppHost;
+	cacheStore?: CacheStore;
 }
 
 type ServerAdapterPhase = 'idle' | 'starting' | 'ready' | 'stopping' | 'stopped';
@@ -94,6 +103,12 @@ export class NodeServerAdapter {
 	private readonly appConfig: EcoPagesAppConfig;
 	private readonly runtime: AppRuntime;
 	private readonly options: { watch?: boolean };
+	private readonly hostPolicy: HostPolicy;
+	/**
+	 * The hosts `ecopages preview` answers: the same `allowedHosts` and `baseUrl` as the app server, plus the local
+	 * defaults, since a preview is a local look at an export whose `baseUrl` names the production site.
+	 */
+	private readonly previewHostPolicy: HostPolicy;
 	private serveOptions: NodeServeAdapterServerOptions;
 	private readonly requestPipeline: ServerRequestPipeline;
 	private serverInstance: NodeServerInstance | undefined;
@@ -104,8 +119,8 @@ export class NodeServerAdapter {
 	private staticRoutes: StaticRoute[];
 	private errorPageLoaders: ErrorPageLoaders;
 	private errorHandler?: ErrorHandler;
-	private staticSiteGenerator!: StaticSiteGenerator;
-	private staticBuilder!: ServerStaticBuilder;
+	private readonly host: AppHost | undefined;
+	private staticBuilder: ServerStaticBuilder | undefined;
 	private devSession: DevSession | undefined;
 	private readonly runtimeAssetSetup: 'start' | 'export' | 'none';
 	private readonly requireCompleteDist: boolean;
@@ -129,6 +144,16 @@ export class NodeServerAdapter {
 		this.appConfig = options.appConfig;
 		this.runtime = options.runtime;
 		this.options = options.options ?? {};
+		this.hostPolicy = createHostPolicy({
+			allowedHosts: this.appConfig.allowedHosts,
+			baseUrl: this.appConfig.baseUrl,
+			development: this.options.watch === true,
+		});
+		this.previewHostPolicy = createHostPolicy({
+			allowedHosts: this.appConfig.allowedHosts,
+			baseUrl: this.appConfig.baseUrl,
+			development: true,
+		});
 		this.requestReadiness = new Promise<void>((resolve, reject) => {
 			this.resolveRequestReadiness = resolve;
 			this.rejectRequestReadiness = reject;
@@ -139,8 +164,9 @@ export class NodeServerAdapter {
 			appConfig: this.appConfig,
 			runtime: this.runtime,
 			watch: this.options.watch,
+			cacheStore: options.cacheStore,
 			runInRequestBuildScope: this.options.watch
-				? (operation) => this.runtime.buildQueue.withRequestScope(operation)
+				? (operation) => requireBuildRuntime(this.appConfig).buildQueue.withRequestScope(operation)
 				: undefined,
 		});
 		this.runtimeAssetSetup = options.runtimeAssetSetup ?? 'start';
@@ -153,6 +179,7 @@ export class NodeServerAdapter {
 		this.errorPageLoaders = options.errorPageLoaders ?? {};
 		this.errorHandler = options.errorHandler;
 		this.runtimeHost = options.runtimeHost;
+		this.host = options.host;
 		this.websocketHandlers = options.websocketHandlers ?? new Map();
 	}
 
@@ -166,7 +193,7 @@ export class NodeServerAdapter {
 	 *    preview (`none`) and production start from a complete output leave it untouched.
 	 * 3. **Processors** are set up after the public dir is in place so they can
 	 *    safely reference output-relative paths. Serve-only preview skips both; production
-	 *    start from a complete output restores them from the emitted server-modules map.
+	 *    start from a complete output sets none up: their outputs are in the server graph and the asset ledger.
 	 *    An export (`build`, `preview`) empties the configured output directory first. Integrations
 	 *    activate at the runtime boundary that uses them.
 	 * 4. **Router** is initialised last because it may depend on files written by
@@ -198,8 +225,7 @@ export class NodeServerAdapter {
 	 * True for production `ecopages start`, which serves only what `ecopages build` wrote.
 	 *
 	 * @remarks
-	 * Such a start checks that `dist/` is complete, restores Processors from the emitted
-	 * server-modules map instead of calling `setup()`, restores and seals the asset ledger before any
+	 * Such a start checks that `dist/` is complete, sets no Processor up, restores and seals the asset ledger before any
 	 * Integration processes a dependency, and leaves `dist/` untouched: the build already copied the
 	 * public directory and processed every asset, and the deploy may hold no sources. Any other start
 	 * restores no ledger, so a source edited after the build is never served from stale outputs.
@@ -213,26 +239,16 @@ export class NodeServerAdapter {
 		if (this.runtimeAssetSetup === 'start' && !fromCompleteDist) {
 			prepareRuntimePublicDir(this.appConfig);
 		}
-		this.staticSiteGenerator = new StaticSiteGenerator({ appConfig: this.appConfig });
-		this.staticBuilder = new ServerStaticBuilder({
-			appConfig: this.appConfig,
-			runtime: this.runtime,
-			staticSiteGenerator: this.staticSiteGenerator,
-			serveOptions: this.serveOptions,
-			needsServerBundle: this.apiHandlers.length > 0 || this.websocketHandlers.size > 0,
-		});
 		if (this.runtimeAssetSetup === 'export') {
-			await this.staticBuilder.prepareExport();
+			await this.requireStaticBuilder().prepareExport();
 		} else if (this.runtimeAssetSetup === 'start') {
 			if (fromCompleteDist) {
 				assertProductionDistComplete(this.appConfig.rootDir, this.appConfig.distDir);
 				requireProductionServerModules(this.appConfig);
 				await restoreProductionBrowserBuild(this.appConfig, { seal: true });
+			} else {
+				await setupAppRuntimePlugins({ appConfig: this.appConfig });
 			}
-			await setupAppRuntimePlugins({
-				appConfig: this.appConfig,
-				skipProcessorSetup: fromCompleteDist,
-			});
 		}
 		await this.requestPipeline.initializeRouteHandling({
 			staticRoutes: this.staticRoutes,
@@ -241,16 +257,39 @@ export class NodeServerAdapter {
 		});
 	}
 
-	public getServerOptions(): NodeServeAdapterServerOptions {
+	/**
+	 * The static export of `ecopages build` and `ecopages preview`, from the build host.
+	 *
+	 * @throws When the app has no build host, as at a production start.
+	 */
+	private requireStaticBuilder(): ServerStaticBuilder {
+		if (this.staticBuilder) return this.staticBuilder;
+		const build = this.host?.build;
+		if (!build) {
+			throw new Error(
+				'Building or previewing an app runs through ecopages build or ecopages preview, which hand it the static export. A production start only serves.',
+			);
+		}
+		this.staticBuilder = build.createStaticBuilder({
+			appConfig: this.appConfig,
+			runtime: this.runtime,
+			serveOptions: this.serveOptions,
+			needsServerBundle: this.apiHandlers.length > 0 || this.websocketHandlers.size > 0,
+		});
+		return this.staticBuilder;
+	}
+
+	public getServerOptions(): NodeServeAdapterServerOptions & { hostPolicy: HostPolicy } {
 		return {
 			...this.serveOptions,
+			trustProxy: this.appConfig.trustProxy,
+			hostPolicy: this.hostPolicy,
 		};
 	}
 
 	public applyBoundPort(input: { port: number; runtimeOrigin: string }): void {
 		this.runtime.origin = input.runtimeOrigin;
 		this.serveOptions = { ...this.serveOptions, port: input.port };
-		this.staticBuilder?.setRuntimeBinding(input);
 	}
 
 	public async listStaticGenerationRoutes(input: { runtimeOrigin: string }) {
@@ -266,8 +305,8 @@ export class NodeServerAdapter {
 
 		const baseUrl = resolveServeRuntimeOrigin(this.serveOptions);
 		const { router, routeRendererFactory, importServerModule } = this.requestPipeline.getStaticBuildContext();
-		await this.staticBuilder.build(
-			{ baseUrl, force: options?.force, keepGoing: options?.keepGoing },
+		await this.requireStaticBuilder().build(
+			{ baseUrl, force: options?.force, keepGoing: options?.keepGoing, preview: options?.preview },
 			{
 				router,
 				routeRendererFactory,
@@ -276,6 +315,7 @@ export class NodeServerAdapter {
 				errorPageLoaders: this.errorPageLoaders,
 			},
 		);
+		await this.requestPipeline.exportStaticEndpoints(baseUrl);
 
 		if (!options?.preview) {
 			return undefined;
@@ -311,6 +351,8 @@ export class NodeServerAdapter {
 				serveOptions: {
 					hostname: String(this.serveOptions.hostname || DEFAULT_ECOPAGES_HOSTNAME),
 					port: Number(this.serveOptions.port ?? DEFAULT_ECOPAGES_PORT),
+					hostPolicy: this.previewHostPolicy,
+					trustProxy: this.appConfig.trustProxy,
 					handleRequest: async (request) =>
 						applyResponseHeaders(
 							await serveDistFile(request, {
@@ -324,6 +366,7 @@ export class NodeServerAdapter {
 				},
 				allowPortFallback: this.allowPortFallback,
 				usePortManager: true,
+				prompt: this.host?.promptForPort,
 			});
 			this.previewServer = binding.server;
 			if (this.phase === 'stopping' || this.phase === 'stopped') {
@@ -425,7 +468,8 @@ export class NodeServerAdapter {
 	 * Handles an HTTP request after watch-mode startup has completed.
 	 *
 	 * @remarks
-	 * The Node transport uses this entry point so the first network request waits for Integration warmup.
+	 * The Node transport uses this entry point so the first network request waits for Integration warmup. A request
+	 * answered once the dev server graph is restarting gets its 503, however long it waited.
 	 */
 	public async handleServerRequest(request: Request): Promise<Response> {
 		return await this.handleRequestInternal(request, true);
@@ -444,6 +488,8 @@ export class NodeServerAdapter {
 			if (waitForReadiness) {
 				await this.requestReadiness;
 			}
+			const restarting = this.runtime.devServerGraph?.restartResponse();
+			if (restarting) return applyResponseHeaders(restarting, request, this.appConfig.headers);
 			return applyResponseHeaders(
 				await this.requestPipeline.handleSharedRequest(request, context),
 				request,
@@ -479,10 +525,13 @@ export class NodeServerAdapter {
 
 		try {
 			if (this.options?.watch) {
-				this.devSession = new DevSession({
+				const dev = this.host?.dev;
+				if (!dev) throw new Error('Watch mode runs through ecopages dev, which hands the app its dev session.');
+				this.devSession = dev.createSession({
 					appConfig: this.appConfig,
 					runtime: this.runtime,
 					server,
+					hostPolicy: this.hostPolicy,
 					requestPipeline: this.requestPipeline,
 					errorHandler: this.errorHandler,
 					websocketHandlers: this.websocketHandlers,
@@ -509,6 +558,8 @@ export class NodeServerAdapter {
 				}
 				attachNodeHttpWebSocketUpgrades(server, {
 					runtimeOrigin: this.runtime.origin,
+					trustProxy: this.appConfig.trustProxy,
+					hostPolicy: this.hostPolicy,
 					websocketHandlers: this.websocketHandlers,
 				});
 			}
@@ -522,7 +573,7 @@ export class NodeServerAdapter {
 			apiHandlers: this.apiHandlers.length,
 			staticRoutes: this.staticRoutes.length,
 			hasErrorHandler: !!this.errorHandler,
-			hmrEnabled: this.devSession !== undefined && this.runtime.hmr?.isEnabled() === true,
+			hmrEnabled: this.devSession !== undefined && this.runtime.build?.hmr?.isEnabled() === true,
 		});
 	}
 }

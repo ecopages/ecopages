@@ -2,8 +2,8 @@
  * Page module loading and configuration resolution service for React integration.
  *
  * Handles component identity resolution and module hydration analysis.
- * MDX page modules load through the core {@link PageModuleImportService} path
- * using the React plugin's server build contributions.
+ * MDX page modules load through the core app module loader, from the server graph
+ * the React plugin's server build contributions apply to.
  *
  * @module
  */
@@ -13,11 +13,8 @@ import {
 	getComponentIdentity,
 	getComponentOwner,
 	type EcoComponentConfig,
-	type EcoPageFile,
 } from '@ecopages/core';
-import { contentHash } from '@ecopages/core/build';
-import { someInConfigTree } from '../client-graph/component-config-traversal.ts';
-import { collectPageDeclaredModulesFromModule } from '../client-graph/declared-modules.ts';
+import { contentHash } from '@ecopages/core/integration';
 
 /**
  * Configuration for the PageModuleService.
@@ -68,27 +65,7 @@ export class PageModuleService {
 		);
 	}
 
-	hasModulesInConfig(config: EcoComponentConfig | undefined): boolean {
-		return someInConfigTree(
-			config,
-			(node) => node.dependencies?.modules?.some((entry) => entry.trim().length > 0) ?? false,
-		);
-	}
-
-	shouldHydratePage(
-		pageModule: EcoPageFile<{ config?: EcoComponentConfig }> & { config?: EcoComponentConfig },
-	): boolean {
-		if (this.config.hasRouterAdapter) {
-			return true;
-		}
-
-		const pageConfig = pageModule.default?.config;
-		return this.hasModulesInConfig(pageConfig) || this.hasModulesInConfig(pageModule.config);
-	}
-
-	collectPageDeclaredModules(
-		pageModule: EcoPageFile<{ config?: EcoComponentConfig }> & { config?: EcoComponentConfig },
-	): string[] {
-		return collectPageDeclaredModulesFromModule(pageModule);
+	shouldHydratePage(): boolean {
+		return this.config.hasRouterAdapter;
 	}
 }

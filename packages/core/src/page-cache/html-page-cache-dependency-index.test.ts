@@ -1,7 +1,10 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
 import { collectHtmlCacheSourceDependencyPaths } from './html-page-cache-dependency-index.ts';
 import { BuildInputDependencyIndex } from '../build/cache/build-input-dependency-index.ts';
+import { SourceKeys } from '../utils/source-key.ts';
 
 describe('HTML cache source paths', () => {
 	test('the shared index resolves HTML cache keys for registered source paths', () => {
@@ -20,7 +23,8 @@ describe('HTML cache source paths', () => {
 			routeFile: '/app/pages/docs/[...slug].tsx',
 			graphDependencyPaths: new Set(['/app/content/docs/intro.mdx']),
 			routeModulePaths: ['/app/src/lib/posts.ts'],
-			processedAssets: [{ sourceFilepath: '/app/src/components/Button.tsx' }],
+			processedAssets: [{ sourceKey: 'src/components/Button.tsx' }],
+			keys: new SourceKeys(path.resolve('/app')),
 		});
 
 		expect(paths).toEqual(
@@ -32,5 +36,29 @@ describe('HTML cache source paths', () => {
 			]),
 		);
 		expect(paths).toHaveLength(4);
+	});
+
+	test('names a package file a browser bundle found, so an edit to it evicts the page', () => {
+		const workspace = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-html-cache-package-'))));
+		onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
+		const rootDir = path.join(workspace, 'apps', 'site');
+		const helper = path.join(workspace, 'packages', 'kit', 'src', 'helper.ts');
+		mkdirSync(path.dirname(helper), { recursive: true });
+		mkdirSync(rootDir, { recursive: true });
+		writeFileSync(
+			path.join(workspace, 'packages', 'kit', 'package.json'),
+			JSON.stringify({ name: 'kit', version: '1.0.0' }),
+		);
+		writeFileSync(helper, '');
+		const keys = new SourceKeys(rootDir);
+		const bundled = keys.find(helper)!;
+
+		const paths = collectHtmlCacheSourceDependencyPaths({
+			routeFile: path.join(rootDir, 'src/pages/index.tsx'),
+			processedAssets: [{ sourceKey: 'src/script.ts', bundledSourceKeys: [bundled] }],
+			keys,
+		});
+
+		expect(paths).toContain(helper);
 	});
 });

@@ -18,26 +18,28 @@ import type {
 	ErrorPageTemplateProps,
 	EcopagesRouteInfo,
 	EcopagesWebSocketHandler,
+	WebSocketDefinition,
+	WebSocketPathParams,
 } from '../../types/contracts.ts';
 import { ERROR_PAGE_KIND_BY_STATUS, type HttpErrorPageStatus } from '../../errors/http-error-page-contract.ts';
 import {
 	formatRuntimeServerStartedMessage,
 	type EcopagesRuntimeLabel,
 	resolveProcessRuntimeLabel,
-} from '../../dev/runtime-server-started-message.ts';
+} from './runtime-server-started-message.ts';
 import type { ReturnParseCliArgs } from '../../utils/parse-cli-args.ts';
 import { startupTrace } from '../../diagnostics/startup-trace.ts';
-import { ECOPAGES_DEV_RESTART_EXIT_CODE, ECOPAGES_DEV_RESTART_REASON_ENV } from '../../dev/development-restart.ts';
-import { getEcopagesEnv } from '../../env.ts';
 import { resolveRuntimeBinding } from '../shared/runtime/runtime-app-bootstrap.ts';
 import { bindRuntimeServer } from '../shared/runtime/bind-runtime-server.ts';
 import { NodeHttpRequestBridge } from './http-request-bridge.ts';
-import { NodeRuntimeHost, type RuntimeHost } from './runtime-host.ts';
+import { NodeRuntimeHost, type NodeRuntimeStopOptions, type RuntimeHost } from './runtime-host.ts';
 import { NodeServerAdapter, type NodeServerAdapterParams, type NodeServerInstance } from './server-adapter.ts';
 import { resolveAppStartRoutes } from '../../utils/ecopages-route-info.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { resolveStaticView, type StaticViewInput } from '../../build/server/resolve-static-view.ts';
 import { invariant } from '../../utils/invariant.ts';
+import type { AppHost, DevHost } from '../app-host.ts';
+import type { CacheStore } from '../../types/cache-types.ts';
 
 export interface AppStartInfo {
 	origin: string;
@@ -59,6 +61,10 @@ export type EcopagesAppRuntimeOptions = {
 	serverOptions?: Record<string, unknown>;
 	cliArgs: ReturnParseCliArgs;
 	serverBundleDir?: string;
+	/** The build and dev capabilities the CLI hands the app ({@link AppHost}); a production start has none. */
+	host?: AppHost;
+	/** The page cache's store; without one the app keeps pages in memory. */
+	cacheStore?: CacheStore;
 };
 
 /**
@@ -88,6 +94,8 @@ type AppLifecycle =
 	| { phase: 'ready'; session: AppSession }
 	| { phase: 'stopping'; stopped: Promise<void> };
 
+const DEV_RESTART_RESPONSE_DRAIN_MS = 1000;
+
 function formatRestartStopFailure(error: unknown): string {
 	if (error instanceof Error) {
 		const nested = error instanceof AggregateError ? error.errors : [];
@@ -115,6 +123,8 @@ export class EcopagesApp implements AsyncDisposable {
 	private readonly serverOptions: Record<string, unknown>;
 	private readonly cliArgs: ReturnParseCliArgs;
 	private readonly requireCompleteDist: boolean;
+	private readonly host: AppHost | undefined;
+	private readonly cacheStore: CacheStore | undefined;
 	private readonly apiHandlers: ApiHandler<string, Request, unknown>[] = [];
 	private readonly staticRoutes: StaticRoute[] = [];
 	private errorPageLoaders: ErrorPageLoaders = {};
@@ -146,6 +156,8 @@ export class EcopagesApp implements AsyncDisposable {
 		this.appConfig = options.appConfig;
 		this.serverOptions = options.serverOptions || {};
 		this.cliArgs = options.cliArgs;
+		this.host = options.host;
+		this.cacheStore = options.cacheStore;
 		this.requireCompleteDist = this.cliArgs.start && options.serverBundleDir !== undefined;
 		this.runtimeHost = dependencies.runtimeHost;
 		this.createServerAdapter =
@@ -155,8 +167,7 @@ export class EcopagesApp implements AsyncDisposable {
 	}
 
 	private method(method: ApiHandler['method']): RouteMethod<this, Request, unknown> {
-		return (path, handler, options) =>
-			this.addRouteHandler(path, method, handler, options?.middleware, options?.schema);
+		return (path, handler, options) => this.addRouteHandler(path, method, handler, options);
 	}
 
 	readonly get: RouteMethod<this, Request, unknown> = this.method('GET');
@@ -189,7 +200,7 @@ export class EcopagesApp implements AsyncDisposable {
 			handler.path !== '',
 			`The ${handler.method} handler has no path. Export it from an endpoint file (\`*.api.ts\`, \`.api.tsx\`, \`.api.js\` or \`.api.jsx\`) under the pages directory, or give it a \`path\` to register it with app.add().`,
 		);
-		return this.addRouteHandler(handler.path, handler.method, handler.handler, handler.middleware, handler.schema);
+		return this.addRouteHandler(handler.path, handler.method, handler.handler, handler);
 	}
 
 	/**
@@ -201,8 +212,7 @@ export class EcopagesApp implements AsyncDisposable {
 		path: string,
 		method: ApiHandler['method'],
 		handler: (context: never) => Promise<Response> | Response,
-		middleware?: MiddlewareList,
-		schema?: ApiHandler['schema'],
+		options?: Pick<ApiHandler, 'middleware' | 'schema' | 'onInvalid' | 'crossSite'>,
 	): this {
 		invariant(
 			typeof path === 'string',
@@ -218,8 +228,10 @@ export class EcopagesApp implements AsyncDisposable {
 			path,
 			method,
 			handler: handler as ApiHandler<string, Request, unknown>['handler'],
-			middleware,
-			schema,
+			middleware: options?.middleware,
+			schema: options?.schema,
+			onInvalid: options?.onInvalid,
+			crossSite: options?.crossSite,
 		});
 		return this;
 	}
@@ -251,13 +263,12 @@ export class EcopagesApp implements AsyncDisposable {
 			(path, handler, routeOptions) => {
 				const combinedMiddleware = [...groupMiddleware, ...(routeOptions?.middleware ?? [])];
 				const fullPath = path === '/' ? normalizedPrefix : `${normalizedPrefix}${path}`;
-				this.addRouteHandler(
-					fullPath,
-					method,
-					handler,
-					combinedMiddleware.length > 0 ? combinedMiddleware : undefined,
-					routeOptions?.schema,
-				);
+				this.addRouteHandler(fullPath, method, handler, {
+					middleware: combinedMiddleware.length > 0 ? combinedMiddleware : undefined,
+					schema: routeOptions?.schema,
+					onInvalid: routeOptions?.onInvalid,
+					crossSite: routeOptions?.crossSite,
+				});
 				return builder;
 			};
 
@@ -288,13 +299,12 @@ export class EcopagesApp implements AsyncDisposable {
 			const normalizedPath = route.path.startsWith('/') ? route.path : `/${route.path}`;
 			const fullPath = route.path === '/' ? normalizedPrefix : `${normalizedPrefix}${normalizedPath}`;
 			const combinedMiddleware = [...groupMiddleware, ...(route.middleware ?? [])];
-			this.addRouteHandler(
-				fullPath,
-				route.method,
-				route.handler,
-				combinedMiddleware.length > 0 ? combinedMiddleware : undefined,
-				route.schema,
-			);
+			this.addRouteHandler(fullPath, route.method, route.handler, {
+				middleware: combinedMiddleware.length > 0 ? combinedMiddleware : undefined,
+				schema: route.schema,
+				onInvalid: route.onInvalid,
+				crossSite: route.crossSite,
+			});
 		}
 
 		return this;
@@ -365,14 +375,14 @@ export class EcopagesApp implements AsyncDisposable {
 	}
 
 	/**
-	 * Register a WebSocket handler for the given path pattern.
+	 * Register a WebSocket handler for the given path pattern, or a route built with `defineWebSocket()`.
 	 *
 	 * The runtime adapter handles the HTTP→WebSocket upgrade for this path
-	 * and routes lifecycle events to `handler`.
+	 * and routes lifecycle events to the handler.
 	 *
-	 * Supports dynamic segments via `:param` syntax. The handler receives
-	 * typed `params` and `search` fields (a query key repeated in the URL is an array in `search`), and a typed `context` produced by
-	 * the optional `context()` factory.
+	 * Supports dynamic segments via `:param` syntax. `params` is typed from the pattern's `:name`
+	 * segments, `search` holds the query (a key repeated in the URL is an array), and `socket.context`
+	 * is typed from what the optional `context()` factory returns.
 	 *
 	 * One pattern registration matches infinite path variations. For example,
 	 * `app.websocket('/ws/chat/:roomId', handler)` matches `/ws/chat/abc`,
@@ -382,7 +392,7 @@ export class EcopagesApp implements AsyncDisposable {
 	 *
 	 * @example
 	 * ```typescript
-	 * app.websocket<ChatContext, { roomId: string }>('/ws/chat/:roomId', {
+	 * app.websocket('/ws/chat/:roomId', {
 	 *   async context({ params, search }) {
 	 *     const username = Array.isArray(search.username) ? search.username[0] : search.username;
 	 *     return { username: username ?? 'anonymous', roomId: params.roomId };
@@ -390,18 +400,21 @@ export class EcopagesApp implements AsyncDisposable {
 	 *   onConnect(socket) {
 	 *     socket.send(`Welcome to room ${socket.context.roomId}`);
 	 *   },
-	 *   onMessage(socket, message) {
-	 *     if (message.kind === 'text') {
-	 *       socket.send(message.text);
-	 *     }
-	 *   },
 	 * });
 	 * ```
 	 */
-	websocket<TContext = unknown, TParams extends Record<string, string> = Record<string, string>>(
-		path: string,
-		handler: EcopagesWebSocketHandler<TContext, TParams>,
+	websocket<const TPath extends string, TContext = undefined>(
+		path: TPath,
+		handler: EcopagesWebSocketHandler<TContext, WebSocketPathParams<TPath>>,
+	): this;
+	websocket<const TPath extends string, TContext = undefined>(definition: WebSocketDefinition<TPath, TContext>): this;
+	websocket(
+		pathOrDefinition: string | WebSocketDefinition<string, unknown>,
+		inlineHandler?: EcopagesWebSocketHandler<unknown, Record<string, string>>,
 	): this {
+		const path = typeof pathOrDefinition === 'string' ? pathOrDefinition : pathOrDefinition?.path;
+		const handler = typeof pathOrDefinition === 'string' ? inlineHandler : pathOrDefinition;
+
 		invariant(
 			typeof path === 'string' && path.startsWith('/'),
 			`app.websocket(): path must be a string starting with "/", got "${path}".`,
@@ -428,10 +441,8 @@ export class EcopagesApp implements AsyncDisposable {
 			}
 		}
 
-		this.websocketHandlers.set(
-			path,
-			handler as unknown as EcopagesWebSocketHandler<unknown, Record<string, string>>,
-		);
+		invariant(handler !== undefined, `app.websocket(): no handler given for "${path}".`);
+		this.websocketHandlers.set(path, handler);
 		return this;
 	}
 
@@ -473,6 +484,15 @@ export class EcopagesApp implements AsyncDisposable {
 		});
 		const runtime = requireAppRuntime(this.appConfig);
 		runtime.origin = binding.runtimeOrigin;
+		const graph = runtime.devServerGraph;
+		if (graph) {
+			const dev = this.host?.dev;
+			invariant(
+				dev !== undefined,
+				'The dev server graph runs under ecopages dev, which hands the app its dev host.',
+			);
+			graph.setRestartHandler((reason) => void this.restartDevelopmentServer(dev, reason));
+		}
 
 		const serverAdapter = await this.createServerAdapter({
 			runtime,
@@ -488,7 +508,9 @@ export class EcopagesApp implements AsyncDisposable {
 			runtimeAssetSetup: this.resolveRuntimeAssetSetup(),
 			requireCompleteDist: this.requireCompleteDist,
 			allowPortFallback: binding.allowPortFallback,
-			onDevelopmentRestart: this.createDevelopmentRestartHandler(),
+			host: this.host,
+			cacheStore: this.cacheStore,
+			onDevelopmentRestart: graph && (async (changedFile) => graph.requestRestart(`${changedFile} changed`)),
 		});
 		try {
 			await serverAdapter.initialize();
@@ -609,6 +631,7 @@ export class EcopagesApp implements AsyncDisposable {
 			},
 			allowPortFallback: session.allowPortFallback,
 			usePortManager: this.cliArgs.dev,
+			prompt: this.host?.promptForPort,
 		});
 		session.server = bindingResult.server;
 		if (!this.isActive(session)) return;
@@ -651,11 +674,8 @@ export class EcopagesApp implements AsyncDisposable {
 
 		startupTrace.markServerListening();
 
-		const restartReason = getEcopagesEnv(ECOPAGES_DEV_RESTART_REASON_ENV);
-		if (restartReason) {
-			appLogger.info(`Development server restarted (${restartReason}).`);
-			delete process.env[ECOPAGES_DEV_RESTART_REASON_ENV];
-		}
+		const restartReason = this.host?.dev?.takeRestartReason();
+		if (restartReason) appLogger.info(`Development server restarted (${restartReason}).`);
 
 		if (!this.onAppStartCallback) {
 			this.logServerStarted(normalizedOrigin);
@@ -704,20 +724,24 @@ export class EcopagesApp implements AsyncDisposable {
 	 * releases whatever that step created.
 	 */
 	public stop(force = true): Promise<void> {
+		return this.stopSession({ force });
+	}
+
+	private stopSession(options: NodeRuntimeStopOptions): Promise<void> {
 		this.stopCount += 1;
 		const current = this.lifecycle;
 		if (current.phase === 'idle' || current.phase === 'stopped') return Promise.resolve();
 		if (current.phase === 'stopping') return current.stopped;
 		if (current.phase !== 'ready' && current.phase !== 'starting') return Promise.resolve();
 
-		const stopped = Promise.resolve().then(() => this.disposeSession(current, force));
+		const stopped = Promise.resolve().then(() => this.disposeSession(current, options));
 		this.lifecycle = { phase: 'stopping', stopped };
 		return stopped;
 	}
 
 	private async disposeSession(
 		current: Extract<AppLifecycle, { phase: 'ready' | 'starting' }>,
-		force: boolean,
+		options: NodeRuntimeStopOptions,
 	): Promise<void> {
 		const session =
 			current.phase === 'starting' ? await current.ready.catch(() => current.session) : current.session;
@@ -727,7 +751,7 @@ export class EcopagesApp implements AsyncDisposable {
 			const activeServer = session.server;
 			session.server = undefined;
 			try {
-				await this.runtimeHost.stop(activeServer, { force });
+				await this.runtimeHost.stop(activeServer, options);
 			} catch (error) {
 				errors.push(error);
 			}
@@ -753,25 +777,37 @@ export class EcopagesApp implements AsyncDisposable {
 	 * Handles a standard Web request without requiring a bound network server.
 	 * This is the primary interoperability surface for embedding Ecopages inside
 	 * other runtimes and frameworks.
+	 *
+	 * @remarks
+	 * Once its dev server graph is restarting, the app answers 503 and starts no session: it stopped, or is stopping,
+	 * for the restart, and the CLI supervisor relaunches the dev child.
 	 */
 	public async fetch(request: Request): Promise<Response> {
+		const graph = requireAppRuntime(this.appConfig).devServerGraph;
+		const restarting = graph?.restartResponse();
+		if (restarting) return restarting;
 		const session = await this.getReadySession();
+		const restartedWhileWaiting = graph?.restartResponse();
+		if (restartedWhileWaiting) return restartedWhileWaiting;
 		invariant(session !== undefined, 'The app was stopped before it could handle the request.');
 		return session.adapter.handleRequest(request);
 	}
 
-	private createDevelopmentRestartHandler(): (changedFile: string) => Promise<void> {
-		return async (changedFile: string) => {
-			appLogger.info(`Restarting the development server (${changedFile} changed)...`);
-			try {
-				await this.stop();
-			} catch (error) {
-				appLogger.error(
-					`Failed to stop the development server before restart: ${formatRestartStopFailure(error)}`,
-				);
-			}
-			process.exit(ECOPAGES_DEV_RESTART_EXIT_CODE);
-		};
+	/**
+	 * Stops the app and exits with the code the CLI supervisor relaunches the dev child for.
+	 *
+	 * @remarks
+	 * It runs as the graph's restart handler only. The Project Watcher asks the graph for the restart, as an import of a
+	 * stale module of `app.ts`'s graph does, so a change both report, or one save reported twice, restarts once.
+	 */
+	private async restartDevelopmentServer(dev: DevHost, reason: string): Promise<void> {
+		appLogger.info(`Restarting the development server (${reason})...`);
+		try {
+			await this.stopSession({ drainResponsesForMs: DEV_RESTART_RESPONSE_DRAIN_MS });
+		} catch (error) {
+			appLogger.error(`Failed to stop the development server before restart: ${formatRestartStopFailure(error)}`);
+		}
+		dev.exitForRestart();
 	}
 }
 

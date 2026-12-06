@@ -5,6 +5,9 @@ section: rendering
 order: 13
 sources:
   - packages/core/src/plugins/integration-plugin.ts
+  - packages/core/src/plugins/define-integration.ts
+  - packages/core/src/integration.ts
+  - packages/core/src/integration/build.ts
   - packages/core/src/plugins/find-integration-for-file.ts
   - packages/core/src/plugins/processor.ts
   - packages/core/src/plugins/server-dom.ts
@@ -24,20 +27,21 @@ sources:
 
 Integrations turn Page files into HTML. One Page can mix Components owned by different Integrations, so the contract also decides who renders a Component whose owner differs from its parent. Such a boundary is also where an [Island](/dev/islands-hydration) starts. [Plugin pipeline](/dev/plugin-pipeline) covers the build plugins an Integration contributes; [Processors](#processors) covers the other plugin contract.
 
-An Integration subclasses `IntegrationPlugin` ([`integration-plugin.ts`](https://github.com/ecopages/ecopages/blob/next/packages/core/src/plugins/integration-plugin.ts)). It declares data, and core decides when each hook runs.
+An Integration has two halves, in two package entries. The serve half, a `ServeIntegration` that the `./serve` entry's `createServeIntegration(options)` returns through `defineServeIntegration()`, holds what rendering needs: name, extensions, the renderer factory, global assets, `serverDom`, `ssrScriptPreload`, `acceptsParams`, `bundlesPageDependencies`, and optional `setup()` / `teardown()`. It imports only `@ecopages/core/integration`, the renderer contract. The build half subclasses `IntegrationPlugin` ([`integration-plugin.ts`](https://github.com/ecopages/ecopages/blob/next/packages/core/src/plugins/integration-plugin.ts)) from `@ecopages/core/integration/build`. Its config is `serve: { module, options }`, the serve module and its JSON options, plus the `serveIntegration` those options create; it copies the serve half's fields, builds the renderer through it, and calls the serve half's `setup()` last in its own and its `teardown()` in its own. `defineIntegration({ module, createServeIntegration, jsxImportSource })` builds that subclass for an Integration with no build behavior. Build-side state a serve renderer needs in dev and build, such as Lit's render session, React's HMR page metadata cache, or Ecopages JSX's HMR ownership recorder, goes in through an optional second argument to `createServeIntegration`, which a production start leaves out. The `./serve` entries are serve-closure roots ([Overview](/dev#core-source-layers)). Core's [HTML Pages](/dev/html-pages) Integration has the same split. It declares data, and core decides when each hook runs.
 
 | Member | Role |
 | --- | --- |
-| `name`, `extensions` | The file types it owns. `findIntegrationForFile` picks the Integration with the longest matching extension, so `.kita.tsx` beats `.tsx`. |
-| `renderer` | The `IntegrationRenderer` class; `getRenderer()` caches one instance per runtime, shared by route renders, explicit views and Foreign Child handoffs. |
+| `name`, `extensions` | The file types it owns, from the serve half. `findIntegrationForFile` picks the Integration with the longest matching extension, so `.kita.tsx` beats `.tsx`. |
+| `createRenderer(base)` | Calls the serve half's `renderer(base)`; `getRenderer()` caches one instance per runtime, shared by route renders, explicit views and Foreign Child handoffs. |
 | `jsxImportSource` | The JSX runtime its files compile with; the identity transform prepends it as a pragma. |
 | `integrationDependencies` | Global assets added to every Page the Integration takes part in, before Component assets and in config order whichever Integration owns the Page. |
 | `plugins(app)` | Build plugins, read once during config finalization. See [Plugin pipeline](/dev/plugin-pipeline#contributing-plugins). |
+| `bundleProfiles(profile)` | The build plugins of a bundle profile its scripts name in `bundleOptions.profile`; only the build calls it. The default knows no profile. See [Asset processing](/dev/asset-processing#bundle-profiles). |
 | `setup()` / `hmr()` / `teardown()` | Runtime activation, development behavior, and release. `setup()` does not resolve `integrationDependencies`. When activation resolves them is fixed on the app runtime when it is created (`AppRuntime.globalScriptResolution`), so no caller chooses it. On an `'activation'` runtime (dev, `ecopages start`, request-only `app.fetch()`), activation (`ensureIntegrationRuntimeReady()`) calls `refreshResolvedIntegrationDependencies()` right after a successful `setup()`, including a later retry of a failed warmup. A `'browser-build'` runtime (a production export, or the Lit worker) never resolves at activation; it resolves once its browser build is known: after the app-wide browser build, or after the worker's ledger restore. The resolved list is one array updated in place, so a renderer that holds it sees each resolution; each `setup()` empties it, so a setup after a teardown shows nothing until the next resolution. A subclass updates it in place or calls `refreshResolvedIntegrationDependencies()`, and a third-party Integration must not read it inside `setup()`. |
 | `staticExport()` | Export-wide work before the first page renders, returning a release. |
 | `serverDom`, `acceptsParams`, `bundlesPageDependencies` | Server DOM installer, whether Pages take Params, and whether core may bundle Page assets. |
 | `ssrScriptPreload` | Which `ssr: true` scripts its custom-element preloader evaluates: `'own'` or `'own-and-foreign'`. The preloader comes from this declaration: a renderer that builds one without it throws. See [Route rendering](/dev/route-rendering#custom-element-ssr-scripts). |
-| `compilePageModule()` with `serializeCompiledPageModule()` / `reviveCompiledPageModule()` | For files that are not JavaScript modules: compile in process, and record the result for production. [HTML Pages](/dev/html-pages) use it. |
+| `compilePageModule()` with `serializeCompiledPageModule()`, and the serve half's `reviveCompiledPageModule()` | For files that are not JavaScript modules: compile in process, record the result for production, and restore it at start from the serve half alone. [HTML Pages](/dev/html-pages) use it. |
 
 Core owns the order of these hooks; the public sequence is in [Plugin lifecycle](/docs/core/plugin-lifecycle). Two rules are not visible there:
 
@@ -119,10 +123,10 @@ A Processor subclasses `Processor` ([`processor.ts`](https://github.com/ecopages
 | `setup()` | Generates files, loads configuration, warms caches. |
 | `transformStylesheet(css, file)` | Called for each stylesheet matching the app's one `stylesheet` capability; returns `{ css, dependencies }`. See [Plugin pipeline](/dev/plugin-pipeline#stylesheet-processors). |
 | `invalidateStylesheets(files)` | Names the stylesheets a change to other files makes stale in development. |
-| `listProductionServerModuleEntries()` / `restoreProductionRuntime()` | Server modules for `server-modules.json`, and the restore that production `ecopages start` calls instead of `setup()`. |
+| `listProductionServerModuleEntries()` / `restoreBuildOutputs()` | Server modules for `server-modules.json`, and the restore a build worker (the Lit static-render worker) calls instead of `setup()`. |
 
 Watch extensions only select which changes `onChanges` receives; ownership comes from `capabilities` alone, and it decides whether development invalidation skips server modules and HMR for an asset.
 
-Server artifacts have no invalidation hook (`invalidateStylesheets` covers stylesheets only). A Processor that keeps compiled server artifacts outside the route-module graph compares `moduleLoader.getDevelopmentGeneration()` on the app runtime, which development invalidation advances when it invalidates server modules, with the generation it built at, and rebuilds on a mismatch. The content Processor's collection bundles do this.
+Server modules need no invalidation hook (`invalidateStylesheets` covers stylesheets only). A Processor's generated modules are files or plugin modules of the server graph, so an edit marks the modules that read them stale and the dev server graph rebuilds them on the next import ([Module loading](/dev/module-loading#development-the-dev-server-graph)).
 
 For the content Processor and its `ecopages:content` virtual modules, see [Content processor](/dev/content-processor).

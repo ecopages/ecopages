@@ -1,18 +1,21 @@
-import { mkdtemp, rm, symlink } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { eco, type EcoComponent, type HtmlTemplateProps } from '@ecopages/core';
 import { Processor } from '@ecopages/core/processor';
 import { createTestAppConfig } from '@ecopages/testing';
+import { attachDevServerGraph } from '../../../../core/src/build/server/dev-server-graph.test-helpers.ts';
+import { createFixtureScriptsApp } from './fixture-scripts-app.test-helpers.ts';
 import { ensureLitDomShim } from '../dom-shim.ts';
 import { LitRenderer } from '../lit-renderer.ts';
 import { litPlugin } from '../lit.plugin.ts';
 
 ensureLitDomShim();
 
-const PACKAGE_ROOT = path.fromFileUrl(new URL('../..', import.meta.url));
-const FIXTURES_DIR = path.fromFileUrl(new URL('./fixtures/', import.meta.url));
+const APP = createFixtureScriptsApp('lit-ssr-stylesheet-import-');
+const FIXTURES_DIR = APP.fixturesDir;
+
+afterAll(() => APP.remove());
 
 const HtmlTemplate: EcoComponent<HtmlTemplateProps> = async ({ children }) => `<html><body>${children}</body></html>`;
 
@@ -33,19 +36,12 @@ class ApplyProcessor extends Processor {
 
 const tempDirs: string[] = [];
 
-/**
- * Builds a renderer whose work directory lives outside the source tree.
- *
- * @remarks
- * The compiled script keeps the `lit` import external, so the work directory
- * links the package's `node_modules` for Node to resolve it from there.
- */
+/** Builds a renderer with a work directory of its own, so each test builds its own dev server graph. */
 async function createRenderer(): Promise<TestLitRenderer> {
-	const workDir = await mkdtemp(path.join(tmpdir(), 'lit-ssr-stylesheet-import-'));
+	const workDir = APP.createWorkDir();
 	tempDirs.push(workDir);
-	await symlink(path.join(PACKAGE_ROOT, 'node_modules'), path.join(workDir, 'node_modules'), 'dir');
 	const appConfig = await createTestAppConfig({
-		rootDir: PACKAGE_ROOT,
+		rootDir: APP.rootDir,
 		workDir,
 		configure: (config) => ({
 			...config,
@@ -55,10 +51,11 @@ async function createRenderer(): Promise<TestLitRenderer> {
 			],
 		}),
 	});
+	await attachDevServerGraph(appConfig);
 
 	return new TestLitRenderer({
 		appConfig,
-		assetProcessingService: { processDependencies: vi.fn(async () => []) } as never,
+		assetResolver: { processDependencies: vi.fn(async () => []) } as never,
 		resolvedIntegrationDependencies: [],
 	});
 }

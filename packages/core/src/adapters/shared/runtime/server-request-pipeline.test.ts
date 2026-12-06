@@ -3,19 +3,27 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, describe, onTestFinished, test, vi } from 'vitest';
-import { HMR_RUNTIME_SCRIPT_URL } from '../../../hmr/hmr-runtime-paths.ts';
+import { afterEach, beforeEach, describe, onTestFinished, test, vi } from 'vitest';
 import { injectDevClientRuntimes } from '../../../hmr/dev-client-runtime.ts';
+import { serveDevDocument } from '../hmr/hmr-html-response.ts';
+import { DEV_RECOVERY_SCRIPT_URL, DEV_STALE_DOCUMENT_META } from '../../../hmr/dev-recovery-script.ts';
 import type { AppRuntime } from '../../../config/assembly/app-runtime.ts';
 import { createAppRuntime } from '../../../config/assembly/app-runtime.ts';
 import { finalizeEcoPagesConfig } from '../../../config/assembly/finalize-config.ts';
+import { attachDevServerGraph } from '../../../build/server/dev-server-graph.test-helpers.ts';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import type { ApiHandler, ErrorHandler, IHmrManager, StaticRoute } from '../../../types/contracts.ts';
 import { eco } from '../../../eco/eco.ts';
-import { defineIntegration } from '../../../plugins/define-integration.ts';
+import { testIntegration } from '../../../__fixtures__/test-integration.ts';
 import { StringMarkupRenderer } from '../../../route-renderer/orchestration/string-markup-renderer.ts';
+import { RouteRegistry } from '../../../router/server/route-registry.ts';
 import { ServerRequestPipeline } from './server-request-pipeline.ts';
 import { appLogger } from '../../../global/app-logger.ts';
+import { prebuildProductionPageBrowserGraphs } from '../../../static-site-generator/production-page-browser-graph-prebuild.ts';
+import { restoreProductionBrowserBuild } from './restore-production-browser-build.ts';
+import { contentHash } from '../../../utils/content-hash.ts';
+import { setupAppRuntimeIntegrations } from '../../../build/app-build-manifest-runtime.ts';
+import { attachBuildRuntime } from '../../../config/assembly/build-runtime.ts';
 
 const tempRoots: string[] = [];
 
@@ -31,11 +39,24 @@ afterEach(() => {
 	}
 });
 
-function createHmrAssetManager(runtimePath: string, enabled = true): IHmrManager {
+const HMR_CLIENT_URL = '/assets/vendors/hmr-client.js';
+
+/** Serves dev documents as `HmrManager` does, through whatever `injectDevClientRuntimes` the fake defines. */
+const servesDevDocuments = {
+	serveDevDocument(this: Pick<IHmrManager, 'injectDevClientRuntimes'>, request: Request, response: Response) {
+		return serveDevDocument(request, response, (document) => this.injectDevClientRuntimes(document));
+	},
+};
+
+function createHmrAssetManager(enabled = true): IHmrManager {
 	return {
 		registerEntrypoint: vi.fn(),
 		registerScriptEntrypoint: vi.fn(),
-		rewriteModuleImports: vi.fn(),
+		invalidateCompiledModules: vi.fn(),
+		markFilesChanged: vi.fn(),
+		markPluginModulesStale: vi.fn(),
+		registerEntrypoints: vi.fn(),
+		resolveModuleUrl: vi.fn(),
 		registerStrategy: vi.fn(),
 		registerDevTransformContributor: vi.fn(),
 		setEnabled: vi.fn(),
@@ -45,37 +66,25 @@ function createHmrAssetManager(runtimePath: string, enabled = true): IHmrManager
 		getWatchedFiles: vi.fn(() => new Map()),
 		getRegisteredEntrypoints: vi.fn(() => new Map()),
 		tryHandleDevClientRequest: vi.fn(async () => null),
-		tryHandleAssetRequest: (request: Request) => {
-			const url = new URL(request.url);
-			if (url.pathname === HMR_RUNTIME_SCRIPT_URL && fs.existsSync(runtimePath)) {
-				return new Response(fs.readFileSync(runtimePath), {
-					headers: {
-						'Content-Type': 'application/javascript',
-						'Cache-Control': 'no-store, must-revalidate',
-					},
-				});
-			}
-			return null;
-		},
 		injectDevClientRuntimes: (response: Response) =>
-			injectDevClientRuntimes(response, [
-				{
-					name: 'HMR',
-					url: HMR_RUNTIME_SCRIPT_URL,
-					workDir: '',
-					resolveEntry: () => '',
-					onFailure: () => {},
-				},
-			]),
+			injectDevClientRuntimes(response, {
+				resolveRuntimes: async () => ({ snapshot: { version: 'test.1', reset: 0 }, urls: [HMR_CLIENT_URL] }),
+				isCurrentSnapshot: () => true,
+				isVendorOutput: (pathname) => pathname === HMR_CLIENT_URL,
+				isRetiredVendorOutput: () => false,
+			}),
+		...servesDevDocuments,
+		getDevToolbarContribution: vi.fn(),
 		getDefaultContext: vi.fn(),
 		handleFileChanges: vi.fn(),
 		reportBuildError: vi.fn(),
+		appliesInPlaceOnForeignPages: vi.fn(() => false),
 	};
 }
 
 class TestServerRequestPipeline extends ServerRequestPipeline {
 	public async handleRequest(request: Request): Promise<Response> {
-		this.runtime.hmr = createHmrAssetManager('');
+		this.runtime.build!.hmr = createHmrAssetManager();
 		return await this.handleSharedRequest(request, {
 			apiRoutes: compileApiRoutes([]),
 		});
@@ -86,7 +95,7 @@ class TestServerRequestPipeline extends ServerRequestPipeline {
 		apiHandlers: ApiHandler[],
 		hmrManager?: IHmrManager,
 	): Promise<Response> {
-		this.runtime.hmr = hmrManager ?? null;
+		this.runtime.build!.hmr = hmrManager ?? null;
 		return await this.handleSharedRequest(request, {
 			apiRoutes: compileApiRoutes(apiHandlers),
 		});
@@ -122,12 +131,14 @@ class TestServerRequestPipeline extends ServerRequestPipeline {
 			appConfig ??
 			({
 				rootDir,
+				distDir: 'dist',
 				baseUrl: 'http://localhost:3000',
 				loaders: new Map(),
 				processors: new Map(),
 				integrations: [],
 			} as unknown as EcoPagesAppConfig);
 		const runtime: AppRuntime = config.appRuntime ?? createAppRuntime(config);
+		attachBuildRuntime(config);
 		super({
 			appConfig: config,
 			runtime,
@@ -197,7 +208,7 @@ test('ServerRequestPipeline injects HMR script into HTML responses in watch mode
 	const rootDir = createTempRoot('ecopages-shared-server-hmr-inject');
 	const adapter = new TestServerRequestPipeline(rootDir);
 	adapter.setWatchModeForTest(true);
-	const hmrManager = createHmrAssetManager('');
+	const hmrManager = createHmrAssetManager();
 	adapter.setRouteHandlerForTest(
 		async () =>
 			new Response('<html><body></body></html>', {
@@ -208,7 +219,7 @@ test('ServerRequestPipeline injects HMR script into HTML responses in watch mode
 	const response = await adapter.handleSharedRequestForTest(new Request('http://localhost/test'), [], hmrManager);
 	const text = await response.text();
 
-	assert.ok(text.includes("import '/_hmr_runtime.js'"));
+	assert.ok(text.includes(`<script type="module" src="${HMR_CLIENT_URL}?g=test.1" data-eco-dev></script>`));
 	assert.equal(response.headers.get('Cache-Control'), 'no-store, must-revalidate');
 });
 
@@ -216,7 +227,7 @@ test('ServerRequestPipeline leaves HTML responses untouched while the HMR manage
 	const rootDir = createTempRoot('ecopages-shared-server-hmr-no-inject');
 	const adapter = new TestServerRequestPipeline(rootDir);
 	adapter.setWatchModeForTest(true);
-	const hmrManager = createHmrAssetManager('', false);
+	const hmrManager = createHmrAssetManager(false);
 	adapter.setRouteHandlerForTest(
 		async () =>
 			new Response('<html><body></body></html>', {
@@ -255,6 +266,68 @@ test('ServerRequestPipeline keeps an HTML error response out of the browser cach
 	assert.equal(inWatch.headers.get('Cache-Control'), 'no-store, must-revalidate');
 });
 
+test('ServerRequestPipeline refuses a page whose vendor script an install moved, with the error document that recovers, and renders it once', async () => {
+	vi.stubEnv('NODE_ENV', 'development');
+	onTestFinished(() => {
+		vi.unstubAllEnvs();
+	});
+	const adapter = new TestServerRequestPipeline(createTempRoot('ecopages-shared-server-retired-vendor'));
+	adapter.setWatchModeForTest(true);
+	const hmrManager = {
+		...createHmrAssetManager(),
+		injectDevClientRuntimes: (response: Response) =>
+			injectDevClientRuntimes(response, {
+				resolveRuntimes: async () => ({ snapshot: { version: 'test.1', reset: 0 }, urls: [] }),
+				isCurrentSnapshot: () => true,
+				isVendorOutput: () => false,
+				isRetiredVendorOutput: (pathname) => pathname === '/assets/vendors/lib.11111111.js',
+			}),
+	};
+	let renders = 0;
+	adapter.setRouteHandlerForTest(async () => {
+		renders += 1;
+		return new Response('<html><head><script src="/assets/vendors/lib.11111111.js"></script></head></html>', {
+			headers: { 'Content-Type': 'text/html' },
+		});
+	});
+
+	const response = await adapter.handleSharedRequestForTest(new Request('http://localhost/test'), [], hmrManager);
+	const html = await response.text();
+
+	assert.equal(renders, 1);
+	assert.equal(response.status, 500);
+	assert.ok(response.headers.get('Cache-Control')?.includes('no-store'));
+	assert.ok(html.includes('lib.11111111.js'));
+	assert.ok(html.includes(`<meta name="${DEV_STALE_DOCUMENT_META}"`));
+	assert.ok(html.includes(DEV_RECOVERY_SCRIPT_URL));
+});
+
+test('ServerRequestPipeline answers an HTML request with an uncached error document that names a failed HMR client build', async () => {
+	vi.stubEnv('NODE_ENV', 'development');
+	onTestFinished(() => {
+		vi.unstubAllEnvs();
+	});
+	const rootDir = createTempRoot('ecopages-shared-server-hmr-client-failure');
+	const adapter = new TestServerRequestPipeline(rootDir);
+	adapter.setWatchModeForTest(true);
+	const cause = 'Failed to build the HMR client: Unexpected end of JSON input';
+	const hmrManager = {
+		...createHmrAssetManager(),
+		injectDevClientRuntimes: async () => {
+			throw new Error(cause);
+		},
+	};
+	adapter.setRouteHandlerForTest(
+		async () => new Response('<html><body></body></html>', { headers: { 'Content-Type': 'text/html' } }),
+	);
+	const response = await adapter.handleSharedRequestForTest(new Request('http://localhost/test'), [], hmrManager);
+
+	assert.equal(response.status, 500);
+	assert.match(response.headers.get('Content-Type') ?? '', /^text\/html/u);
+	assert.equal(response.headers.get('Cache-Control'), 'no-store, must-revalidate');
+	assert.match(await response.text(), /Failed to build the HMR client: Unexpected end of JSON input/u);
+});
+
 test('RouteRegistry page module adapter loads page modules through integration renderers', async () => {
 	const rootDir = createTempRoot('ecopages-route-registry-page-module-adapter');
 	const config = await finalizeEcoPagesConfig({ rootDir });
@@ -286,9 +359,7 @@ test('RouteRegistry page module adapter loads page modules through integration r
 });
 
 describe('ServerRequestPipeline endpoint files', () => {
-	const helpersPath = JSON.stringify(
-		path.resolve(path.dirname(path.fromFileUrl(import.meta.url)), '../http/define-api-handler.ts'),
-	);
+	const helpersPath = JSON.stringify('@ecopages/core');
 	const textBodySchema = `{
 		'~standard': {
 			version: 1,
@@ -304,23 +375,42 @@ describe('ServerRequestPipeline endpoint files', () => {
 			return ({ children }: { children?: unknown }) => `<html><body>${String(children ?? '')}</body></html>`;
 		}
 	}
-	const stringIntegration = defineIntegration({
-		name: 'string',
-		extensions: ['.string.ts'],
-		renderer: StringRenderer,
-	});
+	const stringIntegration = () =>
+		testIntegration({
+			name: 'string',
+			extensions: ['.string.ts'],
+			renderer: StringRenderer,
+		});
 
 	async function createEndpointApp(
 		files: Record<string, string>,
-		options: { apiHandlers?: ApiHandler[]; errorHandler?: ErrorHandler; staticRoutes?: StaticRoute[] } = {},
+		options: {
+			apiHandlers?: ApiHandler[];
+			errorHandler?: ErrorHandler;
+			staticRoutes?: StaticRoute[];
+			prepareProductionBuild?: boolean;
+		} = {},
 	) {
 		const rootDir = createTempRoot('ecopages-endpoint-files');
+		if (options.prepareProductionBuild) {
+			const scope = path.join(rootDir, 'node_modules', '@ecopages');
+			fs.mkdirSync(scope, { recursive: true });
+			fs.symlinkSync(
+				path.fromFileUrl(new URL('../../../../', import.meta.url)),
+				path.join(scope, 'core'),
+				'junction',
+			);
+		}
 		for (const [file, source] of Object.entries(files)) {
 			const filePath = path.join(rootDir, 'src', 'pages', file);
 			fs.mkdirSync(path.dirname(filePath), { recursive: true });
 			fs.writeFileSync(filePath, source);
 		}
-		const appConfig = await finalizeEcoPagesConfig({ rootDir, integrations: [stringIntegration()] });
+		const appConfig = await finalizeEcoPagesConfig(
+			{ rootDir, integrations: [stringIntegration()] },
+			options.prepareProductionBuild ? { globalScriptResolution: 'browser-build' } : undefined,
+		);
+		await attachDevServerGraph(appConfig);
 		const pipeline = new ServerRequestPipeline({ appConfig, runtime: appConfig.appRuntime!, watch: false });
 		const apiHandlers = options.apiHandlers ?? [];
 		const initialize = () =>
@@ -339,6 +429,52 @@ describe('ServerRequestPipeline endpoint files', () => {
 				}),
 		};
 	}
+
+	test.each([
+		{ name: 'a Dynamic Page', url: '/dynamic', status: 200, text: '<p>Dynamic Page</p>' },
+		{ name: 'an app.static() Page', url: '/explicit', status: 200, text: '<p>Explicit Route</p>' },
+		{ name: 'a custom error Page', url: '/missing', status: 404, text: '<p>Custom not found</p>' },
+		{ name: 'a default error Page', url: '/broken', status: 500, text: 'Something went wrong' },
+	])('uses the restored browser build for $name', async ({ url, status, text }) => {
+		vi.stubEnv('NODE_ENV', 'production');
+		vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+		const explicitPage = eco.page({ integration: 'string', render: () => '<p>Explicit Route</p>' });
+		const app = await createEndpointApp(
+			{
+				'dynamic.string.ts': `import { eco } from '@ecopages/core';
+					export default eco.page({ cache: 'dynamic', render: () => '<p>Dynamic Page</p>' });`,
+				'404.string.ts': `import { eco } from '@ecopages/core';
+					export default eco.page({ render: () => '<p>Custom not found</p>' });`,
+				'broken.string.ts': `import { eco } from '@ecopages/core';
+					export default eco.page({ render: () => { throw new Error('test failure'); } });`,
+			},
+			{
+				prepareProductionBuild: true,
+				staticRoutes: [{ path: '/explicit', loader: async () => ({ default: explicitPage }) }],
+			},
+		);
+		const ledger = app.appConfig.appRuntime!.processedAssets;
+		await setupAppRuntimeIntegrations({ appConfig: app.appConfig });
+		await prebuildProductionPageBrowserGraphs(
+			app.appConfig,
+			['dynamic', '404', 'broken'].map((file) => ({
+				routeFile: path.join(app.rootDir, 'src/pages', `${file}.string.ts`),
+			})),
+			app.pipeline.getStaticBuildContext().routeRendererFactory,
+		);
+		ledger.clearBuildOutputs();
+		await restoreProductionBrowserBuild(app.appConfig, { seal: false });
+
+		vi.unstubAllEnvs();
+		const response = await app.fetch(url);
+		const html = await response.text();
+
+		assert.equal(response.status, status, html);
+		assert.ok(html.includes(text), html);
+		assert.deepEqual(html.match(/<meta name="eco-browser-build"[^>]*>/g), [
+			`<meta name="eco-browser-build" content="${contentHash('')}">`,
+		]);
+	});
 
 	test('answers a request with the handler exported for its method', async () => {
 		const app = await createEndpointApp({
@@ -365,6 +501,78 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.deepEqual(await response.json(), { hello: 'js' });
 	});
 
+	test('keeps answering an existing route when the response handlers are rebuilt while a route refresh scans', async () => {
+		const app = await createEndpointApp({
+			'health.api.ts': `import { defineGet } from ${helpersPath};
+				export const GET = defineGet({ handler: ({ response }) => response.json({ ok: true }) });`,
+		});
+		let releaseScan!: () => void;
+		const scanHeld = new Promise<void>((resolve) => {
+			releaseScan = resolve;
+		});
+		const scan = RouteRegistry.prototype.init;
+		vi.spyOn(RouteRegistry.prototype, 'init').mockImplementationOnce(async function (this: RouteRegistry) {
+			await scanHeld;
+			return await scan.call(this);
+		});
+
+		const refresh = app.pipeline.createWatchRefreshCallback({ staticRoutes: [], apiHandlers: [] })();
+		app.pipeline.configureResponseHandlers({ staticRoutes: [] });
+		const response = await app.fetch('/health');
+		releaseScan();
+		await refresh;
+
+		assert.equal(response.status, 200);
+		assert.deepEqual(await response.json(), { ok: true });
+	});
+
+	test('keeps the newer registry when an older route refresh finishes last', async () => {
+		const endpoint = (body: string) => `import { defineGet } from ${helpersPath};
+			export const GET = defineGet({ handler: ({ response }) => response.json(${body}) });`;
+		const app = await createEndpointApp({ 'health.api.ts': endpoint('{ ok: true }') });
+		let releaseOlder!: () => void;
+		const olderHeld = new Promise<void>((resolve) => {
+			releaseOlder = resolve;
+		});
+		let olderScanned!: () => void;
+		const olderScan = new Promise<void>((resolve) => {
+			olderScanned = resolve;
+		});
+		const scan = RouteRegistry.prototype.init;
+		vi.spyOn(RouteRegistry.prototype, 'init').mockImplementationOnce(async function (this: RouteRegistry) {
+			await scan.call(this);
+			olderScanned();
+			await olderHeld;
+		});
+		const refresh = app.pipeline.createWatchRefreshCallback({ staticRoutes: [], apiHandlers: [] });
+
+		const older = refresh();
+		await olderScan;
+		fs.writeFileSync(path.join(app.rootDir, 'src', 'pages', 'added.api.ts'), endpoint('{ added: true }'));
+		await refresh();
+		releaseOlder();
+		await older;
+
+		const response = await app.fetch('/added');
+		assert.equal(response.status, 200);
+		assert.deepEqual(await response.json(), { added: true });
+	});
+
+	test('keeps the previous registry when a route refresh fails its scan', async () => {
+		const app = await createEndpointApp({
+			'health.api.ts': `import { defineGet } from ${helpersPath};
+				export const GET = defineGet({ handler: ({ response }) => response.json({ ok: true }) });`,
+		});
+		vi.spyOn(RouteRegistry.prototype, 'init').mockRejectedValueOnce(new Error('scan failed'));
+		const onError = vi.fn();
+
+		await app.pipeline.createWatchRefreshCallback({ staticRoutes: [], apiHandlers: [], onError })();
+
+		assert.equal(onError.mock.calls.length, 1);
+		const response = await app.fetch('/health');
+		assert.equal(response.status, 200);
+	});
+
 	test('passes the Template Route params, with a catch-all as an array', async () => {
 		const echoParams = `import { defineGet } from ${helpersPath};
 			export const GET = defineGet({ handler: ({ params, response }) => response.json(params) });`;
@@ -375,6 +583,285 @@ describe('ServerRequestPipeline endpoint files', () => {
 
 		assert.deepEqual(await (await app.fetch('/blog/hello/comments')).json(), { slug: 'hello' });
 		assert.deepEqual(await (await app.fetch('/docs/a/b')).json(), { slug: ['a', 'b'] });
+	});
+
+	test("answers an endpoint path that paths does not list with the app's 404, never a file a previous build wrote", async () => {
+		const app = await createEndpointApp({
+			'notes/[name].txt.api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { name: 'listed' } }];
+				export const GET = defineGet({ handler: ({ params, response }) => response.text('note ' + params.name) });`,
+		});
+		const stale = path.join(app.appConfig.absolutePaths.distDir, 'notes', 'old.txt');
+		fs.mkdirSync(path.dirname(stale), { recursive: true });
+		fs.writeFileSync(stale, 'stale export');
+
+		const unlisted = await app.fetch('/notes/old.txt');
+
+		assert.equal(unlisted.status, 404);
+		assert.notEqual(await unlisted.text(), 'stale export');
+		assert.equal(await (await app.fetch('/notes/listed.txt')).text(), 'note listed');
+	});
+
+	test('answers a catch-all endpoint path that paths lists as one string, as the build expands it', async () => {
+		const app = await createEndpointApp({
+			'docs/[...slug].txt.api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { slug: 'guides/intro' } }];
+				export const GET = defineGet({ handler: ({ params, response }) => response.text([params.slug].flat().join('/')) });`,
+		});
+
+		const response = await app.fetch('/docs/guides/intro.txt');
+
+		assert.equal(response.status, 200);
+		assert.equal(await response.text(), 'guides/intro');
+	});
+
+	test('answers GET and HEAD on a listed path with the exported file, its headers derived from the file as start serves it', async () => {
+		const app = await createEndpointApp({
+			'notes/[name].txt.api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { name: 'listed' } }];
+				export const GET = defineGet({
+					handler: ({ params }) => new Response('note ' + params.name, { headers: { 'X-Example': 'test', 'Content-Type': 'application/json' } }),
+				});`,
+		});
+
+		const get = await app.fetch('/notes/listed.txt');
+		const head = await app.fetch('/notes/listed.txt', { method: 'HEAD' });
+
+		assert.equal(get.status, 200);
+		assert.equal(await get.text(), 'note listed');
+		assert.equal(head.status, 200);
+		assert.equal(await head.text(), '');
+		for (const response of [get, head]) {
+			assert.equal(response.headers.get('X-Example'), null);
+			assert.match(response.headers.get('Content-Type') ?? '', /text\/plain/u);
+		}
+		assert.ok(get.headers.get('ETag'));
+		assert.equal(head.headers.get('ETag'), get.headers.get('ETag'));
+	});
+
+	describe('an HTML response whose vendor script an install retired', () => {
+		const createApp = async () => {
+			const respond = `new Response('<html><head><script src="/assets/vendors/lib.11111111.js"></script></head></html>', { headers: { 'Content-Type': 'text/html' } })`;
+			const app = await createEndpointApp({
+				'save.api.ts': `import { defineGet, definePost } from ${helpersPath};
+					export const POST = definePost({ handler: () => {
+						globalThis.__ecoPostRuns = (globalThis.__ecoPostRuns ?? 0) + 1;
+						return ${respond};
+					} });
+					export const GET = defineGet({ handler: () => ${respond} });`,
+			});
+			app.appConfig.appRuntime!.build!.hmr = {
+				isEnabled: () => true,
+				tryHandleDevClientRequest: async () => null,
+				...servesDevDocuments,
+				injectDevClientRuntimes: (response: Response) =>
+					injectDevClientRuntimes(response, {
+						resolveRuntimes: async () => ({ snapshot: { version: 'test.1', reset: 0 }, urls: [] }),
+						isCurrentSnapshot: () => true,
+						isVendorOutput: () => false,
+						isRetiredVendorOutput: (pathname) => pathname === '/assets/vendors/lib.11111111.js',
+					}),
+			} as unknown as NonNullable<NonNullable<typeof app.appConfig.appRuntime>['build']>['hmr'];
+			return app;
+		};
+
+		beforeEach(() => {
+			vi.stubEnv('NODE_ENV', 'development');
+		});
+		afterEach(() => {
+			vi.unstubAllEnvs();
+			delete (globalThis as { __ecoPostRuns?: number }).__ecoPostRuns;
+		});
+
+		test('is answered to a GET with the document that reloads the page', async () => {
+			const app = await createApp();
+
+			const response = await app.fetch('/save');
+			const html = await response.text();
+
+			assert.equal(response.status, 500);
+			assert.ok(html.includes(`<meta name="${DEV_STALE_DOCUMENT_META}"`));
+			assert.ok(html.includes(DEV_RECOVERY_SCRIPT_URL));
+		});
+
+		test('is answered to a POST with a document that does not reload, after the Endpoint ran once', async () => {
+			const app = await createApp();
+
+			const response = await app.fetch('/save', {
+				method: 'POST',
+				headers: { 'Sec-Fetch-Site': 'same-origin' },
+				body: 'record',
+			});
+			const html = await response.text();
+
+			assert.equal((globalThis as { __ecoPostRuns?: number }).__ecoPostRuns, 1);
+			assert.equal(response.status, 500);
+			assert.ok(!html.includes(DEV_STALE_DOCUMENT_META));
+			assert.ok(!html.includes(DEV_RECOVERY_SCRIPT_URL));
+			assert.ok(html.includes('Reload the page to continue'));
+		});
+	});
+
+	test('answers a listed .html path with the exported bytes and their ETag, and its conditional GET with 304', async () => {
+		const page = '<html><head><title>Intro</title></head><body>intro</body></html>';
+		const app = await createEndpointApp({
+			'notes/[name].html.api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { name: 'intro' } }];
+				export const GET = defineGet({ handler: () => new Response(${JSON.stringify(page)}, { headers: { 'Content-Type': 'text/html' } }) });`,
+		});
+		app.appConfig.appRuntime!.build!.hmr = {
+			isEnabled: () => true,
+			tryHandleDevClientRequest: async () => null,
+			...servesDevDocuments,
+			injectDevClientRuntimes: (response: Response) =>
+				injectDevClientRuntimes(response, {
+					resolveRuntimes: async () => ({ snapshot: { version: 'test.1', reset: 0 }, urls: [] }),
+					isCurrentSnapshot: () => true,
+					isVendorOutput: () => false,
+					isRetiredVendorOutput: () => false,
+				}),
+		} as unknown as NonNullable<NonNullable<typeof app.appConfig.appRuntime>['build']>['hmr'];
+
+		const get = await app.fetch('/notes/intro.html');
+		const etag = get.headers.get('ETag');
+		const revalidated = await app.fetch('/notes/intro.html', { headers: { 'If-None-Match': etag ?? '' } });
+
+		assert.equal(get.status, 200);
+		assert.equal(await get.text(), page);
+		assert.ok(etag);
+		assert.equal(revalidated.status, 304);
+		assert.equal(await revalidated.text(), '');
+	});
+
+	test('matches nested paths with a suffixed catch-all app.get route in the bracket spelling', async () => {
+		const app = await createEndpointApp(
+			{},
+			{
+				apiHandlers: [
+					{
+						path: '/docs/[...path].md',
+						method: 'GET',
+						handler: ({ params, response }) => response.json({ path: params.path }),
+					},
+				],
+			},
+		);
+
+		const response = await app.fetch('/docs/core/routing.md');
+
+		assert.equal(response.status, 200);
+		assert.deepEqual(await response.json(), { path: ['core', 'routing'] });
+		assert.equal((await app.fetch('/docs/core/routing')).status, 404);
+	});
+
+	test('serves an app.get route whose URL ends in a static file extension', async () => {
+		const app = await createEndpointApp(
+			{},
+			{ apiHandlers: [{ path: '/feed.xml', method: 'GET', handler: () => new Response('<feed />') }] },
+		);
+
+		const response = await app.fetch('/feed.xml');
+
+		assert.equal(response.status, 200);
+		assert.equal(await response.text(), '<feed />');
+	});
+
+	test('matches a dotted path that is not a static file with a catch-all route, and leaves a static file path to the assets', async () => {
+		const app = await createEndpointApp({
+			'docs/[...slug].api.ts': `import { defineGet } from ${helpersPath};
+				export const GET = defineGet({ handler: ({ params, response }) => response.json(params.slug) });`,
+		});
+
+		const versioned = await app.fetch('/docs/v1.2');
+
+		assert.equal(versioned.status, 200);
+		assert.deepEqual(await versioned.json(), ['v1.2']);
+		assert.equal((await app.fetch('/docs/site.css')).status, 404);
+	});
+
+	test('fails an endpoint that exports paths without a literal file extension in its route, naming its file', async () => {
+		const error = vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+		onTestFinished(() => error.mockRestore());
+		const app = await createEndpointApp({
+			'notes/[name].api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { name: 'intro' } }];
+				export const GET = defineGet({ handler: ({ response }) => response.text('intro') });`,
+		});
+
+		const response = await app.fetch('/notes/intro');
+
+		assert.equal(response.status, 500);
+		assert.match(
+			error.mock.calls.flat().map(String).join(' '),
+			/notes\/\[name\]\.api\.ts: an endpoint that exports paths needs a literal file extension/u,
+		);
+	});
+
+	test('reads paths on every request in development, so a change to the listed data shows without a restart', async () => {
+		const app = await createEndpointApp({
+			'notes/[name].txt.api.ts': `import fs from 'node:fs';
+				import { defineGet } from ${helpersPath};
+				const listFile = new URL('./notes.json', import.meta.url);
+				export const paths = () => JSON.parse(fs.readFileSync(listFile, 'utf8')).map((name) => ({ params: { name } }));
+				export const GET = defineGet({ handler: ({ params, response }) => response.text('note ' + params.name) });`,
+		});
+		const listFile = path.join(app.rootDir, 'src', 'pages', 'notes', 'notes.json');
+		fs.writeFileSync(listFile, JSON.stringify(['intro']));
+		assert.equal((await app.fetch('/notes/later.txt')).status, 404);
+
+		fs.writeFileSync(listFile, JSON.stringify(['intro', 'later']));
+
+		const later = await app.fetch('/notes/later.txt');
+		assert.equal(later.status, 200);
+		assert.equal(await later.text(), 'note later');
+	});
+
+	test('rejects a list that names one file twice, as the build rejects it', async () => {
+		const app = await createEndpointApp({
+			'notes/[name].txt.api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { name: 'intro' } }, { params: { name: '%69ntro' } }];
+				export const GET = defineGet({ handler: ({ response }) => response.text('intro') });`,
+		});
+
+		assert.equal((await app.fetch('/notes/intro.txt')).status, 500);
+	});
+
+	test('renders a listed path at the app origin the build renders it at, whatever origin the request came to', async () => {
+		const app = await createEndpointApp({
+			'notes/[name].txt.api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { name: 'origin' } }];
+				export const GET = defineGet({ handler: ({ request, response }) => response.text(new URL(request.url).origin) });`,
+		});
+		app.appConfig.appRuntime!.origin = 'http://localhost:4100';
+
+		const response = await app.pipeline.handleSharedRequest(new Request('http://127.0.0.1:4100/notes/origin.txt'), {
+			apiRoutes: compileApiRoutes([]),
+		});
+
+		assert.equal(await response.text(), 'http://localhost:4100');
+	});
+
+	test('rejects a listed path whose decoded segment holds a slash, as the build rejects it', async () => {
+		const app = await createEndpointApp({
+			'notes/[...name].txt.api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { name: 'guides%2Fintro' } }];
+				export const GET = defineGet({ handler: ({ response }) => response.text('guide') });`,
+		});
+
+		const response = await app.fetch('/notes/guides/intro.txt');
+
+		assert.equal(response.status, 500);
+	});
+
+	test('answers 404 for a listed catch-all path spelled with an encoded slash, whose Params the build never wrote', async () => {
+		const app = await createEndpointApp({
+			'docs/[...slug].txt.api.ts': `import { defineGet } from ${helpersPath};
+				export const paths = () => [{ params: { slug: 'guides/intro' } }];
+				export const GET = defineGet({ handler: ({ params, response }) => response.text(JSON.stringify(params.slug)) });`,
+		});
+
+		assert.equal((await app.fetch('/docs/guides%2Fintro.txt')).status, 404);
+		assert.equal(await (await app.fetch('/docs/guides/intro.txt')).text(), '["guides","intro"]');
 	});
 
 	test('validates the request body against the handler schema', async () => {
@@ -388,10 +875,11 @@ describe('ServerRequestPipeline endpoint files', () => {
 		const post = (body: unknown) =>
 			app.fetch('/comments', {
 				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
+				headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' },
 				body: JSON.stringify(body),
 			});
 
+		assert.equal((await app.fetch('/comments', { method: 'POST' })).status, 403);
 		assert.equal((await post({ text: 'hi' })).status, 201);
 		const invalid = await post({});
 		assert.equal(invalid.status, 400);
@@ -534,9 +1022,22 @@ describe('ServerRequestPipeline endpoint files', () => {
 		await app.initialize();
 
 		assert.equal(await (await app.fetch('/blog/hello/comments')).text(), 'app get');
-		assert.equal(await (await app.fetch('/blog/hello/comments', { method: 'POST' })).text(), 'file post hello');
+		assert.equal(
+			await (
+				await app.fetch('/blog/hello/comments', {
+					method: 'POST',
+					headers: { 'Sec-Fetch-Site': 'same-origin' },
+				})
+			).text(),
+			'file post hello',
+		);
 		assert.equal(await (await app.fetch('/blog/hello')).text(), 'app page');
-		assert.equal(await (await app.fetch('/blog/hello', { method: 'POST' })).text(), 'file post page');
+		assert.equal(
+			await (
+				await app.fetch('/blog/hello', { method: 'POST', headers: { 'Sec-Fetch-Site': 'same-origin' } })
+			).text(),
+			'file post page',
+		);
 		const warnings = warn.mock.calls.map(([warning]) => String(warning));
 		assert.equal(warnings.length, 2);
 		assert.ok(warnings[0]!.includes('GET /blog/:slug/comments'), warnings[0]);
@@ -556,12 +1057,13 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.equal((await app.fetch('/health')).status, 500);
 		assert.equal(errorHandler.mock.calls.length, 1);
 
+		const endpoint = path.join(app.rootDir, 'src', 'pages', 'health.api.ts');
 		fs.writeFileSync(
-			path.join(app.rootDir, 'src', 'pages', 'health.api.ts'),
+			endpoint,
 			`import { defineGet } from ${helpersPath};
 			export const GET = defineGet({ handler: () => new Response('fixed') });`,
 		);
-		app.appConfig.appRuntime!.moduleLoader.invalidateDevelopmentGraph();
+		app.appConfig.appRuntime!.devServerGraph!.markDirty([endpoint]);
 
 		const fixed = await app.fetch('/health');
 		assert.equal(fixed.status, 200);
@@ -594,5 +1096,38 @@ describe('ServerRequestPipeline endpoint files', () => {
 		await app.pipeline.renderDevPrewarmPath('/health', 'http://localhost', { errorHandler });
 
 		assert.equal((errorHandler.mock.calls[0]?.[0] as Error | undefined)?.message, 'prewarm failure');
+	});
+});
+
+describe('ServerRequestPipeline schema body limit', () => {
+	test('answers HTTP 413 for a schema body over the configured maxRequestBodySize', async () => {
+		const appConfig = await finalizeEcoPagesConfig({
+			rootDir: createTempRoot('ecopages-body-limit'),
+			maxRequestBodySize: 8,
+		});
+		const pipeline = new ServerRequestPipeline({ appConfig, runtime: appConfig.appRuntime!, watch: false });
+		const apiHandlers: ApiHandler[] = [
+			{
+				path: '/api/notes',
+				method: 'POST',
+				schema: {
+					body: { '~standard': { version: 1, vendor: 'test', validate: (value: unknown) => ({ value }) } },
+				},
+				handler: () => new Response('stored'),
+			},
+		];
+		await pipeline.initializeRouteHandling({ staticRoutes: [], apiHandlers });
+		const post = (body: string) =>
+			pipeline.handleSharedRequest(
+				new Request('http://localhost/api/notes', {
+					method: 'POST',
+					headers: { 'Content-Type': 'text/plain', 'Sec-Fetch-Site': 'same-origin' },
+					body,
+				}),
+				{ apiRoutes: compileApiRoutes(apiHandlers) },
+			);
+
+		assert.equal((await post('12345678')).status, 200);
+		assert.equal((await post('123456789')).status, 413);
 	});
 });

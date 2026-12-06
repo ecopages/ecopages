@@ -2,17 +2,19 @@ export type EcopagesEnvironmentVariable =
 	| 'ECOPAGES_BASE_URL'
 	| 'ECOPAGES_BENCH'
 	| 'ECOPAGES_BENCH_VERBOSE'
+	| 'ECOPAGES_CLI'
 	| 'ECOPAGES_CONFIG_FILE'
 	| 'ECOPAGES_DEBUG'
 	| 'ECOPAGES_DEV_PREWARM_STATIC_ROUTES_PARALLELISM'
 	| 'ECOPAGES_DEV_RESTART_REASON'
 	| 'ECOPAGES_DEV_TOOLBAR'
+	| 'ECOPAGES_DEV_WATCH'
 	| 'ECOPAGES_DIST_DIR'
 	| 'ECOPAGES_ENTRY_FILE'
-	| 'ECOPAGES_ENTRY_WATCH'
 	| 'ECOPAGES_HOSTNAME'
 	| 'ECOPAGES_LIT_STATIC_RENDER_WORKER'
 	| 'ECOPAGES_LOGGER_DEBUG'
+	| 'ECOPAGES_MODE'
 	| 'ECOPAGES_PORT'
 	| 'ECOPAGES_PREVIEW_SERVE_ONLY'
 	| 'ECOPAGES_PROFILE_BUILD'
@@ -20,7 +22,6 @@ export type EcopagesEnvironmentVariable =
 	| 'ECOPAGES_ROLLDOWN_BUILD_METRICS'
 	| 'ECOPAGES_STARTUP_TRACE'
 	| 'ECOPAGES_STARTUP_TRACE_JSON'
-	| 'ECOPAGES_UNIFIED_PAGES_GRAPH'
 	| 'ECOPAGES_WATCH_CHANGE_DEBOUNCE_MS'
 	| 'ECOPAGES_WORK_DIR';
 
@@ -29,17 +30,17 @@ const nodeEnvironmentVariable = 'NODE_ENV';
 export type EcopagesBooleanEnvironmentVariable =
 	| 'ECOPAGES_BENCH'
 	| 'ECOPAGES_BENCH_VERBOSE'
+	| 'ECOPAGES_CLI'
 	| 'ECOPAGES_DEBUG'
-	| 'ECOPAGES_ENTRY_WATCH'
 	| 'ECOPAGES_DEV_TOOLBAR'
+	| 'ECOPAGES_DEV_WATCH'
 	| 'ECOPAGES_LIT_STATIC_RENDER_WORKER'
 	| 'ECOPAGES_LOGGER_DEBUG'
 	| 'ECOPAGES_PREVIEW_SERVE_ONLY'
 	| 'ECOPAGES_PROFILE_BUILD'
 	| 'ECOPAGES_REQUEST_PIPELINE_METRICS'
 	| 'ECOPAGES_ROLLDOWN_BUILD_METRICS'
-	| 'ECOPAGES_STARTUP_TRACE'
-	| 'ECOPAGES_UNIFIED_PAGES_GRAPH';
+	| 'ECOPAGES_STARTUP_TRACE';
 
 /** Reads a declared Ecopages environment variable from the provided environment or the current process. */
 export function getEcopagesEnv(name: EcopagesEnvironmentVariable, environment?: NodeJS.ProcessEnv): string | undefined {
@@ -94,13 +95,13 @@ export function isProductionRuntime(environment?: NodeJS.ProcessEnv): boolean {
 /** Sets the runtime mode before a CLI command launches its app process.
  *
  * @remarks
- * Development preserves an explicitly supplied `NODE_ENV`; build and server commands force
- * production so the launched app uses production behavior.
+ * The command decides, whatever `NODE_ENV` the environment holds: a dev command runs in development, and build and
+ * server commands in production, as the `ecopages` CLI sets them.
  */
 export function setRuntimeModeForCliCommand(isDevCommand: boolean): void {
 	const environment = process.env;
 	if (isDevCommand) {
-		environment[nodeEnvironmentVariable] ??= 'development';
+		environment[nodeEnvironmentVariable] = 'development';
 	} else {
 		environment[nodeEnvironmentVariable] = 'production';
 	}

@@ -1,8 +1,7 @@
 import { getComponentIdentity, getComponentOwner } from '../../../eco/component-identity.ts';
 import type { EcoComponent, EcoComponentConfig } from '../../../types/contracts.ts';
-import { path } from '@ecopages/file-system/path';
-import { randomUUID } from 'node:crypto';
 import { isEcopagesEnvEnabled } from '../../../env.ts';
+import { DevServerRestartError } from '../../../errors/dev-server-restart-error.ts';
 import {
 	getCustomElementScriptPreloadScopeState,
 	invalidateCustomElementScriptPreload,
@@ -12,23 +11,12 @@ import {
 export { invalidateCustomElementScriptPreload };
 export type { CustomElementScriptPreloadScopeState } from './custom-element-script-preload-invalidation.ts';
 
-const registryKeys = new WeakMap<CustomElementRegistry, string>();
-
 export type CustomElementSsrPreloadComponent = EcoComponent | Partial<EcoComponent>;
 
 export const CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES = {
 	lit: 'lit',
 	ecopagesJsx: 'ecopages-jsx',
 } as const;
-
-function getRegistryKey(registry: CustomElementRegistry): string {
-	let key = registryKeys.get(registry);
-	if (!key) {
-		key = randomUUID();
-		registryKeys.set(registry, key);
-	}
-	return key;
-}
 
 /**
  * Detects preload failures that are expected for browser-only modules.
@@ -76,10 +64,13 @@ function assignSsrScript(
 	return (owner ?? integrations.find((integration) => integration.ssrScriptPreload === 'own-and-foreign'))?.name;
 }
 
+/** The source key of a script `src` the Component in `componentFile` declares, as its browser asset is keyed. */
+export type ResolveSsrScriptKey = (componentFile: string, src: string) => string;
+
 function recordSsrScriptOwner(
 	config: EcoComponentConfig,
 	ownersByScript: Map<string, Set<string | undefined>>,
-	resolveDependencyPath: (componentDir: string, sourcePath: string) => string,
+	resolveScriptKey: ResolveSsrScriptKey,
 ): void {
 	const componentFile = getComponentIdentity(config)?.file;
 	if (!componentFile) {
@@ -92,15 +83,16 @@ function recordSsrScriptOwner(
 			continue;
 		}
 
-		const scriptPath = resolveDependencyPath(path.dirname(componentFile), script.src);
-		const owners = ownersByScript.get(scriptPath) ?? new Set();
+		const scriptKey = resolveScriptKey(componentFile, script.src);
+		const owners = ownersByScript.get(scriptKey) ?? new Set();
 		owners.add(owner);
-		ownersByScript.set(scriptPath, owners);
+		ownersByScript.set(scriptKey, owners);
 	}
 }
 
 /**
- * The `ssr: true` Component scripts of one render, by the Integration whose preloader evaluates each.
+ * The source keys of the `ssr: true` Component scripts of one render, by the Integration whose preloader evaluates
+ * each.
  *
  * @remarks
  * An Integration with no entry evaluates none. A script appears under one Integration only.
@@ -108,8 +100,8 @@ function recordSsrScriptOwner(
 export type SsrScriptAssignment = ReadonlyMap<string, readonly string[]>;
 
 /**
- * Assigns the `dependencies.scripts` paths marked `ssr: true` in a Component tree, each to one Integration's
- * preloader.
+ * Assigns the `dependencies.scripts` entries marked `ssr: true` in a Component tree, by source key, each to one
+ * Integration's preloader.
  *
  * @remarks
  * Every `ssr: true` script is evaluated by exactly one preloader, so a second copy of an element's module graph,
@@ -119,7 +111,7 @@ export type SsrScriptAssignment = ReadonlyMap<string, readonly string[]>;
  */
 export function assignSsrPreloadScripts(
 	components: ReadonlyArray<CustomElementSsrPreloadComponent | undefined>,
-	resolveDependencyPath: (componentDir: string, sourcePath: string) => string,
+	resolveScriptKey: ResolveSsrScriptKey,
 	integrations: readonly SsrScriptPreloadDeclaration[],
 ): SsrScriptAssignment {
 	const ownersByScript = new Map<string, Set<string | undefined>>();
@@ -133,7 +125,7 @@ export function assignSsrPreloadScripts(
 
 		visitedConfigs.add(config);
 
-		recordSsrScriptOwner(config, ownersByScript, resolveDependencyPath);
+		recordSsrScriptOwner(config, ownersByScript, resolveScriptKey);
 
 		for (const layout of config.layouts ?? []) {
 			collect(layout);
@@ -149,14 +141,14 @@ export function assignSsrPreloadScripts(
 	}
 
 	const scriptsByIntegration = new Map<string, string[]>();
-	for (const [scriptPath, owners] of ownersByScript) {
+	for (const [scriptKey, owners] of ownersByScript) {
 		const integrationName = assignSsrScript(owners, integrations);
 		if (integrationName === undefined) {
 			continue;
 		}
 
 		const scripts = scriptsByIntegration.get(integrationName) ?? [];
-		scripts.push(scriptPath);
+		scripts.push(scriptKey);
 		scriptsByIntegration.set(integrationName, scripts);
 	}
 
@@ -166,15 +158,9 @@ export function assignSsrPreloadScripts(
 export interface CustomElementScriptPreloaderOptions {
 	cacheScope: string;
 	preloadScopes: Map<string, CustomElementScriptPreloadScopeState>;
-	resolveDependencyPath: (componentDir: string, sourcePath: string) => string;
-	/**
-	 * Evaluates one script for the custom-element registry named by `registryKey`.
-	 *
-	 * @remarks
-	 * Every runtime goes through this importer, so the script's CSS, MDX and
-	 * asset imports are loaded by the same server loaders as page modules.
-	 */
-	importServerModule: (scriptPath: string, registryKey: string) => Promise<unknown>;
+	resolveScriptKey: ResolveSsrScriptKey;
+	/** Evaluates the script a source key names; core imports it through the app module loader, as it imports Pages. */
+	importServerModule: (scriptKey: string) => Promise<unknown>;
 	/** The Integration this preloader evaluates scripts for. */
 	integrationName: string;
 	/**
@@ -203,7 +189,7 @@ export interface CustomElementScriptPreloaderOptions {
 /** What a renderer supplies to build its preloader; core adds the rest from the Integration's declaration. */
 export type SsrScriptPreloaderInit = Pick<
 	CustomElementScriptPreloaderOptions,
-	'cacheScope' | 'importServerModule' | 'integrationName' | 'logLabel'
+	'cacheScope' | 'integrationName' | 'logLabel'
 >;
 
 /**
@@ -217,12 +203,12 @@ export type SsrScriptPreloaderInit = Pick<
  * A Page render hands each preloader the scripts of one assignment over the whole Page tree
  * ({@link CustomElementScriptPreloader.preloadScripts}). A render with no Page, such as a partial view, assigns over
  * the Component it receives ({@link CustomElementScriptPreloader.preloadSsrScripts}). Both skip a script that another
- * Integration's preloader already evaluated for the same registry, so the two paths never load a second copy.
+ * Integration's preloader already evaluated, so the two paths never load a second copy.
  */
 export class CustomElementScriptPreloader {
 	private readonly cacheScope: string;
 	private readonly preloadScopes: Map<string, CustomElementScriptPreloadScopeState>;
-	private readonly resolveDependencyPath: (componentDir: string, sourcePath: string) => string;
+	private readonly resolveScriptKey: ResolveSsrScriptKey;
 	private readonly importServerModule: CustomElementScriptPreloaderOptions['importServerModule'];
 	private readonly integrationName: string;
 	private readonly integrations: readonly SsrScriptPreloadDeclaration[];
@@ -232,7 +218,7 @@ export class CustomElementScriptPreloader {
 	constructor({
 		cacheScope,
 		preloadScopes,
-		resolveDependencyPath,
+		resolveScriptKey,
 		importServerModule,
 		integrationName,
 		integrations,
@@ -241,7 +227,7 @@ export class CustomElementScriptPreloader {
 	}: CustomElementScriptPreloaderOptions) {
 		this.cacheScope = cacheScope;
 		this.preloadScopes = preloadScopes;
-		this.resolveDependencyPath = resolveDependencyPath;
+		this.resolveScriptKey = resolveScriptKey;
 		this.importServerModule = importServerModule;
 		this.integrationName = integrationName;
 		this.integrations = integrations;
@@ -249,8 +235,8 @@ export class CustomElementScriptPreloader {
 		this.onPreloadFailure = onPreloadFailure;
 	}
 
-	invalidateScript(scriptPath: string): void {
-		invalidateCustomElementScriptPreload(this.preloadScopes, scriptPath, this.cacheScope);
+	invalidateScript(scriptKey: string): void {
+		invalidateCustomElementScriptPreload(this.preloadScopes, scriptKey, this.cacheScope);
 	}
 
 	isExpectedSsrPreloadError(error: unknown): boolean {
@@ -260,7 +246,7 @@ export class CustomElementScriptPreloader {
 	/** The scripts assigned to this preloader's Integration over the given Component trees. */
 	collectSsrPreloadScripts(components: Array<CustomElementSsrPreloadComponent | undefined>): string[] {
 		return [
-			...(assignSsrPreloadScripts(components, this.resolveDependencyPath, this.integrations).get(
+			...(assignSsrPreloadScripts(components, this.resolveScriptKey, this.integrations).get(
 				this.integrationName,
 			) ?? []),
 		];
@@ -285,32 +271,19 @@ export class CustomElementScriptPreloader {
 	 */
 	async preloadScripts(scripts: readonly string[]): Promise<void> {
 		const scopeState = getCustomElementScriptPreloadScopeState(this.preloadScopes, this.cacheScope);
-		const registry = globalThis.customElements;
-		if (scopeState.activeRegistry !== registry) {
-			scopeState.preloadedScripts.clear();
-			scopeState.preloadFailedScripts.clear();
-			scopeState.inFlightImports.clear();
-			scopeState.activeRegistry = registry;
-		}
-
-		if (scripts.length === 0) {
-			return;
-		}
-
-		await Promise.all(scripts.map((scriptPath) => this.preloadOneScript(scriptPath, scopeState, registry)));
+		await Promise.all(scripts.map((scriptPath) => this.preloadOneScript(scriptPath, scopeState)));
 	}
 
 	/**
-	 * Whether another preloader's scope has the script for this registry, loaded, failed or in flight.
+	 * Whether another preloader's scope has the script, loaded, failed or in flight.
 	 *
 	 * @remarks
 	 * A second evaluation would define the same elements twice, so the first preloader to reach a script keeps it.
 	 */
-	private isClaimedByOtherScope(scriptPath: string, registry: CustomElementRegistry | undefined): boolean {
+	private isClaimedByOtherScope(scriptPath: string): boolean {
 		for (const [scope, state] of this.preloadScopes) {
 			if (
 				scope !== this.cacheScope &&
-				state.activeRegistry === registry &&
 				(state.preloadedScripts.has(scriptPath) ||
 					state.preloadFailedScripts.has(scriptPath) ||
 					state.inFlightImports.has(scriptPath))
@@ -329,13 +302,12 @@ export class CustomElementScriptPreloader {
 	private async preloadOneScript(
 		scriptPath: string,
 		scopeState: CustomElementScriptPreloadScopeState,
-		registry: CustomElementRegistry | undefined,
 	): Promise<void> {
 		if (scopeState.preloadedScripts.has(scriptPath) || scopeState.preloadFailedScripts.has(scriptPath)) {
 			return;
 		}
 
-		if (!scopeState.inFlightImports.has(scriptPath) && this.isClaimedByOtherScope(scriptPath, registry)) {
+		if (!scopeState.inFlightImports.has(scriptPath) && this.isClaimedByOtherScope(scriptPath)) {
 			return;
 		}
 
@@ -347,9 +319,10 @@ export class CustomElementScriptPreloader {
 
 		inFlight = (async () => {
 			try {
-				await this.importServerModule(scriptPath, registry ? getRegistryKey(registry) : 'default');
+				await this.importServerModule(scriptPath);
 				scopeState.preloadedScripts.add(scriptPath);
 			} catch (error) {
+				if (error instanceof DevServerRestartError) throw error;
 				scopeState.preloadFailedScripts.add(scriptPath);
 
 				this.reportFailure(scriptPath, error);

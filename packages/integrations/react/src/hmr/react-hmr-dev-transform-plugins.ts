@@ -1,51 +1,32 @@
-import type { EcoBuildPlugin } from '@ecopages/core/integration';
-import type { EcoComponentConfig } from '@ecopages/core';
-import { collectPageDeclaredModules, collectPageDeclaredModulesFromModule } from '../client-graph/declared-modules.ts';
-import type { HmrPageMetadataCache } from './page-metadata-cache.ts';
+import type { DevTransformFileAccess, EcoBuildPlugin } from '@ecopages/core/integration/build';
+import { createReactRefreshPlugin } from './react-refresh.ts';
 
 export type ReactHmrBuildTarget = {
 	entrypointPath: string;
 	outputUrl: string;
 };
 
-type ImportedReactPageModule = {
-	default?: { config?: EcoComponentConfig };
-	config?: EcoComponentConfig;
-};
-
 export type ReactHmrDevTransformPluginOptions = {
-	pageMetadataCache: HmrPageMetadataCache;
 	getMdxLoaderPlugin?: () => EcoBuildPlugin;
-	getBuildPlugins: (declaredModules?: readonly string[]) => EcoBuildPlugin[];
-	importNodePageModule: (entrypointPath: string) => Promise<ImportedReactPageModule>;
+	getBuildPlugins: (access?: DevTransformFileAccess) => EcoBuildPlugin[];
 };
 
-export async function resolveReactDeclaredModulesForEntrypoint(
-	options: ReactHmrDevTransformPluginOptions,
-	entrypointPath: string,
-): Promise<readonly string[]> {
-	const cached = options.pageMetadataCache.getDeclaredModules(entrypointPath);
-	if (cached) {
-		return cached;
-	}
-
-	const declaredModules = entrypointPath.endsWith('.mdx')
-		? await collectPageDeclaredModules(entrypointPath)
-		: collectPageDeclaredModulesFromModule(await options.importNodePageModule(entrypointPath));
-	options.pageMetadataCache.setDeclaredModules(entrypointPath, declaredModules);
-	return declaredModules;
-}
-
+/**
+ * The plugins of the dev compile of the module at `sourcePath`.
+ *
+ * @remarks
+ * An MDX module goes through the MDX loader first. A module compiled with React Refresh gets it after the plugins
+ * that rewrite its imports.
+ */
 export function buildReactDevTransformPlugins(
 	options: ReactHmrDevTransformPluginOptions,
-	declaredModules: readonly string[],
-	shouldEnableMdx: boolean,
+	module: { sourcePath: string; refresh: boolean; access?: DevTransformFileAccess },
 ): EcoBuildPlugin[] {
-	const plugins = options.getBuildPlugins(declaredModules);
+	const plugins = options.getBuildPlugins(module.access);
 
-	if (shouldEnableMdx && options.getMdxLoaderPlugin) {
-		plugins.unshift(options.getMdxLoaderPlugin());
+	if (module.sourcePath.endsWith('.mdx')) {
+		return options.getMdxLoaderPlugin ? [options.getMdxLoaderPlugin(), ...plugins] : plugins;
 	}
 
-	return plugins;
+	return module.refresh ? [...plugins, createReactRefreshPlugin(module.sourcePath)] : plugins;
 }

@@ -11,6 +11,18 @@ export interface GlobOptions {
 	cwd?: string;
 	/** Patterns to ignore */
 	ignore?: string[];
+	/**
+	 * Follow links to folders, matching the files inside under the path through the link, as Node and Vite name a
+	 * file reached through a link.
+	 *
+	 * A function also follows them, and is called with each link to a folder the glob follows, an empty folder
+	 * included, as its path relative to `cwd` and its real path.
+	 *
+	 * @remarks
+	 * A link back to a folder the walk is inside, directly or through other links, fails the glob, naming the link,
+	 * since following it would never end. Without it, a glob does not enter a linked folder.
+	 */
+	followSymlinks?: boolean | ((link: string, realPath: string) => void);
 }
 
 /** A watched file or directory changed, or a native notification requires a root rescan. */
@@ -21,7 +33,10 @@ export interface FileChange {
 
 /** Options for {@link FileSystem.watch}. */
 export interface WatchOptions {
-	/** Called after `watcher.ready` for each file or directory change; filename-less native events can produce rescans for mapped roots. */
+	/**
+	 * Called after `watcher.ready` for each file or directory change; filename-less native events can produce rescans
+	 * for mapped roots. A file {@link WatchOptions.modifiedSince} reports is the exception: it comes before `ready`.
+	 */
 	onChange: (change: FileChange) => void;
 	/** Called when watching fails, for example on a permission or watch-limit error. */
 	onError: (error: unknown) => void;
@@ -31,9 +46,21 @@ export interface WatchOptions {
 	 * @remarks
 	 * Tested before a directory is read, so ignored subdirectories are skipped during initial indexing.
 	 * Called without stats, it decides which subtrees native recursive watchers never descend into; return
-	 * `true` there only for paths that stay ignored for the watcher's lifetime, such as `node_modules`.
+	 * `true` there only for paths that stay ignored for the watcher's lifetime, such as `node_modules`. On macOS it
+	 * also runs for every entry of a watched root on every safety rescan, so keep it cheap and free of side effects.
 	 */
 	ignored?: (path: string, stats?: FileStats) => boolean;
+	/**
+	 * Reports each existing file the initial index finds with a modification time at or after this time, in
+	 * milliseconds since the epoch, as a `change` before `ready` resolves. Paths a later `add()` indexes are not
+	 * reported.
+	 *
+	 * @remarks
+	 * Indexing takes what it finds for the existing state, so without this an edit made before the watch indexed the
+	 * file is never reported. A file system whose clock runs ahead of this process's, such as a network share,
+	 * reports recently written files too.
+	 */
+	modifiedSince?: number;
 }
 
 /** A running watch started by {@link FileSystem.watch}. */
@@ -195,6 +222,13 @@ export interface FileSystem {
 	readlink(path: string): string;
 
 	/**
+	 * Link the directory `linkPath` to the directory `target`: a junction on Windows, which needs no privilege, and a
+	 * symbolic link elsewhere. Paths read through the link resolve to `target`.
+	 * @throws If `linkPath` exists
+	 */
+	linkDirectory(target: string, linkPath: string): void;
+
+	/**
 	 * Create a uniquely named directory and return its path.
 	 * @param prefix - Path prefix; six random characters are appended to it
 	 */
@@ -240,6 +274,16 @@ export interface FileSystem {
 	 * @param destination - Destination file path
 	 */
 	copyFileAsync(source: string, destination: string): Promise<void>;
+
+	/**
+	 * Copies the content of the file `source` names, through any links to it, into a new file at `destination`, whose
+	 * folder must exist.
+	 *
+	 * @remarks
+	 * A copy-on-write clone where the file system supports one (APFS, btrfs, XFS), which shares the blocks until either
+	 * file changes, and a plain copy elsewhere. A link is never written: `destination` is a regular file.
+	 */
+	cloneFile(source: string, destination: string): void;
 
 	/**
 	 * Remove a file or directory synchronously.

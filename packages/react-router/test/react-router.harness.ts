@@ -1,7 +1,10 @@
+import { clearPageState } from '../../integrations/react/src/hydration/browser/page-runtime.ts';
+import { cleanupPageRoot } from '@ecopages/react/page-runtime';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
 import { act, createElement, type ReactNode } from 'react';
 import type { Root } from 'react-dom/client';
 import { getEcoNavigationRuntime } from '@ecopages/core/client';
+import { resetEcoNavigationRuntime } from '../../core/src/router/client/navigation-coordinator.ts';
 import { clearNavigationHtmlCache } from '../../core/src/router/client/navigation-document.ts';
 
 export function htmlPageResponse(body: string, init: ResponseInit = {}): Response {
@@ -111,8 +114,7 @@ export function createNavigablePageHtml(
 ) {
 	return `<html data-eco-document-owner="react-router"><body>
 		<script id="__ECO_PAGE_DATA__" type="application/json">${JSON.stringify({
-			schemaVersion: 1,
-			navigationOwner: 'react-router',
+			schemaVersion: 2,
 			moduleUrl,
 			props,
 			...(tiers && { tiers }),
@@ -140,7 +142,7 @@ export function waitUntil(assertion: () => unknown, timeout = 2000): Promise<unk
 
 /** Resolves once a mounted router has registered itself as the navigation owner. */
 export async function waitForRouterOwner(): Promise<void> {
-	await waitUntil(() => expect(getEcoNavigationRuntime(window).getOwnerState().owner).toBe('react-router'));
+	await waitUntil(() => expect(getEcoNavigationRuntime().getOwnerState().owner).toBe('react-router'));
 }
 
 /**
@@ -200,10 +202,12 @@ export function useRouterTestEnvironment(): RouterTestEnvironment {
 
 	afterEach(() => {
 		ctx.root?.unmount();
+		resetEcoNavigationRuntime();
 		ctx.container?.remove();
 		vi.restoreAllMocks();
 		clearNavigationHtmlCache();
-		delete window.__ECO_PAGES__;
+		clearPageState();
+		cleanupPageRoot();
 	});
 
 	return ctx;

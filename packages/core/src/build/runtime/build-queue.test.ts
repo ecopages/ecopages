@@ -294,8 +294,7 @@ describe('buildOrThrow', () => {
 		};
 		return {
 			appRuntime: {
-				buildAdapter: adapter,
-				buildQueue: new BuildQueue(adapter),
+				build: { buildAdapter: adapter, buildQueue: new BuildQueue(adapter) },
 			},
 			loaders: new Map(),
 		} as never;

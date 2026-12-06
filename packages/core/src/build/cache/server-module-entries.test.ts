@@ -4,13 +4,17 @@ import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, it } from 'vitest';
 import { Processor } from '../../plugins/processor.ts';
-import { collectServerModuleEntries } from './server-module-entries.ts';
-import { createImportedViewPlugin } from '../server/imported-view-plugin.ts';
+import { copyFixtureApp } from '../../../__fixtures__/app/copy-fixture-app.ts';
+import { createFixtureAppConfig } from '../../../__fixtures__/app/test-app-config.ts';
+import { collectServerModuleEntries, isRolldownServerModuleEntry } from './server-module-entries.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 
 class ExtraEntryProcessor extends Processor {
-	constructor(private readonly extraEntries: string[]) {
+	private readonly extraEntries: string[];
+
+	constructor(extraEntries: string[]) {
 		super({ name: 'extra-entry-processor' });
+		this.extraEntries = extraEntries;
 	}
 
 	override async setup(): Promise<void> {}
@@ -50,38 +54,6 @@ describe('collectServerModuleEntries', () => {
 		assert.deepEqual(entries, [path.resolve(existing)]);
 	});
 
-	it('includes views the server-entry plugin recorded', () => {
-		const rootDir = path.fromNative(mkdtempSync(path.join(os.tmpdir(), 'server-module-imported-views-')));
-		roots.push(rootDir);
-		const viewPath = path.join(rootDir, 'latest-view.kita.tsx');
-		writeFileSync(viewPath, 'export default {};\n');
-		mkdirSync(path.join(rootDir, 'src'), { recursive: true });
-
-		const appConfig = {
-			rootDir,
-			templatesExt: ['.kita.tsx'],
-			integrations: [{ name: 'kitajs', extensions: ['.kita.tsx'] }],
-			absolutePaths: {},
-			processors: new Map(),
-		} as unknown as EcoPagesAppConfig;
-
-		const plugin = createImportedViewPlugin(appConfig);
-		let onLoad: ((args: { path: string }) => unknown) | undefined;
-		plugin.setup({
-			onLoad(_options: unknown, callback: unknown) {
-				onLoad = callback as typeof onLoad;
-			},
-		} as never);
-		onLoad?.({ path: viewPath });
-
-		const entries = collectServerModuleEntries({
-			appConfig,
-			router: { templateRoutes: [] },
-		});
-
-		assert.deepEqual(entries, [path.resolve(viewPath)]);
-	});
-
 	it('does not add a Layout a Page passes as eco.page({ layout }) as an entry', () => {
 		const rootDir = path.fromNative(mkdtempSync(path.join(os.tmpdir(), 'server-module-layout-refs-')));
 		roots.push(rootDir);
@@ -100,5 +72,32 @@ describe('collectServerModuleEntries', () => {
 		});
 
 		assert.deepEqual(entries, [path.resolve(page)]);
+	});
+});
+
+describe('isRolldownServerModuleEntry', () => {
+	let appDir: string | undefined;
+
+	afterEach(() => {
+		if (appDir) rmSync(appDir, { recursive: true, force: true });
+		appDir = undefined;
+	});
+
+	it('leaves out Pages of any Integration that compiles its own modules', async () => {
+		appDir = copyFixtureApp();
+		const appConfig = await createFixtureAppConfig({ rootDir: appDir });
+		const pagesDir = appConfig.absolutePaths.pagesDir;
+		const withTemplates = {
+			...appConfig,
+			integrations: [
+				...appConfig.integrations,
+				{ name: 'templates', extensions: ['.tpl'], compilePageModule: () => ({ default: () => '' }) },
+			],
+		} as unknown as typeof appConfig;
+
+		assert.equal(appConfig.templatesExt.includes('.html'), true);
+		assert.equal(isRolldownServerModuleEntry(path.join(pagesDir, 'about.html'), appConfig), false);
+		assert.equal(isRolldownServerModuleEntry(path.join(pagesDir, 'about.tpl'), withTemplates), false);
+		assert.equal(isRolldownServerModuleEntry(path.join(pagesDir, 'index.ts'), withTemplates), true);
 	});
 });

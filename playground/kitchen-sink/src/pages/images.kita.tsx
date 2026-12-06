@@ -70,7 +70,8 @@ export default eco.page({
 				<p class="text-xs uppercase tracking-[0.24em] text-muted">Render notes</p>
 				<ul class="space-y-3 text-sm leading-7 text-on-background-accent">
 					<li>
-						Imports from <span class="font-mono">ecopages:images</span> are auto-detected and bundled.
+						Imports from <span class="font-mono">ecopages:images</span> resolve in each module that imports
+						them.
 					</li>
 					<li>
 						The same source asset can be rendered in Kita pages and React routes through the matching

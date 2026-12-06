@@ -1,7 +1,8 @@
-import { readdirSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { registerReactAppTests } from './react-production-start.e2e-shared';
+import { DEVELOPMENT_UPDATE_CODE, readBrowserOutput } from '../../utils/browser-build-output';
 
 const distDir = path.join(import.meta.dirname, 'dist-react-production-start-e2e');
 
@@ -18,6 +19,7 @@ test.describe.configure({ mode: 'serial' });
 test.describe('A built React app under `ecopages start`', () => {
 	registerReactAppTests(test, {
 		rendersRequests: true,
+		preloadsModules: true,
 		checkReactModule: (reactModule) => {
 			expect(reactModule.url).toMatch(/-[A-Za-z0-9_-]{8}\.js$/);
 			expect(reactModule.cacheControl).toBe('public, max-age=31536000, immutable');
@@ -62,9 +64,18 @@ test.describe('A built React app under `ecopages start`', () => {
 		expect(await font.text()).toBe('package-css-lib font fixture\n');
 	});
 
-	test('writes nothing into the build output while it serves', () => {
-		const ledgerWrittenAt = statSync(path.join(distDir, 'server/processed-assets.json')).mtimeMs;
+	test('ships none of the development update code in its browser output', () => {
+		const browserFiles = readBrowserOutput(path.join(distDir, 'client'));
 
-		expect(listFilesWrittenAfter(distDir, ledgerWrittenAt)).toEqual([]);
+		expect(browserFiles.length).toBeGreaterThan(0);
+		for (const { file, text } of browserFiles) {
+			expect(text, file).not.toMatch(DEVELOPMENT_UPDATE_CODE);
+		}
+	});
+
+	test('writes nothing into the build output while it serves', () => {
+		const buildFinishedAt = statSync(path.join(distDir, 'server/manifest.json')).mtimeMs;
+
+		expect(listFilesWrittenAfter(distDir, buildFinishedAt)).toEqual([]);
 	});
 });

@@ -1,16 +1,18 @@
 import type { HtmlDocumentContribution } from '../../../html/html-transformer.service.ts';
 import type {
+	DevToolbarRouteInput,
 	IntegrationRendererRenderOptions,
 	InternalIntegrationRendererRenderOptions,
 } from '../../../types/contracts.ts';
 import type { RouteHtmlFinalization } from './route-render-orchestrator.ts';
 import { buildRobotsMetaContribution } from './robots-meta.contribution.ts';
-import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
-import { buildDevToolbarManifestContribution } from '../../../dev-toolbar/dev-toolbar-manifest.ts';
 
 export type RouteHtmlFinalizationContext<C> = {
-	appConfig: EcoPagesAppConfig;
-	watch: boolean;
+	/**
+	 * The dev toolbar's contribution to a route, which the dev session's HMR manager injects; a server outside
+	 * development has none.
+	 */
+	devToolbarContribution?: (input: DevToolbarRouteInput) => HtmlDocumentContribution | undefined;
 	integrationName: string;
 	renderOptions: InternalIntegrationRendererRenderOptions<C>;
 	getDocumentAttributes: (renderOptions: IntegrationRendererRenderOptions<C>) => Record<string, string> | undefined;
@@ -26,16 +28,19 @@ export type RouteHtmlFinalizationContext<C> = {
  *
  * @remarks
  * Merges core robots meta contributions with integration-owned document
- * contributions so page-level `metadata.robots` works across templates. The
- * development toolbar manifest still comes from the higher Development layer;
- * #556 tracks moving its render contribution behind Rendering.
+ * contributions so page-level `metadata.robots` works across templates, and the dev toolbar manifest the injected
+ * {@link RouteHtmlFinalizationContext.devToolbarContribution} hook returns.
  */
 export function buildRouteHtmlFinalization<C>(context: RouteHtmlFinalizationContext<C>): RouteHtmlFinalization {
 	const { renderOptions } = context;
 	const documentAttributes = context.getDocumentAttributes(renderOptions);
 	const integrationContributions = context.getHtmlDocumentContributions({ renderOptions, partial: false }) ?? [];
 	const robotsContribution = buildRobotsMetaContribution(renderOptions.metadata ?? {});
-	const devToolbarContribution = buildRouteDevToolbarManifestContribution(context);
+	const devToolbarContribution = context.devToolbarContribution?.({
+		routeFile: renderOptions.file,
+		integrationName: context.integrationName,
+		pagePackage: renderOptions.pagePackage,
+	});
 	const htmlContributions = [
 		...(robotsContribution ? [robotsContribution] : []),
 		...(devToolbarContribution ? [devToolbarContribution] : []),
@@ -57,18 +62,4 @@ export function buildRouteHtmlFinalization<C>(context: RouteHtmlFinalizationCont
 			return context.applyAttributesToHtmlElement(html, documentAttributes);
 		},
 	};
-}
-
-function buildRouteDevToolbarManifestContribution<C>(
-	context: RouteHtmlFinalizationContext<C>,
-): HtmlDocumentContribution | undefined {
-	return buildDevToolbarManifestContribution(
-		context.appConfig,
-		{ watch: context.watch },
-		{
-			routeFile: context.renderOptions.file,
-			integrationName: context.integrationName,
-			pagePackage: context.renderOptions.pagePackage,
-		},
-	);
 }

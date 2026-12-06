@@ -76,6 +76,6 @@ export async function applyStylesheetProcessors(
 			...(isCssModule ? { exports: transformed.exports } : {}),
 		};
 	};
-	const cache = appConfig.appRuntime?.processedStylesheets;
+	const cache = appConfig.appRuntime?.build?.processedStylesheets;
 	return cache ? cache.get(filepath, content, process) : process();
 }

@@ -65,6 +65,27 @@ export default eco.page({
 
 This strategy uses the **Stale-While-Revalidate** pattern, ensuring visitors always get instant responses.
 
+### Tags from Params
+
+Every page of a dynamic route shares one `cache` object, so they all carry the same tags. Make `cache` a function to tag each page by its own Params. It receives `{ props, params, query }` and returns a `'static'` or `{ revalidate, tags }` strategy:
+
+```tsx
+// src/pages/products/[slug].tsx
+export default eco.page({
+	paths: async () => (await listProducts()).map((product) => ({ params: { slug: product.slug } })),
+	props: async ({ params }) => ({ product: await getProduct(String(params.slug)) }),
+	cache: ({ params }) => ({
+		revalidate: 3600,
+		tags: ['products', `product:${params.slug}`],
+	}),
+	render: ({ product }) => <h1>{product.name}</h1>,
+});
+```
+
+[`services.cache.invalidateByTags(['product:chair-1'])`](#on-demand-invalidation) then drops only `/products/chair-1`, and the next request to it renders again, while `/products/lamp-2` stays cached. The function runs on every render of the page, including a background regeneration, so the stored tags follow the data. `props` is what the page's `props` hook returned, so tags can also come from it. An error the function throws fails the render. It must not return `'dynamic'`, which fails the render too: declare `cache: 'dynamic'` on the page instead.
+
+A page with a `cache` function is cached even when `cache.defaultStrategy` is `'dynamic'`, and a dynamic route still needs `paths` for the build, as with any other non-dynamic page.
+
 ## Global Configuration
 
 You can configure global cache settings in your `eco.config.ts` file using `defineConfig`.
@@ -91,7 +112,18 @@ export default defineConfig({
 | `enabled`         | `boolean`       | `true` in production; `false` in watch mode | Controls whether the cache service is active. Set to `true` to opt into page caching in development watch mode, or `false` to disable it in any environment. |
 | `defaultStrategy` | `CacheStrategy` | `'static'`                      | The default caching strategy for pages that do not specify one.                                                                                                                                                                                                                                                          |
 | `maxEntries`      | `number`        | `1000`                          | Maximum number of items to keep in the default memory store. Oldest items are removed when this limit is reached.                                                                                                                                                                                                        |
-| `store`           | `CacheStore`    | `'memory'`                      | The storage backend to use. You can pass a custom class implementing the `CacheStore` interface (e.g., for Redis).                                                                                                                                                                                                       |
+
+### Custom store
+
+The page cache keeps pages in memory by default. To keep them elsewhere, such as in Redis, pass an object that implements `CacheStore` to `createApp()` in `app.ts`. A store is an object the server creates when it starts, so it goes in `app.ts`, not in the config, which only the build reads. `maxEntries` applies only to the built-in memory store.
+
+```ts
+import { createApp } from '@ecopages/core/create-app';
+import type { CacheStore } from '@ecopages/core';
+
+const store: CacheStore = new RedisCacheStore(redis);
+const app = await createApp({ cache: { store } });
+```
 
 Custom `CacheStore` implementations must return keys evicted by `set()` and keys removed by `invalidateByTags()` or `invalidateByPaths()`. Return an empty array when no entries were removed. The page cache uses these keys to keep its dependency tracking in sync with the backing store.
 
@@ -110,7 +142,12 @@ You can manually invalidate cached pages locally or via an API handler using tag
 import { definePost } from '@ecopages/core';
 
 export const POST = definePost({
+	crossSite: 'allow-non-browser',
 	handler: async ({ request, services, response }) => {
+		const secret = process.env.REVALIDATE_SECRET;
+		if (!secret || request.headers.get('authorization') !== `Bearer ${secret}`) {
+			return response.status(401).json({ error: 'Unauthorized' });
+		}
 		if (!services.cache) return response.json({ revalidated: false });
 
 		const { tags, paths } = await request.json();
@@ -121,6 +158,8 @@ export const POST = definePost({
 	},
 });
 ```
+
+A CMS webhook sends neither `Sec-Fetch-Site` nor `Origin`, so the handler sets `crossSite: 'allow-non-browser'` to get past the [origin check](/docs/server/api-handlers#same-origin-requests). The handler therefore authenticates the caller itself, here with a shared secret, before it invalidates anything.
 
 Path invalidation matches the pathname across query strings and fragments. Calling `invalidateByPaths(['/blog/1'])` clears every cached query and development runtime variant for `/blog/1`.
 

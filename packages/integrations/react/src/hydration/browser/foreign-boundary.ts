@@ -20,11 +20,8 @@ import {
 	getForeignSubtreeKey,
 } from '../foreign-subtree.ts';
 
-type ForeignSubtreeWindow = Window & {
-	__ECO_PAGES__?: {
-		page?: { document?: Document };
-	};
-};
+import { getPageState } from './page-runtime.ts';
+import { boundaries, references, warnedKeys } from './foreign-boundary-runtime.ts';
 
 /**
  * Returns the server HTML of the Foreign Subtree named `key`.
@@ -37,7 +34,7 @@ type ForeignSubtreeWindow = Window & {
  */
 function readServerHtml(key: string): string {
 	const selector = `${FOREIGN_SUBTREE_TAG}[${FOREIGN_SUBTREE_KEY_ATTRIBUTE}="${key}"]`;
-	const navigationDocument = (window as ForeignSubtreeWindow).__ECO_PAGES__?.page?.document;
+	const navigationDocument = getPageState()?.document;
 	for (const source of [navigationDocument, document]) {
 		const boundary = source?.querySelector(selector);
 		if (boundary) return boundary.innerHTML;
@@ -65,8 +62,6 @@ function fillBoundary(boundary: Element | null, html: string): void {
 }
 
 const BOUNDARY_STYLE = { display: FOREIGN_SUBTREE_DISPLAY };
-
-const warnedKeys = new Set<string>();
 
 /**
  * Warns once per key, outside production, that a boundary found no server HTML and stays empty.
@@ -101,8 +96,6 @@ function ForeignSubtree({ subtreeKey, component }: { subtreeKey: string; compone
 	});
 }
 
-const boundaries = new WeakMap<object, ComponentType<Record<string, unknown>>>();
-
 function isForeignEcoComponent(value: unknown): value is EcoComponent {
 	if (typeof value !== 'function') return false;
 	const config = (value as EcoComponent).config;
@@ -134,8 +127,6 @@ export function foreignBoundary<T>(value: T): T {
 	}
 	return boundary as T;
 }
-
-const references = new Map<string, ComponentType<Record<string, unknown>>>();
 
 /**
  * Returns the boundary of the Eco Component another Integration owns that `identity` names, without its module.

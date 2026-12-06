@@ -1,0 +1,61 @@
+.add-to-cart {
+	@apply flex flex-col gap-5;
+}
+
+.add-to-cart__variants {
+	@apply m-0 border-0 p-0;
+
+	legend {
+		@apply mb-2 text-sm font-medium;
+	}
+}
+
+/* The finishes keep Radiant UI's radio group behaviour and show as pills. */
+rui-radio-group.add-to-cart__options {
+	@apply flex flex-row flex-wrap gap-2;
+}
+
+.rui-radio.finish-option {
+	@apply relative inline-flex min-w-12 cursor-pointer items-center justify-center rounded-full border border-border px-4 py-2 text-sm transition-colors;
+
+	.rui-radio__control {
+		@apply hidden;
+	}
+
+	&:hover {
+		@apply bg-surface-container-low;
+	}
+
+	&:has(input:checked) {
+		@apply border-primary bg-primary text-on-primary;
+	}
+
+	&:has(input:focus-visible) {
+		@apply outline-2 outline-offset-2 outline-focus-ring;
+	}
+}
+
+.add-to-cart__row {
+	@apply flex items-stretch gap-3;
+}
+
+rui-number-field.add-to-cart__quantity {
+	@apply w-32 shrink-0;
+}
+
+.add-to-cart__row .rui-button {
+	@apply flex-1;
+}
+
+.add-to-cart__spinner[hidden] {
+	display: none;
+}
+
+.add-to-cart rui-number-field .rui-number-field__input {
+	appearance: textfield;
+}
+
+.add-to-cart rui-number-field .rui-number-field__input::-webkit-inner-spin-button,
+.add-to-cart rui-number-field .rui-number-field__input::-webkit-outer-spin-button {
+	appearance: none;
+}

@@ -1,12 +1,13 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, describe, expect, it, test } from 'vitest';
-import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
+import { afterEach, describe, expect, it, test, vi } from 'vitest';
+import { fileSystem } from '@ecopages/file-system';
 import { getAssetDependencyKey, getDeclaredDependencyKey } from './asset-dependency-keys.ts';
 import { AssetFactory } from './asset.factory.ts';
-import { createAppBrowserClientEntry } from './app-browser-client-bundle.ts';
-import type { ContentScriptAsset, ContentStylesheetAsset, ScriptAsset } from './assets.types.ts';
+import { APP_BROWSER_CLIENT_BUNDLE_ID } from './app-browser-client-bundle.ts';
+import type { BundleProfile, ContentScriptAsset, ContentStylesheetAsset, ScriptAsset } from './assets.types.ts';
+import { SourceKeys } from '../../utils/source-key.ts';
 
 const temporaryRoots: string[] = [];
 
@@ -20,7 +21,7 @@ function createContentScript(overrides: Partial<ContentScriptAsset> = {}): Conte
 	return {
 		kind: 'script',
 		source: 'content',
-		content: 'import "/app/src/page.ts";',
+		content: 'window.page = true;',
 		position: 'head',
 		attributes: { type: 'module', defer: '' },
 		packageRole: 'page-script',
@@ -40,8 +41,11 @@ function createContentStylesheet(overrides: Partial<ContentStylesheetAsset> = {}
 
 const ROOT = '/app';
 
+/** The key of `src/components/counter.script.ts` with the React island profile, as every earlier run computed it. */
+const PROFILE_KEY = 'script:file:src/components/counter.script.ts:body:build:16048210260208725929';
+
 function keyOf(dependency: Parameters<typeof getAssetDependencyKey>[0], rootDir = ROOT): string {
-	return getAssetDependencyKey(dependency, rootDir);
+	return getAssetDependencyKey(dependency, new SourceKeys(rootDir));
 }
 
 describe('getAssetDependencyKey', () => {
@@ -102,7 +106,7 @@ describe('getAssetDependencyKey', () => {
 				{ attributes: { type: 'module', defer: '', 'data-eco-page-bootstrap': 'react-router' } },
 			],
 			['missing attributes', { attributes: undefined }],
-			['content of a page-script without bundled sources', { content: 'import "/app/src/other.ts";' }],
+			['text', { content: 'window.other = true;' }],
 			['groupedBundle', { groupedBundle: { id: 'bundle-1', entryName: 'page-entry' } }],
 		])('a different %s changes the key', (_name, overrides) => {
 			expect(keyOf(createContentScript(overrides))).not.toBe(keyOf(base));
@@ -119,33 +123,44 @@ describe('getAssetDependencyKey', () => {
 
 	describe("build-wide options are part of a script's identity", () => {
 		const filepath = '/app/src/components/counter.script.ts';
-		const jsxOverride = (cacheKey: string): EcoBuildPlugin => ({
-			name: 'ecopages-foreign-jsx-override',
-			cacheKey,
-			setup: () => {},
-		});
+		const islandProfile: BundleProfile = {
+			integration: 'react',
+			id: 'react-island',
+			input: { entrypoint: 'src/counter.tsx', groupedEntrypoints: ['src/counter.tsx'] },
+		};
 
 		test.each<[string, ScriptBundleOptions, ScriptBundleOptions]>([
 			['define', { define: { DEBUG: 'true' } }, { define: { DEBUG: 'false' } }],
 			['treeshaking', { treeshaking: true }, { treeshaking: false }],
-			['plugin cacheKey', { plugins: [jsxOverride('react')] }, { plugins: [jsxOverride('preact')] }],
 			['splitting', { splitting: true }, { splitting: false }],
 			['excludeAppBuildPlugins', {}, { excludeAppBuildPlugins: ['ecopages-alias-resolver'] }],
+			['bundle profile', {}, { profile: islandProfile }],
+			[
+				'bundle profile integration',
+				{ profile: islandProfile },
+				{ profile: { ...islandProfile, integration: 'preact' } },
+			],
+			['bundle profile id', { profile: islandProfile }, { profile: { ...islandProfile, id: 'react-page' } }],
+			[
+				'bundle profile input',
+				{ profile: islandProfile },
+				{ profile: { ...islandProfile, input: { entrypoint: 'src/other.tsx' } } },
+			],
 		])('two declarations of one file that differ only in %s get different keys', (_name, left, right) => {
 			expect(keyOf(AssetFactory.createFileScript({ filepath, bundleOptions: left }))).not.toBe(
 				keyOf(AssetFactory.createFileScript({ filepath, bundleOptions: right })),
 			);
 		});
 
-		it('changes with the order of plugins, since the first plugin to answer a hook wins', () => {
-			const alias: EcoBuildPlugin = { name: 'alias', setup: () => {} };
-			const override = jsxOverride('react');
-
+		it('keys one bundle profile the same in every run, from its JSON alone', () => {
 			expect(
-				keyOf(AssetFactory.createFileScript({ filepath, bundleOptions: { plugins: [alias, override] } })),
-			).not.toBe(
-				keyOf(AssetFactory.createFileScript({ filepath, bundleOptions: { plugins: [override, alias] } })),
-			);
+				keyOf(
+					AssetFactory.createFileScript({
+						filepath,
+						bundleOptions: { profile: JSON.parse(JSON.stringify(islandProfile)) },
+					}),
+				),
+			).toBe(PROFILE_KEY);
 		});
 
 		it('does not depend on the order of define entries', () => {
@@ -158,7 +173,6 @@ describe('getAssetDependencyKey', () => {
 	describe('a project moved to another root', () => {
 		const declarationsUnder = (rootDir: string) => {
 			const member = (file: string) => path.join(rootDir, 'src', file);
-			const members = [member('a.script.ts'), member('b.script.ts')];
 			return [
 				AssetFactory.createFileScript({ filepath: member('counter.script.ts') }),
 				AssetFactory.createFileStylesheet({ filepath: member('site.css') }),
@@ -166,17 +180,13 @@ describe('getAssetDependencyKey', () => {
 				AssetFactory.createNodeModuleScript({
 					importPath: path.join(rootDir, 'node_modules/radiant/hydrator.js'),
 				}),
-				createContentScript({
-					content: members.map((filePath) => `import ${JSON.stringify(filePath)};`).join('\n'),
-					bundledSourceFilepaths: members,
+				createContentScript({ content: 'window.theme = true;' }),
+				AssetFactory.createFileScript({
+					filepath: member('counter.script.ts'),
+					name: 'lazy-counter',
+					bundle: true,
+					groupedBundle: { id: APP_BROWSER_CLIENT_BUNDLE_ID, entryName: 'lazy-counter' },
 				}),
-				createContentScript({
-					name: 'island-counter',
-					packageRole: 'keep-separate',
-					content: `import * as ComponentModule from ${JSON.stringify(member('counter.tsx'))};`,
-					bundledSourceFilepaths: [member('counter.tsx')],
-				}),
-				createAppBrowserClientEntry({ entryName: 'lazy-counter', importPath: member('counter.script.ts') }),
 				AssetFactory.createFileStylesheet({
 					filepath: path.join(
 						rootDir,
@@ -196,26 +206,18 @@ describe('getAssetDependencyKey', () => {
 			expect(after).toEqual(before);
 		});
 
-		it('keys a package stylesheet by its package path, wherever the package is installed', () => {
-			const stylesheet = (filepath: string) =>
-				AssetFactory.createFileStylesheet({ filepath, fromPackage: 'some-lib/css/style.css' });
-
-			expect(
-				keyOf(stylesheet('/app/node_modules/.pnpm/some-lib@1.0.0/node_modules/some-lib/css/style.css')),
-			).toBe(keyOf(stylesheet('/app/node_modules/.pnpm/some-lib@2.0.0/node_modules/some-lib/css/style.css')));
-		});
-
-		it('still keys a generated script by its text apart from the member paths', () => {
-			const entry = (content: string) =>
-				createContentScript({
-					name: 'page-entry',
-					content,
-					bundledSourceFilepaths: ['/app/src/page.tsx'],
+		it('keys a package stylesheet by its source key, wherever the package is installed, one key per version', () => {
+			const stylesheet = (version: string, filepath?: string) =>
+				AssetFactory.createFileStylesheet({
+					sourceKey: `package:some-lib@${version}/css/style.css`,
+					...(filepath ? { filepath } : {}),
+					fromPackage: `some-lib@${version}/css/style.css`,
 				});
 
-			expect(keyOf(entry('import "/app/src/page.tsx"; hydrate();'))).not.toBe(
-				keyOf(entry('import "/app/src/page.tsx"; hydrate({ router: true });')),
+			expect(keyOf(stylesheet('1.0.0', '/app/node_modules/some-lib/css/style.css'))).toBe(
+				keyOf(stylesheet('1.0.0')),
 			);
+			expect(keyOf(stylesheet('1.0.0'))).not.toBe(keyOf(stylesheet('2.0.0')));
 		});
 
 		it('keys a node-module script by package path, whatever the store layout of the install', () => {
@@ -240,16 +242,91 @@ describe('getAssetDependencyKey', () => {
 			);
 		});
 
-		it('keeps two generated scripts of one member apart by name', () => {
-			const island = (name: string) =>
-				createContentScript({
-					name,
-					packageRole: 'keep-separate',
-					content: 'import * as ComponentModule from "/app/src/widgets.tsx";',
-					bundledSourceFilepaths: ['/app/src/widgets.tsx'],
-				});
+		it('keys a node-module script declared by a path under the root as the build does, reading no file at a sealed start', () => {
+			const root = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-node-module-project-key-')));
+			temporaryRoots.push(root);
+			writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'app', version: '1.0.0' }));
+			mkdirSync(path.join(root, 'src/vendor'), { recursive: true });
+			writeFileSync(path.join(root, 'src/vendor/widget.js'), 'export {};');
+			const script = AssetFactory.createNodeModuleScript({ importPath: path.join(root, 'src/vendor/widget.js') });
+			const started = new SourceKeys(root);
+			started.seal({ declared: {}, paths: {} });
+			const reads = (['exists', 'readFileSync', 'realpath'] as const).map((method) =>
+				vi.spyOn(fileSystem, method),
+			);
 
-			expect(keyOf(island('island-counter'))).not.toBe(keyOf(island('island-cart')));
+			const startedKey = getAssetDependencyKey(script, started);
+			const sourceReads = reads
+				.flatMap((spy) => spy.mock.calls.map(([file]) => file))
+				.filter((file) => file.startsWith(`${root}/src`));
+
+			expect(sourceReads).toEqual([]);
+			expect(startedKey).toBe(keyOf(script, root));
+		});
+
+		it('keys a node-module script of a workspace package at a standalone start as the build keyed its TypeScript source', () => {
+			const base = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-node-module-compiled-key-')));
+			temporaryRoots.push(base);
+			const writePackage = (packageDir: string, file: string) => {
+				mkdirSync(path.join(packageDir, 'src'), { recursive: true });
+				writeFileSync(
+					path.join(packageDir, 'package.json'),
+					JSON.stringify({ name: '@acme/radiant', version: '1.0.0' }),
+				);
+				writeFileSync(path.join(packageDir, 'src', file), 'export {};');
+			};
+			const workspaceDir = path.join(base, 'packages', 'radiant');
+			writePackage(workspaceDir, 'hydrator.ts');
+			const buildRoot = path.join(base, 'apps', 'site');
+			mkdirSync(buildRoot, { recursive: true });
+			const startRoot = path.join(base, 'deploy', 'site');
+			const copiedDir = path.join(startRoot, 'dist', 'server', 'node_modules', '@acme', 'radiant');
+			writePackage(copiedDir, 'hydrator.js');
+			const started = new SourceKeys(startRoot);
+			started.seal({
+				declared: {},
+				paths: {},
+				compiled: {
+					'package:@acme/radiant@1.0.0/src/hydrator.js': 'package:@acme/radiant@1.0.0/src/hydrator.ts',
+				},
+			});
+
+			const built = keyOf(
+				AssetFactory.createNodeModuleScript({ importPath: path.join(workspaceDir, 'src', 'hydrator.ts') }),
+				buildRoot,
+			);
+			const startedKey = getAssetDependencyKey(
+				AssetFactory.createNodeModuleScript({ importPath: path.join(copiedDir, 'src', 'hydrator.js') }),
+				started,
+			);
+
+			expect(startedKey).toBe(built);
+		});
+
+		it('keys a file script of a linked package by its package, when the app moves to another depth and the package stays', () => {
+			const base = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-workspace-key-')));
+			temporaryRoots.push(base);
+			const packageDir = path.join(base, 'packages', 'ui');
+			mkdirSync(path.join(packageDir, 'src'), { recursive: true });
+			writeFileSync(
+				path.join(packageDir, 'package.json'),
+				JSON.stringify({ name: '@acme/ui', version: '1.0.0' }),
+			);
+			const keysAt = (rootDir: string) => {
+				mkdirSync(rootDir, { recursive: true });
+				return [
+					AssetFactory.createFileScript({ filepath: path.join(packageDir, 'src/island.script.ts') }),
+					createContentStylesheet({ processingOrigin: path.join(packageDir, 'src/card.css') }),
+					AssetFactory.createFileScript({
+						filepath: path.join(rootDir, 'src/app.script.ts'),
+						bundledSourceFilepaths: [path.join(packageDir, 'src/island.script.ts')],
+					}),
+				].map((dependency) => keyOf(dependency, rootDir));
+			};
+
+			expect(keysAt(path.join(base, 'deploy', 'a', 'b', 'site'))).toEqual(
+				keysAt(path.join(base, 'apps', 'site')),
+			);
 		});
 
 		it('still tells two files of the same project apart', () => {
@@ -266,14 +343,14 @@ describe('getAssetDependencyKey', () => {
 			expect(
 				getDeclaredDependencyKey(
 					{ ...declared, bundle: true, groupedBundle: { id: 'app-browser-client', entryName: 'client-1' } },
-					ROOT,
+					new SourceKeys(ROOT),
 				),
-			).toBe(getDeclaredDependencyKey(declared, ROOT));
+			).toBe(getDeclaredDependencyKey(declared, new SourceKeys(ROOT)));
 		});
 
 		it('keeps declarations with different build options apart', () => {
-			expect(getDeclaredDependencyKey(declared, ROOT)).not.toBe(
-				getDeclaredDependencyKey({ ...declared, bundleOptions: { minify: false } }, ROOT),
+			expect(getDeclaredDependencyKey(declared, new SourceKeys(ROOT))).not.toBe(
+				getDeclaredDependencyKey({ ...declared, bundleOptions: { minify: false } }, new SourceKeys(ROOT)),
 			);
 		});
 	});

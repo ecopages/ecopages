@@ -1,23 +1,22 @@
+import { assertStandalonePlatform } from '../deployment/standalone-manifest.ts';
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
-import { SERVER_BUNDLE_DIR } from '../utils/resolve-entry-file.ts';
-import { PRODUCTION_ROUTES_FILENAME } from './production-route-list.ts';
+import { CLIENT_OUTPUT_DIR } from '../utils/resolve-entry-file.ts';
+import { ProductionBundle, type ListedFile } from '../deployment/production-bundle.ts';
+import { isProductionRouteList, PRODUCTION_ROUTES_FILENAME } from './production-route-list.ts';
 import { SERVER_MODULES_MANIFEST_FILENAME } from './server/server-modules-manifest.ts';
 import { PRODUCTION_ASSET_LEDGER_FILENAME } from './production-asset-ledger.ts';
-
-function describe(rootDir: string, filePath: string): string {
-	return path.relative(rootDir, filePath) || '.';
-}
 
 type JsonObjectReadResult =
 	{ kind: 'valid'; value: Record<string, unknown> } | { kind: 'missing' } | { kind: 'invalid'; error: unknown };
 
-function readJsonObject(filePath: string): JsonObjectReadResult {
-	if (!fileSystem.exists(filePath)) {
+function readJsonObject(bundle: ProductionBundle, filePath: string, label: string): JsonObjectReadResult {
+	const resolved = bundle.resolve(filePath, label);
+	if (resolved === undefined) {
 		return { kind: 'missing' };
 	}
 	try {
-		const parsed: unknown = JSON.parse(fileSystem.readFileSync(filePath));
+		const parsed: unknown = JSON.parse(fileSystem.readFileSync(resolved));
 		if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
 			return { kind: 'invalid', error: new TypeError('Expected a JSON object.') };
 		}
@@ -27,120 +26,174 @@ function readJsonObject(filePath: string): JsonObjectReadResult {
 	}
 }
 
-function requireJsonObject(rootDir: string, filePath: string, label: string): Record<string, unknown> {
-	const result = readJsonObject(filePath);
+function requireJsonObject(bundle: ProductionBundle, filePath: string, label: string): Record<string, unknown> {
+	const result = readJsonObject(bundle, filePath, label);
 	if (result.kind === 'valid') return result.value;
 	if (result.kind === 'missing') {
 		throw new Error(
-			`The production ${label} ${describe(rootDir, filePath)} is missing. Run \`ecopages build\` again.`,
+			`The production ${label} ${bundle.describe(filePath)} is missing. Run \`ecopages build\` again.`,
 		);
 	}
 	throw new Error(
-		`The production ${label} ${describe(rootDir, filePath)} is invalid or unreadable. Run \`ecopages build\` again.`,
+		`The production ${label} ${bundle.describe(filePath)} is invalid or unreadable. Run \`ecopages build\` again.`,
 		{ cause: result.error },
 	);
 }
 
-function requireBuildId(rootDir: string, filePath: string, payload: Record<string, unknown>): string {
+function requireBuildId(bundle: ProductionBundle, filePath: string, payload: Record<string, unknown>): string {
 	if (typeof payload.buildId !== 'string' || payload.buildId.length === 0) {
-		throw new Error(`${describe(rootDir, filePath)} is missing a build id. Run \`ecopages build\` again.`);
+		throw new Error(`${bundle.describe(filePath)} is missing a build id. Run \`ecopages build\` again.`);
 	}
 	return payload.buildId;
 }
 
-function requireExisting(rootDir: string, filePath: string, label: string): void {
-	if (!fileSystem.exists(filePath)) {
-		throw new Error(
-			`The production ${label} ${describe(rootDir, filePath)} is missing. Run \`ecopages build\` again.`,
-		);
-	}
-}
-
 function requireMatchingBuildId(
-	rootDir: string,
+	bundle: ProductionBundle,
 	buildId: string,
 	deployManifestPath: string,
 	filePath: string,
 	payload: Record<string, unknown>,
 ): void {
-	if (requireBuildId(rootDir, filePath, payload) !== buildId) {
+	if (requireBuildId(bundle, filePath, payload) !== buildId) {
 		throw new Error(
-			`Production manifests disagree on the build id (${describe(rootDir, deployManifestPath)} vs ${describe(rootDir, filePath)}). Run \`ecopages build\` again.`,
+			`Production manifests disagree on the build id (${bundle.describe(deployManifestPath)} vs ${bundle.describe(filePath)}). Run \`ecopages build\` again.`,
 		);
 	}
 }
 
-function requireListedFiles(
-	rootDir: string,
+/** The listed strings of `values`, each resolved with `resolvePath`. */
+function listed(
 	values: Iterable<unknown>,
 	resolvePath: (relativePath: string) => string,
 	label: string,
-): void {
-	for (const relativePath of values) {
-		if (typeof relativePath !== 'string') continue;
-		requireExisting(rootDir, resolvePath(relativePath), label);
-	}
-}
-
-function requireServerModules(rootDir: string, serverDir: string, buildId: string, deployManifestPath: string): void {
-	const serverModulesPath = path.join(serverDir, SERVER_MODULES_MANIFEST_FILENAME);
-	const serverModules = requireJsonObject(rootDir, serverModulesPath, 'server-modules map');
-	requireMatchingBuildId(rootDir, buildId, deployManifestPath, serverModulesPath, serverModules);
-	const modules = serverModules.modules;
-	if (!modules || typeof modules !== 'object' || Array.isArray(modules)) {
-		throw new Error(
-			`${describe(rootDir, serverModulesPath)} is missing a modules map. Run \`ecopages build\` again.`,
-		);
-	}
-	requireListedFiles(
-		rootDir,
-		Object.values(modules),
-		(relativePath) => path.join(serverDir, relativePath),
-		'server module',
+	listedBy: string,
+): ListedFile[] {
+	return [...values].flatMap((value) =>
+		typeof value === 'string' ? [{ file: resolvePath(value), label, listedBy }] : [],
 	);
 }
 
-function requireAssetLedger(rootDir: string, serverDir: string, buildId: string, deployManifestPath: string): void {
+function listServerModules(
+	bundle: ProductionBundle,
+	serverDir: string,
+	buildId: string,
+	deployManifestPath: string,
+): ListedFile[] {
+	const serverModulesPath = path.join(serverDir, SERVER_MODULES_MANIFEST_FILENAME);
+	const serverModules = requireJsonObject(bundle, serverModulesPath, 'server-modules map');
+	requireMatchingBuildId(bundle, buildId, deployManifestPath, serverModulesPath, serverModules);
+	const modules = serverModules.modules;
+	if (!modules || typeof modules !== 'object' || Array.isArray(modules)) {
+		throw new Error(
+			`${bundle.describe(serverModulesPath)} is missing a modules map. Run \`ecopages build\` again.`,
+		);
+	}
+	return listed(
+		Object.values(modules),
+		(relativePath) => path.join(serverDir, relativePath),
+		'server module',
+		serverModulesPath,
+	);
+}
+
+/** The outputs of one record of the ledger (`shells`, `packagedDependencies`) that are files. */
+function replayedOutputs(record: unknown): unknown[] {
+	if (typeof record !== 'object' || record === null) return [];
+	return Object.values(record).flatMap((assets: unknown) =>
+		Array.isArray(assets)
+			? assets.flatMap((asset: { filepath?: unknown; inline?: unknown }) =>
+					asset?.filepath && !asset.inline ? [asset.filepath] : [],
+				)
+			: [],
+	);
+}
+
+function listAssetOutputs(
+	bundle: ProductionBundle,
+	serverDir: string,
+	buildId: string,
+	deployManifestPath: string,
+): ListedFile[] {
 	const ledgerPath = path.join(serverDir, PRODUCTION_ASSET_LEDGER_FILENAME);
-	const ledger = requireJsonObject(rootDir, ledgerPath, 'asset ledger');
-	requireMatchingBuildId(rootDir, buildId, deployManifestPath, ledgerPath, ledger);
+	const ledger = requireJsonObject(bundle, ledgerPath, 'asset ledger');
+	requireMatchingBuildId(bundle, buildId, deployManifestPath, ledgerPath, ledger);
 	const entryOutputs = Array.isArray(ledger.entries)
 		? ledger.entries.flatMap((entry: { asset?: { filepath?: unknown } }) => entry.asset?.filepath ?? [])
 		: [];
 	const browserOutputs = Array.isArray(ledger.browserOutputs) ? ledger.browserOutputs : [];
-	requireListedFiles(
-		rootDir,
-		[...entryOutputs, ...browserOutputs],
-		(relativePath) => path.resolve(rootDir, relativePath),
-		'asset output',
-	);
+	const clientDir = path.join(bundle.dir, CLIENT_OUTPUT_DIR);
+	const scriptUrls =
+		typeof ledger.htmlPageModuleScriptUrls === 'object' && ledger.htmlPageModuleScriptUrls !== null
+			? Object.values(ledger.htmlPageModuleScriptUrls)
+			: [];
+	return [
+		...listed(
+			[
+				...entryOutputs,
+				...browserOutputs,
+				...replayedOutputs(ledger.shells),
+				...replayedOutputs(ledger.packagedDependencies),
+			],
+			(relativePath) => path.resolve(bundle.dir, relativePath),
+			'asset output',
+			ledgerPath,
+		),
+		...listed(
+			scriptUrls,
+			(url) => path.resolve(clientDir, url.replace(/^\/+/, '').split(/[?#]/, 1)[0] ?? ''),
+			'asset output',
+			ledgerPath,
+		),
+	];
 }
 
 /**
  * Checks that `dist/` is a complete production export: one build id across its
  * manifests, and every listed output exists. It does not read sources.
+ *
+ * @remarks
+ * Every file the manifests list must lie in the bundle, checked by path before any listed file is touched, and a file
+ * of the bundle is followed through links only while they stay in it ({@link ProductionBundle}); the bundle's own
+ * folder may be a link, as `dist -> releases/v1` is. Ledger outputs resolve from the bundle, never from the app root.
+ * A standalone build is checked for the platform its native packages were built for first, and each package it
+ * copied must be in its `node_modules`; their files are not hashed.
  */
 export function assertProductionDistComplete(rootDir: string, distDir: string): void {
-	const resolvedRoot = path.resolve(rootDir);
-	const resolvedDist = path.resolve(resolvedRoot, distDir);
-	const serverDir = path.join(resolvedDist, SERVER_BUNDLE_DIR);
-	const deployManifestPath = path.join(serverDir, 'manifest.json');
-	const deployManifest = requireJsonObject(resolvedRoot, deployManifestPath, 'bundle manifest');
-	const buildId = requireBuildId(resolvedRoot, deployManifestPath, deployManifest);
+	const bundle = new ProductionBundle(distDir, rootDir);
+	const { serverDir } = bundle;
+	const deployManifestPath = bundle.manifestPath;
+	const deployManifest = requireJsonObject(bundle, deployManifestPath, 'bundle manifest');
+	const buildId = requireBuildId(bundle, deployManifestPath, deployManifest);
+	const standalone = bundle.requireManifest().standalone;
+	assertStandalonePlatform(standalone, bundle.describe(bundle.dir));
 
 	if (typeof deployManifest.serverEntry !== 'string' || deployManifest.serverEntry.length === 0) {
 		throw new Error(
-			`${describe(resolvedRoot, deployManifestPath)} is missing a server entry. Run \`ecopages build\` again.`,
+			`${bundle.describe(deployManifestPath)} is missing a server entry. Run \`ecopages build\` again.`,
 		);
 	}
-	requireExisting(resolvedRoot, path.join(serverDir, deployManifest.serverEntry), 'server entry');
-	if (typeof deployManifest.emittedConfigModule === 'string' && deployManifest.emittedConfigModule.length > 0) {
-		requireExisting(resolvedRoot, path.join(serverDir, deployManifest.emittedConfigModule), 'emitted config');
-	}
+	const files: ListedFile[] = [
+		{ file: path.join(serverDir, deployManifest.serverEntry), label: 'server entry', listedBy: deployManifestPath },
+		bundle.listedServeConfig(),
+	];
 
 	const routeListPath = path.join(serverDir, PRODUCTION_ROUTES_FILENAME);
-	const routeList = requireJsonObject(resolvedRoot, routeListPath, 'route list');
-	requireMatchingBuildId(resolvedRoot, buildId, deployManifestPath, routeListPath, routeList);
-	requireServerModules(resolvedRoot, serverDir, buildId, deployManifestPath);
-	requireAssetLedger(resolvedRoot, serverDir, buildId, deployManifestPath);
+	const routeList = requireJsonObject(bundle, routeListPath, 'route list');
+	requireMatchingBuildId(bundle, buildId, deployManifestPath, routeListPath, routeList);
+	if (!isProductionRouteList(routeList)) {
+		throw new Error(
+			`The production route list ${bundle.describe(routeListPath)} is invalid or unreadable. Run \`ecopages build\` again.`,
+		);
+	}
+	files.push(
+		...listServerModules(bundle, serverDir, buildId, deployManifestPath),
+		...listAssetOutputs(bundle, serverDir, buildId, deployManifestPath),
+		...(standalone?.packages ?? []).map((pkg) => ({
+			file: path.join(serverDir, 'node_modules', pkg.path, 'package.json'),
+			label: `copied package ${pkg.name}@${pkg.version}`,
+			listedBy: deployManifestPath,
+		})),
+	);
+	for (const file of files) bundle.requireListed(file);
+	for (const { file, label } of files) bundle.require(file, label);
 }

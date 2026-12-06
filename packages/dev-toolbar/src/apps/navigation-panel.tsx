@@ -4,6 +4,7 @@ import { customElement } from '@ecopages/radiant/decorators/custom-element';
 import { state } from '@ecopages/radiant/decorators/state';
 import type { JsxCustomElementAttributes } from '@ecopages/jsx';
 import { ECO_NAVIGATION_LIFECYCLE_EVENTS } from '@ecopages/core/client';
+import { isHmrConnected } from '@ecopages/core/dev-client';
 import type { EcoDevManifest } from '../api/manifest-contract.ts';
 import { readDevManifestFromDocument } from '../api/dev-manifest.ts';
 import { DEV_TOOLBAR_NAV_HISTORY_PAGE_SIZE } from '../runtime/constants.ts';
@@ -140,7 +141,7 @@ export class EcoDevToolbarNavigation extends RadiantElement {
 	}
 
 	override render() {
-		const hmrConnected = Boolean((window as Window & { __ECO_HMR_CONNECTED__?: boolean }).__ECO_HMR_CONNECTED__);
+		const hmrConnected = isHmrConnected();
 		const history = [...(this.snapshot?.history ?? [])].reverse();
 		const totalPages = Math.max(1, Math.ceil(history.length / DEV_TOOLBAR_NAV_HISTORY_PAGE_SIZE));
 		const page = Math.min(this.historyPage, totalPages - 1);

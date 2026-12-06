@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { HtmlTemplateProps } from '@ecopages/core';
 import type { IntegrationRendererRenderOptions } from '@ecopages/core/integration';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
-import type { AssetProcessingService } from '@ecopages/core/integration';
+import type { AssetProcessingService } from '@ecopages/core/integration/build';
 import type { ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { composeLayoutPageTree, assertComposablePage } from '../render/layout-compose.ts';
@@ -38,13 +38,12 @@ const appConfig = await finalizeEcoPagesConfig({
 describe('React SSR and hydration layout parity', () => {
 	const assetService = {
 		processDependencies: vi.fn(() => Promise.resolve([])),
-		getHmrManager: vi.fn(() => undefined),
 	} as unknown as AssetProcessingService;
 
 	it('should match nested layout tier order between SSR and composeLayoutPageTree', async () => {
 		const renderer = new TestReactRenderer({
 			appConfig,
-			assetProcessingService: assetService,
+			assetResolver: assetService,
 		});
 		const { react } = renderer.getRuntime();
 

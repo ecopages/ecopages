@@ -29,7 +29,7 @@ function createAppConfig(): EcoPagesAppConfig {
 		rootDir: '/app',
 		loaders: new Map(),
 		appRuntime: {
-			buildManifest,
+			build: { buildManifest },
 		},
 		absolutePaths: {
 			projectDir: '/app',
@@ -63,7 +63,7 @@ test('mergeCallerBuildPlugins keeps app plugins on collision and prepends unique
 	assert.equal(merged[1]?.setup, appPlugin.setup);
 });
 
-test('createServerBuildRequest omits the import.meta source rewrite in production', () => {
+test('createServerBuildRequest rewrites no import.meta in production', () => {
 	vi.stubEnv('NODE_ENV', 'production');
 	try {
 		const request = createServerBuildRequest(createAppConfig(), {
@@ -72,7 +72,7 @@ test('createServerBuildRequest omits the import.meta source rewrite in productio
 		});
 
 		assert.equal(
-			request.plugins?.some((plugin) => plugin.name === 'preserve-import-meta-for-server-output'),
+			request.plugins?.some((entry) => entry.name === 'preserve-import-meta-for-server-output'),
 			false,
 		);
 	} finally {
@@ -104,7 +104,7 @@ test('createServerBuildRequest keeps import.meta at the source for the directory
 	const transformFor = async (input: { runtimeOutdir?: string }) => {
 		const request = createServerBuildRequest(appConfig, {
 			entrypoints: ['/app/src/pages/index.ts'],
-			outdir: '/app/.eco/.server-modules',
+			outdir: '/app/.eco/server-graph',
 			...input,
 		});
 		const plugin = request.plugins?.find(
@@ -228,7 +228,7 @@ function createOrderedAppConfig(): EcoPagesAppConfig {
 		rootDir: '/app',
 		loaders: new Map(),
 		appRuntime: {
-			buildManifest,
+			build: { buildManifest },
 		},
 		absolutePaths: { projectDir: '/app' },
 		integrations: [{ name: 'react', extensions: ['.tsx'], jsxImportSource: 'react' }],
@@ -363,8 +363,8 @@ test.each([
 );
 
 test('server and browser builds of one file give each declaration the same component id', async () => {
-	const appConfig = createOrderedAppConfig();
 	const dir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'ecopages-identity-parity-')));
+	const appConfig = { ...createOrderedAppConfig(), rootDir: dir } as EcoPagesAppConfig;
 	try {
 		const entry = path.join(dir, 'widgets.tsx');
 		writeFileSync(

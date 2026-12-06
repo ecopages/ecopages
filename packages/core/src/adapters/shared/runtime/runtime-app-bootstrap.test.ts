@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
-import { resolveRuntimeBinding, resolveServeRuntimeOrigin } from './runtime-app-bootstrap.ts';
+import { resolveEnvServeAddress, resolveRuntimeBinding, resolveServeRuntimeOrigin } from './runtime-app-bootstrap.ts';
 
 describe('resolveServeRuntimeOrigin', () => {
 	it('normalizes hostname and port into an origin string', () => {
@@ -24,8 +24,21 @@ describe('resolveServeRuntimeOrigin', () => {
 	});
 });
 
+describe('resolveEnvServeAddress', () => {
+	it('reads ECOPAGES_PORT and ECOPAGES_HOSTNAME', () => {
+		assert.deepEqual(
+			resolveEnvServeAddress({ ECOPAGES_PORT: '4100', ECOPAGES_HOSTNAME: '127.0.0.1' } as NodeJS.ProcessEnv),
+			{ hostname: '127.0.0.1', port: 4100 },
+		);
+	});
+
+	it('falls back to the default dev address', () => {
+		assert.deepEqual(resolveEnvServeAddress({} as NodeJS.ProcessEnv), { hostname: 'localhost', port: 3000 });
+	});
+});
+
 describe('runtime app bootstrap', () => {
-	it('prefers CLI binding values over environment values', () => {
+	it('binds the address the launcher names in the environment, under the server options', () => {
 		const binding = resolveRuntimeBinding({
 			cliArgs: {
 				preview: false,
@@ -34,15 +47,13 @@ describe('runtime app bootstrap', () => {
 				dev: true,
 				serveOnly: false,
 				keepGoing: false,
-				port: 4321,
-				hostname: '127.0.0.1',
 			},
 			serverOptions: {
 				custom: true,
 			},
 			env: {
-				ECOPAGES_PORT: '9999',
-				ECOPAGES_HOSTNAME: 'env-host',
+				ECOPAGES_PORT: '4321',
+				ECOPAGES_HOSTNAME: '127.0.0.1',
 			} as NodeJS.ProcessEnv,
 		});
 
@@ -65,8 +76,6 @@ describe('runtime app bootstrap', () => {
 				dev: false,
 				serveOnly: false,
 				keepGoing: false,
-				port: undefined,
-				hostname: undefined,
 			},
 			env: {} as NodeJS.ProcessEnv,
 		});
@@ -84,8 +93,6 @@ describe('runtime app bootstrap', () => {
 				dev: false,
 				serveOnly: false,
 				keepGoing: false,
-				port: undefined,
-				hostname: undefined,
 			},
 			env: {
 				ECOPAGES_PORT: '3000',

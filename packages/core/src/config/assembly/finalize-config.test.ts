@@ -6,30 +6,39 @@ import { RolldownBuildAdapter } from '../../build/rolldown/rolldown-build-adapte
 import { requireAppRuntime } from './app-runtime.ts';
 import { DEFAULT_ECOPAGES_HOSTNAME, DEFAULT_ECOPAGES_PORT } from '../../constants.ts';
 import { appLogger } from '../../global/app-logger.ts';
-import { IntegrationPlugin } from '../../plugins/integration-plugin.ts';
+import type { IntegrationPlugin } from '../../plugins/integration-plugin.ts';
+import {
+	TestIntegrationPlugin,
+	testIntegrationConfig,
+	TestStringRenderer,
+} from '../../__fixtures__/test-integration.ts';
 import { Processor } from '../../plugins/processor.ts';
 import { fileSystem } from '@ecopages/file-system';
 import { finalizeEcoPagesConfig } from './finalize-config.ts';
+import { finalizeServeConfig } from './finalize-serve-config.ts';
+import type { ServeConfig } from '../../deployment/serve-config.ts';
 import type { EcoPagesUserConfig } from '../user-config-types.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
+import { requireBuildRuntime } from '../../utils/app-runtime.ts';
+import { describeStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
 
 const createMockIntegration = (
 	name: string,
 	extensions: string[],
 	plugins: EcoBuildPlugin[] = [],
 ): IntegrationPlugin => {
-	return new (class extends IntegrationPlugin {
-		renderer = vi.fn() as any;
+	return new (class extends TestIntegrationPlugin {
 		override plugins(): EcoBuildPlugin[] {
 			return plugins;
 		}
-		override extensions: string[];
-		constructor() {
-			super({ name, extensions });
-			this.extensions = extensions;
-		}
-	})();
+	})(testIntegrationConfig({ name, extensions, renderer: TestStringRenderer }));
 };
+
+/** The serve config `eco.serve.mjs` records for `integration`, for a graph two folders below the app root. */
+const serveConfigOf = ({ serve, serveIntegration }: IntegrationPlugin): ServeConfig => ({
+	data: { rootFromGraph: '../..', integrations: [serve], stylesheets: describeStylesheetKinds() },
+	integrations: [serveIntegration],
+});
 
 const finalize = (userConfig: EcoPagesUserConfig = {}) =>
 	finalizeEcoPagesConfig({
@@ -39,14 +48,11 @@ const finalize = (userConfig: EcoPagesUserConfig = {}) =>
 	});
 
 describe('finalizeEcoPagesConfig configModuleFiles', () => {
-	test.each([
-		{ source: 'a config loaded from source', configFile: 'eco.config.ts', scanned: true },
-		{ source: 'the emitted production config', configFile: 'dist/server/eco.config.mjs', scanned: false },
-	])('lists the files that $source imports only when it is scanned', async ({ configFile, scanned }) => {
+	test('lists the files a config loaded from source imports', async () => {
 		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'eco-config-module-files-')));
 		try {
 			const optionsPath = path.join(rootDir, 'src/options.ts');
-			const configFilePath = path.join(rootDir, configFile);
+			const configFilePath = path.join(rootDir, 'eco.config.ts');
 			fs.mkdirSync(path.dirname(optionsPath), { recursive: true });
 			fs.mkdirSync(path.dirname(configFilePath), { recursive: true });
 			fs.writeFileSync(optionsPath, 'export const options = { a: 1 };\n');
@@ -57,9 +63,7 @@ describe('finalizeEcoPagesConfig configModuleFiles', () => {
 
 			const appConfig = await finalizeEcoPagesConfig({ rootDir }, { configFilePath });
 
-			expect(appConfig.absolutePaths.configModuleFiles.sort()).toEqual(
-				(scanned ? [configFilePath, optionsPath] : [configFilePath]).sort(),
-			);
+			expect(appConfig.absolutePaths.configModuleFiles.sort()).toEqual([configFilePath, optionsPath].sort());
 		} finally {
 			fs.rmSync(rootDir, { recursive: true, force: true });
 		}
@@ -90,6 +94,45 @@ describe('finalizeEcoPagesConfig headers', () => {
 		await expect(finalize({ headers: [{ source: 'assets', headers: {} }] })).rejects.toThrow(
 			'Invalid "headers" option at index 0',
 		);
+	});
+});
+
+describe('finalizeEcoPagesConfig maxRequestBodySize', () => {
+	test('keeps a size in bytes or Infinity and defaults to 10 MiB', async () => {
+		expect((await finalize({ maxRequestBodySize: 1024 })).maxRequestBodySize).toBe(1024);
+		expect((await finalize({ maxRequestBodySize: Number.POSITIVE_INFINITY })).maxRequestBodySize).toBe(
+			Number.POSITIVE_INFINITY,
+		);
+		expect((await finalize({})).maxRequestBodySize).toBe(10 * 1024 * 1024);
+	});
+
+	test.each([0, -1, Number.NaN, '1024', true])('rejects %s', async (size) => {
+		await expect(finalize({ maxRequestBodySize: size as number })).rejects.toThrow(
+			'Invalid "maxRequestBodySize" option',
+		);
+	});
+});
+
+describe('finalizeEcoPagesConfig trustProxy', () => {
+	test('keeps the option and leaves it unset by default', async () => {
+		expect((await finalize({ trustProxy: true })).trustProxy).toBe(true);
+		expect((await finalize({ trustProxy: { proto: true } })).trustProxy).toEqual({ proto: true });
+		expect((await finalize({})).trustProxy).toBeUndefined();
+	});
+});
+
+describe('finalizeEcoPagesConfig allowedHosts', () => {
+	test('keeps the option and leaves it unset by default', async () => {
+		expect((await finalize({ allowedHosts: ['shop.example', '*.shop.example'] })).allowedHosts).toEqual([
+			'shop.example',
+			'*.shop.example',
+		]);
+		expect((await finalize({ allowedHosts: true })).allowedHosts).toBe(true);
+		expect((await finalize({})).allowedHosts).toBeUndefined();
+	});
+
+	test.each([['https://shop.example'], ['shop.example:3000'], ['*'], ['']])('rejects the entry %j', async (entry) => {
+		await expect(finalize({ allowedHosts: [entry] })).rejects.toThrow('Invalid "allowedHosts" entry');
 	});
 });
 
@@ -156,8 +199,8 @@ describe('finalizeEcoPagesConfig', () => {
 				createMockIntegration('second', ['.second'], [browserPlugin]),
 			],
 		});
-		expect(requireAppRuntime(config).buildManifest.server).toEqual([serverPlugin]);
-		expect(requireAppRuntime(config).buildManifest.browser).toEqual([browserPlugin]);
+		expect(requireBuildRuntime(config).buildManifest.server).toEqual([serverPlugin]);
+		expect(requireBuildRuntime(config).buildManifest.browser).toEqual([browserPlugin]);
 	});
 
 	beforeEach(() => {
@@ -212,9 +255,9 @@ describe('finalizeEcoPagesConfig', () => {
 		const config = await finalize();
 		const runtime = requireAppRuntime(config);
 
-		expect(runtime.buildAdapter).toBeInstanceOf(RolldownBuildAdapter);
-		expect(runtime.buildManifest.server).toHaveLength(0);
-		expect(runtime.buildManifest.browser).toHaveLength(0);
+		expect(runtime.build!.buildAdapter).toBeInstanceOf(RolldownBuildAdapter);
+		expect(runtime.build!.buildManifest.server).toHaveLength(0);
+		expect(runtime.build!.buildManifest.browser).toHaveLength(0);
 		expect(runtime).not.toHaveProperty('entrypointDependencyGraph');
 	});
 
@@ -232,15 +275,11 @@ describe('finalizeEcoPagesConfig', () => {
 			override async setup(): Promise<void> {}
 		})({ name: 'test-processor' });
 
-		const integration = new (class extends IntegrationPlugin {
-			renderer = vi.fn() as any;
+		const integration = new (class extends TestIntegrationPlugin {
 			override plugins() {
 				return [integrationRuntimePlugin, integrationBrowserPlugin];
 			}
-		})({
-			name: 'test-integration',
-			extensions: ['.test'],
-		});
+		})(testIntegrationConfig({ name: 'test-integration', extensions: ['.test'], renderer: TestStringRenderer }));
 
 		try {
 			const config = await finalize({
@@ -256,7 +295,7 @@ describe('finalizeEcoPagesConfig', () => {
 				integrationRuntimePlugin,
 				integrationBrowserPlugin,
 			].map((plugin) => plugin.name);
-			const manifest = requireAppRuntime(config).buildManifest;
+			const manifest = requireBuildRuntime(config).buildManifest;
 			expect(manifest.server.map((plugin) => plugin.name)).toEqual(contributed);
 			expect(manifest.browser.map((plugin) => plugin.name)).toEqual(contributed);
 		} finally {
@@ -401,29 +440,60 @@ describe('finalizeEcoPagesConfig', () => {
 		expect(config.absolutePaths.error500TemplatePath).toBe(path.resolve('/project', 'src', 'pages', '500.html'));
 	});
 
-	test('resolves semantic templates from the production map when sources are gone', async () => {
-		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'eco-semantic-from-map-')));
+	test('takes the templates the build recorded beside the server graph a start runs, and reads no source', async () => {
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'eco-semantic-from-graph-')));
 		try {
-			const serverOutdir = path.join(rootDir, 'dist/server');
-			fs.mkdirSync(serverOutdir, { recursive: true });
+			const serverDir = path.join(rootDir, 'release/server');
+			fs.mkdirSync(serverDir, { recursive: true });
 			fs.writeFileSync(
-				path.join(serverOutdir, 'server-modules.json'),
+				path.join(serverDir, 'server-modules.json'),
 				`${JSON.stringify({
-					modules: {
-						'src/includes/html.kita.tsx': 'html.mjs',
-						'src/pages/404.html': '404-html.json',
+					version: 3,
+					modules: { 'src/shell/frame.kita.tsx': 'frame.mjs', 'src/pages/404.html': '404-html.json' },
+					templates: {
+						html: { filePath: 'src/includes/html.kita.tsx', sourceKey: 'src/shell/frame.kita.tsx' },
+						404: { filePath: 'src/pages/404.html', sourceKey: 'src/pages/404.html' },
 					},
 				})}\n`,
 			);
+			fs.mkdirSync(path.join(rootDir, 'src/includes'), { recursive: true });
+			fs.writeFileSync(path.join(rootDir, 'src/includes/html.html'), '<html></html>');
+			const sourceReads = (['exists', 'existsAsync', 'readFileSync', 'realpath', 'stat', 'readdir'] as const).map(
+				(method) => vi.spyOn(fileSystem, method),
+			);
 
-			const config = await finalizeEcoPagesConfig({
-				rootDir,
-				integrations: [createMockIntegration('kitajs', ['.kita.tsx'])],
+			const config = finalizeServeConfig(serveConfigOf(createMockIntegration('kitajs', ['.kita.tsx'])), {
+				serverGraph: { dir: serverDir, cwd: rootDir },
 			});
 
 			expect(config.absolutePaths.htmlTemplatePath).toBe(path.join(rootDir, 'src/includes/html.kita.tsx'));
 			expect(config.absolutePaths.error404TemplatePath).toBe(path.join(rootDir, 'src/pages/404.html'));
 			expect(config.absolutePaths.error500TemplatePath).toBe(path.join(rootDir, 'src/pages/500.kita.tsx'));
+			expect(
+				sourceReads
+					.flatMap((spy) => spy.mock.calls.map(([file]) => String(file)))
+					.filter((file) => file.startsWith(path.join(rootDir, 'src'))),
+			).toEqual([]);
+		} finally {
+			fs.rmSync(rootDir, { recursive: true, force: true });
+		}
+	});
+
+	test('takes no template from a map an earlier version wrote beside the server graph', async () => {
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'eco-semantic-stale-map-')));
+		try {
+			const serverDir = path.join(rootDir, 'dist/server');
+			fs.mkdirSync(serverDir, { recursive: true });
+			fs.writeFileSync(
+				path.join(serverDir, 'server-modules.json'),
+				`${JSON.stringify({ modules: { 'src/pages/404.html': '404-html.json' }, templates: { 404: { filePath: 'src/pages/404.html', sourceKey: 'src/pages/404.html' } } })}\n`,
+			);
+
+			const config = finalizeServeConfig(serveConfigOf(createMockIntegration('kitajs', ['.kita.tsx'])), {
+				serverGraph: { dir: serverDir, cwd: rootDir },
+			});
+
+			expect(config.absolutePaths.error404TemplatePath).toBe(path.join(rootDir, 'src/pages/404.kita.tsx'));
 		} finally {
 			fs.rmSync(rootDir, { recursive: true, force: true });
 		}
@@ -535,7 +605,6 @@ describe('finalizeEcoPagesConfig', () => {
 	test('carries watch, prewarm, robots and cache fields through unchanged', async () => {
 		const robotsTxt = { preferences: { '*': ['/private'], Googlebot: ['/public'] } };
 		const cache: EcoPagesUserConfig['cache'] = {
-			store: 'memory',
 			defaultStrategy: { revalidate: 3600, tags: ['default'] },
 			enabled: true,
 		};

@@ -1,10 +1,14 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
-import { contentHash } from '@ecopages/core/build';
-import { DEV_TRANSFORM_URL_PREFIX } from '@ecopages/core/integration';
-import { describe, expect, it, vi } from 'vitest';
+import { contentHash } from '@ecopages/core/serve';
 import { APP_BROWSER_CLIENT_BUNDLE_ID } from '@ecopages/core/integration';
+import { DEV_TRANSFORM_URL_PREFIX } from '@ecopages/core/integration/build';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import { getIslandComponentKey, HydrationAssetService } from './hydration-asset.ts';
+import { SourceKeys } from '@ecopages/core/serve';
 
 type HydrationAssetServiceOptions = ConstructorParameters<typeof HydrationAssetService>[0];
 
@@ -20,12 +24,8 @@ const devTransformPageUrl = (relativePath: string): string => `${DEV_TRANSFORM_U
 
 const routerAdapter: ReactRouterAdapter = {
 	name: 'eco-router',
-	importPath: '@ecopages/react-router/browser',
-	components: {
-		router: 'EcoRouter',
-		pageContent: 'PageContent',
-	},
-	getRouterProps: () => '{}',
+	bootstrap: '@ecopages/react-router/page-bootstrap',
+	options: { debug: true },
 };
 
 /** A path of the `/app` root of these tests, relative to it as entry names and keys hash it. */
@@ -33,458 +33,399 @@ const sourceKey = (file: string) => path.relative(path.resolve('/app'), path.res
 const islandBundleName = (file: string) =>
 	`ecopages-react-island-${BigInt(`0x${contentHash(sourceKey(file), 16)}`).toString()}`;
 
-const contentOf = (dependency: unknown): string => String((dependency as { content?: string }).content ?? '');
+function createService(overrides: Partial<HydrationAssetServiceOptions> & { hmr?: object; rootDir?: string } = {}) {
+	const { hmr, ...options } = overrides;
+	const { rootDir = '/app', ...rest } = options as typeof options & { rootDir?: string };
+	return new HydrationAssetService({
+		sourceKeys: new SourceKeys(rootDir),
+		srcDir: '/app/src',
+		assetResolver: fake<HydrationAssetServiceOptions['assetResolver']>({}),
+		appConfig: fake<HydrationAssetServiceOptions['appConfig']>({ appRuntime: { build: { hmr } } }),
+		...rest,
+	});
+}
 
-/** Package specifiers a generated entry imports. */
-const importedSpecifiers = (source: string): string[] =>
-	[...source.matchAll(/from "([^"]+)"/g)]
-		.map((match) => match[1]!)
-		.filter((specifier) => !path.isAbsolute(JSON.parse(`"${specifier}"`)));
+describe('HydrationAssetService page assets', () => {
+	it('links the Page bootstrap package and the Page module, whichever Page it is', async () => {
+		const service = createService();
 
-describe('HydrationAssetService', () => {
-	it('makes a Page entry without a router an entry of the app-wide browser build', async () => {
-		const service = new HydrationAssetService({
-			rootDir: '/app',
-			srcDir: '/app/src',
-			assetProcessingService: fake<HydrationAssetServiceOptions['assetProcessingService']>({
-				getHmrManager: () => undefined,
-			}),
-			bundleService: fake<HydrationAssetServiceOptions['bundleService']>({}),
-		});
+		const index = await service.createPageBrowserGraphDependencies(path.resolve('/app/src/pages/index.tsx'));
+		const about = await service.createPageBrowserGraphDependencies(path.resolve('/app/src/pages/about.tsx'));
 
-		const dependencies = await service.createPageDependencies({
-			pagePath: '/app/src/pages/index.tsx',
-			componentName: 'ecopages-react-index',
-			importPath: '/assets/pages/index.js',
-			pageModuleUrlExpression: 'import.meta.url',
-			bundleOptions: {},
-			hmrEnabled: false,
-			isMdx: false,
-		});
-
-		expect(dependencies).toHaveLength(1);
-		expect(dependencies[0]).toMatchObject({
+		expect(index[0]).toEqual(about[0]);
+		expect(index[0]).toMatchObject({
 			kind: 'script',
-			source: 'content',
-			name: 'ecopages-react-index',
-			packageRole: 'page-script',
+			source: 'node-module',
+			importPath: '@ecopages/react/page-bootstrap',
+			position: 'head',
 			bundle: true,
-			groupedBundle: { id: APP_BROWSER_CLIENT_BUNDLE_ID, entryName: 'pages__index' },
 			attributes: {
 				type: 'module',
 				defer: '',
 				'data-eco-rerun': 'true',
-				'data-eco-script-id': 'ecopages-react-index',
+				'data-eco-script-id': 'ecopages-react-page',
 				'data-eco-persist': 'true',
+				'data-eco-page-bootstrap': 'react',
 			},
 		});
-		expect(importedSpecifiers(contentOf(dependencies[0]))).toEqual([
-			'react-dom/client',
-			'react',
-			'@ecopages/react/page-hydration',
-			'@ecopages/react/layout-compose',
-		]);
+		expect(index[1]).toMatchObject({ source: 'file', filepath: path.resolve('/app/src/pages/index.tsx') });
+		expect(about[1]).toMatchObject({ source: 'file', filepath: path.resolve('/app/src/pages/about.tsx') });
+		expect(index[1]).not.toEqual(about[1]);
 	});
 
-	it('groups router-managed page entries under a stable shared bundle id', async () => {
-		const service = new HydrationAssetService({
-			rootDir: '/app',
-			srcDir: '/app/src',
-			routerAdapter,
-			assetProcessingService: fake<HydrationAssetServiceOptions['assetProcessingService']>({
-				getHmrManager: () => undefined,
-			}),
-			bundleService: fake<HydrationAssetServiceOptions['bundleService']>({}),
+	it('names a view of a package by its key alike in the build and in a start that never compiled the package', async () => {
+		const workspace = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-react-view-key-'))));
+		onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
+		const rootDir = path.join(workspace, 'apps', 'site');
+		const view = path.join(workspace, 'packages', 'ui', 'src', 'view.tsx');
+		mkdirSync(path.dirname(view), { recursive: true });
+		mkdirSync(rootDir, { recursive: true });
+		writeFileSync(
+			path.join(workspace, 'packages', 'ui', 'package.json'),
+			JSON.stringify({ name: 'ui', version: '1.0.0' }),
+		);
+		writeFileSync(view, '');
+		const withoutFile = (dependency: object) => ({ ...dependency, filepath: undefined });
+		const builder = createService({ rootDir });
+		const starter = createService({ rootDir });
+
+		const built = await builder.createPageBrowserGraphDependencies(view);
+		const started = await starter.createPageBrowserGraphDependencies('package:ui@1.0.0/src/view.tsx');
+
+		expect(started[1]).toMatchObject({ source: 'file', sourceKey: 'package:ui@1.0.0/src/view.tsx' });
+		expect(started.map(withoutFile)).toEqual(built.map(withoutFile));
+		expect(started[1]).toMatchObject({
+			bundleOptions: { profile: { input: { entrypoint: 'package:ui@1.0.0/src/view.tsx' } } },
+		});
+	});
+
+	it('reads no file to declare the browser graph of a Page named by its key, on every render', async () => {
+		const service = createService();
+		const realpath = vi.spyOn(fileSystem, 'realpath');
+		const exists = vi.spyOn(fileSystem, 'exists');
+		onTestFinished(() => {
+			vi.restoreAllMocks();
 		});
 
-		const dependencies = await service.createPageDependencies({
-			pagePath: '/app/src/pages/dashboard/[project].tsx',
-			componentName: 'ecopages-react-dashboard',
-			importPath: '/assets/pages/dashboard.js',
-			pageModuleUrlExpression: 'import.meta.url',
-			bundleOptions: {},
-			hmrEnabled: false,
-			isMdx: false,
-		});
+		await service.createPageBrowserGraphDependencies('src/pages/index.tsx');
+		await service.createPageBrowserGraphDependencies('src/pages/index.tsx');
 
-		expect(dependencies[0]).toMatchObject({
+		expect(realpath).not.toHaveBeenCalled();
+		expect(exists).not.toHaveBeenCalled();
+	});
+
+	it('minifies and tree-shakes the Page module only under a production NODE_ENV', async () => {
+		const pageModuleOf = async (nodeEnv: string) => {
+			vi.stubEnv('NODE_ENV', nodeEnv);
+			try {
+				return (await createService().createPageBrowserGraphDependencies('src/pages/index.tsx'))[1];
+			} finally {
+				vi.unstubAllEnvs();
+			}
+		};
+
+		const development = await pageModuleOf('development');
+		expect(development).not.toHaveProperty('bundleOptions.minify');
+		expect(development).not.toHaveProperty('bundleOptions.treeshaking');
+		expect(await pageModuleOf('production')).toMatchObject({ bundleOptions: { minify: true, treeshaking: true } });
+	});
+
+	it('generates no script text for a Page', async () => {
+		const dependencies = await createService({ routerAdapter }).createPageBrowserGraphDependencies(
+			path.resolve('/app/src/pages/index.tsx'),
+		);
+
+		expect(dependencies.some((dependency) => dependency.source === 'content')).toBe(false);
+	});
+
+	it('makes the Page module an entry of the app-wide browser build, excluded from the HTML and preloaded', async () => {
+		const service = createService();
+
+		const [, pageModule] = await service.createPageBrowserGraphDependencies(
+			path.resolve('/app/src/pages/dashboard/[project].tsx'),
+		);
+
+		expect(pageModule).toMatchObject({
+			kind: 'script',
+			source: 'file',
+			packageRole: 'page-module',
+			excludeFromHtml: true,
+			preload: true,
 			bundle: true,
-			groupedBundle: {
-				id: APP_BROWSER_CLIENT_BUNDLE_ID,
-				entryName: 'pages__dashboard___project_',
-			},
-			attributes: {
-				'data-eco-page-bootstrap': 'react-router',
+			groupedBundle: { id: APP_BROWSER_CLIENT_BUNDLE_ID, entryName: 'pages__dashboard___project_' },
+			bundleOptions: {
+				naming: `ecopages-react-${BigInt(`0x${contentHash('src/pages/dashboard/[project].tsx', 16)}`).toString()}.[ext]`,
+				profile: {
+					integration: 'react',
+					id: 'react-page',
+					input: { entrypoint: 'src/pages/dashboard/[project].tsx' },
+				},
+				splitting: true,
 			},
 		});
-		expect(contentOf(dependencies[0])).toContain('from "@ecopages/react-router/browser"');
 	});
 
-	it('collects island hydration entries that import their source into the app-wide build', async () => {
-		const createBundleOptions = vi.fn(async () => ({ plugins: [] }));
-		const service = new HydrationAssetService({
-			rootDir: '/app',
-			srcDir: '/app/src',
-			assetProcessingService: fake<HydrationAssetServiceOptions['assetProcessingService']>({
-				getHmrManager: () => undefined,
-			}),
-			bundleService: fake<HydrationAssetServiceOptions['bundleService']>({ createBundleOptions }),
+	it('gives every Page key its own grouped entry name, keeping the name of an ordinary Page under the source folder', async () => {
+		const service = createService();
+		const entryNameOf = async (page: string) => {
+			const module = (await service.createPageBrowserGraphDependencies(page))[1];
+			return module && 'groupedBundle' in module ? module.groupedBundle?.entryName : undefined;
+		};
+		const pages = [
+			'src/pages/a@b.tsx',
+			'src/pages/a_b.tsx',
+			'src/pages/a[b].tsx',
+			'src/pages/a/b.tsx',
+			'src/pages/a__b.tsx',
+			'src/pages/[x].tsx',
+			'src/pages/_x_.tsx',
+			'src/pages/post.tsx',
+			'src/pages/post.mdx',
+			'package:ui@1.0.0/src/view.tsx',
+			'package:ui_1.0.0/src/view.tsx',
+			'package:@a/ui@1.0.0/src/view.tsx',
+			'package:_a/ui_1.0.0/src/view.tsx',
+		];
+
+		const names = await Promise.all(pages.map(entryNameOf));
+
+		expect(new Set(names).size).toBe(pages.length);
+		expect(await entryNameOf('src/pages/dashboard/[project].tsx')).toBe('pages__dashboard___project_');
+		expect(await entryNameOf('src/pages/blog/[...slug].react.tsx')).toBe('pages__blog___...slug_.react');
+		expect(await entryNameOf('package:@a/ui@1.0.0/src/view.tsx')).toBe(
+			'~package_3a__40_a_2f_ui_40_1.0.0_2f_src_2f_view.tsx',
+		);
+	});
+
+	it('replaces the default bootstrap with the one the router adapter names', async () => {
+		const [bootstrap] = await createService({ routerAdapter }).createPageBrowserGraphDependencies(
+			path.resolve('/app/src/pages/index.tsx'),
+		);
+
+		expect(bootstrap).toMatchObject({
+			importPath: '@ecopages/react-router/page-bootstrap',
+			attributes: { 'data-eco-page-bootstrap': 'eco-router', 'data-eco-script-id': 'ecopages-react-page' },
 		});
-		const islandA = path.resolve('/app/src/components/island-a.tsx');
-		const islandB = path.resolve('/app/src/components/island-b.tsx');
+	});
+
+	it('registers the Page with the HMR manager and serves its module by the dev transform URL in development', async () => {
+		const pageModuleUrl = devTransformPageUrl('pages/index.js');
+		const registerEntrypoint = vi.fn(async () => pageModuleUrl);
+		const markOwnedEntrypoint = vi.fn();
+		const service = createService({
+			hmr: { isEnabled: () => true, registerEntrypoint },
+			hmrPageMetadataCache: fake<HydrationAssetServiceOptions['hmrPageMetadataCache']>({ markOwnedEntrypoint }),
+		});
+
+		const [refreshSetup, pageHmrSetup, bootstrap, pageModule] = await service.createPageBrowserGraphDependencies(
+			path.resolve('/app/src/pages/index.tsx'),
+		);
+
+		expect(registerEntrypoint).toHaveBeenCalledWith(path.resolve('/app/src/pages/index.tsx'));
+		expect(markOwnedEntrypoint).toHaveBeenCalledWith(path.resolve('/app/src/pages/index.tsx'));
+		expect(refreshSetup).toMatchObject({ source: 'node-module', importPath: '@ecopages/react/refresh-setup' });
+		expect(pageHmrSetup).toMatchObject({ source: 'node-module', importPath: '@ecopages/react/page-hmr-setup' });
+		expect(bootstrap).toMatchObject({ source: 'node-module', importPath: '@ecopages/react/page-bootstrap' });
+		expect(pageModule).toMatchObject({ source: 'file', preload: true, excludeFromHtml: true });
+		expect(pageModule).not.toHaveProperty('groupedBundle');
+	});
+
+	it('links no React Refresh setup under a production NODE_ENV, where React Refresh cannot run', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		try {
+			const service = createService({
+				hmr: {
+					isEnabled: () => true,
+					registerEntrypoint: vi.fn(async () => devTransformPageUrl('pages/index.js')),
+				},
+				hmrPageMetadataCache: fake<HydrationAssetServiceOptions['hmrPageMetadataCache']>({
+					markOwnedEntrypoint: vi.fn(),
+				}),
+			});
+
+			const assets = await service.createPageBrowserGraphDependencies(path.resolve('/app/src/pages/index.tsx'));
+
+			expect(assets).not.toContainEqual(expect.objectContaining({ importPath: '@ecopages/react/refresh-setup' }));
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+});
+
+describe('HydrationAssetService island assets', () => {
+	const islandA = path.resolve('/app/src/components/counter.tsx');
+	const islandB = path.resolve('/app/src/components/cart.tsx');
+	const config = (id: string, file: string) => ({ identity: { id, file, integration: 'react' } });
+
+	it('collects one island bootstrap and one module entry per island file', async () => {
+		const service = createService();
 
 		const entries = await service.collectAppBrowserClientBuildEntries([
-			{ file: islandA, config: { dependencies: { modules: ['node:path'] } } },
-			{ file: islandB, config: { dependencies: { modules: ['node:fs'] } } },
+			{ file: islandA, config: config('Counter', islandA) },
+			{ file: islandA, config: config('Counter2', islandA) },
+			{ file: islandB, config: config('Cart', islandB) },
 		]);
 
-		expect(entries).toHaveLength(2);
-		expect(entries[0]).toMatchObject({
-			dependency: {
-				kind: 'script',
-				bundle: true,
-				groupedBundle: { id: APP_BROWSER_CLIENT_BUNDLE_ID },
-			},
+		const dependencies = entries.map(({ dependency }) => dependency);
+		expect(dependencies).toHaveLength(3);
+		expect(dependencies[0]).toMatchObject({
+			source: 'node-module',
+			importPath: '@ecopages/react/island-bootstrap',
+			attributes: { 'data-eco-script-id': 'ecopages-react-island-bootstrap', type: 'module' },
 		});
-		expect(contentOf(entries[0]?.dependency)).toContain(JSON.stringify(islandA));
-		expect(importedSpecifiers(contentOf(entries[0]?.dependency))).toEqual([
-			'react-dom/client',
-			'react',
-			'@ecopages/react/island-hydration',
+		expect(dependencies.slice(1)).toEqual([
+			expect.objectContaining({
+				source: 'file',
+				filepath: islandA,
+				excludeFromHtml: true,
+				preload: true,
+				groupedBundle: { id: APP_BROWSER_CLIENT_BUNDLE_ID, entryName: islandBundleName(islandA) },
+			}),
+			expect.objectContaining({
+				source: 'file',
+				filepath: islandB,
+				groupedBundle: { id: APP_BROWSER_CLIENT_BUNDLE_ID, entryName: islandBundleName(islandB) },
+			}),
 		]);
-		expect(contentOf(entries[1]?.dependency)).toContain(JSON.stringify(islandB));
-		expect(createBundleOptions).toHaveBeenNthCalledWith(
-			1,
-			islandBundleName(islandA),
-			['node:path'],
-			islandA,
-			[islandA, islandB],
-			['node:path', 'node:fs'],
-		);
-		expect(createBundleOptions).toHaveBeenNthCalledWith(
-			2,
-			islandBundleName(islandB),
-			['node:fs'],
-			islandB,
-			[islandA, islandB],
-			['node:path', 'node:fs'],
-		);
-	});
-
-	it('keeps router-managed page bootstraps unbundled in development and imports packages by name', async () => {
-		const service = new HydrationAssetService({
-			rootDir: '/app',
-			srcDir: '/app/src',
-			routerAdapter,
-			assetProcessingService: fake<HydrationAssetServiceOptions['assetProcessingService']>({
-				getHmrManager: () => ({ isEnabled: () => true }),
-			}),
-			bundleService: fake<HydrationAssetServiceOptions['bundleService']>({}),
-		});
-
-		const dependencies = await service.createPageDependencies({
-			pagePath: '/app/src/pages/docs/index.tsx',
-			componentName: 'ecopages-react-docs',
-			importPath: devTransformPageUrl('pages/docs/index.js'),
-			pageModuleUrlExpression: `"${devTransformPageUrl('pages/docs/index.js')}"`,
-			bundleOptions: {},
-			hmrEnabled: true,
-			isMdx: false,
-		});
-
-		const content = contentOf(dependencies[0]);
-		expect(dependencies[0]).toMatchObject({
-			bundle: false,
-			groupedBundle: undefined,
-			attributes: {
-				'data-eco-page-bootstrap': 'react-router',
-			},
-		});
-		expect(content).toContain(`from "${devTransformPageUrl('pages/docs/index.js')}"`);
-		expect(importedSpecifiers(content)).toEqual([
-			'react-dom/client',
-			'react',
-			'@ecopages/react/page-hydration',
-			'@ecopages/react-router/browser',
-		]);
-	});
-
-	it('imports MDX layout normalization from the core browser entry', async () => {
-		const service = new HydrationAssetService({
-			rootDir: '/app',
-			srcDir: '/app/src',
-			routerAdapter,
-			assetProcessingService: fake<HydrationAssetServiceOptions['assetProcessingService']>({
-				getHmrManager: () => ({ isEnabled: () => true }),
-			}),
-			bundleService: fake<HydrationAssetServiceOptions['bundleService']>({}),
-		});
-
-		const dependencies = await service.createPageDependencies({
-			pagePath: '/app/src/pages/react-content.mdx',
-			componentName: 'ecopages-react-mdx',
-			importPath: devTransformPageUrl('pages/react-content.js'),
-			pageModuleUrlExpression: `"${devTransformPageUrl('pages/react-content.js')}"`,
-			bundleOptions: {},
-			hmrEnabled: true,
-			isMdx: true,
-		});
-
-		const content = contentOf(dependencies[0]);
-		expect(dependencies[0]).toMatchObject({ bundle: false });
-		expect(content).toContain('import { ensurePageConfigLayouts } from "@ecopages/core/client";');
-		expect(content).toContain(`from "${devTransformPageUrl('pages/react-content.js')}"`);
-	});
-
-	it.each([
-		{ label: 'without a router', adapter: undefined },
-		{ label: 'with a router', adapter: routerAdapter },
-	])('bundles a production Page entry $label with code splitting', async ({ adapter }) => {
-		vi.stubEnv('NODE_ENV', 'production');
-		const createBundleOptions = vi.fn(async () => ({ plugins: [] }));
-		const service = new HydrationAssetService({
-			rootDir: '/app',
-			srcDir: '/app/src',
-			routerAdapter: adapter,
-			assetProcessingService: fake<HydrationAssetServiceOptions['assetProcessingService']>({
-				getHmrManager: () => undefined,
-			}),
-			bundleService: fake<HydrationAssetServiceOptions['bundleService']>({ createBundleOptions }),
-		});
-
-		const dependencies = await service.createPageBrowserGraphDependencies('/app/src/pages/index.tsx', false, []);
-
-		expect(createBundleOptions).toHaveBeenCalledWith(
-			`ecopages-react-${BigInt(`0x${contentHash('src/pages/index.tsx', 16)}`).toString()}`,
-			[],
-			'/app/src/pages/index.tsx',
-		);
-		expect(dependencies[0]).toMatchObject({
-			bundle: true,
-			groupedBundle: { id: APP_BROWSER_CLIENT_BUNDLE_ID },
-			bundleOptions: { plugins: [], splitting: true },
-		});
-		expect(contentOf(dependencies[0])).not.toContain('hmr: {');
-	});
-
-	it('uses the React-owned HMR entrypoint path for hydration assets in development', async () => {
-		const pageModuleUrl = devTransformPageUrl('pages/index.js');
-		const registerScriptEntrypoint = vi.fn(async () => pageModuleUrl);
-		const registerEntrypoint = vi.fn(async () => pageModuleUrl);
-		const service = new HydrationAssetService({
-			rootDir: '/app',
-			srcDir: '/app/src',
-			assetProcessingService: fake<HydrationAssetServiceOptions['assetProcessingService']>({
-				getHmrManager: () => ({
-					isEnabled: () => true,
-					registerScriptEntrypoint,
-					registerEntrypoint,
-				}),
-			}),
-			bundleService: fake<HydrationAssetServiceOptions['bundleService']>({}),
-		});
-
-		const importPath = await service.resolveAssetImportPath('/app/src/pages/index.tsx', 'ecopages-react-index');
-
-		expect(importPath).toBe(pageModuleUrl);
-		expect(registerEntrypoint).toHaveBeenCalledWith('/app/src/pages/index.tsx');
-		expect(registerScriptEntrypoint).not.toHaveBeenCalled();
-	});
-
-	it('records the HMR entrypoint as the active page module in development', async () => {
-		const service = new HydrationAssetService({
-			rootDir: '/app',
-			srcDir: '/app/src',
-			assetProcessingService: fake<HydrationAssetServiceOptions['assetProcessingService']>({
-				getHmrManager: () => ({
-					isEnabled: () => true,
-					registerEntrypoint: async () => devTransformPageUrl('pages/index.js'),
-					registerScriptEntrypoint: async () => '/assets/scripts/index.js',
-				}),
-			}),
-			bundleService: fake<HydrationAssetServiceOptions['bundleService']>({
-				createBundleOptions: async () => ({}),
-			}),
-		});
-
-		const dependencies = await service.createPageBrowserGraphDependencies('/app/src/pages/index.tsx', false, []);
-
-		expect(dependencies[0]).toMatchObject({
-			bundle: false,
-			content: expect.stringContaining(`const pageModuleUrl = "${devTransformPageUrl('pages/index.js')}";`),
-		});
-	});
-
-	it('uses dev transform for island hydration without a duplicate HMR disk bundle', async () => {
-		const registerScriptEntrypoint = vi.fn();
-		const registerEntrypoint = vi.fn(async () => '/assets/__eco_dev__/components/counter.js');
-		const processDependencies = vi.fn(async () => []);
-		const assetProcessingIntegration = { name: 'react' };
-		const service = new HydrationAssetService({
-			rootDir: '/app',
-			srcDir: '/app/src',
-			assetProcessingIntegration,
-			assetProcessingService: fake<HydrationAssetServiceOptions['assetProcessingService']>({
-				getHmrManager: () => ({
-					isEnabled: () => true,
-					registerEntrypoint,
-					registerScriptEntrypoint,
-				}),
-				processDependencies,
-			}),
-			bundleService: fake<HydrationAssetServiceOptions['bundleService']>({
-				createBundleOptions: vi.fn(),
-			}),
-			hmrPageMetadataCache: fake<HydrationAssetServiceOptions['hmrPageMetadataCache']>({
-				markOwnedEntrypoint: vi.fn(),
-			}),
-		});
-
-		await service.buildPageClientAssets({
-			islands: [
-				{
-					file: path.resolve('/app/src/components/counter.tsx'),
-					config: {
-						identity: {
-							id: 'Counter',
-							file: path.resolve('/app/src/components/counter.tsx'),
-							integration: 'react',
-						},
+		expect(dependencies.some((dependency) => dependency.source === 'content')).toBe(false);
+		expect(dependencies[1]).toMatchObject({
+			bundleOptions: {
+				naming: `${islandBundleName(islandA)}.[ext]`,
+				profile: {
+					integration: 'react',
+					id: 'react-island',
+					input: {
+						entrypoint: sourceKey(islandA),
+						groupedEntrypoints: [sourceKey(islandB), sourceKey(islandA)],
 					},
 				},
-			],
+			},
 		});
-
-		expect(registerEntrypoint).toHaveBeenCalledWith(path.resolve('/app/src/components/counter.tsx'));
-		expect(registerScriptEntrypoint).not.toHaveBeenCalled();
-		expect(processDependencies).toHaveBeenCalledWith(
-			[
-				expect.objectContaining({
-					kind: 'script',
-					bundle: false,
-					content: expect.stringContaining('registerIslandHmr'),
-				}),
-			],
-			assetProcessingIntegration,
-		);
 	});
 
-	it('builds the hydration entries of two islands in one grouped client build', async () => {
-		const islandA = path.resolve('/app/src/components/counter.tsx');
-		const islandB = path.resolve('/app/src/components/cart.tsx');
+	it('collects nothing for a page without islands', async () => {
+		expect(await createService().collectAppBrowserClientBuildEntries([])).toEqual([]);
+	});
+
+	it('processes the island dependencies together with the lazy entries through one asset service call', async () => {
 		const assetProcessingIntegration = { name: 'react' };
-		const processDependencies = vi.fn(
-			async (deps: Array<{ groupedBundle?: { entryName: string } }>, _integration?: { name: string }) =>
-				deps.map((dep) => ({
-					kind: 'script' as const,
-					srcUrl: `/assets/${dep.groupedBundle?.entryName}.js`,
-					groupedBundle: dep.groupedBundle,
-				})),
-		);
-		const createBundleOptions = vi.fn(async () => ({}));
-		const service = new HydrationAssetService({
-			rootDir: '/app',
-			srcDir: '/app/src',
+		const processDependencies = vi.fn(async () => []);
+		const service = createService({
 			assetProcessingIntegration,
-			assetProcessingService: fake<HydrationAssetServiceOptions['assetProcessingService']>({
-				getHmrManager: () => undefined,
+			assetResolver: fake<HydrationAssetServiceOptions['assetResolver']>({
 				processDependencies,
 			}),
-			bundleService: fake<HydrationAssetServiceOptions['bundleService']>({ createBundleOptions }),
 		});
-		const counter = { identity: { id: 'Counter', file: islandA, integration: 'react' } };
-		const cart = { identity: { id: 'Cart', file: islandB, integration: 'react' } };
+		const lazyEntry = { kind: 'script', source: 'file', filepath: '/app/lazy.ts' } as const;
 
-		const processedAssets = await service.buildPageClientAssets({
-			islands: [
-				{ file: islandA, config: counter },
-				{ file: islandB, config: cart },
-			],
+		await service.buildPageClientAssets({
+			islands: [{ file: islandA, config: config('Counter', islandA) }],
+			lazyEntries: [lazyEntry],
 		});
 
 		expect(processDependencies).toHaveBeenCalledTimes(1);
-		const [clientEntries, processingIntegration] = processDependencies.mock.calls[0] as unknown as [
-			Array<{ bundle?: boolean; groupedBundle?: { id: string; entryName: string }; content?: string }>,
-			{ name: string } | undefined,
-		];
-		expect(processingIntegration).toBe(assetProcessingIntegration);
-		expect(clientEntries.map((entry) => [entry.bundle, entry.groupedBundle?.id])).toEqual([
-			[true, APP_BROWSER_CLIENT_BUNDLE_ID],
-			[true, APP_BROWSER_CLIENT_BUNDLE_ID],
-		]);
-		expect(clientEntries[0]?.content).toContain(`import * as ComponentModule from ${JSON.stringify(islandA)}`);
-		expect(clientEntries[1]?.content).toContain(`import * as ComponentModule from ${JSON.stringify(islandB)}`);
-		expect(processedAssets.map((asset) => asset.srcUrl)).toEqual([
-			`/assets/${islandBundleName(islandA)}-hydration-${getIslandComponentKey(sourceKey(islandA), counter)}.js`,
-			`/assets/${islandBundleName(islandB)}-hydration-${getIslandComponentKey(sourceKey(islandB), cart)}.js`,
-		]);
-	});
-
-	it('hydrates two islands declared in one file as themselves', async () => {
-		const file = path.resolve('/app/src/components/widgets.tsx');
-		const processDependencies = vi.fn(async (deps: Array<{ content?: string }>) =>
-			deps.map((dep) => ({ kind: 'script' as const, content: dep.content })),
-		);
-		const service = new HydrationAssetService({
-			rootDir: '/app',
-			srcDir: '/app/src',
-			assetProcessingService: fake<HydrationAssetServiceOptions['assetProcessingService']>({
-				getHmrManager: () => undefined,
-				processDependencies,
-			}),
-			bundleService: fake<HydrationAssetServiceOptions['bundleService']>({
-				createBundleOptions: vi.fn(async () => ({})),
-			}),
-		});
-		const counter = { identity: { id: 'counter', file, integration: 'react' } };
-		const cart = { identity: { id: 'cart', file, integration: 'react' } };
-
-		const processedAssets = await service.buildPageClientAssets({
-			islands: [
-				{ file, config: counter },
-				{ file, config: cart },
+		expect(processDependencies).toHaveBeenCalledWith(
+			[
+				expect.objectContaining({ importPath: '@ecopages/react/island-bootstrap' }),
+				expect.objectContaining({ filepath: islandA }),
+				lazyEntry,
 			],
-		});
-
-		const hydration = processedAssets.map((asset) => asset.content ?? '');
-		expect(hydration).toHaveLength(2);
-		expect(hydration[0]).toContain(getIslandComponentKey(sourceKey(file), counter));
-		expect(hydration[0]).toContain('componentRef: "counter"');
-		expect(hydration[1]).toContain(getIslandComponentKey(sourceKey(file), cart));
-		expect(hydration[1]).toContain('componentRef: "cart"');
+			assetProcessingIntegration,
+		);
 	});
 
-	it('reuses the same grouped entry name for different component instances', async () => {
-		const file = path.resolve('/app/src/components/counter.tsx');
-		const config = { identity: { id: 'Counter', file, integration: 'react' } };
-		const processDependencies = vi.fn(async (deps: unknown[]) => deps.map(() => ({ kind: 'script' as const })));
-		const service = new HydrationAssetService({
-			rootDir: '/app',
-			srcDir: '/app/src',
-			assetProcessingService: fake<HydrationAssetServiceOptions['assetProcessingService']>({
-				getHmrManager: () => undefined,
+	it('processes nothing for a page without islands or lazy entries', async () => {
+		const processDependencies = vi.fn();
+		const service = createService({
+			assetResolver: fake<HydrationAssetServiceOptions['assetResolver']>({
 				processDependencies,
-			}),
-			bundleService: fake<HydrationAssetServiceOptions['bundleService']>({
-				createBundleOptions: vi.fn(async () => ({})),
 			}),
 		});
 
-		await service.buildPageClientAssets({ islands: [{ file, config }] });
-		await service.buildPageClientAssets({ islands: [{ file, config }] });
+		expect(await service.buildPageClientAssets({ islands: [] })).toEqual([]);
+		expect(processDependencies).not.toHaveBeenCalled();
+	});
 
-		const entryName = `${islandBundleName(file)}-hydration-${getIslandComponentKey(sourceKey(file), config)}`;
-		const entries = processDependencies.mock.calls.map(
-			([deps]) =>
-				(
-					deps as Array<{
-						name?: string;
-						groupedBundle?: { entryName: string };
-						attributes?: Record<string, string>;
-					}>
-				)[0],
+	it('registers every island file with the HMR manager in one call in development and ungroups its module', async () => {
+		const registerEntrypoints = vi.fn(async (files: readonly string[]) =>
+			files.map(() => '/assets/__eco_dev__/components/counter.js'),
 		);
-		expect(entries.map((entry) => entry?.groupedBundle?.entryName)).toEqual([entryName, entryName]);
-		expect(entries[0]?.attributes?.['data-eco-script-id']).toBe(entries[0]?.name);
+		const service = createService({ hmr: { isEnabled: () => true, registerEntrypoints } });
+
+		const entries = await service.collectAppBrowserClientBuildEntries([
+			{ file: islandA, config: config('Counter', islandA) },
+			{ file: islandB, config: config('Cart', islandB) },
+		]);
+
+		expect(registerEntrypoints).toHaveBeenCalledOnce();
+		expect(registerEntrypoints).toHaveBeenCalledWith([islandA, islandB]);
+		expect(entries[0]?.dependency).toMatchObject({
+			source: 'node-module',
+			importPath: '@ecopages/react/refresh-setup',
+		});
+		expect(entries[1]?.dependency).toMatchObject({
+			source: 'node-module',
+			importPath: '@ecopages/react/island-bootstrap',
+		});
+		expect(entries[2]?.dependency).toMatchObject({ source: 'file', filepath: islandA });
+		expect(entries[2]?.dependency).not.toHaveProperty('groupedBundle');
+	});
+
+	it('resolves the module URL of an island file by the dev transform URL in development', async () => {
+		const registerEntrypoint = vi.fn(async () => '/assets/__eco_dev__/components/counter.js');
+		const service = createService({ hmr: { isEnabled: () => true, registerEntrypoint } });
+
+		expect(await service.resolveIslandModuleUrl(islandA)).toBe('/assets/__eco_dev__/components/counter.js');
+	});
+
+	it('resolves the module URL of an island file from the output the production build recorded', async () => {
+		const lookupEntrySource = vi.fn((file: string) =>
+			file === sourceKey(islandA) ? { kind: 'script' as const, srcUrl: '/assets/counter-1a2b.js' } : undefined,
+		);
+		const appConfig = { rootDir: '/app' } as HydrationAssetServiceOptions['appConfig'];
+		const service = createService({ appConfig });
+		const runtime = await import('@ecopages/core/integration');
+		const requireRuntime = vi
+			.spyOn(runtime, 'requireAppRuntime')
+			.mockReturnValue({ processedAssets: { lookupEntrySource } } as never);
+
+		try {
+			expect(await service.resolveIslandModuleUrl(islandA)).toBe('/assets/counter-1a2b.js');
+			expect(await service.resolveIslandModuleUrl(islandB)).toBeUndefined();
+		} finally {
+			requireRuntime.mockRestore();
+		}
+	});
+
+	it('names an island of a linked package outside the root the same from a root at any depth', async () => {
+		const workspace = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-react-island-'))));
+		onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
+		const packageDir = path.join(workspace, 'packages', 'ui');
+		mkdirSync(path.join(packageDir, 'src'), { recursive: true });
+		writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+		const island = path.join(packageDir, 'src', 'counter.tsx');
+		writeFileSync(island, '');
+		const entryNameFrom = async (rootDir: string) => {
+			const entries = await createService({
+				rootDir,
+				srcDir: path.join(rootDir, 'src'),
+			}).collectAppBrowserClientBuildEntries([{ file: island, config: config('Counter', island) }]);
+			const module = entries
+				.map(({ dependency }) => dependency)
+				.find((dependency) => dependency.source === 'file');
+			return module && 'groupedBundle' in module ? module.groupedBundle?.entryName : undefined;
+		};
+
+		const built = await entryNameFrom(path.join(workspace, 'apps', 'site'));
+
+		expect(built).toMatch(/^ecopages-react-island-\d+$/);
+		expect(await entryNameFrom(path.join(workspace, 'deploy', 'a', 'b', 'site'))).toBe(built);
+	});
+
+	it('keeps the component key stable per file and identity', () => {
+		const first = getIslandComponentKey(sourceKey(islandA), config('Counter', islandA));
+
+		expect(first).toBe(getIslandComponentKey(sourceKey(islandA), config('Counter', islandA)));
+		expect(first).not.toBe(getIslandComponentKey(sourceKey(islandA), config('Other', islandA)));
 	});
 });

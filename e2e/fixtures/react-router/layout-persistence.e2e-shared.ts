@@ -1,5 +1,6 @@
 import { expect, type Page, type TestType } from '@playwright/test';
 import { trackReactModules } from '../../utils/react-modules';
+import { waitForReactHydration } from '../../utils/react-hydration';
 import { gotoAndWait } from '../../utils/test-helpers';
 
 /**
@@ -12,11 +13,10 @@ import { gotoAndWait } from '../../utils/test-helpers';
  */
 export function registerLayoutPersistenceTests<T extends { page: Page }, W extends object>(test: TestType<T, W>) {
 	const readDocsLayoutEvaluations = (page: Page) =>
-		page.evaluate(
-			() =>
-				(window as Window & { __ECO_E2E_DOCS_LAYOUT_EVALUATIONS__?: number })
-					.__ECO_E2E_DOCS_LAYOUT_EVALUATIONS__,
-		);
+		page.evaluate(() => {
+			const evaluations = document.documentElement.getAttribute('data-e2e-docs-layout-evaluations');
+			return evaluations === null ? undefined : Number(evaluations);
+		});
 
 	test('a plain layout keeps its state and is evaluated once across TSX and MDX pages', async ({ page }) => {
 		const readReactModules = trackReactModules(page);
@@ -44,6 +44,7 @@ export function registerLayoutPersistenceTests<T extends { page: Page }, W exten
 		const counter = page.getByTestId('base-layout-counter');
 
 		await gotoAndWait(page, '/');
+		await waitForReactHydration(counter);
 		await counter.click();
 		await expect(counter).toHaveText('1');
 

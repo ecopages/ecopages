@@ -36,10 +36,10 @@ ws.send('Hello');
 
 ## Dynamic Segments
 
-Use `:param` syntax to capture URL segments. The handler receives typed `params` per connection.
+Use `:param` syntax to capture URL segments. Each connection gets its own `params`, typed from the pattern, and `socket.context` is typed from what `context()` returns, so neither needs a type argument.
 
 ```typescript
-app.websocket<{ username: string }, { roomId: string }>('/ws/chat/:roomId', {
+app.websocket('/ws/chat/:roomId', {
 	async context({ params, search }) {
 		const username = Array.isArray(search.username) ? search.username[0] : search.username;
 		return { username: username ?? 'anonymous' };
@@ -50,11 +50,45 @@ app.websocket<{ username: string }, { roomId: string }>('/ws/chat/:roomId', {
 });
 ```
 
-A single registration matches all variations of the pattern. `/ws/chat/abc`, `/ws/chat/xyz`, etc. each receive their own `params.roomId`.
+A single registration matches all variations of the pattern. `/ws/chat/abc`, `/ws/chat/xyz`, etc. each receive their own `params.roomId`. Reading a param the pattern does not capture, such as `params.userId` here, is a type error. Without `context()`, `socket.context` is `undefined`.
+
+## defineWebSocket
+
+A handler written inline in `app.websocket()` takes its types from that call. To keep a route in its own file, define it with `defineWebSocket` and register the result. The definition carries its pattern as `path`, and `params` and `socket.context` are typed the same way:
+
+```typescript
+// src/handlers/chat.ts
+import { defineWebSocket } from '@ecopages/core';
+
+export const chat = defineWebSocket({
+	path: '/ws/chat/:roomId',
+	async context({ params, search }) {
+		const username = Array.isArray(search.username) ? search.username[0] : search.username;
+		return { username: username ?? 'anonymous', roomId: params.roomId };
+	},
+	onConnect(socket) {
+		socket.send(`${socket.context.username} joined ${socket.params.roomId}`);
+	},
+});
+```
+
+```typescript
+// app.ts
+import { createApp } from '@ecopages/core/create-app';
+import { chat } from './src/handlers/chat';
+
+const app = await createApp();
+
+app.websocket(chat);
+
+await app.start();
+```
+
+Write `context()` before the other hooks. TypeScript infers in the order the hooks are written, so a hook written before `context()` sees `socket.context` as `undefined`, and the call fails to compile.
 
 ## Handler Interface
 
-`EcopagesWebSocketHandler<TContext, TParams>` accepts these optional hooks:
+`app.websocket()` and `defineWebSocket` accept these optional hooks (the `EcopagesWebSocketHandler<TContext, TParams>` type):
 
 | Hook | When | Purpose |
 |------|------|---------|
@@ -65,10 +99,11 @@ A single registration matches all variations of the pattern. `/ws/chat/abc`, `/w
 | `onError(socket, error)` | On error | Log or recover from errors. |
 
 ```typescript
-import type { EcopagesWebSocketHandler } from '@ecopages/core';
+import { defineWebSocket } from '@ecopages/core';
 
-const handler: EcopagesWebSocketHandler<{ userId: string }, { channel: string }> = {
-	async context({ params, search, request }) {
+export const channel = defineWebSocket({
+	path: '/ws/:channel',
+	async context({ request }) {
 		const userId = await authenticateRequest(request);
 		return { userId };
 	},
@@ -86,7 +121,7 @@ const handler: EcopagesWebSocketHandler<{ userId: string }, { channel: string }>
 	onError(socket, error) {
 		console.error(`Error for ${socket.context.userId}:`, error);
 	},
-};
+});
 ```
 
 ## Socket API
@@ -172,15 +207,17 @@ app.websocket('/ws/room/:id', {
 This is the pattern used in the [kitchen-sink playground](https://github.com/ecopages/ecopages/blob/main/playground/kitchen-sink/src/handlers/ws-chat-room.ts):
 
 ```typescript
-import type { EcopagesSocket, EcopagesWebSocketHandler } from '@ecopages/core';
+import { defineWebSocket, type EcopagesSocket } from '@ecopages/core';
 
 type ChatData = { username: string; roomId: string };
 
 const clients = new Map<string, Set<EcopagesSocket<ChatData>>>();
 const history = new Map<string, { id: string; username: string; text: string; ts: number }[]>();
 
-export const chatHandler: EcopagesWebSocketHandler<ChatData, { roomId: string }> = {
-	async context({ params, search }) {
+export const chat = defineWebSocket({
+	path: '/ws/chat/:roomId',
+
+	async context({ params, search }): Promise<ChatData> {
 		const username = Array.isArray(search.username) ? search.username[0] : search.username;
 		return {
 			username: username ?? 'anonymous',
@@ -244,7 +281,7 @@ export const chatHandler: EcopagesWebSocketHandler<ChatData, { roomId: string }>
 			clients.delete(socket.context.roomId);
 		}
 	},
-};
+});
 ```
 
 Register it:
@@ -252,11 +289,11 @@ Register it:
 ```typescript
 // app.ts
 import { createApp } from '@ecopages/core/create-app';
-import { chatHandler } from './src/handlers/chat';
+import { chat } from './src/handlers/chat';
 
 const app = await createApp();
 
-app.websocket('/ws/chat/:roomId', chatHandler);
+app.websocket(chat);
 
 await app.start();
 ```
@@ -298,13 +335,15 @@ A request to `/ws/admin` matches the literal pattern, not the dynamic one.
 
 The WebSocket API is runtime-agnostic. The same handler code works on Node and Bun without changes. Both run on the Node HTTP server and use the `ws` package to handle HTTP upgrades, so behavior does not depend on the runtime.
 
-Import types from `@ecopages/core` (not from runtime-specific modules):
+Import `defineWebSocket` and the types from `@ecopages/core` (not from runtime-specific modules):
 
 ```typescript
-import type {
-	EcopagesWebSocketHandler,
-	EcopagesSocket,
-	IncomingWebSocketMessage,
+import {
+	defineWebSocket,
+	type EcopagesWebSocketHandler,
+	type EcopagesSocket,
+	type IncomingWebSocketMessage,
+	type WebSocketPathParams,
 } from '@ecopages/core';
 ```
 

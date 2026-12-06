@@ -93,12 +93,7 @@ export type Session = Auth['$Infer']['Session'];
 export const authClient = Context.Service<Auth>('ecopages-electrobun-starter/Auth');
 const authLayer = Layer.effect(authClient, initializeAuth);
 
-/** @remarks The entry and Page bundles each load this module and must share the same database scope. */
-const authKey = Symbol.for('ecopages-electrobun-starter.auth-runtime');
-const processServices = globalThis as typeof globalThis & {
-	[authKey]?: ManagedRuntime.ManagedRuntime<Auth, AuthSetupError>;
-};
-export const authRuntime = (processServices[authKey] ??= ManagedRuntime.make(authLayer));
+export const authRuntime = ManagedRuntime.make(authLayer);
 
 export function readSession(headers: Headers) {
 	return authClient.pipe(Effect.flatMap((auth) => Effect.promise(() => auth.api.getSession({ headers }))));

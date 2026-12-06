@@ -24,7 +24,7 @@ export function keepsLastGoodOutput(appConfig: EcoPagesAppConfig): boolean {
  * The message names the asset, so a failure of a script or stylesheet no page imports directly is still traceable.
  */
 export function showAssetFailure(appConfig: EcoPagesAppConfig, kind: AssetKind, source: string, error: unknown): void {
-	appConfig.appRuntime?.hmr?.reportBuildError(source, describeAssetFailure(kind, source, error));
+	appConfig.appRuntime?.build?.hmr?.reportBuildError(source, describeAssetFailure(kind, source, error));
 }
 
 /** Logs an asset failure and shows it in the overlay (see {@link showAssetFailure}). */

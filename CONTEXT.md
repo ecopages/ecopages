@@ -44,7 +44,7 @@ A page that opts into dynamic caching (`cache: 'dynamic'`) or uses middleware. I
 _Avoid_: Runtime page, server page
 
 **Cache Strategy**:
-How long a rendered page is cached and when it can be revalidated. Three strategies exist: `'static'` (reuse HTML until the next deploy; browsers revalidate with ETag), `'dynamic'` (cache nothing), and `{ revalidate: number, tags?: string[] }` (time-based + tag-based revalidation, also called _revalidating cache_ or _ISR_). `immutable` belongs only on content-hashed asset URLs.
+How long a rendered page is cached and when it can be revalidated. Three strategies exist: `'static'` (reuse HTML until the next deploy; browsers revalidate with ETag), `'dynamic'` (cache nothing), and `{ revalidate: number, tags?: string[] }` (time-based + tag-based revalidation, also called _revalidating cache_ or _ISR_). Any Page other than a Dynamic Page may declare a function of its Params, Query and props that returns `'static'` or `{ revalidate, tags? }`, evaluated per render, so each page of a dynamic route carries its own tags. `immutable` belongs only on content-hashed asset URLs.
 _Avoid_: Cache mode, caching behavior
 
 **Static-First Rendering**:
@@ -83,6 +83,10 @@ _Avoid_: Hidden file, ignored file
 A module a Page or Component attaches through `dependencies.scripts`, conventionally named `<name>.script.<ext>`. The suffix keeps it out of routing and says it is a browser module; the declaration still attaches it.
 _Avoid_: Client script, client file
 
+**Browser Runtime**:
+A package module that holds page-wide browser state that every script of a page shares, such as the navigation coordinator, a router or an Integration's hydration state. One instance per document.
+_Avoid_: global runtime, window runtime.
+
 **Explicit Route**:
 A route registered programmatically via the app API (e.g., `app.static(path, view)` for page routes or `app.get(path, handler)` for handlers), bypassing filesystem discovery.
 _Avoid_: Programmatic route, registered route
@@ -118,7 +122,7 @@ Request-scoped data injected by middleware or the request pipeline (e.g., authen
 _Avoid_: Request context, server context
 
 **Dependencies**:
-Metadata describing what a Component needs to render correctly: stylesheets, scripts, and nested Components. Explicit declarations and supported static imports both supply this metadata, including the imports of plain function components, which belong to the nearest declared Component, Layout or Page importing them. Wrap a Component in `eco.component()` only when it needs browser scripts, `modules`, stylesheet attributes, an `integration` override, or rendering by another Integration; Layouts use `eco.layout()` only for those needs, and the Html shell stays declared. The dependency pipeline decides which assets to inject. JavaScript imports retain their module execution semantics.
+Metadata describing what a Component needs to render correctly: stylesheets, scripts, and nested Components. Explicit declarations and supported static imports both supply this metadata, including the imports of plain function components, which belong to the nearest declared Component, Layout or Page importing them. Wrap a Component in `eco.component()` only when it needs browser scripts, stylesheet attributes, an `integration` override, or rendering by another Integration; Layouts use `eco.layout()` only for those needs, and the Html shell stays declared. The dependency pipeline decides which assets to inject. JavaScript imports retain their module execution semantics.
 _Avoid_: Requirements, imports
 
 **Foreign Child**:

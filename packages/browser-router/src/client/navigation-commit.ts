@@ -10,7 +10,6 @@ import { resolveNavigationReloadDecision } from './navigation-commit-reload.ts';
 import { syncDocumentElementAttributes } from './document-element-sync.ts';
 
 export type NavigationCommitOptions = {
-	html?: string;
 	isStaleNavigation?: () => boolean;
 	isSupersededNavigation?: () => boolean;
 	allowFullDocumentFallback?: boolean;
@@ -78,7 +77,7 @@ export class NavigationCommit {
 		const allowFullDocumentFallback = options.allowFullDocumentFallback ?? true;
 		const previousUrl = new URL(window.location.href);
 		const reload = options.reload === true && isSameDocumentUrl(url, previousUrl);
-		const navigationRuntime = getEcoNavigationRuntime(window);
+		const navigationRuntime = getEcoNavigationRuntime();
 		const isStaleNavigation = options.isStaleNavigation ?? (() => false);
 		const { currentDocumentOwner, shouldCleanupCurrentOwner } = resolveCommitOwnerContext(
 			navigationRuntime,
@@ -127,7 +126,7 @@ export class NavigationCommit {
 				}),
 			afterLifecycle: () => {
 				this.prefetchManager?.observeLinks();
-				if (options.html) this.prefetchManager?.cacheVisitedPage(url.href, options.html);
+				this.prefetchManager?.markVisited(url.href);
 			},
 		});
 

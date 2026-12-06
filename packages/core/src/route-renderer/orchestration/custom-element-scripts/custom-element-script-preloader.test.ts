@@ -1,6 +1,9 @@
 import { path } from '@ecopages/file-system/path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { bindComponentIdentity, eco, type EcoComponent } from '@ecopages/core';
+import { DevServerGraph } from '../../../build/server/dev-server-graph.ts';
+import { finalizeEcoPagesConfig } from '../../../config/assembly/finalize-config.ts';
+import { HttpError } from '../../../errors/http-error.ts';
 import {
 	CustomElementScriptPreloader,
 	assignSsrPreloadScripts,
@@ -53,15 +56,14 @@ beforeEach(() => {
 
 function createPreloader(options?: {
 	preloadScopes?: Map<string, CustomElementScriptPreloadScopeState>;
-	resolveDependencyPath?: (componentDir: string, sourcePath: string) => string;
-	importServerModule?: (scriptPath: string, registryKey: string) => Promise<unknown>;
+	resolveScriptKey?: (componentFile: string, src: string) => string;
+	importServerModule?: (scriptPath: string) => Promise<unknown>;
 	onPreloadFailure?: (scriptPath: string, error: unknown) => void;
 }) {
 	return new CustomElementScriptPreloader({
 		cacheScope,
 		preloadScopes: options?.preloadScopes ?? preloadScopes,
-		resolveDependencyPath:
-			options?.resolveDependencyPath ?? ((componentDir, sourcePath) => path.join(componentDir, sourcePath)),
+		resolveScriptKey: options?.resolveScriptKey ?? resolveKey,
 		importServerModule: options?.importServerModule ?? (async () => undefined),
 		integrationName: 'lit',
 		integrations: [{ name: 'lit', ssrScriptPreload: 'own-and-foreign' }],
@@ -76,7 +78,8 @@ const integrations = [
 	{ name: 'ecopages-jsx', ssrScriptPreload: 'own' },
 ] satisfies SsrScriptPreloadDeclaration[];
 
-const resolvePath = (componentDir: string, sourcePath: string) => path.join(componentDir, sourcePath);
+/** Keys a script by its path, which these tests compare as an opaque key. */
+const resolveKey = (componentFile: string, src: string) => path.join(path.dirname(componentFile), src);
 
 function createScriptHost(
 	identity: { id: string; file: string; integration: string },
@@ -100,7 +103,7 @@ function collectFor(
 	components: EcoComponent[],
 	declarations: readonly SsrScriptPreloadDeclaration[] = integrations,
 ): string[] {
-	return [...(assignSsrPreloadScripts(components, resolvePath, declarations).get(integrationName) ?? [])];
+	return [...(assignSsrPreloadScripts(components, resolveKey, declarations).get(integrationName) ?? [])];
 }
 
 describe('assignSsrPreloadScripts', () => {
@@ -220,7 +223,7 @@ describe('assignSsrPreloadScripts', () => {
 			['./only.script.ts'],
 		);
 
-		expect(assignSsrPreloadScripts([kitaCounter, kitaOnly, ejsxCounter], resolvePath, integrations)).toEqual(
+		expect(assignSsrPreloadScripts([kitaCounter, kitaOnly, ejsxCounter], resolveKey, integrations)).toEqual(
 			new Map([
 				['lit', ['/app/components/only.script.ts']],
 				['ecopages-jsx', ['/app/components/counter.script.ts']],
@@ -375,34 +378,6 @@ describe('CustomElementScriptPreloader', () => {
 		expect(secondImport).toHaveBeenCalledTimes(1);
 	});
 
-	it('imports a cached script again for a replacement registry', async () => {
-		const restoreRegistry = installTestCustomElementsRegistry();
-		const importServerModule = vi.fn(async (_scriptPath: string, _registryKey: string) => undefined);
-		const preloader = createPreloader({ importServerModule });
-		const child = eco.component(
-			bindComponentIdentity(
-				{ id: 'registry', file: '/app/component.ts', integration: 'lit' },
-				{
-					render: () => '',
-					dependencies: { scripts: [{ src: './counter.ts', ssr: true, lazy: { 'on:visible': true } }] },
-				},
-			),
-		);
-		try {
-			Object.assign(globalThis, { customElements: {} });
-			await preloader.preloadSsrScripts([child]);
-			await preloader.preloadSsrScripts([child]);
-			Object.assign(globalThis, { customElements: {} });
-			await preloader.preloadSsrScripts([child]);
-			expect(importServerModule).toHaveBeenCalledTimes(2);
-			const [first, second] = importServerModule.mock.calls;
-			expect(second[0]).toBe(first[0]);
-			expect(second[1]).not.toBe(first[1]);
-		} finally {
-			restoreRegistry();
-		}
-	});
-
 	it('does not treat ERR_UNKNOWN_FILE_EXTENSION as an expected browser-only failure', () => {
 		expect(
 			isExpectedCustomElementSsrPreloadError({
@@ -438,8 +413,26 @@ describe('CustomElementScriptPreloader', () => {
 describe('a script that fails to preload', () => {
 	const scriptPath = '/app/broken.script.ts';
 
+	it('propagates the graph restart on each preload without reporting a script failure', async () => {
+		const rootDir = path.resolve('/app');
+		const appConfig = await finalizeEcoPagesConfig({ rootDir });
+		const graph = new DevServerGraph(appConfig, {
+			outdir: path.join(rootDir, '.eco/server-graph/test'),
+			serverEntryPath: path.join(rootDir, 'app.ts'),
+			sourceConfig: path.join(rootDir, 'eco.config.ts'),
+		});
+		graph.requestRestart('app.ts changed');
+		const onPreloadFailure = vi.fn();
+		const preloader = createPreloader({ importServerModule: (file) => graph.importModule(file), onPreloadFailure });
+		const expected = { status: 503, message: expect.stringContaining('app.ts changed') };
+
+		await expect(preloader.preloadScripts([scriptPath])).rejects.toMatchObject(expected);
+		await expect(preloader.preloadScripts([scriptPath])).rejects.toMatchObject(expected);
+		expect(onPreloadFailure).not.toHaveBeenCalled();
+	});
+
 	it('reports the failure once and evaluates the script again after it is invalidated', async () => {
-		const failure = new Error('Unexpected token');
+		const failure = new HttpError(503, 'Script dependency is unavailable');
 		const importServerModule = vi.fn(async (): Promise<unknown> => {
 			throw failure;
 		});
@@ -498,7 +491,7 @@ describe('CustomElementScriptPreloader across Integrations', () => {
 		return new CustomElementScriptPreloader({
 			cacheScope: `${cacheScope}-${integrationName}`,
 			preloadScopes,
-			resolveDependencyPath: resolvePath,
+			resolveScriptKey: resolveKey,
 			importServerModule,
 			integrationName,
 			integrations,
@@ -555,8 +548,8 @@ describe('CustomElementScriptPreloader across Integrations', () => {
 		await createFor('ecopages-jsx', jsxImport).preloadAssigned(assignment);
 		await createFor('lit', litImport).preloadAssigned(assignment);
 
-		expect(jsxImport).toHaveBeenCalledWith('/app/a.script.ts', expect.any(String));
-		expect(litImport).toHaveBeenCalledWith('/app/b.script.ts', expect.any(String));
+		expect(jsxImport).toHaveBeenCalledWith('/app/a.script.ts');
+		expect(litImport).toHaveBeenCalledWith('/app/b.script.ts');
 		expect(jsxImport).toHaveBeenCalledTimes(1);
 		expect(litImport).toHaveBeenCalledTimes(1);
 	});

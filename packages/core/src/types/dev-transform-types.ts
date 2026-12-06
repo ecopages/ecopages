@@ -1,9 +1,31 @@
 import type { EcoBuildPlugin } from './build-types.ts';
 
+/** The version that the URL of one imported project module, in one variant, was written with, if it had one. */
+export type ModuleVersionUse = { path: string; variant?: string; version: string | undefined };
+
+/**
+ * The state of the vendor graph a URL or a document is taken at: the version a document names and the reset
+ * generation of the builds.
+ */
+export type VendorSnapshot = { readonly version: string; readonly reset: number };
+
 export type DevTransformBundleResult = {
 	code: string;
 	/** Files whose edit invalidates the module: its imports and the files its plugins inlined. */
 	dependencies?: string[];
+	/** The version each project module the code imports was given in its URL. */
+	moduleVersions?: readonly ModuleVersionUse[];
+};
+
+/**
+ * The dev server's access policy, as a dev-transform plugin reads files through it.
+ *
+ * @remarks
+ * `authorize` answers a reader of the file when the dev server may read it, and `undefined` when it may not or the
+ * file does not exist; the reader answers `undefined` for a file deleted since.
+ */
+export type DevTransformFileAccess = {
+	authorize(filePath: string): { readonly realPath: string; read(): string | undefined } | undefined;
 };
 
 /** Bare specifiers a contributor's generated browser modules import, and where they resolve from. */
@@ -19,6 +41,16 @@ export type DevTransformVendorEntries = {
 	specifiers: readonly string[];
 };
 
+/**
+ * What an Integration contributes to the dev transform server, one optional member per capability.
+ *
+ * @remarks
+ * A contributor declares only the capabilities it has: it can compile modules (`ownsModule` and
+ * `getModulePlugins`), declare packages its generated modules import (`getVendorEntries`), or add plugins to the
+ * vendor prebundles (`getVendorBundlePlugins`). One registration point carries all four, so an Integration that
+ * only declares vendor entries, such as MDX, leaves the module members out instead of stubbing them. A contributor
+ * that owns no module contributes no module plugins; `getModulePlugins` is read only for a module `ownsModule` claimed.
+ */
 export type DevTransformBundleContributor = {
 	/**
 	 * Returns whether this contributor owns the source module path.
@@ -28,9 +60,18 @@ export type DevTransformBundleContributor = {
 	 * form, each requested under its own variant, when a contributor needs a form of a shared module that the
 	 * others do not get.
 	 */
-	ownsModule(sourcePath: string, variant?: string): boolean;
-	/** Integration-owned plugins for one dev-transform module (boundary, MDX, etc.). */
-	getModulePlugins(sourcePath: string, variant?: string): Promise<readonly EcoBuildPlugin[]>;
+	ownsModule?(sourcePath: string, variant?: string): boolean;
+	/**
+	 * Integration-owned plugins for one dev-transform module (boundary, MDX, etc.).
+	 *
+	 * @param access - The dev server's access policy. A plugin that reads a file other than the module it is given,
+	 * such as one it inlines, reads it through `access.authorize`, so it never opens a file the server may not read.
+	 */
+	getModulePlugins?(
+		sourcePath: string,
+		variant: string | undefined,
+		access: DevTransformFileAccess,
+	): Promise<readonly EcoBuildPlugin[]>;
 	/**
 	 * Bare specifiers the contributor's generated browser modules import, such as a hydration bootstrap's
 	 * framework packages.

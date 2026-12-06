@@ -1,5 +1,7 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { originalPositionFor, TraceMap, type SourceMapInput } from '@jridgewell/trace-mapping';
 import {
 	attributeComponentIdentity,
@@ -9,6 +11,8 @@ import {
 } from './eco-component-meta-plugin';
 import { getPluginTransform } from '../__fixtures__/build/transform-plugin';
 import type { EcoPagesAppConfig } from '../config/internal-types';
+import { SourceKeys } from '../utils/source-key.ts';
+import { createPartialAppConfig, createPartialAppRuntime } from '../__fixtures__/runtime/source-keys-runtime.ts';
 
 /**
  * Creates a regex pattern to match identity attribution with any id hash.
@@ -18,13 +22,14 @@ import type { EcoPagesAppConfig } from '../config/internal-types';
 function ecoMetaPattern(file: string, integration: string): RegExp {
 	const escapedFile = path.relative('/path/to', file).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 	return new RegExp(
-		`bindComponentIdentity\\(\\{ id: "[a-z0-9]+", file: "${escapedFile}", integration: "${integration}" \\},`,
+		`bindComponentIdentity\\(\\{ id: "[a-z0-9]+", file: "${escapedFile}", integration: "${integration}"(?:, defaultPage: true)? \\},`,
 	);
 }
 
 describe('eco-component-meta-plugin', () => {
 	const Config = {
 		rootDir: '/path/to',
+		appRuntime: { sourceKeys: new SourceKeys('/path/to') },
 		integrations: [
 			{
 				name: 'kitajs',
@@ -88,6 +93,35 @@ describe('eco-component-meta-plugin', () => {
 		expect((result as { code: string }).code).toMatch(ecoMetaPattern('/path/to/pages/index.tsx', 'react'));
 	});
 
+	it('marks the identity of the call the module default-exports, directly or through a const, and no other', () => {
+		const direct = transform.transform(
+			"import { eco } from '@ecopages/core';\nexport default eco.page({ render: () => '<main />' });",
+			'/path/to/pages/direct.tsx',
+		) as { code: string };
+		const throughConst = transform.transform(
+			"import { eco } from '@ecopages/core';\nconst View = eco.page({ render: () => '<main />' });\nexport default View;",
+			'/path/to/pages/const.tsx',
+		) as { code: string };
+		const wrapped = transform.transform(
+			"import { eco } from '@ecopages/core';\nconst make = () => eco.page({ render: () => '<main />' });\nexport default make();",
+			'/path/to/pages/wrapped.tsx',
+		) as { code: string };
+
+		expect(direct.code).toContain('integration: "react", defaultPage: true }');
+		expect(throughConst.code).toContain('integration: "react", defaultPage: true }');
+		expect(wrapped.code).not.toContain('defaultPage');
+	});
+
+	it('marks no identity when the module default-exports a Component rather than a Page', () => {
+		const component = transform.transform(
+			"import { eco } from '@ecopages/core';\nexport default eco.component({ render: () => '<main />' });",
+			'/path/to/pages/component.tsx',
+		) as { code: string };
+
+		expect(component.code).toContain('bindComponentIdentity(');
+		expect(component.code).not.toContain('defaultPage');
+	});
+
 	it('filters on every dot of an extension', () => {
 		expect(transform.filter.test('/src/a.kita.tsx')).toBe(true);
 		expect(transform.filter.test('/src/a.kitaXtsx')).toBe(false);
@@ -97,7 +131,7 @@ describe('eco-component-meta-plugin', () => {
 		const { filter } = getPluginTransform(
 			createEcoComponentMetaPlugin({
 				environment: 'server',
-				config: { rootDir: '/src', integrations: [{ name: 'mdx', extensions: ['.mdx'] }] } as EcoPagesAppConfig,
+				config: createPartialAppConfig('/src', { integrations: [{ name: 'mdx', extensions: ['.mdx'] }] }),
 			}),
 		);
 
@@ -110,9 +144,61 @@ describe('eco-component-meta-plugin', () => {
 		expect(transform.transform(code, '/elsewhere/kit/card.js')).toEqual({ code });
 	});
 
-	it('leaves node_modules untouched', () => {
+	it('names a component of a linked package outside the app root by its package, which the process then resolves', () => {
+		const workspace = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-meta-package-'))));
+		onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
+		const rootDir = path.join(workspace, 'apps', 'site');
+		const packageDir = path.join(workspace, 'packages', 'ui');
+		mkdirSync(rootDir, { recursive: true });
+		mkdirSync(path.join(packageDir, 'src'), { recursive: true });
+		writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+		const file = path.join(packageDir, 'src', 'card.tsx');
+		writeFileSync(file, '');
+		const sourceKeys = new SourceKeys(rootDir);
+		const { transform: transformIn } = getPluginTransform(
+			createEcoComponentMetaPlugin({
+				config: { ...Config, rootDir, appRuntime: createPartialAppRuntime(rootDir, { sourceKeys }) },
+				environment: 'server',
+			}),
+		);
+
+		const result = transformIn(
+			"import { eco } from '@ecopages/core';\nexport const Card = eco.component({ render: () => '<div />' });",
+			file,
+		);
+
+		expect((result as { code: string }).code).toContain('file: "package:@acme/ui@1.0.0/src/card.tsx"');
+		expect(sourceKeys.resolve('package:@acme/ui@1.0.0/src/card.tsx')).toBe(file);
+	});
+
+	it('leaves a module under node_modules that no Integration owns untouched', () => {
 		const code = `import './style.css';\nexport const Card = () => '';`;
-		expect(transform.transform(code, '/path/to/node_modules/kit/card.tsx')).toEqual({ code });
+		expect(transform.transform(code, '/path/to/node_modules/kit/card.js')).toEqual({ code });
+	});
+
+	it('attributes a Page of a package installed in node_modules by its package, as one of a linked package', () => {
+		const rootDir = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-meta-installed-'))));
+		onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }));
+		const packageDir = path.join(rootDir, 'node_modules', '@acme', 'shop');
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: '@acme/shop', version: '2.0.0' }));
+		const file = path.join(packageDir, 'cart.kita.tsx');
+		writeFileSync(file, '');
+		const { transform: transformIn } = getPluginTransform(
+			createEcoComponentMetaPlugin({
+				config: { ...Config, rootDir, appRuntime: createPartialAppRuntime(rootDir) },
+				environment: 'server',
+			}),
+		);
+
+		const result = transformIn(
+			"import { eco } from '@ecopages/core';\nexport default eco.page({ render: () => '<main />' });",
+			file,
+		);
+
+		const code = (result as { code: string }).code;
+		expect(code).toContain('file: "package:@acme/shop@2.0.0/cart.kita.tsx", integration: "kitajs"');
+		expect(code).toContain('@jsxImportSource @kitajs/html');
 	});
 
 	it('attributes the file an id with a query suffix names', () => {
@@ -254,7 +340,7 @@ describe('eco-component-meta-plugin', () => {
 		expect(result.contents).toContain('eco.component' + '<CounterProps>(bindComponentIdentity(');
 	});
 
-	it('records the ecopages virtual imports of the declaring module in its discovery', async () => {
+	it('leaves the ecopages virtual imports of the declaring module out of its discovery', async () => {
 		const content = `
             import { eco } from '@ecopages/core';
             import { hero } from 'ecopages:images';
@@ -263,7 +349,7 @@ describe('eco-component-meta-plugin', () => {
 
 		const result = await runPluginOnContent(content, '/path/to/gallery.tsx');
 
-		expect(result.contents).toContain('virtualImports: [{"from":"ecopages:images","imports":["hero"]}]');
+		expect(result.contents).not.toContain('virtualImports');
 	});
 
 	it('binds identity into eco.page call', async () => {

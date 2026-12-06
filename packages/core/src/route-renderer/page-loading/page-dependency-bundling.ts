@@ -1,18 +1,13 @@
 import { fileSystem } from '@ecopages/file-system';
 import { PLAIN_CSS_KINDS, type StylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
-import type {
-	AssetDefinition,
-	FileScriptAsset,
-	FileStylesheetAsset,
-} from '../../assets/asset-processing-service/index.ts';
+import type { AssetDefinition, FileStylesheetAsset } from '../../assets/asset-processing-service/index.ts';
 import { AssetFactory } from '../../assets/asset-processing-service/index.ts';
 import {
 	isExternalReference,
 	listCssReferences,
 } from '../../assets/asset-processing-service/processors/stylesheet/css-scanner.ts';
-import { contentHash } from '../../utils/content-hash.ts';
-import { toRootRelativePath } from '../../utils/root-relative-path.ts';
 import { isProductionRuntime } from '../../utils/runtime.ts';
+import type { SourceKeys } from '../../utils/source-key.ts';
 
 /**
  * Returns `true` when the asset attributes match the exact shape required for
@@ -41,19 +36,39 @@ function isSafeBundledStylesheetContent(content: string): boolean {
 	return references.length === 0 && imports.every((statement) => isExternalReference(statement.specifier));
 }
 
-function isBundleableFileStylesheetAsset(dependency: AssetDefinition): dependency is FileStylesheetAsset {
-	return dependency.kind === 'stylesheet' && dependency.source === 'file';
+/**
+ * Whether `dependency` has the shape of a stylesheet packaging may bundle, judged from the declaration alone: a head
+ * file stylesheet, not inline, with only `rel="stylesheet"`, no packaging role, outside a package and not a CSS
+ * Module. Packaging then reads its content to decide.
+ */
+function isPlainStylesheet(
+	dependency: AssetDefinition,
+	stylesheets: StylesheetKinds,
+): dependency is FileStylesheetAsset {
+	if (dependency.kind !== 'stylesheet' || dependency.source !== 'file') return false;
+	if (dependency.inline || dependency.position === 'body' || dependency.packageRole || dependency.fromPackage)
+		return false;
+	return (
+		hasOnlyExpectedAttributes(dependency.attributes, { rel: 'stylesheet' }) &&
+		!stylesheets.isCssModule(dependency.filepath ?? dependency.sourceKey)
+	);
 }
 
-function isBundleableFileScriptAsset(dependency: AssetDefinition): dependency is FileScriptAsset {
-	return dependency.kind === 'script' && dependency.source === 'file';
+/**
+ * The stylesheets of `dependencies` in runs of two or more consecutive plain stylesheets, the runs packaging could
+ * bundle into a Page stylesheet, found without reading any file.
+ */
+export function findConsecutivePlainStylesheets(
+	dependencies: AssetDefinition[],
+	stylesheets: StylesheetKinds = PLAIN_CSS_KINDS,
+): AssetDefinition[] {
+	const isPlain = (dependency: AssetDefinition) => isPlainStylesheet(dependency, stylesheets);
+	return collectContiguousEligibleRuns(dependencies, isPlain).flatMap((run) => run.assets);
 }
 
 type PageDependencyPackagingPlan = {
 	stylesheetBundles: Map<number, AssetDefinition>;
 	bundledStylesheetMembers: Set<number>;
-	scriptBundles: Map<number, AssetDefinition>;
-	bundledScriptMembers: Set<number>;
 };
 
 /**
@@ -63,82 +78,40 @@ export function shouldBundlePageDependencies(bundlesPageDependencies: boolean): 
 	return bundlesPageDependencies;
 }
 
+/**
+ * @remarks
+ * A file stylesheet is read from its file, which this process locates by its source key; one it cannot locate, of
+ * a package `ecopages start` never compiled, is left unbundled, as a missing file is.
+ */
 function createPageDependencyPackagingPlan(
 	dependencies: AssetDefinition[],
-	integrationName: string,
-	rootDir: string,
+	keys: SourceKeys,
 	stylesheets: StylesheetKinds,
 ): PageDependencyPackagingPlan | undefined {
 	const shouldBundleDependencies = isProductionRuntime();
+	const located = new Map<AssetDefinition, string>();
 
-	const bundleableStyles = dependencies
-		.filter((dependency) => {
-			if (!shouldBundleDependencies) {
-				return false;
-			}
-
-			if (dependency.kind !== 'stylesheet' || dependency.inline || dependency.position === 'body') {
-				return false;
-			}
-
-			if (dependency.packageRole || !hasOnlyExpectedAttributes(dependency.attributes, { rel: 'stylesheet' })) {
-				return false;
-			}
-
-			if (dependency.source === 'content') {
-				return isSafeBundledStylesheetContent(dependency.content);
-			}
-
-			if (dependency.fromPackage || stylesheets.isCssModule(dependency.filepath)) {
-				return false;
-			}
-
-			if (!fileSystem.exists(dependency.filepath)) {
-				return false;
-			}
-
-			return isSafeBundledStylesheetContent(fileSystem.readFileSync(dependency.filepath));
-		})
-		.filter(isBundleableFileStylesheetAsset);
-
-	const bundleableScripts = dependencies
-		.filter((dependency) => {
-			if (!shouldBundleDependencies) {
-				return false;
-			}
-
-			return (
-				dependency.kind === 'script' &&
-				dependency.source === 'file' &&
-				!dependency.inline &&
-				!dependency.excludeFromHtml &&
-				dependency.position !== 'body' &&
-				!dependency.packageRole &&
-				dependency.bundle !== false &&
-				hasOnlyExpectedAttributes(dependency.attributes, { type: 'module', defer: '' }) &&
-				fileSystem.exists(dependency.filepath)
-			);
-		})
-		.filter(isBundleableFileScriptAsset);
+	const bundleableStyles = dependencies.filter((dependency): dependency is FileStylesheetAsset => {
+		if (!shouldBundleDependencies || !isPlainStylesheet(dependency, stylesheets)) return false;
+		const filepath = dependency.filepath ?? keys.locate(dependency.sourceKey);
+		if (filepath === undefined || !fileSystem.exists(filepath)) return false;
+		located.set(dependency, filepath);
+		return isSafeBundledStylesheetContent(fileSystem.readFileSync(filepath));
+	});
 
 	const eligibleStyles = new Set<AssetDefinition>(bundleableStyles);
-	const eligibleScripts = new Set<AssetDefinition>(bundleableScripts);
 	const isEligibleStyle = (dependency: AssetDefinition): dependency is FileStylesheetAsset =>
 		eligibleStyles.has(dependency);
-	const isEligibleScript = (dependency: AssetDefinition): dependency is FileScriptAsset =>
-		eligibleScripts.has(dependency);
 	const stylesheetBundles = new Map<number, AssetDefinition>();
 	const bundledStylesheetMembers = new Set<number>();
-	const scriptBundles = new Map<number, AssetDefinition>();
-	const bundledScriptMembers = new Set<number>();
 
 	for (const run of collectContiguousEligibleRuns(dependencies, isEligibleStyle)) {
 		const bundledStylesheet = AssetFactory.createContentStylesheet({
-			content: run.assets.map((dependency) => fileSystem.readFileSync(dependency.filepath)).join('\n'),
+			content: run.assets.map((dependency) => fileSystem.readFileSync(located.get(dependency)!)).join('\n'),
 			position: 'head',
 			attributes: { rel: 'stylesheet' },
 			packageRole: 'page-style',
-			bundledSourceFilepaths: run.assets.map((dependency) => dependency.filepath),
+			bundledSourceFilepaths: run.assets.map((dependency) => located.get(dependency)!),
 		});
 		stylesheetBundles.set(run.startIndex, bundledStylesheet);
 		for (let index = run.startIndex; index < run.startIndex + run.assets.length; index += 1) {
@@ -146,31 +119,13 @@ function createPageDependencyPackagingPlan(
 		}
 	}
 
-	for (const run of collectContiguousEligibleRuns(dependencies, isEligibleScript)) {
-		const pageScriptImports = [...new Set(run.assets.map((dependency) => dependency.filepath))];
-		const bundledScript = AssetFactory.createContentScript({
-			name: `${integrationName}-page-${contentHash(pageScriptImports.map((filepath) => toRootRelativePath(rootDir, filepath)).join('|'), 16)}`,
-			content: pageScriptImports.map((filepath) => `import ${JSON.stringify(filepath)};`).join('\n'),
-			position: 'head',
-			attributes: { type: 'module', defer: '' },
-			packageRole: 'page-script',
-			bundledSourceFilepaths: pageScriptImports,
-		});
-		scriptBundles.set(run.startIndex, bundledScript);
-		for (let index = run.startIndex; index < run.startIndex + run.assets.length; index += 1) {
-			bundledScriptMembers.add(index);
-		}
-	}
-
-	if (stylesheetBundles.size === 0 && scriptBundles.size === 0) {
+	if (stylesheetBundles.size === 0) {
 		return undefined;
 	}
 
 	return {
 		stylesheetBundles,
 		bundledStylesheetMembers,
-		scriptBundles,
-		bundledScriptMembers,
 	};
 }
 
@@ -212,13 +167,6 @@ function applyPageDependencyPackagingPlan(
 		}
 		if (plan.bundledStylesheetMembers.has(index)) continue;
 
-		const scriptBundle = plan.scriptBundles.get(index);
-		if (scriptBundle) {
-			unifiedDependencies.push(scriptBundle);
-			continue;
-		}
-		if (plan.bundledScriptMembers.has(index)) continue;
-
 		unifiedDependencies.push(dependency);
 	}
 
@@ -226,25 +174,25 @@ function applyPageDependencyPackagingPlan(
 }
 
 /**
- * Rewrites eligible flat dependency declarations into page-owned stylesheet and script bundles.
+ * Rewrites eligible flat dependency declarations into page-owned stylesheet bundles.
  *
- * Only consecutive assets with the default attribute shape and without explicit packaging roles are
- * collapsed so integration-specific, lazy, or custom-attribute assets keep their declared order. A CSS Module is
+ * Only consecutive stylesheets with the default attribute shape and without explicit packaging roles are
+ * collapsed so integration-specific or custom-attribute assets keep their declared order. A Browser Script is
+ * never merged: each is an entry of the app-wide browser build, whose chunks the entries already share. A CSS Module is
  * never collapsed: the bundle concatenates the stylesheet sources and processes the result as one plain stylesheet,
  * which would leave its classes unscoped, so it stays a link of its own, scoped by the Processor.
  */
 export function packagePageDependencies(
 	dependencies: AssetDefinition[],
-	integrationName: string,
 	bundlesPageDependencies: boolean,
-	rootDir: string,
+	keys: SourceKeys,
 	stylesheets: StylesheetKinds = PLAIN_CSS_KINDS,
 ): AssetDefinition[] {
 	if (!shouldBundlePageDependencies(bundlesPageDependencies)) {
 		return dependencies;
 	}
 
-	const plan = createPageDependencyPackagingPlan(dependencies, integrationName, rootDir, stylesheets);
+	const plan = createPageDependencyPackagingPlan(dependencies, keys, stylesheets);
 	if (!plan) {
 		return dependencies;
 	}

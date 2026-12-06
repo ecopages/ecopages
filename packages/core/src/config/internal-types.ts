@@ -2,7 +2,8 @@ import type { EcoBuildPlugin } from '../build/contracts/build-types.ts';
 import type { AppRuntime } from './assembly/app-runtime.ts';
 import type { AnyIntegrationPlugin } from '../plugins/integration-plugin.ts';
 import type { Processor } from '../plugins/processor.ts';
-import type { ResponseHeaderRule } from './user-config-types.ts';
+import type { StylesheetKindsData } from '../plugins/stylesheet-kinds.ts';
+import type { AllowedHosts, EcoPagesUserConfig, ResponseHeaderRule, TrustProxy } from './user-config-types.ts';
 import type {
 	CacheConfig,
 	ComponentRenderInput,
@@ -111,6 +112,12 @@ export type EcoPagesAppConfig = {
 	devPrewarmPaths?: string[];
 	/** Response headers from the user's `headers` option, validated at finalization. */
 	headers?: ResponseHeaderRule[];
+	/** The user's `maxRequestBodySize` in bytes, validated at finalization, or the default. */
+	maxRequestBodySize: number;
+	trustProxy?: TrustProxy;
+	/** The user's `allowedHosts`, validated at finalization. */
+	allowedHosts?: AllowedHosts;
+	csrf?: EcoPagesUserConfig['csrf'];
 	/**
 	 * @default { title: 'Ecopages', description: 'Ecopages' }
 	 */
@@ -130,6 +137,11 @@ export type EcoPagesAppConfig = {
 		 * restarts on the same set.
 		 */
 		configModuleFiles: string[];
+		/**
+		 * The module the config was loaded from, when that is a build of `config`, such as the config graph of
+		 * `ecopages build` and `ecopages dev`. A Worker that loads the config imports this file.
+		 */
+		configModule?: string;
 		/** Public output directory served by the runtime (`<distDir>/client`). */
 		distDir: string;
 		workDir: string;
@@ -148,12 +160,20 @@ export type EcoPagesAppConfig = {
 	 */
 	processors: Map<string, Processor>;
 	/**
+	 * The stylesheet kinds the build recorded in `eco.serve.mjs`.
+	 *
+	 * @remarks
+	 * Set only on the config of a production start, which registers no Processor; elsewhere the kinds come from
+	 * `processors` (`getStylesheetKinds`).
+	 */
+	recordedStylesheetKinds?: StylesheetKindsData;
+	/**
 	 * Loaders to be used in the app, these are used to process the files when importing them
 	 */
 	loaders: Map<string, EcoBuildPlugin>;
 	/**
 	 * Cache configuration for ISR and page caching.
-	 * @default { store: 'memory', defaultStrategy: 'static', enabled: true }
+	 * @default { defaultStrategy: 'static', enabled: true }
 	 */
 	cache?: CacheConfig;
 	/**
@@ -164,6 +184,8 @@ export type EcoPagesAppConfig = {
 	 * rather than inventing a build adapter, manifest, or graph.
 	 */
 	appRuntime?: AppRuntime;
+	/** How `ecopages build` packages the server, with the defaults applied. */
+	build: { standalone: false | { include: readonly string[] } };
 	/**
 	 * Development-only in-browser toolbar configuration.
 	 */
@@ -175,8 +197,7 @@ export type EcoPagesAppConfig = {
 		 */
 		enabled?: boolean;
 		/**
-		 * Client package resolved from the application project and bundled to
-		 * `/_dev_toolbar.js` during watch mode.
+		 * Client package resolved from the application project and served from the development vendor graph.
 		 *
 		 * @example '@ecopages/dev-toolbar'
 		 */

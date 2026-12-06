@@ -6,7 +6,7 @@ import {
 	writeSourceFile,
 } from '../../adapters/shared/hmr/hmr-manager.test-helpers.ts';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
 import type { ClientBridgeEvent } from '../../types/contracts.ts';
 import type { AssetDefinition } from './assets.types.ts';
 import { AssetProcessingService } from './asset-processing.service.ts';
@@ -29,7 +29,7 @@ async function startApp() {
 	/** What a watcher batch does before the next request: evicts what the file touched and tells the HMR manager. */
 	const save = async (source: string) => {
 		fs.writeFileSync(module, source);
-		requireAppRuntime(config).buildInputIndex.recordChanges([module]);
+		requireBuildRuntime(config).buildInputIndex.recordChanges([module]);
 		await manager.handleFileChanges([module]);
 	};
 	const request = (dependencies: AssetDefinition[]) => service.processDependencies(dependencies, undefined);
@@ -45,21 +45,16 @@ type App = Awaited<ReturnType<typeof startApp>>;
 
 /** The script kinds a Page can declare whose bundle is built while the Page request runs. */
 const kinds: Array<[string, (app: App) => AssetDefinition[]]> = [
-	[
-		'a content script',
-		(app) => [
-			{ kind: 'script', source: 'content', name: 'entry', content: `import ${JSON.stringify(app.module)};` },
-		],
-	],
+	['a file script', (app) => [{ kind: 'script', source: 'file', filepath: app.module, bundle: true }]],
 	['an inline file script', (app) => [{ kind: 'script', source: 'file', filepath: app.module, inline: true }]],
 	[
-		'a grouped content script bundle',
+		'a grouped file script bundle',
 		(app) => [
 			{
 				kind: 'script',
-				source: 'content',
-				name: 'entry',
-				content: `import ${JSON.stringify(app.module)};`,
+				source: 'file',
+				filepath: app.module,
+				bundle: true,
 				groupedBundle: { id: 'page', entryName: 'entry' },
 			},
 		],
@@ -152,4 +147,43 @@ describe('a Page request outside development with a broken script', () => {
 			await expect(app.request(declare(app))).rejects.toThrow();
 		},
 	);
+});
+
+describe('a package script in development', () => {
+	function writeLib(rootDir: string, entry: string): void {
+		const packageDir = `${rootDir}/node_modules/fixture-lib`;
+		fs.mkdirSync(`${packageDir}/${entry.split('/')[0]}`, { recursive: true });
+		fs.writeFileSync(
+			`${packageDir}/package.json`,
+			JSON.stringify({ name: 'fixture-lib', type: 'module', module: entry }),
+		);
+		fs.writeFileSync(`${packageDir}/${entry}`, `export const entry = '${entry}';\n`);
+	}
+
+	test('links the vendor URL the package resolves to now, after an install moved its entry', async () => {
+		const rootDir = fs.realpathSync(createTempRoot('ecopages-dev-node-module-install'));
+		fs.writeFileSync(`${rootDir}/package.json`, JSON.stringify({ name: 'app', type: 'module' }));
+		writeLib(rootDir, 'v1/index.js');
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const { manager } = startHmrManager(config, 0);
+		manager.setEnabled(true);
+		const service = AssetProcessingService.createWithDefaultProcessors(config);
+		const dependency: AssetDefinition = {
+			kind: 'script',
+			source: 'node-module',
+			importPath: 'fixture-lib',
+			bundle: true,
+			attributes: { type: 'module' },
+		};
+		const linked = async () => (await service.processDependencies([dependency], undefined))[0]?.srcUrl;
+		const before = await linked();
+
+		writeLib(rootDir, 'v2/index.js');
+		manager.invalidateCompiledModules();
+		const after = await linked();
+
+		expect(before).toMatch(/^\/assets\/vendors\/fixture-lib\./u);
+		expect(after).toBe(await manager.resolveModuleUrl('fixture-lib', `${rootDir}/package.json`));
+		expect(after).not.toBe(before);
+	});
 });

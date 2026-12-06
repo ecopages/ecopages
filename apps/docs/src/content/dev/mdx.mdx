@@ -5,22 +5,24 @@ section: packages
 order: 31
 sources:
   - packages/integrations/mdx/src/mdx.plugin.ts
+  - packages/integrations/mdx/src/serve.ts
   - packages/integrations/mdx/src/mdx-loader-plugin.ts
   - packages/integrations/mdx/src/mdx-renderer.ts
   - packages/integrations/mdx/src/mdx.types.ts
   - packages/integrations/mdx/src/core/
   - packages/integrations/react/src/mdx/mdx-loader-plugin.ts
   - packages/integrations/ecopages-jsx/src/ecopages-jsx-mdx.ts
+  - packages/integrations/ecopages-jsx/src/ecopages-jsx-mdx-loader.ts
   - packages/core/src/plugins/eco-component-meta-plugin.ts
 ---
 
 # MDX
 
-`@ecopages/mdx` has two parts. The standalone `MDXPlugin` is an IntegrationPlugin for third-party JSX runtimes such as `@kitajs/html`. The `core` export (`@ecopages/mdx/core`) holds the shared loader and option helpers that the React and Ecopages JSX Integrations reuse for their own MDX. For where Integrations sit, see [/dev/plugin-pipeline](/dev/plugin-pipeline).
+`@ecopages/mdx` has two parts. The standalone `MDXPlugin` is an IntegrationPlugin for third-party JSX runtimes such as `@kitajs/html`. Two `core` exports hold what the React and Ecopages JSX Integrations reuse for their own MDX: `@ecopages/mdx/core/loader` (`createMdxLoaderPlugin`), which loads the MDX compiler, and `@ecopages/mdx/core/utils`, the option and extension helpers, which load no compiler. Why: an Integration's plugin module reads the helpers and loads at start through the config, and a production start must not load the compiler ([Overview](/dev#core-source-layers)). For where Integrations sit, see [/dev/plugin-pipeline](/dev/plugin-pipeline).
 
 ## The standalone plugin
 
-`mdxPlugin({ compilerOptions })` extends `IntegrationPlugin` with the name `MDX`, the `MDXRenderer`, and `extensions` defaulting to `['.mdx']`.
+`mdxPlugin({ compilerOptions })` extends `IntegrationPlugin` around the serve half of `@ecopages/mdx/serve`, which has the name `MDX`, the `MDXRenderer`, and `extensions` defaulting to `['.mdx']`. Only `extensions` and `integrationDependencies` are serve options; `compilerOptions` stays on the build half, so a production start loads no compiler.
 
 - `compilerOptions.jsxImportSource` is required. The constructor throws for `react` (and `react/*`) and for `@ecopages/jsx` (and `@ecopages/jsx/*`), pointing at `reactPlugin({ mdx })` and `ecopagesJsxPlugin({ mdx })`.
 - Defaults are `format: 'detect'`, `outputFormat: 'program'`, `jsxRuntime: 'automatic'`, and `development` from the runtime.

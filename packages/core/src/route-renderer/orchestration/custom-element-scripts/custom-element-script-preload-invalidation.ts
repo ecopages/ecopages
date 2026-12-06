@@ -1,5 +1,4 @@
 export type CustomElementScriptPreloadScopeState = {
-	activeRegistry?: CustomElementRegistry;
 	preloadedScripts: Set<string>;
 	preloadFailedScripts: Set<string>;
 	inFlightImports: Map<string, Promise<void>>;
@@ -21,9 +20,14 @@ export function getCustomElementScriptPreloadScopeState(
 	return state;
 }
 
+/**
+ * Forgets one script's preload, so the next render evaluates it again.
+ *
+ * @param scriptKey - The script's source key, as the preloader records it; a watcher keys the path it reports.
+ */
 export function invalidateCustomElementScriptPreload(
 	scopeStates: Map<string, CustomElementScriptPreloadScopeState>,
-	scriptPath: string,
+	scriptKey: string,
 	cacheScope?: string,
 ): void {
 	const scopes = cacheScope ? [cacheScope] : [...scopeStates.keys()];
@@ -32,9 +36,9 @@ export function invalidateCustomElementScriptPreload(
 		if (!state) {
 			continue;
 		}
-		state.preloadedScripts.delete(scriptPath);
-		state.preloadFailedScripts.delete(scriptPath);
-		state.inFlightImports.delete(scriptPath);
+		state.preloadedScripts.delete(scriptKey);
+		state.preloadFailedScripts.delete(scriptKey);
+		state.inFlightImports.delete(scriptKey);
 	}
 }
 

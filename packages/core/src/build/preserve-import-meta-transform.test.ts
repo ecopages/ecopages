@@ -51,6 +51,24 @@ describe('createPreserveImportMetaPlugin', () => {
 		expect(transformed).toContain('new URL("../../eco.config.ts", import.meta.url).href');
 	});
 
+	it('rewrites every module the config graph bundles whatever its extension, and only scripts without a scope', () => {
+		const source = 'export default import.meta.dirname;';
+		const development = getPluginTransform(createPreserveImportMetaPlugin('/project/dist/server', '/project'));
+		const configGraph = getPluginTransform(
+			createPreserveImportMetaPlugin('/project/cache', '/project', { everyModule: true }),
+		);
+
+		for (const file of ['site.config.mts', 'vendor.mjs', 'vendor.cjs', 'vendor.cts']) {
+			expect(JSON.stringify(configGraph.transform(source, `/project/src/${file}`))).toContain(
+				'__ecoServerPath.resolve',
+			);
+		}
+		expect(JSON.stringify(development.transform(source, '/project/src/site.ts'))).toContain(
+			'__ecoServerPath.resolve',
+		);
+		expect(development.transform(source, '/project/src/vendor.mts')).toBeUndefined();
+	});
+
 	it('keys the transform by its runtime directory relative to the app root', () => {
 		const keyUnder = (rootDir: string) =>
 			createPreserveImportMetaPlugin(`${rootDir}/dist/server`, rootDir).cacheKey;

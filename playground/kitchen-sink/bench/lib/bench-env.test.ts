@@ -7,15 +7,12 @@ describe('bench-env', () => {
 	});
 
 	it('applies bench env flags inside withBenchEnv and restores them after', async () => {
-		vi.stubEnv('ECOPAGES_UNIFIED_PAGES_GRAPH', undefined);
 		vi.stubEnv('ECOPAGES_ROLLDOWN_BUILD_METRICS', undefined);
 
-		await withBenchEnv({ unifiedPagesGraph: 'off', rolldownBuildMetrics: true }, async () => {
-			expect(process.env.ECOPAGES_UNIFIED_PAGES_GRAPH).toBe('0');
+		await withBenchEnv({ rolldownBuildMetrics: true }, async () => {
 			expect(process.env.ECOPAGES_ROLLDOWN_BUILD_METRICS).toBe('1');
 		});
 
-		expect(process.env.ECOPAGES_UNIFIED_PAGES_GRAPH).toBeUndefined();
 		expect(process.env.ECOPAGES_ROLLDOWN_BUILD_METRICS).toBeUndefined();
 	});
 });

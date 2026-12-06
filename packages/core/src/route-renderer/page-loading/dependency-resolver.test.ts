@@ -1,15 +1,15 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { appLogger } from '../../global/app-logger.ts';
 import { path } from '@ecopages/file-system/path';
 import { tmpdir } from 'node:os';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { DEPENDENCY_ERRORS, DependencyResolverService } from './dependency-resolver.ts';
+import { DEPENDENCY_ERRORS, DependencyResolverService, MAX_UNRECORDED_LIST_WARNINGS } from './dependency-resolver.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type {
 	AssetDefinition,
-	AssetProcessingService,
-	ProcessedAsset,
 	ContentScriptAsset,
-	InlineContentScriptAsset,
+	AssetResolver,
+	ProcessedAsset,
 } from '../../assets/asset-processing-service/index.ts';
 import { APP_BROWSER_CLIENT_BUNDLE_ID, AssetFactory } from '../../assets/asset-processing-service/index.ts';
 import type { EcoComponent, EcoComponentDependencies } from '../../types/contracts.ts';
@@ -19,18 +19,20 @@ import { UndeclaredComponentDependencyError } from '../../errors/undeclared-comp
 import { packagePageDependencies } from './page-dependency-bundling.ts';
 import { deduplicateAssetDependencies } from '../../assets/asset-processing-service/asset-dependency-keys.ts';
 import { bindComponentIdentity } from '../../eco/component-identity.ts';
+import { SourceKeys } from '../../utils/source-key.ts';
+import { createPartialAppConfig } from '../../__fixtures__/runtime/source-keys-runtime.ts';
+import type { BuildRuntime } from '../../config/assembly/build-runtime.ts';
+import { assertClassicInlineScript } from './inline-script-check.ts';
 
 describe('DependencyResolverService', () => {
-	const appConfig = {
-		rootDir: path.resolve('/app'),
-		srcDir: path.resolve('/app'),
-	} as EcoPagesAppConfig;
+	const configAt = (rootDir: string) => createPartialAppConfig(rootDir, { srcDir: rootDir });
+	const appConfig = configAt(path.resolve('/app'));
 
 	it('should resolve dependency and lazy script paths', () => {
-		const assetProcessingService = {
+		const assetResolver = {
 			processDependencies: vi.fn(async () => []),
-		} as unknown as AssetProcessingService;
-		const service = new DependencyResolverService(appConfig, assetProcessingService);
+		} as unknown as AssetResolver;
+		const service = new DependencyResolverService(appConfig, assetResolver);
 
 		expect(service.resolveDependencyPath(path.resolve('/app/components/card'), './style.css')).toBe(
 			path.resolve('/app/components/card/style.css'),
@@ -41,7 +43,7 @@ describe('DependencyResolverService', () => {
 	});
 
 	it('finds a script of its own in a component or a same-Integration child, never in a Foreign Child', () => {
-		const service = new DependencyResolverService(appConfig, {} as AssetProcessingService);
+		const service = new DependencyResolverService(appConfig, {} as AssetResolver);
 		const component = (id: string, integration: string, dependencies: EcoComponentDependencies): EcoComponent => {
 			const value = (() => '') as EcoComponent;
 			value.config = { identity: { id, file: path.resolve(`/app/${id}.tsx`), integration }, dependencies };
@@ -49,7 +51,7 @@ describe('DependencyResolverService', () => {
 		};
 		const foreignIsland = component('foreign', 'react', { scripts: ['./foreign.js'] });
 		const wrapper = component('wrapper', 'kita', { components: [foreignIsland] });
-		const ownScriptChild = component('child', 'kita', { modules: ['some-lib'] });
+		const ownScriptChild = component('child', 'kita', { scripts: ['./child.script.ts'] });
 		const host = component('host', 'kita', { components: [ownScriptChild] });
 
 		expect(service.componentShipsScript(wrapper, 'kita')).toBe(false);
@@ -59,13 +61,13 @@ describe('DependencyResolverService', () => {
 
 	it('processes prepared graph nodes without recursively revisiting nested components', async () => {
 		let capturedDeps: AssetDefinition[] = [];
-		const assetProcessingService = {
+		const assetResolver = {
 			processDependencies: vi.fn(async (deps: AssetDefinition[]) => {
 				capturedDeps = deps;
 				return [] as ProcessedAsset[];
 			}),
-		} as unknown as AssetProcessingService;
-		const service = new DependencyResolverService(appConfig, assetProcessingService);
+		} as unknown as AssetResolver;
+		const service = new DependencyResolverService(appConfig, assetResolver);
 		const child = (() => '<child />') as EcoComponent;
 		child.config = {
 			identity: { id: 'child', file: path.resolve('/app/child.tsx'), integration: 'react' },
@@ -80,17 +82,17 @@ describe('DependencyResolverService', () => {
 		vi.stubEnv('NODE_ENV', 'production');
 		try {
 			await service.processPreparedComponentDependencies([parent], 'react');
-			expect(capturedDeps).toEqual([expect.objectContaining({ filepath: path.resolve('/app/parent.js') })]);
+			expect(capturedDeps).toEqual([expect.objectContaining({ sourceKey: 'parent.js' })]);
 
 			await service.processComponentDependencies([parent], 'react');
 
 			expect(capturedDeps).toEqual(
 				expect.arrayContaining([
-					expect.objectContaining({ filepath: path.resolve('/app/parent.js') }),
-					expect.objectContaining({ filepath: path.resolve('/app/child.js') }),
+					expect.objectContaining({ sourceKey: 'parent.js' }),
+					expect.objectContaining({ sourceKey: 'child.js' }),
 				]),
 			);
-			expect(assetProcessingService.processDependencies).toHaveBeenCalledTimes(2);
+			expect(assetResolver.processDependencies).toHaveBeenCalledTimes(2);
 		} finally {
 			vi.unstubAllEnvs();
 		}
@@ -98,8 +100,8 @@ describe('DependencyResolverService', () => {
 
 	it('prepares lazy assets for foreign graph nodes without processing eager dependencies', () => {
 		const processDependencies = vi.fn(async () => [] as ProcessedAsset[]);
-		const assetProcessingService = { processDependencies } as unknown as AssetProcessingService;
-		const service = new DependencyResolverService(appConfig, assetProcessingService);
+		const assetResolver = { processDependencies } as unknown as AssetResolver;
+		const service = new DependencyResolverService(appConfig, assetResolver);
 		const component = (() => '<div />') as EcoComponent;
 		component.config = {
 			identity: { id: 'foreign-lazy', file: path.resolve('/app/foreign-lazy.tsx'), integration: 'lit' },
@@ -112,7 +114,9 @@ describe('DependencyResolverService', () => {
 		const plan = collectPageClientPlan([{ component }], 'kita');
 
 		expect(entries).toHaveLength(1);
-		expect(entries[0]).toEqual(expect.objectContaining({ content: `import "${path.resolve('/app/lazy.ts')}";` }));
+		expect(entries[0]).toEqual(
+			expect.objectContaining({ source: 'file', sourceKey: 'lazy.ts', excludeFromHtml: true }),
+		);
 		expect(getPendingLazyClientAssets(component.config)).toEqual(entries);
 		expect(plan.lazyClientEntries).toEqual(entries);
 		expect(processDependencies).not.toHaveBeenCalled();
@@ -121,7 +125,7 @@ describe('DependencyResolverService', () => {
 	it('names a lazy entry after the component that declares it, whichever renderer collects it', () => {
 		const service = new DependencyResolverService(appConfig, {
 			processDependencies: vi.fn(async () => []),
-		} as unknown as AssetProcessingService);
+		} as unknown as AssetResolver);
 		const createLitComponent = () => {
 			const component = (() => '<div />') as EcoComponent;
 			component.config = {
@@ -149,8 +153,8 @@ describe('DependencyResolverService', () => {
 			.fn()
 			.mockRejectedValueOnce(failure)
 			.mockResolvedValueOnce([] as ProcessedAsset[]);
-		const assetProcessingService = { processDependencies } as unknown as AssetProcessingService;
-		const service = new DependencyResolverService(appConfig, assetProcessingService);
+		const assetResolver = { processDependencies } as unknown as AssetResolver;
+		const service = new DependencyResolverService(appConfig, assetResolver);
 		const component = (() => '<div />') as EcoComponent;
 		component.config = {
 			identity: { id: 'retry-dependency', file: path.resolve('/app/retry.tsx'), integration: 'react' },
@@ -168,10 +172,10 @@ describe('DependencyResolverService', () => {
 	});
 
 	it('lets overlapping renders that share a lazy component each plan its lazy entries', async () => {
-		const assetProcessingService = {
+		const assetResolver = {
 			processDependencies: vi.fn(async () => [] as ProcessedAsset[]),
-		} as unknown as AssetProcessingService;
-		const service = new DependencyResolverService(appConfig, assetProcessingService);
+		} as unknown as AssetResolver;
+		const service = new DependencyResolverService(appConfig, assetResolver);
 		const component = ((_) => '<table></table>') as EcoComponent<Record<string, unknown>>;
 		component.config = {
 			identity: { id: 'table', integration: 'react', file: path.resolve('/app/components/table/table.tsx') },
@@ -203,19 +207,19 @@ describe('DependencyResolverService', () => {
 
 	it('should emit module dependencies as content scripts and resolve lazy triggers by default', async () => {
 		let capturedDeps: AssetDefinition[] = [];
-		const assetProcessingService = {
+		const assetResolver = {
 			processDependencies: vi.fn(async (deps: AssetDefinition[]) => {
 				capturedDeps = deps;
 				return [
 					{
 						kind: 'script',
-						filepath: path.resolve('/app/components/table/table.client.ts'),
+						sourceKey: 'components/table/table.client.ts',
 						srcUrl: '/assets/components/table/table.client.js',
 					},
 				] as ProcessedAsset[];
 			}),
-		} as unknown as AssetProcessingService;
-		const service = new DependencyResolverService(appConfig, assetProcessingService);
+		} as unknown as AssetResolver;
+		const service = new DependencyResolverService(appConfig, assetResolver);
 
 		const component = ((_) => '<table></table>') as EcoComponent<Record<string, unknown>>;
 		component.config = {
@@ -225,24 +229,11 @@ describe('DependencyResolverService', () => {
 				file: path.resolve('/app/components/table/table.tsx'),
 			},
 			dependencies: {
-				modules: ['react-aria-components{Table,Button}', './client-utils'],
 				scripts: [{ src: './table.client.ts', lazy: { 'on:interaction': 'click' } }],
 			},
 		};
 
 		await service.processComponentDependencies([component], 'react');
-
-		const contentScripts = capturedDeps.filter(
-			(dep): dep is ContentScriptAsset => dep.kind === 'script' && dep.source === 'content',
-		);
-
-		expect(
-			contentScripts.some((script) =>
-				script.content.includes("export { Button, Table } from 'react-aria-components';"),
-			),
-		).toBe(true);
-		expect(contentScripts.some((script) => script.content.includes("export * from './client-utils';"))).toBe(true);
-		expect(contentScripts.every((script) => /^module-[a-f0-9]+$/.test(script.name ?? ''))).toBe(true);
 
 		const hasInjector = capturedDeps.some(
 			(dep) =>
@@ -294,75 +285,44 @@ describe('DependencyResolverService', () => {
 		]);
 	});
 
-	it('should canonicalize generated module script content across different import orders', async () => {
-		const captureModuleScriptContent = async (modules: string[]) => {
-			let capturedDeps: AssetDefinition[] = [];
-			const assetProcessingService = {
-				processDependencies: vi.fn(async (deps: AssetDefinition[]) => {
-					capturedDeps = deps;
-					return [] as ProcessedAsset[];
-				}),
-			} as unknown as AssetProcessingService;
-
-			const service = new DependencyResolverService(appConfig, assetProcessingService);
-			const component = ((_) => '<div></div>') as EcoComponent<Record<string, unknown>>;
-			component.config = {
-				identity: {
-					id: 'module-order',
-					integration: 'react',
-					file: path.resolve('/app/components/module-order/component.tsx'),
-				},
-				dependencies: {
-					modules,
-				},
-			};
-
-			await service.processComponentDependencies([component], 'react');
-
-			return capturedDeps
-				.filter((dep): dep is ContentScriptAsset => dep.kind === 'script' && dep.source === 'content')
-				.map((dep) => dep.content)
-				.find((content) => content.includes("from 'react-aria-components';"));
+	it('rejects a component that still declares modules', async () => {
+		const service = new DependencyResolverService(appConfig, {
+			processDependencies: vi.fn(async () => [] as ProcessedAsset[]),
+		} as unknown as AssetResolver);
+		const component = ((_) => '<div></div>') as EcoComponent<Record<string, unknown>>;
+		component.config = {
+			identity: {
+				id: 'removed-modules',
+				integration: 'react',
+				file: path.resolve('/app/components/removed-modules/component.tsx'),
+			},
+			dependencies: { modules: ['react-aria-components{Table}'] } as EcoComponentDependencies,
 		};
 
-		const firstContent = await captureModuleScriptContent(['react-aria-components{Table,Button}']);
-		const secondContent = await captureModuleScriptContent(['react-aria-components{Button,Table}']);
-
-		expect(firstContent).toBe("export { Button, Table } from 'react-aria-components';");
-		expect(secondContent).toBe(firstContent);
+		await expect(service.processComponentDependencies([component], 'react')).rejects.toThrow(
+			/dependencies\.modules` was removed.*Browser Script.*explicitGraph/s,
+		);
 	});
 
-	it('emits a module script for each browser ecopages virtual import discovery recorded, without reading the source', async () => {
+	it('declares no script for an ecopages virtual import a component module imports', async () => {
 		let capturedDeps: AssetDefinition[] = [];
-		const assetProcessingService = {
+		const assetResolver = {
 			processDependencies: vi.fn(async (deps: AssetDefinition[]) => {
 				capturedDeps = deps;
 				return [] as ProcessedAsset[];
 			}),
-		} as unknown as AssetProcessingService;
-		const service = new DependencyResolverService(appConfig, assetProcessingService);
+		} as unknown as AssetResolver;
+		const service = new DependencyResolverService(appConfig, assetResolver);
 		const component = ((_) => '<div></div>') as EcoComponent<Record<string, unknown>>;
 		component.config = bindComponentIdentity(
 			{ id: 'component', integration: 'react', file: 'src/missing/component.tsx' },
 			{},
-			{
-				components: () => [],
-				stylesheets: [],
-				virtualImports: [
-					{ from: 'ecopages:images', imports: ['heroImage'] },
-					{ from: 'ecopages:content/docs/server', imports: ['getComponent'] },
-				],
-			},
+			{ components: () => [], stylesheets: [] },
 		);
 
 		await service.processComponentDependencies([component], 'react');
 
-		const contentScripts = capturedDeps.filter(
-			(dep): dep is ContentScriptAsset => dep.kind === 'script' && dep.source === 'content',
-		);
-		expect(contentScripts.map((script) => script.content)).toEqual([
-			"export { heroImage } from 'ecopages:images';",
-		]);
+		expect(capturedDeps.filter((dep) => dep.kind === 'script')).toEqual([]);
 	});
 
 	it('holds lazy client entries for the page client build instead of processing them with eager scripts', async () => {
@@ -378,14 +338,14 @@ describe('DependencyResolverService', () => {
 		writeFileSync(lazyScript, 'export const lazy = true;\n', 'utf-8');
 
 		let capturedDeps: AssetDefinition[] = [];
-		const assetProcessingService = {
+		const assetResolver = {
 			processDependencies: vi.fn(async (deps: AssetDefinition[]) => {
 				capturedDeps = deps;
 				return [] as ProcessedAsset[];
 			}),
-		} as unknown as AssetProcessingService;
+		} as unknown as AssetResolver;
 
-		const service = new DependencyResolverService(appConfig, assetProcessingService);
+		const service = new DependencyResolverService(configAt(tempDir), assetResolver);
 		const component = ((_) => '<div></div>') as EcoComponent<Record<string, unknown>>;
 		component.config = {
 			identity: {
@@ -416,10 +376,10 @@ describe('DependencyResolverService', () => {
 
 			expect(fileScripts).toEqual([
 				expect.objectContaining({
-					filepath: widgetScript,
+					sourceKey: path.relative(tempDir, widgetScript),
 				}),
 				expect.objectContaining({
-					filepath: siblingScript,
+					sourceKey: path.relative(tempDir, siblingScript),
 				}),
 			]);
 
@@ -429,7 +389,8 @@ describe('DependencyResolverService', () => {
 
 			expect(lazyEntry).toEqual(
 				expect.objectContaining({
-					content: `import ${JSON.stringify(lazyScript)};`,
+					source: 'file',
+					sourceKey: path.relative(tempDir, lazyScript),
 					excludeFromHtml: true,
 					groupedBundle: expect.objectContaining({ id: APP_BROWSER_CLIENT_BUNDLE_ID }),
 				}),
@@ -452,16 +413,19 @@ describe('DependencyResolverService', () => {
 		writeFileSync(lazyScript, 'export const themeToggle = true;\n', 'utf-8');
 
 		let capturedDeps: AssetDefinition[] = [];
-		const assetProcessingService = {
+		const assetResolver = {
 			processDependencies: vi.fn(async (deps: AssetDefinition[]) => {
 				capturedDeps = deps;
 				return [] as ProcessedAsset[];
 			}),
-		} as unknown as AssetProcessingService;
+		} as unknown as AssetResolver;
 		const assetProcessingIntegration = { name: 'ecopages-jsx' };
 		const service = new DependencyResolverService(
-			{ ...appConfig, integrations: [assetProcessingIntegration] } as EcoPagesAppConfig,
-			assetProcessingService,
+			{
+				...configAt(tempDir),
+				integrations: [assetProcessingIntegration],
+			} as EcoPagesAppConfig,
+			assetResolver,
 		);
 		const component = ((_) => '<div></div>') as EcoComponent<Record<string, unknown>>;
 		component.config = {
@@ -478,12 +442,13 @@ describe('DependencyResolverService', () => {
 		try {
 			await service.processComponentDependencies([component], 'ecopages-jsx');
 
-			expect(assetProcessingService.processDependencies).toHaveBeenCalledWith([], assetProcessingIntegration);
+			expect(assetResolver.processDependencies).toHaveBeenCalledWith([], assetProcessingIntegration);
 			expect(capturedDeps).toEqual([]);
 			expect(getPendingLazyClientAssets(component.config)).toHaveLength(1);
 			expect(getPendingLazyClientAssets(component.config)?.[0]).toEqual(
 				expect.objectContaining({
-					content: `import ${JSON.stringify(lazyScript)};`,
+					source: 'file',
+					sourceKey: path.relative(tempDir, lazyScript),
 					excludeFromHtml: true,
 				}),
 			);
@@ -506,14 +471,14 @@ describe('DependencyResolverService', () => {
 		writeFileSync(declaredScript, 'export const declared = true;\n', 'utf-8');
 
 		let capturedDeps: AssetDefinition[] = [];
-		const assetProcessingService = {
+		const assetResolver = {
 			processDependencies: vi.fn(async (deps: AssetDefinition[]) => {
 				capturedDeps = deps;
 				return [] as ProcessedAsset[];
 			}),
-		} as unknown as AssetProcessingService;
+		} as unknown as AssetResolver;
 
-		const service = new DependencyResolverService(appConfig, assetProcessingService);
+		const service = new DependencyResolverService(configAt(tempDir), assetResolver);
 		const component = ((_) => '<div></div>') as EcoComponent<Record<string, unknown>>;
 		component.config = {
 			identity: {
@@ -535,7 +500,7 @@ describe('DependencyResolverService', () => {
 			);
 
 			expect(fileScripts).toHaveLength(1);
-			expect(fileScripts[0]?.filepath).toBe(declaredScript);
+			expect(fileScripts[0]?.sourceKey).toBe(path.relative(tempDir, declaredScript));
 		} finally {
 			rmSync(tempDir, { recursive: true, force: true });
 		}
@@ -543,14 +508,14 @@ describe('DependencyResolverService', () => {
 
 	it('should pass entry attributes and support inline stylesheet content', async () => {
 		let capturedDeps: AssetDefinition[] = [];
-		const assetProcessingService = {
+		const assetResolver = {
 			processDependencies: vi.fn(async (deps: AssetDefinition[]) => {
 				capturedDeps = deps;
 				return [] as ProcessedAsset[];
 			}),
-		} as unknown as AssetProcessingService;
+		} as unknown as AssetResolver;
 
-		const service = new DependencyResolverService(appConfig, assetProcessingService);
+		const service = new DependencyResolverService(appConfig, assetResolver);
 		const component = ((_) => '<div></div>') as EcoComponent<Record<string, unknown>>;
 		component.config = {
 			identity: {
@@ -591,7 +556,7 @@ describe('DependencyResolverService', () => {
 			capturedDeps.some((dep) => {
 				if (dep.kind !== 'script' || dep.source !== 'file') return false;
 				return (
-					dep.filepath === path.resolve('/app/components/attrs-inline/client.ts') &&
+					dep.sourceKey === 'components/attrs-inline/client.ts' &&
 					dep.attributes?.type === 'module' &&
 					dep.attributes?.defer === '' &&
 					dep.attributes?.async === '' &&
@@ -604,7 +569,7 @@ describe('DependencyResolverService', () => {
 			capturedDeps.some((dep) => {
 				if (dep.kind !== 'stylesheet' || dep.source !== 'file') return false;
 				return (
-					dep.filepath === path.resolve('/app/components/attrs-inline/styles.css') &&
+					dep.sourceKey === 'components/attrs-inline/styles.css' &&
 					dep.attributes?.rel === 'stylesheet' &&
 					dep.attributes?.media === 'print'
 				);
@@ -635,29 +600,28 @@ describe('DependencyResolverService', () => {
 		writeFileSync(scriptB, 'export const second = true;', 'utf-8');
 
 		let capturedDeps: AssetDefinition[] = [];
-		const assetProcessingService = {
+		const assetResolver = {
 			processDependencies: vi.fn(async (deps: AssetDefinition[]) => {
 				capturedDeps = deps;
 				return [] as ProcessedAsset[];
 			}),
-		} as unknown as AssetProcessingService;
+		} as unknown as AssetResolver;
 
 		const bundleAppConfig = {
-			...appConfig,
+			...configAt(tempDir),
 			integrations: [
 				{
 					name: 'react',
 					bundlesPageDependencies: true,
 				} as unknown as EcoPagesAppConfig['integrations'][number],
 			],
-			rootDir: tempDir,
 			absolutePaths: {
 				srcDir: tempDir,
 				distDir: path.join(tempDir, '.eco/public'),
 			},
 		} as EcoPagesAppConfig;
 
-		const service = new DependencyResolverService(bundleAppConfig, assetProcessingService);
+		const service = new DependencyResolverService(bundleAppConfig, assetResolver);
 		const component = ((_) => '<div></div>') as EcoComponent<Record<string, unknown>>;
 		component.config = {
 			identity: {
@@ -682,13 +646,8 @@ describe('DependencyResolverService', () => {
 					content: '.first { color: red; }\n.second { color: blue; }',
 					bundledSourceFilepaths: [stylesheetA, stylesheetB],
 				}),
-				expect.objectContaining({
-					kind: 'script',
-					source: 'content',
-					packageRole: 'page-script',
-					content: `import ${JSON.stringify(scriptA)};\nimport ${JSON.stringify(scriptB)};`,
-					bundledSourceFilepaths: [scriptA, scriptB],
-				}),
+				expect.objectContaining({ kind: 'script', source: 'file', sourceKey: path.relative(tempDir, scriptA) }),
+				expect.objectContaining({ kind: 'script', source: 'file', sourceKey: path.relative(tempDir, scriptB) }),
 			]);
 		} finally {
 			rmSync(tempDir, { recursive: true, force: true });
@@ -713,7 +672,7 @@ describe('DependencyResolverService', () => {
 				}),
 				AssetFactory.createFileStylesheet({ filepath: paths[2]!, attributes: { rel: 'stylesheet' } }),
 			];
-			const packaged = packagePageDependencies(dependencies, 'react', true, appConfig.rootDir);
+			const packaged = packagePageDependencies(dependencies, true, new SourceKeys(tempDir));
 			const packagedPaths = packaged.flatMap((dependency) =>
 				dependency.bundledSourceFilepaths?.length
 					? dependency.bundledSourceFilepaths
@@ -749,8 +708,8 @@ describe('DependencyResolverService', () => {
 				}),
 			);
 			const packaged = deduplicateAssetDependencies(
-				packagePageDependencies(dependencies, 'react', true, appConfig.rootDir),
-				appConfig.rootDir,
+				packagePageDependencies(dependencies, true, new SourceKeys(tempDir)),
+				new SourceKeys(tempDir),
 			);
 
 			expect(packaged.map((dependency) => dependency.source)).toEqual(['content', 'file', 'content']);
@@ -788,7 +747,7 @@ describe('DependencyResolverService', () => {
 					attributes: { type: 'module', defer: '' },
 				}),
 			];
-			const packaged = packagePageDependencies(dependencies, 'react', true, appConfig.rootDir);
+			const packaged = packagePageDependencies(dependencies, true, new SourceKeys(tempDir));
 			const packagedPaths = packaged.flatMap((dependency) =>
 				dependency.bundledSourceFilepaths?.length
 					? dependency.bundledSourceFilepaths
@@ -831,8 +790,8 @@ describe('DependencyResolverService', () => {
 				AssetFactory.createFileStylesheet({ filepath: paths[3]!, attributes: { rel: 'stylesheet' } }),
 				AssetFactory.createFileStylesheet({ filepath: paths[4]!, attributes: { rel: 'stylesheet' } }),
 			];
-			const packaged = packagePageDependencies(dependencies, 'react', true, appConfig.rootDir);
-			const deduplicated = deduplicateAssetDependencies(packaged, appConfig.rootDir);
+			const packaged = packagePageDependencies(dependencies, true, new SourceKeys(tempDir));
+			const deduplicated = deduplicateAssetDependencies(packaged, new SourceKeys(tempDir));
 
 			expect(deduplicated).toHaveLength(3);
 			expect(deduplicated[0]?.bundledSourceFilepaths).toEqual([paths[0], paths[1]]);
@@ -859,29 +818,28 @@ describe('DependencyResolverService', () => {
 		writeFileSync(scriptB, 'export const second = true;', 'utf-8');
 
 		let capturedDeps: AssetDefinition[] = [];
-		const assetProcessingService = {
+		const assetResolver = {
 			processDependencies: vi.fn(async (deps: AssetDefinition[]) => {
 				capturedDeps = deps;
 				return [] as ProcessedAsset[];
 			}),
-		} as unknown as AssetProcessingService;
+		} as unknown as AssetResolver;
 
 		const bundleAppConfig = {
-			...appConfig,
+			...configAt(tempDir),
 			integrations: [
 				{
 					name: 'react',
 					bundlesPageDependencies: true,
 				} as unknown as EcoPagesAppConfig['integrations'][number],
 			],
-			rootDir: tempDir,
 			absolutePaths: {
 				srcDir: tempDir,
 				distDir: path.join(tempDir, '.eco/public'),
 			},
 		} as EcoPagesAppConfig;
 
-		const service = new DependencyResolverService(bundleAppConfig, assetProcessingService);
+		const service = new DependencyResolverService(bundleAppConfig, assetResolver);
 		const component = ((_) => '<div></div>') as EcoComponent<Record<string, unknown>>;
 		component.config = {
 			identity: {
@@ -902,22 +860,22 @@ describe('DependencyResolverService', () => {
 				expect.objectContaining({
 					kind: 'stylesheet',
 					source: 'file',
-					filepath: stylesheetA,
+					sourceKey: path.relative(tempDir, stylesheetA),
 				}),
 				expect.objectContaining({
 					kind: 'stylesheet',
 					source: 'file',
-					filepath: stylesheetB,
+					sourceKey: path.relative(tempDir, stylesheetB),
 				}),
 				expect.objectContaining({
 					kind: 'script',
 					source: 'file',
-					filepath: scriptA,
+					sourceKey: path.relative(tempDir, scriptA),
 				}),
 				expect.objectContaining({
 					kind: 'script',
 					source: 'file',
-					filepath: scriptB,
+					sourceKey: path.relative(tempDir, scriptB),
 				}),
 			]);
 		} finally {
@@ -925,12 +883,12 @@ describe('DependencyResolverService', () => {
 		}
 	});
 
-	it('should reject lazy script entry without src or content', async () => {
-		const assetProcessingService = {
+	it('should reject lazy script entry without src', async () => {
+		const assetResolver = {
 			processDependencies: vi.fn(async () => [] as ProcessedAsset[]),
-		} as unknown as AssetProcessingService;
+		} as unknown as AssetResolver;
 
-		const service = new DependencyResolverService(appConfig, assetProcessingService);
+		const service = new DependencyResolverService(appConfig, assetResolver);
 		const component = ((_) => '<div></div>') as EcoComponent<Record<string, unknown>>;
 		component.config = {
 			identity: {
@@ -942,7 +900,7 @@ describe('DependencyResolverService', () => {
 				scripts: [
 					{
 						lazy: { 'on:idle': true },
-					},
+					} as never,
 				],
 			},
 		};
@@ -952,8 +910,29 @@ describe('DependencyResolverService', () => {
 		);
 	});
 
-	it('should resolve lazy triggers by group, including lazy content entries', async () => {
-		const assetProcessingService = {
+	it('should reject a lazy script entry that carries content', async () => {
+		const service = new DependencyResolverService(appConfig, {
+			processDependencies: vi.fn(async () => [] as ProcessedAsset[]),
+		} as unknown as AssetResolver);
+		const component = ((_) => '<div></div>') as EcoComponent<Record<string, unknown>>;
+		component.config = {
+			identity: {
+				id: 'lazy-content-entry',
+				integration: 'react',
+				file: path.resolve('/app/components/lazy-content-entry/component.tsx'),
+			},
+			dependencies: {
+				scripts: [{ lazy: { 'on:idle': true }, content: 'console.log(1)' } as never],
+			},
+		};
+
+		await expect(service.processComponentDependencies([component], 'react')).rejects.toThrow(
+			DEPENDENCY_ERRORS.LAZY_SCRIPT_MISSING_SRC,
+		);
+	});
+
+	it('should resolve lazy triggers by group', async () => {
+		const assetResolver = {
 			processDependencies: vi.fn(async (deps: AssetDefinition[]) => {
 				return deps.map((dep, index) => {
 					const lazyKey = dep.attributes?.['data-eco-lazy-key'];
@@ -973,9 +952,9 @@ describe('DependencyResolverService', () => {
 					} as ProcessedAsset;
 				});
 			}),
-		} as unknown as AssetProcessingService;
+		} as unknown as AssetResolver;
 
-		const service = new DependencyResolverService(appConfig, assetProcessingService);
+		const service = new DependencyResolverService(appConfig, assetResolver);
 		const component = ((_) => '<div></div>') as EcoComponent<Record<string, unknown>>;
 		component.config = {
 			identity: {
@@ -986,7 +965,7 @@ describe('DependencyResolverService', () => {
 			dependencies: {
 				scripts: [
 					{ src: './idle.ts', lazy: { 'on:idle': true } },
-					{ content: 'console.log("visible")', lazy: { 'on:visible': '0.25' } },
+					{ src: './visible.ts', lazy: { 'on:visible': '0.25' } },
 				],
 			},
 		};
@@ -1019,20 +998,20 @@ describe('DependencyResolverService', () => {
 			/^\/assets\/lazy\/file-\d+\.js$/,
 		);
 		expect(visibleRule && 'on:visible' in visibleRule ? visibleRule['on:visible'].scripts[0] : undefined).toMatch(
-			/^\/assets\/lazy\/content-\d+\.js$/,
+			/^\/assets\/lazy\/file-\d+\.js$/,
 		);
 	});
 
-	it('should emit object-form content scripts as inline non-bundled assets', async () => {
+	it('should emit object-form content scripts as inline assets that no processor reads', async () => {
 		let capturedDeps: AssetDefinition[] = [];
-		const assetProcessingService = {
+		const assetResolver = {
 			processDependencies: vi.fn(async (deps: AssetDefinition[]) => {
 				capturedDeps = deps;
 				return [] as ProcessedAsset[];
 			}),
-		} as unknown as AssetProcessingService;
+		} as unknown as AssetResolver;
 
-		const service = new DependencyResolverService(appConfig, assetProcessingService);
+		const service = new DependencyResolverService(appConfig, assetResolver);
 		const component = ((_) => '<div></div>') as EcoComponent<Record<string, unknown>>;
 		component.config = {
 			identity: {
@@ -1057,8 +1036,8 @@ describe('DependencyResolverService', () => {
 		await service.processComponentDependencies([component], 'react');
 
 		const inlineScripts = capturedDeps.filter(
-			(dep): dep is InlineContentScriptAsset =>
-				dep.kind === 'script' && dep.source === 'content' && (dep as InlineContentScriptAsset).inline === true,
+			(dep): dep is ContentScriptAsset =>
+				dep.kind === 'script' && dep.source === 'content' && dep.inline === true,
 		);
 
 		expect(inlineScripts).toHaveLength(2);
@@ -1070,16 +1049,43 @@ describe('DependencyResolverService', () => {
 		expect(inlineScripts[1].content).toContain('banner');
 	});
 
+	it('fails an inline script that imports when the build runtime prepares the route, and parses none without one', async () => {
+		const processDependencies = vi.fn(async () => [] as ProcessedAsset[]);
+		const assetResolver = { processDependencies } as unknown as AssetResolver;
+		const component = (() => '<div></div>') as EcoComponent;
+		component.config = {
+			identity: { id: 'shell', integration: 'react', file: path.resolve('/app/includes/html.tsx') },
+			dependencies: { scripts: [{ content: "import theme from './theme.ts';" }] },
+		};
+		const buildConfig = createPartialAppConfig(
+			path.resolve('/app'),
+			{ srcDir: path.resolve('/app') },
+			{ build: { checkInlineScript: assertClassicInlineScript } as unknown as BuildRuntime },
+		);
+
+		await expect(
+			new DependencyResolverService(buildConfig, assetResolver).processComponentDependencies(
+				[component],
+				'react',
+			),
+		).rejects.toThrow('includes/html.tsx: an inline script declared with `content` uses `import` or `export`');
+		await new DependencyResolverService(appConfig, assetResolver).processComponentDependencies(
+			[component],
+			'react',
+		);
+		expect(processDependencies).toHaveBeenCalledOnce();
+	});
+
 	it('should ignore undefined component entries when collecting nested dependencies', async () => {
 		let capturedDeps: AssetDefinition[] = [];
-		const assetProcessingService = {
+		const assetResolver = {
 			processDependencies: vi.fn(async (deps: AssetDefinition[]) => {
 				capturedDeps = deps;
 				return [] as ProcessedAsset[];
 			}),
-		} as unknown as AssetProcessingService;
+		} as unknown as AssetResolver;
 
-		const service = new DependencyResolverService(appConfig, assetProcessingService);
+		const service = new DependencyResolverService(appConfig, assetResolver);
 		const nestedComponent = ((_) => '<button></button>') as EcoComponent<Record<string, unknown>>;
 		nestedComponent.config = {
 			identity: {
@@ -1112,16 +1118,16 @@ describe('DependencyResolverService', () => {
 			expect.objectContaining({
 				kind: 'script',
 				source: 'file',
-				filepath: path.resolve('/app/components/theme-toggle.client.ts'),
+				sourceKey: 'components/theme-toggle.client.ts',
 			}),
 		]);
 	});
 
 	it('should throw when dependencies.components contains a plain function', async () => {
-		const assetProcessingService = {
+		const assetResolver = {
 			processDependencies: vi.fn(async () => []),
-		} as unknown as AssetProcessingService;
-		const service = new DependencyResolverService(appConfig, assetProcessingService);
+		} as unknown as AssetResolver;
+		const service = new DependencyResolverService(appConfig, assetResolver);
 		const plainChild = (() => '<child />') as EcoComponent;
 		const component = ((_) => '<parent></parent>') as EcoComponent<Record<string, unknown>>;
 		component.config = {
@@ -1153,11 +1159,27 @@ describe('DependencyResolverService', () => {
 			return component;
 		}
 
+		it('returns the stylesheet files the components deliver without processing anything', () => {
+			const processDependencies = vi.fn(async () => []);
+			const service = new DependencyResolverService(appConfig, {
+				processDependencies,
+			} as unknown as AssetResolver);
+
+			const stylesheets = service.collectDeliveredStylesheets(
+				[createComponent(path.resolve('/app/card.tsx'), ['./card.script.ts'])],
+				'react',
+				true,
+			);
+
+			expect(processDependencies).not.toHaveBeenCalled();
+			expect(stylesheets).toEqual([path.resolve('/app/style.css')]);
+		});
+
 		it('returns the bundleable scripts as prepared definitions without processing anything', () => {
 			const processDependencies = vi.fn(async () => []);
 			const service = new DependencyResolverService(appConfig, {
 				processDependencies,
-			} as unknown as AssetProcessingService);
+			} as unknown as AssetResolver);
 
 			const scripts = service.collectBundleableScripts(
 				[
@@ -1176,9 +1198,145 @@ describe('DependencyResolverService', () => {
 				expect.objectContaining({
 					kind: 'script',
 					source: 'file',
-					filepath: path.resolve('/app/card.script.ts'),
+					sourceKey: 'card.script.ts',
 				}),
 			]);
+		});
+	});
+
+	describe('a packaged dependency list in production', () => {
+		const setup = () => {
+			vi.stubEnv('NODE_ENV', 'production');
+			const rootDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'ecopages-packaged-list-')));
+			onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }));
+			writeFileSync(path.join(rootDir, 'first.css'), '.first { color: red; }');
+			writeFileSync(path.join(rootDir, 'second.css'), '.second { color: blue; }');
+			const config = {
+				...configAt(rootDir),
+				integrations: [
+					{
+						name: 'react',
+						bundlesPageDependencies: true,
+					} as unknown as EcoPagesAppConfig['integrations'][number],
+				],
+			} as EcoPagesAppConfig;
+			const outputs = (deps: AssetDefinition[]): ProcessedAsset[] =>
+				deps.map((dep) => ({
+					kind: 'stylesheet',
+					filepath: path.join(
+						rootDir,
+						'dist/client',
+						dep.source === 'file' && 'sourceKey' in dep ? `${dep.sourceKey}` : 'page.css',
+					),
+				}));
+			const assetResolver = {
+				processDependencies: vi.fn(async (deps: AssetDefinition[]) => outputs(deps)),
+				processDependenciesInDeclarationOrder: vi.fn(async (deps: AssetDefinition[]) => outputs(deps)),
+			} as unknown as AssetResolver;
+			const page = (() => '') as EcoComponent;
+			page.config = {
+				identity: { id: 'page', integration: 'react', file: path.join(rootDir, 'page.tsx') },
+				dependencies: { stylesheets: ['./first.css', './second.css'] },
+			};
+			const ledger = config.appRuntime!.processedAssets;
+			return { rootDir, config, assetResolver, page, ledger };
+		};
+
+		it('records its processed result only while the build records, never for a shell resolved in declaration order', async () => {
+			const { config, assetResolver, page, ledger } = setup();
+			const service = new DependencyResolverService(config, assetResolver);
+			const recordPackaged = vi.spyOn(ledger, 'recordPackaged');
+
+			await service.processComponentDependencies([page], 'react');
+			expect(recordPackaged).not.toHaveBeenCalled();
+
+			ledger.beginBuildRecord();
+			await service.processPreparedComponentDependencies([page], 'react', true);
+			expect(recordPackaged).not.toHaveBeenCalled();
+
+			const built = await service.processComponentDependencies([page], 'react');
+			ledger.endBuildRecord();
+			expect(recordPackaged).toHaveBeenCalledTimes(1);
+			expect(built).toEqual([expect.objectContaining({ filepath: expect.stringMatching(/page\.css$/) })]);
+		});
+
+		it('serves a list the build never rendered one output per stylesheet at a sealed start, warning once', async () => {
+			const { config, assetResolver, page, ledger } = setup();
+			ledger.seal();
+			const warn = vi.spyOn(appLogger, 'warn').mockReturnValue(appLogger);
+			const service = new DependencyResolverService(config, assetResolver);
+
+			const first = await service.processComponentDependencies([page], 'react');
+			await service.processComponentDependencies([page], 'react');
+
+			expect(first.map((asset) => path.basename(asset.filepath!))).toEqual(['first.css', 'second.css']);
+			expect(warn).toHaveBeenCalledTimes(1);
+			expect(String(warn.mock.calls[0]![0])).toContain('first.css, second.css');
+		});
+
+		it('warns once per run of stylesheets, however many unrendered lists hold it', async () => {
+			const { rootDir, config, assetResolver, page, ledger } = setup();
+			writeFileSync(path.join(rootDir, 'note.css'), '.note { color: green; }');
+			ledger.seal();
+			const warn = vi.spyOn(appLogger, 'warn').mockReturnValue(appLogger);
+			const service = new DependencyResolverService(config, assetResolver);
+			const withNote = (() => '') as EcoComponent;
+			withNote.config = {
+				...page.config,
+				dependencies: {
+					stylesheets: ['./first.css', './second.css', { src: './note.css', attributes: { media: 'print' } }],
+				},
+			};
+
+			await service.processComponentDependencies([page], 'react');
+			await service.processComponentDependencies([withNote], 'react');
+
+			expect(warn).toHaveBeenCalledTimes(1);
+		});
+
+		it('warns only once the stylesheets of a list are served, so a list that fails gives no warning', async () => {
+			const { config, assetResolver, page, ledger } = setup();
+			ledger.seal();
+			const warn = vi.spyOn(appLogger, 'warn').mockReturnValue(appLogger);
+			vi.mocked(assetResolver.processDependencies).mockRejectedValueOnce(new Error('not built'));
+			const service = new DependencyResolverService(config, assetResolver);
+
+			await expect(service.processComponentDependencies([page], 'react')).rejects.toThrow('not built');
+			expect(warn).not.toHaveBeenCalled();
+			await service.processComponentDependencies([page], 'react');
+			expect(warn).toHaveBeenCalledTimes(1);
+		});
+
+		it(`warns about at most ${MAX_UNRECORDED_LIST_WARNINGS} runs of stylesheets, however many a Dynamic Page returns`, async () => {
+			const { rootDir, config, assetResolver, page, ledger } = setup();
+			ledger.seal();
+			const warn = vi.spyOn(appLogger, 'warn').mockReturnValue(appLogger);
+			const service = new DependencyResolverService(config, assetResolver);
+
+			for (let index = 0; index <= MAX_UNRECORDED_LIST_WARNINGS; index++) {
+				writeFileSync(path.join(rootDir, `extra-${index}.css`), `.extra-${index} {}`);
+				const listed = (() => '') as EcoComponent;
+				listed.config = {
+					...page.config,
+					dependencies: { stylesheets: ['./first.css', `./extra-${index}.css`] },
+				};
+				await service.processComponentDependencies([listed], 'react');
+			}
+
+			expect(warn).toHaveBeenCalledTimes(MAX_UNRECORDED_LIST_WARNINGS);
+		});
+
+		it('replays the list the build recorded at a sealed start', async () => {
+			const { config, assetResolver, page, ledger } = setup();
+			const service = new DependencyResolverService(config, assetResolver);
+			ledger.beginBuildRecord();
+			const built = await service.processComponentDependencies([page], 'react');
+			ledger.endBuildRecord();
+			ledger.seal();
+			vi.mocked(assetResolver.processDependencies).mockClear();
+
+			expect(await service.processComponentDependencies([page], 'react')).toEqual(built);
+			expect(assetResolver.processDependencies).not.toHaveBeenCalled();
 		});
 	});
 });

@@ -37,6 +37,7 @@ export const ping = defineApiHandler({
 export const echo = defineApiHandler({
 	path: '/api/v1/echo',
 	method: 'POST',
+	crossSite: 'allow-non-browser',
 	middleware: [requestInfoMiddleware],
 	schema: {
 		body: echoBodySchema,

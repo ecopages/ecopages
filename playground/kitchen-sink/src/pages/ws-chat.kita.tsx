@@ -30,8 +30,8 @@ export default eco.page({
 					<h1 class="chat-lab__title">Mini Chat — app.websocket() surface test</h1>
 					<p class="chat-lab__summary">
 						This page opens a real WebSocket connection to <code>/ws/chat/lobby</code>. The server handler
-						is registered with <code>app.websocket('/ws/chat/:roomId', handler)</code> in{' '}
-						<code>app.ts</code>
+						is defined with <code>defineWebSocket()</code> and registered with{' '}
+						<code>app.websocket(chatRoomWebsocket)</code> in <code>app.ts</code>
 						and works on both Bun and Node without any runtime-specific imports in app code.
 					</p>
 					<ul class="chat-lab__facts">

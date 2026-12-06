@@ -1,5 +1,6 @@
+import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, onTestFinished, vi } from 'vitest';
 import { getComponentIdentity } from '../../eco/component-identity.ts';
 import { setResolvedLazyTriggers } from '../../eco/component-internal-state.ts';
 import { eco } from '../../eco/eco.ts';
@@ -14,12 +15,10 @@ import {
 import { collectPageClientPlan } from './ownership-graph/page-client-plan.ts';
 import type { PreparedComponentGraphNode } from './ownership-graph/component-graph.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
-import type {
-	AssetDefinition,
-	AssetProcessingService,
-	ProcessedAsset,
-} from '../../assets/asset-processing-service/index.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
+import type { AppModuleLoaderContract } from '../../build/server/app-module-loader.service.ts';
+import type { StaticComponentRenders } from './static-component-renders.ts';
+import type { AssetDefinition, AssetResolver, ProcessedAsset } from '../../assets/asset-processing-service/index.ts';
 import type {
 	ComponentRenderInput,
 	EcoPagesElement,
@@ -41,17 +40,23 @@ import { MissingProductionServerModuleError } from '../../build/server/server-mo
 import {
 	TestIntegrationRenderer,
 	createMockAppConfig,
+	createEnabledHmrManager,
 	createMockIntegrationPlugin,
 	declaredPage,
 	testAppConfig,
 	testAssetService,
 } from './integration-renderer.test-fixtures.ts';
 
+/** The file or key a file asset names; a mocked processing service reads it, as the real one resolves either. */
+function fileAssetName(asset: Extract<AssetDefinition, { source: 'file' }>): string {
+	return asset.filepath === undefined ? asset.sourceKey : asset.filepath;
+}
+
 describe('IntegrationRenderer', () => {
 	it('keeps route params and query authoritative over extra page props', async () => {
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const Page = ((props: Record<string, unknown>) => {
 			const params = props.params as Record<string, string>;
@@ -78,7 +83,7 @@ describe('IntegrationRenderer', () => {
 	it('fails loadPageModule for a page module that still exports getStaticProps', async () => {
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		renderer.PageModule = {
 			default: (() => 'ok') as EcoComponent,
@@ -99,7 +104,7 @@ describe('IntegrationRenderer', () => {
 		const HookRenderer = createIntegrationRenderer('hooked', { renderComponent });
 		const renderer = new HookRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const component = (() => '') as EcoComponent;
 
@@ -126,7 +131,7 @@ describe('IntegrationRenderer', () => {
 		});
 		const renderer = new HookRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const component = (() => '') as EcoComponent;
 		component.config = {
@@ -166,7 +171,7 @@ describe('IntegrationRenderer', () => {
 		const createRenderer = (rootDir: string) =>
 			new HookRenderer({
 				appConfig: { ...testAppConfig, rootDir } as EcoPagesAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 				assetProcessingIntegration,
 			});
 		const firstRenderer = createRenderer(path.resolve('/app/first'));
@@ -213,7 +218,7 @@ describe('IntegrationRenderer', () => {
 		const HookRenderer = createIntegrationRenderer('hooked', { renderComponent: defaultRenderComponent });
 		const renderer = new HookRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 			hooks: optionsFactory,
 		});
 		const component = (() => '') as EcoComponent;
@@ -258,7 +263,7 @@ describe('IntegrationRenderer', () => {
 					}),
 				],
 			}),
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const Foreign = eco.component({
 			integration: 'foreign',
@@ -315,7 +320,7 @@ describe('IntegrationRenderer', () => {
 			}
 		})({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const routeFile = path.resolve('/app/pages/[slug].tsx');
 		const params = { slug: 'captured' };
@@ -345,7 +350,7 @@ describe('IntegrationRenderer', () => {
 		Page.props = props;
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		renderer.PageModule = { default: Page };
 		renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
@@ -382,7 +387,7 @@ describe('IntegrationRenderer', () => {
 		const pendingProps: Array<() => void> = [];
 		const Page = (() => 'page') as EcoPageComponent<Record<string, unknown>>;
 		Page.config = {
-			identity: { id: 'index', file: routeFile, integration: 'test-renderer' },
+			identity: { id: 'index', file: routeFile, integration: 'test-renderer', defaultPage: true },
 			dependencies: { components: [Card] },
 		};
 		const propsStarted = new Promise<void>((resolveStarted) => {
@@ -398,7 +403,7 @@ describe('IntegrationRenderer', () => {
 			}
 		})({
 			appConfig,
-			assetProcessingService: { processDependencies } as unknown as AssetProcessingService,
+			assetResolver: { processDependencies } as unknown as AssetResolver,
 		});
 		renderer.PageModule = { default: Page };
 		renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
@@ -411,7 +416,7 @@ describe('IntegrationRenderer', () => {
 
 		expect(resolvedDependencies).toEqual([{ kind: 'script', srcUrl: '/assets/script.js' }]);
 		expect(routesPlan?.plan.bundledScripts).toEqual([
-			expect.objectContaining({ kind: 'script', filepath: path.resolve('/app/components/card.script.ts') }),
+			expect.objectContaining({ kind: 'script', sourceKey: 'components/card.script.ts' }),
 		]);
 		expect(processDependencies).toHaveBeenCalledOnce();
 	});
@@ -431,10 +436,9 @@ describe('IntegrationRenderer', () => {
 		Page.resolveDependencies = async () => ({ components: [Card] });
 		const renderer = new TestIntegrationRenderer({
 			appConfig,
-			assetProcessingService: {
+			assetResolver: {
 				processDependencies,
-				getHmrManager: () => undefined,
-			} as unknown as AssetProcessingService,
+			} as unknown as AssetResolver,
 		});
 		renderer.PageModule = { default: Page };
 		renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
@@ -447,10 +451,10 @@ describe('IntegrationRenderer', () => {
 
 		expect(scriptProcessingCallsWhilePlanning).toEqual([]);
 		expect(routesPlan?.plan.bundledScripts).toEqual([
-			expect.objectContaining({ kind: 'script', filepath: path.resolve('/app/components/card.script.ts') }),
+			expect.objectContaining({ kind: 'script', sourceKey: 'components/card.script.ts' }),
 		]);
 		expect(processDependencies.mock.calls.flatMap(([deps]) => deps)).toContainEqual(
-			expect.objectContaining({ kind: 'script', filepath: path.resolve('/app/components/card.script.ts') }),
+			expect.objectContaining({ kind: 'script', sourceKey: 'components/card.script.ts' }),
 		);
 	});
 
@@ -463,29 +467,28 @@ describe('IntegrationRenderer', () => {
 					({
 						kind: dep.kind,
 						srcUrl:
-							dep.source === 'file' && dep.filepath.endsWith('ssr.script.ts')
+							dep.source === 'file' && fileAssetName(dep).endsWith('ssr.script.ts')
 								? '/assets/ssr.js'
 								: '/assets/mdx.js',
 					}) as ProcessedAsset,
 			),
 		);
 		const mdxConfig = {
-			identity: { id: 'post', file: routeFile, integration: 'test-renderer' },
+			identity: { id: 'post', file: routeFile, integration: 'test-renderer', defaultPage: true },
 			dependencies: { scripts: ['./post.script.ts'] },
 		};
 		const ssrLazyScript: AssetDefinition = {
 			kind: 'script',
 			source: 'file',
-			filepath: path.resolve('/app/components/ssr.script.ts'),
+			sourceKey: 'components/ssr.script.ts',
 			position: 'head',
 		};
 		const Page = (() => 'page') as EcoPageComponent<Record<string, unknown>>;
 		const renderer = new TestIntegrationRenderer({
 			appConfig,
-			assetProcessingService: {
+			assetResolver: {
 				processDependencies,
-				getHmrManager: () => undefined,
-			} as unknown as AssetProcessingService,
+			} as unknown as AssetResolver,
 			hooks: {
 				collectPageBrowserGraphContribution: async () => ({
 					components: [{ config: mdxConfig }],
@@ -505,13 +508,13 @@ describe('IntegrationRenderer', () => {
 		expect(scriptProcessingCallsWhilePlanning).toEqual([]);
 		expect(routesPlan?.plan.bundledScripts).toEqual(
 			expect.arrayContaining([
-				expect.objectContaining({ kind: 'script', filepath: path.resolve('/app/pages/post.script.ts') }),
-				expect.objectContaining({ kind: 'script', filepath: path.resolve('/app/components/ssr.script.ts') }),
+				expect.objectContaining({ kind: 'script', sourceKey: 'pages/post.script.ts' }),
+				expect.objectContaining({ kind: 'script', sourceKey: 'components/ssr.script.ts' }),
 			]),
 		);
 		const processedScripts = processDependencies.mock.calls.flatMap(([deps]) => deps);
 		expect(processedScripts).toContainEqual(
-			expect.objectContaining({ kind: 'script', filepath: path.resolve('/app/pages/post.script.ts') }),
+			expect.objectContaining({ kind: 'script', sourceKey: 'pages/post.script.ts' }),
 		);
 		expect(processedScripts).toContainEqual(ssrLazyScript);
 	});
@@ -535,14 +538,14 @@ describe('IntegrationRenderer', () => {
 		};
 		const dependency: AssetDefinition = {
 			kind: 'script',
-			source: 'content',
-			content: 'window.lazyTemplate = true;',
+			source: 'file',
+			sourceKey: 'components/lazy-template.script.ts',
 			name: 'lazy-template',
 		};
 		const otherDependency: AssetDefinition = {
 			kind: 'script',
-			source: 'content',
-			content: 'window.otherTemplate = true;',
+			source: 'file',
+			sourceKey: 'components/other-template.script.ts',
 			name: 'other-template',
 		};
 		const builtAsset = { kind: 'script', srcUrl: '/assets/template-client.js' } as ProcessedAsset;
@@ -565,7 +568,7 @@ describe('IntegrationRenderer', () => {
 				}
 			})({
 				appConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 				hooks: {
 					buildIslandClientAssets: async () => ({
 						processedAssets: [integrationBuiltAsset],
@@ -620,7 +623,7 @@ describe('IntegrationRenderer', () => {
 				rootDir: path.resolve('/app'),
 				integrations: [createMockIntegrationPlugin({ name: 'lit', getRenderer: () => ({}) })],
 			});
-			const renderer = new TestIntegrationRenderer({ appConfig, assetProcessingService: testAssetService });
+			const renderer = new TestIntegrationRenderer({ appConfig, assetResolver: testAssetService });
 			renderer.PageModule = { default: Page };
 			renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
 			const routesPlan = await renderer.planProductionRoutes([{ routeFile: lazyRouteFile }]);
@@ -650,14 +653,14 @@ describe('IntegrationRenderer', () => {
 		function plannerFor(Page: EcoPageComponent<Record<string, unknown>>) {
 			Page.config = {
 				integration: 'lit',
-				identity: { id: 'route-plan-metadata', file: routeFile, integration: 'lit' },
+				identity: { id: 'route-plan-metadata', file: routeFile, integration: 'lit', defaultPage: true },
 			};
 			const renderer = new TestIntegrationRenderer({
 				appConfig: {
 					...testAppConfig,
 					integrations: [createMockIntegrationPlugin({ name: 'lit', getRenderer: () => ({}) })],
 				} as EcoPagesAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 			renderer.PageModule = { default: Page };
 			renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
@@ -763,7 +766,7 @@ describe('IntegrationRenderer', () => {
 			}
 		})({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const routeFile = path.resolve('/app/pages/override-dependencies.tsx');
 		renderer.PageModule = { default: Page };
@@ -811,7 +814,7 @@ describe('IntegrationRenderer', () => {
 			}
 		})({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		renderer.HtmlTemplate = HtmlTemplate;
 
@@ -860,7 +863,7 @@ describe('IntegrationRenderer', () => {
 		});
 		const renderer = new TestIntegrationRenderer({
 			appConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const ForeignView = (() => '<button />') as EcoComponent<Record<string, unknown>>;
 		ForeignView.config = {
@@ -885,14 +888,11 @@ describe('IntegrationRenderer', () => {
 
 	it('bypasses processed dependency reuse for production renders with HMR enabled', async () => {
 		const processDependencies = vi.fn(async () => [] as ProcessedAsset[]);
-		const assetProcessingService = {
-			processDependencies,
-			setHmrManager: vi.fn(),
-		} as unknown as AssetProcessingService;
+		const assetResolver = { processDependencies } as unknown as AssetResolver;
 		const Renderer = createIntegrationRenderer<EcoPagesElement>('hmr-cache-test');
 		const renderer = new Renderer({
 			appConfig: testAppConfig,
-			assetProcessingService,
+			assetResolver,
 		});
 		const component = (() => '<div />') as EcoComponent;
 		component.config = {
@@ -903,7 +903,8 @@ describe('IntegrationRenderer', () => {
 			},
 			dependencies: { scripts: ['./client.ts'] },
 		};
-		renderer.setHmrManager({ isEnabled: () => true } as IHmrManager);
+		const build = requireBuildRuntime(testAppConfig);
+		build.hmr = { isEnabled: () => true } as IHmrManager;
 		vi.stubEnv('NODE_ENV', 'production');
 
 		try {
@@ -912,6 +913,7 @@ describe('IntegrationRenderer', () => {
 
 			expect(processDependencies).toHaveBeenCalledTimes(2);
 		} finally {
+			build.hmr = null;
 			vi.unstubAllEnvs();
 		}
 	});
@@ -937,7 +939,7 @@ describe('IntegrationRenderer', () => {
 			}
 		})({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		renderer.PageModule = { default: Page };
 		renderer.HtmlTemplate = HtmlTemplate;
@@ -955,14 +957,19 @@ describe('IntegrationRenderer', () => {
 	it('keeps each render plan when a nested foreign-child context opens', async () => {
 		const Page = (() => 'page') as EcoComponent;
 		Page.config = {
-			identity: { id: 'page', file: path.resolve('/app/pages/a.tsx'), integration: 'test-renderer' },
+			identity: {
+				id: 'page',
+				file: path.resolve('/app/pages/a.tsx'),
+				integration: 'test-renderer',
+				defaultPage: true,
+			},
 		};
 		const HtmlTemplate = (() => 'html') as EcoComponent<HtmlTemplateProps>;
 		let nestedHasPage = false;
 
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		renderer.PageModule = { default: Page };
 		renderer.HtmlTemplate = HtmlTemplate;
@@ -981,13 +988,104 @@ describe('IntegrationRenderer', () => {
 		expect(nestedHasPage).toBe(true);
 	});
 
+	describe('static Component renders', () => {
+		const file = path.resolve('/app/pages/static-and-island.tsx');
+		const staticFile = 'components/static.tsx';
+
+		function createRecordingRenderer(hmr: boolean) {
+			const appConfig = createMockAppConfig();
+			if (hmr) requireBuildRuntime(appConfig).hmr = createEnabledHmrManager();
+			const Page = (() => 'page') as EcoComponent;
+			Page.config = { identity: { id: 'page', file, integration: 'test-renderer', defaultPage: true } };
+			const Static = (() => '<p>static</p>') as EcoComponent;
+			Static.config = { identity: { id: 'static', file: staticFile, integration: 'islands' } };
+			const renderer = new TestIntegrationRenderer({
+				appConfig,
+				assetResolver: testAssetService,
+				hooks: {
+					renderComponent: async (input) => ({
+						html: '<b>island</b>',
+						canAttachAttributes: true,
+						integrationName: 'islands',
+						...(input.props.island ? { rootAttributes: { 'data-eco-island': '' } } : {}),
+					}),
+				},
+			});
+			renderer.PageModule = { default: Page };
+			renderer.HtmlTemplate = (() => 'html') as EcoComponent<HtmlTemplateProps>;
+			const renderStatic = (props: Record<string, unknown>) => {
+				renderer.RenderBodyFactory = async () => {
+					await renderer.renderComponent({ component: Static, props });
+					return '<html><body>ok</body></html>';
+				};
+			};
+			return { renderer, Static, renderStatic, renders: requireBuildRuntime(appConfig).staticComponentRenders };
+		}
+
+		function staticFilesOf(renders: StaticComponentRenders, routeFile: string): Array<string | undefined> {
+			const files: Array<string | undefined> = [];
+			renders.rendersStatically(routeFile, 'islands', (componentFile) => {
+				files.push(componentFile);
+				return false;
+			});
+			return files;
+		}
+
+		it('records the Components a route showed as static HTML, and not an Island Host, by file under rootDir', async () => {
+			const { renderer, renderStatic, renders } = createRecordingRenderer(true);
+
+			renderStatic({ island: true });
+			await renderer.execute({ file, params: {}, query: {} });
+			expect(renders.rendered(file)).toBe(true);
+			expect(staticFilesOf(renders, file)).toEqual([]);
+
+			renderStatic({});
+			await renderer.execute({ file, params: { slug: 'b' }, query: {} });
+			expect(staticFilesOf(renders, file)).toEqual([path.resolve('/app', staticFile)]);
+		});
+
+		it('records nothing while HMR does not run', async () => {
+			const { renderer, renderStatic, renders } = createRecordingRenderer(false);
+
+			renderStatic({});
+			await renderer.execute({ file, params: {}, query: {} });
+
+			expect(renders.rendered(file)).toBe(false);
+		});
+
+		it('records a partial explicit view under its file', async () => {
+			const { renderer, renders } = createRecordingRenderer(true);
+			const View = (() => '<div>fragment</div>') as EcoComponent<Record<string, never>>;
+			View.config = {
+				identity: { id: 'view', file: 'views/fragment.tsx', integration: 'test-renderer', defaultPage: true },
+			};
+
+			await renderer.renderExplicitView(View, {}, { partial: true });
+
+			const viewFile = path.resolve('/app/views/fragment.tsx');
+			expect(staticFilesOf(renders, viewFile)).toEqual([viewFile]);
+		});
+
+		it('records a partial explicit view of a package this process never compiled under its key, with no file', async () => {
+			const { renderer, renders } = createRecordingRenderer(true);
+			const View = (() => '<div>fragment</div>') as EcoComponent<Record<string, never>>;
+			const viewKey = 'package:ui@1.0.0/src/fragment.tsx';
+			View.config = { identity: { id: 'view', file: viewKey, integration: 'test-renderer' } };
+
+			await renderer.renderExplicitView(View, {}, { partial: true });
+
+			expect(renders.rendered(viewKey)).toBe(true);
+			expect(staticFilesOf(renders, viewKey)).toEqual([undefined]);
+		});
+	});
+
 	it('keeps a separate client plan for each finished route render and an explicit view', async () => {
 		const seen = new Set<string>();
 		const declare = (file: string) => {
 			const component = (() => 'page') as EcoComponent<object>;
 			component.config = {
 				integration: 'test-renderer',
-				identity: { id: file, file, integration: 'test-renderer' },
+				identity: { id: file, file, integration: 'test-renderer', defaultPage: true },
 			};
 			return component;
 		};
@@ -1002,7 +1100,7 @@ describe('IntegrationRenderer', () => {
 
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		renderer.HtmlTemplate = HtmlTemplate;
 		renderer.RenderBodyFactory = async () => {
@@ -1079,7 +1177,7 @@ describe('IntegrationRenderer', () => {
 			}
 		})({
 			appConfig: testAppConfig,
-			assetProcessingService: { processDependencies } as unknown as AssetProcessingService,
+			assetResolver: { processDependencies } as unknown as AssetResolver,
 			assetProcessingIntegration,
 		});
 
@@ -1136,7 +1234,7 @@ describe('IntegrationRenderer', () => {
 			}
 		})({
 			appConfig: testAppConfig,
-			assetProcessingService: { processDependencies } as unknown as AssetProcessingService,
+			assetResolver: { processDependencies } as unknown as AssetResolver,
 			assetProcessingIntegration,
 		});
 
@@ -1150,7 +1248,7 @@ describe('IntegrationRenderer', () => {
 				expect.objectContaining({
 					kind: 'script',
 					source: 'file',
-					filepath: path.resolve('/app/pages/demo.client.ts'),
+					sourceKey: 'pages/demo.client.ts',
 				}),
 			]),
 			assetProcessingIntegration,
@@ -1186,7 +1284,7 @@ describe('IntegrationRenderer', () => {
 			}
 		})({
 			appConfig: testAppConfig,
-			assetProcessingService: { processDependencies } as unknown as AssetProcessingService,
+			assetResolver: { processDependencies } as unknown as AssetResolver,
 			assetProcessingIntegration,
 		});
 
@@ -1204,14 +1302,14 @@ describe('IntegrationRenderer', () => {
 				expect.objectContaining({
 					kind: 'script',
 					source: 'file',
-					filepath: path.resolve('/app/content/docs/demo.client.ts'),
+					sourceKey: 'content/docs/demo.client.ts',
 				}),
 			]),
 			assetProcessingIntegration,
 		);
 	});
 
-	it('resolves resolveDependencies modules through file-scoped dependency roots', async () => {
+	it('resolves resolveDependencies scripts through file-scoped dependency roots', async () => {
 		const assetProcessingIntegration = { name: 'declarative-renderer' };
 		const processDependencies = vi.fn(async (dependencies: Array<{ content?: string; name?: string }>) =>
 			dependencies.map((dependency) => ({
@@ -1224,7 +1322,7 @@ describe('IntegrationRenderer', () => {
 		let renderOptions: IntegrationRendererRenderOptions<EcoPagesElement> | undefined;
 		const Page = (() => 'Page') as EcoPageComponent<any>;
 		Page.resolveDependencies = async () => ({
-			modules: ['react-aria-components{Table}'],
+			scripts: ['./table.script.ts'],
 		});
 		const renderer = new (class extends IntegrationRenderer<EcoPagesElement> {
 			name = 'declarative-renderer';
@@ -1246,7 +1344,7 @@ describe('IntegrationRenderer', () => {
 			}
 		})({
 			appConfig,
-			assetProcessingService: { processDependencies } as unknown as AssetProcessingService,
+			assetResolver: { processDependencies } as unknown as AssetResolver,
 			assetProcessingIntegration,
 		});
 
@@ -1256,14 +1354,14 @@ describe('IntegrationRenderer', () => {
 			expect.arrayContaining([
 				expect.objectContaining({
 					kind: 'script',
-					source: 'content',
-					content: expect.stringContaining('react-aria-components'),
+					source: 'file',
+					sourceKey: 'pages/table.script.ts',
 				}),
 			]),
 			assetProcessingIntegration,
 		);
 		expect(renderOptions?.pagePackage?.pageBrowserGraph?.entryAssets).toEqual([
-			{ kind: 'script', inline: true, content: expect.stringContaining('react-aria-components') },
+			{ kind: 'script', inline: true, content: 'module' },
 		]);
 	});
 
@@ -1272,7 +1370,7 @@ describe('IntegrationRenderer', () => {
 		const processDependencies = vi.fn(async (dependencies: AssetDefinition[]) =>
 			dependencies.flatMap((dependency): ProcessedAsset[] => {
 				if (dependency.source !== 'file') return [];
-				const srcUrl = `/assets/${dependency.filepath.split('/').at(-1)}`;
+				const srcUrl = `/assets/${fileAssetName(dependency).split('/').at(-1)}`;
 				return dependency.kind === 'stylesheet'
 					? [
 							{
@@ -1318,7 +1416,7 @@ describe('IntegrationRenderer', () => {
 		});
 		const Page = eco.page({
 			integration,
-			identity: { id: 'page', file: path.resolve('/app/pages/index.ts'), integration },
+			identity: { id: 'page', file: path.resolve('/app/pages/index.ts'), integration, defaultPage: true },
 			layout: Layout,
 			dependencies: { stylesheets: ['./index.css'], components: [Card, Widget] },
 			render: () => `<main>${String(Card({}))}${String(Widget({}))}${String(UndeclaredBadge({}))}</main>`,
@@ -1328,16 +1426,16 @@ describe('IntegrationRenderer', () => {
 			identity: { id: 'html', file: path.resolve('/app/html.ts'), integration },
 			render: ({ children }) => `<html><head></head><body>${String(children ?? '')}</body></html>`,
 		});
-		const assetProcessingService = {
+		const assetResolver = {
 			processDependencies,
 			processDependenciesInDeclarationOrder: processDependencies,
-		} as unknown as AssetProcessingService;
+		} as unknown as AssetResolver;
 		const ForeignRenderer = createIntegrationRenderer(foreignIntegration, {});
 		const appConfig = createMockAppConfig({
 			integrations: [
 				createMockIntegrationPlugin({
 					name: foreignIntegration,
-					getRenderer: () => new ForeignRenderer({ appConfig, assetProcessingService }),
+					getRenderer: () => new ForeignRenderer({ appConfig, assetResolver }),
 				}),
 			],
 		});
@@ -1357,7 +1455,7 @@ describe('IntegrationRenderer', () => {
 			protected override async getHtmlTemplate(): Promise<EcoComponent<HtmlTemplateProps>> {
 				return HtmlTemplate as EcoComponent<HtmlTemplateProps>;
 			}
-		})({ appConfig, assetProcessingService });
+		})({ appConfig, assetResolver });
 
 		const result = await renderer.execute({ file: path.resolve('/app/pages/index.ts'), params: {}, query: {} });
 		const html = await new Response(result.body as BodyInit).text();
@@ -1381,7 +1479,7 @@ describe('IntegrationRenderer', () => {
 	it('should extract cache strategy from page component (static property)', async () => {
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 
 		const PageIdx = (() => 'Page Content') as EcoPageComponent<any>;
@@ -1404,7 +1502,7 @@ describe('IntegrationRenderer', () => {
 	it('should return undefined cache strategy if not present', async () => {
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 
 		const PageIdx = (() => 'Page Content') as EcoPageComponent<any>;
@@ -1426,7 +1524,7 @@ describe('IntegrationRenderer', () => {
 	it('should resolve props and metadata correctly', async () => {
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 
 		const PageIdx = (({ title }: { title: string }) => `<main>${title}</main>`) as EcoPageComponent<any>;
@@ -1457,7 +1555,7 @@ describe('IntegrationRenderer', () => {
 	it('keeps request locals off a static page and its layouts', async () => {
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		renderer.UseDocumentShellRender = true;
 
@@ -1490,7 +1588,7 @@ describe('IntegrationRenderer', () => {
 	it('gives a dynamic page its locals only through what props returned, and a layout only through its factory', async () => {
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		renderer.UseDocumentShellRender = true;
 
@@ -1540,7 +1638,7 @@ describe('IntegrationRenderer', () => {
 		it('should render a view with default status 200', async () => {
 			const renderer = new TestIntegrationRenderer({
 				appConfig: testAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 			renderer.HtmlTemplate = (() => 'html') as EcoComponent<HtmlTemplateProps>;
 			renderer.HtmlTemplate.config = {
@@ -1560,7 +1658,7 @@ describe('IntegrationRenderer', () => {
 		it('should render a partial view without layout', async () => {
 			const renderer = new TestIntegrationRenderer({
 				appConfig: testAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 
 			const View = ((props: { content: string }) => `<div>${props.content}</div>`) as EcoComponent<{
@@ -1577,7 +1675,7 @@ describe('IntegrationRenderer', () => {
 		it('should apply custom status code', async () => {
 			const renderer = new TestIntegrationRenderer({
 				appConfig: testAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 
 			renderer.HtmlTemplate = (() => 'html') as EcoComponent<HtmlTemplateProps>;
@@ -1594,7 +1692,7 @@ describe('IntegrationRenderer', () => {
 		it('should apply custom headers', async () => {
 			const renderer = new TestIntegrationRenderer({
 				appConfig: testAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 
 			renderer.HtmlTemplate = (() => 'html') as EcoComponent<HtmlTemplateProps>;
@@ -1623,7 +1721,7 @@ describe('IntegrationRenderer', () => {
 		it('should render a component with structured output', async () => {
 			const renderer = new TestIntegrationRenderer({
 				appConfig: testAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 
 			const View = ((props: { title: string }) => `<h1>${props.title}</h1>`) as EcoComponent<{ title: string }>;
@@ -1643,7 +1741,7 @@ describe('IntegrationRenderer', () => {
 		it('should handle stream-like render bodies without re-consuming disturbed responses', async () => {
 			const renderer = new TestIntegrationRenderer({
 				appConfig: testAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 
 			renderer.RenderedBody = new Response('<html><body><main>Stream Body</main></body></html>').body as BodyInit;
@@ -1672,7 +1770,7 @@ describe('IntegrationRenderer', () => {
 
 			const renderer = new DocumentAttributeRenderer({
 				appConfig: testAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 
 			renderer.RenderedBody = '<html><body><main>Test Page</main></body></html>';
@@ -1716,7 +1814,7 @@ describe('IntegrationRenderer', () => {
 
 			const renderer = new TestIntegrationRenderer({
 				appConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 
 			renderer.RenderedBody = '<html><body><main>Test Page</main></body></html>';
@@ -1766,7 +1864,7 @@ describe('IntegrationRenderer', () => {
 		it('skips foreign-child wrapping for pure same-integration component trees', async () => {
 			const renderer = new TestIntegrationRenderer({
 				appConfig: testAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 
 			const Child = (() => '<span>Child</span>') as EcoComponent<Record<string, unknown>>;
@@ -1786,6 +1884,7 @@ describe('IntegrationRenderer', () => {
 					id: 'root-component',
 					file: path.resolve('/app/pages/index.tsx'),
 					integration: 'test-renderer',
+					defaultPage: true,
 				},
 				dependencies: { components: [Child] },
 			};
@@ -1805,7 +1904,7 @@ describe('IntegrationRenderer', () => {
 			});
 			const renderer = new TestIntegrationRenderer({
 				appConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 
 			const ForeignChild = (() => '<span>Child</span>') as EcoComponent<Record<string, unknown>>;
@@ -1825,6 +1924,7 @@ describe('IntegrationRenderer', () => {
 					id: 'root-component',
 					file: path.resolve('/app/pages/index.tsx'),
 					integration: 'test-renderer',
+					defaultPage: true,
 				},
 				dependencies: { components: [ForeignChild] },
 			};
@@ -1841,7 +1941,7 @@ describe('IntegrationRenderer', () => {
 		it('should not reuse the page owner plan for a leaf of the renderer asking', async () => {
 			const renderer = new TestIntegrationRenderer({
 				appConfig: testAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 
 			const Leaf = (() => '<span>Leaf</span>') as EcoComponent<Record<string, unknown>>;
@@ -1852,7 +1952,12 @@ describe('IntegrationRenderer', () => {
 			const Page = (() => '<main>Page</main>') as EcoComponent<Record<string, unknown>>;
 			Page.config = {
 				integration: 'page-owner',
-				identity: { id: 'page', file: path.resolve('/app/pages/index.tsx'), integration: 'page-owner' },
+				identity: {
+					id: 'page',
+					file: path.resolve('/app/pages/index.tsx'),
+					integration: 'page-owner',
+					defaultPage: true,
+				},
 				dependencies: { components: [Leaf] },
 			};
 			const ownerPlan = collectPageClientPlan([{ component: Page }], 'page-owner');
@@ -1870,7 +1975,7 @@ describe('IntegrationRenderer', () => {
 	it('stamps lazy trigger attributes onto serialized island HTML', async () => {
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const component = (() =>
 			'<!--lit-part SJL2YkzXbQY=--><div class="discovery-counter-host">x</div>') as EcoComponent;
@@ -1909,7 +2014,7 @@ describe('IntegrationRenderer', () => {
 			}
 		})({
 			appConfig: testAppConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const host = new (class extends TestIntegrationRenderer {
 			override name = 'kitajs';
@@ -1923,7 +2028,7 @@ describe('IntegrationRenderer', () => {
 					}),
 				],
 			}),
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const island = eco.component({
 			integration: 'react',
@@ -1958,7 +2063,7 @@ describe('IntegrationRenderer', () => {
 			const component = (() => `<p>${file}</p>`) as EcoComponent<object>;
 			component.config = {
 				integration: 'test-renderer',
-				identity: { id: file, file, integration: 'test-renderer' },
+				identity: { id: file, file, integration: 'test-renderer', defaultPage: true },
 				dependencies,
 			};
 			return component;
@@ -1974,7 +2079,7 @@ describe('IntegrationRenderer', () => {
 			});
 			const renderer = new TestIntegrationRenderer({
 				appConfig: testAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 			renderer.HtmlTemplate = createComponent(
 				path.resolve('/app/includes/html.ts'),
@@ -2025,7 +2130,7 @@ describe('IntegrationRenderer', () => {
 			const View = createComponent(undeclaredFile, { stylesheets: ['./card.css'] });
 			const renderer = new TestIntegrationRenderer({
 				appConfig: testAppConfig,
-				assetProcessingService: testAssetService,
+				assetResolver: testAssetService,
 			});
 
 			const response = await renderer.renderExplicitView(View, {}, { partial: true });
@@ -2043,7 +2148,7 @@ describe('IntegrationRenderer', () => {
 				htmlTemplatePath: '/missing-html-app/src/includes/html.tsx',
 			},
 		} as Partial<EcoPagesAppConfig>);
-		const renderer = new TestIntegrationRenderer({ appConfig, assetProcessingService: testAssetService });
+		const renderer = new TestIntegrationRenderer({ appConfig, assetResolver: testAssetService });
 		const getHtmlTemplate = (IntegrationRenderer.prototype as unknown as { getHtmlTemplate(): Promise<unknown> })
 			.getHtmlTemplate;
 
@@ -2066,8 +2171,16 @@ describe('IntegrationRenderer', () => {
 				render: () => '',
 			}) as EcoComponent;
 
+		const script = 'components/counter.script.ts';
+
+		/** The Integrations whose preloader evaluated the script. */
+		const preloadedBy = (appConfig: EcoPagesAppConfig) =>
+			[...requireAppRuntime(appConfig).customElementSsrPreloadScopes]
+				.filter(([, state]) => state.preloadedScripts.has(script) || state.preloadFailedScripts.has(script))
+				.map(([scope]) => scope);
+
 		function createPreloadingApp(pageOwner: string) {
-			const imports = { lit: vi.fn(async () => undefined), 'ecopages-jsx': vi.fn(async () => undefined) };
+			const importModule = vi.fn(async () => undefined);
 			const declarations = {
 				kitajs: undefined,
 				lit: 'own-and-foreign',
@@ -2082,19 +2195,22 @@ describe('IntegrationRenderer', () => {
 				}),
 			);
 			const appConfig = createMockAppConfig({ integrations });
+			requireAppRuntime(appConfig).moduleLoader = {
+				importModule,
+				importSourceModule: importModule,
+			} as AppModuleLoaderContract;
 			const createPreloadingRenderer = (name: 'lit' | 'ecopages-jsx') =>
 				new (class extends createIntegrationRenderer(name, ({ createSsrScriptPreloader }) => {
 					createSsrScriptPreloader({
 						cacheScope: name,
 						integrationName: name,
-						importServerModule: imports[name],
 					});
 					return { renderCustomElements: (html: string) => `${html}[${name}]` };
 				}) {
 					protected override async renderRouteDocument() {
 						return '<doc>';
 					}
-				})({ appConfig, assetProcessingService: testAssetService });
+				})({ appConfig, assetResolver: testAssetService });
 			renderers.set('lit', createPreloadingRenderer('lit'));
 			renderers.set('ecopages-jsx', createPreloadingRenderer('ecopages-jsx'));
 			const Page = Object.assign(() => '', {
@@ -2105,7 +2221,7 @@ describe('IntegrationRenderer', () => {
 				},
 			}) as unknown as EcoComponent;
 
-			return { imports, renderer: renderers.get(pageOwner)!, Page, appConfig };
+			return { importModule, renderer: renderers.get(pageOwner)!, Page, appConfig };
 		}
 
 		const render = (renderer: IntegrationRenderer<EcoPagesElement>, Page: EcoComponent) =>
@@ -2121,37 +2237,97 @@ describe('IntegrationRenderer', () => {
 			} as IntegrationRendererRenderOptions);
 
 		it('evaluates a script declared on a Kita and an Ecopages JSX Component once, by the Ecopages JSX preloader', async () => {
-			const { imports, renderer, Page } = createPreloadingApp('lit');
+			const { importModule, renderer, Page, appConfig } = createPreloadingApp('lit');
 
 			await render(renderer, Page);
 
-			expect(imports['ecopages-jsx']).toHaveBeenCalledTimes(1);
-			expect(imports['ecopages-jsx']).toHaveBeenCalledWith(
-				path.resolve('/app/components/counter.script.ts'),
-				expect.any(String),
-			);
-			expect(imports.lit).not.toHaveBeenCalled();
+			expect(importModule).toHaveBeenCalledExactlyOnceWith(script);
+			expect(preloadedBy(appConfig)).toEqual(['ecopages-jsx']);
+		});
+
+		it('imports a script by the declared key a sealed start reads from the build, as its browser asset is keyed', async () => {
+			const { importModule, renderer, appConfig } = createPreloadingApp('lit');
+			const linked = eco.component({
+				integration: 'lit',
+				identity: { id: 'linked', file: 'components/linked.tsx', integration: 'lit' },
+				dependencies: { scripts: [{ src: './ui/counter.script.ts', ssr: true }] },
+				render: () => '',
+			}) as EcoComponent;
+			requireAppRuntime(appConfig).sourceKeys.seal({
+				declared: {
+					components: { './ui/counter.script.ts': 'package:@acme/ui@1.0.0/counter.script.ts' },
+				},
+				paths: {},
+			});
+			const Page = Object.assign(() => '', {
+				config: { dependencies: { components: [linked] } },
+			}) as unknown as EcoComponent;
+
+			await render(renderer, Page);
+
+			expect(importModule).toHaveBeenCalledExactlyOnceWith('package:@acme/ui@1.0.0/counter.script.ts');
+		});
+
+		it("keys a Dynamic Page's own ssr script from its identity at a sealed start, reading no file on repeat", async () => {
+			const { importModule, renderer, appConfig } = createPreloadingApp('lit');
+			const Page = Object.assign(() => '', {
+				cache: 'dynamic',
+				config: { identity: { id: 'slug', file: 'pages/[slug].tsx', integration: 'lit' } },
+				resolveDependencies: async () => ({ scripts: [{ src: './counter.script.ts', ssr: true }] }),
+			}) as unknown as EcoComponent;
+			requireAppRuntime(appConfig).sourceKeys.seal({ declared: {}, paths: {} });
+			const resolved = await renderer.resolvePageDependenciesForRoute({
+				file: path.resolve('/app/pages/[slug].tsx'),
+				pageModule: { default: Page } as EcoPageFile,
+				params: { slug: 'a' },
+				query: {},
+			});
+			const renderPage = () =>
+				renderer.render({
+					file: path.resolve('/app/pages/[slug].tsx'),
+					params: { slug: 'a' },
+					query: {},
+					props: {},
+					metadata: { title: 'Page', description: 'Page' },
+					HtmlTemplate: (() => '') as unknown as EcoComponent<HtmlTemplateProps>,
+					Page,
+					resolvedDependencies: [],
+					pageDependencyComponents: resolved?.components,
+				} as IntegrationRendererRenderOptions);
+			await renderPage();
+			const exists = vi.spyOn(fileSystem, 'exists');
+			const realpath = vi.spyOn(fileSystem, 'realpath');
+			onTestFinished(() => {
+				exists.mockRestore();
+				realpath.mockRestore();
+			});
+
+			await renderPage();
+
+			expect(importModule).toHaveBeenCalledExactlyOnceWith('pages/counter.script.ts');
+			expect(exists).not.toHaveBeenCalled();
+			expect(realpath).not.toHaveBeenCalled();
 		});
 
 		it('evaluates it once when the Ecopages JSX renderer owns the Page', async () => {
-			const { imports, renderer, Page } = createPreloadingApp('ecopages-jsx');
+			const { importModule, renderer, Page, appConfig } = createPreloadingApp('ecopages-jsx');
 
 			await render(renderer, Page);
 
-			expect(imports['ecopages-jsx']).toHaveBeenCalledTimes(1);
-			expect(imports.lit).not.toHaveBeenCalled();
+			expect(importModule).toHaveBeenCalledOnce();
+			expect(preloadedBy(appConfig)).toEqual(['ecopages-jsx']);
 		});
 
 		it("hands a Kita Component's script to the own-and-foreign preloader when no Component of a preloading Integration declares it", async () => {
-			const { imports, renderer } = createPreloadingApp('lit');
+			const { importModule, renderer, appConfig } = createPreloadingApp('lit');
 			const Page = Object.assign(() => '', {
 				config: { dependencies: { components: [scriptHost('kita-counter', 'kitajs')] } },
 			}) as unknown as EcoComponent;
 
 			await render(renderer, Page);
 
-			expect(imports.lit).toHaveBeenCalledTimes(1);
-			expect(imports['ecopages-jsx']).not.toHaveBeenCalled();
+			expect(importModule).toHaveBeenCalledOnce();
+			expect(preloadedBy(appConfig)).toEqual(['lit']);
 		});
 
 		it('passes the finished document through the renderer a script was assigned to, whoever owns the Page', async () => {
@@ -2188,13 +2364,13 @@ describe('IntegrationRenderer', () => {
 			) {
 				vi.stubEnv('NODE_ENV', nodeEnv);
 				vi.spyOn(console, 'warn').mockImplementation(() => {});
-				const { imports, renderer, Page, appConfig } = createPreloadingApp('lit');
+				const { importModule, renderer, Page, appConfig } = createPreloadingApp('lit');
 				const reportBuildError = vi.fn();
-				const hmr: Partial<IHmrManager> = { reportBuildError };
+				const hmr: Partial<IHmrManager> = { reportBuildError, invalidateCompiledModules: vi.fn() };
 				const runtime = requireAppRuntime(appConfig);
-				runtime.hmr = hmr as IHmrManager;
+				runtime.build!.hmr = hmr as IHmrManager;
 				runtime.staticGenerationActive = staticGenerationActive;
-				imports['ecopages-jsx'].mockRejectedValue(failure);
+				importModule.mockRejectedValue(failure);
 				const html = await render(renderer, Page);
 				return { html, reportBuildError };
 			}
@@ -2216,7 +2392,7 @@ describe('IntegrationRenderer', () => {
 				'fails the render, naming the script and the cause, in %s with static generation %s',
 				async (nodeEnv, staticGenerationActive) => {
 					await expect(renderWithFailingScript(nodeEnv, staticGenerationActive)).rejects.toThrow(
-						`Failed to preload the ssr script ${path.resolve('/app/components/counter.script.ts')}: Unexpected token`,
+						`Failed to preload the ssr script ${script}: Unexpected token`,
 					);
 				},
 			);
@@ -2229,7 +2405,7 @@ describe('IntegrationRenderer', () => {
 						new MissingProductionServerModuleError('components/counter.script.ts'),
 					),
 				).rejects.toThrow(
-					`The ssr script ${path.resolve('/app/components/counter.script.ts')} is not in the server build. \`ecopages build\` finds ssr scripts from a string literal \`src\``,
+					`The ssr script ${script} is not in the server build. \`ecopages build\` finds ssr scripts from a string literal \`src\``,
 				);
 			});
 
@@ -2248,12 +2424,11 @@ describe('IntegrationRenderer', () => {
 				createSsrScriptPreloader({
 					cacheScope: 'other',
 					integrationName: 'other',
-					importServerModule: async () => undefined,
 				});
 				return {};
 			});
 
-			expect(() => new Undeclared({ appConfig, assetProcessingService: testAssetService })).toThrow(
+			expect(() => new Undeclared({ appConfig, assetResolver: testAssetService })).toThrow(
 				'Integration "other" builds a custom-element preloader but declares no ssrScriptPreload',
 			);
 		});

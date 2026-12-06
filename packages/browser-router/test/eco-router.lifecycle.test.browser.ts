@@ -41,7 +41,7 @@ describe('EcoRouter', () => {
 				expect(afterSwapSpy).toHaveBeenCalled();
 				expect(document.documentElement.getAttribute(ECO_DOCUMENT_OWNER_ATTRIBUTE)).toBe('react-router');
 				expect(document.body.innerHTML).toContain('React Route');
-				expect(getEcoNavigationRuntime(window).getOwnerState().owner).toBe('react-router');
+				expect(getEcoNavigationRuntime().getOwnerState().owner).toBe('react-router');
 			} finally {
 				document.removeEventListener('eco:after-swap', afterSwapSpy);
 				pushStateSpy.mockRestore();
@@ -54,11 +54,11 @@ describe('EcoRouter', () => {
 			const originalDocumentOwner = document.documentElement.getAttribute(ECO_DOCUMENT_OWNER_ATTRIBUTE);
 			document.documentElement.setAttribute(ECO_DOCUMENT_OWNER_ATTRIBUTE, 'react-router');
 			const cleanupSpy = vi.fn();
-			const unregister = getEcoNavigationRuntime(window).register({
+			const unregister = getEcoNavigationRuntime().register({
 				owner: 'react-router',
 				cleanupBeforeHandoff: cleanupSpy,
 			});
-			getEcoNavigationRuntime(window).claimOwnership('react-router');
+			getEcoNavigationRuntime().claimOwnership('react-router');
 
 			try {
 				const handoffDocument = new DOMParser().parseFromString(
@@ -66,7 +66,7 @@ describe('EcoRouter', () => {
 					'text/html',
 				);
 
-				await getEcoNavigationRuntime(window).requestHandoff({
+				await getEcoNavigationRuntime().requestHandoff({
 					href: '/outside-react',
 					finalHref: '/outside-react',
 					direction: 'forward',
@@ -79,7 +79,7 @@ describe('EcoRouter', () => {
 				expect(cleanupSpy).toHaveBeenCalledTimes(1);
 				expect(reloadDocument).not.toHaveBeenCalled();
 				expect(document.body.innerHTML).toContain('Outside React');
-				expect(getEcoNavigationRuntime(window).getOwnerState().owner).toBe('browser-router');
+				expect(getEcoNavigationRuntime().getOwnerState().owner).toBe('browser-router');
 			} finally {
 				if (originalDocumentOwner) {
 					document.documentElement.setAttribute(ECO_DOCUMENT_OWNER_ATTRIBUTE, originalDocumentOwner);

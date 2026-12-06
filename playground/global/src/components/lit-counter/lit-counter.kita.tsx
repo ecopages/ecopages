@@ -11,7 +11,7 @@ export const LitCounter = eco.component<LitCounterProps>({
 			},
 			{
 				lazy: { 'on:idle': true },
-				content: 'console.log("Idle script loaded")',
+				src: './idle-log.script.ts',
 			},
 		],
 	},

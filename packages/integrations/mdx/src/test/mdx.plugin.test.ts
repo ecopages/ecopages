@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { compile } from '@mdx-js/mdx';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { requireAppRuntime } from '@ecopages/core/integration';
-import type { EcoBuildOnLoadArgs, EcoBuildOnLoadResult, EcoBuildPluginBuilder } from '@ecopages/core/integration';
+import type { EcoBuildOnLoadArgs, EcoBuildOnLoadResult, EcoBuildPluginBuilder } from '@ecopages/core/integration/build';
 import { mdxPlugin } from '../mdx.plugin.ts';
 import type { StandaloneMdxCompilerOptions } from '../mdx.types.ts';
 
@@ -92,6 +92,22 @@ describe('MDXPlugin', () => {
 		});
 
 		expect(plugin.plugins(Config).map((contributed) => contributed.name)).toEqual(['mdx-loader']);
+	});
+
+	it('declares the JSX runtimes of its jsxImportSource as vendor entries, resolved from the app', () => {
+		const plugin = mdxPlugin({ compilerOptions: { jsxImportSource: '@kitajs/html' } });
+		const registerDevTransformContributor = vi.fn();
+		plugin.hmr({
+			appConfig: Config,
+			runtime: { build: { hmr: { registerDevTransformContributor } } },
+		} as unknown as Parameters<typeof plugin.hmr>[0]);
+
+		const [contributor] = registerDevTransformContributor.mock.calls[0] ?? [];
+
+		expect(contributor.getVendorEntries()).toEqual({
+			resolveFrom: Config.rootDir,
+			specifiers: ['@kitajs/html/jsx-runtime', '@kitajs/html/jsx-dev-runtime'],
+		});
 	});
 
 	it('forwards configured compiler options to its loader', async () => {

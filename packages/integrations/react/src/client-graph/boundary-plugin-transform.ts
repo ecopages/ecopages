@@ -1,5 +1,5 @@
 import { path } from '@ecopages/file-system/path';
-import type { EcoBuildOnLoadResult } from '@ecopages/core/integration';
+import type { EcoBuildOnLoadResult } from '@ecopages/core/integration/build';
 import { recordModuleTransformProfile } from '@ecopages/core/build';
 import { transformModuleImports } from './ast-transform.ts';
 import type { ClientGraphModuleKind } from './module-classification.ts';
@@ -11,7 +11,6 @@ export type TransformClientGraphModuleOptions = {
 	/** The module after read-file inlining, with its parse when the caller has one. */
 	module: PlannedModule;
 	category: ClientGraphModuleKind;
-	globallyDeclaredSources: Map<string, Set<string> | '*'>;
 	requestedExports: RequestedExportRules | undefined;
 };
 
@@ -31,7 +30,6 @@ export function transformClientGraphModule(
 	const { transformed, modified } = transformModuleImports(
 		module.source,
 		options.filePath,
-		options.globallyDeclaredSources,
 		options.requestedExports,
 		module.program,
 	);

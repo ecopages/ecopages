@@ -51,23 +51,6 @@ export function walkConfigForest(
 }
 
 /**
- * Collects values from a config tree while preserving the shared traversal and
- * cycle protection behavior used across the React integration.
- */
-export function collectFromConfigTree<T>(
-	config: EcoComponentConfig | undefined,
-	collector: (config: EcoComponentConfig) => T[],
-): T[] {
-	const values: T[] = [];
-
-	walkConfigTree(config, (node) => {
-		values.push(...collector(node));
-	});
-
-	return values;
-}
-
-/**
  * Collects values from multiple config roots with one shared visited set.
  */
 export function collectFromConfigForest<T>(
@@ -81,26 +64,6 @@ export function collectFromConfigForest<T>(
 	});
 
 	return values;
-}
-
-/**
- * Returns true when any node in the config tree matches the predicate.
- */
-export function someInConfigTree(
-	config: EcoComponentConfig | undefined,
-	predicate: (config: EcoComponentConfig) => boolean,
-): boolean {
-	let matched = false;
-
-	walkConfigTree(config, (node) => {
-		if (matched) {
-			return;
-		}
-
-		matched = predicate(node);
-	});
-
-	return matched;
 }
 
 /**

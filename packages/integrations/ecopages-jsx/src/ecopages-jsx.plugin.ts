@@ -1,52 +1,29 @@
-import {
-	IntegrationPlugin,
-	type IntegrationRendererBase,
-	type IntegrationRuntimeContext,
-	type EcoBuildPlugin,
-	type IntegrationPluginConfig,
-	type ServerDomInstaller,
-	type SsrScriptPreload,
-} from '@ecopages/core/integration';
-import { type AssetDefinition, AssetFactory } from '@ecopages/core/integration';
-import { getStylesheetKinds, requireAppRuntime } from '@ecopages/core/integration';
+import { requireAppRuntime, type IntegrationRuntimeContext } from '@ecopages/core/integration';
+import { getStylesheetKinds } from '@ecopages/core/integration';
+import { IntegrationPlugin, type EcoBuildPlugin } from '@ecopages/core/integration/build';
 import type { JsxRenderable } from '@ecopages/jsx';
-import { ECOPAGES_JSX_PLUGIN_NAME } from './ecopages-jsx.constants.ts';
-import { RADIANT_INSTALL_HYDRATOR_FILEPATH } from './resolve-radiant-install-hydrator.ts';
 import {
 	appendMdxExtensions,
 	createMdxLoaderPlugin,
 	resolveMdxCompilerOptions,
 	type ResolvedMdxCompileOptions,
-} from './ecopages-jsx-mdx.ts';
-import {
-	createEcopagesJsxRenderer,
-	createEcopagesJsxRendererHookFactory,
-	EcopagesJsxRenderer,
-} from './ecopages-jsx-renderer.ts';
+} from './ecopages-jsx-mdx-loader.ts';
+import { ejsxHmrOwnershipRecorder } from './ecopages-jsx-hmr-ownership.ts';
 import { EcopagesJsxHmrStrategy } from './ecopages-jsx-hmr-strategy.ts';
 import { EcopagesJsxDevTransformContributor } from './dev-transform/ecopages-jsx-dev-transform-contributor.ts';
-import { assignPageOwnedContentScriptGroupedBundles } from './page-owned-content-script-grouping.ts';
 import { invalidateRadiantRegisteredScriptSsrRegistration } from './radiant-registered-script-ssr-invalidation.ts';
-import { installRadiantServerDom } from './ecopages-jsx-radiant-light-dom.ts';
 import type { EcopagesJsxPluginOptions } from './ecopages-jsx.types.ts';
+import { createServeIntegration, type EcopagesJsxServeOptions } from './serve.ts';
 
 export type {
 	EcopagesJsxMdxOptions,
 	EcopagesJsxPluginOptions,
 	EcopagesJsxRendererConfig,
 } from './ecopages-jsx.types.ts';
-
-const RADIANT_HYDRATOR_SCRIPT_ID = 'ecopages-jsx-radiant-hydrator';
-
-type ResolvedJsxPluginConfig = Omit<IntegrationPluginConfig, 'name' | 'extensions' | 'jsxImportSource'> & {
-	extensions: string[];
-	includeRadiant: boolean;
-	mdxExtensions: string[];
-	mdxCompilerOptions?: ResolvedMdxCompileOptions;
-};
+export type { EcopagesJsxServeOptions } from './serve.ts';
 
 /**
- * Resolves user-facing plugin options into a fully-defaulted internal config.
+ * Resolves user-facing plugin options into the serve half's JSON options and the MDX compiler options.
  *
  * Defaults:
  * - `extensions`: `['.tsx']`
@@ -54,37 +31,45 @@ type ResolvedJsxPluginConfig = Omit<IntegrationPluginConfig, 'name' | 'extension
  * - MDX is disabled when `mdx` is omitted
  * - `mdx.extensions`: `['.mdx']`
  */
-const resolvePluginOptions = (options?: EcopagesJsxPluginOptions): ResolvedJsxPluginConfig => {
-	const { extensions: userExtensions, radiant, mdx, ...baseConfig } = options ?? {};
+const resolvePluginOptions = (
+	options: EcopagesJsxPluginOptions = {},
+): { serve: EcopagesJsxServeOptions; mdxCompilerOptions?: ResolvedMdxCompileOptions } => {
+	const { extensions: userExtensions, radiant, mdx, integrationDependencies } = options;
 
 	const extensions = [...(userExtensions ?? ['.tsx'])];
 	const mdxExtensions = mdx?.extensions ?? ['.mdx'];
-	const mdxEnabled = mdx !== undefined;
 
-	if (mdxEnabled) {
+	if (mdx !== undefined) {
 		appendMdxExtensions(extensions, mdxExtensions);
 	}
 
 	return {
-		...baseConfig,
-		extensions,
-		includeRadiant: radiant ?? true,
-		mdxExtensions,
-		mdxCompilerOptions: mdxEnabled && mdx ? resolveMdxCompilerOptions(mdx) : undefined,
+		serve: { extensions, mdxExtensions, radiant: radiant ?? true, integrationDependencies },
+		mdxCompilerOptions: mdx === undefined ? undefined : resolveMdxCompilerOptions(mdx),
 	};
 };
 
-/** JSX integration plugin for Ecopages, supporting `.tsx` templates and optional Radiant web components. */
+/**
+ * The build half of the Ecopages JSX Integration, around the serve half of `@ecopages/ecopages-jsx/serve`: the MDX
+ * loader, the HMR strategy and the dev transform contributor. It hands the serve half's renderer the recorder of HMR
+ * ownership.
+ */
 export class EcopagesJsxPlugin extends IntegrationPlugin<JsxRenderable> {
-	renderer = EcopagesJsxRenderer;
-	override readonly bundlesPageDependencies = true;
-	override readonly serverDom: ServerDomInstaller | undefined;
-	/** Radiant SSR preloads the `ssr: true` scripts of Ecopages JSX Components; without Radiant there is no preloader. */
-	override readonly ssrScriptPreload: SsrScriptPreload | undefined;
+	private readonly includeRadiant: boolean;
+	private readonly mdxCompilerOptions?: ResolvedMdxCompileOptions;
+	private readonly mdxExtensions: string[];
 
-	private includeRadiant: boolean;
-	private mdxCompilerOptions?: ResolvedMdxCompileOptions;
-	private mdxExtensions: string[];
+	constructor(options?: EcopagesJsxPluginOptions) {
+		const { serve, mdxCompilerOptions } = resolvePluginOptions(options);
+		super({
+			serve: { module: '@ecopages/ecopages-jsx/serve', options: serve },
+			serveIntegration: createServeIntegration(serve, { hmrOwnership: ejsxHmrOwnershipRecorder }),
+			jsxImportSource: '@ecopages/jsx',
+		});
+		this.includeRadiant = serve.radiant ?? true;
+		this.mdxExtensions = serve.mdxExtensions ?? ['.mdx'];
+		this.mdxCompilerOptions = mdxCompilerOptions;
+	}
 
 	/**
 	 * Returns the build plugins required by the JSX integration.
@@ -109,76 +94,12 @@ export class EcopagesJsxPlugin extends IntegrationPlugin<JsxRenderable> {
 		];
 	}
 
-	/** Creates the renderer instance with the resolved JSX integration runtime options. */
-	override createRenderer(base: IntegrationRendererBase): EcopagesJsxRenderer {
-		const jsxConfig = {
-			mdxExtensions: this.mdxExtensions,
-			radiantSsrEnabled: this.includeRadiant,
-		};
-		const customRendererOptions = { ...base, jsxConfig };
-		const renderer =
-			this.renderer === EcopagesJsxRenderer
-				? new (createEcopagesJsxRenderer(jsxConfig))(base)
-				: new this.renderer({
-						...customRendererOptions,
-						hooks: createEcopagesJsxRendererHookFactory(jsxConfig),
-					});
-
-		renderer.name ||= this.name;
-		return renderer;
-	}
-
-	constructor(options?: EcopagesJsxPluginOptions) {
-		const config = resolvePluginOptions(options);
-		const { extensions, includeRadiant, mdxExtensions, mdxCompilerOptions, ...baseConfig } = config;
-
-		super({
-			name: ECOPAGES_JSX_PLUGIN_NAME,
-			extensions,
-			jsxImportSource: '@ecopages/jsx',
-			...baseConfig,
-		});
-
-		this.includeRadiant = includeRadiant;
-		this.ssrScriptPreload = includeRadiant ? 'own' : undefined;
-		this.mdxExtensions = mdxExtensions;
-		this.mdxCompilerOptions = mdxCompilerOptions;
-		this.serverDom = includeRadiant
-			? {
-					kind: 'complete' as const,
-					install: installRadiantServerDom,
-				}
-			: undefined;
-
-		if (this.includeRadiant) {
-			this.integrationDependencies.unshift(...this.getDependencies());
-		}
-	}
-
-	private getDependencies(): AssetDefinition[] {
-		return [
-			AssetFactory.createNodeModuleScript({
-				position: 'head',
-				importPath: RADIANT_INSTALL_HYDRATOR_FILEPATH,
-				bundle: true,
-				attributes: {
-					type: 'module',
-					'data-eco-script-id': RADIANT_HYDRATOR_SCRIPT_ID,
-				},
-			}),
-		];
-	}
-
-	/** Assigns grouped-build metadata for page-owned JSX content scripts. */
-	override prepareAssetDependencies(dependencies: AssetDefinition[]): AssetDefinition[] {
-		return assignPageOwnedContentScriptGroupedBundles(dependencies);
-	}
-
 	/** Registers JSX HMR strategy, dev-transform plugins, and Radiant SSR invalidation hooks. */
 	override hmr(context: IntegrationRuntimeContext): void {
 		super.hmr(context);
-		const manager = context.runtime.hmr;
-		if (!manager) return;
+		const build = context.runtime.build;
+		const manager = build?.hmr;
+		if (!build || !manager) return;
 		const preloadScopes = context.runtime.customElementSsrPreloadScopes;
 
 		const hmrContext = manager.getDefaultContext();
@@ -197,7 +118,7 @@ export class EcopagesJsxPlugin extends IntegrationPlugin<JsxRenderable> {
 			new EcopagesJsxDevTransformContributor({
 				strategy,
 				getMdxLoaderPlugin: () =>
-					context.runtime.buildManifest.server.find((plugin) => plugin.name === 'ecopages-jsx-mdx-loader'),
+					build.buildManifest.server.find((plugin) => plugin.name === 'ecopages-jsx-mdx-loader'),
 			}),
 		);
 
@@ -206,8 +127,13 @@ export class EcopagesJsxPlugin extends IntegrationPlugin<JsxRenderable> {
 		}
 
 		if (preloadScopes) {
+			const { sourceKeys } = context.runtime;
 			manager.onScriptEntrypointChanged?.((scriptPath) =>
-				invalidateRadiantRegisteredScriptSsrRegistration(preloadScopes, scriptPath),
+				invalidateRadiantRegisteredScriptSsrRegistration(
+					preloadScopes,
+					scriptPath,
+					sourceKeys.find(scriptPath),
+				),
 			);
 		}
 	}

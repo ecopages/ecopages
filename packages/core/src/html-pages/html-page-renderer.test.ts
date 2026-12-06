@@ -1,17 +1,27 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import { AssetProcessingService } from '../assets/asset-processing-service/asset-processing.service.ts';
 import type { AssetDefinition } from '../assets/asset-processing-service/assets.types.ts';
+import type { AssetResolver } from '../assets/asset-processing-service/asset-resolver.ts';
+import type { IHmrManager } from '../types/contracts.ts';
 import { appLogger } from '../global/app-logger.ts';
 import { HttpError } from '../errors/http-error.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { EcoComponent, HtmlTemplateProps, IntegrationRendererRenderOptions } from '../types/contracts.ts';
-import { getBuiltInHtmlShell, getCompiledHtmlTemplate, loadHtmlPageModule } from './html-page-module.ts';
+import {
+	getBuiltInHtmlShell,
+	getCompiledHtmlTemplate,
+	reviveHtmlPageModule,
+	serializeHtmlPageModule,
+} from './html-page-module.ts';
+import { loadHtmlPageModule } from './html-page-build.ts';
 import { HtmlPageRenderer } from './html-page-renderer.ts';
 import { findHtmlFilesLoading } from './html-page-module-scripts.ts';
+import { restorePrebuiltHtmlPageModuleScriptUrls } from './html-page-module-script-state.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../utils/app-runtime.ts';
 
 vi.mock('./html-page-module-scripts.ts', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('./html-page-module-scripts.ts')>();
@@ -34,16 +44,23 @@ describe('HtmlPageRenderer', () => {
 			processed.push(...definitions);
 			return definitions.map((definition) => ({
 				kind: definition.kind,
-				srcUrl: 'filepath' in definition ? `/assets/${path.basename(definition.filepath)}` : undefined,
+				srcUrl:
+					definition.source === 'file' && definition.filepath
+						? `/assets/${path.basename(definition.filepath)}`
+						: undefined,
 				content: 'content' in definition ? definition.content : undefined,
 			}));
 		}),
-	} as unknown as AssetProcessingService;
+	} as unknown as AssetResolver;
+
+	const enableHmr = () => {
+		requireBuildRuntime(appConfig).hmr = { isEnabled: () => true } as unknown as IHmrManager;
+	};
 
 	const createRenderer = () =>
 		new HtmlPageRenderer({
 			appConfig,
-			assetProcessingService: assetService,
+			assetResolver: assetService,
 			resolvedIntegrationDependencies: [],
 		});
 
@@ -154,6 +171,24 @@ describe('HtmlPageRenderer', () => {
 		expect(html).not.toContain('<title>Injected</title>');
 		expect(html.match(/<title>/g)).toHaveLength(1);
 		expect(html).toContain('<meta property="og:title" content="About">');
+	});
+
+	it('stamps one authoritative browser build identity after reconciling an HTML Page head', async () => {
+		const file = write(
+			'src/pages/about.html',
+			'<head><meta content="stale" name="eco-browser-build"><title>About</title></head><main>About</main>',
+		);
+		const ledger = requireAppRuntime(appConfig).processedAssets;
+		const build = { entries: [], browserOutputs: [], browserBuildId: 'published-build' };
+		ledger.restore(build);
+
+		const result = await createRenderer().execute({ file });
+		const html = String(result.body);
+
+		expect(html).toContain('<title>About</title>');
+		expect(html.match(/<meta[^>]*name="eco-browser-build"[^>]*>/g)).toEqual([
+			'<meta name="eco-browser-build" content="published-build">',
+		]);
 	});
 
 	it('wraps the Page in <body> when a JSX shell leaves <body> to its layouts', async () => {
@@ -284,14 +319,8 @@ describe('HtmlPageRenderer', () => {
 				'src/pages/about.html',
 				'<head><link rel="preload" as="script" href="./counter.ts"><link rel="modulepreload" href="./about.css"><link rel="stylesheet" href="./about.css"></head><script type="module" src="./counter.ts"></script>',
 			);
-			const renderer = new HtmlPageRenderer({
-				appConfig,
-				assetProcessingService: {
-					processDependencies: assetService.processDependencies,
-					getHmrManager: () => ({ isEnabled: () => true }),
-				} as unknown as AssetProcessingService,
-				resolvedIntegrationDependencies: [],
-			});
+			enableHmr();
+			const renderer = createRenderer();
 			let html = '';
 
 			const warnings = await devWarnings(async () => {
@@ -389,6 +418,37 @@ describe('HtmlPageRenderer', () => {
 		expect(warnings[1]).toBe(warnings[0]);
 	});
 
+	it('keys the origin of an inline <style> when it loads the Page, not on each render', async () => {
+		const file = write('src/pages/about.html', '<style>main { color: red; }</style><main>About</main>');
+		const renderer = new HtmlPageRenderer({
+			appConfig,
+			assetResolver: AssetProcessingService.createWithDefaultProcessors(appConfig),
+			resolvedIntegrationDependencies: [],
+		});
+		const Page = loadHtmlPageModule(appConfig, file).default as IntegrationRendererRenderOptions['Page'];
+		const keyPath = vi.spyOn(requireAppRuntime(appConfig).sourceKeys, 'key');
+		const render = async () =>
+			String(
+				await renderer.render({
+					params: {},
+					query: {},
+					props: {},
+					file,
+					metadata: { title: 'Site', description: 'Site' },
+					Page,
+					resolvedDependencies: [],
+					HtmlTemplate: builtInShell(),
+				}),
+			);
+
+		const first = await render();
+		const second = await render();
+
+		expect(keyPath.mock.calls.filter(([filePath]) => filePath === `${file}.css`)).toEqual([]);
+		expect(first).toMatch(/<style>main\s*\{\s*color:\s*red;?\s*\}\s*<\/style>/);
+		expect(second).toBe(first);
+	});
+
 	describe('module scripts, built for real', () => {
 		let renderer: HtmlPageRenderer;
 		const X_BTN_DEFINE = /customElements\.define\(["']x-btn/;
@@ -424,7 +484,7 @@ describe('HtmlPageRenderer', () => {
 			appConfig = await finalizeEcoPagesConfig({ rootDir });
 			renderer = new HtmlPageRenderer({
 				appConfig,
-				assetProcessingService: AssetProcessingService.createWithDefaultProcessors(appConfig),
+				assetResolver: AssetProcessingService.createWithDefaultProcessors(appConfig),
 				resolvedIntegrationDependencies: [],
 			});
 		};
@@ -723,19 +783,12 @@ describe('HtmlPageRenderer', () => {
 	});
 
 	describe('module scripts with HMR', () => {
-		const renderWithHmr = (file: string) =>
-			renderPage(
-				new HtmlPageRenderer({
-					appConfig,
-					assetProcessingService: {
-						processDependencies: assetService.processDependencies,
-						getHmrManager: () => ({ isEnabled: () => true }),
-					} as unknown as AssetProcessingService,
-					resolvedIntegrationDependencies: [],
-				}),
-				file,
-				getBuiltInHtmlShell() as EcoComponent<HtmlTemplateProps>,
-			).then(String);
+		const renderWithHmr = (file: string) => {
+			enableHmr();
+			return renderPage(createRenderer(), file, getBuiltInHtmlShell() as EcoComponent<HtmlTemplateProps>).then(
+				String,
+			);
+		};
 		const page = (script: string) =>
 			write('src/pages/index.html', `<main>Home</main><script type="module" src="./${script}"></script>`);
 
@@ -845,6 +898,53 @@ describe('HtmlPageRenderer', () => {
 				'"./other.ts" imports unresolved-ui/style.css, which a module script cannot add to the Page. A <link> cannot point outside src',
 			);
 		});
+	});
+
+	it('renders a built HTML Page at a sealed start by the keys it compiled, with no source deployed', async () => {
+		write('src/pages/site.css', 'main { color: red; }');
+		write('src/pages/counter.ts', 'console.log(1);');
+		const file = write(
+			'src/pages/index.html',
+			'<head><link rel="stylesheet" href="./site.css"></head><main>Home</main><script type="module" src="./counter.ts"></script>',
+		);
+		const built = serializeHtmlPageModule(loadHtmlPageModule(appConfig, file), rootDir);
+		rmSync(at('src'), { recursive: true });
+		vi.stubEnv('NODE_ENV', 'production');
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+		appConfig = await finalizeEcoPagesConfig({ rootDir });
+		restorePrebuiltHtmlPageModuleScriptUrls(appConfig, new Map([['src/pages/counter.ts', '/assets/counter.js']]));
+		requireAppRuntime(appConfig).processedAssets.seal();
+		const sealedService = {
+			processDependencies: vi.fn(async (definitions: AssetDefinition[]) =>
+				definitions.map((definition) => ({
+					kind: definition.kind,
+					srcUrl: definition.source === 'file' ? `/assets/${definition.sourceKey}` : undefined,
+				})),
+			),
+		} as unknown as AssetResolver;
+		const renderer = new HtmlPageRenderer({
+			appConfig,
+			assetResolver: sealedService,
+			resolvedIntegrationDependencies: [],
+		});
+
+		const html = String(
+			await renderer.render({
+				params: {},
+				query: {},
+				props: {},
+				file,
+				metadata: { title: 'Site', description: 'Site' },
+				Page: reviveHtmlPageModule(built, rootDir).default as IntegrationRendererRenderOptions['Page'],
+				resolvedDependencies: [],
+				HtmlTemplate: getBuiltInHtmlShell() as EcoComponent<HtmlTemplateProps>,
+			}),
+		);
+
+		expect(html).toContain('href="/assets/src/pages/site.css"');
+		expect(html).toContain('src="/assets/counter.js"');
 	});
 
 	it('names the HTML file and the reference when a local asset does not exist', async () => {

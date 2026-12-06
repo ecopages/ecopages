@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import type { EcoComponent, EcoFunctionComponent, EcoPageFile, HtmlTemplateProps, PageProps } from '@ecopages/core';
-import { AssetProcessingService } from '@ecopages/core/integration';
+import { AssetProcessingService } from '@ecopages/core/integration/build';
 import type { AppRuntime } from '@ecopages/core/integration';
 import type { IntegrationRuntimeContext } from '@ecopages/core/integration';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
@@ -11,7 +11,7 @@ import { createEcopagesJsxRenderer } from '../ecopages-jsx-renderer.ts';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { jsx } from '@ecopages/jsx/jsx-runtime';
 import { test, vi } from 'vitest';
-import { getEjsxHmrOwnership } from '../ecopages-jsx-hmr-ownership.ts';
+import { ejsxHmrOwnershipRecorder, getEjsxHmrOwnership } from '../ecopages-jsx-hmr-ownership.ts';
 import { EcopagesJsxPlugin } from '../ecopages-jsx.plugin.ts';
 
 const radiantEntryUrl = import.meta.resolve('@ecopages/radiant');
@@ -29,8 +29,6 @@ function createTestAssetProcessingService(appConfig: FinalizedAppConfig): AssetP
 	return service;
 }
 
-const TestEcopagesJsxRenderer = createEcopagesJsxRenderer();
-
 class TestRadiantEcopagesJsxRenderer extends createEcopagesJsxRenderer({ radiantSsrEnabled: true }) {
 	protected override async getHtmlTemplate(): Promise<EcoComponent<HtmlTemplateProps>> {
 		return (({ children }) =>
@@ -46,15 +44,11 @@ function createScopedModuleUrl(moduleUrl: string, token: string): string {
 
 async function createAppConfig(rootDir: string): Promise<FinalizedAppConfig> {
 	const appModuleLoader = {
-		async importModule<T = unknown>(options: { filePath: string }): Promise<T> {
-			const moduleUrl = path.toFileUrl(options.filePath).href;
-			return (await import(moduleUrl)) as T;
+		async importModule<T = unknown>(filePath: string): Promise<T> {
+			return (await import(path.toFileUrl(filePath).href)) as T;
 		},
-		invalidateDevelopmentGraph(): void {
-			return;
-		},
-		getDevelopmentGeneration(): number {
-			return 0;
+		async importSourceModule<T = unknown>(sourceKey: string): Promise<T> {
+			return (await import(path.toFileUrl(path.join(rootDir, sourceKey)).href)) as T;
 		},
 	} satisfies AppRuntime['moduleLoader'];
 
@@ -137,7 +131,7 @@ async function writeRadiantFixture(options: {
 			'export default function Page() {',
 			'\treturn renderCounterSetupState();',
 			'}',
-			"Page.config = { identity: { id: 'page', file: 'page.mjs', integration: 'ecopages-jsx' } };",
+			"Page.config = { identity: { id: 'page', file: 'page.mjs', integration: 'ecopages-jsx', defaultPage: true } };",
 		].join('\n'),
 	);
 }
@@ -159,7 +153,7 @@ test('EcopagesJsxRenderer installs the Radiant light-dom environment before reso
 		const appConfig = await createAppConfig(tempDir);
 		const renderer = new TestRadiantEcopagesJsxRenderer({
 			appConfig,
-			assetProcessingService: createTestAssetProcessingService(appConfig),
+			assetResolver: createTestAssetProcessingService(appConfig),
 			resolvedIntegrationDependencies: [],
 		});
 
@@ -201,12 +195,12 @@ test('EcopagesJsxRenderer keeps MDX extension matching instance-owned', async ()
 	const appConfigB = await createAppConfig(tmpdir());
 	const rendererA = new DocsRenderer({
 		appConfig: appConfigA,
-		assetProcessingService: createTestAssetProcessingService(appConfigA),
+		assetResolver: createTestAssetProcessingService(appConfigA),
 		resolvedIntegrationDependencies: [],
 	});
 	const rendererB = new GuideRenderer({
 		appConfig: appConfigB,
-		assetProcessingService: createTestAssetProcessingService(appConfigB),
+		assetResolver: createTestAssetProcessingService(appConfigB),
 		resolvedIntegrationDependencies: [],
 	});
 	const page = (() => '') as EcoComponent;
@@ -222,35 +216,41 @@ test('EcopagesJsxRenderer keeps MDX extension matching instance-owned', async ()
 });
 
 test('EcopagesJsxRenderer records declared content dependencies for HMR ownership', async () => {
-	const appConfig = await createAppConfig(tmpdir());
-	const renderer = new TestEcopagesJsxRenderer({
+	const rootDir = path.fromNative(tmpdir());
+	const appConfig = await createAppConfig(rootDir);
+	const OwnershipRecordingRenderer = createEcopagesJsxRenderer({ hmrOwnership: ejsxHmrOwnershipRecorder });
+	const renderer = new OwnershipRecordingRenderer({
 		appConfig,
-		assetProcessingService: createTestAssetProcessingService(appConfig),
+		assetResolver: createTestAssetProcessingService(appConfig),
 		resolvedIntegrationDependencies: [],
 	});
 	const demo = (() => '<demo></demo>') as EcoComponent;
 	demo.config = {
-		identity: { id: 'demo', file: '/app/components/demo.tsx', integration: 'ecopages-jsx' },
+		identity: { id: 'demo', file: path.join(rootDir, 'components/demo.tsx'), integration: 'ecopages-jsx' },
 	};
 	const content = (() => '<article>Content</article>') as EcoComponent;
 	content.config = {
-		identity: { id: 'intro', file: '/app/content/docs/intro.mdx', integration: 'ecopages-jsx' },
+		identity: { id: 'intro', file: path.join(rootDir, 'content/docs/intro.mdx'), integration: 'ecopages-jsx' },
 		dependencies: { components: [demo] },
 	};
 	const page = (() => '<main>Page</main>') as EcoFunctionComponent<PageProps, JsxRenderable>;
 	page.config = {
-		identity: { id: 'page', file: '/app/pages/docs/[...slug]/index.tsx', integration: 'ecopages-jsx' },
+		identity: {
+			id: 'page',
+			file: path.join(rootDir, 'pages/docs/[...slug]/index.tsx'),
+			integration: 'ecopages-jsx',
+		},
 	};
 	const htmlTemplate = (({ children }: { children?: unknown }) => children) as EcoFunctionComponent<
 		HtmlTemplateProps,
 		JsxRenderable
 	>;
 	htmlTemplate.config = {
-		identity: { id: 'html', file: '/app/html.tsx', integration: 'ecopages-jsx' },
+		identity: { id: 'html', file: path.join(rootDir, 'html.tsx'), integration: 'ecopages-jsx' },
 	};
 
 	await renderer.render({
-		file: '/app/pages/docs/[...slug]/index.tsx',
+		file: path.join(rootDir, 'pages/docs/[...slug]/index.tsx'),
 		Page: page,
 		HtmlTemplate: htmlTemplate,
 		metadata: { title: '', description: '' },
@@ -259,6 +259,6 @@ test('EcopagesJsxRenderer records declared content dependencies for HMR ownershi
 	});
 
 	const { fileOwners } = getEjsxHmrOwnership();
-	assert.equal(fileOwners.has(path.resolve('/app/content/docs/intro.mdx')), true);
-	assert.equal(fileOwners.has(path.resolve('/app/components/demo.tsx')), true);
+	assert.equal(fileOwners.has(path.join(rootDir, 'content/docs/intro.mdx')), true);
+	assert.equal(fileOwners.has(path.join(rootDir, 'components/demo.tsx')), true);
 });

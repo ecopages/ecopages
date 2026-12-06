@@ -43,7 +43,11 @@ async function startCacheApp() {
 
 	async function revalidate(body: RevalidateBody): Promise<InvalidationResult> {
 		const response = await app.fetch(
-			new Request(`${ORIGIN}/api/revalidate`, { method: 'POST', body: JSON.stringify(body) }),
+			new Request(`${ORIGIN}/api/revalidate`, {
+				method: 'POST',
+				headers: { Origin: ORIGIN },
+				body: JSON.stringify(body),
+			}),
 		);
 		return (await response.json()) as InvalidationResult;
 	}

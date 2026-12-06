@@ -16,7 +16,7 @@ export type PlannedModule = {
 	program: ParseResult['program'] | undefined;
 	/** Whether read-file inlining rewrote `source`. */
 	inlined: boolean;
-	/** Files inlined into `source`, which the module's build declares as watch files. */
+	/** The file each read-file placeholder in `source` stands for, by index (`inlineReadFileSyncCalls`). */
 	inlinedFiles: string[];
 };
 

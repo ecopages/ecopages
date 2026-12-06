@@ -1,5 +1,9 @@
 import { eco } from '@ecopages/core';
 import type { ReactNode } from 'react';
+import { Clicker } from '@/components/clicker';
+import { EcoClicker } from '@/components/eco-clicker';
+import { LabeledClicker } from '@/components/labeled-clicker';
+import { LitWrapper } from '@/components/lit-wrapper';
 import { LitCounter } from '@/components/lit-counter.lit';
 
 export default eco.page<{ count: number }, ReactNode>({
@@ -18,6 +22,10 @@ export default eco.page<{ count: number }, ReactNode>({
 				<LitCounter count={count} />
 			</div>
 			<p data-testid="static-count">{count}</p>
+			<Clicker />
+			<LabeledClicker />
+			<EcoClicker />
+			<LitWrapper />
 		</main>
 	),
 });

@@ -29,6 +29,7 @@ describe('LitStaticRenderSession', () => {
 			configModulePath: '/app/eco.config.ts',
 			runtimeOrigin: 'http://127.0.0.1:3000',
 			directories: { distDir: '/app/dist', workDir: '/app/.eco' },
+			sourceKeyPackages: {},
 		});
 
 		expect(workerStart).toHaveBeenCalledTimes(1);
@@ -66,11 +67,13 @@ describe('LitStaticRenderSession', () => {
 			configModulePath: '/app/eco.config.ts',
 			runtimeOrigin: 'http://127.0.0.1:3000',
 			directories: { distDir: '/app/dist', workDir: '/app/.eco' },
+			sourceKeyPackages: {},
 		});
 		await session.ensureWorker({
 			configModulePath: '/app/eco.config.ts',
 			runtimeOrigin: 'http://127.0.0.1:3000',
 			directories: { distDir: '/app/dist', workDir: '/app/.eco' },
+			sourceKeyPackages: {},
 		});
 
 		expect(createClient).toHaveBeenCalledTimes(1);
@@ -80,6 +83,7 @@ describe('LitStaticRenderSession', () => {
 			configModulePath: '/app/eco.config.ts',
 			runtimeOrigin: 'http://127.0.0.1:4000',
 			directories: { distDir: '/app/dist', workDir: '/app/.eco' },
+			sourceKeyPackages: {},
 		});
 
 		expect(workerDispose).toHaveBeenCalledTimes(1);
@@ -89,6 +93,7 @@ describe('LitStaticRenderSession', () => {
 			configModulePath: '/app/eco.config.ts',
 			runtimeOrigin: 'http://127.0.0.1:4000',
 			directories: { distDir: '/app/dist', workDir: '/app/.eco' },
+			sourceKeyPackages: {},
 		});
 
 		await session.dispose();
@@ -105,6 +110,7 @@ describe('LitStaticRenderSession', () => {
 			configModulePath: '/app/eco.config.ts',
 			runtimeOrigin: 'http://127.0.0.1:3000',
 			directories: { distDir: '/app/dist', workDir: '/app/.eco' },
+			sourceKeyPackages: {},
 		});
 
 		await session.renderPageInWorker({
@@ -122,8 +128,7 @@ describe('LitStaticRenderSession', () => {
 		await session.dispose();
 	});
 
-	it('restarts once after source invalidation and serializes concurrent renders', async () => {
-		let version = 0;
+	it('serializes concurrent renders through one worker', async () => {
 		const dispose = vi.fn(async () => {});
 		const renderPage = vi.fn(async () => ({
 			html: '<main />',
@@ -132,21 +137,20 @@ describe('LitStaticRenderSession', () => {
 		const createClient = vi.fn(() => ({ start: async () => {}, dispose, renderPage }));
 		const session = new LitStaticRenderSession({
 			createWorkerClient: createClient,
-			getInvalidationVersion: () => version,
 		});
 		await session.ensureWorker({
 			configModulePath: '/app/eco.config.ts',
 			runtimeOrigin: 'http://localhost',
 			directories: { distDir: '/app/dist', workDir: '/app/.eco' },
+			sourceKeyPackages: {},
 		});
 		await session.renderPageInWorker({ filePath: '/app/page.lit.tsx', params: {} });
-		version += 1;
 		await Promise.all([
 			session.renderPageInWorker({ filePath: '/app/page.lit.tsx', params: {} }),
 			session.renderPageInWorker({ filePath: '/app/other.lit.tsx', params: {} }),
 		]);
-		expect(dispose).toHaveBeenCalledTimes(1);
-		expect(createClient).toHaveBeenCalledTimes(2);
+		expect(dispose).not.toHaveBeenCalled();
+		expect(createClient).toHaveBeenCalledTimes(1);
 		expect(renderPage).toHaveBeenCalledTimes(3);
 		await session.dispose();
 	});

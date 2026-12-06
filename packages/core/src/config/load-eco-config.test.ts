@@ -6,8 +6,7 @@ import { defineConfig } from './define-config.ts';
 import { finalizeEcoPagesConfig } from './assembly/finalize-config.ts';
 import { loadEcoPagesConfig, loadEcoPagesUserConfig } from './load-eco-config.ts';
 import { setupAppRuntimePlugins } from '../build/app-build-manifest-runtime.ts';
-import { resolveEcoConfigPath, ECOPAGES_CONFIG_FILE_ENV, resolveUserConfigRootDir } from './resolve-eco-config-path.ts';
-import { runWithProductionServerBundleDir } from '../utils/server-bundle-context.ts';
+import { ECOPAGES_CONFIG_FILE_ENV, resolveEcoConfigPath, resolveUserConfigRootDir } from './resolve-eco-config-path.ts';
 
 describe('defineConfig', () => {
 	it('returns the same object synchronously', () => {
@@ -47,60 +46,22 @@ describe('resolveEcoConfigPath', () => {
 		expect(resolveEcoConfigPath({ cwd: tempDir })).toBe(customPath);
 	});
 
-	it('ignores the emitted config of an unnamed output directory', () => {
-		const emittedPath = path.join(tempDir, 'dist', 'server', 'eco.config.mjs');
-		fs.mkdirSync(path.dirname(emittedPath), { recursive: true });
-		fs.writeFileSync(emittedPath, 'export default {}');
+	it('takes configFile over ECOPAGES_CONFIG_FILE, and the variable over eco.config.ts', () => {
+		for (const name of ['eco.config.ts', 'from-env.ts', 'from-option.ts']) {
+			fs.writeFileSync(path.join(tempDir, name), 'export default {}');
+		}
+		vi.stubEnv(ECOPAGES_CONFIG_FILE_ENV, 'from-env.ts');
 
-		expect(resolveEcoConfigPath({ cwd: tempDir, preferEmitted: true, required: false })).toBeUndefined();
+		expect(resolveEcoConfigPath({ cwd: tempDir, configFile: 'from-option.ts' })).toBe(
+			path.join(tempDir, 'from-option.ts'),
+		);
+		expect(resolveEcoConfigPath({ cwd: tempDir })).toBe(path.join(tempDir, 'from-env.ts'));
 	});
 
-	it('prefers the emitted config for production startup', () => {
-		const sourcePath = path.join(tempDir, 'eco.config.ts');
-		const emittedPath = path.join(tempDir, 'dist', 'server', 'eco.config.mjs');
-		fs.mkdirSync(path.dirname(emittedPath), { recursive: true });
-		fs.writeFileSync(sourcePath, 'export default {}');
-		fs.writeFileSync(emittedPath, 'export default {}');
-
-		expect(resolveEcoConfigPath({ cwd: tempDir, preferEmitted: true, distDir: 'dist' })).toBe(emittedPath);
-	});
-
-	describe('when the running entry is a server bundle', () => {
-		const originalEntry = process.argv[1];
-		let sourcePath: string;
-		let emittedPath: string;
-
-		beforeEach(() => {
-			sourcePath = path.join(tempDir, 'eco.config.ts');
-			emittedPath = path.join(tempDir, 'dist', 'server', 'eco.config.mjs');
-			fs.mkdirSync(path.dirname(emittedPath), { recursive: true });
-			fs.writeFileSync(sourcePath, 'export default {}');
-			fs.writeFileSync(emittedPath, 'export default {}');
-		});
-
-		afterEach(() => {
-			process.argv[1] = originalEntry;
-		});
-
-		it('prefers the emitted config when a wrapper imports the server bundle', () => {
-			process.argv[1] = path.join(tempDir, 'server.js');
-			runWithProductionServerBundleDir(path.dirname(emittedPath), () => {
-				expect(resolveEcoConfigPath({ cwd: tempDir })).toBe(emittedPath);
-			});
-		});
-
-		it('keeps eco.config.ts for a source entry', () => {
-			process.argv[1] = path.join(tempDir, 'app.ts');
-			expect(resolveEcoConfigPath({ cwd: tempDir })).toBe(sourcePath);
-		});
-
-		it('still honors ECOPAGES_CONFIG_FILE', () => {
-			process.argv[1] = path.join(tempDir, 'server.js');
-			vi.stubEnv(ECOPAGES_CONFIG_FILE_ENV, sourcePath);
-			runWithProductionServerBundleDir(path.dirname(emittedPath), () => {
-				expect(resolveEcoConfigPath({ cwd: tempDir })).toBe(sourcePath);
-			});
-		});
+	it('fails, naming <cwd>/eco.config.ts, when no config file exists', () => {
+		expect(() => resolveEcoConfigPath({ cwd: tempDir })).toThrow(
+			`Ecopages config file not found: ${path.join(tempDir, 'eco.config.ts')}`,
+		);
 	});
 });
 
@@ -124,8 +85,6 @@ describe('loadEcoPagesConfig', () => {
 
 	afterEach(() => {
 		fs.rmSync(tempDir, { recursive: true, force: true });
-		delete (globalThis as { __ecoPluginReads?: () => number }).__ecoPluginReads;
-		delete (globalThis as { __ecoConfigModuleLoads?: number }).__ecoConfigModuleLoads;
 	});
 
 	it('finalizes user config and preserves absolutePaths.config', async () => {
@@ -172,19 +131,19 @@ describe('loadEcoPagesConfig', () => {
 			path.join(path.dirname(path.fromFileUrl(import.meta.url)), '../plugins/processor.ts'),
 		).href;
 		const configPath = path.join(tempDir, 'eco.config.ts');
+		const logPath = path.join(tempDir, 'config.log');
 		const otherRoot = path.join(tempDir, 'other-root');
 		fs.mkdirSync(otherRoot);
 		fs.writeFileSync(
 			configPath,
 			[
-				'globalThis.__ecoConfigModuleLoads = (globalThis.__ecoConfigModuleLoads ?? 0) + 1;',
+				"import { appendFileSync } from 'node:fs';",
 				`import { Processor } from ${JSON.stringify(processorModule)};`,
-				'let reads = 0;',
-				'globalThis.__ecoPluginReads = () => reads;',
+				`appendFileSync(${JSON.stringify(logPath)}, 'load\\n');`,
 				'class CountingProcessor extends Processor {',
 				"  constructor() { super({ name: 'counting' }); }",
 				'  getConfiguredRootDir() { return this.context?.rootDir; }',
-				'  override plugins() { reads += 1; return []; }',
+				`  override plugins() { appendFileSync(${JSON.stringify(logPath)}, 'read\\n'); return []; }`,
 				'  async setup() {}',
 				'}',
 				'export default () => ({ processors: [new CountingProcessor()] });',
@@ -211,8 +170,9 @@ describe('loadEcoPagesConfig', () => {
 		]);
 		expect(firstProcessor.getConfiguredRootDir()).toBe(tempDir);
 		expect(secondProcessor.getConfiguredRootDir()).toBe(otherRoot);
-		expect((globalThis as { __ecoConfigModuleLoads?: number }).__ecoConfigModuleLoads).toBe(1);
-		expect((globalThis as { __ecoPluginReads?: () => number }).__ecoPluginReads?.()).toBe(2);
+		const log = fs.readFileSync(logPath, 'utf8').split('\n');
+		expect(log.filter((line) => line === 'load')).toHaveLength(1);
+		expect(log.filter((line) => line === 'read')).toHaveLength(2);
 	});
 
 	it('rejects reusing mutable plugin instances from an object config for a second app', async () => {
@@ -269,59 +229,6 @@ describe('loadEcoPagesConfig', () => {
 		fs.writeFileSync(configPath, 'export default {};');
 
 		const appConfig = await loadEcoPagesConfig({ cwd: tempDir, configFile: configPath });
-		expect(appConfig.rootDir).toBe(tempDir);
-	});
-
-	it('defaults omitted rootDir from cwd when loading an emitted config', async () => {
-		const configDir = path.join(tempDir, 'dist', 'server');
-		const configPath = path.join(configDir, 'eco.config.mjs');
-		fs.mkdirSync(configDir, { recursive: true });
-		fs.writeFileSync(configPath, 'export default {};\n');
-
-		const appConfig = await loadEcoPagesConfig({ cwd: tempDir, configFile: configPath });
-		expect(appConfig.rootDir).toBe(tempDir);
-	});
-
-	it('loads an emitted config against the directory that contains dist/ even when cwd differs', async () => {
-		const configDir = path.join(tempDir, 'dist', 'server');
-		const configPath = path.join(configDir, 'eco.config.mjs');
-		const otherCwd = path.join(tempDir, 'elsewhere');
-		fs.mkdirSync(configDir, { recursive: true });
-		fs.mkdirSync(otherCwd, { recursive: true });
-		fs.writeFileSync(configPath, `export default { rootDir: ${JSON.stringify(configDir)} };\n`);
-
-		const appConfig = await loadEcoPagesConfig({ cwd: otherCwd, configFile: configPath });
-		expect(appConfig.rootDir).toBe(tempDir);
-	});
-
-	it('loads an emitted config when distDir is nested and cwd differs', async () => {
-		const configDir = path.join(tempDir, 'build', 'web', 'server');
-		const configPath = path.join(configDir, 'eco.config.mjs');
-		const otherCwd = path.join(tempDir, 'elsewhere');
-		fs.mkdirSync(configDir, { recursive: true });
-		fs.mkdirSync(otherCwd, { recursive: true });
-		fs.writeFileSync(
-			configPath,
-			`export default { rootDir: ${JSON.stringify(configDir)}, distDir: 'build/web' };\n`,
-		);
-
-		const appConfig = await loadEcoPagesConfig({ cwd: otherCwd, configFile: configPath });
-		expect(appConfig.rootDir).toBe(tempDir);
-		expect(appConfig.distDir).toBe('build/web');
-	});
-
-	it('loads an emitted config when distDir is a dotted relative nested path and cwd differs', async () => {
-		const configDir = path.join(tempDir, 'build', 'web', 'server');
-		const configPath = path.join(configDir, 'eco.config.mjs');
-		const otherCwd = path.join(tempDir, 'elsewhere');
-		fs.mkdirSync(configDir, { recursive: true });
-		fs.mkdirSync(otherCwd, { recursive: true });
-		fs.writeFileSync(
-			configPath,
-			`export default { rootDir: ${JSON.stringify(configDir)}, distDir: './build/web' };\n`,
-		);
-
-		const appConfig = await loadEcoPagesConfig({ cwd: otherCwd, configFile: configPath });
 		expect(appConfig.rootDir).toBe(tempDir);
 	});
 

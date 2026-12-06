@@ -5,13 +5,11 @@ import { expect, type Page } from '@playwright/test';
  */
 
 export const PORTS = {
-	CORE: 3002,
 	BROWSER_ROUTER: 4002,
 	REACT_ROUTER: 4003,
 } as const;
 
 export const URLS = {
-	CORE: `http://localhost:${PORTS.CORE}`,
 	BROWSER_ROUTER: `http://localhost:${PORTS.BROWSER_ROUTER}`,
 	REACT_ROUTER: `http://localhost:${PORTS.REACT_ROUTER}`,
 } as const;
@@ -65,16 +63,47 @@ export async function gotoAndWait(page: Page, href: string) {
 	await waitForPageReady(page, href);
 }
 
+export type DevCoreClient = typeof import('../../packages/core/src/client.ts');
+
+/** @remarks Importing the URL the document loaded keeps test code on the same Browser Runtime instance. */
+function readDevCoreClientUrl(): string {
+	return (
+		performance
+			.getEntriesByType('resource')
+			.find(({ name }) =>
+				/^\/assets\/vendors\/ecopages-core-client\.[a-f0-9]+\.js$/u.test(new URL(name).pathname),
+			)?.name ?? ''
+	);
+}
+
+/** @throws When the document has not loaded the dev core client, so a test never skips its runtime check. */
+export async function findDevCoreClientUrl(page: Page): Promise<string> {
+	const url = await page.evaluate(readDevCoreClientUrl);
+	if (!url) throw new Error(`The page at ${page.url()} has not loaded the dev core client from /assets/vendors/.`);
+	return url;
+}
+
 /**
- * Waits until `owner` has claimed the page's navigation runtime.
+ * Waits until `owner` is the navigation coordinator's active owner and can handle SPA navigation.
  *
  * @remarks
- * A router claims ownership after it attaches its `popstate` listener, so from then on a back or forward
- * traversal is rendered by that router. A traversal before it only changes the URL over the server HTML.
+ * The document attribute only names the owner the server rendered. The coordinator's own state shows that the
+ * runtime registered, and React attaches its navigation listeners in the Page tree's commit effects, so
+ * `react-router` also waits for `body[data-eco-hydrated]`.
  */
 export async function waitForNavigationOwner(page: Page, owner: string) {
-	await page.waitForFunction((expected) => {
-		const state = window.__ECO_PAGES__?.navigation?.getOwnerState();
-		return state?.owner === expected && state.canHandleSpaNavigation;
-	}, owner);
+	const coreClientUrl = await findDevCoreClientUrl(page);
+	await page.waitForFunction(
+		async ({ expectedOwner, url }) => {
+			const { getEcoNavigationRuntime }: DevCoreClient = await import(url);
+			const state = getEcoNavigationRuntime().getOwnerState();
+			return (
+				document.documentElement.getAttribute('data-eco-document-owner') === expectedOwner &&
+				state.owner === expectedOwner &&
+				state.canHandleSpaNavigation &&
+				(expectedOwner !== 'react-router' || document.body.hasAttribute('data-eco-hydrated'))
+			);
+		},
+		{ expectedOwner: owner, url: coreClientUrl },
+	);
 }

@@ -4,9 +4,12 @@
  */
 import type { EcoComponent, EcoFunctionComponent, EcoPagesElement, PageParams } from '@ecopages/core';
 import type { RouteRenderResult, RouteRendererOptions } from '@ecopages/core/integration';
-import { createIntegrationRenderer, type IntegrationRendererHookFactoryOptions } from '@ecopages/core/integration';
+import {
+	createIntegrationRenderer,
+	type IntegrationRendererHookFactoryOptions,
+	type IntegrationRendererOptions,
+} from '@ecopages/core/integration';
 import { CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES } from '@ecopages/core/integration';
-import { createCustomElementServerModuleImporter } from '@ecopages/core/integration';
 import type { LitStaticRenderSession } from './lit-static-render-session.ts';
 import { LIT_PLUGIN_NAME } from './lit.constants.ts';
 import {
@@ -17,87 +20,95 @@ import {
 	renderLitValueToString,
 } from './utils/lit-html-rendering.ts';
 
-export type LitRenderer = InstanceType<ReturnType<typeof createLitRenderer>>;
+/**
+ * The Lit renderer: every Lit Page renders in-process.
+ *
+ * @remarks
+ * `ssr: true` preloads always use the in-process preloader, so a static export emits no browser bundle for them.
+ */
+export const LitRenderer = createIntegrationRenderer<EcoPagesElement>(
+	LIT_PLUGIN_NAME,
+	({ createSsrScriptPreloader }: IntegrationRendererHookFactoryOptions) => {
+		const ssrScriptPreloader = createSsrScriptPreloader({
+			cacheScope: CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES.lit,
+			integrationName: LIT_PLUGIN_NAME,
+			logLabel: 'lit',
+		});
+
+		return {
+			transformDocumentHtml: normalizeLitHtml,
+			renderCustomElements: renderLitCustomElementsInMarkup,
+			renderComponent: async (input) => {
+				await ssrScriptPreloader.preloadSsrScripts([input.component]);
+
+				if (!isFunctionComponent(input.component)) {
+					throw new TypeError('Lit renderer expected a callable component.');
+				}
+
+				const component = input.component;
+				let renderedChildren: string | undefined;
+				if (input.children !== undefined) {
+					renderedChildren =
+						typeof input.children === 'string'
+							? input.children
+							: await renderLitValueToString(input.children);
+				}
+
+				const props =
+					renderedChildren === undefined
+						? input.props
+						: {
+								...input.props,
+								children: LIT_COMPONENT_CHILDREN_SLOT_MARKER,
+							};
+				const content = await component(props);
+				const renderedHtml = await renderLitValueToString(content);
+				const html =
+					renderedChildren === undefined
+						? renderedHtml
+						: injectLitRenderedChildren(renderedHtml, renderedChildren);
+
+				return {
+					html,
+					canAttachAttributes: true,
+					integrationName: LIT_PLUGIN_NAME,
+				};
+			},
+			renderQueuedChildren: async (children, _runtimeContext, resolveTokens) => {
+				if (children === undefined) {
+					return {};
+				}
+
+				if (typeof children !== 'string') {
+					return { children };
+				}
+
+				return { html: await resolveTokens(children) };
+			},
+		};
+	},
+);
+
+export type LitRenderer = InstanceType<typeof LitRenderer>;
 
 /**
- * Creates the Lit renderer class with a lazy worker-session lookup.
+ * Creates a {@link LitRenderer} that renders Page routes in the static-export worker once a session exists.
  *
  * @remarks
  * Serving has no session, so page SSR runs in-process. Static export may create the renderer before
- * `staticExport()` assigns the session, so hooks read it when they run instead of capturing its
- * construction-time value. `ssr: true` preloads always use the in-process preloader, so an export emits no
- * browser bundle for them.
+ * `staticExport()` assigns the session, so the hook reads it when it runs instead of capturing its
+ * construction-time value.
  */
-export function createLitRenderer(
-	getRenderSession: () => LitStaticRenderSession | undefined = () => undefined,
-): ReturnType<typeof createIntegrationRenderer<EcoPagesElement>> {
-	return createIntegrationRenderer<EcoPagesElement>(
-		LIT_PLUGIN_NAME,
-		({ appConfig, createSsrScriptPreloader }: IntegrationRendererHookFactoryOptions) => {
-			const ssrScriptPreloader = createSsrScriptPreloader({
-				cacheScope: CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES.lit,
-				integrationName: LIT_PLUGIN_NAME,
-				logLabel: 'lit',
-				importServerModule: createCustomElementServerModuleImporter(appConfig, '.lit-ssr'),
+export function createLitRenderer(getRenderSession: () => LitStaticRenderSession | undefined): typeof LitRenderer {
+	return class LitStaticExportRenderer extends LitRenderer {
+		constructor(options: IntegrationRendererOptions) {
+			super({
+				...options,
+				hooks: { renderRemote: (routeOptions) => renderLitPageInWorker(routeOptions, getRenderSession) },
 			});
-
-			return {
-				transformDocumentHtml: normalizeLitHtml,
-				renderCustomElements: renderLitCustomElementsInMarkup,
-				renderRemote: (routeOptions) => renderLitPageInWorker(routeOptions, getRenderSession),
-				renderComponent: async (input) => {
-					await ssrScriptPreloader.preloadSsrScripts([input.component]);
-
-					if (!isFunctionComponent(input.component)) {
-						throw new TypeError('Lit renderer expected a callable component.');
-					}
-
-					const component = input.component;
-					let renderedChildren: string | undefined;
-					if (input.children !== undefined) {
-						renderedChildren =
-							typeof input.children === 'string'
-								? input.children
-								: await renderLitValueToString(input.children);
-					}
-
-					const props =
-						renderedChildren === undefined
-							? input.props
-							: {
-									...input.props,
-									children: LIT_COMPONENT_CHILDREN_SLOT_MARKER,
-								};
-					const content = await component(props);
-					const renderedHtml = await renderLitValueToString(content);
-					const html =
-						renderedChildren === undefined
-							? renderedHtml
-							: injectLitRenderedChildren(renderedHtml, renderedChildren);
-
-					return {
-						html,
-						canAttachAttributes: true,
-						integrationName: LIT_PLUGIN_NAME,
-					};
-				},
-				renderQueuedChildren: async (children, _runtimeContext, resolveTokens) => {
-					if (children === undefined) {
-						return {};
-					}
-
-					if (typeof children !== 'string') {
-						return { children };
-					}
-
-					return { html: await resolveTokens(children) };
-				},
-			};
-		},
-	);
+		}
+	};
 }
-
-export const LitRenderer = createLitRenderer();
 
 function isFunctionComponent(
 	component: EcoComponent,

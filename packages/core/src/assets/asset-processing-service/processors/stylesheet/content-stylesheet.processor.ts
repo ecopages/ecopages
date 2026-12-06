@@ -34,7 +34,7 @@ export class ContentStylesheetProcessor extends BaseProcessor<ContentStylesheetA
 			attributes: dep.attributes,
 			inline: dep.inline,
 			packageRole: dep.packageRole,
-			bundledSourceFilepaths: dep.bundledSourceFilepaths,
+			bundledSourceKeys: this.toSourceKeys(dep.bundledSourceFilepaths),
 		};
 	}
 }

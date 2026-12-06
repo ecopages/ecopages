@@ -1,7 +1,7 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import type { EcoPagesAppConfig, IHmrManager } from '../../../../config/internal-types.ts';
-import type { FileScriptAsset, ProcessedAsset } from '../../assets.types.ts';
+import type { ProcessedAsset, ResolvedFileScriptAsset } from '../../assets.types.ts';
 import { assertBrowserOutputInsideDist, sourceRelativeBrowserAssetPath } from '../../../browser-asset-output.ts';
 import { writeHashedBrowserAsset } from '../../../hashed-browser-asset.ts';
 import { BaseScriptProcessor } from '../base/base-script-processor.ts';
@@ -20,7 +20,7 @@ export function assertInlineScriptStartsNoWorker(scriptPath: string, inputPaths:
 	);
 }
 
-export class FileScriptProcessor extends BaseScriptProcessor<FileScriptAsset> {
+export class FileScriptProcessor extends BaseScriptProcessor<ResolvedFileScriptAsset> {
 	private readonly getHmrManager: () => IHmrManager | undefined;
 	/** Source file of each classic script output, so `a.ts` and `a.js` cannot both become `a.js`. */
 	private readonly classicScriptSources = new Map<string, string>();
@@ -35,21 +35,22 @@ export class FileScriptProcessor extends BaseScriptProcessor<FileScriptAsset> {
 	}
 
 	private toProcessedAsset(
-		dep: FileScriptAsset,
+		dep: ResolvedFileScriptAsset,
 		filepath: string,
 		inputPaths: readonly string[] = [],
 	): ProcessedAsset {
 		return {
 			filepath,
-			sourceFilepath: dep.filepath,
+			sourceKey: dep.sourceKey,
 			kind: 'script',
 			position: dep.position,
 			attributes: dep.attributes,
 			inline: dep.inline,
 			excludeFromHtml: dep.excludeFromHtml,
+			preload: dep.preload,
 			packageRole: dep.packageRole,
 			groupedBundle: dep.groupedBundle,
-			bundledSourceFilepaths: this.getBundledSourceFilepaths(dep, inputPaths),
+			bundledSourceKeys: this.getBundledSourceKeys(dep, inputPaths),
 		};
 	}
 
@@ -60,7 +61,7 @@ export class FileScriptProcessor extends BaseScriptProcessor<FileScriptAsset> {
 	 * Output paths come from the recorded build graph, not from predicted names.
 	 * HMR, inline, and unbundled entries fall back to per-file processing.
 	 */
-	async processGrouped(deps: FileScriptAsset[]): Promise<ProcessedAsset[]> {
+	async processGrouped(deps: ResolvedFileScriptAsset[]): Promise<ProcessedAsset[]> {
 		const hmrEnabled = this.getActiveHmrManager()?.isEnabled() === true;
 		const shouldBundle = deps.every((dep) => this.shouldBundle(dep));
 		return this.processGroupedScripts(deps, {
@@ -83,7 +84,7 @@ export class FileScriptProcessor extends BaseScriptProcessor<FileScriptAsset> {
 	 * `dist`: an unbundled or classic script is written under a content hash, and a bundled script
 	 * is emitted in `dist/client/assets` under the bundler's `[name]-[hash]` name.
 	 */
-	async process(dep: FileScriptAsset): Promise<ProcessedAsset> {
+	async process(dep: ResolvedFileScriptAsset): Promise<ProcessedAsset> {
 		const hmrManager = this.getActiveHmrManager();
 		if (hmrManager?.isEnabled() && !dep.inline && this.shouldBundle(dep)) {
 			return this.processWithHmr(dep, hmrManager);
@@ -97,24 +98,39 @@ export class FileScriptProcessor extends BaseScriptProcessor<FileScriptAsset> {
 		return this.processBundledScript(dep);
 	}
 
-	private async processWithHmr(dep: FileScriptAsset, hmrManager: IHmrManager): Promise<ProcessedAsset> {
-		const resolvedOutput = hmrManager.getResolvedScriptOutput?.(dep.filepath);
-		const output = resolvedOutput ?? (await hmrManager.registerScriptEntrypoint(dep.filepath));
+	/**
+	 * @remarks
+	 * A Page module is imported by the page bootstrap and, on a client navigation, by the router, so its URL is
+	 * the one an importing module gets, with the version of its source: every import resolves to one module
+	 * instance, and a changed source is a new URL.
+	 *
+	 * The script is registered on every render, not only the first: registration resolves once the vendor graph
+	 * holds every package of the script's closure, so a render after an edit that added an import sends its HTML only
+	 * when the new package is built. A registration seen before costs a walk of cached readings.
+	 */
+	private async processWithHmr(dep: ResolvedFileScriptAsset, hmrManager: IHmrManager): Promise<ProcessedAsset> {
+		const output = await hmrManager.registerScriptEntrypoint(dep.filepath);
+		const srcUrl =
+			dep.packageRole === 'page-module'
+				? await hmrManager.resolveModuleUrl(dep.filepath, dep.filepath)
+				: output.outputUrl;
 		return {
 			filepath: output.outputPath,
-			sourceFilepath: dep.filepath,
-			srcUrl: output.outputUrl,
+			sourceKey: dep.sourceKey,
+			srcUrl,
 			kind: 'script',
 			position: dep.position,
 			attributes: dep.attributes,
 			inline: false,
 			excludeFromHtml: dep.excludeFromHtml,
+			preload: dep.preload,
 			packageRole: dep.packageRole,
-			bundledSourceFilepaths: this.getBundledSourceFilepaths(dep),
+			groupedBundle: dep.groupedBundle,
+			bundledSourceKeys: this.getBundledSourceKeys(dep),
 		};
 	}
 
-	private processUnbundledScript(dep: FileScriptAsset, content: string): ProcessedAsset {
+	private processUnbundledScript(dep: ResolvedFileScriptAsset, content: string): ProcessedAsset {
 		const outFilepath = sourceRelativeBrowserAssetPath(this.appConfig.absolutePaths.srcDir, dep.filepath);
 		const output = dep.classic ? this.emitClassicScript(dep, outFilepath, content.toString()) : undefined;
 		let filepath = output?.filepath;
@@ -136,19 +152,20 @@ export class FileScriptProcessor extends BaseScriptProcessor<FileScriptAsset> {
 
 		return {
 			filepath,
-			sourceFilepath: dep.filepath,
+			sourceKey: dep.sourceKey,
 			content: output?.code ?? content,
 			kind: 'script',
 			position: dep.position,
 			attributes: dep.attributes,
 			inline: dep.inline,
 			excludeFromHtml: dep.excludeFromHtml,
+			preload: dep.preload,
 			packageRole: dep.packageRole,
-			bundledSourceFilepaths: this.getBundledSourceFilepaths(dep),
+			bundledSourceKeys: this.getBundledSourceKeys(dep),
 		};
 	}
 
-	private async processBundledScript(dep: FileScriptAsset): Promise<ProcessedAsset> {
+	private async processBundledScript(dep: ResolvedFileScriptAsset): Promise<ProcessedAsset> {
 		const relativeFilepath = sourceRelativeBrowserAssetPath(this.appConfig.absolutePaths.srcDir, dep.filepath);
 		const outdir = relativeFilepath
 			? path.dirname(path.join(this.getAssetsDir(), relativeFilepath))
@@ -156,29 +173,27 @@ export class FileScriptProcessor extends BaseScriptProcessor<FileScriptAsset> {
 		if (relativeFilepath) {
 			assertBrowserOutputInsideDist(this.appConfig.absolutePaths.distDir, outdir);
 		}
-		const bundlerOptions = this.getBundlerOptions(dep);
-
 		const bundledOutput = await this.bundleScript({
 			entrypoint: dep.filepath,
 			outdir,
 			minify: this.isProduction,
-			...bundlerOptions,
-			plugins: bundlerOptions.plugins,
+			...this.getBundlerOptions(dep),
 		});
 
 		if (dep.inline) assertInlineScriptStartsNoWorker(dep.filepath, bundledOutput.inputPaths);
 
 		return {
 			filepath: bundledOutput.filepath,
-			sourceFilepath: dep.filepath,
+			sourceKey: dep.sourceKey,
 			content: dep.inline ? fileSystem.readFileSync(bundledOutput.filepath).toString() : undefined,
 			kind: 'script',
 			position: dep.position,
 			attributes: dep.attributes,
 			inline: dep.inline,
 			excludeFromHtml: dep.excludeFromHtml,
+			preload: dep.preload,
 			packageRole: dep.packageRole,
-			bundledSourceFilepaths: this.getBundledSourceFilepaths(dep, bundledOutput.inputPaths),
+			bundledSourceKeys: this.getBundledSourceKeys(dep, bundledOutput.inputPaths),
 		};
 	}
 
@@ -192,7 +207,7 @@ export class FileScriptProcessor extends BaseScriptProcessor<FileScriptAsset> {
 	 * @throws When the file cannot be a classic script, or another existing file is emitted to its output.
 	 */
 	private emitClassicScript(
-		dep: FileScriptAsset,
+		dep: ResolvedFileScriptAsset,
 		outFilepath: string | undefined,
 		source: string,
 	): { code: string; filepath?: string } {

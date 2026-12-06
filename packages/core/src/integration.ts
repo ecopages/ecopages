@@ -1,20 +1,39 @@
+/**
+ * The renderer contract: what an Integration's serve half (its `./serve` entry) builds a renderer with.
+ *
+ * @remarks
+ * Every export loads no bundler, compiler or dev code, so a production start can load it.
+ * `@ecopages/core/integration/build` holds the build half. `scripts/check-portability.ts` walks the Integrations'
+ * `./serve` entries, which import this one.
+ */
 export {
 	APP_BROWSER_CLIENT_BUNDLE_ID,
 	type AssetDefinition,
 	AssetFactory,
 	type AssetProcessingIntegration,
-	AssetProcessingService,
+	type AssetResolver,
+	type BundleProfile,
 	type ContentScriptAsset,
-	createAppBrowserClientEntry,
+	type FileAssetSource,
 	type ProcessedAsset,
+	type ScriptAsset,
 } from './assets/asset-processing-service/index.ts';
 export type { AppRuntime } from './config/assembly/app-runtime.ts';
+export { locateFileAssetSource } from './assets/asset-processing-service/file-asset-source.ts';
+export { sourceKeyDir, type SourceKeys } from './utils/source-key.ts';
+export { contentHash } from './utils/content-hash.ts';
+export { ECO_DOCUMENT_OWNER_ATTRIBUTE } from './router/client/navigation-coordinator.ts';
 export { requireAppRuntime } from './utils/app-runtime.ts';
-export {
-	DEV_TRANSFORM_URL_PREFIX,
-	type DevTransformBundleContributor,
-	type DevTransformVendorEntries,
-} from './dev/transform-server/index.ts';
+export { defineServeIntegration } from './plugins/define-integration.ts';
+export type {
+	AnyIntegrationPlugin,
+	IntegrationRendererBase,
+	IntegrationRendererFactory,
+	IntegrationRuntimeContext,
+	ServeIntegration,
+	ServerDomInstaller,
+	ServerDomSurfaceKind,
+} from './plugins/integration-plugin.ts';
 export {
 	type ForeignChildInterceptionInput,
 	type ForeignChildInterceptionResult,
@@ -39,31 +58,7 @@ export {
 	type LayoutShellPropsContext,
 } from './route-renderer/orchestration/document-shell/layout-shell-props.service.ts';
 export { LayoutChildrenNotRenderedError } from './route-renderer/orchestration/document-shell/layout-children-not-rendered-error.ts';
-export { isRegisteredDevTransformEntrypoint, isRegisteredScriptEntrypoint } from './hmr/hmr-entrypoint-output.ts';
-export { type HmrRegisteredEntrypointsContext } from './hmr/hmr-registered-entrypoints-context.ts';
-export { HmrStrategy, HmrStrategyType } from './hmr/hmr-strategy.ts';
 export { getStylesheetKinds, type StylesheetKinds } from './plugins/stylesheet-kinds.ts';
-export { type DefinedIntegration, defineIntegration } from './plugins/define-integration.ts';
-export {
-	type AnyIntegrationPlugin,
-	type EcoBuildFilter,
-	type EcoBuildOnLoadArgs,
-	type EcoBuildOnLoadResult,
-	type EcoBuildOnResolveArgs,
-	type EcoBuildOnResolveResult,
-	type EcoBuildPlugin,
-	type EcoBuildPluginBuilder,
-	type EcoBuildResolvedId,
-	IntegrationPlugin,
-	type IntegrationPluginConfig,
-	type IntegrationRendererBase,
-	type IntegrationRuntimeContext,
-	mergeIntegrationOptions,
-	type ServerDomInstaller,
-	type ServerDomSurfaceKind,
-	type StaticExportContext,
-	type StaticExportRelease,
-} from './plugins/integration-plugin.ts';
 export { installConfiguredServerDom } from './plugins/server-dom.ts';
 export {
 	CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES,
@@ -76,10 +71,6 @@ export {
 	type SsrScriptPreloadDeclaration,
 	type SsrScriptPreloaderInit,
 } from './route-renderer/orchestration/custom-element-scripts/custom-element-script-preloader.ts';
-export {
-	createCustomElementServerModuleImporter,
-	createSharedServerModuleImporter,
-} from './route-renderer/orchestration/custom-element-scripts/custom-element-server-module-importer.ts';
 export {
 	type DocumentShellComposeChildrenContext,
 	type DocumentShellComposeChildrenResult,
@@ -104,7 +95,6 @@ export {
 	type PageClientBrowserAssets,
 	type PageClientBuildEntry,
 	type PageClientPlan,
-	type RouteModuleLoadOptions,
 	selectHydrationIslandEntries,
 } from './route-renderer/orchestration/integration-renderer.ts';
 export { StringMarkupRenderer } from './route-renderer/orchestration/string-markup-renderer.ts';

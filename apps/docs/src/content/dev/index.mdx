@@ -16,6 +16,10 @@ sources:
   - packages/core/src/plugins/tsconfig-import-resolver.ts
   - scripts/check-portability.ts
   - scripts/core-layering-allowlist.json
+  - scripts/serve-entries.json
+  - packages/core/src/build/build-only-packages.json
+  - scripts/serve-closure-allowlist.json
+  - .oxlintrc.json
 ---
 
 # Architecture
@@ -79,16 +83,18 @@ Integrations render files and own a JSX runtime; Processors own asset semantics.
 
 | Layer | Folders and root files |
 | --- | --- |
-| Foundation | `types/`, `errors/`, `global/`, `utils/`, `html/`, `client/`, `islands/`, `validation/`, `constants.ts`, `env.ts`, `browser-env.ts`, the `.d.ts` declarations |
+| Foundation | `types/`, `errors/`, `global/`, `utils/`, `html/`, `client/`, `islands/`, `validation/`, `deployment/`, `constants.ts`, `env.ts`, `browser-env.ts`, the `.d.ts` declarations |
 | Contracts | `plugins/`, `eco/`, `middleware/` |
 | Build | `build/`, `assets/`, `cache/`, `diagnostics/` |
 | Rendering | `router/`, `route-renderer/`, `html-pages/`, `page-cache/`, `static-site-generator/` |
 | Development and HMR | `dev/`, `dev-toolbar/`, `hmr/`, `watchers/` |
-| Application assembly | `adapters/`, `config/`, `index.ts`, `index.browser.ts`, `integration.ts`, `processor.ts`, `processor-contract.ts`, `build.ts`, `cli.ts`, `client.ts` |
+| Application assembly | `adapters/`, `config/`, `integration/`, `index.ts`, `index.browser.ts`, `integration.ts`, `processor.ts`, `processor-contract.ts`, `build.ts`, `cli.ts`, `client.ts` |
 
 The error classes and shared utilities of this layer are listed in [Errors and utilities](/dev/errors-and-utilities). Foundation code knows nothing of the systems that use it: `types/` holds contracts only, error classes do not depend on what reports them, `client/` browser helpers stay independent of rendering and dev services, and per-app state lives on the `AppRuntime`, not in module globals.
 
 `pnpm check:portability` (`scripts/check-portability.ts`, also run by `pnpm typecheck`) enforces the order on runtime module references, including `import()`, `require()` and resolver calls. An inline `type` modifier counts, since `verbatimModuleSyntax` keeps the import; `import type` and `export type` are erased and skipped, and so are tests and fixtures. A new source folder or root file fails the check until it is added to the layer map in the script. Existing upward references are listed in `scripts/core-layering-allowlist.json` with the issue that removes each one. The list only shrinks: the check fails for an unlisted upward reference and for an entry whose reference is gone.
+
+The layer order lets rendering import build code, so it cannot say what a production start loads. The same script also walks the serve closure: every module a start loads through a literal specifier from the serve entries in `scripts/serve-entries.json`, through workspace packages resolved by their `exports`. An Integration takes part through its `./serve` entry, never its main entry, which holds the build half ([Integrations](/dev/integrations-foreign-children)); core's renderer contract, `@ecopages/core/integration`, is a root, while `@ecopages/core/integration/build` is not. It counts static imports, re-exports, side-effect imports and a literal `import()` or `require()`, since a whole-package copy of `dist/` follows them all, and skips `import type`, `export type`, `import.meta.resolve()` and `require.resolve()`. An import fails when it reaches a package in `packages/core/src/build/build-only-packages.json` (bundlers, parsers, image and CSS tooling, the MDX compiler, dev-only packages) or a file that matches the `build` or `dev` globs of `scripts/serve-entries.json`. The failure prints the shortest chain from a serve entry, `file:line` per hop. The walk stops at a third-party package, and an `import()` of a computed specifier has nothing to follow, so what those load shows up only at run time: the `start-closure-e2e` project starts a built kitchen sink under `e2e/utils/forbid-build-packages.mjs`, a resolve hook that throws on the same list, and `start-closure-bun-e2e` does the same on Bun. Once `allowlistClosed` in `scripts/serve-entries.json` is `true`, every entry of `scripts/serve-closure-allowlist.json` fails as well, so a new crossing is fixed instead of listed. For editor feedback, oxlint's `no-restricted-imports` names the same packages in `src/serve.ts` and `src/serve/` of every package.
 
 ## Paths
 

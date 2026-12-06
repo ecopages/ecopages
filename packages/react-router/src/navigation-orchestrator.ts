@@ -15,12 +15,14 @@ import {
 	commitNavigationPage,
 	ECO_PERSIST_ATTRIBUTE,
 	fetchNavigationPage,
+	isSameBrowserBuild,
 	loadNavigationGlobalScripts,
 } from '@ecopages/core/client';
 import { type FetchedPageDocument, type LoadedPageModule, loadPageModuleFromDocument } from './navigation.ts';
-import { isReactRouterPageBootstrapAssetSrc } from './hydration-assets.ts';
 
 export type NavigationDirection = EcoNavigationDirection;
+
+type FetchedPage = NonNullable<Awaited<ReturnType<typeof fetchNavigationPage>>>;
 
 /**
  * Terminal decision for one navigate() attempt before React/DOM commit.
@@ -47,7 +49,6 @@ export type ResolveReactNavigationInput = {
 	isStale: () => boolean;
 	isPopState: boolean;
 	pushHistory: boolean;
-	moduleUrlOverride?: string;
 };
 
 export type SpaCommitEffects = {
@@ -102,24 +103,15 @@ function resolveDirection(isPopState: boolean, pushHistory: boolean): Navigation
 }
 
 /**
- * Resolves fetch + module discovery into an explicit navigation outcome.
- *
- * @remarks
- * A failed fetch, or a page module that fails to load or import, resolves to a
- * full document navigation unless the attempt was superseded, so the link never goes dead.
+ * Fetches the next page, or returns the outcome when it cannot be swapped in: `stale`, or a full navigation for a
+ * failed fetch or a page of another browser build.
  */
-export async function resolveReactNavigation(input: ResolveReactNavigationInput): Promise<ReactNavigationOutcome> {
-	if (isStaticAssetHref(input.url)) {
-		return {
-			kind: 'hard-navigation',
-			href: new URL(input.url, window.location.origin).href,
-			mode: 'assign',
-		};
-	}
-
-	let sharedPage: Awaited<ReturnType<typeof fetchNavigationPage>>;
+async function fetchSoftNavigationPage(
+	input: ResolveReactNavigationInput,
+): Promise<{ page: FetchedPage } | ReactNavigationOutcome> {
+	let page: FetchedPage | null;
 	try {
-		sharedPage = await fetchNavigationPage(input.url, {
+		page = await fetchNavigationPage(input.url, {
 			signal: input.signal,
 			bypassCache: true,
 		});
@@ -132,10 +124,34 @@ export async function resolveReactNavigation(input: ResolveReactNavigationInput)
 	if (input.isStale()) {
 		return { kind: 'stale' };
 	}
-
-	if (!sharedPage) {
+	if (!page || !isSameBrowserBuild(page.document)) {
 		return { kind: 'hard-navigation', href: input.url, mode: 'location' };
 	}
+	return { page };
+}
+
+/**
+ * Resolves fetch + module discovery into an explicit navigation outcome.
+ *
+ * @remarks
+ * A failed fetch, or a page module that fails to load or import, resolves to a
+ * full document navigation unless the attempt was superseded, so the link never goes dead. So does a page rendered
+ * from another browser build, before any of its scripts or modules load. See `isSameBrowserBuild`.
+ */
+export async function resolveReactNavigation(input: ResolveReactNavigationInput): Promise<ReactNavigationOutcome> {
+	if (isStaticAssetHref(input.url)) {
+		return {
+			kind: 'hard-navigation',
+			href: new URL(input.url, window.location.origin).href,
+			mode: 'assign',
+		};
+	}
+
+	const fetched = await fetchSoftNavigationPage(input);
+	if ('kind' in fetched) {
+		return fetched;
+	}
+	const { page: sharedPage } = fetched;
 	const finalPath = sharedPage.finalUrl.pathname + sharedPage.finalUrl.search + sharedPage.finalUrl.hash;
 	const fetchedPage: FetchedPageDocument = {
 		doc: sharedPage.document,
@@ -153,9 +169,7 @@ export async function resolveReactNavigation(input: ResolveReactNavigationInput)
 
 	let page: LoadedPageModule | null;
 	try {
-		page = await loadPageModuleFromDocument(sharedPage.document, finalPath, {
-			moduleUrlOverride: input.moduleUrlOverride,
-		});
+		page = await loadPageModuleFromDocument(sharedPage.document, finalPath);
 	} catch (error) {
 		console.error('[EcoRouter] Failed to load the page module:', error);
 		return input.isStale() ? { kind: 'stale' } : { kind: 'hard-navigation', href: input.url, mode: 'location' };
@@ -234,13 +248,9 @@ export async function applySpaNavigation(
 	});
 }
 
+/** The Page bootstrap tag hydrates the first Page only; the router imports every later Page itself. */
 function isReactRouterHydrationScript(script: HTMLScriptElement): boolean {
-	const scriptId = script.getAttribute('data-eco-script-id');
-	const src = script.getAttribute('src');
-	return Boolean(
-		(scriptId?.startsWith('ecopages-react-') && !scriptId.startsWith('ecopages-react-island-')) ||
-		(src && isReactRouterPageBootstrapAssetSrc(src)),
-	);
+	return script.hasAttribute('data-eco-page-bootstrap');
 }
 
 /**

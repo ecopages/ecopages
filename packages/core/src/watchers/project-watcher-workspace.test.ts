@@ -6,17 +6,35 @@ import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import { DevTransformVendorRegistry } from '../dev/transform-server/dev-transform-vendor-registry.ts';
 import { ProjectWatcher } from './project-watcher.ts';
 import { resolveWorkspacePackageWatchRoots } from './workspace-package-watch-roots.ts';
-import { requireAppRuntime } from '../utils/app-runtime.ts';
+import { requireBuildRuntime } from '../utils/app-runtime.ts';
 import { createMockBridge, createMockHmrManager, installFakeFileSystemWatch } from './project-watcher.test-helpers.ts';
+
+/**
+ * Longest a test waits for the watcher to report a change.
+ *
+ * @remarks
+ * The platform can deliver a native event seconds late on a busy machine. The deadline is longer than any such
+ * delay, so a wait that fails means the event never came. Each test that waits sets a timeout above the sum of its
+ * waits.
+ */
+const EVENT_DEADLINE_MS = 10_000;
+
+function eventually(assertion: () => void): Promise<void> {
+	return vi.waitFor(assertion, { timeout: EVENT_DEADLINE_MS, interval: 25 });
+}
 
 const roots: string[] = [];
 const watchers: ProjectWatcher[] = [];
 
+/**
+ * The hook's timeout is above the default because removing a temporary tree takes seconds while other processes
+ * write many files, which the native-watcher tests run beside.
+ */
 afterEach(async () => {
 	await Promise.all(watchers.splice(0).map((watcher) => watcher.close()));
 	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 	vi.restoreAllMocks();
-});
+}, 30_000);
 
 test.each(['package', 'dependency', 'add', 'unlink'])(
 	'a linked package %s event requests a restart and serves current browser code',
@@ -81,7 +99,7 @@ test.each(['package', 'dependency', 'add', 'unlink'])(
 		});
 		watchers.push(watcher);
 		const changedPath = edited === 'package' ? button : edited === 'dependency' ? dependencySource : extra;
-		requireAppRuntime(config).buildInputIndex.recordWatchPath(changedPath);
+		requireBuildRuntime(config).buildInputIndex.recordWatchPath(changedPath);
 		await watcher.createWatcherSubscription();
 		expect(resolveWorkspacePackageWatchRoots(config.rootDir)).toContain(packageDir);
 		if (edited === 'unlink') rmSync(changedPath);
@@ -90,7 +108,7 @@ test.each(['package', 'dependency', 'add', 'unlink'])(
 				changedPath,
 				edited === 'package' ? "export const label = 'after-edit';" : "export const dep = 'dependency-after';",
 			);
-		await vi.waitFor(() => expect(restart).toHaveBeenCalledWith(changedPath), { timeout: 3000 });
+		await eventually(() => expect(restart).toHaveBeenCalledWith(changedPath));
 		expect(hmrManager.handleFileChanges).not.toHaveBeenCalled();
 		const restarted = registry();
 		const newUrl = await restarted.resolveVendorUrl('@acme/ui');
@@ -101,6 +119,7 @@ test.each(['package', 'dependency', 'add', 'unlink'])(
 			edited === 'package' ? 'after-edit' : edited === 'dependency' ? 'dependency-after' : 'before-edit',
 		);
 	},
+	30_000,
 );
 
 test('ignores installed and hidden linked-package files while app source retains HMR', async () => {
@@ -139,11 +158,11 @@ test('ignores installed and hidden linked-package files while app source retains
 		changeDebounceMs: 0,
 	});
 	watchers.push(watcher);
-	requireAppRuntime(config).buildInputIndex.recordWatchPath(path.join(linked, 'src', 'index.ts'));
+	requireBuildRuntime(config).buildInputIndex.recordWatchPath(path.join(linked, 'src', 'index.ts'));
 	await watcher.createWatcherSubscription();
 	const drained = path.join(linked, 'src', 'drained.ts');
 	writeFileSync(drained, 'export const value = 1;');
-	await vi.waitFor(() => expect(restart).toHaveBeenCalledWith(drained), { timeout: 3000, interval: 1 });
+	await eventually(() => expect(restart).toHaveBeenCalledWith(drained));
 	restart.mockClear();
 	const batchHandler = hmrManager.handleFileChanges;
 	if (!batchHandler) throw new Error('Mock HMR manager is missing its batch handler');
@@ -151,16 +170,13 @@ test('ignores installed and hidden linked-package files while app source retains
 	vi.mocked(bridge.reload).mockClear();
 	for (const file of ignoredPaths) writeFileSync(file, 'export const value = 2;');
 	writeFileSync(appSource, 'export const value = 2;');
-	await vi.waitFor(() => expect(hmrManager.handleFileChanges).toHaveBeenCalledOnce(), {
-		timeout: 3000,
-		interval: 1,
-	});
+	await eventually(() => expect(hmrManager.handleFileChanges).toHaveBeenCalledOnce());
 	expect(restart.mock.calls.map(([file]) => file).filter((file) => file !== drained)).toEqual([]);
 	expect(hmrManager.handleFileChanges).toHaveBeenCalledWith([path.resolve(appSource)], { broadcast: true });
 	expect(bridge.reload).not.toHaveBeenCalled();
 	for (const file of ignoredPaths)
 		expect(hmrManager.handleFileChanges).not.toHaveBeenCalledWith([file], expect.anything());
-});
+}, 30_000);
 
 test('activates a linked package root when a build input is recorded after startup', async () => {
 	const root = path.fromNative(realpathSync(mkdtempSync(path.join(os.tmpdir(), 'eco-workspace-watch-late-'))));
@@ -200,9 +216,9 @@ test('activates a linked package root when a build input is recorded after start
 		ignored?.(packageDoc, { isFile: true, isDirectory: false, isSymbolicLink: false, size: 1, mtimeMs: 0 }),
 	).toBe(false);
 	fake.handle.add.mockRejectedValueOnce(new Error('temporary watch failure'));
-	requireAppRuntime(config).buildInputIndex.recordWatchPath(packageSource);
-	requireAppRuntime(config).buildInputIndex.recordWatchPath(path.join(packageDir, 'src/second.ts'));
-	requireAppRuntime(config).buildInputIndex.recordWatchPath(path.join(packageDir, 'src/third.ts'));
+	requireBuildRuntime(config).buildInputIndex.recordWatchPath(packageSource);
+	requireBuildRuntime(config).buildInputIndex.recordWatchPath(path.join(packageDir, 'src/second.ts'));
+	requireBuildRuntime(config).buildInputIndex.recordWatchPath(path.join(packageDir, 'src/third.ts'));
 	expect(fake.handle.add).toHaveBeenCalledTimes(1);
 	expect(fake.handle.add).toHaveBeenCalledWith([packageDir]);
 	await vi.waitFor(() => expect(fake.handle.add).toHaveBeenCalledTimes(2));
@@ -210,7 +226,7 @@ test('activates a linked package root when a build input is recorded after start
 	expect(
 		ignored?.(packageSource, { isFile: true, isDirectory: false, isSymbolicLink: false, size: 1, mtimeMs: 0 }),
 	).toBe(false);
-	requireAppRuntime(config).buildInputIndex.recordWatchPath(path.join(packageDir, 'src/fourth.ts'));
+	requireBuildRuntime(config).buildInputIndex.recordWatchPath(path.join(packageDir, 'src/fourth.ts'));
 	expect(fake.handle.add).toHaveBeenCalledTimes(2);
 	await fake.emit('change', packageSource);
 	expect(restart).toHaveBeenCalledWith(packageSource);
@@ -239,7 +255,7 @@ test('watches a build input recorded after startup under an additional watch pat
 	const ignored = fake.watch.mock.calls[0]?.[1].ignored;
 	const fileStats = { isFile: true, isDirectory: false, isSymbolicLink: false, size: 2, mtimeMs: 0 };
 	expect(ignored?.(dataFile, fileStats)).toBe(true);
-	requireAppRuntime(config).buildInputIndex.recordWatchPath(dataFile);
+	requireBuildRuntime(config).buildInputIndex.recordWatchPath(dataFile);
 	expect(fake.handle.add).toHaveBeenCalledWith([dataFile]);
 	expect(ignored?.(dataFile, fileStats)).toBe(false);
 });

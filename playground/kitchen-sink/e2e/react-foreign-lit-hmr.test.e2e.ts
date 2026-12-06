@@ -38,7 +38,7 @@ test.describe('React MDX Page with a foreign Lit Component HMR @hmr', () => {
 		await installFullDocumentReloadWatcher(page);
 		await gotoPath(page, '/react-content');
 		await hmrReady;
-		await page.waitForFunction(() => !!window.__ECO_PAGES__?.react?.pageRoot, null, { timeout: 10_000 });
+		await page.locator('body[data-eco-hydrated]').waitFor({ state: 'attached', timeout: 10_000 });
 
 		fs.writeFileSync(
 			pageFile,
@@ -65,7 +65,7 @@ test.describe('React MDX Page with a foreign Lit Component HMR @hmr', () => {
 		const hmrReady = startEcopagesHmrConnectionWatch(page);
 		await gotoPath(page, '/react-content');
 		await hmrReady;
-		await page.waitForFunction(() => !!window.__ECO_PAGES__?.react?.pageRoot, null, { timeout: 10_000 });
+		await page.locator('body[data-eco-hydrated]').waitFor({ state: 'attached', timeout: 10_000 });
 
 		fs.writeFileSync(
 			componentFile,

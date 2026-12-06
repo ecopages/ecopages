@@ -1,9 +1,10 @@
 import type { Page, Route } from '@playwright/test';
 import { expect, test } from '../../app-fixture';
 import { gotoAndWait } from '../../utils/test-helpers';
+import { watchUncaughtPageErrors } from '../../utils/react-hydration';
 
 function isHeavyChunk(url: URL) {
-	return /\/heavy[^/]*\.js$/.test(url.pathname);
+	return /\/heavy[^/]*\.(?:js|tsx)$/.test(url.pathname);
 }
 
 function countDocumentRequests(page: Page, pathname: string) {
@@ -48,11 +49,6 @@ async function expectServerHtmlVisible(page: Page) {
 	await expect(page.getByTestId('loading')).toHaveCount(0);
 }
 
-/** Waits until page hydration has handled the uncaught error and dropped the page root. */
-async function waitForPageRootTeardown(page: Page) {
-	await page.waitForFunction(() => window.__ECO_PAGES__?.react?.pageRoot === null);
-}
-
 async function expectNoFurtherDocument(page: Page, pathname: string) {
 	const extra = await page
 		.waitForEvent('request', {
@@ -85,6 +81,7 @@ test.describe('First hydration of a React Page without the router', () => {
 		page,
 	}) => {
 		const documentRequests = countDocumentRequests(page, '/');
+		const uncaughtErrorHandled = watchUncaughtPageErrors(page);
 		const heavy = await holdHeavyChunk(page, async (route, requestCount) => {
 			if (requestCount === 1) {
 				await route.abort();
@@ -98,7 +95,7 @@ test.describe('First hydration of a React Page without the router', () => {
 		await expect.poll(() => heavy.requestCount).toBe(1);
 		heavy.release();
 
-		await waitForPageRootTeardown(page);
+		await uncaughtErrorHandled();
 		await expectServerHtmlVisible(page);
 		await expectNoFurtherDocument(page, '/');
 		expect(documentRequests()).toBe(1);
@@ -107,6 +104,7 @@ test.describe('First hydration of a React Page without the router', () => {
 
 	test('a chunk that always fails during first hydration keeps the server HTML', async ({ page }) => {
 		const documentRequests = countDocumentRequests(page, '/');
+		const uncaughtErrorHandled = watchUncaughtPageErrors(page);
 		const heavy = await holdHeavyChunk(page, async (route) => {
 			await route.abort();
 		});
@@ -116,7 +114,7 @@ test.describe('First hydration of a React Page without the router', () => {
 		await expect.poll(() => heavy.requestCount).toBe(1);
 		heavy.release();
 
-		await waitForPageRootTeardown(page);
+		await uncaughtErrorHandled();
 		await expectServerHtmlVisible(page);
 		await expectNoFurtherDocument(page, '/');
 		expect(documentRequests()).toBe(1);

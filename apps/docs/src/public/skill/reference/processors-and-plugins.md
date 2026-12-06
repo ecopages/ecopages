@@ -88,25 +88,39 @@ Use `capabilities` to participate in the asset pipeline. Each capability can dec
 
 ## Custom integrations
 
-Minimal integrations:
+An integration has two entries. `./serve` exports `createServeIntegration(options)`, imports only `@ecopages/core/integration`, and is all a production server loads:
 
 ```typescript
-import { createIntegrationRenderer, defineIntegration } from '@ecopages/core/integration';
+import { createIntegrationRenderer, defineServeIntegration } from '@ecopages/core/integration';
 
 const CustomRenderer = createIntegrationRenderer('custom-integration');
 
-export const customPlugin = defineIntegration({
-	name: 'custom-integration',
-	extensions: ['.custom'],
-	renderer: CustomRenderer,
-});
+export function createServeIntegration(options: { extensions?: string[] } = {}) {
+	return defineServeIntegration({
+		name: 'custom-integration',
+		extensions: options.extensions ?? ['.custom'],
+		renderer: (base) => new CustomRenderer(base),
+		bundlesPageDependencies: false,
+		acceptsParams: true,
+		integrationDependencies: [],
+	});
+}
+```
+
+The main entry names that module and its JSON-serializable options:
+
+```typescript
+import { defineIntegration } from '@ecopages/core/integration/build';
+import { createServeIntegration } from './serve.ts';
+
+export const customPlugin = defineIntegration({ module: 'custom-integration/serve', createServeIntegration });
 ```
 
 `createIntegrationRenderer(name, hooks)` takes optional hooks; keep a renderer subclass only when no hook covers the need. An extension ending in `.api.ts`, `.api.tsx`, `.api.js` or `.api.jsx` is reserved for Endpoints and fails config.
 
-Class-based integrations extend `IntegrationPlugin`, provide a renderer, and split build declarations (`plugins(app)`, no I/O) from runtime work (`setup`). Overrides of `setup(ctx)` must `await super.setup(ctx)` first; it creates the asset service the renderer needs. For Page files that are not JavaScript modules, implement `compilePageModule(filePath, appConfig)`.
+Class-based integrations extend `IntegrationPlugin` from `@ecopages/core/integration/build`, pass `super({ serve: { module, options }, serveIntegration: createServeIntegration(options) })`, and split build declarations (`plugins(app)`, no I/O) from runtime work (`setup`). Overrides of `setup(ctx)` must `await super.setup(ctx)` first; it creates the asset service the renderer needs. For Page files that are not JavaScript modules, implement `compilePageModule(filePath, appConfig)` and set `acceptsParams: false` in the serve half.
 
-Override `createRenderer(base)` to add framework-specific renderer options, `hmr(ctx)` to register development strategies, and `staticExport(ctx)` when build-time work needs a release function. A browser package that generated scripts import needs no declaration; it resolves like any other import.
+Add framework-specific renderer options in the serve half's `renderer(base)`. Override `hmr(ctx)` to register development strategies, and `staticExport(ctx)` when build-time work needs a release function. A browser package that generated scripts import needs no declaration in production; in development, declare it with `getVendorEntries`.
 
 ## Source transforms
 

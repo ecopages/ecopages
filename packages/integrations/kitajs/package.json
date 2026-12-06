@@ -25,9 +25,13 @@
 			"default": "./src/kitajs.plugin.ts",
 			"types": "./src/kitajs.plugin.ts"
 		},
+		"./serve": {
+			"default": "./src/serve.ts",
+			"types": "./src/serve.ts"
+		},
 		"./eco-embed": {
-			"default": "./src/eco-embed.tsx",
-			"types": "./src/eco-embed.tsx"
+			"default": "./src/eco-embed.ts",
+			"types": "./src/eco-embed.ts"
 		}
 	},
 	"repository": {

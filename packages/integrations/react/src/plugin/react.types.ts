@@ -1,6 +1,5 @@
 import type { AssetDefinition } from '@ecopages/core/integration';
-import type { EcoBuildPlugin } from '@ecopages/core/integration';
-import type { MdxCompilerOptionsInput } from '@ecopages/mdx/core';
+import type { MdxCompilerOptionsInput } from '@ecopages/mdx/core/utils';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import type { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
 
@@ -14,8 +13,7 @@ export type ReactPluginOptions = {
 	dependencies?: AssetDefinition[];
 	/**
 	 * When true, always emit the page browser graph / hydration assets for React
-	 * page entries, even when the page does not declare `dependencies.modules`
-	 * and no router adapter is configured.
+	 * page entries, even when no router adapter is configured.
 	 *
 	 * @remarks
 	 * This does not skip the client-graph AST boundary. Server-only
@@ -73,15 +71,6 @@ export type ReactPluginOptions = {
 
 export type ReactRendererConfig = {
 	routerAdapter?: ReactRouterAdapter;
-	/**
-	 * Returns the plugin-owned MDX loader, creating it on first call. Set only
-	 * when MDX is enabled.
-	 *
-	 * @remarks
-	 * Server builds, browser bundles and HMR rebuilds all use this one loader, so
-	 * they share its compile cache.
-	 */
-	getMdxLoaderPlugin?: () => EcoBuildPlugin;
 	mdxExtensions?: string[];
 	hmrPageMetadataCache?: HmrPageMetadataCache;
 	/**

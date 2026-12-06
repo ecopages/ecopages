@@ -2,16 +2,16 @@ import type { PagePackageResult } from '../../types/contracts.ts';
 import type { ProcessedAsset } from './assets.types.ts';
 import type { PageBrowserGraphResult } from '../../types/contracts.ts';
 
-function getSuppressedSourceFilepaths(assets: ProcessedAsset[]): Set<string> {
+function getSuppressedSourceKeys(assets: ProcessedAsset[]): Set<string> {
 	const suppressed = new Set<string>();
 
 	for (const asset of assets) {
 		if (
 			(asset.packageRole === 'page-style' || asset.packageRole === 'page-script') &&
-			Array.isArray(asset.bundledSourceFilepaths)
+			Array.isArray(asset.bundledSourceKeys)
 		) {
-			for (const filepath of asset.bundledSourceFilepaths) {
-				suppressed.add(filepath);
+			for (const sourceKey of asset.bundledSourceKeys) {
+				suppressed.add(sourceKey);
 			}
 		}
 	}
@@ -80,7 +80,7 @@ export function createPagePackage(
 		separateAssets: [],
 		dynamicChunks: [],
 	};
-	const suppressedSourceFilepaths = getSuppressedSourceFilepaths(allAssets);
+	const suppressedSourceKeys = getSuppressedSourceKeys(allAssets);
 
 	for (const asset of allAssets) {
 		classifyProcessedAsset(asset, buckets);
@@ -89,7 +89,7 @@ export function createPagePackage(
 	return {
 		assets: allAssets,
 		pageBrowserGraph: options.pageBrowserGraph,
-		htmlAssets: allAssets.filter((asset) => shouldIncludeInHtml(asset, suppressedSourceFilepaths)),
+		htmlAssets: allAssets.filter((asset) => shouldIncludeInHtml(asset, suppressedSourceKeys)),
 		pageScript: buckets.pageScript,
 		pageStylesheet: buckets.pageStylesheet,
 		inlineAssets: buckets.inlineAssets,
@@ -98,12 +98,12 @@ export function createPagePackage(
 	};
 }
 
-function shouldIncludeInHtml(asset: ProcessedAsset, suppressedSourceFilepaths: Set<string>): boolean {
+function shouldIncludeInHtml(asset: ProcessedAsset, suppressedSourceKeys: Set<string>): boolean {
 	if (asset.excludeFromHtml) {
 		return false;
 	}
 
-	if (asset.sourceFilepath && suppressedSourceFilepaths.has(asset.sourceFilepath)) {
+	if (asset.sourceKey && suppressedSourceKeys.has(asset.sourceKey)) {
 		return false;
 	}
 

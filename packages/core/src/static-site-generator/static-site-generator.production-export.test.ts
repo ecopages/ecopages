@@ -16,10 +16,12 @@ import { DEFAULT_ECOPAGES_WORK_DIR } from '../constants.ts';
 import { createAppRuntime } from '../config/assembly/app-runtime.ts';
 import { StaticSiteGenerator } from './static-site-generator.ts';
 import { appLogger } from '../global/app-logger.ts';
+import { contentHash } from '../utils/content-hash.ts';
 import {
 	TestIntegrationRenderer,
 	testAssetService,
 } from '../route-renderer/orchestration/integration-renderer.test-fixtures.ts';
+import { attachBuildRuntime } from '../config/assembly/build-runtime.ts';
 
 const shouldBuildPagesUnifiedGraphMock = vi.hoisted(() => vi.fn(() => false));
 
@@ -56,12 +58,14 @@ const createMockConfig = (): EcoPagesAppConfig => {
 		absolutePaths: {
 			distDir: '/test/project/dist/client',
 			workDir: '/test/project/.eco',
+			pagesDir: '/test/project/src/pages',
 		} as EcoPagesAppConfig['absolutePaths'],
 		loaders: new Map(),
 		integrations: [],
 		processors: new Map(),
 	} as unknown as EcoPagesAppConfig;
 	createAppRuntime(config, { globalScriptResolution: 'browser-build' });
+	attachBuildRuntime(config);
 	return config;
 };
 
@@ -72,13 +76,38 @@ describe('StaticSiteGenerator production export', () => {
 		vi.restoreAllMocks();
 	});
 
+	test('stamps the exported default error documents even in a build with no Pages', async () => {
+		writes.length = 0;
+		fileSystem.ensureDir = () => {};
+		fileSystem.write = (filePath, contents) => writes.push({ filePath, contents });
+		vi.stubEnv('NODE_ENV', 'production');
+		const appConfig = createMockConfig();
+		await new StaticSiteGenerator({ appConfig }).run({
+			router: { listStaticGenerationRoutes: async () => [] },
+			baseUrl: appConfig.baseUrl,
+			routeRendererFactory: {
+				getPageRenderer: () => {
+					throw new Error('No Page to render');
+				},
+				getExplicitViewRenderer: () => null,
+			},
+		});
+
+		for (const status of [404, 500]) {
+			const output = writes.find(({ filePath }) => filePath === `/test/project/dist/client/${status}.html`);
+			expect(String(output?.contents).match(/<meta name="eco-browser-build"[^>]*>/g)).toEqual([
+				`<meta name="eco-browser-build" content="${contentHash('')}">`,
+			]);
+		}
+	});
+
 	test('runs props once per expanded path, includes each path in the sitemap, and prebuilds no browser graph for an endpoint route', async () => {
 		writes.length = 0;
 		fileSystem.ensureDir = () => {};
 		fileSystem.write = (filePath, contents) => writes.push({ filePath, contents });
 
 		const appConfig = createMockConfig();
-		const routeFile = '/src/pages/blog/[slug].tsx';
+		const routeFile = '/test/project/src/pages/blog/[slug].tsx';
 		type PageProps = { slug: string | string[] | undefined };
 		const propsMock = vi.fn(async ({ params }: Parameters<GetProps<PageProps>>[0]) => ({
 			slug: params.slug,
@@ -95,7 +124,7 @@ describe('StaticSiteGenerator production export', () => {
 		Page.metadata = metadata;
 		Page.config = {
 			integration: 'test-renderer',
-			identity: { id: 'static-props-page', file: routeFile, integration: 'test-renderer' },
+			identity: { id: 'static-props-page', file: routeFile, integration: 'test-renderer', defaultPage: true },
 		};
 
 		class StaticExportRenderer extends TestIntegrationRenderer {
@@ -104,7 +133,7 @@ describe('StaticSiteGenerator production export', () => {
 
 		const renderer = new StaticExportRenderer({
 			appConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const planProductionRoutes = vi.spyOn(renderer, 'planProductionRoutes');
 		renderer.PageModule = { default: Page };
@@ -141,7 +170,7 @@ describe('StaticSiteGenerator production export', () => {
 							pathname: '/api/users/[id]',
 							kind: 'dynamic',
 							role: 'endpoint',
-							filePath: '/src/pages/api/users/[id].api.ts',
+							filePath: '/test/project/src/pages/api/users/[id].api.ts',
 							paramNames: ['id'],
 						},
 					],
@@ -171,6 +200,12 @@ describe('StaticSiteGenerator production export', () => {
 				expect.objectContaining({ filePath: '/test/project/dist/client/blog/second.html' }),
 			]),
 		);
+		for (const slug of ['first', 'second']) {
+			const output = writes.find(({ filePath }) => filePath === `/test/project/dist/client/blog/${slug}.html`);
+			expect(String(output?.contents).match(/<meta name="eco-browser-build"[^>]*>/g)).toEqual([
+				`<meta name="eco-browser-build" content="${contentHash('')}">`,
+			]);
+		}
 		const sitemap = writes.find(({ filePath }) => filePath === '/test/project/dist/client/sitemap.xml');
 		expect(sitemap?.contents).toContain('<loc>https://example.com/blog/first</loc>');
 		expect(sitemap?.contents).toContain('<loc>https://example.com/blog/second</loc>');
@@ -180,7 +215,7 @@ describe('StaticSiteGenerator production export', () => {
 		writes.length = 0;
 		fileSystem.ensureDir = () => {};
 		fileSystem.write = (filePath, contents) => writes.push({ filePath, contents });
-		const routeFile = '/src/pages/blog/[slug].tsx';
+		const routeFile = '/test/project/src/pages/blog/[slug].tsx';
 		type PageProps = { slug: string | string[] | undefined };
 		const Page = (({ slug }: PageProps) => `<p>${slug}</p>`) as StaticEcoPageComponent<PageProps>;
 		Page.props = async ({ params }) => {
@@ -189,7 +224,7 @@ describe('StaticSiteGenerator production export', () => {
 		};
 		Page.config = {
 			integration: 'test-renderer',
-			identity: { id: 'unplannable-page', file: routeFile, integration: 'test-renderer' },
+			identity: { id: 'unplannable-page', file: routeFile, integration: 'test-renderer', defaultPage: true },
 		};
 		class StaticExportRenderer extends TestIntegrationRenderer {
 			protected override async ensureIntegrationRuntimeActivated(): Promise<void> {}
@@ -209,7 +244,7 @@ describe('StaticSiteGenerator production export', () => {
 		})) satisfies StaticGenerationRoute[];
 		const run = (keepGoing: boolean) => {
 			const appConfig = createMockConfig();
-			const renderer = new StaticExportRenderer({ appConfig, assetProcessingService: testAssetService });
+			const renderer = new StaticExportRenderer({ appConfig, assetResolver: testAssetService });
 			renderer.PageModule = { default: Page };
 			renderer.HtmlTemplate = (({ children }: HtmlTemplateProps) =>
 				`<html><body>${String(children ?? '')}</body></html>`) as EcoComponent<HtmlTemplateProps>;
@@ -245,7 +280,7 @@ describe('StaticSiteGenerator production export', () => {
 	test('warns about a route template that cannot be planned without request props and keeps building', async () => {
 		fileSystem.ensureDir = () => {};
 		fileSystem.write = () => {};
-		const routeFile = '/src/pages/products/[slug].tsx';
+		const routeFile = '/test/project/src/pages/products/[slug].tsx';
 		const Page = (() => '<p>product</p>') as StaticEcoPageComponent<Record<string, unknown>>;
 		Page.resolveDependencies = async ({ props }) => {
 			if (!props.slug) throw new Error('a product needs its slug');
@@ -253,13 +288,13 @@ describe('StaticSiteGenerator production export', () => {
 		};
 		Page.config = {
 			integration: 'test-renderer',
-			identity: { id: 'product-template', file: routeFile, integration: 'test-renderer' },
+			identity: { id: 'product-template', file: routeFile, integration: 'test-renderer', defaultPage: true },
 		};
 		class StaticExportRenderer extends TestIntegrationRenderer {
 			protected override async ensureIntegrationRuntimeActivated(): Promise<void> {}
 		}
 		const appConfig = createMockConfig();
-		const renderer = new StaticExportRenderer({ appConfig, assetProcessingService: testAssetService });
+		const renderer = new StaticExportRenderer({ appConfig, assetResolver: testAssetService });
 		renderer.PageModule = { default: Page };
 		renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
 		vi.stubEnv('NODE_ENV', 'production');
@@ -287,7 +322,7 @@ describe('StaticSiteGenerator production export', () => {
 			});
 
 			expect(warn).toHaveBeenCalledWith(
-				expect.stringContaining('Could not plan /src/pages/products/[slug].tsx without request props'),
+				expect.stringContaining('Could not plan src/pages/products/[slug].tsx without request props'),
 				'a product needs its slug',
 			);
 		} finally {
@@ -298,14 +333,14 @@ describe('StaticSiteGenerator production export', () => {
 	test('plans a dynamic Page once per paths entry without a parameter-free template plan', async () => {
 		fileSystem.ensureDir = () => {};
 		fileSystem.write = () => {};
-		const routeFile = '/src/pages/products/[slug].tsx';
+		const routeFile = '/test/project/src/pages/products/[slug].tsx';
 		const props = vi.fn(async ({ params }: { params: Record<string, unknown> }) => ({ slug: params.slug }));
 		const resolveDependencies = vi.fn(async ({ params }: GetDynamicPageDependenciesContext) => {
 			if (!params?.slug) throw new Error('a product needs its slug');
 			return { components: [] };
 		});
 		const Page = eco.page({
-			identity: { id: 'product-entries', file: routeFile, integration: 'test-renderer' },
+			identity: { id: 'product-entries', file: routeFile, integration: 'test-renderer', defaultPage: true },
 			integration: 'test-renderer',
 			cache: 'dynamic',
 			paths: async () => [{ params: { slug: 'one' } }],
@@ -317,7 +352,7 @@ describe('StaticSiteGenerator production export', () => {
 			protected override async ensureIntegrationRuntimeActivated(): Promise<void> {}
 		}
 		const appConfig = createMockConfig();
-		const renderer = new StaticExportRenderer({ appConfig, assetProcessingService: testAssetService });
+		const renderer = new StaticExportRenderer({ appConfig, assetResolver: testAssetService });
 		renderer.PageModule = { default: Page };
 		renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
 		const templateRoute = {
@@ -359,7 +394,7 @@ describe('StaticSiteGenerator production export', () => {
 	test('builds a Dynamic Page with paths whose metadata reads props, without running either', async () => {
 		fileSystem.ensureDir = () => {};
 		fileSystem.write = () => {};
-		const routeFile = '/src/pages/posts/[slug].tsx';
+		const routeFile = '/test/project/src/pages/posts/[slug].tsx';
 		const props = vi.fn(async ({ params }: { params: Record<string, unknown> }) => ({
 			post: { title: String(params.slug) },
 		}));
@@ -368,7 +403,7 @@ describe('StaticSiteGenerator production export', () => {
 			description: 'Post',
 		}));
 		const Page = eco.page({
-			identity: { id: 'post-entries', file: routeFile, integration: 'test-renderer' },
+			identity: { id: 'post-entries', file: routeFile, integration: 'test-renderer', defaultPage: true },
 			integration: 'test-renderer',
 			cache: 'dynamic',
 			paths: async () => [{ params: { slug: 'one' } }],
@@ -380,7 +415,7 @@ describe('StaticSiteGenerator production export', () => {
 			protected override async ensureIntegrationRuntimeActivated(): Promise<void> {}
 		}
 		const appConfig = createMockConfig();
-		const renderer = new StaticExportRenderer({ appConfig, assetProcessingService: testAssetService });
+		const renderer = new StaticExportRenderer({ appConfig, assetResolver: testAssetService });
 		renderer.PageModule = { default: Page };
 		renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
 		const templateRoute = {
@@ -421,13 +456,13 @@ describe('StaticSiteGenerator production export', () => {
 		writes.length = 0;
 		fileSystem.ensureDir = () => {};
 		fileSystem.write = (filePath, contents) => writes.push({ filePath, contents });
-		const routeFile = '/src/pages/dashboard.tsx';
+		const routeFile = '/test/project/src/pages/dashboard.tsx';
 		const props = vi.fn(async ({ locals }: { locals: { session?: { userId: string } | null } }) => {
 			if (!locals.session) throw new Error('dashboard props needs a session');
 			return { userId: locals.session.userId };
 		});
 		const Page = eco.page({
-			identity: { id: 'dashboard', file: routeFile, integration: 'test-renderer' },
+			identity: { id: 'dashboard', file: routeFile, integration: 'test-renderer', defaultPage: true },
 			integration: 'test-renderer',
 			cache: 'dynamic',
 			props,
@@ -437,7 +472,7 @@ describe('StaticSiteGenerator production export', () => {
 			protected override async ensureIntegrationRuntimeActivated(): Promise<void> {}
 		}
 		const appConfig = createMockConfig();
-		const renderer = new StaticExportRenderer({ appConfig, assetProcessingService: testAssetService });
+		const renderer = new StaticExportRenderer({ appConfig, assetResolver: testAssetService });
 		renderer.PageModule = { default: Page };
 		renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
 		const templateRoute = {
@@ -481,10 +516,10 @@ describe('StaticSiteGenerator production export', () => {
 	test('fails the build for a Dynamic collection Page entry that cannot be planned, naming its file and Params', async () => {
 		fileSystem.ensureDir = () => {};
 		fileSystem.write = () => {};
-		const routeFile = '/src/pages/posts/[slug].tsx';
+		const routeFile = '/test/project/src/pages/posts/[slug].tsx';
 		const props = vi.fn(async () => ({}));
 		const Page = eco.page({
-			identity: { id: 'post-entry', file: routeFile, integration: 'test-renderer' },
+			identity: { id: 'post-entry', file: routeFile, integration: 'test-renderer', defaultPage: true },
 			integration: 'test-renderer',
 			cache: 'dynamic',
 			props,
@@ -498,7 +533,7 @@ describe('StaticSiteGenerator production export', () => {
 			protected override async ensureIntegrationRuntimeActivated(): Promise<void> {}
 		}
 		const appConfig = createMockConfig();
-		const renderer = new StaticExportRenderer({ appConfig, assetProcessingService: testAssetService });
+		const renderer = new StaticExportRenderer({ appConfig, assetResolver: testAssetService });
 		renderer.PageModule = { default: Page };
 		renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
 		const templateRoute = {
@@ -534,7 +569,7 @@ describe('StaticSiteGenerator production export', () => {
 
 			expect(failure).toBeInstanceOf(AggregateError);
 			expect((failure as AggregateError).errors.map(String)).toEqual([
-				'Error: Failed to generate route plan for /src/pages/posts/[slug].tsx {"slug":"chart"}',
+				'Error: Failed to generate route plan for src/pages/posts/[slug].tsx {"slug":"chart"}',
 			]);
 			expect(String(((failure as AggregateError).errors[0] as Error).cause)).toContain(
 				'chart dependencies are unavailable',
@@ -551,14 +586,19 @@ describe('StaticSiteGenerator production export', () => {
 		fileSystem.write = (filePath, contents) => writes.push({ filePath, contents });
 
 		const appConfig = createMockConfig();
-		const routeFile = '/src/pages/posts/[slug].tsx';
+		const routeFile = '/test/project/src/pages/posts/[slug].tsx';
 		type PageProps = { slug: string | string[] | undefined };
 		const props = vi.fn(async ({ params }: { params: Record<string, string | string[]> }) => ({
 			slug: params.slug,
 		}));
 		const resolveDependencies = vi.fn(async (_context: GetDynamicPageDependenciesContext) => ({ components: [] }));
 		const Page = eco.page<PageProps>({
-			identity: { id: 'dynamic-collection-page', file: routeFile, integration: 'test-renderer' },
+			identity: {
+				id: 'dynamic-collection-page',
+				file: routeFile,
+				integration: 'test-renderer',
+				defaultPage: true,
+			},
 			integration: 'test-renderer',
 			cache: 'dynamic',
 			paths: async () => [{ params: { slug: 'plain' } }, { params: { slug: 'chart' } }],
@@ -573,7 +613,7 @@ describe('StaticSiteGenerator production export', () => {
 
 		const renderer = new StaticExportRenderer({
 			appConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const planProductionRoutes = vi.spyOn(renderer, 'planProductionRoutes');
 		renderer.PageModule = { default: Page };
@@ -648,7 +688,7 @@ describe('StaticSiteGenerator production export', () => {
 		fileSystem.write = (filePath, contents) => writes.push({ filePath, contents });
 
 		const appConfig = createMockConfig();
-		const routeFile = '/src/views/archive/[slug].tsx';
+		const routeFile = '/test/project/src/views/archive/[slug].tsx';
 		type ViewProps = { slug: string | string[] | undefined };
 		const paths = vi.fn(async () => [{ params: { slug: 'spring' } }]);
 		const props = vi.fn(async ({ params }: Parameters<GetProps<ViewProps>>[0]) => ({
@@ -659,7 +699,7 @@ describe('StaticSiteGenerator production export', () => {
 		view.props = props;
 		view.config = {
 			integration: 'test-renderer',
-			identity: { id: 'explicit-view', file: routeFile, integration: 'test-renderer' },
+			identity: { id: 'explicit-view', file: routeFile, integration: 'test-renderer', defaultPage: true },
 		};
 
 		class StaticExportRenderer extends TestIntegrationRenderer {
@@ -668,7 +708,7 @@ describe('StaticSiteGenerator production export', () => {
 
 		const renderer = new StaticExportRenderer({
 			appConfig,
-			assetProcessingService: testAssetService,
+			assetResolver: testAssetService,
 		});
 		const planProductionRoutes = vi.spyOn(renderer, 'planProductionRoutes');
 		renderer.PageModule = { default: view };

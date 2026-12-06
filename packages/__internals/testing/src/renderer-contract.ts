@@ -3,7 +3,7 @@ import { eco, type EcoComponent, type EcoFunctionComponent } from '@ecopages/cor
 import { HttpError } from '@ecopages/core/errors';
 import type { ComponentRenderInput, ComponentRenderResult } from '@ecopages/core/integration';
 import type { IntegrationRenderer } from '@ecopages/core/integration';
-import type { AssetProcessingService } from '@ecopages/core/integration';
+import type { AssetResolver } from '@ecopages/core/integration';
 import {
 	createDeferredIntegrationPlugin,
 	htmlDocumentHead,
@@ -47,7 +47,7 @@ export type RendererContractViewSpec = {
 
 export type RendererContractRendererOptions = {
 	integrations: AnyIntegrationPlugin[];
-	processDependencies: AssetProcessingService['processDependencies'];
+	processDependencies: AssetResolver['processDependencies'];
 };
 
 /**
@@ -79,7 +79,7 @@ function createDeferredWidget(): EcoComponent {
 	return eco.component<Record<string, unknown>, string>({
 		identity: {
 			id: 'deferred-widget',
-			file: '/app/components/deferred-widget.deferred.tsx',
+			file: 'components/deferred-widget.deferred.tsx',
 			integration: 'deferred',
 		},
 		integration: 'deferred',
@@ -115,7 +115,7 @@ export function describeRendererContract(harness: RendererContractHarness): void
 			config: {
 				identity: {
 					id: 'contract-island',
-					file: '/project/src/components/contract-island.tsx',
+					file: 'src/components/contract-island.tsx',
 					integration: name,
 				},
 				dependencies: { scripts: ['./contract-island.script.ts'] },
@@ -251,7 +251,7 @@ export function describeRendererContract(harness: RendererContractHarness): void
 					(rejection: unknown) => rejection,
 				);
 
-			expect(HttpError.isHttpError(error)).toBe(true);
+			expect(error instanceof HttpError).toBe(true);
 			expect((error as HttpError).status).toBe(500);
 			expect((error as Error).message).toBe(`${errorPrefix}: page failed`);
 			expect((error as Error).cause).toBeInstanceOf(Error);
@@ -274,9 +274,7 @@ export function createStringMarkupContractFactories(
 		makeComponent({ tag, acceptsChildren, asLayout, config, embed }) {
 			const identity =
 				config?.identity ??
-				(asLayout
-					? { id: 'contract-layout', file: '/app/layouts/contract.tsx', integration: name }
-					: undefined);
+				(asLayout ? { id: 'contract-layout', file: 'layouts/contract.tsx', integration: name } : undefined);
 			const dependencies = { ...config?.dependencies, ...(embed ? { components: embed } : {}) };
 			const renderMarkup = (props: Record<string, unknown>) =>
 				`<${tag}>${props.text ?? ''}${acceptsChildren ? String(props.children ?? '') : ''}${(embed ?? [])

@@ -1,0 +1,44 @@
+.skip-link {
+	@apply absolute -top-20 left-4 z-50 rounded px-3 py-2 bg-primary text-on-primary;
+}
+
+.skip-link:focus {
+	@apply top-4;
+}
+
+.site-header {
+	@apply sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur;
+}
+
+.site-header__inner {
+	@apply mx-auto flex w-full max-w-6xl items-center gap-4 px-4 py-3;
+}
+
+.site-logo {
+	@apply inline-flex shrink-0 items-center gap-2 text-lg font-semibold no-underline text-primary;
+	letter-spacing: -0.02em;
+}
+
+.site-main {
+	@apply mx-auto w-full max-w-6xl flex-1 px-4 py-8;
+}
+
+.site-footer {
+	@apply border-t border-border text-sm text-on-surface-container;
+
+	a {
+		@apply underline underline-offset-2;
+	}
+
+	p {
+		@apply m-0;
+	}
+}
+
+.site-footer__inner {
+	@apply mx-auto flex w-full max-w-6xl flex-col gap-2 px-4 py-8 md:flex-row md:justify-between md:gap-6;
+}
+
+.site-footer__links {
+	@apply flex shrink-0 flex-wrap gap-x-4 gap-y-1;
+}

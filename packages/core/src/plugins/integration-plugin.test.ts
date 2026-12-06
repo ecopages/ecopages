@@ -1,11 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-	IntegrationPlugin,
-	type IntegrationPluginConfig,
-	type IntegrationRuntimeContext,
-} from './integration-plugin.ts';
+import { IntegrationPlugin, type IntegrationRuntimeContext, type ServeIntegration } from './integration-plugin.ts';
+import { TestIntegrationPlugin, testIntegrationConfig } from '../__fixtures__/test-integration.ts';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import { AssetProcessingService } from '../assets/asset-processing-service/asset-processing.service.ts';
+import { LedgerAssetResolver } from '../assets/asset-processing-service/asset-resolver.ts';
 import type { IHmrManager } from '../types/contracts.ts';
 import type { AssetDefinition } from '../assets/asset-processing-service';
 import type { IntegrationRendererRenderOptions, RouteRendererBody } from '../types/contracts.ts';
@@ -13,7 +11,7 @@ import {
 	createIntegrationRenderer,
 	IntegrationRenderer,
 } from '../route-renderer/orchestration/integration-renderer.ts';
-import { requireAppRuntime } from '../utils/app-runtime.ts';
+import { MISSING_BUILD_RUNTIME, requireAppRuntime } from '../utils/app-runtime.ts';
 
 class NamelessRenderer extends IntegrationRenderer {
 	declare name: string;
@@ -27,36 +25,25 @@ class NamelessRenderer extends IntegrationRenderer {
 	}
 }
 
-class TestIntegrationPlugin extends IntegrationPlugin {
-	renderer = NamelessRenderer;
-}
-
 describe('IntegrationPlugin', () => {
 	let plugin: TestIntegrationPlugin;
-	const config: IntegrationPluginConfig = {
-		name: 'test-plugin',
-		extensions: ['.test'],
-		integrationDependencies: [],
-	};
+	const config = testIntegrationConfig({ name: 'test-plugin', extensions: ['.test'], renderer: NamelessRenderer });
 
 	beforeEach(() => {
 		plugin = new TestIntegrationPlugin(config);
 	});
 
 	it('should initialize with correct config values', () => {
-		expect(plugin.name).toBe(config.name);
-		expect(plugin.extensions).toEqual(config.extensions);
+		expect(plugin.name).toBe('test-plugin');
+		expect(plugin.extensions).toEqual(['.test']);
 		expect(plugin.bundlesPageDependencies).toBe(false);
-		expect(plugin.getResolvedIntegrationDependencies()).toEqual(
-			config.integrationDependencies as AssetDefinition[],
-		);
+		expect(plugin.getResolvedIntegrationDependencies()).toEqual([]);
 	});
 
 	it('should initialize with empty dependencies if not provided', () => {
-		const pluginWithoutDeps = new TestIntegrationPlugin({
-			name: 'test',
-			extensions: [],
-		});
+		const pluginWithoutDeps = new TestIntegrationPlugin(
+			testIntegrationConfig({ name: 'test', extensions: [], renderer: NamelessRenderer }),
+		);
 		expect(pluginWithoutDeps.getResolvedIntegrationDependencies()).toEqual([]);
 	});
 
@@ -75,7 +62,14 @@ describe('IntegrationPlugin', () => {
 			position: 'head',
 		};
 		const resolved = { kind: 'script' as const, content: 'globalThis.x = 1;', inline: true };
-		const globalsPlugin = new TestIntegrationPlugin({ ...config, integrationDependencies: [script] });
+		const globalsPlugin = new TestIntegrationPlugin(
+			testIntegrationConfig({
+				name: 'test-plugin',
+				extensions: ['.test'],
+				renderer: NamelessRenderer,
+				integrationDependencies: [script],
+			}),
+		);
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: '/app', integrations: [globalsPlugin] });
 		const processDependencies = vi
 			.spyOn(AssetProcessingService.prototype, 'processDependencies')
@@ -102,7 +96,14 @@ describe('IntegrationPlugin', () => {
 		};
 		const first = { kind: 'script' as const, content: 'first', inline: true };
 		const second = { kind: 'script' as const, content: 'second', inline: true };
-		const globalsPlugin = new TestIntegrationPlugin({ ...config, integrationDependencies: [script] });
+		const globalsPlugin = new TestIntegrationPlugin(
+			testIntegrationConfig({
+				name: 'test-plugin',
+				extensions: ['.test'],
+				renderer: NamelessRenderer,
+				integrationDependencies: [script],
+			}),
+		);
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: '/app', integrations: [globalsPlugin] });
 		vi.spyOn(AssetProcessingService.prototype, 'processDependencies')
 			.mockResolvedValueOnce([first])
@@ -131,7 +132,11 @@ describe('IntegrationPlugin', () => {
 			registerDevTransformContributor: vi.fn(),
 			registerEntrypoint: vi.fn(),
 			registerScriptEntrypoint: vi.fn(),
-			rewriteModuleImports: vi.fn(),
+			invalidateCompiledModules: vi.fn(),
+			markFilesChanged: vi.fn(),
+			markPluginModulesStale: vi.fn(),
+			registerEntrypoints: vi.fn(),
+			resolveModuleUrl: vi.fn(),
 			setEnabled: vi.fn(),
 			stop: vi.fn(),
 			isEnabled: vi.fn(() => true),
@@ -139,21 +144,23 @@ describe('IntegrationPlugin', () => {
 			getWatchedFiles: vi.fn(() => new Map()),
 			getRegisteredEntrypoints: vi.fn(() => new Map()),
 			tryHandleDevClientRequest: vi.fn(async () => null),
-			tryHandleAssetRequest: vi.fn(() => null),
 			injectDevClientRuntimes: vi.fn(async (response: Response) => response),
+			serveDevDocument: vi.fn(async (_request: Request, response: Response) => response),
+			getDevToolbarContribution: vi.fn(),
 			getDefaultContext: vi.fn(),
 			handleFileChanges: vi.fn(),
 			reportBuildError: vi.fn(),
+			appliesInPlaceOnForeignPages: vi.fn(() => false),
 		} satisfies IHmrManager;
 		const strategy = { matches: vi.fn(() => false), process: vi.fn(), priority: 10, type: 'integration' } as any;
 		const pluginWithStrategy = new (class extends TestIntegrationPlugin {
 			override hmr({ runtime }: IntegrationRuntimeContext): void {
-				runtime.hmr?.registerStrategy(strategy);
+				runtime.build!.hmr?.registerStrategy(strategy);
 			}
 		})(config);
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: '/app', integrations: [pluginWithStrategy] });
 		const runtime = requireAppRuntime(appConfig);
-		runtime.hmr = hmrManager;
+		runtime.build!.hmr = hmrManager;
 
 		pluginWithStrategy.hmr({ appConfig, runtime });
 
@@ -161,9 +168,7 @@ describe('IntegrationPlugin', () => {
 	});
 
 	it('stamps the integration name onto the renderer created from its runtime base', async () => {
-		const pluginWithRenderer = new (class extends TestIntegrationPlugin {
-			override renderer = NamelessRenderer;
-		})(config);
+		const pluginWithRenderer = new TestIntegrationPlugin(config);
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: '/app', integrations: [pluginWithRenderer] });
 		vi.spyOn(AssetProcessingService.prototype, 'processDependencies').mockResolvedValue([]);
 		await pluginWithRenderer.setup({ appConfig, runtime: requireAppRuntime(appConfig) });
@@ -172,10 +177,8 @@ describe('IntegrationPlugin', () => {
 		expect(renderer.name).toBe('test-plugin');
 	});
 
-	it('shares one app renderer across repeated lookups and forwards HMR attachment', async () => {
-		const pluginWithRenderer = new (class extends TestIntegrationPlugin {
-			override renderer = NamelessRenderer;
-		})(config);
+	it('shares one app renderer across repeated lookups, and keeps it when HMR attaches', async () => {
+		const pluginWithRenderer = new TestIntegrationPlugin(config);
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: '/app', integrations: [pluginWithRenderer] });
 		vi.spyOn(AssetProcessingService.prototype, 'processDependencies').mockResolvedValue([]);
 		await pluginWithRenderer.setup({ appConfig, runtime: requireAppRuntime(appConfig) });
@@ -188,17 +191,35 @@ describe('IntegrationPlugin', () => {
 		expect(createRenderer).toHaveBeenCalledTimes(1);
 		await pluginWithRenderer.setup({ appConfig, runtime: requireAppRuntime(appConfig) });
 		const rendererAfterSetup = pluginWithRenderer.getRenderer();
-		const setRendererHmrManager = vi.spyOn(rendererAfterSetup, 'setHmrManager');
 		expect(rendererAfterSetup).not.toBe(first);
 		expect(createRenderer).toHaveBeenCalledTimes(2);
 
 		const hmrManager = {} as IHmrManager;
 		const runtime = requireAppRuntime(appConfig);
-		runtime.hmr = hmrManager;
+		runtime.build!.hmr = hmrManager;
 		pluginWithRenderer.hmr({ appConfig, runtime });
 
 		expect(pluginWithRenderer.getRenderer()).toBe(rendererAfterSetup);
-		expect(setRendererHmrManager).toHaveBeenCalledWith(hmrManager);
+	});
+
+	it('resolves assets from the sealed ledger, and through the Processors otherwise', async () => {
+		const appConfig = await finalizeEcoPagesConfig({ rootDir: '/app', integrations: [plugin] });
+		const runtime = requireAppRuntime(appConfig);
+
+		await plugin.setup({ appConfig, runtime });
+		expect(plugin['assetResolver']).toBeInstanceOf(AssetProcessingService);
+
+		runtime.processedAssets.seal();
+		await plugin.setup({ appConfig, runtime });
+		expect(plugin['assetResolver']).toBeInstanceOf(LedgerAssetResolver);
+	});
+
+	it('fails setup of an unsealed app that has no build runtime, which could not process an asset', async () => {
+		const appConfig = await finalizeEcoPagesConfig({ rootDir: '/app', integrations: [plugin] });
+		const runtime = requireAppRuntime(appConfig);
+		runtime.build = null;
+
+		await expect(plugin.setup({ appConfig, runtime })).rejects.toThrow(MISSING_BUILD_RUNTIME);
 	});
 
 	it('allows integrations to add renderer options through createRenderer', async () => {
@@ -214,6 +235,67 @@ describe('IntegrationPlugin', () => {
 		expect(pluginWithOverride.getRenderer().name).toBe('test-plugin');
 	});
 
+	it('takes its name, extensions, flags and global assets from the serve half it composes', () => {
+		const script: AssetDefinition = { kind: 'script', source: 'content', content: 'x', position: 'head' };
+		const serveIntegration: ServeIntegration = {
+			name: 'composed',
+			extensions: ['.composed.ts'],
+			renderer: (base) => new NamelessRenderer(base),
+			serverDom: { kind: 'repair', install: () => {} },
+			ssrScriptPreload: 'own',
+			bundlesPageDependencies: true,
+			acceptsParams: false,
+			integrationDependencies: [script],
+		};
+		const composed = new TestIntegrationPlugin({
+			serve: { module: '@example/composed/serve', options: { flag: true } },
+			serveIntegration,
+		});
+
+		expect(composed.serve).toEqual({ module: '@example/composed/serve', options: { flag: true } });
+		expect(composed.serveIntegration).toBe(serveIntegration);
+		expect(composed).toMatchObject({
+			name: 'composed',
+			extensions: ['.composed.ts'],
+			serverDom: serveIntegration.serverDom,
+			ssrScriptPreload: 'own',
+			bundlesPageDependencies: true,
+			acceptsParams: false,
+		});
+		expect(composed.getIntegrationDependencies()).toEqual([script]);
+	});
+
+	it('renders with the serve half renderer, and runs its setup and teardown after its own', async () => {
+		const events: string[] = [];
+		const composed = new TestIntegrationPlugin({
+			serve: { module: '@example/composed/serve', options: {} },
+			serveIntegration: {
+				name: 'composed',
+				extensions: ['.composed.ts'],
+				renderer: (base) => {
+					events.push('renderer');
+					return new NamelessRenderer(base);
+				},
+				bundlesPageDependencies: false,
+				acceptsParams: true,
+				integrationDependencies: [],
+				setup: ({ appConfig }) => {
+					events.push(`setup ${appConfig.rootDir}`);
+				},
+				teardown: () => {
+					events.push('teardown');
+				},
+			},
+		});
+		const appConfig = await finalizeEcoPagesConfig({ rootDir: '/app', integrations: [composed] });
+
+		await composed.setup({ appConfig, runtime: requireAppRuntime(appConfig) });
+		expect(composed.getRenderer()).toBeInstanceOf(NamelessRenderer);
+		await composed.teardown();
+
+		expect(events).toEqual([`setup ${appConfig.rootDir}`, 'renderer', 'teardown']);
+	});
+
 	describe('ssrScriptPreload', () => {
 		const preloaderInit = {
 			cacheScope: 'test-preload',
@@ -221,16 +303,18 @@ describe('IntegrationPlugin', () => {
 			importServerModule: async () => undefined,
 		};
 
-		class BuildsPreloaderPlugin extends IntegrationPlugin {
-			renderer = createIntegrationRenderer('preloading', ({ createSsrScriptPreloader }) => {
-				createSsrScriptPreloader(preloaderInit);
-				return {};
-			});
-		}
-
-		class BuildsNoPreloaderPlugin extends IntegrationPlugin {
-			renderer = createIntegrationRenderer('preloading', {});
-		}
+		const BuildsPreloader = createIntegrationRenderer('preloading', ({ createSsrScriptPreloader }) => {
+			createSsrScriptPreloader(preloaderInit);
+			return {};
+		});
+		const BuildsNoPreloader = createIntegrationRenderer('preloading', {});
+		const preloading = (
+			renderer: typeof BuildsPreloader,
+			ssrScriptPreload?: ServeIntegration['ssrScriptPreload'],
+		) =>
+			new TestIntegrationPlugin(
+				testIntegrationConfig({ name: 'preloading', extensions: ['.test'], renderer, ssrScriptPreload }),
+			);
 
 		async function start(plugin: IntegrationPlugin) {
 			const appConfig = await finalizeEcoPagesConfig({ rootDir: '/app', integrations: [plugin] });
@@ -239,7 +323,7 @@ describe('IntegrationPlugin', () => {
 		}
 
 		it('reports a renderer that builds a preloader without the declaration when its renderer is built', async () => {
-			const plugin = new BuildsPreloaderPlugin({ name: 'preloading', extensions: ['.test'] });
+			const plugin = preloading(BuildsPreloader);
 			await start(plugin);
 
 			expect(() => plugin.getRenderer()).toThrow(
@@ -248,9 +332,7 @@ describe('IntegrationPlugin', () => {
 		});
 
 		it('reports a declaration whose renderer builds no preloader when its renderer is built', async () => {
-			const plugin = new (class extends BuildsNoPreloaderPlugin {
-				override readonly ssrScriptPreload = 'own' as const;
-			})({ name: 'preloading', extensions: ['.test'] });
+			const plugin = preloading(BuildsNoPreloader, 'own');
 			await start(plugin);
 
 			expect(() => plugin.getRenderer()).toThrow(
@@ -259,16 +341,14 @@ describe('IntegrationPlugin', () => {
 		});
 
 		it('builds the preloader of an Integration that declares ssrScriptPreload', async () => {
-			const plugin = new (class extends BuildsPreloaderPlugin {
-				override readonly ssrScriptPreload = 'own' as const;
-			})({ name: 'preloading', extensions: ['.test'] });
+			const plugin = preloading(BuildsPreloader, 'own');
 			await start(plugin);
 
 			expect(plugin.getRenderer().buildsSsrScriptPreloader).toBe(true);
 		});
 
 		it('builds no preloader for an Integration that neither declares nor requests one', async () => {
-			const plugin = new BuildsNoPreloaderPlugin({ name: 'preloading', extensions: ['.test'] });
+			const plugin = preloading(BuildsNoPreloader);
 			await start(plugin);
 
 			expect(plugin.getRenderer().buildsSsrScriptPreloader).toBe(false);

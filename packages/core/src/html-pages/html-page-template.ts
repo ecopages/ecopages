@@ -1,5 +1,4 @@
 import { path } from '@ecopages/file-system/path';
-import { parseModuleSource } from '../cache/module-parse-cache.ts';
 import type { PageMetadataProps, PageRobotsMetadata } from '../types/contracts.ts';
 import { listCssReferences } from '../assets/asset-processing-service/processors/stylesheet/css-scanner.ts';
 import { escapeHtmlAttribute } from '../utils/html-escaping.ts';
@@ -20,6 +19,11 @@ export type HtmlFileAssetKind = 'stylesheet' | 'module-script' | 'classic-script
 
 type HtmlFileReference = {
 	filepath: string;
+	/**
+	 * The file's source key, which `loadHtmlPageModule` records so a built Page looks its output up without the
+	 * source. Unset for a file the app cannot key, which then fails as a missing file when the Page renders.
+	 */
+	key?: string;
 	/** URL as written, for error messages. */
 	reference: string;
 	tag: string;
@@ -55,6 +59,11 @@ export type HtmlAssetDeclaration =
 			tag: string;
 			contentStart: number;
 			contentEnd: number;
+			/**
+			 * The source key of the style's processing origin, the template file plus `.css`, which
+			 * `loadHtmlPageModule` records so a render keys the style without reading the disk.
+			 */
+			originKey?: string;
 	  };
 
 export type HtmlTemplatePart = string | { asset: number } | { slot: 'children' };
@@ -100,6 +109,14 @@ export type CompileHtmlTemplateOptions = {
 	srcDir: string;
 	/** Receives development warnings for relative URLs core leaves literal. */
 	warn?: (message: string) => void;
+	/**
+	 * Checks the content of each inline `<script type="module">`, throwing to reject it.
+	 *
+	 * @remarks
+	 * The check parses JavaScript, so it is build code: `loadHtmlPageModule` passes it when the build or dev compiles
+	 * a Page. A sealed start compiles only the built-in shell, which has no inline script.
+	 */
+	checkInlineModuleScript?: (file: string, content: string) => void;
 };
 
 export const CHILDREN_MARKER = 'eco:children';
@@ -159,37 +176,6 @@ function preloadedKind(element: HtmlElementNode): HtmlFileAssetKind | undefined 
 }
 
 /**
- * Throws when an inline module script imports a relative specifier, statically, by re-export, or
- * by a dynamic `import()` of a string literal.
- *
- * @remarks
- * The error replaces bundling the script: the inline content-script path builds each script
- * alone, from a file outside the source directory, so a relative import would resolve against
- * the wrong directory, and a module it shares with the Page's module scripts would be a second
- * copy that runs again.
- */
-function assertNoRelativeImport(file: string, content: string): void {
-	const { module } = parseModuleSource(`${file}.inline-module.js`, content);
-	const specifiers = [
-		...module.staticImports.map((entry) => entry.moduleRequest.value),
-		...module.staticExports.flatMap((entry) =>
-			entry.entries.map((exported) => exported.moduleRequest?.value ?? ''),
-		),
-		...module.dynamicImports.map(
-			({ moduleRequest }) =>
-				/^(['"`])([^'"`$]*)\1$/.exec(content.slice(moduleRequest.start, moduleRequest.end))?.[2] ?? '',
-		),
-	];
-	const specifier = specifiers.find((candidate) => /^\.{1,2}\//.test(candidate));
-	if (specifier) {
-		throw htmlError(
-			file,
-			`an inline <script type="module"> imports "${specifier}", which the browser would resolve against the route URL. Move the code to a file and load it with <script type="module" src="...">, so it is built with the Page's other module scripts.`,
-		);
-	}
-}
-
-/**
  * Classifies one element as a processed asset tag.
  *
  * @remarks
@@ -219,7 +205,7 @@ function readAssetDeclaration(
 	const fileAsset = classifyFileAsset(element);
 	const urlAttribute = fileAsset && getAttribute(element, fileAsset.urlAttributeName);
 	if (fileAsset?.kind === 'module-script' && !urlAttribute) {
-		assertNoRelativeImport(file, getElementText(source, element));
+		options.checkInlineModuleScript?.(file, getElementText(source, element));
 	}
 	if (!fileAsset || !urlAttribute || !isRelativeUrl(urlAttribute.value)) return undefined;
 

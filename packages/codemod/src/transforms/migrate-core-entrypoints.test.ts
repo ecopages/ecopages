@@ -60,7 +60,7 @@ describe('migrate-core-entrypoints', () => {
 
 		expect(runTransform(source)).toBe(
 			[
-				"import { defineDevTool } from '@ecopages/core/client';",
+				"import { defineDevTool } from '@ecopages/core/dev-client';",
 				"import { resolveLayoutEntryProps } from '@ecopages/core/integration';",
 			].join('\n'),
 		);
@@ -86,7 +86,7 @@ describe('migrate-core-entrypoints', () => {
 		const source = [
 			"const scroll = await import('@ecopages/core/client/scroll');",
 			"const scripts = require('@ecopages/core/client/navigation-scripts');",
-			"const contract = import.meta.resolve('@ecopages/core/dev-toolbar/build-error-contract');",
+			"const contract = import.meta.resolve('@ecopages/core/dev-toolbar/dev-toolbar-manifest-contract');",
 			"const tool = require.resolve('@ecopages/core/dev-toolbar/define-dev-tool');",
 		].join('\n');
 		const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -95,8 +95,8 @@ describe('migrate-core-entrypoints', () => {
 			[
 				"const scroll = await import('@ecopages/core/client/scroll');",
 				"const scripts = require('@ecopages/core/client/navigation-scripts');",
-				"const contract = import.meta.resolve('@ecopages/core/client');",
-				"const tool = require.resolve('@ecopages/core/client');",
+				"const contract = import.meta.resolve('@ecopages/core/dev-client');",
+				"const tool = require.resolve('@ecopages/core/dev-client');",
 			].join('\n'),
 		);
 		expect(warning).toHaveBeenCalledWith(expect.stringContaining('dynamic module access cannot be verified'));
@@ -112,5 +112,41 @@ describe('migrate-core-entrypoints', () => {
 		].join('\n');
 
 		expect(runTransform(source)).toBeNull();
+	});
+
+	it('reports an import of a removed subpath and leaves it unchanged, so it is not pointed at an entry without its symbols', () => {
+		const source = [
+			"import { BUILD_ERROR_EVENT } from '@ecopages/core/dev-toolbar/build-error-contract';",
+			"const contract = import.meta.resolve('@ecopages/core/dev-toolbar/build-error-contract');",
+		].join('\n');
+		const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+		expect(runTransform(source)).toBeNull();
+		expect(warning).toHaveBeenCalledTimes(2);
+		expect(warning).toHaveBeenCalledWith(expect.stringContaining('subscribeToBuildErrors'));
+		warning.mockRestore();
+	});
+
+	it('drops the argument of getEcoNavigationRuntime, whatever the import is named, and leaves other calls alone', () => {
+		const source = [
+			"import { getEcoNavigationRuntime, getEcoNavigationRuntime as navigation } from '@ecopages/core/client';",
+			'const current = getEcoNavigationRuntime(window);',
+			'const other = navigation(document.defaultView);',
+			'const unrelated = getEcoNavigationRuntime();',
+		].join('\n');
+
+		expect(runTransform(source)).toBe(
+			[
+				"import { getEcoNavigationRuntime, getEcoNavigationRuntime as navigation } from '@ecopages/core/client';",
+				'const current = getEcoNavigationRuntime();',
+				'const other = navigation();',
+				'const unrelated = getEcoNavigationRuntime();',
+			].join('\n'),
+		);
+		expect(
+			runTransform(
+				'function getEcoNavigationRuntime(w) { return w; }\nconst x = getEcoNavigationRuntime(window);',
+			),
+		).toBeNull();
 	});
 });

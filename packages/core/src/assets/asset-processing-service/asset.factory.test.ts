@@ -1,14 +1,17 @@
 import { expect, test } from 'vitest';
 import { AssetFactory } from './asset.factory';
 
-test('AssetFactory - createInlineScriptAsset', () => {
-	const asset = AssetFactory.createInlineContentScript({
+test('AssetFactory - createInlineScript', () => {
+	const asset = AssetFactory.createInlineScript({
 		content: 'console.log("test")',
 	});
-	expect(asset.kind).toBe('script');
-	expect(asset.source).toBe('content');
-	expect(asset.inline).toBe(true);
-	expect(asset.position).toBe('body');
+	expect(asset).toMatchObject({
+		kind: 'script',
+		source: 'content',
+		inline: true,
+		bundle: false,
+		position: 'head',
+	});
 });
 
 test('AssetFactory - createSrcScriptAsset', () => {
@@ -26,6 +29,7 @@ test('AssetFactory - createJsonAssetScript', () => {
 	expect(asset.kind).toBe('script');
 	expect(asset.source).toBe('content');
 	expect(asset.attributes?.type).toBe('application/json');
+	expect(asset).toMatchObject({ inline: true, bundle: false });
 });
 
 test('AssetFactory - createInlineStylesheetAsset', () => {
@@ -35,23 +39,6 @@ test('AssetFactory - createInlineStylesheetAsset', () => {
 	expect(asset.kind).toBe('stylesheet');
 	expect(asset.source).toBe('content');
 	expect(asset.position).toBe('head');
-});
-
-test('AssetFactory - createContentScript', () => {
-	const asset = AssetFactory.createContentScript({
-		content: 'console.log("test")',
-	});
-	expect(asset.kind).toBe('script');
-	expect(asset.source).toBe('content');
-	expect(asset.position).toBe('body');
-});
-
-test('AssetFactory - createInlineContentScript', () => {
-	const asset = AssetFactory.createInlineContentScript({
-		content: 'console.log("test")',
-	});
-	expect(asset.inline).toBe(true);
-	expect(asset.source).toBe('content');
 });
 
 test('AssetFactory - createFileScript', () => {

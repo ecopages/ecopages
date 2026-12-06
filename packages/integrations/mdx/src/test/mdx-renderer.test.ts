@@ -3,7 +3,7 @@ import type { EcoComponent, EcoPageFile, EcoPagesElement, HtmlTemplateProps } fr
 import type { ProcessedAsset } from '@ecopages/core/integration';
 import { createTestAppConfig } from '@ecopages/testing';
 import { createStringMarkupContractFactories, describeRendererContract } from '@ecopages/testing/renderer-contract';
-import { AssetProcessingService } from '@ecopages/core/integration';
+import { AssetProcessingService } from '@ecopages/core/integration/build';
 import type { PageBrowserGraphContributionContext } from '@ecopages/core/integration';
 import { MDXRenderer } from '../mdx-renderer.ts';
 
@@ -29,19 +29,19 @@ class TestMdxRenderer extends MDXRenderer {
 
 const renderer = new MDXRenderer({
 	appConfig: Config,
-	assetProcessingService: createTestAssetProcessingService(Config),
+	assetResolver: createTestAssetProcessingService(Config),
 	resolvedIntegrationDependencies: [],
 });
 
 describeRendererContract({
 	name: 'MDX',
 	errorPrefix: 'Error rendering page',
-	viewFile: '/app/pages/contract.mdx',
+	viewFile: `${Config.rootDir}/pages/contract.mdx`,
 	...createStringMarkupContractFactories('MDX'),
 	async createRenderer({ integrations, processDependencies }) {
 		const testRenderer = new TestMdxRenderer({
 			appConfig: await createTestAppConfig({ integrations }),
-			assetProcessingService: { processDependencies } as never,
+			assetResolver: { processDependencies } as never,
 			resolvedIntegrationDependencies: [],
 		});
 		testRenderer.htmlTemplate = (async ({ children, metadata }) =>
@@ -77,7 +77,7 @@ describe('MDXRenderer', () => {
 		it('normalizes imported MDX modules without overriding the base import path', () => {
 			const testRenderer = new ImportTestMdxRenderer({
 				appConfig: Config,
-				assetProcessingService: createTestAssetProcessingService(Config),
+				assetResolver: createTestAssetProcessingService(Config),
 				resolvedIntegrationDependencies: [],
 			});
 			const Layout = (async ({ children }: { children: EcoPagesElement }) => children) as EcoComponent<{
@@ -105,7 +105,7 @@ describe('MDXRenderer', () => {
 		it('renders every layout of a config.layout array, outer around inner', async () => {
 			const testRenderer = new TestMdxRenderer({
 				appConfig: Config,
-				assetProcessingService: createTestAssetProcessingService(Config),
+				assetResolver: createTestAssetProcessingService(Config),
 				resolvedIntegrationDependencies: [],
 			});
 			const Outer = (async ({ children }: { children: EcoPagesElement }) =>
@@ -115,7 +115,7 @@ describe('MDXRenderer', () => {
 			const Page = (async () => '<article>content</article>') as unknown as EcoComponent;
 			const normalized = new ImportTestMdxRenderer({
 				appConfig: Config,
-				assetProcessingService: createTestAssetProcessingService(Config),
+				assetResolver: createTestAssetProcessingService(Config),
 				resolvedIntegrationDependencies: [],
 			}).normalizeForTest({
 				default: Page,
@@ -124,7 +124,7 @@ describe('MDXRenderer', () => {
 			} as never);
 
 			const result = await testRenderer.execute({
-				file: '/app/pages/post.mdx',
+				file: `${Config.rootDir}/pages/post.mdx`,
 				pageModule: normalized,
 				params: {},
 				query: {},
@@ -141,7 +141,7 @@ describe('MDXRenderer', () => {
 		it('preserves page and imported MDX layout identities in dependency collection', async () => {
 			const renderer = new BrowserGraphTestMdxRenderer({
 				appConfig: Config,
-				assetProcessingService: createTestAssetProcessingService(Config),
+				assetResolver: createTestAssetProcessingService(Config),
 				resolvedIntegrationDependencies: [],
 			});
 			const Layout = (async ({ children }: { children: EcoPagesElement }) => children) as EcoComponent<{
@@ -150,25 +150,29 @@ describe('MDXRenderer', () => {
 			const layoutAsset = { kind: 'script', inline: false, srcUrl: '/assets/mdx-layout.js' } as ProcessedAsset;
 			renderer.resolvedAssets = [layoutAsset];
 			Layout.config = {
-				identity: { id: 'imported-mdx-layout', file: '/app/layouts/site.mdx', integration: 'mdx' },
+				identity: { id: 'imported-mdx-layout', file: `${Config.rootDir}/layouts/site.mdx`, integration: 'mdx' },
 				dependencies: { scripts: ['./site.client.js'] },
 			};
 			const Page = (async () => '<article>content</article>') as unknown as EcoComponent;
 			const pageConfig = {
-				identity: { id: 'existing-page-identity', file: '/app/pages/original.mdx', integration: 'mdx' },
+				identity: {
+					id: 'existing-page-identity',
+					file: `${Config.rootDir}/pages/original.mdx`,
+					integration: 'mdx',
+				},
 				dependencies: { scripts: ['./page.client.js'] },
 				layouts: [Layout],
 			};
 			Page.config = pageConfig;
 
 			const contribution = await renderer.collectForTest({
-				file: '/app/pages/post.mdx',
+				file: `${Config.rootDir}/pages/post.mdx`,
 				pageModule: { default: Page, config: pageConfig } as EcoPageFile,
 			});
 
 			expect(renderer.resolvedComponents.map((component) => component.config?.identity)).toEqual([
-				{ id: 'imported-mdx-layout', file: '/app/layouts/site.mdx', integration: 'mdx' },
-				{ id: 'existing-page-identity', file: '/app/pages/post.mdx', integration: 'mdx' },
+				{ id: 'imported-mdx-layout', file: `${Config.rootDir}/layouts/site.mdx`, integration: 'mdx' },
+				{ id: 'existing-page-identity', file: `${Config.rootDir}/pages/original.mdx`, integration: 'mdx' },
 			]);
 			expect(contribution?.assets).toEqual([layoutAsset]);
 		});

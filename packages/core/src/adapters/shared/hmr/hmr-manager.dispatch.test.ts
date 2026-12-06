@@ -76,6 +76,33 @@ describe('handleFileChanges dispatch', () => {
 		]);
 	});
 
+	test('stamps every event of a batch with one batch number, and a later batch with a higher one', async () => {
+		const rootDir = createTempRoot('ecopages-dispatch-batch-number');
+		const srcDir = path.join(rootDir, 'src');
+		fs.mkdirSync(srcDir, { recursive: true });
+		const { manager, batches } = await startHmrManagerAt(rootDir, 1);
+		const files = ['first.tsx', 'second.tsx'].map((name) => path.join(srcDir, name));
+		for (const file of files) fs.writeFileSync(file, 'export const value = true;\n', 'utf8');
+		manager.registerStrategy(
+			new FakeHmrStrategy(
+				HmrStrategyType.INTEGRATION,
+				(filePath) => files.includes(filePath),
+				(filePath) => ({
+					type: 'broadcast',
+					events: [{ type: 'update', path: `/@eco/dev/${path.basename(filePath)}`, timestamp: 1 }],
+				}),
+			),
+		);
+
+		await manager.handleFileChanges(files);
+		await manager.handleFileChanges([files[0]!]);
+
+		const [first, second, third] = batches;
+		assert.equal(typeof first, 'number');
+		assert.equal(second, first);
+		assert.ok(third! > first!);
+	});
+
 	test('a reload from one file in a batch replaces the updates from the others', async () => {
 		const rootDir = createTempRoot('ecopages-dispatch-reload-wins');
 		const srcDir = path.join(rootDir, 'src');
@@ -195,6 +222,18 @@ describe('handleFileChanges dispatch', () => {
 		assert.equal(broadcasts[0].path, htmlFile);
 	});
 
+	test('refreshes every open page with one layout-update when a Processor input was created, with no file to process', async () => {
+		const rootDir = createTempRoot('ecopages-dispatch-refresh-pages');
+		fs.mkdirSync(path.join(rootDir, 'src'), { recursive: true });
+		const { manager, broadcasts } = await startHmrManagerAt(rootDir, 1);
+
+		await manager.handleFileChanges([], { refreshPages: true });
+
+		assert.equal(broadcasts.length, 1);
+		assert.equal(broadcasts[0].type, 'layout-update');
+		assert.equal(broadcasts[0].path, undefined);
+	});
+
 	test('HTML file outside the source directory falls through to DefaultHmrStrategy reload', async () => {
 		const rootDir = createTempRoot('ecopages-dispatch-html-outside-src');
 		fs.mkdirSync(path.join(rootDir, 'src'), { recursive: true });
@@ -260,7 +299,15 @@ describe('handleFileChanges dispatch', () => {
 
 		fs.writeFileSync(direct, "import { deep } from './deep.ts';\nexport const direct = deep + 1;\n", 'utf8');
 		await manager.handleFileChanges([direct]);
-		assert.deepEqual(broadcasts, [{ type: 'update', path: outputUrl, timestamp: broadcasts[0]?.timestamp }]);
+		assert.deepEqual(broadcasts, [
+			{
+				type: 'update',
+				path: outputUrl,
+				timestamp: broadcasts[0]?.timestamp,
+				moduleUrl: `${outputUrl}?v=${broadcasts[0]?.moduleUrl?.split('?v=')[1]}`,
+			},
+		]);
+		assert.match(broadcasts[0]?.moduleUrl ?? '', /\?v=\d+$/u);
 
 		broadcasts.length = 0;
 		fs.writeFileSync(deep, 'export const deep = 2;\n', 'utf8');
@@ -328,6 +375,43 @@ describe('handleFileChanges dispatch', () => {
 		assert.deepEqual(broadcasts, [{ type: 'reload' }]);
 	});
 
+	test('an update a Processor sends through the client bridge names the URL the importers import the module at', async () => {
+		const rootDir = createTempRoot('ecopages-dispatch-bridge-update');
+		const srcDir = path.join(rootDir, 'src');
+		fs.mkdirSync(srcDir, { recursive: true });
+		const { manager, broadcasts } = await startHmrManagerAt(rootDir, 1);
+		const scriptPath = path.join(srcDir, 'widget.script.ts');
+		fs.writeFileSync(scriptPath, 'export const widget = true;\n', 'utf8');
+		const { outputUrl } = await manager.registerScriptEntrypoint(scriptPath);
+
+		manager.clientBridge.update(outputUrl);
+		await manager.flushBroadcasts();
+
+		assert.equal(broadcasts.length, 1);
+		assert.equal(broadcasts[0]?.type, 'update');
+		assert.match(broadcasts[0]?.moduleUrl ?? '', /\/widget\.script\.ts\?v=\d+$/u);
+	});
+
+	test('a reload and an error a Processor sends after an update leave after it, in the order sent', async () => {
+		const rootDir = createTempRoot('ecopages-dispatch-bridge-order');
+		const srcDir = path.join(rootDir, 'src');
+		fs.mkdirSync(srcDir, { recursive: true });
+		const { manager, broadcasts } = await startHmrManagerAt(rootDir, 1);
+		const scriptPath = path.join(srcDir, 'widget.script.ts');
+		fs.writeFileSync(scriptPath, 'export const widget = true;\n', 'utf8');
+		const { outputUrl } = await manager.registerScriptEntrypoint(scriptPath);
+
+		manager.clientBridge.update(outputUrl);
+		manager.clientBridge.reload();
+		manager.clientBridge.error('processor failed');
+		await manager.flushBroadcasts();
+
+		assert.deepEqual(
+			broadcasts.map((event) => event.type),
+			['update', 'reload', 'error'],
+		);
+	});
+
 	test('registered script entrypoints still route through integration strategies', async () => {
 		const rootDir = createTempRoot('ecopages-dispatch-script-strategy');
 		const srcDir = path.join(rootDir, 'src');
@@ -355,8 +439,41 @@ describe('handleFileChanges dispatch', () => {
 		await manager.handleFileChanges([scriptPath]);
 
 		assert.equal(broadcasts.length, 1);
-		assert.deepEqual(broadcasts[0], integrationEvent);
-		assert.equal(outputUrl, `${DEV_TRANSFORM_URL_PREFIX}/widget.script.js`);
+		assert.deepEqual(broadcasts[0], {
+			...integrationEvent,
+			moduleUrl: `${outputUrl}?v=${broadcasts[0]?.moduleUrl?.split('?v=')[1]}`,
+		});
+		assert.match(broadcasts[0]?.moduleUrl ?? '', /\?v=\d+$/u);
+		assert.equal(outputUrl, `${DEV_TRANSFORM_URL_PREFIX}/widget.script.ts`);
+	});
+
+	test('names the URL its importers import on an update inside a fallback, and on none outside the dev transform', async () => {
+		const rootDir = createTempRoot('ecopages-dispatch-fallback-module-url');
+		const srcDir = path.join(rootDir, 'src');
+		fs.mkdirSync(srcDir, { recursive: true });
+		const { manager, broadcasts } = await startHmrManagerAt(rootDir, 1);
+		const scriptPath = path.join(srcDir, 'widget.script.ts');
+		fs.writeFileSync(scriptPath, 'export const widget = true;\n', 'utf8');
+		const { outputUrl } = await manager.registerScriptEntrypoint(scriptPath);
+		manager.registerStrategy(
+			new FakeHmrStrategy(HmrStrategyType.INTEGRATION, (filePath) => filePath === scriptPath, {
+				type: 'broadcast',
+				events: [
+					{
+						type: 'update',
+						path: '/assets/built/other.js',
+						timestamp: 1,
+						fallback: [{ type: 'update', path: outputUrl, timestamp: 1 }],
+					},
+				],
+			}),
+		);
+
+		await manager.handleFileChanges([scriptPath]);
+
+		const [event] = broadcasts;
+		assert.equal(event?.moduleUrl, undefined);
+		assert.match(event?.fallback?.[0]?.moduleUrl ?? '', /\/widget\.script\.ts\?v=\d+$/u);
 	});
 
 	test('INTEGRATION strategy wins over DefaultHmrStrategy for matched files', async () => {
@@ -368,7 +485,7 @@ describe('handleFileChanges dispatch', () => {
 		fs.writeFileSync(customFile, 'export default null;\n', 'utf8');
 		const integrationEvent: ClientBridgeEvent = {
 			type: 'update',
-			path: `${DEV_TRANSFORM_URL_PREFIX}/component.js`,
+			path: `${DEV_TRANSFORM_URL_PREFIX}/component.jsx`,
 			timestamp: 1,
 		};
 		manager.registerStrategy(
@@ -381,7 +498,11 @@ describe('handleFileChanges dispatch', () => {
 		await manager.handleFileChanges([customFile]);
 
 		assert.equal(broadcasts.length, 1);
-		assert.deepEqual(broadcasts[0], integrationEvent);
+		assert.deepEqual(broadcasts[0], {
+			...integrationEvent,
+			moduleUrl: `${DEV_TRANSFORM_URL_PREFIX}/component.jsx?v=${broadcasts[0]?.moduleUrl?.split('?v=')[1]}`,
+		});
+		assert.match(broadcasts[0]?.moduleUrl ?? '', /\?v=\d+$/u);
 	});
 
 	test('action.type none suppresses broadcast for registered entrypoints', async () => {

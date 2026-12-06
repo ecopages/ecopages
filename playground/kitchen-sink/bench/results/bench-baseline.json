@@ -203,46 +203,6 @@
 			"p99": 26.863,
 			"hz": 42
 		},
-		"kitchen-sink route-module rolldown cold (index.kita.tsx)": {
-			"count": 60,
-			"min": 9.755,
-			"max": 14.548,
-			"mean": 10.562,
-			"median": 10.146,
-			"p75": 10.512,
-			"p99": 14.341,
-			"hz": 95
-		},
-		"kitchen-sink route-module warm import (index.kita.tsx)": {
-			"count": 12,
-			"min": 0.037,
-			"max": 0.053,
-			"mean": 0.039,
-			"median": 0.038,
-			"p75": 0.038,
-			"p99": 0.04,
-			"hz": 25472
-		},
-		"kitchen-sink route-module warm import (all integrations sample)": {
-			"count": 2387,
-			"min": 0.271,
-			"max": 1.753,
-			"mean": 0.293,
-			"median": 0.281,
-			"p75": 0.285,
-			"p99": 0.512,
-			"hz": 3416
-		},
-		"kitchen-sink buildStatic cold baseline (unified graph off, metrics)": {
-			"count": 12,
-			"min": 1337.323,
-			"max": 1493.246,
-			"mean": 1384.227,
-			"median": 1361.733,
-			"p75": 1407.256,
-			"p99": 1442.173,
-			"hz": 1
-		},
 		"kitchen-sink buildStatic cold unified graph (default on, metrics)": {
 			"count": 12,
 			"min": 1316.771,
@@ -272,26 +232,6 @@
 			"p75": 1363.714,
 			"p99": 1386.37,
 			"hz": 1
-		},
-		"kitchen-sink warm route-module import (index.kita.tsx)": {
-			"count": 12,
-			"min": 0.039,
-			"max": 0.07,
-			"mean": 0.044,
-			"median": 0.04,
-			"p75": 0.042,
-			"p99": 0.047,
-			"hz": 22916
-		},
-		"kitchen-sink warm route-module import (all integrations sample)": {
-			"count": 2217,
-			"min": 0.282,
-			"max": 3.75,
-			"mean": 0.311,
-			"median": 0.288,
-			"p75": 0.292,
-			"p99": 1.002,
-			"hz": 3216
 		}
 	},
 	"notes": [

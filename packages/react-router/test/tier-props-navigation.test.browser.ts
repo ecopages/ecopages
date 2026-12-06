@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getPageState, setPageState } from '@ecopages/react/page-runtime';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { createElement, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -14,19 +15,17 @@ import {
 	waitUntil,
 } from './react-router.harness.ts';
 
-type Recorder = { factoryCalls: number };
-const recorderHost = globalThis as { __ecoTierRecorder?: Recorder };
+type PageWithLayoutModule = typeof import('./fixtures/page-with-layout.tsx');
 
 describe('EcoRouter navigation with server-resolved tier props', () => {
 	const ctx = useRouterTestEnvironment();
 	const moduleUrl = new URL('./fixtures/page-with-layout.tsx', import.meta.url).toString();
 
-	beforeEach(() => {
-		recorderHost.__ecoTierRecorder = { factoryCalls: 0 };
-	});
+	let fixture: PageWithLayoutModule;
 
-	afterEach(() => {
-		delete recorderHost.__ecoTierRecorder;
+	beforeEach(async () => {
+		fixture = (await import(/* @vite-ignore */ moduleUrl)) as PageWithLayoutModule;
+		fixture.resetLayoutFactoryCalls();
 	});
 
 	async function mountRouter(documents: Record<string, string>): Promise<() => RouterContextValue> {
@@ -64,8 +63,8 @@ describe('EcoRouter navigation with server-resolved tier props', () => {
 		await router().navigate('/with-tiers');
 
 		await expect.element(page.getByTestId('user')).toHaveTextContent('Ada');
-		expect(window.__ECO_PAGES__?.page?.tiers).toEqual([{ user: 'Ada' }]);
-		expect(recorderHost.__ecoTierRecorder?.factoryCalls).toBe(0);
+		expect(getPageState()?.tiers).toEqual([{ user: 'Ada' }]);
+		expect(fixture.layoutFactoryCalls()).toBe(0);
 	});
 
 	it('falls back to the layout factory when the navigated document carries no tiers', async () => {
@@ -79,8 +78,8 @@ describe('EcoRouter navigation with server-resolved tier props', () => {
 		await router().navigate('/without-tiers');
 
 		await expect.element(page.getByTestId('user')).toHaveTextContent('factory');
-		expect(window.__ECO_PAGES__?.page?.tiers).toBeUndefined();
-		expect(recorderHost.__ecoTierRecorder!.factoryCalls).toBeGreaterThan(0);
+		expect(getPageState()?.tiers).toBeUndefined();
+		expect(fixture.layoutFactoryCalls()).toBeGreaterThan(0);
 	});
 
 	describe('extractTierProps', () => {
@@ -91,7 +90,7 @@ describe('EcoRouter navigation with server-resolved tier props', () => {
 			);
 			expect(extractTierProps(doc)).toEqual([{ user: 'Ada' }]);
 
-			window.__ECO_PAGES__ = { page: { module: '/p.js', props: {}, tiers: [{ user: 'Live' }] } };
+			setPageState({ module: '/p.js', props: {}, tiers: [{ user: 'Live' }] });
 			expect(extractTierProps(document)).toEqual([{ user: 'Live' }]);
 		});
 

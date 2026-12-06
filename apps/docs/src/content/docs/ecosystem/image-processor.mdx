@@ -147,7 +147,7 @@ import { heroImage, profilePicture, blogThumbnail } from 'ecopages:images';
 // src/images/profile_picture.png -> profilePicture
 ```
 
-You do not need to manually add `ecopages:images` to `dependencies.modules`; importing from `ecopages:images` is automatically detected and bundled.
+Import from `ecopages:images` in any module that needs it: a server render and a browser module each resolve it from their own graph, and no declaration is needed.
 
 #### Benefits:
 

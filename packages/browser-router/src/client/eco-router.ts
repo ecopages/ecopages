@@ -4,15 +4,16 @@
  */
 
 import type { EcoNavigationEvent } from '@ecopages/core/client';
-import { getEcoNavigationRuntime, schedulePageLoad } from '@ecopages/core/client';
+import { getEcoNavigationRuntime, recordServerHead, schedulePageLoad } from '@ecopages/core/client';
 import {
 	getAnchorFromNavigationEvent,
 	isStaticAssetHref,
 	recoverPendingNavigationHref,
 	type EcoPendingNavigationIntent,
 } from '@ecopages/core/client';
-import { getNavigableHrefFromClick } from '@ecopages/core/client';
+import { getNavigableHrefFromClick, getNavigableHrefFromSubmit } from '@ecopages/core/client';
 import { decideQueuedNavigationReplay } from '@ecopages/core/client';
+import { clearActiveRouter, getActiveRouter, setActiveRouter } from './active-router.ts';
 import { DEFAULT_DOCUMENT_ELEMENT_ATTRIBUTES_TO_SYNC, DEFAULT_OPTIONS, type EcoRouterOptions } from './types.ts';
 import { PrefetchManager } from './services/prefetch-manager.ts';
 import { NavigationCommit } from './navigation-commit.ts';
@@ -51,6 +52,7 @@ export class EcoRouter {
 		}
 
 		this.handleClick = this.handleClick.bind(this);
+		this.handleSubmit = this.handleSubmit.bind(this);
 		this.handlePointerDown = this.handlePointerDown.bind(this);
 		this.handlePopState = this.handlePopState.bind(this);
 
@@ -72,7 +74,7 @@ export class EcoRouter {
 	}
 
 	private isAnotherNavigationRuntimeActive(): boolean {
-		const ownerState = getEcoNavigationRuntime(window).getOwnerState();
+		const ownerState = getEcoNavigationRuntime().getOwnerState();
 		return (
 			ownerState.owner !== 'none' && ownerState.owner !== 'browser-router' && ownerState.canHandleSpaNavigation
 		);
@@ -81,15 +83,17 @@ export class EcoRouter {
 	/**
 	 * Starts the router and begins intercepting navigation.
 	 *
-	 * Attaches click handlers for links and popstate handlers for browser
-	 * back/forward buttons. Also starts the prefetch manager if configured.
+	 * Attaches click handlers for links, submit handlers for GET forms and popstate handlers for browser
+	 * back/forward buttons. Also starts the prefetch manager if configured, and records the server head
+	 * (`recordServerHead`), so a navigation keeps the head elements the page inserts at runtime.
 	 */
 	public start(): void {
 		if (this.started) {
 			return;
 		}
 
-		const navigationRuntime = getEcoNavigationRuntime(window);
+		recordServerHead();
+		const navigationRuntime = getEcoNavigationRuntime();
 		navigationRuntime.cancelCurrentNavigationTransaction();
 		this.pendingNavigations = 0;
 		this.queuedNavigationHref = null;
@@ -97,11 +101,13 @@ export class EcoRouter {
 
 		document.addEventListener('pointerdown', this.handlePointerDown, true);
 		document.addEventListener('click', this.handleClick, true);
+		document.addEventListener('submit', this.handleSubmit);
 		window.addEventListener('popstate', this.handlePopState);
 		this.prefetchManager?.start();
 		this.unregisterNavigationRuntime?.();
 		this.unregisterNavigationRuntime = navigationRuntime.register({
 			owner: 'browser-router',
+			persistAttribute: this.options.persistAttribute,
 			navigate: async (request) => {
 				await this.performNavigation(
 					new URL(request.href, window.location.origin),
@@ -117,7 +123,7 @@ export class EcoRouter {
 						new URL(request.finalHref ?? request.href, window.location.origin),
 						request.direction ?? 'forward',
 						request.document,
-						{ html: request.html, isStaleNavigation, isSupersededNavigation },
+						{ isStaleNavigation, isSupersededNavigation },
 					);
 				} finally {
 					complete();
@@ -146,11 +152,8 @@ export class EcoRouter {
 			},
 			enableReloadStatePreservation: () => this.navigationCommit.trackServerMarkup(),
 		});
-		getEcoNavigationRuntime(window).adoptDocumentOwner(document, 'browser-router');
+		getEcoNavigationRuntime().adoptDocumentOwner(document, 'browser-router');
 
-		// Cache the initial page for instant back-navigation
-		const initialHtml = document.documentElement.outerHTML;
-		this.prefetchManager?.cacheVisitedPage(window.location.href, initialHtml);
 		this.started = true;
 		schedulePageLoad(
 			document,
@@ -171,6 +174,7 @@ export class EcoRouter {
 		this.cancelNavigationTransaction();
 		document.removeEventListener('pointerdown', this.handlePointerDown, true);
 		document.removeEventListener('click', this.handleClick, true);
+		document.removeEventListener('submit', this.handleSubmit);
 		window.removeEventListener('popstate', this.handlePopState);
 		this.prefetchManager?.stop();
 		this.unregisterNavigationRuntime?.();
@@ -179,10 +183,7 @@ export class EcoRouter {
 		this.pendingPointerNavigation = null;
 		this.queuedNavigationHref = null;
 
-		const win = window as RouterWindow;
-		if (win[ACTIVE_ROUTER_KEY] === this) {
-			delete win[ACTIVE_ROUTER_KEY];
-		}
+		clearActiveRouter(this);
 	}
 
 	/**
@@ -250,19 +251,45 @@ export class EcoRouter {
 	}
 
 	private handleClick(event: MouseEvent): void {
-		const navigationRuntime = getEcoNavigationRuntime(window);
 		const link = getAnchorFromNavigationEvent(event, this.options.linkSelector);
 		const href = link
 			? getNavigableHrefFromClick(event, link, { reloadAttribute: this.options.reloadAttribute })
 			: this.getRecoveredPointerHref();
 		this.pendingPointerNavigation = null;
 		if (!href) return;
+		this.interceptNavigation(event, href, true);
+	}
+
+	/**
+	 * Intercepts the submission of a same-origin GET form and navigates to the URL the browser would load.
+	 *
+	 * @remarks
+	 * Listens in the bubble phase, after the form's own `submit` listeners, so a handler that took the
+	 * submission over with `preventDefault()` keeps it. The browser validates a form before it fires
+	 * `submit`, so an invalid form never gets here. `getFormNavigationDecision()` in core decides which
+	 * forms stay with the browser.
+	 */
+	private handleSubmit(event: SubmitEvent): void {
+		const href = getNavigableHrefFromSubmit(event, { reloadAttribute: this.options.reloadAttribute });
+		if (!href) return;
+		this.interceptNavigation(event, href, false);
+	}
+
+	/**
+	 * Takes over the browser's handling of a click or submission and navigates to `href`.
+	 *
+	 * @remarks
+	 * Another runtime that owns the document is asked to navigate. Otherwise the navigation starts, or, when
+	 * one is in flight, replaces it once it is cancelled. `stopPropagation` keeps a click from the listeners
+	 * that follow the router's; a submission has none that need it.
+	 */
+	private interceptNavigation(event: Event, href: string, stopPropagation: boolean): void {
 		this.queuedNavigationHref = null;
+		event.preventDefault();
 
 		if (this.isAnotherNavigationRuntimeActive()) {
-			event.preventDefault();
-			event.stopImmediatePropagation();
-			void navigationRuntime.requestNavigation({
+			if (stopPropagation) event.stopImmediatePropagation();
+			void getEcoNavigationRuntime().requestNavigation({
 				href,
 				direction: 'forward',
 				source: 'browser-router',
@@ -270,15 +297,12 @@ export class EcoRouter {
 			return;
 		}
 
-		const url = new URL(href, window.location.origin);
-
-		event.preventDefault();
 		if (this.pendingNavigations > 0) {
 			this.queuedNavigationHref = href;
 			this.cancelNavigationTransaction();
 			return;
 		}
-		this.performNavigation(url, 'forward');
+		void this.performNavigation(new URL(href, window.location.origin), 'forward');
 	}
 
 	/**
@@ -293,7 +317,7 @@ export class EcoRouter {
 	}
 
 	private cancelNavigationTransaction(): void {
-		getEcoNavigationRuntime(window).cancelCurrentNavigationTransaction();
+		getEcoNavigationRuntime().cancelCurrentNavigationTransaction();
 	}
 
 	private beginNavigationTransaction(): {
@@ -302,7 +326,7 @@ export class EcoRouter {
 		signal: AbortSignal;
 		complete: () => void;
 	} {
-		const transaction = getEcoNavigationRuntime(window).beginNavigationTransaction();
+		const transaction = getEcoNavigationRuntime().beginNavigationTransaction();
 		return {
 			isStaleNavigation: () => !transaction.isCurrent(),
 			isSupersededNavigation: () => transaction.isSuperseded(),
@@ -367,7 +391,7 @@ export class EcoRouter {
 			complete();
 			this.pendingNavigations--;
 
-			const navigationRuntime = getEcoNavigationRuntime(window);
+			const navigationRuntime = getEcoNavigationRuntime();
 			if (!navigationRuntime.hasPendingNavigationTransaction()) {
 				queuedNavigationHref = this.queuedNavigationHref;
 				this.queuedNavigationHref = null;
@@ -396,22 +420,15 @@ export class EcoRouter {
 	}
 }
 
-const ACTIVE_ROUTER_KEY = '__ecopages_browser_router__';
-
-type RouterWindow = Window &
-	typeof globalThis & {
-		[ACTIVE_ROUTER_KEY]?: EcoRouter;
-	};
-
 /**
  * Creates and starts a router instance.
  *
- * Returns the router already active on the window when there is one, so options passed
+ * Returns the router already active in the document when there is one, so options passed
  * on later calls are ignored. Call `stop()` on the active router first to replace it with
  * one that has different options.
  *
  * @remarks
- * Re-running the layout script (for example via `data-eco-rerun` after a browser-router
+ * Re-running a Layout's Browser Script (for example via `data-eco-rerun` after a browser-router
  * page commit) therefore reuses the live router instead of registering a second set of
  * click listeners and coordinator registrations.
  *
@@ -419,13 +436,12 @@ type RouterWindow = Window &
  * @returns The active EcoRouter instance, started
  */
 export function createRouter(options?: EcoRouterOptions): EcoRouter {
-	const win = window as RouterWindow;
-	const existingRouter = win[ACTIVE_ROUTER_KEY];
+	const existingRouter = getActiveRouter();
 	if (existingRouter) {
 		return existingRouter;
 	}
 	const router = new EcoRouter(options);
-	win[ACTIVE_ROUTER_KEY] = router;
+	setActiveRouter(router);
 	router.start();
 	return router;
 }

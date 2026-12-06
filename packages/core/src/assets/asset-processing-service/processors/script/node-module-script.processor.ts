@@ -1,7 +1,8 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
-import { requireAppRuntime } from '../../../../utils/app-runtime.ts';
-import type { NodeModuleScriptAsset } from '../../assets.types.ts';
+import { requireBuildRuntime } from '../../../../utils/app-runtime.ts';
+import type { EcoPagesAppConfig, IHmrManager } from '../../../../config/internal-types.ts';
+import type { NodeModuleScriptAsset, ProcessedAsset } from '../../assets.types.ts';
 import { BaseScriptProcessor } from '../base/base-script-processor.ts';
 
 /**
@@ -12,7 +13,44 @@ import { BaseScriptProcessor } from '../base/base-script-processor.ts';
  * to ESM export-map resolution, and only then probe a small set of literal file paths.
  */
 export class NodeModuleScriptProcessor extends BaseScriptProcessor<NodeModuleScriptAsset> {
+	private readonly getHmrManager: () => IHmrManager | undefined;
+
+	constructor(options: { appConfig: EcoPagesAppConfig; getHmrManager?: () => IHmrManager | undefined }) {
+		super(options);
+		this.getHmrManager = options.getHmrManager ?? (() => undefined);
+	}
+
+	/**
+	 * Links a bundled package script to the URL an import of the package gets in development.
+	 *
+	 * @remarks
+	 * A bundle of its own would carry a second copy of every module it shares with the modules that import the
+	 * package, React for one, which breaks any state they hold. An absolute path is not a package, and an inline or
+	 * unbundled script is copied as written, so neither is resolved this way.
+	 */
+	private async resolveDevelopmentUrl(dep: NodeModuleScriptAsset): Promise<ProcessedAsset | undefined> {
+		const hmrManager = this.getHmrManager();
+		if (!hmrManager?.isEnabled() || dep.inline || !this.shouldBundle(dep) || path.isAbsolute(dep.importPath)) {
+			return undefined;
+		}
+
+		const rootDir = this.appConfig.rootDir;
+		return {
+			srcUrl: await hmrManager.resolveModuleUrl(dep.importPath, path.join(rootDir, 'package.json')),
+			kind: dep.kind,
+			position: dep.position,
+			attributes: dep.attributes,
+			excludeFromHtml: dep.excludeFromHtml,
+			packageRole: dep.packageRole,
+			groupedBundle: dep.groupedBundle,
+			resolvedByDevServer: true,
+		};
+	}
+
 	async process(dep: NodeModuleScriptAsset) {
+		const developmentAsset = await this.resolveDevelopmentUrl(dep);
+		if (developmentAsset) return developmentAsset;
+
 		const modulePath = this.resolveModulePath(dep.importPath, this.appConfig.rootDir);
 		const moduleName = path.basename(modulePath);
 		const filename = dep.name ?? `nm-${moduleName}`;
@@ -30,7 +68,7 @@ export class NodeModuleScriptProcessor extends BaseScriptProcessor<NodeModuleScr
 
 			return {
 				filepath,
-				sourceFilepath: modulePath,
+				sourceKey: this.sourceKeys.find(modulePath),
 				content,
 				kind: dep.kind,
 				position: dep.position,
@@ -38,7 +76,7 @@ export class NodeModuleScriptProcessor extends BaseScriptProcessor<NodeModuleScr
 				inline: dep.inline,
 				excludeFromHtml: dep.excludeFromHtml,
 				packageRole: dep.packageRole,
-				bundledSourceFilepaths: this.getBundledSourceFilepaths(dep),
+				bundledSourceKeys: this.getBundledSourceKeys(dep),
 			};
 		}
 
@@ -55,14 +93,14 @@ export class NodeModuleScriptProcessor extends BaseScriptProcessor<NodeModuleScr
 
 		return {
 			filepath: bundledOutput.filepath,
-			sourceFilepath: modulePath,
+			sourceKey: this.sourceKeys.find(modulePath),
 			kind: dep.kind,
 			position: dep.position,
 			attributes: dep.attributes,
 			inline: dep.inline,
 			excludeFromHtml: dep.excludeFromHtml,
 			packageRole: dep.packageRole,
-			bundledSourceFilepaths: this.getBundledSourceFilepaths(dep, bundledOutput.inputPaths),
+			bundledSourceKeys: this.getBundledSourceKeys(dep, bundledOutput.inputPaths),
 		};
 	}
 
@@ -80,7 +118,7 @@ export class NodeModuleScriptProcessor extends BaseScriptProcessor<NodeModuleScr
 			return importPath;
 		}
 
-		const buildAdapter = requireAppRuntime(this.appConfig).buildAdapter;
+		const buildAdapter = requireBuildRuntime(this.appConfig).buildAdapter;
 		try {
 			return buildAdapter.resolve(importPath, rootDir);
 		} catch {

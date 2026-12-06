@@ -7,7 +7,6 @@ import { path } from '@ecopages/file-system/path';
  * core HMR interfaces do not need React-specific metadata hooks.
  */
 export class HmrPageMetadataCache {
-	private readonly declaredModulesByEntrypoint = new Map<string, string[]>();
 	private readonly ownedEntrypoints = new Set<string>();
 
 	/**
@@ -15,23 +14,6 @@ export class HmrPageMetadataCache {
 	 */
 	markOwnedEntrypoint(entrypointPath: string): void {
 		this.ownedEntrypoints.add(path.resolve(entrypointPath));
-	}
-
-	/**
-	 * Stores the declared browser modules for a page entrypoint.
-	 */
-	setDeclaredModules(entrypointPath: string, declaredModules: readonly string[]): void {
-		const resolvedEntrypointPath = path.resolve(entrypointPath);
-		this.markOwnedEntrypoint(resolvedEntrypointPath);
-		this.declaredModulesByEntrypoint.set(resolvedEntrypointPath, [...declaredModules]);
-	}
-
-	/**
-	 * Returns the last known declared browser modules for a page entrypoint.
-	 */
-	getDeclaredModules(entrypointPath: string): string[] | undefined {
-		const declaredModules = this.declaredModulesByEntrypoint.get(path.resolve(entrypointPath));
-		return declaredModules ? [...declaredModules] : undefined;
 	}
 
 	/**

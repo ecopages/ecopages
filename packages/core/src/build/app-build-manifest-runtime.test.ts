@@ -2,10 +2,12 @@ import { expect, test, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import type { GlobalScriptResolution } from '../config/assembly/app-runtime.ts';
 import { HtmlPagesPlugin } from '../html-pages/html-pages.plugin.ts';
+import { InliningProcessor } from '../__fixtures__/stylesheets/inlining-processor.ts';
 import {
 	ensureIntegrationRuntimeReady,
 	resolveIntegrationDependencies,
 	setupAppRuntimeIntegrations,
+	setupAppRuntimePlugins,
 	teardownAppRuntimeIntegrations,
 } from './app-build-manifest-runtime.ts';
 
@@ -37,6 +39,18 @@ test('activation resolves global scripts once, after setup, however many callers
 	expect(events).toEqual(['setup', 'resolve']);
 });
 
+test('an Integration that finishes setup makes the dev server compile its browser modules again', async () => {
+	const { appConfig, integration } = await createApp();
+	const invalidateCompiledModules = vi.fn();
+	appConfig.appRuntime!.build!.hmr = { invalidateCompiledModules } as unknown as NonNullable<
+		NonNullable<NonNullable<typeof appConfig.appRuntime>['build']>['hmr']
+	>;
+
+	await ensureIntegrationRuntimeReady({ appConfig, integrationName: integration.name });
+
+	expect(invalidateCompiledModules).toHaveBeenCalledOnce();
+});
+
 test('a browser-build runtime leaves global scripts to resolveIntegrationDependencies, whichever caller activates first', async () => {
 	const { appConfig, integration, events } = await createApp('browser-build');
 
@@ -49,15 +63,10 @@ test('a browser-build runtime leaves global scripts to resolveIntegrationDepende
 });
 
 test('the runtime resolves at activation unless the process runs a production export', async () => {
-	const argv = process.argv;
-	try {
-		process.argv = ['node', '/project/app.ts'];
-		expect((await createApp()).appConfig.appRuntime?.globalScriptResolution).toBe('activation');
-		process.argv = ['node', '/project/app.ts', '--build'];
-		expect((await createApp()).appConfig.appRuntime?.globalScriptResolution).toBe('browser-build');
-	} finally {
-		process.argv = argv;
-	}
+	vi.stubEnv('ECOPAGES_MODE', undefined);
+	expect((await createApp()).appConfig.appRuntime?.globalScriptResolution).toBe('activation');
+	vi.stubEnv('ECOPAGES_MODE', 'build');
+	expect((await createApp()).appConfig.appRuntime?.globalScriptResolution).toBe('browser-build');
 });
 
 test('resolveIntegrationDependencies rejects a runtime that resolves at activation', async () => {
@@ -81,7 +90,7 @@ test('an activation after the browser build resolves global scripts again, as an
 });
 
 test('the global script of an Integration is back in its resolved list when it activates after the build', async () => {
-	const { IntegrationPlugin } = await import('../plugins/integration-plugin.ts');
+	const { testIntegration } = await import('../__fixtures__/test-integration.ts');
 	const { IntegrationRenderer } = await import('../route-renderer/orchestration/integration-renderer.ts');
 	const { AssetProcessingService } = await import('../assets/asset-processing-service/asset-processing.service.ts');
 	class Renderer extends IntegrationRenderer {
@@ -90,12 +99,9 @@ test('the global script of an Integration is back in its resolved list when it a
 			return '';
 		}
 	}
-	class GlobalScriptPlugin extends IntegrationPlugin {
-		renderer = Renderer;
-	}
 	const script = { kind: 'script' as const, content: 'globalThis.x = 1;', inline: true };
 	vi.spyOn(AssetProcessingService.prototype, 'processDependencies').mockResolvedValue([script]);
-	const plugin = new GlobalScriptPlugin({ name: 'global-script', extensions: ['.gs'] });
+	const plugin = testIntegration({ name: 'global-script', extensions: ['.gs'], renderer: Renderer });
 	const appConfig = await finalizeEcoPagesConfig(
 		{ rootDir: '/project', integrations: [plugin] },
 		{ globalScriptResolution: 'browser-build' },
@@ -108,4 +114,21 @@ test('the global script of an Integration is back in its resolved list when it a
 
 	await setupAppRuntimeIntegrations({ appConfig });
 	expect(plugin.getResolvedIntegrationDependencies()).toEqual([script]);
+});
+
+test('a Processor that appends a path to devPrewarmPaths from setup() leaves it in the list core prewarms', async () => {
+	class PrewarmingProcessor extends InliningProcessor {
+		override async setup(): Promise<void> {
+			this.context!.config.devPrewarmPaths!.push('/owned-by-processor');
+		}
+	}
+	const appConfig = await finalizeEcoPagesConfig({
+		rootDir: '/project',
+		devPrewarmPaths: ['/'],
+		processors: [new PrewarmingProcessor({ name: 'prewarming', capabilities: [] })],
+	});
+
+	await setupAppRuntimePlugins({ appConfig });
+
+	expect(appConfig.devPrewarmPaths).toEqual(['/', '/owned-by-processor']);
 });

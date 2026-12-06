@@ -1,4 +1,5 @@
 import { path } from '@ecopages/file-system/path';
+import type { SourceKeys } from '../utils/source-key.ts';
 
 function normalizeSourcePath(sourcePath: string): string {
 	return path.resolve(sourcePath);
@@ -6,7 +7,9 @@ function normalizeSourcePath(sourcePath: string): string {
 
 type CollectHtmlCacheSourceDependencyPathsInput = {
 	routeFile: string;
-	processedAssets: readonly { sourceFilepath?: string; bundledSourceFilepaths?: readonly string[] }[];
+	processedAssets: readonly { sourceKey?: string; bundledSourceKeys?: readonly string[] }[];
+	/** Locates the processed assets' source keys; a key it cannot locate names a file no edit reaches. */
+	keys: SourceKeys;
 	graphDependencyPaths?: ReadonlySet<string>;
 	routeModulePaths?: readonly string[];
 	additionalSourcePaths?: readonly string[];
@@ -29,12 +32,9 @@ export function collectHtmlCacheSourceDependencyPaths(input: CollectHtmlCacheSou
 	}
 
 	for (const asset of input.processedAssets) {
-		if (asset.sourceFilepath) {
-			sourcePaths.add(normalizeSourcePath(asset.sourceFilepath));
-		}
-
-		for (const bundledSourceFilepath of asset.bundledSourceFilepaths ?? []) {
-			sourcePaths.add(normalizeSourcePath(bundledSourceFilepath));
+		for (const sourceKey of [...(asset.sourceKey ? [asset.sourceKey] : []), ...(asset.bundledSourceKeys ?? [])]) {
+			const file = input.keys.locate(sourceKey);
+			if (file !== undefined) sourcePaths.add(normalizeSourcePath(file));
 		}
 	}
 

@@ -1,4 +1,5 @@
 import { path } from '@ecopages/file-system/path';
+import type { SourceKeys } from '../../../utils/source-key.ts';
 import { contentHash } from '../../../utils/content-hash.ts';
 import type { PageBrowserGraphContribution, PageBrowserGraphResult } from '../../../types/contracts.ts';
 import type { AssetDefinition, ProcessedAsset } from '../../../assets/asset-processing-service/assets.types.ts';
@@ -437,27 +438,34 @@ export function createPageBrowserGraphEntryFingerprint(contribution: PageBrowser
 /**
  * Collects dependency paths used for graph invalidation.
  */
+/**
+ * The files whose edit invalidates a route's browser graph.
+ *
+ * @remarks
+ * A source key this process cannot locate names a file it never compiled, which no edit reaches
+ * ({@link SourceKeys.locate}).
+ */
 export function collectPageBrowserGraphDependencyPaths(
 	routeFile: string,
 	contribution: PageBrowserGraphContribution,
 	processedAssets: ProcessedAsset[],
+	keys: SourceKeys,
 ): ReadonlySet<string> {
 	const dependencyPaths = new Set<string>([normalizeDependencyPath(routeFile)]);
+	const addKey = (sourceKey: string) => {
+		const file = keys.locate(sourceKey);
+		if (file !== undefined) dependencyPaths.add(normalizeDependencyPath(file));
+	};
 
 	for (const dependency of contribution.dependencies ?? []) {
-		if (dependency.source === 'file') {
-			dependencyPaths.add(normalizeDependencyPath(dependency.filepath));
-		}
+		if (dependency.source !== 'file') continue;
+		if (dependency.filepath !== undefined) dependencyPaths.add(normalizeDependencyPath(dependency.filepath));
+		else addKey(dependency.sourceKey);
 	}
 
 	for (const asset of processedAssets) {
-		if (asset.sourceFilepath) {
-			dependencyPaths.add(normalizeDependencyPath(asset.sourceFilepath));
-		}
-
-		for (const bundledSourceFilepath of asset.bundledSourceFilepaths ?? []) {
-			dependencyPaths.add(normalizeDependencyPath(bundledSourceFilepath));
-		}
+		if (asset.sourceKey) addKey(asset.sourceKey);
+		for (const sourceKey of asset.bundledSourceKeys ?? []) addKey(sourceKey);
 	}
 
 	for (const watchPath of contribution.watchPaths ?? []) {
@@ -469,20 +477,18 @@ export function collectPageBrowserGraphDependencyPaths(
 
 function describeProcessedAsset(asset: ProcessedAsset): string {
 	const filepath = asset.filepath ?? '';
-	const sourceFilepath = asset.sourceFilepath ?? '';
+	const sourceKey = asset.sourceKey ?? '';
 	const srcUrl = asset.srcUrl ?? '';
 	const content = typeof asset.content === 'string' ? asset.content : '';
 	const contentDigest = content ? contentHash(content) : '';
 	const attributes = Object.entries(asset.attributes ?? {}).sort(([left], [right]) => left.localeCompare(right));
 	const groupedBundle = asset.groupedBundle ? [asset.groupedBundle.id, asset.groupedBundle.entryName] : undefined;
-	const bundledSourceFilepaths = [...(asset.bundledSourceFilepaths ?? [])].sort((left, right) =>
-		left.localeCompare(right),
-	);
+	const bundledSourceKeys = [...(asset.bundledSourceKeys ?? [])].sort((left, right) => left.localeCompare(right));
 	return JSON.stringify([
 		'asset',
 		asset.kind,
 		filepath,
-		sourceFilepath,
+		sourceKey,
 		srcUrl,
 		contentDigest,
 		asset.position ?? '',
@@ -491,7 +497,7 @@ function describeProcessedAsset(asset: ProcessedAsset): string {
 		asset.excludeFromHtml ?? false,
 		asset.packageRole ?? '',
 		groupedBundle,
-		bundledSourceFilepaths,
+		bundledSourceKeys,
 	]);
 }
 

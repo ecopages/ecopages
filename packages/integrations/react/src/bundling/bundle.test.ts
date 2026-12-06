@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
-import type { EcoBuildPlugin, IntegrationRuntimeContext } from '@ecopages/core/integration';
+import { describe, expect, it } from 'vitest';
+import type { BundleProfile, IntegrationRuntimeContext } from '@ecopages/core/integration';
+import type { EcoBuildPlugin } from '@ecopages/core/integration/build';
+import { SourceKeys } from '@ecopages/core/serve';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
@@ -11,14 +13,11 @@ import { getJsxOwnershipPlugins } from '../../../../core/src/build/browser/jsx-o
 import { attributeComponentIdentity } from '../../../../core/src/plugins/eco-component-meta-plugin.ts';
 import { BundleService } from './bundle.ts';
 
-const withNodeEnv = async <T>(nodeEnv: string | undefined, run: () => Promise<T>): Promise<T> => {
-	if (nodeEnv === undefined) {
-		vi.stubEnv('NODE_ENV', undefined);
-	} else {
-		vi.stubEnv('NODE_ENV', nodeEnv);
-	}
-	return await run();
-};
+const islandProfile = (entrypoint: string): BundleProfile => ({
+	integration: 'react',
+	id: 'react-island',
+	input: { entrypoint },
+});
 
 const testAppConfig = {
 	rootDir: '/app',
@@ -39,95 +38,62 @@ const testAppConfig = {
 	],
 } as unknown as IntegrationRuntimeContext['appConfig'];
 
+const createService = (
+	appConfig: IntegrationRuntimeContext['appConfig'],
+	getMdxLoaderPlugin?: () => EcoBuildPlugin,
+): BundleService =>
+	new BundleService({
+		rootDir: appConfig.rootDir,
+		appConfig,
+		sourceKeys: new SourceKeys(appConfig.rootDir),
+		hostIntegrationName: 'react',
+		getMdxLoaderPlugin,
+	});
+
 describe('BundleService', () => {
-	it('marks neither React nor the router external, so the bundler resolves them like any package', async () => {
-		const service = new BundleService({
-			rootDir: '/app',
-			appConfig: testAppConfig,
-			hostIntegrationName: 'react',
-			routerAdapter: {
-				name: 'eco-router',
-				importPath: '@ecopages/react-router/browser',
-				components: {
-					router: 'EcoRouter',
-					pageContent: 'PageContent',
-				},
-				getRouterProps: () => '{}',
-			},
-		});
+	it('bundles a React profile with the client-graph boundary of its entry', () => {
+		const plugins = createService(testAppConfig).createProfilePlugins(islandProfile('/app/island.tsx'));
 
-		const options = await service.createBundleOptions('ecopages-react-page', []);
-		const pluginNames = (options.plugins as Array<{ name: string }>).map((plugin) => plugin.name);
-
-		expect(pluginNames).toContain('ecopages-client-graph-boundary');
-		expect(options.external).toBeUndefined();
+		expect(plugins.map((plugin) => plugin.name)).toContain('ecopages-client-graph-boundary');
 	});
 
-	it('gives MDX and TSX entries the same plugins so they share one build group', async () => {
+	it('knows no profile other than the React Page and island profiles', () => {
+		expect(() =>
+			createService(testAppConfig).createProfilePlugins({ integration: 'react', id: 'react-worker' }),
+		).toThrow('[ReactPlugin] Unknown bundle profile "react-worker".');
+	});
+
+	it('gives MDX and TSX entries the same plugins so they share one build group', () => {
 		const mdxLoader = { name: 'react-mdx-loader', setup: () => {} };
-		const service = new BundleService({
-			rootDir: '/app',
-			appConfig: testAppConfig,
-			hostIntegrationName: 'react',
-			getMdxLoaderPlugin: () => mdxLoader,
-		});
+		const service = createService(testAppConfig, () => mdxLoader);
 
-		const mdxPageOptions = await service.createBundleOptions('ecopages-react-mdx-page', [], '/app/page.mdx');
-		const tsxPageOptions = await service.createBundleOptions('ecopages-react-tsx-page', [], '/app/page.tsx');
-		const pluginNames = (options: Record<string, unknown>) =>
-			(options.plugins as Array<{ name: string }>).map((plugin) => plugin.name);
+		const mdxPagePlugins = service.createProfilePlugins(islandProfile('/app/page.mdx'));
+		const tsxPagePlugins = service.createProfilePlugins(islandProfile('/app/page.tsx'));
+		const pluginNames = (plugins: EcoBuildPlugin[]) => plugins.map((plugin) => plugin.name);
 
-		expect(mdxPageOptions.plugins).toContain(mdxLoader);
-		expect(tsxPageOptions.plugins).toContain(mdxLoader);
-		expect(pluginNames(mdxPageOptions)).toEqual(pluginNames(tsxPageOptions));
+		expect(mdxPagePlugins).toContain(mdxLoader);
+		expect(tsxPagePlugins).toContain(mdxLoader);
+		expect(pluginNames(mdxPagePlugins)).toEqual(pluginNames(tsxPagePlugins));
 	});
 
-	it('gives every entry the same foreign boundary plugin instance, so a merged build runs it once', async () => {
-		const service = new BundleService({ rootDir: '/app', appConfig: testAppConfig, hostIntegrationName: 'react' });
-		const boundaryOf = (options: Record<string, unknown>) =>
-			(options.plugins as Array<{ name: string }>).find(
-				(plugin) => plugin.name === 'ecopages-react-foreign-boundary',
-			);
+	it('gives every entry the same foreign boundary plugin instance, so a merged build runs it once', () => {
+		const service = createService(testAppConfig);
+		const boundaryOf = (plugins: EcoBuildPlugin[]) =>
+			plugins.find((plugin) => plugin.name === 'ecopages-react-foreign-boundary');
 
-		const first = await service.createBundleOptions('ecopages-react-first', [], '/app/first.tsx');
-		const second = await service.createBundleOptions('ecopages-react-second', [], '/app/second.tsx');
+		const first = service.createProfilePlugins(islandProfile('/app/first.tsx'));
+		const second = service.createProfilePlugins(islandProfile('/app/second.tsx'));
 
 		expect(boundaryOf(first)).toBeDefined();
 		expect(boundaryOf(second)).toBe(boundaryOf(first));
 	});
 
-	it('enables minify only for production runtimes', async () => {
-		const service = new BundleService({
-			rootDir: '/app',
-			appConfig: testAppConfig,
-			hostIntegrationName: 'react',
-		});
-
-		const developmentOptions = await withNodeEnv('development', () =>
-			service.createBundleOptions('ecopages-react-page', []),
-		);
-		const productionOptions = await withNodeEnv('production', () =>
-			service.createBundleOptions('ecopages-react-page', []),
-		);
-
-		expect(developmentOptions.minify).toBeUndefined();
-		expect(productionOptions).toMatchObject({
-			minify: true,
-			treeshaking: true,
-		});
-	});
-
 	const buildReactIsland = async (tempDir: string, entrypoint: string) => {
-		const service = new BundleService({
+		const plugins = createService({
+			...testAppConfig,
 			rootDir: tempDir,
-			appConfig: {
-				...testAppConfig,
-				rootDir: tempDir,
-				absolutePaths: { projectDir: tempDir },
-			} as unknown as IntegrationRuntimeContext['appConfig'],
-			hostIntegrationName: 'react',
-		});
-		const options = await service.createBundleOptions('island', [], entrypoint);
+			absolutePaths: { projectDir: tempDir },
+		} as unknown as IntegrationRuntimeContext['appConfig']).createProfilePlugins(islandProfile(entrypoint));
 		const result = await new RolldownBuildAdapter().build({
 			environment: 'browser' as const,
 			entrypoints: [entrypoint],
@@ -135,7 +101,7 @@ describe('BundleService', () => {
 			root: tempDir,
 			target: 'browser',
 			format: 'esm',
-			plugins: options.plugins as EcoBuildPlugin[],
+			plugins,
 		});
 		assertBuildSucceeded(result, 'Build failed');
 		return result.outputs[0]!.path;
@@ -224,8 +190,7 @@ describe('BundleService', () => {
 					{ name: 'ecopages-jsx', jsxImportSource: '@ecopages/jsx', extensions: ['.tsx'] },
 				],
 			} as unknown as IntegrationRuntimeContext['appConfig'];
-			const service = new BundleService({ rootDir: tempDir, appConfig, hostIntegrationName: 'react' });
-			const options = await service.createBundleOptions('island', [], entrypoints.island);
+			const plugins = createService(appConfig).createProfilePlugins(islandProfile(entrypoints.island));
 			return new RolldownBuildAdapter().build({
 				environment: 'browser' as const,
 				entrypoints,
@@ -235,7 +200,7 @@ describe('BundleService', () => {
 				format: 'esm',
 				splitting: true,
 				external: ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', '@ecopages/jsx/jsx-runtime'],
-				plugins: [...(options.plugins as EcoBuildPlugin[]), ...getJsxOwnershipPlugins(appConfig)],
+				plugins: [...plugins, ...getJsxOwnershipPlugins(appConfig)],
 			});
 		};
 

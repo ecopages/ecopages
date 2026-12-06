@@ -1,5 +1,4 @@
 import { path } from '@ecopages/file-system/path';
-import { shouldBuildPagesUnifiedGraph } from '@ecopages/core/build';
 import type { EcoBuildPlugin } from '@ecopages/core/processor';
 import {
 	CONTENT_COMPONENT_VIRTUAL_MODULE_PATTERN,
@@ -11,8 +10,6 @@ import {
 
 export type { ParsedCollectionSpecifier };
 export { parseCollectionSpecifier } from './constants.ts';
-
-export type EnsureCollectionServerArtifact = (collectionName: string) => Promise<void>;
 
 /** Resolves once the generated collection modules exist. */
 export type EnsureCollectionsGenerated = () => Promise<void>;
@@ -33,7 +30,6 @@ export function resolveCollectionPath(
 	specifier: string,
 	collectionModules: Record<string, string>,
 	collectionServerModules: Record<string, string>,
-	collectionServerCompiledModules?: Record<string, string>,
 	collectionBrowserModules: Record<string, string> = {},
 	graph: 'server' | 'browser' = 'server',
 ): string | null {
@@ -47,11 +43,7 @@ export function resolveCollectionPath(
 	}
 
 	if (parsed.variant === 'server' || parsed.variant === 'component') {
-		return (
-			collectionServerCompiledModules?.[parsed.collectionName] ??
-			collectionServerModules[parsed.collectionName] ??
-			null
-		);
+		return collectionServerModules[parsed.collectionName] ?? null;
 	}
 
 	return collectionModules[parsed.collectionName] ?? null;
@@ -60,56 +52,30 @@ export function resolveCollectionPath(
 function createContentResolvePlugin(
 	collectionModules: Record<string, string>,
 	collectionServerModules: Record<string, string>,
-	collectionServerCompiledModules: Record<string, string> | undefined,
 	collectionBrowserModules: Record<string, string>,
-	ensureCollectionServerArtifact: EnsureCollectionServerArtifact | undefined,
 	ensureCollectionsGenerated: EnsureCollectionsGenerated | undefined,
-	options: { graph: 'server' | 'browser'; externalizeCompiledServerModules?: boolean },
+	graph: 'server' | 'browser',
 ): EcoBuildPlugin {
 	return {
 		name: 'ecopages:content',
 		setup(build) {
-			const resolveCollection = (specifier: string) =>
-				resolveCollectionPath(
-					specifier,
-					collectionModules,
-					collectionServerModules,
-					collectionServerCompiledModules,
-					collectionBrowserModules,
-					options.graph,
-				);
-
 			const resolveGeneratedModule = async (args: { path: string }) => {
 				await ensureCollectionsGenerated?.();
-				const modulePath = resolveCollection(args.path);
+				const modulePath = resolveCollectionPath(
+					args.path,
+					collectionModules,
+					collectionServerModules,
+					collectionBrowserModules,
+					graph,
+				);
 				return modulePath ? { path: modulePath } : undefined;
 			};
 
 			build.onResolve({ filter: CONTENT_VIRTUAL_MODULE_PATTERN }, resolveGeneratedModule);
-
-			if (options.graph === 'server') {
-				const resolveServerBackedModule = async (args: { path: string }) => {
-					await ensureCollectionsGenerated?.();
-					const parsed = parseCollectionSpecifier(args.path);
-					const inlineInUnifiedGraph = shouldBuildPagesUnifiedGraph();
-					if (parsed && !inlineInUnifiedGraph) {
-						await ensureCollectionServerArtifact?.(parsed.collectionName);
-					}
-
-					const compiledPath = parsed ? collectionServerCompiledModules?.[parsed.collectionName] : undefined;
-					if (compiledPath && options.externalizeCompiledServerModules && !inlineInUnifiedGraph) {
-						return { path: compiledPath, external: true };
-					}
-
-					const modulePath = resolveCollection(args.path);
-					return modulePath ? { path: modulePath } : undefined;
-				};
-
-				build.onResolve({ filter: CONTENT_SERVER_VIRTUAL_MODULE_PATTERN }, resolveServerBackedModule);
-				build.onResolve({ filter: CONTENT_COMPONENT_VIRTUAL_MODULE_PATTERN }, resolveServerBackedModule);
-			} else {
-				build.onResolve({ filter: CONTENT_COMPONENT_VIRTUAL_MODULE_PATTERN }, resolveGeneratedModule);
+			if (graph === 'server') {
+				build.onResolve({ filter: CONTENT_SERVER_VIRTUAL_MODULE_PATTERN }, resolveGeneratedModule);
 			}
+			build.onResolve({ filter: CONTENT_COMPONENT_VIRTUAL_MODULE_PATTERN }, resolveGeneratedModule);
 		},
 	};
 }
@@ -118,29 +84,23 @@ function createContentResolvePlugin(
  * Creates the server graph resolver for collection virtual modules.
  *
  * @remarks
- * Compiled `/server` and `/component` modules are externalized in development so Node can load
- * the collection artifact directly; both specifiers share one module instance and one component
- * cache. Production emit inlines those generated files in the unified graph and writes them to
- * `dist/server/`. Every resolve waits for `ensureCollectionsGenerated`, so a build that runs
- * before the Processor's `setup()` still finds the generated modules. The Page Browser Graph uses
- * `createContentPluginBundler`, where the content boundary rejects `/server` and `/component`
- * resolves to the browser-safe loader.
+ * `/server` and `/component` resolve to the generated server module, which the server graph builds with every
+ * entry's MDX, so a collection shares the graph's instance of each module it imports; production writes it to
+ * `dist/server/`. Every resolve waits for `ensureCollectionsGenerated`, so a build that runs before the Processor's
+ * `setup()` still finds the generated modules. The Page Browser Graph uses `createContentPluginBundler`, where the
+ * content boundary rejects `/server` and `/component` resolves to the browser-safe loader.
  */
 export function createContentPlugin(
 	collectionModules: Record<string, string>,
 	collectionServerModules: Record<string, string>,
-	collectionServerCompiledModules?: Record<string, string>,
-	ensureCollectionServerArtifact?: EnsureCollectionServerArtifact,
 	ensureCollectionsGenerated?: EnsureCollectionsGenerated,
 ): EcoBuildPlugin {
 	return createContentResolvePlugin(
 		collectionModules,
 		collectionServerModules,
-		collectionServerCompiledModules,
 		{},
-		ensureCollectionServerArtifact,
 		ensureCollectionsGenerated,
-		{ graph: 'server', externalizeCompiledServerModules: true },
+		'server',
 	);
 }
 
@@ -158,18 +118,15 @@ export function createContentPlugin(
 export function createContentPluginBundler(
 	collectionModules: Record<string, string>,
 	collectionServerModules: Record<string, string>,
-	collectionServerCompiledModules?: Record<string, string>,
 	collectionBrowserModules: Record<string, string> = {},
 	ensureCollectionsGenerated?: EnsureCollectionsGenerated,
 ): EcoBuildPlugin {
 	return createContentResolvePlugin(
 		collectionModules,
 		collectionServerModules,
-		collectionServerCompiledModules,
 		collectionBrowserModules,
-		undefined,
 		ensureCollectionsGenerated,
-		{ graph: 'browser' },
+		'browser',
 	);
 }
 

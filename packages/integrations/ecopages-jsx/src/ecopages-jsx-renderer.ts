@@ -4,6 +4,7 @@ import {
 	createIntegrationRenderer,
 	type IntegrationRendererHookFactory,
 	type IntegrationRendererHookFactoryOptions,
+	type IntegrationRendererOptions,
 } from '@ecopages/core/integration';
 import { createMarkupNodeLike, type JsxRenderable } from '@ecopages/jsx';
 import { renderToString, withServerCustomElementRenderHook } from '@ecopages/jsx/server';
@@ -13,25 +14,24 @@ import {
 	type AsyncEcoComponent,
 	type EcopagesJsxMdxPageModule,
 } from './ecopages-jsx-mdx.ts';
-import { recordEjsxHmrOwnership, withEjsxHmrOwnershipScope } from './ecopages-jsx-hmr-ownership.ts';
 import { EcopagesJsxRadiantSsrPolicy } from './ecopages-jsx-radiant-ssr-policy.ts';
-import { CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES } from '@ecopages/core/integration';
-import { createSharedServerModuleImporter } from '@ecopages/core/integration';
+import { CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES, requireAppRuntime } from '@ecopages/core/integration';
 import type { EcopagesJsxRendererConfig } from './ecopages-jsx.types.ts';
 import { ECOPAGES_JSX_PLUGIN_NAME } from './ecopages-jsx.constants.ts';
 
 export type { EcopagesJsxRendererConfig } from './ecopages-jsx.types.ts';
 
-export type EcopagesJsxRenderer = InstanceType<ReturnType<typeof createEcopagesJsxRenderer>>;
-
-/** Creates the hook-based Ecopages JSX renderer for one plugin configuration. */
-export function createEcopagesJsxRenderer(
-	jsxConfig: EcopagesJsxRendererConfig = {},
-): ReturnType<typeof createIntegrationRenderer<JsxRenderable>> {
-	return createIntegrationRenderer<JsxRenderable>(
-		ECOPAGES_JSX_PLUGIN_NAME,
-		createEcopagesJsxRendererHookFactory(jsxConfig),
-	);
+/**
+ * Creates the Ecopages JSX renderer for one Integration configuration: an {@link EcopagesJsxRenderer} whose hooks
+ * follow `jsxConfig`.
+ */
+export function createEcopagesJsxRenderer(jsxConfig: EcopagesJsxRendererConfig = {}): typeof EcopagesJsxRenderer {
+	const hooks = createEcopagesJsxRendererHookFactory(jsxConfig);
+	return class ConfiguredEcopagesJsxRenderer extends EcopagesJsxRenderer {
+		constructor(options: IntegrationRendererOptions) {
+			super({ ...options, hooks });
+		}
+	};
 }
 
 /** Creates JSX renderer hooks that can also configure a custom renderer subclass. */
@@ -39,6 +39,9 @@ export function createEcopagesJsxRendererHookFactory(
 	jsxConfig: EcopagesJsxRendererConfig = {},
 ): IntegrationRendererHookFactory {
 	const mdxExtensions = jsxConfig.mdxExtensions ?? ['.mdx'];
+	const ownership = jsxConfig.hmrOwnership;
+	const inOwnershipScope = async <T>(render: () => Promise<T>): Promise<T> =>
+		ownership ? await ownership.withScope(render) : await render();
 
 	return ({ appConfig, createSsrScriptPreloader }: IntegrationRendererHookFactoryOptions) => {
 		const radiantSsrPolicy = new EcopagesJsxRadiantSsrPolicy(jsxConfig.radiantSsrEnabled ?? false);
@@ -47,7 +50,6 @@ export function createEcopagesJsxRendererHookFactory(
 					cacheScope: CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES.ecopagesJsx,
 					integrationName: ECOPAGES_JSX_PLUGIN_NAME,
 					logLabel: 'ecopages-jsx',
-					importServerModule: createSharedServerModuleImporter(appConfig),
 				})
 			: undefined;
 
@@ -93,7 +95,7 @@ export function createEcopagesJsxRendererHookFactory(
 				await radiantSsrPolicy.prepareRuntime();
 				await ssrScriptPreloader?.preloadSsrScripts([input.component]);
 
-				return await withEjsxHmrOwnershipScope(async () => {
+				return await inOwnershipScope(async () => {
 					if (typeof input.component !== 'function') {
 						throw new TypeError('JSX renderer expected a callable component.');
 					}
@@ -111,7 +113,7 @@ export function createEcopagesJsxRendererHookFactory(
 					const content = await withCustomElementRenderHook(() => component(componentProps));
 					const html = await renderJsx(content);
 
-					recordEjsxHmrOwnership([input.component], appConfig.rootDir);
+					ownership?.record([input.component], requireAppRuntime(appConfig).sourceKeys);
 
 					return {
 						html,
@@ -130,16 +132,16 @@ export function createEcopagesJsxRendererHookFactory(
 			},
 			normalizeForeignChildProps: (input) => normalizeForeignChildProps(input),
 			renderRoute: async (options, render): Promise<RouteRendererBody> =>
-				await withEjsxHmrOwnershipScope(async () => {
+				await inOwnershipScope(async () => {
 					const body = await render();
-					recordEjsxHmrOwnership(
+					ownership?.record(
 						[
 							options.Page,
 							options.Layout,
 							options.HtmlTemplate,
 							...(options.pageDependencyComponents ?? []),
 						],
-						appConfig.rootDir,
+						requireAppRuntime(appConfig).sourceKeys,
 					);
 					return body;
 				}),
@@ -147,7 +149,13 @@ export function createEcopagesJsxRendererHookFactory(
 	};
 }
 
-export const EcopagesJsxRenderer = createEcopagesJsxRenderer();
+/** The Ecopages JSX renderer with the default configuration: no Radiant SSR, `.mdx` MDX Pages. */
+export const EcopagesJsxRenderer = createIntegrationRenderer<JsxRenderable>(
+	ECOPAGES_JSX_PLUGIN_NAME,
+	createEcopagesJsxRendererHookFactory({}),
+);
+
+export type EcopagesJsxRenderer = InstanceType<typeof EcopagesJsxRenderer>;
 
 function normalizeForeignChildren(props: Record<string, unknown>): Record<string, unknown> {
 	if (!('children' in props)) {

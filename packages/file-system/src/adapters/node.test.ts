@@ -5,6 +5,20 @@ import { path } from '../path.ts';
 import { expect, test, vi } from 'vitest';
 import { NodeFileSystem } from './node.ts';
 
+/**
+ * Longest a test waits for the watcher to report a change.
+ *
+ * @remarks
+ * The platform can deliver a native event seconds late on a busy machine. The deadline is longer than any such
+ * delay, so a wait that fails means the event never came. Each test that waits sets a timeout above the sum of its
+ * waits.
+ */
+const EVENT_DEADLINE_MS = 10_000;
+
+function eventually(assertion: () => void): Promise<void> {
+	return vi.waitFor(assertion, { timeout: EVENT_DEADLINE_MS, interval: 25 });
+}
+
 test('NodeFileSystem.glob uses native Node glob semantics with ignore support', async () => {
 	const rootDir = path.fromNative(fs.mkdtempSync(path.join(tmpdir(), 'eco-node-fs-glob-')));
 	const fileSystem = new NodeFileSystem();
@@ -21,6 +35,106 @@ test('NodeFileSystem.glob uses native Node glob semantics with ignore support', 
 		});
 
 		assert.deepEqual(matches.sort(), ['entry.ts', 'nested/child.ts']);
+	} finally {
+		fs.rmSync(rootDir, { recursive: true, force: true });
+	}
+});
+
+test('NodeFileSystem.cloneFile writes the content a link leads to as a regular file, never a link', () => {
+	const rootDir = path.fromNative(fs.mkdtempSync(path.join(tmpdir(), 'eco-node-fs-clone-')));
+	const fileSystem = new NodeFileSystem();
+	try {
+		fs.writeFileSync(path.join(rootDir, 'target.js'), 'export const target = 1;\n');
+		fs.symlinkSync('target.js', path.join(rootDir, 'link.js'));
+
+		fileSystem.cloneFile(path.join(rootDir, 'link.js'), path.join(rootDir, 'copy.js'));
+
+		expect(fs.lstatSync(path.join(rootDir, 'copy.js')).isSymbolicLink()).toBe(false);
+		expect(fs.readFileSync(path.join(rootDir, 'copy.js'), 'utf8')).toBe('export const target = 1;\n');
+		fs.writeFileSync(path.join(rootDir, 'copy.js'), 'changed');
+		expect(fs.readFileSync(path.join(rootDir, 'target.js'), 'utf8')).toBe('export const target = 1;\n');
+	} finally {
+		fs.rmSync(rootDir, { recursive: true, force: true });
+	}
+});
+
+test('NodeFileSystem.glob follows directory links when asked, naming files by the path through the link', async () => {
+	const rootDir = path.fromNative(fs.mkdtempSync(path.join(tmpdir(), 'eco-node-fs-glob-links-')));
+	const fileSystem = new NodeFileSystem();
+	fs.mkdirSync(path.join(rootDir, 'pages'), { recursive: true });
+	fs.mkdirSync(path.join(rootDir, 'shared/inner'), { recursive: true });
+	fs.writeFileSync(path.join(rootDir, 'pages/index.ts'), '');
+	fs.writeFileSync(path.join(rootDir, 'shared/page.ts'), '');
+	fs.writeFileSync(path.join(rootDir, 'shared/inner/deep.ts'), '');
+	fs.writeFileSync(path.join(rootDir, 'shared/inner/skipped.ts'), '');
+	fs.symlinkSync('../shared', path.join(rootDir, 'pages/linked'));
+	try {
+		assert.deepEqual((await fileSystem.glob(['**/*.ts'], { cwd: path.join(rootDir, 'pages') })).sort(), [
+			'index.ts',
+		]);
+		assert.deepEqual(
+			(
+				await fileSystem.glob(['**/*.ts'], {
+					cwd: path.join(rootDir, 'pages'),
+					ignore: ['**/skipped.ts'],
+					followSymlinks: true,
+				})
+			).sort(),
+			['index.ts', 'linked/inner/deep.ts', 'linked/page.ts'],
+		);
+	} finally {
+		fs.rmSync(rootDir, { recursive: true, force: true });
+	}
+});
+
+test('NodeFileSystem.glob reports each folder link it follows, an empty one included', async () => {
+	const rootDir = path.fromNative(fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), 'eco-node-fs-glob-followed-'))));
+	const fileSystem = new NodeFileSystem();
+	fs.mkdirSync(path.join(rootDir, 'pages'), { recursive: true });
+	fs.mkdirSync(path.join(rootDir, 'empty'), { recursive: true });
+	fs.mkdirSync(path.join(rootDir, 'shared/inner'), { recursive: true });
+	fs.symlinkSync('../empty', path.join(rootDir, 'pages/blank'));
+	fs.symlinkSync('../shared', path.join(rootDir, 'pages/linked'));
+	fs.symlinkSync('../../empty', path.join(rootDir, 'shared/inner/again'));
+	const followed: Array<[string, string]> = [];
+	try {
+		await fileSystem.glob(['**/*.ts'], {
+			cwd: path.join(rootDir, 'pages'),
+			followSymlinks: (link, real) => followed.push([link, real]),
+		});
+
+		expect(followed.sort()).toEqual([
+			['blank', path.join(rootDir, 'empty')],
+			['linked', path.join(rootDir, 'shared')],
+			['linked/inner/again', path.join(rootDir, 'empty')],
+		]);
+	} finally {
+		fs.rmSync(rootDir, { recursive: true, force: true });
+	}
+});
+
+test.each([
+	['a link to a folder it is inside', (rootDir: string) => fs.symlinkSync('..', path.join(rootDir, 'pages/up'))],
+	[
+		'two folders that link to each other',
+		(rootDir: string) => {
+			fs.mkdirSync(path.join(rootDir, 'other'));
+			fs.symlinkSync('../other', path.join(rootDir, 'pages/to-other'));
+			fs.symlinkSync('../pages', path.join(rootDir, 'other/to-pages'));
+		},
+	],
+])('NodeFileSystem.glob fails on %s when it follows links, naming the link', async (_case, link) => {
+	const rootDir = path.fromNative(fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), 'eco-node-fs-glob-loop-'))));
+	const fileSystem = new NodeFileSystem();
+	fs.mkdirSync(path.join(rootDir, 'pages'));
+	fs.writeFileSync(path.join(rootDir, 'pages/index.ts'), '');
+	link(rootDir);
+	try {
+		await expect(
+			fileSystem.glob(['**/*.ts'], { cwd: path.join(rootDir, 'pages'), followSymlinks: true }),
+		).rejects.toThrow(
+			/leads back to .*, a folder the glob is already inside, so following links there would never end\./,
+		);
 	} finally {
 		fs.rmSync(rootDir, { recursive: true, force: true });
 	}
@@ -55,7 +169,7 @@ test('NodeFileSystem.watch reports nested changes without initial events', async
 		await watcher.ready;
 		expect(changes).toEqual([]);
 		fs.writeFileSync(existingFile, 'export const existing = 2;', 'utf8');
-		await vi.waitFor(() => expect(changes).toContainEqual({ type: 'change', path: existingFile }));
+		await eventually(() => expect(changes).toContainEqual({ type: 'change', path: existingFile }));
 		await new Promise((resolve) => setTimeout(resolve, 100));
 		expect(changes).toEqual([{ type: 'change', path: existingFile }]);
 
@@ -63,7 +177,7 @@ test('NodeFileSystem.watch reports nested changes without initial events', async
 		fs.mkdirSync(nestedDir);
 		const createdFile = path.join(nestedDir, 'created.ts');
 		fs.writeFileSync(createdFile, 'export const created = 1;', 'utf8');
-		await vi.waitFor(() =>
+		await eventually(() =>
 			expect(changes).toEqual(
 				expect.arrayContaining([
 					{ type: 'addDir', path: nestedDir },
@@ -81,19 +195,17 @@ test('NodeFileSystem.watch reports nested changes without initial events', async
 		const replacement = path.join(sourceDir, 'existing.tmp.ts');
 		fs.writeFileSync(replacement, 'export const existing = 3;', 'utf8');
 		fs.renameSync(replacement, existingFile);
-		await vi.waitFor(() => expect(changes).toContainEqual({ type: 'change', path: existingFile }));
+		await eventually(() => expect(changes).toContainEqual({ type: 'change', path: existingFile }));
 		await new Promise((resolve) => setTimeout(resolve, 100));
 		expect(changes).toEqual([{ type: 'change', path: existingFile }]);
 
 		changes.length = 0;
 		fs.rmSync(existingFile);
-		await vi.waitFor(() => expect(changes).toContainEqual({ type: 'unlink', path: existingFile }), {
-			timeout: 5_000,
-		});
+		await eventually(() => expect(changes).toContainEqual({ type: 'unlink', path: existingFile }));
 
 		changes.length = 0;
 		fs.rmSync(nestedDir, { recursive: true });
-		await vi.waitFor(() => expect(changes).toContainEqual({ type: 'unlinkDir', path: nestedDir }));
+		await eventually(() => expect(changes).toContainEqual({ type: 'unlinkDir', path: nestedDir }));
 		changes.length = 0;
 		fs.writeFileSync(path.join(ignoredDir, 'index.js'), 'module.exports = true;', 'utf8');
 		await new Promise((resolve) => setTimeout(resolve, 100));
@@ -106,7 +218,7 @@ test('NodeFileSystem.watch reports nested changes without initial events', async
 		await watcher.close();
 		fs.rmSync(testRoot, { recursive: true, force: true });
 	}
-}, 20_000);
+}, 60_000);
 
 test('NodeFileSystem.watch maps real paths back to a symlinked root and follows a root created later', async () => {
 	const realRoot = path.fromNative(fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), 'eco-node-fs-watch-real-'))));
@@ -127,19 +239,19 @@ test('NodeFileSystem.watch maps real paths back to a symlinked root and follows 
 		await watcher.ready;
 		const newDirectory = path.join(realRoot, 'nested');
 		fs.mkdirSync(newDirectory);
-		await vi.waitFor(() =>
+		await eventually(() =>
 			expect(changes).toContainEqual({ type: 'addDir', path: path.join(requestedRoot, 'nested') }),
 		);
 		const newFile = path.join(newDirectory, 'linked.ts');
 		fs.writeFileSync(newFile, 'export {};', 'utf8');
-		await vi.waitFor(() =>
+		await eventually(() =>
 			expect(changes).toContainEqual({ type: 'add', path: path.join(requestedRoot, 'nested', 'linked.ts') }),
 		);
 		changes.length = 0;
 		fs.mkdirSync(futureRoot, { recursive: true });
 		const futureFile = path.join(futureRoot, 'future.ts');
 		fs.writeFileSync(futureFile, 'export {};', 'utf8');
-		await vi.waitFor(() => expect(changes).toContainEqual({ type: 'add', path: futureFile }));
+		await eventually(() => expect(changes).toContainEqual({ type: 'add', path: futureFile }));
 		await new Promise((resolve) => setTimeout(resolve, 100));
 		expect(changes).toEqual([
 			{ type: 'addDir', path: futureRoot },
@@ -151,7 +263,7 @@ test('NodeFileSystem.watch maps real paths back to a symlinked root and follows 
 		fs.rmSync(futureParent, { recursive: true, force: true });
 		fs.rmSync(realRoot, { recursive: true, force: true });
 	}
-}, 20_000);
+}, 40_000);
 
 test('NodeFileSystem.watch observes an existing file path', async () => {
 	const rootDir = path.fromNative(fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), 'eco-node-fs-watch-file-'))));
@@ -169,7 +281,7 @@ test('NodeFileSystem.watch observes an existing file path', async () => {
 	try {
 		await watcher.ready;
 		fs.writeFileSync(watchedFile, 'export const value = 2;', 'utf8');
-		await vi.waitFor(() =>
+		await eventually(() =>
 			expect(
 				changes.some(
 					(change) =>
@@ -213,7 +325,7 @@ test('NodeFileSystem.watch adds existing paths to one running subscription', asy
 		await watcher.add([firstAddedFile, secondAddedFile]);
 		expect(changes).toEqual([]);
 		fs.writeFileSync(secondAddedFile, 'export const second = 2;', 'utf8');
-		await vi.waitFor(() =>
+		await eventually(() =>
 			expect(
 				changes.some(
 					(change) =>
@@ -275,4 +387,24 @@ test('NodeFileSystem.tempDir names an existing directory in the Ecopages path fo
 	expect(dir).toBe(path.fromNative(tmpdir()));
 	expect(dir).not.toContain('\\');
 	expect(fileSystem.isDirectory(dir)).toBe(true);
+});
+
+test('NodeFileSystem.linkDirectory links a directory, which reads and resolves through the link', () => {
+	const fileSystem = new NodeFileSystem();
+	const dir = fileSystem.mkdtemp(path.join(fileSystem.tempDir(), 'eco-link-'));
+	try {
+		const target = path.join(dir, 'target');
+		const link = path.join(dir, 'link');
+		fileSystem.write(path.join(target, 'app.mjs'), 'export default 1;\n');
+
+		fileSystem.linkDirectory(target, link);
+
+		expect(fileSystem.readFileSync(path.join(link, 'app.mjs'))).toBe('export default 1;\n');
+		expect(fileSystem.realpath(path.join(link, 'app.mjs'))).toBe(fileSystem.realpath(path.join(target, 'app.mjs')));
+		expect(() => fileSystem.linkDirectory(target, link)).toThrow();
+		fileSystem.remove(link);
+		expect(fileSystem.exists(path.join(target, 'app.mjs'))).toBe(true);
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
 });

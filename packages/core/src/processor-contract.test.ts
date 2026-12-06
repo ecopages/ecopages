@@ -8,7 +8,7 @@ import { assertBuildSucceeded } from './build/build-log.ts';
 import { createServerBuildRequest } from './build/runtime/build-request-policy.ts';
 import { finalizeEcoPagesConfig } from './config/assembly/finalize-config.ts';
 import { stylesheetProcessorContract } from './processor-contract.ts';
-import { requireAppRuntime } from './utils/app-runtime.ts';
+import { requireBuildRuntime } from './utils/app-runtime.ts';
 
 describe('stylesheet Processor contract, for a fixture Processor', () => {
 	const cases = stylesheetProcessorContract({
@@ -40,7 +40,7 @@ describe('an app with no stylesheet Processor', () => {
 			fs.writeFileSync(entry, "import styles from './card.css';\nexport { styles };\n");
 			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [], processors: [] });
 
-			const result = await requireAppRuntime(config).buildAdapter.build(
+			const result = await requireBuildRuntime(config).buildAdapter.build(
 				createServerBuildRequest(config, {
 					entrypoints: [entry],
 					outdir: path.join(rootDir, 'out'),

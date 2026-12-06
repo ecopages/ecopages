@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { clearNavigationHtmlCache, fetchNavigationPage, getCachedNavigationHtml } from '@ecopages/core/client';
+import {
+	clearNavigationHtmlCache,
+	fetchNavigationPage,
+	getCachedNavigationHtml,
+	invalidateNavigationHtml,
+} from '@ecopages/core/client';
 import { PrefetchManager, type PrefetchOptions } from '../src/client/services/prefetch-manager.ts';
 
 const HTML = '<html><head></head><body></body></html>';
@@ -66,7 +71,7 @@ afterEach(async () => {
 });
 
 describe('PrefetchManager', () => {
-	it('requests prefetched HTML with low network priority', async () => {
+	it('requests HTML prefetched without a hover with low network priority', async () => {
 		const prefetchManager = new PrefetchManager({ strategy: 'hover' });
 
 		await prefetchManager.prefetch(new URL('/prefetch-priority', window.location.href).href);
@@ -75,6 +80,15 @@ describe('PrefetchManager', () => {
 			new URL('/prefetch-priority', window.location.href).href,
 			expect.objectContaining({ priority: 'low' }),
 		);
+	});
+
+	it('requests the HTML of a hovered link with the default network priority', async () => {
+		startManager(`<a id="hovered" href="${destination('hovered')}">Hovered</a>`, { delay: 0 });
+
+		await userEvent.hover(link('hovered'));
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+
+		expect(fetchSpy.mock.calls[0]?.[1]).not.toHaveProperty('priority');
 	});
 
 	describe('eager', () => {
@@ -94,19 +108,346 @@ describe('PrefetchManager', () => {
 		});
 	});
 
+	describe('data saver', () => {
+		function withConnection(connection: object): () => void {
+			Object.defineProperty(navigator, 'connection', { value: connection, configurable: true });
+			return () => {
+				Reflect.deleteProperty(navigator, 'connection');
+			};
+		}
+
+		it('makes no request for a direct prefetch while Save-Data is on', async () => {
+			const restore = withConnection({ saveData: true });
+			try {
+				const prefetchManager = new PrefetchManager({ strategy: 'hover' });
+
+				await prefetchManager.prefetch(new URL(destination('saver-direct'), window.location.href).href);
+			} finally {
+				restore();
+			}
+
+			expect(fetchSpy).not.toHaveBeenCalled();
+		});
+
+		it('makes no request for a direct prefetch on a 2g connection', async () => {
+			const restore = withConnection({ effectiveType: '2g' });
+			try {
+				const prefetchManager = new PrefetchManager({ strategy: 'hover' });
+
+				await prefetchManager.prefetch(new URL(destination('saver-2g'), window.location.href).href);
+			} finally {
+				restore();
+			}
+
+			expect(fetchSpy).not.toHaveBeenCalled();
+		});
+
+		it('makes no request for an eager link that appears after the manager started', () => {
+			const prefetchManager = startManager('');
+			const restore = withConnection({ saveData: true });
+			try {
+				const late = document.createElement('div');
+				late.innerHTML = `<a href="${destination('saver-late')}" data-eco-prefetch="eager">Late</a>`;
+				container.append(late);
+
+				prefetchManager.observeLinks(late);
+			} finally {
+				restore();
+			}
+
+			expect(fetchSpy).not.toHaveBeenCalled();
+		});
+
+		it('prefetches when respectDataSaver is off', async () => {
+			const restore = withConnection({ saveData: true });
+			try {
+				const prefetchManager = new PrefetchManager({ strategy: 'hover', respectDataSaver: false });
+
+				await prefetchManager.prefetch(new URL(destination('saver-off'), window.location.href).href);
+			} finally {
+				restore();
+			}
+
+			expect(requestedTests()).toEqual(['saver-off']);
+		});
+	});
+
+	describe('Cache-Control', () => {
+		const noStore = async () =>
+			new Response(HTML, { headers: { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' } });
+
+		it('does not keep a prefetched page the server marks no-store', async () => {
+			fetchSpy.mockImplementation(noStore);
+			const prefetchManager = new PrefetchManager({ strategy: 'hover' });
+
+			await prefetchManager.prefetch(new URL(destination('no-store'), window.location.href).href);
+
+			expect(getCachedNavigationHtml(destination('no-store'))).toBeNull();
+		});
+
+		it('prefetches a no-store page once, so its extra request is not repeated on every hover', async () => {
+			fetchSpy.mockImplementation(noStore);
+			const prefetchManager = new PrefetchManager({ strategy: 'hover' });
+			const href = new URL(destination('no-store-once'), window.location.href).href;
+
+			await prefetchManager.prefetch(href);
+			await prefetchManager.prefetch(href);
+
+			expect(requestedTests()).toEqual(['no-store-once']);
+		});
+	});
+
+	describe('a hovered no-store page', () => {
+		const noStore = async () =>
+			new Response(HTML, { headers: { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' } });
+
+		beforeEach(() => {
+			fetchSpy.mockImplementation(noStore);
+		});
+
+		it('is fetched again by the click that follows the hover', async () => {
+			startManager(`<a id="cart" href="${destination('hover-click')}">Cart</a>`);
+			await userEvent.hover(link('cart'));
+			await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+
+			await fetchNavigationPage(destination('hover-click'));
+
+			expect(requestedTests()).toEqual(['hover-click', 'hover-click']);
+		});
+	});
+
+	describe('pages that expire', () => {
+		const revalidating = async () =>
+			new Response(HTML, { headers: { 'Content-Type': 'text/html', 'Cache-Control': 'public, max-age=60' } });
+		const at = (seconds: number) => vi.setSystemTime(new Date(Date.UTC(2026, 0, 1) + seconds * 1000));
+
+		beforeEach(() => {
+			fetchSpy.mockImplementation(revalidating);
+			vi.useFakeTimers({ toFake: ['Date'] });
+			at(0);
+		});
+
+		it('does not prefetch a page again while its copy is fresh', async () => {
+			const prefetchManager = new PrefetchManager({ strategy: 'hover' });
+			const href = new URL(destination('fresh'), window.location.href).href;
+
+			await prefetchManager.prefetch(href);
+			at(30);
+			await prefetchManager.prefetch(href);
+
+			expect(requestedTests()).toEqual(['fresh']);
+		});
+
+		it('prefetches a page again once its copy has expired', async () => {
+			const prefetchManager = new PrefetchManager({ strategy: 'hover' });
+			const href = new URL(destination('expired'), window.location.href).href;
+
+			await prefetchManager.prefetch(href);
+			at(61);
+			await prefetchManager.prefetch(href);
+
+			expect(requestedTests()).toEqual(['expired', 'expired']);
+		});
+
+		it('prefetches a page again once its copy was invalidated elsewhere', async () => {
+			const prefetchManager = new PrefetchManager({ strategy: 'hover' });
+			const href = new URL(destination('invalidated'), window.location.href).href;
+
+			await prefetchManager.prefetch(href);
+			invalidateNavigationHtml(href);
+			await prefetchManager.prefetch(href);
+
+			expect(requestedTests()).toEqual(['invalidated', 'invalidated']);
+		});
+
+		it('prefetches a visited page again once its copy has expired', async () => {
+			const prefetchManager = new PrefetchManager({ strategy: 'hover' });
+			const href = new URL(destination('visited-expired'), window.location.href).href;
+
+			await fetchNavigationPage(href);
+			prefetchManager.markVisited(href);
+			at(61);
+			await prefetchManager.prefetch(href);
+
+			expect(requestedTests()).toEqual(['visited-expired', 'visited-expired']);
+		});
+
+		it('prefetches a no-store page once however long ago, so a hover does not render it again', async () => {
+			fetchSpy.mockImplementation(
+				async () =>
+					new Response(HTML, { headers: { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' } }),
+			);
+			const prefetchManager = new PrefetchManager({ strategy: 'hover' });
+			const href = new URL(destination('no-store-late'), window.location.href).href;
+
+			await prefetchManager.prefetch(href);
+			at(3600);
+			await prefetchManager.prefetch(href);
+
+			expect(requestedTests()).toEqual(['no-store-late']);
+		});
+	});
+
+	describe('priority images', () => {
+		const IMAGE_FILE = '/packages/browser-router/test/fixtures/pixel.svg';
+
+		/** An image that loads. The query tells the requests of one test apart; the file is the same. */
+		const image = (name: string) => `${IMAGE_FILE}?name=${name}&run=${run}`;
+
+		/** An image that fails to load, which a later prefetch may request again. */
+		const missingImage = (name: string) => `/prefetch-images/missing.png?name=${name}&run=${run}`;
+
+		const pages = new Map<string, string>();
+		const heads = new Map<string, string>();
+
+		function requestedImages(): string[] {
+			return performance
+				.getEntriesByType('resource')
+				.map((entry) => new URL(entry.name))
+				.filter((url) => url.searchParams.get('run') === String(run) && url.searchParams.has('name'))
+				.map((url) => url.searchParams.get('name')!);
+		}
+
+		function prefetchPage(test: string, options: Partial<PrefetchOptions> = {}): Promise<void> {
+			return new PrefetchManager({ strategy: 'hover', ...options }).prefetch(
+				new URL(destination(test), window.location.href).href,
+			);
+		}
+
+		/**
+		 * Waits until the requests of an earlier prefetch have started and settled.
+		 *
+		 * @remarks
+		 * A request that must not happen cannot be waited for. A page whose only image is the marker is
+		 * prefetched after it, and once the marker shows up, every earlier request has started.
+		 */
+		async function afterWarming(): Promise<string[]> {
+			pages.set('marker', `<img fetchpriority="high" src="${image('marker')}">`);
+			await prefetchPage('marker');
+			await vi.waitFor(() => expect(requestedImages()).toContain('marker'));
+			return requestedImages().filter((name) => name !== 'marker');
+		}
+
+		beforeEach(() => {
+			pages.clear();
+			heads.clear();
+			performance.clearResourceTimings();
+			fetchSpy.mockImplementation(async (input) => {
+				const test = new URL(String(input), window.location.href).searchParams.get('test') ?? '';
+				return new Response(
+					`<html><head>${heads.get(test) ?? ''}</head><body>${pages.get(test) ?? ''}</body></html>`,
+					{
+						headers: { 'Content-Type': 'text/html' },
+					},
+				);
+			});
+		});
+
+		it('requests the high-priority image of a prefetched page and no other image', async () => {
+			pages.set(
+				'hero',
+				`<img fetchpriority="high" src="${image('hero')}">
+				<img loading="lazy" src="${image('lazy')}">
+				<img fetchpriority="high" loading="lazy" src="${image('lazy-high')}">
+				<img src="${image('plain')}">`,
+			);
+
+			await prefetchPage('hero');
+
+			expect(await afterWarming()).toEqual(['hero']);
+		});
+
+		it('requests the image a page preloads in its head', async () => {
+			heads.set('preloaded', `<link rel="preload" as="image" href="${image('preloaded')}">`);
+
+			await prefetchPage('preloaded');
+
+			expect(await afterWarming()).toEqual(['preloaded']);
+		});
+
+		it('requests the one candidate the browser picks from srcset and sizes, not the src', async () => {
+			pages.set(
+				'srcset',
+				`<img fetchpriority="high" src="${image('fallback')}" srcset="${image('small')} 100w, ${image('huge')} 1000000w" sizes="100px">`,
+			);
+
+			await prefetchPage('srcset');
+
+			expect(await afterWarming()).toEqual(['small']);
+		});
+
+		it('requests the source of a picture the browser picks, not its fallback', async () => {
+			pages.set(
+				'picture',
+				`<picture>
+					<source type="image/avif-not-supported" srcset="${image('unsupported')}">
+					<source type="image/svg+xml" srcset="${image('source')}">
+					<img fetchpriority="high" src="${image('fallback')}">
+				</picture>`,
+			);
+
+			await prefetchPage('picture');
+
+			expect(await afterWarming()).toEqual(['source']);
+		});
+
+		it('requests at most two images for one page', async () => {
+			pages.set(
+				'budget',
+				['first', 'second', 'third'].map((name) => `<img fetchpriority="high" src="${image(name)}">`).join(''),
+			);
+
+			await prefetchPage('budget');
+
+			expect((await afterWarming()).sort()).toEqual(['first', 'second']);
+		});
+
+		it('requests an image again on a later prefetch when its load failed', async () => {
+			pages.set('failed-a', `<img fetchpriority="high" src="${missingImage('failed')}">`);
+			pages.set('failed-b', `<img fetchpriority="high" src="${missingImage('failed')}">`);
+			const prefetchManager = new PrefetchManager({ strategy: 'hover' });
+
+			await prefetchManager.prefetch(new URL(destination('failed-a'), window.location.href).href);
+			await vi.waitFor(() => expect(requestedImages()).toEqual(['failed']));
+			await prefetchManager.prefetch(new URL(destination('failed-b'), window.location.href).href);
+
+			await vi.waitFor(() => expect(requestedImages()).toEqual(['failed', 'failed']));
+		});
+
+		it('requests no image when images are turned off', async () => {
+			pages.set('off', `<img fetchpriority="high" src="${image('off')}">`);
+
+			await prefetchPage('off', { images: false });
+
+			expect(await afterWarming()).toEqual([]);
+		});
+
+		it('requests no image while data saver is on', async () => {
+			pages.set('saver', `<img fetchpriority="high" src="${image('saver')}">`);
+			Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true });
+
+			try {
+				await prefetchPage('saver');
+			} finally {
+				Reflect.deleteProperty(navigator, 'connection');
+			}
+
+			expect(await afterWarming()).toEqual([]);
+		});
+	});
+
 	describe('visited pages', () => {
 		beforeEach(() => {
 			vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 		});
 
-		it('caches the visited page without fetching it again', () => {
-			const here = new URL(window.location.href);
+		it('does not prefetch a link to a page the router already navigated to', async () => {
 			const visited = new PrefetchManager({ strategy: 'hover' });
+			const href = new URL(destination('visited'), window.location.href).href;
 
-			visited.cacheVisitedPage(here.href, '<html><body>visited</body></html>');
-			vi.advanceTimersByTime(5_000);
+			visited.markVisited(href);
+			await visited.prefetch(href);
 
-			expect(getCachedNavigationHtml(here)).toBe('<html><body>visited</body></html>');
 			expect(fetchSpy).not.toHaveBeenCalled();
 		});
 	});
@@ -173,6 +514,31 @@ describe('PrefetchManager', () => {
 			vi.advanceTimersByTime(65);
 
 			expect(requestedTests()).toEqual(['intent']);
+		});
+
+		it('prefetches an intent link when it gets the focus, after the delay, and not if it loses it first', async () => {
+			startManager(
+				`<a id="focused" href="${destination('focused')}" data-eco-prefetch="intent">Focused</a>
+				<a id="left" href="${destination('left')}" data-eco-prefetch="intent">Left</a>`,
+			);
+
+			link('left').focus();
+			vi.advanceTimersByTime(30);
+			link('left').blur();
+			link('focused').focus();
+			vi.advanceTimersByTime(64);
+			expect(requestedTests()).toEqual([]);
+			vi.advanceTimersByTime(1);
+
+			expect(requestedTests()).toEqual(['focused']);
+		});
+
+		it('does not prefetch an intent link only because it is in the viewport', async () => {
+			startManager(`<a id="visible" href="${destination('visible')}" data-eco-prefetch="intent">Visible</a>`);
+
+			vi.advanceTimersByTime(5_000);
+
+			expect(requestedTests()).toEqual([]);
 		});
 
 		it('prefetches a link that follows the strategy of the manager when it is hovered', async () => {

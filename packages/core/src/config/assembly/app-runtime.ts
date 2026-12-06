@@ -1,56 +1,31 @@
+import { path } from '@ecopages/file-system/path';
 import { ProcessedAssetLedger } from '../../assets/asset-processing-service/processed-asset-ledger.ts';
-import { ProcessedStylesheetCache } from '../../assets/asset-processing-service/processors/stylesheet/processed-stylesheet-cache.ts';
-import { createBuildAdapter } from '../../build/build-adapter.ts';
-import { sealAppBuildManifest } from '../../build/app-build-manifest-runtime.ts';
-import { BuildInputDependencyIndex, seedProcessorWatchPaths } from '../../build/cache/build-input-dependency-index.ts';
-import { createAppBuildManifest } from '../../build/contracts/build-manifest.ts';
-import { BuildQueue } from '../../build/runtime/build-queue.ts';
 import { createRequestPipelineMetricsState } from '../../diagnostics/request-pipeline-metrics.ts';
 import { createHtmlPageWarningState } from '../../html-pages/html-page-warning-state.ts';
-import { createHtmlPageModuleScriptState } from '../../html-pages/html-page-module-scripts.ts';
 import { SessionPageBrowserGraphCache } from '../../route-renderer/orchestration/page-browser-graph/page-browser-graph-session.ts';
+import { createHtmlPageModuleScriptState } from '../../html-pages/html-page-module-script-state.ts';
 import { AppModuleLoader } from '../../build/server/app-module-loader.service.ts';
 import type { EcoPagesAppConfig } from '../internal-types.ts';
-import type { BuildAdapter } from '../../build/build-adapter.ts';
-import type { AppBuildManifest } from '../../build/contracts/build-manifest.ts';
+import type { ServerGraph } from '../../deployment/server-graph.ts';
+import type { ServerGraphPackageImport } from '../../build/rolldown/server-graph-plugins.ts';
+import type { BuildRuntime } from './build-runtime.ts';
 import type { AppModuleLoaderContract } from '../../build/server/app-module-loader.service.ts';
 import type { ProductionServerModulesManifest } from '../../build/server/server-modules-manifest.ts';
-import type { RouteModuleBuildCache } from '../../build/server/route-module-build-cache.store.ts';
 import type { RequestPipelineMetricsState } from '../../diagnostics/request-pipeline-metrics.ts';
 import type { HtmlPageWarningState } from '../../html-pages/html-page-warning-state.ts';
-import type { HtmlPageModuleScriptState } from '../../html-pages/html-page-module-scripts.ts';
+import type { HtmlPageModuleScriptState } from '../../html-pages/html-page-module-script-state.ts';
 import type { CustomElementScriptPreloadScopeState } from '../../route-renderer/orchestration/custom-element-scripts/custom-element-script-preload-invalidation.ts';
-import type { DevelopmentInvalidationService } from '../../dev/invalidation/development-invalidation.service.ts';
-import type { DevelopmentStylesheetService } from '../../dev/stylesheets/development-stylesheet.service.ts';
 import type { PageCacheService } from '../../page-cache/page-cache-service.ts';
 import type { RouteRegistry } from '../../router/server/route-registry.ts';
-import type { IHmrManager } from '../../types/contracts.ts';
 import { getRuntimeArgv } from '../../utils/runtime.ts';
+import { SourceKeys } from '../../utils/source-key.ts';
 import { MISSING_APP_RUNTIME } from '../../utils/app-runtime.ts';
 import { isProductionExport, resolveEntryCommand } from '../../utils/parse-cli-args.ts';
+import type { DevServerGraph } from '../../build/server/dev-server-graph.ts';
 
-export { requireAppRuntime } from '../../utils/app-runtime.ts';
+export { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
 
 export type { RegisteredScriptEntrypointChangeHandler } from '../../types/contracts.ts';
-
-/**
- * The counter bumped when server modules are marked stale.
- *
- * @remarks
- * The app module loader reports this counter. Dev caches that outlive one import compare it instead of
- * keeping a counter of their own.
- */
-export class ServerInvalidationState {
-	private generation = 0;
-
-	currentGeneration(): number {
-		return this.generation;
-	}
-
-	advance(): void {
-		this.generation += 1;
-	}
-}
 
 /**
  * When an activation resolves each Integration's global scripts (`integrationDependencies`).
@@ -76,24 +51,16 @@ export interface AppRuntimeOptions {
  * Per-app state assembled once for a finalized config.
  *
  * @remarks
- * `origin` starts as `baseUrl` and updates when the runtime binds its listening origin. `hmr` stays
- * `null` until a watch-mode dev session creates an HMR manager, and resets to `null` when dev resources
- * are disposed. `developmentInvalidation` stays `null` until development services need it, then the
- * watcher and HMR manager share that instance. `developmentStylesheets` stays `null` until the watcher or the dev
- * transform server needs it. `pageCache` stays `null` until the server adapter stores one.
+ * `origin` starts as `baseUrl` and updates when the runtime binds its listening origin. `pageCache` stays `null`
+ * until the server adapter stores one.
  */
 export interface AppRuntime {
-	buildAdapter: BuildAdapter;
-	buildManifest: AppBuildManifest;
-	buildQueue: BuildQueue;
-	buildInputIndex: BuildInputDependencyIndex;
+	/** The build and dev state, `null` for an app finalized from a serve config. */
+	build: BuildRuntime | null;
 	productionServerModules: ProductionServerModulesManifest | null;
+	/** Rebound to the build-input index when a build runtime is attached (`attachBuildRuntime`). */
 	pageBrowserGraphSession: SessionPageBrowserGraphCache;
-	serverInvalidation: ServerInvalidationState;
-	developmentInvalidation: DevelopmentInvalidationService | null;
-	developmentStylesheets: DevelopmentStylesheetService | null;
 	moduleLoader: AppModuleLoaderContract;
-	routeModuleBuildCaches: Map<string, RouteModuleBuildCache>;
 	pageCache: PageCacheService | null;
 	integrationActivations: Map<string, Promise<void>>;
 	/**
@@ -111,12 +78,38 @@ export interface AppRuntime {
 	 * from the files in `dist/` instead of this field.
 	 */
 	productionBuildId: string | null;
+	/** The emitted server graph this app runs from, set when the graph's own `createApp` created it. */
+	serverGraph?: ServerGraph;
+	/** The graph `ecopages dev` runs from, which serves the server modules the app imports. */
+	devServerGraph?: DevServerGraph;
+	/**
+	 * Each import of an installed package the production server graph leaves for the runtime, once per specifier,
+	 * emitted id and importing folder, which a standalone build packages (`build/standalone`).
+	 */
+	serverGraphPackageImports: Map<string, ServerGraphPackageImport>;
+	/**
+	 * Every module the server graph build emitted as its own file, by its real source path, relative to the graph.
+	 *
+	 * @remarks
+	 * Kept for the build that emitted the graph, so a later build of a view the entry registered by path imports
+	 * those files instead of a second copy (`emitMissingServerModules`).
+	 */
+	serverGraphChunks?: Map<string, string>;
+	/**
+	 * Whether the export directory is prepared and the Processors are set up, before the build that renders the export
+	 * starts.
+	 *
+	 * @remarks
+	 * `ecopages build` prepares both before it emits the server graph into `dist/server/` (`prepareServerGraphEntry`),
+	 * so the build the graph's app runs skips them once, instead of emptying the graph and setting the Processors up
+	 * twice.
+	 */
+	exportPrepared?: boolean;
 	htmlPageModuleScripts: HtmlPageModuleScriptState;
 	htmlPageWarnings: HtmlPageWarningState;
 	customElementSsrPreloadScopes: Map<string, CustomElementScriptPreloadScopeState>;
 	requestPipelineMetrics: RequestPipelineMetricsState;
 	origin: string;
-	hmr: IHmrManager | null;
 	/**
 	 * The Route Registry of the running server, `null` until the server creates it.
 	 */
@@ -139,8 +132,8 @@ export interface AppRuntime {
 	 * seals it, so rendering serves every dependency from `dist/` and never compiles or writes.
 	 */
 	processedAssets: ProcessedAssetLedger;
-	/** The stylesheets the app's Processor produced, shared by every path that processes one. */
-	processedStylesheets: ProcessedStylesheetCache;
+	/** Keys the app's source files and resolves the keys this process made back to their files. */
+	readonly sourceKeys: SourceKeys;
 	/**
 	 * True while static generation (`ecopages build`) runs. An asset that cannot be processed then
 	 * fails the build.
@@ -154,8 +147,8 @@ export interface AppRuntime {
  * @remarks
  * Finalization calls this once. A second call returns that same object. The module loader is
  * created before the runtime is stored: it reads the server-invalidation counter when a generation
- * is requested, not while it is constructed. The runtime keeps its one `buildQueue` for its lifetime,
- * so identical builds share one in-flight result from config setup onwards.
+ * is requested, not while it is constructed. The runtime starts with no build state; the build side of
+ * finalization attaches it (`attachBuildRuntime`).
  *
  * @throws When the config was not assembled by finalization.
  */
@@ -168,23 +161,12 @@ export function createAppRuntime(appConfig: EcoPagesAppConfig, options: AppRunti
 		throw new Error(MISSING_APP_RUNTIME);
 	}
 
-	const buildAdapter = createBuildAdapter();
-	const buildQueue = new BuildQueue(buildAdapter);
-	const buildInputIndex = new BuildInputDependencyIndex();
-	seedProcessorWatchPaths(appConfig, buildInputIndex);
-
+	const sourceKeys = new SourceKeys(appConfig.rootDir);
 	const runtime: AppRuntime = {
-		buildAdapter,
-		buildManifest: createAppBuildManifest([]),
-		buildQueue,
-		buildInputIndex,
+		build: null,
 		productionServerModules: null,
-		pageBrowserGraphSession: new SessionPageBrowserGraphCache(buildInputIndex),
-		serverInvalidation: new ServerInvalidationState(),
-		developmentInvalidation: null,
-		developmentStylesheets: null,
+		pageBrowserGraphSession: new SessionPageBrowserGraphCache(),
 		moduleLoader: new AppModuleLoader(appConfig),
-		routeModuleBuildCaches: new Map(),
 		pageCache: null,
 		integrationActivations: new Map(),
 		globalScriptResolution:
@@ -198,19 +180,13 @@ export function createAppRuntime(appConfig: EcoPagesAppConfig, options: AppRunti
 		customElementSsrPreloadScopes: new Map(),
 		requestPipelineMetrics: createRequestPipelineMetricsState(),
 		origin: appConfig.baseUrl,
-		hmr: null,
 		router: null,
 		layoutFiles: new Set(),
-		processedAssets: new ProcessedAssetLedger(appConfig.rootDir),
-		processedStylesheets: new ProcessedStylesheetCache(),
+		processedAssets: new ProcessedAssetLedger(sourceKeys, path.resolve(appConfig.rootDir, appConfig.distDir)),
+		sourceKeys,
 		staticGenerationActive: false,
+		serverGraphPackageImports: new Map(),
 	};
 	appConfig.appRuntime = runtime;
-	try {
-		runtime.buildManifest = sealAppBuildManifest(appConfig);
-	} catch (error) {
-		appConfig.appRuntime = undefined;
-		throw error;
-	}
 	return runtime;
 }

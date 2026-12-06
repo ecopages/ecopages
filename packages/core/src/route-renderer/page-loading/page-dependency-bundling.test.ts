@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AssetFactory } from '../../assets/asset-processing-service/index.ts';
 import { Processor } from '../../plugins/processor.ts';
 import { createStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
-import { packagePageDependencies } from './page-dependency-bundling.ts';
+import { findConsecutivePlainStylesheets, packagePageDependencies } from './page-dependency-bundling.ts';
+import { SourceKeys } from '../../utils/source-key.ts';
 
 let tempDir: string;
 
@@ -27,7 +28,7 @@ function packagedSources(secondCss: string): string[] {
 	const dependencies = files.map((filepath) =>
 		AssetFactory.createFileStylesheet({ filepath, attributes: { rel: 'stylesheet' } }),
 	);
-	return packagePageDependencies(dependencies, 'react', true, tempDir).map((dependency) => dependency.source);
+	return packagePageDependencies(dependencies, true, new SourceKeys(tempDir)).map((dependency) => dependency.source);
 }
 
 describe('packagePageDependencies stylesheets', () => {
@@ -50,6 +51,26 @@ describe('packagePageDependencies stylesheets', () => {
 	});
 });
 
+describe('packagePageDependencies, for a stylesheet named by its key alone', () => {
+	it('bundles one this process locates and keeps one of a package it never compiled apart', () => {
+		writeFileSync(path.join(tempDir, 'first.css'), '.first {}');
+		writeFileSync(path.join(tempDir, 'second.css'), '.second {}');
+		const dependencies = [
+			AssetFactory.createFileStylesheet({ sourceKey: 'first.css', attributes: { rel: 'stylesheet' } }),
+			AssetFactory.createFileStylesheet({ sourceKey: 'second.css', attributes: { rel: 'stylesheet' } }),
+			AssetFactory.createFileStylesheet({
+				sourceKey: 'package:@acme/ui@1.0.0/card.css',
+				attributes: { rel: 'stylesheet' },
+			}),
+		];
+
+		const packaged = packagePageDependencies(dependencies, true, new SourceKeys(tempDir));
+
+		expect(packaged.map((dependency) => dependency.source)).toEqual(['content', 'file']);
+		expect(packaged[1]).toMatchObject({ sourceKey: 'package:@acme/ui@1.0.0/card.css' });
+	});
+});
+
 describe('packagePageDependencies, for a CSS Module', () => {
 	const scoping = createStylesheetKinds([
 		new (class extends Processor {
@@ -64,7 +85,7 @@ describe('packagePageDependencies, for a CSS Module', () => {
 			AssetFactory.createFileStylesheet({ filepath, attributes: { rel: 'stylesheet' } }),
 		);
 
-		const packaged = packagePageDependencies(dependencies, 'react', true, tempDir, scoping);
+		const packaged = packagePageDependencies(dependencies, true, new SourceKeys(tempDir), scoping);
 
 		expect(packaged.map((dependency) => dependency.source)).toEqual(['file', 'file', 'file']);
 	});
@@ -76,8 +97,24 @@ describe('packagePageDependencies, for a CSS Module', () => {
 			AssetFactory.createFileStylesheet({ filepath, attributes: { rel: 'stylesheet' } }),
 		);
 
-		const packaged = packagePageDependencies(dependencies, 'react', true, tempDir, scoping);
+		const packaged = packagePageDependencies(dependencies, true, new SourceKeys(tempDir), scoping);
 
 		expect(packaged.map((dependency) => dependency.source)).toEqual(['content', 'file']);
+	});
+});
+
+describe('findConsecutivePlainStylesheets', () => {
+	it('finds only file stylesheets, the ones packaging bundles', () => {
+		const files = [
+			AssetFactory.createFileStylesheet({ filepath: '/app/a.css', attributes: { rel: 'stylesheet' } }),
+			AssetFactory.createFileStylesheet({ filepath: '/app/b.css', attributes: { rel: 'stylesheet' } }),
+		];
+		const contents = [
+			AssetFactory.createContentStylesheet({ content: '.a {}', attributes: { rel: 'stylesheet' } }),
+			AssetFactory.createContentStylesheet({ content: '.b {}', attributes: { rel: 'stylesheet' } }),
+		];
+
+		expect(findConsecutivePlainStylesheets(files)).toEqual(files);
+		expect(findConsecutivePlainStylesheets(contents)).toEqual([]);
 	});
 });

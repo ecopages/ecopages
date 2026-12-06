@@ -12,15 +12,10 @@ import type {
 import { registerDiscoveredDependencies } from '../../../eco/discovered-dependencies.ts';
 import { setResolvedLazyTriggers } from '../../../eco/component-internal-state.ts';
 import { BuildInputDependencyIndex } from '../../../build/cache/build-input-dependency-index.ts';
-import { requireAppRuntime } from '../../../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../../utils/app-runtime.ts';
 import type { AppRuntime } from '../../../config/assembly/app-runtime.ts';
 import { SessionPageBrowserGraphCache } from '../page-browser-graph/page-browser-graph-session.ts';
-import { ProcessedAssetLedger } from '../../../assets/asset-processing-service/processed-asset-ledger.ts';
-import type {
-	AssetDefinition,
-	AssetProcessingService,
-	ProcessedAsset,
-} from '../../../assets/asset-processing-service/index.ts';
+import type { AssetDefinition, AssetResolver, ProcessedAsset } from '../../../assets/asset-processing-service/index.ts';
 import type { GroupedScriptBundle } from '../../../assets/asset-processing-service/assets.types.ts';
 import type { OwnershipValidationService } from '../ownership-graph/ownership-validation.service.ts';
 import { RouteRenderOrchestrator } from './route-render-orchestrator.ts';
@@ -28,6 +23,8 @@ import { createFlowRenderer, createRouteOptions } from './route-render-orchestra
 import { eco } from '../../../eco/eco.ts';
 import { createMiddleware } from '../../../middleware/create-middleware.ts';
 import { resolvePageDependenciesFromContext } from '../../page-loading/resolved-page-dependencies.ts';
+import { createSourceKeysRuntime } from '../../../__fixtures__/runtime/source-keys-runtime.ts';
+import type { BuildRuntime } from '../../../config/assembly/build-runtime.ts';
 
 type PageConfig = EcoPageComponent<Record<string, unknown>>['config'];
 type GroupedContentScript = Extract<AssetDefinition, { kind: 'script'; source: 'content' }>;
@@ -55,19 +52,19 @@ function asGlobalScript(asset: ProcessedAsset): ProcessedAsset {
  * Builds a {@link RouteRenderOrchestrator} over a recording `processDependencies` double.
  *
  * @remarks
- * `hmrEnabled` adds `getHmrManager`; leave it undefined for tests that never reach the page browser
- * graph cache. The default app config is a static-cache app with no integrations.
+ * `hmrEnabled` attaches an HMR manager to the build runtime; leave it undefined for tests that never reach the
+ * page browser graph cache. The default app config is a static-cache app with no integrations.
  */
 function createOrchestrator(
 	options: {
 		integrations?: unknown[];
 		appConfig?: Record<string, unknown>;
-		processDependencies?: AssetProcessingService['processDependencies'];
+		processDependencies?: AssetResolver['processDependencies'];
 		hmrEnabled?: boolean;
 		orchestratorOptions?: ConstructorParameters<typeof RouteRenderOrchestrator>[2];
 	} = {},
 ) {
-	const processDependencies = vi.fn<AssetProcessingService['processDependencies']>(
+	const processDependencies = vi.fn<AssetResolver['processDependencies']>(
 		options.processDependencies ?? (async () => []),
 	);
 	const appConfig = {
@@ -75,24 +72,22 @@ function createOrchestrator(
 		cache: { defaultStrategy: 'static' },
 		integrations: options.integrations ?? [],
 		appRuntime: {
-			buildInputIndex: new BuildInputDependencyIndex(),
+			build: {
+				buildInputIndex: new BuildInputDependencyIndex(),
+				hmr: options.hmrEnabled === undefined ? null : { isEnabled: () => options.hmrEnabled },
+			} as BuildRuntime,
 			pageBrowserGraphSession: new SessionPageBrowserGraphCache(),
-			processedAssets: new ProcessedAssetLedger(path.resolve('/app')),
+			...createSourceKeysRuntime(path.resolve('/app')),
 			layoutFiles: new Set<string>(),
 		} as AppRuntime,
 		...options.appConfig,
 	} as unknown as EcoPagesAppConfig;
-	const assetProcessingService = {
-		processDependencies,
-		...(options.hmrEnabled === undefined
-			? {}
-			: { getHmrManager: vi.fn(() => ({ isEnabled: () => options.hmrEnabled })) }),
-	} as unknown as AssetProcessingService;
+	const assetResolver = { processDependencies } as unknown as AssetResolver;
 
 	return {
 		appConfig,
 		processDependencies,
-		flow: new RouteRenderOrchestrator(appConfig, assetProcessingService, options.orchestratorOptions),
+		flow: new RouteRenderOrchestrator(appConfig, assetResolver, options.orchestratorOptions),
 	};
 }
 
@@ -293,10 +288,10 @@ describe('RouteRenderOrchestrator prepareRenderOptions', () => {
 			const { flow, appConfig } = createOrchestrator();
 			const routeFile = path.resolve('/app/pages/about.html');
 			const routeHelper = path.resolve('/app/components/shared-title.ts');
-			requireAppRuntime(appConfig).buildInputIndex.register({ consumer: 'server-route-module', key: routeFile }, [
-				routeFile,
-				routeHelper,
-			]);
+			requireBuildRuntime(appConfig).buildInputIndex.register(
+				{ consumer: 'server-route-module', key: routeFile },
+				[routeFile, routeHelper],
+			);
 
 			const result = await flow.prepareRenderOptions(
 				createRouteOptions(routeFile),
@@ -306,7 +301,7 @@ describe('RouteRenderOrchestrator prepareRenderOptions', () => {
 			);
 
 			expect(result.sourceDependencyPaths).toEqual(expect.arrayContaining([routeFile, routeHelper]));
-			expect(requireAppRuntime(appConfig).buildInputIndex.recordedWatchPaths()).toContain(routeHelper);
+			expect(requireBuildRuntime(appConfig).buildInputIndex.recordedWatchPaths()).toContain(routeHelper);
 		});
 
 		it('collects none in production, where nothing watches them', async () => {
@@ -322,7 +317,7 @@ describe('RouteRenderOrchestrator prepareRenderOptions', () => {
 			);
 
 			expect(result.sourceDependencyPaths).toBeUndefined();
-			expect(requireAppRuntime(appConfig).buildInputIndex.recordedWatchPaths()).toEqual([]);
+			expect(requireBuildRuntime(appConfig).buildInputIndex.recordedWatchPaths()).toEqual([]);
 		});
 
 		it('adds nested Component identity files', async () => {
@@ -365,8 +360,8 @@ describe('RouteRenderOrchestrator prepareRenderOptions', () => {
 				integration: 'string',
 			};
 			const watchFiles = [
-				path.resolve('/app/src/components/dependency-discovery/counter.lit.tsx'),
-				path.resolve('/app/src/components/dependency-discovery/barrel/index.ts'),
+				'src/components/dependency-discovery/counter.lit.tsx',
+				'src/components/dependency-discovery/barrel/index.ts',
 			];
 			registerDiscoveredDependencies(identity, { components: () => [], stylesheets: [], watchFiles });
 
@@ -375,9 +370,12 @@ describe('RouteRenderOrchestrator prepareRenderOptions', () => {
 				createFlowRenderer({ Page: createPage({ identity }) }),
 			);
 
-			const expected = expect.arrayContaining([identity.file, ...watchFiles]);
+			const expected = expect.arrayContaining([
+				identity.file,
+				...watchFiles.map((file) => path.resolve('/app', file)),
+			]);
 			expect(result.sourceDependencyPaths).toEqual(expected);
-			expect(requireAppRuntime(appConfig).buildInputIndex.recordedWatchPaths()).toEqual(expected);
+			expect(requireBuildRuntime(appConfig).buildInputIndex.recordedWatchPaths()).toEqual(expected);
 		});
 	});
 
@@ -410,7 +408,7 @@ describe('RouteRenderOrchestrator prepareRenderOptions', () => {
 		);
 	});
 
-	it('inlines the global injector bootstrap when resolved lazy triggers are present', async () => {
+	it('links the global injector bootstrap package when resolved lazy triggers are present', async () => {
 		const fixtureRootDir = path.join(path.cwd(), 'playground/react');
 		const ownerIntegration = { name: 'string' };
 		const { flow, processDependencies } = createOrchestrator({
@@ -444,8 +442,8 @@ describe('RouteRenderOrchestrator prepareRenderOptions', () => {
 			expect.arrayContaining([
 				expect.objectContaining({
 					name: 'ecopages-global-injector-bootstrap',
-					inline: true,
-					bundle: true,
+					source: 'node-module',
+					importPath: '@ecopages/core/global-injector-bootstrap',
 					attributes: { type: 'module' },
 				}),
 			]),

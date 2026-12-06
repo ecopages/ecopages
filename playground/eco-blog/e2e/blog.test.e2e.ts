@@ -1,5 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 
+/** What a browser sends with a form post from the site's own page. */
+const formPostHeaders = { 'Sec-Fetch-Site': 'same-origin' };
+
 async function signIn(page: Page) {
 	await page.goto('/login');
 	await page.getByLabel('Email').fill('admin@test.com');
@@ -39,7 +42,11 @@ test.describe('Public blog', () => {
 	});
 
 	test('rejects an admin write without a session', async ({ request }) => {
-		const response = await request.post('/api/posts', { form: { title: 'x' }, maxRedirects: 0 });
+		const response = await request.post('/api/posts', {
+			form: { title: 'x' },
+			headers: formPostHeaders,
+			maxRedirects: 0,
+		});
 		expect(response.status()).toBe(303);
 		expect(response.headers().location).toMatch(/\/login$/);
 	});
@@ -118,6 +125,7 @@ test.describe.serial('Admin', () => {
 	test('renders a post body as Markdown without running HTML from it', async () => {
 		const unsafeSlug = `${slug}-unsafe`;
 		await page.request.post('/api/posts', {
+			headers: formPostHeaders,
 			form: {
 				title: 'Unsafe body',
 				slug: unsafeSlug,
@@ -136,7 +144,10 @@ test.describe.serial('Admin', () => {
 		await expect(page.getByRole('link', { name: 'good' })).toHaveAttribute('href', 'https://ecopages.app');
 		await expect(page.locator('.post__body a', { hasText: 'bad' })).not.toHaveAttribute('href', /.*/);
 
-		await page.request.post(`/api/posts/${await findPostId(page, unsafeSlug)}/delete`, { maxRedirects: 0 });
+		await page.request.post(`/api/posts/${await findPostId(page, unsafeSlug)}/delete`, {
+			headers: formPostHeaders,
+			maxRedirects: 0,
+		});
 	});
 
 	test('keeps a draft out of the blog until it is published', async () => {
@@ -156,12 +167,16 @@ test.describe.serial('Admin', () => {
 		await expect(page).toHaveURL(/\/admin$/);
 		expect((await page.request.get(`/posts/${draftSlug}`)).status()).toBe(200);
 
-		await page.request.post(`/api/posts/${await findPostId(page, draftSlug)}/delete`, { maxRedirects: 0 });
+		await page.request.post(`/api/posts/${await findPostId(page, draftSlug)}/delete`, {
+			headers: formPostHeaders,
+			maxRedirects: 0,
+		});
 	});
 
 	test('answers 400 for an invalid slug', async () => {
 		const response = await page.request.post('/api/posts', {
 			form: { title: 'Bad', slug: 'Not A Slug', content: 'x' },
+			headers: formPostHeaders,
 			maxRedirects: 0,
 		});
 		expect(response.status()).toBe(400);

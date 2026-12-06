@@ -9,7 +9,8 @@
 		"./kitchen-sink/integration-shell-group": "./src/kitchen-sink/integration-shell-group.kita.tsx",
 		"./kitchen-sink/kita-shell": "./src/kitchen-sink/kita-shell.kita.tsx",
 		"./kitchen-sink/lit-shell": "./src/kitchen-sink/lit-shell.lit.tsx",
-		"./kitchen-sink/react-shell": "./src/kitchen-sink/react-shell.react.tsx"
+		"./kitchen-sink/react-shell": "./src/kitchen-sink/react-shell.react.tsx",
+		"./kitchen-sink/react-view": "./src/kitchen-sink/react-view.react.tsx"
 	},
 	"files": [
 		"src"
@@ -28,6 +29,6 @@
 		"@types/react": "^19.2.14"
 	},
 	"peerDependencies": {
-		"@ecopages/jsx": "^0.11.2"
+		"@ecopages/jsx": "^0.15.0"
 	}
 }

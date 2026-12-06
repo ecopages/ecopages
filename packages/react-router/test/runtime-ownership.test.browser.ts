@@ -1,3 +1,4 @@
+import { setCleanupPageRoot } from '../../integrations/react/src/hydration/browser/page-runtime.ts';
 import { describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { createElement } from 'react';
@@ -30,23 +31,25 @@ describe('EcoRouter navigation runtime ownership', () => {
 		);
 
 		await ctx.ready();
-		expect(getEcoNavigationRuntime(window).getOwnerState()).toEqual({
+		expect(getEcoNavigationRuntime().getOwnerState()).toEqual({
 			owner: 'react-router',
 			canHandleSpaNavigation: true,
+			persistAttribute: 'data-eco-persist',
 		});
 
 		ctx.root.unmount();
 		await waitUntil(() =>
-			expect(getEcoNavigationRuntime(window).getOwnerState()).toEqual({
+			expect(getEcoNavigationRuntime().getOwnerState()).toEqual({
 				owner: 'none',
 				canHandleSpaNavigation: false,
+				persistAttribute: 'data-eco-persist',
 			}),
 		);
 	});
 
 	it('unregisters the react-router runtime during cleanup-before-handoff', async () => {
 		const Page = createMockPageComponent('PageA');
-		const runtime = getEcoNavigationRuntime(window);
+		const runtime = getEcoNavigationRuntime();
 
 		ctx.root = createRoot(ctx.container);
 		ctx.root.render(
@@ -64,6 +67,7 @@ describe('EcoRouter navigation runtime ownership', () => {
 		expect(runtime.getOwnerState()).toEqual({
 			owner: 'none',
 			canHandleSpaNavigation: false,
+			persistAttribute: 'data-eco-persist',
 		});
 
 		const fetchSpy = vi
@@ -77,7 +81,7 @@ describe('EcoRouter navigation runtime ownership', () => {
 
 	it('stops intercepting document clicks after cleanup-before-handoff releases the runtime', async () => {
 		const Page = createMultiLinkPage('ReleasedRuntime', [{ href: '/after-cleanup', label: 'after-cleanup' }]);
-		const runtime = getEcoNavigationRuntime(window);
+		const runtime = getEcoNavigationRuntime();
 		const fetchSpy = vi
 			.spyOn(globalThis, 'fetch')
 			.mockResolvedValue(htmlPageResponse('<html></html>', { status: 200 }));
@@ -111,14 +115,8 @@ describe('EcoRouter navigation runtime ownership', () => {
 		const Page = createMultiLinkPage('LeaveReact', [{ href: '/outside-react', label: 'outside-link' }]);
 		const cleanupSpy = vi.fn();
 		const handoffSpy = vi.fn(async () => true);
-		window.__ECO_PAGES__ = {
-			...window.__ECO_PAGES__,
-			react: {
-				...window.__ECO_PAGES__?.react,
-				cleanupPageRoot: cleanupSpy,
-			},
-		};
-		const unregister = getEcoNavigationRuntime(window).register({
+		setCleanupPageRoot(cleanupSpy);
+		const unregister = getEcoNavigationRuntime().register({
 			owner: 'browser-router',
 			handoffNavigation: handoffSpy,
 		});

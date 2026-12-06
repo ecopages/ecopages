@@ -15,7 +15,7 @@ Ecopages owns build execution. Core uses [Rolldown](https://rolldown.rs) through
 - **Browser graphs** — Page Browser Graph entries and chunks per route or route cohort
 - **Static HTML** — build-time output for static cache strategies
 
-Development uses one-shot Rolldown builds with shared HMR and invalidation services; route-module and browser builds can run in parallel.
+Development builds the server modules as one graph too: the server entry's modules at start, each route on its first request, and again only the modules an edit made stale. Browser modules build alongside, with shared HMR and invalidation services.
 
 ## Runtime entrypoint
 

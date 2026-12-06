@@ -1,7 +1,7 @@
 import { eco, type ErrorPageTemplateProps } from '@ecopages/core';
 import { BaseLayout } from '../layouts/base-layout';
 
-const Error500 = eco.component<ErrorPageTemplateProps>({
+const Error500 = eco.page<ErrorPageTemplateProps>({
 	dependencies: {
 		stylesheets: ['./500.css'],
 		components: [BaseLayout],

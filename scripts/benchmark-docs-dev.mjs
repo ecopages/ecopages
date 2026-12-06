@@ -219,9 +219,7 @@ try {
 			console.log(`${result.path.padEnd(48)} ${formatMs(result.elapsedMs).padStart(8)}  ${result.cache}`);
 			if (result.pipelineMetrics) {
 				const metrics = result.pipelineMetrics;
-				console.log(
-					`  pipeline: loads=${metrics.pageModuleLoads} builds=${metrics.pageModuleBuilds} mdx=${metrics.mdxTransforms} artifacts=${metrics.routeModuleArtifacts}`,
-				);
+				console.log(`  pipeline: loads=${metrics.pageModuleLoads} mdx=${metrics.mdxTransforms}`);
 			}
 		}
 

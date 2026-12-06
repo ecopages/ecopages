@@ -1,16 +1,30 @@
 import { lookup } from 'node:dns/promises';
-import { createServer, type Server as NodeServerInstance } from 'node:http';
+import { createServer, type Server as NodeServerInstance, type ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
 import { DEFAULT_ECOPAGES_HOSTNAME, DEFAULT_ECOPAGES_PORT } from '../../constants.ts';
+import type { TrustProxy } from '../../config/user-config-types.ts';
 import { appLogger } from '../../global/app-logger.ts';
+import type { HostPolicy } from '../shared/http/host-policy.ts';
+import { refuseHost, resolveAllowedOrigin } from './request-host.ts';
 import { resolveServeRuntimeOrigin } from '../shared/runtime/runtime-app-bootstrap.ts';
-import { isNodeClientAbortError, NodeHttpRequestBridge } from './http-request-bridge.ts';
+import { isClientAbortError } from '../shared/http/client-abort-error.ts';
+import { NodeHttpRequestBridge } from './http-request-bridge.ts';
 
 type NodeServerFactory = typeof createServer;
 
 export type NodeRuntimeServeOptions = {
 	port?: number;
 	hostname?: string;
+	/** Which of `X-Forwarded-Host` and `X-Forwarded-Proto` a request URL may read. */
+	trustProxy?: TrustProxy;
+	/**
+	 * The hosts this server answers. A request for any other host gets HTTP 400 before `handleRequest`.
+	 *
+	 * @remarks
+	 * Required, so no server can start without deciding which hosts it answers. `NodeServerAdapter` builds it from
+	 * the config for the app server and for `ecopages preview`; `allowedHosts: true` allows every host.
+	 */
+	hostPolicy: HostPolicy;
 	handleRequest(request: Request): Promise<Response>;
 };
 
@@ -21,6 +35,11 @@ export type NodeRuntimeServeOptions = {
  * Tests pass a fake with this shape to run the app lifecycle without binding a port.
  */
 export type RuntimeHost = Pick<NodeRuntimeHost, 'start' | 'stop' | 'getOrigin'>;
+
+export type NodeRuntimeStopOptions = {
+	force?: boolean;
+	drainResponsesForMs?: number;
+};
 
 /**
  * Node runtime host that binds the shared Web-request pipeline onto a concrete
@@ -40,14 +59,18 @@ export class NodeRuntimeHost {
 	 * `server.close()` still waits for it, so a forced stop destroys these too.
 	 */
 	private readonly sockets = new WeakMap<NodeServerInstance, Set<Socket>>();
+	private readonly activeResponses = new WeakMap<NodeServerInstance, Set<ServerResponse>>();
 
 	/**
 	 * Creates a Node runtime host; tests inject the request bridge and server factory.
 	 */
-	constructor(
-		private readonly requestBridge: NodeHttpRequestBridge,
-		private readonly serverFactory: NodeServerFactory = createServer,
-	) {}
+	private readonly requestBridge: NodeHttpRequestBridge;
+	private readonly serverFactory: NodeServerFactory;
+
+	constructor(requestBridge: NodeHttpRequestBridge, serverFactory: NodeServerFactory = createServer) {
+		this.requestBridge = requestBridge;
+		this.serverFactory = serverFactory;
+	}
 
 	/**
 	 * Starts the Node HTTP server and wires each request through the shared Web
@@ -68,15 +91,31 @@ export class NodeRuntimeHost {
 		const port = Number(serveOptions.port ?? DEFAULT_ECOPAGES_PORT);
 		const { address } = await lookup(hostname);
 
+		const responses = new Set<ServerResponse>();
 		let server: NodeServerInstance;
 		server = this.serverFactory(async (req, res) => {
+			responses.add(res);
+			res.once('close', () => responses.delete(res));
 			try {
 				const runtimeOrigin = this.getOrigin(server, serveOptions);
-				const webRequest = this.requestBridge.createWebRequest(req, runtimeOrigin);
+				const origin = resolveAllowedOrigin(
+					req,
+					runtimeOrigin,
+					serveOptions.trustProxy,
+					serveOptions.hostPolicy,
+				);
+				if (origin === null) {
+					refuseHost(res);
+					return;
+				}
+				const webRequest = this.requestBridge.createWebRequest(req, runtimeOrigin, {
+					trustProxy: serveOptions.trustProxy,
+					origin,
+				});
 				const response = await serveOptions.handleRequest(webRequest);
 				await this.requestBridge.sendNodeResponse(res, response);
 			} catch (error) {
-				if (isNodeClientAbortError(error)) {
+				if (isClientAbortError(error)) {
 					return;
 				}
 
@@ -88,6 +127,7 @@ export class NodeRuntimeHost {
 
 		const sockets = new Set<Socket>();
 		this.sockets.set(server, sockets);
+		this.activeResponses.set(server, responses);
 		server.on('connection', (socket) => {
 			sockets.add(socket);
 			socket.once('close', () => sockets.delete(socket));
@@ -110,10 +150,11 @@ export class NodeRuntimeHost {
 	 *
 	 * @remarks
 	 * With `force: false` the returned promise waits until every connection ends
-	 * on its own, so an open WebSocket keeps it pending.
+	 * on its own, so an open WebSocket keeps it pending. With `drainResponsesForMs`, a forced stop gives responses
+	 * already in flight up to that long to flush before it destroys the remaining sockets.
 	 */
-	public async stop(server: NodeServerInstance, options?: { force?: boolean }): Promise<void> {
-		await new Promise<void>((resolve, reject) => {
+	public async stop(server: NodeServerInstance, options?: NodeRuntimeStopOptions): Promise<void> {
+		const closed = new Promise<void>((resolve, reject) => {
 			server.close((error) => {
 				if (error) {
 					reject(error);
@@ -122,12 +163,25 @@ export class NodeRuntimeHost {
 
 				resolve();
 			});
-
-			if (options?.force ?? true) {
-				server.closeAllConnections();
-				for (const socket of this.sockets.get(server) ?? []) socket.destroy();
-			}
 		});
+		const forceClose =
+			(options?.force ?? true) ? this.closeConnections(server, options?.drainResponsesForMs) : undefined;
+		await Promise.all([closed, forceClose]);
+	}
+
+	private async closeConnections(server: NodeServerInstance, drainResponsesForMs?: number): Promise<void> {
+		const responses = this.activeResponses.get(server);
+		if (drainResponsesForMs && responses?.size) {
+			const deadline = Promise.withResolvers<void>();
+			const timeout = setTimeout(deadline.resolve, drainResponsesForMs);
+			const drained = Promise.all(
+				Array.from(responses, (response) => new Promise<void>((resolve) => response.once('close', resolve))),
+			);
+			await Promise.race([drained, deadline.promise]);
+			clearTimeout(timeout);
+		}
+		server.closeAllConnections();
+		for (const socket of this.sockets.get(server) ?? []) socket.destroy();
 	}
 
 	/**

@@ -1,9 +1,3 @@
-type EcoPagesIslandRuntime = Window & {
-	__ECO_PAGES__?: {
-		islandRoots?: Record<string, unknown>;
-	};
-};
-
 function isToolbarElement(element: Element): boolean {
 	return element.tagName.toLowerCase() === 'eco-dev-toolbar';
 }
@@ -31,7 +25,7 @@ function islandPriority(element: HTMLElement): number {
 }
 
 function addCandidate(candidates: Set<HTMLElement>, element: HTMLElement): void {
-	if (!isToolbarElement(element)) {
+	if (element.tagName !== 'BODY' && !isToolbarElement(element)) {
 		candidates.add(element);
 	}
 }
@@ -40,9 +34,8 @@ function addCandidate(candidates: Set<HTMLElement>, element: HTMLElement): void 
  * Collects unique island host elements from the live document.
  *
  * @remarks
- * Discovery merges framework markers, custom-element hosts, and the React
- * registry because navigation can temporarily leave only one of those signals
- * in the document. Repeated instances sharing a component ID are deduplicated
+ * Discovery reads framework markers, custom-element hosts, and hydrated
+ * elements carrying an SSR instance ID. Repeated instances sharing a component ID are deduplicated
  * in favor of dedicated island containers, while standalone hosts retain their
  * element identity. Results are ordered by document position for stable toolbar
  * presentation.
@@ -54,17 +47,9 @@ export function discoverIslandElements(doc: Document): HTMLElement[] {
 	const candidates = new Set<HTMLElement>();
 
 	for (const element of doc.querySelectorAll<HTMLElement>(
-		'[data-eco-island], [data-eco-component-key], eco-island',
+		'[data-eco-island], [data-eco-component-key], [data-eco-hydrated][data-eco-component-id], eco-island',
 	)) {
 		addCandidate(candidates, element);
-	}
-
-	const islandRoots = (window as EcoPagesIslandRuntime).__ECO_PAGES__?.islandRoots ?? {};
-	for (const componentId of Object.keys(islandRoots)) {
-		const escapedId = CSS.escape(componentId);
-		for (const element of doc.querySelectorAll<HTMLElement>(`[data-eco-component-id="${escapedId}"]`)) {
-			addCandidate(candidates, element);
-		}
 	}
 
 	const dedupedByInstance = new Map<string, HTMLElement>();
@@ -102,13 +87,4 @@ export function discoverIslandElements(doc: Document): HTMLElement[] {
 
 		return 0;
 	});
-}
-
-/**
- * Reads the live React island-root index used to enrich toolbar records.
- *
- * @returns Instance-keyed roots currently registered by the browser runtime.
- */
-export function readIslandRoots(): Record<string, unknown> {
-	return (window as EcoPagesIslandRuntime).__ECO_PAGES__?.islandRoots ?? {};
 }

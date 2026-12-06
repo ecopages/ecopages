@@ -14,12 +14,9 @@ import { getHtmlPageModuleScriptUrls, scanModuleScript } from '../../html-pages/
 import { AssetProcessingService } from '../../assets/asset-processing-service/asset-processing.service.ts';
 import { clearAppPageCache, invalidateAppPageCacheBySourcePaths } from '../../page-cache/page-cache-service.ts';
 import { AppModuleLoader } from '../../build/server/app-module-loader.service.ts';
-import {
-	clearAppDevelopmentRouteModuleBuildCaches,
-	getSharedRouteModuleBuildCache,
-} from '../../build/server/route-module-build-cache-registry.ts';
 import { createAppRuntime, requireAppRuntime } from './app-runtime.ts';
 import { finalizeEcoPagesConfig } from './finalize-config.ts';
+import { attachBuildRuntime } from './build-runtime.ts';
 
 describe('AppRuntime', () => {
 	const tempDirs: string[] = [];
@@ -45,12 +42,10 @@ describe('AppRuntime', () => {
 		expect(() => requireBuildQueue(unfinalized)).toThrow(missingRuntime);
 		expect(() => resolveAppBuildPlugins(unfinalized, 'server')).toThrow(missingRuntime);
 		expect(() => createBrowserBuildRequest(unfinalized, { entrypoints: ['/in.ts'] })).toThrow(missingRuntime);
-		expect(() => getSharedRouteModuleBuildCache('/out', unfinalized)).toThrow(missingRuntime);
-		expect(() => clearAppDevelopmentRouteModuleBuildCaches(unfinalized)).toThrow(missingRuntime);
 		expect(() => new AssetProcessingService(unfinalized)).toThrow(missingRuntime);
 		await expect(clearAppPageCache(unfinalized)).rejects.toThrow(missingRuntime);
 		await expect(invalidateAppPageCacheBySourcePaths(unfinalized, ['/in.ts'])).rejects.toThrow(missingRuntime);
-		expect(() => new AppModuleLoader(unfinalized).getDevelopmentGeneration()).toThrow(missingRuntime);
+		await expect(new AppModuleLoader(unfinalized).importModule('/in.ts')).rejects.toThrow(missingRuntime);
 		expect(() => attachHmrToIntegrations(unfinalized)).toThrow(missingRuntime);
 		await expect(
 			disposeDevResources({
@@ -82,32 +77,26 @@ describe('AppRuntime', () => {
 
 		expect(createAppRuntime(first)).toBe(firstRuntime);
 		expect(firstRuntime).not.toBe(secondRuntime);
-		expect(firstRuntime.buildInputIndex).not.toBe(secondRuntime.buildInputIndex);
+		expect(firstRuntime.build!.buildInputIndex).not.toBe(secondRuntime.build!.buildInputIndex);
 		expect(firstRuntime.htmlPageWarnings).not.toBe(secondRuntime.htmlPageWarnings);
 		expect(firstRuntime.customElementSsrPreloadScopes).not.toBe(secondRuntime.customElementSsrPreloadScopes);
 		expect(firstRuntime.requestPipelineMetrics).not.toBe(secondRuntime.requestPipelineMetrics);
 		expect(firstRuntime.origin).toBe('http://first.test');
-		expect(firstRuntime.hmr).toBeNull();
+		expect(firstRuntime.build!.hmr).toBeNull();
 		expect(firstRuntime.pageCache).toBeNull();
-		expect(firstRuntime.buildAdapter).not.toBe(secondRuntime.buildAdapter);
-		expect(firstRuntime.moduleLoader.getDevelopmentGeneration()).toBe(0);
-
-		firstRuntime.moduleLoader.invalidateDevelopmentGraph();
-
-		expect(firstRuntime.serverInvalidation.currentGeneration()).toBe(1);
-		expect(firstRuntime.moduleLoader.getDevelopmentGeneration()).toBe(1);
-		expect(secondRuntime.moduleLoader.getDevelopmentGeneration()).toBe(0);
+		expect(firstRuntime.build!.buildAdapter).not.toBe(secondRuntime.build!.buildAdapter);
+		expect(firstRuntime.moduleLoader).not.toBe(secondRuntime.moduleLoader);
 	});
 
-	it('rolls back appConfig.appRuntime when manifest sealing throws', async () => {
+	it('attaches no build runtime when manifest sealing throws', async () => {
 		const config = await finalizeEcoPagesConfig({ rootDir: tempRoot() });
-		config.appRuntime = undefined;
+		requireAppRuntime(config).build = null;
 		config.loaders = new Map([
 			['first', { name: 'duplicate-plugin', setup() {} }],
 			['second', { name: 'duplicate-plugin', setup() {} }],
 		]);
 
-		expect(() => createAppRuntime(config)).toThrow(/duplicate-plugin/);
-		expect(config.appRuntime).toBeUndefined();
+		expect(() => attachBuildRuntime(config)).toThrow(/duplicate-plugin/);
+		expect(requireAppRuntime(config).build).toBeNull();
 	});
 });

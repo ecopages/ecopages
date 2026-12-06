@@ -10,18 +10,15 @@ import {
 	waitUntil,
 } from './react-router.harness.ts';
 
-type HookProbe = { __globalHook?: boolean; __globalHookAtImport?: boolean };
-
-const probe = globalThis as HookProbe;
+type HookReaderModule = typeof import('./fixtures/page-reading-global-hook.tsx');
 
 describe('EcoRouter global scripts', () => {
 	const ctx = useRouterTestEnvironment();
 	const moduleUrl = new URL('./fixtures/page-reading-global-hook.tsx', import.meta.url).toString();
-	const hookScript = `data:text/javascript,${encodeURIComponent('globalThis.__globalHook = true;')}`;
+	const hookScript = `data:text/javascript,${encodeURIComponent("document.documentElement.setAttribute('data-global-hook', '');")}`;
 
 	afterEach(() => {
-		delete probe.__globalHook;
-		delete probe.__globalHookAtImport;
+		document.documentElement.removeAttribute('data-global-hook');
 		document.head.querySelectorAll('script[data-eco-script-id="global-hook"]').forEach((script) => script.remove());
 	});
 
@@ -56,8 +53,7 @@ describe('EcoRouter global scripts', () => {
 				<script type="module" data-eco-global-script data-eco-script-id="global-hook" src="${hookScript}"></script>
 			</head><body>
 				<script id="__ECO_PAGE_DATA__" type="application/json">${JSON.stringify({
-					schemaVersion: 1,
-					navigationOwner: 'react-router',
+					schemaVersion: 2,
 					moduleUrl,
 					props: {},
 				})}</script>
@@ -67,7 +63,10 @@ describe('EcoRouter global scripts', () => {
 
 		await router().navigate('/hook-reader');
 
-		await waitUntil(() => expect(probe.__globalHookAtImport).toBeDefined());
-		expect(probe.__globalHookAtImport).toBe(true);
+		await waitUntil(() =>
+			expect(document.querySelector('[data-testid="page-reading-global-hook"]')).not.toBeNull(),
+		);
+		const hookReader = (await import(/* @vite-ignore */ moduleUrl)) as HookReaderModule;
+		expect(hookReader.globalHookRanBeforeImport).toBe(true);
 	});
 });

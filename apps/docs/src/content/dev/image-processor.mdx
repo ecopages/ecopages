@@ -66,7 +66,7 @@ flowchart TD
   C -->|"missing export or file"| E["processDirectory, then generateTypes"]
 ```
 
-`setup()` always runs this preparation. In a process where `setup()` did not run, such as the Lit static render worker, the first `ecopages:images` load runs it through `ensurePrepared()`; the main thread already wrote the outputs, so the restore path usually succeeds without invoking sharp. The restore reads `<distDir>/cache/ecopages-image-processor/virtual-module.ts`, which is the same file `generateTypes` writes, and requires one export per current source image. The plugin does not override `restoreProductionRuntime`.
+`setup()` always runs this preparation. In a process where `setup()` did not run, such as the Lit static render worker, the first `ecopages:images` load runs it through `ensurePrepared()`; the main thread already wrote the outputs, so the restore path usually succeeds without invoking sharp. The restore reads `<distDir>/cache/ecopages-image-processor/virtual-module.ts`, which is the same file `generateTypes` writes, and requires one export per current source image. The plugin does not override `restoreBuildOutputs`.
 
 ## Watch
 

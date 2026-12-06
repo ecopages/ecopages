@@ -46,6 +46,73 @@ describe('commitNavigationPage', () => {
 		expect(swap).not.toHaveBeenCalled();
 		expect(original.isConnected).toBe(true);
 	});
+	it.each([
+		{ current: 'a1.1', next: 'a1.2', swaps: false },
+		{ current: 'a1.1', next: 'b7.1', swaps: false },
+		{ current: 'a1.2', next: 'a1.2', swaps: true },
+		{ current: null, next: 'a1.2', swaps: false },
+		{ current: 'a1.2', next: null, swaps: false },
+		{ current: null, next: null, swaps: true },
+	])(
+		'swaps a page of browser build $next in for one of $current only when they match',
+		async ({ current, next, swaps }) => {
+			if (current !== null) {
+				const meta = document.createElement('meta');
+				meta.name = 'eco-browser-build';
+				meta.content = current;
+				document.head.append(meta);
+			}
+			const reload = vi.fn();
+			const swap = vi.fn();
+			const pageLoaded = new Promise<void>((resolve) =>
+				document.addEventListener(ECO_NAVIGATION_LIFECYCLE_EVENTS.PAGE_LOAD, () => resolve(), { once: true }),
+			);
+			const result = await commitNavigationPage({
+				url: new URL('https://example.test/next'),
+				direction: 'forward',
+				newDocument: parseDocument(
+					next === null
+						? '<head></head><body></body>'
+						: `<head><meta name="eco-browser-build" content="${next}"></head><body></body>`,
+				),
+				isStale: () => false,
+				viewTransitionsEnabled: false,
+				onReloadRequested: reload,
+				swap,
+			});
+
+			expect(result).toBe(swaps ? 'committed' : 'reload-requested');
+			expect(swap).toHaveBeenCalledTimes(swaps ? 1 : 0);
+			expect(reload).toHaveBeenCalledTimes(swaps ? 0 : 1);
+			if (swaps) await pageLoaded;
+		},
+	);
+	it('requests a document load for a link into another browser build before dispatching before-swap', async () => {
+		document.head.innerHTML = '<meta name="eco-browser-build" content="first-build">';
+		const reload = vi.fn();
+		const beforeSwap = vi.fn();
+		const swap = vi.fn();
+		document.addEventListener(ECO_NAVIGATION_LIFECYCLE_EVENTS.BEFORE_SWAP, beforeSwap);
+
+		try {
+			const result = await commitNavigationPage({
+				url: new URL('https://example.test/next'),
+				direction: 'forward',
+				newDocument: parseDocument('<head><meta name="eco-browser-build" content="second-build"></head>'),
+				isStale: () => false,
+				viewTransitionsEnabled: false,
+				onReloadRequested: reload,
+				swap,
+			});
+
+			expect(result).toBe('reload-requested');
+			expect(reload).toHaveBeenCalledOnce();
+			expect(beforeSwap).not.toHaveBeenCalled();
+			expect(swap).not.toHaveBeenCalled();
+		} finally {
+			document.removeEventListener(ECO_NAVIGATION_LIFECYCLE_EVENTS.BEFORE_SWAP, beforeSwap);
+		}
+	});
 	it('requests a full navigation if a staged stylesheet disappears before the swap', async () => {
 		const reload = vi.fn();
 		const swap = vi.fn();

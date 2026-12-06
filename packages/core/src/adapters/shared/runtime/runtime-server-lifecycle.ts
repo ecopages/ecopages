@@ -91,7 +91,7 @@ export async function disposeDevResources(options: {
 	bridge?: { destroy(): void };
 }): Promise<void> {
 	const runtime = requireAppRuntime(options.appConfig);
-	const hmrManager = options.hmrManager ?? runtime.hmr;
+	const hmrManager = options.hmrManager ?? runtime.build?.hmr;
 	const cleanup = [
 		() => options.projectWatcher?.close(),
 		() => hmrManager?.stop(),
@@ -107,7 +107,7 @@ export async function disposeDevResources(options: {
 			errors.push(error);
 		}
 	}
-	runtime.hmr = null;
+	if (runtime.build) runtime.build.hmr = null;
 	runtime.hmrAttachedToIntegrations = false;
 	if (errors.length === 1) throw errors[0];
 	if (errors.length > 1) throw new AggregateError(errors, 'Failed to release dev resources');

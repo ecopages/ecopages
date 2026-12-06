@@ -1,11 +1,21 @@
 import { afterAll, expect, it, vi } from 'vitest';
+import { getEcoNavigationRuntime, setActivePageModule } from '../../client.ts';
+import { isHmrConnected } from '../../dev-client.ts';
 import { BUILD_ERROR_OVERLAY_ID } from './build-error-overlay.ts';
+import { registerHmrHandler } from './hmr-handler-registry.ts';
+import { getHmrUpdateBatch } from './hmr-update-batch.ts';
+import { ECO_HMR_HREF_ATTRIBUTE } from '../../client/navigation-attributes.ts';
+import { recoverRefusedImport } from './refused-import.ts';
+import { DEV_CONFIRM_EVENT, DEV_RECOVER_EVENT } from '../dev-recovery-script.ts';
 
 class FakeSocket {
 	static readonly instances: FakeSocket[] = [];
 	private readonly listeners = new Map<string, (event: { data?: string }) => unknown>();
 
-	constructor(readonly url: string) {
+	readonly url: string;
+
+	constructor(url: string) {
+		this.url = url;
 		FakeSocket.instances.push(this);
 	}
 
@@ -16,11 +26,151 @@ class FakeSocket {
 	receive(payload: object): void {
 		this.listeners.get('message')?.({ data: JSON.stringify(payload) });
 	}
+
+	emit(type: 'open' | 'close'): void {
+		this.listeners.get(type)?.({});
+	}
 }
 
 afterAll(() => {
 	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
+});
+
+it('connects with the vendor graph version the page was rendered at', async () => {
+	vi.spyOn(console, 'log').mockImplementation(() => undefined);
+	vi.stubGlobal('WebSocket', FakeSocket);
+	const meta = document.createElement('meta');
+	meta.name = 'eco-browser-build';
+	meta.content = 'a1b2.3';
+	document.head.append(meta);
+	await import('./hmr-runtime.ts');
+
+	const url = new URL(FakeSocket.instances[0]!.url);
+	expect(url.pathname).toBe('/_hmr');
+	expect(url.searchParams.get('browserBuild')).toBe('a1b2.3');
+});
+
+it('publishes the socket connection state without a window flag', async () => {
+	vi.spyOn(console, 'log').mockImplementation(() => undefined);
+	vi.stubGlobal('WebSocket', FakeSocket);
+	await import('./hmr-runtime.ts');
+	const socket = FakeSocket.instances[0]!;
+	vi.useFakeTimers();
+	try {
+		expect(isHmrConnected()).toBe(false);
+		socket.emit('open');
+		expect(isHmrConnected()).toBe(true);
+		expect(window).not.toHaveProperty('__ECO_HMR_CONNECTED__');
+		socket.emit('close');
+		expect(isHmrConnected()).toBe(false);
+		expect(window).not.toHaveProperty('__ECO_HMR_CONNECTED__');
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
+it('lets the navigation owner take the Page module from the document it fetches, on a layout update and on an update of the active Page', async () => {
+	vi.stubGlobal('WebSocket', FakeSocket);
+	await import('./hmr-runtime.ts');
+	const navigation = getEcoNavigationRuntime();
+	const reloadCurrentPage = vi.fn(async () => true);
+	const unregister = navigation.register({ owner: 'react-router', reloadCurrentPage });
+	navigation.claimOwnership('react-router');
+	setActivePageModule('/assets/__eco_dev__/page.js?v=3&g=a1b2.3');
+	const socket = FakeSocket.instances[0]!;
+	try {
+		socket.receive({ type: 'layout-update' });
+		await vi.waitFor(() => expect(reloadCurrentPage).toHaveBeenNthCalledWith(1, { clearCache: true }));
+		socket.receive({
+			type: 'update',
+			path: '/assets/__eco_dev__/page.js',
+			moduleUrl: '/assets/__eco_dev__/page.js?v=5',
+			timestamp: 5,
+		});
+		await vi.waitFor(() => expect(reloadCurrentPage).toHaveBeenNthCalledWith(2, { clearCache: false }));
+	} finally {
+		setActivePageModule(undefined);
+		unregister();
+	}
+});
+
+it('imports the module URL the server issued with the vendor graph version of the document', async () => {
+	vi.spyOn(console, 'log').mockImplementation(() => undefined);
+	vi.stubGlobal('WebSocket', FakeSocket);
+	await import('./hmr-runtime.ts');
+	const socket = FakeSocket.instances[0]!;
+	const handler = vi.fn(async () => undefined);
+	const unregister = registerHmrHandler('/assets/__eco_dev__/widget.js?v=1&g=a1b2.3', handler);
+
+	socket.receive({
+		type: 'update',
+		path: '/assets/__eco_dev__/widget.js',
+		moduleUrl: '/assets/__eco_dev__/widget.js?v=9&eco-variant=react-boundary',
+		timestamp: 5,
+	});
+
+	await vi.waitFor(() =>
+		expect(handler).toHaveBeenCalledWith('/assets/__eco_dev__/widget.js?v=9&eco-variant=react-boundary&g=a1b2.3'),
+	);
+	unregister();
+});
+
+async function connectWithBuild(held: string, served: string) {
+	vi.spyOn(console, 'log').mockImplementation(() => undefined);
+	vi.stubGlobal('WebSocket', FakeSocket);
+	const meta = document.createElement('meta');
+	meta.name = 'eco-browser-build';
+	meta.content = held;
+	document.head.append(meta);
+	const fetchBuild = vi.fn(async () => new Response(`${served}\n`));
+	vi.stubGlobal('fetch', fetchBuild);
+	const confirmed = vi.fn();
+	window.addEventListener(DEV_CONFIRM_EVENT, confirmed);
+	await import('./hmr-runtime.ts');
+	FakeSocket.instances[0]!.emit('open');
+	await vi.waitFor(() => expect(fetchBuild).toHaveBeenCalled());
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	window.removeEventListener(DEV_CONFIRM_EVENT, confirmed);
+	return confirmed;
+}
+
+it('tells the recovery script the version of the document is confirmed once the server names it', async () => {
+	const confirmed = await connectWithBuild('a1b2.3', 'a1b2.3');
+
+	expect(confirmed).toHaveBeenCalledTimes(1);
+});
+
+it('does not confirm the version of the document while the server holds another one', async () => {
+	const confirmed = await connectWithBuild('a1b2.3', 'a1b2.4');
+
+	expect(confirmed).not.toHaveBeenCalled();
+});
+
+it('asks the recovery script, which counts the reload, when a hot update cannot be applied and no navigation owner reloads the page', async () => {
+	vi.spyOn(console, 'log').mockImplementation(() => undefined);
+	vi.spyOn(console, 'error').mockImplementation(() => undefined);
+	vi.stubGlobal('WebSocket', FakeSocket);
+	const recover = vi.fn();
+	window.addEventListener(DEV_RECOVER_EVENT, recover);
+	await import('./hmr-runtime.ts');
+
+	FakeSocket.instances[0]!.receive({ type: 'layout-update', path: '/src/layouts/base.tsx' });
+
+	await vi.waitFor(() => expect(recover).toHaveBeenCalledTimes(1));
+	window.removeEventListener(DEV_RECOVER_EVENT, recover);
+});
+
+it('asks the recovery script, which counts the reload, when the server says the page holds an outdated build', async () => {
+	vi.stubGlobal('WebSocket', FakeSocket);
+	const recover = vi.fn();
+	window.addEventListener(DEV_RECOVER_EVENT, recover);
+	await import('./hmr-runtime.ts');
+
+	FakeSocket.instances[0]!.receive({ type: 'reload', reason: 'outdated-build' });
+
+	await vi.waitFor(() => expect(recover).toHaveBeenCalledTimes(1));
+	window.removeEventListener(DEV_RECOVER_EVENT, recover);
 });
 
 it('shows an HMR error in the page and removes it on the next update', async () => {
@@ -46,9 +196,7 @@ it('keeps an HMR error visible when it follows an update in the same batch', asy
 	await import('./hmr-runtime.ts');
 	const socket = FakeSocket.instances[0]!;
 	const handler = vi.fn(async () => undefined);
-	(window as Window & { __ECO_PAGES__?: unknown }).__ECO_PAGES__ = {
-		hmrHandlers: { '/@eco/dev/widget.js': handler },
-	};
+	const unregister = registerHmrHandler('/@eco/dev/widget.js', handler);
 
 	socket.receive({ type: 'update', path: '/@eco/dev/widget.js', timestamp: 1 });
 	socket.receive({ type: 'error', message: 'syntax error in other.ts' });
@@ -60,7 +208,31 @@ it('keeps an HMR error visible when it follows an update in the same batch', asy
 
 	socket.receive({ type: 'css-update', path: '/assets/missing.css' });
 	await vi.waitFor(() => expect(document.getElementById(BUILD_ERROR_OVERLAY_ID)).toBeNull());
-	delete (window as Window & { __ECO_PAGES__?: unknown }).__ECO_PAGES__;
+	unregister();
+});
+
+it('applies the fallback events of an update the module declines', async () => {
+	vi.spyOn(console, 'log').mockImplementation(() => undefined);
+	vi.stubGlobal('WebSocket', FakeSocket);
+	await import('./hmr-runtime.ts');
+	const socket = FakeSocket.instances[0]!;
+	const pageHandler = vi.fn(async () => undefined);
+	const unregisterComponent = registerHmrHandler('/@eco/dev/clicker.js', () => false);
+	const unregisterPage = registerHmrHandler('/assets/__eco_dev__/page.js', pageHandler);
+
+	try {
+		socket.receive({
+			type: 'update',
+			path: '/@eco/dev/clicker.js',
+			timestamp: 2,
+			fallback: [{ type: 'update', path: '/assets/__eco_dev__/page.js', timestamp: 2 }],
+		});
+
+		await vi.waitFor(() => expect(pageHandler).toHaveBeenCalledWith('/assets/__eco_dev__/page.js?t=2&g=a1b2.3'));
+	} finally {
+		unregisterComponent();
+		unregisterPage();
+	}
 });
 
 it('refreshes only the stylesheet link at the href a css-update names', async () => {
@@ -84,4 +256,75 @@ it('refreshes only the stylesheet link at the href a css-update names', async ()
 	} finally {
 		for (const link of links) link.remove();
 	}
+});
+
+it('marks a stylesheet it refreshes with the href the server rendered, however often it refreshes it', async () => {
+	vi.spyOn(console, 'log').mockImplementation(() => undefined);
+	vi.stubGlobal('WebSocket', FakeSocket);
+	await import('./hmr-runtime.ts');
+	const socket = FakeSocket.instances[0]!;
+	const href = '/packages/core/src/router/client/navigation-head.fixture.css';
+	const link = document.createElement('link');
+	link.rel = 'stylesheet';
+	link.setAttribute('href', href);
+	document.head.append(link);
+
+	try {
+		socket.receive({ type: 'css-update', path: href });
+		socket.receive({ type: 'css-update', path: href });
+
+		expect(new URL(link.href).searchParams.has('t')).toBe(true);
+		expect(link.getAttribute(ECO_HMR_HREF_ATTRIBUTE)).toBe(href);
+	} finally {
+		link.remove();
+	}
+});
+
+it('records the batch of an update before it runs the update', async () => {
+	vi.spyOn(console, 'log').mockImplementation(() => undefined);
+	vi.stubGlobal('WebSocket', FakeSocket);
+	await import('./hmr-runtime.ts');
+	const socket = FakeSocket.instances[0]!;
+	const batchesSeen: number[] = [];
+	const unregister = registerHmrHandler('/@eco/dev/batched.js', () => {
+		batchesSeen.push(getHmrUpdateBatch());
+	});
+
+	try {
+		socket.receive({ type: 'update', path: '/@eco/dev/batched.js', timestamp: 3, batch: 41 });
+		socket.receive({ type: 'update', path: '/@eco/dev/batched.js', timestamp: 4, batch: 42 });
+
+		await vi.waitFor(() => expect(batchesSeen).toHaveLength(2));
+		expect(getHmrUpdateBatch()).toBe(42);
+	} finally {
+		unregister();
+	}
+});
+
+it('asks the page to reload through the recovery script when the server refuses a versioned import it asked for again', async () => {
+	const recover = vi.fn();
+	window.addEventListener(DEV_RECOVER_EVENT, recover);
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async () => new Response('Outdated Module Version', { status: 409 })),
+	);
+
+	expect(await recoverRefusedImport('/assets/__eco_dev__/page.js?v=3&g=a1b2.3')).toBe(true);
+
+	expect(recover).toHaveBeenCalledTimes(1);
+	window.removeEventListener(DEV_RECOVER_EVENT, recover);
+});
+
+it('leaves a failed import alone when the server serves the module the second time, or the URL names no graph version', async () => {
+	const recover = vi.fn();
+	window.addEventListener(DEV_RECOVER_EVENT, recover);
+	const fetchModule = vi.fn(async () => new Response('export {}', { status: 200 }));
+	vi.stubGlobal('fetch', fetchModule);
+
+	expect(await recoverRefusedImport('/assets/__eco_dev__/page.js?v=3&g=a1b2.3')).toBe(false);
+	expect(await recoverRefusedImport('/assets/page.js')).toBe(false);
+
+	expect(fetchModule).toHaveBeenCalledTimes(1);
+	expect(recover).not.toHaveBeenCalled();
+	window.removeEventListener(DEV_RECOVER_EVENT, recover);
 });

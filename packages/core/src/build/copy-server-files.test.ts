@@ -42,11 +42,24 @@ describe('copyDeclaredServerFiles', () => {
 	it('rejects a declared file that would overwrite an existing dist/server/ artifact', async () => {
 		const appConfig = createApp(['data/*.mjs']);
 		mkdirSync(path.join(appConfig.rootDir, 'data'), { recursive: true });
-		writeFileSync(path.join(appConfig.rootDir, 'data/app.mjs'), 'export const fromApp = true;\n');
-		writeFileSync(path.join(appConfig.rootDir, 'dist/server/app.mjs'), 'export const generated = true;\n');
+		writeFileSync(path.join(appConfig.rootDir, 'data/index-B1x2y3.mjs'), 'export const fromApp = true;\n');
+		writeFileSync(path.join(appConfig.rootDir, 'dist/server/index-B1x2y3.mjs'), 'export const generated = true;\n');
 
-		await expect(copyDeclaredServerFiles(appConfig)).rejects.toThrow(/would overwrite app\.mjs/);
+		await expect(copyDeclaredServerFiles(appConfig)).rejects.toThrow(/would overwrite index-B1x2y3\.mjs/);
 	});
+
+	it.each(['manifest.json', 'package.json', 'processed-assets.json', 'eco.serve.mjs', 'PROCESSED-ASSETS.JSON'])(
+		'rejects a declared file named %s, which the build writes after copying serverFiles',
+		async (name) => {
+			const appConfig = createApp(['data/*']);
+			mkdirSync(path.join(appConfig.rootDir, 'data'), { recursive: true });
+			writeFileSync(path.join(appConfig.rootDir, 'data', name), '{}\n');
+
+			await expect(copyDeclaredServerFiles(appConfig)).rejects.toThrow(
+				new RegExp(`${name.replaceAll('.', '\\.')} is a file the build writes`),
+			);
+		},
+	);
 
 	it('rejects two declared files that share a basename', async () => {
 		const appConfig = createApp(['a/*.txt', 'b/*.txt']);
@@ -54,6 +67,16 @@ describe('copyDeclaredServerFiles', () => {
 		mkdirSync(path.join(appConfig.rootDir, 'b'), { recursive: true });
 		writeFileSync(path.join(appConfig.rootDir, 'a/note.txt'), 'a\n');
 		writeFileSync(path.join(appConfig.rootDir, 'b/note.txt'), 'b\n');
+
+		await expect(copyDeclaredServerFiles(appConfig)).rejects.toThrow(/serverFiles copy collision/);
+	});
+
+	it('rejects two declared files whose basenames differ only in case', async () => {
+		const appConfig = createApp(['a/*.txt', 'b/*.txt']);
+		mkdirSync(path.join(appConfig.rootDir, 'a'), { recursive: true });
+		mkdirSync(path.join(appConfig.rootDir, 'b'), { recursive: true });
+		writeFileSync(path.join(appConfig.rootDir, 'a/note.txt'), 'a\n');
+		writeFileSync(path.join(appConfig.rootDir, 'b/NOTE.txt'), 'b\n');
 
 		await expect(copyDeclaredServerFiles(appConfig)).rejects.toThrow(/serverFiles copy collision/);
 	});

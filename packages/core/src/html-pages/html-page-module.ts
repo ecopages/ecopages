@@ -1,27 +1,17 @@
 import { path } from '@ecopages/file-system/path';
-import { fileSystem } from '@ecopages/file-system';
 import type { ComponentIdentity } from '../eco/component-identity.ts';
 import { registerDiscoveredDependencies } from '../eco/discovered-dependencies.ts';
 import { appLogger } from '../global/app-logger.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { EcoComponent, EcoPageFile, GetMetadata } from '../types/contracts.ts';
-import { contentHash } from '../utils/content-hash.ts';
 import { toRootRelativePath } from '../utils/root-relative-path.ts';
 import { isDevelopmentRuntime } from '../utils/runtime.ts';
-import {
-	compileHtmlPage,
-	compileHtmlShell,
-	getHtmlTemplateWatchFiles,
-	type HtmlTemplate,
-} from './html-page-template.ts';
+import { compileHtmlShell, getHtmlTemplateWatchFiles, type HtmlTemplate } from './html-page-template.ts';
 
 export const HTML_PAGES_INTEGRATION_NAME = 'html-pages';
 
-/**
- * Interned so a separately bundled copy of core still finds the template.
- */
-const HTML_TEMPLATE = Symbol.for('ecopages.html-pages.template');
+const HTML_TEMPLATE = Symbol('ecopages.html-pages.template');
 
 type HtmlTemplateComponent = EcoComponent & { [HTML_TEMPLATE]?: HtmlTemplate; metadata?: GetMetadata };
 
@@ -89,7 +79,14 @@ function createTemplateComponent(template: HtmlTemplate, identity?: ComponentIde
 	});
 }
 
-function assembleHtmlPageFile(template: HtmlTemplate, identity?: ComponentIdentity): EcoPageFile {
+/**
+ * Wraps a compiled template as the module of its HTML Page or Html shell.
+ *
+ * @remarks
+ * With an identity, it records the template's local assets as watch files, so editing one invalidates the cached
+ * HTML of every route the template renders into.
+ */
+export function assembleHtmlPageFile(template: HtmlTemplate, identity?: ComponentIdentity): EcoPageFile {
 	const component = createTemplateComponent(template, identity);
 	if (identity) {
 		registerDiscoveredDependencies(identity, {
@@ -106,39 +103,6 @@ function assembleHtmlPageFile(template: HtmlTemplate, identity?: ComponentIdenti
 		component.metadata = metadata;
 	}
 	return { default: component };
-}
-
-/**
- * Builds the module for one HTML Page or the `html.html` shell.
- *
- * @remarks
- * HTML files are compiled in-process instead of through a bundler loader, so
- * Bun and Node load them identically. Rendering needs the
- * owning renderer's asset pipeline, so calling a component directly throws.
- * The identity records the template's local assets as watch files, so editing
- * one invalidates the cached HTML of every route the template renders into.
- */
-export function loadHtmlPageModule(appConfig: EcoPagesAppConfig, filePath: string): EcoPageFile {
-	const file = path.resolve(filePath);
-	const source = fileSystem.readFileSync(file);
-	const sourceHash = BigInt(`0x${contentHash(source, 16)}`).toString(36);
-	const warningState = requireAppRuntime(appConfig).htmlPageWarnings;
-	const options = {
-		srcDir: appConfig.absolutePaths.srcDir,
-		warn:
-			isDevelopmentRuntime() && warningState.warnedSourceHashes.get(file) !== sourceHash
-				? (message: string) => appLogger.warn(message)
-				: undefined,
-	};
-	warningState.warnedSourceHashes.set(file, sourceHash);
-	const isShell = file === appConfig.absolutePaths.htmlTemplatePath;
-	const template = isShell ? compileHtmlShell(file, source, options) : compileHtmlPage(file, source, options);
-	const identity: ComponentIdentity = {
-		id: BigInt(`0x${contentHash(file, 16)}`).toString(36),
-		file,
-		integration: HTML_PAGES_INTEGRATION_NAME,
-	};
-	return assembleHtmlPageFile(template, identity);
 }
 
 function relativizeHtmlFilePath(rootDir: string, filePath: string): string {
@@ -158,7 +122,7 @@ function relativizeHtmlTemplate(rootDir: string, template: HtmlTemplate): HtmlTe
  *
  * @remarks
  * File paths are stored relative to `rootDir` so the emitted module has no
- * absolute paths of the build machine.
+ * absolute paths of the build machine; the identity already names its file by source key.
  */
 export function serializeHtmlPageModule(module: EcoPageFile, rootDir: string): SerializedHtmlPageModule {
 	const component = module.default as HtmlTemplateComponent;
@@ -167,10 +131,7 @@ export function serializeHtmlPageModule(module: EcoPageFile, rootDir: string): S
 		throw new Error('[ecopages] Cannot serialize an HTML Page module that has no compiled template.');
 	}
 	const identity = component.config?.identity;
-	return {
-		template: relativizeHtmlTemplate(rootDir, template),
-		identity: identity?.file ? { ...identity, file: relativizeHtmlFilePath(rootDir, identity.file) } : identity,
-	};
+	return { template: relativizeHtmlTemplate(rootDir, template), identity };
 }
 
 function resolveHtmlFilePath(rootDir: string, filePath: string): string {
@@ -192,11 +153,7 @@ function resolveHtmlTemplate(rootDir: string, template: HtmlTemplate): HtmlTempl
  */
 export function reviveHtmlPageModule(data: SerializedHtmlPageModule, rootDir?: string): EcoPageFile {
 	const template = rootDir ? resolveHtmlTemplate(rootDir, data.template) : data.template;
-	const identity =
-		rootDir && data.identity?.file
-			? { ...data.identity, file: resolveHtmlFilePath(rootDir, data.identity.file) }
-			: data.identity;
-	return assembleHtmlPageFile(template, identity);
+	return assembleHtmlPageFile(template, data.identity);
 }
 
 /**

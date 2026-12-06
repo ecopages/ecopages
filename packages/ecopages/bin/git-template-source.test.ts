@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeGitSource } from './git-template-source.js';
+import { normalizeGitSource, officialTemplateRef } from './git-template-source.js';
 
 describe('normalizeGitSource', () => {
 	it.each([
@@ -26,5 +26,16 @@ describe('normalizeGitSource', () => {
 		['GitHub URLs without a repository', 'https://github.com/owner', 'Unsupported template URL'],
 	])('rejects %s', (_name, source, message) => {
 		expect(() => normalizeGitSource(source)).toThrow(message);
+	});
+});
+
+describe('officialTemplateRef', () => {
+	it('uses the release tag for a release version', () => {
+		expect(officialTemplateRef('0.11.0')).toBe('v0.11.0');
+		expect(officialTemplateRef('0.2.0-rc.14')).toBe('v0.2.0-rc.14');
+	});
+
+	it('uses the commit in a canary version, which has no tag', () => {
+		expect(officialTemplateRef('0.11.0-canary-20261204221742-f6ee2ce')).toBe('f6ee2ce');
 	});
 });

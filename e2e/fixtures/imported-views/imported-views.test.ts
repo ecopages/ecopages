@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync, rmSync } from 'node:fs';
+import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -9,13 +9,9 @@ import { createViewReference } from '@ecopages/core/view-reference';
 import type { ErrorPageTemplateProps } from '@ecopages/core';
 import { BuildQueue } from '../../../packages/core/src/build/runtime/build-queue.ts';
 import type { BuildAdapter } from '../../../packages/core/src/build/build-adapter.ts';
-import { SERVER_BUNDLE_DIR } from '../../../packages/core/src/utils/resolve-entry-file.ts';
-import {
-	SERVER_BUNDLE_IMPLEMENTATION_FILENAME,
-	runWithProductionServerBundleDir,
-} from '../../../packages/core/src/utils/server-bundle-context.ts';
+import { SERVER_BUNDLE_DIR, SERVER_BUNDLE_FILENAME } from '../../../packages/core/src/utils/resolve-entry-file.ts';
 import { SERVER_MODULES_MANIFEST_FILENAME } from '../../../packages/core/src/build/server/server-modules-manifest.ts';
-import { requireAppRuntime } from '../../../packages/core/src/utils/app-runtime.ts';
+import { requireBuildRuntime } from '../../../packages/core/src/utils/app-runtime.ts';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 
 const ORIGIN = 'http://localhost:3000';
@@ -58,10 +54,8 @@ function runCliBuild(appDir: string, runtime: 'bun' | 'node'): ReturnType<typeof
 	});
 }
 
-async function createProductionStartApp(appConfig: Awaited<ReturnType<typeof loadEcoPagesConfig>>, appDir: string) {
-	return await runWithProductionServerBundleDir(path.join(appDir, 'dist', SERVER_BUNDLE_DIR), () =>
-		createApp({ appConfig }),
-	);
+async function createProductionStartApp(appConfig: Awaited<ReturnType<typeof loadEcoPagesConfig>>) {
+	return await createApp({ appConfig });
 }
 
 function registerImportedViews(app: Awaited<ReturnType<typeof createApp>>, appDir: string): void {
@@ -106,18 +100,21 @@ describe('imported views in production', () => {
 			) as { modules: Record<string, string> };
 			expect(Object.keys(manifest.modules)).toEqual(expect.arrayContaining([...VIEW_MODULE_KEYS]));
 
-			const serverEntry = readFileSync(
-				path.join(appDir, 'dist', SERVER_BUNDLE_DIR, SERVER_BUNDLE_IMPLEMENTATION_FILENAME),
-				'utf8',
-			);
-			expect(serverEntry).toContain('createViewReference');
+			const serverDir = path.join(appDir, 'dist', SERVER_BUNDLE_DIR);
+			const serverEntry = readFileSync(path.join(serverDir, SERVER_BUNDLE_FILENAME), 'utf8');
 			expect(serverEntry).not.toContain('Version 1');
+			const graphSources = readdirSync(serverDir)
+				.filter((file) => file.endsWith('.mjs'))
+				.map((file) => readFileSync(path.join(serverDir, file), 'utf8'));
+			expect(
+				graphSources.some((source) => source.includes('createViewReference("src/views/latest-view.kita.tsx"')),
+			).toBe(true);
 
 			const appConfig = await loadEcoPagesConfig({ configFile: path.join(appDir, 'eco.config.ts') });
-			const app = await createProductionStartApp(appConfig, appDir);
+			const app = await createProductionStartApp(appConfig);
 			registerImportedViews(app, appDir);
 
-			const runtimeState = requireAppRuntime(appConfig);
+			const runtimeState = requireBuildRuntime(appConfig);
 			const throwing = throwingServerBuildAdapter(runtimeState.buildAdapter);
 			runtimeState.buildAdapter = throwing;
 			runtimeState.buildQueue = new BuildQueue(throwing);

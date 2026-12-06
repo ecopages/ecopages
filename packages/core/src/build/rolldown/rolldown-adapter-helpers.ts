@@ -30,6 +30,7 @@ import type {
 import { id as idFilter, include } from 'rolldown/filter';
 import { escapeRegExp } from '../../utils/regex-escaping.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
+import { findSourceKey, isPackageSourceKey } from '../../utils/source-key.ts';
 import { isEcopagesEnvEnabled } from '../../env.ts';
 import { isBarePackageImportSpecifier } from '../../plugins/tsconfig-import-resolver.ts';
 import { toPackageRootSpecifier } from '../../plugins/package-specifier.ts';
@@ -41,8 +42,8 @@ import { createWorkerEntriesPlugin } from './worker-entries-plugin.ts';
 import { createStylesheetModulePlugin } from './stylesheet-module-plugin.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { realpathOfDirectory } from '../preserve-import-meta-transform.ts';
-import { fromRolldownModuleId } from './rolldown-module-id.ts';
-import { createRolldownPluginBridge, type WatchFilesByModule } from './rolldown-plugin-bridge.ts';
+import { fileFromRolldownModuleId, fromRolldownModuleId } from './rolldown-module-id.ts';
+import { createRolldownPluginBridge, type BuildModuleRecords } from './rolldown-plugin-bridge.ts';
 import { isDeclaredAppPackageImport, isWorkspacePackageImport } from './app-package-declarations.ts';
 import type {
 	BuildDependencyGraph,
@@ -53,6 +54,24 @@ import type {
 	BuildSuccess,
 	BuildSourcemap,
 } from '../build-adapter.ts';
+
+import {
+	ECOPAGES_PACKAGE_SCOPE,
+	isPrivatePackageFile,
+	NATIVE_MODULE_PATTERN,
+	publishedEcopagesPackageOf,
+} from './ecopages-packages.ts';
+import { createOneEcopagesPackagePlugin } from './one-ecopages-package-plugin.ts';
+import {
+	createServerGraphPlugins,
+	FIXED_SERVER_GRAPH_ENTRY_FILES,
+	serverGraphBoundSpecifiers,
+	type ServerGraphPackageImport,
+} from './server-graph-plugins.ts';
+import { runtimeResolveConditions } from './resolve-conditions.ts';
+import { RESOLVE_CALL } from '../standalone/plan-standalone-packages.ts';
+import { exportsEcoPageAsDefault } from '../server/view-module.ts';
+import { isScriptModule } from '../../plugins/eco-factory-calls.ts';
 
 const coreSourceFile = path.fromFileUrl(import.meta.url);
 const MAX_FLATTENED_PRESERVED_MODULE_NAME_BYTES = 120;
@@ -118,29 +137,98 @@ function getAppRootRequire(cache: Map<string, NodeJS.Require>, contextRoot: stri
 	return req;
 }
 
+/** A module Ecopages compiles: TypeScript or JSX. Any other file of a declared package loads in the runtime. */
+const COMPILED_SOURCE_FILE = /\.(?:[cm]?ts|tsx|jsx)$/u;
+
 /**
- * Determines whether a package import stays an external bare specifier.
+ * Keeps an import of a package the app declares a bare specifier when the file the build resolves it to loads in the
+ * runtime, and lets the build compile it otherwise.
  *
  * @remarks
- * Only packages the app declares and ships compiled qualify: the app's own
- * `node_modules` resolves them at runtime, so Integration renderers and
- * server bundles share one instance (for example one React). Workspace
- * packages and source (TypeScript or JSX) packages are bundled. Undeclared
- * compiled packages are handled by {@link createInstalledPackageExternalPlugin},
- * because isolated installs (pnpm, Bun's isolated linker) do not expose them
- * as bare specifiers to output directories like `.eco/` or `dist/server/`.
+ * Only packages the app declares and ships compiled stay external: the app's own `node_modules` resolves them at
+ * runtime, so Integration renderers and server bundles share one instance (for example one React). The decision is
+ * made from Rolldown's own resolution of the import (`this.resolve`, with its import kind and the build's
+ * conditions), so the file judged is the file the graph would bundle, for a `require()` as for an `import`, and with
+ * the conditions of the request or of the runtime alike. The import is bundled when that file is one the build
+ * compiles: TypeScript or JSX ({@link COMPILED_SOURCE_FILE}), a stylesheet, which becomes its module (a CSS Module's
+ * class map), or a view of an extension a server graph's Integration owns: an `.html` or `.mdx` file, which the View
+ * Reference plugin then rejects with the fixes, or a native script module (`.js`, `.mjs`, `.cjs`) whose default export
+ * is a literal `eco.page(...)` call, which becomes a View Reference. A native script module that declares no view
+ * stays external although an Integration owns its extension, so with `.js` registered the app's `react` is still the
+ * one React its renderer loads. Any other file, `.js`, `.json`, `.node`, `.wasm` or one without an extension, loads in
+ * the runtime, and so does an import that does not resolve. Workspace packages are bundled too,
+ * except the Ecopages packages ({@link isEcopagesPackageExternal}). Undeclared compiled packages are handled by
+ * {@link createInstalledPackageExternalPlugin}, because isolated installs (pnpm, Bun's isolated linker) do not
+ * expose them as bare specifiers to output directories like `.eco/` or `dist/server/`.
  */
-function isAppPackageExternal(
-	id: string,
-	contextRoot: string,
-	appRootRequireCache: Map<string, NodeJS.Require>,
-): boolean {
-	if (isWorkspacePackageImport(id, contextRoot) || !isDeclaredAppPackageImport(id, contextRoot)) {
-		return false;
-	}
+function createDeclaredPackageExternalPlugin(options: BuildOptions, contextRoot: string): RolldownPlugin {
+	const viewExtensions = (options.serverGraph?.integrations ?? []).flatMap((integration) => integration.extensions);
+	const stylesheetExtensions = options.stylesheets?.extensions ?? ['.css'];
+	const declaresView = (file: string) =>
+		!isScriptModule(file) || exportsEcoPageAsDefault(fileSystem.readFileSync(file), file);
+	const isCompiled = (file: string) =>
+		COMPILED_SOURCE_FILE.test(file) ||
+		stylesheetExtensions.some((extension) => file.endsWith(extension)) ||
+		(viewExtensions.some((extension) => file.endsWith(extension)) && declaresView(file));
+	const bindsGraph = options.serverGraph !== undefined && options.serverGraph.scanEntryGraph === undefined;
+	return {
+		name: 'ecopages-declared-package-external',
+		resolveId: {
+			filter: { id: /^[^./\\\0]/u },
+			async handler(id, importer, extraOptions) {
+				if (
+					!isPackageImport(id, contextRoot) ||
+					isWorkspacePackageImport(id, contextRoot) ||
+					!isDeclaredAppPackageImport(id, contextRoot) ||
+					(bindsGraph && serverGraphBoundSpecifiers(options.serverGraph?.appRoot ?? contextRoot).has(id))
+				) {
+					return null;
+				}
+				const resolved = await this.resolve(id, importer, { ...extraOptions, skipSelf: true });
+				if (resolved === null) return { id, external: true };
+				if (resolved.external || resolved.id.startsWith('\0')) return resolved;
+				const file = fromRolldownModuleId(resolved.id).replace(/[?#].*$/u, '');
+				return isCompiled(file) ? resolved : { id, external: true };
+			},
+		},
+	};
+}
 
-	const appResolvedPath = tryResolveModule(id, getAppRootRequire(appRootRequireCache, contextRoot));
-	return !appResolvedPath || !/\.(?:[cm]?ts|tsx|jsx)$/u.test(appResolvedPath);
+/**
+ * Whether an import of an Ecopages package stays external, so the runtime loads the package itself, from where it is
+ * installed or linked.
+ *
+ * @remarks
+ * Core and the Ecopages packages are normal packages in every server build: bundling one would give the output its
+ * own copy of core beside the one every other module, Worker and host loads. A workspace link counts too, so the
+ * monorepo runs like a published install. The published packages export only modules the runtime loads natively
+ * (`check:portability`); a private one is a test fixture, and it and any import that resolves to something else,
+ * such as a stylesheet, are compiled with the app.
+ */
+function isEcopagesPackageExternal(id: string, resolvedPath: string | undefined): boolean {
+	return (
+		id.startsWith(ECOPAGES_PACKAGE_SCOPE) &&
+		resolvedPath !== undefined &&
+		NATIVE_MODULE_PATTERN.test(resolvedPath) &&
+		!isPrivatePackageFile(resolvedPath)
+	);
+}
+
+/**
+ * Whether the package `name`, installed in a `node_modules` folder above `contextRoot`, is not private.
+ *
+ * @remarks
+ * For an import `require.resolve` cannot answer, such as an export with only an `import` condition: the runtime
+ * resolves it with ESM conditions, and a published Ecopages package exports only modules it loads natively.
+ */
+function isPublishedInstalledPackage(name: string, contextRoot: string): boolean {
+	for (let dir = contextRoot; ; dir = path.dirname(dir)) {
+		const manifest = path.join(dir, 'node_modules', name, 'package.json');
+		if (fileSystem.exists(manifest)) {
+			return (JSON.parse(fileSystem.readFileSync(manifest).toString()) as { private?: unknown }).private !== true;
+		}
+		if (path.dirname(dir) === dir) return false;
+	}
 }
 
 function createExternalMatcher(
@@ -150,7 +238,23 @@ function createExternalMatcher(
 	const explicitExternals = new Set(options.external ?? []);
 	const externalPackages = options.externalPackages === true;
 	const contextRoot = options.root ? path.resolve(options.root) : path.cwd();
-
+	const ecopagesExternals = new Map<string, boolean>();
+	const isDeclaredEcopagesExternal = (id: string): boolean => {
+		let answer = ecopagesExternals.get(id);
+		if (answer === undefined) {
+			if (!id.startsWith(ECOPAGES_PACKAGE_SCOPE) || !isDeclaredAppPackageImport(id, contextRoot)) {
+				answer = false;
+			} else {
+				const resolved = tryResolveModule(id, getAppRootRequire(appRootRequireCache, contextRoot));
+				answer = resolved
+					? isEcopagesPackageExternal(id, resolved)
+					: isPublishedInstalledPackage(toPackageRootSpecifier(id), contextRoot);
+			}
+			ecopagesExternals.set(id, answer);
+		}
+		return answer;
+	};
+	const bindsGraph = options.serverGraph !== undefined && options.serverGraph.scanEntryGraph === undefined;
 	return (id: string): boolean => {
 		if (explicitExternals.has(id)) {
 			return true;
@@ -158,7 +262,8 @@ function createExternalMatcher(
 		if (!externalPackages || !isPackageImport(id, contextRoot)) {
 			return false;
 		}
-		return isAppPackageExternal(id, contextRoot, appRootRequireCache);
+		if (bindsGraph && serverGraphBoundSpecifiers(options.serverGraph?.appRoot ?? contextRoot).has(id)) return false;
+		return isDeclaredEcopagesExternal(id);
 	};
 }
 
@@ -173,9 +278,8 @@ const MAX_WARNED_PACKAGE_NAMES = 5;
  * Such a package (in a workspace root `node_modules`, a global package store,
  * behind a symlinked root) is not copied with the app folder, so a moved
  * server build cannot load it. Only builds with
- * {@link BuildOptions.reportPackagesOutsideRoot} report it: the server entry
- * and the emitted config that `ecopages build` writes, one complete line per
- * output file. Module builds that the running server makes on the deploy
+ * {@link BuildOptions.reportPackagesOutsideRoot} report it: the server graph
+ * that `ecopages build` writes, in one line for the whole graph. Module builds that the running server makes on the deploy
  * target stay silent. The line names the first
  * {@link MAX_WARNED_PACKAGE_NAMES} packages and counts the rest.
  */
@@ -239,8 +343,9 @@ export function toInstalledPackageExternalId(resolvedPath: string, outdir: strin
  * runtime, and the bundle cannot tell which packages do it. So server builds
  * bundle source code only (the app, workspace packages, TypeScript or JSX
  * packages) and keep every compiled package installed in `node_modules`
- * external, including the dependencies of bundled workspace packages and of
- * Core itself.
+ * external, including the dependencies of bundled workspace packages. The
+ * Ecopages packages stay external even when linked from source
+ * ({@link isEcopagesPackageExternal}).
  *
  * Under isolated installs (pnpm, Bun's isolated linker) a package the app does
  * not declare is not reachable as a bare specifier from `dist/server`, so the
@@ -260,7 +365,8 @@ export function toInstalledPackageExternalId(resolvedPath: string, outdir: strin
  *
  * Packages the app declares stay bare specifiers through the `external`
  * option, which Rolldown checks before this hook. Packages in
- * `CORE_RUNTIME_BUNDLED_PACKAGES`, workspace and source packages, anything
+ * `CORE_RUNTIME_BUNDLED_PACKAGES`, workspace and source packages other than
+ * the Ecopages packages, anything
  * that does not resolve are bundled. On Windows a package on another drive than
  * `outdir` stays external as a `file:` URL.
  */
@@ -268,12 +374,15 @@ export function createInstalledPackageExternalPlugin(
 	contextRoot: string,
 	outdir: string,
 	reportDir?: string,
+	onPackageImport?: (packageImport: ServerGraphPackageImport) => void,
 ): RolldownPlugin {
 	const coreNames = getCorePackageNames();
 	const externalIds = new Set<string>();
 	const outsideRootPackages = new Set<string>();
 	let realOutdir: string | undefined;
 	let realContextRoot: string | undefined;
+	const staysExternal = (id: string, resolvedPath: string) =>
+		isInstalledCompiledModule(resolvedPath) || isEcopagesPackageExternal(id, resolvedPath);
 	return {
 		name: 'ecopages-installed-package-external',
 		resolveId: {
@@ -283,12 +392,15 @@ export function createInstalledPackageExternalPlugin(
 					return null;
 				}
 				const packageName = toPackageRootSpecifier(id);
-				const resolveOptions = { kind: extraOptions.kind, skipSelf: true };
-				const resolved =
-					(importer ? await this.resolve(id, importer, resolveOptions) : null) ??
-					(coreNames.has(packageName) ? await this.resolve(id, coreSourceFile, resolveOptions) : null);
+				const resolveOptions = { ...extraOptions, skipSelf: true };
+				let resolvedFrom = importer;
+				let resolved = importer ? await this.resolve(id, importer, resolveOptions) : null;
+				if (!resolved && coreNames.has(packageName)) {
+					resolvedFrom = coreSourceFile;
+					resolved = await this.resolve(id, coreSourceFile, resolveOptions);
+				}
 				const resolvedPath = resolved && !resolved.external ? fromRolldownModuleId(resolved.id) : undefined;
-				if (!resolvedPath || !isInstalledCompiledModule(resolvedPath)) {
+				if (!resolvedPath || !staysExternal(id, resolvedPath)) {
 					return null;
 				}
 				realOutdir ??= realpathOfDirectory(outdir);
@@ -297,10 +409,8 @@ export function createInstalledPackageExternalPlugin(
 					outsideRootPackages.add(packageName);
 				}
 				const externalId = toInstalledPackageExternalId(resolvedPath, realOutdir);
-				if (externalId.startsWith('file:')) {
-					return { id: externalId, external: true };
-				}
-				externalIds.add(externalId);
+				onPackageImport?.({ specifier: id, importer: importerFile(resolvedFrom), emittedAs: externalId });
+				if (!externalId.startsWith('file:')) externalIds.add(externalId);
 				return { id: externalId, external: true };
 			},
 		},
@@ -317,13 +427,60 @@ export function createInstalledPackageExternalPlugin(
 				}
 			}
 			if (reportDir) {
-				const outputLabel = entryFileNames
-					.map((fileName) => path.relative(contextRoot, path.join(reportDir, fileName)))
-					.join(', ');
+				const outputLabel =
+					entryFileNames.length === 1
+						? path.relative(contextRoot, path.join(reportDir, entryFileNames[0]!))
+						: `The server graph in ${path.relative(contextRoot, reportDir) || '.'}/`;
 				warnPackagesOutsideAppRoot(outputLabel, outsideRootPackages);
 			}
 		},
 	};
+}
+
+/** The file a module id names, or `undefined` for a virtual module or no importer. */
+function importerFile(id: string | undefined): string | undefined {
+	return id === undefined || id.startsWith('\0') ? undefined : fromRolldownModuleId(id);
+}
+
+/**
+ * Reports each import of a package by its bare name that the output leaves to the runtime, with the module it is in,
+ * and each package a literal `import.meta.resolve()` or `require.resolve()` names ({@link RESOLVE_CALL}).
+ *
+ * @remarks
+ * Every plugin that keeps a package external, the server graph's binding of core included, leaves the bare name in
+ * the importing module's resolved ids, so this one hook sees them all. A path or `file:` URL to an installed file is
+ * reported by {@link createInstalledPackageExternalPlugin}, which knows the name it stands for. A resolve call is no
+ * import, so the output keeps its specifier as written: it is reported when it resolves to a package the output
+ * leaves to the runtime, as an import of it would.
+ */
+function createPackageImportReportPlugin(
+	onPackageImport: (packageImport: ServerGraphPackageImport) => void,
+): RolldownPlugin {
+	return {
+		name: 'ecopages-package-import-report',
+		async transform(code, id) {
+			const importer = importerFile(id);
+			for (const [, , specifier] of code.matchAll(RESOLVE_CALL)) {
+				if (!isPackageSpecifier(specifier!)) continue;
+				const resolved = await this.resolve(specifier!, id, { skipSelf: true });
+				if (resolved?.external) onPackageImport({ specifier: specifier!, importer, emittedAs: specifier! });
+			}
+			return null;
+		},
+		moduleParsed(info) {
+			const importer = importerFile(info.id);
+			for (const id of [...info.importedIds, ...info.dynamicallyImportedIds]) {
+				if (isPackageSpecifier(id)) {
+					onPackageImport({ specifier: id, importer, emittedAs: id });
+				}
+			}
+		},
+	};
+}
+
+/** Whether `specifier` names a package by its bare name, not a path, a URL or a built-in. */
+function isPackageSpecifier(specifier: string): boolean {
+	return /^[^./\\\0]/u.test(specifier) && !specifier.includes(':') && !isNodeBuiltinSpecifier(specifier);
 }
 
 /**
@@ -554,12 +711,30 @@ function buildRolldownTransformOptions(options: BuildOptions): Record<string, un
 	return Object.keys(transformOptions).length > 0 ? transformOptions : undefined;
 }
 
+/** The plugins that keep package imports external and report them, as `externalPackages` and `serverGraph` ask. */
+function createPackageImportPlugins(options: BuildOptions, contextRoot: string, outdir: string): RolldownPlugin[] {
+	const onPackageImport = options.serverGraph?.onPackageImport;
+	const external =
+		options.externalPackages === true
+			? [
+					createDeclaredPackageExternalPlugin(options, contextRoot),
+					createInstalledPackageExternalPlugin(
+						contextRoot,
+						outdir,
+						options.reportPackagesOutsideRoot === true ? (options.runtimeOutdir ?? outdir) : undefined,
+						onPackageImport,
+					),
+				]
+			: [];
+	return onPackageImport ? [...external, createPackageImportReportPlugin(onPackageImport)] : external;
+}
+
 async function buildRolldownInputPlugins(
 	options: BuildOptions,
 	contextRoot: string,
 	outdir: string,
 	rolldownPlatform: 'browser' | 'node',
-	watchFiles: WatchFilesByModule,
+	records: BuildModuleRecords,
 ): Promise<RolldownPlugin[]> {
 	const entrypoints = Array.isArray(options.entrypoints)
 		? Object.fromEntries(options.entrypoints.map((entry, index) => [String(index), entry]))
@@ -567,55 +742,69 @@ async function buildRolldownInputPlugins(
 	const appPlugins = await createRolldownPluginBridge(
 		(options.plugins ?? []).filter((plugin) => plugin.environments?.includes(options.environment) ?? true),
 		contextRoot,
-		{ entrypoints, watchFiles },
+		{ entrypoints, ...records },
 	);
 	return [
-		...(options.externalPackages === true
-			? [
-					createInstalledPackageExternalPlugin(
-						contextRoot,
-						outdir,
-						options.reportPackagesOutsideRoot === true ? (options.runtimeOutdir ?? outdir) : undefined,
-					),
-				]
-			: []),
+		...createPackageImportPlugins(options, contextRoot, outdir),
 		createFileRoleGrammarPlugin(),
 		...(rolldownPlatform === 'browser' ? [createBrowserServerOnlyGuardPlugin()] : []),
+		...(options.environment === 'browser' && options.packageChunks ? [createOneEcopagesPackagePlugin()] : []),
 		createStylesheetModulePlugin(
-			{ environment: options.environment, root: contextRoot },
+			{
+				environment: options.environment,
+				root: contextRoot,
+				deliveredStylesheets: options.deliveredStylesheets,
+				deliveredStylesheetsByEntry: options.deliveredStylesheetsByEntry,
+			},
 			options.stylesheets,
-			watchFiles,
+			records.watchFiles,
 		),
 		...appPlugins,
 		...(options.environment === 'browser' && options.workerEntries !== false ? [createWorkerEntriesPlugin()] : []),
-		...(options.ssrScriptEntries === true ? [createSsrScriptEntriesPlugin()] : []),
+		...(options.ssrScriptEntries === true
+			? [
+					createSsrScriptEntriesPlugin(options.serverGraph?.onSsrScriptEntry, (script) =>
+						Boolean(options.serverGraph?.reuseModules?.has(script)),
+					),
+				]
+			: []),
+		...(options.serverGraph ? createServerGraphPlugins(options.serverGraph) : []),
 	];
 }
 
+/**
+ * @remarks
+ * `preserveEntrySignatures` is `'allow-extension'` already, but Rolldown warns that it sets the value implicitly
+ * when a group sets `includeDependenciesRecursively: false`, so the build names it for package chunks.
+ */
 async function buildRolldownInputOptions(
 	options: BuildOptions,
 	contextRoot: string,
 	outdir: string,
 	external: (id: string) => boolean,
 	rolldownPlatform: 'browser' | 'node',
-	watchFiles: WatchFilesByModule,
+	records: BuildModuleRecords,
 ): Promise<InputOptions> {
+	const conditionNames = options.conditions ?? (rolldownPlatform === 'node' ? runtimeResolveConditions() : undefined);
 	return {
 		input: options.entrypoints,
 		cwd: contextRoot,
 		external,
 		platform: rolldownPlatform,
 		transform: buildRolldownTransformOptions(options),
-		resolve: options.conditions ? { conditionNames: options.conditions } : undefined,
+		resolve: conditionNames ? { conditionNames } : undefined,
 		treeshake: typeof options.treeshaking === 'boolean' ? options.treeshaking : true,
+		...(options.packageChunks ? { preserveEntrySignatures: 'allow-extension' as const } : {}),
 		checks: {
 			moduleLevelDirective: false,
 			...(isEcopagesEnvEnabled('ECOPAGES_PROFILE_BUILD') ? {} : { pluginTimings: false }),
 		},
 		experimental: {
 			nativeMagicString: true,
+			importAttributes: options.importAttributes,
+			...(getServerOutputRoot(options) ? { attachDebugInfo: 'none' as const } : {}),
 		},
-		plugins: await buildRolldownInputPlugins(options, contextRoot, outdir, rolldownPlatform, watchFiles),
+		plugins: await buildRolldownInputPlugins(options, contextRoot, outdir, rolldownPlatform, records),
 	};
 }
 
@@ -664,16 +853,67 @@ function flattenPreservedModuleName(sourceName: string): string {
 }
 
 /**
+ * The app root a server build names its modules against, which sets how it names modules outside that root, or
+ * `undefined` for any other build.
+ *
+ * @remarks
+ * A server build that preserves modules under a root is a server graph build, in development and production alike.
+ * Its output names a module outside the root by the module's package (`toSourceKey`) in its file name and its
+ * sourcemap, and carries no `// <module id>` comments, which Rolldown writes relative to the build folder: from
+ * outside the folder that holds the package, that path climbs to the package's absolute path.
+ *
+ * The test is the build's shape, a server build that preserves modules, and not whether a server graph exists: a
+ * Pages graph build of an app without a server entry has no server graph, yet it emits server modules that
+ * `server-modules.json` records and `ecopages start` imports, so their names and sourcemaps must survive a move as
+ * well.
+ */
+function getServerOutputRoot(options: BuildOptions): string | undefined {
+	return options.environment === 'server' && options.preserveModules ? options.preserveModulesRoot : undefined;
+}
+
+/** The package source key of `file` without its extension, or `undefined` for a file inside `root`. */
+function findPackageModuleName(root: string, file: string): string | undefined {
+	const key = findSourceKey(root, file);
+	return key !== undefined && isPackageSourceKey(key) ? key.replace(/\.[^./]+$/u, '') : undefined;
+}
+
+/**
  * Names preserved modules after their source paths while keeping each flat filename below the filesystem component limit.
  *
  * @remarks
  * `preserveModules` otherwise mirrors the source tree below the output directory. Flat names keep every emitted module
  * next to the others, so a module's `import.meta` points at the folder that holds its `serverFiles`, and installed-package
  * externals relative to the output directory resolve from every module. Deep package-manager store paths are shortened
- * with a stable digest to stay within common filesystem filename limits without colliding on a shared prefix.
+ * with a stable digest to stay within common filesystem filename limits without colliding on a shared prefix. With a
+ * `serverOutputRoot` ({@link getServerOutputRoot}), a module outside it is named after its package source key.
  */
-function flattenPreservedModuleFileNames(pattern: string): (chunk: PreRenderedChunk) => string {
-	return (chunk) => pattern.replaceAll('[name]', () => flattenPreservedModuleName(chunk.name));
+function flattenPreservedModuleFileNames(
+	pattern: string,
+	fixedEntryFiles: Readonly<Record<string, string>> = {},
+	serverOutputRoot?: string,
+): (chunk: PreRenderedChunk) => string {
+	const sourceName = (chunk: PreRenderedChunk): string =>
+		(serverOutputRoot && chunk.facadeModuleId
+			? findPackageModuleName(serverOutputRoot, fromRolldownModuleId(chunk.facadeModuleId))
+			: undefined) ?? chunk.name;
+	return (chunk) =>
+		(chunk.isEntry ? fixedEntryFiles[chunk.name] : undefined) ??
+		pattern.replaceAll('[name]', () => flattenPreservedModuleName(sourceName(chunk)));
+}
+
+/**
+ * Names a sourcemap source outside `serverOutputRoot` by its package source key, so a stack trace reads
+ * `package:<name>@<version>/<path>` and the map holds no path of the build machine. Sources inside the root keep
+ * their path relative to the map.
+ */
+function createServerSourcemapPathTransform(
+	serverOutputRoot: string,
+): NonNullable<OutputOptions['sourcemapPathTransform']> {
+	return (source, sourcemapPath) => {
+		const file = path.resolve(path.dirname(path.fromNative(sourcemapPath)), source);
+		const key = findSourceKey(serverOutputRoot, file);
+		return key !== undefined && isPackageSourceKey(key) ? key : source;
+	};
 }
 
 /**
@@ -706,13 +946,32 @@ export function getInstalledPackageChunkName(moduleId: string): string | null {
 	return `vendor-${packageName}`;
 }
 
+export function getEcopagesPackageChunkName(moduleId: string): string | null {
+	const file = fileFromRolldownModuleId(moduleId);
+	const packageName = file && publishedEcopagesPackageOf(file);
+	return packageName ? `vendor-ecopages-${packageName.slice(ECOPAGES_PACKAGE_SCOPE.length)}` : null;
+}
+
+/**
+ * @remarks
+ * Ecopages groups capture only their own modules. Rolldown's recursive grouping could put core in the chunk of
+ * a package that imports it before core gets a chunk of its own. Excluding entry modules keeps package scripts'
+ * top-level work in the entry that the Page loads and navigation reruns.
+ */
 function buildRolldownOutputOptions(options: BuildOptions, outdir: string): OutputOptions {
 	const entryFileNames = resolveRolldownEntryFileNames(options);
+	const serverOutputRoot = getServerOutputRoot(options);
 	return {
 		dir: outdir,
 		format: mapRolldownFormat(options.format),
 		minify: !!options.minify,
-		entryFileNames: options.preserveModules ? flattenPreservedModuleFileNames(entryFileNames) : entryFileNames,
+		entryFileNames: options.preserveModules
+			? flattenPreservedModuleFileNames(
+					entryFileNames,
+					options.serverGraph ? FIXED_SERVER_GRAPH_ENTRY_FILES : undefined,
+					serverOutputRoot,
+				)
+			: entryFileNames,
 		chunkFileNames: '[name]-[hash].js',
 		assetFileNames: '[name]-[hash][extname]',
 		...(options.preserveModules
@@ -725,13 +984,21 @@ function buildRolldownOutputOptions(options: BuildOptions, outdir: string): Outp
 				}
 			: {}),
 		sourcemap: mapRolldownSourcemap(options.sourcemap),
+		...(serverOutputRoot ? { sourcemapPathTransform: createServerSourcemapPathTransform(serverOutputRoot) } : {}),
 		...(shouldDisableRolldownCodeSplitting(options) ? { codeSplitting: false } : {}),
 		...(options.packageChunks && options.splitting !== false
 			? {
 					codeSplitting: {
 						groups: [
 							{
-								name: getInstalledPackageChunkName,
+								name: (id, context) =>
+									context.getModuleInfo(id)?.isEntry ? null : getEcopagesPackageChunkName(id),
+								minSize: 0,
+								includeDependenciesRecursively: false,
+							},
+							{
+								name: (id, context) =>
+									context.getModuleInfo(id)?.isEntry ? null : getInstalledPackageChunkName(id),
 								minSize: options.packageChunks.minSize,
 							},
 						],
@@ -745,14 +1012,14 @@ function buildRolldownOutputOptions(options: BuildOptions, outdir: string): Outp
  * Translates a {@link BuildOptions} into Rolldown's `InputOptions` and
  * `OutputOptions`. Always sets `experimental.nativeMagicString: true`
  * and always maps eco plugins via the bridge, which runs every plugin
- * `setup`. `watchFiles` receives the files those plugins declare.
+ * `setup`. `records` receives what those plugins declare about the modules.
  */
 export async function resolveRolldownOptions(
 	options: BuildOptions,
 	contextRoot: string,
 	outdir: string,
 	appRootRequireCache: Map<string, NodeJS.Require>,
-	watchFiles: WatchFilesByModule,
+	records: BuildModuleRecords,
 ): Promise<ResolvedRolldownOptions> {
 	const rolldownPlatform = options.environment === 'browser' ? 'browser' : 'node';
 	const external = createExternalMatcher(options, appRootRequireCache);
@@ -763,7 +1030,7 @@ export async function resolveRolldownOptions(
 			outdir,
 			external,
 			rolldownPlatform,
-			watchFiles,
+			records,
 		),
 		outputOptions: buildRolldownOutputOptions(options, outdir),
 	};

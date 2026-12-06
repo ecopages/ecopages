@@ -41,6 +41,89 @@ test('renders an edited content entry without a reload or restarting the dev ser
 	}
 });
 
+test('serves a content entry created while the dev server runs, and lists it on the collection Page @hmr', async ({
+	page,
+	app,
+}) => {
+	const createdFile = path.join(app.dir, 'src/content/posts/created-post.mdx');
+	try {
+		await gotoPathSimple(page, '/posts/first-post');
+		await expect(page.getByTestId('post-link-second-post')).toBeVisible();
+		await expect(page.getByTestId('post-link-created-post')).toHaveCount(0);
+
+		fs.writeFileSync(
+			createdFile,
+			[
+				'---',
+				'title: "Created Post"',
+				'description: "An entry created while the dev server runs"',
+				'order: 3',
+				'---',
+				'',
+				'<div data-testid="post-content-created-post">',
+				'',
+				'A post written after the dev server started.',
+				'',
+				'</div>',
+				'',
+			].join('\n'),
+		);
+
+		await expect
+			.poll(async () => (await page.request.get('/posts/created-post')).text(), {
+				timeout: HMR_MUTATION_ASSERT_TIMEOUT_MS,
+			})
+			.toContain('data-testid="post-title">Created Post</h1>');
+		await gotoPathSimple(page, '/posts/created-post');
+		await expect(page.getByTestId('post-content-created-post')).toContainText(
+			'A post written after the dev server started.',
+		);
+		await gotoPathSimple(page, '/posts/first-post');
+		await expectHydrated(page.getByTestId('post-content-first-post'));
+		await expect(page.getByTestId('post-link-created-post')).toBeVisible();
+	} finally {
+		fs.rmSync(createdFile, { force: true });
+	}
+});
+
+test('lists a content entry created while the dev server runs on the open collection Page, without a reload @hmr', async ({
+	page,
+	app,
+}) => {
+	const createdFile = path.join(app.dir, 'src/content/posts/live-created-post.mdx');
+	try {
+		const hmrReady = startEcopagesHmrConnectionWatch(page);
+		await gotoPathSimple(page, '/posts/first-post');
+		await hmrReady;
+		await expectHydrated(page.getByTestId('post-content-first-post'));
+		await expect(page.getByTestId('post-link-live-created-post')).toHaveCount(0);
+		await page.evaluate(() => {
+			(window as Window & { __keptDocument?: boolean }).__keptDocument = true;
+		});
+
+		fs.writeFileSync(
+			createdFile,
+			[
+				'---',
+				'title: "Live Created Post"',
+				'description: "An entry created while the page is open"',
+				'order: 4',
+				'---',
+				'',
+				'A post written while the page is open.',
+				'',
+			].join('\n'),
+		);
+
+		await expect(page.getByTestId('post-link-live-created-post')).toBeVisible({
+			timeout: HMR_MUTATION_ASSERT_TIMEOUT_MS,
+		});
+		expect(await page.evaluate(() => (window as Window & { __keptDocument?: boolean }).__keptDocument)).toBe(true);
+	} finally {
+		fs.rmSync(createdFile, { force: true });
+	}
+});
+
 /**
  * Waits until React has hydrated the element.
  *
@@ -112,6 +195,45 @@ test('HMR of a collection Page keeps the loaded entry without showing the fallba
 			),
 		).toBe(false);
 		expect(await page.evaluate(() => (window as Window & { __keptDocument?: boolean }).__keptDocument)).toBe(true);
+	} finally {
+		fs.writeFileSync(pageFile, originalPage);
+	}
+});
+
+test('a client navigation after a Page HMR edit keeps the Page module instance @hmr', async ({ page, app }) => {
+	const pageFile = path.join(app.dir, 'src/pages/posts/[slug].react.tsx');
+	const originalPage = fs.readFileSync(pageFile, 'utf8');
+	try {
+		await page.addInitScript(() => {
+			const timeline = { fallbackShown: false };
+			(window as Window & { __postPageHmr?: { fallbackShown: boolean } }).__postPageHmr = timeline;
+			new MutationObserver(() => {
+				if (document.querySelector('[data-testid="post-loading"]')) timeline.fallbackShown = true;
+			}).observe(document, { childList: true, subtree: true });
+		});
+		const hmrReady = startEcopagesHmrConnectionWatch(page);
+		await gotoPathSimple(page, '/posts/first-post');
+		await hmrReady;
+		await expectHydrated(page.getByTestId('post-content-first-post'));
+
+		fs.writeFileSync(pageFile, originalPage.replace('← Back to React Content', '← Back after Page HMR'));
+		await expect(page.getByTestId('back-link')).toContainText('Back after Page HMR', {
+			timeout: HMR_MUTATION_ASSERT_TIMEOUT_MS,
+		});
+		await expectHydrated(page.getByTestId('post-content-first-post'));
+		await page.evaluate(() => {
+			(window as Window & { __postPageHmr?: { fallbackShown: boolean } }).__postPageHmr!.fallbackShown = false;
+		});
+
+		await page.getByTestId('next-post-link').click();
+		await expect(page.getByTestId('post-content-second-post')).toBeVisible();
+
+		expect(
+			await page.evaluate(
+				() => (window as Window & { __postPageHmr?: { fallbackShown: boolean } }).__postPageHmr?.fallbackShown,
+			),
+			'a second Page module instance remounts the tree and shows the loading fallback',
+		).toBe(false);
 	} finally {
 		fs.writeFileSync(pageFile, originalPage);
 	}

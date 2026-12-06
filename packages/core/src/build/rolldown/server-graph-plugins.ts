@@ -46,6 +46,11 @@ export type ServerGraphBuildOptions = {
 	scanEntryGraph?: (file: string) => void;
 	appRoot: string;
 	/**
+	 * The build's working directory, relative to the graph's directory (`ServerGraph.cwd`), which the graph records so
+	 * a start resolves a relative `configFile` and `rootDir` as the build did, wherever the graph runs.
+	 */
+	cwd: string;
+	/**
 	 * The source config the graph is built from, relative to the graph's directory, which the graph records so a
 	 * `createApp({ configFile })` naming another file fails instead of being ignored.
 	 */
@@ -390,6 +395,7 @@ function createEntryGraphCollectorPlugin(collect: (file: string) => void): Rolld
  * process, each read their own graph from the module that created them, with no launcher or process state.
  */
 function createServerGraphBindingPlugin(options: ServerGraphBuildOptions): RolldownPlugin {
+	const cwd = `, cwd: ${JSON.stringify(options.cwd)}`;
 	const sourceConfig =
 		options.sourceConfig === undefined ? '' : `, sourceConfig: ${JSON.stringify(options.sourceConfig)}`;
 	const aliases = options.sourceConfigAliases?.length
@@ -402,7 +408,7 @@ function createServerGraphBindingPlugin(options: ServerGraphBuildOptions): Rolld
 		return [
 			`import { ${bound} } from ${JSON.stringify(specifier)};`,
 			`export * from ${JSON.stringify(specifier)};`,
-			`const graph = { url: ${GRAPH_ROOT_URL_PLACEHOLDER}${sourceConfig}${aliases} };`,
+			`const graph = { url: ${GRAPH_ROOT_URL_PLACEHOLDER}${cwd}${sourceConfig}${aliases} };`,
 			`export function ${exported}(options) {`,
 			`\treturn ${bound}(graph, options);`,
 			'}',

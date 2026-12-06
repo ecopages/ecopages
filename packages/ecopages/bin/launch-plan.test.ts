@@ -339,6 +339,53 @@ describe('launch-plan', () => {
 			return createLaunchPlan([], { runtime: 'node', nodeEnv: 'production', ...options }, 'app.ts', 'start');
 		}
 
+		it('refuses an entry the manifest names outside the bundle, before it plans a spawn', async () => {
+			const tempDir = setupBundleFixture();
+			try {
+				writeBundle(tempDir, 'dist', { serverEntry: '../../outside.mjs' });
+				fs.writeFileSync(path.join(tempDir, 'outside.mjs'), 'export {};');
+
+				await expect(startPlan()).rejects.toThrow(
+					/dist\/server\/manifest\.json lists outside\.mjs, which is outside dist\./,
+				);
+			} finally {
+				process.chdir(originalCwd);
+				fs.rmSync(tempDir, { recursive: true, force: true });
+			}
+		});
+
+		it('refuses an entry that links out of the bundle, before it plans a spawn', async () => {
+			const tempDir = setupBundleFixture();
+			try {
+				writeBundle(tempDir, 'dist');
+				const entry = path.join(tempDir, 'dist', SERVER_BUNDLE_DIR, SERVER_BUNDLE_FILENAME);
+				fs.rmSync(entry);
+				fs.writeFileSync(path.join(tempDir, 'outside.mjs'), 'export {};');
+				fs.symlinkSync('../../outside.mjs', entry);
+
+				await expect(startPlan()).rejects.toThrow(/server entry dist\/server\/app\.mjs links outside dist\./);
+			} finally {
+				process.chdir(originalCwd);
+				fs.rmSync(tempDir, { recursive: true, force: true });
+			}
+		});
+
+		it('refuses an emitted config that links out of the bundle, before it pins it', async () => {
+			const tempDir = setupBundleFixture();
+			try {
+				writeBundle(tempDir, 'dist', { emittedConfigModule: 'eco.config.mjs' });
+				fs.writeFileSync(path.join(tempDir, 'outside.mjs'), 'export default {};');
+				fs.symlinkSync('../../outside.mjs', path.join(tempDir, 'dist', SERVER_BUNDLE_DIR, 'eco.config.mjs'));
+
+				await expect(startPlan()).rejects.toThrow(
+					/emitted config dist\/server\/eco\.config\.mjs links outside dist\./,
+				);
+			} finally {
+				process.chdir(originalCwd);
+				fs.rmSync(tempDir, { recursive: true, force: true });
+			}
+		});
+
 		it('starts the bundle built into a custom distDir when no dist directory exists', async () => {
 			const tempDir = setupBundleFixture();
 			const realTempDir = path.fromNative(fs.realpathSync(tempDir));

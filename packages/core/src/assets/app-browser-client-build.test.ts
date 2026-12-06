@@ -236,7 +236,7 @@ test('buildAppBrowserClient builds a script two Integrations declare once and re
 	assert.match(required(ledger.lookup(islandA.dependency)).srcUrl ?? '', /^\/assets\/client-[a-f0-9]+-hash\.js$/);
 	assert.equal(required(ledger.lookup(lazyEntry.dependency)).attributes?.['data-eco-lazy-key'], 'lazy-route-a');
 	assert.equal(ledger.hasBrowserBuild, true);
-	assert.ok(ledger.serialize().browserOutputs?.includes('dist/client/assets/shared-chunk.js'));
+	assert.ok(ledger.serialize().browserOutputs?.includes('client/assets/shared-chunk.js'));
 	assertHtmlModuleScriptUrls();
 });
 
@@ -408,7 +408,7 @@ test('identifies the app-wide browser build by all of its output names, independ
 		identity,
 		contentHash(
 			files
-				.map((file) => `dist/client/assets/${file}`)
+				.map((file) => `client/assets/${file}`)
 				.sort()
 				.join('\0'),
 		),

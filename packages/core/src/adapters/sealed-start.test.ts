@@ -31,6 +31,7 @@ const dynamicPages = ['/dynamic', '/dynamic-reordered'];
 /**
  * The fixture app, its source folder written as `src/` and placed at the layout's `srcDir` ({@link inSourceFolder}),
  * with:
+ * - a `package.json` that declares the packages the app imports, as an app does;
  * - `index.tsx`, whose `dependencies()` result the build packages into one Page stylesheet, while `alpha.tsx` and
  *   `beta.tsx` make the build record each of those stylesheets on its own as well;
  * - a Html template and a Page route that are symlinks to files elsewhere in the source folder, a Page reached through a
@@ -42,6 +43,21 @@ const dynamicPages = ['/dynamic', '/dynamic-reordered'];
  *   plans each and records the Page stylesheet it bundles for it, so start replays one link for each.
  */
 const sources: Record<string, string> = {
+	'package.json': JSON.stringify({
+		name: 'sealed-start-app',
+		private: true,
+		type: 'module',
+		dependencies: Object.fromEntries(
+			[
+				'@ecopages/core',
+				'@ecopages/ecopages-jsx',
+				'@ecopages/jsx',
+				'@ecopages/lit',
+				'lit',
+				'prosemirror-gapcursor',
+			].map((name) => [name, '*']),
+		),
+	}),
 	'tsconfig.json': JSON.stringify({
 		compilerOptions: {
 			jsx: 'react-jsx',
@@ -328,6 +344,7 @@ async function fetchSealedStart(
 		await using app = await createAppFromServerGraph(
 			{
 				url: path.toFileUrl(serverDir).href,
+				cwd: '../..',
 				sourceConfig: path.relative(serverDir, path.join(path.dirname(distDir), layout.configFile)),
 			},
 			layout.configFile === 'eco.config.ts' ? {} : { configFile: layout.configFile },
@@ -506,8 +523,7 @@ describe.each<Layout>([
 	/**
 	 * @remarks
 	 * Node names the graph's modules by their real path, so the graph's folder is `release/server` while the CLI names
-	 * `dist/server/eco.config.mjs`. A link to a folder at another depth (`dist -> releases/v1`) is not covered: it did
-	 * not start before the sealed start either, and the artifact owning its layout (#1348) is what makes it start.
+	 * `dist/server/eco.config.mjs`.
 	 */
 	it.runIf(layout.srcDir === 'src')(
 		'starts, through the CLI and directly, from a dist that links to a folder of another name',
@@ -519,6 +535,25 @@ describe.each<Layout>([
 
 			expect(await fetchStarted(appDir, [cliPath, 'start', '--dist-dir', 'dist'], requests)).toEqual(built);
 			expect(await fetchStarted(appDir, ['dist/server/app.mjs'], requests)).toEqual(built);
+		},
+		90_000,
+	);
+
+	it.runIf(layout.srcDir === 'src')(
+		'starts, through the CLI and directly, from the folder above the app',
+		async () => {
+			const release = fileSystem.realpath(path.join(appDir, 'dist'));
+			rmSync(path.join(appDir, 'dist'));
+			renameSync(release, path.join(appDir, 'dist'));
+			const built = readBuildRenders(path.join(appDir, 'dist'));
+			const parent = path.dirname(appDir);
+			const requests = Object.keys(pages);
+
+			expect(await fetchStarted(parent, [cliPath, 'start', '--dist-dir', 'app/dist'], requests)).toEqual(built);
+			expect(
+				await fetchStarted(parent, [cliPath, 'start', '--dist-dir', path.join(appDir, 'dist')], requests),
+			).toEqual(built);
+			expect(await fetchStarted(parent, ['app/dist/server/app.mjs'], requests)).toEqual(built);
 		},
 		90_000,
 	);

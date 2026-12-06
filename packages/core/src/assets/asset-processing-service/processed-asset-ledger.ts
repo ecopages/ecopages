@@ -5,8 +5,8 @@ import { getAssetDependencyKey } from './asset-dependency-keys.ts';
 import type { AssetDefinition, ProcessedAsset } from './assets.types.ts';
 
 /**
- * A processed asset whose output path is relative to the app root, so the record survives a move. Its sources are
- * source keys already.
+ * A processed asset whose output path is relative to the build output directory, so the record survives a move. Its
+ * sources are source keys already.
  */
 export type LedgerProcessedAsset = ProcessedAsset;
 
@@ -31,8 +31,9 @@ export type SerializedProcessedAssetLedger = {
  * `ecopages build` records here every dependency it processes, and each script the app-wide browser build
  * bundled, under the key of every dependency that declared it. It writes the record beside the server bundle;
  * `ecopages start` restores and seals it, so rendering resolves each dependency to its file in `dist/` and never
- * compiles, writes or reads the build machine's source tree. Outputs are relative to the app root, and dependency
- * keys and sources are source keys, which lets the deployed folder sit at any location and depth.
+ * compiles, writes or reads the build machine's source tree. Outputs are relative to the build output directory, the
+ * folder that holds `client/` and `server/`, and dependency keys and sources are source keys, so the outputs resolve
+ * from the bundle a start selects, wherever it lies and whatever links lead to it, never from the app root.
  */
 export class ProcessedAssetLedger {
 	private readonly entries = new Map<string, LedgerProcessedAsset>();
@@ -44,13 +45,12 @@ export class ProcessedAssetLedger {
 	private recordingBuild = false;
 
 	private readonly keys: SourceKeys;
+	private readonly outputDir: string;
 
-	constructor(keys: SourceKeys) {
+	/** @param outputDir - The build output directory, whose `client/` holds every output the ledger records. */
+	constructor(keys: SourceKeys, outputDir: string) {
 		this.keys = keys;
-	}
-
-	private get rootDir(): string {
-		return this.keys.rootDir;
+		this.outputDir = outputDir;
 	}
 
 	/** True once `ecopages start` sealed the restored record: a dependency it does not record is an error. */
@@ -155,7 +155,7 @@ export class ProcessedAssetLedger {
 		this.packaged.clear();
 	}
 
-	/** Returns the recorded asset with paths resolved against the current app root. */
+	/** Returns the recorded asset with paths resolved against the current build output directory. */
 	lookup(dep: AssetDefinition): ProcessedAsset | undefined {
 		const asset = this.entries.get(getAssetDependencyKey(dep, this.keys));
 		return asset ? this.toAbsolute(asset) : undefined;
@@ -181,7 +181,9 @@ export class ProcessedAssetLedger {
 	/** Names `dep` in error messages: its source key, import path or content name. */
 	describe(dep: AssetDefinition): string {
 		if (dep.source === 'file') {
-			return dep.filepath === undefined ? dep.sourceKey : (dep.sourceKey ?? this.relative(dep.filepath));
+			return dep.filepath === undefined
+				? dep.sourceKey
+				: (dep.sourceKey ?? path.relative(this.keys.rootDir, dep.filepath));
 		}
 		if ('importPath' in dep) return dep.importPath;
 		return 'name' in dep && dep.name ? `content ${dep.name}` : 'inline content';
@@ -231,7 +233,7 @@ export class ProcessedAssetLedger {
 	}
 
 	private relative(filepath: string): string {
-		return path.relative(this.rootDir, path.resolve(this.rootDir, filepath));
+		return path.relative(this.outputDir, path.resolve(this.outputDir, filepath));
 	}
 
 	private toPortable(asset: ProcessedAsset): LedgerProcessedAsset {
@@ -239,6 +241,6 @@ export class ProcessedAssetLedger {
 	}
 
 	private toAbsolute(asset: LedgerProcessedAsset): ProcessedAsset {
-		return { ...asset, filepath: asset.filepath ? path.resolve(this.rootDir, asset.filepath) : undefined };
+		return { ...asset, filepath: asset.filepath ? path.resolve(this.outputDir, asset.filepath) : undefined };
 	}
 }

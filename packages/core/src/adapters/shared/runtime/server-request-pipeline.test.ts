@@ -122,6 +122,7 @@ class TestServerRequestPipeline extends ServerRequestPipeline {
 			appConfig ??
 			({
 				rootDir,
+				distDir: 'dist',
 				baseUrl: 'http://localhost:3000',
 				loaders: new Map(),
 				processors: new Map(),

@@ -8,7 +8,8 @@ import type { FileStylesheetAsset, ProcessedAsset } from './assets.types.ts';
 import { ProcessedAssetLedger } from './processed-asset-ledger.ts';
 import { SourceKeys } from '../../utils/source-key.ts';
 
-const ledgerAt = (rootDir: string) => new ProcessedAssetLedger(new SourceKeys(rootDir));
+const ledgerAt = (rootDir: string, outputDir = path.join(rootDir, 'dist')) =>
+	new ProcessedAssetLedger(new SourceKeys(rootDir), outputDir);
 
 const buildRoot = path.resolve('/build/app');
 const deployRoot = path.resolve('/srv/deploy/app');
@@ -34,6 +35,20 @@ describe('ProcessedAssetLedger', () => {
 		deployed.restore(JSON.parse(JSON.stringify(built.serialize())));
 
 		expect(deployed.lookup(createDependency(deployRoot))).toEqual(createAsset(deployRoot));
+	});
+
+	it('resolves a recorded output from the build output directory, not from the app root', () => {
+		const built = ledgerAt(buildRoot);
+		built.record(createDependency(buildRoot), createAsset(buildRoot));
+		const release = path.resolve('/srv/releases/v1');
+
+		const deployed = ledgerAt(path.resolve('/srv/releases'), release);
+		deployed.restore(JSON.parse(JSON.stringify(built.serialize())));
+
+		expect(built.serialize().entries[0]?.asset.filepath).toBe('client/assets/home-abc.css');
+		expect(deployed.lookup(createDependency(path.resolve('/srv/releases')))?.filepath).toBe(
+			path.join(release, 'client/assets/home-abc.css'),
+		);
 	});
 
 	it('finds the output of a script from a linked package after the app moves to another depth', () => {

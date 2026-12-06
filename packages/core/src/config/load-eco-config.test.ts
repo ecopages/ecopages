@@ -108,9 +108,12 @@ describe('resolveEcoConfigPath', () => {
 
 		it('prefers the emitted config of the running server graph, whatever imported it', () => {
 			process.argv[1] = path.join(tempDir, 'server.js');
-			expect(resolveEcoConfigPathFromServerBundle({ cwd: tempDir }, { dir: path.dirname(emittedPath) })).toBe(
-				emittedPath,
-			);
+			expect(
+				resolveEcoConfigPathFromServerBundle(
+					{ cwd: tempDir },
+					{ dir: path.dirname(emittedPath), cwd: tempDir },
+				),
+			).toBe(emittedPath);
 		});
 
 		it('keeps eco.config.ts for a source entry', () => {
@@ -123,7 +126,7 @@ describe('resolveEcoConfigPath', () => {
 			expect(
 				resolveEcoConfigPathFromServerBundle(
 					{ cwd: tempDir, configFile: 'eco.config.ts' },
-					{ dir: path.dirname(emittedPath), sourceConfig: sourcePath },
+					{ dir: path.dirname(emittedPath), cwd: tempDir, sourceConfig: sourcePath },
 				),
 			).toBe(emittedPath);
 		});
@@ -133,7 +136,7 @@ describe('resolveEcoConfigPath', () => {
 			expect(
 				resolveEcoConfigPathFromServerBundle(
 					{ cwd: tempDir, configFile: 'alias.config.ts' },
-					{ dir: path.dirname(emittedPath), sourceConfig: fs.realpathSync(sourcePath) },
+					{ dir: path.dirname(emittedPath), cwd: tempDir, sourceConfig: fs.realpathSync(sourcePath) },
 				),
 			).toBe(emittedPath);
 		});
@@ -143,7 +146,7 @@ describe('resolveEcoConfigPath', () => {
 			expect(
 				resolveEcoConfigPathFromServerBundle(
 					{ cwd: tempDir, configFile: emittedPath },
-					{ dir: path.dirname(emittedPath), sourceConfig: sourcePath },
+					{ dir: path.dirname(emittedPath), cwd: tempDir, sourceConfig: sourcePath },
 				),
 			).toBe(emittedPath);
 		});
@@ -156,7 +159,7 @@ describe('resolveEcoConfigPath', () => {
 			expect(() =>
 				resolveEcoConfigPathFromServerBundle(
 					{ cwd: tempDir, configFile: 'site.config.ts' },
-					{ dir: path.dirname(emittedPath), sourceConfig: sourcePath },
+					{ dir: path.dirname(emittedPath), cwd: tempDir, sourceConfig: sourcePath },
 				),
 			).toThrow(/site\.config\.ts.*eco\.config\.ts.*--config/su);
 		});
@@ -168,7 +171,7 @@ describe('resolveEcoConfigPath', () => {
 			expect(() =>
 				resolveEcoConfigPathFromServerBundle(
 					{ cwd: tempDir, configFile: 'site.config.ts' },
-					{ dir: path.dirname(emittedPath), sourceConfig: sourcePath },
+					{ dir: path.dirname(emittedPath), cwd: tempDir, sourceConfig: sourcePath },
 				),
 			).toThrow(/site\.config\.ts/u);
 		});
@@ -186,7 +189,7 @@ describe('resolveEcoConfigPath', () => {
 			expect(
 				resolveEcoConfigPathFromServerBundle(
 					{ cwd: tempDir },
-					{ dir: path.dirname(emittedPath), sourceConfig: sourcePath },
+					{ dir: path.dirname(emittedPath), cwd: tempDir, sourceConfig: sourcePath },
 				),
 			).toBe(emittedPath);
 		});
@@ -199,7 +202,10 @@ describe('resolveEcoConfigPath', () => {
 			vi.stubEnv(ECOPAGES_CONFIG_FILE_ENV, emittedPath);
 
 			expect(
-				resolveEcoConfigPathFromServerBundle({ cwd: tempDir }, { dir: graphDir, sourceConfig: sourcePath }),
+				resolveEcoConfigPathFromServerBundle(
+					{ cwd: tempDir },
+					{ dir: graphDir, cwd: tempDir, sourceConfig: sourcePath },
+				),
 			).toBe(path.join(graphDir, 'eco.config.mjs'));
 		});
 
@@ -211,7 +217,7 @@ describe('resolveEcoConfigPath', () => {
 				expect(() =>
 					resolveEcoConfigPathFromServerBundle(
 						{ cwd: tempDir, configFile: 'eco.config.ts' },
-						{ dir: path.dirname(emittedPath), sourceConfig: sourcePath },
+						{ dir: path.dirname(emittedPath), cwd: tempDir, sourceConfig: sourcePath },
 					),
 				).toThrow(/dist\/server\/eco\.config\.mjs is missing.*ecopages build/su);
 			} finally {
@@ -228,7 +234,7 @@ describe('resolveEcoConfigPath', () => {
 			expect(() =>
 				resolveEcoConfigPathFromServerBundle(
 					{ cwd: tempDir },
-					{ dir: path.dirname(emittedPath), sourceConfig: sourcePath },
+					{ dir: path.dirname(emittedPath), cwd: tempDir, sourceConfig: sourcePath },
 				),
 			).toThrow(/ECOPAGES_CONFIG_FILE names .*site\.config\.ts.*eco\.config\.ts/su);
 		});
@@ -571,7 +577,7 @@ describe('loadEcoPagesConfigFromServerGraph', () => {
 
 		await expect(
 			loadEcoPagesConfigFromServerGraph(
-				{ url: path.toFileUrl(graphDir).href, sourceConfig: configPath },
+				{ url: path.toFileUrl(graphDir).href, cwd: '../..', sourceConfig: configPath },
 				{ cwd: tempDir, directories: { distDir: 'out', workDir: '.eco' } },
 			),
 		).rejects.toThrow(
@@ -584,7 +590,7 @@ describe('loadEcoPagesConfigFromServerGraph', () => {
 
 		await expect(
 			loadEcoPagesConfigFromServerGraph(
-				{ url: path.toFileUrl(graphDir).href, sourceConfig: configPath },
+				{ url: path.toFileUrl(graphDir).href, cwd: '../..', sourceConfig: configPath },
 				{ cwd: tempDir, directories: { distDir: 'dist', workDir: '.work' } },
 			),
 		).rejects.toThrow(/sets workDir to .*\.work.*Set workDir in eco\.config\.ts/su);
@@ -594,20 +600,75 @@ describe('loadEcoPagesConfigFromServerGraph', () => {
 		const prepared = await prepareBuild();
 
 		const appConfig = await loadEcoPagesConfigFromServerGraph(
-			{ url: path.toFileUrl(graphDir).href, sourceConfig: configPath },
+			{ url: path.toFileUrl(graphDir).href, cwd: '../..', sourceConfig: configPath },
 			{ cwd: tempDir, directories: { distDir: path.join(tempDir, 'dist'), workDir: '.eco' } },
 		);
 
 		expect(appConfig).toBe(prepared);
 	});
 
-	it('applies directories when no build prepared the app, as for a host outside the CLI', async () => {
+	it('applies the work directory when no build prepared the app, as for a host outside the CLI', async () => {
 		const appConfig = await loadEcoPagesConfigFromServerGraph(
-			{ url: path.toFileUrl(graphDir).href, sourceConfig: configPath },
-			{ cwd: tempDir, directories: { distDir: 'out', workDir: '.work' } },
+			{ url: path.toFileUrl(graphDir).href, cwd: '../..', sourceConfig: configPath },
+			{ cwd: tempDir, directories: { distDir: 'dist', workDir: '.work' } },
 		);
 
-		expect(appConfig.absolutePaths.distDir).toBe(path.join(tempDir, 'out/client'));
+		expect(appConfig.absolutePaths.distDir).toBe(path.join(tempDir, 'dist/client'));
 		expect(appConfig.absolutePaths.workDir).toBe(path.join(tempDir, '.work'));
+	});
+
+	it('fails for directories that name another output than the bundle the graph runs from', async () => {
+		await expect(
+			loadEcoPagesConfigFromServerGraph(
+				{ url: path.toFileUrl(graphDir).href, cwd: '../..', sourceConfig: configPath },
+				{ cwd: tempDir, directories: { distDir: 'out', workDir: '.work' } },
+			),
+		).rejects.toThrow(/sets distDir to .*out, but the server graph in .* runs from its own build output .*dist/su);
+	});
+
+	/**
+	 * @remarks
+	 * The graph's folder is `releases/v1/server`, as Node names it through `dist -> releases/v1`, and the process works
+	 * in another folder. The build's working directory resolves from the graph, so the relative `configFile` names the
+	 * source config, the root is `releases`, and the output is the bundle, not `releases/dist`.
+	 */
+	it('lays the app out from the bundle the graph runs from, whatever the working directory and the links to it', async () => {
+		const bundle = path.join(tempDir, 'releases/v1');
+		const releaseGraph = path.join(bundle, 'server');
+		fs.mkdirSync(releaseGraph, { recursive: true });
+		fs.writeFileSync(path.join(releaseGraph, 'eco.config.mjs'), 'export default {};');
+		fs.writeFileSync(
+			path.join(releaseGraph, 'manifest.json'),
+			JSON.stringify({ serverEntry: 'app.mjs', emittedConfigModule: 'eco.config.mjs' }),
+		);
+		const elsewhere = path.join(tempDir, 'elsewhere');
+		fs.mkdirSync(elsewhere);
+
+		const appConfig = await loadEcoPagesConfigFromServerGraph(
+			{ url: path.toFileUrl(releaseGraph).href, cwd: '../..', sourceConfig: '../../src/eco.config.ts' },
+			{ cwd: elsewhere, configFile: 'src/eco.config.ts' },
+		);
+
+		expect(appConfig.rootDir).toBe(path.join(tempDir, 'releases'));
+		expect(appConfig.absolutePaths.distDir).toBe(path.join(bundle, 'client'));
+		expect(appConfig.absolutePaths.config).toBe(path.join(releaseGraph, 'eco.config.mjs'));
+	});
+
+	it('imports no config the deploy manifest names through a link out of the bundle', async () => {
+		const outside = path.join(tempDir, 'outside.mjs');
+		fs.writeFileSync(outside, "throw new Error('imported the config outside the bundle');");
+		fs.rmSync(path.join(graphDir, 'eco.config.mjs'));
+		fs.symlinkSync('../../outside.mjs', path.join(graphDir, 'eco.config.mjs'));
+		fs.writeFileSync(
+			path.join(graphDir, 'manifest.json'),
+			JSON.stringify({ serverEntry: 'app.mjs', emittedConfigModule: 'eco.config.mjs' }),
+		);
+
+		await expect(
+			loadEcoPagesConfigFromServerGraph(
+				{ url: path.toFileUrl(graphDir).href, cwd: '../..', sourceConfig: configPath },
+				{ cwd: tempDir },
+			),
+		).rejects.toThrow(/emitted config .*dist\/server\/eco\.config\.mjs links outside .*dist\./su);
 	});
 });

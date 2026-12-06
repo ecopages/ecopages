@@ -189,9 +189,9 @@ test('prebuildProductionPageBrowserGraphs writes the ledger once every planned r
 
 	const ledger = readLedgerFile(appConfig);
 	assert.deepEqual(ledgerExistedWhenPrepared, [false]);
-	assert.equal(ledger.version, 8);
+	assert.equal(ledger.version, 9);
 	assert.equal('plannedRoutes' in ledger, false);
-	assert.ok(ledger.entries.some((entry) => entry.asset.filepath === 'dist/client/assets/page.css'));
+	assert.ok(ledger.entries.some((entry) => entry.asset.filepath === 'client/assets/page.css'));
 });
 
 test('prebuildProductionPageBrowserGraphs records the browser build when no route could be planned', async () => {
@@ -281,7 +281,7 @@ test('restoreProductionBrowserBuild refuses a ledger in another format, naming b
 	await expect(
 		restoreProductionBrowserBuild(await createAppConfig(appConfig.rootDir), { seal: true }),
 	).rejects.toThrow(
-		'dist/server/processed-assets.json was written by another version of Ecopages (format 7; this version reads format 8). Run `ecopages build` again.',
+		'dist/server/processed-assets.json was written by another version of Ecopages (format 7; this version reads format 9). Run `ecopages build` again.',
 	);
 });
 
@@ -378,7 +378,7 @@ test('restoreProductionBrowserBuild refuses a ledger that keys sources outside t
 
 	await assert.rejects(
 		restoreProductionBrowserBuild(await createAppConfig(appConfig.rootDir), { seal: true }),
-		/\(format 5; this version reads format 8\)\. Run `ecopages build` again\./,
+		/\(format 5; this version reads format 9\)\. Run `ecopages build` again\./,
 	);
 });
 
@@ -499,7 +499,7 @@ test('restoreProductionBrowserBuild rejects a missing shared chunk of the app-wi
 	writeFile(sharedChunk);
 	requireAppRuntime(appConfig).processedAssets.recordBrowserOutputs([sharedChunk]);
 	writeProductionAssetLedger(appConfig, await getPrebuiltHtmlPageModuleScriptUrls(appConfig));
-	assert.deepEqual(readLedgerFile(appConfig).browserOutputs, ['dist/client/assets/shared-chunk.js']);
+	assert.deepEqual(readLedgerFile(appConfig).browserOutputs, ['client/assets/shared-chunk.js']);
 	rmSync(sharedChunk);
 	const runtimeAppConfig = await createAppConfig(appConfig.rootDir);
 

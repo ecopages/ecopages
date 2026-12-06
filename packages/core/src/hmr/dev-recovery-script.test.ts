@@ -164,6 +164,21 @@ describe('the recovery script of a dev document', () => {
 		expect(browser.env.reload).toHaveBeenCalledTimes(1);
 	});
 
+	it('reloads on an answer that carries Retry-After with a status other than 503', async () => {
+		const browser = createBrowser();
+		vi.mocked(browser.env.fetch).mockResolvedValueOnce({
+			ok: true,
+			status: 200,
+			headers: new Headers({ 'Retry-After': '1' }),
+			text: async () => '',
+		});
+
+		browser.reload();
+		await browser.runTimers();
+
+		expect(browser.env.reload).toHaveBeenCalledTimes(1);
+	});
+
 	it('waits for the dev server to answer before a recovery reload too', async () => {
 		const browser = createBrowser();
 		browser.recover();

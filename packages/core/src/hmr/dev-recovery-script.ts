@@ -86,7 +86,7 @@ export type DevRecoveryEnvironment = {
  * {@link DEV_BUILD_VERSION_URL}: a tab that navigates while the server restarts lands on the browser's connection
  * error page, which runs no script and never recovers. A request that fails is retried after
  * {@link DEV_RELOAD_RETRY_MS}, doubling up to {@link DEV_RELOAD_RETRY_MAX_MS}, for as long as the server is away, and
- * so is an answer that carries `Retry-After`, which a dev server that is stopping for a restart sends with its 503. Any
+ * so is a 503 that carries `Retry-After`, which a dev server that is stopping for a restart sends with its 503. Any
  * other answer counts, an error status included, since the CLI supervisor's error page reloads itself once a dev
  * server runs again.
  *
@@ -98,7 +98,7 @@ export const DEV_RECOVERY_SOURCE = `function (env) {
 		function again() { reloadWhenAnswered(retry, Math.min(retry * 2, ${DEV_RELOAD_RETRY_MAX_MS})); }
 		env.setTimeout(function () {
 			env.fetch(${JSON.stringify(DEV_BUILD_VERSION_URL)}, { cache: 'no-store' }).then(function (response) {
-				if (response.headers.has('Retry-After')) again();
+				if (response.status === 503 && response.headers.has('Retry-After')) again();
 				else env.reload();
 			}, again);
 		}, delay);

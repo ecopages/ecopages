@@ -21,6 +21,8 @@ import { deduplicateAssetDependencies } from '../../assets/asset-processing-serv
 import { bindComponentIdentity } from '../../eco/component-identity.ts';
 import { SourceKeys } from '../../utils/source-key.ts';
 import { createPartialAppConfig } from '../../__fixtures__/runtime/source-keys-runtime.ts';
+import type { BuildRuntime } from '../../config/assembly/build-runtime.ts';
+import { assertClassicInlineScript } from './inline-script-check.ts';
 
 describe('DependencyResolverService', () => {
 	const configAt = (rootDir: string) => createPartialAppConfig(rootDir, { srcDir: rootDir });
@@ -1045,6 +1047,33 @@ describe('DependencyResolverService', () => {
 		expect(inlineScripts[1].attributes?.['data-eco-script']).toBe('announcement');
 		expect(inlineScripts[0].content).toContain('theme');
 		expect(inlineScripts[1].content).toContain('banner');
+	});
+
+	it('fails an inline script that imports when the build runtime prepares the route, and parses none without one', async () => {
+		const processDependencies = vi.fn(async () => [] as ProcessedAsset[]);
+		const assetResolver = { processDependencies } as unknown as AssetResolver;
+		const component = (() => '<div></div>') as EcoComponent;
+		component.config = {
+			identity: { id: 'shell', integration: 'react', file: path.resolve('/app/includes/html.tsx') },
+			dependencies: { scripts: [{ content: "import theme from './theme.ts';" }] },
+		};
+		const buildConfig = createPartialAppConfig(
+			path.resolve('/app'),
+			{ srcDir: path.resolve('/app') },
+			{ build: { checkInlineScript: assertClassicInlineScript } as unknown as BuildRuntime },
+		);
+
+		await expect(
+			new DependencyResolverService(buildConfig, assetResolver).processComponentDependencies(
+				[component],
+				'react',
+			),
+		).rejects.toThrow('includes/html.tsx: an inline script declared with `content` uses `import` or `export`');
+		await new DependencyResolverService(appConfig, assetResolver).processComponentDependencies(
+			[component],
+			'react',
+		);
+		expect(processDependencies).toHaveBeenCalledOnce();
 	});
 
 	it('should ignore undefined component entries when collecting nested dependencies', async () => {

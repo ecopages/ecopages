@@ -14,10 +14,10 @@ import type { EcoComponent, HtmlTemplateProps, IntegrationRendererRenderOptions 
 import {
 	getBuiltInHtmlShell,
 	getCompiledHtmlTemplate,
-	loadHtmlPageModule,
 	reviveHtmlPageModule,
 	serializeHtmlPageModule,
 } from './html-page-module.ts';
+import { loadHtmlPageModule } from './html-page-build.ts';
 import { HtmlPageRenderer } from './html-page-renderer.ts';
 import { findHtmlFilesLoading } from './html-page-module-scripts.ts';
 import { restorePrebuiltHtmlPageModuleScriptUrls } from './html-page-module-script-state.ts';

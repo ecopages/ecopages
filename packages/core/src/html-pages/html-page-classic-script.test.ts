@@ -6,9 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import { FileScriptProcessor } from '../assets/asset-processing-service/processors/script/file-script.processor.ts';
 import type { IHmrManager } from '../config/internal-types.ts';
-import { resolveClassicScriptOptions } from './html-page-classic-script.ts';
+import { assertClassicScriptFile } from './html-page-classic-script.ts';
 
-describe('resolveClassicScriptOptions', () => {
+describe('assertClassicScriptFile', () => {
 	let dir: string;
 	const page = '/app/src/pages/index.html';
 	const write = (name: string, source: string) => {
@@ -28,6 +28,7 @@ describe('resolveClassicScriptOptions', () => {
 
 	const compile = async (name: string, source: string) => {
 		const filepath = write(name, source);
+		assertClassicScriptFile(page, `./${name}`, filepath);
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: dir, srcDir: '.' });
 		const hmrManager = { isEnabled: () => true, registerScriptEntrypoint: vi.fn() };
 		const processor = new FileScriptProcessor({
@@ -39,7 +40,7 @@ describe('resolveClassicScriptOptions', () => {
 			source: 'file',
 			filepath,
 			sourceKey: path.relative(dir, filepath),
-			...resolveClassicScriptOptions(page, `./${name}`, filepath),
+			classic: true,
 		});
 		return { code: readFileSync(processed.filepath!, 'utf8'), hmrManager };
 	};
@@ -47,7 +48,7 @@ describe('resolveClassicScriptOptions', () => {
 	it.each(['legacy.js', 'greeting.ts', 'greeting.mts'])('compiles %s on its own as a classic script', (name) => {
 		const filepath = write(name, 'var ready = true;');
 
-		expect(resolveClassicScriptOptions(page, `./${name}`, filepath)).toEqual({ classic: true });
+		expect(() => assertClassicScriptFile(page, `./${name}`, filepath)).not.toThrow();
 	});
 
 	it.each(['development', 'production'])(
@@ -113,7 +114,7 @@ describe('resolveClassicScriptOptions', () => {
 	])('rejects a classic script with %s and asks for type="module"', (_label, name, source, reason) => {
 		const filepath = write(name, source);
 
-		expect(() => resolveClassicScriptOptions(page, `./${name}`, filepath)).toThrow(
+		expect(() => assertClassicScriptFile(page, `./${name}`, filepath)).toThrow(
 			`${page}: "./${name}" ${reason}, which a classic script cannot. Add type="module" to its <script> tag.`,
 		);
 	});
@@ -121,7 +122,7 @@ describe('resolveClassicScriptOptions', () => {
 	it('reports a plain syntax error without suggesting type="module"', () => {
 		const filepath = write('broken.js', 'function broken( {');
 
-		expect(() => resolveClassicScriptOptions(page, './broken.js', filepath)).toThrow(
+		expect(() => assertClassicScriptFile(page, './broken.js', filepath)).toThrow(
 			new RegExp(`^\\[ecopages\\] ${page}: "\\./broken\\.js" has a syntax error: (?!.*type="module")`),
 		);
 	});
@@ -136,7 +137,7 @@ describe('resolveClassicScriptOptions', () => {
 	])('accepts %s', (_label, name, source) => {
 		const filepath = write(name, source);
 
-		expect(resolveClassicScriptOptions(page, `./${name}`, filepath)).toEqual({ classic: true });
+		expect(() => assertClassicScriptFile(page, `./${name}`, filepath)).not.toThrow();
 	});
 
 	it('keeps legal comments when minifying', async () => {
@@ -152,6 +153,6 @@ describe('resolveClassicScriptOptions', () => {
 			"document.addEventListener('click', () => import('https://cdn.example/x.js'));",
 		);
 
-		expect(resolveClassicScriptOptions(page, './lazy.js', filepath)).toEqual({ classic: true });
+		expect(() => assertClassicScriptFile(page, './lazy.js', filepath)).not.toThrow();
 	});
 });

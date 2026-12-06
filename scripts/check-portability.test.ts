@@ -479,6 +479,20 @@ describe('serve closure of the repository', () => {
 		).toEqual([]);
 	});
 
+	test('HTML Pages, serve finalization and the renderers parse, resolve and bundle no source', async () => {
+		const crossings = await findServeClosureCrossings([
+			'packages/core/src/html-pages/html-pages.plugin.ts',
+			'packages/core/src/config/assembly/finalize-serve-config.ts',
+			'packages/core/src/route-renderer/orchestration/integration-renderer.ts',
+			'packages/core/src/route-renderer/page-loading/dependency-resolver.ts',
+		]);
+		expect(
+			crossings.filter((chain) =>
+				/ -> (?:rolldown|oxc-parser|oxc-resolver|magic-string|@jridgewell\/remapping)$/u.test(chain),
+			),
+		).toEqual([]);
+	});
+
 	test('serve finalization reaches neither the build adapter nor the config module scan', async () => {
 		const crossings = await findServeClosureCrossings([
 			'packages/core/src/config/assembly/finalize-serve-config.ts',

@@ -24,6 +24,7 @@ import {
 } from '../../../static-site-generator/production-page-browser-graph-prebuild.ts';
 import { contentHash } from '../../../utils/content-hash.ts';
 import { setupAppRuntimeIntegrations } from '../../../build/app-build-manifest-runtime.ts';
+import { attachBuildRuntime } from '../../../config/assembly/build-runtime.ts';
 
 const tempRoots: string[] = [];
 
@@ -75,7 +76,7 @@ function createHmrAssetManager(enabled = true): IHmrManager {
 
 class TestServerRequestPipeline extends ServerRequestPipeline {
 	public async handleRequest(request: Request): Promise<Response> {
-		this.runtime.hmr = createHmrAssetManager();
+		this.runtime.build!.hmr = createHmrAssetManager();
 		return await this.handleSharedRequest(request, {
 			apiRoutes: compileApiRoutes([]),
 		});
@@ -86,7 +87,7 @@ class TestServerRequestPipeline extends ServerRequestPipeline {
 		apiHandlers: ApiHandler[],
 		hmrManager?: IHmrManager,
 	): Promise<Response> {
-		this.runtime.hmr = hmrManager ?? null;
+		this.runtime.build!.hmr = hmrManager ?? null;
 		return await this.handleSharedRequest(request, {
 			apiRoutes: compileApiRoutes(apiHandlers),
 		});
@@ -129,6 +130,7 @@ class TestServerRequestPipeline extends ServerRequestPipeline {
 				integrations: [],
 			} as unknown as EcoPagesAppConfig);
 		const runtime: AppRuntime = config.appRuntime ?? createAppRuntime(config);
+		attachBuildRuntime(config);
 		super({
 			appConfig: config,
 			runtime,
@@ -639,7 +641,7 @@ describe('ServerRequestPipeline endpoint files', () => {
 					} });
 					export const GET = defineGet({ handler: () => ${respond} });`,
 			});
-			app.appConfig.appRuntime!.hmr = {
+			app.appConfig.appRuntime!.build!.hmr = {
 				isEnabled: () => true,
 				tryHandleDevClientRequest: async () => null,
 				injectDevClientRuntimes: (response: Response) =>
@@ -649,7 +651,7 @@ describe('ServerRequestPipeline endpoint files', () => {
 						isVendorOutput: () => false,
 						isRetiredVendorOutput: (pathname) => pathname === '/assets/vendors/lib.11111111.js',
 					}),
-			} as unknown as NonNullable<typeof app.appConfig.appRuntime>['hmr'];
+			} as unknown as NonNullable<NonNullable<typeof app.appConfig.appRuntime>['build']>['hmr'];
 			return app;
 		};
 
@@ -697,7 +699,7 @@ describe('ServerRequestPipeline endpoint files', () => {
 				export const paths = () => [{ params: { name: 'intro' } }];
 				export const GET = defineGet({ handler: () => new Response(${JSON.stringify(page)}, { headers: { 'Content-Type': 'text/html' } }) });`,
 		});
-		app.appConfig.appRuntime!.hmr = {
+		app.appConfig.appRuntime!.build!.hmr = {
 			isEnabled: () => true,
 			tryHandleDevClientRequest: async () => null,
 			injectDevClientRuntimes: (response: Response) =>
@@ -707,7 +709,7 @@ describe('ServerRequestPipeline endpoint files', () => {
 					isVendorOutput: () => false,
 					isRetiredVendorOutput: () => false,
 				}),
-		} as unknown as NonNullable<typeof app.appConfig.appRuntime>['hmr'];
+		} as unknown as NonNullable<NonNullable<typeof app.appConfig.appRuntime>['build']>['hmr'];
 
 		const get = await app.fetch('/notes/intro.html');
 		const etag = get.headers.get('ETag');

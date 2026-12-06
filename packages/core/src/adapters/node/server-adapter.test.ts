@@ -114,7 +114,7 @@ function makeNodeServerAdapter(
 		appConfig.appRuntime ??
 		({
 			origin: 'http://localhost:3000',
-			hmr: null,
+			build: { hmr: null },
 			moduleLoader: new AppModuleLoader(appConfig),
 		} as unknown as AppRuntime);
 	appConfig.appRuntime ??= runtime;
@@ -135,7 +135,7 @@ async function requestApiAndPageWithBuildScopeCapture(watch: boolean) {
 	fs.mkdirSync(path.join(rootDir, 'src', 'pages'), { recursive: true });
 	const appConfig = await finalizeEcoPagesConfig({ rootDir });
 	const runtime = requireAppRuntime(appConfig);
-	const withRequestScope = vi.spyOn(runtime.buildQueue, 'withRequestScope');
+	const withRequestScope = vi.spyOn(runtime.build!.buildQueue, 'withRequestScope');
 	const handleResponse = vi
 		.spyOn(ServerRouteHandler.prototype, 'handleResponse')
 		.mockImplementation(async () => new Response('page'));

@@ -24,7 +24,7 @@ import { BuildQueue } from '../../../packages/core/src/build/runtime/build-queue
 import type { BuildAdapter } from '../../../packages/core/src/build/build-adapter.ts';
 import { createRecordingFileSystem, installFileSystem, nodeFs } from '../../../packages/file-system/src/index.ts';
 import { SERVER_MODULES_MANIFEST_FILENAME } from '../../../packages/core/src/build/server/server-modules-manifest.ts';
-import { requireAppRuntime } from '../../../packages/core/src/utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../../packages/core/src/utils/app-runtime.ts';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { checkClientAssetReachability } from '../../utils/client-asset-reachability.ts';
 import { clearEvaluations } from './src/lib/evaluation-log.ts';
@@ -388,7 +388,7 @@ describe('production server modules', () => {
 		const app = await createApp({ appConfig });
 		registerStaticViews(app, appDir);
 
-		const runtime = requireAppRuntime(appConfig);
+		const runtime = requireBuildRuntime(appConfig);
 		const throwing = throwingServerBuildAdapter(runtime.buildAdapter);
 		runtime.buildAdapter = throwing;
 		runtime.buildQueue = new BuildQueue(throwing);
@@ -512,8 +512,8 @@ describe('production server modules', () => {
 				const app = await createApp({ appConfig });
 				registerStaticViews(app, deployDir);
 
-				const throwing = throwingServerBuildAdapter(requireAppRuntime(appConfig).buildAdapter);
-				const runtime = requireAppRuntime(appConfig);
+				const throwing = throwingServerBuildAdapter(requireBuildRuntime(appConfig).buildAdapter);
+				const runtime = requireBuildRuntime(appConfig);
 				runtime.buildAdapter = throwing;
 				runtime.buildQueue = new BuildQueue(throwing);
 
@@ -581,14 +581,14 @@ export default eco.page({
 			const app = await createApp({ appConfig });
 			registerStaticViews(app, appDir);
 
-			const throwing = throwingServerBuildAdapter(requireAppRuntime(appConfig).buildAdapter);
-			const runtime = requireAppRuntime(appConfig);
+			const throwing = throwingServerBuildAdapter(requireBuildRuntime(appConfig).buildAdapter);
+			const runtime = requireBuildRuntime(appConfig);
 			runtime.buildAdapter = throwing;
 			runtime.buildQueue = new BuildQueue(throwing);
 
-			await expect(runtime.moduleLoader.importModule(path.join(appDir, sourceKey))).rejects.toThrow(
-				`No compiled server module for ${sourceKey}. Run \`ecopages build\`.`,
-			);
+			await expect(
+				requireAppRuntime(appConfig).moduleLoader.importModule(path.join(appDir, sourceKey)),
+			).rejects.toThrow(`No compiled server module for ${sourceKey}. Run \`ecopages build\`.`);
 
 			const response = await app.fetch(new Request(`${ORIGIN}/kita-dynamic/alpha`));
 			expect(response.status).toBe(500);

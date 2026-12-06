@@ -1,4 +1,4 @@
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { requireBuildRuntime } from '../../utils/app-runtime.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type { EcoBuildPlugin } from '../contracts/build-types.ts';
 import type { BuildEnvironment, BuildOptions, BuildStylesheets } from '../contracts/build-contracts.ts';
@@ -32,7 +32,7 @@ export function resolveAppBuildPlugins(appConfig: EcoPagesAppConfig, environment
 	const projectDir = appConfig.absolutePaths?.projectDir;
 	return [
 		...(projectDir ? [createAliasResolverPlugin(projectDir)] : []),
-		...requireAppRuntime(appConfig).buildManifest[environment],
+		...requireBuildRuntime(appConfig).buildManifest[environment],
 		...getJsxOwnershipPlugins(appConfig),
 	];
 }
@@ -130,7 +130,7 @@ function resolveBuildStylesheets(appConfig: EcoPagesAppConfig): BuildStylesheets
 				if (!keepsLastGoodOutput(appConfig)) throw error;
 				reportAssetFailure(appConfig, 'stylesheet', file, error);
 				return (
-					requireAppRuntime(appConfig).developmentStylesheets?.lastGoodModule(file) ?? {
+					requireBuildRuntime(appConfig).developmentStylesheets?.lastGoodModule(file) ?? {
 						code: emptyStylesheetModule(kinds.isCssModule(file)),
 						dependencies: [],
 					}

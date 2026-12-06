@@ -8,7 +8,7 @@ import {
 import type { AssetProcessingIntegration } from '../../../assets/asset-processing-service/asset-processing-integration.ts';
 import { resolveAssetProcessingIntegration } from '../../../assets/asset-processing-service/asset-processing-integration.ts';
 import { appLogger } from '../../../global/app-logger.ts';
-import { requireAppRuntime } from '../../../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../../utils/app-runtime.ts';
 import { startupTrace } from '../../../diagnostics/startup-trace.ts';
 import {
 	collectPageBrowserGraphDependencyPaths,

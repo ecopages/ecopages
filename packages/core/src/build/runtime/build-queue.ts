@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { requireBuildRuntime } from '../../utils/app-runtime.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type { BuildAdapter, BuildExecutor, BuildOptions, BuildResult, BuildSuccess } from '../build-adapter.ts';
 import { resolveBuildParallelism } from '../build-parallelism.ts';
@@ -118,7 +118,7 @@ export class BuildQueue implements BuildExecutor {
  * @throws When `appConfig` skipped finalization.
  */
 export function requireBuildQueue(appConfig: EcoPagesAppConfig): BuildQueue {
-	return requireAppRuntime(appConfig).buildQueue;
+	return requireBuildRuntime(appConfig).buildQueue;
 }
 
 /**

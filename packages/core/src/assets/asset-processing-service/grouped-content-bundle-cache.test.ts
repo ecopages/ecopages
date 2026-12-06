@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { fileSystem } from '@ecopages/file-system';
 import { BuildInputDependencyIndex } from '../../build/cache/build-input-dependency-index.ts';
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { requireBuildRuntime } from '../../utils/app-runtime.ts';
 import type { AppRuntime } from '../../config/assembly/app-runtime.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { AssetProcessingService } from './asset-processing.service.ts';
 import type { FileScriptAsset } from './assets.types.ts';
 import { createSourceKeysRuntime } from '../../__fixtures__/runtime/source-keys-runtime.ts';
+import type { BuildRuntime } from '../../config/assembly/build-runtime.ts';
 
 const createConfig = (): EcoPagesAppConfig =>
 	({
@@ -15,7 +16,7 @@ const createConfig = (): EcoPagesAppConfig =>
 			distDir: '/test/dist/client',
 		},
 		appRuntime: {
-			buildInputIndex: new BuildInputDependencyIndex(),
+			build: { buildInputIndex: new BuildInputDependencyIndex() } as BuildRuntime,
 			...createSourceKeysRuntime('/test'),
 		} as AppRuntime,
 	}) as unknown as EcoPagesAppConfig;
@@ -111,7 +112,7 @@ test('AssetProcessingService invalidates a grouped cache when a bundled input ch
 	];
 
 	await service.processDependencies(dependencies, undefined);
-	requireAppRuntime(appConfig).buildInputIndex.recordChanges(['/test/src/shared-store.ts']);
+	requireBuildRuntime(appConfig).buildInputIndex.recordChanges(['/test/src/shared-store.ts']);
 	const results = await service.processDependencies(dependencies, undefined);
 
 	expect(processGroupedMock).toHaveBeenCalledTimes(2);

@@ -6,7 +6,7 @@ import { findIntegrationForFile } from '../../plugins/find-integration-for-file.
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
 import { isProductionRuntime } from '../../utils/runtime.ts';
-import { importEmittedServerModule } from '../cache/pages-unified-graph-build.ts';
+import { importEmittedServerModule } from './emitted-server-module.ts';
 import {
 	loadProductionServerModules,
 	missingProductionServerModuleError,

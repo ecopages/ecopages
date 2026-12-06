@@ -28,7 +28,7 @@ import {
 } from '../utils/additional-watch-paths.ts';
 import { resolveWorkspacePackageWatchRoots, isWorkspacePackageFile } from './workspace-package-watch-roots.ts';
 import { seedProcessorWatchPaths } from '../build/cache/build-input-dependency-index.ts';
-import { requireAppRuntime } from '../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../utils/app-runtime.ts';
 import { copyRuntimePublicFile } from '../adapters/shared/runtime/copy-runtime-public-dir.ts';
 
 /**
@@ -547,7 +547,7 @@ export class ProjectWatcher {
 		const handled = [...changes.created, ...changes.changed, ...changes.deleted];
 		if (!handled.some((filePath) => isProcessorInput(filePath, paths))) return [];
 		const runtime = requireAppRuntime(this.appConfig);
-		const plugins = runtime.buildManifest.processorPlugins.get(processorName);
+		const plugins = requireBuildRuntime(this.appConfig).buildManifest.processorPlugins.get(processorName);
 		if (!plugins) return [];
 		runtime.devServerGraph?.markPluginModulesStale(plugins);
 		this.hmrManager.markPluginModulesStale(plugins);
@@ -637,7 +637,7 @@ export class ProjectWatcher {
 			return this.waitForWatcherReady();
 		}
 
-		const buildInputIndex = requireAppRuntime(this.appConfig).buildInputIndex;
+		const buildInputIndex = requireBuildRuntime(this.appConfig).buildInputIndex;
 		seedProcessorWatchPaths(this.appConfig, buildInputIndex);
 		const recordedWatchPaths = buildInputIndex.recordedWatchPaths();
 		this.workspacePackageRoots = resolveWorkspacePackageWatchRoots(this.appConfig.rootDir);

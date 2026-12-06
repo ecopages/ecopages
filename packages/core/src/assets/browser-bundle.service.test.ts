@@ -117,9 +117,12 @@ describe('BrowserBundleService', () => {
 function setAppBuildAdapterForTest(appConfig: any, adapter: any): void {
 	appConfig.appRuntime = {
 		...(appConfig.appRuntime ?? {}),
-		buildAdapter: adapter,
-		buildQueue: new BuildQueue(adapter),
-		buildManifest: appConfig.appRuntime?.buildManifest ?? createAppBuildManifest([]),
+		build: {
+			...(appConfig.appRuntime?.build ?? {}),
+			buildAdapter: adapter,
+			buildQueue: new BuildQueue(adapter),
+			buildManifest: appConfig.appRuntime?.build?.buildManifest ?? createAppBuildManifest([]),
+		},
 	};
 }
 

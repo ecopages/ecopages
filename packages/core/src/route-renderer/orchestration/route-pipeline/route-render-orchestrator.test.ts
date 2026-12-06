@@ -7,10 +7,11 @@ import { buildRouteHtmlFinalization } from './route-html-finalization.service.ts
 import { RouteRenderOrchestrator } from './route-render-orchestrator.ts';
 import { createFlowRenderer, createRouteOptions } from './route-render-orchestrator.test-fixtures.ts';
 import { BuildInputDependencyIndex } from '../../../build/cache/build-input-dependency-index.ts';
-import { requireAppRuntime } from '../../../utils/app-runtime.ts';
+import { requireBuildRuntime } from '../../../utils/app-runtime.ts';
 import type { AppRuntime } from '../../../config/assembly/app-runtime.ts';
 import { SessionPageBrowserGraphCache } from '../page-browser-graph/page-browser-graph-session.ts';
 import { createSourceKeysRuntime } from '../../../__fixtures__/runtime/source-keys-runtime.ts';
+import type { BuildRuntime } from '../../../config/assembly/build-runtime.ts';
 
 function createHtmlStream(html: string): BodyInit {
 	const encoder = new TextEncoder();
@@ -29,7 +30,7 @@ describe('RouteRenderOrchestrator', () => {
 		defaultMetadata: { title: 'Default title', description: 'Default description' },
 		integrations: [],
 		appRuntime: {
-			buildInputIndex: new BuildInputDependencyIndex(),
+			build: { buildInputIndex: new BuildInputDependencyIndex() } as BuildRuntime,
 			pageBrowserGraphSession: new SessionPageBrowserGraphCache(),
 		} as AppRuntime,
 	} as unknown as EcoPagesAppConfig;
@@ -152,10 +153,10 @@ describe('RouteRenderOrchestrator', () => {
 			...appConfig,
 			absolutePaths: { htmlTemplatePath: path.resolve('/app/includes/html.tsx') },
 			appRuntime: {
-				buildInputIndex: new BuildInputDependencyIndex(),
+				build: { buildInputIndex: new BuildInputDependencyIndex() } as BuildRuntime,
 			} as AppRuntime,
 		} as unknown as EcoPagesAppConfig;
-		requireAppRuntime(shellConfig).buildInputIndex.register(
+		requireBuildRuntime(shellConfig).buildInputIndex.register(
 			{ consumer: 'server-route-module', key: path.resolve('/app/includes/html.tsx') },
 			[path.resolve('/app/includes/html.tsx'), path.resolve('/app/includes/seo.tsx')],
 		);

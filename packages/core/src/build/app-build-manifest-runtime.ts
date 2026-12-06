@@ -79,7 +79,7 @@ export async function setupAppRuntimePlugins(options: {
 			}
 		}
 
-		seedProcessorWatchPaths(options.appConfig, runtime.buildInputIndex);
+		if (runtime.build) seedProcessorWatchPaths(options.appConfig, runtime.build.buildInputIndex);
 		runtime.runtimeAssetsPrepared = true;
 	} finally {
 		appLogger.debugTimeEnd('setupAppRuntimePlugins');
@@ -129,7 +129,7 @@ export async function ensureIntegrationRuntimeReady(options: {
 	const activation = (async () => {
 		await installConfiguredServerDom(options.appConfig.integrations);
 		await integration.setup({ appConfig: options.appConfig, runtime });
-		runtime.hmr?.invalidateCompiledModules();
+		runtime.build?.hmr?.invalidateCompiledModules();
 		if (runtime.globalScriptResolution === 'activation' || browserBuildResolved.has(runtime)) {
 			await integration.refreshResolvedIntegrationDependencies();
 		}

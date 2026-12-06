@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '../../../packages/core/src/config/assembly/finalize-config.ts';
 import type { EcoPagesAppConfig } from '../../../packages/core/src/config/internal-types.ts';
 import { createBrowserBuildRequest } from '../../../packages/core/src/build/runtime/build-request-policy.ts';
-import { requireAppRuntime } from '../../../packages/core/src/utils/app-runtime.ts';
+import { requireBuildRuntime } from '../../../packages/core/src/utils/app-runtime.ts';
 import { startHmrManager } from '../../../packages/core/src/adapters/shared/hmr/hmr-manager.test-helpers.ts';
 import type { ClientBridgeEvent } from '../../../packages/core/src/types/contracts.ts';
 import { assertBuildFailed } from '../../../packages/core/src/__fixtures__/build/build-result.ts';
@@ -47,7 +47,7 @@ describe('a stylesheet imported as text, through the PostCSS Processor', () => {
 		vi.stubEnv('NODE_ENV', 'production');
 		const { config, script } = await createPostcssApp(BROKEN_CSS);
 
-		const result = await requireAppRuntime(config).buildAdapter.build(
+		const result = await requireBuildRuntime(config).buildAdapter.build(
 			createBrowserBuildRequest(config, {
 				entrypoints: [script],
 				outdir: path.join(config.rootDir, 'out'),

@@ -6,9 +6,10 @@ import type { AssetDefinition, FileScriptAsset, ProcessedAsset } from './assets.
 import { PageCacheService } from '../../page-cache/page-cache-service.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { BuildInputDependencyIndex } from '../../build/cache/build-input-dependency-index.ts';
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
 import type { AppRuntime } from '../../config/assembly/app-runtime.ts';
 import { createSourceKeysRuntime } from '../../__fixtures__/runtime/source-keys-runtime.ts';
+import type { BuildRuntime } from '../../config/assembly/build-runtime.ts';
 
 function createTestConfig(overrides: Record<string, unknown> = {}): EcoPagesAppConfig {
 	return {
@@ -17,7 +18,7 @@ function createTestConfig(overrides: Record<string, unknown> = {}): EcoPagesAppC
 			distDir: '/test/dist/client',
 		},
 		appRuntime: {
-			buildInputIndex: new BuildInputDependencyIndex(),
+			build: { buildInputIndex: new BuildInputDependencyIndex() } as BuildRuntime,
 			...createSourceKeysRuntime('/test'),
 		} as AppRuntime,
 		...overrides,
@@ -55,7 +56,7 @@ beforeEach(() => {
 	fileSystem.realpath = vi.fn((filePath: string) => filePath);
 	fileSystem.hash = vi.fn(() => 'test-hash');
 	Config.appRuntime = {
-		buildInputIndex: new BuildInputDependencyIndex(),
+		build: { buildInputIndex: new BuildInputDependencyIndex() } as BuildRuntime,
 		...createSourceKeysRuntime('/test'),
 	} as AppRuntime;
 });
@@ -377,7 +378,7 @@ test('AssetProcessingService - invalidates a cached node module when its source 
 
 	const [first] = await service.processDependencies([dependency], undefined);
 	moduleContent = 'module version two';
-	requireAppRuntime(appConfig).buildInputIndex.recordChanges([modulePath]);
+	requireBuildRuntime(appConfig).buildInputIndex.recordChanges([modulePath]);
 	const [second] = await service.processDependencies([dependency], undefined);
 
 	expect(readFileAsBuffer).toHaveBeenCalledTimes(2);
@@ -421,7 +422,7 @@ test('AssetProcessingService - rebuilds a cached bundle when one of its bundled 
 	const dependency: AssetDefinition = { kind: 'script' as const, source: 'file', filepath: '/test/src/entry.ts' };
 
 	await service.processDependencies([dependency], undefined);
-	requireAppRuntime(appConfig).buildInputIndex.recordChanges(['/test/src/helper.ts']);
+	requireBuildRuntime(appConfig).buildInputIndex.recordChanges(['/test/src/helper.ts']);
 	await service.processDependencies([dependency], undefined);
 
 	expect(processMock).toHaveBeenCalledTimes(2);
@@ -442,7 +443,7 @@ test('AssetProcessingService - keeps a cached bundle without re-reading its inpu
 	const dependency: AssetDefinition = { kind: 'script' as const, source: 'file', filepath: '/test/src/entry.ts' };
 
 	await service.processDependencies([dependency], undefined);
-	requireAppRuntime(appConfig).buildInputIndex.recordChanges(['/test/src/other.ts']);
+	requireBuildRuntime(appConfig).buildInputIndex.recordChanges(['/test/src/other.ts']);
 	await service.processDependencies([dependency], undefined);
 
 	expect(processMock).toHaveBeenCalledTimes(1);
@@ -862,7 +863,7 @@ test('AssetProcessingService - a change to a produced file evicts its cached ass
 	await service.processDependencies([dependency], undefined);
 	expect(processMock).toHaveBeenCalledTimes(1);
 
-	requireAppRuntime(appConfig).buildInputIndex.recordChanges(['/test/dist/client/assets/invalidate.js']);
+	requireBuildRuntime(appConfig).buildInputIndex.recordChanges(['/test/dist/client/assets/invalidate.js']);
 
 	await service.processDependencies([dependency], undefined);
 	expect(processMock).toHaveBeenCalledTimes(2);
@@ -1025,7 +1026,7 @@ test('AssetProcessingService - starts a new processor run for a request made aft
 
 	const stale = service.processDependencies([dependency], undefined);
 	await vi.waitFor(() => expect(processMock).toHaveBeenCalledTimes(1));
-	requireAppRuntime(appConfig).buildInputIndex.recordChanges(['/test/src/fresh.ts']);
+	requireBuildRuntime(appConfig).buildInputIndex.recordChanges(['/test/src/fresh.ts']);
 	const fresh = service.processDependencies([dependency], undefined);
 	finishFirst();
 	await Promise.all([stale, fresh]);
@@ -1053,7 +1054,7 @@ test('AssetProcessingService - gzips a production asset once, not on every reque
 	await service.processDependencies([dependency], undefined);
 	expect(fileSystem.gzipFile).toHaveBeenCalledTimes(1);
 
-	requireAppRuntime(appConfig).buildInputIndex.recordChanges(['/test/src/gzip-once.ts']);
+	requireBuildRuntime(appConfig).buildInputIndex.recordChanges(['/test/src/gzip-once.ts']);
 	await service.processDependencies([dependency], undefined);
 	expect(fileSystem.gzipFile).toHaveBeenCalledTimes(2);
 });
@@ -1178,7 +1179,7 @@ test('AssetProcessingService - processDependencies - reads a backslash Windows s
 				rootDir: 'D:/app',
 				absolutePaths: { ...Config.absolutePaths, distDir: 'D:/app/dist/client', srcDir: 'D:/app/src' },
 				appRuntime: {
-					buildInputIndex: new BuildInputDependencyIndex(),
+					build: { buildInputIndex: new BuildInputDependencyIndex() } as BuildRuntime,
 					...createWindowsSourceKeysRuntime('D:/app'),
 				} as AppRuntime,
 			}),

@@ -325,8 +325,8 @@ describe('ProjectWatcher - Integration Tests', () => {
 				(await manager.tryHandleDevClientRequest(new Request(`http://localhost${url}`)))!;
 			await read(outputUrl);
 			const runtime = requireAppRuntime(config);
-			runtime.buildManifest = {
-				...runtime.buildManifest,
+			runtime.build!.buildManifest = {
+				...runtime.build!.buildManifest,
 				processorPlugins: new Map([['posts', ['posts-plugin']]]),
 			};
 			config.processors.set('posts', {

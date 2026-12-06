@@ -41,8 +41,8 @@ function installThrowingBuildAdapter(appConfig: EcoPagesAppConfig): void {
 		},
 	};
 	const runtime = requireAppRuntime(appConfig);
-	runtime.buildAdapter = throwing;
-	runtime.buildQueue = new BuildQueue(throwing);
+	runtime.build!.buildAdapter = throwing;
+	runtime.build!.buildQueue = new BuildQueue(throwing);
 }
 
 describe('ecopages start from a complete production build', () => {

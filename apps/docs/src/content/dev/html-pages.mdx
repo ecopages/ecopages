@@ -26,6 +26,7 @@ HTML Pages are an ordinary Integration that core registers itself. `finalizeEcoP
 | `html-page-renderer.ts` | `StringMarkupRenderer` subclass: emits assets in place, uses the shared shell render, reconciles the head |
 | `html-page-document.ts` | Reconciles Page head tags and `<html>`/`<body>` attributes onto the finished document |
 | `html-page-module-scripts.ts` | Builds every HTML module script together and scans them for stylesheet imports |
+| `html-page-module-script-state.ts` | Holds the module-script URLs by source key, which a build records and `ecopages start` restores, so serving reads no HTML file and no script |
 | `html-page-classic-script.ts` | Validates a classic `<script src>` |
 
 Parsing uses `html/html-source-parser.ts`, a positional parser that exposes source offsets for splicing and shares its lexical rules with `HtmlRewriter` through `html/html-tokenizer.ts`.

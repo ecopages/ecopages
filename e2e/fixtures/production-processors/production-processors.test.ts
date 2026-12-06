@@ -10,7 +10,7 @@ import type { EcoPagesAppConfig } from '../../../packages/core/src/config/intern
 import { BuildQueue } from '../../../packages/core/src/build/runtime/build-queue.ts';
 import type { BuildAdapter } from '../../../packages/core/src/build/build-adapter.ts';
 import { SERVER_MODULES_MANIFEST_FILENAME } from '../../../packages/core/src/build/server/server-modules-manifest.ts';
-import { requireAppRuntime } from '../../../packages/core/src/utils/app-runtime.ts';
+import { requireBuildRuntime } from '../../../packages/core/src/utils/app-runtime.ts';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 
 const ORIGIN = 'http://localhost:3000';
@@ -135,7 +135,7 @@ describe('production processors', () => {
 			}
 
 			const app = await createProductionStartApp(appConfig, appDir);
-			const runtime = requireAppRuntime(appConfig);
+			const runtime = requireBuildRuntime(appConfig);
 			const throwing = throwingServerBuildAdapter(runtime.buildAdapter);
 			runtime.buildAdapter = throwing;
 			runtime.buildQueue = new BuildQueue(throwing);

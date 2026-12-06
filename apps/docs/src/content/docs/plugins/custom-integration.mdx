@@ -69,7 +69,7 @@ The base contract keeps configuration reads separate from runtime work:
 - `plugins(app)` returns build plugins and is read once during config finalization. Keep it free of I/O and state changes.
 - `setup(ctx)` receives `{ appConfig, runtime }` after finalization. Call `super.setup(ctx)` before resolving Integration-specific runtime state.
 - `createRenderer(base)` receives the core renderer options and processed Integration dependencies. Override it to add framework-specific renderer options.
-- `hmr(ctx)` registers Integration-owned development behavior against `ctx.runtime.hmr`.
+- `hmr(ctx)` registers Integration-owned development behavior against `ctx.runtime.build?.hmr`, which is set only while `ecopages dev` runs.
 - `staticExport(ctx)` may start export-wide work and return an async release function.
 - `teardown()` releases runtime resources when the app stops, restarts, or finishes a static export.
 
@@ -297,7 +297,7 @@ class CustomIntegration extends IntegrationPlugin {
 
 	override hmr(context: IntegrationRuntimeContext): void {
 		super.hmr(context);
-		const manager = context.runtime.hmr;
+		const manager = context.runtime.build?.hmr;
 		if (!manager) return;
 		manager.registerStrategy(new CustomHmrStrategy(manager.getDefaultContext()));
 	}
@@ -427,7 +427,7 @@ export class CustomIntegration extends IntegrationPlugin {
 
 	override hmr(context: IntegrationRuntimeContext): void {
 		super.hmr(context);
-		const manager = context.runtime.hmr;
+		const manager = context.runtime.build?.hmr;
 		if (!manager) return;
 		manager.registerStrategy(new CustomHmrStrategy(manager.getDefaultContext()));
 	}

@@ -3,7 +3,7 @@ import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '@ecopages/core/create-app';
-import { requireAppRuntime } from '@ecopages/core/integration';
+import { requireAppRuntime, requireBuildRuntime } from '@ecopages/core/integration';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import type { StaticExportContext } from '@ecopages/core/integration';
 import {
@@ -232,16 +232,16 @@ describe('LitPlugin watch restart script-change invalidation', () => {
 		try {
 			await app.start();
 			expect(ensureWorker).not.toHaveBeenCalled();
-			const firstHmr = requireAppRuntime(appConfig).hmr;
+			const firstHmr = requireBuildRuntime(appConfig).hmr;
 			expect(firstHmr).not.toBeNull();
 			await firstHmr!.registerScriptEntrypoint(scriptPath);
 
 			await app.stop();
-			expect(requireAppRuntime(appConfig).hmr).toBeNull();
+			expect(requireBuildRuntime(appConfig).hmr).toBeNull();
 
 			await app.start();
 			expect(ensureWorker).not.toHaveBeenCalled();
-			const secondHmr = requireAppRuntime(appConfig).hmr;
+			const secondHmr = requireBuildRuntime(appConfig).hmr;
 			expect(secondHmr).not.toBeNull();
 			expect(secondHmr).not.toBe(firstHmr);
 			await secondHmr!.registerScriptEntrypoint(scriptPath);

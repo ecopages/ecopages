@@ -344,14 +344,14 @@ export abstract class IntegrationPlugin<C = EcoPagesElement> {
 		this.runtime = context.runtime;
 		this.rendererInstance = undefined;
 		this.assetProcessingService = AssetProcessingService.createWithDefaultProcessors(context.appConfig);
-		if (context.runtime.hmr) {
-			this.assetProcessingService.setHmrManager(context.runtime.hmr);
+		if (context.runtime.build?.hmr) {
+			this.assetProcessingService.setHmrManager(context.runtime.build.hmr);
 		}
 	}
 
 	/** Registers Integration-owned development behavior against the app runtime. */
 	hmr(context: IntegrationRuntimeContext): void {
-		const manager = context.runtime.hmr;
+		const manager = context.runtime.build?.hmr;
 		if (!manager) return;
 		this.assetProcessingService?.setHmrManager(manager);
 		this.rendererInstance?.setHmrManager(manager);

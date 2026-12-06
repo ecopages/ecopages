@@ -21,6 +21,7 @@ import {
 	TestIntegrationRenderer,
 	testAssetService,
 } from '../route-renderer/orchestration/integration-renderer.test-fixtures.ts';
+import { attachBuildRuntime } from '../config/assembly/build-runtime.ts';
 
 const shouldBuildPagesUnifiedGraphMock = vi.hoisted(() => vi.fn(() => false));
 
@@ -64,6 +65,7 @@ const createMockConfig = (): EcoPagesAppConfig => {
 		processors: new Map(),
 	} as unknown as EcoPagesAppConfig;
 	createAppRuntime(config, { globalScriptResolution: 'browser-build' });
+	attachBuildRuntime(config);
 	return config;
 };
 

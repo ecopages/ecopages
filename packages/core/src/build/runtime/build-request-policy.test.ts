@@ -29,7 +29,7 @@ function createAppConfig(): EcoPagesAppConfig {
 		rootDir: '/app',
 		loaders: new Map(),
 		appRuntime: {
-			buildManifest,
+			build: { buildManifest },
 		},
 		absolutePaths: {
 			projectDir: '/app',
@@ -227,7 +227,7 @@ function createOrderedAppConfig(): EcoPagesAppConfig {
 		rootDir: '/app',
 		loaders: new Map(),
 		appRuntime: {
-			buildManifest,
+			build: { buildManifest },
 		},
 		absolutePaths: { projectDir: '/app' },
 		integrations: [{ name: 'react', extensions: ['.tsx'], jsxImportSource: 'react' }],

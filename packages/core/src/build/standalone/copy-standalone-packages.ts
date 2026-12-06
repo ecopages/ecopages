@@ -79,13 +79,22 @@ export async function copyStandalonePackages(
 	return { packages, keys };
 }
 
-/** The files of a package folder, relative to it, but for nested `node_modules` and a workspace package's tests. */
+/**
+ * The files of a package folder, relative to it, but for nested `node_modules` and a workspace package's tests.
+ *
+ * @remarks
+ * A package outside every `node_modules` folder (a workspace package, a `link:` or `file:` dependency, an `npm link`)
+ * is a source folder, not a published package, so its dotfiles and dot-folders stay behind: `.env*` and `.git` would
+ * otherwise put secrets and history into `dist/`. An installed package is copied as it was published.
+ */
 function listPackageFiles(dir: string, workspace: boolean): string[] {
 	const files: string[] = [];
+	const sourceFolder = !dir.split('/').includes('node_modules');
 	const walk = (relativeDir: string) => {
 		for (const entry of fileSystem.readdir(path.join(dir, relativeDir))) {
 			const relative = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
 			if (entry.name === 'node_modules' || (workspace && isWorkspaceOnly(relative, entry.name))) continue;
+			if (sourceFolder && entry.name.startsWith('.')) continue;
 			if (fileSystem.isDirectory(path.join(dir, relative))) walk(relative);
 			else files.push(relative);
 		}

@@ -280,6 +280,35 @@ describe('copyStandalonePackages', () => {
 		expect(copied.packages.map((pkg) => pkg.path)).toEqual(['shared', 'user', 'user/node_modules/shared']);
 	});
 
+	it('leaves the dotfiles of a package linked from outside node_modules behind, and copies an installed one whole', async () => {
+		const linked = write(tempDir(), {
+			'package.json': { name: '@acme/db', version: '1.0.0' },
+			'index.js': 'export {};',
+			'.env': 'DATABASE_URL=postgres://secret',
+			'.env.local': 'TOKEN=secret',
+			'.git/config': '[core]',
+			'.npmrc': '//registry.npmjs.org/:_authToken=secret',
+		});
+		const installed = write(tempDir(), {
+			'node_modules/data/package.json': { name: 'data', version: '1.0.0' },
+			'node_modules/data/.data/table.json': '{}',
+		});
+		const serverDir = tempDir();
+
+		await copyStandalonePackages(
+			[
+				placement(linked, '@acme/db', '1.0.0', '@acme/db'),
+				placement(path.join(installed, 'node_modules/data'), 'data', '1.0.0', 'data'),
+			],
+			serverDir,
+			{ pinnedConditions: [] },
+		);
+
+		const nodeModules = path.join(serverDir, 'node_modules');
+		expect(readdirSync(path.join(nodeModules, '@acme/db')).sort()).toEqual(['index.js', 'package.json']);
+		expect(readFileSync(path.join(nodeModules, 'data/.data/table.json'), 'utf8')).toBe('{}');
+	});
+
 	it('compiles a workspace package to JavaScript that Node loads, renaming its specifiers and export map', async () => {
 		const workspace = write(tempDir(), {
 			'package.json': {

@@ -387,11 +387,14 @@ function placement(dir: string, name: string, version: string, at: string, works
 	return { name, version, dir, workspace, path: at };
 }
 
+/** Every entry below `dir`, relative to it with `/` separators on every platform. */
+function entries(dir: string): string[] {
+	return readdirSync(dir, { recursive: true, encoding: 'utf8' }).map((entry) => entry.replaceAll('\\', '/'));
+}
+
 /** Every link below `dir`, relative to it. */
 function links(dir: string): string[] {
-	return readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((entry) =>
-		lstatSync(path.join(dir, entry)).isSymbolicLink(),
-	);
+	return entries(dir).filter((entry) => lstatSync(path.join(dir, entry)).isSymbolicLink());
 }
 
 describe('copyStandalonePackages', () => {
@@ -478,7 +481,7 @@ describe('copyStandalonePackages', () => {
 		});
 
 		const copy = path.join(serverDir, 'node_modules/linked');
-		expect(readdirSync(copy, { recursive: true, encoding: 'utf8' }).sort()).toEqual([
+		expect(entries(copy).sort()).toEqual([
 			'alias.js',
 			'index.js',
 			'lib',

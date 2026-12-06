@@ -8,9 +8,9 @@ import {
 	collectViewIntegrations,
 	findViewOwner,
 	isExemptFromViewReference,
-	isViewModule,
 	viewReferenceModuleSource,
 } from '../server/view-reference.ts';
+import { isViewModule } from '../server/view-module.ts';
 import { isScriptModule } from '../../plugins/eco-factory-calls.ts';
 import { WORKER_CONSTRUCTOR_PATTERN, findWorkerUrls, isUnbundledWorkerUrl } from '../worker-urls.ts';
 import { fromRolldownModuleId } from './rolldown-module-id.ts';

@@ -3,6 +3,15 @@ import type { APIRequestContext, ConsoleMessage, Page } from 'playwright-core';
 import { type DevCoreClient, findDevCoreClientUrl } from '../../../e2e/utils/test-helpers.ts';
 export { assertNoForbiddenHmrDiagnostics, trackRuntimeErrors } from '../../../e2e/utils/runtime-error-tracker.ts';
 
+/** Routes `app.ts` registers, which render imported views, so `routes.json` does not list them. */
+export const kitchenSinkExplicitRoutes = [
+	'/explicit/team',
+	'/explicit/react-island',
+	'/explicit/package-react-view',
+	'/explicit/installed-react-view',
+	'/latest',
+];
+
 const NAVIGATION_TIMEOUT = 45_000;
 const HMR_CLIENT_CONNECT_TIMEOUT_MS = 60_000;
 /** Post-mutation assert window for isolated kitchen-sink HMR cells on slower hosts. */

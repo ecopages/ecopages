@@ -74,7 +74,7 @@ describe('JsHmrStrategy integration', () => {
 
 		expect(manager.getWatchedFiles().has(path.resolve(entrypointPath))).toBe(true);
 		expect(manager.getRegisteredEntrypoints().get(path.resolve(entrypointPath))?.outputUrl).toBe(
-			`${DEV_TRANSFORM_URL_PREFIX}/components/script-hmr/widget.script.js`,
+			`${DEV_TRANSFORM_URL_PREFIX}/components/script-hmr/widget.script.tsx`,
 		);
 
 		expect(await readDevTransformModule(manager, entrypointPath)).toContain('BASELINE');
@@ -114,8 +114,8 @@ describe('JsHmrStrategy integration', () => {
 		expect(broadcasts).toEqual([
 			{
 				type: 'update',
-				path: `${DEV_TRANSFORM_URL_PREFIX}/components/widget.script.js`,
-				moduleUrl: expect.stringMatching(/^\/assets\/__eco_dev__\/components\/widget\.script\.js\?v=\d+$/u),
+				path: `${DEV_TRANSFORM_URL_PREFIX}/components/widget.script.ts`,
+				moduleUrl: expect.stringMatching(/^\/assets\/__eco_dev__\/components\/widget\.script\.ts\?v=\d+$/u),
 				timestamp: expect.any(Number),
 				batch: expect.any(Number),
 			},
@@ -152,7 +152,7 @@ describe('JsHmrStrategy integration', () => {
 		expect(events).toEqual([
 			expect.objectContaining({
 				type: 'update',
-				path: `${DEV_TRANSFORM_URL_PREFIX}/widget.script.js`,
+				path: `${DEV_TRANSFORM_URL_PREFIX}/widget.script.ts`,
 			}),
 		]);
 		expect(await readDevTransformModule(manager, script)).not.toBe(before);
@@ -203,7 +203,7 @@ describe('JsHmrStrategy integration', () => {
 		await manager.registerScriptEntrypoint(entrypointPath);
 
 		expect(manager.getRegisteredEntrypoints().get(path.resolve(entrypointPath))?.outputUrl).toBe(
-			`${DEV_TRANSFORM_URL_PREFIX}/layouts/base-layout/base-layout.script.js`,
+			`${DEV_TRANSFORM_URL_PREFIX}/layouts/base-layout/base-layout.script.ts`,
 		);
 
 		expect(await readDevTransformModule(manager, entrypointPath)).toContain('BASELINE');

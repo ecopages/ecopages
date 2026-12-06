@@ -74,4 +74,24 @@ test.describe('HMR E2E', () => {
 			await rm(routeFile, { force: true });
 		}
 	});
+
+	test('links a named import of a .cjs module, and serves two modules that differ only in their extension', async ({
+		page,
+	}) => {
+		const errors: string[] = [];
+		page.on('pageerror', (error) => errors.push(error.message));
+		const modules: string[] = [];
+		page.on('response', (response) => {
+			if (/\/lib\/dev-module-urls\/twin\.tsx?\?/u.test(response.url())) modules.push(response.url());
+		});
+
+		await page.goto('/dev-module-urls', { waitUntil: 'domcontentloaded' });
+
+		await expect(page.getByTestId('dev-module-urls')).toHaveText('hello hello ts tsx');
+		expect(errors).toEqual([]);
+		expect(modules.map((url) => new URL(url).pathname).sort()).toEqual([
+			'/assets/__eco_dev__/lib/dev-module-urls/twin.ts',
+			'/assets/__eco_dev__/lib/dev-module-urls/twin.tsx',
+		]);
+	});
 });

@@ -25,6 +25,7 @@ describe('@ecopages/core package exports', () => {
 				'./integration',
 				'./processor',
 				'./processor/contract',
+				'./serve',
 				'./server-graph',
 				'./view-reference',
 			].sort(),
@@ -55,6 +56,26 @@ describe('@ecopages/core package exports', () => {
 		expect(build).not.toHaveProperty('recordCollectionBuild');
 		expect(HttpError).not.toHaveProperty('isHttpError');
 		expect(HttpError).not.toHaveProperty('responseFor');
+	});
+
+	it('exports the serve helpers from the serve entry only, and the MDX identity helper from the build entry', async () => {
+		const root = await import('./index.ts');
+		const build = await import('./build.ts');
+		const serve = await import('./serve.ts');
+		const moved = [
+			'contentHash',
+			'findIntegrationForFile',
+			'isProductionRuntime',
+			'loadProductionServerModules',
+			'missingProductionServerModuleError',
+			'SourceKeys',
+			'toSourceKey',
+		];
+
+		expect(Object.keys(serve).sort()).toEqual([...moved].sort());
+		for (const name of moved) expect(build).not.toHaveProperty(name);
+		expect(root).not.toHaveProperty('attributeMdxComponentIdentity');
+		expect(typeof build.attributeMdxComponentIdentity).toBe('function');
 	});
 
 	it('exports isSameBrowserBuild from the client entry for custom navigation runtimes', async () => {

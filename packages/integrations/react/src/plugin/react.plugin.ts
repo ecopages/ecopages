@@ -11,7 +11,7 @@ import {
 	type EcoBuildPlugin,
 	type IntegrationPluginConfig,
 } from '@ecopages/core/integration';
-import { findIntegrationForFile } from '@ecopages/core/build';
+import { findIntegrationForFile } from '@ecopages/core/serve';
 import { Logger } from '@ecopages/logger';
 import type { CompileOptions } from '@mdx-js/mdx';
 import type React from 'react';
@@ -23,7 +23,7 @@ import { ReactDevTransformContributor } from '../dev-transform/react-dev-transfo
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
 import { createReactMdxLoaderPlugin } from '../mdx/mdx-loader-plugin.ts';
-import { appendMdxExtensions, resolveMdxCompilerOptions } from '@ecopages/mdx/core';
+import { appendMdxExtensions, resolveMdxCompilerOptions } from '@ecopages/mdx/core/utils';
 
 export type { ReactMdxOptions, ReactPluginOptions, ReactRendererConfig } from './react.types.ts';
 

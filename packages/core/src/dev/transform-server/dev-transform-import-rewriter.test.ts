@@ -37,7 +37,7 @@ describe('rewriteModuleImports', () => {
 			graphVersion: 'graph.1',
 		});
 
-		expect(code).toContain(`"${DEV_TRANSFORM_URL_PREFIX}/layouts/sidebar-link.js?v=3&g=graph.1"`);
+		expect(code).toContain(`"${DEV_TRANSFORM_URL_PREFIX}/layouts/sidebar-link.tsx?v=3&g=graph.1"`);
 		expect(code).not.toContain(linkPath);
 		expect(dependencies).toEqual([linkPath]);
 	});
@@ -63,7 +63,7 @@ describe('rewriteModuleImports', () => {
 		});
 
 		expect(code).toMatch(
-			new RegExp(`['"]${DEV_TRANSFORM_URL_PREFIX}/shared\\.js\\?v=3&eco-variant=react-boundary&g=graph\\.1['"]`),
+			new RegExp(`['"]${DEV_TRANSFORM_URL_PREFIX}/shared\\.ts\\?v=3&eco-variant=react-boundary&g=graph\\.1['"]`),
 		);
 		expect(dependencies).toEqual([sharedPath]);
 	});
@@ -248,10 +248,10 @@ describe('an import() whose URL the module computes', () => {
 			'__eco_versioned_import(import.meta.url, `./widgets/${name}.js`, (__eco_url) => import(__eco_url, { with: { type: "json" } }))',
 		);
 		expect(code).toContain(
-			`__eco_versioned_import(import.meta.url, (await import('${DEV_TRANSFORM_URL_PREFIX}/map.js?v=3&g=graph.1')).default[name], (__eco_url) => import(__eco_url))`,
+			`__eco_versioned_import(import.meta.url, (await import('${DEV_TRANSFORM_URL_PREFIX}/map.ts?v=3&g=graph.1')).default[name], (__eco_url) => import(__eco_url))`,
 		);
 		expect(code).toContain(
-			`export const literal = () => import('${DEV_TRANSFORM_URL_PREFIX}/map.js?v=3&g=graph.1');`,
+			`export const literal = () => import('${DEV_TRANSFORM_URL_PREFIX}/map.ts?v=3&g=graph.1');`,
 		);
 		expect(code.split(VERSIONED_IMPORT_HELPER)).toHaveLength(2);
 	});

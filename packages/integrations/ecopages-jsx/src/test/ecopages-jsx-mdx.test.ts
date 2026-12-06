@@ -4,7 +4,8 @@ import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createRequestPipelineMetricsState } from '@ecopages/core/build';
 import type { EcoBuildOnLoadArgs, EcoBuildOnLoadResult, EcoBuildPluginBuilder } from '@ecopages/core/integration';
-import { createMdxLoaderPlugin, normalizeMdxPageModule, resolveMdxCompilerOptions } from '../ecopages-jsx-mdx.ts';
+import { normalizeMdxPageModule } from '../ecopages-jsx-mdx.ts';
+import { createMdxLoaderPlugin, resolveMdxCompilerOptions } from '../ecopages-jsx-mdx-loader.ts';
 
 function createBuilderHarness() {
 	let onLoadCallback:

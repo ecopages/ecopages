@@ -72,7 +72,7 @@ export type App = {
  * The port is picked by the OS and released before the server binds it, so another process could take it in
  * between; the server then fails to start and the fixture reports that failure with the server output.
  */
-async function pickFreePort(): Promise<number> {
+export async function pickFreePort(): Promise<number> {
 	const probe = createServer();
 	await new Promise<void>((resolve, reject) => {
 		probe.once('error', reject);

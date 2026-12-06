@@ -1,8 +1,10 @@
 import { fileSystem } from '@ecopages/file-system';
+import MagicString from 'magic-string';
 import { path } from '@ecopages/file-system/path';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { defaultResolveConditions, userResolveConditions } from '../rolldown/resolve-conditions.ts';
+import { composeSourceMaps } from '../source-maps.ts';
 import { copyStandalonePackages } from './copy-standalone-packages.ts';
 import { planStandalonePackages } from './plan-standalone-packages.ts';
 import type { StandaloneManifest } from '../../deployment/standalone-manifest.ts';
@@ -43,8 +45,18 @@ export async function writeStandaloneServer(
 	return copied;
 }
 
-/** Replaces each emitted import of a key of `renames`, as a string literal, by its value, in the graph's modules. */
+/**
+ * Replaces each emitted import of a key of `renames`, as a string literal, by its value, in the graph's modules.
+ *
+ * @remarks
+ * The rename changes the length of the lines it touches, so a module's linked `.map` is composed with a map of the
+ * rename, and its positions still trace back to the source.
+ */
 function renameEmittedImports(serverDir: string, renames: ReadonlyMap<string, string>): void {
+	const literals = new Map<string, string>();
+	for (const [emitted, specifier] of renames) {
+		for (const quote of ['"', "'"]) literals.set(`${quote}${emitted}${quote}`, `${quote}${specifier}${quote}`);
+	}
 	const walk = (dir: string) => {
 		for (const entry of fileSystem.readdir(dir)) {
 			const file = path.join(dir, entry.name);
@@ -55,13 +67,21 @@ function renameEmittedImports(serverDir: string, renames: ReadonlyMap<string, st
 			}
 			if (!/\.[cm]?js$/u.test(entry.name)) continue;
 			const code = fileSystem.readFileSync(file);
-			let renamed = code;
-			for (const [emitted, specifier] of renames) {
-				for (const quote of ['"', "'"]) {
-					renamed = renamed.replaceAll(`${quote}${emitted}${quote}`, `${quote}${specifier}${quote}`);
+			const renamed = new MagicString(code);
+			for (const [literal, replacement] of literals) {
+				for (let index = code.indexOf(literal); index >= 0; index = code.indexOf(literal, index + 1)) {
+					renamed.overwrite(index, index + literal.length, replacement);
 				}
 			}
-			if (renamed !== code) fileSystem.write(file, renamed);
+			if (!renamed.hasChanged()) continue;
+			fileSystem.write(file, renamed.toString());
+			const mapFile = `${file}.map`;
+			if (!fileSystem.exists(mapFile)) continue;
+			const map = composeSourceMaps(
+				renamed.generateMap({ file: entry.name, source: entry.name, hires: 'boundary' }).toString(),
+				fileSystem.readFileSync(mapFile),
+			);
+			fileSystem.write(mapFile, JSON.stringify(map));
 		}
 	};
 	walk(serverDir);

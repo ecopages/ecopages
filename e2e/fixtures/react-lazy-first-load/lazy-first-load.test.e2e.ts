@@ -4,7 +4,7 @@ import { gotoAndWait } from '../../utils/test-helpers';
 import { watchUncaughtPageErrors } from '../../utils/react-hydration';
 
 function isHeavyChunk(url: URL) {
-	return /\/heavy[^/]*\.js$/.test(url.pathname);
+	return /\/heavy[^/]*\.(?:js|tsx)$/.test(url.pathname);
 }
 
 function countDocumentRequests(page: Page, pathname: string) {

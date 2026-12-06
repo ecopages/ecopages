@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
-import { ServerStaticBuilder, type ServeOptions, type ServerStaticBuilderLogger } from './server-static-builder';
+import {
+	prepareExportDirectory,
+	ServerStaticBuilder,
+	type ServeOptions,
+	type ServerStaticBuilderLogger,
+} from './server-static-builder';
+import { fileSystem } from '@ecopages/file-system';
 import { resolveEntryFile, DEFAULT_ENTRY_FILE, ENTRY_FILE_ENV } from '../../../utils/resolve-entry-file';
 import type { BuildAdapter, BuildResult } from '../../../build/build-adapter';
 import { createAppBuildManifest } from '../../../build/contracts/build-manifest.ts';
@@ -896,5 +902,33 @@ describe('ServerStaticBuilder', () => {
 				assert.ok(fs.existsSync(path.join(distDir, 'server', 'manifest.json')));
 			});
 		});
+	});
+});
+
+describe('prepareExportDirectory', () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it('names the file a running server locks, and the fix, when it cannot empty the output folder', () => {
+		const rootDir = path.resolve('/app');
+		const locked = path.join(rootDir, 'dist/server/node_modules/@img/sharp-win32-x64/lib/sharp.node');
+		const busy = Object.assign(new Error(`EBUSY: resource busy or locked, unlink '${locked}'`), {
+			code: 'EBUSY',
+			path: locked,
+		});
+		vi.spyOn(fileSystem, 'ensureDir').mockImplementation(() => {
+			throw busy;
+		});
+
+		expect(() =>
+			prepareExportDirectory({
+				rootDir,
+				distDir: 'dist',
+				absolutePaths: { distDir: path.join(rootDir, 'dist/client') },
+			} as EcoPagesAppConfig),
+		).toThrow(
+			`Cannot empty ${path.join(rootDir, 'dist')}: ${locked} is in use or read-only. On Windows, a running ecopages start of this build holds its native addons open: stop the server, then build again.`,
+		);
 	});
 });

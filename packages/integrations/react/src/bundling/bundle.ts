@@ -15,12 +15,8 @@ import {
 	createReactModuleSource,
 } from '../client-graph/boundary-plugin.ts';
 import { createForeignModuleReader } from '../client-graph/foreign-module.ts';
-import {
-	findIntegrationForFile,
-	findJsxExtensionOwner,
-	getHostScopedJsxOwnershipPlugins,
-	isProductionRuntime,
-} from '@ecopages/core/build';
+import { findJsxExtensionOwner, getHostScopedJsxOwnershipPlugins } from '@ecopages/core/build';
+import { findIntegrationForFile, isProductionRuntime } from '@ecopages/core/serve';
 import type { EcoBuildPlugin, IntegrationRuntimeContext } from '@ecopages/core/integration';
 
 /**

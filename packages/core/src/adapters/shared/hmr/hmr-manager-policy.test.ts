@@ -4,6 +4,11 @@ import { path } from '@ecopages/file-system/path';
 import { test, vi } from 'vitest';
 import { BrowserBundleService } from '../../../assets/browser-bundle.service.ts';
 import { createTempRoot, startHmrManagerAt, writeSourceFile } from './hmr-manager.test-helpers.ts';
+import {
+	DevTransformVendorRegistry,
+	VendorGraphUnsettledError,
+} from '../../../dev/transform-server/dev-transform-vendor-registry.ts';
+import { StaleDocumentError } from '../../../hmr/dev-client-runtime.ts';
 
 /**
  * Covers the concrete manager's runtime failure and missing-file policy.
@@ -51,6 +56,24 @@ test('HmrManager serves the cause of a failed HMR client build, stays enabled, a
 	assert.match(recovered, /<script type="module" src="[^"]*hmr-runtime[^"]*"/u);
 	assert.deepEqual(afterRecovery, []);
 	assert.ok(broadcasts.some((event) => event.type === 'error'));
+});
+
+test('HmrManager refuses a document whose HMR client resets kept from settling as stale, not as a failed build', async () => {
+	const { manager, broadcasts } = await startHmrManagerAt(createTempRoot('ecopages-hmr-runtime-unsettled'));
+	manager.setEnabled(true);
+	vi.spyOn(DevTransformVendorRegistry.prototype, 'resolveVendorImport').mockRejectedValue(
+		new VendorGraphUnsettledError(),
+	);
+
+	await assert.rejects(
+		() => manager.injectDevClientRuntimes(new Response('<html><head></head></html>')),
+		StaleDocumentError,
+	);
+	const replayed: string[] = [];
+	manager.sendPendingBuildErrors({ send: (payload) => replayed.push(payload) });
+
+	assert.deepEqual(replayed, []);
+	assert.ok(!broadcasts.some((event) => event.type === 'error'));
 });
 
 test('HmrManager builds the HMR client again when a file changes after the build failed', async () => {

@@ -1,4 +1,4 @@
-import type { MdxCompilerOptionsInput } from '@ecopages/mdx/core';
+import type { MdxCompilerOptionsInput } from '@ecopages/mdx/core/utils';
 import type { IntegrationPluginConfig } from '@ecopages/core/integration';
 import type { AssetDefinition } from '@ecopages/core/integration';
 

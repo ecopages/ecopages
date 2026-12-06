@@ -3,6 +3,7 @@ import { DEV_INJECTED_ATTRIBUTE, DEV_RECOVERY_SCRIPT_URL } from './dev-recovery-
 import { findElements, parseHtml, type HtmlNode } from '../html/html-source-parser.ts';
 import { stampGraphVersionUrls, withCurrentGraphVersion, type StampOptions } from './graph-version-urls.ts';
 import type { VendorSnapshot } from '../types/dev-transform-types.ts';
+import { stripModuleUrlQuery } from './hmr-asset-paths.ts';
 
 /** The Browser Runtimes a document loads and the state of the vendor graph they were resolved at, taken together. */
 export type DevRuntimes = {
@@ -65,7 +66,8 @@ function findDevScriptInsertion(nodes: readonly HtmlNode[]): number | undefined 
  *
  * It never resolves again to catch up with a graph that moved. Once the document is stamped, the snapshot is checked
  * against the graph in the same step, and a document is refused with a {@link StaleDocumentError} when the graph moved
- * since the snapshot, or when it loads a vendor file the graph no longer holds.
+ * since the snapshot, or when it loads a vendor file the graph no longer holds. The runtime URLs are checked by the
+ * same rule as the vendor URLs of the body, since the injector writes them apart from the positions it stamps.
  *
  * Each script names its runtime in `src`, so a Content Security Policy that allows `'self'` scripts allows it,
  * whatever URL the vendor graph gives the runtime. The recovery script is a classic script and comes first, and the
@@ -108,10 +110,12 @@ export async function injectDevClientRuntimes(
 		nodes,
 		insertion: at === undefined ? undefined : { at, html: scripts },
 	});
-	if (retiredVendorUrls.length > 0) {
-		throw new StaleDocumentError(
-			`It loads ${[...new Set(retiredVendorUrls)].join(', ')}, which no build holds now.`,
-		);
+	const retired = [
+		...retiredVendorUrls,
+		...runtimes.urls.map(stripModuleUrlQuery).filter((pathname) => options.isRetiredVendorOutput(pathname)),
+	];
+	if (retired.length > 0) {
+		throw new StaleDocumentError(`It loads ${[...new Set(retired)].join(', ')}, which no build holds now.`);
 	}
 	if (!options.isCurrentSnapshot(runtimes.snapshot)) {
 		throw new StaleDocumentError('A rebuild finished before it was stamped.');

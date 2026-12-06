@@ -28,6 +28,8 @@ import { DevServerGraph } from '../../../build/server/dev-server-graph.ts';
 import { restartsOnServerChange } from '../../../dev/development-restart.ts';
 import { readEntryMode } from '../../../utils/parse-cli-args.ts';
 
+export { isViewModule } from '../../../build/server/view-module.ts';
+
 /** The folder under `<workDir>` that holds the graph of each dev process. */
 export const DEV_SERVER_GRAPH_DIR = 'server-graph';
 

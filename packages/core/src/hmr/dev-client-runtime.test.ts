@@ -184,6 +184,20 @@ describe('injectDevClientRuntimes', () => {
 		).rejects.toBeInstanceOf(StaleDocumentError);
 	});
 
+	it('refuses a document whose HMR client is a vendor entry an install retired, as it refuses one in the body', async () => {
+		await expect(
+			injectDevClientRuntimes(new Response('<html><head></head></html>'), {
+				resolveRuntimes: async () => ({
+					snapshot: { version: 'new.1', reset: 1 },
+					urls: ['/assets/vendors/hmr.00000000.js?g=old.0'],
+				}),
+				isCurrentSnapshot,
+				isVendorOutput,
+				isRetiredVendorOutput: (pathname) => pathname === '/assets/vendors/hmr.00000000.js',
+			}),
+		).rejects.toBeInstanceOf(StaleDocumentError);
+	});
+
 	it('refuses a document whose inline script imports a vendor file the graph no longer holds', async () => {
 		const html =
 			'<html><head><script type="module">import "/assets/vendors/moved.00000000.js";</script></head></html>';

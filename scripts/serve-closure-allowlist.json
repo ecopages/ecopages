@@ -1,0 +1,352 @@
+[
+	{
+		"from": "packages/core/src/adapters/node/create-app.ts",
+		"to": "packages/core/src/dev/development-restart.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/adapters/node/create-app.ts",
+		"to": "packages/core/src/dev/runtime-server-started-message.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/adapters/node/server-adapter.ts",
+		"to": "packages/core/src/adapters/node/dev-session.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/adapters/node/server-adapter.ts",
+		"to": "packages/core/src/static-site-generator/production-page-browser-graph-prebuild.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/adapters/node/server-adapter.ts",
+		"to": "packages/core/src/static-site-generator/static-site-generator.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/adapters/shared/hmr/hmr-html-response.ts",
+		"to": "packages/core/src/hmr/dev-recovery-script.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/adapters/shared/http/fs-server-response-matcher.ts",
+		"to": "packages/core/src/hmr/dev-page-refetch.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/adapters/shared/runtime/port-manager.ts",
+		"to": "packages/core/src/adapters/shared/runtime/port-manager-default-prompt.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/adapters/shared/runtime/server-request-pipeline.ts",
+		"to": "packages/core/src/hmr/dev-client-runtime.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/assets/asset-processing-service/processors/script/classic-script-compiler.ts",
+		"to": "rolldown",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/build.ts",
+		"to": "packages/core/src/dev/development-restart.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/build.ts",
+		"to": "packages/core/src/static-site-generator/production-page-browser-graph-prebuild.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/build/build-adapter.ts",
+		"to": "packages/core/src/build/rolldown/rolldown-build-adapter.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/build/cache/pages-unified-graph-build.ts",
+		"to": "packages/core/src/build/rolldown/rolldown-build-adapter.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/build/cache/pages-unified-graph-build.ts",
+		"to": "packages/core/src/build/rolldown/rolldown-module-id.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/build/copy-server-files.ts",
+		"to": "packages/core/src/build/rolldown/server-graph-plugins.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/build/mapped-source-transform.ts",
+		"to": "magic-string",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/build/source-maps.ts",
+		"to": "@jridgewell/remapping",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/build/standalone/copy-standalone-packages.ts",
+		"to": "rolldown",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/build/standalone/plan-standalone-packages.ts",
+		"to": "packages/core/src/build/rolldown/rolldown-module-id.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/build/standalone/plan-standalone-packages.ts",
+		"to": "rolldown",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/build/standalone/write-standalone-server.ts",
+		"to": "magic-string",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/build/standalone/write-standalone-server.ts",
+		"to": "packages/core/src/build/rolldown/resolve-conditions.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/cache/module-parse-cache.ts",
+		"to": "oxc-parser",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/client.ts",
+		"to": "packages/core/src/dev-toolbar/define-dev-tool.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/client.ts",
+		"to": "packages/core/src/dev-toolbar/dev-toolbar-manifest-contract.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/client.ts",
+		"to": "packages/core/src/hmr/client/build-error-presentation.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/client.ts",
+		"to": "packages/core/src/hmr/client/build-error-registry.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/client.ts",
+		"to": "packages/core/src/hmr/client/hmr-handler-registry.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/client.ts",
+		"to": "packages/core/src/hmr/client/hmr-session.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/client.ts",
+		"to": "packages/core/src/hmr/client/hmr-update-batch.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/client.ts",
+		"to": "packages/core/src/hmr/client/refused-import.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/client.ts",
+		"to": "packages/core/src/hmr/dev-page-refetch.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/config/config-module-files.ts",
+		"to": "packages/core/src/build/rolldown/rolldown-module-id.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/config/config-module-files.ts",
+		"to": "rolldown",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/integration.ts",
+		"to": "packages/core/src/dev/transform-server/index.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/integration.ts",
+		"to": "packages/core/src/hmr/hmr-entrypoint-output.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/integration.ts",
+		"to": "packages/core/src/hmr/hmr-registered-entrypoints-context.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/integration.ts",
+		"to": "packages/core/src/hmr/hmr-strategy.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/plugins/eco-component-meta-plugin.ts",
+		"to": "magic-string",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/core/src/plugins/foreign-jsx-override-plugin.ts",
+		"to": "magic-string",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/plugins/tsconfig-import-resolver.ts",
+		"to": "oxc-resolver",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/core/src/route-renderer/orchestration/route-pipeline/route-html-finalization.service.ts",
+		"to": "packages/core/src/dev-toolbar/dev-toolbar-manifest.ts",
+		"issue": "#1351"
+	},
+	{
+		"from": "packages/integrations/mdx/src/core/mdx-loader-plugin.ts",
+		"to": "@mdx-js/mdx",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/integrations/mdx/src/core/mdx-loader-plugin.ts",
+		"to": "source-map",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/integrations/mdx/src/core/mdx-loader-plugin.ts",
+		"to": "vfile",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/integrations/react/src/client-graph/foreign-jsx-reach.ts",
+		"to": "@mdx-js/mdx",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/integrations/react/src/hmr/react-refresh.ts",
+		"to": "magic-string",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/integrations/react/src/hmr/react-refresh.ts",
+		"to": "rolldown",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/processors/content-processor/src/content-scanner.ts",
+		"to": "vfile",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/processors/content-processor/src/mdx.ts",
+		"to": "remark-frontmatter",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/processors/image-processor/src/image-processor.ts",
+		"to": "sharp",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/processors/lightningcss-processor/src/lightningcss-engine.ts",
+		"to": "browserslist",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/processors/lightningcss-processor/src/lightningcss-engine.ts",
+		"to": "lightningcss",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/processors/lightningcss-processor/src/presets/tailwind-v4.ts",
+		"to": "@tailwindcss/node",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/processors/lightningcss-processor/src/presets/tailwind-v4.ts",
+		"to": "@tailwindcss/oxide",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/processors/postcss-processor/src/postcss-import-app-aware.ts",
+		"to": "postcss",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/processors/postcss-processor/src/postcss-import-app-aware.ts",
+		"to": "postcss-import",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/processors/postcss-processor/src/postcss-import-resolve-id.js",
+		"to": "postcss-import",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/processors/postcss-processor/src/postcss-processor.ts",
+		"to": "postcss",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/processors/postcss-processor/src/presets/tailwind-v3.ts",
+		"to": "autoprefixer",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/processors/postcss-processor/src/presets/tailwind-v3.ts",
+		"to": "browserslist",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/processors/postcss-processor/src/presets/tailwind-v3.ts",
+		"to": "cssnano",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/processors/postcss-processor/src/presets/tailwind-v3.ts",
+		"to": "tailwindcss",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/processors/postcss-processor/src/presets/tailwind-v4.ts",
+		"to": "@tailwindcss/postcss",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/processors/postcss-processor/src/presets/tailwind-v4.ts",
+		"to": "autoprefixer",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/processors/postcss-processor/src/presets/tailwind-v4.ts",
+		"to": "browserslist",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/processors/postcss-processor/src/presets/tailwind-v4.ts",
+		"to": "cssnano",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/processors/postcss-processor/src/presets/tailwind-v4.ts",
+		"to": "postcss",
+		"issue": "#1352"
+	},
+	{
+		"from": "packages/processors/postcss-processor/src/presets/tailwind-v4.ts",
+		"to": "postcss-nested",
+		"issue": "#1352"
+	}
+]

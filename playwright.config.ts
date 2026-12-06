@@ -130,6 +130,12 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		use: { ...chrome, appOptions: { source: 'playground/kitchen-sink', serve: 'moved-start' } },
 	},
 	{
+		name: 'start-closure-e2e',
+		testMatch: 'playground/kitchen-sink/e2e/start-closure.start.test.e2e.ts',
+		timeout: 180_000,
+		use: { ...chrome },
+	},
+	{
 		name: 'cross-integration-preview-e2e',
 		testMatch: 'playground/kitchen-sink/e2e/**/*.preview.test.e2e.ts',
 		timeout: 60_000,

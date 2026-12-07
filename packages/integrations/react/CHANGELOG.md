@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.1
+
+### Patch Changes
+
+- [#1398](https://github.com/ecopages/ecopages/pull/1398) [`c63bdc0`](https://github.com/ecopages/ecopages/commit/c63bdc0d619cba7d8aeeb5967c0b0eff97b6c6b1) Thanks [@andeeplus](https://github.com/andeeplus)! - In `ecopages dev`, a React vendor bundle now reads inlined `fs.readFileSync` files through the dev server's access policy, as a project module does. A linked workspace package that inlines a denied file, such as `.env`, fails the vendor build, naming the module and the file, instead of serving its contents to the browser. `getVendorBundlePlugins` receives the dev server's `DevTransformFileAccess`.
+- Updated dependencies [[`48bbc3f`](https://github.com/ecopages/ecopages/commit/48bbc3fad96e9d47d0986befe1e83e6ee7a5b405), [`c63bdc0`](https://github.com/ecopages/ecopages/commit/c63bdc0d619cba7d8aeeb5967c0b0eff97b6c6b1)]:
+    - @ecopages/core@0.11.1
+    - @ecopages/mdx@0.11.1
+    - @ecopages/file-system@0.11.1
+
 ## 0.11.0
 
 ### Minor Changes

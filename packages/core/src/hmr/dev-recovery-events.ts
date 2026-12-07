@@ -18,6 +18,12 @@ export const DEV_BUILD_VERSION_URL = `${DEV_TRANSFORM_URL_PREFIX}/@build`;
 export const DEV_RECOVER_EVENT = 'eco:dev-recover';
 
 /**
+ * The event the HMR client dispatches on `window` for a reload the server asks for on purpose, which the recovery
+ * script runs once the dev server answers, without counting it.
+ */
+export const DEV_RELOAD_EVENT = 'eco:dev-reload';
+
+/**
  * The event the HMR client dispatches on `window` once the server names the version the document holds, so the
  * count of recovery reloads ends.
  */

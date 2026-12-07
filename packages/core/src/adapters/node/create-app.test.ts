@@ -651,6 +651,7 @@ describe('EcopagesApp development restart', () => {
 		const response = await app.fetch(new Request('http://localhost:3000/'));
 
 		expect(response.status).toBe(503);
+		expect(response.headers.get('Retry-After')).toBe('1');
 		expect(await response.text()).toContain('/app/app.ts changed');
 		expect(createdAdapters).toHaveBeenCalledOnce();
 	});

@@ -318,7 +318,7 @@ export class DevTransformServer {
 				continue;
 			}
 
-			plugins.push(...(await contributor.getVendorBundlePlugins()));
+			plugins.push(...(await contributor.getVendorBundlePlugins(this.access)));
 		}
 
 		return plugins;

@@ -20,7 +20,7 @@ sources:
 | Class | Thrown when | What the user sees |
 | --- | --- | --- |
 | `HttpError` | A Page, endpoint handler or middleware throws one, usually through a factory: `BadRequest` (400), `Unauthorized` (401), `Forbidden` (403), `NotFound` (404), `Conflict` (409), `InternalServerError` (500). | An endpoint answers `{ error, status, details? }` as JSON with that status. A Page renders the semantic error page for the status (see below). |
-| `DevServerRestartError` (internal) | The dev server graph interrupts a module import for a restart. | The request answers 503 with the restart reason. |
+| `DevServerRestartError` (internal) | The dev server graph interrupts a module import for a restart. | The request answers 503 with the restart reason and `Retry-After: 1`, which tells a dev tab waiting to reload that the next server will answer. |
 | `LocalsAccessError` | A Page has file route middleware but is not `cache: 'dynamic'` (`FileRouteMiddlewarePipeline.assertValidConfiguration`). No code reads `locals` on a non-dynamic Page any more: `render` never receives them, and a static Page's `props` and layout factories have none in their types. | The message names the Page and says to set `cache: 'dynamic'`; the request fails like any render error. |
 | `UndeclaredComponentDependencyError` | A `dependencies.components` entry is not an `eco.component()`, `eco.layout()` or `eco.html()` result, so it has no component identity. | The message says the entry must be one of those, names the declaring file when known, and fails that Page. |
 

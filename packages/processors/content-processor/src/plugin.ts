@@ -34,7 +34,7 @@ import {
 	getCollectionServerCachePath,
 } from './content-plugins.ts';
 import { createContentServerBoundaryPlugin } from './content-server-boundary-plugin.ts';
-import { COLLECTION_NAME_PATTERN, CONTENT_PROCESSOR_NAME } from './constants.ts';
+import { COLLECTION_NAME_PATTERN, CONTENT_PROCESSOR, CONTENT_PROCESSOR_NAME } from './constants.ts';
 import type { ContentProcessorConfig } from './collection-types.ts';
 import type { ContentEntrySource } from './types.ts';
 import { buildContentDevPrewarmPathnames } from './dev-prewarm-paths.ts';
@@ -61,6 +61,7 @@ function assertValidCollectionName(collectionName: string): void {
  * each one as `ecopages:content/<collection>` virtual modules.
  */
 export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
+	readonly [CONTENT_PROCESSOR] = true;
 	private collectionsGeneration?: Promise<void>;
 	private readonly scanners = new Map<string, ContentScanner>();
 

@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, test } from 'vitest';
-import type { EcoPagesAppConfig } from '@ecopages/core';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { fileSystem } from '@ecopages/file-system';
 import { readContentEntrySource } from '../entry-source.ts';
@@ -59,7 +58,8 @@ describe('readContentEntrySource', () => {
 	});
 
 	test('fails naming the fix when the app has no content processor', async () => {
-		await expect(readContentEntrySource({} as EcoPagesAppConfig, 'docs', 'intro')).rejects.toThrow(
+		const { appConfig } = await createApp({ 'src/content/docs/intro.mdx': intro });
+		await expect(readContentEntrySource({ ...appConfig, processors: new Map() }, 'docs', 'intro')).rejects.toThrow(
 			'Add contentProcessorPlugin() to processors',
 		);
 	});

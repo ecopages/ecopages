@@ -1005,6 +1005,15 @@ export type StaticPageContext = {
  */
 export type PagePath = { params: PageParams };
 
+/**
+ * A Processor as build-time app code sees it in `appConfig.processors`.
+ *
+ * @remarks
+ * Only its name is public. A package that owns a Processor recognises its own instance, such as by a brand
+ * registered with `Symbol.for`, and reads the members it declares there.
+ */
+export type RegisteredProcessor = { readonly name: string };
+
 export type EcoPagesAppConfig = {
 	baseUrl: string;
 	rootDir: string;
@@ -1044,6 +1053,15 @@ export type EcoPagesAppConfig = {
 		enabled?: boolean;
 		package?: string;
 	};
+	/**
+	 * The registered Processors, by name, for build-time code that reads what one owns, such as a Generated File
+	 * that reads a content entry through the content processor.
+	 *
+	 * @remarks
+	 * Empty at a production start, which registers no Processor: a Page hook that runs there, such as a revalidating
+	 * Page's `props`, finds none.
+	 */
+	processors: ReadonlyMap<string, RegisteredProcessor>;
 };
 
 export type PagePropsFor<T> =

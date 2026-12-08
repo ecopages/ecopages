@@ -19,8 +19,14 @@ export type LlmsTxtOptions = {
 	title: string;
 	/** The `> ` line under the heading: what the product is, in one sentence. */
 	summary?: string;
-	/** Markdown between the summary and the page list, such as when to use the product and how to read the docs. */
-	preamble?: string;
+	/**
+	 * A Markdown file the site owns, relative to the app `srcDir` like `collection.contentDir`, whose text goes between
+	 * the summary and the page list, such as how to read the docs.
+	 *
+	 * @remarks
+	 * `llms.txt` reads it each time it is generated, so an edit shows on the next request in development.
+	 */
+	preambleFile?: string;
 	/** Sections listed after the docs pages, such as an agent skill index; each path is site-relative. */
 	extraSections?: readonly { title: string; links: readonly LlmsTxtLink[] }[];
 };
@@ -41,11 +47,19 @@ export function renderLlmsTxt(
 		sections,
 		urls,
 		origin,
-	}: { options: LlmsTxtOptions; sections: DocsSections; urls: DocsUrls; origin: string },
+		preamble,
+	}: {
+		options: LlmsTxtOptions;
+		sections: DocsSections;
+		urls: DocsUrls;
+		origin: string;
+		/** The text of `options.preambleFile`, read by the caller. */
+		preamble?: string;
+	},
 ): string {
 	const lines = [`# ${options.title}`, ''];
 	if (options.summary) lines.push(`> ${options.summary}`, '');
-	if (options.preamble) lines.push(options.preamble.trim(), '');
+	if (preamble?.trim()) lines.push(preamble.trim(), '');
 
 	for (const [section, pages] of pagesInSidebarOrder(entries, sections)) {
 		const links = pages.map((page) => ({ title: page.title, path: urls.markdownTwin(page) ?? urls.page(page) }));

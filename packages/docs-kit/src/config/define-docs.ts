@@ -1,4 +1,6 @@
 import { eco, type EcoPagesAppConfig, type GeneratedFile } from '@ecopages/core';
+import { fileSystem } from '@ecopages/file-system';
+import { path } from '@ecopages/file-system/path';
 import { readContentEntrySource } from '@ecopages/content-processor';
 import { withContentMdxPlugins } from '@ecopages/content-processor/mdx';
 import type { ContentCollectionDefinition } from '@ecopages/content-processor';
@@ -13,6 +15,15 @@ import { validateDocsOptions, type DefineDocsOptions, type DocsFeatures } from '
 import { createDocsUrls, type DocsUrls } from '../urls/index.ts';
 
 type None = Record<never, never>;
+
+/** Reads `features.llmsTxt.preambleFile`, relative to the app `srcDir`. */
+async function readPreamble(appConfig: EcoPagesAppConfig, preambleFile: string): Promise<string> {
+	const file = path.join(appConfig.absolutePaths.srcDir, preambleFile);
+	if (!fileSystem.exists(file)) {
+		throw new Error(`[@ecopages/docs-kit] features.llmsTxt.preambleFile: ${file} does not exist.`);
+	}
+	return fileSystem.readFile(file);
+}
 
 /** The Generated File factories of the features a site turned on, and only those. */
 export type DocsFiles<TFeatures extends DocsFeatures> = (TFeatures extends { markdownTwin: true }
@@ -104,12 +115,13 @@ export function defineDocs<
 	if (llmsTxt) {
 		files.llmsTxt = (entries) =>
 			eco.file({
-				content: ({ appConfig }) =>
+				content: async ({ appConfig }) =>
 					renderLlmsTxt(entries, {
 						options: llmsTxt,
 						sections: options.sections,
 						urls,
 						origin: appConfig.baseUrl,
+						preamble: llmsTxt.preambleFile && (await readPreamble(appConfig, llmsTxt.preambleFile)),
 					}),
 			});
 	}

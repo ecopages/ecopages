@@ -1,3 +1,4 @@
+import { path } from '@ecopages/file-system/path';
 import type { StandardSchema } from '@ecopages/core';
 import type { ContentEntry } from '@ecopages/content-processor/types';
 import type { PluggableList } from 'unified';
@@ -83,7 +84,7 @@ const MDX_KEYS = keysOf<Defined<DefineDocsOptions['mdx']>>({
 	rehypePlugins: true,
 });
 const FEATURE_KEYS = keysOf<DocsFeatures>({ mermaid: true, markdownTwin: true, llmsTxt: true });
-const LLMS_TXT_KEYS = keysOf<LlmsTxtOptions>({ title: true, summary: true, preamble: true, extraSections: true });
+const LLMS_TXT_KEYS = keysOf<LlmsTxtOptions>({ title: true, summary: true, preambleFile: true, extraSections: true });
 const EXTRACT_KEYS = keysOf<Defined<DefineDocsOptions['extract']>>({ components: true });
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -120,7 +121,12 @@ function checkLlmsTxt(value: unknown) {
 	if (typeof llmsTxt.title !== 'string' || llmsTxt.title === '')
 		fail('features.llmsTxt.title', 'must be a non-empty string.');
 	checkOptional(llmsTxt, 'features.llmsTxt', 'summary', 'string');
-	checkOptional(llmsTxt, 'features.llmsTxt', 'preamble', 'string');
+	const { preambleFile } = llmsTxt;
+	if (
+		preambleFile !== undefined &&
+		(typeof preambleFile !== 'string' || preambleFile === '' || path.isAbsolute(preambleFile))
+	)
+		fail('features.llmsTxt.preambleFile', 'must be a path relative to the app srcDir.');
 	const extraSections = llmsTxt.extraSections;
 	if (extraSections === undefined) return;
 	if (!Array.isArray(extraSections)) fail('features.llmsTxt.extraSections', 'must be an array.');

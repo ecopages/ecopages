@@ -76,7 +76,7 @@ Every feature is off unless set. A feature that is off adds no plugin, no route 
 | Feature        | Adds                                                                                                                                                       |
 | :------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `markdownTwin` | `docs.files.markdownTwin`: `/docs/<section>/<slug>.md` for every page that does not set `llms: false`.                                                     |
-| `llmsTxt`      | `docs.files.llmsTxt`: `/llms.txt`, with `title`, `summary`, `preamble` and `extraSections`, linking each page's twin or HTML page; adds it to the sitemap. |
+| `llmsTxt`      | `docs.files.llmsTxt`: `/llms.txt`, with `title`, `summary`, `preambleFile` and `extraSections`, linking each page's twin or HTML page; adds it to the sitemap. |
 | `mermaid`      | Renders ` ```mermaid ` fences to SVG at build. It needs the Ecopages JSX Integration, and the site styles the SVG.                                        |
 
 ## Route files
@@ -98,6 +98,8 @@ import { docs } from '@/docs.config';
 
 export default docs.files.markdownTwin(entries);
 ```
+
+`llmsTxt.preambleFile` names a Markdown file the site owns, relative to `srcDir` like `collection.contentDir`, such as `content/llms-preamble.md`. Its text goes between the summary and the page list, and `llms.txt` reads it each time it is generated, so an edit shows on the next request in `ecopages dev`.
 
 Links in `llms.txt` are absolute, on the app's `baseUrl`, which the Generated File reads from `appConfig`. Set `baseUrl`, or `ECOPAGES_BASE_URL`, to the site's public origin. Without either, `ecopages dev` uses the origin it listens on, so the links follow the port it binds.
 

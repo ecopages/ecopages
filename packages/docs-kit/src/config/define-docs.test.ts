@@ -1,5 +1,8 @@
 import type { EcoPagesAppConfig } from '@ecopages/core';
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { path } from '@ecopages/file-system/path';
+import { afterAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { rehypeHeadingIds } from '../mdx/rehype-heading-ids.ts';
 import { rehypePierreCode } from '../mdx/rehype-pierre-code.ts';
@@ -19,7 +22,11 @@ const entries = [
 	{ slug: 'extras/faq', segments: ['extras', 'faq'], title: 'FAQ' },
 ];
 
-const appConfig = { baseUrl: 'https://docs.example.test/' } as EcoPagesAppConfig;
+const srcDir = mkdtempSync(path.join(tmpdir(), 'docs-kit-'));
+writeFileSync(path.join(srcDir, 'llms-preamble.md'), '## When to use this\n\n- Always.\n');
+afterAll(() => rmSync(srcDir, { recursive: true, force: true }));
+
+const appConfig = { baseUrl: 'https://docs.example.test/', absolutePaths: { srcDir } } as EcoPagesAppConfig;
 
 describe('defineDocs with every feature off', () => {
 	const docs = defineDocs(base);
@@ -86,7 +93,7 @@ describe('defineDocs features', () => {
 				llmsTxt: {
 					title: 'Example',
 					summary: 'An example product.',
-					preamble: '## When to use this\n\n- Always.',
+					preambleFile: 'llms-preamble.md',
 					extraSections: [{ title: 'Agent skill', links: [{ title: 'Skill index', path: '/skill.txt' }] }],
 				},
 			},
@@ -132,6 +139,19 @@ describe('defineDocs features', () => {
 		);
 	});
 
+	it('reads the preamble file each time llms.txt is generated, and names a missing one', async () => {
+		const file = path.join(srcDir, 'edited-preamble.md');
+		writeFileSync(file, 'First.\n');
+		const docs = defineDocs({ ...base, features: { llmsTxt: { title: 'E', preambleFile: 'edited-preamble.md' } } });
+		const llms = docs.files.llmsTxt(entries);
+
+		expect(await llms.content({ params: {}, appConfig })).toContain('\nFirst.\n');
+		writeFileSync(file, 'Second.\n');
+		expect(await llms.content({ params: {}, appConfig })).toContain('\nSecond.\n');
+		rmSync(file);
+		await expect(llms.content({ params: {}, appConfig })).rejects.toThrow(`${file} does not exist`);
+	});
+
 	it('links HTML pages from llms.txt when the site has no twins', async () => {
 		const docs = defineDocs({ ...base, features: { llmsTxt: { title: 'Example' } } });
 
@@ -148,6 +168,14 @@ describe('defineDocs options', () => {
 		[{ ...base, features: { markdownTwin: 'yes' } }, 'features.markdownTwin must be a boolean'],
 		[{ ...base, features: { llmsTxt: {} } }, 'features.llmsTxt.title must be a non-empty string'],
 		[{ ...base, site: { origin: 'https://docs.example.test' } }, 'options.site is not an option'],
+		[
+			{ ...base, features: { llmsTxt: { title: 'T', preamble: '## Read' } } },
+			'features.llmsTxt.preamble is not an option',
+		],
+		[
+			{ ...base, features: { llmsTxt: { title: 'T', preambleFile: '/abs/preamble.md' } } },
+			'features.llmsTxt.preambleFile must be a path relative to the app srcDir',
+		],
 		[{ ...base, sections: { guides: {} } }, 'sections.guides.title must be a string'],
 		[{ ...base, collection: { ...base.collection, schema: {} } }, 'collection.schema must be a Standard Schema'],
 		[

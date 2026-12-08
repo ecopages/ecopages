@@ -117,6 +117,13 @@ describe('the docs starter built on @ecopages/docs-kit', () => {
 		expect(existsSync(path.join(appDir, 'dist', 'server'))).toBe(false);
 	});
 
+	it('gives the error pages an absolute og:image on the build origin', () => {
+		for (const page of ['404.html', '500.html']) {
+			const html = readFileSync(path.join(clientDir, page), 'utf8');
+			expect(html, page).toContain(`<meta property="og:image" content="${origin}/assets/images/default-og.png"`);
+		}
+	});
+
 	it('writes a Markdown twin for every page, with no import or JSX and one fenced block per code tab', () => {
 		expect(entries.length).toBeGreaterThan(0);
 		for (const entry of entries.filter((candidate) => docs.urls.markdownTwin(candidate) !== null)) {

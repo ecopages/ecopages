@@ -19,10 +19,11 @@ Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framew
 - `src/content-nav.ts` — sidebar navigation from `ecopages:content/docs`
 - `src/docs.config.ts` — `defineDocs()`: the docs collection, sections and features. It loads no build tooling, so `eco.config.ts`, the route files and the Pages import it, and Pages build their links with `docs.urls`
 - `src/content/llms-preamble.md` — the text under the `llms.txt` summary
-- `src/lib/docs/` — the `CodeTabs` highlighter, catch-all slug helpers, breadcrumbs and site metadata
+- `src/site.ts` — `SITE_NAME` and `SITE_DESCRIPTION`, the site's name and summary for the default metadata and `llms.txt`
+- `src/lib/docs/` — the `CodeTabs` highlighter, catch-all slug helpers, breadcrumbs, SEO helpers, and `home-code.ts`, the homepage code samples that `home-code.test.ts` checks against the real files
 - `src/components/code-tabs/` — `CodeTabs`, a tabbed, highlighted block with its own Copy button (see [Code tabs](#code-tabs))
 - `src/layouts/docs-layout/` — sidebar, mobile trigger, table of contents, docs bar, pagination
-- `src/pages/index.tsx` — homepage with links into the docs set
+- `src/pages/index.tsx` — homepage: a hero with code tabs showing how the site is built, then links into the docs set
 - `src/pages/docs/[...slug]/index.tsx` — catch-all route using `entries` and `getComponent`
 - `src/styles/components/prose.css` — markdown typography (skips `.unstyled`; tables scroll with `overflow-x: auto`)
 - `src/styles/vendor/shiki.css` — code figure chrome, line-number gutter and copy-button placement; `@ecopages/docs-kit/css/copy-button.css` draws the copy and copied states
@@ -33,7 +34,7 @@ Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framew
 
 - Register `contentProcessorPlugin()` from `@ecopages/content-processor/plugin` in `eco.config.ts`.
 - Fenced code highlighting, heading ids and copy buttons come from `docsMdx(docs)` in `eco.config.ts`. `docsMdx(docs, { remarkPlugins })` adds remark plugins after GFM, before Mermaid; they also shape the Markdown twin, so pass the same list to `markdownTwinFile(docs, entries, { remarkPlugins })`, and give a plugin that only changes how a page looks to `presentationRemarkPlugins`. `rehypePlugins` run after the built-in ones.
-- Edit `src/public/favicon/site.webmanifest` (`name`, `short_name`) and `SITE_NAME` in `src/lib/docs/site-meta.ts` for your site. The manifest ships as "Docs starter".
+- Edit `src/public/favicon/site.webmanifest` (`name`, `short_name`) and `SITE_NAME` and `SITE_DESCRIPTION` in `src/site.ts` for your site. The manifest ships as "Docs starter".
 - Add pages as `<section>/<slug>.mdx` with frontmatter; reorder pages with `order` and sections with `DOCS_SECTION_ORDER` (sidebar) and the key order of `DOCS_SECTION_CONFIG` (`llms.txt`).
 - Import each JSX component directly in the MDX document that uses it. Use `class="unstyled"` on alerts and other chrome so prose styles do not restyle them.
 
@@ -79,7 +80,7 @@ This template publishes an agent index; it is not a hosted API.
 
 `src/pages/llms.txt.file.ts` and `src/pages/docs/[...slug].md.file.ts` are Generated Files from `llmsTxtFile()` and `markdownTwinFile()` (`@ecopages/docs-kit/files`): they serve the index and each Markdown twin in development and emit them during `ecopages build`. The twin is the page's MDX read into Markdown: imports dropped, alerts as blockquotes, code tabs as fenced blocks. Set `llms: false` to omit a twin, its index entry, and its alternate link on the HTML Page.
 
-The `llms.txt` title and summary are `SITE_NAME` and `SITE_DESCRIPTION` from `src/lib/docs/site-meta.ts`, which `eco.config.ts` also uses as the default metadata, and the text under them is `src/content/llms-preamble.md`. Absolute links in `llms.txt`, canonical URLs and the Markdown alternate use the app's `baseUrl`. Set `baseUrl` in `eco.config.ts` or `ECOPAGES_BASE_URL` to your site's origin; without either, `ecopages dev` uses the origin it listens on and `ecopages build` uses `http://localhost:3000`.
+The `llms.txt` title and summary are `SITE_NAME` and `SITE_DESCRIPTION` from `src/site.ts`, which `eco.config.ts` also uses as the default metadata, and the text under them is `src/content/llms-preamble.md`. Absolute links in `llms.txt`, canonical URLs and the Markdown alternate use the app's `baseUrl`. Set `baseUrl` in `eco.config.ts` or `ECOPAGES_BASE_URL` to your site's origin; without either, `ecopages dev` uses the origin it listens on and `ecopages build` uses `http://localhost:3000`.
 
 `sitemap: { enabled: true, extraUrls: docs.sitemap.extraUrls }`, which holds `/llms.txt`, writes `sitemap.xml` during `ecopages build` / `preview` only. `ecopages dev` does not serve it.
 

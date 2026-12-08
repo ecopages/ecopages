@@ -6,7 +6,7 @@ import { docsNav } from '@/content-nav';
 import { BaseLayout } from '@/layouts/base-layout';
 import { CodeTabs } from '@/components/code-tabs';
 import { HOME_CODE_TABS } from '@/lib/docs/home-code';
-import { SITE_DESCRIPTION, SITE_NAME } from '@/lib/docs/site-meta';
+import { SITE_DESCRIPTION, SITE_NAME } from '@/site';
 import './index.css';
 
 const docsIndexHref = docsNav.sections[0]?.items[0]?.href ?? '/docs/getting-started/introduction';

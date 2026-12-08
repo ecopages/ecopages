@@ -6,7 +6,7 @@ import { ecopagesJsxPlugin } from '@ecopages/ecopages-jsx';
 import { lightningCssProcessorPlugin } from '@ecopages/lightningcss-processor';
 import { tailwindV4Preset } from '@ecopages/lightningcss-processor/presets/tailwind-v4';
 import { docs } from './src/docs.config';
-import { SITE_DESCRIPTION, SITE_NAME } from './src/lib/docs/site-meta';
+import { SITE_DESCRIPTION, SITE_NAME } from './src/site';
 
 const appRoot = process.cwd();
 

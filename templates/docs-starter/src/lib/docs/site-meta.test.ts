@@ -2,27 +2,14 @@ import { expect, test } from 'vitest';
 import {
 	DEFAULT_OG_IMAGE_PATH,
 	ECOPAGES_GITHUB,
-	SITE_NAME,
 	absoluteImageUrl,
-	absoluteUrl,
 	docsPageHeadLinks,
 	homepageSoftwareApplicationJsonLd,
-	normalizeSiteOrigin,
 	ogTypeForPathname,
 } from './site-meta';
+import { SITE_NAME } from '@/site';
 
 const origin = 'http://localhost:3000';
-
-test('absoluteUrl normalizes origin and pathname', () => {
-	expect(absoluteUrl('/', origin)).toBe('http://localhost:3000/');
-	expect(absoluteUrl('/docs/getting-started/introduction', origin)).toBe(
-		'http://localhost:3000/docs/getting-started/introduction',
-	);
-	expect(absoluteUrl('docs/getting-started/introduction', `${origin}/`)).toBe(
-		'http://localhost:3000/docs/getting-started/introduction',
-	);
-	expect(normalizeSiteOrigin(`${origin}/`)).toBe(origin);
-});
 
 test('absoluteImageUrl strips public/ and falls back to the default OG path', () => {
 	expect(absoluteImageUrl(undefined, origin)).toBe(`http://localhost:3000${DEFAULT_OG_IMAGE_PATH}`);

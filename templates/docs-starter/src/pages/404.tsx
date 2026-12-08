@@ -7,6 +7,7 @@ import './404.css';
 
 export default eco.page<ErrorPageTemplateProps, JsxRenderable>({
 	layout: DocsLayout,
+	metadata: ({ appConfig }) => ({ ...appConfig.defaultMetadata, origin: appConfig.baseUrl }),
 
 	render: () => {
 		return (

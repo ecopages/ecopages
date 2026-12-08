@@ -1,9 +1,5 @@
 /**
  * SEO and site-origin helpers for the docs app.
- *
- * @remarks
- * Mirrored from `templates/docs-starter/src/lib/docs/site-meta.ts` on purpose:
- * the starter must stay self-contained, so this module is kept in sync rather than shared.
  */
 import type { PageMetadataProps } from '@ecopages/core';
 

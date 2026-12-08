@@ -1,6 +1,6 @@
 import { codeTabsToMarkdown, defineDocs } from '@ecopages/docs-kit/config';
 import { compareDocsEntries, DOCS_SECTION_CONFIG, docsFrontmatterSchema } from './content/docs';
-import { SITE_DESCRIPTION, SITE_NAME } from './lib/docs/site-meta';
+import { SITE_DESCRIPTION, SITE_NAME } from './site';
 
 /**
  * The docs site: its collection, sections and features.

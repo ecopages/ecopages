@@ -1,38 +1,12 @@
 /**
- * SEO and site-origin helpers for the docs starter.
- *
- * @remarks
- * Mirrored from `apps/docs/src/lib/docs/site-meta.ts` on purpose:
- * the starter must stay self-contained, so this module is kept in sync rather than shared.
+ * SEO helpers for the docs starter. Absolute URLs go through `docs.urls.absolute()` on the app's `baseUrl`.
  */
 import type { PageMetadataProps } from '@ecopages/core';
+import { docs } from '@/docs.config';
+import { SITE_NAME } from '@/site';
 
 export const ECOPAGES_GITHUB = 'https://github.com/ecopages/ecopages';
 export const DEFAULT_OG_IMAGE_PATH = '/assets/images/default-og.png';
-/** The site's name: the default page title, the `llms.txt` heading and the JSON-LD name. */
-export const SITE_NAME = 'Docs starter';
-/** What the site is, in one sentence: the default page description and the `llms.txt` summary. */
-export const SITE_DESCRIPTION = 'An Ecopages docs template with MDX pages, sidebar navigation, and a theme toggle.';
-
-/**
- * Strips trailing slashes from a site origin so URL interpolation cannot produce `//`.
- */
-export function normalizeSiteOrigin(origin: string): string {
-	return origin.replace(/\/+$/, '');
-}
-
-/**
- * Joins a site origin, the app's `baseUrl`, with a pathname into an absolute URL.
- */
-export function absoluteUrl(pathname: string, origin: string): string {
-	const base = normalizeSiteOrigin(origin);
-	if (!pathname || pathname === '/') {
-		return `${base}/`;
-	}
-
-	const path = pathname.startsWith('/') ? pathname : `/${pathname}`;
-	return `${base}${path}`;
-}
 
 function isAbsoluteHttpUrl(value: string): boolean {
 	try {
@@ -54,7 +28,7 @@ export function absoluteImageUrl(image: string | undefined, origin: string): str
 
 	const withoutPublic = raw.replace(/^public\//, '/');
 	const path = withoutPublic.startsWith('/') ? withoutPublic : `/${withoutPublic}`;
-	return absoluteUrl(path, origin);
+	return docs.urls.absolute(path, origin);
 }
 
 export function ogTypeForPathname(pathname: string | undefined): 'website' | 'article' {
@@ -68,7 +42,7 @@ export function ogTypeForPathname(pathname: string | undefined): 'website' | 'ar
 /**
  * Page metadata with the path of the page's Markdown twin, from `docs.urls.markdownTwin()`, or `null` when it has
  * none, and the origin absolute URLs use: the app's `baseUrl`, which a Page's `metadata` hook reads from
- * `appConfig`. A page without one, such as an error page, gets no absolute links.
+ * `appConfig`. A page without one gets no absolute links.
  */
 export type DocsPageMetadata = PageMetadataProps & { markdownTwin?: string | null; origin?: string };
 
@@ -94,8 +68,8 @@ export function docsPageHeadLinks(
 	}
 
 	return {
-		canonical: absoluteUrl(pathname, origin),
-		markdownAlternate: markdownTwin ? absoluteUrl(markdownTwin, origin) : null,
+		canonical: docs.urls.absolute(pathname, origin),
+		markdownAlternate: markdownTwin ? docs.urls.absolute(markdownTwin, origin) : null,
 	};
 }
 
@@ -120,7 +94,7 @@ export function homepageSoftwareApplicationJsonLd(description: string, origin: s
 		'@type': 'SoftwareApplication',
 		name: SITE_NAME,
 		description,
-		url: absoluteUrl('/', origin),
+		url: docs.urls.absolute('/', origin),
 		applicationCategory: 'DeveloperApplication',
 		operatingSystem: 'Any',
 		license: 'https://opensource.org/licenses/MIT',

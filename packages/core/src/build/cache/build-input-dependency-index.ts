@@ -191,6 +191,11 @@ export class BuildInputDependencyIndex {
 		return this.sourceToBindingIds.has(normalizeSourcePath(filePath));
 	}
 
+	/** Returns whether `filePath` itself was recorded as a read, by a cached result or by `recordWatchPath`. */
+	hasWatchPath(filePath: string): boolean {
+		return this.watchPaths.has(normalizeSourcePath(filePath));
+	}
+
 	/**
 	 * Paths the watcher should subscribe to, including processor watch roots.
 	 */

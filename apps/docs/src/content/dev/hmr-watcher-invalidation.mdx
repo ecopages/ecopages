@@ -69,7 +69,7 @@ When the batch needs a full reload (a public file, an `additionalWatchPaths` mat
 
 | Category | Typical file | Invalidate server modules | Reload browser | Delegate to HMR |
 | --- | --- | --- | --- | --- |
-| `runtime-restart` | config imports, dotenv, linked package files, a file of `app.ts`'s graph under `ecopages dev` | no | no | no |
+| `runtime-restart` | config imports, dotenv, a linked package file the app read or its `package.json`, a file of `app.ts`'s graph under `ecopages dev` | no | no | no |
 | `public-asset` | file in the public directory | no | yes | no |
 | `additional-watch` | `additionalWatchPaths` match | yes | yes | no |
 | `processor-owned-asset` | asset a Processor can process, such as a stylesheet | no | no | no, unless a browser module imports the stylesheet as text |
@@ -91,7 +91,7 @@ Each `additionalWatchPaths` entry resolves against the root directory. An entry 
 
 At startup the watcher resolves the app's declared dependencies, development dependencies and optional dependencies to their installed directories, following the declarations of each linked package to find transitive ones. A package whose real root lies outside `node_modules` is a linked root. A root is subscribed only once a recorded build input lies inside it, which covers server-only imports and subpath-only exports as soon as they are used; an input recorded after startup activates its root then, and a root whose activation fails while more of its inputs arrive is retried once. Inside a root, `node_modules` and dot entries are ignored. Discovery runs once per process, so changing dependency declarations or links needs a restart.
 
-Any create, change or delete in an active root is a `runtime-restart`: vendor bundles live only in process memory (see [Dev server](/dev/dev-server)), and a new process rebuilds them and the server imports from the current package files.
+A create, change or delete in an active root is a `runtime-restart` when the app read the file or it is the package's `package.json`: vendor bundles live only in process memory (see [Dev server](/dev/dev-server)), and a new process rebuilds them and the server imports from the current package files. A file is read when it is a recorded build input (`BuildInputDependencyIndex.hasWatchPath`): the server graph records the closures it serves, and the vendor graph records every module and inlined stylesheet of a build that lies outside `node_modules`, which covers a module only the browser imports. Any other file of the package, such as a test, a story or a screenshot a test run writes, is planned like a file of the app and restarts nothing; a file the app starts to import is recorded when its importer is rebuilt.
 
 ## Restarts
 

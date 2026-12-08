@@ -63,7 +63,7 @@ async function resolveConfigModuleFiles(
  * {@link loadEcoPagesConfig} and `createApp()` end here. In order, it:
  *
  * 1. appends the HTML Pages Integration, then resolves the serve data (`resolveServeConfig`): defaults (`baseUrl`
- *    falls back to `ECOPAGES_BASE_URL`, then `http://localhost:3000`), and absolute paths, including the semantic `html.*` and
+ *    falls back to `ECOPAGES_BASE_URL`, then `http://localhost:3000`, which `ecopages dev` replaces with its listening origin), and absolute paths, including the semantic `html.*` and
  *    error-page templates,
  * 2. adds the Processors and loaders, and lists the modules a config loaded from source imports,
  * 3. assembles one app runtime on the config and attaches its build runtime: the build adapter, the sealed build

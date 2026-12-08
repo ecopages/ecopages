@@ -63,7 +63,7 @@ In development, adding, changing, or removing `eco.config.ts` or a supported pro
 </ApiField>
 
 <ApiField name="baseUrl" defaultValue="http://localhost:3000" type="string">
-	The base URL of your project, used for generating absolute URLs for your pages. `ECOPAGES_BASE_URL` overrides the default when `baseUrl` is omitted, and wins over `baseUrl` at a production start, so one build can serve another origin. Pages pre-rendered at build, `sitemap.xml` and robots keep the build's `baseUrl`; only pages rendered at request time use the variable's origin. When it names another host, the config's own host is no longer allowed: list it in `allowedHosts` to keep answering it.
+	The base URL of your project, used for generating absolute URLs for your pages. `ECOPAGES_BASE_URL` overrides the default when `baseUrl` is omitted, and wins over `baseUrl` at a production start, so one build can serve another origin. When neither sets it, `ecopages dev` uses the origin it listens on, after any port fallback, so absolute URLs in development point at the running server; `ecopages build` and `ecopages start` use `http://localhost:3000`. Pages pre-rendered at build, `sitemap.xml` and robots keep the build's `baseUrl`; only pages rendered at request time use the variable's origin. When it names another host, the config's own host is no longer allowed: list it in `allowedHosts` to keep answering it.
 </ApiField>
 
 <ApiField

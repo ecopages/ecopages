@@ -44,7 +44,7 @@ This template is a minimal docs site: MDX files under `src/content/docs`, one ca
 ## How a page is rendered
 
 1. Add MDX at `src/content/docs/<section>/<slug>.mdx` with YAML frontmatter.
-2. The catch-all page at `src/pages/docs/[...slug]/index.tsx` finds the entry in `entries` and renders `Content({})`.
+2. The catch-all page at `src/pages/docs/[...slug].tsx` finds the entry in `entries` and renders `Content({})`.
 3. `DocsLayout` supplies the sidebar, docs bar, prose styles, and pagination.
 
 [`llms.txt`](/llms.txt) is an index of **exported** pages, not every MDX file. Full bodies live at `/docs/<section>/<slug>.md`. Set `llms: false` in frontmatter to omit a page from the index, its Markdown URL and its `rel="alternate"` link.

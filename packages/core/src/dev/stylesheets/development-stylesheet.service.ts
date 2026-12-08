@@ -368,7 +368,7 @@ export class DevelopmentStylesheetService {
 			this.classMapKept.set(file, previous !== undefined && previous.classMap === classMap);
 		if (previous?.css === css && previous.classMap === classMap) return false;
 		const { srcDir, distDir } = this.appConfig.absolutePaths;
-		writeSourceRelativeStylesheet({ srcDir, distDir }, file, css);
+		writeSourceRelativeStylesheet({ srcDir, distDir, basePath: this.appConfig.basePath }, file, css);
 		this.outputs.set(file, { css, classMap, digest: contentHash(classMap ?? css) });
 		bridge?.cssUpdate(file);
 		return true;

@@ -15,9 +15,10 @@ let rootDir: string;
 /** The source key of a file of the test app, as the asset processing service sets it before a Processor runs. */
 const keyOf = (file: string) => path.relative(rootDir, file);
 
-function createConfig(): EcoPagesAppConfig {
+function createConfig(basePath = ''): EcoPagesAppConfig {
 	return {
 		rootDir,
+		basePath,
 		srcDir: 'src',
 		distDir: '.eco/public',
 		absolutePaths: {
@@ -391,6 +392,21 @@ test('names emitted files relative to a development stylesheet and root-relative
 	expect(linked.filepath).toBe(path.join(rootDir, '.eco/public/assets/styles/site.css'));
 	expect(readFileSync(linked.filepath!, 'utf-8')).toBe(`.a { background: url("../${imageName}"); }`);
 	expect(inline.content).toBe(`.a { background: url("/assets/${imageName}"); }`);
+});
+
+test('puts the Base Path in the root-relative url of an inline stylesheet', async () => {
+	writeAppFile('src/images/bg.png', 'png');
+	const stylesheet = writeAppFile('src/styles/site.css', '.a { background: url(../images/bg.png); }');
+
+	const inline = await new FileStylesheetProcessor({ appConfig: createConfig('/sub') }).process({
+		kind: 'stylesheet',
+		source: 'file',
+		filepath: stylesheet,
+		sourceKey: keyOf(stylesheet),
+		inline: true,
+	});
+
+	expect(inline.content).toBe(`.a { background: url("/sub/assets/${hashBrowserAssetBytes('png')}.png"); }`);
 });
 
 test('leaves an app stylesheet url to a missing file as written, with a warning', async () => {

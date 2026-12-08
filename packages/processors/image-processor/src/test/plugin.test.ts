@@ -114,6 +114,29 @@ describe('ImageProcessorPlugin', () => {
 		expect(fs.readdirSync(outputDir).some((file) => file.endsWith('.webp'))).toBe(true);
 	});
 
+	test.each([
+		['the default', false, '/sub/assets/optimized'],
+		['an explicit value as written', true, '/images'],
+	])('serves images at %s publicPath under a Base Path', async (_name, explicit, expected) => {
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-image-processor-base-path-')));
+		tempRoots.push(rootDir);
+		const sourceDir = path.join(rootDir, 'src', 'public', 'assets', 'images');
+		fs.mkdirSync(sourceDir, { recursive: true });
+		await createTestImage(path.join(sourceDir, 'hero.png'));
+		const plugin = explicit
+			? createImageProcessorPlugin({ sourceDir, outputDir: path.join(rootDir, 'dist', 'client', 'images') })
+			: imageProcessorPlugin({});
+		vi.stubEnv('__ECOPAGES_BASE_PATH__', '');
+		const appConfig = await finalizeEcoPagesConfig({ rootDir, basePath: '/sub', processors: [plugin] });
+		plugin.setContext(appConfig);
+
+		await plugin.setup();
+
+		const srcs = Object.values(plugin.processedImages).map((image) => image.attributes.src);
+		expect(srcs).toHaveLength(1);
+		expect(srcs[0]).toMatch(new RegExp(`^${expected}/[^/]+$`, 'u'));
+	});
+
 	test('finalization followed by setup processes images exactly once', async () => {
 		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-image-processor-once-')));
 		tempRoots.push(rootDir);

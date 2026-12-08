@@ -74,7 +74,7 @@ All options live under `imageProcessorPlugin({ options })`:
 
 - `sourceDir`: Directory containing your source images
 - `outputDir`: Where processed images will be saved
-- `publicPath`: Public URL path for accessing images
+- `publicPath`: Public URL path for accessing images, written as given; include the app's [`basePath`](/docs/getting-started/configuration) in it. With no `options`, it is `/assets/optimized` under the `basePath`
 - `acceptedFormats`: Array of input image formats to process
 - `quality`: Output image quality (1-100)
 - `format`: Default output format

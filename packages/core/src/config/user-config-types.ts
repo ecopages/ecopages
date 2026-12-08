@@ -78,9 +78,12 @@ export type EcoPagesUserConfig = {
 	 * The path the site is served under, such as `/repo` for `https://user.github.io/repo/`.
 	 *
 	 * @remarks
-	 * Links an app writes go through `withBasePath()`. The build records it and no
-	 * environment variable overrides it. `''` and `'/'` mean the origin root; segments may hold letters, digits, `.`,
-	 * `_`, `~` and `-`.
+	 * Core prefixes every URL it emits (asset, script and stylesheet URLs, sitemap and robots entries) and serves the app
+	 * under it in dev, start and preview: `/repo` redirects to `/repo/`, and a path outside it answers a plain 404. The
+	 * static export in `dist/client` stays unprefixed, for a host that maps the path to it. Links an app writes go
+	 * through `withBasePath()`. The build records it and no environment variable overrides it. `''` and `'/'` mean the
+	 * origin root; segments may hold letters, digits, `.`, `_`, `~` and `-`, and the first may not be `assets` or `_hmr`,
+	 * where the dev server answers its own endpoints.
 	 *
 	 * @default ''
 	 */

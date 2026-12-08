@@ -71,7 +71,8 @@ export class DevSession {
 
 	constructor(options: DevSessionOptions) {
 		this.options = options;
-		this.bridge = new NodeClientBridge(options.appConfig.absolutePaths);
+		const { srcDir, distDir } = options.appConfig.absolutePaths;
+		this.bridge = new NodeClientBridge({ srcDir, distDir, basePath: options.appConfig.basePath });
 		this.hmrManager = new HmrManager({ appConfig: options.appConfig, bridge: this.bridge });
 	}
 
@@ -84,6 +85,7 @@ export class DevSession {
 			runtimeOrigin: runtime.origin,
 			trustProxy: appConfig.trustProxy,
 			hostPolicy: this.options.hostPolicy,
+			basePath: appConfig.basePath,
 			websocketHandlers,
 			preflight: (request, socket, head) => this.handleHmrUpgrade(request, socket, head),
 		});

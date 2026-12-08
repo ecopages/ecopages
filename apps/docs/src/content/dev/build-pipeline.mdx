@@ -328,7 +328,7 @@ Static serving and `ecopages start` look up `/blog` as `blog.html`, then `blog/i
 
 Semantic error pages are left out of the Page loop and written once by `route-renderer/error-pages/semantic-error-page-exporter.ts`, so runtime and static output share their source precedence.
 
-A Page that fails to render is logged with its route and stack and collected; the generator finishes the remaining routes and the sitemap, releases every Integration's `staticExport` resources in reverse order, then fails the build with all collected failures. `--keep-going` logs and continues instead. Sitemap eligibility comes from the metadata of each successful render (its active pathnames and `robots.index`), so a written Page is never loaded or rendered again for the sitemap; [Sitemap](/docs/core/sitemap) covers the rules users see.
+A Page that fails to render is logged with its route and stack and collected; the generator finishes the remaining routes and the sitemap, releases every Integration's `staticExport` resources in reverse order, then fails the build with all collected failures. `--keep-going` logs and continues instead. The output in `dist/client/` is written without the Base Path, for a host that maps the prefix to it; each Page renders on its public URL, and the URLs the build writes into HTML, CSS, the sitemap and `robots.txt` carry the prefix (`joinBasePath()`). Robots rules that start with `/` get the prefix, others are written as given. Sitemap eligibility comes from the metadata of each successful render (its active pathnames and `robots.index`), so a written Page is never loaded or rendered again for the sitemap; [Sitemap](/docs/core/sitemap) covers the rules users see.
 
 ### Generated Files
 

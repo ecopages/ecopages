@@ -67,7 +67,7 @@ In development, adding, changing, or removing `eco.config.ts` or a supported pro
 </ApiField>
 
 <ApiField name="basePath" defaultValue="''" type="string">
-	The path the site is served under, such as `/repo` for `https://user.github.io/repo/`. `''` and `'/'` mean the origin root; `repo`, `/repo` and `/repo/` all become `/repo`. Each segment may hold letters, digits, `.`, `_`, `~` and `-`, and the first may not be `assets` or `_hmr`, where the dev server answers its own endpoints. The build records it and no environment variable overrides it, so `ECOPAGES_BASE_URL` changes the origin only. Links your app writes go through `withBasePath()`:
+	The path the site is served under, such as `/repo` for `https://user.github.io/repo/`. `''` and `'/'` mean the origin root; `repo`, `/repo` and `/repo/` all become `/repo`. Each segment may hold letters, digits, `.`, `_`, `~` and `-`, and the first may not be `assets` or `_hmr`, where the dev server answers its own endpoints. The build records it and no environment variable overrides it, so `ECOPAGES_BASE_URL` changes the origin only. Ecopages prefixes the URLs it emits and serves the site under the prefix in dev, start and preview: the bare prefix redirects to it with a trailing slash, and a path outside it answers 404. Routes, `headers` sources and `sitemap.exclude` stay site paths, written without the prefix; see [Deployment](/docs/reference/deployment#under-a-sub-path). Links your app writes go through `withBasePath()`:
 
 	```ts
 	import { toAbsoluteUrl, withBasePath } from '@ecopages/core';
@@ -276,7 +276,7 @@ Ecopages checks the origin of unsafe requests by default. In `defineConfig`, set
 <ApiField name="headers" type="{ source: string; headers: Record<string, string> }[]">
 	Headers added to every response Ecopages serves: rendered Pages, Explicit Routes and Endpoints, and files from `public/`
 	and `dist/client`, under `ecopages dev`, `ecopages start` and `ecopages preview`. `source` is a URL pathname pattern
-	that starts with `/`. `*` matches any characters except `/`, and `**` matches any characters including `/`; nothing
+	that starts with `/`, matched against the path below `basePath`. `*` matches any characters except `/`, and `**` matches any characters including `/`; nothing
 	else is a pattern. `/**` matches every path, `/assets/*` the files directly in `/assets/`, `/assets/**` everything
 	below it, and `/**/*.wasm` every `.wasm` file. Rules apply in order. Framework headers such as `Content-Type`,
 	`Cache-Control`, `ETag`, `Content-Encoding` and `Vary` stay, except that a configured header replaces one of the

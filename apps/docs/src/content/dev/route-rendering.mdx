@@ -48,7 +48,7 @@ A filesystem Page request crosses these steps. The middle of the diagram is `exe
 
 ```mermaid
 flowchart TD
-  Q["Request"] --> M["RouteRegistry.matchRequest: compiled patterns"]
+  Q["Request"] --> M["RouteRegistry.matchPath: Site Path against compiled patterns"]
   M --> MW["File route middleware"]
   MW --> PC{"PageRequestCacheCoordinator: cached HTML for the key?"}
   PC -- hit --> RESP

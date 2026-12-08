@@ -21,6 +21,8 @@ sources:
 
 `AssetProcessingService` turns a declared asset, a script or stylesheet from a file, inline content or a package, into the file or inline content a Page links. Route preparation calls it for every Dependency it collects; [From graph to HTML](/dev/graph-to-html) covers how its results become the Page Package, and [Ledger and start](/dev/ledger-and-start) how production records and later replays them.
 
+Every URL the service and its Processors emit, a file's `srcUrl`, a source-relative stylesheet href, a root-relative `url()` in an inline stylesheet and the browser build's output URLs, is a site-root path joined once with the Base Path (`joinBasePath(appConfig.basePath, path)`). The output files themselves stay unprefixed under `dist/client/`. A dist file is mapped to its URL by its path relative to the dist directory, so a `rootDir` that begins with the same path as the Base Path cannot be mistaken for an emitted URL.
+
 ## One asset resolver per Integration
 
 Renderers depend on the `AssetResolver` contract (`asset-resolver.ts`): `processDependencies()` and `processDependenciesInDeclarationOrder()`. Each Integration creates its own resolver in `setup()`, and calls it with itself as the owner, so its optional `prepareAssetDependencies()` hook runs on the list before dispatch; a call without an owning Integration passes `undefined`. All resolvers of an app share the processed-asset ledger on `AppRuntime`.

@@ -22,6 +22,8 @@ import {
 import { findContentType } from '../../utils/server-utils.module.ts';
 import { normalizePathname } from '../../utils/path-pattern.ts';
 import { parseSearchParams } from './parse-search-params.ts';
+import type { RequestPath } from './request-path.ts';
+import { joinBasePath } from '../../utils/base-path.ts';
 import { findIntegrationForFile, findLongestExtension } from '../../plugins/find-integration-for-file.ts';
 import {
 	buildSegmentPath,
@@ -326,10 +328,10 @@ export class RouteRegistry {
 		return segment.includes('.') && hasKnownStaticExtension(segment);
 	}
 
-	matchRequest(requestUrl: string, parsedPathSegments?: ParsedSegmentPath): RouteMatch | null {
-		const url = new URL(requestUrl);
-		const requestedPathname = normalizePathname(url.pathname);
-		const pathSegments = parsedPathSegments ?? parseSegmentPath(requestedPathname);
+	/** Matches a Site Path, with the query of its request, against the Filesystem Routes. */
+	matchPath(path: RequestPath, searchParams: URLSearchParams): RouteMatch | null {
+		const requestedPathname = normalizePathname(path.pathname);
+		const pathSegments = path.segments;
 		const finalSegment = pathSegments.at(-1) ?? '';
 		const fileMatch = finalSegment.includes('.') ? findRouteMatch(this.fileRouteMatchers, pathSegments) : null;
 		const match =
@@ -340,7 +342,7 @@ export class RouteRegistry {
 				requestedPathname,
 				templateRoute: match.route,
 				params: match.params,
-				query: this.getSearchParams(url),
+				query: parseSearchParams(searchParams),
 			}
 		);
 	}
@@ -451,13 +453,13 @@ export class RouteRegistry {
 			...this.pageRoutes
 				.filter((route) => route.kind === 'exact')
 				.map((route) => ({
-					requestUrl: `${input.runtimeOrigin}${route.pathname}`,
+					requestUrl: `${input.runtimeOrigin}${joinBasePath(this.appConfig.basePath, route.pathname)}`,
 					pathname: route.pathname,
 					templateRoute: route,
 					params: {},
 				})),
 			...staticPathExpansions.map((route) => ({
-				requestUrl: `${input.runtimeOrigin}${route.pathname}`,
+				requestUrl: `${input.runtimeOrigin}${joinBasePath(this.appConfig.basePath, route.pathname)}`,
 				pathname: route.pathname,
 				templateRoute: route.templateRoute,
 				params: route.params,
@@ -690,9 +692,5 @@ export class RouteRegistry {
 	private getParamNames(routePathname: string): string[] {
 		const matches = routePathname.match(/\[(?:\.\.\.)?([^\]]+)\]/g);
 		return matches ? matches.map((match) => match.replace(/^\[(?:\.\.\.)?/, '').replace(/\]$/, '')) : [];
-	}
-
-	private getSearchParams(url: URL): RouteQuery {
-		return parseSearchParams(url.searchParams);
 	}
 }

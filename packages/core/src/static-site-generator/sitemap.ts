@@ -1,22 +1,22 @@
 import { escapeXmlText } from '../utils/html-escaping.ts';
 import { normalizePathname } from '../utils/path-pattern.ts';
+import { joinBasePath } from '../utils/base-path.ts';
 
 /**
- * Joins a base origin with a pathname or absolute URL into a sitemap `<loc>` value.
+ * Joins a base origin, the Base Path and a Site Path, or takes an absolute URL, into a sitemap `<loc>` value.
  *
  * @remarks
- * Trailing slashes are stripped except for the site root (`/`). Absolute `http(s)`
+ * Trailing slashes are stripped except for the site root, which is `${origin}${basePath}/`. Absolute `http(s)`
  * URLs in `extraUrls` are returned as-is (still slash-normalized).
  */
-export function buildSitemapLocation(baseUrl: string, pathnameOrUrl: string): string {
+export function buildSitemapLocation(baseUrl: string, basePath: string, pathnameOrUrl: string): string {
 	const trimmed = pathnameOrUrl.trim();
 	if (/^https?:\/\//i.test(trimmed)) {
 		return normalizeLocation(trimmed);
 	}
 
 	const origin = baseUrl.replace(/\/+$/, '');
-	const pathname = normalizePathname(trimmed);
-	return pathname === '/' ? `${origin}/` : `${origin}${pathname}`;
+	return `${origin}${joinBasePath(basePath, normalizePathname(trimmed))}`;
 }
 
 /**

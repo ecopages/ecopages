@@ -1,4 +1,5 @@
 import { path } from '@ecopages/file-system/path';
+import { distPublicUrl } from '../../../dist-public-url.ts';
 import { fileSystem } from '@ecopages/file-system';
 import type { ResolvedFileStylesheetAsset, ProcessedAsset } from '../../assets.types.ts';
 import { writeHashedBrowserAsset } from '../../../hashed-browser-asset.ts';
@@ -37,7 +38,9 @@ export class FileStylesheetProcessor extends BaseProcessor<ResolvedFileStyleshee
 		const output: StylesheetReferenceOutput = {
 			assetsDir: directory,
 			toReference: (emitted) =>
-				dep.inline ? `/${path.relative(distDir, emitted)}` : path.relative(directory, emitted),
+				dep.inline
+					? distPublicUrl(this.appConfig.basePath, distDir, emitted)
+					: path.relative(directory, emitted),
 		};
 
 		const isCssModule = getStylesheetKinds(this.appConfig).isCssModule(dep.filepath);
@@ -66,7 +69,7 @@ export class FileStylesheetProcessor extends BaseProcessor<ResolvedFileStyleshee
 
 	private appDirs(): SourceRelativeStylesheetDirs {
 		const { distDir, srcDir } = this.appConfig.absolutePaths;
-		return { srcDir, distDir };
+		return { srcDir, distDir, basePath: this.appConfig.basePath };
 	}
 
 	/** Writes `content` under its content hash unless the stylesheet is inline or already written at `filepath`. */

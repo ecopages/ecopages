@@ -1,11 +1,15 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { RESOLVED_ASSETS_DIR } from '../../../../constants.ts';
+import { distPublicUrl } from '../../../dist-public-url.ts';
 import { assertBrowserOutputInsideDist, sourceRelativeBrowserAssetPath } from '../../../browser-asset-output.ts';
 import { emitStylesheetReferences } from './package-stylesheet.ts';
 
-/** The app folders {@link writeSourceRelativeStylesheet} reads from and writes to; `distDir` is the public output. */
-export type SourceRelativeStylesheetDirs = { srcDir: string; distDir: string };
+/**
+ * The app folders {@link writeSourceRelativeStylesheet} reads from and writes to; `distDir` is the public output,
+ * served under `basePath`.
+ */
+export type SourceRelativeStylesheetDirs = { srcDir: string; distDir: string; basePath: string };
 
 /**
  * Where {@link writeSourceRelativeStylesheet} writes `sourceFile`; `undefined` for a file outside `srcDir`.
@@ -33,7 +37,7 @@ export function sourceRelativeStylesheetHref(
 	sourceFile: string,
 ): string | undefined {
 	const filepath = sourceRelativeStylesheetOutput(dirs, sourceFile);
-	return filepath && `/${path.relative(dirs.distDir, filepath)}`;
+	return filepath && distPublicUrl(dirs.basePath, dirs.distDir, filepath);
 }
 
 /**

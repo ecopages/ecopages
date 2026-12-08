@@ -47,7 +47,7 @@ export default defineConfig({
 | `exclude` | `[]` | Pathname patterns to omit after eligibility checks |
 | `extraUrls` | `[]` | Additional URLs to append (feeds, manifests, integration artifacts) |
 
-Set `ECOPAGES_BASE_URL` (or `baseUrl` in `eco.config.ts`) to your production origin before `ecopages build`. Every page URL in the sitemap is resolved against that base.
+Set `ECOPAGES_BASE_URL` (or `baseUrl` in `eco.config.ts`) to your production origin before `ecopages build`. Every page URL in the sitemap is resolved against that origin and the [`basePath`](/docs/getting-started/configuration), so with `basePath: '/docs'` the page `/intro` is listed as `https://example.com/docs/intro`. `exclude` patterns match the page pathname without the `basePath`; a relative `extraUrls` entry gets the `basePath` too, and an absolute URL is listed as written.
 
 See [Configuration](/docs/getting-started/configuration) and [Canonical Base URL](/docs/reference/cli-reference#canonical-base-url) for precedence rules.
 
@@ -124,7 +124,7 @@ This is not a full glob engine. Patterns outside these forms are treated as exac
 - Web app manifests
 - Files an integration writes during static export
 
-Relative paths resolve against `baseUrl`. Absolute `http(s)` URLs pass through unchanged.
+Relative paths resolve against `baseUrl` followed by `basePath`. Absolute `http(s)` URLs pass through unchanged.
 
 <RuiAlert variant="warning" layout="banner" class="unstyled">
 	<RuiAlertTitle>extraUrls bypass exclude and page robots</RuiAlertTitle>

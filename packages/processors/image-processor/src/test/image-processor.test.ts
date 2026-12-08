@@ -152,6 +152,28 @@ describe('ImageProcessor', () => {
 		expect(result).toBeNull();
 	});
 
+	test('a publicPath change does not reuse the cached src and srcset of the old one', async () => {
+		const cache = new Map<string, unknown>();
+		const cacheManager = {
+			readCache: async <T>(key: string) => (cache.has(key) ? (cache.get(key) as T) : null),
+			writeCache: async <T>(key: string, data: T) => {
+				cache.set(key, data);
+			},
+		};
+		const sizes = [{ width: 320, label: 'sm' }];
+		await createProcessor(
+			{ publicPath: '/a/assets/optimized', sizes, cacheEnabled: true },
+			cacheManager,
+		).processImage(testImage);
+		const second = await createProcessor(
+			{ publicPath: '/b/assets/optimized', sizes, cacheEnabled: true },
+			cacheManager,
+		).processImage(testImage);
+
+		expect(second?.attributes.src).toMatch(/^\/b\/assets\/optimized\//u);
+		expect(JSON.stringify(second)).not.toContain('/a/assets/');
+	});
+
 	test('quality 50 then 90 in the same output directory writes different names and bytes', async () => {
 		const cache = new Map<string, unknown>();
 		const cacheManager = {

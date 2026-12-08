@@ -18,14 +18,21 @@ export type ServeDistFileOptions = {
 };
 
 /**
- * Serves one request from an application's emitted `dist` directory.
+ * Serves one request from an application's emitted `dist` directory, at the file its Site Path names.
  *
  * @remarks
+ * `sitePathname` is the raw pathname below the Base Path, so the output stays laid out from the site root whatever
+ * Base Path it is served under.
+ *
  * The runtime fallback and static preview share path validation, file lookup, cache headers, ETags, and gzip
  * negotiation. Callers provide their own 404 so runtime requests can render an error Page while preview reads
  * the exported `404.html`.
  */
-export async function serveDistFile(request: Request, options: ServeDistFileOptions): Promise<Response> {
+export async function serveDistFile(
+	request: Request,
+	sitePathname: string,
+	options: ServeDistFileOptions,
+): Promise<Response> {
 	const method = request.method.toUpperCase();
 	if (method !== 'GET' && method !== 'HEAD') {
 		return new Response(method === 'HEAD' ? null : 'Method Not Allowed', {
@@ -35,7 +42,7 @@ export async function serveDistFile(request: Request, options: ServeDistFileOpti
 	}
 
 	const distDir = path.resolve(options.distDir);
-	const target = resolveRequestTarget(request, distDir);
+	const target = resolveRequestTarget(sitePathname, distDir);
 	if (!target) {
 		return createBadRequestResponse(method);
 	}
@@ -71,10 +78,10 @@ type RequestTarget = { pathname: string; requestedPath?: string };
  * serve, and a route's file would answer for Params its build never listed. Other percent-encoded names still match
  * their file. A malformed escape, or a path that leaves the directory, is a bad request.
  */
-function resolveRequestTarget(request: Request, distDir: string): RequestTarget | undefined {
+function resolveRequestTarget(sitePathname: string, distDir: string): RequestTarget | undefined {
 	let segments: string[];
 	try {
-		segments = new URL(request.url).pathname.split('/').map((segment) => decodeURIComponent(segment));
+		segments = sitePathname.split('/').map((segment) => decodeURIComponent(segment));
 	} catch {
 		return undefined;
 	}

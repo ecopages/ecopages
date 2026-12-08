@@ -18,6 +18,7 @@ import { formatErrorChain } from '../../../utils/format-error-chain.ts';
 import type { FileSystemServerResponseFactory } from './fs-server-response-factory.ts';
 import type { ErrorPageLoaders } from '../../../types/contracts.ts';
 import { ErrorPageRenderer, logErrorPageFailure } from '../../../route-renderer/error-pages/error-page-renderer.ts';
+import { joinBasePath } from '../../../utils/base-path.ts';
 import { serveDistFile } from './dist-file-handler.ts';
 import { requireAppRuntime } from '../../../utils/app-runtime.ts';
 import { ensureIntegrationRuntimeReady } from '../../../build/app-build-manifest-runtime.ts';
@@ -119,12 +120,13 @@ export class FileSystemResponseMatcher {
 	/**
 	 * Resolves unmatched paths either as static asset requests or as the custom
 	 * not-found page.
-	 * @param requestUrl Incoming pathname.
+	 * @param requestUrl Incoming Site Path, which names the file under the output directory.
 	 * @returns Static file response or rendered 404 response.
 	 */
 	async handleNoMatch(requestUrl: string, request?: Request): Promise<Response> {
-		const distRequest = request ?? new Request(new URL(requestUrl, this.appConfig.baseUrl));
-		return await serveDistFile(distRequest, {
+		const distRequest =
+			request ?? new Request(new URL(joinBasePath(this.appConfig.basePath, requestUrl), this.appConfig.baseUrl));
+		return await serveDistFile(distRequest, requestUrl, {
 			distDir: this.assetPrefix,
 			watchMode: this.watchMode,
 			staticFilesOnly: true,
@@ -312,7 +314,7 @@ export class FileSystemResponseMatcher {
 		});
 		const resolvedRequest =
 			request ??
-			new Request(new URL(cacheKey, this.router.origin).toString(), {
+			new Request(new URL(joinBasePath(this.appConfig.basePath, cacheKey), this.router.origin).toString(), {
 				method: 'GET',
 			});
 		const localsStore: Record<string, unknown> = {};

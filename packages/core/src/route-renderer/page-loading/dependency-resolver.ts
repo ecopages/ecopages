@@ -1,4 +1,5 @@
 import { path } from '@ecopages/file-system/path';
+import { joinBasePath } from '../../utils/base-path.ts';
 import type { EcoComponent, EcoComponentConfig, ResolvedLazyTrigger } from '../../types/contracts.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type {
@@ -52,7 +53,7 @@ function resolveLazyScripts(appConfig: EcoPagesAppConfig, componentDir: string, 
 			.join('/')
 			.replace(/\/+/g, '/');
 
-		return `/${relativePath.replace(/^\/+/, '')}`;
+		return joinBasePath(appConfig.basePath, `/${relativePath.replace(/^\/+/, '')}`);
 	});
 
 	return resolvedPaths.join(',');

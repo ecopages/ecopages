@@ -23,6 +23,7 @@ import { bindRuntimeServer } from '../shared/runtime/bind-runtime-server.ts';
 import { createHostPolicy, type HostPolicy } from '../shared/http/host-policy.ts';
 import type { RuntimeHost } from './runtime-host.ts';
 import { compileApiRoutes, type ApiRoutes } from '../shared/http/api-request-pipeline.ts';
+import { createMountResponse, resolveMount, sitePathnameOf } from '../shared/http/base-path-mount.ts';
 import { serveDistFile } from '../shared/http/dist-file-handler.ts';
 import { applyResponseHeaders } from '../shared/http/response-headers.ts';
 import type { AppRuntime } from '../../config/assembly/app-runtime.ts';
@@ -352,16 +353,7 @@ export class NodeServerAdapter {
 					port: Number(this.serveOptions.port ?? DEFAULT_ECOPAGES_PORT),
 					hostPolicy: this.previewHostPolicy,
 					trustProxy: this.appConfig.trustProxy,
-					handleRequest: async (request) =>
-						applyResponseHeaders(
-							await serveDistFile(request, {
-								distDir: this.appConfig.absolutePaths.distDir,
-								watchMode: false,
-								resolveExportedPages: true,
-							}),
-							request,
-							this.appConfig.headers,
-						),
+					handleRequest: (request) => this.handlePreviewRequest(request),
 				},
 				allowPortFallback: this.allowPortFallback,
 				usePortManager: true,
@@ -375,6 +367,27 @@ export class NodeServerAdapter {
 
 			return binding.runtimeOrigin;
 		});
+	}
+
+	/**
+	 * Serves the export under the Base Path, as a static host serving the output folder at that path does.
+	 *
+	 * @remarks
+	 * Preview reads no route, so the mount is resolved here as the request pipeline resolves it: the bare prefix
+	 * redirects, a path outside it is a plain 404, and header rules match the Site Path.
+	 */
+	private async handlePreviewRequest(request: Request): Promise<Response> {
+		const mount = resolveMount(new URL(request.url), this.appConfig.basePath);
+		if (mount.kind !== 'site') return createMountResponse(mount);
+		return applyResponseHeaders(
+			await serveDistFile(request, mount.pathname, {
+				distDir: this.appConfig.absolutePaths.distDir,
+				watchMode: false,
+				resolveExportedPages: true,
+			}),
+			mount.pathname,
+			this.appConfig.headers,
+		);
 	}
 
 	/**
@@ -483,21 +496,22 @@ export class NodeServerAdapter {
 			serverInstance: this.serverInstance,
 		};
 
+		const sitePathname = sitePathnameOf(new URL(request.url), this.appConfig.basePath);
 		try {
 			if (waitForReadiness) {
 				await this.requestReadiness;
 			}
 			const restarting = this.runtime.devServerGraph?.restartResponse();
-			if (restarting) return applyResponseHeaders(restarting, request, this.appConfig.headers);
+			if (restarting) return applyResponseHeaders(restarting, sitePathname, this.appConfig.headers);
 			return applyResponseHeaders(
 				await this.requestPipeline.handleSharedRequest(request, context),
-				request,
+				sitePathname,
 				this.appConfig.headers,
 			);
 		} catch (error) {
 			return applyResponseHeaders(
 				await this.requestPipeline.handleUnexpectedRequestError(error, request, context),
-				request,
+				sitePathname,
 				this.appConfig.headers,
 			);
 		}
@@ -559,6 +573,7 @@ export class NodeServerAdapter {
 					runtimeOrigin: this.runtime.origin,
 					trustProxy: this.appConfig.trustProxy,
 					hostPolicy: this.hostPolicy,
+					basePath: this.appConfig.basePath,
 					websocketHandlers: this.websocketHandlers,
 				});
 			}

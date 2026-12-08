@@ -4,14 +4,11 @@ import { path } from '@ecopages/file-system/path';
 import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest';
 import { fileSystem } from '@ecopages/file-system';
 import { createFixtureAppConfig } from '../../../__fixtures__/app/test-app-config.ts';
-import { ServerRouteHandler } from '../../adapters/shared/runtime/server-route-handler.ts';
-import type { FileSystemResponseMatcher } from '../../adapters/shared/http/fs-server-response-matcher.ts';
-import type { GeneratedFileRouteHandler } from '../../adapters/shared/http/generated-file-route-handler.ts';
-import type { EndpointRouteHandler } from '../../adapters/shared/http/endpoint-route-handler.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.js';
 import { writeProductionRouteList } from '../../build/production-route-list.ts';
 import { SourceKeys } from '../../utils/source-key.ts';
 import { RouteRegistry, type RouteRegistryPageModuleAdapter, type TemplateRoute } from './route-registry.ts';
+import { matchUrl } from './request-path.test-utils.ts';
 
 const {
 	templatesExt,
@@ -75,7 +72,7 @@ describe('RouteRegistry', () => {
 			},
 		]);
 
-		const result = registry.matchRequest(`http://localhost:3000${requestPathname}`);
+		const result = matchUrl(registry, `http://localhost:3000${requestPathname}`);
 
 		expect(result?.params).toEqual(expectedParams);
 		expect(result?.templateRoute.pathname).toBe(pathname);
@@ -90,41 +87,10 @@ describe('RouteRegistry', () => {
 			await registry.init();
 
 			for (const pathname of ['/about', '/about/', '/about//', 'about']) {
-				const result = registry.matchRequest(new URL(pathname, 'http://localhost:3000').href);
+				const result = matchUrl(registry, new URL(pathname, 'http://localhost:3000').href);
 				expect(result?.requestedPathname).toBe('/about');
 				expect(result?.templateRoute.pathname).toBe('/about');
 			}
-		} finally {
-			await fs.rm(pagesDir, { recursive: true, force: true });
-		}
-	});
-
-	it('returns HTTP 400 for malformed escapes through filesystem request handling', async () => {
-		const pagesDir = await fs.mkdtemp(path.join(os.tmpdir(), 'eco-route-pages-'));
-		try {
-			const blogDir = path.join(pagesDir, 'blog');
-			await fs.mkdir(blogDir, { recursive: true });
-			await fs.writeFile(path.join(blogDir, '[slug].ts'), '');
-			const registry = createRegistry({ pagesDir, templatesExt: ['.ts'] });
-			await registry.init();
-			const fileSystemResponseMatcher = {
-				handleMatch: vi.fn(async () => new Response('matched')),
-				handleNoMatch: vi.fn(async () => new Response('not found', { status: 404 })),
-				renderServerError: vi.fn(async () => new Response('server error', { status: 500 })),
-			} as unknown as FileSystemResponseMatcher;
-			const endpointRouteHandler = { handleMatch: vi.fn() } as unknown as EndpointRouteHandler;
-			const handler = new ServerRouteHandler({
-				router: registry,
-				fileSystemResponseMatcher,
-				endpointRouteHandler,
-				generatedFileRouteHandler: { handleMatch: vi.fn() } as unknown as GeneratedFileRouteHandler,
-			});
-
-			const response = await handler.handleResponse(new Request('http://localhost:3000/blog/%E0%A4%A'), {});
-
-			expect(response.status).toBe(400);
-			expect(fileSystemResponseMatcher.handleMatch).not.toHaveBeenCalled();
-			expect(fileSystemResponseMatcher.handleNoMatch).not.toHaveBeenCalled();
 		} finally {
 			await fs.rm(pagesDir, { recursive: true, force: true });
 		}
@@ -138,10 +104,10 @@ describe('RouteRegistry', () => {
 			{ pathname: '/page', kind: 'exact', role: 'page', filePath: '/pages/page.ts', paramNames: [] },
 		]);
 
-		const result = registry.matchRequest('http://localhost:3000/page?sort=asc&page=2');
+		const result = matchUrl(registry, 'http://localhost:3000/page?sort=asc&page=2');
 
 		expect(result?.query).toEqual({ sort: 'asc', page: '2' });
-		expect(registry.matchRequest('http://localhost:3000/page?tag=first&tag=second')?.query).toEqual({
+		expect(matchUrl(registry, 'http://localhost:3000/page?tag=first&tag=second')?.query).toEqual({
 			tag: ['first', 'second'],
 		});
 	});
@@ -167,7 +133,7 @@ describe('RouteRegistry', () => {
 			},
 		]);
 
-		const result = registry.matchRequest('http://localhost:3000/blog/latest');
+		const result = matchUrl(registry, 'http://localhost:3000/blog/latest');
 
 		expect(result?.templateRoute.kind).toBe('exact');
 	});
@@ -200,11 +166,11 @@ describe('RouteRegistry', () => {
 
 		test('prefers a literal segment over a parameter segment', async () => {
 			await discoverInBothOrders(['api/[id].ts', '[section]/[slug].ts'], (registry) => {
-				const literal = registry.matchRequest('http://localhost:3000/api/5');
+				const literal = matchUrl(registry, 'http://localhost:3000/api/5');
 				expect(literal?.templateRoute.pathname).toBe('/api/[id]');
 				expect(literal?.params).toEqual({ id: '5' });
 
-				const parameter = registry.matchRequest('http://localhost:3000/blog/5');
+				const parameter = matchUrl(registry, 'http://localhost:3000/blog/5');
 				expect(parameter?.templateRoute.pathname).toBe('/[section]/[slug]');
 				expect(parameter?.params).toEqual({ section: 'blog', slug: '5' });
 			});
@@ -244,28 +210,29 @@ describe('RouteRegistry', () => {
 					const discovered = createRegistry({ pagesDir, templatesExt: ['.ts'] });
 					await discovered.init();
 
-					const scoped = discovered.matchRequest('http://localhost:3000/docs/forms-react/getting-started');
+					const scoped = matchUrl(discovered, 'http://localhost:3000/docs/forms-react/getting-started');
 					expect(scoped?.templateRoute.pathname).toBe('/docs/forms-react/[...slug]');
 					expect(scoped?.params).toEqual({ slug: ['getting-started'] });
 
-					const dynamicPrefix = discovered.matchRequest('http://localhost:3000/docs/forms/getting-started');
+					const dynamicPrefix = matchUrl(discovered, 'http://localhost:3000/docs/forms/getting-started');
 					expect(dynamicPrefix?.templateRoute.pathname).toBe('/docs/[section]/[...slug]');
 					expect(dynamicPrefix?.params).toEqual({ section: 'forms', slug: ['getting-started'] });
 
-					const staticPrefix = discovered.matchRequest('http://localhost:3000/docs/x/getting-started');
+					const staticPrefix = matchUrl(discovered, 'http://localhost:3000/docs/x/getting-started');
 					expect(staticPrefix?.templateRoute.pathname).toBe('/docs/x/[...slug]');
 
-					const earlierStaticPrefix = discovered.matchRequest(
+					const earlierStaticPrefix = matchUrl(
+						discovered,
 						'http://localhost:3000/docs/guides/forms/getting-started',
 					);
 					expect(earlierStaticPrefix?.templateRoute.pathname).toBe('/docs/guides/[...slug]');
 
-					expect(discovered.matchRequest('http://localhost:3000/docs/exact')?.templateRoute.pathname).toBe(
+					expect(matchUrl(discovered, 'http://localhost:3000/docs/exact')?.templateRoute.pathname).toBe(
 						'/docs/exact',
 					);
-					expect(
-						discovered.matchRequest('http://localhost:3000/docs/validation')?.templateRoute.pathname,
-					).toBe('/docs/[slug]');
+					expect(matchUrl(discovered, 'http://localhost:3000/docs/validation')?.templateRoute.pathname).toBe(
+						'/docs/[slug]',
+					);
 				} finally {
 					globSpy.mockRestore();
 				}
@@ -281,9 +248,9 @@ describe('RouteRegistry', () => {
 
 				const genericRegistry = createRegistry({ pagesDir: genericPagesDir, templatesExt: ['.ts'] });
 				await genericRegistry.init();
-				const generic = genericRegistry.matchRequest('http://localhost:3000/docs/validation');
+				const generic = matchUrl(genericRegistry, 'http://localhost:3000/docs/validation');
 				expect(generic?.templateRoute.pathname).toBe('/docs/[...slug]');
-				const general = genericRegistry.matchRequest('http://localhost:3000/docs/forms/validation');
+				const general = matchUrl(genericRegistry, 'http://localhost:3000/docs/forms/validation');
 				expect(general?.templateRoute.pathname).toBe('/docs/[...slug]');
 			} finally {
 				await fs.rm(genericPagesDir, { recursive: true, force: true });
@@ -764,6 +731,25 @@ describe('RouteRegistry', () => {
 		]);
 	});
 
+	test('renders each static-generation route on its public URL under the Base Path', async () => {
+		const registry = createRegistry({
+			appConfig: { ...appConfig, basePath: '/sub' } as EcoPagesAppConfig,
+			buildMode: true,
+		});
+		await registry.init();
+		(registry as unknown as { useTemplateRoutes(routes: TemplateRoute[]): void }).useTemplateRoutes([
+			{ pathname: '/', kind: 'exact', role: 'page', filePath: '/pages/index.ts', paramNames: [] },
+			{ pathname: '/about', kind: 'exact', role: 'page', filePath: '/pages/about.ts', paramNames: [] },
+		]);
+
+		const routes = await registry.listStaticGenerationRoutes({ runtimeOrigin: 'http://localhost:3000' });
+
+		expect(routes.map(({ pathname, requestUrl }) => [pathname, requestUrl])).toEqual([
+			['/', 'http://localhost:3000/sub/'],
+			['/about', 'http://localhost:3000/sub/about'],
+		]);
+	});
+
 	describe('file roles', () => {
 		let pagesDir: string;
 
@@ -839,7 +825,7 @@ describe('RouteRegistry', () => {
 			await writePages(['docs/[...slug].md.file.ts', 'docs/[...slug].tsx']);
 			const registry = createRegistry({ pagesDir, templatesExt: ['.tsx'] });
 			await registry.init();
-			const match = (pathname: string) => registry.matchRequest(`http://localhost:3000${pathname}`);
+			const match = (pathname: string) => matchUrl(registry, `http://localhost:3000${pathname}`);
 
 			expect(match('/docs/core/routing.md')).toMatchObject({
 				params: { slug: ['core', 'routing'] },
@@ -908,8 +894,8 @@ describe('RouteRegistry', () => {
 					paramNames: [],
 				},
 			]);
-			expect(registry.matchRequest('http://localhost:3000/api/users')?.templateRoute.role).toBe('endpoint');
-			expect(registry.matchRequest('http://localhost:3000/api/users.api')).toBeNull();
+			expect(matchUrl(registry, 'http://localhost:3000/api/users')?.templateRoute.role).toBe('endpoint');
+			expect(matchUrl(registry, 'http://localhost:3000/api/users.api')).toBeNull();
 		});
 
 		test.each([['users.api.tsx'], ['users.api.js'], ['users.api.jsx']])(
@@ -952,7 +938,7 @@ describe('RouteRegistry', () => {
 				expect(registry.templateRoutes).toEqual([
 					{ pathname, kind, role: 'endpoint', filePath: path.join(pagesDir, file), paramNames },
 				]);
-				const match = registry.matchRequest(`http://localhost:3000${requestPath}`);
+				const match = matchUrl(registry, `http://localhost:3000${requestPath}`);
 				expect(match?.templateRoute.role).toBe('endpoint');
 				expect(match?.params).toEqual(params);
 			});
@@ -969,8 +955,8 @@ describe('RouteRegistry', () => {
 				['/blog/[slug]', 'page'],
 				['/[...path]', 'page'],
 			]);
-			expect(registry.matchRequest('http://localhost:3000/api/users')?.templateRoute.role).toBe('endpoint');
-			expect(registry.matchRequest('http://localhost:3000/api/other')?.templateRoute.pathname).toBe('/[...path]');
+			expect(matchUrl(registry, 'http://localhost:3000/api/users')?.templateRoute.role).toBe('endpoint');
+			expect(matchUrl(registry, 'http://localhost:3000/api/other')?.templateRoute.pathname).toBe('/[...path]');
 		});
 
 		test('serves a suffixed endpoint beside the Page of the same param, and a literal before both', async () => {
@@ -984,7 +970,7 @@ describe('RouteRegistry', () => {
 			await registry.init();
 
 			const match = (pathname: string) => {
-				const found = registry.matchRequest(`http://localhost:3000${pathname}`);
+				const found = matchUrl(registry, `http://localhost:3000${pathname}`);
 				return found && [found.templateRoute.pathname, found.params];
 			};
 			expect(match('/products/linen-shirt.card')).toEqual(['/products/[handle].card', { handle: 'linen-shirt' }]);
@@ -1026,7 +1012,7 @@ describe('RouteRegistry', () => {
 			await writePages(['feed.xml.api.ts', 'docs/[...slug].md.api.ts', 'docs/[...slug].tsx']);
 			const registry = createRegistry({ pagesDir, templatesExt: ['.tsx'] });
 			await registry.init();
-			const match = (pathname: string) => registry.matchRequest(`http://localhost:3000${pathname}`);
+			const match = (pathname: string) => matchUrl(registry, `http://localhost:3000${pathname}`);
 
 			expect(match('/feed.xml')?.templateRoute.role).toBe('endpoint');
 			expect(match('/docs/install/local.md')).toMatchObject({
@@ -1045,7 +1031,7 @@ describe('RouteRegistry', () => {
 			const registry = createRegistry({ pagesDir, templatesExt: ['.tsx'] });
 			await registry.init();
 
-			expect(registry.matchRequest(`http://localhost:3000${requestPath}`)?.templateRoute.pathname).toBe(
+			expect(matchUrl(registry, `http://localhost:3000${requestPath}`)?.templateRoute.pathname).toBe(
 				`/[area]/[name]/[part]${extension}`,
 			);
 		});
@@ -1055,7 +1041,7 @@ describe('RouteRegistry', () => {
 			const registry = createRegistry({ pagesDir, templatesExt: ['.tsx'] });
 			await registry.init();
 
-			expect(registry.matchRequest('http://localhost:3000/notes/docs/install.md')?.templateRoute.pathname).toBe(
+			expect(matchUrl(registry, 'http://localhost:3000/notes/docs/install.md')?.templateRoute.pathname).toBe(
 				'/notes/[name]/[part].md',
 			);
 		});

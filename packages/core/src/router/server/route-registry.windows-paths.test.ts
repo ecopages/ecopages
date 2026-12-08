@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
+import { matchUrl } from './request-path.test-utils.ts';
 
 /**
  * @remarks
@@ -59,7 +60,7 @@ describe('RouteRegistry with Windows page paths', () => {
 	test('matches a dynamic route request', async () => {
 		const registry = await scanWindowsPages(['kita-dynamic/[slug].kita.tsx']);
 
-		const match = registry.matchRequest('http://localhost:3000/kita-dynamic/alpha');
+		const match = matchUrl(registry, 'http://localhost:3000/kita-dynamic/alpha');
 
 		expect(match?.templateRoute.pathname).toBe('/kita-dynamic/[slug]');
 		expect(match?.params).toEqual({ slug: 'alpha' });

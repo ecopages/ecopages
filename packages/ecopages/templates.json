@@ -121,7 +121,7 @@
 			"packageDirectory": ".",
 			"integrations": ["ecopages-jsx", "mdx"],
 			"buildOutputs": [
-				"dist/client/docs/getting-started/introduction.html",
+				"dist/client/docs/getting-started/introduction/index.html",
 				"dist/client/docs/getting-started/introduction.md",
 				"dist/client/llms.txt"
 			]

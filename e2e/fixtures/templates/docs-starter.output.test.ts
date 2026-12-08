@@ -132,7 +132,7 @@ describe('the docs starter built on @ecopages/docs-kit', () => {
 
 	it('extracts sections whose ids are the heading ids of the built article', async () => {
 		for (const entry of entries) {
-			const html = readFileSync(path.join(clientDir, `docs/${entry.slug}.html`), 'utf8');
+			const html = readFileSync(path.join(clientDir, `docs/${entry.slug}/index.html`), 'utf8');
 			const { sections } = await docs.extract(entry, appConfig);
 			const ids = sections.filter((section) => section.id !== '').map((section) => section.id);
 
@@ -145,7 +145,7 @@ describe('the docs starter built on @ecopages/docs-kit', () => {
 		const llms = readFileSync(path.join(clientDir, 'llms.txt'), 'utf8');
 		for (const entry of entries) {
 			const twinPath = docs.urls.markdownTwin(entry);
-			const html = readFileSync(path.join(clientDir, `docs/${entry.slug}.html`), 'utf8');
+			const html = readFileSync(path.join(clientDir, `docs/${entry.slug}/index.html`), 'utf8');
 			if (twinPath === null) {
 				expect(existsSync(path.join(clientDir, `docs/${entry.slug}.md`))).toBe(false);
 				expect(html).not.toContain('type="text/markdown"');

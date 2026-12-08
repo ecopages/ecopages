@@ -105,7 +105,7 @@ development: `'all'` schedules every collection route and can compete with the P
 
 - **Frontmatter schema and section config** — `src/content/docs.ts`
 - **Sidebar navigation** — `src/lib/content-nav.ts` joins section config with processor `entries`
-- **Catch-all route** — `src/pages/docs/[...slug].tsx` resolves entries and renders MDX
+- **Catch-all route** — `src/pages/docs/[...slug]/index.tsx` resolves entries and renders MDX
 - **MDX component dependencies** — each document imports the components it renders
 - **Layout chrome** — `src/layouts/docs-layout/`
 

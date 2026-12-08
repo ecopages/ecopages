@@ -23,7 +23,7 @@ Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framew
 - `src/components/code-tabs/` — `CodeTabs`, a tabbed, highlighted block with its own Copy button (see [Code tabs](#code-tabs))
 - `src/layouts/docs-layout/` — sidebar, mobile trigger, table of contents, docs bar, pagination
 - `src/pages/index.tsx` — homepage with links into the docs set
-- `src/pages/docs/[...slug].tsx` — catch-all route using `entries` and `getComponent`
+- `src/pages/docs/[...slug]/index.tsx` — catch-all route using `entries` and `getComponent`
 - `src/styles/components/prose.css` — markdown typography (skips `.unstyled`; tables scroll with `overflow-x: auto`)
 - `src/styles/vendor/shiki.css` — code figure chrome, line-number gutter and copy-button placement; `@ecopages/docs-kit/css/copy-button.css` draws the copy and copied states
 - `src/styles/fonts.css` and `scripts/copy-font-assets.ts` — IBM Plex, copied from the Fontsource packages into `src/public/assets/fonts` before `dev`, `build` and `preview`

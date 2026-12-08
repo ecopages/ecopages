@@ -93,7 +93,7 @@ const APPS = {
 		dir: 'apps/docs',
 		route: '/docs/getting-started/installation',
 		serverEdit: {
-			file: 'src/pages/docs/[...slug].tsx',
+			file: 'src/pages/docs/[...slug]/index.tsx',
 			find: '<section class="docs-page">',
 			replace: (m) => `<section class="docs-page" data-bench="${m}">`,
 		},

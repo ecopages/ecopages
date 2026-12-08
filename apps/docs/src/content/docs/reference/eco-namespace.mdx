@@ -17,6 +17,7 @@ The `eco` namespace provides a consistent, type-safe interface for:
 3. **`eco.layout()`** - Semantic alias for route layout components (page-level wrappers)
 4. **`eco.page()`** - Factory for defining page components with optional inline `paths`, `props`, and `metadata`
 5. **`eco.embed()`** - Explicit render helper for foreign or same-integration components during mixed rendering
+6. **`eco.file()`** - Factory for a [Generated File](/docs/core/generated-files), a file the build writes from `content`, such as `llms.txt`
 
 
 ## Dependency discovery
@@ -523,6 +524,18 @@ export default eco.page({
 See [Layouts](/docs/core/layouts#how-layouts-are-assigned) for what makes a module a Layout.
 
 
+
+### `eco.file()`
+
+Declares a [Generated File](/docs/core/generated-files) as the default export of `src/pages/<name>.<ext>.file.ts`. `content` receives `{ params, appConfig }` and returns a string, a `Uint8Array`, or a JSON value on a `.json` route; `paths` lists the Params of a route that has some. It runs only at build and in dev, so the browser `eco` throws when a module calls it.
+
+```typescript
+import { eco } from '@ecopages/core';
+
+export default eco.file({
+	content: () => '# My docs\n',
+});
+```
 
 ## Complete Examples
 

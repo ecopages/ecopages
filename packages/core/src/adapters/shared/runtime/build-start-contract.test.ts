@@ -19,6 +19,8 @@ import type { RouteRegistry } from '../../../router/server/route-registry.ts';
 import type { StaticGenerationRendererResolver } from '../../../route-renderer/route-renderer.ts';
 import type { StaticSiteGenerator } from '../../../static-site-generator/static-site-generator.ts';
 
+const writeGeneratedFiles = async (): Promise<void> => {};
+
 /**
  * Imports `filePath` through its real path.
  *
@@ -54,7 +56,7 @@ describe('build → start contract', () => {
 		}
 	});
 
-	it('emits a runnable server bundle and manifest when needsServerBundle is true', async () => {
+	it('emits a runnable server bundle and manifest when the app registers a server route', async () => {
 		vi.stubEnv('NODE_ENV', 'production');
 		const rootDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-build-start-contract-')));
 		tempDirs.push(rootDir);
@@ -82,13 +84,14 @@ describe('build → start contract', () => {
 			staticSiteGenerator,
 			serveOptions: { hostname: '127.0.0.1', port: 3000 },
 			entryFile: 'app.ts',
-			needsServerBundle: true,
+			serverRoutes: ['GET /api/health'],
 		});
 
 		await builder.build(undefined, {
 			router: { templateRoutes: [] } as unknown as RouteRegistry,
 			routeRendererFactory: {} as StaticGenerationRendererResolver,
 			importServerModule: async () => ({}),
+			writeGeneratedFiles,
 		});
 
 		const { serverEntryPath, manifestPath } = getServerBundleOutputPaths(appConfig);
@@ -177,6 +180,7 @@ describe('build → start contract', () => {
 				}),
 			} as unknown as StaticGenerationRendererResolver,
 			importServerModule: async () => ({}),
+			writeGeneratedFiles,
 		});
 
 		const publishedPage = await loadPage();
@@ -205,13 +209,14 @@ describe('build → start contract', () => {
 			staticSiteGenerator: { run: async () => {} } as unknown as StaticSiteGenerator,
 			serveOptions: {},
 			entryFile: 'app.ts',
-			needsServerBundle: true,
+			serverRoutes: ['GET /api/health'],
 		});
 
 		await builder.build(undefined, {
 			router: { templateRoutes: [] } as unknown as RouteRegistry,
 			routeRendererFactory: {} as unknown as StaticGenerationRendererResolver,
 			importServerModule: async () => ({}),
+			writeGeneratedFiles,
 		});
 
 		const { serverOutdir } = getServerBundleOutputPaths(appConfig);
@@ -245,13 +250,14 @@ describe('build → start contract', () => {
 			staticSiteGenerator,
 			serveOptions: { hostname: '127.0.0.1', port: 3000 },
 			entryFile: 'app.ts',
-			needsServerBundle: true,
+			serverRoutes: ['GET /api/health'],
 		});
 
 		await builder.build(undefined, {
 			router: { templateRoutes: [] } as unknown as RouteRegistry,
 			routeRendererFactory: {} as StaticGenerationRendererResolver,
 			importServerModule: async () => ({}),
+			writeGeneratedFiles,
 		});
 
 		const { serverOutdir } = getServerBundleOutputPaths(appConfig);
@@ -281,13 +287,14 @@ describe('build → start contract', () => {
 			staticSiteGenerator: { run: async () => {} } as unknown as StaticSiteGenerator,
 			serveOptions: { hostname: '127.0.0.1', port: 3000 },
 			entryFile: 'app.ts',
-			needsServerBundle: true,
+			serverRoutes: ['GET /api/health'],
 		});
 
 		await builder.build(undefined, {
 			router: { templateRoutes: [] } as unknown as RouteRegistry,
 			routeRendererFactory: {} as StaticGenerationRendererResolver,
 			importServerModule: async () => ({}),
+			writeGeneratedFiles,
 		});
 
 		const { serverEntryPath, serverOutdir } = getServerBundleOutputPaths(appConfig);
@@ -333,6 +340,7 @@ describe('build → start contract', () => {
 			router: { templateRoutes: [] } as unknown as RouteRegistry,
 			routeRendererFactory: {} as StaticGenerationRendererResolver,
 			importServerModule: async () => ({}),
+			writeGeneratedFiles,
 		});
 
 		const { serverEntryPath, manifestPath } = getServerBundleOutputPaths(appConfig);
@@ -347,6 +355,62 @@ describe('build → start contract', () => {
 		const resolvedEntry = resolveProductionServerEntry(rootDir, 'dist');
 		assert.equal(resolvedEntry, undefined);
 	});
+
+	it.each([
+		{ deploy: 'a static-only build', serverRoutes: [], preview: false, warns: false },
+		{
+			deploy: 'a server that is not standalone',
+			serverRoutes: ['GET /api/health'],
+			preview: false,
+			warns: true,
+		},
+		{
+			deploy: 'a server ecopages preview serves from the build process',
+			serverRoutes: ['GET /api/health'],
+			preview: true,
+			warns: false,
+		},
+	])(
+		'logs the warning the graph recorded about packages outside the app folder for $deploy: $warns',
+		async ({ serverRoutes, preview, warns }) => {
+			vi.stubEnv('NODE_ENV', 'production');
+			const rootDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-build-start-contract-')));
+			tempDirs.push(rootDir);
+			process.chdir(rootDir);
+			writeFileSync(path.join(rootDir, 'app.ts'), 'export const ready = true;\n', 'utf8');
+			const appConfig = await finalizeEcoPagesConfig(
+				{ rootDir, build: { standalone: false }, distDir: 'dist', workDir: '.eco' },
+				{ globalScriptResolution: 'browser-build' },
+			);
+			const warning = 'dist/server/app.mjs imports 1 package from outside the app folder (oxc-parser)';
+			const staticSiteGenerator = {
+				run: async () => {
+					requireAppRuntime(appConfig).serverGraphPackagesOutsideRoot.set('dist/server/app.mjs', warning);
+				},
+			} as unknown as StaticSiteGenerator;
+			const logger = { warn: vi.fn(), info: vi.fn(), debug: vi.fn(), error: vi.fn() };
+
+			await new ServerStaticBuilder({
+				appConfig,
+				runtime: requireAppRuntime(appConfig),
+				staticSiteGenerator,
+				serveOptions: { hostname: '127.0.0.1', port: 3000 },
+				entryFile: 'app.ts',
+				serverRoutes,
+				logger,
+			}).build(
+				{ preview },
+				{
+					router: { templateRoutes: [] } as unknown as RouteRegistry,
+					routeRendererFactory: {} as StaticGenerationRendererResolver,
+					importServerModule: async () => ({}),
+					writeGeneratedFiles,
+				},
+			);
+
+			assert.deepEqual(logger.warn.mock.calls, warns ? [[warning]] : []);
+		},
+	);
 
 	it('emits eco.serve.mjs and no eco.config.mjs, and starts from dist alone with the config and the entry removed', async () => {
 		vi.stubEnv('NODE_ENV', 'production');
@@ -377,13 +441,14 @@ describe('build → start contract', () => {
 			staticSiteGenerator: { run: async () => {} } as unknown as StaticSiteGenerator,
 			serveOptions: { hostname: '127.0.0.1', port: 3000 },
 			entryFile: 'app.ts',
-			needsServerBundle: true,
+			serverRoutes: ['GET /api/health'],
 		});
 
 		await builder.build(undefined, {
 			router: { templateRoutes: [] } as unknown as RouteRegistry,
 			routeRendererFactory: {} as StaticGenerationRendererResolver,
 			importServerModule: async () => ({}),
+			writeGeneratedFiles,
 		});
 
 		const { serverOutdir, manifestPath } = getServerBundleOutputPaths(appConfig);

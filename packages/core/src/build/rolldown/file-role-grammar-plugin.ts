@@ -2,7 +2,7 @@ import type { RolldownPlugin } from 'rolldown';
 import { describeRoleForms, findMisplacedRole } from '../../utils/file-roles.ts';
 import { fromRolldownModuleId } from './rolldown-module-id.ts';
 
-const ROLE_FILE_PATTERN = /\.(?:api|server|script)\.[^/\\]*\.(?:[cm]?[jt]sx?)$/u;
+const ROLE_FILE_PATTERN = /\.(?:api|file|server|script)\.[^/\\]*\.(?:[cm]?[jt]sx?)$/u;
 
 /**
  * Fails a build that compiles an app module whose name puts a role segment anywhere but directly before a script

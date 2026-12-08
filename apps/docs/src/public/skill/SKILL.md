@@ -16,7 +16,7 @@ Read this skill when the task involves:
 
 - Scaffolding or configuring an Ecopages app (`eco.config.ts`, processors, integrations)
 - Choosing a rendering Integration (default: Ecopages JSX; KitaJS for `.kita.tsx` / `@kitajs/html`)
-- Authoring pages, components, API handlers, endpoint files (`*.api.ts`), or custom processors/integrations
+- Authoring pages, components, API handlers, endpoint files (`*.api.ts`), Generated Files (`*.<ext>.file.ts`), or custom processors/integrations
 - Styling with Tailwind v4 on Lightning CSS or PostCSS
 
 For the page index, use [/llms.txt](/llms.txt). Follow its links to `/docs/<section>/<slug>.md` for full page bodies. Do not treat `llms.txt` as a dump of every document.
@@ -40,15 +40,15 @@ Do not treat Ecopages as a React-only framework.
 
 Read only the modules relevant to the task. Each file is one level deep from this entry.
 
-| Module                                                                     | Read when                                                                              |
-| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| [reference/getting-started.md](reference/getting-started.md)               | Init, install, `eco.config.ts`, `app.ts`, scripts                                      |
-| [reference/core.md](reference/core.md)                                     | `eco.page` / `eco.component`, project structure, dependencies, metadata, layouts       |
-| [reference/integrations.md](reference/integrations.md)                     | Picking or mixing integrations, MDX ownership rules                                    |
-| [reference/processors-and-plugins.md](reference/processors-and-plugins.md) | Lightning CSS, PostCSS, images, custom processors, source transforms, plugin lifecycle |
-| [reference/server.md](reference/server.md)                                 | `defineApiHandler`, `defineGroupHandler`, `*.api.*` endpoint files, pages vs views     |
-| [reference/styling.md](reference/styling.md)                               | Tailwind v4, stylesheet processors, CSS imports                                        |
-| [reference/full-stack.md](reference/full-stack.md)                         | Better Auth, Drizzle, protected Pages                                                  |
+| Module                                                                     | Read when                                                                                           |
+| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| [reference/getting-started.md](reference/getting-started.md)               | Init, install, `eco.config.ts`, `app.ts`, scripts                                                   |
+| [reference/core.md](reference/core.md)                                     | `eco.page` / `eco.component`, project structure, dependencies, metadata, layouts                    |
+| [reference/integrations.md](reference/integrations.md)                     | Picking or mixing integrations, MDX ownership rules                                                 |
+| [reference/processors-and-plugins.md](reference/processors-and-plugins.md) | Lightning CSS, PostCSS, images, custom processors, source transforms, plugin lifecycle              |
+| [reference/server.md](reference/server.md)                                 | `defineApiHandler`, `defineGroupHandler`, `*.api.*` endpoint files, Generated Files, pages vs views |
+| [reference/styling.md](reference/styling.md)                               | Tailwind v4, stylesheet processors, CSS imports                                                     |
+| [reference/full-stack.md](reference/full-stack.md)                         | Better Auth, Drizzle, protected Pages                                                               |
 
 ## Critical rules
 

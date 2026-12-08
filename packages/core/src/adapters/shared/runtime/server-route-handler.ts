@@ -4,6 +4,7 @@ import type { ExplicitStaticRouteMatcher } from '../http/explicit-static-route-m
 import type { RouteMatch } from '../../../router/server/route-registry.ts';
 import type { FileSystemResponseMatcher } from '../http/fs-server-response-matcher.ts';
 import type { EndpointRequestContext, EndpointRouteHandler } from '../http/endpoint-route-handler.ts';
+import type { GeneratedFileRouteHandler } from '../http/generated-file-route-handler.ts';
 import { appLogger } from '../../../global/app-logger.ts';
 import { HttpError } from '../../../errors/http-error.ts';
 import { parseSegmentPath, type ParsedSegmentPath } from '../../../router/server/segment-path-matcher.ts';
@@ -19,6 +20,8 @@ export interface ServerRouteHandlerParams {
 	fileSystemResponseMatcher: FileSystemResponseMatcher;
 	/** Answers file system routes whose role is `endpoint`. */
 	endpointRouteHandler: EndpointRouteHandler;
+	/** Answers file system routes whose role is `file`. */
+	generatedFileRouteHandler: GeneratedFileRouteHandler;
 	/** Optional matcher for explicit static routes like processed images or sitemaps. */
 	explicitStaticRouteMatcher?: ExplicitStaticRouteMatcher;
 }
@@ -36,6 +39,7 @@ export class ServerRouteHandler {
 	private readonly router: RouteRegistry;
 	private readonly fileSystemResponseMatcher: FileSystemResponseMatcher;
 	private readonly endpointRouteHandler: EndpointRouteHandler;
+	private readonly generatedFileRouteHandler: GeneratedFileRouteHandler;
 	private readonly explicitStaticRouteMatcher?: ExplicitStaticRouteMatcher;
 
 	/**
@@ -47,11 +51,13 @@ export class ServerRouteHandler {
 		router,
 		fileSystemResponseMatcher,
 		endpointRouteHandler,
+		generatedFileRouteHandler,
 		explicitStaticRouteMatcher,
 	}: ServerRouteHandlerParams) {
 		this.router = router;
 		this.fileSystemResponseMatcher = fileSystemResponseMatcher;
 		this.endpointRouteHandler = endpointRouteHandler;
+		this.generatedFileRouteHandler = generatedFileRouteHandler;
 		this.explicitStaticRouteMatcher = explicitStaticRouteMatcher;
 	}
 
@@ -97,6 +103,11 @@ export class ServerRouteHandler {
 			if (fsMatch && fsMatch.templateRoute.role === 'endpoint') {
 				return await this.endpointRouteHandler.handleMatch(fsMatch, request, requestContext);
 			}
+			if (fsMatch && fsMatch.templateRoute.role === 'file') {
+				return await this.answerGeneratedFile(fsMatch, () =>
+					this.generatedFileRouteHandler.handleMatch(fsMatch, request),
+				);
+			}
 
 			const refusal = this.refuseCrossSite(request);
 			if (refusal) return refusal;
@@ -114,8 +125,9 @@ export class ServerRouteHandler {
 	 * Answers a Filesystem Route match, negotiating a Markdown twin when the request prefers it.
 	 *
 	 * @remarks
-	 * Every response for a pathname that has a twin carries `Vary: Accept`, so a cache never mixes the
-	 * twin's response with the HTML response of the same path.
+	 * Every response for a pathname a twin route matches carries `Vary: Accept`, so a cache never mixes the
+	 * twin's response with the HTML response of the same path. A Generated File twin answers only when its file
+	 * exists ({@link GeneratedFileRouteHandler.answerFile}): a path its `paths` leaves out keeps the HTML.
 	 */
 	private async handleFilesystemMatch(
 		match: RouteMatch,
@@ -125,18 +137,50 @@ export class ServerRouteHandler {
 		const twin = this.matchMarkdownTwin(match.requestedPathname, request);
 		if (!twin) return await this.fileSystemResponseMatcher.handleMatch(match, request);
 		try {
-			if (!prefersMarkdown(request.headers.get('Accept'))) {
-				return withVaryAccept(await this.fileSystemResponseMatcher.handleMatch(match, request));
-			}
-			const twinRequest = new Request(twin.url, request);
-			const response =
-				twin.match.templateRoute.role === 'endpoint'
-					? await this.endpointRouteHandler.handleMatch(twin.match, twinRequest, requestContext)
-					: await this.fileSystemResponseMatcher.handleMatch(twin.match, twinRequest);
-			return withVaryAccept(response);
+			const twinResponse = prefersMarkdown(request.headers.get('Accept'))
+				? await this.answerTwin(twin.match, new Request(twin.url, request), requestContext)
+				: undefined;
+			return withVaryAccept(twinResponse ?? (await this.fileSystemResponseMatcher.handleMatch(match, request)));
 		} catch (error) {
 			if (error instanceof HttpError) return withVaryAccept(error.toResponse());
 			throw error;
+		}
+	}
+
+	/** The twin's response: an endpoint or a Page always answers, a Generated File only for a file it writes. */
+	private async answerTwin(
+		match: RouteMatch,
+		request: Request,
+		requestContext: EndpointRequestContext,
+	): Promise<Response | undefined> {
+		switch (match.templateRoute.role) {
+			case 'endpoint':
+				return await this.endpointRouteHandler.handleMatch(match, request, requestContext);
+			case 'file':
+				return await this.answerGeneratedFile(match, () =>
+					this.generatedFileRouteHandler.answerFile(match, request),
+				);
+			default:
+				return await this.fileSystemResponseMatcher.handleMatch(match, request);
+		}
+	}
+
+	/**
+	 * Answers a Generated File match, rendering a failure of its module as the app's server error.
+	 *
+	 * @remarks
+	 * Only development runs the module per request, so a bad `paths` list or a throwing `content` fails that request
+	 * with a logged 500, as a Page's render error does, instead of escaping the request pipeline.
+	 */
+	private async answerGeneratedFile<T extends Response | undefined>(
+		match: RouteMatch,
+		answer: () => Promise<T>,
+	): Promise<T | Response> {
+		try {
+			return await answer();
+		} catch (error) {
+			if (error instanceof HttpError) throw error;
+			return await this.fileSystemResponseMatcher.renderServerError(match.requestedPathname, error);
 		}
 	}
 

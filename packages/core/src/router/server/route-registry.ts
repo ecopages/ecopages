@@ -14,9 +14,12 @@ import {
 	describeRoleForms,
 	ENDPOINT_FILE_EXTENSIONS,
 	findMisplacedRole,
+	GENERATED_FILE_SCRIPT_EXTENSIONS,
+	GENERATED_FILE_SUFFIXES,
 	matchRoleSuffix,
 	isPrivatePath,
 } from '../../utils/file-roles.ts';
+import { findContentType } from '../../utils/server-utils.module.ts';
 import { normalizePathname } from '../../utils/path-pattern.ts';
 import { parseSearchParams } from './parse-search-params.ts';
 import { findIntegrationForFile, findLongestExtension } from '../../plugins/find-integration-for-file.ts';
@@ -26,6 +29,7 @@ import {
 	hasLiteralRouteExtension,
 	matchParsedSegmentPath,
 	parseSegmentPath,
+	readLiteralRouteExtension,
 	segmentPathLooseness,
 	segmentPathPatternKey,
 	type ParsedSegmentPath,
@@ -34,10 +38,11 @@ import {
 
 export type RouteKind = 'exact' | 'catch-all' | 'dynamic';
 /**
- * What a Template Route file declares: a Page rendered to HTML, or an endpoint file whose method
- * handler exports answer its requests. Only `page` routes take part in static generation.
+ * What a Template Route file declares: a Page rendered to HTML, an endpoint file whose method handler exports
+ * answer its requests, or a Generated File whose `content` the build writes as a file. Only `page` routes take part
+ * in static generation.
  */
-export type RouteRole = 'page' | 'endpoint';
+export type RouteRole = 'page' | 'endpoint' | 'file';
 export type RouteParams = PageParams;
 export type RouteQuery = PageQuery;
 
@@ -461,13 +466,15 @@ export class RouteRegistry {
 	}
 
 	/**
-	 * Classifies `file`, relative to the pages directory, as a Page or an endpoint file, or `undefined` when it is no route.
+	 * Classifies `file`, relative to the pages directory, as a Page, an endpoint file or a Generated File, or
+	 * `undefined` when it is no route.
 	 *
 	 * @remarks
 	 * Private files and `.server.*` and `.script.*` modules are not routes. Any other file with a role
-	 * segment out of place fails the build, naming the file and the expected form.
+	 * segment out of place fails the build, naming the file and the expected form. `roleSuffix` is the whole marker
+	 * the route path drops.
 	 */
-	private classifyRouteFile(file: string): { role: RouteRole; endpointExtension?: string } | undefined {
+	private classifyRouteFile(file: string): { role: RouteRole; roleSuffix?: string } | undefined {
 		const match = matchRoleSuffix(file);
 		if (isPrivatePath(file) || match?.role === 'server' || match?.role === 'script') {
 			return undefined;
@@ -478,7 +485,37 @@ export class RouteRegistry {
 			misplacedRole === undefined,
 			`${path.join(this.pagesDir, file)}: the "${misplacedRole}" role segment must come directly before a script extension, as in ${describeRoleForms()}. Rename the file, or prefix it with "_" to keep it out of routing.`,
 		);
-		return match ? { role: 'endpoint', endpointExtension: match.suffix } : { role: 'page' };
+		if (!match) return { role: 'page' };
+		if (match.role === 'api') return { role: 'endpoint', roleSuffix: match.suffix };
+		this.assertGeneratedFileName(file, match.suffix);
+		return { role: 'file', roleSuffix: match.suffix };
+	}
+
+	/**
+	 * Fails a Generated File whose name the build cannot write: a `.file.tsx` or `.file.jsx` module, or a name with no
+	 * literal file extension of a known content type before `.file.<ts|js>`.
+	 *
+	 * @remarks
+	 * The extension is read before the route path drops a trailing `index`, so `docs/index.file.ts` fails instead of
+	 * becoming `/docs`. A static host serves the written file by its extension alone, so an extension with no content
+	 * type fails here instead of being served as `text/plain`.
+	 */
+	private assertGeneratedFileName(file: string, roleSuffix: string): void {
+		const filePath = path.join(this.pagesDir, file);
+		invariant(
+			GENERATED_FILE_SCRIPT_EXTENSIONS.some((extension) => roleSuffix.endsWith(extension)),
+			`${filePath}: a Generated File is a .file.ts or .file.js module; "${roleSuffix}" is reserved. Rename it to end in .file.ts or .file.js.`,
+		);
+		const pattern = compileSegmentPattern(normalizePathname(`/${file.slice(0, -roleSuffix.length)}`), 'filesystem');
+		const extension = readLiteralRouteExtension(pattern);
+		invariant(
+			extension !== undefined,
+			`${filePath}: a Generated File names the extension of the file it writes before "${roleSuffix}", as in llms.txt${roleSuffix} or [slug].md${roleSuffix}.`,
+		);
+		invariant(
+			findContentType(`x.${extension}`) !== undefined,
+			`${filePath}: ".${extension}" has no known content type, so a static host could not serve the file it writes. Use an extension such as .txt, .md, .json or .xml.`,
+		);
 	}
 
 	private async scanTemplateRoutes(): Promise<TemplateRoute[]> {
@@ -489,7 +526,7 @@ export class RouteRegistry {
 		const realPagesDir = realPathOf(this.pagesDir);
 		const linkedFolders = new Map<string, string>();
 		const scannedFiles = await fileSystem.glob(
-			[...this.templatesExt, ...ENDPOINT_FILE_EXTENSIONS].map((ext) => `**/*${ext}`),
+			[...this.templatesExt, ...ENDPOINT_FILE_EXTENSIONS, ...GENERATED_FILE_SUFFIXES].map((ext) => `**/*${ext}`),
 			{
 				cwd: this.pagesDir,
 				ignore: PRIVATE_PATH_GLOBS,
@@ -512,8 +549,8 @@ export class RouteRegistry {
 				continue;
 			}
 
-			const { role, endpointExtension } = classified;
-			const routePathname = this.getRoutePath(file, endpointExtension);
+			const { role, roleSuffix } = classified;
+			const routePathname = this.getRoutePath(file, roleSuffix);
 			const filePath = path.join(this.pagesDir, file);
 			const kind = this.classifyRouteKind(file);
 
@@ -623,12 +660,12 @@ export class RouteRegistry {
 	 * @remarks
 	 * Strips the longest template extension the file ends with, so `about.kita.tsx` keeps no
 	 * `.kita` part when `.tsx` is also registered, and `my.html-tips.html` keeps its name. An
-	 * endpoint strips its whole marker, so `users.api.tsx` is `/users` even when `.tsx` is a
-	 * template extension. `file` is relative to the pages directory and uses `/`, as `fileSystem.glob`
-	 * returns it.
+	 * endpoint or a Generated File strips its whole marker, so `users.api.tsx` is `/users` even when `.tsx` is a
+	 * template extension, and `llms.txt.file.ts` is `/llms.txt`. `file` is relative to the pages directory and uses
+	 * `/`, as `fileSystem.glob` returns it.
 	 */
-	private getRoutePath(file: string, endpointExtension: string | undefined): string {
-		const extension = endpointExtension ?? findLongestExtension(this.templatesExt, file) ?? '';
+	private getRoutePath(file: string, roleSuffix: string | undefined): string {
+		const extension = roleSuffix ?? findLongestExtension(this.templatesExt, file) ?? '';
 		const cleanedRoute = file.slice(0, file.length - extension.length).replace(/\/?index$/, '');
 
 		return normalizePathname(`/${cleanedRoute}`);

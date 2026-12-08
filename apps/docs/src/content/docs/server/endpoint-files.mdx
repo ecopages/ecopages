@@ -178,7 +178,7 @@ export const GET = defineGet({
 
 `app.onError` in `app.ts` handles errors thrown by endpoint handlers, as it does for `app.ts` routes.
 
-A file that is broken as an endpoint fails with an error naming the file. Broken means no method export, a method export that is not a handler, a handler built for another method (`export const POST = defineGet(...)`), or one that sets `path`.
+A file that is broken as an endpoint fails with an error naming the file. Broken means no method export, a method export that is not a handler, a handler built for another method (`export const POST = defineGet(...)`), one that sets `path`, or a `paths` export, which belongs to a [Generated File](/docs/core/generated-files).
 
 - `ecopages build` fails before it emits the server bundle or renders any Page.
 - In `ecopages dev`, the file's first request answers `500`, or whatever `app.onError` returns. The error, logged or passed to `app.onError`, names the file.
@@ -200,7 +200,7 @@ Startup logs a warning naming the `app.ts` route and the endpoint file. A route 
 - **Dev.** `ecopages dev` compiles an endpoint file on its first request. Saving the file reloads it without a restart, and adding or removing one updates the routes.
 - **Build.** `ecopages build` imports each endpoint file to check its exports, as it imports Pages, so the file's top-level code runs at build time. Keep connections and other side effects inside the handler.
 - **Server bundle.** A build with at least one endpoint file emits the server bundle in `dist/server/`, even when `app.ts` registers no route. `ecopages start` serves it.
-- **No static output.** Endpoint files need a running server. They are never rendered to static HTML, never appear in the sitemap, and `ecopages preview` does not serve them — the one exception is the paths an endpoint lists, written at build in [Literal file extensions](#literal-file-extensions).
+- **No static output.** Endpoint files need a running server. They are never rendered to static HTML, never appear in the sitemap, and `ecopages preview` does not serve them. A response the build can write as a file, such as `llms.txt` or a feed, is a [Generated File](/docs/core/generated-files) instead.
 
 See [Deployment](/docs/reference/deployment) for the build steps.
 
@@ -214,31 +214,11 @@ A route can carry a literal file extension, matched like an Explicit Route and r
 
 The dot after the param starts the suffix, exactly as in `app.ts` (`:handle.md`). Dotted URLs that no route claims serve from disk, so `/products/report.csv` stays an asset unless a route claims it.
 
-### Emitting the files at build
-
-An endpoint that exports `paths` — the same hook a Page uses — writes the response of each listed path during `ecopages build`. In production every `GET` or `HEAD` the endpoint matches is served from the written files, so a path `paths` did not list answers 404. `ecopages dev` answers a listed path with the file the build would write: the same body, and the content type of its extension and its ETag, as production serves it, so headers the handler sets are not sent in either mode. Its cache headers are those of development, as for every file the dev server serves. It answers 404 for any other path, including one spelled with an encoded slash, rejects a list the build would reject, and reads `paths` on each request so an edit to the list shows without a restart:
-
-```typescript
-import { defineGet } from '@ecopages/core';
-
-export const paths = async () => {
-	const products = await getProducts();
-	return products.map((product) => ({ params: { handle: product.handle } }));
-};
-
-export const GET = defineGet({
-	handler: async ({ params, response }) =>
-		response
-			.headers({ 'Content-Type': 'text/markdown; charset=utf-8' })
-			.text(await renderProductMarkdown(params.handle)),
-});
-```
-
-An endpoint that exports `paths` needs a literal file extension in its route (`feed.xml.api.ts`, `[handle].md.api.ts`), because it writes files and a path without one has no file name; without one, loading the endpoint fails naming its file. The `GET` must be plain: no middleware and no schema, and it must answer HTTP 200 for every listed path, or the build fails naming that path and the status it got. Each listed path must be a file path this route owns, must not collide with another export, and must not collide with a `public/` asset — the build and `ecopages dev` both fail naming the endpoint file and the asset.
+An endpoint does not export `paths`: loading one that does fails with a message that points to [Generated Files](/docs/core/generated-files#from-an-endpoint-with-paths), which write a file per listed path at build. An endpoint route must not collide with a `public/` asset — the build and `ecopages dev` both fail naming the endpoint file and the asset.
 
 ### Content negotiation
 
-In server deployments (`ecopages start`) and dev, a request for `/x` whose `Accept` prefers `text/markdown` over `text/html`, respecting q-values, gets the response of the matching `/x.md` route when one exists; a browser's usual `Accept` keeps the HTML. Every response for a path that has a twin carries `Vary: Accept`, so caches never mix the two. Static hosting keeps serving the `.md` URLs directly.
+In server deployments (`ecopages start`) and dev, a request for `/x` whose `Accept` prefers `text/markdown` over `text/html`, respecting q-values, gets the response of the matching `/x.md` route when one exists (a Generated File twin only for a path its `paths` lists); a browser's usual `Accept` keeps the HTML. Every response for a path a `.md` route matches carries `Vary: Accept`, so caches never mix the two. Static hosting keeps serving the `.md` URLs directly.
 
 ## Limits
 

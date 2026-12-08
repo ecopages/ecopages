@@ -135,6 +135,12 @@ Ecopages now discovers the document shell and error pages semantically:
 	then be deployed with `dist/`. See [Deployment](/docs/reference/deployment#2-what-to-deploy).
 </ApiField>
 
+<ApiField name="build.output" type="'auto' | 'static'" defaultValue="'auto'">
+	`'auto'` bundles a server into `dist/server/` only when a route needs one. `'static'` requires a static site: the
+	build fails when any route needs a server, listing each one with the reason. See
+	[Static-only builds](/docs/reference/deployment#static-only-builds).
+</ApiField>
+
 <ApiField
 	name="robotsTxt"
 	type="{ preferences: RobotsPreference }"

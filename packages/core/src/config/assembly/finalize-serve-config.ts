@@ -278,6 +278,17 @@ function resolveStandalone(
 	return { include: [...include] };
 }
 
+/** @throws When `output` is neither `'auto'` nor `'static'`. */
+function resolveBuildOutput(
+	output: NonNullable<EcoPagesUserConfig['build']>['output'],
+): EcoPagesAppConfig['build']['output'] {
+	if (output === undefined) return 'auto';
+	if (output !== 'auto' && output !== 'static') {
+		throw new Error(`build.output must be 'auto' or 'static', got ${JSON.stringify(output)}.`);
+	}
+	return output;
+}
+
 /** The options of {@link resolveServeConfig}. */
 type ResolveServeConfigOptions = FinalizeEcoPagesConfigOptions & {
 	/**
@@ -357,7 +368,10 @@ export function resolveServeConfig(
 		maxRequestBodySize: userConfig.maxRequestBodySize ?? DEFAULT_MAX_REQUEST_BODY_SIZE,
 		cache: userConfig.cache,
 		devToolbar: userConfig.devToolbar,
-		build: { standalone: resolveStandalone(userConfig.build?.standalone) },
+		build: {
+			standalone: resolveStandalone(userConfig.build?.standalone),
+			output: resolveBuildOutput(userConfig.build?.output),
+		},
 	};
 	return {
 		...partialConfig,

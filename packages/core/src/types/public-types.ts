@@ -107,6 +107,14 @@ export type {
 } from './eco-api-types.ts';
 
 export type {
+	GeneratedFile,
+	GeneratedFileContent,
+	GeneratedFileContext,
+	GeneratedFileOptions,
+	JsonValue,
+} from './generated-file.ts';
+
+export type {
 	AnyEcoMiddleware,
 	EcoMiddleware,
 	ListLocals,

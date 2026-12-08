@@ -32,6 +32,9 @@ import type { EcoBuildPlugin } from '../contracts/build-types.ts';
 import { assertBuildSucceeded } from '../build-log.ts';
 import { assertBuildFailed } from '../../__fixtures__/build/build-result.ts';
 
+/** Logs each outside-root report, as the deploy step logs what the server graph recorded. */
+const reportToLogger = ({ warning }: { warning: string }) => appLogger.warn(warning);
+
 let workDir: string;
 
 beforeEach(() => {
@@ -2219,7 +2222,7 @@ describe('RolldownBuildAdapter', () => {
 			target: 'node',
 			format: 'esm',
 			externalPackages: true,
-			reportPackagesOutsideRoot: true,
+			reportPackagesOutsideRoot: reportToLogger,
 			root: workDir,
 		});
 
@@ -2235,7 +2238,7 @@ describe('RolldownBuildAdapter', () => {
 	test('a server entry build names one outside package in the singular', async () => {
 		const warn = vi.spyOn(appLogger, 'warn').mockReturnValue(appLogger);
 
-		const result = await buildWithCoreImports(['oxc-parser'], { reportPackagesOutsideRoot: true });
+		const result = await buildWithCoreImports(['oxc-parser'], { reportPackagesOutsideRoot: reportToLogger });
 
 		assertBuildSucceeded(result, 'Build failed');
 		expect(String(warn.mock.calls[0]?.[0])).toContain('imports 1 package from outside the app folder (oxc-parser)');
@@ -2253,7 +2256,7 @@ describe('RolldownBuildAdapter', () => {
 				'oxc-parser',
 				'oxc-resolver',
 			],
-			{ reportPackagesOutsideRoot: true },
+			{ reportPackagesOutsideRoot: reportToLogger },
 		);
 
 		assertBuildSucceeded(result, 'Build failed');
@@ -2269,12 +2272,12 @@ describe('RolldownBuildAdapter', () => {
 		await buildWithCoreImports(['oxc-parser'], {
 			...staged,
 			naming: 'worker.mjs',
-			reportPackagesOutsideRoot: true,
+			reportPackagesOutsideRoot: reportToLogger,
 		});
 		await buildWithCoreImports(['@ecopages/logger', 'oxc-parser'], {
 			...staged,
 			naming: 'app.bundle.mjs',
-			reportPackagesOutsideRoot: true,
+			reportPackagesOutsideRoot: reportToLogger,
 		});
 
 		expect(warn.mock.calls.map((call) => String(call[0]).split(';')[0])).toEqual([
@@ -2295,7 +2298,7 @@ describe('RolldownBuildAdapter', () => {
 			target: 'node',
 			format: 'esm',
 			externalPackages: true,
-			reportPackagesOutsideRoot: true,
+			reportPackagesOutsideRoot: reportToLogger,
 			root: workDir,
 		});
 

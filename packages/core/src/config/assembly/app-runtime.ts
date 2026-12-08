@@ -88,6 +88,14 @@ export interface AppRuntime {
 	 */
 	serverGraphPackageImports: Map<string, ServerGraphPackageImport>;
 	/**
+	 * The warning of each production server output that imports packages from outside the app folder, by output.
+	 *
+	 * @remarks
+	 * Logged when the build writes the deploy manifest, and only for a server it does not make standalone: a
+	 * static-only build discards its graph, and a standalone one copies those packages beside it.
+	 */
+	serverGraphPackagesOutsideRoot: Map<string, string>;
+	/**
 	 * Every module the server graph build emitted as its own file, by its real source path, relative to the graph.
 	 *
 	 * @remarks
@@ -186,6 +194,7 @@ export function createAppRuntime(appConfig: EcoPagesAppConfig, options: AppRunti
 		sourceKeys,
 		staticGenerationActive: false,
 		serverGraphPackageImports: new Map(),
+		serverGraphPackagesOutsideRoot: new Map(),
 	};
 	appConfig.appRuntime = runtime;
 	return runtime;

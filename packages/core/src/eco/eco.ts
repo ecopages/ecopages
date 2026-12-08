@@ -3,6 +3,7 @@
  * @module
  */
 
+import { createGeneratedFile } from '../types/generated-file.ts';
 import type {
 	EcoComponent,
 	EcoHtmlComponent,
@@ -248,4 +249,5 @@ export const eco: Eco = {
 	html,
 	layout,
 	page,
+	file: createGeneratedFile,
 };

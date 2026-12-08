@@ -828,7 +828,7 @@ describe('writeStandaloneServer', () => {
 	it('copies nothing when the config opts out', async () => {
 		const app = write(tempDir(), { ...pkg('declared', '1.0.0'), 'dist/server/app.mjs': "import 'declared';" });
 		const appConfig = appConfigWith(app, [{ specifier: 'declared', emittedAs: 'declared' }]);
-		appConfig.build = { standalone: false };
+		appConfig.build = { standalone: false, output: 'auto' };
 
 		expect(await writeStandaloneServer(appConfig, path.join(app, 'dist/server'))).toBeUndefined();
 		expect(readdirSync(path.join(app, 'dist/server'))).toEqual(['app.mjs']);

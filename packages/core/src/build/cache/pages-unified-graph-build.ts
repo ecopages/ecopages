@@ -283,6 +283,7 @@ export async function buildServerGraph(
 		ssrScripts.clear();
 		viewImporters.clear();
 		found = undefined;
+		if (serverEntry) requireAppRuntime(appConfig).serverGraphPackagesOutsideRoot.clear();
 		return requireBuildQueue(appConfig).build(
 			createServerBuildRequest(appConfig, {
 				entrypoints: entryRecord,
@@ -295,7 +296,8 @@ export async function buildServerGraph(
 				...(serverEntry && entryGraph
 					? {
 							sourcemap: 'linked' as const,
-							reportPackagesOutsideRoot: true,
+							reportPackagesOutsideRoot: ({ output, warning }: { output: string; warning: string }) =>
+								requireAppRuntime(appConfig).serverGraphPackagesOutsideRoot.set(output, warning),
 							serverGraph: {
 								entryPath: path.resolve(serverEntry.entryPath),
 								appRoot: appConfig.rootDir,

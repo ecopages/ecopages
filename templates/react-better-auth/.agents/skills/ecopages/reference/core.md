@@ -15,7 +15,7 @@
 ```
 project/
 ├── src/
-│   ├── pages/          # Filesystem Routes: Pages (eco.page, MDX, .html) and Endpoints (*.api.ts)
+│   ├── pages/          # Filesystem Routes: Pages (eco.page, MDX, .html), Endpoints (*.api.ts), Generated Files (*.<ext>.file.ts)
 │   ├── views/          # Convention: handler-rendered views
 │   ├── layouts/        # Convention: layouts
 │   ├── components/     # Convention: components
@@ -34,13 +34,14 @@ Semantic discovery: `src/includes/html.*` and the error pages `src/pages/<status
 
 - `eco.component()` — reusable components; **required** when declaring dependencies (scripts, stylesheets, child components)
 - `eco.page()` — page routes with metadata, layouts, `paths`, `props`
+- `eco.file()` — Generated Files: build-time `content` written as `llms.txt`, `feed.xml`, `search.json`, ...
 - `eco.layout()` / `eco.html()` — semantic aliases for layouts and document shell
 
 Browser scripts attach only through `dependencies.scripts`. Name them `<name>.script.ts` by convention: the suffix keeps the file out of routing but injects nothing.
 
 ## Pages and views
 
-**Pages (`src/pages/`)** — Filesystem Routes, static by default (see Cache Strategy below). A route file default-exports a literal `eco.page(...)` call (no wrapper or alias), an HTML Page or an MDX module; anything else there fails the build. A file is not a route when its name has a `.server` or `.script` suffix (`.ts`, `.tsx`, `.js`, `.jsx`) or a `_` prefix on any path segment (`_card.tsx`, `_layout.tsx`). A `*.api.ts` (or `.api.tsx`, `.api.js`, `.api.jsx`) file under `src/pages` is an endpoint file instead; see [server.md](server.md#endpoint-files).
+**Pages (`src/pages/`)** — Filesystem Routes, static by default (see Cache Strategy below). A route file default-exports a literal `eco.page(...)` call (no wrapper or alias), an HTML Page or an MDX module; anything else there fails the build. A file is not a route when its name has a `.server` or `.script` suffix (`.ts`, `.tsx`, `.js`, `.jsx`) or a `_` prefix on any path segment (`_card.tsx`, `_layout.tsx`). A `*.api.ts` (or `.api.tsx`, `.api.js`, `.api.jsx`) file under `src/pages` is an endpoint file instead, and a `<name>.<ext>.file.ts` (or `.file.js`) file a Generated File; see [server.md](server.md#endpoint-files) and [server.md](server.md#generated-files).
 
 **Views** — `eco.page()` defaults imported by the server entry and rendered from handlers, in any folder (`src/views/` by convention); see [server.md](server.md#pages-vs-views).
 

@@ -4,6 +4,7 @@ import type { RouteRegistry } from '../../../router/server/route-registry.ts';
 import type { ExplicitStaticRouteMatcher } from '../http/explicit-static-route-matcher.ts';
 import type { FileSystemResponseMatcher } from '../http/fs-server-response-matcher.ts';
 import type { EndpointRouteHandler } from '../http/endpoint-route-handler.ts';
+import type { GeneratedFileRouteHandler } from '../http/generated-file-route-handler.ts';
 import type { IHmrManager } from '../../../types/contracts.ts';
 import { HttpError } from '../../../errors/http-error.ts';
 
@@ -33,10 +34,16 @@ function createMockDependencies() {
 		handleMatch: vi.fn(() => Promise.resolve(new Response('Endpoint Content'))),
 	} as unknown as EndpointRouteHandler;
 
+	const GeneratedFileRouteHandler = {
+		handleMatch: vi.fn(() => Promise.resolve(new Response('Generated File'))),
+		answerFile: vi.fn(() => Promise.resolve(new Response('Generated File'))),
+	} as unknown as GeneratedFileRouteHandler;
+
 	return {
 		Router,
 		FileSystemResponseMatcher,
 		EndpointRouteHandler,
+		GeneratedFileRouteHandler,
 		HmrManager,
 	};
 }
@@ -56,11 +63,13 @@ const endpointMatch = {
 describe('ServerRouteHandler', () => {
 	describe('handleResponse', () => {
 		it('hands a matched endpoint route to the endpoint handler with the request context', async () => {
-			const { Router, FileSystemResponseMatcher, EndpointRouteHandler } = createMockDependencies();
+			const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler } =
+				createMockDependencies();
 			const handler = new ServerRouteHandler({
 				router: Router,
 				fileSystemResponseMatcher: FileSystemResponseMatcher,
 				endpointRouteHandler: EndpointRouteHandler,
+				generatedFileRouteHandler: GeneratedFileRouteHandler,
 			});
 			vi.spyOn(Router, 'matchRequest').mockReturnValueOnce(endpointMatch);
 			const request = new Request('http://localhost/api/users');
@@ -79,11 +88,13 @@ describe('ServerRouteHandler', () => {
 		});
 
 		it('lets an explicit static route win over an endpoint on the same pathname', async () => {
-			const { Router, FileSystemResponseMatcher, EndpointRouteHandler } = createMockDependencies();
+			const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler } =
+				createMockDependencies();
 			const handler = new ServerRouteHandler({
 				router: Router,
 				fileSystemResponseMatcher: FileSystemResponseMatcher,
 				endpointRouteHandler: EndpointRouteHandler,
+				generatedFileRouteHandler: GeneratedFileRouteHandler,
 				explicitStaticRouteMatcher: {
 					match: vi.fn(() => ({ route: { path: '/api/users', loader: vi.fn() }, params: {} })),
 					handleMatch: vi.fn(async () => new Response('Static Content')),
@@ -98,11 +109,13 @@ describe('ServerRouteHandler', () => {
 		});
 
 		it('keeps dotted Page paths routable and sends an unmatched asset path to the fallback', async () => {
-			const { Router, FileSystemResponseMatcher, EndpointRouteHandler } = createMockDependencies();
+			const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler } =
+				createMockDependencies();
 			const handler = new ServerRouteHandler({
 				router: Router,
 				fileSystemResponseMatcher: FileSystemResponseMatcher,
 				endpointRouteHandler: EndpointRouteHandler,
+				generatedFileRouteHandler: GeneratedFileRouteHandler,
 			});
 			const routeMatch = {
 				requestedPathname: '/v1.2',
@@ -141,11 +154,13 @@ describe('ServerRouteHandler', () => {
 			['*/*', 'Matched Content'],
 			[null, 'Matched Content'],
 		])('negotiates a Page with a Markdown twin for Accept %s', async (accept, expected) => {
-			const { Router, FileSystemResponseMatcher, EndpointRouteHandler } = createMockDependencies();
+			const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler } =
+				createMockDependencies();
 			const handler = new ServerRouteHandler({
 				router: Router,
 				fileSystemResponseMatcher: FileSystemResponseMatcher,
 				endpointRouteHandler: EndpointRouteHandler,
+				generatedFileRouteHandler: GeneratedFileRouteHandler,
 			});
 			vi.spyOn(Router, 'matchRequest').mockImplementation((url) => {
 				const { pathname } = new URL(url);
@@ -185,11 +200,13 @@ describe('ServerRouteHandler', () => {
 		});
 
 		it('keeps Vary: Accept on the error response of a path that has a Markdown twin', async () => {
-			const { Router, FileSystemResponseMatcher, EndpointRouteHandler } = createMockDependencies();
+			const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler } =
+				createMockDependencies();
 			const handler = new ServerRouteHandler({
 				router: Router,
 				fileSystemResponseMatcher: FileSystemResponseMatcher,
 				endpointRouteHandler: EndpointRouteHandler,
+				generatedFileRouteHandler: GeneratedFileRouteHandler,
 			});
 			vi.spyOn(Router, 'matchRequest').mockImplementation((url) => {
 				const { pathname } = new URL(url);
@@ -208,12 +225,110 @@ describe('ServerRouteHandler', () => {
 			expect(response.headers.get('Vary')).toBe('Accept');
 		});
 
-		it('keeps a Page without a Markdown twin as HTML for a client that prefers Markdown', async () => {
-			const { Router, FileSystemResponseMatcher, EndpointRouteHandler } = createMockDependencies();
+		it('hands a matched Generated File to its handler', async () => {
+			const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler } =
+				createMockDependencies();
 			const handler = new ServerRouteHandler({
 				router: Router,
 				fileSystemResponseMatcher: FileSystemResponseMatcher,
 				endpointRouteHandler: EndpointRouteHandler,
+				generatedFileRouteHandler: GeneratedFileRouteHandler,
+			});
+			const fileMatch = {
+				...endpointMatch,
+				requestedPathname: '/llms.txt',
+				templateRoute: { ...endpointMatch.templateRoute, role: 'file', pathname: '/llms.txt' },
+			} as const;
+			vi.spyOn(Router, 'matchRequest').mockReturnValueOnce(fileMatch);
+			const request = new Request('http://localhost/llms.txt');
+
+			const response = await handler.handleResponse(request, {});
+
+			expect(await response.text()).toBe('Generated File');
+			expect(GeneratedFileRouteHandler.handleMatch).toHaveBeenCalledWith(fileMatch, request);
+			expect(EndpointRouteHandler.handleMatch).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			[true, 'Generated File'],
+			[false, 'Matched Content'],
+		])(
+			'answers Accept: text/markdown with a Generated File twin only when it writes the file (%s)',
+			async (exists, expected) => {
+				const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler } =
+					createMockDependencies();
+				const handler = new ServerRouteHandler({
+					router: Router,
+					fileSystemResponseMatcher: FileSystemResponseMatcher,
+					endpointRouteHandler: EndpointRouteHandler,
+					generatedFileRouteHandler: GeneratedFileRouteHandler,
+				});
+				vi.spyOn(Router, 'matchRequest').mockImplementation((url) => {
+					const { pathname } = new URL(url);
+					const role = pathname.endsWith('.md') ? 'file' : 'page';
+					return {
+						...endpointMatch,
+						requestedPathname: pathname,
+						templateRoute: { ...endpointMatch.templateRoute, role, pathname },
+					};
+				});
+				vi.mocked(GeneratedFileRouteHandler.answerFile).mockResolvedValue(
+					exists ? new Response('Generated File') : undefined,
+				);
+
+				const response = await handler.handleResponse(
+					new Request('http://localhost/docs/internal/notes', { headers: { Accept: 'text/markdown' } }),
+					{},
+				);
+
+				expect(response.status).toBe(200);
+				expect(await response.text()).toBe(expected);
+				expect(response.headers.get('Vary')).toBe('Accept');
+				expect(new URL(vi.mocked(GeneratedFileRouteHandler.answerFile).mock.calls[0]![1].url).pathname).toBe(
+					'/docs/internal/notes.md',
+				);
+			},
+		);
+
+		it("renders the app's server error, with Vary: Accept, when a Generated File twin fails in development", async () => {
+			const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler } =
+				createMockDependencies();
+			const handler = new ServerRouteHandler({
+				router: Router,
+				fileSystemResponseMatcher: FileSystemResponseMatcher,
+				endpointRouteHandler: EndpointRouteHandler,
+				generatedFileRouteHandler: GeneratedFileRouteHandler,
+			});
+			vi.spyOn(Router, 'matchRequest').mockImplementation((url) => {
+				const { pathname } = new URL(url);
+				const role = pathname.endsWith('.md') ? 'file' : 'page';
+				return {
+					...endpointMatch,
+					requestedPathname: pathname,
+					templateRoute: { ...endpointMatch.templateRoute, role, pathname },
+				};
+			});
+			const failure = new Error('paths failed');
+			vi.mocked(GeneratedFileRouteHandler.answerFile).mockRejectedValue(failure);
+
+			const response = await handler.handleResponse(
+				new Request('http://localhost/docs/guide', { headers: { Accept: 'text/markdown' } }),
+				{},
+			);
+
+			expect(response.status).toBe(500);
+			expect(response.headers.get('Vary')).toBe('Accept');
+			expect(FileSystemResponseMatcher.renderServerError).toHaveBeenCalledWith('/docs/guide.md', failure);
+		});
+
+		it('keeps a Page without a Markdown twin as HTML for a client that prefers Markdown', async () => {
+			const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler } =
+				createMockDependencies();
+			const handler = new ServerRouteHandler({
+				router: Router,
+				fileSystemResponseMatcher: FileSystemResponseMatcher,
+				endpointRouteHandler: EndpointRouteHandler,
+				generatedFileRouteHandler: GeneratedFileRouteHandler,
 			});
 			vi.spyOn(Router, 'matchRequest').mockImplementation((url) => {
 				const { pathname } = new URL(url);
@@ -248,11 +363,13 @@ describe('ServerRouteHandler', () => {
 				error: HttpError.NotFound('Post not found'),
 			},
 		])('renders a server error when an explicit static route throws $name', async ({ url, path, error }) => {
-			const { Router, FileSystemResponseMatcher, EndpointRouteHandler } = createMockDependencies();
+			const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler } =
+				createMockDependencies();
 			const handler = new ServerRouteHandler({
 				router: Router,
 				fileSystemResponseMatcher: FileSystemResponseMatcher,
 				endpointRouteHandler: EndpointRouteHandler,
+				generatedFileRouteHandler: GeneratedFileRouteHandler,
 				explicitStaticRouteMatcher: {
 					match: vi.fn(() => ({ route: { path, loader: vi.fn() }, params: {} })),
 					handleMatch: vi.fn(async () => {
@@ -270,11 +387,13 @@ describe('ServerRouteHandler', () => {
 
 	describe('handleNoMatch', () => {
 		it('should broadcast error if handleNoMatch throws', async () => {
-			const { Router, FileSystemResponseMatcher, EndpointRouteHandler, HmrManager } = createMockDependencies();
+			const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler, HmrManager } =
+				createMockDependencies();
 			const handler = new ServerRouteHandler({
 				router: Router,
 				fileSystemResponseMatcher: FileSystemResponseMatcher,
 				endpointRouteHandler: EndpointRouteHandler,
+				generatedFileRouteHandler: GeneratedFileRouteHandler,
 			});
 
 			FileSystemResponseMatcher.handleNoMatch = vi.fn(() => {

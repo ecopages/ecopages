@@ -1,3 +1,4 @@
+import type { RouteRole } from './route-registry.ts';
 import { HttpError } from '../../errors/http-error.ts';
 import { normalizePathname } from '../../utils/path-pattern.ts';
 import type { PageParams } from '../../types/contracts.ts';
@@ -207,14 +208,27 @@ export function compileSegmentPattern<S extends SegmentPathSyntax>(pattern: stri
  *
  * @remarks
  * A suffix on a Param or catch-all, such as `[slug].html` or `[...path].md`, claims one for every route. A dot in a
- * literal final segment claims one only for an endpoint (`feed.xml.api.ts`): for a Page it is part of the name, so
- * `docs/api.reference.tsx` is the Page `/docs/api.reference`, written as `docs/api.reference.html`.
+ * literal final segment claims one only for an endpoint or a Generated File (`feed.xml.api.ts`, `llms.txt.file.ts`):
+ * for a Page it is part of the name, so `docs/api.reference.tsx` is the Page `/docs/api.reference`, written as
+ * `docs/api.reference.html`.
  */
-export function hasLiteralRouteExtension(pattern: SegmentPattern, role: 'page' | 'endpoint'): boolean {
+export function hasLiteralRouteExtension(pattern: SegmentPattern, role: RouteRole): boolean {
 	const last = pattern.segments.at(-1);
 	if (!last || last.kind === 'wildcard') return false;
 	if (last.kind !== 'literal') return last.suffix !== '';
-	return role === 'endpoint' && /\.[a-z][\w+-]*$/iu.test(last.value);
+	return role !== 'page' && LITERAL_EXTENSION.test(last.value);
+}
+
+const LITERAL_EXTENSION = /\.([a-z][\w+-]*)$/iu;
+
+/**
+ * The file extension the final segment of `pattern` ends with, without the dot, as every path the route matches ends
+ * with it: `md` for `/docs/[...slug].md`, `txt` for `/llms.txt`, or `undefined` when the segment has none.
+ */
+export function readLiteralRouteExtension(pattern: SegmentPattern): string | undefined {
+	const last = pattern.segments.at(-1);
+	if (!last || last.kind === 'wildcard') return undefined;
+	return LITERAL_EXTENSION.exec(last.kind === 'literal' ? last.value : last.suffix)?.[1];
 }
 
 /**

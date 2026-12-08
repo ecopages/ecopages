@@ -848,7 +848,7 @@ A `PUT /api/posts/hello` answers `405` with `Allow: GET, DELETE, PATCH`. The han
 **Cons:**
 - No shared prefix middleware; each method export lists its own
 - `HEAD` and `OPTIONS` are not answered unless exported
-- A URL with a literal file extension, such as `/feed.xml`, is a Filesystem Route too: `feed.xml.api.ts` answers it, with `paths` writing the files at build. See [Endpoint Files](/docs/server/endpoint-files#literal-file-extensions)
+- A URL with a literal file extension, such as `/feed.xml`, is a Filesystem Route too: `feed.xml.file.ts` writes it at build as a [Generated File](/docs/core/generated-files), and `feed.xml.api.ts` answers it per request. See [Endpoint Files](/docs/server/endpoint-files#literal-file-extensions)
 - Handlers import their dependencies, so tests mock modules instead of injecting them
 
 See [Endpoint Files](/docs/server/endpoint-files) for the full rules.

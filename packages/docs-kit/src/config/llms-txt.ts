@@ -44,7 +44,7 @@ export function renderLlmsTxt(
 
 	for (const [section, pages] of pagesInSidebarOrder(entries, sections)) {
 		const links = pages.map((page) => ({ title: page.title, path: urls.markdownTwin(page) ?? urls.page(page) }));
-		lines.push(...linkList(sections[section]?.title ?? section, links, urls));
+		lines.push(...linkList(Object.hasOwn(sections, section) ? sections[section]!.title : section, links, urls));
 	}
 	for (const extra of options.extraSections ?? []) lines.push(...linkList(extra.title, extra.links, urls));
 
@@ -59,7 +59,7 @@ function pagesInSidebarOrder(entries: readonly DocsEntry[], sections: DocsSectio
 		const section = entry.segments[0] ?? '';
 		pagesBySection.set(section, [...(pagesBySection.get(section) ?? []), entry]);
 	}
-	const undeclared = [...pagesBySection.keys()].filter((section) => !(section in sections)).sort();
+	const undeclared = [...pagesBySection.keys()].filter((section) => !Object.hasOwn(sections, section)).sort();
 	return [...Object.keys(sections), ...undeclared].flatMap((section) => {
 		const pages = pagesBySection.get(section);
 		return pages ? [[section, pages] as [string, DocsEntry[]]] : [];

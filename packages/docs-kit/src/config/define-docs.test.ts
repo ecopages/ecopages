@@ -124,6 +124,15 @@ describe('defineDocs features', () => {
 		expect(docs.sitemap.extraUrls).toEqual(['/llms.txt']);
 	});
 
+	it('lists an undeclared section named like an Object property', async () => {
+		const docs = defineDocs({ ...base, features: { llmsTxt: { title: 'Example' } } });
+		const constructorEntry = { slug: 'constructor/intro', segments: ['constructor', 'intro'], title: 'Ctor' };
+
+		expect(await docs.files.llmsTxt([constructorEntry]).content({ params: {}, appConfig })).toContain(
+			'## constructor\n\n- [Ctor](https://docs.example.test/docs/constructor/intro)\n',
+		);
+	});
+
 	it('links HTML pages from llms.txt when the site has no twins', async () => {
 		const docs = defineDocs({ ...base, features: { llmsTxt: { title: 'Example' } } });
 

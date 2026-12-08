@@ -127,6 +127,12 @@ describe('resolveServeConfig basePath and baseUrl', () => {
 		expect(() => resolveServeConfig({ rootDir: '/project', basePath: '/a/../b' })).toThrow('segment ".."');
 	});
 
+	test('rejects a basePath inside a root folder of the dev server endpoints', () => {
+		expect(() => resolveServeConfig({ rootDir: '/project', basePath: '/assets' })).toThrow(
+			'Invalid basePath "/assets": it cannot start with "/assets", where the dev server answers its own endpoints.',
+		);
+	});
+
 	test('accepts a baseUrl origin with or without a trailing slash', () => {
 		expect(resolveServeConfig({ rootDir: '/project', baseUrl: 'https://example.test/' }).baseUrl).toBe(
 			'https://example.test/',

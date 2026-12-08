@@ -67,7 +67,7 @@ In development, adding, changing, or removing `eco.config.ts` or a supported pro
 </ApiField>
 
 <ApiField name="basePath" defaultValue="''" type="string">
-	The path the site is served under, such as `/repo` for `https://user.github.io/repo/`. `''` and `'/'` mean the origin root; `repo`, `/repo` and `/repo/` all become `/repo`. Each segment may hold letters, digits, `.`, `_`, `~` and `-`. The build records it and no environment variable overrides it, so `ECOPAGES_BASE_URL` changes the origin only. Links your app writes go through `withBasePath()`:
+	The path the site is served under, such as `/repo` for `https://user.github.io/repo/`. `''` and `'/'` mean the origin root; `repo`, `/repo` and `/repo/` all become `/repo`. Each segment may hold letters, digits, `.`, `_`, `~` and `-`, and the first may not be `assets` or `_hmr`, where the dev server answers its own endpoints. The build records it and no environment variable overrides it, so `ECOPAGES_BASE_URL` changes the origin only. Links your app writes go through `withBasePath()`:
 
 	```ts
 	import { toAbsoluteUrl, withBasePath } from '@ecopages/core';

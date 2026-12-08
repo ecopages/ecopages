@@ -41,6 +41,21 @@ describe('normalizeBasePath', () => {
 	});
 });
 
+describe('normalizeBasePath and the dev server endpoints', () => {
+	it.each(['/assets', '/assets/docs', 'assets', '/_hmr'])(
+		'rejects %j, which starts in a root dev endpoint folder',
+		(input) => {
+			expect(() => normalizeBasePath(input)).toThrow(
+				/cannot start with "\/(?:assets|_hmr)", where the dev server answers/u,
+			);
+		},
+	);
+
+	it.each(['/docs/assets', '/my-assets', '/hmr'])('accepts %j, whose first segment is free', (input) => {
+		expect(normalizeBasePath(input)).toBe(input);
+	});
+});
+
 describe('joinBasePath', () => {
 	it('prefixes the root, a path, and keeps query and hash', () => {
 		expect(joinBasePath('/sub', '/')).toBe('/sub/');

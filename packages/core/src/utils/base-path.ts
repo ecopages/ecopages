@@ -1,3 +1,5 @@
+import { HMR_WEBSOCKET_PATH, RESOLVED_ASSETS_DIR } from '../constants.ts';
+
 /**
  * The process environment key that carries the app's Base Path.
  *
@@ -7,12 +9,23 @@
  */
 export const BASE_PATH_ENV = '__ECOPAGES_BASE_PATH__';
 
+/**
+ * First segments a Base Path may not start with: the root folders of the dev server's own endpoints
+ * (`/assets/__eco_dev__`, `/assets/vendors`, `/_hmr`).
+ *
+ * @remarks
+ * The dev server answers those endpoints at the origin root before it resolves the Base Path, so a Base Path inside
+ * one of these folders would shadow some of the site's own paths in dev only.
+ */
+const RESERVED_FIRST_SEGMENTS: ReadonlySet<string> = new Set([RESOLVED_ASSETS_DIR, HMR_WEBSOCKET_PATH.slice(1)]);
+
 const BASE_PATH_SEGMENT = /^[A-Za-z0-9._~-]+$/u;
 
 /**
  * Normalizes a `basePath` option to `''` for the origin root or `/seg[/seg]`, with no trailing slash.
  *
- * @throws When a segment is empty, `.` or `..`, or holds a character outside `[A-Za-z0-9._~-]`; the error names it.
+ * @throws When a segment is empty, `.` or `..`, or holds a character outside `[A-Za-z0-9._~-]`, or the first segment
+ * is a root folder of the dev server's endpoints (`assets`, `_hmr`); the error names it.
  */
 export function normalizeBasePath(value: string): string {
 	const trimmed = value.trim();
@@ -24,6 +37,12 @@ export function normalizeBasePath(value: string): string {
 				`Invalid basePath ${JSON.stringify(value)}: segment ${JSON.stringify(segment)} is not allowed. Use path segments of letters, digits, ".", "_", "~" and "-", such as "/docs".`,
 			);
 		}
+	}
+	const [first = ''] = inner.split('/');
+	if (RESERVED_FIRST_SEGMENTS.has(first)) {
+		throw new Error(
+			`Invalid basePath ${JSON.stringify(value)}: it cannot start with "/${first}", where the dev server answers its own endpoints. Use another first segment, such as "/docs".`,
+		);
 	}
 	return `/${inner}`;
 }

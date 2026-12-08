@@ -1,5 +1,6 @@
 export { ContentScanner } from './content-scanner.ts';
 export type { ContentScannerConfig } from './content-scanner.ts';
+export { readContentEntrySource } from './entry-source.ts';
 export {
 	CONTENT_PROCESSOR_NAME,
 	CONTENT_VIRTUAL_MODULE_PATTERN,

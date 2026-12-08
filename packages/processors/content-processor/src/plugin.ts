@@ -225,6 +225,19 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 		return scanner;
 	}
 
+	/**
+	 * Reads the source of one collection entry as it is on disk now.
+	 *
+	 * @remarks
+	 * The file comes from the collection's scanner, which the watcher keeps current, and is read on every call, so a
+	 * development request sees the last save without a restart. Build-time readers such as Generated Files call it;
+	 * a production server never does, since a deploy need not hold the sources.
+	 * @throws When the collection is not configured or the slug is not one of its entries.
+	 */
+	async readEntrySource(collectionName: string, slug: string): Promise<string> {
+		return this.getOrCreateScanner(collectionName).getRawContent(slug);
+	}
+
 	private async regenerateCollectionModule(collectionName: string): Promise<void> {
 		if (!this.context?.cache) {
 			throw new Error('Content processor requires context to be set');

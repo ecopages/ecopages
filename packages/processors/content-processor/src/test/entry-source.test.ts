@@ -1,0 +1,65 @@
+import { randomUUID } from 'node:crypto';
+import os from 'node:os';
+import { path } from '@ecopages/file-system/path';
+import { afterEach, describe, expect, test } from 'vitest';
+import type { EcoPagesAppConfig } from '@ecopages/core';
+import { finalizeEcoPagesConfig } from '@ecopages/core/config';
+import { fileSystem } from '@ecopages/file-system';
+import { readContentEntrySource } from '../entry-source.ts';
+import { contentProcessorPlugin } from '../plugin.ts';
+import { testContentSchema } from './test-schema.ts';
+
+const tempRoots: string[] = [];
+
+afterEach(() => {
+	for (const root of tempRoots.splice(0)) fileSystem.remove(root);
+});
+
+async function createApp(files: Record<string, string>) {
+	const rootDir = path.join(os.tmpdir(), `ecopages-entry-source-${randomUUID()}`);
+	tempRoots.push(rootDir);
+	for (const [file, content] of Object.entries(files)) {
+		fileSystem.ensureDir(path.dirname(path.join(rootDir, file)));
+		fileSystem.write(path.join(rootDir, file), content);
+	}
+	const plugin = contentProcessorPlugin({
+		options: { collections: { docs: { contentDir: 'content/docs', schema: testContentSchema } } },
+	});
+	const appConfig = await finalizeEcoPagesConfig({
+		rootDir,
+		baseUrl: 'http://localhost:3000',
+		processors: [plugin],
+	});
+	plugin.setContext(appConfig);
+	return { appConfig, rootDir };
+}
+
+const intro = '---\ntitle: Intro\ndescription: Welcome\n---\n# Intro\n';
+
+describe('readContentEntrySource', () => {
+	test('reads an entry source through the app content processor, as the file is now', async () => {
+		const { appConfig, rootDir } = await createApp({ 'src/content/docs/guide/intro.mdx': intro });
+
+		expect(await readContentEntrySource(appConfig, 'docs', 'guide/intro')).toBe(intro);
+
+		fileSystem.write(path.join(rootDir, 'src/content/docs/guide/intro.mdx'), `${intro}\nEdited.\n`);
+		expect(await readContentEntrySource(appConfig, 'docs', 'guide/intro')).toContain('Edited.');
+	});
+
+	test('fails for an unknown slug or collection', async () => {
+		const { appConfig } = await createApp({ 'src/content/docs/intro.mdx': intro });
+
+		await expect(readContentEntrySource(appConfig, 'docs', 'missing')).rejects.toThrow(
+			'Unknown content entry: missing',
+		);
+		await expect(readContentEntrySource(appConfig, 'blog', 'intro')).rejects.toThrow(
+			'Unknown content collection: blog',
+		);
+	});
+
+	test('fails naming the fix when the app has no content processor', async () => {
+		await expect(readContentEntrySource({} as EcoPagesAppConfig, 'docs', 'intro')).rejects.toThrow(
+			'Add contentProcessorPlugin() to processors',
+		);
+	});
+});

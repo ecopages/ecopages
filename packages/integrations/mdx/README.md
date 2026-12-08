@@ -79,6 +79,19 @@ reactPlugin({
 
 The React MDX loader derives its file filter from `mdx.extensions`, which replace `compilerOptions.mdxExtensions` rather than merging with them. Declaring a custom extension such as `['.react.mdx']` means only those files compile with React — plain `.mdx` files in the same build stay with whichever integration owns them. MDX entries compiled by React are React components and must be rendered through React-owned routes; see `@ecopages/content-processor` for the content-entry ownership contract.
 
+## Reading MDX without compiling it
+
+`@ecopages/mdx/core/ast` parses a source into the tree your remark plugins see, for build tools that read a page's structure, such as a Markdown export:
+
+```ts
+import { mdxAstToHast, parseMdxAst } from '@ecopages/mdx/core/ast';
+
+const tree = await parseMdxAst(source, { remarkPlugins });
+const hast = mdxAstToHast(tree);
+```
+
+It loads the MDX parser, so import it only from build code or a Generated File.
+
 ## Dependency discovery in MDX
 
 The core MDX loader plugin automatically discovers top-level component and stylesheet imports in MDX files across all integrations. `projectRoot` is required and comes from the app config (`rootDir`); the loader throws if it is missing.

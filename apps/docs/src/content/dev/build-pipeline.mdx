@@ -168,7 +168,7 @@ Server builds pass `externalPackages`. Source code is bundled: the app, workspac
 - A package store whose real path has no `node_modules` segment, and a Yarn Plug'n'Play install (`.zip` archives Node cannot import), are bundled.
 - On Windows, a package on another drive than the output directory has no relative path and stays external as a `file:` URL.
 
-When externalized packages resolve outside the app root, as in a workspace, the server graph build records one line naming the graph, the count and the first five packages (`reportPackagesOutsideRoot`, kept in `AppRuntime.serverGraphPackagesOutsideRoot`). `writeServerGraphDeployManifest()` logs it only for a deploy that imports those packages from where they are installed: a build that publishes a server bundle with `build.standalone: false`. A static-only build, a standalone bundle and `ecopages preview` log nothing; [Deployment](/docs/reference/deployment) tells users what to do about it.
+When externalized packages resolve outside the app root, as in a workspace, the server graph build records one line naming the graph, the count and the first five packages (`reportPackagesOutsideRoot`, kept in `AppRuntime.serverGraphPackagesOutsideRoot`, which each server graph build empties first, so a second build in one runtime logs only its own). `writeServerGraphDeployManifest()` logs it only for a deploy that imports those packages from where they are installed: a build that publishes a server bundle with `build.standalone: false`. A static-only build, a standalone bundle and `ecopages preview` log nothing; [Deployment](/docs/reference/deployment) tells users what to do about it.
 
 ## Server modules
 

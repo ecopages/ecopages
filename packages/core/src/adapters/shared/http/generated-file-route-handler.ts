@@ -10,7 +10,6 @@ import {
 	readLiteralRouteExtension,
 	type ParsedSegmentPath,
 } from '../../../router/server/segment-path-matcher.ts';
-import type { EcoPagesAppConfig as PublicAppConfig } from '../../../types/contracts.ts';
 import { isGeneratedFile, type GeneratedFile } from '../../../types/generated-file.ts';
 import { invariant } from '../../../utils/invariant.ts';
 import { createFileResponse, serveDistFile } from './dist-file-handler.ts';
@@ -98,7 +97,7 @@ async function listFiles(
 ): Promise<ListedFile[]> {
 	const paths = declared.paths;
 	const entries = paths
-		? await naming(route, 'paths', () => paths({ appConfig: router.appConfig as PublicAppConfig, runtimeOrigin }))
+		? await naming(route, 'paths', () => paths({ appConfig: router.appConfig, runtimeOrigin }))
 		: [{ params: {} }];
 	const files = new Set<string>();
 	return entries.map(({ params }) => {
@@ -214,7 +213,7 @@ export class GeneratedFileRouteHandler {
 
 	private async render(route: GeneratedFileRoute, declared: GeneratedFile, listed: ListedFile): Promise<Buffer> {
 		const content = await naming(route, 'content', () =>
-			declared.content({ params: listed.params, appConfig: this.appConfig as PublicAppConfig }),
+			declared.content({ params: listed.params, appConfig: this.appConfig }),
 		);
 		return toFileBytes(content, route);
 	}

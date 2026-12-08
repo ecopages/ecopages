@@ -1,4 +1,4 @@
-import type { EcoPagesAppConfig, GetPaths, PageParams } from './contracts.ts';
+import type { GetPaths, PageBuildContext } from './contracts.ts';
 
 /**
  * Brand on the result of `eco.file()`.
@@ -17,14 +17,11 @@ export type JsonValue =
  * What a Generated File's `content` receives: build-time facts only.
  *
  * @remarks
+ * The build-time context a Page's `props` receives, without `runtimeOrigin`: `params` is `{}` for an exact route.
  * There is no request: the build writes the file once per listed path, and a static host serves those bytes for
  * every request, so a query string, a header or a cookie could never change them.
  */
-export type GeneratedFileContext = {
-	/** The Params of the listed path, `{}` for an exact route. */
-	readonly params: PageParams;
-	readonly appConfig: EcoPagesAppConfig;
-};
+export type GeneratedFileContext = Readonly<Pick<PageBuildContext, 'params' | 'appConfig'>>;
 
 /**
  * What `content` returns: text, written as UTF-8, bytes, or, on a `.json` route, a {@link JsonValue} the build

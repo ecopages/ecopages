@@ -283,6 +283,7 @@ export async function buildServerGraph(
 		ssrScripts.clear();
 		viewImporters.clear();
 		found = undefined;
+		if (serverEntry) requireAppRuntime(appConfig).serverGraphPackagesOutsideRoot.clear();
 		return requireBuildQueue(appConfig).build(
 			createServerBuildRequest(appConfig, {
 				entrypoints: entryRecord,

@@ -1,6 +1,6 @@
 # Docs starter template
 
-An Ecopages docs site using `@ecopages/content-processor`, frontmatter-driven MDX, and a catch-all docs Page. Chrome uses `@ecopages/radiant-ui` (sidebar, TOC, breadcrumb, cycle theme toggle, alerts). Fenced MDX code blocks are highlighted at build time with `@pierre/highlights` (see [Syntax highlighting](#syntax-highlighting)) and include a Copy button; headings get ids at build time so `#fragment` links resolve before any script runs.
+An Ecopages docs site on `@ecopages/docs-kit` and `@ecopages/content-processor`: frontmatter-driven MDX and a catch-all docs Page. Chrome uses `@ecopages/radiant-ui` (sidebar, TOC, breadcrumb, cycle theme toggle, alerts). Fenced MDX code blocks are highlighted at build time with `@pierre/highlights` (see [Syntax highlighting](#syntax-highlighting)) and include a Copy button; headings get ids at build time so `#fragment` links resolve before any script runs.
 
 ## Agent skills
 
@@ -17,20 +17,22 @@ Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framew
 - `src/content/docs/**` — MDX with YAML frontmatter (`title`, `description`, `order`, optional `llms`)
 - `src/content/docs.ts` — frontmatter schema, section order, icons, and sort helpers
 - `src/content-nav.ts` — sidebar navigation from `ecopages:content/docs`
-- `src/lib/docs/` — MDX plugin options (`createDocsMdxPlugins`), heading ids, the Pierre highlighter and its rehype plugin, copy icons, catch-all slug helpers, breadcrumb and previous/next helpers, and LLM URL generation
+- `src/docs.config.ts` — `defineDocs()`: the MDX preset, the docs collection, the Markdown twin and `llms.txt`. Only `eco.config.ts` and the route files under `src/pages` that build those files import it
+- `src/docs.site.ts` — the site origin, sections and features `defineDocs()` reads, and `docsUrls`, the docs URL helper Pages import
+- `src/lib/docs/` — the `CodeTabs` highlighter, catch-all slug helpers, breadcrumbs and site metadata
 - `src/components/code-tabs/` — `CodeTabs`, a tabbed, highlighted block with its own Copy button (see [Code tabs](#code-tabs))
 - `src/layouts/docs-layout/` — sidebar, mobile trigger, table of contents, docs bar, pagination
 - `src/pages/index.tsx` — homepage with links into the docs set
 - `src/pages/docs/[...slug]/index.tsx` — catch-all route using `entries` and `getComponent`
 - `src/styles/components/prose.css` — markdown typography (skips `.unstyled`; tables scroll with `overflow-x: auto`)
-- `src/styles/vendor/shiki.css` — code figure chrome, line-number gutter and copy-button placement; `src/styles/components/copy-button.css` draws the copy and copied states
-- `src/styles/fonts.css` and `scripts/copy-font-assets.mjs` — IBM Plex, copied from the Fontsource packages into `src/public/assets/fonts` before `dev`, `build` and `preview`
+- `src/styles/vendor/shiki.css` — code figure chrome, line-number gutter and copy-button placement; `@ecopages/docs-kit/css/copy-button.css` draws the copy and copied states
+- `src/styles/fonts.css` and `scripts/copy-font-assets.ts` — IBM Plex, copied from the Fontsource packages into `src/public/assets/fonts` before `dev`, `build` and `preview`
 - `.agents/skills` — Ecopages, Radiant, and Radiant UI skill packs
 
 ## Configuration
 
 - Register `contentProcessorPlugin()` from `@ecopages/content-processor/plugin` in `eco.config.ts`.
-- Fenced code highlighting, heading ids and copy buttons are configured in `src/lib/docs/mdx-plugin-options.ts`. `createDocsMdxPlugins({ remarkPlugins, rehypePlugins })` adds your own plugins after the built-in ones.
+- Fenced code highlighting, heading ids and copy buttons come from `defineDocs()` in `src/docs.config.ts`. `mdx: { remarkPlugins, rehypePlugins }` adds your own plugins after the built-in ones.
 - Edit `src/public/favicon/site.webmanifest` (`name`, `short_name`) and `SITE_NAME` in `src/lib/docs/site-meta.ts` for your site. The manifest ships as "Docs starter".
 - Add pages as `<section>/<slug>.mdx` with frontmatter; reorder with `order` and `DOCS_SECTION_ORDER`.
 - Import each JSX component directly in the MDX document that uses it. Use `class="unstyled"` on alerts and other chrome so prose styles do not restyle them.
@@ -41,23 +43,21 @@ Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framew
 - `RuiToc` — `h2` / `h3` on the current page
 - `RuiBreadcrumb` — resolved server-side from `docsNav` and passed into the docs layout
 - Cycle theme toggle — system / light / dark, persisted in `localStorage`
-- Code block Copy buttons — handled by `src/layouts/base-layout/code-copy.ts`. The visible text reads Copy, then Copied or Try again for 1.2 s; the accessible name stays "Copy code". The result is announced through the visually hidden `role="status"` region that `BaseLayout` renders at the end of `<body>`, so it is present on every page after browser-router navigation
+- Code block Copy buttons — handled by `registerCodeCopy()` from `@ecopages/docs-kit/components`, called in `src/layouts/base-layout/base-layout.script.ts`. The visible text reads Copy, then Copied or Try again for 1.2 s; the accessible name stays "Copy code". The result is announced through the visually hidden `role="status"` region that `BaseLayout` renders at the end of `<body>`, so it is present on every page after browser-router navigation
 - `CopyForLlm` — fetches `/docs/<section>/<slug>.md` for the current page (path-derived; see LLM exports)
 - Previous / next pagination across the flattened docs set, rendered on the server
 
 ### Code tabs
 
-`CodeTabs` (`src/components/code-tabs`) renders tabs of highlighted code with a Copy button. Pass inline `{ id, label, code }` tabs from a Page or an MDX file; the server highlights them with the same themes as fenced blocks (`src/lib/docs/pierre-highlight.ts`).
+`CodeTabs` (`src/components/code-tabs`) renders tabs of highlighted code with a Copy button. Pass inline `{ id, label, code }` tabs from a Page or an MDX file; the server highlights them with the same themes as fenced blocks. Its tabs appear in the Markdown twin as one fenced block each, through the `codeTabsToMarkdown` rule `src/docs.config.ts` registers.
 
 ### Diagrams (optional)
 
-Mermaid diagrams render at build time with [Pele](https://www.npmjs.com/package/pele) and are off by default. To turn them on, pass the plugin to the factory and import the stylesheet:
+Mermaid diagrams render at build time with [Pele](https://www.npmjs.com/package/pele) and are off by default. To turn them on, set the feature and import the stylesheet:
 
 ```ts
-// src/lib/docs/mdx-plugin-options.ts
-import { remarkMermaid } from './remark-mermaid';
-
-export const docsMdxPluginOptions = createDocsMdxPlugins({ remarkPlugins: [remarkMermaid] });
+// src/docs.site.ts
+features: { mermaid: true, markdownTwin: true, llmsTxt: { ... } },
 ```
 
 ```css
@@ -71,17 +71,17 @@ A fence labelled `mermaid` then becomes inline SVG that follows the light and da
 
 This template publishes an agent index; it is not a hosted API.
 
-| Surface                     | Role                                               |
-| --------------------------- | -------------------------------------------------- |
-| `/llms.txt`                 | Index only (when-to-use, CLI, section links)       |
-| `/docs/<section>/<slug>.md` | Raw MDX body for one exported page                 |
-| HTML `rel="alternate"`      | Advertises the markdown URL from the docs pathname |
+| Surface                     | Role                                                  |
+| --------------------------- | ----------------------------------------------------- |
+| `/llms.txt`                 | Index only (when-to-use, CLI, section links)          |
+| `/docs/<section>/<slug>.md` | One exported page as Markdown, without imports or JSX |
+| HTML `rel="alternate"`      | Advertises the markdown URL from the docs pathname    |
 
-Route files serve the index and each Markdown twin in development and emit them during `ecopages build`. Set `llms: false` to omit a twin, its index entry, and its alternate link on the HTML Page.
+`src/pages/llms.txt.file.ts` and `src/pages/docs/[...slug].md.file.ts` are Generated Files from `docs.files`: they serve the index and each Markdown twin in development and emit them during `ecopages build`. The twin is the page's MDX read into Markdown: imports dropped, alerts as blockquotes, code tabs as fenced blocks. Set `llms: false` to omit a twin, its index entry, and its alternate link on the HTML Page.
 
-Absolute links in `llms.txt` use `configuredSiteOrigin()` in `src/lib/docs/site-meta.ts` — the same helper `eco.config.ts` sets as `baseUrl`. Set `ECOPAGES_BASE_URL` or change that helper. Do not hardcode a different origin only in `baseUrl`.
+Absolute links in `llms.txt` use `site.origin` in `src/docs.site.ts`, which is `configuredSiteOrigin()` from `src/lib/docs/site-meta.ts`, the same helper `eco.config.ts` sets as `baseUrl`. Set `ECOPAGES_BASE_URL` or change that helper. Do not hardcode a different origin only in `baseUrl`.
 
-`sitemap: { enabled: true, extraUrls: ['/llms.txt'] }` writes `sitemap.xml` during `ecopages build` / `preview` only. `ecopages dev` does not serve it.
+`sitemap: { enabled: true, extraUrls: docs.sitemap.extraUrls }`, which holds `/llms.txt`, writes `sitemap.xml` during `ecopages build` / `preview` only. `ecopages dev` does not serve it.
 
 ## Commands
 
@@ -102,7 +102,7 @@ See `apps/docs` for the production docs app: more sections and code tabs.
 
 Highlighting happens at build time, in Node, with [`@pierre/highlights`](https://www.npmjs.com/package/@pierre/highlights): a WebAssembly highlighter with the VS Code Light+ and Dark+ themes. It runs in any Node with WebAssembly support (the package declares no `engines`) and no highlighter reaches the browser.
 
-- `src/lib/docs/rehype-pierre-code.ts` is the one rehype plugin. Each fence becomes `figure[data-rehype-pretty-code-figure] > pre > code > span[data-line]` plus a sibling Copy button whose `data-rehype-pretty-copy` holds the exact source and which carries two inline SVG icons (`src/lib/docs/copy-icons.ts`, shared with `CodeTabs`). A fence with an unknown language, or none, renders as plain text.
+- `rehypePierreCode` from `@ecopages/docs-kit/mdx` is the code rehype plugin. Each fence becomes `figure[data-rehype-pretty-code-figure] > pre > code > span[data-line]` plus a sibling Copy button whose `data-rehype-pretty-copy` holds the exact source and which carries two inline SVG icons (`COPY_ICON_SHAPES` from `@ecopages/docs-kit/components`, shared with `CodeTabs`). A fence with an unknown language, or none, renders as plain text.
 - Add `showLineNumbers` to a fence's opening line to draw a line-number gutter. The numbers are a CSS counter, so selecting or copying code never includes them.
-- `src/layouts/base-layout/code-copy.ts` is one delegated click handler. It sets `data-copy-state` (`copied` or `error`) on the button for 1.2 s and writes the result into the polite live region that `BaseLayout` renders. The animation in `copy-button.css` is off under `prefers-reduced-motion`.
-- Colors are the `--shiki-light` and `--shiki-dark` custom properties that `src/styles/vendor/shiki.css` selects; change the themes in `src/lib/docs/pierre-highlight.ts`.
+- `registerCodeCopy()` is one delegated click handler. It sets `data-copy-state` (`copied` or `error`) on the button for 1.2 s and writes the result into the polite live region that `BaseLayout` renders. The animation in `copy-button.css` is off under `prefers-reduced-motion`.
+- Colors are the `--shiki-light` and `--shiki-dark` custom properties that `src/styles/vendor/shiki.css` selects; the kit's highlighter sets them.

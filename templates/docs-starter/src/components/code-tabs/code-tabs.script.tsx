@@ -3,7 +3,7 @@ import { unsafeHtml } from '@ecopages/jsx/jsx-runtime';
 import { RuiButton } from '@ecopages/radiant-ui/button';
 import { RuiTab, RuiTabList, RuiTabPanel, RuiTabPanels, RuiTabs } from '@ecopages/radiant-ui/tabs';
 import { RadiantElement, customElement, onEvent, prop, state } from '@ecopages/radiant';
-import { COPY_ICON_ATTRIBUTES, COPY_ICON_SHAPES } from '@/lib/docs/copy-icons';
+import { COPY_ICON_ATTRIBUTES, COPY_ICON_SHAPES } from '@ecopages/docs-kit/components';
 import { renderTabLabel } from './code-tab-icons';
 
 /**

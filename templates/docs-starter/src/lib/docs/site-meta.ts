@@ -11,7 +11,6 @@ export const ECOPAGES_GITHUB = 'https://github.com/ecopages/ecopages';
 export const DEFAULT_OG_IMAGE_PATH = '/assets/images/default-og.png';
 export const SITE_NAME = 'Docs starter';
 export const DEFAULT_SITE_ORIGIN = 'http://localhost:3000';
-export const DOCS_SITEMAP_EXTRA_URLS = ['/llms.txt'] as const;
 
 /**
  * Canonical origin for the `eco.config.ts` `baseUrl`, LLM index links, and SEO helpers.
@@ -75,7 +74,11 @@ export function ogTypeForPathname(pathname: string | undefined): 'website' | 'ar
 	return pathname.startsWith('/docs/') ? 'article' : 'website';
 }
 
-export type DocsPageMetadata = PageMetadataProps & { markdownTwin?: boolean };
+/**
+ * Page metadata with the path of the page's Markdown twin, from `docsUrls.markdownTwin()`, or `null` when it has
+ * none.
+ */
+export type DocsPageMetadata = PageMetadataProps & { markdownTwin?: string | null };
 
 export type DocsPageHeadLinks = {
 	canonical: string | null;
@@ -84,21 +87,23 @@ export type DocsPageHeadLinks = {
 
 /**
  * Canonical and Markdown alternate URLs emitted in docs HTML `<head>`.
+ *
+ * @remarks
+ * The twin's path comes from the docs kit (`docsUrls.markdownTwin()`), which knows whether a page has one; this
+ * only makes it absolute.
  */
 export function docsPageHeadLinks(
 	pathname: string | undefined,
+	markdownTwin?: string | null,
 	origin?: string,
-	markdownTwin = true,
 ): DocsPageHeadLinks {
 	if (!pathname) {
 		return { canonical: null, markdownAlternate: null };
 	}
 
-	const docsPath = pathname.replace(/\/+$/u, '');
-	const hasMarkdown = markdownTwin && /^\/docs\/[^/]+\/[^/]+/u.test(docsPath);
 	return {
 		canonical: absoluteUrl(pathname, origin),
-		markdownAlternate: hasMarkdown ? absoluteUrl(`${docsPath}.md`, origin) : null,
+		markdownAlternate: markdownTwin ? absoluteUrl(markdownTwin, origin) : null,
 	};
 }
 

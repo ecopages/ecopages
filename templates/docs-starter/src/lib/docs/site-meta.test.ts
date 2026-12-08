@@ -53,13 +53,15 @@ test('homepageSoftwareApplicationJsonLd names GitHub as sameAs', () => {
 	expect(jsonLd.sameAs).toEqual([ECOPAGES_GITHUB]);
 });
 
-test('docsPageHeadLinks emits canonical and markdown alternate URLs', () => {
-	expect(docsPageHeadLinks(undefined, origin)).toEqual({ canonical: null, markdownAlternate: null });
-	expect(docsPageHeadLinks('/', origin)).toEqual({
+test('docsPageHeadLinks emits the canonical URL and, for a page with a twin, its absolute Markdown alternate', () => {
+	expect(docsPageHeadLinks(undefined, null, origin)).toEqual({ canonical: null, markdownAlternate: null });
+	expect(docsPageHeadLinks('/', null, origin)).toEqual({
 		canonical: 'http://localhost:3000/',
 		markdownAlternate: null,
 	});
-	expect(docsPageHeadLinks('/docs/getting-started/introduction', origin)).toEqual({
+	expect(
+		docsPageHeadLinks('/docs/getting-started/introduction', '/docs/getting-started/introduction.md', origin),
+	).toEqual({
 		canonical: 'http://localhost:3000/docs/getting-started/introduction',
 		markdownAlternate: 'http://localhost:3000/docs/getting-started/introduction.md',
 	});

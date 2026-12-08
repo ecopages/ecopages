@@ -1,16 +1,19 @@
 import { expect, test } from 'vitest';
 import { renderToString } from '@ecopages/jsx/server';
 import { Seo } from './seo';
+import { docsUrls } from '@/docs.site';
 import { docsPageHeadLinks } from '@/lib/docs/site-meta';
 
 test('Seo emits canonical and markdown alternate tags for docs pages', () => {
 	const pathname = '/docs/getting-started/introduction';
-	const { canonical, markdownAlternate } = docsPageHeadLinks(pathname);
+	const markdownTwin = docsUrls.markdownTwin({ slug: 'getting-started/introduction' });
+	const { canonical, markdownAlternate } = docsPageHeadLinks(pathname, markdownTwin);
 	const html = renderToString(
 		Seo({
 			title: 'Docs | Introduction',
 			description: 'Getting started.',
 			url: pathname,
+			markdownTwin,
 		}),
 	);
 

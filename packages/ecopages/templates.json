@@ -119,7 +119,12 @@
 			"order": 60,
 			"source": "docs-starter",
 			"packageDirectory": ".",
-			"integrations": ["ecopages-jsx", "mdx"]
+			"integrations": ["ecopages-jsx", "mdx"],
+			"buildOutputs": [
+				"dist/client/docs/getting-started/introduction/index.html",
+				"dist/client/docs/getting-started/introduction.md",
+				"dist/client/llms.txt"
+			]
 		},
 		{
 			"id": "react-better-auth",

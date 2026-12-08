@@ -1,0 +1,101 @@
+{
+	"name": "@ecopages/docs-kit",
+	"version": "0.11.1",
+	"description": "Configure an Ecopages docs site with defineDocs: MDX presets, Markdown twins, llms.txt and content extraction",
+	"keywords": [
+		"ecopages",
+		"docs",
+		"mdx",
+		"llms.txt"
+	],
+	"license": "MIT",
+	"engines": {
+		"node": "^24.22.0 || >=26.0.0"
+	},
+	"type": "module",
+	"publishConfig": {
+		"access": "public"
+	},
+	"files": [
+		"src",
+		"README.md",
+		"LICENSE"
+	],
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/ecopages/ecopages.git",
+		"directory": "packages/docs-kit"
+	},
+	"scripts": {
+		"typecheck": "tsc --noEmit"
+	},
+	"exports": {
+		"./config": {
+			"default": "./src/config/index.ts",
+			"types": "./src/config/index.ts"
+		},
+		"./mdx": {
+			"default": "./src/mdx/index.ts",
+			"types": "./src/mdx/index.ts"
+		},
+		"./extract": {
+			"default": "./src/extract/index.ts",
+			"types": "./src/extract/index.ts"
+		},
+		"./components": {
+			"default": "./src/components/index.ts",
+			"types": "./src/components/index.ts"
+		},
+		"./urls": {
+			"default": "./src/urls/index.ts",
+			"types": "./src/urls/index.ts"
+		},
+		"./fonts": {
+			"default": "./src/fonts/copy-font-assets.ts",
+			"types": "./src/fonts/copy-font-assets.ts"
+		},
+		"./css/copy-button.css": "./src/css/copy-button.css"
+	},
+	"peerDependencies": {
+		"@ecopages/content-processor": "workspace:*",
+		"@ecopages/core": "workspace:*",
+		"@ecopages/mdx": "workspace:*",
+		"@ecopages/radiant": "^0.15.0",
+		"@ecopages/radiant-ui": "^0.8.4"
+	},
+	"peerDependenciesMeta": {
+		"@ecopages/radiant": {
+			"optional": true
+		},
+		"@ecopages/radiant-ui": {
+			"optional": true
+		}
+	},
+	"dependencies": {
+		"@ecopages/file-system": "workspace:*",
+		"@pierre/highlights": "^0.5.1",
+		"@types/estree": "^1.0.9",
+		"@types/hast": "^3.0.5",
+		"@types/mdast": "^4.0.4",
+		"mdast-util-gfm": "^3.1.0",
+		"mdast-util-mdx-jsx": "^3.2.0",
+		"mdast-util-mdxjs-esm": "^2.0.1",
+		"mdast-util-to-markdown": "^2.1.2",
+		"mdast-util-to-string": "^4.0.0",
+		"pele": "1.13.0",
+		"remark-gfm": "^4.0.1",
+		"unified": "^11.0.5"
+	},
+	"devDependencies": {
+		"@ecopages/content-processor": "workspace:*",
+		"@ecopages/core": "workspace:*",
+		"@ecopages/mdx": "workspace:*",
+		"@ecopages/radiant": "^0.15.2",
+		"@ecopages/radiant-ui": "^0.8.4",
+		"@mdx-js/mdx": "^3.1.1",
+		"mdast-util-from-markdown": "^2.0.3",
+		"remark-frontmatter": "^5.0.0",
+		"vitest": "^4.1.6",
+		"zod": "^4.4.3"
+	}
+}

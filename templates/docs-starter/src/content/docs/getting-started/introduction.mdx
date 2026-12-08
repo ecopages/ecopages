@@ -5,6 +5,7 @@ order: 1
 ---
 
 import { RuiAlert, RuiAlertDescription, RuiAlertTitle } from '@ecopages/radiant-ui/alert';
+import { CodeTabs } from '@/components/code-tabs';
 
 # Introduction
 
@@ -19,6 +20,18 @@ This template is a minimal docs site: MDX files under `src/content/docs`, one ca
 		</p>
 	</RuiAlertDescription>
 </RuiAlert>
+
+## Start a project
+
+<CodeTabs
+	name="introduction-init"
+	tabs={[
+		{ id: 'npm', label: 'npm', code: 'npx ecopages init my-docs --template docs-starter' },
+		{ id: 'pnpm', label: 'pnpm', code: 'pnpm dlx ecopages init my-docs --template docs-starter' },
+		{ id: 'bun', label: 'bun', code: 'bunx ecopages init my-docs --template docs-starter' },
+	]}
+	defaultSelectedKey="npm"
+/>
 
 ## What you get
 

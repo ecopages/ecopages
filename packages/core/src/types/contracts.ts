@@ -1007,6 +1007,7 @@ export type PagePath = { params: PageParams };
 
 export type EcoPagesAppConfig = {
 	baseUrl: string;
+	basePath: string;
 	rootDir: string;
 	srcDir: string;
 	publicDir: string;

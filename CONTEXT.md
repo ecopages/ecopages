@@ -162,6 +162,10 @@ _Avoid_: dev overlay, debug widget
 An optional `sitemap.xml` written during static export when enabled in app config. It lists absolute URLs for successfully exported, indexable pages plus configured `extraUrls`.
 _Avoid_: URL list, crawl map
 
+**Base Path**:
+The path a site is served under, such as `/repo` for `https://user.github.io/repo/`, set with `basePath` in app config. It is `''` for a site at the origin root. A **Site Path** is a pathname relative to it (`/about`); the public URL is the Base Path followed by the Site Path (`/repo/about`). `baseUrl` stays an origin.
+_Avoid_: base URL (the origin), mount path
+
 ## Relationships
 
 - A **Page** is composed from a **Component** tree, optionally wrapped by a **Layout**, all rendered within an **Html** shell

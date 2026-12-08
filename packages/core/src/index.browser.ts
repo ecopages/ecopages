@@ -9,3 +9,4 @@ export {
 export { attachDiscoveredDependencies } from './eco/discovered-dependencies.ts';
 export { mergePageDependencies } from './eco/page-dependency-contributions.ts';
 export { isDevelopmentRuntime, isProductionRuntime } from './browser-env.ts';
+export { toAbsoluteUrl, withBasePath } from './utils/base-path.ts';

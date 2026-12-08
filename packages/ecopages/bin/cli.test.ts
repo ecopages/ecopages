@@ -304,9 +304,9 @@ describe('CLI Commands', () => {
 		},
 		{
 			name: 'shared build options',
-			argv: ['build', '--base-url', '/docs/', '--hostname', '127.0.0.1'],
+			argv: ['build', '--base-url', 'https://example.com', '--hostname', '127.0.0.1'],
 			args: [],
-			options: { nodeEnv: 'production', mode: 'build', baseUrl: '/docs/', hostname: '127.0.0.1' },
+			options: { nodeEnv: 'production', mode: 'build', baseUrl: 'https://example.com', hostname: '127.0.0.1' },
 			entry: 'app.ts',
 		},
 		{
@@ -318,9 +318,9 @@ describe('CLI Commands', () => {
 		},
 		{
 			name: 'base url and debug overrides',
-			argv: ['build', '--base-url', '/my-app/', '-d'],
+			argv: ['build', '--base-url', 'https://my-app.example', '-d'],
 			args: [],
-			options: { nodeEnv: 'production', mode: 'build', baseUrl: '/my-app/', debug: true },
+			options: { nodeEnv: 'production', mode: 'build', baseUrl: 'https://my-app.example', debug: true },
 			entry: 'app.ts',
 		},
 	])(

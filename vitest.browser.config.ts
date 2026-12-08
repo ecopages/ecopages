@@ -23,6 +23,13 @@ export default defineProject({
 	optimizeDeps: {
 		include: ['@ecopages/scripts-injector/global'],
 	},
+	/**
+	 * @remarks
+	 * Every Ecopages browser build defines the app's Base Path; the tests run at the origin root.
+	 */
+	define: {
+		'process.env.__ECOPAGES_BASE_PATH__': JSON.stringify(''),
+	},
 	test: {
 		name: 'browser',
 		unstubEnvs: true,

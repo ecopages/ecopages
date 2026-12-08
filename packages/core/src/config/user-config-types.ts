@@ -67,9 +67,24 @@ export type EcoPagesUserConfig = {
 	 * origin. When it names another host, the config's own host drops out of the allowed hosts: list it in
 	 * `allowedHosts` to keep answering it.
 	 *
+	 * It must be an origin, with no path: a site served under a path, such as `https://user.github.io/repo/`, sets the
+	 * path in `basePath`.
+	 *
 	 * @default 'http://localhost:3000'
 	 */
 	baseUrl?: string;
+
+	/**
+	 * The path the site is served under, such as `/repo` for `https://user.github.io/repo/`.
+	 *
+	 * @remarks
+	 * Links an app writes go through `withBasePath()`. The build records it and no
+	 * environment variable overrides it. `''` and `'/'` mean the origin root; segments may hold letters, digits, `.`,
+	 * `_`, `~` and `-`.
+	 *
+	 * @default ''
+	 */
+	basePath?: string;
 
 	/**
 	 * Directory containing application source code, relative to `rootDir`.

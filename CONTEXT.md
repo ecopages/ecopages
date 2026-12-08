@@ -163,7 +163,7 @@ An optional `sitemap.xml` written during static export when enabled in app confi
 _Avoid_: URL list, crawl map
 
 **Docs kit**:
-`@ecopages/docs-kit`: what a documentation site configures through `defineDocs()`, the MDX preset and content collection, and the features it turns on (a **Markdown twin**, `llms.txt`, Mermaid). A feature left off contributes no plugin, route or script.
+`@ecopages/docs-kit`: a documentation site described once through `defineDocs()`, its content collection, sections and the features it turns on (a **Markdown twin**, `llms.txt`, Mermaid), wired into the build by `docsMdx()` and the `llmsTxtFile()` and `markdownTwinFile()` Generated Files. A feature left off contributes no plugin, URL or script.
 _Avoid_: Docs theme, docs framework
 
 **Markdown twin**:

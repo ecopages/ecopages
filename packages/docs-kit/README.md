@@ -5,12 +5,12 @@ The shared parts of an Ecopages documentation site: the MDX preset, the docs con
 ## Installation
 
 ```bash
-pnpm add @ecopages/docs-kit @ecopages/core @ecopages/content-processor @ecopages/mdx @ecopages/ecopages-jsx @mdx-js/mdx zod
+pnpm add @ecopages/docs-kit @ecopages/core @ecopages/content-processor @ecopages/mdx @ecopages/ecopages-jsx @ecopages/jsx @ecopages/radiant @mdx-js/mdx zod
 ```
 
-The examples below use the Ecopages JSX Integration and Zod for the frontmatter schema; any Standard Schema library works.
+The examples below use the Ecopages JSX Integration, which needs `@ecopages/jsx` and `@ecopages/radiant`, and Zod for the frontmatter schema; any Standard Schema library works.
 
-`@ecopages/radiant` and `@ecopages/radiant-ui` are optional peers, for the components the kit's helpers and Extraction rules target.
+For the kit itself, `@ecopages/radiant` and `@ecopages/radiant-ui` are optional peers, for the components its helpers and Extraction rules target.
 
 ## Usage
 
@@ -96,16 +96,16 @@ All features are off unless set. A feature that is off adds no plugin, sitemap U
 
 Start-safe entries load no build tooling, so Pages and a production start may import them. Build-only entries load the MDX tooling.
 
-| Import                                   | Loads                                                                                                                      |
-| :--------------------------------------- | :------------------------------------------------------------------------------------------------------------------------- |
-| `@ecopages/docs-kit/config`              | Start-safe. `defineDocs()`, its option types, `DOCS_ROOT` and the component rules such as `codeTabsToMarkdown`.            |
-| `@ecopages/docs-kit/highlight`           | Start-safe. `highlightToHtml()`, `highlightCode()`, `inferCodeLang()`, for components that highlight code at render.       |
-| `@ecopages/docs-kit/components`          | Start-safe. `registerCodeCopy()` for a Browser Script, `findAdjacentNavItems()` for previous and next links on the server. |
-| `@ecopages/docs-kit/mdx`                 | Build-only. `docsMdx()` and the remark and rehype plugins of the preset.                                                   |
-| `@ecopages/docs-kit/files`               | Build-only. `llmsTxtFile()` and `markdownTwinFile()`, for Generated Files.                                                 |
-| `@ecopages/docs-kit/extract`             | Build-only. `extractDoc()`.                                                                                                |
-| `@ecopages/docs-kit/fonts`               | `copyFontAssets()`, for a script that copies font files into `public/`.                                                    |
-| `@ecopages/docs-kit/css/copy-button.css` | Styles for the copy button.                                                                                                |
+| Import                                   | Loads                                                                                                                                                     |
+| :--------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@ecopages/docs-kit/config`              | Start-safe. `defineDocs()`, its option types, `DOCS_ROOT` and the component rules such as `codeTabsToMarkdown`.                                           |
+| `@ecopages/docs-kit/highlight`           | Start-safe. `highlightToHtml()`, `highlightCode()`, `resolveLanguage()`, `tokenStyle()`, `inferCodeLang()`, for components that highlight code at render. |
+| `@ecopages/docs-kit/components`          | Start-safe. `registerCodeCopy()` for a Browser Script, `findAdjacentNavItems()` for previous and next links on the server.                                |
+| `@ecopages/docs-kit/mdx`                 | Build-only. `docsMdx()` and the remark and rehype plugins of the preset.                                                                                  |
+| `@ecopages/docs-kit/files`               | Build-only. `llmsTxtFile()` and `markdownTwinFile()`, for Generated Files.                                                                                |
+| `@ecopages/docs-kit/extract`             | Build-only. `extractDoc()`.                                                                                                                               |
+| `@ecopages/docs-kit/fonts`               | `copyFontAssets()`, for a script that copies font files into `public/`.                                                                                   |
+| `@ecopages/docs-kit/css/copy-button.css` | Styles for the copy button.                                                                                                                               |
 
 ## Extraction
 

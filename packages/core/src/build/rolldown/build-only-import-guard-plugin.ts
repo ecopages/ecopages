@@ -3,6 +3,7 @@ import type { RolldownPlugin } from 'rolldown';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
+import { isGeneratedFileModule } from '../../utils/file-roles.ts';
 import { ECOPAGES_PACKAGE_SCOPE, NATIVE_MODULE_PATTERN } from './ecopages-packages.ts';
 import { fromRolldownModuleId } from './rolldown-module-id.ts';
 
@@ -117,11 +118,21 @@ function walkBuildOnlyReach(entry: string): string[] | undefined {
  * since a start would load that tooling too; an Ecopages runtime export reaches none. A build-only package app code
  * imports itself is its own choice and passes, and so do the core exports the graph binds (`boundSpecifiers`). Imports
  * are read from the modules' sources: the graph may keep a package external before any plugin sees the import.
+ *
+ * A Generated File is not app code a start loads: the build runs it and a server serves the file it wrote, never the
+ * module. So both walks start from the start entries but Generated Files, and a module only a Generated File
+ * reaches, such as one that parses MDX for a Markdown twin, may reach build-only packages. The walk starts from the
+ * start entries rather than from every entry of the graph because the graph makes each module an entry of its own.
  */
 export function createBuildOnlyImportGuardPlugin(options: {
 	appRoot: string;
 	configModule?: string;
 	boundSpecifiers?: ReadonlyMap<string, unknown>;
+	/**
+	 * The modules a start loads first: the server entry and every route, view and script entry. Without them every
+	 * entry of the graph counts.
+	 */
+	startEntries?: () => readonly string[];
 }): RolldownPlugin {
 	const configFile =
 		options.configModule && fileSystem.exists(options.configModule)
@@ -142,9 +153,14 @@ export function createBuildOnlyImportGuardPlugin(options: {
 					(imported) => imported.startsWith('\0') || path.isAbsolute(fromRolldownModuleId(imported)),
 				);
 			};
-			const entries = [...this.getModuleIds()].filter(
-				(id) => this.getModuleInfo(id)?.isEntry && fromRolldownModuleId(id) !== configFile,
+			const idsByFile = new Map(
+				[...this.getModuleIds()].map((id) => [path.normalize(fromRolldownModuleId(id)), id]),
 			);
+			const declared = options.startEntries?.().flatMap((file) => idsByFile.get(path.normalize(file)) ?? []);
+			const roots = (declared ?? [...this.getModuleIds()].filter((id) => this.getModuleInfo(id)?.isEntry)).filter(
+				(id) => !isGeneratedFileModule(fromRolldownModuleId(id)),
+			);
+			const entries = roots.filter((id) => fromRolldownModuleId(id) !== configFile);
 			const appChain = configFile
 				? findChainTo(entries, (id) => fromRolldownModuleId(id) === configFile, importsOf)
 				: undefined;
@@ -156,7 +172,7 @@ export function createBuildOnlyImportGuardPlugin(options: {
 				);
 			}
 			const direct = findEcopagesBuildEntryImport(
-				this.getModuleIds(),
+				reachableFrom(roots, importsOf),
 				configFile,
 				options.boundSpecifiers,
 				reachCache,
@@ -194,6 +210,15 @@ function findEcopagesBuildEntryImport(
 
 /** The modules the graph builds that a module imports; an external one has a bare or relative id. */
 type ImportsOf = (id: string) => string[];
+
+/** The entries and every module they import, directly or not. */
+function reachableFrom(entries: string[], importsOf: ImportsOf): Set<string> {
+	const reached = new Set(entries);
+	for (const id of reached) {
+		for (const imported of importsOf(id)) reached.add(imported);
+	}
+	return reached;
+}
 
 /** The module ids from an app entry to the first module `isTarget` accepts, that one last, or `undefined` for none. */
 function findChainTo(entries: string[], isTarget: (id: string) => boolean, importsOf: ImportsOf): string[] | undefined {

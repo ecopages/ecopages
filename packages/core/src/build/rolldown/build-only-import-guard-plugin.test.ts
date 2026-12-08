@@ -29,13 +29,23 @@ function createApp(files: Record<string, string>): string {
 }
 
 /** Builds the app's entries as the server graph does, keeping every package external. */
-async function buildServerGraph(root: string, input: Record<string, string>): Promise<void> {
+async function buildServerGraph(
+	root: string,
+	input: Record<string, string>,
+	startEntries?: readonly string[],
+): Promise<void> {
 	const bundle = await rolldown({
 		input: Object.fromEntries(Object.entries(input).map(([name, file]) => [name, path.join(root, file)])),
 		cwd: root,
 		platform: 'node',
 		external: (id) => !/^[./\0]/u.test(id) && !path.isAbsolute(id),
-		plugins: [createBuildOnlyImportGuardPlugin({ appRoot: root, configModule: path.join(root, 'eco.config.ts') })],
+		plugins: [
+			createBuildOnlyImportGuardPlugin({
+				appRoot: root,
+				configModule: path.join(root, 'eco.config.ts'),
+				startEntries: startEntries && (() => startEntries.map((file) => path.join(root, file))),
+			}),
+		],
 	});
 	try {
 		await bundle.generate({ format: 'esm', preserveModules: true, preserveModulesRoot: root });
@@ -100,6 +110,35 @@ describe('createBuildOnlyImportGuardPlugin', () => {
 
 		await expect(buildServerGraph(root, { upload: 'src/api/upload.ts' })).rejects.toThrow(
 			'src/api/upload.ts imports src/lib/images.ts, which imports @ecopages/image-processor, which imports sharp. A production start loads every module app code imports, so it would load this build-only package. @ecopages/image-processor is a build entry: import the value from a runtime export of the package, or move it into a module of the app.',
+		);
+	});
+
+	it('passes a build entry that only a Generated File reaches, which a start never loads, and still guards the Pages', async () => {
+		const root = createApp({
+			'src/lib/images.ts': "export { process } from '@ecopages/image-processor';\n",
+			'src/pages/feed.xml.file.ts': "import { process } from '../lib/images.ts';\nexport default process;\n",
+			'src/pages/index.ts': "import { process } from '../lib/images.ts';\nexport default process;\n",
+		});
+
+		await expect(buildServerGraph(root, { feed: 'src/pages/feed.xml.file.ts' })).resolves.toBeUndefined();
+		await expect(
+			buildServerGraph(root, { feed: 'src/pages/feed.xml.file.ts', index: 'src/pages/index.ts' }),
+		).rejects.toThrow('src/pages/index.ts imports src/lib/images.ts, which imports @ecopages/image-processor');
+	});
+
+	it('walks from the start entries when the graph makes every module an entry', async () => {
+		const root = createApp({
+			'src/lib/images.ts': "export { process } from '@ecopages/image-processor';\n",
+			'src/pages/feed.xml.file.ts': "import { process } from '../lib/images.ts';\nexport default process;\n",
+			'src/pages/index.ts': "export default 'home';\n",
+		});
+		const input = { feed: 'src/pages/feed.xml.file.ts', images: 'src/lib/images.ts', index: 'src/pages/index.ts' };
+
+		await expect(
+			buildServerGraph(root, input, ['src/pages/feed.xml.file.ts', 'src/pages/index.ts']),
+		).resolves.toBeUndefined();
+		await expect(buildServerGraph(root, input)).rejects.toThrow(
+			'src/lib/images.ts imports @ecopages/image-processor, which imports sharp',
 		);
 	});
 });

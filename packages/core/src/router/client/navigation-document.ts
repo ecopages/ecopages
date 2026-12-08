@@ -1,3 +1,4 @@
+import { isWithinBasePath } from '../../utils/base-path.ts';
 import { isHtmlPageResponse } from './link-navigation-policy.ts';
 
 export type FetchedNavigationPage = {
@@ -208,7 +209,9 @@ function storeFetchedHtml(requestedUrl: URL, html: string, finalUrl: URL, header
  * fetches it again, a `prefetch` included. A copy older than the positive `max-age` of its response counts as
  * missing, so a page sent with `{ revalidate: N }` is fetched again once N seconds have passed. A navigation
  * fetch that finds a prefetch of its URL still in flight waits for it first, unless the prefetch has `low`
- * priority, and one that bypasses the cache does not wait.
+ * priority, and one that bypasses the cache does not wait. It returns `null`, a full navigation for the caller, for a
+ * failed or non-HTML response and for one whose final URL, after redirects, lies outside the app's `basePath`,
+ * which another app may own.
  */
 export async function fetchNavigationPage(
 	href: string | URL,
@@ -351,8 +354,11 @@ async function loadNavigationPage(
 			return null;
 		}
 
-		html = await response.text();
 		finalUrl = new URL(response.url || requestUrl.href, requestUrl);
+		if (!isWithinBasePath(finalUrl.pathname)) {
+			return null;
+		}
+		html = await response.text();
 		if (requestedUrl.hash) {
 			finalUrl.hash = requestedUrl.hash;
 		}

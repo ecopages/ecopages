@@ -9,7 +9,7 @@
  * @module
  */
 
-import { isStaticAssetHref } from '@ecopages/core/client';
+import { isStaticAssetHref, isWithinBasePath } from '@ecopages/core/client';
 import type { EcoNavigationDirection } from '@ecopages/core/client';
 import {
 	commitNavigationPage,
@@ -134,15 +134,17 @@ async function fetchSoftNavigationPage(
  * Resolves fetch + module discovery into an explicit navigation outcome.
  *
  * @remarks
- * A failed fetch, or a page module that fails to load or import, resolves to a
- * full document navigation unless the attempt was superseded, so the link never goes dead. So does a page rendered
+ * A static asset or a URL outside the app's `basePath` is a full document navigation, with no fetch. A failed fetch,
+ * or a page module that fails to load or import, resolves to a full document navigation unless the attempt was
+ * superseded, so the link never goes dead. So does a page rendered
  * from another browser build, before any of its scripts or modules load. See `isSameBrowserBuild`.
  */
 export async function resolveReactNavigation(input: ResolveReactNavigationInput): Promise<ReactNavigationOutcome> {
-	if (isStaticAssetHref(input.url)) {
+	const url = new URL(input.url, window.location.origin);
+	if (isStaticAssetHref(input.url) || !isWithinBasePath(url.pathname)) {
 		return {
 			kind: 'hard-navigation',
-			href: new URL(input.url, window.location.origin).href,
+			href: url.href,
 			mode: 'assign',
 		};
 	}

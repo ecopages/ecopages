@@ -14,6 +14,9 @@ export const BaseLayout = eco.layout({
 				<a href={withBasePath('/about')} data-testid="link-about">
 					About
 				</a>
+				<a href="/" data-testid="link-outside">
+					Origin root
+				</a>
 			</nav>
 			{children as 'safe'}
 		</main>

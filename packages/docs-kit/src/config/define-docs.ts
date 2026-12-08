@@ -1,5 +1,6 @@
 import type { ContentCollectionDefinition } from '@ecopages/content-processor';
-import { validateDocsOptions, type DefineDocsOptions } from './options.ts';
+import type { ComponentRules } from '../extract/component-rules.ts';
+import { validateDocsOptions, type DefineDocsOptions, type DocsFeatures, type DocsSections } from './options.ts';
 import { createDocsUrls, type DocsUrls } from './urls.ts';
 
 /**
@@ -12,7 +13,10 @@ import { createDocsUrls, type DocsUrls } from './urls.ts';
  * from `@ecopages/docs-kit/files` for the route files.
  */
 export type Docs = {
-	readonly options: Readonly<DefineDocsOptions>;
+	readonly features: Readonly<DocsFeatures>;
+	readonly sections: DocsSections;
+	/** The site's component rules for Extraction, merged over the kit's when a page is extracted. */
+	readonly components: ComponentRules;
 	/** The content collection's name, `ecopages:content/<name>`. */
 	readonly collectionName: string;
 	/** The content collection, for `contentProcessorPlugin({ options: { collections: docs.collections } })`. */
@@ -35,7 +39,9 @@ export function defineDocs<TFrontmatter extends Record<string, unknown> = Record
 	const collectionName = options.collection.name ?? 'docs';
 	const urls = createDocsUrls(options.features?.markdownTwin === true);
 	return {
-		options: options as DefineDocsOptions,
+		features: options.features ?? {},
+		sections: options.sections,
+		components: options.extract?.components ?? {},
 		collectionName,
 		collections: {
 			[collectionName]: {

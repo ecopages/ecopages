@@ -37,7 +37,7 @@ export function docsMdx(docs: Docs, plugins: DocsMdxPlugins = {}): DocsMdxOption
 	return {
 		remarkPlugins: [
 			...contentRemarkPlugins(plugins.remarkPlugins),
-			...(docs.options.features?.mermaid ? [remarkMermaid] : []),
+			...(docs.features.mermaid ? [remarkMermaid] : []),
 			...(plugins.presentationRemarkPlugins ?? []),
 		],
 		rehypePlugins: [rehypeHeadingIds, rehypePierreCode, ...(plugins.rehypePlugins ?? [])],

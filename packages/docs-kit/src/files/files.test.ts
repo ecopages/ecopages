@@ -25,13 +25,13 @@ const srcDir = mkdtempSync(path.join(tmpdir(), 'docs-kit-'));
 writeFileSync(path.join(srcDir, 'llms-preamble.md'), '## When to use this\n\n- Always.\n');
 afterAll(() => rmSync(srcDir, { recursive: true, force: true }));
 
-/** A content processor that serves each entry's source from `sources`, as `readContentEntrySource` reads it. */
+/** A content processor whose source names the collection and slug it was read for, as `readContentEntrySource` reads it. */
 const contentProcessor = {
 	name: CONTENT_PROCESSOR_NAME,
 	[Symbol.for('ecopages.content-processor')]: true,
-	readEntrySource: async (_collection: string, slug: string) => ({
+	readEntrySource: async (collection: string, slug: string) => ({
 		filePath: `/content/${slug}.mdx`,
-		source: `---\ntitle: Intro\n---\n\nimport { Thing } from './thing';\n\n## Start\n\n<Thing>Hello **there**.</Thing>\n`,
+		source: `---\ntitle: Intro\n---\n\nimport { Thing } from './thing';\n\n## From ${collection}/${slug}\n\n<Thing>Hello **there**.</Thing>\n`,
 	}),
 };
 
@@ -143,14 +143,32 @@ describe('markdownTwinFile', () => {
 	});
 
 	it('serves the page read into Markdown through the content processor, and 404 for a page without a twin', async () => {
-		const twin = markdownTwinFile(defineDocs({ ...base, features: { markdownTwin: true } }), entries);
+		const docs = defineDocs({
+			...base,
+			collection: { ...base.collection, name: 'handbook' },
+			features: { markdownTwin: true },
+		});
+		const twin = markdownTwinFile(docs, entries);
 
 		const markdown = await twin.content({ params: { slug: ['guides', 'intro'] }, appConfig });
-		expect(markdown).toContain('## Start');
+		expect(markdown).toContain('## From handbook/guides/intro');
 		expect(markdown).toContain('Hello **there**.');
 		expect(markdown).not.toContain('import ');
 		await expect(twin.content({ params: { slug: ['guides', 'hidden'] }, appConfig })).rejects.toMatchObject({
 			status: 404,
 		});
+	});
+
+	it('runs the site content remark plugins, so the twin reads what the page shows', async () => {
+		const rewriteHeadings = () => (tree: { children: { type: string; children?: { value?: string }[] }[] }) => {
+			for (const node of tree.children) {
+				if (node.type === 'heading' && node.children?.[0]) node.children[0].value = 'Rewritten';
+			}
+		};
+		const twin = markdownTwinFile(defineDocs({ ...base, features: { markdownTwin: true } }), entries, {
+			remarkPlugins: [rewriteHeadings],
+		});
+
+		expect(await twin.content({ params: { slug: ['guides', 'intro'] }, appConfig })).toContain('## Rewritten');
 	});
 });

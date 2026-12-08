@@ -19,5 +19,5 @@ export async function extractEntry(
 	remarkPlugins: PluggableList,
 ): Promise<ExtractedDoc> {
 	const { filePath, source } = await readContentEntrySource(appConfig, docs.collectionName, entry.slug);
-	return extractDoc({ entry, source, filePath, remarkPlugins, components: docs.options.extract?.components });
+	return extractDoc({ entry, source, filePath, remarkPlugins, components: docs.components });
 }

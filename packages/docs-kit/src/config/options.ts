@@ -35,9 +35,10 @@ export type LlmsTxtOptions = {
 };
 
 /**
- * The features a docs site turns on. Each is off when absent, and turning one on adds its plugin, its Generated File
- * factory or its links. The one interaction: with `markdownTwin` on, `llms.txt` links each page's twin instead of
- * its HTML page.
+ * The features a docs site turns on. Each is off when absent. `mermaid` adds its remark plugin to `docsMdx()`,
+ * `markdownTwin` gives pages a twin URL and its route paths, and `llmsTxt` lets `llmsTxtFile()` render and adds
+ * `/llms.txt` to the sitemap; with it off `llmsTxtFile()` throws. The one interaction: with `markdownTwin` on,
+ * `llms.txt` links each page's twin instead of its HTML page.
  */
 export type DocsFeatures = {
 	/** Renders ```` ```mermaid ```` fences to SVG at build. */
@@ -64,7 +65,10 @@ export type DocsCollectionOptions<TFrontmatter extends Record<string, unknown>> 
 
 export type DefineDocsOptions<TFrontmatter extends Record<string, unknown> = Record<string, unknown>> = {
 	collection: DocsCollectionOptions<TFrontmatter>;
-	/** Sidebar sections in display order, keyed by the first slug segment. Extra fields, such as an icon, are kept. */
+	/**
+	 * Sidebar sections in display order, keyed by the first slug segment. Each needs a `title`; a site that keeps more
+	 * fields, such as an icon, defines the object in a typed variable of its own and passes it.
+	 */
 	sections: DocsSections;
 	features?: DocsFeatures;
 	extract?: {

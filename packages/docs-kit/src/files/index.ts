@@ -25,7 +25,7 @@ async function readPreamble(appConfig: EcoPagesAppConfig, preambleFile: string):
  * serving an index the site turned off.
  */
 export function llmsTxtFile(docs: Docs, entries: readonly DocsEntry[]): GeneratedFile {
-	const options = docs.options.features?.llmsTxt;
+	const options = docs.features.llmsTxt;
 	if (!options) {
 		throw new Error(
 			'[@ecopages/docs-kit] A route file exports llmsTxtFile(), but features.llmsTxt is off in defineDocs(). Turn the feature on, or delete the route file.',
@@ -35,7 +35,7 @@ export function llmsTxtFile(docs: Docs, entries: readonly DocsEntry[]): Generate
 		content: async ({ appConfig }) =>
 			renderLlmsTxt(entries, {
 				options,
-				sections: docs.options.sections,
+				sections: docs.sections,
 				urls: docs.urls,
 				origin: appConfig.baseUrl,
 				preamble: options.preambleFile && (await readPreamble(appConfig, options.preambleFile)),

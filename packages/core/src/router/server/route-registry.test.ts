@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, test, vi } from 'vitest';
 import { fileSystem } from '@ecopages/file-system';
 import { createFixtureAppConfig } from '../../../__fixtures__/app/test-app-config.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.js';
@@ -732,15 +732,17 @@ describe('RouteRegistry', () => {
 	});
 
 	test('renders each static-generation route on its public URL under the Base Path', async () => {
+		const sitePagesDir = await fs.mkdtemp(path.join(os.tmpdir(), 'eco-route-base-path-'));
+		onTestFinished(() => fs.rm(sitePagesDir, { recursive: true, force: true }));
+		await fs.writeFile(path.join(sitePagesDir, 'index.tsx'), '');
+		await fs.writeFile(path.join(sitePagesDir, 'about.tsx'), '');
 		const registry = createRegistry({
+			pagesDir: sitePagesDir,
+			templatesExt: ['.tsx'],
 			appConfig: { ...appConfig, basePath: '/sub' } as EcoPagesAppConfig,
 			buildMode: true,
 		});
 		await registry.init();
-		(registry as unknown as { useTemplateRoutes(routes: TemplateRoute[]): void }).useTemplateRoutes([
-			{ pathname: '/', kind: 'exact', role: 'page', filePath: '/pages/index.ts', paramNames: [] },
-			{ pathname: '/about', kind: 'exact', role: 'page', filePath: '/pages/about.ts', paramNames: [] },
-		]);
 
 		const routes = await registry.listStaticGenerationRoutes({ runtimeOrigin: 'http://localhost:3000' });
 

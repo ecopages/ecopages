@@ -43,9 +43,13 @@ describe('DependencyResolverService', () => {
 	});
 
 	it('puts the Base Path before each lazy script URL', () => {
+		const assetResolver: AssetResolver = {
+			processDependencies: async () => [],
+			processDependenciesInDeclarationOrder: async () => [],
+		};
 		const service = new DependencyResolverService(
 			createPartialAppConfig(path.resolve('/app'), { srcDir: path.resolve('/app'), basePath: '/sub' }),
-			{ processDependencies: vi.fn(async () => []) } as unknown as AssetResolver,
+			assetResolver,
 		);
 
 		expect(service.resolveLazyScripts(path.resolve('/app/components/card'), ['./client.ts'])).toBe(

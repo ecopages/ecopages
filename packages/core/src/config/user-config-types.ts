@@ -82,7 +82,8 @@ export type EcoPagesUserConfig = {
 	 * under it in dev, start and preview: `/repo` redirects to `/repo/`, and a path outside it answers a plain 404. The
 	 * static export in `dist/client` stays unprefixed, for a host that maps the path to it. Links an app writes go
 	 * through `withBasePath()`. The build records it and no environment variable overrides it. `''` and `'/'` mean the
-	 * origin root; segments may hold letters, digits, `.`, `_`, `~` and `-`.
+	 * origin root; segments may hold letters, digits, `.`, `_`, `~` and `-`, and the first may not be `assets` or `_hmr`,
+	 * where the dev server answers its own endpoints.
 	 *
 	 * @default ''
 	 */

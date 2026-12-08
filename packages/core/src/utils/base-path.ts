@@ -17,7 +17,7 @@ export const BASE_PATH_ENV = '__ECOPAGES_BASE_PATH__';
  * The dev server answers those endpoints at the origin root before it resolves the Base Path, so a Base Path inside
  * one of these folders would shadow some of the site's own paths in dev only.
  */
-const RESERVED_FIRST_SEGMENTS: ReadonlySet<string> = new Set([RESOLVED_ASSETS_DIR, HMR_WEBSOCKET_PATH.slice(1)]);
+const RESERVED_FIRST_SEGMENTS: readonly string[] = [RESOLVED_ASSETS_DIR, HMR_WEBSOCKET_PATH.slice(1)];
 
 const BASE_PATH_SEGMENT = /^[A-Za-z0-9._~-]+$/u;
 
@@ -39,7 +39,7 @@ export function normalizeBasePath(value: string): string {
 		}
 	}
 	const [first = ''] = inner.split('/');
-	if (RESERVED_FIRST_SEGMENTS.has(first)) {
+	if (RESERVED_FIRST_SEGMENTS.includes(first)) {
 		throw new Error(
 			`Invalid basePath ${JSON.stringify(value)}: it cannot start with "/${first}", where the dev server answers its own endpoints. Use another first segment, such as "/docs".`,
 		);

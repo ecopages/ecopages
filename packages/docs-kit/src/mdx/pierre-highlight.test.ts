@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { highlightToHtml, resolveLanguage } from './pierre-highlight';
+import { highlightToHtml, resolveLanguage } from './pierre-highlight.ts';
 
 const DOCS_LANGUAGES = [
 	'typescript',

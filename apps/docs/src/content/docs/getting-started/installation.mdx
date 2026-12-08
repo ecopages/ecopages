@@ -77,7 +77,7 @@ ECOPAGES_LOGGER_DEBUG=true
 **Configuration Precedence:**
 
 - **Server Hostname/Port:** Constructor `serverOptions` > Environment Variables (`ECOPAGES_HOSTNAME`, `ECOPAGES_PORT`) > Defaults (`localhost:3000`).
-- **Canonical Base URL:** `eco.config.ts` (`baseUrl`) > Environment Variable (`ECOPAGES_BASE_URL`) > Default (`http://localhost:3000`). At `ecopages start`, `ECOPAGES_BASE_URL` wins over `baseUrl` for pages rendered at request time and the hosts the server answers; pre-rendered pages, `sitemap.xml` and robots keep the build's `baseUrl`.
+- **Canonical Base URL:** `eco.config.ts` (`baseUrl`) > Environment Variable (`ECOPAGES_BASE_URL`) > Default: the origin `ecopages dev` listens on, after any port fallback, and `http://localhost:3000` for `ecopages build` and `ecopages start`. At `ecopages start`, `ECOPAGES_BASE_URL` wins over `baseUrl` for pages rendered at request time and the hosts the server answers; pre-rendered pages, `sitemap.xml` and robots keep the build's `baseUrl`.
 
 ## Project Structure
 

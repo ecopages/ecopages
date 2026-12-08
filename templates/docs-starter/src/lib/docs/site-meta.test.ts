@@ -2,28 +2,14 @@ import { expect, test } from 'vitest';
 import {
 	DEFAULT_OG_IMAGE_PATH,
 	ECOPAGES_GITHUB,
-	SITE_NAME,
 	absoluteImageUrl,
-	absoluteUrl,
 	docsPageHeadLinks,
 	homepageSoftwareApplicationJsonLd,
-	normalizeSiteOrigin,
 	ogTypeForPathname,
 } from './site-meta';
+import { SITE_NAME } from '@/site';
 
 const origin = 'http://localhost:3000';
-
-test('absoluteUrl normalizes origin and pathname', () => {
-	expect(absoluteUrl('/', origin)).toBe('http://localhost:3000/');
-	expect(absoluteUrl('/docs/getting-started/introduction', origin)).toBe(
-		'http://localhost:3000/docs/getting-started/introduction',
-	);
-	expect(absoluteUrl('docs/getting-started/introduction', `${origin}/`)).toBe(
-		'http://localhost:3000/docs/getting-started/introduction',
-	);
-	expect(absoluteUrl('/docs/getting-started/introduction')).toMatch(/\/docs\/getting-started\/introduction$/);
-	expect(normalizeSiteOrigin(`${origin}/`)).toBe(origin);
-});
 
 test('absoluteImageUrl strips public/ and falls back to the default OG path', () => {
 	expect(absoluteImageUrl(undefined, origin)).toBe(`http://localhost:3000${DEFAULT_OG_IMAGE_PATH}`);
@@ -53,13 +39,15 @@ test('homepageSoftwareApplicationJsonLd names GitHub as sameAs', () => {
 	expect(jsonLd.sameAs).toEqual([ECOPAGES_GITHUB]);
 });
 
-test('docsPageHeadLinks emits canonical and markdown alternate URLs', () => {
-	expect(docsPageHeadLinks(undefined, origin)).toEqual({ canonical: null, markdownAlternate: null });
-	expect(docsPageHeadLinks('/', origin)).toEqual({
+test('docsPageHeadLinks emits the canonical URL and, for a page with a twin, its absolute Markdown alternate', () => {
+	expect(docsPageHeadLinks(undefined, null, origin)).toEqual({ canonical: null, markdownAlternate: null });
+	expect(docsPageHeadLinks('/', null, origin)).toEqual({
 		canonical: 'http://localhost:3000/',
 		markdownAlternate: null,
 	});
-	expect(docsPageHeadLinks('/docs/getting-started/introduction', origin)).toEqual({
+	expect(
+		docsPageHeadLinks('/docs/getting-started/introduction', '/docs/getting-started/introduction.md', origin),
+	).toEqual({
 		canonical: 'http://localhost:3000/docs/getting-started/introduction',
 		markdownAlternate: 'http://localhost:3000/docs/getting-started/introduction.md',
 	});

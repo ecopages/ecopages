@@ -1,38 +1,5 @@
 import type { RadiantCodeTabItem } from '@/components/code-tabs/code-tabs.script';
-import { highlightToHtml } from './pierre-highlight';
-
-const SHELL_LANG = 'shellscript';
-const DEFAULT_LANG = 'tsx';
-
-const LANG_BY_EXTENSION: Record<string, string> = {
-	ts: 'typescript',
-	tsx: 'tsx',
-	js: 'javascript',
-	jsx: 'jsx',
-	mjs: 'javascript',
-	json: 'json',
-	css: 'css',
-	html: 'html',
-	mdx: 'mdx',
-	sh: SHELL_LANG,
-};
-
-const SHELL_COMMAND = /^\s*(?:\$\s*)?(?:npm|npx|pnpm|pnpx|yarn|bun|bunx|deno|node|git|cd|curl|echo|ecopages)\b/;
-
-/**
- * Picks the language of a tab: an explicit `lang`, then the extension of a file-like label, then shell
- * for install commands, and `tsx` otherwise.
- */
-export function inferTabLang(tab: { label: string; code: string; lang?: string }): string {
-	if (tab.lang) {
-		return tab.lang;
-	}
-	const extension = tab.label.match(/\.([a-z]+)$/i)?.[1]?.toLowerCase();
-	if (extension && LANG_BY_EXTENSION[extension]) {
-		return LANG_BY_EXTENSION[extension];
-	}
-	return SHELL_COMMAND.test(tab.code) ? SHELL_LANG : DEFAULT_LANG;
-}
+import { highlightToHtml, inferCodeLang } from '@ecopages/docs-kit/highlight';
 
 /** What a `CodeTabs` page may pass: a tab as the component takes it. */
 export type CodeTabSource = RadiantCodeTabItem;
@@ -48,7 +15,7 @@ export type CodeTabSource = RadiantCodeTabItem;
 export function highlightCodeTab(
 	tab: Extract<RadiantCodeTabItem, { code: string }>,
 ): Extract<RadiantCodeTabItem, { html: string }> {
-	const lang = inferTabLang(tab);
+	const lang = inferCodeLang(tab);
 	const html = highlightToHtml(tab.code, lang);
 
 	return {

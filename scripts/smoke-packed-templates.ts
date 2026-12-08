@@ -25,6 +25,7 @@ const defaultTemplateIds = [
 	'electrobun',
 	'eco-commerce',
 	'ecoshop',
+	'docs-starter',
 ];
 const dependencyBlocks = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
 const serverStopTimeoutMs = 10_000;

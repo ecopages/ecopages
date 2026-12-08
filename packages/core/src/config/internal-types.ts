@@ -35,6 +35,14 @@ export type EcoPagesAppConfig = {
 	 */
 	baseUrl: string;
 	/**
+	 * Whether `baseUrl` is core's fallback because neither the config nor `ECOPAGES_BASE_URL` set it.
+	 *
+	 * @remarks
+	 * `ecopages dev` then sets `baseUrl` to the origin it listens on, after any port fallback, so absolute URLs the
+	 * app builds in development point at the running server. A build and a start keep the fallback.
+	 */
+	baseUrlFromDefault: boolean;
+	/**
 	 * The root directory of the project
 	 * @default "."
 	 */

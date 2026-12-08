@@ -221,6 +221,14 @@ function rewriteRelativeSpecifiers(content: string): string {
 	);
 }
 
+/**
+ * Whether an export target is a module, which gets a runtime file and declarations, rather than an asset such as a
+ * stylesheet, which ships as is and has no types.
+ */
+function isModulePath(value: string): boolean {
+	return /\.(mts|cts|ts|tsx|mjs|cjs|js|jsx)$/u.test(value);
+}
+
 function rewriteManifestRuntimePath(value: string): string {
 	if (value.endsWith('.d.ts')) {
 		return value;
@@ -325,11 +333,16 @@ function findRuntimeExportPath(value: unknown): string | undefined {
  * Normalizes export entries into a shape that always carries a runtime target and,
  * when possible, a declaration target.
  *
- * String exports are promoted into `{ types, default }` objects, conditional exports
+ * String exports of a module are promoted into `{ types, default }` objects, an asset such as a stylesheet stays a
+ * string, conditional exports
  * are rewritten recursively, and missing `types` metadata is inferred from the first
  * runtime path that would be selected by consumers.
  */
 function normalizeExportTarget(value: unknown): unknown {
+	if (typeof value === 'string' && !isModulePath(value)) {
+		return value;
+	}
+
 	if (typeof value === 'string') {
 		const runtimePath = rewriteManifestRuntimePath(value);
 		return {
@@ -401,7 +414,7 @@ function createTsExtensionExportAliases(exportsField: unknown): Record<string, u
 
 	const aliases: Record<string, unknown> = {};
 	for (const [key, value] of Object.entries(exportsField)) {
-		if (key === '.' || key.endsWith('.ts')) {
+		if (key === '.' || key.endsWith('.ts') || (typeof value === 'string' && !isModulePath(value))) {
 			continue;
 		}
 
@@ -450,7 +463,7 @@ function inspectConditionalExportEntry(
 ): { hasRuntime: boolean; hasTypes: boolean } {
 	if (typeof entry === 'string') {
 		ensureManifestPathExists(distDir, entry, label, false);
-		return { hasRuntime: true, hasTypes: false };
+		return { hasRuntime: isModulePath(entry), hasTypes: false };
 	}
 
 	if (!isRecord(entry)) {

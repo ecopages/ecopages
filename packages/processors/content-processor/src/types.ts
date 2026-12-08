@@ -15,6 +15,9 @@ export type ContentEntry<T extends Record<string, unknown> = Record<string, unkn
 };
 
 /** @deprecated Use {@link EntryComparator} instead. */
+/** A content entry's file and its source, frontmatter included. */
+export type ContentEntrySource = { filePath: string; source: string };
+
 export type OrderBy<T extends Record<string, unknown> = Record<string, unknown>> = EntryComparator<T>;
 
 /** Runtime shape of a generated `ecopages:content/<collection>` entries module. */

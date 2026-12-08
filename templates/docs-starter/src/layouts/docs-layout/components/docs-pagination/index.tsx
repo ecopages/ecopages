@@ -1,6 +1,6 @@
 import { eco } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
-import { findAdjacentNavItems, type AdjacentNav } from '@/lib/docs/adjacent-nav';
+import { findAdjacentNavItems, type AdjacentNav } from '@ecopages/docs-kit/components';
 
 export type DocsPaginationProps = {
 	nav: AdjacentNav;

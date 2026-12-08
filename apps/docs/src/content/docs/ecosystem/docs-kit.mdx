@@ -1,0 +1,152 @@
+---
+title: 'Docs kit'
+description: 'Describe a documentation site once with defineDocs(), then wire its MDX preset, Markdown twins and llms.txt into the build.'
+order: 11
+---
+
+# Docs kit
+
+`@ecopages/docs-kit` holds the shared parts of an Ecopages documentation site: the MDX preset, the docs content collection, a Markdown twin of every page and `llms.txt`. You describe the site once with `defineDocs()`, in one config file that the app config, the route files and the Pages all import. The `docs-starter` template is built on it.
+
+## Install
+
+```bash
+pnpm add @ecopages/docs-kit @ecopages/core @ecopages/content-processor @ecopages/mdx @ecopages/ecopages-jsx @ecopages/jsx @ecopages/radiant @mdx-js/mdx zod
+```
+
+The examples use the Ecopages JSX Integration, which needs `@ecopages/jsx` and `@ecopages/radiant`, and Zod for the frontmatter schema; any [Standard Schema](https://standardschema.dev) library works. For the kit itself `@ecopages/radiant` and `@ecopages/radiant-ui` are optional peers, for the components its helpers and Extraction rules target.
+
+## Define the site
+
+Call `defineDocs()` once, in `src/docs.config.ts`. It loads no build tooling, so a Page may import it too:
+
+```ts
+// src/docs.config.ts
+import { codeTabsToMarkdown, defineDocs } from '@ecopages/docs-kit/config';
+import { z } from 'zod';
+
+export const docs = defineDocs({
+	collection: {
+		contentDir: 'content/docs',
+		schema: z.object({ title: z.string(), description: z.string(), llms: z.boolean().optional() }),
+	},
+	sections: { 'getting-started': { title: 'Getting Started' }, guides: { title: 'Guides' } },
+	features: {
+		markdownTwin: true,
+		llmsTxt: { title: 'Example', summary: 'Example is a tool for examples.', preambleFile: 'content/llms-preamble.md' },
+	},
+	extract: { components: { '@/components/code-tabs': { CodeTabs: codeTabsToMarkdown } } },
+});
+```
+
+Then wire it into the app config. `docsMdx()` builds the MDX preset and comes from the build-only `@ecopages/docs-kit/mdx`:
+
+```ts
+// eco.config.ts
+import { defineConfig } from '@ecopages/core/config';
+import { contentProcessorPlugin } from '@ecopages/content-processor/plugin';
+import { docsMdx } from '@ecopages/docs-kit/mdx';
+import { ecopagesJsxPlugin } from '@ecopages/ecopages-jsx';
+import { docs } from './src/docs.config';
+
+export default defineConfig({
+	baseUrl: 'https://docs.example.com',
+	sitemap: { enabled: true, extraUrls: docs.sitemap.extraUrls },
+	integrations: [ecopagesJsxPlugin({ mdx: docsMdx(docs) })],
+	processors: [contentProcessorPlugin({ options: { collections: docs.collections } })],
+});
+```
+
+### Options
+
+| Option       | Purpose                                                                                                                                                                                                   |
+| :----------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `collection` | The content collection: `contentDir` relative to `srcDir`, the frontmatter `schema`, and optionally `name` (default `docs`), `orderBy` and `entryType`. Add `llms` to the schema to let a page opt out. |
+| `sections`   | Sidebar sections in display order, keyed by the first slug segment. Each needs a `title`. To keep more fields, such as an icon, define the object in a typed variable of your own and pass it.                                                                                             |
+| `features`   | The opt-in features below.                                                                                                                                                                                |
+| `extract`    | `components`: rules for the site's own components, merged over the kit's.                                                                                                                                |
+
+`defineDocs()` checks its options when the config loads, so a typo fails the build naming the key instead of turning a feature off without a word: `[@ecopages/docs-kit] defineDocs(): <key> <problem>`. It rejects, for example, an unknown key, a schema that is not a Standard Schema, a section without a string `title`, a `mermaid` or `markdownTwin` that is not a boolean, an `llmsTxt` without a non-empty `title`, an absolute `preambleFile`, an `extraSections` link whose `path` does not start with `/`, and a component rule that is not a function.
+
+### Your own MDX plugins
+
+Plugins are build tooling, so they go to `docsMdx()`, not to `defineDocs()`: `docsMdx(docs, { remarkPlugins, presentationRemarkPlugins, rehypePlugins })` adds them after the kit's. `remarkPlugins` change what a page says, such as an include, so the Markdown twin needs them too. Keep them in a build-only module that `eco.config.ts` and the twin route both import, and pass the same list to `markdownTwinFile(docs, entries, { remarkPlugins })`. A plugin that only changes how a page looks goes in `presentationRemarkPlugins`.
+
+### Features
+
+Every feature is off unless set. A feature that is off adds no plugin, no sitemap URL and no twin URL.
+
+| Feature        | Adds                                                                                                                                                                   |
+| :------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `markdownTwin` | `/docs/<section>/<slug>.md` for every page that does not set `llms: false`. With the feature off, the twin route lists no path.                                        |
+| `llmsTxt`      | `/llms.txt`, with `title`, `summary`, `preambleFile` and `extraSections`, linking each page's twin or HTML page, and `/llms.txt` in the sitemap.                       |
+| `mermaid`      | Renders ` ```mermaid ` fences to SVG at build. It needs the Ecopages JSX Integration, and the site styles the SVG.                                                    |
+
+## Route files
+
+Each feature that writes a file, `llmsTxt` and `markdownTwin`, has a route that is a [Generated File](/docs/core/generated-files): a `*.<ext>.file.ts` module under `src/pages` that exports a factory from the build-only `@ecopages/docs-kit/files`. It answers in `ecopages dev` and is written to `dist/` by `ecopages build`.
+
+```ts
+// src/pages/llms.txt.file.ts
+import { llmsTxtFile } from '@ecopages/docs-kit/files';
+import { entries } from 'ecopages:content/docs';
+import { docs } from '@/docs.config';
+
+export default llmsTxtFile(docs, entries);
+```
+
+```ts
+// src/pages/docs/[...slug].md.file.ts
+import { markdownTwinFile } from '@ecopages/docs-kit/files';
+import { entries } from 'ecopages:content/docs';
+import { docs } from '@/docs.config';
+
+export default markdownTwinFile(docs, entries);
+```
+
+To turn `llms.txt` off, delete its route file as well as the feature: `llmsTxtFile()` fails the build when `features.llmsTxt` is off, so the route and the config cannot disagree.
+
+`llmsTxt.preambleFile` names a Markdown file the site owns, relative to `srcDir` like `collection.contentDir`, such as `content/llms-preamble.md`. Its text goes between the summary and the page list, and `llms.txt` reads it each time it is generated, so an edit shows on the next request in `ecopages dev`.
+
+Links in `llms.txt` are absolute, on the app's `baseUrl`, which the Generated File reads from `appConfig`. Set `baseUrl`, or `ECOPAGES_BASE_URL`, to the site's public origin. Without either, `ecopages dev` uses the origin it listens on, so the links follow the port it binds, but `ecopages build` writes `llms.txt` with `http://localhost:3000` links.
+
+## Extraction
+
+Extraction reads a page's MDX into Markdown and sections without rendering it: `{ slug, title, description, markdown, sections }`, where each section has the `id` the rendered heading carries, so `<page>#<id>` lands on it. The Markdown twin serves `markdown`, and `extractDoc()` from `@ecopages/docs-kit/extract` runs it on a source you already have.
+
+Imports are dropped. A component with a rule becomes that rule's Markdown, and any other component is reduced to its text. Rules match by import identity: the module specifier as the page writes it, then the export name. The kit's own rules cover `RuiAlert` from `@ecopages/radiant-ui/alert`; `codeTabsToMarkdown` turns a code tabs component into one fenced block per tab. Add or replace rules with `extract.components`:
+
+```ts
+extract: {
+	components: {
+		'@/components/code-tabs': { CodeTabs: codeTabsToMarkdown },
+	},
+},
+```
+
+A rule receives the element, its literal props, and `extract()` to read its children as the rest of the page is read. A page that imports the same component through another specifier, such as `../components/code-tabs`, needs that key too.
+
+## URLs in Pages
+
+Pages import the same `docs` and build docs links with `docs.urls`: `docs.urls.page(entry)`, `docs.urls.markdownTwin(entry)` (or `null` when the page has none) and `docs.urls.llmsTxt()` return root-relative paths, and `docs.urls.absolute(pathname, appConfig.baseUrl)` makes one absolute in a Page's `metadata` hook. The twin route, `llms.txt` and your Pages then agree on which pages have a twin.
+
+## Start-safe and build-only entries
+
+A production start loads every module app code imports, so the kit splits its entries by what a start may load. `@ecopages/docs-kit/config`, `/highlight` and `/components` load no build tooling, so your docs config and Pages import them. `/mdx`, `/files` and `/extract` load the MDX parser and its plugins: only `eco.config.ts`, which is build input, and Generated Files, which a start never loads, may import them. A Page that imports one fails the build with the build-only import guard's error, naming the chain of imports. That split is why your plugins go to `docsMdx()` and not to `defineDocs()`, and why the docs config is one file every part can import.
+
+## Package exports
+
+| Import                                   | Purpose                                                                                                                  |
+| :--------------------------------------- | :----------------------------------------------------------------------------------------------------------------------- |
+| `@ecopages/docs-kit/config`              | `defineDocs()`, its option types and the component rules such as `codeTabsToMarkdown`. Safe for Pages and the server.   |
+| `@ecopages/docs-kit/highlight`           | `highlightToHtml()`, `highlightCode()`, `resolveLanguage()`, `tokenStyle()` and `inferCodeLang()`, for components that highlight code at render. Safe for Pages and the server. |
+| `@ecopages/docs-kit/components`          | `registerCodeCopy()` for a Browser Script, `findAdjacentNavItems()` for previous and next links on the server.          |
+| `@ecopages/docs-kit/mdx`                 | `docsMdx()` and the remark and rehype plugins of the preset. Build only.                                                |
+| `@ecopages/docs-kit/files`               | `llmsTxtFile()` and `markdownTwinFile()`. Generated Files only.                                                         |
+| `@ecopages/docs-kit/extract`             | `extractDoc()`. Build only.                                                                                             |
+| `@ecopages/docs-kit/fonts`               | `copyFontAssets()`, for a script that copies font files into `public/`.                                                 |
+| `@ecopages/docs-kit/css/copy-button.css` | Styles for the copy button.                                                                                             |
+
+## Not in this release
+
+This release is the foundation. The docs shell (layout, sidebar and table of contents as kit components), site search, and moving this docs site onto the kit come in later releases; until then the `docs-starter` template owns its shell. Docs links are root-only: a site served under a sub-path waits for the app base path.

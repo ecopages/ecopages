@@ -1,7 +1,7 @@
 import type { Element, ElementContent, Root } from 'hast';
 import { unified } from 'unified';
 import { expect, test } from 'vitest';
-import { rehypeHeadingIds } from './rehype-heading-ids';
+import { rehypeHeadingIds } from './rehype-heading-ids.ts';
 
 function heading(tagName: string, children: ElementContent[], id?: string): Element {
 	return { type: 'element', tagName, properties: id ? { id } : {}, children };

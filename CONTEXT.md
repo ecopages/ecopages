@@ -162,6 +162,18 @@ _Avoid_: dev overlay, debug widget
 An optional `sitemap.xml` written during static export when enabled in app config. It lists absolute URLs for successfully exported, indexable pages plus configured `extraUrls`.
 _Avoid_: URL list, crawl map
 
+**Docs kit**:
+`@ecopages/docs-kit`: a documentation site described once through `defineDocs()`, its content collection, sections and the features it turns on (a **Markdown twin**, `llms.txt`, Mermaid), wired into the build by `docsMdx()` and the `llmsTxtFile()` and `markdownTwinFile()` Generated Files. A feature left off contributes no plugin, URL or script.
+_Avoid_: Docs theme, docs framework
+
+**Markdown twin**:
+The Markdown version of a docs Page, served at the Page's path with `.md`, such as `/docs/<section>/<slug>.md`, and advertised as the Page's `rel="alternate"`. It is a **Generated File** written by **Extraction**; a Page with `llms: false` has none.
+_Avoid_: Markdown export, raw page
+
+**Extraction**:
+Reading an MDX page into Markdown and sections without rendering it: imports dropped, known Components turned into Markdown by import identity, other Components reduced to their text. Each section carries the id the rendered heading has.
+_Avoid_: Scraping, MDX to Markdown conversion
+
 ## Relationships
 
 - A **Page** is composed from a **Component** tree, optionally wrapped by a **Layout**, all rendered within an **Html** shell
@@ -187,6 +199,7 @@ _Avoid_: URL list, crawl map
 - When enabled, a **Sitemap** is written after static export hooks complete; it lists eligible **Static Path Expansions** and other exported static routes whose page metadata allows indexing
 - **Page** metadata `robots.index: false` removes a route from the **Sitemap** when metadata resolves during export; metadata resolution failures omit the URL as well (fail-closed)
 - `sitemap.exclude` filters eligible pathnames; `extraUrls` append non-page URLs that bypass `exclude` and page-level robots checks
+- A **Docs kit** site's **Markdown twins** are **Generated Files** the build writes beside its **Static Pages**, from the same MDX source through **Extraction**
 
 ## Flagged ambiguities
 

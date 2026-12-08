@@ -1,7 +1,7 @@
 import type { Element, ElementContent, Root, RootContent } from 'hast';
 import type { Plugin } from 'unified';
-import { COPY_ICON_ATTRIBUTES, COPY_ICON_SHAPES } from './copy-icons';
-import { highlightCode, tokenStyle } from './pierre-highlight';
+import { COPY_ICON_ATTRIBUTES, COPY_ICON_SHAPES } from '../components/copy-icons.ts';
+import { highlightCode, tokenStyle } from './pierre-highlight.ts';
 
 const LANGUAGE_CLASS = /^language-(.+)$/;
 const BACKGROUND_VARIABLE = /^--shiki-(light|dark)-bg:/;

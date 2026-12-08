@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findAdjacentNavItems, flattenDocsNav } from './adjacent-nav';
+import { findAdjacentNavItems, flattenDocsNav } from './adjacent-nav.ts';
 
 const nav = {
 	sections: [

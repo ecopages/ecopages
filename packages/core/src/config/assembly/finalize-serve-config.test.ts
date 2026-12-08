@@ -97,4 +97,29 @@ describe('resolveServeConfig', () => {
 		);
 		expect(resolveServeConfig({ rootDir: '/project' }).baseUrl).toBe('https://shop.example');
 	});
+
+	test.each([
+		{
+			set: 'the config',
+			baseUrl: 'https://built.example',
+			env: '',
+			expected: 'https://built.example',
+			fallback: false,
+		},
+		{
+			set: 'ECOPAGES_BASE_URL',
+			baseUrl: undefined,
+			env: 'https://shop.example',
+			expected: 'https://shop.example',
+			fallback: false,
+		},
+		{ set: 'nothing', baseUrl: undefined, env: '', expected: 'http://localhost:3000', fallback: true },
+	])('marks baseUrl as the fallback only when nothing sets it: $set', ({ baseUrl, env, expected, fallback }) => {
+		vi.stubEnv('ECOPAGES_BASE_URL', env);
+
+		expect(resolveServeConfig({ rootDir: '/project', baseUrl })).toMatchObject({
+			baseUrl: expected,
+			baseUrlFromDefault: fallback,
+		});
+	});
 });

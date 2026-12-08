@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CODE_COPY_FEEDBACK_MS, registerCodeCopy } from './code-copy';
+import { CODE_COPY_FEEDBACK_MS, registerCodeCopy } from './code-copy.ts';
 
 let unregister: () => void = () => {};
 

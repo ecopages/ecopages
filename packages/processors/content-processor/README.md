@@ -296,14 +296,25 @@ const manifest = await scanner.getManifest();
 const raw = await scanner.getRawContent('getting-started/intro');
 ```
 
+A Generated File reads an entry's file path and source through the app's content processor instead, so it reads the collection the app configured:
+
+```typescript
+import { eco } from '@ecopages/core';
+import { readContentEntrySource } from '@ecopages/content-processor';
+
+export default eco.file({
+	content: async ({ appConfig }) => (await readContentEntrySource(appConfig, 'docs', 'getting-started/intro')).source,
+});
+```
+
 ## Package exports
 
-| Import                               | Purpose                                                       |
-| :----------------------------------- | :------------------------------------------------------------ |
-| `@ecopages/content-processor`        | `ContentScanner`, sort helpers, shared types.                 |
-| `@ecopages/content-processor/plugin` | `contentProcessorPlugin()` for `eco.config.ts`.               |
-| `@ecopages/content-processor/types`  | `ContentEntry`, `ContentCollectionModule`, `EntryComparator`. |
-| `@ecopages/content-processor/mdx`    | `remarkFrontmatter`, `withContentMdxPlugins()`.               |
+| Import                               | Purpose                                                                   |
+| :----------------------------------- | :------------------------------------------------------------------------ |
+| `@ecopages/content-processor`        | `ContentScanner`, `readContentEntrySource()`, sort helpers, shared types. |
+| `@ecopages/content-processor/plugin` | `contentProcessorPlugin()` for `eco.config.ts`.                           |
+| `@ecopages/content-processor/types`  | `ContentEntry`, `ContentCollectionModule`, `EntryComparator`.             |
+| `@ecopages/content-processor/mdx`    | `remarkFrontmatter`, `withContentMdxPlugins()`.                           |
 
 ## Generated artifacts
 

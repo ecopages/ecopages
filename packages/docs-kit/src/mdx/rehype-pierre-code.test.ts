@@ -1,7 +1,7 @@
 import type { Element, Root } from 'hast';
 import { unified } from 'unified';
 import { describe, expect, test } from 'vitest';
-import { rehypePierreCode } from './rehype-pierre-code';
+import { rehypePierreCode } from './rehype-pierre-code.ts';
 
 function fence(source: string, language?: string, meta?: string): Root {
 	return {

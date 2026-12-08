@@ -636,6 +636,7 @@ export class EcopagesApp implements AsyncDisposable {
 		session.server = bindingResult.server;
 		if (!this.isActive(session)) return;
 		session.adapter.applyBoundPort(bindingResult);
+		this.adoptDevOrigin(bindingResult.runtimeOrigin);
 		try {
 			await session.adapter.completeInitialization(session.server);
 		} catch (error) {
@@ -643,6 +644,14 @@ export class EcopagesApp implements AsyncDisposable {
 		}
 		if (!this.isActive(session)) return;
 		await this.notifyListening(requireAppRuntime(this.appConfig).origin);
+	}
+
+	/**
+	 * Sets `baseUrl` to the origin `ecopages dev` bound, after any port fallback, when neither the config nor
+	 * `ECOPAGES_BASE_URL` set it, so absolute URLs built in development point at the running server.
+	 */
+	private adoptDevOrigin(runtimeOrigin: string): void {
+		if (this.cliArgs.dev && this.appConfig.baseUrlFromDefault) this.appConfig.baseUrl = runtimeOrigin;
 	}
 
 	private async releaseFailedStartup(session: AppSession, error: unknown): Promise<never> {

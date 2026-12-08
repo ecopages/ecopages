@@ -21,7 +21,10 @@
 		"@ecopages/kitajs/eco-embed",
 		"@ecopages/ecopages-jsx/eco-embed",
 		"@ecopages/react/lazy-collection-components",
-		"@ecopages/content-processor/ownership"
+		"@ecopages/content-processor/ownership",
+		"@ecopages/docs-kit/components",
+		"@ecopages/docs-kit/config",
+		"@ecopages/docs-kit/highlight"
 	],
 	"build": [
 		"packages/core/src/build/rolldown/**",

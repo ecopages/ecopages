@@ -1,0 +1,205 @@
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { createServer, type AddressInfo } from 'node:net';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { EcoPagesAppConfig } from '../../../packages/core/src/config/internal-types.ts';
+import { loadEcoPagesConfig } from '../../../packages/core/src/config/load-eco-config.ts';
+import type { DocsFrontmatter } from '../../../templates/docs-starter/src/content/docs.ts';
+import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
+import { ContentScanner } from '../../../packages/processors/content-processor/src/index.ts';
+import { extractEntry } from '../../../packages/docs-kit/src/files/extract-entry.ts';
+import { contentRemarkPlugins } from '../../../packages/docs-kit/src/mdx/content-remark-plugins.ts';
+import { stopProcessTree } from '../../utils/process-tree.ts';
+
+const cliPath = fileURLToPath(new URL('../../../packages/ecopages/bin/cli.js', import.meta.url));
+const templateDir = fileURLToPath(new URL('../../../templates/docs-starter', import.meta.url));
+
+/** The section icons are JSX, which this Vitest project does not compile; the twins and sections never read them. */
+vi.mock('../../../templates/docs-starter/src/content/section-icons.tsx', () => ({
+	gettingStartedIcon: null,
+	guidesIcon: null,
+}));
+
+const { docs } = await import('../../../templates/docs-starter/src/docs.config.ts');
+const { docsFrontmatterSchema } = await import('../../../templates/docs-starter/src/content/docs.ts');
+
+/** The `id` of each `h2` and `h3` of the page's article, the `.prose` region the layout renders it in, in order. */
+function articleHeadingIds(html: string): string[] {
+	const article = /<div class="prose">[\s\S]*?<\/main>/u.exec(html)?.[0] ?? '';
+	return [...article.matchAll(/<h[23]\b[^>]*\sid="([^"]+)"/gu)].map((match) => match[1]!);
+}
+
+async function reservePort(): Promise<number> {
+	const server = createServer();
+	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+	const { port } = server.address() as AddressInfo;
+	await new Promise<void>((resolve) => server.close(() => resolve()));
+	return port;
+}
+
+/**
+ * Starts an `ecopages` command that serves the app on `port` and waits until `/llms.txt` answers.
+ *
+ * @remarks
+ * `ECOPAGES_BASE_URL` is cleared, so the dev server's `baseUrl` is the origin it binds.
+ */
+async function serve(appDir: string, args: string[], port: number): Promise<{ server: ChildProcess; llms: string }> {
+	const server = spawn(process.execPath, [cliPath, ...args, '--runtime', 'node', '--port', String(port)], {
+		cwd: appDir,
+		env: { ...process.env, VITEST: '', ECOPAGES_BASE_URL: '', ECOPAGES_HOSTNAME: '127.0.0.1' },
+		stdio: ['ignore', 'pipe', 'pipe'],
+	});
+	let output = '';
+	server.stdout?.on('data', (chunk: Buffer) => (output += chunk.toString()));
+	server.stderr?.on('data', (chunk: Buffer) => (output += chunk.toString()));
+	const deadline = Date.now() + 120_000;
+	while (Date.now() < deadline) {
+		if (server.exitCode !== null) throw new Error(`ecopages ${args.join(' ')} exited.\n${output}`);
+		try {
+			const response = await fetch(`http://127.0.0.1:${port}/llms.txt`);
+			if (response.status === 200) return { server, llms: await response.text() };
+		} catch {}
+		await new Promise((resolve) => setTimeout(resolve, 200));
+	}
+	await stopProcessTree(server);
+	throw new Error(`ecopages ${args.join(' ')} did not answer /llms.txt.\n${output}`);
+}
+
+/** The target of every Markdown link in an `llms.txt`. */
+function llmsLinks(llms: string): string[] {
+	return [...llms.matchAll(/\]\((https?:\/\/[^)\s]+)\)/gu)].map((match) => match[1]!);
+}
+
+/** Markdown without its fenced code blocks, whose content may show MDX on purpose. */
+function withoutFences(markdown: string): string {
+	return markdown.replace(/^```[^\n]*\n[\s\S]*?^```$/gmu, '');
+}
+
+describe('the docs starter built on @ecopages/docs-kit', () => {
+	let appDir: string;
+	let clientDir: string;
+	let entries: Awaited<ReturnType<ContentScanner<DocsFrontmatter>['getManifest']>>;
+	/** The copy's config, whose content processor extraction reads entry sources through. */
+	let appConfig: EcoPagesAppConfig;
+	/** The origin the build's `baseUrl` names, where `ecopages preview --serve-only` serves `dist/`. */
+	let origin: string;
+	const servers: ChildProcess[] = [];
+
+	beforeAll(async () => {
+		appDir = copyFixtureApp(templateDir);
+		origin = `http://127.0.0.1:${await reservePort()}`;
+		const built = spawnSync(process.execPath, [cliPath, 'build', '--runtime', 'node'], {
+			cwd: appDir,
+			env: { ...process.env, VITEST: '', NODE_ENV: 'production', ECOPAGES_BASE_URL: origin },
+			encoding: 'utf8',
+			timeout: 240_000,
+		});
+		expect(built.status, `${built.stdout}\n${built.stderr}`).toBe(0);
+		clientDir = path.join(appDir, 'dist', 'client');
+
+		const contentRoot = path.join(appDir, 'src', 'content', 'docs');
+		entries = await new ContentScanner<DocsFrontmatter>({
+			contentRoot,
+			schema: docsFrontmatterSchema,
+		}).getManifest();
+		appConfig = await loadEcoPagesConfig({ cwd: appDir });
+		for (const processor of appConfig.processors.values()) processor.setContext(appConfig);
+	}, 300_000);
+
+	afterAll(async () => {
+		for (const server of servers.splice(0)) await stopProcessTree(server);
+		if (appDir) rmSync(appDir, { recursive: true, force: true });
+	});
+
+	it('builds a static site: no server bundle', () => {
+		expect(existsSync(path.join(appDir, 'dist', 'server'))).toBe(false);
+	});
+
+	it('gives the error pages an absolute og:image on the build origin', () => {
+		for (const page of ['404.html', '500.html']) {
+			const html = readFileSync(path.join(clientDir, page), 'utf8');
+			expect(html, page).toContain(`<meta property="og:image" content="${origin}/assets/images/default-og.png"`);
+		}
+	});
+
+	it('writes a Markdown twin for every page, with no import or JSX and one fenced block per code tab', () => {
+		expect(entries.length).toBeGreaterThan(0);
+		for (const entry of entries.filter((candidate) => docs.urls.markdownTwin(candidate) !== null)) {
+			const twin = withoutFences(readFileSync(path.join(clientDir, `docs/${entry.slug}.md`), 'utf8'));
+			expect(twin).not.toMatch(/^import /mu);
+			expect(twin).not.toMatch(/<\/?[A-Z][\w.]*[\s/>]/u);
+		}
+		const introduction = readFileSync(path.join(clientDir, 'docs/getting-started/introduction.md'), 'utf8');
+		expect(introduction.match(/^```shellscript title="\w+"$/gmu)).toEqual([
+			'```shellscript title="npm"',
+			'```shellscript title="pnpm"',
+			'```shellscript title="bun"',
+		]);
+	});
+
+	it('extracts sections whose ids are the heading ids of the built article', async () => {
+		for (const entry of entries) {
+			const html = readFileSync(path.join(clientDir, `docs/${entry.slug}/index.html`), 'utf8');
+			const { sections } = await extractEntry(docs, entry, appConfig, contentRemarkPlugins());
+			const ids = sections.filter((section) => section.id !== '').map((section) => section.id);
+
+			expect(ids.length).toBeGreaterThan(0);
+			expect(ids).toEqual(articleHeadingIds(html));
+		}
+	});
+
+	it('lists each twin in llms.txt and advertises it as the page alternate, at the same URL', () => {
+		const llms = readFileSync(path.join(clientDir, 'llms.txt'), 'utf8');
+		for (const entry of entries) {
+			const twinPath = docs.urls.markdownTwin(entry);
+			const html = readFileSync(path.join(clientDir, `docs/${entry.slug}/index.html`), 'utf8');
+			if (twinPath === null) {
+				expect(existsSync(path.join(clientDir, `docs/${entry.slug}.md`))).toBe(false);
+				expect(html).not.toContain('type="text/markdown"');
+				continue;
+			}
+			const twin = docs.urls.absolute(twinPath, origin);
+			expect(llms).toContain(`(${twin})`);
+			expect(html).toContain(`<link rel="alternate" type="text/markdown" href="${twin}"`);
+		}
+	});
+
+	it(
+		'serves every llms.txt link, a page and its Markdown twin apart, from the built site',
+		{ timeout: 120_000 },
+		async () => {
+			const preview = await serve(appDir, ['preview', '--serve-only'], Number(new URL(origin).port));
+			servers.push(preview.server);
+			const links = llmsLinks(preview.llms);
+
+			expect(links.length).toBeGreaterThan(0);
+			for (const link of links) {
+				expect(link.startsWith(`${origin}/`), link).toBe(true);
+				expect((await fetch(link)).status, link).toBe(200);
+			}
+			const page = await fetch(`${origin}/docs/getting-started/introduction`);
+			const twin = await fetch(`${origin}/docs/getting-started/introduction.md`);
+			expect([page.status, twin.status]).toEqual([200, 200]);
+			expect(await page.text()).toContain('<html');
+			expect(await twin.text()).not.toContain('<html');
+		},
+	);
+
+	it('links llms.txt to the origin ecopages dev binds and serves every link', { timeout: 180_000 }, async () => {
+		const port = await reservePort();
+		const dev = await serve(appDir, ['dev'], port);
+		servers.push(dev.server);
+		const links = llmsLinks(dev.llms);
+
+		expect(links.length).toBeGreaterThan(0);
+		for (const link of links) {
+			expect(new URL(link).port, link).toBe(String(port));
+			expect((await fetch(link)).status, link).toBe(200);
+		}
+		const page = await fetch(`http://127.0.0.1:${port}/docs/getting-started/introduction`);
+		expect(page.status).toBe(200);
+		expect(await page.text()).toContain('<html');
+	});
+});

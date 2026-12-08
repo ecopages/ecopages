@@ -101,10 +101,15 @@ function resolveDirectories(userConfig: EcoPagesUserConfig) {
  * wherever it is deployed, so there the variable wins over the value the build recorded: one build can serve several
  * origins. What the build already wrote, pre-rendered pages, `sitemap.xml` and robots, keeps the recorded value.
  */
-function resolveBaseUrl(baseUrl: string | undefined, startsFromServerGraph: boolean): string {
+function resolveBaseUrl(
+	baseUrl: string | undefined,
+	startsFromServerGraph: boolean,
+): Pick<EcoPagesAppConfig, 'baseUrl' | 'baseUrlFromDefault'> {
 	const fromEnv = getEcopagesEnv('ECOPAGES_BASE_URL');
 	const resolved = startsFromServerGraph ? fromEnv || baseUrl : baseUrl || fromEnv;
-	return resolved || `http://${DEFAULT_ECOPAGES_HOSTNAME}:${DEFAULT_ECOPAGES_PORT}`;
+	return resolved
+		? { baseUrl: resolved, baseUrlFromDefault: false }
+		: { baseUrl: `http://${DEFAULT_ECOPAGES_HOSTNAME}:${DEFAULT_ECOPAGES_PORT}`, baseUrlFromDefault: true };
 }
 
 function resolveSitemap(sitemap: EcoPagesUserConfig['sitemap']): EcoPagesAppConfig['sitemap'] {
@@ -344,7 +349,7 @@ export function resolveServeConfig(
 	assertRequestOptions(userConfig);
 	const integrations = userConfig.integrations ?? [];
 	const partialConfig: Omit<EcoPagesAppConfig, 'absolutePaths'> = {
-		baseUrl: resolveBaseUrl(userConfig.baseUrl, serverGraph !== undefined),
+		...resolveBaseUrl(userConfig.baseUrl, serverGraph !== undefined),
 		rootDir,
 		...directories,
 		robotsTxt: userConfig.robotsTxt ?? { preferences: { '*': [] } },

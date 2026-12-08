@@ -3,9 +3,6 @@ import type { JsxRenderable } from '@ecopages/jsx';
 import { z } from 'zod';
 import { gettingStartedIcon, guidesIcon } from './section-icons';
 
-/** Public URL prefix for docs pages. */
-export const DOCS_ROOT = '/docs';
-
 export const DOCS_SECTION_ORDER = ['getting-started', 'guides'] as const;
 
 export type DocsSectionId = (typeof DOCS_SECTION_ORDER)[number];

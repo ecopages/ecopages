@@ -14,12 +14,11 @@ The examples below use the Ecopages JSX Integration and Zod for the frontmatter 
 
 ## Usage
 
-Call `defineDocs()` once, in a module that only `eco.config.ts` and the docs route files import:
+Describe the site once, in `src/docs.config.ts`. The module loads no build tooling, so `eco.config.ts`, the route files and the Pages all import it:
 
 ```ts
 // src/docs.config.ts
-import { defineDocs } from '@ecopages/docs-kit/config';
-import { codeTabsToMarkdown } from '@ecopages/docs-kit/extract';
+import { codeTabsToMarkdown, defineDocs } from '@ecopages/docs-kit/config';
 import { z } from 'zod';
 
 export const docs = defineDocs({
@@ -30,77 +29,87 @@ export const docs = defineDocs({
 	sections: { 'getting-started': { title: 'Getting Started' }, guides: { title: 'Guides' } },
 	features: {
 		markdownTwin: true,
-		llmsTxt: { title: 'Example', summary: 'Example is a tool for examples.' },
+		llmsTxt: {
+			title: 'Example',
+			summary: 'Example is a tool for examples.',
+			preambleFile: 'content/llms-preamble.md',
+		},
 	},
 	extract: { components: { '@/components/code-tabs': { CodeTabs: codeTabsToMarkdown } } },
 });
 ```
 
-`llms` must be in the schema for a page to opt out with `llms: false`. `mdx.remarkPlugins` adds remark plugins that change what a page says, such as an include: they also run when a page is extracted. A plugin that only changes how a page looks goes in `mdx.presentationRemarkPlugins`, and rehype plugins in `mdx.rehypePlugins`.
+`llms` must be in the schema for a page to opt out with `llms: false`. `preambleFile` is a Markdown file relative to `srcDir`, the text `llms.txt` puts under its summary; it is read on every generation, so a dev edit shows on the next request.
 
-Spread the result into the app config:
+Wire it into the app config. `docsMdx()` comes from the build-only `@ecopages/docs-kit/mdx`:
 
 ```ts
 // eco.config.ts
 import { defineConfig } from '@ecopages/core/config';
 import { contentProcessorPlugin } from '@ecopages/content-processor/plugin';
+import { docsMdx } from '@ecopages/docs-kit/mdx';
 import { ecopagesJsxPlugin } from '@ecopages/ecopages-jsx';
 import { docs } from './src/docs.config';
 
 export default defineConfig({
 	sitemap: { enabled: true, extraUrls: docs.sitemap.extraUrls },
-	integrations: [ecopagesJsxPlugin({ mdx: docs.mdx })],
+	integrations: [ecopagesJsxPlugin({ mdx: docsMdx(docs) })],
 	processors: [contentProcessorPlugin({ options: { collections: docs.collections } })],
 });
 ```
 
-Declare each feature's route as a Generated File. The route files import the config through the app's `@/` path alias:
+`docsMdx(docs, { remarkPlugins, presentationRemarkPlugins, rehypePlugins })` adds the site's plugins after the kit's. `remarkPlugins` change what a page says, such as an include, so the twin needs them too: keep them in a build-only module and pass the same list to `markdownTwinFile()`. A plugin that only changes how a page looks goes in `presentationRemarkPlugins`.
+
+Declare each feature's route as a Generated File, with the factories of the build-only `@ecopages/docs-kit/files`:
 
 ```ts
 // src/pages/llms.txt.file.ts
+import { llmsTxtFile } from '@ecopages/docs-kit/files';
 import { entries } from 'ecopages:content/docs';
 import { docs } from '@/docs.config';
 
-export default docs.files.llmsTxt(entries);
+export default llmsTxtFile(docs, entries);
 ```
 
 ```ts
 // src/pages/docs/[...slug].md.file.ts
+import { markdownTwinFile } from '@ecopages/docs-kit/files';
 import { entries } from 'ecopages:content/docs';
 import { docs } from '@/docs.config';
 
-export default docs.files.markdownTwin(entries);
+export default markdownTwinFile(docs, entries);
 ```
 
-Pages build their links with `createDocsUrls()` from `@ecopages/docs-kit/urls`, given the same `features`, since a Page must not import the module that calls `defineDocs()`: that module reaches the MDX parser, which a production start must not load.
-
-Absolute links, such as those in `llms.txt`, use the app's `baseUrl`, which Generated Files and Pages read from `appConfig`.
+Pages build their links with `docs.urls`: `page(entry)`, `markdownTwin(entry)`, which is `null` when a page has no twin, and `absolute(pathname, appConfig.baseUrl)`. Absolute links, such as those in `llms.txt`, use the app's `baseUrl`.
 
 ## Features
 
-All features are off unless set. A feature that is off adds no plugin, route or sitemap URL, and `docs.files` has no factory for it.
+All features are off unless set. A feature that is off adds no plugin, sitemap URL or twin URL.
 
-| Feature        | Adds                                                                                                                                                                                                        |
-| :------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `markdownTwin` | `docs.files.markdownTwin`: `/docs/<section>/<slug>.md` for every page without `llms: false`.                                                                                                                |
-| `llmsTxt`      | `docs.files.llmsTxt`: `/llms.txt`, linking each page's twin or HTML page, and `/llms.txt` in the sitemap.                                                                                                   |
-| `mermaid`      | A remark plugin that renders ` ```mermaid ` blocks to SVG with Pele at build. The SVG is inserted with `unsafeHtml` from `@ecopages/jsx`, so it needs the Ecopages JSX Integration, and the site styles it. |
+| Feature        | Adds                                                                                                                                                                                                            |
+| :------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `markdownTwin` | `/docs/<section>/<slug>.md` for every page without `llms: false`, served by `markdownTwinFile()`. With the feature off its route lists no path.                                                                 |
+| `llmsTxt`      | `/llms.txt`, served by `llmsTxtFile()`, linking each page's twin or HTML page, and `/llms.txt` in the sitemap. `llmsTxtFile()` fails when the feature is off, since its route file then contradicts the config. |
+| `mermaid`      | A remark plugin that renders ` ```mermaid ` blocks to SVG with Pele at build. The SVG is inserted with `unsafeHtml` from `@ecopages/jsx`, so it needs the Ecopages JSX Integration, and the site styles it.     |
 
 ## Package exports
 
-| Import                                   | Purpose                                                                                                                             |
-| :--------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------- |
-| `@ecopages/docs-kit/config`              | `defineDocs()` and its option types.                                                                                                |
-| `@ecopages/docs-kit/extract`             | `extractDoc()`, component rules such as `codeTabsToMarkdown`. Build and Generated Files only.                                       |
-| `@ecopages/docs-kit/mdx`                 | The remark and rehype plugins of the preset, `highlightToHtml()`, `inferCodeLang()`.                                                |
-| `@ecopages/docs-kit/urls`                | `createDocsUrls()`, safe for Pages and the server.                                                                                  |
-| `@ecopages/docs-kit/components`          | Docs chrome helpers: `registerCodeCopy()` for a Browser Script, `findAdjacentNavItems()` for previous and next links on the server. |
-| `@ecopages/docs-kit/fonts`               | `copyFontAssets()`, for a script that copies font files into `public/`.                                                             |
-| `@ecopages/docs-kit/css/copy-button.css` | Styles for the copy button.                                                                                                         |
+Start-safe entries load no build tooling, so Pages and a production start may import them. Build-only entries load the MDX tooling.
+
+| Import                                   | Loads                                                                                                                      |
+| :--------------------------------------- | :------------------------------------------------------------------------------------------------------------------------- |
+| `@ecopages/docs-kit/config`              | Start-safe. `defineDocs()`, its option types, `DOCS_ROOT` and the component rules such as `codeTabsToMarkdown`.            |
+| `@ecopages/docs-kit/highlight`           | Start-safe. `highlightToHtml()`, `highlightCode()`, `inferCodeLang()`, for components that highlight code at render.       |
+| `@ecopages/docs-kit/components`          | Start-safe. `registerCodeCopy()` for a Browser Script, `findAdjacentNavItems()` for previous and next links on the server. |
+| `@ecopages/docs-kit/mdx`                 | Build-only. `docsMdx()` and the remark and rehype plugins of the preset.                                                   |
+| `@ecopages/docs-kit/files`               | Build-only. `llmsTxtFile()` and `markdownTwinFile()`, for Generated Files.                                                 |
+| `@ecopages/docs-kit/extract`             | Build-only. `extractDoc()`.                                                                                                |
+| `@ecopages/docs-kit/fonts`               | `copyFontAssets()`, for a script that copies font files into `public/`.                                                    |
+| `@ecopages/docs-kit/css/copy-button.css` | Styles for the copy button.                                                                                                |
 
 ## Extraction
 
-`docs.extract(entry, appConfig)` reads a page's MDX into Markdown and sections without rendering it. Imports are dropped, a Component with a rule becomes that rule's Markdown, and any other Component is reduced to its text. Rules match by import identity, the module and export name the page imports, and `extract.components` adds or replaces them. Each section's `id` is the id the rendered heading carries.
+Extraction reads a page's MDX into Markdown and sections without rendering it; `extractDoc()` from `@ecopages/docs-kit/extract` runs it on a source. Imports are dropped, a Component with a rule becomes that rule's Markdown, and any other Component is reduced to its text. Rules match by import identity, the module and export name the page imports, and `extract.components` adds or replaces them. The Markdown twin is that Markdown. Each section's `id` is the id the rendered heading carries.
 
 ## License
 

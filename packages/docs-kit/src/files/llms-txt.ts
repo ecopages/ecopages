@@ -1,35 +1,5 @@
-import type { DocsUrls } from '../urls/index.ts';
-
-/** A collection entry as the kit reads it. */
-export type DocsEntry = {
-	slug: string;
-	segments: readonly string[];
-	title: string;
-	description?: string;
-	llms?: boolean;
-};
-
-/** Sidebar sections in display order, keyed by the first segment of an entry's slug. */
-export type DocsSections = Readonly<Record<string, { readonly title: string }>>;
-
-export type LlmsTxtLink = { title: string; path: string };
-
-export type LlmsTxtOptions = {
-	/** The `# ` heading, usually the product name. */
-	title: string;
-	/** The `> ` line under the heading: what the product is, in one sentence. */
-	summary?: string;
-	/**
-	 * A Markdown file the site owns, relative to the app `srcDir` like `collection.contentDir`, whose text goes between
-	 * the summary and the page list, such as how to read the docs.
-	 *
-	 * @remarks
-	 * `llms.txt` reads it each time it is generated, so an edit shows on the next request in development.
-	 */
-	preambleFile?: string;
-	/** Sections listed after the docs pages, such as an agent skill index; each path is site-relative. */
-	extraSections?: readonly { title: string; links: readonly LlmsTxtLink[] }[];
-};
+import type { DocsUrls } from '../config/urls.ts';
+import type { DocsEntry, DocsSections, LlmsTxtLink, LlmsTxtOptions } from '../config/options.ts';
 
 /**
  * Renders `llms.txt`: the title, summary and preamble, then every page that does not set `llms: false`, grouped by

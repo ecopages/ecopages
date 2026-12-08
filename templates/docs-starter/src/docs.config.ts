@@ -1,24 +1,27 @@
-import { codeTabsToMarkdown } from '@ecopages/docs-kit/extract';
-import { defineDocs } from '@ecopages/docs-kit/config';
-import { compareDocsEntries, docsFrontmatterSchema } from './content/docs';
-import { docsSite } from './docs.site';
+import { codeTabsToMarkdown, defineDocs } from '@ecopages/docs-kit/config';
+import { compareDocsEntries, DOCS_SECTION_CONFIG, docsFrontmatterSchema } from './content/docs';
+import { SITE_DESCRIPTION, SITE_NAME } from './lib/docs/site-meta';
 
 /**
- * The docs site from `@ecopages/docs-kit`: its collection, plugins and Generated Files.
+ * The docs site: its collection, sections and features.
  *
  * @remarks
- * `eco.config.ts` spreads its MDX options, collection and sitemap URLs, and the Generated Files under `src/pages`
- * call `docs.files`, so a feature turned off in `src/docs.site.ts` removes its plugin and its file together. Pages
- * never import this module: it loads MDX tooling a start must not load.
+ * It loads no build tooling, so Pages import it for `docs.urls`. `eco.config.ts` passes it to `docsMdx()` and the
+ * route files under `src/pages` to `llmsTxtFile()` and `markdownTwinFile()`, so a feature turned off here removes its
+ * plugin and its links, and its route file then fails or lists nothing.
  */
 export const docs = defineDocs({
-	...docsSite,
 	collection: {
 		name: 'docs',
 		contentDir: 'content/docs',
 		schema: docsFrontmatterSchema,
 		orderBy: compareDocsEntries,
 		entryType: './src/content/docs#DocsFrontmatter',
+	},
+	sections: DOCS_SECTION_CONFIG,
+	features: {
+		markdownTwin: true,
+		llmsTxt: { title: SITE_NAME, summary: SITE_DESCRIPTION, preambleFile: 'content/llms-preamble.md' },
 	},
 	extract: {
 		components: { '@/components/code-tabs': { CodeTabs: codeTabsToMarkdown } },

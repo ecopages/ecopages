@@ -1,12 +1,8 @@
 import type { JsxRenderable } from '@ecopages/jsx';
 import { entries } from 'ecopages:content/docs';
-import {
-	compareDocsEntries,
-	DOCS_ROOT,
-	DOCS_SECTION_CONFIG,
-	DOCS_SECTION_ORDER,
-	type DocsSectionId,
-} from '@/content/docs';
+import { DOCS_ROOT } from '@ecopages/docs-kit/config';
+import { docs } from '@/docs.config';
+import { compareDocsEntries, DOCS_SECTION_CONFIG, DOCS_SECTION_ORDER, type DocsSectionId } from '@/content/docs';
 
 export type DocsNavItem = {
 	title: string;
@@ -38,7 +34,7 @@ for (const entry of [...entries].sort(compareDocsEntries)) {
 	items.push({
 		title: entry.title,
 		description: entry.description,
-		href: `${DOCS_ROOT}/${sectionId}/${pageSlug}`,
+		href: docs.urls.page(entry),
 		section: sectionId,
 		slug: pageSlug,
 	});

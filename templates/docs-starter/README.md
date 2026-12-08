@@ -17,8 +17,8 @@ Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framew
 - `src/content/docs/**` — MDX with YAML frontmatter (`title`, `description`, `order`, optional `llms`)
 - `src/content/docs.ts` — frontmatter schema, section order, icons, and sort helpers
 - `src/content-nav.ts` — sidebar navigation from `ecopages:content/docs`
-- `src/docs.config.ts` — `defineDocs()`: the MDX preset, the docs collection, the Markdown twin and `llms.txt`. Only `eco.config.ts` and the route files under `src/pages` that build those files import it
-- `src/docs.site.ts` — the site origin, sections and features `defineDocs()` reads, and `docsUrls`, the docs URL helper Pages import
+- `src/docs.config.ts` — `defineDocs()`: the docs collection, sections and features. It loads no build tooling, so `eco.config.ts`, the route files and the Pages import it, and Pages build their links with `docs.urls`
+- `src/content/llms-preamble.md` — the text under the `llms.txt` summary
 - `src/lib/docs/` — the `CodeTabs` highlighter, catch-all slug helpers, breadcrumbs and site metadata
 - `src/components/code-tabs/` — `CodeTabs`, a tabbed, highlighted block with its own Copy button (see [Code tabs](#code-tabs))
 - `src/layouts/docs-layout/` — sidebar, mobile trigger, table of contents, docs bar, pagination
@@ -32,7 +32,7 @@ Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framew
 ## Configuration
 
 - Register `contentProcessorPlugin()` from `@ecopages/content-processor/plugin` in `eco.config.ts`.
-- Fenced code highlighting, heading ids and copy buttons come from `defineDocs()` in `src/docs.config.ts`. `mdx.remarkPlugins` adds remark plugins after GFM, before Mermaid; they also shape the Markdown twin, so give a plugin that only changes how a page looks to `mdx.presentationRemarkPlugins`. `mdx.rehypePlugins` run after the built-in ones.
+- Fenced code highlighting, heading ids and copy buttons come from `docsMdx(docs)` in `eco.config.ts`. `docsMdx(docs, { remarkPlugins })` adds remark plugins after GFM, before Mermaid; they also shape the Markdown twin, so pass the same list to `markdownTwinFile(docs, entries, { remarkPlugins })`, and give a plugin that only changes how a page looks to `presentationRemarkPlugins`. `rehypePlugins` run after the built-in ones.
 - Edit `src/public/favicon/site.webmanifest` (`name`, `short_name`) and `SITE_NAME` in `src/lib/docs/site-meta.ts` for your site. The manifest ships as "Docs starter".
 - Add pages as `<section>/<slug>.mdx` with frontmatter; reorder pages with `order` and sections with `DOCS_SECTION_ORDER` (sidebar) and the key order of `DOCS_SECTION_CONFIG` (`llms.txt`).
 - Import each JSX component directly in the MDX document that uses it. Use `class="unstyled"` on alerts and other chrome so prose styles do not restyle them.
@@ -44,7 +44,7 @@ Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framew
 - `RuiBreadcrumb` — resolved server-side from `docsNav` and passed into the docs layout
 - Cycle theme toggle — system / light / dark, persisted in `localStorage`
 - Code block Copy buttons — handled by `registerCodeCopy()` from `@ecopages/docs-kit/components`, called in `src/layouts/base-layout/base-layout.script.ts`. The visible text reads Copy, then Copied or Try again for 1.2 s; the accessible name stays "Copy code". The result is announced through the visually hidden `role="status"` region that `BaseLayout` renders at the end of `<body>`, so it is present on every page after browser-router navigation
-- `CopyForLlm` — fetches the current page's Markdown twin, from `docsUrls.markdownTwin(entry)`; absent for `llms: false` (see LLM exports)
+- `CopyForLlm` — fetches the current page's Markdown twin, from `docs.urls.markdownTwin(entry)`; absent for `llms: false` (see LLM exports)
 - Previous / next pagination across the flattened docs set, rendered on the server
 
 ### Code tabs
@@ -56,7 +56,7 @@ Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framew
 Mermaid diagrams render at build time with [Pele](https://www.npmjs.com/package/pele) and are off by default. To turn them on, set the feature and import the stylesheet:
 
 ```ts
-// src/docs.site.ts
+// src/docs.config.ts
 features: { mermaid: true, markdownTwin: true, llmsTxt: { ... } },
 ```
 
@@ -71,13 +71,13 @@ A fence labelled `mermaid` then becomes inline SVG that follows the light and da
 
 This template publishes an agent index; it is not a hosted API.
 
-| Surface                     | Role                                                        |
-| --------------------------- | ----------------------------------------------------------- |
-| `/llms.txt`                 | Index only: site name, summary, how to read, section links  |
-| `/docs/<section>/<slug>.md` | One exported page as Markdown, without imports or JSX       |
-| HTML `rel="alternate"`      | Advertises the twin URL from `docsUrls.markdownTwin(entry)` |
+| Surface                     | Role                                                         |
+| --------------------------- | ------------------------------------------------------------ |
+| `/llms.txt`                 | Index only: site name, summary, how to read, section links   |
+| `/docs/<section>/<slug>.md` | One exported page as Markdown, without imports or JSX        |
+| HTML `rel="alternate"`      | Advertises the twin URL from `docs.urls.markdownTwin(entry)` |
 
-`src/pages/llms.txt.file.ts` and `src/pages/docs/[...slug].md.file.ts` are Generated Files from `docs.files`: they serve the index and each Markdown twin in development and emit them during `ecopages build`. The twin is the page's MDX read into Markdown: imports dropped, alerts as blockquotes, code tabs as fenced blocks. Set `llms: false` to omit a twin, its index entry, and its alternate link on the HTML Page.
+`src/pages/llms.txt.file.ts` and `src/pages/docs/[...slug].md.file.ts` are Generated Files from `llmsTxtFile()` and `markdownTwinFile()` (`@ecopages/docs-kit/files`): they serve the index and each Markdown twin in development and emit them during `ecopages build`. The twin is the page's MDX read into Markdown: imports dropped, alerts as blockquotes, code tabs as fenced blocks. Set `llms: false` to omit a twin, its index entry, and its alternate link on the HTML Page.
 
 The `llms.txt` title and summary are `SITE_NAME` and `SITE_DESCRIPTION` from `src/lib/docs/site-meta.ts`, which `eco.config.ts` also uses as the default metadata, and the text under them is `src/content/llms-preamble.md`. Absolute links in `llms.txt`, canonical URLs and the Markdown alternate use the app's `baseUrl`. Set `baseUrl` in `eco.config.ts` or `ECOPAGES_BASE_URL` to your site's origin; without either, `ecopages dev` uses the origin it listens on and `ecopages build` uses `http://localhost:3000`.
 

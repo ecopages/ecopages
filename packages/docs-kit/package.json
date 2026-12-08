@@ -38,17 +38,21 @@
 			"default": "./src/mdx/index.ts",
 			"types": "./src/mdx/index.ts"
 		},
+		"./highlight": {
+			"default": "./src/mdx/highlight.ts",
+			"types": "./src/mdx/highlight.ts"
+		},
 		"./extract": {
 			"default": "./src/extract/index.ts",
 			"types": "./src/extract/index.ts"
 		},
+		"./files": {
+			"default": "./src/files/index.ts",
+			"types": "./src/files/index.ts"
+		},
 		"./components": {
 			"default": "./src/components/index.ts",
 			"types": "./src/components/index.ts"
-		},
-		"./urls": {
-			"default": "./src/urls/index.ts",
-			"types": "./src/urls/index.ts"
 		},
 		"./fonts": {
 			"default": "./src/fonts/copy-font-assets.ts",

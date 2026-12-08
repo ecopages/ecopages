@@ -9,6 +9,8 @@ import { loadEcoPagesConfig } from '../../../packages/core/src/config/load-eco-c
 import type { DocsFrontmatter } from '../../../templates/docs-starter/src/content/docs.ts';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { ContentScanner } from '../../../packages/processors/content-processor/src/index.ts';
+import { extractEntry } from '../../../packages/docs-kit/src/files/extract-entry.ts';
+import { contentRemarkPlugins } from '../../../packages/docs-kit/src/mdx/content-remark-plugins.ts';
 import { stopProcessTree } from '../../utils/process-tree.ts';
 
 const cliPath = fileURLToPath(new URL('../../../packages/ecopages/bin/cli.js', import.meta.url));
@@ -79,7 +81,7 @@ describe('the docs starter built on @ecopages/docs-kit', () => {
 	let appDir: string;
 	let clientDir: string;
 	let entries: Awaited<ReturnType<ContentScanner<DocsFrontmatter>['getManifest']>>;
-	/** The copy's config, whose content processor `docs.extract` reads entry sources through. */
+	/** The copy's config, whose content processor extraction reads entry sources through. */
 	let appConfig: EcoPagesAppConfig;
 	/** The origin the build's `baseUrl` names, where `ecopages preview --serve-only` serves `dist/`. */
 	let origin: string;
@@ -133,7 +135,7 @@ describe('the docs starter built on @ecopages/docs-kit', () => {
 	it('extracts sections whose ids are the heading ids of the built article', async () => {
 		for (const entry of entries) {
 			const html = readFileSync(path.join(clientDir, `docs/${entry.slug}/index.html`), 'utf8');
-			const { sections } = await docs.extract(entry, appConfig);
+			const { sections } = await extractEntry(docs, entry, appConfig, contentRemarkPlugins());
 			const ids = sections.filter((section) => section.id !== '').map((section) => section.id);
 
 			expect(ids.length).toBeGreaterThan(0);

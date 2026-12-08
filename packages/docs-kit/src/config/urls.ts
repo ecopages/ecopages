@@ -30,20 +30,8 @@ export type DocsUrls = {
 	absolute(pathname: string, origin: string): string;
 };
 
-/** The `defineDocs()` options URLs depend on, so a Page can build the same URLs without loading build tooling. */
-export type DocsUrlsOptions = {
-	features?: { markdownTwin?: boolean };
-};
-
-/**
- * Builds the docs URLs from the site's options.
- *
- * @remarks
- * `defineDocs()` calls it with its own options, and a Page, which must not import the build-time config, calls it
- * with the same options object, so both build the same URLs.
- */
-export function createDocsUrls({ features }: DocsUrlsOptions): DocsUrls {
-	const markdownTwin = features?.markdownTwin === true;
+/** Builds the docs URLs of a site whose Markdown twins are on or off. */
+export function createDocsUrls(markdownTwin: boolean): DocsUrls {
 	return {
 		page: ({ slug }) => `${DOCS_ROOT}/${slug}`,
 		markdownTwin: ({ slug, llms }) => (markdownTwin && llms !== false ? `${DOCS_ROOT}/${slug}.md` : null),

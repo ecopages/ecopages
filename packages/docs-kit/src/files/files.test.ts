@@ -1,0 +1,156 @@
+import type { EcoPagesAppConfig } from '@ecopages/core';
+import { CONTENT_PROCESSOR_NAME } from '@ecopages/content-processor';
+import { path } from '@ecopages/file-system/path';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { afterAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { defineDocs } from '../config/define-docs.ts';
+import type { DefineDocsOptions } from '../config/options.ts';
+import { llmsTxtFile, markdownTwinFile } from './index.ts';
+
+const base = {
+	collection: { contentDir: 'content/docs', schema: z.object({ title: z.string() }) },
+	sections: { guides: { title: 'Guides' }, reference: { title: 'Reference' } },
+} satisfies DefineDocsOptions;
+
+const entries = [
+	{ slug: 'reference/cli', segments: ['reference', 'cli'], title: 'CLI' },
+	{ slug: 'guides/intro', segments: ['guides', 'intro'], title: 'Intro' },
+	{ slug: 'guides/hidden', segments: ['guides', 'hidden'], title: 'Hidden', llms: false },
+	{ slug: 'extras/faq', segments: ['extras', 'faq'], title: 'FAQ' },
+];
+
+const srcDir = mkdtempSync(path.join(tmpdir(), 'docs-kit-'));
+writeFileSync(path.join(srcDir, 'llms-preamble.md'), '## When to use this\n\n- Always.\n');
+afterAll(() => rmSync(srcDir, { recursive: true, force: true }));
+
+/** A content processor that serves each entry's source from `sources`, as `readContentEntrySource` reads it. */
+const contentProcessor = {
+	name: CONTENT_PROCESSOR_NAME,
+	[Symbol.for('ecopages.content-processor')]: true,
+	readEntrySource: async (_collection: string, slug: string) => ({
+		filePath: `/content/${slug}.mdx`,
+		source: `---\ntitle: Intro\n---\n\nimport { Thing } from './thing';\n\n## Start\n\n<Thing>Hello **there**.</Thing>\n`,
+	}),
+};
+
+const appConfig = {
+	baseUrl: 'https://docs.example.test/',
+	absolutePaths: { srcDir },
+	processors: new Map([[CONTENT_PROCESSOR_NAME, contentProcessor]]),
+} as unknown as EcoPagesAppConfig;
+
+describe('llmsTxtFile', () => {
+	it('writes llms.txt in sidebar order, linking twins with absolute URLs on the app baseUrl', async () => {
+		const docs = defineDocs({
+			...base,
+			features: {
+				markdownTwin: true,
+				llmsTxt: {
+					title: 'Example',
+					summary: 'An example product.',
+					preambleFile: 'llms-preamble.md',
+					extraSections: [{ title: 'More', links: [{ title: 'Changelog', path: '/changelog' }] }],
+				},
+			},
+		});
+
+		expect(await llmsTxtFile(docs, entries).content({ params: {}, appConfig })).toBe(
+			[
+				'# Example',
+				'',
+				'> An example product.',
+				'',
+				'## When to use this',
+				'',
+				'- Always.',
+				'',
+				'## Guides',
+				'',
+				'- [Intro](https://docs.example.test/docs/guides/intro.md)',
+				'',
+				'## Reference',
+				'',
+				'- [CLI](https://docs.example.test/docs/reference/cli.md)',
+				'',
+				'## extras',
+				'',
+				'- [FAQ](https://docs.example.test/docs/extras/faq.md)',
+				'',
+				'## More',
+				'',
+				'- [Changelog](https://docs.example.test/changelog)',
+				'',
+			].join('\n'),
+		);
+	});
+
+	it('lists an undeclared section named like an Object property', async () => {
+		const docs = defineDocs({ ...base, features: { llmsTxt: { title: 'Example' } } });
+		const constructorEntry = { slug: 'constructor/intro', segments: ['constructor', 'intro'], title: 'Ctor' };
+
+		expect(await llmsTxtFile(docs, [constructorEntry]).content({ params: {}, appConfig })).toContain(
+			'## constructor\n\n- [Ctor](https://docs.example.test/docs/constructor/intro)\n',
+		);
+	});
+
+	it('links HTML pages when the site has no twins', async () => {
+		const docs = defineDocs({ ...base, features: { llmsTxt: { title: 'Example' } } });
+
+		expect(await llmsTxtFile(docs, entries).content({ params: {}, appConfig })).toContain(
+			'- [Intro](https://docs.example.test/docs/guides/intro)\n',
+		);
+	});
+
+	it('reads the preamble file each time llms.txt is generated, and names a missing one', async () => {
+		const file = path.join(srcDir, 'edited-preamble.md');
+		writeFileSync(file, 'First.\n');
+		const docs = defineDocs({ ...base, features: { llmsTxt: { title: 'E', preambleFile: 'edited-preamble.md' } } });
+		const llms = llmsTxtFile(docs, entries);
+
+		expect(await llms.content({ params: {}, appConfig })).toContain('\nFirst.\n');
+		writeFileSync(file, 'Second.\n');
+		expect(await llms.content({ params: {}, appConfig })).toContain('\nSecond.\n');
+		rmSync(file);
+		await expect(llms.content({ params: {}, appConfig })).rejects.toThrow(`${file} does not exist`);
+	});
+
+	it('fails naming the mismatch when the route file exists but llmsTxt is off', () => {
+		expect(() => llmsTxtFile(defineDocs(base), entries)).toThrow(
+			'A route file exports llmsTxtFile(), but features.llmsTxt is off in defineDocs()',
+		);
+	});
+});
+
+describe('markdownTwinFile', () => {
+	it('lists a twin for each page without llms: false', async () => {
+		const docs = defineDocs({ ...base, features: { markdownTwin: true } });
+
+		expect(await markdownTwinFile(docs, entries).paths?.({ appConfig, runtimeOrigin: 'http://localhost' })).toEqual(
+			[
+				{ params: { slug: ['reference', 'cli'] } },
+				{ params: { slug: ['guides', 'intro'] } },
+				{ params: { slug: ['extras', 'faq'] } },
+			],
+		);
+	});
+
+	it('lists no path when markdownTwin is off', async () => {
+		expect(
+			await markdownTwinFile(defineDocs(base), entries).paths?.({ appConfig, runtimeOrigin: 'http://localhost' }),
+		).toEqual([]);
+	});
+
+	it('serves the page read into Markdown through the content processor, and 404 for a page without a twin', async () => {
+		const twin = markdownTwinFile(defineDocs({ ...base, features: { markdownTwin: true } }), entries);
+
+		const markdown = await twin.content({ params: { slug: ['guides', 'intro'] }, appConfig });
+		expect(markdown).toContain('## Start');
+		expect(markdown).toContain('Hello **there**.');
+		expect(markdown).not.toContain('import ');
+		await expect(twin.content({ params: { slug: ['guides', 'hidden'] }, appConfig })).rejects.toMatchObject({
+			status: 404,
+		});
+	});
+});

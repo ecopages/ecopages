@@ -1,9 +1,38 @@
 import { path } from '@ecopages/file-system/path';
 import type { StandardSchema } from '@ecopages/core';
 import type { ContentEntry } from '@ecopages/content-processor/types';
-import type { PluggableList } from 'unified';
 import type { ComponentRules } from '../extract/component-rules.ts';
-import type { DocsSections, LlmsTxtOptions } from './llms-txt.ts';
+
+/** A collection entry as the kit reads it. */
+export type DocsEntry = {
+	slug: string;
+	segments: readonly string[];
+	title: string;
+	description?: string;
+	llms?: boolean;
+};
+
+/** Sidebar sections in display order, keyed by the first segment of an entry's slug. */
+export type DocsSections = Readonly<Record<string, { readonly title: string }>>;
+
+export type LlmsTxtLink = { title: string; path: string };
+
+export type LlmsTxtOptions = {
+	/** The `# ` heading, usually the product name. */
+	title: string;
+	/** The `> ` line under the heading: what the product is, in one sentence. */
+	summary?: string;
+	/**
+	 * A Markdown file the site owns, relative to the app `srcDir` like `collection.contentDir`, whose text goes between
+	 * the summary and the page list, such as how to read the docs.
+	 *
+	 * @remarks
+	 * `llms.txt` reads it each time it is generated, so an edit shows on the next request in development.
+	 */
+	preambleFile?: string;
+	/** Sections listed after the docs pages, such as an agent skill index; each path is site-relative. */
+	extraSections?: readonly { title: string; links: readonly LlmsTxtLink[] }[];
+};
 
 /**
  * The features a docs site turns on. Each is off when absent, and turning one on adds its plugin, its Generated File
@@ -33,24 +62,11 @@ export type DocsCollectionOptions<TFrontmatter extends Record<string, unknown>> 
 	entryType?: string;
 };
 
-export type DefineDocsOptions<
-	TFeatures extends DocsFeatures = DocsFeatures,
-	TFrontmatter extends Record<string, unknown> = Record<string, unknown>,
-> = {
+export type DefineDocsOptions<TFrontmatter extends Record<string, unknown> = Record<string, unknown>> = {
 	collection: DocsCollectionOptions<TFrontmatter>;
 	/** Sidebar sections in display order, keyed by the first slug segment. Extra fields, such as an icon, are kept. */
 	sections: DocsSections;
-	/**
-	 * Plugins added after the kit's own. `remarkPlugins` also run when a page is extracted, so give only plugins
-	 * that change what the page says, such as an include; give a plugin that only changes how it looks to
-	 * `presentationRemarkPlugins`.
-	 */
-	mdx?: {
-		remarkPlugins?: PluggableList;
-		presentationRemarkPlugins?: PluggableList;
-		rehypePlugins?: PluggableList;
-	};
-	features?: TFeatures;
+	features?: DocsFeatures;
 	extract?: {
 		/** Rules for the site's own components, merged over the kit's. */
 		components?: ComponentRules;
@@ -67,7 +83,6 @@ type Defined<T> = Exclude<T, undefined>;
 const TOP_LEVEL_KEYS = keysOf<DefineDocsOptions>({
 	collection: true,
 	sections: true,
-	mdx: true,
 	features: true,
 	extract: true,
 });
@@ -77,11 +92,6 @@ const COLLECTION_KEYS = keysOf<DocsCollectionOptions<Record<string, unknown>>>({
 	schema: true,
 	orderBy: true,
 	entryType: true,
-});
-const MDX_KEYS = keysOf<Defined<DefineDocsOptions['mdx']>>({
-	remarkPlugins: true,
-	presentationRemarkPlugins: true,
-	rehypePlugins: true,
 });
 const FEATURE_KEYS = keysOf<DocsFeatures>({ mermaid: true, markdownTwin: true, llmsTxt: true });
 const LLMS_TXT_KEYS = keysOf<LlmsTxtOptions>({ title: true, summary: true, preambleFile: true, extraSections: true });
@@ -110,10 +120,6 @@ function checkOptional(
 	type: 'string' | 'boolean' | 'function',
 ) {
 	if (value[name] !== undefined && typeof value[name] !== type) fail(`${key}.${name}`, `must be a ${type}.`);
-}
-
-function checkPluginList(value: Record<string, unknown>, name: string) {
-	if (value[name] !== undefined && !Array.isArray(value[name])) fail(`mdx.${name}`, 'must be an array of plugins.');
 }
 
 function checkLlmsTxt(value: unknown) {
@@ -168,11 +174,6 @@ function checkSections(value: unknown) {
 	}
 }
 
-function checkMdx(value: unknown) {
-	const mdx = checkObject(value, 'mdx', MDX_KEYS);
-	for (const name of MDX_KEYS) checkPluginList(mdx, name);
-}
-
 function checkFeatures(value: unknown) {
 	const features = checkObject(value, 'features', FEATURE_KEYS);
 	checkOptional(features, 'features', 'mermaid', 'boolean');
@@ -203,7 +204,6 @@ export function validateDocsOptions(options: unknown): void {
 	const root = checkObject(options, 'options', TOP_LEVEL_KEYS);
 	checkCollection(root.collection);
 	checkSections(root.sections);
-	if (root.mdx !== undefined) checkMdx(root.mdx);
 	if (root.features !== undefined) checkFeatures(root.features);
 	if (root.extract !== undefined) checkExtract(root.extract);
 }

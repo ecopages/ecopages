@@ -23,7 +23,8 @@
 		"@ecopages/react/lazy-collection-components",
 		"@ecopages/content-processor/ownership",
 		"@ecopages/docs-kit/components",
-		"@ecopages/docs-kit/urls"
+		"@ecopages/docs-kit/config",
+		"@ecopages/docs-kit/highlight"
 	],
 	"build": [
 		"packages/core/src/build/rolldown/**",

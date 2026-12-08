@@ -1,5 +1,5 @@
 import type { RadiantCodeTabItem } from '@/components/code-tabs/code-tabs.script';
-import { highlightToHtml, inferCodeLang } from '@ecopages/docs-kit/mdx';
+import { highlightToHtml, inferCodeLang } from '@ecopages/docs-kit/highlight';
 
 /** What a `CodeTabs` page may pass: a tab as the component takes it. */
 export type CodeTabSource = RadiantCodeTabItem;

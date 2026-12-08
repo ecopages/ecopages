@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { defineConfig } from '@ecopages/core/config';
 import { contentProcessorPlugin } from '@ecopages/content-processor/plugin';
+import { docsMdx } from '@ecopages/docs-kit/mdx';
 import { ecopagesJsxPlugin } from '@ecopages/ecopages-jsx';
 import { lightningCssProcessorPlugin } from '@ecopages/lightningcss-processor';
 import { tailwindV4Preset } from '@ecopages/lightningcss-processor/presets/tailwind-v4';
@@ -23,7 +24,7 @@ export default defineConfig({
 	integrations: [
 		ecopagesJsxPlugin({
 			extensions: ['.tsx'],
-			mdx: docs.mdx,
+			mdx: docsMdx(docs),
 		}),
 	],
 	additionalWatchPaths: ['src/content', 'src/lib/docs', 'src/layouts/docs-layout'],

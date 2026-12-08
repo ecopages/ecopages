@@ -66,7 +66,7 @@ export function ogTypeForPathname(pathname: string | undefined): 'website' | 'ar
 }
 
 /**
- * Page metadata with the path of the page's Markdown twin, from `docsUrls.markdownTwin()`, or `null` when it has
+ * Page metadata with the path of the page's Markdown twin, from `docs.urls.markdownTwin()`, or `null` when it has
  * none, and the origin absolute URLs use: the app's `baseUrl`, which a Page's `metadata` hook reads from
  * `appConfig`. A page without one, such as an error page, gets no absolute links.
  */
@@ -81,7 +81,7 @@ export type DocsPageHeadLinks = {
  * Canonical and Markdown alternate URLs emitted in docs HTML `<head>`.
  *
  * @remarks
- * The twin's path comes from the docs kit (`docsUrls.markdownTwin()`), which knows whether a page has one; this
+ * The twin's path comes from the docs kit (`docs.urls.markdownTwin()`), which knows whether a page has one; this
  * only makes it absolute.
  */
 export function docsPageHeadLinks(

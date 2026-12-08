@@ -49,6 +49,27 @@ If your site **does not** use API routes, request-time Pages or programmatic ser
 	</RuiAlertDescription>
 </RuiAlert>
 
+### Under a sub-path
+
+To serve the site under a path of a domain, such as a GitHub Pages project site at `https://user.github.io/repo/`, put the origin in `baseUrl` and the path in [`basePath`](/docs/getting-started/configuration):
+
+```ts
+export default defineConfig({
+	baseUrl: 'https://user.github.io',
+	basePath: '/repo',
+});
+```
+
+Ecopages prefixes every URL it emits (asset, script and stylesheet URLs, sitemap and robots entries) and serves the site under the prefix in `ecopages dev`, `start` and `preview`: `/repo` redirects to `/repo/`, and a path outside it answers 404. `dist/client/` holds the export without the prefix, which is what a host that maps `/repo/` to the folder expects, so deploy the folder as is. Links your own code writes go through `withBasePath()`, and absolute URLs through `toAbsoluteUrl()`, both from `@ecopages/core`.
+
+Some things stay at the origin or are yours to scope:
+
+- `robots.txt` is read at the origin root, so a site under a sub-path has no say in it; the `robots.txt` Ecopages writes, with its rules prefixed, takes effect only once you place it at, or merge it into, the origin root.
+- A cookie your handler sets is scoped by its `Path` attribute; set `Path=/repo` to keep it inside the site.
+- A service worker's scope is its own URL's folder; register it from a URL under the prefix.
+- An import map your app writes by hand lists URLs as written; give them the prefix.
+- `ecopages dev` behind a proxy that forwards only `/repo/` must also forward `/assets/__eco_dev__`, `/assets/vendors` and `/_hmr` at the origin root, which the dev server keeps there.
+
 Response headers from `headers` in `eco.config.ts` apply only while Ecopages serves the files. A static host sends its own, so repeat them there, such as a `_headers` file on Netlify or Cloudflare Pages:
 
 ```text

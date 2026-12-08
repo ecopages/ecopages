@@ -23,6 +23,7 @@ describe('attachNodeHttpWebSocketUpgrades', () => {
 		attachNodeHttpWebSocketUpgrades(server as unknown as NodeHttpServer, {
 			runtimeOrigin: 'http://localhost:3000',
 			hostPolicy: anyHostPolicy,
+			basePath: '',
 			websocketHandlers,
 			preflight: hmrPreflight,
 		});
@@ -61,6 +62,7 @@ describe('attachNodeHttpWebSocketUpgrades request origin', () => {
 			runtimeOrigin: 'http://127.0.0.1:3000',
 			trustProxy,
 			hostPolicy: anyHostPolicy,
+			basePath: '',
 			websocketHandlers: new Map([['/ws/:room', handler]]),
 		});
 		const socket = { destroy: vi.fn(), end: vi.fn(), write: vi.fn() };
@@ -102,6 +104,7 @@ describe('attachNodeHttpWebSocketUpgrades host policy', () => {
 			runtimeOrigin: 'http://127.0.0.1:3000',
 			trustProxy: options.trustProxy,
 			hostPolicy,
+			basePath: '',
 			websocketHandlers: new Map([['/ws/:room', { context }]]),
 			preflight,
 		});
@@ -209,6 +212,7 @@ describe('attachNodeHttpWebSocketUpgrades query parsing', () => {
 		attachNodeHttpWebSocketUpgrades(server, {
 			runtimeOrigin: 'http://localhost',
 			hostPolicy: anyHostPolicy,
+			basePath: '',
 			websocketHandlers: new Map([['/ws/:room', handler]]),
 		});
 		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -239,6 +243,49 @@ describe('attachNodeHttpWebSocketUpgrades query parsing', () => {
 	});
 });
 
+describe('attachNodeHttpWebSocketUpgrades under a Base Path', () => {
+	async function connect(pathname: string): Promise<{ opened: boolean; params?: Record<string, string> }> {
+		const captured: { params?: Record<string, string> } = {};
+		const server = createServer();
+		attachNodeHttpWebSocketUpgrades(server, {
+			runtimeOrigin: 'http://localhost',
+			hostPolicy: anyHostPolicy,
+			basePath: '/sub',
+			websocketHandlers: new Map([
+				[
+					'/ws/:room',
+					{
+						context: ({ params }) => {
+							captured.params = params;
+						},
+					} satisfies EcopagesWebSocketHandler,
+				],
+			]),
+		});
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+		const { port } = server.address() as AddressInfo;
+		const client = new WebSocket(`ws://127.0.0.1:${port}${pathname}`);
+		try {
+			const opened = await new Promise<boolean>((resolve) => {
+				client.once('open', () => resolve(true));
+				client.once('error', () => resolve(false));
+			});
+			return { opened, params: captured.params };
+		} finally {
+			client.close();
+			await new Promise((resolve) => server.close(resolve));
+		}
+	}
+
+	it('matches a route on the Site Path', async () => {
+		expect(await connect('/sub/ws/lobby')).toEqual({ opened: true, params: { room: 'lobby' } });
+	});
+
+	it('destroys an upgrade outside the prefix', async () => {
+		expect(await connect('/ws/lobby')).toEqual({ opened: false, params: undefined });
+	});
+});
+
 describe('attachNodeHttpWebSocketUpgrades context()', () => {
 	async function withServer<T>(run: (url: (path: string) => string) => Promise<T>): Promise<T> {
 		const handler: EcopagesWebSocketHandler<{ itemId: string }, { itemId: string }> = {
@@ -254,6 +301,7 @@ describe('attachNodeHttpWebSocketUpgrades context()', () => {
 		attachNodeHttpWebSocketUpgrades(server, {
 			runtimeOrigin: 'http://localhost',
 			hostPolicy: anyHostPolicy,
+			basePath: '',
 			websocketHandlers: new Map([['/ws/items/:itemId', handler as EcopagesWebSocketHandler]]),
 		});
 		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from 'vitest';
 import type { EcoPageComponent, StaticRoute, ViewLoader } from '../../../types/contracts.ts';
 import { ExplicitStaticRouteMatcher } from './explicit-static-route-matcher.ts';
 import { HttpError } from '../../../errors/http-error.ts';
+import { createRequestPath } from '../../../router/server/request-path.ts';
 import { appLogger } from '../../../global/app-logger.ts';
 
 function createMockView(integration = 'string'): EcoPageComponent<any> {
@@ -30,6 +31,11 @@ function createMockAppConfig() {
 		baseUrl: 'http://localhost:3000',
 		appRuntime: { origin: 'http://localhost:3000' },
 	} as any;
+}
+
+/** Matches the pathname of `url`, as a request at the origin root has it for its Site Path. */
+function matchUrl(matcher: ExplicitStaticRouteMatcher, url: string) {
+	return matcher.match(createRequestPath(new URL(url).pathname).segments);
 }
 
 function createMatcher(staticRoutes: StaticRoute[]) {
@@ -76,7 +82,7 @@ describe('ExplicitStaticRouteMatcher', () => {
 		])('matches $pattern against $url', ({ pattern, url, params }) => {
 			const matcher = createMatcher([createMockRoute(pattern)]);
 
-			const result = matcher.match(`http://localhost:3000${url}`);
+			const result = matchUrl(matcher, `http://localhost:3000${url}`);
 
 			expect(result?.route.path).toBe(pattern);
 			expect(result?.params).toEqual(params);
@@ -85,13 +91,13 @@ describe('ExplicitStaticRouteMatcher', () => {
 		test('decodes dynamic route params', () => {
 			const matcher = createMatcher([createMockRoute('/blog/:slug')]);
 
-			expect(matcher.match('http://localhost:3000/blog/caf%C3%A9')?.params).toEqual({ slug: 'café' });
+			expect(matchUrl(matcher, 'http://localhost:3000/blog/caf%C3%A9')?.params).toEqual({ slug: 'café' });
 		});
 
 		test('rejects malformed path escapes with HTTP 400', () => {
 			const matcher = createMatcher([createMockRoute('/blog/:slug')]);
 
-			expect(() => matcher.match('http://localhost:3000/blog/%E0%A4%A')).toThrow(
+			expect(() => matchUrl(matcher, 'http://localhost:3000/blog/%E0%A4%A')).toThrow(
 				expect.objectContaining({ status: 400 }),
 			);
 		});
@@ -103,7 +109,7 @@ describe('ExplicitStaticRouteMatcher', () => {
 		])('returns null for $name', ({ routes, url }) => {
 			const matcher = createMatcher(routes.map((route) => createMockRoute(route)));
 
-			expect(matcher.match(`http://localhost:3000${url}`)).toBeNull();
+			expect(matchUrl(matcher, `http://localhost:3000${url}`)).toBeNull();
 		});
 	});
 
@@ -117,7 +123,7 @@ describe('ExplicitStaticRouteMatcher', () => {
 				createMockRoute('/[...path]', catchAllView),
 			]);
 
-			const result = matcher.match('http://localhost:3000/about');
+			const result = matchUrl(matcher, 'http://localhost:3000/about');
 
 			expect(result).not.toBeNull();
 			expect(result?.route.path).toBe('/about');
@@ -129,7 +135,7 @@ describe('ExplicitStaticRouteMatcher', () => {
 				createMockRoute('/blog/:slug', createMockView()),
 			]);
 
-			const result = matcher.match('http://localhost:3000/blog/featured');
+			const result = matchUrl(matcher, 'http://localhost:3000/blog/featured');
 
 			expect(result?.route.path).toBe('/blog/featured');
 			expect(result?.params).toEqual({});
@@ -141,7 +147,7 @@ describe('ExplicitStaticRouteMatcher', () => {
 				createMockRoute('/blog/featured', createMockView()),
 			]);
 
-			const result = matcher.match('http://localhost:3000/blog/featured');
+			const result = matchUrl(matcher, 'http://localhost:3000/blog/featured');
 
 			expect(result?.route.path).toBe('/blog/:slug');
 			expect(result?.params).toEqual({ slug: 'featured' });
@@ -168,7 +174,7 @@ describe('ExplicitStaticRouteMatcher', () => {
 				staticRoutes: [createMockRoute('/about', view)],
 			});
 
-			const match = matcher.match('http://localhost:3000/about');
+			const match = matchUrl(matcher, 'http://localhost:3000/about');
 			const response = await matcher.handleMatch(match!);
 
 			expect(response).toBe(mockResponse);
@@ -188,7 +194,7 @@ describe('ExplicitStaticRouteMatcher', () => {
 				} as any,
 				staticRoutes: [createMockRoute('/about', viewWithoutIntegration)],
 			});
-			const match = matcher.match('http://localhost:3000/about');
+			const match = matchUrl(matcher, 'http://localhost:3000/about');
 
 			expect(match).not.toBeNull();
 			await expect(matcher.handleMatch(match!)).rejects.toThrow('missing component identity integration');
@@ -206,7 +212,7 @@ describe('ExplicitStaticRouteMatcher', () => {
 				staticRoutes: [createMockRoute('/about', view)],
 			});
 
-			const match = matcher.match('http://localhost:3000/about');
+			const match = matchUrl(matcher, 'http://localhost:3000/about');
 
 			await expect(matcher.handleMatch(match!)).rejects.toThrow(
 				'No renderer found for integration: nonexistent-integration',
@@ -228,7 +234,7 @@ describe('ExplicitStaticRouteMatcher', () => {
 				staticRoutes: [createMockRoute('/admin', view)],
 			});
 
-			const match = matcher.match('http://localhost:3000/admin');
+			const match = matchUrl(matcher, 'http://localhost:3000/admin');
 
 			try {
 				await expect(matcher.handleMatch(match!)).rejects.toMatchObject({ status: 403 });
@@ -252,7 +258,7 @@ describe('ExplicitStaticRouteMatcher', () => {
 				staticRoutes: [createMockRoute('/boom', view)],
 			});
 
-			const match = matcher.match('http://localhost:3000/boom');
+			const match = matchUrl(matcher, 'http://localhost:3000/boom');
 
 			await expect(matcher.handleMatch(match!)).rejects.toThrow('Intentional server error');
 		});
@@ -273,7 +279,7 @@ describe('ExplicitStaticRouteMatcher', () => {
 				staticRoutes: [createMockRoute('/about', view)],
 			});
 
-			const match = matcher.match('http://localhost:3000/about');
+			const match = matchUrl(matcher, 'http://localhost:3000/about');
 			const response = await matcher.handleMatch(match!);
 
 			expect(response).toBe(mockResponse);
@@ -299,7 +305,7 @@ describe('ExplicitStaticRouteMatcher', () => {
 				staticRoutes: [createMockRoute('/about', view)],
 			});
 
-			const match = matcher.match('http://localhost:3000/about');
+			const match = matchUrl(matcher, 'http://localhost:3000/about');
 			await matcher.handleMatch(match!);
 
 			expect(view.props).toHaveBeenCalledTimes(1);
@@ -329,7 +335,7 @@ describe('ExplicitStaticRouteMatcher', () => {
 				staticRoutes: [createMockRoute('/blog/:slug', view)],
 			});
 
-			const match = matcher.match('http://localhost:3000/blog/hello-world');
+			const match = matchUrl(matcher, 'http://localhost:3000/blog/hello-world');
 			await matcher.handleMatch(match!);
 
 			expect(view.props).toHaveBeenCalledWith(
@@ -349,7 +355,7 @@ describe('ExplicitStaticRouteMatcher', () => {
 				staticRoutes: [createMockRoute('/blog/:slug', view)],
 			});
 
-			const match = matcher.match('http://localhost:3000/blog/hello-world');
+			const match = matchUrl(matcher, 'http://localhost:3000/blog/hello-world');
 			await expect(matcher.handleMatch(match!)).rejects.toThrow(
 				'returned "params", a key render receives from the route',
 			);
@@ -369,7 +375,7 @@ describe('ExplicitStaticRouteMatcher', () => {
 				staticRoutes: [createMockRoute('/dashboard', view)],
 			});
 
-			const match = matcher.match('http://localhost:3000/dashboard');
+			const match = matchUrl(matcher, 'http://localhost:3000/dashboard');
 
 			await expect(matcher.handleMatch(match!)).rejects.toThrow(
 				/\/dashboard renders \/test\/-view\.ts without a request, so it cannot declare middleware/,
@@ -389,7 +395,7 @@ describe('ExplicitStaticRouteMatcher', () => {
 				staticRoutes: [createMockRoute('/now', view)],
 			});
 
-			const match = matcher.match('http://localhost:3000/now');
+			const match = matchUrl(matcher, 'http://localhost:3000/now');
 
 			expect(await matcher.handleMatch(match!)).toBe(mockResponse);
 		});

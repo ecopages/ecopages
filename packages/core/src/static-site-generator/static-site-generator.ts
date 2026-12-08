@@ -1,4 +1,5 @@
 import { path } from '@ecopages/file-system/path';
+import { joinBasePath } from '../utils/base-path.ts';
 import { appLogger } from '../global/app-logger.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { resolveBuildParallelism } from '../build/build-parallelism.ts';
@@ -199,15 +200,21 @@ export class StaticSiteGenerator {
 
 	/**
 	 * Writes the robots.txt file declared by the app config.
+	 *
+	 * @remarks
+	 * A disallowed path that starts with `/` is a Site Path, so it gets the Base Path; any other value is written as
+	 * it is. Crawlers read only the robots.txt at the origin root, so one written under a Base Path takes effect only
+	 * when the host serves it there.
 	 */
 	generateRobotsTxt(): void {
 		let data = '';
 		const preferences = this.appConfig.robotsTxt.preferences;
+		const { basePath } = this.appConfig;
 
 		for (const userAgent in preferences) {
 			data += `user-agent: ${userAgent}\n`;
 			for (const path of preferences[userAgent]) {
-				data += `disallow: ${path}\n`;
+				data += `disallow: ${path.startsWith('/') && !path.startsWith('//') ? joinBasePath(basePath, path) : path}\n`;
 			}
 			data += '\n';
 		}
@@ -625,6 +632,7 @@ export class StaticSiteGenerator {
 				eligiblePathnames: [...input.sitemapEligiblePathnames],
 				sitemap: this.appConfig.sitemap,
 				baseUrl: this.appConfig.baseUrl,
+				basePath: this.appConfig.basePath,
 			});
 			this.generateSitemap(locations, this.appConfig.sitemap);
 		}

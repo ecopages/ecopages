@@ -45,6 +45,18 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/browser-router' } },
 	},
 	{
+		name: 'base-path-dev-e2e',
+		testMatch: 'e2e/fixtures/base-path/*.dev.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/base-path' } },
+	},
+	{
+		name: 'base-path-start-e2e',
+		testMatch: 'e2e/fixtures/base-path/*.start.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/base-path', serve: 'moved-start' } },
+	},
+	{
 		name: 'core-hmr-dev-e2e',
 		testMatch: 'e2e/fixtures/core-hmr/hmr.dev.test.e2e.ts',
 		timeout: 60_000,

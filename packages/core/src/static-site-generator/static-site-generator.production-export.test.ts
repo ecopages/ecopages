@@ -41,6 +41,7 @@ const createMockConfig = (): EcoPagesAppConfig => {
 	const config = {
 		rootDir: '/test/project',
 		baseUrl: 'https://example.com',
+		basePath: '',
 		distDir: 'dist',
 		workDir: DEFAULT_ECOPAGES_WORK_DIR,
 		srcDir: 'src',

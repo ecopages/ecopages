@@ -1,4 +1,7 @@
 import { compile } from '@mdx-js/mdx';
+import { parseMdxAst } from '@ecopages/mdx/core/ast';
+import type { Root } from 'mdast';
+import { toString } from 'mdast-util-to-string';
 import remarkFrontmatter from 'remark-frontmatter';
 import remarkGfm from 'remark-gfm';
 import { describe, expect, it } from 'vitest';
@@ -64,7 +67,7 @@ describe('extractDoc', () => {
 	it('heads the Markdown with the page title and description, once', async () => {
 		const { markdown } = await extract(page);
 
-		expect(markdown.startsWith('# Install\n\n> Install the CLI.\n\nPick a package manager.')).toBe(true);
+		expect(markdown).toMatch(/^# Install\n\n> Install the CLI\.\n\nPick a package manager\./u);
 		expect(markdown.match(/^# /gmu)).toHaveLength(1);
 	});
 
@@ -129,7 +132,7 @@ Aside text.
 
 </Aside>
 
-## Explicit {'heading'}
+## Expression {'heading'}
 `;
 
 	it('records the intro, then each h2 and h3, with deeper headings and JSX headings as text', async () => {
@@ -144,17 +147,46 @@ Aside text.
 				heading: 'Setup',
 				text: 'Nested.\nDeep detail\nDeep text.\nInside JSX\nAside text.',
 			},
-			{ id: 'explicit', depth: 2, heading: 'Explicit heading', text: '' },
+			{ id: 'expression', depth: 2, heading: 'Expression heading', text: '' },
 		]);
 	});
 
-	it('gives each section the id the compiled page gives its heading', async () => {
+	it('gives the sections the ids of the compiled page, in order', async () => {
 		const compiled = String(await compile(source, { remarkPlugins, rehypePlugins: [rehypeHeadingIds], jsx: true }));
 		const { sections } = await extract(source);
 
-		for (const { id } of sections.filter((section) => section.id !== '')) {
-			expect(compiled).toContain(`id="${id}"`);
-		}
+		expect(sections.filter((section) => section.id !== '').map((section) => section.id)).toEqual(
+			[...compiled.matchAll(/<_components\.h[23] id="([^"]+)"/gu)].map((match) => match[1]),
+		);
 		expect(compiled).not.toContain('id="inside-jsx"');
+	});
+
+	it('keeps an explicit id, and numbers a later duplicate after it', async () => {
+		const presetId = () => (tree: Root) => {
+			const heading = tree.children.find((node) => node.type === 'heading');
+			if (heading) heading.data = { hProperties: { id: 'setup' } };
+		};
+		const { sections } = await extract('## Install\n\nA.\n\n## Setup\n\nB.\n', {
+			remarkPlugins: [...remarkPlugins, presetId],
+		});
+
+		expect(sections.map((section) => section.id)).toEqual(['setup', 'setup-2']);
+	});
+
+	it("pairs headings a plugin splices in from another file, which keep that file's positions", async () => {
+		const included = await parseMdxAst('## Included\n\nIncluded text.\n');
+		const include = () => (tree: Root) => {
+			tree.children = tree.children.flatMap((node) =>
+				node.type === 'paragraph' && toString(node) === 'INCLUDE' ? included.children : [node],
+			);
+		};
+		const { sections } = await extract('## Host\n\nHost text.\n\nINCLUDE\n', {
+			remarkPlugins: [...remarkPlugins, include],
+		});
+
+		expect(sections.map(({ id, heading }) => ({ id, heading }))).toEqual([
+			{ id: 'host', heading: 'Host' },
+			{ id: 'included', heading: 'Included' },
+		]);
 	});
 });

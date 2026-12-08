@@ -4,7 +4,6 @@ import { withContentMdxPlugins } from '@ecopages/content-processor/mdx';
 import type { ContentCollectionDefinition } from '@ecopages/content-processor';
 import remarkGfm from 'remark-gfm';
 import type { PluggableList } from 'unified';
-import { mergeComponentRules, type ComponentRules } from '../extract/component-rules.ts';
 import { extractDoc, type ExtractedDoc } from '../extract/extract-doc.ts';
 import { rehypeHeadingIds } from '../mdx/rehype-heading-ids.ts';
 import { rehypePierreCode } from '../mdx/rehype-pierre-code.ts';
@@ -39,8 +38,6 @@ export type DocsMdxOptions = {
 };
 
 export type Docs<TFeatures extends DocsFeatures> = {
-	/** The features as given, for code that renders differently with one on. */
-	features: TFeatures;
 	mdx: DocsMdxOptions;
 	/** The content collection, for `contentProcessorPlugin({ options: { collections: docs.collections } })`. */
 	collections: Record<string, ContentCollectionDefinition>;
@@ -58,8 +55,8 @@ export type Docs<TFeatures extends DocsFeatures> = {
  * @remarks
  * Plugin order is fixed and explicit. Remark: frontmatter, GFM, the site's `mdx.remarkPlugins`, then presentation
  * plugins (Mermaid, then the site's `mdx.presentationRemarkPlugins`). Rehype: heading ids, Pierre code, then the
- * site's `mdx.rehypePlugins`. Extraction runs the remark plugins before the presentation ones, so it reads what the
- * page says, and heading ids run first, so every later plugin and the extraction see the same ids.
+ * site's `mdx.rehypePlugins`. Extraction runs only the content remark plugins, not the presentation ones, so it reads
+ * what the page says, and heading ids run first, so every later plugin and the extraction see the same ids.
  *
  * Options are checked when the config loads; see {@link validateDocsOptions}.
  */
@@ -72,7 +69,7 @@ export function defineDocs<
 	const features = (options.features ?? {}) as TFeatures;
 	const collectionName = options.collection.name ?? 'docs';
 	const urls = createDocsUrls(options);
-	const components: ComponentRules = mergeComponentRules(options.extract?.components);
+	const components = options.extract?.components;
 
 	const contentRemarkPlugins: PluggableList = withContentMdxPlugins({
 		remarkPlugins: [remarkGfm, ...(options.mdx?.remarkPlugins ?? [])],
@@ -82,13 +79,10 @@ export function defineDocs<
 		...(options.mdx?.presentationRemarkPlugins ?? []),
 	];
 
-	const extract: Docs<TFeatures>['extract'] = async (entry, appConfig) =>
-		extractDoc({
-			entry,
-			source: await readContentEntrySource(appConfig, collectionName, entry.slug),
-			remarkPlugins: contentRemarkPlugins,
-			components,
-		});
+	const extract: Docs<TFeatures>['extract'] = async (entry, appConfig) => {
+		const { filePath, source } = await readContentEntrySource(appConfig, collectionName, entry.slug);
+		return extractDoc({ entry, source, filePath, remarkPlugins: contentRemarkPlugins, components });
+	};
 
 	const files: Partial<Record<'markdownTwin' | 'llmsTxt', (entries: readonly DocsEntry[]) => GeneratedFile>> = {};
 	if (features.markdownTwin) {
@@ -113,7 +107,6 @@ export function defineDocs<
 	}
 
 	return {
-		features,
 		mdx: {
 			remarkPlugins: [...contentRemarkPlugins, ...presentationRemarkPlugins],
 			rehypePlugins: [rehypeHeadingIds, rehypePierreCode, ...(options.mdx?.rehypePlugins ?? [])],

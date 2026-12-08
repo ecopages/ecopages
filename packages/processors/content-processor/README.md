@@ -296,13 +296,14 @@ const manifest = await scanner.getManifest();
 const raw = await scanner.getRawContent('getting-started/intro');
 ```
 
-A Generated File reads an entry's source through the app's content processor instead, so it reads the collection the app configured:
+A Generated File reads an entry's file path and source through the app's content processor instead, so it reads the collection the app configured:
 
 ```typescript
+import { eco } from '@ecopages/core';
 import { readContentEntrySource } from '@ecopages/content-processor';
 
 export default eco.file({
-	content: ({ appConfig }) => readContentEntrySource(appConfig, 'docs', 'getting-started/intro'),
+	content: async ({ appConfig }) => (await readContentEntrySource(appConfig, 'docs', 'getting-started/intro')).source,
 });
 ```
 

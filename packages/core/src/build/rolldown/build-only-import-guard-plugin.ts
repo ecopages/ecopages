@@ -122,17 +122,15 @@ function walkBuildOnlyReach(entry: string): string[] | undefined {
  * A Generated File is not app code a start loads: the build runs it and a server serves the file it wrote, never the
  * module. So both walks start from the start entries but Generated Files, and a module only a Generated File
  * reaches, such as one that parses MDX for a Markdown twin, may reach build-only packages. The walk starts from the
- * start entries rather than from every entry of the graph because the graph makes each module an entry of its own.
+ * start entries rather than from every entry of the graph because the graph makes each module an entry of its own,
+ * and fails when one of them is not in the graph, rather than check less.
  */
 export function createBuildOnlyImportGuardPlugin(options: {
 	appRoot: string;
 	configModule?: string;
 	boundSpecifiers?: ReadonlyMap<string, unknown>;
-	/**
-	 * The modules a start loads first: the server entry and every route, view and script entry. Without them every
-	 * entry of the graph counts.
-	 */
-	startEntries?: () => readonly string[];
+	/** The modules a start loads first: the server entry and every route, view and script entry. */
+	startEntries: () => readonly string[];
 }): RolldownPlugin {
 	const configFile =
 		options.configModule && fileSystem.exists(options.configModule)
@@ -156,10 +154,17 @@ export function createBuildOnlyImportGuardPlugin(options: {
 			const idsByFile = new Map(
 				[...this.getModuleIds()].map((id) => [path.normalize(fromRolldownModuleId(id)), id]),
 			);
-			const declared = options.startEntries?.().flatMap((file) => idsByFile.get(path.normalize(file)) ?? []);
-			const roots = (declared ?? [...this.getModuleIds()].filter((id) => this.getModuleInfo(id)?.isEntry)).filter(
-				(id) => !isGeneratedFileModule(fromRolldownModuleId(id)),
-			);
+			const roots = options
+				.startEntries()
+				.map((file) => {
+					const id =
+						idsByFile.get(path.normalize(file)) ??
+						(fileSystem.exists(file) ? idsByFile.get(fileSystem.realpath(file)) : undefined);
+					if (!id)
+						throw new Error(`The build-only import guard found no module for the start entry ${file}.`);
+					return id;
+				})
+				.filter((id) => !isGeneratedFileModule(fromRolldownModuleId(id)));
 			const entries = roots.filter((id) => fromRolldownModuleId(id) !== configFile);
 			const appChain = configFile
 				? findChainTo(entries, (id) => fromRolldownModuleId(id) === configFile, importsOf)

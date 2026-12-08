@@ -37,13 +37,14 @@ async function createApp(files: Record<string, string>) {
 const intro = '---\ntitle: Intro\ndescription: Welcome\n---\n# Intro\n';
 
 describe('readContentEntrySource', () => {
-	test('reads an entry source through the app content processor, as the file is now', async () => {
+	test('reads the file and source of an entry through the app content processor, as the file is now', async () => {
 		const { appConfig, rootDir } = await createApp({ 'src/content/docs/guide/intro.mdx': intro });
 
-		expect(await readContentEntrySource(appConfig, 'docs', 'guide/intro')).toBe(intro);
+		const filePath = path.join(rootDir, 'src/content/docs/guide/intro.mdx');
+		expect(await readContentEntrySource(appConfig, 'docs', 'guide/intro')).toEqual({ filePath, source: intro });
 
-		fileSystem.write(path.join(rootDir, 'src/content/docs/guide/intro.mdx'), `${intro}\nEdited.\n`);
-		expect(await readContentEntrySource(appConfig, 'docs', 'guide/intro')).toContain('Edited.');
+		fileSystem.write(filePath, `${intro}\nEdited.\n`);
+		expect((await readContentEntrySource(appConfig, 'docs', 'guide/intro')).source).toContain('Edited.');
 	});
 
 	test('fails for an unknown slug or collection', async () => {

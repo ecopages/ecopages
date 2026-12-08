@@ -27,6 +27,10 @@ describe('defineDocs with every feature off', () => {
 
 	it('adds no route, no sitemap URL and no plugin beyond the base preset', () => {
 		expect(Object.keys(docs.files)).toEqual([]);
+		// @ts-expect-error The twin factory exists only when markdownTwin is on.
+		expect(docs.files.markdownTwin).toBeUndefined();
+		// @ts-expect-error The llms.txt factory exists only when llmsTxt is on.
+		expect(docs.files.llmsTxt).toBeUndefined();
 		expect(docs.sitemap.extraUrls).toEqual([]);
 		expect(docs.mdx.remarkPlugins).not.toContain(remarkMermaid);
 		expect(docs.mdx.rehypePlugins).toEqual([rehypeHeadingIds, rehypePierreCode]);

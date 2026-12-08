@@ -109,40 +109,50 @@ function readProps(element: MdxJsxElement): Record<string, unknown> {
 	return props;
 }
 
+/** The hast property that pairs a rendered heading with its mdast heading. */
+const HEADING_KEY = 'dataExtractHeading';
+
 /**
  * Looks up the id `rehypeHeadingIds` gives an mdast heading of the page.
  *
  * @remarks
  * The ids come from running the same plugin over the hast the MDX compiler builds from this tree, so they match the
- * rendered page by construction: explicit ids are kept, duplicates get the same suffixes, and a heading inside a JSX
- * element, which the plugin does not reach, gets none. Each hast heading keeps the position of its mdast heading,
- * which is how the two are paired, and so does any copy of the mdast heading the extraction makes.
+ * rendered page: explicit ids are kept, duplicates get the same suffixes, and a heading inside a JSX element, which
+ * the plugin does not reach, gets none. Each mdast heading is numbered in `data.hProperties`, which the conversion
+ * copies onto its hast heading, and so does any copy of the mdast heading the extraction makes. Positions would not
+ * pair them: a remark plugin may add headings with no position, or with offsets from another file.
  */
 function headingIds(tree: Root): HeadingIdOf {
+	let count = 0;
+	const number = (node: Root | RootContent) => {
+		if (node.type === 'heading') {
+			node.data = { ...node.data, hProperties: { ...node.data?.hProperties, [HEADING_KEY]: String(count++) } };
+		}
+		if ('children' in node) for (const child of node.children) number(child);
+	};
+	number(tree);
+
 	const hast = mdxAstToHast(tree);
 	unified().use(rehypeHeadingIds).runSync(hast);
 
-	const idsByOffset = new Map<number, string>();
+	const idsByKey = new Map<string, string>();
 	const visit = (node: HastRoot | Element) => {
 		for (const child of node.children as HastContent[]) {
 			if (child.type !== 'element') continue;
-			const id = child.properties.id;
-			const offset = child.position?.start.offset;
-			if (/^h[1-6]$/u.test(child.tagName) && typeof id === 'string' && offset !== undefined) {
-				idsByOffset.set(offset, id);
-			}
+			const { id, [HEADING_KEY]: key } = child.properties;
+			if (typeof id === 'string' && typeof key === 'string') idsByKey.set(key, id);
 			visit(child);
 		}
 	};
 	visit(hast);
 
 	return (heading) => {
-		const offset = heading.position?.start.offset;
-		return offset === undefined ? undefined : idsByOffset.get(offset);
+		const key = heading.data?.hProperties?.[HEADING_KEY];
+		return typeof key === 'string' ? idsByKey.get(key) : undefined;
 	};
 }
 
-/** Node types that never reach Markdown: module code, frontmatter and expressions that need a runtime. */
+/** Node types that never reach Markdown: module code and frontmatter. */
 const DROPPED_TYPES = new Set<string>(['mdxjsEsm', 'yaml', 'toml']);
 
 function createTransformer(imports: Map<string, ImportIdentity>, rules: ComponentRules) {

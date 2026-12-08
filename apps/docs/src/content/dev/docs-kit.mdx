@@ -19,7 +19,7 @@ sources:
 
 # Docs kit
 
-`@ecopages/docs-kit` holds what a documentation site would otherwise copy: the MDX preset, the content collection, the Markdown twin, `llms.txt` and the client helpers of the docs chrome. `templates/docs-starter` is its consumer. A site calls `defineDocs(options)` once, in a module of its own (`src/docs.config.ts` in the template), and spreads the result into `eco.config.ts` and its route files.
+`@ecopages/docs-kit` holds what a documentation site would otherwise copy: the MDX preset, the content collection, the Markdown twin, `llms.txt` and the helpers of the docs chrome. `templates/docs-starter` is its consumer. A site calls `defineDocs(options)` once, in a module of its own (`src/docs.config.ts` in the template), and spreads the result into `eco.config.ts` and its route files.
 
 ## defineDocs
 
@@ -32,7 +32,7 @@ sources:
 - `files`, a Generated File factory per feature that writes a file: `markdownTwin(entries)` and `llmsTxt(entries)`. Its type has only the features turned on, so a route file that calls an off one fails to typecheck.
 - `extract(entry, appConfig)`, Extraction with the site's content plugins and component rules.
 
-Features are additive and off by default. An off feature adds no plugin, no route, no sitemap URL and no script; `define-docs.test.ts` checks it. The kit adds no client script of its own: the site imports the helpers of `@ecopages/docs-kit/components` from its own Browser Scripts.
+Features are additive and off by default. An off feature adds no plugin, no route and no sitemap URL, and its factory is absent from the type of `files`; `define-docs.test.ts` checks both. No feature adds a script: the site imports the helpers of `@ecopages/docs-kit/components` itself, `registerCodeCopy()` from a Browser Script and `findAdjacentNavItems()` from server code.
 
 ## Generated Files
 
@@ -45,7 +45,7 @@ export default docs.files.llmsTxt(entries);
 export default docs.files.markdownTwin(entries);
 ```
 
-`markdownTwin` lists one path per entry that does not set `llms: false` and returns the entry's Extraction. `llmsTxt` renders the title, summary and preamble, every page grouped by section in the order of `sections`, undeclared sections after them alphabetically, then `extraSections`. A page links to its twin when the site has twins, else to its HTML page; every link is absolute.
+`markdownTwin` lists one path per entry that does not set `llms: false` and returns the entry's Extraction. `llmsTxt` renders the title, summary and preamble, every page without `llms: false` grouped by section in the order of `sections`, undeclared sections after them alphabetically, then `extraSections`. A page links to its twin when the site has twins, else to its HTML page; every link is absolute.
 
 The twin reads the entry's source with `readContentEntrySource()` from `@ecopages/content-processor`, which goes through the app's content processor ([Content processor](/dev/content-processor#reading-an-entrys-source)), so the file it reads is the one the processor scanned. Extraction imports `unified` and the MDX parser, which are build-only packages. The build-only import guard lets a module only Generated Files reach import them, since a start never loads a Generated File ([Build pipeline](/dev/build-pipeline)). That is why the template keeps two modules: `docs.config.ts` calls `defineDocs()` and is imported only by `eco.config.ts` and the Generated Files, and `docs.site.ts` holds the plain options and `createDocsUrls()`, which the Pages import through the runtime export `@ecopages/docs-kit/urls`.
 
@@ -56,12 +56,12 @@ The twin reads the entry's source with `readContentEntrySource()` from `@ecopage
 1. `parseMdxAst()` from `@ecopages/mdx/core/ast` parses it with the content remark plugins, the tree the compiler's remark plugins see.
 2. Heading ids come from the same `rehypeHeadingIds` the page renders with: `mdxAstToHast()` converts the tree, the plugin runs on it, and each id is mapped back to its Markdown heading by source offset.
 3. The transform drops imports, exports and frontmatter, keeps literal string and number expressions, and replaces each JSX element by its rule's Markdown or, without a rule, its children.
-4. `mdast-util-to-markdown` with GFM writes the Markdown, headed by `# <title>` and the description as a blockquote. The page's own `h1` is dropped.
+4. `mdast-util-to-markdown` with GFM writes the Markdown, headed by the page's leading `h1`, or `# <title>` when the page does not start with one, then the description as a blockquote.
 
-A rule is found by import identity, the module specifier and the export name as the page imports them, so `import { RuiAlert as Callout }` still matches `RuiAlert`. The kit ships `RuiAlert` from `@ecopages/radiant-ui/alert` (a blockquote, its title in bold) and exports `codeTabsToMarkdown`, one fenced block per tab with the tab label as `title`, for the site to register under its own CodeTabs module through `defineDocs({ extract: { components } })`. A site rule replaces a built-in one for the same identity. A rule whose props are not literals falls back to the children (`evaluateStaticExpression`).
+A rule is found by import identity, the module specifier and the export name as the page imports them, so `import { RuiAlert as Callout }` still matches `RuiAlert`. The kit ships `RuiAlert` from `@ecopages/radiant-ui/alert` (a blockquote, its title in bold) and exports `codeTabsToMarkdown`, one fenced block per tab with the tab label as `title`, for the site to register under its own CodeTabs module through `defineDocs({ extract: { components } })`. A site rule replaces a built-in one for the same identity. A prop that is not a literal is absent from the rule's `props` (`evaluateStaticExpression`); `codeTabsToMarkdown` then falls back to the children.
 
 `sections` starts with an intro section, id `''` and depth 1, when text precedes the first `h2`. Then each `h2` and `h3` with an id starts one; deeper headings and headings inside JSX become text of the section they are in. `docs-starter.output.test.ts` builds the template and checks that the ids equal the heading ids of each built article, that no twin has an import or a JSX tag outside code blocks, and that each CodeTabs tab is a fenced block.
 
 ## URLs
 
-`createDocsUrls({ site, features })` is the one place a docs URL is built: `page(entry)` is `/docs/<slug>`, `markdownTwin(entry)` is `/docs/<slug>.md` or `null` when the feature is off or the entry sets `llms: false`, `llmsTxt()` is `/llms.txt`, and `absolute(pathname)` joins `site.origin`. The twin route, `llms.txt`, the page's `rel="alternate"` link and its Copy for LLM menu all call it. It is root-only: a site under a sub-path gets prefixed URLs once the app has a base path (#1406).
+`createDocsUrls({ site, features })` is the one place the kit builds a docs URL: `page(entry)` is `/docs/<slug>`, `markdownTwin(entry)` is `/docs/<slug>.md` or `null` when the feature is off or the entry sets `llms: false`, `llmsTxt()` is `/llms.txt`, and `absolute(pathname)` joins `site.origin`. The twin route, `llms.txt`, the page's `rel="alternate"` link and its Copy for LLM menu all call it. The template's sidebar (`content-nav.ts`) and canonical URLs (`site-meta.ts`) still build their own. It is root-only: a site under a sub-path gets prefixed URLs once the app has a base path (#1406).

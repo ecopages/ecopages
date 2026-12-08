@@ -1,8 +1,9 @@
 import type { EcoPagesAppConfig } from '@ecopages/core';
 import { CONTENT_PROCESSOR_NAME } from './constants.ts';
+import type { ContentEntrySource } from './types.ts';
 
 type EntrySourceReader = {
-	readEntrySource(collectionName: string, slug: string): Promise<string>;
+	readEntrySource(collectionName: string, slug: string): Promise<ContentEntrySource>;
 };
 
 /** The processor registered under the content processor's name, read from the app config a build passes around. */
@@ -20,8 +21,9 @@ function isEntrySourceReader(value: unknown): value is EntrySourceReader {
 }
 
 /**
- * Reads the source of a collection entry through the app's content processor, for build-time readers such as a
- * Generated File that turns MDX into Markdown.
+ * Reads a collection entry's file path and source through the app's content processor, for build-time readers such
+ * as a Generated File that turns MDX into Markdown. The path lets the reader parse the source as the page compiles
+ * it, since path-relative plugins such as an include resolve against it.
  *
  * @remarks
  * The content processor owns where entries live and when its view of them changes, so a reader never globs the
@@ -34,7 +36,7 @@ export async function readContentEntrySource(
 	appConfig: EcoPagesAppConfig,
 	collectionName: string,
 	slug: string,
-): Promise<string> {
+): Promise<ContentEntrySource> {
 	const processor = findContentProcessor(appConfig);
 	if (!isEntrySourceReader(processor)) {
 		throw new Error(

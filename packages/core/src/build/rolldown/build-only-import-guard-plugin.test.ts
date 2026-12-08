@@ -28,11 +28,14 @@ function createApp(files: Record<string, string>): string {
 	return root;
 }
 
-/** Builds the app's entries as the server graph does, keeping every package external. */
+/**
+ * Builds the app's entries as the server graph does, keeping every package external. A start loads `startEntries`,
+ * every input unless given.
+ */
 async function buildServerGraph(
 	root: string,
 	input: Record<string, string>,
-	startEntries?: readonly string[],
+	startEntries: readonly string[] = Object.values(input),
 ): Promise<void> {
 	const bundle = await rolldown({
 		input: Object.fromEntries(Object.entries(input).map(([name, file]) => [name, path.join(root, file)])),
@@ -43,7 +46,7 @@ async function buildServerGraph(
 			createBuildOnlyImportGuardPlugin({
 				appRoot: root,
 				configModule: path.join(root, 'eco.config.ts'),
-				startEntries: startEntries && (() => startEntries.map((file) => path.join(root, file))),
+				startEntries: () => startEntries.map((file) => path.join(root, file)),
 			}),
 		],
 	});
@@ -126,19 +129,32 @@ describe('createBuildOnlyImportGuardPlugin', () => {
 		).rejects.toThrow('src/pages/index.ts imports src/lib/images.ts, which imports @ecopages/image-processor');
 	});
 
-	it('walks from the start entries when the graph makes every module an entry', async () => {
+	it('walks from the start entries, not from every module the graph makes an entry', async () => {
 		const root = createApp({
 			'src/lib/images.ts': "export { process } from '@ecopages/image-processor';\n",
 			'src/pages/feed.xml.file.ts': "import { process } from '../lib/images.ts';\nexport default process;\n",
 			'src/pages/index.ts': "export default 'home';\n",
+			'src/pages/gallery.ts': "import { process } from '../lib/images.ts';\nexport default process;\n",
 		});
 		const input = { feed: 'src/pages/feed.xml.file.ts', images: 'src/lib/images.ts', index: 'src/pages/index.ts' };
 
 		await expect(
 			buildServerGraph(root, input, ['src/pages/feed.xml.file.ts', 'src/pages/index.ts']),
 		).resolves.toBeUndefined();
-		await expect(buildServerGraph(root, input)).rejects.toThrow(
-			'src/lib/images.ts imports @ecopages/image-processor, which imports sharp',
-		);
+		await expect(
+			buildServerGraph(root, { ...input, gallery: 'src/pages/gallery.ts' }, [
+				'src/pages/feed.xml.file.ts',
+				'src/pages/index.ts',
+				'src/pages/gallery.ts',
+			]),
+		).rejects.toThrow('src/pages/gallery.ts imports src/lib/images.ts, which imports @ecopages/image-processor');
+	});
+
+	it('fails when a start entry is not in the graph, rather than check less', async () => {
+		const root = createApp({ 'src/pages/index.ts': "export default 'home';\n" });
+
+		await expect(
+			buildServerGraph(root, { index: 'src/pages/index.ts' }, ['src/pages/index.ts', 'src/pages/missing.ts']),
+		).rejects.toThrow('found no module for the start entry');
 	});
 });

@@ -3,10 +3,11 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { EcoPagesAppConfig } from '../../../packages/core/src/index.ts';
+import type { EcoPagesAppConfig } from '../../../packages/core/src/config/internal-types.ts';
+import { loadEcoPagesConfig } from '../../../packages/core/src/config/load-eco-config.ts';
 import type { DocsFrontmatter } from '../../../templates/docs-starter/src/content/docs.ts';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
-import { CONTENT_PROCESSOR_NAME, ContentScanner } from '../../../packages/processors/content-processor/src/index.ts';
+import { ContentScanner } from '../../../packages/processors/content-processor/src/index.ts';
 
 const cliPath = fileURLToPath(new URL('../../../packages/ecopages/bin/cli.js', import.meta.url));
 const templateDir = fileURLToPath(new URL('../../../templates/docs-starter', import.meta.url));
@@ -35,7 +36,7 @@ describe('the docs starter built on @ecopages/docs-kit', () => {
 	let appDir: string;
 	let clientDir: string;
 	let entries: Awaited<ReturnType<ContentScanner<DocsFrontmatter>['getManifest']>>;
-	/** The app config `docs.extract` reads entry sources through: the copy's sources, as its content processor reads them. */
+	/** The copy's config, whose content processor `docs.extract` reads entry sources through. */
 	let appConfig: EcoPagesAppConfig;
 
 	beforeAll(async () => {
@@ -54,11 +55,8 @@ describe('the docs starter built on @ecopages/docs-kit', () => {
 			contentRoot,
 			schema: docsFrontmatterSchema,
 		}).getManifest();
-		const reader = {
-			readEntrySource: (_: string, slug: string) =>
-				Promise.resolve(readFileSync(path.join(contentRoot, `${slug}.mdx`), 'utf8')),
-		};
-		appConfig = { processors: new Map([[CONTENT_PROCESSOR_NAME, reader]]) } as unknown as EcoPagesAppConfig;
+		appConfig = await loadEcoPagesConfig({ cwd: appDir });
+		for (const processor of appConfig.processors.values()) processor.setContext(appConfig);
 	}, 300_000);
 
 	afterAll(() => {
@@ -71,7 +69,7 @@ describe('the docs starter built on @ecopages/docs-kit', () => {
 
 	it('writes a Markdown twin for every page, with no import or JSX and one fenced block per code tab', () => {
 		expect(entries.length).toBeGreaterThan(0);
-		for (const entry of entries) {
+		for (const entry of entries.filter((candidate) => docs.urls.markdownTwin(candidate) !== null)) {
 			const twin = withoutFences(readFileSync(path.join(clientDir, `docs/${entry.slug}.md`), 'utf8'));
 			expect(twin).not.toMatch(/^import /mu);
 			expect(twin).not.toMatch(/<\/?[A-Z][\w.]*[\s/>]/u);
@@ -98,9 +96,14 @@ describe('the docs starter built on @ecopages/docs-kit', () => {
 	it('lists each twin in llms.txt and advertises it as the page alternate, at the same URL', () => {
 		const llms = readFileSync(path.join(clientDir, 'llms.txt'), 'utf8');
 		for (const entry of entries) {
-			const twin = docs.urls.absolute(docs.urls.markdownTwin(entry)!);
+			const twinPath = docs.urls.markdownTwin(entry);
 			const html = readFileSync(path.join(clientDir, `docs/${entry.slug}/index.html`), 'utf8');
-
+			if (twinPath === null) {
+				expect(existsSync(path.join(clientDir, `docs/${entry.slug}.md`))).toBe(false);
+				expect(html).not.toContain('type="text/markdown"');
+				continue;
+			}
+			const twin = docs.urls.absolute(twinPath);
 			expect(llms).toContain(`(${twin})`);
 			expect(html).toContain(`<link rel="alternate" type="text/markdown" href="${twin}"`);
 		}

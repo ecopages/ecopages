@@ -14,4 +14,4 @@ export type {
 	ContentProcessorConfig,
 } from './collection-types.ts';
 export type { StandardSchema } from '@ecopages/core';
-export type { ContentCollectionModule, ContentEntry, EntryComparator as OrderBy } from './types.ts';
+export type { ContentCollectionModule, ContentEntry, ContentEntrySource, EntryComparator as OrderBy } from './types.ts';

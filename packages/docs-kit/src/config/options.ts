@@ -5,13 +5,17 @@ import type { ComponentRules } from '../extract/component-rules.ts';
 import type { DocsSections, LlmsTxtOptions } from './llms-txt.ts';
 
 /**
- * The features a docs site turns on. Each is off when absent, and turning one on only adds: its plugin, its
- * Generated File factory or its links, never a change to another feature.
+ * The features a docs site turns on. Each is off when absent, and turning one on adds its plugin, its Generated File
+ * factory or its links. The one interaction: with `markdownTwin` on, `llms.txt` links each page's twin instead of
+ * its HTML page.
  */
 export type DocsFeatures = {
 	/** Renders ```` ```mermaid ```` fences to SVG at build. */
 	mermaid?: boolean;
-	/** Serves each page as Markdown at `/docs/<section>/<slug>.md` and advertises it as the page's alternate. */
+	/**
+	 * Serves each page as Markdown at `/docs/<section>/<slug>.md`. The site advertises it as the page's alternate with
+	 * `urls.markdownTwin()`.
+	 */
 	markdownTwin?: boolean;
 	/** Writes `/llms.txt`, listing the pages in sidebar order. */
 	llmsTxt?: LlmsTxtOptions;

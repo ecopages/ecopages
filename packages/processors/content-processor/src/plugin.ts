@@ -36,6 +36,7 @@ import {
 import { createContentServerBoundaryPlugin } from './content-server-boundary-plugin.ts';
 import { COLLECTION_NAME_PATTERN, CONTENT_PROCESSOR_NAME } from './constants.ts';
 import type { ContentProcessorConfig } from './collection-types.ts';
+import type { ContentEntrySource } from './types.ts';
 import { buildContentDevPrewarmPathnames } from './dev-prewarm-paths.ts';
 
 type ContentCollectionWatchChanges = {
@@ -226,7 +227,7 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 	}
 
 	/**
-	 * Reads the source of one collection entry as it is on disk now.
+	 * Reads one collection entry's file path and its source as it is on disk now.
 	 *
 	 * @remarks
 	 * The file comes from the collection's scanner, which the watcher keeps current, and is read on every call, so a
@@ -234,8 +235,8 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 	 * a production server never does, since a deploy need not hold the sources.
 	 * @throws When the collection is not configured or the slug is not one of its entries.
 	 */
-	async readEntrySource(collectionName: string, slug: string): Promise<string> {
-		return this.getOrCreateScanner(collectionName).getRawContent(slug);
+	async readEntrySource(collectionName: string, slug: string): Promise<ContentEntrySource> {
+		return this.getOrCreateScanner(collectionName).getEntrySource(slug);
 	}
 
 	private async regenerateCollectionModule(collectionName: string): Promise<void> {

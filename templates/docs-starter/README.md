@@ -32,9 +32,9 @@ Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framew
 ## Configuration
 
 - Register `contentProcessorPlugin()` from `@ecopages/content-processor/plugin` in `eco.config.ts`.
-- Fenced code highlighting, heading ids and copy buttons come from `defineDocs()` in `src/docs.config.ts`. `mdx: { remarkPlugins, rehypePlugins }` adds your own plugins after the built-in ones.
+- Fenced code highlighting, heading ids and copy buttons come from `defineDocs()` in `src/docs.config.ts`. `mdx.remarkPlugins` adds remark plugins after GFM, before Mermaid; they also shape the Markdown twin, so give a plugin that only changes how a page looks to `mdx.presentationRemarkPlugins`. `mdx.rehypePlugins` run after the built-in ones.
 - Edit `src/public/favicon/site.webmanifest` (`name`, `short_name`) and `SITE_NAME` in `src/lib/docs/site-meta.ts` for your site. The manifest ships as "Docs starter".
-- Add pages as `<section>/<slug>.mdx` with frontmatter; reorder with `order` and `DOCS_SECTION_ORDER`.
+- Add pages as `<section>/<slug>.mdx` with frontmatter; reorder pages with `order` and sections with `DOCS_SECTION_ORDER` (sidebar) and the key order of `DOCS_SECTION_CONFIG` (`llms.txt`).
 - Import each JSX component directly in the MDX document that uses it. Use `class="unstyled"` on alerts and other chrome so prose styles do not restyle them.
 
 ## Docs chrome
@@ -44,7 +44,7 @@ Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framew
 - `RuiBreadcrumb` — resolved server-side from `docsNav` and passed into the docs layout
 - Cycle theme toggle — system / light / dark, persisted in `localStorage`
 - Code block Copy buttons — handled by `registerCodeCopy()` from `@ecopages/docs-kit/components`, called in `src/layouts/base-layout/base-layout.script.ts`. The visible text reads Copy, then Copied or Try again for 1.2 s; the accessible name stays "Copy code". The result is announced through the visually hidden `role="status"` region that `BaseLayout` renders at the end of `<body>`, so it is present on every page after browser-router navigation
-- `CopyForLlm` — fetches `/docs/<section>/<slug>.md` for the current page (path-derived; see LLM exports)
+- `CopyForLlm` — fetches the current page's Markdown twin, from `docsUrls.markdownTwin(entry)`; absent for `llms: false` (see LLM exports)
 - Previous / next pagination across the flattened docs set, rendered on the server
 
 ### Code tabs
@@ -71,11 +71,11 @@ A fence labelled `mermaid` then becomes inline SVG that follows the light and da
 
 This template publishes an agent index; it is not a hosted API.
 
-| Surface                     | Role                                                  |
-| --------------------------- | ----------------------------------------------------- |
-| `/llms.txt`                 | Index only (when-to-use, CLI, section links)          |
-| `/docs/<section>/<slug>.md` | One exported page as Markdown, without imports or JSX |
-| HTML `rel="alternate"`      | Advertises the markdown URL from the docs pathname    |
+| Surface                     | Role                                                        |
+| --------------------------- | ----------------------------------------------------------- |
+| `/llms.txt`                 | Index only (when-to-use, CLI, section links)                |
+| `/docs/<section>/<slug>.md` | One exported page as Markdown, without imports or JSX       |
+| HTML `rel="alternate"`      | Advertises the twin URL from `docsUrls.markdownTwin(entry)` |
 
 `src/pages/llms.txt.file.ts` and `src/pages/docs/[...slug].md.file.ts` are Generated Files from `docs.files`: they serve the index and each Markdown twin in development and emit them during `ecopages build`. The twin is the page's MDX read into Markdown: imports dropped, alerts as blockquotes, code tabs as fenced blocks. Set `llms: false` to omit a twin, its index entry, and its alternate link on the HTML Page.
 

@@ -103,7 +103,15 @@ export function defineDocs<
 	const llmsTxt = features.llmsTxt;
 	if (llmsTxt) {
 		files.llmsTxt = (entries) =>
-			eco.file({ content: () => renderLlmsTxt(entries, { options: llmsTxt, sections: options.sections, urls }) });
+			eco.file({
+				content: ({ appConfig }) =>
+					renderLlmsTxt(entries, {
+						options: llmsTxt,
+						sections: options.sections,
+						urls,
+						origin: appConfig.baseUrl,
+					}),
+			});
 	}
 
 	return {

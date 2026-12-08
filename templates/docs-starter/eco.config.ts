@@ -5,20 +5,19 @@ import { ecopagesJsxPlugin } from '@ecopages/ecopages-jsx';
 import { lightningCssProcessorPlugin } from '@ecopages/lightningcss-processor';
 import { tailwindV4Preset } from '@ecopages/lightningcss-processor/presets/tailwind-v4';
 import { docs } from './src/docs.config';
-import { configuredSiteOrigin } from './src/lib/docs/site-meta';
+import { SITE_DESCRIPTION, SITE_NAME } from './src/lib/docs/site-meta';
 
 const appRoot = process.cwd();
 
 export default defineConfig({
-	baseUrl: configuredSiteOrigin(),
 	sitemap: {
 		enabled: true,
 		extraUrls: docs.sitemap.extraUrls,
 		exclude: ['/404', '/500'],
 	},
 	defaultMetadata: {
-		title: 'Docs starter',
-		description: 'An Ecopages docs template with MDX pages, sidebar navigation, and a theme toggle.',
+		title: SITE_NAME,
+		description: SITE_DESCRIPTION,
 		image: '/assets/images/default-og.png',
 	},
 	integrations: [

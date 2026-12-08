@@ -23,7 +23,6 @@ import { codeTabsToMarkdown } from '@ecopages/docs-kit/extract';
 import { z } from 'zod';
 
 export const docs = defineDocs({
-	site: { origin: 'https://docs.example.com' },
 	collection: {
 		contentDir: 'content/docs',
 		schema: z.object({ title: z.string(), description: z.string(), llms: z.boolean().optional() }),
@@ -73,7 +72,9 @@ import { docs } from '@/docs.config';
 export default docs.files.markdownTwin(entries);
 ```
 
-Pages build their links with `createDocsUrls()` from `@ecopages/docs-kit/urls`, given the same `site` and `features`, since a Page must not import the module that calls `defineDocs()`: that module reaches the MDX parser, which a production start must not load.
+Pages build their links with `createDocsUrls()` from `@ecopages/docs-kit/urls`, given the same `features`, since a Page must not import the module that calls `defineDocs()`: that module reaches the MDX parser, which a production start must not load.
+
+Absolute links, such as those in `llms.txt`, use the app's `baseUrl`, which Generated Files and Pages read from `appConfig`.
 
 ## Features
 

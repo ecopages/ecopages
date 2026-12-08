@@ -6,11 +6,13 @@ import {
 	type DocsPageMetadata,
 } from '@/lib/docs/site-meta';
 
-export function Seo({ title, description, url, keywords, image, markdownTwin }: DocsPageMetadata) {
-	const { canonical, markdownAlternate } = docsPageHeadLinks(url, markdownTwin);
-	const ogImage = absoluteImageUrl(image);
+export function Seo({ title, description, url, keywords, image, markdownTwin, origin }: DocsPageMetadata) {
+	const { canonical, markdownAlternate } = origin
+		? docsPageHeadLinks(url, markdownTwin, origin)
+		: { canonical: null, markdownAlternate: null };
+	const ogImage = origin ? absoluteImageUrl(image, origin) : null;
 	const ogType = ogTypeForPathname(url);
-	const jsonLd = url === '/' ? homepageSoftwareApplicationJsonLd(description) : null;
+	const jsonLd = origin && url === '/' ? homepageSoftwareApplicationJsonLd(description, origin) : null;
 
 	return (
 		<>
@@ -37,11 +39,11 @@ export function Seo({ title, description, url, keywords, image, markdownTwin }: 
 			<meta property="og:title" content={title} />
 			<meta property="og:description" content={description} />
 			<meta property="og:type" content={ogType} />
-			<meta property="og:image" content={ogImage} />
+			{ogImage ? <meta property="og:image" content={ogImage} /> : null}
 			<meta name="twitter:card" content="summary_large_image" />
 			<meta name="twitter:title" content={title} />
 			<meta name="twitter:description" content={description} />
-			<meta name="twitter:image" content={ogImage} />
+			{ogImage ? <meta name="twitter:image" content={ogImage} /> : null}
 			{jsonLd ? (
 				<script type="application/ld+json" safe>
 					{JSON.stringify(jsonLd)}

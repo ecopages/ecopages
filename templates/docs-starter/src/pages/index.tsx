@@ -4,6 +4,7 @@ import { RuiButton } from '@ecopages/radiant-ui/button';
 import { RuiHeading, RuiHeadingDescription, RuiHeadingEyebrow, RuiHeadingTitle } from '@ecopages/radiant-ui/heading';
 import { docsNav } from '@/content-nav';
 import { BaseLayout } from '@/layouts/base-layout';
+import { SITE_NAME } from '@/lib/docs/site-meta';
 import './index.css';
 
 const docsIndexHref = docsNav.sections[0]?.items[0]?.href ?? '/docs/getting-started/introduction';
@@ -13,10 +14,11 @@ const writingHref =
 
 export default eco.page<{}, JsxRenderable>({
 	layout: BaseLayout,
-	metadata: () => ({
-		title: 'Docs starter',
+	metadata: ({ appConfig }) => ({
+		title: SITE_NAME,
 		description: 'An Ecopages docs template with MDX pages, sidebar navigation, prose, and a theme toggle.',
 		url: '/',
+		origin: appConfig.baseUrl,
 	}),
 	render: () => (
 		<div class="home-layout">

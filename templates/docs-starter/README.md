@@ -73,13 +73,13 @@ This template publishes an agent index; it is not a hosted API.
 
 | Surface                     | Role                                                        |
 | --------------------------- | ----------------------------------------------------------- |
-| `/llms.txt`                 | Index only (when-to-use, CLI, section links)                |
+| `/llms.txt`                 | Index only: site name, summary, how to read, section links  |
 | `/docs/<section>/<slug>.md` | One exported page as Markdown, without imports or JSX       |
 | HTML `rel="alternate"`      | Advertises the twin URL from `docsUrls.markdownTwin(entry)` |
 
 `src/pages/llms.txt.file.ts` and `src/pages/docs/[...slug].md.file.ts` are Generated Files from `docs.files`: they serve the index and each Markdown twin in development and emit them during `ecopages build`. The twin is the page's MDX read into Markdown: imports dropped, alerts as blockquotes, code tabs as fenced blocks. Set `llms: false` to omit a twin, its index entry, and its alternate link on the HTML Page.
 
-Absolute links in `llms.txt` use `site.origin` in `src/docs.site.ts`, which is `configuredSiteOrigin()` from `src/lib/docs/site-meta.ts`, the same helper `eco.config.ts` sets as `baseUrl`. Set `ECOPAGES_BASE_URL` or change that helper. Do not hardcode a different origin only in `baseUrl`.
+The `llms.txt` title and summary are `SITE_NAME` and `SITE_DESCRIPTION` from `src/lib/docs/site-meta.ts`, which `eco.config.ts` also uses as the default metadata. Absolute links in `llms.txt`, canonical URLs and the Markdown alternate use the app's `baseUrl`. Set `baseUrl` in `eco.config.ts` or `ECOPAGES_BASE_URL` to your site's origin; without either, `ecopages dev` uses the origin it listens on and `ecopages build` uses `http://localhost:3000`.
 
 `sitemap: { enabled: true, extraUrls: docs.sitemap.extraUrls }`, which holds `/llms.txt`, writes `sitemap.xml` during `ecopages build` / `preview` only. `ecopages dev` does not serve it.
 

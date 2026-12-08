@@ -23,7 +23,7 @@ sources:
 
 ## defineDocs
 
-`defineDocs()` validates its options when the config loads (`validateDocsOptions`): an unknown key, a feature that is not a boolean or an object, a relative `site.origin` or a schema that is not a Standard Schema fails with `[@ecopages/docs-kit] defineDocs(): <key> <problem>`. It returns:
+`defineDocs()` validates its options when the config loads (`validateDocsOptions`): an unknown key, a feature that is not a boolean or an object, or a schema that is not a Standard Schema fails with `[@ecopages/docs-kit] defineDocs(): <key> <problem>`. It returns:
 
 - `mdx`, the Integration's MDX options. Remark: frontmatter, GFM, the site's `mdx.remarkPlugins`, then the presentation plugins, Mermaid when on and the site's `mdx.presentationRemarkPlugins`. Rehype: `rehypeHeadingIds`, `rehypePierreCode`, then the site's `mdx.rehypePlugins`. Heading ids run first, so every later plugin and Extraction see the same ids.
 - `collections`, one content collection (`docs` unless `collection.name` says otherwise) for `contentProcessorPlugin()`.
@@ -64,4 +64,4 @@ A rule is found by import identity, the module specifier and the export name as 
 
 ## URLs
 
-`createDocsUrls({ site, features })` is the one place the kit builds a docs URL: `page(entry)` is `/docs/<slug>`, `markdownTwin(entry)` is `/docs/<slug>.md` or `null` when the feature is off or the entry sets `llms: false`, `llmsTxt()` is `/llms.txt`, and `absolute(pathname)` joins `site.origin`. The twin route, `llms.txt`, the page's `rel="alternate"` link and its Copy for LLM menu all call it. The template's sidebar (`content-nav.ts`) and canonical URLs (`site-meta.ts`) still build their own. It is root-only: a site under a sub-path gets prefixed URLs once the app has a base path (#1406).
+`createDocsUrls({ features })` is the one place the kit builds a docs URL: `page(entry)` is `/docs/<slug>`, `markdownTwin(entry)` is `/docs/<slug>.md` or `null` when the feature is off or the entry sets `llms: false`, `llmsTxt()` is `/llms.txt`, and `absolute(pathname, origin)` joins an origin, the app's `baseUrl`, which a Generated File's `content` and a Page's hooks read from `appConfig`, so the kit has no origin option of its own and dev links follow the port the server binds. The twin route, `llms.txt`, the page's `rel="alternate"` link and its Copy for LLM menu all call it. The template's sidebar (`content-nav.ts`) and canonical URLs (`site-meta.ts`) still build their own. It is root-only: a site under a sub-path gets prefixed URLs once the app has a base path (#1406).

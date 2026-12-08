@@ -36,10 +36,6 @@ export type DefineDocsOptions<
 	TFeatures extends DocsFeatures = DocsFeatures,
 	TFrontmatter extends Record<string, unknown> = Record<string, unknown>,
 > = {
-	site: {
-		/** The site origin absolute links use, such as `https://docs.example.com`. */
-		origin: string;
-	};
 	collection: DocsCollectionOptions<TFrontmatter>;
 	/** Sidebar sections in display order, keyed by the first slug segment. Extra fields, such as an icon, are kept. */
 	sections: DocsSections;
@@ -68,14 +64,12 @@ function keysOf<T>(keys: Record<keyof T, true>): readonly string[] {
 type Defined<T> = Exclude<T, undefined>;
 
 const TOP_LEVEL_KEYS = keysOf<DefineDocsOptions>({
-	site: true,
 	collection: true,
 	sections: true,
 	mdx: true,
 	features: true,
 	extract: true,
 });
-const SITE_KEYS = keysOf<DefineDocsOptions['site']>({ origin: true });
 const COLLECTION_KEYS = keysOf<DocsCollectionOptions<Record<string, unknown>>>({
 	name: true,
 	contentDir: true,
@@ -147,11 +141,6 @@ function checkLlmsTxt(value: unknown) {
 	});
 }
 
-function checkSite(value: unknown) {
-	const site = checkObject(value, 'site', SITE_KEYS);
-	if (typeof site.origin !== 'string' || !URL.canParse(site.origin)) fail('site.origin', 'must be an absolute URL.');
-}
-
 function checkCollection(value: unknown) {
 	const collection = checkObject(value, 'collection', COLLECTION_KEYS);
 	checkOptional(collection, 'collection', 'name', 'string');
@@ -206,7 +195,6 @@ function checkExtract(value: unknown) {
  */
 export function validateDocsOptions(options: unknown): void {
 	const root = checkObject(options, 'options', TOP_LEVEL_KEYS);
-	checkSite(root.site);
 	checkCollection(root.collection);
 	checkSections(root.sections);
 	if (root.mdx !== undefined) checkMdx(root.mdx);

@@ -8,7 +8,6 @@ import { defineDocs } from './define-docs.ts';
 import type { DefineDocsOptions } from './options.ts';
 
 const base = {
-	site: { origin: 'https://docs.example.test/' },
 	collection: { contentDir: 'content/docs', schema: z.object({ title: z.string() }) },
 	sections: { guides: { title: 'Guides' }, reference: { title: 'Reference' } },
 } satisfies DefineDocsOptions;
@@ -20,7 +19,7 @@ const entries = [
 	{ slug: 'extras/faq', segments: ['extras', 'faq'], title: 'FAQ' },
 ];
 
-const appConfig = {} as EcoPagesAppConfig;
+const appConfig = { baseUrl: 'https://docs.example.test/' } as EcoPagesAppConfig;
 
 describe('defineDocs with every feature off', () => {
 	const docs = defineDocs(base);
@@ -148,7 +147,7 @@ describe('defineDocs options', () => {
 		[{ ...base, features: { mermiad: true } }, 'features.mermiad is not an option'],
 		[{ ...base, features: { markdownTwin: 'yes' } }, 'features.markdownTwin must be a boolean'],
 		[{ ...base, features: { llmsTxt: {} } }, 'features.llmsTxt.title must be a non-empty string'],
-		[{ ...base, site: { origin: 'docs.example.test' } }, 'site.origin must be an absolute URL'],
+		[{ ...base, site: { origin: 'https://docs.example.test' } }, 'options.site is not an option'],
 		[{ ...base, sections: { guides: {} } }, 'sections.guides.title must be a string'],
 		[{ ...base, collection: { ...base.collection, schema: {} } }, 'collection.schema must be a Standard Schema'],
 		[

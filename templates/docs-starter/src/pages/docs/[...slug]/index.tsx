@@ -17,11 +17,15 @@ type DocsCatchAllProps = {
 	markdownTwin: string | null;
 };
 
-const getMetadata: GetMetadata<DocsCatchAllProps> = ({ props: { path, title, description, markdownTwin } }) => ({
+const getMetadata: GetMetadata<DocsCatchAllProps> = ({
+	props: { path, title, description, markdownTwin },
+	appConfig,
+}) => ({
 	title: `Docs | ${title}`,
 	description: description ?? '',
 	url: `/docs/${path}`,
 	markdownTwin,
+	origin: appConfig.baseUrl,
 });
 
 const getProps: GetProps<DocsCatchAllProps> = async ({ params }) => {

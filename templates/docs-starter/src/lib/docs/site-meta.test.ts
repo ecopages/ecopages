@@ -21,7 +21,6 @@ test('absoluteUrl normalizes origin and pathname', () => {
 	expect(absoluteUrl('docs/getting-started/introduction', `${origin}/`)).toBe(
 		'http://localhost:3000/docs/getting-started/introduction',
 	);
-	expect(absoluteUrl('/docs/getting-started/introduction')).toMatch(/\/docs\/getting-started\/introduction$/);
 	expect(normalizeSiteOrigin(`${origin}/`)).toBe(origin);
 });
 

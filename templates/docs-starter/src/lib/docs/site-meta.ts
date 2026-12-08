@@ -9,15 +9,10 @@ import type { PageMetadataProps } from '@ecopages/core';
 
 export const ECOPAGES_GITHUB = 'https://github.com/ecopages/ecopages';
 export const DEFAULT_OG_IMAGE_PATH = '/assets/images/default-og.png';
+/** The site's name: the default page title, the `llms.txt` heading and the JSON-LD name. */
 export const SITE_NAME = 'Docs starter';
-export const DEFAULT_SITE_ORIGIN = 'http://localhost:3000';
-
-/**
- * Canonical origin for the `eco.config.ts` `baseUrl`, LLM index links, and SEO helpers.
- */
-export function configuredSiteOrigin(): string {
-	return process.env.ECOPAGES_BASE_URL ?? DEFAULT_SITE_ORIGIN;
-}
+/** What the site is, in one sentence: the default page description and the `llms.txt` summary. */
+export const SITE_DESCRIPTION = 'An Ecopages docs template with MDX pages, sidebar navigation, and a theme toggle.';
 
 /**
  * Strips trailing slashes from a site origin so URL interpolation cannot produce `//`.
@@ -26,15 +21,11 @@ export function normalizeSiteOrigin(origin: string): string {
 	return origin.replace(/\/+$/, '');
 }
 
-function resolvedOrigin(origin?: string): string {
-	return normalizeSiteOrigin(origin ?? configuredSiteOrigin());
-}
-
 /**
- * Joins a site origin with a pathname into an absolute URL.
+ * Joins a site origin, the app's `baseUrl`, with a pathname into an absolute URL.
  */
-export function absoluteUrl(pathname: string, origin?: string): string {
-	const base = resolvedOrigin(origin);
+export function absoluteUrl(pathname: string, origin: string): string {
+	const base = normalizeSiteOrigin(origin);
 	if (!pathname || pathname === '/') {
 		return `${base}/`;
 	}
@@ -55,7 +46,7 @@ function isAbsoluteHttpUrl(value: string): boolean {
 /**
  * Resolves `metadata.image` (public path, `public/...`, or absolute `http(s)` URL) to an absolute URL.
  */
-export function absoluteImageUrl(image: string | undefined, origin?: string): string {
+export function absoluteImageUrl(image: string | undefined, origin: string): string {
 	const raw = image?.trim() || DEFAULT_OG_IMAGE_PATH;
 	if (isAbsoluteHttpUrl(raw)) {
 		return raw;
@@ -76,9 +67,10 @@ export function ogTypeForPathname(pathname: string | undefined): 'website' | 'ar
 
 /**
  * Page metadata with the path of the page's Markdown twin, from `docsUrls.markdownTwin()`, or `null` when it has
- * none.
+ * none, and the origin absolute URLs use: the app's `baseUrl`, which a Page's `metadata` hook reads from
+ * `appConfig`. A page without one, such as an error page, gets no absolute links.
  */
-export type DocsPageMetadata = PageMetadataProps & { markdownTwin?: string | null };
+export type DocsPageMetadata = PageMetadataProps & { markdownTwin?: string | null; origin?: string };
 
 export type DocsPageHeadLinks = {
 	canonical: string | null;
@@ -94,8 +86,8 @@ export type DocsPageHeadLinks = {
  */
 export function docsPageHeadLinks(
 	pathname: string | undefined,
-	markdownTwin?: string | null,
-	origin?: string,
+	markdownTwin: string | null | undefined,
+	origin: string,
 ): DocsPageHeadLinks {
 	if (!pathname) {
 		return { canonical: null, markdownAlternate: null };
@@ -122,7 +114,7 @@ export type SoftwareApplicationJsonLd = {
 /**
  * Homepage identity for agents that parse JSON-LD.
  */
-export function homepageSoftwareApplicationJsonLd(description: string, origin?: string): SoftwareApplicationJsonLd {
+export function homepageSoftwareApplicationJsonLd(description: string, origin: string): SoftwareApplicationJsonLd {
 	return {
 		'@context': 'https://schema.org',
 		'@type': 'SoftwareApplication',

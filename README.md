@@ -68,7 +68,7 @@ import { defineApiHandler, defineGroupHandler } from '@ecopages/core';
 
 The public docs site publishes a discovery index at [ecopages.app/llms.txt](https://ecopages.app/llms.txt). That file is an index: follow its links to `/docs/<section>/<slug>.md` for page bodies, or start at [ecopages.app/skill.txt](https://ecopages.app/skill.txt) for a progressive build guide.
 
-New apps do not get this automatically. The `docs-starter` template shows `llms.txt` and Markdown twins served and emitted from route files.
+New apps do not get this automatically. [`@ecopages/docs-kit`](packages/docs-kit) adds `llms.txt` and a Markdown twin of every page to a docs site, as Generated Files, and the `docs-starter` template is built on it.
 
 ### Playground
 

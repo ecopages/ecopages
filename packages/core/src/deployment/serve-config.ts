@@ -8,6 +8,7 @@ export const SERVE_CONFIG_FILENAME = 'eco.serve.mjs';
 /** The config fields a production start reads, which `eco.serve.mjs` records as data. */
 export const SERVE_CONFIG_FIELDS = [
 	'baseUrl',
+	'basePath',
 	'srcDir',
 	'pagesDir',
 	'includesDir',

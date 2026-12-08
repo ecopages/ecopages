@@ -35,6 +35,7 @@ function createAppConfig(): EcoPagesAppConfig {
 			projectDir: '/app',
 		},
 		integrations: [],
+		basePath: '',
 	} as unknown as EcoPagesAppConfig;
 }
 
@@ -233,6 +234,7 @@ function createOrderedAppConfig(): EcoPagesAppConfig {
 		},
 		absolutePaths: { projectDir: '/app' },
 		integrations: [{ name: 'react', extensions: ['.tsx'], jsxImportSource: 'react' }],
+		basePath: '',
 	} as unknown as EcoPagesAppConfig;
 }
 

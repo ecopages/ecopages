@@ -231,7 +231,9 @@ test.describe('ecoshop WebMCP tools', () => {
 
 		await page.getByRole('button', { name: 'Add to cart' }).click();
 
-		await expect(page.getByText('only 3 in stock, so the cart holds 3 instead of 5.')).toBeVisible();
+		await expect(
+			page.getByLabel('Notifications').getByText('only 3 in stock, so the cart holds 3 instead of 5.'),
+		).toBeVisible();
 		await expect(page.locator('cart-count [data-ref="value"]')).toHaveText('3');
 	});
 
@@ -262,7 +264,9 @@ test.describe('ecoshop WebMCP tools', () => {
 				{ type: 'warning', code: 'quantity_reduced', content: expect.stringContaining('only 3 in stock') },
 			],
 		});
-		await expect(page.getByText('only 3 in stock, so the cart holds 3 instead of 5.')).toBeVisible();
+		await expect(
+			page.getByLabel('Notifications').getByText('only 3 in stock, so the cart holds 3 instead of 5.'),
+		).toBeVisible();
 	});
 
 	test('the server checks the input of a call that skips the browser', async ({ page }) => {

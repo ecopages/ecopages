@@ -377,8 +377,7 @@ async function buildModuleScripts(
 	const urls = new Map<string, string>();
 	for (const script of scripts) {
 		const output = getBuildEntryOutput(result, script, appConfig.rootDir);
-		if (output)
-			urls.set(sourceKeys.key(script), distPublicUrl('', distDir, output));
+		if (output) urls.set(sourceKeys.key(script), distPublicUrl('', distDir, output));
 	}
 	return urls;
 }

@@ -21,7 +21,11 @@ export const docs = defineDocs({
 	sections: DOCS_SECTION_CONFIG,
 	features: {
 		markdownTwin: true,
-		llmsTxt: { title: SITE_NAME, summary: SITE_DESCRIPTION, preambleFile: 'content/llms-preamble.md' },
+		llmsTxt: {
+			title: SITE_NAME,
+			summary: SITE_DESCRIPTION,
+			preambleFile: 'content/llms-preamble.md',
+		},
 	},
 	extract: {
 		components: { '@/components/code-tabs': { CodeTabs: codeTabsToMarkdown } },

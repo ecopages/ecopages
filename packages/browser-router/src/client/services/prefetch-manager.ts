@@ -5,7 +5,7 @@
  */
 
 import { fetchNavigationPage, getCachedNavigationHtml, invalidateNavigationHtml } from '@ecopages/core/client';
-import { isSamePageHref, shouldPrefetchLink } from '@ecopages/core/client';
+import { isSamePageHref, isWithinBasePath, shouldPrefetchLink } from '@ecopages/core/client';
 import { discoverPriorityImages, warmPriorityImage } from '../dom/image-discovery.ts';
 import { discoverNewStylesheetLinks, getCurrentStylesheetHrefs } from '../dom/stylesheet-discovery.ts';
 
@@ -109,7 +109,7 @@ export class PrefetchManager {
 
 		const url = new URL(href, window.location.origin);
 
-		if (url.origin !== window.location.origin) return;
+		if (url.origin !== window.location.origin || !isWithinBasePath(url.pathname)) return;
 		if (this.isPrefetched(url.href)) return;
 
 		if (isSamePageHref(url.href)) return;
@@ -154,7 +154,7 @@ export class PrefetchManager {
 	 */
 	markVisited(href: string): void {
 		const url = new URL(href, window.location.origin);
-		if (url.origin !== window.location.origin) return;
+		if (url.origin !== window.location.origin || !isWithinBasePath(url.pathname)) return;
 
 		this.prefetched.add(url.href);
 		this.recordIfCached(url);

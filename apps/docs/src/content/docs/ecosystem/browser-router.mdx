@@ -13,7 +13,7 @@ The `@ecopages/browser-router` package enables Single Page Application (SPA) nav
 
 Elements you mark for [persistence](#persistence) keep their state (audio players, web component internals, form values), and [custom elements](#custom-elements) on the next page start from their own server markup. The router also enables native View Transitions.
 
-After a deploy, the first link an open tab follows into the new build loads the full page.
+After a deploy, the first link an open tab follows into the new build loads the full page. A site with a [`basePath`](/docs/getting-started/configuration) navigates in place only below it: a link or form to another path on the origin, or a page that redirects there, loads the full page, since another app may own it.
 
 <RuiAlert variant="error" layout="banner" class="unstyled">
 	<RuiAlertTitle>Framework Compatibility</RuiAlertTitle>

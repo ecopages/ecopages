@@ -25,7 +25,9 @@ export default defineProject({
 	},
 	/**
 	 * @remarks
-	 * Every Ecopages browser build defines the app's Base Path; the tests run at the origin root.
+	 * Every Ecopages browser build defines the app's Base Path; the tests run at the origin root. In Vite's dev server a
+	 * `process.env.*` define is set on a global `process.env` at startup rather than inlined, so a test runs under a
+	 * Base Path by setting the key there (`stubBasePath()` in `packages/core/src/utils/base-path.test-utils.ts`).
 	 */
 	define: {
 		'process.env.__ECOPAGES_BASE_PATH__': JSON.stringify(''),

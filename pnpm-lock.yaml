@@ -173,6 +173,9 @@ importers:
 
   e2e/fixtures/base-path:
     devDependencies:
+      '@ecopages/browser-router':
+        specifier: workspace:*
+        version: link:../../../packages/browser-router
       '@ecopages/core':
         specifier: workspace:*
         version: link:../../../packages/core

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { stubBasePath } from '../../utils/base-path.test-utils.ts';
 import {
 	getFormNavigationDecision,
 	getLinkNavigationDecision,
@@ -160,6 +161,21 @@ describe('getLinkNavigationDecision', () => {
 		const link = createLink(href, attributes);
 
 		expect(getLinkNavigationDecision(createMouseEvent(event), link, { ...policy, ...options })).toEqual(expected);
+	});
+});
+
+describe('getLinkNavigationDecision under a Base Path', () => {
+	it.each([
+		{ href: '/sub/about', expected: intercepted('/sub/about') },
+		{ href: '/sub', expected: intercepted('/sub') },
+		{ href: '/about', expected: ignored('outside-base-path') },
+		{ href: '/subway', expected: ignored('outside-base-path') },
+	])('answers $href', ({ href, expected }) => {
+		stubBasePath('/sub');
+		history.replaceState({}, '', '/sub/');
+
+		expect(getLinkNavigationDecision(createMouseEvent(), createLink(href), policy)).toEqual(expected);
+		expect(shouldPrefetchLink(createLink(href), policy)).toBe(expected.shouldIntercept);
 	});
 });
 
@@ -537,6 +553,21 @@ describe('getFormNavigationDecision', () => {
 		} finally {
 			base.remove();
 		}
+	});
+
+	it('leaves a GET form whose action lies outside the Base Path to the browser', () => {
+		stubBasePath('/sub');
+		const row: FormRow = {
+			name: 'outside the Base Path',
+			form: { action: '/search', method: 'get' },
+			html: '<input name="q" value="chair">',
+			pathname: '/sub/',
+			expected: formIgnored('outside-base-path'),
+		};
+		expect(decideFormSubmission(row)).toEqual(row.expected);
+		expect(decideFormSubmission({ ...row, form: { action: '/sub/search', method: 'get' } })).toEqual(
+			formIntercepted('/sub/search?q=chair'),
+		);
 	});
 
 	it('ignores an event whose target is not a form', () => {

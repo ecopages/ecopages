@@ -4,6 +4,7 @@ import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { fileSystem } from '@ecopages/file-system';
+import { CONTENT_PROCESSOR_NAME } from '../constants.ts';
 import { readContentEntrySource } from '../entry-source.ts';
 import { contentProcessorPlugin } from '../plugin.ts';
 import { testContentSchema } from './test-schema.ts';
@@ -57,10 +58,17 @@ describe('readContentEntrySource', () => {
 		);
 	});
 
-	test('fails naming the fix when the app has no content processor', async () => {
+	test('fails naming the fix when the app has no content processor, or one without the brand under its name', async () => {
 		const { appConfig } = await createApp({ 'src/content/docs/intro.mdx': intro });
-		await expect(readContentEntrySource({ ...appConfig, processors: new Map() }, 'docs', 'intro')).rejects.toThrow(
-			'Add contentProcessorPlugin() to processors',
-		);
+		const unbranded = {
+			name: CONTENT_PROCESSOR_NAME,
+			readEntrySource: async () => ({ filePath: '/x.mdx', source: '' }),
+		};
+
+		for (const processors of [new Map(), new Map([[CONTENT_PROCESSOR_NAME, unbranded]])]) {
+			await expect(readContentEntrySource({ ...appConfig, processors }, 'docs', 'intro')).rejects.toThrow(
+				'Add contentProcessorPlugin() to processors',
+			);
+		}
 	});
 });

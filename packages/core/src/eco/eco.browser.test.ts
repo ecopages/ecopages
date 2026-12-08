@@ -3,6 +3,10 @@ import type { FileRouteMiddleware } from '../types/contracts.ts';
 import { eco } from './eco.browser.ts';
 
 describe('browser eco facade', () => {
+	test('refuses eco.file(), since a Generated File runs only at build time', () => {
+		expect(() => eco.file({ content: () => 'x' })).toThrow('never in the browser');
+	});
+
 	test('creates browser-safe page components without server runtime imports', () => {
 		const Layout = eco.layout({
 			render: ({ children }) => `<main>${children ?? ''}</main>`,

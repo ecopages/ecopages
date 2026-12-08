@@ -28,6 +28,8 @@ import { emitProductionServerModules, type ServerGraphEntry } from '../../../bui
 import { getServerBundleOutputPaths } from '../../../build/server-bundle-deploy-manifest.ts';
 import { createSourceKeysRuntime } from '../../../__fixtures__/runtime/source-keys-runtime.ts';
 
+const writeGeneratedFiles = async (): Promise<void> => {};
+
 vi.mock('../../../build/cache/pages-unified-graph-build.ts', async (importOriginal) => ({
 	...(await importOriginal<typeof import('../../../build/cache/pages-unified-graph-build.ts')>()),
 	emitProductionServerModules: vi.fn(),
@@ -77,7 +79,7 @@ function createMockDependencies() {
 		srcDir: 'src',
 		publicDir: 'public',
 		distDir: 'dist',
-		build: { standalone: false },
+		build: { standalone: false, output: 'auto' },
 		integrations: [mockIntegration],
 		processors: new Map([['image-processor', mockProcessor]]),
 		loaders: new Map(),
@@ -105,6 +107,7 @@ function createMockDependencies() {
 		integrationActivations: new Map(),
 		...createSourceKeysRuntime('/test'),
 		htmlPageModuleScripts: createHtmlPageModuleScriptState(),
+		serverGraphPackagesOutsideRoot: new Map(),
 	} as unknown as AppRuntime;
 
 	const ServeOptions: ServeOptions = {
@@ -278,6 +281,7 @@ describe('ServerStaticBuilder', () => {
 				router: Router,
 				routeRendererFactory: RouteRendererFactory,
 				importServerModule,
+				writeGeneratedFiles,
 			});
 
 			expect(calls.processorSetup).toBe(1);
@@ -303,6 +307,7 @@ describe('ServerStaticBuilder', () => {
 				router: Router,
 				routeRendererFactory: RouteRendererFactory,
 				importServerModule,
+				writeGeneratedFiles,
 			});
 			expect(calls.processorSetup).toBe(1);
 
@@ -310,6 +315,7 @@ describe('ServerStaticBuilder', () => {
 				router: Router,
 				routeRendererFactory: RouteRendererFactory,
 				importServerModule,
+				writeGeneratedFiles,
 			});
 			expect(calls.processorSetup).toBe(2);
 		});
@@ -330,6 +336,7 @@ describe('ServerStaticBuilder', () => {
 				router: Router,
 				routeRendererFactory: RouteRendererFactory,
 				importServerModule,
+				writeGeneratedFiles,
 			});
 
 			assert.deepEqual(calls.staticSiteGeneratorRun, [
@@ -366,6 +373,7 @@ describe('ServerStaticBuilder', () => {
 				router: Router,
 				routeRendererFactory: RouteRendererFactory,
 				importServerModule,
+				writeGeneratedFiles,
 			});
 
 			assert.equal((calls.staticSiteGeneratorRun[0] as { baseUrl: string }).baseUrl, 'http://0.0.0.0:8080');
@@ -389,6 +397,7 @@ describe('ServerStaticBuilder', () => {
 					router: Router,
 					routeRendererFactory: RouteRendererFactory,
 					importServerModule,
+					writeGeneratedFiles,
 				},
 			);
 
@@ -411,6 +420,7 @@ describe('ServerStaticBuilder', () => {
 				router: Router,
 				routeRendererFactory: RouteRendererFactory,
 				importServerModule,
+				writeGeneratedFiles,
 			});
 
 			assert.equal(calls.integrationSetup, 0);
@@ -432,6 +442,7 @@ describe('ServerStaticBuilder', () => {
 				router: Router,
 				routeRendererFactory: RouteRendererFactory,
 				importServerModule,
+				writeGeneratedFiles,
 			});
 
 			assert.equal(calls.processorSetup, 1);
@@ -464,6 +475,7 @@ describe('ServerStaticBuilder', () => {
 				router: Router,
 				routeRendererFactory: RouteRendererFactory,
 				importServerModule,
+				writeGeneratedFiles,
 			});
 
 			expect(fs.existsSync(path.join(distDir, '.server-modules-meta'))).toBe(false);
@@ -477,7 +489,7 @@ describe('ServerStaticBuilder', () => {
 				return distDir;
 			}
 
-			it('builds no server graph when needsServerBundle is false', async () => {
+			it('builds no server graph when nothing needs a server', async () => {
 				const { AppConfig, StaticSiteGenerator, ServeOptions, Router, RouteRendererFactory, logger, calls } =
 					createMockDependencies();
 				const distDir = setupBundleFixture('no-endpoints');
@@ -496,6 +508,7 @@ describe('ServerStaticBuilder', () => {
 					router: Router,
 					routeRendererFactory: RouteRendererFactory,
 					importServerModule,
+					writeGeneratedFiles,
 				});
 
 				expect(calls.info).not.toContain('Server graph ready');
@@ -531,6 +544,7 @@ describe('ServerStaticBuilder', () => {
 					router,
 					routeRendererFactory: RouteRendererFactory,
 					importServerModule: importHealthModule,
+					writeGeneratedFiles,
 				});
 
 				expect(importHealthModule).toHaveBeenCalledWith('health.api.ts');
@@ -568,7 +582,7 @@ describe('ServerStaticBuilder', () => {
 						staticSiteGenerator: StaticSiteGenerator,
 						serveOptions: ServeOptions,
 						logger,
-					}).build(undefined, { router, routeRendererFactory, importServerModule });
+					}).build(undefined, { router, routeRendererFactory, importServerModule, writeGeneratedFiles });
 
 					return buildCalls.length;
 				}
@@ -640,6 +654,7 @@ describe('ServerStaticBuilder', () => {
 							router,
 							routeRendererFactory: RouteRendererFactory,
 							importServerModule: async () => ({ helper: () => 'not a handler' }),
+							writeGeneratedFiles,
 						}),
 					).rejects.toThrow(`${filePath} defines the endpoint "/health" but exports no request handler.`);
 					assert.equal(buildCalls.length, 0);
@@ -673,6 +688,7 @@ describe('ServerStaticBuilder', () => {
 							router,
 							routeRendererFactory: RouteRendererFactory,
 							importServerModule: async () => ({ helper: () => 'not a handler' }),
+							writeGeneratedFiles,
 						},
 					),
 				).rejects.toThrow(`${filePath} defines the endpoint "/health" but exports no request handler.`);
@@ -709,6 +725,7 @@ describe('ServerStaticBuilder', () => {
 								}),
 							} as unknown as StaticGenerationRendererResolver,
 							importServerModule,
+							writeGeneratedFiles,
 						},
 					),
 				).rejects.toThrow('about.tsx: SyntaxError');
@@ -739,6 +756,7 @@ describe('ServerStaticBuilder', () => {
 						getPageRenderer: () => ({ loadPageModule: async () => ({ default: () => '' }) }),
 					} as unknown as StaticGenerationRendererResolver,
 					importServerModule,
+					writeGeneratedFiles,
 				});
 
 				assert.equal(buildCalls.length, 0);
@@ -757,7 +775,7 @@ describe('ServerStaticBuilder', () => {
 					serveOptions: ServeOptions,
 					logger,
 					entryFile: 'nonexistent.ts',
-					needsServerBundle: true,
+					serverRoutes: ['GET /api/health'],
 				});
 
 				await assert.rejects(
@@ -765,6 +783,7 @@ describe('ServerStaticBuilder', () => {
 						router: Router,
 						routeRendererFactory: RouteRendererFactory,
 						importServerModule,
+						writeGeneratedFiles,
 					}),
 					/Cannot build the server: entry file "nonexistent.ts" not found/,
 				);
@@ -802,13 +821,14 @@ describe('ServerStaticBuilder', () => {
 					staticSiteGenerator: StaticSiteGenerator,
 					serveOptions: ServeOptions,
 					logger,
-					needsServerBundle: true,
+					serverRoutes: ['GET /api/health'],
 				});
 
 				await builder.build(undefined, {
 					router: Router,
 					routeRendererFactory: RouteRendererFactory,
 					importServerModule,
+					writeGeneratedFiles,
 				});
 
 				assert.deepEqual(
@@ -834,13 +854,14 @@ describe('ServerStaticBuilder', () => {
 					serveOptions: ServeOptions,
 					logger,
 					entryFile: 'app.ts',
-					needsServerBundle: true,
+					serverRoutes: ['GET /api/health'],
 				});
 
 				await builder.build(undefined, {
 					router: Router,
 					routeRendererFactory: RouteRendererFactory,
 					importServerModule,
+					writeGeneratedFiles,
 				});
 
 				assert.deepEqual(
@@ -865,13 +886,14 @@ describe('ServerStaticBuilder', () => {
 					staticSiteGenerator: StaticSiteGenerator,
 					serveOptions: ServeOptions,
 					logger,
-					needsServerBundle: true,
+					serverRoutes: ['GET /api/health'],
 				});
 
 				await builder.build(undefined, {
 					router: Router,
 					routeRendererFactory: RouteRendererFactory,
 					importServerModule,
+					writeGeneratedFiles,
 				});
 
 				assert.equal(buildCalls.length, 1);

@@ -18,6 +18,8 @@ describe('ServerUtils', () => {
 		['/my-file.ico', 'image/x-icon'],
 		['/my-file', 'text/plain'],
 		['/my-file.md', 'text/markdown'],
+		['/FILE.JSON', 'application/json'],
+		['/v1.2/my-file', 'text/plain'],
 	])('getContentType(%p) should return %p', (filePath, expected) => {
 		expect(ServerUtils.getContentType(filePath)).toBe(expected);
 	});

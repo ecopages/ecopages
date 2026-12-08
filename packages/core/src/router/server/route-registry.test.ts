@@ -6,6 +6,7 @@ import { fileSystem } from '@ecopages/file-system';
 import { createFixtureAppConfig } from '../../../__fixtures__/app/test-app-config.ts';
 import { ServerRouteHandler } from '../../adapters/shared/runtime/server-route-handler.ts';
 import type { FileSystemResponseMatcher } from '../../adapters/shared/http/fs-server-response-matcher.ts';
+import type { GeneratedFileRouteHandler } from '../../adapters/shared/http/generated-file-route-handler.ts';
 import type { EndpointRouteHandler } from '../../adapters/shared/http/endpoint-route-handler.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.js';
 import { writeProductionRouteList } from '../../build/production-route-list.ts';
@@ -116,6 +117,7 @@ describe('RouteRegistry', () => {
 				router: registry,
 				fileSystemResponseMatcher,
 				endpointRouteHandler,
+				generatedFileRouteHandler: { handleMatch: vi.fn() } as unknown as GeneratedFileRouteHandler,
 			});
 
 			const response = await handler.handleResponse(new Request('http://localhost:3000/blog/%E0%A4%A'), {});
@@ -812,10 +814,57 @@ describe('RouteRegistry', () => {
 				const registry = createRegistry({ pagesDir, templatesExt: ['.tsx', '.kita.tsx', '.lit.tsx', '.html'] });
 
 				await expect(registry.init()).rejects.toThrow(
-					`${path.join(pagesDir, file)}: the "${file.includes('server') ? 'server' : file.includes('script') ? 'script' : 'api'}" role segment must come directly before a script extension, as in <name>.api.<ts|tsx|js|jsx>, <name>.server.<ts|tsx|js|jsx>, <name>.script.<ts|tsx|js|jsx>.`,
+					`${path.join(pagesDir, file)}: the "${file.includes('server') ? 'server' : file.includes('script') ? 'script' : 'api'}" role segment must come directly before a script extension, as in <name>.api.<ts|tsx|js|jsx>, <name>.file.<ts|tsx|js|jsx>, <name>.server.<ts|tsx|js|jsx>, <name>.script.<ts|tsx|js|jsx>.`,
 				);
 			},
 		);
+
+		test.each([
+			['llms.txt.file.ts', '/llms.txt', 'exact'],
+			['feed.xml.file.js', '/feed.xml', 'exact'],
+			['docs/index.json.file.ts', '/docs/index.json', 'exact'],
+			['docs/[...slug].md.file.ts', '/docs/[...slug].md', 'catch-all'],
+			['notes/[name].TXT.file.ts', '/notes/[name].TXT', 'dynamic'],
+		])('routes the Generated File %p as %p, dropping the whole role suffix', async (file, pathname, kind) => {
+			await writePages([file]);
+			const registry = createRegistry({ pagesDir, templatesExt: ['.tsx', '.ts'] });
+			await registry.init();
+
+			expect(registry.templateRoutes).toEqual([
+				expect.objectContaining({ pathname, kind, role: 'file', filePath: path.join(pagesDir, file) }),
+			]);
+		});
+
+		test('lets a Generated File claim its extension against a Page of the same pattern', async () => {
+			await writePages(['docs/[...slug].md.file.ts', 'docs/[...slug].tsx']);
+			const registry = createRegistry({ pagesDir, templatesExt: ['.tsx'] });
+			await registry.init();
+			const match = (pathname: string) => registry.matchRequest(`http://localhost:3000${pathname}`);
+
+			expect(match('/docs/core/routing.md')).toMatchObject({
+				params: { slug: ['core', 'routing'] },
+				templateRoute: { role: 'file' },
+			});
+			expect(match('/docs/core/routing')?.templateRoute.role).toBe('page');
+		});
+
+		test.each([
+			['llms.txt.file.tsx', '".file.tsx" is reserved. Rename it to end in .file.ts or .file.js.'],
+			['feed.xml.file.jsx', '".file.jsx" is reserved. Rename it to end in .file.ts or .file.js.'],
+			['notes.file.ts', 'a Generated File names the extension of the file it writes before ".file.ts"'],
+			['docs/index.file.ts', 'a Generated File names the extension of the file it writes before ".file.ts"'],
+			['notes/[name].file.ts', 'a Generated File names the extension of the file it writes before ".file.ts"'],
+			[
+				'data.bin.file.ts',
+				'".bin" has no known content type, so a static host could not serve the file it writes.',
+			],
+		])('fails the build for the Generated File %p, naming it', async (file, message) => {
+			await writePages([file]);
+			const registry = createRegistry({ pagesDir, templatesExt: ['.tsx'] });
+
+			await expect(registry.init()).rejects.toThrow(`${path.join(pagesDir, file)}: `);
+			await expect(createRegistry({ pagesDir, templatesExt: ['.tsx'] }).init()).rejects.toThrow(message);
+		});
 
 		test('lets a private file keep any name', async () => {
 			await writePages(['_card.server.kita.tsx']);

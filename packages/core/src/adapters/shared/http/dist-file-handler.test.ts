@@ -164,13 +164,27 @@ describe('serveDistFile', () => {
 			distDir,
 			watchMode: false,
 		});
+		fs.writeFileSync(path.join(distDir, '..', 'secret.txt'), 'secret');
 		const traversal = await serveDistFile(new Request('http://localhost/%2e%2e%2fsecret.txt'), {
 			distDir,
 			watchMode: false,
 		});
 
 		expect(malformed.status).toBe(400);
-		expect(traversal.status).toBe(400);
+		expect(traversal.status).toBe(404);
+		expect(await traversal.text()).not.toContain('secret');
+	});
+
+	it('serves a percent-encoded file name, but never a path an encoded separator spells', async () => {
+		const distDir = createDist();
+		fs.mkdirSync(path.join(distDir, 'docs', 'core'), { recursive: true });
+		fs.writeFileSync(path.join(distDir, 'docs', 'core', 'routing.md'), '# Routing');
+		const serve = (pathname: string) =>
+			serveDistFile(new Request(`http://localhost${pathname}`), { distDir, watchMode: false });
+
+		expect(await (await serve('/docs/core/%72outing.md')).text()).toBe('# Routing');
+		expect((await serve('/docs/core%2Frouting.md')).status).toBe(404);
+		expect((await serve('/docs%5Ccore/routing.md')).status).toBe(404);
 	});
 
 	it('uses an exported 404 page in preview mode and hides internal build metadata', async () => {

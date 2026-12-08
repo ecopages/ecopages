@@ -1,0 +1,96 @@
+---
+title: "Generated Files"
+description: "Write llms.txt, feeds, search indexes and Markdown twins at build with eco.file(), served by any static host."
+order: 15
+---
+
+# Generated Files
+
+A Generated File is a file under `src/pages` that the build turns into a file in the output: `src/pages/llms.txt.file.ts` becomes `/llms.txt`. It suits anything a static host can serve as it is, such as an `llms.txt` index, an RSS feed, a search index or the Markdown twin of every docs page. A Generated File never needs a server.
+
+```typescript
+// src/pages/llms.txt.file.ts
+import { eco } from '@ecopages/core';
+
+export default eco.file({
+	content: async () => `# My docs\n\n${(await listPages()).map((page) => `- [${page.title}](${page.url})`).join('\n')}\n`,
+});
+```
+
+## File names
+
+The name is `<name>.<ext>.file.ts`, or `.file.js`. Everything before `.file.ts` is the path of the file it writes, with the Page routing rules for folders and params:
+
+| File | Writes |
+| --- | --- |
+| `src/pages/llms.txt.file.ts` | `/llms.txt` |
+| `src/pages/feed.xml.file.ts` | `/feed.xml` |
+| `src/pages/search.json.file.ts` | `/search.json` |
+| `src/pages/products/[handle].md.file.ts` | `/products/<handle>.md` |
+| `src/pages/docs/[...slug].md.file.ts` | `/docs/<nested>/<path>.md` |
+
+- `<ext>` is required and must have a known content type (`txt`, `md`, `json`, `xml`, `html`, `css`, `csv`, ...), since a static host picks the content type from the extension alone. `index.file.ts` and an unknown extension fail when the routes are scanned, naming the file.
+- `.file.tsx` and `.file.jsx` are reserved and fail the same way.
+- A Generated File runs only at build and in dev, so a browser module that imports one fails the build, as it does for a `.server` module.
+- `[handle].md` writes `<handle>.md`, so `products/[handle].md.file.ts` sits beside the Page `products/[handle].tsx`: `/products/shoe` renders the Page and `/products/shoe.md` is the file.
+
+## content
+
+`content` receives `{ params, appConfig }` and returns, or resolves to:
+
+- a string, written as UTF-8;
+- a `Uint8Array`, written as it is;
+- on a `.json` route only, any JSON value, written with `JSON.stringify`.
+
+There is no request: `content` runs at build, so it sees no headers, cookies or query string, and it cannot return a `Response`. A JSON value must be plain: a `Map`, a class instance, a function or a non-finite number fails the build, naming where it sits (`$.pages[2]`).
+
+## paths
+
+A route with a param lists the files to write with `paths`, the same hook a [dynamic Page](/docs/core/routing#dynamic-routes) uses. A route without one omits it.
+
+```typescript
+// src/pages/docs/[...slug].md.file.ts
+import { eco } from '@ecopages/core';
+
+export default eco.file({
+	paths: async () => (await listDocs()).map((doc) => ({ params: { slug: doc.segments } })),
+	content: async ({ params }) => readDocMarkdown(params.slug),
+});
+```
+
+- A path `paths` does not list answers 404, in development and in production.
+- Each listed path must be one this route matches, listed once, with no segment that holds `/` or `\` or is `.` or `..`.
+- A path a Page, a `public/` file or another Generated File already wrote fails the build, naming both.
+
+## Development, build and deploy
+
+- **Dev.** `ecopages dev` calls `paths` and `content` on each request, so an edit shows without a restart. The response is the one the built file gets: the content type of its extension and its ETag. A method other than `GET` or `HEAD` answers 405 with `Allow: GET, HEAD`.
+- **Build.** `ecopages build` writes every Generated File into `dist/client/` after the Pages and the Sitemap. A `paths` or `content` that throws fails the build, naming the file and the error.
+- **Serving.** `ecopages start`, `ecopages preview` and any static host serve the written file. A server never imports the module, so a query string never reaches `content`, and the sources need not be deployed.
+- **Server bundle.** A Generated File never makes the build emit `dist/server/`. An app with no route that needs a server is a static site, whatever Generated Files it has: see [Deployment](/docs/reference/deployment#static-only-builds).
+
+## Markdown twins
+
+In dev and server deployments, a request for `/docs/routing` whose `Accept` prefers `text/markdown` gets `/docs/routing.md` when that file exists. With a Generated File twin, that means when `paths` lists it: a Page left out of the list keeps answering with its HTML. Every response for a path a `.md` route matches carries `Vary: Accept`. A static host serves the `.md` URLs directly.
+
+## From an endpoint with paths
+
+An endpoint no longer exports `paths`; loading one that does fails with a message that points here. Move its `GET` body into `content`:
+
+```typescript
+// Before: src/pages/feed.xml.api.ts
+export const GET = defineGet({ handler: async ({ response }) => response.text(await renderFeed()) });
+
+// After: src/pages/feed.xml.file.ts
+import { eco } from '@ecopages/core';
+
+export default eco.file({ content: () => renderFeed() });
+```
+
+Keep an endpoint when the response depends on the request: a query, a header, a cookie, or a method other than `GET`.
+
+## Related
+
+- [Routing](/docs/core/routing) — how file paths become URLs
+- [Endpoint Files](/docs/server/endpoint-files) — handlers that answer at request time
+- [Deployment](/docs/reference/deployment) — what a build needs to run

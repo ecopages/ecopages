@@ -143,6 +143,7 @@ Static export runs in this order:
 2. `robots.txt` generation
 3. Static page rendering
 4. **Sitemap write** (when `enabled: true`)
+5. [Generated Files](/docs/core/generated-files), written last; one that would overwrite a file already written fails the build
 
 The sitemap is written **after** every page, so files generated during export can be listed in `extraUrls`.
 

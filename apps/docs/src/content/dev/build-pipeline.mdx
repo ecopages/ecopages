@@ -5,6 +5,7 @@ section: build
 order: 3
 sources:
   - packages/core/src/adapters/shared/runtime/server-static-builder.ts
+  - packages/core/src/build/server-requirements.ts
   - packages/core/src/assets/app-browser-client-build.ts
   - packages/core/src/client/global-injector-runtime.ts
   - packages/core/src/client/global-injector-bootstrap.ts
@@ -64,13 +65,13 @@ flowchart TD
     G --> E[copy serverFiles beside the graph]
     E --> R[run the graph's app.mjs in build mode with the prepared app]
     R --> L[load Pages and validate Endpoints]
-    L --> B{server needed?}
-    B -- yes --> M[write manifest.json]
-    M --> F[plan routes, app-wide browser build]
-    B -- no --> F
+    L --> B[list routes that need a server; fail when build.output is 'static']
+    B --> F[plan routes, app-wide browser build]
     F --> H[render static HTML into dist/client]
-    H --> I[write processed-assets.json, again when a server is needed]
-    I --> X{manifest.json written?}
+    H --> GF[write Generated Files into dist/client]
+    GF --> I[write processed-assets.json]
+    I --> X{server needed?}
+    X -- yes --> M[write manifest.json]
     X -- no --> DIS[remove distDir/server]
 ```
 
@@ -104,7 +105,9 @@ The graph is one Rolldown build with `preserveModules`. Its entries are the serv
 
 Core and the published Ecopages packages stay external, linked from a workspace or installed, and load natively from `node_modules` (`isEcopagesPackageExternal`): the graph never carries a copy of core beside the one the build, the config and every Worker load. A workspace link counts too, so the monorepo builds as a published install does; the published packages export only `.ts` or `.js` (`check:portability`), and erasable TypeScript only (`erasableSyntaxOnly`), so Node can strip their types. A private Ecopages package, a test fixture, and an import that resolves to a stylesheet or JSX file are compiled with the app. Every other package keeps the ordinary rules below. With `externalPackages`, a declared package import is decided from Rolldown's own resolution of it (`createDeclaredPackageExternalPlugin`, a `resolveId` hook that calls `this.resolve` with the import kind), so the file judged is the file the graph would bundle, for a `require()` as for an `import`, with the build request's `conditions` when it names them and otherwise those of the runtime that runs the build (`defaultResolveConditions`): on Node 24 `node`, `node-addons` unless `--no-addons` and `module-sync` unless `--no-experimental-require-module`; on Bun `bun`, `node` and `node-addons` unless `--no-addons`, without `module-sync`, which Bun does not enable; on both, each `--conditions` of the build process. Rolldown adds the import kind and `default`. A test probes both runtimes for the conditions they enable. The import is bundled only when that file is one Ecopages compiles: TypeScript or JSX, a stylesheet, or an extension a server graph Integration owns, such as `.html` or `.mdx`. Any other file, `.js`, `.json`, `.node`, `.wasm` or one without an extension, stays external, and so does an import that does not resolve. Each build resolves afresh, so a package installed since the last build is judged by the file it now resolves to. So a `.tsx` view behind an `import`-only condition is compiled and classified, and a package `.html` or `.mdx` view reaches the View Reference plugin, which fails the build with the fixes.
 
-Once the graph, the route list and the declared server files are at their final paths, `hasRequestTimePage` loads every Filesystem Page. A load failure stops the build, including with `--keep-going` or when a server is already required. The decision reads the evaluated Cache Strategy and middleware, so computed strategies work and a Page can read `serverFiles` beside its emitted module. The app needs a server if it has API handlers, WebSocket handlers, Endpoint files, a Dynamic or revalidating Page, or a Page with middleware. A Page without a declared `cache` uses the app's `cache.defaultStrategy`, including HTML Pages. A static host or `ecopages preview` can serve a static-only build's `dist/client/`.
+Once the graph, the route list and the declared server files are at their final paths, `needsServer()` asks the one deploy classifier, `listServerRequirements()` in `build/server-requirements.ts`, which loads every Filesystem Page and every `app.static()` view. A load failure stops the build, including with `--keep-going`. The decision reads the evaluated Cache Strategy and middleware, so computed strategies work and a Page can read `serverFiles` beside its emitted module. The app needs a server if it has API handlers, WebSocket handlers, Endpoint files, or a Page or `app.static()` view that is Dynamic, revalidating or has middleware; a Generated File never needs one. A Page or view without a declared `cache` uses the app's `cache.defaultStrategy`, including HTML Pages. Each requirement names its source (a file, `GET /path`, `WebSocket /path` or `app.static("/path")`) and why, and `build.output: 'static'` turns any requirement into a build failure that lists them (`assertStaticOutput()`). A static host or `ecopages preview` can serve a static-only build's `dist/client/`.
+
+The server graph is emitted in every production build, since the build itself imports the Pages and Generated Files from it; a static-only build removes it once the output is written.
 
 ### One build id
 
@@ -165,7 +168,7 @@ Server builds pass `externalPackages`. Source code is bundled: the app, workspac
 - A package store whose real path has no `node_modules` segment, and a Yarn Plug'n'Play install (`.zip` archives Node cannot import), are bundled.
 - On Windows, a package on another drive than the output directory has no relative path and stays external as a `file:` URL.
 
-When externalized packages resolve outside the app root, as in a workspace, the server graph build logs one line naming the graph, the count and the first five packages; [Deployment](/docs/reference/deployment) tells users what to do about it.
+When externalized packages resolve outside the app root, as in a workspace, the server graph build records one line naming the graph, the count and the first five packages (`reportPackagesOutsideRoot`, kept in `AppRuntime.serverGraphPackagesOutsideRoot`). `writeServerGraphDeployManifest()` logs it only for a deploy that imports those packages from where they are installed: a build that publishes a server bundle with `build.standalone: false`. A static-only build, a standalone bundle and `ecopages preview` log nothing; [Deployment](/docs/reference/deployment) tells users what to do about it.
 
 ## Server modules
 
@@ -321,6 +324,13 @@ A Page's output file depends only on its route and its own source file, never on
 | A Page whose source file is named `index` (`pages/blog/index.tsx`, `pages/docs/[slug]/index.tsx`) | `<route>/index.html` |
 | Any other Page (`pages/blog.tsx`, `[slug].tsx`), explicit static routes, semantic error pages | `<route>.html` |
 
-Static serving and `ecopages start` look up `/blog` as `blog.html`, then `blog/index.html`. Semantic error pages are left out of the Page loop and written once by `route-renderer/error-pages/semantic-error-page-exporter.ts`, so runtime and static output share their source precedence.
+Static serving and `ecopages start` look up `/blog` as `blog.html`, then `blog/index.html`. Static serving decodes a request path one segment at a time, and a segment that decodes to `/` or `\` matches no file, so `/docs/guide%2Finstall.md` never reads `docs/guide/install.md`.
+
+Semantic error pages are left out of the Page loop and written once by `route-renderer/error-pages/semantic-error-page-exporter.ts`, so runtime and static output share their source precedence.
 
 A Page that fails to render is logged with its route and stack and collected; the generator finishes the remaining routes and the sitemap, releases every Integration's `staticExport` resources in reverse order, then fails the build with all collected failures. `--keep-going` logs and continues instead. Sitemap eligibility comes from the metadata of each successful render (its active pathnames and `robots.index`), so a written Page is never loaded or rendered again for the sitemap; [Sitemap](/docs/core/sitemap) covers the rules users see.
+
+### Generated Files
+
+After the generator has written the Pages, the error pages, `robots.txt` and the Sitemap, `writeGeneratedFiles` (the `GeneratedFileRouteHandler.writeFiles()` of the request pipeline) writes every Generated File into `dist/client/`, before the processed-asset ledger and the deploy manifest. A Generated File that throws, lists a bad path, or collides with a file already in the output fails the build, so no `manifest.json` names a build whose files are missing ([Routing](/dev/routing#generated-files)).
+

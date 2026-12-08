@@ -533,14 +533,21 @@ describe('finalizeEcoPagesConfig', () => {
 		);
 	});
 
-	test.each([['.api.ts'], ['.api.tsx'], ['.server.tsx'], ['.script.ts']])(
+	test.each([['.api.ts'], ['.api.tsx'], ['.file.ts'], ['.server.tsx'], ['.script.ts']])(
 		'rejects an Integration that registers the role suffix %p',
 		async (extension) => {
 			await expect(finalize({ integrations: [createMockIntegration('mine', [extension])] })).rejects.toThrow(
-				`Integration "mine" registers "${extension}", which is reserved for role files: .api.ts, .api.tsx, .api.js, .api.jsx, .server.ts, .server.tsx, .server.js, .server.jsx, .script.ts, .script.tsx, .script.js, .script.jsx.`,
+				`Integration "mine" registers "${extension}", which is reserved for role files: .api.ts, .api.tsx, .api.js, .api.jsx, .file.ts, .file.tsx, .file.js, .file.jsx, .server.ts, .server.tsx, .server.js, .server.jsx, .script.ts, .script.tsx, .script.js, .script.jsx.`,
 			);
 		},
 	);
+
+	test("defaults build.output to 'auto' and rejects any value but 'auto' or 'static'", async () => {
+		expect((await finalize({})).build.output).toBe('auto');
+		await expect(finalize({ build: { output: 'server' as never } })).rejects.toThrow(
+			`build.output must be 'auto' or 'static', got "server".`,
+		);
+	});
 
 	test('accepts an Integration that registers .tsx, the ending of .api.tsx', async () => {
 		const config = await finalize({ integrations: [createMockIntegration('mine', ['.tsx'])] });

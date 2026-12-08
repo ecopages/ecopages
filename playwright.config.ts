@@ -533,7 +533,7 @@ const projectWebServers: ProjectWebServer[] = [
 	{
 		projects: ['endpoints-only-e2e'],
 		command:
-			'node ../../../packages/ecopages/bin/cli.js build --runtime node && node ../../../packages/ecopages/bin/cli.js start --runtime node --port 4621 --dist-dir dist-endpoints-only-e2e',
+			'node ../../../packages/ecopages/bin/cli.js build --runtime node && ECOPAGES_E2E_FORBID_GENERATED_FILES=1 node ../../../packages/ecopages/bin/cli.js start --runtime node --port 4621 --dist-dir dist-endpoints-only-e2e',
 		cwd: 'e2e/fixtures/endpoints-only',
 		url: 'http://localhost:4621/health',
 		timeout: 180_000,

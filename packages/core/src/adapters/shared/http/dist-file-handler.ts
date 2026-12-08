@@ -40,7 +40,9 @@ export async function serveDistFile(request: Request, options: ServeDistFileOpti
 		return createBadRequestResponse(method);
 	}
 
-	const candidate = findDistFile(target, options, distDir);
+	const { pathname, requestedPath } = target;
+	const candidate =
+		requestedPath === undefined ? undefined : findDistFile({ pathname, requestedPath }, options, distDir);
 	const response = candidate
 		? await createDistFileResponse(
 				candidate,
@@ -57,15 +59,27 @@ export async function serveDistFile(request: Request, options: ServeDistFileOpti
 	return method === 'HEAD' ? responseWithoutBody(response) : response;
 }
 
-type RequestTarget = { pathname: string; requestedPath: string };
+/** A request's decoded pathname, and the file under the served directory it names, if any. */
+type RequestTarget = { pathname: string; requestedPath?: string };
 
+/**
+ * Decodes the request path segment by segment.
+ *
+ * @remarks
+ * A segment whose decoded text holds a slash or a backslash, which an encoded `%2F` or `%5C` puts there, names no
+ * file: decoding the whole path would let `/docs/a%2Fb.md` read `docs/a/b.md`, a spelling a static host would not
+ * serve, and a route's file would answer for Params its build never listed. Other percent-encoded names still match
+ * their file. A malformed escape, or a path that leaves the directory, is a bad request.
+ */
 function resolveRequestTarget(request: Request, distDir: string): RequestTarget | undefined {
-	let pathname: string;
+	let segments: string[];
 	try {
-		pathname = decodeURIComponent(new URL(request.url).pathname);
+		segments = new URL(request.url).pathname.split('/').map((segment) => decodeURIComponent(segment));
 	} catch {
 		return undefined;
 	}
+	const pathname = segments.join('/');
+	if (segments.some((segment) => /[/\\]/u.test(segment))) return { pathname };
 
 	const relativePath = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
 	const requestedPath = path.resolve(distDir, relativePath);
@@ -79,7 +93,7 @@ function resolveRequestTarget(request: Request, distDir: string): RequestTarget 
  * This keeps an in-root symbolic link working while rejecting a link to output stored beside the client directory.
  */
 function findDistFile(
-	{ pathname, requestedPath }: RequestTarget,
+	{ pathname, requestedPath }: Required<RequestTarget>,
 	options: ServeDistFileOptions,
 	distDir: string,
 ): string | undefined {
@@ -208,8 +222,8 @@ export function markFileResponse(response: Response): Response {
  * ETag, `304` when `If-None-Match` matches, and no body for HEAD.
  *
  * @remarks
- * Development answers a listed Endpoint path with it, from the bytes the build would export, so both modes send the
- * bytes and headers of the exported file rather than those of the handler.
+ * Development answers a Generated File with it, from the bytes the build would write, so both modes send the bytes
+ * and headers of the written file.
  */
 export function createFileResponse(
 	request: Request,

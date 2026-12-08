@@ -274,7 +274,10 @@ export class NodeServerAdapter {
 			appConfig: this.appConfig,
 			runtime: this.runtime,
 			serveOptions: this.serveOptions,
-			needsServerBundle: this.apiHandlers.length > 0 || this.websocketHandlers.size > 0,
+			serverRoutes: [
+				...this.apiHandlers.map(({ method, path }) => `${method} ${path}`),
+				...[...this.websocketHandlers.keys()].map((path) => `WebSocket ${path}`),
+			],
 		});
 		return this.staticBuilder;
 	}
@@ -304,18 +307,14 @@ export class NodeServerAdapter {
 		await this.initialize();
 
 		const baseUrl = resolveServeRuntimeOrigin(this.serveOptions);
-		const { router, routeRendererFactory, importServerModule } = this.requestPipeline.getStaticBuildContext();
 		await this.requireStaticBuilder().build(
 			{ baseUrl, force: options?.force, keepGoing: options?.keepGoing, preview: options?.preview },
 			{
-				router,
-				routeRendererFactory,
-				importServerModule,
+				...this.requestPipeline.getStaticBuildContext(),
 				staticRoutes: this.staticRoutes,
 				errorPageLoaders: this.errorPageLoaders,
 			},
 		);
-		await this.requestPipeline.exportStaticEndpoints(baseUrl);
 
 		if (!options?.preview) {
 			return undefined;

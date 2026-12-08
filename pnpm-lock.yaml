@@ -501,6 +501,12 @@ importers:
         specifier: ^19.2.6
         version: 19.2.8(react@19.2.8)
 
+  e2e/fixtures/static-output:
+    devDependencies:
+      '@ecopages/core':
+        specifier: workspace:*
+        version: link:../../../packages/core
+
   e2e/fixtures/web-workers:
     devDependencies:
       '@ecopages/core':

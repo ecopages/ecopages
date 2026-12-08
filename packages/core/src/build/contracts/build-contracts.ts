@@ -139,15 +139,14 @@ export interface BuildOptions {
 	root?: string;
 	externalPackages?: boolean;
 	/**
-	 * Logs the externalized packages that resolve outside `root`, one line per
-	 * build, named by its entry files in `runtimeOutdir` (or `outdir`).
+	 * Receives one warning per build that leaves packages resolving outside `root` external, keyed by its output,
+	 * the entry files in `runtimeOutdir` (or `outdir`).
 	 *
 	 * @remarks
-	 * Set by the `server-entry` profile only: the server entry and the emitted
-	 * config are what gets deployed, while module builds that the running
-	 * server makes on the deploy target stay silent.
+	 * Set by the production server graph only, which records the warning for the deploy step to log: module builds
+	 * that the running server makes on the deploy target stay silent.
 	 */
-	reportPackagesOutsideRoot?: boolean;
+	reportPackagesOutsideRoot?: (report: { output: string; warning: string }) => void;
 	/** Directory the output runs from when it is written to a staging `outdir` first. Defaults to `outdir`. */
 	runtimeOutdir?: string;
 	/** Keep generated outputs in the returned result instead of writing files to disk. */

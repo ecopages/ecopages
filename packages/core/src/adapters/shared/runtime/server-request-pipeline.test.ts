@@ -585,11 +585,13 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.deepEqual(await (await app.fetch('/docs/a/b')).json(), { slug: ['a', 'b'] });
 	});
 
-	test("answers an endpoint path that paths does not list with the app's 404, never a file a previous build wrote", async () => {
+	test("answers a path a Generated File does not list with the app's 404, never a file a previous build wrote", async () => {
 		const app = await createEndpointApp({
-			'notes/[name].txt.api.ts': `import { defineGet } from ${helpersPath};
-				export const paths = () => [{ params: { name: 'listed' } }];
-				export const GET = defineGet({ handler: ({ params, response }) => response.text('note ' + params.name) });`,
+			'notes/[name].txt.file.ts': `import { eco } from ${helpersPath};
+				export default eco.file({
+					paths: async () => [{ params: { name: 'listed' } }],
+					content: ({ params }) => 'note ' + params.name,
+				});`,
 		});
 		const stale = path.join(app.appConfig.absolutePaths.distDir, 'notes', 'old.txt');
 		fs.mkdirSync(path.dirname(stale), { recursive: true });
@@ -602,11 +604,13 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.equal(await (await app.fetch('/notes/listed.txt')).text(), 'note listed');
 	});
 
-	test('answers a catch-all endpoint path that paths lists as one string, as the build expands it', async () => {
+	test('answers a catch-all Generated File path that paths lists as one string, as the build expands it', async () => {
 		const app = await createEndpointApp({
-			'docs/[...slug].txt.api.ts': `import { defineGet } from ${helpersPath};
-				export const paths = () => [{ params: { slug: 'guides/intro' } }];
-				export const GET = defineGet({ handler: ({ params, response }) => response.text([params.slug].flat().join('/')) });`,
+			'docs/[...slug].txt.file.ts': `import { eco } from ${helpersPath};
+				export default eco.file({
+					paths: async () => [{ params: { slug: 'guides/intro' } }],
+					content: ({ params }) => [params.slug].flat().join('/'),
+				});`,
 		});
 
 		const response = await app.fetch('/docs/guides/intro.txt');
@@ -615,28 +619,33 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.equal(await response.text(), 'guides/intro');
 	});
 
-	test('answers GET and HEAD on a listed path with the exported file, its headers derived from the file as start serves it', async () => {
+	test('answers GET and HEAD on a listed path with the file, its headers derived from the file as start serves it', async () => {
 		const app = await createEndpointApp({
-			'notes/[name].txt.api.ts': `import { defineGet } from ${helpersPath};
-				export const paths = () => [{ params: { name: 'listed' } }];
-				export const GET = defineGet({
-					handler: ({ params }) => new Response('note ' + params.name, { headers: { 'X-Example': 'test', 'Content-Type': 'application/json' } }),
+			'notes/[name].txt.file.ts': `import { eco } from ${helpersPath};
+				export default eco.file({
+					paths: async () => [{ params: { name: 'listed' } }],
+					content: ({ params }) => 'note ' + params.name,
 				});`,
 		});
 
 		const get = await app.fetch('/notes/listed.txt');
 		const head = await app.fetch('/notes/listed.txt', { method: 'HEAD' });
+		const post = await app.fetch('/notes/listed.txt', {
+			method: 'POST',
+			headers: { 'Sec-Fetch-Site': 'same-origin' },
+		});
 
 		assert.equal(get.status, 200);
 		assert.equal(await get.text(), 'note listed');
 		assert.equal(head.status, 200);
 		assert.equal(await head.text(), '');
 		for (const response of [get, head]) {
-			assert.equal(response.headers.get('X-Example'), null);
 			assert.match(response.headers.get('Content-Type') ?? '', /text\/plain/u);
 		}
 		assert.ok(get.headers.get('ETag'));
 		assert.equal(head.headers.get('ETag'), get.headers.get('ETag'));
+		assert.equal(post.status, 405);
+		assert.equal(post.headers.get('Allow'), 'GET, HEAD');
 	});
 
 	describe('an HTML response whose vendor script an install retired', () => {
@@ -702,12 +711,14 @@ describe('ServerRequestPipeline endpoint files', () => {
 		});
 	});
 
-	test('answers a listed .html path with the exported bytes and their ETag, and its conditional GET with 304', async () => {
+	test('answers a listed .html path with the written bytes and their ETag, and its conditional GET with 304', async () => {
 		const page = '<html><head><title>Intro</title></head><body>intro</body></html>';
 		const app = await createEndpointApp({
-			'notes/[name].html.api.ts': `import { defineGet } from ${helpersPath};
-				export const paths = () => [{ params: { name: 'intro' } }];
-				export const GET = defineGet({ handler: () => new Response(${JSON.stringify(page)}, { headers: { 'Content-Type': 'text/html' } }) });`,
+			'notes/[name].html.file.ts': `import { eco } from ${helpersPath};
+				export default eco.file({
+					paths: async () => [{ params: { name: 'intro' } }],
+					content: () => ${JSON.stringify(page)},
+				});`,
 		});
 		app.appConfig.appRuntime!.build!.hmr = {
 			isEnabled: () => true,
@@ -779,31 +790,33 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.equal((await app.fetch('/docs/site.css')).status, 404);
 	});
 
-	test('fails an endpoint that exports paths without a literal file extension in its route, naming its file', async () => {
+	test('fails an endpoint that still exports paths with the migration error, naming its file', async () => {
 		const error = vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
 		onTestFinished(() => error.mockRestore());
 		const app = await createEndpointApp({
-			'notes/[name].api.ts': `import { defineGet } from ${helpersPath};
+			'notes/[name].txt.api.ts': `import { defineGet } from ${helpersPath};
 				export const paths = () => [{ params: { name: 'intro' } }];
 				export const GET = defineGet({ handler: ({ response }) => response.text('intro') });`,
 		});
 
-		const response = await app.fetch('/notes/intro');
+		const response = await app.fetch('/notes/intro.txt');
 
 		assert.equal(response.status, 500);
 		assert.match(
 			error.mock.calls.flat().map(String).join(' '),
-			/notes\/\[name\]\.api\.ts: an endpoint that exports paths needs a literal file extension/u,
+			/notes\/\[name\]\.txt\.api\.ts: endpoints no longer export paths\. Move the GET response to a Generated File/u,
 		);
 	});
 
 	test('reads paths on every request in development, so a change to the listed data shows without a restart', async () => {
 		const app = await createEndpointApp({
-			'notes/[name].txt.api.ts': `import fs from 'node:fs';
-				import { defineGet } from ${helpersPath};
+			'notes/[name].txt.file.ts': `import fs from 'node:fs';
+				import { eco } from ${helpersPath};
 				const listFile = new URL('./notes.json', import.meta.url);
-				export const paths = () => JSON.parse(fs.readFileSync(listFile, 'utf8')).map((name) => ({ params: { name } }));
-				export const GET = defineGet({ handler: ({ params, response }) => response.text('note ' + params.name) });`,
+				export default eco.file({
+					paths: async () => JSON.parse(fs.readFileSync(listFile, 'utf8')).map((name) => ({ params: { name } })),
+					content: ({ params }) => 'note ' + params.name,
+				});`,
 		});
 		const listFile = path.join(app.rootDir, 'src', 'pages', 'notes', 'notes.json');
 		fs.writeFileSync(listFile, JSON.stringify(['intro']));
@@ -817,35 +830,46 @@ describe('ServerRequestPipeline endpoint files', () => {
 	});
 
 	test('rejects a list that names one file twice, as the build rejects it', async () => {
+		vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
 		const app = await createEndpointApp({
-			'notes/[name].txt.api.ts': `import { defineGet } from ${helpersPath};
-				export const paths = () => [{ params: { name: 'intro' } }, { params: { name: '%69ntro' } }];
-				export const GET = defineGet({ handler: ({ response }) => response.text('intro') });`,
+			'notes/[name].txt.file.ts': `import { eco } from ${helpersPath};
+				export default eco.file({
+					paths: async () => [{ params: { name: 'intro' } }, { params: { name: '%69ntro' } }],
+					content: () => 'intro',
+				});`,
 		});
 
 		assert.equal((await app.fetch('/notes/intro.txt')).status, 500);
 	});
 
-	test('renders a listed path at the app origin the build renders it at, whatever origin the request came to', async () => {
+	test('expands paths at the app origin the build uses, whatever origin the request came to', async () => {
 		const app = await createEndpointApp({
-			'notes/[name].txt.api.ts': `import { defineGet } from ${helpersPath};
-				export const paths = () => [{ params: { name: 'origin' } }];
-				export const GET = defineGet({ handler: ({ request, response }) => response.text(new URL(request.url).origin) });`,
+			'notes/[name].txt.file.ts': `import { eco } from ${helpersPath};
+				export default eco.file({
+					paths: async ({ runtimeOrigin }) => [{ params: { name: new URL(runtimeOrigin).hostname } }],
+					content: ({ params }) => params.name,
+				});`,
 		});
 		app.appConfig.appRuntime!.origin = 'http://localhost:4100';
 
-		const response = await app.pipeline.handleSharedRequest(new Request('http://127.0.0.1:4100/notes/origin.txt'), {
-			apiRoutes: compileApiRoutes([]),
-		});
+		const response = await app.pipeline.handleSharedRequest(
+			new Request('http://127.0.0.1:4100/notes/localhost.txt'),
+			{
+				apiRoutes: compileApiRoutes([]),
+			},
+		);
 
-		assert.equal(await response.text(), 'http://localhost:4100');
+		assert.equal(await response.text(), 'localhost');
 	});
 
 	test('rejects a listed path whose decoded segment holds a slash, as the build rejects it', async () => {
+		vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
 		const app = await createEndpointApp({
-			'notes/[...name].txt.api.ts': `import { defineGet } from ${helpersPath};
-				export const paths = () => [{ params: { name: 'guides%2Fintro' } }];
-				export const GET = defineGet({ handler: ({ response }) => response.text('guide') });`,
+			'notes/[...name].txt.file.ts': `import { eco } from ${helpersPath};
+				export default eco.file({
+					paths: async () => [{ params: { name: 'guides%2Fintro' } }],
+					content: () => 'guide',
+				});`,
 		});
 
 		const response = await app.fetch('/notes/guides/intro.txt');
@@ -855,9 +879,11 @@ describe('ServerRequestPipeline endpoint files', () => {
 
 	test('answers 404 for a listed catch-all path spelled with an encoded slash, whose Params the build never wrote', async () => {
 		const app = await createEndpointApp({
-			'docs/[...slug].txt.api.ts': `import { defineGet } from ${helpersPath};
-				export const paths = () => [{ params: { slug: 'guides/intro' } }];
-				export const GET = defineGet({ handler: ({ params, response }) => response.text(JSON.stringify(params.slug)) });`,
+			'docs/[...slug].txt.file.ts': `import { eco } from ${helpersPath};
+				export default eco.file({
+					paths: async () => [{ params: { slug: 'guides/intro' } }],
+					content: ({ params }) => JSON.stringify(params.slug),
+				});`,
 		});
 
 		assert.equal((await app.fetch('/docs/guides%2Fintro.txt')).status, 404);

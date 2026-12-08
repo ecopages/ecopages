@@ -18,6 +18,13 @@ describe('findIntegrationForFile', () => {
 		expect(findIntegrationForFile(integrations, '/app/src/pages/v1.2.html')).toBe(html);
 	});
 
+	it('gives a Generated File module no owner, even when an Integration registers its script extension', () => {
+		const ts = { name: 'ts', extensions: ['.ts'] };
+
+		expect(findIntegrationForFile([ts], '/app/src/pages/llms.txt.file.ts')).toBeUndefined();
+		expect(findIntegrationForFile([ts], '/app/src/pages/users.api.ts')).toBe(ts);
+	});
+
 	it('returns undefined when no Integration owns the extension', () => {
 		expect(findIntegrationForFile(integrations, '/app/src/pages/about.md')).toBeUndefined();
 	});

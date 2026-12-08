@@ -31,7 +31,7 @@ In `ecopages dev` every browser module has exactly one URL. The dev transform se
 
 The rule exists because browsers key ES modules by URL: two URLs for one file are two module instances.
 
-The server side keeps the same rule per process: the dev child runs `app.ts`'s graph, built before `app.ts` runs, and imports every Page, Layout and Endpoint from that one graph, so `app.ts` and the routes share one instance of each server module. [Module loading](/dev/module-loading#development-the-dev-server-graph) covers the dev server graph, and [CLI](/dev/cli) its launch.
+The server side keeps the same rule per process: the dev child runs `app.ts`'s graph, built before `app.ts` runs, and imports every Page, Layout, Endpoint and Generated File from that one graph, so `app.ts` and the routes share one instance of each server module. [Module loading](/dev/module-loading#development-the-dev-server-graph) covers the dev server graph, and [CLI](/dev/cli) its launch.
 
 ## The transform server
 

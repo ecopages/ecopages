@@ -271,27 +271,24 @@ const DEPLOY_LAYOUT_DOCS_URL = 'https://ecopages.app/docs/reference/deployment';
 const MAX_WARNED_PACKAGE_NAMES = 5;
 
 /**
- * Logs one line for a deployed server output file whose imports resolve
- * outside the app folder.
+ * The warning for a deployed server output file whose imports resolve outside the app folder, or `undefined` when
+ * none does.
  *
  * @remarks
  * Such a package (in a workspace root `node_modules`, a global package store,
  * behind a symlinked root) is not copied with the app folder, so a moved
  * server build cannot load it. Only builds with
  * {@link BuildOptions.reportPackagesOutsideRoot} report it: the server graph
- * that `ecopages build` writes, in one line for the whole graph. Module builds that the running server makes on the deploy
- * target stay silent. The line names the first
+ * that `ecopages build` writes, in one line for the whole graph. The line names the first
  * {@link MAX_WARNED_PACKAGE_NAMES} packages and counts the rest.
  */
-function warnPackagesOutsideAppRoot(outputLabel: string, packageNames: Iterable<string>): void {
+function describePackagesOutsideAppRoot(outputLabel: string, packageNames: Iterable<string>): string | undefined {
 	const sorted = [...packageNames].sort();
-	if (sorted.length === 0) return;
+	if (sorted.length === 0) return undefined;
 	const hidden = sorted.length - MAX_WARNED_PACKAGE_NAMES;
 	const names = sorted.slice(0, MAX_WARNED_PACKAGE_NAMES).join(', ');
 	const count = sorted.length === 1 ? '1 package' : `${sorted.length} packages`;
-	appLogger.warn(
-		`${outputLabel} imports ${count} from outside the app folder (${hidden > 0 ? `${names} and ${hidden} more` : names}); copy them with the app or build from a standalone install: ${DEPLOY_LAYOUT_DOCS_URL}`,
-	);
+	return `${outputLabel} imports ${count} from outside the app folder (${hidden > 0 ? `${names} and ${hidden} more` : names}); copy them with the app or build from a standalone install: ${DEPLOY_LAYOUT_DOCS_URL}`;
 }
 
 function isUndeclaredPackageImport(id: string, contextRoot: string): boolean {
@@ -358,7 +355,7 @@ export function toInstalledPackageExternalId(resolvedPath: string, outdir: strin
  * The path is computed here rather than with `external: 'relative'`, because
  * Rolldown 1.2 computes that path from `cwd` instead of the output directory.
  * It is relative to `outdir`, so `generateBundle` rejects a chunk written in a
- * subdirectory that imports one of these paths. With `reportDir` (the
+ * subdirectory that imports one of these paths. With `report` (`dir`, the
  * directory the output runs from) it also reports the packages that resolve
  * outside the app folder, naming the entry files by their path in that
  * directory.
@@ -373,9 +370,10 @@ export function toInstalledPackageExternalId(resolvedPath: string, outdir: strin
 export function createInstalledPackageExternalPlugin(
 	contextRoot: string,
 	outdir: string,
-	reportDir?: string,
+	report?: { dir: string; onReport: NonNullable<BuildOptions['reportPackagesOutsideRoot']> },
 	onPackageImport?: (packageImport: ServerGraphPackageImport) => void,
 ): RolldownPlugin {
+	const reportDir = report?.dir;
 	const coreNames = getCorePackageNames();
 	const externalIds = new Set<string>();
 	const outsideRootPackages = new Set<string>();
@@ -431,7 +429,8 @@ export function createInstalledPackageExternalPlugin(
 					entryFileNames.length === 1
 						? path.relative(contextRoot, path.join(reportDir, entryFileNames[0]!))
 						: `The server graph in ${path.relative(contextRoot, reportDir) || '.'}/`;
-				warnPackagesOutsideAppRoot(outputLabel, outsideRootPackages);
+				const warning = describePackagesOutsideAppRoot(outputLabel, outsideRootPackages);
+				if (warning) report?.onReport({ output: outputLabel, warning });
 			}
 		},
 	};
@@ -721,7 +720,9 @@ function createPackageImportPlugins(options: BuildOptions, contextRoot: string, 
 					createInstalledPackageExternalPlugin(
 						contextRoot,
 						outdir,
-						options.reportPackagesOutsideRoot === true ? (options.runtimeOutdir ?? outdir) : undefined,
+						options.reportPackagesOutsideRoot
+							? { dir: options.runtimeOutdir ?? outdir, onReport: options.reportPackagesOutsideRoot }
+							: undefined,
 						onPackageImport,
 					),
 				]

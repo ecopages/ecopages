@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.11.2
+
+### Patch Changes
+
+- [#1418](https://github.com/ecopages/ecopages/pull/1418) [`7259574`](https://github.com/ecopages/ecopages/commit/72595744afe1cb5e4b0192278444d52185cdbddd) Thanks [@andeeplus](https://github.com/andeeplus)! - Restart the development server only for a linked workspace package file the app read, or for the package's `package.json`. Other files of the package, such as tests, stories or screenshots written by a test run, no longer restart it.
+- Updated dependencies []:
+    - @ecopages/dev-toolbar@0.11.2
+    - @ecopages/file-system@0.11.2
+
 ## 0.11.1
 
 ### Patch Changes

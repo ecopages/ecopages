@@ -187,3 +187,47 @@ describe('a CSS Module a component imports', () => {
 		expect(broadcasts.some((event) => event.type === 'reload')).toBe(false);
 	});
 });
+
+describe('a stylesheet of a linked package the app read, when one of its partials changes', () => {
+	test('restarts the dev server', async () => {
+		vi.stubEnv('NODE_ENV', 'development');
+		const root = fs.realpathSync(createTempRoot('ecopages-watcher-linked-stylesheet'));
+		const rootDir = `${root}/app`;
+		const packageDir = `${root}/ui`;
+		fs.mkdirSync(`${rootDir}/node_modules`, { recursive: true });
+		fs.writeFileSync(`${rootDir}/package.json`, JSON.stringify({ dependencies: { ui: 'workspace:*' } }));
+		fs.mkdirSync(packageDir, { recursive: true });
+		fs.writeFileSync(`${packageDir}/package.json`, JSON.stringify({ name: 'ui', module: 'card.css' }));
+		fs.symlinkSync(packageDir, `${rootDir}/node_modules/ui`, 'dir');
+		const tokens = writeSourceFile(packageDir, 'tokens.css', ':root { --accent: red; }\n');
+		writeSourceFile(packageDir, 'card.css', "@import './tokens.css';\n.card { color: var(--accent); }\n");
+		const script = writeSourceFile(
+			rootDir,
+			'src/components/card.script.ts',
+			"import styles from '../../../ui/card.css';\nexport default styles;\n",
+		);
+		const config = await finalizeEcoPagesConfig({
+			rootDir,
+			integrations: [],
+			processors: [new InliningProcessor()],
+		});
+		await attachDevServerGraph(config);
+		const { manager } = startHmrManager(config, 1);
+		const onRestartRequest = vi.fn(async (_filePath: string) => {});
+		const { emit } = await subscribeWithFakeFileSystemWatch({
+			config,
+			refreshRouterRoutesCallback: vi.fn(async () => {}),
+			hmrManager: manager,
+			bridge: createMockBridge(),
+			changeDebounceMs: 0,
+			onRestartRequest,
+		});
+		await manager.registerScriptEntrypoint(script);
+		expect(await renderServerModule(config, script)).toContain('--accent: red');
+
+		fs.writeFileSync(tokens, ':root { --accent: blue; }\n');
+		await emit('change', tokens);
+
+		await vi.waitFor(() => expect(onRestartRequest).toHaveBeenCalledWith(tokens));
+	});
+});

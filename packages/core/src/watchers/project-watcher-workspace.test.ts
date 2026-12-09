@@ -99,7 +99,9 @@ test.each(['package', 'dependency', 'add', 'unlink'])(
 		});
 		watchers.push(watcher);
 		const changedPath = edited === 'package' ? button : edited === 'dependency' ? dependencySource : extra;
-		requireBuildRuntime(config).buildInputIndex.recordWatchPath(changedPath);
+		const index = requireBuildRuntime(config).buildInputIndex;
+		index.recordWatchPath(extra);
+		expect(index.hasWatchPath(changedPath)).toBe(true);
 		await watcher.createWatcherSubscription();
 		expect(resolveWorkspacePackageWatchRoots(config.rootDir)).toContain(packageDir);
 		if (edited === 'unlink') rmSync(changedPath);
@@ -161,6 +163,7 @@ test('ignores installed and hidden linked-package files while app source retains
 	requireBuildRuntime(config).buildInputIndex.recordWatchPath(path.join(linked, 'src', 'index.ts'));
 	await watcher.createWatcherSubscription();
 	const drained = path.join(linked, 'src', 'drained.ts');
+	requireBuildRuntime(config).buildInputIndex.recordWatchPath(drained);
 	writeFileSync(drained, 'export const value = 1;');
 	await eventually(() => expect(restart).toHaveBeenCalledWith(drained));
 	restart.mockClear();
@@ -177,6 +180,45 @@ test('ignores installed and hidden linked-package files while app source retains
 	for (const file of ignoredPaths)
 		expect(hmrManager.handleFileChanges).not.toHaveBeenCalledWith([file], expect.anything());
 }, 30_000);
+
+test('restarts for a linked package file the app read or its manifest, and for no other file of it', async () => {
+	const root = path.fromNative(realpathSync(mkdtempSync(path.join(os.tmpdir(), 'eco-workspace-watch-unread-'))));
+	roots.push(root);
+	const rootDir = path.join(root, 'app');
+	const packageDir = path.join(root, 'ui');
+	const packageSource = path.join(packageDir, 'src/index.ts');
+	const manifest = path.join(packageDir, 'package.json');
+	mkdirSync(path.join(rootDir, 'node_modules'), { recursive: true });
+	mkdirSync(path.dirname(packageSource), { recursive: true });
+	writeFileSync(path.join(rootDir, 'package.json'), JSON.stringify({ dependencies: { ui: 'workspace:*' } }));
+	writeFileSync(packageSource, 'export const value = 1;');
+	writeFileSync(manifest, JSON.stringify({ name: 'ui', module: 'src/index.ts' }));
+	symlinkSync(packageDir, path.join(rootDir, 'node_modules/ui'), 'dir');
+	const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+	const fake = installFakeFileSystemWatch();
+	const restart = vi.fn(async (_filePath: string) => {});
+	const watcher = new ProjectWatcher({
+		config,
+		hmrManager: createMockHmrManager(),
+		bridge: createMockBridge(),
+		refreshRouterRoutesCallback: async () => {},
+		onRestartRequest: restart,
+		changeDebounceMs: 0,
+	});
+	watchers.push(watcher);
+	requireBuildRuntime(config).buildInputIndex.recordWatchPath(packageSource);
+	await watcher.createWatcherSubscription();
+
+	await fake.emit('add', path.join(packageDir, 'src/__screenshots__/button.test.tsx/button-1.png'));
+	await fake.emit('change', path.join(packageDir, 'src/button.test.ts'));
+	await fake.emit('unlink', path.join(packageDir, 'README.md'));
+	expect(restart).not.toHaveBeenCalled();
+	await fake.emit('change', manifest);
+	await vi.waitFor(() => expect(restart).toHaveBeenCalledWith(manifest));
+	restart.mockClear();
+	await fake.emit('change', packageSource);
+	await vi.waitFor(() => expect(restart).toHaveBeenCalledWith(packageSource));
+});
 
 test('activates a linked package root when a build input is recorded after startup', async () => {
 	const root = path.fromNative(realpathSync(mkdtempSync(path.join(os.tmpdir(), 'eco-workspace-watch-late-'))));

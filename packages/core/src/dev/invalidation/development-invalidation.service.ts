@@ -362,14 +362,26 @@ export class DevelopmentInvalidationService {
 		});
 	}
 
+	/**
+	 * Whether `filePath` is a file of a linked workspace package that the running app read, or the package's manifest.
+	 *
+	 * @remarks
+	 * Only such a file restarts the dev server: its server imports and browser vendor bundle are built from it. Any
+	 * other file in the package, such as a test, a story or a screenshot a test run writes, is classified like a file
+	 * of the app, so it restarts nothing. A file the app starts to import is recorded when the importer is rebuilt.
+	 */
+	private isLinkedPackageInput(filePath: string, context: DevelopmentInvalidationPlanningContext): boolean {
+		const root = context.workspacePackageRoots?.find((candidate) => isPathInside(filePath, candidate));
+		if (!root) return false;
+		if (path.resolve(filePath) === path.join(root, 'package.json')) return true;
+		return requireBuildRuntime(this.appConfig).buildInputIndex.hasWatchPath(filePath);
+	}
+
 	private classifyFileChange(
 		filePath: string,
 		context: DevelopmentInvalidationPlanningContext,
 	): DevelopmentInvalidationCategory {
-		if (
-			context.workspacePackageRoots?.some((root) => isPathInside(filePath, root)) ||
-			this.isRuntimeRestartFile(filePath)
-		) {
+		if (this.isLinkedPackageInput(filePath, context) || this.isRuntimeRestartFile(filePath)) {
 			return 'runtime-restart';
 		}
 

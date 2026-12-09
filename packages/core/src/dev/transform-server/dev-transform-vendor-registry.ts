@@ -937,6 +937,7 @@ export class DevTransformVendorRegistry {
 				if (duplicates.size === 0) {
 					const build = finish(result);
 					if (generation === this.generation) this.packageRoots = roots;
+					this.recordBundledInputs(result);
 					return build;
 				}
 				for (const [entryPath, error] of duplicates) failed.set(entryPath, error);
@@ -947,6 +948,25 @@ export class DevTransformVendorRegistry {
 			return failGraph(createPrebundleError(describeEntries(toBuild), result));
 		} catch (error) {
 			return failGraph(error instanceof Error ? error : new Error(String(error)));
+		}
+	}
+
+	/**
+	 * Records each source module of a successful build as a read of the app.
+	 *
+	 * @remarks
+	 * An edit to a file of a linked workspace package restarts the dev server only when the app read that file, and a
+	 * module that only the browser imports is read by no other build. Installed modules are skipped: they are not
+	 * watched.
+	 */
+	private recordBundledInputs({ dependencyGraph }: Extract<BuildResult, { success: true }>): void {
+		const buildInputIndex = this.appConfig.appRuntime?.build?.buildInputIndex;
+		if (!buildInputIndex) return;
+		for (const moduleIds of Object.values(dependencyGraph.entrypoints)) {
+			for (const moduleId of moduleIds) {
+				const file = fileFromRolldownModuleId(moduleId);
+				if (file && !file.split('/').includes('node_modules')) buildInputIndex.recordWatchPath(file);
+			}
 		}
 	}
 

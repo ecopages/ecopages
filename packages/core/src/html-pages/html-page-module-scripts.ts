@@ -7,6 +7,7 @@ import { fileSystem } from '@ecopages/file-system';
 import { parseModuleSource } from '../cache/module-parse-cache.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { RESOLVED_ASSETS_DIR } from '../constants.ts';
+import { distPublicUrl } from '../assets/dist-public-url.ts';
 import { getStylesheetKinds, type StylesheetKinds } from '../plugins/stylesheet-kinds.ts';
 import { isCssImport, isDeliveredStylesheetImport } from '../plugins/component-import-discovery.ts';
 import { stripsSideEffectStylesheetImports } from '../plugins/eco-component-meta-plugin.ts';
@@ -35,8 +36,8 @@ export type HtmlPageModuleScriptBuildInputs = {
 };
 
 /**
- * Returns the URL of every `<script type="module">` of every HTML Page and the Html shell, by the source key of the
- * script file.
+ * Returns the Site Path of the output of every `<script type="module">` of every HTML Page and the Html shell, by
+ * the source key of the script file. The renderer adds the Base Path as it emits one.
  *
  * @remarks
  * All of them are built in one multi-entry build with code splitting, as Vite and Astro build the
@@ -376,7 +377,7 @@ async function buildModuleScripts(
 	const urls = new Map<string, string>();
 	for (const script of scripts) {
 		const output = getBuildEntryOutput(result, script, appConfig.rootDir);
-		if (output) urls.set(sourceKeys.key(script), `/${path.relative(distDir, output)}`);
+		if (output) urls.set(sourceKeys.key(script), distPublicUrl('', distDir, output));
 	}
 	return urls;
 }

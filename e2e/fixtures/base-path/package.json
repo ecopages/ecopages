@@ -1,0 +1,11 @@
+{
+	"name": "@ecopages/e2e-base-path-app",
+	"private": true,
+	"type": "module",
+	"devDependencies": {
+		"@ecopages/browser-router": "workspace:*",
+		"@ecopages/core": "workspace:*",
+		"@ecopages/kitajs": "workspace:*",
+		"@kitajs/html": "^4.2.13"
+	}
+}

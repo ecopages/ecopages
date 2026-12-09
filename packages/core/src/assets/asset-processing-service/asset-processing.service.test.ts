@@ -14,6 +14,7 @@ import type { BuildRuntime } from '../../config/assembly/build-runtime.ts';
 function createTestConfig(overrides: Record<string, unknown> = {}): EcoPagesAppConfig {
 	return {
 		rootDir: '/test',
+		basePath: '',
 		absolutePaths: {
 			distDir: '/test/dist/client',
 		},
@@ -340,6 +341,47 @@ test('AssetProcessingService - caching returns cached asset without reprocessing
 	expect(results2.length).toBe(1);
 	expect(results1[0].srcUrl).toBe('/assets/cached.js');
 	expect(results2[0].srcUrl).toBe('/assets/cached.js');
+});
+
+test('AssetProcessingService - prefixes an emitted file with the Base Path once, also from the cache', async () => {
+	fileSystem.exists = vi.fn(() => true);
+	const service = new AssetProcessingService(createTestConfig({ basePath: '/sub' }));
+	service.registerProcessor('script', 'file', {
+		process: vi.fn(async () => ({
+			filepath: '/test/dist/client/assets/cached.js',
+			kind: 'script' as const,
+			inline: false,
+		})),
+	});
+	const dependency: AssetDefinition = { kind: 'script' as const, source: 'file', filepath: 'path/to/cached.js' };
+
+	const [first] = await service.processDependencies([dependency], undefined);
+	const [second] = await service.processDependencies([dependency], undefined);
+
+	expect(first!.srcUrl).toBe('/sub/assets/cached.js');
+	expect(second!.srcUrl).toBe('/sub/assets/cached.js');
+});
+
+test('AssetProcessingService - keeps a public srcUrl under the Base Path when rootDir starts with the same path', async () => {
+	fileSystem.exists = vi.fn(() => true);
+	const service = new AssetProcessingService(
+		createTestConfig({ rootDir: '/sub', basePath: '/sub', absolutePaths: { distDir: '/sub/dist/client' } }),
+	);
+	service.registerProcessor('script', 'file', {
+		process: vi.fn(async () => ({
+			srcUrl: '/sub/dist/client/assets/app.js',
+			filepath: '/sub/dist/client/assets/app.js',
+			kind: 'script' as const,
+			inline: false,
+		})),
+	});
+
+	const [result] = await service.processDependencies(
+		[{ kind: 'script' as const, source: 'file', filepath: 'path/to/app.js' }],
+		undefined,
+	);
+
+	expect(result!.srcUrl).toBe('/sub/assets/app.js');
 });
 
 test('AssetProcessingService - owns the cache for node module assets', async () => {

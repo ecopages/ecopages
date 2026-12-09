@@ -7,7 +7,8 @@ import type { EndpointRequestContext, EndpointRouteHandler } from '../http/endpo
 import type { GeneratedFileRouteHandler } from '../http/generated-file-route-handler.ts';
 import { appLogger } from '../../../global/app-logger.ts';
 import { HttpError } from '../../../errors/http-error.ts';
-import { parseSegmentPath, type ParsedSegmentPath } from '../../../router/server/segment-path-matcher.ts';
+import { createRequestPath, type RequestPath } from '../../../router/server/request-path.ts';
+import { joinBasePath } from '../../../utils/base-path.ts';
 import { prefersMarkdown, withVaryAccept } from '../http/markdown-negotiation.ts';
 
 /**
@@ -69,20 +70,20 @@ export class ServerRouteHandler {
 	 * 2. Match Filesystem Routes. Static asset requests only match patterns with a literal extension.
 	 * 3. Fall back to static file serving from disk
 	 *
-	 * @param request - The incoming HTTP request
+	 * @param request - The incoming HTTP request, with the public URL its handlers see
 	 * @param requestContext - The `app.onError` handler and server an endpoint's errors resolve with
+	 * @param requestPath - The request's Site Path, which every matcher matches
 	 * @returns HTTP response for the matched route
 	 */
 	async handleResponse(
 		request: Request,
 		requestContext: EndpointRequestContext,
-		parsedPathSegments?: ParsedSegmentPath,
+		requestPath: RequestPath,
 	): Promise<Response> {
-		const pathname = new URL(request.url).pathname;
+		const { pathname } = requestPath;
 
 		try {
-			const pathSegments = parsedPathSegments ?? parseSegmentPath(pathname);
-			const explicitMatch = this.explicitStaticRouteMatcher?.match(request.url, pathSegments);
+			const explicitMatch = this.explicitStaticRouteMatcher?.match(requestPath.segments);
 
 			if (explicitMatch) {
 				try {
@@ -98,20 +99,20 @@ export class ServerRouteHandler {
 				}
 			}
 
-			const fsMatch = this.router.matchRequest(request.url, pathSegments);
+			const fsMatch = this.router.matchPath(requestPath, new URL(request.url).searchParams);
 
 			if (fsMatch && fsMatch.templateRoute.role === 'endpoint') {
 				return await this.endpointRouteHandler.handleMatch(fsMatch, request, requestContext);
 			}
 			if (fsMatch && fsMatch.templateRoute.role === 'file') {
 				return await this.answerGeneratedFile(fsMatch, () =>
-					this.generatedFileRouteHandler.handleMatch(fsMatch, request),
+					this.generatedFileRouteHandler.handleMatch(fsMatch, request, requestPath),
 				);
 			}
 
 			const refusal = this.refuseCrossSite(request);
 			if (refusal) return refusal;
-			if (!fsMatch) return await this.handleNoMatch(request);
+			if (!fsMatch) return await this.handleNoMatch(request, requestPath);
 			return await this.handleFilesystemMatch(fsMatch, request, requestContext);
 		} catch (error) {
 			if (error instanceof HttpError) {
@@ -138,7 +139,7 @@ export class ServerRouteHandler {
 		if (!twin) return await this.fileSystemResponseMatcher.handleMatch(match, request);
 		try {
 			const twinResponse = prefersMarkdown(request.headers.get('Accept'))
-				? await this.answerTwin(twin.match, new Request(twin.url, request), requestContext)
+				? await this.answerTwin(twin.match, new Request(twin.url, request), twin.path, requestContext)
 				: undefined;
 			return withVaryAccept(twinResponse ?? (await this.fileSystemResponseMatcher.handleMatch(match, request)));
 		} catch (error) {
@@ -151,6 +152,7 @@ export class ServerRouteHandler {
 	private async answerTwin(
 		match: RouteMatch,
 		request: Request,
+		requestPath: RequestPath,
 		requestContext: EndpointRequestContext,
 	): Promise<Response | undefined> {
 		switch (match.templateRoute.role) {
@@ -158,7 +160,7 @@ export class ServerRouteHandler {
 				return await this.endpointRouteHandler.handleMatch(match, request, requestContext);
 			case 'file':
 				return await this.answerGeneratedFile(match, () =>
-					this.generatedFileRouteHandler.answerFile(match, request),
+					this.generatedFileRouteHandler.answerFile(match, request, requestPath),
 				);
 			default:
 				return await this.fileSystemResponseMatcher.handleMatch(match, request);
@@ -184,12 +186,18 @@ export class ServerRouteHandler {
 		}
 	}
 
+	/**
+	 * @remarks
+	 * The twin's Site Path is the matched pathname plus `.md`, and its public URL puts the Base Path before it, so
+	 * the twin's handler sees a URL under the prefix, as the Page's does.
+	 */
 	private matchMarkdownTwin(pathname: string, request: Request) {
 		if ((request.method !== 'GET' && request.method !== 'HEAD') || pathname.endsWith('.md')) return null;
+		const path = createRequestPath(`${pathname}.md`);
 		const url = new URL(request.url);
-		url.pathname = `${pathname}.md`;
-		const match = this.router.matchRequest(url.href);
-		return match && { url, match };
+		url.pathname = joinBasePath(this.router.appConfig.basePath, path.pathname);
+		const match = this.router.matchPath(path, url.searchParams);
+		return match && { url, path, match };
 	}
 
 	private refuseCrossSite(request: Request): Response | undefined {
@@ -197,8 +205,8 @@ export class ServerRouteHandler {
 	}
 
 	/** Answers a path a route owns but does not answer with the app's not-found page, never a file from disk. */
-	async renderNotFound(request: Request): Promise<Response> {
-		const response = await this.fileSystemResponseMatcher.renderNotFound(new URL(request.url).pathname);
+	async renderNotFound(request: Request, requestPath: RequestPath): Promise<Response> {
+		const response = await this.fileSystemResponseMatcher.renderNotFound(requestPath.pathname);
 		return request.method.toUpperCase() === 'HEAD' ? new Response(null, response) : response;
 	}
 
@@ -210,11 +218,12 @@ export class ServerRouteHandler {
 	 * a custom 404 response is returned.
 	 *
 	 * @param request - The HTTP request to handle
+	 * @param requestPath - Its Site Path, which names the file under the output directory
 	 * @returns Response from file system or error response
 	 * @throws HttpError for standard HTTP errors
 	 */
-	async handleNoMatch(request: Request): Promise<Response> {
-		const pathname = new URL(request.url).pathname;
+	async handleNoMatch(request: Request, requestPath: RequestPath): Promise<Response> {
+		const { pathname } = requestPath;
 		try {
 			return await this.fileSystemResponseMatcher.handleNoMatch(pathname, request);
 		} catch (error) {

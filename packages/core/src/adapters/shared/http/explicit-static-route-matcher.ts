@@ -9,7 +9,6 @@ import { prepareExplicitStaticRender } from '../../../route-renderer/explicit-vi
 import {
 	compileSegmentPattern,
 	matchParsedSegmentPath,
-	parseSegmentPath,
 	type ParsedSegmentPath,
 	type SegmentPattern,
 } from '../../../router/server/segment-path-matcher.ts';
@@ -49,12 +48,10 @@ export class ExplicitStaticRouteMatcher {
 	}
 
 	/**
-	 * Match a request URL against explicit static routes.
+	 * Matches the decoded segments of a Site Path against explicit static routes.
 	 * Returns the matched route and extracted params, or null if no match.
 	 */
-	match(url: string, parsedPathSegments?: ParsedSegmentPath): ExplicitRouteMatch | null {
-		const pathSegments = parsedPathSegments ?? parseSegmentPath(new URL(url).pathname);
-
+	match(pathSegments: ParsedSegmentPath): ExplicitRouteMatch | null {
 		for (const { route, pattern } of this.staticRoutes) {
 			const params = matchParsedSegmentPath(pattern, pathSegments);
 			if (params !== null) {

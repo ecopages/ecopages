@@ -14,6 +14,7 @@ export function resolveSitemapLocations(input: {
 	eligiblePathnames: readonly string[];
 	sitemap: SitemapConfig;
 	baseUrl: string;
+	basePath: string;
 }): string[] {
 	const exclude = input.sitemap.exclude ?? [];
 	const locations: string[] = [];
@@ -25,7 +26,7 @@ export function resolveSitemapLocations(input: {
 			continue;
 		}
 
-		const location = buildSitemapLocation(input.baseUrl, normalized);
+		const location = buildSitemapLocation(input.baseUrl, input.basePath, normalized);
 		if (seen.has(location)) {
 			continue;
 		}
@@ -34,7 +35,7 @@ export function resolveSitemapLocations(input: {
 	}
 
 	for (const extraUrl of input.sitemap.extraUrls ?? []) {
-		const location = buildSitemapLocation(input.baseUrl, extraUrl);
+		const location = buildSitemapLocation(input.baseUrl, input.basePath, extraUrl);
 		if (seen.has(location)) {
 			continue;
 		}

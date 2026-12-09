@@ -44,10 +44,10 @@ The bootstrap records the server head (`recordServerHead`) when it loads, before
 
 ```mermaid
 flowchart TD
-  A[navigate] --> S{"Static asset href?"}
+  A[navigate] --> S{"Static asset href, or outside the basePath?"}
   S -->|yes| H1["hard-navigation: assign"]
   S -->|no| F["fetchNavigationPage, bypassCache"]
-  F -->|"fetch error or non-HTML or non-2xx"| H2["hard-navigation: location"]
+  F -->|"fetch error, non-HTML, non-2xx, or redirected outside the basePath"| H2["hard-navigation: location"]
   F -->|"another browser build"| H2
   F --> G["Load global scripts"]
   G -->|"a script fails to load"| H2

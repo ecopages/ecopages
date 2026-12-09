@@ -38,14 +38,14 @@ describe('assertResponseHeaderRules', () => {
 });
 
 describe('applyResponseHeaders', () => {
-	const request = new Request('http://localhost/assets/app.js');
+	const sitePathname = '/assets/app.js';
 
 	it('keeps framework headers and adds matching ones', async () => {
 		const response = new Response('body', {
 			status: 201,
 			headers: { 'Content-Type': 'text/javascript', ETag: '"x"' },
 		});
-		const result = applyResponseHeaders(response, request, [
+		const result = applyResponseHeaders(response, sitePathname, [
 			{ source: '/assets/*', headers: { 'Access-Control-Allow-Origin': '*' } },
 			{ source: '/other/*', headers: { 'X-Other': '1' } },
 		]);
@@ -60,7 +60,7 @@ describe('applyResponseHeaders', () => {
 
 	it('lets a configured header override a same-named one, and a later rule override an earlier one', () => {
 		const response = new Response(null, { headers: { 'Cache-Control': 'no-cache' } });
-		const result = applyResponseHeaders(response, request, [
+		const result = applyResponseHeaders(response, sitePathname, [
 			{ source: '/**', headers: { 'Cache-Control': 'public', 'X-A': '1' } },
 			{ source: '/assets/*', headers: { 'X-A': '2' } },
 		]);
@@ -69,14 +69,21 @@ describe('applyResponseHeaders', () => {
 		expect(result.headers.get('X-A')).toBe('2');
 	});
 
+	it('adds no header to a response for a request outside the Base Path, which has no Site Path', () => {
+		const response = new Response('x');
+		expect(applyResponseHeaders(response, undefined, [{ source: '/**', headers: { 'X-A': '1' } }])).toBe(response);
+	});
+
 	it('returns the same response when no rule matches', () => {
 		const response = new Response('x');
-		expect(applyResponseHeaders(response, request, [{ source: '/nope', headers: { 'X-A': '1' } }])).toBe(response);
-		expect(applyResponseHeaders(response, request, undefined)).toBe(response);
+		expect(applyResponseHeaders(response, sitePathname, [{ source: '/nope', headers: { 'X-A': '1' } }])).toBe(
+			response,
+		);
+		expect(applyResponseHeaders(response, sitePathname, undefined)).toBe(response);
 	});
 
 	it('works on a response with immutable headers', () => {
-		const result = applyResponseHeaders(Response.redirect('http://localhost/x', 302), request, [
+		const result = applyResponseHeaders(Response.redirect('http://localhost/x', 302), sitePathname, [
 			{ source: '/**', headers: { 'X-A': '1' } },
 		]);
 		expect(result.status).toBe(302);

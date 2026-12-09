@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { stubBasePath } from '../../core/src/utils/base-path.test-utils.ts';
 import { ECO_DOCUMENT_OWNER_ATTRIBUTE, getEcoNavigationRuntime } from '@ecopages/core/client';
 import { createRouter } from '../src/client/eco-router';
 import {
@@ -15,6 +16,19 @@ describe('EcoRouter', () => {
 	};
 
 	installEcoRouterTestHooks(fixtures);
+
+	describe('navigate() under a Base Path', () => {
+		it('loads a URL outside the Base Path as a full document, with no fetch', async () => {
+			stubBasePath('/sub');
+			const reloadDocument = vi.fn();
+			fixtures.router = createRouter({ reloadDocument });
+
+			await fixtures.router.navigate('/other-app/page');
+
+			expect(reloadDocument).toHaveBeenCalledWith(`${window.location.origin}/other-app/page`);
+			expect(fixtures.fetchSpy).not.toHaveBeenCalled();
+		});
+	});
 
 	describe('Lifecycle Events', () => {
 		it('should swap directly into a React-owned document when document ownership changes', async () => {

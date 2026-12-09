@@ -1,6 +1,7 @@
 import type { BuildEnvironment, BuildOptions, BuildTranspileOptions } from '../contracts/build-contracts.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { getNodeEnvironment } from '../../env.ts';
+import { BASE_PATH_ENV } from '../../utils/base-path.ts';
 
 export function resolveTranspileOptions(environment: BuildEnvironment): BuildTranspileOptions {
 	return {
@@ -11,16 +12,22 @@ export function resolveTranspileOptions(environment: BuildEnvironment): BuildTra
 }
 
 /**
- * Replaces `import.meta.env.NODE_ENV` and `process.env.NODE_ENV` with the current Node environment in browser code.
+ * Replaces `import.meta.env.NODE_ENV` and `process.env.NODE_ENV` with the current Node environment, and
+ * `process.env.__ECOPAGES_BASE_PATH__` with the app's `basePath`, in browser code.
  *
  * @remarks
  * CommonJS packages such as React pick their development or production build from `process.env.NODE_ENV`. Defining it
  * for every browser build gives the app-wide build, route builds and the development vendor graph the same choice;
- * Rolldown would otherwise choose by `minify`.
+ * Rolldown would otherwise choose by `minify`. The Base Path constant is what `getBasePath()` reads, so a component
+ * renders the same URL on the server and after hydration.
  */
-function createBrowserNodeEnvironmentDefines(): Record<string, string> {
+function createBrowserEnvironmentDefines(appConfig: EcoPagesAppConfig): Record<string, string> {
 	const nodeEnvironment = JSON.stringify(getNodeEnvironment() ?? 'development');
-	return { 'import.meta.env.NODE_ENV': nodeEnvironment, 'process.env.NODE_ENV': nodeEnvironment };
+	return {
+		'import.meta.env.NODE_ENV': nodeEnvironment,
+		'process.env.NODE_ENV': nodeEnvironment,
+		[`process.env.${BASE_PATH_ENV}`]: JSON.stringify(appConfig.basePath),
+	};
 }
 
 export function resolveBuildEnvironmentOptions(
@@ -32,7 +39,7 @@ export function resolveBuildEnvironmentOptions(
 		root: appConfig.rootDir,
 		...resolveTranspileOptions(environment),
 		minify: false,
-		...(environment === 'browser' ? { define: createBrowserNodeEnvironmentDefines() } : {}),
+		...(environment === 'browser' ? { define: createBrowserEnvironmentDefines(appConfig) } : {}),
 		...(environment === 'server' ? { externalPackages: true } : {}),
 	};
 }

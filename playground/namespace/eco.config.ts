@@ -7,7 +7,7 @@ import { suffixNesting } from '@ecopages/lightningcss-processor/plugins/suffix-n
 import { tailwindV4Preset } from '@ecopages/lightningcss-processor/presets/tailwind-v4';
 
 export default defineConfig({
-	baseUrl: process.env.ECOPAGES_BASE_URL ?? '/',
+	baseUrl: process.env.ECOPAGES_BASE_URL,
 	integrations: [kitajsPlugin(), litPlugin()],
 	processors: [
 		lightningCssProcessorPlugin({

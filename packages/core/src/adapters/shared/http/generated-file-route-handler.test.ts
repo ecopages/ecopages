@@ -5,6 +5,8 @@ import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import type { RouteMatch, RouteRegistry, TemplateRoute } from '../../../router/server/route-registry.ts';
 import { createGeneratedFile } from '../../../types/generated-file.ts';
 import { GeneratedFileRouteHandler } from './generated-file-route-handler.ts';
+import type { RequestPath } from '../../../router/server/request-path.ts';
+import { matchUrl, requestPathOf } from '../../../router/server/request-path.test-utils.ts';
 
 const roots: string[] = [];
 
@@ -39,7 +41,7 @@ function routerFor(route: TemplateRoute): RouteRegistry {
 		templateRoutes: [route],
 		appConfig: {},
 		origin: 'http://localhost:3000',
-		matchRequest: (_href: string, segments: readonly string[]): RouteMatch | null => {
+		matchPath: ({ segments }: RequestPath): RouteMatch | null => {
 			if (route.kind === 'exact') {
 				return `/${segments.join('/')}` === route.pathname
 					? { requestedPathname: route.pathname, templateRoute: route, params: {}, query: {} }
@@ -75,8 +77,7 @@ function createHandler(
 }
 
 function matchFor(route: TemplateRoute, url: string): RouteMatch {
-	const segments = new URL(url).pathname.split('/').filter(Boolean).map(decodeURIComponent);
-	const match = routerFor(route).matchRequest(url, segments);
+	const match = matchUrl(routerFor(route), url);
 	if (!match) throw new Error(`no match for ${url}`);
 	return match;
 }
@@ -91,14 +92,18 @@ async function writeWith(
 		fileSystem.write(path.join(outputDir, file), content);
 	}
 	const router = routerFor(route);
-	if (options.owned === false) router.matchRequest = () => null;
+	if (options.owned === false) router.matchPath = () => null;
 	await createHandler({ default: declared }, { route, outputDir }).writeFiles(router, 'http://localhost:3000');
 	return outputDir;
 }
 
 describe('GeneratedFileRouteHandler in development', () => {
 	const request = (url: string, init?: RequestInit) =>
-		createHandler({ default: listedNotes }).handleMatch(matchFor(notesRoute, url), new Request(url, init));
+		createHandler({ default: listedNotes }).handleMatch(
+			matchFor(notesRoute, url),
+			new Request(url, init),
+			requestPathOf(url),
+		);
 
 	it('answers a listed path with its content, the content type of its extension and an ETag', async () => {
 		const response = await request('http://localhost/notes/listed.txt');
@@ -140,10 +145,14 @@ describe('GeneratedFileRouteHandler in development', () => {
 		const listed = 'http://localhost/notes/listed.txt';
 		const unlisted = 'http://localhost/notes/unlisted.txt';
 
-		expect(await (await handler.answerFile(matchFor(notesRoute, listed), new Request(listed)))?.text()).toBe(
-			'note listed',
-		);
-		expect(await handler.answerFile(matchFor(notesRoute, unlisted), new Request(unlisted))).toBeUndefined();
+		expect(
+			await (
+				await handler.answerFile(matchFor(notesRoute, listed), new Request(listed), requestPathOf(listed))
+			)?.text(),
+		).toBe('note listed');
+		expect(
+			await handler.answerFile(matchFor(notesRoute, unlisted), new Request(unlisted), requestPathOf(unlisted)),
+		).toBeUndefined();
 	});
 });
 
@@ -161,11 +170,20 @@ describe('GeneratedFileRouteHandler in production', () => {
 		const listed = 'http://localhost/notes/listed.txt';
 		const missing = 'http://localhost/notes/missing.txt';
 
-		const response = await handler.handleMatch(matchFor(notesRoute, listed), new Request(listed));
+		const response = await handler.handleMatch(
+			matchFor(notesRoute, listed),
+			new Request(listed),
+			requestPathOf(listed),
+		);
 
 		expect(await response.text()).toBe('note written');
-		expect((await handler.handleMatch(matchFor(notesRoute, missing), new Request(missing))).status).toBe(404);
-		expect(await handler.answerFile(matchFor(notesRoute, missing), new Request(missing))).toBeUndefined();
+		expect(
+			(await handler.handleMatch(matchFor(notesRoute, missing), new Request(missing), requestPathOf(missing)))
+				.status,
+		).toBe(404);
+		expect(
+			await handler.answerFile(matchFor(notesRoute, missing), new Request(missing), requestPathOf(missing)),
+		).toBeUndefined();
 	});
 });
 
@@ -176,9 +194,14 @@ describe('GeneratedFileRouteHandler in development and production', () => {
 		const dev = await createHandler({ default: listedNotes }).handleMatch(
 			matchFor(notesRoute, url),
 			new Request(url),
+			requestPathOf(url),
 		);
 		vi.stubEnv('NODE_ENV', 'production');
-		const start = await createHandler({}, { outputDir }).handleMatch(matchFor(notesRoute, url), new Request(url));
+		const start = await createHandler({}, { outputDir }).handleMatch(
+			matchFor(notesRoute, url),
+			new Request(url),
+			requestPathOf(url),
+		);
 
 		expect(await start.text()).toBe(await dev.text());
 		expect(start.headers.get('Content-Type')).toBe(dev.headers.get('Content-Type'));

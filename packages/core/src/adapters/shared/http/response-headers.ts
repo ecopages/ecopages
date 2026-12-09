@@ -75,9 +75,12 @@ export function matchesResponseHeaderSource(source: string, pathname: string): b
 }
 
 /**
- * Adds the configured headers whose `source` matches the request path to a response.
+ * Adds the configured headers whose `source` matches the request's Site Path to a response.
  *
  * @remarks
+ * Rules describe the site, as routes do, so `/assets/*` keeps its meaning under any Base Path. A request outside the
+ * Base Path has no Site Path (`undefined`) and gets no rule.
+ *
  * Rules apply in config order, so a later rule wins over an earlier one. A configured header replaces a header
  * of the same name the framework or a handler already set, which is how an app overrides one deliberately; every
  * other header stays. A response no rule matches is returned as it is. Otherwise the result is a new
@@ -85,13 +88,12 @@ export function matchesResponseHeaderSource(source: string, pathname: string): b
  */
 export function applyResponseHeaders(
 	response: Response,
-	request: Request,
+	sitePathname: string | undefined,
 	rules: readonly ResponseHeaderRule[] | undefined,
 ): Response {
-	if (!rules?.length) return response;
+	if (!rules?.length || sitePathname === undefined) return response;
 
-	const { pathname } = new URL(request.url);
-	const matching = rules.filter((rule) => matchesResponseHeaderSource(rule.source, pathname));
+	const matching = rules.filter((rule) => matchesResponseHeaderSource(rule.source, sitePathname));
 	if (matching.length === 0) return response;
 
 	const headers = new Headers(response.headers);

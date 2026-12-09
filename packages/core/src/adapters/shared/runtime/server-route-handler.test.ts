@@ -3,7 +3,8 @@ import { ServerRouteHandler } from './server-route-handler';
 import type { RouteRegistry } from '../../../router/server/route-registry.ts';
 import type { ExplicitStaticRouteMatcher } from '../http/explicit-static-route-matcher.ts';
 import type { FileSystemResponseMatcher } from '../http/fs-server-response-matcher.ts';
-import type { EndpointRouteHandler } from '../http/endpoint-route-handler.ts';
+import type { EndpointRequestContext, EndpointRouteHandler } from '../http/endpoint-route-handler.ts';
+import { requestPathOf } from '../../../router/server/request-path.test-utils.ts';
 import type { GeneratedFileRouteHandler } from '../http/generated-file-route-handler.ts';
 import type { IHmrManager } from '../../../types/contracts.ts';
 import { HttpError } from '../../../errors/http-error.ts';
@@ -15,9 +16,10 @@ function createMockDependencies() {
 	} as unknown as IHmrManager;
 
 	const Router = {
-		matchRequest: vi.fn(() => null),
+		matchPath: vi.fn(() => null),
 		origin: 'http://localhost:3000',
 		appConfig: {
+			basePath: '',
 			appRuntime: {
 				build: { hmr: HmrManager },
 			},
@@ -58,7 +60,12 @@ const endpointMatch = {
 	},
 	params: {},
 	query: {},
-} satisfies NonNullable<ReturnType<RouteRegistry['matchRequest']>>;
+} satisfies NonNullable<ReturnType<RouteRegistry['matchPath']>>;
+
+/** Handles `request` served at the origin root, where its pathname is its Site Path. */
+function respond(handler: ServerRouteHandler, request: Request, requestContext: EndpointRequestContext) {
+	return handler.handleResponse(request, requestContext, requestPathOf(request));
+}
 
 describe('ServerRouteHandler', () => {
 	describe('handleResponse', () => {
@@ -71,11 +78,11 @@ describe('ServerRouteHandler', () => {
 				endpointRouteHandler: EndpointRouteHandler,
 				generatedFileRouteHandler: GeneratedFileRouteHandler,
 			});
-			vi.spyOn(Router, 'matchRequest').mockReturnValueOnce(endpointMatch);
+			vi.spyOn(Router, 'matchPath').mockReturnValueOnce(endpointMatch);
 			const request = new Request('http://localhost/api/users');
 			const requestContext = { errorHandler: () => new Response('handled'), serverInstance: {} };
 
-			const response = await handler.handleResponse(request, requestContext);
+			const response = await respond(handler, request, requestContext);
 
 			expect(await response.text()).toBe('Endpoint Content');
 			expect(EndpointRouteHandler.handleMatch).toHaveBeenCalledExactlyOnceWith(
@@ -100,9 +107,9 @@ describe('ServerRouteHandler', () => {
 					handleMatch: vi.fn(async () => new Response('Static Content')),
 				} as unknown as ExplicitStaticRouteMatcher,
 			});
-			vi.spyOn(Router, 'matchRequest').mockReturnValue(endpointMatch);
+			vi.spyOn(Router, 'matchPath').mockReturnValue(endpointMatch);
 
-			const response = await handler.handleResponse(new Request('http://localhost/api/users'), {});
+			const response = await respond(handler, new Request('http://localhost/api/users'), {});
 
 			expect(await response.text()).toBe('Static Content');
 			expect(EndpointRouteHandler.handleMatch).not.toHaveBeenCalled();
@@ -122,21 +129,24 @@ describe('ServerRouteHandler', () => {
 				templateRoute: { pathname: '/v1.2', kind: 'exact', role: 'page', filePath: '/src/pages/v1.2.tsx' },
 				params: {},
 				query: {},
-			} satisfies NonNullable<ReturnType<RouteRegistry['matchRequest']>>;
-			const matchRequest = vi.spyOn(Router, 'matchRequest').mockReturnValueOnce(routeMatch);
+			} satisfies NonNullable<ReturnType<RouteRegistry['matchPath']>>;
+			const matchPath = vi.spyOn(Router, 'matchPath').mockReturnValueOnce(routeMatch);
 
 			const routeRequest = new Request('http://localhost/v1.2');
-			const routeResponse = await handler.handleResponse(routeRequest, {});
+			const routeResponse = await respond(handler, routeRequest, {});
 			expect(routeResponse.status).toBe(200);
 			expect(await routeResponse.text()).toBe('Matched Content');
-			expect(matchRequest).toHaveBeenCalledWith('http://localhost/v1.2', ['v1.2']);
+			expect(matchPath).toHaveBeenCalledWith(
+				{ pathname: '/v1.2', segments: ['v1.2'] },
+				expect.any(URLSearchParams),
+			);
 			expect(routeResponse.headers.has('Vary')).toBe(false);
 			expect(FileSystemResponseMatcher.handleMatch).toHaveBeenCalledExactlyOnceWith(routeMatch, routeRequest);
 
 			const assetRequest = new Request('http://localhost/assets/app.js', {
 				headers: { 'Accept-Encoding': 'gzip', 'If-None-Match': '"asset-etag"' },
 			});
-			const assetResponse = await handler.handleResponse(assetRequest, {});
+			const assetResponse = await respond(handler, assetRequest, {});
 
 			expect(assetResponse.status).toBe(404);
 			expect(await assetResponse.text()).toBe('Not Found');
@@ -162,8 +172,7 @@ describe('ServerRouteHandler', () => {
 				endpointRouteHandler: EndpointRouteHandler,
 				generatedFileRouteHandler: GeneratedFileRouteHandler,
 			});
-			vi.spyOn(Router, 'matchRequest').mockImplementation((url) => {
-				const { pathname } = new URL(url);
+			vi.spyOn(Router, 'matchPath').mockImplementation(({ pathname }) => {
 				if (pathname === '/docs/intro.md') {
 					return {
 						...endpointMatch,
@@ -178,12 +187,13 @@ describe('ServerRouteHandler', () => {
 					templateRoute: { ...endpointMatch.templateRoute, role: 'page', pathname: '/docs/[...slug]' },
 				};
 			});
-			const respond = (body: string) =>
+			const withBody = (body: string) =>
 				Promise.resolve(new Response(body, { headers: { Vary: 'Accept-Encoding' } }));
-			vi.spyOn(FileSystemResponseMatcher, 'handleMatch').mockImplementation(() => respond('Matched Content'));
-			vi.spyOn(EndpointRouteHandler, 'handleMatch').mockImplementation(() => respond('Endpoint Content'));
+			vi.spyOn(FileSystemResponseMatcher, 'handleMatch').mockImplementation(() => withBody('Matched Content'));
+			vi.spyOn(EndpointRouteHandler, 'handleMatch').mockImplementation(() => withBody('Endpoint Content'));
 
-			const response = await handler.handleResponse(
+			const response = await respond(
+				handler,
 				new Request('http://localhost/docs/intro?x=1', {
 					headers: accept ? { Accept: accept } : undefined,
 				}),
@@ -199,6 +209,37 @@ describe('ServerRouteHandler', () => {
 			}
 		});
 
+		it('gives a Markdown twin under a Base Path the public URL and matches its Site Path', async () => {
+			const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler } =
+				createMockDependencies();
+			Router.appConfig.basePath = '/sub';
+			const handler = new ServerRouteHandler({
+				router: Router,
+				fileSystemResponseMatcher: FileSystemResponseMatcher,
+				endpointRouteHandler: EndpointRouteHandler,
+				generatedFileRouteHandler: GeneratedFileRouteHandler,
+			});
+			vi.spyOn(Router, 'matchPath').mockImplementation(({ pathname }) => {
+				if (pathname !== '/docs/intro' && pathname !== '/docs/intro.md') return null;
+				const role = pathname.endsWith('.md') ? 'endpoint' : 'page';
+				return {
+					...endpointMatch,
+					requestedPathname: pathname,
+					templateRoute: { ...endpointMatch.templateRoute, role, pathname },
+				};
+			});
+
+			await handler.handleResponse(
+				new Request('http://localhost/sub/docs/intro?x=1', { headers: { Accept: 'text/markdown' } }),
+				{},
+				requestPathOf('http://localhost/docs/intro?x=1'),
+			);
+
+			expect(vi.mocked(EndpointRouteHandler.handleMatch).mock.calls[0]?.[1].url).toBe(
+				'http://localhost/sub/docs/intro.md?x=1',
+			);
+		});
+
 		it('keeps Vary: Accept on the error response of a path that has a Markdown twin', async () => {
 			const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler } =
 				createMockDependencies();
@@ -208,8 +249,7 @@ describe('ServerRouteHandler', () => {
 				endpointRouteHandler: EndpointRouteHandler,
 				generatedFileRouteHandler: GeneratedFileRouteHandler,
 			});
-			vi.spyOn(Router, 'matchRequest').mockImplementation((url) => {
-				const { pathname } = new URL(url);
+			vi.spyOn(Router, 'matchPath').mockImplementation(({ pathname }) => {
 				if (pathname !== '/docs/intro' && pathname !== '/docs/intro.md') return null;
 				return {
 					...endpointMatch,
@@ -219,7 +259,7 @@ describe('ServerRouteHandler', () => {
 			});
 			vi.spyOn(FileSystemResponseMatcher, 'handleMatch').mockRejectedValue(HttpError.NotFound('No page'));
 
-			const response = await handler.handleResponse(new Request('http://localhost/docs/intro'), {});
+			const response = await respond(handler, new Request('http://localhost/docs/intro'), {});
 
 			expect(response.status).toBe(404);
 			expect(response.headers.get('Vary')).toBe('Accept');
@@ -239,13 +279,16 @@ describe('ServerRouteHandler', () => {
 				requestedPathname: '/llms.txt',
 				templateRoute: { ...endpointMatch.templateRoute, role: 'file', pathname: '/llms.txt' },
 			} as const;
-			vi.spyOn(Router, 'matchRequest').mockReturnValueOnce(fileMatch);
+			vi.spyOn(Router, 'matchPath').mockReturnValueOnce(fileMatch);
 			const request = new Request('http://localhost/llms.txt');
 
-			const response = await handler.handleResponse(request, {});
+			const response = await respond(handler, request, {});
 
 			expect(await response.text()).toBe('Generated File');
-			expect(GeneratedFileRouteHandler.handleMatch).toHaveBeenCalledWith(fileMatch, request);
+			expect(GeneratedFileRouteHandler.handleMatch).toHaveBeenCalledWith(fileMatch, request, {
+				pathname: '/llms.txt',
+				segments: ['llms.txt'],
+			});
 			expect(EndpointRouteHandler.handleMatch).not.toHaveBeenCalled();
 		});
 
@@ -263,8 +306,7 @@ describe('ServerRouteHandler', () => {
 					endpointRouteHandler: EndpointRouteHandler,
 					generatedFileRouteHandler: GeneratedFileRouteHandler,
 				});
-				vi.spyOn(Router, 'matchRequest').mockImplementation((url) => {
-					const { pathname } = new URL(url);
+				vi.spyOn(Router, 'matchPath').mockImplementation(({ pathname }) => {
 					const role = pathname.endsWith('.md') ? 'file' : 'page';
 					return {
 						...endpointMatch,
@@ -276,7 +318,8 @@ describe('ServerRouteHandler', () => {
 					exists ? new Response('Generated File') : undefined,
 				);
 
-				const response = await handler.handleResponse(
+				const response = await respond(
+					handler,
 					new Request('http://localhost/docs/internal/notes', { headers: { Accept: 'text/markdown' } }),
 					{},
 				);
@@ -299,8 +342,7 @@ describe('ServerRouteHandler', () => {
 				endpointRouteHandler: EndpointRouteHandler,
 				generatedFileRouteHandler: GeneratedFileRouteHandler,
 			});
-			vi.spyOn(Router, 'matchRequest').mockImplementation((url) => {
-				const { pathname } = new URL(url);
+			vi.spyOn(Router, 'matchPath').mockImplementation(({ pathname }) => {
 				const role = pathname.endsWith('.md') ? 'file' : 'page';
 				return {
 					...endpointMatch,
@@ -311,7 +353,8 @@ describe('ServerRouteHandler', () => {
 			const failure = new Error('paths failed');
 			vi.mocked(GeneratedFileRouteHandler.answerFile).mockRejectedValue(failure);
 
-			const response = await handler.handleResponse(
+			const response = await respond(
+				handler,
 				new Request('http://localhost/docs/guide', { headers: { Accept: 'text/markdown' } }),
 				{},
 			);
@@ -330,8 +373,7 @@ describe('ServerRouteHandler', () => {
 				endpointRouteHandler: EndpointRouteHandler,
 				generatedFileRouteHandler: GeneratedFileRouteHandler,
 			});
-			vi.spyOn(Router, 'matchRequest').mockImplementation((url) => {
-				const { pathname } = new URL(url);
+			vi.spyOn(Router, 'matchPath').mockImplementation(({ pathname }) => {
 				if (pathname !== '/about') return null;
 				return {
 					...endpointMatch,
@@ -340,7 +382,8 @@ describe('ServerRouteHandler', () => {
 				};
 			});
 
-			const response = await handler.handleResponse(
+			const response = await respond(
+				handler,
 				new Request('http://localhost/about', { headers: { Accept: 'text/markdown' } }),
 				{},
 			);
@@ -378,7 +421,7 @@ describe('ServerRouteHandler', () => {
 				} as unknown as ExplicitStaticRouteMatcher,
 			});
 
-			await handler.handleResponse(new Request(url), {});
+			await respond(handler, new Request(url), {});
 
 			expect(FileSystemResponseMatcher.handleMatch).not.toHaveBeenCalled();
 			expect(FileSystemResponseMatcher.renderServerError).toHaveBeenCalledWith(new URL(url).pathname, error);
@@ -401,7 +444,7 @@ describe('ServerRouteHandler', () => {
 			});
 
 			const request = new Request('http://localhost/unknown');
-			const response = await handler.handleNoMatch(request);
+			const response = await handler.handleNoMatch(request, requestPathOf(request));
 
 			expect(response.status).toBe(500);
 			expect(FileSystemResponseMatcher.renderServerError).toHaveBeenCalled();

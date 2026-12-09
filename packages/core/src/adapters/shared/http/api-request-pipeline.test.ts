@@ -9,6 +9,7 @@ import { NodeHttpRequestBridge } from '../../node/http-request-bridge.ts';
 import { defineGet } from './define-api-handler.ts';
 import { createMiddleware } from '../../../middleware/create-middleware.ts';
 import { ApiRequestPipeline, compileApiRoutes } from './api-request-pipeline.ts';
+import { createRequestPath } from '../../../router/server/request-path.ts';
 
 class NodeRequestFixture extends PassThrough {
 	public url = '/api/posts';
@@ -26,6 +27,23 @@ function createPipeline(maxRequestBodySize?: number) {
 		getCacheService: () => null,
 		...(maxRequestBodySize === undefined ? {} : { getMaxRequestBodySize: () => maxRequestBodySize }),
 	});
+}
+
+/** Runs `pipeline.tryHandle` with the Site Path of a request served at the origin root. */
+function tryHandle(
+	pipeline: ApiRequestPipeline,
+	request: Request,
+	routes: Parameters<ApiRequestPipeline['tryHandle']>[1],
+	server: undefined,
+	errorHandler?: Parameters<ApiRequestPipeline['tryHandle']>[3],
+): Promise<Response | null> {
+	return pipeline.tryHandle(
+		request,
+		routes,
+		server,
+		errorHandler,
+		createRequestPath(new URL(request.url).pathname).segments,
+	);
 }
 
 function createEmptyNodeRequest(headers: Record<string, string>): Request {
@@ -54,7 +72,8 @@ function throwingHandler(error: unknown): ApiHandler[] {
 describe('ApiRequestPipeline', () => {
 	it('returns null from tryHandle when no route matches', async () => {
 		const pipeline = createPipeline();
-		const response = await pipeline.tryHandle(
+		const response = await tryHandle(
+			pipeline,
 			new Request('http://localhost/api/missing'),
 			compileApiRoutes([]),
 			undefined,
@@ -72,7 +91,8 @@ describe('ApiRequestPipeline', () => {
 			},
 		];
 
-		const response = await pipeline.tryHandle(
+		const response = await tryHandle(
+			pipeline,
 			new Request('http://localhost/api/posts', { method: 'GET' }),
 			compileApiRoutes(handlers),
 			undefined,
@@ -90,7 +110,8 @@ describe('ApiRequestPipeline', () => {
 			},
 		];
 
-		const response = await pipeline.tryHandle(
+		const response = await tryHandle(
+			pipeline,
 			new Request('http://localhost/api/posts/42', { method: 'GET' }),
 			compileApiRoutes(handlers),
 			undefined,
@@ -113,7 +134,8 @@ describe('ApiRequestPipeline', () => {
 			}),
 		];
 
-		const response = await pipeline.tryHandle(
+		const response = await tryHandle(
+			pipeline,
 			new Request('http://localhost/api/me'),
 			compileApiRoutes(handlers),
 			undefined,
@@ -147,7 +169,8 @@ describe('ApiRequestPipeline', () => {
 			},
 		];
 
-		const response = await pipeline.tryHandle(
+		const response = await tryHandle(
+			pipeline,
 			new Request('http://localhost/api/secret'),
 			compileApiRoutes(handlers),
 			undefined,
@@ -158,7 +181,8 @@ describe('ApiRequestPipeline', () => {
 	});
 
 	it('selects the more specific literal route when dynamic and literal routes overlap', async () => {
-		const response = await createPipeline().tryHandle(
+		const response = await tryHandle(
+			createPipeline(),
 			new Request('http://localhost/api/posts/latest'),
 			compileApiRoutes([
 				{ path: '/api/posts/[id]', method: 'GET', handler: () => new Response('dynamic') },
@@ -186,12 +210,13 @@ describe('ApiRequestPipeline', () => {
 		];
 		const routes = compileApiRoutes(handlers);
 		const request = (pathname: string) =>
-			createPipeline().tryHandle(new Request(`http://localhost${pathname}`), routes, undefined);
+			tryHandle(createPipeline(), new Request(`http://localhost${pathname}`), routes, undefined);
 
 		expect(await (await request('/products/linen-shirt.md'))?.text()).toBe('md:linen-shirt');
 		expect(await (await request('/products/linen-shirt'))?.text()).toBe('page:linen-shirt');
 		expect(
-			await createPipeline().tryHandle(
+			await tryHandle(
+				createPipeline(),
 				new Request('http://localhost/products/linen-shirt'),
 				compileApiRoutes([handlers[1]!]),
 				undefined,
@@ -209,7 +234,8 @@ describe('ApiRequestPipeline', () => {
 			},
 		];
 
-		const response = await pipeline.tryHandle(
+		const response = await tryHandle(
+			pipeline,
 			new Request('http://localhost/api/posts/caf%C3%A9'),
 			compileApiRoutes(handlers),
 			undefined,
@@ -220,7 +246,8 @@ describe('ApiRequestPipeline', () => {
 	});
 
 	it('preserves catch-all params and repeated query keys for API handlers', async () => {
-		const response = await createPipeline().tryHandle(
+		const response = await tryHandle(
+			createPipeline(),
 			new Request('http://localhost/api/files/a/b?tag=one&tag=two'),
 			compileApiRoutes([
 				{
@@ -240,7 +267,8 @@ describe('ApiRequestPipeline', () => {
 	});
 
 	it('matches repeated trailing slashes after normalizing the pathname', async () => {
-		const response = await createPipeline().tryHandle(
+		const response = await tryHandle(
+			createPipeline(),
 			new Request('http://localhost/api/posts//'),
 			compileApiRoutes([
 				{
@@ -256,40 +284,6 @@ describe('ApiRequestPipeline', () => {
 		expect(await response?.text()).toBe('matched');
 	});
 
-	it('answers malformed path escapes with HTTP 400', async () => {
-		const response = await createPipeline().tryHandle(
-			new Request('http://localhost/api/posts/%E0%A4%A'),
-			compileApiRoutes([
-				{
-					path: '/api/posts/[slug]',
-					method: 'GET',
-					handler: () => new Response('unreachable'),
-				},
-			]),
-			undefined,
-		);
-
-		expect(response?.status).toBe(400);
-	});
-
-	it.each([
-		{ scenario: 'no registered handlers', handlers: [] as ApiHandler[] },
-		{
-			scenario: 'only method-mismatched handlers',
-			handlers: [
-				{ path: '/api/posts/[slug]', method: 'POST' as const, handler: () => new Response('unreachable') },
-			],
-		},
-	])('answers malformed paths with HTTP 400 for $scenario', async ({ handlers }) => {
-		const response = await createPipeline().tryHandle(
-			new Request('http://localhost/api/posts/%E0%A4%A'),
-			compileApiRoutes(handlers),
-			undefined,
-		);
-
-		expect(response?.status).toBe(400);
-	});
-
 	it('returns a validation error response when schema fails', async () => {
 		const pipeline = createPipeline();
 		const handlers: ApiHandler[] = [
@@ -303,7 +297,8 @@ describe('ApiRequestPipeline', () => {
 			},
 		];
 
-		const response = await pipeline.tryHandle(
+		const response = await tryHandle(
+			pipeline,
 			new Request('http://localhost/api/posts', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
@@ -320,7 +315,8 @@ describe('ApiRequestPipeline', () => {
 	});
 
 	it('rejects a missing body when the body schema requires one', async () => {
-		const response = await createPipeline().tryHandle(
+		const response = await tryHandle(
+			createPipeline(),
 			new Request('http://localhost/api/posts', { method: 'POST' }),
 			compileApiRoutes([
 				{
@@ -338,7 +334,8 @@ describe('ApiRequestPipeline', () => {
 	});
 
 	it('accepts a missing body when the body schema is optional', async () => {
-		const response = await createPipeline().tryHandle(
+		const response = await tryHandle(
+			createPipeline(),
 			new Request('http://localhost/api/posts', { method: 'POST' }),
 			compileApiRoutes([
 				{
@@ -356,7 +353,8 @@ describe('ApiRequestPipeline', () => {
 	});
 
 	it('accepts a bodyless Node request with JSON content type when the schema is optional', async () => {
-		const response = await createPipeline().tryHandle(
+		const response = await tryHandle(
+			createPipeline(),
 			createEmptyNodeRequest({ 'content-type': 'application/json' }),
 			compileApiRoutes([
 				{
@@ -374,7 +372,8 @@ describe('ApiRequestPipeline', () => {
 	});
 
 	it('validates an empty Node request without content type as a missing body', async () => {
-		const response = await createPipeline().tryHandle(
+		const response = await tryHandle(
+			createPipeline(),
 			createEmptyNodeRequest({}),
 			compileApiRoutes([
 				{
@@ -392,7 +391,8 @@ describe('ApiRequestPipeline', () => {
 	});
 
 	it('validates an empty chunked Node request without content type as a missing body', async () => {
-		const response = await createPipeline().tryHandle(
+		const response = await tryHandle(
+			createPipeline(),
 			createEmptyNodeRequest({ 'transfer-encoding': 'chunked' }),
 			compileApiRoutes([
 				{
@@ -418,7 +418,8 @@ describe('ApiRequestPipeline', () => {
 		);
 		incomingRequest.end();
 
-		const response = await createPipeline().tryHandle(
+		const response = await tryHandle(
+			createPipeline(),
 			request,
 			compileApiRoutes([
 				{
@@ -443,7 +444,8 @@ describe('ApiRequestPipeline', () => {
 			incomingRequest as unknown as IncomingMessage,
 			'http://localhost',
 		);
-		const responsePromise = createPipeline().tryHandle(
+		const responsePromise = tryHandle(
+			createPipeline(),
 			request,
 			compileApiRoutes([
 				{
@@ -472,7 +474,8 @@ describe('ApiRequestPipeline', () => {
 			incomingRequest as unknown as IncomingMessage,
 			'http://localhost',
 		);
-		const responsePromise = createPipeline().tryHandle(
+		const responsePromise = tryHandle(
+			createPipeline(),
 			request,
 			compileApiRoutes([
 				{
@@ -519,7 +522,8 @@ describe('ApiRequestPipeline', () => {
 			});
 			const { handler, routes } = postRoute();
 
-			const response = await createPipeline(1024 * 1024).tryHandle(
+			const response = await tryHandle(
+				createPipeline(1024 * 1024),
 				new Request('http://localhost/api/posts', {
 					method: 'POST',
 					headers: {
@@ -548,7 +552,7 @@ describe('ApiRequestPipeline', () => {
 				'http://localhost',
 			);
 			const { handler, routes } = postRoute();
-			const responsePromise = createPipeline(16).tryHandle(request, routes, undefined);
+			const responsePromise = tryHandle(createPipeline(16), request, routes, undefined);
 
 			incomingRequest.write('{"title":"');
 			incomingRequest.write('x'.repeat(32));
@@ -568,8 +572,8 @@ describe('ApiRequestPipeline', () => {
 				),
 			);
 
-			const atLimit = await createPipeline(limit).tryHandle(jsonPost('abc'), routes, undefined);
-			const below = await createPipeline(limit - 1).tryHandle(jsonPost('abc'), routes, undefined);
+			const atLimit = await tryHandle(createPipeline(limit), jsonPost('abc'), routes, undefined);
+			const below = await tryHandle(createPipeline(limit - 1), jsonPost('abc'), routes, undefined);
 
 			expect(await atLimit?.json()).toEqual({ body: { title: 'abc' }, text: payload });
 			expect(below?.status).toBe(413);
@@ -585,10 +589,10 @@ describe('ApiRequestPipeline', () => {
 				});
 
 			expect(
-				(await createPipeline(16).tryHandle(withBody('application/x-www-form-urlencoded'), routes, undefined))
+				(await tryHandle(createPipeline(16), withBody('application/x-www-form-urlencoded'), routes, undefined))
 					?.status,
 			).toBe(413);
-			expect((await createPipeline(16).tryHandle(withBody('text/plain'), routes, undefined))?.status).toBe(413);
+			expect((await tryHandle(createPipeline(16), withBody('text/plain'), routes, undefined))?.status).toBe(413);
 		});
 
 		it('sets no limit for Infinity, and leaves the request readable', async () => {
@@ -598,7 +602,8 @@ describe('ApiRequestPipeline', () => {
 				),
 			);
 
-			const response = await createPipeline(Number.POSITIVE_INFINITY).tryHandle(
+			const response = await tryHandle(
+				createPipeline(Number.POSITIVE_INFINITY),
 				jsonPost('x'.repeat(4096), { 'Content-Length': String(20 * 1024 * 1024) }),
 				routes,
 				undefined,
@@ -611,7 +616,7 @@ describe('ApiRequestPipeline', () => {
 		it('applies a default limit of 10 MiB', async () => {
 			const { routes } = postRoute();
 			const declared = (length: number) =>
-				createPipeline().tryHandle(jsonPost('x', { 'Content-Length': String(length) }), routes, undefined);
+				tryHandle(createPipeline(), jsonPost('x', { 'Content-Length': String(length) }), routes, undefined);
 
 			expect((await declared(10 * 1024 * 1024))?.status).toBe(200);
 			expect((await declared(10 * 1024 * 1024 + 1))?.status).toBe(413);
@@ -626,7 +631,7 @@ describe('ApiRequestPipeline', () => {
 				},
 			]);
 
-			const response = await createPipeline(4).tryHandle(jsonPost('x'.repeat(64)), routes, undefined);
+			const response = await tryHandle(createPipeline(4), jsonPost('x'.repeat(64)), routes, undefined);
 
 			expect(response?.status).toBe(200);
 		});
@@ -639,7 +644,7 @@ describe('ApiRequestPipeline', () => {
 			const { handler, routes } = postRoute(undefined, [consume]);
 			const logged = vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
 
-			const response = await createPipeline().tryHandle(jsonPost('x'), routes, undefined);
+			const response = await tryHandle(createPipeline(), jsonPost('x'), routes, undefined);
 
 			expect(response?.status).toBe(500);
 			expect(handler).not.toHaveBeenCalled();
@@ -655,7 +660,8 @@ describe('ApiRequestPipeline', () => {
 			});
 			const { routes } = postRoute(undefined, [keep]);
 
-			const response = await createPipeline(8).tryHandle(
+			const response = await tryHandle(
+				createPipeline(8),
 				jsonPost('x'.repeat(64), { 'Content-Length': '4096' }),
 				routes,
 				undefined,
@@ -682,7 +688,7 @@ describe('ApiRequestPipeline', () => {
 				duplex: 'half',
 			} as RequestInit);
 
-			const response = await createPipeline().tryHandle(request, routes, undefined);
+			const response = await tryHandle(createPipeline(), request, routes, undefined);
 
 			expect(response?.status).toBe(401);
 			expect(handler).not.toHaveBeenCalled();
@@ -714,11 +720,11 @@ describe('ApiRequestPipeline', () => {
 					body: JSON.stringify({ title }),
 				});
 
-			expect((await createPipeline().tryHandle(post('x', 'a'), routes, undefined))?.status).toBe(400);
+			expect((await tryHandle(createPipeline(), post('x', 'a'), routes, undefined))?.status).toBe(400);
 			expect(order).toEqual([]);
-			expect((await createPipeline().tryHandle(post('1', 5), routes, undefined))?.status).toBe(400);
+			expect((await tryHandle(createPipeline(), post('1', 5), routes, undefined))?.status).toBe(400);
 			expect(order).toEqual(['middleware']);
-			expect((await createPipeline().tryHandle(post('1', 'a'), routes, undefined))?.status).toBe(200);
+			expect((await tryHandle(createPipeline(), post('1', 'a'), routes, undefined))?.status).toBe(200);
 			expect(order).toEqual(['middleware', 'middleware', 'handler']);
 		});
 	});
@@ -755,7 +761,7 @@ describe('ApiRequestPipeline', () => {
 			);
 			const { handler, routes } = formRoute(onInvalid);
 
-			const response = await createPipeline().tryHandle(post('1', 'quantity=2'), routes, undefined);
+			const response = await tryHandle(createPipeline(), post('1', 'quantity=2'), routes, undefined);
 
 			expect(response?.status).toBe(303);
 			expect(response?.headers.get('location')).toBe('/cart?notice=invalid');
@@ -771,7 +777,7 @@ describe('ApiRequestPipeline', () => {
 			);
 			const { handler, routes } = formRoute(onInvalid);
 
-			const response = await createPipeline().tryHandle(post('x', 'slug=a'), routes, undefined);
+			const response = await tryHandle(createPipeline(), post('x', 'slug=a'), routes, undefined);
 
 			expect(response?.status).toBe(422);
 			expect(onInvalid.mock.calls[0]![0].map((issue) => issue.path)).toContainEqual(['id']);
@@ -781,7 +787,7 @@ describe('ApiRequestPipeline', () => {
 		it('keeps the HTTP 400 answer without a hook', async () => {
 			const { handler, routes } = formRoute();
 
-			const response = await createPipeline().tryHandle(post('1', 'quantity=2'), routes, undefined);
+			const response = await tryHandle(createPipeline(), post('1', 'quantity=2'), routes, undefined);
 
 			expect(response?.status).toBe(400);
 			const payload = (await response?.json()) as { error: string; issues: Array<{ path?: string[] }> };
@@ -794,7 +800,7 @@ describe('ApiRequestPipeline', () => {
 			const onInvalid = vi.fn<NonNullable<ApiHandler['onInvalid']>>(() => new Response('invalid'));
 			const { handler, routes } = formRoute(onInvalid);
 
-			const response = await createPipeline().tryHandle(post('1', 'slug=chair'), routes, undefined);
+			const response = await tryHandle(createPipeline(), post('1', 'slug=chair'), routes, undefined);
 
 			expect(response?.status).toBe(200);
 			expect(onInvalid).not.toHaveBeenCalled();
@@ -810,7 +816,8 @@ describe('ApiRequestPipeline', () => {
 			new Request('http://localhost/api/cart', { method: 'POST', headers, body });
 
 		it('validates an urlencoded form post with the body schema', async () => {
-			const response = await createPipeline().tryHandle(
+			const response = await tryHandle(
+				createPipeline(),
 				post('slug=chair&quantity=2', { 'Content-Type': 'application/x-www-form-urlencoded' }),
 				cartRoutes(),
 				undefined,
@@ -821,7 +828,8 @@ describe('ApiRequestPipeline', () => {
 		});
 
 		it('answers HTTP 400 naming the field a form post leaves out', async () => {
-			const response = await createPipeline().tryHandle(
+			const response = await tryHandle(
+				createPipeline(),
 				post('quantity=2', { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }),
 				cartRoutes(),
 				undefined,
@@ -841,7 +849,8 @@ describe('ApiRequestPipeline', () => {
 					handler: ({ body }) => Response.json(body),
 				},
 			]);
-			const response = await createPipeline().tryHandle(
+			const response = await tryHandle(
+				createPipeline(),
 				post('{"slug":"chair","quantity":2}', { 'Content-Type': 'application/json' }),
 				routes,
 				undefined,
@@ -855,7 +864,8 @@ describe('ApiRequestPipeline', () => {
 			form.append('tag', 'a');
 			form.append('tag', 'b');
 			form.append('upload', new File(['hello'], 'hello.txt', { type: 'text/plain' }));
-			const response = await createPipeline().tryHandle(
+			const response = await tryHandle(
+				createPipeline(),
 				new Request('http://localhost/api/cart', { method: 'POST', body: form }),
 				compileApiRoutes([
 					{
@@ -875,7 +885,8 @@ describe('ApiRequestPipeline', () => {
 		});
 
 		it('validates a form with no fields as an empty object', async () => {
-			const response = await createPipeline().tryHandle(
+			const response = await tryHandle(
+				createPipeline(),
 				post('', { 'Content-Type': 'application/x-www-form-urlencoded' }),
 				compileApiRoutes([
 					{
@@ -893,7 +904,8 @@ describe('ApiRequestPipeline', () => {
 		});
 
 		it('answers HTTP 400 for a multipart body that cannot be parsed', async () => {
-			const response = await createPipeline().tryHandle(
+			const response = await tryHandle(
+				createPipeline(),
 				post('not a multipart body', { 'Content-Type': 'multipart/form-data; boundary=x' }),
 				cartRoutes(),
 				undefined,
@@ -914,7 +926,7 @@ describe('ApiRequestPipeline', () => {
 				incomingRequest as unknown as IncomingMessage,
 				'http://localhost',
 			);
-			const responsePromise = createPipeline().tryHandle(request, cartRoutes(), undefined);
+			const responsePromise = tryHandle(createPipeline(), request, cartRoutes(), undefined);
 
 			incomingRequest.write('slug=chair&');
 			incomingRequest.end('quantity=2');
@@ -935,7 +947,7 @@ describe('ApiRequestPipeline', () => {
 				incomingRequest as unknown as IncomingMessage,
 				'http://localhost',
 			);
-			const responsePromise = createPipeline().tryHandle(request, cartRoutes(), undefined);
+			const responsePromise = tryHandle(createPipeline(), request, cartRoutes(), undefined);
 
 			incomingRequest.write('slug=chair&');
 			incomingRequest.emit('aborted');
@@ -944,7 +956,8 @@ describe('ApiRequestPipeline', () => {
 		});
 
 		it('validates a form post that sends no body as an empty object', async () => {
-			const response = await createPipeline().tryHandle(
+			const response = await tryHandle(
+				createPipeline(),
 				new Request('http://localhost/api/cart', {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -964,7 +977,8 @@ describe('ApiRequestPipeline', () => {
 		});
 
 		it('validates a multipart post that sends no body as an empty object', async () => {
-			const response = await createPipeline().tryHandle(
+			const response = await tryHandle(
+				createPipeline(),
 				new Request('http://localhost/api/cart', {
 					method: 'POST',
 					headers: { 'Content-Type': 'multipart/form-data; boundary=x' },
@@ -984,7 +998,8 @@ describe('ApiRequestPipeline', () => {
 		});
 
 		it('validates a bodyless Node form post as an empty object', async () => {
-			const response = await createPipeline().tryHandle(
+			const response = await tryHandle(
+				createPipeline(),
 				createEmptyNodeRequest({
 					'content-type': 'application/x-www-form-urlencoded',
 					'content-length': '0',
@@ -1004,7 +1019,8 @@ describe('ApiRequestPipeline', () => {
 		});
 
 		it('leaves the request body readable by the handler', async () => {
-			const response = await createPipeline().tryHandle(
+			const response = await tryHandle(
+				createPipeline(),
 				post('slug=chair&quantity=2', { 'Content-Type': 'application/x-www-form-urlencoded' }),
 				cartRoutes(async ({ request }) => Response.json(Object.fromEntries(await request.formData()))),
 				undefined,
@@ -1024,7 +1040,8 @@ describe('ApiRequestPipeline', () => {
 			incomingRequest as unknown as IncomingMessage,
 			'http://localhost',
 		);
-		const responsePromise = createPipeline().tryHandle(
+		const responsePromise = tryHandle(
+			createPipeline(),
 			request,
 			compileApiRoutes([
 				{
@@ -1047,7 +1064,8 @@ describe('ApiRequestPipeline', () => {
 	});
 
 	it('answers HTTP 415 when a request body has no content type', async () => {
-		const response = await createPipeline().tryHandle(
+		const response = await tryHandle(
+			createPipeline(),
 			new Request('http://localhost/api/posts', {
 				method: 'POST',
 				body: new Uint8Array([1]),
@@ -1081,12 +1099,14 @@ describe('ApiRequestPipeline', () => {
 		it('answers QUERY and not GET', async () => {
 			const pipeline = createPipeline();
 
-			const queried = await pipeline.tryHandle(
+			const queried = await tryHandle(
+				pipeline,
 				queryRequest({ headers: { 'Content-Type': 'application/json' } }),
 				compileApiRoutes(queryHandlers),
 				undefined,
 			);
-			const read = await pipeline.tryHandle(
+			const read = await tryHandle(
+				pipeline,
 				new Request('http://localhost/api/search'),
 				compileApiRoutes(queryHandlers),
 				undefined,
@@ -1098,7 +1118,8 @@ describe('ApiRequestPipeline', () => {
 		});
 
 		it('answers HTTP 400 for a body that fails the schema', async () => {
-			const response = await createPipeline().tryHandle(
+			const response = await tryHandle(
+				createPipeline(),
 				queryRequest({ headers: { 'Content-Type': 'application/json' }, body: '{"term":1}' }),
 				compileApiRoutes(queryHandlers),
 				undefined,
@@ -1108,7 +1129,8 @@ describe('ApiRequestPipeline', () => {
 		});
 
 		it('answers HTTP 415 for a body with no content type', async () => {
-			const response = await createPipeline().tryHandle(
+			const response = await tryHandle(
+				createPipeline(),
 				queryRequest({ body: new Uint8Array([1]) }),
 				compileApiRoutes(queryHandlers),
 				undefined,
@@ -1118,7 +1140,8 @@ describe('ApiRequestPipeline', () => {
 		});
 
 		it('leaves the body to the handler when no body schema is declared', async () => {
-			const response = await createPipeline().tryHandle(
+			const response = await tryHandle(
+				createPipeline(),
 				queryRequest({ headers: { 'Content-Type': 'application/json' } }),
 				compileApiRoutes([
 					{
@@ -1154,7 +1177,8 @@ describe('ApiRequestPipeline', () => {
 			},
 		];
 
-		const response = await pipeline.tryHandle(
+		const response = await tryHandle(
+			pipeline,
 			new Request('http://localhost/api/secure', { method: 'GET' }),
 			compileApiRoutes(handlers),
 			undefined,
@@ -1168,7 +1192,8 @@ describe('ApiRequestPipeline', () => {
 		const errorHandler = vi.fn(async () => new Response('handled', { status: 418 }));
 		const loggerSpy = vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
 
-		const response = await createPipeline().tryHandle(
+		const response = await tryHandle(
+			createPipeline(),
 			new Request('http://localhost/api/fail', { method: 'POST' }),
 			compileApiRoutes(throwingHandler(new ClientAbortError())),
 			undefined,
@@ -1185,7 +1210,8 @@ describe('ApiRequestPipeline', () => {
 		const error = new Error('boom');
 		const loggerSpy = vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
 
-		const response = await createPipeline().tryHandle(
+		const response = await tryHandle(
+			createPipeline(),
 			new Request('http://localhost/api/fail', { method: 'POST' }),
 			compileApiRoutes(throwingHandler(error)),
 			undefined,

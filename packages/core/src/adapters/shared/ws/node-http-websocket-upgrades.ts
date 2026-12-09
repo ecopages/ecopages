@@ -1,3 +1,4 @@
+import { sitePathnameOf } from '../http/base-path-mount.ts';
 import type { Duplex } from 'node:stream';
 import { STATUS_CODES, type Server as NodeHttpServer, type IncomingMessage } from 'node:http';
 import { WebSocketServer, type WebSocket as WsWebSocket } from 'ws';
@@ -37,6 +38,8 @@ export type AttachNodeHttpWebSocketUpgradesOptions = {
 	 * handshake without `Origin` comes from a client that is not a browser and passes.
 	 */
 	hostPolicy: HostPolicy;
+	/** The app's Base Path: `defineWebSocket` routes match the Site Path, and an upgrade outside it is destroyed. */
+	basePath: string;
 	websocketHandlers: Map<string, EcopagesWebSocketHandler<unknown, Record<string, string>>>;
 	preflight?: NodeHttpWebSocketUpgradePreflight;
 };
@@ -180,9 +183,14 @@ export function attachNodeHttpWebSocketUpgrades(
 		}
 
 		const url = requestUrlOnOrigin(req.url, origin);
+		const sitePathname = sitePathnameOf(url, options.basePath);
+		if (sitePathname === undefined) {
+			socket.destroy();
+			return;
+		}
 		let wsMatch: WebSocketRouteMatch | null;
 		try {
-			wsMatch = findWebSocketRoute(websocketRoutes, url.pathname);
+			wsMatch = findWebSocketRoute(websocketRoutes, sitePathname);
 		} catch (error) {
 			if (!(error instanceof HttpError) || error.status !== 400) {
 				throw error;

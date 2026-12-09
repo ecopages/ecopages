@@ -9,6 +9,7 @@ import { createPartialAppRuntime } from '../../../../__fixtures__/runtime/source
 function createMockConfig(processors = new Map<string, Processor>()): EcoPagesAppConfig {
 	return {
 		baseUrl: 'http://localhost:3000',
+		basePath: '',
 		maxRequestBodySize: 1024,
 		rootDir: '/test/project',
 		appRuntime: createPartialAppRuntime('/test/project'),

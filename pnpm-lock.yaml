@@ -171,6 +171,21 @@ importers:
         specifier: ^4.4.3
         version: 4.5.4
 
+  e2e/fixtures/base-path:
+    devDependencies:
+      '@ecopages/browser-router':
+        specifier: workspace:*
+        version: link:../../../packages/browser-router
+      '@ecopages/core':
+        specifier: workspace:*
+        version: link:../../../packages/core
+      '@ecopages/kitajs':
+        specifier: workspace:*
+        version: link:../../../packages/integrations/kitajs
+      '@kitajs/html':
+        specifier: ^4.2.13
+        version: 4.2.13
+
   e2e/fixtures/browser-identity-package:
     dependencies:
       react:

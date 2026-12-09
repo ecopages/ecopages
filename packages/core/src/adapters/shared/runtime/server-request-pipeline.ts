@@ -22,7 +22,10 @@ import {
 } from '../http/endpoint-route-handler.ts';
 import { GeneratedFileRouteHandler } from '../http/generated-file-route-handler.ts';
 import { appLogger } from '../../../global/app-logger.ts';
-import { parseSegmentPath, type ParsedSegmentPath } from '../../../router/server/segment-path-matcher.ts';
+import type { ParsedSegmentPath } from '../../../router/server/segment-path-matcher.ts';
+import { createRequestPath, type RequestPath } from '../../../router/server/request-path.ts';
+import { createMountResponse, resolveMount } from '../http/base-path-mount.ts';
+import { joinBasePath } from '../../../utils/base-path.ts';
 import { isHtmlResponse, withUncachedDevHtml } from '../http/dev-html.ts';
 import { isFileResponse } from '../http/dist-file-handler.ts';
 import type { EcoPageComponent, EcoPageFile } from '../../../types/contracts.ts';
@@ -104,7 +107,7 @@ export class ServerRequestPipeline {
 			importServerModule: this.importRouteModule,
 			staticOutputDir: this.appConfig.absolutePaths?.distDir,
 			appConfig: this.appConfig,
-			notFound: (request) => this.routeHandler.renderNotFound(request),
+			notFound: (request, requestPath) => this.routeHandler.renderNotFound(request, requestPath),
 		});
 		this.watchMode = options.watch ?? false;
 		this.cacheStore = options.cacheStore;
@@ -124,8 +127,11 @@ export class ServerRequestPipeline {
 	): Promise<void> {
 		await this.runInRequestBuildScope(async () => {
 			const response = await this.routeHandler.handleResponse(
-				new Request(new URL(pathname, runtimeOrigin).toString(), { method: 'GET' }),
+				new Request(new URL(joinBasePath(this.appConfig.basePath, pathname), runtimeOrigin).toString(), {
+					method: 'GET',
+				}),
 				requestContext,
+				createRequestPath(pathname),
 			);
 			await response.arrayBuffer();
 		});
@@ -372,14 +378,14 @@ export class ServerRequestPipeline {
 	private async tryHandleSharedApiRequest(
 		request: Request,
 		context: ServerRequestContext,
-		parsedPathSegments: ParsedSegmentPath,
+		pathSegments: ParsedSegmentPath,
 	): Promise<Response | null> {
 		return await this.apiRequestPipeline.tryHandle(
 			request,
 			context.apiRoutes,
 			context.serverInstance,
 			context.errorHandler,
-			parsedPathSegments,
+			pathSegments,
 		);
 	}
 
@@ -424,20 +430,32 @@ export class ServerRequestPipeline {
 	/**
 	 * Processes an incoming WinterCG Web standard Request from the Node adapter.
 	 *
-	 * 1. Resolves static Hot Module Replacement runtime blobs if development.
-	 * 2. Checks if the incoming request matches any parsed API route schemas.
+	 * 1. Resolves static Hot Module Replacement runtime blobs if development. They stay at the origin root, outside
+	 *    the Base Path, since the dev server owns the origin.
+	 * 2. Resolves the request against the Base Path: the bare prefix answers 308 to the prefix with a slash, a path
+	 *    outside it a plain 404. A path inside it becomes the Site Path every matcher below takes.
+	 * 3. Checks if the incoming request matches any parsed API route schemas.
 	 *   - Routes through `ApiRequestPipeline` which performs strict validation.
-	 * 3. Falls through to standard `ServerRouteHandler` for explicit static routes, then filesystem
+	 * 4. Falls through to standard `ServerRouteHandler` for explicit static routes, then filesystem
 	 *    Pages, endpoint files and Generated Files.
 	 *
-	 * The Node host maps its native HTTP request into a Web Request before calling this method.
+	 * The Node host maps its native HTTP request into a Web Request before calling this method. The `Request` is
+	 * never rewritten, so handlers, middleware and `app.onError` see the public URL, prefix included.
 	 */
 	public async handleSharedRequest(request: Request, context: ServerRequestContext): Promise<Response> {
 		return this.runInRequestBuildScope(() =>
 			startupTrace.traceFirstRequest(request, async () => {
-				let parsedPathSegments: ParsedSegmentPath;
+				const devClientResponse = await this.tryHandleSharedDevClientRequest(request);
+				if (devClientResponse) {
+					return devClientResponse;
+				}
+
+				const mount = resolveMount(new URL(request.url), this.appConfig.basePath);
+				if (mount.kind !== 'site') return createMountResponse(mount);
+
+				let requestPath: RequestPath;
 				try {
-					parsedPathSegments = parseSegmentPath(new URL(request.url).pathname);
+					requestPath = createRequestPath(mount.pathname);
 				} catch (error) {
 					return await this.apiRequestPipeline.handleError(error, {
 						request,
@@ -446,19 +464,14 @@ export class ServerRequestPipeline {
 					});
 				}
 
-				const devClientResponse = await this.tryHandleSharedDevClientRequest(request);
-				if (devClientResponse) {
-					return devClientResponse;
-				}
-
-				const apiResponse = await this.tryHandleSharedApiRequest(request, context, parsedPathSegments);
+				const apiResponse = await this.tryHandleSharedApiRequest(request, context, requestPath.segments);
 				if (apiResponse) {
 					return await this.injectSharedHmrHtmlResponse(request, apiResponse);
 				}
 
 				return await this.injectSharedHmrHtmlResponse(
 					request,
-					await this.routeHandler.handleResponse(request, context, parsedPathSegments),
+					await this.routeHandler.handleResponse(request, context, requestPath),
 				);
 			}),
 		);

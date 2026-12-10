@@ -1,7 +1,7 @@
 {
 	"name": "@ecopages/docs-kit",
 	"version": "0.11.1",
-	"description": "Configure an Ecopages docs site with defineDocs: MDX presets, Markdown twins, llms.txt, search, content extraction and the docs layouts",
+	"description": "Build an Ecopages docs site from one defineDocs() config: the app config, the docs and error Pages, the layouts, Markdown twins, llms.txt and search",
 	"keywords": [
 		"ecopages",
 		"docs",
@@ -19,6 +19,7 @@
 	},
 	"files": [
 		"lib",
+		"src/app",
 		"src/components",
 		"src/config",
 		"src/css",
@@ -44,6 +45,10 @@
 		"./config": {
 			"default": "./src/config/index.ts",
 			"types": "./src/config/index.ts"
+		},
+		"./app": {
+			"default": "./src/app/index.ts",
+			"types": "./src/app/index.ts"
 		},
 		"./mdx": {
 			"default": "./src/mdx/index.ts",
@@ -119,6 +124,7 @@
 		"@ecopages/browser-router": "workspace:*",
 		"@ecopages/content-processor": "workspace:*",
 		"@ecopages/core": "workspace:*",
+		"@ecopages/ecopages-jsx": "workspace:*",
 		"@ecopages/jsx": "^0.15.2",
 		"@ecopages/mdx": "workspace:*",
 		"@ecopages/radiant": "^0.15.2",
@@ -158,6 +164,7 @@
 		"@ecopages/browser-router": "workspace:*",
 		"@ecopages/content-processor": "workspace:*",
 		"@ecopages/core": "workspace:*",
+		"@ecopages/ecopages-jsx": "workspace:*",
 		"@ecopages/jsx": "^0.15.2",
 		"@ecopages/mdx": "workspace:*",
 		"@ecopages/radiant": "^0.15.2",

@@ -830,6 +830,9 @@ importers:
       '@ecopages/core':
         specifier: workspace:*
         version: link:../core
+      '@ecopages/ecopages-jsx':
+        specifier: workspace:*
+        version: link:../integrations/ecopages-jsx
       '@ecopages/jsx':
         specifier: ^0.15.2
         version: 0.15.2(@ecopages/signals@0.15.2)

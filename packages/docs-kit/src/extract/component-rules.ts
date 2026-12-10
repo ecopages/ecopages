@@ -82,8 +82,11 @@ const PHRASING_TYPES = new Set<string>([
 	'footnoteReference',
 ]);
 
-/** Wraps each run of phrasing nodes in a paragraph, so the nodes can sit in a blockquote. */
-function toBlocks(nodes: readonly RootContent[]): BlockContent[] {
+/**
+ * Wraps each run of phrasing nodes in a paragraph, so the nodes can stand where Markdown expects blocks: in a
+ * blockquote, or in the page where a JSX block stood.
+ */
+export function toBlocks(nodes: readonly RootContent[]): BlockContent[] {
 	const blocks: BlockContent[] = [];
 	let run: PhrasingContent[] = [];
 	const flush = () => {

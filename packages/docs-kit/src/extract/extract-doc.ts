@@ -1,5 +1,5 @@
 import type { Element, Root as HastRoot, RootContent as HastContent } from 'hast';
-import type { Heading, Root, RootContent } from 'mdast';
+import type { Heading, Root, RootContent, Text } from 'mdast';
 import { gfmToMarkdown } from 'mdast-util-gfm';
 import type { MdxjsEsm } from 'mdast-util-mdxjs-esm';
 import { toMarkdown } from 'mdast-util-to-markdown';
@@ -10,6 +10,7 @@ import { rehypeHeadingIds } from '../mdx/rehype-heading-ids.ts';
 import {
 	DEFAULT_COMPONENT_RULES,
 	mergeComponentRules,
+	toBlocks,
 	type ComponentRules,
 	type ImportIdentity,
 	type MdxJsxElement,
@@ -155,8 +156,31 @@ function headingIds(tree: Root): HeadingIdOf {
 /** Node types that never reach Markdown: module code and frontmatter. */
 const DROPPED_TYPES = new Set<string>(['mdxjsEsm', 'yaml', 'toml']);
 
+/** An HTML `code` element written in a paragraph stays inline code when it holds only text. */
+function toInlineCode(nodes: RootContent[]): RootContent[] {
+	if (!nodes.every((node): node is Text => node.type === 'text')) return nodes;
+	return [{ type: 'inlineCode', value: nodes.map((node) => node.value).join('') }];
+}
+
+/**
+ * @remarks
+ * A JSX block's children are phrasing when the block is written on one line, such as `<Callout>Hi.</Callout>`, so
+ * what a JSX block becomes is wrapped back into paragraphs. A phrasing node left among blocks would make
+ * `toMarkdown` write the whole parent as one run of text, and would split the block's text into lines.
+ */
 function createTransformer(imports: Map<string, ImportIdentity>, rules: ComponentRules) {
 	const identityOf = (node: RootContent) => (isJsxElement(node) ? resolveIdentity(node.name, imports) : undefined);
+
+	const extractElement = (element: JsxNode): RootContent[] => {
+		const identity = identityOf(element);
+		const rule = identity && rules[identity.source]?.[identity.name];
+		const children = element.children as RootContent[];
+		const extracted = rule
+			? rule({ element, props: readProps(element), extract: (subset = children) => extract(subset), identityOf })
+			: extract(children);
+		if (element.type === 'mdxJsxFlowElement') return toBlocks(extracted);
+		return !rule && element.name === 'code' ? toInlineCode(extracted) : extracted;
+	};
 
 	const extract = (nodes: readonly RootContent[]): RootContent[] =>
 		nodes.flatMap((node): RootContent[] => {
@@ -167,18 +191,7 @@ function createTransformer(imports: Map<string, ImportIdentity>, rules: Componen
 				const text = { type: 'text' as const, value: String(value) };
 				return node.type === 'mdxFlowExpression' ? [{ type: 'paragraph', children: [text] }] : [text];
 			}
-			if (isJsxElement(node)) {
-				const identity = identityOf(node);
-				const rule = identity && rules[identity.source]?.[identity.name];
-				const children = node.children as RootContent[];
-				if (!rule) return extract(children);
-				return rule({
-					element: node,
-					props: readProps(node),
-					extract: (subset = children) => extract(subset),
-					identityOf,
-				});
-			}
+			if (isJsxElement(node)) return extractElement(node);
 			if ('children' in node) {
 				return [{ ...node, children: extract(node.children as RootContent[]) } as RootContent];
 			}

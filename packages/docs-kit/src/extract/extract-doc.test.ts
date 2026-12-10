@@ -107,6 +107,51 @@ describe('extractDoc', () => {
 	});
 });
 
+describe('extractDoc with inline JSX', () => {
+	const untitled = { entry: { slug: 't', title: 'T' } };
+
+	it('keeps inline JSX inside its paragraph, and the paragraph apart from the next block', async () => {
+		const { markdown, sections } = await extract(
+			'Hello <strong>there</strong>. Use <Badge>new</Badge>, ok.\n\nNext paragraph.\n',
+			untitled,
+		);
+
+		expect(markdown).toBe('# T\n\nHello there. Use new, ok.\n\nNext paragraph.\n');
+		expect(sections).toEqual([
+			{ id: '', depth: 1, heading: 'T', text: 'Hello there. Use new, ok.\nNext paragraph.' },
+		]);
+	});
+
+	it('keeps a one-line JSX block a paragraph of its own, with its inline JSX inside', async () => {
+		const { markdown, sections } = await extract(
+			'Hello <strong>there</strong>. Use <Badge>new</Badge>, ok.\n\n<Callout>Hi <code>x</code>.</Callout>\n',
+			untitled,
+		);
+
+		expect(markdown).toBe('# T\n\nHello there. Use new, ok.\n\nHi `x`.\n');
+		expect(sections).toEqual([{ id: '', depth: 1, heading: 'T', text: 'Hello there. Use new, ok.\nHi x.' }]);
+	});
+
+	it('still writes code tabs inside a JSX block as fenced blocks between paragraphs', async () => {
+		const source = `import { CodeTabs } from '@/components/code-tabs';
+
+<Aside>
+
+Before <em>tabs</em>.
+
+<CodeTabs tabs={[{ label: 'npm', code: 'npm i' }]} />
+
+<Note>After.</Note>
+
+</Aside>
+`;
+		const { markdown, sections } = await extract(source, untitled);
+
+		expect(markdown).toBe('# T\n\nBefore tabs.\n\n```shellscript title="npm"\nnpm i\n```\n\nAfter.\n');
+		expect(sections[0]?.text).toBe('Before tabs.\nnpm i\nAfter.');
+	});
+});
+
 describe('extractDoc sections', () => {
 	const source = `# Title
 

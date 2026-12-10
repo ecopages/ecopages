@@ -3,20 +3,22 @@ import type { GetMetadata, GetProps } from '@ecopages/core';
 import { HttpError } from '@ecopages/core/errors';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { getComponent, getEntryDependencies } from 'ecopages:content/dev/server';
-import { DEV_INDEX_SLUG, DEV_ROBOTS, DEV_ROOT, devEntryHref, type DevContentEntry } from '@/content/dev';
-import { DevBreadcrumb, DevSources } from '@/components/dev-page';
-import { devEntries } from '@/lib/dev-nav';
+import { DEV_INDEX_SLUG, DEV_ROBOTS, devEntryHref, type DevContentEntry } from '@/content/dev';
+import { DevSources } from '@/components/dev-page';
+import { devCrumbs, devEntries } from '@/lib/dev-nav';
 import { DevLayout } from '@/layouts/docs-layout';
 
 type DevPageProps = {
 	entry: DevContentEntry;
 };
 
-const getMetadata: GetMetadata<DevPageProps> = ({ props: { entry } }) => ({
+const getMetadata: GetMetadata<DevPageProps> = ({ props: { entry }, appConfig }) => ({
 	title: `Developers | ${entry.title}`,
 	description: entry.description,
-	url: `${DEV_ROOT}/${entry.slug}`,
+	url: devEntryHref(entry.slug),
 	robots: DEV_ROBOTS,
+	breadcrumbs: devCrumbs(devEntryHref(entry.slug)),
+	origin: appConfig.baseUrl,
 });
 
 const getProps: GetProps<DevPageProps> = async ({ params }) => {
@@ -33,7 +35,7 @@ const getProps: GetProps<DevPageProps> = async ({ params }) => {
 export default eco.page<DevPageProps, JsxRenderable>({
 	layout: {
 		component: DevLayout,
-		props: ({ params }) => ({ currentHref: devEntryHref(String(params?.slug)) }),
+		props: ({ params }) => ({ currentPath: devEntryHref(String(params?.slug)) }),
 	},
 	paths: async () =>
 		devEntries.filter((entry) => entry.slug !== DEV_INDEX_SLUG).map((entry) => ({ params: { slug: entry.slug } })),
@@ -44,13 +46,10 @@ export default eco.page<DevPageProps, JsxRenderable>({
 		const Content = await getComponent(entry.slug);
 
 		return (
-			<section class="docs-page">
-				<div class="docs-bar unstyled">
-					<DevBreadcrumb title={entry.title} />
-				</div>
+			<>
 				{await Content({})}
 				<DevSources sources={entry.sources} />
-			</section>
+			</>
 		);
 	},
 });

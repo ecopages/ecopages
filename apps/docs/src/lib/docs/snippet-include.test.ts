@@ -1,8 +1,9 @@
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { compile } from '@mdx-js/mdx';
 import { expect, test } from 'vitest';
-import { expandSnippetFences, parseSnippetMeta, readSnippet, remarkSnippetInclude } from './snippet-include';
+import { parseSnippetMeta, readSnippet, remarkSnippetInclude } from './snippet-include';
 
 function fixtureRoot(): string {
 	const root = mkdtempSync(path.join(tmpdir(), 'snippet-'));
@@ -44,14 +45,17 @@ test('fills code nodes that name a file and leaves others alone', () => {
 	expect(tree.children.map((node) => node.value)).toEqual(['.b {}', 'keep']);
 });
 
-test('expands fences in raw Markdown and skips plain ones', () => {
-	const root = fixtureRoot();
-	const markdown = ['```css file="recipe/a.css" region="theme"', '```', '', '```ts', 'const a = 1;', '```', ''].join(
-		'\n',
+test('fills CodeTabs tabs that name a file with their code, in the expression the compiler reads', async () => {
+	const source = [
+		'<CodeTabs',
+		"\ttabs={[{ id: 'a', label: 'A', file: 'recipe/a.css', region: 'theme' }, { id: 'b', label: 'B', code: 'keep' }]}",
+		'/>',
+	].join('\n');
+	const compiled = String(
+		await compile(source, { remarkPlugins: [[remarkSnippetInclude, { root: fixtureRoot() }]] }),
 	);
-	expect(expandSnippetFences(markdown, root)).toBe(
-		['```css file="recipe/a.css" region="theme"', '.b {}', '```', '', '```ts', 'const a = 1;', '```', ''].join(
-			'\n',
-		),
-	);
+
+	expect(compiled).toContain('code: ".b {}"');
+	expect(compiled).toContain("code: 'keep'");
+	expect(compiled).not.toContain('recipe/a.css');
 });

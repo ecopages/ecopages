@@ -1,0 +1,26 @@
+/** The Ecopages header: a solid bar, and the brand at the size of the site's wordmark. */
+.docs-site-header {
+	background-color: var(--color-background-accent);
+	backdrop-filter: none;
+}
+
+.docs-site-header__start {
+	@media (width >= 48rem) {
+		gap: 1rem;
+	}
+}
+
+.docs-site-header__brand {
+	gap: 0.25rem;
+	font-size: 1.5rem;
+	letter-spacing: normal;
+}
+
+.docs-site-header__logo {
+	height: 2rem;
+}
+
+/** A docs page's sidebar already reaches every page, so its header keeps only the icons. */
+.docs-layout .docs-site-header__link {
+	display: none;
+}

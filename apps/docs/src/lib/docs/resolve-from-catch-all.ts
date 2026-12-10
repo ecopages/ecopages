@@ -18,20 +18,3 @@ export function parseDocsCatchAllSegments(slug: CatchAllSlugParam | undefined): 
 
 	return segments;
 }
-
-export type ResolvedDocsSlug = {
-	section: string;
-	slug: string;
-};
-
-/**
- * Maps catch-all `slug` param segments to a docs section and page slug.
- */
-export function resolveFromCatchAll(slug: CatchAllSlugParam | undefined): ResolvedDocsSlug {
-	const segments = parseDocsCatchAllSegments(slug);
-
-	return {
-		section: segments[0]!,
-		slug: segments[1]!,
-	};
-}

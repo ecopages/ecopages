@@ -4,39 +4,46 @@ import { HttpError } from '@ecopages/core/errors';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { entries } from 'ecopages:content/docs';
 import { getComponent, getEntryDependencies } from 'ecopages:content/docs/server';
-import type { DocsContentEntry } from '@/content/docs';
-import { parseDocsCatchAllSegments, resolveFromCatchAll } from '@/lib/docs/resolve-from-catch-all';
+import { docs } from '@/docs.config';
 import { DocsLayout } from '@/layouts/docs-layout';
+import { docsCrumbs } from '@/lib/content-nav';
+import { parseDocsCatchAllSegments } from '@/lib/docs/resolve-from-catch-all';
 
 type DocsCatchAllProps = {
-	entry: DocsContentEntry;
+	slug: string;
+	title: string;
+	description?: string;
+	markdownTwin: string | null;
 };
 
-/**
- * @remarks Fallback `ecopages:content/*` types use untyped frontmatter until collection generate runs.
- */
-function asDocsContentEntry(entry: (typeof entries)[number]): DocsContentEntry {
-	return entry as DocsContentEntry;
-}
-
-const getMetadata: GetMetadata<DocsCatchAllProps> = ({ props: { entry } }) => ({
-	title: `Docs | ${entry.title}`,
-	description: entry.description ?? '',
-	url: `/docs/${entry.slug}`,
-	markdownTwin: entry.llms !== false,
-});
+const getMetadata: GetMetadata<DocsCatchAllProps> = ({
+	props: { slug, title, description, markdownTwin },
+	appConfig,
+}) => {
+	const url = docs.urls.page({ slug });
+	return {
+		title: `Docs | ${title}`,
+		description: description ?? '',
+		url,
+		markdownTwin,
+		breadcrumbs: docsCrumbs(url),
+		origin: appConfig.baseUrl,
+	};
+};
 
 const getProps: GetProps<DocsCatchAllProps> = async ({ params }) => {
-	const segments = parseDocsCatchAllSegments(params.slug);
-	const slug = segments.join('/');
-	const found = entries.find((candidate) => candidate.slug === slug);
+	const slug = parseDocsCatchAllSegments(params.slug).join('/');
+	const entry = entries.find((candidate) => candidate.slug === slug);
 
-	if (!found) {
+	if (!entry) {
 		throw HttpError.NotFound(`Unknown docs entry: ${slug}`);
 	}
 
 	return {
-		entry: asDocsContentEntry(found),
+		slug: entry.slug,
+		title: entry.title,
+		description: entry.description,
+		markdownTwin: docs.urls.markdownTwin(entry),
 	};
 };
 
@@ -47,23 +54,18 @@ export default eco.page<DocsCatchAllProps, JsxRenderable>({
 			const slug = parseDocsCatchAllSegments(params?.slug).join('/');
 			const entry = entries.find((candidate) => candidate.slug === slug);
 			return {
-				...resolveFromCatchAll(params?.slug),
-				markdownPath: entry && entry.llms !== false ? `/docs/${slug}.md` : undefined,
+				currentPath: entry && docs.urls.page(entry),
+				markdownTwin: (entry && docs.urls.markdownTwin(entry)) ?? undefined,
 			};
 		},
 	},
-	paths: async () =>
-		entries.map((entry) => ({
-			params: {
-				slug: entry.segments,
-			},
-		})),
+	paths: async () => entries.map((entry) => ({ params: { slug: entry.segments } })),
 	props: getProps,
 	metadata: getMetadata,
-	dependencies: ({ props }) => getEntryDependencies(props.entry.slug),
-	render: async ({ entry }) => {
-		const Content = await getComponent(entry.slug);
+	dependencies: ({ props }) => getEntryDependencies(props.slug),
+	render: async ({ slug }) => {
+		const Content = await getComponent(slug);
 
-		return <section class="docs-page">{await Content({})}</section>;
+		return await Content({});
 	},
 });

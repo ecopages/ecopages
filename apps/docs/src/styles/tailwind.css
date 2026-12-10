@@ -1,13 +1,19 @@
 @import 'tailwindcss';
 @import '@ecopages/radiant-ui/themes/default';
 @import './theme.css';
-@import '@ecopages/radiant-ui/styles.css';
 @import './fonts.css';
 @import './components/prose.css';
 @import './components/button.css';
 @import './components/diagram.css';
 @import './vendor/shiki.css';
-@import './components/copy-button.css';
+@import '@ecopages/docs-kit/css/copy-button.css';
+@import '@ecopages/radiant-ui/styles.css';
+@import '@ecopages/docs-kit/css/base-layout.css';
+@import '@ecopages/docs-kit/css/site-header.css';
+@import '@ecopages/docs-kit/css/theme-toggle.css';
+@import '@ecopages/docs-kit/css/docs-layout.css';
+@import '@ecopages/docs-kit/css/code-tabs.css';
+@import './components/site-header.css';
 
 .rui-heading__title {
 	@apply font-heading font-extrabold;

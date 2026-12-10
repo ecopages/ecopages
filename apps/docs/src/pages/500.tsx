@@ -8,6 +8,7 @@ import type { JsxRenderable } from '@ecopages/jsx';
 
 export default eco.page<ErrorPageTemplateProps, JsxRenderable>({
 	layout: DocsLayout,
+	metadata: ({ appConfig }) => ({ ...appConfig.defaultMetadata, origin: appConfig.baseUrl }),
 	dependencies: {
 		stylesheets: ['./500.css'],
 	},

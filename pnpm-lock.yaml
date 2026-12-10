@@ -842,12 +842,18 @@ importers:
         specifier: ^11.0.5
         version: 11.0.5
     devDependencies:
+      '@ecopages/browser-router':
+        specifier: workspace:*
+        version: link:../browser-router
       '@ecopages/content-processor':
         specifier: workspace:*
         version: link:../processors/content-processor
       '@ecopages/core':
         specifier: workspace:*
         version: link:../core
+      '@ecopages/jsx':
+        specifier: ^0.15.2
+        version: 0.15.2(@ecopages/signals@0.15.2)
       '@ecopages/mdx':
         specifier: workspace:*
         version: link:../integrations/mdx
@@ -866,6 +872,9 @@ importers:
       remark-frontmatter:
         specifier: ^5.0.0
         version: 5.0.0(supports-color@7.2.0)
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
       vitest:
         specifier: ^4.1.6
         version: 4.1.11(@types/node@24.13.3)(@vitest/browser-playwright@4.1.11)(vite@8.2.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.0))

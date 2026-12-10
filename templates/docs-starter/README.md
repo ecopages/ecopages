@@ -1,6 +1,6 @@
 # Docs starter template
 
-An Ecopages docs site on `@ecopages/docs-kit` and `@ecopages/content-processor`: frontmatter-driven MDX and a catch-all docs Page. Chrome uses `@ecopages/radiant-ui` (sidebar, TOC, breadcrumb, cycle theme toggle, alerts). Fenced MDX code blocks are highlighted at build time with `@pierre/highlights` (see [Syntax highlighting](#syntax-highlighting)) and include a Copy button; headings get ids at build time so `#fragment` links resolve before any script runs.
+An Ecopages docs site on `@ecopages/docs-kit` and `@ecopages/content-processor`: frontmatter-driven MDX and a catch-all docs Page. The header, sidebar layout, colour-scheme toggle and code tabs are the kit's layouts, built on `@ecopages/radiant-ui`. Fenced MDX code blocks are highlighted at build time with `@pierre/highlights` (see [Syntax highlighting](#syntax-highlighting)) and include a Copy button; headings get ids at build time so `#fragment` links resolve before any script runs.
 
 ## Agent skills
 
@@ -17,15 +17,16 @@ Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framew
 - `src/content/docs/**` — MDX with YAML frontmatter (`title`, `description`, `order`, optional `llms` and `search`)
 - `src/content/docs.ts` — frontmatter schema, section order, icons, and sort helpers
 - `src/content-nav.ts` — sidebar navigation from `ecopages:content/docs`
-- `src/docs.config.ts` — `defineDocs()`: the docs collection, sections and features. It loads no build tooling, so `eco.config.ts`, the route files and the Pages import it, and Pages build their links with `docs.urls`
+- `src/docs.config.ts` — `defineDocs()`: the site's title, logo and header links, the docs collection, sections and features. It loads no build tooling, so `eco.config.ts`, the route files, the layouts and the Pages import it, and Pages build their links with `docs.urls`
 - `src/content/llms-preamble.md` — the text under the `llms.txt` summary
 - `src/site.ts` — `SITE_NAME` and `SITE_DESCRIPTION`, the site's name and summary for the default metadata and `llms.txt`
-- `src/lib/docs/` — the `CodeTabs` highlighter, catch-all slug helpers, breadcrumbs, SEO helpers, and `home-code.ts`, the homepage code samples that `home-code.test.ts` checks against the real files
-- `src/components/code-tabs/` — `CodeTabs`, a tabbed, highlighted block with its own Copy button (see [Code tabs](#code-tabs))
-- `src/layouts/docs-layout/` — sidebar, mobile trigger, search palette, table of contents, docs bar, pagination
+- `src/lib/docs/` — catch-all slug helpers, SEO helpers, and `home-code.ts`, the homepage code samples that `home-code.test.ts` checks against the real files
+- `src/layouts/` — `BaseLayout` and `DocsLayout`, which wrap the kit's layouts with this site's `docs`, sidebar, search palette and Copy for LLM, and the Browser Scripts they declare: `site.script.ts` (router, code copy and `<docs-search>`) and the elements scripts, which register the kit's and radiant-ui's custom elements on the server and in the browser
+- `src/includes/html.tsx` — the Html shell, which runs the kit's colour-scheme boot script before first paint
 - `src/pages/index.tsx` — homepage: a hero with code tabs showing how the site is built, then links into the docs set
 - `src/pages/docs/[...slug]/index.tsx` — catch-all route using `entries` and `getComponent`
 - `src/styles/components/prose.css` — markdown typography (skips `.unstyled`; tables scroll with `overflow-x: auto`)
+- `src/styles/tailwind.css` — imports radiant-ui's styles and then the kit's: `@ecopages/docs-kit/css/*.css` for the layouts, the header, the toggle, code tabs and the copy button
 - `src/styles/vendor/shiki.css` — code figure chrome, line-number gutter and copy-button placement; `@ecopages/docs-kit/css/copy-button.css` draws the copy and copied states
 - `src/styles/fonts.css` and `scripts/copy-font-assets.ts` — IBM Plex, copied from the Fontsource packages into `src/public/assets/fonts` before `dev`, `build` and `preview`
 - `.agents/skills` — Ecopages, Radiant, and Radiant UI skill packs
@@ -40,18 +41,20 @@ Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framew
 
 ## Docs chrome
 
+The kit's layouts render the header from `docs.site` in `src/docs.config.ts`: the logo and title, the header links, the social links and the colour-scheme toggle. Links go through `docs.urls.href()`, so they follow the app's `basePath`.
+
 - `RuiSidebar` — section groups from `docsNav`
 - `RuiToc` — `h2` / `h3` on the current page
 - `RuiBreadcrumb` — resolved server-side from `docsNav` and passed into the docs layout
-- Cycle theme toggle — system / light / dark, persisted in `localStorage`
-- Code block Copy buttons — handled by `registerCodeCopy()` from `@ecopages/docs-kit/components`, called in `src/layouts/base-layout/base-layout.script.ts`. The visible text reads Copy, then Copied or Try again for 1.2 s; the accessible name stays "Copy code". The result is announced through the visually hidden `role="status"` region that `BaseLayout` renders at the end of `<body>`, so it is present on every page after browser-router navigation
-- Search — `<docs-search>` from `@ecopages/docs-kit/search/docs-search` around a `RuiCommandPalette` in the docs header; Cmd or Ctrl plus K opens it. `src/pages/search-index.json.file.ts` writes the index with `searchIndexFile(docs, entries)`, one result per heading section; the palette fetches it on the first search, so a static host serves search with no server. Set `search: false` in a page's frontmatter to leave it out
+- Colour-scheme toggle — system / light / dark, persisted in `localStorage` by radiant-ui's `ColorSchemeController`
+- Code block Copy buttons — handled by `registerCodeCopy()` from `@ecopages/docs-kit/components`, called in `src/layouts/site.script.ts`. The visible text reads Copy, then Copied or Try again for 1.2 s; the accessible name stays "Copy code". The result is announced through the visually hidden `role="status"` region that the kit's layouts render at the end of `<body>`, so it is present on every page after browser-router navigation
+- Search — the kit's `DocsSearchPalette` in the header's `search` slot: `<docs-search>` from `@ecopages/docs-kit/search/docs-search` around a `RuiCommandPalette`; Cmd or Ctrl plus K opens it. `src/pages/search-index.json.file.ts` writes the index with `searchIndexFile(docs, entries)`, one result per heading section; the palette fetches it from `docs.urls.searchIndex()` on the first search, so a static host serves search with no server, under the app's `basePath` too. Set `search: false` in a page's frontmatter to leave it out
 - `CopyForLlm` — fetches the current page's Markdown twin, from `docs.urls.markdownTwin(entry)`; absent for `llms: false` (see LLM exports)
 - Previous / next pagination across the flattened docs set, rendered on the server
 
 ### Code tabs
 
-`CodeTabs` (`src/components/code-tabs`) renders tabs of highlighted code with a Copy button. Pass inline `{ id, label, code }` tabs from a Page or an MDX file; the server highlights them with the same themes as fenced blocks. Its tabs appear in the Markdown twin as one fenced block each, through the `codeTabsToMarkdown` rule `src/docs.config.ts` registers.
+`CodeTabs` (`@ecopages/docs-kit/code-tabs`) renders tabs of highlighted code with a Copy button. Pass inline `{ id, label, code }` tabs from a Page or an MDX file; the server highlights them with the same themes as fenced blocks. Its tabs appear in the Markdown twin as one fenced block each, through the kit's built-in rule.
 
 ### Diagrams (optional)
 
@@ -106,5 +109,5 @@ Highlighting happens at build time, in Node, with [`@pierre/highlights`](https:/
 
 - `rehypePierreCode` from `@ecopages/docs-kit/mdx` is the code rehype plugin. Each fence becomes `figure[data-rehype-pretty-code-figure] > pre > code > span[data-line]` plus a sibling Copy button whose `data-rehype-pretty-copy` holds the exact source and which carries two inline SVG icons (`COPY_ICON_SHAPES` from `@ecopages/docs-kit/components`, shared with `CodeTabs`). A fence with an unknown language, or none, renders as plain text.
 - Add `showLineNumbers` to a fence's opening line to draw a line-number gutter. The numbers are a CSS counter, so selecting or copying code never includes them.
-- `registerCodeCopy()` is one delegated click handler. It sets `data-copy-state` (`copied` or `error`) on the button for 1.2 s and writes the result into the polite live region that `BaseLayout` renders. The animation in `copy-button.css` is off under `prefers-reduced-motion`.
+- `registerCodeCopy()` is one delegated click handler. It sets `data-copy-state` (`copied` or `error`) on the button for 1.2 s and writes the result into the polite live region that the kit's layouts render. The animation in `copy-button.css` is off under `prefers-reduced-motion`.
 - Colors are the `--shiki-light` and `--shiki-dark` custom properties that `src/styles/vendor/shiki.css` selects; the kit's highlighter sets them.

@@ -6,6 +6,11 @@
 @import './vendor/shiki.css';
 @import '@ecopages/docs-kit/css/copy-button.css';
 @import '@ecopages/radiant-ui/styles.css';
+@import '@ecopages/docs-kit/css/base-layout.css';
+@import '@ecopages/docs-kit/css/site-header.css';
+@import '@ecopages/docs-kit/css/theme-toggle.css';
+@import '@ecopages/docs-kit/css/docs-layout.css';
+@import '@ecopages/docs-kit/css/code-tabs.css';
 @import 'ecopages/css/view-transitions.css';
 
 html {

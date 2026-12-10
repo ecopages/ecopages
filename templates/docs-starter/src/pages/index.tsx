@@ -3,14 +3,15 @@ import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiButton } from '@ecopages/radiant-ui/button';
 import { RuiHeading, RuiHeadingDescription, RuiHeadingEyebrow, RuiHeadingTitle } from '@ecopages/radiant-ui/heading';
 import { docsNav } from '@/content-nav';
+import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
+import { docs } from '@/docs.config';
 import { BaseLayout } from '@/layouts/base-layout';
-import { CodeTabs } from '@/components/code-tabs';
 import { HOME_CODE_TABS } from '@/lib/docs/home-code';
 import { SITE_DESCRIPTION, SITE_NAME } from '@/site';
 import './index.css';
 
-const docsIndexHref = docsNav.sections[0]?.items[0]?.href ?? '/docs/getting-started/introduction';
-const writingHref =
+const docsIndexPath = docsNav.sections[0]?.items[0]?.href ?? '/docs/getting-started/introduction';
+const writingPath =
 	docsNav.sections.flatMap((section) => section.items).find((page) => page.slug === 'writing')?.href ??
 	'/docs/guides/writing';
 
@@ -37,8 +38,8 @@ export default eco.page<{}, JsxRenderable>({
 						</RuiHeadingDescription>
 					</RuiHeading>
 					<div class="home-hero__actions">
-						<RuiButton href={docsIndexHref}>Read introduction</RuiButton>
-						<RuiButton href={writingHref} variant="outline">
+						<RuiButton href={docs.urls.href(docsIndexPath)}>Read introduction</RuiButton>
+						<RuiButton href={docs.urls.href(writingPath)} variant="outline">
 							See prose
 						</RuiButton>
 					</div>
@@ -58,7 +59,7 @@ export default eco.page<{}, JsxRenderable>({
 					<RuiHeadingTitle as="h2">Start here</RuiHeadingTitle>
 				</RuiHeading>
 				<ol class="home-path__list">
-					<li>Open a docs page and switch theme with the cycle toggle in the header.</li>
+					<li>Open a docs page and switch the colour scheme with the toggle in the header.</li>
 					<li>
 						Add MDX under <code>src/content/docs/&lt;section&gt;/&lt;slug&gt;.mdx</code>.
 					</li>
@@ -67,14 +68,14 @@ export default eco.page<{}, JsxRenderable>({
 						<code>src/content/docs.ts</code>.
 					</li>
 					<li>
-						Turn features on or off in <code>src/docs.config.ts</code>, the one docs config the build and
-						the Pages share.
+						Set the title, logo and header links, and turn features on or off, in{' '}
+						<code>src/docs.config.ts</code>, the one docs config the build, the layouts and the Pages share.
 					</li>
 				</ol>
 				<div class="home-cards">
 					{docsNav.sections.flatMap((section) =>
 						section.items.map((page) => (
-							<a href={page.href} class="home-card">
+							<a href={docs.urls.href(page.href)} class="home-card">
 								<p class="home-card__section">{section.title}</p>
 								<p class="home-card__title">{page.title}</p>
 								<p class="home-card__description">{page.description}</p>

@@ -923,6 +923,10 @@ function matchesRequestedPackage(packageDir: string, manifest: PackageManifest, 
  * The pipeline is deliberately staged: emit runtime files, emit declarations, copy
  * untouched assets, then validate and write the final manifest. Keeping those steps
  * separate makes packaging failures easier to diagnose without changing publish output.
+ *
+ * @remarks
+ * A package with a `build` script, such as `@ecopages/docs-kit` compiling its JSX components into `lib/`, runs it
+ * first, so its exports never point at output older than the sources.
  */
 async function buildPackage(packageDir: string): Promise<void> {
 	const packageJsonPath = path.join(packageDir, 'package.json');
@@ -930,6 +934,10 @@ async function buildPackage(packageDir: string): Promise<void> {
 
 	if (!manifest.version) {
 		throw new Error(`Missing version in ${packageJsonPath}`);
+	}
+
+	if (manifest.scripts?.build) {
+		execFileSync('pnpm', ['run', 'build'], { cwd: packageDir, stdio: 'inherit' });
 	}
 
 	const roots = collectPackageRoots(packageDir, manifest);

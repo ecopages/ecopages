@@ -1,6 +1,6 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createServer, type AddressInfo } from 'node:net';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -27,9 +27,9 @@ vi.mock('../../../templates/docs-starter/src/content/section-icons.tsx', () => (
 const { docs } = await import('../../../templates/docs-starter/src/docs.config.ts');
 const { docsFrontmatterSchema } = await import('../../../templates/docs-starter/src/content/docs.ts');
 
-/** The `id` of each `h2` and `h3` of the page's article, the `.prose` region the layout renders it in, in order. */
+/** The `id` of each `h2` and `h3` of the page's article, the `<article>` the kit's docs layout renders it in, in order. */
 function articleHeadingIds(html: string): string[] {
-	const article = /<div class="prose">[\s\S]*?<\/main>/u.exec(html)?.[0] ?? '';
+	const article = /<article class="docs-layout__article prose">[\s\S]*?<\/article>/u.exec(html)?.[0] ?? '';
 	return [...article.matchAll(/<h[23]\b[^>]*\sid="([^"]+)"/gu)].map((match) => match[1]!);
 }
 
@@ -42,12 +42,17 @@ async function reservePort(): Promise<number> {
 }
 
 /**
- * Starts an `ecopages` command that serves the app on `port` and waits until `/llms.txt` answers.
+ * Starts an `ecopages` command that serves the app on `port` and waits until `llms.txt` answers under `basePath`.
  *
  * @remarks
  * `ECOPAGES_BASE_URL` is cleared, so the dev server's `baseUrl` is the origin it binds.
  */
-async function serve(appDir: string, args: string[], port: number): Promise<{ server: ChildProcess; llms: string }> {
+async function serve(
+	appDir: string,
+	args: string[],
+	port: number,
+	basePath = '',
+): Promise<{ server: ChildProcess; llms: string }> {
 	const server = spawn(process.execPath, [cliPath, ...args, '--runtime', 'node', '--port', String(port)], {
 		cwd: appDir,
 		env: { ...process.env, VITEST: '', ECOPAGES_BASE_URL: '', ECOPAGES_HOSTNAME: '127.0.0.1' },
@@ -60,18 +65,54 @@ async function serve(appDir: string, args: string[], port: number): Promise<{ se
 	while (Date.now() < deadline) {
 		if (server.exitCode !== null) throw new Error(`ecopages ${args.join(' ')} exited.\n${output}`);
 		try {
-			const response = await fetch(`http://127.0.0.1:${port}/llms.txt`);
+			const response = await fetch(`http://127.0.0.1:${port}${basePath}/llms.txt`);
 			if (response.status === 200) return { server, llms: await response.text() };
 		} catch {}
 		await new Promise((resolve) => setTimeout(resolve, 200));
 	}
 	await stopProcessTree(server);
-	throw new Error(`ecopages ${args.join(' ')} did not answer /llms.txt.\n${output}`);
+	throw new Error(`ecopages ${args.join(' ')} did not answer ${basePath}/llms.txt.\n${output}`);
 }
 
 /** The target of every Markdown link in an `llms.txt`. */
 function llmsLinks(llms: string): string[] {
 	return [...llms.matchAll(/\]\((https?:\/\/[^)\s]+)\)/gu)].map((match) => match[1]!);
+}
+
+/**
+ * Builds a copy of the template with `basePath` added to its app config.
+ *
+ * @returns The copy's directory and the origin its build's `baseUrl` names.
+ */
+async function buildUnderBasePath(basePath: string): Promise<{ appDir: string; origin: string }> {
+	const appDir = copyFixtureApp(templateDir);
+	const configPath = path.join(appDir, 'eco.config.ts');
+	const config = readFileSync(configPath, 'utf8');
+	writeFileSync(
+		configPath,
+		config.replace('export default defineConfig({', `export default defineConfig({\n\tbasePath: '${basePath}',`),
+	);
+	const origin = `http://127.0.0.1:${await reservePort()}`;
+	const built = spawnSync(process.execPath, [cliPath, 'build', '--runtime', 'node'], {
+		cwd: appDir,
+		env: { ...process.env, VITEST: '', NODE_ENV: 'production', ECOPAGES_BASE_URL: origin },
+		encoding: 'utf8',
+		timeout: 240_000,
+	});
+	expect(built.status, `${built.stdout}\n${built.stderr}`).toBe(0);
+	return { appDir, origin };
+}
+
+/**
+ * Every site-relative URL a page's markup requests or links to outside its article: `href` and `src` values that
+ * start with one `/`.
+ *
+ * @remarks
+ * The article is the page's MDX, whose links are written by its author; core and the kit do not rewrite them.
+ */
+function siteRelativeUrls(html: string): string[] {
+	const shell = html.replace(/<article class="docs-layout__article prose">[\s\S]*?<\/article>/u, '');
+	return [...shell.matchAll(/\s(?:href|src)="(\/(?!\/)[^"]*)"/gu)].map((match) => match[1]!);
 }
 
 /** Markdown without its fenced code blocks, whose content may show MDX on purpose. */
@@ -214,5 +255,68 @@ describe('the docs starter built on @ecopages/docs-kit', () => {
 		const page = await fetch(`http://127.0.0.1:${port}/docs/getting-started/introduction`);
 		expect(page.status).toBe(200);
 		expect(await page.text()).toContain('<html');
+	});
+});
+
+describe('the docs starter served under a basePath', () => {
+	const basePath = '/handbook';
+	let appDir: string;
+	let origin: string;
+	let server: ChildProcess | undefined;
+
+	beforeAll(async () => {
+		({ appDir, origin } = await buildUnderBasePath(basePath));
+		server = (await serve(appDir, ['preview', '--serve-only'], Number(new URL(origin).port), basePath)).server;
+	}, 360_000);
+
+	afterAll(async () => {
+		if (server) await stopProcessTree(server);
+		if (appDir) rmSync(appDir, { recursive: true, force: true });
+	});
+
+	it('serves the pages under the prefix and nothing outside it', async () => {
+		for (const page of ['/', '/docs/getting-started/introduction']) {
+			const response = await fetch(`${origin}${basePath}${page}`);
+			expect(response.status, page).toBe(200);
+			expect(await response.text(), page).toContain('<html');
+		}
+		expect((await fetch(`${origin}/docs/getting-started/introduction`)).status).toBe(404);
+	});
+
+	it('links and loads every asset and shell link of a docs page under the prefix', async () => {
+		const html = await (await fetch(`${origin}${basePath}/docs/getting-started/introduction`)).text();
+		const urls = siteRelativeUrls(html);
+		const assets = urls.filter((url) => url.startsWith(`${basePath}/assets/`));
+
+		expect(urls.filter((url) => url !== basePath && !url.startsWith(`${basePath}/`))).toEqual([]);
+		expect(assets.some((url) => url.endsWith('.css'))).toBe(true);
+		expect(assets.some((url) => url.endsWith('.js'))).toBe(true);
+		for (const url of new Set(urls)) {
+			expect((await fetch(`${origin}${url}`)).status, url).toBe(200);
+		}
+	});
+
+	it('serves the search index under the prefix, from the URL the palette fetches, with results linking under it', async () => {
+		const html = await (await fetch(`${origin}${basePath}/docs/getting-started/introduction`)).text();
+		const response = await fetch(`${origin}${basePath}/search-index.json`);
+		const hits = miniSearchProvider.load(await response.text()).search('docs');
+
+		expect(html).toContain(`<docs-search index-url="${basePath}/search-index.json"`);
+		expect(response.status).toBe(200);
+		expect(hits.length).toBeGreaterThan(0);
+		for (const hit of hits) {
+			expect(hit.url.startsWith(`${basePath}/docs/`), hit.url).toBe(true);
+			expect((await fetch(`${origin}${hit.url}`)).status, hit.url).toBe(200);
+		}
+	});
+
+	it('writes absolute llms.txt links under the prefix', async () => {
+		const links = llmsLinks(await (await fetch(`${origin}${basePath}/llms.txt`)).text());
+
+		expect(links.length).toBeGreaterThan(0);
+		for (const link of links) {
+			expect(link.startsWith(`${origin}${basePath}/`), link).toBe(true);
+			expect((await fetch(link)).status, link).toBe(200);
+		}
 	});
 });

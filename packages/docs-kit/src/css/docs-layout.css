@@ -1,0 +1,127 @@
+@import '@ecopages/radiant-ui/sidebar/docs.css';
+
+.docs-layout {
+	height: 100svh;
+	min-height: 100svh;
+	min-width: 0;
+	--rui-sidebar-background: var(--color-background);
+
+	/** The site header draws the bar; the provider's wrapper only places it. */
+	.rui-sidebar-provider__site-header {
+		border: 0;
+		background: none;
+	}
+
+	.docs-layout__trigger {
+		@media (width >= 48rem) {
+			display: none;
+		}
+	}
+
+	.docs-layout__content {
+		min-width: 0;
+		flex: 1;
+		overflow-y: auto;
+		padding: 2rem 1.5rem;
+
+		@media (width >= 48rem) {
+			padding: 2.5rem;
+		}
+
+		@media (width >= 64rem) {
+			padding-inline: 3rem;
+		}
+	}
+
+	.docs-layout__toc {
+		display: none;
+		width: 15.5rem;
+		flex-shrink: 0;
+		overflow-y: auto;
+		border-left: 1px solid color-mix(in oklab, var(--color-border) 60%, transparent);
+		padding: 2rem 1.5rem;
+
+		@media (width >= 80rem) {
+			display: block;
+		}
+	}
+}
+
+.docs-layout__bar {
+	display: flex;
+	min-height: 2rem;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem 1rem;
+	margin-bottom: 1rem;
+}
+
+.docs-breadcrumb {
+	min-width: 0;
+	flex: 1 1 100%;
+
+	@media (width >= 40rem) {
+		flex-basis: auto;
+	}
+}
+
+.docs-pagination {
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+	gap: 1rem;
+	margin-top: 4rem;
+	border-top: 1px solid color-mix(in oklab, var(--color-border) 40%, transparent);
+	padding-top: 2rem;
+
+	@media (width >= 40rem) {
+		flex-direction: row;
+	}
+}
+
+.docs-pagination__link {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 0.25rem;
+	border: 1px solid color-mix(in oklab, var(--color-border) 40%, transparent);
+	border-radius: var(--radius-lg);
+	background-color: color-mix(in oklab, var(--color-surface) 10%, transparent);
+	padding: 1rem;
+	text-decoration: none;
+	transition:
+		border-color var(--duration-normal) ease,
+		background-color var(--duration-normal) ease;
+
+	@media (hover: hover) {
+		&:hover {
+			border-color: color-mix(in oklab, var(--color-border) 80%, transparent);
+			background-color: color-mix(in oklab, var(--color-surface) 40%, transparent);
+		}
+	}
+
+	&[data-direction='prev'] {
+		align-items: flex-start;
+		text-align: left;
+	}
+
+	&[data-direction='next'] {
+		align-items: flex-end;
+		text-align: right;
+	}
+}
+
+.docs-pagination__label {
+	font-family: var(--font-mono);
+	font-size: 0.625rem;
+	letter-spacing: 0.1em;
+	text-transform: uppercase;
+	color: color-mix(in oklab, var(--color-on-background) 75%, transparent);
+}
+
+.docs-pagination__title {
+	font-size: 0.875rem;
+	font-weight: 500;
+	color: var(--color-on-background);
+}

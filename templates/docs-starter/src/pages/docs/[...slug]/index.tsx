@@ -4,7 +4,9 @@ import { HttpError } from '@ecopages/core/errors';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { entries } from 'ecopages:content/docs';
 import { getComponent, getEntryDependencies } from 'ecopages:content/docs/server';
-import { parseDocsCatchAllSegments, resolveFromCatchAll } from '@/lib/docs/resolve-from-catch-all';
+import { parseDocsCatchAllSegments } from '@/lib/docs/resolve-from-catch-all';
+import { buildDocsCrumbs } from '@ecopages/docs-kit/components';
+import { docsNav } from '@/content-nav';
 import { DocsLayout } from '@/layouts/docs-layout';
 import { docs } from '@/docs.config';
 
@@ -25,6 +27,7 @@ const getMetadata: GetMetadata<DocsCatchAllProps> = ({
 	description: description ?? '',
 	url: docs.urls.page({ slug: path }),
 	markdownTwin,
+	breadcrumbs: buildDocsCrumbs(docsNav, docs.urls.page({ slug: path })),
 	origin: appConfig.baseUrl,
 });
 
@@ -54,8 +57,8 @@ export default eco.page<DocsCatchAllProps, JsxRenderable>({
 			const slug = parseDocsCatchAllSegments(params?.slug).join('/');
 			const entry = entries.find((candidate) => candidate.slug === slug);
 			return {
-				...resolveFromCatchAll(params?.slug),
-				markdownPath: (entry && docs.urls.markdownTwin(entry)) ?? undefined,
+				currentPath: entry && docs.urls.page(entry),
+				markdownTwin: (entry && docs.urls.markdownTwin(entry)) ?? undefined,
 			};
 		},
 	},

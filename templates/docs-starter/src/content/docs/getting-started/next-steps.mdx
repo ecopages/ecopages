@@ -28,7 +28,7 @@ Run `pnpm dev` from the project root.
 
 ## Import components in MDX
 
-Each MDX file imports the interactive components it renders. Shared chrome such as alerts is registered from `DocsLayout` so custom elements are defined on every docs page.
+Each MDX file imports the interactive components it renders. The docs layout's script registers the shared elements, such as alerts and code tabs, so they are defined on every docs page.
 
 ```mdx
 import { RuiAlert, RuiAlertDescription, RuiAlertTitle } from '@ecopages/radiant-ui/alert';
@@ -45,7 +45,8 @@ import { RuiAlert, RuiAlertDescription, RuiAlertTitle } from '@ecopages/radiant-
 
 | File | Owns |
 | --- | --- |
-| `src/layouts/docs-layout/` | Sidebar, TOC, pagination, theme toggle |
+| `src/docs.config.ts` | The header: `site.title`, `site.logo`, `site.nav` and `site.social` |
+| `src/layouts/` | The kit's layouts with this site's slots and scripts |
 | `src/styles/components/prose.css` | Markdown typography (tables scroll horizontally) |
 | `src/styles/theme.css` | Fonts and semantic color aliases |
 | `src/content-nav.ts` | Sidebar groups from content entries |

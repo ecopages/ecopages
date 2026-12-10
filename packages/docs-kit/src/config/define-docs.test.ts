@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { defineDocs } from './define-docs.ts';
 import type { DefineDocsOptions } from './options.ts';
 
 const base = {
+	site: { title: 'Example' },
 	collection: { contentDir: 'content/docs', schema: z.object({ title: z.string() }) },
 	sections: { guides: { title: 'Guides' }, reference: { title: 'Reference' } },
 } satisfies DefineDocsOptions;
@@ -38,11 +39,40 @@ describe('defineDocs', () => {
 		});
 	});
 
-	it('joins an origin and a pathname into an absolute URL', () => {
+	it('joins an origin and a Site Path into an absolute URL', () => {
 		const { urls } = defineDocs(base);
-
 		expect(urls.absolute('/docs/a', 'https://x.test/')).toBe('https://x.test/docs/a');
 		expect(urls.absolute('/', 'https://x.test')).toBe('https://x.test/');
+	});
+
+	it('puts every link and absolute URL under the app basePath, and keeps Site Paths and external URLs as they are', () => {
+		vi.stubEnv('__ECOPAGES_BASE_PATH__', '/repo');
+		const { urls, sitemap } = defineDocs({ ...base, features: { markdownTwin: true, llmsTxt: { title: 'E' } } });
+
+		expect(urls.page({ slug: 'guides/intro' })).toBe('/docs/guides/intro');
+		expect(sitemap.extraUrls).toEqual(['/llms.txt']);
+		expect(urls.href(urls.page({ slug: 'guides/intro' }))).toBe('/repo/docs/guides/intro');
+		expect(urls.href('/')).toBe('/repo/');
+		expect(urls.href('https://github.com/ecopages')).toBe('https://github.com/ecopages');
+		expect(urls.absolute('/llms.txt', 'https://x.test')).toBe('https://x.test/repo/llms.txt');
+		expect(urls.searchIndex()).toBe('/repo/search-index.json');
+	});
+
+	it('rejects a link that is neither a Site Path nor an absolute URL', () => {
+		const { urls } = defineDocs(base);
+		expect(() => urls.href('docs/a')).toThrow(TypeError);
+		expect(() => urls.href('//cdn.test/a')).toThrow(TypeError);
+	});
+
+	it('gives the site identity, with no header or social links when the options leave them out', () => {
+		expect(defineDocs(base).site).toEqual({ title: 'Example', nav: [], social: [] });
+		const site = {
+			title: 'Example',
+			logo: { light: '/logo-light.svg', dark: '/logo-dark.svg', alt: 'Example', replacesTitle: true },
+			nav: [{ label: 'Docs', href: '/docs/guides/intro' }],
+			social: [{ label: 'GitHub', href: 'https://github.com/ecopages', icon: 'github' as const }],
+		};
+		expect(defineDocs({ ...base, site }).site).toEqual(site);
 	});
 });
 
@@ -52,7 +82,26 @@ describe('defineDocs options', () => {
 		[{ ...base, features: { mermiad: true } }, 'features.mermiad is not an option'],
 		[{ ...base, features: { markdownTwin: 'yes' } }, 'features.markdownTwin must be a boolean'],
 		[{ ...base, features: { llmsTxt: {} } }, 'features.llmsTxt.title must be a non-empty string'],
-		[{ ...base, site: { origin: 'https://docs.example.test' } }, 'options.site is not an option'],
+		[{ ...base, site: { title: 'E', origin: 'https://docs.example.test' } }, 'site.origin is not an option'],
+		[{ ...base, site: {} }, 'site.title must be a non-empty string'],
+		[{ ...base, site: { title: 'E', logo: { src: 'logo.svg' } } }, 'site.logo.src must be a Site Path'],
+		[{ ...base, site: { title: 'E', logo: { light: '/l.svg' } } }, 'site.logo.dark must be a Site Path'],
+		[
+			{ ...base, site: { title: 'E', logo: { src: '/a.svg', light: '/l.svg', dark: '/d.svg' } } },
+			'site.logo takes either src or light and dark',
+		],
+		[
+			{ ...base, site: { title: 'E', nav: [{ label: 'Docs', href: 'docs' }] } },
+			'site.nav[0].href must be a Site Path',
+		],
+		[
+			{ ...base, site: { title: 'E', social: [{ label: 'GH', href: '/gh', icon: 'github' }] } },
+			'site.social[0].href must be an absolute http(s) URL',
+		],
+		[
+			{ ...base, site: { title: 'E', social: [{ label: 'GH', href: 'https://x.test', icon: 'myspace' }] } },
+			'site.social[0].icon must be one of: github',
+		],
 		[{ ...base, mdx: { remarkPlugins: [] } }, 'options.mdx is not an option'],
 		[
 			{ ...base, features: { llmsTxt: { title: 'T', preamble: '## Read' } } },

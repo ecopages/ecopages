@@ -14,7 +14,7 @@ import { sectionTitle } from './section-title.ts';
  * when the site does not declare it, as in `llms.txt`.
  */
 export function toSearchRecords(docs: Docs, entry: DocsEntry, extracted: ExtractedDoc): SearchRecord[] {
-	const url = docs.urls.page(entry);
+	const url = docs.urls.href(docs.urls.page(entry));
 	const section = sectionTitle(docs.sections, entry.segments[0] ?? '');
 	const introText = extracted.sections.find((candidate) => candidate.id === '')?.text;
 	const intro = [extracted.description, introText].filter(Boolean).join('\n\n');

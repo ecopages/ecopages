@@ -1,6 +1,14 @@
 import type { ContentCollectionDefinition } from '@ecopages/content-processor';
 import type { ComponentRules } from '../extract/component-rules.ts';
-import { validateDocsOptions, type DefineDocsOptions, type DocsFeatures, type DocsSections } from './options.ts';
+import {
+	validateDocsOptions,
+	type DefineDocsOptions,
+	type DocsFeatures,
+	type DocsSections,
+	type DocsHeaderLink,
+	type DocsSite,
+	type DocsSocialLink,
+} from './options.ts';
 import { createDocsUrls, type DocsUrls } from './urls.ts';
 
 /**
@@ -13,6 +21,8 @@ import { createDocsUrls, type DocsUrls } from './urls.ts';
  * from `@ecopages/docs-kit/files` for the route files.
  */
 export type Docs = {
+	/** The site's identity, with `nav` and `social` empty when the options leave them out. */
+	readonly site: DocsSite & { readonly nav: readonly DocsHeaderLink[]; readonly social: readonly DocsSocialLink[] };
 	readonly features: Readonly<DocsFeatures>;
 	readonly sections: DocsSections;
 	/** The site's component rules for Extraction, merged over the kit's when a page is extracted. */
@@ -39,6 +49,7 @@ export function defineDocs<TFrontmatter extends Record<string, unknown> = Record
 	const collectionName = options.collection.name ?? 'docs';
 	const urls = createDocsUrls(options.features?.markdownTwin === true);
 	return {
+		site: { ...options.site, nav: options.site.nav ?? [], social: options.site.social ?? [] },
 		features: options.features ?? {},
 		sections: options.sections,
 		components: options.extract?.components ?? {},

@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { defineDocs } from '../config/define-docs.ts';
 import type { ExtractedDoc } from '../extract/extract-doc.ts';
 import { toSearchRecords } from './search-records.ts';
 
 const docs = defineDocs({
+	site: { title: 'Example' },
 	collection: { contentDir: 'content/docs', schema: z.object({ title: z.string() }) },
 	sections: { guides: { title: 'Guides' } },
 });
@@ -18,6 +19,17 @@ const extracted = (fields: Partial<ExtractedDoc>): ExtractedDoc => ({
 });
 
 describe('toSearchRecords', () => {
+	it('links each record under the app basePath', () => {
+		vi.stubEnv('__ECOPAGES_BASE_PATH__', '/repo');
+		const records = toSearchRecords(
+			docs,
+			{ slug: 'guides/intro', segments: ['guides', 'intro'], title: 'Intro' },
+			extracted({ sections: [{ id: 'setup', depth: 2, heading: 'Setup', text: 'Install it.' }] }),
+		);
+
+		expect(records.map(({ url, anchor }) => [url, anchor])).toEqual([['/repo/docs/guides/intro', 'setup']]);
+	});
+
 	it('searches the description with the text before the first heading, at the top of the page', () => {
 		const records = toSearchRecords(
 			docs,

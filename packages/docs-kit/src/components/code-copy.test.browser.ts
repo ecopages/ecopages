@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CODE_COPY_FEEDBACK_MS, registerCodeCopy } from './code-copy.ts';
+import { registerCodeCopy } from './code-copy.ts';
+import { COPY_FEEDBACK_MS } from './copy-feedback.ts';
 
 let unregister: () => void = () => {};
 
@@ -9,10 +10,10 @@ function renderCodeBlock(): { button: HTMLButtonElement; status: HTMLElement } {
 			<pre><code>echo hi</code></pre>
 			<button type="button" title="Copy code" aria-label="Copy code" data-copy-button data-rehype-pretty-copy="echo hi"><svg data-copy-icon="copy"></svg><svg data-copy-icon="check"></svg></button>
 		</figure>
-		<div class="code-copy-status" role="status" aria-live="polite" data-code-copy-status></div>
+		<div role="status" aria-live="polite" data-copy-status></div>
 	`;
 	const button = document.querySelector<HTMLButtonElement>('[data-rehype-pretty-copy]');
-	const status = document.querySelector<HTMLElement>('[data-code-copy-status]');
+	const status = document.querySelector<HTMLElement>('[data-copy-status]');
 	if (!button || !status) throw new Error('Expected the code block fixture to render');
 	return { button, status };
 }
@@ -68,7 +69,7 @@ describe('code block copy', () => {
 		await flushCopy();
 		expect(button.dataset.copyState).toBe('error');
 
-		vi.advanceTimersByTime(CODE_COPY_FEEDBACK_MS);
+		vi.advanceTimersByTime(COPY_FEEDBACK_MS);
 
 		expect(button.hasAttribute('data-copy-state')).toBe(false);
 		expect(status.textContent).toBe('');
@@ -81,11 +82,11 @@ describe('code block copy', () => {
 
 		button.click();
 		await flushCopy();
-		vi.advanceTimersByTime(CODE_COPY_FEEDBACK_MS - 200);
+		vi.advanceTimersByTime(COPY_FEEDBACK_MS - 200);
 
 		button.click();
 		await flushCopy();
-		vi.advanceTimersByTime(CODE_COPY_FEEDBACK_MS - 100);
+		vi.advanceTimersByTime(COPY_FEEDBACK_MS - 100);
 
 		expect(button.dataset.copyState).toBe('copied');
 		expect(status.textContent).toBe('Code copied to clipboard');

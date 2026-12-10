@@ -38,7 +38,7 @@ export type LlmsTxtOptions = {
 };
 
 /**
- * The features a docs site turns on. Each is off when absent. `mermaid` adds its remark plugin to `docsMdx()`,
+ * The features a docs site turns on. Each is off when absent, except `headingAnchors`, which is on unless `false`. `mermaid` adds its remark plugin to `docsMdx()`,
  * `markdownTwin` gives pages a twin URL and its route paths, and `llmsTxt` lets `llmsTxtFile()` render and adds
  * `/llms.txt` to the sitemap; with it off `llmsTxtFile()` throws. The one interaction: with `markdownTwin` on,
  * `llms.txt` links each page's twin instead of its HTML page.
@@ -53,6 +53,11 @@ export type DocsFeatures = {
 	markdownTwin?: boolean;
 	/** Writes `/llms.txt`, listing the pages in sidebar order. */
 	llmsTxt?: LlmsTxtOptions;
+	/**
+	 * Adds a link to itself to each section heading with an id, which `registerHeadingAnchors()` turns into a copy of
+	 * the heading's URL. On unless `false`.
+	 */
+	headingAnchors?: boolean;
 };
 
 export type DocsCollectionOptions<TFrontmatter extends Record<string, unknown>> = {
@@ -132,7 +137,7 @@ const COLLECTION_KEYS = keysOf<DocsCollectionOptions<Record<string, unknown>>>({
 	orderBy: true,
 	entryType: true,
 });
-const FEATURE_KEYS = keysOf<DocsFeatures>({ mermaid: true, markdownTwin: true, llmsTxt: true });
+const FEATURE_KEYS = keysOf<DocsFeatures>({ mermaid: true, markdownTwin: true, llmsTxt: true, headingAnchors: true });
 const LLMS_TXT_KEYS = keysOf<LlmsTxtOptions>({ title: true, summary: true, preambleFile: true, extraSections: true });
 const SITE_KEYS = keysOf<DocsSite>({ title: true, logo: true, nav: true, social: true });
 const LOGO_KEYS = ['src', 'light', 'dark', 'alt', 'replacesTitle'] as const;
@@ -284,6 +289,7 @@ function checkFeatures(value: unknown) {
 	const features = checkObject(value, 'features', FEATURE_KEYS);
 	checkOptional(features, 'features', 'mermaid', 'boolean');
 	checkOptional(features, 'features', 'markdownTwin', 'boolean');
+	checkOptional(features, 'features', 'headingAnchors', 'boolean');
 	if (features.llmsTxt !== undefined) checkLlmsTxt(features.llmsTxt);
 }
 

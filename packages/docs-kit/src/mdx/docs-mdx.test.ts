@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { defineDocs } from '../config/define-docs.ts';
 import { docsMdx } from './docs-mdx.ts';
+import { rehypeHeadingAnchors } from './rehype-heading-anchors.ts';
 import { rehypeHeadingIds } from './rehype-heading-ids.ts';
 import { rehypePierreCode } from './rehype-pierre-code.ts';
 import { remarkMermaid } from './remark-mermaid.ts';
@@ -13,10 +14,16 @@ const base = {
 };
 
 describe('docsMdx', () => {
-	it('adds no plugin beyond the base preset with every feature off', () => {
+	it('adds heading anchors after the heading ids by default, and nothing else', () => {
 		const mdx = docsMdx(defineDocs(base));
 
 		expect(mdx.remarkPlugins).not.toContain(remarkMermaid);
+		expect(mdx.rehypePlugins).toEqual([rehypeHeadingIds, rehypeHeadingAnchors, rehypePierreCode]);
+	});
+
+	it('leaves heading anchors out when headingAnchors is false', () => {
+		const mdx = docsMdx(defineDocs({ ...base, features: { headingAnchors: false } }));
+
 		expect(mdx.rehypePlugins).toEqual([rehypeHeadingIds, rehypePierreCode]);
 	});
 
@@ -39,6 +46,6 @@ describe('docsMdx', () => {
 		});
 
 		expect(mdx.remarkPlugins.slice(-3)).toEqual([include, remarkMermaid, style]);
-		expect(mdx.rehypePlugins).toEqual([rehypeHeadingIds, rehypePierreCode, rehype]);
+		expect(mdx.rehypePlugins).toEqual([rehypeHeadingIds, rehypeHeadingAnchors, rehypePierreCode, rehype]);
 	});
 });

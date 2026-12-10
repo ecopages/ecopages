@@ -1,16 +1,16 @@
 import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiCommandPalette } from '@ecopages/radiant-ui/command-palette';
-import type { Docs } from '@ecopages/docs-kit/config';
+import { DOCS_SEARCH_DEFAULTS, type Docs } from '@ecopages/docs-kit/config';
 import type { DocsSearchGroupBy } from '@ecopages/docs-kit/search';
 
 export type DocsSearchPaletteProps = {
 	docs: Docs;
-	/** The localStorage key the palette keeps recent results under; give it one of the site's own. */
-	recentStorageKey: string;
+	/** The localStorage key the palette keeps recent results under; `features.search.recentStorageKey` by default. */
+	recentStorageKey?: string;
 	/** The trigger's and the dialog's accessible name. */
 	label?: string;
 	placeholder?: string;
-	/** Groups results under their page, the default, or under their sidebar section. */
+	/** Groups results under their page or under their sidebar section; `features.search.groupBy` by default. */
 	groupBy?: DocsSearchGroupBy;
 };
 
@@ -19,20 +19,29 @@ export type DocsSearchPaletteProps = {
  * from `docs.urls.searchIndex()`.
  *
  * @remarks
- * The site's SSR script imports `@ecopages/radiant-ui/command-palette`, so the trigger is in the server HTML, and a
- * Browser Script without SSR imports `@ecopages/docs-kit/search/docs-search`. `data-eco-persist` keeps the element,
- * its loaded index and the palette's shortcut listener across client navigation.
+ * `@ecopages/docs-kit/elements`, the site's SSR script, registers the command palette, so the trigger is in the
+ * server HTML, and `@ecopages/docs-kit/client` registers `<docs-search>` in the browser. `data-eco-persist` keeps the
+ * element, its loaded index and the palette's shortcut listener across client navigation.
  */
 export function DocsSearchPalette({
 	docs,
 	recentStorageKey,
 	label = 'Search docs',
 	placeholder = 'Search the docs',
-	groupBy = 'page',
+	groupBy,
 }: DocsSearchPaletteProps): JsxRenderable {
+	const defaults = docs.features.search || DOCS_SEARCH_DEFAULTS;
 	return (
-		<docs-search attr:index-url={docs.urls.searchIndex()} attr:group-by={groupBy} data-eco-persist="docs-search">
-			<RuiCommandPalette label={label} placeholder={placeholder} recentStorageKey={recentStorageKey} />
+		<docs-search
+			attr:index-url={docs.urls.searchIndex()}
+			attr:group-by={groupBy ?? defaults.groupBy}
+			data-eco-persist="docs-search"
+		>
+			<RuiCommandPalette
+				label={label}
+				placeholder={placeholder}
+				recentStorageKey={recentStorageKey ?? defaults.recentStorageKey}
+			/>
 		</docs-search>
 	);
 }

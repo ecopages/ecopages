@@ -58,6 +58,12 @@ export type DocsSearchOptions = {
 	recentStorageKey?: string;
 };
 
+/** The search palette's options when the site gives none. */
+export const DOCS_SEARCH_DEFAULTS: Readonly<Required<DocsSearchOptions>> = {
+	groupBy: 'page',
+	recentStorageKey: 'docs-search',
+};
+
 /**
  * The features of a docs site. Each is on unless set to `false`, except `mermaid`, which is off unless `true`.
  *

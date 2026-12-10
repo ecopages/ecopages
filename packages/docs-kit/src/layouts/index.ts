@@ -17,3 +17,14 @@ export {
 	type DocsSeoProps,
 } from './docs-html.tsx';
 export { CopyForLlm, type CopyForLlmProps } from './copy-for-llm.tsx';
+export {
+	docsBaseLayout,
+	docsLayout,
+	docsLayoutCrumbs,
+	type DocsBaseLayoutOptions,
+	type DocsLayoutOptions,
+	type DocsLayoutSlotRenderers,
+	type DocsPageLayoutProps,
+	type DocsShellSlotRenderers,
+	type DocsSlot,
+} from './docs-layouts.tsx';

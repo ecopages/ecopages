@@ -4,6 +4,7 @@ import { buildDocsNav, type DocsNav } from '../components/docs-nav.ts';
 import type { ComponentRules } from '../extract/component-rules.ts';
 import { docsFrontmatterSchema, withDocsFrontmatter, type DocsFrontmatter } from './frontmatter.ts';
 import {
+	DOCS_SEARCH_DEFAULTS,
 	validateDocsOptions,
 	type DefineDocsOptions,
 	type DocsEntry,
@@ -74,10 +75,7 @@ function resolveFeatures(options: DefineDocsOptions<Record<string, unknown>>): R
 			llmsTxt === false
 				? false
 				: { title: site.title, summary: site.description, ...(llmsTxt === true ? {} : llmsTxt) },
-		search:
-			search === false
-				? false
-				: { groupBy: 'page', recentStorageKey: 'docs-search', ...(search === true ? {} : search) },
+		search: search === false ? false : { ...DOCS_SEARCH_DEFAULTS, ...(search === true ? {} : search) },
 		headingAnchors: features.headingAnchors !== false,
 	};
 }

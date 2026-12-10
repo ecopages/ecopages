@@ -1,6 +1,7 @@
 export { defineDocs, type Docs } from './define-docs.ts';
 export { docsFrontmatterSchema, withDocsFrontmatter, type DocsFrontmatter } from './frontmatter.ts';
 export {
+	DOCS_SEARCH_DEFAULTS,
 	validateDocsOptions,
 	type DefineDocsOptions,
 	type DocsCollectionOptions,

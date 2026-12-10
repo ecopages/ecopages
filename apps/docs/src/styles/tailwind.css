@@ -13,6 +13,7 @@
 @import '@ecopages/docs-kit/css/theme-toggle.css';
 @import '@ecopages/docs-kit/css/docs-layout.css';
 @import '@ecopages/docs-kit/css/code-tabs.css';
+@import '@ecopages/docs-kit/css/heading-anchor.css';
 @import './components/site-header.css';
 
 .rui-heading__title {
